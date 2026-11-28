@@ -25,7 +25,21 @@ for (const [width, theme] of [[1440, 'light'], [390, 'dark']]) test(`Completed v
   await expect(dialog).not.toBeVisible();
   await expect(card.getByRole('button', { name: 'Удалить видео', exact: true })).toBeFocused();
   expect(api({ method: 'GET', path: `/api/admin/ai-marketing/videos/${item.id}/file` }).status).toBe(200);
+  let failDelete;
+  const deleteUrl = `**/api/admin/ai-marketing/videos/${item.id}`;
+  await page.route(deleteUrl, route => new Promise(resolve => {
+    failDelete = async () => { await route.fulfill({ status: 503, json: { ok: false, error: { message: 'Временная ошибка удаления' } } }); resolve(); };
+  }));
   await card.getByRole('button', { name: 'Удалить видео', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Удалить MP4', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: 'Удалить MP4', exact: true })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(dialog).not.toBeVisible();
+  await failDelete();
+  await page.unroute(deleteUrl);
+  await expect(card.getByRole('button', { name: 'Удалить видео', exact: true })).toBeEnabled();
+  await card.getByRole('button', { name: 'Удалить видео', exact: true }).click();
+  await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Удалить MP4', exact: true }).click();
   await expect(card).toHaveCount(0);
   await page.reload();

@@ -67,7 +67,7 @@ function VideoProject({ item, busy, request, readFile, downloadFile }) {
       {active && <button disabled={busy} onClick={() => request(`/videos/${item.id}/cancel`, { method: 'POST', body: { expected_version: item.version }, message: 'Видеопроект отменён' })}>Отменить</button>}
       {['error', 'cancelled'].includes(item.status) && <button disabled={busy} onClick={() => request(`/videos/${item.id}/retry`, { method: 'POST', body: { expected_version: item.version }, message: 'Видеопроект возвращён в очередь' })}>Повторить</button>}
     </div>
-    {deleting && <Dialog title="Удалить видео?" onClose={() => { if (!busy) setDeleting(false); }}>
+    {deleting && <Dialog title="Удалить видео?" onClose={() => setDeleting(false)}>
       <p>MP4 будет удалён с сервера, а видео исчезнет из списка. Скачанная копия на вашем устройстве сохранится.</p>
       {error && <p role="alert">{error}</p>}
       <div className="mkt-actions"><button disabled={busy} onClick={() => setDeleting(false)}>Оставить видео</button><button disabled={busy} onClick={remove}>Удалить MP4</button></div>
