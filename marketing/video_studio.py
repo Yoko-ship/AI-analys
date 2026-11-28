@@ -47,7 +47,13 @@ def retry(actor, identifier, version):
         item = s.get(c, "video_project", identifier)
         if item["status"] not in {"error", "cancelled"}:
             raise MarketingError("VIDEO_NOT_FAILED", "Повтор доступен после ошибки или отмены.")
-        return s.put(c, "video_project", {**item, "status": "queued_render" if item["storyboard"] else "queued_script",
+        storyboard = item['storyboard']
+        if storyboard:
+            try:
+                Storyboard.model_validate(storyboard)
+            except ValueError:
+                storyboard = None
+        return s.put(c, "video_project", {**item, "status": "queued_render" if storyboard else "queued_script", "storyboard": storyboard,
                      "reason": "", "attempts": 0, "lease_token": None}, actor=actor,
                      action="video_retried", expected_version=version)
 
@@ -77,22 +83,24 @@ def run_one(model, now):
     return True
 
 
-def _heartbeat(c, now):
+def _heartbeat(c, now, profile=None):
     previous = s.get(c, "runtime", "video_worker", required=False)
-    if not previous or timestamp(previous["last_seen"]) + timedelta(seconds=45) <= now:
-        s.put(c, "runtime", {"id": "video_worker", "last_seen": now.isoformat(), "voice": "uzstock-male-v1"},
+    profile = profile or {key: (previous or {}).get(key) for key in ('voice', 'template')}
+    if not previous or any(previous.get(key) != value for key, value in profile.items()) or timestamp(previous["last_seen"]) + timedelta(seconds=45) <= now:
+        s.put(c, "runtime", {"id": "video_worker", "last_seen": now.isoformat(), **profile},
               actor=AGENT, action="video_worker_heartbeat", expected_version=previous["version"] if previous else 0)
 
 
 def worker_status(c, now):
     worker = s.get(c, "runtime", "video_worker", required=False)
     return {"online": bool(worker and timestamp(worker["last_seen"]) + timedelta(minutes=3) > now),
-            "last_seen": worker["last_seen"] if worker else None, "voice": "uzstock-male-v1"}
+            "last_seen": worker["last_seen"] if worker else None,
+            "voice": (worker or {}).get('voice'), "template": (worker or {}).get('template')}
 
 
-def claim(now):
+def claim(now, profile=None):
     with s.connection(write=True) as c:
-        _heartbeat(c, now)
+        _heartbeat(c, now, profile)
         if (s.get(c, "settings", "pause", required=False) or {}).get("processing"):
             return None
         for row in s.list_items(c, "video_project", status="rendering"):
@@ -104,6 +112,7 @@ def claim(now):
             return None
         item = queued[-1]
         return _save(c, item, status="rendering", stage="narration", reason="", attempts=item["attempts"] + 1,
+                     render_profile=profile or {},
                      lease_token=secrets.token_urlsafe(32), lease_until=(now + timedelta(minutes=5)).isoformat())
 
 

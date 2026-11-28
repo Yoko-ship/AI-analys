@@ -6,6 +6,8 @@ for (const width of [1440, 390]) test(`Standalone video needs only a brief at ${
   await page.setViewportSize({ width, height: 950 });
   const api = await workspace(page, info);
   await page.getByRole('button', { name: 'Видеостудия', exact: true }).click();
+  await expect(page.getByText('Монитор, зелёный свет, кадры сайта и голос по референсу.')).toBeVisible();
+  await expect(page.getByLabel('Видеоворкер')).toContainText('Рендеринг выполняется на вашем ПК');
   await page.getByLabel('О чём ролик?', { exact: true }).fill('PR-ролик о сайте UZStock: как найти новости');
   await page.getByRole('button', { name: 'Создать видео', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Видеопроект создан' })).toBeVisible();

@@ -1,9 +1,10 @@
 """Batch synthesis with the locally approved Qwen Base voice prompt."""
-import hashlib
 import json
 import os
 from pathlib import Path
 import sys
+
+from voice_profile import read_profile
 
 
 def main(config_path, job_dir):
@@ -11,10 +12,9 @@ def main(config_path, job_dir):
     folder = Path(job_dir)
     plan = json.loads((folder / "storyboard.json").read_text(encoding="utf-8"))
     voice = Path(config["voice_directory"])
-    info = json.loads((voice / "voice-prompt.json").read_text(encoding="utf-8"))
-    sha = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
-    if sha(voice / "voice-prompt.pt") != info["prompt_sha256"] or sha(voice / "reference.wav") != info["reference_sha256"]:
-        raise ValueError("The saved voice prompt or reference changed")
+    info = read_profile(voice)
+    if info.get('voice_id', 'uzstock-male-v1') != config.get('voice_id', 'uzstock-male-v1'):
+        raise ValueError('Configured voice does not match the saved prompt')
     os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1", TOKENIZERS_PARALLELISM="false")
     import numpy as np
     import soundfile as sf

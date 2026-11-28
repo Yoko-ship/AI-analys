@@ -36,7 +36,9 @@ def append(identifier, token, offset, chunk, now):
 
 
 def inspect_video(path):
-    if not 0 < path.stat().st_size <= MAX_BYTES or path.read_bytes()[4:8] != b"ftyp":
+    with path.open('rb') as stream:
+        header = stream.read(8)
+    if not 0 < path.stat().st_size <= MAX_BYTES or header[4:8] != b"ftyp":
         raise ValueError("Invalid MP4")
     result = subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", str(path)],
                             check=True, capture_output=True, timeout=30)
@@ -51,9 +53,10 @@ def inspect_video(path):
             or Fraction(v["avg_frame_rate"]) != 30 or a["codec_name"] != "aac" or int(a["sample_rate"]) != 48000
             or not 8 <= duration <= 120 or abs(float(a["duration"]) - duration) > 1):
         raise ValueError("Unsupported export format")
-    subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-i", str(path), "-f", "null", "-"],
+    subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-threads", "1", "-i", str(path),
+                    "-threads", "1", "-filter_threads", "1", "-f", "null", "-"],
                    check=True, capture_output=True, timeout=120)
-    return {"duration_seconds": duration, "width": 1080, "height": 1920, "fps": 30, "voice": "uzstock-male-v1"}
+    return {"duration_seconds": duration, "width": 1080, "height": 1920, "fps": 30}
 
 
 def path(item):
@@ -74,11 +77,12 @@ def finish(identifier, token, uploaded, now):
     destination = media.directory() / name
     shutil.copyfile(uploaded, destination)
     try:
-        digest = hashlib.sha256(destination.read_bytes()).hexdigest()
+        with destination.open('rb') as stream:
+            digest = hashlib.file_digest(stream, 'sha256').hexdigest()
         with s.connection(write=True) as c:
             item = studio.leased(c, identifier, token, now)
             return studio._save(c, item, status="complete", stage="complete", lease_token=None,
-                                file_name=name, sha256=digest, metadata=metadata)
+                                file_name=name, sha256=digest, metadata={**metadata, **item.get('render_profile', {})})
     except Exception:
         destination.unlink(missing_ok=True)
         raise

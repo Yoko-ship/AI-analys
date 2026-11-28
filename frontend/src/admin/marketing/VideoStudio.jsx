@@ -48,7 +48,7 @@ export function VideoStudio(props) {
   }
   return <div className="mkt-stack">
     <Panel title="От идеи до ролика" labelled>
-      <p>PR и знакомство с UZStock: сценарий, мужской голос Qwen, реальные кадры сайта и субтитры. Готовый MP4 можно использовать на разных площадках.</p>
+      <p>Монитор, зелёный свет, кадры сайта и голос по референсу. Агент готовит PR-ролик о UZStock с субтитрами. Готовый MP4 можно использовать на разных площадках.</p>
       <form onSubmit={create} className="mkt-stack">
         <Field label="О чём ролик?" help="Например: покажи, как найти новости на UZStock, и пригласи зрителя на сайт.">
           <textarea required minLength={10} maxLength={2000} rows={3} value={brief} onChange={event => setBrief(event.target.value)} />
@@ -58,7 +58,7 @@ export function VideoStudio(props) {
     </Panel>
     <aside className="mkt-callout" aria-label="Видеоворкер">
       <strong>{data.video_worker?.online ? 'Видеоворкер на ПК подключён' : 'Видеоворкер на ПК не в сети'}</strong>
-      <p>{data.video_worker?.online ? 'Оставьте ПК включённым до завершения озвучки и монтажа.' : 'Сценарий создаётся на сервере. Озвучка и монтаж начнутся, когда видеоворкер на ПК подключится.'} Создание видео не публикует его в соцсетях.</p>
+      <p>Рендеринг выполняется на вашем ПК. {data.video_worker?.online ? 'Оставьте его включённым до завершения озвучки и монтажа.' : 'Сценарий создаётся на сервере и ждёт подключения ПК.'} Сервер принимает и проверяет готовый MP4. Создание видео не публикует его в соцсетях.</p>
     </aside>
     {(data.video_projects || []).map(item => <VideoProject key={item.id} {...props} item={item} />)}
     {!data.video_projects?.length && <p className="mkt-muted">Здесь появятся сценарии и готовые видео.</p>}

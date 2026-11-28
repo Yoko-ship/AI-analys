@@ -7,8 +7,7 @@ from .models import Input
 
 PAGES = {"home": {"path": "/", "description": "Знакомство с UZStock"},
          "news": {"path": "/news", "description": "Новости на сайте UZStock"},
-         "market": {"path": "/market", "description": "Таблица ценных бумаг и данные рынка"},
-         "catalog": {"path": "/catalog", "description": "Каталог компаний"}}
+         "market": {"path": "/market", "description": "Таблица ценных бумаг и данные рынка"}}
 
 
 class VideoBrief(Input):
@@ -18,7 +17,9 @@ class VideoBrief(Input):
 class Scene(Input):
     headline: str = Field(min_length=3, max_length=65)
     narration: str = Field(min_length=20, max_length=350)
-    page: Literal["home", "news", "market", "catalog"]
+    page: Literal["home", "news", "market"]
+    visual: Literal["screen", "phone"] = "screen"
+    hold_seconds: float = Field(default=.8, ge=0, le=3)
 
 
 class Storyboard(Input):
@@ -37,7 +38,15 @@ DIRECTOR = """You are UZStock's video director. Create a standalone Russian PR o
 website demonstration video from the owner's brief. This is not a Telegram post.
 The output is a vertical narrated film that can be exported to any social platform.
 Use a specific opening question, a useful demonstration, and a calm UZStock website
-call to action. 3–6 distinct scenes, 30–155 spoken words total. Natural speech;
+call to action. Prefer 5 scenes and 40–65 spoken words; allowed 3–6 scenes and
+30–155 words. Natural, calm narration with short sentences and room to breathe.
+The fixed visual template is a photoreal dark monitor with green light, moving
+website footage, phone mockups, and a full-screen UZStock ending. First scene
+is the brand opening; last scene is the brand/website call to action. For middle
+scenes choose visual=phone for a mobile page or visual=screen for desktop.
+Include a phone scene when there are at least two demonstration scenes.
+Use hold_seconds of 0.8–2.0 after each narration for visual breathing room.
+Do not claim endorsements from ChatGPT or anyone else. Use
 short readable headlines (no lists of disconnected facts). Each scene names an
 available website page which the PC worker will actually record. Keep narration
 about the supplied product features, not changing quotes or unverified financial

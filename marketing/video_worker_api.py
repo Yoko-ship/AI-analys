@@ -30,9 +30,14 @@ class Progress(Input):
     stage: Literal["narration", "capturing", "encoding", "uploading"]
 
 
+class WorkerProfile(Input):
+    voice: str = Field(pattern=r'^[a-z0-9][a-z0-9_-]{0,63}$')
+    template: str = Field(pattern=r'^[a-z0-9][a-z0-9_-]{0,63}$')
+
+
 @router.post("/claim")
-def claim_video():
-    return {"job": studio.claim(datetime.now(timezone.utc))}
+def claim_video(body: WorkerProfile | None = None):
+    return {"job": studio.claim(datetime.now(timezone.utc), profile=body.model_dump() if body else None)}
 
 
 @router.post("/{identifier}/progress")

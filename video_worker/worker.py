@@ -34,10 +34,7 @@ class Worker:
         return response.json()
 
     def render(self, job):
-        storyboard = Storyboard.model_validate(job["storyboard"]).model_dump()
         folder = Path(self.config["output_directory"]) / (job["id"] + "-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S"))
-        folder.mkdir(parents=True, exist_ok=False)
-        (folder / "storyboard.json").write_text(json.dumps(storyboard, ensure_ascii=False, indent=2), encoding="utf-8")
         stage = ["narration"]
         stopped, cancelled = threading.Event(), threading.Event()
         body = {"lease_token": job["lease_token"], "stage": "narration"}
@@ -63,6 +60,9 @@ class Worker:
         thread = threading.Thread(target=heartbeat, daemon=True)
         thread.start()
         try:
+            storyboard = Storyboard.model_validate(job["storyboard"]).model_dump()
+            folder.mkdir(parents=True, exist_ok=False)
+            (folder / "storyboard.json").write_text(json.dumps(storyboard, ensure_ascii=False, indent=2), encoding="utf-8")
             progress("narration")
             with (folder / "voice.log").open("wb") as output:
                 subprocess.run([self.config["qwen_python"], str(ROOT / "video_worker/qwen_voice.py"),
@@ -70,7 +70,7 @@ class Worker:
                                check=True, timeout=2400)
             progress("capturing")
             command(["node", str(ROOT / "video_worker/capture.mjs"), str(folder)], cwd=ROOT, timeout=600)
-            for index in range(len(storyboard["scenes"])):
+            for index in range(1, len(storyboard["scenes"]) - 1):
                 source = folder / f"capture-{index}.webm"
                 start = max(0, duration(source) - 8)
                 command(["ffmpeg", "-y", "-v", "error", "-ss", str(start), "-i", str(source), "-t", "8",
@@ -108,7 +108,7 @@ class Worker:
             thread.join(timeout=1)
 
     def tick(self):
-        job = self.post("/claim").get("job")
+        job = self.post("/claim", json={'voice': self.config.get('voice_id', 'uzstock-male-v1'), 'template': 'monitor-v1'}).get("job")
         if job:
             self.render(job)
         return bool(job)
