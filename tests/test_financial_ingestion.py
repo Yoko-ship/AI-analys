@@ -96,7 +96,15 @@ def test_discovery_and_processing_are_idempotent(setup):
 
 
 @pytest.mark.parametrize("published", [False, True])
-def test_parser_upgrade_reuses_identical_candidate_without_reopening_publication(setup, monkeypatch, published):
+@pytest.mark.parametrize("parser_label", [False, True])
+def test_parser_upgrade_reuses_identical_candidate_without_reopening_publication(setup, monkeypatch, published, parser_label):
+    if parser_label:
+        from_review = validation.from_review
+        def labeled(entry):
+            payload = from_review(entry)
+            payload.setdefault('extraction', {})['parser'] = extract.PARSER_VERSION
+            return payload
+        monkeypatch.setattr(validation, 'from_review', labeled)
     original_digest = store.digest
     def legacy_digest(value):
         if isinstance(value, list) and len(value) == 2 and isinstance(value[1], dict) and "classification" in value[1]:

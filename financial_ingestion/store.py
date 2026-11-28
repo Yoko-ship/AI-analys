@@ -115,14 +115,18 @@ def connect():
 def record_candidate(c, version_id, processor, payload, checks, *, job_id=None):
     """Keep one immutable candidate for identical evidence within a source version."""
     payload_json = encoded(payload)
+    evidence = _candidate_evidence(payload)
+    evidence_json = encoded(evidence)
     # Preserve existing IDs and reviews, preferring an already published
     # candidate when earlier processors left duplicate rows behind.
-    existing = c.execute(
-        "SELECT x.id FROM ingest_candidates x WHERE x.version_id=? AND x.payload_json=? "
+    previous = c.execute(
+        "SELECT x.id,x.payload_json FROM ingest_candidates x WHERE x.version_id=? "
         "ORDER BY CASE WHEN EXISTS (SELECT 1 FROM ingest_snapshots p WHERE p.candidate_id=x.id) THEN 0 "
         "WHEN EXISTS (SELECT 1 FROM ingest_reviews r WHERE r.candidate_id=x.id AND r.decision='APPROVED') THEN 1 "
-        "ELSE 2 END,x.created_at,x.id LIMIT 1", (version_id, payload_json)).fetchone()
-    candidate = existing["id"] if existing else digest([version_id, payload])
+        "ELSE 2 END,x.created_at,x.id", (version_id,)).fetchall()
+    existing = next((row for row in previous
+                     if encoded(_candidate_evidence(json.loads(row['payload_json']))) == evidence_json), None)
+    candidate = existing["id"] if existing else digest([version_id, evidence])
     c.execute("INSERT INTO ingest_candidates VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING",
               (candidate, version_id, processor, payload_json, encoded(checks), now()))
     c.execute("INSERT INTO ingest_candidate_runs VALUES (?,?,?,?) ON CONFLICT(candidate_id,processor) "
@@ -131,6 +135,18 @@ def record_candidate(c, version_id, processor, payload, checks, *, job_id=None):
     if existing:
         event(c, candidate, "candidate.reused", processor=processor, job=job_id)
     return candidate
+
+
+def _candidate_evidence(payload):
+    """Parser versions belong to runs; financial values and source evidence identify candidates."""
+    evidence = dict(payload)
+    if 'extraction' in evidence:
+        extraction = {key: value for key, value in evidence['extraction'].items() if key != 'parser'}
+        if extraction:
+            evidence['extraction'] = extraction
+        else:
+            evidence.pop('extraction')
+    return evidence
 
 
 def candidates_for_processor(c, processor, *, version_id=None, org_id=None):
