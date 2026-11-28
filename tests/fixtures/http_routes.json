@@ -7314,5 +7314,27 @@
     "dependencies": [
       "worker_gate"
     ]
+  },
+  {
+    "path": "/api/admin/ai-marketing/videos/{identifier}",
+    "methods": [
+      "DELETE"
+    ],
+    "name": "delete_video",
+    "dependencies": [
+      "_control_gate",
+      "owner_gate"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/ai-marketing/videos/{identifier}",
+    "methods": [
+      "DELETE"
+    ],
+    "name": "delete_video__v2",
+    "dependencies": [
+      "_control_gate",
+      "owner_gate"
+    ]
   }
 ]

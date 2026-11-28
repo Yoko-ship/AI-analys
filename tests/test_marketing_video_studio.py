@@ -209,6 +209,9 @@ def test_video_worker_token_cannot_access_admin_and_bad_tokens_cannot_claim(monk
     headers = {"Authorization": "Bearer test-worker-secret-" + "x" * 40}
     assert client.post(path, headers=headers).status_code == 200
     assert client.get("/api/admin/ai-marketing/workspace", headers=headers).status_code in (401, 403, 503)
+    for prefix in ('/api', '/api/v2'):
+        assert client.request('DELETE', prefix + '/admin/ai-marketing/videos/video-test',
+                              headers=headers, json={'expected_version': 1}).status_code in (401, 403, 503)
 
 
 def test_storyboard_cannot_be_changed_after_claim_and_viewer_cannot_start():
