@@ -1,6 +1,45 @@
 import { test, expect } from '@playwright/test';
 import { workspace } from './helpers/marketing-workspace.js';
 
+for (const [width, theme] of [[1440, 'light'], [390, 'dark']]) test(`Completed videos can be deleted and expire after 48 hours at ${width}px`, async ({ page }, info) => {
+  test.setTimeout(90000);
+  await page.setViewportSize({ width, height: 950 });
+  await page.addInitScript(theme => localStorage.setItem('uz_stock_analyzer_theme', theme), theme);
+  const api = await workspace(page, info);
+  api({ method: 'POST', path: '/api/admin/ai-marketing/videos', body: { brief: 'Проморолик UZStock для проверки удаления' } });
+  const item = api({ method: 'VIDEO_COMPLETE' }).body.item;
+  await page.goto('/admin/ai-marketing?marketing=videos');
+  const card = page.getByRole('article').filter({ hasText: 'Проморолик UZStock для проверки удаления' });
+  await expect(card.getByRole('button', { name: 'Удалить видео', exact: true })).toBeVisible();
+  await expect(page.getByText(/Готовые видео автоматически удаляются с сервера через 48 часов/)).toBeVisible();
+  await expect(card.locator('time')).toHaveAttribute('datetime', item.expires_at);
+  await expect(card).toContainText('Автоудаление');
+  await card.screenshot({ path: info.outputPath(`video-retention-${width}.png`) });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await card.getByRole('button', { name: 'Удалить видео', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Удалить видео?' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('MP4');
+  await page.screenshot({ path: info.outputPath(`video-delete-${width}.png`), fullPage: true });
+  await page.keyboard.press('Escape');
+  await expect(dialog).not.toBeVisible();
+  await expect(card.getByRole('button', { name: 'Удалить видео', exact: true })).toBeFocused();
+  expect(api({ method: 'GET', path: `/api/admin/ai-marketing/videos/${item.id}/file` }).status).toBe(200);
+  await card.getByRole('button', { name: 'Удалить видео', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Удалить MP4', exact: true }).click();
+  await expect(card).toHaveCount(0);
+  await page.reload();
+  await expect(card).toHaveCount(0);
+  expect(api({ method: 'GET', path: `/api/admin/ai-marketing/videos/${item.id}/file` }).status).toBe(404);
+
+  api({ method: 'POST', path: '/api/admin/ai-marketing/videos', body: { brief: 'Проморолик для автоматического удаления' } });
+  const next = api({ method: 'VIDEO_COMPLETE' }).body.item;
+  expect(api({ method: 'VIDEO_EXPIRE', at: next.expires_at }).body.removed).toBe(1);
+  await page.reload();
+  await expect(page.getByRole('article').filter({ hasText: 'Проморолик для автоматического удаления' })).toHaveCount(0);
+  expect(api({ method: 'GET', path: `/api/admin/ai-marketing/videos/${next.id}/file` }).status).toBe(404);
+});
+
 for (const width of [1440, 390]) test(`Standalone video needs only a brief at ${width}px`, async ({ page }, info) => {
   test.setTimeout(90000);
   await page.setViewportSize({ width, height: 950 });

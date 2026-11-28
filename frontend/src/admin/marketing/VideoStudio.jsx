@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Field, Panel } from './Widgets.jsx';
+import { Dialog, Field, Panel } from './Widgets.jsx';
 
 const labels = { queued_script: 'Сценарий в очереди', writing_script: 'Агент пишет сценарий', queued_render: 'Ожидает видеоворкер на ПК',
   rendering: 'Создание видео', complete: 'Готово к скачиванию', error: 'Нужна повторная попытка', cancelled: 'Отменён' };
@@ -31,6 +31,7 @@ function VideoProject({ item, busy, request, readFile, downloadFile }) {
   const [preview, setPreview] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [deleting, setDeleting] = useState(false);
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
   const file = `/videos/${item.id}/file`;
   async function showPreview() {
@@ -38,6 +39,12 @@ function VideoProject({ item, busy, request, readFile, downloadFile }) {
     try { setPreview(URL.createObjectURL(await readFile(file))); }
     catch (e) { setError(e.message); }
     finally { setLoading(false); }
+  }
+  async function remove() {
+    setError('');
+    const result = await request(`/videos/${item.id}`, { method: 'DELETE', body: { expected_version: item.version }, message: 'Видео удалено' });
+    if (result) setDeleting(false);
+    else setError('Не удалось удалить видео. Обновите страницу и повторите попытку.');
   }
   const active = ['queued_script', 'writing_script', 'queued_render', 'rendering'].includes(item.status);
   const message = item.status === 'rendering' ? stages[item.stage] || labels.rendering : labels[item.status];
@@ -51,13 +58,20 @@ function VideoProject({ item, busy, request, readFile, downloadFile }) {
     </ol></details>}
     {preview && <video className="mkt-video-preview" src={preview} controls preload="metadata" aria-label={item.storyboard?.title} />}
     {error && <p role="alert">{error}</p>}
+    {item.status === 'complete' && item.expires_at && <p className="mkt-muted">Автоудаление: <time dateTime={item.expires_at}>{new Date(item.expires_at).toLocaleString('ru-RU', { timeZone: 'Asia/Tashkent', dateStyle: 'medium', timeStyle: 'short' })}</time> · Ташкент</p>}
     <div className="mkt-actions">
       {item.status === 'complete' && <><button disabled={busy} onClick={() => downloadFile(file, `${item.id}.mp4`)}>Скачать MP4</button>
         {!preview && <button disabled={loading} onClick={showPreview}>{loading ? 'Загрузка…' : 'Посмотреть видео'}</button>}
+        <button disabled={busy} onClick={() => { setError(''); setDeleting(true); }}>Удалить видео</button>
         <span className="mkt-muted">1080 × 1920 · 30 кадров/с · с озвучкой</span></>}
       {active && <button disabled={busy} onClick={() => request(`/videos/${item.id}/cancel`, { method: 'POST', body: { expected_version: item.version }, message: 'Видеопроект отменён' })}>Отменить</button>}
       {['error', 'cancelled'].includes(item.status) && <button disabled={busy} onClick={() => request(`/videos/${item.id}/retry`, { method: 'POST', body: { expected_version: item.version }, message: 'Видеопроект возвращён в очередь' })}>Повторить</button>}
     </div>
+    {deleting && <Dialog title="Удалить видео?" onClose={() => { if (!busy) setDeleting(false); }}>
+      <p>MP4 будет удалён с сервера, а видео исчезнет из списка. Скачанная копия на вашем устройстве сохранится.</p>
+      {error && <p role="alert">{error}</p>}
+      <div className="mkt-actions"><button disabled={busy} onClick={() => setDeleting(false)}>Оставить видео</button><button disabled={busy} onClick={remove}>Удалить MP4</button></div>
+    </Dialog>}
   </article>;
 }
 
@@ -82,6 +96,7 @@ export function VideoStudio(props) {
     <aside className="mkt-callout" aria-label="Видеоворкер">
       <strong>{data.video_worker?.online ? 'Видеоворкер на ПК подключён' : 'Видеоворкер на ПК не в сети'}</strong>
       <p>Рендеринг выполняется на вашем ПК. {data.video_worker?.online ? 'Оставьте его включённым до завершения озвучки и монтажа.' : 'Сценарий создаётся на сервере и ждёт подключения ПК.'} Сервер принимает и проверяет готовый MP4. Создание видео не публикует его в соцсетях.</p>
+      <p>Готовые видео автоматически удаляются с сервера через 48 часов после создания. Скачайте нужные ролики до этого срока.</p>
     </aside>
     {(data.video_projects || []).map(item => <VideoProject key={item.id} {...props} item={item} />)}
     {!data.video_projects?.length && <p className="mkt-muted">Здесь появятся сценарии и готовые видео.</p>}

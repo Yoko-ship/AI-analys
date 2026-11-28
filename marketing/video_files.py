@@ -1,15 +1,19 @@
 """Verify narrated MP4 exports before marking an independent project complete."""
 from fractions import Fraction
+from datetime import datetime, timezone
 import hashlib
 import json
+import logging
 from pathlib import Path
+import re
 import shutil
 import subprocess
 
 from . import media, store as s, video_studio as studio
-from .errors import MarketingError
+from .errors import MarketingError, require_owner
 
 MAX_BYTES = 80_000_000
+log = logging.getLogger(__name__)
 
 
 def upload_path(identifier, token):
@@ -61,9 +65,10 @@ def inspect_video(path):
 
 def path(item):
     name = item.get("file_name", "")
-    if not name or Path(name).name != name or "/" in name or "\\" in name:
+    root = media.directory()
+    if not re.fullmatch(r'video_export_[0-9a-f]{32}\.mp4', name) or (root / name).resolve().parent != root:
         raise MarketingError("VIDEO_UNAVAILABLE", "Файл видео недоступен.", 404)
-    return media.directory() / name
+    return root / name
 
 
 def finish(identifier, token, uploaded, now):
@@ -82,19 +87,55 @@ def finish(identifier, token, uploaded, now):
         with s.connection(write=True) as c:
             item = studio.leased(c, identifier, token, now)
             return studio._save(c, item, status="complete", stage="complete", lease_token=None,
-                                file_name=name, sha256=digest, metadata={**metadata, **item.get('render_profile', {})})
+                                completed_at=now.isoformat(), file_name=name, sha256=digest,
+                                metadata={**metadata, **item.get('render_profile', {})})
     except Exception:
         destination.unlink(missing_ok=True)
         raise
 
 
-def read(item):
+def read(item, *, now=None):
+    now = now or datetime.now(timezone.utc)
     try:
         target = path(item)
-        if item["status"] == "complete" and 0 < target.stat().st_size <= MAX_BYTES:
+        if item["status"] == "complete" and studio.expiry(item) > now and 0 < target.stat().st_size <= MAX_BYTES:
             raw = target.read_bytes()
             if hashlib.sha256(raw).hexdigest() == item["sha256"]:
                 return raw
     except OSError:
         pass
     raise MarketingError("VIDEO_UNAVAILABLE", "Файл видео недоступен или повреждён.", 404)
+
+
+def delete(actor, identifier, version, now):
+    require_owner(actor)
+    with s.connection(write=True) as c:
+        item = s.get(c, 'video_project', identifier)
+        if item['status'] == 'deleted':
+            return item
+        if item['version'] != version:
+            raise MarketingError('VERSION_CONFLICT', 'Видеопроект изменился. Обновите страницу.')
+        if item['status'] != 'complete':
+            raise MarketingError('VIDEO_NOT_COMPLETE', 'Удаление доступно для готового видео.')
+        return _remove(c, item, actor, 'video_deleted', now)
+
+
+def expire(now):
+    removed = 0
+    with s.connection(write=True) as c:
+        for item in s.list_items(c, 'video_project', status='complete'):
+            if studio.expiry(item) > now:
+                continue
+            try:
+                _remove(c, item, studio.AGENT, 'video_expired', now)
+                removed += 1
+            except (OSError, MarketingError):
+                log.warning('Could not remove expired video %s; will retry', item['id'])
+    return removed
+
+
+def _remove(c, item, actor, action, now):
+    # Keep the record eligible for retry if file removal fails.
+    path(item).unlink(missing_ok=True)
+    return s.put(c, 'video_project', {**item, 'status': 'deleted', 'deleted_at': now.isoformat()},
+                 actor=actor, action=action, expected_version=item['version'])

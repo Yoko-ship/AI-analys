@@ -50,6 +50,26 @@ if request["method"] == "VIDEO_DIRECTOR":
     video_studio.run_one(Director(), datetime.now(timezone.utc))
     print(json.dumps({"status": 200, "body": {"ok": True}}))
     sys.exit(0)
+if request['method'] in {'VIDEO_COMPLETE', 'VIDEO_EXPIRE'}:
+    from datetime import datetime, timezone
+    from marketing import video_studio, video_files
+    at = datetime.fromisoformat(request['at']) if request.get('at') else datetime.now(timezone.utc)
+    if request['method'] == 'VIDEO_COMPLETE':
+        from unittest.mock import patch
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tests'))
+        from test_marketing_video_studio import Director
+        video_studio.run_one(Director(), at)
+        claimed = video_studio.claim(at)
+        source = Path(sys.argv[1]).with_suffix('.export.mp4')
+        source.write_bytes(b'video download fixture')
+        with patch.object(video_files, 'inspect_video', return_value={'duration_seconds': 32}):
+            item = video_files.finish(claimed['id'], claimed['lease_token'], source, at)
+        source.unlink()
+        result = {'item': video_studio.public(item)}
+    else:
+        result = {'removed': video_files.expire(at)}
+    print(json.dumps({'status': 200, 'body': result}))
+    sys.exit(0)
 if request["method"] == "META_CONFIGURE":
     from cryptography.fernet import Fernet
     meta_fixture.write_text(Fernet.generate_key().decode(), encoding="utf-8")

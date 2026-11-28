@@ -12,7 +12,19 @@ ACTIVE = {"queued_script", "writing_script", "queued_render", "rendering"}
 
 
 def public(item):
-    return {key: value for key, value in item.items() if key not in {"lease_token", "file_name"}}
+    result = {key: value for key, value in item.items() if key not in {"lease_token", "file_name"}}
+    if item['status'] == 'complete':
+        result['expires_at'] = expiry(item).isoformat()
+    return result
+
+
+def expiry(item):
+    return timestamp(item.get('completed_at') or item['updated_at']) + timedelta(hours=48)
+
+
+def list_projects(c, now):
+    return [public(item) for item in s.list_items(c, 'video_project')
+            if item['status'] != 'deleted' and (item['status'] != 'complete' or expiry(item) > now)]
 
 
 def _save(c, item, **changes):

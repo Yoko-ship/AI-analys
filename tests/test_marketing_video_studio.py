@@ -27,6 +27,114 @@ def project():
     return video_studio.create(OWNER, {"brief": "PR-ролик о сайте UZStock и разделе новостей"})
 
 
+def completed_video(monkeypatch, tmp_path, at=NOW):
+    from marketing import video_studio as v, video_files
+    item = project()
+    v.run_one(Director(), at)
+    claimed = v.claim(at)
+    source = tmp_path / 'completed.mp4'
+    source.write_bytes(b'completed video export')
+    monkeypatch.setattr(video_files, 'inspect_video', lambda _: {'duration_seconds': 32})
+    return video_files.finish(item['id'], claimed['lease_token'], source, at)
+
+
+def test_owner_can_delete_a_completed_video_without_leaving_its_file(monkeypatch, tmp_path):
+    from marketing import video_files, video_studio as v
+    item = completed_video(monkeypatch, tmp_path)
+    target = video_files.path(item)
+    for actor, version in [({'role': 'viewer'}, item['version']), (OWNER, item['version'] - 1)]:
+        with pytest.raises(MarketingError):
+            video_files.delete(actor, item['id'], version, NOW)
+        assert target.exists()
+    removed = video_files.delete(OWNER, item['id'], item['version'], NOW)
+    assert removed['status'] == 'deleted' and not target.exists()
+    assert video_files.delete(OWNER, item['id'], item['version'], NOW) == removed
+    with store.connection() as c:
+        assert v.list_projects(c, NOW) == []
+        assert store.history(c, 'video_project', item['id'])[-1]['action'] == 'video_deleted'
+    with pytest.raises(MarketingError):
+        video_files.read(removed)
+    pending = project()
+    with pytest.raises(MarketingError):
+        video_files.delete(OWNER, pending['id'], pending['version'], NOW)
+
+
+@pytest.mark.parametrize('legacy', [False, True])
+def test_videos_expire_at_48_hours_after_completion_not_queue_time_or_later_edits(monkeypatch, tmp_path, legacy):
+    from marketing import video_files, video_studio as v
+    item = completed_video(monkeypatch, tmp_path)
+    with store.connection(write=True) as c:
+        if legacy:
+            item.pop('completed_at', None)
+            monkeypatch.setattr(store, 'now', lambda: NOW.isoformat())
+        else:
+            assert item['completed_at'] == NOW.isoformat()
+            monkeypatch.setattr(store, 'now', lambda: (NOW + timedelta(days=1)).isoformat())
+        item = store.put(c, 'video_project', item, actor=OWNER, action='metadata', expected_version=item['version'])
+    expiry = NOW + timedelta(days=2)
+    assert v.public(item)['expires_at'] == expiry.isoformat()
+    assert video_files.read(item, now=expiry - timedelta(microseconds=1)) == b'completed video export'
+    with pytest.raises(MarketingError):
+        video_files.read(item, now=expiry)
+    target = video_files.path(item)
+    younger = completed_video(monkeypatch, tmp_path, at=NOW + timedelta(minutes=5))
+    unrelated = target.with_name('social-post.mp4')
+    unrelated.write_bytes(b'keep social media assets')
+    pending = project()
+    assert video_files.expire(expiry - timedelta(microseconds=1)) == 0
+    assert video_files.expire(expiry) == 1
+    assert not target.exists()
+    assert video_files.path(younger).exists() and unrelated.exists()
+    assert video_files.expire(expiry) == 0
+    with store.connection() as c:
+        assert {row['id'] for row in v.list_projects(c, expiry)} == {younger['id'], pending['id']}
+
+
+def test_server_retention_runs_even_when_processing_is_paused_and_other_work_fails(monkeypatch, tmp_path):
+    from marketing import video_files, worker
+    item = completed_video(monkeypatch, tmp_path)
+    with store.connection(write=True) as c:
+        store.put(c, 'settings', {'id': 'pause', 'processing': True}, actor=OWNER, action='pause', expected_version=0)
+    def unavailable(_):
+        raise RuntimeError('Unrelated worker failure')
+    monkeypatch.setattr(worker.agents, 'recover', unavailable)
+    with pytest.raises(RuntimeError, match='Unrelated'):
+        worker.tick(now=NOW + timedelta(days=2))
+    assert not video_files.path(item).exists()
+
+
+def test_retention_retries_failed_file_removal_and_continues_with_other_exports(monkeypatch, tmp_path):
+    from pathlib import Path
+    from marketing import video_files
+    first = completed_video(monkeypatch, tmp_path)
+    second = completed_video(monkeypatch, tmp_path)
+    blocked = video_files.path(first)
+    unlink = Path.unlink
+    def fail_one(path, **kwargs):
+        if path == blocked:
+            raise PermissionError('File temporarily unavailable')
+        return unlink(path, **kwargs)
+    monkeypatch.setattr(Path, 'unlink', fail_one)
+    assert video_files.expire(NOW + timedelta(days=2)) == 1
+    assert blocked.exists() and not video_files.path(second).exists()
+    monkeypatch.setattr(Path, 'unlink', unlink)
+    assert video_files.expire(NOW + timedelta(days=2)) == 1
+    assert not blocked.exists()
+
+
+@pytest.mark.parametrize('name', ['../outside.mp4', 'social-post.mp4'])
+def test_deletion_never_unlinks_an_unrelated_file(monkeypatch, tmp_path, name):
+    from marketing import video_files, media
+    item = completed_video(monkeypatch, tmp_path)
+    unrelated = media.directory() / name
+    unrelated.write_bytes(b'keep')
+    with store.connection(write=True) as c:
+        item = store.put(c, 'video_project', {**item, 'file_name': name}, actor=OWNER, action='bad_metadata', expected_version=item['version'])
+    with pytest.raises(MarketingError):
+        video_files.delete(OWNER, item['id'], item['version'], NOW)
+    assert unrelated.read_bytes() == b'keep'
+
+
 def test_video_agent_needs_only_a_brief_and_never_creates_a_social_post():
     from marketing import video_studio as v
     item = project()
@@ -141,10 +249,10 @@ def test_video_upload_requires_narration_and_keeps_cancelled_work_private(monkey
     monkeypatch.setattr(video_files, "inspect_video", lambda path: {"duration_seconds": 32, "width": 1080, "height": 1920})
     ready = video_files.finish(item["id"], claimed["lease_token"], source, NOW)
     assert ready["status"] == "complete"
-    assert video_files.read(ready) == b"synthetic video file"
+    assert video_files.read(ready, now=NOW) == b"synthetic video file"
     video_files.path(ready).write_bytes(b"corrupted")
     with pytest.raises(MarketingError):
-        video_files.read(ready)
+        video_files.read(ready, now=NOW)
 
 
 def test_video_upload_chunks_resume_without_duplication_or_crossing_leases(tmp_path):

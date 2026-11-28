@@ -7,7 +7,7 @@ import os
 from . import agents, automation, channels, delivery, execution, incidents, media, meta_confirmation, model_runtime, news_review, production, reports, scheduling, source_adapters, sources, store as s, telegram_news, website
 from .errors import MarketingError
 from .permissions import timestamp
-from . import video_studio
+from . import video_studio, video_files
 
 log = logging.getLogger(__name__)
 ACTOR = {"id": "worker", "role": "coordinator"}
@@ -16,6 +16,7 @@ ACTOR = {"id": "worker", "role": "coordinator"}
 def tick(*, model=None, transport=None, fetch=None, now=None):
     supplied_now = now
     now = now or datetime.now(timezone.utc)
+    video_files.expire(now)
     agents.recover(now)
     production.recover_completed(now)
     execution.reconcile(now)

@@ -153,7 +153,7 @@ class RenderRequest(Version):
 def workspace(request: Request):
     from . import telegram_news
     with s.connection() as c:
-        video_projects = [video_studio.public(item) for item in s.list_items(c, "video_project")]
+        video_projects = video_studio.list_projects(c, datetime.now(timezone.utc))
         data = {plural: s.list_items(c, kind) for plural, kind in (
             ("accounts", "account"), ("strategies", "strategy"), ("evidence", "evidence"),
             ("candidates", "candidate"), ("deliveries", "delivery"), ("tasks", "task"), ("snapshots", "snapshot"),
@@ -206,6 +206,12 @@ def video_file(request: Request, identifier: str):
         item = s.get(c, "video_project", identifier)
     return Response(video_files.read(item), media_type="video/mp4",
                     headers={"Content-Disposition": 'attachment; filename="uzstock-video.mp4"'})
+
+
+@router.delete('/videos/{identifier}')
+def delete_video(request: Request, identifier: str, body: Version):
+    item = video_files.delete(actor(request), identifier, body.expected_version, datetime.now(timezone.utc))
+    return reply(request, {'item': video_studio.public(item)})
 
 
 @router.post('/recovery/complete')
