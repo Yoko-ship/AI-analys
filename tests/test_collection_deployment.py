@@ -41,11 +41,15 @@ def test_monitor_connects_to_the_published_host_port_not_the_container_port():
     assert command[command.index("--api-url") + 1] == f"http://{address}:{port}"
 
 
-def test_openinfo_filings_watcher_runs_at_1620_tashkent_monday_to_saturday():
+def test_openinfo_filings_watcher_runs_twice_daily_in_tashkent():
     installed, _ = units()
     timer = installed["/etc/systemd/system/uzstock-reports-watch.timer"]
     assert re.findall(r"^OnCalendar=(.+)$", timer, re.MULTILINE) == [
-        "Mon..Sat *-*-* 16:20:00 Asia/Tashkent"
+        "*-*-* 12,18:00:00 Asia/Tashkent"
+    ]
+    overnight = installed["/etc/systemd/system/uzstock-financial-ingestion.timer"]
+    assert re.findall(r"^OnCalendar=(.+)$", overnight, re.MULTILINE) == [
+        "*-*-* 02:00:00 Asia/Tashkent"
     ]
 
 
