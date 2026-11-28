@@ -1,5 +1,10 @@
 const pick=(lang,ru,uz,en)=>({ru,uz,en}[lang]||ru);
 
+export function visibleReportRatios(rows = []) {
+  return rows.some(row => row.metric_code === 'book_value_per_share')
+    ? rows.filter(row => row.metric_code !== 'price_to_book') : rows;
+}
+
 export function displayReportRatio(item, lang) {
   const last = item?.last_verified;
   if (item?.value != null || last?.value == null || !last.period_end) return item;

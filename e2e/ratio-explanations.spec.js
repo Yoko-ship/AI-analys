@@ -21,7 +21,7 @@ async function setup(page,lang='en') {
       ['roe','roa','current_ratio','quick_ratio','debt_ratio','debt_to_equity','total_asset_turnover','return_to_capital_employed'].map(f=>[f,{money:false,unit:'%',values:{2025:20}}]))};
     if(path.endsWith('/financials/columns'))data=columns;
     if(path.endsWith('/analytics'))data={ok:true,snapshot:{kind:'bank',period:'2025',roe:20},growth:[],quarters:{rows:[]}};
-    if(path.endsWith('/ai-report'))data={status:'available',period:'2025',ratios:[
+    if(path.endsWith('/ai-report'))data={status:'available',period:'2025',issuer:{organization_type:'bank'},ratios:[
       {metric_code:'nim',name_en:'NIM',name_ru:'Чистая процентная маржа',value:4.2,unit:'percent',meaning_en:'Net interest income relative to average earning assets.',meaning_ru:'Чистый процентный доход относительно средних доходных активов.'},
       {metric_code:'cost_of_risk',name_en:'Cost of risk',value:null,reason_code:'INPUTS_MISSING',meaning_en:'Credit loss expense relative to average loans.'},
     ]};
@@ -72,6 +72,8 @@ test('catalog ratio meanings move into ! while missing-data reasons remain visib
   await setup(page);
   await page.goto('/catalog?t=HMKB&f=RAT');
   const sector=page.locator('.terminal-sector-metrics');
+  await expect(sector.getByRole('region',{name:'Banking ratios',exact:true})).toContainText('NIM');
+  await expect(sector.getByRole('region',{name:'Banking ratios',exact:true})).toContainText('Cost of risk');
   await expect(sector.locator('.term-info-btn')).toHaveText(['!','!']);
   await expect(sector).not.toContainText('Net interest income relative');
   await expect(sector).toContainText('Components are incomplete or invalid');
@@ -106,15 +108,15 @@ for(const lang of ['ru','uz','en'])for(const theme of ['light','dark'])test(`ban
     return help.left-label.right;
   });
   expect(helpGap).toBeLessThanOrEqual(12);
-  await expect(sector.getByRole('heading',{level:3})).toBeVisible();
-  await expect(sector.locator('thead')).toContainText(report.period);
+  await expect(sector.locator('.terminal-report-ratios-head h3')).toBeVisible();
+  await expect(sector.locator('thead').first()).toContainText(report.period);
   expect(await sector.locator('tbody td').first().evaluate(el=>parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(18);
   expect(await textContrast(sector.locator('tbody td').first())).toBeGreaterThanOrEqual(4.5);
   expect(await textContrast(sector.locator('tbody td .muted').first())).toBeGreaterThanOrEqual(4.5);
   await sector.locator('.term-info-btn').first().focus();
   await expect(page.getByRole('tooltip')).toContainText(report.ratios[0][`meaning_${lang}`]);
   await page.keyboard.press('Escape');
-  const [download]=await Promise.all([page.waitForEvent('download'),sector.getByRole('button',{name:'CSV',exact:true}).click()]);
+  const [download]=await Promise.all([page.waitForEvent('download'),sector.getByRole('button',{name:'CSV',exact:true}).first().click()]);
   const csv=await readDownload(download);
   expect(csv).toContain(report.period);
   expect(csv).toContain(report.ratios[0][`name_${lang}`]);
@@ -186,7 +188,7 @@ for(const theme of ['light','dark'])test(`investor metrics show units and readab
       {metric_code:'operating_margin',name_ru:'Операционная маржа',value:11.65,unit:'percent',meaning_ru:'Операционная прибыль относительно выручки.',formula:'operating_income / revenue × 100'},
       {metric_code:'book_value',name_ru:'Балансовая стоимость капитала',value:500,unit:'UZS_thousand'},
       {metric_code:'interest_debt_to_equity',name_ru:'Долг / капитал (D/E)',value:0.5,unit:'ratio'},
-      {metric_code:'price_to_book',name_ru:'P/BV',value:2,unit:'ratio',market_as_of:'2026-07-01'},
+      {metric_code:'book_value_per_share',name_ru:'Балансовая стоимость на акцию, сум',value:5000,unit:'UZS_per_share'},
       {metric_code:'eps_basic',name_ru:'Базовая прибыль на акцию (EPS)',value:null,unit:'UZS_per_share',reason_code:'EPS_INPUTS_MISSING'},
     ],additional_ratios:[
       {metric_code:'P7',name_ru:'Прибыль до налога / выручка',value:12,unit:'percent'},
@@ -198,7 +200,7 @@ for(const theme of ['light','dark'])test(`investor metrics show units and readab
   const sector=page.locator('.terminal-sector-metrics');
   await expect(sector.getByRole('row').filter({hasText:'Балансовая стоимость капитала'})).toContainText('500 тыс. UZS');
   await expect(sector.getByRole('row').filter({hasText:'Долг / капитал'})).toContainText('0,5 ×');
-  await expect(sector.getByRole('row').filter({hasText:'P/BV'})).toContainText('2026-07-01');
+  await expect(sector.getByRole('row').filter({hasText:'Балансовая стоимость на акцию, сум'})).toContainText('5 000 UZS/акция');
   await expect(sector.getByRole('row').filter({hasText:'Базовая прибыль'})).toContainText('Нет подтверждённой EPS или данных для её расчёта');
   await expect(sector.getByText('Прибыль до налога / выручка',{exact:true})).not.toBeVisible();
   await sector.getByText('Дополнительные показатели',{exact:true}).click();

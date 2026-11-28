@@ -47,10 +47,23 @@ for(const theme of ['light','dark'])test(`shared IFRS investor has all sections,
   for(const name of ['CF Cash flows','EQ Equity','RAT Ratios','Dashboards','Notes','Quality']) {
     await ui.getByRole('tab',{name,exact:true}).click();
     await expect(ui.locator('[role="tabpanel"]')).toBeVisible();
+    if(name==='RAT Ratios') {
+      const bank=ui.getByRole('region',{name:'Banking ratios',exact:true});
+      await expect(bank.locator('article')).toHaveCount(3);
+      for(const label of ['NIM','CIR','Cost of risk']) await expect(bank).toContainText(label);
+      await expect(bank).not.toContainText('ROE');
+      await expect(ui.getByRole('region',{name:'General ratios',exact:true})).toContainText('ROE');
+      await bank.locator('.investor-number').first().click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await bank.screenshot({path:testInfo.outputPath(`bank-ratios-${theme}.png`)});
+    }
   }
   await ui.getByRole('tab',{name:'Dashboards',exact:true}).click();
   await expect(ui.getByRole('heading',{name:'Debt and liquidity',exact:true})).toBeVisible();
   await page.setViewportSize({width:390,height:844});
+  await expect(ui.getByRole('region',{name:'Banking ratios',exact:true})).toBeVisible();
+  await ui.getByRole('region',{name:'Banking ratios',exact:true}).screenshot({path:testInfo.outputPath(`bank-ratios-mobile-${theme}.png`)});
   await ui.getByRole('tab',{name:'Overview',exact:true}).click();
   const issuerBounds=await ui.getByLabel('Issuer',{exact:true}).boundingBox();
   expect(issuerBounds.x+issuerBounds.width).toBeLessThanOrEqual(390);
@@ -60,6 +73,16 @@ for(const theme of ['light','dark'])test(`shared IFRS investor has all sections,
   await ui.getByLabel('Scope',{exact:true}).selectOption('separate');
   await expect(ui.getByText('No approved source rows for this scope.',{exact:true})).toBeVisible();
   await expect(ui.locator('.investor-kpis')).toHaveCount(0);
+});
+
+test('non-bank IFRS ratios retain cost of risk without a banking section',async({page})=>{
+  await setup(page);
+  await page.route('**/financials/columns?*',route=>route.fulfill({json:{...report,template:'leasing',display_template:'leasing',ratios:report.ratios.filter(row=>['roe','cost_of_risk'].includes(row.metric_id))}}));
+  await page.goto('/company/HMKB?tab=financials&standard=MSFO');
+  const ui=page.getByTestId('ifrs-investor');
+  await ui.getByRole('tab',{name:'RAT Ratios',exact:true}).click();
+  await expect(ui.getByRole('region',{name:'Banking ratios',exact:true})).toHaveCount(0);
+  await expect(ui.locator('.investor-ratios')).toContainText('Cost of risk');
 });
 
 test('admin catalog still hides MSFO including old links and panels',async({page})=>{
@@ -156,7 +179,7 @@ test('KASU shows the restated 2023 balance sheet alongside the two later years',
 import json, os, sys, tempfile
 from unittest.mock import patch
 from financial_columns import service
-with tempfile.TemporaryDirectory() as scratch:
+with tempfile.TemporaryDirectory(ignore_cleanup_errors=os.name == 'nt') as scratch:
     os.environ['CATALOG_DB_PATH'] = scratch + '/catalog.db'
     rows = []
     for year, amount in [(2023, '338699936'), (2024, '395564291'), (2025, '467708505')]:
@@ -191,7 +214,7 @@ import json, os, tempfile
 from unittest.mock import patch
 from financial_columns import service
 from financial_columns.investor_sources import audited_fund
-with tempfile.TemporaryDirectory() as scratch:
+with tempfile.TemporaryDirectory(ignore_cleanup_errors=os.name == 'nt') as scratch:
     os.environ['CATALOG_DB_PATH'] = scratch + '/catalog.db'
     cash = next(r for r in audited_fund('UZNF', '1059', 'separate') if r['metric_id'] == 'cash')
     opening = dict(cash, metric_id='cash_begin', source_code=None, source_form='CF', statement_period_end='2026-09-30',
@@ -242,7 +265,7 @@ from unittest.mock import patch
 from financial_columns import service
 ticker, kind, filename = sys.argv[1:]
 rows = json.loads((Path('tests/fixtures/financial_columns') / filename).read_text())
-with tempfile.TemporaryDirectory() as scratch:
+with tempfile.TemporaryDirectory(ignore_cleanup_errors=os.name == 'nt') as scratch:
     os.environ['CATALOG_DB_PATH'] = scratch + '/catalog.db'
     with patch.object(service, 'organization_kind', return_value=kind), patch.object(service.publication, 'snapshots', return_value=[]), patch.object(service.publication, 'scopes', return_value=['consolidated']), patch.object(service.observations, 'ifrs', return_value=rows):
         print(json.dumps(service.load(ticker, form='MSFO', view='investor', scope='consolidated', freq='annual')))

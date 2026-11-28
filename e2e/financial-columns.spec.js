@@ -124,11 +124,12 @@ test('HMKB current ratios show annualization and matching source periods',async(
       [source('net_income'),source('total_assets','2025'),source('total_assets')]],
     ['cir','CIR',String(1819867178/4249412165*100),false,'operating costs / operating income before credit losses × 100',[]],
     ['nim','NIM',null,false,'net_interest_before_ecl / average(earning_assets) × 100 × 12 / 9',[]],
+    ['cost_of_risk','Cost of risk',null,false,'loan credit loss cost / average(gross loans) × 100',[]],
   ].map(([metric_id,label,value,annualized,formula,components])=>({
     id:`ratio:${metric_id}`,metric_id,label,unit:'percent',source_form:'RAT',kind:'ratio',
     cells:Object.fromEntries(reports.columns.map(c=>[c.key,c.key===end?
       {value,quality:value==null?'missing':'valid',annualized,formula,components,
-        period_start:'2026-01-01',period_end:end,basis:'ytd',reason:value==null?'AVERAGE_EARNING_ASSETS_MISSING':null}:
+        period_start:'2026-01-01',period_end:end,basis:'ytd',reason:value==null?(metric_id==='nim'?'AVERAGE_EARNING_ASSETS_MISSING':'INPUTS_MISSING'):null}:
       {value:null,quality:'missing'}])),
   }));
   await setup(page,{ticker:'HMKB',func:'SUM',reports});
@@ -142,6 +143,12 @@ test('HMKB current ratios show annualization and matching source periods',async(
   await expect(last('roa')).toContainText('4.92');
   await expect(last('cir')).toHaveText('42.83');
   await expect(last('nim')).toContainText('A comparable average interest-earning asset base is missing.');
+  const bankGroup=terminal.getByRole('button',{name:/Banking ratios/});
+  await expect(bankGroup).toHaveAttribute('aria-expanded','true');
+  await bankGroup.click();
+  for(const metric of ['nim','cir','cost_of_risk']) await expect(terminal.locator(`tr[data-metric="${metric}"]`)).toHaveCount(0);
+  await expect(last('roe')).toBeVisible();
+  await bankGroup.click();
   // Ratio and owner exports must not inherit the income/balance tab filter.
   for (const name of ['CSV', 'XLSX']) {
     const url = new URL(await terminal.getByRole('link', {name, exact:true}).getAttribute('href'), page.url());

@@ -102,9 +102,9 @@ print(json.dumps({**report, 'ratios': calculate(report, rows) + statutory}))
   const table=page.locator('.terminal-sector-metrics');
   await expect(table).toContainText('2026Q3');
   await expect(table.getByRole('row').filter({hasText:'Долг / капитал'})).toContainText(expected);
-  const pb=table.getByRole('row').filter({hasText:'P/BV'});
+  const pb=table.getByRole('row').filter({hasText:'Балансовая стоимость на акцию, сум'});
   await expect(pb).toContainText('число обычных акций на отчётную дату');
-  await expect(pb).toContainText('2026-11-06');
+  await expect(pb).not.toContainText('Котировка');
   await expect(pb).not.toContainText('актуальной котировки');
   await expect(table.getByRole('row').filter({hasText:'Базовая прибыль'})).toContainText('средневзвешенное число обычных акций');
   if (ticker === 'CBSK') {
@@ -223,6 +223,13 @@ for(const [theme,width] of [['light',1440],['dark',390]]) test(`credit metrics a
     const annual=page.locator('.terminal-annual-ratios');
     await expect(annual).toBeVisible();
     await expect(annual.getByRole('row').filter({hasText:/^(NIM|CoR), %/})).toHaveCount(count?2:0);
+    const bank=annual.getByRole('rowgroup',{name:'Банковские показатели',exact:true});
+    await expect(bank).toHaveCount(ticker==='HMKB'?1:0);
+    if(ticker==='HMKB') {
+      await expect(bank).toContainText('NIM');
+      await expect(bank).toContainText('CoR');
+      await expect(bank).not.toContainText('ROE');
+    }
   }
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
   expect(errors).toEqual([]);
@@ -920,7 +927,7 @@ test('BVPS displays the last verified filing date and value when the selected pe
   await expect(row.getByRole('link')).toHaveAttribute('href', /dlid=298/);
 });
 
-test('BIOK P/BV uses Yangiyul’s filed shares and mobile EPS shows the missing basis', async ({page}, testInfo) => {
+test('BIOK book value per share uses Yangiyul’s filed shares and mobile EPS shows the missing basis', async ({page}, testInfo) => {
   await page.setViewportSize({width: 390, height: 844});
   const python = process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python';
   const report = JSON.parse(execFileSync(python, ['-c', `
@@ -943,10 +950,10 @@ print(json.dumps({**report, 'ratios': calculate(report, [], {**basis, 'verificat
   await page.route('**/api/v1/issuers/BIOK/ai-report?**', route => route.fulfill({json:report}));
   await run(page, 'BIOK RAT');
   const table = page.locator('.terminal-sector-metrics');
-  const bvps = table.getByRole('row').filter({hasText:'BVPS'});
-  await expect(bvps).toContainText('22 858,3');
-  const book = table.getByRole('row').filter({hasText:'P/BV'});
-  await expect(book).toContainText('0,63 ×');
+  const book = table.getByRole('row').filter({hasText:'Балансовая стоимость на акцию, сум'});
+  await expect(book).toContainText('22 858,3 UZS/акция');
+  await expect(table).not.toContainText('P/BV');
+  await expect(book).not.toContainText('Котировка');
   await expect(book.getByRole('link', {name:'Раскрытие об акциях'})).toHaveAttribute('href', /openinfo\.uz\/media\/int_report/);
   const eps = table.getByRole('row').filter({hasText:'Базовая прибыль'});
   await expect(eps).toContainText('средневзвешенное число обычных акций');

@@ -18,12 +18,12 @@ from financial_columns.nsbu import ebit as nsbu_ebit, ebit_line
 from .sector_numbers import decimal, number, ratio, total
 
 ADDITIONAL = {'P2', 'P7', 'P8'}
-VERSION = 'report-investor-metrics-11'
+VERSION = 'report-investor-metrics-12'
 HISTORICAL_METRICS = {'book_value_per_share', 'price_to_book', 'eps_basic', 'ebit'}
 SHARE_METRICS = {'price_to_book', 'book_value_per_share', 'eps_basic', 'eps_closing_estimate'}
 NAMES = {
     'ebit': ('EBIT', 'EBIT', 'EBIT'),
-    'book_value_per_share': ('Балансовая стоимость акции (BVPS)', 'Aksiyaning balans qiymati (BVPS)', 'Book value per ordinary share (BVPS)'),
+    'book_value_per_share': ('Балансовая стоимость на акцию, сум', 'Aksiyaning balans qiymati, so‘m', 'Book value per share, UZS'),
     'eps_closing_estimate': ('Приблизительная EPS по числу акций на конец периода', 'Davr oxiridagi aksiyalar bo‘yicha taxminiy EPS', 'Estimated EPS using closing shares'),
     'operating_margin': ('Операционная маржа', 'Operatsion marja', 'Operating margin'),
     'book_value': ('Балансовая стоимость капитала', 'Kapitalning balans qiymati', 'Book value of equity'),

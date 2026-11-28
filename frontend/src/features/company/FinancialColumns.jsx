@@ -1,3 +1,4 @@
+import {isBankRatio,RATIO_GROUP_LABELS} from '../../lib/ratioGroups.js';
 import { trackFeature } from "../../lib/track.js";
 import React from 'react';
 import { words } from '../../shared/TerminalTables.jsx';
@@ -16,7 +17,7 @@ const validFinancialColumns = data => data?.ok === true;
 // A new build must not reuse a previously cached export of the old table.
 const exportVersion = import.meta.url.split('/').pop();
 
-const FORM_ORDER = ['F2', 'BANK_PL', 'MFI_PL', 'INSURANCE_PL', 'PL', 'ASSETS', 'EQUITY', 'CF', 'DEBT', 'F1', 'BANK_BS', 'MFI_BS', 'INSURANCE_BS', 'BS', 'Equity', 'Notes', 'DERIVED', 'RAT'];
+const FORM_ORDER = ['F2', 'BANK_PL', 'MFI_PL', 'INSURANCE_PL', 'PL', 'ASSETS', 'EQUITY', 'CF', 'DEBT', 'F1', 'BANK_BS', 'MFI_BS', 'INSURANCE_BS', 'BS', 'Equity', 'Notes', 'DERIVED', 'RAT', 'BANK_RAT'];
 const QUALITY = {
   valid: ['Проверено', 'Tekshirilgan', 'Verified'], warn: ['Проверить', 'Tekshirish kerak', 'Review'],
   blocked: ['Расчёт заблокирован', 'Hisoblash bloklangan', 'Calculation blocked'],
@@ -26,6 +27,7 @@ const VIEWS = [['summary', 'Обзор по стандарту', 'Standart bo‘
   ['original', 'Исходные строки форм', 'Asl shakllar', 'Original forms'],
   ['ratios', 'Коэффициенты', 'Koeffitsiyentlar', 'Ratios'], ['owners', 'Акционеры', 'Aksiyadorlar', 'Shareholders']];
 const GROUPS = {
+  BANK_RAT: RATIO_GROUP_LABELS.bank,
   ASSETS: ['Активы', 'Aktivlar', 'Assets'], EQUITY: ['Капитал', 'Kapital', 'Equity'],
   DEBT: ['Обязательства и долговая нагрузка', 'Majburiyatlar va qarz', 'Liabilities and debt'],
   DERIVED: ['Расчётные показатели', 'Hisoblangan ko‘rsatkichlar', 'Calculated indicators'],
@@ -154,7 +156,9 @@ export function FinancialColumns({ ticker, lang = 'ru', standard = 'NSBU', scope
   const columns = (data?.columns || []).filter(c => Number(c.end.slice(0,4)) >= historyStart);
   const balancePeriods = showBalancePie ? columns.filter(column => column.basis !== 'ttm') : [];
   const balancePeriod = balancePeriods.find(column => balanceSelection?.url === url && column.key === balanceSelection.key) ?? balancePeriods.at(-1);
-  const visibleRows = view === 'ratios' ? data?.ratios : view === 'summary' ? data?.overview_rows ?? data?.rows : data?.rows;
+  const visibleRows = view === 'ratios' ? data?.ratios?.map(row =>
+    (data.display_template||data.template)==='bank' && isBankRatio(row.metric_id) ? {...row,display_group:'BANK_RAT'} : row
+  ) : view === 'summary' ? data?.overview_rows ?? data?.rows : data?.rows;
   const statementContext = {ticker, issuer_id: data?.issuer_id, scope, standard};
   const renderStatementValue = (row, cell, period) => <FinancialValue cell={cell} format={format} t={t}
     open={part => setPassport({cell:part,row,end:period.end,standard,scope})}/>;

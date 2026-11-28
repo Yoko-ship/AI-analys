@@ -132,6 +132,7 @@ def test_abkz_charter_and_filing_verify_september_book_value(report, monkeypatch
     inject(monkeypatch, [{**r, 'period_end':'2026-09-30', 'period_start':'2026-09-30'} for r in rows])
     out = metrics(report)
     book = out['book_value_per_share']
+    assert book['name_ru'] == 'Балансовая стоимость на акцию, сум'
     if treasury:
         assert book['value'] is None
         assert 'eps_closing_estimate' not in out
