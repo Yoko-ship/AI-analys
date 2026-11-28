@@ -221,12 +221,31 @@ test("company page defers the full analysis until the reader opens it", async ({
   await expect.poll(() => requested.some((path) => path.startsWith("/api/catalog/company/UZMK/reports"))).toBe(true);
 });
 
+test('bank report keeps bank ratios together and general ratios separate', async ({page}) => {
+  await api(page, {...PUBLIC_REPORT,issuer:{...PUBLIC_REPORT.issuer,organization_type:'bank'},ratios:[
+    {metric_code:'roe',method_id:'roe',name_ru:'ROE',value:20,unit:'percent'},
+    {metric_code:'nim',method_id:'nim',name_ru:'NIM',value:4.2,unit:'percent'},
+    {metric_code:'cost_of_risk',method_id:'cor',name_ru:'Стоимость риска',value:null,unit:'percent',reason_code:'INPUTS_MISSING'},
+    {metric_code:'cost_to_income',method_id:'cir',name_ru:'Cost/Income',value:40,unit:'percent'},
+  ]});
+  await page.goto('/company/UZMK');
+  await page.getByTestId('company-insight-card').getByRole('button',{name:'Открыть полный анализ'}).click();
+  const dialog=page.getByRole('dialog');
+  await dialog.getByText('Финансовые коэффициенты',{exact:true}).click();
+  const bank=dialog.getByRole('region',{name:'Банковские показатели',exact:true});
+  await expect(bank.getByTestId('verified-ratio-nim')).toContainText('4,2%');
+  await expect(bank.getByTestId('verified-ratio-cost_of_risk')).toContainText('Компоненты отсутствуют');
+  await expect(bank.getByTestId('verified-ratio-cost_to_income')).toContainText('40%');
+  await expect(bank.getByTestId('verified-ratio-roe')).toHaveCount(0);
+  await expect(dialog.getByRole('region',{name:'Общие показатели',exact:true}).getByTestId('verified-ratio-roe')).toBeVisible();
+});
+
 test('investor indicators retain units, precise missing inputs and additional ratios in the full report', async ({page}) => {
   await api(page, {...PUBLIC_REPORT,ratios:[
     {metric_code:'interest_debt_to_equity',method_id:'de',name_ru:'Долг / капитал (D/E)',value:36000000/173774432,unit:'ratio'},
     {metric_code:'book_value',method_id:'bv',name_ru:'Балансовая стоимость капитала',value:173774432,unit:'UZS_thousand'},
     {metric_code:'eps_basic',method_id:'eps',name_ru:'EPS',value:0.25,unit:'UZS_per_share'},
-    {metric_code:'price_to_book',method_id:'pb',name_ru:'P/BV',value:null,unit:'ratio',missing_inputs:['ordinary_shares']},
+    {metric_code:'book_value_per_share',method_id:'bvps',name_ru:'Book value per share',value:null,unit:'UZS_per_share',missing_inputs:['ordinary_shares']},
   ],additional_ratios:[PUBLIC_REPORT.ratios.find(r=>r.metric_code==='P2')]});
   await page.goto('/company/UZMK');
   await page.getByTestId('company-insight-card').getByRole('button',{name:'Открыть полный анализ'}).click();
@@ -235,7 +254,7 @@ test('investor indicators retain units, precise missing inputs and additional ra
   await expect(dialog.getByTestId('verified-ratio-interest_debt_to_equity')).toContainText('0,21 ×');
   await expect(dialog.getByTestId('verified-ratio-book_value')).toContainText('тыс. UZS');
   await expect(dialog.getByTestId('verified-ratio-eps_basic')).toContainText('0,25 UZS/акция');
-  await expect(dialog.getByTestId('verified-ratio-price_to_book')).toContainText('число обычных акций на отчётную дату');
+  await expect(dialog.getByTestId('verified-ratio-book_value_per_share')).toContainText('число обычных акций на отчётную дату');
   await dialog.getByText('Дополнительные показатели',{exact:true}).click();
   await expect(dialog.getByTestId('verified-ratio-P2')).toBeVisible();
 });
@@ -281,8 +300,8 @@ test("the company card shows dated verified ratios when a filing is missing", as
   const card = page.getByTestId('company-insight-card');
   await expect(card).toContainText('2 530,16 UZS/акция');
   await expect(card).toContainText('Последнее подтверждённое значение на 2026-06-30');
-  await expect(card).toContainText('0,43 ×');
-  await expect(card).toContainText('2025-05-20');
+  await expect(card).not.toContainText('0,43 ×');
+  await expect(card).not.toContainText('2025-05-20');
   await expect(card).toContainText('13,9 UZS/акция');
   await expect(card).toContainText('2025-01-01');
 });

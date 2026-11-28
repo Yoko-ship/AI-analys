@@ -1,6 +1,7 @@
 import React from 'react';
 import {RatioInfo} from '../../../shared/RatioInfo.jsx';
 import {words} from '../../../shared/TerminalTables.jsx';
+import {ratioGroups} from '../../../lib/ratioGroups.js';
 import './ratioOverview.css';
 
 const format=(value,lang)=>value==null?'—':Number(value).toLocaleString(lang==='en'?'en-US':'ru-RU',{maximumFractionDigits:2});
@@ -19,10 +20,12 @@ export function RatioOverview({snapshot,metrics,growth,form,scope,lang}) {
       </header>
       <div className="terminal-table-wrap"><table className="terminal-table terminal-annual-ratios">
         <caption className="sr-only">{title} · {snapshot.period||'—'} · {form} · {scopeLabel}</caption>
-        <tbody>{metrics.map(([key,label])=><tr key={key}>
+        {ratioGroups(metrics,snapshot.kind==='bank',([metric])=>metric).map(group=><tbody key={group.id} aria-label={words(lang,...group.label)}>
+          {group.id==='bank'&&<tr><th colSpan={2}>{words(lang,...group.label)}</th></tr>}
+          {group.rows.map(([key,label])=><tr key={key}>
           <th scope="row"><span className="terminal-ratio-label">{label}<RatioInfo metric={key} label={label} lang={lang}/></span></th>
           <td className={snapshot[key]==null?'is-missing':undefined}>{format(snapshot[key],lang)}</td>
-        </tr>)}</tbody>
+        </tr>)}</tbody>)}
       </table></div>
     </section>
     <section className="terminal-ratio-card terminal-growth-card">

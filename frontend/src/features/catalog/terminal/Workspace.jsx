@@ -1,8 +1,9 @@
+import {ratioGroups} from '../../../lib/ratioGroups.js';
 import { FilingScreener } from './FilingScreener.jsx';
 import { BankComparison, BankSectorBenchmarks } from './BankComparison.jsx';
 import { MetricValue } from './MetricValue.jsx';
 import { finLabel } from '../../../shared/financialLabels.jsx';
-import { displayReportRatio, reportRatioUnit, reportRatioReason } from '../../../lib/reportRatioDisplay.js';
+import { visibleReportRatios, displayReportRatio, reportRatioUnit, reportRatioReason } from '../../../lib/reportRatioDisplay.js';
 import OtherFilingValue from '../../../shared/OtherFilingValue.jsx';
 import { reportScopeLabel } from '../../../lib/reportingLabels.js';
 import { RatioInfo } from '../../../shared/RatioInfo.jsx';
@@ -300,7 +301,10 @@ function SectorMetrics({ticker,form,scope,lang,summary}) {
       </select></div>}
     </header>
     {summary?<><p>{data?.headline}</p><p>{data?.verdict_line}</p>{data?.risks?.length>0&&<ul>{data.risks.map((r,i)=><li key={i}>{r.text||r.message||r.code}</li>)}</ul>}</>:<>
-      {table(data?.ratios||[])}
+      {ratioGroups(visibleReportRatios(data?.ratios),data?.issuer?.organization_type==='bank').map(group=><section key={group.id} aria-label={words(lang,...group.label)}>
+        {group.id==='bank'&&<h3>{words(lang,...group.label)}</h3>}
+        {table(group.rows)}
+      </section>)}
       {data?.additional_ratios?.length>0&&<details className="verified-block"><summary>{words(lang,'Дополнительные показатели','Qo‘shimcha ko‘rsatkichlar','Additional indicators')}</summary>{table(data.additional_ratios)}</details>}
     </>}
     {data?.status&& !['available','stale'].includes(data.status)&&<p className="terminal-warning">{data.availability?.reason_text||words(lang,'Отчёт не прошёл проверку данных. Показатели недоступны.','Hisobot tekshiruvdan o‘tmadi.','The filing did not pass data checks. Metrics unavailable.')}</p>}

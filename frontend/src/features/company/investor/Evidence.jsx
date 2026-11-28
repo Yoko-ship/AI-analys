@@ -3,10 +3,25 @@ import {safeHref} from '../../../lib/safeHref.js';
 import {qualityReason} from '../financialColumnQuality.js';
 import {amount,selectedColumn,fieldValue,notesPages,ratioColumn} from './model.js';
 import {RatioInfo} from '../../../shared/RatioInfo.jsx';
+import {ratioGroups} from '../../../lib/ratioGroups.js';
 
 export function Ratios({data,t,format,open,lang,compact=false}) {
   const column=selectedColumn(data),ratios=(data.ratios||[]).filter(r=>r.cells?.[ratioColumn(data,r)?.key]?.quality!=='not_applicable');
-  return <section className="investor-panel investor-pad"><div className="investor-panel-head"><div><small>RAT / IFRS</small><h2>{t('Финансовые коэффициенты','Moliyaviy koeffitsiyentlar','Financial ratios')}</h2><p>{column?.label}</p></div></div><div className="investor-ratios">{(compact?ratios.slice(0,4):ratios).map(row=>{const selected=ratioColumn(data,row),cell=row.cells?.[selected?.key];return <article key={row.id}><div>{row.label} <RatioInfo name={row.label} field={row.metric_id} formula={cell?.formula} lang={lang}/></div><button type="button" className="investor-number" onClick={()=>open(row,cell,selected)}>{format(amount(cell,row.unit))}{cell?.value!=null?(row.unit==='percent'?'%':row.unit==='ratio'?'×':row.unit==='UZS_per_share'?' UZS':row.unit==='UZS_thousand'?t(' млрд UZS',' mlrd UZS',' billion UZS'):''):''}</button><small>{selected?.label}</small>{cell?.reason&&<small>{qualityReason(cell.reason,t)}</small>}</article>;})}</div>{!ratios.length&&<p>{t('Нет подтверждённых расчётов за выбранный период.','Tanlangan davr uchun tasdiqlangan hisoblar yo‘q.','No verified calculations for the selected period.')}</p>}</section>;
+  const groups=ratioGroups(ratios,data.display_template==='bank');
+  return <section className="investor-panel investor-pad">
+    <div className="investor-panel-head"><div><small>RAT / IFRS</small><h2>{t('Финансовые коэффициенты','Moliyaviy koeffitsiyentlar','Financial ratios')}</h2><p>{column?.label}</p></div></div>
+    {groups.map(group=><section key={group.id} aria-label={t(...group.label)}>
+      {(groups.length>1||group.id==='bank')&&<h3>{t(...group.label)}</h3>}
+      <div className="investor-ratios">{(compact&&group.id==='general'?group.rows.slice(0,4):group.rows).map(row=>{
+        const selected=ratioColumn(data,row),cell=row.cells?.[selected?.key];
+        return <article key={row.id}><div>{row.label} <RatioInfo name={row.label} field={row.metric_id} formula={cell?.formula} lang={lang}/></div>
+          <button type="button" className="investor-number" onClick={()=>open(row,cell,selected)}>{format(amount(cell,row.unit))}{cell?.value!=null?(row.unit==='percent'?'%':row.unit==='ratio'?'×':row.unit==='UZS_per_share'?' UZS':row.unit==='UZS_thousand'?t(' млрд UZS',' mlrd UZS',' billion UZS'):''):''}</button>
+          <small>{selected?.label}</small>{cell?.reason&&<small>{qualityReason(cell.reason,t)}</small>}
+        </article>;
+      })}</div>
+    </section>)}
+    {!ratios.length&&<p>{t('Нет подтверждённых расчётов за выбранный период.','Tanlangan davr uchun tasdiqlangan hisoblar yo‘q.','No verified calculations for the selected period.')}</p>}
+  </section>;
 }
 export function Notes({data,t}) {
   const pages=notesPages(data);

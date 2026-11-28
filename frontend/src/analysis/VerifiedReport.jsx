@@ -1,6 +1,7 @@
+import {ratioGroups} from '../lib/ratioGroups.js';
 import React from "react";
 import OtherFilingValue from '../shared/OtherFilingValue.jsx';
-import {displayReportRatio,reportRatioUnit,reportRatioReason} from '../lib/reportRatioDisplay.js';
+import {visibleReportRatios,displayReportRatio,reportRatioUnit,reportRatioReason} from '../lib/reportRatioDisplay.js';
 import "./verified-report.css";
 
 const pick = (lang, ru, uz, en) => ({ ru, uz, en }[lang] || ru);
@@ -57,7 +58,7 @@ const compactNumber = (value, lang) => value == null ? "—" : Number(value).toL
 
 export function ReportAvailability({ report, lang = "ru" }) {
   if (!report || ["available", "stale"].includes(report.status)) return null;
-  const historical = (report.ratios || []).map(r=>displayReportRatio(r,lang)).filter(r=>r.asOfLabel);
+  const historical = visibleReportRatios(report.ratios).map(r=>displayReportRatio(r,lang)).filter(r=>r.asOfLabel);
   const mappingFailed = report.status === "mapping_failed"
     || (report.data_quality || []).some((item) => item.code === "SOURCE_MAPPING_FAILED");
   const comparativeUnitConflict = (report.data_quality || []).some(
@@ -156,8 +157,10 @@ export default function VerifiedReport({ report, lang = "ru", narrative = false,
     {[[report.ratios,t("Финансовые коэффициенты", "Moliyaviy koeffitsiyentlar", "Financial ratios")],
       [report.additional_ratios,t("Дополнительные показатели", "Qo‘shimcha ko‘rsatkichlar", "Additional indicators")]].map(([items,title])=>items?.length > 0 ? <details className="verified-block" key={title}>
       <summary>{title}</summary>
-      <div className="verified-ratios">
-        {items.map(item=>displayReportRatio(item,lang)).map((item) => <article key={item.method_id} data-testid={`verified-ratio-${item.metric_code}`}>
+      {ratioGroups(visibleReportRatios(items),report.issuer?.organization_type==='bank').map(group=><section key={group.id} aria-label={t(...group.label)}>
+        {group.id==='bank'&&<h3>{t(...group.label)}</h3>}
+        <div className="verified-ratios">
+        {group.rows.map(item=>displayReportRatio(item,lang)).map((item) => <article key={item.method_id} data-testid={`verified-ratio-${item.metric_code}`}>
           <strong className="verified-ratio-name">{ratioText(item, lang, 0)}</strong>
           <p className="verified-ratio-value">{fmt(item.value, lang)}{item.value != null && reportRatioUnit(item.unit,lang)}</p>
           {item.asOfLabel && <small>{item.asOfLabel}</small>}
@@ -182,7 +185,8 @@ export default function VerifiedReport({ report, lang = "ru", narrative = false,
             </li>)}</ul>}
           </details>
         </article>)}
-      </div>
+        </div>
+      </section>)}
     </details> : null)}
     {withCommentary && report.analytical_issues?.length > 0 && <section className="verified-issues">
       <h3>{t("Проблемы и выводы", "Muammolar va xulosalar", "Issues and conclusions")}</h3>
