@@ -6,6 +6,8 @@ import sys
 
 import pytest
 
+from video_worker.process import run
+
 
 @pytest.mark.parametrize('platform,flags', [('win32', 0x08000000), ('linux', 0)])
 def test_background_processes_use_no_console_window(monkeypatch, platform, flags):
@@ -41,13 +43,13 @@ def test_captions_preserve_text_and_cannot_inject_ass_commands():
 def test_render_encodes_full_duration_with_motion_and_audible_narration(tmp_path, monkeypatch):
     from video_worker.render import render_scene
     audio, footage = tmp_path / "voice.wav", tmp_path / "site.mp4"
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=220:duration=4.01",
+    run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=220:duration=4.01",
                     str(audio)], check=True)
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=900x1000:rate=30:duration=4",
+    run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=900x1000:rate=30:duration=4",
                     "-c:v", "libx264", "-preset", "ultrafast", str(footage)], check=True)
     output = render_scene({"headline": "Как читать новости?", "narration": "Откройте UZStock и выберите интересующий вас материал."},
                           audio, footage, tmp_path, 1, 3)
-    result = subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", str(output)],
+    result = run(["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", str(output)],
                             capture_output=True, check=True)
     data = json.loads(result.stdout)
     assert float(data["format"]["duration"]) == pytest.approx(145 / 30, abs=.01)
@@ -57,7 +59,7 @@ def test_render_encodes_full_duration_with_motion_and_audible_narration(tmp_path
     from PIL import Image
     import numpy as np
     frame = tmp_path / 'monitor.png'
-    subprocess.run(['ffmpeg', '-y', '-v', 'error', '-ss', '2', '-i', str(output), '-frames:v', '1', str(frame)], check=True)
+    run(['ffmpeg', '-y', '-v', 'error', '-ss', '2', '-i', str(output), '-frames:v', '1', str(frame)], check=True)
     pixels = np.asarray(Image.open(frame).convert('RGB'))
     red = (pixels[:, :, 0] > 180) & (pixels[:, :, 1] < 60) & (pixels[:, :, 2] < 60)
     red[:400] = False
@@ -70,6 +72,47 @@ def test_render_encodes_full_duration_with_motion_and_audible_narration(tmp_path
     monkeypatch.setattr(render, 'render_scene', lambda *args: output)
     joined = render.assemble({'scenes': [{}, {}, {}]}, tmp_path, lambda stage: None)
     assert inspect_video(joined)['fps'] == 30
+
+
+@pytest.mark.skipif(not shutil.which('ffmpeg') or not shutil.which('ffprobe'), reason='Requires local media tools')
+def test_soundtrack_continues_through_pauses_ducks_under_speech_and_preserves_video(tmp_path):
+    import hashlib
+    import numpy as np
+    from video_worker.render import command, duration, mix_soundtrack
+
+    source, music, output = (tmp_path / name for name in ('narration.mp4', 'music.wav', 'mixed.mp4'))
+    command(['ffmpeg', '-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=size=160x284:rate=30:duration=9',
+             '-f', 'lavfi', '-i', r'aevalsrc=0.18*sin(2*PI*220*t)*(between(t\,1\,3)+between(t\,6\,8)):s=48000:d=9',
+             '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-ac', '2', str(source)])
+    command(['ffmpeg', '-y', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=880:duration=2', str(music)])
+    before = hashlib.sha256(source.read_bytes()).hexdigest()
+    mix_soundtrack(source, music, output)
+    assert hashlib.sha256(source.read_bytes()).hexdigest() == before
+    assert duration(output) == pytest.approx(duration(source), abs=.03)
+
+    def decode(path):
+        return np.frombuffer(command(['ffmpeg', '-v', 'error', '-i', str(path), '-vn', '-ac', '1',
+                                      '-ar', '48000', '-f', 'f32le', 'pipe:1']).stdout, dtype='<f4')
+
+    dry, mixed = decode(source), decode(output)
+
+    def amplitude(samples, start, frequency):
+        window = samples[int(start * 48000):int((start + .5) * 48000)]
+        return abs(np.sum(window * np.exp(-2j * np.pi * frequency * np.arange(len(window)) / 48000))) * 2 / len(window)
+
+    quiet_music = amplitude(mixed, 4, 880)
+    assert quiet_music > .005, 'The music must continue after its first loop and during narration pauses'
+    assert amplitude(mixed, 2, 880) < quiet_music * .5, 'Music must duck under narration'
+    assert amplitude(mixed, 6.8, 880) < quiet_music * .5, 'Ducking must also work after music loops'
+    assert amplitude(mixed, 2, 220) == pytest.approx(amplitude(dry, 2, 220), rel=.05)
+    assert np.max(np.abs(mixed)) < .98
+    assert np.sqrt(np.mean(mixed[-2400:] ** 2)) < np.sqrt(np.mean(mixed[-24000:-21600] ** 2)) * .3
+    for path in (source, output):
+        stream = json.loads(command(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_streams', '-of', 'json', str(path)]).stdout)['streams'][0]
+        assert (stream['width'], stream['height'], stream['avg_frame_rate']) == (160, 284, '30/1')
+    with pytest.raises(FileNotFoundError):
+        mix_soundtrack(source, tmp_path / 'missing.wav', tmp_path / 'invalid.mp4')
+    assert not (tmp_path / 'invalid.mp4').exists()
 
 
 def test_saved_voice_profile_is_selected_by_config_and_verified_before_loading(tmp_path):

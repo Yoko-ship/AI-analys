@@ -1,4 +1,4 @@
-"""Batch synthesis with the locally approved Qwen Base voice prompt."""
+"""Batch synthesis with the configured local Qwen Base voice prompt."""
 import json
 import os
 from pathlib import Path
@@ -22,7 +22,7 @@ def main(config_path, job_dir):
     from qwen_tts import Qwen3TTSModel
     from qwen_tts.inference.qwen3_tts_model import VoiceClonePromptItem
     if not torch.cuda.is_available():
-        raise RuntimeError("The approved local voice needs its CUDA device")
+        raise RuntimeError("The local voice needs its CUDA device")
     torch.set_num_threads(4)
     model = Qwen3TTSModel.from_pretrained(config["qwen_model"], device_map="cuda:0", dtype=torch.bfloat16,
                                         attn_implementation="sdpa", local_files_only=True)

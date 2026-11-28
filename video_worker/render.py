@@ -100,7 +100,28 @@ def assemble(storyboard, folder, progress):
         clips.append(render_scene(scene, folder / f"voice-{index}.wav", folder / f"site-{index}.webm", folder, index, len(scenes)))
     manifest = folder / "clips.txt"
     manifest.write_text("\n".join(f"file '{path.name}'" for path in clips), encoding="utf-8")
-    output = folder / "uzstock-video.mp4"
+    narration = folder / "narration.mp4"
     command(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "1", "-i", str(manifest), "-c", "copy",
-             "-movflags", "+faststart", str(output)], cwd=folder)
+             "-movflags", "+faststart", str(narration)], cwd=folder)
+    output = folder / "uzstock-video.mp4"
+    mix_soundtrack(narration, Path(__file__).parent / 'assets' / 'monitor-music.flac', output)
     return output
+
+
+def mix_soundtrack(narration, music, output):
+    if not Path(music).is_file():
+        raise FileNotFoundError('The configured soundtrack is missing')
+    seconds = duration(narration)
+    # Mix after scene joins so music keeps playing through cuts and speech pauses.
+    filters = (
+        '[0:a]asplit=2[voice][detector];'
+        '[1:a]loudnorm=I=-25:TP=-3:LRA=11,aresample=48000,'
+        f'atrim=duration={seconds},afade=t=in:d=0.3,afade=t=out:st={max(0, seconds - 1)}:d=1[bed];'
+        '[bed][detector]sidechaincompress=threshold=0.02:ratio=6:attack=25:release=500[ducked];'
+        '[voice][ducked]amix=inputs=2:duration=first:normalize=0,'
+        'alimiter=limit=0.95:level=false:latency=true[audio]'
+    )
+    command(['ffmpeg', '-y', '-v', 'error', '-i', str(narration), '-stream_loop', '-1', '-i', str(music),
+             '-filter_complex_threads', '1', '-filter_complex', filters, '-map', '0:v:0', '-map', '[audio]',
+             '-c:v', 'copy', '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', '192k',
+             '-t', str(seconds), '-movflags', '+faststart', str(output)])
