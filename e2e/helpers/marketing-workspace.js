@@ -5,7 +5,7 @@ export async function workspace(page, info) {
   const callApi = request => {
     const python = process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python';
     return JSON.parse(execFileSync(python, ['-X', 'utf8', 'e2e/helpers/marketing-api.py', database, JSON.stringify(request)],
-      { encoding: 'utf8', env: { ...process.env, PYTHONPATH: process.cwd() } }));
+      { encoding: 'utf8', windowsHide: true, env: { ...process.env, PYTHONPATH: process.cwd() } }));
   };
   await page.addInitScript(() => {
     localStorage.setItem('uz_stock_analyzer_token', 'marketing-test-owner');

@@ -5,7 +5,7 @@ import json
 import logging
 from pathlib import Path
 import socket
-import subprocess
+from subprocess import STDOUT
 import threading
 import time
 
@@ -13,6 +13,7 @@ import requests
 
 from marketing.video_contract import Storyboard
 from .render import assemble, command, duration
+from .process import run
 
 ROOT = Path(__file__).resolve().parents[1]
 log = logging.getLogger("uzstock.video")
@@ -65,9 +66,9 @@ class Worker:
             (folder / "storyboard.json").write_text(json.dumps(storyboard, ensure_ascii=False, indent=2), encoding="utf-8")
             progress("narration")
             with (folder / "voice.log").open("wb") as output:
-                subprocess.run([self.config["qwen_python"], str(ROOT / "video_worker/qwen_voice.py"),
-                                str(self.config_path), str(folder)], stdout=output, stderr=subprocess.STDOUT,
-                               check=True, timeout=2400)
+                run([self.config["qwen_python"], str(ROOT / "video_worker/qwen_voice.py"),
+                     str(self.config_path), str(folder)], stdout=output, stderr=STDOUT,
+                    check=True, timeout=2400)
             progress("capturing")
             command(["node", str(ROOT / "video_worker/capture.mjs"), str(folder)], cwd=ROOT, timeout=600)
             for index in range(1, len(storyboard["scenes"]) - 1):

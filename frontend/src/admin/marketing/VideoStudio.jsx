@@ -4,6 +4,28 @@ import { Field, Panel } from './Widgets.jsx';
 const labels = { queued_script: 'Сценарий в очереди', writing_script: 'Агент пишет сценарий', queued_render: 'Ожидает видеоворкер на ПК',
   rendering: 'Создание видео', complete: 'Готово к скачиванию', error: 'Нужна повторная попытка', cancelled: 'Отменён' };
 const stages = { narration: 'Озвучка Qwen', capturing: 'Запись сайта', encoding: 'Монтаж и субтитры', uploading: 'Загрузка MP4' };
+const videoSteps = [['script', 'Сценарий'], ['narration', 'Озвучка'], ['capturing', 'Запись сайта'], ['encoding', 'Монтаж'], ['uploading', 'Загрузка']];
+
+function VideoProgress({ item, active, message }) {
+  let completed = 0;
+  if (item.status === 'complete') completed = videoSteps.length;
+  else if (item.status === 'queued_render') completed = 1;
+  else if (['rendering', 'error', 'cancelled'].includes(item.status)) {
+    const stage = videoSteps.findIndex(([key]) => key === item.stage);
+    completed = stage >= 0 ? stage : item.storyboard ? 1 : 0;
+  }
+  const paused = ['error', 'cancelled'].includes(item.status);
+  return <div className="mkt-video-progress" data-paused={paused}>
+    <div className="mkt-row mkt-between mkt-muted"><span>Выполнено этапов</span><span>{completed} из {videoSteps.length}</span></div>
+    <progress max={videoSteps.length} value={completed} aria-label="Прогресс создания видео"
+      aria-valuetext={`${completed} из ${videoSteps.length} этапов завершено. ${message}`} />
+    <ol className="mkt-video-steps" aria-label="Этапы создания видео">
+      {videoSteps.map(([key, label], index) => <li key={key} aria-current={active && index === completed ? 'step' : undefined}>
+        <span className="mkt-video-step-mark" aria-hidden="true">{index < completed ? '✓' : index + 1}</span>{label}
+      </li>)}
+    </ol>
+  </div>;
+}
 
 function VideoProject({ item, busy, request, readFile, downloadFile }) {
   const [preview, setPreview] = useState(null);
@@ -18,10 +40,11 @@ function VideoProject({ item, busy, request, readFile, downloadFile }) {
     finally { setLoading(false); }
   }
   const active = ['queued_script', 'writing_script', 'queued_render', 'rendering'].includes(item.status);
+  const message = item.status === 'rendering' ? stages[item.stage] || labels.rendering : labels[item.status];
   return <article className="mkt-panel mkt-video-project">
-    <div className="mkt-row mkt-between"><h3>{item.storyboard?.title || item.brief}</h3><span className="mkt-status">{labels[item.status]}</span></div>
+    <div className="mkt-row mkt-between"><h3>{item.storyboard?.title || item.brief}</h3><span className="mkt-status" role="status">{message}</span></div>
     {item.storyboard && <p className="mkt-muted">{item.brief}</p>}
-    {item.status === 'rendering' && <p role="status">{stages[item.stage] || 'Создание видео'}</p>}
+    <VideoProgress item={item} active={active} message={message} />
     {item.reason && <p className="mkt-error">{item.reason}</p>}
     {item.storyboard && <details><summary>Сценарий · {item.storyboard.scenes.length} сцены</summary><ol className="mkt-video-scenes">
       {item.storyboard.scenes.map((scene, i) => <li key={i}><strong>{scene.headline}</strong><p>{scene.narration}</p></li>)}

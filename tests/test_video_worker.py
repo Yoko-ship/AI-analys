@@ -2,8 +2,29 @@
 import json
 import shutil
 import subprocess
+import sys
 
 import pytest
+
+
+@pytest.mark.parametrize('platform,flags', [('win32', 0x08000000), ('linux', 0)])
+def test_background_processes_use_no_console_window(monkeypatch, platform, flags):
+    from video_worker import process
+    from types import SimpleNamespace
+    monkeypatch.setattr(process, 'platform', platform)
+    monkeypatch.setattr(subprocess, 'CREATE_NO_WINDOW', 0x08000000, raising=False)
+    calls = []
+    monkeypatch.setattr(subprocess, 'run', lambda *args, **kwargs: calls.append(kwargs) or SimpleNamespace(returncode=0))
+    process.run(['ffprobe', 'video.mp4'], capture_output=True, timeout=10)
+    assert calls == [{'capture_output': True, 'timeout': 10, 'creationflags': flags}]
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='Windows console behavior')
+def test_hidden_child_has_no_windows_console():
+    from video_worker.process import run
+    result = run([sys.executable, '-c', 'import ctypes; print(ctypes.windll.kernel32.GetConsoleWindow())'],
+                 capture_output=True, check=True, timeout=10)
+    assert result.stdout.strip() == b'0'
 
 
 def test_captions_preserve_text_and_cannot_inject_ass_commands():

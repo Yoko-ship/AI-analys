@@ -3,13 +3,13 @@ import json
 import math
 from pathlib import Path
 import re
-import subprocess
 
 from . import monitor
+from .process import run
 
 
 def command(args, *, cwd=None, timeout=300):
-    result = subprocess.run(args, cwd=cwd, capture_output=True, timeout=timeout)
+    result = run(args, cwd=cwd, capture_output=True, timeout=timeout)
     if result.returncode:
         raise RuntimeError(result.stderr.decode("utf-8", errors="replace")[-2500:])
     return result
