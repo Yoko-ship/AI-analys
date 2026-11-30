@@ -107,15 +107,19 @@ def test_legacy_upgrade_respects_stopped_or_unverified_channels(monkeypatch, blo
     assert 'automatic_news' not in rows('account')[0]
 
 
-@pytest.mark.parametrize('legacy', [False, True])
-@pytest.mark.parametrize('dispatch_minute', [None, 30, 46])
-def test_news_review_and_generation_publish_once_without_per_task_setup(monkeypatch, legacy, dispatch_minute):
+@pytest.mark.parametrize('legacy,dispatch_minute,translation', [
+    (True, None, None), (True, 30, None), (True, 46, None),
+    (False, None, 'accepted'), (False, 30, 'accepted'), (False, 46, 'accepted'),
+    (False, None, 'missing'), (False, None, 'different_article'),
+    (False, None, 'rejected'), (False, None, 'too_long'),
+])
+def test_news_review_and_generation_publish_once_without_per_task_setup(monkeypatch, legacy, dispatch_minute, translation):
     import json
     from marketing import news_review, worker
     from test_marketing_agents import output
     peer = TelegramPeer(monkeypatch)
     schedule = {'news_daily_limit': 1, 'news_publish_times': ['13:30']} if dispatch_minute else {}
-    saved = account(automatic_news=True, valid_until=None, **schedule)
+    saved = account(automatic_news=True, valid_until=None, languages=['uz', 'ru'] if translation else ['ru'], **schedule)
     saved = channels.probe(OWNER, saved['id'], saved['version'], NOW)
     if legacy:
         with store.connection(write=True) as c:
@@ -123,6 +127,11 @@ def test_news_review_and_generation_publish_once_without_per_task_setup(monkeypa
                       actor=OWNER, action='legacy_fixture', expected_version=saved['version'])
     quote = 'S&P повысило рейтинг с BB- до BB. Прогноз стабильный.'
     monkeypatch.setattr(news_review, 'read_original', lambda url: 'Опубликована новость. ' + quote)
+    ru_title = 'Кредитный рейтинг «Узбекнефтегаза»'
+    uz_title = '«O‘zbekneftgaz»ning kredit reytingi'
+    uz_body = 'S&P reytingni BB- dan BB gacha oshirdi. Prognoz barqaror.'
+    if translation == 'too_long':
+        uz_body = uz_body.ljust(4020, '!')
     class Team:
         def complete_json(self, system, user, **kwargs):
             context = json.loads(user)
@@ -130,24 +139,42 @@ def test_news_review_and_generation_publish_once_without_per_task_setup(monkeypa
                 return {'supported': True, 'excerpt': quote, 'reason': 'Rating and issuer match'}
             if "UZStock's copywriter " in system:
                 original = context['evidence'][0]
-                return output('Draft ready', drafts=[{'account_id': saved['id'], 'language': 'ru',
-                    'title': 'Кредитный рейтинг «Узбекнефтегаза»', 'body': 'По сообщению UzDaily, ' + quote,
+                ru = {'account_id': saved['id'], 'language': 'ru',
+                    'title': ru_title, 'body': quote,
                     'evidence_ids': [original['id']], 'claims': [], 'destination_url': original['destination_url'],
-                    'founder_fact_ids': []}])
+                    'founder_fact_ids': []}
+                uz = {**ru, 'language': 'uz', 'title': uz_title, 'body': uz_body}
+                if translation == 'different_article':
+                    uz['destination_url'] = 'https://uzstock.uz/news/10528'
+                return output('Draft ready', drafts=[uz, ru] if translation and translation != 'missing' else [ru])
             if "UZStock's quality " in system:
-                return output('Checked', reviews=[{'draft_id': d['id'], 'draft_digest': d['digest'], 'verdict': 'accept',
+                return output('Checked', reviews=[{'draft_id': d['id'], 'draft_digest': d['digest'],
+                    'verdict': 'reject' if translation == 'rejected' and uz_body in d['body'] else 'accept',
                     'reason': 'Matches the publisher excerpt', 'fragments': []} for d in context['drafts']])
             return output('Use the source attribution')
     for minute in range(5):
         worker.tick(model=Team(), fetch=lambda source: [material()], now=NOW + timedelta(minutes=minute))
     assert len(rows('task')) == 1 and rows('goal') == [] and rows('strategy') == []
+    if translation in {'missing', 'different_article'}:
+        assert rows('task')[0]['status'] == 'error'
+        assert not rows('candidate') and not [call for call in peer.calls if call[0] == 'sendMessage']
+        return
     if dispatch_minute:
         assert rows('candidate')[0]['status'] == 'scheduled'
         assert not [call for call in peer.calls if call[0] == 'sendMessage']
         worker.tick(model=Team(), fetch=lambda source: [material()], now=NOW + timedelta(minutes=dispatch_minute))
-    expected = 0 if dispatch_minute == 46 else 1
-    assert (rows('candidate')[0]['status'] == 'published') is bool(expected)
-    assert len([call for call in peer.calls if call[0] == 'sendMessage']) == expected
+    expected = dispatch_minute != 46 and translation not in {'rejected', 'too_long'}
+    candidate, = rows('candidate')
+    assert (candidate['status'] == 'published') is expected
+    sends = [data for method, data, _ in peer.calls if method == 'sendMessage']
+    assert len(sends) == int(expected)
+    if translation in {'rejected', 'too_long'}:
+        assert candidate['status'] == 'skipped'
+    if translation and expected:
+        sent, = sends
+        assert sent['text'] == '\n\n'.join([ru_title, quote, uz_title, uz_body, 'Опубликовано на UZStock'])
+        link, = json.loads(sent['entities'])
+        assert link['url'] == candidate['tracking']['destination']
 
 
 def test_news_processing_pause_and_changed_evidence_stop_background_work(monkeypatch):

@@ -5,6 +5,7 @@ from . import channels, permissions, sources, telegram_schedule, store as s
 from .errors import MarketingError, require_owner
 from .models import Account
 from .permissions import TASHKENT, timestamp
+from .production_models import PlatformDraft
 
 ACTOR = {'id': 'coordinator', 'role': 'coordinator'}
 SOURCE_ID = 'telegram-uzstock-news'
@@ -104,12 +105,12 @@ def run_one(now):
                          and not assigned(c, account['id'], row)), None)
             if not item:
                 continue
-            language = account['languages'][0]
+            languages = ['ru', 'uz'] if {'ru', 'uz'} <= set(account['languages']) else account['languages'][:1]
             scope = {'event_id': item['canonical_event_id'], 'rubric': 'news', 'entity': item['entity'],
                      'period': '', 'destination_url': item['destination_url'], 'mode': 'account',
                      'not_before': plan['not_before'].isoformat() if plan['not_before'] else None,
                      'expires_at': min(plan['expires_at'], timestamp(item['published_at']) + timedelta(hours=24), timestamp(item['expires_at'])).isoformat(),
-                     'targets': [{'account_id': account['id'], 'languages': [language], 'primary_language': language, 'format': 'post'}]}
+                     'targets': [{'account_id': account['id'], 'languages': languages, 'primary_language': languages[0], 'format': 'post'}]}
             binding = {'kind': 'telegram', 'account_version': account['version'], 'assigned_at': now.isoformat(),
                        'aliases': automation._aliases([item]), 'priority': 'normal'}
             agents._start_in(c, ACTOR, kind='content', message=(
@@ -120,11 +121,38 @@ def run_one(now):
                 'Оригинал издателя остаётся внутренним основанием проверки. Не утверждай, что UZStock получил эксклюзив или провёл независимое расследование. '
                 'Используй только выбранный пересказ и проверенный фрагмент оригинала. '
                 'Не придумывай числа, дату события, прогноз доходности или призыв покупать. '
-                'Не называй дату публикации датой события. 80–120 слов, без изображений. '
+                'Не называй дату публикации датой события. 80–120 слов на язык, без изображений. '
+                'Если запрошены ru и uz, подготовь русский текст и точный перевод заголовка и текста на узбекский латиницей. '
+                'Сохрани те же факты, числа, claims и ссылку. Сервер объединит версии в один пост. '
+                'Редактор проверяет обе части вместе, включая точность и полноту перевода. '
                 'Цель кампании, стратегия и дополнительные настройки для этой обычной новости не нужны.'),
                 evidence_ids=[item['id']], production=scope, editorial=binding, assigned_roles=['news', 'copywriter', 'quality'])
             return True
     return False
+
+
+def publication_drafts(task, drafts):
+    """Assemble the scheduled post before quality reviews its exact text."""
+    if not drafts or (task.get('editorial') or {}).get('kind') != 'telegram':
+        return drafts
+    target, = task['production']['targets']
+    if target['languages'] != ['ru', 'uz']:
+        return drafts
+    by_language = {draft['language']: draft for draft in drafts}
+    ru, uz = by_language['ru'], by_language['uz']
+    if (ru['destination_url'] != uz['destination_url'] or ru['calculation'] != uz['calculation']
+            or set(ru['evidence_ids']) != set(uz['evidence_ids'])
+            or {s.encode(claim) for claim in ru['claims']} != {s.encode(claim) for claim in uz['claims']}):
+        raise ValueError('Both translations must use the same facts and article link')
+    sections = []
+    for draft in (ru, uz):
+        body = draft['body'].strip()
+        title = draft['title'].strip()
+        if not title or not body:
+            raise ValueError('Each translation requires a headline and body')
+        sections.append(body if body.startswith(title) else title + '\n\n' + body)
+    combined = PlatformDraft.model_validate({**ru, 'title': ru['title'].strip(), 'body': '\n\n'.join(sections)})
+    return [combined.model_dump(mode='json')]
 
 
 def _retry(c, account, now):

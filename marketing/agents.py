@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from . import competitors, experiments, founder, goals, occasions, planning, production as pipeline, references, report_decisions, trends, store as s
+from . import competitors, experiments, founder, goals, occasions, planning, production as pipeline, references, report_decisions, telegram_news, trends, store as s
 from .errors import MarketingError, require_owner
 from .experiments import Experiment
 from .models import Input, Scenario, Strategy
@@ -154,6 +154,7 @@ def run_one(model, now):
         if len(s.encode(result)) > (80000 if task.get("production") else 40000):
             raise ValueError("Role output too large")
         pipeline.validate_output(task, role, result)
+        drafts = telegram_news.publication_drafts(task, result["drafts"])
         references.bind(task, role, result, now)
         competitors.bind(task, role, result, now)
         report_decisions.bind(task, role, result, now)
@@ -199,8 +200,8 @@ def run_one(model, now):
             s.put(c, "task", {**current, "status": "blocked", "reason": str(exc)}, actor=COORDINATOR,
                   action="planning_inputs_blocked", expected_version=current["version"])
             return True
-        if result["drafts"]:
-            pipeline.save_drafts(c, task, result["drafts"])
+        if drafts:
+            pipeline.save_drafts(c, task, drafts)
         experiment_error = None
         try:
             experiment_ids = experiments.record_proposals(c, task, role, result["experiments"])
