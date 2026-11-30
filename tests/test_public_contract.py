@@ -334,8 +334,10 @@ def test_cache_input_version_changes_when_openinfo_cap_changes():
 
 
 def test_api_uses_openinfo_cap_for_all_issuer_classes(monkeypatch):
-    import api
+    from functools import partial
 
+    monkeypatch.setattr(contract, 'market_class_input', partial(contract.market_class_input, reference_date=TODAY))
+    monkeypatch.setattr(fundamentals, 'issuer_multiples', partial(fundamentals.issuer_multiples, today=TODAY))
     monkeypatch.setattr(subject_server_market_valuations, '_apply_audit_blocks', lambda rows: 0)
     payload = subject_server_market_valuations._multiples_payload({
         "securities": {
