@@ -1,0 +1,72 @@
+[
+  {
+    "board": {
+      "ticker": "UZNF",
+      "isin_code": "UZ7058980010",
+      "market_id": "STK",
+      "board_id": "G1",
+      "trade_price": 6.6,
+      "trade_datetime": "2026-11-30T16:02:00.500000",
+      "trade_volume": 613080297.42,
+      "trade_quantity": 92764253,
+      "change": -0.04
+    },
+    "executions": [
+      {
+        "ticker": "UZNF",
+        "isin_code": "UZ7058980010",
+        "market_id": "STK",
+        "board_id": "G1",
+        "trade_price": 6.6,
+        "trade_quantity": 1000.0,
+        "trading_value": 6600.0,
+        "trade_datetime": "2026-11-30T16:02:00.500000"
+      },
+      {
+        "ticker": "UZNF",
+        "isin_code": "UZ7058980010",
+        "market_id": "STK",
+        "board_id": "G1",
+        "trade_price": 6.6,
+        "trade_quantity": 621.0,
+        "trading_value": 4098.6,
+        "trade_datetime": "2026-11-30T16:02:00.500000"
+      }
+    ]
+  },
+  {
+    "board": {
+      "ticker": "BECMP",
+      "isin_code": "UZ702845K017",
+      "market_id": "STK",
+      "board_id": "G1",
+      "trade_price": 35200.0,
+      "trade_datetime": "2026-11-30T10:12:31.028000",
+      "trade_volume": 35200.0,
+      "trade_quantity": 1,
+      "change": -100.0
+    },
+    "executions": [
+      {
+        "ticker": "BECMP",
+        "isin_code": "UZ702845K017",
+        "market_id": "STK",
+        "board_id": "G1",
+        "trade_price": 35200.0,
+        "trade_quantity": 1.0,
+        "trading_value": 35200.0,
+        "trade_datetime": "2026-11-30T10:12:31.028000"
+      },
+      {
+        "ticker": "BECMP",
+        "isin_code": "UZ702845K017",
+        "market_id": "STK",
+        "board_id": "G1",
+        "trade_price": 35200.0,
+        "trade_quantity": 1.0,
+        "trading_value": 35200.0,
+        "trade_datetime": "2026-11-30T10:12:31.028000"
+      }
+    ]
+  }
+]

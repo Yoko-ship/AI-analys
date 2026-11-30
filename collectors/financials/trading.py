@@ -115,8 +115,9 @@ def push_trade_stats() -> int:
         stats = data.get("stats") or {}
         rows = list(stats.values())
         collectors_financials_settings.log.info("trade stats: %d securities for %s", len(rows), data.get("trade_date"))
+        last_trades = data.get("last_trades") or []
         if data.get("reachable") and (data.get("complete") or
-                                      (data.get("partial") and (rows or data.get("quotes")))):
+                                      (data.get("partial") and (rows or data.get("quotes") or last_trades))):
             break
         # A short read is a session with real ISINs and understated turnover, and
         # the board cannot tell it from a quiet day — so it is retried, not
@@ -133,7 +134,7 @@ def push_trade_stats() -> int:
     official_quoted = {q["isin"] for q in data.get("quotes") or []
                        if not q.get("provisional") and q.get("trade_date") == data.get("trade_date")}
     excluded_quotes = withheld - official_quoted
-    if not rows and not data.get("quotes"):
+    if not rows and not data.get("quotes") and not last_trades:
         # The feed is a two-day window, so a Monday-morning run reads Sat+Sun and
         # the exchange truthfully answers "nothing traded". Nothing to push and
         # nothing wrong: the stored session stays the newest one there is, and the
@@ -197,6 +198,8 @@ def push_trade_stats() -> int:
         except Exception:
             collectors_financials_settings.log.exception("intraday bars push failed")
     if not collectors_financials_market.SKIP_QUOTES:
+        if last_trades:
+            status = collectors_financials_delivery._post("/api/admin/quotes", {"last_trades": last_trades}) or status
         try:
             if data.get("source") == "openinfo":
                 status = collectors_financials_market.push_quotes(
@@ -217,6 +220,10 @@ def push_trade_stats() -> int:
         # The session now stands on the exchange's own daily figures; a
         # provisional one (from the executions) is published again over itself.
         collectors_financials_delivery._stamp_step("official_quotes", str(data.get("trade_date") or ""))
+    if withheld:
+        tickers = sorted(r.get("ticker") or r["isin"] for r in data["validation"]["withheld"])
+        receipt("openinfo/executions", ok=False,
+                reason=f"Execution statistics withheld for {len(tickers)} securities: {', '.join(tickers)}.")
     return status
 
 

@@ -206,8 +206,6 @@ def _verified_securities(client, trades, iso_day):
             withheld.append({'isin': isin, 'ticker': rows[0].get('ticker') or isin})
         else:
             verified.extend(checked)
-    if not verified:
-        raise ValueError('no security could be independently verified')
     return verified, withheld
 
 
@@ -243,10 +241,45 @@ def _matches_board_turnover(rows, boards):
     return True
 
 
-def _verify_provisional_turnover(client, iso_day, grouped, validation, max_pages):
+def _confirmed_last_trade(boards, executions):
+    """Match the screener's latest regular-board print to a dated execution.
+
+    An unreliable execution count still permits this identity check. Never
+    sum these rows or infer a close, a range or a trade count from them.
+    """
+    eligible = [b for b in boards.values() if not ts._is_block(b)]
+    fills = [r for r in executions if not ts._is_block(r)]
+    if not eligible or not fills:
+        return None
+    try:
+        latest = max(_local_timestamp(b["trade_datetime"]) for b in eligible)
+        last = [b for b in eligible if _local_timestamp(b["trade_datetime"]) == latest]
+        prices = {_number(b["trade_price"]) for b in last}
+        if len(prices) != 1 or max(_local_timestamp(r["trade_datetime"]) for r in fills) != latest:
+            return None
+        price = prices.pop()
+        for board in last:
+            if not any(r["issue_code"] == board["isin_code"] and r["market_id"] == board["market_id"]
+                       and r["board_id"] == board["board_id"] and r["trade_price"] == price
+                       and _local_timestamp(r["trade_datetime"]) == latest for r in fills):
+                return None
+        board = last[0]
+        trade = {"isin": board["isin_code"], "market": board["market_id"], "ticker": board["ticker"],
+                 "price": price, "traded_at": latest.isoformat(timespec="microseconds")}
+        changes = {b.get("change") for b in last}
+        if len(changes) == 1 and None not in changes:
+            reference = price - _number(changes.pop())
+            if reference > 0:
+                trade["reference_price"] = reference
+        return trade
+    except (KeyError, ValueError, TypeError):
+        return None
+
+
+def _verify_provisional_turnover(client, iso_day, grouped, validation, max_pages, session_boards):
     """Check shares and money, since tied auction fills can shift between pages."""
     withheld = {item["isin"] for item in validation["withheld"]}
-    for isin, boards in _session_boards(client, iso_day).items():
+    for isin, boards in session_boards.items():
         if isin in withheld or _matches_board_turnover(grouped.get(isin, []), boards):
             continue
         try:
@@ -345,6 +378,7 @@ def fetch_latest_trade_stats(*, min_day: str | None = None, session: Any = None,
         conclusions_out = traded and not any((quoted.get(isin) or {}).get("trade_date") == day
                                              for isin in traded)
         validation = {'trade_date': day, 'partial': False, 'withheld': []}
+        observed = grouped.copy()
         if surplus and conclusions_out:
             if not _session_finished(iso_day):
                 raise ValueError(f"session {iso_day} is still trading")
@@ -366,7 +400,16 @@ def fetch_latest_trade_stats(*, min_day: str | None = None, session: Any = None,
             # run that finds the conclusions publishes the official one over it.
             if not _session_finished(iso_day):
                 raise ValueError(f"session {iso_day} is still trading and has no conclusions")
-            _verify_provisional_turnover(client, iso_day, grouped, validation, max_pages)
+            boards = _session_boards(client, iso_day)
+            _verify_provisional_turnover(client, iso_day, grouped, validation, max_pages, boards)
+            last_trades = []
+            for item in validation["withheld"]:
+                isin = item["isin"]
+                trade = _confirmed_last_trade(boards.get(isin, {}), observed.get(isin, []))
+                if trade:
+                    last_trades.append(trade)
+            if not grouped and not last_trades:
+                raise ValueError("no security could be independently verified")
             trades = [trade for rows in grouped.values() for trade in rows]
             stats = {isin: ts._aggregate(isin, rows, day) for isin, rows in grouped.items()}
             traded = [isin for isin, row in stats.items() if row["trade_count"]]
@@ -377,7 +420,7 @@ def fetch_latest_trade_stats(*, min_day: str | None = None, session: Any = None,
                      "(conclusions not posted yet)", day, len(trades), len(stats))
             return {"source": "openinfo", "reachable": True, "complete": not validation["partial"],
                     "partial": validation["partial"], "validation": validation, "provisional": True, "trade_date": day, "count": len(stats),
-                    "stats": stats, "quotes": quotes,
+                    "stats": stats, "quotes": quotes, "last_trades": last_trades,
                     "intraday": session_bars(trades, {
                         (isin, day): (stats[isin]["open_price"], stats[isin]["close_price"])
                         for isin in traded})}

@@ -1,7 +1,7 @@
 import {TECHNICAL_KEYS, TECHNICAL_PERCENT, isTechnical, technicalValue} from './technicalColumns.js';
 import { roundedDisplayValue } from "../../lib/format.js";
 import { changePeriodLabel } from "../../shared/marketPeriods.jsx";
-import { avgSharePrice, avgTradeValue, marketDisplayPrice } from "../../shared/marketModel.jsx";
+import { avgSharePrice, avgTradeValue, marketDisplayPrice, marketRangePrice } from "../../shared/marketModel.jsx";
 import { mt } from "../../shared/marketCopy.jsx";
 import { marketRowDay } from "../../lib/valuation.js";
 import { marketVolumeShare } from "../../lib/marketVolume.js";
@@ -97,9 +97,9 @@ export function createMarketExport({
       change1m: row => round(changeOver(row.ticker, "1m")?.pct, 2),
       nominal: row => round(parOf(row), 2),
       priceToPar: row => round(priceToPar(row), 2),
-      open: row => round(row.openPrice !== null ? row.openPrice : marketDisplayPrice(row), 2),
-      high: row => round(row.highPrice !== null ? row.highPrice : marketDisplayPrice(row), 2),
-      low: row => round(row.lowPrice !== null ? row.lowPrice : marketDisplayPrice(row), 2),
+      open: row => round(marketRangePrice(row, "openPrice"), 2),
+      high: row => round(marketRangePrice(row, "highPrice"), 2),
+      low: row => round(marketRangePrice(row, "lowPrice"), 2),
       volume: row => money(row.stockVolume),
       volQty: row => row.stockQuantity,
       avgShare: row => round(Number.isFinite(row.avgPrice) ? row.avgPrice : avgSharePrice(row), 2),

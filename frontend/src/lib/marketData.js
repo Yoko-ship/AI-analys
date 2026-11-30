@@ -45,7 +45,7 @@ function enrichMarketStock(stock) {
     changeValue: change.value,
     changePercent: change.percent,
     // Quote activity is checked against the market session after reconciliation.
-    tradedToday: (safeNumber(stock?.trade_count) || 0) > 0
+    tradedToday: stock?.last_trade_only === true || (safeNumber(stock?.trade_count) || 0) > 0
       || (safeNumber(stock?.volume) || 0) > 0
       || (safeNumber(stock?.quantity) || 0) > 0,
     tone: marketTone(change.percent),

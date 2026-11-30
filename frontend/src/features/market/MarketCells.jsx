@@ -2,7 +2,7 @@ import {technicalCell} from './TechnicalCell.jsx';
 import {TECHNICAL_KEYS} from './technicalColumns.js';
 import { safeHref } from "../../lib/safeHref.js";
 import { changePeriodLabel } from "../../shared/marketPeriods.jsx";
-import { avgSharePrice, avgTradeValue, finValue, marketDisplayPrice, sessionCountLabel, tradeCountLabel } from "../../shared/marketModel.jsx";
+import { avgSharePrice, avgTradeValue, finValue, marketDisplayPrice, marketRangePrice, sessionCountLabel, tradeCountLabel } from "../../shared/marketModel.jsx";
 import { mt } from "../../shared/marketCopy.jsx";
 import { RangeHelpIcon, incompleteIssuerCapAvailability, lossLabel, lossTitle, multipleStatusText, notApplicableTitle, outlierLabel, outlierTitle } from "../../shared/valuationLabels.jsx";
 import { formatMarketNumber, formatRatio } from "../../shared/format.jsx";
@@ -256,19 +256,19 @@ export function createMarketCells({
     // below tests for `null` exactly: a window with no open must print a dash,
     // never today's quote under a heading that says a year.
     open: row => <td className="num" title={periodHint(row)}>{(() => {
-        const v = row.openPrice !== null ? row.openPrice : marketDisplayPrice(row);
+        const v = marketRangePrice(row, "openPrice");
         return v == null ? "—" : formatMarketNumber(v, lang);
       })()}</td>,
     high: row => <td className="num" title={periodHint(row, {
       extremes: true
     })}>{(() => {
-        const v = row.highPrice !== null ? row.highPrice : marketDisplayPrice(row);
+        const v = marketRangePrice(row, "highPrice");
         return v == null ? "—" : formatMarketNumber(v, lang);
       })()}</td>,
     low: row => <td className="num" title={periodHint(row, {
       extremes: true
     })}>{(() => {
-        const v = row.lowPrice !== null ? row.lowPrice : marketDisplayPrice(row);
+        const v = marketRangePrice(row, "lowPrice");
         return v == null ? "—" : formatMarketNumber(v, lang);
       })()}</td>,
     volume: row => <td className="num" title={periodHint(row)}>

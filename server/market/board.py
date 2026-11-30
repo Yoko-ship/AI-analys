@@ -553,6 +553,38 @@ async def _build_board(security_type: str = "") -> dict[str, Any]:
         if quoted_rows:
             loop.run_in_executor(None, partial(securities_store.sync_securities, quoted_rows, settings._load_logos()))
 
+    # A corroborated last print advances the board until an equally recent
+    # session quote arrives. A print alone supplies no daily totals or range.
+    try:
+        last_trades = await loop.run_in_executor(None, catalogue_market_store.get_last_trades)
+    except Exception:
+        http.logger.exception("market/stocks: last trade read failed")
+        last_trades = {}
+    rows_by_isin = {r.get("isin"): r for r in merged}
+    for isin, trade in last_trades.items():
+        is_bond = trade["market"] == "BND"
+        if security_type and is_bond != want_bonds:
+            continue
+        day = trade["traded_at"][:10]
+        row = rows_by_isin.get(isin)
+        if row is None:
+            row = _quote_to_stock(trade)
+            merged.append(row)
+        previous_day = market_dates._iso_trade_date(row.get("last_trade_date"))
+        if previous_day and previous_day >= day:
+            continue
+        if (market_dates._iso_trade_date(row.get("close_date")) or "") > day:
+            continue
+        previous_quote = quotes.get(isin) or {}
+        if not _same_price(previous_quote.get("close_price"), trade.get("reference_price")):
+            previous_quote = {}
+        row.update(last_price=trade["price"], last_trade_date=day, last_trade_only=True,
+                   close_price=previous_quote.get("close_price"),
+                   close_date=market_dates._iso_trade_date(previous_quote.get("trade_date")),
+                   volume=None, quantity=None, trade_count=None, open=None, high=None, low=None, inactive=None)
+        shares = row.get("shares_outstanding")
+        row["market_cap"] = shares * trade["price"] if shares else None
+
     misdated = [str(r.get("isin") or "").upper() for r in merged
                 if r.get("isin") and r.get("close_date") and r.get("last_trade_date")
                 and market_dates._iso_trade_date(r["close_date"])

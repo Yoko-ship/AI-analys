@@ -6,6 +6,8 @@ from fastapi import APIRouter
 from fastapi import Depends
 from fastapi import HTTPException
 from functools import partial
+from datetime import timedelta, timezone
+from pydantic import AwareDatetime
 from pydantic import BaseModel
 from pydantic import Field
 from typing import Any
@@ -45,7 +47,17 @@ class AdminTradeStatsRequest(BaseModel):
     rows: list[dict[str, Any]] = Field(default_factory=list, max_length=2000)
 
 
+class LastTrade(BaseModel):
+    isin: str = Field(min_length=1, max_length=32)
+    ticker: str = Field(min_length=1, max_length=80)
+    market: Literal["STK", "BND"]
+    traded_at: AwareDatetime
+    reference_price: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    price: float = Field(gt=0, allow_inf_nan=False)
+
+
 class AdminQuotesRequest(BaseModel):
+    last_trades: list[LastTrade] = Field(default_factory=list, max_length=2000)
     rows: list[dict[str, Any]] = Field(default_factory=list, max_length=2000)
     # Settled daily closes riding along with the session quotes: ~21 sessions
     # for each security the run read, so the cap is an order above `rows`.
@@ -173,6 +185,11 @@ async def api_admin_quotes(
     except Exception as exc:
         http.logger.exception("admin quotes upsert failed")
         raise HTTPException(status_code=500, detail=str(exc)) from exc
+    if payload.last_trades:
+        zone = timezone(timedelta(hours=5))
+        trades = [{**t.model_dump(), "traded_at": t.traded_at.astimezone(zone).isoformat(timespec="microseconds")}
+                  for t in payload.last_trades]
+        n += await loop.run_in_executor(None, catalogue_market_store.upsert_last_trades, trades)
     days = 0
     errors = []
     if payload.history:

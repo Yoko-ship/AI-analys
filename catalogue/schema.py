@@ -317,6 +317,11 @@ def _init_schema(conn: sqlite3.Connection) -> None:
 
         -- every listed security rather than the 78 the /stocks mirror carries.
 
+        CREATE TABLE IF NOT EXISTS catalog_last_trades (
+            isin TEXT PRIMARY KEY, ticker TEXT NOT NULL, market TEXT NOT NULL,
+            traded_at TEXT NOT NULL, price REAL NOT NULL, reference_price REAL
+        );
+
         CREATE TABLE IF NOT EXISTS catalog_quotes (
 
             isin               TEXT PRIMARY KEY,

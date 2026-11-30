@@ -159,6 +159,32 @@ _QUOTE_COLS = (
 )
 
 
+def upsert_last_trades(rows: list[dict]) -> int:
+    """Keep corroborated last prints separate from quotes and settled history."""
+    conn = catalogue_storage.get_catalog_conn()
+    try:
+        with conn:
+            conn.executemany("""
+                INSERT INTO catalog_last_trades (isin, ticker, market, traded_at, price, reference_price)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(isin) DO UPDATE SET ticker=excluded.ticker, market=excluded.market,
+                    traded_at=excluded.traded_at, price=excluded.price, reference_price=excluded.reference_price
+                WHERE excluded.traded_at >= catalog_last_trades.traded_at
+            """, [(r["isin"], r["ticker"], r["market"], r["traded_at"], r["price"], r.get("reference_price"))
+                  for r in rows])
+        return len(rows)
+    finally:
+        conn.close()
+
+
+def get_last_trades() -> dict[str, dict]:
+    conn = catalogue_storage.get_catalog_conn()
+    try:
+        return {r["isin"]: dict(r) for r in conn.execute("SELECT * FROM catalog_last_trades").fetchall()}
+    finally:
+        conn.close()
+
+
 def bulk_upsert_quotes(rows: list[dict]) -> int:
     """Store the exchange's session quotes, newest session wins.
 

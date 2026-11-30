@@ -161,7 +161,7 @@ def test_no_verified_security_means_no_publishable_data(real_source):
     assert not data.get('partial') and not data['complete'] and not data['stats']
 
 
-def test_partial_collection_publishes_verified_rows_without_marking_session_complete(real_source, monkeypatch):
+def test_partial_collection_publishes_verified_rows_without_marking_session_complete(real_source, monkeypatch, capsys):
     data = archive.fetch_latest_trade_stats(session=object())
     assert data.get('partial')
     monkeypatch.setattr(trading, 'SESSION_DATE', '2026-10-21')
@@ -182,6 +182,9 @@ def test_partial_collection_publishes_verified_rows_without_marking_session_comp
     status = json.loads(next(r['value'] for r in facts if r['field'] == 'market_validation'))
     assert status['partial'] and status['trade_date'] == '20261021'
     assert status['withheld'][0]['ticker'] == 'BECMP'
+    from collection_ops.model import parse_receipts
+    failures = [r for r in parse_receipts(capsys.readouterr().out.splitlines()) if not r['ok']]
+    assert any('BECMP' in r['reason'] and r['phase'] == 'collection' for r in failures)
 
 
 @pytest.mark.parametrize('verified', [True, False])
@@ -217,3 +220,78 @@ def test_partial_session_is_retried_even_if_quote_stamp_is_current(monkeypatch):
     monkeypatch.setattr(archive, 'conclusions_posted', lambda d: False)
     monkeypatch.setattr(archive, '_session_finished', lambda d: True)
     assert trading._session_to_publish() == 'go'
+
+
+@pytest.mark.parametrize('problem', [None, 'wrong_price', 'later_board', 'wrong_board', 'wrong_day'])
+def test_nov30_last_trades_survive_disputed_counts_without_inventing_closes(monkeypatch, problem):
+    samples = json.loads(Path('tests/fixtures/openinfo/last_trades_20261130.json').read_text())
+    fills = [r for sample in samples for r in sample['executions']]
+    boards = [s['board'] for s in samples]
+    if problem == 'wrong_price':
+        for b in boards:
+            b['trade_price'] += 1
+    elif problem == 'later_board':
+        boards.extend([dict(b, board_id='G2', trade_datetime='2026-11-30T16:03:00') for b in boards])
+    elif problem == 'wrong_board':
+        for b in boards:
+            b['board_id'] = 'T1'
+    elif problem == 'wrong_day':
+        for b in boards:
+            b['trade_datetime'] = b['trade_datetime'].replace('11-30', '11-27')
+
+    def get(client, path, params):
+        if path.endswith('stock-screener/'):
+            return {'results': boards if params['mkt_id'] == 'STK' else [], 'has_next': False}
+        if 'start_date' not in params:
+            return {'results': fills[:1]}
+        selected = [r for r in fills if r['isin_code'] == params.get('isu_cd', r['isin_code'])]
+        # Small reproduction of the archive's surplus response, using actual fills.
+        return {'count': len(selected) - 1, 'page_size': 100, 'total_pages': 1,
+                'current_page': 1, 'has_next': False, 'results': selected}
+
+    monkeypatch.setattr(archive, '_json_get', get)
+    monkeypatch.setattr(archive, 'fetch_quotes', lambda targets, **kwargs: [])
+    monkeypatch.setattr(archive, '_session_finished', lambda day: True)
+    data = archive.fetch_latest_trade_stats(session=object(), session_day='2026-11-30')
+    assert data['stats'] == {} and data['intraday'] == [] and not data.get('quotes')
+    found = {r['isin']: r['price'] for r in data.get('last_trades', [])}
+    assert found == ({} if problem else {BECMP: 35200, 'UZ7058980010': 6.60})
+    if problem:
+        return
+    assert data['partial']
+    monkeypatch.setattr(trading, 'SESSION_DATE', '2026-11-30')
+    monkeypatch.setattr(archive, 'fetch_latest_trade_stats', lambda **kw: data)
+    monkeypatch.setattr(market, 'board_securities', lambda: [])
+    monkeypatch.setattr(market, 'SKIP_QUOTES', False)
+    requests = []
+    monkeypatch.setattr(delivery, '_post', lambda path, body: requests.append((path, body)) or 0)
+    assert trading.push_trade_stats() == 0
+    assert any(b.get('last_trades') == data['last_trades'] for path, b in requests if path.endswith('/quotes'))
+
+
+def test_last_trade_only_reaches_board_and_yields_to_official_session(monkeypatch, tmp_path):
+    from server.ingestion.routes import AdminQuotesRequest, api_admin_quotes
+    from server.market import board
+    from catalogue import market_store
+    monkeypatch.setenv('CATALOG_DB_PATH', str(tmp_path / 'market.db'))
+    monkeypatch.setattr(board.settings, 'UZSE_STOCK_API_BASE', '')
+    old = {'isin': BECMP, 'ticker': 'BECMP', 'market': 'STK', 'trade_date': '20261127',
+           'close_price': 35300, 'prev_close': 44000, 'quantity': 4, 'turnover': 140900}
+    market_store.bulk_upsert_quotes([old])
+    def post(stamp, price):
+        asyncio.run(api_admin_quotes(AdminQuotesRequest(last_trades=[
+            {'reference_price': 35300, 'isin': BECMP, 'ticker': 'BECMP', 'market': 'STK', 'traded_at': stamp, 'price': price}])))
+    def row():
+        return next(r for r in asyncio.run(board._build_board('stock'))['stocks'] if r['isin'] == BECMP)
+    post('2026-11-30T10:12:31.028000+05:00', 35200)
+    post('2026-11-26T10:00:00+05:00', 44000)
+    r = row()
+    assert (r['last_trade_date'], r['last_price']) == ('2026-11-30', 35200)
+    assert all(r.get(k) is None for k in ('volume', 'quantity', 'trade_count', 'open', 'high', 'low'))
+    assert market_store.get_all_quotes()[BECMP]['trade_date'] == '20261127'
+    assert not market_store.get_quote_history([BECMP], 10).get(BECMP)
+    assert (r['close_date'], r['close_price']) == ('2026-11-27', 35300)
+    market_store.bulk_upsert_quotes([{**old, 'close_price': 34000}])
+    assert row()['close_price'] is None  # an unrelated older close cannot set today's move
+    market_store.bulk_upsert_quotes([{**old, 'trade_date':'20261130', 'close_price': 35100}])
+    assert (row()['last_price'], row()['quantity']) == (35100, 4)

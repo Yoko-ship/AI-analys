@@ -150,6 +150,11 @@ function marketDisplayPrice(row) {
   return Number.isFinite(row?.closePrice) && row.closePrice > 0 ? row.closePrice : null;
 }
 
+export function marketRangePrice(row, field) {
+  if (row.last_trade_only || row[field] !== null) return row[field];
+  return marketDisplayPrice(row);
+}
+
 // Financial indicator cell: compact sums (e.g. "1,2 млрд"), em-dash when absent.
 function finValue(v, lang) {
   return Number.isFinite(v) ? formatCompactNumber(v, lang) : "—";

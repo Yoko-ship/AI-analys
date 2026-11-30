@@ -164,3 +164,12 @@ test("daily changes show each stock's latest traded session and export its real 
   expect(csv.find(([ticker]) => ticker === "UQEQ").at(-1)).toBe("-6,67");
   expect(csv.find(([ticker]) => ticker === "TRSBP").at(-1)).toBe("0");
 });
+
+test("BECMP confirmed last trade does not fill unverified session fields", async ({page}) => {
+  const stock = {...row("BECMP", 35200, 35300, null), isin: "UZ702845K017",
+    last_trade_date: "2026-11-30", last_trade_only: true, trade_count: null, quantity: null};
+  await openBoard(page, ["date", "open", "high", "low", "volume"], null, null, [stock]);
+  const cells = page.locator(".market-table tbody tr").first().locator("td");
+  await expect(cells.filter({hasText: "2026-11-30"})).toHaveCount(1);
+  await expect(cells.filter({hasText: /35\s*200/})).toHaveCount(1);
+});
