@@ -361,9 +361,13 @@ async def issuer(ticker, form="NSBU", scope="separate"):
     bank_history = await loop.run_in_executor(None, cbu.monthly_bank_history, cbu_ticker) if cbu_ticker else []
     growth = []
     if snap["period"]:
-        for field in ("net_profit", "total_equity", "total_assets"):
+        for field in ("net_profit", "net_revenue", "total_assets"):
+            series = annual.get("series", {}).get(field) or {}
+            labels = {key: series[key] for key in ("label_ru", "label_uz", "label_en") if series.get(key)}
             for years in (3, 5):
-                growth.append({"field": field, **analytics.growth(analytics.values(annual, field), snap["period"], years, inflation=central.get("inflation"), fx=fx)})
+                rates = analytics.growth(series.get("values", {}), snap["period"], years,
+                                         inflation=central.get("inflation"), fx=fx)
+                growth.append({"field": field, **labels, **rates})
     return {"ok": True, "ticker": ticker, "snapshot": snap, "growth": growth,
             "quarters": analytics.quarters(quarterly), "template": template, "deposit": central.get("deposit"), "dividend":payment,
             "cbu": central["banks"].get(cbu_ticker, {}), "cbu_history":bank_history, "sector": central.get("sector", {}), "sector_series":central.get("sector_series", {}),

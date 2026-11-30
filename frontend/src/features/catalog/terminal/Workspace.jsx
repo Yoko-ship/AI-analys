@@ -160,7 +160,7 @@ export const AnalyticsScreen = React.memo(function AnalyticsScreen({ticker,form,
       <State data={data} error={error} lang={lang}>
       <RatioOverview snapshot={snap} form={form} scope={scope} lang={lang}
         metrics={metricsForRows([snap]).filter(([key])=>!["dy","npl"].includes(key)&&(key!=='de'||['industry','non_financial'].includes(snap.kind)))}
-        growth={(data?.growth||[]).map(row=>({...row,label:label(row.field,lang)}))}/>
+        growth={(data?.growth||[]).map(row=>({...row,label:row[`label_${lang}`]||label(row.field,lang)}))}/>
       </State>
     </>}
     {!summary&&data&&<>

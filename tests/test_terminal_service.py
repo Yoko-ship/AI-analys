@@ -193,7 +193,11 @@ def test_screener_respects_catalog_visibility_and_newer_quotes(monkeypatch):
 
 def test_issuer_growth_uses_stored_official_inflation_and_fx(monkeypatch):
     from server.currency import history
-    annual={'periods':['2022','2025'],'series':{'net_profit':{'values':{'2022':100,'2025':133.1}}}}
+    annual={'periods':['2020','2022','2025'],'series':{
+        'net_profit':{'values':{'2022':100,'2025':133.1}},
+        'total_equity':{'values':{'2020':100,'2022':100,'2025':100}},
+        'net_revenue':{'values':{'2020':100,'2022':125,'2025':250}, 'label_ru':'Совокупные доходы'},
+    }}
     async def financials(*args):return annual if args[1]=='annual' else {'series':{}}
     monkeypatch.setattr(service,'financial_series',financials)
     monkeypatch.setattr(service.organization,'organization_kind',lambda t:'bank')
@@ -204,6 +208,15 @@ def test_issuer_growth_uses_stored_official_inflation_and_fx(monkeypatch):
     growth=next(r for r in result['growth'] if r['field']=='net_profit' and r['years']==3)
     assert growth['real']==pytest.approx(0,abs=1e-10)
     assert growth['usd']<growth['nominal']
+    assert {r['field'] for r in result['growth']} == {'net_profit', 'net_revenue', 'total_assets'}
+    three, five = [r for r in result['growth'] if r['field']=='net_revenue']
+    assert (three['years'], five['years']) == (3, 5)
+    assert three['label_ru'] == 'Совокупные доходы'
+    assert three['nominal'] == pytest.approx((2**(1/3)-1)*100)
+    assert three['real'] == pytest.approx(((2/1.1**3)**(1/3)-1)*100)
+    assert three['usd'] == pytest.approx(((2/1.1)**(1/3)-1)*100)
+    assert five['nominal'] == pytest.approx((2.5**(1/5)-1)*100)
+    assert five['real'] is five['usd'] is None
 
 
 def test_issuer_dividend_and_earnings_yield_share_dated_deposit_context(monkeypatch):

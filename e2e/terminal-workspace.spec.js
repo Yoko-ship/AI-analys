@@ -651,7 +651,7 @@ for(const [theme,width] of [['light',2260],['dark',1440],['light',390],['dark',3
   await page.route('**/api/v1/issuers/UZMK/ai-report?*',route=>route.fulfill({json:{...report,status:'available',scope:'separate'}}));
   await page.route('**/api/terminal/issuer/UZMK/analytics?*',route=>route.fulfill({json:{ok:true,
     snapshot:{period:'2025',kind:'industry',roe:13.24,roa:11.31,ep:16.09,de:0.08,cg5:10.43},
-    growth:['net_profit','total_equity','total_assets'].flatMap((field,i)=>[3,5].map(years=>({field,years,start:String(2025-years),end:'2025',nominal:10.43+i,real:0,usd:null}))),
+    growth:['net_profit','net_revenue','total_assets'].flatMap((field,i)=>[3,5].map(years=>({field,label_ru:field==='net_revenue'?'Чистая выручка':undefined,years,start:String(2025-years),end:'2025',nominal:10.43+i,real:0,usd:null}))),
     quarters:{rows:[]},
   }}));
   await run(page,'UZMK RAT');
@@ -711,6 +711,14 @@ for(const [theme,width] of [['light',2260],['dark',1440],['light',390],['dark',3
   }
   await expect(growthCard).toContainText('2022–2025');
   await expect(growthCard).toContainText('10,43');
+  const revenueRows=growthCard.getByRole('row').filter({has:page.getByRole('rowheader',{name:'Чистая выручка',exact:true})});
+  await expect(revenueRows).toHaveCount(2);
+  await expect(revenueRows.first().getByRole('cell')).toHaveText(['2022–2025','11,43','0','—']);
+  await expect(revenueRows.last()).toContainText('2020–2025');
+  await expect(growthCard).not.toContainText('Капитал / NAV');
+  const growthDownload=page.waitForEvent('download');
+  await growthCard.getByRole('button',{name:'CSV',exact:true}).click();
+  expect(await readDownload(growthDownload)).toContain('Чистая выручка,2022–2025,"11,43"');
   const annualDownload=page.waitForEvent('download');
   await annualCard.getByRole('button',{name:'CSV',exact:true}).click();
   expect(await readDownload(annualDownload)).toContain('"ROE, %","13,24"');
