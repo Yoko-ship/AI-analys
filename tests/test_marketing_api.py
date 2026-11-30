@@ -46,9 +46,12 @@ def test_standalone_video_http_handoff_and_private_download(client, monkeypatch,
         assert not store.list_items(c, 'candidate') and not store.list_items(c, 'delivery')
 
 
-def test_editorial_rule_http_versions_history_and_authority(client):
-    from marketing import automation
+def test_editorial_rule_http_versions_history_and_authority(client, monkeypatch):
+    from types import SimpleNamespace
+    from marketing import api as marketing_api, automation
     from test_marketing_automation import setup_rule
+    from test_marketing_core import NOW
+    monkeypatch.setattr(marketing_api, 'datetime', SimpleNamespace(now=lambda zone: NOW))
     rule = setup_rule(enabled=False)
     data = {key: rule[key] for key in automation.Rule.model_fields}
     path = f'/api/admin/ai-marketing/editorial-rules/{rule["id"]}'
