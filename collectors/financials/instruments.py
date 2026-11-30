@@ -4,6 +4,7 @@ from __future__ import annotations
 import collectors.financials.delivery as collectors_financials_delivery
 import collectors.financials.settings as collectors_financials_settings
 import os
+from collectors.api import get as collector_get
 import requests
 
 
@@ -18,7 +19,7 @@ def _board_bonds() -> list[dict]:
     """
     url = os.getenv("FINANCIALS_PUSH_URL", collectors_financials_settings.DEFAULT_URL).rstrip("/") + "/api/bonds"
     try:
-        items = requests.get(url, timeout=60).json().get("items") or []
+        items = collector_get(url, timeout=60).json().get("items") or []
     except Exception:  # noqa: BLE001 — an unreachable board must not fail the push
         collectors_financials_settings.log.exception("board bond list fetch failed")
         return []

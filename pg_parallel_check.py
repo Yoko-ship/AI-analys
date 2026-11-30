@@ -9,7 +9,7 @@ Read-only on both sides. Every difference is either explained by a cause named
 in the specification or it blocks the cutover — an unexplained difference means
 the port changed something nobody asked it to.
 
-    APP_URL=... ADMIN_SECRET=... DATABASE_URL=... python pg_parallel_check.py
+    APP_URL=... ADMIN_API_SECRET=... DATABASE_URL=... python pg_parallel_check.py
 """
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ import json
 import os
 import sys
 
+from collectors.api import get as collector_get
 import requests
 
 import rollout
@@ -27,7 +28,7 @@ TIMEOUT = 120
 
 def live(path: str) -> dict:
     """What the running service returns — still SQLite-backed."""
-    resp = requests.get(f"{BASE}{path}", timeout=TIMEOUT)
+    resp = collector_get(f"{BASE}{path}", timeout=TIMEOUT)
     resp.raise_for_status()
     return resp.json()
 

@@ -8,6 +8,7 @@ import os
 
 import catalogue.facts as catalogue_facts
 import catalogue.snapshots as catalogue_snapshots
+from collectors.api import get as collector_get
 import requests
 
 
@@ -122,13 +123,13 @@ def reconcile_and_push() -> int:
     base = os.getenv("FINANCIALS_PUSH_URL", collectors_financials_settings.DEFAULT_URL).rstrip("/")
     tickers = set(catalogue_snapshots.get_all_financials().keys())
     try:
-        data = requests.get(f"{base}/api/market/financials", timeout=60).json()
+        data = collector_get(f"{base}/api/market/financials", timeout=60).json()
         tickers |= set((data.get("financials") or {}).keys())
     except Exception:
         collectors_financials_settings.log.exception("could not fetch served financials ticker list")
     try:
         for kind in ("stock", "bond"):
-            board = requests.get(f"{base}/api/market/stocks?type={kind}", timeout=60).json()
+            board = collector_get(f"{base}/api/market/stocks?type={kind}", timeout=60).json()
             rows = board if isinstance(board, list) else (board.get("stocks") or [])
             tickers |= {str(r.get("ticker")).strip().upper() for r in rows if r.get("ticker")}
     except Exception:
@@ -165,7 +166,7 @@ def watch_filings_and_push(hours: int | None = None) -> int:
     from collection_ops.model import receipt
 
     base = os.getenv("FINANCIALS_PUSH_URL", collectors_financials_settings.DEFAULT_URL).rstrip("/")
-    served = requests.get(f"{base}/api/market/financials", timeout=60).json()
+    served = collector_get(f"{base}/api/market/financials", timeout=60).json()
     served = served.get("financials") or served
     universe = rw.board_tickers(base) | set(served)
     result = rw.scan(

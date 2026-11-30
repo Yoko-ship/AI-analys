@@ -26,11 +26,11 @@ def _published_session() -> tuple[str | None, str | None]:
     from the executions. Read from the deployment's own step stamps
     (/api/coverage), not from openinfo. None when unreadable — nothing is skipped.
     """
-    import requests
+    from collectors.api import get as collector_get
 
     base = os.getenv("FINANCIALS_PUSH_URL", collectors_financials_settings.DEFAULT_URL).rstrip("/")
     try:
-        steps = (requests.get(f"{base}/api/coverage", timeout=30).json()
+        steps = (collector_get(f"{base}/api/coverage", timeout=30).json()
                  .get("collector", {}).get("steps", {}))
     except Exception:  # noqa: BLE001 — unknown means "publish"
         collectors_financials_settings.log.warning("published session unknown; running in full", exc_info=True)

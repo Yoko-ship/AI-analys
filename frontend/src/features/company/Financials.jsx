@@ -1,4 +1,5 @@
 import { dataFetch as fetch } from "../../session/dataFetch.js";
+import { downloadFile } from "../../session/download.js";
 import { safeHref } from "../../lib/safeHref.js";
 import { formatBillionAmount } from "../../lib/numberFormat.js";
 import { roundedDisplayValue } from "../../lib/format.js";
@@ -493,6 +494,15 @@ function CompanySplitsTable({ items, lang }) {
 }
 
 function FinancialPassportDialog({ passport, loading, field, period, lang, onClose }) {
+  const [downloadError, setDownloadError] = React.useState('');
+  const openDocument = (event, open) => {
+    const url = new URL(event.currentTarget.href);
+    if (url.origin !== window.location.origin || !url.pathname.startsWith('/api/')) return;
+    event.preventDefault();
+    setDownloadError('');
+    downloadFile(url.href, 'report', fetch, {open})
+      .catch(() => setDownloadError(t('Не удалось загрузить документ', 'Hujjatni yuklab bo‘lmadi', 'Could not load document')));
+  };
   const dialogRef = React.useRef(null);
   const closeRef = React.useRef(null);
   const t = React.useCallback((ru, uz, en) => (lang === "uz" ? uz : lang === "en" ? en : ru), [lang]);
@@ -572,8 +582,9 @@ function FinancialPassportDialog({ passport, loading, field, period, lang, onClo
               </a>
             ))}
             {source?.excel_url && <a className="company-insight-action" href={safeHref(source.excel_url)} target="_blank" rel="noreferrer">{t("Открыть Excel-отчёт ↗", "Excel hisobotni ochish ↗", "Open Excel report ↗")}</a>}
-            {!source?.excel_url && (source?.rendered_url || source?.archived_url || source?.pdf_url) && <a className="company-insight-action" href={safeHref(source.rendered_url || source.archived_url || source.pdf_url)} target="_blank" rel="noreferrer">{t("Открыть PDF-отчёт ↗", "PDF hisobotni ochish ↗", "Open PDF report ↗")}</a>}
-            {source?.rendered_url && source?.archived_url && <a className="company-insight-action" href={safeHref(source.archived_url)} target="_blank" rel="noreferrer">{t("Скачать оригинал ↗", "Asl hujjatni yuklab olish ↗", "Download original ↗")}</a>}
+            {downloadError && <p role="alert">{downloadError}</p>}
+            {!source?.excel_url && (source?.rendered_url || source?.archived_url || source?.pdf_url) && <a className="company-insight-action" href={safeHref(source.rendered_url || source.archived_url || source.pdf_url)} onClick={event => openDocument(event, true)} target="_blank" rel="noreferrer">{t("Открыть PDF-отчёт ↗", "PDF hisobotni ochish ↗", "Open PDF report ↗")}</a>}
+            {source?.rendered_url && source?.archived_url && <a className="company-insight-action" href={safeHref(source.archived_url)} onClick={event => openDocument(event, false)} target="_blank" rel="noreferrer">{t("Скачать оригинал ↗", "Asl hujjatni yuklab olish ↗", "Download original ↗")}</a>}
           </div>
         )}
       </article>

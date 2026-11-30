@@ -13,6 +13,7 @@ import collectors.news.sources as collectors_news_sources
 import json
 import news_store
 import os
+from collectors.api import get as collector_get
 import requests
 
 
@@ -86,7 +87,7 @@ def _prod_items_without_image(days: int) -> list[dict[str, Any]]:
     """Backfill candidates read from prod's public feed — the rows users actually see
     (the local DB can lag behind it, e.g. items pushed from another host)."""
     try:
-        resp = requests.get(f"{collectors_news_settings.DEFAULT_PUSH_URL}/api/news/feed",
+        resp = collector_get(f"{collectors_news_settings.DEFAULT_PUSH_URL}/api/news/feed",
                             params={"limit": 200, "days": days}, timeout=60)
         resp.raise_for_status()
         items = (resp.json() or {}).get("items") or []
@@ -132,7 +133,7 @@ def backfill_images(*, limit: int = 40, days: int = 90, push: bool = True) -> di
 def _prod_items_with_image(days: int) -> list[dict[str, Any]]:
     """Feed rows that HAVE an image — the upgrade pass's work list."""
     try:
-        resp = requests.get(f"{collectors_news_settings.DEFAULT_PUSH_URL}/api/news/feed",
+        resp = collector_get(f"{collectors_news_settings.DEFAULT_PUSH_URL}/api/news/feed",
                             params={"limit": 200, "days": days}, timeout=60)
         resp.raise_for_status()
         items = (resp.json() or {}).get("items") or []
@@ -172,7 +173,7 @@ def upgrade_stored_images(*, days: int = 90, push: bool = True) -> dict[str, Any
 def _prod_items_without_translation(days: int) -> list[dict[str, Any]]:
     """Backfill candidates read from prod's public feed — the cards users actually see."""
     try:
-        resp = requests.get(f"{collectors_news_settings.DEFAULT_PUSH_URL}/api/news/feed",
+        resp = collector_get(f"{collectors_news_settings.DEFAULT_PUSH_URL}/api/news/feed",
                             params={"limit": 200, "days": days}, timeout=60)
         resp.raise_for_status()
         items = (resp.json() or {}).get("items") or []
@@ -243,7 +244,7 @@ def _prod_detail_candidates(days: int, *, source_id: str | None = None,
                             include_existing: bool = False) -> list[dict[str, Any]]:
     """Long-read candidates read from prod's feed — the cards a reader can actually open."""
     try:
-        resp = requests.get(f"{collectors_news_settings.DEFAULT_PUSH_URL}/api/news/feed",
+        resp = collector_get(f"{collectors_news_settings.DEFAULT_PUSH_URL}/api/news/feed",
                             params={"limit": 200, "days": days}, timeout=60)
         resp.raise_for_status()
         items = (resp.json() or {}).get("items") or []

@@ -7714,5 +7714,245 @@
       "_control_gate",
       "owner_gate"
     ]
+  },
+  {
+    "path": "/api/admin/collector/terminal/filing-metrics",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_filing_metrics__collector",
+    "dependencies": [
+      "_require_admin"
+    ]
+  },
+  {
+    "path": "/api/admin/collector/terminal/screener",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_terminal_screener__collector",
+    "dependencies": [
+      "_require_admin"
+    ]
+  },
+  {
+    "path": "/api/admin/collector/facts/{ticker}",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_facts__collector",
+    "dependencies": [
+      "_require_admin"
+    ]
+  },
+  {
+    "path": "/api/admin/collector/news/feed",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_news_feed__collector",
+    "dependencies": [
+      "_require_admin"
+    ]
+  },
+  {
+    "path": "/api/admin/collector/market/stocks",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_market_stocks__collector",
+    "dependencies": [
+      "_require_admin"
+    ]
+  },
+  {
+    "path": "/api/admin/collector/market/audit",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_market_audit__collector",
+    "dependencies": [
+      "_require_admin"
+    ]
+  },
+  {
+    "path": "/api/admin/collector/market/financials",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_market_financials__collector",
+    "dependencies": [
+      "_require_admin"
+    ]
+  },
+  {
+    "path": "/api/admin/collector/market/ratios",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_market_ratios__collector",
+    "dependencies": [
+      "_require_admin"
+    ]
+  },
+  {
+    "path": "/api/admin/collector/bonds",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_bonds__collector",
+    "dependencies": [
+      "_require_admin"
+    ]
+  },
+  {
+    "path": "/api/admin/collector/securities",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_securities__collector",
+    "dependencies": [
+      "_require_admin"
+    ]
+  },
+  {
+    "path": "/api/admin/collector/company/{ticker}/financials/columns",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_financial_columns__collector",
+    "dependencies": [
+      "_require_admin"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/collector/terminal/filing-metrics",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_filing_metrics__collector__v2",
+    "dependencies": [
+      "_require_admin"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/collector/terminal/screener",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_terminal_screener__collector__v2",
+    "dependencies": [
+      "_require_admin"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/collector/facts/{ticker}",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_facts__collector__v2",
+    "dependencies": [
+      "_require_admin"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/collector/news/feed",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_news_feed__collector__v2",
+    "dependencies": [
+      "_require_admin"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/collector/market/stocks",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_market_stocks__collector__v2",
+    "dependencies": [
+      "_require_admin"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/collector/market/audit",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_market_audit__collector__v2",
+    "dependencies": [
+      "_require_admin"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/collector/market/financials",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_market_financials__collector__v2",
+    "dependencies": [
+      "_require_admin"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/collector/market/ratios",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_market_ratios__collector__v2",
+    "dependencies": [
+      "_require_admin"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/collector/bonds",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_bonds__collector__v2",
+    "dependencies": [
+      "_require_admin"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/collector/securities",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_securities__collector__v2",
+    "dependencies": [
+      "_require_admin"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/collector/company/{ticker}/financials/columns",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_financial_columns__collector__v2",
+    "dependencies": [
+      "_require_admin"
+    ]
+  },
+  {
+    "path": "/api/admin/collector/coverage",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_coverage__collector",
+    "dependencies": [
+      "_require_admin"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/collector/coverage",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_coverage__collector__v2",
+    "dependencies": [
+      "_require_admin"
+    ]
   }
 ]

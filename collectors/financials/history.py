@@ -6,6 +6,7 @@ import collectors.financials.settings as collectors_financials_settings
 import os
 
 import catalogue.market_store as catalogue_market_store
+from collectors.api import get as collector_get
 import requests
 import time
 
@@ -64,7 +65,7 @@ def _history_universe() -> set[str]:
 
         try:
 
-            resp = requests.get(f"{base}/api/market/stocks?type={kind}", timeout=60)
+            resp = collector_get(f"{base}/api/market/stocks?type={kind}", timeout=60)
 
             resp.raise_for_status()
 

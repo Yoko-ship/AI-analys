@@ -279,11 +279,12 @@ def scan(served: dict[str, Any] | None = None, known_tickers: Iterable[str] | No
 
 def board_tickers(base: str) -> set[str]:
     """Every security the deployment lists, stock and bond — the push universe."""
-    import requests
+
+    from collectors.api import get as collector_get
 
     out: set[str] = set()
     for kind in ("stock", "bond"):
-        payload = requests.get(f"{base.rstrip('/')}/api/market/stocks?type={kind}", timeout=60).json()
+        payload = collector_get(f"{base.rstrip('/')}/api/market/stocks?type={kind}", timeout=60).json()
         rows = payload if isinstance(payload, list) else (payload.get("stocks") or [])
         out |= {str(r.get("ticker")).strip().upper() for r in rows if r.get("ticker")}
     return out
@@ -294,7 +295,7 @@ def _cli(argv: list[str]) -> int:
     import json
     import os
 
-    import requests
+    from collectors.api import get as collector_get
 
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--hours", type=int, default=int(os.getenv("REPORTS_WATCH_HOURS", "48")))
@@ -308,7 +309,7 @@ def _cli(argv: list[str]) -> int:
     base = args.base.rstrip("/")
     served = None
     if not args.all:
-        served = requests.get(f"{base}/api/market/financials", timeout=60).json()
+        served = collector_get(f"{base}/api/market/financials", timeout=60).json()
         served = served.get("financials") or served
     result = scan(served=served, known_tickers=board_tickers(base) | set(served or ()),
                   hours=args.hours)

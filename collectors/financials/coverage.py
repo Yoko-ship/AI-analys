@@ -12,6 +12,7 @@ from collections import defaultdict
 from contextlib import closing
 from pathlib import Path
 
+from collectors.api import get as collector_get
 import requests
 from urllib3.util.retry import Retry
 
@@ -394,7 +395,7 @@ def public_get(session, path, params, *, sleep=time.sleep):
     for attempt in range(4):
         delay = 2**attempt
         try:
-            response = session.get(url, params=params, timeout=(12, 150))
+            response = collector_get(url, transport=session.get, params=params, timeout=(12, 150))
             if response.status_code in (408, 429, 500, 502, 503, 504):
                 retry_after = response.headers.get("Retry-After")
                 if retry_after:

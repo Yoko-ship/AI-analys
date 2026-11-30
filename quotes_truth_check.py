@@ -33,6 +33,7 @@ import os
 import sys
 import time
 
+from collectors.api import get as collector_get
 import requests
 
 from uzse_quotes import _session, fetch_issue_detail, fetch_quote, settled_quote
@@ -77,7 +78,7 @@ def _day(value) -> str:
 def board() -> list[dict]:
     rows: list[dict] = []
     for kind in ("stock", "bond"):
-        data = requests.get(f"{APP}/api/market/stocks", params={"type": kind},
+        data = collector_get(f"{APP}/api/market/stocks", params={"type": kind},
                             timeout=120).json()
         for row in data.get("stocks") or []:
             row["_market"] = "BND" if kind == "bond" else "STK"

@@ -19,6 +19,7 @@ import catalogue.history as catalogue_history
 import catalogue.parsing as catalogue_parsing
 import catalogue.refresh as catalogue_refresh
 import catalogue.sources as catalogue_sources
+from collectors.api import get as collector_get
 import requests
 import time
 
@@ -86,7 +87,7 @@ def backfill_financials(min_year: int = 2015, tickers: set[str] | None = None) -
         if requested_tickers:
             break
         try:
-            resp = requests.get(f"{base}/api/market/stocks?type={kind}", timeout=60)
+            resp = collector_get(f"{base}/api/market/stocks?type={kind}", timeout=60)
             resp.raise_for_status()
             board = resp.json()
             board = board if isinstance(board, list) else board.get("stocks") or []
@@ -193,7 +194,7 @@ def backfill_quarterly_financials(min_year: int = 2022,
         if requested_tickers:
             break
         try:
-            resp = requests.get(f"{base}/api/market/stocks?type={kind}", timeout=60)
+            resp = collector_get(f"{base}/api/market/stocks?type={kind}", timeout=60)
             resp.raise_for_status()
             board = resp.json()
             board = board if isinstance(board, list) else board.get("stocks") or []
@@ -273,7 +274,7 @@ def backfill_current_section(periods_per_ticker: int = 2) -> int:
     base = os.getenv("FINANCIALS_PUSH_URL", collectors_financials_settings.DEFAULT_URL).rstrip("/")
     for kind in ("stock", "bond"):
         try:
-            resp = requests.get(f"{base}/api/market/stocks?type={kind}", timeout=60)
+            resp = collector_get(f"{base}/api/market/stocks?type={kind}", timeout=60)
             resp.raise_for_status()
             board = resp.json()
             board = board if isinstance(board, list) else board.get("stocks") or []
@@ -353,7 +354,7 @@ def backfill_quarter_history(limit_per_ticker: int = 40) -> int:
     base = os.getenv("FINANCIALS_PUSH_URL", collectors_financials_settings.DEFAULT_URL).rstrip("/")
     for kind in ("stock", "bond"):
         try:
-            resp = requests.get(f"{base}/api/market/stocks?type={kind}", timeout=60)
+            resp = collector_get(f"{base}/api/market/stocks?type={kind}", timeout=60)
             resp.raise_for_status()
             board = resp.json()
             board = board if isinstance(board, list) else board.get("stocks") or []
@@ -464,7 +465,7 @@ def backfill_company_quarter_history(ticker: str, limit: int = 40) -> int:
 def _bank_history_remote_attempt(ticker: str) -> str:
     """Rotation lives on the API; production collector containers are ephemeral."""
     base = os.getenv("FINANCIALS_PUSH_URL", collectors_financials_settings.DEFAULT_URL).rstrip("/")
-    response = requests.get(f"{base}/api/facts/{ticker}", params={"dataset": "bank_history"}, timeout=20)
+    response = collector_get(f"{base}/api/facts/{ticker}", params={"dataset": "bank_history"}, timeout=20)
     response.raise_for_status()
     body = response.json()
     if not body.get("ok"):

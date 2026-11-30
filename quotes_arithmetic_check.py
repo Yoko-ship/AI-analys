@@ -30,6 +30,7 @@ import os
 import sys
 import time
 
+from collectors.api import get as collector_get
 import requests
 
 from collectors.openinfo.market import fetch_price_history
@@ -56,7 +57,7 @@ def norm_day(value) -> str:
 def board() -> list[dict]:
     rows: list[dict] = []
     for kind in ("stock", "bond"):
-        data = requests.get(f"{APP}/api/market/stocks", params={"type": kind},
+        data = collector_get(f"{APP}/api/market/stocks", params={"type": kind},
                             timeout=120).json()
         rows.extend(data.get("stocks") or [])
     return rows

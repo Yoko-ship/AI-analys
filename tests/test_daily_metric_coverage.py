@@ -246,7 +246,7 @@ def test_daily_collector_two_complete_runs_with_identical_evidence(
         count["local"] += 1
         return statement(ticker, **kw)
 
-    def fetch(session, url, *, params, timeout):
+    def fetch(session, url, *, params, timeout, headers, allow_redirects):
         count["public"] += 1
         if url.endswith("screener"):
             value = annual(**params)

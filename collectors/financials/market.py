@@ -7,6 +7,7 @@ import collectors.financials.instruments as collectors_financials_instruments
 import collectors.financials.retry as collectors_financials_retry
 import collectors.financials.settings as collectors_financials_settings
 import os
+from collectors.api import get as collector_get
 import requests
 
 
@@ -22,7 +23,7 @@ def board_securities() -> list[dict]:
     base = os.getenv("FINANCIALS_PUSH_URL", collectors_financials_settings.DEFAULT_URL).rstrip("/")
     rows: list[dict] = []
     for kind in ("stock", "bond"):
-        board = requests.get(f"{base}/api/market/stocks?type={kind}", timeout=60).json()
+        board = collector_get(f"{base}/api/market/stocks?type={kind}", timeout=60).json()
         for row in (board if isinstance(board, list) else board.get("stocks") or []):
             row["_market"] = "BND" if kind == "bond" else "STK"
             rows.append(row)
@@ -274,7 +275,7 @@ def audit_board() -> int:
 
     try:
 
-        verdict = requests.get(f"{base}/api/market/audit", timeout=120).json()
+        verdict = collector_get(f"{base}/api/market/audit", timeout=120).json()
 
     except Exception:
 

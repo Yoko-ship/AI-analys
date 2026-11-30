@@ -71,3 +71,45 @@ def test_a_free_member_can_read_news_and_revocation_closes_access(monkeypatch):
     assert response.headers['cache-control'] == 'private, no-store'
     user = None
     assert client.get('/api/news/feed', headers={'Authorization': 'Bearer member'}).status_code == 401
+
+
+def test_collector_reads_require_the_machine_credential_and_do_not_unlock_member_routes(monkeypatch):
+    import news_store
+    monkeypatch.setenv('ADMIN_API_SECRET', 'collector-test-credential')
+    monkeypatch.setattr(news_store, 'get_news_feed', lambda **kw: [])
+    client = TestClient(api.app)
+    path = '/api/admin/collector/news/feed'
+    for prefix in ('/api', '/api/v2'):
+        url = path.replace('/api', prefix, 1)
+        assert client.get(url).status_code == 401
+        assert client.get(url, headers={'X-Admin-Secret': 'wrong'}).status_code == 401
+        response = client.get(url, headers={'X-Admin-Secret': 'collector-test-credential'})
+        assert response.status_code == 200
+        assert response.headers['cache-control'] == 'private, no-store'
+    assert client.get('/api/news/feed', headers={'X-Admin-Secret': 'collector-test-credential'}).status_code == 401
+    assert client.get('/api/admin/collector/profile', headers={'X-Admin-Secret': 'collector-test-credential'}).status_code == 404
+
+
+def test_collector_transport_uses_a_separate_route_and_does_not_follow_redirects(monkeypatch):
+    from collectors.api import get
+    calls = []
+    monkeypatch.setenv('ADMIN_API_SECRET', 'collector-test-credential')
+    result = object()
+    def transport(url, **kwargs):
+        calls.append((url, kwargs))
+        return result
+    assert get('https://uzstock.uz/api/market/stocks?type=bond', transport=transport, timeout=60) is result
+    assert calls == [('https://uzstock.uz/api/admin/collector/market/stocks?type=bond', {
+        'headers': {'X-Admin-Secret': 'collector-test-credential'}, 'allow_redirects': False, 'timeout': 60})]
+
+
+@pytest.mark.parametrize('path', [
+    '/market/stocks', '/market/financials', '/market/ratios', '/market/audit',
+    '/coverage', '/securities', '/bonds', '/news/feed', '/facts/UZTL', '/terminal/screener',
+    '/terminal/filing-metrics', '/company/UZTL/financials/columns',
+])
+def test_service_data_is_never_an_anonymous_bypass(path, monkeypatch):
+    monkeypatch.setenv('ADMIN_API_SECRET', 'collector-test-credential')
+    client = TestClient(api.app)
+    for prefix in ('/api', '/api/v2'):
+        assert client.get(prefix + '/admin/collector' + path).status_code == 401

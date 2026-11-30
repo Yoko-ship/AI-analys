@@ -1,6 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { test, expect } from '@playwright/test';
 
+test.beforeEach(async ({page}) => {
+  await page.addInitScript(() => localStorage.setItem('uz_stock_analyzer_token', 'member-documents'));
+});
+
 test('UZTL financial tables and charts use billions while source passports keep original amounts', async ({ page }, testInfo) => {
   await page.addInitScript(() => {
     localStorage.setItem('uz_stock_analyzer_language', 'en');
@@ -8,6 +12,7 @@ test('UZTL financial tables and charts use billions while source passports keep 
   });
   await page.route('**/api/**', route => {
     const url = new URL(route.request().url());
+    if (url.pathname === '/api/auth/me') return route.fulfill({json: {user: {id: 7, email: 'reader@example.test'}}});
     let data = { ok: true, items: [], companies: [], securities: {} };
     if (url.pathname === '/api/company/UZTL/financials') data = {
       ok: true, periods: ['2025', '2024'], series: {
@@ -48,6 +53,7 @@ test('AGBA 2025 balance keeps the same scale when switching from UZS to USD and 
   await page.addInitScript(() => localStorage.setItem('uz_stock_analyzer_language', 'en'));
   await page.route('**/api/**', route => {
     const url = new URL(route.request().url());
+    if (url.pathname === '/api/auth/me') return route.fulfill({json: {user: {id: 7, email: 'reader@example.test'}}});
     if (url.pathname === '/api/company/AGBA/financials') return route.fulfill({json: {
       ok: true, periods: ['2025'], series: {
         total_assets: { money: true, unit: 'UZS', values: {2025: 103596612644000} },
@@ -82,6 +88,7 @@ test('ABKZ public income table displays verified gross margin with its calculati
   });
   await page.route('**/api/**', route => {
     const url = new URL(route.request().url());
+    if (url.pathname === '/api/auth/me') return route.fulfill({json: {user: {id: 7, email: 'reader@example.test'}}});
     if (url.pathname === '/api/company/ABKZ/financials') return route.fulfill({json:{
       ok:true, periods:['2025'], series:{
         net_revenue:{money:true, unit:'UZS', values:{2025:142434170000}},
@@ -110,6 +117,7 @@ test('public bank balance displays deposits in billions and opens the original f
   });
   await page.route('**/api/**', route => {
     const {pathname} = new URL(route.request().url());
+    if (pathname === '/api/auth/me') return route.fulfill({json: {user: {id: 7, email: 'reader@example.test'}}});
     if (pathname === '/api/company/HMKB/financials') return route.fulfill({json:{
       ok:true, organization_type:'bank', periods:['2025'], series:{
         total_assets:{money:true,unit:'UZS',values:{2025:35834699447000}},
@@ -141,6 +149,7 @@ test('a public microfinance balance line opens its structured Openinfo filing', 
   });
   await page.route('**/api/**', route => {
     const {pathname} = new URL(route.request().url());
+    if (pathname === '/api/auth/me') return route.fulfill({json: {user: {id: 7, email: 'reader@example.test'}}});
     if (pathname.endsWith('/financials')) return route.fulfill({json:{ok:true, organization_type:'financial',periods:['2026Q2'],series:{
       total_assets:{unit:'UZS',money:true,values:{'2026Q2':363831945000}},
       mfi_bs_050:{unit:'UZS',money:true,statement_section:'balance',filed_label:label,values:{'2026Q2':265400717000}},
@@ -181,6 +190,7 @@ with tempfile.TemporaryDirectory() as scratch:
   });
   await page.route('**/api/**', route => {
     const path = new URL(route.request().url()).pathname;
+    if (path === '/api/auth/me') return route.fulfill({json: {user: {id: 7, email: 'reader@example.test'}}});
     if (path.endsWith('/financials')) return route.fulfill({json:fixture.series});
     if (path.endsWith('/financials/passport')) return route.fulfill({json:fixture.passport});
     return route.fulfill({json:{ok:true,items:[],companies:[],securities:{}}});
@@ -203,6 +213,7 @@ test('source passport offers rendered PDF and preserved Word original', async ({
   });
   await page.route('**/api/**', route => {
     const url = new URL(route.request().url());
+    if (url.pathname === '/api/auth/me') return route.fulfill({json: {user: {id: 7, email: 'reader@example.test'}}});
     let data = { ok: true, items: [], companies: [], securities: {} };
     if (url.pathname.endsWith('/financials')) data = {
       ok: true, periods: ['2024'], series: { net_profit: { money: true, unit: 'UZS', values: { 2024: 1000000000 } } },
@@ -224,5 +235,26 @@ test('source passport offers rendered PDF and preserved Word original', async ({
   await expect(dialog.getByRole('link', { name: 'Download original' })).toBeFocused();
   await expect(dialog.getByRole('link', { name: 'Open PDF report' })).toBeVisible();
   await dialog.screenshot({ path: testInfo.outputPath('converted-document-passport.png') });
+  let authorization;
+  await page.route('**' + original, route => {
+    authorization = route.request().headers().authorization;
+    return route.fulfill({body: 'original document', contentType: 'application/octet-stream',
+      headers: {'Content-Disposition': 'attachment; filename="report.doc"'}});
+  });
+  const downloading = page.waitForEvent('download');
+  await dialog.getByRole('link', {name: 'Download original'}).click();
+  expect((await downloading).suggestedFilename()).toBe('report.doc');
+  expect(authorization).toBe('Bearer member-documents');
+  await page.route('**' + rendered, route => {
+    authorization = route.request().headers().authorization;
+    return route.fulfill({body: 'rendered document', contentType: 'text/plain'});
+  });
+  authorization = null;
+  const opening = page.waitForEvent('popup');
+  await dialog.getByRole('link', {name: 'Open PDF report'}).click();
+  const viewer = await opening;
+  await expect(viewer).toHaveURL(/^blob:/);
+  expect(authorization).toBe('Bearer member-documents');
+  await viewer.close();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
 });
