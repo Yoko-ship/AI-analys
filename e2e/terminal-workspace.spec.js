@@ -988,7 +988,7 @@ test('quarterly blanks distinguish loss bases from missing reports', async ({pag
 test('filing screener exposes verified EBIT and separate estimate columns for CSV', async ({page}) => {
   await fixture(page);
   await page.route('**/api/terminal/filing-metrics?**', route => route.fulfill({json:{rows:[{
-    ticker:'ABKZ', period:'2026Q3', metrics:{ebit:{value:8714009}, roce:{value:9.194}, eps_basic:{value:null,reason_code:'EPS_INPUTS_MISSING'}}
+    ticker:'ABKZ', period:'2026Q3', metrics:{issuer_pe_ttm:{value:4.75,unit:'ratio',market_as_of:'2026-11-20'},ebit:{value:8714009}, roce:{value:9.194}, eps_basic:{value:null,reason_code:'EPS_INPUTS_MISSING'}}
   }, {ticker:'KSCM', period:'2026Q3', metrics:{issuer_price_to_book:{value:null,last_verified:{
     value:0.1412974055, period_end:'2026-06-30', first_quote_date:'2026-10-06', market_as_of:'2026-11-20'}}}
   }, {ticker:'UZNF', period:'2025', metrics:{eps_basic:{value:null,other_filing:{
@@ -1020,6 +1020,9 @@ test('filing screener exposes verified EBIT and separate estimate columns for CS
   const csv = Buffer.concat(chunks).toString('utf8');
   expect(csv).toContain('ROCE');
   expect(csv).toContain('9.194');
+  await expect(table.getByRole('columnheader',{name:'P/E TTM эмитента · ×'})).toBeVisible();
+  await expect(table.getByRole('row').filter({hasText:'ABKZ'})).toContainText('4,75');
+  expect(csv).toMatch(/4.75.*2026-11-20/);
   await expect(table.getByRole('columnheader',{name:'P/B эмитента · ×'})).toBeVisible();
   await expect(table.getByRole('row').filter({hasText:'HMKB'})).toContainText('1,82');
   expect(csv).toMatch(/1.820788.*2026-11-20/);

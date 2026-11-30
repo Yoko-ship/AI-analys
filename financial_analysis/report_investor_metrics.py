@@ -18,7 +18,7 @@ from financial_columns.nsbu import ebit as nsbu_ebit, ebit_line
 from .sector_numbers import decimal, number, ratio, total
 
 ADDITIONAL = {'P2', 'P7', 'P8'}
-VERSION = 'report-investor-metrics-12'
+VERSION = 'report-investor-metrics-13'
 HISTORICAL_METRICS = {'book_value_per_share', 'price_to_book', 'eps_basic', 'ebit'}
 SHARE_METRICS = {'price_to_book', 'book_value_per_share', 'eps_basic', 'eps_closing_estimate'}
 NAMES = {
@@ -653,8 +653,17 @@ def project(report):
         logging.getLogger(__name__).warning('Share disclosure unavailable for %s', report['issuer']['ticker'], exc_info=True)
         basis = None
     metrics = _with_history(report, rows, basis)
+    eps = next((r for r in metrics if r['metric_code'] == 'eps_basic'), {})
+    if eps.get('value') is None and {'profit_ordinary', 'weighted_average_shares'}.intersection(eps.get('missing_inputs', [])):
+        from .report_valuation import issuer_pe_ttm
+        try:
+            pe = issuer_pe_ttm(report, rows, _load)
+            if pe:
+                metrics.insert(metrics.index(eps) + 1, pe)
+        except Exception:
+            logging.getLogger(__name__).warning('Issuer P/E unavailable for %s', report['issuer']['ticker'], exc_info=True)
     if not is_enterprise:
-        report['ratios'] = [r for r in metrics if r['metric_code'] in SHARE_METRICS] + report['ratios']
+        report['ratios'] = [r for r in metrics if r['metric_code'] in SHARE_METRICS | {'issuer_pe_ttm'}] + report['ratios']
         report['ratio_policy_version'] = VERSION
         return report
     report['additional_ratios'] = [r for r in report['ratios'] if r['metric_code'] in ADDITIONAL]

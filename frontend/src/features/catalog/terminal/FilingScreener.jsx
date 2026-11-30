@@ -16,7 +16,8 @@ export function FilingScreener({lang, onClose}) {
   const params = new URLSearchParams({scope, search:query, offset, limit});
   const {data, error} = useScreenData('/api/terminal/filing-metrics?' + params, {func:'EQS',form:'NSBU'});
   const columns = [
-    ['eps_basic','EPS'], ['eps_closing_estimate',words(lang,'EPS прибл. · UZS','Taxminiy EPS · UZS','Estimated EPS · UZS')],
+    ['eps_basic','EPS'], ['issuer_pe_ttm',words(lang,'P/E TTM эмитента · ×','Emitent P/E TTM · ×','Issuer P/E TTM · ×')],
+    ['eps_closing_estimate',words(lang,'EPS прибл. · UZS','Taxminiy EPS · UZS','Estimated EPS · UZS')],
     ['book_value_per_share','BVPS · UZS'], ['price_to_book','P/BV · ×'],
     ...(scope === 'separate' ? [['issuer_price_to_book',words(lang,'P/B эмитента · ×','Emitent P/B · ×','Issuer P/B · ×')]] : []),
     ['ebit',words(lang,'EBIT · тыс. UZS','EBIT · ming UZS','EBIT · thousand UZS')],

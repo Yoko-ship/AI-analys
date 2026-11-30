@@ -1277,3 +1277,49 @@ def test_infb_2024_eps_in_selected_audited_comparative(report, case):
         assert eps['components'][0]['source_url'] == url
     else:
         assert eps['value'] is None
+
+
+def test_uzmk_issuer_pe_uses_full_ttm_when_basic_eps_inputs_are_missing(report, monkeypatch):
+    from financial_analysis import report_investor_metrics as investor
+    from server.terminal import service as terminal
+
+    report['instrument'] = {'instrument_type': 'ordinary_share', 'valuation_as_of': '2026-09-10'}
+    cap = 2_800_000_000_000  # controlled market input in UZS
+    market = dict(market_cap=cap, first_quote_date='2026-09-09', last_quote_date='2026-09-10')
+    monkeypatch.setattr(terminal, 'market_context', lambda: {'UZMK': market})
+    current = dict(metric_id='net_income', issuer_id='383', standard='NSBU', scope='separate',
+                   unit='UZS_thousand', kind='flow', quality='valid', period_start='2026-01-01',
+                   period_end='2026-06-30', value='315887100', published_at='2026-07-30',
+                   source_url='https://new-api.openinfo.uz/api/v2/reports/jsc/quarter/18751/',
+                   source_version='18751', role='PRIMARY')
+    prior = dict(current, period_start='2025-01-01', period_end='2025-06-30',
+                 role='COMPARATIVE', value='21137276')
+    annual = dict(prior, period_end='2025-12-31', value='284061318', role='PRIMARY',
+                  published_at='2026-09-04', source_version='6187',
+                  source_url='https://new-api.openinfo.uz/api/v2/reports/jsc/annual/6187/')
+    rows = {'2026-06-30': [current, prior], '2025-12-31': [annual]}
+    monkeypatch.setattr(investor, '_load', lambda r: rows.get(r['financial_as_of'], []))
+    out = metrics(report)
+    assert out['eps_basic']['missing_inputs'] == ['profit_ordinary', 'weighted_average_shares']
+    pe = out['issuer_pe_ttm']
+    profit = (315887100 + 284061318 - 21137276) * 1000
+    assert pe['value'] == pytest.approx(cap / profit)
+    assert pe['denominator_value'] == profit
+    assert (pe['unit'], pe['period_start'], pe['period_end']) == ('ratio', '2025-07-01', '2026-06-30')
+    assert pe['market_as_of'] == '2026-09-10'
+
+    for field, value in [('excluded_classes', ['UZMKP']), ('last_quote_date', '2026-09-11'),
+                         ('first_quote_date', '2026-09-01')]:
+        with monkeypatch.context() as patch:
+            patch.setitem(market, field, value)
+            assert 'issuer_pe_ttm' not in metrics(report)
+    for change in [{'scope': 'consolidated'}, {'value': None}, {'value': '-315887100'}]:
+        with monkeypatch.context() as patch:
+            patch.setitem(rows, '2025-12-31', [dict(annual, **change)])
+            assert 'issuer_pe_ttm' not in metrics(report)
+
+    # A blocked comparative in the selected filing must not be bypassed by
+    # silently substituting the older, pre-revision interim statement.
+    rows['2025-06-30'] = [dict(prior, role='PRIMARY')]
+    rows['2026-06-30'] = [current, dict(prior, value=None, quality='blocked')]
+    assert 'issuer_pe_ttm' not in metrics(report)

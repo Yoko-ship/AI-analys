@@ -103,6 +103,21 @@ async function api(page, report = PUBLIC_REPORT, admin = false) {
   });
 }
 
+test('a verified issuer P/E TTM replaces the empty EPS card', async ({page})=>{
+  await api(page,{...PUBLIC_REPORT,ratios:[
+    {metric_code:'eps_basic',method_id:'eps',name_ru:'EPS',value:null,missing_inputs:['profit_ordinary','weighted_average_shares']},
+    {metric_code:'issuer_pe_ttm',method_id:'pe',name_ru:'P/E TTM эмитента',value:4.84,unit:'ratio',
+      verification_status:'verified',meaning_ru:'Общая капитализация / чистая прибыль за последние 12 месяцев.'},
+  ]});
+  await page.goto('/company/UZMK?report=ai');
+  const dialog=page.getByRole('dialog');
+  await dialog.getByText('Финансовые коэффициенты',{exact:true}).click();
+  const pe=dialog.getByTestId('verified-ratio-issuer_pe_ttm');
+  await expect(pe).toContainText('4,84 ×');
+  await expect(pe).toContainText('чистая прибыль за последние 12 месяцев');
+  await expect(dialog.getByTestId('verified-ratio-eps_basic')).toHaveCount(0);
+});
+
 test('missing separate EPS links the dated consolidated HMKB figure', async ({page})=>{
   const url='https://openinfo.uz/media/msfo/ba173c49-969f-48b2-8657-64d386332c52.pdf';
   await api(page,{...PUBLIC_REPORT,issuer:{...PUBLIC_REPORT.issuer,ticker:'HMKB'},ratios:[

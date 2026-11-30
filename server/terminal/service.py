@@ -375,6 +375,11 @@ async def reconciliation(ticker, scope="separate"):
                                         financial_series(ticker, "annual", "MSFO", scope))
     return {"ok": True, "ticker": ticker, **analytics.reconcile(left, right)}
 
+def filing_market_context():
+    from catalogue.read_batch import get
+    return get('filing_market_context', market_context)
+
+
 def _issuer_price_to_book(report, market):
     """Latest separate equity is attributable to all of the issuer's share classes."""
     if report.get('status') not in {'available', 'stale'} or market.get('excluded_classes'):
@@ -471,7 +476,7 @@ def filing_metrics(scope, period, search, offset, limit):
         market = {}
         if not period and scope == 'separate' and companies[offset:offset + limit]:
             try:
-                market = market_context()
+                market = filing_market_context()
             except Exception:
                 logger.warning('Filing screener market data unavailable', exc_info=True)
         rows = []
@@ -489,8 +494,8 @@ def filing_metrics(scope, period, search, offset, limit):
                         and (not item['period'] or report.get('period') == item['period'])):
                     item.update(period=report.get('period'), status=report.get('status') if item['status'] != 'available' else item['status'])
                     item['metrics'].update({r['metric_code']: {k:r.get(k) for k in
-                        ('value','raw_result','unit','calculation_status','reason_code','missing_inputs','market_as_of','other_filing')}
-                        for r in report['ratios'] if r['metric_code'] in SHARE_METRICS | {'ebit'}})
+                        ('value','raw_result','unit','calculation_status','reason_code','missing_inputs','market_as_of','first_quote_date','other_filing')}
+                        for r in report['ratios'] if r['metric_code'] in SHARE_METRICS | {'ebit', 'issuer_pe_ttm'}})
                     if report.get('status') in {'quality_blocked', 'no_source'} and 'eps_basic' not in item['metrics']:
                         eps = _independent_ordinary_eps(company, report)
                         if eps:

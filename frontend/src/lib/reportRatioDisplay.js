@@ -1,8 +1,15 @@
 const pick=(lang,ru,uz,en)=>({ru,uz,en}[lang]||ru);
 
 export function visibleReportRatios(rows = []) {
-  return rows.some(row => row.metric_code === 'book_value_per_share')
-    ? rows.filter(row => row.metric_code !== 'price_to_book') : rows;
+  const hasBookValue = rows.some(row => row.metric_code === 'book_value_per_share');
+  const hasIssuerPE = rows.some(row => row.metric_code === 'issuer_pe_ttm'
+    && row.verification_status === 'verified' && row.value != null);
+  return rows.filter(row => {
+    if (hasBookValue && row.metric_code === 'price_to_book') return false;
+    if (hasIssuerPE && row.metric_code === 'eps_basic' && row.value == null
+        && row.last_verified?.value == null && row.other_filing?.value == null) return false;
+    return true;
+  });
 }
 
 export function displayReportRatio(item, lang) {
