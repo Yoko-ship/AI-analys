@@ -58,6 +58,7 @@ class PlatformDraft(Input):
     language: Literal["ru", "uz", "en"]
     title: str = Field(min_length=1, max_length=300)
     body: str = Field(min_length=1, max_length=20000)
+    bold_phrase: str = Field(default="", max_length=100)
     evidence_ids: list[str] = Field(min_length=1, max_length=30)
     claims: list[Claim] = Field(default_factory=list, max_length=100)
     digest_items: list[DigestItem] = Field(default_factory=list, max_length=8)

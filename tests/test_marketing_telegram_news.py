@@ -127,7 +127,7 @@ def test_news_review_and_generation_publish_once_without_per_task_setup(monkeypa
                       actor=OWNER, action='legacy_fixture', expected_version=saved['version'])
     quote = 'S&P повысило рейтинг с BB- до BB. Прогноз стабильный.'
     monkeypatch.setattr(news_review, 'read_original', lambda url: 'Опубликована новость. ' + quote)
-    ru_title = 'Кредитный рейтинг «Узбекнефтегаза»'
+    ru_title = '📊 Кредитный рейтинг «Узбекнефтегаза»'
     uz_title = '«O‘zbekneftgaz»ning kredit reytingi'
     uz_body = 'S&P reytingni BB- dan BB gacha oshirdi. Prognoz barqaror.'
     if translation == 'too_long':
@@ -140,10 +140,12 @@ def test_news_review_and_generation_publish_once_without_per_task_setup(monkeypa
             if "UZStock's copywriter " in system:
                 original = context['evidence'][0]
                 ru = {'account_id': saved['id'], 'language': 'ru',
-                    'title': ru_title, 'body': quote,
+                    'title': ru_title, 'body': quote, 'bold_phrase': 'с BB- до BB',
                     'evidence_ids': [original['id']], 'claims': [], 'destination_url': original['destination_url'],
                     'founder_fact_ids': []}
-                uz = {**ru, 'language': 'uz', 'title': uz_title, 'body': uz_body}
+                uz = {**ru, 'language': 'uz', 'title': uz_title, 'body': uz_body, 'bold_phrase': 'BB- dan BB gacha'}
+                if legacy:
+                    ru.pop('bold_phrase')
                 if translation == 'different_article':
                     uz['destination_url'] = 'https://uzstock.uz/news/10528'
                 return output('Draft ready', drafts=[uz, ru] if translation and translation != 'missing' else [ru])
@@ -170,10 +172,20 @@ def test_news_review_and_generation_publish_once_without_per_task_setup(monkeypa
     assert len(sends) == int(expected)
     if translation in {'rejected', 'too_long'}:
         assert candidate['status'] == 'skipped'
-    if translation and expected:
+    if expected:
         sent, = sends
-        assert sent['text'] == '\n\n'.join([ru_title, quote, uz_title, uz_body, 'Опубликовано на UZStock'])
-        link, = json.loads(sent['entities'])
+        sections = [ru_title, quote, uz_title, uz_body] if translation else [ru_title, quote]
+        assert sent['text'] == '\n\n'.join([*sections, 'Опубликовано на UZStock'])
+        entities = json.loads(sent['entities'])
+        encoded = sent['text'].encode('utf-16-le')
+
+        def selected(entity):
+            return encoded[2 * entity['offset']:2 * (entity['offset'] + entity['length'])].decode('utf-16-le')
+
+        expected_bold = [ru_title, 'с BB- до BB', uz_title, 'BB- dan BB gacha'] if translation else [ru_title]
+        assert [selected(entity) for entity in entities if entity['type'] == 'bold'] == expected_bold
+        link, = [entity for entity in entities if entity['type'] == 'text_link']
+        assert selected(link) == 'Опубликовано на UZStock'
         assert link['url'] == candidate['tracking']['destination']
 
 

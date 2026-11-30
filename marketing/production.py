@@ -132,6 +132,7 @@ def candidate_data(task, target, variant, account):
     scope = task["production"]
     draft = {key: variant[key] for key in ("account_id", "language", "title", "body", "evidence_ids", "claims", "destination_url", "founder_fact_ids", "calculation")}
     draft["digest_items"] = variant.get("digest_items", [])
+    draft["telegram_emphasis"] = variant.get("telegram_emphasis", [])
     return {**draft, "event_id": scope["event_id"], "rubric": scope["rubric"], "entity": scope["entity"],
             'occasion': scope.get('occasion'),
             "period": scope["period"], "expires_at": scope["expires_at"], "not_before": scope.get("not_before"), "format": target["format"], "assets": variant.get("assets", []),
@@ -158,6 +159,7 @@ def select_variant(actor, variant_id, expected_version, *, now=None):
             raise MarketingError("VARIANT_LOCKED", "Automatic candidates and other production tasks cannot be replaced by a language variant.")
     changes = {key: variant[key] for key in ("language", "title", "body", "evidence_ids", "claims", "destination_url", "founder_fact_ids", "calculation")}
     changes["digest_items"] = variant.get("digest_items", [])
+    changes["telegram_emphasis"] = variant.get("telegram_emphasis", [])
     changes['occasion'] = task['production'].get('occasion')
     changes["assets"] = variant.get("assets", [])
     changed = content.revise_candidate(actor, item["id"], changes, expected_version, review_destination=False)

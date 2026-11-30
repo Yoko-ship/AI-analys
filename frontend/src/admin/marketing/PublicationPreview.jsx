@@ -2,10 +2,17 @@ import { SafeLink } from './Widgets.jsx';
 import { reasonText } from './reasonCopy.js';
 
 export function PublicationPreview({ value }) {
-  const link = value.text_links?.[0];
-  const copy = link ? <>{value.text.slice(0, link.offset)}
-    <SafeLink href={link.url} uzstock>{value.text.slice(link.offset, link.offset + link.length)}</SafeLink>
-    {value.text.slice(link.offset + link.length)}</> : value.text;
+  const copy = [];
+  let cursor = 0;
+  for (const span of [...(value.text_bold || []), ...(value.text_links || [])].sort((a, b) => a.offset - b.offset)) {
+    copy.push(value.text.slice(cursor, span.offset));
+    cursor = span.offset + span.length;
+    const selected = value.text.slice(span.offset, cursor);
+    copy.push(span.type === 'bold'
+      ? <strong key={span.offset}>{selected}</strong>
+      : <SafeLink key={span.offset} href={span.url} uzstock>{selected}</SafeLink>);
+  }
+  copy.push(value.text.slice(cursor));
   return <>
     <p className="mkt-muted">Версия материала: {value.candidate_version}. Перед выпуском проверяются факты и разрешение аккаунта.</p>
     {value.media_only ? <><p>Отправляется готовое изображение с текстом. Откройте медиа и проверьте его перед утверждением.</p><p>Ссылка-стикер и отдельная подпись не добавляются.</p></> : <><p>Текст публикации со ссылками, которые увидят читатели.</p><div className="mkt-post-preview"><p>{copy}</p></div></>}

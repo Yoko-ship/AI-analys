@@ -78,6 +78,33 @@ def telegram_news_text(item, evidence):
     return '\n\n'.join(parts)
 
 
+def telegram_bold(account, item, copy):
+    if not _telegram_news(account, item) or not item.get('telegram_emphasis'):
+        return []
+    # Locate sections after source credits and duplicate headlines have been removed.
+    article = copy.removesuffix('\n\n' + TELEGRAM_NEWS_LABELS[item['language']])
+    headings = []
+    cursor = 0
+    for section in item['telegram_emphasis']:
+        title = section['title']
+        match = re.compile(r'^' + re.escape(title), re.MULTILINE).search(article, cursor)
+        if not match:
+            return []
+        start, cursor = match.span()
+        headings.append((start, cursor, section['phrase']))
+    entities = []
+    for index, (start, end, phrase) in enumerate(headings):
+        spans = [(start, end)]
+        limit = headings[index + 1][0] if index + 1 < len(headings) else len(article)
+        at = article.find(phrase, end, limit) if phrase else -1
+        if at >= 0:
+            spans.append((at, at + len(phrase)))
+        for left, right in spans:
+            entities.append({'type': 'bold', 'offset': len(article[:left].encode('utf-16-le')) // 2,
+                             'length': len(article[left:right].encode('utf-16-le')) // 2})
+    return entities
+
+
 def check(account, item, evidence):
     if reasons := instagram_links.check(account, item):
         return reasons
@@ -139,7 +166,8 @@ def preview(c, item, *, evidence=None):
         if job and job.get('platform'):
             account = {**(account or {}), 'platform': job['platform']}
     copy = payload_text(account, item, evidence)
-    return {"text": copy, "text_links": telegram_links(account, item, copy), "media_only": media_only(account, item), "candidate_version": item["version"], "platform": account["platform"] if account else None,
+    return {"text": copy, "text_links": telegram_links(account, item, copy), "text_bold": telegram_bold(account, item, copy),
+            "media_only": media_only(account, item), "candidate_version": item["version"], "platform": account["platform"] if account else None,
             "instagram_link": item.get("instagram_link", "none"), "link_destination": publication_links.destination(item) if item.get("instagram_link") == "profile" else None,
             "tracked_destination": (item.get('tracking') or {}).get('destination'), "tracking_dataset": (item.get('tracking') or {}).get('dataset'),
             "reasons": check(account, item, evidence)}

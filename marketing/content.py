@@ -6,7 +6,7 @@ from .models import Candidate, Evidence
 EDITOR = {"id": "quality", "role": "quality_editor"}
 COORDINATOR = {"id": "coordinator", "role": "coordinator"}
 TERMINAL = {"skipped", "published", "submitted", "cancelled", "unknown"}
-EDITABLE = {"title", "body", "claims", "digest_items", "occasion", "evidence_ids", "destination_url", "instagram_link", "track_visits", "assets", "expires_at", "not_before", "calculation", "founder_fact_ids", "language"}
+EDITABLE = {"title", "body", "telegram_emphasis", "claims", "digest_items", "occasion", "evidence_ids", "destination_url", "instagram_link", "track_visits", "assets", "expires_at", "not_before", "calculation", "founder_fact_ids", "language"}
 
 
 def save_evidence(actor, evidence_id, data, expected_version):
@@ -21,7 +21,7 @@ def save_evidence(actor, evidence_id, data, expected_version):
 
 def content_digest(item):
     # Previously accepted releases lack this field; preserve their frozen proof.
-    value = {key: item.get(key) for key in Candidate.model_fields if key not in {"instagram_link", "track_visits", "digest_items", "occasion"} or key in item}
+    value = {key: item.get(key) for key in Candidate.model_fields if key not in {"instagram_link", "track_visits", "digest_items", "occasion", "telegram_emphasis"} or key in item}
     if item.get('tracking'):
         value['tracking'] = item['tracking']
     return s.digest(value)

@@ -55,7 +55,7 @@ def valid_destination(url):
 
 def basis(item):
     from .models import Candidate
-    return s.digest({key: item.get(key) for key in Candidate.model_fields if key not in {'digest_items', 'occasion'} or key in item})
+    return s.digest({key: item.get(key) for key in Candidate.model_fields if key not in {'digest_items', 'occasion', 'telegram_emphasis'} or key in item})
 
 
 def issue(c, item):

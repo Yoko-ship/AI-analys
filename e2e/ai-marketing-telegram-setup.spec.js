@@ -98,6 +98,7 @@ for (const width of [1440, 390]) test(`Telegram branded news preview at ${width}
   expect(api({ method: 'POST', path: `${base}/candidates`, body: {
     event_id: 'news:10528', account_id: 'telegram', mode: 'draft', rubric: 'news', language: 'ru',
     title: 'Рейтинг SQB Insurance', body: `По сообщению UzDaily.uz, Fitch подтвердило рейтинг BB.\n\nИсточник: UzDaily.uz — ${original}`,
+    telegram_emphasis: [{ title: 'Рейтинг SQB Insurance', phrase: 'рейтинг BB' }],
     evidence_ids: ['rating'], destination_url: 'https://uzstock.uz/news/10528', expires_at: new Date(now + 86400000).toISOString(),
   } }).status).toBe(200);
   await page.reload();
@@ -106,6 +107,7 @@ for (const width of [1440, 390]) test(`Telegram branded news preview at ${width}
     .filter({ has: page.getByRole('button', { name: 'Текст для отправки', exact: true }) });
   await card.getByRole('button', { name: 'Текст для отправки', exact: true }).click();
   const preview = page.getByRole('dialog').locator('.mkt-post-preview');
+  await expect(preview.locator('strong')).toHaveText(['Рейтинг SQB Insurance', 'рейтинг BB']);
   await expect(preview.getByRole('link', { name: 'Опубликовано на UZStock', exact: true })).toHaveAttribute('href', 'https://uzstock.uz/news/10528');
   await expect(preview).not.toContainText('https://');
   await expect(preview).not.toContainText('UzDaily');

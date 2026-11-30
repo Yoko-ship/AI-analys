@@ -210,6 +210,11 @@ class Occasion(Input):
     evidence_version: int = Field(ge=1)
 
 
+class TelegramEmphasis(Input):
+    title: str = Field(min_length=1, max_length=300)
+    phrase: str = Field(default="", max_length=100)
+
+
 class Candidate(Input):
     event_id: str = Field(min_length=1, max_length=200)
     account_id: str = Field(min_length=1, max_length=200)
@@ -220,6 +225,7 @@ class Candidate(Input):
     format: Literal["post", "carousel", "image", "video", "story"] = "post"
     title: str = Field(min_length=1, max_length=300)
     body: str = Field(min_length=1, max_length=20000)
+    telegram_emphasis: list[TelegramEmphasis] = Field(default_factory=list, max_length=2)
     evidence_ids: list[str] = Field(default_factory=list, max_length=100)
     claims: list[Claim] = Field(default_factory=list, max_length=100)
     digest_items: list[DigestItem] = Field(default_factory=list, max_length=8)

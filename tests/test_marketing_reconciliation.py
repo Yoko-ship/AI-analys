@@ -74,16 +74,17 @@ def test_hidden_article_link_must_match_before_confirming_a_send(monkeypatch, fo
     from marketing import reconciliation
     peer, job, item, copy = uncertain(monkeypatch)
     link = {'type': 'text_link', 'offset': 0, 'length': 5, 'url': 'https://uzstock.uz/news/10528'}
+    bold = {'type': 'bold', 'offset': 6, 'length': 4}
     with store.connection(write=True) as c:
-        job = store.put(c, 'delivery', {**job, 'dispatch_payload': {**job['dispatch_payload'], 'text_links': [link]}},
+        job = store.put(c, 'delivery', {**job, 'dispatch_payload': {**job['dispatch_payload'], 'text_links': [link], 'text_bold': [bold]}},
                         actor=OWNER, action='linked_text_fixture', expected_version=job['version'])
     update = observation(copy, forwarded=forwarded)
-    update['message' if forwarded else 'channel_post']['entities'] = [{**link, 'url': 'https://uzstock.uz/news/10523'}]
+    update['message' if forwarded else 'channel_post']['entities'] = [bold, {**link, 'url': 'https://uzstock.uz/news/10523'}]
     peer.updates = [update]
     reconciliation.poll(OWNER, NOW)
     assert match(job)['status'] == 'no_confirmation'
     update = observation(copy, forwarded=forwarded, update_id=101)
-    update['message' if forwarded else 'channel_post']['entities'] = [link]
+    update['message' if forwarded else 'channel_post']['entities'] = [link, bold]
     peer.updates = [update]
     reconciliation.poll(OWNER, NOW)
     assert match(job)['status'] == 'matched'

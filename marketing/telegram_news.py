@@ -122,6 +122,9 @@ def run_one(now):
                 'Используй только выбранный пересказ и проверенный фрагмент оригинала. '
                 'Не придумывай числа, дату события, прогноз доходности или призыв покупать. '
                 'Не называй дату публикации датой события. 80–120 слов на язык, без изображений. '
+                'Заголовок будет полужирным. Для каждого языка в bold_phrase скопируй из основного текста '
+                'одну короткую фразу с главным фактом, например изменение рейтинга или сумму с единицей. '
+                'Если выделять нечего, оставь поле пустым. Используй обычный текст без HTML и Markdown. '
                 'Если запрошены ru и uz, подготовь русский текст и точный перевод заголовка и текста на узбекский латиницей. '
                 'Сохрани те же факты, числа, claims и ссылку. Сервер объединит версии в один пост. '
                 'Редактор проверяет обе части вместе, включая точность и полноту перевода. '
@@ -137,7 +140,7 @@ def publication_drafts(task, drafts):
         return drafts
     target, = task['production']['targets']
     if target['languages'] != ['ru', 'uz']:
-        return drafts
+        return [{**draft, 'telegram_emphasis': [_emphasis(draft)]} for draft in drafts]
     by_language = {draft['language']: draft for draft in drafts}
     ru, uz = by_language['ru'], by_language['uz']
     if (ru['destination_url'] != uz['destination_url'] or ru['calculation'] != uz['calculation']
@@ -152,7 +155,12 @@ def publication_drafts(task, drafts):
             raise ValueError('Each translation requires a headline and body')
         sections.append(body if body.startswith(title) else title + '\n\n' + body)
     combined = PlatformDraft.model_validate({**ru, 'title': ru['title'].strip(), 'body': '\n\n'.join(sections)})
-    return [combined.model_dump(mode='json')]
+    return [{**combined.model_dump(mode='json'), 'telegram_emphasis': [_emphasis(ru), _emphasis(uz)]}]
+
+
+def _emphasis(draft):
+    phrase = draft.get('bold_phrase', '')
+    return {'title': draft['title'], 'phrase': phrase if phrase in draft['body'] and '\n' not in phrase else ''}
 
 
 def _retry(c, account, now):
