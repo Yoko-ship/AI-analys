@@ -1,3 +1,4 @@
+import { dataFetch as fetch } from "../session/dataFetch.js";
 /**
  * terminalJournal.js — the terminal's half of the event journal.
  *

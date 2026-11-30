@@ -1,3 +1,4 @@
+import { dataFetch as fetch } from "../../session/dataFetch.js";
 import React from "react";
 import { normalizeLanguage } from "../../shared/i18n.jsx";
 import { EVENT_TYPES, NEWSCAL_TX, NEWS_CALENDAR_POLL_MS } from "./calendarCopy.js";

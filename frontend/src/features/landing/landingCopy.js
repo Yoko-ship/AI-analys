@@ -1,5 +1,6 @@
 export const LANDING_COPY = {
   ru: {
+    memberNotice: 'Войдите, чтобы просматривать данные рынка', signIn: 'Войти',
     eyebrow: 'ОТКРОЙТЕ РЫНОК УЗБЕКИСТАНА',
     title: ['Большая картина.', 'За каждой', 'компанией.'],
     description: 'Изучайте бизнес, следите за событиями и находите связи в данных.',
@@ -24,6 +25,7 @@ export const LANDING_COPY = {
     backTop: 'Наверх', footer: 'Информация на платформе не является индивидуальной инвестиционной рекомендацией.',
   },
   en: {
+    memberNotice: 'Sign in to view market data', signIn: 'Sign in',
     eyebrow: 'EXPLORE UZBEKISTAN’S MARKET',
     title: ['The bigger picture.', 'Behind every', 'company.'],
     description: 'Explore businesses, follow events and find connections in the data.',
@@ -48,6 +50,7 @@ export const LANDING_COPY = {
     backTop: 'Back to top', footer: 'Information on this platform is not personal investment advice.',
   },
   uz: {
+    memberNotice: 'Bozor ma’lumotlarini ko‘rish uchun tizimga kiring', signIn: 'Kirish',
     eyebrow: 'O‘ZBEKISTON BOZORINI KASHF ETING',
     title: ['Katta manzara.', 'Har bir kompaniya', 'ortida.'],
     description: 'Biznesni o‘rganing, voqealarni kuzating va ma’lumotlar o‘rtasidagi bog‘liqlikni toping.',

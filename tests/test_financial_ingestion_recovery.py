@@ -117,7 +117,7 @@ def test_component_arithmetic_and_evidence(setup):
     assert "COMPONENT_EVIDENCE_INVALID:interest_income" in validation.validate(payload, page_count=1)["errors"]
 
 
-def test_interim_snapshot_never_becomes_an_annual_or_standalone_quarter(setup):
+def test_interim_snapshot_never_becomes_an_annual_or_standalone_quarter(setup, authenticated_reader):
     setup[0].update(period_start="2024-01-01", period_end="2024-06-30")
     stage(setup)
     publication.publish("BRBN", actor="reviewer")
@@ -145,7 +145,7 @@ def test_interim_snapshot_never_becomes_an_annual_or_standalone_quarter(setup):
     assert response["series"]["total_assets"]["values"]["2024Q2"] == interim["2024Q2"]["total_assets"] * 1000
 
 
-def test_partial_interim_reports_field_gap(setup):
+def test_partial_interim_reports_field_gap(setup, authenticated_reader):
     setup[0].update(period_start="2024-01-01", period_end="2024-06-30")
     setup[0]["figures"].pop("interest_income")
     stage(setup)

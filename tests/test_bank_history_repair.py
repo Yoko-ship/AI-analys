@@ -218,7 +218,7 @@ def test_complete_bank_history_is_not_recollected_unless_publication_failed_or_f
         assert "1 issuers have verified history" in result["reason"]
 
 
-def test_ifrs_api_distinguishes_an_unparsed_report_from_no_publication(catalog, monkeypatch):
+def test_ifrs_api_distinguishes_an_unparsed_report_from_no_publication(catalog, monkeypatch, authenticated_reader):
     filing(catalog, "IPTB", "17", 2022, form="MSFO")
     monkeypatch.setattr(catalogue_filings, 'get_company_index', lambda ticker: {"org_id": "17"})
     body = TestClient(api.app).get("/api/company/IPTB/financials?form=MSFO").json()

@@ -167,7 +167,7 @@ class TestTheMetricsEndpointUsesTheSharedPeriods:
         monkeypatch.setattr(market_history, "_market_as_of", friday)
         return TestClient(api.app)
 
-    def test_a_named_period_is_measured_by_its_own_span(self, client) -> None:
+    def test_a_named_period_is_measured_by_its_own_span(self, client, authenticated_reader) -> None:
         body = client.get("/api/company/UZTL/metrics", params={"window": "6m"}).json()
 
         assert body["window"]["code"] == "6m"
@@ -176,7 +176,7 @@ class TestTheMetricsEndpointUsesTheSharedPeriods:
         assert body["window"]["first_date"] == "2026-04-10"
         assert body["market_as_of"] == "2026-10-09"
 
-    def test_ytd_needs_no_day_count_from_the_browser(self, client) -> None:
+    def test_ytd_needs_no_day_count_from_the_browser(self, client, authenticated_reader) -> None:
         body = client.get("/api/company/UZTL/metrics", params={"window": "ytd"}).json()
 
         assert body["window"]["first_date"] == "2026-01-01"

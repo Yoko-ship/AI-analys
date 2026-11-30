@@ -1,3 +1,4 @@
+import { dataFetch as fetch } from "../../session/dataFetch.js";
 import React from "react";
 import { NEWS_TABS, newsInstrumentFromLocation, newsTabFromLocation } from "./newsRouting.js";
 import { localizedPath, locationLanguage } from "../../lib/languagePath.js";

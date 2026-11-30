@@ -1,3 +1,4 @@
+import { dataFetch as fetch } from "../session/dataFetch.js";
 import {useState,useRef,useEffect} from 'react';
 import {createPortal} from 'react-dom';
 export function GlobalSearch({language,securities={},companies=[],onCompany,onNews}){

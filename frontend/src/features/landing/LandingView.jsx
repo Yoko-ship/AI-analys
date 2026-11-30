@@ -8,7 +8,7 @@ import { LandingNews } from './LandingNews.jsx';
 import { LandingCompanyGuide } from './LandingCompanyGuide.jsx';
 import { CompanyPreviewProvider } from '../market/index.js';
 
-export function LandingView({ language, onNavigate, onOpenCompany, market, onOpenNews, onCalendar, isAdmin = false }) {
+export function LandingView({ language, onNavigate, onOpenCompany, market, onOpenNews, onCalendar, isAdmin = false, signedIn = false }) {
   const lang = normalizeLanguage(language);
   const copy = LANDING_COPY[lang];
   const [sector, setSector] = useState('');
@@ -27,8 +27,14 @@ export function LandingView({ language, onNavigate, onOpenCompany, market, onOpe
         })}
       </nav>
       <LandingSectors copy={copy} lang={lang} market={market} onSector={pickSector} onOpenCompany={onOpenCompany} />
-      <LandingMarket copy={copy} lang={lang} market={market} sector={sector} onSector={setSector} onNavigate={onNavigate} onOpenCompany={onOpenCompany} />
-      <LandingNews copy={copy} lang={lang} onOpenNews={onOpenNews} onNavigate={onNavigate} />
+      {signedIn ? <LandingMarket copy={copy} lang={lang} market={market} sector={sector} onSector={setSector} onNavigate={onNavigate} onOpenCompany={onOpenCompany} />
+        : <section id="landing-market" className="landing-market" aria-labelledby="landing-market-title">
+          <h2 id="landing-market-title">{copy.marketTitle}</h2>
+          <div className="landing-data-notice"><p>{copy.memberNotice}</p>
+            <button type="button" onClick={() => onNavigate('market')}>{copy.signIn}</button>
+          </div>
+        </section>}
+      {signedIn && <LandingNews copy={copy} lang={lang} onOpenNews={onOpenNews} onNavigate={onNavigate} />}
       <LandingCompanyGuide copy={copy} lang={lang} market={market} onNavigate={onNavigate} onOpenCompany={onOpenCompany} />
       <footer className="landing-footer"><strong>UZStock</strong><p>{copy.footer}</p><a href="#landing-top">{copy.backTop} ↑</a></footer>
     </div>

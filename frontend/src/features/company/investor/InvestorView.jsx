@@ -1,3 +1,4 @@
+import { dataFetch as fetch } from "../../../session/dataFetch.js";
 import React from 'react';
 import {words} from '../../../shared/TerminalTables.jsx';
 import {SourcePassport} from '../FinancialColumns.jsx';

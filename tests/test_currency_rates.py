@@ -39,7 +39,7 @@ def client(monkeypatch):
     return TestClient(api.app)
 
 
-def test_serves_curated_currencies_in_order_with_numbers(client):
+def test_serves_curated_currencies_in_order_with_numbers(client, authenticated_reader):
     data = client.get("/api/currency/rates").json()
     assert data["ok"] is True
     assert data["date"] == "11.08.2026"
@@ -51,7 +51,7 @@ def test_serves_curated_currencies_in_order_with_numbers(client):
     assert usd["nominal"] == 1
 
 
-def test_failed_refresh_serves_last_good_answer(client, monkeypatch):
+def test_failed_refresh_serves_last_good_answer(client, monkeypatch, authenticated_reader):
     first = client.get("/api/currency/rates").json()
     assert first["ok"] is True
 
@@ -65,7 +65,7 @@ def test_failed_refresh_serves_last_good_answer(client, monkeypatch):
     assert again.json()["rates"] == first["rates"]
 
 
-def test_nothing_cached_and_bank_down_is_honest(client, monkeypatch):
+def test_nothing_cached_and_bank_down_is_honest(client, monkeypatch, authenticated_reader):
     def boom():
         raise RuntimeError("cbu unreachable")
 

@@ -311,7 +311,7 @@ def test_comparative_column_keeps_its_own_year(setup):
     assert not validation.validate(payload, page_count=1)["valid"]
 
 
-def test_archive_api_and_pipeline_status(setup):
+def test_archive_api_and_pipeline_status(setup, authenticated_reader):
     import api
     from fastapi.testclient import TestClient
     stage(setup)
@@ -327,7 +327,7 @@ def test_archive_api_and_pipeline_status(setup):
     assert result["series"]["interest_income"]["values"]["2024"] == 4_473_647_000_000
 
 
-def test_partial_bank_ifrs_gap_requires_interest_not_industrial_revenue(setup):
+def test_partial_bank_ifrs_gap_requires_interest_not_industrial_revenue(setup, authenticated_reader):
     import api
     from fastapi.testclient import TestClient
     setup[0]["figures"].pop("interest_income")
@@ -502,7 +502,7 @@ def test_unavailable_scope_never_falls_back_to_another_or_legacy(setup):
         publication.series('BRBN',scope='combined')
 
 
-def test_scope_api_scales_once_and_binds_passport_to_requested_view(setup):
+def test_scope_api_scales_once_and_binds_passport_to_requested_view(setup, authenticated_reader):
     from fastapi.testclient import TestClient
     import api
     stage(setup)
@@ -719,7 +719,7 @@ def test_adding_older_consolidated_history_preserves_newest_separate_default(set
     assert publication.scopes('BRBN')==['consolidated','separate']
 
 
-def test_default_scope_api_labels_newest_separate_history(setup):
+def test_default_scope_api_labels_newest_separate_history(setup, authenticated_reader):
     test_adding_older_consolidated_history_preserves_newest_separate_default(setup)
     from fastapi.testclient import TestClient
     from api import app
@@ -729,7 +729,7 @@ def test_default_scope_api_labels_newest_separate_history(setup):
     assert result['available_scopes']==['consolidated','separate']
 
 
-def test_corporate_ifrs_uses_revenue_without_requesting_bank_interest_income(setup):
+def test_corporate_ifrs_uses_revenue_without_requesting_bank_interest_income(setup, authenticated_reader):
     import api
     from fastapi.testclient import TestClient
     figures=setup[0]['figures']

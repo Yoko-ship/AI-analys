@@ -39,7 +39,9 @@ def _client(tmp_path, monkeypatch):
     monkeypatch.setattr(market_routes, "api_market_stocks", no_rows)
     monkeypatch.setattr(bonds_routes, "api_bonds", no_rows)
     monkeypatch.setattr(news_store, "get_news_feed", lambda **kw: [])
-    return TestClient(api.app)
+    monkeypatch.setattr(api.auth_access.identity.web_auth_store.sessions, 'get_user_by_token',
+                        lambda token: SimpleNamespace(id=1) if token == 'seo-member' else None)
+    return TestClient(api.app, headers={'Authorization': 'Bearer seo-member'})
 
 
 def _fake_boards(monkeypatch):

@@ -1,3 +1,4 @@
+import { dataFetch as fetch } from "../session/dataFetch.js";
 import { trackFeature } from "../lib/track.js";
 import React from "react";
 import { CHART_RANGES, QC_MAX, buildCompareAligned, chartRange, chartRangeCutoff } from "./priceChartModel.jsx";

@@ -24,7 +24,7 @@ def test_archive_never_substitutes_current_or_future_rate(monkeypatch,tmp_path):
     with pytest.raises(ValueError):history.rates("2025-12-31")
 
 
-def test_existing_currency_api_accepts_exact_historical_date(monkeypatch):
+def test_existing_currency_api_accepts_exact_historical_date(monkeypatch, authenticated_reader):
     monkeypatch.setattr(history,"rates",lambda day:{"ok":True,"as_of":day,"rates":[{"ccy":"USD","per_unit":12000}]})
     response=TestClient(api.app).get("/api/currency/rates?as_of=2025-12-31")
     assert response.json()["as_of"]=="2025-12-31"
@@ -73,7 +73,7 @@ def test_history_gap_is_not_filled_and_missing_boundary_has_no_period_return(mon
     assert result['missing_days'] == 2
 
 
-def test_history_endpoint_validates_ranges_and_reports_total_outage(monkeypatch):
+def test_history_endpoint_validates_ranges_and_reports_total_outage(monkeypatch, authenticated_reader):
     monkeypatch.setattr(history, 'rates', lambda day: (_ for _ in ()).throw(RuntimeError('down')))
     client = TestClient(api.app)
     assert client.get('/api/currency/history?ccy=USD&days=7&end=2026-10-29').status_code == 503

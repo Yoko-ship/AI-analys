@@ -888,19 +888,21 @@ test('BIOK downloads the displayed table with periods, language and active filte
   expect(params.get('query')).toBe('Расходы периода');
   expect(params.get('tab')).toBe('original');
   expect(params.get('from_year')).toBe('2020');
-  await page.route('**/api/company/BIOK/financials/columns.csv?**', route => route.fulfill({
+  let exportAuthorization;
+  await page.route('**/api/company/BIOK/financials/columns.csv?**', route => {
+    exportAuthorization = route.request().headers().authorization;
+    return route.fulfill({
     contentType:'text/csv; charset=utf-8', headers:{'Content-Disposition':'attachment; filename="BIOK-NSBU-annual.csv"'},
     body:'\ufeffПоказатель;Код;Единица;2024;2025;2026 · 9M\r\nРасходы периода;040;тыс. UZS;-20714060;-18645393;-11675525\r\n',
-  }));
-  // Native download-attribute requests bypass Chromium's route interception.
-  // Let this same URL's mocked Content-Disposition response initiate download.
+  }); });
+
   const csv = terminal.getByRole('link', {name:'CSV', exact:true});
   await expect(csv).toHaveAttribute('download', '');
-  await csv.evaluate(link => link.removeAttribute('download'));
   const downloading = page.waitForEvent('download');
   await csv.click();
   const download = await downloading;
   expect(download.suggestedFilename()).toBe('BIOK-NSBU-annual.csv');
+  expect(exportAuthorization).toMatch(/^Bearer /);
   expect(await download.failure()).toBeNull();
 });
 

@@ -9,7 +9,7 @@ const filing = { ...press, id: 6576, source_id: "openinfo_facts", source: "OpenI
 
 test('stock-exchange news has no commodity-exchange tag while UZEX news retains URTS', async ({page}) => {
   const items = JSON.parse(execFileSync('.venv/bin/python', ['-c', `
-import json,tempfile
+import dbx,json,tempfile
 from pathlib import Path
 import catalogue.storage as storage
 import news_store
@@ -18,6 +18,7 @@ with tempfile.TemporaryDirectory() as folder:
  records=json.loads(Path('tests/fixtures/news-exchange-identities.json').read_text())
  news_store.upsert_news([{**r,'relevant':True,'relevance_score':.9} for r in records])
  print(json.dumps(news_store.get_news_feed(days=3650)))
+ dbx.reset_pools()
 `], {encoding:'utf8',env:{...process.env,DATABASE_URL:'',DATABASE_PUBLIC_URL:'',DATABASE_BACKEND:'sqlite',PYTHON_DOTENV_DISABLED:'1'}}));
   await openNews(page);
   await page.route('**/api/news/feed?**', route => route.fulfill({json:{ok:true,items}}));
@@ -36,7 +37,7 @@ async function openNews(page, path = "/news", { admin = false } = {}) {
     sessionStorage.setItem("uz_sponsor_seen", "1");
     localStorage.setItem("uz_track_internal", "1");
   });
-  if (admin) await page.addInitScript(() => localStorage.setItem("uz_stock_analyzer_token", "admin-token"));
+  await page.addInitScript(() => localStorage.setItem("uz_stock_analyzer_token", "admin-token"));
   await page.route("**/api/**", route => {
     const url = new URL(route.request().url());
     if (url.pathname === "/api/news/feed") {
@@ -48,8 +49,7 @@ async function openNews(page, path = "/news", { admin = false } = {}) {
       return route.fulfill({ json: { ok: true, sources: {}, categories: {}, facts: {}, items: [] } });
     }
     if (url.pathname === "/api/auth/me") {
-      return route.fulfill({ status: admin ? 200 : 401, json: { user: admin
-        ? { id: 1, email: "admin@example.com", full_name: "Admin", is_admin: true } : null } });
+      return route.fulfill({ json: { user: { id: 1, email: "reader@example.test", full_name: "Reader", is_admin: admin } } });
     }
     return route.fulfill({ json: { ok: true, items: [] } });
   });

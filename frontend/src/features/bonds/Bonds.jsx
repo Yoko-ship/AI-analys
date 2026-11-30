@@ -1,3 +1,4 @@
+import { dataFetch as fetch } from "../../session/dataFetch.js";
 import { roundedDisplayValue } from "../../lib/format.js";
 import { compact as fmtCompact, metric as fmtMetric, num as fmtNumber, pct as fmtPct, price as fmtPrice } from "../../lib/format.js";
 import { normalizeLanguage } from "../../shared/i18n.jsx";

@@ -7,14 +7,21 @@ import {startMarketStartup, requestMarketData} from '../frontend/src/lib/marketS
 const stocks = '/api/market/stocks?type=stock';
 function browser(pathname = '/market', fetcher = async () => new Response('{}')) {
   const requested = [], links = [];
-  const scope = {location:{pathname}, performance:{now:() => 100},
+  const scope = {localStorage: {getItem: key => key === 'uz_stock_analyzer_token' ? 'member-test' : null}, location:{pathname}, performance:{now:() => 100},
     fetch:path => {requested.push(path); return fetcher(path);},
     document:{createElement:() => ({}), head:{appendChild:link => links.push(link)}},
   };
   return {scope, requested, links};
 }
 
-test('serialized startup starts public data and market modules on Russian and Uzbek market URLs', async () => {
+test('visitors do not preload member data', () => {
+  const {scope, requested} = browser();
+  scope.localStorage = undefined;
+  startMarketStartup(scope, [], marketDataNeeds);
+  assert.deepEqual(requested, []);
+});
+
+test('serialized startup starts member data and market modules on Russian and Uzbek market URLs', async () => {
   for (const path of ['/market', '/market/', '/uz/market', '/uz/market/']) {
     const {scope, requested, links} = browser(path);
     runInNewContext(`(${startMarketStartup.toString()})(window, ['/assets/MarketView-test.mjs'], ${marketDataNeeds.toString()});`, {window:scope});

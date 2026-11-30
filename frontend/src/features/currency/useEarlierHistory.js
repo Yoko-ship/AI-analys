@@ -1,3 +1,4 @@
+import { dataFetch as fetch } from "../../session/dataFetch.js";
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {mergeHistoryPoints, historyContiguousTail} from './historyChart.js';
 

@@ -99,7 +99,7 @@ def test_invalid_or_unrelated_document_does_not_enter_extraction(setup, content)
 
 
 @pytest.mark.parametrize('source', SOURCES, ids=lambda s: s['fixture'])
-def test_original_download_uses_actual_media_type(setup, monkeypatch, source):
+def test_original_download_uses_actual_media_type(setup, monkeypatch, source, authenticated_reader):
     import api
     from fastapi.testclient import TestClient
     from financial_ingestion import formats

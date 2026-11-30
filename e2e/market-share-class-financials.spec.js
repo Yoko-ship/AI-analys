@@ -1,13 +1,12 @@
 import { test, expect } from '@playwright/test';
-import { execFileSync } from 'node:child_process';
+import { pythonJson } from './helpers/python.js';
 import { readFileSync } from 'node:fs';
 
 async function openBoard(page, columns, theme = 'light', fixturePath = 'tests/fixtures/uztl_share_classes.json', mirror = false) {
   const fixture = JSON.parse(readFileSync(fixturePath, 'utf8'));
   // Exercise the real cache reader and API scaling; the browser receives their
   // output, not a fixture that already assumes the share classes agree.
-  const python = process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python';
-  const financials = JSON.parse(execFileSync(python, ['-c', `
+  const financials = pythonJson(`
 import asyncio, dbx, json, os, sys, tempfile
 from pathlib import Path
 from unittest.mock import patch
@@ -31,7 +30,7 @@ with tempfile.TemporaryDirectory() as directory:
                           'ratios': asyncio.run(api_market_ratios())}))
     # Release pooled SQLite handles before Windows removes the temporary DB.
     dbx.reset_pools()
-`, fixturePath, mirror ? 'mirror' : 'direct'], { encoding: 'utf8' }));
+`, [fixturePath, mirror ? 'mirror' : 'direct']);
   const stocks = Object.entries(fixture.securities).map(([ticker, security]) => ({
     ...security, ticker, name: 'Uzbektelecom', last_price: ticker === 'UZTL' ? 20980 : 12680,
     close_price: 12000, volume: 1000000, quantity: 1000, trade_count: 4,
@@ -39,6 +38,7 @@ with tempfile.TemporaryDirectory() as directory:
   }));
   await page.addInitScript(({ columns, theme }) => {
     sessionStorage.setItem('uz_sponsor_seen', '1');
+    localStorage.setItem('uz_stock_analyzer_token', 'market-member');
     localStorage.setItem('uz_track_internal', '1');
     localStorage.setItem('uz_market_cols_v3', JSON.stringify(columns));
     localStorage.setItem('uz_stock_analyzer_theme', theme);
@@ -53,7 +53,7 @@ with tempfile.TemporaryDirectory() as directory:
     if (path === '/api/market/ratios') return json(financials.ratios);
     if (path === '/api/market/trade-stats') return json({ ok: true, stats: {} });
     if (path === '/api/market/multiples') return json({ ok: true, items: [] });
-    if (path === '/api/auth/me') return route.fulfill({ status: 401, json: { user: null } });
+    if (path === '/api/auth/me') return json({user:{id:7,email:'reader@example.test'}});
     return json({ ok: true });
   });
   await page.goto('/market');

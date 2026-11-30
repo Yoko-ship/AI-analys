@@ -102,7 +102,7 @@ def _as_user(monkeypatch, email: str | None) -> None:
     )
 
 
-def test_discovery_creates_a_pending_candidate_and_approval_publishes_it(monkeypatch):
+def test_discovery_creates_a_pending_candidate_and_approval_publishes_it(monkeypatch, authenticated_reader):
     monkeypatch.setattr(entity_resolver, "resolve_all", lambda: [_record()])
 
     discovered = company_imports.refresh_candidates(actor="admin@example.com")
@@ -196,7 +196,7 @@ def test_an_unresolved_candidate_cannot_be_approved(monkeypatch):
         company_imports.approve_import("ZZCO", {}, actor="admin@example.com")
 
 
-def test_admin_can_hide_and_restore_an_approved_company_in_public_catalog(monkeypatch):
+def test_admin_can_hide_and_restore_an_approved_company_in_public_catalog(monkeypatch, authenticated_reader):
     monkeypatch.setattr(entity_resolver, "resolve_all", lambda: [_record()])
     company_imports.refresh_candidates(actor="admin@example.com")
     company_imports.approve_import("ZZCO", {}, actor="admin@example.com")

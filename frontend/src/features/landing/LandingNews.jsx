@@ -1,3 +1,4 @@
+import { dataFetch as fetch } from "../../session/dataFetch.js";
 import { useEffect, useState } from 'react';
 import { edHeadline, newsArticlePath, interceptNav, newsRelTime } from '../news/index.js';
 import { LandingArrow } from './LandingHero.jsx';

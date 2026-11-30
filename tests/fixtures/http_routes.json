@@ -242,6 +242,7 @@
     ],
     "name": "api_company_shareholders",
     "dependencies": [
+      "_require_user",
       "_require_admin_user"
     ]
   },
@@ -252,6 +253,7 @@
     ],
     "name": "api_company_shareholders__v2",
     "dependencies": [
+      "_require_user",
       "_require_admin_user"
     ]
   },
@@ -261,7 +263,9 @@
       "GET"
     ],
     "name": "issuer_profile",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v1/issuers/{issuer_id}/report-freshness",
@@ -269,7 +273,9 @@
       "GET"
     ],
     "name": "issuer_report_freshness",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v1/issuers/{issuer_id}/financial-analysis",
@@ -277,7 +283,9 @@
       "GET"
     ],
     "name": "issuer_financial_analysis",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v1/issuers/{issuer_id}/ai-report",
@@ -285,7 +293,9 @@
       "GET"
     ],
     "name": "issuer_ai_report",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v1/issuers/{issuer_id}/credit-profile",
@@ -293,7 +303,9 @@
       "GET"
     ],
     "name": "issuer_credit_profile",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v1/issuers/{issuer_id}/events",
@@ -301,7 +313,9 @@
       "GET"
     ],
     "name": "issuer_events",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v1/issuers/{issuer_id}/bonds",
@@ -309,7 +323,9 @@
       "GET"
     ],
     "name": "issuer_bonds",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v1/comparisons",
@@ -318,6 +334,7 @@
     ],
     "name": "create_comparison",
     "dependencies": [
+      "_require_user",
       "_require_user"
     ]
   },
@@ -327,7 +344,9 @@
       "GET"
     ],
     "name": "get_comparison",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v1/comparisons/{run_id}/table",
@@ -335,7 +354,9 @@
       "GET"
     ],
     "name": "get_comparison_table",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v1/comparisons/{run_id}/charts",
@@ -343,7 +364,9 @@
       "GET"
     ],
     "name": "get_comparison_charts",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v1/comparisons/{run_id}/summary",
@@ -351,7 +374,9 @@
       "GET"
     ],
     "name": "get_comparison_summary",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v1/comparisons/{run_id}/export.csv",
@@ -359,7 +384,9 @@
       "GET"
     ],
     "name": "export_comparison_csv",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v1/comparisons/{run_id}/report.pdf",
@@ -367,7 +394,9 @@
       "GET"
     ],
     "name": "export_comparison_pdf",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/track",
@@ -809,7 +838,9 @@
       "GET"
     ],
     "name": "api_companies",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/periods",
@@ -817,7 +848,9 @@
       "GET"
     ],
     "name": "api_periods",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/market/stocks",
@@ -825,7 +858,9 @@
       "GET"
     ],
     "name": "api_market_stocks",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/market/audit",
@@ -833,7 +868,9 @@
       "GET"
     ],
     "name": "api_market_audit",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/market/trades",
@@ -841,7 +878,9 @@
       "GET"
     ],
     "name": "api_market_trades",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/market/financials",
@@ -849,7 +888,9 @@
       "GET"
     ],
     "name": "api_market_financials",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/market/ratios",
@@ -857,7 +898,9 @@
       "GET"
     ],
     "name": "api_market_ratios",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/market/multiples",
@@ -865,7 +908,9 @@
       "GET"
     ],
     "name": "api_market_multiples",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/market/summary",
@@ -873,7 +918,9 @@
       "GET"
     ],
     "name": "api_market_summary",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/market/changes",
@@ -881,7 +928,9 @@
       "GET"
     ],
     "name": "api_market_changes",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/currency/rates",
@@ -889,7 +938,9 @@
       "GET"
     ],
     "name": "api_currency_rates",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/bank-fx",
@@ -897,7 +948,9 @@
       "GET"
     ],
     "name": "api_bank_fx",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/heatmap",
@@ -905,7 +958,9 @@
       "GET"
     ],
     "name": "api_heatmap",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/instruments",
@@ -913,7 +968,9 @@
       "GET"
     ],
     "name": "api_instruments",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/bonds",
@@ -921,7 +978,9 @@
       "GET"
     ],
     "name": "api_bonds",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/bonds/curve",
@@ -929,7 +988,9 @@
       "GET"
     ],
     "name": "api_bonds_curve",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/bonds/calendar",
@@ -937,7 +998,9 @@
       "GET"
     ],
     "name": "api_bonds_calendar",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/bonds/{ticker}",
@@ -945,7 +1008,9 @@
       "GET"
     ],
     "name": "api_bond_detail",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/bonds/{ticker}/coupons",
@@ -953,7 +1018,9 @@
       "GET"
     ],
     "name": "api_bond_coupons",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/admin/bonds/reference",
@@ -991,7 +1058,9 @@
       "GET"
     ],
     "name": "api_catalog_reports_summary",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/catalog/reports/{report_id}",
@@ -999,7 +1068,9 @@
       "GET"
     ],
     "name": "api_catalog_report",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/catalog/reports/queue",
@@ -1008,6 +1079,7 @@
     ],
     "name": "api_catalog_queue",
     "dependencies": [
+      "_require_user",
       "_require_admin"
     ]
   },
@@ -1044,6 +1116,7 @@
     ],
     "name": "api_audit_run",
     "dependencies": [
+      "_require_user",
       "_admin_gate"
     ]
   },
@@ -1054,6 +1127,7 @@
     ],
     "name": "api_audit_runs",
     "dependencies": [
+      "_require_user",
       "_admin_gate"
     ]
   },
@@ -1064,6 +1138,7 @@
     ],
     "name": "api_audit_run_detail",
     "dependencies": [
+      "_require_user",
       "_admin_gate"
     ]
   },
@@ -1074,6 +1149,7 @@
     ],
     "name": "api_audit_findings",
     "dependencies": [
+      "_require_user",
       "_admin_gate"
     ]
   },
@@ -1084,6 +1160,7 @@
     ],
     "name": "api_audit_update_finding",
     "dependencies": [
+      "_require_user",
       "_admin_gate"
     ]
   },
@@ -1093,7 +1170,9 @@
       "GET"
     ],
     "name": "api_audit_rules",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/audit/diff",
@@ -1102,6 +1181,7 @@
     ],
     "name": "api_audit_diff",
     "dependencies": [
+      "_require_user",
       "_admin_gate"
     ]
   },
@@ -1112,6 +1192,7 @@
     ],
     "name": "api_audit_export",
     "dependencies": [
+      "_require_user",
       "_admin_gate"
     ]
   },
@@ -1121,7 +1202,9 @@
       "GET"
     ],
     "name": "api_audit_badge",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/admin/overview",
@@ -1209,7 +1292,9 @@
       "GET"
     ],
     "name": "api_coverage",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/facts/{ticker}",
@@ -1217,7 +1302,9 @@
       "GET"
     ],
     "name": "api_facts",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/market/trade-stats",
@@ -1225,7 +1312,9 @@
       "GET"
     ],
     "name": "api_market_trade_stats",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/listings/feed",
@@ -1233,7 +1322,9 @@
       "GET"
     ],
     "name": "api_listings_feed",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/news",
@@ -1241,7 +1332,9 @@
       "GET"
     ],
     "name": "api_news",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/news/feed",
@@ -1249,7 +1342,9 @@
       "GET"
     ],
     "name": "api_news_feed",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/news/calendar/meetings",
@@ -1257,7 +1352,9 @@
       "GET"
     ],
     "name": "api_news_calendar_meetings",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/news/calendar/events",
@@ -1265,7 +1362,9 @@
       "GET"
     ],
     "name": "api_news_calendar_events",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/news/calendar/announcements",
@@ -1273,7 +1372,9 @@
       "GET"
     ],
     "name": "api_news_calendar_announcements",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/news/calendar/announcements/{announcement_id}",
@@ -1281,7 +1382,9 @@
       "GET"
     ],
     "name": "api_news_calendar_announcement",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/news/calendar/dividends",
@@ -1289,7 +1392,9 @@
       "GET"
     ],
     "name": "api_news_calendar_dividends",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/news/item/{news_id}",
@@ -1297,7 +1402,9 @@
       "GET"
     ],
     "name": "api_news_item",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/news/item/{news_id}/reaction",
@@ -1305,7 +1412,9 @@
       "GET"
     ],
     "name": "api_news_reaction",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/news/ticker/{ticker}",
@@ -1313,7 +1422,9 @@
       "GET"
     ],
     "name": "api_news_ticker",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/admin/news",
@@ -1622,6 +1733,7 @@
     ],
     "name": "api_news_agent_search",
     "dependencies": [
+      "_require_user",
       "_require_admin_user"
     ]
   },
@@ -1751,7 +1863,9 @@
       "GET"
     ],
     "name": "api_securities",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/company/{ticker}/financials/documents/{sha}",
@@ -1759,7 +1873,9 @@
       "GET"
     ],
     "name": "api_financial_document",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/admin/financial-ingestion/status",
@@ -1777,7 +1893,9 @@
       "GET"
     ],
     "name": "api_company_financial_passport",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/company/{ticker}/financials",
@@ -1785,7 +1903,9 @@
       "GET"
     ],
     "name": "api_company_financials",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/company/{ticker}/forecast",
@@ -1794,6 +1914,7 @@
     ],
     "name": "api_company_forecast",
     "dependencies": [
+      "_require_user",
       "_require_pro"
     ]
   },
@@ -1804,6 +1925,7 @@
     ],
     "name": "api_company_forecast_backtest",
     "dependencies": [
+      "_require_user",
       "_require_pro"
     ]
   },
@@ -1814,6 +1936,7 @@
     ],
     "name": "api_company_technical_backtest",
     "dependencies": [
+      "_require_user",
       "_require_pro"
     ]
   },
@@ -1823,7 +1946,9 @@
       "GET"
     ],
     "name": "api_company_patterns",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/quotes/series",
@@ -1831,7 +1956,9 @@
       "GET"
     ],
     "name": "api_quotes_series",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/company/{ticker}/splits",
@@ -1839,7 +1966,9 @@
       "GET"
     ],
     "name": "api_company_splits",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/company/{ticker}/registry",
@@ -1847,7 +1976,9 @@
       "GET"
     ],
     "name": "api_company_registry",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/securities/{ticker}/info",
@@ -1855,7 +1986,9 @@
       "GET"
     ],
     "name": "api_securities_info",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/auth/oauth/exchange",
@@ -2232,6 +2365,7 @@
     ],
     "name": "api_company_data",
     "dependencies": [
+      "_require_user",
       "_require_pro"
     ]
   },
@@ -2242,6 +2376,7 @@
     ],
     "name": "api_compare",
     "dependencies": [
+      "_require_user",
       "_require_pro"
     ]
   },
@@ -2252,6 +2387,7 @@
     ],
     "name": "api_export_excel",
     "dependencies": [
+      "_require_user",
       "_require_pro"
     ]
   },
@@ -2262,6 +2398,7 @@
     ],
     "name": "api_export_pdf",
     "dependencies": [
+      "_require_user",
       "_require_pro"
     ]
   },
@@ -2272,6 +2409,7 @@
     ],
     "name": "api_compare_export_excel",
     "dependencies": [
+      "_require_user",
       "_require_pro"
     ]
   },
@@ -2282,6 +2420,7 @@
     ],
     "name": "api_compare_export_pdf",
     "dependencies": [
+      "_require_user",
       "_require_pro"
     ]
   },
@@ -2292,6 +2431,7 @@
     ],
     "name": "api_analyze",
     "dependencies": [
+      "_require_user",
       "_require_pro"
     ]
   },
@@ -2301,7 +2441,9 @@
       "GET"
     ],
     "name": "api_catalog_status",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/catalog/companies",
@@ -2309,7 +2451,9 @@
       "GET"
     ],
     "name": "api_catalog_companies",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/catalog/index/{ticker}",
@@ -2317,7 +2461,9 @@
       "GET"
     ],
     "name": "api_catalog_index",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/catalog/sync",
@@ -2326,6 +2472,7 @@
     ],
     "name": "api_catalog_sync",
     "dependencies": [
+      "_require_user",
       "_require_user"
     ]
   },
@@ -2336,6 +2483,7 @@
     ],
     "name": "api_catalog_analyze",
     "dependencies": [
+      "_require_user",
       "_require_user"
     ]
   },
@@ -2345,7 +2493,9 @@
       "GET"
     ],
     "name": "api_catalog_peers",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/company/{ticker}/metrics",
@@ -2353,7 +2503,9 @@
       "GET"
     ],
     "name": "api_company_metrics",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/price-history/{ticker}",
@@ -2361,7 +2513,9 @@
       "GET"
     ],
     "name": "api_price_history",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/intraday/{ticker}",
@@ -2369,7 +2523,9 @@
       "GET"
     ],
     "name": "api_intraday",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/dividends/{ticker}",
@@ -2377,7 +2533,9 @@
       "GET"
     ],
     "name": "api_dividends",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/admin/dividends/refresh",
@@ -2415,7 +2573,9 @@
       "GET"
     ],
     "name": "api_company_reports",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/notifications",
@@ -2453,7 +2613,9 @@
       "GET"
     ],
     "name": "issuer_profile__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/v1/issuers/{issuer_id}/report-freshness",
@@ -2461,7 +2623,9 @@
       "GET"
     ],
     "name": "issuer_report_freshness__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/v1/issuers/{issuer_id}/financial-analysis",
@@ -2469,7 +2633,9 @@
       "GET"
     ],
     "name": "issuer_financial_analysis__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/v1/issuers/{issuer_id}/ai-report",
@@ -2477,7 +2643,9 @@
       "GET"
     ],
     "name": "issuer_ai_report__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/v1/issuers/{issuer_id}/credit-profile",
@@ -2485,7 +2653,9 @@
       "GET"
     ],
     "name": "issuer_credit_profile__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/v1/issuers/{issuer_id}/events",
@@ -2493,7 +2663,9 @@
       "GET"
     ],
     "name": "issuer_events__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/v1/issuers/{issuer_id}/bonds",
@@ -2501,7 +2673,9 @@
       "GET"
     ],
     "name": "issuer_bonds__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/v1/comparisons",
@@ -2510,6 +2684,7 @@
     ],
     "name": "create_comparison__v2",
     "dependencies": [
+      "_require_user",
       "_require_user"
     ]
   },
@@ -2519,7 +2694,9 @@
       "GET"
     ],
     "name": "get_comparison__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/v1/comparisons/{run_id}/table",
@@ -2527,7 +2704,9 @@
       "GET"
     ],
     "name": "get_comparison_table__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/v1/comparisons/{run_id}/charts",
@@ -2535,7 +2714,9 @@
       "GET"
     ],
     "name": "get_comparison_charts__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/v1/comparisons/{run_id}/summary",
@@ -2543,7 +2724,9 @@
       "GET"
     ],
     "name": "get_comparison_summary__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/v1/comparisons/{run_id}/export.csv",
@@ -2551,7 +2734,9 @@
       "GET"
     ],
     "name": "export_comparison_csv__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/v1/comparisons/{run_id}/report.pdf",
@@ -2559,7 +2744,9 @@
       "GET"
     ],
     "name": "export_comparison_pdf__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/track",
@@ -2855,7 +3042,9 @@
       "GET"
     ],
     "name": "api_companies__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/periods",
@@ -2863,7 +3052,9 @@
       "GET"
     ],
     "name": "api_periods__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/market/stocks",
@@ -2871,7 +3062,9 @@
       "GET"
     ],
     "name": "api_market_stocks__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/market/audit",
@@ -2879,7 +3072,9 @@
       "GET"
     ],
     "name": "api_market_audit__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/market/trades",
@@ -2887,7 +3082,9 @@
       "GET"
     ],
     "name": "api_market_trades__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/market/financials",
@@ -2895,7 +3092,9 @@
       "GET"
     ],
     "name": "api_market_financials__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/market/ratios",
@@ -2903,7 +3102,9 @@
       "GET"
     ],
     "name": "api_market_ratios__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/market/multiples",
@@ -2911,7 +3112,9 @@
       "GET"
     ],
     "name": "api_market_multiples__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/market/summary",
@@ -2919,7 +3122,9 @@
       "GET"
     ],
     "name": "api_market_summary__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/market/changes",
@@ -2927,7 +3132,9 @@
       "GET"
     ],
     "name": "api_market_changes__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/currency/rates",
@@ -2935,7 +3142,9 @@
       "GET"
     ],
     "name": "api_currency_rates__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/bank-fx",
@@ -2943,7 +3152,9 @@
       "GET"
     ],
     "name": "api_bank_fx__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/heatmap",
@@ -2951,7 +3162,9 @@
       "GET"
     ],
     "name": "api_heatmap__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/instruments",
@@ -2959,7 +3172,9 @@
       "GET"
     ],
     "name": "api_instruments__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/bonds",
@@ -2967,7 +3182,9 @@
       "GET"
     ],
     "name": "api_bonds__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/bonds/curve",
@@ -2975,7 +3192,9 @@
       "GET"
     ],
     "name": "api_bonds_curve__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/bonds/calendar",
@@ -2983,7 +3202,9 @@
       "GET"
     ],
     "name": "api_bonds_calendar__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/bonds/{ticker}",
@@ -2991,7 +3212,9 @@
       "GET"
     ],
     "name": "api_bond_detail__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/bonds/{ticker}/coupons",
@@ -2999,7 +3222,9 @@
       "GET"
     ],
     "name": "api_bond_coupons__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/admin/bonds/reference",
@@ -3037,7 +3262,9 @@
       "GET"
     ],
     "name": "api_catalog_reports_summary__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/catalog/reports/{report_id}",
@@ -3045,7 +3272,9 @@
       "GET"
     ],
     "name": "api_catalog_report__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/catalog/reports/queue",
@@ -3054,6 +3283,7 @@
     ],
     "name": "api_catalog_queue__v2",
     "dependencies": [
+      "_require_user",
       "_require_admin"
     ]
   },
@@ -3082,6 +3312,7 @@
     ],
     "name": "api_audit_run__v2",
     "dependencies": [
+      "_require_user",
       "_admin_gate"
     ]
   },
@@ -3092,6 +3323,7 @@
     ],
     "name": "api_audit_runs__v2",
     "dependencies": [
+      "_require_user",
       "_admin_gate"
     ]
   },
@@ -3102,6 +3334,7 @@
     ],
     "name": "api_audit_run_detail__v2",
     "dependencies": [
+      "_require_user",
       "_admin_gate"
     ]
   },
@@ -3112,6 +3345,7 @@
     ],
     "name": "api_audit_findings__v2",
     "dependencies": [
+      "_require_user",
       "_admin_gate"
     ]
   },
@@ -3122,6 +3356,7 @@
     ],
     "name": "api_audit_update_finding__v2",
     "dependencies": [
+      "_require_user",
       "_admin_gate"
     ]
   },
@@ -3131,7 +3366,9 @@
       "GET"
     ],
     "name": "api_audit_rules__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/audit/diff",
@@ -3140,6 +3377,7 @@
     ],
     "name": "api_audit_diff__v2",
     "dependencies": [
+      "_require_user",
       "_admin_gate"
     ]
   },
@@ -3150,6 +3388,7 @@
     ],
     "name": "api_audit_export__v2",
     "dependencies": [
+      "_require_user",
       "_admin_gate"
     ]
   },
@@ -3159,7 +3398,9 @@
       "GET"
     ],
     "name": "api_audit_badge__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/admin/overview",
@@ -3247,7 +3488,9 @@
       "GET"
     ],
     "name": "api_coverage__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/facts/{ticker}",
@@ -3255,7 +3498,9 @@
       "GET"
     ],
     "name": "api_facts__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/market/trade-stats",
@@ -3263,7 +3508,9 @@
       "GET"
     ],
     "name": "api_market_trade_stats__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/listings/feed",
@@ -3271,7 +3518,9 @@
       "GET"
     ],
     "name": "api_listings_feed__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/news",
@@ -3279,7 +3528,9 @@
       "GET"
     ],
     "name": "api_news__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/news/feed",
@@ -3287,7 +3538,9 @@
       "GET"
     ],
     "name": "api_news_feed__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/news/calendar/meetings",
@@ -3295,7 +3548,9 @@
       "GET"
     ],
     "name": "api_news_calendar_meetings__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/news/calendar/events",
@@ -3303,7 +3558,9 @@
       "GET"
     ],
     "name": "api_news_calendar_events__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/news/calendar/announcements",
@@ -3311,7 +3568,9 @@
       "GET"
     ],
     "name": "api_news_calendar_announcements__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/news/calendar/announcements/{announcement_id}",
@@ -3319,7 +3578,9 @@
       "GET"
     ],
     "name": "api_news_calendar_announcement__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/news/calendar/dividends",
@@ -3327,7 +3588,9 @@
       "GET"
     ],
     "name": "api_news_calendar_dividends__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/news/item/{news_id}",
@@ -3335,7 +3598,9 @@
       "GET"
     ],
     "name": "api_news_item__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/news/item/{news_id}/reaction",
@@ -3343,7 +3608,9 @@
       "GET"
     ],
     "name": "api_news_reaction__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/news/ticker/{ticker}",
@@ -3351,7 +3618,9 @@
       "GET"
     ],
     "name": "api_news_ticker__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/admin/news",
@@ -3660,6 +3929,7 @@
     ],
     "name": "api_news_agent_search__v2",
     "dependencies": [
+      "_require_user",
       "_require_admin_user"
     ]
   },
@@ -3789,7 +4059,9 @@
       "GET"
     ],
     "name": "api_securities__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/company/{ticker}/financials/documents/{sha}",
@@ -3797,7 +4069,9 @@
       "GET"
     ],
     "name": "api_financial_document__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/admin/financial-ingestion/status",
@@ -3815,7 +4089,9 @@
       "GET"
     ],
     "name": "api_company_financial_passport__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/company/{ticker}/financials",
@@ -3823,7 +4099,9 @@
       "GET"
     ],
     "name": "api_company_financials__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/company/{ticker}/forecast",
@@ -3832,6 +4110,7 @@
     ],
     "name": "api_company_forecast__v2",
     "dependencies": [
+      "_require_user",
       "_require_pro"
     ]
   },
@@ -3842,6 +4121,7 @@
     ],
     "name": "api_company_forecast_backtest__v2",
     "dependencies": [
+      "_require_user",
       "_require_pro"
     ]
   },
@@ -3852,6 +4132,7 @@
     ],
     "name": "api_company_technical_backtest__v2",
     "dependencies": [
+      "_require_user",
       "_require_pro"
     ]
   },
@@ -3861,7 +4142,9 @@
       "GET"
     ],
     "name": "api_company_patterns__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/quotes/series",
@@ -3869,7 +4152,9 @@
       "GET"
     ],
     "name": "api_quotes_series__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/company/{ticker}/splits",
@@ -3877,7 +4162,9 @@
       "GET"
     ],
     "name": "api_company_splits__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/company/{ticker}/registry",
@@ -3885,7 +4172,9 @@
       "GET"
     ],
     "name": "api_company_registry__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/securities/{ticker}/info",
@@ -3893,7 +4182,9 @@
       "GET"
     ],
     "name": "api_securities_info__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/auth/oauth/exchange",
@@ -4270,6 +4561,7 @@
     ],
     "name": "api_company_data__v2",
     "dependencies": [
+      "_require_user",
       "_require_pro"
     ]
   },
@@ -4280,6 +4572,7 @@
     ],
     "name": "api_compare__v2",
     "dependencies": [
+      "_require_user",
       "_require_pro"
     ]
   },
@@ -4290,6 +4583,7 @@
     ],
     "name": "api_export_excel__v2",
     "dependencies": [
+      "_require_user",
       "_require_pro"
     ]
   },
@@ -4300,6 +4594,7 @@
     ],
     "name": "api_export_pdf__v2",
     "dependencies": [
+      "_require_user",
       "_require_pro"
     ]
   },
@@ -4310,6 +4605,7 @@
     ],
     "name": "api_compare_export_excel__v2",
     "dependencies": [
+      "_require_user",
       "_require_pro"
     ]
   },
@@ -4320,6 +4616,7 @@
     ],
     "name": "api_compare_export_pdf__v2",
     "dependencies": [
+      "_require_user",
       "_require_pro"
     ]
   },
@@ -4330,6 +4627,7 @@
     ],
     "name": "api_analyze__v2",
     "dependencies": [
+      "_require_user",
       "_require_pro"
     ]
   },
@@ -4339,7 +4637,9 @@
       "GET"
     ],
     "name": "api_catalog_status__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/catalog/companies",
@@ -4347,7 +4647,9 @@
       "GET"
     ],
     "name": "api_catalog_companies__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/catalog/index/{ticker}",
@@ -4355,7 +4657,9 @@
       "GET"
     ],
     "name": "api_catalog_index__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/catalog/sync",
@@ -4364,6 +4668,7 @@
     ],
     "name": "api_catalog_sync__v2",
     "dependencies": [
+      "_require_user",
       "_require_user"
     ]
   },
@@ -4374,6 +4679,7 @@
     ],
     "name": "api_catalog_analyze__v2",
     "dependencies": [
+      "_require_user",
       "_require_user"
     ]
   },
@@ -4383,7 +4689,9 @@
       "GET"
     ],
     "name": "api_catalog_peers__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/company/{ticker}/metrics",
@@ -4391,7 +4699,9 @@
       "GET"
     ],
     "name": "api_company_metrics__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/price-history/{ticker}",
@@ -4399,7 +4709,9 @@
       "GET"
     ],
     "name": "api_price_history__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/intraday/{ticker}",
@@ -4407,7 +4719,9 @@
       "GET"
     ],
     "name": "api_intraday__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/dividends/{ticker}",
@@ -4415,7 +4729,9 @@
       "GET"
     ],
     "name": "api_dividends__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/admin/dividends/refresh",
@@ -4453,7 +4769,9 @@
       "GET"
     ],
     "name": "api_company_reports__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/notifications",
@@ -4725,7 +5043,9 @@
       "GET"
     ],
     "name": "api_company_comparison",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/company-comparison/export.xlsx",
@@ -4733,7 +5053,9 @@
       "GET"
     ],
     "name": "api_company_comparison_excel",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/company-comparison/options",
@@ -4741,7 +5063,9 @@
       "GET"
     ],
     "name": "api_company_comparison_options",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/saved-comparisons",
@@ -4750,6 +5074,7 @@
     ],
     "name": "api_saved_comparisons",
     "dependencies": [
+      "_require_user",
       "_require_user"
     ]
   },
@@ -4760,6 +5085,7 @@
     ],
     "name": "api_save_comparison",
     "dependencies": [
+      "_require_user",
       "_require_user"
     ]
   },
@@ -4770,6 +5096,7 @@
     ],
     "name": "api_delete_saved_comparison",
     "dependencies": [
+      "_require_user",
       "_require_user"
     ]
   },
@@ -4780,6 +5107,7 @@
     ],
     "name": "api_comparison_seen",
     "dependencies": [
+      "_require_user",
       "_require_user"
     ]
   },
@@ -4790,6 +5118,7 @@
     ],
     "name": "api_comparison_updates",
     "dependencies": [
+      "_require_user",
       "_require_user"
     ]
   },
@@ -4799,7 +5128,9 @@
       "GET"
     ],
     "name": "api_terminal_analytics",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/terminal/issuer/{ticker}/reconciliation",
@@ -4807,7 +5138,9 @@
       "GET"
     ],
     "name": "api_terminal_reconciliation",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/terminal/filing-metrics",
@@ -4815,7 +5148,9 @@
       "GET"
     ],
     "name": "api_filing_metrics",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/terminal/screener",
@@ -4823,7 +5158,9 @@
       "GET"
     ],
     "name": "api_terminal_screener",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/admin/terminal/coverage",
@@ -4881,7 +5218,9 @@
       "GET"
     ],
     "name": "api_company_comparison__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/company-comparison/export.xlsx",
@@ -4889,7 +5228,9 @@
       "GET"
     ],
     "name": "api_company_comparison_excel__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/company-comparison/options",
@@ -4897,7 +5238,9 @@
       "GET"
     ],
     "name": "api_company_comparison_options__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/saved-comparisons",
@@ -4906,6 +5249,7 @@
     ],
     "name": "api_saved_comparisons__v2",
     "dependencies": [
+      "_require_user",
       "_require_user"
     ]
   },
@@ -4916,6 +5260,7 @@
     ],
     "name": "api_save_comparison__v2",
     "dependencies": [
+      "_require_user",
       "_require_user"
     ]
   },
@@ -4926,6 +5271,7 @@
     ],
     "name": "api_delete_saved_comparison__v2",
     "dependencies": [
+      "_require_user",
       "_require_user"
     ]
   },
@@ -4936,6 +5282,7 @@
     ],
     "name": "api_comparison_seen__v2",
     "dependencies": [
+      "_require_user",
       "_require_user"
     ]
   },
@@ -4946,6 +5293,7 @@
     ],
     "name": "api_comparison_updates__v2",
     "dependencies": [
+      "_require_user",
       "_require_user"
     ]
   },
@@ -4955,7 +5303,9 @@
       "GET"
     ],
     "name": "api_terminal_analytics__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/terminal/issuer/{ticker}/reconciliation",
@@ -4963,7 +5313,9 @@
       "GET"
     ],
     "name": "api_terminal_reconciliation__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/terminal/filing-metrics",
@@ -4971,7 +5323,9 @@
       "GET"
     ],
     "name": "api_filing_metrics__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/terminal/screener",
@@ -4979,7 +5333,9 @@
       "GET"
     ],
     "name": "api_terminal_screener__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/company/{ticker}/financials/columns",
@@ -4987,7 +5343,9 @@
       "GET"
     ],
     "name": "api_financial_columns",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/company/{ticker}/financials/columns.{extension}",
@@ -4995,7 +5353,9 @@
       "GET"
     ],
     "name": "api_financial_columns_export",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/company/{ticker}/financials/columns",
@@ -5003,7 +5363,9 @@
       "GET"
     ],
     "name": "api_financial_columns__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/company/{ticker}/financials/columns.{extension}",
@@ -5011,7 +5373,9 @@
       "GET"
     ],
     "name": "api_financial_columns_export__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/news/corporate-events",
@@ -5019,7 +5383,9 @@
       "GET"
     ],
     "name": "api_corporate_events",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/news/corporate-events/detail",
@@ -5027,7 +5393,9 @@
       "GET"
     ],
     "name": "api_corporate_event_detail",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/news/corporate-events",
@@ -5035,7 +5403,9 @@
       "GET"
     ],
     "name": "api_corporate_events__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/news/corporate-events/detail",
@@ -5043,7 +5413,9 @@
       "GET"
     ],
     "name": "api_corporate_event_detail__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/admin/feedback/ratings",
@@ -5087,7 +5459,9 @@
       "GET"
     ],
     "name": "api_currency_history",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/v2/currency/history",
@@ -5095,7 +5469,9 @@
       "GET"
     ],
     "name": "api_currency_history__v2",
-    "dependencies": []
+    "dependencies": [
+      "_require_user"
+    ]
   },
   {
     "path": "/api/admin/metrics/journeys",
@@ -5284,6 +5660,7 @@
     ],
     "name": "api_market_technical",
     "dependencies": [
+      "_require_user",
       "_require_admin_user"
     ]
   },
@@ -5294,6 +5671,7 @@
     ],
     "name": "api_market_technical__v2",
     "dependencies": [
+      "_require_user",
       "_require_admin_user"
     ]
   },

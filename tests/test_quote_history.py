@@ -194,24 +194,24 @@ class TestTheEndpoint:
         })
         return TestClient(api.app)
 
-    def test_serves_compact_triples(self, client):
+    def test_serves_compact_triples(self, client, authenticated_reader):
         """[date, close, turnover] — a carried-forward session's missing
         turnover is served as 0, so the client can say «did not trade»."""
         body = client.get("/api/quotes/series?tickers=UZTL&days=30").json()
         assert body["ok"] is True
         assert body["series"]["UZTL"] == [["20260806", 10000, 0], ["20260807", 12000, 154900]]
 
-    def test_a_ticker_with_no_stored_session_is_absent_not_flat(self, client):
+    def test_a_ticker_with_no_stored_session_is_absent_not_flat(self, client, authenticated_reader):
         """No line beats an invented one — TGPG resolves but has no history."""
         body = client.get("/api/quotes/series?tickers=UZTL,TGPG").json()
         assert "TGPG" not in body["series"]
         assert "UZTL" in body["series"]
 
-    def test_an_unknown_ticker_does_not_fail_the_whole_list(self, client):
+    def test_an_unknown_ticker_does_not_fail_the_whole_list(self, client, authenticated_reader):
         body = client.get("/api/quotes/series?tickers=UZTL,NOPE").json()
         assert body["ok"] is True
         assert list(body["series"]) == ["UZTL"]
 
-    def test_no_tickers_is_an_empty_answer_not_an_error(self, client):
+    def test_no_tickers_is_an_empty_answer_not_an_error(self, client, authenticated_reader):
         body = client.get("/api/quotes/series").json()
         assert body["ok"] is True and body["series"] == {}

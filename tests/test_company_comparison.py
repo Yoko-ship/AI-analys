@@ -136,7 +136,7 @@ def test_options_include_real_universe_and_dynamic_periods(source):
     assert set(c['ticker'] for c in result['companies']) >= {'HMKB', 'SQBN', 'UZTL'}
 
 
-def test_public_http_comparison_validates_and_has_v2_alias(source):
+def test_public_http_comparison_validates_and_has_v2_alias(source, authenticated_reader):
     import api
     client = TestClient(api.app)
     for path in ['/api/company-comparison', '/api/v2/company-comparison']:
@@ -148,7 +148,7 @@ def test_public_http_comparison_validates_and_has_v2_alias(source):
     assert client.get('/api/company-comparison', params={'tickers': 'UNKNOWN'}).status_code == 404
 
 
-def test_excel_is_generated_from_server_values_with_sources(source):
+def test_excel_is_generated_from_server_values_with_sources(source, authenticated_reader):
     import api
     from io import BytesIO
     from openpyxl import load_workbook

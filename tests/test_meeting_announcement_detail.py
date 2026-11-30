@@ -107,7 +107,7 @@ def test_announcement_detail_rejects_an_external_pdf_link() -> None:
     assert item["pdf_url"] == ""
 
 
-def test_announcement_api_returns_the_parsed_item(monkeypatch) -> None:
+def test_announcement_api_returns_the_parsed_item(monkeypatch, authenticated_reader) -> None:
     item = meetings._announcement_page(ANNOUNCEMENT_HTML, "21211", "ru")
     monkeypatch.setattr(meetings, "announcement_detail", lambda announcement_id, language: item)
 

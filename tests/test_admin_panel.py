@@ -105,9 +105,10 @@ class TestAdminGate:
         res = client.get(path, headers={"Authorization": "Bearer tok"})
         assert res.status_code == 200
 
-    def test_the_rule_book_stays_public(self, client):
-        """The rules explain what is checked and why; reading them needs no key."""
-        assert client.get("/api/audit/rules").status_code == 200
+    def test_the_rule_book_requires_a_member(self, client, monkeypatch):
+        assert client.get("/api/audit/rules").status_code == 401
+        _as_user(monkeypatch, "reader@example.com")
+        assert client.get("/api/audit/rules", headers={"Authorization": "Bearer tok"}).status_code == 200
 
 
 class TestProductAdminGate:

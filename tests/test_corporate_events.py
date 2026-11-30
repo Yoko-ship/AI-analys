@@ -132,7 +132,7 @@ def test_news_ingestion_persists_source_documents(monkeypatch, tmp_path):
     assert ce.read_documents("2026-07-01", "2026-08-01")[0]["stage"] == "proposed"
 
 
-def test_public_api_serves_classified_stories_and_validates_range(monkeypatch):
+def test_public_api_serves_classified_stories_and_validates_range(monkeypatch, authenticated_reader):
     from fastapi.testclient import TestClient
     import api
     monkeypatch.setattr(ce, "feed", lambda start, end: {"ok": True, "items": ce.group_stories([ce.from_fact(recommendations()[0])])})

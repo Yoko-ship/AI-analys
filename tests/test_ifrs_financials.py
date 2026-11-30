@@ -170,7 +170,7 @@ def test_import_converts_millions_once_keeps_losses_and_source_pages(review):
     assert catalogue_history.get_financial_history_coverage("MSFO")["BRBN"]["status"] == "COLLECTED"
 
 
-def test_api_uses_bank_lines_without_fabricating_revenue_or_nsbu_ratios(review, monkeypatch):
+def test_api_uses_bank_lines_without_fabricating_revenue_or_nsbu_ratios(review, monkeypatch, authenticated_reader):
     run(review)
     catalogue_financial_store.upsert_financials_cache("BRBN", "NSBU", 2024, 0, {"revenue": 99})
     monkeypatch.setattr(catalogue_facts, 'get_facts', lambda *a, **kw: [

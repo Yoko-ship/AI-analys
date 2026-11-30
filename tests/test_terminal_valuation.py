@@ -93,7 +93,7 @@ def test_fv_endpoint_never_exposes_unvalidated_models_publicly():
     assert TestClient(api.app).get('/api/admin/terminal/valuation/AGBA').status_code==401
 
 
-def test_rv_peer_filter_reaches_the_service_with_its_year_and_reporting_context(monkeypatch):
+def test_rv_peer_filter_reaches_the_service_with_its_year_and_reporting_context(monkeypatch, authenticated_reader):
     from server.terminal import service
     calls = []
     async def screener(form, scope, year, *, peer_ticker=None):

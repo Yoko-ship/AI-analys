@@ -14,7 +14,9 @@ export function createSession({ persistentStorage, temporaryStorage, fetcher }) 
     if (options.body && !(options.body instanceof FormData) && !headers.has("Content-Type")) {
       headers.set("Content-Type", "application/json");
     }
-    return fetcher(path, { ...options, headers });
+    const response = await fetcher(path, { ...options, headers, cache: 'no-store' });
+    if (response.status === 401 && path !== '/api/auth/me') rejectSession(token);
+    return response;
   };
   const token = persistentStorage.getItem(TOKEN_KEY) || temporaryStorage.getItem(TOKEN_KEY) || "";
   let snapshot = { token, user: null, profile: null, apiFetch: requestWith(token) };
@@ -30,6 +32,10 @@ export function createSession({ persistentStorage, temporaryStorage, fetcher }) 
     persistentStorage.removeItem(TOKEN_KEY);
     temporaryStorage.removeItem(TOKEN_KEY);
     publish({ token: "", user: null, profile: null, apiFetch: requestWith("") });
+  }
+
+  function rejectSession(token) {
+    if (token && token === snapshot.token) clear();
   }
 
   function acceptSession(data, { remember = true } = {}) {
@@ -126,6 +132,6 @@ export function createSession({ persistentStorage, temporaryStorage, fetcher }) 
   return {
     getSnapshot: () => snapshot,
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
-    acceptSession, startLocalSession, refreshSession, refreshProfile, saveProfile, logout,
+    acceptSession, startLocalSession, refreshSession, refreshProfile, saveProfile, logout, rejectSession,
   };
 }

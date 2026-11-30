@@ -1,5 +1,7 @@
+import { dataFetch as fetch } from "../../session/dataFetch.js";
 import {isBankRatio,RATIO_GROUP_LABELS} from '../../lib/ratioGroups.js';
 import { trackFeature } from "../../lib/track.js";
+import { downloadFile } from "../../session/download.js";
 import React from 'react';
 import { words } from '../../shared/TerminalTables.jsx';
 import { safeHref } from '../../lib/safeHref.js';
@@ -118,6 +120,7 @@ export function FinancialColumns({ ticker, lang = 'ru', standard = 'NSBU', scope
   const view = selectedView === 'owners' && !isAdmin ? 'summary' : selectedView;
   const showBalancePie = representation === 'chart' && statement === 'balance' && view === 'summary' && standard === 'NSBU';
   const [query, setQuery] = React.useState(''), [loaded, setLoaded] = React.useState(null), [retry, setRetry] = React.useState(0), [passport, setPassport] = React.useState(null);
+  const [downloadError, setDownloadError] = React.useState('');
   const [collapsed, setCollapsed] = React.useState({});
   const [balanceSelection, setBalanceSelection] = React.useState(null);
   React.useEffect(() => { setPassport(null); }, [statement]);
@@ -178,7 +181,12 @@ export function FinancialColumns({ ticker, lang = 'ru', standard = 'NSBU', scope
       <label><span className="fc-label">{t('Периметр', 'Qamrov', 'Scope')}</span><select data-track-control="finance_scope" data-track-ticker={ticker} aria-label={t('Периметр отчётности', 'Hisobot qamrovi', 'Reporting scope')} value={scope} onChange={e => onScopeChange?.(e.target.value)}>{[['separate','Отдельная','Alohida','Separate'],['consolidated','Консолидированная','Konsolidatsiyalangan','Consolidated'],['unknown','Не подтверждён','Tasdiqlanmagan','Unconfirmed']].map(([id,...labels]) => <option key={id} value={id}>{t(...labels)}</option>)}</select></label></>}
       <div><span className="fc-label">{t('Период', 'Davr', 'Period')}</span><div className="fc-segment">{[['annual','Годовые','Yillik','Annual'],['quarter','Кварталы','Choraklar','Quarters'],['interim','6M / 9M','6M / 9M','6M / 9M']].map(([id,...labels]) => <button key={id} type="button" data-track-control="finance_period" data-track-value={id} data-track-ticker={ticker} aria-pressed={freq === id} onClick={() => setFreq(id)}>{t(...labels)}</button>)}</div></div>
       <div><span className="fc-label">{t('Представление', 'Ko‘rinish', 'View')}</span><div className="fc-segment">{[['table','Таблица','Jadval','Table'],['chart','График','Grafik','Chart']].map(([id,...labels]) => <button key={id} type="button" data-track-control="finance_display" data-track-value={id} data-track-ticker={ticker} aria-pressed={representation === id} onClick={() => { if (representation !== id && id === "chart") trackFeature("chart", ticker); setRepresentation(id); }}>{t(...labels)}</button>)}</div></div>
-      {view !== 'owners' && <div className="fc-exports">{['xlsx','csv'].map(ext => <a key={ext} href={`/api/company/${encodeURIComponent(ticker)}/financials/columns.${ext}?${exportParams}`} download>{ext.toUpperCase()}</a>)}</div>}
+      {downloadError && <p role="alert">{downloadError}</p>}
+      {view !== 'owners' && <div className="fc-exports">{['xlsx','csv'].map(ext => <a key={ext} href={`/api/company/${encodeURIComponent(ticker)}/financials/columns.${ext}?${exportParams}`} download onClick={event => {
+        event.preventDefault(); setDownloadError('');
+        downloadFile(event.currentTarget.href, `${ticker}.${ext}`, apiFetch)
+          .catch(() => setDownloadError(t('Не удалось скачать файл', 'Faylni yuklab bo‘lmadi', 'Could not download file')));
+      }}>{ext.toUpperCase()}</a>)}</div>}
     </div>
     <div className={`fc-stats${showContextControls ? '' : ' fc-stats-embedded'}`}>{showContextControls && <div><span>{t('Эмитент', 'Emitent', 'Issuer')}</span><strong>{ticker}</strong><small>{data?.issuer_name || ticker} · {standard === 'MSFO' ? 'IFRS' : 'NSBU'}</small></div>}{[['total_assets','Активы','Aktivlar','Assets'],['total_equity','Капитал','Kapital','Equity'],['net_income','Чистая прибыль','Sof foyda','Net profit']].map(([id,...labels]) => <div key={id}><span>{t(...labels)}</span><strong>{stat(id).value}</strong><small>{stat(id).period} · {t('тыс. UZS', 'ming UZS', 'thousands UZS')}</small></div>)}</div>
     <div className="fc-subnav"><div role="tablist" aria-label={t('Финансовые данные', 'Moliyaviy ma’lumotlar', 'Financial data')}>{VIEWS.filter(([id]) => id !== 'owners' || isAdmin).map(([id,...labels]) => <button key={id} type="button" role="tab" data-track-control="finance_view" data-track-value={id} data-track-ticker={ticker} aria-selected={view === id} onClick={() => { if (view !== id) trackFeature(id === "ratios" ? "ratios" : "financials", ticker); setView(id); }}>{t(...labels)}</button>)}</div>{!showBalancePie && <><input type="search" aria-label={t('Поиск показателя', 'Ko‘rsatkich qidirish', 'Search metrics')} placeholder={t('Поиск показателя…', 'Ko‘rsatkich qidirish…', 'Search metrics…')} value={query} onChange={e => setQuery(e.target.value)}/><button type="button" onClick={() => {setQuery('');setCollapsed({});}}>{t('Сбросить', 'Tiklash', 'Reset')}</button></>}</div>

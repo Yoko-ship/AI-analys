@@ -147,7 +147,7 @@ def test_approved_corrections_use_the_requested_standard_and_quarter(monkeypatch
     assert calls == [("BANK", "MSFO", 2024, 0), ("BANK", "MSFO", 2024, 4)]
 
 
-def test_every_correction_reaches_the_public_api_in_full_uzs(monkeypatch, tmp_path):
+def test_every_correction_reaches_the_public_api_in_full_uzs(monkeypatch, tmp_path, authenticated_reader):
     monkeypatch.setenv("CATALOG_DB_PATH", str(tmp_path / "api-corrections.db"))
     monkeypatch.setattr(catalogue_filings, 'get_company_index', lambda ticker: {"org_id": ticker})
 

@@ -28,11 +28,11 @@ class TestNewsFeed:
         monkeypatch.setattr(market_store, "get_all_listings", lambda: [])
         return seen
 
-    def test_the_events_page_gets_what_it_asks_for(self, asked) -> None:
+    def test_the_events_page_gets_what_it_asks_for(self, asked, authenticated_reader) -> None:
         TestClient(api.app).get("/api/news?limit=120&days=365")  # MarketEvents.jsx
         assert asked == [(365, 120)]
 
-    def test_a_whole_table_request_is_bounded(self, asked) -> None:
+    def test_a_whole_table_request_is_bounded(self, asked, authenticated_reader) -> None:
         TestClient(api.app).get("/api/news?limit=100000000&days=100000")
         assert asked == [(news_routes.NEWS_MAX_DAYS, news_routes.NEWS_MAX_LIMIT)]
 
@@ -48,21 +48,21 @@ class TestQuoteSeries:
     def _tickers(n: int) -> str:
         return ",".join(f"T{i:03d}" for i in range(n))
 
-    def test_a_compare_chart_and_a_list_of_sparklines_pass(self, client) -> None:
+    def test_a_compare_chart_and_a_list_of_sparklines_pass(self, client, authenticated_reader) -> None:
         # The compare chart: its ticker and up to five more, ten years each.
         assert client.get(f"/api/quotes/series?tickers={self._tickers(6)}&days=3650").status_code == 200
         # The watch rail / landing board: every listed company, 30 days.
         assert client.get(f"/api/quotes/series?tickers={self._tickers(90)}&days=30").status_code == 200
 
-    def test_two_hundred_tickers_of_ten_years_is_refused(self, client) -> None:
+    def test_two_hundred_tickers_of_ten_years_is_refused(self, client, authenticated_reader) -> None:
         response = client.get(f"/api/quotes/series?tickers={self._tickers(200)}&days=3650")
         assert response.status_code == 400
 
-    def test_days_beyond_the_store_are_capped_not_multiplied(self, client) -> None:
+    def test_days_beyond_the_store_are_capped_not_multiplied(self, client, authenticated_reader) -> None:
         response = client.get(f"/api/quotes/series?tickers={self._tickers(1)}&days=100000000")
         assert response.status_code == 200 and response.json()["days"] == company_routes.SERIES_MAX_DAYS
 
-    def test_repeating_a_ticker_does_not_spend_the_budget(self, client) -> None:
+    def test_repeating_a_ticker_does_not_spend_the_budget(self, client, authenticated_reader) -> None:
         tickers = ",".join(["AAAA"] * 200)
         assert client.get(f"/api/quotes/series?tickers={tickers}&days=3650").status_code == 200
 

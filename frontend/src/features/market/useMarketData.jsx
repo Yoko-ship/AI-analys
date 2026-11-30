@@ -6,11 +6,11 @@ import { requestMarketData } from "../../lib/marketStartup.js";
 export function useMarketData({ toasts: toastsModule, preferences: preferencesModule, session: sessionModule, navigation: navigationModule }) {
   const { addToast } = toastsModule;
   const { language } = preferencesModule;
-  const { apiFetch, canAccessCatalog } = sessionModule;
+  const { apiFetch, canAccessCatalog, user } = sessionModule;
   const { activeView } = navigationModule;
   // Comparison owns its bounded data request; avoid fetching the full market
   // and catalog again in the shell. Load normal data when leaving it.
-  const needsCatalog = activeView !== "companyCompare" && (activeView !== "catalog" || canAccessCatalog);
+  const needsCatalog = Boolean(user) && activeView !== "companyCompare" && (activeView !== "catalog" || canAccessCatalog);
   const [companies, setCompanies] = useState([]);
 
   const [catalogStatus, setCatalogStatus] = useState(null);
@@ -61,6 +61,7 @@ export function useMarketData({ toasts: toastsModule, preferences: preferencesMo
   useEffect(() => {
     // "main": the landing's ticker tape, board preview and movers are the real
     // board, so the "/" page needs the same rows the market view reads.
+    if (!user) return;
     if (activeView !== "issuers" && activeView !== "market" && activeView !== "heatmap"
       && activeView !== "company" && activeView !== "chart" && activeView !== "main" && activeView !== "auth"
       && activeView !== "profile") return;
@@ -83,7 +84,7 @@ export function useMarketData({ toasts: toastsModule, preferences: preferencesMo
       document.removeEventListener("visibilitychange", check);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeView, quoteType, language]);
+  }, [activeView, quoteType, language, user]);
 
   useEffect(() => {
     if (!needsCatalog) return;
@@ -171,5 +172,8 @@ export function useMarketData({ toasts: toastsModule, preferences: preferencesMo
     const match = companies.find((item) => item.ticker.toUpperCase() === upper || item.company_name.toLowerCase() === normalized.toLowerCase());
     return match?.ticker || upper;
   };
-  return { marketLoadVersion, catalogStatus, companies, loadMarketStocks, marketFinancials, marketLoading, marketError, marketMessage, marketMeta, marketQuery, marketRows, marketTradeStats, marketType, resolveTicker, securitiesMap, setMarketQuery, setMarketType };
+  return { marketLoadVersion, catalogStatus, companies: user ? companies : [], loadMarketStocks,
+    marketFinancials: user ? marketFinancials : {}, marketLoading, marketError, marketMessage, marketMeta,
+    marketQuery, marketRows: user ? marketRows : [], marketTradeStats: user ? marketTradeStats : {},
+    marketType, resolveTicker, securitiesMap: user ? securitiesMap : {}, setMarketQuery, setMarketType };
 }

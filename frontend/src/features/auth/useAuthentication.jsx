@@ -100,7 +100,7 @@ export function useAuthentication({ navigation: navigationModule, session: sessi
     acceptSession({ token: newToken }, { remember: rememberLogin });
     const providerLabel = providerName === "google" ? "Google" : providerName || "";
     addToast(providerLabel ? `${providerLabel}: ${t(language, "auth.messages.loginOk")}` : t(language, "auth.messages.loginOk"), "success");
-    setActiveView("profile");
+    if (!navigationModule.returnView) setActiveView("profile");
   }
 
   const handleOauthOtp = async (event) => {
@@ -135,7 +135,7 @@ export function useAuthentication({ navigation: navigationModule, session: sessi
     setAuthOtpRequired(false);
     setLoginForm((current) => ({ ...current, otp: "" }));
     addToast(t(language, "auth.messages.loginOk"), "success");
-    setActiveView("profile");
+    if (!navigationModule.returnView) setActiveView("profile");
   };
 
   const handleLogin = async (event) => {

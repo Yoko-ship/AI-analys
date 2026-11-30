@@ -1,19 +1,8 @@
-"""What a crawler reads before any JavaScript runs.
+"""Page metadata and HTML snapshots.
 
-The site is a single-page app: every URL used to answer with the same empty
-``<div id="root"></div>`` and the same title. Google renders JavaScript late
-and unreliably; the AI crawlers (GPTBot, ClaudeBot, PerplexityBot) do not run
-it at all, so to them every company page was blank.
-
-This module fills the shell per URL — its own title, description, canonical
-link, Open Graph tags, JSON-LD, and a plain-HTML snapshot of the page's key
-facts inside ``#root``. React's ``createRoot`` replaces that snapshot on its
-first render, so a visitor sees the app exactly as before. The numbers come
-from the same handlers the app's own API calls, never a second computation.
-
-Recent valid data remains available during refresh. If a dynamic page cannot
-be rendered at all, its app shell is served as a retryable 503, never as an
-indexable copy of the homepage.
+Anonymous pages use static presentation copy and sign-in notices. Data snapshots
+and detailed sitemaps are available only when the HTTP caller supplies a valid
+session; their readers reuse the same handlers as the authenticated frontend.
 """
 
 from __future__ import annotations
@@ -977,6 +966,18 @@ async def _home_page(lang: str) -> PageMeta:
     return meta
 
 
+def public_page_meta(full_path: str) -> PageMeta:
+    """Anonymous HTML contains presentation copy only, never data snapshots."""
+    lang, path = split_language('/' + (full_path or '').strip('/'))
+    if path == '/':
+        return _with_body(_static_page('/', lang))
+    if (path in _STATIC_PAGES or path in _ALIASES or path == '/compare'
+            or path.startswith((*_PRIVATE_PREFIXES, *_ENTITY_PREFIXES))):
+        title = 'Войдите в аккаунт' if lang == 'ru' else 'Hisobingizga kiring'
+        return _with_body(PageMeta(title=f'{title} | {SITE_NAME}', noindex=True, lang=lang))
+    return _not_found(lang)
+
+
 async def page_meta(full_path: str, query: dict[str, str] | None = None) -> PageMeta:
     lang, path = split_language("/" + (full_path or "").strip("/"))
     tx = _TX[lang]
@@ -1251,13 +1252,28 @@ async def robots_route() -> PlainTextResponse:
 
 
 @router.get("/sitemap.xml", include_in_schema=False)
-async def sitemap_route() -> Response:
-    return Response(await sitemap_xml(), media_type="application/xml",
-                    headers={"Cache-Control": "public, max-age=3600"})
+async def sitemap_route(request: Request) -> Response:
+    from server.auth.access import _require_user
+    authorization = request.headers.get('authorization')
+    if authorization:
+        _require_user(authorization)
+        xml = await sitemap_xml()
+    else:
+        xml = ('<?xml version="1.0" encoding="UTF-8"?>'
+               '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+               + ''.join(f'<url><loc>{html.escape(SITE_URL + localized("/", lang))}</loc></url>' for lang in LANGUAGES)
+               + '</urlset>')
+    return Response(xml, media_type="application/xml", headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("/news-sitemap.xml", include_in_schema=False)
-async def news_sitemap_route() -> Response:
+async def news_sitemap_route(request: Request) -> Response:
+    from server.auth.access import _require_user
+    authorization = request.headers.get('authorization')
+    if not authorization:
+        return Response('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"/>',
+                        media_type='application/xml', headers={'Cache-Control': 'private, no-store'})
+    _require_user(authorization)
     try:
         xml = await news_sitemap_xml()
     except Exception:
@@ -1265,7 +1281,7 @@ async def news_sitemap_route() -> Response:
         return PlainTextResponse("News sitemap temporarily unavailable", status_code=503,
                                  headers={"Retry-After": "60", "Cache-Control": "no-store"})
     return Response(xml, media_type="application/xml",
-                    headers={"Cache-Control": "public, max-age=300"})
+                    headers={"Cache-Control": "private, no-store"})
 
 
 _template_cache: dict[str, tuple[float, str]] = {}

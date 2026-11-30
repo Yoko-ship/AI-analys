@@ -321,7 +321,7 @@ class TestWindowSessionFigures:
 class TestTheEndpointServesThePeriodsFigures:
     """The payload the board restates its rows from, end to end."""
 
-    def test_every_window_carries_its_own_session_figures(self, monkeypatch) -> None:
+    def test_every_window_carries_its_own_session_figures(self, monkeypatch, authenticated_reader) -> None:
         from fastapi.testclient import TestClient
 
         monkeypatch.setattr(subject_securities_catalog, 'get_securities_map',
@@ -354,7 +354,7 @@ class TestTheEndpointServesThePeriodsFigures:
         # The key the liquidity panel has read since 2026-08-18 keeps answering.
         assert row["turnover"]["6m"] == {"value": 1600, "sessions": 2, "from": "20260601"}
 
-    def test_windows_end_at_the_markets_last_session_not_the_lines_own(self, monkeypatch) -> None:
+    def test_windows_end_at_the_markets_last_session_not_the_lines_own(self, monkeypatch, authenticated_reader) -> None:
         """ORFI last printed on 24.08 and led «Топ ликвидности · Нед.» in October:
         its «week» was its own last week of August. A window is the market's."""
         from fastapi.testclient import TestClient

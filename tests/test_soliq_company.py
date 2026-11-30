@@ -100,7 +100,7 @@ def test_missing_server_key_stops_before_openinfo_or_soliq(monkeypatch):
         soliq_company.fetch_company_registry("UPOS")
 
 
-def test_company_registry_route_is_lazy_and_normalises_ticker(monkeypatch):
+def test_company_registry_route_is_lazy_and_normalises_ticker(monkeypatch, authenticated_reader):
     api = importlib.import_module("api")
     calls = []
 

@@ -192,7 +192,7 @@ class TestTheEndpoint:
         ])
         return TestClient(api.app)
 
-    def test_serves_iso_dates_with_the_hour(self, client):
+    def test_serves_iso_dates_with_the_hour(self, client, authenticated_reader):
         """"2026-08-17T10:00" — sorts as a string against a daily "2026-08-17"."""
         body = client.get("/api/intraday/HMKB").json()
         assert body["ok"] is True
@@ -201,7 +201,7 @@ class TestTheEndpoint:
         assert point["close"] == pytest.approx(101.0)
         assert point["value"] == pytest.approx(1518.0)
 
-    def test_an_unknown_ticker_is_a_404(self, monkeypatch):
+    def test_an_unknown_ticker_is_a_404(self, monkeypatch, authenticated_reader):
         async def _no_isin(_ticker):
             return None
 

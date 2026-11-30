@@ -1,3 +1,4 @@
+import { dataFetch as fetch } from "../../session/dataFetch.js";
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {useMediaQuery} from '../../shared/useMediaQuery.js';
 import {formatRatio} from '../../shared/format.jsx';

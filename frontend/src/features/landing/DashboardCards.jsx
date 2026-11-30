@@ -1,3 +1,4 @@
+import { dataFetch as fetch } from "../../session/dataFetch.js";
 import {useEffect,useState} from 'react';
 import {formatMarketNumber,formatSignedPercent} from '../../shared/format.jsx';
 import {profileMarketQuote} from '../../shared/marketModel.jsx';

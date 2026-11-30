@@ -1,3 +1,4 @@
+import { dataFetch as fetch } from "../../session/dataFetch.js";
 import {useEffect,useState} from 'react';
 import {edHeadline} from '../news/index.js';
 import {formatRatio} from '../../shared/format.jsx';

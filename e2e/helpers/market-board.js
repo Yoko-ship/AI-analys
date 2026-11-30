@@ -11,7 +11,7 @@ export async function openBoard(page, cols, validation = null, refreshedAt = nul
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.addInitScript(({saved, admin}) => {
-    if (admin) localStorage.setItem('uz_stock_analyzer_token', 'market-performance');
+    localStorage.setItem('uz_stock_analyzer_token', 'market-performance');
     sessionStorage.setItem("uz_sponsor_seen", "1");
     localStorage.setItem("uz_track_internal", "1");
     localStorage.setItem("uz_market_cols_v3", JSON.stringify(saved));
@@ -28,7 +28,7 @@ export async function openBoard(page, cols, validation = null, refreshedAt = nul
       refreshed_at: "2026-11-05T04:30:00Z", quotes_refreshed_at: refreshedAt });
     if (url.pathname === "/api/market/financials") return json({ ok: true, financials: {} });
     if (url.pathname === "/api/market/multiples") return json({ ok: true, items: [] });
-    if (url.pathname === "/api/auth/me") return admin ? json({user:{id:1,is_admin:true,email:'market@example.test'}}) : json({ user: null }, 401);
+    if (url.pathname === "/api/auth/me") return json({user:{id:1,is_admin:admin,email:'market@example.test'}});
     return json({ ok: true });
   });
   await page.goto("/market");

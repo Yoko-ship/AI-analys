@@ -1,3 +1,4 @@
+import { dataFetch as fetch } from "../../session/dataFetch.js";
 import { trackFeature } from "../../lib/track.js";
 import { prepareMarketRows } from "../../lib/marketData.js";
 import React from "react";

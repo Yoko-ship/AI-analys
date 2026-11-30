@@ -5,7 +5,7 @@ import api
 from catalogue import facts, filings, snapshots
 
 
-def test_urts_2015_ifrs_constants_are_not_injected_into_nsbu(monkeypatch, tmp_path):
+def test_urts_2015_ifrs_constants_are_not_injected_into_nsbu(monkeypatch, tmp_path, authenticated_reader):
     # The saved historical module contains IFRS figures, without a reviewed
     # publication. A ticker-specific overlay would mix accounting standards.
     monkeypatch.setenv("CATALOG_DB_PATH", str(tmp_path / "catalog.db"))

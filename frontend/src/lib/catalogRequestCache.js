@@ -1,3 +1,4 @@
+import { dataFetch as fetch } from "../session/dataFetch.js";
 export async function readJson(url, {validate, ...options} = {}, fetcher = fetch) {
   const response = await fetcher(url, options);
   const data = await response.json().catch(error => {

@@ -168,7 +168,7 @@ class TestTheDaysTurnover:
         with TestClient(api.app) as client:
             return client.get("/api/market/trades").json()
 
-    def test_only_the_latest_session_counts(self, monkeypatch) -> None:
+    def test_only_the_latest_session_counts(self, monkeypatch, authenticated_reader) -> None:
         body = self._totals(monkeypatch, {
             "UZ7047110000": {"trade_date": "20260731", "total_value": 190_783_267.47,
                              "total_qty": 27342, "trade_count": 838},
@@ -184,7 +184,7 @@ class TestTheDaysTurnover:
         assert body["total_volume"] == pytest.approx(195_738_184.15)
         assert body["total_trade_count"] == 929
 
-    def test_an_empty_cache_falls_back_to_the_mirror(self, monkeypatch) -> None:
+    def test_an_empty_cache_falls_back_to_the_mirror(self, monkeypatch, authenticated_reader) -> None:
         class _Resp:
             def raise_for_status(self):
                 return None
@@ -233,7 +233,7 @@ class TestTheBoardIsCompleted:
             url = "/api/market/stocks" + (f"?type={kind}" if kind else "")
             return client.get(url).json()
 
-    def test_a_security_absent_from_the_mirror_gets_a_row(self, monkeypatch) -> None:
+    def test_a_security_absent_from_the_mirror_gets_a_row(self, monkeypatch, authenticated_reader) -> None:
         body = self._board(monkeypatch, {"UZ7042540003": _quote()})
 
         rows = {r["ticker"]: r for r in body["stocks"]}
@@ -242,7 +242,7 @@ class TestTheBoardIsCompleted:
         assert rows["UQEQ"]["close_price"] == pytest.approx(25600.0)
         assert rows["UQEQ"]["url"].endswith("STK?isu_cd=UZ7042540003")
 
-    def test_an_unavailable_mirror_falls_back_to_stored_rows(self, monkeypatch) -> None:
+    def test_an_unavailable_mirror_falls_back_to_stored_rows(self, monkeypatch, authenticated_reader) -> None:
         def unavailable(*args, **kwargs):
             raise subject_requests.ConnectionError("mirror unavailable")
 
@@ -262,7 +262,7 @@ class TestTheBoardIsCompleted:
         assert body["source"] == "stored-openinfo-listings+uzse-quotes"
         assert [row["ticker"] for row in body["stocks"]] == ["UQEQ"]
 
-    def test_kafolats_preferred_share_is_not_dormant(self, monkeypatch) -> None:
+    def test_kafolats_preferred_share_is_not_dormant(self, monkeypatch, authenticated_reader) -> None:
         """KFSKP was suppressed as a dormant registry line; it traded 39 times
         on 31.07 and closed +17.27%, third on the exchange's gainers board."""
         assert "KFSKP" not in subject_server_settings.BOARD_DENYLIST
@@ -275,7 +275,7 @@ class TestTheBoardIsCompleted:
         row = next(r for r in body["stocks"] if r["ticker"] == "KFSKP")
         assert (row["last_price"] - row["close_price"]) / row["close_price"] * 100 == pytest.approx(17.27, abs=0.005)
 
-    def test_a_deleted_security_cannot_return_through_the_quote_cache(self, monkeypatch) -> None:
+    def test_a_deleted_security_cannot_return_through_the_quote_cache(self, monkeypatch, authenticated_reader) -> None:
         """UZAL2 came back as a nameless tile the moment its ticker was purged.
 
         The quote cache is keyed by ISIN, and this row carries no ticker at all —
@@ -289,7 +289,7 @@ class TestTheBoardIsCompleted:
 
         assert body["stocks"] == []
 
-    def test_a_bond_quote_stays_out_of_the_share_view(self, monkeypatch) -> None:
+    def test_a_bond_quote_stays_out_of_the_share_view(self, monkeypatch, authenticated_reader) -> None:
         bond = _quote(isin="UZ6058967AB7", ticker="UZUMN2B2", market="BND")
 
         shares = self._board(monkeypatch, {"UZ6058967AB7": bond}, kind="stock")
@@ -299,7 +299,7 @@ class TestTheBoardIsCompleted:
         assert [r["ticker"] for r in bonds["stocks"]] == ["UZUMN2B2"]
         assert bonds["stocks"][0]["type"] == "bond"
 
-    def test_a_mirror_row_is_updated_not_duplicated(self, monkeypatch) -> None:
+    def test_a_mirror_row_is_updated_not_duplicated(self, monkeypatch, authenticated_reader) -> None:
         body = self._board(monkeypatch, {"UZ7042540003": _quote()}, mirror=[
             {"ticker": "UQEQ", "isin": "UZ7042540003", "last_price": 32000.0,
              "close_price": 32000.0, "last_trade_date": "24.07.2026",
@@ -322,7 +322,7 @@ class TestTheBoardIsCompleted:
 
         assert "UQEQ" in synced
 
-    def test_the_audit_reads_the_board_the_site_serves(self, monkeypatch) -> None:
+    def test_the_audit_reads_the_board_the_site_serves(self, monkeypatch, authenticated_reader) -> None:
         """/api/market/audit must compare the exchange against the merged board,
         not the mirror — reading the mirror is what made the old coverage report
         blind to exactly the securities it was supposed to surface."""
@@ -352,7 +352,7 @@ class TestTheBoardIsCompleted:
         # The row exists only because the quote put it there.
         assert (body["audited"], body["on_board"]) == (1, 1)
 
-    def test_a_delisted_ticker_still_cannot_come_back_through_a_quote(self, monkeypatch) -> None:
+    def test_a_delisted_ticker_still_cannot_come_back_through_a_quote(self, monkeypatch, authenticated_reader) -> None:
         body = self._board(monkeypatch, {"UZ7000000001": _quote(
             isin="UZ7000000001", ticker=sorted(subject_server_settings.BOARD_DENYLIST)[0])})
 
@@ -399,20 +399,20 @@ class TestABondIsNotAShare:
               "share_type": "ordinary", "last_price": 1440.0,
               "last_trade_date": "2026-08-20", "volume": 17263321.6}
 
-    def test_the_issue_is_off_the_equities_board(self, monkeypatch) -> None:
+    def test_the_issue_is_off_the_equities_board(self, monkeypatch, authenticated_reader) -> None:
         body = self._board(monkeypatch, [self._BOND, self._SHARE],
                            {"UZ6039927AA7"})
 
         assert [r["ticker"] for r in body["stocks"]] == ["ALKB"]
 
-    def test_a_bond_registered_under_its_issuers_ticker_keeps_the_share(self, monkeypatch) -> None:
+    def test_a_bond_registered_under_its_issuers_ticker_keeps_the_share(self, monkeypatch, authenticated_reader) -> None:
         """Matching on the TICKER would take Aloqabank's share off with its bond."""
         body = self._board(monkeypatch, [self._BOND, self._SHARE],
                            {"UZ6039927AA7", "UZ60447611B9"})
 
         assert [r["ticker"] for r in body["stocks"]] == ["ALKB"]
 
-    def test_the_all_view_keeps_it_and_says_what_it_is(self, monkeypatch) -> None:
+    def test_the_all_view_keeps_it_and_says_what_it_is(self, monkeypatch, authenticated_reader) -> None:
         """The everything board keeps the row — re-typed, and with the placement
         turnover no longer standing in for a capitalisation."""
         body = self._board(monkeypatch, [self._BOND, self._SHARE],
@@ -425,7 +425,7 @@ class TestABondIsNotAShare:
         assert row["shares_outstanding"] is None
         assert row["url"] == "https://uzse.uz/isu_infos/BND?isu_cd=UZ6039927AA7"
 
-    def test_an_unreadable_register_leaves_the_board_alone(self, monkeypatch) -> None:
+    def test_an_unreadable_register_leaves_the_board_alone(self, monkeypatch, authenticated_reader) -> None:
         """Fail-soft: no register is a board with an extra row, never an empty one."""
         body = self._board(monkeypatch, [self._BOND, self._SHARE], set())
 
@@ -468,7 +468,7 @@ class TestEveryRowIsNamed:
         assert subject_server_market_board._fill_names(rows, self.NAMES) == 0
         assert [r["name"] for r in rows] == [None, None]
 
-    def test_the_board_serves_the_name(self, monkeypatch) -> None:
+    def test_the_board_serves_the_name(self, monkeypatch, authenticated_reader) -> None:
         monkeypatch.setattr(subject_server_market_board, '_issuer_names', lambda: self.NAMES)
         board = TestTheBoardIsCompleted()
         body = board._board(monkeypatch, {}, mirror=[
@@ -478,7 +478,7 @@ class TestEveryRowIsNamed:
 
         assert body["stocks"][0]["name"] == "«O'zbektelekom» AJ"
 
-    def test_every_row_links_to_its_page_on_the_exchange(self, monkeypatch) -> None:
+    def test_every_row_links_to_its_page_on_the_exchange(self, monkeypatch, authenticated_reader) -> None:
         """The mirror sends url=null for all 78 of its securities, so the source
         column was «—» for every live row while registry rows linked fine."""
         monkeypatch.setattr(subject_server_market_board, '_issuer_names', lambda: self.NAMES)
@@ -492,7 +492,7 @@ class TestEveryRowIsNamed:
         assert urls["UZTL"] == "https://uzse.uz/isu_infos/STK?isu_cd=UZ7038030001"
         assert urls["ACMT1B2"] == "https://uzse.uz/isu_infos/BND?isu_cd=UZ6058977AB6"
 
-    def test_a_link_the_feed_carries_is_kept(self, monkeypatch) -> None:
+    def test_a_link_the_feed_carries_is_kept(self, monkeypatch, authenticated_reader) -> None:
         monkeypatch.setattr(subject_server_market_board, '_issuer_names', lambda: self.NAMES)
         board = TestTheBoardIsCompleted()
         body = board._board(monkeypatch, {}, mirror=[
@@ -507,7 +507,7 @@ class TestEveryRowIsNamed:
         assert subject_server_market_board._exchange_url(None, False) is None
         assert subject_server_market_board._exchange_url("  ", True) is None
 
-    def test_a_row_that_joined_from_the_quote_cache_is_named_too(self, monkeypatch) -> None:
+    def test_a_row_that_joined_from_the_quote_cache_is_named_too(self, monkeypatch, authenticated_reader) -> None:
         """The quote-cache rows are appended after the mirror pass, and they are
         the ones with no name of their own at all."""
         monkeypatch.setattr(subject_server_market_board, '_issuer_names', lambda: self.NAMES)

@@ -29,7 +29,7 @@ def test_refactor_preserves_all_registered_http_contracts():
     assert sorted(actual, key=order) == sorted(expected, key=order)
 
 
-def test_v2_alias_preserves_domain_error_translation(monkeypatch):
+def test_v2_alias_preserves_domain_error_translation(monkeypatch, authenticated_reader):
     monkeypatch.setattr(issuer_financials, "get_securities_map", lambda: {})
     client = TestClient(api.app)
     for prefix in ("/api/v1", "/api/v2/v1"):
@@ -108,7 +108,7 @@ def test_report_queue_claim_and_expired_lease_use_real_storage(monkeypatch, tmp_
     assert report_store.due_jobs() == []
 
 
-def test_ingested_quotes_reach_market_board_and_persist_across_requests(monkeypatch, tmp_path):
+def test_ingested_quotes_reach_market_board_and_persist_across_requests(monkeypatch, tmp_path, authenticated_reader):
     """Real SQLite writes/readers behind HTTP; only the external mirror is fake."""
     monkeypatch.setenv("CATALOG_DB_PATH", str(tmp_path / "catalog.sqlite3"))
     monkeypatch.setenv("ADMIN_API_SECRET", "integration-test-secret")

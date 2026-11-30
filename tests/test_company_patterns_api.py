@@ -51,11 +51,11 @@ def client(monkeypatch):
     return make
 
 
-def test_unknown_ticker_is_404(client):
+def test_unknown_ticker_is_404(client, authenticated_reader):
     assert client().get("/api/company/NOPE/patterns").status_code == 404
 
 
-def test_liquid_security_gets_patterns_with_market_statistics(client):
+def test_liquid_security_gets_patterns_with_market_statistics(client, authenticated_reader):
     body = client().get("/api/company/TEST/patterns").json()
     assert body["ok"] and body["status"] == "AVAILABLE" and body["tier"] == "full"
     assert body["signals"], "the waves must form at least one figure"
@@ -73,7 +73,7 @@ def test_liquid_security_gets_patterns_with_market_statistics(client):
     assert all("box" in s for s in body["signals"])
 
 
-def test_sensitivity_selects_its_own_outcome_table(client):
+def test_sensitivity_selects_its_own_outcome_table(client, authenticated_reader):
     app = client()
     low = app.get("/api/company/TEST/patterns?sensitivity=low").json()
     high = app.get("/api/company/TEST/patterns?sensitivity=high").json()
@@ -81,7 +81,7 @@ def test_sensitivity_selects_its_own_outcome_table(client):
     assert app.get("/api/company/TEST/patterns?sensitivity=nonsense").json()["sensitivity"] == "medium"
 
 
-def test_thin_security_gets_no_patterns_and_says_why(client):
+def test_thin_security_gets_no_patterns_and_says_why(client, authenticated_reader):
     body = client(flat=True).get("/api/company/TEST/patterns").json()
     assert body["status"] == "INSUFFICIENT_LIQUIDITY"
     assert body["tier"] != "full"

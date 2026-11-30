@@ -1,3 +1,4 @@
+import { dataFetch as fetch } from "../../session/dataFetch.js";
 import { useEffect, useState } from "react";
 import { disclosureText, t } from "../../shared/i18n.jsx";
 import { ct } from "./copy.jsx";

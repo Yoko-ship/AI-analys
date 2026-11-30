@@ -288,7 +288,7 @@ class TestInactiveFlag:
         with TestClient(api.app) as client:
             return client.get("/api/listings/feed").json()
 
-    def test_live_trade_clears_a_blank_registry_row(self, monkeypatch) -> None:
+    def test_live_trade_clears_a_blank_registry_row(self, monkeypatch, authenticated_reader) -> None:
         """ALKB: registry knows of no trade, the exchange saw one today."""
         from datetime import datetime
 
@@ -303,7 +303,7 @@ class TestInactiveFlag:
         # The exchange's date is reported, not the registry's blank.
         assert body["listed"][0]["last_trade_date"] == today
 
-    def test_trade_stats_alone_also_clears_it(self, monkeypatch) -> None:
+    def test_trade_stats_alone_also_clears_it(self, monkeypatch, authenticated_reader) -> None:
         from datetime import datetime
 
         today = datetime.now().strftime("%Y%m%d")
@@ -315,7 +315,7 @@ class TestInactiveFlag:
         )
         assert body["inactive"] == []
 
-    def test_genuinely_quiet_line_is_still_flagged(self, monkeypatch) -> None:
+    def test_genuinely_quiet_line_is_still_flagged(self, monkeypatch, authenticated_reader) -> None:
         body = self._feed(
             monkeypatch,
             {"ORGS": {"name": "Orgres", "isin": "UZ7002", "last_trade_date": "2024-02-26"}},
@@ -323,7 +323,7 @@ class TestInactiveFlag:
         )
         assert [i["ticker"] for i in body["inactive"]] == ["ORGS"]
 
-    def test_freshest_source_wins(self, monkeypatch) -> None:
+    def test_freshest_source_wins(self, monkeypatch, authenticated_reader) -> None:
         """A stale registry date must not override a newer one from the exchange."""
         from datetime import datetime
 

@@ -1,3 +1,4 @@
+import { dataFetch as fetch } from "../../session/dataFetch.js";
 import React from "react";
 import { convertSeries, periodEnd } from "../../lib/terminalCurrency.js";
 import { CompanyFinancialsTab } from "./Financials.jsx";

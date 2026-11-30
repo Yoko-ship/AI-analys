@@ -1,3 +1,4 @@
+import { dataFetch as fetch } from "../../session/dataFetch.js";
 import {marketDisplayPrice} from '../../shared/marketModel.jsx';
 import {price,pct} from '../../lib/format.js';
 import {useState,useEffect,useRef} from 'react';

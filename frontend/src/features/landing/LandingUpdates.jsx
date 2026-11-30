@@ -1,3 +1,4 @@
+import { dataFetch as fetch } from "../../session/dataFetch.js";
 import React from 'react';
 import { addDays, tashkentToday, formatDay, eventTitle, NEWSCAL_TX } from '../news/index.js';
 import { profileMarketQuote } from '../../shared/marketModel.jsx';

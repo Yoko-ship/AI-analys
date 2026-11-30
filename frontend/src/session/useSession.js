@@ -11,6 +11,12 @@ export function useSession(language) {
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot);
 
   useEffect(() => {
+    const expired = event => session.rejectSession(event.detail);
+    window.addEventListener('uz-session-expired', expired);
+    return () => window.removeEventListener('uz-session-expired', expired);
+  }, [session]);
+
+  useEffect(() => {
     session.startLocalSession(window.location.hostname);
   }, [session]);
 

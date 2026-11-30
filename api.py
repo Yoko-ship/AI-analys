@@ -7,6 +7,7 @@ load_dotenv()
 
 from pathlib import Path
 
+from server.auth.member_routes import include_member_router, PrivateApiCacheMiddleware
 from fastapi import Depends
 from fastapi import FastAPI
 from fastapi import HTTPException
@@ -85,7 +86,7 @@ app.add_middleware(
 )
 
 
-app.include_router(issuer_analysis_v1_router)
+include_member_router(app, issuer_analysis_v1_router)
 
 
 WEB_SOURCE_DIR = (PROJECT_ROOT / "web")
@@ -105,6 +106,7 @@ ASSET_DIR = WEB_DIR / "assets" if WEB_DIR == WEB_DIST_DIR else WEB_DIR
 hardening.install(app, WEB_DIR / "index.html")
 # Failed and slow API requests go to the terminal journal (server/terminal/).
 app.add_middleware(JournalTimingMiddleware)
+app.add_middleware(PrivateApiCacheMiddleware)
 app.add_exception_handler(control_api.s.ControlError, control_api.control_error_handler)
 
 
@@ -140,7 +142,7 @@ app.include_router(analytics_api.public_router)
 app.include_router(analytics_api.admin_router, dependencies=[Depends(auth_access._admin_panel_gate)])
 
 
-app.include_router(terminal_routes.public_router)
+include_member_router(app, terminal_routes.public_router)
 app.include_router(terminal_routes.admin_router, dependencies=[Depends(auth_access._admin_panel_gate)])
 
 
@@ -161,22 +163,23 @@ async def health() -> dict[str, str]:
 
 
 @app.get("/")
-async def index() -> Response:
-    return await _spa_shell("")
+async def index(request: Request) -> Response:
+    return await _spa_shell("", authorization=request.headers.get('authorization'))
 
 
-async def _spa_shell(full_path: str, query: dict[str, str] | None = None) -> Response:
-    """The SPA shell, filled with this URL's title, meta tags and a text snapshot.
+async def _spa_shell(full_path: str, query: dict[str, str] | None = None, authorization: str | None = None) -> Response:
+    """Serve static public HTML or a snapshot for an authenticated caller.
 
-    Crawlers read the snapshot; React replaces it on its first render (see
-    server/seo/routes.py). Rendering failures retain the app shell, but tell
-    crawlers to retry rather than indexing an empty or generic document.
+    Browsers send their bearer token with API reads after the SPA loads.
+    Ordinary navigation and crawlers receive no embedded member data.
     """
     index_path = WEB_DIR / "index.html"
     if not index_path.exists():
         raise HTTPException(status_code=404, detail="Frontend is not built yet")
+    if authorization:
+        auth_access._require_user(authorization)
     try:
-        meta = await seo.page_meta(full_path, query)
+        meta = await seo.page_meta(full_path, query) if authorization else seo.public_page_meta(full_path)
         page = seo.render(seo.template(index_path), meta)
     except Exception:
         http.logger.warning("seo: serving the bare shell for /%s", full_path, exc_info=True)
@@ -233,25 +236,25 @@ def _mount_v2_alias() -> int:
 from collection_ops import routes as collection_routes
 
 app.include_router(collection_routes.router)
-app.include_router(research_routes.router)
+include_member_router(app, research_routes.router)
 app.include_router(auth_routes.router)
 app.include_router(accounts_routes.router)
-app.include_router(catalog_routes.router)
-app.include_router(comparison_routes.router)
+include_member_router(app, catalog_routes.router)
+include_member_router(app, comparison_routes.router)
 app.include_router(ingestion_routes.router)
 app.include_router(news_marketing.router)
 app.include_router(news_marketing.workspace.public)
-app.include_router(news_routes.router)
-app.include_router(market_routes.router)
-app.include_router(currency_routes.router)
-app.include_router(bonds_routes.router)
+include_member_router(app, news_routes.router)
+include_member_router(app, market_routes.router)
+include_member_router(app, currency_routes.router)
+include_member_router(app, bonds_routes.router)
 app.include_router(system_routes.router)
-app.include_router(audit_routes.router)
-app.include_router(company_routes.router)
-app.include_router(company_financial_routes.router)
-app.include_router(company_history_routes.router)
+include_member_router(app, audit_routes.router)
+include_member_router(app, company_routes.router)
+include_member_router(app, company_financial_routes.router)
+include_member_router(app, company_history_routes.router)
 app.include_router(accounts_notifications.router)
-app.include_router(data_quality_routes.router)
+include_member_router(app, data_quality_routes.router)
 app.include_router(seo.router)
 
 API_V2_ROUTES = _mount_v2_alias()
@@ -276,7 +279,7 @@ async def spa_fallback(full_path: str, request: Request) -> Response:
     public_file = _public_file(full_path)
     if public_file is not None:
         return FileResponse(public_file, headers={"Cache-Control": "public, max-age=86400"})
-    return await _spa_shell(full_path, dict(request.query_params))
+    return await _spa_shell(full_path, dict(request.query_params), request.headers.get('authorization'))
 
 
 def _public_file(full_path: str) -> Path | None:

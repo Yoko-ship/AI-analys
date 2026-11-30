@@ -63,7 +63,7 @@ def client(monkeypatch):
     return app_client
 
 
-def test_returns_the_three_blocks(client):
+def test_returns_the_three_blocks(client, authenticated_reader):
     body = client.get("/api/company/UZHM/metrics").json()
     assert body["ok"] is True
     assert set(("window", "absolute", "quality", "ma_windows")) <= set(body)
@@ -71,7 +71,7 @@ def test_returns_the_three_blocks(client):
     assert client.requested_history_months == [240]
 
 
-def test_every_metric_carries_a_status(client):
+def test_every_metric_carries_a_status(client, authenticated_reader):
     body = client.get("/api/company/UZHM/metrics").json()
     for name, metric in body["absolute"].items():
         assert "status" in metric, name
@@ -80,7 +80,7 @@ def test_every_metric_carries_a_status(client):
         assert "status" in body["window"][name], name
 
 
-def test_absolute_block_is_identical_under_every_period(client):
+def test_absolute_block_is_identical_under_every_period(client, authenticated_reader):
     """The invariant the endpoint exists to hold (ТЗ §3)."""
     first = None
     for months in (1, 3, 6, 12, 36, 60):
@@ -92,14 +92,14 @@ def test_absolute_block_is_identical_under_every_period(client):
             "/api/company/UZHM/metrics", params={"months": 12}).json()["quality"]
 
 
-def test_window_block_does_follow_the_period(client):
+def test_window_block_does_follow_the_period(client, authenticated_reader):
     short = client.get("/api/company/UZHM/metrics", params={"months": 1}).json()["window"]
     long = client.get("/api/company/UZHM/metrics", params={"months": 12}).json()["window"]
     assert short["points"] < long["points"]
     assert short["code"] == "1m" and long["code"] == "1y"
 
 
-def test_vwap_is_turnover_over_volume(client):
+def test_vwap_is_turnover_over_volume(client, authenticated_reader):
     body = client.get("/api/company/UZHM/metrics", params={"months": 12}).json()
     vwap = body["window"]["vwap"]
     mean_close = body["window"]["mean_close"]["value"]
@@ -110,14 +110,14 @@ def test_vwap_is_turnover_over_volume(client):
     assert vwap["value"] == pytest.approx(mean_close * 0.9, rel=0.02)
 
 
-def test_volatility_is_annualised_over_a_calendar_window(client):
+def test_volatility_is_annualised_over_a_calendar_window(client, authenticated_reader):
     vol = client.get("/api/company/UZHM/metrics").json()["absolute"]["volatility"]
     assert vol["window_days"] == 30
     if vol["value"] is not None:
         assert vol["annualized"] is True
 
 
-def test_unknown_ticker_is_reported_not_guessed(client, monkeypatch):
+def test_unknown_ticker_is_reported_not_guessed(client, monkeypatch, authenticated_reader):
     async def no_isin(ticker: str):
         return None
 
@@ -127,7 +127,7 @@ def test_unknown_ticker_is_reported_not_guessed(client, monkeypatch):
     assert body["error"] == "ISIN not found"
 
 
-def test_months_is_clamped(client):
+def test_months_is_clamped(client, authenticated_reader):
     assert client.get("/api/company/UZHM/metrics",
                       params={"months": 999}).json()["window"]["code"] == "5y"
     assert client.get("/api/company/UZHM/metrics",

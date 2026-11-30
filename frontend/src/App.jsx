@@ -40,7 +40,9 @@ function App() {
    loadProfile: sessionState.refreshProfile, endSession: sessionState.logout,
   };
   useEffect(() => { setTrackedUser(session.user && session.user.id); }, [session.user]);
-  const navigation = useNavigation({ language: preferences.language });
+  const destination = useNavigation({ language: preferences.language });
+  const locked = !session.user && !['main', 'auth'].includes(destination.activeView);
+  const navigation = { ...destination, returnView: locked ? destination.activeView : null, activeView: locked ? 'auth' : destination.activeView };
   const toasts = useToasts();
   const market = useMarketData({ toasts, preferences, session, navigation });
   const auth = useAuthentication({ navigation, session, toasts, preferences, market });
@@ -60,6 +62,7 @@ function App() {
           {activeView === "main" && (
             <LandingView
               language={language}
+              signedIn={Boolean(user)}
               isAdmin={Boolean(token && (user?.is_admin || user?.admin_role === 'administrator'))}
               onNavigate={setActiveView}
               onOpenCompany={openCompanyPage}

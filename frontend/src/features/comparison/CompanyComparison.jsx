@@ -1,3 +1,5 @@
+import { downloadFile } from "../../session/download.js";
+import { dataFetch as fetch } from "../../session/dataFetch.js";
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { CompanyLogo } from '../../shared/CompanyLogo.jsx';
 import {ResponsiveDisclosure} from '../../shared/ResponsiveDisclosure.jsx';
@@ -254,7 +256,7 @@ function FinancialComparison({ language = 'ru', apiFetch = fetch, user, onSignIn
         <button className="cc-button" type="button" disabled={!ready} onClick={exportCsv} aria-label={tx('export')}>
           <Icon name="download" />{tx('exportShort')}</button>
         <button className="cc-button" type="button" disabled={!ready}
-          onClick={() => window.location.assign('/api/company-comparison/export.xlsx' + apiQuery(state))}>
+          onClick={() => downloadFile('/api/company-comparison/export.xlsx' + apiQuery(state), 'uzstock-comparison.xlsx', apiFetch).catch(() => setMessage(tx('error')))}>
           <Icon name="download" />{tx('exportExcel')}</button>
         <button className="cc-button cc-button-primary" type="button" disabled={companies.length < 2 || saves.loading || saves.busy}
           onClick={() => { saves.clearError();setSaveOpen(true); }}>

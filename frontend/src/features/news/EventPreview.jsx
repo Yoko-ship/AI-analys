@@ -1,3 +1,4 @@
+import { dataFetch as fetch } from "../../session/dataFetch.js";
 import {useEffect,useState} from 'react';
 import {addDays,tashkentToday,formatDay,eventTitle} from './calendarEvents.js';
 import {NEWSCAL_TX} from './calendarCopy.js';

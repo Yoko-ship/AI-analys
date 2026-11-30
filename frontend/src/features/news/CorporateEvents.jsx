@@ -1,3 +1,4 @@
+import { dataFetch as fetch } from "../../session/dataFetch.js";
 import { CorporateEventArticle } from './CorporateEventArticle.jsx';
 import { GovernanceChanges } from './GovernanceChanges.jsx';
 import { SourceDateEvidence } from './SourceDateEvidence.jsx';

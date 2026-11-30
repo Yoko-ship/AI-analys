@@ -1,3 +1,4 @@
+import { dataFetch as fetch } from "../../session/dataFetch.js";
 import {CurrencyWorkspace} from './CurrencyWorkspace.jsx';
 import { roundedDisplayValue } from "../../lib/format.js";
 import { normalizeLanguage } from "../../shared/i18n.jsx";

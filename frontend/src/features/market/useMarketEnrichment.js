@@ -1,3 +1,4 @@
+import { dataFetch as fetch } from "../../session/dataFetch.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { requestMarketData } from "../../lib/marketStartup.js";
 import { marketDataNeeds } from "../../lib/marketDataNeeds.js";

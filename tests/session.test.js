@@ -20,6 +20,20 @@ function setup(fetcher = async () => json({}), initial = {}) {
     session: createSession({ persistentStorage, temporaryStorage, fetcher }) };
 }
 
+test('a rejected data request clears only the session that sent it', async () => {
+  const pending = deferred();
+  const { session } = setup(() => pending.promise);
+  session.acceptSession({ token: 'old', user: { id: 1 } });
+  const request = session.getSnapshot().apiFetch('/api/market/stocks');
+  session.acceptSession({ token: 'new', user: { id: 2 } });
+  pending.resolve(json({}, 401));
+  await request;
+  assert.equal(session.getSnapshot().token, 'new');
+  await session.getSnapshot().apiFetch('/api/market/stocks');
+  assert.equal(session.getSnapshot().token, '');
+  assert.equal(session.getSnapshot().user, null);
+});
+
 test("localhost bootstraps a temporary demo session without registration", async () => {
   const { session, persistentStorage, temporaryStorage } = setup(async (path, options) => {
     assert.equal(path, '/api/auth/local-session');

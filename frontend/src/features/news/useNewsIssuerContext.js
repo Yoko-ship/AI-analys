@@ -1,3 +1,4 @@
+import { dataFetch as fetch } from "../../session/dataFetch.js";
 import React from "react";
 import { useTranslationTick } from "./newsTranslation.js";
 export function useNewsIssuerContext({

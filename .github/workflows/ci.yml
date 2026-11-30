@@ -1614,12 +1614,29 @@ jobs:
           done
           echo "::error::The server's nginx did not answer /market through the tunnel."
           exit 1
+      - name: Issue a temporary member session
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.PROD_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.PROD_SSH_KNOWN_HOSTS }}
+          PROD_HOST: ${{ secrets.PROD_HOST }}
+          PROD_PORT: ${{ secrets.PROD_PORT }}
+          PROD_USER: ${{ secrets.PROD_USER }}
+        run: bash scripts/production_smoke_access.sh issue
       - name: Load the market with real assets and real data
         env:
           E2E_BASE_URL: https://uzstock.uz
           E2E_ORIGIN: 127.0.0.1:8443
           E2E_PRODUCTION_SMOKE: "1"
         run: npx playwright test e2e/production-market.spec.js --workers=1
+      - name: Remove the temporary member session
+        if: always() && env.E2E_SMOKE_TOKEN != ''
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.PROD_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.PROD_SSH_KNOWN_HOSTS }}
+          PROD_HOST: ${{ secrets.PROD_HOST }}
+          PROD_PORT: ${{ secrets.PROD_PORT }}
+          PROD_USER: ${{ secrets.PROD_USER }}
+        run: bash scripts/production_smoke_access.sh cleanup
       - uses: actions/upload-artifact@v4
         if: always()
         with:

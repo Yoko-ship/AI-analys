@@ -104,7 +104,7 @@ def test_pinned_drbk_org_map_does_not_absorb_aisk(monkeypatch) -> None:
     assert lc._org_to_tickers(_Session()) == {"26": {"DRBK"}}
 
 
-def test_drbk_registry_row_reaches_stock_board_before_mirror_updates(monkeypatch) -> None:
+def test_drbk_registry_row_reaches_stock_board_before_mirror_updates(monkeypatch, authenticated_reader) -> None:
     class _MirrorResponse:
         def raise_for_status(self) -> None:
             return None
@@ -154,7 +154,7 @@ def test_drbk_registry_row_reaches_stock_board_before_mirror_updates(monkeypatch
     assert [row["ticker"] for row in synced] == ["DRBK"]
 
 
-def test_drbk_info_combines_catalog_and_listing_metadata(monkeypatch) -> None:
+def test_drbk_info_combines_catalog_and_listing_metadata(monkeypatch, authenticated_reader) -> None:
     name = '"Davr-bank" Xususiy aksiyadorlik tijorat banki'
     monkeypatch.setattr(subject_securities_catalog, 'get_securities_map', lambda: {
         "DRBK": {

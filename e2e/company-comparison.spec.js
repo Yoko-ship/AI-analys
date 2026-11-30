@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openAccountMenu } from './language-control.js';
 
 let dataRequests;
 const COMPANIES = [
@@ -26,6 +27,7 @@ test.beforeEach(async ({ page }) => {
   dataRequests = [];
   await page.addInitScript(() => {
     localStorage.setItem('uz_stock_analyzer_language', 'en');
+    localStorage.setItem('uz_stock_analyzer_token', 'comparison-member');
     sessionStorage.setItem('uz_sponsor_seen', '1');
   });
   await page.route('**/api/**', route => {
@@ -35,7 +37,7 @@ test.beforeEach(async ({ page }) => {
     if (path==='/api/company-comparison/options') return route.fulfill({json:{ok:true,companies:COMPANIES,periods:['2026Q3','2026Q2','2025','2024','2023']}});
     if (path==='/api/company-comparison') return route.fulfill({json:responseFor(url)});
     if (path.endsWith('/export.xlsx')) return route.fulfill({body:'excel',headers:{'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Content-Disposition':'attachment; filename="uzstock-comparison.xlsx"'}});
-    return route.fulfill({ json: { ok: true, user: null, companies: [], securities: {}, stocks: [], items: [], stats: {} } });
+    return route.fulfill({ json: { ok: true, user: { id: 7, email: 'reader@example.test' }, comparisons: [], companies: [], securities: {}, stocks: [], items: [], stats: {} } });
   });
 });
 
@@ -48,6 +50,7 @@ for (const { role, language, label } of [
     await page.addInitScript(({ role, language }) => {
       localStorage.setItem('uz_stock_analyzer_language', language);
       if (role !== 'guest') localStorage.setItem('uz_stock_analyzer_token', 'homepage-session');
+      else localStorage.removeItem('uz_stock_analyzer_token');
     }, { role, language });
     await page.route('**/api/auth/me', route => route.fulfill({ json: {
       user: { id: 1, email: 'homepage@example.test', is_admin: role === 'admin' },
@@ -56,12 +59,13 @@ for (const { role, language, label } of [
     await expect(page.locator('.lv-h1')).toBeVisible();
     if (role !== 'guest') await expect(page.locator('.account-button')).toBeVisible();
     await expect(page.locator('.landing-view').getByRole('button', { name: label, exact: true })).toHaveCount(0);
-    await expect(page.locator('.lv-actions button')).toBeVisible();
+    const marketButton = page.locator('.landing-hero-secondary');
+    await expect(marketButton).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('homepage-desktop.png'), animations: 'disabled' });
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.locator('.landing-view').getByRole('button', { name: label, exact: true })).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath('homepage-mobile.png'), animations: 'disabled' });
-    await page.locator('.lv-actions button').click();
+    await marketButton.click();
     await expect(page).toHaveURL(/\/market$/);
   });
 }
@@ -84,7 +88,7 @@ test('audit: phone comparison puts figures before secondary controls',async({pag
   await page.goto('/compare');
   const figure=page.locator('.cc-value').first();
   await expect(figure).toBeVisible();
-  expect((await figure.boundingBox()).y).toBeLessThan(700);
+  await expect(figure).toBeInViewport({ ratio: 1 });
   await page.getByText('Reporting settings',{exact:true}).click();
   await page.getByLabel('Reporting period',{exact:true}).selectOption('2024');
   await expect(page.locator('.cc-preview-note')).toContainText('2024');
@@ -128,7 +132,7 @@ for (const locale of [
 test('backend failure shows retry and never falls back to sample figures', async ({ page }) => {
   const requests = [];
   page.on('request', request => { if (request.url().includes('/api/')) requests.push(new URL(request.url()).pathname); });
-  await page.route('**/api/**', route => route.abort('connectionrefused'));
+  await page.route('**/api/company-comparison**', route => route.abort('connectionrefused'));
   await page.goto('/compare');
   await expect(page.getByRole('alert')).toContainText('Could not load the comparison');
   await expect(page.getByRole('button',{name:'Export CSV',exact:true})).toBeDisabled();
@@ -173,7 +177,8 @@ test('period controls change figures and unavailable standards clear them', asyn
   await expect(page.getByLabel('Accounting standard', { exact: true })).toHaveValue('IFRS');
 });
 
-test('comparisons save in this browser and export an honestly labelled CSV', async ({ page }) => {
+test('members save comparisons and export an honestly labelled CSV', async ({ page }) => {
+  await accountSaves(page, {user: reader, entries: []});
   await page.goto('/compare');
   await page.getByRole('button', { name: 'Save comparison', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Save comparison' });
@@ -377,14 +382,14 @@ test('sign-out clears account saves even if a delayed account request completes'
   });
   await page.goto('/compare');
   await expect(page.getByTestId('company-comparison')).toContainText('Saved to your account');
-  await page.locator('.topbar').getByRole('button', {name: /Account:/}).click();
-  await page.getByRole('menuitem', {name: 'Log out', exact: true}).click();
+  await openAccountMenu(page);
+  await page.getByRole('button', {name: 'Log out', exact: true}).click();
   release();
   // Sign-out opens login; browser back must not restore private state.
   await page.goBack();
-  await page.getByText('Saved comparisons', {exact: true}).click();
+  await expect(page.locator('input[type="password"]').first()).toBeVisible();
   await expect(page.getByRole('button', {name: 'Private coverage', exact: true})).toHaveCount(0);
-  await expect(page.getByTestId('company-comparison')).toContainText('In this browser');
+  await expect(page.getByTestId('company-comparison')).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('uzstock_comparisons_v1'))).toBeNull();
 });
 
@@ -439,14 +444,18 @@ for (const theme of ['light', 'dark']) {
 }
 
 test('source links and Excel export use the selected backend context', async ({page})=>{
+  await page.addInitScript(() => localStorage.setItem('uz_stock_analyzer_token', 'export-member'));
+  await page.route('**/api/auth/me', route => route.fulfill({ json: { user: { id: 7, email: 'reader@example.test' } } }));
   await page.goto('/compare?companies=HMKB,IPKY&period=2025');
   await expect(page.getByRole('button',{name:'Export Excel',exact:true})).toBeEnabled();
   await page.getByRole('button',{name:'About the sources',exact:true}).first().click();
   await expect(page.getByRole('dialog').getByRole('link').first()).toHaveAttribute('href',/openinfo\.uz/);
   await page.keyboard.press('Escape');
+  const exportRequest = page.waitForRequest(r => r.url().includes('/export.xlsx'));
   const download=page.waitForEvent('download');
   await page.getByRole('button',{name:'Export Excel',exact:true}).click();
   expect((await download).suggestedFilename()).toBe('uzstock-comparison.xlsx');
+  expect((await exportRequest).headers().authorization).toMatch(/^Bearer /);
 });
 
 test('a late response for a previous period cannot overwrite the new selection',async({page})=>{
