@@ -226,6 +226,8 @@ def test_partial_session_is_retried_even_if_quote_stamp_is_current(monkeypatch):
 def test_nov30_last_trades_survive_disputed_counts_without_inventing_closes(monkeypatch, problem):
     samples = json.loads(Path('tests/fixtures/openinfo/last_trades_20261130.json').read_text())
     fills = [r for sample in samples for r in sample['executions']]
+    # DORI's final auction fill is visible only on its ISIN-filtered page.
+    market_fills = [r for r in fills if r['ticker'] != 'DORI' or r['trade_datetime'] < '2026-11-30T16:02']
     boards = [s['board'] for s in samples]
     if problem == 'wrong_price':
         for b in boards:
@@ -244,7 +246,8 @@ def test_nov30_last_trades_survive_disputed_counts_without_inventing_closes(monk
             return {'results': boards if params['mkt_id'] == 'STK' else [], 'has_next': False}
         if 'start_date' not in params:
             return {'results': fills[:1]}
-        selected = [r for r in fills if r['isin_code'] == params.get('isu_cd', r['isin_code'])]
+        isin = params.get('isu_cd')
+        selected = [r for r in fills if r['isin_code'] == isin] if isin else market_fills
         # Small reproduction of the archive's surplus response, using actual fills.
         return {'count': len(selected) - 1, 'page_size': 100, 'total_pages': 1,
                 'current_page': 1, 'has_next': False, 'results': selected}
@@ -255,7 +258,7 @@ def test_nov30_last_trades_survive_disputed_counts_without_inventing_closes(monk
     data = archive.fetch_latest_trade_stats(session=object(), session_day='2026-11-30')
     assert data['stats'] == {} and data['intraday'] == [] and not data.get('quotes')
     found = {r['isin']: r['price'] for r in data.get('last_trades', [])}
-    assert found == ({} if problem else {BECMP: 35200, 'UZ7058980010': 6.60})
+    assert found == ({} if problem else {BECMP: 35200, 'UZ7058980010': 6.60, 'UZ7054590003': 4070.01})
     if problem:
         return
     assert data['partial']

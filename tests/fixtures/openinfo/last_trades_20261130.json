@@ -68,5 +68,40 @@
         "trade_datetime": "2026-11-30T10:12:31.028000"
       }
     ]
+  },
+  {
+    "board": {
+      "ticker": "DORI",
+      "isin_code": "UZ7054590003",
+      "market_id": "STK",
+      "board_id": "G1",
+      "trade_price": 4070.01,
+      "trade_datetime": "2026-11-30T16:02:00.500000",
+      "trade_volume": 5266920.63,
+      "trade_quantity": 1282,
+      "change": -41.99
+    },
+    "executions": [
+      {
+        "ticker": "DORI",
+        "isin_code": "UZ7054590003",
+        "market_id": "STK",
+        "board_id": "G1",
+        "trade_price": 4070.01,
+        "trade_quantity": 6.0,
+        "trading_value": 24420.06,
+        "trade_datetime": "2026-11-30T16:02:00.500000"
+      },
+      {
+        "ticker": "DORI",
+        "isin_code": "UZ7054590003",
+        "market_id": "STK",
+        "board_id": "G1",
+        "trade_price": 4100.0,
+        "trade_quantity": 13.0,
+        "trading_value": 53300.0,
+        "trade_datetime": "2026-11-30T15:28:44.305000"
+      }
+    ]
   }
 ]

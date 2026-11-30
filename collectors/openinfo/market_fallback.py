@@ -181,7 +181,7 @@ def _read_executions(client: Any, iso_day: str, *, still_newest: bool,
     return trades
 
 
-def _verified_securities(client, trades, iso_day):
+def _verified_securities(grouped, iso_day, read_security):
     """Localize a bad aggregate count using stable, complete ISIN-filtered reads.
 
     21.10.2026: 9,810 rows for count 9,802. Only BECMP's filtered read
@@ -192,13 +192,10 @@ def _verified_securities(client, trades, iso_day):
         return tuple(row.get(k) for k in ('issue_code', 'trade_datetime', 'market_id',
                      'board_id', 'trade_price', 'trade_quantity', 'trading_value'))
 
-    grouped = defaultdict(list)
-    for row in trades:
-        grouped[row['issue_code']].append(row)
     verified, withheld = [], []
     for isin, rows in sorted(grouped.items()):
         try:
-            checked = _read_executions(client, iso_day, still_newest=False, isin=isin)
+            checked = read_security(isin)
             if Counter(map(identity, checked)) != Counter(map(identity, rows)):
                 raise ValueError('filtered execution set changed')
         except Exception as error:
@@ -276,14 +273,14 @@ def _confirmed_last_trade(boards, executions):
         return None
 
 
-def _verify_provisional_turnover(client, iso_day, grouped, validation, max_pages, session_boards):
+def _verify_provisional_turnover(iso_day, grouped, validation, session_boards, read_security):
     """Check shares and money, since tied auction fills can shift between pages."""
     withheld = {item["isin"] for item in validation["withheld"]}
     for isin, boards in session_boards.items():
         if isin in withheld or _matches_board_turnover(grouped.get(isin, []), boards):
             continue
         try:
-            checked = _read_executions(client, iso_day, still_newest=False, max_pages=max_pages, isin=isin)
+            checked = read_security(isin)
             if not _matches_board_turnover(checked, boards):
                 raise ValueError("filtered executions disagree with the screener")
         except Exception as error:
@@ -379,10 +376,24 @@ def fetch_latest_trade_stats(*, min_day: str | None = None, session: Any = None,
                                              for isin in traded)
         validation = {'trade_date': day, 'partial': False, 'withheld': []}
         observed = grouped.copy()
+        filtered_fills = {}
+
+        def read_security(isin):
+            # The ISIN pages may include a closing fill omitted at a market-wide
+            # page boundary. Preserve the fills for the price/time check even
+            # when their count or turnover makes the session totals unusable.
+            try:
+                fills = _read_executions(client, iso_day, still_newest=False, max_pages=max_pages, isin=isin)
+            except SurplusRows as extra:
+                filtered_fills[isin] = extra.trades
+                raise
+            filtered_fills[isin] = fills
+            return fills
+
         if surplus and conclusions_out:
             if not _session_finished(iso_day):
                 raise ValueError(f"session {iso_day} is still trading")
-            trades, withheld = _verified_securities(client, trades, iso_day)
+            trades, withheld = _verified_securities(grouped, iso_day, read_security)
             validation.update(partial=bool(withheld), withheld=withheld)
             grouped = defaultdict(list)
             for trade in trades:
@@ -401,11 +412,12 @@ def fetch_latest_trade_stats(*, min_day: str | None = None, session: Any = None,
             if not _session_finished(iso_day):
                 raise ValueError(f"session {iso_day} is still trading and has no conclusions")
             boards = _session_boards(client, iso_day)
-            _verify_provisional_turnover(client, iso_day, grouped, validation, max_pages, boards)
+            _verify_provisional_turnover(iso_day, grouped, validation, boards, read_security)
             last_trades = []
             for item in validation["withheld"]:
                 isin = item["isin"]
-                trade = _confirmed_last_trade(boards.get(isin, {}), observed.get(isin, []))
+                candidates = observed.get(isin, []) + filtered_fills.get(isin, [])
+                trade = _confirmed_last_trade(boards.get(isin, {}), candidates)
                 if trade:
                     last_trades.append(trade)
             if not grouped and not last_trades:
