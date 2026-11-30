@@ -162,16 +162,25 @@ def test_uztl_complete_filtered_session_replaces_incomplete_market_rows(monkeypa
     monkeypatch.setattr(archive, '_read_executions', executions)
     monkeypatch.setattr(archive, '_latest_day', lambda client: evidence['session'])
     monkeypatch.setattr(archive, '_session_finished', lambda day: True)
-    monkeypatch.setattr(archive, '_session_boards', lambda *args: {})
+    monkeypatch.setattr(archive, '_session_boards', lambda *args: {
+        evidence['isin']: {(b['market_id'], b['board_id']): b for b in evidence['boards']}})
     monkeypatch.setattr(archive, 'fetch_quotes', lambda *a, **kw: [{
         'isin': evidence['isin'], 'ticker': 'UZTL', 'trade_date': '20261127',
         'close_price': evidence['stock']['close_price']}])
     data = archive.fetch_latest_trade_stats(session=object(), session_day=evidence['session'])
     assert data['complete'] and data['provisional'] and not data['partial']
     assert data['validation']['withheld'] == []
+    assert data['validation']['disputed'] == [{'isin': evidence['isin'], 'ticker': 'UZTL'}]
     assert data['stats'][evidence['isin']]['total_value'] == row['total_value']
     assert sum(bar['quantity'] for bar in data['intraday']) == row['total_qty']
     assert data['quotes'][0]['close_price'] == evidence['stock']['last_price']
+
+    from server.market.routes import _validated_trade_stats
+    published = _validated_trade_stats(data['stats'], data['validation'])
+    assert published[evidence['isin']]['provisional'] is True
+    assert 'provisional' not in data['stats'][evidence['isin']]
+    older = {evidence['isin']: {**row, 'trade_date': '20261127'}}
+    assert 'provisional' not in _validated_trade_stats(older, data['validation'])[evidence['isin']]
 
 
 @pytest.mark.parametrize('problem', ['timeout', 'wrong_security', 'short'])

@@ -265,15 +265,13 @@ def _confirmed_last_trade(boards, executions):
 
 
 def _verify_provisional_turnover(iso_day, grouped, validation, session_boards, read_security):
-    """Check shares and money, since tied auction fills can shift between pages."""
+    """Use complete filtered reads and flag disagreements with screener totals."""
     withheld = {item["isin"] for item in validation["withheld"]}
     for isin, boards in session_boards.items():
         if isin in withheld or _matches_board_turnover(grouped.get(isin, []), boards):
             continue
         try:
             checked = read_security(isin)
-            if not _matches_board_turnover(checked, boards):
-                raise ValueError("filtered executions disagree with the screener")
         except Exception as error:
             grouped.pop(isin, None)
             validation["partial"] = True
@@ -281,6 +279,11 @@ def _verify_provisional_turnover(iso_day, grouped, validation, session_boards, r
             log.warning("OpenInfo %s %s provisional turnover withheld: %s", iso_day, isin, type(error).__name__)
         else:
             grouped[isin] = checked
+            if not _matches_board_turnover(checked, boards):
+                validation.setdefault('disputed', []).append({
+                    'isin': isin, 'ticker': next(iter(boards.values()))['ticker']})
+                log.warning('OpenInfo %s %s: publishing provisional executions; screener totals differ',
+                            iso_day, isin)
 
 
 # The most securities whose official conclusion may stand in for executions

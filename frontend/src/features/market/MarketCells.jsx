@@ -207,11 +207,17 @@ export function createMarketCells({
     const v = String(d || "");
     return v.length === 8 ? `${v.slice(6)}.${v.slice(4, 6)}.${v.slice(0, 4)}` : v;
   };
+  const provisionalTitle = lang === 'en'
+    ? 'Provisional statistics from the complete trade feed. Totals differ from the exchange screener.'
+    : lang === 'uz'
+      ? 'To‘liq bitimlar lentasidan dastlabki statistika. Jami birja skrineri bilan farq qiladi.'
+      : 'Предварительная статистика из полной ленты сделок. Итоги расходятся со скринером биржи.';
   const periodHint = (row, {
     extremes = false,
     detail = false
   } = {}) => {
-    if (!windowed || !row?.periodSessions) return undefined;
+    if (!windowed) return row.ts?.provisional ? provisionalTitle : undefined;
+    if (!row?.periodSessions) return undefined;
     const label = changePeriodLabel(changePeriod, lang, "short");
     const sessions = `${formatRatio(row.periodSessions, 0, lang)} ${sessionCountLabel(row.periodSessions, lang)}`;
     const span = row.periodFrom ? `${lang === "en" ? "from" : lang === "uz" ? "dan" : "с"} ${prettyDay(row.periodFrom)}${row.periodTo ? ` ${lang === "en" ? "to" : lang === "uz" ? "gacha" : "по"} ${prettyDay(row.periodTo)}` : ""}` : "";
@@ -277,6 +283,9 @@ export function createMarketCells({
         {row.stockTradeCount !== null && <span title={periodHint(row, {
         detail: true
       })}>{formatRatio(row.stockTradeCount, 0, lang)} {tradeCountLabel(row.stockTradeCount, lang)}</span>}
+        {!windowed && row.ts?.provisional && <span className="cell-status" title={provisionalTitle}>
+          {lang === 'en' ? 'provisional' : lang === 'uz' ? 'dastlabki' : 'предварительно'}
+        </span>}
       </td>,
     volQty: row => <td className="num" title={periodHint(row)}>{row.stockQuantity !== null ? formatRatio(row.stockQuantity, 0, lang) : "—"}</td>,
     avgShare: row => {

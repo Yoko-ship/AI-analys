@@ -727,5 +727,9 @@ def test_provisional_iptb_uses_verified_board_turnover_before_daily_conclusions(
         assert data["stats"][isin]["total_value"] == data["quotes"][0]["turnover"] == 1795818388.37
         assert data["stats"][isin]["total_qty"] == 258969426
         assert data["intraday"][0]["quantity"] == 258969426
+        assert not data['validation'].get('disputed')
     else:
-        assert not data["complete"] and isin not in data["stats"] and not data["intraday"]
+        assert data['complete'] and data['provisional']
+        assert data['stats'][isin]['total_value'] == 60734948.75
+        assert data['validation']['disputed'] == [{'isin': isin, 'ticker': 'IPTB'}]
+        assert data['validation']['withheld'] == []

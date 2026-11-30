@@ -70,12 +70,14 @@ async def _market_validation(facts=None):
 
 
 def _validated_trade_stats(stats, validation):
-    """Do not let an earlier provisional row override an official daily quote."""
-    if not validation or not validation.get("partial"):
+    """Hide incomplete reads and label complete reads with disputed totals."""
+    if not validation:
         return stats
-    withheld = {r["isin"] for r in validation.get("withheld", [])}
+    withheld = {r["isin"] for r in validation.get("withheld", [])} if validation.get('partial') else set()
+    disputed = {r['isin'] for r in validation.get('disputed', [])}
     day = validation.get("trade_date")
-    return {isin: row for isin, row in stats.items()
+    return {isin: {**row, 'provisional': True} if isin in disputed and row.get('trade_date') == day else row
+            for isin, row in stats.items()
             if isin not in withheld or row.get("trade_date") != day}
 
 
