@@ -7,7 +7,7 @@ export const row = (ticker, price, prev, volume) => ({
 });
 export const stocks = [row("AGBA", 1000, 900, 1e6), row("KVTS", 3000, 3100, 3e6)];
 
-export async function openBoard(page, cols, validation = null, refreshedAt = null, boardStocks = stocks, {admin = false} = {}) {
+export async function openBoard(page, cols, validation = null, refreshedAt = null, boardStocks = stocks, {admin = false, tradeStats = {}} = {}) {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.addInitScript(({saved, admin}) => {
@@ -24,7 +24,7 @@ export async function openBoard(page, cols, validation = null, refreshedAt = nul
     if (url.pathname === "/api/companies") return json({ companies: boardStocks.map((r) => ({ ticker: r.ticker, company_name: r.name, sector: r.industry })) });
     if (url.pathname === "/api/securities") return json({ ok: true, securities: Object.fromEntries(boardStocks.map((r) => [r.ticker, { ...r, security_type: "stock" }])) });
     if (url.pathname === "/api/market/stocks") return json({ stocks: boardStocks, updated_at: "2026-11-05T05:00:00Z" });
-    if (url.pathname === "/api/market/trade-stats") return json({ ok: true, stats: {}, validation,
+    if (url.pathname === "/api/market/trade-stats") return json({ ok: true, stats: tradeStats, validation,
       refreshed_at: "2026-11-05T04:30:00Z", quotes_refreshed_at: refreshedAt });
     if (url.pathname === "/api/market/financials") return json({ ok: true, financials: {} });
     if (url.pathname === "/api/market/multiples") return json({ ok: true, items: [] });

@@ -135,7 +135,46 @@ def test_real_becmp_surplus_does_not_freeze_verified_iptb_and_kasu(real_source):
     assert data['trade_date'] == '20261021'
 
 
-@pytest.mark.parametrize('problem', ['timeout', 'wrong_security', 'short', 'changed'])
+def test_uztl_complete_filtered_session_replaces_incomplete_market_rows(monkeypatch):
+    evidence = json.loads(gzip.decompress(Path(
+        'tests/fixtures/openinfo/market_20261130_uztl.json.gz').read_bytes()))
+    pages = {r['params']['page']: r['response'] for r in evidence['requests']}
+    monkeypatch.setattr(archive, '_json_get',
+                        lambda client, path, params: deepcopy(pages[params['page']]))
+    verified, withheld = archive._verified_securities(
+        {evidence['isin']: evidence['raw']}, evidence['session'],
+        lambda isin: archive._read_executions(object(), evidence['session'], still_newest=False, isin=isin))
+    assert withheld == []
+    row = archive.ts._aggregate(evidence['isin'], verified, '20261130')
+    assert len(evidence['raw']) == 236
+    assert row['trade_count'] == 239
+    assert row['total_qty'] == 4240
+    assert row['total_value'] == 90961777.86
+    assert row['largest_value'] == 10970610
+
+    read = archive._read_executions
+
+    def executions(client, day, **kwargs):
+        if not kwargs.get('isin'):
+            raise archive.SurplusRows(evidence['raw'], 1)
+        return read(client, day, **kwargs)
+
+    monkeypatch.setattr(archive, '_read_executions', executions)
+    monkeypatch.setattr(archive, '_latest_day', lambda client: evidence['session'])
+    monkeypatch.setattr(archive, '_session_finished', lambda day: True)
+    monkeypatch.setattr(archive, '_session_boards', lambda *args: {})
+    monkeypatch.setattr(archive, 'fetch_quotes', lambda *a, **kw: [{
+        'isin': evidence['isin'], 'ticker': 'UZTL', 'trade_date': '20261127',
+        'close_price': evidence['stock']['close_price']}])
+    data = archive.fetch_latest_trade_stats(session=object(), session_day=evidence['session'])
+    assert data['complete'] and data['provisional'] and not data['partial']
+    assert data['validation']['withheld'] == []
+    assert data['stats'][evidence['isin']]['total_value'] == row['total_value']
+    assert sum(bar['quantity'] for bar in data['intraday']) == row['total_qty']
+    assert data['quotes'][0]['close_price'] == evidence['stock']['last_price']
+
+
+@pytest.mark.parametrize('problem', ['timeout', 'wrong_security', 'short'])
 def test_one_unverifiable_security_does_not_block_other_verified_rows(real_source, problem):
     if problem == 'timeout':
         real_source['broken'] = IPTB
@@ -146,8 +185,6 @@ def test_one_unverifiable_security_does_not_block_other_verified_rows(real_sourc
                     p['results'][0]['isin_code'] = KASU
                 elif problem == 'short':
                     p['results'].pop()
-                else:
-                    p['results'][0]['trade_price'] += 1
             return p
         real_source['mutate'] = mutate
     data = archive.fetch_latest_trade_stats(session=object())

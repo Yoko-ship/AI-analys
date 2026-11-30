@@ -1,7 +1,7 @@
 """Validated UZSE market data from OpenInfo when the exchange is unreachable."""
 from __future__ import annotations
 
-from collections import Counter, defaultdict
+from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 import logging
 import math
@@ -182,26 +182,17 @@ def _read_executions(client: Any, iso_day: str, *, still_newest: bool,
 
 
 def _verified_securities(grouped, iso_day, read_security):
-    """Localize a bad aggregate count using stable, complete ISIN-filtered reads.
-
-    21.10.2026: 9,810 rows for count 9,802. Only BECMP's filtered read
-    disagreed (16 vs 8); the other 79 agreed. Keep real identical trades:
-    compare multisets, never deduplicate or guess which eight rows to remove.
-    """
-    def identity(row):
-        return tuple(row.get(k) for k in ('issue_code', 'trade_datetime', 'market_id',
-                     'board_id', 'trade_price', 'trade_quantity', 'trading_value'))
-
+    """Replace suspect market-wide rows with complete per-security reads."""
     verified, withheld = [], []
     for isin, rows in sorted(grouped.items()):
         try:
             checked = read_security(isin)
-            if Counter(map(identity, checked)) != Counter(map(identity, rows)):
-                raise ValueError('filtered execution set changed')
         except Exception as error:
             log.warning('OpenInfo %s %s withheld: %s', iso_day, isin, type(error).__name__)
             withheld.append({'isin': isin, 'ticker': rows[0].get('ticker') or isin})
         else:
+            # The market-wide read may skip or repeat trades at page boundaries.
+            # The complete filtered read supplies this security's whole session.
             verified.extend(checked)
     return verified, withheld
 
