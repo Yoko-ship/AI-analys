@@ -84,6 +84,21 @@ def _matches(item, link):
                 and item.get('tracking') == {'token': link['id'], 'destination': link['destination'], 'dataset': link['dataset'], 'basis': link['basis']})
 
 
+def telegram_news_headline(token, path):
+    """A crawler can arrive during sendMessage, before the receipt is saved."""
+    with s.connection() as c:
+        link = s.get(c, 'publication_link', token, required=False)
+        if not link or link['channel'] != 'telegram' or urlsplit(link['destination']).path != path:
+            return None
+        item = s.get(c, 'candidate', link['candidate_id'], required=False)
+        if not item or item['rubric'] != 'news' or not _matches(item, link):
+            return None
+        job = s.get(c, 'delivery', item['id'], required=False)
+        if job and job.get('provider_requested_at') and job['status'] in {'sending', 'unknown', 'published'}:
+            return item['title']
+    return None
+
+
 def check(c, item):
     failures = _generated_destination(c, item)
     if not item.get('track_visits'):

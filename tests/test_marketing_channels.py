@@ -171,6 +171,70 @@ def test_automatic_news_uses_uzstock_source_and_large_preview_above_text(monkeyp
         assert store.get(c, 'evidence', original['id'])['url'] == original['url']
 
 
+def test_telegram_can_fetch_article_share_image_during_send_and_after_publication(monkeypatch, tmp_path):
+    from bs4 import BeautifulSoup
+    from fastapi.testclient import TestClient
+    import api
+    import news_store
+
+    connected(monkeypatch, account_changes={'automatic_news': True})
+    evidence()
+    title = 'Узбекистан и Япония обсудили экспорт замороженных овощей'
+    item = candidate(title=title, body=title, claims=[], destination_url='https://uzstock.uz/news/10738', track_visits=True)
+    article_image = ('https://www.uzdaily.uz/media/filer_public/b1/47/b1476736-6dfb-4ee2-8dd6-4ab3dca81c9d/'
+                     'uzbekistanjapanfrozenfruitsveg_20261130105033.webp')
+    story = {'image_url': article_image, 'detail_ru': 'Private article body'}
+    lookups = []
+
+    def get_story(news_id):
+        lookups.append(news_id)
+        return story
+
+    monkeypatch.setattr(news_store, 'get_news_item', get_story)
+    (tmp_path / 'index.html').write_text('<html><head><title>UZStock</title></head><body><div id="root"></div></body></html>')
+    monkeypatch.setattr(api, 'WEB_DIR', tmp_path)
+    client = TestClient(api.app)
+    shared_url = item['tracking']['destination']
+
+    def fetch(url):
+        response = client.get(url, headers={'User-Agent': 'TelegramBot (like TwitterBot)'})
+        assert response.status_code == 200
+        assert story['detail_ru'] not in response.text
+        return BeautifulSoup(response.text, 'html.parser')
+
+    assert content.check_candidate(item['id'], NOW)['status'] == 'ready'
+    delivery.schedule(item['id'], NOW)
+    assert not fetch(shared_url).select_one('meta[property="og:image"]')
+
+    from marketing.telegram_transport import Telegram
+    request = Telegram._request
+    previews = []
+    def telegram_request(self, method, data=None, *args, **kwargs):
+        if method == 'sendMessage':
+            url = json.loads(data['link_preview_options'])['url']
+            previews.append(fetch(url))
+        return request(self, method, data, *args, **kwargs)
+
+    monkeypatch.setattr(Telegram, '_request', telegram_request)
+    assert worker.tick(now=NOW)['delivery_work']
+    card, = previews
+    assert card.select_one('meta[property="og:title"]')['content'] == title
+    assert card.select_one('meta[property="og:image"]')['content'] == article_image
+    with store.connection() as c:
+        assert store.get(c, 'delivery', item['id'])['status'] == 'published'
+    for url in (shared_url.replace('/10738', '/10739'), item['destination_url']):
+        assert not fetch(url).select_one('meta[property="og:image"]')
+    assert lookups == [10738]
+    card = fetch(shared_url)
+    assert card.select_one('meta[property="og:image"]')['content'] == article_image
+    assert card.select_one('meta[name="twitter:card"]')['content'] == 'summary_large_image'
+    assert 'Войдите в аккаунт' in card.body.get_text()
+    story['image_url'] = None
+    assert fetch(shared_url).select_one('meta[property="og:image"]')['content'].endswith('/news-share.jpg')
+    monkeypatch.setattr(news_store, 'get_news_item', lambda _: None)
+    assert fetch(shared_url).select_one('meta[property="og:title"]')['content'] == title
+
+
 def test_rotating_a_token_invalidates_the_probe_without_consuming_a_send(monkeypatch):
     from marketing import channels
     peer, saved = connected(monkeypatch)

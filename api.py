@@ -179,7 +179,7 @@ async def _spa_shell(full_path: str, query: dict[str, str] | None = None, author
     if authorization:
         auth_access._require_user(authorization)
     try:
-        meta = await seo.page_meta(full_path, query) if authorization else seo.public_page_meta(full_path)
+        meta = await (seo.page_meta(full_path, query) if authorization else seo.public_page_meta(full_path, query))
         page = seo.render(seo.template(index_path), meta)
     except Exception:
         http.logger.warning("seo: serving the bare shell for /%s", full_path, exc_info=True)

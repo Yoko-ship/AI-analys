@@ -966,15 +966,43 @@ async def _home_page(lang: str) -> PageMeta:
     return meta
 
 
-def public_page_meta(full_path: str) -> PageMeta:
-    """Anonymous HTML contains presentation copy only, never data snapshots."""
+def _telegram_news_preview(token: str, path: str, news_id: int):
+    from marketing.publication_links import telegram_news_headline
+    import news_store
+
+    title = telegram_news_headline(token, path)
+    if not title:
+        return None
+    try:
+        story = news_store.get_news_item(news_id) or {}
+        image = _web_url(story.get('image_url'))
+    except Exception:
+        http.logger.warning('seo: news image unavailable for %s', news_id, exc_info=True)
+        image = None
+    return title, image or f'{SITE_URL}/news-share.jpg'
+
+
+async def public_page_meta(full_path: str, query: dict[str, str] | None = None) -> PageMeta:
+    """Keep the sign-in shell, with share metadata for dispatched news links."""
     lang, path = split_language('/' + (full_path or '').strip('/'))
     if path == '/':
         return _with_body(_static_page('/', lang))
     if (path in _STATIC_PAGES or path in _ALIASES or path == '/compare'
             or path.startswith((*_PRIVATE_PREFIXES, *_ENTITY_PREFIXES))):
         title = 'Войдите в аккаунт' if lang == 'ru' else 'Hisobingizga kiring'
-        return _with_body(PageMeta(title=f'{title} | {SITE_NAME}', noindex=True, lang=lang))
+        meta = _with_body(PageMeta(title=f'{title} | {SITE_NAME}', noindex=True, lang=lang))
+        token = (query or {}).get('uz_pub', '')
+        if re.fullmatch(r'[A-Za-z0-9_-]{32}', token) and (article := re.fullmatch(r'/news/([0-9]{1,18})', path)):
+            try:
+                preview = await asyncio.to_thread(_telegram_news_preview, token, '/' + full_path.strip('/'), int(article[1]))
+            except Exception:
+                http.logger.warning('seo: Telegram news preview unavailable for %s', path, exc_info=True)
+                preview = None
+            if preview:
+                meta.title, meta.image = preview
+                meta.og_type = 'article'
+                meta.description = _TX[lang]['news'] + ' · ' + SITE_NAME
+        return meta
     return _not_found(lang)
 
 
