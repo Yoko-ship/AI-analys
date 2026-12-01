@@ -4,11 +4,12 @@ import { BrandIcon } from '../../shared/BrandIcon.jsx';
 import { t } from '../../shared/i18n.jsx';
 import { mt } from '../../shared/marketCopy.jsx';
 import { localizedPath } from '../../lib/languagePath.js';
+import { GuestWelcome } from './GuestWelcome.jsx';
 import { LandingHero } from './LandingHero.jsx';
 import { LANDING_COPY } from './landingCopy.js';
 import { GuestAvatar, accountLabels } from '../../app/AccountMenu.jsx';
 
-export function StaticLanding({ language }) {
+export function StaticLanding({ language, hasSession }) {
   const settings = accountLabels[language];
   const copy = {
     ru: { feedback: 'Обратная связь', signIn: 'Войти', menu: 'Меню' },
@@ -35,7 +36,7 @@ export function StaticLanding({ language }) {
         </a>
         <nav className="topbar-nav">{links}</nav>
         <div className="topbar-actions">
-          <a className="account-signin" href={localizedPath('/auth', language)}>{copy.signIn}</a>
+          <a className="account-signin" href={localizedPath('/login', language)}>{copy.signIn}</a>
           <details className="account-wrap account-static">
             <summary className="account-button account-avatar account-avatar-guest" aria-label={settings.account}><GuestAvatar /></summary>
             <div className="account-menu account-preferences">
@@ -55,7 +56,7 @@ export function StaticLanding({ language }) {
         </div>
       </header>
       <main className="content"><div className="landing-view"><div className="landing-container">
-        <LandingHero copy={LANDING_COPY[language]} lang={language} staticPage />
+        {hasSession ? <LandingHero copy={LANDING_COPY[language]} lang={language} staticPage /> : <GuestWelcome language={language} />}
       </div>
       </div></main>
     </div>

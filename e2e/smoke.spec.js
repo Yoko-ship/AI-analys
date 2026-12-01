@@ -292,7 +292,7 @@ test("boots to the landing view without uncaught errors", async ({ page }) => {
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/");
   await expect(page.locator("header.topbar")).toBeVisible();
-  await expect(page.getByRole("heading", { name: /Большая картина\.\s*За каждой\s*компанией\./, level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Фондовый рынок Узбекистана", level: 1 })).toBeVisible();
   await expect(page.locator(".topbar-nav-btn").first()).toBeVisible();
   expect(errors, errors.join("\n")).toHaveLength(0);
 });
@@ -383,7 +383,7 @@ test("module routing preserves hidden workspace redirects and the bonds alias", 
   for (const path of ["/analysis"]) {
     await page.goto(path);
     await expect(page).toHaveURL(/\/$/);
-    await expect(page.getByRole("heading", { name: /Большая картина\.\s*За каждой\s*компанией\./, level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Фондовый рынок Узбекистана", level: 1 })).toBeVisible();
   }
   await page.goto("/bonds");
   await expect(page).toHaveURL(/\/market$/);
@@ -462,7 +462,7 @@ test("language switch re-renders the hero copy", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator(".lv-h1")).toContainText(/\S/);
   await selectLanguage(page, 'en');
-  await expect(page.locator(".lv-h1")).toHaveText(/The bigger picture\.\s*Behind every company\./);
+  await expect(page.locator(".lv-h1")).toHaveText("Uzbekistan stock market");
 });
 
 test("calendar meeting headlines follow the selected interface language", async ({ page }) => {

@@ -34,13 +34,15 @@ export function useAuthentication({ navigation: navigationModule, session: sessi
 
   useEffect(() => {
     if (activeView !== "auth") return undefined;
+    const register = !navigationModule.returnView && new URLSearchParams(window.location.search).get("tab") === "register";
+    setAuthTab(register ? "register" : "login");
     let alive = true;
     fetch("/api/auth/options")
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => { if (alive && data) setEmailCodesEnabled(Boolean(data.email_codes)); })
       .catch(() => {});
     return () => { alive = false; };
-  }, [activeView]);
+  }, [activeView, navigationModule.returnView]);
 
   useEffect(() => {
     if (!authFlow || resendAt <= Date.now()) return undefined;

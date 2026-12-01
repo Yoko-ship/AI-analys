@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { normalizeLanguage } from '../../shared/i18n.jsx';
 import { LANDING_COPY } from './landingCopy.js';
+import { GuestWelcome } from './GuestWelcome.jsx';
 import { LandingHero } from './LandingHero.jsx';
 import { LandingSectors } from './LandingSectors.jsx';
 import { LandingMarket } from './LandingMarket.jsx';
@@ -8,7 +9,7 @@ import { LandingNews } from './LandingNews.jsx';
 import { LandingCompanyGuide } from './LandingCompanyGuide.jsx';
 import { CompanyPreviewProvider } from '../market/index.js';
 
-export function LandingView({ language, onNavigate, onOpenCompany, market, onOpenNews, onCalendar, isAdmin = false, signedIn = false }) {
+export function LandingView({ language, onNavigate, onOpenCompany, market, onOpenNews, onCalendar, isAdmin = false, signedIn = false, hasSession = false }) {
   const lang = normalizeLanguage(language);
   const copy = LANDING_COPY[lang];
   const [sector, setSector] = useState('');
@@ -18,7 +19,7 @@ export function LandingView({ language, onNavigate, onOpenCompany, market, onOpe
   };
   return <CompanyPreviewProvider enabled={isAdmin} lang={lang} changePeriod="1d" onOpenCompany={onOpenCompany}><div className="landing-view" id="landing-top">
     <div className="landing-container">
-      <LandingHero copy={copy} onNavigate={onNavigate} />
+      {hasSession ? <LandingHero copy={copy} onNavigate={onNavigate} /> : <GuestWelcome language={lang} />}
       <nav className="landing-steps" aria-label={copy.explore}>
         {copy.steps.map(([title, description], index) => {
           const content = <><span className="landing-step-number">0{index + 1}</span><h2>{title}</h2><p>{description}</p></>;

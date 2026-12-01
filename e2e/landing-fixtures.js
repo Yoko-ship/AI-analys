@@ -33,3 +33,8 @@ export async function setupLanding(page, { theme = 'dark', language = 'ru', widt
     return route.fulfill({ json: { ok: true, ...payload } });
   });
 }
+
+export async function setupLandingMember(page) {
+  await page.addInitScript(() => sessionStorage.setItem('uz_stock_analyzer_token', 'landing-reader'));
+  await page.route('**/api/auth/me', route => route.fulfill({ json: { user: { id: 7, email: 'reader@example.test' } } }));
+}

@@ -12,6 +12,53 @@ for (const [language, notice] of [
   });
 }
 
+for (const sample of [
+  { path: '/', width: 1360, title: 'UZStock в тестовом режиме: нам важно ваше мнение', greeting: 'Здравствуйте!', signature: 'Команда UZStock', register: 'Зарегистрироваться', signIn: 'войдите в него', feedback: 'Расскажите нам', theme: 'light' },
+  { path: '/uz', width: 390, title: 'UZStock sinov rejimida: fikringiz biz uçun muhim', greeting: 'Assalomu alaykum!', signature: 'UZStock jamoasi', register: 'Röyxatdan ötiş', signIn: 'odatdagidek kiring', feedback: 'Fikringizni bizga yozing', theme: 'dark' },
+]) {
+  test(`guest welcome on ${sample.path} at ${sample.width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width: sample.width, height: 900 });
+    await page.addInitScript(theme => localStorage.setItem('uz_stock_analyzer_theme', theme), sample.theme);
+    await page.route('**/api/**', route => route.fulfill({ json: { ok: true } }));
+    await page.goto(sample.path);
+    const welcome = page.getByRole('article', { name: sample.title });
+    await expect(welcome.getByRole('heading', { name: sample.title })).toBeInViewport();
+    await expect(welcome.getByText(sample.greeting, { exact: true })).toBeVisible();
+    await expect(welcome.getByText(sample.signature, { exact: true })).toBeVisible();
+    const chart = page.locator('.welcome-market-preview');
+    const panel = await welcome.boundingBox();
+    expect(panel.x + panel.width).toBeLessThanOrEqual(sample.width);
+    if (sample.width > 760) {
+      const preview = await chart.boundingBox();
+      expect(preview.x + preview.width).toBeLessThan(panel.x);
+      expect(Math.abs(preview.y - panel.y)).toBeLessThan(1);
+    } else {
+      await expect(chart).toBeHidden();
+    }
+    await page.screenshot({ path: info.outputPath('welcome.png') });
+    const prefix = sample.path === '/uz' ? '/uz' : '';
+    await welcome.getByRole('link', { name: new RegExp(sample.feedback) }).click();
+    await expect(page).toHaveURL(new RegExp(prefix + '/feedback$'));
+    await expect(page.locator('input[type=password]').first()).toBeVisible();
+    await page.goBack();
+    await welcome.getByRole('link', { name: sample.register, exact: true }).click();
+    await expect(page.locator('input[autocomplete="new-password"]').first()).toBeVisible();
+    await page.goBack();
+    await welcome.getByRole('link', { name: sample.signIn, exact: true }).click();
+    await expect(page.locator('input[autocomplete="current-password"]')).toBeVisible();
+  });
+}
+
+test('leaving welcome registration restores the regular header sign-in action', async ({ page }) => {
+  await page.route('**/api/**', route => route.fulfill({ json: { ok: true } }));
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Зарегистрироваться' }).click();
+  await expect(page.locator('input[autocomplete="new-password"]')).toBeVisible();
+  await page.locator('.topbar-brand').click();
+  await page.locator('.account-signin').click();
+  await expect(page.locator('input[autocomplete="current-password"]')).toBeVisible();
+});
+
 test('visitors must sign in for menu pages and direct links', async ({ page }, info) => {
   await page.addInitScript(() => localStorage.setItem('uz_stock_analyzer_language', 'en'));
   await page.route('**/api/**', route => route.fulfill({ json: { ok: true, items: [], stocks: [], companies: [] } }));

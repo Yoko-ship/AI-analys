@@ -1,6 +1,11 @@
 import { test, expect } from '@playwright/test';
-import { landingStocks, setupLanding } from './landing-fixtures.js';
+import { landingStocks, setupLanding, setupLandingMember } from './landing-fixtures.js';
 import { selectLanguage } from './language-control.js';
+
+async function setupMemberHomepage(page, options) {
+  await setupLanding(page, options);
+  await setupLandingMember(page);
+}
 
 const cases = [
   { width: 1440, theme: 'dark', language: 'ru', title: 'Большая картина. За каждой компанией.' },
@@ -16,7 +21,7 @@ for (const options of cases) {
   test(`illustrated homepage at ${options.width}px, ${options.theme}, ${options.language}`, async ({ page }, testInfo) => {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    await setupLanding(page, options);
+    await setupMemberHomepage(page, options);
     await page.goto(options.language === 'uz' ? '/uz' : '/');
     const landing = page.locator('.landing-view');
     await expect(landing.getByRole('heading', { level: 1 })).toHaveText(options.title);
@@ -82,7 +87,7 @@ for (const options of cases) {
 }
 
 test('unavailable company logos keep a readable fallback and company navigation', async ({ page }) => {
-  await setupLanding(page);
+  await setupMemberHomepage(page);
   await page.route('**/logos/UZTL_MARK.svg', route => route.fulfill({ status: 404, body: '' }));
   await page.goto('/');
   const market = page.locator('.landing-market');
@@ -96,7 +101,7 @@ test('unavailable company logos keep a readable fallback and company navigation'
 });
 
 test('compact wordmarks use their emblem and stay legible on dark rows', async ({ page }) => {
-  await setupLanding(page);
+  await setupMemberHomepage(page);
   const security = { ticker: 'URTS', name: 'UzEx', type: 'stock', last_price: 12940, logo_url: '/logos/URTS.svg' };
   await page.route('**/api/market/stocks?*', route => route.fulfill({ json: { ok: true, stocks: [security] } }));
   await page.route('**/api/securities', route => route.fulfill({ json: { ok: true, securities: { URTS: security } } }));
@@ -110,7 +115,7 @@ test('compact wordmarks use their emblem and stay legible on dark rows', async (
 });
 
 test('sector cards and search use real quotes and open the selected company', async ({ page }) => {
-  await setupLanding(page);
+  await setupMemberHomepage(page);
   await page.goto('/');
   const market = page.locator('.landing-market');
   await expect(market.locator('tr').filter({ hasText: 'MIQE' })).toContainText('2 401');
@@ -128,7 +133,7 @@ test('sector cards and search use real quotes and open the selected company', as
 });
 
 test('shared language control translates the whole homepage and preserves navigation', async ({ page }) => {
-  await setupLanding(page);
+  await setupMemberHomepage(page);
   await page.goto('/');
   await selectLanguage(page, 'en');
   await expect(page.locator('.lv-h1')).toHaveText('The bigger picture. Behind every company.');
@@ -144,7 +149,7 @@ test('shared language control translates the whole homepage and preserves naviga
 });
 
 test('news list and event shortcut open the actual article and calendar', async ({ page }) => {
-  await setupLanding(page);
+  await setupMemberHomepage(page);
   await page.goto('/');
   await page.locator('.landing-news-row').click();
   await expect(page).toHaveURL(/\/news\/6570$/);
@@ -154,7 +159,7 @@ test('news list and event shortcut open the actual article and calendar', async 
 });
 
 test('failed data has a retry and never fabricates quotes or news', async ({ page }) => {
-  await setupLanding(page);
+  await setupMemberHomepage(page);
   await page.route('**/api/market/stocks?*', route => route.fulfill({ status: 503, json: { detail: 'Temporarily unavailable' } }));
   await page.route('**/api/news/feed?*', route => route.fulfill({ status: 503, json: { ok: false } }));
   await page.goto('/');
@@ -174,7 +179,7 @@ test('failed data has a retry and never fabricates quotes or news', async ({ pag
 });
 
 test('the company guide uses the current market example and opens its company page', async ({ page }) => {
-  await setupLanding(page);
+  await setupMemberHomepage(page);
   const stocks = landingStocks.map(row => row.ticker === 'GRBK' ? { ...row, volume: 1200000 } : row);
   await page.route('**/api/market/stocks?*', route => route.fulfill({ json: { ok: true, stocks } }));
   await page.goto('/');
@@ -187,7 +192,7 @@ test('the company guide uses the current market example and opens its company pa
 });
 
 test('sector shortcuts update with turnover leaders and open the selected company', async ({ page }, testInfo) => {
-  await setupLanding(page);
+  await setupMemberHomepage(page);
   let stocks = landingStocks.map(row => row.ticker === 'GRBK' ? { ...row, volume: 1200000 } : row);
   await page.route('**/api/market/stocks?*', route => route.fulfill({ json: { ok: true, stocks } }));
   await page.goto('/');
@@ -207,7 +212,7 @@ test('sector shortcuts update with turnover leaders and open the selected compan
 });
 
 test('homepage remains usable if artwork fails', async ({ page }) => {
-  await setupLanding(page);
+  await setupMemberHomepage(page);
   await page.route('**/*tashkent-economy*.webp', route => route.abort());
   await page.goto('/');
   await expect(page.locator('.lv-h1')).toBeVisible();
@@ -216,7 +221,7 @@ test('homepage remains usable if artwork fails', async ({ page }) => {
 });
 
 test('the quote preview puts recent sessions before large historic trades', async ({ page }) => {
-  await setupLanding(page);
+  await setupMemberHomepage(page);
   await page.route('**/api/market/stocks?*', route => route.fulfill({ json: { ok: true, stocks: [
     ...landingStocks,
     { ticker: 'DRBK', name: 'Davr-bank', type: 'stock', last_price: 5000, close_price: 5000, volume: 100000000000, quantity: 10000, last_trade_date: '2019-10-31' },

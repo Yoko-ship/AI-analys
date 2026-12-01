@@ -129,7 +129,7 @@ for (const [width, theme] of [[1440, 'light'], [1440, 'dark'], [320, 'light'], [
     await expect(menu).toHaveCount(0);
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await expect(page.locator('#languageSelect')).toHaveText('EN');
-    await expect(page.locator('.lv-h1')).toContainText('Behind every');
+    await expect(page.locator('.lv-h1')).toHaveText('Uzbekistan stock market');
     await page.reload();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await openAccountMenu(page);

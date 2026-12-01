@@ -59,14 +59,14 @@ for (const { role, language, label } of [
     await expect(page.locator('.lv-h1')).toBeVisible();
     if (role !== 'guest') await expect(page.locator('.account-button')).toBeVisible();
     await expect(page.locator('.landing-view').getByRole('button', { name: label, exact: true })).toHaveCount(0);
-    const marketButton = page.locator('.landing-hero-secondary');
-    await expect(marketButton).toBeVisible();
+    const mainAction = page.locator(role === 'guest' ? '.welcome-register' : '.landing-hero-secondary');
+    await expect(mainAction).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('homepage-desktop.png'), animations: 'disabled' });
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.locator('.landing-view').getByRole('button', { name: label, exact: true })).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath('homepage-mobile.png'), animations: 'disabled' });
-    await marketButton.click();
-    await expect(page).toHaveURL(/\/market$/);
+    await mainAction.click();
+    await expect(page).toHaveURL(role === 'guest' ? /\/login\?tab=register$/ : /\/market$/);
   });
 }
 

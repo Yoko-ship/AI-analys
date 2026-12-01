@@ -1,6 +1,6 @@
 import { toggleTheme } from './language-control.js';
 import { test, expect } from '@playwright/test';
-import { setupLanding } from './landing-fixtures.js';
+import { setupLanding, setupLandingMember } from './landing-fixtures.js';
 
 const palette = {
   dark: { background: 'rgb(11, 13, 18)', header: 'rgb(14, 16, 22)', accent: '#8b7cff', hero: 'rgb(17, 20, 27)', masthead: 'rgb(10, 17, 32)', ink: 'rgb(243, 245, 251)', brand: 'rgb(240, 244, 255)', blend: 'normal' },
@@ -18,6 +18,7 @@ for (const width of [1440, 390]) for (const theme of ['light', 'dark']) {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await setupLanding(page, { width, theme });
+    await setupLandingMember(page);
     await page.route('**/api/news/feed?*', route => route.fulfill({ json: { ok: true, items: listNews } }));
     await page.goto('/');
     const section = page.getByRole('region', { name: 'За цифрами — события' });
@@ -54,6 +55,7 @@ for (const theme of ['light', 'dark']) {
   for (const width of [1440, 390]) {
     test(`market search has a restrained accessible focus at ${width}px in ${theme}`, async ({ page }, testInfo) => {
       await setupLanding(page, { theme, width });
+      await setupLandingMember(page);
       await page.goto('/');
       const search = page.getByRole('searchbox', { name: 'Поиск компании или тикера' });
       await search.scrollIntoViewIfNeeded();
@@ -104,6 +106,7 @@ async function setup(page, width, theme = 'dark') {
     sessionStorage.setItem('uz_sponsor_seen', '1');
   }, theme);
   await page.route('**/api/**', route => route.fulfill({ json: {} }));
+  await setupLandingMember(page);
 }
 
 for (const width of [2560, 1440, 390]) {

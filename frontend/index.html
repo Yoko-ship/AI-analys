@@ -37,13 +37,15 @@
         var home = /^\/(uz\/?)?$/.test(location.pathname);
         if (!home) return;
         var language = location.pathname.indexOf("/uz") === 0 ? "uz" : "ru";
+        var hasSession = false;
         try {
+          hasSession = !!(localStorage.getItem("uz_stock_analyzer_token") || sessionStorage.getItem("uz_stock_analyzer_token"));
           var saved = localStorage.getItem("uz_stock_analyzer_language");
           if (language !== "uz" && /^(ru|uz|en)$/.test(saved)) language = saved;
         } catch (e) {}
-        var template = document.getElementById("landing-" + language);
+        var template = document.getElementById("landing-" + (hasSession ? "member-" : "") + language);
         if (!template) return;
-        if (!current || current.lang !== language) {
+        if (!current || current.lang !== language || hasSession) {
           var replacement = template.content.firstElementChild.cloneNode(true);
           if (current) current.replaceWith(replacement);
           else if (!root.hasChildNodes()) root.appendChild(replacement);
