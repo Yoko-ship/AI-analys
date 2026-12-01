@@ -1,5 +1,6 @@
+import { useLayoutEffect } from 'react';
 import { localizedPath } from '../../lib/languagePath.js';
-import { WELCOME_COPY } from './welcomeCopy.js';
+import { WELCOME_COPY } from './marketWelcomeCopy.js';
 
 // Open and close positions in the illustration, independent of market feeds.
 const candles = [
@@ -35,12 +36,20 @@ function MarketPreview({ copy }) {
   </aside>;
 }
 
-export function GuestWelcome({ language }) {
+export function MarketWelcomeDialog({ language, dialogRef, onAuthTab, onClose }) {
   const copy = WELCOME_COPY[language];
-  const login = localizedPath('/login', language);
-  return <section className="guest-welcome" aria-labelledby="welcome-market-title">
+  useLayoutEffect(() => {
+    dialogRef.current.showModal();
+  }, [dialogRef]);
+
+  const selectTab = tab => {
+    onAuthTab(tab);
+    dialogRef.current.close();
+  };
+  return <dialog ref={dialogRef} className="guest-welcome landing-view" aria-labelledby="welcome-title" onClose={onClose}>
     <header className="welcome-intro">
-      <h1 id="welcome-market-title" className="lv-h1">{copy.market}</h1>
+      <button type="button" className="welcome-close" aria-label={copy.close} onClick={() => dialogRef.current.close()}>×</button>
+      <h2>{copy.market}</h2>
       <p>{copy.subtitle}</p>
     </header>
     <div className="welcome-columns">
@@ -50,12 +59,12 @@ export function GuestWelcome({ language }) {
         <h2 id="welcome-title">{copy.title}</h2>
         <p><strong>{copy.greeting}</strong></p>
         <p>{copy.introduction}</p>
-        <p>{copy.account}<a href={login}>{copy.signIn}</a>{copy.afterSignIn}</p>
+        <p>{copy.account}<button type="button" className="welcome-signin" onClick={() => selectTab('login')}>{copy.signIn}</button>{copy.afterSignIn}</p>
         <p><a href={localizedPath('/feedback', language)}>{copy.feedback}</a></p>
         <p>{copy.thanks}</p>
         <p><strong>{copy.team}</strong></p>
-        <a className="landing-button welcome-register" href={login + '?tab=register'}>{copy.register}</a>
+        <button type="button" className="landing-button welcome-register" onClick={() => selectTab('register')}>{copy.register}</button>
       </article>
     </div>
-  </section>;
+  </dialog>;
 }

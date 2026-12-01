@@ -20,7 +20,11 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
   const { activeView, setActiveView, openNewsTab } = navigationModule;
   const { catalogStatus } = marketModule;
   const { setNotifOpen, notifCount, notifOpen, notifItems, updateNotificationState, openNotification } = notificationsModule;
-  const { handleLogout } = authModule;
+  const { handleLogout, showMarketWelcome } = authModule;
+  const openMarket = () => {
+    setActiveView("market");
+    showMarketWelcome();
+  };
   const { toasts, setToasts } = toastsModule;
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
 
@@ -269,14 +273,14 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
                   aria-controls={drawerLayout ? undefined : 'header-menu-market'}
                   aria-expanded={drawerLayout ? undefined : navMenu === "market"}
                   onKeyDown={event => menuTriggerKey(event, 'market')}
-                  onClick={event => { setActiveView("market"); setMobileNavOpen(false); if (drawerLayout) closeNavMenu(); else openNavMenu('market', event.detail === 0 ? 'first' : null); }}
+                  onClick={event => { openMarket(); setMobileNavOpen(false); if (drawerLayout || !token) closeNavMenu(); else openNavMenu('market', event.detail === 0 ? 'first' : null); }}
                 >
                   {mt(language, "nav")}
                   <span className="nav-dd-caret" aria-hidden="true">▾</span>
                 </button>
                 {navMenuPanel("market", [
                   { head: navDdLabel("Биржа", "Birja", "Exchange"), items: [
-                    { label: navDdLabel("Биржевые инструменты", "Birja instrumentlari", "Exchange instruments"), onSelect: () => setActiveView("market") },
+                    { label: navDdLabel("Биржевые инструменты", "Birja instrumentlari", "Exchange instruments"), onSelect: openMarket },
                     { label: navDdLabel("Карта рынка", "Bozor xaritasi", "Market map"), onSelect: () => setActiveView("heatmap") },
                   ] },
                   { head: navDdLabel("Валюта", "Valyuta", "Currency"), items: [

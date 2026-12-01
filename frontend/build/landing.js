@@ -20,15 +20,15 @@ export function landingShells() {
         const { StaticLanding } = await server.ssrLoadModule('/src/features/landing/StaticLanding.jsx');
         const assets = new Map(Object.values(bundle).filter(item => item.type === 'asset')
           .flatMap(item => item.names.map(name => [basename(name), `/${item.fileName}`])));
-        const shells = ['ru', 'uz', 'en'].flatMap(language => [false, true].map(hasSession => {
-          const markup = renderToStaticMarkup(createElement(StaticLanding, { language, hasSession }))
+        const shells = ['ru', 'uz', 'en'].map(language => {
+          const markup = renderToStaticMarkup(createElement(StaticLanding, { language }))
             .replace(/\/src\/assets\/[^"\s]+/g, source => {
               const asset = assets.get(basename(source));
               if (!asset) throw new Error(`Landing asset was not emitted: ${source}`);
               return asset;
             });
-          return `<template id="landing-${hasSession ? 'member-' : ''}${language}">${markup}</template>`;
-        })).join('\n');
+          return `<template id="landing-${language}">${markup}</template>`;
+        }).join('\n');
         const file = resolve(options.dir, 'index.html');
         const html = await readFile(file, 'utf8');
         if (!html.includes('<!-- landing-shells -->')) throw new Error('Missing landing shells placeholder');

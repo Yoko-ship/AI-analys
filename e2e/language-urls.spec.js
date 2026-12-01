@@ -33,6 +33,7 @@ test("a /uz URL opens in Uzbek and wins over the saved language", async ({ page 
   await expect(page.locator("html")).toHaveAttribute("lang", "uz");
   await expect(page).toHaveURL(/\/uz\/market$/);
   expect(await savedLanguage(page)).toBe("uz");
+  await page.getByRole('dialog').getByRole('button', { name: 'Yopiş' }).click();
   const brand = page.getByRole('link', { name: /^UZStock/ });
   await expect(brand).toHaveAttribute('href', '/uz');
   await brand.click();
@@ -59,6 +60,7 @@ test("a bare URL stays bare in Russian and English", async ({ page }) => {
 
 test("switching language rewrites the current URL, and navigation keeps the prefix", async ({ page }) => {
   await open(page, "/market");
+  await page.getByRole('dialog').getByRole('button', { name: 'Закрыть' }).click();
   await expect(page.locator("html")).toHaveAttribute("lang", "ru");
   await selectLanguage(page, 'uz');
   await expect(page).toHaveURL(/\/uz\/market$/);
@@ -70,6 +72,7 @@ test("switching language rewrites the current URL, and navigation keeps the pref
   await page.goBack();
   await expect(page).toHaveURL(/\/uz\/market$/);
 
+  await page.getByRole('dialog').getByRole('button', { name: 'Yopiş' }).click();
   await selectLanguage(page, 'ru');
   await expect(page).toHaveURL(/\/market$/);
   await expect(page).not.toHaveURL(/\/uz\//);
@@ -77,6 +80,7 @@ test("switching language rewrites the current URL, and navigation keeps the pref
 
 test("Back onto a page written before a switch shows it in the current language", async ({ page }) => {
   await open(page, "/market");
+  await page.getByRole('dialog').getByRole('button', { name: 'Закрыть' }).click();
   await page.locator(".account-signin").click();
   await expect(page).toHaveURL(/\/login$/);
   await selectLanguage(page, 'uz');
@@ -129,7 +133,7 @@ for (const [width, theme] of [[1440, 'light'], [1440, 'dark'], [320, 'light'], [
     await expect(menu).toHaveCount(0);
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await expect(page.locator('#languageSelect')).toHaveText('EN');
-    await expect(page.locator('.lv-h1')).toHaveText('Uzbekistan stock market');
+    await expect(page.locator('.lv-h1')).toContainText('Behind every');
     await page.reload();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await openAccountMenu(page);

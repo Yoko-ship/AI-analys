@@ -4,12 +4,11 @@ import { BrandIcon } from '../../shared/BrandIcon.jsx';
 import { t } from '../../shared/i18n.jsx';
 import { mt } from '../../shared/marketCopy.jsx';
 import { localizedPath } from '../../lib/languagePath.js';
-import { GuestWelcome } from './GuestWelcome.jsx';
 import { LandingHero } from './LandingHero.jsx';
 import { LANDING_COPY } from './landingCopy.js';
 import { GuestAvatar, accountLabels } from '../../app/AccountMenu.jsx';
 
-export function StaticLanding({ language, hasSession }) {
+export function StaticLanding({ language }) {
   const settings = accountLabels[language];
   const copy = {
     ru: { feedback: 'Обратная связь', signIn: 'Войти', menu: 'Меню' },
@@ -56,7 +55,7 @@ export function StaticLanding({ language, hasSession }) {
         </div>
       </header>
       <main className="content"><div className="landing-view"><div className="landing-container">
-        {hasSession ? <LandingHero copy={LANDING_COPY[language]} lang={language} staticPage /> : <GuestWelcome language={language} />}
+        <LandingHero copy={LANDING_COPY[language]} lang={language} staticPage />
       </div>
       </div></main>
     </div>

@@ -63,7 +63,6 @@ function App() {
             <LandingView
               language={language}
               signedIn={Boolean(user)}
-              hasSession={Boolean(token)}
               isAdmin={Boolean(token && (user?.is_admin || user?.admin_role === 'administrator'))}
               onNavigate={setActiveView}
               onOpenCompany={openCompanyPage}

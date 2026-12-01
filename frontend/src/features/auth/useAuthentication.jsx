@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { MarketWelcomeDialog } from './MarketWelcomeDialog.jsx';
+import { useEffect, useRef, useState } from "react";
 import { REMEMBER_KEY as AUTH_REMEMBER_KEY } from "../../session/session.js";
 import { t } from "../../shared/i18n.jsx";
 import { passwordStrength, translateAuthError } from "../../lib/passwordStrength.js";
@@ -15,6 +16,9 @@ export function useAuthentication({ navigation: navigationModule, session: sessi
   const { language } = preferencesModule;
   const { marketRows, securitiesMap } = marketModule;
   const [authTab, setAuthTab] = useState("login");
+
+  const marketWelcome = useRef(null);
+  const selectedTab = useRef(null);
 
   const [loginForm, setLoginForm] = useState({ email: "", password: "", otp: "" });
 
@@ -314,6 +318,10 @@ export function useAuthentication({ navigation: navigationModule, session: sessi
     .slice(0, 5);
 
   const view = <>
+  {!token && navigationModule.returnView === "market" && (
+    <MarketWelcomeDialog language={language} dialogRef={marketWelcome} onClose={() => selectedTab.current?.focus()}
+      onAuthTab={tab => { leaveAuthFlow(); setAuthTab(tab); }} />
+  )}
   {activeView === "auth" && (
               <section className="auth-hub-page" aria-labelledby="auth-page-title">
                 <div className="auth-market-strip" aria-label={authCopy.market}>
@@ -446,10 +454,10 @@ export function useAuthentication({ navigation: navigationModule, session: sessi
                       </div>
 
                       <div className="auth-mode-tabs" role="tablist" aria-label={t(language, "auth.title")}>
-                        <button type="button" role="tab" aria-selected={authTab === "login"} className={authTab === "login" ? "is-active" : ""} onClick={() => { setAuthTab("login"); setAuthMessage(""); }}>
+                        <button type="button" role="tab" ref={authTab === "login" ? selectedTab : null} aria-selected={authTab === "login"} className={authTab === "login" ? "is-active" : ""} onClick={() => { setAuthTab("login"); setAuthMessage(""); }}>
                           {t(language, "auth.loginTab")}
                         </button>
-                        <button type="button" role="tab" aria-selected={authTab === "register"} className={authTab === "register" ? "is-active" : ""} onClick={() => { setAuthTab("register"); setAuthMessage(""); }}>
+                        <button type="button" role="tab" ref={authTab === "register" ? selectedTab : null} aria-selected={authTab === "register"} className={authTab === "register" ? "is-active" : ""} onClick={() => { setAuthTab("register"); setAuthMessage(""); }}>
                           {t(language, "auth.registerTab")}
                         </button>
                       </div>
@@ -586,5 +594,5 @@ export function useAuthentication({ navigation: navigationModule, session: sessi
               </section>
             )}
   </>;
-  return { handleLogout, view };
+  return { handleLogout, showMarketWelcome: () => marketWelcome.current?.showModal(), view };
 }

@@ -1138,7 +1138,7 @@ def render(template: str, meta: PageMeta) -> str:
                 f'<summary>{summary}</summary>{body}</details>')
     else:
         # Other routes keep their own snapshots and do not carry home templates.
-        out = re.sub(r'<template id="landing-(?:member-)?(?:ru|uz|en)">.*?</template>', '', out, flags=re.S)
+        out = re.sub(r'<template id="landing-(?:ru|uz|en)">.*?</template>', '', out, flags=re.S)
     if meta.body:
         out = out.replace('<div id="root"></div>', f'<div id="root">{body}</div>', 1)
     return out

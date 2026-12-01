@@ -16,7 +16,6 @@ for (const sample of cases) {
   test(`initial landing matches React at ${sample.width}px ${sample.theme || 'default'} ${sample.language} ${sample.path}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: sample.width, height: 900 });
     await page.addInitScript(({ theme, language }) => {
-      sessionStorage.setItem('uz_stock_analyzer_token', 'landing-reader');
       if (theme) localStorage.setItem('uz_stock_analyzer_theme', theme);
       localStorage.setItem('uz_stock_analyzer_language', language);
       localStorage.setItem('uz_track_internal', '1');
@@ -95,11 +94,11 @@ for (const sample of cases) {
 test.describe('landing without JavaScript', () => {
   test.use({ javaScriptEnabled: false });
   for (const path of ['/', '/uz']) {
-    test(`${path} has a welcome letter, registration link and public navigation`, async ({ page }) => {
+    test(`${path} has the homepage hero, market link and public navigation`, async ({ page }) => {
       if (path === '/uz') await page.setViewportSize({ width: 390, height: 900 });
       await page.goto(path);
       await expect(page.locator('.landing-static .lv-h1')).toBeVisible();
-      await expect(page.locator('#welcome-title')).toContainText(path === '/uz' ? 'fikringiz biz uçun muhim' : 'нам важно ваше мнение');
+      await expect(page.locator('#welcome-title')).toHaveCount(0);
       await expect(page.locator('.seo-snapshot')).toBeHidden();
       if (path === '/uz') {
         await page.locator('.landing-static-menu summary').click();
@@ -110,8 +109,8 @@ test.describe('landing without JavaScript', () => {
       await expect(page.locator('.seo-snapshot')).toBeVisible();
       const marketPath = path === '/uz' ? '/uz/market' : '/market';
       await expect(page.locator(`.seo-snapshot a[href="${marketPath}"]`)).toBeVisible();
-      await page.locator('.welcome-register').click();
-      await expect(page).toHaveURL(/\/login\?tab=register$/);
+      await page.locator('.landing-hero-primary').click();
+      await expect(page).toHaveURL(new RegExp(marketPath + '$'));
     });
   }
 });

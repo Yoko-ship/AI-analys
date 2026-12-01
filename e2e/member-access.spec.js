@@ -16,17 +16,25 @@ for (const sample of [
   { path: '/', width: 1360, title: 'UZStock в тестовом режиме: нам важно ваше мнение', greeting: 'Здравствуйте!', signature: 'Команда UZStock', register: 'Зарегистрироваться', signIn: 'войдите в него', feedback: 'Расскажите нам', theme: 'light' },
   { path: '/uz', width: 390, title: 'UZStock sinov rejimida: fikringiz biz uçun muhim', greeting: 'Assalomu alaykum!', signature: 'UZStock jamoasi', register: 'Röyxatdan ötiş', signIn: 'odatdagidek kiring', feedback: 'Fikringizni bizga yozing', theme: 'dark' },
 ]) {
-  test(`guest welcome on ${sample.path} at ${sample.width}px`, async ({ page }, info) => {
+  test(`market welcome opens on ${sample.path} at ${sample.width}px`, async ({ page }, info) => {
     await page.setViewportSize({ width: sample.width, height: 900 });
     await page.addInitScript(theme => localStorage.setItem('uz_stock_analyzer_theme', theme), sample.theme);
     await page.route('**/api/**', route => route.fulfill({ json: { ok: true } }));
     await page.goto(sample.path);
-    const welcome = page.getByRole('article', { name: sample.title });
+    await expect(page.locator('.landing-hero')).toBeVisible();
+    await expect(page.getByText(sample.title)).toHaveCount(0);
+    if (sample.width < 760) await page.locator('.topbar-burger').click();
+    await page.locator('#header-trigger-market').click();
+    const marketPath = sample.path === '/uz' ? '/uz/market' : '/market';
+    await expect(page).toHaveURL(new RegExp(marketPath + '$'));
+    const welcome = page.getByRole('dialog', { name: sample.title });
+    await expect(welcome).toBeVisible();
+    expect(await welcome.evaluate(el => el.matches(':modal'))).toBe(true);
     await expect(welcome.getByRole('heading', { name: sample.title })).toBeInViewport();
     await expect(welcome.getByText(sample.greeting, { exact: true })).toBeVisible();
     await expect(welcome.getByText(sample.signature, { exact: true })).toBeVisible();
     const chart = page.locator('.welcome-market-preview');
-    const panel = await welcome.boundingBox();
+    const panel = await welcome.locator('.welcome-letter').boundingBox();
     expect(panel.x + panel.width).toBeLessThanOrEqual(sample.width);
     if (sample.width > 760) {
       const preview = await chart.boundingBox();
@@ -40,23 +48,57 @@ for (const sample of [
     await welcome.getByRole('link', { name: new RegExp(sample.feedback) }).click();
     await expect(page).toHaveURL(new RegExp(prefix + '/feedback$'));
     await expect(page.locator('input[type=password]').first()).toBeVisible();
-    await page.goBack();
-    await welcome.getByRole('link', { name: sample.register, exact: true }).click();
+    await page.goto(marketPath);
+    await welcome.getByRole('button', { name: sample.register, exact: true }).click();
+    await expect(welcome).toBeHidden();
+    await expect(page).toHaveURL(new RegExp(marketPath + '$'));
     await expect(page.locator('input[autocomplete="new-password"]').first()).toBeVisible();
-    await page.goBack();
-    await welcome.getByRole('link', { name: sample.signIn, exact: true }).click();
+    await page.goto(marketPath);
+    await welcome.getByRole('button', { name: sample.signIn, exact: true }).click();
     await expect(page.locator('input[autocomplete="current-password"]')).toBeVisible();
   });
 }
 
 test('leaving welcome registration restores the regular header sign-in action', async ({ page }) => {
   await page.route('**/api/**', route => route.fulfill({ json: { ok: true } }));
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Зарегистрироваться' }).click();
+  await page.goto('/market');
+  await page.getByRole('dialog').getByRole('button', { name: 'Зарегистрироваться' }).click();
   await expect(page.locator('input[autocomplete="new-password"]')).toBeVisible();
   await page.locator('.topbar-brand').click();
   await page.locator('.account-signin').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('input[autocomplete="current-password"]')).toBeVisible();
+});
+
+test('Market welcome dismisses by keyboard or close button and sign-in opens the requested market', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('uz_stock_analyzer_language', 'en'));
+  const user = { id: 7, email: 'reader@example.test' };
+  await page.route('**/api/**', route => {
+    const path = new URL(route.request().url()).pathname;
+    const payload = path === '/api/auth/login' ? { token: 'member-test', user }
+      : { user, items: [], companies: [], stocks: [], favorites: [] };
+    return route.fulfill({ json: { ok: true, ...payload } });
+  });
+  await page.goto('/');
+  await page.locator('#header-trigger-market').click();
+  const welcome = page.getByRole('dialog', { name: /UZStock is in test mode/ });
+  await expect(welcome).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(welcome).toBeHidden();
+  await page.locator('#header-trigger-market').click();
+  await welcome.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(welcome).toBeHidden();
+  await page.goto('/market');
+  await welcome.getByRole('button', { name: 'sign in', exact: true }).click();
+  const form = page.locator('form').filter({ has: page.locator('input[autocomplete="current-password"]') });
+  await form.locator('input[type=email]').fill(user.email);
+  await form.locator('input[type=password]').fill('example-password');
+  await form.locator('button[type=submit]').click();
+  await expect(page.locator('.view-market')).toBeVisible();
+  await expect(page).toHaveURL(/\/market$/);
+  await page.reload();
+  await expect(page.locator('.view-market')).toBeVisible();
+  await expect(welcome).toHaveCount(0);
 });
 
 test('visitors must sign in for menu pages and direct links', async ({ page }, info) => {

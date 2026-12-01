@@ -1,5 +1,6 @@
 export const WELCOME_COPY = {
   ru: {
+    close: 'Закрыть',
     market: 'Фондовый рынок Узбекистана',
     subtitle: 'Цены акций, отчёты компаний и новости рынка в одном месте.',
     overview: 'Рынок с первого взгляда',
@@ -19,6 +20,7 @@ export const WELCOME_COPY = {
     register: 'Зарегистрироваться',
   },
   uz: {
+    close: 'Yopiş',
     market: 'Özbekiston fond bozori',
     subtitle: 'Aksiyalar narxi, kompaniyalar hisobotlari va bozor yangiliklari bir joyda.',
     overview: 'Bozor bir qaraşda',
@@ -38,6 +40,7 @@ export const WELCOME_COPY = {
     register: 'Röyxatdan ötiş',
   },
   en: {
+    close: 'Close',
     market: 'Uzbekistan stock market',
     subtitle: 'Share prices, company reports and market news in one place.',
     overview: 'Market at a glance',
