@@ -283,9 +283,6 @@ export function createMarketCells({
         {row.stockTradeCount !== null && <span title={periodHint(row, {
         detail: true
       })}>{formatRatio(row.stockTradeCount, 0, lang)} {tradeCountLabel(row.stockTradeCount, lang)}</span>}
-        {!windowed && row.ts?.provisional && <span className="cell-status" title={provisionalTitle}>
-          {lang === 'en' ? 'provisional' : lang === 'uz' ? 'dastlabki' : 'предварительно'}
-        </span>}
       </td>,
     volQty: row => <td className="num" title={periodHint(row)}>{row.stockQuantity !== null ? formatRatio(row.stockQuantity, 0, lang) : "—"}</td>,
     avgShare: row => {

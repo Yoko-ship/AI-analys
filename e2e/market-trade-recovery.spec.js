@@ -26,9 +26,7 @@ print(json.dumps({'stock': evidence['stock'], 'stats': stats}))
   const cells = page.locator('.market-table tbody tr').first().locator('td');
   const headers = await page.locator('.market-table th').evaluateAll(nodes => nodes.map(node => node.dataset.sortKey));
   const cell = key => cells.nth(headers.indexOf(key));
-  await expect(cell('volume')).toContainText(/90\s*961\s*778/);
-  await expect(cell('volume')).toContainText(/239/);
-  await expect(cell('volume')).toContainText('предварительно');
+  await expect(cell('volume')).toHaveText(/^90\s*961\s*778\s*239 сделок$/);
   await expect(cell('volQty')).toHaveText(/4\s*240/);
   await expect(cell('avgShare')).toContainText(/21\s*453,25/);
   await expect(cell('avgTrade')).toContainText(/380\s*593/);
