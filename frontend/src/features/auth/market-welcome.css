@@ -32,9 +32,9 @@ body:has(.guest-welcome[open]) { overflow: hidden; }
 }
 .welcome-intro p { margin-top: 8px; color: var(--hero-muted); }
 .welcome-columns { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px; }
-.welcome-market-preview { display: grid; grid-template-rows: minmax(300px, 1fr) auto; gap: 12px; }
-.welcome-market-preview figure { margin: 0; border-radius: 14px; }
 .welcome-chart {
+  margin: 0;
+  border-radius: 14px;
   display: flex;
   flex-direction: column;
   padding: 24px;
@@ -48,14 +48,7 @@ body:has(.guest-welcome[open]) { overflow: hidden; }
 .welcome-gridline { stroke: #3c4762; stroke-width: .7; }
 .welcome-up { color: #a9c5ff; }
 .welcome-down { color: #e8b6cd; }
-.welcome-chart figcaption, .welcome-map small { font-size: 12px; }
-.welcome-chart figcaption { margin-top: 12px; }
-.welcome-map { padding: 16px; border: 1px solid var(--border); color: var(--text); background: var(--panel); }
-.welcome-map small { display: block; margin-top: 2px; color: var(--muted); }
-.welcome-map-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: 10px; }
-.welcome-map-tiles span { padding: 8px; height: 52px; border-radius: 5px; font-size: 12px; font-weight: 700; background: #cde8db; color: #204c39; }
-.welcome-map-tiles span:nth-child(2) { background: #f3d7df; color: #6c3547; }
-.welcome-map-tiles span:nth-child(3) { background: #dde6ef; color: #34475d; }
+.welcome-chart figcaption { margin-top: 12px; font-size: 12px; }
 .welcome-letter {
   padding: clamp(20px, 2.5vw, 36px);
   border: 1px solid var(--welcome-edge);
@@ -77,7 +70,7 @@ body:has(.guest-welcome[open]) { overflow: hidden; }
 .landing-view .welcome-register:hover { background: color-mix(in srgb, var(--hero-blue) 86%, black); }
 @media (max-width: 760px) {
   .welcome-columns { display: block; }
-  .welcome-market-preview { display: none; }
+  .welcome-chart { display: none; }
   .welcome-intro { padding-block: 0 16px; }
   .welcome-letter { padding: 16px; }
 }

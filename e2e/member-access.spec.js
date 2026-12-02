@@ -33,7 +33,8 @@ for (const sample of [
     await expect(welcome.getByRole('heading', { name: sample.title })).toBeInViewport();
     await expect(welcome.getByText(sample.greeting, { exact: true })).toBeVisible();
     await expect(welcome.getByText(sample.signature, { exact: true })).toBeVisible();
-    const chart = page.locator('.welcome-market-preview');
+    await expect(welcome.locator('figure')).toHaveCount(1);
+    const chart = welcome.locator('.welcome-chart');
     const panel = await welcome.locator('.welcome-letter').boundingBox();
     expect(panel.x + panel.width).toBeLessThanOrEqual(sample.width);
     if (sample.width > 760) {

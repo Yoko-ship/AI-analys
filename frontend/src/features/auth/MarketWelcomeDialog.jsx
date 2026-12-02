@@ -12,28 +12,22 @@ const candles = [
 const closes = candles.map(([, close], i) => `${8 + i * 14},${close}`).join(' ');
 
 function MarketPreview({ copy }) {
-  return <aside className="welcome-market-preview" aria-label={copy.overview}>
-    <figure className="welcome-chart">
-      <header><small>{copy.market}</small><h2>{copy.overview}</h2></header>
-      <svg viewBox="0 0 310 204" aria-hidden="true" preserveAspectRatio="none">
-        {[20, 60, 100, 140, 180].map(y => <line key={y} className="welcome-gridline" x1="0" x2="310" y1={y} y2={y} />)}
-        <polyline points={closes} fill="none" stroke="currentColor" strokeWidth="1.2" />
-        {candles.map(([open, close], i) => {
-          const x = 8 + i * 14;
-          const top = Math.min(open, close);
-          return <g key={x} className={close > open ? 'welcome-down' : 'welcome-up'}>
-            <line x1={x} x2={x} y1={top - 5} y2={Math.max(open, close) + 5} stroke="currentColor" />
-            <rect x={x - 2.1} y={top} width="4.2" height={Math.abs(close - open)} fill="currentColor" />
-          </g>;
-        })}
-      </svg>
-      <figcaption>{copy.chart}</figcaption>
-    </figure>
-    <figure className="welcome-map">
-      <figcaption><strong>{copy.map}</strong><small>{copy.example}</small></figcaption>
-      <div className="welcome-map-tiles" aria-hidden="true"><span>A</span><span>B</span><span>C</span></div>
-    </figure>
-  </aside>;
+  return <figure className="welcome-chart">
+    <header><small>{copy.market}</small><h2>{copy.overview}</h2></header>
+    <svg viewBox="0 0 310 204" aria-hidden="true" preserveAspectRatio="none">
+      {[20, 60, 100, 140, 180].map(y => <line key={y} className="welcome-gridline" x1="0" x2="310" y1={y} y2={y} />)}
+      <polyline points={closes} fill="none" stroke="currentColor" strokeWidth="1.2" />
+      {candles.map(([open, close], i) => {
+        const x = 8 + i * 14;
+        const top = Math.min(open, close);
+        return <g key={x} className={close > open ? 'welcome-down' : 'welcome-up'}>
+          <line x1={x} x2={x} y1={top - 5} y2={Math.max(open, close) + 5} stroke="currentColor" />
+          <rect x={x - 2.1} y={top} width="4.2" height={Math.abs(close - open)} fill="currentColor" />
+        </g>;
+      })}
+    </svg>
+    <figcaption>{copy.chart}</figcaption>
+  </figure>;
 }
 
 export function MarketWelcomeDialog({ language, dialogRef, onAuthTab, onClose }) {
