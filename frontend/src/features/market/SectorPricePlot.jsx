@@ -66,11 +66,14 @@ export function prepareSectorPlot(points, endDay, interval, style) {
   const bars = (interval === 'W' || interval === 'M' ? aggregateCompanyPricePoints(source,interval) : source)
     .map(p => ({...p, time:toTime(p.date)*1000}));
   if (!bars.length || (!candles && bars.length < 2)) return null;
-  return {start, end, history, bars, candles};
+  // A session can report traded shares even when its OHLC range is incomplete.
+  const quantities = visible.filter(p => Number.isFinite(p.volume) && p.volume > 0);
+  const volumes = interval === 'W' || interval === 'M' ? aggregateCompanyPricePoints(quantities,interval) : quantities;
+  return {start, end, history, bars, candles, volumes};
 }
 
 export function SectorPricePlot({plot, interval, style, technical, lang, t}) {
-  const {start, end, history, bars, candles} = plot;
+  const {start, end, history, bars, candles, volumes} = plot;
   const hourly = interval === 'hour';
 
   const drawn = style === 'heikin' ? heikinAshi(bars) : bars;
@@ -92,7 +95,9 @@ export function SectorPricePlot({plot, interval, style, technical, lang, t}) {
   const y = price => max === min ? 47 : 85-(price-min)/(max-min)*76;
   const coords = line => line.map(p => x(p.time)+','+y(p.value)).join(' ');
   const half = interval === 'W' ? 3 : interval === 'M' ? 7 : hourly ? 3 : 0.65;
-  const maxVolume = Math.max(0,...bars.map(p => p.volume || 0));
+  const logMaxVolume = Math.log1p(Math.max(0,...volumes.map(p => p.volume)));
+  const shareCount = new Intl.NumberFormat(lang);
+  const shareUnit = t('шт.', 'dona', 'shares');
   const axisLabel = time => new Intl.DateTimeFormat(lang, hourly
     ? {hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'UTC'}
     : {month:'short',timeZone:'UTC'}).format(time);
@@ -103,7 +108,7 @@ export function SectorPricePlot({plot, interval, style, technical, lang, t}) {
       {trend.length > 0 && <span className="sector-trend-key">{t('Линия тренда','Trend chizig‘i','Trend line')}</span>}
       {!averages.length && !trend.length && t('Мало данных для теханализа','Texnik tahlil uchun ma’lumot kam','Insufficient indicator history')}
     </small>}
-    <span className="sector-chart-plot"><svg role="img" aria-label={label} viewBox="0 0 300 110" preserveAspectRatio="none">
+    <span className="sector-chart-plot"><svg role="img" aria-label={label} viewBox="0 0 300 94" preserveAspectRatio="none">
       {[9,47,85].map(h => <line key={h} className="plot-grid" x1="0" x2="300" y1={h} y2={h}/>)}
       {candles ? drawn.map((p,index) => {
         const cx = x(p.time);
@@ -118,8 +123,21 @@ export function SectorPricePlot({plot, interval, style, technical, lang, t}) {
       }) : <polyline className="plot-close" points={drawn.map(p => x(p.time)+','+y(p.close)).join(' ')}/>}
       {averages.map(({n,line}) => <polyline key={n} data-sma={n} className={'sector-overlay sma-'+n} points={coords(line)}/>)}
       {trend.length > 0 && <polyline data-trend="linear" className="sector-overlay sector-trend-key" points={coords(trend)}/>}
-      {maxVolume > 0 && bars.filter(p => p.volume > 0).map(p => <line className="plot-volume" key={p.time} x1={x(p.time)} x2={x(p.time)} y1={109-16*p.volume/maxVolume} y2="109"/>)}
-    </svg><small><span>{formatMarketNumber(max,lang)}</span><span>{formatMarketNumber(min,lang)}</span></small></span>
+    </svg><small><span>{formatMarketNumber(max,lang)}</span><span>{formatMarketNumber(min,lang)}</span></small>
+      {volumes.length > 0 && <>
+        <svg className="sector-volume-plot" aria-hidden="true" viewBox="0 0 300 42" preserveAspectRatio="none">
+          {volumes.map(p => {
+            const height = 40 * Math.log1p(p.volume) / logMaxVolume;
+            return <rect className="plot-volume" key={p.date} x={x(toTime(p.date)*1000)-half} y={42-height} width={half*2} height={height}>
+              <title>{p.date.replace('T',' ')} · {shareCount.format(p.volume)} {shareUnit}</title>
+            </rect>;
+          })}
+        </svg>
+        <span className="sector-volume-axis" title={t('Логарифмическая шкала объёма','Hajmning logarifmik shkalasi','Logarithmic volume scale')}>
+          <span>{t('Объём, шт.','Hajm, dona','Vol., shares')}</span><span>{t('лог.','log.','log')}</span>
+        </span>
+      </>}
+    </span>
     <span className="sector-chart-months" aria-hidden="true">{[start,(start+end)/2,end].map(time => <span key={time}>{axisLabel(time)}</span>)}</span>
   </span>;
 }

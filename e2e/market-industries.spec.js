@@ -437,6 +437,31 @@ test('Performance Chart batches a paginated sector and retries unavailable histo
   await expect(page.locator('.sector-pages')).toHaveCount(0);
 });
 
+test('UPOS volume stays readable beside the September block trade', async ({page}) => {
+  await openMarket(page, '/market?view=performance', {id:2}, {}, ['UPOS'], '2026-12-03');
+  // Openinfo daily history for ordinary shares UZ7005280001.
+  const series = [
+    ['20260910',14500,37536612,14500,14500,14250,2589],
+    ['20260916',18132,3909686279,18132,18132,14500,269296],
+    ['20261202',31005.01,1388090,30200,34099,30200,44],
+  ];
+  await page.route('**/api/quotes/series?**', route => route.fulfill({json:{ok:true,series:{UPOS:series}}}));
+  await page.getByRole('region',{name:'За сессию'}).getByRole('button').click();
+  const card = page.locator('.sector-chart-card');
+  await expect(card.getByText('Объём, шт.',{exact:true})).toBeVisible();
+  await expect(card.getByText('лог.',{exact:true})).toBeVisible();
+  const bars = card.locator('.plot-volume');
+  await expect(bars).toHaveCount(3);
+  const heights = await bars.evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().height));
+  expect(heights[2]).toBeGreaterThan(5);
+  expect(heights[2]).toBeLessThan(heights[0]);
+  expect(heights[0]).toBeLessThan(heights[1]);
+  await expect(bars.last().locator('title')).toContainText(/44 шт/);
+  await page.getByRole('button',{name:'Месяц',exact:true}).click();
+  await expect(bars).toHaveCount(2);
+  await expect(bars.first().locator('title')).toContainText(/271\s?885 шт/);
+});
+
 test('IPTB and HMKB draw the selected candle style across rounded and incomplete sessions', async ({page}) => {
   await openMarket(page, '/market?view=performance', {id:2}, {}, ['IPTB','HMKB'], '2026-12-02');
   await page.route('**/api/quotes/series?**', route => route.fulfill({json:{ok:true,series:{

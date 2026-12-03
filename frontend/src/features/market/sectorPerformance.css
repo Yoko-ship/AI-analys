@@ -27,8 +27,8 @@
 .sector-chart-plot {
   display: grid;
   grid-template-columns: minmax(0,1fr) auto;
-  gap: 6px;
-  height: clamp(150px, 34cqi, 210px);
+  column-gap: 6px;
+  grid-template-rows: clamp(150px, 34cqi, 210px);
 }
 .sector-chart-plot svg { display: block; width: 100%; height: 100%; }
 .sector-chart-plot :is(line, rect, path, polyline) { vector-effect: non-scaling-stroke; }
@@ -36,8 +36,8 @@
 .sector-chart-plot rect:not([fill]) { stroke: none; }
 .sector-chart-plot small {
   display: grid;
-  /* Center each price label on its grid line at 9 or 85 of 110 SVG units. */
-  grid-template-rows: 16.36% 1fr 45.45%;
+  /* Center each price label on its grid line at 9 or 85 of 94 SVG units. */
+  grid-template-rows: 19.15% 1fr 19.15%;
   align-items: center;
   text-align: right;
 }
@@ -49,7 +49,9 @@
 .plot-up { stroke: var(--success); fill: var(--success); }
 .plot-down { stroke: var(--danger); fill: var(--danger); }
 .plot-close { fill: none; stroke: var(--chart-primary); stroke-width: 1.6; }
-.plot-volume { stroke: var(--muted-light); }
+.sector-chart-plot .sector-volume-plot { height: 42px; border-bottom: 1px solid var(--chart-grid); }
+.plot-volume { fill: var(--text-secondary); }
+.sector-volume-axis { align-self: center; display: grid; text-align: right; color: var(--text-secondary); font-size: max(12px, .75rem); }
 .sector-pages { display: flex; gap: 12px; align-items: center; justify-content: center; margin-top: 16px; }
 @media (max-width: 880px) { .sector-rankings { grid-template-columns: 1fr; gap: 24px; } }
 .sector-turnover { margin-top: 4px; color: var(--muted); font-size: .72rem; }
