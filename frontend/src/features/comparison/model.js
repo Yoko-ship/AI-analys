@@ -5,6 +5,38 @@ export const MAX_COMPANIES = 4;
 export const SAVED_KEY = 'uzstock_comparisons_v1'; // Public localStorage name. gitleaks:allow
 const DEFAULT_TICKERS = ['HMKB', 'IPKY', 'SQBN'];
 
+const bankRows = [
+  ['earning_assets', 'balance', 'amount', 'Процентные активы', 'Foiz keltiruvchi aktivlar', 'Interest-earning assets'],
+  ['investments_net', 'balance', 'amount', 'Инвестиции, нетто', 'Sof investitsiyalar', 'Net investments'],
+  ['total_liabilities', 'balance', 'amount', 'Обязательства всего', 'Jami majburiyatlar', 'Total liabilities'],
+  ['average_equity', 'balance', 'amount', 'Средний капитал', 'O‘rtacha kapital', 'Average equity'],
+  ['interest_expense', 'income', 'amount', 'Процентные расходы', 'Foizli xarajatlar', 'Interest expense'],
+  ['net_interest_before_ecl', 'income', 'amount', 'Чистый процентный доход до резервов', 'Zaxiralargacha sof foizli daromad', 'Net interest income before provisions'],
+  ['fee_income', 'income', 'amount', 'Комиссионные доходы', 'Komissiya daromadlari', 'Fee income'],
+  ['fee_expense', 'income', 'amount', 'Комиссионные расходы', 'Komissiya xarajatlari', 'Fee expense'],
+  ['operating_expenses', 'income', 'amount', 'Операционные расходы', 'Operatsion xarajatlar', 'Operating expenses'],
+  ['credit_loss_expense', 'income', 'amount', 'Отчисления в резервы под убытки (ECL)', 'Kredit zararlari uchun ajratmalar (ECL)', 'Credit loss charge (ECL)'],
+  ['income_tax', 'income', 'amount', 'Налог на прибыль', 'Foyda solig‘i', 'Income tax'],
+  ['period_price', 'market', 'price', 'Последняя цена к концу периода', 'Davr oxirigacha so‘nggi narx', 'Last close by period end'],
+  ['shares', 'market', 'shares', 'Акции в обращении по классу', 'Muomaladagi aksiyalar, aksiya turi bo‘yicha', 'Outstanding shares of selected class'],
+  ['bvps', 'ratios', 'price', 'Балансовая стоимость акции', 'Aksiyaning balans qiymati', 'Book value per share'],
+  ['cbu_loans', 'banking', 'amount', 'Объём кредитного портфеля · ЦБ', 'Kredit portfeli · MB', 'Loan portfolio · CBU'],
+  ['loan_cagr', 'banking', 'percent', 'CAGR кредитного портфеля за 3 года', 'Kredit portfelining 3 yillik CAGR', 'Loan portfolio CAGR · 3 years'],
+  ['npl', 'banking', 'percent', 'Доля проблемных кредитов · NPL', 'Muammoli kreditlar ulushi · NPL', 'Non-performing loans · NPL'],
+  ['cbu_deposits', 'banking', 'amount', 'Объём депозитов · ЦБ', 'Depozitlar hajmi · MB', 'Deposits · CBU'],
+  ['company_deposits', 'banking', 'amount', 'Депозиты юрлиц', 'Yuridik shaxslar depozitlari', 'Corporate deposits'],
+  ['household_deposits', 'banking', 'amount', 'Депозиты физлиц', 'Jismoniy shaxslar depozitlari', 'Household deposits'],
+  ['company_loans', 'banking', 'amount', 'Кредиты юрлицам', 'Yuridik shaxslarga kreditlar', 'Corporate loans'],
+  ['household_loans', 'banking', 'amount', 'Кредиты физлицам', 'Jismoniy shaxslarga kreditlar', 'Household loans'],
+  ['rsi14', 'technical', 'points', 'RSI (14)', 'RSI (14)', 'RSI (14)'],
+  ...[20, 50, 200].map(n => [`sma${n}`, 'technical', 'percent', `Отклонение цены от SMA ${n}`,
+    `Narxning SMA ${n} dan farqi`, `Price vs SMA ${n}`]),
+  ['dividend_dps', 'dividends', 'price', 'Объявленные дивиденды на акцию', 'Aksiyaga e’lon qilingan dividendlar', 'Declared dividends per share'],
+  ['dividend_yield', 'dividends', 'percent', 'Дивидендная доходность за период', 'Davr uchun dividend daromadliligi', 'Dividend yield for the period'],
+].map(([key, group, type, ...label]) => ({key, group, type, label, bankOnly: true, family: 'bank'}));
+
+export const depositDetails = ['company_deposits', 'household_deposits', 'company_loans', 'household_loans'];
+
 export const METRICS = [
   { key: 'interest_income', group: 'income', type: 'amount', family: 'bank', label: ['Процентные доходы', 'Foizli daromadlar', 'Interest income'] },
   { key: 'revenue', group: 'income', type: 'amount', family: 'corporate', label: ['Выручка', 'Tushum', 'Revenue'] },
@@ -20,6 +52,7 @@ export const METRICS = [
   { key: 'pb', group: 'ratios', type: 'multiple', label: ['Цена / капитал · P/B', 'Narx / kapital · P/B', 'Price / book · P/B'] },
   { key: 'price', group: 'market', type: 'price', label: ['Цена акции', 'Aksiya narxi', 'Share price'] },
   { key: 'market_cap', group: 'market', type: 'amount', label: ['Капитализация', 'Kapitallashuv', 'Market capitalization'] },
+  ...bankRows,
   { key: 'turnover', group: 'market', type: 'amount', label: ['Оборот за сессию', 'Sessiya aylanmasi', 'Session turnover'] },
 ];
 
@@ -66,8 +99,8 @@ export function comparisonValue(ticker,key,state,data) {
 
 export function formatComparisonValue(value,metric,state,language) {
   if (!Number.isFinite(value)) return '—';
-  const display=metric.type==='amount'?value/(state.unit==='million'?1e6:1e9):value;
-  return num(display,language,metric.type==='amount'?3:2)+(metric.type==='percent'?'%':metric.type==='multiple'?'×':'');
+  const display=metric.type==='shares'?value/1e9:metric.type==='amount'?value/(state.unit==='million'?1e6:1e9):value;
+  return num(display,language,['shares','amount'].includes(metric.type)?3:2)+(metric.type==='percent'?'%':metric.type==='multiple'?'×':'');
 }
 
 export function comparisonCsv(state,language,data) {
@@ -80,7 +113,7 @@ export function comparisonCsv(state,language,data) {
     [comparisonText(language,'unit'),comparisonText(language,state.unit)],
     [comparisonText(language,'exportNote')],[],
     [comparisonText(language,'metric'),...state.tickers],
-    ...METRICS.map(metric=>[translatedLabel(metric.label,language),...state.tickers.map(ticker=>{
+    ...METRICS.filter(metric => !metric.bankOnly || data.companies.some(c => metric.key in (c.metrics || {}))).map(metric=>[translatedLabel(metric.label,language),...state.tickers.map(ticker=>{
       const {value}=comparisonValue(ticker,metric.key,state,data);
       return value===null?'':formatComparisonValue(value,metric,state,language);
     })]),[],['Ticker','Metric','Status','Source','Period','Market date','Valuation basis'],

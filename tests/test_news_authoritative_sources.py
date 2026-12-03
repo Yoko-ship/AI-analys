@@ -40,6 +40,36 @@ def _source(source_id: str) -> dict:
     return next(s for s in REGISTRY if s["id"] == source_id)
 
 
+def test_scheduled_imf_source_collects_dated_articles_from_the_news_listing(monkeypatch):
+    source = _source("imf")
+    assert source in collectors_news_sources.load_sources()
+    assert source["origin"] == "international"
+    article = "/en/news/articles/2026/10/01/pr26315-imf-executive-board-concludes-the-2026-comprehensive-surveillance-review"
+    feature = "/en/news/articles/2026/08/19/cf-nepal-stabilizes-its-economy-and-sets-its-sights-higher"
+    headline = "IMF Executive Board Concludes the 2026 Comprehensive Surveillance Review"
+    class Listing:
+        text = f"""
+            <a href="/en/news">All News</a>
+            <a href="https://www.imf.org{article}?utm_source=rss">October 2, 2026{headline}</a>
+            <a href="{article}">{headline}</a>
+            <a href="{feature}">Nepal Stabilizes Its Economy</a>
+            """
+
+        def raise_for_status(self):
+            pass
+
+    def get(url, **kwargs):
+        assert url == "https://www.imf.org/en/news"
+        return Listing()
+
+    monkeypatch.setattr(nc.requests, "get", get)
+    items = collectors_news_runner._FETCHERS[source["type"]](source, 2)
+    assert [(item["url"], item["title"], item["published_at"], item["lang"]) for item in items] == [
+        ("https://www.imf.org" + article, headline, "2026-10-02", "en"),
+        ("https://www.imf.org" + feature, "Nepal Stabilizes Its Economy", "2026-08-19", "en"),
+    ]
+
+
 class TestSlugTitlesGetTheirCapitalsBack:
     @pytest.mark.parametrize("slug_title, expected", [
         # The one Fitch actually published on 2026-07-29 — 'jsc' is an acronym, not a word.

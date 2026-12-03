@@ -88,6 +88,7 @@ _TICKER_SECTORS: dict[str, str] = {
     "UTYK": "transport", "UVGT": "transport",
     "METQ": "other", "UQEQ": "other",
     "TGPG": "professional",
+    "OTNGK": "construction",
     # Investment funds
     "UZNF": "funds", "UZNFP": "funds",  # National Investment Fund of Uzbekistan
     "ODMP": "funds",  # «Daromad Plus» investitsiya fondi AJ

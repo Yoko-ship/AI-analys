@@ -1,5 +1,6 @@
 import { NEWS_TX, newsRelTime } from "./editorial.jsx";
 import React from "react";
+import "./publisher-picker.css";
 import { markSearchResult, trackProductAction } from '../../lib/productActions.js';
 import { CorporateEvents } from "./CorporateEvents.jsx";
 import { useTranslationTick } from "./newsTranslation.js";
@@ -20,6 +21,7 @@ export function NewsView({
     state,
     tab,
     instrument,
+    publishers, selection, selectPublishers,
     corporateEventId,
     selectTab,
     selectInstrument
@@ -37,6 +39,8 @@ export function NewsView({
     error,
     items: sourceItems
   } = state;
+  const [sourcesOpen, setSourcesOpen] = React.useState(false);
+  const activePublishers = publishers.filter(name => selection === null || selection.includes(name));
   const [newsSearch, setNewsSearch] = React.useState("");
   const searchLabel = language === "en" ? "Search news" : language === "uz" ? "Yangiliklarni qidirish" : "Поиск новостей";
   const items = React.useMemo(() => {
@@ -84,10 +88,34 @@ export function NewsView({
       </nav>
       </div>
 
-      {tab !== "corporate" && tab !== "calendar" && <label className="newsdesk-search">
-        <span>{searchLabel}</span>
-        <input type="search" value={newsSearch} onChange={e => setNewsSearch(e.target.value)} />
-      </label>}
+      {tab === "general" && <>
+        <div className="newsdesk-tools">
+          <label className="newsdesk-search">
+            <span>{searchLabel}</span>
+            <input type="search" value={newsSearch} onChange={e => setNewsSearch(e.target.value)} />
+          </label>
+          {(publishers.length > 0 || selection !== null) && <button type="button" className="publisher-trigger"
+            aria-expanded={sourcesOpen} aria-controls="news-publishers" onClick={() => setSourcesOpen(!sourcesOpen)}>
+            {tx.publishers.title} <span>{selection === null ? tx.publishers.all : activePublishers.length}</span>
+          </button>}
+        </div>
+        {sourcesOpen && <div className="publisher-panel" id="news-publishers" role="group" aria-label={tx.publishers.title}>
+          <div className="publisher-actions">
+            <strong>{tx.publishers.title}</strong>
+            <button type="button" onClick={() => selectPublishers(null)}>{tx.publishers.selectAll}</button>
+            <button type="button" onClick={() => selectPublishers([])}>{tx.publishers.deselectAll}</button>
+          </div>
+          <div className="publisher-options">{publishers.map(name =>
+            <label key={name}>
+              <input type="checkbox" checked={activePublishers.includes(name)} onChange={e => {
+                const next = e.target.checked ? [...activePublishers, name] : activePublishers.filter(item => item !== name);
+                selectPublishers(next.length === publishers.length ? null : next);
+              }} />
+              {name}
+            </label>
+          )}</div>
+        </div>}
+      </>}
 
       {/* A second row, not three more tabs beside the first: this narrows
           «Корпоративные», it is not a fourth peer of it. */}
@@ -107,7 +135,7 @@ export function NewsView({
           <div className="newsdesk-loading-lead" />
           <div className="newsdesk-loading-feed" />
         </div> : error ? <div className="led-empty">{tx.error}</div> : !items.length ? <div className="led-empty">
-          {newsSearch.trim() ? language === "en" ? "No news matches your search." : language === "uz" ? "So‘rovingiz bo‘yicha yangiliklar yo‘q." : "По вашему запросу новостей нет." : tab === "general" ? tx.empty : tx.emptyTab || tx.empty}
+          {selection?.length === 0 ? tx.publishers.empty : newsSearch.trim() ? language === "en" ? "No news matches your search." : language === "uz" ? "So‘rovingiz bo‘yicha yangiliklar yo‘q." : "По вашему запросу новостей нет." : tab === "general" ? tx.empty : tx.emptyTab || tx.empty}
         </div> : <div className="newsdesk-board">
           <section className="newsdesk-feed-layout">
             <main className="newsdesk-feed">

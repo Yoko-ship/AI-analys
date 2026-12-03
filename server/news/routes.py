@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 from fastapi import Depends
-from fastapi import HTTPException
+from fastapi import HTTPException, Query
 from functools import partial
 from pydantic import BaseModel
 from pydantic import Field
-from typing import Any
+from typing import Annotated, Any
 import asyncio
 import formulas
 import news_store
@@ -171,7 +171,9 @@ async def api_news(limit: int = 60, days: int = 180) -> dict[str, Any]:
 @router.get("/api/news/feed")
 async def api_news_feed(limit: int = 60, days: int = 30, type: str | None = None,
                         order: str = "rank", instrument: str | None = None,
-                        category: str | None = None, section: str | None = None) -> dict[str, Any]:
+                        category: str | None = None, section: str | None = None,
+                        publisher: Annotated[list[str] | None, Query(max_length=500)] = None,
+                        include_publishers: bool = False) -> dict[str, Any]:
     """Editorial news feed (§3.11): classified, market-relevant items, ranked by impact.
 
     Distinct from /api/news (the market-events timeline). Each item carries a
@@ -192,6 +194,10 @@ async def api_news_feed(limit: int = 60, days: int = 30, type: str | None = None
     non-disclosure sources, ``corporate`` for issuers' own disclosures. It is
     independent of the classifier type, so press coverage of a company stays
     general news. Unset preserves the mixed feed for existing API clients.
+
+    Repeat ``publisher`` to include several bylines. Omit it for all or pass an empty
+    value for none. ``include_publishers`` lists available bylines in the section and
+    date window independently of the selected publishers and page limit.
 
     ``category`` remains a legacy topic filter (news_store.NEWS_CATEGORIES).
 
@@ -235,13 +241,15 @@ async def api_news_feed(limit: int = 60, days: int = 30, type: str | None = None
         None, partial(news_store.get_news_feed, limit=limit, days=days, news_type=type,
                       order="recent" if order == "recent" else "rank",
                       instrument=instrument, ticker_types=ticker_types, notes=notes,
-                      category=category, section=section))
+                      category=category, section=section, publishers=publisher, include_publishers=include_publishers))
     body: dict[str, Any] = {"ok": True, "count": len(items), "items": items,
                             "disclaimer": NEWS_DISCLAIMER}
     # Diagnostic, not rendered: the news page showed this and the customer had
     # it removed — a reader does not care that TNGB has no catalog type. It
     # stays on the response because it is the only place the gap is visible at
     # all, and the items themselves are still reachable under «Все бумаги».
+    if include_publishers:
+        body["publishers"] = notes.get("publishers", [])
     if notes.get("untyped_tickers"):
         body["untyped_tickers"] = notes["untyped_tickers"]
     return http._json_safe(body)

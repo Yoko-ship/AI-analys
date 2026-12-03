@@ -4,7 +4,7 @@ import { setupLanding, setupLandingMember } from './landing-fixtures.js';
 
 const palette = {
   dark: { background: 'rgb(11, 13, 18)', header: 'rgb(14, 16, 22)', accent: '#8b7cff', hero: 'rgb(17, 20, 27)', masthead: 'rgb(10, 17, 32)', ink: 'rgb(243, 245, 251)', brand: 'rgb(240, 244, 255)', blend: 'normal' },
-  light: { background: 'rgb(232, 230, 225)', header: 'rgb(241, 239, 234)', accent: '#6257d9', hero: 'rgb(245, 243, 239)', masthead: 'rgb(241, 239, 234)', ink: 'rgb(24, 33, 55)', brand: 'rgb(24, 33, 55)', blend: 'normal' },
+  light: { background: 'rgb(255, 255, 255)', header: 'rgb(255, 255, 255)', accent: '#6257d9', hero: 'rgb(255, 255, 255)', masthead: 'rgb(255, 255, 255)', ink: 'rgb(24, 33, 55)', brand: 'rgb(24, 33, 55)', blend: 'normal' },
 };
 
 const listNews = [
@@ -124,7 +124,10 @@ for (const width of [2560, 1440, 390]) {
         await expect(page.locator('.topbar .brand-title')).toHaveCSS('color', expected.brand);
         await expect(page.locator('.landing-hero-art img')).toHaveCSS('mix-blend-mode', expected.blend);
         await expect(page.locator('.landing-hero-art img')).toHaveCSS('filter', 'none');
-        // Lower glare must preserve readable text and the primary action.
+        if (expected === palette.light) {
+          await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#ffffff');
+        }
+        // Both palettes must keep text and the primary action readable.
         const contrasts = await page.locator('.landing-hero').evaluate(hero => {
           const luminance = color => color.match(/[\d.]+/g).slice(0, 3).map(Number)
             .map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)

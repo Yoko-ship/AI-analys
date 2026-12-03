@@ -228,3 +228,17 @@ html[data-theme="light"] .cc-button-primary { color: var(--panel); }
 .cc-source-company a { color: var(--accent); text-decoration: none; }
 .cc-source-company small { display: block; margin-top: 4px; color: var(--muted); font-size: 10px; }
 .cc-page-actions .cc-button { max-width: 100%; }
+
+.cc-bank-details {
+  display: block;
+  border: 0;
+  padding: 5px 0;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+  font: inherit;
+}
+.cc-bank-details::after { content: ' ▾'; }
+.cc-bank-details[aria-expanded="true"]::after { content: ' ▴'; }
+.cc-table-tools { flex-wrap: wrap; }
+.cc-categories { flex-wrap: wrap; max-width: 100%; }

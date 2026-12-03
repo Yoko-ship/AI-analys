@@ -44,10 +44,9 @@
   animation: language-menu-arrive 140ms ease-out;
 }
 .language-menu[data-landing="true"] {
-  --language-bg: #f5f3ef;
   --language-ink: #182137;
   --language-muted: #596575;
-  --language-line: #b8b8b2;
+  --language-line: #b8b8b8;
   --language-accent: #063de9;
   --language-selection: #edf2ff;
 }

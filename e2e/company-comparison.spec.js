@@ -114,7 +114,7 @@ for (const locale of [
       });
       return route.fulfill({json: response});
     });
-    await page.goto(locale.path);
+    await page.goto(locale.path + '?companies=UZTL,UZMK');
     const screen = page.getByTestId('company-comparison');
     const table = screen.getByRole('table');
     await expect(table.getByRole('rowheader', {name: locale.profit, exact: true})).toBeVisible();
@@ -129,6 +129,33 @@ for (const locale of [
     await page.screenshot({path: testInfo.outputPath(`comparison-financials-${locale.language}.png`), fullPage: true});
   });
 }
+
+test('bank comparison expands CBU deposits and loans and compares market, technical and dividend figures', async ({page}) => {
+  await page.route('**/api/company-comparison?**', route => {
+    const data = responseFor(new URL(route.request().url()));
+    Object.assign(data.companies[0].metrics, {
+      cbu_deposits:{value:37651e9,as_of:'2026-10-01'}, company_deposits:{value:25068e9},
+      npl:{value:3}, rsi14:{value:57}, dividend_dps:{value:0}, bvps:{value:53.7},
+    });
+    return route.fulfill({json:data});
+  });
+  await page.goto('/compare?companies=SQBN,HMKB&period=2026Q3');
+  const row = name => page.getByRole('row').filter({has:page.getByRole('rowheader',{name,exact:true})});
+  await expect(row('Deposits · CBU')).toContainText('37,651');
+  await expect(row('Deposits · CBU')).toContainText('2026-10-01');
+  const details = page.getByRole('button',{name:'Details',exact:true});
+  await expect(row('Corporate deposits')).toHaveCount(0);
+  await details.click();
+  await expect(row('Corporate deposits')).toContainText('25,068');
+  await expect(row('Household loans')).toBeVisible();
+  await details.click();
+  await expect(row('Household loans')).toHaveCount(0);
+  await expect(row('Non-performing loans · NPL')).toContainText('3%');
+  await expect(row('Book value per share')).toContainText('53.7');
+  await expect(row('Market capitalization')).toBeVisible();
+  await expect(row('RSI (14)')).toContainText('57');
+  await expect(row('Declared dividends per share')).toContainText('0');
+});
 
 test('backend failure shows retry and never falls back to sample figures', async ({ page }) => {
   const requests = [];

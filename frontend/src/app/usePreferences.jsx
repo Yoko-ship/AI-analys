@@ -55,7 +55,7 @@ export function usePreferences() {
     document.documentElement.style.colorScheme = theme;
     const themeMeta = document.querySelector('meta[name="theme-color"]');
     if (themeMeta) {
-      themeMeta.setAttribute("content", theme === "dark" ? "#0a0f1a" : "#f8fafc");
+      themeMeta.setAttribute("content", theme === "dark" ? "#0a0f1a" : "#ffffff");
     }
     localStorage.setItem(THEME_KEY, theme);
   }, [theme]);

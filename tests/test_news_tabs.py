@@ -108,6 +108,31 @@ class TestNewsReadingSections:
         items = ns.get_news_feed(section="general", order="recent", days=0, limit=1)
         assert len(items) == 1 and items[0]["source_id"] in {"spot", "fitch"}
 
+    def test_publisher_picker_reads_the_whole_section_before_limiting(self, stored):
+        with stored() as conn:
+            conn.execute("ALTER TABLE news ADD COLUMN source TEXT")
+            conn.execute("UPDATE news SET source = CASE source_id WHEN 'spot' THEN 'Spot.uz' "
+                         "WHEN 'fitch' THEN 'Fitch Ratings' ELSE 'OpenInfo' END")
+            for i in range(100):
+                conn.execute("INSERT INTO news VALUES (?, 'wire', 'Market update', "
+                             "'2026-10-27', '2026-10-27', 'Market Wire')", (7000 + i,))
+                conn.execute("INSERT INTO news_nlp VALUES (?, 'market', 'neutral', 0, 'low', "
+                             "'unclear', '[]', NULL, 1, 1)", (7000 + i,))
+            # Legacy articles can carry a byline without a collector ID.
+            conn.execute("UPDATE news SET source_id = NULL WHERE id = 6581")
+
+        def feed(publishers, limit):
+            return asyncio.run(news_routes.api_news_feed(
+                section="general", days=0, order="recent", limit=limit,
+                publisher=publishers, include_publishers=True))
+
+        for chosen, expected in [(["Spot.uz"], {6581}), (["Fitch Ratings", "Spot.uz"], {6574, 6581}),
+                                 (["OpenInfo"], set()), ([""], set())]:
+            result = feed(chosen, max(1, len(expected)))
+            assert {item["id"] for item in result["items"]} == expected
+            assert result["publishers"] == ["Fitch Ratings", "Market Wire", "Spot.uz"]
+        assert feed(None, 1)["items"][0]["source"] == "Market Wire"
+
     def test_api_passes_the_reading_section_to_the_store(self, monkeypatch):
         asked = []
         monkeypatch.setattr(ns, "get_news_feed", lambda **kwargs: asked.append(kwargs) or [])

@@ -33,6 +33,7 @@ def fetch_pending(source: dict[str, Any], limit: int) -> list[dict[str, Any]]:
 
 
 _FETCHERS = {"rss": collectors_news_sources.fetch_rss, "openinfo": collectors_news_filings.fetch_openinfo, "html_list": collectors_news_sources.fetch_html_list,
+             "imf_news": collectors_news_sources.fetch_imf_news,
              "sitemap": collectors_news_sources.fetch_sitemap, "html": fetch_pending, "telegram": fetch_pending}
 
 

@@ -148,6 +148,7 @@ ORG_ID_OVERRIDE = {
     # Do not substitute the lookalike "O'zbekinvest Hayot" (org 898): different issuer.
     "UZIN": 835, "UZINP": 835,                 # "O'zbekinvest", INN 201222058
     "ODMP": 538,                               # «Daromad Plus» IF AJ, INN 202081907; no exchange ticker
+    "OTNGK": 614,                              # Toshneftegazqurilish, INN 202737167; filed as TGZK
 }
 
 # Tickers with no openinfo source at all — never auto-reconciled (раздел 8).

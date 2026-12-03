@@ -123,7 +123,7 @@ for (const [width, theme] of [[1440, 'light'], [1440, 'dark'], [320, 'light'], [
     expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(900);
     // Chromium can report a subpixel rounding error during the arrival transform.
     for (const option of await page.getByRole('option').all()) expect((await option.boundingBox()).height).toBeGreaterThanOrEqual(43.9);
-    await expect(menu).toHaveCSS('background-color', theme === 'dark' ? 'rgb(21, 33, 55)' : 'rgb(245, 243, 239)');
+    await expect(menu).toHaveCSS('background-color', theme === 'dark' ? 'rgb(21, 33, 55)' : 'rgb(255, 255, 255)');
     await page.screenshot({path:testInfo.outputPath('language-menu.png')});
     await page.screenshot({path:testInfo.outputPath('language-control.png'), clip: {
       x: Math.max(0, menuBox.x - 16), y: Math.max(0, triggerBox.y - 8),

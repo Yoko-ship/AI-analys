@@ -71,12 +71,12 @@ test('workspace cards retain their layout and share the landing header color', a
     const header = page.locator('.topbar');
     await expect(header).toBeVisible();
     await expectPlainActiveNavigation(page, 'light', path.startsWith('/catalog') ? 'rgb(81, 69, 183)' : undefined);
-    await expect(header).toHaveCSS('background-color', 'rgb(241, 239, 234)');
+    await expect(header).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   }
   await page.goto('/market');
   await expect(page.locator('.app-shell-wrap')).not.toHaveAttribute('data-ui', 'purple');
   await expect(page.locator('.market-table-wrap')).toBeVisible();
-  await expect(page.locator('.topbar')).toHaveCSS('background-color', 'rgb(241, 239, 234)');
+  await expect(page.locator('.topbar')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
 });
 
 for (const theme of ['light','dark']) {

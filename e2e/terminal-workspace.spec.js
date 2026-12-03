@@ -854,6 +854,8 @@ for(const [theme,width] of [['light',1440],['dark',390]]) test(`EQS and RV keep 
   const sector=page.locator('.terminal-bank-sector');
   const headers=['Банк','Доля активов, %','Доля кредитов, %','Доля капитала, %','Доля депозитов, %','Кредиты физлиц','Кредиты юрлиц','Депозиты физлиц','Депозиты юрлиц'];
   async function checkFigures(mode) {
+    const link = comparison.getByRole('link', {name:'Сравнить банки по НСБУ'});
+    await expect(link).toHaveAttribute('href', /compare\?companies=AGBA%2CHMKB&period=2025/);
     await expect(comparison.getByRole('columnheader')).toHaveText(headers);
     await expect(comparison.locator('table a')).toHaveCount(0);
     const agba=comparison.getByRole('row').filter({has:page.getByRole('rowheader',{name:'AGBA',exact:true})});

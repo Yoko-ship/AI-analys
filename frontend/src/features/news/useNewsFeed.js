@@ -2,7 +2,24 @@ import { dataFetch as fetch } from "../../session/dataFetch.js";
 import React from "react";
 import { NEWS_TABS, newsInstrumentFromLocation, newsTabFromLocation } from "./newsRouting.js";
 import { localizedPath, locationLanguage } from "../../lib/languagePath.js";
+const storageKey = "uz_news_publishers";
+function savedPublishers() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey));
+    return Array.isArray(saved) && saved.every(name => typeof name === "string") ? saved : null;
+  } catch { return null; }
+}
+
 export function useNewsFeed({}) {
+  const [publishers, setPublishers] = React.useState([]);
+  const [selection, setSelection] = React.useState(savedPublishers);
+  function selectPublishers(next) {
+    setSelection(next);
+    try {
+      if (next === null) localStorage.removeItem(storageKey);
+      else localStorage.setItem(storageKey, JSON.stringify(next));
+    } catch { /* Preferences still apply to this visit. */ }
+  }
   const [state, setState] = React.useState({
     loading: true,
     error: false,
@@ -43,7 +60,7 @@ export function useNewsFeed({}) {
     pushQuery("corporate", key);
   }, [pushQuery]);
   React.useEffect(() => {
-    let alive = true;
+    const controller = new AbortController();
     // Corporate news and the calendar fetch their own endpoints.
     if (tab !== "general") {
       setState({
@@ -59,26 +76,25 @@ export function useNewsFeed({}) {
       items: []
     });
     const section = NEWS_TABS.find(t => t.key === tab).section;
-    fetch(`/api/news/feed?limit=60&days=30&section=${section}`).then(r => r.json()).then(d => {
-      if (alive) setState({
-        loading: false,
-        error: !d || !d.ok,
-        items: d && d.items || []
-      });
+    const params = new URLSearchParams({ limit: "60", days: "30", section, include_publishers: "true" });
+    if (selection !== null) {
+      for (const name of selection.length ? selection : [""]) params.append("publisher", name);
+    }
+    fetch(`/api/news/feed?${params}`, { signal: controller.signal }).then(r => r.json()).then(d => {
+      if (controller.signal.aborted) return;
+      if (d?.ok) setPublishers(d.publishers || []);
+      setState({ loading: false, error: !d?.ok, items: d?.items || [] });
     }).catch(() => {
-      if (alive) setState({
-        loading: false,
-        error: true,
-        items: []
-      });
+      if (!controller.signal.aborted) setState({ loading: false, error: true, items: [] });
     });
-    return () => {
-      alive = false;
-    };
-  }, [reloadKey, tab, instrument]);
+    return () => controller.abort();
+  }, [reloadKey, tab, selection]);
   return {
     state,
     tab,
+    publishers,
+    selection,
+    selectPublishers,
     instrument,
     corporateEventId,
     selectTab,

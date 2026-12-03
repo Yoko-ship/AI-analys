@@ -1283,7 +1283,8 @@ def get_news_feed(
     min_relevance: float | None = None,
     instrument: str | None = None, ticker_types: dict[str, str] | None = None,
     notes: dict[str, Any] | None = None, category: str | None = None,
-    section: str | None = None,
+    section: str | None = None, publishers: list[str] | None = None,
+    include_publishers: bool = False,
 ) -> list[dict[str, Any]]:
     """Public editorial feed: relevant, classified items, **ranked by likely impact**.
 
@@ -1309,12 +1310,13 @@ def get_news_feed(
         # A tab is filed in Python (news_category), so read the whole window: a
         # small tab must not lose its items to the newest rows of a large one.
         fetch = 1000
-    conn = catalogue_storage.get_catalog_conn()
-    q = [
+    select = [
         "SELECT n.*, p.type, p.tone, p.tone_score, p.impact, p.direction, p.sectors_json, p.topic,",
         "       p.relevant, p.relevance_score,",
         "       (SELECT GROUP_CONCAT(e.ticker) FROM news_entities e",
         "         WHERE e.news_id = n.id) AS tickers_csv",
+    ]
+    q = [
         "FROM news n JOIN news_nlp p ON p.news_id = n.id",
         "WHERE 1=1",
     ]
@@ -1366,10 +1368,32 @@ def get_news_feed(
                  f" OR COALESCE(n.source_id, '') IN ({','.join('?' * len(disclosure))}))")
         params.extend(corporate)
         params.extend(disclosure)
-    q.append("ORDER BY COALESCE(n.published_at, n.collected_at) DESC LIMIT ?")
-    params.append(fetch)
-    rows = conn.execute(" ".join(q), params).fetchall()
-    conn.close()
+    # A discovery feed can carry several publishers under one collector ID.
+    byline = "COALESCE(NULLIF(TRIM(n.source), ''), NULLIF(TRIM(n.source_id), ''))"
+    conn = catalogue_storage.get_catalog_conn()
+    try:
+        if include_publishers and notes is not None:
+            source_query = [f"SELECT DISTINCT {byline} AS publisher", *q, f"AND {byline} IS NOT NULL"]
+            source_params = list(params)
+            threshold = _MIN_RELEVANCE if min_relevance is None else min_relevance
+            if order == "rank" and threshold > 0:
+                exempt = sorted(_AUTHORITATIVE_SOURCES)
+                source_query.append(f"AND (COALESCE(p.relevance_score, 0) >= ? OR n.source_id IN "
+                                    f"({','.join('?' * len(exempt))}))")
+                source_params.extend([threshold, *exempt])
+            names = conn.execute(" ".join(source_query), source_params).fetchall()
+            notes["publishers"] = sorted((r["publisher"] for r in names), key=lambda s: (s.casefold(), s))
+        if publishers is not None:
+            chosen = sorted({name.strip() for name in publishers if name.strip()})
+            if not chosen:
+                return []
+            q.append(f"AND {byline} IN ({','.join('?' * len(chosen))})")
+            params.extend(chosen)
+        q.append("ORDER BY COALESCE(n.published_at, n.collected_at) DESC LIMIT ?")
+        params.append(fetch)
+        rows = conn.execute(" ".join([*select, *q]), params).fetchall()
+    finally:
+        conn.close()
     items = [_row_to_item(r) for r in rows]
     if category:
         items = [it for it in items if it["category"] == category]

@@ -27,6 +27,7 @@ from delisted import DELISTED_TICKERS
 ALLOWED_SECTORS = (
     "finance",
     "manufacturing",
+    "construction",
     "mining",
     "transport",
     "logistics",

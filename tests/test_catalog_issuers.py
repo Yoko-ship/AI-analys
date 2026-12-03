@@ -69,6 +69,23 @@ def catalog(tmp_path, monkeypatch):
     return db
 
 
+def test_otngk_ordinary_share_is_searchable_and_resolves_to_its_filing_issuer(catalog, authenticated_reader):
+    from fastapi.testclient import TestClient
+
+    import api
+    from entity_resolver import resolve_security
+
+    response = TestClient(api.app).get("/api/companies")
+    assert response.status_code == 200
+    companies = response.json()["companies"]
+    rows = [row for row in companies if row["ticker"] == "OTNGK"]
+    assert len(rows) == 1
+    assert rows[0]["company_name"] == '"Toshneftegazqurilish" aksiyadorlik jamiyati'
+    assert rows[0]["sector"] == "construction"
+    security = {"ticker": "OTNGK", "isin": "UZ7010190005"}
+    assert resolve_security(security)["org_id"] == "614"
+
+
 class TestOneEntryPerIssuer:
     def test_a_bond_issuer_is_listed_once_not_once_per_series(self, catalog) -> None:
         rows = catalogue_filings.list_companies_with_stats()

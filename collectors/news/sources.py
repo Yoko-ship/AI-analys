@@ -202,6 +202,53 @@ def _parse_list_date(text: str) -> str | None:
         return None
 
 
+def _listing_soup(source: dict[str, Any]):
+    try:
+        from bs4 import BeautifulSoup
+    except ImportError:
+        collectors_news_settings.logger.error("beautifulsoup4 is not installed — run: pip install beautifulsoup4")
+        return None
+
+    try:
+        resp = requests.get(source["url"], timeout=20, headers=collectors_news_http._source_headers(source))
+        resp.raise_for_status()
+    except requests.RequestException as exc:
+        collectors_news_settings.logger.warning("listing fetch failed for %s: %s", source["id"], exc)
+        return None
+    return BeautifulSoup(resp.text, "html.parser")
+
+
+def fetch_imf_news(source: dict[str, Any], limit: int) -> list[dict[str, Any]]:
+    soup = _listing_soup(source)
+    if soup is None:
+        return []
+    articles = {}
+    host = urlsplit(source["url"]).netloc
+    for link in soup.select("a[href]"):
+        raw_url = urljoin(source["url"], link["href"])
+        url = _canonical_url(raw_url)
+        parts = urlsplit(url)
+        if parts.netloc != host or url in articles:
+            continue
+        path = re.fullmatch(r"/en/news/articles/(\d{4}/\d{2}/\d{2})/[^/]+", parts.path, re.I)
+        if not path:
+            continue
+        title = _clean_text(link.get_text(" ", strip=True))
+        prefix = re.match(r"^([A-Za-z]+ \d{1,2}, \d{4})\s*[-–—:]?\s*", title)
+        try:
+            if prefix:
+                day = datetime.strptime(prefix[1], "%B %d, %Y")
+                title = title[prefix.end():]
+            else:
+                day = datetime.strptime(path[1], "%Y/%m/%d")
+        except ValueError:
+            continue
+        if title:
+            articles[url] = {"url": url, "raw_url": raw_url, "title": title, "snippet": "",
+                             "published_at": day.date().isoformat(), "image_url": None, "lang": "en"}
+    return sorted(articles.values(), key=lambda item: item["published_at"], reverse=True)[:limit]
+
+
 def fetch_html_list(source: dict[str, Any], limit: int) -> list[dict[str, Any]]:
     """A server-rendered listing page read as a feed (§3.11).
 
@@ -215,24 +262,14 @@ def fetch_html_list(source: dict[str, Any], limit: int) -> list[dict[str, Any]]:
     the article's own thumbnail. No article page is opened and no body is stored, so the
     legal invariant (headline + our own summary + link) is untouched.
     """
-    try:
-        from bs4 import BeautifulSoup  # lazy: only html_list sources need it
-    except ImportError:
-        collectors_news_settings.logger.error("beautifulsoup4 is not installed — run: pip install beautifulsoup4")
-        return []
     selectors = source.get("list_selectors") or {}
     if not selectors.get("item"):
         collectors_news_settings.logger.warning("source '%s' is html_list but has no list_selectors.item — skipped",
                        source["id"])
         return []
-    try:
-        resp = requests.get(source["url"], timeout=20, headers=collectors_news_http._source_headers(source))
-        resp.raise_for_status()
-    except requests.RequestException as exc:
-        collectors_news_settings.logger.warning("listing fetch failed for %s: %s", source["id"], exc)
+    soup = _listing_soup(source)
+    if soup is None:
         return []
-
-    soup = BeautifulSoup(resp.text, "html.parser")
     pick = lambda node, key: (node.select_one(selectors[key])
                               if selectors.get(key) else None)  # noqa: E731
     items: list[dict[str, Any]] = []

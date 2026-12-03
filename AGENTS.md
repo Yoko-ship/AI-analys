@@ -1,3 +1,20 @@
+# Telegram worker on the Mac
+
+In this project, “check Telegram” or “check the worker” refers to the local
+UZStock Telegram watcher. macOS launches it through
+`~/Library/LaunchAgents/com.uzstock.telegram-watcher.plist`.
+
+- The installed worker, `watcher.py`, lives in
+  `~/Library/Application Support/UZStock Telegram Watcher/`. To check its
+  connection and current job, run `venv/bin/python mac_service.py status` from
+  that directory. For a missed command, also check the `paused` field in
+  `watcher-state.json` and the sender of the Telegram message.
+- The editable worker and its tests live in `~/Downloads/UZStock-Mac-Watcher-fixed/`.
+  Run `.venv/bin/python -m pytest -q` there. The worker uses its own application
+  checkout at `~/.local/share/uzstock-watcher/checkout/` for product tasks.
+- In the default command mode, the approved contact sends `/task` in the
+  product chat. The owner sends `/start` or `/stop` in Telegram Saved Messages.
+
 # Verify missing or incorrect data on Openinfo.uz
 
 Whenever a user reports missing, stale, or incorrect UZStock data, check

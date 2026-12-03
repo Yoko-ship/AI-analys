@@ -199,3 +199,84 @@ def test_nsbu_separate_filing_is_never_presented_as_a_consolidated_source(source
     col = service.compare(['HMKB'], '2025', 'NSBU', 'consolidated')['companies'][0]
     assert col['source'] is None
     assert col['metrics']['net_profit']['source'] is None
+
+
+def test_bank_period_comparison_uses_dated_cbu_publications_and_class_dividends(source, monkeypatch, tmp_path):
+    from server.terminal import cbu
+    import dividends
+    service, _, _ = source
+    monkeypatch.setenv('CBU_DATA_DB', str(tmp_path / 'cbu.db'))
+    def publish(day, kind, **fields):
+        link = 'https://cbu.uz/ru/statistics/bankstats/4784607/'
+        cbu.save(kind, day, {'date': day, 'source_url': link, 'rows': [
+            {'ticker': 'SQBN', **fields, 'date': day, 'source_url': link}]})
+    publish('2026-10-01', 'structure', loans_bn=59319, deposits_bn=37651,
+            company_deposits_bn=25068, household_deposits_bn=12583,
+            company_loans_bn=48041, household_loans_bn=11278)
+    publish('2026-10-01', 'npl', npl_pct=3.0)
+    publish('2023-10-01', 'structure', loans_bn=40000)
+    publish('2026-11-01', 'structure', loans_bn=99999)
+    monkeypatch.setattr(dividends, 'read_snapshot', lambda t: [
+        {'decision_date':'2026-09-20','ordinary_amount':0,'preferred_amount':5},
+        {'decision_date':'2026-10-05','ordinary_amount':11,'preferred_amount':8}])
+    columns = service.compare(['SQBN','HMKB','HMKBP'], '2026Q3')['companies']
+    bank, common, pref = [c['metrics'] for c in columns]
+    assert bank['cbu_deposits']['value'] == 37651e9
+    assert bank['company_deposits']['value'] == 25068e9
+    assert bank['household_loans']['value'] == 11278e9
+    assert bank['npl']['value'] == 3
+    assert bank['cbu_loans']['as_of'] == '2026-10-01'
+    assert bank['loan_cagr']['value'] == pytest.approx(((59319/40000)**(1/3)-1)*100)
+    assert common['cbu_deposits']['value'] is None
+    assert common['average_equity']['value'] == (HMKB_2025['total_equity'] + HMKB_Q3['total_equity']) * 500
+    assert common['dividend_dps']['value'] == 0
+    assert pref['dividend_dps']['value'] == 5
+    assert common['operating_expenses']['value'] == HMKB_Q3['operating_expenses']*1000
+    assert common['bvps']['value'] == pytest.approx(HMKB_Q3['total_equity']*1000/1010000000)
+    prior = service.compare(['SQBN'], '2024')['companies'][0]['metrics']
+    assert prior['loan_cagr']['value'] is None and prior['dividend_dps']['value'] is None
+
+
+def test_period_close_and_dividends_use_the_selected_periods_share_basis(source, monkeypatch):
+    import corporate_actions
+    import dividends
+    from datetime import timedelta
+    service, _, _ = source
+    # Synthetic split between decisions, followed by a later split outside the comparison.
+    actions = tuple(corporate_actions.ShareAction(stamp, ratio, 'split', 'fixture') for stamp,ratio in
+                    [('2026-04-01', 2), ('2026-11-01', 3)])
+    monkeypatch.setattr(corporate_actions, 'actions_for', lambda t: actions)
+    monkeypatch.setattr(dividends, 'read_snapshot', lambda t: [
+        {'decision_date':'2026-03-15', 'ordinary_amount':20}, {'decision_date':'2026-09-15', 'ordinary_amount':4}])
+    def history(codes, days, as_of):
+        assert as_of == date(2026, 9, 30)
+        return {'UZHMKB': [{'trade_date':(as_of-timedelta(days=20-i)).strftime('%Y%m%d'),
+                            'close_price':100+i, 'quantity':100} for i in range(21)]}
+    monkeypatch.setattr(service.market_store, 'get_quote_history', history)
+    cells = service.compare(['HMKB'], '2026Q3')['companies'][0]['metrics']
+    assert cells['period_price']['value'] == 120
+    assert cells['rsi14']['value'] == 100
+    assert cells['sma20']['value'] == pytest.approx((120/110.5-1)*100)
+    assert cells['dividend_dps']['value'] == pytest.approx(14)
+    assert cells['dividend_yield']['value'] == pytest.approx(14/120*100)
+
+
+def test_statutory_bank_detail_uses_filing_lines_and_period_end_share_disclosure(source, monkeypatch):
+    import json
+    from pathlib import Path
+    from financial_columns import observations, share_disclosures
+    service, _, _ = source
+    matrix = json.loads((Path(__file__).parent / 'fixtures/financial_columns/hmkb_2025_matrix.json').read_text())
+    rows = [r['cells']['2025'] for r in matrix['rows'] if r['metric_id'] in {'fee_income','credit_loss_expense'}]
+    # A supplemental bank balance can name the earning assets explicitly.
+    rows.append({**rows[0], 'source_form':'BANK_BS', 'metric_id':None, 'kind':'stock',
+                 'raw_label':'Активы, приносящие процентный доход', 'value':'345', 'mapping_issue':None})
+    monkeypatch.setattr(observations, 'nsbu', lambda docs: deepcopy(rows))
+    monkeypatch.setattr(share_disclosures, 'read', lambda *args: {'ordinary_shares':'100000',
+                                                                  'source_url':'https://openinfo.uz/disclosure'})
+    cells = service.compare(['HMKB'], '2025')['companies'][0]['metrics']
+    assert cells['fee_income']['value'] == 1170113393000
+    assert cells['credit_loss_expense']['value'] == 591907626000
+    assert cells['earning_assets']['value'] == 345000
+    assert cells['shares']['value'] == 100000
+    assert cells['shares']['as_of'] == '2025-12-31'

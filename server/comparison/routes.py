@@ -122,7 +122,8 @@ def excel(data):
     columns = data['companies']
     table.append(['Metric', *[c['ticker'] for c in columns]])
     for key in service.METRICS:
-        table.append([key, *[c['metrics'][key]['value'] for c in columns]])
+        if any(key in c['metrics'] for c in columns):
+            table.append([key, *[c['metrics'].get(key, {}).get('value') for c in columns]])
     table.freeze_panes = 'B2'
     table.column_dimensions['A'].width = 26
     from openpyxl.utils import get_column_letter

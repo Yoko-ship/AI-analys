@@ -38,7 +38,7 @@ function fittedTrend(points) {
   return [{time:first, value:meanY-meanX*slope}, {time:last, value:meanY+(1-meanX)*slope}];
 }
 
-export function SectorPricePlot({points, endDay, interval, style, technical, lang, t}) {
+export function prepareSectorPlot(points, endDay, interval, style) {
   const hourly = interval === 'hour';
   const dayStart = Date.parse(endDay);
   const startDate = new Date(dayStart);
@@ -55,7 +55,13 @@ export function SectorPricePlot({points, endDay, interval, style, technical, lan
   const source = candles ? traded : visible;
   const bars = (interval === 'W' || interval === 'M' ? aggregateCompanyPricePoints(source,interval) : source)
     .map(p => ({...p, time:toTime(p.date)*1000}));
-  if (!bars.length || (!candles && bars.length < 2)) return <span className="sector-chart-empty">{t('Недостаточно истории','Tarix yetarli emas','Insufficient history')}</span>;
+  if (!bars.length || (!candles && bars.length < 2)) return null;
+  return {start, end, history, bars, candles};
+}
+
+export function SectorPricePlot({plot, interval, style, technical, lang, t}) {
+  const {start, end, history, bars, candles} = plot;
+  const hourly = interval === 'hour';
 
   const effective = candles ? style : 'line';
   const drawn = effective === 'heikin' ? heikinAshi(bars) : bars;

@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory() as folder:
   await expect(commodity).toContainText('URTS');
 });
 
-async function openNews(page, path = "/news", { admin = false } = {}) {
+async function openNews(page, path = "/news", { admin = false, outlets } = {}) {
   const asked = [];
   page.on("pageerror", error => { throw error; });
   await page.addInitScript(() => {
@@ -42,6 +42,12 @@ async function openNews(page, path = "/news", { admin = false } = {}) {
     const url = new URL(route.request().url());
     if (url.pathname === "/api/news/feed") {
       asked.push({ section: url.searchParams.get("section"), category: url.searchParams.get("category") });
+      if (outlets) {
+        const chosen = url.searchParams.getAll("publisher");
+        const items = outlets.filter(item => !chosen.length || chosen.includes(item.source));
+        const publishers = url.searchParams.get("include_publishers") === "true" ? outlets.map(item => item.source) : undefined;
+        return route.fulfill({ json: { ok: true, items, publishers } });
+      }
       const items = url.searchParams.get("section") === "general" ? [press] : [press, filing];
       return route.fulfill({ json: { ok: true, count: items.length, items } });
     }
@@ -89,6 +95,37 @@ test("news tabs open both feeds and the calendar and general news excludes issue
   await expect(page.locator(".newsdesk-tab.active")).toHaveText("Общие новости");
   await expect(page.locator(".newsdesk-search input")).toBeVisible();
   await expect.poll(() => asked.length).toBe(2);
+});
+
+test("readers can combine publisher checkboxes with search and keep their selection on reload", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const other = { ...press, id: 8001, title: "Обзор банка", source: "Fitch Ratings", summary_ru: "Рейтинг банка" };
+  await openNews(page, "/news", { outlets: [other, press] });
+  const toggle = page.getByRole("button", { name: /Источники/ });
+  await toggle.click();
+  const spot = page.getByRole("checkbox", { name: "Spot.uz" });
+  const fitch = page.getByRole("checkbox", { name: "Fitch Ratings" });
+  await expect(spot).toBeChecked();
+  await expect(fitch).toBeChecked();
+  await fitch.uncheck();
+  const rows = page.locator(".newsdesk-row");
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText(press.title);
+  await page.getByRole("searchbox").fill("Обзор");
+  await expect(rows).toHaveCount(0);
+  await page.reload();
+  await toggle.click();
+  await expect(spot).toBeChecked();
+  await expect(fitch).not.toBeChecked();
+  await page.getByRole("button", { name: "Снять все" }).click();
+  await expect(page.getByText("Выберите хотя бы один источник.")).toBeVisible();
+  await expect(spot).not.toBeChecked();
+  await page.getByRole("button", { name: "Выбрать все" }).click();
+  await expect(rows).toHaveCount(2);
+  await expect(fitch).toBeChecked();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.locator('[data-tab="corporate"]').click();
+  await expect(toggle).toHaveCount(0);
 });
 
 test("an old financial-report category link opens corporate news", async ({ page }) => {

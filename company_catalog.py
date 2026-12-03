@@ -2,6 +2,8 @@
 VERIFIED_SECURITY_ISSUERS = {
     ("BIOK", "UZ7025870005"): ("396", "Biokimyo"),
     ("ABKZ", "UZ7047650005"): ("78", "Andijon biokimyo zavodi"),
+    # UZSE OTC register (otcmarkets/isu_elsis). OpenInfo 614 files under TGZK.
+    ("OTNGK", "UZ7010190005"): ("614", "Toshneftegazqurilish"),
 }
 
 COMPANY_CATALOG = {
@@ -90,6 +92,7 @@ COMPANY_CATALOG = {
     '"Maxsuselektrtarmoqqurilish" AJ': "METQ",
     '"O\'zqishloqelektrqurilish" AJ': "UQEQ",
     '"Tashgiprogor" AJ': "TGPG",
+    '"Toshneftegazqurilish" aksiyadorlik jamiyati': "OTNGK",
     # Other
     '"JSM" AJ': "JASM",
     '"TDM" AJ (привилегированные)': "TKDMP",
@@ -180,6 +183,7 @@ COMPANY_SECTORS: dict[str, str] = {
     "METQ": "other",
     "UQEQ": "other",
     "TGPG": "professional",
+    "OTNGK": "construction",
     # Other
     "JASM": "other",
     "TKDMP": "other",

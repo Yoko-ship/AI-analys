@@ -472,20 +472,22 @@
     },
     {
       "id": "imf",
-      "name": "IMF — press releases",
-      "type": "rss",
-      "url": "https://www.imf.org/en/News/RSS?language=eng",
+      "name": "IMF News",
+      "type": "imf_news",
+      "url": "https://www.imf.org/en/news",
       "lang": [
         "en"
       ],
       "origin": "international",
-      "content": "snippet",
+      "content": "none",
       "coverage_weight": 0.9,
       "legal": "caution",
       "attribution": "International Monetary Fund (imf.org)",
-      "enabled": false,
+      "enabled": true,
       "crawl_delay_s": 20,
-      "notes": "Article IV consultations, mission statements and WEO updates on Uzbekistan - a handful a year, but authoritative for the macro class. NOT deferred, blocked, and 2026-08-07 established WHY, which closes the question the earlier note left open. It is not our IP and not our headers: every /en/ path answers 403 to python-requests with a bare UA and with the full Chrome header set alike, while REAL Chrome on the very same machine and network fetches https://www.imf.org/en/News/RSS?language=eng at 200 with 56KB, cookies omitted. The discriminator is therefore the TLS/HTTP2 client fingerprint (Akamai bot management), which no header can change and which a Railway egress would not change either - re-running the probe from a datacenter IP would only make it worse. The legacy /external/ tree is not an escape hatch: /external/rss/feeds.aspx returns 200 with an F5 JavaScript challenge page ('Please enable JavaScript... Your support ID is'), not a feed. And even past the wall there is no feed to read: /en/News/RSS?language=eng is an HTML shell titled 'RSS' with zero <item> elements, and the Uzbekistan country page (/en/Countries/UZB, 405KB) loads its document list from a client-side search call, not from __NEXT_DATA__. So enabling this needs a real browser engine on the collector (Chromium via Playwright) or a fingerprint-impersonating HTTP client, for about six Uzbekistan items a year. Deliberately not built. IMF news about Uzbekistan reaches the feed second-hand through uzdaily and kursiv, which we already read, and the Layer-B search agent can be pointed at it on demand."
+      "notes": "Read dated English article links from the IMF News listing. The URL date is used when the link has no displayed publication date. The regular age and relevance filters apply.",
+      "feed_image": false,
+      "page_image": false
     },
     {
       "id": "intellinews",

@@ -16,6 +16,13 @@ from __future__ import annotations
 from typing import Any
 
 MANUAL_INFO: dict[str, dict[str, Any]] = {
+    "OTNGK": {
+        "title": "Toshneftegazqurilish",
+        "url": "https://openinfo.uz/ru/announce/9796",
+        "ru": "АО «Тошнефтегазкурилиш» строит магистральные трубопроводы и объекты нефтегазовой промышленности. Обыкновенные акции обращаются на внебиржевой площадке под тикером OTNGK.",
+        "en": "Toshneftegazqurilish builds pipelines and oil and gas facilities. Its ordinary shares trade on the OTC platform under the ticker OTNGK.",
+        "uz": "Toshneftegazqurilish magistral quvurlar va neft-gaz sanoati obyektlarini quradi. Jamiyatning oddiy aksiyalari birjadan tashqari savdo maydonchasida OTNGK tikeri bilan sotiladi.",
+    },
     # ── Grain / food ────────────────────────────────────────────────────────
     "TKDM": {
         "title": "Toshkentdonmahsulotlari",

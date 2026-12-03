@@ -21,6 +21,7 @@ from reporting import store as report_store
 from securities_catalog import get_securities_map
 import fundamentals
 import public_contract
+from server.comparison import banks
 
 logger = logging.getLogger(__name__)
 MAX_COMPANIES = 4
@@ -29,7 +30,7 @@ FIELDS = {
     'assets': 'total_assets', 'equity': 'total_equity', 'loan_book': 'loan_portfolio',
     'customer_funds': 'customer_funds',
 }
-METRICS = [*FIELDS, 'roe', 'roa', 'cost_income', 'pe', 'pb', 'price', 'market_cap', 'turnover']
+METRICS = [*FIELDS, 'roe', 'roa', 'cost_income', 'pe', 'pb', 'price', 'market_cap', 'turnover', *banks.METRICS]
 PERIOD_RE = re.compile(r'^(20\d{2})(?:Q([1-4]))?$')
 TICKER_RE = re.compile(r'^[A-Z0-9]{2,16}$')
 
@@ -209,6 +210,8 @@ def compare(tickers, period='latest', standard='NSBU', scope='separate'):
     groups = fundamentals.group_by_issuer(classes)
     class_groups = {c['ticker']: members for members in groups.values() for c in members}
     trades = market_store.get_all_trade_stats()
+    banking = [by_ticker[t] for t in wanted if by_ticker[t]['family'] == 'bank']
+    bank_inputs = banks.inputs(banking, period) if banking and period and standard == 'NSBU' and scope == 'separate' else None
     columns = []
     for ticker in wanted:
         company = by_ticker[ticker]
@@ -278,6 +281,9 @@ def compare(tickers, period='latest', standard='NSBU', scope='separate'):
             cells[key] = {'value': value, 'status': 'reported' if value is not None else 'unavailable',
                           'unit': 'UZS', 'period': None, 'as_of': trade.get('trade_date') if key == 'turnover' else row.get('last_trade_date'),
                           'source': market_source, 'change': None}
+        if bank_inputs and company['family'] == 'bank':
+            cells.update(banks.metrics(company, period, current, source, extra, class_groups.get(ticker, []),
+                                       multiples, cells['roe'], market_source, bank_inputs))
         columns.append({**company, 'status': 'available' if current else 'unavailable', 'reason': problem,
                         'period': period, 'metrics': cells, 'source': source, 'market_as_of': row.get('last_trade_date'),
                         'market_inputs': [c.get('market_input') for c in class_groups.get(ticker, [])]})

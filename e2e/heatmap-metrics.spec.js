@@ -31,7 +31,7 @@ const changes = Object.fromEntries(all.filter((r) => r.volume).map((r) => [r.tic
   } },
 }]));
 
-async function openMap(page, type = "stock", path = "/heatmap", selectTicker = true, user = null, snapshot = null) {
+async function openMap(page, type = "stock", path = "/heatmap", selectTicker = true, user = {id: 1, is_admin: false}, snapshot = null) {
   const mapStocks = snapshot?.stocks || stocks;
   const mapBonds = snapshot?.bonds || bonds;
   const mapAll = [...mapStocks, ...mapBonds];
@@ -73,7 +73,8 @@ for (const width of [1440, 390]) test(`market matrix sector colors at ${width}px
     ['UQEQ', 'Строительство', 'rgb(117, 69, 41)'],
     ['CBSK', 'Торговля', 'rgb(37, 83, 63)'],
   ];
-  const snapshot = {stocks: sectors.map(([ticker]) => ({
+  const tickers = [...sectors.map(([ticker]) => ticker), 'BNGP'];
+  const snapshot = {stocks: tickers.map(ticker => ({
     ...row(ticker, 'stock', ticker === 'UZIR' ? 90 : 110, 100, 2e6, 100, 6, 'other'),
     market_cap: ticker === 'UZIR' ? 2e12 : 0.5e12,
   })), bonds: []};
@@ -93,9 +94,24 @@ for (const width of [1440, 390]) test(`market matrix sector colors at ${width}px
     for (const header of headers) {
       for (const text of await header.locator(':scope > *').all()) expect(await textContrast(text)).toBeGreaterThanOrEqual(4.5);
     }
-    await expect(matrix.getByText('Банки', {exact: true}).locator('..')).toHaveCSS(
-      'background-color', await matrix.getByText('Уголь', {exact: true}).locator('..').evaluate(node => getComputedStyle(node).backgroundColor),
-    );
+    for (const header of headers) {
+      const id = await header.getAttribute('data-sector');
+      const color = await header.evaluate(node => getComputedStyle(node).backgroundColor);
+      const subgroups = matrix.locator(`.heatmap-tree-subgroup[data-sector="${id}"]`);
+      const count = id === 'mining' ? 2 : 1;
+      await expect(subgroups).toHaveCount(count);
+      for (const subgroup of await subgroups.all()) {
+        await expect(subgroup).toHaveCSS('background-color', color);
+        expect(await textContrast(subgroup.locator('span'))).toBeGreaterThanOrEqual(4.5);
+      }
+      const cells = matrix.locator(`.heatmap-matrix-cell[data-sector="${id}"]`);
+      const shades = await cells.evaluateAll(nodes => nodes.map(node => ({
+        fill: getComputedStyle(node).backgroundColor, opacity: Number(getComputedStyle(node).opacity),
+      })));
+      expect(shades).toHaveLength(5 * count);
+      expect(shades.every(shade => shade.fill === color && shade.opacity > 0 && shade.opacity < 1)).toBe(true);
+      expect(new Set(shades.map(shade => shade.opacity)).size).toBe(5);
+    }
     for (const [ticker, channel, movement] of [['IPTB', 1, /\+10%$/], ['UZIR', 0, /[-−]10%$/]]) {
       const tile = matrix.locator(`.heatmap-tree-tile[data-ticker="${ticker}"]`);
       const rgb = await tile.evaluate(node => getComputedStyle(node).backgroundColor.match(/\d+/g).map(Number));

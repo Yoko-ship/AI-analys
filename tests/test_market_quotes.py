@@ -310,7 +310,7 @@ class TestTheBoardIsCompleted:
         assert len(rows) == 1
         assert rows[0]["close_price"] == pytest.approx(25600.0)
 
-    def test_a_quoted_security_is_catalogued(self, monkeypatch) -> None:
+    def test_a_quoted_security_is_catalogued(self, monkeypatch, authenticated_reader) -> None:
         """Without a catalog row a board line has no name, logo, sector or company
         page — which is what a security outside the mirror's universe always had.
         Trading is the qualification, whichever source put the row on the board."""

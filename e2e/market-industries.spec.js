@@ -5,7 +5,7 @@ import {openIndustryChooser, chooseIndustry} from './industry-control.js';
 
 const tickers = ['IPTB', 'IPTBP', 'UZNF', 'DORI', 'CBSK', 'PLST', 'PLSTP', 'UZGF', 'UZGFP', 'ORGS', 'UVGT', 'MIQE', 'BNGP', 'BNGPP', 'NEW'];
 const preferred = new Set(['IPTBP', 'PLSTP', 'UZGFP', 'BNGPP']);
-async function openMarket(page, url = '/market', user = null, changes = {}, listings = tickers) {
+async function openMarket(page, url = '/market', user = {id: 2}, changes = {}, listings = tickers) {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => {
@@ -281,6 +281,12 @@ for (const [role, user] of [['guest',null], ['member',{id:2}], ['pro',{id:3,pro_
     page.on('request',request=>{if(/\/api\/(price-history|news\/ticker)\//.test(request.url()))previewRequests.push(request.url());});
     await openMarket(page, '/heatmap', user);
     await expect(page.locator('.heatmap-performance-trigger')).toHaveCount(0);
+    if (!user) {
+      await expect(page.getByRole('heading',{name:'Войти в UZ Stock Analyzer'})).toBeVisible();
+      await expect(tiles(page)).toHaveCount(0);
+      expect(previewRequests).toEqual([]);
+      return;
+    }
     await expect(page.getByRole('group',{name:'Период изменения',exact:true})).toBeVisible();
     const tile=tiles(page).first();
     await tile.hover();
@@ -300,12 +306,15 @@ for (const width of [1440, 390]) test(`Performance Chart opens the sector's issu
   const errors = await openMarket(page, '/market', {id: 2}, {
     IPTB: {'1w': {pct: 5}, stats: {'1w': {value: 300}}},
     IPTBP: {'1w': {pct: -3}, stats: {'1w': {value: 100}}},
-  });
+  }, [...tickers, 'INFB', 'ORFI', 'DRBK']);
   const batches = [];
   await page.route('**/api/quotes/series?**', route => {
     const tickers = new URL(route.request().url()).searchParams.get('tickers').split(',').sort();
     batches.push(tickers);
     return route.fulfill({json: {ok: true, series: {
+      INFB: [['20260828', 1000, 100]],
+      ORFI: [['20210726', 570, 100], ['20210727', 573.95, 200]],
+      DRBK: [],
       IPTB: [['20260603', 98, 30, 97, 99, 96, 3], ['20260902', 101, 80, 104, 105, 100, 7], ['20261106', 110, 90, 100, 115, 99, 8]],
       UZNF: [['20260508', 100, 150, null, null, null, null], ['20261106', 97, 130, null, null, null, null]],
     }}});
@@ -316,50 +325,107 @@ for (const width of [1440, 390]) test(`Performance Chart opens the sector's issu
   const weekly = page.getByRole('region', {name: 'За неделю', exact: true});
   const finance = weekly.getByRole('button', {name: /Финансы и страхование/});
   await expect(finance).toContainText('+3');
-  await expect(finance).toContainText('2/3');
+  await expect(finance).toContainText('2/6');
   await page.screenshot({path:testInfo.outputPath('sector-rankings.png')});
   await finance.click();
   const cards = page.locator('.sector-chart-card');
-  await expect(cards).toHaveCount(3);
+  await expect(cards).toHaveCount(2);
   await expect(cards.filter({hasText:'IPTB issuer'}).getByRole('img', {name: /Свечи/})).toBeVisible();
-  await expect(cards.filter({hasText:'IPTBP issuer'})).toContainText('Недостаточно истории');
+  await expect(cards.locator('.sector-chart-top strong')).toHaveText(['IPTB','UZNF']);
   await expect(cards.filter({hasText:'UZNF issuer'}).getByRole('img', {name:'Цены закрытия'})).toBeVisible();
   await page.screenshot({path:testInfo.outputPath('issuer-charts.png')});
-  expect(batches).toEqual([['IPTB','IPTBP','UZNF']]);
+  expect(batches).toEqual([['DRBK','INFB','IPTB','IPTBP','ORFI','UZNF']]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await cards.filter({hasText:'IPTB issuer'}).click();
   await expect(page).toHaveURL(/\/company\/IPTB/i);
   await page.goBack();
-  await expect(cards).toHaveCount(3);
+  await expect(cards).toHaveCount(2);
   await page.goBack();
   await expect(finance).toBeVisible();
+  await page.goto('/issuers');
+  for (const ticker of ['INFB','ORFI','DRBK']) {
+    await expect(page.getByRole('button',{name:ticker,exact:true})).toBeVisible();
+  }
   expect(errors).toEqual([]);
 });
 
 
+test('remaining sector periods appear below the week and open their own returns and turnover', async ({page}) => {
+  const periods = [
+    ['1m','За месяц'], ['3m','За 3 месяца'], ['6m','За 6 месяцев'],
+    ['1y','За год'], ['ytd','С начала года'],
+  ];
+  const changes = {IPTB: {stats:{}}, IPTBP: {stats:{}}};
+  periods.forEach(([code], i) => {
+    changes.IPTB[code] = {pct: 4 * (i + 1)};
+    changes.IPTB.stats[code] = {value: 30 * (i + 1)};
+    changes.IPTBP[code] = {pct: 0};
+    changes.IPTBP.stats[code] = {value: 10 * (i + 1)};
+  });
+  await openMarket(page, '/market?view=performance', {id:2}, changes, ['IPTB','IPTBP']);
+  await page.route('**/api/quotes/series?**', route => route.fulfill({json:{
+    ok:true, series:{IPTB:[['20261105',100,30],['20261106',110,90]]},
+  }}));
+  await expect(page.locator('.sector-rankings h2')).toHaveText(['За сессию','За неделю',...periods.map(([,title]) => title)]);
+  const weekly = await page.getByRole('region', {name:'За неделю'}).boundingBox();
+  const monthly = await page.getByRole('region', {name:'За месяц'}).boundingBox();
+  expect(monthly.y).toBeGreaterThanOrEqual(weekly.y + weekly.height);
+  for (const [i, [code, title]] of periods.entries()) {
+    const finance = page.getByRole('region', {name:title, exact:true}).getByRole('button', {name:/Финансы и страхование/});
+    await expect(finance.locator('b')).toHaveText('+' + 3 * (i + 1) + '%');
+    await finance.click();
+    await expect(page).toHaveURL(new RegExp('period=' + code + '(?:&|$)'));
+    await expect(page.getByRole('heading', {name:'Финансы и страхование · ' + title})).toBeVisible();
+    const card = page.locator('.sector-chart-card').filter({hasText:'IPTB issuer'});
+    await expect(card.locator('.sector-chart-top b')).toHaveText('+' + 4 * (i + 1) + '%');
+    await expect(card.getByText('Оборот · ' + 30 * (i + 1) + ' UZS', {exact:true})).toBeVisible();
+    await page.goBack();
+  }
+});
+
 test('Performance Chart batches a paginated sector and retries unavailable history', async ({page}) => {
-  const listings = Array.from({length:13}, (_, i) => 'TEST'+String(i+1).padStart(2,'0'));
+  const listings = Array.from({length:15}, (_, i) => 'TEST'+String(i+1).padStart(2,'0'));
   await openMarket(page, '/heatmap', {id:2}, {}, listings);
   const requests = [];
   await page.route('**/api/quotes/series?**', route => {
-    requests.push(new URL(route.request().url()).searchParams.get('tickers').split(','));
+    const params = new URL(route.request().url()).searchParams;
+    const batch = params.get('tickers').split(',');
+    requests.push(batch);
     if (requests.length === 1) return route.fulfill({status:503, json:{ok:false}});
-    return route.fulfill({json:{ok:true,series:{}}});
+    const series = Object.fromEntries(batch.filter(ticker => !['TEST01','TEST03'].includes(ticker)).map(
+      ticker => [ticker,[['20261105',100,10],['20261106',101,12]]]));
+    return route.fulfill({json:{ok:true,series:params.get('interval') === 'hour' ? {} : series}});
   });
   await page.getByRole('button', {name:'Динамика секторов',exact:true}).click();
   await page.getByRole('region',{name:'За сессию'}).getByRole('button',{name:/Прочее/}).click();
   const cards = page.locator('.sector-chart-card');
+  const retry = page.getByRole('button',{name:'Повторить',exact:true});
+  await expect(retry).toBeVisible();
+  await expect(cards).toHaveCount(0);
+  await retry.click();
   await expect(cards).toHaveCount(12);
-  await page.getByRole('button',{name:'Повторить',exact:true}).click();
-  await expect(cards.first()).toContainText('Недостаточно истории');
+  await expect(cards.last()).toContainText('TEST14');
   await page.getByRole('button',{name:'Далее',exact:true}).click();
   await expect(cards).toHaveCount(1);
-  await expect(cards).toContainText('TEST13');
-  await expect(cards).toContainText('Недостаточно истории');
-  expect(requests).toEqual([listings.slice(0,12),listings.slice(0,12),['TEST13']]);
+  await expect(cards).toContainText('TEST15');
+  const loadedRequests = requests.length;
+  await page.getByRole('button',{name:'Назад',exact:true}).click();
+  await expect(cards).toHaveCount(12);
+  expect(requests.length).toBe(loadedRequests);
+  await page.getByRole('button',{name:'Далее',exact:true}).click();
   await page.reload();
   await expect(cards).toHaveCount(1);
-  await expect(cards).toContainText('TEST13');
+  await expect(cards).toContainText('TEST15');
+  // Two daily closes in one week produce a single weekly point, too few for a line.
+  await page.getByRole('button',{name:'Неделя',exact:true}).click();
+  await expect(page.getByText('За выбранный период нет графиков.')).toBeVisible();
+  await expect(cards).toHaveCount(0);
+  await page.getByRole('button',{name:'День',exact:true}).click();
+  await expect(cards).toContainText('TEST15');
+  await page.getByRole('button',{name:'Внутри дня',exact:true}).click();
+  await expect(page.getByText('За выбранный период нет графиков.')).toBeVisible();
+  await expect(cards).toHaveCount(0);
+  await expect(page.locator('.sector-pages')).toHaveCount(0);
 });
 
 for (const width of [1440,390]) test(`issuer chart toolbar applies styles, technical analysis, intervals and date at ${width}px`, async ({page}, testInfo) => {

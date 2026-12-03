@@ -18,6 +18,7 @@ function newsArticlePath(item, language) {
 // ─────────────────────────────────────────────────────────────────────────────
 const NEWS_TX = {
   ru: {
+    publishers: { title: "Источники", all: "Все", selectAll: "Выбрать все", deselectAll: "Снять все", empty: "Выберите хотя бы один источник." },
     eyebrow: "Рынок · Аналитическая лента", title: "Новости",
     subtitle: "Главные новости экономики, рынка и эмитентов Узбекистана — собраны из узбекских источников и отсортированы ИИ по возможному влиянию на котировки.",
     latest: "Свежее", empty: "Пока нет свежих новостей. Загляните позже.",
@@ -44,6 +45,7 @@ const NEWS_TX = {
     forms: { NAS: "НСБУ", NSBU: "НСБУ", IFRS: "МСФО", MSFO: "МСФО", Audit: "Аудиторское заключение", Audition: "Аудиторское заключение" },
   },
   en: {
+    publishers: { title: "Sources", all: "All", selectAll: "Select all", deselectAll: "Deselect all", empty: "Select at least one source." },
     eyebrow: "Market · Analytical feed", title: "News",
     subtitle: "The economy, market and issuer news that matters in Uzbekistan — gathered from Uzbek sources and AI-sorted by likely price impact.",
     latest: "Latest", empty: "No recent news yet. Check back soon.",
@@ -70,6 +72,7 @@ const NEWS_TX = {
     forms: { NAS: "NAS", NSBU: "NAS", IFRS: "IFRS", MSFO: "IFRS", Audit: "Auditor's report", Audition: "Auditor's report" },
   },
   uz: {
+    publishers: { title: "Manbalar", all: "Barchasi", selectAll: "Barchasini tanlash", deselectAll: "Tanlovni bekor qilish", empty: "Kamida bitta manbani tanlang." },
     eyebrow: "Bozor · Tahliliy lenta", title: "Yangiliklar",
     subtitle: "O'zbekiston iqtisodiyoti, bozori va emitentlari bo'yicha muhim yangiliklar — o'zbek manbalaridan yig'iladi va sun'iy intellekt tomonidan ta'sir bo'yicha saralanadi.",
     latest: "So'nggi", empty: "Hozircha yangi yangiliklar yo'q. Keyinroq qayting.",

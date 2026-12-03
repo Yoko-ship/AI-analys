@@ -1,12 +1,12 @@
 /* Theme tokens are local to the home page and its masthead. */
 .view-main {
-  --hero-bg: #e8e6e1;
-  --hero-header: #f1efea;
+  --hero-bg: var(--bg);
+  --hero-header: var(--panel-strong);
   --hero-ink: #182137;
   --hero-muted: #46515f;
   --hero-note: #596575;
-  --hero-line: #b8b8b2;
-  --hero-panel: #f5f3ef;
+  --hero-line: #b8b8b8;
+  --hero-panel: var(--panel);
   --hero-blue: #063de9;
   --hero-accent: #063de9;
 }

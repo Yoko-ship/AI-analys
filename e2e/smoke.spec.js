@@ -449,8 +449,9 @@ test("landing and workspace routes inherit one shared application palette", asyn
         return [document.documentElement, document.body, document.querySelector(".app-shell-wrap")]
           .map(el => tokens.map(token => getComputedStyle(el).getPropertyValue(token).trim()));
       }));
-      await expect(page.locator(".topbar")).toHaveCSS("background-color", await page.locator('.view-main').count()
-        ? (expected.theme === "light" ? "rgb(241, 239, 234)" : "rgb(10, 17, 32)") : expected.theme === "light" ? "rgb(241, 239, 234)" : "rgb(14, 16, 22)");
+      const headerColor = expected.theme === "light" ? "rgb(255, 255, 255)"
+        : path === "/" ? "rgb(10, 17, 32)" : "rgb(14, 16, 22)";
+      await expect(page.locator(".topbar")).toHaveCSS("background-color", headerColor);
     }
     expect(palettes.every((palette) => JSON.stringify(palette) === JSON.stringify(palettes[0]))).toBe(true);
     expect(palettes[0].every(palette => JSON.stringify(palette) === JSON.stringify(palettes[0][0]))).toBe(true);

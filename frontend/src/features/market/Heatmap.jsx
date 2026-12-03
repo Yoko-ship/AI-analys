@@ -496,9 +496,10 @@ function MarketHeatmap({ filters, viewControl, presentation = 'map', isAdmin = f
           <div className="heatmap-matrix-corner" style={{width: matrix.labelWidth, height: matrix.header}}>{capLabel}</div>
           {matrix.columns.map(column => <div key={column.id} className="heatmap-matrix-column" data-cap-tier={column.id}
             style={{left: column.x, width: column.w, height: matrix.header}}>{column.label ? `${column.label} ${trillion}` : noCap}</div>)}
-          {matrix.sectors.flatMap(sector => sector.groups.flatMap(group => matrix.columns.map((column, index) => <div
+          {matrix.sectors.flatMap(sector => sector.groups.flatMap(group => matrix.columns.map(column => <div
             key={`${sector.sector}:${group.id}:${column.id}`} className="heatmap-matrix-cell" aria-hidden="true"
-            style={{left: column.x, top: group.y, width: column.w, height: group.h, '--tier-shade': index % 2 ? '.05' : '.025'}}/>)))}
+            data-sector={sector.sector} data-cap-tier={column.id}
+            style={{left: column.x, top: group.y, width: column.w, height: group.h}}/>)))}
         </>}
         {outline && <div className="heatmap-group-highlight" data-group={outlinedGroup?.id} aria-hidden="true"
           style={{left: outline.x, top: outline.y, width: outline.w, height: outline.h}} />}

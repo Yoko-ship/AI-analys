@@ -21,12 +21,11 @@
 .sector-chart-top, .sector-chart-foot { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .sector-chart-top { font-size: 1.04rem; }
 .sector-chart-top b, .sector-chart-foot { font-size: .84rem; }
-.sector-chart-plot, .sector-chart-empty { display: flex; align-items: center; flex: 1 0 auto; min-height: 116px; }
+.sector-chart-plot { display: flex; align-items: center; flex: 1 0 auto; min-height: 116px; }
 .sector-chart-plot svg { flex: 1; width: 0; height: 110px; }
 .sector-chart-plot small { align-self: flex-start; display: flex; flex-direction: column; justify-content: space-between; height: 88px; padding: 3px 0 0 4px; color: var(--muted); font-size: .66rem; text-align: right; }
 .sector-chart-history { display: block; margin: 6px 0 8px; }
 .sector-chart-months { display: flex; justify-content: space-between; color: var(--muted); font-size: .68rem; }
-.sector-chart-empty { justify-content: center; font-size: .8rem; color: var(--muted); }
 .plot-grid { stroke: var(--chart-grid); }
 .plot-up { stroke: var(--success); fill: var(--success); }
 .plot-down { stroke: var(--danger); fill: var(--danger); }

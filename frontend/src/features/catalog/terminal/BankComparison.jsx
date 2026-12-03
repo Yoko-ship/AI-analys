@@ -1,5 +1,6 @@
 import React from 'react';
 import { words } from '../../../shared/TerminalTables.jsx';
+import { localizedPath } from '../../../lib/languagePath.js';
 import { safeHref } from '../../../lib/safeHref.js';
 
 const groups = [
@@ -51,6 +52,9 @@ export function BankComparison({rows = [], lang, sectorSeries}) {
   const banks = rows.filter(row => row.kind === 'bank');
   if (!banks.length) return null;
   const t = (...labels) => words(lang, ...labels);
+  const selection = [...new Set(banks.map(row => row.ticker))].slice(0, 4);
+  const periods = new Set(banks.filter(row => selection.includes(row.ticker)).map(row => row.period));
+  const params = new URLSearchParams({ companies: selection.join(','), period: periods.size === 1 && banks[0].period || 'latest' });
   return <section className="terminal-bank-comparison">
     <h3>{t('Банки · данные ЦБ', 'Banklar · MB ma’lumotlari', 'Banks · CBU observations')}</h3>
     <p className="muted">{t('Доли рынка — %. Кредиты и депозиты — млрд UZS.', 'Bozor ulushlari — %. Kreditlar va depozitlar — mlrd UZS.', 'Market shares are percentages; loans and deposits are billion UZS.')}</p>
@@ -62,6 +66,7 @@ export function BankComparison({rows = [], lang, sectorSeries}) {
         {fields.map(([key]) => <td key={key}>{format(row['cbu_' + key], lang)}</td>)}
       </React.Fragment>)}</tr>)}</tbody>
     </table></div>
+    <a href={localizedPath('/compare?' + params, lang)}>{t('Сравнить банки по НСБУ', 'Banklarni BHMS bo‘yicha solishtirish', 'Compare banks under NSBU')}</a>
     {sectorSeries && <BankSectorBenchmarks lang={lang} sectorSeries={sectorSeries}/>}
   </section>;
 }
