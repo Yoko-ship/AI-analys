@@ -39,3 +39,24 @@
   .market-layout .market-view-toggle button[data-track-value="performance"] { width: auto; padding: 0 8px; }
   .market-layout .market-view-toggle button[data-track-value="performance"] span { display: inline; }
 }
+.sector-chart-controls { display:flex; flex-wrap:wrap; align-items:center; gap:12px 20px; margin:16px 0 12px; }
+.sector-chart-controls label { display:inline-flex; align-items:center; gap:8px; font-size:.82rem; color:var(--text-secondary); }
+.sector-chart-controls select, .sector-chart-controls input[type=date], .sector-intervals {
+  min-height:38px; border:1px solid var(--border); border-radius:6px; background:var(--panel); color:var(--text); font:inherit;
+}
+.sector-chart-controls select, .sector-chart-controls input[type=date] { padding:4px 8px; max-width:100%; }
+.sector-ta input { accent-color:var(--accent); }
+.sector-intervals { display:inline-flex; padding:2px; }
+.sector-intervals button { padding:5px 8px; color:var(--muted); background:transparent; border:0; border-radius:4px; font:inherit; font-size:.82rem; cursor:pointer; }
+.sector-intervals button[aria-pressed=true] { background:var(--accent-light); color:var(--accent); }
+.sector-indicators { display:flex; flex-wrap:wrap; gap:3px 8px; margin-bottom:4px; font-size:.65rem; }
+.sector-chart-history .sma-20 { color:var(--chart-primary); }
+.sector-chart-history .sma-50 { color:var(--chart-tertiary); }
+.sector-chart-history .sma-200 { color:var(--chart-secondary); }
+.sector-trend-key { color:var(--text-secondary); stroke-dasharray:4 2; }
+.sector-overlay { fill:none; stroke:currentColor; stroke-width:1.25; }
+@media (max-width:600px) {
+  .sector-chart-controls { gap:8px 12px; }
+  .sector-chart-controls label { flex-wrap:wrap; }
+  .sector-intervals { max-width:100%; flex-wrap:wrap; }
+}

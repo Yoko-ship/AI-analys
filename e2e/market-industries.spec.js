@@ -361,3 +361,53 @@ test('Performance Chart batches a paginated sector and retries unavailable histo
   await expect(cards).toHaveCount(1);
   await expect(cards).toContainText('TEST13');
 });
+
+for (const width of [1440,390]) test(`issuer chart toolbar applies styles, technical analysis, intervals and date at ${width}px`, async ({page}, testInfo) => {
+  await page.setViewportSize({width,height:900});
+  await openMarket(page, '/market', {id:2});
+  const bars = Array.from({length:240}, (_, i) => {
+    const date = new Date(Date.UTC(2026,10,6) - (239-i)*86400000).toISOString().slice(0,10);
+    const open = 100+i%23, close = open+(i%2 ? 2 : -1);
+    return [date,close,240,open,open+4,open-3,12];
+  });
+  const queries = [];
+  await page.route('**/api/quotes/series?**', route => {
+    const q = new URL(route.request().url()).searchParams;
+    queries.push(q);
+    const day = q.get('as_of') || '2026-11-06';
+    const points = q.get('interval') === 'hour' ? [[day+'T10:00',105,210,100,108,98,2],[day+'T11:00',106,212,105,109,99,2]] : bars.filter(p => p[0]<=day);
+    return route.fulfill({json:{ok:true,series:{IPTB:points,UZNF:points}}});
+  });
+  await page.getByRole('button',{name:'Динамика секторов',exact:true}).click();
+  await page.getByRole('region',{name:'За сессию'}).getByRole('button',{name:/Финансы и страхование/}).click();
+  const style = page.getByRole('combobox',{name:'Тип графика'});
+  await expect(style).toBeVisible();
+  const chart = page.locator('.sector-chart-card').filter({hasText:'IPTB issuer'}).getByRole('img');
+  for (const [value,label] of [['line','Цены закрытия'],['ohlc','OHLC'],['hollow','Полые свечи'],['heikin','Heikin Ashi'],['candle','Свечи']]) {
+    await style.selectOption(value);
+    await expect(chart).toHaveAttribute('aria-label',label);
+    await expect(page.locator('.sector-chart-card').filter({hasText:'UZNF issuer'}).getByRole('img')).toHaveAttribute('aria-label',label);
+  }
+  const analysis = page.getByRole('checkbox',{name:'Теханализ'});
+  await analysis.check();
+  await expect(chart.locator('[data-sma]')).toHaveCount(3);
+  await expect(chart.locator('[data-trend]')).toBeVisible();
+  await analysis.uncheck();
+  await expect(chart.locator('[data-sma]')).toHaveCount(0);
+  const days = await chart.locator('.plot-up,.plot-down').count();
+  await page.getByRole('button',{name:'Неделя',exact:true}).click();
+  await expect.poll(() => chart.locator('.plot-up,.plot-down').count()).toBeLessThan(days);
+  await page.getByRole('button',{name:'Месяц',exact:true}).click();
+  await expect(chart.locator('.plot-up,.plot-down')).toHaveCount(7);
+  await page.getByLabel('По дату').fill('2026-10-15');
+  await page.getByRole('button',{name:'Внутри дня',exact:true}).click();
+  await expect(chart.locator('.plot-up,.plot-down')).toHaveCount(2);
+  expect(queries.at(-1).get('as_of')).toBe('2026-10-15');
+  expect(queries.at(-1).get('interval')).toBe('hour');
+  await style.selectOption('hollow');
+  await page.getByRole('button',{name:'День',exact:true}).click();
+  await analysis.check();
+  await expect(chart.locator('[data-sma="20"]')).toBeVisible();
+  await page.screenshot({path:testInfo.outputPath('issuer-chart-controls.png')});
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

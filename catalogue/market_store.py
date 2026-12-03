@@ -459,7 +459,7 @@ def quote_at(isin, as_of):
         conn.close()
 
 
-def get_quote_history(isins: Sequence[str], days: int = 30) -> dict[str, list[dict[str, Any]]]:
+def get_quote_history(isins: Sequence[str], days: int = 30, as_of: date | None = None) -> dict[str, list[dict[str, Any]]]:
     """Recent settled closes for several securities, oldest first, keyed by ISIN.
 
     One query for the whole set — the point of storing this at all was to stop
@@ -469,6 +469,7 @@ def get_quote_history(isins: Sequence[str], days: int = 30) -> dict[str, list[di
     if not codes:
         return {}
     days = max(1, min(int(days or 30), 3650))
+    last_day = (as_of or date.max).strftime("%Y%m%d")
     requested = ", ".join("(?)" for _ in codes)
     conn = catalogue_storage.get_catalog_conn()
     try:
@@ -482,6 +483,7 @@ def get_quote_history(isins: Sequence[str], days: int = 30) -> dict[str, list[di
                     SELECT recent.trade_date
                     FROM catalog_quote_history AS recent
                     WHERE recent.isin = requested.isin
+                      AND recent.trade_date <= ?
                     ORDER BY recent.trade_date DESC
                     LIMIT 1 OFFSET ?
                 ), '') AS oldest
@@ -492,10 +494,10 @@ def get_quote_history(isins: Sequence[str], days: int = 30) -> dict[str, list[di
                    largest_value, largest_qty
             FROM bounds
             JOIN catalog_quote_history AS history ON history.isin = bounds.isin
-                AND history.trade_date >= bounds.oldest
+                AND history.trade_date BETWEEN bounds.oldest AND ?
             ORDER BY history.isin, history.trade_date
             """,
-            [*codes, days - 1],
+            [*codes, last_day, days - 1, last_day],
         ).fetchall()
     finally:
         conn.close()
@@ -607,25 +609,31 @@ def get_intraday_history(isin: str, days: int = 7) -> list[dict[str, Any]]:
     back to daily closes for the days this table has nothing for.
     """
     code = str(isin or "").strip().upper()
-    if not code:
-        return []
-    days = max(1, min(int(days or 7), INTRADAY_KEEP_DAYS))
-    # Inclusive of today: days=1 is TODAY's bars, not today's and yesterday's.
-    cutoff = (date.today() - timedelta(days=days - 1)).strftime("%Y%m%d")
+    return get_intraday_histories([code], days, date.today()).get(code, [])
+
+
+def get_intraday_histories(isins: Sequence[str], days: int, as_of: date) -> dict[str, list[dict[str, Any]]]:
+    codes = list(dict.fromkeys(code for code in isins if code))
+    if not codes:
+        return {}
+    days = max(1, min(int(days), INTRADAY_KEEP_DAYS))
+    cutoff = max(as_of.toordinal() - days + 1, 1)
     conn = catalogue_storage.get_catalog_conn()
     try:
         rows = conn.execute(
-            f"""
-            SELECT trade_date, hour, {', '.join(_INTRADAY_COLS)}
-            FROM catalog_intraday_history
-            WHERE isin = ? AND trade_date >= ?
-            ORDER BY trade_date, hour
-            """,
-            (code, cutoff),
+            f"""SELECT isin, trade_date, hour, {', '.join(_INTRADAY_COLS)}
+                FROM catalog_intraday_history
+                WHERE isin IN ({', '.join('?' for _ in codes)}) AND trade_date BETWEEN ? AND ?
+                ORDER BY isin, trade_date, hour""",
+            [*codes, date.fromordinal(cutoff).strftime("%Y%m%d"), as_of.strftime("%Y%m%d")],
         ).fetchall()
     finally:
         conn.close()
-    return [dict(r) for r in rows]
+    result = {}
+    for row in rows:
+        point = dict(row)
+        result.setdefault(point.pop("isin"), []).append(point)
+    return result
 
 
 def get_all_quotes() -> dict[str, dict[str, Any]]:

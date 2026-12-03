@@ -13,7 +13,8 @@ from fastapi.responses import Response
 from forecast_engine import build_forecast
 from functools import partial
 from technical_backtest import run_sma20_backtest
-from typing import Any
+from datetime import date
+from typing import Any, Literal
 import asyncio
 import company_imports
 import corporate_actions
@@ -140,7 +141,8 @@ SERIES_MAX_TICKER_DAYS = 40_000
 
 
 @router.get("/api/quotes/series")
-async def api_quotes_series(request: Request, tickers: str = "", days: int = 30, candles: bool = False) -> Response:
+async def api_quotes_series(request: Request, tickers: str = "", days: int = 30, candles: bool = False,
+                            interval: Literal["day", "hour"] = "day", as_of: date | None = None) -> Response:
     """Settled daily closes for several securities in ONE request.
 
     This exists so a LIST of securities can carry a chart. The per-ticker
@@ -156,10 +158,14 @@ async def api_quotes_series(request: Request, tickers: str = "", days: int = 30,
     """
     wanted = list(dict.fromkeys(t.strip().upper() for t in (tickers or "").split(",") if t.strip()))[:200]
     days = max(1, min(int(days), SERIES_MAX_DAYS))
-    if len(wanted) * days > SERIES_MAX_TICKER_DAYS:
+    hours_per_day = 1
+    if interval == "hour":
+        days = min(days, catalogue_market_store.INTRADAY_KEEP_DAYS)
+        hours_per_day = 24
+    if len(wanted) * days * hours_per_day > SERIES_MAX_TICKER_DAYS:
         raise HTTPException(status_code=400, detail=(
             f"Too much history in one request: {len(wanted)} tickers x {days} days; "
-            f"ask for at most {SERIES_MAX_TICKER_DAYS} ticker-days"))
+            f"ask for at most {SERIES_MAX_TICKER_DAYS // hours_per_day} ticker-days"))
     if not wanted:
         return http._etag_json(request, {"ok": True, "days": days, "count": 0, "series": {}}, max_age=300)
     try:
@@ -167,7 +173,11 @@ async def api_quotes_series(request: Request, tickers: str = "", days: int = 30,
         smap = await loop.run_in_executor(None, securities_store.get_securities_map)
         isin_of = {t: (smap.get(t) or {}).get("isin") for t in wanted}
         codes = [i for i in isin_of.values() if i]
-        history = await loop.run_in_executor(None, partial(catalogue_market_store.get_quote_history, codes, days))
+        if interval == "hour":
+            reader = partial(catalogue_market_store.get_intraday_histories, codes, days, as_of or date.today())
+        else:
+            reader = partial(catalogue_market_store.get_quote_history, codes, days, **({"as_of": as_of} if as_of else {}))
+        history = await loop.run_in_executor(None, reader)
         series = {}
         for ticker, isin in isin_of.items():
             rows = history.get(str(isin or "").upper()) or []
@@ -186,7 +196,10 @@ async def api_quotes_series(request: Request, tickers: str = "", days: int = 30,
             for row in rows:
                 if row.get("close_price") is None:
                     continue
-                point = [row["trade_date"], row["close_price"], round(row.get("turnover") or 0)]
+                stamp = row["trade_date"]
+                if interval == "hour":
+                    stamp = f"{stamp[:4]}-{stamp[4:6]}-{stamp[6:8]}T{int(row['hour']):02d}:00"
+                point = [stamp, row["close_price"], round(row.get("turnover") or 0)]
                 if candles:
                     point.extend(row.get(field) for field in ("open_price", "high_price", "low_price", "quantity"))
                 points.append(point)

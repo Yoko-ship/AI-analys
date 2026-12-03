@@ -223,3 +223,27 @@ class TestTheEndpoint:
     def test_no_tickers_is_an_empty_answer_not_an_error(self, client, authenticated_reader):
         body = client.get("/api/quotes/series").json()
         assert body["ok"] is True and body["series"] == {}
+
+
+def test_grid_calendar_and_hourly_series_bound_each_share_to_selected_day(store, authenticated_reader, monkeypatch):
+    monkeypatch.setattr(subject_securities_catalog, "get_securities_map",
+                        lambda: {"UZTL": {"isin": ISIN_A}, "TGPG": {"isin": ISIN_B}})
+    catalogue_market_store.bulk_upsert_quote_history(_rows())
+    conn = catalogue_storage.get_catalog_conn()
+    try:
+        for isin, day, hour, price in [(ISIN_A, "20260806", 10, 100), (ISIN_A, "20260806", 12, 115),
+                                       (ISIN_A, "20260807", 11, 200), (ISIN_B, "20260807", 11, 300)]:
+            conn.execute("""INSERT INTO catalog_intraday_history
+                (isin, trade_date, hour, open_price, high_price, low_price, close_price, quantity, turnover)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""", (isin, day, hour, price, price+2, price-1, price+1, 2, 202))
+        conn.commit()
+    finally:
+        conn.close()
+    client = TestClient(api.app)
+    params = {"tickers": "UZTL,TGPG", "days": 1, "as_of": "2026-08-06", "candles": "true"}
+    daily = client.get("/api/quotes/series", params=params).json()["series"]
+    assert list(daily) == ["UZTL"]
+    assert [point[0] for point in daily["UZTL"]] == ["20260806"]
+    hourly = client.get("/api/quotes/series", params={**params, "interval": "hour"}).json()["series"]
+    assert hourly == {"UZTL": [["2026-08-06T10:00", 101, 202, 100, 102, 99, 2],
+                               ["2026-08-06T12:00", 116, 202, 115, 117, 114, 2]]}
