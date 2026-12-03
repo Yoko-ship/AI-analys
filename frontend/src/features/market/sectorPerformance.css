@@ -1,4 +1,4 @@
-.sector-performance { padding: 16px clamp(12px, 2vw, 28px) 24px; color: var(--text); font-variant-numeric: tabular-nums; }
+.sector-performance { container-type: inline-size; padding: 16px clamp(12px, 2vw, 28px) 24px; color: var(--text); font-variant-numeric: tabular-nums; }
 .sector-performance h2 { margin: 16px 0 12px; font-size: 1.18rem; }
 .sector-chart-context { color: var(--muted); margin: 0 0 16px; font-size: .82rem; }
 .sector-rankings { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 32px; }
@@ -12,7 +12,10 @@
 .sector-bar::before { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--border-hover); }
 .sector-bar i { position: absolute; left: 50%; top: 6px; height: 12px; background: var(--success); }
 .sector-bar i.negative { left: auto; right: 50%; background: var(--danger); }
-.sector-chart-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,250px),1fr)); gap: 12px; }
+.sector-chart-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; }
+@container (max-width: 1100px) { .sector-chart-grid { grid-template-columns: repeat(3,minmax(0,1fr)); } }
+@container (max-width: 800px) { .sector-chart-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@container (max-width: 530px) { .sector-chart-grid { grid-template-columns: minmax(0,1fr); } }
 .sector-chart-card { display: flex; flex-direction: column; text-align: left; gap: 4px; padding: 12px; min-width: 0; border: 1px solid var(--border); border-radius: 8px; }
 .sector-rank:hover, .sector-chart-card:hover { background: var(--bg-2); }
 .sector-performance button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

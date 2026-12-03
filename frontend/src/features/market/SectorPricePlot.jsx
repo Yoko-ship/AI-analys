@@ -50,7 +50,8 @@ export function prepareSectorPlot(points, endDay, interval, style) {
     return {date, time:toTime(date)*1000, close, turnover, open, high, low, volume};
   }).filter(p => p.close > 0 && p.time <= end);
   const visible = history.filter(p => p.time >= start);
-  const candleBars = style === 'line' ? [] : visible.flatMap(p => {
+  const candles = style !== 'line';
+  const source = candles ? visible.flatMap(p => {
     if (!(p.turnover > 0 || p.volume > 0)) return [];
     if (ohlcOk(p)) return [p];
     // Some exchange highs/lows are stored as float32 alongside decimal opens/closes.
@@ -61,9 +62,7 @@ export function prepareSectorPlot(points, endDay, interval, style) {
       low: Math.fround(p.low) === Math.fround(bottom) ? Math.min(p.low, bottom) : p.low,
     };
     return ohlcOk(bar) ? [bar] : [];
-  });
-  const candles = candleBars.length > 0;
-  const source = candles ? candleBars : visible;
+  }) : visible;
   const bars = (interval === 'W' || interval === 'M' ? aggregateCompanyPricePoints(source,interval) : source)
     .map(p => ({...p, time:toTime(p.date)*1000}));
   if (!bars.length || (!candles && bars.length < 2)) return null;
@@ -74,8 +73,7 @@ export function SectorPricePlot({plot, interval, style, technical, lang, t}) {
   const {start, end, history, bars, candles} = plot;
   const hourly = interval === 'hour';
 
-  const effective = candles ? style : 'line';
-  const drawn = effective === 'heikin' ? heikinAshi(bars) : bars;
+  const drawn = style === 'heikin' ? heikinAshi(bars) : bars;
   const averages = [];
   if (technical) {
     const closes = history.map(p => p.close);
@@ -98,7 +96,7 @@ export function SectorPricePlot({plot, interval, style, technical, lang, t}) {
   const axisLabel = time => new Intl.DateTimeFormat(lang, hourly
     ? {hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'UTC'}
     : {month:'short',timeZone:'UTC'}).format(time);
-  const label = t(...chartStyles[effective]);
+  const label = t(...chartStyles[style]);
   return <span className="sector-chart-history">
     {technical && <small className="sector-indicators">
       {averages.map(({n}) => <span key={n} className={'sma-'+n}>SMA {n}{hourly ? 'h' : 'd'}</span>)}
@@ -110,12 +108,12 @@ export function SectorPricePlot({plot, interval, style, technical, lang, t}) {
       {candles ? drawn.map((p,index) => {
         const cx = x(p.time);
         const rising = p.close >= p.open;
-        const up = effective === 'hollow' && index ? p.close >= drawn[index-1].close : rising;
+        const up = style === 'hollow' && index ? p.close >= drawn[index-1].close : rising;
         return <g key={p.time} className={up ? 'plot-up' : 'plot-down'}>
-          {effective === 'ohlc' ? <path fill="none" d={`M${cx} ${y(p.high)}V${y(p.low)} M${cx-half*1.7} ${y(p.open)}H${cx} M${cx} ${y(p.close)}h${half*1.7}`}/> :
+          {style === 'ohlc' ? <path fill="none" d={`M${cx} ${y(p.high)}V${y(p.low)} M${cx-half*1.7} ${y(p.open)}H${cx} M${cx} ${y(p.close)}h${half*1.7}`}/> :
             <><line x1={cx} x2={cx} y1={y(p.high)} y2={y(p.low)}/>
               <rect x={cx-half} y={Math.min(y(p.open),y(p.close))} width={half*2} height={Math.max(1,Math.abs(y(p.open)-y(p.close)))}
-                fill={effective === 'hollow' && rising ? 'var(--panel)' : undefined}/></>}
+                fill={style === 'hollow' && rising ? 'var(--panel)' : undefined}/></>}
         </g>;
       }) : <polyline className="plot-close" points={drawn.map(p => x(p.time)+','+y(p.close)).join(' ')}/>}
       {averages.map(({n,line}) => <polyline key={n} data-sma={n} className={'sector-overlay sma-'+n} points={coords(line)}/>)}
@@ -123,6 +121,5 @@ export function SectorPricePlot({plot, interval, style, technical, lang, t}) {
       {maxVolume > 0 && bars.filter(p => p.volume > 0).map(p => <line className="plot-volume" key={p.time} x1={x(p.time)} x2={x(p.time)} y1={109-16*p.volume/maxVolume} y2="109"/>)}
     </svg><small><span>{formatMarketNumber(max,lang)}</span><span>{formatMarketNumber(min,lang)}</span></small></span>
     <span className="sector-chart-months" aria-hidden="true">{[start,(start+end)/2,end].map(time => <span key={time}>{axisLabel(time)}</span>)}</span>
-    {effective === 'line' && style !== 'line' && <small className="sector-turnover">{t('Только цены закрытия','Faqat yopilish narxlari','Close prices only')}</small>}
   </span>;
 }

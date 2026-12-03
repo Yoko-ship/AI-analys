@@ -329,8 +329,9 @@ for (const width of [1440, 390]) test(`Performance Chart opens the sector's issu
   await page.screenshot({path:testInfo.outputPath('sector-rankings.png')});
   await finance.click();
   const cards = page.locator('.sector-chart-card');
-  await expect(cards).toHaveCount(2);
+  await expect(cards).toHaveCount(1);
   await expect(cards.filter({hasText:'IPTB issuer'}).getByRole('img', {name: /Свечи/})).toBeVisible();
+  await page.getByRole('combobox',{name:'Тип графика'}).selectOption('line');
   await expect(cards.locator('.sector-chart-top strong')).toHaveText(['IPTB','UZNF']);
   await expect(cards.filter({hasText:'UZNF issuer'}).getByRole('img', {name:'Цены закрытия'})).toBeVisible();
   await page.screenshot({path:testInfo.outputPath('issuer-charts.png')});
@@ -364,7 +365,7 @@ test('remaining sector periods appear below the week and open their own returns 
   });
   await openMarket(page, '/market?view=performance', {id:2}, changes, ['IPTB','IPTBP']);
   await page.route('**/api/quotes/series?**', route => route.fulfill({json:{
-    ok:true, series:{IPTB:[['20261105',100,30],['20261106',110,90]]},
+    ok:true, series:{IPTB:[['20261105',100,30,99,101,98,1],['20261106',110,90,100,111,99,2]]},
   }}));
   await expect(page.locator('.sector-rankings h2')).toHaveText(['За сессию','За неделю',...periods.map(([,title]) => title)]);
   const weekly = await page.getByRole('region', {name:'За неделю'}).boundingBox();
@@ -402,8 +403,16 @@ test('Performance Chart batches a paginated sector and retries unavailable histo
   const retry = page.getByRole('button',{name:'Повторить',exact:true});
   await expect(retry).toBeVisible();
   await expect(cards).toHaveCount(0);
+  await page.getByRole('combobox',{name:'Тип графика'}).selectOption('line');
   await retry.click();
   await expect(cards).toHaveCount(12);
+  for (const [width, columns] of [[2530,4], [1050,3], [390,1]]) {
+    await page.setViewportSize({width,height:900});
+    await expect.poll(() => cards.evaluateAll(nodes => {
+      const firstTop = nodes[0].getBoundingClientRect().top;
+      return nodes.filter(node => node.getBoundingClientRect().top === firstTop).length;
+    })).toBe(columns);
+  }
   await expect(cards.last()).toContainText('TEST14');
   await page.getByRole('button',{name:'Далее',exact:true}).click();
   await expect(cards).toHaveCount(1);
