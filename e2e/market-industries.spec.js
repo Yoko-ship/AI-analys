@@ -5,7 +5,7 @@ import {openIndustryChooser, chooseIndustry} from './industry-control.js';
 
 const tickers = ['IPTB', 'IPTBP', 'UZNF', 'DORI', 'CBSK', 'PLST', 'PLSTP', 'UZGF', 'UZGFP', 'ORGS', 'UVGT', 'MIQE', 'BNGP', 'BNGPP', 'NEW'];
 const preferred = new Set(['IPTBP', 'PLSTP', 'UZGFP', 'BNGPP']);
-async function openMarket(page, url = '/market', user = {id: 2}, changes = {}, listings = tickers) {
+async function openMarket(page, url = '/market', user = {id: 2}, changes = {}, listings = tickers, tradeDay = '2026-11-06') {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => {
@@ -22,7 +22,7 @@ async function openMarket(page, url = '/market', user = {id: 2}, changes = {}, l
       is_preferred: preferred.has(ticker),
     }]))};
     if (url.pathname === '/api/market/stocks') data = {stocks: listings.map(ticker => ({ticker, name: `${ticker} issuer`, type: 'stock', isin: `UZ-${ticker}`,
-      last_price: 110, close_price: 100, volume: 1e6, quantity: 100, trade_count: 2, last_trade_date: '2026-11-06'}))};
+      last_price: 110, close_price: 100, volume: 1e6, quantity: 100, trade_count: 2, last_trade_date: tradeDay}))};
     if (url.pathname === '/api/market/changes') data = {ok: true, changes};
     if (url.pathname === '/api/auth/me') return route.fulfill({status: user ? 200 : 401, json: {user}});
     if (url.pathname.startsWith('/api/price-history/')) data = {ok: true, points: [
@@ -426,6 +426,38 @@ test('Performance Chart batches a paginated sector and retries unavailable histo
   await expect(page.getByText('За выбранный период нет графиков.')).toBeVisible();
   await expect(cards).toHaveCount(0);
   await expect(page.locator('.sector-pages')).toHaveCount(0);
+});
+
+test('IPTB and HMKB draw the selected candle style across rounded and incomplete sessions', async ({page}) => {
+  await openMarket(page, '/market?view=performance', {id:2}, {}, ['IPTB','HMKB'], '2026-12-02');
+  await page.route('**/api/quotes/series?**', route => route.fulfill({json:{ok:true,series:{
+    IPTB: [
+      ['20261120',6.05,70044073,6.52,6.6,6.050000190734863,11237998],
+      ['20261201',7.69,80740307,7.6,7.7,7.489999771118164,10578045],
+      ['20261202',7.8,4000749533,7.69,7.95,7.559999942779541,510048520],
+    ],
+    HMKB: [
+      ['20261020',103.8,373233057,99.3,110,99.30000305175781,3652281],
+      ['20261130',110,100,null,null,null,1],
+      ['20261201',111,140502207,111.99,111.99,109,1270851],
+      ['20261202',111.18,636528858,111.5,111.99,105,5879934],
+    ],
+  }}}));
+  await page.getByRole('region',{name:'За неделю'}).getByRole('button',{name:/Финансы и страхование/}).click();
+  const style = page.getByRole('combobox',{name:'Тип графика'});
+  const chart = ticker => page.locator('.sector-chart-card').filter({hasText:ticker+' issuer'}).getByRole('img');
+  for (const ticker of ['IPTB','HMKB']) await expect(chart(ticker).locator('rect')).toHaveCount(3);
+  const dailyBodies = await chart('IPTB').locator('rect').evaluateAll(nodes => nodes.map(node => node.getAttribute('y')));
+  await style.selectOption('hollow');
+  await expect(chart('IPTB').locator('rect[fill]')).toHaveCount(2);
+  await style.selectOption('ohlc');
+  await expect(chart('HMKB').locator('path')).toHaveCount(3);
+  await style.selectOption('heikin');
+  await expect(chart('IPTB').locator('rect')).toHaveCount(3);
+  expect(await chart('IPTB').locator('rect').evaluateAll(nodes => nodes.map(node => node.getAttribute('y')))).not.toEqual(dailyBodies);
+  await style.selectOption('line');
+  await expect(chart('HMKB').locator('polyline.plot-close')).toBeVisible();
+  expect((await chart('HMKB').locator('polyline.plot-close').getAttribute('points')).split(' ')).toHaveLength(4);
 });
 
 for (const width of [1440,390]) test(`issuer chart toolbar applies styles, technical analysis, intervals and date at ${width}px`, async ({page}, testInfo) => {

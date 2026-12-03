@@ -50,9 +50,20 @@ export function prepareSectorPlot(points, endDay, interval, style) {
     return {date, time:toTime(date)*1000, close, turnover, open, high, low, volume};
   }).filter(p => p.close > 0 && p.time <= end);
   const visible = history.filter(p => p.time >= start);
-  const traded = visible.filter(p => p.turnover > 0 || p.volume > 0);
-  const candles = style !== 'line' && traded.length > 0 && traded.every(ohlcOk);
-  const source = candles ? traded : visible;
+  const candleBars = style === 'line' ? [] : visible.flatMap(p => {
+    if (!(p.turnover > 0 || p.volume > 0)) return [];
+    if (ohlcOk(p)) return [p];
+    // Some exchange highs/lows are stored as float32 alongside decimal opens/closes.
+    // Extend a bound only when the two prices coincide at that precision.
+    const top = Math.max(p.open, p.close), bottom = Math.min(p.open, p.close);
+    const bar = {...p,
+      high: Math.fround(p.high) === Math.fround(top) ? Math.max(p.high, top) : p.high,
+      low: Math.fround(p.low) === Math.fround(bottom) ? Math.min(p.low, bottom) : p.low,
+    };
+    return ohlcOk(bar) ? [bar] : [];
+  });
+  const candles = candleBars.length > 0;
+  const source = candles ? candleBars : visible;
   const bars = (interval === 'W' || interval === 'M' ? aggregateCompanyPricePoints(source,interval) : source)
     .map(p => ({...p, time:toTime(p.date)*1000}));
   if (!bars.length || (!candles && bars.length < 2)) return null;
