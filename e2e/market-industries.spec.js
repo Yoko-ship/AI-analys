@@ -501,9 +501,10 @@ for (const width of [1440,390]) test(`issuer chart toolbar applies styles, techn
   await expect(chart.locator('[data-trend]')).toBeVisible();
   await analysis.uncheck();
   await expect(chart.locator('[data-sma]')).toHaveCount(0);
-  const days = await chart.locator('.plot-up,.plot-down').count();
+  // The mock has one bar per calendar day from May 6 through November 6.
+  await expect(chart.locator('.plot-up,.plot-down')).toHaveCount(185);
   await page.getByRole('button',{name:'Неделя',exact:true}).click();
-  await expect.poll(() => chart.locator('.plot-up,.plot-down').count()).toBeLessThan(days);
+  await expect(chart.locator('.plot-up,.plot-down')).toHaveCount(27);
   await page.getByRole('button',{name:'Месяц',exact:true}).click();
   await expect(chart.locator('.plot-up,.plot-down')).toHaveCount(7);
   await page.getByLabel('По дату').fill('2026-10-15');
