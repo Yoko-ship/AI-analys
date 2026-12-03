@@ -490,6 +490,14 @@ for (const width of [1440,390]) test(`issuer chart toolbar applies styles, techn
   const style = page.getByRole('combobox',{name:'Тип графика'});
   await expect(style).toBeVisible();
   const chart = page.locator('.sector-chart-card').filter({hasText:'IPTB issuer'}).getByRole('img');
+  if (width === 1440) await page.setViewportSize({width:2523,height:900});
+  const wick = chart.locator('.plot-up line').first();
+  await expect(wick).toHaveCSS('vector-effect','non-scaling-stroke');
+  await expect(wick).toHaveCSS('shape-rendering',/^crispedges$/i);
+  const axis = page.locator('.sector-chart-plot small').first();
+  expect(await axis.evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(13);
+  expect((await chart.boundingBox()).height).toBeGreaterThanOrEqual(width === 1440 ? 180 : 145);
+  await page.setViewportSize({width,height:900});
   for (const [value,label] of [['line','Цены закрытия'],['ohlc','OHLC'],['hollow','Полые свечи'],['heikin','Heikin Ashi'],['candle','Свечи']]) {
     await style.selectOption(value);
     await expect(chart).toHaveAttribute('aria-label',label);

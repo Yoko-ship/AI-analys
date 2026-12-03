@@ -91,7 +91,7 @@ export function SectorPricePlot({plot, interval, style, technical, lang, t}) {
   const x = time => 4 + (time-start)/(end-start)*292;
   const y = price => max === min ? 47 : 85-(price-min)/(max-min)*76;
   const coords = line => line.map(p => x(p.time)+','+y(p.value)).join(' ');
-  const half = interval === 'W' ? 3 : interval === 'M' ? 7 : hourly ? 3 : 0.8;
+  const half = interval === 'W' ? 3 : interval === 'M' ? 7 : hourly ? 3 : 0.65;
   const maxVolume = Math.max(0,...bars.map(p => p.volume || 0));
   const axisLabel = time => new Intl.DateTimeFormat(lang, hourly
     ? {hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'UTC'}

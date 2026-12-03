@@ -16,7 +16,7 @@
 @container (max-width: 1100px) { .sector-chart-grid { grid-template-columns: repeat(3,minmax(0,1fr)); } }
 @container (max-width: 800px) { .sector-chart-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @container (max-width: 530px) { .sector-chart-grid { grid-template-columns: minmax(0,1fr); } }
-.sector-chart-card { display: flex; flex-direction: column; text-align: left; gap: 4px; padding: 12px; min-width: 0; border: 1px solid var(--border); border-radius: 8px; }
+.sector-chart-card { container-type: inline-size; display: flex; flex-direction: column; text-align: left; gap: 4px; padding: 12px; min-width: 0; border: 1px solid var(--border); border-radius: 8px; }
 .sector-rank:hover, .sector-chart-card:hover { background: var(--bg-2); }
 .sector-performance button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .sector-chart-name, .sector-chart-foot time { color: var(--muted); font-size: .78rem; }
@@ -24,11 +24,27 @@
 .sector-chart-top, .sector-chart-foot { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .sector-chart-top { font-size: 1.04rem; }
 .sector-chart-top b, .sector-chart-foot { font-size: .84rem; }
-.sector-chart-plot { display: flex; align-items: center; flex: 1 0 auto; min-height: 116px; }
-.sector-chart-plot svg { flex: 1; width: 0; height: 110px; }
-.sector-chart-plot small { align-self: flex-start; display: flex; flex-direction: column; justify-content: space-between; height: 88px; padding: 3px 0 0 4px; color: var(--muted); font-size: .66rem; text-align: right; }
+.sector-chart-plot {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  gap: 6px;
+  height: clamp(150px, 34cqi, 210px);
+}
+.sector-chart-plot svg { display: block; width: 100%; height: 100%; }
+.sector-chart-plot :is(line, rect, path, polyline) { vector-effect: non-scaling-stroke; }
+.sector-chart-plot :is(line, rect, path) { shape-rendering: crispEdges; }
+.sector-chart-plot rect:not([fill]) { stroke: none; }
+.sector-chart-plot small {
+  display: grid;
+  /* Center each price label on its grid line at 9 or 85 of 110 SVG units. */
+  grid-template-rows: 16.36% 1fr 45.45%;
+  align-items: center;
+  text-align: right;
+}
+.sector-chart-plot small span:last-child { grid-row: 3; }
+.sector-chart-plot small, .sector-chart-months { color: var(--text-secondary); font-size: max(13px, .8125rem); }
 .sector-chart-history { display: block; margin: 6px 0 8px; }
-.sector-chart-months { display: flex; justify-content: space-between; color: var(--muted); font-size: .68rem; }
+.sector-chart-months { display: flex; justify-content: space-between; }
 .plot-grid { stroke: var(--chart-grid); }
 .plot-up { stroke: var(--success); fill: var(--success); }
 .plot-down { stroke: var(--danger); fill: var(--danger); }
