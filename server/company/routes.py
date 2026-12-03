@@ -140,7 +140,7 @@ SERIES_MAX_TICKER_DAYS = 40_000
 
 
 @router.get("/api/quotes/series")
-async def api_quotes_series(request: Request, tickers: str = "", days: int = 30) -> Response:
+async def api_quotes_series(request: Request, tickers: str = "", days: int = 30, candles: bool = False) -> Response:
     """Settled daily closes for several securities in ONE request.
 
     This exists so a LIST of securities can carry a chart. The per-ticker
@@ -175,14 +175,21 @@ async def api_quotes_series(request: Request, tickers: str = "", days: int = 30)
             # points draw the sparklines and the Quick Compare peer lines, and an
             # unadjusted series puts a 40 % cliff in the middle of a flat one.
             rows, _applied = corporate_actions.adjust_history(
-                rows, ticker, isin, date_key="trade_date", price_fields=("close_price",))
+                rows, ticker, isin, date_key="trade_date",
+                price_fields=("close_price", "open_price", "high_price", "low_price") if candles else ("close_price",))
             # [date, close, turnover] triples, not objects: this is the one
             # payload that scales with tickers x sessions, and the key names
             # would be most of the bytes on the wire. Turnover is сумы rounded
             # to the whole сум; 0 means the session was carried forward, and
             # the compare tooltip renders that as «—», never as a small trade.
-            points = [[r["trade_date"], r["close_price"], round(r.get("turnover") or 0)]
-                      for r in rows if r.get("close_price") is not None]
+            points = []
+            for row in rows:
+                if row.get("close_price") is None:
+                    continue
+                point = [row["trade_date"], row["close_price"], round(row.get("turnover") or 0)]
+                if candles:
+                    point.extend(row.get(field) for field in ("open_price", "high_price", "low_price", "quantity"))
+                points.append(point)
             if points:
                 series[ticker] = points
         return http._etag_json(request, {"ok": True, "days": days, "count": len(series),

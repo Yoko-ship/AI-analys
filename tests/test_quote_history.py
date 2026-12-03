@@ -190,7 +190,8 @@ class TestTheEndpoint:
                             lambda: {"UZTL": {"isin": ISIN_A}, "TGPG": {"isin": ISIN_B}})
         monkeypatch.setattr(catalogue_market_store, 'get_quote_history', lambda isins, days: {
             ISIN_A: [{"trade_date": "20260806", "close_price": 10000},
-                     {"trade_date": "20260807", "close_price": 12000, "turnover": 154900.4}],
+                     {"trade_date": "20260807", "close_price": 12000, "turnover": 154900.4,
+                      "open_price": 10100, "high_price": 12050, "low_price": 9900, "quantity": 12}],
         })
         return TestClient(api.app)
 
@@ -200,6 +201,13 @@ class TestTheEndpoint:
         body = client.get("/api/quotes/series?tickers=UZTL&days=30").json()
         assert body["ok"] is True
         assert body["series"]["UZTL"] == [["20260806", 10000, 0], ["20260807", 12000, 154900]]
+
+    def test_chart_grid_gets_observed_candles_in_the_same_batch(self, client, authenticated_reader):
+        body = client.get("/api/quotes/series?tickers=UZTL,TGPG&candles=true").json()
+        assert body["series"] == {"UZTL": [
+            ["20260806", 10000, 0, None, None, None, None],
+            ["20260807", 12000, 154900, 10100, 12050, 9900, 12],
+        ]}
 
     def test_a_ticker_with_no_stored_session_is_absent_not_flat(self, client, authenticated_reader):
         """No line beats an invented one — TGPG resolves but has no history."""

@@ -1,3 +1,4 @@
+import {SectorPerformance, performanceTitle, showMarketScreen} from './SectorPerformance.jsx';
 import {useMarketTechnical} from './useMarketTechnical.js';
 import {isTechnical} from './technicalColumns.js';
 import {TechnicalStatus} from './TechnicalSettings.jsx';
@@ -54,7 +55,16 @@ function MarketView({
   isAdmin = false
 }) {
   const lang = normalizeLanguage(language);
-  const viewMode = viewModeProp || "table";
+  const [screenQuery, setScreenQuery] = useState(() => window.location.search);
+  useEffect(() => {
+    const read = () => setScreenQuery(window.location.search);
+    window.addEventListener('popstate', read);
+    return () => window.removeEventListener('popstate', read);
+  }, []);
+  useEffect(() => { setScreenQuery(window.location.search); }, [viewModeProp]);
+  const screenParams = new URLSearchParams(screenQuery);
+  const performance = type !== 'bond' && viewModeProp !== 'heatmap' && screenParams.get('view') === 'performance';
+  const viewMode = performance ? 'performance' : viewModeProp || 'table';
   const [mapPresentation, setMapPresentation] = useState('map');
   useEffect(() => {
     if (viewMode === "heatmap") window.scrollTo({ top: 0, left: 0, behavior: "instant" });
@@ -127,6 +137,7 @@ function MarketView({
     prepareExport,
     ratios,
     changes,
+    changesStatus,
     multiples,
     multiplesStatus,
     onDemandFinancials,
@@ -188,6 +199,7 @@ function MarketView({
     sectorWord,
     activeIndustry,
     sectorMapRows,
+    sessionRows,
     ratioOf,
     mktCapOf,
     multipleOf,
@@ -349,7 +361,12 @@ function MarketView({
                 <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><rect x="1" y="1" width="14" height="14" rx="1"/><path d="M5 1v14M10 1v14M1 5h14M1 10h14"/></svg>
                 <span>{lang === 'en' ? 'Matrix' : lang === 'uz' ? 'Matritsa' : 'Матрица'}</span>
               </button>}
-              <button type="button" className={viewMode === "table" ? "active" : ""} data-track-control="market_view" data-track-value="table" onClick={() => setViewMode("table")} title={lang === "en" ? "Table view" : lang === "uz" ? "Jadval ko'rinishi" : "Таблица"}>
+              {type !== 'bond' && <button type="button" data-track-control="market_view" data-track-value="performance" className={performance ? 'active' : ''} aria-pressed={performance}
+                title={performanceTitle(lang)} aria-label={performanceTitle(lang)} onClick={() => showMarketScreen(lang,{view:'performance'})}>
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M2 3h12M2 8h8M2 13h4"/></svg>
+                <span>{performanceTitle(lang)}</span>
+              </button>}
+              <button type="button" className={viewMode === "table" ? "active" : ""} data-track-control="market_view" data-track-value="table" onClick={() => performance ? showMarketScreen(lang) : setViewMode("table")} title={lang === "en" ? "Table view" : lang === "uz" ? "Jadval ko'rinishi" : "Таблица"}>
                 <svg width="15" height="15" viewBox="0 0 15 15" fill="currentColor">
                   <rect x="1" y="2" width="13" height="1.8" rx="0.9" />
                   <rect x="1" y="6.6" width="13" height="1.8" rx="0.9" />
@@ -415,20 +432,20 @@ function MarketView({
         />}
         </MarketFilters>);
   return <section className={`market-layout${viewMode === "heatmap" ? " is-heatmap" : ""}`}>
-      <MarketHeader lang={lang} isAdmin={isAdmin} meta={meta} onRefresh={onRefresh} loading={loading} rows={rows} compact={viewMode === "heatmap"} showSearch={viewMode === "table"} query={query} onQueryChange={onQueryChange} />
+      <MarketHeader lang={lang} isAdmin={isAdmin} meta={meta} onRefresh={onRefresh} loading={loading} rows={rows} compact={viewMode !== "table"} showSearch={viewMode === "table"} query={query} onQueryChange={onQueryChange} />
 
       <article className="panel market-board">
         <div className="market-board-head">
           <div>
-            {viewMode === "heatmap"
+            {performance ? <h1>{performanceTitle(lang)}</h1> : viewMode === "heatmap"
               ? <h1>{lang === "en" ? "Market Map" : lang === "uz" ? "Bozor xaritasi" : "Карта рынка"}</h1>
               : <><div className="panel-label">{mt(lang, "tableTitle")}</div><h2>{mt(lang, "tableTitle")}</h2></>}
           </div>
           <div className="market-board-head-right">
-            {(windowed || stats.boardDay) && <span className="market-session-date">
+            {!performance && (windowed || stats.boardDay) && <span className="market-session-date">
                 {windowed ? changePeriodLabel(changePeriod, lang, "label") : `${stats.boardDay.slice(6, 8)}.${stats.boardDay.slice(4, 6)}.${stats.boardDay.slice(0, 4)}`}
               </span>}
-            {viewMode === "table" && viewControl}
+            {viewMode !== "heatmap" && viewControl}
             {viewMode === "table" && <span className="status-badge muted">{mt(lang, "showing")}: {visibleRows.length}/{prepared.length}</span>}
           </div>
         </div>
@@ -439,7 +456,8 @@ function MarketView({
             cost the reader the controls that put those rows on screen. */}
         {viewMode === "table" && filters}
         {technicalEnabled && technicalNeeded && <TechnicalStatus lang={lang} status={technical.status} asOf={technical.asOf} retry={technical.retry} />}
-        <MarketTable
+        {performance ? <SectorPerformance rows={sessionRows} companies={companies} securitiesMap={smap} lang={lang}
+          changes={changes} changesStatus={changesStatus} loading={loading} boardDay={meta?.trade_date} params={screenParams} onOpen={onOpenCompany || onAnalyze} /> : <MarketTable
           heatmapFilters={filters}
           heatmapViewControl={viewControl}
           mapPresentation={mapPresentation}
@@ -486,7 +504,7 @@ function MarketView({
           toggleCol={toggleCol}
           setColMenu={setColMenu}
           closeColMenu={closeColMenu}
-        />
+        />}
       </article>
 
       {/* Supporting market totals follow the map; arrivals see the tiles first. */}

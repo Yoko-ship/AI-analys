@@ -1,3 +1,4 @@
+import {sectorReturn} from './sectorPerformance.js';
 import {HeatmapSizeControl, HeatmapTickerSearch} from "./HeatmapSidebarControls.jsx";
 import {heatmapTileLabels} from './tileLabels.js';
 import {useHeatmapZoom} from './useHeatmapZoom.js';
@@ -300,12 +301,7 @@ function MarketHeatmap({ filters, viewControl, presentation = 'map', isAdmin = f
   const avgOf = (rs) => {
     const counted = rs.filter((r) => Number.isFinite(r.changePercent)
       && tileStatus(r) === "ok");
-    if (!counted.length) return null;
-    const weight = counted.reduce((s, r) => s + (Number.isFinite(r.stockVolume) ? r.stockVolume : 0), 0);
-    if (weight > 0) {
-      return counted.reduce((s, r) => s + r.changePercent * (r.stockVolume || 0), 0) / weight;
-    }
-    return counted.reduce((a, r) => a + r.changePercent, 0) / counted.length;
+    return sectorReturn(counted);
   };
   // How many tiles actually entered that number, out of how many are shown —
   // ТЗ §9 requires the count to travel with the aggregate.

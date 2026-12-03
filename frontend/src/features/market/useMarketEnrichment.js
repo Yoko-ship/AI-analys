@@ -15,13 +15,17 @@ export function useMarketEnrichment({
   const [ratios, setRatios] = useState({});
   const ratiosRequested = useRef(false);
   const [changes, setChanges] = useState({});
-  const {changes:needsChanges, financials:needsFinancials, ratios:needsRatios, multiples:needsMultiples} = marketDataNeeds([...visibleCols], changePeriod, type);
+  const [changesStatus, setChangesStatus] = useState("idle");
+  const {changes:columnChanges, financials:needsFinancials, ratios:needsRatios, multiples:needsMultiples} = marketDataNeeds([...visibleCols], changePeriod, type);
+  const needsChanges = columnChanges || viewMode === "performance";
   useEffect(() => {
     if (!loadVersion || !needsChanges) return undefined;
     let alive = true;
+    setChangesStatus("loading");
     requestMarketData("/api/market/changes").then(r => r.json()).then(d => {
-      if (alive && d && d.ok) setChanges(d.changes || {});
-    }).catch(() => {});
+      if (!d?.ok || !d.changes) throw new Error("Market changes unavailable");
+      if (alive) { setChanges(d.changes); setChangesStatus("ready"); }
+    }).catch(() => { if (alive) setChangesStatus("error"); });
     return () => {
       alive = false;
     };
@@ -135,6 +139,7 @@ export function useMarketEnrichment({
     prepareExport,
     ratios,
     changes,
+    changesStatus,
     multiples,
     multiplesStatus,
     onDemandFinancials,

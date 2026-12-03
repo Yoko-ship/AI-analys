@@ -5,7 +5,7 @@ import {openIndustryChooser, chooseIndustry} from './industry-control.js';
 
 const tickers = ['IPTB', 'IPTBP', 'UZNF', 'DORI', 'CBSK', 'PLST', 'PLSTP', 'UZGF', 'UZGFP', 'ORGS', 'UVGT', 'MIQE', 'BNGP', 'BNGPP', 'NEW'];
 const preferred = new Set(['IPTBP', 'PLSTP', 'UZGFP', 'BNGPP']);
-async function openMarket(page, url = '/market', user = null) {
+async function openMarket(page, url = '/market', user = null, changes = {}, listings = tickers) {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => {
@@ -16,13 +16,14 @@ async function openMarket(page, url = '/market', user = null) {
   await page.route('**/api/**', route => {
     const url = new URL(route.request().url());
     let data = {ok: true};
-    if (url.pathname === '/api/companies') data = {companies: tickers.map(ticker => ({ticker, company_name: `${ticker} issuer`, sector: 'other'}))};
-    if (url.pathname === '/api/securities') data = {ok: true, securities: Object.fromEntries(tickers.map(ticker => [ticker, {
+    if (url.pathname === '/api/companies') data = {companies: listings.map(ticker => ({ticker, company_name: `${ticker} issuer`, sector: 'other'}))};
+    if (url.pathname === '/api/securities') data = {ok: true, securities: Object.fromEntries(listings.map(ticker => [ticker, {
       ticker, type: 'stock', isin: `UZ-${ticker}`, sector: ['UZGF', 'UZGFP', 'PLST', 'PLSTP'].includes(ticker) ? 'mining' : ticker === 'DORI' ? 'manufacturing' : 'other',
       is_preferred: preferred.has(ticker),
     }]))};
-    if (url.pathname === '/api/market/stocks') data = {stocks: tickers.map(ticker => ({ticker, name: `${ticker} issuer`, type: 'stock', isin: `UZ-${ticker}`,
+    if (url.pathname === '/api/market/stocks') data = {stocks: listings.map(ticker => ({ticker, name: `${ticker} issuer`, type: 'stock', isin: `UZ-${ticker}`,
       last_price: 110, close_price: 100, volume: 1e6, quantity: 100, trade_count: 2, last_trade_date: '2026-11-06'}))};
+    if (url.pathname === '/api/market/changes') data = {ok: true, changes};
     if (url.pathname === '/api/auth/me') return route.fulfill({status: user ? 200 : 401, json: {user}});
     if (url.pathname.startsWith('/api/price-history/')) data = {ok: true, points: [
       {date: '2026-11-04', close: 100}, {date: '2026-11-05', close: 105}, {date: '2026-11-06', close: 110},
@@ -293,3 +294,70 @@ for (const [role, user] of [['guest',null], ['member',{id:2}], ['pro',{id:3,pro_
     await expect(page.locator('.heatmap-performance-trigger')).toHaveCount(0);
   });
 }
+
+for (const width of [1440, 390]) test(`Performance Chart opens the sector's issuer charts at ${width}px`, async ({page}, testInfo) => {
+  await page.setViewportSize({width, height: 900});
+  const errors = await openMarket(page, '/market', {id: 2}, {
+    IPTB: {'1w': {pct: 5}, stats: {'1w': {value: 300}}},
+    IPTBP: {'1w': {pct: -3}, stats: {'1w': {value: 100}}},
+  });
+  const batches = [];
+  await page.route('**/api/quotes/series?**', route => {
+    const tickers = new URL(route.request().url()).searchParams.get('tickers').split(',').sort();
+    batches.push(tickers);
+    return route.fulfill({json: {ok: true, series: {
+      IPTB: [['20260603', 98, 30, 97, 99, 96, 3], ['20260902', 101, 80, 104, 105, 100, 7], ['20261106', 110, 90, 100, 115, 99, 8]],
+      UZNF: [['20260508', 100, 150, null, null, null, null], ['20261106', 97, 130, null, null, null, null]],
+    }}});
+  });
+  const entry = page.getByRole('button', {name: 'Динамика секторов', exact: true});
+  await expect(entry).toBeVisible();
+  await entry.click();
+  const weekly = page.getByRole('region', {name: 'За неделю', exact: true});
+  const finance = weekly.getByRole('button', {name: /Финансы и страхование/});
+  await expect(finance).toContainText('+3');
+  await expect(finance).toContainText('2/3');
+  await page.screenshot({path:testInfo.outputPath('sector-rankings.png')});
+  await finance.click();
+  const cards = page.locator('.sector-chart-card');
+  await expect(cards).toHaveCount(3);
+  await expect(cards.filter({hasText:'IPTB issuer'}).getByRole('img', {name: /Свечи/})).toBeVisible();
+  await expect(cards.filter({hasText:'IPTBP issuer'})).toContainText('Недостаточно истории');
+  await expect(cards.filter({hasText:'UZNF issuer'}).getByRole('img', {name:'Цены закрытия'})).toBeVisible();
+  await page.screenshot({path:testInfo.outputPath('issuer-charts.png')});
+  expect(batches).toEqual([['IPTB','IPTBP','UZNF']]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await cards.filter({hasText:'IPTB issuer'}).click();
+  await expect(page).toHaveURL(/\/company\/IPTB/i);
+  await page.goBack();
+  await expect(cards).toHaveCount(3);
+  await page.goBack();
+  await expect(finance).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+
+test('Performance Chart batches a paginated sector and retries unavailable history', async ({page}) => {
+  const listings = Array.from({length:13}, (_, i) => 'TEST'+String(i+1).padStart(2,'0'));
+  await openMarket(page, '/heatmap', {id:2}, {}, listings);
+  const requests = [];
+  await page.route('**/api/quotes/series?**', route => {
+    requests.push(new URL(route.request().url()).searchParams.get('tickers').split(','));
+    if (requests.length === 1) return route.fulfill({status:503, json:{ok:false}});
+    return route.fulfill({json:{ok:true,series:{}}});
+  });
+  await page.getByRole('button', {name:'Динамика секторов',exact:true}).click();
+  await page.getByRole('region',{name:'За сессию'}).getByRole('button',{name:/Прочее/}).click();
+  const cards = page.locator('.sector-chart-card');
+  await expect(cards).toHaveCount(12);
+  await page.getByRole('button',{name:'Повторить',exact:true}).click();
+  await expect(cards.first()).toContainText('Недостаточно истории');
+  await page.getByRole('button',{name:'Далее',exact:true}).click();
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText('TEST13');
+  await expect(cards).toContainText('Недостаточно истории');
+  expect(requests).toEqual([listings.slice(0,12),listings.slice(0,12),['TEST13']]);
+  await page.reload();
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText('TEST13');
+});

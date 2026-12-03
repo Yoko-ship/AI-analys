@@ -199,6 +199,6 @@ export function useMarketRows({
     };
   }, [preparedEnriched, changes, securitiesMap, companies, suppliedFinancials, financials,
     onDemandFinancials, changePeriod, type, instruments, inactiveOnly, marketSector, ratios, multiples, multiplesStatus]);
-  return {...model, search:String(query || '').trim().toLowerCase(),
+  return {...model, sessionRows:preparedEnriched, search:String(query || '').trim().toLowerCase(),
     sectorWord:lang === 'en' ? 'Sector' : lang === 'uz' ? 'Soha' : 'Отрасль'};
 }

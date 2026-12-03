@@ -1,0 +1,41 @@
+.sector-performance { padding: 16px clamp(12px, 2vw, 28px) 24px; color: var(--text); font-variant-numeric: tabular-nums; }
+.sector-performance h2 { margin: 16px 0 12px; font-size: 1.18rem; }
+.sector-chart-context { color: var(--muted); margin: 0 0 16px; font-size: .82rem; }
+.sector-rankings { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 32px; }
+.sector-rankings h2 { margin-top: 0; }
+.sector-rank { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(48px,1fr) 7ch; gap: 8px; align-items: center; text-align: left; }
+.sector-rank, .sector-chart-card { width: 100%; cursor: pointer; background: transparent; color: inherit; font: inherit; }
+.sector-rank { border: 0; border-bottom: 1px solid var(--border); min-height: 44px; font-size: .85rem; padding: 6px 4px; }
+.sector-rank small { color: var(--muted); white-space: nowrap; }
+.sector-rank b { text-align: right; }
+.sector-bar { position: relative; height: 24px; }
+.sector-bar::before { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--border-hover); }
+.sector-bar i { position: absolute; left: 50%; top: 6px; height: 12px; background: var(--success); }
+.sector-bar i.negative { left: auto; right: 50%; background: var(--danger); }
+.sector-chart-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,250px),1fr)); gap: 12px; }
+.sector-chart-card { display: flex; flex-direction: column; text-align: left; gap: 4px; padding: 12px; min-width: 0; border: 1px solid var(--border); border-radius: 8px; }
+.sector-rank:hover, .sector-chart-card:hover { background: var(--bg-2); }
+.sector-performance button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sector-chart-name, .sector-chart-foot time { color: var(--muted); font-size: .78rem; }
+.sector-chart-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sector-chart-top, .sector-chart-foot { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.sector-chart-top { font-size: 1.04rem; }
+.sector-chart-top b, .sector-chart-foot { font-size: .84rem; }
+.sector-chart-plot, .sector-chart-empty { display: flex; align-items: center; flex: 1 0 auto; min-height: 116px; }
+.sector-chart-plot svg { flex: 1; width: 0; height: 110px; }
+.sector-chart-plot small { align-self: flex-start; display: flex; flex-direction: column; justify-content: space-between; height: 88px; padding: 3px 0 0 4px; color: var(--muted); font-size: .66rem; text-align: right; }
+.sector-chart-history { display: block; margin: 6px 0 8px; }
+.sector-chart-months { display: flex; justify-content: space-between; color: var(--muted); font-size: .68rem; }
+.sector-chart-empty { justify-content: center; font-size: .8rem; color: var(--muted); }
+.plot-grid { stroke: var(--chart-grid); }
+.plot-up { stroke: var(--success); fill: var(--success); }
+.plot-down { stroke: var(--danger); fill: var(--danger); }
+.plot-close { fill: none; stroke: var(--chart-primary); stroke-width: 1.6; }
+.plot-volume { stroke: var(--muted-light); }
+.sector-pages { display: flex; gap: 12px; align-items: center; justify-content: center; margin-top: 16px; }
+@media (max-width: 880px) { .sector-rankings { grid-template-columns: 1fr; gap: 24px; } }
+.sector-turnover { margin-top: 4px; color: var(--muted); font-size: .72rem; }
+@media (max-width: 420px) {
+  .market-layout .market-view-toggle button[data-track-value="performance"] { width: auto; padding: 0 8px; }
+  .market-layout .market-view-toggle button[data-track-value="performance"] span { display: inline; }
+}
