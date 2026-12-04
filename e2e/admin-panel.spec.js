@@ -114,7 +114,7 @@ const AUDIENCE = {
   referrers: [{ host: "(direct)", sessions: 60, kind: "direct" }, { host: "google.com", sessions: 30, kind: "search" }],
   channels: [{ channel: "direct", sessions: 60, bounce_rate: 0.5, avg_seconds: 50 }, { channel: "telegram", sessions: 45, bounce_rate: 0.31, avg_seconds: 112 }, { channel: "search", sessions: 30, bounce_rate: 0.62, avg_seconds: 21 }],
   sites: [
-    { host: "kun.uz", channel: "referral", sessions: 14, bounce_rate: 0.29, avg_seconds: 88, pages: [{ path: "/news/2026/10/09/uztl", sessions: 6 }] },
+    { host: "finactive.uz", channel: "referral", sessions: 14, bounce_rate: 0.29, avg_seconds: 88, pages: [{ path: "/news/2026/10/09/uztl", sessions: 6 }] },
     { host: "google.com", channel: "search", sessions: 30, bounce_rate: 0.62, avg_seconds: 21, pages: [] },
     { host: "org.telegram.messenger", channel: "telegram", sessions: 5, bounce_rate: 0.4, avg_seconds: 60, pages: [] },
   ],
@@ -150,13 +150,14 @@ for (const [label, size] of [["desktop", { width: 1440, height: 1000 }], ["phone
     const sites = page.locator("#admin-referring-sites");
     await expect(sites.getByText("/news/2026/10/09/uztl · 6")).toBeVisible();
     await expect(sites.getByText("Telegram app (Android)")).toBeVisible();
+    await expect(sites.getByRole("link")).toHaveCount(0);
     await sites.getByRole("button", { name: "Other sites" }).click();
     await expect(sites.getByText("google.com")).toHaveCount(0);
-    await expect(sites.getByText("kun.uz", { exact: true })).toBeVisible();
+    await expect(sites.getByText("finactive.uz", { exact: true })).toBeVisible();
     // a channel in «Каналы» opens its own sites; one without sites is not a link
     await page.locator(".admin-hbars").first().getByRole("button", { name: "Search engines" }).click();
     await expect(sites.getByText("google.com")).toBeVisible();
-    await expect(sites.getByText("kun.uz", { exact: true })).toHaveCount(0);
+    await expect(sites.getByText("finactive.uz", { exact: true })).toHaveCount(0);
     await expect(page.locator(".admin-hbars").first().getByRole("button", { name: "Direct" })).toHaveCount(0);
     await sites.screenshot({ path: testInfo.outputPath(`sites-${label}.png`) });
 

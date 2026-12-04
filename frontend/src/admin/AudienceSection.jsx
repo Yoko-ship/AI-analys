@@ -195,7 +195,6 @@ export function AudienceSection({
                 {shownSites.map(r => <tr key={r.host}>
                     <td>
                       <strong>{APP_LABELS[r.host] || r.host}</strong>
-                      {APP_LABELS[r.host] ? null : <a className="admin-muted" href={`https://${r.host}`} target="_blank" rel="noopener noreferrer"> ↗</a>}
                       {(r.pages || []).map(page => <div key={page.path} className="admin-muted admin-path">{page.path} · {fmtInt(page.sessions)}</div>)}
                     </td>
                     <td>{CHANNEL_LABELS[r.channel] || r.channel}</td>
