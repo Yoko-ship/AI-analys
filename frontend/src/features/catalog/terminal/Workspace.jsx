@@ -1,4 +1,5 @@
 import {ratioGroups} from '../../../lib/ratioGroups.js';
+import { MonitorControls, IssuerTiles } from './IssuerMonitor.jsx';
 import { FilingScreener } from './FilingScreener.jsx';
 import { BankComparison, BankSectorBenchmarks } from './BankComparison.jsx';
 import { MetricValue } from './MetricValue.jsx';
@@ -9,8 +10,8 @@ import { reportScopeLabel } from '../../../lib/reportingLabels.js';
 import { RatioInfo } from '../../../shared/RatioInfo.jsx';
 import { WorkspacePanel } from './WorkspacePanel.jsx';
 import React from "react";
-import { CATALOG_STANDARDS, filterRows, metricApplies, normalizeLayout, profitSparkline } from "../../../lib/terminalWorkspace.js";
-import { ISSUER_FUNCTIONS, functionLabel } from "../../../lib/terminalCommands.js";
+import { CATALOG_STANDARDS, filterRows, metricApplies, normalizeLayout, PANEL_FUNCTIONS } from "../../../lib/terminalWorkspace.js";
+import { functionLabel } from "../../../lib/terminalCommands.js";
 import { reportScreenLoad } from "../../../lib/terminalJournal.js";
 import { safeHref } from "../../../lib/safeHref.js";
 import { IssuerFinancials, IssuerDividends, FinancialColumns, InvestorView } from "../../company/index.js";
@@ -58,7 +59,7 @@ export function ContextControls({form,scope,onForm,onScope,lang,tabs=false}) {
 
 const METRICS=[['roe','ROE, %'],['roa','ROA, %'],['pe','P/E'],['ep','E/P, %'],['pb','P/B'],['de','D/E'],['dy','DVD¹, %'],['cg5','CAGR 5Y, %'],['npl','NPL, %'],['nim','NIM, %'],['cost_of_risk','CoR, %']];
 const metricsForRows=rows=>METRICS.filter(([key])=>metricApplies({},key)||rows.some(row=>metricApplies(row,key)));
-export function MarketScreen({mode,terminal,lang,user,apiFetch}) {
+export function MarketScreen({mode,terminal,lang,user,apiFetch,embedded=false}) {
   const [filings,setFilings]=React.useState(false);
   const [year,setYear]=React.useState("");
   const [filters,setFilters]=React.useState({});
@@ -85,6 +86,10 @@ export function MarketScreen({mode,terminal,lang,user,apiFetch}) {
   const contextRows=filterRows(data?.rows||[],{kind:filters.kind,query:filters.query});
   const filterMetrics=metricsForRows(contextRows);
   const valuedRows=(data?.rows||[]).map(row=>{
+    if (mode === 'MON' && row.roe == null && row.metric_reasons?.roe?.code === 'NON_POSITIVE_EQUITY'
+        && Number.isFinite(row.return_basis?.roe?.signed_value)) {
+      return {...row, roe:row.return_basis.roe.signed_value, negativeAverageEquity:true};
+    }
     const model=currentValuation?.rows?.find(model=>['ticker','period','standard','scope'].every(key=>model[key]===row[key]));
     return {...row,price_to_value_pct:model?.price_to_value_pct??null,metric_reasons:{...row.metric_reasons,
       ...(model?.price_to_value_pct==null?{price_to_value_pct:{code:year?'HISTORICAL_MARKET_UNAVAILABLE':currentValuation?.error?'SOURCE_UNAVAILABLE':!currentValuation?'SOURCE_PENDING':'MISSING_VALUATION'}}:{})}};
@@ -92,26 +97,33 @@ export function MarketScreen({mode,terminal,lang,user,apiFetch}) {
   const activeFilters=Object.fromEntries(Object.entries(filters).filter(([key])=>
     (valuationKey||key!=='price_to_value_pct_max')&&
     (!['npl_max','nim_min','cost_of_risk_max'].includes(key)||filterMetrics.some(([metric])=>key===`${metric}_min`||key===`${metric}_max`))));
+  const isMonitor=mode==='MON';
+  const order=isMonitor ? {key:metric,desc:true} : sort;
+  const kinds=[...new Set((data?.rows||[]).map(row=>row.kind).filter(Boolean))].map(key=>[key,kindLabel(key,lang)]);
   const rows=filterRows(valuedRows,activeFilters,data?.deposit_rate).sort((a,b)=>{
-    if(a[sort.key]==null)return b[sort.key]==null?0:1;if(b[sort.key]==null)return -1;
-    return (typeof a[sort.key]==="number" ? a[sort.key]-b[sort.key] : String(a[sort.key]).localeCompare(String(b[sort.key])))*(sort.desc?-1:1);
+    if(a[order.key]==null)return b[order.key]==null?0:1;if(b[order.key]==null)return -1;
+    return (typeof a[order.key]==="number" ? a[order.key]-b[order.key] : String(a[order.key]).localeCompare(String(b[order.key])))*(order.desc?-1:1);
   });
   const visibleMetrics=metricsForRows(rows);
   const metrics=user?.is_admin&&mode==='EQS'?[...visibleMetrics,['price_to_value_pct',words(lang,'Цена к оценке, %','Narx / baho, %','Price / valuation, %')]]:visibleMetrics;
   const update=(k,v)=>setFilters(f=>({...f,[k]:v}));
   if(mode==='EQS' && filings)return <FilingScreener lang={lang} onClose={()=>setFilings(false)}/>;
-  return <section className="panel terminal-market-screen">
-    <header className="terminal-section-head"><h2>{mode} · {functionLabel(mode,lang)}</h2><span className="muted">{rows.length} / {data?.rows?.length||0}</span></header>
-    {mode==='EQS'&&form==='NSBU'&&<button className="ghost-btn" onClick={()=>setFilings(true)}>EPS · P/BV · EBIT · ROCE</button>}
-    <p className="muted">{words(lang,"Годовая отчётность; P/E и P/B — текущая капитализация к последнему годовому отчёту. Пропуски не заменяются нулём.","Yillik hisobotlar; P/E va P/B oxirgi yil bo‘yicha. Bo‘sh qiymatlar nol emas.","Annual statements; P/E and P/B use current capitalisation and the latest annual. Missing values are not zero.")}</p>
-    <p className="muted">{words(lang,"¹ Последнее положительное дивидендное решение за 366 дней / текущая цена. Это не сумма выплат за год. NPL — отдельная месячная дата ЦБ.","¹ Oxirgi 366 kundagi dividend qarori / joriy narx. NPL — MB oylik sanasi.","¹ Latest positive dividend decision within 366 days / current price; not annual payouts. NPL has its own monthly CBU date.")}</p>
+  const filterControls=<>
     <div className="terminal-controls terminal-market-filters" role="group" aria-label={words(lang,'Фильтры списка','Ro‘yxat filtrlari','List filters')}>
       <ContextControls form={form} scope={scope} onForm={terminal.setForm} onScope={terminal.setScope} lang={lang}/>
       <label>{words(lang,"Год","Yil","Year")}<select value={year} onChange={e=>setYear(e.target.value)}><option value="">{words(lang,"Последний","Oxirgi","Latest")}</option>{(data?.years||[]).map(y=><option key={y}>{y}</option>)}</select></label>
       <label className="terminal-market-search">{words(lang,"Поиск","Qidiruv","Search")}<input type="search" placeholder={words(lang,'Компания или тикер','Kompaniya yoki tiker','Company or ticker')} value={filters.query||""} onChange={e=>update("query",e.target.value)}/></label>
-      <label>{words(lang,"Тип","Tur","Type")}<select value={filters.kind||""} onChange={e=>update("kind",e.target.value)}><option value="">{words(lang,"Все","Barchasi","All")}</option>{[...new Set((data?.rows||[]).map(r=>r.kind))].map(k=><option key={k} value={k}>{kindLabel(k,lang)}</option>)}</select></label>
-      {mode==="MON"&&<label>{words(lang,"Показатель","Ko‘rsatkich","Metric")}<select value={metric} onChange={e=>setMetric(e.target.value)}>{METRICS.filter(([k])=>["roe","dy","cg5"].includes(k)).map(([k,l])=><option key={k} value={k}>{l}</option>)}</select></label>}
+      {!isMonitor&&<label>{words(lang,"Тип","Tur","Type")}<select value={filters.kind||""} onChange={e=>update("kind",e.target.value)}><option value="">{words(lang,"Все","Barchasi","All")}</option>{kinds.map(([key,name])=><option key={key} value={key}>{name}</option>)}</select></label>}
     </div>
+    {isMonitor&&<MonitorControls lang={lang} metric={metric} setMetric={setMetric}
+      kind={filters.kind||''} setKind={kind=>update('kind',kind)} kindOptions={kinds}/>}
+  </>;
+  return <section className={'panel terminal-market-screen'+(isMonitor?' issuer-monitor':'')}>
+    <header className="terminal-section-head"><h2>{isMonitor?<><code>MON</code> {words(lang,"Монитор эмитентов","Emitentlar monitori","Issuer monitor")}</>:mode+" · "+functionLabel(mode,lang)}</h2><span className="muted">{rows.length} / {data?.rows?.length||0}</span></header>
+    {mode==='EQS'&&form==='NSBU'&&<button className="ghost-btn" onClick={()=>setFilings(true)}>EPS · P/BV · EBIT · ROCE</button>}
+    {!isMonitor&&<><p className="muted">{words(lang,"Годовая отчётность; P/E и P/B — текущая капитализация к последнему годовому отчёту. Пропуски не заменяются нулём.","Yillik hisobotlar; P/E va P/B oxirgi yil bo‘yicha. Bo‘sh qiymatlar nol emas.","Annual statements; P/E and P/B use current capitalisation and the latest annual. Missing values are not zero.")}</p>
+    <p className="muted">{words(lang,"¹ Последнее положительное дивидендное решение за 366 дней / текущая цена. Это не сумма выплат за год. NPL — отдельная месячная дата ЦБ.","¹ Oxirgi 366 kundagi dividend qarori / joriy narx. NPL — MB oylik sanasi.","¹ Latest positive dividend decision within 366 days / current price; not annual payouts. NPL has its own monthly CBU date.")}</p></>}
+    {embedded?<details className="panel-monitor-filters"><summary>{words(lang,'Фильтры монитора','Monitor filtrlari','Monitor filters')}</summary>{filterControls}</details>:filterControls}
     {mode==="EQS"&&<>
       {currentValuation?.configuration&&<div className="terminal-valuation-basis">
         <div className="terminal-valuation-meta"><time dateTime={currentValuation.configuration.as_of}>{currentValuation.configuration.as_of}</time><code>{currentValuation.configuration.version}</code></div>
@@ -129,7 +141,7 @@ export function MarketScreen({mode,terminal,lang,user,apiFetch}) {
         <button className="ghost-btn" onClick={()=>setFilters({})}>{words(lang,"Сбросить","Tozalash","Reset")}</button>{notice&&<span role="status">{notice}</span>}
       </div>
     </>}
-    <State data={data} error={error} lang={lang}>{mode==="MON"?<div className="terminal-monitor">{rows.map(r=><button key={r.ticker} className={`terminal-monitor-tile ${r[metric]==null?"":r[metric]<0?"negative":r[metric]>=10?"positive":""}`} onClick={()=>terminal.go({ticker:r.ticker,func:"SUM"})}><strong>{r.ticker}</strong><span>{r.name}</span><b>{fmt(r[metric],lang)}{r[metric]!=null?"%":""}</b><small>{r.period||"—"} · {r.standard}</small><ProfitSparkline values={r.profit_history} lang={lang}/></button>)}</div>:
+    <State data={data} error={error} lang={lang}>{isMonitor?<IssuerTiles rows={rows} metric={metric} lang={lang} fmt={fmt} onOpen={ticker=>terminal.go({ticker,func:'SUM'})}/>:
       <div className="terminal-table-wrap"><table className="terminal-table terminal-screener"><thead><tr>{[["ticker",words(lang,"Эмитент","Emitent","Issuer")],["period",words(lang,"Период","Davr","Period")],...metrics].map(([k,l])=><th key={k} aria-sort={sort.key===k?(sort.desc?"descending":"ascending"):"none"}><button onClick={()=>setSort({key:k,desc:sort.key===k?!sort.desc:true})}>{l} {sort.key===k?(sort.desc?"↓":"↑"):""}</button></th>)}</tr></thead><tbody>{rows.map(r=><tr key={r.ticker}><td><button className="terminal-code" onClick={()=>terminal.go({ticker:r.ticker,func:"SUM"})}>{r.ticker}</button><small>{r.name}</small>{r.issues?.length>0&&<span title={r.issues.map(i=>i.code).join(", ")}> ⚑</span>}</td><td>{r.period||"—"}</td>{metrics.map(([k,l])=><td key={k} title={k==="npl"&&metricApplies(r,k)?r.cbu?.npl?.date:k==="dy"?r.dividend?.decision?.decision_date:undefined}>{<MetricValue row={r} metric={k} label={l} lang={lang} text={fmt(r[k],lang,k)}/>}{k==="npl"&&metricApplies(r,k)&&r.cbu?.npl?.npl_flag?" ⚑":""}</td>)}</tr>)}</tbody></table></div>}
       {mode==="EQS"&&<BankComparison rows={rows} lang={lang} sectorSeries={data?.sector_series}/>}
       {!rows.length&&<p className="terminal-empty">{words(lang,"Нет эмитентов по этим фильтрам","Mos emitentlar yo‘q","No issuers match these filters")}</p>}
@@ -218,9 +230,11 @@ function FilingsScreen({ticker,lang}) {
 
 export function PanelScreen({panel,onChange,lang,onOpen,user,apiFetch}) {
   const {ticker,func,form,scope}=panel;
+  if(func==="MON")return <MarketScreen mode="MON" embedded lang={lang} user={user} apiFetch={apiFetch}
+    terminal={{form,scope,setForm:v=>onChange({...panel,form:v,scope:'separate'}),setScope:v=>onChange({...panel,scope:v}),go:onChange}}/>;
   if(form==="MSFO"&&["SUM","PL","BS","RAT","DQ"].includes(func))return <InvestorView ticker={ticker} lang={lang} scope={scope} onScopeChange={scope=>onChange({...panel,scope})} initialTab={({SUM:"overview",PL:"pl",BS:"bs",RAT:"rat",DQ:"quality"})[func]} onLoad={load=>reportScreenLoad({ticker,func,form,...load})}/>;
   if(func==="FV"&&user?.is_admin)return <TerminalValuation {...panel} apiFetch={apiFetch} lang={lang}/>;
-  if(["SUM","PL","BS"].includes(func))return <><FinancialColumns showIncomeFlow={func==="PL"} isAdmin={Boolean(user?.is_admin || user?.admin_role === "administrator")} apiFetch={apiFetch} statement={func === "BS" ? "balance" : "income"} showContextControls={false} ticker={ticker} lang={lang} standard={form} scope={scope} onScopeChange={v=>onChange({...panel,scope:v})} onStandardChange={v=>onChange({...panel,form:v,scope:"separate"})} fromYear={2020} onLoad={load=>reportScreenLoad({ticker,func,form,...load})} fallback={func!=="SUM"&&<IssuerFinancials isAdmin={Boolean(user?.is_admin || user?.admin_role === "administrator")} showContextControls={false} ticker={ticker} lang={lang} standard={form} scope={scope} section={func==="PL"?"income":"balance"} fromYear={2020}/>}/>{func==="SUM"&&<AnalyticsScreen {...panel} lang={lang} summary/>}</>;
+  if(["SUM","PL","BS"].includes(func))return <>{func==="SUM"&&<AnalyticsScreen {...panel} lang={lang} summary/>}<FinancialColumns compactControls={func!=="SUM"} initialRepresentation={func==="PL"?"chart":"table"} showIncomeFlow={func==="PL"} isAdmin={Boolean(user?.is_admin || user?.admin_role === "administrator")} apiFetch={apiFetch} statement={func === "BS" ? "balance" : "income"} showContextControls={false} ticker={ticker} lang={lang} standard={form} scope={scope} onScopeChange={v=>onChange({...panel,scope:v})} onStandardChange={v=>onChange({...panel,form:v,scope:"separate"})} fromYear={2020} onLoad={load=>reportScreenLoad({ticker,func,form,...load})} fallback={func!=="SUM"&&<IssuerFinancials isAdmin={Boolean(user?.is_admin || user?.admin_role === "administrator")} showContextControls={false} ticker={ticker} lang={lang} standard={form} scope={scope} section={func==="PL"?"income":"balance"} fromYear={2020}/>}/></>;
   if(func==="RAT")return <AnalyticsScreen {...panel} lang={lang}/>;
   if(func==="REC")return <Reconciliation {...panel} lang={lang}/>;
   if(func==="RV")return <PeersScreen {...panel} lang={lang} onOpen={onOpen}/>;
@@ -241,6 +255,27 @@ export function PanelWorkspace({companies,terminal,lang,user,apiFetch}) {
   const initial=React.useRef(null);
   initial.current={ticker:terminal.index.get(terminal.ticker)||companies[0]?.ticker,func:"SUM",form:"NSBU",scope:"separate"};
   const ready=!!initial.current.ticker;
+  const defaults=React.useRef([]);
+  const otherTickers=companies.map(c=>c.ticker).filter(t=>t!==initial.current.ticker);
+  defaults.current=['SUM','PL','MON','BS'].map((func,i)=>({...initial.current,func,
+    ticker: (i===1?otherTickers[0]:i===3?otherTickers[1]:null)||initial.current.ticker}));
+  const grid=React.useRef(null);
+  const nextSlot=React.useRef(0);
+  React.useLayoutEffect(()=>{
+    const node=grid.current;
+    if(!node)return;
+    const measure=()=>{
+      const top=Math.ceil(node.getBoundingClientRect().top+window.scrollY);
+      node.style.setProperty('--grid-top',top+'px');
+    };
+    measure();
+    const observer=new ResizeObserver(measure);
+    for(let child=node; child && child!==document.body; child=child.parentElement) {
+      for(let before=child.previousElementSibling;before;before=before.previousElementSibling)observer.observe(before);
+    }
+    window.addEventListener('resize',measure);
+    return ()=>{observer.disconnect();window.removeEventListener('resize',measure);};
+  },[loading,error]);
   React.useEffect(()=>{
     if(!ready)return undefined;
     let alive=true;setLoading(true);setPanels([]);setError("");setDirty(false);
@@ -249,27 +284,41 @@ export function PanelWorkspace({companies,terminal,lang,user,apiFetch}) {
         let layout;
         if(user?.id){const response=await apiFetch("/api/profile");if(!response.ok)throw new Error();const profile=await response.json();layout=profile.preferences?.terminal_layout;}
         else layout=JSON.parse(localStorage.getItem("uz_terminal_layout")||"[]");
-        if(alive){const restored=normalizeLayout(layout);setPanels(restored.length?restored:normalizeLayout([initial.current]));}
+        if(alive){const restored=normalizeLayout(layout);setPanels((restored.length?restored:normalizeLayout(defaults.current)).map(p=>({...p,slot:nextSlot.current++})));}
       }catch{if(alive)setError(words(lang,"Не удалось загрузить раскладку. Обновите страницу.","Panellar yuklanmadi.","Could not load layout. Reload the page."));}
       finally{if(alive)setLoading(false);}
     };load();return()=>{alive=false;};
   },[user?.id,apiFetch,lang,ready]);
   const change=next=>{
-    const clean=normalizeLayout(next);setPanels(clean);setDirty(true);
+    const clean=normalizeLayout(next);setPanels(clean.map((p,i)=>({...p,slot:next[i].slot??nextSlot.current++})));setDirty(true);
     if(!user?.id){try{localStorage.setItem("uz_terminal_layout",JSON.stringify(clean));setError("");setDirty(false);}catch{setError(words(lang,"Не удалось сохранить раскладку","Saqlash xatosi","Could not save layout"));}}
   };
-  const save=async()=>{const id=owner.current;setSaving(true);try{const r=await apiFetch("/api/profile/preferences",{method:"PATCH",body:JSON.stringify({terminal_layout:panels})});if(!r.ok)throw new Error();if(owner.current===id){setDirty(false);setError("");}}catch{if(owner.current===id)setError(words(lang,"Не удалось сохранить. Повторите попытку.","Saqlanmadi. Qayta urinib ko‘ring.","Save failed. Please retry."));}finally{if(owner.current===id)setSaving(false);}};
-  return <section className="terminal-panel-workspace"><header className="terminal-section-head"><h2>PNL · {functionLabel("PNL",lang)}</h2><div className="terminal-controls">
-    <button className="ghost-btn" disabled={loading||!!error||panels.length>=4||saving} onClick={()=>change([...panels,initial.current])}>{words(lang,"Добавить панель","Panel qo‘shish","Add panel")}</button>
-    {user?.id&&<button className="primary-btn" disabled={!dirty||saving} onClick={save}>{words(lang,"Сохранить раскладку","Panellarni saqlash","Save layout")}</button>}</div></header>
-    <p className="muted">{user?.id?words(lang,"Раскладка сохраняется в профиле по кнопке «Сохранить».","Panellar profilga saqlanadi.","Save your layout to your account."):words(lang,"Раскладка сохраняется автоматически в этом браузере.","Panellar shu brauzerda avtomatik saqlanadi.","Layout is saved automatically in this browser.")}</p>
-    {error&&<p role="alert">{error}</p>}{loading&&<p role="status">{words(lang,"Загрузка…","Yuklanmoqda…","Loading…")}</p>}
-    <div className="terminal-panel-grid">{panels.map((panel,i)=><WorkspacePanel key={i} panel={panel} lang={lang} saving={saving} onRemove={()=>change(panels.filter((_,n)=>n!==i))}>
-      <div className="terminal-controls"><label>{words(lang,"Эмитент","Emitent","Issuer")}<select disabled={saving} value={panel.ticker} onChange={e=>change(panels.map((p,n)=>n===i?{...p,ticker:e.target.value}:p))}>{companies.map(c=><option key={c.ticker} value={c.ticker}>{c.ticker} · {c.company_name}</option>)}</select></label>
-      <label>{words(lang,"Функция","Funksiya","Function")}<select disabled={saving} value={panel.func} onChange={e=>change(panels.map((p,n)=>n===i?{...p,func:e.target.value}:p))}>{ISSUER_FUNCTIONS.map(f=><option key={f.code} value={f.code}>{f.code} · {functionLabel(f.code,lang)}</option>)}</select></label>
-      </div>
-      <ContextControls {...panel} lang={lang} onForm={form=>change(panels.map((p,n)=>n===i?{...p,form,scope:"separate"}:p))} onScope={scope=>change(panels.map((p,n)=>n===i?{...p,scope}:p))}/>
-      <PanelScreen panel={panel} lang={lang} user={user} apiFetch={apiFetch} onChange={next=>change(panels.map((p,n)=>n===i?next:p))} onOpen={ticker=>terminal.go({ticker,func:"SUM"})}/>
+  const save=async()=>{const id=owner.current;setSaving(true);try{const r=await apiFetch("/api/profile/preferences",{method:"PATCH",body:JSON.stringify({terminal_layout:normalizeLayout(panels)})});if(!r.ok)throw new Error();if(owner.current===id){setDirty(false);setError("");}}catch{if(owner.current===id)setError(words(lang,"Не удалось сохранить. Повторите попытку.","Saqlanmadi. Qayta urinib ko‘ring.","Save failed. Please retry."));}finally{if(owner.current===id)setSaving(false);}};
+  const updatePanel=(index,patch)=>change(panels.map((p,n)=>n===index?{...p,...patch}:p));
+  const t=(...labels)=>words(lang,...labels);
+  return <section className="terminal-panel-workspace"><header className="terminal-section-head">
+    <h2><code>PNL</code> {functionLabel("PNL",lang)}</h2><div className="terminal-controls">
+    {panels.length<4&&<>
+      <button className="ghost-btn" disabled={loading||!!error||saving} onClick={()=>change([...panels,initial.current])}>{t("Добавить панель","Panel qo‘shish","Add panel")}</button>
+      {panels.length<3&&<button className="ghost-btn" disabled={loading||!!error||saving} onClick={()=>change([...panels,...defaults.current.slice(panels.length)])}>{t('4 экрана','4 ekran','4 screens')}</button>}
+    </>}
+    {user?.id&&<button className="primary-btn" disabled={!dirty||saving} onClick={save}>{t("Сохранить раскладку","Panellarni saqlash","Save layout")}</button>}</div></header>
+    {error&&<p role="alert">{error}</p>}{loading&&<p role="status">{t("Загрузка…","Yuklanmoqda…","Loading…")}</p>}
+    <div className="terminal-panel-grid" ref={grid}>{panels.map((panel,i)=><WorkspacePanel key={panel.slot} number={i+1} panel={panel} lang={lang} saving={saving}
+      onRemove={()=>change(panels.filter((_,n)=>n!==i))}
+      controls={<>
+        <select className="panel-issuer-select" aria-label={t("Эмитент","Emitent","Issuer")} disabled={saving||panel.func==='MON'} value={panel.func==='MON'?'':panel.ticker}
+          onChange={e=>updatePanel(i,{ticker:e.target.value})}>
+          {panel.func==='MON'&&<option value="">{t('Рынок','Bozor','Market')}</option>}
+          {companies.map(c=><option key={c.ticker} title={c.company_name} value={c.ticker}>{c.ticker}</option>)}
+        </select>
+        <select className="panel-function-select" aria-label={t("Функция","Funksiya","Function")} disabled={saving} value={panel.func} title={functionLabel(panel.func,lang)}
+          onChange={e=>updatePanel(i,{func:e.target.value})}>{PANEL_FUNCTIONS.map(f=><option key={f.code} value={f.code}>{f.code} · {functionLabel(f.code,lang)}</option>)}
+        </select>
+        <ContextControls {...panel} lang={lang} onForm={form=>updatePanel(i,{form,scope:"separate"})} onScope={scope=>updatePanel(i,{scope})}/>
+      </>}>
+      <PanelScreen key={panel.ticker+':'+panel.func} panel={panel} lang={lang} user={user} apiFetch={apiFetch}
+        onChange={patch=>updatePanel(i,patch)} onOpen={ticker=>updatePanel(i,{ticker,func:"SUM"})}/>
     </WorkspacePanel>)}</div>
   </section>;
 }
@@ -326,11 +375,4 @@ export function DividendsScreen({ticker,form="NSBU",scope="separate",lang}) {
     <table className="terminal-table"><thead><tr><th>{words(lang,'Показатель','Ko‘rsatkich','Metric')}</th><th>%</th><th>{words(lang,'Разница с депозитом, п.п.','Depozitdan farq, f.p.','Spread to deposits, pp')}</th></tr></thead><tbody>{[['dy',words(lang,'Последний дивиденд / цена','Oxirgi dividend / narx','Latest dividend / price')],['ep','E/P']].map(([key,name])=>{const v=data?.snapshot?.[key],rate=data?.deposit?.value;return <tr key={key}><th>{name}</th><td>{fmt(v,lang)}</td><td>{fmt(v!=null&&rate!=null?v-rate:null,lang)}</td></tr>;})}</tbody></table>
     <p className="muted">{words(lang,'Дивидендное решение за последние 366 дней; годовая прибыль / текущая капитализация. Даты оснований различаются.','Oxirgi 366 kundagi dividend qarori; yillik foyda / joriy kapitalizatsiya.','Dividend decision within 366 days; annual profit / current capitalisation. Observation dates differ.')} {data?.dividend?.decision?.decision_date} · {data?.snapshot?.period} · {data?.snapshot?.market_date}</p>
   </State></section><IssuerDividends ticker={ticker} lang={lang} lastPrice={data?.snapshot?.price}/></>;
-}
-
-function ProfitSparkline({values,lang}) {
-  const chart=profitSparkline(values);
-  if(!chart.segments.length)return null;
-  const title=words(lang,'Чистая прибыль, UZS','Sof foyda, UZS','Net profit, UZS');
-  return <svg viewBox="0 0 100 36" className="terminal-profit-spark" role="img" aria-label={`${title} · ${chart.first}–${chart.last}`}><title>{title} · {chart.first}–{chart.last}</title>{chart.segments.map((segment,i)=>segment.length===1?<circle key={i} cx={segment[0].x} cy={segment[0].y} r="1"/>:<polyline key={i} points={segment.map(p=>`${p.x},${p.y}`).join(' ')} fill="none" stroke="currentColor" strokeWidth="1.5"/>)}</svg>;
 }

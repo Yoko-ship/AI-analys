@@ -40,6 +40,25 @@ def test_utga_roe_explains_negative_average_equity_after_closing_equity_turns_po
     assert result['roe'] is None
     assert result['return_basis']['roe']['denominator_value'] == -3891798577000
     assert result['metric_reasons']['roe']['code'] == 'NON_POSITIVE_EQUITY'
+    assert result['return_basis']['roe']['signed_value'] == pytest.approx(-200.17592189997865)
+
+
+@pytest.mark.parametrize(('profit', 'opening', 'closing', 'expected'), [
+    (-5886619000, -4040655000, -10829496000, 79.17362775939532),  # TGMQ FY2022
+    (0, -4040655000, -10829496000, 0),
+    (100, -500, 500, None),
+    (None, -400, -800, None),
+    (100, None, -800, None),
+])
+def test_monitor_signed_roe_requires_reported_profit_and_negative_average_equity(profit, opening, closing, expected):
+    result = analytics.snapshot(series({'net_profit': {'2022': profit},
+                                        'total_equity': {'2021': opening, '2022': closing}}))
+    value = result['return_basis']['roe'].get('signed_value')
+    if expected is None:
+        assert value is None
+    else:
+        assert value == pytest.approx(expected)
+
 
 
 def test_ratios_use_the_selected_annual_and_never_bank_debt_equity():

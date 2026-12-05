@@ -1,0 +1,100 @@
+/* The viewport belongs to the four reports. Each report scrolls below its own toolbar. */
+#root .catalog-terminal-ui:has(.terminal-panel-workspace) .catalog-terminal-head .catalog-eyebrow { display:none; }
+#root .app-shell-wrap .catalog-terminal-ui:has(.terminal-panel-workspace) {
+  gap:8px;
+}
+.app-shell-wrap[data-ui="purple"] .catalog-terminal-ui:has(.terminal-panel-workspace) .catalog-terminal-head h1 {
+  font-size:18px;
+}
+.catalog-terminal-ui:has(.terminal-panel-workspace) .catalog-terminal-head p { margin:2px 0 0; }
+.terminal-panel-workspace > .terminal-section-head { gap:6px; margin:0 0 6px; }
+.terminal-panel-workspace > .terminal-section-head h2 { font-size:17px; margin:0; }
+.terminal-panel-workspace > .terminal-section-head h2 code,
+.panel-slot-number { font-family:'IBM Plex Mono',monospace; color:var(--accent); }
+.terminal-panel-workspace > .terminal-section-head .terminal-controls { width:auto; margin:0; gap:4px; }
+#root .app-shell-wrap .terminal-panel-workspace > .terminal-section-head button {
+  min-height:32px; padding:4px 9px; font-size:12px;
+}
+.terminal-panel-workspace .terminal-panel-grid {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  grid-auto-rows:minmax(0,1fr);
+  gap:6px;
+  height:max(260px,calc(100dvh - var(--grid-top,280px) - 12px));
+}
+.terminal-panel-grid:empty { display:none; }
+#root .app-shell-wrap .catalog-terminal-ui .terminal-panel-grid > .terminal-work-panel {
+  display:flex; flex-direction:column; min-height:0; min-width:0; padding:0;
+  overflow:hidden; border-radius:5px;
+}
+.terminal-panel-grid .terminal-panel-actions {
+  display:flex; align-items:center; flex-wrap:nowrap; justify-content:flex-start;
+  flex:none; gap:5px; margin:0; padding:4px 6px;
+  background:var(--surface-2); border-bottom:1px solid var(--border);
+}
+.terminal-panel-grid .panel-slot-number { min-width:1ch; font-size:12px; font-weight:600; }
+.terminal-panel-actions select {
+  min-width:0; min-height:27px; max-width:100%; padding:2px 3px;
+  border:1px solid var(--border); border-radius:3px;
+  font:12px 'IBM Plex Mono',monospace; color:var(--text); background:var(--panel);
+}
+.panel-issuer-select { width:9ch; }
+.panel-function-select { width:clamp(9ch,18vw,21ch); }
+.terminal-panel-grid .terminal-panel-actions .terminal-controls { display:contents; }
+.terminal-panel-grid .terminal-panel-actions .terminal-controls label {
+  flex:none; display:block; font-size:0;
+}
+.terminal-panel-grid .terminal-panel-actions .terminal-controls select {
+  width:auto; height:27px; min-height:27px; padding:2px; font:11px 'IBM Plex Mono',monospace;
+}
+.terminal-panel-grid .panel-window-buttons { margin-left:auto; gap:2px; }
+#root .app-shell-wrap .catalog-terminal-ui .panel-window-buttons button {
+  display:grid; place-items:center; min-height:28px; width:28px; padding:0; font-size:16px; border-radius:3px;
+}
+.terminal-panel-content {
+  flex:1 1 0; min-height:0; min-width:0; overflow:auto; padding:8px;
+  overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:var(--border-hover) transparent;
+}
+.terminal-panel-content:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.terminal-work-panel.is-expanded .terminal-panel-actions { position:static; flex:none; }
+.terminal-panel-grid > .terminal-work-panel.is-expanded { border-radius:0; }
+.terminal-panel-content .panel-monitor-filters { margin:0 0 6px; }
+.catalog-terminal-ui .terminal-panel-content .panel-monitor-filters > summary {
+  min-height:24px; padding:2px 0; color:var(--text-secondary); font-size:12px;
+}
+#root .app-shell-wrap .catalog-terminal-ui .terminal-panel-content > .issuer-monitor {
+  padding:0; border:0; border-radius:0; background:transparent;
+}
+.terminal-panel-content .issuer-monitor h2 { font-size:15px; }
+.terminal-panel-content .terminal-monitor { grid-template-columns:repeat(auto-fill,minmax(min(120px,100%),1fr)); }
+.terminal-panel-content .terminal-summary { display:flex; flex-direction:column; }
+.terminal-panel-content .terminal-summary-kpis { order:-1; }
+@media(max-width:700px) {
+  .terminal-panel-workspace .terminal-panel-grid { gap:4px; }
+  .terminal-panel-grid .terminal-panel-actions { flex-wrap:wrap; gap:3px; padding:3px; }
+  .terminal-panel-grid .panel-function-select { flex:1 1 40px; width:6ch; }
+  .terminal-panel-grid .panel-issuer-select { width:8ch; }
+  .terminal-panel-content { padding:4px; }
+  .terminal-panel-grid .terminal-work-panel:not(.is-expanded) .terminal-panel-content > * { min-width:0; }
+  .terminal-panel-grid .terminal-work-panel:not(.is-expanded) .terminal-summary-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .terminal-panel-grid .terminal-work-panel:not(.is-expanded) .terminal-summary-narrative { grid-template-columns:minmax(0,1fr); }
+}
+@media(min-width:800px) {
+  #root .catalog-terminal-ui:has(.terminal-panel-workspace) {
+    display:grid; grid-template-columns:minmax(235px,1fr) minmax(300px,2fr); align-items:center;
+  }
+  .catalog-terminal-ui:has(.terminal-panel-workspace) > :not(.catalog-terminal-head,.terminal-command) { grid-column:1/-1; }
+  .catalog-terminal-ui:has(.terminal-panel-workspace) > .terminal-command { grid-column:2; grid-row:1; }
+}
+@media(max-width:799px) {
+  #root .catalog-terminal-ui:has(.terminal-panel-workspace) .catalog-terminal-head { display:flex; flex-direction:row; align-items:center; }
+  #root .catalog-terminal-ui:has(.terminal-panel-workspace) .catalog-terminal-head p { margin:0; }
+  #root .terminal-panel-workspace > .terminal-section-head > .terminal-controls { width:auto; }
+}
+.terminal-panel-content .financial-columns > details > summary { width:fit-content; margin-bottom:4px; font-size:12px; color:var(--text-secondary); cursor:pointer; }
+#root .terminal-work-panel:not(.is-expanded) .terminal-summary-kpis { gap:4px; margin:0 0 6px; }
+#root .terminal-work-panel:not(.is-expanded) .terminal-summary-kpis > div { padding:6px; border-radius:3px; }
+#root .terminal-work-panel:not(.is-expanded) .terminal-summary-kpis dt { min-height:0; font-size:10px; }
+#root .terminal-work-panel:not(.is-expanded) .terminal-summary-kpis dd { margin:2px 0; font-size:15px; }
+#root .terminal-work-panel:not(.is-expanded) .terminal-summary-kpis small { font-size:10px; }
+.terminal-work-panel:not(.is-expanded) .terminal-panel-content .terminal-summary-narrative { font-size:13px; line-height:1.45; }

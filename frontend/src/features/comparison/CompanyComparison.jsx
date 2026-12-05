@@ -3,6 +3,7 @@ import { dataFetch as fetch } from "../../session/dataFetch.js";
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { CompanyLogo } from '../../shared/CompanyLogo.jsx';
 import {ResponsiveDisclosure} from '../../shared/ResponsiveDisclosure.jsx';
+import {industrySections, industryLabel} from '../../lib/companyIndustries.js';
 import {issuerDisplayName} from '../../lib/issuerDisplayName.js';
 import { num } from '../../lib/format.js';
 import { comparisonText, translatedLabel } from './copy.js';
@@ -14,7 +15,7 @@ import { ComparisonUpdates } from './ComparisonUpdates.jsx';
 import {
   comparisonCsv, comparisonQuery, comparisonValue, formatComparisonValue,
   MAX_COMPANIES, METRICS, depositDetails, readComparison,
-  apiQuery, comparisonMatches, periodLabel,
+  apiQuery, comparisonMatches, periodLabel, profileMatches,
 } from './model.js';
 import './comparison.css';
 import {ReturnsComparison} from './ReturnsComparison.jsx';
@@ -62,11 +63,24 @@ function Dialog({ title, language, onClose, children, className = '' }) {
   </dialog>;
 }
 
+function companyGroup(company, language) {
+  if (company.industry_comparison && industrySections[company.sector]) {
+    return industryLabel(industrySections[company.sector].label, language);
+  }
+  return comparisonText(language, company.family === 'bank' ? 'banks' : 'corporate');
+}
+
 function CompanyPicker({ selected, replacing, language, onSelect, onClose, availableCompanies, description }) {
   const [query, setQuery] = useState('');
   const tx = key => comparisonText(language, key);
-  const matches = availableCompanies.filter(company =>
-    (company.name + ' ' + company.ticker).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+  const groups = new Map();
+  const needle = query.trim().toLocaleLowerCase();
+  for (const company of availableCompanies) {
+    const label = companyGroup(company, language);
+    if (![company.name, company.ticker, label].join(' ').toLocaleLowerCase().includes(needle)) continue;
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label).push(company);
+  }
   return <Dialog title={tx('choose')} language={language} onClose={onClose} className="cc-picker">
     <label className="cc-search cc-picker-search">
       <Icon name="search" />
@@ -74,10 +88,9 @@ function CompanyPicker({ selected, replacing, language, onSelect, onClose, avail
         placeholder={tx('findCompany')} aria-label={tx('findCompany')} />
     </label>
     <div className="cc-picker-list">
-      {['bank', 'corporate'].map(family => {
-        const companies = matches.filter(company => company.family === family);
-        return companies.length > 0 && <section key={family}>
-          <h3>{tx(family === 'bank' ? 'banks' : 'corporate')}</h3>
+      {Array.from(groups, ([label, companies]) =>
+        <section key={label}>
+          <h3>{label}</h3>
           {companies.map(company => {
             const disabled = selected.includes(company.ticker) && company.ticker !== replacing;
             return <button className="cc-picker-option" type="button" key={company.ticker} disabled={disabled}
@@ -87,9 +100,8 @@ function CompanyPicker({ selected, replacing, language, onSelect, onClose, avail
               {disabled ? <small>{tx('alreadyAdded')}</small> : <Icon name="plus" />}
             </button>;
           })}
-        </section>;
-      })}
-      {matches.length === 0 && <p className="cc-picker-empty">{tx('noCompanies')}</p>}
+        </section>)}
+      {groups.size === 0 && <p className="cc-picker-empty">{tx('noCompanies')}</p>}
     </div>
     <p className="cc-dialog-foot">{description || tx('reported')}</p>
   </Dialog>;
@@ -114,7 +126,8 @@ function MetricTable({ state, companies, metrics, changes, language, onAdd, onRe
   const tx = key => comparisonText(language, key);
   const canAdd = companies.length < MAX_COMPANIES;
   const columns = companies.length + (canAdd ? 1 : 0);
-  const groups = ['income', 'balance', 'ratios', 'banking', 'market', 'technical', 'dividends'].filter(group => metrics.some(metric => metric.group === group));
+  const statements = companies.some(company => company.industry_comparison) ? ['balance', 'income'] : ['income', 'balance'];
+  const groups = [...statements, 'multiples', 'ratios', 'banking', 'market', 'technical', 'dividends'].filter(group => metrics.some(metric => metric.group === group));
   return <div className="cc-table-wrap" role="region" aria-label={tx('table')} tabIndex={0}>
     <table className="cc-table" style={{ '--cc-columns': columns }}>
       <caption className="sr-only">{tx('table')} · {periodLabel(data?.period || state.period, language)}</caption>
@@ -134,7 +147,7 @@ function MetricTable({ state, companies, metrics, changes, language, onAdd, onRe
           </div>
           <button type="button" className="cc-company-name" onClick={() => onReplace(company.ticker)}
             title={company.name} aria-label={tx('change') + ' ' + company.ticker}>{issuerDisplayName(company, company.ticker)}<span aria-hidden="true">⌄</span></button>
-          <span className="cc-company-detail">{tx(company.family === 'bank' ? 'banks' : 'corporate')} · {tx(company.share_type === 'preferred' ? 'preferred' : 'ordinary')}</span>
+          <span className="cc-company-detail">{companyGroup(company, language)} · {tx(company.share_type === 'preferred' ? 'preferred' : 'ordinary')}</span>
         </th>)}
         {canAdd && <th scope="col" className="cc-add-column">
           <button className="cc-add-company" type="button" onClick={onAdd}><Icon name="plus" size={22} /><span>{tx('add')}</span></button>
@@ -154,7 +167,8 @@ function MetricTable({ state, companies, metrics, changes, language, onAdd, onRe
                   aria-label={tx('bankDetails')} aria-expanded={detailsOpen} onClick={() => setDetailsOpen(open => !open)}>{tx('bankDetails')}</button>}
               </th>
               {companies.map(company => {
-                const cell = comparisonValue(company.ticker, metric.key, state, data);
+                const cell = profileMatches(metric, company, state) ? comparisonValue(company.ticker, metric.key, state, data)
+                  : {value: null, status: 'not_applicable', change: null};
                 return <td key={company.ticker}>
                   {cell.value === null ? <span className="cc-missing" title={tx(cell.status === 'not_applicable' ? 'notApplicable' : 'notAvailable')}
                     aria-label={tx(cell.status === 'not_applicable' ? 'notApplicable' : 'notAvailable')}>—</span>
@@ -162,6 +176,8 @@ function MetricTable({ state, companies, metrics, changes, language, onAdd, onRe
                   {cell.value !== null && (cell.as_of || (metric.group === 'market' && company.market_as_of && metric.key !== 'shares')) &&
                     <small className="cc-cell-basis">{cell.as_of || company.market_as_of}</small>}
                   {cell.basis === 'registry' && <small className="cc-cell-basis">{tx('registryShares')}</small>}
+                  {cell.estimate &&
+                    <small className="cc-cell-basis">{tx('estimate')}</small>}
                   {cell.base_period && <small className="cc-cell-basis">{cell.base_period}</small>}
                   {changes && cell.change !== null && <span className={'cc-change ' + (cell.change < 0 ? 'is-negative' : 'is-positive')}
                     title={tx('yoy')}><span aria-hidden="true">{cell.change < 0 ? '↘' : '↗'}</span> {cell.change > 0 ? '+' : ''}{num(cell.change, language, 1)}% <small>{language === 'ru' ? 'г/г' : language === 'uz' ? 'y/y' : 'YoY'}</small></span>}
@@ -212,10 +228,16 @@ function FinancialComparison({ language = 'ru', apiFetch = fetch, user, onSignIn
   const families = new Set(companies.map(company => company.family));
   const unavailable = ready && data.companies.some(company => company.status === 'unavailable');
   const banking = families.has('bank') && state.standard === 'NSBU' && state.scope === 'separate';
-  const bankTabs = banking ? ['banking', 'technical', 'dividends'] : [];
-  const activeCategory = !banking && ['banking', 'technical', 'dividends'].includes(category) ? 'all' : category;
-  const metrics = METRICS.filter(metric =>
-    (!metric.bankOnly || banking) && (metric.group !== 'market' || (banking && metric.key !== 'turnover')) && (!metric.family || families.has(metric.family))
+  const industry = companies.some(company => company.industry_comparison);
+  const categories = ['all', 'financial', ...(industry ? ['multiples'] : []), 'ratios'];
+  if (banking) categories.push('banking');
+  if (banking || industry) categories.push('technical');
+  if (banking) categories.push('dividends');
+  const activeCategory = categories.includes(category) ? category : 'all';
+  const metrics = METRICS.map(metric => industry && ['pe', 'pb'].includes(metric.key)
+    ? {...metric, group: 'multiples'} : metric).filter(metric =>
+    companies.some(company => profileMatches(metric, company, state))
+    && (metric.group !== 'market' || (banking && metric.key !== 'turnover'))
     && (activeCategory === 'all' || (activeCategory === 'financial' ? ['income', 'balance'].includes(metric.group) : metric.group === activeCategory))
     && translatedLabel(metric.label, language).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   const update = patch => { setState(current => ({ ...current, ...patch })); setMessage(''); };
@@ -312,7 +334,7 @@ function FinancialComparison({ language = 'ru', apiFetch = fetch, user, onSignIn
       {companies.length === 1 && <p className="cc-notice"><Icon name="info" />{tx('addAnother')}</p>}
       <div className="cc-table-tools">
         <div className="cc-categories" role="group" aria-label={tx('metric')}>
-          {['all', 'financial', 'ratios', ...bankTabs].map(key => <button key={key} type="button" aria-pressed={activeCategory === key}
+          {categories.map(key => <button key={key} type="button" aria-pressed={activeCategory === key}
             onClick={() => setCategory(key)}>{tx(key)}</button>)}
         </div>
         <div className="cc-table-options">

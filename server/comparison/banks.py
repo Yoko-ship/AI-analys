@@ -1,19 +1,17 @@
 """Bank-only comparisons using the same dated disclosures and settled prices as the terminal."""
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import timedelta
 from decimal import Decimal
 import json
 import re
 from math import prod
 
-from catalogue import filings, market_store
 import corporate_actions
 import dividends
-from financial_columns import matrix, observations, share_disclosures, source_store
-from financial_columns.service import _check_filing_rows
-from issuer_financials import period_end
+from financial_columns import matrix, share_disclosures
+from .evidence import TECH, cell, filing_rows
 from server.terminal import cbu
-from technical_screener import normalize, snapshot
+from technical_screener import normalize
 
 
 # Statutory bank form line IDs. The ECL charge is a flow, not the allowance balance.
@@ -23,19 +21,12 @@ LINES = ('earning_assets', 'investments_net', 'total_liabilities', 'interest_exp
 STRUCTURE = {'cbu_loans': 'loans_bn', 'cbu_deposits': 'deposits_bn',
              'company_deposits': 'company_deposits_bn', 'household_deposits': 'household_deposits_bn',
              'company_loans': 'company_loans_bn', 'household_loans': 'household_loans_bn'}
-TECH = ('rsi14', 'sma20', 'sma50', 'sma200')
 METRICS = (*LINES, 'average_equity', 'shares', 'bvps', 'period_price', *STRUCTURE, 'npl', 'loan_cagr',
            *TECH, 'dividend_dps', 'dividend_yield')
 
 
-def cell(value, unit, *, source=None, as_of=None, period=None, derived=False, **extra):
-    return {'value': value, 'unit': unit, 'status': 'unavailable' if value is None else
-            'derived' if derived else 'reported', 'source': source, 'as_of': as_of, 'period': period, **extra}
-
-
-def inputs(companies, period):
-    """Read each CBU publication and each security history once per comparison."""
-    end = date.fromisoformat(period_end(period))
+def inputs(end):
+    """Read the CBU publications for the selected reporting date."""
     closing = end + timedelta(days=1)
     base = closing.replace(year=closing.year - 3)
     tables = {}
@@ -51,21 +42,11 @@ def inputs(companies, period):
                     for r in data.get('rows', []) if r.get('ticker')}
     finally:
         conn.close()
-    history = market_store.get_quote_history([c['isin'] for c in companies if c.get('isin')], 600, as_of=end)
-    return end, closing.isoformat(), base.isoformat(), tables, history
+    return end, closing.isoformat(), base.isoformat(), tables
 
 
 def statutory_lines(ticker, period, end, statement, source, extra):
-    index = filings.get_company_index(ticker) or {}
-    issuer = index.get('org_id')
-    docs = []
-    if issuer and end.month == 12:
-        urls = filings.get_report_urls(ticker, 'NSBU', end.year, 4 if 'Q' in period else 0)
-        docs = source_store.read_filing_version(issuer, 'separate', end.isoformat(), urls or {})
-    elif issuer:
-        docs = source_store.read(issuer, standard='NSBU', scope='separate', period_end=end.isoformat())
-    rows = observations.nsbu(docs)
-    _check_filing_rows(rows, ticker, 'NSBU', period)
+    issuer, rows = filing_rows(ticker, period, end)
     candidates = defaultdict(list)
     for row in rows:
         if row['period_end'] != end.isoformat() or row['role'] != 'PRIMARY':
@@ -94,8 +75,8 @@ def statutory_lines(ticker, period, end, statement, source, extra):
     return result, issuer
 
 
-def metrics(company, period, statement, source, extra, classes, multiples, returns, market_source, inputs):
-    end, day, base_day, tables, histories = inputs
+def metrics(company, period, statement, source, extra, classes, multiples, returns, market_source, inputs, trading_cells, adjusted):
+    end, day, base_day, tables = inputs
     ticker = company['ticker']
     result, issuer = statutory_lines(ticker, period, end, statement, source, extra)
     average = returns['denominator_value'] if returns['denominator_basis'] == 'average' else None
@@ -132,25 +113,15 @@ def metrics(company, period, statement, source, extra, classes, multiples, retur
                                base_source={'url':base.get('source_url')}, derived=True,
                                formula='((closing loans / opening loans)^(1/3) − 1) × 100')
 
-    result.update(trading_and_dividends(company, end, histories, market_source, period))
+    result.update(trading_cells)
+    result.update(dividend_metrics(company, end, adjusted, trading_cells['period_price']['as_of'], period))
     return result
 
 
-def trading_and_dividends(company, end, histories, market_source, period):
+def dividend_metrics(company, end, adjusted, as_of, period):
     ticker = company['ticker']
     isin = str(company.get('isin') or '').upper()
-    quotes = histories.get(isin, [])
-    adjusted, _ = corporate_actions.adjust_history(quotes, ticker, isin, date_key='trade_date',
-                          price_fields=('open_price', 'high_price', 'low_price', 'close_price'))
-    tech = snapshot(adjusted, end)
-    sessions = normalize(quotes)
-    period_close = sessions[-1]['close'] if sessions else None
-    result = {'period_price': cell(period_close, 'UZS/share', period=period, as_of=tech['as_of'],
-                                   source={'url':market_source['url'], 'isin':isin})}
-    for key in TECH:
-        result[key] = cell(tech['values'][key], 'points' if key == 'rsi14' else '%',
-                           source={'url':market_source['url'], 'isin':isin}, as_of=tech['as_of'], derived=True)
-
+    result = {}
     # OpenInfo records the decision date, which can differ from the fiscal year it distributes.
     decisions = [(d, row) for row in dividends.read_snapshot(ticker)
                  if (d := dividends.valid_decision_date(row)) and f'{end.year}-01-01' <= d <= end.isoformat()
@@ -168,5 +139,5 @@ def trading_and_dividends(company, end, histories, market_source, period):
     evidence = {'url':links[0] if links else None, 'urls':links, 'period':period}
     result['dividend_dps'] = cell(total, 'UZS/share', period=period, source=evidence, derived=True)
     result['dividend_yield'] = cell(yield_pct, '%', period=period, source=evidence,
-                                    as_of=tech['as_of'], derived=True)
+                                    as_of=as_of, derived=True)
     return result

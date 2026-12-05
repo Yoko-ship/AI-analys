@@ -40,9 +40,11 @@ export function filterRows(rows, filters, depositRate = null) {
   });
 }
 
+export const PANEL_FUNCTIONS = [...ISSUER_FUNCTIONS, MARKET_FUNCTIONS.find(f => f.code === 'MON')];
+
 export function normalizeLayout(layout) {
   if (!Array.isArray(layout)) return [];
-  return layout.filter(p => p && /^[A-Z0-9]{2,16}$/.test(p.ticker) && ISSUER_FUNCTIONS.some(f => f.code === p.func))
+  return layout.filter(p => p && /^[A-Z0-9]{2,16}$/.test(p.ticker) && PANEL_FUNCTIONS.some(f => f.code === p.func))
     .slice(0,4).map(p => ({ticker:p.ticker,func:p.func,...catalogContext(p.form,p.scope)}));
 }
 

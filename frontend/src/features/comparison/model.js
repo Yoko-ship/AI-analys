@@ -8,7 +8,6 @@ const DEFAULT_TICKERS = ['HMKB', 'IPKY', 'SQBN'];
 const bankRows = [
   ['earning_assets', 'balance', 'amount', 'Процентные активы', 'Foiz keltiruvchi aktivlar', 'Interest-earning assets'],
   ['investments_net', 'balance', 'amount', 'Инвестиции, нетто', 'Sof investitsiyalar', 'Net investments'],
-  ['total_liabilities', 'balance', 'amount', 'Обязательства всего', 'Jami majburiyatlar', 'Total liabilities'],
   ['average_equity', 'balance', 'amount', 'Средний капитал', 'O‘rtacha kapital', 'Average equity'],
   ['interest_expense', 'income', 'amount', 'Процентные расходы', 'Foizli xarajatlar', 'Interest expense'],
   ['net_interest_before_ecl', 'income', 'amount', 'Чистый процентный доход до резервов', 'Zaxiralargacha sof foizli daromad', 'Net interest income before provisions'],
@@ -28,21 +27,46 @@ const bankRows = [
   ['household_deposits', 'banking', 'amount', 'Депозиты физлиц', 'Jismoniy shaxslar depozitlari', 'Household deposits'],
   ['company_loans', 'banking', 'amount', 'Кредиты юрлицам', 'Yuridik shaxslarga kreditlar', 'Corporate loans'],
   ['household_loans', 'banking', 'amount', 'Кредиты физлицам', 'Jismoniy shaxslarga kreditlar', 'Household loans'],
+  ['dividend_dps', 'dividends', 'price', 'Объявленные дивиденды на акцию', 'Aksiyaga e’lon qilingan dividendlar', 'Declared dividends per share'],
+  ['dividend_yield', 'dividends', 'percent', 'Дивидендная доходность за период', 'Davr uchun dividend daromadliligi', 'Dividend yield for the period'],
+].map(([key, group, type, ...label]) => ({key, group, type, label, profile: 'bank'}));
+
+const technicalRows = [
   ['rsi14', 'technical', 'points', 'RSI (14)', 'RSI (14)', 'RSI (14)'],
   ...[20, 50, 200].map(n => [`sma${n}`, 'technical', 'percent', `Отклонение цены от SMA ${n}`,
     `Narxning SMA ${n} dan farqi`, `Price vs SMA ${n}`]),
-  ['dividend_dps', 'dividends', 'price', 'Объявленные дивиденды на акцию', 'Aksiyaga e’lon qilingan dividendlar', 'Declared dividends per share'],
-  ['dividend_yield', 'dividends', 'percent', 'Дивидендная доходность за период', 'Davr uchun dividend daromadliligi', 'Dividend yield for the period'],
-].map(([key, group, type, ...label]) => ({key, group, type, label, bankOnly: true, family: 'bank'}));
+].map(([key, group, type, ...label]) => ({key, group, type, label, profile: 'bankOrIndustry'}));
+
+function industryAmount(key, group, ...label) {
+  return {key, group, type: 'amount', label, profile: 'industry'};
+}
 
 export const depositDetails = ['company_deposits', 'household_deposits', 'company_loans', 'household_loans'];
 
 export const METRICS = [
   { key: 'interest_income', group: 'income', type: 'amount', family: 'bank', label: ['Процентные доходы', 'Foizli daromadlar', 'Interest income'] },
-  { key: 'revenue', group: 'income', type: 'amount', family: 'corporate', label: ['Выручка', 'Tushum', 'Revenue'] },
+  { key: 'revenue', group: 'income', type: 'amount', family: 'corporate', label: ['Чистая выручка', 'Sof tushum', 'Net revenue'] },
+  industryAmount('cost_of_sales', 'income', 'Себестоимость', 'Sotish tannarxi', 'Cost of sales'),
+  industryAmount('gross_profit', 'income', 'Валовая прибыль', 'Yalpi foyda', 'Gross profit'),
+  industryAmount('period_expenses', 'income', 'Расходы периода', 'Davr xarajatlari', 'Period expenses'),
+  industryAmount('finance_income', 'income', 'Доходы от финансовой деятельности', 'Moliyaviy faoliyatdan daromadlar', 'Finance income'),
+  industryAmount('interest_received', 'income', 'Доходы в виде процентов', 'Foiz ko‘rinishidagi daromadlar', 'Interest revenue'),
+  industryAmount('finance_cost', 'income', 'Расходы по финансовой деятельности', 'Moliyaviy faoliyat bo‘yicha xarajatlar', 'Finance costs'),
+  industryAmount('interest_paid', 'income', 'Расходы в виде процентов', 'Foiz ko‘rinishidagi xarajatlar', 'Interest costs'),
+  industryAmount('profit_before_tax', 'income', 'Прибыль до налогов', 'Soliq to‘lashdan oldingi foyda', 'Profit before tax'),
   { key: 'net_profit', group: 'income', type: 'amount', label: ['Чистая прибыль', 'Sof foyda', 'Net profit'], change: 'net_profit_yoy' },
   { key: 'assets', group: 'balance', type: 'amount', label: ['Активы', 'Aktivlar', 'Total assets'] },
+  industryAmount('long_term_investments', 'balance', 'Долгосрочные инвестиции', 'Uzoq muddatli investitsiyalar', 'Long-term investments'),
+  industryAmount('receivables', 'balance', 'Дебиторы', 'Debitorlik qarzlari', 'Receivables'),
+  industryAmount('cash', 'balance', 'Денежные средства', 'Pul mablag‘lari', 'Cash'),
   { key: 'equity', group: 'balance', type: 'amount', label: ['Собственный капитал', 'O‘z kapitali', 'Total equity'] },
+  industryAmount('share_capital', 'balance', 'Уставный капитал', 'Ustav kapitali', 'Share capital'),
+  industryAmount('retained_earnings', 'balance', 'Нераспределённая прибыль', 'Taqsimlanmagan foyda', 'Retained earnings'),
+  { key: 'total_liabilities', group: 'balance', type: 'amount', profile: 'bankOrIndustry', label: ['Обязательства всего', 'Jami majburiyatlar', 'Total liabilities'] },
+  industryAmount('bank_borrowings_long', 'balance', 'Долгосрочные кредиты', 'Uzoq muddatli bank kreditlari', 'Long-term bank loans'),
+  industryAmount('other_borrowings_long', 'balance', 'Долгосрочные займы', 'Uzoq muddatli qarzlar', 'Long-term loans'),
+  industryAmount('bank_borrowings_short', 'balance', 'Краткосрочные кредиты', 'Qisqa muddatli bank kreditlari', 'Short-term bank loans'),
+  industryAmount('other_borrowings_short', 'balance', 'Краткосрочные займы', 'Qisqa muddatli qarzlar', 'Short-term loans'),
   { key: 'loan_book', group: 'balance', type: 'amount', family: 'bank', label: ['Кредитный портфель', 'Kredit portfeli', 'Loan portfolio'] },
   { key: 'customer_funds', group: 'balance', type: 'amount', family: 'bank', label: ['Средства клиентов', 'Mijozlar mablag‘lari', 'Customer funds'] },
   { key: 'roe', group: 'ratios', type: 'percent', label: ['Рентабельность капитала · ROE', 'Kapital rentabelligi · ROE', 'Return on equity · ROE'] },
@@ -50,11 +74,22 @@ export const METRICS = [
   { key: 'cost_income', group: 'ratios', type: 'percent', family: 'bank', label: ['Расходы / доходы · CIR', 'Xarajatlar / daromadlar · CIR', 'Cost / income · CIR'] },
   { key: 'pe', group: 'ratios', type: 'multiple', label: ['Цена / прибыль · P/E', 'Narx / foyda · P/E', 'Price / earnings · P/E'] },
   { key: 'pb', group: 'ratios', type: 'multiple', label: ['Цена / капитал · P/B', 'Narx / kapital · P/B', 'Price / book · P/B'] },
+  { key: 'ps', group: 'multiples', type: 'multiple', profile: 'industry', label: ['Цена / выручка · P/S', 'Narx / tushum · P/S', 'Price / sales · P/S'] },
+  { key: 'net_margin', group: 'ratios', type: 'percent', profile: 'industry', label: ['Рентабельность чистой прибыли', 'Sof foyda marjasi', 'Net profit margin'] },
+  { key: 'current_ratio', group: 'ratios', type: 'multiple', profile: 'industry', label: ['Текущая ликвидность', 'Joriy likvidlik', 'Current ratio'] },
   { key: 'price', group: 'market', type: 'price', label: ['Цена акции', 'Aksiya narxi', 'Share price'] },
   { key: 'market_cap', group: 'market', type: 'amount', label: ['Капитализация', 'Kapitallashuv', 'Market capitalization'] },
-  ...bankRows,
+  ...bankRows, ...technicalRows,
   { key: 'turnover', group: 'market', type: 'amount', label: ['Оборот за сессию', 'Sessiya aylanmasi', 'Session turnover'] },
 ];
+
+export function profileMatches(metric, company, state) {
+  const bank = company.family === 'bank' && state.standard === 'NSBU' && state.scope === 'separate';
+  if (metric.profile === 'bank') return bank;
+  if (metric.profile === 'industry') return company.industry_comparison;
+  if (metric.profile === 'bankOrIndustry') return bank || company.industry_comparison;
+  return !metric.family || metric.family === company.family;
+}
 
 export function readComparison(search = '') {
   const params = new URLSearchParams(search);
@@ -113,7 +148,7 @@ export function comparisonCsv(state,language,data) {
     [comparisonText(language,'unit'),comparisonText(language,state.unit)],
     [comparisonText(language,'exportNote')],[],
     [comparisonText(language,'metric'),...state.tickers],
-    ...METRICS.filter(metric => !metric.bankOnly || data.companies.some(c => metric.key in (c.metrics || {}))).map(metric=>[translatedLabel(metric.label,language),...state.tickers.map(ticker=>{
+    ...METRICS.filter(metric => data.companies.some(c => profileMatches(metric, c, state))).map(metric=>[translatedLabel(metric.label,language),...state.tickers.map(ticker=>{
       const {value}=comparisonValue(ticker,metric.key,state,data);
       return value===null?'':formatComparisonValue(value,metric,state,language);
     })]),[],['Ticker','Metric','Status','Source','Period','Market date','Valuation basis'],

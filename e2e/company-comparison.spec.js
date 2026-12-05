@@ -5,7 +5,7 @@ let dataRequests;
 const COMPANIES = [
   {ticker:'HMKB',name:'Hamkorbank',family:'bank'}, {ticker:'IPKY',name:'Ipak Yo‘li Bank',family:'bank'},
   {ticker:'SQBN',name:'SQB',family:'bank'}, {ticker:'TRSB',name:'Trastbank',family:'bank'},
-  {ticker:'UZTL',name:'O‘zbektelekom',family:'corporate'}, {ticker:'UZMK',name:'O‘zmetkombinat',family:'corporate'},
+  {ticker:'UZTL',name:'O‘zbektelekom',family:'corporate',industry_comparison:true,sector:'telecom'}, {ticker:'UZMK',name:'O‘zmetkombinat',family:'corporate',industry_comparison:true,sector:'manufacturing'},
 ];
 function responseFor(url) {
   const period=url.searchParams.get('period')==='latest' ? '2026Q3' : url.searchParams.get('period')||'2026Q3';
@@ -121,7 +121,7 @@ for (const locale of [
     await expect(table.getByRole('row').filter({has: page.getByRole('rowheader', {name: /P\/E/})})).toContainText(locale.language === 'en' ? '8.14' : '8,14');
     for (const name of locale.removed) await expect(table.getByRole('rowheader', {name, exact: true})).toHaveCount(0);
     await expect(screen.locator('.cc-categories').getByRole('button', {name: locale.market, exact: true})).toHaveCount(0);
-    await expect(table.locator('.cc-section')).toHaveCount(3);
+    await expect(table.locator('.cc-section')).toHaveCount(5);
     await expect(table.getByRole('rowheader', {name: /P\/E/})).toBeVisible();
     await expect(table.getByRole('rowheader', {name: /P\/B/})).toBeVisible();
     await page.evaluate(() => {document.body.dataset.theme = document.documentElement.dataset.theme = 'dark';});
@@ -129,6 +129,52 @@ for (const locale of [
     await page.screenshot({path: testInfo.outputPath(`comparison-financials-${locale.language}.png`), fullPage: true});
   });
 }
+
+test('industry comparison shows filing lines, multiples, ratios and technicals', async ({page}) => {
+  await page.route('**/api/company-comparison?**', route => {
+    const data = responseFor(new URL(route.request().url()));
+    Object.assign(data.companies[0].metrics, {
+      other_borrowings_short:{value:38983124800}, bank_borrowings_short:{value:0},
+      ps:{value:1.25,estimate:true}, current_ratio:{value:1.69}, rsi14:{value:57,as_of:'2026-09-30'},
+    });
+    return route.fulfill({json:data});
+  });
+  await page.goto('/compare?companies=UZTL,UZMK&period=2026Q3');
+  const row = name => page.getByRole('row').filter({has:page.getByRole('rowheader',{name,exact:true})});
+  await expect(row('Short-term loans')).toContainText('38.983');
+  const headers = await page.getByRole('rowheader').evaluateAll(rows => rows.map(row => row.getAttribute('aria-label')));
+  expect(headers.slice(0, 12)).toEqual([
+    'Total assets', 'Long-term investments', 'Receivables', 'Cash', 'Total equity', 'Share capital',
+    'Retained earnings', 'Total liabilities', 'Long-term bank loans', 'Long-term loans',
+    'Short-term bank loans', 'Short-term loans',
+  ]);
+  expect(headers.slice(12, 22)).toEqual([
+    'Net revenue', 'Cost of sales', 'Gross profit', 'Period expenses', 'Finance income', 'Interest revenue',
+    'Finance costs', 'Interest costs', 'Profit before tax', 'Net profit',
+  ]);
+  await expect(row('Short-term bank loans').locator('.cc-value')).toHaveText('0');
+  await expect(row('Short-term loans').locator('.cc-missing')).toHaveText('—');
+  await page.getByRole('button',{name:'Multiples',exact:true}).click();
+  await expect(row('Price / sales · P/S')).toContainText('1.25×');
+  await expect(row('Price / sales · P/S')).toContainText('Estimate');
+  await page.getByRole('button',{name:'Ratios',exact:true}).click();
+  await expect(row('Current ratio')).toContainText('1.69×');
+  await page.getByRole('button',{name:'Technicals',exact:true}).click();
+  await expect(row('RSI (14)')).toContainText('2026-09-30');
+  await expect(row('Price vs SMA 200')).toBeVisible();
+  await expect(row('Deposits · CBU')).toHaveCount(0);
+});
+
+test('company picker finds comparison issuers by industry', async ({page}) => {
+  await page.goto('/compare?companies=UZTL');
+  await page.getByRole('button',{name:'Add company',exact:true}).click();
+  const picker = page.getByRole('dialog');
+  await picker.getByRole('searchbox').fill('Manufacturing');
+  await expect(picker.getByRole('heading',{name:'Manufacturing'})).toBeVisible();
+  await picker.getByRole('button',{name:/UZMK/}).click();
+  await expect(page.getByRole('table')).toContainText('Manufacturing');
+  await expect(page.getByRole('table')).toContainText('Information and communication');
+});
 
 test('bank comparison expands CBU deposits and loans and compares market, technical and dividend figures', async ({page}) => {
   await page.route('**/api/company-comparison?**', route => {

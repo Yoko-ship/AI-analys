@@ -15,6 +15,7 @@ test("numeric screening excludes missing values and compares dividends with the 
 });
 test("only four valid independent panel screens are restored", () => {
   const good = {ticker:"AGBA", func:"PL", form:"MSFO", scope:"consolidated"};
+  assert.equal(normalizeLayout([{...good,func:"MON"}])[0]?.func,"MON");
   assert.equal(normalizeLayout(Array(6).fill(good)).length,4);
   assert.deepEqual(normalizeLayout([{ticker:"<script>",func:"SUM"},{ticker:"SQBN",func:"BAD"}]),[]);
   assert.deepEqual(normalizeLayout([good])[0],{...good,form:"NSBU",scope:"separate"});

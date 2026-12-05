@@ -280,3 +280,92 @@ def test_statutory_bank_detail_uses_filing_lines_and_period_end_share_disclosure
     assert cells['earning_assets']['value'] == 345000
     assert cells['shares']['value'] == 100000
     assert cells['shares']['as_of'] == '2025-12-31'
+
+
+def test_industry_comparison_uses_exact_form_rows_and_security_history(source, monkeypatch):
+    import json
+    from datetime import timedelta
+    from pathlib import Path
+    from financial_columns import nsbu, source_store
+
+    service, _, quarters = source
+    fixture = Path(__file__).parent / 'fixtures/financial_columns/kscm_comparison_9m26.json'
+    form = json.loads(fixture.read_text())
+    doc = dict(template='industry', quality='valid', scope='separate', issuer_id='446',
+               period_end='2026-09-30', source_version='19053', currency='UZS',
+               unit_scale='1000', rows=nsbu.rows(form, template='industry'))
+    monkeypatch.setattr(source_store, 'read', lambda issuer, **kw: [deepcopy(doc)]
+                        if issuer == '446' and kw['period_end'] == doc['period_end'] else [])
+    monkeypatch.setattr(service.filings, 'get_company_index', lambda t: {'org_id': '446'})
+    monkeypatch.setattr(service.organization, 'filing_org_types', lambda ts: {})
+    tickers = ['KSCM', 'UZTL', 'UZGF', 'UTGA', 'DORI', 'UQEQ', 'AGMK', 'LEASE', 'INSR']
+    names = {'LEASE': 'Example Lizing', 'INSR': 'Example Insurance'}
+    records = {t: dict(ticker=t, name=names.get(t, t), isin='UZ'+t,
+                       sector='manufacturing' if t in names else 'other') for t in tickers}
+    monkeypatch.setattr(service, 'get_securities_map', lambda: records)
+    quarters['KSCM'] = {'2026Q3': dict(total_assets=780300544.9, total_equity=475423899.6,
+                                        revenue=137152797, net_income=450859)}
+    monkeypatch.setattr(service, 'market_rows', lambda securities: {
+        'KSCM': {**records['KSCM'], 'last_price': 100, 'last_trade_date': date.today().isoformat(),
+                 'shares_outstanding': 1_000_000_000}})
+    options = {c['ticker']: c for c in service.options()['companies']}
+    assert {t for t in tickers if options[t]['industry_comparison']} == set(tickers) - names.keys()
+
+    def quotes(isins, days, as_of):
+        assert isins == ['UZKSCM'] and as_of == date(2026, 9, 30)
+        return {'UZKSCM': [dict(trade_date=(as_of-timedelta(days=20-i)).isoformat(),
+                                close_price=100+i, quantity=10) for i in range(21)]}
+    monkeypatch.setattr(service.market_store, 'get_quote_history', quotes)
+    col, leasing, insurer = service.compare(['KSCM', 'LEASE', 'INSR'], '2026Q3')['companies']
+    cells = col['metrics']
+    expected = dict(long_term_investments=20025525.6, receivables=351537027.9, cash=624099.5,
+                    share_capital=606296.4, retained_earnings=310618657.5, total_liabilities=304876645.4,
+                    bank_borrowings_long=0, other_borrowings_long=0, bank_borrowings_short=0,
+                    other_borrowings_short=38983124.8, cost_of_sales=126480865,
+                    finance_income=14209482, interest_received=10104245,
+                    finance_cost=5523966, interest_paid=2792732, profit_before_tax=450859)
+    for key, thousands in expected.items():
+        assert cells[key]['value'] == pytest.approx(thousands * 1000), key
+        assert cells[key]['source']['url'] == form['source_url']
+    # The filed operating profit has the opposite sign to its components.
+    for key in ['gross_profit', 'period_expenses']:
+        assert cells[key]['value'] is None
+        assert cells[key]['reason'] == 'SOURCE_OPERATING_PROFIT_MISMATCH'
+    assert cells['net_margin']['value'] == pytest.approx(450859 / 137152797 * 100)
+    assert cells['current_ratio']['value'] == pytest.approx(514797382.6 / 304876645.4)
+    assert cells['ps']['value'] == pytest.approx(100_000_000_000 / (137152797000 * 12 / 9))
+    assert cells['ps']['estimate'] and 'annualized' in cells['ps']['formula']
+    assert cells['rsi14']['value'] == 100 and cells['rsi14']['as_of'] == '2026-09-30'
+    assert cells['sma200']['value'] is None
+    # An approved catalog correction supersedes an earlier version of the same filing.
+    quarters['KSCM']['2026Q3'].update(net_income=450860, _reviewed_correction_fields=['net_income'])
+    corrected = service.compare(['KSCM'], '2026Q3')['companies'][0]['metrics']
+    assert corrected['net_profit']['value'] == 450860000
+    assert corrected['net_margin']['value'] == pytest.approx(450860 / 137152797 * 100)
+    for excluded in [leasing, insurer]:
+        assert not {'other_borrowings_short', 'current_ratio', 'ps', 'rsi14'} & excluded['metrics'].keys()
+
+
+def test_industry_ifrs_uses_selected_scope_and_keeps_combined_borrowings_separate(source, monkeypatch):
+    service, _, _ = source
+    from financial_ingestion import publication
+    link = 'https://openinfo.uz/industry-ifrs.pdf'
+    def published(ticker, scope):
+        if scope != 'consolidated':
+            return []
+        meta = dict(scope=scope, role='PRIMARY', period_start='2025-01-01', period_end='2025-12-31')
+        source_row = dict(source_form='BS', metric_id='share_capital', raw_label='Share capital',
+                          raw_value='702600', unit_scale='1000', currency='UZS', quality='valid',
+                          period_end=meta['period_end'], period_start=meta['period_end'],
+                          unit='UZS_thousand', kind='stock')
+        return [dict(id='annual', org_id='1', payload=dict(classification=meta,
+                     normalized_uzs={'total_assets': '1000000000', 'borrowings_short': '123000'},
+                     source={'pdf_url': link}, source_rows=[source_row]))]
+    monkeypatch.setattr(publication, 'snapshots', published)
+    cells = service.compare(['UZTL'], '2025', 'IFRS', 'consolidated')['companies'][0]['metrics']
+    assert cells['share_capital']['value'] == 702600000
+    assert cells['share_capital']['source']['url'] == link
+    assert cells['bank_borrowings_short']['value'] is None
+    assert cells['other_borrowings_short']['value'] is None
+    separate = service.compare(['UZTL'], '2025', 'IFRS', 'separate')['companies'][0]['metrics']
+    assert separate['share_capital']['value'] is None

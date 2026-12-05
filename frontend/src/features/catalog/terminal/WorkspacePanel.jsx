@@ -1,7 +1,8 @@
 import React from 'react';
+import './panelWorkspace.css';
 import { words } from '../../../shared/TerminalTables.jsx';
 
-export function WorkspacePanel({ panel, lang, children, onRemove, saving }) {
+export function WorkspacePanel({ panel, number, controls, lang, children, onRemove, saving }) {
   const element = React.useRef(null);
   const button = React.useRef(null);
   const native = React.useRef(false);
@@ -67,13 +68,23 @@ export function WorkspacePanel({ panel, lang, children, onRemove, saving }) {
   return <section ref={element} className={`panel terminal-work-panel${expanded ? ' is-expanded' : ''}`}
     data-terminal-ticker={panel.ticker} data-terminal-function={panel.func}
     data-terminal-standard={panel.form} data-terminal-scope={panel.scope}>
-    <div className="terminal-panel-actions"><strong>{panel.ticker} · {panel.func}</strong><div>
-      <button ref={button} type="button" className="ghost-btn" aria-pressed={expanded} onClick={toggle}>
-        {expanded ? words(lang, 'Свернуть', 'Kichraytirish', 'Restore') : words(lang, 'На весь экран', 'To‘liq ekran', 'Full screen')}
+    <div className="terminal-panel-actions">
+      <strong className="panel-slot-number">{number}</strong>
+      {controls}
+      <div className="panel-window-buttons">
+      <button ref={button} type="button" className="ghost-btn" aria-pressed={expanded} onClick={toggle}
+        aria-label={expanded ? words(lang,'Свернуть','Kichraytirish','Restore') : words(lang,'На весь экран','To‘liq ekran','Full screen')}
+        title={expanded ? words(lang,'Свернуть','Kichraytirish','Restore') : words(lang,'На весь экран','To‘liq ekran','Full screen')}>
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4">
+          <path d={expanded?'M2 6h4V2m8 8h-4v4':'M2 6V2h4m8 8v4h-4M2 2l4 4m8 8-4-4'}/>
+        </svg>
       </button>
       <button type="button" className="ghost-btn" disabled={saving} aria-label={words(lang, 'Удалить панель', 'Panelni o‘chirish', 'Remove panel')}
         onClick={() => { restore(); onRemove(); }}>×</button>
     </div></div>
-    {children}
+    <div className="terminal-panel-content" role="region" tabIndex={0}
+      aria-label={words(lang,'Панель','Panel','Panel')+' '+number+' · '+panel.func}>
+      {children}
+    </div>
   </section>;
 }

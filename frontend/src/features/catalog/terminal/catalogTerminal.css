@@ -204,9 +204,6 @@ html[data-theme="dark"] .app-shell-wrap.view-catalog {
 .catalog-terminal-ui .terminal-market-screen details>summary { min-height:44px; padding:12px 0; cursor:pointer; }
 .catalog-terminal-ui .terminal-rule-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
 .catalog-terminal-ui .terminal-rule-actions button { min-height:44px; padding:8px 12px; font-size:13px; }
-.catalog-terminal-ui .terminal-monitor-tile { min-height:148px; padding:20px; border-radius:12px; background:var(--panel); }
-.catalog-terminal-ui .terminal-monitor-tile strong { font-size:14px; font-weight:500; }
-.catalog-terminal-ui .terminal-monitor-tile b { font-size:28px; font-weight:500; }
 .catalog-terminal-ui .terminal-controls label { gap:8px; }
 .catalog-terminal-ui .terminal-controls :is(input,select) { background:var(--panel); }
 .app-shell-wrap[data-ui="purple"] .catalog-terminal-ui .terminal-work-panel { padding:16px; }
@@ -217,8 +214,6 @@ html[data-theme="dark"] .app-shell-wrap.view-catalog {
   .catalog-terminal-ui .terminal-admin-tabs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
   .catalog-terminal-ui .terminal-admin-tabs button { text-align:left; }
   .catalog-terminal-ui .terminal-last button { flex-wrap:wrap; }
-  .catalog-terminal-ui .terminal-monitor { gap:8px; }
-  .catalog-terminal-ui .terminal-monitor-tile { padding:16px; }
   .catalog-terminal-ui .terminal-panel-actions { align-items:flex-start; flex-wrap:wrap; }
   .catalog-terminal-ui .terminal-section-head .terminal-controls { width:100%; }
   .catalog-terminal-ui .terminal-controls :is(input,select) { font-size:16px; }

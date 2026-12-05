@@ -543,7 +543,12 @@ for (const [theme, width] of [['light', 1440], ['dark', 390]]) {
 }
 
 test("PNL saves independent admin panels to the profile and survives reload", async({page})=>{
-  await fixture(page); await run(page,"PNL");
+  await fixture(page);
+  // Existing one-screen profiles keep their selections when expanded.
+  await page.route('**/api/profile',async route=>{
+    await route.fulfill({json:{preferences:{terminal_layout:[{ticker:'AGBA',func:'SUM'}]}}});
+  },{times:1});
+  await run(page,"PNL");
   await page.getByRole("button",{name:"Добавить панель",exact:true}).click();
   await expect(page.locator(".terminal-work-panel")).toHaveCount(2);
   await page.locator(".terminal-work-panel").nth(1).getByLabel("Эмитент").selectOption("QZSM");
@@ -552,6 +557,16 @@ test("PNL saves independent admin panels to the profile and survives reload", as
   await page.reload();
   await expect(page.locator(".terminal-work-panel")).toHaveCount(2);
   await expect(page.locator(".terminal-work-panel").nth(1).getByLabel("Эмитент")).toHaveValue("QZSM");
+  await page.getByRole('button',{name:'4 экрана',exact:true}).click();
+  const panels=page.locator('.terminal-work-panel');
+  await expect(panels).toHaveCount(4);
+  await expect(panels.nth(1).getByLabel('Эмитент')).toHaveValue('QZSM');
+  await expect(panels.nth(2).locator('.terminal-monitor-tile')).toHaveCount(2);
+  await page.getByRole('button',{name:'Сохранить раскладку'}).click();
+  await expect(page.getByRole('button',{name:'Сохранить раскладку'})).toBeDisabled();
+  await page.reload();
+  await expect(panels.nth(2)).toHaveAttribute('data-terminal-function','MON');
+  await expect(panels).toHaveCount(4);
 });
 test("catalog is a fundamental workspace without price history requests", async({page})=>{
   const prices=[];page.on("request",r=>{if(r.url().includes("/api/price-history")) prices.push(r.url());});
@@ -804,11 +819,30 @@ for(const theme of ['light','dark']) test(`quarterly profit and LTM stay readabl
   await overview.screenshot({path:testInfo.outputPath('quarterly-mobile.png'),style:'.topbar, .topbar * {visibility:hidden !important}'});
 });
 
-test("direct PNL visit waits for the issuer list before creating its first panel",async({page})=>{
+test("direct PNL visit opens four independent screens in one viewport",async({page})=>{
   await fixture(page);
   await page.route('**/api/catalog/companies',async r=>{await new Promise(resolve=>setTimeout(resolve,200));return r.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,companies:[{ticker:'AGBA',company_name:'Агробанк'}]})});});
   await page.goto('/catalog?view=PNL');
-  await expect(page.locator('.terminal-work-panel')).toHaveCount(1);
+  const panels=page.locator('.terminal-work-panel');
+  await expect(panels).toHaveCount(4);
+  for (const width of [1440,1024,390]) {
+    await page.setViewportSize({width,height:820});
+    await expect.poll(async()=>{
+      const [a,b,c,d]=await Promise.all([0,1,2,3].map(i=>panels.nth(i).boundingBox()));
+      return a.x===c.x && b.x===d.x && a.y===b.y && c.y===d.y && b.x>=a.x+a.width &&
+        c.y>=a.y+a.height && a.y>=0 && d.y+d.height<=821 && d.x+d.width<=width;
+    }).toBe(true);
+  }
+  await page.setViewportSize({width:1440,height:820});
+  const monitor=panels.nth(2);
+  await expect(monitor.locator('.terminal-monitor-tile')).toHaveCount(2);
+  await monitor.locator('.terminal-monitor-tile').filter({hasText:'AGBA'}).click();
+  await expect(monitor).toHaveAttribute('data-terminal-function','SUM');
+  await expect(panels).toHaveCount(4);
+  const body=panels.first().locator('.terminal-panel-content');
+  await body.evaluate(el=>el.scrollTop=el.scrollHeight);
+  expect(await body.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
+  expect(await panels.last().locator('.terminal-panel-content').evaluate(el=>el.scrollTop)).toBe(0);
 });
 
 test('DQ loads both NSBU history frequencies with the accepted scope contract', async ({page}) => {
@@ -1091,4 +1125,73 @@ test('bank screener labels audited IFRS ratios separately when statutory inputs 
   const download=page.waitForEvent('download');
   await page.locator('.terminal-table-wrap').filter({has:page.locator('.terminal-screener')}).getByRole('button',{name:'CSV',exact:true}).click();
   expect(await readDownload(await download)).toContain('4,39%');
+});
+
+test('MON shows signed ROE for TGMQ and UTGA with the negative average equity basis', async ({page}) => {
+  await fixture(page);
+  const rows = [
+    {ticker:'TGMQ', period:'2022', signed:79.17362775939532},
+    {ticker:'UTGA', period:'2023', signed:-200.17592189997865},
+    {ticker:'QZSM', period:'2025', signed:null},
+  ].map(({ticker,period,signed}) => ({
+    ticker, name:ticker, kind:'industry', standard:'NSBU', period, roe:null, dy:5,
+    metric_reasons:{roe:{code:'NON_POSITIVE_EQUITY'}}, return_basis:{roe:{signed_value:signed}},
+  }));
+  await page.route('**/api/terminal/screener?**', route => route.fulfill({json:{ok:true,rows,years:['2023','2022']}}));
+  await run(page,'MON');
+  const tiles = page.locator('.terminal-monitor-tile');
+  const tgmq = tiles.filter({hasText:'TGMQ'});
+  const utga = tiles.filter({hasText:'UTGA'});
+  await expect(tgmq.locator('b')).toHaveText('79,17%');
+  await expect(utga.locator('b')).toHaveText('-200,18%');
+  await expect(tgmq).toContainText('Отрицательный средний капитал');
+  await expect(utga).toContainText('Отрицательный средний капитал');
+  const neutralColor=await tiles.last().evaluate(tile=>getComputedStyle(tile).backgroundColor);
+  await expect(tgmq).toHaveCSS('background-color',neutralColor);
+  await expect(utga).toHaveCSS('background-color',neutralColor);
+  await expect(tiles.last().locator('b')).toHaveText('—');
+  await page.getByRole('button',{name:'По дивидендам',exact:true}).click();
+  await expect(tgmq.locator('b')).toHaveText('5%');
+  await expect(tgmq).not.toContainText('Отрицательный средний капитал');
+});
+
+test('MON heatmap shows distinct bands, fits phones and ranks the selected metric', async ({page}, testInfo) => {
+  await page.setViewportSize({width:1440,height:900});
+  await fixture(page);
+  const rows = [
+    ['AGBA','bank',10,0], ['QZSM','industry',0,18], ['PLST','industry',-1,2],
+    ['BNGP','industry',null,null], ['HMKB','bank',32,4], ['UZMK','industry',4.7,6],
+    ['ORFI','bank',29,4], ['IPKY','bank',23,8], ['BTRI','industry',9.99,4],
+  ].map(([ticker,kind,roe,dy],i)=>({ticker,name:ticker,kind,roe,dy,period:'2025',standard:'NSBU',pb:1.2,
+    profit_history:{2022:10+i,2023:8+i*2,2024:17-i,2025:25-i}}));
+  await page.route('**/api/terminal/screener?**',r=>r.fulfill({json:{ok:true,rows,years:[2025]}}));
+  await run(page,'MON');
+  const screen=page.locator('.terminal-market-screen');
+  const tiles=screen.locator('.terminal-monitor-tile');
+  await expect(tiles).toHaveCount(rows.length);
+  const tile=ticker=>tiles.filter({hasText:ticker});
+  const color=ticker=>tile(ticker).evaluate(el=>getComputedStyle(el).backgroundColor);
+  expect(new Set(await Promise.all(['AGBA','QZSM','PLST','BNGP'].map(color))).size).toBe(4);
+  expect(await color('BTRI')).toBe(await color('QZSM'));
+  const first=await tiles.first().boundingBox(), second=await tiles.nth(1).boundingBox();
+  expect(Math.abs(second.x-first.x-first.width)).toBeLessThanOrEqual(2);
+  await expect(tile('AGBA')).toContainText('P/B 1,2');
+  await expect(tile('AGBA').getByRole('img',{name:/2022–2025/})).toBeVisible();
+  await screen.screenshot({path:testInfo.outputPath('monitor-desktop.png')});
+  await screen.getByRole('button',{name:'По дивидендам',exact:true}).click();
+  await expect(tiles.first()).toContainText('QZSM');
+  await screen.getByRole('button',{name:'Банки',exact:true}).click();
+  await expect(tiles).toHaveCount(4);
+  await expect(tiles.first()).toContainText('IPKY');
+  await screen.getByRole('button',{name:'Все',exact:true}).click();
+  await screen.getByRole('button',{name:'По ROE',exact:true}).click();
+  await page.setViewportSize({width:390,height:844});
+  expect(await tiles.evaluateAll(els=>els.filter(el=>el.offsetTop===els[0].offsetTop).length)).toBe(2);
+  expect(await screen.evaluate(el=>el.getBoundingClientRect().right)).toBeLessThanOrEqual(390);
+  await screen.screenshot({path:testInfo.outputPath('monitor-mobile.png'),
+    style:'body * {visibility:hidden !important} .issuer-monitor,.issuer-monitor * {visibility:visible !important}'});
+  await tile('AGBA').focus();
+  await tile('AGBA').press('Enter');
+  await expect(page.getByRole('heading',{name:'Агробанк',exact:true})).toBeVisible();
+  await expect(tiles).toHaveCount(0);
 });

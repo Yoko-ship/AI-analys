@@ -17,11 +17,14 @@ import catalogue.snapshots as snapshots
 import catalogue.market_store as market_store
 from financial_ingestion import publication
 from financial_analysis import profitability
+from financial_corrections import corrections_for
 from reporting import store as report_store
 from securities_catalog import get_securities_map
 import fundamentals
 import public_contract
-from server.comparison import banks
+from company_industries import display_sector
+from issuer_financials import period_end
+from server.comparison import banks, evidence, industry
 
 logger = logging.getLogger(__name__)
 MAX_COMPANIES = 4
@@ -30,7 +33,8 @@ FIELDS = {
     'assets': 'total_assets', 'equity': 'total_equity', 'loan_book': 'loan_portfolio',
     'customer_funds': 'customer_funds',
 }
-METRICS = [*FIELDS, 'roe', 'roa', 'cost_income', 'pe', 'pb', 'price', 'market_cap', 'turnover', *banks.METRICS]
+METRICS = [*FIELDS, 'roe', 'roa', 'cost_income', 'pe', 'pb', 'price', 'market_cap', 'turnover', *banks.METRICS,
+           *(key for key in industry.FIELDS if key not in banks.METRICS), *industry.RATIOS, 'ps']
 PERIOD_RE = re.compile(r'^(20\d{2})(?:Q([1-4]))?$')
 TICKER_RE = re.compile(r'^[A-Z0-9]{2,16}$')
 
@@ -79,11 +83,13 @@ def universe():
     companies = []
     for ticker, security in stocks.items():
         name = security.get('company_name') or security.get('name') or ticker
-        kind = organization.resolve_kind(org_type=forms.get(ticker), name=name, sector=security.get('sector'))
+        sector = display_sector(ticker, security.get('sector'))
+        kind = organization.resolve_kind(org_type=forms.get(ticker), name=name, sector=sector)
         companies.append({'ticker': ticker, 'name': name, 'kind': kind,
                           'family': 'bank' if kind == organization.BANK else 'corporate',
                           'share_type': 'preferred' if security.get('is_preferred') else 'ordinary',
-                          'isin': security.get('isin'), 'logo': security.get('logo_url'), 'sector': security.get('sector')})
+                          'isin': security.get('isin'), 'logo': security.get('logo_url'), 'sector': sector,
+                          'industry_comparison': kind == organization.INDUSTRY and sector in industry.SECTORS})
     return stocks, sorted(companies, key=lambda c: c['ticker'])
 
 
@@ -211,7 +217,13 @@ def compare(tickers, period='latest', standard='NSBU', scope='separate'):
     class_groups = {c['ticker']: members for members in groups.values() for c in members}
     trades = market_store.get_all_trade_stats()
     banking = [by_ticker[t] for t in wanted if by_ticker[t]['family'] == 'bank']
-    bank_inputs = banks.inputs(banking, period) if banking and period and standard == 'NSBU' and scope == 'separate' else None
+    end = date.fromisoformat(period_end(period)) if period else None
+    statutory = standard == 'NSBU' and scope == 'separate'
+    bank_inputs = banks.inputs(end) if banking and end and statutory else None
+    technical_companies = [by_ticker[t] for t in wanted if by_ticker[t]['industry_comparison']
+                           or (statutory and by_ticker[t]['family'] == 'bank')]
+    histories = market_store.get_quote_history([c['isin'] for c in technical_companies if c['isin']],
+                                              600, as_of=end) if end and technical_companies else {}
     columns = []
     for ticker in wanted:
         company = by_ticker[ticker]
@@ -224,6 +236,19 @@ def compare(tickers, period='latest', standard='NSBU', scope='separate'):
         source = statement_source(ticker, period, standard, scope, published) if period else None
         months = int(period[-1]) * 3 if period and 'Q' in period else 12
         extra = _extra_facts(ticker, period, standard, scope) if current else {}
+        line_sources = {}
+        if company['industry_comparison'] and current:
+            records = industry.filing_evidence(ticker, period, end, standard, scope, published)
+            reviewed = set(series[period].get('_reviewed_correction_fields', ()))
+            if statutory:
+                reviewed.update(corrections_for(ticker, period if 'Q' in period else period + 'Q4'))
+            for field, record in records.items():
+                if field in reviewed:
+                    continue
+                current[field] = number(record['value']) if record['quality'] in {'valid', 'warn'} else None
+                line_sources[field] = {**(source or {}), 'url': record.get('source_url'), 'period': period,
+                                       'form': record['source_form'], 'line': record.get('source_code'),
+                                       'quality': record['quality'], 'reason': record.get('reason')}
         cells = {}
         for key, field in FIELDS.items():
             applicable = not ((key in {'interest_income', 'loan_book', 'customer_funds'} and company['family'] != 'bank')
@@ -235,8 +260,8 @@ def compare(tickers, period='latest', standard='NSBU', scope='separate'):
             # In the NSBU bank form the cache's revenue field is interest income.
             if key == 'interest_income' and standard == 'NSBU' and company['family'] == 'bank':
                 value = current.get('interest_income', current.get('revenue'))
-            cell_source = source
-            if value is None and field in extra:
+            cell_source = line_sources.get(field, source)
+            if value is None and field not in line_sources and field in extra:
                 fact = extra[field]
                 value = number(fact.get('value'))
                 if fact['unit'] == 'UZS' and value is not None:
@@ -268,11 +293,18 @@ def compare(tickers, period='latest', standard='NSBU', scope='separate'):
             fin['annual'] = financial_row(opening, opening_period) if opening else None
             fin['prior'] = financial_row(previous, previous_period) if previous else None
         multiples = fundamentals.issuer_multiples(class_groups.get(ticker, []), fin, {})
-        for key in ['pe', 'pb', 'market_cap']:
+        multiple_formulas = {'pe': 'issuer_market_cap / TTM_net_income', 'pb': 'issuer_market_cap / ending_equity',
+                             'market_cap': 'sum(class_price * class_shares)'}
+        if company['industry_comparison']:
+            multiple_formulas['ps'] = 'issuer_market_cap / revenue_for_base_period'
+            cells.update(industry.metrics(current, line_sources, period, source))
+        for key, formula in multiple_formulas.items():
             result = multiples.get('market_cap_issuer' if key == 'market_cap' else key) or {}
+            if key == 'ps' and result.get('estimate'):
+                formula = 'issuer_market_cap / annualized_revenue'
             cells[key] = {**result, 'value': number(result.get('value')), 'status': result.get('status') or 'unavailable',
                           'period': period, 'unit': 'UZS' if key == 'market_cap' else 'x', 'source': source,
-                          'change': None, 'formula': 'sum(class_price * class_shares)' if key == 'market_cap' else 'issuer_market_cap / ' + ('TTM_net_income' if key == 'pe' else 'ending_equity')}
+                          'change': None, 'formula': formula}
         row = market.get(ticker) or {}
         trade = trades.get(str(row.get('isin') or '').upper()) or {}
         market_source = {'url': row.get('source_url') or 'https://uzse.uz', 'isin': row.get('isin'), 'as_of': row.get('last_trade_date')}
@@ -281,9 +313,13 @@ def compare(tickers, period='latest', standard='NSBU', scope='separate'):
             cells[key] = {'value': value, 'status': 'reported' if value is not None else 'unavailable',
                           'unit': 'UZS', 'period': None, 'as_of': trade.get('trade_date') if key == 'turnover' else row.get('last_trade_date'),
                           'source': market_source, 'change': None}
-        if bank_inputs and company['family'] == 'bank':
-            cells.update(banks.metrics(company, period, current, source, extra, class_groups.get(ticker, []),
-                                       multiples, cells['roe'], market_source, bank_inputs))
+        if end and company in technical_companies:
+            trading_cells, adjusted = evidence.trading(company, end, histories, market_source, period)
+            if company['industry_comparison']:
+                cells.update({key: trading_cells[key] for key in evidence.TECH})
+            else:
+                cells.update(banks.metrics(company, period, current, source, extra, class_groups.get(ticker, []),
+                                           multiples, cells['roe'], market_source, bank_inputs, trading_cells, adjusted))
         columns.append({**company, 'status': 'available' if current else 'unavailable', 'reason': problem,
                         'period': period, 'metrics': cells, 'source': source, 'market_as_of': row.get('last_trade_date'),
                         'market_inputs': [c.get('market_input') for c in class_groups.get(ticker, [])]})

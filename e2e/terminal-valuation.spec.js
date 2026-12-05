@@ -327,6 +327,6 @@ test('an administrator can use FV in an independent saved panel',async({page})=>
   await setup(page);
   await page.getByRole('combobox',{name:'Company search'}).fill('PNL');
   await page.getByRole('combobox',{name:'Company search'}).press('Enter');
-  await page.locator('.terminal-work-panel').getByRole('combobox',{name:'Function',exact:true}).selectOption('FV');
+  await page.locator('.terminal-work-panel').first().getByRole('combobox',{name:'Function',exact:true}).selectOption('FV');
   await expect(page.locator('.terminal-work-panel .terminal-fv-kpis > div')).toHaveCount(6);
 });

@@ -981,6 +981,7 @@ for (const fallback of [false, true]) test(`report panels expand and restore wit
     Element.prototype.requestFullscreen = () => Promise.reject(new Error('Fullscreen unavailable'));
   });
   await setup(page, { ticker: 'HMKB', func: 'SUM', theme: fallback ? 'light' : 'dark', reports: recentReports });
+  await page.route('**/api/profile',route=>route.fulfill({json:{preferences:{terminal_layout:[{ticker:'HMKB',func:'SUM'}]}}}));
   await page.getByRole('button', { name: 'PNL · Panels', exact: true }).click();
   const panels = page.locator('.terminal-work-panel'), first = panels.first();
   await expect(panels).toHaveCount(1);
@@ -1323,6 +1324,7 @@ test('ABKZ overview shows only the income breakdown in chart mode', async ({page
   await page.getByRole('button', {name: 'PNL · Panels', exact: true}).click();
   const panel = page.locator('.terminal-work-panel').first();
   await panel.getByLabel(/^Function/).selectOption('PL');
+  await panel.getByText('Report settings',{exact:true}).click();
   await panel.getByRole('button', {name: 'Chart', exact: true}).click();
   await expect(panel.getByRole('region', {name: 'Revenue & expenses breakdown'}).getByRole('img')).toBeVisible();
   await expect(panel.locator('.fc-chart')).toHaveCount(0);

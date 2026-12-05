@@ -67,6 +67,11 @@ def snapshot(data, *, kind="industry", year=None, market_cap=None):
         opening = number(values(data, field).get(prior))
         returns[code] = return_on(profit if not quarter or opening not in (None, 0) else None,
                                  v(field), opening, months=months)
+    roe = returns["roe"]
+    if (roe["calculation_status"] == "invalid_denominator" and roe["denominator_basis"] == "average"
+            and roe["denominator_value"] < 0):
+        # MON displays this signed percentage alongside its negative-equity basis.
+        roe["signed_value"] = number(roe["annualised_net_income"] / roe["denominator_value"] * 100)
     earnings = profit
     if quarter and months < 12:
         annual_profit = number(values(data, "net_profit").get(prior))

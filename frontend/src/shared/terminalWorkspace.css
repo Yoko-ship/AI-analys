@@ -15,13 +15,8 @@
 .terminal-table th button{font:inherit;background:none;border:0;color:inherit;cursor:pointer;min-height:40px;white-space:nowrap}
 .terminal-table small{display:block;color:var(--muted);font-size:12px;max-width:220px;white-space:normal}
 .terminal-csv{display:block;margin:8px 0 8px auto;min-height:40px}
-.terminal-monitor{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin-top:20px}
-.terminal-monitor-tile{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:16px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font:inherit;cursor:pointer;text-align:left}
-.terminal-monitor-tile:hover{border-color:var(--border-hover)}
-.terminal-monitor-tile b{font:600 24px 'IBM Plex Mono',monospace;font-variant-numeric:tabular-nums}
-.terminal-monitor-tile span,.terminal-monitor-tile small{font-size:12px;color:var(--muted)}
-.terminal-monitor-tile.positive b,.terminal-quarter-map .positive{color:var(--positive,var(--accent))}
-.terminal-monitor-tile.negative b,.terminal-quarter-map .negative{color:var(--negative,#c44848)}
+.terminal-quarter-map .positive{color:var(--positive,var(--accent))}
+.terminal-quarter-map .negative{color:var(--negative,#c44848)}
 .terminal-panel-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .terminal-work-panel{min-width:0;padding:16px;overflow:auto}
 .terminal-work-panel:only-child{grid-column:1/-1}
@@ -45,7 +40,7 @@ body.terminal-panel-fullscreen .topbar,body.terminal-panel-fullscreen .sponsor-o
 .terminal-coverage-cell.backfill{background:color-mix(in srgb,var(--warning,#c08f31) 25%,var(--panel))}
 .terminal-coverage-cell.gap{background:color-mix(in srgb,var(--negative,#c44848) 20%,var(--panel))}
 @media(max-width:1000px){.terminal-panel-grid{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:600px){.terminal-market-screen,.terminal-work-panel{padding:12px}.terminal-controls input,.terminal-controls select{font-size:16px}.terminal-controls>label{flex:1 1 120px}.terminal-numeric-filters input{width:100%}.terminal-section-head h2{font-size:20px}.terminal-monitor{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.terminal-market-screen,.terminal-work-panel{padding:12px}.terminal-controls input,.terminal-controls select{font-size:16px}.terminal-controls>label{flex:1 1 120px}.terminal-numeric-filters input{width:100%}.terminal-section-head h2{font-size:20px}}
 .terminal-heatmap td.positive{background:color-mix(in srgb,var(--positive,#23966c) 22%,transparent);color:var(--positive,#23966c)}
 .terminal-heatmap td.negative{background:color-mix(in srgb,var(--negative,#c44848) 22%,transparent);color:var(--negative,#c44848)}
 .terminal-fx-rates{font-size:12px;line-height:1.7;color:var(--text-secondary);margin:12px 0}
@@ -62,4 +57,3 @@ body.terminal-panel-fullscreen .topbar,body.terminal-panel-fullscreen .sponsor-o
 .terminal-market-nav button{padding:8px 12px;font-size:12px}
 @media(max-width:600px){.terminal-market-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.terminal-market-nav button{width:100%;text-align:left}.terminal-fx-rates ul{padding-left:18px}}
 .terminal-rule-config{display:flex;flex-direction:column;gap:8px;font-size:13px}.terminal-rule-config textarea{width:100%;box-sizing:border-box;resize:vertical;background:var(--bg);color:var(--text);border:1px solid var(--border);padding:12px;font:13px/1.6 'IBM Plex Mono',monospace}
-.terminal-profit-spark{width:100%;height:42px;color:var(--text-secondary);fill:currentColor;margin-top:4px}

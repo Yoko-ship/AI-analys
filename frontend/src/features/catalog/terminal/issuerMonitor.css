@@ -1,0 +1,81 @@
+.issuer-monitor {
+  --monitor-high: #11543b;
+  --monitor-middle: #173755;
+  --monitor-low: #60262d;
+  --monitor-neutral: #323b49;
+  --monitor-line: #e4edf0;
+  --monitor-amber: #ffc04d;
+  --monitor-mono: 'IBM Plex Mono', ui-monospace, monospace;
+}
+.issuer-monitor [data-band="high"] { --band: var(--monitor-high); }
+.issuer-monitor [data-band="middle"] { --band: var(--monitor-middle); }
+.issuer-monitor [data-band="low"] { --band: var(--monitor-low); }
+.issuer-monitor [data-band="neutral"] { --band: var(--monitor-neutral); }
+
+.issuer-monitor .terminal-section-head h2 { display: flex; align-items: baseline; gap: 9px; }
+.issuer-monitor .terminal-section-head code { color: #976000; font: 600 .9em var(--monitor-mono); }
+html[data-theme="dark"] .issuer-monitor .terminal-section-head code { color: var(--monitor-amber); }
+.issuer-monitor .terminal-section-head > span { font: 12px var(--monitor-mono); }
+.catalog-terminal-ui .terminal-market-screen.issuer-monitor .terminal-market-filters {
+  margin: 8px 0 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  gap: 8px;
+}
+.catalog-terminal-ui .terminal-market-screen.issuer-monitor .terminal-market-filters label {
+  flex: 0 1 115px; gap: 2px;
+}
+.catalog-terminal-ui .terminal-market-screen.issuer-monitor .terminal-market-filters .terminal-market-search {
+  flex: 1 1 200px; max-width: 360px;
+}
+.catalog-terminal-ui .terminal-market-screen.issuer-monitor .terminal-market-filters :is(input,select) {
+  min-height: 34px; height: 34px; padding: 4px 8px; border-radius: 4px;
+}
+.monitor-switches, .monitor-switches [role="group"], .monitor-key {
+  display: flex; flex-wrap: wrap; align-items: center;
+}
+.monitor-switches { gap: 6px 18px; }
+.monitor-switches [role="group"] { gap: 3px; }
+.issuer-monitor .monitor-switches button {
+  padding: 5px 10px; min-height: 32px; border-radius: 3px; border: 1px solid var(--border);
+  background: var(--surface-2); color: var(--text-secondary); cursor: pointer; font-size: 12px;
+}
+.issuer-monitor .monitor-switches button:hover { border-color: var(--border-hover); color: var(--text); }
+.issuer-monitor .monitor-switches button[aria-pressed="true"] {
+  background: var(--monitor-amber); color: #251a07; border-color: var(--monitor-amber); font-weight: 600;
+}
+.monitor-key { gap: 4px 12px; margin: 10px 0; color: var(--text-secondary); font-size: 11px; }
+.monitor-key [data-band] { display: inline-flex; align-items: center; gap: 5px; }
+.monitor-key [data-band]::before { content: ''; width: 9px; height: 9px; background: var(--band); border: 1px solid #ffffff50; }
+.monitor-definition { margin: 4px 0 8px; color: var(--text-secondary); font-size: 12px; }
+.terminal-monitor {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(144px,100%),1fr));
+  gap: 1px;
+}
+.issuer-monitor .terminal-monitor-tile {
+  display: flex; flex-direction: column; align-items: stretch; min-width: 0;
+  padding: 8px 10px; background: var(--band); color: #fff; border: 0; border-radius: 0;
+  text-align: left; cursor: pointer; font: 11px/1.35 var(--monitor-mono);
+}
+.issuer-monitor .terminal-monitor-tile:is(:hover,:focus-visible) {
+  outline: 2px solid var(--monitor-amber); outline-offset: -2px;
+}
+.monitor-tile-head { display: flex; align-items: baseline; justify-content: space-between; gap: 3px; }
+.monitor-tile-head strong { font-size: 12px; font-weight: 650; letter-spacing: .015em; }
+.monitor-tile-head > span, .monitor-issuer-name { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.monitor-tile-head > span, .monitor-issuer-name, .terminal-monitor-tile small {
+  font: 10px/1.4 Inter, system-ui, sans-serif; color: #e0e7eb;
+}
+.terminal-monitor-tile b { margin: 5px 0 2px; color: #fff; font: 600 20px/1.1 var(--monitor-mono); font-variant-numeric: tabular-nums; }
+.monitor-context { color: #f0f5f6; font-size: 10px; }
+.terminal-monitor-tile .monitor-basis { color: #ffdf9b; }
+.monitor-trend { display: block; margin-top: auto; height: 30px; padding-top: 4px; }
+.monitor-trend svg { display: block; width: 100%; height: 100%; fill: var(--monitor-line); }
+.monitor-trend polyline { fill: none; stroke: var(--monitor-line); stroke-width: 1.1; vector-effect: non-scaling-stroke; }
+@media (max-width: 600px) {
+  .terminal-monitor { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .catalog-terminal-ui .terminal-market-screen.issuer-monitor .terminal-market-filters label { flex: 1 1 38%; }
+  .catalog-terminal-ui .terminal-market-screen.issuer-monitor .terminal-market-filters .terminal-market-search { flex-basis: 100%; max-width: none; }
+  .issuer-monitor .monitor-switches button { min-height: 36px; }
+}

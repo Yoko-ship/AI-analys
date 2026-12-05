@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 class TerminalPanel(BaseModel):
     model_config = ConfigDict(extra="forbid")
     ticker: str = Field(pattern=r"^[A-Z0-9]{2,16}$")
-    func: Literal["SUM", "PL", "BS", "RAT", "FV", "RV", "DVD", "CF", "CN", "DQ", "REC"] = "SUM"
+    func: Literal["SUM", "PL", "BS", "RAT", "FV", "RV", "DVD", "CF", "CN", "DQ", "REC", "MON"] = "SUM"
     form: Literal["NSBU", "MSFO"] = "NSBU"
     scope: Literal["separate", "consolidated"] = "separate"
 
