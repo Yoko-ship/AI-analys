@@ -50,7 +50,10 @@
 .plot-down { stroke: var(--danger); fill: var(--danger); }
 .plot-close { fill: none; stroke: var(--chart-primary); stroke-width: 1.6; }
 .sector-chart-plot .sector-volume-plot { height: 42px; border-bottom: 1px solid var(--chart-grid); }
-.plot-volume { fill: var(--text-secondary); }
+.sector-gain { color: var(--success); }
+.sector-loss { color: var(--danger); }
+.sector-neutral { color: var(--text-secondary); }
+.plot-volume { fill: currentColor; fill-opacity: .7; }
 .sector-volume-axis { align-self: center; display: grid; text-align: right; color: var(--text-secondary); font-size: max(12px, .75rem); }
 .sector-pages { display: flex; gap: 12px; align-items: center; justify-content: center; margin-top: 16px; }
 @media (max-width: 880px) { .sector-rankings { grid-template-columns: 1fr; gap: 24px; } }

@@ -2,6 +2,7 @@ import {aggregateCompanyPricePoints} from '../../charts/aggregatePricePoints.js'
 import {heikinAshi, isoDay, ohlcOk, toTime} from '../../charts/lwCore.js';
 import {sma} from '../../lib/indicators.js';
 import {formatMarketNumber} from '../../shared/format.jsx';
+import {sectorChangeClass} from './sectorPerformance.js';
 
 export const chartStyles = {
   candle:['Свечи','Shamlar','Candle'],
@@ -128,7 +129,8 @@ export function SectorPricePlot({plot, interval, style, technical, lang, t}) {
         <svg className="sector-volume-plot" aria-hidden="true" viewBox="0 0 300 42" preserveAspectRatio="none">
           {volumes.map(p => {
             const height = 40 * Math.log1p(p.volume) / logMaxVolume;
-            return <rect className="plot-volume" key={p.date} x={x(toTime(p.date)*1000)-half} y={42-height} width={half*2} height={height}>
+            const direction = sectorChangeClass(p.open > 0 ? p.close - p.open : null);
+            return <rect className={'plot-volume '+direction} key={p.date} x={x(toTime(p.date)*1000)-half} y={42-height} width={half*2} height={height}>
               <title>{p.date.replace('T',' ')} · {shareCount.format(p.volume)} {shareUnit}</title>
             </rect>;
           })}

@@ -1,3 +1,9 @@
+export function sectorChangeClass(change) {
+  if (change > 0) return 'sector-gain';
+  if (change < 0) return 'sector-loss';
+  return 'sector-neutral';
+}
+
 // The heatmap and sector rankings use the same return for the same eligible rows.
 export function sectorReturn(rows) {
   if (!rows.length) return null;

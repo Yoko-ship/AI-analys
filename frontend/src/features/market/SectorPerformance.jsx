@@ -9,7 +9,7 @@ import {dataFetch} from '../../session/dataFetch.js';
 import {isoDay} from '../../charts/lwCore.js';
 import {normalizeMarketDay, marketRowDay} from '../../lib/valuation.js';
 import {SectorPricePlot, prepareSectorPlot, chartStyles, chartIntervals} from './SectorPricePlot.jsx';
-import {sectorReturn} from './sectorPerformance.js';
+import {sectorChangeClass, sectorReturn} from './sectorPerformance.js';
 import './sectorPerformance.css';
 
 export const performanceTitle = lang => lang === 'en' ? 'Performance Chart' : lang === 'uz' ? 'Sektorlar dinamikasi' : 'Динамика секторов';
@@ -107,7 +107,7 @@ function IssuerGrid({rows, page, navigate, onOpen, endDay, lang, t, params}) {
     {!loaded && <p role="status">{t('Загрузка…','Yuklanmoqda…','Loading…')}</p>}
     {loaded && !result.error && !charts.length && <p role="status">{t('За выбранный период нет графиков.','Tanlangan davr uchun grafiklar yo‘q.','No charts for this period.')}</p>}
     <div className="sector-chart-grid">{visible.map(({row, plot}) => <button type="button" key={row.ticker} className="sector-chart-card" onClick={() => onOpen(row.ticker)}>
-      <span className="sector-chart-top"><strong>{row.ticker}</strong><b>{formatChangePercent(row.changePercent,lang)}</b></span>
+      <span className="sector-chart-top"><strong>{row.ticker}</strong><b className={sectorChangeClass(row.changePercent)}>{formatChangePercent(row.changePercent,lang)}</b></span>
       <span className="sector-chart-name">{row.name || row.ticker}{row.preferred && ' · '+t('Прив.','Imtiyozli','Pref.')}</span>
       <SectorPricePlot plot={plot} interval={interval} style={style} technical={technical} lang={lang} t={t}/>
       <span className="sector-chart-foot"><strong>{formatMarketNumber(row.displayPrice,lang)} UZS</strong><time>{formatCatalogDate(isoDay(normalizeMarketDay(row.last_trade_date)),lang)}</time></span>

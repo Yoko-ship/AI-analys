@@ -463,7 +463,9 @@ test('UPOS volume stays readable beside the September block trade', async ({page
 });
 
 test('IPTB and HMKB draw the selected candle style across rounded and incomplete sessions', async ({page}) => {
-  await openMarket(page, '/market?view=performance', {id:2}, {}, ['IPTB','HMKB'], '2026-12-02');
+  await openMarket(page, '/market?view=performance', {id:2}, {
+    IPTB: {'1w': {pct: 11.62}}, HMKB: {'1w': {pct: -0.01}},
+  }, ['IPTB','HMKB'], '2026-12-02');
   await page.route('**/api/quotes/series?**', route => route.fulfill({json:{ok:true,series:{
     IPTB: [
       ['20261120',6.05,70044073,6.52,6.6,6.050000190734863,11237998],
@@ -481,6 +483,20 @@ test('IPTB and HMKB draw the selected candle style across rounded and incomplete
   const style = page.getByRole('combobox',{name:'Тип графика'});
   const chart = ticker => page.locator('.sector-chart-card').filter({hasText:ticker+' issuer'}).getByRole('img');
   for (const ticker of ['IPTB','HMKB']) await expect(chart(ticker).locator('rect')).toHaveCount(3);
+  const card = ticker => page.locator('.sector-chart-card').filter({hasText:ticker+' issuer'});
+  for (const theme of ['dark','light']) {
+    await page.evaluate(theme => { document.body.dataset.theme = document.documentElement.dataset.theme = theme; }, theme);
+    const up = await chart('IPTB').locator('.plot-up rect').first().evaluate(el => getComputedStyle(el).fill);
+    const down = await chart('IPTB').locator('.plot-down rect').first().evaluate(el => getComputedStyle(el).fill);
+    expect(up).not.toBe(down);
+    await expect(card('IPTB').locator('.sector-chart-top b')).toHaveCSS('color', up);
+    await expect(card('HMKB').locator('.sector-chart-top b')).toHaveCSS('color', down);
+    const volume = card('HMKB').locator('.plot-volume');
+    await expect(volume.nth(0)).toHaveCSS('fill', up);
+    await expect(volume.nth(1)).not.toHaveCSS('fill', up);
+    await expect(volume.nth(1)).not.toHaveCSS('fill', down);
+    await expect(volume.nth(2)).toHaveCSS('fill', down);
+  }
   const dailyBodies = await chart('IPTB').locator('rect').evaluateAll(nodes => nodes.map(node => node.getAttribute('y')));
   await style.selectOption('hollow');
   await expect(chart('IPTB').locator('rect[fill]')).toHaveCount(2);
