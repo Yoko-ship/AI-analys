@@ -14,6 +14,7 @@ import collectors.financials.market as collectors_financials_market
 import collectors.financials.refresh as collectors_financials_refresh
 import collectors.financials.settings as collectors_financials_settings
 import collectors.financials.trading as collectors_financials_trading
+import collectors.financials.otc_push as collectors_financials_otc
 
 
 def main() -> int:
@@ -133,6 +134,16 @@ def main() -> int:
                     help="one-off: re-parse the newest filings for the balance's current "
 
                          "section, which the liquidity/quick/turnover ratios need")
+
+    ap.add_argument("--otc-only", action="store_true",
+                    help="only collect+push off-listing (OTC, market SMS) sessions")
+
+    ap.add_argument("--no-otc", action="store_true",
+                    help="skip the off-listing (OTC) step that follows the trade stats")
+
+    ap.add_argument("--backfill-otc", metavar="YYYY-MM-DD", default=None,
+                    help="one-off: bank every off-listing day since this date, rebuilt from "
+                         "openinfo's OTC trade feed")
 
     ap.add_argument("--backfill-intraday", type=int, nargs="?", const=30, default=None,
 
@@ -328,6 +339,21 @@ def main() -> int:
 
 
 
+    if args.otc_only:
+        try:
+            return collectors_financials_otc.push_otc()
+        except Exception:
+            collectors_financials_settings.log.exception("OTC step failed")
+            return 1
+
+    if args.backfill_otc is not None:
+        from datetime import date as _date
+        try:
+            return collectors_financials_otc.backfill_otc(_date.fromisoformat(args.backfill_otc))
+        except Exception:
+            collectors_financials_settings.log.exception("OTC backfill failed")
+            return 1
+
     if args.intraday_only:
 
         try:
@@ -502,6 +528,16 @@ def main() -> int:
 
             collectors_financials_settings.log.exception("trade-stats step failed")
 
+            rc_status = rc_status or 1
+
+    # Off-listing sessions ride along with every trade-stats pass: the screener
+    # holds one day only, so each pass banks it, plus the last few days rebuilt
+    # from the trade feed.
+    if not (args.no_trades or args.no_otc or args.no_push or args.facts_only or args.listings_only):
+        try:
+            rc_status = collectors_financials_otc.push_otc() or rc_status
+        except Exception:
+            collectors_financials_settings.log.exception("OTC step failed")
             rc_status = rc_status or 1
 
     # The daily-close store reconciled with the exchange's own daily conclusions

@@ -1,0 +1,17 @@
+.otc-board .otc-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.otc-board .otc-toolbar input[type="search"] { min-width: 220px; flex: 1 1 220px; max-width: 360px; }
+.otc-board .otc-note { font-size: 12px; margin: 0 0 8px; }
+.otc-board .th-sort { all: unset; cursor: pointer; white-space: nowrap; }
+.otc-board .th-sort:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; }
+.otc-board .otc-name { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.otc-board .otc-isin { font-size: 11px; }
+@media (max-width: 640px) {
+  .otc-board .otc-name { max-width: 160px; }
+}
+.otc-board .otc-toolbar, .otc-board .otc-note { padding-inline: 14px; }
+.otc-board .tone-good { color: var(--success); }
+.otc-board .tone-danger { color: var(--danger); }
+.otc-board .otc-table td.num, .otc-board .otc-table td:last-child { white-space: nowrap; }
+@media (max-width: 1366px) {
+  .otc-board .otc-name { max-width: 240px; }
+}

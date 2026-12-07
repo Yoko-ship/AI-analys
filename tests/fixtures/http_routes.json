@@ -7954,5 +7954,69 @@
     "dependencies": [
       "_require_admin"
     ]
+  },
+  {
+    "path": "/api/admin/otc",
+    "methods": [
+      "POST"
+    ],
+    "name": "api_admin_otc",
+    "dependencies": [
+      "_require_admin"
+    ]
+  },
+  {
+    "path": "/api/market/otc",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_market_otc",
+    "dependencies": [
+      "_require_user",
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/market/otc/{isin}/history",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_market_otc_history",
+    "dependencies": [
+      "_require_user",
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/otc",
+    "methods": [
+      "POST"
+    ],
+    "name": "api_admin_otc__v2",
+    "dependencies": [
+      "_require_admin"
+    ]
+  },
+  {
+    "path": "/api/v2/market/otc",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_market_otc__v2",
+    "dependencies": [
+      "_require_user",
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/v2/market/otc/{isin}/history",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_market_otc_history__v2",
+    "dependencies": [
+      "_require_user",
+      "_require_admin_user"
+    ]
   }
 ]

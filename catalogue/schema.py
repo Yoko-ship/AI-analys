@@ -456,6 +456,35 @@ def _init_schema(conn: sqlite3.Connection) -> None:
 
             ON catalog_quote_history (isin, trade_date);
 
+        -- Off-listing («Вне листинга», exchange market SMS) sessions, one row per
+        -- security per day, from openinfo's OTC screener (source 'screener', the
+        -- exchange's own daily figures) or rebuilt from its OTC trade feed
+        -- (source 'trades'). Kept apart from catalog_quotes/_history on purpose:
+        -- those are read unfiltered as THE listed board by many endpoints, and
+        -- an OTC row there would appear among the listed shares.
+        CREATE TABLE IF NOT EXISTS catalog_otc_sessions (
+            isin           TEXT NOT NULL,
+            trade_date     TEXT NOT NULL,
+            market         TEXT,
+            ticker         TEXT,
+            name           TEXT,
+            close_price    REAL,
+            high_price     REAL,
+            low_price      REAL,
+            quantity       REAL,
+            turnover       REAL,
+            change_value   REAL,
+            change_percent REAL,
+            trade_count    REAL,
+            last_trade_id  INTEGER,
+            last_trade_time TEXT,
+            source         TEXT NOT NULL,
+            updated_at     TEXT NOT NULL DEFAULT (datetime('now')),
+            PRIMARY KEY (isin, trade_date)
+        );
+        CREATE INDEX IF NOT EXISTS idx_otc_sessions_day
+            ON catalog_otc_sessions (trade_date);
+
 
 
         -- One row per security per HOUR of a session, rolled up from the

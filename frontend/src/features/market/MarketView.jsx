@@ -1,4 +1,5 @@
 import {SectorPerformance, performanceTitle, showMarketScreen} from './SectorPerformance.jsx';
+import { OtcBoard } from './OtcBoard.jsx';
 import {useMarketTechnical} from './useMarketTechnical.js';
 import {isTechnical} from './technicalColumns.js';
 import {TechnicalStatus} from './TechnicalSettings.jsx';
@@ -88,6 +89,9 @@ function MarketView({
   }, [changePeriod]);
   const technicalEnabled = isAdmin && type !== 'bond' && viewMode === 'table';
   const [inactiveOnly, setInactiveOnly] = useState(false);
+  // Off-listing (SMS) board — administrators only, table view only.
+  const [otc, setOtc] = useState(false);
+  const otcActive = isAdmin && otc && viewMode === "table";
   const {
     COL_GROUPS,
     MARKET_COLS,
@@ -377,6 +381,8 @@ function MarketView({
             </div>);
   const filters = (<MarketFilters
           isAdmin={isAdmin}
+          otc={otcActive}
+          onOtcChange={isAdmin ? setOtc : undefined}
           lang={lang}
           type={type}
           onTypeChange={onTypeChange}
@@ -439,14 +445,15 @@ function MarketView({
           <div>
             {performance ? <h1>{performanceTitle(lang)}</h1> : viewMode === "heatmap"
               ? <h1>{lang === "en" ? "Market Map" : lang === "uz" ? "Bozor xaritasi" : "Карта рынка"}</h1>
+              : otcActive ? <><div className="panel-label">{lang === "en" ? "Off-listing market" : lang === "uz" ? "Listingdan tashqari bozor" : "Внебиржевой рынок"}</div><h2>{lang === "en" ? "Off-listing" : lang === "uz" ? "Listingdan tashqari" : "Вне листинга"}</h2></>
               : <><div className="panel-label">{mt(lang, "tableTitle")}</div><h2>{mt(lang, "tableTitle")}</h2></>}
           </div>
           <div className="market-board-head-right">
-            {!performance && (windowed || stats.boardDay) && <span className="market-session-date">
+            {!performance && !otcActive && (windowed || stats.boardDay) && <span className="market-session-date">
                 {windowed ? changePeriodLabel(changePeriod, lang, "label") : `${stats.boardDay.slice(6, 8)}.${stats.boardDay.slice(4, 6)}.${stats.boardDay.slice(0, 4)}`}
               </span>}
             {viewMode !== "heatmap" && viewControl}
-            {viewMode === "table" && <span className="status-badge muted">{mt(lang, "showing")}: {visibleRows.length}/{prepared.length}</span>}
+            {viewMode === "table" && !otcActive && <span className="status-badge muted">{mt(lang, "showing")}: {visibleRows.length}/{prepared.length}</span>}
           </div>
         </div>
 
@@ -455,8 +462,8 @@ function MarketView({
             it can stick under the topbar as a unit. Scrolling to row 300 must not
             cost the reader the controls that put those rows on screen. */}
         {viewMode === "table" && filters}
-        {technicalEnabled && technicalNeeded && <TechnicalStatus lang={lang} status={technical.status} asOf={technical.asOf} retry={technical.retry} />}
-        {performance ? <SectorPerformance rows={sessionRows} companies={companies} securitiesMap={smap} lang={lang}
+        {!otcActive && technicalEnabled && technicalNeeded && <TechnicalStatus lang={lang} status={technical.status} asOf={technical.asOf} retry={technical.retry} />}
+        {otcActive ? <OtcBoard lang={lang} apiFetch={apiFetch} /> : performance ? <SectorPerformance rows={sessionRows} companies={companies} securitiesMap={smap} lang={lang}
           changes={changes} changesStatus={changesStatus} loading={loading} boardDay={meta?.trade_date} params={screenParams} onOpen={onOpenCompany || onAnalyze} /> : <MarketTable
           heatmapFilters={filters}
           heatmapViewControl={viewControl}

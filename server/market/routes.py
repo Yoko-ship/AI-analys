@@ -58,6 +58,38 @@ async def api_market_technical(request: Request) -> Response:
     return response
 
 
+def _private_json(request: Request, payload: Any) -> Response:
+    response = http._etag_json(request, http._json_safe(payload), max_age=0)
+    response.headers['Cache-Control'] = 'private, no-store'
+    response.headers['Vary'] = 'Authorization'
+    return response
+
+
+@router.get('/api/market/otc', dependencies=[Depends(_require_admin_user)])
+async def api_market_otc(request: Request, date: str | None = None) -> Response:
+    """One off-listing («Вне листинга», market SMS) session; the newest by default.
+
+    Administrators only while the section is reviewed. ``date`` is YYYYMMDD, the
+    form every stored session uses.
+    """
+    import catalogue.otc_store as otc_store
+    if date is not None and not (len(date) == 8 and date.isdigit()):
+        raise HTTPException(status_code=400, detail='date must be YYYYMMDD')
+    payload = await asyncio.to_thread(otc_store.get_session, date)
+    return _private_json(request, payload)
+
+
+@router.get('/api/market/otc/{isin}/history', dependencies=[Depends(_require_admin_user)])
+async def api_market_otc_history(request: Request, isin: str, days: int = 3650) -> Response:
+    """One off-listing security's stored sessions, oldest first."""
+    import catalogue.otc_store as otc_store
+    code = isin.strip().upper()
+    if not (len(code) == 12 and code.isalnum()):
+        raise HTTPException(status_code=400, detail='isin must be a 12-character ISIN')
+    points = await asyncio.to_thread(otc_store.get_history, code, max(1, min(days, 5000)))
+    return _private_json(request, {'isin': code, 'points': points})
+
+
 async def _market_validation(facts=None):
     if facts is None:
         facts = await asyncio.get_running_loop().run_in_executor(

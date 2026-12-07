@@ -37,6 +37,16 @@ timers are retired; their observed history remains available in this job's
 Details. Existing queued requests use the single worker sequentially. Old API
 job identifiers remain aliases, so saved API requests use the same worker.
 
+Each Quotes run also banks **off-listing («Вне листинга», market SMS)**
+sessions from openinfo (`collectors/openinfo/otc.py`): the OTC screener's day,
+plus today and the last four days rebuilt from the OTC trade feed. They land in
+`catalog_otc_sessions` only, never in the listed quotes, and are shown to
+administrators on the market board's «Вне листинга» tab (`/api/market/otc`).
+`--no-otc` skips the step; `--otc-only` runs only it. History is a one-off
+`--backfill-otc YYYY-MM-DD` (CI input `backfill_otc_since`; the feed goes back
+to 2016). A day whose trades cannot be read completely is skipped and listed,
+never banked short; run the backfill again to retry it.
+
 Financial collection reuses the history loader's completed periods only while
 the report sources, parser version and saved financial values all still match.
 New or changed filings, partial parses and lost data remain eligible. The full

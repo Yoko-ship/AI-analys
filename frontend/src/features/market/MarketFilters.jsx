@@ -11,6 +11,8 @@ export function MarketFilters({
   lang,
   type,
   onTypeChange,
+  otc = false,
+  onOtcChange,
   industryOptions,
   activeIndustry,
   setMarketSector,
@@ -50,20 +52,29 @@ export function MarketFilters({
   clearSort,
   children
 }) {
+  const typeControl = (
+          <div className="market-type-levels">
+            <div className="segmented-control market-type-control">
+              {[["stock", mt(lang, "stocks")], ["bond", mt(lang, "bonds")]].map(([value, label]) => {
+            const active = !otc && (value === "bond" ? type === "bond" : type !== "bond");
+            return <button key={value} type="button" className={active ? "active" : ""} onClick={() => { onOtcChange?.(false); onTypeChange(value); }}>
+                    {label}
+                  </button>;
+          })}
+              {/* Off-listing (SMS) securities: a board of their own, administrators only for now. */}
+              {isAdmin && onOtcChange && <button type="button" className={otc ? "active" : ""} aria-pressed={otc} data-testid="market-otc-tab" onClick={() => onOtcChange(true)}>
+                  {lang === "en" ? "Off-listing" : lang === "uz" ? "Listingdan tashqari" : "Вне листинга"}
+                </button>}
+            </div>
+          </div>
+  );
+  // The off-listing board has none of the listed board's filters, periods or sorts.
+  if (otc) return <div className="market-filterbar"><div className="market-controls">{typeControl}</div></div>;
   return <div className="market-filterbar">
         <div className="market-controls">
           {/* Level 1: instrument class — stocks vs bonds are not comparable
               (price/capitalisation vs coupon/maturity), so they never share a table. */}
-          <div className="market-type-levels">
-            <div className="segmented-control market-type-control">
-              {[["stock", mt(lang, "stocks")], ["bond", mt(lang, "bonds")]].map(([value, label]) => {
-            const active = value === "bond" ? type === "bond" : type !== "bond";
-            return <button key={value} type="button" className={active ? "active" : ""} onClick={() => onTypeChange(value)}>
-                    {label}
-                  </button>;
-          })}
-            </div>
-          </div>
+          {typeControl}
           <ResponsiveDisclosure className="market-secondary" collapsible={viewMode !== 'heatmap'} label={lang === 'en' ? 'Filters and tools' : lang === 'uz' ? 'Filtrlar va vositalar' : 'Фильтры и инструменты'}>
           <div className="market-secondary-controls">
             {/* Level 2: share class — only meaningful inside stocks. */}

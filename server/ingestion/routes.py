@@ -67,6 +67,12 @@ class AdminQuotesRequest(BaseModel):
     intraday: list[dict[str, Any]] = Field(default_factory=list, max_length=20000)
 
 
+class AdminOtcRequest(BaseModel):
+    # One screener day (~100 securities) plus a few rebuilt days, or one backfill
+    # batch of rebuilt days.
+    rows: list[dict[str, Any]] = Field(default_factory=list, max_length=20000)
+
+
 class AdminFactsRequest(BaseModel):
     rows: list[dict[str, Any]] = Field(default_factory=list, max_length=20000)
 
@@ -209,6 +215,22 @@ async def api_admin_quotes(
             errors.append({"stage": "intraday_history", "reason": scrub(f"{type(exc).__name__}: {exc}")[:1000]})
     audit_jobs._schedule_audit("ingest:quotes")
     return {"ok": True, "upserted": n, "history": days, "intraday": bars, **({"errors": errors} if errors else {})}
+
+
+@router.post("/api/admin/otc")
+async def api_admin_otc(
+    payload: AdminOtcRequest,
+    _: None = Depends(auth_access._require_admin),
+) -> dict[str, Any]:
+    """Bank off-listing («Вне листинга») sessions read by the OTC collector."""
+    import catalogue.otc_store as otc_store
+    loop = asyncio.get_running_loop()
+    try:
+        n = await loop.run_in_executor(None, partial(otc_store.upsert_sessions, payload.rows))
+    except Exception as exc:
+        http.logger.exception("admin OTC upsert failed")
+        raise HTTPException(status_code=500, detail=scrub(f"{type(exc).__name__}: {exc}")[:1000]) from exc
+    return {"ok": True, "upserted": n}
 
 
 @router.post("/api/admin/financials")
