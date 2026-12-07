@@ -98,14 +98,14 @@
   justify-content: center;
   height: 100%;
   color: var(--fc-ink);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
-  line-height: 16px;
+  line-height: 17px;
   overflow-wrap: anywhere;
 }
 .fc-sankey-label.align-center { justify-content: flex-end; text-align: center; }
 .fc-sankey-label.align-right { text-align: right; }
-.fc-sankey-amount { color: var(--fc-muted); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.fc-sankey-amount { color: var(--fc-muted); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .fc-sankey-note { margin: 12px 0; font-size: 12px; color: var(--fc-muted); }
 .fc-sankey-amounts { border-top: 1px solid var(--fc-line); padding-top: 10px; font-size: 13px; }
 .fc-sankey-amounts summary { cursor: pointer; width: fit-content; }

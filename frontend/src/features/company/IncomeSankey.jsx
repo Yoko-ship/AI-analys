@@ -77,9 +77,14 @@ function ribbon(x1, y1, x2, y2, height) {
 
 const LABEL_WIDTH = 208;
 const TOTAL_LABEL_WIDTH = 168;
-const LABEL_HEIGHT = 64;
+const LABEL_HEIGHT = 72;
 const LABEL_GAP = 12;
 const BRANCH_OFFSET = 42;
+// The thickest flow (the busiest junction). Every clearance below is derived
+// from it, so the totals' labels and the branches stay clear of the ribbons
+// whatever the band is.
+const BAND = 220;
+const HALF_BAND = BAND / 2 + 7;
 
 function layout({totals, bridges}) {
   const margin = TOTAL_LABEL_WIDTH / 2 + LABEL_GAP;
@@ -88,22 +93,22 @@ function layout({totals, bridges}) {
   const volume = Math.max(1, ...bridges.map((lines, i) =>
     Math.max(0, totals[i].value) - Math.min(0, totals[i + 1].value) +
     lines.reduce((sum, line) => sum + Math.max(0, line.value), 0)));
-  const band = value => 114 * Math.abs(value) / volume;
+  const band = value => BAND * Math.abs(value) / volume;
   const branchHeight = line => Math.max(LABEL_HEIGHT, band(line.value)) + LABEL_GAP;
   const gainsHeight = Math.max(0, ...bridges.map(lines => lines
     .filter(line => line.value > 0).reduce((sum, line) => sum + branchHeight(line), 0)));
-  const center = 152 + gainsHeight;
+  const center = 24 + LABEL_HEIGHT + HALF_BAND + gainsHeight;
   const nodes = totals.map((line, i) => ({
     ...line, key: line.id, x: margin + i * stepWidth, y: center - band(line.value) / 2,
     h: band(line.value), labelX: margin + i * stepWidth - TOTAL_LABEL_WIDTH / 2,
-    labelY: center - 64 - LABEL_HEIGHT, labelWidth: TOTAL_LABEL_WIDTH, align: 'center',
+    labelY: center - HALF_BAND - LABEL_HEIGHT, labelWidth: TOTAL_LABEL_WIDTH, align: 'center',
     color: colorOf(line, i === 0),
   }));
   const links = [];
   const addLink = (key, a, b, node) => {
     if (node.h > 0) links.push({key, node, path: ribbon(a.x + 5, a.y, b.x - 5, b.y, node.h)});
   };
-  let bottom = center + 68;
+  let bottom = center + HALF_BAND + 4;
   bridges.forEach((lines, i) => {
     const start = nodes[i], end = nodes[i + 1], junction = (start.x + end.x) / 2;
     const gains = lines.filter(line => line.value > 0);
@@ -120,7 +125,7 @@ function layout({totals, bridges}) {
 
     // Route each branch on the side of its endpoint opposite the text.
     // Keeping the ribbons near the junction also clears the centered totals.
-    let gainBottom = center - 64 - LABEL_HEIGHT;
+    let gainBottom = center - HALF_BAND - LABEL_HEIGHT;
     for (const line of gains) {
       const h = band(line.value), key = `${i}-${line.id}`;
       const height = branchHeight(line);
@@ -133,7 +138,7 @@ function layout({totals, bridges}) {
       gainBottom -= height;
       inY += h;
     }
-    let expenseTop = center + 104;
+    let expenseTop = center + HALF_BAND + 40;
     for (const line of expenses) {
       const h = band(line.value), key = `${i}-${line.id}`;
       const height = branchHeight(line);
