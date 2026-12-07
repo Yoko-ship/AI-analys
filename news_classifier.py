@@ -37,6 +37,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 import news_lang
+import claude_client
 from claude_client import ClaudeCodeClient, ClaudeGatewayClient
 from codex_client import CodexClient, CodexGatewayClient
 from llm_client import Usage
@@ -108,9 +109,10 @@ class NewsClassification(BaseModel):
 # --------------------------------------------------------------------------- #
 # subscription-backed Claude Code provider
 # --------------------------------------------------------------------------- #
-_CLAUDE_MODEL = os.getenv("NEWS_CLAUDE_MODEL", "claude-haiku-4-5").strip() or "claude-haiku-4-5"
+_CLAUDE_MODEL = os.getenv("NEWS_CLAUDE_MODEL", "").strip() or claude_client.DEFAULT_MODEL
 _CLAUDE_EFFORT = os.getenv("NEWS_CLAUDE_EFFORT", "low").strip().lower() or "low"
-_CLAUDE_FALLBACK_MODEL = os.getenv("NEWS_CLAUDE_FALLBACK_MODEL", "claude-sonnet-5-5").strip()
+_CLAUDE_FALLBACK_MODEL = os.getenv("NEWS_CLAUDE_FALLBACK_MODEL",
+                                   claude_client.DEFAULT_FALLBACK_MODEL).strip()
 _CLAUDE_TIMEOUT = float(os.getenv("NEWS_CLAUDE_TIMEOUT", "180"))
 # On the server the collector calls the Claude gateway container, which holds the login;
 # without a URL (local runs) the CLI is called directly with your own `claude login`.

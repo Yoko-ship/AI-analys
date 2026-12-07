@@ -147,3 +147,42 @@ def test_codex_rejects_invalid_role_json_without_exposing_it(monkeypatch, news_c
     with pytest.raises(LLMError) as error:
         model_runtime.get_model().complete_json("CMO role", "Owner brief", response_schema={"type": "object"})
     assert encoded not in str(error.value)
+
+
+@pytest.fixture
+def planner_claude(monkeypatch):
+    # Exactly the names scripts/configure_news_ai.py exports to marketing-planner.env.
+    for name in ("MARKETING_MODEL_PROVIDER", "MARKETING_MODEL", "MARKETING_CLAUDE_EFFORT",
+                 "NEWS_CLAUDE_MODEL", "NEWS_CLAUDE_FALLBACK_MODEL", "CLAUDE_GATEWAY_URL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("NEWS_AI_PROVIDER", "claude")
+    monkeypatch.setenv("NEWS_CLAUDE_GATEWAY_URL", "http://claude.internal:8080")
+    monkeypatch.setenv("CLAUDE_GATEWAY_SECRET", "test-claude-secret")
+    monkeypatch.setattr(model_runtime.shutil, "which", lambda _name: None)
+
+
+def test_marketing_reuses_the_news_claude_gateway(planner_claude):
+    from claude_client import DEFAULT_FALLBACK_MODEL, DEFAULT_MODEL, ClaudeGatewayClient
+
+    status = model_runtime.status()
+    assert status["provider"] == "claude"
+    assert status["configured"] is True
+    assert status["execution"] == "configured_gateway"
+    assert status["model"] == DEFAULT_MODEL
+    assert "claude.internal" not in json.dumps(status)
+    assert "test-claude-secret" not in json.dumps(status)
+    client = model_runtime.get_model()
+    assert isinstance(client, ClaudeGatewayClient)
+    assert client.url == "http://claude.internal:8080"
+    assert client.secret == "test-claude-secret"
+    assert client.model == DEFAULT_MODEL
+    assert client.fallback_model == DEFAULT_FALLBACK_MODEL
+    assert client.effort == "medium"
+    assert client.retries == 1
+
+
+def test_marketing_claude_without_a_gateway_or_cli_is_unconfigured(planner_claude, monkeypatch):
+    monkeypatch.delenv("NEWS_CLAUDE_GATEWAY_URL")
+    assert model_runtime.status()["configured"] is False
+    with pytest.raises(LLMError, match="not configured"):
+        model_runtime.get_model().complete_json("role", "context")

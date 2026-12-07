@@ -1,4 +1,13 @@
-"""Persist the private Codex gateway settings without replacing other worker settings."""
+"""Apply the news AI provider and persist both gateways' private settings.
+
+The provider is chosen here, in reviewed and versioned code, and every deployment
+applies it. It is never inferred from which gateway happens to be logged in: that
+once switched production to Codex on its own and kept it there, because the inferred
+choice was written into the server's env file and never revisited.
+
+Both gateways stay prepared, so switching provider is a one-line change to PROVIDER.
+Other worker settings in the env files are preserved.
+"""
 from __future__ import annotations
 
 import os
@@ -7,6 +16,9 @@ import json
 from pathlib import Path
 import secrets
 import sys
+
+PROVIDER = "claude"
+PROVIDERS = ("claude", "codex")
 
 
 def _read(path: Path) -> dict[str, str]:
@@ -27,21 +39,26 @@ def _write(path: Path, values: dict[str, str]) -> None:
         os.umask(previous)
 
 
-def configure(directory: Path, *, health: dict | None = None) -> None:
+def configure(directory: Path, *, provider: str = PROVIDER, codex_health: dict | None = None) -> None:
+    """Select ``provider`` for the collector and keep both gateways' settings current.
+
+    ``codex_health`` is the Codex gateway's /health reply. It can only refuse a
+    selected Codex that is logged out; it never selects a provider.
+    """
+    if provider not in PROVIDERS:
+        raise ValueError(f"Unsupported news AI provider {provider!r}; use one of {', '.join(PROVIDERS)}")
+    if (codex_health is not None and provider == "codex"
+            and not (isinstance(codex_health, dict) and codex_health.get("logged_in") is True)):
+        raise ValueError("Selected Codex gateway is not logged in; collector settings were preserved")
     gateway_path = directory / "codex-gateway.env"
     news_path = directory / "news-collector.env"
     news = _read(news_path)
-    logged_in = isinstance(health, dict) and health.get('logged_in') is True
-    if health is not None and news.get('NEWS_AI_PROVIDER', 'claude').strip().lower() == 'codex' and not logged_in:
-        raise ValueError('Selected Codex gateway is not logged in; collector settings were preserved')
     gateway = _read(gateway_path)
     secret = gateway.get("CODEX_GATEWAY_SECRET") or secrets.token_hex(32)
     gateway.update(CODEX_GATEWAY_SECRET=secret, CODEX_HOME="/app/codex-home")
     gateway.setdefault('CODEX_GATEWAY_CONCURRENCY', '1')
     news['CODEX_GATEWAY_SECRET'] = secret
-    if logged_in:
-        news.setdefault('NEWS_AI_PROVIDER', 'codex')
-    # Without an explicit selection the collector defaults to its existing Claude provider.
+    news['NEWS_AI_PROVIDER'] = provider
     news.setdefault('NEWS_CLAUDE_GATEWAY_URL', 'http://uzstock-claude-gateway:8080')
     news.setdefault('NEWS_CODEX_GATEWAY_URL', 'http://uzstock-codex-gateway:8080')
     news.setdefault('NEWS_PUSH_URL', 'http://uzstock-web:8000')
@@ -54,8 +71,9 @@ def configure(directory: Path, *, health: dict | None = None) -> None:
 
 
 def planner_env(directory: Path) -> None:
+    """Export only the selected provider's gateway and model settings to the web container."""
     news = _read(directory / "news-collector.env")
-    provider = news.get("NEWS_AI_PROVIDER", "codex").lower()
+    provider = news.get("NEWS_AI_PROVIDER", PROVIDER).strip().lower()
     prefix = "NEWS_CODEX_" if provider == "codex" else "NEWS_CLAUDE_"
     secret = "CODEX_GATEWAY_SECRET" if provider == "codex" else "CLAUDE_GATEWAY_SECRET"
     settings = {key: news[key] for key in (secret, *(prefix + suffix for suffix in
@@ -67,14 +85,15 @@ def planner_env(directory: Path) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)
-    parser.add_argument('--health-stdin', action='store_true', help='Apply the gateway login check from stdin')
+    parser.add_argument('--codex-health-stdin', action='store_true',
+                        help="Refuse a selected Codex whose gateway health (stdin) is logged out")
     parser.add_argument('--planner-env', action='store_true', help='Export only the planner gateway and model settings')
     args = parser.parse_args()
     try:
-        health = json.load(sys.stdin) if args.health_stdin else None
-        if args.health_stdin and not isinstance(health, dict):
+        health = json.load(sys.stdin) if args.codex_health_stdin else None
+        if args.codex_health_stdin and not isinstance(health, dict):
             raise ValueError('Gateway health must be a JSON object')
-        configure(args.directory, health=health)
+        configure(args.directory, codex_health=health)
         if args.planner_env:
             planner_env(args.directory)
     except ValueError as exc:

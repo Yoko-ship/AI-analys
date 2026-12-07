@@ -28,6 +28,11 @@ from llm_client import LLMError, Usage
 logger = logging.getLogger(__name__)
 
 _EFFORT_LEVELS = {"low", "medium", "high", "xhigh", "max"}
+# The one place the Claude models are chosen. Sonnet classifies (Russian/Uzbek nuance);
+# Haiku answers when Sonnet is overloaded or refuses. NEWS_CLAUDE_MODEL and
+# NEWS_CLAUDE_FALLBACK_MODEL override them per deployment.
+DEFAULT_MODEL = "claude-sonnet-5-5"
+DEFAULT_FALLBACK_MODEL = "claude-haiku-5-5"
 _SAFE_ENV_KEYS = {
     "CLAUDE_CODE_OAUTH_TOKEN",
     "CLAUDE_CONFIG_DIR",
@@ -117,9 +122,9 @@ class ClaudeCodeClient:
     def __init__(
         self,
         *,
-        model: str = "claude-haiku-4-5",
+        model: str = DEFAULT_MODEL,
         effort: str = "low",
-        fallback_model: str | None = "claude-sonnet-5-5",
+        fallback_model: str | None = DEFAULT_FALLBACK_MODEL,
         executable: str | None = None,
         timeout: float = 180.0,
     ) -> None:
@@ -337,9 +342,9 @@ class ClaudeGatewayClient:
         url: str,
         secret: str,
         *,
-        model: str = "claude-haiku-4-5",
+        model: str = DEFAULT_MODEL,
         effort: str = "low",
-        fallback_model: str | None = "claude-sonnet-5-5",
+        fallback_model: str | None = DEFAULT_FALLBACK_MODEL,
         timeout: float = 180.0,
         retries: int = 3,
         retry_delay: float = 10.0,

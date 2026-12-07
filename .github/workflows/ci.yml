@@ -1007,7 +1007,7 @@ jobs:
               gosu appuser touch /app/data/.uzstock-write-test
               rm -f /app/data/.uzstock-write-test
             '
-          python3 /root/uzstock/app/scripts/configure_news_codex.py /root/uzstock --planner-env
+          python3 /root/uzstock/app/scripts/configure_news_ai.py /root/uzstock --planner-env
           docker rm -f uzstock-web >/dev/null 2>&1 || true
           docker run -d \
             --name uzstock-web \
@@ -1210,12 +1210,12 @@ jobs:
           fi
           echo "Claude gateway health: $gateway_health"
           if ! printf '%s' "$gateway_health" | grep -q '"logged_in":true'; then
-            # The site still deploys; only news classification waits for the login.
-            echo "::warning::Claude gateway is not logged in. Run once on the server: docker exec -it -u appuser uzstock-claude-gateway claude auth login"
+            # The site still deploys; news and marketing generation wait for the login.
+            echo "::warning::Claude gateway is not logged in, so Claude news classification is paused. Run once on the server: docker exec -it -u appuser uzstock-claude-gateway claude auth login (or set the CLAUDE_CODE_OAUTH_TOKEN secret from 'claude setup-token')"
           fi
           # Codex subscription credentials live only in this private volume.
           # Seed it once over SSH; never put auth.json in CI secrets or the image.
-          python3 /root/uzstock/app/scripts/configure_news_codex.py /root/uzstock
+          python3 /root/uzstock/app/scripts/configure_news_ai.py /root/uzstock
           /snap/bin/docker rm -f uzstock-codex-gateway >/dev/null 2>&1 || true
           /snap/bin/docker run -d \
             --name uzstock-codex-gateway --restart unless-stopped --cpus 1.0 \
@@ -1238,9 +1238,9 @@ jobs:
             echo "Codex gateway did not start." >&2
             exit 1
           fi
-          # Preserve explicit provider choices. A legacy collector switches only
-          # after login; an explicitly selected but logged-out Codex fails loudly.
-          printf '%s' "$codex_health" | python3 /root/uzstock/app/scripts/configure_news_codex.py /root/uzstock --health-stdin
+          # The provider is PROVIDER in scripts/configure_news_ai.py, applied on every
+          # deploy; gateway login never selects it. A selected but logged-out Codex fails.
+          printf '%s' "$codex_health" | python3 /root/uzstock/app/scripts/configure_news_ai.py /root/uzstock --codex-health-stdin
           python3 - <<'PY'
           from pathlib import Path
 

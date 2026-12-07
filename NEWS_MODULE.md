@@ -47,12 +47,12 @@ second request. A filing whose rating fails is stored **unrated** rather than lo
 
 ```bash
 pip install -r requirements.txt
-NEWS_AI_PROVIDER=codex
-NEWS_CODEX_MODEL=gpt-6-luna
-NEWS_CODEX_REASONING=low
-NEWS_CODEX_FALLBACK_MODEL=gpt-6.1-terra
-NEWS_CODEX_TIMEOUT=180
-# CODEX_HOME points to private persistent storage containing auth.json.
+NEWS_AI_PROVIDER=claude
+# Locally the classifier calls your own `claude login`; on the server it calls the gateway.
+# Models default to claude_client.DEFAULT_MODEL / DEFAULT_FALLBACK_MODEL
+# (claude-sonnet-5-5, then claude-haiku-5-5); override with NEWS_CLAUDE_MODEL / _FALLBACK_MODEL.
+NEWS_CLAUDE_EFFORT=low
+NEWS_CLAUDE_TIMEOUT=180
 ADMIN_API_SECRET=...                    # required to push to prod (shared with financials)
 NEWS_PUSH_URL=https://uzstock.uz
 ```
@@ -303,34 +303,49 @@ stored classification and drop the item out of the feed.
 
 ## Usage & control
 
-Production selects `NEWS_AI_PROVIDER=codex`. The scheduled collector calls
-`uzstock-codex-gateway` on the private `uzstock-internal` Docker network. It uses
-`gpt-6-luna` with low reasoning and `gpt-6.1-terra` as fallback. The gateway runs the
-pinned Codex CLI with structured JSON output, an isolated temporary working directory,
-user configuration disabled, shell/subagent tools disabled, and ChatGPT login enforced.
-API-key environment variables and application secrets are excluded from the CLI process.
+Production selects `NEWS_AI_PROVIDER=claude`. The provider is `PROVIDER` in
+`scripts/configure_news_ai.py`; every deployment writes it into the collector's private
+env file, so the choice is reviewed and versioned. Gateway login never selects a
+provider: an earlier rule switched to whichever gateway was logged in, which silently
+moved production to Codex and kept it there. Switching back is a one-line change.
 
-The gateway alone mounts `uzstock_codex` at `/app/codex-home`. Its `auth.json` is seeded
-securely over SSH from an existing ChatGPT login, or by running `codex login --device-auth`
-as `appuser` in the gateway. Codex refreshes the credentials in this persistent volume.
-Never put the login cache in Git, Docker build context, logs, or collector containers.
-The gateway is internal only and requires a separate shared secret for `/v1/json`.
-`scripts/configure_news_codex.py <deployment-directory>` generates that secret and
-preserves existing collector settings in private mode-0600 environment files.
-Preparation leaves the selected provider unchanged. After the gateway starts, CI
-passes its health JSON to the same command with `--health-stdin`: an unset provider
-switches to Codex only when `logged_in` is true. Explicit provider choices survive
-deployments; if Codex is selected but logged out, the release fails visibly.
+The scheduled collector calls `uzstock-claude-gateway` on the private `uzstock-internal`
+Docker network. It classifies with `claude-sonnet-5-5` at low effort and falls back to
+`claude-haiku-5-5`; both are declared once in `claude_client.py`. The gateway runs
+`claude -p` as a model-only process (no tools, MCP, skills, hooks or settings files)
+and never passes `ANTHROPIC_API_KEY`, so calls bill the Claude subscription. Its login
+lives in the `uzstock_claude` volume: run once on the server
+`docker exec -it -u appuser uzstock-claude-gateway claude auth login`, or store a
+`claude setup-token` value in the `CLAUDE_CODE_OAUTH_TOKEN` repository secret. A
+logged-out gateway does not block the release; CI warns, and each collector run exits 1
+so the failed unit is visible. Unclassified items are retried on the next run. The
+marketing planner in the web container uses the same gateway, with medium effort.
+
+The Codex gateway stays prepared as the alternative. `uzstock-codex-gateway` runs the
+pinned Codex CLI (`gpt-6-luna`, low reasoning, `gpt-6.1-terra` fallback) with structured
+JSON output, an isolated temporary working directory, user configuration and
+shell/subagent tools disabled, and ChatGPT login enforced. It alone mounts
+`uzstock_codex` at `/app/codex-home`; its `auth.json` is seeded over SSH or by
+`codex login --device-auth` as `appuser`. Never put either login cache in Git, the
+Docker build context, logs, or collector containers. Both gateways are internal only
+and require their own shared secret for `/v1/json`; `scripts/configure_news_ai.py`
+generates the Codex secret and preserves other collector settings in mode-0600 env
+files. CI passes the Codex gateway's health to it with `--codex-health-stdin`, which
+can only refuse a selected but logged-out Codex.
 
 The collector pushes directly to `http://uzstock-web:8000`, avoiding the public proxy.
 Token counts and actual model names are recorded as subscription usage with zero API
-spend. Codex CLI does not currently provide a plan-window percentage through this adapter;
-those fields remain null, not zero. `/health` verifies login presence; a successful real
-classification is needed to prove that the account can use the selected model.
+spend. Claude reports the plan's five-hour window with each call (stored in the legacy
+`codex_*_pct` columns); Codex CLI does not, so under Codex those fields stay null,
+not zero. `/health` verifies login presence; a successful real classification is
+needed to prove that the account can use the selected model.
 
-Claude remains available through `NEWS_AI_PROVIDER=claude` and the existing
-`NEWS_CLAUDE_*` settings. On 2026-10-27 its saved login was valid but inference was
-rejected because the organization disabled subscription access for Claude Code.
+History: on 2026-10-27 the gateway's saved Claude login was valid but inference was
+rejected because the organization had disabled subscription access for Claude Code, and
+production then ran on Codex until the provider was returned to Claude in 2026-12. A
+login that `/health` reports as valid can still be refused at inference, so after any
+login or plan change confirm one real classification (the manual `run_news_now`
+workflow input) before relying on the scheduled run.
 
 Where the tokens went in the old single-call design: of 6,248 input chars per item, the
 **news item was 205 (3.3%)** — the rest was the system prompt (27%) and the 93-line issuer

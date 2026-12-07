@@ -321,3 +321,34 @@ def test_gateway_serves_a_classification(monkeypatch) -> None:
     assert body["data"] == {"pass": True, "score": 0.9}
     assert body["usage"]["calls"] == 1
     assert body["rate_limit"]["used_percent"] == 12.0
+
+
+def test_one_declared_claude_model_pair_is_used_everywhere(monkeypatch) -> None:
+    import claude_gateway as gw
+
+    # Sonnet classifies; Haiku answers when Sonnet is unavailable. Every entry point
+    # (local CLI, collector->gateway client, gateway request, marketing) reads this pair.
+    assert cc.DEFAULT_MODEL == "claude-sonnet-5-5"
+    assert cc.DEFAULT_FALLBACK_MODEL == "claude-haiku-5-5"
+    local = cc.ClaudeCodeClient()
+    remote = cc.ClaudeGatewayClient("http://gw:8080", "s3cret")
+    request = gw.JsonRequest(system="Judge", user="News")
+    for model, fallback in ((local.model, local.fallback_model),
+                            (remote.model, remote.fallback_model),
+                            (request.model, request.fallback_model)):
+        assert (model, fallback) == (cc.DEFAULT_MODEL, cc.DEFAULT_FALLBACK_MODEL)
+
+
+def test_classifier_defaults_to_the_declared_claude_models(monkeypatch) -> None:
+    import importlib
+
+    for name in ("NEWS_AI_PROVIDER", "NEWS_CLAUDE_MODEL", "NEWS_CLAUDE_FALLBACK_MODEL"):
+        monkeypatch.delenv(name, raising=False)
+    reloaded = importlib.reload(nc)
+    try:
+        assert reloaded._CLAUDE_MODEL == cc.DEFAULT_MODEL
+        assert reloaded._CLAUDE_FALLBACK_MODEL == cc.DEFAULT_FALLBACK_MODEL
+        assert reloaded.classifier_model_name() == cc.DEFAULT_MODEL
+    finally:
+        monkeypatch.undo()
+        importlib.reload(nc)

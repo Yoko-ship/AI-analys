@@ -51,8 +51,8 @@ class JsonRequest(BaseModel):
     system: str = Field(min_length=1)
     user: str = Field(min_length=1)
     response_schema: dict[str, Any] | None = None
-    model: str = "claude-haiku-4-5"
-    fallback_model: str | None = "claude-sonnet-5-5"
+    model: str = claude_client.DEFAULT_MODEL
+    fallback_model: str | None = claude_client.DEFAULT_FALLBACK_MODEL
     effort: str = "low"
     timeout: float = Field(default=180.0, gt=0, le=600)
 
