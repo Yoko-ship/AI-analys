@@ -20,7 +20,8 @@ from .sector_numbers import decimal, number, ratio, total
 ADDITIONAL = {'P2', 'P7', 'P8'}
 VERSION = 'report-investor-metrics-13'
 HISTORICAL_METRICS = {'book_value_per_share', 'price_to_book', 'eps_basic', 'ebit'}
-SHARE_METRICS = {'price_to_book', 'book_value_per_share', 'eps_basic', 'eps_closing_estimate'}
+SHARE_METRICS = {'price_to_book', 'book_value_per_share', 'eps_basic', 'eps_closing_estimate',
+                 'pe_annualized', 'forward_pe_fy1', 'forward_pe_ntm'}
 NAMES = {
     'ebit': ('EBIT', 'EBIT', 'EBIT'),
     'book_value_per_share': ('Балансовая стоимость на акцию, сум', 'Aksiyaning balans qiymati, so‘m', 'Book value per share, UZS'),
@@ -30,6 +31,9 @@ NAMES = {
     'interest_debt_to_equity': ('Долг / капитал (D/E)', 'Qarz / kapital (D/E)', 'Debt / equity (D/E)'),
     'price_to_book': ('P/BV', 'P/BV', 'P/BV'),
     'eps_basic': ('Базовая прибыль на акцию (EPS)', 'Aksiyaga bazaviy foyda (EPS)', 'Basic earnings per share (EPS)'),
+    'pe_annualized': ('P/E по годовому темпу', 'Yillik sur’at bo‘yicha P/E', 'P/E at annual pace'),
+    'forward_pe_fy1': ('Forward P/E (FY1)', 'Forward P/E (FY1)', 'Forward P/E (FY1)'),
+    'forward_pe_ntm': ('Forward P/E (NTM)', 'Forward P/E (NTM)', 'Forward P/E (NTM)'),
 }
 MEANINGS = {
     'ebit': ('Прибыль до налога плюс признанные процентные расходы за тот же период.', 'Soliqqacha foyda va shu davrda tan olingan foiz xarajatlari yig‘indisi.', 'Profit before tax plus recognised interest expense for the same period.'),
@@ -50,6 +54,15 @@ MEANINGS = {
     'eps_basic': ('Опубликованная базовая EPS либо прибыль обычных акционеров / средневзвешенное число обычных акций за тот же период. UZS на акцию, без пересчёта на год.',
                   'E’lon qilingan bazaviy EPS yoki oddiy aksiyadorlar foydasi / shu davrdagi oddiy aksiyalarning o‘rtacha tortilgan soni. UZS/aksiya, yillikka aylantirilmaydi.',
                   'Disclosed basic EPS, or profit attributable to ordinary shareholders / weighted average ordinary shares for the same period. UZS per share, without annualisation.'),
+    'pe_annualized': ('Цена обычной акции / базовая EPS за период, приведённая к году (× 12 / число месяцев). Это не прогноз: сезонность и разовые статьи не устраняются.',
+                      'Oddiy aksiya narxi / davrdagi bazaviy EPS yilga keltirilgan (× 12 / oylar soni). Bu prognoz emas: mavsumiylik va bir martalik moddalar chiqarilmaydi.',
+                      'Ordinary share price / period basic EPS scaled to a year (× 12 / months). Not a forecast: seasonality and one-off items remain.'),
+    'forward_pe_fy1': ('Цена обычной акции / прогнозная EPS на текущий финансовый год. Только датированный прогноз эмитента или аналитика с известной методикой.',
+                       'Oddiy aksiya narxi / joriy moliyaviy yil uchun prognoz EPS. Faqat emitent yoki uslubi ma’lum tahlilchining sanali prognozi.',
+                       'Ordinary share price / forecast EPS for the current financial year. Only a dated issuer forecast or an analyst forecast with a stated method.'),
+    'forward_pe_ntm': ('Цена обычной акции / прогнозная EPS на следующие 12 месяцев. Только датированный прогноз эмитента или аналитика с известной методикой.',
+                       'Oddiy aksiya narxi / keyingi 12 oy uchun prognoz EPS. Faqat emitent yoki uslubi ma’lum tahlilchining sanali prognozi.',
+                       'Ordinary share price / forecast EPS for the next 12 months. Only a dated issuer forecast or an analyst forecast with a stated method.'),
 }
 
 
@@ -201,6 +214,150 @@ def _pick(rows, key, unit, end, start=None):
     good = candidates and all(r.get('quality') in {'valid', 'warn'} for r in candidates)
     value = next(iter(values)) if good and len(values) == 1 else None
     return {'value': value, 'components': candidates}
+
+
+CARRIED_FIELDS = {'issuer_id', 'ticker', 'isin', 'scope', 'source_url', 'source_standard', 'unit',
+                  'ordinary_shares', 'preferred_liquidation', 'class_capital_thousand'}
+
+
+def _capital_at(rows, issuer_id, day, *, role=None, version=None):
+    """Registered capital and own shares held at a date, in thousand UZS, from NSBU Form 1.
+
+    A value is returned only when every matching cell agrees. An empty line is
+    not evidence of zero.
+    """
+    found = {}
+    for key in ('share_capital', 'treasury_shares'):
+        cells = [r for r in rows if r.get('metric_id') == key and r.get('unit') == 'UZS_thousand'
+                 and r.get('standard') == 'NSBU' and str(r.get('issuer_id')) == str(issuer_id)
+                 and r.get('period_end') == day and (role is None or r.get('role') == role)
+                 and (version is None or r.get('source_version') == version)]
+        values = {decimal(r.get('value')) for r in cells}
+        if not cells or len(values) != 1 or None in values or any(r.get('quality') not in {'valid', 'warn'} for r in cells):
+            return None
+        found[key] = (next(iter(values)), cells)
+    return found
+
+
+def _same_capital(a, b):
+    """Form 1 states capital in thousand UZS; a difference under one unit is rounding, not an issue."""
+    return a is not None and b is not None and abs(a - b) < 1
+
+
+def _share_actions_between(ticker, after, until):
+    return [a for a in corporate_actions.actions_for(ticker) if after < a.ex_date <= until]
+
+
+def carried_basis(report, rows, basis, load_rows=None, *, later=True):
+    """Extend a verified share count over dates when the share capital did not change.
+
+    Form 1 states registered capital and own shares held at the start of the
+    year and at the reporting date. When they are equal, no own shares are
+    held, and no split, consolidation or bonus issue is recorded in between,
+    the number of shares outstanding did not change. A verified count from
+    another date then holds at the reporting date when its own filing and
+    every year-end filing between the two show the same capital and no own
+    shares. Over a full constant year that count is the weighted average (TZ:
+    EPS, current share count). Capital alone never supplies a count.
+
+    ``later`` admits counts dated after the reporting date. A view of a past
+    date passes False, so it uses only what had been published by then.
+    """
+    issuer = report.get('issuer') or {}
+    end = report.get('financial_as_of')
+    if (report.get('standard', '').lower() != 'nsbu' or report.get('scope') != 'separate'
+            or not end or not issuer.get('id') or not issuer.get('ticker')):
+        return basis
+    if basis and (basis.get('verification_status') != 'verified' or 'weighted_average_shares' in basis
+                  or 'share_intervals' in basis or basis.get('period_end') != end):
+        return basis
+    year_start, opening = end[:4] + '-01-01', f'{int(end[:4]) - 1}-12-31'
+    group = _compatible(report, rows, _facts(report))
+    version = group[0]['source_version'] if group else None
+    closing = _capital_at(group, issuer['id'], end, role='PRIMARY') if group else None
+    if not closing or closing['treasury_shares'][0] != 0 or closing['share_capital'][0] <= 0:
+        return basis
+    capital = closing['share_capital'][0]
+    start = _capital_at(rows, issuer['id'], opening, role='COMPARATIVE', version=version)
+    whole_year = (start is not None and _same_capital(start['share_capital'][0], capital) and start['treasury_shares'][0] == 0
+                  and not _share_actions_between(issuer['ticker'], opening, end))
+
+    source = basis
+    since = end
+    evidence = [*closing['share_capital'][1], *closing['treasury_shares'][1]]
+    if source is None:
+        from financial_columns import share_disclosures
+        load = load_rows or _load
+        dates = share_disclosures.prior_dates(issuer['id'], issuer['ticker'], '9999-12-31' if later else end, 'separate')
+        distance = lambda day: abs((date.fromisoformat(day) - date.fromisoformat(end)).days)
+        seen = set()
+        for day in sorted(dates - {end}, key=lambda day: (distance(day), day)):
+            prior = share_disclosures.read(issuer['id'], issuer['ticker'], day, 'separate')
+            # A share count does not depend on the accounting standard of the
+            # document that states it; the capital it is tied to is NSBU Form 1.
+            if not prior or not prior.get('ordinary_shares'):
+                continue
+            count = decimal(prior['ordinary_shares'])
+            # A different nearer count at unchanged capital means an unrecorded
+            # split or consolidation; no farther count may cross it.
+            if seen - {count}:
+                return basis
+            seen.add(count)
+            lo, hi = min(day, end), max(day, end)
+            filed = prior.get('closing_share_capital_thousand')
+            if ((filed is not None and not _same_capital(decimal(filed), capital))
+                    or _share_actions_between(issuer['ticker'], lo, hi)
+                    or any(lo < str(change.get('date')) <= hi for change in prior.get('capital_changes', []))
+                    or day < opening and start is None):
+                continue
+            # The count's own filing, then every year-end filing between it and
+            # this report, must each show the same capital and no own shares.
+            checkpoints = [day] + [f'{y}-12-31' for y in range(int(lo[:4]), int(hi[:4]) + 1) if lo < f'{y}-12-31' < hi]
+            # Each candidate count stands on its own evidence; one that cannot be
+            # tied to capital leaves a farther, fully evidenced count usable.
+            found = []
+            for checkpoint in checkpoints:
+                then = _capital_at(load({**report, 'financial_as_of': checkpoint}), issuer['id'], checkpoint, role='PRIMARY')
+                if not then or not _same_capital(then['share_capital'][0], capital) or then['treasury_shares'][0] != 0:
+                    break
+                found += [*then['share_capital'][1], *then['treasury_shares'][1]]
+            else:
+                if start is None or _same_capital(start['share_capital'][0], capital) or day > opening:
+                    evidence += found
+                    source, since = prior, day
+                    break
+
+    if source is None or (since == end and not whole_year):
+        return basis
+
+    rights_at_end = source.get('ordinary_only_at_end') is True or source.get('ordinary_only') is True
+    # A basis for this very date keeps all its reviewed terms; an earlier one
+    # lends only its count and class rights, never period-specific amounts.
+    carried = ({k: deepcopy(v) for k, v in source.items() if k not in {'source_version', 'verification_status'}}
+               if since == end else {k: deepcopy(v) for k, v in source.items() if k in CARRIED_FIELDS})
+    lines = dict(source.get('source_lines') or {})
+    lines['closing_share_capital_thousand'] = (
+        f'Form 1 line 410 shows registered capital of {capital} thousand UZS and no own shares held on {end}'
+        + (f', the same as on {since}.' if since != end else '.'))
+    carried.update(period_end=end, period_start=end, source_lines=lines,
+                   closing_share_capital_thousand=str(capital), ordinary_only_at_end=rights_at_end,
+                   derivation={'method': 'constant_share_capital', 'count_date': source['period_end'],
+                               'capital_thousand': str(capital), 'year_constant': whole_year,
+                               'source_version': source.get('source_version'),
+                               'evidence': [{k: c.get(k) for k in ('metric_id', 'value', 'period_end', 'role', 'source_url', 'source_version')}
+                                            for c in evidence]})
+    if whole_year:
+        carried.update(period_start=year_start, weighted_average_shares=str(source['ordinary_shares']))
+        lines['weighted_average_shares'] = (
+            f'Registered capital stayed at {capital} thousand UZS with no own shares held from {opening} to {end} '
+            '(Form 1, start and end of period), and no split, consolidation or bonus issue is recorded. '
+            'Shares outstanding were therefore constant, so the weighted average equals the verified count.')
+        if rights_at_end and source.get('ordinary_only') is not False:
+            carried['ordinary_only'] = True
+            lines['ordinary_only'] = ('Only ordinary shares were outstanding on the count date, and unchanged '
+                                      'registered capital admits no new share class during the period.')
+    return {**carried, 'source_version': f"{source.get('source_version')}:carried:{end}",
+            'verification_status': 'verified'}
 
 
 def calculate(report, rows, share_basis=None):
@@ -368,14 +525,17 @@ def calculate(report, rows, share_basis=None):
               and (not instrument.get('quote_isin') or instrument['quote_isin'] == instrument.get('isin'))
               and (not basis_ok or not basis.get('isin') or basis['isin'] == instrument.get('isin'))
               and price is not None and price > 0)
+    negative_book = market_bvps is not None and market_bvps <= 0
     emit('price_to_book', ratio(price, market_bvps) if usable else None,
          'ordinary_share_price / (common_equity × 1000 / ordinary_shares)',
          [{'value': price, 'components': [instrument]}, {'value': market_bvps, 'components': common['components'] + shares['components'] + actions}],
-          reason='CAPITAL_CHANGED' if changed else 'BOOK_OR_QUOTE_INPUTS_MISSING', market_as_of=quoted,
+          reason='NON_POSITIVE_EQUITY' if negative_book else 'CAPITAL_CHANGED' if changed else 'BOOK_OR_QUOTE_INPUTS_MISSING',
+          **({'calculation_status': 'not_applicable'} if negative_book else {}), market_as_of=quoted,
           valuation_as_of=valuation_date, price_basis_actions=actions,
           share_disclosure_url=basis.get('source_url') if basis_ok and shares['value'] is not None else None,
           missing_inputs=([key for key, part in [('common_equity',common),('ordinary_shares',shares)]
-                           if part['value'] is None or part['value'] <= 0] + ([] if usable else ['usable_quote'])))
+                           if part['value'] is None or part['value'] <= 0 and key == 'ordinary_shares']
+                          + ([] if usable or negative_book else ['usable_quote'])))
 
     disclosed = pick('eps_basic', 'UZS_per_share', True)
     if disclosed['value'] is not None:
@@ -403,12 +563,61 @@ def calculate(report, rows, share_basis=None):
                 emit('eps_closing_estimate', estimate, 'profit_ordinary × 1000 / closing_ordinary_shares',
                      [profit, shares], 'UZS_per_share', calculation_status='approximate', origin='estimate')
 
+    _earnings_multiples(report, result, emit, price if usable else None, quoted, valuation_date or quoted)
+
     if not ordinary_issue:
         for metric in result:
             if metric['metric_code'] in SHARE_METRICS:
                 metric.update(value=None, raw_result=None, verification_status='unavailable',
                               calculation_status='not_applicable', reason_code='ORDINARY_SHARES_ONLY', missing_inputs=[])
     return result
+
+
+def _earnings_multiples(report, result, emit, price, quoted, valuation_date):
+    """Annual-pace P/E from verified period EPS, and forward P/E from a dated forecast."""
+    from financial_columns import eps_forecasts
+
+    eps = next((r for r in result if r['metric_code'] == 'eps_basic'), None)
+    period = str(report.get('period') or '')
+    months = 3 * int(period[5]) if len(period) == 6 and period[4] == 'Q' else 12 if period.isdigit() else None
+    value = decimal(eps['raw_result']) if eps and eps.get('value') is not None else None
+    annual = value * 12 / months if value is not None and months else None
+    quote = {'value': price, 'components': [report.get('instrument') or {}]}
+    # A quote date describes a value; an empty indicator carries only its reason.
+    dated = lambda value: dict(market_as_of=quoted, valuation_as_of=valuation_date) if value is not None else {}
+    common = dict(period_start=report['financial_as_of'][:4] + '-01-01')
+    if annual is not None and annual <= 0:
+        emit('pe_annualized', None, 'ordinary_share_price / (eps_basic × 12 / months)',
+             [quote, {'value': annual, 'components': eps['components']}], reason='NON_POSITIVE_EARNINGS',
+             calculation_status='not_applicable', annualization_factor=f'12/{months}', **common)
+    else:
+        pace = ratio(price, annual)
+        emit('pe_annualized', pace, 'ordinary_share_price / (eps_basic × 12 / months)',
+             [quote, {'value': annual, 'components': eps['components'] if eps else []}],
+             reason='PE_ANNUALIZED_INPUTS_MISSING', origin='estimate', annualization_factor=f'12/{months}' if months else None,
+             **({'calculation_status': 'approximate'} if annual is not None and price is not None else {}),
+             missing_inputs=(['eps_basic'] if annual is None else []) + (['usable_quote'] if price is None else []),
+             **common, **dated(pace))
+
+    instrument = report.get('instrument') or {}
+    for horizon, code in (('FY1', 'forward_pe_fy1'), ('NTM', 'forward_pe_ntm')):
+        forecast = eps_forecasts.latest(report['issuer']['id'], report['issuer']['ticker'], instrument.get('isin'),
+                                        horizon, valuation_date) if valuation_date else None
+        forward = decimal(forecast['eps_uzs']) if forecast else None
+        evidence = {'value': forward, 'components': [{k: v for k, v in forecast.items() if k != 'source_lines'}] if forecast else []}
+        value = ratio(price, forward) if forward is not None and forward > 0 else None
+        extra = dict(**dated(value),
+                     forecast_horizon_end=forecast['horizon_end'] if forecast else None,
+                     forecast_published_at=forecast['published_at'] if forecast else None,
+                     forecast_source_type=forecast['source_type'] if forecast else None)
+        if forward is not None and forward <= 0:
+            emit(code, None, 'ordinary_share_price / forecast_eps', [quote, evidence], reason='NON_POSITIVE_EARNINGS',
+                 calculation_status='not_applicable', origin='forecast', **extra)
+            continue
+        emit(code, value, 'ordinary_share_price / forecast_eps', [quote, evidence],
+             reason='NO_VERIFIABLE_FORECAST' if forecast is None else 'BOOK_OR_QUOTE_INPUTS_MISSING', origin='forecast',
+             missing_inputs=(['eps_forecast'] if forecast is None else []) + (['usable_quote'] if price is None else []),
+             **extra)
 
 
 def enterprise(report):
@@ -473,8 +682,10 @@ def _metrics_at(issuer, standard, scope, period, stamp, cutoff, filings):
     if cutoff and any(str(s.get('publication_date') or '')[:10] > cutoff for s in old.get('sources', [])):
         return []
     basis = share_disclosures.read(issuer['id'], issuer['ticker'], stamp, scope)
+    rows = _load(old)
+    basis = carried_basis(old, rows, basis, later=False)
     old['instrument'] = _historical_instrument(old, basis, filings, cutoff)
-    return [row for row in calculate(old, _load(old), basis) if row['verification_status'] == 'verified'
+    return [row for row in calculate(old, rows, basis) if row['verification_status'] == 'verified'
             and (row['metric_code'] != 'price_to_book' or not cutoff or row['market_as_of'] <= cutoff)]
 
 
@@ -652,6 +863,10 @@ def project(report):
     except Exception:
         logging.getLogger(__name__).warning('Share disclosure unavailable for %s', report['issuer']['ticker'], exc_info=True)
         basis = None
+    try:
+        basis = carried_basis(report, rows, basis)
+    except Exception:
+        logging.getLogger(__name__).warning('Share count carry-forward unavailable for %s', report['issuer']['ticker'], exc_info=True)
     metrics = _with_history(report, rows, basis)
     eps = next((r for r in metrics if r['metric_code'] == 'eps_basic'), {})
     if eps.get('value') is None and {'profit_ordinary', 'weighted_average_shares'}.intersection(eps.get('missing_inputs', [])):

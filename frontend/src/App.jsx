@@ -15,6 +15,7 @@ import { MarketView, IssuerDirectory } from "./features/market/index.js";
 import { BankFxPage } from "./features/currency/index.js";
 import { FeedbackPage } from "./features/feedback/index.js";
 import { useSession } from "./session/useSession.js";
+import { canOpenCatalog } from "./session/catalogAccess.js";
 import { usePreferences } from "./app/usePreferences.jsx";
 import { useNavigation } from "./app/useNavigation.jsx";
 import { useToasts } from "./app/useToasts.jsx";
@@ -33,7 +34,7 @@ function App() {
   const sessionState = useSession(preferences.language);
   const session = {
    ...sessionState,
-   canAccessCatalog: Boolean(sessionState.token && sessionState.user?.is_admin),
+   canAccessCatalog: canOpenCatalog(sessionState, { development: import.meta.env.DEV, hostname: globalThis.location?.hostname }),
    favoriteTickers: new Set((sessionState.profile?.favorites || []).map(item => String(item?.ticker || "").trim().toUpperCase()).filter(Boolean)),
    profileUser: sessionState.profile?.user || sessionState.user,
    hasProAccess: Boolean(sessionState.profile?.user?.pro_access ?? sessionState.user?.pro_access),
@@ -41,7 +42,8 @@ function App() {
   };
   useEffect(() => { setTrackedUser(session.user && session.user.id); }, [session.user]);
   const destination = useNavigation({ language: preferences.language });
-  const locked = !session.user && !['main', 'auth'].includes(destination.activeView);
+  const locked = !session.user && !['main', 'auth'].includes(destination.activeView)
+    && !(destination.activeView === 'catalog' && session.canAccessCatalog);
   const navigation = { ...destination, returnView: locked ? destination.activeView : null, activeView: locked ? 'auth' : destination.activeView };
   const toasts = useToasts();
   const market = useMarketData({ toasts, preferences, session, navigation });

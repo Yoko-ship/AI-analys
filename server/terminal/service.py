@@ -498,7 +498,8 @@ def filing_metrics(scope, period, search, offset, limit):
                         and (not item['period'] or report.get('period') == item['period'])):
                     item.update(period=report.get('period'), status=report.get('status') if item['status'] != 'available' else item['status'])
                     item['metrics'].update({r['metric_code']: {k:r.get(k) for k in
-                        ('value','raw_result','unit','calculation_status','reason_code','missing_inputs','market_as_of','first_quote_date','other_filing')}
+                        ('value','raw_result','unit','calculation_status','reason_code','missing_inputs','market_as_of','first_quote_date','other_filing',
+                         'annualization_factor','forecast_horizon_end','forecast_published_at')}
                         for r in report['ratios'] if r['metric_code'] in SHARE_METRICS | {'ebit', 'issuer_pe_ttm'}})
                     if report.get('status') in {'quality_blocked', 'no_source'} and 'eps_basic' not in item['metrics']:
                         eps = _independent_ordinary_eps(company, report)

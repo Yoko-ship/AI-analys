@@ -10,7 +10,7 @@ export function useMarketData({ toasts: toastsModule, preferences: preferencesMo
   const { activeView } = navigationModule;
   // Comparison owns its bounded data request; avoid fetching the full market
   // and catalog again in the shell. Load normal data when leaving it.
-  const needsCatalog = Boolean(user) && activeView !== "companyCompare" && (activeView !== "catalog" || canAccessCatalog);
+  const needsCatalog = Boolean(user || (activeView === "catalog" && canAccessCatalog)) && activeView !== "companyCompare" && (activeView !== "catalog" || canAccessCatalog);
   const [companies, setCompanies] = useState([]);
 
   const [catalogStatus, setCatalogStatus] = useState(null);

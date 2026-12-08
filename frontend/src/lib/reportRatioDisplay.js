@@ -42,6 +42,8 @@ export function reportRatioReason(item,lang){
     profit_ordinary:['прибыль обычных акционеров','oddiy aksiyadorlarga tegishli foyda','profit attributable to ordinary shareholders'],
     weighted_average_shares:['средневзвешенное число обычных акций за этот период','shu davrdagi oddiy aksiyalarning o‘rtacha tortilgan soni','weighted-average ordinary shares for this period'],
     reported_eps_conflict:['согласованная опубликованная EPS','bir-biriga mos e’lon qilingan EPS','consistent reported EPS'],
+    eps_basic:['базовая EPS за период','davr uchun bazaviy EPS','basic EPS for the period'],
+    eps_forecast:['датированный прогноз EPS эмитента или аналитика','emitent yoki tahlilchining sanali EPS prognozi','a dated issuer or analyst EPS forecast'],
   };
   const missing=Array.isArray(item.missing_inputs)?[...new Set(item.missing_inputs)].filter(key=>inputs[key]):[];
   if(missing.length){
@@ -63,6 +65,10 @@ export function reportRatioReason(item,lang){
     ORDINARY_SHARES_ONLY:['Только для обычных акций','Faqat oddiy aksiyalar uchun','Applies to ordinary shares only'],
     CAPITAL_CHANGED:['После отчётной даты изменился капитал','Hisobot sanasidan keyin kapital o‘zgargan','Capital changed after the balance sheet date'],
     INPUTS_MISSING:['Компоненты отсутствуют или недопустимы','Tarkibiy qismlar yetishmaydi yoki yaroqsiz','Components are incomplete or invalid'],
+    NON_POSITIVE_EARNINGS:['Неприменимо: прибыль на акцию не положительна','Qo‘llanilmaydi: aksiyaga foyda musbat emas','Not applicable: earnings per share are not positive'],
+    NON_POSITIVE_EQUITY:['Не интерпретируется: капитал обычных акционеров не положителен','Talqin qilinmaydi: oddiy aksiyadorlar kapitali musbat emas','Not interpreted: ordinary equity is not positive'],
+    NO_VERIFIABLE_FORECAST:['Нет проверяемого датированного прогноза','Tekshiriladigan sanali prognoz yo‘q','No verifiable dated forecast'],
+    PE_ANNUALIZED_INPUTS_MISSING:['Нужны базовая EPS за период и котировка','Davr uchun bazaviy EPS va kotirovka kerak','Period basic EPS and a quote are required'],
   };
   const texts=reasons[item.reason_code];
   return texts?pick(lang,...texts):item.reason_code||pick(lang,...reasons.INPUTS_MISSING);

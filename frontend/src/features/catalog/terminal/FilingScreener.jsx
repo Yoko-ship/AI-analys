@@ -18,6 +18,8 @@ export function FilingScreener({lang, onClose}) {
   const columns = [
     ['eps_basic','EPS'], ['issuer_pe_ttm',words(lang,'P/E TTM эмитента · ×','Emitent P/E TTM · ×','Issuer P/E TTM · ×')],
     ['eps_closing_estimate',words(lang,'EPS прибл. · UZS','Taxminiy EPS · UZS','Estimated EPS · UZS')],
+    ['pe_annualized',words(lang,'P/E по годовому темпу · ×','Yillik sur’at P/E · ×','P/E at annual pace · ×')],
+    ['forward_pe_fy1',words(lang,'Forward P/E FY1 · ×','Forward P/E FY1 · ×','Forward P/E FY1 · ×')],
     ['book_value_per_share','BVPS · UZS'], ['price_to_book','P/BV · ×'],
     ...(scope === 'separate' ? [['issuer_price_to_book',words(lang,'P/B эмитента · ×','Emitent P/B · ×','Issuer P/B · ×')]] : []),
     ['ebit',words(lang,'EBIT · тыс. UZS','EBIT · ming UZS','EBIT · thousand UZS')],
@@ -25,7 +27,7 @@ export function FilingScreener({lang, onClose}) {
   ];
   const format = new Intl.NumberFormat(lang === 'en' ? 'en-US' : 'ru-RU', {maximumFractionDigits:2});
   return <section className="panel terminal-market-screen" data-terminal-standard="NSBU" data-terminal-scope={scope} data-terminal-function="EQS" data-terminal-ticker="market">
-    <header className="terminal-section-head"><h2>EPS · P/BV · EBIT · ROCE</h2><button className="ghost-btn" onClick={onClose}>{words(lang,'Все показатели','Barcha ko‘rsatkichlar','All indicators')}</button></header>
+    <header className="terminal-section-head"><h2>EPS · P/E · P/BV · EBIT · ROCE</h2><button className="ghost-btn" onClick={onClose}>{words(lang,'Все показатели','Barcha ko‘rsatkichlar','All indicators')}</button></header>
     <form className="terminal-controls" onSubmit={e=>{e.preventDefault();setOffset(0);setQuery(search.trim());}}>
       <input type="search" aria-label={words(lang,'Компания или тикер','Kompaniya yoki tiker','Company or ticker')} value={search} onChange={e=>setSearch(e.target.value)} />
       <button className="ghost-btn" type="submit">{words(lang,'Найти','Qidirish','Search')}</button>
@@ -46,6 +48,7 @@ export function FilingScreener({lang, onClose}) {
           const valueUnit = k === 'eps_basic' && r?.value != null ? reportRatioUnit(r.unit,lang) : '';
           return <td key={k} title={reason || r?.market_as_of} data-export-value={r?.value == null ? r?.other_filing ? undefined : reason || '—' : exportValue+valueUnit}>
             {r?.other_filing && r.value == null ? <OtherFilingValue filing={r.other_filing} lang={lang}/> : r?.value == null ? '—' : format.format(r.value)+valueUnit}{r?.quality === 'warn' && <span aria-label={reason}> ⚠</span>}
+            {r?.value != null && r?.calculation_status === 'approximate' && <div className="muted">{words(lang,'Приближённо','Taxminiy','Approximate')}{r.annualization_factor ? ' · × ' + r.annualization_factor : ''}</div>}
             {r?.asOfLabel && <div className="muted">{r.asOfLabel}</div>}
             {quoteLabel && <div className="muted">{quoteLabel}</div>}
           </td>;})}

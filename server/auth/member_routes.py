@@ -1,8 +1,11 @@
 """Apply session access to data routers before creating version aliases."""
-from fastapi import APIRouter, Depends
+import os
+
+from fastapi import APIRouter, Depends, Header, Request
 from fastapi.routing import APIRoute
 
 from server.auth.access import _require_admin, _require_user
+from server.auth.local import local_preview
 
 
 COLLECTOR_READS = frozenset({
@@ -12,7 +15,17 @@ COLLECTOR_READS = frozenset({
 })
 
 
+def _require_member(request: Request, authorization: str | None = Header(default=None)):
+    """A member session, or an anonymous read on a loopback-only local setup."""
+    if not authorization and local_preview(request):
+        return None
+    return _require_user(authorization)
+
+
 def include_member_router(app, router):
+    # Only an app started for local development installs the anonymous
+    # loopback exception; every other build keeps the plain session check.
+    guard = _require_member if os.getenv('APP_ENV') == 'local' else _require_user
     mounted = APIRouter()
     mounted.include_router(router)
     for route in mounted.routes:
@@ -23,7 +36,7 @@ def include_member_router(app, router):
                              name=route.name + '__collector')
         if (isinstance(route, APIRoute) and not route.path.startswith('/api/admin/')
                 and route.path != '/api/terminal/events'):
-            route.dependencies.insert(0, Depends(_require_user))
+            route.dependencies.insert(0, Depends(guard))
     app.include_router(mounted)
 
 
@@ -36,7 +49,7 @@ class PrivateApiCacheMiddleware:
             route = scope.get('route')
             protected = isinstance(route, APIRoute) and (
                 '/admin/collector/' in route.path or any(
-                    dependency.call is _require_user for dependency in route.dependant.dependencies))
+                    dependency.call in (_require_user, _require_member) for dependency in route.dependant.dependencies))
             if message['type'] == 'http.response.start' and protected:
                 existing = dict(message.get('headers', [])).get(b'cache-control', b'')
                 if b'no-store' in existing:
