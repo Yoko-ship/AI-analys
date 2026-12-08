@@ -2,7 +2,7 @@ import React from 'react';
 import OtherFilingValue from '../../../shared/OtherFilingValue.jsx';
 import {localizedPath} from '../../../lib/languagePath.js';
 import {words} from '../../../shared/TerminalTables.jsx';
-import {displayReportRatio,reportRatioReason,reportRatioUnit} from '../../../lib/reportRatioDisplay.js';
+import {displayReportRatio,reportRatioReason,reportRatioUnit,withoutForecast} from '../../../lib/reportRatioDisplay.js';
 import {financialColumnQualityReason} from '../../company/index.js';
 import {reportScopeLabel} from '../../../lib/reportingLabels.js';
 import {useScreenData} from './TerminalPanels.jsx';
@@ -24,7 +24,7 @@ export function FilingScreener({lang, onClose}) {
     ...(scope === 'separate' ? [['issuer_price_to_book',words(lang,'P/B эмитента · ×','Emitent P/B · ×','Issuer P/B · ×')]] : []),
     ['ebit',words(lang,'EBIT · тыс. UZS','EBIT · ming UZS','EBIT · thousand UZS')],
     ['roce','ROCE · %'],
-  ];
+  ].filter(([k])=>!k.startsWith('forward_pe_') || (data?.rows||[]).some(row=>row.metrics?.[k] && !withoutForecast({...row.metrics[k],metric_code:k})));
   const format = new Intl.NumberFormat(lang === 'en' ? 'en-US' : 'ru-RU', {maximumFractionDigits:2});
   return <section className="panel terminal-market-screen" data-terminal-standard="NSBU" data-terminal-scope={scope} data-terminal-function="EQS" data-terminal-ticker="market">
     <header className="terminal-section-head"><h2>EPS · P/E · P/BV · EBIT · ROCE</h2><button className="ghost-btn" onClick={onClose}>{words(lang,'Все показатели','Barcha ko‘rsatkichlar','All indicators')}</button></header>

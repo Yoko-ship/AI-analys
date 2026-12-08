@@ -1,10 +1,17 @@
 const pick=(lang,ru,uz,en)=>({ru,uz,en}[lang]||ru);
 
+// Forward P/E exists only where a reviewed, dated forecast does; most issuers
+// publish none, so an empty row would only repeat that on every card. A
+// preferred-share line has no ordinary-share forecast either.
+export const withoutForecast = row => /^forward_pe_/.test(row?.metric_code || '')
+  && row.value == null && ['NO_VERIFIABLE_FORECAST', 'ORDINARY_SHARES_ONLY'].includes(row.reason_code);
+
 export function visibleReportRatios(rows = []) {
   const hasBookValue = rows.some(row => row.metric_code === 'book_value_per_share');
   const hasIssuerPE = rows.some(row => row.metric_code === 'issuer_pe_ttm'
     && row.verification_status === 'verified' && row.value != null);
   return rows.filter(row => {
+    if (withoutForecast(row)) return false;
     if (hasBookValue && row.metric_code === 'price_to_book') return false;
     if (hasIssuerPE && row.metric_code === 'eps_basic' && row.value == null
         && row.last_verified?.value == null && row.other_filing?.value == null) return false;
