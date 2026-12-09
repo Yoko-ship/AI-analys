@@ -3,16 +3,17 @@
 .catalog-terminal-ui .terminal-report-ratios {
   position:relative;
   min-width:0;
-  padding:20px;
-  border:1px solid var(--border);
-  border-radius:12px;
-  background:var(--panel);
+  /* No card: the ratios sit straight on the page background. */
+  padding:0;
+  border:0;
+  border-radius:0;
+  background:transparent;
   font-family:Inter,system-ui,sans-serif;
 }
-.terminal-report-ratios-head { min-height:56px; margin-bottom:16px; padding-right:72px; }
+.terminal-report-ratios-head { min-height:44px; margin-bottom:8px; padding-right:72px; }
 .catalog-terminal-ui .terminal-report-ratios h3 {
-  margin:0 0 8px;
-  font-size:18px;
+  margin:0 0 2px;
+  font-size:16px;
   font-weight:600;
   line-height:1.4;
 }
@@ -23,8 +24,8 @@
 }
 .catalog-terminal-ui .terminal-report-ratios > .terminal-table-wrap > .terminal-csv {
   position:absolute;
-  top:20px;
-  right:20px;
+  top:0;
+  right:0;
   min-height:44px;
   margin:0;
   padding:0 12px;
@@ -32,10 +33,12 @@
   font-size:12px;
 }
 .catalog-terminal-ui .terminal-report-ratios .terminal-table { margin-bottom:0; }
+/* An even split gives the value cell room for a reason in two short lines. */
+.catalog-terminal-ui .terminal-report-ratios .terminal-table th:first-child { width:50%; }
 .catalog-terminal-ui .terminal-report-ratios .terminal-table :is(th,td) {
-  height:48px;
+  height:auto;
   box-sizing:border-box;
-  padding:10px 12px;
+  padding:6px 8px;
   border-top:0;
   border-bottom-color:color-mix(in srgb,var(--border) 60%,transparent);
   vertical-align:middle;
@@ -59,32 +62,46 @@
   height:28px;
   min-height:28px;
   padding:0;
-  margin:0;
+  /* Same 28px target, but it no longer sets the height of the row. */
+  margin:-6px 0;
 }
 .catalog-terminal-ui .terminal-report-ratios .terminal-table td {
-  font-size:16px;
-  font-weight:600;
+  font-size:14px;
+  font-weight:500;
   font-variant-numeric:tabular-nums;
 }
 .catalog-terminal-ui .terminal-report-ratios .terminal-table td.is-missing { color:var(--text-secondary); font-weight:400; }
 .catalog-terminal-ui .terminal-report-ratios td :is(.muted,div:has(a)) {
-  max-width:42ch;
-  margin:4px 0 0 auto;
+  /* The reason names what is missing, so it is never cut. It uses the whole
+     value cell, which keeps it to one or two short muted lines on desktop. */
+  max-width:none;
+  margin:2px 0 0 auto;
+  color:var(--text-secondary);
   font-size:12px;
   font-weight:400;
-  line-height:1.5;
+  line-height:1.4;
+}
+.catalog-terminal-ui .terminal-report-ratios td :is(.terminal-ratio-other-filing,div:has(a)) small { display:inline; max-width:none; color:inherit; font-size:inherit; }
+.catalog-terminal-ui .terminal-report-ratios td :is(.terminal-ratio-other-filing,div:has(a)) a {
+  color:inherit;
+  text-decoration:none;
+}
+.catalog-terminal-ui .terminal-report-ratios td :is(.terminal-ratio-other-filing,div:has(a)) a:is(:hover,:focus-visible) {
+  color:var(--text);
+  text-decoration:underline;
+  text-underline-offset:3px;
 }
 /* Sections blend into the panel: a small muted heading above the first row
    of each group, hairline rows, plain explanations under each label.
    One table, one header and one CSV; no cards, bars or tinted rows. */
 .catalog-terminal-ui .terminal-report-ratios .terminal-table .terminal-ratio-section :is(th,td) { vertical-align:baseline; }
-.catalog-terminal-ui .terminal-report-ratios .terminal-ratio-section > tr:first-child > th { position:relative; padding-top:34px; }
-.catalog-terminal-ui .terminal-report-ratios .terminal-ratio-section + .terminal-ratio-section > tr:first-child > th { padding-top:42px; }
+.catalog-terminal-ui .terminal-report-ratios .terminal-ratio-section > tr:first-child > th { position:relative; padding-top:30px; }
+.catalog-terminal-ui .terminal-report-ratios .terminal-ratio-section + .terminal-ratio-section > tr:first-child > th { padding-top:38px; }
 .catalog-terminal-ui .terminal-report-ratios .terminal-ratio-section-head {
   position:absolute;
-  left:12px;
-  right:12px;
-  top:12px;
+  left:8px;
+  right:8px;
+  top:8px;
   overflow:hidden;
   color:var(--text-secondary);
   font:600 11px/16px Inter,system-ui,sans-serif;
@@ -93,7 +110,7 @@
   text-transform:uppercase;
   white-space:nowrap;
 }
-.catalog-terminal-ui .terminal-report-ratios .terminal-ratio-section + .terminal-ratio-section > tr:first-child > th .terminal-ratio-section-head { top:20px; }
+.catalog-terminal-ui .terminal-report-ratios .terminal-ratio-section + .terminal-ratio-section > tr:first-child > th .terminal-ratio-section-head { top:16px; }
 .catalog-terminal-ui .terminal-report-ratios .terminal-ratio-section-head span {
   margin-left:10px;
   font-size:12px;
@@ -102,7 +119,7 @@
   text-transform:none;
 }
 .catalog-terminal-ui .terminal-report-ratios .terminal-ratio-meaning {
-  max-width:60ch;
+  max-width:80ch;
   margin-top:2px;
   color:var(--text-secondary);
   font-size:12px;
@@ -114,12 +131,10 @@
 .catalog-terminal-ui .terminal-report-ratios .terminal-report-ratios-sources { margin-top:16px; font-size:12px; }
 .catalog-terminal-ui .terminal-report-ratios-sources a { color:var(--accent); text-underline-offset:3px; }
 @container terminal-analytics (max-width:480px) {
-  .catalog-terminal-ui .terminal-report-ratios { padding:16px; }
-  .catalog-terminal-ui .terminal-report-ratios > .terminal-table-wrap > .terminal-csv { top:16px; right:16px; }
   .catalog-terminal-ui .terminal-report-ratios .terminal-table th:first-child { width:62%; }
   .catalog-terminal-ui .terminal-report-ratios .terminal-table :is(th,td) { padding-left:4px; padding-right:4px; }
   .catalog-terminal-ui .terminal-report-ratios .terminal-ratio-section-head { left:4px; right:4px; }
-  .catalog-terminal-ui .terminal-report-ratios .term-info-btn { width:32px; height:44px; min-height:44px; }
+  .catalog-terminal-ui .terminal-report-ratios .term-info-btn { width:32px; height:44px; min-height:44px; margin:0; }
   /* On phones the full explanation stays one tap away in "!". */
   .catalog-terminal-ui .terminal-report-ratios .terminal-ratio-meaning {
     display:-webkit-box;

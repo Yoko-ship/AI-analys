@@ -255,6 +255,88 @@ for(const theme of ['light','dark'])test(`investor metrics show units and readab
   }
 });
 
+// The owner wants the filing ratios to sit on the page background: no panel
+// frame, compact rows, one quiet line per missing-data reason and a small grey
+// link to the other filing. Values, reasons, help and CSV stay as they are.
+const quietReport={status:'available',period:'2026Q3',scope:'separate',issuer:{organization_type:'bank'},ratios:[
+  {metric_code:'book_value_per_share',name_ru:'Балансовая стоимость на акцию, сум',value:null,unit:'UZS_per_share',reason_code:'INPUTS_MISSING',
+    missing_inputs:['common_equity','ordinary_shares'],meaning_ru:'Капитал обычных акционеров материнской компании на одну обычную акцию в обращении.'},
+  {metric_code:'eps_basic',name_ru:'Базовая прибыль на акцию (EPS)',value:null,unit:'UZS_per_share',reason_code:'INPUTS_MISSING',
+    missing_inputs:['profit_ordinary','weighted_average_shares'],meaning_ru:'Прибыль обычных акционеров за период на одну обычную акцию.',
+    other_filing:{standard:'ifrs',scope:'consolidated',period:'2025',value:2215,unit:'UZS_per_share',source_url:'https://openinfo.uz/reports/brbn-2025.pdf'}},
+  {metric_code:'pe_annualized',name_ru:'P/E по годовому темпу',value:null,unit:'ratio',reason_code:'INPUTS_MISSING',
+    missing_inputs:['eps_basic'],meaning_ru:'Цена акции к прибыли на акцию, приведённой к году.'},
+  {metric_code:'roe',name_ru:'Рентабельность капитала (ROE)',value:6.4,unit:'percent',meaning_ru:'Чистая прибыль относительно среднего капитала.'},
+  {metric_code:'roa',name_ru:'Рентабельность активов (ROA)',value:0.87,unit:'percent',meaning_ru:'Чистая прибыль относительно средних активов.'},
+]};
+for(const theme of ['light','dark'])test(`filing ratios blend into the page with compact rows and quiet full reasons (${theme})`,async({page},testInfo)=>{
+  await setup(page,'ru');
+  await page.addInitScript(theme=>localStorage.setItem('uz_stock_analyzer_theme',theme),theme);
+  await page.route('**/api/v1/issuers/*/ai-report**',route=>route.fulfill({json:quietReport}));
+  await page.setViewportSize({width:1280,height:1000});
+  await page.goto('/catalog?t=HMKB&f=RAT');
+  const sector=page.locator('.terminal-report-ratios');
+  const row=name=>sector.getByRole('row').filter({has:page.getByText(name,{exact:true})});
+  await expect(row('Базовая прибыль на акцию (EPS)')).toBeVisible();
+  // No card around the table: it sits on the page background.
+  expect(await sector.evaluate(el=>{const s=getComputedStyle(el);
+    return [s.borderTopWidth,s.borderLeftWidth,s.backgroundColor,s.paddingLeft,s.paddingRight];}))
+    .toEqual(['0px','0px','rgba(0, 0, 0, 0)','0px','0px']);
+  // Values are quiet: regular size and weight, aligned digits.
+  const value=row('Рентабельность активов (ROA)').locator('td');
+  await expect(value).toContainText('0,87');
+  const valueStyle=await value.evaluate(el=>{const s=getComputedStyle(el);return {size:parseFloat(s.fontSize),weight:Number(s.fontWeight),nums:s.fontVariantNumeric};});
+  expect(valueStyle.size).toBeLessThanOrEqual(14);
+  expect(valueStyle.weight).toBeLessThanOrEqual(500);
+  expect(valueStyle.nums).toContain('tabular-nums');
+  // Every missing-data reason is small and muted, never cut (it names what is
+  // missing) and at most two lines on desktop instead of the old narrow three.
+  for(const name of ['Балансовая стоимость на акцию, сум','Базовая прибыль на акцию (EPS)','P/E по годовому темпу']) {
+    const reason=row(name).locator('td .muted').first();
+    await expect(reason).toContainText('Отсутствуют или не подтверждены');
+    const full=await reason.textContent();
+    await expect(reason).toHaveAttribute('title',full);
+    const box=await reason.evaluate(el=>{const s=getComputedStyle(el);return {height:el.getBoundingClientRect().height,line:parseFloat(s.lineHeight),
+      size:parseFloat(s.fontSize),clipped:el.scrollHeight>el.clientHeight+1||el.scrollWidth>el.clientWidth+1};});
+    expect(box.size,name).toBeLessThanOrEqual(12);
+    expect(box.clipped,name).toBe(false);
+    expect(box.height,name).toBeLessThanOrEqual(box.line*2.2);
+    expect(await textContrast(reason)).toBeGreaterThanOrEqual(4.5);
+  }
+  await expect(row('Балансовая стоимость на акцию, сум').locator('td .muted').first()).toContainText('число обычных акций на отчётную дату');
+  // The other-filing value is a small grey one-line link, not a blue underlined block.
+  const link=row('Базовая прибыль на акцию (EPS)').getByRole('link',{name:/МСФО · консолидированная · 2025/});
+  await expect(link).toHaveAttribute('href','https://openinfo.uz/reports/brbn-2025.pdf');
+  const linkStyle=await link.evaluate(el=>{const s=getComputedStyle(el),box=el.parentElement.closest('div').getBoundingClientRect();
+    return {size:parseFloat(s.fontSize),color:s.color,decoration:s.textDecorationLine,height:box.height,line:parseFloat(getComputedStyle(el.parentElement.closest('div')).lineHeight)};});
+  const muted=await row('P/E по годовому темпу').locator('td .muted').first().evaluate(el=>getComputedStyle(el).color);
+  expect(linkStyle.size).toBeLessThanOrEqual(12);
+  expect(linkStyle.color).toBe(muted);
+  expect(linkStyle.decoration).toBe('none');
+  expect(linkStyle.height).toBeLessThanOrEqual(linkStyle.line*1.2);
+  // Meanings stay under each label; "!" keeps the same text.
+  await expect(row('P/E по годовому темпу').locator('.terminal-ratio-meaning')).toHaveText('Цена акции к прибыли на акцию, приведённой к году.');
+  await row('P/E по годовому темпу').locator('.term-info-btn').focus();
+  await expect(page.getByRole('tooltip')).toContainText('Цена акции к прибыли на акцию, приведённой к году.');
+  await page.keyboard.press('Escape');
+  await sector.screenshot({path:testInfo.outputPath(`quiet-ratios-${theme}.png`),animations:'disabled'});
+  // Compact rows. A section's first row also carries the section heading, so it is measured separately.
+  const heights=Object.fromEntries(await sector.locator('tbody tr').evaluateAll(rows=>rows.map(r=>[r.querySelector('th .terminal-ratio-label > span').textContent,r.getBoundingClientRect().height])));
+  expect(heights['P/E по годовому темпу']).toBeLessThanOrEqual(56);
+  expect(heights['Рентабельность активов (ROA)']).toBeLessThanOrEqual(56);
+  expect(heights['Базовая прибыль на акцию (EPS)']).toBeLessThanOrEqual(92);
+  expect(heights['Балансовая стоимость на акцию, сум']).toBeLessThanOrEqual(100);
+  // Phones: nothing spills sideways and the reason is still shown.
+  await page.setViewportSize({width:390,height:900});
+  await expect(row('Базовая прибыль на акцию (EPS)').locator('td .muted').first()).toBeVisible();
+  // The larger phone tap target must not cover the meaning under the label.
+  const overlap=await row('P/E по годовому темпу').evaluate(r=>{const b=r.querySelector('.term-info-btn').getBoundingClientRect(),m=r.querySelector('.terminal-ratio-meaning').getBoundingClientRect();return b.bottom-m.top;});
+  expect(overlap).toBeLessThanOrEqual(1);
+  expect(await sector.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  await sector.screenshot({path:testInfo.outputPath(`quiet-ratios-${theme}-390.png`),animations:'disabled'});
+});
+
 const ebitText={
   ru:{missing:'Нужна подтверждённая строка 100 формы 2',note:'Расходится с 240+180 на 92 %: крупные курсовые или разовые статьи',
       other:'Нужны подтверждённые строки 170 и 180 формы 2',fx:'Курсовые и прочие финансовые расходы'},
