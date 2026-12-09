@@ -1,5 +1,10 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { createSession } from "./session.js";
+import { isNativeApp } from "../lib/nativeApp.js";
+
+// The mobile app is served from https://localhost, which is the app itself and
+// not a developer's machine: it never asks for the local demo session.
+const localHostname = () => (isNativeApp() ? "" : window.location.hostname);
 
 /** React adapter; session ordering, persistence and races belong to session.js. */
 export function useSession(language) {
@@ -17,12 +22,12 @@ export function useSession(language) {
   }, [session]);
 
   useEffect(() => {
-    session.startLocalSession(window.location.hostname);
+    session.startLocalSession(localHostname());
   }, [session]);
 
   useEffect(() => {
     if (snapshot.token) session.refreshSession().catch(() => {
-      session.startLocalSession(window.location.hostname);
+      session.startLocalSession(localHostname());
     });
   }, [session, snapshot.token]);
 

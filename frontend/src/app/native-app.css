@@ -15,6 +15,12 @@
   padding-top: env(safe-area-inset-top);
 }
 
+/* The app draws edge to edge: what shows under the status and gesture bars is
+   the root's own background, which must be the theme's, not white. */
+html.is-native-app {
+  background: var(--bg);
+}
+
 .is-native-app body {
   --app-tabbar-h: calc(72px + env(safe-area-inset-bottom));
   padding-bottom: var(--app-tabbar-h);

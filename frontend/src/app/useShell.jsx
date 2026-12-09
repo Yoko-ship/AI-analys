@@ -13,7 +13,7 @@ import { RatingPrompt } from "../features/feedback/index.js";
 import { ToastStack } from "./toasts.jsx";
 import { AccountMenu } from "./AccountMenu.jsx";
 import { localizedPath } from "./routing.jsx";
-import { isNativeApp } from "../lib/nativeApp.js";
+import { isNativeApp, syncSystemBars } from "../lib/nativeApp.js";
 import { AppMoreSheet, AppTabBar, OfflineNotice } from "./AppShell.jsx";
 
 const nativeApp = isNativeApp();
@@ -38,6 +38,7 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
     setActiveView(view);
     window.scrollTo(0, 0);
   };
+  useEffect(() => { syncSystemBars(theme); }, [theme]);
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const drawerLayout = useMediaQuery('(max-width: 1180px)');

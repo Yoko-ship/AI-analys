@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  API_ORIGIN, installServerOrigin, isNativeApp, markInternalTraffic, nativeView, prepareNativeDocument, serverUrl, testGuestCredentials,
+  API_ORIGIN, installServerOrigin, isNativeApp, markInternalTraffic, nativeView, prepareNativeDocument, serverUrl, syncSystemBars, testGuestCredentials,
 } from '../frontend/src/lib/nativeApp.js';
 
 // The Android app (uzstock-mobile) serves this build from https://localhost.
@@ -116,6 +116,19 @@ test('an app test build counts itself as internal traffic; a release build does 
   const site = new Map();
   markInternalTraffic({ localStorage: { setItem: (k, v) => site.set(k, v) } }, { VITE_APP_INTERNAL_TRAFFIC: '1' });
   assert.equal(site.size, 0);
+});
+
+// The page draws under Android's status and navigation bars; their icons must
+// stay readable on the theme's background (Capacitor SystemBars: DARK = light
+// icons for a dark background).
+test('system bar icons follow the site theme', () => {
+  const calls = [];
+  const win = { ...nativeWindow(), Capacitor: { isNativePlatform: () => true, Plugins: { SystemBars: { setStyle: (o) => { calls.push(o); return Promise.resolve(); } } } } };
+  syncSystemBars('dark', win);
+  syncSystemBars('light', win);
+  assert.deepEqual(calls, [{ style: 'DARK' }, { style: 'LIGHT' }]);
+  syncSystemBars('dark', { Capacitor: { isNativePlatform: () => true, Plugins: {} } });
+  syncSystemBars('dark', {});
 });
 
 test('the app has no landing page: it opens on the board', () => {

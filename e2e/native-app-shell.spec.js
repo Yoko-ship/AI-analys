@@ -48,8 +48,11 @@ test('the website keeps its own header and gets no app tab bar', async ({ page }
 });
 
 test('the app opens on the login screen when nobody is signed in', async ({ page }) => {
-  const { errors } = await openApp(page, { signedIn: false });
+  const { errors, serverCalls } = await openApp(page, { signedIn: false });
   await expect(page.locator('input[type="password"]').first()).toBeVisible();
+  // The app's own origin is https://localhost, which is not a developer's
+  // machine: it must not ask production for the local demo session.
+  expect(serverCalls.filter((call) => call.endsWith('/api/auth/local-session'))).toEqual([]);
   // The login screen is the app's first screen (DESIGN.md screen 9); the web's
   // «why sign in» dialog for visitors who clicked the board does not cover it.
   await expect(page.locator('dialog.guest-welcome[open]')).toHaveCount(0);
@@ -69,6 +72,10 @@ test('a signed-in app opens on the board, talks to uzstock.uz and navigates by t
   await expect(tabs.getByRole('button')).toHaveText(['Рынок', 'Избранное', 'Новости', 'Ещё']);
   await expect(tabs.getByRole('button', { name: 'Рынок' })).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('.topbar-burger')).toBeHidden();
+  // The areas under Android's status and gesture bars show the page's own
+  // background, not the browser's white canvas.
+  const [htmlBg, bodyBg] = await page.evaluate(() => [document.documentElement, document.body].map((el) => getComputedStyle(el).backgroundColor));
+  expect(htmlBg).toBe(bodyBg);
   const bar = await tabs.boundingBox();
   expect(bar.y + bar.height).toBeLessThanOrEqual(800);
   expect(bar.y).toBeGreaterThan(700);

@@ -83,6 +83,16 @@ export function markInternalTraffic(win = globalThis, env = import.meta.env || {
   try { win.localStorage.setItem('uz_track_internal', '1'); } catch { /* storage blocked */ }
 }
 
+/**
+ * Keeps Android's status and navigation bar icons readable on the theme's
+ * background. Capacitor's SystemBars plugin: DARK = light icons for a dark page.
+ */
+export function syncSystemBars(theme, win = globalThis) {
+  if (!isNativeApp(win)) return;
+  const bars = win.Capacitor?.Plugins?.SystemBars;
+  bars?.setStyle?.({ style: theme === 'dark' ? 'DARK' : 'LIGHT' })?.catch?.(() => {});
+}
+
 /** For <img src>: a server path gets the server origin inside the app. */
 export function serverUrl(path, win = globalThis) {
   if (!path || !isNativeApp(win)) return path;
