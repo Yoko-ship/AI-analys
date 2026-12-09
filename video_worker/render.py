@@ -113,9 +113,13 @@ def mix_soundtrack(narration, music, output):
         raise FileNotFoundError('The configured soundtrack is missing')
     seconds = duration(narration)
     # Mix after scene joins so music keeps playing through cuts and speech pauses.
+    # The looped bed gets timestamps from its sample count before the trim and
+    # fades: a soundtrack whose own timestamps jump, or an ffmpeg build whose
+    # filters shift them, would otherwise end the music early or fade it at the
+    # wrong moment and leave the end of the video silent.
     filters = (
         '[0:a]asplit=2[voice][detector];'
-        '[1:a]loudnorm=I=-25:TP=-3:LRA=11,aresample=48000,'
+        '[1:a]loudnorm=I=-25:TP=-3:LRA=11,aresample=48000,asetpts=N/SR/TB,'
         f'atrim=duration={seconds},afade=t=in:d=0.3,afade=t=out:st={max(0, seconds - 1)}:d=1[bed];'
         '[bed][detector]sidechaincompress=threshold=0.02:ratio=6:attack=25:release=500[ducked];'
         '[voice][ducked]amix=inputs=2:duration=first:normalize=0,'

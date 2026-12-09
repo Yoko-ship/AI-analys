@@ -115,6 +115,33 @@ def test_soundtrack_continues_through_pauses_ducks_under_speech_and_preserves_vi
     assert not (tmp_path / 'invalid.mp4').exists()
 
 
+@pytest.mark.skipif(not shutil.which('ffmpeg') or not shutil.which('ffprobe'), reason='Requires local media tools')
+def test_soundtrack_plays_to_the_final_fade_when_its_timestamps_jump(tmp_path):
+    # The bed's trim and fade follow the samples played, not source timestamps.
+    # A soundtrack whose timestamps jump (joined files) or a filter that shifts
+    # them must not leave the end of the video silent.
+    import numpy as np
+    from video_worker.render import command, mix_soundtrack
+
+    source, music, output = tmp_path / 'narration.mp4', tmp_path / 'music.mka', tmp_path / 'mixed.mp4'
+    command(['ffmpeg', '-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=size=160x284:rate=30:duration=9',
+             '-f', 'lavfi', '-i', r'aevalsrc=0.18*sin(2*PI*220*t)*between(t\,1\,3):s=48000:d=9',
+             '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-ac', '2', str(source)])
+    command(['ffmpeg', '-y', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=880:duration=2:sample_rate=48000',
+             '-af', r'asetpts=PTS+if(gte(T\,1)\,3/TB\,0)', '-c:a', 'pcm_s16le', str(music)])
+    mix_soundtrack(source, music, output)
+    mixed = np.frombuffer(command(['ffmpeg', '-v', 'error', '-i', str(output), '-vn', '-ac', '1',
+                                   '-ar', '48000', '-f', 'f32le', 'pipe:1']).stdout, dtype='<f4')
+
+    def rms(start, end):
+        return float(np.sqrt(np.mean(mixed[int(start * 48000):int(end * 48000)] ** 2)))
+
+    for second in (4, 5, 6, 7):
+        assert rms(second, second + .5) > .005, f'The music must keep playing at {second}s'
+    assert rms(8.4, 8.5) > .005, 'The music must still be audible as the final fade begins'
+    assert rms(8.95, 9) < rms(8.4, 8.5) * .3
+
+
 def test_saved_voice_profile_is_selected_by_config_and_verified_before_loading(tmp_path):
     from video_worker.voice_profile import read_profile
     import hashlib
