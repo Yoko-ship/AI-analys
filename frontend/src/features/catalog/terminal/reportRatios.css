@@ -33,12 +33,15 @@
 }
 .catalog-terminal-ui .terminal-report-ratios .terminal-table { margin-bottom:0; }
 .catalog-terminal-ui .terminal-report-ratios .terminal-table :is(th,td) {
-  height:56px;
+  height:48px;
   box-sizing:border-box;
-  padding:12px;
+  padding:10px 12px;
   border-top:0;
+  border-bottom-color:color-mix(in srgb,var(--border) 60%,transparent);
   vertical-align:middle;
 }
+.catalog-terminal-ui .terminal-report-ratios .terminal-table tbody th { vertical-align:top; }
+.catalog-terminal-ui .terminal-report-ratios .terminal-table thead { background:transparent; }
 .catalog-terminal-ui .terminal-report-ratios .terminal-table thead th {
   height:40px;
   padding-top:8px;
@@ -59,7 +62,7 @@
   margin:0;
 }
 .catalog-terminal-ui .terminal-report-ratios .terminal-table td {
-  font-size:18px;
+  font-size:16px;
   font-weight:600;
   font-variant-numeric:tabular-nums;
 }
@@ -71,7 +74,42 @@
   font-weight:400;
   line-height:1.5;
 }
-.catalog-terminal-ui .terminal-report-ratios tbody tr:hover { background:var(--surface-2); }
+/* Sections blend into the panel: a small muted heading above the first row
+   of each group, hairline rows, plain explanations under each label.
+   One table, one header and one CSV; no cards, bars or tinted rows. */
+.catalog-terminal-ui .terminal-report-ratios .terminal-table .terminal-ratio-section :is(th,td) { vertical-align:baseline; }
+.catalog-terminal-ui .terminal-report-ratios .terminal-ratio-section > tr:first-child > th { position:relative; padding-top:34px; }
+.catalog-terminal-ui .terminal-report-ratios .terminal-ratio-section + .terminal-ratio-section > tr:first-child > th { padding-top:42px; }
+.catalog-terminal-ui .terminal-report-ratios .terminal-ratio-section-head {
+  position:absolute;
+  left:12px;
+  right:12px;
+  top:12px;
+  overflow:hidden;
+  color:var(--text-secondary);
+  font:600 11px/16px Inter,system-ui,sans-serif;
+  letter-spacing:.1em;
+  text-overflow:ellipsis;
+  text-transform:uppercase;
+  white-space:nowrap;
+}
+.catalog-terminal-ui .terminal-report-ratios .terminal-ratio-section + .terminal-ratio-section > tr:first-child > th .terminal-ratio-section-head { top:20px; }
+.catalog-terminal-ui .terminal-report-ratios .terminal-ratio-section-head span {
+  margin-left:10px;
+  font-size:12px;
+  font-weight:400;
+  letter-spacing:0;
+  text-transform:none;
+}
+.catalog-terminal-ui .terminal-report-ratios .terminal-ratio-meaning {
+  max-width:60ch;
+  margin-top:2px;
+  color:var(--text-secondary);
+  font-size:12px;
+  font-weight:400;
+  line-height:1.45;
+  white-space:normal;
+}
 .terminal-report-ratios-sources { display:flex; flex-wrap:wrap; gap:8px 16px; }
 .catalog-terminal-ui .terminal-report-ratios .terminal-report-ratios-sources { margin-top:16px; font-size:12px; }
 .catalog-terminal-ui .terminal-report-ratios-sources a { color:var(--accent); text-underline-offset:3px; }
@@ -80,5 +118,13 @@
   .catalog-terminal-ui .terminal-report-ratios > .terminal-table-wrap > .terminal-csv { top:16px; right:16px; }
   .catalog-terminal-ui .terminal-report-ratios .terminal-table th:first-child { width:62%; }
   .catalog-terminal-ui .terminal-report-ratios .terminal-table :is(th,td) { padding-left:4px; padding-right:4px; }
+  .catalog-terminal-ui .terminal-report-ratios .terminal-ratio-section-head { left:4px; right:4px; }
   .catalog-terminal-ui .terminal-report-ratios .term-info-btn { width:32px; height:44px; min-height:44px; }
+  /* On phones the full explanation stays one tap away in "!". */
+  .catalog-terminal-ui .terminal-report-ratios .terminal-ratio-meaning {
+    display:-webkit-box;
+    -webkit-box-orient:vertical;
+    -webkit-line-clamp:2;
+    overflow:hidden;
+  }
 }

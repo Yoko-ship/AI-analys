@@ -1,4 +1,4 @@
-import {ratioGroups} from '../../../lib/ratioGroups.js';
+import {reportRatioSections} from '../../../lib/reportRatioSections.js';
 import { MonitorControls, IssuerTiles } from './IssuerMonitor.jsx';
 import { FilingScreener } from './FilingScreener.jsx';
 import { BankComparison, BankSectorBenchmarks } from './BankComparison.jsx';
@@ -328,8 +328,9 @@ function SectorMetrics({ticker,form,scope,lang,summary}) {
   const [filingScope,setScope] = React.useState(initial.get('filingScope')==='consolidated'?'consolidated':scope);
   const [period,setPeriod] = React.useState(/^\d{4}(Q[1-4])?$/.test(initial.get('filing')||'')?initial.get('filing'):'');
   const {data,error}=useScreenData(`/api/v1/issuers/${encodeURIComponent(ticker)}/ai-report?standard=${form==='MSFO'?'ifrs':'nsbu'}&scope=${filingScope}&lang=${lang}${period?'&period='+period:''}`,{ticker,form,func:summary?'SUM':'RAT'});
-  const table=rows=><div className="terminal-table-wrap"><table className="terminal-table"><thead><tr><th scope="col">{words(lang,'Показатель','Ko‘rsatkich','Metric')}</th><th scope="col">{data?.period||'—'}</th></tr></thead><tbody>{rows.map(r=>displayReportRatio(r,lang)).map((r,i)=><tr key={r.metric_code||i}>
-    <th scope="row"><span className="terminal-ratio-label"><span>{r[`name_${lang}`]||r.name_ru||finLabel(r.metric_code,lang)}</span><RatioInfo metric={r.metric_code} label={r[`name_${lang}`]||r.name_ru||finLabel(r.metric_code,lang)} lang={lang} meaning={r[`meaning_${lang}`]||r.meaning_ru} formula={[r.formula, ...((r.method_id||'').startsWith('report-investor') ? (r.components||[]).filter(c=>c.value!=null).map(c=>[c.source_code||c.source_line_id||c.metric_id,c.value].filter(Boolean).join(' = ')) : [])].filter(Boolean).join('\n')}/></span></th>
+  const table=groups=><div className="terminal-table-wrap"><table className="terminal-table"><thead><tr><th scope="col">{words(lang,'Показатель','Ko‘rsatkich','Metric')}</th><th scope="col">{data?.period||'—'}</th></tr></thead>{groups.map(group=><tbody key={group.id} className={group.label?'terminal-ratio-section':undefined} aria-label={group.label?words(lang,...group.label):undefined}>{group.rows.map(r=>displayReportRatio(r,lang)).map((r,i)=><tr key={r.metric_code||i}>
+    <th scope="row" data-export-value={r[`name_${lang}`]||r.name_ru||finLabel(r.metric_code,lang)}>{group.label&&i===0&&<div className="terminal-ratio-section-head" aria-hidden="true">{words(lang,...group.label)}{group.hint&&<span>{words(lang,...group.hint)}</span>}</div>}<span className="terminal-ratio-label"><span>{r[`name_${lang}`]||r.name_ru||finLabel(r.metric_code,lang)}</span><RatioInfo metric={r.metric_code} label={r[`name_${lang}`]||r.name_ru||finLabel(r.metric_code,lang)} lang={lang} meaning={r[`meaning_${lang}`]||r.meaning_ru} formula={[r.formula, ...((r.method_id||'').startsWith('report-investor') ? (r.components||[]).filter(c=>c.value!=null).map(c=>[c.source_code||c.source_line_id||c.metric_id,c.value].filter(Boolean).join(' = ')) : [])].filter(Boolean).join('\n')}/></span>
+      {(r[`meaning_${lang}`]||r.meaning_ru)&&<div className="terminal-ratio-meaning">{r[`meaning_${lang}`]||r.meaning_ru}</div>}</th>
     <td data-export-value={['eps_basic','eps_closing_estimate','book_value_per_share','price_to_book','ebit','fx_and_other_finance_cost'].includes(r.metric_code) ? r.datedExport ?? r.raw_result ?? (r.value==null?reportRatioReason(r,lang):String(r.value)) : undefined} className={(r.value??r.raw_result)==null?'is-missing':undefined}>{fmt(r.value??r.raw_result,lang)}{(r.value??r.raw_result)!=null ? reportRatioUnit(r.unit,lang) : <div className="muted">{reportRatioReason(r,lang)}</div>}
       {reportRatioNote(r,lang) && <div className="muted">{reportRatioNote(r,lang)}</div>}
       {r.asOfLabel && <div className="muted">{r.asOfLabel}</div>}
@@ -338,7 +339,7 @@ function SectorMetrics({ticker,form,scope,lang,summary}) {
       {safeHref(r.share_disclosure_url)&&<div><a href={safeHref(r.share_disclosure_url)} target="_blank" rel="noreferrer">
         {words(lang,'Раскрытие об акциях','Aksiyalar haqidagi ma’lumot','Share disclosure')}
       </a></div>}</td>
-  </tr>)}</tbody></table></div>;
+  </tr>)}</tbody>)}</table></div>;
   return <section data-terminal-ticker={ticker} data-terminal-function={summary?'SUM':'RAT'} data-terminal-standard={form} data-terminal-scope={filingScope} className={`terminal-sector-metrics${summary?'':' terminal-report-ratios'}`}><State data={data} error={error} lang={lang}>
     <header className="terminal-report-ratios-head">
       {!summary&&<h3>{words(lang,'Коэффициенты отчёта','Hisobot koeffitsiyentlari','Filing ratios')}</h3>}
@@ -351,11 +352,8 @@ function SectorMetrics({ticker,form,scope,lang,summary}) {
       </select></div>}
     </header>
     {summary?<><p>{data?.headline}</p><p>{data?.verdict_line}</p>{data?.risks?.length>0&&<ul>{data.risks.map((r,i)=><li key={i}>{r.text||r.message||r.code}</li>)}</ul>}</>:<>
-      {ratioGroups(visibleReportRatios(data?.ratios),data?.issuer?.organization_type==='bank').map(group=><section key={group.id} aria-label={words(lang,...group.label)}>
-        {group.id==='bank'&&<h3>{words(lang,...group.label)}</h3>}
-        {table(group.rows)}
-      </section>)}
-      {data?.additional_ratios?.length>0&&<details className="verified-block"><summary>{words(lang,'Дополнительные показатели','Qo‘shimcha ko‘rsatkichlar','Additional indicators')}</summary>{table(data.additional_ratios)}</details>}
+      {table(reportRatioSections(visibleReportRatios(data?.ratios),data?.issuer?.organization_type))}
+      {data?.additional_ratios?.length>0&&<details className="verified-block"><summary>{words(lang,'Дополнительные показатели','Qo‘shimcha ko‘rsatkichlar','Additional indicators')}</summary>{table([{id:'additional',rows:data.additional_ratios}])}</details>}
     </>}
     {data?.status&& !['available','stale'].includes(data.status)&&<p className="terminal-warning">{data.availability?.reason_text||words(lang,'Отчёт не прошёл проверку данных. Показатели недоступны.','Hisobot tekshiruvdan o‘tmadi.','The filing did not pass data checks. Metrics unavailable.')}</p>}
     {data?.sources?.length>0&&<footer className="terminal-report-ratios-sources">{data.sources.map((source,i)=>source.url&&<a key={i} href={safeHref(source.url)} target="_blank" rel="noreferrer">{words(lang,'Источник отчёта','Hisobot manbasi','Filing source')} ↗ </a>)}</footer>}

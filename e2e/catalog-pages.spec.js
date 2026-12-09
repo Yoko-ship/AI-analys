@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-import {readFileSync} from 'node:fs';
+import {readDownload} from './helpers/download.js';
 import {catalogPages,setupCatalogPages,openCatalogPage} from './helpers/catalog-pages.js';
 
 // This sweep covers presentation and page boundaries. Feature specs retain
@@ -47,10 +47,9 @@ test('nested catalog admin tables have one export with the selected scope after 
  await screen.getByRole('combobox',{name:'Стандарт',exact:true}).selectOption('MSFO');
  await expect(screen.locator('.terminal-csv')).toHaveCount(1);
  const pending=page.waitForEvent('download');await screen.getByRole('button',{name:'CSV',exact:true}).click();
- const csv=readFile(await (await pending).path());expect(csv).toContain('Standard,MSFO');
+ const csv=await readDownload(pending);expect(csv).toContain('Standard,MSFO');
  await screen.locator('.terminal-admin-tabs').getByRole('button',{name:'Сводка',exact:true}).click();
  await expect(screen.locator('.terminal-csv')).toHaveCount(1);
  await screen.locator('.terminal-admin-tabs').getByRole('button',{name:'Покрытие',exact:true}).click();
  await expect(screen.locator('.terminal-csv')).toHaveCount(1);
 });
-const readFile=path=>readFileSync(path,'utf8');

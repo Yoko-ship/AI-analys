@@ -68,14 +68,20 @@ test('every company ratio uses ! and opens its description above with keyboard a
   await expect(tip).toHaveCount(0);
 });
 
-test('catalog ratio meanings move into ! while missing-data reasons remain visible',async({page})=>{
+test('filing ratio meanings sit quietly under labels while ! and missing-data reasons stay',async({page})=>{
   await setup(page);
   await page.goto('/catalog?t=HMKB&f=RAT');
   const sector=page.locator('.terminal-sector-metrics');
-  await expect(sector.getByRole('region',{name:'Banking ratios',exact:true})).toContainText('NIM');
-  await expect(sector.getByRole('region',{name:'Banking ratios',exact:true})).toContainText('Cost of risk');
+  const profit=sector.getByRole('rowgroup',{name:'Profitability',exact:true}), credit=sector.getByRole('rowgroup',{name:'Credit quality',exact:true});
+  // Sections live inside the one ratios table, so there is still a single header and CSV.
+  await expect(sector.getByRole('table')).toHaveCount(1);
+  await expect(sector.getByRole('button',{name:'CSV',exact:true})).toHaveCount(1);
+  await expect(profit).toContainText('NIM');
+  await expect(profit).toContainText('how much the bank earns');
+  await expect(credit).toContainText('Cost of risk');
   await expect(sector.locator('.term-info-btn')).toHaveText(['!','!']);
-  await expect(sector).not.toContainText('Net interest income relative');
+  // The owner asked for plain explanations without opening ! and without card chrome.
+  await expect(profit.getByRole('row').filter({hasText:'NIM'}).locator('.terminal-ratio-meaning')).toHaveText('Net interest income relative to average earning assets.');
   await expect(sector).toContainText('Components are incomplete or invalid');
   await sector.locator('.term-info-btn').first().click();
   await expect(page.getByRole('tooltip')).toContainText('Net interest income relative to average earning assets.');
@@ -83,6 +89,7 @@ test('catalog ratio meanings move into ! while missing-data reasons remain visib
   const [download]=await Promise.all([page.waitForEvent('download'),sector.getByRole('button',{name:'CSV',exact:true}).click()]);
   const csv=await readDownload(download);
   expect(csv).toContain('NIM');
+  expect(csv).not.toContain('Net interest income relative');
   expect(csv).not.toContain('!');
   await page.goto('/catalog?t=HMKB&f=SUM');
   const terminal=page.getByTestId('financial-columns');
@@ -101,6 +108,20 @@ for(const lang of ['ru','uz','en'])for(const theme of ['light','dark'])test(`ban
   await page.goto('/catalog?t=HMKB&f=RAT');
   const sector=page.locator('.terminal-sector-metrics');
   await expect(sector.locator('tbody tr')).toHaveCount(10);
+  const sectionNames={ru:['Прибыльность','Качество кредитов','Запас прочности'],uz:['Rentabellik','Kreditlar sifati','Mustahkamlik zaxirasi'],en:['Profitability','Credit quality','Resilience']}[lang];
+  for(const name of sectionNames)await expect(sector.getByRole('rowgroup',{name,exact:true})).toBeVisible();
+  await expect(sector.locator('.terminal-ratio-section-head')).toHaveText(sectionNames.map(name=>new RegExp(`^${name}`,'i')));
+  const costName=report.ratios.find(r=>r.metric_code==='cost_of_risk')[`name_${lang}`];
+  const costRow=sector.getByRole('row').filter({has:page.getByText(costName,{exact:true})});
+  const meaning=sector.locator('.terminal-ratio-meaning').first();
+  await expect(meaning).toHaveText(report.ratios[0][`meaning_${lang}`]);
+  expect(await textContrast(meaning)).toBeGreaterThanOrEqual(4.5);
+  // Quiet styling: no cards, bars or tinted hover rows inside the panel.
+  await expect(sector.locator('.c, .bar, .chip, progress, meter')).toHaveCount(0);
+  const firstRow=sector.locator('tbody tr').first();
+  await firstRow.hover();
+  expect(await firstRow.evaluate(el=>getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
+  expect(await sector.locator('.terminal-ratio-section-head').first().evaluate(el=>{const s=getComputedStyle(el);return [parseFloat(s.borderTopWidth)||0,s.backgroundColor,parseFloat(s.fontSize)];})).toEqual([0,'rgba(0, 0, 0, 0)',11]);
   await sector.screenshot({path:testInfo.outputPath('bank-ratios-desktop.png'),animations:'disabled',style:'.topbar {visibility:hidden}'});
   // A shared space-between rule used to put help halfway across the screen.
   const helpGap=await sector.locator('.terminal-ratio-label').first().evaluate(el=>{
@@ -110,21 +131,24 @@ for(const lang of ['ru','uz','en'])for(const theme of ['light','dark'])test(`ban
   expect(helpGap).toBeLessThanOrEqual(12);
   await expect(sector.locator('.terminal-report-ratios-head h3')).toBeVisible();
   await expect(sector.locator('thead').first()).toContainText(report.period);
-  expect(await sector.locator('tbody td').first().evaluate(el=>parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(18);
+  const valueSize=await sector.locator('tbody td').first().evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
+  expect(valueSize).toBeGreaterThanOrEqual(14);
+  expect(valueSize).toBeLessThanOrEqual(17);
   expect(await textContrast(sector.locator('tbody td').first())).toBeGreaterThanOrEqual(4.5);
   expect(await textContrast(sector.locator('tbody td .muted').first())).toBeGreaterThanOrEqual(4.5);
   await sector.locator('.term-info-btn').first().focus();
   await expect(page.getByRole('tooltip')).toContainText(report.ratios[0][`meaning_${lang}`]);
   await page.keyboard.press('Escape');
-  const [download]=await Promise.all([page.waitForEvent('download'),sector.getByRole('button',{name:'CSV',exact:true}).first().click()]);
+  const [download]=await Promise.all([page.waitForEvent('download'),sector.getByRole('button',{name:'CSV',exact:true}).click()]);
   const csv=await readDownload(download);
   expect(csv).toContain(report.period);
   expect(csv).toContain(report.ratios[0][`name_${lang}`]);
+  expect(csv).not.toContain(report.ratios[0][`meaning_${lang}`]);
   expect(csv).not.toContain('!');
   await expect(sector.getByRole('link')).toHaveAttribute('href',report.sources[0].url);
   for(const width of [360,390,768]) {
     await page.setViewportSize({width,height:1000});
-    await expect(sector.locator('tbody tr').last().locator('td .muted')).toBeVisible();
+    await expect(costRow.locator('td .muted')).toBeVisible();
     const layout=await sector.locator('tbody tr').evaluateAll(rows=>rows.map(row=>({
       height:row.getBoundingClientRect().height,
       cellsFit:[...row.cells].every(cell=>cell.scrollWidth<=cell.clientWidth+1),
@@ -170,7 +194,7 @@ test.describe('touch explanations',()=>{
     await setup(page,'ru');
     await page.route('**/api/v1/issuers/*/ai-report**',route=>route.fulfill({json:bankReports['bank-valid-ru']}));
     await page.goto('/catalog?t=HMKB&f=RAT');
-    const row=page.locator('.terminal-sector-metrics tbody tr').last();
+    const row=page.locator('.terminal-sector-metrics tbody tr').filter({hasText:'Стоимость риска'});
     const marker=row.locator('.term-info-btn');
     await marker.tap();
     await expect(page.getByRole('tooltip')).toContainText('Стоимость риска');
