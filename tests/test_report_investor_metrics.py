@@ -260,6 +260,58 @@ def test_ipky_q3_values_ordinary_shares_after_cancellation(report, monkeypatch, 
             c.get('metric_id') for c in parts}
 
 
+@pytest.mark.parametrize('ordinary_capital,preferred_capital,expected', [
+    (5688010260, 1073250, True), (4977010260, 1073250, False), (5688010260, 1000000, False),
+])
+def test_brbn_q3_book_value_uses_balance_share_count_with_charter_note(report, monkeypatch, ordinary_capital, preferred_capital, expected):
+    # The 30.09.2026 balance, the 03.09.2026 vote and the exchange registry give
+    # 47,698,199,248 ordinary shares; a charter registered 14.08.2026 says
+    # 41,744,320,841. The reviewed count is used and the conflict is shown.
+    end = '2026-09-30'
+    report.update(period='2026Q3', financial_as_of=end, scope='separate', standard='nsbu')
+    report['issuer'].update(id='23', ticker='BRBN', organization_type='bank')
+    report['verified_facts'] = [
+        dict(metric_code=key, value=value, period='2026Q3', unit_normalized='thousand UZS',
+             verification_status='verified')
+        for key, value in [('total_assets', 40981055277), ('total_equity', 5541146264), ('net_income', 259579809)]
+    ]
+    report['instrument'] = dict(instrument_type='ordinary_share', isin='UZ7018790004', last_price=84.06,
+                                market_as_of='2026-12-07', freshness={'status': 'fresh'})
+    rows = source_rows(report, share_capital=5689083510, ordinary_share_capital=ordinary_capital,
+                       preferred_share_capital=preferred_capital)
+    inject(monkeypatch, [{**row, 'period_start': end, 'period_end': end} for row in rows])
+    result = metrics(report)
+    book = (5541146264 * 1000 - 9000000 * 119.25) / 47698199248
+    bvps = result['book_value_per_share']
+    assert bvps['value'] == (pytest.approx(book) if expected else None)
+    assert result['price_to_book']['value'] == (pytest.approx(84.06 / book) if expected else None)
+    assert result['eps_basic']['value'] is None
+    assert result.get('pe_annualized', {}).get('value') is None
+    if expected:
+        assert round(bvps['value'], 2) == 116.15
+        assert {'preferred_equity_claim', 'ordinary_share_capital', 'preferred_share_capital'} <= {
+            c.get('metric_id') for c in bvps['components']}
+        for row in (bvps, result['price_to_book']):
+            assert '41 744 320 841' in row['note_ru'] and '41 744 320 841' in row['note_en'] and row['note_uz']
+    else:
+        assert 'note_ru' not in bvps
+
+
+def test_share_disclosure_count_caveat_needs_all_languages_and_evidence():
+    from financial_columns import share_disclosures
+    base = {'issuer_id': '1', 'ticker': 'TEST', 'period_start': '2026-09-30', 'period_end': '2026-09-30',
+            'scope': 'separate', 'source_url': 'https://openinfo.uz/x', 'source_standard': 'NSBU', 'unit': 'shares',
+            'ordinary_shares': '100', 'source_lines': {'ordinary_shares': 'count', 'count_caveat': 'conflict'}}
+    ok = share_disclosures._validate({**base, 'count_caveat': {'ru': 'а', 'uz': 'b', 'en': 'c'}})
+    assert ok['count_caveat'] == {'ru': 'а', 'uz': 'b', 'en': 'c'}
+    for bad in ({'ru': 'а', 'uz': 'b'}, {'ru': 'а', 'uz': 'b', 'en': ' '}, 'text'):
+        with pytest.raises(ValueError):
+            share_disclosures._validate({**base, 'count_caveat': bad})
+    with pytest.raises(ValueError):
+        share_disclosures._validate({**base, 'count_caveat': {'ru': 'а', 'uz': 'b', 'en': 'c'},
+                                     'source_lines': {'ordinary_shares': 'count'}})
+
+
 @pytest.mark.parametrize('profit,treasury,conflicting_claim,has_book,has_eps', [
     (21848903.1, 0, None, True, True),
     (21848903.1, 1, None, False, False),

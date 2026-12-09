@@ -22,7 +22,8 @@ from catalogue.storage import get_catalog_conn
 FIELDS = {'issuer_id', 'ticker', 'period_start', 'period_end', 'scope', 'source_url',
           'source_standard', 'ordinary_shares', 'weighted_average_shares',
           'ordinary_only', 'ordinary_only_at_end', 'source_lines', 'unit', 'isin', 'share_intervals', 'capital_changes',
-          'closing_share_capital_thousand', 'preferred_liquidation', 'class_capital_thousand', 'preferred_profit_allocation'}
+          'closing_share_capital_thousand', 'preferred_liquidation', 'class_capital_thousand', 'preferred_profit_allocation',
+          'count_caveat'}
 REVIEWED = Path(__file__).resolve().parents[1] / 'config' / 'reviewed_share_disclosures.json'
 KEY_COLUMNS = 'issuer_id,ticker,period_end,scope'
 
@@ -145,6 +146,14 @@ def _validate(value):
         _, allocation = _class_amounts(data, 'preferred_profit_allocation', ('net_profit_thousand', 'preferred_thousand'))
         if allocation < 0:
             raise ValueError('Invalid preferred profit allocation')
+    if 'count_caveat' in data:
+        # A reviewed note shown beside per-share values when the issuer's own
+        # documents disagree on the share count. It never changes a number.
+        caveat = data['count_caveat']
+        if (not isinstance(caveat, dict) or set(caveat) != {'ru', 'uz', 'en'}
+                or not all(isinstance(v, str) and v.strip() for v in caveat.values())
+                or not isinstance(lines.get('count_caveat'), str) or not lines['count_caveat'].strip()):
+            raise ValueError('A share-count caveat needs ru, uz and en text and source evidence')
     return data
 
 

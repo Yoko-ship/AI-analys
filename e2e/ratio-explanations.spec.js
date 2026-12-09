@@ -337,6 +337,27 @@ for(const theme of ['light','dark'])test(`filing ratios blend into the page with
   await sector.screenshot({path:testInfo.outputPath(`quiet-ratios-${theme}-390.png`),animations:'disabled'});
 });
 
+test('book value shows the reviewed share-count note when the issuer documents disagree',async({page})=>{
+  await setup(page,'ru');
+  const note='Число обычных акций 47 698 199 248 — по балансу на 30.09.2026, голосованию 03.09.2026 и реестру биржи; устав, зарегистрированный 14.08.2026, указывает 41 744 320 841.';
+  await page.route('**/api/v1/issuers/*/ai-report**',route=>route.fulfill({json:{
+    status:'available',period:'2026Q3',scope:'separate',issuer:{organization_type:'bank'},ratios:[
+      {metric_code:'book_value_per_share',name_ru:'Балансовая стоимость на акцию, сум',value:116.15,unit:'UZS_per_share',
+        note_ru:note,note_uz:'uz',note_en:'en',share_disclosure_url:'https://new-api.openinfo.uz/api/v2/reports/bank/quarter/1331/'},
+      {metric_code:'eps_basic',name_ru:'Базовая прибыль на акцию (EPS)',value:null,unit:'UZS_per_share',reason_code:'INPUTS_MISSING',
+        missing_inputs:['profit_ordinary','weighted_average_shares']},
+    ]}}));
+  await page.goto('/catalog?t=HMKB&f=RAT');
+  const sector=page.locator('.terminal-report-ratios');
+  const book=sector.getByRole('row').filter({has:page.getByText('Балансовая стоимость на акцию, сум',{exact:true})});
+  await expect(book.locator('td')).toContainText('116,15 UZS/акция');
+  await expect(book.locator('td .muted').filter({hasText:'41 744 320 841'})).toHaveText(note);
+  expect(await textContrast(book.locator('td .muted').first())).toBeGreaterThanOrEqual(4.5);
+  const eps=sector.getByRole('row').filter({has:page.getByText('Базовая прибыль на акцию (EPS)',{exact:true})});
+  await expect(eps.locator('td')).toContainText('Отсутствуют или не подтверждены');
+  await expect(eps.locator('td')).not.toContainText('41 744 320 841');
+});
+
 const ebitText={
   ru:{missing:'Нужна подтверждённая строка 100 формы 2',note:'Расходится с 240+180 на 92 %: крупные курсовые или разовые статьи',
       other:'Нужны подтверждённые строки 170 и 180 формы 2',fx:'Курсовые и прочие финансовые расходы'},

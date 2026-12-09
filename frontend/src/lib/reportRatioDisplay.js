@@ -86,7 +86,11 @@ export function reportRatioReason(item,lang){
 // EBIT is Form 2 line 100. Pretax plus interest (240+180) only checks it; a
 // large gap means FX or one-off items sit between operating profit and pretax.
 export function reportRatioNote(item,lang){
-  if(item?.value==null||!(item.flags||[]).includes('EBIT_CONTROL_DIVERGENCE')||item.control_deviation==null)return '';
+  if(item?.value==null)return '';
+  // A reviewed note, e.g. when the issuer's own documents disagree on the share count.
+  const reviewed=pick(lang,item.note_ru,item.note_uz,item.note_en)||item.note_ru;
+  if(reviewed&&!(item.flags||[]).includes('EBIT_CONTROL_DIVERGENCE'))return reviewed;
+  if(!(item.flags||[]).includes('EBIT_CONTROL_DIVERGENCE')||item.control_deviation==null)return '';
   const pct=num(item.control_deviation*100,lang,0);
   return pick(lang,
     `Расходится с 240+180 на ${pct} %: крупные курсовые или разовые статьи`,

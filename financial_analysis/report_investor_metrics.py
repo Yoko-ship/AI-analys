@@ -511,8 +511,11 @@ def calculate(report, rows, share_basis=None):
     bvps = ratio(common['value'] * 1000 if common['value'] is not None else None, shares['value'])
     instrument = report.get('instrument') or {}
     ordinary_issue = instrument.get('instrument_type') in (None, 'ordinary_share')
+    caveat = basis.get('count_caveat') if basis_ok and shares['value'] is not None else None
+    caveat_note = lambda value: ({f'note_{lang}': caveat[lang] for lang in ('ru', 'uz', 'en')}
+                                 if caveat and value is not None else {})
     emit('book_value_per_share', bvps if ordinary_issue else None, 'common_equity × 1000 / ordinary_shares',
-         [common, shares], 'UZS_per_share', missing_inputs=(
+         [common, shares], 'UZS_per_share', **caveat_note(bvps if ordinary_issue else None), missing_inputs=(
              (['common_equity'] if common['value'] is None else []) +
              (['ordinary_shares'] if shares['value'] is None or shares['value'] <= 0 else [])), share_disclosure_url=next(
              (c['source_url'] for c in shares['components'] if c.get('source_url')), None))
@@ -542,10 +545,12 @@ def calculate(report, rows, share_basis=None):
               and (not basis_ok or not basis.get('isin') or basis['isin'] == instrument.get('isin'))
               and price is not None and price > 0)
     negative_book = market_bvps is not None and market_bvps <= 0
-    emit('price_to_book', ratio(price, market_bvps) if usable else None,
+    price_to_book = ratio(price, market_bvps) if usable else None
+    emit('price_to_book', price_to_book,
          'ordinary_share_price / (common_equity × 1000 / ordinary_shares)',
          [{'value': price, 'components': [instrument]}, {'value': market_bvps, 'components': common['components'] + shares['components'] + actions}],
           reason='NON_POSITIVE_EQUITY' if negative_book else 'CAPITAL_CHANGED' if changed else 'BOOK_OR_QUOTE_INPUTS_MISSING',
+          **caveat_note(price_to_book),
           **({'calculation_status': 'not_applicable'} if negative_book else {}), market_as_of=quoted,
           valuation_as_of=valuation_date, price_basis_actions=actions,
           share_disclosure_url=basis.get('source_url') if basis_ok and shares['value'] is not None else None,

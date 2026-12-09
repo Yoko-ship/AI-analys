@@ -857,5 +857,41 @@
       "equity_movements": "https://openinfo.uz/media/int_report/42de6762-ea0b-4ae1-a265-7d145e8b73aa.pdf#page=8",
       "shareholder_resolution": "https://new-api.openinfo.uz/api/v2/disclosure/facts/91557/"
     }
+  },
+  {
+    "issuer_id": "23",
+    "ticker": "BRBN",
+    "isin": "UZ7018790004",
+    "period_start": "2026-09-30",
+    "period_end": "2026-09-30",
+    "scope": "separate",
+    "source_standard": "NSBU",
+    "unit": "shares",
+    "ordinary_shares": "47698199248",
+    "source_url": "https://new-api.openinfo.uz/api/v2/reports/bank/quarter/1331/",
+    "class_capital_thousand": {
+      "ordinary_share_capital": "5688010260",
+      "preferred_share_capital": "1073250"
+    },
+    "preferred_liquidation": {
+      "outstanding_shares": "9000000",
+      "uzs_per_share": "119.25"
+    },
+    "count_caveat": {
+      "ru": "Число обычных акций 47 698 199 248 — по балансу на 30.09.2026, голосованию 03.09.2026 и реестру биржи; устав, зарегистрированный 14.08.2026, указывает 41 744 320 841.",
+      "uz": "Oddiy aksiyalar soni 47 698 199 248 — 30.09.2026 balansi, 03.09.2026 ovoz berish va birja reyestri bo‘yicha; 14.08.2026 da ro‘yxatga olingan ustavda 41 744 320 841.",
+      "en": "47 698 199 248 ordinary shares per the 30.09.2026 balance sheet, the 03.09.2026 vote and the exchange register; the charter registered on 14.08.2026 states 41 744 320 841."
+    },
+    "source_lines": {
+      "ordinary_shares": "The charter amendment approved by the extraordinary general meeting on 29.01.2026 (decision 59, published 04.03.2026) sets 47,698,199,248 ordinary and 9,000,000 preferred shares of 119.25 UZS. The 9M 2026 bank report 1331 shows ordinary share capital (line 26a) of 5,688,010,260 thousand UZS, which is 47,698,199,248 × 119.25. The 03.09.2026 extraordinary meeting counted 47,448,458,876 votes at a 99.47% quorum, and the exchange register lists 47,698,199,248 BRBN shares.",
+      "class_capital_thousand": "Report 1331, balance at 30.09.2026, lines 26a and 26b: ordinary 5,688,010,260 and preferred 1,073,250 thousand UZS, which is 9,000,000 × 119.25.",
+      "preferred_liquidation": "Clause 30 of the charter sets the liquidation value of each preferred share at no less than 100% of nominal, 119.25 UZS. No higher amount is stated; the claim is about 0.02% of equity.",
+      "count_caveat": "A charter amendment approved on 29.06.2026 (decision 60), registered by the Central Bank on 14.08.2026 and published on 28.08.2026, states 41,744,320,841 ordinary shares and 4,979,083,510,289.25 UZS of charter capital. The 30.09.2026 balance sheet, the 03.09.2026 vote and the exchange register still show 47,698,199,248.",
+      "charter_amendment_2026_01": "https://openinfo.uz/media/documents/3bf7c04f-44c0-4709-b5f0-4ef4a8101df2.pdf",
+      "charter_amendment_2026_06": "https://openinfo.uz/media/documents/11b76abb-b9e9-483a-9742-a6568af4f40a.pdf",
+      "charter_2023": "https://openinfo.uz/media/documents/Ustav_VHIxph6.pdf",
+      "balance_sheet": "https://new-api.openinfo.uz/api/v2/reports/bank/quarter/1331/",
+      "extraordinary_meeting": "https://new-api.openinfo.uz/api/v2/disclosure/facts/99266/"
+    }
   }
 ]
