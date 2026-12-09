@@ -1,4 +1,5 @@
 import { useNewsIssuerContext } from "./useNewsIssuerContext.js";
+import { serverUrl } from "../../lib/nativeApp.js";
 import { interceptNav, newsArticlePath, newsRelTime } from "./editorial.jsx";
 import { formatMarketNumber, formatSignedPercent } from "../../shared/format.jsx";
 import { _TONE_CLS } from "./newsText.jsx";
@@ -41,7 +42,7 @@ export function NewsIssuerContext({
         const chgCls = chg == null ? "" : chg > 0 ? "pos" : chg < 0 ? "neg" : "";
         return <article className="led-iss" key={tk}>
               <button type="button" className="led-iss-head" title={tx.openCompany} onClick={() => onOpenCompany && onOpenCompany(tk)}>
-                {sec && sec.logo_url && <img className="led-iss-logo" src={sec.logo_url} alt="" loading="lazy" onError={e => {
+                {sec && sec.logo_url && <img className="led-iss-logo" src={serverUrl(sec.logo_url)} alt="" loading="lazy" onError={e => {
               e.currentTarget.style.display = "none";
             }} />}
                 <span className="led-iss-name">{sec && sec.name || tk}</span>

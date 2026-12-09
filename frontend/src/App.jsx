@@ -27,6 +27,7 @@ import { useNotifications } from "./app/useNotifications.jsx";
 import { useShell } from "./app/useShell.jsx";
 import { useFavorites } from "./features/profile/index.js";
 import { FeatureBoundary } from "./app/FeatureBoundary.jsx";
+import { nativeView } from "./lib/nativeApp.js";
 
 function App() {
   useEffect(() => { loadConfig(); }, []);
@@ -42,9 +43,12 @@ function App() {
   };
   useEffect(() => { setTrackedUser(session.user && session.user.id); }, [session.user]);
   const destination = useNavigation({ language: preferences.language });
-  const locked = !session.user && !['main', 'auth'].includes(destination.activeView)
-    && !(destination.activeView === 'catalog' && session.canAccessCatalog);
-  const navigation = { ...destination, returnView: locked ? destination.activeView : null, activeView: locked ? 'auth' : destination.activeView };
+  // The mobile app has no landing page: its start URL "/" is the board, which
+  // a signed-out user meets as the login screen through the same lock.
+  const requestedView = nativeView(destination.activeView);
+  const locked = !session.user && !['main', 'auth'].includes(requestedView)
+    && !(requestedView === 'catalog' && session.canAccessCatalog);
+  const navigation = { ...destination, returnView: locked ? requestedView : null, activeView: locked ? 'auth' : requestedView };
   const toasts = useToasts();
   const market = useMarketData({ toasts, preferences, session, navigation });
   const auth = useAuthentication({ navigation, session, toasts, preferences, market });

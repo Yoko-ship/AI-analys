@@ -13,6 +13,10 @@ import { RatingPrompt } from "../features/feedback/index.js";
 import { ToastStack } from "./toasts.jsx";
 import { AccountMenu } from "./AccountMenu.jsx";
 import { localizedPath } from "./routing.jsx";
+import { isNativeApp } from "../lib/nativeApp.js";
+import { AppMoreSheet, AppTabBar, OfflineNotice } from "./AppShell.jsx";
+
+const nativeApp = isNativeApp();
 
 export function useShell({ session: sessionModule, preferences: preferencesModule, navigation: navigationModule, market: marketModule, notifications: notificationsModule, auth: authModule, toasts: toastsModule }) {
   const { token, user, canAccessCatalog } = sessionModule;
@@ -27,6 +31,13 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
   };
   const { toasts, setToasts } = toastsModule;
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  // Mobile app only: bottom tabs and the «Ещё» screen replace the header menu.
+  const [moreOpen, setMoreOpen] = useState(false);
+  const openTab = view => {
+    setMoreOpen(false);
+    setActiveView(view);
+    window.scrollTo(0, 0);
+  };
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const drawerLayout = useMediaQuery('(max-width: 1180px)');
@@ -463,6 +474,18 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
           )}
         </footer>}
       </div>
+
+      {nativeApp && activeView !== "auth" && <AppTabBar language={language} activeView={activeView} moreOpen={moreOpen}
+        onMarket={() => openTab("market")}
+        onWatchlist={() => { openTab("profile"); window.dispatchEvent(new CustomEvent("uz-profile-tab", { detail: "watch" })); }}
+        onNews={() => openTab("news")}
+        onMore={() => setMoreOpen(open => !open)} />}
+      {nativeApp && moreOpen && <AppMoreSheet language={language} user={user} canAccessCatalog={canAccessCatalog}
+        theme={theme} onToggleTheme={toggleTheme} onLanguage={setLanguage}
+        onOpen={view => openTab(view)}
+        onLogout={() => { setMoreOpen(false); handleLogout(); }}
+        onClose={() => setMoreOpen(false)} />}
+      {nativeApp && <OfflineNotice language={language} />}
 
       <ToastStack toasts={toasts} onDismiss={(id) => setToasts((current) => current.filter((item) => item.id !== id))} language={language} />
       <RatingPrompt language={language} token={token} blocked={['admin', 'auth', 'profile', 'feedback'].includes(activeView) || mobileNavOpen || accountMenuOpen || notifOpen} />

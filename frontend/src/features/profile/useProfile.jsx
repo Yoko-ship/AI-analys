@@ -13,6 +13,12 @@ export function useProfile({ session: sessionModule, toasts: toastsModule, prefe
   const { profile, token, user, saveProfile, loadProfile, profileUser, apiFetch, hasProAccess } = sessionModule;
   const { addToast } = toastsModule;
   const [workspaceTab,setWorkspaceTab]=useState("overview");
+  // The mobile app's «Избранное» tab opens this workspace on its watchlist.
+  useEffect(() => {
+    const open = (event) => setWorkspaceTab(event.detail);
+    window.addEventListener("uz-profile-tab", open);
+    return () => window.removeEventListener("uz-profile-tab", open);
+  }, []);
   const label=(ru,en,uz)=>language==="en"?en:language==="uz"?uz:ru;
   const { language, theme, setLanguage, setTheme } = preferencesModule;
   const { activeView, setActiveView, openCompanyPage } = navigationModule;

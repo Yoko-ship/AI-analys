@@ -8,6 +8,11 @@ import { profileMarketQuote } from "../../shared/marketModel.jsx";
 import { formatSignedPercent } from "../../shared/format.jsx";
 import { BrandIcon } from "../../shared/BrandIcon.jsx";
 import { PasswordMeter } from "../../PasswordMeter.jsx";
+import { isNativeApp, testGuestCredentials } from "../../lib/nativeApp.js";
+
+const nativeApp = isNativeApp();
+// Only an app test build is given the test account (uzstock-mobile D-01).
+const testGuest = nativeApp ? testGuestCredentials() : null;
 
 export function useAuthentication({ navigation: navigationModule, session: sessionModule, toasts: toastsModule, preferences: preferencesModule, market: marketModule }) {
   const { activeView, setActiveView } = navigationModule;
@@ -144,19 +149,23 @@ export function useAuthentication({ navigation: navigationModule, session: sessi
     if (!navigationModule.returnView) setActiveView("profile");
   };
 
-  const handleLogin = async (event) => {
+  const handleLogin = (event) => {
     event.preventDefault();
+    return signIn(loginForm);
+  };
+
+  const signIn = async (credentials) => {
     setAuthMessage("...");
     try {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...loginForm, language }),
+        body: JSON.stringify({ otp: "", ...credentials, language }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Request failed");
       if (data.verification_required) {
-        startEmailVerification(data, loginForm.password, "");
+        startEmailVerification(data, credentials.password, "");
         return;
       }
       setAuthSuccess(data);
@@ -318,7 +327,9 @@ export function useAuthentication({ navigation: navigationModule, session: sessi
     .slice(0, 5);
 
   const view = <>
-  {!token && navigationModule.returnView === "market" && (
+  {/* A web visitor who clicked the board is told why it needs an account; the
+      app opens on this login screen by design, so it is not covered over. */}
+  {!token && navigationModule.returnView === "market" && !nativeApp && (
     <MarketWelcomeDialog language={language} dialogRef={marketWelcome} onClose={() => selectedTab.current?.focus()}
       onAuthTab={tab => { leaveAuthFlow(); setAuthTab(tab); }} />
   )}
@@ -525,6 +536,12 @@ export function useAuthentication({ navigation: navigationModule, session: sessi
                             {t(language, "auth.login.submit")}
                             <span aria-hidden="true">→</span>
                           </button>
+                          {testGuest ? (
+                            <button className="auth-guest-button" type="button" onClick={() => signIn(testGuest)}>
+                              {language === "en" ? "Continue as guest" : language === "uz" ? "Mehmon sifatida kirish" : "Войти как гость"}
+                              <span>{language === "en" ? "test build only" : language === "uz" ? "faqat test yig'mada" : "только тестовая сборка"}</span>
+                            </button>
+                          ) : null}
                         </form>
                       ) : (
                         <form className="auth-hub-form" onSubmit={handleRegister}>
@@ -580,11 +597,15 @@ export function useAuthentication({ navigation: navigationModule, session: sessi
                         </form>
                       )}
 
-                      <div className="auth-divider"><span>{authCopy.divider}</span></div>
-                      <button className="auth-google-button" type="button" onClick={handleGoogleLogin}>
-                        <span className="auth-google-mark" aria-hidden="true">G</span>
-                        {authCopy.google}
-                      </button>
+                      {/* Google refuses its sign-in page inside an app's WebView;
+                          the app gets native Google sign-in (uzstock-mobile phase 2). */}
+                      {!nativeApp ? <>
+                        <div className="auth-divider"><span>{authCopy.divider}</span></div>
+                        <button className="auth-google-button" type="button" onClick={handleGoogleLogin}>
+                          <span className="auth-google-mark" aria-hidden="true">G</span>
+                          {authCopy.google}
+                        </button>
+                      </> : null}
                       <div className="auth-message" role="status" aria-live="polite">{authMessage}</div>
                     </>
                   )}

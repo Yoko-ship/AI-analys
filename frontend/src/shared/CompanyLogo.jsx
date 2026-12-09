@@ -1,4 +1,5 @@
 import React from "react";
+import { serverUrl } from "../lib/nativeApp.js";
 
 const COMPACT_MARK_LOGO_TICKERS = new Set([
   "BNGP", "BNGPP", "CBSK", "MIQE", "PLST", "TKDM", "TKDMP", "TMYS",
@@ -25,7 +26,7 @@ function CompanyLogo({ logo, name, ticker }) {
   return (
     <img
       className={`chip-logo${isFloat ? " chip-logo--float" : ""}${useCompactMark ? " chip-logo--compact-mark" : ""}`}
-      src={logo}
+      src={serverUrl(logo)}
       alt={name}
       onError={() => setFailed(true)}
       loading="lazy"
