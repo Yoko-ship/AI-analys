@@ -14,6 +14,31 @@
         "current": {
           "quality": "valid",
           "raw_value": [
+            8234657,
+            0
+          ],
+          "value": "8234657"
+        },
+        "kind": "flow",
+        "metric_id": "operating_income",
+        "previous": {
+          "quality": "valid",
+          "raw_value": [
+            821365,
+            0
+          ],
+          "value": "821365"
+        },
+        "raw_label": "Прибыль (убыток) от основной деятельности (стр.030-040+090)",
+        "source_code": "100",
+        "source_form": "F2",
+        "source_url": "https://new-api.openinfo.uz/api/v2/reports/export-excel/?report_type=quarter&org_type=jsc&report_id=19053&lang=ru",
+        "unit": "UZS_thousand"
+      },
+      {
+        "current": {
+          "quality": "valid",
+          "raw_value": [
             0,
             2792732
           ],

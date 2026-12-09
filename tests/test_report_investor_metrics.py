@@ -539,7 +539,10 @@ def test_real_q3_debt_is_blocked_by_balance_discrepancies_but_not_unrelated_inco
     assert source['total_equity']['quality'] == 'valid'
     indicators = metrics(report)
     if ticker == 'kvts':
-        assert indicators['ebit']['value'] == pytest.approx(50531291.18)
+        # Openinfo quarterly report 19069, Form 2 line 100; 240 + 180 is only the control.
+        assert indicators['ebit']['value'] == pytest.approx(54800519.95)
+        assert indicators['ebit']['control_value'] == pytest.approx(50531291.18)
+        assert indicators['ebit']['flags'] == []
     debt = indicators['interest_debt_to_equity']
     assert debt['value'] == (pytest.approx(expected) if expected is not None else None)
     if expected is not None:
@@ -563,7 +566,9 @@ def test_balance_ratios_use_balance_anchors_while_eps_still_requires_matching_in
 def source_rows(report, **values):
     facts = {r['metric_code']: r['value'] for r in report['verified_facts']}
     values = {'total_assets': facts['total_assets'], 'total_equity': facts['total_equity'], **values}
-    return [dict(metric_id=key, raw_label={'profit_before_tax':'Прибыль (убыток) до уплаты налога на прибыль', 'interest_expense':'Расходы в виде процентов'}.get(key,key), value=str(value), unit='UZS_per_share' if key == 'eps_basic' else 'shares' if key in {'ordinary_shares', 'weighted_average_shares'} else 'UZS_thousand',
+    return [dict(metric_id=key, raw_label={'profit_before_tax':'Прибыль (убыток) до уплаты налога на прибыль', 'interest_expense':'Расходы в виде процентов',
+                                       'operating_income':'Прибыль (убыток) от основной деятельности (стр.030-040+090)',
+                                       'finance_cost':'Расходы по финансовой деятельности (стр.180+190+200+210)'}.get(key,key), value=str(value), unit='UZS_per_share' if key == 'eps_basic' else 'shares' if key in {'ordinary_shares', 'weighted_average_shares'} else 'UZS_thousand',
                  issuer_id=report['issuer']['id'], standard='NSBU', scope='separate', currency='UZS',
                  period_end='2026-06-30', period_start='2026-01-01' if key in {'eps_basic', 'profit_ordinary', 'weighted_average_shares'} else '2026-06-30',
                  kind='flow' if key in {'profit_ordinary', 'weighted_average_shares'} else 'per_share' if key == 'eps_basic' else 'stock',
@@ -979,24 +984,67 @@ def test_openinfo_equity_attachment_is_checked_against_reviewed_basis(tmp_path, 
         assert share_disclosures.read(*key) is None
     assert (basis or {}).get('ordinary_shares') == (None if variant == 'wrong_issuer' else '5713280')
 
-@pytest.mark.parametrize('pretax,expense,expected', [
-    (7603980, -1110029, 8714009), (-200, -50, -150), (-200, 0, -200), (7603980, None, None),
-])
-def test_abkz_9m_2026_ebit_uses_signed_pretax_and_recognised_interest(report, pretax, expense, expected):
-    from financial_analysis.report_investor_metrics import calculate
-    report['issuer'].update(id='78', ticker='ABKZ')
-    report.update(period='2026Q3', financial_as_of='2026-09-30')
+CODES = {'operating_income':'100', 'finance_cost':'170', 'interest_expense':'180', 'profit_before_tax':'240'}
+
+
+def _form2(report, ticker, period, end, **values):
+    report['issuer'].update(id='78', ticker=ticker)
+    report.update(period=period, financial_as_of=end)
     for f in report['verified_facts']:
         f['period'] = report['period']
-    rows = source_rows(report, profit_before_tax=pretax, interest_expense=expense, operating_income=8607795)
+    rows = source_rows(report, **{k: v for k, v in values.items() if v is not None})
     for row in rows:
-        row.update(period_end=report['financial_as_of'], source_url='https://openinfo.uz/ru/reports/to_pdf31816/')
-        if row['metric_id'] in {'profit_before_tax', 'interest_expense', 'operating_income'}:
-            row.update(period_start='2026-01-01', source_form='F2',
-                       source_code={'profit_before_tax':'240','interest_expense':'180','operating_income':'100'}[row['metric_id']])
-    result = {r['metric_code']: r for r in calculate(report, rows)}
-    assert result['ebit']['value'] == expected
-    assert {c['source_code'] for c in result['ebit']['components']} == {'240', '180'}
+        row.update(period_end=end, source_url='https://openinfo.uz/ru/reports/to_pdf31816/')
+        if row['metric_id'] in CODES:
+            row.update(period_start=end[:4] + '-01-01', source_form='F2', source_code=CODES[row['metric_id']])
+    from financial_analysis.report_investor_metrics import calculate
+    return {r['metric_code']: r for r in calculate(report, rows)}
+
+
+@pytest.mark.parametrize('operating,pretax,expense,expected,control,flagged', [
+    # ABKZ 9M 2026: line 100 is the EBIT; 240 + 180 only checks it.
+    (8607795, 7603980, -1110029, 8607795, 8714009, False),
+    (-100, -200, -50, -100, -150, True),
+    (8607795, 7603980, None, 8607795, None, False),
+    (None, 7603980, -1110029, None, 8714009, False),
+])
+def test_abkz_9m_2026_ebit_is_form2_line_100_with_240_plus_180_as_control(
+        report, operating, pretax, expense, expected, control, flagged):
+    result = _form2(report, 'ABKZ', '2026Q3', '2026-09-30', operating_income=operating,
+                    profit_before_tax=pretax, interest_expense=expense)['ebit']
+    assert result['value'] == expected
+    assert result.get('control_value') == control
+    assert ('EBIT_CONTROL_DIVERGENCE' in (result.get('flags') or [])) is flagged
+    if expected is None:
+        assert result['reason_code'] == 'EBIT_INPUTS_MISSING'
+    else:
+        assert {c['source_code'] for c in result['components']} == {'100'}
+        assert result['formula'] == 'F2/100'
+
+
+@pytest.mark.parametrize('ticker,period,end,lines,ebit,control,deviation,flagged,other', [
+    # Openinfo quarterly JSC report 19045, Form 2, 9M 2026.
+    ('UZIR', '2026Q3', '2026-09-30', dict(operating_income=365426685, profit_before_tax=6411975,
+     interest_expense=-23754420, finance_cost=-408549599), 365426685, 30166395, 0.9174, True, 384795179),
+    # Openinfo annual JSC report 3748, Form 2, 2020.
+    ('UZNGP', '2020', '2020-12-31', dict(operating_income=3374551670, profit_before_tax=3666008636,
+     interest_expense=-233738875, finance_cost=-2843712813), 3374551670, 3899747511, 0.1556, True, 2609973938),
+    # Openinfo annual JSC report 6116, Form 2, 2025: FX losses sit outside EBIT, the gap stays under 15 %.
+    ('UZTL', '2025', '2025-12-31', dict(operating_income=1431367549, profit_before_tax=742054818,
+     interest_expense=-564381520, finance_cost=-1652954567), 1431367549, 1306436338, 0.0873, False, 1088573047),
+])
+def test_real_form2_ebit_control_and_other_finance_costs(report, ticker, period, end, lines, ebit, control,
+                                                          deviation, flagged, other):
+    result = _form2(report, ticker, period, end, **lines)
+    assert result['ebit']['value'] == ebit
+    assert result['ebit']['control_value'] == control
+    assert result['ebit']['control_deviation'] == pytest.approx(deviation, abs=1e-4)
+    assert ('EBIT_CONTROL_DIVERGENCE' in (result['ebit'].get('flags') or [])) is flagged
+    cost = result['fx_and_other_finance_cost']
+    assert cost['value'] == other
+    assert {c['source_code'] for c in cost['components']} == {'170', '180'}
+    missing = _form2(report, ticker, period, end, **{**lines, 'finance_cost': None})['fx_and_other_finance_cost']
+    assert (missing['value'], missing['reason_code']) == (None, 'FX_OTHER_FINANCE_COST_INPUTS_MISSING')
 
 
 @pytest.mark.parametrize('attribution', ['direct', 'minority', 'missing', 'conflict'])
@@ -1057,7 +1105,7 @@ def test_nsbu_consolidated_supplement_reads_parent_and_preference_allocations_by
     assert [r['metric_id'] for r in rows(source, template='general')] == ['profit_owners','preferred_profit_allocation',None]
 
 
-def test_legacy_abkz_annual_and_quarterly_do_not_label_operating_profit_ebit():
+def test_legacy_abkz_annual_and_quarterly_ebit_is_operating_profit_not_pretax_plus_interest():
     from financial_analysis.frames import df_to_annual, df_to_quarterly
     import pandas as pd
     rows = [('Прибыль (убыток) от основной деятельности (стр.0З0-040+090)',8607795),
@@ -1066,9 +1114,9 @@ def test_legacy_abkz_annual_and_quarterly_do_not_label_operating_profit_ebit():
     frame = pd.DataFrame([dict(reporting_year=2026,quarter=3,title=k,value=v) for k,v in rows])
     for convert in (df_to_annual, df_to_quarterly):
         out = convert(frame)[0]
-        assert (out['operating_income'],out['ebit']) == (8607795,8714009)
-        assert convert(frame.iloc[:2])[0].get('ebit') is None
-        assert convert(frame.iloc[1:])[0].get('ebit') == 8714009
+        assert (out['operating_income'],out['ebit']) == (8607795,8607795)
+        assert convert(frame.iloc[:2])[0].get('ebit') == 8607795
+        assert convert(frame.iloc[1:])[0].get('ebit') is None
 
 
 def test_quote_basis_split_and_recent_trade_without_using_unpublished_balance(report, monkeypatch):
@@ -1140,40 +1188,58 @@ def test_historical_quote_is_only_taken_from_same_issue_on_or_before_publication
     assert market_store.quote_at('UZ7047650005','2025-06-01')=={}
 
 
-def test_ebit_trace_adds_the_positive_interest_charge(report):
+def test_ebit_control_trace_adds_the_positive_interest_charge(report):
     from financial_analysis.report_investor_metrics import calculate
-    rows = source_rows(report, profit_before_tax=-200, interest_expense=-50)
-    for row in rows[-2:]:
-        row.update(period_start='2026-01-01',source_form='F2',
-                   source_code='180' if row['metric_id']=='interest_expense' else '240')
+    rows = source_rows(report, operating_income=-120, profit_before_tax=-200, interest_expense=-50)
+    for row in rows[-3:]:
+        row.update(period_start='2026-01-01',source_form='F2', source_code=CODES[row['metric_id']])
     result = next(r for r in calculate(report,rows) if r['metric_code']=='ebit')
     assert result['denominator_value'] is None
-    assert result['addends'] == [-200,50]
+    assert result['value'] == -120
+    assert result['control_formula'] == 'F2/240 + interest expense (F2/180)'
+    assert result['control_addends'] == [-200,50]
+    assert 'addends' not in result
 
 
 def test_nsbu_statement_matrix_calculates_quarterly_and_trailing_ebit_from_comparable_flows(report):
     from financial_columns.derived import enrich
     from financial_columns.periods import calculate
+    labels = {'100': 'Прибыль (убыток) от основной деятельности (стр.030-040+090)',
+              '170': 'Расходы по финансовой деятельности (стр.180+190+200+210)',
+              '180': 'Расходы в виде процентов', '240': 'Прибыль до уплаты налога'}
     rows=[]
-    for end, pretax, expense in [('2025-09-30',100,-20),('2025-12-31',160,-30),
-                                  ('2026-06-30',80,-10),('2026-09-30',140,-15)]:
-        for key, code, value in [('profit_before_tax','240',pretax),('interest_expense','180',expense)]:
+    for end, operating, pretax, expense, finance in [('2025-09-30',90,100,-20,-30),('2025-12-31',150,160,-30,-45),
+                                                     ('2026-06-30',70,80,-10,-12),('2026-09-30',120,140,-15,-25)]:
+        for key, code, value in [('operating_income','100',operating),('profit_before_tax','240',pretax),
+                                 ('interest_expense','180',expense),('finance_cost','170',finance)]:
             rows.append(dict(metric_id=key,value=str(value), quality='valid', issuer_id='78', scope='separate',
                              standard='NSBU', unit='UZS_thousand',currency='UZS', period_start=end[:4]+'-01-01',
                              period_end=end,kind='flow',source_version=end,source_form='F2',source_code=code,
-                             role='PRIMARY',raw_label='Прибыль до уплаты налога' if code=='240' else 'Расходы в виде процентов'))
-    financials=[r for r in enrich(rows,template='industry') if r['metric_id']=='ebit']
-    assert calculate(financials,'2026-09-30','quarter')['value']=='65'
-    assert calculate(financials,'2026-09-30','ttm')['value']=='225'
-    assert not any(r['metric_id']=='ebit' for r in enrich(rows,template='leasing'))
+                             role='PRIMARY',raw_label=labels[code]))
+    out = enrich(rows,template='industry')
+    financials=[r for r in out if r['metric_id']=='ebit']
+    assert {r['formula'] for r in financials} == {'F2/100 operating profit'}
+    assert calculate(financials,'2026-09-30','quarter')['value']=='50'
+    assert calculate(financials,'2026-09-30','ttm')['value']=='180'
+    latest = next(r for r in financials if r['period_end'] == '2026-09-30')
+    assert (latest['control_value'], latest['flags']) == ('155', ['EBIT_CONTROL_DIVERGENCE'])
+    other=[r for r in out if r['metric_id']=='fx_and_other_finance_cost']
+    assert calculate(other,'2026-09-30','ttm')['value']=='15'
+    without = [r for r in rows if r['source_code'] != '100']
+    assert not any(r['metric_id']=='ebit' for r in enrich(without,template='industry'))
+    assert not any(r['metric_id'] in {'ebit','fx_and_other_finance_cost'} for r in enrich(rows,template='leasing'))
 
 
 def test_ebit_rechecks_label_and_source_code_on_previously_imported_cells(report):
     from financial_analysis.report_investor_metrics import calculate
-    rows=source_rows(report,profit_before_tax=200,interest_expense=-50)
-    for row,code,label in zip(rows[-2:],('240','180'),('Доход от инвестиций','Расходы в виде процентов')):
+    rows=source_rows(report,operating_income=300,profit_before_tax=200,interest_expense=-50)
+    for row,code,label in zip(rows[-3:],('100','240','180'),('Доход от инвестиций','Прибыль до уплаты налога','Расходы в виде процентов')):
         row.update(source_form='F2',source_code=code,raw_label=label,period_start='2026-01-01')
     assert next(r for r in calculate(report,rows) if r['metric_code']=='ebit')['value'] is None
+    rows[-3].update(raw_label='Прибыль (убыток) от основной деятельности', source_code='110')
+    assert next(r for r in calculate(report,rows) if r['metric_code']=='ebit')['value'] is None
+    rows[-3]['source_code'] = '100'
+    assert next(r for r in calculate(report,rows) if r['metric_code']=='ebit')['value'] == 300
 
 
 @pytest.mark.parametrize('liabilities,expected', [(1645196, 2.3009059456), (1645000, None)])

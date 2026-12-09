@@ -14,7 +14,7 @@ import logging
 import re
 from urllib.parse import urlsplit
 
-from financial_columns.nsbu import ebit as nsbu_ebit, ebit_line
+from financial_columns import nsbu as nsbu_lines
 from .sector_numbers import decimal, number, ratio, total
 
 ADDITIONAL = {'P2', 'P7', 'P8'}
@@ -24,6 +24,8 @@ SHARE_METRICS = {'price_to_book', 'book_value_per_share', 'eps_basic', 'eps_clos
                  'pe_annualized', 'forward_pe_fy1', 'forward_pe_ntm'}
 NAMES = {
     'ebit': ('EBIT', 'EBIT', 'EBIT'),
+    'fx_and_other_finance_cost': ('Курсовые и прочие финансовые расходы', 'Kurs farqi va boshqa moliyaviy xarajatlar',
+                                  'FX and other finance costs'),
     'book_value_per_share': ('Балансовая стоимость на акцию, сум', 'Aksiyaning balans qiymati, so‘m', 'Book value per share, UZS'),
     'eps_closing_estimate': ('Приблизительная EPS по числу акций на конец периода', 'Davr oxiridagi aksiyalar bo‘yicha taxminiy EPS', 'Estimated EPS using closing shares'),
     'operating_margin': ('Операционная маржа', 'Operatsion marja', 'Operating margin'),
@@ -36,7 +38,12 @@ NAMES = {
     'forward_pe_ntm': ('Forward P/E (NTM)', 'Forward P/E (NTM)', 'Forward P/E (NTM)'),
 }
 MEANINGS = {
-    'ebit': ('Прибыль до налога плюс признанные процентные расходы за тот же период.', 'Soliqqacha foyda va shu davrda tan olingan foiz xarajatlari yig‘indisi.', 'Profit before tax plus recognised interest expense for the same period.'),
+    'ebit': ('Прибыль от основной деятельности (строка 100 формы 2), до финансовых доходов и расходов.',
+             'Asosiy faoliyatdan olingan foyda (2-shakl, 100-satr), moliyaviy daromad va xarajatlargacha.',
+             'Profit from core operations (Form 2 line 100), before finance income and costs.'),
+    'fx_and_other_finance_cost': ('Финансовые расходы (стр.170) без процентов (стр.180): курсовые разницы, лизинг, прочее.',
+                                  'Moliyaviy xarajatlar (170-satr) foizlarsiz (180-satr): kurs farqi, lizing va boshqalar.',
+                                  'Finance costs (line 170) less interest (line 180): FX differences, leasing and other.'),
     'book_value_per_share': ('Капитал обычных акционеров материнской компании на одну обычную акцию в обращении.', 'Bosh kompaniya oddiy aksiyadorlari kapitalining bitta muomaladagi oddiy aksiyaga to‘g‘ri keladigan qismi.', 'Parent ordinary shareholders’ equity per outstanding ordinary share at the balance sheet date.'),
     'eps_closing_estimate': ('Прибыль обычных акционеров делится на количество акций на конец периода.', 'Oddiy aksiyadorlar foydasi davr oxiridagi aksiyalar soniga bo‘linadi.', 'Ordinary shareholders’ profit divided by closing ordinary shares.'),
     'operating_margin': ('Операционная прибыль / выручка за тот же период. Прибыль до налога не подставляется.',
@@ -479,16 +486,25 @@ def calculate(report, rows, share_basis=None):
          f"({' + '.join(fields)}) / total_equity", [debt, equity], reason='DEBT_INPUTS_MISSING')
 
     if report['standard'].lower() == 'nsbu' and enterprise(report):
-        validated = [{**r, 'quality': 'blocked', 'reason': 'CODE_LABEL_MISMATCH'} if not ebit_line(r) else r
-                     for r in income_rows if r.get('metric_id') in {'profit_before_tax', 'interest_expense'}]
-        pretax, interest = (_pick(validated, field, 'UZS_thousand', end, start)
-                            for field in ('profit_before_tax', 'interest_expense'))
+        validated = [{**r, 'quality': 'blocked', 'reason': 'CODE_LABEL_MISMATCH'} if not nsbu_lines.ebit_line(r) else r
+                     for r in income_rows if r.get('metric_id') in nsbu_lines.EBIT_LINES]
+        operating, finance, pretax, interest = (_pick(validated, field, 'UZS_thousand', end, start) for field in
+                                                ('operating_income', 'finance_cost', 'profit_before_tax',
+                                                 'interest_expense'))
         charge = interest['value']
         # The NSBU signed income/expense pair records an expense as negative.
-        ebit = nsbu_ebit(pretax['value'], charge)
-        emit('ebit', ebit, 'F2/240 + interest expense (F2/180)', [pretax, interest], 'UZS_thousand',
+        control = nsbu_lines.ebit_control(pretax['value'], charge)
+        deviation, flags = nsbu_lines.ebit_check(operating['value'], control)
+        emit('ebit', nsbu_lines.ebit(operating['value']), 'F2/100', [operating], 'UZS_thousand',
              reason='EBIT_INPUTS_MISSING', period_start=start, numerator_value=None, denominator_value=None,
-             addends=[number(pretax['value']), number(-charge) if charge is not None and charge <= 0 else None])
+             control_value=number(control), control_formula='F2/240 + interest expense (F2/180)',
+             control_deviation=float(deviation) if deviation is not None else None, flags=flags,
+             control_addends=[number(pretax['value']), number(-charge) if charge is not None and charge <= 0 else None],
+             control_components=[deepcopy(c) for p in (pretax, interest) for c in p['components']])
+        emit('fx_and_other_finance_cost', nsbu_lines.other_finance_cost(finance['value'], charge),
+             '−(F2/170 − F2/180)', [finance, interest], 'UZS_thousand',
+             reason='FX_OTHER_FINANCE_COST_INPUTS_MISSING', period_start=start,
+             numerator_value=None, denominator_value=None)
 
     common = ordinary_fact(pick('common_equity'), 'total_equity')
     shares = disclosed_count(pick('ordinary_shares', 'shares'), 'ordinary_shares')

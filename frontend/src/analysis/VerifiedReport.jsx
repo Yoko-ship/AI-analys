@@ -1,7 +1,7 @@
 import {ratioGroups} from '../lib/ratioGroups.js';
 import React from "react";
 import OtherFilingValue from '../shared/OtherFilingValue.jsx';
-import {visibleReportRatios,displayReportRatio,reportRatioUnit,reportRatioReason} from '../lib/reportRatioDisplay.js';
+import {visibleReportRatios,displayReportRatio,reportRatioUnit,reportRatioReason,reportRatioNote} from '../lib/reportRatioDisplay.js';
 import "./verified-report.css";
 
 const pick = (lang, ru, uz, en) => ({ ru, uz, en }[lang] || ru);
@@ -174,6 +174,7 @@ export default function VerifiedReport({ report, lang = "ru", narrative = false,
             {` · ${t("ориентир", "me’yor", "reference")} ${item.benchmark_min}${item.benchmark_max ? "–" + item.benchmark_max : "+"}`}
           </small>}
           {item.value == null && <small>{reportRatioReason(item,lang)}</small>}
+          {reportRatioNote(item,lang) && <small>{reportRatioNote(item,lang)}</small>}
           <details className="verified-ratio-details">
             <summary>{t("Как рассчитано", "Qanday hisoblangan", "How it is calculated")}</summary>
             <p><code>{item.metric_code}</code> · {item.formula}</p>

@@ -230,3 +230,33 @@ for(const theme of ['light','dark'])test(`investor metrics show units and readab
     await sector.screenshot({path:testInfo.outputPath(`ratio-layout-${width}.png`),animations:'disabled'});
   }
 });
+
+const ebitText={
+  ru:{missing:'Нужна подтверждённая строка 100 формы 2',note:'Расходится с 240+180 на 92 %: крупные курсовые или разовые статьи',
+      other:'Нужны подтверждённые строки 170 и 180 формы 2',fx:'Курсовые и прочие финансовые расходы'},
+  uz:{missing:'2-shaklning 100-satri tasdiqlanishi kerak',note:'240+180 dan 92 % farq qiladi: katta kurs farqlari yoki bir martalik moddalar',
+      other:'2-shaklning 170 va 180-satrlari tasdiqlanishi kerak',fx:'Kurs farqi va boshqa moliyaviy xarajatlar'},
+  en:{missing:'Verified Form 2 line 100 is required',note:'Differs from 240+180 by 92%: large FX or one-off items',
+      other:'Verified Form 2 lines 170 and 180 are required',fx:'FX and other finance costs'},
+};
+for(const lang of ['ru','uz','en'])test(`NSBU EBIT names line 100 and notes a large gap to 240+180 (${lang})`,async({page})=>{
+  await setup(page,lang);
+  const text=ebitText[lang];
+  const names={name_ru:ebitText.ru.fx,name_uz:ebitText.uz.fx,name_en:ebitText.en.fx};
+  let ebit={metric_code:'ebit',name_ru:'EBIT',name_uz:'EBIT',name_en:'EBIT',value:365426685,unit:'UZS_thousand',formula:'F2/100',
+    control_value:30166395,control_deviation:0.9174,flags:['EBIT_CONTROL_DIVERGENCE']};
+  let fx={metric_code:'fx_and_other_finance_cost',...names,value:384795179,unit:'UZS_thousand'};
+  await page.route('**/api/v1/issuers/*/ai-report**',route=>route.fulfill({json:{
+    status:'available',period:'2026Q3',scope:'separate',ratios:[ebit,fx]}}));
+  await page.goto('/catalog?t=HMKB&f=RAT');
+  const sector=page.locator('.terminal-sector-metrics');
+  const row=name=>sector.getByRole('row').filter({has:page.getByText(name,{exact:true})});
+  await expect(row('EBIT')).toContainText(text.note);
+  await expect(row(text.fx)).not.toContainText(text.other);
+  ebit={...ebit,value:null,flags:[],control_deviation:null,reason_code:'EBIT_INPUTS_MISSING'};
+  fx={...fx,value:null,reason_code:'FX_OTHER_FINANCE_COST_INPUTS_MISSING'};
+  await page.reload();
+  await expect(row('EBIT')).toContainText(text.missing);
+  await expect(row('EBIT')).not.toContainText(text.note);
+  await expect(row(text.fx)).toContainText(text.other);
+});

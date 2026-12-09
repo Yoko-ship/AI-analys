@@ -178,17 +178,34 @@ def enrich(observations, *, template=None):
             add('operating_costs_positive', 'Operating costs', [('operating_expenses', 1)], 'BANK_PL operating expenses')
         if standard == 'NSBU' and 'F2' in forms:
             if template in {'industry', 'non_financial', 'enterprise', 'general'}:
-                from .nsbu import ebit, ebit_line
-                parts = [choose([r for r in rows if r.get('metric_id') == field and r.get('source_form') == 'F2'
-                                 and r.get('source_code') == code and r.get('unit') == 'UZS_thousand'])
-                         for field, code in [('profit_before_tax','240'),('interest_expense','180')]]
-                if all(ebit_line(p) and p.get('quality') in {'valid','warn'} and p.get('value') is not None for p in parts):
-                    value = ebit(*(Decimal(p['value']) for p in parts))
-                    if value is not None:
-                        result.append({**parts[0], 'metric_id':'ebit', 'raw_label':'EBIT', 'source_form':'DERIVED',
-                                       'source_code':None, 'raw_value':None, 'value':str(value), 'components':parts,
-                                       'formula':'F2/240 + interest expense (F2/180)', 'origin':'UZStock_calculated',
-                                       'quality':'warn' if any(p['quality'] == 'warn' for p in parts) else 'valid'})
+                from . import nsbu
+                lines = {field: choose([r for r in rows if r.get('metric_id') == field and r.get('source_form') == 'F2'
+                                        and r.get('source_code') == code and r.get('unit') == 'UZS_thousand'])
+                         for field, (code, _) in nsbu.EBIT_LINES.items()}
+                usable = {field: Decimal(cell['value']) for field, cell in lines.items()
+                          if nsbu.ebit_line(cell) and cell.get('quality') in {'valid', 'warn'}
+                          and cell.get('value') is not None}
+                operating = lines['operating_income']
+                if 'operating_income' in usable:
+                    control = nsbu.ebit_control(usable.get('profit_before_tax'), usable.get('interest_expense'))
+                    deviation, flags = nsbu.ebit_check(usable['operating_income'], control)
+                    result.append({**operating, 'metric_id': 'ebit', 'raw_label': 'EBIT', 'source_form': 'DERIVED',
+                                   'source_code': None, 'raw_value': None,
+                                   'value': str(nsbu.ebit(usable['operating_income'])), 'components': [operating],
+                                   'formula': 'F2/100 operating profit', 'origin': 'UZStock_calculated',
+                                   'control_value': str(control) if control is not None else None,
+                                   'control_formula': 'F2/240 + interest expense (F2/180)',
+                                   'control_deviation': float(deviation) if deviation is not None else None,
+                                   'flags': flags})
+                if 'finance_cost' in usable and 'interest_expense' in usable:
+                    parts = [lines['finance_cost'], lines['interest_expense']]
+                    value = nsbu.other_finance_cost(usable['finance_cost'], usable['interest_expense'])
+                    result.append({**parts[0], 'metric_id': 'fx_and_other_finance_cost',
+                                   'raw_label': 'FX and other finance costs', 'source_form': 'DERIVED',
+                                   'source_code': None, 'raw_value': None, 'value': str(value), 'components': parts,
+                                   'formula': 'F2/170 − F2/180: FX and other finance costs',
+                                   'origin': 'UZStock_calculated',
+                                   'quality': 'warn' if any(p['quality'] == 'warn' for p in parts) else 'valid'})
             add('interest_cost_positive', 'Interest costs', [('interest_expense', -1)], '- F2:180 expense column')
         if standard == 'NSBU' and 'INSURANCE_BS' in forms:
             add('total_liabilities', 'Liabilities including net insurance reserves',

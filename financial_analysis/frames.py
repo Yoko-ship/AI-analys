@@ -170,14 +170,23 @@ def _get_field_mapping(title: str) -> str | None:
     return None
 
 
+def _form2_operating(title):
+    from financial_columns.nsbu import EBIT_LINES
+    return re.search(EBIT_LINES['operating_income'][1], str(title or ''), re.I) is not None
+
+
 def _statement_values(values):
     result = dict(values)
     form2_interest = result.pop('_form2_interest', False)
-    # EBT and interest on the non-financial Form 2. Bank interest is operating.
+    form2_operating = result.pop('_form2_operating', False)
+    # Non-financial Form 2: EBIT is the operating result, line 100. Pretax plus
+    # interest keeps FX and one-off items and stays only a control figure.
+    if form2_operating and pd.notna(result.get('operating_income')):
+        result['ebit'] = result['operating_income']
     if 'ebt' in result and 'interest_expense' in result and form2_interest:
         pretax, interest = result['ebt'], result['interest_expense']
         if pd.notna(pretax) and pd.notna(interest):
-            result['ebit'] = pretax + abs(interest)
+            result['ebit_control'] = pretax + abs(interest)
     return result
 
 
@@ -195,6 +204,8 @@ def df_to_annual(annual_df: pd.DataFrame) -> list:
             # Don't overwrite if already set (prefer first match)
             if field_name == "interest_expense" and _normalize_title(title) == "расходы в виде процентов":
                 data[year]["financials"]["_form2_interest"] = True
+            if field_name == "operating_income" and _form2_operating(title):
+                data[year]["financials"]["_form2_operating"] = True
             if field_name not in data[year]["financials"]:
                 data[year]["financials"][field_name] = value
         if not data[year]["ratios"]:
@@ -240,6 +251,8 @@ def df_to_quarterly(quarter_df: pd.DataFrame) -> list:
             # Don't overwrite if already set
             if field_name == "interest_expense" and _normalize_title(title) == "расходы в виде процентов":
                 data[(year, quarter)]["_form2_interest"] = True
+            if field_name == "operating_income" and _form2_operating(title):
+                data[(year, quarter)]["_form2_operating"] = True
             if field_name not in data[(year, quarter)]:
                 data[(year, quarter)][field_name] = value
 

@@ -6,19 +6,52 @@ from financial_ingestion.statements import numeric
 from .registry import metric, LABEL_RULES
 
 
+# Form 2 lines read for EBIT. Codes are reused across revisions, so each line
+# must also carry its own label. Kept local: ROCE and insurance read line 100
+# and PL 150 under their own rules.
+EBIT_LINES = {
+    'operating_income': ('100', r'основн\w*\s+деятельн|operating\s+(?:profit|income)|asosiy\s+faoliyat'),
+    'finance_cost': ('170', r'расход\w*\s+по\s+финансов|финансов\w*\s+расход|finance\s+(?:cost|expense)|moliyaviy.*xarajat'),
+    'profit_before_tax': ('240', LABEL_RULES['profit_before_tax']),
+    'interest_expense': ('180', LABEL_RULES['interest_expense']),
+}
+EBIT_CONTROL_LIMIT = Decimal('0.15')
+
+
 def ebit_line(row):
     field = row.get('metric_id')
-    codes = {'profit_before_tax':'240', 'interest_expense':'180'}
-    return (field in codes and row.get('source_form') == 'F2' and row.get('source_code') == codes[field]
+    return (field in EBIT_LINES and row.get('source_form') == 'F2' and row.get('source_code') == EBIT_LINES[field][0]
             and row.get('unit') == 'UZS_thousand'
-            and re.search(LABEL_RULES[field], str(row.get('raw_label') or ''), re.I) is not None)
+            and re.search(EBIT_LINES[field][1], str(row.get('raw_label') or ''), re.I) is not None)
 
 
-def ebit(pretax, signed_interest):
-    """On Form 2 interest expense is income-column less expense-column."""
+def ebit(operating):
+    """EBIT is the filed operating result, Form 2 line 100, as signed."""
+    return operating
+
+
+def ebit_control(pretax, signed_interest):
+    """Pretax plus interest. It keeps FX and one-off items, so it only checks line 100.
+
+    On Form 2 interest expense is income-column less expense-column."""
     if pretax is None or signed_interest is None or signed_interest > 0:
         return None
     return pretax - signed_interest
+
+
+def ebit_check(operating, control):
+    """Relative gap between line 100 and 240 + 180, and whether it needs a note."""
+    if operating is None or control is None or operating == 0:
+        return None, []
+    deviation = abs(Decimal(control) / Decimal(operating) - 1)
+    return deviation, ['EBIT_CONTROL_DIVERGENCE'] if deviation > EBIT_CONTROL_LIMIT else []
+
+
+def other_finance_cost(signed_finance_cost, signed_interest):
+    """Finance costs other than interest (line 170 less line 180), as a positive cost."""
+    if signed_finance_cost is None or signed_interest is None:
+        return None
+    return -(signed_finance_cost - signed_interest)
 
 
 def cell(raw):

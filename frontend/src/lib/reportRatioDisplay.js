@@ -1,3 +1,4 @@
+import {num} from './format.js';
 const pick=(lang,ru,uz,en)=>({ru,uz,en}[lang]||ru);
 
 // Forward P/E exists only where a reviewed, dated forecast does; most issuers
@@ -68,7 +69,8 @@ export function reportRatioReason(item,lang){
     EPS_INPUTS_MISSING:['Нет подтверждённой EPS или данных для её расчёта','Tasdiqlangan EPS yoki hisoblash ma’lumotlari yo‘q','Verified EPS or the inputs needed to calculate it are unavailable'],
     DEBT_INPUTS_MISSING:['Не подтверждён полный состав долга или положительный капитал','Qarz tarkibi yoki musbat kapital tasdiqlanmagan','Complete debt components or positive equity are unverified'],
     BOOK_OR_QUOTE_INPUTS_MISSING:['Нет подтверждённой базы обычных акций или актуальной котировки','Oddiy aksiyalar bazasi yoki dolzarb kotirovka tasdiqlanmagan','Verified ordinary-share inputs or a current quote are unavailable'],
-    EBIT_INPUTS_MISSING:['Нужны подтверждённые строки 240 и 180 формы 2','2-shaklning 240 va 180-satrlari tasdiqlanishi kerak','Verified Form 2 lines 240 and 180 are required'],
+    EBIT_INPUTS_MISSING:['Нужна подтверждённая строка 100 формы 2','2-shaklning 100-satri tasdiqlanishi kerak','Verified Form 2 line 100 is required'],
+    FX_OTHER_FINANCE_COST_INPUTS_MISSING:['Нужны подтверждённые строки 170 и 180 формы 2','2-shaklning 170 va 180-satrlari tasdiqlanishi kerak','Verified Form 2 lines 170 and 180 are required'],
     ORDINARY_SHARES_ONLY:['Только для обычных акций','Faqat oddiy aksiyalar uchun','Applies to ordinary shares only'],
     CAPITAL_CHANGED:['После отчётной даты изменился капитал','Hisobot sanasidan keyin kapital o‘zgargan','Capital changed after the balance sheet date'],
     INPUTS_MISSING:['Компоненты отсутствуют или недопустимы','Tarkibiy qismlar yetishmaydi yoki yaroqsiz','Components are incomplete or invalid'],
@@ -79,4 +81,15 @@ export function reportRatioReason(item,lang){
   };
   const texts=reasons[item.reason_code];
   return texts?pick(lang,...texts):item.reason_code||pick(lang,...reasons.INPUTS_MISSING);
+}
+
+// EBIT is Form 2 line 100. Pretax plus interest (240+180) only checks it; a
+// large gap means FX or one-off items sit between operating profit and pretax.
+export function reportRatioNote(item,lang){
+  if(item?.value==null||!(item.flags||[]).includes('EBIT_CONTROL_DIVERGENCE')||item.control_deviation==null)return '';
+  const pct=num(item.control_deviation*100,lang,0);
+  return pick(lang,
+    `Расходится с 240+180 на ${pct} %: крупные курсовые или разовые статьи`,
+    `240+180 dan ${pct} % farq qiladi: katta kurs farqlari yoki bir martalik moddalar`,
+    `Differs from 240+180 by ${pct}%: large FX or one-off items`);
 }

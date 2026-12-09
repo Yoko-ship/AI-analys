@@ -337,9 +337,12 @@ def test_current_hmkb_ratios_reach_api_and_exports(hmkb_rows,monkeypatch,tmp_pat
     assert '× 12 / 9' in exported_roe['formula']
 
 
-@pytest.mark.parametrize(('ticker', 'expected'), [('KSCM', 3243591), ('TGMQ', -12508126),
-                                                ('UZGFP', 11401436), ('BECM', -21569086),
-                                                ('UZIR', 30166395)])
+# EBIT is Form 2 line 100 (KSCM: Openinfo report 19053, where 240 + 180 gives
+# 3 243 591). The TGMQ, UZGFP and BECM captures hold only lines 240 and 180,
+# so they must not produce an EBIT from pretax + interest.
+@pytest.mark.parametrize(('ticker', 'expected'), [('KSCM', 8234657), ('TGMQ', None),
+                                                ('UZGFP', None), ('BECM', None),
+                                                ('UZIR', 365426685)])
 def test_catalog_ebit_uses_verified_income_lines_when_only_balance_is_blocked(monkeypatch, ticker, expected):
     from catalogue import filings
     from financial_columns import service as columns
@@ -370,6 +373,8 @@ def test_catalog_ebit_uses_verified_income_lines_when_only_balance_is_blocked(mo
         return service.filing_metrics('separate', period, ticker, 0, 1)['rows'][0]['metrics'].get('ebit', {})
 
     assert metric().get('value') == expected
+    if expected is None:
+        return
     assert metric()['unit'] == 'UZS_thousand'
     held.add(period)
     assert metric().get('value') is None
@@ -567,7 +572,7 @@ def test_uzngp_latest_ebit_keeps_zero_placeholder_empty_and_dates_the_verified_f
     latest = metric()
     assert latest.get('value') is None
     previous = latest.get('last_verified') or {}
-    assert previous.get('value') == 3899747511
+    assert previous.get('value') == 3374551670
     assert (previous['period_start'], previous['period_end']) == ('2020-01-01', '2020-12-31')
     assert 'report_id=3748' in previous['source_url']
     assert not metric('2025').get('last_verified')
