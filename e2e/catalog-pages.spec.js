@@ -27,7 +27,8 @@ for(const [theme,width] of [['light',1440],['dark',390]])for(const [code,selecto
   }
   if(['CN','DQ'].includes(code))await expect(page.locator('.catalog-main').getByRole('heading',{name:code==='CN'?'Новости':'Качество данных',exact:true})).toBeVisible();
   if(code==='HELP'){
-   for(const button of await body.locator('.terminal-code').all())expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(44);
+   // Layout heights are multiples of 1/64 px; at fractional offsets the float rect can read 43.99997 for a 44 px button.
+   for(const button of await body.locator('.terminal-code').all())expect(Math.round((await button.boundingBox()).height*64)/64).toBeGreaterThanOrEqual(44);
    expect(await body.locator('kbd').first().evaluate(e=>parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(12);
   }
   if(code==='EQS')expect(await body.locator('.terminal-valuation-meta code').evaluate(e=>parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(12);
