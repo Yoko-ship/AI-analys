@@ -740,6 +740,129 @@ def test_brbn_left_column_bank_balance_is_used_only_when_the_pdf_totals_match(re
         assert out['eps_basic']['other_filing']['value'] == 11
 
 
+POST_PERIOD_ISSUES = {
+    # Openinfo.uz, 30.09.2026. INFB: bank report 1325, lines 26a/26b; 800 000 000
+    # shares registered 21.07.2026 were only partly placed (fact 98506), and the
+    # 02.12.2026 meeting counted 1 586 063 100 votes (fact 100569). KFSK:
+    # insurance report 810, line 500 = 240 000 000, line 530 = 0; 30 000 000 000
+    # shares were registered on 21.10.2026 (fact 99917). The exchange already
+    # lists the later totals, so its count no longer fits the 30.09 capital.
+    'INFB': dict(org='25', kind='bank', isin='UZ7055560005', price=1000, quoted='2026-08-28',
+                 facts={'total_assets': 18190845496, 'total_equity': 2612669184, 'net_income': 530691428.98},
+                 lines={'share_capital': 1886063100, 'ordinary_share_capital': 1586063100,
+                        'preferred_share_capital': 300000000},
+                 shares=1586063100, claim=300000000, capital='ordinary_share_capital'),
+    'KFSK': dict(org='670', kind='insurance', isin='UZ7001100005', price=83, quoted='2026-12-10',
+                 facts={'total_assets': 907793455.99, 'total_equity': 279216545.55, 'net_income': 28817930.3},
+                 lines={'share_capital': 240000000, 'treasury_shares': 0},
+                 shares=239980700000, claim=19300, capital='share_capital'),
+}
+
+
+@pytest.mark.parametrize('ticker', ['INFB', 'KFSK'])
+@pytest.mark.parametrize('capital_matches', [True, False])
+def test_post_period_share_issue_keeps_the_reviewed_30_09_count(report, monkeypatch, ticker, capital_matches):
+    case = POST_PERIOD_ISSUES[ticker]
+    end = '2026-09-30'
+    report.update(period='2026Q3', financial_as_of=end, scope='separate', standard='nsbu')
+    report['issuer'].update(id=case['org'], ticker=ticker, organization_type=case['kind'])
+    report['verified_facts'] = [
+        dict(metric_code=key, value=value, period='2026Q3', unit_normalized='thousand UZS', verification_status='verified')
+        for key, value in case['facts'].items()]
+    report['instrument'] = dict(instrument_type='ordinary_share', isin=case['isin'], ticker=ticker,
+                                last_price=case['price'], market_as_of=case['quoted'], freshness={'status': 'fresh'})
+    exchange_listings(monkeypatch)
+    lines = dict(case['lines'])
+    if not capital_matches:
+        lines[case['capital']] += 1
+    rows = source_rows(report, **lines)
+    inject(monkeypatch, [{**row, 'period_start': end, 'period_end': end} for row in rows])
+    out = metrics(report)
+    book, eps, market = out['book_value_per_share'], out['eps_basic'], out['price_to_book']
+    expected = (case['facts']['total_equity'] - case['claim']) * 1000 / case['shares']
+    if not capital_matches:
+        # A reviewed count is used only beside the capital it was read against.
+        assert book['value'] is None
+        assert 'estimate' not in book and book['estimate_unavailable'] == 'CAPITAL_GAP'
+        return
+    assert book['value'] == pytest.approx(expected)
+    assert book['denominator_value'] == case['shares']
+    assert 'estimate' not in book and 'estimate_unavailable' not in book
+    assert eps['estimate']['value'] == pytest.approx(case['facts']['net_income'] * 1000 / case['shares'], abs=0.01)
+    if ticker == 'INFB':
+        # Last trade 28.08.2026, before the report date.
+        assert market['value'] is None and 'estimate' not in market
+        assert out['pe_annualized']['value'] is None and 'estimate' not in out['pe_annualized']
+    else:
+        assert market['value'] == pytest.approx(83 / expected)
+
+
+TNBN_URL = 'https://new-api.openinfo.uz/api/v2/reports/export-excel/?report_type=quarter&org_type=bank&report_id=1304&lang=ru'
+# Openinfo bank quarter report 1304 (Turonbank, 30.09.2026), unchanged since
+# 12.10.2026: the reporting-date balance is split across both columns.
+TNBN_LINES = [(36, '1', '1. Кассовая наличность и другие платежные документы', 226888913, 205281427),
+              (65, '14', '14. Итого активов', 13360362298, 9165004164),
+              (78, '25', '25. Итого обязательств', 10899278410, 8899075879),
+              (80, '26', '26. Уставный капитал', 2236659424, 0), (81, '26а', 'а. Акции - Обыкновенные', 2228214674, 0),
+              (82, '26б', 'б. Акции - Привилегированные', 8444750, 0), (83, '27', '27. Добавленный капитал', 218675, 0),
+              (84, '28', '28. Резервный капитал.', 260460491, 0), (89, '29', '29. Нераспределенная прибыль', 229673583, 0),
+              (90, '30', '30. Итого собственного капитала', 2727012173, 0),
+              (91, '31', '31. Итого обязательств и собственного капитала', 13626290583, 8899075879)]
+
+
+@pytest.mark.parametrize('case', ['match', 'sums_off', 'equity_fact_differs', 'components_differ',
+                                  'one_column_balances', 'missing_liabilities_fact'])
+def test_tnbn_split_bank_balance_columns_are_used_only_when_their_sums_reconcile(report, monkeypatch, case):
+    from financial_columns import nsbu
+    end = '2026-09-30'
+    report.update(period='2026Q3', financial_as_of=end, scope='separate', standard='nsbu')
+    report['issuer'].update(id='22', ticker='TNBN', organization_type='bank')
+    facts = {'total_assets': 22525366462, 'total_equity': 2727012173, 'total_liabilities': 19798354289,
+             'net_income': 34043865}
+    if case == 'equity_fact_differs':
+        facts['total_equity'] += 10
+    if case == 'missing_liabilities_fact':
+        del facts['total_liabilities']
+    report['verified_facts'] = [
+        dict(metric_code=key, value=value, period='2026Q3', unit_normalized='thousand UZS', verification_status='verified')
+        for key, value in facts.items()]
+    report['instrument'] = dict(instrument_type='ordinary_share', isin='UZ7035530003', ticker='TNBN', last_price=1926,
+                                market_as_of='2026-12-10', freshness={'status': 'fresh'})
+    exchange_listings(monkeypatch)
+    table = {code: [row, label, left, right] for row, code, label, left, right in TNBN_LINES}
+    if case == 'sums_off':
+        table['25'][2] += 100
+    elif case == 'components_differ':
+        table['29'][2] += 10
+    elif case == 'one_column_balances':
+        # The right column is a complete balance on its own: nothing may be added to it.
+        table['14'][3], table['31'][3] = 9165004164, 9165004164
+        table['25'][3], table['30'][3], table['29'][3] = 6437992,  9158566172, 9158566172
+    lines = [[4, ['Дата отчетности:', end]], [33, ['Бухгалтерский баланс - форма № 1']],
+             [34, ['Категории', '(тыс.сум.)', None]]]
+    lines += [[row, [label, left, right]] for row, label, left, right in table.values()]
+    form = dict(source_url=TNBN_URL, source_coverage={'complete': True}, sheets=[dict(
+        sheet='Квартальный отчет Банк рус', source_rows=[dict(row=i, cells=cells) for i, cells in lines])])
+    doc = dict(template='bank', quality='valid', scope='separate', issuer_id='22', period_end=end, unit_scale='1000',
+               currency='UZS', source_version='1304', source_url=TNBN_URL, source_forms=[form],
+               rows=nsbu.rows(form, template='bank'))
+    monkeypatch.setattr(source_store, 'read', lambda *a, **kw: [deepcopy(doc)])
+    out = metrics(report)
+    book, market, eps = out['book_value_per_share'], out['price_to_book'], out['eps_basic']
+    if case != 'match':
+        assert book['value'] is None and 'estimate' not in book
+        assert book['estimate_unavailable'] == 'FILING_NOT_MATCHED'
+        assert market['value'] is None and 'estimate' not in market
+        return
+    expected = (2727012173 - 8444750) * 1000 / 1310714514
+    shown = lambda row: row['value'] if row['value'] is not None else row['estimate']['value']
+    assert 'estimate_unavailable' not in book and 'estimate_unavailable' not in eps
+    assert shown(book) == pytest.approx(expected, abs=0.01)
+    assert shown(market) == pytest.approx(1926 / expected, abs=0.01)
+    assert shown(eps) == pytest.approx(34043865 * 1000 / 1310714514, abs=0.01)
+    assert shown(out['pe_annualized']) == pytest.approx(1926 / (34043865 * 1000 / 1310714514 * 12 / 9), abs=0.1)
+
+
 @pytest.mark.parametrize('case', ['match', 'components_differ', 'equity_fact_differs', 'unbalanced_funding',
                                   'second_line_off', 'empty_current_equity'])
 def test_ocbk_mistyped_bank_equity_total_is_recovered_only_from_reconciled_components(report, monkeypatch, case):

@@ -89,6 +89,7 @@ def _load(report):
         docs = source_store.read(issuer['id'], standard='NSBU', scope=report['scope'], period_end=report['financial_as_of'])
         docs = [d for d in docs if not d.get('period_end') or d['period_end'] == report['financial_as_of']]
         rows = _corroborated_bank_balance(report, docs, observations.nsbu(docs))
+        rows = _bank_balance_from_split_columns(report, docs, rows)
         rows = _bank_equity_from_components(report, docs, rows)
     else:
         docs = publication.snapshots(issuer['ticker'], scope=report['scope'])
@@ -174,6 +175,72 @@ def _corroborated_bank_balance(report, docs, rows):
                           'quality': 'valid' if value is not None else row.get('quality'), 'reason': None,
                           'corroborated_by': 'verified_report_totals', 'corroboration_urls': evidence})
         rows = [r for r in rows if not (r.get('source_form') == 'BANK_BS' and r.get('source_version') == version)] + dated
+    return rows
+
+
+BANK_SPLIT_LINES = ('14', '25', '26', '26а', '26б', '27', '28', '29', '30', '31')
+
+
+def _bank_balance_from_split_columns(report, docs, rows):
+    """Add up a reporting-date bank balance that was filed across both columns.
+
+    Some bank workbooks put part of each line in the opening column and the
+    rest in the reporting-date column, so neither column balances on its own.
+    The two are added only when neither column balances alone; the sums
+    satisfy line 14 = line 31 = line 25 + line 30, line 30 = lines 26-29 and
+    line 26 = 26a + 26b; and total assets, liabilities and equity each equal
+    the totals verified for this period. The summed lines replace the
+    reporting-date cells. Every other balance cell of that filing is dropped:
+    the opening column no longer describes the opening date, and the other
+    lines hold only part of their amount in either column.
+    """
+    end, facts = report.get('financial_as_of'), _facts(report)
+    expected = {key: decimal(facts.get(key, {}).get('value'))
+                for key in ('total_assets', 'total_liabilities', 'total_equity')}
+    if not end or None in expected.values():
+        return rows
+    for doc in docs:
+        version = doc.get('source_version')
+        if doc.get('template') != 'bank' or doc.get('quality') == 'blocked' or doc.get('period_end') != end:
+            continue
+        bank = [r for r in rows if r.get('source_form') == 'BANK_BS' and r.get('source_version') == version]
+        cells = {}
+        for row in bank:
+            if row.get('source_code') in BANK_SPLIT_LINES and row.get('role') in {'PRIMARY', 'COMPARATIVE'}:
+                cells.setdefault((row['role'], row['source_code']), []).append(row)
+        if (len(cells) != 2 * len(BANK_SPLIT_LINES) or any(len(found) != 1 for found in cells.values())
+                or any(found[0].get('unit') != 'UZS_thousand' or found[0].get('quality') not in {'valid', 'warn'}
+                       or decimal(found[0].get('value')) is None for found in cells.values())
+                or any(found[0].get('period_end') != end for (role, _), found in cells.items() if role == 'PRIMARY')):
+            continue
+        amount = {key: decimal(found[0]['value']) for key, found in cells.items()}
+        column = lambda role: {code: amount[(role, code)] for code in BANK_SPLIT_LINES}
+        current, opening = column('PRIMARY'), column('COMPARATIVE')
+        balances = lambda c: abs(c['14'] - c['31']) <= 1 and abs(c['31'] - c['25'] - c['30']) <= 1
+        if balances(current) or balances(opening):
+            continue
+        total = {code: current[code] + opening[code] for code in BANK_SPLIT_LINES}
+        if (total['14'] <= 0 or total['30'] <= 0 or abs(total['14'] - total['31']) > 1
+                or abs(total['31'] - total['25'] - total['30']) > 1
+                or abs(total['30'] - sum(total[code] for code in ('26', '27', '28', '29'))) > 1
+                or abs(total['26'] - total['26а'] - total['26б']) > 1
+                or abs(total['14'] - expected['total_assets']) > 1
+                or abs(total['25'] - expected['total_liabilities']) > 1
+                or abs(total['30'] - expected['total_equity']) > 1):
+            continue
+        evidence = [facts[key].get('source_url') for key in ('total_assets', 'total_liabilities', 'total_equity')]
+        summed = {id(cells[('PRIMARY', code)][0]): code for code in BANK_SPLIT_LINES}
+        repaired = []
+        for row in rows:
+            if row.get('source_form') == 'BANK_BS' and row.get('source_version') == version:
+                # Lines outside the reconciled set hold only part of their amount.
+                if id(row) not in summed:
+                    continue
+                row = {**{k: v for k, v in row.items() if k != 'reconciliation_issues'},
+                       'value': str(total[summed[id(row)]]), 'quality': 'valid', 'reason': None,
+                       'corroborated_by': 'bank_split_columns', 'corroboration_urls': evidence}
+            repaired.append(row)
+        rows = repaired
     return rows
 
 

@@ -893,5 +893,49 @@
       "balance_sheet": "https://new-api.openinfo.uz/api/v2/reports/bank/quarter/1331/",
       "extraordinary_meeting": "https://new-api.openinfo.uz/api/v2/disclosure/facts/99266/"
     }
+  },
+  {
+    "issuer_id": "25",
+    "ticker": "INFB",
+    "isin": "UZ7055560005",
+    "period_start": "2026-09-30",
+    "period_end": "2026-09-30",
+    "scope": "separate",
+    "source_standard": "NSBU",
+    "unit": "shares",
+    "ordinary_shares": "1586063100",
+    "source_url": "https://new-api.openinfo.uz/api/v2/reports/bank/quarter/1325/",
+    "class_capital_thousand": {"ordinary_share_capital": "1586063100", "preferred_share_capital": "300000000"},
+    "preferred_liquidation": {"outstanding_shares": "300000000", "uzs_per_share": "1000"},
+    "source_lines": {
+      "ordinary_shares": "Bank report 1325 (published 23.10.2026), balance at 30.09.2026, line 26a: ordinary share capital 1,586,063,100 thousand UZS, which is 1,586,063,100 ordinary shares of 1,000 UZS. The extraordinary meeting published 02.12.2026 (fact 100569) voted with exactly 1,586,063,100 shares. The exchange's 1,940,000,000 includes the 800,000,000-share closed issue registered 21.07.2026 (fact 98506, P0820-17), not fully placed by 30.09.2026.",
+      "class_capital_thousand": "Report 1325, lines 26a and 26b at 30.09.2026: ordinary 1,586,063,100 and preferred 300,000,000 thousand UZS; line 26 is 1,886,063,100.",
+      "preferred_liquidation": "300,000,000 INFBP preferred shares (exchange register; line 26b / 1,000 UZS par), valued at par as the class capital line files them. The charter's liquidation clause was not read.",
+      "balance_sheet": "https://new-api.openinfo.uz/api/v2/reports/bank/quarter/1325/",
+      "registered_issue": "https://new-api.openinfo.uz/api/v2/disclosure/facts/98506/",
+      "shareholder_meeting": "https://new-api.openinfo.uz/api/v2/disclosure/facts/100569/"
+    }
+  },
+  {
+    "issuer_id": "670",
+    "ticker": "KFSK",
+    "isin": "UZ7001100005",
+    "period_start": "2026-09-30",
+    "period_end": "2026-09-30",
+    "scope": "separate",
+    "source_standard": "NSBU",
+    "unit": "shares",
+    "ordinary_shares": "239980700000",
+    "closing_share_capital_thousand": "240000000",
+    "source_url": "https://new-api.openinfo.uz/api/v2/reports/insurance/quarter/810/",
+    "preferred_liquidation": {"outstanding_shares": "19300000", "uzs_per_share": "1"},
+    "source_lines": {
+      "ordinary_shares": "Insurance report 810 (published 27.10.2026), balance at 30.09.2026: charter capital (line 500, account 8300) 240,000,000 thousand UZS and own shares bought back (line 530) 0. At par 1 UZS that is 240,000,000,000 shares, of which 19,300,000 are KFSKP preferred, leaving 239,980,700,000 ordinary. The 24,500,000,000-share issue registered 30.03.2026 (fact 96054) is inside this capital (215,500,000 at 31.12.2025). The 30,000,000,000-share issue registered 21.10.2026 (fact 99917, P0061-25) is after the reporting date and explains the exchange's 269,980,700,000.",
+      "preferred_liquidation": "19,300,000 KFSKP preferred shares of 1 UZS (exchange register), valued at par. The charter's liquidation clause was not read.",
+      "balance_sheet": "https://new-api.openinfo.uz/api/v2/reports/insurance/quarter/810/",
+      "earlier_issue": "https://new-api.openinfo.uz/api/v2/disclosure/facts/96054/",
+      "later_issue": "https://new-api.openinfo.uz/api/v2/disclosure/facts/99917/",
+      "charter_after_issue": "https://new-api.openinfo.uz/api/v2/home/organizations/670/"
+    }
   }
 ]
