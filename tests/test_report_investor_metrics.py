@@ -458,6 +458,129 @@ def test_reviewed_share_disclosure_is_never_replaced_by_an_exchange_count(report
     assert calls == []
 
 
+def exchange_listings(monkeypatch, **rows):
+    from catalogue import market_store
+    monkeypatch.setattr(market_store, 'get_all_listings', lambda: {k: dict(v) for k, v in rows.items()})
+
+
+@pytest.mark.parametrize('case', ['near_match', 'exact_match', 'six_times', 'count_before_report', 'share_action',
+                                  'treasury', 'preferred_instrument', 'no_count'])
+def test_unconfirmed_share_count_gives_marked_estimates_beside_empty_confirmed_values(report, monkeypatch, case):
+    # A listed share count that is close to, but not proven by, the filed
+    # capital gives estimates. The confirmed value stays empty, so nothing
+    # that reads confirmed values (screener, history) ever sees an estimate.
+    from types import SimpleNamespace
+    import corporate_actions
+    exchange_report(report)
+    exchange_registry(monkeypatch)
+    listing = dict(ticker='ZZTQ', isin='UZ7099990001', shares_outstanding=400000, nominal=1000,
+                   updated_at='2026-11-20 08:00:00')
+    capital, treasury = {'exact_match': 400000, 'six_times': 2400000}.get(case, 408000), 0
+    if case == 'count_before_report':
+        listing['updated_at'] = '2026-09-29 08:00:00'
+    elif case == 'share_action':
+        action = SimpleNamespace(ex_date='2026-10-01', ratio=2, kind='split', source='https://openinfo.uz/x')
+        monkeypatch.setattr(corporate_actions, 'actions_for', lambda t: (action,) if t == 'ZZTQ' else ())
+    elif case == 'treasury':
+        treasury = 50
+    elif case == 'preferred_instrument':
+        report['instrument']['instrument_type'] = 'preferred_share'
+    exchange_listings(monkeypatch, **({} if case == 'no_count' else {'ZZTQ': listing}))
+    rows = source_rows(report, share_capital=capital, treasury_shares=treasury)
+    inject(monkeypatch, [{**r, 'period_start': '2026-09-30', 'period_end': '2026-09-30'} for r in rows])
+    out = metrics(report)
+    codes = ('book_value_per_share', 'price_to_book', 'eps_basic', 'pe_annualized')
+    for code in codes:
+        assert out[code]['value'] is None
+    if case not in {'near_match', 'exact_match'}:
+        for code in codes:
+            assert 'estimate' not in out[code]
+        return
+    book, pb, eps, pe = (out[code]['estimate'] for code in codes)
+    assert book['value'] == pytest.approx(600000 * 1000 / 400000)
+    assert pb['value'] == pytest.approx(1500 / 1500)
+    assert eps['value'] == pytest.approx(45000 * 1000 / 400000)
+    assert pe['value'] == pytest.approx(1500 / (45000 * 1000 / 400000 * 12 / 9))
+    assert book['source_url'] == 'https://www.uzse.uz/isu_infos/UZ7099990001/detail?locale=ru'
+    assert '400 000' in book['note_ru'] and '20.11.2026' in book['note_ru'] and book['note_uz'] and book['note_en']
+    assert ('2,0 %' in book['note_ru']) is (case == 'near_match')
+    assert 'конец периода' in eps['note_ru']
+    assert 'eps_closing_estimate' not in out
+
+
+@pytest.mark.parametrize('ordinary_line', [400000, 300000])
+def test_bank_estimate_takes_preferred_capital_at_par_and_says_so(report, monkeypatch, ordinary_line):
+    exchange_report(report, ticker='ZZBK', org='9002', organization_type='bank')
+    exchange_registry(monkeypatch,
+                      ZZBK=dict(isin='UZ7099990001', shares=4000000, par=100, as_of='2026-10-07', source='uzse isu_infos detail'),
+                      ZZBKP=dict(isin='UZ709999K011', shares=50000, par=100, as_of='2026-10-07', source='uzse isu_infos detail'))
+    exchange_listings(monkeypatch)
+    rows = source_rows(report, share_capital=ordinary_line + 5000, ordinary_share_capital=ordinary_line,
+                       preferred_share_capital=5000)
+    inject(monkeypatch, [{**r, 'period_start': '2026-09-30', 'period_end': '2026-09-30'} for r in rows])
+    out = metrics(report)
+    book, eps = out['book_value_per_share'], out['eps_basic']
+    assert book['value'] is None and eps['value'] is None
+    if ordinary_line != 400000:
+        # 25% apart from the listed count: no estimate at all.
+        assert 'estimate' not in book and 'estimate' not in eps
+        return
+    assert book['estimate']['value'] == pytest.approx((600000 - 5000) * 1000 / 4000000)
+    assert 'номинал' in book['estimate']['note_ru']
+    assert eps['estimate']['value'] == pytest.approx(45000 * 1000 / 4000000)
+    assert 'не вычтен' in eps['estimate']['note_ru']
+
+
+def test_brbn_keeps_confirmed_book_value_and_gets_an_estimated_eps(report, monkeypatch):
+    end = '2026-09-30'
+    report.update(period='2026Q3', financial_as_of=end, scope='separate', standard='nsbu')
+    report['issuer'].update(id='23', ticker='BRBN', organization_type='bank')
+    report['verified_facts'] = [
+        dict(metric_code=key, value=value, period='2026Q3', unit_normalized='thousand UZS', verification_status='verified')
+        for key, value in [('total_assets', 40981055277), ('total_equity', 5541146264), ('net_income', 259579809)]]
+    report['instrument'] = dict(instrument_type='ordinary_share', isin='UZ7018790004', last_price=84.06,
+                                market_as_of='2026-12-07', freshness={'status': 'fresh'})
+    exchange_listings(monkeypatch)
+    rows = source_rows(report, share_capital=5689083510, ordinary_share_capital=5688010260, preferred_share_capital=1073250)
+    inject(monkeypatch, [{**row, 'period_start': end, 'period_end': end} for row in rows])
+    out = metrics(report)
+    assert round(out['book_value_per_share']['value'], 2) == 116.15
+    assert 'estimate' not in out['book_value_per_share'] and 'estimate' not in out['price_to_book']
+    assert '41 744 320 841' in out['book_value_per_share']['note_ru']
+    eps = 259579809000 / 47698199248
+    assert out['eps_basic']['value'] is None
+    assert out['eps_basic']['estimate']['value'] == pytest.approx(eps)
+    assert round(out['eps_basic']['estimate']['value'], 2) == 5.44
+    assert 'не вычтен' in out['eps_basic']['estimate']['note_ru']
+    assert out['pe_annualized']['value'] is None
+    assert out['pe_annualized']['estimate']['value'] == pytest.approx(84.06 / (eps * 12 / 9))
+
+
+def test_estimates_never_replace_confirmed_or_older_verified_values(report, monkeypatch):
+    from financial_analysis import report_investor_metrics as subject
+    exchange_report(report)
+    exchange_registry(monkeypatch)
+    exchange_listings(monkeypatch, ZZTQ=dict(ticker='ZZTQ', isin='UZ7099990001', shares_outstanding=400000,
+                                             nominal=1000, updated_at='2026-11-20 08:00:00'))
+    rows = [{**r, 'period_start': '2026-09-30', 'period_end': '2026-09-30'}
+            for r in source_rows(report, share_capital=408000, treasury_shares=0)]
+    inject(monkeypatch, rows)
+    original = subject._include_history
+
+    def with_older(report, metrics):
+        original(report, metrics)
+        for row in metrics:
+            if row['metric_code'] == 'book_value_per_share':
+                row['last_verified'] = {'value': 1400, 'raw_result': '1400', 'period_end': '2026-06-30'}
+    monkeypatch.setattr(subject, '_include_history', with_older)
+    out = metrics(report)
+    assert 'estimate' not in out['book_value_per_share']
+    assert out['eps_basic']['estimate']['value'] == pytest.approx(112.5)
+    # A historical view is computed without estimates.
+    historical = subject.calculate(report, rows, None)
+    assert not any('estimate' in row for row in historical)
+
+
 @pytest.mark.parametrize('profit,treasury,conflicting_claim,has_book,has_eps', [
     (21848903.1, 0, None, True, True),
     (21848903.1, 1, None, False, False),

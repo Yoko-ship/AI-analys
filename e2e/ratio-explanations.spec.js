@@ -358,6 +358,56 @@ test('book value shows the reviewed share-count note when the issuer documents d
   await expect(eps.locator('td')).not.toContainText('41 744 320 841');
 });
 
+// Without a confirmed per-share value, an estimate from the period-end or
+// exchange share count is shown grey, prefixed ≈ and labelled; confirmed
+// values carry no marker and the CSV says which cells are estimates.
+for(const theme of ['light','dark'])test(`an estimate fills an empty per-share row, marked and muted (${theme})`,async({page},testInfo)=>{
+  await setup(page,'ru');
+  await page.addInitScript(theme=>localStorage.setItem('uz_stock_analyzer_theme',theme),theme);
+  const note='Оценка: 47 698 199 248 обычных акций на конец периода; по числу акций на конец периода, не среднее за период; дивиденды по привилегированным акциям не вычтены.';
+  await page.route('**/api/v1/issuers/*/ai-report**',route=>route.fulfill({json:{
+    status:'available',period:'2026Q3',scope:'separate',issuer:{organization_type:'bank'},ratios:[
+      {metric_code:'book_value_per_share',name_ru:'Балансовая стоимость на акцию, сум',value:116.15,raw_result:'116.15',unit:'UZS_per_share'},
+      {metric_code:'eps_basic',name_ru:'Базовая прибыль на акцию (EPS)',value:null,unit:'UZS_per_share',reason_code:'EPS_INPUTS_MISSING',
+        missing_inputs:['profit_ordinary','weighted_average_shares'],
+        estimate:{value:5.44,raw_result:'5.442',note_ru:note,note_uz:'uz',note_en:'en'}},
+      {metric_code:'pe_annualized',name_ru:'P/E по годовому темпу',value:null,unit:'ratio',reason_code:'PE_ANNUALIZED_INPUTS_MISSING',
+        missing_inputs:['eps_basic'],estimate:{value:11.58,raw_result:'11.58',note_ru:'Оценка: годовой темп × 12/9.',note_uz:'uz',note_en:'en'}},
+    ]}}));
+  await page.setViewportSize({width:1280,height:1000});
+  await page.goto('/catalog?t=HMKB&f=RAT');
+  const sector=page.locator('.terminal-report-ratios');
+  const row=name=>sector.getByRole('row').filter({has:page.getByText(name,{exact:true})});
+  const book=row('Балансовая стоимость на акцию, сум').locator('td');
+  await expect(book).toHaveText('116,15 UZS/акция');
+  await expect(book.locator('.terminal-ratio-estimate')).toHaveCount(0);
+  const eps=row('Базовая прибыль на акцию (EPS)').locator('td');
+  const value=eps.locator('.terminal-ratio-estimate');
+  await expect(value).toContainText('≈ 5,44 UZS/акция');
+  await expect(value).toContainText('оценка');
+  await expect(eps.locator('.muted').filter({hasText:'не вычтены'})).toHaveText(note);
+  // The reason for the missing confirmed value stays reachable as a title.
+  await expect(value).toHaveAttribute('title',/Отсутствуют или не подтверждены/);
+  await expect(row('P/E по годовому темпу').locator('.terminal-ratio-estimate')).toContainText('≈ 11,58 ×');
+  // Grey and quieter than a confirmed value, yet readable.
+  const [estimateColor,confirmedColor]=await Promise.all([value.evaluate(el=>getComputedStyle(el).color),book.evaluate(el=>getComputedStyle(el).color)]);
+  expect(estimateColor).not.toBe(confirmedColor);
+  expect(await textContrast(value)).toBeGreaterThanOrEqual(4.5);
+  const [download]=await Promise.all([page.waitForEvent('download'),sector.getByRole('button',{name:'CSV',exact:true}).click()]);
+  const csv=await readDownload(download);
+  expect(csv).toContain('≈5.442 (оценка)');
+  expect(csv).toContain('116.15');
+  expect(csv).not.toContain('≈116');
+  await page.setViewportSize({width:390,height:900});
+  await expect(value).toBeVisible();
+  // The label is never cut at the cell edge on a phone.
+  expect(await eps.evaluate(td=>{const cell=td.getBoundingClientRect(),label=td.querySelector('.terminal-ratio-estimate-label').getBoundingClientRect();
+    return label.right<=cell.right+0.5&&label.left>=cell.left-0.5;})).toBe(true);
+  expect(await sector.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  await sector.screenshot({path:testInfo.outputPath(`estimate-ratios-${theme}-390.png`),animations:'disabled'});
+});
+
 const ebitText={
   ru:{missing:'Нужна подтверждённая строка 100 формы 2',note:'Расходится с 240+180 на 92 %: крупные курсовые или разовые статьи',
       other:'Нужны подтверждённые строки 170 и 180 формы 2',fx:'Курсовые и прочие финансовые расходы'},

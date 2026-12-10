@@ -71,6 +71,10 @@
   font-variant-numeric:tabular-nums;
 }
 .catalog-terminal-ui .terminal-report-ratios .terminal-table td.is-missing { color:var(--text-secondary); font-weight:400; }
+/* An estimate stays grey like a missing value, so it never reads as a confirmed figure. */
+.catalog-terminal-ui .terminal-report-ratios .terminal-ratio-estimate { color:var(--text-secondary); }
+.catalog-terminal-ui .terminal-report-ratios .terminal-ratio-estimate-value { white-space:nowrap; }
+.catalog-terminal-ui .terminal-report-ratios .terminal-ratio-estimate-label { font-size:11px; letter-spacing:.02em; }
 .catalog-terminal-ui .terminal-report-ratios td :is(.muted,div:has(a)) {
   /* The reason names what is missing, so it is never cut. It uses the whole
      value cell, which keeps it to one or two short muted lines on desktop. */

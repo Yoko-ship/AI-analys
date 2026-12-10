@@ -15,7 +15,8 @@ export function visibleReportRatios(rows = []) {
     if (withoutForecast(row)) return false;
     if (hasBookValue && row.metric_code === 'price_to_book') return false;
     if (hasIssuerPE && row.metric_code === 'eps_basic' && row.value == null
-        && row.last_verified?.value == null && row.other_filing?.value == null) return false;
+        && row.last_verified?.value == null && row.other_filing?.value == null
+        && row.estimate?.value == null) return false;
     return true;
   });
 }
@@ -31,6 +32,18 @@ export function displayReportRatio(item, lang) {
   const quoteLabel = dates.length ? pick(lang, 'Котировка', 'Kotirovka', 'Quote') + ' ' + dates.join(' – ') : '';
   return {...item, ...last, reason_code:null, market_as_of:last.market_as_of, asOfLabel:label + ' ' + period, quoteLabel,
     datedExport:String(last.raw_result ?? last.value) + ' (' + [period, quoteLabel].filter(Boolean).join(', ') + ')'};
+}
+
+// An estimate is shown only where no confirmed or older verified value exists.
+// It is computed from the period-end or exchange share count, so it is marked
+// on screen and in the CSV; confirmed values carry no marker.
+export function reportRatioEstimate(item,lang){
+  const estimate=item?.estimate;
+  if(item?.value!=null||item?.last_verified?.value!=null||estimate?.value==null)return null;
+  const label=pick(lang,'оценка','taxminiy','estimate');
+  const raw=String(estimate.raw_result??estimate.value);
+  return {value:estimate.value,raw,label,note:pick(lang,estimate.note_ru,estimate.note_uz,estimate.note_en)||estimate.note_ru||'',
+    exportValue:'≈'+raw+' ('+label+')'};
 }
 
 export function reportRatioUnit(unit,lang){

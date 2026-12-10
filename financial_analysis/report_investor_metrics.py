@@ -463,6 +463,217 @@ def derived_basis(report, rows):
     return basis
 
 
+# An exchange count is used for a marked estimate when the capital it implies
+# is within this share of the capital the issuer filed for the reporting date.
+ESTIMATE_CAPITAL_TOLERANCE = decimal('0.05')
+
+
+def _exchange_class(registry, listings, ticker):
+    """One share class as the exchange lists it: the reviewed registry first, then the listing cache."""
+    entry = registry.get(ticker)
+    if entry and entry.get('isin'):
+        return {'shares': decimal(entry.get('shares')), 'par': decimal(entry.get('par')),
+                'as_of': str(entry.get('as_of') or '')[:10], 'isin': entry['isin'],
+                'source': 'exchange_registry', 'source_url': _exchange_url(entry)}
+    listing = listings.get(ticker)
+    if listing and listing.get('isin'):
+        return {'shares': decimal(listing.get('shares_outstanding')), 'par': decimal(listing.get('nominal')),
+                'as_of': str(listing.get('updated_at') or '')[:10], 'isin': listing['isin'],
+                'source': 'exchange_listing', 'source_url': _exchange_url(listing)}
+    return None
+
+
+def estimated_basis(report, rows):
+    """An exchange share count close to, but not proven by, the filed capital.
+
+    Used only for values marked as estimates, never for confirmed indicators.
+    The count must be dated on or after the reporting date with no split,
+    consolidation or bonus issue in between, and count × par (plus any
+    preferred class) must be within ESTIMATE_CAPITAL_TOLERANCE of the filed
+    share capital: the class line for banks, Form 1 line 410 with no own shares
+    for companies. Preferred shares are valued at par.
+    """
+    issuer = report.get('issuer') or {}
+    end = report.get('financial_as_of')
+    instrument = report.get('instrument') or {}
+    if (report.get('standard', '').lower() != 'nsbu' or report.get('scope') != 'separate'
+            or not end or not issuer.get('id') or not issuer.get('ticker')
+            or instrument.get('instrument_type') not in (None, 'ordinary_share')):
+        return None
+    from catalogue import market_store
+    registry = market_store._share_registry()
+    try:
+        listings = market_store.get_all_listings()
+    except Exception:
+        listings = {}
+    ticker = issuer['ticker'].upper()
+    ordinary, preferred = (_exchange_class(registry, listings, t) for t in (ticker, ticker + 'P'))
+    if not ordinary or (instrument.get('isin') and ordinary['isin'] != instrument['isin']):
+        return None
+    if preferred and (preferred['isin'] == ordinary['isin'] or preferred['isin'][:7] != ordinary['isin'][:7]):
+        preferred = None
+    for entry in filter(None, (ordinary, preferred)):
+        if (entry['shares'] is None or entry['par'] is None or entry['shares'] <= 0 or entry['par'] <= 0
+                or entry['shares'] != int(entry['shares']) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', entry['as_of'])
+                or entry['as_of'] < end or _share_actions_between(issuer['ticker'], end, entry['as_of'])):
+            return None
+    group = _compatible(report, rows, _facts(report))
+    if not group:
+        return None
+    at_par = lambda entry: entry['shares'] * entry['par'] / 1000
+    filed_class = _pick(group, 'ordinary_share_capital', 'UZS_thousand', end)
+    if filed_class['components']:
+        filed_preferred = _pick(group, 'preferred_share_capital', 'UZS_thousand', end)
+        if filed_preferred['components'] and (filed_preferred['value'] is None or filed_preferred['value'] < 0):
+            return None
+        filed, expected = filed_class['value'], at_par(ordinary)
+        claim = (filed_preferred['value'] if filed_preferred['components']
+                 else at_par(preferred) if preferred else decimal(0))
+    else:
+        capital, treasury = (_pick(group, key, 'UZS_thousand', end) for key in ('share_capital', 'treasury_shares'))
+        if treasury['components'] and treasury['value'] != 0:
+            return None
+        claim = at_par(preferred) if preferred else decimal(0)
+        filed, expected = capital['value'], at_par(ordinary) + claim
+    if filed is None or filed <= 0:
+        return None
+    gap = abs(expected - filed) / filed
+    if gap > ESTIMATE_CAPITAL_TOLERANCE:
+        return None
+    return {'ordinary_shares': ordinary['shares'], 'preferred_claim_thousand': claim, 'has_preferred': claim > 0,
+            'count_as_of': ordinary['as_of'], 'count_source': ordinary['source'], 'gap_pct': gap * 100,
+            'filed_capital_thousand': filed, 'source_url': ordinary['source_url']}
+
+
+def _filed_preferred(report, rows):
+    """The preferred capital line a bank files, at par, when present."""
+    group = _compatible(report, rows, _facts(report))
+    line = _pick(group, 'preferred_share_capital', 'UZS_thousand', report['financial_as_of']) if group else None
+    if line and line['components'] and line['value'] is not None and line['value'] >= 0:
+        return line['value']
+    return None
+
+
+def _grouped(value):
+    return f'{int(value):,}'.replace(',', ' ')
+
+
+def _estimate_notes(*, count, estimate, claim=None, flow=False, preferred=False, months=None):
+    if estimate:
+        day = '.'.join(reversed(estimate['count_as_of'].split('-')))
+        gap = estimate['gap_pct']
+        same = gap < decimal('0.05')
+        shown = f'{gap:.1f}'
+        ru = (f'{_grouped(count)} обычных акций по данным биржи на {day}; '
+              + ('совпадает с уставным капиталом в балансе' if same else f'уставный капитал в балансе расходится на {shown.replace(".", ",")} %'))
+        uz = (f'birja ma’lumotiga ko‘ra {day} holatiga {_grouped(count)} ta oddiy aksiya; '
+              + ('balansdagi ustav kapitali bilan mos' if same else f'balansdagi ustav kapitalidan {shown.replace(".", ",")} % farq qiladi'))
+        en = (f'{_grouped(count)} ordinary shares per the exchange on {day}; '
+              + ('matches the share capital in the balance sheet' if same else f'differs from the balance-sheet share capital by {shown}%'))
+    else:
+        ru = f'{_grouped(count)} обычных акций на конец периода'
+        uz = f'davr oxiridagi {_grouped(count)} ta oddiy aksiya'
+        en = f'{_grouped(count)} ordinary shares at the period end'
+    parts = [[ru], [uz], [en]]
+    if claim:
+        parts[0].append(f'привилегированные акции вычтены по номиналу ({_grouped(claim)} тыс. сум)')
+        parts[1].append(f'imtiyozli aksiyalar nominal qiymatida chegirildi ({_grouped(claim)} ming so‘m)')
+        parts[2].append(f'preferred shares deducted at par ({_grouped(claim)} thousand UZS)')
+    if flow:
+        parts[0].append('по числу акций на конец периода, не среднее за период')
+        parts[1].append('davr oxiridagi aksiyalar soni bo‘yicha, davr o‘rtachasi emas')
+        parts[2].append('uses the period-end share count, not the period average')
+        if preferred:
+            parts[0].append('дивиденды по привилегированным акциям не вычтены')
+            parts[1].append('imtiyozli aksiyalar dividendi chegirilmagan')
+            parts[2].append('preferred dividends not deducted')
+    if months:
+        parts[0].append(f'годовой темп × 12/{months}')
+        parts[1].append(f'yillik sur’at × 12/{months}')
+        parts[2].append(f'annual pace × 12/{months}')
+    return {f'note_{lang}': prefix + '; '.join(items) + '.'
+            for lang, prefix, items in zip(('ru', 'uz', 'en'), ('Оценка: ', 'Taxminiy: ', 'Estimate: '), parts)}
+
+
+def _open_for_estimate(row):
+    return (row is not None and row.get('value') is None and not row.get('last_verified')
+            and not row.get('other_filing') and row.get('calculation_status') not in {'conflict', 'not_applicable'}
+            and row.get('reason_code') != 'ORDINARY_SHARES_ONLY')
+
+
+def _fill_estimates(report, rows, metrics):
+    """Attach marked estimates beside empty per-share indicators.
+
+    The confirmed ``value`` is never changed. An ``estimate`` holds a value
+    computed from the period-end share count (confirmed when available, else an
+    exchange count close to the filed capital), with preferred shares at par
+    and, for EPS, no preferred dividend deducted. Screeners and history read
+    only confirmed values.
+    """
+    instrument = report.get('instrument') or {}
+    if (report.get('standard', '').lower() != 'nsbu' or report.get('scope') != 'separate'
+            or instrument.get('instrument_type') not in (None, 'ordinary_share')):
+        return
+    by_code = {row['metric_code']: row for row in metrics}
+    book, market, eps, pace = (by_code.get(code) for code in
+                               ('book_value_per_share', 'price_to_book', 'eps_basic', 'pe_annualized'))
+    if not any(_open_for_estimate(row) for row in (book, market, eps, pace)):
+        return
+    confirmed = (decimal(book.get('denominator_value')) if book and 'ordinary_shares' not in book.get('missing_inputs', [])
+                 else None)
+    exchange = estimated_basis(report, rows)
+    if confirmed is not None and confirmed > 0:
+        count, source = confirmed, book.get('share_disclosure_url')
+        exchange_note = None
+        if exchange:
+            claim, has_preferred = exchange['preferred_claim_thousand'], exchange['has_preferred']
+        else:
+            claim = _filed_preferred(report, rows)
+            has_preferred = claim is None or claim > 0
+    elif exchange:
+        count, source, exchange_note = exchange['ordinary_shares'], exchange['source_url'], exchange
+        claim, has_preferred = exchange['preferred_claim_thousand'], exchange['has_preferred']
+    else:
+        return
+    end, facts = report['financial_as_of'], _facts(report)
+    basis = {'ordinary_shares': str(count), 'count_as_of': exchange_note['count_as_of'] if exchange_note else end,
+             'count_source': exchange_note['count_source'] if exchange_note else 'confirmed',
+             'gap_pct': float(exchange_note['gap_pct']) if exchange_note else None, 'has_preferred': has_preferred,
+             'preferred_claim_thousand': str(claim) if claim is not None else None}
+
+    def attach(row, value, notes):
+        row['estimate'] = {'value': number(value), 'raw_result': str(value), **notes, 'basis': basis, 'source_url': source}
+
+    price, quoted = decimal(instrument.get('last_price')), instrument.get('market_as_of')
+    price_ok = lambda row: (price is not None and price > 0 and quoted and quoted >= end
+                            and 'usable_quote' not in row.get('missing_inputs', [])
+                            and not _share_actions_between(report['issuer']['ticker'], end, quoted))
+    equity = decimal(facts.get('total_equity', {}).get('value'))
+    book_estimate = None
+    if equity is not None and claim is not None:
+        book_estimate = ratio((equity - claim) * 1000, count)
+    if book_estimate is not None and _open_for_estimate(book):
+        attach(book, book_estimate, _estimate_notes(count=count, estimate=exchange_note, claim=claim))
+    if (book_estimate is not None and book_estimate > 0 and _open_for_estimate(market)
+            and market.get('reason_code') != 'CAPITAL_CHANGED' and price_ok(market)):
+        attach(market, ratio(price, book_estimate), _estimate_notes(count=count, estimate=exchange_note, claim=claim))
+
+    closing = by_code.get('eps_closing_estimate')
+    profit = decimal(facts.get('net_income', {}).get('value'))
+    per_share = decimal(closing['raw_result']) if closing and closing.get('value') is not None else None
+    eps_notes = _estimate_notes(count=count, estimate=exchange_note, flow=True, preferred=has_preferred)
+    if (per_share is None and profit is not None and _open_for_estimate(eps)
+            and 'reported_eps_conflict' not in eps.get('missing_inputs', [])):
+        per_share = ratio(profit * 1000, count)
+        if per_share is not None:
+            attach(eps, per_share, eps_notes)
+    months = (pace or {}).get('annualization_factor') or ''
+    months = int(months.split('/')[1]) if re.fullmatch(r'12/\d+', months) else None
+    if per_share is not None and per_share > 0 and months and _open_for_estimate(pace) and price_ok(pace):
+        attach(pace, ratio(price, per_share * 12 / months),
+               _estimate_notes(count=count, estimate=exchange_note, flow=True, preferred=has_preferred, months=months))
+
+
 def calculate(report, rows, share_basis=None):
     facts = _facts(report)
     end, start = report['financial_as_of'], report['financial_as_of'][:4] + '-01-01'
@@ -990,6 +1201,10 @@ def project(report):
         except Exception:
             logging.getLogger(__name__).warning('Exchange share count unavailable for %s', report['issuer']['ticker'], exc_info=True)
     metrics = _with_history(report, rows, basis)
+    try:
+        _fill_estimates(report, rows, metrics)
+    except Exception:
+        logging.getLogger(__name__).warning('Estimated per-share indicators unavailable for %s', report['issuer']['ticker'], exc_info=True)
     eps = next((r for r in metrics if r['metric_code'] == 'eps_basic'), {})
     if eps.get('value') is None and {'profit_ordinary', 'weighted_average_shares'}.intersection(eps.get('missing_inputs', [])):
         from .report_valuation import issuer_pe_ttm
