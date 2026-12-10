@@ -1,5 +1,6 @@
 """Vertical website films with recorded motion, narration and phrase captions."""
 import json
+import tempfile
 import math
 from pathlib import Path
 import re
@@ -108,31 +109,43 @@ def assemble(storyboard, folder, progress):
     return output
 
 
+def render_bed(music, seconds, path):
+    """The music bed as a file of exactly ``seconds``: looped, loudness-normalised, trimmed and faded.
+
+    Its only input is the looping soundtrack, so it ends where its trim ends and nowhere else. The
+    bed's own timestamps come from its sample count, so a soundtrack whose timestamps jump, or an
+    ffmpeg build whose filters shift them, cannot end the music early or misplace the fades.
+    """
+    command(['ffmpeg', '-y', '-v', 'error', '-stream_loop', '-1', '-i', str(music), '-vn', '-af',
+             'loudnorm=I=-25:TP=-3:LRA=11,aresample=48000,asetpts=N/SR/TB,'
+             f'atrim=duration={seconds},afade=t=in:d=0.3,afade=t=out:st={max(0, seconds - 1)}:d=1',
+             '-ac', '2', '-c:a', 'pcm_s16le', str(path)])
+    rendered = duration(path)
+    if abs(rendered - seconds) > 0.05:
+        raise RuntimeError(f'The music bed rendered {rendered:.2f} s of the {seconds:.2f} s it must cover')
+    return path
+
+
 def mix_soundtrack(narration, music, output):
     if not Path(music).is_file():
         raise FileNotFoundError('The configured soundtrack is missing')
     seconds = duration(narration)
-    # Mix after scene joins so music keeps playing through cuts and speech pauses.
-    # The looped bed gets timestamps from its sample count before the trim and
-    # fades: a soundtrack whose own timestamps jump, or an ffmpeg build whose
-    # filters shift them, would otherwise end the music early or fade it at the
-    # wrong moment and leave the end of the video silent.
-    # The bed alone sets the length. sidechaincompress ends when its detector
-    # ends and amix duration=first when the voice ends; either would drop the
-    # bed's last seconds whenever it lags (loudnorm looks 3 s ahead) or the
-    # narration audio stops before the picture. So the detector is padded
-    # without end, the voice is padded to the video length, and amix waits for
-    # both inputs.
-    filters = (
-        f'[0:a]apad=whole_dur={seconds},asplit=2[voice][detector];'
-        '[detector]apad[sidechain];'
-        '[1:a]loudnorm=I=-25:TP=-3:LRA=11,aresample=48000,asetpts=N/SR/TB,'
-        f'atrim=duration={seconds},afade=t=in:d=0.3,afade=t=out:st={max(0, seconds - 1)}:d=1[bed];'
-        '[bed][sidechain]sidechaincompress=threshold=0.02:ratio=6:attack=25:release=500[ducked];'
-        '[voice][ducked]amix=inputs=2:duration=longest:normalize=0,'
-        'alimiter=limit=0.95:level=false:latency=true[audio]'
-    )
-    command(['ffmpeg', '-y', '-v', 'error', '-i', str(narration), '-stream_loop', '-1', '-i', str(music),
-             '-filter_complex_threads', '1', '-filter_complex', filters, '-map', '0:v:0', '-map', '[audio]',
-             '-c:v', 'copy', '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', '192k',
-             '-t', str(seconds), '-movflags', '+faststart', str(output)])
+    output = Path(output)
+    # Mix after scene joins so music keeps playing through cuts and speech pauses. The bed is
+    # rendered first: an endless input inside this mix ended wherever ffmpeg's thread timing left
+    # it, which on some builds dropped the music's last half second. Here every input is a finite
+    # file. The voice is padded to the picture and the ducking detector without end, so neither
+    # can end the mix before the bed does.
+    with tempfile.TemporaryDirectory(dir=output.parent) as folder:
+        bed = render_bed(music, seconds, Path(folder) / 'bed.wav')
+        filters = (
+            f'[0:a]apad=whole_dur={seconds},asplit=2[voice][detector];'
+            '[detector]apad[sidechain];'
+            '[1:a][sidechain]sidechaincompress=threshold=0.02:ratio=6:attack=25:release=500[ducked];'
+            '[voice][ducked]amix=inputs=2:duration=longest:normalize=0,'
+            'alimiter=limit=0.95:level=false:latency=true[audio]'
+        )
+        command(['ffmpeg', '-y', '-v', 'error', '-i', str(narration), '-i', str(bed),
+                 '-filter_complex_threads', '1', '-filter_complex', filters, '-map', '0:v:0', '-map', '[audio]',
+                 '-c:v', 'copy', '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', '192k',
+                 '-t', str(seconds), '-movflags', '+faststart', str(output)])
