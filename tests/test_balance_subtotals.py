@@ -118,6 +118,16 @@ class TestRealFilings:
         assert c140["status"] == "immaterial"
         assert c140["value"] == c140["filed"] == Decimal("769007516")
 
+    def test_an_equity_total_missing_its_leading_digit_is_repaired(self):
+        # BECM 2025Q3 стр.480: 96 373 091 filed; 410+430+450 give 596 373 091
+        # and so does 780 − 770 (735 848 956 − 139 475 865).
+        c480 = resolutions("BECM_2025Q3", ("c480",))["c480"]
+        assert c480["current"]["status"] == "repaired"
+        assert c480["current"]["filed"] == Decimal("96373091")
+        assert c480["current"]["value"] == Decimal("596373091")
+        assert c480["previous"]["status"] == "consistent"
+        assert c480["previous"]["value"] == Decimal("621150568")
+
     def test_a_filing_that_adds_up_is_left_as_filed(self):
         checked = resolutions("KVTS_2026Q2")
         assert {columns[c]["status"] for columns in checked.values() for c in columns} == {"consistent"}
@@ -151,6 +161,50 @@ class TestWitnessRules:
         ]), "form1", balance_subtotals.ALL_CODES)
         resolution = balance_subtotals.reconcile(rows, ("c600",))["c600"]["current"]
         assert (resolution["status"], resolution["value"]) == ("conflict", None)
+
+
+EQUITY_LABEL = "Итого по разделу I (стр.410+420+430-440+450+460+470)"
+TOTAL_LABEL = "Всего по пассиву баланса (стр.480+770)"
+
+
+def equity_form(total, parts, liabilities, passive):
+    """Section I of Form №1 with 410, 430 and 450 filled and the rest at nought."""
+    share, reserve, retained = parts
+    return sector_inputs.source_line_pairs(synthetic([
+        (400, "Всего по активу баланса (стр.130+стр.390)", 0.0, passive),
+        (410, "Уставный капитал", 0.0, share), (420, "Добавленный капитал", 0.0, 0.0),
+        (430, "Резервный капитал", 0.0, reserve), (440, "Выкупленные собственные акции", 0.0, 0.0),
+        (450, "Нераспределенная прибыль (непокрытый убыток)", 0.0, retained),
+        (460, "Целевые поступления", 0.0, 0.0), (470, "Резервы предстоящих расходов", 0.0, 0.0),
+        (480, EQUITY_LABEL, 0.0, total),
+        (770, "Итого по разделу II (стр.490+600)", 0.0, liabilities),
+        (780, TOTAL_LABEL, 0.0, passive),
+    ]), "form1", balance_subtotals.ALL_CODES)
+
+
+class TestEquityTotal:
+    def test_a_total_nine_above_its_parts_and_the_balance_is_repaired(self):
+        # UZIR 2026Q3 (report 19045): 480 is 1 010 784 365; 410+430+450 and
+        # 780 − 770 both give 1 010 784 356.
+        rows = equity_form(1010784365.0, (279750155.0, 780970073.0, -49935872.0), 1956980190.0, 2967764546.0)
+        resolution = sector_inputs.reconcile_subtotals({f"form1:{c}": row for c, row in rows.items()})
+        assert ("c480", "current", "repaired") in resolution
+        resolved = balance_subtotals.reconcile(rows, ("c480",))["c480"]["current"]
+        assert resolved["value"] == Decimal("1010784356")
+
+    def test_a_total_the_balance_confirms_is_kept_against_its_parts(self):
+        # TGMQ 2026Q3 (report 19198): 480 = 780 − 770 = −27 053 601, its parts
+        # give −27 053 501. The total is confirmed; the components are not.
+        rows = equity_form(-27053601.0, (1000000.0, 0.0, -28053501.0), 315509111.0, 288455510.0)
+        resolved = balance_subtotals.reconcile(rows, ("c480",))["c480"]["current"]
+        assert (resolved["status"], resolved["value"]) == ("consistent", Decimal("-27053601"))
+
+    def test_the_parts_alone_do_not_replace_a_filed_total(self):
+        rows = equity_form(1010784365.0, (279750155.0, 780970073.0, -49935872.0), 1956980190.0, 0.0)
+        lines = {f"form1:{c}": row for c, row in rows.items()}
+        sector_inputs.reconcile_subtotals(lines)
+        assert Decimal(lines["form1:c480"]["raw_current"]) == Decimal("1010784365")
+        assert "reconciliation" not in lines["form1:c480"]
 
 
 class TestCatalogueParse:
@@ -228,6 +282,21 @@ class TestAnalysisInputs:
         assert "600" in notes[0]["message"]
         *_, withheld = sector_inputs.prepare_inputs(self.snapshot(), {"balance": table("BECM_2025Q3")})
         assert "FORM1_SUBTOTAL_CONFLICT" in {n["code"] for n in sector_validation.subtotal_notes(withheld, "en")}
+
+    def test_the_analysis_reads_the_repaired_equity_total(self):
+        values, _previous, _opening, lines = sector_inputs.prepare_inputs(self.snapshot(), {"balance": table("BECM_2025Q3")})
+        assert Decimal(values["total_equity"]) == 596_373_091
+        assert Decimal(lines["form1:c480"]["filed_current"]) == 96_373_091
+        assert sector_inputs.equity_components_gap(values) == 0
+        assert sector_calculations.balance_gate(values)["status"] == "passed"
+        repaired = next(n for n in sector_validation.subtotal_notes(lines, "en") if n["code"] == "FORM1_SUBTOTAL_REPAIRED")
+        assert "form1:c480" in repaired["lines"]
+
+    def test_an_equity_total_no_two_witnesses_confirm_is_not_withheld(self):
+        rows = equity_form(1010784365.0, (279750155.0, 780970073.0, -49935872.0), 1956980190.0, 2967764000.0)
+        lines = {f"form1:{c}": row for c, row in rows.items()}
+        sector_inputs.reconcile_subtotals(lines)
+        assert Decimal(lines["form1:c480"]["raw_current"]) == Decimal("1010784365")
 
 
 class TestStoredCurrentSection:

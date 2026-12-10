@@ -924,6 +924,66 @@ def test_ocbk_mistyped_bank_equity_total_is_recovered_only_from_reconciled_compo
     assert eps['estimate']['value'] == pytest.approx(266360000 * 1000 / 500000000)
 
 
+@pytest.mark.parametrize('case', ['match', 'equity_fact_differs', 'passive_differs', 'components_differ',
+                                  'liabilities_fact_differs', 'total_agrees'])
+def test_becm_form1_equity_total_is_recovered_only_where_the_balance_confirms_its_components(monkeypatch, case):
+    # Openinfo jsc quarter report 17737 (BECM, 30.09.2025): стр.480 is filed as
+    # 96 373 091; 410 + 430 + 450 = 596 373 091 = 780 − 770, and 400 = 780.
+    from financial_columns import nsbu
+    from financial_analysis.report_investor_metrics import _compatible, _facts, _load
+    filed = json.loads((Path(__file__).parent / 'fixtures/form1_subtotals.json').read_text())['BECM_2025Q3']['rows']
+    current = {'400': 735848956.0, '480': 96373091.0, '770': 139475865.0, '780': 735848956.0, '450': 430750302.0}
+    if case == 'passive_differs':
+        current['780'] += 100
+    elif case == 'components_differ':
+        current['450'] += 10
+    elif case == 'total_agrees':
+        current['480'] = 596373091.0
+    cells = []
+    for row in filed:
+        values = list(row['numeric_values'])
+        code = f'{int(values[0]):03d}' if values and float(values[0]).is_integer() and len(values) == 3 else None
+        if code in current:
+            values[2] = current[code]
+        cells.append([row['label'], *values])
+    end = '2025-09-30'
+    url = 'https://new-api.openinfo.uz/api/v2/reports/export-excel/?report_type=quarter&org_type=jsc&report_id=17737&lang=ru'
+    form = dict(source_url=url, source_coverage={'complete': True}, sheets=[dict(
+        sheet='Квартальный отчет АО рус', source_rows=[dict(row=i, cells=c) for i, c in enumerate(cells)])])
+    doc = dict(template='general', quality='valid', scope='separate', issuer_id='97', period_end=end, unit_scale='1000',
+               currency='UZS', source_version='17737', source_url=url, source_forms=[form],
+               rows=nsbu.rows(form, template='general', default_form='F1'))
+    monkeypatch.setattr(source_store, 'read', lambda *a, **kw: [deepcopy(doc)])
+    equity = 596373091 + (10 if case == 'equity_fact_differs' else 0)
+    liabilities = 139475865 + (10 if case == 'liabilities_fact_differs' else 0)
+    report = dict(issuer={'id': '97', 'ticker': 'BECM'}, standard='nsbu', scope='separate', period='2025Q3',
+                  financial_as_of=end, verified_facts=[
+                      dict(metric_code=key, value=value, period='2025Q3', unit_normalized='thousand UZS',
+                           verification_status='verified', source_url=url)
+                      for key, value in [('total_assets', 735848956), ('total_equity', equity),
+                                         ('total_liabilities', liabilities)]])
+    rows = _load(report)
+    primary = {r['metric_id']: r for r in rows if r.get('role') == 'PRIMARY' and r.get('source_form') == 'F1'}
+    if case == 'total_agrees':
+        assert decimal_value(primary['total_equity']) == 596373091
+        assert 'corroborated_by' not in primary['total_equity']
+        return
+    if case != 'match':
+        assert decimal_value(primary['total_equity']) == 96373091
+        assert primary['total_equity']['quality'] == 'blocked'
+        return
+    assert decimal_value(primary['total_equity']) == 596373091
+    assert primary['total_equity']['quality'] == 'valid'
+    assert primary['total_equity']['corroborated_by'] == 'form1_equity_components'
+    assert primary['total_assets']['quality'] == 'valid'
+    assert _compatible(report, rows, _facts(report))
+
+
+def decimal_value(row):
+    from decimal import Decimal
+    return Decimal(str(row['value']))
+
+
 def test_estimates_never_replace_confirmed_or_older_verified_values(report, monkeypatch):
     from financial_analysis import report_investor_metrics as subject
     exchange_report(report)

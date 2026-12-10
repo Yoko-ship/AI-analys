@@ -307,6 +307,17 @@ def capital_analysis(values, opening):
         result["end_components_difference"] = financial_analysis_sector_numbers.number(end_gap)
         if abs(end_gap) > 1:
             result["reconciliation_status"] = "failed"
+            return result
+    # An opening total the balance confirms (400 − 770), whose components
+    # miss it, leaves no movement to reconcile: the change in equity is read
+    # off two confirmed totals, its sources off one side that does not add
+    # up (KSCM 2026Q3: the opening components are 30.1 above 480 = 400 − 770).
+    # The closing column, checked above, still decides.
+    open_gap = financial_analysis_sector_inputs.equity_components_gap(opening)
+    if end_gap is not None and abs(end_gap) <= 1 and open_gap is not None and abs(open_gap) > 1 \
+            and balance_gate(opening)["status"] == "passed":
+        result["opening_components_difference"] = financial_analysis_sector_numbers.number(open_gap)
+        result["reconciliation_status"] = "not_available"
     return result
 
 

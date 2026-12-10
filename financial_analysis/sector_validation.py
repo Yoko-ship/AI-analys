@@ -104,6 +104,13 @@ def validate_filing(snapshot, issuer, lang, today, workbook=None, period_label=N
             data_quality.append({"code": "PERCENTAGE_RECONCILIATION_FAILED", "severity": "blocking", "message": item["metric"]})
     if capital["reconciliation_status"] == "failed":
         data_quality.append({"code": "CAPITAL_COMPONENTS_MISMATCH", "severity": "blocking", "message": financial_analysis_sector_language.tr(lang, "Изменение капитала не сходится с его компонентами.", "Kapital o‘zgarishi uning tarkibiga mos emas.", "Equity movement does not reconcile to its components.")})
+    elif capital.get("opening_components_difference") is not None:
+        data_quality.append({"code": "CAPITAL_OPENING_COMPONENTS_CONFLICT", "severity": "warning",
+                             "difference": capital["opening_components_difference"],
+                             "message": financial_analysis_sector_language.tr(
+                                 lang, "Составляющие капитала на начало периода не сходятся с итогом стр.480, который подтверждает баланс; изменение капитала по составляющим не сверяется.",
+                                 "Davr boshidagi kapital tarkibiy qismlari balans tasdiqlagan 480-satr yakuniga mos kelmaydi; kapital o‘zgarishi tarkibiy qismlar bo‘yicha solishtirilmaydi.",
+                                 "The opening equity components do not add up to line 480, which the balance confirms; the equity movement is not reconciled by component.")})
     if not period or not values:
         status = "no_source"
     elif any(q.get("severity") == "blocking" for q in data_quality):

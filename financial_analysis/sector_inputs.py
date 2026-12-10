@@ -198,6 +198,9 @@ def sign_retained_earnings(column):
         column["retained_earnings"] = financial_analysis_sector_numbers.number(-retained)
 
 
+EQUITY_TOTAL_LINES = ("c480",)
+
+
 def reconcile_subtotals(lines, balance_table=None):
     """Check the liquidity subtotals of ``lines`` against the form's own formulas.
 
@@ -208,7 +211,15 @@ def reconcile_subtotals(lines, balance_table=None):
     rows = {key.split(":", 1)[1]: row for key, row in lines.items() if key.startswith("form1:")}
     if balance_table:
         rows = {**source_line_pairs(balance_table, "form1", financial_analysis_balance_subtotals.ALL_CODES), **rows}
-    return financial_analysis_balance_subtotals.apply(lines, financial_analysis_balance_subtotals.reconcile(rows))
+    changed = financial_analysis_balance_subtotals.apply(lines, financial_analysis_balance_subtotals.reconcile(rows))
+    # The equity total (480) is repaired only where its components and the
+    # balance (780 − 770) agree on another amount: BECM 2025Q3 printed
+    # 96 373 091 for 596 373 091, UZIR 2026Q3 1 010 784 365 for 1 010 784 356.
+    # It is never withheld: the balance and capital checks judge a 480 no
+    # two witnesses correct, and block the filing on it.
+    equity = {code: {column: resolution for column, resolution in columns.items() if resolution["status"] == "repaired"}
+              for code, columns in financial_analysis_balance_subtotals.reconcile(rows, EQUITY_TOTAL_LINES).items()}
+    return changed + financial_analysis_balance_subtotals.apply(lines, equity)
 
 
 def reviewed_observations(snapshot):

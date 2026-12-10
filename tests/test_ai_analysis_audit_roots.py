@@ -40,6 +40,7 @@ import financial_analysis.sector_calculations as calc
 import financial_analysis.sector_inputs as inputs
 import financial_analysis.sector_report as sector_report
 import financial_analysis.sector_text_checks as text_checks
+import financial_analysis.sector_validation as validation
 import financial_analysis.sector_writer as writer
 import issuer_financials as financials
 import sector_report_service as service
@@ -349,6 +350,51 @@ def test_becm_equity_total_that_contradicts_its_components_fails_the_capital_che
     assert calc.capital_analysis(values, {})["reconciliation_status"] == "failed"
     values["total_equity"] = 596373091
     assert calc.capital_analysis(values, {})["reconciliation_status"] != "failed"
+
+
+def _kscm_columns(end_total=475423899.6):
+    # KSCM 2026Q3 (report 19053) totals; the components below 410 are folded
+    # into reserve capital. The opening 480 equals 400 − 770 to the unit and
+    # its components add up to 30.1 more; the closing column adds up.
+    def column(total, parts, assets, liabilities):
+        return {"total_assets": assets, "total_liabilities": liabilities, "total_equity": total,
+                "share_capital": 606296.4, "additional_capital": 0, "reserve_capital": parts - 606296.4,
+                "treasury_shares": 0, "retained_earnings": 0, "target_receipts": 0, "future_expense_reserves": 0}
+    opening = column(474978253.0, 474978283.1, 763160382.9, 288182129.8)
+    values = column(end_total, 475423899.5, 800000000.0, 800000000.0 - end_total)
+    return values, opening
+
+
+def test_kscm_opening_components_that_miss_a_balanced_total_do_not_block_the_period():
+    values, opening = _kscm_columns()
+    capital = calc.capital_analysis(values, opening)
+    assert capital["reconciliation_status"] == "not_available"
+    assert round(capital["opening_components_difference"], 1) == -30.1
+
+
+def test_kscm_opening_conflict_is_a_warning_not_a_block():
+    values, opening = _kscm_columns()
+    snapshot = {"organization_type": "non_financial", "standard": "nsbu", "period": "2026Q3",
+                "current_values": values, "opening_values": opening}
+    issuer = {"id": "1", "ticker": "KSCM", "name": "KSCM", "sector": "industry", "isin": "UZ1"}
+    filing = validation.validate_filing(snapshot, issuer, "en", date(2026, 12, 10))
+    codes = {item["code"]: item["severity"] for item in filing.data_quality}
+    assert "CAPITAL_COMPONENTS_MISMATCH" not in codes
+    assert codes["CAPITAL_OPENING_COMPONENTS_CONFLICT"] == "warning"
+
+
+def test_an_opening_conflict_does_not_excuse_a_closing_one():
+    # TGMQ 2026Q3: the closing components miss line 480 by 100 as well.
+    values, opening = _kscm_columns(end_total=475423999.5)
+    assert calc.capital_analysis(values, opening)["reconciliation_status"] == "failed"
+
+
+def test_opening_components_off_an_unconfirmed_total_still_fail_the_movement():
+    # The opening total itself disagrees with 400 − 770: nothing says the
+    # components are the wrong side, so the movement check stands.
+    values, opening = _kscm_columns()
+    opening["total_liabilities"] = 288182000.0
+    assert calc.capital_analysis(values, opening)["reconciliation_status"] == "failed"
 
 
 # ── К9: the period in its case ──────────────────────────────────────────────
