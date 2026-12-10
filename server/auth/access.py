@@ -156,8 +156,4 @@ def _admin_role(user: identity_users.WebUser, resolve=None) -> str | None:
     email verification is on, an address nobody has proven carries no role вЂ”
     registering an allowlisted address must not be a way into the admin panel.
     """
-    if email_delivery.verification_enabled() and not user.email_verified:
-        return None
-    if resolve is None:
-        from admin_control.service import role_for as resolve
-    return resolve(user.email)
+    return identity_users.admin_role(user, resolve, email_delivery.verification_enabled())

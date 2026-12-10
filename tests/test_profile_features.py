@@ -158,6 +158,9 @@ def test_admin_receives_open_feedback_in_notification_bell(monkeypatch) -> None:
         }]},
     )
     monkeypatch.setattr(subject_web_auth.web_auth_store.notifications, "notification_states", lambda _user_id: {})
+    # An administrator has PRO access, so the bell also reads their (empty) watchlist.
+    monkeypatch.setattr(subject_web_auth.web_auth_store.favorites, "list_favorites", lambda _user_id: [])
+    monkeypatch.setattr(subject_web_auth.web_auth_store.profile, "get_preferences", lambda _user_id: {})
 
     response = TestClient(api.app).get("/api/notifications", headers={"Authorization": "Bearer token"})
 

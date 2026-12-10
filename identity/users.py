@@ -37,6 +37,23 @@ def is_admin_email(email: str | None) -> bool:
     return bool(email) and _normalize_email(email) in _admin_emails()
 
 
+def admin_role(user, resolve=None, verification: bool | None = None) -> str | None:
+    """The account's administrative role: the one answer every gate and the UI share.
+
+    Roles come from ADMIN_EMAILS / ADMIN_ROLES and from roles granted in the
+    admin panel. Once email verification is on, an address nobody has proven
+    carries no role: registering an allowlisted address is no way in.
+    """
+    if verification is None:
+        import email_settings
+        verification = email_settings.verification_enabled()
+    if verification and not user.email_verified:
+        return None
+    if resolve is None:
+        from admin_control.service import role_for as resolve
+    return resolve(user.email)
+
+
 class EmailNotVerified(Exception):
     """Correct credentials, but the address has not been proven yet."""
 
@@ -87,14 +104,21 @@ class WebUser:
         date is a deliberately provisioned non-expiring entitlement; normal
         grants use an explicit end date.
         """
-        if is_admin_email(self.email):
-            return True
+        return self.is_administrator or self._subscribed
+
+    @property
+    def _subscribed(self) -> bool:
         if self.tier != "pro":
             return False
         return self.subscription_until is None or self.subscription_until > identity_clock._utcnow()
 
+    @property
+    def is_administrator(self) -> bool:
+        """Administrator by the same rule as the server's admin gates, however the role was granted."""
+        return admin_role(self) == "administrator"
+
     def to_public_dict(self) -> dict:
-        from admin_control.service import role_for
+        role = admin_role(self)
         return {
             "id": self.id,
             "email": self.email,
@@ -106,9 +130,10 @@ class WebUser:
             "email_verified": self.email_verified,
             "tier": self.tier,
             "subscription_until": self.subscription_until.isoformat() if self.subscription_until else None,
-            "pro_access": self.has_pro_access,
-            "is_admin": is_admin_email(self.email),
-            "admin_role": role_for(self.email),
+            "pro_access": role == "administrator" or self._subscribed,
+            # The interface's administrator flag and the server's gates read the same role.
+            "is_admin": role == "administrator",
+            "admin_role": role,
         }
 
 

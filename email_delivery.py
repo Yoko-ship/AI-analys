@@ -24,6 +24,7 @@ import ssl
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid, parseaddr
 
+import email_settings
 import identity.users as identity_users
 
 logger = logging.getLogger(__name__)
@@ -40,11 +41,11 @@ def _env(name: str, default: str = "") -> str:
 
 
 def is_configured() -> bool:
-    return bool(_env("SMTP_HOST") and _env("SMTP_FROM"))
+    return email_settings.is_configured()
 
 
 def verification_enabled() -> bool:
-    return is_configured() and _env("EMAIL_VERIFICATION").lower() != "off"
+    return email_settings.verification_enabled()
 
 
 _TEXTS = {

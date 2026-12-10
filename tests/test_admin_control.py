@@ -497,3 +497,40 @@ def test_real_filing_fixture_projects_every_ratio_input_with_exact_rows():
         for fact in trace["inputs"]:
             assert fact["source_location"]["row"] > 0 and fact["source_location"]["sheet"]
             assert s.get(c, "documents", fact["document_id"])["source_url"] == "https://openinfo.uz/source-workbook.xlsx"
+
+
+def _web_user(email, verified=True):
+    from datetime import datetime, timezone
+    from identity.users import WebUser
+    return WebUser(id=7, email=email, full_name="", avatar_data_url=None, created_at=datetime.now(timezone.utc),
+                   last_login_at=None, is_active=True, email_verified=verified)
+
+
+@pytest.mark.parametrize("granted, expected", [("administrator", True), ("viewer", False), ("disabled", False)])
+def test_the_interfaces_admin_flag_follows_roles_granted_in_the_panel(monkeypatch, granted, expected):
+    """Reported case: a role granted in the panel opened every admin API, but the catalog
+    still said "administrators only" because the interface read ADMIN_EMAILS alone."""
+    from server.auth import access
+    monkeypatch.setenv("ADMIN_EMAILS", ADMIN["email"])
+    tester = "tester@example.test"
+    execute("access", tester, "grant", {"role": granted, "reason": "test account"})
+    user = _web_user(tester)
+    public = user.to_public_dict()
+    gate = access._admin_role(user) == "administrator"
+    assert public["is_admin"] is gate is expected, "The interface and the server gates agree"
+    assert public["pro_access"] is user.has_pro_access is expected
+    # And the other way: an allowlisted address whose role was disabled in the panel loses both.
+    if granted == "disabled":
+        execute("access", EDITOR["email"], "grant", {"role": "disabled", "reason": "off"})
+        monkeypatch.setenv("ADMIN_EMAILS", f"{ADMIN['email']},{EDITOR['email']}")
+        assert _web_user(EDITOR["email"]).to_public_dict()["is_admin"] is False
+
+
+def test_an_unproven_inbox_is_no_administrator_anywhere(monkeypatch):
+    monkeypatch.setenv("ADMIN_EMAILS", "owner@example.test")
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.test")
+    monkeypatch.setenv("SMTP_FROM", "UZ Stock <noreply@example.test>")
+    monkeypatch.setenv("EMAIL_VERIFICATION", "on")
+    unproven = _web_user("owner@example.test", verified=False)
+    assert unproven.to_public_dict()["is_admin"] is False and not unproven.has_pro_access
+    assert _web_user("owner@example.test").to_public_dict()["is_admin"] is True
