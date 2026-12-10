@@ -617,6 +617,19 @@ def _filed_return_balance(table, insurance=False):
 
     codes = {"assets": "c490", "equity": "c570"} if insurance else {"assets": "c400", "equity": "c480"}
     pairs = source_line_pairs(table or {}, "form1")
+    if not insurance:
+        # An equity total with a dropped digit is read as the analysis reads
+        # it: replaced only where its components and 780 − 770 agree on
+        # another amount (BECM 30.09.2025: 96 373 091 filed, 596 373 091
+        # confirmed). One disagreeing witness leaves the filed cell.
+        from financial_analysis import balance_subtotals
+        lines = source_line_pairs(table or {}, "form1", balance_subtotals.ALL_CODES)
+        if "c480" in pairs and "c480" in lines:
+            row = dict(pairs["c480"])
+            for column, resolution in balance_subtotals.reconcile(lines, ("c480",))["c480"].items():
+                if resolution["status"] == "repaired":
+                    row[f"raw_{column}"] = str(resolution["value"])
+            pairs = {**pairs, "c480": row}
     unbalanced = not insurance and prior_column_unbalanced({f"form1:{k}": v for k, v in pairs.items()})
     result = {}
     for name, code in codes.items():

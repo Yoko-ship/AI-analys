@@ -173,3 +173,77 @@ def test_imkon_bank_form_preserves_the_separately_rounded_equity_total():
         return parsing.compute_filing_values(None, {"sheets": [{"table_rows": lines}]})["source_values"]
     assert balance(rows)["total_equity"] == 4667087
     assert balance([rows[0], rows[1], rows[3]])["total_equity"] == 4667086
+
+
+SUBTOTALS = json.loads((Path(__file__).parent / 'fixtures/form1_subtotals.json').read_text(encoding='utf-8'))
+BECM_URL = ('https://new-api.openinfo.uz/api/v2/reports/export-excel/'
+            f"?report_id={SUBTOTALS['BECM_2025Q3']['report_id']}")
+FORMULA_REASON = 'Автоматическая подсказка по формуле: Assets = equity + liabilities.'
+
+
+def becm_balance(passive_shift=0.0):
+    """Openinfo jsc quarter report 17737 (BECM, 30.09.2025), Form №1 rows as parsed.
+
+    Line 480 is filed as 96 373 091; 410 + 430 + 450 and 780 − 770 both give
+    596 373 091, and 400 = 780 = 735 848 956.
+    """
+    rows = deepcopy(SUBTOTALS['BECM_2025Q3']['rows'])
+    for row in rows:
+        values = row.get('numeric_values') or []
+        if len(values) == 3 and values[0] == 780.0:
+            values[2] += passive_shift
+            if row.get('source_cells'):
+                row['source_cells'] = [*row['source_cells'][:-1], values[2]]
+    return {'sheets': [{'sheet': 'Квартальный отчет АО рус', 'table_rows': rows}], 'source_url': BECM_URL}
+
+
+@pytest.fixture
+def becm(source, monkeypatch):
+    financial_store.bulk_upsert_financials([{'ticker': 'BECM', 'year': 2025, 'quarter': 3,
+        'revenue': 290000000.0, 'total_assets': 235848956.0, 'total_equity': 96373091.0,
+        'total_liabilities': 139475865.0}])
+    monkeypatch.setattr(filings, 'get_report_urls', lambda *_: {'excel_url': BECM_URL, 'published_at': '2025-10-28'})
+    workbook = {'balance': becm_balance()}
+    monkeypatch.setattr(sources, 'fetch_report_excel_data', lambda *_: {'ok': True, **deepcopy(workbook)})
+    bad = dq.apply_correction({'ticker': 'BECM', 'form': 'NSBU', 'year': 2025, 'quarter': 3,
+        'field': 'total_assets', 'value_thousands_uzs': 235848956, 'source_url': BECM_URL,
+        'source_reference': 'BECM NSBU 2025Q3', 'reason': FORMULA_REASON}, 'reviewer@example.test')
+    return workbook, bad
+
+
+def test_becm_equity_total_with_a_dropped_digit_is_read_from_its_confirmed_components(becm):
+    verified = balance_repair.verified_balance('BECM', 'NSBU', 2025, 3)
+    assert verified['total_assets'] == 735848956
+    assert verified['total_equity'] == 596373091
+    assert verified['total_liabilities'] == 139475865
+    assert verified['balance']['equity_end'] == 596373091
+
+
+def test_becm_formula_correction_built_on_the_mistyped_equity_is_reverted(becm, source):
+    _, bad = becm
+    preview = balance_repair.repair(tickers=['BECM'], apply=False, backup_dir=source / 'backup')
+    assert preview['changed'] == 0
+    assert [p['revert_correction_ids'] for p in preview['plans']] == [[bad['id']]]
+    result = balance_repair.repair(tickers=['BECM'], apply=True, backup_dir=source / 'backup')
+    assert result['changed'] == 1
+    assert list((source / 'backup').glob('BECM-*.json'))
+    assert 'total_assets' not in dq.approved_corrections_for('BECM', 'NSBU', 2025, 3)
+    conn = storage.get_catalog_conn()
+    try:
+        row = conn.execute("SELECT total_assets, total_equity, total_liabilities FROM catalog_financials "
+                           "WHERE ticker='BECM' AND year=2025 AND quarter=3").fetchone()
+        assert (row['total_assets'], row['total_equity'], row['total_liabilities']) == (735848956, 596373091, 139475865)
+    finally:
+        conn.close()
+    assert balance_repair.repair(tickers=['BECM'], apply=True, backup_dir=source / 'backup')['changed'] == 0
+
+
+def test_becm_equity_total_one_witness_contradicts_is_not_used_as_evidence(becm, source):
+    # With 780 off by 100, only 410 + 430 + 450 contradicts the filed 480:
+    # nothing confirms 596 373 091, so the filing does not verify.
+    workbook, bad = becm
+    workbook['balance'] = becm_balance(passive_shift=100.0)
+    with pytest.raises(ValueError, match='Filing balance does not reconcile'):
+        balance_repair.verified_balance('BECM', 'NSBU', 2025, 3)
+    assert balance_repair.repair(tickers=['BECM'], apply=True, backup_dir=source / 'backup')['changed'] == 0
+    assert dq.approved_corrections_for('BECM', 'NSBU', 2025, 3)['total_assets'] == 235848956
