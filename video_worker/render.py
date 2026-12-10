@@ -117,12 +117,19 @@ def mix_soundtrack(narration, music, output):
     # fades: a soundtrack whose own timestamps jump, or an ffmpeg build whose
     # filters shift them, would otherwise end the music early or fade it at the
     # wrong moment and leave the end of the video silent.
+    # The bed alone sets the length. sidechaincompress ends when its detector
+    # ends and amix duration=first when the voice ends; either would drop the
+    # bed's last seconds whenever it lags (loudnorm looks 3 s ahead) or the
+    # narration audio stops before the picture. So the detector is padded
+    # without end, the voice is padded to the video length, and amix waits for
+    # both inputs.
     filters = (
-        '[0:a]asplit=2[voice][detector];'
+        f'[0:a]apad=whole_dur={seconds},asplit=2[voice][detector];'
+        '[detector]apad[sidechain];'
         '[1:a]loudnorm=I=-25:TP=-3:LRA=11,aresample=48000,asetpts=N/SR/TB,'
         f'atrim=duration={seconds},afade=t=in:d=0.3,afade=t=out:st={max(0, seconds - 1)}:d=1[bed];'
-        '[bed][detector]sidechaincompress=threshold=0.02:ratio=6:attack=25:release=500[ducked];'
-        '[voice][ducked]amix=inputs=2:duration=first:normalize=0,'
+        '[bed][sidechain]sidechaincompress=threshold=0.02:ratio=6:attack=25:release=500[ducked];'
+        '[voice][ducked]amix=inputs=2:duration=longest:normalize=0,'
         'alimiter=limit=0.95:level=false:latency=true[audio]'
     )
     command(['ffmpeg', '-y', '-v', 'error', '-i', str(narration), '-stream_loop', '-1', '-i', str(music),

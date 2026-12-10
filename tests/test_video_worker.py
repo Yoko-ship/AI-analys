@@ -116,6 +116,33 @@ def test_soundtrack_continues_through_pauses_ducks_under_speech_and_preserves_vi
 
 
 @pytest.mark.skipif(not shutil.which('ffmpeg') or not shutil.which('ffprobe'), reason='Requires local media tools')
+def test_soundtrack_outlasts_narration_that_ends_before_the_picture(tmp_path):
+    # The voice and its ducking detector may end before the music bed has been
+    # processed (the narration stops early, or the bed's loudness lookahead
+    # lags behind). Neither may end the mix: the music plays to the final fade.
+    import numpy as np
+    from video_worker.render import command, mix_soundtrack
+
+    source, music, output = tmp_path / 'narration.mp4', tmp_path / 'music.wav', tmp_path / 'mixed.mp4'
+    command(['ffmpeg', '-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=size=160x284:rate=30:duration=9',
+             '-f', 'lavfi', '-i', r'aevalsrc=0.18*sin(2*PI*220*t)*between(t\,1\,3):s=48000:d=5',
+             '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-ac', '2', str(source)])
+    command(['ffmpeg', '-y', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=880:duration=2', str(music)])
+    mix_soundtrack(source, music, output)
+    mixed = np.frombuffer(command(['ffmpeg', '-v', 'error', '-i', str(output), '-vn', '-ac', '1', '-ar', '48000',
+                                   '-f', 'f32le', 'pipe:1']).stdout, dtype='<f4')
+    assert len(mixed) / 48000 == pytest.approx(9, abs=.05), 'The soundtrack must run as long as the picture'
+
+    def amplitude(start, frequency=880):
+        window = mixed[int(start * 48000):int((start + .5) * 48000)]
+        return abs(np.sum(window * np.exp(-2j * np.pi * frequency * np.arange(len(window)) / 48000))) * 2 / len(window)
+
+    assert amplitude(7) > .005, 'Music must keep playing after the narration audio stops'
+    assert amplitude(8.4) > .002, 'Music must still be fading, not cut, just before the end'
+    assert np.sqrt(np.mean(mixed[-2400:] ** 2)) < np.sqrt(np.mean(mixed[-24000:-21600] ** 2)) * .3
+
+
+@pytest.mark.skipif(not shutil.which('ffmpeg') or not shutil.which('ffprobe'), reason='Requires local media tools')
 def test_soundtrack_plays_to_the_final_fade_when_its_timestamps_jump(tmp_path):
     # The bed's trim and fade follow the samples played, not source timestamps.
     # A soundtrack whose timestamps jump (joined files) or a filter that shifts
