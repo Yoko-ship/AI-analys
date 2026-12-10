@@ -624,9 +624,70 @@ def test_reviewed_exchange_counts_fill_rarely_traded_issuers_q3(report, monkeypa
     shown = lambda row: row['value'] if row['value'] is not None else row['estimate']['value']
     assert shown(book) == pytest.approx((equity - claim) * 1000 / count, rel=1e-9)
     assert shown(eps) == pytest.approx(profit * 1000 / count, rel=1e-9)
-    # Every price predates 30.09.2026, so nothing is valued at it.
+    # Every price predates 30.09.2026: nothing confirmed is valued at it. The
+    # last trade within a year before the reporting date gives a dated
+    # estimate; ORFI's 2021 trade gives none.
     for code in ('price_to_book', 'pe_annualized'):
-        assert out[code]['value'] is None and 'estimate' not in out[code]
+        assert out[code]['value'] is None
+    if ticker == 'ORFI':
+        assert 'estimate' not in out['price_to_book'] and 'estimate' not in out['pe_annualized']
+        return
+    price, day = (2990, '11.09.2026') if ticker == 'TKDM' else (47000, '03.06.2026')
+    market = out['price_to_book']['estimate']
+    assert market['value'] == pytest.approx(price / ((equity - claim) * 1000 / count), rel=1e-9)
+    assert day in market['note_ru'] and day in market['note_en']
+    if profit < 0:
+        assert 'estimate' not in out['pe_annualized']
+    else:
+        assert out['pe_annualized']['estimate']['value'] == pytest.approx(
+            price / (profit * 1000 / count * 12 / 9), rel=1e-9)
+
+
+@pytest.mark.parametrize('case', ['within_year', 'year_and_a_day', 'never_traded', 'split_after_trade',
+                                  'capital_changed', 'other_isin'])
+def test_last_trade_before_the_reporting_date_gives_only_a_dated_estimate(report, monkeypatch, case):
+    # OCBK 2026Q3: book value is confirmed (500 000 000 shares = line 26а), the
+    # last trade was 03.06.2026 at 47 000, before 30.09.2026. Up to a year
+    # before the reporting date such a trade values the shares as a marked
+    # estimate; older, missing, split or re-capitalised quotes value nothing.
+    from types import SimpleNamespace
+    import corporate_actions
+    from financial_analysis import report_investor_metrics as subject
+    exchange_listings(monkeypatch)
+    end = '2026-09-30'
+    quoted = {'year_and_a_day': '2025-09-29', 'never_traded': None}.get(case, '2026-06-03')
+    q3_report(report, ticker='OCBK', org='27', organization_type='bank', isin='UZ7048610008',
+              price=None if case == 'never_traded' else 47000, quoted=quoted,
+              facts={'total_assets': 14620710893, 'total_equity': 1297786162, 'net_income': 266360000})
+    report['instrument']['freshness'] = ({'status': 'never_traded'} if case == 'never_traded'
+                                         else {'status': 'very_stale', 'days_since_trade': 190})
+    report['instrument']['valuation_as_of'] = '2026-12-10'
+    if case == 'other_isin':
+        report['instrument']['quote_isin'] = 'UZ7048610099'
+    if case == 'split_after_trade':
+        action = SimpleNamespace(ex_date='2026-07-01', ratio=2, kind='split', source='https://openinfo.uz/x')
+        monkeypatch.setattr(corporate_actions, 'actions_for', lambda t: (action,) if t == 'OCBK' else ())
+    if case == 'capital_changed':
+        original = subject.calculate
+        monkeypatch.setattr(subject, 'calculate', lambda r, rows, basis=None: original(
+            r, rows, {**basis, 'capital_changes': [{'date': '2026-08-01'}]} if basis else basis))
+    lines = dict(share_capital=500000000, ordinary_share_capital=500000000, preferred_share_capital=0)
+    inject(monkeypatch, [{**r, 'period_start': end, 'period_end': end} for r in source_rows(report, **lines)])
+    out = metrics(report)
+    book = 1297786162 * 1000 / 500000000
+    assert out['book_value_per_share']['value'] == pytest.approx(book)
+    market, pace = out['price_to_book'], out['pe_annualized']
+    assert market['value'] is None and pace['value'] is None
+    if case != 'within_year':
+        assert 'estimate' not in market and 'estimate' not in pace
+        return
+    assert market['estimate']['value'] == pytest.approx(47000 / book)
+    assert market['estimate']['market_as_of'] == '2026-06-03'
+    assert 'последней сделки 03.06.2026' in market['estimate']['note_ru']
+    assert 'last trade on 03.06.2026' in market['estimate']['note_en']
+    assert '03.06.2026' in market['estimate']['note_uz']
+    assert pace['estimate']['value'] == pytest.approx(47000 / (266360000 * 1000 / 500000000 * 12 / 9))
+    assert '03.06.2026' in pace['estimate']['note_ru']
 
 
 @pytest.mark.parametrize('ordinary_line', [400000, 300000])
@@ -790,9 +851,12 @@ def test_post_period_share_issue_keeps_the_reviewed_30_09_count(report, monkeypa
     assert 'estimate' not in book and 'estimate_unavailable' not in book
     assert eps['estimate']['value'] == pytest.approx(case['facts']['net_income'] * 1000 / case['shares'], abs=0.01)
     if ticker == 'INFB':
-        # Last trade 28.08.2026, before the report date.
-        assert market['value'] is None and 'estimate' not in market
-        assert out['pe_annualized']['value'] is None and 'estimate' not in out['pe_annualized']
+        # Last trade 28.08.2026, before the report date: a dated estimate only.
+        assert market['value'] is None and out['pe_annualized']['value'] is None
+        assert market['estimate']['value'] == pytest.approx(1000 / expected)
+        assert '28.08.2026' in market['estimate']['note_ru']
+        eps_value = case['facts']['net_income'] * 1000 / case['shares']
+        assert out['pe_annualized']['estimate']['value'] == pytest.approx(1000 / (eps_value * 12 / 9), rel=1e-6)
     else:
         assert market['value'] == pytest.approx(83 / expected)
 
@@ -913,11 +977,16 @@ def test_ocbk_mistyped_bank_equity_total_is_recovered_only_from_reconciled_compo
     out = metrics(report)
     book, eps = out['book_value_per_share'], out['eps_basic']
     for code in ('price_to_book', 'pe_annualized'):
-        assert out[code]['value'] is None and 'estimate' not in out[code]
+        assert out[code]['value'] is None
     if case != 'match':
         assert book['value'] is None and 'estimate' not in book
         assert book['estimate_unavailable'] == 'FILING_NOT_MATCHED'
+        for code in ('price_to_book', 'pe_annualized'):
+            assert 'estimate' not in out[code]
         return
+    # The 03.06.2026 trade predates the report: P/BV and P/E only as dated estimates.
+    for code in ('price_to_book', 'pe_annualized'):
+        assert '03.06.2026' in out[code]['estimate']['note_ru']
     assert 'estimate_unavailable' not in book and 'estimate_unavailable' not in eps
     shown = book['value'] if book['value'] is not None else book['estimate']['value']
     assert shown == pytest.approx(1297786162 * 1000 / 500000000, abs=0.01)
@@ -984,7 +1053,7 @@ def decimal_value(row):
     return Decimal(str(row['value']))
 
 
-def test_estimates_never_replace_confirmed_or_older_verified_values(report, monkeypatch):
+def test_estimates_never_replace_confirmed_values_and_stand_beside_older_ones(report, monkeypatch):
     from financial_analysis import report_investor_metrics as subject
     exchange_report(report)
     exchange_registry(monkeypatch)
@@ -1000,10 +1069,29 @@ def test_estimates_never_replace_confirmed_or_older_verified_values(report, monk
         for row in metrics:
             if row['metric_code'] == 'book_value_per_share':
                 row['last_verified'] = {'value': 1400, 'raw_result': '1400', 'period_end': '2026-06-30'}
+            if row['metric_code'] == 'eps_basic':
+                # PLST 2026Q3: the newest confirmed EPS is for 2015.
+                row['last_verified'] = {'value': 326.79, 'raw_result': '326.79', 'period_end': '2015-12-31'}
     monkeypatch.setattr(subject, '_include_history', with_older)
     out = metrics(report)
-    assert 'estimate' not in out['book_value_per_share']
+    # KVTS 2026Q3: a confirmed value for 30.06 does not stand in for 30.09; the
+    # current estimate sits beside it and the older value is kept as it was.
+    book = out['book_value_per_share']
+    assert book['value'] is None
+    assert book['last_verified'] == {'value': 1400, 'raw_result': '1400', 'period_end': '2026-06-30'}
+    assert book['estimate']['value'] == pytest.approx(600000 * 1000 / 400000)
     assert out['eps_basic']['estimate']['value'] == pytest.approx(112.5)
+    assert out['eps_basic']['last_verified']['period_end'] == '2015-12-31'
+    assert out['pe_annualized']['estimate']['value'] == pytest.approx(1500 / (112.5 * 12 / 9))
+    # An older value for the same reporting date is the confirmed answer.
+    def same_date(report, metrics):
+        original(report, metrics)
+        for row in metrics:
+            if row['metric_code'] in ('book_value_per_share', 'eps_basic'):
+                row['last_verified'] = {'value': 1400, 'raw_result': '1400', 'period_end': '2026-09-30'}
+    monkeypatch.setattr(subject, '_include_history', same_date)
+    out = metrics(report)
+    assert 'estimate' not in out['book_value_per_share'] and 'estimate' not in out['eps_basic']
     # A historical view is computed without estimates.
     historical = subject.calculate(report, rows, None)
     assert not any('estimate' in row for row in historical)

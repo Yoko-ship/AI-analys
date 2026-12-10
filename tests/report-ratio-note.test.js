@@ -31,9 +31,18 @@ test('an estimate beside an empty confirmed value is marked and keeps its note',
     exportValue: '≈5.44 (оценка)' });
   assert.equal(reportRatioEstimate(row, 'uz').label, 'taxminiy');
   assert.equal(reportRatioEstimate(row, 'en').note, estimate.note_en);
-  // A confirmed or older verified value is never shown as an estimate.
+  // A confirmed value, or one confirmed for this same date, is never replaced by an estimate.
   assert.equal(reportRatioEstimate({ ...row, value: 6 }, 'ru'), null);
-  assert.equal(reportRatioEstimate({ ...row, last_verified: { value: 4, period_end: '2026-06-30' } }, 'ru'), null);
+  assert.equal(reportRatioEstimate({ ...row, period_end: '2026-09-30',
+    last_verified: { value: 4, period_end: '2026-09-30' } }, 'ru'), null);
+  // A value confirmed for an earlier date describes another period: the
+  // current estimate is shown and the older value stays beside it.
+  const older = { ...row, period_end: '2026-09-30', last_verified: { value: 4.1, period_end: '2026-06-30',
+    period_start: '2026-01-01' } };
+  assert.equal(reportRatioEstimate(older, 'ru').value, 5.44);
+  const { reportRatioPrior } = await import('../frontend/src/lib/reportRatioDisplay.js');
+  assert.equal(reportRatioPrior(older, 'ru'), 'Последнее подтверждённое значение за период 2026-01-01 – 2026-06-30: 4,1');
+  assert.equal(reportRatioPrior(row, 'ru'), '');
   assert.equal(reportRatioEstimate({ metric_code: 'eps_basic', value: null }, 'ru'), null);
   // An estimated EPS stays visible even when the issuer P/E row is verified.
   const pe = { metric_code: 'issuer_pe_ttm', verification_status: 'verified', value: 9 };

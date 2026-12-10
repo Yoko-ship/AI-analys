@@ -849,8 +849,13 @@ def _grouped(value):
     return f'{int(value):,}'.replace(',', ' ')
 
 
-def _estimate_notes(*, count, estimate, claim=None, flow=False, preferred=False, months=None, treasury=None):
-    if estimate:
+def _estimate_notes(*, count, estimate, claim=None, flow=False, preferred=False, months=None, treasury=None,
+                    traded=None):
+    """Say what an estimate rests on. ``count=None``: a confirmed per-share
+    value, so only the price (``traded``, a trade before the report) is new."""
+    if count is None:
+        parts = [[], [], []]
+    elif estimate:
         day = '.'.join(reversed(estimate['count_as_of'].split('-')))
         gap = estimate['gap_pct']
         same = gap < decimal('0.05')
@@ -865,12 +870,13 @@ def _estimate_notes(*, count, estimate, claim=None, flow=False, preferred=False,
         ru = f'{_grouped(count)} обычных акций на конец периода'
         uz = f'davr oxiridagi {_grouped(count)} ta oddiy aksiya'
         en = f'{_grouped(count)} ordinary shares at the period end'
-    parts = [[ru], [uz], [en]]
-    if claim:
+    if count is not None:
+        parts = [[ru], [uz], [en]]
+    if count is not None and claim:
         parts[0].append(f'привилегированные акции вычтены по номиналу ({_grouped(claim)} тыс. сум)')
         parts[1].append(f'imtiyozli aksiyalar nominal qiymatida chegirildi ({_grouped(claim)} ming so‘m)')
         parts[2].append(f'preferred shares deducted at par ({_grouped(claim)} thousand UZS)')
-    if treasury:
+    if count is not None and treasury:
         parts[0].append(f'выкупленные собственные акции (строка 440: {_grouped(treasury)} тыс. сум) '
                         'не вычтены из числа акций, влияние менее 1 %')
         parts[1].append(f'sotib olingan o‘z aksiyalari (440-satr: {_grouped(treasury)} ming so‘m) '
@@ -889,15 +895,31 @@ def _estimate_notes(*, count, estimate, claim=None, flow=False, preferred=False,
         parts[0].append(f'годовой темп × 12/{months}')
         parts[1].append(f'yillik sur’at × 12/{months}')
         parts[2].append(f'annual pace × 12/{months}')
+    if traded:
+        day = '.'.join(reversed(traded[:10].split('-')))
+        parts[0].append(f'цена последней сделки {day}, до отчётной даты')
+        parts[1].append(f'oxirgi bitim narxi {day}, hisobot sanasidan oldin')
+        parts[2].append(f'price of the last trade on {day}, before the reporting date')
     return {f'note_{lang}': prefix + '; '.join(items) + '.'
             for lang, prefix, items in zip(('ru', 'uz', 'en'), ('Оценка: ', 'Taxminiy: ', 'Estimate: '), parts)}
 
 
-def _open_for_estimate(row):
-    # Another filing's EPS (e.g. IFRS) is shown beside an estimate, not instead of it.
-    return (row is not None and row.get('value') is None and not row.get('last_verified')
+def _open_for_estimate(row, end):
+    # Another filing's EPS (e.g. IFRS) is shown beside an estimate, not instead
+    # of it. So is a value confirmed for an earlier date (KVTS 2026Q3 had only
+    # 30.06; PLST's newest confirmed EPS is for 2015): it describes another
+    # period. One confirmed for this reporting date is the answer itself.
+    older = row.get('last_verified') if row is not None else None
+    return (row is not None and row.get('value') is None
+            and (not older or str(older.get('period_end') or end) < end)
             and row.get('calculation_status') not in {'conflict', 'not_applicable'}
             and row.get('reason_code') != 'ORDINARY_SHARES_ONLY')
+
+
+# A trade before the reporting date values the shares only as a marked
+# estimate, and only up to a year before it (OCBK 2026Q3: 03.06.2026; ORFI's
+# 27.07.2021 trade values nothing).
+PRIOR_TRADE_DAYS = 365
 
 
 def _fill_estimates(report, rows, metrics):
@@ -916,7 +938,9 @@ def _fill_estimates(report, rows, metrics):
     by_code = {row['metric_code']: row for row in metrics}
     book, market, eps, pace = (by_code.get(code) for code in
                                ('book_value_per_share', 'price_to_book', 'eps_basic', 'pe_annualized'))
-    if not any(_open_for_estimate(row) for row in (book, market, eps, pace)):
+    end = report['financial_as_of']
+    open_row = lambda row: _open_for_estimate(row, end)
+    if not any(open_row(row) for row in (book, market, eps, pace)):
         return
     confirmed = (decimal(book.get('denominator_value')) if book and 'ordinary_shares' not in book.get('missing_inputs', [])
                  else None)
@@ -936,47 +960,68 @@ def _fill_estimates(report, rows, metrics):
     else:
         # Recorded for review only; the page does not show it.
         for row in (book, eps):
-            if _open_for_estimate(row):
+            if open_row(row):
                 row['estimate_unavailable'] = reasons[0] if reasons else 'NO_EXCHANGE_COUNT'
         return
     treasury = exchange_note.get('treasury_thousand') if exchange_note else None
-    end, facts = report['financial_as_of'], _facts(report)
+    facts = _facts(report)
     basis = {'ordinary_shares': str(count), 'count_as_of': exchange_note['count_as_of'] if exchange_note else end,
              'count_source': exchange_note['count_source'] if exchange_note else 'confirmed',
              'gap_pct': float(exchange_note['gap_pct']) if exchange_note else None, 'has_preferred': has_preferred,
              'preferred_claim_thousand': str(claim) if claim is not None else None}
 
-    def attach(row, value, notes):
-        row['estimate'] = {'value': number(value), 'raw_result': str(value), **notes, 'basis': basis, 'source_url': source}
+    def attach(row, value, notes, **extra):
+        row['estimate'] = {'value': number(value), 'raw_result': str(value), **notes, 'basis': basis, 'source_url': source,
+                           **extra}
 
     price, quoted = decimal(instrument.get('last_price')), instrument.get('market_as_of')
     price_ok = lambda row: (price is not None and price > 0 and quoted and quoted >= end
                             and 'usable_quote' not in row.get('missing_inputs', [])
                             and not _share_actions_between(report['issuer']['ticker'], end, quoted))
+    prior = (market or {}).get('prior_trade')
+
+    def quote_for(row):
+        """The price an estimate may use, and the trade date when it predates the report."""
+        if price_ok(row):
+            return price, None
+        if prior and 'usable_quote' in row.get('missing_inputs', []):
+            return decimal(prior['price']), prior['market_as_of']
+        return None, None
+
     equity = decimal(facts.get('total_equity', {}).get('value'))
     book_estimate = None
     if equity is not None and claim is not None:
         book_estimate = ratio((equity - claim) * 1000, count)
-    if book_estimate is not None and _open_for_estimate(book):
+    if book_estimate is not None and open_row(book):
         attach(book, book_estimate, _estimate_notes(count=count, estimate=exchange_note, treasury=treasury, claim=claim))
-    if (book_estimate is not None and book_estimate > 0 and _open_for_estimate(market)
-            and market.get('reason_code') != 'CAPITAL_CHANGED' and price_ok(market)):
-        attach(market, ratio(price, book_estimate), _estimate_notes(count=count, estimate=exchange_note, treasury=treasury, claim=claim))
+    market_price, traded = quote_for(market) if market else (None, None)
+    if (book_estimate is not None and book_estimate > 0 and open_row(market)
+            and market.get('reason_code') != 'CAPITAL_CHANGED' and market_price is not None):
+        attach(market, ratio(market_price, book_estimate),
+               _estimate_notes(count=count, estimate=exchange_note, treasury=treasury, claim=claim, traded=traded),
+               **({'market_as_of': traded} if traded else {}))
 
     closing = by_code.get('eps_closing_estimate')
     profit = decimal(facts.get('net_income', {}).get('value'))
     per_share = decimal(closing['raw_result']) if closing and closing.get('value') is not None else None
     eps_notes = _estimate_notes(count=count, estimate=exchange_note, treasury=treasury, flow=True, preferred=has_preferred)
-    if (per_share is None and profit is not None and _open_for_estimate(eps)
+    if (per_share is None and profit is not None and open_row(eps)
             and 'reported_eps_conflict' not in eps.get('missing_inputs', [])):
         per_share = ratio(profit * 1000, count)
         if per_share is not None:
             attach(eps, per_share, eps_notes)
+    confirmed_eps = per_share is None and eps is not None and eps.get('value') is not None
+    if confirmed_eps:
+        per_share = decimal(eps['raw_result'])
     months = (pace or {}).get('annualization_factor') or ''
     months = int(months.split('/')[1]) if re.fullmatch(r'12/\d+', months) else None
-    if per_share is not None and per_share > 0 and months and _open_for_estimate(pace) and price_ok(pace):
-        attach(pace, ratio(price, per_share * 12 / months),
-               _estimate_notes(count=count, estimate=exchange_note, treasury=treasury, flow=True, preferred=has_preferred, months=months))
+    pace_price, traded = quote_for(pace) if pace else (None, None)
+    if (per_share is not None and per_share > 0 and months and open_row(pace) and pace_price is not None
+            and (not confirmed_eps or traded)):
+        attach(pace, ratio(pace_price, per_share * 12 / months),
+               _estimate_notes(count=None if confirmed_eps else count, estimate=exchange_note, treasury=treasury,
+                               flow=not confirmed_eps, preferred=has_preferred, months=months, traded=traded),
+               **({'market_as_of': traded} if traded else {}))
 
 
 def calculate(report, rows, share_basis=None):
@@ -1146,16 +1191,28 @@ def calculate(report, rows, share_basis=None):
         valuation_date = (date.fromisoformat(quoted[:10]) + timedelta(days=age)).isoformat()
     published = max((str(s.get('publication_date') or '')[:10] for s in report.get('sources', [])), default='')
     changed = any(end < action['date'] <= quoted for action in (basis.get('capital_changes', []) if basis_ok and quoted else []))
-    usable = (not changed and (not valuation_date or not quoted or quoted <= valuation_date)
-              and (not valuation_date or not published or published <= valuation_date)
-              and instrument.get('instrument_type') == 'ordinary_share' and quoted and quoted >= end
-              and (instrument.get('freshness') or {}).get('status') in {'fresh', 'aging', 'stale'}
-              and (instrument.get('currency') or 'UZS') == 'UZS'
-              and (not instrument.get('issuer_id') or str(instrument['issuer_id']) == str(report['issuer']['id']))
-              and (not instrument.get('ticker') or instrument['ticker'] == report['issuer']['ticker'])
-              and (not instrument.get('quote_isin') or instrument['quote_isin'] == instrument.get('isin'))
-              and (not basis_ok or not basis.get('isin') or basis['isin'] == instrument.get('isin'))
-              and price is not None and price > 0)
+    same_security = (instrument.get('instrument_type') == 'ordinary_share'
+                     and (not valuation_date or not published or published <= valuation_date)
+                     and (instrument.get('currency') or 'UZS') == 'UZS'
+                     and (not instrument.get('issuer_id') or str(instrument['issuer_id']) == str(report['issuer']['id']))
+                     and (not instrument.get('ticker') or instrument['ticker'] == report['issuer']['ticker'])
+                     and (not instrument.get('quote_isin') or instrument['quote_isin'] == instrument.get('isin'))
+                     and (not basis_ok or not basis.get('isin') or basis['isin'] == instrument.get('isin'))
+                     and price is not None and price > 0)
+    usable = (same_security and not changed and (not valuation_date or not quoted or quoted <= valuation_date)
+              and quoted and quoted >= end
+              and (instrument.get('freshness') or {}).get('status') in {'fresh', 'aging', 'stale'})
+    # The last trade before the reporting date, within a year of it, may value
+    # the shares only as a dated estimate (``_fill_estimates``): no share
+    # action or recorded capital change may fall after that trade.
+    prior_trade = None
+    if (not usable and same_security and quoted and quoted < end
+            and date.fromisoformat(end) - date.fromisoformat(quoted[:10]) <= timedelta(days=PRIOR_TRADE_DAYS)
+            and (instrument.get('freshness') or {}).get('status') in {'fresh', 'aging', 'stale', 'very_stale'}
+            and not any(quoted < str(action.get('date') or '') for action in (basis.get('capital_changes', []) if basis_ok else []))
+            and not _share_actions_between(report['issuer']['ticker'], quoted[:10],
+                                           valuation_date or date.today().isoformat())):
+        prior_trade = {'price': str(price), 'market_as_of': quoted}
     negative_book = market_bvps is not None and market_bvps <= 0
     price_to_book = ratio(price, market_bvps) if usable else None
     emit('price_to_book', price_to_book,
@@ -1165,6 +1222,7 @@ def calculate(report, rows, share_basis=None):
           **caveat_note(price_to_book),
           **({'calculation_status': 'not_applicable'} if negative_book else {}), market_as_of=quoted,
           valuation_as_of=valuation_date, price_basis_actions=actions,
+          **({'prior_trade': prior_trade} if prior_trade else {}),
           share_disclosure_url=basis.get('source_url') if basis_ok and shares['value'] is not None else None,
           missing_inputs=([key for key, part in [('common_equity',common),('ordinary_shares',shares)]
                            if part['value'] is None or part['value'] <= 0 and key == 'ordinary_shares']

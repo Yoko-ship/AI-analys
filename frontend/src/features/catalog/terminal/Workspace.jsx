@@ -4,7 +4,7 @@ import { FilingScreener } from './FilingScreener.jsx';
 import { BankComparison, BankSectorBenchmarks } from './BankComparison.jsx';
 import { MetricValue } from './MetricValue.jsx';
 import { finLabel } from '../../../shared/financialLabels.jsx';
-import { visibleReportRatios, displayReportRatio, reportRatioUnit, reportRatioReason, reportRatioNote, reportRatioEstimate } from '../../../lib/reportRatioDisplay.js';
+import { visibleReportRatios, displayReportRatio, reportRatioUnit, reportRatioReason, reportRatioNote, reportRatioEstimate, reportRatioPrior } from '../../../lib/reportRatioDisplay.js';
 import OtherFilingValue from '../../../shared/OtherFilingValue.jsx';
 import { reportScopeLabel } from '../../../lib/reportingLabels.js';
 import { RatioInfo } from '../../../shared/RatioInfo.jsx';
@@ -328,12 +328,13 @@ function SectorMetrics({ticker,form,scope,lang,summary}) {
   const [filingScope,setScope] = React.useState(initial.get('filingScope')==='consolidated'?'consolidated':scope);
   const [period,setPeriod] = React.useState(/^\d{4}(Q[1-4])?$/.test(initial.get('filing')||'')?initial.get('filing'):'');
   const {data,error}=useScreenData(`/api/v1/issuers/${encodeURIComponent(ticker)}/ai-report?standard=${form==='MSFO'?'ifrs':'nsbu'}&scope=${filingScope}&lang=${lang}${period?'&period='+period:''}`,{ticker,form,func:summary?'SUM':'RAT'});
-  const table=groups=><div className="terminal-table-wrap"><table className="terminal-table"><thead><tr><th scope="col">{words(lang,'Показатель','Ko‘rsatkich','Metric')}</th><th scope="col">{data?.period||'—'}</th></tr></thead>{groups.map(group=><tbody key={group.id} className={group.label?'terminal-ratio-section':undefined} aria-label={group.label?words(lang,...group.label):undefined}>{group.rows.map(r=>{const shown=displayReportRatio(r,lang);return {...shown,est:reportRatioEstimate(shown,lang)};}).map((r,i)=><tr key={r.metric_code||i}>
+  const table=groups=><div className="terminal-table-wrap"><table className="terminal-table"><thead><tr><th scope="col">{words(lang,'Показатель','Ko‘rsatkich','Metric')}</th><th scope="col">{data?.period||'—'}</th></tr></thead>{groups.map(group=><tbody key={group.id} className={group.label?'terminal-ratio-section':undefined} aria-label={group.label?words(lang,...group.label):undefined}>{group.rows.map(r=>{const est=reportRatioEstimate(r,lang);return est?{...r,est,prior:reportRatioPrior(r,lang)}:{...displayReportRatio(r,lang),est:null};}).map((r,i)=><tr key={r.metric_code||i}>
     <th scope="row" data-export-value={r[`name_${lang}`]||r.name_ru||finLabel(r.metric_code,lang)}>{group.label&&i===0&&<div className="terminal-ratio-section-head" aria-hidden="true">{words(lang,...group.label)}{group.hint&&<span>{words(lang,...group.hint)}</span>}</div>}<span className="terminal-ratio-label"><span>{r[`name_${lang}`]||r.name_ru||finLabel(r.metric_code,lang)}</span><RatioInfo metric={r.metric_code} label={r[`name_${lang}`]||r.name_ru||finLabel(r.metric_code,lang)} lang={lang} meaning={r[`meaning_${lang}`]||r.meaning_ru} formula={[r.formula, ...((r.method_id||'').startsWith('report-investor') ? (r.components||[]).filter(c=>c.value!=null).map(c=>[c.source_code||c.source_line_id||c.metric_id,c.value].filter(Boolean).join(' = ')) : [])].filter(Boolean).join('\n')}/></span>
       {(r[`meaning_${lang}`]||r.meaning_ru)&&<div className="terminal-ratio-meaning">{r[`meaning_${lang}`]||r.meaning_ru}</div>}</th>
     <td data-export-value={r.est ? r.est.exportValue : ['eps_basic','eps_closing_estimate','book_value_per_share','price_to_book','ebit','fx_and_other_finance_cost'].includes(r.metric_code) ? r.datedExport ?? r.raw_result ?? (r.value==null?reportRatioReason(r,lang):String(r.value)) : undefined} className={(r.value??r.raw_result)==null?'is-missing':undefined}>{r.est ? <>
       <span className="terminal-ratio-estimate" title={reportRatioReason(r,lang)}><span className="terminal-ratio-estimate-value">≈ {fmt(r.est.value,lang)}{reportRatioUnit(r.unit,lang)}</span> <span className="terminal-ratio-estimate-label">{r.est.label}</span></span>
       {r.est.note && <div className="muted">{r.est.note}</div>}
+      {r.prior && <div className="muted">{r.prior}</div>}
     </> : <>{fmt(r.value??r.raw_result,lang)}{(r.value??r.raw_result)!=null ? reportRatioUnit(r.unit,lang) : <div className="muted" title={reportRatioReason(r,lang)}>{reportRatioReason(r,lang)}</div>}</>}
       {reportRatioNote(r,lang) && <div className="muted">{reportRatioNote(r,lang)}</div>}
       {r.asOfLabel && <div className="muted">{r.asOfLabel}</div>}

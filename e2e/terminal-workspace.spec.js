@@ -980,6 +980,37 @@ test('BVPS displays the last verified filing date and value when the selected pe
   await expect(row.getByRole('link')).toHaveAttribute('href', /dlid=298/);
 });
 
+test('a current estimate is shown beside an older confirmed value, and a pre-report trade is dated', async ({page}) => {
+  await fixture(page, [{ticker:'KVTS',company_name:'Kvarts',sector:'manufacturing'}]);
+  await page.route('**/api/v1/issuers/KVTS/ai-report?**', route => route.fulfill({json:{
+    ok:true, status:'available', period:'2026Q3', standard:'nsbu', scope:'separate',
+    ratios:[
+      {metric_code:'book_value_per_share', name_ru:'Балансовая стоимость акции (BVPS)', unit:'UZS_per_share', value:null,
+        period_end:'2026-09-30', last_verified:{value:2530.163074, period_end:'2026-06-30'},
+        estimate:{value:2650.5, raw_result:'2650.5', note_ru:'Оценка: 105 000 обычных акций на конец периода.'}},
+      {metric_code:'eps_basic', name_ru:'Базовая прибыль на акцию (EPS)', unit:'UZS_per_share', value:null,
+        period_end:'2026-09-30', last_verified:{value:326.79, period_start:'2015-01-01', period_end:'2015-12-31'},
+        estimate:{value:270.6, raw_result:'270.6', note_ru:'Оценка: по числу акций на конец периода.'}},
+      {metric_code:'pe_annualized', name_ru:'P/E по годовому темпу', unit:'ratio', value:null, period_end:'2026-09-30',
+        estimate:{value:9.01, raw_result:'9.01', market_as_of:'2026-06-03',
+          note_ru:'Оценка: годовой темп × 12/9; цена последней сделки 03.06.2026, до отчётной даты.'}},
+    ],
+  }}));
+  await run(page, 'KVTS RAT');
+  const table = page.locator('.terminal-sector-metrics');
+  const book = table.getByRole('row').filter({hasText:'BVPS'});
+  await expect(book).toContainText('≈ 2 650,5');
+  await expect(book).toContainText('оценка');
+  await expect(book).toContainText('Последнее подтверждённое значение на 2026-06-30: 2 530,16');
+  await expect(book.getByRole('cell').last()).toHaveAttribute('data-export-value', '≈2650.5 (оценка)');
+  const eps = table.getByRole('row').filter({hasText:'Базовая прибыль'});
+  await expect(eps).toContainText('≈ 270,6');
+  await expect(eps).toContainText('2015-01-01 – 2015-12-31: 326,79');
+  const pace = table.getByRole('row').filter({hasText:'P/E по годовому темпу'});
+  await expect(pace).toContainText('≈ 9,01');
+  await expect(pace).toContainText('цена последней сделки 03.06.2026, до отчётной даты');
+});
+
 test('BIOK book value per share uses Yangiyul’s filed shares and mobile EPS shows the missing basis', async ({page}, testInfo) => {
   await page.setViewportSize({width: 390, height: 844});
   const python = process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python';

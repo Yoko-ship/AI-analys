@@ -36,9 +36,14 @@ export function displayReportRatio(item, lang) {
     datedExport:String(last.raw_result ?? last.value) + ' (' + [period, quoteLabel].filter(Boolean).join(', ') + ')'};
 }
 
-// An estimate is shown only where no confirmed or older verified value exists.
-// It is computed from the period-end or exchange share count, so it is marked
-// on screen and in the CSV; confirmed values carry no marker.
+// An estimate is shown only where no value is confirmed for this reporting
+// date. A value confirmed for an earlier date describes another period, so the
+// current estimate is shown and the older value is named beside it
+// (reportRatioPrior). The estimate is computed from the period-end or exchange
+// share count, so it is marked on screen and in the CSV; confirmed values
+// carry no marker.
+const olderThanReport = item => item?.last_verified?.value != null
+  && !!item.period_end && !!item.last_verified.period_end && item.last_verified.period_end < item.period_end;
 // An estimate is approximate by nature; the CSV carries it at the precision
 // shown on screen: two decimals, or four significant digits below 1.
 function roundedEstimate(raw){
@@ -49,11 +54,21 @@ function roundedEstimate(raw){
 
 export function reportRatioEstimate(item,lang){
   const estimate=item?.estimate;
-  if(item?.value!=null||item?.last_verified?.value!=null||estimate?.value==null)return null;
+  if(item?.value!=null||(item?.last_verified?.value!=null&&!olderThanReport(item))||estimate?.value==null)return null;
   const label=pick(lang,'оценка','taxminiy','estimate');
   const raw=String(estimate.raw_result??estimate.value);
   return {value:estimate.value,raw,label,note:pick(lang,estimate.note_ru,estimate.note_uz,estimate.note_en)||estimate.note_ru||'',
     exportValue:'≈'+roundedEstimate(raw)+' ('+label+')'};
+}
+
+// The older confirmed value shown under a current estimate.
+export function reportRatioPrior(item,lang){
+  if(item?.value!=null||!olderThanReport(item)||item?.estimate?.value==null)return '';
+  const last=item.last_verified;
+  const label=last.period_start
+    ? pick(lang,'Последнее подтверждённое значение за период','Oxirgi tasdiqlangan davr','Last verified for')+' '+last.period_start+' – '+last.period_end
+    : pick(lang,'Последнее подтверждённое значение на','Oxirgi tasdiqlangan qiymat sanasi','Last verified as of')+' '+last.period_end;
+  return label+': '+num(last.value,lang);
 }
 
 export function reportRatioUnit(unit,lang){
