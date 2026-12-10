@@ -690,6 +690,64 @@ def test_last_trade_before_the_reporting_date_gives_only_a_dated_estimate(report
     assert '03.06.2026' in pace['estimate']['note_ru']
 
 
+@pytest.mark.parametrize('case', ['miqe', 'uzas', 'fresh_quote', 'old_trade', 'negative_equity'])
+def test_confirmed_book_value_is_priced_at_the_last_trade_before_the_report(report, monkeypatch, case):
+    # MIQE 2026Q3: book value per share is confirmed, the last trade was
+    # 11.09.2026 at 2 401, before 30.09.2026. The confirmed count needs no
+    # preferred line, so P/BV is that price over the confirmed book value, as
+    # a dated estimate; the 30.06 P/BV stays as the older confirmed value.
+    # UZAS: insurance, preferred class valued by reviewed terms, no bank 26б line.
+    from financial_columns import share_disclosures
+    from financial_analysis import report_investor_metrics as subject
+    exchange_listings(monkeypatch)
+    end = '2026-09-30'
+    equity = -5000000 if case == 'negative_equity' else 6000000
+    quoted = {'fresh_quote': '2026-11-20', 'old_trade': '2021-07-27'}.get(case, '2026-09-11')
+    price = 178000 if case == 'uzas' else 2401
+    q3_report(report, ticker='UZAS' if case == 'uzas' else 'MIQE', org='669' if case == 'uzas' else '540',
+              organization_type='insurance' if case == 'uzas' else 'non_financial', isin='UZ7099990001',
+              price=price, quoted=quoted, facts={'total_assets': 9000000, 'total_equity': equity, 'net_income': 450000})
+    report['instrument'].update(valuation_as_of='2026-12-10',
+                                freshness={'status': 'fresh' if case == 'fresh_quote' else 'stale'})
+    basis = dict(issuer_id=report['issuer']['id'], ticker=report['issuer']['ticker'], isin='UZ7099990001',
+                 period_start='2026-01-01', period_end=end, scope='separate', verification_status='verified',
+                 source_url='https://openinfo.uz/x', source_standard='NSBU', unit='shares', ordinary_shares='3000000')
+    if case == 'uzas':
+        basis['preferred_liquidation'] = {'outstanding_shares': '20000', 'uzs_per_share': '3280'}
+    else:
+        basis['ordinary_only_at_end'] = True
+    monkeypatch.setattr(share_disclosures, 'read', lambda *a, **kw: dict(basis))
+    original = subject._include_history
+
+    def with_older(report, metrics):
+        original(report, metrics)
+        for row in metrics:
+            if row['metric_code'] == 'price_to_book':
+                row['last_verified'] = {'value': 1.22, 'raw_result': '1.22', 'period_end': '2026-06-30'}
+    monkeypatch.setattr(subject, '_include_history', with_older)
+    inject(monkeypatch, [{**r, 'period_start': end, 'period_end': end}
+                         for r in source_rows(report, share_capital=300000, treasury_shares=0)])
+    out = metrics(report)
+    book, market = out['book_value_per_share'], out['price_to_book']
+    claim = 20000 * 3280 / 1000 if case == 'uzas' else 0
+    bvps = (equity - claim) * 1000 / 3000000
+    assert book['value'] == pytest.approx(bvps)
+    if case == 'fresh_quote':
+        assert market['value'] == pytest.approx(price / bvps) and 'estimate' not in market
+        return
+    assert market['value'] is None
+    if case in ('old_trade', 'negative_equity'):
+        assert 'estimate' not in market
+        return
+    estimate = market['estimate']
+    assert estimate['value'] == pytest.approx(price / bvps)
+    assert estimate['market_as_of'] == '2026-09-11'
+    for lang in ('ru', 'uz', 'en'):
+        assert '11.09.2026' in estimate[f'note_{lang}']
+    assert 'обычных акций' not in estimate['note_ru']
+    assert market['last_verified']['period_end'] == '2026-06-30'
+
+
 @pytest.mark.parametrize('ordinary_line', [400000, 300000])
 def test_bank_estimate_takes_preferred_capital_at_par_and_says_so(report, monkeypatch, ordinary_line):
     exchange_report(report, ticker='ZZBK', org='9002', organization_type='bank')

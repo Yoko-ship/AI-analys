@@ -1000,6 +1000,15 @@ def _fill_estimates(report, rows, metrics):
         attach(market, ratio(market_price, book_estimate),
                _estimate_notes(count=count, estimate=exchange_note, treasury=treasury, claim=claim, traded=traded),
                **({'market_as_of': traded} if traded else {}))
+    # A confirmed book value already excludes the preferred claim, so it needs
+    # no preferred line: the price is the only estimated input (MIQE, SANE,
+    # UZHM, OTNGK, UZAS 2026Q3, last traded before 30.09).
+    confirmed_book = decimal(market.get('denominator_value')) if market and book and book.get('value') is not None else None
+    if (market is not None and 'estimate' not in market and confirmed_book is not None and confirmed_book > 0
+            and open_row(market) and market.get('reason_code') not in {'CAPITAL_CHANGED', 'NON_POSITIVE_EQUITY'}
+            and market_price is not None):
+        attach(market, ratio(market_price, confirmed_book), _estimate_notes(count=None, estimate=None, traded=traded),
+               **({'market_as_of': traded} if traded else {}))
 
     closing = by_code.get('eps_closing_estimate')
     profit = decimal(facts.get('net_income', {}).get('value'))
