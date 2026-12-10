@@ -99,15 +99,20 @@ def _load(report):
 BANK_BALANCE_CONTROLS = ('14', '25', '30', '31')
 
 
-def _bank_sheet_dated(doc, url, sheet, end):
-    """The workbook heading names this reporting date and one amount heading."""
+def _bank_sheet_dated(doc, url, sheet, end, first_row):
+    """The workbook heading above the balance names this reporting date and one amount heading.
+
+    The income statement further down repeats the amount heading, so only the
+    lines before the first balance row are read, as for single-date sheets.
+    """
     for form in doc.get('source_forms') or []:
         if form.get('source_url') != url or not (form.get('source_coverage') or {}).get('complete'):
             continue
         for candidate in form.get('sheets') or []:
             if candidate.get('sheet', candidate.get('name')) != sheet:
                 continue
-            lines = [line.get('cells') or [] for line in candidate.get('source_rows') or []]
+            lines = [line.get('cells') or [] for line in candidate.get('source_rows') or []
+                     if isinstance(line.get('row'), int) and line['row'] < first_row]
             label = lambda cells: str(cells[0]).strip().lower().replace('ё', 'е') if cells and cells[0] is not None else ''
             dates = {str(cells[1])[:10] for cells in lines if len(cells) > 1 and label(cells) == 'дата отчетности:'}
             headings = [[str(v).strip().lower() for v in cells if v is not None and str(v).strip()]
@@ -156,7 +161,8 @@ def _corroborated_bank_balance(report, docs, rows):
                 or total != expected['total_assets'] or equity != expected['total_equity']):
             continue
         places = {(r.get('source_url'), r.get('sheet')) for r in left}
-        if len(places) != 1 or not _bank_sheet_dated(doc, *places.pop(), end):
+        first_row = min((r['row'] for r in left if isinstance(r.get('row'), int)), default=None)
+        if len(places) != 1 or first_row is None or not _bank_sheet_dated(doc, *places.pop(), end, first_row):
             continue
         evidence = [facts[key].get('source_url') for key in ('total_assets', 'total_equity')]
         dated = []

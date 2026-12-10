@@ -587,6 +587,9 @@ def test_brbn_left_column_bank_balance_is_used_only_when_the_pdf_totals_match(re
         [82, ['б. Акции - Привилегированные', 1073250, 0]],
         [90, ['30. Итого собственного капитала', 5541146264, 0]],
         [91, ['31. Итого обязательств и собственного капитала', 40981055277 + (100 if case == 'unbalanced' else 0), 0]],
+        # The real workbook repeats the amount heading above the income statement.
+        [93, ['Отчет о прибылях и убытках - форма № 2']],
+        [94, ['Категории', '(тыс.сум.)', None]],
     ]
     if case == 'right_column_used':
         lines[3][1][2] = 5
