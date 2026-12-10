@@ -367,6 +367,102 @@ def carried_basis(report, rows, basis, load_rows=None, *, later=True):
             'verification_status': 'verified'}
 
 
+def _exchange_url(entry):
+    source = str(entry.get('source') or '')
+    return source if source.startswith('https://') else f"https://www.uzse.uz/isu_infos/{entry['isin']}/detail?locale=ru"
+
+
+def derived_basis(report, rows):
+    """A share count from the exchange, used only when it matches the filed capital.
+
+    config/share_registry.json holds each class's issued count and par as the
+    exchange listed them on a stated day. That count describes the reporting
+    date only when the report is not later than that day, no split,
+    consolidation or bonus issue falls in between, and the count times par
+    equals the capital the issuer itself filed for the reporting date: Form 1
+    line 410 with no own shares (line 440) for companies, or every class line
+    (26a/26b, 311/312) for banks and microfinance. Capital alone never
+    supplies a count, and a preferred class's claim on equity is not assumed.
+    Only a current view uses it; a past date relies on what was published then.
+    """
+    issuer = report.get('issuer') or {}
+    end = report.get('financial_as_of')
+    if (report.get('standard', '').lower() != 'nsbu' or report.get('scope') != 'separate'
+            or not end or not issuer.get('id') or not issuer.get('ticker')):
+        return None
+    from catalogue import market_store
+    registry = market_store._share_registry()
+    ticker = issuer['ticker'].upper()
+    ordinary, preferred = registry.get(ticker), registry.get(ticker + 'P')
+    isin = (report.get('instrument') or {}).get('isin')
+    if not ordinary or not ordinary.get('isin') or (isin and ordinary['isin'] != isin):
+        return None
+    classes = [entry for entry in (ordinary, preferred) if entry]
+    if preferred and (not preferred.get('isin') or preferred['isin'] == ordinary['isin']
+                      or preferred['isin'][:7] != ordinary['isin'][:7]):
+        return None
+    amounts = []
+    for entry in classes:
+        shares, par, as_of = decimal(entry.get('shares')), decimal(entry.get('par')), str(entry.get('as_of') or '')
+        if (shares is None or par is None or shares <= 0 or par <= 0 or shares != int(shares)
+                or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', as_of) or as_of < end
+                or _share_actions_between(issuer['ticker'], end, as_of)):
+            return None
+        amounts.append(shares * par / 1000)
+    group = _compatible(report, rows, _facts(report))
+    if not group:
+        return None
+    version = group[0]['source_version']
+    lines = {'ordinary_shares': (f"{ordinary['shares']} ordinary shares at par {ordinary['par']} UZS listed by the "
+                                 f"exchange on {ordinary['as_of']}; no share action is recorded since {end}.")}
+    filed_class = _pick(group, 'ordinary_share_capital', 'UZS_thousand', end)
+    basis = {}
+    if filed_class['components']:
+        filed_preferred = _pick(group, 'preferred_share_capital', 'UZS_thousand', end)
+        filed_total = _pick(group, 'share_capital', 'UZS_thousand', end)
+        expected_preferred = amounts[1] if preferred else 0
+        if (not _same_capital(filed_class['value'], amounts[0])
+                or (filed_preferred['components'] or preferred)
+                and not _same_capital(filed_preferred['value'], expected_preferred)
+                or filed_total['components'] and not _same_capital(filed_total['value'], sum(amounts))):
+            return None
+        basis['class_capital_thousand'] = {'ordinary_share_capital': str(filed_class['value'])}
+        if filed_preferred['components']:
+            basis['class_capital_thousand']['preferred_share_capital'] = str(filed_preferred['value'])
+        lines['class_capital_thousand'] = (f'The balance sheet at {end} shows each class at its listed count times par.')
+        whole_year = False
+    else:
+        closing = _capital_at(group, issuer['id'], end, role='PRIMARY')
+        if not closing or closing['treasury_shares'][0] != 0 or not _same_capital(closing['share_capital'][0], sum(amounts)):
+            return None
+        capital = closing['share_capital'][0]
+        basis['closing_share_capital_thousand'] = str(capital)
+        lines['closing_share_capital_thousand'] = (
+            f'Form 1 line 410 shows registered capital of {capital} thousand UZS and no own shares held on {end}, '
+            'equal to the listed shares times par.')
+        opening = f'{int(end[:4]) - 1}-12-31'
+        start = _capital_at(rows, issuer['id'], opening, role='COMPARATIVE', version=version)
+        whole_year = (start is not None and _same_capital(start['share_capital'][0], capital)
+                      and start['treasury_shares'][0] == 0 and not _share_actions_between(issuer['ticker'], opening, end))
+    basis.update(issuer_id=str(issuer['id']), ticker=issuer['ticker'], isin=ordinary['isin'], scope='separate',
+                 source_url=_exchange_url(ordinary), source_standard='NSBU', unit='shares',
+                 period_start=end, period_end=end, ordinary_shares=str(ordinary['shares']),
+                 ordinary_only_at_end=not preferred, source_lines=lines,
+                 derivation={'method': 'exchange_count_matches_filed_capital', 'count_as_of': ordinary['as_of'],
+                             'classes': [{k: e.get(k) for k in ('isin', 'shares', 'par', 'as_of')} | {'source_url': _exchange_url(e)}
+                                         for e in classes],
+                             'filing_version': version, 'year_constant': whole_year},
+                 source_version=f'{version}:exchange:{end}', verification_status='verified')
+    if whole_year:
+        basis.update(period_start=end[:4] + '-01-01', weighted_average_shares=str(ordinary['shares']))
+        lines['weighted_average_shares'] = (
+            f'Registered capital stayed the same with no own shares held from {opening} to {end}, and no split, '
+            'consolidation or bonus issue is recorded, so the weighted average equals the listed count.')
+        if not preferred:
+            basis['ordinary_only'] = True
+    return basis
+
+
 def calculate(report, rows, share_basis=None):
     facts = _facts(report)
     end, start = report['financial_as_of'], report['financial_as_of'][:4] + '-01-01'
@@ -888,6 +984,11 @@ def project(report):
         basis = carried_basis(report, rows, basis)
     except Exception:
         logging.getLogger(__name__).warning('Share count carry-forward unavailable for %s', report['issuer']['ticker'], exc_info=True)
+    if basis is None:
+        try:
+            basis = derived_basis(report, rows)
+        except Exception:
+            logging.getLogger(__name__).warning('Exchange share count unavailable for %s', report['issuer']['ticker'], exc_info=True)
     metrics = _with_history(report, rows, basis)
     eps = next((r for r in metrics if r['metric_code'] == 'eps_basic'), {})
     if eps.get('value') is None and {'profit_ordinary', 'weighted_average_shares'}.intersection(eps.get('missing_inputs', [])):

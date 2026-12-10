@@ -312,6 +312,152 @@ def test_share_disclosure_count_caveat_needs_all_languages_and_evidence():
                                      'source_lines': {'ordinary_shares': 'count'}})
 
 
+def exchange_registry(monkeypatch, **classes):
+    from catalogue import market_store
+    monkeypatch.setattr(market_store, '_share_registry', lambda: {k: dict(v) for k, v in classes.items()})
+
+
+def exchange_report(report, *, ticker='ZZTQ', org='9001', end='2026-09-30', organization_type='non_financial'):
+    period = end[:4] + 'Q3'
+    report.update(period=period, financial_as_of=end, scope='separate', standard='nsbu')
+    report['issuer'].update(id=org, ticker=ticker, organization_type=organization_type)
+    report['verified_facts'] = [
+        dict(metric_code=key, value=value, period=period, unit_normalized='thousand UZS', verification_status='verified')
+        for key, value in [('total_assets', 900000), ('total_equity', 600000), ('net_income', 45000)]]
+    report['instrument'] = dict(instrument_type='ordinary_share', isin='UZ7099990001', ticker=ticker,
+                                last_price=1500, market_as_of='2026-11-20', freshness={'status': 'fresh'})
+    return report
+
+
+@pytest.mark.parametrize('case', ['match', 'capital_mismatch', 'treasury', 'count_before_report',
+                                  'share_action', 'other_isin', 'no_entry'])
+def test_exchange_count_fills_per_share_ratios_only_when_it_matches_filed_capital(report, monkeypatch, case):
+    # Without a reviewed disclosure, an exchange count is used only when
+    # shares × par equals the capital the issuer itself filed on that date.
+    from types import SimpleNamespace
+    import corporate_actions
+    exchange_report(report)
+    entry = dict(isin='UZ7099990001', shares=400000, par=1000, as_of='2026-10-07',
+                 source='https://www.uzse.uz/isu_infos/UZ7099990001/detail?locale=ru')
+    capital, treasury = 400000, 0
+    if case == 'capital_mismatch':
+        capital = 420000
+    elif case == 'treasury':
+        treasury = 50
+    elif case == 'count_before_report':
+        entry['as_of'] = '2026-09-29'
+    elif case == 'other_isin':
+        entry['isin'] = 'UZ7099980002'
+    elif case == 'share_action':
+        action = SimpleNamespace(ex_date='2026-10-01', ratio=2, kind='split', source='https://openinfo.uz/x')
+        monkeypatch.setattr(corporate_actions, 'actions_for', lambda t: (action,) if t == 'ZZTQ' else ())
+    exchange_registry(monkeypatch, **({} if case == 'no_entry' else {'ZZTQ': entry}))
+    rows = source_rows(report, share_capital=capital, treasury_shares=treasury)
+    inject(monkeypatch, [{**r, 'period_start': '2026-09-30', 'period_end': '2026-09-30'} for r in rows])
+    out = metrics(report)
+    book = out['book_value_per_share']
+    if case == 'match':
+        assert book['value'] == pytest.approx(600000 * 1000 / 400000)
+        assert out['price_to_book']['value'] == pytest.approx(1500 / 1500)
+        assert book['share_disclosure_url'] == entry['source']
+        # A count at the reporting date says nothing about the classes earlier
+        # in the period, so no earnings figure rests on it alone.
+        assert 'eps_closing_estimate' not in out
+        assert out['eps_basic']['value'] is None
+        assert out['eps_basic']['closing_share_count_verified'] is True
+    else:
+        assert book['value'] is None
+        assert 'ordinary_shares' in book['missing_inputs']
+        assert out['price_to_book']['value'] is None
+        assert 'eps_closing_estimate' not in out
+
+
+@pytest.mark.parametrize('opening_capital,eps', [(400000, True), (380000, False)])
+def test_exchange_count_is_the_weighted_average_only_when_capital_held_all_year(report, monkeypatch, opening_capital, eps):
+    exchange_report(report)
+    exchange_registry(monkeypatch, ZZTQ=dict(isin='UZ7099990001', shares=400000, par=1000, as_of='2026-10-07',
+                                             source='uzse isu_infos detail'))
+    rows = [{**r, 'period_start': '2026-09-30', 'period_end': '2026-09-30'}
+            for r in source_rows(report, share_capital=400000, treasury_shares=0)]
+    rows += [{**r, 'period_start': '2025-12-31', 'period_end': '2025-12-31', 'role': 'COMPARATIVE'}
+             for r in source_rows(report, share_capital=opening_capital, treasury_shares=0) if r['metric_id'] in
+             {'share_capital', 'treasury_shares'}]
+    inject(monkeypatch, rows)
+    out = metrics(report)
+    assert out['book_value_per_share']['value'] == pytest.approx(1500)
+    assert out['book_value_per_share']['share_disclosure_url'] == 'https://www.uzse.uz/isu_infos/UZ7099990001/detail?locale=ru'
+    assert out['eps_basic']['value'] == (pytest.approx(45000 * 1000 / 400000) if eps else None)
+
+
+@pytest.mark.parametrize('case', ['two_classes', 'class_mismatch', 'single_class'])
+def test_bank_exchange_counts_reconcile_class_capital_and_preferred_still_needs_terms(report, monkeypatch, case):
+    exchange_report(report, ticker='ZZBK', org='9002', organization_type='bank')
+    ordinary = dict(isin='UZ7099990001', shares=4000000, par=100, as_of='2026-10-07', source='uzse isu_infos detail')
+    preferred = dict(isin='UZ709999K011', shares=50000, par=100, as_of='2026-10-07', source='uzse isu_infos detail')
+    classes = {'ZZBK': ordinary} if case == 'single_class' else {'ZZBK': ordinary, 'ZZBKP': preferred}
+    exchange_registry(monkeypatch, **classes)
+    lines = dict(share_capital=405000, ordinary_share_capital=400000, preferred_share_capital=5000)
+    if case == 'class_mismatch':
+        lines.update(ordinary_share_capital=390000, preferred_share_capital=15000)
+    if case == 'single_class':
+        lines.update(share_capital=400000, preferred_share_capital=0)
+    rows = source_rows(report, **lines)
+    inject(monkeypatch, [{**r, 'period_start': '2026-09-30', 'period_end': '2026-09-30'} for r in rows])
+    out = metrics(report)
+    book = out['book_value_per_share']
+    if case == 'single_class':
+        assert book['value'] == pytest.approx(600000 * 1000 / 4000000)
+        assert {'ordinary_share_capital', 'preferred_share_capital'} <= {c.get('metric_id') for c in book['components']}
+        return
+    # A preferred class's claim on equity is not assumed from the count alone.
+    assert book['value'] is None
+    assert book['missing_inputs'] == (['common_equity'] if case == 'two_classes' else ['common_equity', 'ordinary_shares'])
+
+
+def test_tgmq_q3_uses_exchange_count_matching_line_410_all_year(report, monkeypatch):
+    # Openinfo report 19198 (Q3 2026): line 410 is 615 769 thousand UZS at the
+    # start and end of the year, line 440 is 0; the exchange lists 615 769
+    # shares at par 1 000. Equity is negative, so P/B does not apply.
+    end = '2026-09-30'
+    report.update(period='2026Q3', financial_as_of=end, scope='separate', standard='nsbu')
+    report['issuer'].update(id='737', ticker='TGMQ', organization_type='non_financial', sector='construction')
+    report['verified_facts'] = [
+        dict(metric_code=key, value=value, period='2026Q3', unit_normalized='thousand UZS', verification_status='verified')
+        for key, value in [('total_assets', 159716360), ('total_equity', -27053601), ('net_income', -12508126)]]
+    report['instrument'] = dict(instrument_type='ordinary_share', isin='UZ7035630001', ticker='TGMQ',
+                                last_price=20000, market_as_of='2026-11-20', freshness={'status': 'stale'})
+    rows = [{**r, 'period_start': end, 'period_end': end}
+            for r in source_rows(report, share_capital=615769, treasury_shares=0)]
+    rows += [{**r, 'period_start': '2025-12-31', 'period_end': '2025-12-31', 'role': 'COMPARATIVE'}
+             for r in source_rows(report, share_capital=615769, treasury_shares=0)
+             if r['metric_id'] in {'share_capital', 'treasury_shares'}]
+    inject(monkeypatch, rows)
+    out = metrics(report)
+    assert out['book_value_per_share']['value'] == pytest.approx(-27053601000 / 615769)
+    assert out['price_to_book']['value'] is None
+    assert out['price_to_book']['calculation_status'] == 'not_applicable'
+    assert out['eps_basic']['value'] == pytest.approx(-12508126000 / 615769)
+
+
+def test_reviewed_share_disclosure_is_never_replaced_by_an_exchange_count(report, monkeypatch):
+    from financial_analysis import report_investor_metrics as subject
+    end = '2026-09-30'
+    report.update(period='2026Q3', financial_as_of=end, scope='separate', standard='nsbu')
+    report['issuer'].update(id='23', ticker='BRBN', organization_type='bank')
+    report['verified_facts'] = [
+        dict(metric_code=key, value=value, period='2026Q3', unit_normalized='thousand UZS', verification_status='verified')
+        for key, value in [('total_assets', 40981055277), ('total_equity', 5541146264), ('net_income', 259579809)]]
+    report['instrument'] = dict(instrument_type='ordinary_share', isin='UZ7018790004', last_price=84.06,
+                                market_as_of='2026-12-07', freshness={'status': 'fresh'})
+    calls = []
+    monkeypatch.setattr(subject, 'derived_basis', lambda *a, **kw: calls.append(a) or None, raising=False)
+    rows = source_rows(report, share_capital=5689083510, ordinary_share_capital=5688010260, preferred_share_capital=1073250)
+    inject(monkeypatch, [{**row, 'period_start': end, 'period_end': end} for row in rows])
+    out = metrics(report)
+    assert round(out['book_value_per_share']['value'], 2) == 116.15
+    assert calls == []
+
+
 @pytest.mark.parametrize('profit,treasury,conflicting_claim,has_book,has_eps', [
     (21848903.1, 0, None, True, True),
     (21848903.1, 1, None, False, False),
