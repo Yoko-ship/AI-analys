@@ -87,11 +87,86 @@ def _load(report):
     issuer = report['issuer']
     if report['standard'].lower() == 'nsbu':
         docs = source_store.read(issuer['id'], standard='NSBU', scope=report['scope'], period_end=report['financial_as_of'])
-        rows = observations.nsbu([d for d in docs if not d.get('period_end') or d['period_end'] == report['financial_as_of']])
+        docs = [d for d in docs if not d.get('period_end') or d['period_end'] == report['financial_as_of']]
+        rows = _corroborated_bank_balance(report, docs, observations.nsbu(docs))
     else:
         docs = publication.snapshots(issuer['ticker'], scope=report['scope'])
         rows = observations.ifrs([d for d in docs if d['period_end'] == report['financial_as_of']])
     observations.check(rows)
+    return rows
+
+
+BANK_BALANCE_CONTROLS = ('14', '25', '30', '31')
+
+
+def _bank_sheet_dated(doc, url, sheet, end):
+    """The workbook heading names this reporting date and one amount heading."""
+    for form in doc.get('source_forms') or []:
+        if form.get('source_url') != url or not (form.get('source_coverage') or {}).get('complete'):
+            continue
+        for candidate in form.get('sheets') or []:
+            if candidate.get('sheet', candidate.get('name')) != sheet:
+                continue
+            lines = [line.get('cells') or [] for line in candidate.get('source_rows') or []]
+            label = lambda cells: str(cells[0]).strip().lower().replace('ё', 'е') if cells and cells[0] is not None else ''
+            dates = {str(cells[1])[:10] for cells in lines if len(cells) > 1 and label(cells) == 'дата отчетности:'}
+            headings = [[str(v).strip().lower() for v in cells if v is not None and str(v).strip()]
+                        for cells in lines if label(cells) == 'категории']
+            return dates == {end} and headings == [['категории', '(тыс.сум.)']]
+    return False
+
+
+def _corroborated_bank_balance(report, docs, rows):
+    """Date a bank balance filed wholly in the left column by the verified totals of the same filing.
+
+    Some bank quarterly workbooks put every balance line in the left cell and
+    a zero in the right one. The layout alone does not say which date the left
+    cell describes, so the source parser leaves both blocked. The left cell is
+    used for the reporting date only when the workbook heading names that date,
+    its own totals reconcile (line 14 = line 31 = line 25 + line 30), and total
+    assets and equity equal, to the unit, the totals verified for this period
+    from the issuer's published report. Anything else leaves the rows blocked.
+    """
+    from financial_columns.nsbu import numeric
+    end, facts = report.get('financial_as_of'), _facts(report)
+    expected = {key: decimal(facts.get(key, {}).get('value')) for key in ('total_assets', 'total_equity')}
+    if not end or None in expected.values():
+        return rows
+    for doc in docs:
+        version, scale = doc.get('source_version'), decimal(doc.get('unit_scale') or 1000)
+        if doc.get('template') != 'bank' or doc.get('quality') == 'blocked' or doc.get('period_end') != end or not scale:
+            continue
+        bank = [r for r in rows if r.get('source_form') == 'BANK_BS' and r.get('source_version') == version]
+        current = [r for r in bank if r.get('role') == 'PRIMARY']
+        left = [r for r in bank if r.get('role') == 'COMPARATIVE']
+        if (not current or any(r.get('value') is not None for r in current)
+                or not any(r.get('reason') == 'EMPTY_BANK_BALANCE_COLUMN' for r in current)
+                or any(r.get('value') is not None or r.get('reason') not in {'BANK_BALANCE_DATE_UNRESOLVED', None} for r in left)):
+            continue
+        amount = lambda row: (decimal(numeric(str(row['raw_value']))) * scale / 1000
+                              if row.get('reason') == 'BANK_BALANCE_DATE_UNRESOLVED' and row.get('raw_value') is not None else None)
+        controls = {}
+        for row in left:
+            if row.get('source_code') in BANK_BALANCE_CONTROLS:
+                controls.setdefault(row['source_code'], set()).add(amount(row))
+        if controls.keys() != set(BANK_BALANCE_CONTROLS) or any(len(v) != 1 or None in v for v in controls.values()):
+            continue
+        total, liabilities, equity, funding = (next(iter(controls[code])) for code in BANK_BALANCE_CONTROLS)
+        if (total <= 0 or equity <= 0 or not total == funding == liabilities + equity
+                or total != expected['total_assets'] or equity != expected['total_equity']):
+            continue
+        places = {(r.get('source_url'), r.get('sheet')) for r in left}
+        if len(places) != 1 or not _bank_sheet_dated(doc, *places.pop(), end):
+            continue
+        evidence = [facts[key].get('source_url') for key in ('total_assets', 'total_equity')]
+        dated = []
+        for row in left:
+            value = amount(row)
+            dated.append({**row, 'role': 'PRIMARY', 'period_end': end, 'period_start': end,
+                          'value': str(value) if value is not None else None,
+                          'quality': 'valid' if value is not None else row.get('quality'), 'reason': None,
+                          'corroborated_by': 'verified_report_totals', 'corroboration_urls': evidence})
+        rows = [r for r in rows if not (r.get('source_form') == 'BANK_BS' and r.get('source_version') == version)] + dated
     return rows
 
 
@@ -596,8 +671,9 @@ def _estimate_notes(*, count, estimate, claim=None, flow=False, preferred=False,
 
 
 def _open_for_estimate(row):
+    # Another filing's EPS (e.g. IFRS) is shown beside an estimate, not instead of it.
     return (row is not None and row.get('value') is None and not row.get('last_verified')
-            and not row.get('other_filing') and row.get('calculation_status') not in {'conflict', 'not_applicable'}
+            and row.get('calculation_status') not in {'conflict', 'not_applicable'}
             and row.get('reason_code') != 'ORDINARY_SHARES_ONLY')
 
 

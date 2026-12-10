@@ -28,7 +28,7 @@ test('an estimate beside an empty confirmed value is marked and keeps its note',
     note_uz: 'Taxminiy: davr oxiridagi', note_en: 'Estimate: period-end count' };
   const row = { metric_code: 'eps_basic', value: null, unit: 'UZS_per_share', estimate };
   assert.deepEqual(reportRatioEstimate(row, 'ru'), { value: 5.44, raw: '5.442', label: 'оценка', note: estimate.note_ru,
-    exportValue: '≈5.442 (оценка)' });
+    exportValue: '≈5.44 (оценка)' });
   assert.equal(reportRatioEstimate(row, 'uz').label, 'taxminiy');
   assert.equal(reportRatioEstimate(row, 'en').note, estimate.note_en);
   // A confirmed or older verified value is never shown as an estimate.
@@ -39,4 +39,23 @@ test('an estimate beside an empty confirmed value is marked and keeps its note',
   const pe = { metric_code: 'issuer_pe_ttm', verification_status: 'verified', value: 9 };
   assert.deepEqual(visibleReportRatios([row, pe]).map(r => r.metric_code), ['eps_basic', 'issuer_pe_ttm']);
   assert.deepEqual(visibleReportRatios([{ ...row, estimate: undefined }, pe]).map(r => r.metric_code), ['issuer_pe_ttm']);
+});
+
+test('the CSV states an estimate rounded like the screen, not at full precision', async () => {
+  const { reportRatioEstimate } = await import('../frontend/src/lib/reportRatioDisplay.js');
+  const exported = (raw, value = Number(raw)) =>
+    reportRatioEstimate({ metric_code: 'book_value_per_share', value: null, estimate: { value, raw_result: raw } }, 'ru').exportValue;
+  assert.equal(exported('65.168637833449807815109686269482378400'), '≈65.17 (оценка)');
+  assert.equal(exported('7.0766113311794295177021656185376411112'), '≈7.08 (оценка)');
+  assert.equal(exported('0.012341'), '≈0.01234 (оценка)');
+  assert.equal(exported('-43934.66'), '≈-43934.66 (оценка)');
+  assert.equal(exported('1500'), '≈1500 (оценка)');
+});
+
+test('the catalog ratio table keeps P/BV next to book value; other views keep it out', async () => {
+  const { visibleReportRatios } = await import('../frontend/src/lib/reportRatioDisplay.js');
+  const rows = [{ metric_code: 'book_value_per_share', value: 116.15 }, { metric_code: 'price_to_book', value: 0.72 }];
+  assert.deepEqual(visibleReportRatios(rows).map(r => r.metric_code), ['book_value_per_share']);
+  assert.deepEqual(visibleReportRatios(rows, { showPriceToBook: true }).map(r => r.metric_code),
+    ['book_value_per_share', 'price_to_book']);
 });

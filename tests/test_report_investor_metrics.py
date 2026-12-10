@@ -556,6 +556,66 @@ def test_brbn_keeps_confirmed_book_value_and_gets_an_estimated_eps(report, monke
     assert out['pe_annualized']['estimate']['value'] == pytest.approx(84.06 / (eps * 12 / 9))
 
 
+@pytest.mark.parametrize('case', ['match', 'with_ifrs_link', 'assets_differ', 'header_date', 'unbalanced', 'right_column_used'])
+def test_brbn_left_column_bank_balance_is_used_only_when_the_pdf_totals_match(report, monkeypatch, case):
+    # Openinfo bank quarter report 1331 (BRBN, 30.09.2026) files every balance
+    # line in the left cell and 0.00 in the right one. The layout alone cannot
+    # date the left cell, but the filing's own PDF totals, already verified for
+    # 2026Q3, can: assets and equity must equal it to the unit.
+    from financial_analysis import report_investor_metrics as subject
+    from financial_columns import nsbu
+    end = '2026-09-30'
+    report.update(period='2026Q3', financial_as_of=end, scope='separate', standard='nsbu')
+    report['issuer'].update(id='23', ticker='BRBN', organization_type='bank')
+    assets = 40981055277 + (1000 if case == 'assets_differ' else 0)
+    report['verified_facts'] = [
+        dict(metric_code=key, value=value, period='2026Q3', unit_normalized='thousand UZS', verification_status='verified')
+        for key, value in [('total_assets', assets), ('total_equity', 5541146264), ('net_income', 259579809)]]
+    report['instrument'] = dict(instrument_type='ordinary_share', isin='UZ7018790004', last_price=84.06,
+                                market_as_of='2026-12-07', freshness={'status': 'fresh'})
+    exchange_listings(monkeypatch)
+    url = 'https://new-api.openinfo.uz/api/v2/reports/export-excel/?report_type=quarter&org_type=bank&report_id=1331&lang=ru'
+    lines = [
+        [4, ['Дата отчетности:', '2025-12-31' if case == 'header_date' else end]],
+        [33, ['Бухгалтерский баланс - форма № 1']],
+        [34, ['Категории', '(тыс.сум.)', None]],
+        [36, ['1. Кассовая наличность и другие платежные документы', 1234567890, 0]],
+        [65, ['14. Итого активов', 40981055277, 0]],
+        [78, ['25. Итого обязательств', 35439909013, 0]],
+        [80, ['26. Уставный капитал', 5689083510, 0]],
+        [81, ['а. Акции - Обыкновенные', 5688010260, 0]],
+        [82, ['б. Акции - Привилегированные', 1073250, 0]],
+        [90, ['30. Итого собственного капитала', 5541146264, 0]],
+        [91, ['31. Итого обязательств и собственного капитала', 40981055277 + (100 if case == 'unbalanced' else 0), 0]],
+    ]
+    if case == 'right_column_used':
+        lines[3][1][2] = 5
+    form = dict(source_url=url, source_coverage={'complete': True}, sheets=[dict(
+        sheet='Квартальный отчет Банк рус', source_rows=[dict(row=i, cells=cells) for i, cells in lines])])
+    doc = dict(template='bank', quality='valid', scope='separate', issuer_id='23', period_end=end, unit_scale='1000',
+               currency='UZS', source_version='1331', source_url=url, source_forms=[form], rows=nsbu.rows(form, template='bank'))
+    monkeypatch.setattr(source_store, 'read', lambda *a, **kw: [deepcopy(doc)])
+    if case == 'with_ifrs_link':
+        monkeypatch.setattr(subject, '_published_ifrs_eps', lambda report: {
+            'standard': 'ifrs', 'scope': 'consolidated', 'period': '2025', 'value': 11,
+            'unit': 'UZS_per_share', 'source_url': 'https://openinfo.uz/reports/brbn-2025.pdf'})
+    out = metrics(report)
+    book = out['book_value_per_share']
+    if case not in {'match', 'with_ifrs_link'}:
+        assert book['value'] is None
+        return
+    assert round(book['value'], 2) == 116.15
+    assert '41 744 320 841' in book['note_ru']
+    assert out['price_to_book']['value'] == pytest.approx(84.06 / book['value'])
+    eps = 259579809000 / 47698199248
+    assert out['eps_basic']['value'] is None
+    assert out['eps_basic']['estimate']['value'] == pytest.approx(eps)
+    assert out['pe_annualized']['estimate']['value'] == pytest.approx(84.06 / (eps * 12 / 9))
+    if case == 'with_ifrs_link':
+        # The other filing's EPS is shown beside the estimate, not instead of it.
+        assert out['eps_basic']['other_filing']['value'] == 11
+
+
 def test_estimates_never_replace_confirmed_or_older_verified_values(report, monkeypatch):
     from financial_analysis import report_investor_metrics as subject
     exchange_report(report)

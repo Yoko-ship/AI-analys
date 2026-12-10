@@ -1005,7 +1005,10 @@ print(json.dumps({**report, 'ratios': calculate(report, [], {**basis, 'verificat
   const table = page.locator('.terminal-sector-metrics');
   const book = table.getByRole('row').filter({hasText:'Балансовая стоимость на акцию, сум'});
   await expect(book).toContainText('22 858,3 UZS/акция');
-  await expect(table).not.toContainText('P/BV');
+  // P/BV is shown next to book value: 14 301 / 22 858,3 at the 2026-11-12 quote.
+  const pb = table.getByRole('row').filter({hasText:'P/BV'});
+  await expect(pb).toContainText('0,63 ×');
+  await expect(pb).toContainText('Котировка: 2026-11-12');
   await expect(book).not.toContainText('Котировка');
   await expect(book.getByRole('link', {name:'Раскрытие об акциях'})).toHaveAttribute('href', /openinfo\.uz\/media\/int_report/);
   const eps = table.getByRole('row').filter({hasText:'Базовая прибыль'});

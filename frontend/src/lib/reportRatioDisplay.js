@@ -7,13 +7,15 @@ const pick=(lang,ru,uz,en)=>({ru,uz,en}[lang]||ru);
 export const withoutForecast = row => /^forward_pe_/.test(row?.metric_code || '')
   && row.value == null && ['NO_VERIFIABLE_FORECAST', 'ORDINARY_SHARES_ONLY'].includes(row.reason_code);
 
-export function visibleReportRatios(rows = []) {
+// The catalog ratio table shows P/BV beside book value; other views keep the
+// book value row alone and show the multiple elsewhere.
+export function visibleReportRatios(rows = [], {showPriceToBook = false} = {}) {
   const hasBookValue = rows.some(row => row.metric_code === 'book_value_per_share');
   const hasIssuerPE = rows.some(row => row.metric_code === 'issuer_pe_ttm'
     && row.verification_status === 'verified' && row.value != null);
   return rows.filter(row => {
     if (withoutForecast(row)) return false;
-    if (hasBookValue && row.metric_code === 'price_to_book') return false;
+    if (!showPriceToBook && hasBookValue && row.metric_code === 'price_to_book') return false;
     if (hasIssuerPE && row.metric_code === 'eps_basic' && row.value == null
         && row.last_verified?.value == null && row.other_filing?.value == null
         && row.estimate?.value == null) return false;
@@ -37,13 +39,21 @@ export function displayReportRatio(item, lang) {
 // An estimate is shown only where no confirmed or older verified value exists.
 // It is computed from the period-end or exchange share count, so it is marked
 // on screen and in the CSV; confirmed values carry no marker.
+// An estimate is approximate by nature; the CSV carries it at the precision
+// shown on screen: two decimals, or four significant digits below 1.
+function roundedEstimate(raw){
+  const n=Number(raw);
+  if(!Number.isFinite(n))return raw;
+  return String(Number(Math.abs(n)>=1||n===0?n.toFixed(2):n.toPrecision(4)));
+}
+
 export function reportRatioEstimate(item,lang){
   const estimate=item?.estimate;
   if(item?.value!=null||item?.last_verified?.value!=null||estimate?.value==null)return null;
   const label=pick(lang,'оценка','taxminiy','estimate');
   const raw=String(estimate.raw_result??estimate.value);
   return {value:estimate.value,raw,label,note:pick(lang,estimate.note_ru,estimate.note_uz,estimate.note_en)||estimate.note_ru||'',
-    exportValue:'≈'+raw+' ('+label+')'};
+    exportValue:'≈'+roundedEstimate(raw)+' ('+label+')'};
 }
 
 export function reportRatioUnit(unit,lang){

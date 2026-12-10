@@ -368,9 +368,11 @@ for(const theme of ['light','dark'])test(`an estimate fills an empty per-share r
   await page.route('**/api/v1/issuers/*/ai-report**',route=>route.fulfill({json:{
     status:'available',period:'2026Q3',scope:'separate',issuer:{organization_type:'bank'},ratios:[
       {metric_code:'book_value_per_share',name_ru:'Балансовая стоимость на акцию, сум',value:116.15,raw_result:'116.15',unit:'UZS_per_share'},
+      {metric_code:'price_to_book',name_ru:'P/BV',value:0.7237,raw_result:'0.7237',unit:'ratio',market_as_of:'2026-12-07'},
       {metric_code:'eps_basic',name_ru:'Базовая прибыль на акцию (EPS)',value:null,unit:'UZS_per_share',reason_code:'EPS_INPUTS_MISSING',
         missing_inputs:['profit_ordinary','weighted_average_shares'],
-        estimate:{value:5.44,raw_result:'5.442',note_ru:note,note_uz:'uz',note_en:'en'}},
+        other_filing:{standard:'ifrs',scope:'consolidated',period:'2025',value:11,unit:'UZS_per_share',source_url:'https://openinfo.uz/reports/brbn-2025.pdf'},
+        estimate:{value:5.442068,raw_result:'5.4420681046379525817',note_ru:note,note_uz:'uz',note_en:'en'}},
       {metric_code:'pe_annualized',name_ru:'P/E по годовому темпу',value:null,unit:'ratio',reason_code:'PE_ANNUALIZED_INPUTS_MISSING',
         missing_inputs:['eps_basic'],estimate:{value:11.58,raw_result:'11.58',note_ru:'Оценка: годовой темп × 12/9.',note_uz:'uz',note_en:'en'}},
     ]}}));
@@ -381,11 +383,17 @@ for(const theme of ['light','dark'])test(`an estimate fills an empty per-share r
   const book=row('Балансовая стоимость на акцию, сум').locator('td');
   await expect(book).toHaveText('116,15 UZS/акция');
   await expect(book.locator('.terminal-ratio-estimate')).toHaveCount(0);
+  // P/BV sits next to book value in this table, confirmed and unmarked.
+  const pb=row('P/BV').locator('td');
+  await expect(pb).toContainText('0,72 ×');
+  await expect(pb.locator('.terminal-ratio-estimate')).toHaveCount(0);
   const eps=row('Базовая прибыль на акцию (EPS)').locator('td');
   const value=eps.locator('.terminal-ratio-estimate');
   await expect(value).toContainText('≈ 5,44 UZS/акция');
   await expect(value).toContainText('оценка');
   await expect(eps.locator('.muted').filter({hasText:'не вычтены'})).toHaveText(note);
+  // The other filing's EPS stays beside the estimate.
+  await expect(eps.getByRole('link',{name:/МСФО · консолидированная · 2025/})).toHaveAttribute('href','https://openinfo.uz/reports/brbn-2025.pdf');
   // The reason for the missing confirmed value stays reachable as a title.
   await expect(value).toHaveAttribute('title',/Отсутствуют или не подтверждены/);
   await expect(row('P/E по годовому темпу').locator('.terminal-ratio-estimate')).toContainText('≈ 11,58 ×');
@@ -395,7 +403,8 @@ for(const theme of ['light','dark'])test(`an estimate fills an empty per-share r
   expect(await textContrast(value)).toBeGreaterThanOrEqual(4.5);
   const [download]=await Promise.all([page.waitForEvent('download'),sector.getByRole('button',{name:'CSV',exact:true}).click()]);
   const csv=await readDownload(download);
-  expect(csv).toContain('≈5.442 (оценка)');
+  expect(csv).toContain('≈5.44 (оценка)');
+  expect(csv).not.toMatch(/≈-?\d+\.\d{5,}/);
   expect(csv).toContain('116.15');
   expect(csv).not.toContain('≈116');
   await page.setViewportSize({width:390,height:900});

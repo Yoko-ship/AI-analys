@@ -355,7 +355,7 @@ function SectorMetrics({ticker,form,scope,lang,summary}) {
       </select></div>}
     </header>
     {summary?<><p>{data?.headline}</p><p>{data?.verdict_line}</p>{data?.risks?.length>0&&<ul>{data.risks.map((r,i)=><li key={i}>{r.text||r.message||r.code}</li>)}</ul>}</>:<>
-      {table(reportRatioSections(visibleReportRatios(data?.ratios),data?.issuer?.organization_type))}
+      {table(reportRatioSections(visibleReportRatios(data?.ratios,{showPriceToBook:true}),data?.issuer?.organization_type))}
       {data?.additional_ratios?.length>0&&<details className="verified-block"><summary>{words(lang,'Дополнительные показатели','Qo‘shimcha ko‘rsatkichlar','Additional indicators')}</summary>{table([{id:'additional',rows:data.additional_ratios}])}</details>}
     </>}
     {data?.status&& !['available','stale'].includes(data.status)&&<p className="terminal-warning">{data.availability?.reason_text||words(lang,'Отчёт не прошёл проверку данных. Показатели недоступны.','Hisobot tekshiruvdan o‘tmadi.','The filing did not pass data checks. Metrics unavailable.')}</p>}
