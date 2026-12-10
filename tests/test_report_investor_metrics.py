@@ -577,6 +577,59 @@ def test_small_own_share_holding_still_gives_an_estimate_and_says_so(report, mon
 
 
 @pytest.mark.parametrize('ordinary_line', [400000, 300000])
+def q3_report(report, *, ticker, org, organization_type, isin, facts, price, quoted):
+    end = '2026-09-30'
+    report.update(period='2026Q3', financial_as_of=end, scope='separate', standard='nsbu')
+    report['issuer'].update(id=org, ticker=ticker, organization_type=organization_type)
+    report['verified_facts'] = [
+        dict(metric_code=key, value=value, period='2026Q3', unit_normalized='thousand UZS', verification_status='verified')
+        for key, value in facts.items()]
+    report['instrument'] = dict(instrument_type='ordinary_share', isin=isin, ticker=ticker,
+                                last_price=price, market_as_of=quoted, freshness={'status': 'stale'})
+    return report
+
+
+@pytest.mark.parametrize('ticker', ['ORFI', 'TKDM', 'OCBK'])
+def test_reviewed_exchange_counts_fill_rarely_traded_issuers_q3(report, monkeypatch, ticker):
+    # The stored listing rows of these rarely traded issuers carry no usable
+    # count, so their counts come from the reviewed registry: the uzse.uz
+    # security cards read 2026-12-10 against the Q3 2026 Openinfo.uz filings.
+    #   ORFI  2 867 124 015 × 1 250 = 26а 3 583 905 019; ORFIP 400 000 × 1 250 = 26б 500 000
+    #   TKDM  9 795 927 × 300 + TKDMP 61 480 × 300 = line 410 2 957 222, line 440 0
+    #   OCBK  500 000 000 × 1 000 = 26а 500 000 000
+    exchange_listings(monkeypatch)
+    end = '2026-09-30'
+    if ticker == 'ORFI':
+        q3_report(report, ticker='ORFI', org='16', organization_type='bank', isin='UZ7055870008', price=573.95,
+                  quoted='2021-07-27', facts={'total_assets': 19150047900, 'total_equity': 4614200455,
+                                              'net_income': 724634804})
+        lines = dict(share_capital=3584405019, ordinary_share_capital=3583905019, preferred_share_capital=500000)
+        claim, count, equity, profit = 500000, 2867124015, 4614200455, 724634804
+    elif ticker == 'TKDM':
+        q3_report(report, ticker='TKDM', org='726', organization_type='non_financial', isin='UZ7026980001', price=2990,
+                  quoted='2026-09-11', facts={'total_assets': 595356367, 'total_equity': 137459095,
+                                              'net_income': -14659090})
+        lines = dict(share_capital=2957222, treasury_shares=0)
+        claim, count, equity, profit = 61480 * 300 / 1000, 9795927, 137459095, -14659090
+    else:
+        q3_report(report, ticker='OCBK', org='27', organization_type='bank', isin='UZ7048610008', price=47000,
+                  quoted='2026-06-03', facts={'total_assets': 14620710893, 'total_equity': 1297786162,
+                                              'net_income': 266360000})
+        lines = dict(share_capital=500000000, ordinary_share_capital=500000000, preferred_share_capital=0)
+        claim, count, equity, profit = 0, 500000000, 1297786162, 266360000
+    inject(monkeypatch, [{**r, 'period_start': end, 'period_end': end} for r in source_rows(report, **lines)])
+    out = metrics(report)
+    book, eps = out['book_value_per_share'], out['eps_basic']
+    assert 'estimate_unavailable' not in book and 'estimate_unavailable' not in eps
+    shown = lambda row: row['value'] if row['value'] is not None else row['estimate']['value']
+    assert shown(book) == pytest.approx((equity - claim) * 1000 / count, rel=1e-9)
+    assert shown(eps) == pytest.approx(profit * 1000 / count, rel=1e-9)
+    # Every price predates 30.09.2026, so nothing is valued at it.
+    for code in ('price_to_book', 'pe_annualized'):
+        assert out[code]['value'] is None and 'estimate' not in out[code]
+
+
+@pytest.mark.parametrize('ordinary_line', [400000, 300000])
 def test_bank_estimate_takes_preferred_capital_at_par_and_says_so(report, monkeypatch, ordinary_line):
     exchange_report(report, ticker='ZZBK', org='9002', organization_type='bank')
     exchange_registry(monkeypatch,

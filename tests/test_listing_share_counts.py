@@ -239,12 +239,18 @@ REGISTRY_CHARTERS = {
     ("UZAL", "UZALP"): 1_016_808_998_010.0, ("UZIR", "UZIRP"): 185_773_565_000.0,
     ("UZNG", "UZNGP"): 23_571_293_243_500.0, ("UZTL", "UZTLP"): 978_514_666_998.0,
     ("UZIN", "UZINP"): 303_452_228_000.0,
+    ("ORFI", "ORFIP"): 3_584_405_018_750.0,
+    # Empty openinfo card (org 726): Form 1 line 410 at 2026-09-30 is
+    # 2 957 222 thousand UZS, the classes' 2 957 222 100 UZS to the thousand.
+    ("TKDM", "TKDMP"): 2_957_222_100.0,
 }
 
 
 # Single-class issuers the walk reaches only through the fallback row: the
 # exchange's total_capital (BIOK's also equals openinfo org 396's charter).
-REGISTRY_SINGLE = {"BIOK": 19_139_488_000.0, "TGMQ": 615_769_000.0, "MXUS": 3_148_983_500.0}
+REGISTRY_SINGLE = {"BIOK": 19_139_488_000.0, "TGMQ": 615_769_000.0, "MXUS": 3_148_983_500.0,
+                   # Empty openinfo card (org 27): line 26а at 2026-09-30.
+                   "OCBK": 500_000_000_000.0}
 
 
 def test_the_checked_in_registry_adds_up_to_the_charters_it_was_read_against() -> None:
