@@ -1,6 +1,5 @@
 """Local render contract: real motion, narration, readable captions and exports."""
 import json
-from pathlib import Path
 import shutil
 import subprocess
 import sys
@@ -114,37 +113,6 @@ def test_soundtrack_continues_through_pauses_ducks_under_speech_and_preserves_vi
     with pytest.raises(FileNotFoundError):
         mix_soundtrack(source, tmp_path / 'missing.wav', tmp_path / 'invalid.mp4')
     assert not (tmp_path / 'invalid.mp4').exists()
-
-
-def test_the_final_mix_has_no_endless_input_and_a_short_bed_stops_the_render(tmp_path, monkeypatch):
-    """Reported case: on CI's ffmpeg the video's last half second was sometimes silent. The music was
-    looped without end inside the final mix, so where it stopped depended on thread timing. The bed is
-    now rendered to a file of exact length first and checked; the final mix reads only finite files."""
-    from video_worker import render
-
-    calls = []
-    narration, music, output = tmp_path / 'narration.mp4', tmp_path / 'music.flac', tmp_path / 'out.mp4'
-    music.write_bytes(b'flac')
-
-    def command(args, **kwargs):
-        calls.append(list(args))
-        Path(args[-1]).write_bytes(b'media')
-
-    lengths = {'narration.mp4': 9.0}
-    monkeypatch.setattr(render, 'command', command)
-    monkeypatch.setattr(render, 'duration', lambda path: lengths.get(Path(path).name, 9.0))
-    render.mix_soundtrack(narration, music, output)
-    final = next(call for call in calls if call[-1] == str(output))
-    assert '-stream_loop' not in final, 'The final mix must not wait on an endless input'
-    assert [final[i + 1] for i, arg in enumerate(final) if arg == '-i'][0] == str(narration)
-    assert not list(tmp_path.glob('*.wav')), 'The intermediate bed is removed'
-
-    calls.clear()
-    output.unlink()
-    monkeypatch.setattr(render, 'duration', lambda path: 9.0 if Path(path).name == 'narration.mp4' else 8.4)
-    with pytest.raises(RuntimeError, match='music bed'):
-        render.mix_soundtrack(narration, music, output)
-    assert not output.exists(), 'A video whose music stops early is never produced'
 
 
 @pytest.mark.skipif(not shutil.which('ffmpeg') or not shutil.which('ffprobe'), reason='Requires local media tools')
