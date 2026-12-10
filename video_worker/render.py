@@ -108,31 +108,58 @@ def assemble(storyboard, folder, progress):
     return output
 
 
+BED_RATE = 48000
+
+
+def music_bed(music, seconds):
+    """The soundtrack as stereo float32 samples covering exactly ``seconds``.
+
+    One finite decode, loudness-normalised, then looped, trimmed and faded by
+    sample count. An endless looped input (``-stream_loop -1``) behind
+    loudnorm's 3 s lookahead ended wherever ffmpeg's scheduling left it: on
+    CI's ffmpeg 6.1 the last half second of a video was sometimes silent. A
+    soundtrack whose timestamps jump is laid end to end by its samples too.
+    """
+    import numpy as np
+    if not Path(music).is_file():
+        raise FileNotFoundError('The configured soundtrack is missing')
+    raw = command(['ffmpeg', '-v', 'error', '-i', str(music), '-vn', '-af',
+                   f'loudnorm=I=-25:TP=-3:LRA=11,aresample={BED_RATE}', '-ac', '2', '-ar', str(BED_RATE),
+                   '-f', 'f32le', 'pipe:1']).stdout
+    clip = np.frombuffer(raw, dtype='<f4')
+    clip = clip[:len(clip) - len(clip) % 2].reshape(-1, 2)
+    if not len(clip):
+        raise RuntimeError('The configured soundtrack has no audio')
+    total = int(round(seconds * BED_RATE))
+    bed = np.tile(clip, (math.ceil(total / len(clip)), 1))[:total].astype(np.float32)
+    fade_in, fade_out = min(total, int(.3 * BED_RATE)), min(total, BED_RATE)
+    bed[:fade_in] *= np.linspace(0, 1, fade_in, endpoint=False, dtype=np.float32)[:, None]
+    bed[total - fade_out:] *= np.linspace(1, 0, fade_out, dtype=np.float32)[:, None]
+    return bed
+
+
 def mix_soundtrack(narration, music, output):
+    import tempfile
     if not Path(music).is_file():
         raise FileNotFoundError('The configured soundtrack is missing')
     seconds = duration(narration)
+    output = Path(output)
     # Mix after scene joins so music keeps playing through cuts and speech pauses.
-    # The looped bed gets timestamps from its sample count before the trim and
-    # fades: a soundtrack whose own timestamps jump, or an ffmpeg build whose
-    # filters shift them, would otherwise end the music early or fade it at the
-    # wrong moment and leave the end of the video silent.
-    # The bed alone sets the length. sidechaincompress ends when its detector
-    # ends and amix duration=first when the voice ends; either would drop the
-    # bed's last seconds whenever it lags (loudnorm looks 3 s ahead) or the
-    # narration audio stops before the picture. So the detector is padded
-    # without end, the voice is padded to the video length, and amix waits for
-    # both inputs.
-    filters = (
-        f'[0:a]apad=whole_dur={seconds},asplit=2[voice][detector];'
-        '[detector]apad[sidechain];'
-        '[1:a]loudnorm=I=-25:TP=-3:LRA=11,aresample=48000,asetpts=N/SR/TB,'
-        f'atrim=duration={seconds},afade=t=in:d=0.3,afade=t=out:st={max(0, seconds - 1)}:d=1[bed];'
-        '[bed][sidechain]sidechaincompress=threshold=0.02:ratio=6:attack=25:release=500[ducked];'
-        '[voice][ducked]amix=inputs=2:duration=longest:normalize=0,'
-        'alimiter=limit=0.95:level=false:latency=true[audio]'
-    )
-    command(['ffmpeg', '-y', '-v', 'error', '-i', str(narration), '-stream_loop', '-1', '-i', str(music),
-             '-filter_complex_threads', '1', '-filter_complex', filters, '-map', '0:v:0', '-map', '[audio]',
-             '-c:v', 'copy', '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', '192k',
-             '-t', str(seconds), '-movflags', '+faststart', str(output)])
+    # Every input is finite: the bed is built to the picture's exact length
+    # (music_bed), the voice is padded to it and the ducking detector without
+    # end, so neither sidechaincompress nor amix can end the mix before the bed.
+    with tempfile.TemporaryDirectory(dir=output.parent) as folder:
+        bed = Path(folder) / 'bed.f32'
+        bed.write_bytes(music_bed(music, seconds).tobytes())
+        filters = (
+            f'[0:a]apad=whole_dur={seconds},asplit=2[voice][detector];'
+            '[detector]apad[sidechain];'
+            '[1:a][sidechain]sidechaincompress=threshold=0.02:ratio=6:attack=25:release=500[ducked];'
+            '[voice][ducked]amix=inputs=2:duration=longest:normalize=0,'
+            'alimiter=limit=0.95:level=false:latency=true[audio]'
+        )
+        command(['ffmpeg', '-y', '-v', 'error', '-i', str(narration),
+                 '-f', 'f32le', '-ar', str(BED_RATE), '-ac', '2', '-i', str(bed),
+                 '-filter_complex_threads', '1', '-filter_complex', filters, '-map', '0:v:0', '-map', '[audio]',
+                 '-c:v', 'copy', '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', '192k',
+                 '-t', str(seconds), '-movflags', '+faststart', str(output)])
