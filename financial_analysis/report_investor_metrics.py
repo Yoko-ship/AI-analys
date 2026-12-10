@@ -920,6 +920,29 @@ def _open_for_estimate(row, end):
 # estimate, and only up to a year before it (OCBK 2026Q3: 03.06.2026; ORFI's
 # 27.07.2021 trade values nothing).
 PRIOR_TRADE_DAYS = 365
+# Nor does a token trade: UZAS's only deal on 11.09.2026 was 1 share for
+# 178 000 UZS, which priced the company at P/BV ≈ 42,9 and P/E ≈ 1 204.
+MIN_PRIOR_TRADE_TURNOVER_UZS = 1_000_000
+
+
+def _negligible_trade(isin, quoted):
+    """The recorded size of that trade day when it is too small to value the shares, else None."""
+    if not isin or not quoted:
+        return None
+    try:
+        from catalogue import market_store
+        day = market_store.trade_day(isin, quoted[:10])
+    except Exception:
+        logging.getLogger(__name__).warning('Trade size unavailable for %s %s', isin, quoted, exc_info=True)
+        return None
+    if not day:
+        return None
+    turnover, quantity = decimal(day.get('turnover')), decimal(day.get('quantity'))
+    if (turnover is not None and turnover < MIN_PRIOR_TRADE_TURNOVER_UZS) or (
+            turnover is None and quantity is not None and quantity <= 1):
+        return {'turnover': str(turnover) if turnover is not None else None,
+                'quantity': str(quantity) if quantity is not None else None}
+    return None
 
 
 def _fill_estimates(report, rows, metrics):
@@ -1222,6 +1245,9 @@ def calculate(report, rows, share_basis=None):
             and not _share_actions_between(report['issuer']['ticker'], quoted[:10],
                                            valuation_date or date.today().isoformat())):
         prior_trade = {'price': str(price), 'market_as_of': quoted}
+    prior_trade_skipped = None
+    if prior_trade and (size := _negligible_trade(instrument.get('quote_isin') or instrument.get('isin'), quoted)):
+        prior_trade, prior_trade_skipped = None, {'reason': 'NEGLIGIBLE_TRADE', 'market_as_of': quoted, **size}
     negative_book = market_bvps is not None and market_bvps <= 0
     price_to_book = ratio(price, market_bvps) if usable else None
     emit('price_to_book', price_to_book,
@@ -1232,6 +1258,7 @@ def calculate(report, rows, share_basis=None):
           **({'calculation_status': 'not_applicable'} if negative_book else {}), market_as_of=quoted,
           valuation_as_of=valuation_date, price_basis_actions=actions,
           **({'prior_trade': prior_trade} if prior_trade else {}),
+          **({'prior_trade_skipped': prior_trade_skipped} if prior_trade_skipped else {}),
           share_disclosure_url=basis.get('source_url') if basis_ok and shares['value'] is not None else None,
           missing_inputs=([key for key, part in [('common_equity',common),('ordinary_shares',shares)]
                            if part['value'] is None or part['value'] <= 0 and key == 'ordinary_shares']

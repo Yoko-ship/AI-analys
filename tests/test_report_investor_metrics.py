@@ -748,6 +748,56 @@ def test_confirmed_book_value_is_priced_at_the_last_trade_before_the_report(repo
     assert market['last_verified']['period_end'] == '2026-06-30'
 
 
+@pytest.mark.parametrize('case', ['one_share', 'one_share_no_turnover', 'real_volume', 'unknown_day', 'fresh_quote'])
+def test_a_negligible_trade_before_the_report_values_nothing(report, monkeypatch, case):
+    # UZAS 2026Q3: the only trade on 11.09.2026 was 1 share × 178 000 UZS
+    # (uzse.uz trade results, STK G1). Priced at it, P/BV came out ≈ 42,9 and
+    # the annual-pace P/E ≈ 1 204. A trade that small says nothing about the
+    # company, so it does not value the shares even as an estimate.
+    from catalogue import market_store
+    from financial_columns import share_disclosures
+    exchange_listings(monkeypatch)
+    end = '2026-09-30'
+    quoted = '2026-11-20' if case == 'fresh_quote' else '2026-09-11'
+    q3_report(report, ticker='UZAS', org='669', organization_type='insurance', isin='UZ7045570007', price=178000,
+              quoted=quoted, facts={'total_assets': 540773599, 'total_equity': 137918154, 'net_income': 3682521})
+    report['instrument'].update(valuation_as_of='2026-12-10',
+                                freshness={'status': 'fresh' if case == 'fresh_quote' else 'stale'})
+    basis = dict(issuer_id='669', ticker='UZAS', isin='UZ7045570007', period_start='2026-01-01', period_end=end,
+                 scope='separate', verification_status='verified', source_url='https://openinfo.uz/x',
+                 source_standard='NSBU', unit='shares', ordinary_shares='33198274',
+                 preferred_liquidation={'outstanding_shares': '20000', 'uzs_per_share': '3280'})
+    monkeypatch.setattr(share_disclosures, 'read', lambda *a, **kw: dict(basis))
+    days = {'one_share': {'quantity': 1, 'turnover': 178000}, 'one_share_no_turnover': {'quantity': 1, 'turnover': None},
+            'real_volume': {'quantity': 40, 'turnover': 7120000}, 'unknown_day': None,
+            'fresh_quote': {'quantity': 1, 'turnover': 178000}}
+    asked = []
+    monkeypatch.setattr(market_store, 'trade_day', lambda isin, day: asked.append((isin, day)) or days[case],
+                        raising=False)
+    inject(monkeypatch, [{**r, 'period_start': end, 'period_end': end}
+                         for r in source_rows(report, share_capital=108955938.7, treasury_shares=0)])
+    out = metrics(report)
+    bvps = (137918154 - 20000 * 3280 / 1000) * 1000 / 33198274
+    market, pace, eps = out['price_to_book'], out['pe_annualized'], out['eps_basic']
+    assert out['book_value_per_share']['value'] == pytest.approx(bvps)
+    assert eps['value'] is not None or eps['estimate']['value'] is not None
+    if case == 'fresh_quote':
+        # A trade after the reporting date is the quote itself; its size is not checked here.
+        assert market['value'] == pytest.approx(178000 / bvps)
+        assert asked == []
+        return
+    assert market['value'] is None and pace['value'] is None
+    if case in ('one_share', 'one_share_no_turnover'):
+        assert asked == [('UZ7045570007', '2026-09-11')]
+        assert 'estimate' not in market and 'estimate' not in pace
+        assert market['prior_trade_skipped']['reason'] == 'NEGLIGIBLE_TRADE'
+        assert market['prior_trade_skipped']['market_as_of'] == '2026-09-11'
+        return
+    assert 'prior_trade_skipped' not in market
+    assert market['estimate']['value'] == pytest.approx(178000 / bvps)
+    assert '11.09.2026' in market['estimate']['note_ru'] and '11.09.2026' in pace['estimate']['note_ru']
+
+
 @pytest.mark.parametrize('ordinary_line', [400000, 300000])
 def test_bank_estimate_takes_preferred_capital_at_par_and_says_so(report, monkeypatch, ordinary_line):
     exchange_report(report, ticker='ZZBK', org='9002', organization_type='bank')
@@ -2081,6 +2131,21 @@ def test_historical_quote_is_only_taken_from_same_issue_on_or_before_publication
     c.close()
     assert market_store.quote_at('UZ7047650005','2025-07-05')['close_price']==8000
     assert market_store.quote_at('UZ7047650005','2025-06-01')=={}
+
+
+def test_trade_day_reads_the_size_of_one_recorded_day(monkeypatch, tmp_path):
+    from catalogue import market_store
+    from catalogue.storage import get_catalog_conn
+    monkeypatch.setenv('CATALOG_DB_PATH', str(tmp_path/'days.db'))
+    c = get_catalog_conn()
+    with c:
+        for isin, day, qty, turnover in [('UZ7045570007', '20260911', 1, 178000), ('UZ7045570007', '2026-08-20', 40, 7120000)]:
+            c.execute('INSERT INTO catalog_quote_history(isin,trade_date,close_price,quantity,turnover) VALUES(?,?,?,?,?)',
+                      (isin, day, 178000, qty, turnover))
+    c.close()
+    assert market_store.trade_day('UZ7045570007', '2026-09-11') == {'quantity': 1, 'turnover': 178000}
+    assert market_store.trade_day('UZ7045570007', '2026-08-20')['turnover'] == 7120000
+    assert market_store.trade_day('UZ7045570007', '2026-09-12') is None
 
 
 def test_ebit_control_trace_adds_the_positive_interest_charge(report):

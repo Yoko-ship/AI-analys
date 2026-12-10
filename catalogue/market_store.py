@@ -459,6 +459,18 @@ def quote_at(isin, as_of):
         conn.close()
 
 
+def trade_day(isin, trade_date):
+    """Shares and UZS traded in this issue on one day, or None when that day is not recorded."""
+    conn = catalogue_storage.get_catalog_conn()
+    try:
+        row = conn.execute(
+            "SELECT quantity, turnover FROM catalog_quote_history WHERE isin=? AND REPLACE(trade_date,'-','')=? "
+            "ORDER BY trade_date LIMIT 1", (isin, str(trade_date)[:10].replace('-', ''))).fetchone()
+        return {'quantity': row['quantity'], 'turnover': row['turnover']} if row else None
+    finally:
+        conn.close()
+
+
 def get_quote_history(isins: Sequence[str], days: int = 30, as_of: date | None = None) -> dict[str, list[dict[str, Any]]]:
     """Recent settled closes for several securities, oldest first, keyed by ISIN.
 
