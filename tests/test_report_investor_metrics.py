@@ -740,6 +740,67 @@ def test_brbn_left_column_bank_balance_is_used_only_when_the_pdf_totals_match(re
         assert out['eps_basic']['other_filing']['value'] == 11
 
 
+@pytest.mark.parametrize('case', ['match', 'components_differ', 'equity_fact_differs', 'unbalanced_funding',
+                                  'second_line_off', 'empty_current_equity'])
+def test_ocbk_mistyped_bank_equity_total_is_recovered_only_from_reconciled_components(report, monkeypatch, case):
+    # Openinfo bank quarter report 1308 (OCBK, 30.09.2026): every line agrees
+    # except line 30, filed as 266 359 743 (about the nine-month profit). Lines
+    # 26-29 add up to 1 297 786 160 = line 14 - line 25, and the CBU bank
+    # statistics give equity of 1 297 786 162. Nothing else may be repaired.
+    from financial_columns import nsbu
+    end = '2026-09-30'
+    report.update(period='2026Q3', financial_as_of=end, scope='separate', standard='nsbu')
+    report['issuer'].update(id='27', ticker='OCBK', organization_type='bank')
+    equity_fact = 1297786162 + (10 if case == 'equity_fact_differs' else 0)
+    report['verified_facts'] = [
+        dict(metric_code=key, value=value, period='2026Q3', unit_normalized='thousand UZS', verification_status='verified')
+        for key, value in [('total_assets', 14620710893), ('total_equity', equity_fact),
+                           ('total_liabilities', 13322924732), ('net_income', 266360000)]]
+    report['instrument'] = dict(instrument_type='ordinary_share', isin='UZ7048610008', ticker='OCBK', last_price=47000,
+                                market_as_of='2026-06-03', freshness={'status': 'stale'})
+    exchange_listings(monkeypatch)
+    current = {'14': 14620710893, '25': 13322924733, '26': 500000000, '26а': 500000000, '26б': 0, '27': 1232,
+               '28': 30284426, '29': 767500502, '30': 266359743, '31': 14620710893}
+    if case == 'components_differ':
+        current['29'] += 10
+    elif case == 'unbalanced_funding':
+        current['31'] += 100
+    elif case == 'second_line_off':
+        current['25'] += 100
+    elif case == 'empty_current_equity':
+        # Turonbank report 1304: the current equity section is all zeros.
+        current.update({code: 0 for code in ('26', '26а', '26б', '27', '28', '29', '30')},
+                       **{'14': 9165004164, '25': 8899075879, '31': 8899075879})
+    url = 'https://new-api.openinfo.uz/api/v2/reports/export-excel/?report_type=quarter&org_type=bank&report_id=1308&lang=ru'
+    labels = [(36, '1', '1. Кассовая наличность и другие платежные документы', 344560855, 1097358330),
+              (65, '14', '14. Итого активов', 12201759061, None), (78, '25', '25. Итого обязательств', 11180787917, None),
+              (80, '26', '26. Уставный капитал', 500000000, None), (81, '26а', 'а. Акции - Обыкновенные', 500000000, None),
+              (82, '26б', 'б. Акции - Привилегированные', 0, None), (83, '27', '27. Добавленный капитал', 1232, None),
+              (84, '28', '28. Резервный капитал.', 17118662, None), (89, '29', '29. Нераспределенная прибыль', 503851250, None),
+              (90, '30', '30. Итого собственного капитала', 1020971144, None),
+              (91, '31', '31. Итого обязательств и собственного капитала', 12201759061, None)]
+    lines = [[4, ['Дата отчетности:', end]], [33, ['Бухгалтерский баланс - форма № 1']],
+             [34, ['Категории', '(тыс.сум.)', None]]]
+    lines += [[row, [label, opening, current.get(code, now)]] for row, code, label, opening, now in labels]
+    form = dict(source_url=url, source_coverage={'complete': True}, sheets=[dict(
+        sheet='Квартальный отчет Банк рус', source_rows=[dict(row=i, cells=cells) for i, cells in lines])])
+    doc = dict(template='bank', quality='valid', scope='separate', issuer_id='27', period_end=end, unit_scale='1000',
+               currency='UZS', source_version='1308', source_url=url, source_forms=[form], rows=nsbu.rows(form, template='bank'))
+    monkeypatch.setattr(source_store, 'read', lambda *a, **kw: [deepcopy(doc)])
+    out = metrics(report)
+    book, eps = out['book_value_per_share'], out['eps_basic']
+    for code in ('price_to_book', 'pe_annualized'):
+        assert out[code]['value'] is None and 'estimate' not in out[code]
+    if case != 'match':
+        assert book['value'] is None and 'estimate' not in book
+        assert book['estimate_unavailable'] == 'FILING_NOT_MATCHED'
+        return
+    assert 'estimate_unavailable' not in book and 'estimate_unavailable' not in eps
+    shown = book['value'] if book['value'] is not None else book['estimate']['value']
+    assert shown == pytest.approx(1297786162 * 1000 / 500000000, abs=0.01)
+    assert eps['estimate']['value'] == pytest.approx(266360000 * 1000 / 500000000)
+
+
 def test_estimates_never_replace_confirmed_or_older_verified_values(report, monkeypatch):
     from financial_analysis import report_investor_metrics as subject
     exchange_report(report)

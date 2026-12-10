@@ -89,6 +89,7 @@ def _load(report):
         docs = source_store.read(issuer['id'], standard='NSBU', scope=report['scope'], period_end=report['financial_as_of'])
         docs = [d for d in docs if not d.get('period_end') or d['period_end'] == report['financial_as_of']]
         rows = _corroborated_bank_balance(report, docs, observations.nsbu(docs))
+        rows = _bank_equity_from_components(report, docs, rows)
     else:
         docs = publication.snapshots(issuer['ticker'], scope=report['scope'])
         rows = observations.ifrs([d for d in docs if d['period_end'] == report['financial_as_of']])
@@ -173,6 +174,59 @@ def _corroborated_bank_balance(report, docs, rows):
                           'quality': 'valid' if value is not None else row.get('quality'), 'reason': None,
                           'corroborated_by': 'verified_report_totals', 'corroboration_urls': evidence})
         rows = [r for r in rows if not (r.get('source_form') == 'BANK_BS' and r.get('source_version') == version)] + dated
+    return rows
+
+
+BANK_EQUITY_COMPONENTS = ('26', '27', '28', '29')
+BANK_EQUITY_LINES = ('14', '25', '30', '31') + BANK_EQUITY_COMPONENTS
+
+
+def _bank_equity_from_components(report, docs, rows):
+    """Replace a mistyped bank equity total (line 30) by the sum of its own lines.
+
+    Used only when everything else in the filing agrees: line 14 equals line
+    31, lines 26-29 add up to line 14 less line 25, that sum equals the equity
+    verified for this period (allowing one unit of rounding per component),
+    and total assets and liabilities equal their verified totals. Line 30 is
+    then the only inconsistent cell, and its components are the filed value.
+    """
+    from financial_columns.nsbu import numeric
+    end, facts = report.get('financial_as_of'), _facts(report)
+    expected = {key: decimal(facts.get(key, {}).get('value'))
+                for key in ('total_assets', 'total_liabilities', 'total_equity')}
+    if not end or None in expected.values():
+        return rows
+    for doc in docs:
+        version = doc.get('source_version')
+        if doc.get('template') != 'bank' or doc.get('quality') == 'blocked' or doc.get('period_end') != end:
+            continue
+        current = [r for r in rows if r.get('source_form') == 'BANK_BS' and r.get('source_version') == version
+                   and r.get('role') == 'PRIMARY' and r.get('period_end') == end]
+        lines = {}
+        for row in current:
+            if row.get('source_code') in BANK_EQUITY_LINES:
+                lines.setdefault(row['source_code'], []).append(row)
+        if lines.keys() != set(BANK_EQUITY_LINES) or any(len(v) != 1 for v in lines.values()):
+            continue
+        cells = {code: found[0] for code, found in lines.items()}
+        if any(r.get('unit') != 'UZS_thousand' or r.get('quality') not in {'valid', 'warn'}
+               or r.get('value') is None or numeric(str(r['value'])) is None for r in cells.values()):
+            continue
+        amount = {code: decimal(numeric(str(r['value']))) for code, r in cells.items()}
+        if None in amount.values():
+            continue
+        components = sum(amount[code] for code in BANK_EQUITY_COMPONENTS)
+        if (amount['14'] <= 0 or components <= 0 or amount['14'] != amount['31']
+                or components != amount['14'] - amount['25']
+                or abs(components - expected['total_equity']) > len(BANK_EQUITY_COMPONENTS) / 2
+                or abs(amount['14'] - expected['total_assets']) > 1
+                or abs(amount['25'] - expected['total_liabilities']) > 1
+                or abs(amount['30'] - components) <= 1):
+            continue
+        evidence = [facts[key].get('source_url') for key in ('total_assets', 'total_liabilities', 'total_equity')]
+        repaired = {**cells['30'], 'value': str(components), 'quality': 'valid', 'reason': None,
+                    'corroborated_by': 'bank_equity_components', 'corroboration_urls': evidence}
+        rows = [repaired if r is cells['30'] else r for r in rows]
     return rows
 
 
@@ -271,6 +325,9 @@ def _compatible(report, rows, facts, *, income=False):
         keys = ['total_assets', 'total_equity']
         if not income and standard == 'NSBU' and _equity_side_matches(group, facts, end):
             keys = ['total_liabilities', 'total_equity']
+        if not income and any(r.get('corroborated_by') == 'bank_equity_components' for r in group):
+            # The verified equity was already matched to the filed components.
+            keys = ['total_assets', 'total_liabilities']
         if income:
             income_keys = [key for key in ('net_income', 'revenue')
                            if key in facts and any(r.get('metric_id') == key for r in group)]
