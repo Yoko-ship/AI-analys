@@ -463,8 +463,13 @@ def exchange_listings(monkeypatch, **rows):
     monkeypatch.setattr(market_store, 'get_all_listings', lambda: {k: dict(v) for k, v in rows.items()})
 
 
-@pytest.mark.parametrize('case', ['near_match', 'exact_match', 'six_times', 'count_before_report', 'share_action',
-                                  'treasury', 'preferred_instrument', 'no_count'])
+UNAVAILABLE = {'six_times': 'CAPITAL_GAP', 'count_before_report': 'COUNT_BEFORE_REPORT',
+               'share_action': 'SHARE_ACTION_AFTER_REPORT', 'treasury': 'OWN_SHARES', 'no_count': 'NO_EXCHANGE_COUNT',
+               'preferred_without_count': 'COUNT_INCOMPLETE'}
+
+
+@pytest.mark.parametrize('case', ['near_match', 'exact_match', 'small_treasury', 'six_times', 'count_before_report',
+                                  'share_action', 'treasury', 'preferred_without_count', 'preferred_instrument', 'no_count'])
 def test_unconfirmed_share_count_gives_marked_estimates_beside_empty_confirmed_values(report, monkeypatch, case):
     # A listed share count that is close to, but not proven by, the filed
     # capital gives estimates. The confirmed value stays empty, so nothing
@@ -482,20 +487,32 @@ def test_unconfirmed_share_count_gives_marked_estimates_beside_empty_confirmed_v
         action = SimpleNamespace(ex_date='2026-10-01', ratio=2, kind='split', source='https://openinfo.uz/x')
         monkeypatch.setattr(corporate_actions, 'actions_for', lambda t: (action,) if t == 'ZZTQ' else ())
     elif case == 'treasury':
+        # 2.5 % of the registered capital held back: too much to ignore.
+        treasury = 10000
+    elif case == 'small_treasury':
         treasury = 50
     elif case == 'preferred_instrument':
         report['instrument']['instrument_type'] = 'preferred_share'
-    exchange_listings(monkeypatch, **({} if case == 'no_count' else {'ZZTQ': listing}))
+    listings = {} if case == 'no_count' else {'ZZTQ': listing}
+    if case == 'preferred_without_count':
+        # A company's preferred class can only be valued from its listed count.
+        listings['ZZTQP'] = dict(ticker='ZZTQP', isin='UZ709999K011', shares_outstanding=None, nominal=1000,
+                                 updated_at='2026-11-20 08:00:00')
+    exchange_listings(monkeypatch, **listings)
     rows = source_rows(report, share_capital=capital, treasury_shares=treasury)
     inject(monkeypatch, [{**r, 'period_start': '2026-09-30', 'period_end': '2026-09-30'} for r in rows])
     out = metrics(report)
     codes = ('book_value_per_share', 'price_to_book', 'eps_basic', 'pe_annualized')
     for code in codes:
         assert out[code]['value'] is None
-    if case not in {'near_match', 'exact_match'}:
+    if case not in {'near_match', 'exact_match', 'small_treasury'}:
         for code in codes:
             assert 'estimate' not in out[code]
+        # The reason an estimate is missing is recorded for review.
+        for code in ('book_value_per_share', 'eps_basic'):
+            assert out[code].get('estimate_unavailable') == UNAVAILABLE.get(case)
         return
+    assert 'estimate_unavailable' not in out['book_value_per_share']
     book, pb, eps, pe = (out[code]['estimate'] for code in codes)
     assert book['value'] == pytest.approx(600000 * 1000 / 400000)
     assert pb['value'] == pytest.approx(1500 / 1500)
@@ -503,9 +520,60 @@ def test_unconfirmed_share_count_gives_marked_estimates_beside_empty_confirmed_v
     assert pe['value'] == pytest.approx(1500 / (45000 * 1000 / 400000 * 12 / 9))
     assert book['source_url'] == 'https://www.uzse.uz/isu_infos/UZ7099990001/detail?locale=ru'
     assert '400 000' in book['note_ru'] and '20.11.2026' in book['note_ru'] and book['note_uz'] and book['note_en']
-    assert ('2,0 %' in book['note_ru']) is (case == 'near_match')
+    assert ('2,0 %' in book['note_ru']) is (case != 'exact_match')
     assert 'конец периода' in eps['note_ru']
+    assert ('строка 440' in book['note_ru'] and 'строка 440' in eps['note_ru']) is (case == 'small_treasury')
     assert 'eps_closing_estimate' not in out
+
+
+@pytest.mark.parametrize('filed_preferred', [True, False])
+def test_bank_estimate_without_a_listed_preferred_count_uses_the_filed_preferred_line(report, monkeypatch, filed_preferred):
+    # ORFI 2026Q3: 2 867 124 015 ordinary shares × 1 250 match line 26а, but the
+    # exchange gives no count for the preferred line. A bank files its preferred
+    # capital (26б), so that count is not needed.
+    exchange_report(report, ticker='ZZBK', org='9002', organization_type='bank')
+    report['verified_facts'] = [
+        dict(metric_code=key, value=value, period='2026Q3', unit_normalized='thousand UZS', verification_status='verified')
+        for key, value in [('total_assets', 19150047900), ('total_equity', 4614200455), ('net_income', 724634804)]]
+    exchange_registry(monkeypatch)
+    exchange_listings(monkeypatch,
+                      ZZBK=dict(ticker='ZZBK', isin='UZ7099990001', shares_outstanding=2867124015, nominal=1250,
+                                updated_at='2026-11-20 08:00:00'),
+                      ZZBKP=dict(ticker='ZZBKP', isin='UZ709999K011', shares_outstanding=None, nominal=1250,
+                                 updated_at='2026-11-20 08:00:00'))
+    lines = dict(share_capital=3584405019, ordinary_share_capital=3583905019)
+    if filed_preferred:
+        lines['preferred_share_capital'] = 500000
+    rows = source_rows(report, **lines)
+    inject(monkeypatch, [{**r, 'period_start': '2026-09-30', 'period_end': '2026-09-30'} for r in rows])
+    out = metrics(report)
+    book, eps = out['book_value_per_share'], out['eps_basic']
+    assert book['value'] is None and eps['value'] is None
+    if not filed_preferred:
+        assert 'estimate' not in book and book['estimate_unavailable'] == 'COUNT_INCOMPLETE'
+        return
+    assert book['estimate']['value'] == pytest.approx((4614200455 - 500000) * 1000 / 2867124015)
+    assert 'номинал' in book['estimate']['note_ru']
+    assert eps['estimate']['value'] == pytest.approx(724634804000 / 2867124015)
+
+
+def test_small_own_share_holding_still_gives_an_estimate_and_says_so(report, monkeypatch):
+    # UZMK 2026Q3: 593 644 242 ordinary and 151 548 393 preferred shares × 5 000
+    # equal line 410 exactly; line 440 holds 985 246 of own shares (0.03 %).
+    exchange_report(report)
+    report['verified_facts'] = [
+        dict(metric_code=key, value=value, period='2026Q3', unit_normalized='thousand UZS', verification_status='verified')
+        for key, value in [('total_assets', 9000000000), ('total_equity', 6631086040.37), ('net_income', 45000)]]
+    exchange_registry(monkeypatch,
+                      ZZTQ=dict(isin='UZ7099990001', shares=593644242, par=5000, as_of='2026-10-06', source='uzse isu_infos detail'),
+                      ZZTQP=dict(isin='UZ709999K011', shares=151548393, par=5000, as_of='2026-10-06', source='uzse isu_infos detail'))
+    exchange_listings(monkeypatch)
+    rows = source_rows(report, share_capital=3725963175, treasury_shares=985246)
+    inject(monkeypatch, [{**r, 'period_start': '2026-09-30', 'period_end': '2026-09-30'} for r in rows])
+    book = metrics(report)['book_value_per_share']
+    assert book['value'] is None
+    assert book['estimate']['value'] == pytest.approx((6631086040.37 - 151548393 * 5) * 1000 / 593644242, rel=1e-9)
+    assert '985 246' in book['estimate']['note_ru'] and 'строка 440' in book['estimate']['note_ru']
 
 
 @pytest.mark.parametrize('ordinary_line', [400000, 300000])
