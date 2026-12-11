@@ -151,6 +151,37 @@ test(`no verdict without ${MIN_PEERS} peers, a company value, or a mapped metric
   assert.equal(peerComparison('roe', null, 'BRBN'), null);
 });
 
+// Industrial RV rows, 2024 annual, with the filing ratios the screener restates.
+const plantRow = (ticker, extra) => ({ticker, kind:'industry', standard:'NSBU', scope:'separate', period:'2024', ...extra});
+const plants = [
+  plantRow('UZMK', {operating_margin:9.9, gross_margin:18.7, gross_markup:23}),
+  plantRow('KVTS', {operating_margin:6, gross_margin:25, gross_markup:33}),
+  plantRow('QZSM', {operating_margin:4, gross_margin:30, gross_markup:43}),
+  plantRow('URTS', {operating_margin:-2, gross_margin:24, gross_markup:32}),
+  plantRow('SAMB', {operating_margin:5, gross_margin:null, gross_markup:null}),
+];
+
+test('operating and gross margins compare with peers; a loss-making peer stays in a margin median', () => {
+  const op = peerComparison('operating_margin', plants, 'UZMK');
+  assert.deepEqual({median:op.median, count:op.count, better:op.better, unit:op.unit}, {median:4.5, count:4, better:true, unit:'percent'});
+  const gross = peerComparison('P5', plants, 'UZMK');
+  assert.equal(gross.count, 3); assert.equal(gross.median, 25); assert.equal(gross.better, false);
+  assert.equal(peerComparison('P6', plants, 'UZMK').median, 33);
+  // A company without a cost-of-sales line gets no gross verdict.
+  assert.equal(peerComparison('P5', plants, 'SAMB'), null);
+});
+
+test('bank balance-sheet and cost ratios read lower-is-better where the risk is', () => {
+  const rows = banks.map((r, i) => ({...r, equity_to_assets:[12, 18, 14, 16, 10, 1, 1][i],
+    loans_to_deposits:[1.6, 1.1, 1.2, 1.3, 1.0, 9, 9][i], cost_to_income:[60, 40, 45, 50, 55, 1, 1][i]}));
+  assert.equal(peerComparison('equity_to_assets', rows, 'BRBN').better, false);
+  const ltd = peerComparison('loans_to_deposits', rows, 'BRBN');
+  assert.equal(ltd.median, 1.15); assert.equal(ltd.better, false); assert.equal(ltd.unit, 'ratio');
+  const cir = peerComparison('cost_to_income', rows, 'BRBN');
+  assert.equal(cir.median, 47.5); assert.equal(cir.better, false);
+  assert.equal(peerComparison('cir', rows, 'BRBN').median, 47.5);
+});
+
 test('the plain sentence restates the figure and nothing more', () => {
   const r = (metric_code, value, extra) => ({metric_code, value, ...extra});
   assert.equal(ratioSentence(r('issuer_pe_ttm', 10.7), 'ru'), 'Если прибыль не изменится, цена акции окупится за 10,7 года.');

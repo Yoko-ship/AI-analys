@@ -257,9 +257,12 @@ def test_rv_uses_verified_earning_assets_and_loan_only_costs(hmkb_rows, monkeypa
     bank_ratios.enrich_interim({'ticker': 'HMKB'}, row, [], set(), '2026-09-30')
     assert row['nim'] == pytest.approx(2_323_944_970 / 30_500_000_000 * 100 * 12 / 9)
     assert row['cost_of_risk'] == pytest.approx(150_000_000 / ((23_274_799_997 + 30_361_825_389) / 2) * 100 * 12 / 9)
-    row.update(nim=None, cost_of_risk=None)
+    # CIR reaches the screener under the report card's code, for its peer median.
+    assert row['cost_to_income'] == pytest.approx(1819867178 / 4249412165 * 100)
+    assert 'cir' not in row
+    row.update(nim=None, cost_of_risk=None, cost_to_income=None)
     bank_ratios.enrich_interim({'ticker': 'HMKB'}, row, [], {'2025'}, '2026-09-30')
-    assert row['nim'] is None and row['cost_of_risk'] is None
+    assert row['nim'] is None and row['cost_of_risk'] is None and row['cost_to_income'] is None
 
 
 @pytest.mark.parametrize('end,months',[('2026-03-31',3),('2026-06-30',6),('2026-09-30',9)])

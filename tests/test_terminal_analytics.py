@@ -175,3 +175,26 @@ def test_uztl_quarterly_blanks_explain_losses_missing_inputs_and_incomplete_year
     assert rows['2026Q2']['metric_reasons']['cg3']['code'] == 'NON_POSITIVE_ENDPOINT'
     assert rows['2025Q2']['yoy'] == pytest.approx((-15718964000 / 99630592000 - 1) * 100)
     assert 'yoy' not in rows['2025Q2']['metric_reasons']
+
+
+def test_report_card_peer_fields_restate_the_filing_ratios_on_statement_lines():
+    # UZMK 2024 annual lines, UZS.
+    uzmk = analytics.snapshot(series({
+        'net_revenue': {'2024': 7441060978000}, 'gross_profit': {'2024': 1392772061000},
+        'operating_income': {'2024': 737943871000}, 'total_assets': {'2024': 12776733776920},
+        'total_equity': {'2024': 5923508305060}}))
+    assert uzmk['operating_margin'] == pytest.approx(737943871000 / 7441060978000 * 100)
+    assert uzmk['gross_margin'] == pytest.approx(1392772061000 / 7441060978000 * 100)
+    assert uzmk['gross_markup'] == pytest.approx(1392772061000 / (7441060978000 - 1392772061000) * 100)
+    assert uzmk['equity_to_assets'] == pytest.approx(5923508305060 / 12776733776920 * 100)
+    # An operating loss keeps its sign; a form with no cost of sales has no gross measure.
+    loss = analytics.snapshot(series({'net_revenue': {'2024': 1000}, 'gross_profit': {'2024': 1000},
+                                      'operating_income': {'2024': -50}}))
+    assert loss['operating_margin'] == pytest.approx(-5)
+    assert loss['gross_margin'] is None and loss['gross_markup'] is None
+    # Bank revenue lines are not a trading margin's base.
+    bank = analytics.snapshot(series({'net_revenue': {'2024': 1000}, 'gross_profit': {'2024': 400},
+                                      'operating_income': {'2024': 100}, 'total_assets': {'2024': 5000},
+                                      'total_equity': {'2024': 600}}), kind='bank')
+    assert bank['operating_margin'] is None and bank['gross_margin'] is None and bank['gross_markup'] is None
+    assert bank['equity_to_assets'] == pytest.approx(12)
