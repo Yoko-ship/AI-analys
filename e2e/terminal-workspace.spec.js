@@ -1011,6 +1011,39 @@ test('a current estimate is shown beside an older confirmed value, and a pre-rep
   await expect(pace).toContainText('цена последней сделки 03.06.2026, до отчётной даты');
 });
 
+test('a stale trade names both dates, and a blank P/BV or P/E says why no trade prices it', async ({page}) => {
+  await fixture(page, [{ticker:'YGSY',company_name:'Yuggazstroy',sector:'construction'},
+    {ticker:'DRBK',company_name:'Davr-bank',sector:'bank'}, {ticker:'SANE',company_name:'Sanoat energetika',sector:'energy'},
+    {ticker:'TGBK',company_name:'Tenge Bank',sector:'bank'}]);
+  const blank = (code, name, skipped) => ({metric_code:code, name_ru:name, unit:'ratio', value:null, period_end:'2026-09-30',
+    reason_code:'BOOK_OR_QUOTE_INPUTS_MISSING', missing_inputs:['usable_quote'], prior_trade_skipped:skipped});
+  const reports = {
+    // YGSY: 11.09.2026 trade against the 30.06.2025 balance sheet.
+    YGSY:[{metric_code:'pe_annualized', name_ru:'P/E по годовому темпу', unit:'ratio', value:null, period_end:'2025-06-30',
+      missing_inputs:['usable_quote'], estimate:{value:74.157, raw_result:'74.157', market_as_of:'2026-09-11',
+        note_ru:'Оценка: годовой темп × 12/6; цена последней сделки 11.09.2026, баланс на 30.06.2025.'}}],
+    DRBK:[blank('price_to_book','P/BV',{reason:'CAPITAL_CHANGED_SINCE_TRADE', market_as_of:'2019-10-31',
+      capital_then_as_of:'2019-09-30', capital_then_thousand:'100000000', capital_now_thousand:'500000000'})],
+    SANE:[blank('price_to_book','P/BV',{reason:'NEGLIGIBLE_TRADE', market_as_of:'2026-09-23', quantity:'1.0', turnover:'21043.0'})],
+    TGBK:[blank('pe_annualized','P/E по годовому темпу',{reason:'NO_TRADES'})],
+  };
+  for (const [ticker, ratios] of Object.entries(reports)) {
+    await page.route(`**/api/v1/issuers/${ticker}/ai-report?**`, route => route.fulfill({json:{
+      ok:true, status:'available', period:ticker === 'YGSY' ? '2025Q2' : '2026Q3', standard:'nsbu', scope:'separate', ratios}}));
+  }
+  const row = name => page.locator('.terminal-sector-metrics').getByRole('row').filter({hasText:name});
+  await run(page, 'YGSY RAT');
+  await expect(row('P/E по годовому темпу')).toContainText('≈ 74,16');
+  await expect(row('P/E по годовому темпу')).toContainText('цена последней сделки 11.09.2026, баланс на 30.06.2025');
+  await run(page, 'DRBK RAT');
+  await expect(row('P/BV')).toContainText(/Последняя сделка 31\.10\.2019: с тех пор уставный капитал изменился \(100\s000\s000 → 500\s000\s000 тыс\. сум\)/);
+  await expect(row('P/BV').getByRole('cell').last()).toHaveAttribute('data-export-value', /^Последняя сделка 31\.10\.2019/);
+  await run(page, 'SANE RAT');
+  await expect(row('P/BV')).toContainText(/Последняя сделка 23\.09\.2026 слишком мала для оценки: 1 акц\. на 21\s043 сум/);
+  await run(page, 'TGBK RAT');
+  await expect(row('P/E по годовому темпу')).toContainText('Сделок с акциями на бирже не было');
+});
+
 test('BIOK book value per share uses Yangiyul’s filed shares and mobile EPS shows the missing basis', async ({page}, testInfo) => {
   await page.setViewportSize({width: 390, height: 844});
   const python = process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python';

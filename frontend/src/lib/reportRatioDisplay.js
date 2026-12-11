@@ -80,7 +80,39 @@ export function reportRatioUnit(unit,lang){
   return unit==='ratio'?' ×':'';
 }
 
+// Why no trade prices an empty P/BV or P/E: none ever, a token deal, or one
+// made before the share capital changed (DRBK 2019, ORFI 2021).
+function tradeReason(item,lang){
+  const skipped=item?.prior_trade_skipped;
+  if(!skipped||!(item.missing_inputs||[]).includes('usable_quote'))return '';
+  const day=String(skipped.market_as_of||'').slice(0,10).split('-').reverse().join('.');
+  if(skipped.reason==='NO_TRADES')return pick(lang,'Сделок с акциями на бирже не было','Aksiyalar birjada savdo qilinmagan','The shares have never traded on the exchange');
+  if(skipped.reason==='NEGLIGIBLE_TRADE'){
+    const count=skipped.quantity!=null?num(Number(skipped.quantity),lang,0):null;
+    const sum=skipped.turnover!=null?num(Number(skipped.turnover),lang,0):null;
+    const size=[count&&pick(lang,count+' акц.',count+' ta aksiya',count+(Number(skipped.quantity)===1?' share':' shares')),
+      sum&&pick(lang,'на '+sum+' сум',sum+' so‘m','for '+sum+' UZS')].filter(Boolean).join(lang==='uz'?', ':' ');
+    return pick(lang,'Последняя сделка '+day+' слишком мала для оценки','Oxirgi bitim ('+day+') baholash uchun juda kichik',
+      'The last trade, on '+day+', is too small to value the company')+(size?': '+size:'');
+  }
+  if(skipped.reason==='CAPITAL_CHANGED_SINCE_TRADE'){
+    const change=skipped.capital_then_thousand!=null&&skipped.capital_now_thousand!=null
+      ?' ('+num(Number(skipped.capital_then_thousand),lang,0)+' → '+num(Number(skipped.capital_now_thousand),lang,0)+pick(lang,' тыс. сум',' ming so‘m',' thousand UZS')+')':'';
+    return pick(lang,'Последняя сделка '+day+': с тех пор уставный капитал изменился'+change+', её цена не подходит',
+      'Oxirgi bitim '+day+': o‘shandan beri ustav kapitali o‘zgargan'+change+', uning narxi yaroqsiz',
+      'The last trade, on '+day+', predates a change in share capital'+change+', so its price does not apply');
+  }
+  if(skipped.reason==='CAPITAL_AT_TRADE_UNVERIFIED'){
+    return pick(lang,'Последняя сделка '+day+': капитал на дату сделки не подтверждён, её цена не подходит',
+      'Oxirgi bitim '+day+': bitim sanasidagi kapital tasdiqlanmagan, uning narxi yaroqsiz',
+      'The last trade, on '+day+': share capital at that date is unverified, so its price does not apply');
+  }
+  return '';
+}
+
 export function reportRatioReason(item,lang){
+  const trade=tradeReason(item,lang);
+  if(trade)return trade;
   const inputs={
     common_equity:['капитал обычных акционеров','oddiy aksiyadorlar kapitali','ordinary shareholders’ equity'],
     ordinary_shares:['число обычных акций на отчётную дату','hisobot sanasidagi oddiy aksiyalar soni','ordinary shares at the reporting date'],

@@ -68,3 +68,33 @@ test('the catalog ratio table keeps P/BV next to book value; other views keep it
   assert.deepEqual(visibleReportRatios(rows, { showPriceToBook: true }).map(r => r.metric_code),
     ['book_value_per_share', 'price_to_book']);
 });
+
+test('an empty P/BV or P/E says why no trade prices it', async () => {
+  const { reportRatioReason } = await import('../frontend/src/lib/reportRatioDisplay.js');
+  const flat = text => text.replace(/\s/g, ' ');
+  const row = skipped => ({ metric_code: 'price_to_book', value: null, reason_code: 'BOOK_OR_QUOTE_INPUTS_MISSING',
+    missing_inputs: ['usable_quote'], prior_trade_skipped: skipped });
+  const never = row({ reason: 'NO_TRADES' });
+  assert.equal(reportRatioReason(never, 'ru'), 'Сделок с акциями на бирже не было');
+  assert.equal(reportRatioReason(never, 'uz'), 'Aksiyalar birjada savdo qilinmagan');
+  assert.equal(reportRatioReason(never, 'en'), 'The shares have never traded on the exchange');
+  // SANE 2026Q3: one share for 21 043 UZS on 23.09.2026.
+  const small = row({ reason: 'NEGLIGIBLE_TRADE', market_as_of: '2026-09-23', quantity: '1.0', turnover: '21043.0' });
+  assert.equal(flat(reportRatioReason(small, 'ru')), 'Последняя сделка 23.09.2026 слишком мала для оценки: 1 акц. на 21 043 сум');
+  assert.equal(flat(reportRatioReason(small, 'uz')), 'Oxirgi bitim (23.09.2026) baholash uchun juda kichik: 1 ta aksiya, 21 043 so‘m');
+  assert.equal(flat(reportRatioReason(small, 'en')), 'The last trade, on 23.09.2026, is too small to value the company: 1 share for 21,043 UZS');
+  // DRBK 2026Q3: last trade 31.10.2019; capital 100 000 000 → 500 000 000 thousand UZS.
+  const grew = row({ reason: 'CAPITAL_CHANGED_SINCE_TRADE', market_as_of: '2019-10-31', capital_then_as_of: '2019-09-30',
+    capital_then_thousand: '100000000', capital_now_thousand: '500000000' });
+  assert.equal(flat(reportRatioReason(grew, 'ru')),
+    'Последняя сделка 31.10.2019: с тех пор уставный капитал изменился (100 000 000 → 500 000 000 тыс. сум), её цена не подходит');
+  assert.match(reportRatioReason(grew, 'en'), /^The last trade, on 31\.10\.2019, predates a change in share capital/);
+  const unknown = row({ reason: 'CAPITAL_AT_TRADE_UNVERIFIED', market_as_of: '2021-07-27' });
+  assert.equal(reportRatioReason(unknown, 'ru'), 'Последняя сделка 27.07.2021: капитал на дату сделки не подтверждён, её цена не подходит');
+  // A P/E row blank for want of earnings keeps that reason.
+  const loss = { metric_code: 'pe_annualized', value: null, reason_code: 'NON_POSITIVE_EARNINGS', missing_inputs: [],
+    prior_trade_skipped: { reason: 'NO_TRADES' } };
+  assert.equal(reportRatioReason(loss, 'ru'), 'Неприменимо: прибыль на акцию не положительна');
+  // Without a skip the generic reason is unchanged.
+  assert.match(reportRatioReason(row(undefined), 'ru'), /^Отсутствуют или не подтверждены: подходящая котировка/);
+});

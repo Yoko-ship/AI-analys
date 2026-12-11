@@ -810,6 +810,93 @@ def test_a_negligible_trade_before_the_report_values_nothing(report, monkeypatch
     assert '11.09.2026' in market['estimate']['note_ru'] and '11.09.2026' in pace['estimate']['note_ru']
 
 
+STALE_TRADE_SKIPS = {'capital_grew': 'CAPITAL_CHANGED_SINCE_TRADE', 'no_filing_at_trade': 'CAPITAL_AT_TRADE_UNVERIFIED',
+                     'split_after_trade': 'CAPITAL_CHANGED_SINCE_TRADE', 'one_share': 'NEGLIGIBLE_TRADE',
+                     'never_traded': 'NO_TRADES'}
+
+
+@pytest.mark.parametrize('case', ['same_capital', 'capital_grew', 'no_filing_at_trade', 'split_after_trade',
+                                  'one_share', 'after_report_very_stale', 'after_report_capital_changed',
+                                  'never_traded', 'no_isin'])
+def test_a_stale_trade_values_the_shares_only_while_the_share_base_is_unchanged(report, monkeypatch, case):
+    # DRBK 2026Q3: last trade 31.10.2019 at 5 000, but line 26а was 100 000 000
+    # thousand UZS on 30.09.2019 and 500 000 000 on 30.09.2026: that price was
+    # for a bank with a fifth of today's capital. ORFI (27.07.2021) likewise.
+    # Such a trade values nothing; one made while the filed capital was the
+    # same as today does, as a dated estimate naming both dates. YGSY's
+    # 11.09.2026 trade, after its 30.06.2025 balance, is more than 90 days old
+    # and so no current quote, but it still values that balance the same way.
+    from types import SimpleNamespace
+    import corporate_actions
+    from catalogue import market_store
+    from financial_analysis import report_investor_metrics as subject
+    exchange_listings(monkeypatch)
+    end = '2026-09-30'
+    after = case.startswith('after_report')
+    unquoted = case in ('never_traded', 'no_isin')
+    quoted = None if unquoted else '2026-10-15' if after else '2019-10-31'
+    # no_isin: ABKZ's record carries no ISIN, so its 20.05.2025 trade on the
+    # exchange is unknown here; nothing may claim that it never traded.
+    q3_report(report, ticker='OCBK', org='27', organization_type='bank', isin=None if case == 'no_isin' else 'UZ7048610008',
+              price=None if unquoted else 5000, quoted=quoted,
+              facts={'total_assets': 14620710893, 'total_equity': 1297786162, 'net_income': 266360000})
+    report['instrument']['freshness'] = ({'status': 'never_traded'} if unquoted
+                                         else {'status': 'very_stale', 'days_since_trade': 56 if after else 2597})
+    report['instrument']['valuation_as_of'] = '2026-12-10'
+    if case == 'split_after_trade':
+        action = SimpleNamespace(ex_date='2023-07-01', ratio=2, kind='split', source='https://openinfo.uz/x')
+        monkeypatch.setattr(corporate_actions, 'actions_for', lambda t: (action,) if t == 'OCBK' else ())
+    if case == 'after_report_capital_changed':
+        original_calculate = subject.calculate
+        monkeypatch.setattr(subject, 'calculate', lambda r, rows, basis=None: original_calculate(
+            r, rows, {**basis, 'capital_changes': [{'date': '2026-10-01'}]} if basis else basis))
+    monkeypatch.setattr(market_store, 'trade_day', lambda isin, day: (
+        {'quantity': 1, 'turnover': 5000} if case == 'one_share' else {'quantity': 400, 'turnover': 2000000}),
+        raising=False)
+    then = {'capital_grew': 100000000, 'no_filing_at_trade': None}.get(case, 500000000)
+    original_load = subject._load
+
+    def load(r):
+        day = r['financial_as_of']
+        if day == end:
+            return original_load(r)
+        # Only the 30.09.2019 filing is on record before the trade.
+        return [dict(metric_id='share_capital', value=str(then), unit='UZS_thousand', standard='NSBU', scope='separate',
+                     issuer_id='27', period_end=day, role='PRIMARY', quality='valid', source_version='filing-2019')
+                ] if then is not None and day == '2019-09-30' else []
+    monkeypatch.setattr(subject, '_load', load)
+    lines = dict(share_capital=500000000, ordinary_share_capital=500000000, preferred_share_capital=0)
+    inject(monkeypatch, [{**r, 'period_start': end, 'period_end': end} for r in source_rows(report, **lines)])
+    out = metrics(report)
+    book = 1297786162 * 1000 / 500000000
+    assert out['book_value_per_share']['value'] == pytest.approx(book)
+    market, pace = out['price_to_book'], out['pe_annualized']
+    assert market['value'] is None and pace['value'] is None
+    if case in STALE_TRADE_SKIPS or case in ('after_report_capital_changed', 'no_isin'):
+        assert 'estimate' not in market and 'estimate' not in pace
+        if case == 'no_isin':
+            assert 'prior_trade_skipped' not in market and 'prior_trade_skipped' not in pace
+        if case in STALE_TRADE_SKIPS:
+            for row in (market, pace):
+                assert row['prior_trade_skipped']['reason'] == STALE_TRADE_SKIPS[case]
+                assert row['prior_trade_skipped'].get('market_as_of') == quoted
+        if case == 'capital_grew':
+            skipped = market['prior_trade_skipped']
+            assert (skipped['capital_then_as_of'], skipped['capital_then_thousand'], skipped['capital_now_thousand']) == (
+                '2019-09-30', '100000000', '500000000')
+        return
+    day = '15.10.2026' if after else '31.10.2019'
+    assert market['estimate']['value'] == pytest.approx(5000 / book)
+    assert market['estimate']['market_as_of'] == quoted
+    assert pace['estimate']['value'] == pytest.approx(5000 / (266360000 * 1000 / 500000000 * 12 / 9))
+    for row in (market, pace):
+        assert f'цена последней сделки {day}, баланс на 30.09.2026' in row['estimate']['note_ru']
+        assert f'oxirgi bitim narxi {day}, balans 30.09.2026 holatiga' in row['estimate']['note_uz']
+        assert f'price of the last trade on {day}, balance sheet as of 30.09.2026' in row['estimate']['note_en']
+        assert 'до отчётной даты' not in row['estimate']['note_ru']
+        assert 'prior_trade_skipped' not in row
+
+
 @pytest.mark.parametrize('case', ['blank_440', 'components_miss_480', 'blocked_component', 'filed_440'])
 def test_becm_blank_own_shares_line_counts_as_zero_only_when_the_form_adds_up(report, monkeypatch, case):
     # BECM 2026Q2 (openinfo audit xlsx of 31.07.2026, TDSheet rows 87–94): line

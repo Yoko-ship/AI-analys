@@ -515,6 +515,55 @@ def _share_actions_between(ticker, after, until):
     return [a for a in corporate_actions.actions_for(ticker) if after < a.ex_date <= until]
 
 
+def _filed_capital(rows, issuer_id, day):
+    """Registered capital (Form 1 line 410, bank line 26) filed for a date, in thousand UZS, when every cell agrees."""
+    cells = [r for r in rows if r.get('metric_id') == 'share_capital' and r.get('unit') == 'UZS_thousand'
+             and r.get('standard') == 'NSBU' and str(r.get('issuer_id')) == str(issuer_id)
+             and r.get('period_end') == day and r.get('role', 'PRIMARY') == 'PRIMARY'
+             and r.get('quality') in {'valid', 'warn'}]
+    values = {decimal(r.get('value')) for r in cells}
+    return next(iter(values)) if len(values) == 1 and None not in values else None
+
+
+def _quarter_end_before(day):
+    """The last quarter end on or before ``day``."""
+    for month, last in ((12, 31), (9, 30), (6, 30), (3, 31)):
+        if date(day.year, month, last) <= day:
+            return date(day.year, month, last)
+    return date(day.year - 1, 12, 31)
+
+
+def _capital_since_trade(report, rows, traded):
+    """None when the capital filed for the last quarter before an old trade is
+    the capital filed for this report, else why that trade cannot price it.
+
+    A share count is not dated; capital is. DRBK's 31.10.2019 trade was made
+    at 100 000 000 thousand UZS of capital (30.09.2019) against 500 000 000 on
+    30.09.2026, so its price was for a fifth of today's shares. Up to four
+    quarters before the trade are read; no filing on record proves nothing.
+    """
+    issuer_id, end = report['issuer']['id'], report['financial_as_of']
+    skipped = lambda reason, **more: {'reason': reason, 'market_as_of': traded, **more}
+    text = lambda value: str(int(value)) if value == int(value) else str(value)
+    now = _filed_capital(rows, issuer_id, end)
+    if now is None:
+        return skipped('CAPITAL_AT_TRADE_UNVERIFIED')
+    checkpoint = _quarter_end_before(date.fromisoformat(traded[:10]))
+    for _ in range(4):
+        day = checkpoint.isoformat()
+        try:
+            then = _filed_capital(_load({**report, 'financial_as_of': day}), issuer_id, day)
+        except Exception:
+            logging.getLogger(__name__).warning('Capital at %s unavailable for %s', day, issuer_id, exc_info=True)
+            then = None
+        if then is not None:
+            return None if _same_capital(then, now) else skipped(
+                'CAPITAL_CHANGED_SINCE_TRADE', capital_then_as_of=day, capital_then_thousand=text(then),
+                capital_now_thousand=text(now))
+        checkpoint = _quarter_end_before(checkpoint - timedelta(days=1))
+    return skipped('CAPITAL_AT_TRADE_UNVERIFIED')
+
+
 def carried_basis(report, rows, basis, load_rows=None, *, later=True):
     """Extend a verified share count over dates when the share capital did not change.
 
@@ -887,9 +936,11 @@ def _grouped(value):
 
 
 def _estimate_notes(*, count, estimate, claim=None, flow=False, preferred=False, months=None, treasury=None,
-                    traded=None):
+                    traded=None, balance=None):
     """Say what an estimate rests on. ``count=None``: a confirmed per-share
-    value, so only the price (``traded``, a trade before the report) is new."""
+    value, so only the price (``traded``, a trade before the report) is new.
+    ``balance``: the trade is no current quote for this balance sheet (more
+    than a year before it, or after it but stale), so both dates are named."""
     if count is None:
         parts = [[], [], []]
     elif estimate:
@@ -932,7 +983,12 @@ def _estimate_notes(*, count, estimate, claim=None, flow=False, preferred=False,
         parts[0].append(f'годовой темп × 12/{months}')
         parts[1].append(f'yillik sur’at × 12/{months}')
         parts[2].append(f'annual pace × 12/{months}')
-    if traded:
+    if traded and balance:
+        day, as_of = ('.'.join(reversed(value[:10].split('-'))) for value in (traded, balance))
+        parts[0].append(f'цена последней сделки {day}, баланс на {as_of}')
+        parts[1].append(f'oxirgi bitim narxi {day}, balans {as_of} holatiga')
+        parts[2].append(f'price of the last trade on {day}, balance sheet as of {as_of}')
+    elif traded:
         day = '.'.join(reversed(traded[:10].split('-')))
         parts[0].append(f'цена последней сделки {day}, до отчётной даты')
         parts[1].append(f'oxirgi bitim narxi {day}, hisobot sanasidan oldin')
@@ -954,8 +1010,10 @@ def _open_for_estimate(row, end):
 
 
 # A trade before the reporting date values the shares only as a marked
-# estimate, and only up to a year before it (OCBK 2026Q3: 03.06.2026; ORFI's
-# 27.07.2021 trade values nothing).
+# estimate (OCBK 2026Q3: 03.06.2026). One more than a year before it does so
+# only while the filed capital is what it was at that trade
+# (``_capital_since_trade``): ORFI's 27.07.2021 and DRBK's 31.10.2019 trades
+# value nothing, as both banks have issued shares since.
 PRIOR_TRADE_DAYS = 365
 # Nor does a token trade: UZAS's only deal on 11.09.2026 was 1 share for
 # 178 000 UZS, which priced the company at P/BV ≈ 42,9 and P/E ≈ 1 204.
@@ -1043,6 +1101,7 @@ def _fill_estimates(report, rows, metrics):
                             and 'usable_quote' not in row.get('missing_inputs', [])
                             and not _share_actions_between(report['issuer']['ticker'], end, quoted))
     prior = (market or {}).get('prior_trade')
+    balance = end if prior and prior.get('stale') else None
 
     def quote_for(row):
         """The price an estimate may use, and the trade date when it predates the report."""
@@ -1062,7 +1121,7 @@ def _fill_estimates(report, rows, metrics):
     if (book_estimate is not None and book_estimate > 0 and open_row(market)
             and market.get('reason_code') != 'CAPITAL_CHANGED' and market_price is not None):
         attach(market, ratio(market_price, book_estimate),
-               _estimate_notes(count=count, estimate=exchange_note, treasury=treasury, claim=claim, traded=traded),
+               _estimate_notes(count=count, estimate=exchange_note, treasury=treasury, claim=claim, traded=traded, balance=traded and balance),
                **({'market_as_of': traded} if traded else {}))
     # A confirmed book value already excludes the preferred claim, so it needs
     # no preferred line: the price is the only estimated input (MIQE, SANE,
@@ -1071,7 +1130,7 @@ def _fill_estimates(report, rows, metrics):
     if (market is not None and 'estimate' not in market and confirmed_book is not None and confirmed_book > 0
             and open_row(market) and market.get('reason_code') not in {'CAPITAL_CHANGED', 'NON_POSITIVE_EQUITY'}
             and market_price is not None):
-        attach(market, ratio(market_price, confirmed_book), _estimate_notes(count=None, estimate=None, traded=traded),
+        attach(market, ratio(market_price, confirmed_book), _estimate_notes(count=None, estimate=None, traded=traded, balance=traded and balance),
                **({'market_as_of': traded} if traded else {}))
 
     closing = by_code.get('eps_closing_estimate')
@@ -1093,7 +1152,7 @@ def _fill_estimates(report, rows, metrics):
             and (not confirmed_eps or traded)):
         attach(pace, ratio(pace_price, per_share * 12 / months),
                _estimate_notes(count=None if confirmed_eps else count, estimate=exchange_note, treasury=treasury,
-                               flow=not confirmed_eps, preferred=has_preferred, months=months, traded=traded),
+                               flow=not confirmed_eps, preferred=has_preferred, months=months, traded=traded, balance=traded and balance),
                **({'market_as_of': traded} if traded else {}))
 
 
@@ -1278,15 +1337,31 @@ def calculate(report, rows, share_basis=None):
     # The last trade before the reporting date, within a year of it, may value
     # the shares only as a dated estimate (``_fill_estimates``): no share
     # action or recorded capital change may fall after that trade.
-    prior_trade = None
-    if (not usable and same_security and quoted and quoted < end
-            and date.fromisoformat(end) - date.fromisoformat(quoted[:10]) <= timedelta(days=PRIOR_TRADE_DAYS)
-            and (instrument.get('freshness') or {}).get('status') in {'fresh', 'aging', 'stale', 'very_stale'}
-            and not any(quoted < str(action.get('date') or '') for action in (basis.get('capital_changes', []) if basis_ok else []))
-            and not _share_actions_between(report['issuer']['ticker'], quoted[:10],
-                                           valuation_date or date.today().isoformat())):
-        prior_trade = {'price': str(price), 'market_as_of': quoted}
-    prior_trade_skipped = None
+    # A trade more than a year before it, or one after it but no longer a
+    # current quote (YGSY: 11.09.2026 against 30.06.2025), does too, with both
+    # dates named, but only while the filed capital is what it was then.
+    prior_trade = prior_trade_skipped = None
+    status = (instrument.get('freshness') or {}).get('status')
+    # "Never traded" is said only of a known security: without an ISIN (ABKZ,
+    # last traded 20.05.2025 on uzse.uz) its trades are simply not looked up.
+    if not usable and not quoted and status in {None, 'never_traded'} and instrument.get('isin'):
+        prior_trade_skipped = {'reason': 'NO_TRADES'}
+    elif not usable and same_security and quoted and status in {'fresh', 'aging', 'stale', 'very_stale'}:
+        recent = (quoted < end and date.fromisoformat(end) - date.fromisoformat(quoted[:10])
+                  <= timedelta(days=PRIOR_TRADE_DAYS))
+        old = quoted < end and not recent
+        after = (quoted >= end and status == 'very_stale' and not changed
+                 and (not valuation_date or quoted <= valuation_date))
+        if recent or old or after:
+            moved = (any(quoted < str(action.get('date') or '') for action in (basis.get('capital_changes', []) if basis_ok else []))
+                     or _share_actions_between(report['issuer']['ticker'], min(quoted, end)[:10],
+                                               valuation_date or date.today().isoformat()))
+            if moved:
+                prior_trade_skipped = {'reason': 'CAPITAL_CHANGED_SINCE_TRADE', 'market_as_of': quoted}
+            elif old:
+                prior_trade_skipped = _capital_since_trade(report, balance_rows or rows, quoted)
+            if not prior_trade_skipped:
+                prior_trade = {'price': str(price), 'market_as_of': quoted, **({'stale': True} if old or after else {})}
     if prior_trade and (size := _negligible_trade(instrument.get('quote_isin') or instrument.get('isin'), quoted)):
         prior_trade, prior_trade_skipped = None, {'reason': 'NEGLIGIBLE_TRADE', 'market_as_of': quoted, **size}
     negative_book = market_bvps is not None and market_bvps <= 0
@@ -1332,6 +1407,10 @@ def calculate(report, rows, share_basis=None):
                      [profit, shares], 'UZS_per_share', calculation_status='approximate', origin='estimate')
 
     _earnings_multiples(report, result, emit, price if usable else None, quoted, valuation_date or quoted)
+    # The annual-pace P/E is blank for the same missing price; say why there too.
+    pace = next((r for r in result if r['metric_code'] == 'pe_annualized'), None)
+    if prior_trade_skipped and pace and pace.get('value') is None and 'usable_quote' in pace.get('missing_inputs', []):
+        pace['prior_trade_skipped'] = dict(prior_trade_skipped)
 
     if not ordinary_issue:
         for metric in result:
