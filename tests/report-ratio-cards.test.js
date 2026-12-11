@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cbuComparison, nplCard, latestQuoteDate, ratioView, RATIO_VIEW_KEY } from '../frontend/src/lib/reportRatioCards.js';
+import { cbuComparison, nplCard, latestQuoteDate, ratioView, RATIO_VIEW_KEY, splitRatioName } from '../frontend/src/lib/reportRatioCards.js';
 
 // CBU data for BRBN and the banking sector on 01.11.2026, as served by
 // /api/terminal/issuer/BRBN/analytics (cbu and sector).
@@ -85,4 +85,20 @@ test('cards are the default view and a saved table choice is kept', () => {
   assert.equal(ratioView(store({[RATIO_VIEW_KEY]:'table'})), 'table');
   assert.equal(ratioView(store({[RATIO_VIEW_KEY]:'bogus'})), 'cards');
   assert.equal(ratioView({getItem(){ throw new Error('blocked'); }}), 'cards');
+});
+
+test('a short code in brackets moves under the card title; a bracketed phrase stays', () => {
+  for (const [name, title, code] of [
+    ['Рентабельность капитала (ROE)', 'Рентабельность капитала', 'ROE'],
+    ['Базовая прибыль на акцию (EPS)', 'Базовая прибыль на акцию', 'EPS'],
+    ['Долг / капитал (D/E)', 'Долг / капитал', 'D/E'],
+    ['Доходность активов на конец периода (P1)', 'Доходность активов на конец периода', 'P1'],
+    ['Forward P/E (FY1)', 'Forward P/E', 'FY1'],
+    ['P/BV', 'P/BV', null],
+    ['Балансовая стоимость на акцию, сум', 'Балансовая стоимость на акцию, сум', null],
+    ['Прибыль (на конец периода)', 'Прибыль (на конец периода)', null],
+    ['Выручка (млн)', 'Выручка (млн)', null],
+    ['', '', null],
+  ]) assert.deepEqual(splitRatioName(name), {title, code}, name);
+  assert.deepEqual(splitRatioName(null), {title: '', code: null});
 });

@@ -338,19 +338,26 @@ function SectorMetrics({ticker,form,scope,lang,summary,bank}) {
   const rows=visibleReportRatios(data?.ratios,{showPriceToBook:true});
   return <section data-terminal-ticker={ticker} data-terminal-function={summary?'SUM':'RAT'} data-terminal-standard={form} data-terminal-scope={filingScope} data-ratio-view={summary?undefined:view} className={`terminal-sector-metrics${summary?'':' terminal-report-ratios'}`}><State data={data} error={error} lang={lang}>
     <header className="terminal-report-ratios-head">
-      {!summary&&<h3>{words(lang,'Коэффициенты отчёта','Hisobot koeffitsiyentlari','Filing ratios')}</h3>}
-      <p className="terminal-context">{words(lang,'Последний разобранный отчёт','Oxirgi tahlil qilingan hisobot','Latest analysed filing')}: {data?.period||'—'} · {reportScopeLabel(data?.scope||filingScope,lang)}</p>
-      {!summary&&<div className="terminal-controls">
-        <div className="report-ratio-view" role="group" aria-label={words(lang,'Вид','Ko‘rinish','View')}>
-          {[['cards',words(lang,'Понятный вид','Tushunarli ko‘rinish','Plain view')],['table',words(lang,'Таблица','Jadval','Table')]].map(([code,name])=>
-            <button key={code} type="button" aria-pressed={view===code} onClick={()=>chooseView(code)}>{name}</button>)}
-        </div>
-        {form==='NSBU'&&<><select aria-label={words(lang,'Периметр отчёта','Hisobot qamrovi','Filing scope')} value={filingScope} onChange={e=>{setScope(e.target.value);setPeriod('');}}>
-        {['separate','consolidated'].map(s=><option key={s} value={s}>{reportScopeLabel(s,lang)}</option>)}
-      </select><select aria-label={words(lang,'Период отчёта','Hisobot davri','Filing period')} value={period} onChange={e=>setPeriod(e.target.value)}>
-        <option value="">{words(lang,'Последний отчёт','Oxirgi hisobot','Latest filing')}</option>
-        {[...new Set([...(data?.available_periods||[]),...(period?[period]:[])])].map(p=><option key={p}>{p}</option>)}
-      </select></>}
+      <div className="terminal-report-ratios-title">
+        {!summary&&<h3>{words(lang,'Коэффициенты отчёта','Hisobot koeffitsiyentlari','Filing ratios')}</h3>}
+        <p className="terminal-context">{summary
+          ?<>{words(lang,'Последний разобранный отчёт','Oxirgi tahlil qilingan hisobot','Latest analysed filing')}: {data?.period||'—'} · {reportScopeLabel(data?.scope||filingScope,lang)}</>
+          :[data?.issuer?.name,data?.issuer?.ticker||ticker,
+            `${words(lang,'последний разобранный отчёт','oxirgi tahlil qilingan hisobot','latest analysed filing')} ${data?.period||'—'}`,
+            reportScopeLabel(data?.scope||filingScope,lang)].filter(Boolean).join(' · ')}</p>
+        {/* Which filing is shown sits with the line that names it; the view switch keeps the corner. */}
+        {!summary&&form==='NSBU'&&<div className="terminal-controls">
+          <select aria-label={words(lang,'Периметр отчёта','Hisobot qamrovi','Filing scope')} value={filingScope} onChange={e=>{setScope(e.target.value);setPeriod('');}}>
+            {['separate','consolidated'].map(s=><option key={s} value={s}>{reportScopeLabel(s,lang)}</option>)}
+          </select><select aria-label={words(lang,'Период отчёта','Hisobot davri','Filing period')} value={period} onChange={e=>setPeriod(e.target.value)}>
+            <option value="">{words(lang,'Последний отчёт','Oxirgi hisobot','Latest filing')}</option>
+            {[...new Set([...(data?.available_periods||[]),...(period?[period]:[])])].map(p=><option key={p}>{p}</option>)}
+          </select>
+        </div>}
+      </div>
+      {!summary&&<div className="report-ratio-view" role="group" aria-label={words(lang,'Вид','Ko‘rinish','View')}>
+        {[['cards',words(lang,'Понятный вид','Tushunarli ko‘rinish','Plain view')],['table',words(lang,'Таблица','Jadval','Table')]].map(([code,name])=>
+          <button key={code} type="button" aria-pressed={view===code} onClick={()=>chooseView(code)}>{name}</button>)}
       </div>}
     </header>
     {summary?<><p>{data?.headline}</p><p>{data?.verdict_line}</p>{data?.risks?.length>0&&<ul>{data.risks.map((r,i)=><li key={i}>{r.text||r.message||r.code}</li>)}</ul>}</>:<>

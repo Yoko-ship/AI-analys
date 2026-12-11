@@ -1,10 +1,11 @@
 import {test,expect} from '@playwright/test';
+import {splitRatioName} from '../frontend/src/lib/reportRatioCards.js';
 
 // BRBN 2026Q3 NSBU ratios and the CBU data of 01.11.2026, as the API serves them.
 const CBU_MAIN='https://cbu.uz/upload/main.xlsx', CBU_NPL='https://cbu.uz/upload/npl.xlsx';
 const ratio=(metric_code,name_ru,name_en,value,unit,extra={})=>({metric_code,name_ru,name_en,value,raw_result:value==null?null:String(value),unit,
   verification_status:value==null?'unavailable':'verified',period_end:'2026-09-30',...extra});
-const report={ok:true,status:'available',period:'2026Q3',standard:'nsbu',scope:'separate',issuer:{organization_type:'bank'},sources:[],ratios:[
+const report={ok:true,status:'available',period:'2026Q3',standard:'nsbu',scope:'separate',issuer:{ticker:'BRBN',name:'Biznesni rivojlantirish banki',organization_type:'bank'},sources:[],ratios:[
   ratio('book_value_per_share','Балансовая стоимость на акцию, сум','Book value per share, UZS',116.14847,'UZS_per_share'),
   ratio('price_to_book','P/BV','P/BV',0.70642,'ratio',{market_as_of:'2026-12-10'}),
   ratio('eps_basic','Базовая прибыль на акцию (EPS)','Basic EPS',null,'UZS_per_share',{reason_code:'EPS_INPUTS_MISSING',missing_inputs:['profit_ordinary','weighted_average_shares'],
@@ -51,7 +52,8 @@ async function setup(page,{lang='ru',theme='dark',analyticsFails=false,ratios=re
   });
 }
 const cards=page=>page.locator('.terminal-report-ratios .report-ratio-card');
-const card=(page,name)=>cards(page).filter({has:page.locator('.report-ratio-card-name',{hasText:name})});
+// Cards show the title and its code (ROE) on two lines; tests name the ratio as the API does.
+const card=(page,name)=>cards(page).filter({has:page.locator('.report-ratio-card-name',{hasText:splitRatioName(name).title})});
 
 for(const theme of ['light','dark'])test(`filing ratios open as plain-language cards with CBU comparisons only where sourced (${theme})`,async({page},testInfo)=>{
   await setup(page,{theme});
@@ -88,7 +90,7 @@ for(const theme of ['light','dark'])test(`filing ratios open as plain-language c
   await expect(npl).toContainText(/сектор 3,93/);
   await expect(npl).toContainText('28-е место из 35');
   await expect(npl.getByRole('link')).toHaveAttribute('href',CBU_NPL);
-  await expect(panel.locator('.report-ratio-group').nth(2).locator('.report-ratio-card').first()).toContainText('Проблемные кредиты (NPL)');
+  await expect(panel.locator('.report-ratio-group').nth(2).locator('.report-ratio-card').first()).toContainText('Проблемные кредиты');
 
   // Capital to assets shows the filing value; the comparison is CBU to CBU.
   const capital=card(page,'Капитал к активам');
@@ -109,6 +111,16 @@ for(const theme of ['light','dark'])test(`filing ratios open as plain-language c
   // Three cards a row on a desktop panel.
   const tops=await panel.locator('.report-ratio-group').nth(1).locator('.report-ratio-card').evaluateAll(els=>els.map(e=>Math.round(e.getBoundingClientRect().top)));
   expect(tops.filter(t=>t===tops[0]).length).toBeGreaterThanOrEqual(3);
+  // The mockup's header: issuer, ticker and filing under the title, the view switch on the right.
+  await expect(panel.locator('.terminal-report-ratios-head .terminal-context')).toHaveText('Biznesni rivojlantirish banki · BRBN · последний разобранный отчёт 2026Q3 · Отчётность компании');
+  const [titleBox,viewBox]=await Promise.all([panel.locator('.terminal-report-ratios-head h3').boundingBox(),view.boundingBox()]);
+  expect(viewBox.x).toBeGreaterThan(titleBox.x+titleBox.width);
+  expect(Math.abs(viewBox.y-titleBox.y)).toBeLessThan(24);
+  // The short code sits on its own line under the title, and a worded unit is smaller than the figure.
+  await expect(card(page,'Рентабельность капитала (ROE)').locator('.report-ratio-card-code')).toHaveText('ROE');
+  await expect(card(page,'Капитал к активам').locator('.report-ratio-card-code')).toHaveCount(0);
+  const unitSize=await card(page,'Балансовая стоимость на акцию, сум').locator('.terminal-ratio-unit').evaluate(el=>[parseFloat(getComputedStyle(el).fontSize),parseFloat(getComputedStyle(el.closest('.report-ratio-card-value')).fontSize)]);
+  expect(unitSize[0]).toBeLessThan(unitSize[1]);
   await panel.screenshot({path:testInfo.outputPath(`ratio-cards-${theme}.png`)});
   await panel.locator('.terminal-report-ratios-head').scrollIntoViewIfNeeded();
   await page.evaluate(()=>window.scrollBy(0,-160));
@@ -158,4 +170,21 @@ test('the ! help opens from a card, as it does in the table',async({page})=>{
   await expect(page.getByRole('tooltip')).toContainText('Сколько банк заработал на деньги акционеров.');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('tooltip')).toHaveCount(0);
+});
+
+// A wide monitor or a zoomed-out page once spread the grid into nine narrow
+// tiles a row; the panel keeps at most three readable cards a row.
+for(const width of [1920,2560])test(`a ${width}px screen keeps three cards a row`,async({page},testInfo)=>{
+  await setup(page);
+  await page.setViewportSize({width,height:1200});
+  await page.goto('/catalog?t=BRBN&f=RAT');
+  const panel=page.locator('.terminal-report-ratios');
+  await expect(card(page,'Рентабельность капитала (ROE)')).toBeVisible();
+  for(const group of await panel.locator('.report-ratio-grid').all()){
+    const boxes=await group.locator('.report-ratio-card').evaluateAll(els=>els.map(e=>{const r=e.getBoundingClientRect();return {top:Math.round(r.top),width:r.width};}));
+    const perRow=Math.max(...Object.values(boxes.reduce((rows,b)=>({...rows,[b.top]:(rows[b.top]||0)+1}),{})));
+    expect(perRow).toBeLessThanOrEqual(3);
+    for(const b of boxes)expect(b.width).toBeGreaterThanOrEqual(240);
+  }
+  await panel.screenshot({path:testInfo.outputPath(`ratio-cards-${width}.png`)});
 });

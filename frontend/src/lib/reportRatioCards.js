@@ -67,6 +67,16 @@ export function nplCard(cbu, sector) {
     direction: dir, tone: tone(dir, 'above', 'bad')};
 }
 
+// "Рентабельность капитала (ROE)" -> title "Рентабельность капитала", code "ROE".
+// Only a short trailing code in brackets moves to the small line under the
+// title; a bracketed phrase ("(на конец периода)") stays part of the name.
+export function splitRatioName(name) {
+  const text = String(name ?? '').trim();
+  const match = /^(.+?)\s*\(([^()\s]{1,12}(?: [^()\s]{1,6})?)\)$/.exec(text);
+  if (!match || !/[A-Z0-9]/.test(match[2])) return {title: text, code: null};
+  return {title: match[1], code: match[2]};
+}
+
 export function latestQuoteDate(rows = []) {
   const dates = rows.flatMap(row => [row?.market_as_of, row?.estimate?.market_as_of, row?.last_verified?.market_as_of])
     .filter(date => typeof date === 'string' && /^\d{4}-\d{2}-\d{2}/.test(date)).map(date => date.slice(0, 10));

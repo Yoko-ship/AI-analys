@@ -33,14 +33,22 @@ export function RatioHelp({r, lang}) {
   return <RatioInfo metric={r.metric_code} label={ratioName(r, lang)} lang={lang} meaning={ratioMeaning(r, lang)} formula={formula}/>;
 }
 
+// The unit is its own element so the card view can set a worded unit
+// ("тыс. UZS", "UZS/акция") smaller than the figure; the table leaves it inline.
+export function RatioUnit({unit, lang}) {
+  const text = reportRatioUnit(unit, lang);
+  if (!text) return null;
+  return <span className={`terminal-ratio-unit${/\p{L}/u.test(text) ? ' is-word' : ''}`}>{text}</span>;
+}
+
 export function RatioValue({r, lang}) {
   const shown = r.value ?? r.raw_result;
   return <>
     {r.est ? <>
-      <span className="terminal-ratio-estimate" title={reportRatioReason(r, lang)}><span className="terminal-ratio-estimate-value">≈ {ratioNumber(r.est.value, lang)}{reportRatioUnit(r.unit, lang)}</span> <span className="terminal-ratio-estimate-label">{r.est.label}</span></span>
+      <span className="terminal-ratio-estimate" title={reportRatioReason(r, lang)}><span className="terminal-ratio-estimate-value">≈ {ratioNumber(r.est.value, lang)}<RatioUnit unit={r.unit} lang={lang}/></span> <span className="terminal-ratio-estimate-label">{r.est.label}</span></span>
       {r.est.note && <div className="muted">{r.est.note}</div>}
       {r.prior && <div className="muted">{r.prior}</div>}
-    </> : <>{ratioNumber(shown, lang)}{shown != null ? reportRatioUnit(r.unit, lang) : <div className="muted" title={reportRatioReason(r, lang)}>{reportRatioReason(r, lang)}</div>}</>}
+    </> : <>{ratioNumber(shown, lang)}{shown != null ? <RatioUnit unit={r.unit} lang={lang}/> : <div className="muted" title={reportRatioReason(r, lang)}>{reportRatioReason(r, lang)}</div>}</>}
     {reportRatioNote(r, lang) && <div className="muted">{reportRatioNote(r, lang)}</div>}
     {r.asOfLabel && <div className="muted">{r.asOfLabel}</div>}
     {r.other_filing && <div className="terminal-ratio-other-filing"><OtherFilingValue filing={r.other_filing} lang={lang}/></div>}

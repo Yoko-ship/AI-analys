@@ -1,6 +1,6 @@
 import React from 'react';
 import { reportRatioSections } from '../../../lib/reportRatioSections.js';
-import { cbuComparison, nplCard, latestQuoteDate, dottedDate } from '../../../lib/reportRatioCards.js';
+import { cbuComparison, nplCard, latestQuoteDate, dottedDate, splitRatioName } from '../../../lib/reportRatioCards.js';
 import { reportRatioUnit } from '../../../lib/reportRatioDisplay.js';
 import { safeHref } from '../../../lib/safeHref.js';
 import { words } from '../../../shared/TerminalTables.jsx';
@@ -12,6 +12,15 @@ const CHIP = {
   equal: ['на уровне сектора', 'sektor darajasida', 'in line with sector'],
 };
 const NPL_ROW = {metric_code: 'npl_cbu', cbuNpl: true};
+
+// Title on top, its short code (ROE, EPS, D/E) on a small muted line below.
+function CardTitle({name, children}) {
+  const {title, code} = splitRatioName(name);
+  return <div className="report-ratio-card-title">
+    <span className="report-ratio-card-name">{title}{children}</span>
+    {code && <span className="report-ratio-card-code">{code}</span>}
+  </div>;
+}
 
 function Chip({comparison, lang}) {
   if (!comparison?.direction) return null;
@@ -38,7 +47,7 @@ function NplCard({npl, lang}) {
   const comparison = npl.direction ? npl : null;
   return <article className={`report-ratio-card${npl.tone === 'bad' ? ' is-alert' : ''}`}>
     <div className="report-ratio-card-top">
-      <span className="report-ratio-card-name">{words(lang, 'Проблемные кредиты (NPL)', 'Muammoli kreditlar (NPL)', 'Non-performing loans (NPL)')}</span>
+      <CardTitle name={words(lang, 'Проблемные кредиты (NPL)', 'Muammoli kreditlar (NPL)', 'Non-performing loans (NPL)')}/>
       <Chip comparison={comparison} lang={lang}/>
     </div>
     <div className="report-ratio-card-value">{ratioNumber(npl.value, lang)}{unit}</div>
@@ -66,7 +75,7 @@ function RatioCard({row, bank, lang}) {
   const meaning = ratioMeaning(r, lang);
   return <article className={`report-ratio-card${ratioMissing(r) ? ' is-missing' : ''}`} data-metric={r.metric_code}>
     <div className="report-ratio-card-top">
-      <span className="report-ratio-card-name">{ratioName(r, lang)}<RatioHelp r={r} lang={lang}/></span>
+      <CardTitle name={ratioName(r, lang)}><RatioHelp r={r} lang={lang}/></CardTitle>
       <Chip comparison={comparison} lang={lang}/>
     </div>
     <div className="report-ratio-card-value"><RatioValue r={r} lang={lang}/></div>
