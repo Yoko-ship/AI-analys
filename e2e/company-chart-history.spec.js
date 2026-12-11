@@ -6,11 +6,13 @@ const MIQE_HISTORY=JSON.parse(readFileSync(new URL('../tests/fixtures/miqe_price
 for(const [theme,width] of [['dark',1440],['light',390]]) test(`MIQE shows the last recorded price and explains the missing recent period (${theme})`,async({page},testInfo)=>{
   let marketDay='2026-11-06';
   await page.setViewportSize({width,height:1000});
-  await page.addInitScript(theme=>localStorage.setItem('uz_stock_analyzer_theme',theme),theme);
+  // Company pages are for members (include_member_router): the reader is signed in.
+  await page.addInitScript(theme=>{localStorage.setItem('uz_stock_analyzer_theme',theme);localStorage.setItem('uz_stock_analyzer_token','member');},theme);
   await page.route('**/api/**',route=>{
     const path=new URL(route.request().url()).pathname;
     const security={ticker:'MIQE',name:'Minora qurish ekspeditsiyasi',isin:'UZ7007440009',type:'stock',last_price:2401,last_trade_date:'2026-09-11'};
     const json=body=>route.fulfill({json:body});
+    if(path==='/api/auth/me')return json({user:{id:1,email:'member@example.test'}});
     if(path==='/api/securities')return json({ok:true,securities:{MIQE:security}});
     if(path==='/api/market/stocks')return json({stocks:[security]});
     if(path==='/api/securities/MIQE/info')return json({ok:true,security});
@@ -113,9 +115,10 @@ test("the company overview chart zooms, pans through history, and resets", async
     } });
     if (p === `/api/company/${TICKER}/metrics`) return json({ ok: true, quality: { candles_enabled: true } });
     if (p === `/api/securities/${TICKER}/info`) return json({ ok: true, security: SECURITY });
-    if (p === "/api/auth/me") return json({ user: null }, 401);
+    if (p === "/api/auth/me") return json({ user: { id: 1, email: "member@example.test" } });
     return json({});
   });
+  await page.addInitScript(() => localStorage.setItem("uz_stock_analyzer_token", "member"));
 
   await page.goto(`/company/${TICKER}`);
   const chart = page.locator(".company-price-chart");
@@ -235,12 +238,15 @@ test("the company overview chart zooms, pans through history, and resets", async
   await page.getByRole("button", { name: "Сбросить" }).click();
   await expect(range).toHaveAttribute("data-from", initial.from);
   await expect(range).toHaveAttribute("data-to", initial.to);
-  await page.getByTitle("Светлая").click();
+  // A member's theme switch lives in the account menu.
+  await page.locator(".account-button").click();
+  await page.locator(".account-preferences .theme-toggle").click();
   await expect(page.locator("body")).toHaveAttribute("data-theme", "light");
   const lightShot = testInfo.outputPath("company-chart-history-light.png");
   await page.screenshot({ path: lightShot, fullPage: false });
   await testInfo.attach("company-chart-history-light", { path: lightShot, contentType: "image/png" });
-  await page.getByTitle("Тёмная").click();
+  await page.locator(".account-preferences .theme-toggle").click();
+  await page.keyboard.press("Escape");
 
   // Hourly presets retain their established session behavior and do not claim
   // that the daily archive can be panned at the same density.
@@ -250,6 +256,10 @@ test("the company overview chart zooms, pans through history, and resets", async
   await expect(range).toBeVisible();
 
   await page.setViewportSize({ width: 390, height: 844 });
+  // A phone has no Ctrl key and no wheel: it is told the gestures instead, as
+  // the advanced chart already does.
+  await expect(range).toContainText("Сведите или разведите пальцы", { useInnerText: true });
+  await expect(range).not.toContainText("Ctrl", { useInnerText: true });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
   const mobileShot = testInfo.outputPath("company-chart-history-mobile.png");
   await page.screenshot({ path: mobileShot, fullPage: true });

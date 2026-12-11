@@ -840,10 +840,17 @@ function CompanyPriceChart({ history, loading, range, onRangeChange, adjustments
 
       {historyNavigation && !synthetic && visFrom && (
         <p className="cpc-history-help" data-testid="company-visible-range" data-from={visFrom} data-to={visTo}>
-          <span>
+          <span className="cpc-history-desktop">
             {t("Ctrl + колесо: вверх — приблизить, вниз — отдалить; потяните график — перейти по истории.",
                "Ctrl + g'ildirak: yuqoriga — yaqinlashtirish, pastga — uzoqlashtirish; tarix uchun grafikni suring.",
                "Ctrl + wheel: up zooms in, down zooms out; drag the chart to browse history.")}
+          </span>
+          {/* A phone has no Ctrl key and no wheel; the advanced chart's own
+              touch wording (AdvancedChart.jsx), shown by mobile.css. */}
+          <span className="cpc-history-touch">
+            {t("Сведите или разведите пальцы для масштаба; смахните для просмотра истории.",
+               "Masshtab uchun ikki barmoqdan foydalaning; tarixni ko'rish uchun suring.",
+               "Pinch to zoom; swipe to browse history.")}
           </span>
           <span className="cpc-history-dates">{fmtDate(visFrom, true)} — {fmtDate(visTo, true)}</span>
           {visible?.changed && (

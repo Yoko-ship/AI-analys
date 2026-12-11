@@ -1554,3 +1554,16 @@ iframe {
     line-height: 1.2;
   }
 }
+
+/* Chart help speaks to the pointer the reader has: a phone, or any touch
+   screen, has no Ctrl key and no wheel (company chart; the advanced chart
+   switches its own copy above). */
+@media (max-width: 760px), (hover: none) and (pointer: coarse) {
+  .cpc-history-desktop { display: none; }
+  .cpc-history-touch { display: inline; }
+}
+
+/* Bond screener note: no hover on touch screens, so no hover hint there. */
+@media (hover: none) and (pointer: coarse) {
+  .bondsec-note-hover { display: none; }
+}

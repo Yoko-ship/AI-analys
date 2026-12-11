@@ -406,9 +406,11 @@ function BondsView({ language, onOpenBond, embedded = false }) {
             </table>
           </div>
           <p className="muted bondsec-note">
-            {t("Клик по строке открывает карточку выпуска. Прочерк означает, что поле не раскрыто ни одним публичным источником — наведите курсор, чтобы увидеть причину.",
-               "Qator ustiga bosish chiqarilish kartochkasini ochadi. Chiziq — maydon hech bir ochiq manbada e'lon qilinmagan.",
-               "Clicking a row opens the issue card. A dash means no public source discloses the field — hover to see the reason.")}
+            {t("Клик по строке открывает карточку выпуска. Прочерк означает, что поле не раскрыто ни одним публичным источником",
+               "Qator ustiga bosish chiqarilish kartochkasini ochadi. Chiziq — maydon hech bir ochiq manbada e'lon qilinmagan",
+               "Clicking a row opens the issue card. A dash means no public source discloses the field")}
+            {/* A touch screen has no hover, so the pointer hint is not offered there. */}
+            <span className="bondsec-note-hover">{t(" — наведите курсор, чтобы увидеть причину", "", " — hover to see the reason")}</span>.
           </p>
         </>
       ) : mode === "calendar" ? (

@@ -849,7 +849,7 @@ body.advanced-chart-fullscreen .topbar { visibility: hidden; }
 .ac-history-dates { color: var(--text-primary); font-weight: 600; font-variant-numeric: tabular-nums; }
 .ac-history-reset { appearance: none; border: 0; padding: 0; background: none; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; }
 .ac-history-reset:hover { color: var(--text-primary); }
-.ac-history-touch { display: none; }
+.ac-history-touch, .cpc-history-touch { display: none; }
 
 /* Dividend center */
 .company-dividends { display: flex; flex-direction: column; gap: 14px; }
