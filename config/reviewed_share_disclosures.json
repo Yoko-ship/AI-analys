@@ -85,6 +85,36 @@
     }
   },
   {
+    "issuer_id": "374",
+    "ticker": "UZIR",
+    "isin": "UZ7052260005",
+    "period_start": "2026-01-01",
+    "period_end": "2026-09-30",
+    "scope": "separate",
+    "source_standard": "NSBU",
+    "source_url": "https://new-api.openinfo.uz/api/v2/reports/jsc/quarter/19045/",
+    "unit": "shares",
+    "ordinary_shares": "184302515",
+    "closing_share_capital_thousand": "279750155",
+    "preferred_liquidation": {
+      "outstanding_shares": "1471050",
+      "uzs_per_share": "1000"
+    },
+    "count_caveat": {
+      "ru": "уставный капитал в балансе (строка 410: 279 750 155 тыс. сум) на 93 976 590 тыс. сум больше зарегистрированных акций (185 773 565 акций по 1 000 сум); после регистрации новых акций значения на акцию могут снизиться",
+      "uz": "balansdagi ustav kapitali (410-satr: 279 750 155 ming so‘m) ro‘yxatdan o‘tgan aksiyalardan (1 000 so‘mdan 185 773 565 ta aksiya) 93 976 590 ming so‘m ko‘p; yangi aksiyalar ro‘yxatdan o‘tgach, bir aksiyaga to‘g‘ri keladigan qiymatlar kamayishi mumkin",
+      "en": "the balance-sheet share capital (line 410: 279,750,155 thousand UZS) is 93 976 590 thousand UZS above the registered shares (185,773,565 shares at 1,000 UZS); per-share values may fall once new shares are registered"
+    },
+    "source_lines": {
+      "ordinary_shares": "184,302,515 UZIR ordinary shares listed by the exchange (UZ7052260005). With 1,471,050 UZIRP preferred shares at 1,000 UZS they make 185,773,565 thousand UZS, the charter capital on the OpenInfo card. The only registered issue is OpenInfo fact 42160 (149,319,898 shares at 1,000 UZS, registered 4 November 2020), already part of that count; the annual meeting of 30 June 2026 (fact 98123) voted 181,815,865 shares at a 97.87% quorum, i.e. about 185.77 million voting shares.",
+      "preferred_liquidation": "1,471,050 UZIRP preferred shares listed by the exchange, valued at the 1,000 UZS par of the company's registered issues (fact 42160).",
+      "closing_share_capital_thousand": "OpenInfo Q3 2026 report 19045, Form 1: line 410 is 279,750,155 thousand UZS on 1 January and 30 September 2026; line 440 (own shares) is 0 on both dates.",
+      "count_caveat": "Line 410 (279,750,155 thousand UZS) exceeds the registered 185,773,565 shares at 1,000 UZS by 93,976,590 thousand UZS; no share issue covering it is registered on OpenInfo (facts for organization 374).",
+      "registered_issue": "https://new-api.openinfo.uz/api/v2/disclosure/facts/42160/",
+      "annual_meeting": "https://new-api.openinfo.uz/api/v2/disclosure/facts/98123/"
+    }
+  },
+  {
     "issuer_id": "78",
     "ticker": "ABKZ",
     "isin": "UZ7047650005",

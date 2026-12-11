@@ -928,6 +928,50 @@ POST_PERIOD_ISSUES = {
 }
 
 
+@pytest.mark.parametrize('case', ['reviewed', 'capital_row_differs', 'no_entry'])
+def test_uzir_q3_values_the_registered_shares_and_says_line_410_is_higher(report, monkeypatch, case):
+    # Openinfo.uz report 19045 (O'zbekko'mir, Q3 2026): line 410 is
+    # 279 750 155 thousand UZS on 1 January and 30 September, line 440 is 0.
+    # The registered shares are 184 302 515 UZIR + 1 471 050 UZIRP at 1 000 UZS
+    # (185 773 565 thousand, the charter): the 2020 issue (fact 42160) is the
+    # only one registered and the 30.06.2026 AGM (fact 98123) voted on that
+    # base. The 93 976 590 thousand of line 410 above it has no shares yet, so
+    # the per-share values carry a note that says so.
+    from financial_columns import share_disclosures
+    end = '2026-09-30'
+    report.update(period='2026Q3', financial_as_of=end, scope='separate', standard='nsbu')
+    report['issuer'].update(id='374', ticker='UZIR', organization_type='non_financial')
+    report['verified_facts'] = [
+        dict(metric_code=key, value=value, period='2026Q3', unit_normalized='thousand UZS', verification_status='verified')
+        for key, value in [('total_assets', 2967764546), ('total_equity', 1010784356),
+                           ('total_liabilities', 1956980190), ('net_income', 1427574)]]
+    report['instrument'] = dict(instrument_type='ordinary_share', isin='UZ7052260005', ticker='UZIR', last_price=11499,
+                                market_as_of='2026-12-10', valuation_as_of='2026-12-10', freshness={'status': 'fresh'})
+    exchange_listings(monkeypatch)
+    capital = 279750154 if case == 'capital_row_differs' else 279750155
+    inject(monkeypatch, [{**r, 'period_start': end, 'period_end': end}
+                         for r in source_rows(report, share_capital=capital, treasury_shares=0)])
+    if case == 'no_entry':
+        original = share_disclosures.read
+        monkeypatch.setattr(share_disclosures, 'read', lambda issuer, ticker, day, scope, **kw: None
+                            if day == end else original(issuer, ticker, day, scope, **kw))
+    out = metrics(report)
+    book, market, eps, pace = (out[c] for c in ('book_value_per_share', 'price_to_book', 'eps_basic', 'pe_annualized'))
+    if case != 'reviewed':
+        assert book['value'] is None and market['value'] is None
+        return
+    bvps = (1010784356 - 1471050) * 1000 / 184302515
+    assert book['value'] == pytest.approx(bvps) and round(book['value']) == 5476
+    for lang in ('ru', 'uz', 'en'):
+        assert '93 976 590' in book[f'note_{lang}'] and '93 976 590' in market[f'note_{lang}']
+    assert market['value'] == pytest.approx(11499 / bvps)
+    assert eps['value'] is None
+    per_share = 1427574e3 / 184302515
+    assert eps['estimate']['value'] == pytest.approx(per_share)
+    shown = pace['value'] if pace['value'] is not None else pace['estimate']['value']
+    assert shown == pytest.approx(11499 / (per_share * 12 / 9))
+
+
 @pytest.mark.parametrize('reviewed', [True, False])
 def test_kvts_q3_uses_the_reviewed_charter_count_when_its_form1_rows_are_unmatched(report, monkeypatch, reviewed):
     # Openinfo.uz report 31665 (АО «Кварц», Q3 2026): line 410 165 410 409.00 at
