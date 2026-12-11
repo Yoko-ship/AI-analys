@@ -928,6 +928,42 @@ POST_PERIOD_ISSUES = {
 }
 
 
+@pytest.mark.parametrize('reviewed', [True, False])
+def test_kvts_q3_uses_the_reviewed_charter_count_when_its_form1_rows_are_unmatched(report, monkeypatch, reviewed):
+    # Openinfo.uz report 31665 (АО «Кварц», Q3 2026): line 410 165 410 409.00 at
+    # 1 Jan and 165 410 408.99 at 30 Sep, line 440 empty, line 480
+    # 265 775 925.36. The charter of 27.02.2026 sets 96 449 218 ordinary shares
+    # at 1 715 UZS. The stored Form 1 rows for the quarter do not match
+    # (FILING_NOT_MATCHED), so only the reviewed count can fill the rows.
+    from financial_columns import share_disclosures
+    end = '2026-09-30'
+    report.update(period='2026Q3', financial_as_of=end, scope='separate', standard='nsbu')
+    report['issuer'].update(id='445', ticker='KVTS', organization_type='non_financial')
+    report['verified_facts'] = [
+        dict(metric_code=key, value=value, period='2026Q3', unit_normalized='thousand UZS', verification_status='verified')
+        for key, value in [('total_assets', 517639225.5), ('total_equity', 265775925.36),
+                           ('total_liabilities', 251863300.14), ('net_income', 28316614.94)]]
+    report['instrument'] = dict(instrument_type='ordinary_share', isin='UZ7025770007', ticker='KVTS', last_price=3250,
+                                market_as_of='2026-12-10', valuation_as_of='2026-12-10', freshness={'status': 'fresh'})
+    exchange_listings(monkeypatch)
+    if not reviewed:
+        original = share_disclosures.read
+        monkeypatch.setattr(share_disclosures, 'read', lambda issuer, ticker, day, scope, **kw: None
+                            if day == end else original(issuer, ticker, day, scope, **kw))
+    out = metrics(report)
+    book, market, eps, pace = (out[c] for c in ('book_value_per_share', 'price_to_book', 'eps_basic', 'pe_annualized'))
+    if not reviewed:
+        assert book['value'] is None and eps['value'] is None
+        return
+    bvps, per_share = 265775925.36e3 / 96449218, 28316614.94e3 / 96449218
+    assert book['value'] == pytest.approx(bvps) and round(book['value'], 2) == 2755.60
+    assert market['value'] == pytest.approx(3250 / bvps)
+    assert eps['value'] == pytest.approx(per_share) and round(eps['value'], 2) == 293.59
+    shown = pace['value'] if pace['value'] is not None else pace['estimate']['value']
+    assert shown == pytest.approx(3250 / (per_share * 12 / 9))
+    assert 'openinfo.uz/ru/reports/to_pdf31665' in json.dumps(share_disclosures.read('445', 'KVTS', end, 'separate'))
+
+
 @pytest.mark.parametrize('ticker', ['INFB', 'KFSK'])
 @pytest.mark.parametrize('capital_matches', [True, False])
 def test_post_period_share_issue_keeps_the_reviewed_30_09_count(report, monkeypatch, ticker, capital_matches):

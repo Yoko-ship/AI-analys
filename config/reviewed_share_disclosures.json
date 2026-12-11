@@ -65,6 +65,26 @@
     }
   },
   {
+    "issuer_id": "445",
+    "ticker": "KVTS",
+    "isin": "UZ7025770007",
+    "period_start": "2026-01-01",
+    "period_end": "2026-09-30",
+    "scope": "separate",
+    "source_standard": "NSBU",
+    "source_url": "https://docs.kvarts.uz/uz/redirect.php?dlid=298",
+    "unit": "shares",
+    "ordinary_shares": "96449218",
+    "weighted_average_shares": "96449218",
+    "ordinary_only": true,
+    "source_lines": {
+      "ordinary_shares": "Charter approved 27 February 2026, §3.2: 96,449,218 ordinary shares at 1,715 UZS (165,410,408,870 UZS). OpenInfo Q3 2026 report 31665, Form 1: line 410 is 165,410,408.99 thousand UZS at 30 September and line 440 (own shares) is empty.",
+      "weighted_average_shares": "Form 1 line 410 is 165,410,409.00 thousand UZS on 1 January and 165,410,408.99 on 30 September, with no own shares held, so the 96,449,218 shares were outstanding throughout the nine months; the 31 December 2025 IFRS note 14 gives the same count.",
+      "ordinary_only": "Charter §3.2 allocates the entire registered capital to ordinary shares; the exchange lists no KVTS preferred class.",
+      "balance_sheet": "https://openinfo.uz/ru/reports/to_pdf31665/"
+    }
+  },
+  {
     "issuer_id": "78",
     "ticker": "ABKZ",
     "isin": "UZ7047650005",
