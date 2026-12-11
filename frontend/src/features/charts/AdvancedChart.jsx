@@ -23,6 +23,8 @@ import LwCanvas from "../../charts/LwCanvas.jsx";
 import { useProductObserver } from '../../lib/useProductObservation.js';
 import { patternName } from "../../lib/patterns.js";
 import { TechnicalBacktestCard } from "./TechnicalBacktest.jsx";
+import { PeriodReturnsStrip } from "./PeriodReturnsStrip.jsx";
+import { periodReturns } from "./periodReturns.js";
 
 // The volume pane's heading is the turnover of the bars in view — the same
 // span «за период» measures — so a drag or a zoom restates it as the range
@@ -516,6 +518,16 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
     ? spanChange(daily, changeBase[0].date, changeBase[changeBase.length - 1].date,
       { fromFirst: !custom && range === "max" })?.pct ?? null
     : null;
+  // 1 день … 5 лет under the chart. «1 день» is the session move the header
+  // prints (the exchange's own figure) wherever the board has one, so the page
+  // never shows two different day changes.
+  const historyReturns = React.useMemo(() => periodReturns(daily, asOf), [daily, asOf]);
+  const returns = dayChange ? { ...historyReturns, "1d": dayChange.p } : historyReturns;
+  const pickRange = (key) => {
+    if (range !== key || span.from || span.to) trackFeature("chart", ticker);
+    setSpan({ from: "", to: "" });
+    setRange(key);
+  };
 
   const rangeBar = (
     <div className="ac-ranges">
@@ -523,7 +535,7 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
         <button key={r.key} type="button"
           className={`ac-range-btn ${!custom && range === r.key ? "active" : ""}`}
           data-track-control="chart_range" data-track-value={r.key} data-track-ticker={ticker}
-          onClick={() => { if (range !== r.key || span.from || span.to) trackFeature("chart", ticker); setSpan({ from: "", to: "" }); setRange(r.key); }}>
+          onClick={() => pickRange(r.key)}>
           {r.label[lang === "uz" ? 1 : lang === "en" ? 2 : 0]}
         </button>
       ))}
@@ -1191,6 +1203,10 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
           )}
         </div>
       </div>
+
+      {!loading && !failed && daily.length > 1 && (
+        <PeriodReturnsStrip returns={returns} lang={lang} activeKey={custom ? null : range} onPick={pickRange} />
+      )}
 
       <div className="ac-details">
         <div className="ac-notes">

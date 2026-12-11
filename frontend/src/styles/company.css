@@ -616,6 +616,25 @@ body.advanced-chart-fullscreen .topbar { visibility: hidden; }
 .advanced-chart.is-fullscreen > :not(.ac-body) { flex-shrink: 0; }
 .ac-details { display: flex; flex-direction: column; gap: 10px; }
 .ac-details > * { flex-shrink: 0; }
+/* 1 день … 5 лет under the chart. Each cell is also the period button. Full
+   screen is for the drawing, so the strip steps out of it. */
+.ac-returns { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); padding: 6px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
+.advanced-chart.is-fullscreen .ac-returns { display: none; }
+.ac-return { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; padding: 8px 4px; border: none; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; transition: background 0.12s; }
+.ac-return + .ac-return::before { content: ""; position: absolute; left: 0; top: 22%; bottom: 22%; width: 1px; background: var(--border); }
+.ac-return:hover { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.ac-return.is-active { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.ac-return:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ac-return-label { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+.ac-return.is-active .ac-return-label { color: var(--text-primary); font-weight: 600; }
+.ac-return-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 6px; font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text-muted); background: color-mix(in srgb, var(--text-muted) 12%, transparent); }
+.ac-return-pill.up { color: #2fc584; background: rgba(47, 197, 132, 0.14); }
+.ac-return-pill.down { color: #ee6a60; background: rgba(238, 106, 96, 0.14); }
+.ac-return-arrow { font-size: 9px; line-height: 1; }
+@media (max-width: 760px) {
+  .ac-returns { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 4px; }
+  .ac-return:nth-child(5)::before { display: none; }
+}
 .advanced-chart.is-fullscreen .ac-details {
   min-height: 0;
   max-height: min(30dvh, 280px);
