@@ -11,11 +11,9 @@
   background:transparent;
   font-family:Inter,system-ui,sans-serif;
 }
-/* The card view is one framed panel, as in the approved mockup. Its width is
-   capped so a wide monitor (or a zoomed-out page) keeps three readable cards
-   a row instead of spreading the grid into many narrow tiles. */
+/* The card view is one framed panel, as in the approved mockup. It uses the
+   full width; the grid below keeps it to three cards a row. */
 .catalog-terminal-ui .terminal-report-ratios[data-ratio-view="cards"] {
-  max-width:1120px;
   padding:22px 24px 20px;
   border:1px solid var(--border);
   border-radius:16px;

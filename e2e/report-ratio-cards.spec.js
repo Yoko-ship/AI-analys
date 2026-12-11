@@ -173,13 +173,19 @@ test('the ! help opens from a card, as it does in the table',async({page})=>{
 });
 
 // A wide monitor or a zoomed-out page once spread the grid into nine narrow
-// tiles a row; the panel keeps at most three readable cards a row.
-for(const width of [1920,2560])test(`a ${width}px screen keeps three cards a row`,async({page},testInfo)=>{
+// tiles a row; the panel keeps at most three cards a row and those three
+// stretch across the full width instead of leaving half the screen empty.
+for(const width of [1920,2560])test(`a ${width}px screen keeps three full-width cards a row`,async({page},testInfo)=>{
   await setup(page);
   await page.setViewportSize({width,height:1200});
   await page.goto('/catalog?t=BRBN&f=RAT');
   const panel=page.locator('.terminal-report-ratios');
   await expect(card(page,'Рентабельность капитала (ROE)')).toBeVisible();
+  const [panelBox,parentWidth]=await panel.evaluate(el=>{const p=el.parentElement,s=getComputedStyle(p);return [el.getBoundingClientRect().toJSON(),p.clientWidth-parseFloat(s.paddingLeft)-parseFloat(s.paddingRight)];});
+  expect(panelBox.width).toBeGreaterThanOrEqual(parentWidth-2);
+  const firstRow=await panel.locator('.report-ratio-grid').first().evaluate(g=>{const r=g.getBoundingClientRect(),c=[...g.children].slice(0,3).map(e=>e.getBoundingClientRect());return {gridRight:r.right,lastRight:c[2].right,sameTop:c.every(b=>Math.round(b.top)===Math.round(c[0].top))};});
+  expect(firstRow.sameTop).toBe(true);
+  expect(Math.abs(firstRow.gridRight-firstRow.lastRight)).toBeLessThanOrEqual(1);
   for(const group of await panel.locator('.report-ratio-grid').all()){
     const boxes=await group.locator('.report-ratio-card').evaluateAll(els=>els.map(e=>{const r=e.getBoundingClientRect();return {top:Math.round(r.top),width:r.width};}));
     const perRow=Math.max(...Object.values(boxes.reduce((rows,b)=>({...rows,[b.top]:(rows[b.top]||0)+1}),{})));
