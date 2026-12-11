@@ -20,6 +20,9 @@ const VIEW_PATHS = {
   // the CBU strip on the board, not from the top-level nav row.
   bankfx: "/currency",
   profile: "/profile",
+  // The mobile app's «Избранное» tab; on the website the watchlist lives in
+  // the profile, so this path opens the profile there (lib/nativeApp.js).
+  watchlist: "/watchlist",
   auth: "/login",
   // Internal, reached by direct link, not from the nav: the admin panel lives at
   // /admin/{section}. The old secret-in-a-field audit screen used to own

@@ -40,7 +40,10 @@ export function useMarketData({ toasts: toastsModule, preferences: preferencesMo
   const [marketTradeStats, setMarketTradeStats] = useState({});
   // Share-class switches filter the same equity snapshot. Only an instrument
   // type change needs a different request; explicit refresh still reloads it.
-  const quoteType = ["main", "profile", "issuers"].includes(activeView) || ["ordinary", "preferred"].includes(marketType) ? "stock" : marketType;
+  // The app's watchlist holds whatever the reader starred, bonds included, so it
+  // reads the whole board (an empty type is every security).
+  const quoteType = activeView === "watchlist" ? ""
+    : ["main", "profile", "issuers"].includes(activeView) || ["ordinary", "preferred"].includes(marketType) ? "stock" : marketType;
 
   useEffect(() => {
     if (!needsCatalog) return;
@@ -64,7 +67,7 @@ export function useMarketData({ toasts: toastsModule, preferences: preferencesMo
     if (!user) return;
     if (activeView !== "issuers" && activeView !== "market" && activeView !== "heatmap"
       && activeView !== "company" && activeView !== "chart" && activeView !== "main" && activeView !== "auth"
-      && activeView !== "profile") return;
+      && activeView !== "profile" && activeView !== "watchlist") return;
     loadMarketStocks(quoteType).catch((error) => {
       addToast(error.message, "error");
     });
@@ -120,7 +123,7 @@ export function useMarketData({ toasts: toastsModule, preferences: preferencesMo
       setMarketError(false);
       setMarketMessage(mt(language, "loading"));
     }
-    const needsStats = ["issuers", "market", "heatmap", "company", "chart", "main"].includes(activeView);
+    const needsStats = ["issuers", "market", "heatmap", "company", "chart", "main", "watchlist"].includes(activeView);
     // Cold navigation starts independent reads together. A forced refresh waits
     // for new quotes before fetching their supplements, preserving freshness.
     const statsRequest = needsStats && !refresh ? loadTradeStats() : null;

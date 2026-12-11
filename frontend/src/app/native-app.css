@@ -240,3 +240,554 @@ html.is-native-app {
   background: var(--warning-light);
   font-size: 11px;
 }
+
+/* ── Screen heads and the «Избранное» screen (DESIGN.md screen 3) ─────────── */
+.app-screen-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+}
+
+.app-screen-head h1 {
+  margin: 0;
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 26px;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+
+.app-screen-sub {
+  margin: 2px 0 14px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.app-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border: 0;
+  border-radius: 22px;
+  background: transparent;
+  color: var(--text);
+}
+
+.app-icon-button:active,
+.app-watchlist-main:active,
+.app-more-row:active {
+  background: var(--accent-light);
+}
+
+.app-primary-button {
+  min-height: 48px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 24px;
+  background: var(--accent);
+  color: var(--bg);
+  font: inherit;
+  font-weight: 600;
+}
+
+.app-watchlist {
+  padding: 4px 0 24px;
+}
+
+.app-watchlist-list {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--panel);
+}
+
+.app-watchlist-item {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+}
+
+.app-watchlist-item:last-child {
+  border-bottom: 0;
+}
+
+.app-watchlist-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 64px;
+  padding: 10px 4px 10px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+
+.app-watchlist-main .chip-logo,
+.app-watchlist-main .chip-logo-fallback {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+
+.app-watchlist-id {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.app-watchlist-id strong {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 15px;
+}
+
+.app-watchlist-id small,
+.app-watchlist-quote small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.app-watchlist-quote {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  font-variant-numeric: tabular-nums;
+}
+
+.app-watchlist-quote strong {
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.app-watchlist-quote small.is-up { color: var(--success); }
+.app-watchlist-quote small.is-down { color: var(--danger); }
+
+.app-watchlist-alert {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 64px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+
+.app-watchlist-alert.is-on {
+  color: var(--accent);
+}
+
+.app-watchlist-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 48px 24px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.app-watchlist-empty p {
+  max-width: 30ch;
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+/* ── Sign-in (DESIGN.md screen 9) ─────────────────────────────────────────────
+   The first screen of the app is the form and nothing else: no site header
+   (its «Войти» button points at the screen it is on), no market strip (it has
+   no quotes to show before sign-in), no card frame around the form. */
+.is-native-app .view-auth .topbar,
+.is-native-app .view-auth .app-footer,
+.is-native-app .auth-market-strip {
+  display: none !important;
+}
+
+.is-native-app .view-auth .content {
+  padding-top: calc(56px + env(safe-area-inset-top));
+}
+
+.is-native-app .view-auth .auth-hub-card {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+.app-language-pill {
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top));
+  right: 16px;
+  z-index: 900;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--panel);
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.app-language-pill select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+}
+
+/* Profile, theme, language and sign-out are under «Ещё»; the header keeps the
+   brand and the bell. */
+.is-native-app .account-wrap {
+  display: none !important;
+}
+
+/* ── Рынок (DESIGN.md screen 1) ───────────────────────────────────────────────
+   A phone reads the board for three things per row: which security, its price,
+   its move. Everything below is about getting those three onto the first
+   screen without a sideways scroll. */
+
+/* The page is the board: no masthead kicker or strap line above the search. */
+.is-native-app .market-hero-copy .panel-label,
+.is-native-app .market-hero-copy > p:not([data-testid]) {
+  display: none;
+}
+
+/* Column definitions («!») and the per-column menu are hover/desktop tools; on a
+   phone they doubled the header's height and squeezed the labels into two lines.
+   «ℹ» opens a desktop side panel; the row itself opens the company. */
+.is-native-app .market-table .term-info-btn,
+.is-native-app .market-th-menu-btn,
+.is-native-app .market-th-grip,
+.is-native-app .market-info-btn,
+.is-native-app .market-sticky-head .term-info-btn {
+  display: none !important;
+}
+
+@media (max-width: 480px) {
+  .is-native-app .content {
+    padding-left: max(12px, env(safe-area-inset-left));
+    padding-right: max(12px, env(safe-area-inset-right));
+  }
+
+  .is-native-app .market-layout .market-table-wrap .market-ticker-cell-inner {
+    width: auto;
+    min-width: 0;
+  }
+
+  .is-native-app .market-layout .market-table-wrap .market-ticker-info {
+    max-width: 64px;
+  }
+
+  .is-native-app .market-layout .market-table-wrap > .market-table th,
+  .is-native-app .market-layout .market-table-wrap > .market-table td {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+
+  .is-native-app .market-layout .market-table th.market-th-num .market-th-inner {
+    width: auto;
+    max-width: 88px;
+  }
+
+  .is-native-app .market-layout .market-table th.market-th-num .market-th-label {
+    min-width: 0;
+  }
+
+  /* Movers: the strip is a glance, not a second board — three names a column,
+     the ticker and the figure, no rank and no logo. */
+  .is-native-app .market-movers-list li:nth-child(n + 4),
+  .is-native-app .market-movers-rank,
+  .is-native-app .market-movers-item .chip-logo,
+  .is-native-app .market-movers-item .chip-logo-fallback {
+    display: none;
+  }
+}
+
+.market-change-abs {
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+@media (max-width: 480px) {
+  /* The percent is the move a phone reader compares down the column; the
+     amount stays on the company page. One line keeps a row one line tall. */
+  .is-native-app .market-table .market-change-abs {
+    display: none;
+  }
+
+  .is-native-app .market-layout .market-table-wrap .market-change-badge {
+    white-space: nowrap;
+  }
+
+  .is-native-app .market-layout .market-ticker-cell .chip-logo,
+  .is-native-app .market-layout .market-ticker-cell .chip-logo-fallback {
+    flex: 0 0 30px;
+    width: 30px;
+    min-width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    font-size: 11px;
+  }
+
+  .is-native-app .market-layout .market-table-wrap > .market-table td {
+    height: 56px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+
+  /* Header labels such as «Изм. (посл. сессия)» run to two lines; the cell
+     grows to hold them instead of clipping them. */
+  .is-native-app .market-layout .market-table-wrap > .market-table th,
+  .is-native-app .market-layout .market-sticky-head__table th {
+    height: auto;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+
+  .is-native-app .market-layout .market-movers-item {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .is-native-app .market-layout .market-movers-col {
+    padding-right: 12px;
+  }
+
+  .is-native-app .market-layout .market-movers-col + .market-movers-col {
+    padding-left: 12px;
+  }
+
+  /* «Топ ликвидности» spans the strip under the two percent columns. */
+  .is-native-app .market-layout .market-movers-col.vol {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .is-native-app .market-hero-copy [data-testid="market-last-update"] {
+    font-size: 13px;
+  }
+}
+
+/* The masthead's update line already dates the board; the board's own head
+   would only repeat the date. */
+.is-native-app .market-layout:not(.is-heatmap) .market-board-head {
+  display: none;
+}
+
+/* ── Компания (DESIGN.md screen 2) ────────────────────────────────────────── */
+.company-app-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: -6px -6px 6px;
+}
+
+.company-app-bar-ticker {
+  flex: 1;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 17px;
+}
+
+.company-app-fav.is-fav {
+  color: var(--accent-2);
+}
+
+@media (max-width: 480px) {
+  .is-native-app .company-page-hero .chip-logo,
+  .is-native-app .company-page-hero .chip-logo-fallback {
+    width: 44px;
+    height: 44px;
+    font-size: 1.05rem;
+  }
+
+  .is-native-app .company-page-title h1 {
+    font-size: 20px;
+  }
+
+  /* The ISIN is a settlement code, not something a phone reader looks a
+     security up by; the ticker is in the app bar. */
+  .is-native-app .company-page-meta .company-page-ticker,
+  .is-native-app .company-page-meta .muted {
+    display: none;
+  }
+
+  /* The industry is a label; filled in the accent it read as the page's main
+     button. */
+  .is-native-app .company-page-meta .sector-chip.active {
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text-secondary);
+  }
+
+  /* Crosshair and trend-line drawing need a mouse; a finger on the chart
+     already shows the value under it. */
+  .is-native-app [data-testid="company-chart-cursor"],
+  .is-native-app [data-testid="company-chart-draw"] {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  /* Order of the overview on a phone: the price story first (chart, then the
+     session, valuation and dividends), the issuer's description and registry
+     after it. The rail of other securities is left out: its «Избранное» is the
+     app's own tab and its leaders are the board's movers strip. */
+  .is-native-app .company-hero-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .is-native-app .company-hero-main {
+    display: contents;
+  }
+
+  .is-native-app .company-chart-panel { order: 1; }
+  .is-native-app .company-overview-sidebar { order: 2; }
+  .is-native-app .company-overview-main { order: 3; }
+
+  .is-native-app .company-hero-grid > *,
+  .is-native-app .company-hero-main > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .is-native-app .company-hero-watch {
+    display: none;
+  }
+
+  .is-native-app .company-page-hero {
+    align-items: flex-start;
+  }
+}
+
+.app-watchlist-main .chip-logo-fallback {
+  font-size: 13px;
+}
+
+/* The disclaimer is on every screen (ТЗ §3.2); in the app it reads as the
+   small print it is rather than a banner at the end of every page. */
+.is-native-app .app-footer {
+  padding-top: 8px;
+}
+
+.is-native-app .disclaimer-note--footer {
+  padding: 12px 4px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.is-native-app .disclaimer-note--footer::before {
+  display: none;
+}
+
+.is-native-app .disclaimer-note--footer .disclaimer-note__label,
+.is-native-app .disclaimer-note--footer .disclaimer-note__text {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+/* ── Новости (DESIGN.md screen 4) ─────────────────────────────────────────────
+   On a phone the headline gets the width: the picture, when a story has one,
+   is a small square beside it rather than a column that halves the text. */
+@media (max-width: 480px) {
+  .is-native-app .newsdesk-row,
+  .is-native-app .newsdesk-row.has-art {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 12px;
+    padding: 14px 12px;
+  }
+
+  .is-native-app .newsdesk-row time,
+  .is-native-app .newsdesk-row.has-art time {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .is-native-app .newsdesk-row-end,
+  .is-native-app .newsdesk-row.has-art .newsdesk-row-end {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .is-native-app .newsdesk-row-copy,
+  .is-native-app .newsdesk-row.has-art .newsdesk-row-copy {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .is-native-app .newsdesk-row:not(.has-art) .newsdesk-row-copy {
+    grid-column: 1 / 3;
+  }
+
+  .is-native-app .newsdesk-row.has-art .newsdesk-row-picture {
+    grid-column: 2;
+    grid-row: 2;
+    width: 72px;
+    height: 72px;
+  }
+
+  .is-native-app .newsdesk-row-copy strong {
+    font-size: 15px;
+  }
+}
+
+@media (max-width: 480px) {
+  /* The tab says what the screen is; the strap line under the title repeats it. */
+  .is-native-app .newsdesk-head > div > p {
+    display: none;
+  }
+
+  .is-native-app .newsdesk-feed {
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+}
+
+/* Profile: the kicker and strap line above «Личный кабинет» are the site's
+   page furniture; the app reaches the page from «Ещё → Профиль». */
+.is-native-app .profile-command-center .concept-page-heading .hd-eyebrow,
+.is-native-app .profile-command-center .concept-page-heading p {
+  display: none;
+}
+
+.is-native-app [data-testid="profile-workspace-stats"] {
+  display: none;
+}
+
+/* Bond section switcher (Скринер / Карта доходности / Календарь): on a phone
+   it scrolls sideways instead of cutting off its last option. */
+@media (max-width: 480px) {
+  .is-native-app .bondsec-mode {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .is-native-app .bondsec-mode button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+}

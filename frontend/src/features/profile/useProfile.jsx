@@ -8,21 +8,21 @@ import { PortfolioView, PortfolioPreview } from "../portfolio/index.js";
 import { ProfileGlyph } from "./ProfileGlyph.jsx";
 import { profileMarketQuote } from "../../shared/marketModel.jsx";
 import { ProfileAccountCenter, ProfileFavoriteEditor, ProfileNoteEditor } from "./Editors.jsx";
+import { AppWatchlist } from "../../app/AppWatchlist.jsx";
+import { isNativeApp } from "../../lib/nativeApp.js";
+
+// The app has a tab of its own for the watchlist, so the profile does not
+// repeat it there; and a CSV download has nowhere to land inside the app.
+const nativeApp = isNativeApp();
 
 export function useProfile({ session: sessionModule, toasts: toastsModule, preferences: preferencesModule, navigation: navigationModule, market: marketModule, auth: authModule, favorites: favoritesModule }) {
   const { profile, token, user, saveProfile, loadProfile, profileUser, apiFetch, hasProAccess } = sessionModule;
   const { addToast } = toastsModule;
   const [workspaceTab,setWorkspaceTab]=useState("overview");
-  // The mobile app's «Избранное» tab opens this workspace on its watchlist.
-  useEffect(() => {
-    const open = (event) => setWorkspaceTab(event.detail);
-    window.addEventListener("uz-profile-tab", open);
-    return () => window.removeEventListener("uz-profile-tab", open);
-  }, []);
   const label=(ru,en,uz)=>language==="en"?en:language==="uz"?uz:ru;
   const { language, theme, setLanguage, setTheme } = preferencesModule;
   const { activeView, setActiveView, openCompanyPage } = navigationModule;
-  const { companies, marketRows, securitiesMap } = marketModule;
+  const { companies, marketRows, securitiesMap, marketTradeStats } = marketModule;
   const { handleLogout } = authModule;
   const { handleToggleFavorite } = favoritesModule;
   const [profileForm, setProfileForm] = useState({ full_name: "" });
@@ -197,7 +197,17 @@ export function useProfile({ session: sessionModule, toasts: toastsModule, prefe
   };
   useEffect(() => { if (profile?.user) setProfileForm({ full_name: profile.user.full_name || "" }); }, [profile]);
 
+  const favoriteEditor = <Suspense fallback={null}>
+    <ProfileFavoriteEditor item={profileFavoriteEditor} language={language} apiFetch={apiFetch} onClose={() => setProfileFavoriteEditor(null)} onRefresh={loadProfile} onRemove={async (item) => { await handleToggleFavorite(item.ticker, item.company_name); setProfileFavoriteEditor(null); }} />
+  </Suspense>;
+
   const view = <>
+  {activeView === "watchlist" && <>
+    <AppWatchlist language={language} favorites={profileFavorites} loading={!profile}
+      marketRows={marketRows} tradeStats={marketTradeStats} securitiesMap={securitiesMap} companies={companies}
+      onOpenCompany={openCompanyPage} onOpenMarket={() => setActiveView("market")} onAlerts={setProfileFavoriteEditor} />
+    {favoriteEditor}
+  </>}
   {activeView === "profile" && (
               <section className="profile-command-center pf" aria-labelledby="profile-page-title">
                   {!profileUser ? (
@@ -238,7 +248,7 @@ export function useProfile({ session: sessionModule, toasts: toastsModule, prefe
 
                       <div className="hd-stats" data-testid="profile-workspace-stats">{[[label('Избранное','Watchlist','Tanlanganlar'),profileFavorites.length],[label('Подписки','Subscriptions','Obunalar'),profileFavorites.filter(f=>f.news_alert_enabled||f.report_alert_enabled||f.price_alert_enabled).length],[label('Заметки','Notes','Qaydlar'),profileNotes.length],[label('Сохранённые скринеры','Saved screeners','Saqlangan skrinerlar'),profile?.preferences?.saved_screeners?.length||0]].map(([title,value])=><article key={title}><span>{title}</span><strong>{value}</strong></article>)}</div>
                       <nav className="iw-tabs" aria-label={label('Разделы кабинета','Workspace sections','Kabinet bo‘limlari')}>
-                        {[['overview',label('Обзор','Overview','Umumiy')],['watch',label('Избранное','Watchlist','Tanlanganlar')],['portfolio',label('Мой портфель','My portfolio','Mening portfelim')],['notes',label('Заметки','Notes','Qaydlar')],['settings',label('Настройки','Settings','Sozlamalar')]].map(([key,title])=><button key={key} type="button" aria-label={key==="settings"?label("Настройки кабинета","Workspace settings","Kabinet sozlamalari"):undefined} aria-pressed={workspaceTab===key} onClick={()=>setWorkspaceTab(key)}>{title}</button>)}
+                        {[['overview',label('Обзор','Overview','Umumiy')],...(nativeApp?[]:[['watch',label('Избранное','Watchlist','Tanlanganlar')]]),['portfolio',label('Мой портфель','My portfolio','Mening portfelim')],['notes',label('Заметки','Notes','Qaydlar')],['settings',label('Настройки','Settings','Sozlamalar')]].map(([key,title])=><button key={key} type="button" aria-label={key==="settings"?label("Настройки кабинета","Workspace settings","Kabinet sozlamalari"):undefined} aria-pressed={workspaceTab===key} onClick={()=>setWorkspaceTab(key)}>{title}</button>)}
                       </nav>
                       <div className={workspaceTab==='overview'?'profile-reference-grid':'profile-tab-content'}>
                       {workspaceTab==='overview'&&<section className="concept-card profile-quick-actions" data-testid="profile-quick-actions"><header><h2>{label('Быстрые действия','Quick actions','Tezkor amallar')}</h2></header><div className="concept-action-grid">{[
@@ -254,7 +264,7 @@ export function useProfile({ session: sessionModule, toasts: toastsModule, prefe
                        <InvestmentInterests key={profileUser.id} language={language} values={profile?.preferences?.investment_interests||[]} apiFetch={apiFetch} onRefresh={loadProfile} onExplore={()=>navigationModule.openNewsTab('corporate', {mode:'personal'})}/>
                        <AccountSecuritySummary language={language} security={profileSecurity} onOpen={()=>openProfileSettings('security')}/>
                       </div>}
-                      {['overview','watch'].includes(workspaceTab)&&<section id="profile-favorites" className="pf-band pf-band-ink pf-watch" aria-labelledby="profile-favorites-title">
+                      {!nativeApp&&['overview','watch'].includes(workspaceTab)&&<section id="profile-favorites" className="pf-band pf-band-ink pf-watch" aria-labelledby="profile-favorites-title">
                         <h2 id="profile-favorites-title">{t(language, "profile.command.watchlist")}</h2>
                         <div className="pf-watch-tools">
                           <input type="search" aria-label={watchLabel} placeholder={watchLabel} value={watchSearch} onChange={e => setWatchSearch(e.target.value)} />
@@ -393,8 +403,8 @@ export function useProfile({ session: sessionModule, toasts: toastsModule, prefe
                     )}
                   /></Suspense>
                 ) : null}
+                {favoriteEditor}
                 <Suspense fallback={null}>
-                  <ProfileFavoriteEditor item={profileFavoriteEditor} language={language} apiFetch={apiFetch} onClose={() => setProfileFavoriteEditor(null)} onRefresh={loadProfile} onRemove={async (item) => { await handleToggleFavorite(item.ticker, item.company_name); setProfileFavoriteEditor(null); }} />
                   {profileNoteEditor.open ? <ProfileNoteEditor note={profileNoteEditor.note} analyses={profileHistory} language={language} apiFetch={apiFetch} onClose={() => setProfileNoteEditor({ open: false, note: null })} onRefresh={loadProfile} /> : null}
                 </Suspense>
               </section>

@@ -5,8 +5,18 @@ import { useEffect, useRef, useState } from "react";
 
 const say = (language, ru, uz, en) => (language === "en" ? en : language === "uz" ? uz : ru);
 
-const MARKET_VIEWS = ["market", "heatmap", "company", "chart", "bond", "issuers", "bankfx", "companyCompare", "catalog"];
+// Which tab a screen belongs to: the one the reader came through. Tools and the
+// account open from «Ещё», so that tab stays lit while they are on screen.
+const MARKET_VIEWS = ["market", "company", "chart", "bond"];
 const NEWS_VIEWS = ["news", "newsArticle", "announcementArticle"];
+const MORE_VIEWS = ["heatmap", "issuers", "bankfx", "companyCompare", "catalog", "profile", "feedback"];
+
+export function appTabOf(view, moreOpen = false) {
+  if (moreOpen || MORE_VIEWS.includes(view)) return "more";
+  if (MARKET_VIEWS.includes(view)) return "market";
+  if (view === "watchlist") return "watch";
+  return NEWS_VIEWS.includes(view) ? "news" : null;
+}
 
 const icons = {
   market: <path d="M3 3v18h18M7 15l4-4 3 3 5-6" />,
@@ -24,10 +34,7 @@ function Icon({ name }) {
 }
 
 export function AppTabBar({ language, activeView, moreOpen, onMarket, onWatchlist, onNews, onMore }) {
-  const current = moreOpen ? "more"
-    : MARKET_VIEWS.includes(activeView) ? "market"
-      : activeView === "profile" ? "watch"
-        : NEWS_VIEWS.includes(activeView) ? "news" : null;
+  const current = appTabOf(activeView, moreOpen);
   const tabs = [
     ["market", say(language, "Рынок", "Bozor", "Market"), onMarket],
     ["watch", say(language, "Избранное", "Tanlanganlar", "Watchlist"), onWatchlist],
@@ -88,7 +95,7 @@ export function AppMoreSheet({ language, user, canAccessCatalog, theme, onToggle
           <span className="app-more-value">{theme === "dark" ? say(language, "Тёмная", "Qorong'i", "Dark") : say(language, "Светлая", "Yorug'", "Light")}</span>
         </button>
         <div className="app-more-row app-more-languages" role="group" aria-label={say(language, "Язык", "Til", "Language")}>
-          {[["ru", "Русский"], ["uz", "O'zbekcha"], ["en", "English"]].map(([code, name]) => (
+          {LANGUAGES.map(([code, name]) => (
             <button key={code} type="button" aria-pressed={language === code} onClick={() => onLanguage(code)}>{name}</button>
           ))}
         </div>
@@ -97,6 +104,26 @@ export function AppMoreSheet({ language, user, canAccessCatalog, theme, onToggle
         <button type="button" className="app-more-logout" onClick={onLogout}>{say(language, "Выйти", "Chiqish", "Sign out")}</button>
       ) : null}
     </div>
+  );
+}
+
+const LANGUAGES = [["ru", "Русский", "RU"], ["uz", "O'zbekcha", "UZ"], ["en", "English", "EN"]];
+
+/**
+ * The sign-in screen's language switch (DESIGN.md screen 9). The app hides the
+ * site header there, so the language has to be reachable before signing in.
+ * A native <select>: Android draws its own picker for it.
+ */
+export function AppLanguagePill({ language, onLanguage }) {
+  const current = LANGUAGES.find(([code]) => code === language) || LANGUAGES[0];
+  return (
+    <label className="app-language-pill">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z" /></svg>
+      <span aria-hidden="true">{current[2]}</span>
+      <select value={current[0]} onChange={event => onLanguage(event.target.value)} aria-label={say(language, "Язык", "Til", "Language")}>
+        {LANGUAGES.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+      </select>
+    </label>
   );
 }
 

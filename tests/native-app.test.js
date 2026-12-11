@@ -137,6 +137,12 @@ test('the app has no landing page: it opens on the board', () => {
   assert.equal(nativeView('main', false), 'main');
 });
 
+test('the watchlist is a tab of its own in the app and the profile on the website', () => {
+  assert.equal(nativeView('watchlist', true), 'watchlist');
+  assert.equal(nativeView('watchlist', false), 'profile');
+  assert.equal(nativeView('profile', true), 'profile');
+});
+
 // DECISIONS.md D-01 (uzstock-mobile): the guest button exists only when a test
 // build is given the test account; production builds are given nothing.
 test('guest sign-in exists only when a build is given both test credentials', () => {

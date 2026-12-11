@@ -15,9 +15,13 @@ function MarketChangeBadge({ value, percent, language }) {
       </span>
     );
   }
+  // The amount and the percent are one string («+309 · +7,71%»); the amount is
+  // wrapped so a narrow screen can keep the percent alone (native-app.css).
+  const text = formatMarketChange(value, percent, language);
+  const cut = text.lastIndexOf(" · ");
   return (
     <span className={`market-change-badge tone-${tone}`}>
-      {formatMarketChange(value, percent, language)}
+      {cut > 0 ? <><span className="market-change-abs">{text.slice(0, cut + 3)}</span>{text.slice(cut + 3)}</> : text}
     </span>
   );
 }

@@ -99,8 +99,13 @@ export function serverUrl(path, win = globalThis) {
   return serverTarget(path, win) || path;
 }
 
-/** The app has no landing page; it opens on the board. */
+/**
+ * The app has no landing page; it opens on the board. Its «Избранное» tab is a
+ * screen of its own, which the website does not have: there /watchlist is the
+ * profile, where the site keeps the watchlist.
+ */
 export function nativeView(view, native = isNativeApp()) {
+  if (view === 'watchlist') return native ? view : 'profile';
   return native && view === 'main' ? 'market' : view;
 }
 

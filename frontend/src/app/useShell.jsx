@@ -14,7 +14,7 @@ import { ToastStack } from "./toasts.jsx";
 import { AccountMenu } from "./AccountMenu.jsx";
 import { localizedPath } from "./routing.jsx";
 import { isNativeApp, syncSystemBars } from "../lib/nativeApp.js";
-import { AppMoreSheet, AppTabBar, OfflineNotice } from "./AppShell.jsx";
+import { AppLanguagePill, AppMoreSheet, AppTabBar, OfflineNotice } from "./AppShell.jsx";
 
 const nativeApp = isNativeApp();
 
@@ -478,7 +478,7 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
 
       {nativeApp && activeView !== "auth" && <AppTabBar language={language} activeView={activeView} moreOpen={moreOpen}
         onMarket={() => openTab("market")}
-        onWatchlist={() => { openTab("profile"); window.dispatchEvent(new CustomEvent("uz-profile-tab", { detail: "watch" })); }}
+        onWatchlist={() => openTab("watchlist")}
         onNews={() => openTab("news")}
         onMore={() => setMoreOpen(open => !open)} />}
       {nativeApp && moreOpen && <AppMoreSheet language={language} user={user} canAccessCatalog={canAccessCatalog}
@@ -486,6 +486,7 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
         onOpen={view => openTab(view)}
         onLogout={() => { setMoreOpen(false); handleLogout(); }}
         onClose={() => setMoreOpen(false)} />}
+      {nativeApp && activeView === "auth" && <AppLanguagePill language={language} onLanguage={setLanguage} />}
       {nativeApp && <OfflineNotice language={language} />}
 
       <ToastStack toasts={toasts} onDismiss={(id) => setToasts((current) => current.filter((item) => item.id !== id))} language={language} />

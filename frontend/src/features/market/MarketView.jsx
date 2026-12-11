@@ -24,6 +24,15 @@ import { useMarketExport } from "./useMarketExport.js";
 import { createMarketHeaders } from "./MarketHeaders.jsx";
 import { MarketHeader } from "./MarketHeader.jsx";
 import { MarketOverview } from "./MarketOverview.jsx";
+import { MarketMovers } from "./MarketMovers.jsx";
+import { isNativeApp } from "../../lib/nativeApp.js";
+
+// The mobile app opens on this board rather than on the main page, which is
+// where the site keeps its leaders strip; the app shows the strip here, above
+// the board (uzstock-mobile docs/DESIGN.md §4). Phone-only clutter goes too:
+// the map and sector views have their own entries under «Ещё», and a CSV
+// download has nowhere to land inside the app.
+const nativeApp = isNativeApp();
 import { MarketFilters } from "./MarketFilters.jsx";
 import { MarketTable } from "./MarketTable.jsx";
 import { SavedScreenerLink } from "./SavedScreenerLink.jsx";
@@ -396,7 +405,7 @@ function MarketView({
           dormantCount={dormantCount}
           inactiveOnly={inactiveOnly}
           setInactiveOnly={setInactiveOnly}
-          exportCsv={startExport}
+          exportCsv={nativeApp ? undefined : startExport}
           exporting={exporting || loading || !rows.length || (technicalEnabled && technicalNeeded && technical.status === 'loading')}
           exportError={exportError}
           colsBtnRef={colsBtnRef}
@@ -440,6 +449,16 @@ function MarketView({
   return <section className={`market-layout${viewMode === "heatmap" ? " is-heatmap" : ""}`}>
       <MarketHeader lang={lang} isAdmin={isAdmin} meta={meta} onRefresh={onRefresh} loading={loading} rows={rows} compact={viewMode !== "table"} showSearch={viewMode === "table"} query={query} onQueryChange={onQueryChange} />
 
+      {nativeApp && !otcActive && !performance && type !== "bond" && <MarketMovers
+        viewMode={viewMode}
+        periodMovers={cardStats}
+        lang={lang}
+        changePeriod={changePeriod}
+        onOpenCompany={onOpenCompany}
+        onAnalyze={onAnalyze}
+        smap={smap}
+      />}
+
       <article className="panel market-board">
         <div className="market-board-head">
           <div>
@@ -452,8 +471,8 @@ function MarketView({
             {!performance && !otcActive && (windowed || stats.boardDay) && <span className="market-session-date">
                 {windowed ? changePeriodLabel(changePeriod, lang, "label") : `${stats.boardDay.slice(6, 8)}.${stats.boardDay.slice(4, 6)}.${stats.boardDay.slice(0, 4)}`}
               </span>}
-            {viewMode !== "heatmap" && viewControl}
-            {viewMode === "table" && !otcActive && <span className="status-badge muted">{mt(lang, "showing")}: {visibleRows.length}/{prepared.length}</span>}
+            {viewMode !== "heatmap" && !nativeApp && viewControl}
+            {viewMode === "table" && !otcActive && !nativeApp && <span className="status-badge muted">{mt(lang, "showing")}: {visibleRows.length}/{prepared.length}</span>}
           </div>
         </div>
 

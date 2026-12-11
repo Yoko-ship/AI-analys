@@ -21,6 +21,12 @@ import { CompanyDividendsTab } from "./Financials.jsx";
 import { IssuerFinancials } from "./IssuerFinancials.jsx";
 import { CompanyShareholders } from './CompanyShareholders.jsx';
 import { readReport, reportRequest } from './reportLinks.js';
+import { isNativeApp } from '../../lib/nativeApp.js';
+
+// In the mobile app the company page opens under an app bar — back, the ticker
+// and the star — because starring is how a security reaches the «Избранное»
+// tab, and the site's own star sits far down the page in the watch rail.
+const nativeApp = isNativeApp();
 
 function CompanyPage({ ticker, securitiesMap, language, onBack, onOpenCompany, onOpenChart, marketRows, tradeStats, favoriteTickers, onToggleFavorite, signedIn, hasProAccess = false, isAdmin = false, apiFetch = fetch, onUpgrade }) {
   const lang = normalizeLanguage(language);
@@ -460,9 +466,20 @@ function CompanyPage({ ticker, securitiesMap, language, onBack, onOpenCompany, o
   return (
     <div className="company-page">
       <div className="company-page-header" ref={issuerRef}>
-        <button className="company-page-back" type="button" onClick={onBack}>
+        {nativeApp ? <div className="company-app-bar">
+          <button className="app-icon-button" type="button" onClick={onBack} aria-label={lang === "ru" ? "Назад" : lang === "uz" ? "Orqaga" : "Back"}>
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6" /></svg>
+          </button>
+          <strong className="company-app-bar-ticker">{ticker}</strong>
+          {onToggleFavorite && <button className={`app-icon-button company-app-fav${favoriteTickers?.has?.(ticker) ? " is-fav" : ""}`} type="button"
+            aria-pressed={Boolean(favoriteTickers?.has?.(ticker))}
+            aria-label={lang === "en" ? "Watchlist" : lang === "uz" ? "Tanlanganlar" : "Избранное"}
+            onClick={() => onToggleFavorite(ticker, baseName)}>
+            <svg viewBox="0 0 24 24" width="22" height="22" fill={favoriteTickers?.has?.(ticker) ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z" /></svg>
+          </button>}
+        </div> : <button className="company-page-back" type="button" onClick={onBack}>
           ← {lang === "ru" ? "Назад" : lang === "uz" ? "Orqaga" : "Back"}
-        </button>
+        </button>}
         <div className="company-page-hero">
           <CompanyLogo logo={sec.company_logo_url || sec.logo_url} name={baseName} ticker={ticker} />
           <div className="company-page-title">
