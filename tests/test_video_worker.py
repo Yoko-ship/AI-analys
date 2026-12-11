@@ -74,6 +74,60 @@ def test_render_encodes_full_duration_with_motion_and_audible_narration(tmp_path
     assert inspect_video(joined)['fps'] == 30
 
 
+def test_ducking_follows_the_voice_samples_with_fixed_attack_and_release():
+    # The ducking is computed from samples so the mix ends where the picture
+    # ends on every ffmpeg build: CI's 6.1 left the last half second silent
+    # with the sidechaincompress/amix/alimiter graph.
+    import numpy as np
+    from video_worker import render
+
+    rate = render.BED_RATE
+    t = np.arange(9 * rate) / rate
+    voice = (0.18 * np.sin(2 * np.pi * 220 * t) * ((t >= 1) & (t < 3))).astype(np.float32)
+    gain = render.duck_gain(np.stack([voice, voice], axis=1))
+    assert gain.shape == (len(t),) and gain.dtype == np.float32
+    at = lambda second: float(gain[int(second * rate)])
+    assert at(0.5) == pytest.approx(1, abs=1e-3), 'No ducking before the voice'
+    assert at(1.1) < .5 and at(2.5) < .5, 'The music ducks within a tenth of a second under speech'
+    assert at(4.5) > .95 and at(8.9) > .99, 'The music comes back within about a second and a half'
+    assert np.all((gain > 0) & (gain <= 1))
+
+
+def test_final_mix_is_computed_from_samples_and_only_muxed_by_ffmpeg(tmp_path, monkeypatch):
+    import numpy as np
+    from types import SimpleNamespace
+    from video_worker import render
+
+    rate = render.BED_RATE
+    seconds = 4.0
+    t = np.arange(int(seconds * rate)) / rate
+    voice = np.repeat((0.18 * np.sin(2 * np.pi * 220 * t) * ((t >= 1) & (t < 2))).astype('<f4'), 2)
+    music = np.repeat((0.1 * np.sin(2 * np.pi * 880 * t[:rate])).astype('<f4'), 2)
+    calls, written = [], {}
+
+    def fake(args, **kw):
+        calls.append(list(args))
+        if args[-1] == 'pipe:1':
+            return SimpleNamespace(stdout=music.tobytes() if 'loudnorm' in ' '.join(args) else voice.tobytes())
+        audio = next(a for a in args if str(a).endswith('.f32'))
+        written['mix'] = np.frombuffer(Path(audio).read_bytes(), '<f4').reshape(-1, 2)
+        return SimpleNamespace(stdout=b'')
+
+    from pathlib import Path
+    monkeypatch.setattr(render, 'command', fake)
+    monkeypatch.setattr(render, 'duration', lambda path: seconds)
+    soundtrack = tmp_path / 'music.wav'
+    soundtrack.write_bytes(b'x')
+    render.mix_soundtrack(tmp_path / 'narration.mp4', soundtrack, tmp_path / 'mixed.mp4')
+    assert not any('-filter_complex' in args or '-stream_loop' in args for args in calls)
+    mix = written['mix']
+    assert mix.shape == (int(seconds * rate), 2)
+    rms = lambda a, b: float(np.sqrt(np.mean(mix[int(a * rate):int(b * rate)] ** 2)))
+    assert rms(3.0, 3.4) > .02, 'Music plays after the voice, up to the final fade'
+    assert rms(seconds - .05, seconds) < rms(3.0, 3.4) * .3, 'and fades out at the very end'
+    assert np.max(np.abs(mix)) <= .95
+
+
 def test_music_bed_lays_samples_end_to_end_whatever_the_build_does_with_timestamp_gaps(tmp_path, monkeypatch):
     # A soundtrack whose timestamps jump (1 s of music, a 3 s jump, 1 s more)
     # decodes to 2 s on one ffmpeg build and to 5 s with 3 s of inserted

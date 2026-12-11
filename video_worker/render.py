@@ -162,28 +162,71 @@ def music_bed(music, seconds):
     return bed
 
 
+MIX_PEAK = .95
+
+
+def duck_gain(voice, *, threshold=.02, ratio=6, attack=.025, release=.5, block=240):
+    """Per-sample music gain under ``voice`` (stereo float32 at BED_RATE).
+
+    A sidechain compressor computed from samples: the voice's RMS level per
+    5 ms block, followed with a 25 ms attack and 500 ms release, above the
+    threshold reduces the music by the ratio. The same samples give the same
+    gain on every ffmpeg build.
+    """
+    import numpy as np
+    power = np.mean(np.asarray(voice, dtype=np.float64) ** 2, axis=1) if np.ndim(voice) == 2 else np.square(voice)
+    count = len(power)
+    blocks = max(1, math.ceil(count / block))
+    padded = np.zeros(blocks * block)
+    padded[:count] = power
+    levels = np.sqrt(padded.reshape(blocks, block).mean(axis=1))
+    step = block / BED_RATE
+    rise, fall = math.exp(-step / attack), math.exp(-step / release)
+    level, followed = 0.0, np.empty(blocks)
+    for index, value in enumerate(levels):
+        coefficient = rise if value > level else fall
+        level = coefficient * level + (1 - coefficient) * value
+        followed[index] = level
+    gain = np.where(followed > threshold, (threshold / np.maximum(followed, threshold)) ** (1 - 1 / ratio), 1.0)
+    return np.repeat(gain, block)[:count].astype(np.float32)
+
+
+def narration_audio(narration, total):
+    """The narration's audio as stereo float32 samples, padded or cut to ``total`` frames."""
+    import numpy as np
+    raw = command(['ffmpeg', '-v', 'error', '-i', str(narration), '-vn', '-af',
+                   f'aresample={BED_RATE},asetpts=N/SR/TB', '-ac', '2', '-ar', str(BED_RATE),
+                   '-f', 'f32le', 'pipe:1']).stdout
+    samples = np.frombuffer(raw, dtype='<f4')
+    samples = samples[:len(samples) - len(samples) % 2].reshape(-1, 2)[:total]
+    voice = np.zeros((total, 2), dtype=np.float32)
+    voice[:len(samples)] = samples
+    return voice
+
+
 def mix_soundtrack(narration, music, output):
     import tempfile
+    import numpy as np
     if not Path(music).is_file():
         raise FileNotFoundError('The configured soundtrack is missing')
     seconds = duration(narration)
     output = Path(output)
     # Mix after scene joins so music keeps playing through cuts and speech pauses.
-    # Every input is finite: the bed is built to the picture's exact length
-    # (music_bed), the voice is padded to it and the ducking detector without
-    # end, so neither sidechaincompress nor amix can end the mix before the bed.
+    # The mix is computed from samples: the bed (music_bed), the voice padded to
+    # the picture, and the ducking (duck_gain). ffmpeg only decodes and muxes.
+    # A sidechaincompress/amix/alimiter graph ended the audio early on some
+    # builds (CI's 6.1 left the last half second silent).
+    bed = music_bed(music, seconds)
+    voice = narration_audio(narration, len(bed))
+    mix = voice + bed * duck_gain(voice)[:, None]
+    peak = float(np.max(np.abs(mix))) if len(mix) else 0.0
+    if peak > MIX_PEAK:
+        mix *= MIX_PEAK / peak
     with tempfile.TemporaryDirectory(dir=output.parent) as folder:
-        bed = Path(folder) / 'bed.f32'
-        bed.write_bytes(music_bed(music, seconds).tobytes())
-        filters = (
-            f'[0:a]apad=whole_dur={seconds},asplit=2[voice][detector];'
-            '[detector]apad[sidechain];'
-            '[1:a][sidechain]sidechaincompress=threshold=0.02:ratio=6:attack=25:release=500[ducked];'
-            '[voice][ducked]amix=inputs=2:duration=longest:normalize=0,'
-            'alimiter=limit=0.95:level=false:latency=true[audio]'
-        )
+        audio = Path(folder) / 'mix.f32'
+        audio.write_bytes(mix.astype('<f4').tobytes())
         command(['ffmpeg', '-y', '-v', 'error', '-i', str(narration),
-                 '-f', 'f32le', '-ar', str(BED_RATE), '-ac', '2', '-i', str(bed),
-                 '-filter_complex_threads', '1', '-filter_complex', filters, '-map', '0:v:0', '-map', '[audio]',
+                 '-f', 'f32le', '-ar', str(BED_RATE), '-ac', '2', '-i', str(audio),
+                 '-map', '0:v:0', '-map', '1:a:0',
                  '-c:v', 'copy', '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', '192k',
                  '-t', str(seconds), '-movflags', '+faststart', str(output)])
