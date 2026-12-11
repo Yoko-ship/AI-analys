@@ -3,11 +3,11 @@ import { MonitorControls, IssuerTiles } from './IssuerMonitor.jsx';
 import { FilingScreener } from './FilingScreener.jsx';
 import { BankComparison, BankSectorBenchmarks } from './BankComparison.jsx';
 import { MetricValue } from './MetricValue.jsx';
-import { finLabel } from '../../../shared/financialLabels.jsx';
-import { visibleReportRatios, displayReportRatio, reportRatioUnit, reportRatioReason, reportRatioNote, reportRatioEstimate, reportRatioPrior } from '../../../lib/reportRatioDisplay.js';
-import OtherFilingValue from '../../../shared/OtherFilingValue.jsx';
+import { visibleReportRatios } from '../../../lib/reportRatioDisplay.js';
+import { ratioView, saveRatioView } from '../../../lib/reportRatioCards.js';
+import { RatioValue, RatioHelp, prepareRatio, ratioName, ratioMeaning, ratioExportValue } from './RatioValue.jsx';
+import { ReportRatioCards } from './ReportRatioCards.jsx';
 import { reportScopeLabel } from '../../../lib/reportingLabels.js';
-import { RatioInfo } from '../../../shared/RatioInfo.jsx';
 import { WorkspacePanel } from './WorkspacePanel.jsx';
 import React from "react";
 import { CATALOG_STANDARDS, filterRows, metricApplies, normalizeLayout, PANEL_FUNCTIONS } from "../../../lib/terminalWorkspace.js";
@@ -168,7 +168,7 @@ export const AnalyticsScreen = React.memo(function AnalyticsScreen({ticker,form,
       {error && <p role="alert" className="terminal-empty">{words(lang,'Не удалось загрузить показатели.','Ko‘rsatkichlar yuklanmadi.','Could not load metrics.')}</p>}
       <SummaryScreen ticker={ticker} form={form} scope={scope} lang={lang} snapshot={snap} fromYear={fromYear} bankData={data?.cbu} bankHistory={data?.cbu_history}/>
     </>:<>
-      <SectorMetrics key={ticker+form+scope} ticker={ticker} form={form} scope={scope} lang={lang}/>
+      <SectorMetrics key={ticker+form+scope} ticker={ticker} form={form} scope={scope} lang={lang} bank={data?{cbu:data.cbu,sector:data.sector}:null}/>
       <State data={data} error={error} lang={lang}>
       <RatioOverview snapshot={snap} form={form} scope={scope} lang={lang}
         metrics={metricsForRows([snap]).filter(([key])=>!["dy","npl"].includes(key)&&(key!=='de'||['industry','non_financial'].includes(snap.kind)))}
@@ -323,40 +323,40 @@ export function PanelWorkspace({companies,terminal,lang,user,apiFetch}) {
   </section>;
 }
 
-function SectorMetrics({ticker,form,scope,lang,summary}) {
+function SectorMetrics({ticker,form,scope,lang,summary,bank}) {
   const initial = new URLSearchParams(window.location.search);
   const [filingScope,setScope] = React.useState(initial.get('filingScope')==='consolidated'?'consolidated':scope);
   const [period,setPeriod] = React.useState(/^\d{4}(Q[1-4])?$/.test(initial.get('filing')||'')?initial.get('filing'):'');
+  const [view,setView] = React.useState(()=>ratioView());
+  const chooseView=next=>{setView(next);saveRatioView(next);};
   const {data,error}=useScreenData(`/api/v1/issuers/${encodeURIComponent(ticker)}/ai-report?standard=${form==='MSFO'?'ifrs':'nsbu'}&scope=${filingScope}&lang=${lang}${period?'&period='+period:''}`,{ticker,form,func:summary?'SUM':'RAT'});
-  const table=groups=><div className="terminal-table-wrap"><table className="terminal-table"><thead><tr><th scope="col">{words(lang,'Показатель','Ko‘rsatkich','Metric')}</th><th scope="col">{data?.period||'—'}</th></tr></thead>{groups.map(group=><tbody key={group.id} className={group.label?'terminal-ratio-section':undefined} aria-label={group.label?words(lang,...group.label):undefined}>{group.rows.map(r=>{const est=reportRatioEstimate(r,lang);return est?{...r,est,prior:reportRatioPrior(r,lang)}:{...displayReportRatio(r,lang),est:null};}).map((r,i)=><tr key={r.metric_code||i}>
-    <th scope="row" data-export-value={r[`name_${lang}`]||r.name_ru||finLabel(r.metric_code,lang)}>{group.label&&i===0&&<div className="terminal-ratio-section-head" aria-hidden="true">{words(lang,...group.label)}{group.hint&&<span>{words(lang,...group.hint)}</span>}</div>}<span className="terminal-ratio-label"><span>{r[`name_${lang}`]||r.name_ru||finLabel(r.metric_code,lang)}</span><RatioInfo metric={r.metric_code} label={r[`name_${lang}`]||r.name_ru||finLabel(r.metric_code,lang)} lang={lang} meaning={r[`meaning_${lang}`]||r.meaning_ru} formula={[r.formula, ...((r.method_id||'').startsWith('report-investor') ? (r.components||[]).filter(c=>c.value!=null).map(c=>[c.source_code||c.source_line_id||c.metric_id,c.value].filter(Boolean).join(' = ')) : [])].filter(Boolean).join('\n')}/></span>
-      {(r[`meaning_${lang}`]||r.meaning_ru)&&<div className="terminal-ratio-meaning">{r[`meaning_${lang}`]||r.meaning_ru}</div>}</th>
-    <td data-export-value={r.est ? r.est.exportValue : ['eps_basic','eps_closing_estimate','book_value_per_share','price_to_book','ebit','fx_and_other_finance_cost'].includes(r.metric_code) ? r.datedExport ?? r.raw_result ?? (r.value==null?reportRatioReason(r,lang):String(r.value)) : undefined} className={(r.value??r.raw_result)==null?'is-missing':undefined}>{r.est ? <>
-      <span className="terminal-ratio-estimate" title={reportRatioReason(r,lang)}><span className="terminal-ratio-estimate-value">≈ {fmt(r.est.value,lang)}{reportRatioUnit(r.unit,lang)}</span> <span className="terminal-ratio-estimate-label">{r.est.label}</span></span>
-      {r.est.note && <div className="muted">{r.est.note}</div>}
-      {r.prior && <div className="muted">{r.prior}</div>}
-    </> : <>{fmt(r.value??r.raw_result,lang)}{(r.value??r.raw_result)!=null ? reportRatioUnit(r.unit,lang) : <div className="muted" title={reportRatioReason(r,lang)}>{reportRatioReason(r,lang)}</div>}</>}
-      {reportRatioNote(r,lang) && <div className="muted">{reportRatioNote(r,lang)}</div>}
-      {r.asOfLabel && <div className="muted">{r.asOfLabel}</div>}
-      {r.other_filing && <div className="terminal-ratio-other-filing"><OtherFilingValue filing={r.other_filing} lang={lang}/></div>}
-      {r.market_as_of&&<div className="muted">{words(lang,'Котировка','Kotirovka','Quote')}: {r.market_as_of}</div>}
-      {safeHref(r.share_disclosure_url)&&<div><a href={safeHref(r.share_disclosure_url)} target="_blank" rel="noreferrer">
-        {words(lang,'Раскрытие об акциях','Aksiyalar haqidagi ma’lumot','Share disclosure')}
-      </a></div>}</td>
+  const table=groups=><div className="terminal-table-wrap"><table className="terminal-table"><thead><tr><th scope="col">{words(lang,'Показатель','Ko‘rsatkich','Metric')}</th><th scope="col">{data?.period||'—'}</th></tr></thead>{groups.map(group=><tbody key={group.id} className={group.label?'terminal-ratio-section':undefined} aria-label={group.label?words(lang,...group.label):undefined}>{group.rows.map(r=>prepareRatio(r,lang)).map((r,i)=><tr key={r.metric_code||i}>
+    <th scope="row" data-export-value={ratioName(r,lang)}>{group.label&&i===0&&<div className="terminal-ratio-section-head" aria-hidden="true">{words(lang,...group.label)}{group.hint&&<span>{words(lang,...group.hint)}</span>}</div>}<span className="terminal-ratio-label"><span>{ratioName(r,lang)}</span><RatioHelp r={r} lang={lang}/></span>
+      {ratioMeaning(r,lang)&&<div className="terminal-ratio-meaning">{ratioMeaning(r,lang)}</div>}</th>
+    <td data-export-value={ratioExportValue(r,lang)} className={(r.value??r.raw_result)==null?'is-missing':undefined}><RatioValue r={r} lang={lang}/></td>
   </tr>)}</tbody>)}</table></div>;
-  return <section data-terminal-ticker={ticker} data-terminal-function={summary?'SUM':'RAT'} data-terminal-standard={form} data-terminal-scope={filingScope} className={`terminal-sector-metrics${summary?'':' terminal-report-ratios'}`}><State data={data} error={error} lang={lang}>
+  const rows=visibleReportRatios(data?.ratios,{showPriceToBook:true});
+  return <section data-terminal-ticker={ticker} data-terminal-function={summary?'SUM':'RAT'} data-terminal-standard={form} data-terminal-scope={filingScope} data-ratio-view={summary?undefined:view} className={`terminal-sector-metrics${summary?'':' terminal-report-ratios'}`}><State data={data} error={error} lang={lang}>
     <header className="terminal-report-ratios-head">
       {!summary&&<h3>{words(lang,'Коэффициенты отчёта','Hisobot koeffitsiyentlari','Filing ratios')}</h3>}
       <p className="terminal-context">{words(lang,'Последний разобранный отчёт','Oxirgi tahlil qilingan hisobot','Latest analysed filing')}: {data?.period||'—'} · {reportScopeLabel(data?.scope||filingScope,lang)}</p>
-      {!summary&&form==='NSBU'&&<div className="terminal-controls"><select aria-label={words(lang,'Периметр отчёта','Hisobot qamrovi','Filing scope')} value={filingScope} onChange={e=>{setScope(e.target.value);setPeriod('');}}>
+      {!summary&&<div className="terminal-controls">
+        <div className="report-ratio-view" role="group" aria-label={words(lang,'Вид','Ko‘rinish','View')}>
+          {[['cards',words(lang,'Понятный вид','Tushunarli ko‘rinish','Plain view')],['table',words(lang,'Таблица','Jadval','Table')]].map(([code,name])=>
+            <button key={code} type="button" aria-pressed={view===code} onClick={()=>chooseView(code)}>{name}</button>)}
+        </div>
+        {form==='NSBU'&&<><select aria-label={words(lang,'Периметр отчёта','Hisobot qamrovi','Filing scope')} value={filingScope} onChange={e=>{setScope(e.target.value);setPeriod('');}}>
         {['separate','consolidated'].map(s=><option key={s} value={s}>{reportScopeLabel(s,lang)}</option>)}
       </select><select aria-label={words(lang,'Период отчёта','Hisobot davri','Filing period')} value={period} onChange={e=>setPeriod(e.target.value)}>
         <option value="">{words(lang,'Последний отчёт','Oxirgi hisobot','Latest filing')}</option>
         {[...new Set([...(data?.available_periods||[]),...(period?[period]:[])])].map(p=><option key={p}>{p}</option>)}
-      </select></div>}
+      </select></>}
+      </div>}
     </header>
     {summary?<><p>{data?.headline}</p><p>{data?.verdict_line}</p>{data?.risks?.length>0&&<ul>{data.risks.map((r,i)=><li key={i}>{r.text||r.message||r.code}</li>)}</ul>}</>:<>
-      {table(reportRatioSections(visibleReportRatios(data?.ratios,{showPriceToBook:true}),data?.issuer?.organization_type))}
+      {view==='cards'
+        ?<ReportRatioCards rows={rows} kind={data?.issuer?.organization_type} bank={bank} lang={lang}/>
+        :table(reportRatioSections(rows,data?.issuer?.organization_type))}
       {data?.additional_ratios?.length>0&&<details className="verified-block"><summary>{words(lang,'Дополнительные показатели','Qo‘shimcha ko‘rsatkichlar','Additional indicators')}</summary>{table([{id:'additional',rows:data.additional_ratios}])}</details>}
     </>}
     {data?.status&& !['available','stale'].includes(data.status)&&<p className="terminal-warning">{data.availability?.reason_text||words(lang,'Отчёт не прошёл проверку данных. Показатели недоступны.','Hisobot tekshiruvdan o‘tmadi.','The filing did not pass data checks. Metrics unavailable.')}</p>}

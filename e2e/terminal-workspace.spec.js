@@ -5,7 +5,11 @@ import {expectFullWidth} from './helpers/full-width.js';
 import {readDownload} from './helpers/download.js';
 
 async function fixture(page, companies = [{ticker:"AGBA",company_name:"Агробанк",sector:"finance",total_count:6}, {ticker:"QZSM",company_name:"Кызылкумцемент",sector:"manufacturing",total_count:5}], user = {id:1,is_admin:true,email:"admin@example.test"}, start = "/catalog?f=CF") {
-  await page.addInitScript(() => localStorage.setItem('uz_stock_analyzer_token', 'admin-token'));
+  await page.addInitScript(() => {
+    localStorage.setItem('uz_stock_analyzer_token', 'admin-token');
+    // These checks cover the dense table; e2e/report-ratio-cards.spec.js covers the default card view.
+    localStorage.setItem('uz_stock_analyzer_ratio_view', 'table');
+  });
   let preferences = {};
   const rows = companies.map((c,i)=>({...c,name:c.company_name,kind:i?"industry":"bank",standard:"NSBU",scope:"separate",period:"2025",roe:i?8:20,pb:1,pe:8,de:i?2:null,cg5:10,dy:12,issues:[]}));
   await page.route("**/api/**", route => {

@@ -95,9 +95,9 @@
   text-decoration:underline;
   text-underline-offset:3px;
 }
-/* Sections blend into the panel: a small muted heading above the first row
-   of each group, hairline rows, plain explanations under each label.
-   One table, one header and one CSV; no cards, bars or tinted rows. */
+/* Table view: sections blend into the panel, with a small muted heading
+   above the first row of each group, hairline rows and plain explanations
+   under each label. One table, one header and one CSV. */
 .catalog-terminal-ui .terminal-report-ratios .terminal-table .terminal-ratio-section :is(th,td) { vertical-align:baseline; }
 .catalog-terminal-ui .terminal-report-ratios .terminal-ratio-section > tr:first-child > th { position:relative; padding-top:30px; }
 .catalog-terminal-ui .terminal-report-ratios .terminal-ratio-section + .terminal-ratio-section > tr:first-child > th { padding-top:38px; }
@@ -147,3 +147,123 @@
     overflow:hidden;
   }
 }
+
+/* View switch: plain-language cards (default) or the dense table. */
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-view {
+  display:inline-flex;
+  gap:2px;
+  padding:3px;
+  border:1px solid var(--border);
+  border-radius:10px;
+  background:var(--surface-2);
+}
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-view button {
+  min-height:32px;
+  padding:0 14px;
+  border:0;
+  border-radius:7px;
+  background:transparent;
+  color:var(--text-secondary);
+  font:500 12px/1 Inter,system-ui,sans-serif;
+  white-space:nowrap;
+  cursor:pointer;
+}
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-view button[aria-pressed="true"] {
+  background:color-mix(in srgb,var(--accent) 18%,transparent);
+  color:var(--text);
+  font-weight:600;
+}
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-view button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.catalog-terminal-ui .terminal-report-ratios .terminal-report-ratios-head .terminal-controls { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:8px; }
+
+/* Card view. Each card shows the same value, estimate marker and reason as
+   the table. A chip and bar appear only for CBU figures published for both
+   the bank and the sector on the same date. */
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-group { margin:0 0 20px; }
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-group > header {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  gap:4px 10px;
+  margin:16px 0 10px;
+}
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-group h4 {
+  margin:0;
+  color:var(--text-secondary);
+  font:700 11px/16px Inter,system-ui,sans-serif;
+  letter-spacing:.1em;
+  text-transform:uppercase;
+}
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-group > header span { color:var(--text-secondary); font-size:12px; }
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-grid {
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));
+  gap:12px;
+}
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-card {
+  display:flex;
+  min-width:0;
+  flex-direction:column;
+  gap:8px;
+  padding:14px 16px 15px;
+  border:1px solid color-mix(in srgb,var(--border) 70%,transparent);
+  border-radius:14px;
+  background:var(--panel);
+}
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-card.is-missing { border-style:dashed; background:var(--surface-2); }
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-card.is-alert { border-color:color-mix(in srgb,var(--danger) 40%,transparent); }
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-card-top { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; }
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-card-name {
+  display:inline-flex;
+  min-width:0;
+  align-items:center;
+  gap:6px;
+  color:var(--text);
+  font-size:13px;
+  font-weight:600;
+  line-height:1.3;
+}
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-card .term-info-btn { flex:none; width:28px; height:28px; min-height:28px; margin:-6px 0; padding:0; }
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-chip {
+  flex:none;
+  padding:3px 8px;
+  border-radius:999px;
+  font-size:11px;
+  font-weight:600;
+  white-space:nowrap;
+}
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-chip.is-good { background:color-mix(in srgb,var(--success) 14%,transparent); color:var(--success); }
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-chip.is-warn { background:color-mix(in srgb,var(--warning) 16%,transparent); color:var(--warning); }
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-chip.is-bad { background:color-mix(in srgb,var(--danger) 14%,transparent); color:var(--danger); }
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-chip.is-neutral { background:var(--surface-2); color:var(--text-secondary); }
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-card-value {
+  color:var(--text);
+  font-size:26px;
+  font-weight:600;
+  font-variant-numeric:tabular-nums;
+  line-height:1.15;
+  overflow-wrap:anywhere;
+}
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-card.is-missing .report-ratio-card-value { color:var(--text-secondary); font-size:22px; }
+/* An estimate stays grey, as in the table, so it never reads as confirmed. */
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-card-value .terminal-ratio-estimate { color:var(--text-secondary); }
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-card-value .terminal-ratio-estimate-label { font-size:12px; font-weight:500; }
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-card-value :is(.muted,.terminal-ratio-other-filing,div:has(a)) {
+  margin-top:4px;
+  color:var(--text-secondary);
+  font-size:12px;
+  font-weight:400;
+  line-height:1.4;
+}
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-card-value :is(.terminal-ratio-other-filing,div:has(a)) small { display:inline; color:inherit; font-size:inherit; }
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-card-value a { color:inherit; }
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-bar { position:relative; height:5px; margin-top:4px; border-radius:3px; background:var(--surface-2); }
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-bar i { position:absolute; inset:0 auto 0 0; border-radius:3px; background:var(--accent); }
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-bar i.is-good { background:var(--success); }
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-bar i.is-warn { background:var(--warning); }
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-bar i.is-bad { background:var(--danger); }
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-bar u { position:absolute; top:-4px; width:2px; height:13px; background:var(--text-secondary); }
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-ref { margin:0; color:var(--text-secondary); font-size:12px; line-height:1.4; }
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-ref a { color:inherit; text-underline-offset:3px; }
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-card-meaning { margin:0; color:var(--text-secondary); font-size:12.5px; line-height:1.5; }
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-footer { margin:4px 0 0; color:var(--text-secondary); font-size:12px; }

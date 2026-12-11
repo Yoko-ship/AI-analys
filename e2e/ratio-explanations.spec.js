@@ -9,6 +9,8 @@ async function setup(page,lang='en') {
   await page.addInitScript(lang=>{
     localStorage.setItem('uz_stock_analyzer_language',lang);
     localStorage.setItem('uz_stock_analyzer_token','ratio-help-test');
+    // Row checks below use the dense table; the default card view is covered in report-ratio-cards.spec.js.
+    localStorage.setItem('uz_stock_analyzer_ratio_view','table');
     sessionStorage.setItem('uz_sponsor_seen','1');
   },lang);
   await page.route('**/api/**',route=>{

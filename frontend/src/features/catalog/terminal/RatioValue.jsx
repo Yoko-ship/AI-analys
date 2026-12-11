@@ -1,0 +1,52 @@
+import React from 'react';
+import { displayReportRatio, reportRatioUnit, reportRatioReason, reportRatioNote, reportRatioEstimate, reportRatioPrior } from '../../../lib/reportRatioDisplay.js';
+import { finLabel } from '../../../shared/financialLabels.jsx';
+import OtherFilingValue from '../../../shared/OtherFilingValue.jsx';
+import { RatioInfo } from '../../../shared/RatioInfo.jsx';
+import { safeHref } from '../../../lib/safeHref.js';
+import { words } from '../../../shared/TerminalTables.jsx';
+
+// One filing-ratio value with its estimate marker, notes and reason. The table
+// and the card view both render it, so they always say the same thing.
+export const ratioNumber = (n, lang) => n == null ? '—' : Number(n).toLocaleString(lang === 'en' ? 'en-US' : 'ru-RU', {maximumFractionDigits: 2});
+export const ratioName = (r, lang) => r[`name_${lang}`] || r.name_ru || finLabel(r.metric_code, lang);
+export const ratioMeaning = (r, lang) => r[`meaning_${lang}`] || r.meaning_ru;
+const EXPORTED = ['eps_basic', 'eps_closing_estimate', 'book_value_per_share', 'price_to_book', 'ebit', 'fx_and_other_finance_cost'];
+
+export function prepareRatio(r, lang) {
+  const est = reportRatioEstimate(r, lang);
+  return est ? {...r, est, prior: reportRatioPrior(r, lang)} : {...displayReportRatio(r, lang), est: null};
+}
+
+export const ratioMissing = r => !r.est && (r.value ?? r.raw_result) == null;
+
+export function ratioExportValue(r, lang) {
+  if (r.est) return r.est.exportValue;
+  if (!EXPORTED.includes(r.metric_code)) return undefined;
+  return r.datedExport ?? r.raw_result ?? (r.value == null ? reportRatioReason(r, lang) : String(r.value));
+}
+
+export function RatioHelp({r, lang}) {
+  const formula = [r.formula, ...((r.method_id || '').startsWith('report-investor')
+    ? (r.components || []).filter(c => c.value != null).map(c => [c.source_code || c.source_line_id || c.metric_id, c.value].filter(Boolean).join(' = '))
+    : [])].filter(Boolean).join('\n');
+  return <RatioInfo metric={r.metric_code} label={ratioName(r, lang)} lang={lang} meaning={ratioMeaning(r, lang)} formula={formula}/>;
+}
+
+export function RatioValue({r, lang}) {
+  const shown = r.value ?? r.raw_result;
+  return <>
+    {r.est ? <>
+      <span className="terminal-ratio-estimate" title={reportRatioReason(r, lang)}><span className="terminal-ratio-estimate-value">≈ {ratioNumber(r.est.value, lang)}{reportRatioUnit(r.unit, lang)}</span> <span className="terminal-ratio-estimate-label">{r.est.label}</span></span>
+      {r.est.note && <div className="muted">{r.est.note}</div>}
+      {r.prior && <div className="muted">{r.prior}</div>}
+    </> : <>{ratioNumber(shown, lang)}{shown != null ? reportRatioUnit(r.unit, lang) : <div className="muted" title={reportRatioReason(r, lang)}>{reportRatioReason(r, lang)}</div>}</>}
+    {reportRatioNote(r, lang) && <div className="muted">{reportRatioNote(r, lang)}</div>}
+    {r.asOfLabel && <div className="muted">{r.asOfLabel}</div>}
+    {r.other_filing && <div className="terminal-ratio-other-filing"><OtherFilingValue filing={r.other_filing} lang={lang}/></div>}
+    {r.market_as_of && <div className="muted">{words(lang, 'Котировка', 'Kotirovka', 'Quote')}: {r.market_as_of}</div>}
+    {safeHref(r.share_disclosure_url) && <div><a href={safeHref(r.share_disclosure_url)} target="_blank" rel="noreferrer">
+      {words(lang, 'Раскрытие об акциях', 'Aksiyalar haqidagi ma’lumot', 'Share disclosure')}
+    </a></div>}
+  </>;
+}
