@@ -284,6 +284,20 @@ def balance_gate(values, rounding_unit=1):
             "tolerance": financial_analysis_sector_numbers.number(tolerance), "formula": "assets = equity + liabilities"}
 
 
+# Largest closing equity-components gap read as a component typo, as a share
+# of the larger of |equity| and assets (TGMQ 2026Q3: 100 on 159,7 m of assets).
+CLOSING_COMPONENTS_TOLERANCE = Decimal("0.001")
+
+
+def closing_gap_is_immaterial(values, gap):
+    """The balance confirms line 480 and its components miss it by a trifle."""
+    if balance_gate(values)["status"] != "passed":
+        return False
+    equity = financial_analysis_sector_numbers.decimal(values.get("total_equity"))
+    assets = financial_analysis_sector_numbers.decimal(values.get("total_assets"))
+    return abs(gap) <= CLOSING_COMPONENTS_TOLERANCE * max(abs(equity), assets)
+
+
 def capital_analysis(values, opening):
     result = {"method_id": "nsbu-capital-structure-1.0",
               "equity_open": financial_analysis_sector_numbers.number(opening.get("total_equity")), "equity_end": financial_analysis_sector_numbers.number(values.get("total_equity")),
@@ -306,6 +320,14 @@ def capital_analysis(values, opening):
     if end_gap is not None:
         result["end_components_difference"] = financial_analysis_sector_numbers.number(end_gap)
         if abs(end_gap) > 1:
+            # A small gap under a total the balance confirms (480 = 400 − 770)
+            # is a typo in a component, not in the equity: TGMQ 2026Q3, report
+            # 19198, components −27 053 501 against 480 = 400 − 770 = −27 053 601.
+            # The movement is then not reconciled by component.
+            if closing_gap_is_immaterial(values, end_gap):
+                result["closing_components_difference"] = financial_analysis_sector_numbers.number(end_gap)
+                result["reconciliation_status"] = "not_available"
+                return result
             result["reconciliation_status"] = "failed"
             return result
     # An opening total the balance confirms (400 − 770), whose components

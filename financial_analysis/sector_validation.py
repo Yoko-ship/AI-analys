@@ -104,6 +104,18 @@ def validate_filing(snapshot, issuer, lang, today, workbook=None, period_label=N
             data_quality.append({"code": "PERCENTAGE_RECONCILIATION_FAILED", "severity": "blocking", "message": item["metric"]})
     if capital["reconciliation_status"] == "failed":
         data_quality.append({"code": "CAPITAL_COMPONENTS_MISMATCH", "severity": "blocking", "message": financial_analysis_sector_language.tr(lang, "Изменение капитала не сходится с его компонентами.", "Kapital o‘zgarishi uning tarkibiga mos emas.", "Equity movement does not reconcile to its components.")})
+    elif capital.get("closing_components_difference") is not None:
+        difference = capital["closing_components_difference"]
+        gap = abs(financial_analysis_sector_numbers.decimal(difference))
+        shown = f"{gap:,.1f}".replace(",", " ").removesuffix(".0")
+        if lang != "en":
+            shown = shown.replace(".", ",")
+        data_quality.append({"code": "CAPITAL_CLOSING_COMPONENTS_CONFLICT", "severity": "warning",
+                             "difference": difference,
+                             "message": financial_analysis_sector_language.tr(
+                                 lang, f"Составляющие капитала на конец периода расходятся с итогом стр.480 на {shown} тыс. сум; итог подтверждает баланс (стр.400 − стр.770), поэтому использован он. Изменение капитала по составляющим не сверяется.",
+                                 f"Davr oxiridagi kapital tarkibiy qismlari 480-satr yakunidan {shown} ming so‘mga farq qiladi; yakunni balans (400-satr − 770-satr) tasdiqlaydi, shuning uchun u olindi. Kapital o‘zgarishi tarkibiy qismlar bo‘yicha solishtirilmaydi.",
+                                 f"The closing equity components differ from line 480 by {shown} thousand UZS; the balance (line 400 − line 770) confirms the total, so it is used. The equity movement is not reconciled by component.")})
     elif capital.get("opening_components_difference") is not None:
         data_quality.append({"code": "CAPITAL_OPENING_COMPONENTS_CONFLICT", "severity": "warning",
                              "difference": capital["opening_components_difference"],

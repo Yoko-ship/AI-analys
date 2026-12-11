@@ -748,12 +748,20 @@ def test_confirmed_book_value_is_priced_at_the_last_trade_before_the_report(repo
     assert market['last_verified']['period_end'] == '2026-06-30'
 
 
-@pytest.mark.parametrize('case', ['one_share', 'one_share_no_turnover', 'real_volume', 'unknown_day', 'fresh_quote'])
+NEGLIGIBLE_DAYS = ('one_share', 'one_share_no_turnover', 'three_shares', 'sane_one_share', 'small_turnover')
+
+
+@pytest.mark.parametrize('case', ['one_share', 'one_share_no_turnover', 'three_shares', 'sane_one_share',
+                                  'small_turnover', 'real_volume', 'ocbk_ten_shares', 'tkdm_seventy_shares',
+                                  'otngk_fifty_nine_shares', 'unknown_day', 'fresh_quote'])
 def test_a_negligible_trade_before_the_report_values_nothing(report, monkeypatch, case):
     # UZAS 2026Q3: the only trade on 11.09.2026 was 1 share × 178 000 UZS
     # (uzse.uz trade results, STK G1). Priced at it, P/BV came out ≈ 42,9 and
     # the annual-pace P/E ≈ 1 204. A trade that small says nothing about the
     # company, so it does not value the shares even as an estimate.
+    # A handful of shares never counts (UZAS 3 for 538 000, SANE 1 for 21 043),
+    # but the real small deals of OCBK (10 shares, 470 000 UZS on 03.06.2026),
+    # TKDM (70, 205 100) and OTNGK (59, 354 000) do, as dated estimates.
     from catalogue import market_store
     from financial_columns import share_disclosures
     exchange_listings(monkeypatch)
@@ -769,7 +777,11 @@ def test_a_negligible_trade_before_the_report_values_nothing(report, monkeypatch
                  preferred_liquidation={'outstanding_shares': '20000', 'uzs_per_share': '3280'})
     monkeypatch.setattr(share_disclosures, 'read', lambda *a, **kw: dict(basis))
     days = {'one_share': {'quantity': 1, 'turnover': 178000}, 'one_share_no_turnover': {'quantity': 1, 'turnover': None},
-            'real_volume': {'quantity': 40, 'turnover': 7120000}, 'unknown_day': None,
+            'three_shares': {'quantity': 3, 'turnover': 538000}, 'sane_one_share': {'quantity': 1, 'turnover': 21043},
+            'small_turnover': {'quantity': 500, 'turnover': 90000},
+            'real_volume': {'quantity': 40, 'turnover': 7120000}, 'ocbk_ten_shares': {'quantity': 10, 'turnover': 470000},
+            'tkdm_seventy_shares': {'quantity': 70, 'turnover': 205100},
+            'otngk_fifty_nine_shares': {'quantity': 59, 'turnover': 354000}, 'unknown_day': None,
             'fresh_quote': {'quantity': 1, 'turnover': 178000}}
     asked = []
     monkeypatch.setattr(market_store, 'trade_day', lambda isin, day: asked.append((isin, day)) or days[case],
@@ -787,7 +799,7 @@ def test_a_negligible_trade_before_the_report_values_nothing(report, monkeypatch
         assert asked == []
         return
     assert market['value'] is None and pace['value'] is None
-    if case in ('one_share', 'one_share_no_turnover'):
+    if case in NEGLIGIBLE_DAYS:
         assert asked == [('UZ7045570007', '2026-09-11')]
         assert 'estimate' not in market and 'estimate' not in pace
         assert market['prior_trade_skipped']['reason'] == 'NEGLIGIBLE_TRADE'
@@ -796,6 +808,56 @@ def test_a_negligible_trade_before_the_report_values_nothing(report, monkeypatch
     assert 'prior_trade_skipped' not in market
     assert market['estimate']['value'] == pytest.approx(178000 / bvps)
     assert '11.09.2026' in market['estimate']['note_ru'] and '11.09.2026' in pace['estimate']['note_ru']
+
+
+@pytest.mark.parametrize('case', ['blank_440', 'components_miss_480', 'blocked_component', 'filed_440'])
+def test_becm_blank_own_shares_line_counts_as_zero_only_when_the_form_adds_up(report, monkeypatch, case):
+    # BECM 2026Q2 (openinfo audit xlsx of 31.07.2026, TDSheet rows 87–94): line
+    # 440 is blank, as are 420, 460 and 470, and 410 684 828 + 430 164 726 013,7
+    # + 450 394 771 629,7 = 480 560 182 471,4 exactly. The blank was read as an
+    # unknown holding of own shares, which withheld every per-share estimate.
+    end = '2026-06-30'
+    report.update(period='2026Q2', financial_as_of=end, scope='separate', standard='nsbu')
+    report['issuer'].update(id='382', ticker='BECM', organization_type='non_financial')
+    report['verified_facts'] = [
+        dict(metric_code=key, value=value, period='2026Q2', unit_normalized='thousand UZS', verification_status='verified')
+        for key, value in [('total_assets', 687756133.2), ('total_equity', 560182471.4), ('net_income', -14732265.8)]]
+    report['instrument'] = dict(instrument_type='ordinary_share', isin='UZ7028450003', ticker='BECM',
+                                last_price=14500, market_as_of='2026-12-10', freshness={'status': 'fresh'})
+    exchange_registry(monkeypatch)
+    exchange_listings(monkeypatch,
+                      BECM=dict(ticker='BECM', isin='UZ7028450003', shares_outstanding=6718200, nominal=100,
+                                updated_at='2026-12-10 08:00:00'),
+                      BECMP=dict(ticker='BECMP', isin='UZ702845K011', shares_outstanding=130080, nominal=100,
+                                 updated_at='2026-12-10 08:00:00'))
+    retained = 394771629.7 + (500 if case == 'components_miss_480' else 0)
+    rows = source_rows(report, share_capital=684828, share_premium=0, reserve_capital=164726013.7,
+                       treasury_shares=50000 if case == 'filed_440' else 0, retained_earnings=retained,
+                       target_receipts=0, future_expense_reserves=0)
+    blank = {'share_premium', 'target_receipts', 'future_expense_reserves'} | ({'treasury_shares'} if case != 'filed_440' else set())
+    for row in rows:
+        if row['metric_id'] in blank:
+            row.update(value=None, quality='missing')
+        if case == 'blocked_component' and row['metric_id'] == 'target_receipts':
+            row.update(quality='blocked', reason='AMOUNT_UNRESOLVED')
+    inject(monkeypatch, [{**r, 'period_start': end, 'period_end': end} for r in rows])
+    out = metrics(report)
+    book, market, eps, pace = (out[code] for code in ('book_value_per_share', 'price_to_book', 'eps_basic', 'pe_annualized'))
+    assert book['value'] is None and eps['value'] is None
+    if case != 'blank_440':
+        # Not proven zero (the parts miss 480, or a part is unreadable), or a
+        # filed holding of 50 000 thousand UZS (7,3 % of 410): still withheld.
+        assert 'estimate' not in book
+        assert book.get('estimate_unavailable') == 'OWN_SHARES'
+        return
+    assert 'estimate_unavailable' not in book
+    bvps = (560182471.4 - 130080 * 100 / 1000) * 1000 / 6718200
+    assert book['estimate']['value'] == pytest.approx(bvps)
+    assert '6 718 200' in book['estimate']['note_ru'] and '13 008' in book['estimate']['note_ru']
+    assert 'строка 440' not in book['estimate']['note_ru']
+    assert market['estimate']['value'] == pytest.approx(14500 / bvps)
+    assert eps['estimate']['value'] < 0
+    assert pace['value'] is None and 'estimate' not in pace
 
 
 @pytest.mark.parametrize('ordinary_line', [400000, 300000])

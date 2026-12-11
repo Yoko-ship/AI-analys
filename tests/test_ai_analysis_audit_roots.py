@@ -384,9 +384,49 @@ def test_kscm_opening_conflict_is_a_warning_not_a_block():
 
 
 def test_an_opening_conflict_does_not_excuse_a_closing_one():
-    # TGMQ 2026Q3: the closing components miss line 480 by 100 as well.
+    # The closing components miss line 480 by 100 and the balance does not
+    # confirm 480 either: nothing says which cell is wrong, so it still blocks.
     values, opening = _kscm_columns(end_total=475423999.5)
+    values["total_liabilities"] += 500
     assert calc.capital_analysis(values, opening)["reconciliation_status"] == "failed"
+
+
+def _tgmq_closing(**changes):
+    # TGMQ 2026Q3 (openinfo report 19198), 30.09.2026: 410+420+430−440+450+460+470
+    # = −27 053 501, line 480 = −27 053 601 = 400 − 770 (159 716 360 − 186 769 961).
+    column = {"total_assets": 159716360, "total_liabilities": 186769961, "total_equity": -27053601,
+              "share_capital": 615769, "additional_capital": 2337, "reserve_capital": 5622811, "treasury_shares": 0,
+              "retained_earnings": -33387718, "target_receipts": 93300, "future_expense_reserves": 0}
+    column.update(changes)
+    return column
+
+
+def test_tgmq_closing_components_a_hundred_off_a_balanced_total_are_a_warning():
+    capital = calc.capital_analysis(_tgmq_closing(), {})
+    assert capital["reconciliation_status"] != "failed"
+    assert capital["closing_components_difference"] == -100
+    snapshot = {"organization_type": "non_financial", "standard": "nsbu", "period": "2026Q3",
+                "source": {"url": "https://new-api.openinfo.uz/api/v2/reports/jsc/quarter/19198/"},
+                "current_values": _tgmq_closing(), "opening_values": {}}
+    issuer = {"id": "1", "ticker": "TGMQ", "name": "TGMQ", "sector": "construction", "isin": "UZ1"}
+    filing = validation.validate_filing(snapshot, issuer, "en", date(2026, 12, 10))
+    found = {item["code"]: item for item in filing.data_quality}
+    assert "CAPITAL_COMPONENTS_MISMATCH" not in found
+    conflict = found["CAPITAL_CLOSING_COMPONENTS_CONFLICT"]
+    assert conflict["severity"] == "warning" and conflict["difference"] == -100
+    assert not any(item.get("severity") == "blocking" for item in filing.data_quality)
+
+
+@pytest.mark.parametrize("changes", [
+    # The balance does not confirm line 480: either cell may be the wrong one.
+    {"total_liabilities": 186769861},
+    # No balance to confirm it with.
+    {"total_assets": None, "total_liabilities": None},
+    # Confirmed, but too large to be a typo in a component (above 0,1 %).
+    {"retained_earnings": -33387718 + 200000},
+])
+def test_closing_components_gap_still_blocks_unless_small_and_confirmed_by_the_balance(changes):
+    assert calc.capital_analysis(_tgmq_closing(**changes), {})["reconciliation_status"] == "failed"
 
 
 def test_opening_components_off_an_unconfirmed_total_still_fail_the_movement():

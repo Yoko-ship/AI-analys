@@ -748,6 +748,41 @@ def _exchange_class(registry, listings, ticker):
 ESTIMATE_TREASURY_LIMIT = decimal('0.01')
 
 
+FORM1_EQUITY_METRICS = (('share_capital', 1), ('share_premium', 1), ('reserve_capital', 1), ('treasury_shares', -1),
+                        ('retained_earnings', 1), ('target_receipts', 1), ('future_expense_reserves', 1))
+
+
+def _blank_treasury_is_zero(group, end, facts):
+    """A blank line 440 is read as zero only where the form's own sum proves it.
+
+    An empty line is not evidence of zero by itself. Here it is: every
+    section-I line is filed or blank, line 410 is filed, and the filed lines
+    alone add up to line 480, which is the verified equity (BECM 30.06.2026:
+    684 828 + 164 726 013,7 + 394 771 629,7 = 560 182 471,4 with lines 420,
+    440, 460 and 470 blank).
+    """
+    total = decimal(0)
+    for key, sign in FORM1_EQUITY_METRICS:
+        cells = [r for r in group if r.get('metric_id') == key and r.get('unit') == 'UZS_thousand'
+                 and r.get('period_end') == end]
+        if len(cells) > 1:
+            return False
+        cell = cells[0] if cells else None
+        if cell is None or (cell.get('quality') == 'missing' and cell.get('value') is None):
+            # Line 410 must be filed and line 440 must be the blank in question.
+            if key == 'share_capital' or (key == 'treasury_shares' and cell is None):
+                return False
+            continue
+        value = decimal(cell.get('value'))
+        if cell.get('quality') not in {'valid', 'warn'} or value is None:
+            return False
+        total += value * sign
+    equity = _pick(group, 'total_equity', 'UZS_thousand', end)['value']
+    verified = decimal(facts.get('total_equity', {}).get('value'))
+    return (equity is not None and verified is not None
+            and abs(equity - total) <= 1 and abs(equity - verified) <= 1)
+
+
 def _class_problem(entry, ticker, end):
     """Why a listed share class cannot describe the reporting date, or None."""
     if (entry['shares'] is None or entry['par'] is None or entry['shares'] <= 0 or entry['par'] <= 0
@@ -823,6 +858,8 @@ def estimated_basis(report, rows, reasons=None):
         filed, expected = capital['value'], at_par(ordinary) + claim
         if treasury['components']:
             treasury_value = treasury['value']
+            if treasury_value is None and _blank_treasury_is_zero(group, end, _facts(report)):
+                treasury_value = decimal(0)
             if (treasury_value is None or treasury_value < 0
                     or filed is not None and filed > 0 and treasury_value / filed > ESTIMATE_TREASURY_LIMIT):
                 return missing('OWN_SHARES')
@@ -922,7 +959,11 @@ def _open_for_estimate(row, end):
 PRIOR_TRADE_DAYS = 365
 # Nor does a token trade: UZAS's only deal on 11.09.2026 was 1 share for
 # 178 000 UZS, which priced the company at P/BV ≈ 42,9 and P/E ≈ 1 204.
-MIN_PRIOR_TRADE_TURNOVER_UZS = 1_000_000
+# A day counts from 100 000 UZS and 10 shares: OCBK (10 shares, 470 000 UZS),
+# TKDM (70, 205 100) and OTNGK (59, 354 000) do; UZAS (1–3 shares) and SANE
+# (1 share, 21 043) do not.
+MIN_PRIOR_TRADE_TURNOVER_UZS = 100_000
+MIN_PRIOR_TRADE_SHARES = 10
 
 
 def _negligible_trade(isin, quoted):
@@ -938,8 +979,8 @@ def _negligible_trade(isin, quoted):
     if not day:
         return None
     turnover, quantity = decimal(day.get('turnover')), decimal(day.get('quantity'))
-    if (turnover is not None and turnover < MIN_PRIOR_TRADE_TURNOVER_UZS) or (
-            turnover is None and quantity is not None and quantity <= 1):
+    if ((turnover is not None and turnover < MIN_PRIOR_TRADE_TURNOVER_UZS)
+            or (quantity is not None and quantity < MIN_PRIOR_TRADE_SHARES)):
         return {'turnover': str(turnover) if turnover is not None else None,
                 'quantity': str(quantity) if quantity is not None else None}
     return None
