@@ -810,6 +810,52 @@ def test_a_negligible_trade_before_the_report_values_nothing(report, monkeypatch
     assert '11.09.2026' in market['estimate']['note_ru'] and '11.09.2026' in pace['estimate']['note_ru']
 
 
+@pytest.mark.parametrize('filed_before_trade', [True, False])
+def test_abkz_trade_of_may_2025_prices_the_unchanged_share_base(report, monkeypatch, filed_before_trade):
+    # ABKZ 2026Q3: 5 905 427 shares at 4 076 UZS = line 410 24 070 520 thousand
+    # UZS on 31.03.2025 and on 30.09.2026; last trade 20.05.2025 at 6 100
+    # (uzse.uz, UZ7047650005). Without the 31.03.2025 filing on record the
+    # capital at the trade is unproven and the trade prices nothing.
+    from financial_columns import share_disclosures
+    from financial_analysis import report_investor_metrics as subject
+    exchange_listings(monkeypatch)
+    end, count, equity, profit = '2026-09-30', 5905427, 94791302, 6317279
+    q3_report(report, ticker='ABKZ', org='78', organization_type='non_financial', isin='UZ7047650005', price=6100,
+              quoted='2025-05-20', facts={'total_assets': 120000000, 'total_equity': equity, 'net_income': profit})
+    report['instrument'].update(valuation_as_of='2026-12-11', freshness={'status': 'very_stale', 'days_since_trade': 570})
+    basis = dict(issuer_id='78', ticker='ABKZ', isin='UZ7047650005', period_start='2026-01-01', period_end=end,
+                 scope='separate', verification_status='verified', source_url='https://openinfo.uz/x',
+                 source_standard='NSBU', unit='shares', ordinary_shares=str(count), ordinary_only_at_end=True)
+    monkeypatch.setattr(share_disclosures, 'read', lambda *a, **kw: dict(basis))
+    original_load = subject._load
+
+    def load(r):
+        day = r['financial_as_of']
+        if day == end:
+            return original_load(r)
+        return [dict(metric_id='share_capital', value='24070520', unit='UZS_thousand', standard='NSBU', scope='separate',
+                     issuer_id='78', period_end=day, role='PRIMARY', quality='valid', source_version='filing-2025q1')
+                ] if filed_before_trade and day == '2025-03-31' else []
+    monkeypatch.setattr(subject, '_load', load)
+    inject(monkeypatch, [{**r, 'period_start': end, 'period_end': end}
+                         for r in source_rows(report, share_capital=24070520, treasury_shares=0)])
+    out = metrics(report)
+    bvps = equity * 1000 / count
+    market, pace = out['price_to_book'], out['pe_annualized']
+    assert out['book_value_per_share']['value'] == pytest.approx(bvps)
+    assert market['value'] is None and pace['value'] is None
+    if not filed_before_trade:
+        assert 'estimate' not in market and 'estimate' not in pace
+        assert market['prior_trade_skipped']['reason'] == 'CAPITAL_AT_TRADE_UNVERIFIED'
+        return
+    assert market['estimate']['value'] == pytest.approx(6100 / bvps)
+    assert market['estimate']['value'] == pytest.approx(0.380, abs=0.001)
+    assert pace['estimate']['value'] == pytest.approx(6100 / (profit * 1000 / count * 12 / 9))
+    assert pace['estimate']['value'] == pytest.approx(4.277, abs=0.002)
+    for row in (market, pace):
+        assert 'цена последней сделки 20.05.2025, баланс на 30.09.2026' in row['estimate']['note_ru']
+
+
 STALE_TRADE_SKIPS = {'capital_grew': 'CAPITAL_CHANGED_SINCE_TRADE', 'no_filing_at_trade': 'CAPITAL_AT_TRADE_UNVERIFIED',
                      'split_after_trade': 'CAPITAL_CHANGED_SINCE_TRADE', 'one_share': 'NEGLIGIBLE_TRADE',
                      'never_traded': 'NO_TRADES'}

@@ -25,6 +25,7 @@ import catalogue.storage as catalogue_storage
 import corporate_actions
 from delisted import DELISTED_TICKERS
 from entity_resolver import ISIN_OVERRIDES, ORG_OVERRIDES
+from company_catalog import VERIFIED_SECURITY_ISSUERS
 from collectors.openinfo.settings import OPENINFO_API_BASE
 from collectors.openinfo.transport import _json_get, _make_session
 from securities_catalog import get_securities_map
@@ -310,6 +311,19 @@ def _known_equities() -> dict[str, dict[str, Any]]:
         if str((row or {}).get("type") or "stock").lower() == "stock"
         and str((row or {}).get("isin") or "").strip().upper().startswith("UZ7")
     }
+
+
+def _verified_isin(ticker: str) -> str | None:
+    """The exchange ISIN verified for this ticker against its OpenInfo issuer, if exactly one.
+
+    ABKZ's card (org 78) lists no security at all, the catalog held none and
+    the screener proxy omits it, so its row carried no ISIN and never saw its
+    last trade (uzse.uz: 20.05.2025, 6 100). Unlike an ISIN_OVERRIDES pin, this
+    does not declare the card untrustworthy; it only fills an empty answer.
+    """
+    wanted = str(ticker or "").strip().upper()
+    isins = {isin.upper() for (tk, isin) in VERIFIED_SECURITY_ISSUERS if tk.upper() == wanted}
+    return next(iter(isins)) if len(isins) == 1 else None
 
 
 def _known_equity_row(session: Any, ticker: str, security: dict[str, Any],
@@ -703,6 +717,7 @@ def collect_listing_rows() -> list[dict[str, Any]]:
                 security = known_equities.get(ticker) or {}
                 uz_isin = (ISIN_OVERRIDES.get(ticker)
                            or str(security.get("isin") or "").strip().upper()
+                           or _verified_isin(ticker)
                            or _uzse_screener_isins(session).get(ticker))
                 fallback = _known_equity_row(
                     session, ticker, {**security, "isin": uz_isin}, name=name,
