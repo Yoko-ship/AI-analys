@@ -109,6 +109,24 @@ def assemble(storyboard, folder, progress):
 
 
 BED_RATE = 48000
+# A decoder that pads a timestamp gap writes exact zeros; music, even quiet,
+# does not hold exact zero for a quarter of a second.
+GAP_SECONDS = .25
+
+
+def _without_inserted_silence(clip, longest):
+    """``clip`` with every run of exact-zero frames longer than ``longest`` removed.
+
+    A clip that is silence throughout is returned unchanged.
+    """
+    import numpy as np
+    silent = ~np.any(clip != 0, axis=1)
+    edges = np.flatnonzero(np.diff(np.concatenate([[0], silent.astype(np.int8), [0]])))
+    keep = np.ones(len(clip), dtype=bool)
+    for start, stop in zip(edges[::2], edges[1::2]):
+        if stop - start > longest:
+            keep[start:stop] = False
+    return clip[keep] if keep.any() else clip
 
 
 def music_bed(music, seconds):
@@ -117,19 +135,25 @@ def music_bed(music, seconds):
     One finite decode, loudness-normalised, then looped, trimmed and faded by
     sample count. An endless looped input (``-stream_loop -1``) behind
     loudnorm's 3 s lookahead ended wherever ffmpeg's scheduling left it: on
-    CI's ffmpeg 6.1 the last half second of a video was sometimes silent. A
-    soundtrack whose timestamps jump is laid end to end by its samples too.
+    CI's ffmpeg 6.1 the last half second of a video was sometimes silent.
+
+    A soundtrack whose timestamps jump is laid end to end by its samples. Some
+    builds (CI's 6.1) pad such a gap with digital silence, and the padded clip,
+    tiled, left the video silent for seconds. So timestamps are renumbered from
+    the sample count before any filter, and any run of exact-zero samples
+    longer than GAP_SECONDS (silence a decoder inserted, not music) is dropped.
     """
     import numpy as np
     if not Path(music).is_file():
         raise FileNotFoundError('The configured soundtrack is missing')
     raw = command(['ffmpeg', '-v', 'error', '-i', str(music), '-vn', '-af',
-                   f'loudnorm=I=-25:TP=-3:LRA=11,aresample={BED_RATE}', '-ac', '2', '-ar', str(BED_RATE),
-                   '-f', 'f32le', 'pipe:1']).stdout
+                   f'asetpts=N/SR/TB,loudnorm=I=-25:TP=-3:LRA=11,aresample={BED_RATE},asetpts=N/SR/TB',
+                   '-ac', '2', '-ar', str(BED_RATE), '-f', 'f32le', 'pipe:1']).stdout
     clip = np.frombuffer(raw, dtype='<f4')
     clip = clip[:len(clip) - len(clip) % 2].reshape(-1, 2)
     if not len(clip):
         raise RuntimeError('The configured soundtrack has no audio')
+    clip = _without_inserted_silence(clip, int(GAP_SECONDS * BED_RATE))
     total = int(round(seconds * BED_RATE))
     bed = np.tile(clip, (math.ceil(total / len(clip)), 1))[:total].astype(np.float32)
     fade_in, fade_out = min(total, int(.3 * BED_RATE)), min(total, BED_RATE)

@@ -74,6 +74,38 @@ def test_render_encodes_full_duration_with_motion_and_audible_narration(tmp_path
     assert inspect_video(joined)['fps'] == 30
 
 
+def test_music_bed_lays_samples_end_to_end_whatever_the_build_does_with_timestamp_gaps(tmp_path, monkeypatch):
+    # A soundtrack whose timestamps jump (1 s of music, a 3 s jump, 1 s more)
+    # decodes to 2 s on one ffmpeg build and to 5 s with 3 s of inserted
+    # digital silence on another (CI's 6.1). Tiled, the padded clip left the
+    # video silent from 7 s on. The bed must follow the soundtrack's samples:
+    # timestamps are renumbered before any filter, and silence a decoder
+    # inserted (an exact-zero run) is not part of the music.
+    import numpy as np
+    from types import SimpleNamespace
+    from video_worker import render
+
+    rate = render.BED_RATE
+    tone = (0.1 * np.sin(2 * np.pi * 880 * np.arange(rate) / rate)).astype('<f4')
+    padded = np.concatenate([tone, np.zeros(3 * rate, '<f4'), tone])
+    decoded = np.repeat(padded, 2).tobytes()
+    calls = []
+    monkeypatch.setattr(render, 'command', lambda args, **kw: calls.append(list(args)) or SimpleNamespace(stdout=decoded))
+    music = tmp_path / 'music.mka'
+    music.write_bytes(b'x')
+    bed = render.music_bed(music, 9.0)
+    assert bed.shape == (9 * rate, 2)
+    filters = calls[0][calls[0].index('-af') + 1]
+    assert filters.startswith('asetpts=N/SR/TB,'), 'Timestamps are renumbered before any filter can pad a gap'
+    level = lambda start: float(np.sqrt(np.mean(bed[int(start * rate):int((start + .5) * rate)] ** 2)))
+    for second in (1, 2, 3, 4, 5, 6, 7, 7.9):
+        assert level(second) > .05, f'The bed must play at {second}s'
+    assert level(8.4) > .02, 'The bed is still audible as the final fade runs'
+    # A soundtrack that is all silence still yields a bed of the right length.
+    decoded = np.zeros(2 * rate * 2, '<f4').tobytes()
+    assert render.music_bed(music, 9.0).shape == (9 * rate, 2)
+
+
 @pytest.mark.skipif(not shutil.which('ffmpeg') or not shutil.which('ffprobe'), reason='Requires local media tools')
 def test_music_bed_is_built_from_one_finite_decode_to_the_exact_sample(tmp_path, monkeypatch):
     # CI's ffmpeg 6.1 sometimes left the last half second of a mix silent: the
