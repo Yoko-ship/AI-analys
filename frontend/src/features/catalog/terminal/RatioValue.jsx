@@ -26,11 +26,32 @@ export function ratioExportValue(r, lang) {
   return r.datedExport ?? r.raw_result ?? (r.value == null ? reportRatioReason(r, lang) : String(r.value));
 }
 
-export function RatioHelp({r, lang}) {
+// `details` carries the notes a compact card leaves out of its face, so they
+// stay one tap away in the "!" instead of disappearing.
+export function RatioHelp({r, lang, details = []}) {
   const formula = [r.formula, ...((r.method_id || '').startsWith('report-investor')
     ? (r.components || []).filter(c => c.value != null).map(c => [c.source_code || c.source_line_id || c.metric_id, c.value].filter(Boolean).join(' = '))
     : [])].filter(Boolean).join('\n');
-  return <RatioInfo metric={r.metric_code} label={ratioName(r, lang)} lang={lang} meaning={ratioMeaning(r, lang)} formula={formula}/>;
+  return <RatioInfo metric={r.metric_code} label={ratioName(r, lang)} lang={lang} meaning={ratioMeaning(r, lang)}
+    formula={[formula, ...details].filter(Boolean).join('\n\n')}/>;
+}
+
+// Everything RatioValue prints under the figure, as plain lines.
+export function ratioDetails(r, lang) {
+  return [
+    !r.est && (r.value ?? r.raw_result) == null && reportRatioReason(r, lang),
+    r.est?.note, r.prior, reportRatioNote(r, lang), r.asOfLabel,
+    r.market_as_of && `${words(lang, 'Котировка', 'Kotirovka', 'Quote')}: ${r.market_as_of}`,
+  ].filter(Boolean);
+}
+
+// The figure alone (with its estimate marker): the card's headline number.
+export function RatioFigure({r, lang}) {
+  const shown = r.value ?? r.raw_result;
+  if (r.est) return <span className="terminal-ratio-estimate" title={reportRatioReason(r, lang)}>
+    <span className="terminal-ratio-estimate-value">≈ {ratioNumber(r.est.value, lang)}<RatioUnit unit={r.unit} lang={lang}/></span> <span className="terminal-ratio-estimate-label">{r.est.label}</span>
+  </span>;
+  return <>{ratioNumber(shown, lang)}{shown != null && <RatioUnit unit={r.unit} lang={lang}/>}</>;
 }
 
 // The unit is its own element so the card view can set a worded unit

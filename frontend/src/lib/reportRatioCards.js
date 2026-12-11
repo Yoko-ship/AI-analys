@@ -67,6 +67,104 @@ export function nplCard(cbu, sector) {
     direction: dir, tone: tone(dir, 'above', 'bad')};
 }
 
+// Filing metric -> the RV screener field that measures the same thing for
+// every issuer of the same kind. `cheap` marks price multiples, where lower
+// reads as cheaper rather than worse; `positive` drops loss-making or
+// negative-equity rows, for which the multiple has no meaning. Only the same
+// definition is compared: the screener's P/E is trailing twelve months like
+// issuer_pe_ttm (not the run-rate pe_annualized), and its D/E is total
+// liabilities to equity, not the filing's interest-bearing debt, so D/E has none.
+const PEER_MEASURES = [
+  [code => code === 'issuer_pe_ttm', {key: 'pe', better: 'lower', cheap: true, positive: true, unit: 'ratio'}],
+  [code => code === 'price_to_book', {key: 'pb', better: 'lower', cheap: true, positive: true, unit: 'ratio'}],
+  [code => code === 'roe', {key: 'roe', better: 'higher', unit: 'percent'}],
+  [code => code === 'roa', {key: 'roa', better: 'higher', unit: 'percent'}],
+  [code => code === 'nim', {key: 'nim', better: 'higher', unit: 'percent'}],
+  [code => code === 'cost_of_risk', {key: 'cost_of_risk', better: 'lower', unit: 'percent'}],
+  [code => code === 'dividend_yield', {key: 'dy', better: 'higher', unit: 'percent'}],
+];
+export const MIN_PEERS = 3;
+// Within 5% of the median a figure reads as "in line": medians of a dozen
+// issuers are not precise enough for a finer verdict.
+const PEER_BAND = 0.05;
+
+function median(values) {
+  const sorted = [...values].sort((a, b) => a - b), mid = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+// The company against the median of its peers, both read from the RV screener
+// rows: same issuer kind, standard, scope and period, so the comparison is
+// like for like. Null when the company or fewer than MIN_PEERS peers lack it.
+export function peerComparison(metricCode, rows, ticker) {
+  const measure = PEER_MEASURES.find(([test]) => test(metricCode || ''))?.[1];
+  const self = String(ticker || '').toUpperCase();
+  const base = (rows || []).find(r => String(r?.ticker || '').toUpperCase() === self);
+  if (!measure || !base) return null;
+  const usable = v => finite(v) && (!measure.positive || Number(v) > 0);
+  if (!usable(base[measure.key])) return null;
+  const values = rows.filter(r => r !== base && String(r?.ticker || '').toUpperCase() !== self
+      && ['kind', 'standard', 'scope', 'period'].every(k => r?.[k] === base[k]))
+    .map(r => r[measure.key]).filter(usable).map(Number);
+  if (values.length < MIN_PEERS) return null;
+  const company = Number(base[measure.key]), mid = median(values);
+  const dir = Math.abs(company - mid) <= Math.abs(mid) * PEER_BAND ? 'equal' : company > mid ? 'above' : 'below';
+  const better = dir === 'equal' ? null : (dir === 'above') === (measure.better === 'higher');
+  // Twice as far on the weak side is "bad"; a high price is never "bad", only pricier.
+  const far = measure.better === 'higher' ? company < mid / 2 : company > mid * 2;
+  const tone = dir === 'equal' ? 'neutral' : better ? 'good' : !measure.cheap && far ? 'bad' : 'warn';
+  return {company, median: mid, count: values.length, period: base.period || null, unit: measure.unit,
+    cheap: !!measure.cheap, direction: dir, better, tone};
+}
+
+const nf = (n, lang, digits = 2) => Number(n).toLocaleString(lang === 'en' ? 'en-US' : 'ru-RU', {maximumFractionDigits: digits});
+const pick = (lang, ru, uz, en) => (lang === 'uz' ? uz : lang === 'en' ? en : ru);
+const ruYears = n => Number.isInteger(n) ? (n % 10 === 1 && n % 100 !== 11 ? 'год'
+  : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'года' : 'лет') : 'года';
+
+// One plain sentence that restates the figure in money terms, for the ratios
+// a reader meets most. It adds no fact the value does not already state.
+// Null for anything else, an estimate or a missing value: the card then
+// falls back to the filing's own explanation.
+export function ratioSentence(r, lang) {
+  if (!r || r.est) return null;
+  const v = Number(r.value ?? r.raw_result);
+  if ((r.value ?? r.raw_result) == null || !Number.isFinite(v)) return null;
+  const code = r.metric_code || '', abs = Math.abs(v);
+  if (/^(issuer_pe_|pe_)/.test(code)) {
+    if (v <= 0) return null;
+    return pick(lang, `Если прибыль не изменится, цена акции окупится за ${nf(v, lang)} ${ruYears(Number(v.toFixed(2)))}.`,
+      `Foyda o‘zgarmasa, aksiya narxi ${nf(v, lang)} yilda qoplanadi.`,
+      `If earnings stay flat, the share price is earned back in ${nf(v, lang)} years.`);
+  }
+  if (code === 'price_to_book' && v > 0) {
+    const paid = nf(v * 100, lang, 0);
+    return pick(lang, `За 100 сум собственного капитала на бирже платят ${paid} сум.`,
+      `Birjada 100 so‘m xususiy kapital uchun ${paid} so‘m to‘lanadi.`,
+      `The market pays UZS ${paid} for every UZS 100 of equity.`);
+  }
+  if (code === 'roe' || code === 'roa') {
+    const base = code === 'roe'
+      ? ['капитала акционеров', 'aksiyadorlar kapitaliga', 'shareholders’ equity']
+      : ['активов', 'aktivlarga', 'assets'];
+    const result = v < 0 ? ['убытка', 'zarar', 'loss'] : ['прибыли', 'foyda', 'profit'];
+    return pick(lang, `На каждые 100 сум ${base[0]} — ${nf(abs, lang)} сум ${result[0]} в год.`,
+      `Har 100 so‘m ${base[1]} yiliga ${nf(abs, lang)} so‘m ${result[1]}.`,
+      `UZS ${nf(abs, lang)} of yearly ${result[2]} per UZS 100 of ${base[2]}.`);
+  }
+  if (['de', 'interest_debt_to_equity', 'debt_to_equity'].includes(code) && v >= 0) {
+    return pick(lang, `На 1 сум собственного капитала приходится ${nf(v, lang)} сум долга.`,
+      `Har 1 so‘m xususiy kapitalga ${nf(v, lang)} so‘m qarz to‘g‘ri keladi.`,
+      `UZS ${nf(v, lang)} of debt per UZS 1 of equity.`);
+  }
+  if (code === 'cost_to_income' && v >= 0) {
+    return pick(lang, `Из каждых 100 сум дохода ${nf(v, lang)} уходит на операционные расходы.`,
+      `Har 100 so‘m daromadning ${nf(v, lang)} so‘mi operatsion xarajatlarga ketadi.`,
+      `UZS ${nf(v, lang)} of every UZS 100 of income goes on operating costs.`);
+  }
+  return null;
+}
+
 // "Рентабельность капитала (ROE)" -> title "Рентабельность капитала", code "ROE".
 // Only a short trailing code in brackets moves to the small line under the
 // title; a bracketed phrase ("(на конец периода)") stays part of the name.

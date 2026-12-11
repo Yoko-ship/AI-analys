@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cbuComparison, nplCard, latestQuoteDate, ratioView, RATIO_VIEW_KEY, splitRatioName } from '../frontend/src/lib/reportRatioCards.js';
+import { cbuComparison, nplCard, latestQuoteDate, ratioView, RATIO_VIEW_KEY, splitRatioName, peerComparison, ratioSentence, MIN_PEERS } from '../frontend/src/lib/reportRatioCards.js';
 
 // CBU data for BRBN and the banking sector on 01.11.2026, as served by
 // /api/terminal/issuer/BRBN/analytics (cbu and sector).
@@ -101,4 +101,73 @@ test('a short code in brackets moves under the card title; a bracketed phrase st
     ['', '', null],
   ]) assert.deepEqual(splitRatioName(name), {title, code}, name);
   assert.deepEqual(splitRatioName(null), {title: '', code: null});
+});
+
+// RV screener rows for banks, 2026Q3 interim, as /api/terminal/screener?rv=true serves them.
+const bankRow = (ticker, extra) => ({ticker, kind:'bank', standard:'NSBU', scope:'separate', period:'2026Q3', ...extra});
+const banks = [
+  bankRow('BRBN', {pe:10.7, pb:0.71, roe:6.4, roa:0.87, de:null}),
+  bankRow('SQBN', {pe:16.5, pb:1.8, roe:14, roa:2.1}),
+  bankRow('HMKB', {pe:12, pb:1.2, roe:18, roa:3.2}),
+  bankRow('KVTS', {pe:20, pb:2.4, roe:10, roa:1.5}),
+  bankRow('UZMT', {pe:-3, pb:0.5, roe:-4, roa:-0.5}),
+  // Another period or kind never enters the median.
+  {...bankRow('OLDB', {pe:1, pb:0.1, roe:99}), period:'2025'},
+  {...bankRow('INSR', {pe:1, pb:0.1, roe:99}), kind:'insurance'},
+];
+
+test('peers are the same kind and period; the median excludes the company itself', () => {
+  const pb = peerComparison('price_to_book', banks, 'brbn');
+  assert.deepEqual({median:pb.median, count:pb.count, company:pb.company, period:pb.period}, {median:1.5, count:4, company:0.71, period:'2026Q3'});
+  // Cheaper than peers is the good side for a price multiple, never "bad" when pricier.
+  assert.equal(pb.direction, 'below'); assert.equal(pb.better, true); assert.equal(pb.tone, 'good'); assert.equal(pb.cheap, true);
+  const pricey = peerComparison('price_to_book', banks.map(r => r.ticker === 'BRBN' ? {...r, pb:9} : r), 'BRBN');
+  assert.equal(pricey.better, false); assert.equal(pricey.tone, 'warn');
+});
+
+test('loss-making peers do not enter a P/E median, and a loss-making company gets no verdict', () => {
+  const pe = peerComparison('issuer_pe_ttm', banks, 'BRBN');
+  assert.equal(pe.count, 3); assert.equal(pe.median, 16.5);
+  assert.equal(peerComparison('issuer_pe_ttm', banks, 'UZMT'), null);
+});
+
+test('return below the median reads weak, under half of it bad, near it reads in line', () => {
+  const roe = peerComparison('roe', banks, 'BRBN');
+  assert.equal(roe.median, 12); assert.equal(roe.count, 4);
+  assert.equal(roe.better, false); assert.equal(roe.tone, 'warn');
+  const half = peerComparison('roe', banks.map(r => r.ticker === 'BRBN' ? {...r, roe:5} : r), 'BRBN');
+  assert.equal(half.tone, 'bad');
+  const near = peerComparison('roe', banks.map(r => r.ticker === 'BRBN' ? {...r, roe:12.4} : r), 'BRBN');
+  assert.equal(near.direction, 'equal'); assert.equal(near.tone, 'neutral');
+  const better = peerComparison('roe', banks.map(r => r.ticker === 'BRBN' ? {...r, roe:15} : r), 'BRBN');
+  assert.equal(better.tone, 'good');
+});
+
+test(`no verdict without ${MIN_PEERS} peers, a company value, or a mapped metric`, () => {
+  assert.equal(peerComparison('roe', banks.slice(0, 3), 'BRBN'), null);
+  assert.equal(peerComparison('de', banks, 'BRBN'), null);
+  assert.equal(peerComparison('ebit', banks, 'BRBN'), null);
+  assert.equal(peerComparison('roe', banks, 'NONE'), null);
+  assert.equal(peerComparison('roe', null, 'BRBN'), null);
+});
+
+test('the plain sentence restates the figure and nothing more', () => {
+  const r = (metric_code, value, extra) => ({metric_code, value, ...extra});
+  assert.equal(ratioSentence(r('issuer_pe_ttm', 10.7), 'ru'), 'Если прибыль не изменится, цена акции окупится за 10,7 года.');
+  assert.equal(ratioSentence(r('issuer_pe_ttm', 5), 'ru'), 'Если прибыль не изменится, цена акции окупится за 5 лет.');
+  assert.equal(ratioSentence(r('issuer_pe_ttm', -2), 'ru'), null);
+  assert.equal(ratioSentence(r('price_to_book', 0.7642), 'ru'), 'За 100 сум собственного капитала на бирже платят 76 сум.');
+  assert.equal(ratioSentence(r('roe', 6.40311), 'ru'), 'На каждые 100 сум капитала акционеров — 6,4 сум прибыли в год.');
+  assert.equal(ratioSentence(r('roa', -1.5), 'en'), 'UZS 1.5 of yearly loss per UZS 100 of assets.');
+  assert.equal(ratioSentence(r('cost_to_income', 78.93), 'ru'), 'Из каждых 100 сум дохода 78,93 уходит на операционные расходы.');
+  assert.equal(ratioSentence(r('ebit', 8607795), 'ru'), null);
+  assert.equal(ratioSentence(r('roe', null), 'ru'), null);
+  assert.equal(ratioSentence(r('roe', 6.4, {est:{value:6.4}}), 'ru'), null);
+});
+
+test('only the same definition is compared: run-rate P/E and interest-debt D/E get no peer verdict', () => {
+  assert.ok(peerComparison('issuer_pe_ttm', banks, 'BRBN'));
+  assert.equal(peerComparison('pe_annualized', banks, 'BRBN'), null);
+  const industry = banks.map(r => ({...r, kind:'industry', de:1.5}));
+  assert.equal(peerComparison('interest_debt_to_equity', industry, 'BRBN'), null);
 });

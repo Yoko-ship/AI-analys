@@ -336,6 +336,10 @@ function SectorMetrics({ticker,form,scope,lang,summary,bank}) {
     <td data-export-value={ratioExportValue(r,lang)} className={(r.value??r.raw_result)==null?'is-missing':undefined}><RatioValue r={r} lang={lang}/></td>
   </tr>)}</tbody>)}</table></div>;
   const rows=visibleReportRatios(data?.ratios,{showPriceToBook:true});
+  // The cards' peer benchmarks come from the same rows as the RV screen. A
+  // failed or slow request only leaves the cards without chips and bars.
+  const {data:peers}=useScreenData(!summary&&view==='cards'&&!period
+    ?`/api/terminal/screener?form=${form}&scope=${form==='MSFO'?filingScope:'separate'}&peer_ticker=${encodeURIComponent(ticker)}&rv=true`:null,{ticker,form,func:'RV'});
   return <section data-terminal-ticker={ticker} data-terminal-function={summary?'SUM':'RAT'} data-terminal-standard={form} data-terminal-scope={filingScope} data-ratio-view={summary?undefined:view} className={`terminal-sector-metrics${summary?'':' terminal-report-ratios'}`}><State data={data} error={error} lang={lang}>
     <header className="terminal-report-ratios-head">
       <div className="terminal-report-ratios-title">
@@ -362,7 +366,7 @@ function SectorMetrics({ticker,form,scope,lang,summary,bank}) {
     </header>
     {summary?<><p>{data?.headline}</p><p>{data?.verdict_line}</p>{data?.risks?.length>0&&<ul>{data.risks.map((r,i)=><li key={i}>{r.text||r.message||r.code}</li>)}</ul>}</>:<>
       {view==='cards'
-        ?<ReportRatioCards rows={rows} kind={data?.issuer?.organization_type} bank={bank} lang={lang}/>
+        ?<ReportRatioCards rows={rows} kind={data?.issuer?.organization_type} bank={bank} peers={peers?.rows} ticker={ticker} lang={lang}/>
         :table(reportRatioSections(rows,data?.issuer?.organization_type))}
       {data?.additional_ratios?.length>0&&<details className="verified-block"><summary>{words(lang,'Дополнительные показатели','Qo‘shimcha ko‘rsatkichlar','Additional indicators')}</summary>{table([{id:'additional',rows:data.additional_ratios}])}</details>}
     </>}

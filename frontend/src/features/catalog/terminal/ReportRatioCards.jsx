@@ -1,16 +1,25 @@
 import React from 'react';
 import { reportRatioSections } from '../../../lib/reportRatioSections.js';
-import { cbuComparison, nplCard, latestQuoteDate, dottedDate, splitRatioName } from '../../../lib/reportRatioCards.js';
-import { reportRatioUnit } from '../../../lib/reportRatioDisplay.js';
+import { cbuComparison, nplCard, latestQuoteDate, dottedDate, splitRatioName, peerComparison, ratioSentence } from '../../../lib/reportRatioCards.js';
+import { reportRatioUnit, reportRatioReason } from '../../../lib/reportRatioDisplay.js';
 import { safeHref } from '../../../lib/safeHref.js';
 import { words } from '../../../shared/TerminalTables.jsx';
-import { RatioValue, RatioHelp, prepareRatio, ratioName, ratioMeaning, ratioMissing, ratioNumber } from './RatioValue.jsx';
+import { RatioFigure, RatioHelp, prepareRatio, ratioName, ratioMeaning, ratioMissing, ratioNumber, ratioDetails } from './RatioValue.jsx';
 
 const CHIP = {
   above: ['выше сектора', 'sektordan yuqori', 'above sector'],
   below: ['ниже сектора', 'sektordan past', 'below sector'],
   equal: ['на уровне сектора', 'sektor darajasida', 'in line with sector'],
 };
+// Against listed peers: price multiples read cheaper / pricier, the rest better / worse.
+const PEER_CHIP = {
+  cheaper: ['дешевле аналогов', 'analoglardan arzon', 'cheaper than peers'],
+  pricier: ['дороже аналогов', 'analoglardan qimmat', 'pricier than peers'],
+  better: ['лучше аналогов', 'analoglardan yaxshi', 'better than peers'],
+  worse: ['хуже аналогов', 'analoglardan yomon', 'worse than peers'],
+  equal: ['на уровне аналогов', 'analoglar darajasida', 'in line with peers'],
+};
+const peerChip = p => p.direction === 'equal' ? 'equal' : p.cheap ? (p.better ? 'cheaper' : 'pricier') : (p.better ? 'better' : 'worse');
 const NPL_ROW = {metric_code: 'npl_cbu', cbuNpl: true};
 
 // Title on top, its short code (ROE, EPS, D/E) on a small muted line below.
@@ -22,9 +31,9 @@ function CardTitle({name, children}) {
   </div>;
 }
 
-function Chip({comparison, lang}) {
+function Chip({comparison, label, lang}) {
   if (!comparison?.direction) return null;
-  return <span className={`report-ratio-chip is-${comparison.tone}`}>{words(lang, ...CHIP[comparison.direction])}</span>;
+  return <span className={`report-ratio-chip is-${comparison.tone}`}>{words(lang, ...(label || CHIP[comparison.direction]))}</span>;
 }
 
 // Bank value against a sector marker, on a scale a quarter above the larger of the two.
@@ -68,28 +77,46 @@ function NplCard({npl, lang}) {
   </article>;
 }
 
-function RatioCard({row, bank, lang}) {
+// A card's face: title, verdict chip, the figure, a bar against a sourced
+// benchmark and one plain sentence. Notes, dates and provenance move into the
+// "!"; the table view still prints them in full.
+function RatioCard({row, bank, peers, ticker, lang}) {
   const r = prepareRatio(row, lang);
-  const comparison = cbuComparison(r.metric_code, bank?.cbu, bank?.sector);
-  const unit = comparison ? reportRatioUnit(comparison.unit, lang).replace(/^ /, '\u00a0') : '';
-  const meaning = ratioMeaning(r, lang);
-  return <article className={`report-ratio-card${ratioMissing(r) ? ' is-missing' : ''}`} data-metric={r.metric_code}>
+  const missing = ratioMissing(r);
+  const cbu = cbuComparison(r.metric_code, bank?.cbu, bank?.sector);
+  const peer = cbu || missing ? null : peerComparison(r.metric_code, peers, ticker);
+  const unitOf = u => reportRatioUnit(u, lang).replace(/^ /, '\u00a0');
+  const shown = Number(r.est ? r.est.value : r.value ?? r.raw_result);
+  // Name the company's screener figure only when it is not the one on the card.
+  const sameFigure = peer && Number.isFinite(shown) && Math.abs(peer.company - shown) <= Math.abs(shown) * 0.01;
+  const sentence = (missing && reportRatioReason(r, lang)) || ratioSentence(r, lang) || ratioMeaning(r, lang);
+  const tone = (cbu || peer)?.tone;
+  return <article className={`report-ratio-card${missing ? ' is-missing' : ''}${tone === 'bad' ? ' is-alert' : ''}`} data-metric={r.metric_code}>
     <div className="report-ratio-card-top">
-      <CardTitle name={ratioName(r, lang)}><RatioHelp r={r} lang={lang}/></CardTitle>
-      <Chip comparison={comparison} lang={lang}/>
+      <CardTitle name={ratioName(r, lang)}><RatioHelp r={r} lang={lang} details={ratioDetails(r, lang)}/></CardTitle>
+      {cbu && <Chip comparison={cbu} lang={lang}/>}
+      {peer && <Chip comparison={peer} label={PEER_CHIP[peerChip(peer)]} lang={lang}/>}
     </div>
-    <div className="report-ratio-card-value"><RatioValue r={r} lang={lang}/></div>
-    {comparison && <>
-      <Bar bank={comparison.bank} sector={comparison.sector} tone={comparison.tone}/>
-      <CbuSource date={comparison.date} sourceUrl={comparison.sourceUrl} lang={lang}>
-        : {words(lang, 'банк', 'bank', 'bank')} {ratioNumber(comparison.bank, lang)}{unit} · {words(lang, 'сектор', 'sektor', 'sector')} {ratioNumber(comparison.sector, lang)}{unit}
+    <div className="report-ratio-card-value"><RatioFigure r={r} lang={lang}/></div>
+    {cbu && <>
+      <Bar bank={cbu.bank} sector={cbu.sector} tone={cbu.tone}/>
+      <CbuSource date={cbu.date} sourceUrl={cbu.sourceUrl} lang={lang}>
+        : {words(lang, 'банк', 'bank', 'bank')} {ratioNumber(cbu.bank, lang)}{unitOf(cbu.unit)} · {words(lang, 'сектор', 'sektor', 'sector')} {ratioNumber(cbu.sector, lang)}{unitOf(cbu.unit)}
       </CbuSource>
     </>}
-    {meaning && <p className="report-ratio-card-meaning">{meaning}</p>}
+    {peer && <>
+      <Bar bank={peer.company} sector={peer.median} tone={peer.tone}/>
+      <p className="report-ratio-ref">
+        {words(lang, `Медиана ${peer.count} аналогов`, `${peer.count} ta analog medianasi`, `Median of ${peer.count} peers`)}
+        {peer.period && ` · ${peer.period}`} — {ratioNumber(peer.median, lang)}{unitOf(peer.unit)}
+        {!sameFigure && <>; {words(lang, 'у компании', 'kompaniyada', 'company')} {ratioNumber(peer.company, lang)}{unitOf(peer.unit)}</>}
+      </p>
+    </>}
+    {sentence && <p className="report-ratio-card-meaning" title={sentence}>{sentence}</p>}
   </article>;
 }
 
-export function ReportRatioCards({rows, kind, bank, lang}) {
+export function ReportRatioCards({rows, kind, bank, peers, ticker, lang}) {
   const npl = nplCard(bank?.cbu, bank?.sector);
   const sections = reportRatioSections(npl ? [NPL_ROW, ...rows] : rows, kind);
   const cbuDate = bank?.cbu?.npl?.date || bank?.cbu?.main?.date;
@@ -105,7 +132,7 @@ export function ReportRatioCards({rows, kind, bank, lang}) {
       <div className="report-ratio-grid">
         {group.rows.map((row, i) => row.cbuNpl
           ? <NplCard key="npl" npl={npl} lang={lang}/>
-          : <RatioCard key={row.metric_code || i} row={row} bank={bank} lang={lang}/>)}
+          : <RatioCard key={row.metric_code || i} row={row} bank={bank} peers={peers} ticker={ticker} lang={lang}/>)}
       </div>
     </section>)}
     <p className="report-ratio-footer">{footer.join(' · ')}</p>

@@ -299,5 +299,7 @@
 .catalog-terminal-ui .terminal-report-ratios .report-ratio-bar u { position:absolute; top:-4px; width:2px; height:13px; background:var(--text-secondary); }
 .catalog-terminal-ui .terminal-report-ratios .report-ratio-ref { margin:0; color:var(--text-secondary); font-size:12px; line-height:1.4; }
 .catalog-terminal-ui .terminal-report-ratios .report-ratio-ref a { color:inherit; text-underline-offset:3px; }
-.catalog-terminal-ui .terminal-report-ratios .report-ratio-card-meaning { margin:4px 0 0; color:var(--text-secondary); font-size:12.5px; line-height:1.5; }
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-card-meaning { margin:4px 0 0; color:var(--text-secondary); font-size:12.5px; line-height:1.5;
+  /* One plain sentence: anything longer is cut at two lines and read in full in the "!". */
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
 .catalog-terminal-ui .terminal-report-ratios .report-ratio-footer { margin:4px 0 0; color:var(--text-secondary); font-size:12px; }

@@ -30,7 +30,7 @@ const analytics={ok:true,snapshot:{period:'2025',kind:'bank'},growth:[],quarters
   sector:{npl:{date:'2026-11-01',source_url:CBU_NPL,npl_pct:3.92970},
     main:{date:'2026-11-01',source_url:CBU_MAIN,assets_bn:1070631.04295,loans_bn:672058.84238,equity_bn:154743.51669,deposits_bn:513801.66451}}};
 
-async function setup(page,{lang='ru',theme='dark',analyticsFails=false,ratios=report.ratios}={}) {
+async function setup(page,{lang='ru',theme='dark',analyticsFails=false,ratios=report.ratios,peers=[]}={}) {
   await page.addInitScript(([lang,theme])=>{
     localStorage.setItem('uz_stock_analyzer_language',lang);
     localStorage.setItem('uz_stock_analyzer_theme',theme);
@@ -48,6 +48,7 @@ async function setup(page,{lang='ru',theme='dark',analyticsFails=false,ratios=re
       data=analytics;
     }
     if(path.endsWith('/ai-report'))data={...report,ratios};
+    if(path==='/api/terminal/screener')data={ok:true,rows:peers};
     return route.fulfill({json:data});
   });
 }
@@ -71,15 +72,19 @@ for(const theme of ['light','dark'])test(`filing ratios open as plain-language c
 
   // Values come from the report; nothing is benchmarked without a source.
   await expect(card(page,'Рентабельность капитала (ROE)')).toContainText('6,4');
-  await expect(card(page,'Рентабельность капитала (ROE)')).toContainText('Сколько банк заработал на деньги акционеров.');
+  // One plain sentence restates the figure; the filing's own explanation waits in the «!».
+  await expect(card(page,'Рентабельность капитала (ROE)').locator('.report-ratio-card-meaning')).toHaveText('На каждые 100 сум капитала акционеров — 6,4 сум прибыли в год.');
   for(const name of ['Рентабельность капитала (ROE)','P/BV','P/E TTM эмитента','Чистая процентная маржа / средние активы','Операционные расходы к доходу'])
     await expect(card(page,name).locator('.report-ratio-chip')).toHaveCount(0);
   await expect(card(page,'P/BV')).toContainText('0,71');
   await expect(card(page,'Балансовая стоимость на акцию, сум')).toContainText('116,15');
-  // An estimate keeps its marker and note, exactly as in the table.
+  // An estimate keeps its marker on the card; its note moves into the «!».
   await expect(card(page,'Базовая прибыль на акцию (EPS)')).toContainText('≈ 5,44');
   await expect(card(page,'Базовая прибыль на акцию (EPS)')).toContainText('оценка');
-  await expect(card(page,'Базовая прибыль на акцию (EPS)')).toContainText('47 698 199 248 обычных акций');
+  await expect(card(page,'Базовая прибыль на акцию (EPS)')).not.toContainText('47 698 199 248 обычных акций');
+  await card(page,'Базовая прибыль на акцию (EPS)').locator('.term-info-btn').click();
+  await expect(page.getByRole('tooltip')).toContainText('47 698 199 248 обычных акций');
+  await page.keyboard.press('Escape');
 
   // NPL comes from the CBU, with the sector, date, rank and a source link.
   const npl=card(page,'Проблемные кредиты (NPL)');
@@ -193,4 +198,43 @@ for(const width of [1920,2560])test(`a ${width}px screen keeps three full-width 
     for(const b of boxes)expect(b.width).toBeGreaterThanOrEqual(240);
   }
   await panel.screenshot({path:testInfo.outputPath(`ratio-cards-${width}.png`)});
+});
+
+// RV peers of the same kind and period: the cards gain a verdict, a bar and the median.
+const peerRow=(ticker,extra)=>({ticker,kind:'bank',standard:'NSBU',scope:'separate',period:'2026Q3',...extra});
+const bankPeers=[
+  peerRow('BRBN',{pe:10.45,pb:0.71,roe:6.4,roa:0.87,nim:2.71}),
+  peerRow('SQBN',{pe:16.5,pb:1.8,roe:14,roa:2.1,nim:4.3}),
+  peerRow('HMKB',{pe:12,pb:1.2,roe:18,roa:3.2,nim:5}),
+  peerRow('KVTS',{pe:20,pb:2.4,roe:10,roa:1.5,nim:3.9}),
+  peerRow('UZMT',{pe:-3,pb:0.5,roe:-4,roa:-0.5,nim:1}),
+];
+for(const theme of ['light','dark'])test(`peer medians give the cards a status, colour and bar (${theme})`,async({page},testInfo)=>{
+  await setup(page,{theme,peers:bankPeers});
+  await page.setViewportSize({width:1440,height:1000});
+  await page.goto('/catalog?t=BRBN&f=RAT');
+  const pb=card(page,'P/BV');
+  await expect(pb.locator('.report-ratio-chip')).toHaveText('дешевле аналогов');
+  await expect(pb.locator('.report-ratio-chip')).toHaveClass(/is-good/);
+  await expect(pb.locator('.report-ratio-bar i')).toHaveClass(/is-good/);
+  await expect(pb.locator('.report-ratio-ref')).toHaveText('Медиана 4 аналогов · 2026Q3 — 1,5 ×');
+  await expect(pb.locator('.report-ratio-card-meaning')).toHaveText('За 100 сум собственного капитала на бирже платят 71 сум.');
+  // Loss-makers leave the P/E median: three peers remain.
+  await expect(card(page,'P/E TTM эмитента').locator('.report-ratio-ref')).toContainText('Медиана 3 аналогов');
+  await expect(card(page,'P/E TTM эмитента').locator('.report-ratio-chip')).toHaveText('дешевле аналогов');
+  const roe=card(page,'Рентабельность капитала (ROE)');
+  await expect(roe.locator('.report-ratio-chip')).toHaveText('хуже аналогов');
+  await expect(roe.locator('.report-ratio-chip')).toHaveClass(/is-warn/);
+  // ROA 0.87 is under half the 1.8 median: a red card.
+  const roa=card(page,'Рентабельность активов (ROA)');
+  await expect(roa.locator('.report-ratio-chip')).toHaveClass(/is-bad/);
+  await expect(roa).toHaveClass(/is-alert/);
+  // A ratio the peers do not report stays a plain card.
+  await expect(card(page,'Операционные расходы к доходу').locator('.report-ratio-chip, .report-ratio-bar')).toHaveCount(0);
+  // CBU figures keep their own source rather than the peer median.
+  await expect(card(page,'Капитал к активам').locator('.report-ratio-ref')).toContainText('ЦБ на 01.11.2026');
+  // A card face is short: no card grows past a few lines of text.
+  const heights=await cards(page).evaluateAll(els=>els.map(e=>e.getBoundingClientRect().height));
+  expect(Math.max(...heights)).toBeLessThanOrEqual(220);
+  await page.locator('.terminal-report-ratios').screenshot({path:testInfo.outputPath(`ratio-cards-peers-${theme}.png`)});
 });
