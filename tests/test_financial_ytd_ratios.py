@@ -230,10 +230,16 @@ def test_hmkb_9m_current_ratios_use_year_opening_balances_and_reported_ytd(hmkb_
         '2026-09-30','2025-12-31','2026-09-30']
     assert result['roe']['components'][0]['raw_value']==1480422343
     assert 'report_id=1306' in result['roe']['components'][0]['source_url']
-    # A published loan-loss charge is not a verified loan-only cost of risk;
-    # total assets cannot stand in for the missing earning-assets base.
-    assert result['nim']['value'] is None
-    assert result['nim']['reason']=='AVERAGE_EARNING_ASSETS_MISSING'
+    # A published loan-loss charge is not a verified loan-only cost of risk.
+    # NIM's base is the form-line earning-assets estimate at BOTH dates, never
+    # total assets: lines 2 + 3 + gross loans (7а + 7б, tied to line 7 by 7в).
+    nim=result['nim']
+    opening=1254745710+2341731656+23274799997+690321249
+    closing=1288812892+2259057543+30361825389+1056352067
+    assert float(nim['value'])==pytest.approx(2323944970/((opening+closing)/2)*100*12/9)
+    assert nim['quality']=='valid' and 'earning_assets_estimate' in nim['formula']
+    assert [c['metric_id'] for c in nim['components'][1:]]==['earning_assets_estimate']*2
+    assert all('(оценка)' in c['formula'] for c in nim['components'][1:])
     assert result['cost_of_risk']['value'] is None
     assert result['cost_of_risk']['reason']=='INPUTS_MISSING'
     assert hmkb_rows==original

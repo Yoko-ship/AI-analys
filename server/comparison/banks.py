@@ -9,6 +9,7 @@ from math import prod
 import corporate_actions
 import dividends
 from financial_columns import matrix, share_disclosures
+from financial_columns.derived import bank_earning_assets
 from .evidence import TECH, cell, filing_rows
 from server.terminal import cbu
 from technical_screener import normalize
@@ -58,6 +59,13 @@ def statutory_lines(ticker, period, end, statement, source, extra):
                 key = 'earning_assets'
         if key in LINES:
             candidates[key].append(row)
+    estimated = set()
+    if not candidates['earning_assets']:
+        # The same form-line estimate as NIM, from this filing's own balance sheet.
+        estimate = bank_earning_assets([r for r in rows if r['period_end'] == end.isoformat() and r['role'] == 'PRIMARY'])
+        if estimate:
+            candidates['earning_assets'].append(estimate)
+            estimated.add('earning_assets')
     result = {}
     aliases = {'fee_expense':'fee_expenses', 'net_interest_before_ecl':'net_interest_income_before_provisions'}
     for key in LINES:
@@ -71,7 +79,8 @@ def statutory_lines(ticker, period, end, statement, source, extra):
                 value = float(fact['value']) / (1000 if fact['unit'] == 'UZS' else 1)
                 url = fact['source_url']
         result[key] = cell(float(value)*1000 if value is not None else None, 'UZS', period=period,
-                           source={'url':url, 'period':period} if url else source)
+                           source={'url':url, 'period':period} if url else source, derived=key in estimated,
+                           **({'formula': record.get('formula')} if key in estimated else {}))
     return result, issuer
 
 
