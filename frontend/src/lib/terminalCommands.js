@@ -126,7 +126,7 @@ export function suggestCommands(text, companies, lang = "ru", limit = 12) {
     for (const company of companies || []) {
       const tickers = [company.ticker, ...(company.tickers || [])].map((t) => String(t || "").toUpperCase());
       const hit = tickers.find((t) => t.startsWith(companyQuery.toUpperCase()))
-        || ((company.company_name || "").replace(/\s+/g, " ").toLowerCase().includes(companyQuery.toLowerCase()) ? String(company.ticker).toUpperCase() : null);
+        || (matchesSecurity(companyQuery, [], [(company.company_name || "").replace(/\s+/g, " ")]) ? String(company.ticker).toUpperCase() : null);
       if (hit) out.push({ value: companySearch ? `${hit} ` : join(hit), code: hit, label: company.company_name || hit, kind: "ticker" });
     }
     out.sort((a, b) => Number(!a.code.startsWith(up)) - Number(!b.code.startsWith(up)) || a.code.localeCompare(b.code));
@@ -141,4 +141,5 @@ export function suggestCommands(text, companies, lang = "ru", limit = 12) {
 export function commandText({ ticker, func, market, form }) {
   if (market) return market;
   return [ticker, form && form !== "NSBU" ? form : null, func].filter(Boolean).join(" ");
-}
+}import { matchesSecurity } from "./nameSearch.js";
+

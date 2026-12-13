@@ -32,6 +32,8 @@ export function useMarketData({ toasts: toastsModule, preferences: preferencesMo
 
   const [marketMessage, setMarketMessage] = useState("");
   const [marketError, setMarketError] = useState(false);
+  // Which instrument the rows on screen are: shares must not stay up as «bonds».
+  const loadedType = useRef(null);
 
   const [securitiesMap, setSecuritiesMap] = useState({});
 
@@ -65,8 +67,10 @@ export function useMarketData({ toasts: toastsModule, preferences: preferencesMo
     if (activeView !== "issuers" && activeView !== "market" && activeView !== "heatmap"
       && activeView !== "company" && activeView !== "chart" && activeView !== "main" && activeView !== "auth"
       && activeView !== "profile") return;
-    loadMarketStocks(quoteType).catch((error) => {
-      addToast(error.message, "error");
+    loadMarketStocks(quoteType).catch(() => {
+      // An empty board reports the failure itself; a toast is for rows that stayed.
+      const boardSaysIt = ["market", "heatmap"].includes(activeView) && loadedType.current !== quoteType;
+      if (!boardSaysIt) addToast(mt(language, "loadFailed"), "error");
     });
     if (activeView !== "market") return;
     // Collector writes do not push into an open browser. Re-read the stored
@@ -124,18 +128,19 @@ export function useMarketData({ toasts: toastsModule, preferences: preferencesMo
     // Cold navigation starts independent reads together. A forced refresh waits
     // for new quotes before fetching their supplements, preserving freshness.
     const statsRequest = needsStats && !refresh ? loadTradeStats() : null;
+    // "ordinary"/"preferred" are share-type subsets the server can't filter (it
+    // only knows stock/bond), so fetch stocks and narrow client-side.
+    const requestedType = typeof typeOverride === "string" ? typeOverride : marketType;
+    const apiType = (requestedType === "preferred" || requestedType === "ordinary") ? "stock" : requestedType;
     try {
       const params = new URLSearchParams();
-      // "ordinary"/"preferred" are share-type subsets the server can't filter (it
-      // only knows stock/bond), so fetch stocks and narrow client-side.
-      const requestedType = typeof typeOverride === "string" ? typeOverride : marketType;
-      const apiType = (requestedType === "preferred" || requestedType === "ordinary") ? "stock" : requestedType;
       params.set("type", apiType);
       if (refresh) params.set("refresh", "true");
       const res = await requestMarketData(`/api/market/stocks${params.toString() ? `?${params}` : ""}`, apiFetch);
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Could not load stock prices");
       if (requestId !== marketRequest.current) return;
+      loadedType.current = apiType;
       setMarketRows(Array.isArray(data.stocks) ? data.stocks : []);
       // Merge, don't replace: `refreshed_at`/`trade_date` come from the
       // trade-stats call, which runs on its own and must survive a reload here.
@@ -153,6 +158,7 @@ export function useMarketData({ toasts: toastsModule, preferences: preferencesMo
     } catch (error) {
       if (requestId !== marketRequest.current) return;
       if (!background) {
+        if (loadedType.current !== apiType) setMarketRows([]);
         setMarketError(true);
         setMarketMessage(error.message);
       }

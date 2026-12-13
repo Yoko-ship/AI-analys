@@ -1,3 +1,4 @@
+import { matchesSecurity } from "./nameSearch.js";
 import { ISSUER_FUNCTIONS, MARKET_FUNCTIONS } from "./terminalCommands.js";
 
 // Temporarily offer NSBU only in the catalog. Company pages and source
@@ -25,7 +26,7 @@ export function tableCsv(rows) {
 
 export function filterRows(rows, filters, depositRate = null) {
   return rows.filter(row => {
-    if (filters.query && !`${row.ticker} ${row.name}`.toLowerCase().includes(filters.query.toLowerCase())) return false;
+    if (!matchesSecurity(filters.query, [row.ticker], [row.name])) return false;
     if (filters.kind && row.kind !== filters.kind) return false;
     if (filters.sector && row.sector !== filters.sector) return false;
     if (filters.above_deposit && !(depositRate != null && row.dy != null && row.dy > depositRate)) return false;

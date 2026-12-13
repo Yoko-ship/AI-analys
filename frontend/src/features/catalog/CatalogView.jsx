@@ -1,3 +1,4 @@
+import { matchesSecurity } from "../../lib/nameSearch.js";
 import { dataFetch as fetch } from "../../session/dataFetch.js";
 import { safeHref } from "../../lib/safeHref.js";
 import { apiErrorMessage, readApiResponse, unavailableMessage } from "../../lib/httpErrors.js";
@@ -780,8 +781,7 @@ function CatalogScreen({ language, token, addToast, initialStatus, user }) {
       || (reportFilter === "Audition" && c.audit_count > 0);
     // An entry stands for every ticker of its issuer, so searching for a bond
     // series (ACMT2B4) has to reach the company it belongs to.
-    const matchesSearch = !q || normalizeSearch(c.company_name).includes(q)
-      || (c.tickers?.length ? c.tickers : [c.ticker]).some((t) => t.toLowerCase().includes(q));
+    const matchesSearch = matchesSecurity(q, c.tickers?.length ? c.tickers : [c.ticker], [normalizeSearch(c.company_name)]);
     return matchesSearch && matchesSector && matchesReport && (!valuationUrl || undervaluedTickers.has(c.ticker));
   }).sort((a, b) => (b.total_count || 0) - (a.total_count || 0)
     || String(a.company_name || a.ticker).localeCompare(String(b.company_name || b.ticker), lang)), [catalogComps, sectorFilter, reportFilter, q, lang, valuationUrl, undervaluedTickers]);

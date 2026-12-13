@@ -1,3 +1,4 @@
+import { matchesSecurity } from "./nameSearch.js";
 import registry from '../../../config/company_industries.json' with {type: 'json'};
 
 export const industrySections = registry.sections;
@@ -43,13 +44,12 @@ export function buildIssuerTree({companies = [], securitiesMap = {}, query = '',
     });
     issuers.get(id).securities.push(security);
   }
-  const needle = query.trim().toLocaleLowerCase();
   const sections = new Map();
   for (const issuer of issuers.values()) {
     if (sector && issuer.sector !== sector || group && issuer.group !== group) continue;
     const aliases = Object.keys(registry.aliases).filter(alias => industryOf(alias)?.issuer_id === issuer.id);
-    const search = [issuer.name, ...aliases, ...issuer.securities.flatMap(s => [s.ticker, s.name, s.company_name, s.isin])].join(' ').toLocaleLowerCase();
-    if (needle && !search.includes(needle)) continue;
+    if (!matchesSecurity(query, [...aliases, ...issuer.securities.flatMap(s => [s.ticker, s.isin])],
+      [issuer.name, ...issuer.securities.flatMap(s => [s.name, s.company_name])])) continue;
     if (!sections.has(issuer.sector)) sections.set(issuer.sector, new Map());
     const groups = sections.get(issuer.sector);
     if (!groups.has(issuer.group)) groups.set(issuer.group, []);

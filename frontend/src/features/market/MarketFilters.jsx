@@ -25,6 +25,7 @@ export function MarketFilters({
   setInactiveOnly,
   exportCsv,
   exporting,
+  exportDisabled = exporting,
   exportError,
   colsBtnRef,
   colsOpen,
@@ -68,8 +69,10 @@ export function MarketFilters({
             </div>
           </div>
   );
-  // The off-listing board has none of the listed board's filters, periods or sorts.
-  if (otc) return <div className="market-filterbar"><div className="market-controls">{typeControl}</div></div>;
+  // The off-listing board and the bonds table have none of the share board's filters,
+  // periods, columns or sorts: each brings its own, and a control that moves
+  // nothing on the screen must not be offered.
+  if (otc || (type === "bond" && viewMode === "table")) return <div className="market-filterbar"><div className="market-controls">{typeControl}</div></div>;
   return <div className="market-filterbar">
         <div className="market-controls">
           {/* Level 1: instrument class — stocks vs bonds are not comparable
@@ -114,7 +117,7 @@ export function MarketFilters({
                 {` (${dormantCount})`}
               </span>
             </button>}
-          {viewMode === "table" && <button type="button" className="market-fav-filter market-export-btn" onClick={exportCsv} disabled={exporting} aria-busy={exporting} title={mt(lang, "exportCsv")}>
+          {viewMode === "table" && <button type="button" className="market-fav-filter market-export-btn" onClick={exportCsv} disabled={exportDisabled} aria-busy={exporting} title={mt(lang, "exportCsv")}>
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="M7 10l5 5 5-5" /><path d="M12 15V3" /></svg>
               <span className="market-btn-label">{exporting ? lang === "en" ? "Preparing CSV…" : lang === "uz" ? "CSV tayyorlanmoqda…" : "Подготовка CSV…" : mt(lang, "exportCsv")}</span>
             </button>}

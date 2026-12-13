@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { marketVolumeMetrics, marketVolumeShare } from "../frontend/src/lib/marketVolume.js";
+import { compareSessionActivity, fromEarlierSession, marketVolumeMetrics, marketVolumeShare } from "../frontend/src/lib/marketVolume.js";
 
 test("map and table volume metrics use the prepared period and current market total", () => {
   const row = { stockVolume: 1000000, stockQuantity: 1000, stockTradeCount: 4,
@@ -40,4 +40,26 @@ test("a period's average deal is the server's, measured over the sessions that c
   assert.equal(marketVolumeMetrics(row, {}).avgTrade, 453719);
   // A session, where every deal is counted, still divides.
   assert.equal(avgTradeValue({ stockVolume: 1000000, stockTradeCount: 4 }), 250000);
+});
+
+test("a turnover from an earlier session is told apart from the board's session", () => {
+  // 06.11.2026: INFB last traded on 28.08 for 146 bn and led «Объём» above HMKB,
+  // the security that actually led the session on the page.
+  assert.equal(fromEarlierSession({ last_trade_date: "28.08.2026" }, "20261106"), true);
+  assert.equal(fromEarlierSession({ last_trade_date: "2026-11-06" }, "20261106"), false);
+  assert.equal(fromEarlierSession({ last_trade_date: "28.08.2026" }, null), false);
+  assert.equal(fromEarlierSession({}, "20261106"), false);
+});
+
+test("activity sorts by the board's session first, then earlier sessions, then empty", () => {
+  const rows = [["INFB", 146e9, "28.08.2026"], ["NONE", null, "06.11.2026"], ["HMKB", 2e9, "06.11.2026"],
+    ["ORFI", 53e9, "27.07.2021"], ["URTS", 1e9, "2026-11-06"], ["NEVER", null, null]]
+    .map(([ticker, stockVolume, last_trade_date]) => ({ ticker, stockVolume, last_trade_date }));
+  const order = (boardDay, sign) => rows.slice().sort((a, b) =>
+    compareSessionActivity(a, b, a.stockVolume, b.stockVolume, boardDay)
+    || (a.stockVolume === null) - (b.stockVolume === null) || sign * (a.stockVolume - b.stockVolume)).map((r) => r.ticker);
+  assert.deepEqual(order("20261106", -1), ["HMKB", "URTS", "INFB", "ORFI", "NONE", "NEVER"]);
+  assert.deepEqual(order("20261106", 1), ["URTS", "HMKB", "ORFI", "INFB", "NONE", "NEVER"]);
+  // Over a period there is no single session to prefer.
+  assert.deepEqual(order(null, -1), ["INFB", "ORFI", "HMKB", "URTS", "NONE", "NEVER"]);
 });

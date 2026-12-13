@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { compact as fmtCompact, num as fmtNumber, pct as fmtPct, price as fmtPrice } from "../../lib/format.js";
 import { marketTone } from "../../lib/marketData.js";
+import { matchesSecurity } from "../../lib/nameSearch.js";
 import "./otcBoard.css";
 
 // Off-listing («Вне листинга», exchange market SMS) sessions — administrators
@@ -47,9 +48,7 @@ export function OtcBoard({ lang, apiFetch }) {
   }, [apiFetch, day]);
 
   const rows = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    const list = (data?.rows || []).filter((r) => !needle
-      || [r.ticker, r.isin, r.name].some((v) => String(v || "").toLowerCase().includes(needle)));
+    const list = (data?.rows || []).filter((r) => matchesSecurity(query, [r.ticker, r.isin], [r.name]));
     const col = COLUMNS.find((c) => c.key === sort.key);
     return [...list].sort((a, b) => {
       const x = a[sort.key], y = b[sort.key];

@@ -8,6 +8,7 @@ export function MarketHeader({
   loading,
   rows,
   compact = false,
+  bonds = false,
   showSearch,
   query,
   onQueryChange
@@ -15,8 +16,8 @@ export function MarketHeader({
   return <article className="panel market-hero-panel">
         <div className="market-hero-copy">
           {!compact && <><div className="panel-label">{mt(lang, "nav")}</div>
-          <h1>{mt(lang, "title")}</h1>
-          <p>{mt(lang, "subtitle")}</p></>}
+          <h1>{mt(lang, bonds ? "bondsTitle" : "title")}</h1>
+          <p>{mt(lang, bonds ? "bondsSubtitle" : "subtitle")}</p></>}
           <p data-testid="market-last-update" role="status" title={marketStampTitle(meta, lang)}>
             {meta?.refreshed_at ? <>
               {mt(lang, "lastQuoteUpdate")}: {" "}

@@ -7,6 +7,8 @@ import BondPaymentCalendar from "./BondPaymentCalendar.jsx";
 import { TermInfo } from "../../shared/TermInfo.jsx";
 
 import { marketTone } from "../../lib/marketData.js";
+import { mt } from "../../shared/marketCopy.jsx";
+import { matchesSecurity } from "../../lib/nameSearch.js";
 import { bondBlockedText, bondMetricText, bondMissingTerms, bondStatusText } from "./publicText.js";
 
 // ---------------------------------------------------------------------------
@@ -121,6 +123,7 @@ function BondsView({ language, onOpenBond, embedded = false }) {
   const t = (ru, uz, en) => (lang === "uz" ? uz : lang === "en" ? en : ru);
   const [data, setData] = React.useState(null);
   const [error, setError] = React.useState(false);
+  const [attempt, setAttempt] = React.useState(0);
   const [mode, setMode] = React.useState("screener");
   const [q, setQ] = React.useState("");
   const [term, setTerm] = React.useState("");
@@ -141,13 +144,16 @@ function BondsView({ language, onOpenBond, embedded = false }) {
       .then((d) => { if (alive) { if (d && d.ok) setData(d); else setError(true); } })
       .catch(() => { if (alive) setError(true); });
     return () => { alive = false; };
-  }, []);
+  }, [attempt]);
 
   // Inside the market page's «Облигации» segment the panel chrome is the market
   // page's own; standalone (the /bond/{T} card's neighbours) it brings its own.
   const Wrap = embedded ? "div" : "section";
   const wrapClass = embedded ? "bondsec bondsec-embedded" : "panel bondsec";
-  if (error) return <Wrap className={wrapClass}><p className="muted">{t("Раздел облигаций недоступен", "Obligatsiyalar bo'limi mavjud emas", "Bonds section unavailable")}</p></Wrap>;
+  if (error) return <Wrap className={wrapClass}><div className="market-empty-cell market-load-error" role="alert">
+    <p>{t("Не удалось загрузить облигации", "Obligatsiyalarni yuklab bo‘lmadi", "Could not load bonds")}</p>
+    <button type="button" className="ghost-btn" onClick={() => { setError(false); setAttempt((n) => n + 1); }}>{mt(lang, "retry")}</button>
+  </div></Wrap>;
   if (!data) return <Wrap className={wrapClass}><p className="muted">{t("Загрузка…", "Yuklanmoqda…", "Loading…")}</p></Wrap>;
 
   const money = (v) => fmtCompact(v, lang);
@@ -199,12 +205,7 @@ function BondsView({ language, onOpenBond, embedded = false }) {
     cov: bondCoverage(b),
   }));
 
-  const needle = q.trim().toLowerCase();
-  let filtered = rows;
-  if (needle) {
-    filtered = filtered.filter((r) =>
-      `${r.ticker} ${r.issuer} ${r.b.isin || ""} ${r.b.name || ""}`.toLowerCase().includes(needle));
-  }
+  let filtered = rows.filter((r) => matchesSecurity(q, [r.ticker, r.b.isin], [r.issuer, r.b.name]));
   if (term !== "") {
     filtered = filtered.filter((r) => {
       if (r.years == null) return false;

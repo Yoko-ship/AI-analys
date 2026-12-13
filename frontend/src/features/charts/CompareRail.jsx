@@ -1,9 +1,11 @@
+import { listingMatcher } from "../../lib/listingSearch.js";
 import React from "react";
 import { CompanyLogo } from "../../shared/CompanyLogo.jsx";
 import { formatMarketNumber } from "../../shared/format.jsx";
 import { formatChangePercent } from "../../shared/format.jsx";
 import { sectorLabel } from "../../shared/marketCopy.jsx";
 import { sectorOf } from "../../lib/sectors.js";
+const asListing = (r) => ({ ticker: r.ticker, isin: r.isin, names: [r.name] });
 
 /**
  * «Сравнить с» — the reference's compare strip, a row of peer cards under the
@@ -32,10 +34,9 @@ function AdvancedCompareBar({ peers, allRows, securitiesMap, selected, colors, o
     setArrows({ left: el.scrollLeft > 4, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 4 });
   }, []);
   const needle = q.trim().toUpperCase();
-  const matches = (r) => String(r.ticker || "").toUpperCase().includes(needle)
-    || String(r.name || "").toUpperCase().includes(needle);
+  const isFound = listingMatcher(needle, (allRows || []).map(asListing));
   const found = needle
-    ? (allRows || []).filter((r) => Number.isFinite(r.lastPrice) && r.lastPrice > 0 && matches(r)).slice(0, 40)
+    ? (allRows || []).filter((r) => Number.isFinite(r.lastPrice) && r.lastPrice > 0 && isFound(r.ticker)).slice(0, 40)
     : peers;
   // Whatever is ON the chart stays at the head of the strip, even when a search
   // excludes it: otherwise taking a line off means first searching for it again.
@@ -126,9 +127,9 @@ function AdvancedChartRail({ rows, securitiesMap, ticker, favorites, onToggleFav
   const priced = (rows || []).filter((r) => Number.isFinite(r.lastPrice) && r.lastPrice > 0);
   const needle = q.trim().toUpperCase();
 
+  const isFound = listingMatcher(needle, (rows || []).map(asListing));
   const list = needle
-    ? priced.filter((r) => String(r.ticker || "").toUpperCase().includes(needle)
-        || String(r.name || "").toUpperCase().includes(needle)).slice(0, 40)
+    ? priced.filter((r) => isFound(r.ticker)).slice(0, 40)
     : null;
 
   const row = (r) => {

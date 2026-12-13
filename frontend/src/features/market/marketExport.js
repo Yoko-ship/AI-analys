@@ -84,7 +84,7 @@ export function createMarketExport({
     [mt(lang, "csvSort"), sortKeys.length ? sortKeys.map(({
       key,
       dir
-    }) => `${SORT_LABEL_OF[key] || key} ${dir === "asc" ? "↑" : "↓"}`).join(" → ") : mt(lang, "csvSortDefault")].map(cell).join(sep), [mt(lang, "csvRows"), visibleRows.length].map(cell).join(sep), [mt(lang, "csvMoneyNote"), ""].map(cell).join(sep), [mt(lang, "csvSources"), ""].map(cell).join(sep), ""];
+    }) => `${SORT_LABEL_OF[key] || key} ${dir === "asc" ? "↑" : "↓"}`).join(" → ") : mt(lang, windowed ? "csvSortPeriod" : "csvSortDefault")].map(cell).join(sep), [mt(lang, "csvRows"), visibleRows.length].map(cell).join(sep), [mt(lang, "csvMoneyNote"), ""].map(cell).join(sep), [mt(lang, "csvSources"), ""].map(cell).join(sep), ""];
     // The file carries exactly the columns the board shows, in the board's order
     // (frozen ones first): ticker and company, which cannot be hidden, then every
     // column the reader left switched on. A column switched off on screen is

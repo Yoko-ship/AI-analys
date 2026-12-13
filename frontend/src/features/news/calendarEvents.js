@@ -4,6 +4,7 @@
 // Days are "YYYY-MM-DD" strings throughout. Comparing them as strings is
 // comparing them as dates, and no Date ever crosses a time zone: an event filed
 // for 1 October is on 1 October for a reader in New York too.
+import { matchesSecurity } from "../../lib/nameSearch.js";
 import { localizedCalendarTitle } from "../../lib/calendarTitle.js";
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -90,10 +91,7 @@ export function viewWindow(view, anchor, range) {
 }
 
 export function matchesCompany(ev, query) {
-  const q = String(query || "").trim().toLowerCase();
-  if (!q) return true;
-  if (String(ev.organization || "").toLowerCase().includes(q)) return true;
-  return [ev.ticker, ...(ev.tickers || [])].some((t) => t && String(t).toLowerCase().includes(q));
+  return matchesSecurity(query, [ev.ticker, ...(ev.tickers || [])], [ev.organization]);
 }
 
 export function filterEvents(items, { types, company }) {

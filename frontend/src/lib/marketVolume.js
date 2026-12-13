@@ -32,3 +32,20 @@ export function marketVolumeMetrics(row, stats) {
     volShare: marketVolumeShare(row, stats),
   };
 }
+
+// Columns that state how much traded IN A SESSION. A security that did not trade
+// on the board's session keeps the figure of its own last one, which may be years old.
+export const SESSION_ACTIVITY = new Set(["volume", "volQty", "avgTrade", "bigTrade", "volShare"]);
+
+export function fromEarlierSession(row, boardDay) {
+  const day = marketRowDay(row);
+  return Boolean(boardDay && day && day !== boardDay);
+}
+
+// Turnovers of different days are not one ranking: whatever traded in the board's
+// session comes first in either direction. Empty cells are left to the caller,
+// which sinks them below everything.
+export function compareSessionActivity(a, b, aValue, bValue, boardDay) {
+  if (!Number.isFinite(aValue) || !Number.isFinite(bValue)) return 0;
+  return Number(fromEarlierSession(a, boardDay)) - Number(fromEarlierSession(b, boardDay));
+}

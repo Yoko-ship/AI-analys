@@ -18,6 +18,7 @@ import { formatMarketNumber, formatRatio } from "../../shared/format.jsx";
 import { formatCompactVolume, marketDisplayPrice } from "../../shared/marketModel.jsx";
 import {marketIndustryLabel} from '../../shared/industryCopy.js';
 import { marketVolumeMetrics } from "../../lib/marketVolume.js";
+import { listingMatcher } from "../../lib/listingSearch.js";
 import { formatMapMetric, HeatmapMetricPicker, mapMetricCoverage, useHeatmapMetrics } from "./HeatmapMetrics.jsx";
 import { HeatmapPreview, useHeatmapHover } from './HeatmapPreview.jsx';
 
@@ -67,10 +68,6 @@ function heatmapShortName(name) {
   const m = name.match(/["""«»]([^"""«»]+)["""«»]/);
   const base = m ? m[1] : name.replace(/\s+(AJ|ATB|MK|OAJ|XK)\b.*/i, "").trim();
   return base.length > 13 ? base.slice(0, 12) + "…" : base;
-}
-
-function normalizeHeatmapSearch(text) {
-  return text.trim().toLocaleLowerCase().replace(/[‘’ʻʼ`]/g, "'");
 }
 
 // Bruls/Huizing/van Wijk squarified treemap. Every returned rectangle keeps
@@ -133,7 +130,7 @@ function squarifyTreemap(items, x, y, width, height) {
   return output;
 }
 
-function MarketHeatmap({ filters, viewControl, presentation = 'map', isAdmin = false, rows, companies, securitiesMap, language, onAnalyze, onOpenCompany, type, mapData, stats, period = "1d", initialArea = "movement", emptyFiltered = false, onResetFilters }) {
+function MarketHeatmap({ filters, viewControl, presentation = 'map', isAdmin = false, rows, listed = rows, companies, securitiesMap, language, onAnalyze, onOpenCompany, type, mapData, stats, period = "1d", initialArea = "movement", emptyFiltered = false, onResetFilters }) {
   // Which question the map is drawing. Over a window every cell's colour is the
   // change over it and its bottom meter is the turnover over it — the caller
   // has already restated the rows (see `mapRows`), so the board arithmetic
@@ -242,10 +239,11 @@ function MarketHeatmap({ filters, viewControl, presentation = 'map', isAdmin = f
     && matchesCapitalization(row, minCapitalization)
     && changeBand(row)
   ));
-  const needle = normalizeHeatmapSearch(query);
+  const needle = query.trim();
+  const isFound = listingMatcher(needle, [...(listed || []), ...marketRows].map(row => ({ticker: row.ticker, isin: row.isin, names: [nameOf(row)]})));
   const visibleRows = needle ? tradedRows.filter(row => selectedTicker
     ? row.ticker === selectedTicker
-    : normalizeHeatmapSearch(`${row.ticker} ${nameOf(row)}`).includes(needle)) : tradedRows;
+    : isFound(row.ticker)) : tradedRows;
   const searchEmpty = Boolean(needle && !visibleRows.length);
   const {zoom, changeZoom, setViewport, onClickCapture, onPointerDownCapture} = useHeatmapZoom(
     closePreview, !matrixMode && visibleRows.length > 0,

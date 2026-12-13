@@ -1,3 +1,4 @@
+import { mt } from "./shared/marketCopy.jsx";
 import { Suspense, useEffect } from "react";
 import { loadConfig } from "./lib/flags.js";
 import { setTrackedUser } from "./lib/track.js";
@@ -59,7 +60,7 @@ function App() {
   const shell = useShell({ session, preferences, navigation, market, notifications, auth, toasts });
   const { activeView, setActiveView, openCompanyPage, openNewsArticle, adminSection, setAdminSection, openAnnouncementArticle, newsId, backToNewsCalendar, companyTicker, openChartPage, prevView, chartState, openBondPage } = navigation;
   const { language, theme } = preferences;
-  const { marketLoadVersion, marketRows, marketTradeStats, securitiesMap, companies, catalogStatus, setMarketType, marketMeta, marketLoading, marketMessage, marketQuery, setMarketQuery, marketType, loadMarketStocks, marketFinancials } = market;
+  const { marketLoadVersion, marketRows, marketTradeStats, securitiesMap, companies, catalogStatus, setMarketType, marketMeta, marketLoading, marketError, marketMessage, marketQuery, setMarketQuery, marketType, loadMarketStocks, marketFinancials } = market;
   const { token, user, apiFetch, favoriteTickers, hasProAccess, canAccessCatalog } = session;
   const { addToast } = toasts;
   const { setAnalysisCompany } = research;
@@ -228,13 +229,15 @@ function App() {
               rows={marketRows}
               meta={marketMeta}
               loading={marketLoading}
+              error={marketError}
+              onRetry={() => { loadMarketStocks().catch(() => {}); }}
               loadVersion={marketLoadVersion}
               message={marketMessage}
               query={marketQuery}
               onQueryChange={setMarketQuery}
               type={marketType}
               onTypeChange={setMarketType}
-              onRefresh={() => { loadMarketStocks(null, { refresh: true }).catch((error) => addToast(error.message, "error")); }}
+              onRefresh={() => { loadMarketStocks(null, { refresh: true }).catch(() => addToast(mt(language, "loadFailed"), "error")); }}
               onAnalyze={(ticker) => {
                 setAnalysisCompany(ticker || "");
                 setActiveView("analysis");

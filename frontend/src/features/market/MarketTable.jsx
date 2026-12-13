@@ -2,6 +2,7 @@ import React from "react";
 import { mt } from "../../shared/marketCopy.jsx";
 import { CompanyPreviewProvider } from "./CompanyPreview.jsx";
 import { MarketRow } from "./MarketRow.jsx";
+import { MarketLoadError } from "./MarketLoadError.jsx";
 const EMPTY_SECURITY = {};
 import { MarketColMenu, MarketFloatScroll, MarketStickyHead } from "./TableOverlays.jsx";
 import { BondsView } from "../bonds/index.js";
@@ -20,6 +21,8 @@ export function MarketTable({
   onOpenBond,
   onAnalyze,
   loading,
+  loadFailed = false,
+  onRetry,
   rows,
   sectorMapRows,
   companies,
@@ -60,12 +63,13 @@ export function MarketTable({
   React.useLayoutEffect(() => {
     rowActions.current = {onOpenCompany, onAnalyze, onToggleFavorite, openPanel};
   }, [onOpenCompany, onAnalyze, onToggleFavorite, openPanel]);
-  return <CompanyPreviewProvider enabled={isAdmin} lang={lang} changePeriod={changePeriod} onOpenCompany={onOpenCompany || onAnalyze}>{viewMode === "table" && type === "bond" ? <BondsView language={lang} onOpenBond={onOpenBond || onAnalyze} embedded /> : viewMode === "heatmap" ? blocksMarketContent(loading, rows.length) ? <HeatmapLayout lang={lang} filters={heatmapFilters} viewControl={heatmapViewControl}><p className="market-empty-cell">{mt(lang, "loading")}</p></HeatmapLayout> : <MarketHeatmap
+  return <CompanyPreviewProvider enabled={isAdmin} lang={lang} changePeriod={changePeriod} onOpenCompany={onOpenCompany || onAnalyze}>{viewMode === "table" && type === "bond" ? <BondsView language={lang} onOpenBond={onOpenBond || onAnalyze} embedded /> : loadFailed ? viewMode === "heatmap" ? <HeatmapLayout lang={lang} filters={heatmapFilters} viewControl={heatmapViewControl}><MarketLoadError lang={lang} onRetry={onRetry} /></HeatmapLayout> : <MarketLoadError lang={lang} onRetry={onRetry} /> : viewMode === "heatmap" ? blocksMarketContent(loading, rows.length) ? <HeatmapLayout lang={lang} filters={heatmapFilters} viewControl={heatmapViewControl}><p className="market-empty-cell">{mt(lang, "loading")}</p></HeatmapLayout> : <MarketHeatmap
     filters={heatmapFilters}
     viewControl={heatmapViewControl}
     presentation={mapPresentation}
     isAdmin={isAdmin}
     rows={sectorMapRows}
+    listed={rows}
     emptyFiltered={filtered && rows.length > 0}
     onResetFilters={onResetFilters}
     companies={companies}
