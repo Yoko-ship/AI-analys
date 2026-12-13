@@ -230,10 +230,16 @@ def test_hmkb_9m_current_ratios_use_year_opening_balances_and_reported_ytd(hmkb_
         '2026-09-30','2025-12-31','2026-09-30']
     assert result['roe']['components'][0]['raw_value']==1480422343
     assert 'report_id=1306' in result['roe']['components'][0]['source_url']
-    # A published loan-loss charge is not a verified loan-only cost of risk;
-    # total assets cannot stand in for the missing earning-assets base.
-    assert result['nim']['value'] is None
-    assert result['nim']['reason']=='AVERAGE_EARNING_ASSETS_MISSING'
+    # A published loan-loss charge is not a verified loan-only cost of risk.
+    # NIM's base is the form-line earning-assets estimate at BOTH dates, never
+    # total assets: lines 2 + 3 + gross loans (7а + 7б, tied to line 7 by 7в).
+    nim=result['nim']
+    opening=1254745710+2341731656+23274799997+690321249
+    closing=1288812892+2259057543+30361825389+1056352067
+    assert float(nim['value'])==pytest.approx(2323944970/((opening+closing)/2)*100*12/9)
+    assert nim['quality']=='valid' and 'earning_assets_estimate' in nim['formula']
+    assert [c['metric_id'] for c in nim['components'][1:]]==['earning_assets_estimate']*2
+    assert all('(оценка)' in c['formula'] for c in nim['components'][1:])
     assert result['cost_of_risk']['value'] is None
     assert result['cost_of_risk']['reason']=='INPUTS_MISSING'
     assert hmkb_rows==original
@@ -257,9 +263,12 @@ def test_rv_uses_verified_earning_assets_and_loan_only_costs(hmkb_rows, monkeypa
     bank_ratios.enrich_interim({'ticker': 'HMKB'}, row, [], set(), '2026-09-30')
     assert row['nim'] == pytest.approx(2_323_944_970 / 30_500_000_000 * 100 * 12 / 9)
     assert row['cost_of_risk'] == pytest.approx(150_000_000 / ((23_274_799_997 + 30_361_825_389) / 2) * 100 * 12 / 9)
-    row.update(nim=None, cost_of_risk=None)
+    # CIR reaches the screener under the report card's code, for its peer median.
+    assert row['cost_to_income'] == pytest.approx(1819867178 / 4249412165 * 100)
+    assert 'cir' not in row
+    row.update(nim=None, cost_of_risk=None, cost_to_income=None)
     bank_ratios.enrich_interim({'ticker': 'HMKB'}, row, [], {'2025'}, '2026-09-30')
-    assert row['nim'] is None and row['cost_of_risk'] is None
+    assert row['nim'] is None and row['cost_of_risk'] is None and row['cost_to_income'] is None
 
 
 @pytest.mark.parametrize('end,months',[('2026-03-31',3),('2026-06-30',6),('2026-09-30',9)])

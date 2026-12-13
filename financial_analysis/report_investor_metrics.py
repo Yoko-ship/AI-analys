@@ -18,7 +18,12 @@ from financial_columns import nsbu as nsbu_lines
 from .sector_numbers import decimal, number, ratio, total
 
 ADDITIONAL = {'P2', 'P7', 'P8'}
-VERSION = 'report-investor-metrics-13'
+# Calculated and kept in the run record, but not published: each restates a
+# figure the reader already has. P1 is net profit over CLOSING assets beside
+# ROA on average assets, P4 pre-tax profit over closing equity beside ROE, and
+# the total equity amount sits beside book value per share and P/B.
+WITHHELD = {'P1', 'P4', 'book_value'}
+VERSION = 'report-investor-metrics-14'
 HISTORICAL_METRICS = {'book_value_per_share', 'price_to_book', 'eps_basic', 'ebit'}
 SHARE_METRICS = {'price_to_book', 'book_value_per_share', 'eps_basic', 'eps_closing_estimate',
                  'pe_annualized', 'forward_pe_fy1', 'forward_pe_ntm'}
@@ -1734,10 +1739,12 @@ def project(report):
         except Exception:
             logging.getLogger(__name__).warning('Issuer P/E unavailable for %s', report['issuer']['ticker'], exc_info=True)
     if not is_enterprise:
-        report['ratios'] = [r for r in metrics if r['metric_code'] in SHARE_METRICS | {'issuer_pe_ttm'}] + report['ratios']
+        report['ratios'] = [r for r in [r for r in metrics if r['metric_code'] in SHARE_METRICS | {'issuer_pe_ttm'}]
+                            + report['ratios'] if r['metric_code'] not in WITHHELD]
         report['ratio_policy_version'] = VERSION
         return report
     report['additional_ratios'] = [r for r in report['ratios'] if r['metric_code'] in ADDITIONAL]
-    report['ratios'] = metrics + [r for r in report['ratios'] if r['metric_code'] not in ADDITIONAL]
+    report['ratios'] = [r for r in metrics + [r for r in report['ratios'] if r['metric_code'] not in ADDITIONAL]
+                        if r['metric_code'] not in WITHHELD]
     report['ratio_policy_version'] = VERSION
     return report

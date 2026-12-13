@@ -282,6 +282,26 @@ def test_statutory_bank_detail_uses_filing_lines_and_period_end_share_disclosure
     assert cells['shares']['as_of'] == '2025-12-31'
 
 
+def test_bank_without_an_earning_assets_line_gets_the_form_line_estimate(source, monkeypatch):
+    import json
+    from pathlib import Path
+    from financial_columns import observations, share_disclosures
+    service, _, _ = source
+    matrix = json.loads((Path(__file__).parent / 'fixtures/financial_columns/hmkb_2025_matrix.json').read_text())
+    fee = next(r['cells']['2025'] for r in matrix['rows'] if r['metric_id'] == 'fee_income')
+    lines = {'1': ('cash', '900'), '2': ('central_bank_balances', '1000'), '3': ('bank_balances', '500'),
+             '7': ('loans_and_leases', '2000'), '7а': ('loans_gross', '2100'), '7в': ('loan_lease_allowance', '100')}
+    rows = [fee] + [{**fee, 'source_form': 'BANK_BS', 'kind': 'stock', 'source_code': code, 'metric_id': metric,
+                     'raw_label': metric, 'value': value, 'quality': 'valid', 'mapping_issue': None}
+                    for code, (metric, value) in lines.items()]
+    monkeypatch.setattr(observations, 'nsbu', lambda docs: deepcopy(rows))
+    monkeypatch.setattr(share_disclosures, 'read', lambda *args: None)
+    cell = service.compare(['HMKB'], '2025')['companies'][0]['metrics']['earning_assets']
+    # Lines 2 + 3 + gross loans 7а (line 7 = 7а − 7в); cash is not interest-earning.
+    assert cell['value'] == 3600000
+    assert cell['status'] == 'derived' and '(оценка)' in cell['formula']
+
+
 def test_industry_comparison_uses_exact_form_rows_and_security_history(source, monkeypatch):
     import json
     from datetime import timedelta

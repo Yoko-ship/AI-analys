@@ -100,6 +100,111 @@ def _filed_pair(rows, form, fields, *, per_maturity=False):
     return parts
 
 
+# Bank form No. 1 lines that earn interest, other than loans: balances with the
+# CBU (2) and other banks (3), trading securities (4а) and investments (5а)
+# before allowances, reverse repo (6), purchased bills (8а) and customer
+# obligations on instruments (9). Cash, fixed assets and receivables do not.
+EARNING_ASSET_LINES = {'2': 'central_bank_balances', '3': 'bank_balances', '4а': 'trading_securities',
+                       '5а': 'investments_gross', '6': 'reverse_repo', '8а': 'bills_gross',
+                       '9': 'customer_instrument_obligations'}
+LOAN_LINES = {'7': 'loans_and_leases', '7а': 'loans_gross', '7б': 'leases_gross',
+              '7в': 'loan_lease_allowance', '7г': 'loans_leases_net'}
+EARNING_ASSETS_FORMULA = 'BANK_BS:2 + 3 + 4а + 5а + 6 + {loans} + 8а + 9 (оценка)'
+
+
+def _same(a, b):
+    # Filed in thousand UZS; one unit or a millionth absorbs rounding only.
+    return a is not None and b is not None and abs(a - b) <= max(Decimal(1), abs(b) * Decimal('0.000001'))
+
+
+def _gross_loans(lines):
+    """Loans and leases before allowances, and how far the form confirms it.
+
+    Line 7 is filed gross by some banks and net by others, and 7г is sometimes
+    zero or a stray figure, so no single line is trusted. The 7а + 7б sum is
+    taken when line 7 or 7г ties it to the allowance; otherwise 7г + |7в| when
+    line 7 states that gross amount. An untied sum is still an estimate.
+    Returns (amount, rows, basis, confirmed), or None when nothing usable.
+    """
+    if not any(code in lines for code in LOAN_LINES):
+        return Decimal(0), [], '7', True
+    def value(code):
+        row = lines.get(code)
+        if row is None or row.get('value') is None or row.get('quality') not in {'valid', 'warn'}:
+            return None
+        return Decimal(row['value'])
+    line7, loans, leases, allowance, net = (value(code) for code in LOAN_LINES)
+    reserve = abs(allowance) if allowance is not None else None
+    leases_ok = '7б' not in lines or leases is not None
+    sub = loans + (leases or 0) if loans is not None and leases_ok else None
+    sub = sub if sub is not None and sub > 0 else None
+    via_net = net + reserve if net is not None and net > 0 and reserve is not None else None
+    sub_rows = [lines[c] for c in ('7а', '7б') if c in lines]
+    net_rows = [lines['7г'], lines['7в']] if via_net is not None else []
+    if sub is not None:
+        tied = (_same(line7, sub) or (reserve is not None and (_same(line7, sub - reserve) or _same(net, sub - reserve))))
+        if tied:
+            return sub, sub_rows, '(7а + 7б)', True
+    if via_net is not None and _same(line7, via_net):
+        return via_net, net_rows, '(7г + |7в|)', True
+    if sub is not None:
+        return sub, sub_rows, '(7а + 7б)', False
+    if via_net is not None:
+        return via_net, net_rows, '(7г + |7в|)', False
+    # A bank that files its loan lines as zero has no loans; any line it filed
+    # but cannot be read leaves the amount unknown.
+    present = [c for c in ('7', '7а', '7б', '7г') if c in lines]
+    filed = [v for v in (line7, loans, leases, net) if v is not None]
+    if present and len(filed) == len(present) and all(v == 0 for v in filed):
+        return Decimal(0), [lines[c] for c in present], '7', True
+    return None
+
+
+def bank_earning_assets(rows):
+    """Estimated interest-earning assets of one NSBU bank balance sheet.
+
+    Every line is pinned by its form code and line ID. An absent line counts as
+    zero; a filed line that is blocked, unresolved or negative leaves no
+    estimate. Returns the derived row, or None.
+    """
+    lines = {}
+    wanted = {**EARNING_ASSET_LINES, **LOAN_LINES}
+    for row in rows:
+        code = row.get('source_code')
+        if (row.get('source_form') != 'BANK_BS' or row.get('kind') != 'stock' or code not in wanted
+                or row.get('metric_id') != wanted[code] or row.get('unit') != 'UZS_thousand'):
+            continue
+        if code in lines:
+            return None
+        lines[code] = row
+    if not lines:
+        return None
+    parts, total = [], Decimal(0)
+    for code in EARNING_ASSET_LINES:
+        row = lines.get(code)
+        if row is None:
+            continue
+        if row.get('value') is None or row.get('quality') not in {'valid', 'warn'} or Decimal(row['value']) < 0:
+            return None
+        parts.append(row)
+        total += Decimal(row['value'])
+    loans = _gross_loans(lines)
+    if loans is None:
+        return None
+    amount, loan_rows, basis, confirmed = loans
+    parts += loan_rows
+    if not parts:
+        return None
+    warn = not confirmed or any(p.get('quality') == 'warn' for p in parts)
+    reason = 'BANK_LOANS_UNCONFIRMED' if not confirmed else next(
+        (p.get('reason') for p in parts if p.get('quality') == 'warn' and p.get('reason')), None)
+    return {**parts[0], 'metric_id': 'earning_assets_estimate', 'raw_label': 'Interest-earning assets (estimate)',
+            'source_form': 'DERIVED', 'source_code': None, 'raw_value': None, 'value': str(total + amount),
+            'components': parts, 'formula': EARNING_ASSETS_FORMULA.format(loans=basis), 'estimate': True,
+            'origin': 'UZStock_calculated', 'unit': 'UZS_thousand',
+            'quality': 'warn' if warn else 'valid', 'reason': reason if warn else None}
+
+
 def enrich(observations, *, template=None):
     result = list(observations)
     groups = defaultdict(list)
@@ -171,6 +276,10 @@ def enrich(observations, *, template=None):
                         and r.get('unit') == 'UZS_thousand']
             add('customer_funds', 'Customer deposits', [(field, 1) for field in codes],
                 'BANK_BS:15 + BANK_BS:16 + BANK_BS:17', inputs=deposits)
+            if not any(r.get('metric_id') == 'earning_assets_estimate' for r in rows):
+                estimate = bank_earning_assets(rows)
+                if estimate:
+                    result.append(estimate)
         if standard == 'NSBU' and 'BANK_PL' in forms:
             add('operating_income_before_ecl', 'Operating income before credit losses',
                 [('net_interest_before_ecl', 1), ('noninterest_income', 1), ('noninterest_expense', -1)],

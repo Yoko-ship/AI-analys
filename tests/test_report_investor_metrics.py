@@ -10,7 +10,7 @@ from financial_columns import source_store
 
 
 REPORT = json.loads((Path(__file__).parent / 'fixtures/sector_ui_report.json').read_text())
-NEW = {'operating_margin', 'book_value', 'interest_debt_to_equity', 'price_to_book', 'eps_basic'}
+NEW = {'operating_margin', 'interest_debt_to_equity', 'price_to_book', 'eps_basic'}
 
 
 @pytest.fixture
@@ -1627,7 +1627,7 @@ def test_unavailable_optional_history_keeps_current_report(report, monkeypatch):
     def unavailable(*args):
         raise OSError('optional history unavailable')
     monkeypatch.setattr(share_disclosures,'prior_dates',unavailable)
-    assert metrics(report)['book_value']['value'] == 6375622697.23
+    assert metrics(report)['operating_margin']['value'] == pytest.approx(373505355 / 3205904736 * 100)
 
 
 def test_expired_trade_on_latest_balance_is_preserved_as_a_dated_valuation(biok_report,monkeypatch):
@@ -1683,8 +1683,9 @@ def test_uzmk_primary_ratios_use_operating_profit_and_equity_not_pretax_profit(r
     assert not {'P2', 'P7', 'P8', 'current_ratio', 'quick_ratio'} & rows.keys()
     assert {r['metric_code'] for r in public['additional_ratios']} == {'P2', 'P7', 'P8'}
     assert rows['operating_margin']['value'] == pytest.approx(373505355 / 3205904736 * 100)
-    assert rows['book_value']['value'] == 6375622697.23
-    assert rows['book_value']['unit'] == 'UZS_thousand'
+    # Restatements of figures the reader already has are not published.
+    assert not {'P1', 'P4', 'book_value'} & rows.keys()
+    assert not {'P1', 'P4', 'book_value'} & {r['metric_code'] for r in public['additional_ratios']}
     assert rows['interest_debt_to_equity']['value'] is None  # Only long-term debt is available.
     assert rows['eps_basic']['value'] is None
     assert rows['eps_basic']['reason_code'] == 'EPS_INPUTS_MISSING'

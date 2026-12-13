@@ -11,6 +11,10 @@ from .analytics import number
 
 logger = logging.getLogger(__name__)
 METRICS = ('nim', 'cost_of_risk')
+# Screener field for each financial-columns ratio an interim bank row carries.
+# Loans / deposits and CIR feed the report cards' peer medians only.
+INTERIM_FIELDS = {'nim': 'nim', 'cost_of_risk': 'cost_of_risk',
+                  'loans_to_deposits': 'loans_to_deposits', 'cir': 'cost_to_income'}
 
 
 def enrich_interim(company, row, published, held, end):
@@ -33,8 +37,9 @@ def enrich_interim(company, row, published, held, end):
             return
         observations.check(source)
         for metric in ratios.calculate(source, ticker=ticker, template='bank', end=end, basis='ytd'):
-            if metric['metric_id'] in METRICS and metric['quality'] in {'valid', 'warn'}:
-                row[metric['metric_id']] = number(metric['value'])
+            field = INTERIM_FIELDS.get(metric['metric_id'])
+            if field and metric['quality'] in {'valid', 'warn'}:
+                row[field] = number(metric['value'])
     except Exception:
         logger.warning('Bank interim detail unavailable for %s %s', ticker, end, exc_info=True)
 

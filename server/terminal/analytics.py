@@ -52,6 +52,25 @@ def values(data, field):
     return (data.get("series", {}).get(field) or {}).get("values", {})
 
 
+NON_TRADING = frozenset({"bank", "fund", "insurance", "financial"})
+
+
+def margins(v, kind):
+    """Operating margin, gross margin (P5) and gross profit / cost of sales (P6).
+
+    A statement whose gross profit is not below its revenue carries no cost of
+    sales, so it establishes neither gross measure (the filing's P5 = 100%
+    case); an operating result may be a loss and keeps its sign.
+    """
+    if kind in NON_TRADING:
+        return {"operating_margin": None, "gross_margin": None, "gross_markup": None}
+    revenue, gross = v("net_revenue"), v("gross_profit")
+    cost = revenue - gross if revenue is not None and gross is not None and gross < revenue else None
+    return {"operating_margin": ratio(v("operating_income"), revenue, 100),
+            "gross_margin": ratio(gross, revenue, 100) if cost is not None else None,
+            "gross_markup": ratio(gross, cost, 100)}
+
+
 def snapshot(data, *, kind="industry", year=None, market_cap=None):
     periods = sorted(p for p in data.get("periods", []) if re.fullmatch(r"\d{4}", str(p)))
     period = str(year) if year is not None else (periods[-1] if periods else None)
@@ -88,6 +107,10 @@ def snapshot(data, *, kind="industry", year=None, market_cap=None):
               "ps": None if kind in {"bank", "fund"} else ratio(market_cap, v("net_revenue")),
               "ep": ratio(earnings, market_cap, 100), "return_basis": returns,
               "cg3": None, "cg5": None, "dy": None, "npl": None, "nim": None, "cost_of_risk": None,
+              # Filing ratios restated on these same statement lines, so a
+              # report card's peer median compares one definition throughout.
+              **margins(v, kind), "equity_to_assets": ratio(equity, assets, 100),
+              "loans_to_deposits": None, "cost_to_income": None,
               "source": (data.get("period_sources") or {}).get(period),
               "issues": [g for g in data.get("data_gaps", []) if g.get("period") == period]}
     if period and kind == "bank" and not quarter:

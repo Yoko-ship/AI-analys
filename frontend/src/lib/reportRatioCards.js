@@ -82,6 +82,13 @@ const PEER_MEASURES = [
   [code => code === 'nim', {key: 'nim', better: 'higher', unit: 'percent'}],
   [code => code === 'cost_of_risk', {key: 'cost_of_risk', better: 'lower', unit: 'percent'}],
   [code => code === 'dividend_yield', {key: 'dy', better: 'higher', unit: 'percent'}],
+  // Restated by the screener on the same statement lines as the filing ratio.
+  [code => code === 'operating_margin', {key: 'operating_margin', better: 'higher', unit: 'percent'}],
+  [code => code === 'P5', {key: 'gross_margin', better: 'higher', unit: 'percent'}],
+  [code => code === 'P6', {key: 'gross_markup', better: 'higher', unit: 'percent'}],
+  [code => code === 'equity_to_assets', {key: 'equity_to_assets', better: 'higher', unit: 'percent'}],
+  [code => code === 'loans_to_deposits', {key: 'loans_to_deposits', better: 'lower', unit: 'ratio'}],
+  [code => code === 'cost_to_income' || code === 'cir', {key: 'cost_to_income', better: 'lower', unit: 'percent'}],
 ];
 export const MIN_PEERS = 3;
 // Within 5% of the median a figure reads as "in line": medians of a dozen

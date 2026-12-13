@@ -211,8 +211,14 @@ def calculate(observations, *, ticker, template, end, basis, enriched=False):
     ratio('roic', 'ROIC', flow('nopat'), [point('invested_capital', start), point('invested_capital', end)],
           factor=Decimal(100), formula='NOPAT / average(invested capital) × 100',
           applicable=corporate, unit='percent', flow_ratio=True, annualize=True, reason='NOPAT_OR_INVESTED_CAPITAL_POLICY_MISSING')
-    ratio('nim', 'NIM', flow('net_interest_before_ecl'), [point('earning_assets', start), point('earning_assets', end)],
-          factor=Decimal(100), formula='net_interest_before_ecl / average(earning_assets) × 100',
+    # A disclosed earning-asset line wins. Without one at both dates, the
+    # form-line estimate is used at both, never one of each.
+    earning = 'earning_assets'
+    if (any(point('earning_assets', at).get('value') is None for at in (start, end))
+            and all(point('earning_assets_estimate', at).get('value') is not None for at in (start, end))):
+        earning = 'earning_assets_estimate'
+    ratio('nim', 'NIM', flow('net_interest_before_ecl'), [point(earning, start), point(earning, end)],
+          factor=Decimal(100), formula=f'net_interest_before_ecl / average({earning}) × 100',
           applicable=template == 'bank', unit='percent', flow_ratio=True, annualize=True, reason='AVERAGE_EARNING_ASSETS_MISSING')
     if template == 'bank' and any(r.get('source_form') == 'BANK_BS' for r in observations):
         loans = point('loans_gross', end)

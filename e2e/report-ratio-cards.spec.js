@@ -203,11 +203,11 @@ for(const width of [1920,2560])test(`a ${width}px screen keeps three full-width 
 // RV peers of the same kind and period: the cards gain a verdict, a bar and the median.
 const peerRow=(ticker,extra)=>({ticker,kind:'bank',standard:'NSBU',scope:'separate',period:'2026Q3',...extra});
 const bankPeers=[
-  peerRow('BRBN',{pe:10.45,pb:0.71,roe:6.4,roa:0.87,nim:2.71}),
-  peerRow('SQBN',{pe:16.5,pb:1.8,roe:14,roa:2.1,nim:4.3}),
-  peerRow('HMKB',{pe:12,pb:1.2,roe:18,roa:3.2,nim:5}),
-  peerRow('KVTS',{pe:20,pb:2.4,roe:10,roa:1.5,nim:3.9}),
-  peerRow('UZMT',{pe:-3,pb:0.5,roe:-4,roa:-0.5,nim:1}),
+  peerRow('BRBN',{pe:10.45,pb:0.71,roe:6.4,roa:0.87,nim:2.71,cost_to_income:78.9}),
+  peerRow('SQBN',{pe:16.5,pb:1.8,roe:14,roa:2.1,nim:4.3,cost_to_income:45}),
+  peerRow('HMKB',{pe:12,pb:1.2,roe:18,roa:3.2,nim:5,cost_to_income:42}),
+  peerRow('KVTS',{pe:20,pb:2.4,roe:10,roa:1.5,nim:3.9,cost_to_income:55}),
+  peerRow('UZMT',{pe:-3,pb:0.5,roe:-4,roa:-0.5,nim:1,cost_to_income:70}),
 ];
 for(const theme of ['light','dark'])test(`peer medians give the cards a status, colour and bar (${theme})`,async({page},testInfo)=>{
   await setup(page,{theme,peers:bankPeers});
@@ -230,7 +230,11 @@ for(const theme of ['light','dark'])test(`peer medians give the cards a status, 
   await expect(roa.locator('.report-ratio-chip')).toHaveClass(/is-bad/);
   await expect(roa).toHaveClass(/is-alert/);
   // A ratio the peers do not report stays a plain card.
-  await expect(card(page,'Операционные расходы к доходу').locator('.report-ratio-chip, .report-ratio-bar')).toHaveCount(0);
+  await expect(card(page,'Резервы к кредитному портфелю').locator('.report-ratio-chip, .report-ratio-bar')).toHaveCount(0);
+  // Cost to income: lower is better, so above the 50% median reads worse.
+  const cir=card(page,'Операционные расходы к доходу');
+  await expect(cir.locator('.report-ratio-chip')).toHaveText('хуже аналогов');
+  await expect(cir.locator('.report-ratio-ref')).toContainText('Медиана 4 аналогов · 2026Q3 — 50%');
   // CBU figures keep their own source rather than the peer median.
   await expect(card(page,'Капитал к активам').locator('.report-ratio-ref')).toContainText('ЦБ на 01.11.2026');
   // A card face is short: no card grows past a few lines of text.
