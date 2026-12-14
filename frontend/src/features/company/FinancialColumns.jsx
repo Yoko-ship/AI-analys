@@ -10,6 +10,8 @@ import { financialGroup } from './financialColumnGroups.js';
 import { FinancialHistoryChart } from './FinancialHistoryChart.jsx';
 import { BalancePieCharts } from './BalancePieCharts.jsx';
 import { IncomeSankey } from './IncomeSankey.jsx';
+import { incomeFlowPeriod } from './incomeFlow.js';
+import { StatementChartRows } from './StatementChartRows.jsx';
 import { IncomeDashboard } from './IncomeDashboard.jsx';
 import { RatioInfo } from '../../shared/RatioInfo.jsx';
 import { PublishedRatios } from './PublishedRatios.jsx';
@@ -123,7 +125,7 @@ export function FinancialColumns({ ticker, lang = 'ru', standard = 'NSBU', scope
   const [query, setQuery] = React.useState(''), [loaded, setLoaded] = React.useState(null), [retry, setRetry] = React.useState(0), [passport, setPassport] = React.useState(null);
   const [downloadError, setDownloadError] = React.useState('');
   const [collapsed, setCollapsed] = React.useState({});
-  const [balanceSelection, setBalanceSelection] = React.useState(null);
+  const [balanceSelection, setBalanceSelection] = React.useState(null), [flowSelection, setFlowSelection] = React.useState(null);
   React.useEffect(() => { setPassport(null); }, [statement]);
   const historyStart = fromYear ?? 2015;
   const params = new URLSearchParams({ form: standard, scope, freq, view: 'template',
@@ -162,7 +164,8 @@ export function FinancialColumns({ ticker, lang = 'ru', standard = 'NSBU', scope
     const notation = maximumFractionDigits > 20 && number !== 0 && Math.abs(number) < 1e-20 ? 'scientific' : 'standard';
     return number.toLocaleString(locale, { notation, maximumFractionDigits: Math.min(20, maximumFractionDigits) });
   };
-  const columns = (data?.columns || []).filter(c => Number(c.end.slice(0,4)) >= historyStart);
+  const sinceStart = payload => (payload?.columns || []).filter(c => Number(c.end.slice(0,4)) >= historyStart);
+  const columns = sinceStart(data);
   const balancePeriods = showBalancePie ? columns.filter(column => column.basis !== 'ttm') : [];
   const balancePeriod = balancePeriods.find(column => balanceSelection?.url === url && column.key === balanceSelection.key) ?? balancePeriods.at(-1);
   const visibleRows = view === 'ratios' ? data?.ratios?.map(row =>
@@ -183,10 +186,19 @@ export function FinancialColumns({ ticker, lang = 'ru', standard = 'NSBU', scope
   };
   // PL opens on its dashboard. Keep the loaded one while the tabs below it read other rows.
   const hasDashboard = showIncomeFlow && statement === 'income';
+  // «График» on the full screen puts the flow diagram where the bridge stands in
+  // «Таблица». A panel is too narrow for that and keeps the diagram below its bridge.
+  const showsFlow = showIncomeFlow && representation === 'chart';
+  const flowLeads = hasDashboard && showsFlow && !compactControls;
   const dashboardContext = [ticker, standard, scope, freq, historyStart, version].join('|');
   const dashboardData = React.useRef(null);
   if (data) dashboardData.current = {context: dashboardContext, data};
   const shownData = dashboardData.current?.context === dashboardContext ? dashboardData.current.data : null;
+  const flowData = flowLeads ? shownData : data;
+  const flowRows = [...(flowData?.rows || []), ...(flowData?.income_flow_rows || [])];
+  const flowPeriod = showsFlow ? incomeFlowPeriod(flowRows, sinceStart(flowData), flowSelection?.context === dashboardContext ? flowSelection.key : null) : null;
+  const flowDiagram = showsFlow && flowData && <IncomeSankey key={`flow:${dashboardContext}`} rows={flowData.rows || []} details={flowData.income_flow_rows} columns={sinceStart(flowData)}
+    period={flowPeriod?.key} onPeriodChange={key => setFlowSelection({context: dashboardContext, key})} format={format} lang={lang} t={t} showDifference={isAdmin}/>;
   const Controls = compactControls ? 'details' : React.Fragment;
   const subnav = <div className="fc-subnav"><div role="tablist" aria-label={t('Финансовые данные', 'Moliyaviy ma’lumotlar', 'Financial data')}>{VIEWS.filter(([id]) => id !== 'owners' || isAdmin).map(([id,...labels]) => <button key={id} type="button" role="tab" data-track-control="finance_view" data-track-value={id} data-track-ticker={ticker} aria-selected={view === id} onClick={() => { if (view !== id) trackFeature(id === "ratios" ? "ratios" : "financials", ticker); setView(id); }}>{t(...labels)}</button>)}</div>{!showBalancePie && <><input type="search" aria-label={t('Поиск показателя', 'Ko‘rsatkich qidirish', 'Search metrics')} placeholder={t('Поиск показателя…', 'Ko‘rsatkich qidirish…', 'Search metrics…')} value={query} onChange={e => setQuery(e.target.value)}/><button type="button" onClick={() => {setQuery('');setCollapsed({});}}>{t('Сбросить', 'Tiklash', 'Reset')}</button></>}</div>;
   return <section className={`financial-columns${hasDashboard ? ' fc-has-dashboard' : ''}`} data-testid="financial-columns" aria-busy={view !== 'owners' && !current}>
@@ -207,8 +219,10 @@ export function FinancialColumns({ ticker, lang = 'ru', standard = 'NSBU', scope
     {!hasDashboard && <div className={`fc-stats${showContextControls ? '' : ' fc-stats-embedded'}`}>{showContextControls && <div><span>{t('Эмитент', 'Emitent', 'Issuer')}</span><strong>{ticker}</strong><small>{data?.issuer_name || ticker} · {standard === 'MSFO' ? 'IFRS' : 'NSBU'}</small></div>}{[['total_assets','Активы','Aktivlar','Assets'],['total_equity','Капитал','Kapital','Equity'],['net_income','Чистая прибыль','Sof foyda','Net profit']].map(([id,...labels]) => <div key={id}><span>{t(...labels)}</span><strong>{stat(id).value}</strong><small>{stat(id).period} · {t('тыс. UZS', 'ming UZS', 'thousands UZS')}</small></div>)}</div>}
     {(compactControls || !hasDashboard) && subnav}
     </Controls>
-    {hasDashboard && (shownData ? shownData.rows?.length > 0 &&
-      <IncomeDashboard key={`dashboard:${dashboardContext}`} data={shownData} interimUrl={columnsUrl(interimParams)} lang={lang} t={t} showDifference={isAdmin}/> :
+    {hasDashboard && (shownData ? shownData.rows?.length > 0 && <>
+      {flowLeads && flowDiagram}
+      <IncomeDashboard key={`dashboard:${dashboardContext}`} data={shownData} interimUrl={columnsUrl(interimParams)} lang={lang} t={t} showDifference={isAdmin}
+        period={flowLeads ? flowPeriod?.key ?? '' : undefined}/></> :
       !current?.error && <div className="idb-placeholder"/>)}
     {!compactControls && hasDashboard && subnav}
     {view === 'owners' ? <CompanyShareholders key={ticker} ticker={ticker} lang={lang} apiFetch={apiFetch}/> : <>
@@ -219,9 +233,9 @@ export function FinancialColumns({ ticker, lang = 'ru', standard = 'NSBU', scope
       {standard === 'MSFO' && data.coverage?.notes !== 'present' && <p className="fc-notice">{t('Примечания отсутствуют или не проверены.', 'Izohlar yo‘q yoki tekshirilmagan.', 'Notes are missing or have not been verified.')}</p>}
       {!data.rows?.length && <p className="fc-empty">{t('Нет проверенных строк источника в этом периметре.', 'Ushbu qamrovda tekshirilgan manba qatorlari yo‘q.', 'No verified source rows in this accounting scope.')}</p>}
       {view === 'original' && data.presentation !== 'template' && <OriginalDocuments forms={data.source_forms || []} t={t}/>}
-      {representation === 'chart' ? (showIncomeFlow && view === 'summary' ?
-        <IncomeSankey key={url} rows={data.rows || []} details={data.income_flow_rows} statementRows={data.chart_rows ?? data.rows ?? []} matchesStatementRow={matchesQuery}
-          statementContext={statementContext} renderStatementValue={renderStatementValue} columns={columns} format={format} lang={lang} t={t} showDifference={isAdmin}/> : <>
+      {representation === 'chart' ? (showsFlow && view === 'summary' ?
+        <>{!flowLeads && flowDiagram}<div className="fc-income-rows"><StatementChartRows rows={data.chart_rows ?? data.rows ?? []} period={flowPeriod} kind="flow" context={statementContext}
+          matches={matchesQuery} renderValue={renderStatementValue} t={t}/></div></> : <>
         {showBalancePie ? <BalancePieCharts key={url} rows={data.chart_rows ?? data.rows ?? []} periods={balancePeriods} period={balancePeriod}
           onPeriodChange={key => setBalanceSelection({url, key})}
           statementContext={statementContext} renderStatementValue={renderStatementValue} reportContext={

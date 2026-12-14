@@ -3,7 +3,6 @@ import { incomeFlow, incomeReconciliationIssues } from './incomeFlow.js';
 import {qualityReason} from './financialColumnQuality.js';
 import {safeHref} from '../../lib/safeHref.js';
 import './incomeSankey.css';
-import {StatementChartRows} from './StatementChartRows.jsx';
 
 export const TOTAL_LABELS = {
   revenue: ['Выручка', 'Tushum', 'Revenue'],
@@ -158,10 +157,10 @@ function layout({totals, bridges}) {
   return {nodes, links, left, width: right - left, height: bottom};
 }
 
-export function IncomeSankey({rows, details, statementRows = rows, matchesStatementRow, statementContext, renderStatementValue, columns, format, lang, t, showDifference = false}) {
+/** `period` is owned by the parent: the figures around the diagram follow it too. */
+export function IncomeSankey({rows, details, columns, period: selected, onPeriodChange, format, lang, t, showDifference = false}) {
   const heading = React.useId(), note = React.useId();
   const periodPicker = React.useRef(null);
-  const [selected, setSelected] = React.useState('');
   const [inspection, setInspection] = React.useState(null);
   const periods = React.useMemo(() => {
     const source = details?.length ? [...rows, ...details] : rows;
@@ -176,7 +175,7 @@ export function IncomeSankey({rows, details, statementRows = rows, matchesStatem
     });
   }, [rows, details, columns, showDifference]);
   const graphs = periods.map(period => period.graph).filter(Boolean);
-  const active = periods.find(period => period.key === selected) || periods.findLast(period => period.graph) || periods.at(-1);
+  const active = periods.find(period => period.key === selected);
   React.useEffect(() => {
     const picker = periodPicker.current;
     const button = picker?.querySelector('[aria-pressed="true"]');
@@ -234,7 +233,7 @@ export function IncomeSankey({rows, details, statementRows = rows, matchesStatem
         <span>{periodLabel}</span>
         <div ref={periodPicker} className="fc-segment" role="group" aria-label={periodLabel}>
           {periods.map(period => <button key={period.key} type="button" aria-pressed={period.key === active.key}
-            onClick={() => { clear(); setSelected(period.key); }}>{period.label}</button>)}
+            onClick={() => { clear(); onPeriodChange(period.key); }}>{period.label}</button>)}
         </div>
       </div>}
     </header>
@@ -297,7 +296,5 @@ export function IncomeSankey({rows, details, statementRows = rows, matchesStatem
         {graph && <dl>{graph.nodes.map(node => <div key={node.key}><dt>{label(node)}</dt><dd>{format(node.value)}</dd></div>)}</dl>}
       </details>
     </> : empty}
-    <StatementChartRows rows={statementRows} period={active} kind="flow" context={statementContext}
-      matches={matchesStatementRow} renderValue={renderStatementValue} t={t}/>
   </section>;
 }

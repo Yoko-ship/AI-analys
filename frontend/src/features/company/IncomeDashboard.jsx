@@ -135,17 +135,35 @@ function useComparison(data, active, interimUrl) {
   return loaded.failed ? {failed: true} : {payload: loaded.payload, column: comparisonColumn(active, loaded.payload.columns)};
 }
 
-export function IncomeDashboard({data, interimUrl, lang, t, showDifference = false}) {
+/**
+ * With `period` the flow diagram above leads: it shows the same steps as the
+ * bridge and picks the period, so only the margins and the comparison follow.
+ */
+export function IncomeDashboard({data, interimUrl, lang, t, showDifference = false, period: followed}) {
   const [selected, setSelected] = React.useState('');
   const picker = React.useRef(null);
   const periods = React.useMemo(() => incomePeriods(data), [data]);
   const series = React.useMemo(() => marginSeries(data), [data]);
   const flows = React.useMemo(() => Object.fromEntries(periods.map(period => [period.key, incomeFlow(incomeRows(data), period.key)])), [data, periods]);
-  const active = periods.find(period => period.key === selected) || periods.at(-1);
+  const follows = followed !== undefined;
+  const active = follows ? periods.find(period => period.key === followed) : periods.find(period => period.key === selected) || periods.at(-1);
   const comparison = useComparison(data, active, interimUrl);
   React.useEffect(() => {
     if (picker.current) picker.current.scrollLeft = picker.current.scrollWidth;
   }, [periods]);
+  const annual = data.freq === 'annual';
+  const locale = lang === 'en' ? 'en-US' : lang === 'uz' ? 'uz-UZ' : 'ru-RU';
+  const number = (value, places, signed) => {
+    if (value == null) return '—';
+    const text = Math.abs(value).toLocaleString(locale, {minimumFractionDigits: places, maximumFractionDigits: places});
+    const zero = !/[1-9]/.test(text);
+    return (zero ? '' : value < 0 ? '−' : signed ? '+' : '') + text;
+  };
+  const percent = (value, places = 1, signed = false) => value == null ? '—' : `${number(value, places, signed)}%`;
+  const margins = <Margins series={series} percent={percent} t={t}
+    title={annual ? t('Маржинальность по годам', 'Yillar bo‘yicha marja', 'Margins by year') : t('Маржинальность по периодам', 'Davrlar bo‘yicha marja', 'Margins by period')}/>;
+  // The diagram already says which lines a period lacks.
+  if (!active && follows) return periods.length > 0 ? <div className="income-dashboard" data-testid="income-dashboard">{margins}</div> : null;
   if (!active && data.freq === 'quarter') return <p className="idb-empty" role="status">{t('В отчётах нет сумм за отдельные кварталы. Выберите «Годовые» или «6M / 9M».',
     'Hisobotlarda alohida chorak summalari yo‘q. «Yillik» yoki «6M / 9M»ni tanlang.', 'The filings carry no standalone quarter amounts. Choose “Annual” or “6M / 9M”.')}</p>;
   if (!active) return <p className="idb-empty" role="status">{t('Для моста от доходов к прибыли не хватает строк отчёта.',
@@ -164,22 +182,14 @@ export function IncomeDashboard({data, interimUrl, lang, t, showDifference = fal
   const billions = largest >= 1e6, scale = billions ? 1e6 : 1e3;
   const unit = billions ? t('млрд сум', 'mlrd so‘m', 'UZS bn') : t('млн сум', 'mln so‘m', 'UZS mn');
   const digits = largest / scale < 10 ? 2 : 1;
-  const locale = lang === 'en' ? 'en-US' : lang === 'uz' ? 'uz-UZ' : 'ru-RU';
-  const number = (value, places, signed) => {
-    if (value == null) return '—';
-    const text = Math.abs(value).toLocaleString(locale, {minimumFractionDigits: places, maximumFractionDigits: places});
-    const zero = !/[1-9]/.test(text);
-    return (zero ? '' : value < 0 ? '−' : signed ? '+' : '') + text;
-  };
   const amount = (value, signed) => number(value == null ? null : value / scale, digits, signed);
-  const percent = (value, places = 1, signed = false) => value == null ? '—' : `${number(value, places, signed)}%`;
   // Beyond tenfold a percentage only says the base was tiny.
   const change = value => value > 1000 ? '>1000%' : value < -1000 ? '<−1000%' : percent(value, 1, true);
   const label = step => t(...((step.total ? (step.value < 0 && LOSS_LABELS[step.id]) || TOTAL_LABELS[step.id] : LINE_LABELS[step.id]) || [step.label, step.label, step.label]));
-  const annual = data.freq === 'annual';
   const unreconciled = t('Итоги в отчёте не сходятся', 'Hisobot jamlari mos emas', 'Filed totals do not reconcile');
 
   return <div className="income-dashboard" data-testid="income-dashboard">
+    {follows ? margins : <>
     <div className="idb-periods" role="group" aria-label={t('Период', 'Davr', 'Period')} ref={picker}>{periods.map(period =>
       <button key={period.key} type="button" aria-pressed={period.key === active.key} onClick={() => setSelected(period.key)}
         title={flows[period.key].issues.length > 0 ? unreconciled : undefined}>{periodLabel(period)}{flows[period.key].issues.length > 0 && <span className="idb-flag"><span aria-hidden="true"> ⚑</span><span className="sr-only"> {unreconciled}</span></span>}</button>)}</div>
@@ -189,11 +199,11 @@ export function IncomeDashboard({data, interimUrl, lang, t, showDifference = fal
         caption={<><span className="idb-caption-period">{periodLabel(active)} · </span>{unit}</>} empty={t('Строки отчёта за этот период противоречат друг другу, поэтому схема и маржа не строятся. Суммы из отчёта — в таблице ниже.',
           'Bu davr hisobot satrlari bir-biriga zid, shuning uchun sxema va marja tuzilmaydi. Hisobotdagi summalar quyidagi jadvalda.',
           'The filed lines for this period contradict each other, so no bridge or margin is drawn. The filed amounts are in the table below.')}/>
-      <Margins series={series} percent={percent} t={t}
-        title={annual ? t('Маржинальность по годам', 'Yillar bo‘yicha marja', 'Margins by year') : t('Маржинальность по периодам', 'Davrlar bo‘yicha marja', 'Margins by period')}/>
+      {margins}
     </div>
     {flow.issues.length > 0 && !contradictsItself(flow) && <p className="idb-caption idb-flag">⚑ {unreconciled}: {periodLabel(active)}</p>}
     {unexplained && !explained && !contradictsItself(flow) && <p className="idb-caption">{t('Строки отчёта не полностью объясняют разницу между итогами.', 'Hisobot satrlari jamilar orasidagi farqni to‘liq tushuntirmaydi.', 'The filed lines do not fully explain the gap between the totals.')}</p>}
+    </>}
     <div className="idb-card idb-table">
       <table data-own-export>
         <caption>{t('Отчёт о прибылях', 'Foyda hisoboti', 'Income statement')} · {periodLabel(active)}{compared && ` ${t('к', '/', 'vs')} ${periodLabel(comparison.column)}`} · {unit}</caption>

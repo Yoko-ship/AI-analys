@@ -82,6 +82,45 @@ for (const interim of ['ok', 'fail']) test(`a bank without a prior-year column s
   await expect(dashboard.locator('[data-step="net_income"]')).toBeVisible();
 });
 
+for (const width of [1440, 390]) test(`«График» puts the flow diagram where the bridge was (${width}px)`, async ({page}, info) => {
+  await page.setViewportSize({width, height: 900});
+  const errors = await setup(page, '/catalog?t=QZSM&f=PL');
+  const terminal = page.getByTestId('financial-columns'), dashboard = page.getByTestId('income-dashboard');
+  await expect(dashboard.locator('.idb-bridge')).toBeVisible();
+  // The screen fades in with a short slide; measure where it settles.
+  await page.locator('.catalog-terminal-ui').evaluate(el => Promise.all(el.getAnimations({subtree: true}).map(animation => animation.finished)));
+  const top = (await dashboard.boundingBox()).y;
+  await terminal.getByRole('button', {name: 'График', exact: true}).click();
+  const diagram = terminal.getByRole('region', {name: 'Выручка и расходы'});
+  await expect(diagram.getByRole('img')).toBeVisible();
+  // The button changes what is in front of the reader, not something a screen below.
+  await expect.poll(async () => Math.round((await diagram.boundingBox()).y - top)).toBe(0);
+  await expect(dashboard).toHaveCount(1);
+  await expect(dashboard.locator('.idb-bridge')).toHaveCount(0);
+  const margins = dashboard.getByRole('region', {name: 'Маржинальность по годам'}), table = dashboard.getByRole('table', {name: /Отчёт о прибылях/});
+  const all = terminal.getByRole('table', {name: 'Все строки отчёта'});
+  await expect(table).toContainText('−38,8%');
+  const boxes = await Promise.all([diagram, margins, table, terminal.getByRole('tablist'), all].map(item => item.boundingBox()));
+  boxes.slice(1).forEach((box, i) => expect(box.y).toBeGreaterThanOrEqual(boxes[i].y + boxes[i].height));
+  await page.screenshot({path: info.outputPath('pl-flow.png'), fullPage: true});
+  // One period picker drives everything on the screen.
+  await expect(page.getByRole('group', {name: 'Период', exact: true})).toHaveCount(0);
+  const pick = diagram.getByRole('group', {name: 'Отчётный период'}).getByRole('button', {name: '2023', exact: true});
+  await pick.click();
+  await expect(table.getByRole('columnheader', {name: '2023', exact: true})).toBeVisible();
+  await expect(table.getByRole('columnheader', {name: '2022', exact: true})).toBeVisible();
+  await expect(all.getByRole('columnheader', {name: '2023', exact: true})).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+  // The tabs below replace the rows, not the diagram or its period.
+  await terminal.getByRole('tab', {name: 'Исходные строки форм'}).click();
+  await expect(all).toHaveCount(0);
+  await expect(pick).toHaveAttribute('aria-pressed', 'true');
+  await terminal.getByRole('button', {name: 'Таблица', exact: true}).click();
+  await expect(diagram).toHaveCount(0);
+  await expect(dashboard.locator('.idb-bridge')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('margin points can be read by pointer and keyboard', async ({page}) => {
   await setup(page, '/catalog?t=QZSM&f=PL');
   const margins = page.getByTestId('income-dashboard').getByRole('region', {name: 'Маржинальность по годам'});

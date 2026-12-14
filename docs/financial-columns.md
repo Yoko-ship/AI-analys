@@ -162,6 +162,11 @@ assets, equity and net-profit strip and comes before the view tabs; a ⚑ on a p
 button marks a filing whose totals do not reconcile. In a quarter-screen panel the
 bridge uses one-line rows so that up to 15 steps show without scrolling.
 
+On the full PL screen the Chart view puts the revenue and expenses flow diagram in
+the bridge's place, because both draw the same steps. Margins, the year-on-year table
+and the full list of filed rows below it use the period picked above the diagram.
+Table view keeps the bridge, and so do the panels, which show the diagram below it.
+
 Each PNL workspace panel can expand to the viewport with Full screen and return
 with Restore or Escape without resetting its controls. Native fullscreen is
 used when supported; embedded browsers retain the viewport fallback. A single

@@ -145,6 +145,13 @@ export function incomeAmounts(rows, period) {
   return null;
 }
 
+/** The chosen period, or the latest one whose filing supports a diagram. */
+export function incomeFlowPeriod(rows, columns, selected) {
+  const periods = columns.filter(column => column.basis !== 'as_of');
+  return periods.find(column => column.key === selected) ||
+    periods.findLast(column => incomeFlow(rows, column.key)) || periods.at(-1);
+}
+
 export function incomeFlow(rows, period) {
   const filed = incomeAmounts(rows, period);
   if (!filed) return null;

@@ -1257,7 +1257,7 @@ test('ABKZ overview shows only the income breakdown in chart mode', async ({page
   await expect(period.getByRole('button', {name: '2026 · 9M', exact: true})).toHaveAttribute('aria-pressed', 'true');
   await expect(diagram).toContainText('Net income');
   await expect(diagram).toContainText('6.32');
-  const statementRows = breakdown.getByRole('table', {name: 'All statement rows'});
+  const statementRows = terminal.getByRole('table', {name: 'All statement rows'});
   await expect(statementRows).toBeVisible();
   await expect(statementRows.locator('tbody tr')).toHaveCount(reports.chart_rows.filter(row => row.kind === 'flow' && row.source_form !== 'DERIVED').length);
   await expect(statementRows.locator('[data-statement-row="F2:200"]')).toBeVisible();
@@ -1319,8 +1319,10 @@ test('ABKZ overview shows only the income breakdown in chart mode', async ({page
   await expect(breakdown.locator('.fc-sankey-amounts').getByText('8,704,704', {exact: true})).toBeVisible();
   await breakdown.screenshot({path: testInfo.outputPath('abkz-income-breakdown-mobile.png')});
 
+  // The tabs below the diagram replace its rows, not the diagram.
   await terminal.getByRole('tab', {name: 'Ratios', exact: true}).click();
-  await expect(breakdown).toHaveCount(0);
+  await expect(statementRows).toHaveCount(0);
+  await expect(breakdown).toBeVisible();
 
   await page.setViewportSize({width: 1440, height: 1050});
   await page.getByRole('button', {name: 'PNL · Panels', exact: true}).click();

@@ -10,6 +10,8 @@
   border-radius: 10px;
   background: var(--panel);
 }
+.fc-income-rows { min-width: 0; margin: 0 0 16px; padding: 16px; border: 1px solid var(--fc-line); border-radius: 10px; background: var(--panel); }
+.fc-income-rows .fc-statement-rows { margin-top: 0; }
 .fc-sankey-header {
   display: flex;
   flex-wrap: wrap;
