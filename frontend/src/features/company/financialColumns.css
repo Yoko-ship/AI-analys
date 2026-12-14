@@ -229,3 +229,9 @@
 @container balance-composition (min-width: 840px) {
   .fc-balance-panels { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+/* On a company screen the toggles name themselves: one row, at the same height on
+   every statement. Their captions stay for screen readers. */
+.catalog-main .fc-toolbar { padding: 0 0 8px; margin-bottom: 8px; align-items: center; }
+.catalog-main .fc-toolbar .fc-segment { margin: 0; }
+.catalog-main .fc-toolbar .fc-label:has(+ .fc-segment) { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }

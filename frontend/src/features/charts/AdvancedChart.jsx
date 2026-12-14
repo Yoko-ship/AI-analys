@@ -20,6 +20,9 @@ import { CompanyLogo } from "../../shared/CompanyLogo.jsx";
 import { formatMarketChange, formatMarketNumber } from "../../shared/format.jsx";
 import { AdvancedChartRail, AdvancedCompareBar } from "./CompareRail.jsx";
 import LwCanvas from "../../charts/LwCanvas.jsx";
+import { SharePopover } from "../../shared/SharePopover.jsx";
+import { ChartEventBadges, useChartEvents } from "../../shared/ChartEvents.jsx";
+import { placeEvents } from "../../lib/chartEvents.js";
 import { useProductObserver } from '../../lib/useProductObservation.js';
 import { patternName } from "../../lib/patterns.js";
 import { TechnicalBacktestCard } from "./TechnicalBacktest.jsx";
@@ -100,7 +103,8 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
     if (!isFullscreen || typeof document === "undefined") return undefined;
     const previousOverflow = document.body.style.overflow;
     const onKeyDown = (event) => {
-      if (event.key !== "Escape") return;
+      // An open menu or card takes Escape first and marks it as used.
+      if (event.key !== "Escape" || event.defaultPrevented) return;
       // Browsers leave native full screen on Esc themselves; one that did not
       // (a headless or embedded one) would keep the chart in the top layer,
       // over the whole page, after the workspace had already restored.
@@ -140,6 +144,8 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
   const [adjustments, setAdjustments] = React.useState([]);
   // The market's latest session — the day every period ends on (the board's anchor).
   const [asOf, setAsOf] = React.useState(null);
+  const chartEvents = useChartEvents(up);
+  const [eventsOn, setEventsOn] = React.useState(true);
   const [loading, setLoading] = React.useState(true);
   const [failed, setFailed] = React.useState(false);
   const [retry, setRetry] = React.useState(0);
@@ -619,6 +625,10 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
   const isUp = n >= 2 && baseVals[n - 1] >= (cmpOn ? 0 : (rangeWindow[0]?.close ?? baseVals[0]));
   const priceColor = cmpOn ? LW_UP : isUp ? LW_UP : LW_DOWN;
 
+  const eventBadges = React.useMemo(() => (synthetic || !eventsOn ? []
+    : placeEvents(chartEvents, points).map(({ event, index }) => ({ event, time: lwTime(points[index].date) }))),
+  [chartEvents, eventsOn, points, synthetic]);
+
   const spec = React.useMemo(() => {
     if (n < 2) return null;
     const tt = (ru, uz, en) => (lang === "uz" ? uz : lang === "en" ? en : ru);
@@ -998,6 +1008,10 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
             </button>
             {menuPanel("fin", (
               <div className="ac-menu-scroll">
+                <button type="button" className={`ac-menu-item ${eventsOn ? "on" : ""}`} aria-pressed={eventsOn}
+                  data-testid="advanced-chart-events" onClick={() => setEventsOn((value) => !value)}>
+                  {t("Отчёты и дивиденды", "Hisobotlar va dividendlar", "Reports and dividends")}
+                </button>
                 {AC_FIN_FIELDS.map((f) => (
                   <button key={f} type="button"
                     className={`ac-menu-item ${finFields.includes(f) ? "on" : ""}`}
@@ -1010,6 +1024,10 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
             ))}
           </div>
         </div>
+        {/* The address already carries the range, type, indicators and peers. */}
+        <SharePopover className="ac-share-btn" labelClassName="ac-fullscreen-label" lang={lang}
+          title={`${up} | UZStock`} text={t(`График ${up}`, `${up} grafigi`, `${up} chart`)}
+          getUrl={() => window.location.href} portalContainer={isFullscreen ? chartShellRef.current : undefined} />
         <button type="button" className="ac-fullscreen-btn"
           aria-pressed={isFullscreen}
           aria-label={isFullscreen
@@ -1108,6 +1126,7 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
                 viewKey={viewKey} initialView={initialView} resetToken={resetToken} focus={focus}
                 paneTitles={synthetic ? null : [volumeTitle(changeBase, lang)]}
                 onHover={setHover} onClick={onChartClick}
+                overlay={eventBadges.length ? (layout) => <ChartEventBadges layout={layout} items={eventBadges} lang={lang} /> : null}
                 onRange={(r) => setVisible((cur) => (cur && cur.from === r.from && cur.to === r.to && cur.changed === r.changed ? cur : r))}
                 className={`ac-canvas ${drawMode ? "is-drawing" : ""}`}
                 data-chart-type={drawType} data-chart-interval={effInterval}

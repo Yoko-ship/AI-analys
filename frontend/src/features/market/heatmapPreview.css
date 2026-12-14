@@ -21,6 +21,11 @@
 .heatmap-preview-identity .chip-logo, .heatmap-preview-identity .chip-logo-fallback { width: 28px; height: 28px; flex: 0 0 28px; font-size: 10px; }
 .heatmap-preview-identity > div > strong { font-size: 18px; }
 .heatmap-preview-identity time { display: block; font-size: 10px; color: var(--muted); }
+/* Between the ticker and the quote, so the card grows no taller; a very narrow
+   card gives it a line of its own. */
+.heatmap-preview-cap { margin-left: auto; text-align: center; white-space: nowrap; }
+.heatmap-preview-cap small { display: block; font-size: 10px; color: var(--muted); }
+.heatmap-preview-cap b { font-weight: 600; }
 .heatmap-preview-quote { margin-left: auto; text-align: right; }
 .heatmap-preview-quote small { font-size: 10px; font-weight: 400; color: var(--muted); }
 .heatmap-preview-change { display: block; font-weight: 600; }
@@ -56,4 +61,8 @@
   .heatmap-preview-columns, .heatmap-preview-peers button { grid-template-columns: minmax(48px, 1fr) 48px minmax(54px, 1.2fr) minmax(48px, 1fr); padding-inline: 8px; }
   .heatmap-preview-peers svg { width: 48px; }
   .heatmap-preview-identity > div > strong { font-size: 16px; }
+}
+@media (max-width: 359px) {
+  .heatmap-preview-identity { flex-wrap: wrap; }
+  .heatmap-preview-cap { order: 1; display: flex; gap: 8px; width: 100%; margin: 0; align-items: baseline; }
 }

@@ -873,11 +873,6 @@ function CatalogScreen({ language, token, addToast, initialStatus, user }) {
               : clg(lang, "loading")}
           </p>
         </div>
-        {user?.is_admin && (
-          <button className="ghost-btn catalog-sync-all" type="button" onClick={() => handleSync()} disabled={syncing}>
-            {syncing ? clg(lang, "syncing") : clg(lang, "syncAll")}
-          </button>
-        )}
       </header>
 
       <CommandBar terminal={terminal} companies={catalogComps} lang={lang} text={search} onTextChange={setSearch}
@@ -887,9 +882,16 @@ function CatalogScreen({ language, token, addToast, initialStatus, user }) {
           onRun={(code) => { terminal.setOverlay(null); terminal.run(code); }} />
       )}
       {terminal.overlay === "LAST" && <LastPanel terminal={terminal} lang={lang} />}
+      <div className="terminal-market-row">
       <nav className="terminal-market-nav" aria-label="Terminal">
         {MARKET_FUNCTIONS.filter(f => f.code !== "ADM" || user?.is_admin).map(f => <button type="button" key={f.code} data-track-control="catalog_function" data-track-value={f.code} className={`ghost-btn ${terminal.market === f.code ? "active" : ""}`} onClick={() => terminal.run(f.code)}>{f.code} · {functionLabel(f.code,lang)}</button>)}
       </nav>
+        {user?.is_admin && (
+          <button className="ghost-btn catalog-sync-all" type="button" onClick={() => handleSync()} disabled={syncing}>
+            {syncing ? clg(lang, "syncing") : clg(lang, "syncAll")}
+          </button>
+        )}
+      </div>
       {["EQS", "MON"].includes(terminal.market) && <MarketScreen mode={terminal.market} terminal={terminal} lang={lang} user={user} apiFetch={apiFetch} />}
       {terminal.market === "PNL" && <PanelWorkspace companies={catalogComps} terminal={{...terminal,ticker}} lang={lang} user={user} apiFetch={apiFetch} />}
       {terminal.market === "ADM" && (user?.is_admin
@@ -983,33 +985,32 @@ function CatalogScreen({ language, token, addToast, initialStatus, user }) {
                     <div className="catalog-company-identity">
                       <CompanyLogo logo={selectedCompany?.logo} name={index?.company_name || ticker} ticker={ticker} />
                       <div>
-                        <div className="catalog-eyebrow">{index?.sector ? sectorLabel(lang, index.sector) : sectorLabel(lang, selectedCompany?.sector || "other")}</div>
                         <h2>{index?.company_name || ticker}</h2>
-                        <p>{(index?.tickers?.length ? index.tickers : [ticker]).join(" · ")}</p>
+                        <div className="catalog-company-facts">
+                          <p>{(index?.tickers?.length ? index.tickers : [ticker]).join(" · ")}</p>
+                          <div className="catalog-eyebrow">{index?.sector ? sectorLabel(lang, index.sector) : sectorLabel(lang, selectedCompany?.sector || "other")}</div>
+                        <div className="catalog-report-stats">
+                          <span><small>{catalogTerminalText(lang, "tickers")}</small><strong>{(index?.tickers?.length ? index.tickers : [ticker]).join(" · ")}</strong></span>
+                          <span><small>{formsObj.NSBU}</small><strong>{selectedCompany?.nsbu_count || 0}</strong></span>
+                          <span><small>{formsObj.MSFO}</small><strong>{selectedCompany?.msfo_count || 0}</strong></span>
+                          <span><small>{formsObj.Audition}</small><strong>{selectedCompany?.audit_count || 0}</strong></span>
+                          <span>
+                            <small>{catalogTerminalText(lang, "latest")}</small>
+                            <strong>{latestReport ? `${latestReport.year} · ${latestReport.quarter ? `Q${latestReport.quarter}` : periodsObj.annual}` : "—"}</strong>
+                          </span>
+                        </div>
+                        </div>
                       </div>
                     </div>
                     <div className="catalog-company-actions">
+                      <ContextControls tabs form={terminal.form} scope={terminal.scope} onForm={terminal.setForm} onScope={terminal.setScope} lang={lang} />
                       <button className="ghost-btn" type="button" onClick={() => handleSync(ticker)} disabled={syncing}>
                         {syncing ? clg(lang, "syncing") : clg(lang, "syncCompany")}
                       </button>
                     </div>
                   </div>
-
-                  <div className="catalog-report-stats">
-                    <span><small>{catalogTerminalText(lang, "tickers")}</small><strong>{(index?.tickers?.length ? index.tickers : [ticker]).join(" · ")}</strong></span>
-                    <span><small>{formsObj.NSBU}</small><strong>{selectedCompany?.nsbu_count || 0}</strong></span>
-                    <span><small>{formsObj.MSFO}</small><strong>{selectedCompany?.msfo_count || 0}</strong></span>
-                    <span><small>{formsObj.Audition}</small><strong>{selectedCompany?.audit_count || 0}</strong></span>
-                    <span>
-                      <small>{catalogTerminalText(lang, "latest")}</small>
-                      <strong>{latestReport ? `${latestReport.year} · ${latestReport.quarter ? `Q${latestReport.quarter}` : periodsObj.annual}` : "—"}</strong>
-                    </span>
-                  </div>
                 </div>
-
               </section>
-
-              <ContextControls tabs form={terminal.form} scope={terminal.scope} onForm={terminal.setForm} onScope={terminal.setScope} lang={lang} />
               <FunctionTabs terminal={terminal} lang={lang} />
               {terminal.form !== "MSFO" && terminal.func === "RAT" && <AnalyticsScreen ticker={ticker} form={terminal.form} scope={terminal.scope} lang={lang} fromYear={terminal.fromYear} />}
               {terminal.func === "REC" && <Reconciliation ticker={ticker} scope={terminal.scope} lang={lang} />}

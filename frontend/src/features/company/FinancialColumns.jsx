@@ -10,6 +10,7 @@ import { financialGroup } from './financialColumnGroups.js';
 import { FinancialHistoryChart } from './FinancialHistoryChart.jsx';
 import { BalancePieCharts } from './BalancePieCharts.jsx';
 import { IncomeSankey } from './IncomeSankey.jsx';
+import { IncomeDashboard } from './IncomeDashboard.jsx';
 import { RatioInfo } from '../../shared/RatioInfo.jsx';
 import { PublishedRatios } from './PublishedRatios.jsx';
 import { CompanyShareholders } from './CompanyShareholders.jsx';
@@ -130,7 +131,12 @@ export function FinancialColumns({ ticker, lang = 'ru', standard = 'NSBU', scope
   const exportParams = new URLSearchParams({ form: standard, scope, freq, view: view === 'summary' ? 'overview' : 'template',
     statement: ['summary', 'original'].includes(view) ? statement : 'all',
     layout: 'table', lang, tab: view, from_year: String(historyStart), query: showBalancePie ? '' : query, v: exportVersion });
-  const url = `/api/company/${encodeURIComponent(ticker)}/financials/columns?${params}`;
+  const columnsUrl = query => `/api/company/${encodeURIComponent(ticker)}/financials/columns?${query}`;
+  const url = columnsUrl(params);
+  // Year-to-date figures compare with the interim feed, which holds last year's interval.
+  const interimParams = new URLSearchParams(params);
+  interimParams.set('freq', 'interim');
+  interimParams.set('include_ratios', 'false');
   const loadRef = React.useRef(onLoad); loadRef.current = onLoad;
   React.useEffect(() => {
     let alive = true;
@@ -175,8 +181,15 @@ export function FinancialColumns({ ticker, lang = 'ru', standard = 'NSBU', scope
     const column = balancePeriod ?? columns.findLast(c => hasValue(c.key));
     return { value: format(hasValue(column?.key) ? row.cells[column.key].value : null), period: column?.label || '—' };
   };
+  // PL opens on its dashboard. Keep the loaded one while the tabs below it read other rows.
+  const hasDashboard = showIncomeFlow && statement === 'income';
+  const dashboardContext = [ticker, standard, scope, freq, historyStart, version].join('|');
+  const dashboardData = React.useRef(null);
+  if (data) dashboardData.current = {context: dashboardContext, data};
+  const shownData = dashboardData.current?.context === dashboardContext ? dashboardData.current.data : null;
   const Controls = compactControls ? 'details' : React.Fragment;
-  return <section className="financial-columns" data-testid="financial-columns" aria-busy={view !== 'owners' && !current}>
+  const subnav = <div className="fc-subnav"><div role="tablist" aria-label={t('Финансовые данные', 'Moliyaviy ma’lumotlar', 'Financial data')}>{VIEWS.filter(([id]) => id !== 'owners' || isAdmin).map(([id,...labels]) => <button key={id} type="button" role="tab" data-track-control="finance_view" data-track-value={id} data-track-ticker={ticker} aria-selected={view === id} onClick={() => { if (view !== id) trackFeature(id === "ratios" ? "ratios" : "financials", ticker); setView(id); }}>{t(...labels)}</button>)}</div>{!showBalancePie && <><input type="search" aria-label={t('Поиск показателя', 'Ko‘rsatkich qidirish', 'Search metrics')} placeholder={t('Поиск показателя…', 'Ko‘rsatkich qidirish…', 'Search metrics…')} value={query} onChange={e => setQuery(e.target.value)}/><button type="button" onClick={() => {setQuery('');setCollapsed({});}}>{t('Сбросить', 'Tiklash', 'Reset')}</button></>}</div>;
+  return <section className={`financial-columns${hasDashboard ? ' fc-has-dashboard' : ''}`} data-testid="financial-columns" aria-busy={view !== 'owners' && !current}>
     <Controls>
     {compactControls && <summary>{t('Параметры отчёта','Hisobot sozlamalari','Report settings')}</summary>}
     <div className="fc-toolbar">
@@ -191,9 +204,13 @@ export function FinancialColumns({ ticker, lang = 'ru', standard = 'NSBU', scope
           .catch(() => setDownloadError(t('Не удалось скачать файл', 'Faylni yuklab bo‘lmadi', 'Could not download file')));
       }}>{ext.toUpperCase()}</a>)}</div>}
     </div>
-    <div className={`fc-stats${showContextControls ? '' : ' fc-stats-embedded'}`}>{showContextControls && <div><span>{t('Эмитент', 'Emitent', 'Issuer')}</span><strong>{ticker}</strong><small>{data?.issuer_name || ticker} · {standard === 'MSFO' ? 'IFRS' : 'NSBU'}</small></div>}{[['total_assets','Активы','Aktivlar','Assets'],['total_equity','Капитал','Kapital','Equity'],['net_income','Чистая прибыль','Sof foyda','Net profit']].map(([id,...labels]) => <div key={id}><span>{t(...labels)}</span><strong>{stat(id).value}</strong><small>{stat(id).period} · {t('тыс. UZS', 'ming UZS', 'thousands UZS')}</small></div>)}</div>
-    <div className="fc-subnav"><div role="tablist" aria-label={t('Финансовые данные', 'Moliyaviy ma’lumotlar', 'Financial data')}>{VIEWS.filter(([id]) => id !== 'owners' || isAdmin).map(([id,...labels]) => <button key={id} type="button" role="tab" data-track-control="finance_view" data-track-value={id} data-track-ticker={ticker} aria-selected={view === id} onClick={() => { if (view !== id) trackFeature(id === "ratios" ? "ratios" : "financials", ticker); setView(id); }}>{t(...labels)}</button>)}</div>{!showBalancePie && <><input type="search" aria-label={t('Поиск показателя', 'Ko‘rsatkich qidirish', 'Search metrics')} placeholder={t('Поиск показателя…', 'Ko‘rsatkich qidirish…', 'Search metrics…')} value={query} onChange={e => setQuery(e.target.value)}/><button type="button" onClick={() => {setQuery('');setCollapsed({});}}>{t('Сбросить', 'Tiklash', 'Reset')}</button></>}</div>
+    {!hasDashboard && <div className={`fc-stats${showContextControls ? '' : ' fc-stats-embedded'}`}>{showContextControls && <div><span>{t('Эмитент', 'Emitent', 'Issuer')}</span><strong>{ticker}</strong><small>{data?.issuer_name || ticker} · {standard === 'MSFO' ? 'IFRS' : 'NSBU'}</small></div>}{[['total_assets','Активы','Aktivlar','Assets'],['total_equity','Капитал','Kapital','Equity'],['net_income','Чистая прибыль','Sof foyda','Net profit']].map(([id,...labels]) => <div key={id}><span>{t(...labels)}</span><strong>{stat(id).value}</strong><small>{stat(id).period} · {t('тыс. UZS', 'ming UZS', 'thousands UZS')}</small></div>)}</div>}
+    {(compactControls || !hasDashboard) && subnav}
     </Controls>
+    {hasDashboard && (shownData ? shownData.rows?.length > 0 &&
+      <IncomeDashboard key={`dashboard:${dashboardContext}`} data={shownData} interimUrl={columnsUrl(interimParams)} lang={lang} t={t} showDifference={isAdmin}/> :
+      !current?.error && <div className="idb-placeholder"/>)}
+    {!compactControls && hasDashboard && subnav}
     {view === 'owners' ? <CompanyShareholders key={ticker} ticker={ticker} lang={lang} apiFetch={apiFetch}/> : <>
     {!current && <p className="fc-empty" role="status">{t('Загрузка отчётности…', 'Hisobot yuklanmoqda…', 'Loading statements…')}</p>}
     {current?.error && <div role="alert" className="fc-empty">{t('Не удалось загрузить отчётность.', 'Hisobotni yuklab bo‘lmadi.', 'Could not load financial statements.')} <button type="button" onClick={() => setRetry(n => n+1)}>{t('Повторить', 'Qayta urinish', 'Retry')}</button></div>}

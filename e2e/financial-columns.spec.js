@@ -1051,7 +1051,9 @@ test('source columns preserve units, periods and passports at desktop and mobile
   const terminal = page.getByTestId('financial-columns');
   await expect(terminal).toBeVisible();
   await terminal.getByRole('button', { name: '6M / 9M', exact: true }).click();
-  await expect(terminal.locator('.fc-stats > div').filter({ hasText: 'Assets' })).toContainText('2026-09-30');
+  // PL leads with its dashboard, not with balance totals.
+  await expect(terminal.locator('.fc-stats')).toHaveCount(0);
+  await expect(terminal.locator('.fc-table thead')).toContainText('2026-09-30');
   const income = terminal.locator('tr[data-metric="interest_income"]').filter({ hasText: 'Итого' });
   await expect(income).toContainText('9,447,836,814');
   await expect(income.locator('th')).toHaveText('Итого процентных доходовОтчёт о финансовых результатах: 1.л · thous.');

@@ -691,9 +691,10 @@ body.advanced-chart-fullscreen .topbar { visibility: hidden; }
 .ac-range-custom { border-color: var(--border); }
 .ac-menu-btn.on { border-color: var(--accent); color: var(--text-primary); }
 .ac-menus { margin-left: auto; }
-.ac-fullscreen-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: 0 0 auto; min-width: 34px; height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: none; color: var(--text-secondary, var(--text-muted)); font-size: 12px; cursor: pointer; transition: color 0.12s, border-color 0.12s, background 0.12s; }
+.ac-fullscreen-btn, .ac-share-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: 0 0 auto; min-width: 34px; height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: none; color: var(--text-secondary, var(--text-muted)); font-size: 12px; cursor: pointer; transition: color 0.12s, border-color 0.12s, background 0.12s; }
 .ac-fullscreen-label { white-space: nowrap; }
-.ac-fullscreen-btn:hover { color: var(--text-primary); border-color: var(--accent); }
+.ac-share-btn svg { width: 15px; height: 15px; }
+.ac-fullscreen-btn:hover, .ac-share-btn:hover, .ac-share-btn[aria-expanded="true"] { color: var(--text-primary); border-color: var(--accent); }
 .ac-fullscreen-btn[aria-pressed="true"] { color: #fff; border-color: var(--accent); background: var(--accent); }
 .ac-menu-wrap { position: relative; }
 /* Anchored to its button rather than to the toolbar: three menus sharing one

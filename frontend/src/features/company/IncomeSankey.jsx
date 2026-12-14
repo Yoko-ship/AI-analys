@@ -5,7 +5,7 @@ import {safeHref} from '../../lib/safeHref.js';
 import './incomeSankey.css';
 import {StatementChartRows} from './StatementChartRows.jsx';
 
-const TOTAL_LABELS = {
+export const TOTAL_LABELS = {
   revenue: ['Выручка', 'Tushum', 'Revenue'],
   gross_profit: ['Валовая прибыль', 'Yalpi foyda', 'Gross profit'],
   operating_income: ['Операционная прибыль', 'Operatsion foyda', 'Operating profit'],
@@ -21,14 +21,14 @@ const TOTAL_LABELS = {
   investment_income: ['Инвестиционный доход', 'Investitsiya daromadi', 'Investment income'],
 };
 
-const LOSS_LABELS = {
+export const LOSS_LABELS = {
   net_income: ['Чистый убыток', 'Sof zarar', 'Net loss'],
   gross_profit: ['Валовый убыток', 'Yalpi zarar', 'Gross loss'],
   operating_income: ['Операционный убыток', 'Operatsion zarar', 'Operating loss'],
   profit_before_tax: ['Убыток до налога', 'Soliqdan oldingi zarar', 'Loss before tax'],
 };
 
-const LINE_LABELS = {
+export const LINE_LABELS = {
   cost_of_sales: ['Себестоимость продаж', 'Sotish tannarxi', 'Cost of sales'],
   selling_expense: ['Расходы на сбыт', 'Sotish xarajatlari', 'Selling expenses'],
   admin_expense: ['Административные расходы', 'Ma’muriy xarajatlar', 'Administrative expenses'],

@@ -1898,6 +1898,16 @@
     ]
   },
   {
+    "path": "/api/company/{ticker}/chart-events",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_company_chart_events",
+    "dependencies": [
+      "_require_user"
+    ]
+  },
+  {
     "path": "/api/company/{ticker}/financials",
     "methods": [
       "GET"
@@ -4089,6 +4099,16 @@
       "GET"
     ],
     "name": "api_company_financial_passport__v2",
+    "dependencies": [
+      "_require_user"
+    ]
+  },
+  {
+    "path": "/api/v2/company/{ticker}/chart-events",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_company_chart_events__v2",
     "dependencies": [
       "_require_user"
     ]

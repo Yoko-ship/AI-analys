@@ -69,6 +69,7 @@ export function compact(value, lang) {
   const abs = Math.abs(n);
   const units = lang === "en"
     ? [[1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "K"]]
+    : lang === "uz" ? [[1e12, " trln"], [1e9, " mlrd"], [1e6, " mln"], [1e3, " ming"]]
     : [[1e12, " трлн"], [1e9, " млрд"], [1e6, " млн"], [1e3, " тыс."]];
   for (const [scale, suffix] of units) {
     if (abs >= scale) return `${(n / scale).toFixed(2).replace(".", lang === "en" ? "." : ",")}${suffix}`;

@@ -1340,7 +1340,8 @@ iframe {
 }
 
 @media (max-width: 620px) {
-  .ac-fullscreen-btn {
+  .ac-fullscreen-btn,
+  .ac-share-btn {
     width: 34px;
     padding: 0;
   }
@@ -1444,7 +1445,7 @@ iframe {
 
   .advanced-chart .ac-toolbar {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 40px;
+    grid-template-columns: minmax(0, 1fr) 40px 40px;
     gap: 4px;
     padding: 6px;
   }
@@ -1484,7 +1485,8 @@ iframe {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .advanced-chart .ac-fullscreen-btn { width: 40px; height: 40px; }
+  .advanced-chart .ac-fullscreen-btn,
+  .advanced-chart .ac-share-btn { width: 40px; height: 40px; }
 
   /* Menus share the toolbar's bounds so right-hand buttons cannot open
      a desktop-width popup past the phone's edge. */

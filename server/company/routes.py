@@ -239,6 +239,15 @@ async def api_company_splits(ticker: str) -> dict[str, Any]:
     return {"ok": True, "ticker": ticker, "items": items}
 
 
+@router.get("/api/company/{ticker}/chart-events")
+async def api_company_chart_events(request: Request, ticker: str) -> Response:
+    """Dividends and filed reports, dated, for the badges on the price charts."""
+    from .chart_events import load
+    ticker = ticker.strip().upper()
+    items = await asyncio.to_thread(load, ticker)
+    return http._etag_json(request, {"ok": True, "ticker": ticker, "items": items}, max_age=300)
+
+
 @router.get("/api/company/{ticker}/registry")
 async def api_company_registry(ticker: str) -> dict[str, Any]:
     """Resolve the ticker through OpenInfo and fetch its full Soliq record.

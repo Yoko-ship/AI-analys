@@ -1,3 +1,5 @@
+import {periodEnd} from './terminalCurrency.js';
+
 const finite=value=>value==null||value===''||typeof value==='boolean'?null:Number.isFinite(Number(value))?Number(value):null;
 const divide=(a,b,scale=100)=>a!=null&&b!=null&&b>0?a/b*scale:null;
 
@@ -44,8 +46,11 @@ export function summaryKpis(report,snapshot={}) {
 
 export const HISTORY_FIELDS=['net_revenue','interest_income','net_profit','total_assets','total_equity','total_liabilities'];
 
-export function historyRows(data,fromYear=2020,quarterly=null) {
-  const periods=(data?.periods||[]).map(String).filter(p=>/^\d{4}$/.test(p)&&Number(p)>=fromYear).sort();
+// A filing can carry a period that has not closed yet. It is mislabelled, so it
+// must not replace the latest closed period.
+export function historyRows(data,fromYear=2020,quarterly=null,today=new Date().toISOString().slice(0,10)) {
+  const closed=p=>Number(p.slice(0,4))>=fromYear&&periodEnd(p)<=today;
+  const periods=(data?.periods||[]).map(String).filter(p=>/^\d{4}$/.test(p)&&closed(p)).sort();
   const rows=[];
   for(let year=Number(periods[0]);periods.length&&year<=Number(periods.at(-1));year++){
     const period=String(year),row={period,published:periods.includes(period)};
@@ -56,7 +61,7 @@ export function historyRows(data,fromYear=2020,quarterly=null) {
     rows.push(row);
   }
   if(!quarterly||(data?.standard&&quarterly.standard!==data.standard)||(data?.scope&&quarterly.scope&&quarterly.scope!==data.scope))return rows;
-  const latest=(quarterly.periods||[]).filter(p=>/^\d{4}Q[1-4]$/.test(p)&&Number(p.slice(0,4))>=fromYear).sort().at(-1);
+  const latest=(quarterly.periods||[]).filter(p=>/^\d{4}Q[1-4]$/.test(p)&&closed(p)).sort().at(-1);
   if(!latest||(periods.length&&latest.slice(0,4)<=periods.at(-1)))return rows;
   const year=latest.slice(0,4),quarter=Number(latest.at(-1));
   const current={period:latest,label:`${year} · ${quarter*3}M`,published:true,current:true};

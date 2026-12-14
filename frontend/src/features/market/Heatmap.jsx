@@ -14,6 +14,7 @@ import { CompanyLogo } from "../../shared/CompanyLogo.jsx";
 import {sectorOf} from '../../lib/sectors.js';
 import {industryOf} from '../../lib/companyIndustries.js';
 import {groupMarketIndustries} from '../../lib/marketIndustries.js';
+import { compact as formatCompactSum } from "../../lib/format.js";
 import { formatMarketNumber, formatRatio } from "../../shared/format.jsx";
 import { formatCompactVolume, marketDisplayPrice } from "../../shared/marketModel.jsx";
 import {marketIndustryLabel} from '../../shared/industryCopy.js';
@@ -410,6 +411,12 @@ function MarketHeatmap({ filters, viewControl, presentation = 'map', isAdmin = f
   const toolbarLabel = lang === 'ru' ? 'Управление картой' : lang === 'uz' ? 'Xarita boshqaruvi' : 'Map controls';
   const capLabel = lang === 'ru' ? 'Капитализация, UZS' : lang === 'uz' ? 'Kapitalizatsiya, UZS' : 'Market cap, UZS';
   const trillion = lang === 'ru' ? 'трлн' : lang === 'uz' ? 'trln' : 'T';
+  // The value that puts a tile in its matrix column. Two decimals keep
+  // 5,04 трлн from reading as the 5 трлн limit.
+  const capitalization = type === 'bond' ? null : {
+    label: lang === 'ru' ? 'Капитализация' : lang === 'uz' ? 'Kapitalizatsiya' : 'Market cap',
+    of: row => row?.marketCap > 0 ? `${formatCompactSum(row.marketCap, lang)} UZS` : '—',
+  };
   const noCap = lang === 'ru' ? 'Нет данных' : lang === 'uz' ? 'Ma’lumot yo‘q' : 'Unknown';
   const noMatches = lang === 'ru' ? 'Ничего не найдено' : lang === 'uz' ? 'Hech narsa topilmadi' : 'No matches found';
   return (
@@ -578,6 +585,7 @@ function MarketHeatmap({ filters, viewControl, presentation = 'map', isAdmin = f
                       status === 'ok' ? formatPct(row.changePercent) : mapCopy.noData].filter(Boolean).join(', ')}
                     title={isAdmin ? undefined : [marketIndustryLabel(lang, sector.sector),
                       industryOf(row.ticker)?.group && marketIndustryLabel(lang, `group:${industryOf(row.ticker).group}`),
+                      capitalization && `${capitalization.label}: ${capitalization.of(row)}`,
                       ...selectedMetrics.map(({key, label}) => [
                         `${label}: ${formatMapMetric(key, values[key], lang)}`,
                         windowed ? mapMetricCoverage(row, key, lang) : '',
@@ -650,6 +658,7 @@ function MarketHeatmap({ filters, viewControl, presentation = 'map', isAdmin = f
           </span>
           <span className="heatmap-focus-facts">
             <span><small>{mapCopy.price}</small><strong>{focusPrice != null ? `${formatMarketNumber(focusPrice, lang)} UZS` : "—"}</strong></span>
+            {capitalization && <span data-fact="capitalization"><small>{capitalization.label}</small><strong>{capitalization.of(focusRow)}</strong></span>}
             <span><small>{mapCopy.sectors}</small><strong>{marketIndustryLabel(lang, sectorKeyOf(focusRow.ticker))}
               {industryOf(focusRow.ticker)?.group && <small>{marketIndustryLabel(lang, `group:${industryOf(focusRow.ticker).group}`)}</small>}
             </strong></span>
@@ -669,7 +678,7 @@ function MarketHeatmap({ filters, viewControl, presentation = 'map', isAdmin = f
 
       {isAdmin && hoverRow && hoverGroup && <HeatmapPreview interaction={preview} row={hoverRow} peers={hoverGroup.rows}
         industry={[marketIndustryLabel(lang, hoverSector.sector), hoverGroup.id && marketIndustryLabel(lang, `group:${hoverGroup.id}`)].filter(Boolean).join(' · ')}
-        name={nameOf(hoverRow)}
+        name={nameOf(hoverRow)} capitalization={capitalization && {label: capitalization.label, value: capitalization.of(hoverRow)}}
         security={securitiesMap?.[hoverRow.ticker]} lang={lang} period={period} type={type}
         statusOf={tileStatus} formatPct={formatPct} metrics={selectedMetrics} values={marketVolumeMetrics(hoverRow, stats)} onOpen={openCompany}
         portalContainer={fullscreen.expanded ? fullscreen.element.current : undefined} />}

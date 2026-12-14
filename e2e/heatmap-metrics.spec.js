@@ -168,6 +168,13 @@ for (const width of [1440, 390]) test(`market matrix grid and capitalization fil
   await expect(preview).toBeVisible();
   await expect(preview.locator('[data-peer]')).toHaveCount(2);
   await expect(preview.locator('[data-peer="IPTBP"]')).toBeVisible();
+  await expect(preview.locator('.heatmap-preview-cap')).toHaveText(/Капитализация\s*500,00\sмлрд UZS/);
+  await expect(page.locator('[data-fact="capitalization"] strong')).toHaveText(/500,00\sмлрд UZS/);
+  await page.screenshot({path: testInfo.outputPath('matrix-capitalization.png')});
+  await page.keyboard.press('Escape');
+  // A company in the «Нет данных» column says so instead of hiding the line.
+  await matrix.locator('.heatmap-tree-tile[data-ticker="EMPTY"]').focus();
+  await expect(page.locator('.heatmap-preview-cap b')).toHaveText('—');
   await page.keyboard.press('Escape');
   await page.getByRole('button', {name: 'Увеличить карту', exact: true}).click();
   await expect(page.locator('.heatmap-zoom output')).toHaveText('200%');
@@ -191,6 +198,17 @@ for (const width of [1440, 390]) test(`market matrix grid and capitalization fil
   await expect(capFilter.getByRole('button', {name: '> 10 трлн', exact: true})).toHaveAttribute('aria-pressed', 'true');
   expect(errors).toEqual([]);
 });
+test('readers without the hover card see capitalization in the tooltip and below the map', async ({page}) => {
+  const stock = {...row('UZIR', 'stock', 110, 100, 2e6, 100, 6, 'other'), market_cap: 5.04e12};
+  await openMap(page, 'stock', '/heatmap', false, {id: 2}, {stocks: [stock], bonds: []});
+  const tile = page.locator('.heatmap-tree-tile[data-ticker="UZIR"]');
+  // Not «5 трлн»: that is the limit between two matrix columns.
+  await expect(tile).toHaveAttribute('title', /Капитализация: 5,04\sтрлн UZS/);
+  await expect(page.locator('[data-fact="capitalization"] strong')).toHaveText(/5,04\sтрлн UZS/);
+  await selectLanguage(page, 'uz');
+  await expect(tile).toHaveAttribute('title', /Kapitalizatsiya: 5,04\strln UZS/);
+});
+
 for (const width of [1280, 320]) for (const native of [true, false]) test(`market map sharing beside fullscreen and zoom at ${width}px with native API ${native}`, async ({page}, testInfo) => {
   await page.setViewportSize({width, height: 844});
   if (!native) await page.addInitScript(() => {

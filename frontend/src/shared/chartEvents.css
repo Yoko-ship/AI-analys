@@ -1,0 +1,22 @@
+/* Report (E) and dividend (D) badges over the price pane of a chart. */
+.chart-events { position: absolute; inset: 0; z-index: 4; pointer-events: none; --chart-event-report: #2563eb; --chart-event-dividend: #b45309; --chart-event-mixed: #52525b; }
+.is-drawing .chart-events { visibility: hidden; }
+.chart-event-badge { position: absolute; display: grid; place-items: center; width: 24px; height: 24px; min-width: 0; min-height: 0; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; }
+.chart-event-badge > span, .chart-event-card header i { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; color: #fff; font-size: 11px; font-style: normal; font-weight: 700; line-height: 1; }
+.chart-event-badge > span { box-shadow: 0 0 0 2px var(--panel-strong); transition: transform .12s; }
+.chart-event-badge:hover > span, .chart-event-badge[aria-expanded="true"] > span { transform: scale(1.15); }
+.chart-event-badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; border-radius: 6px; }
+.chart-event-badge.is-report > span, .chart-event-card i.is-report { background: var(--chart-event-report); }
+.chart-event-badge.is-dividend > span, .chart-event-card i.is-dividend { background: var(--chart-event-dividend); }
+.chart-event-badge.is-mixed > span { background: var(--chart-event-mixed); }
+.chart-event-card { position: absolute; z-index: 6; box-sizing: border-box; overflow-y: auto; padding: 10px 12px; border: 1px solid var(--border-hover, var(--border)); border-radius: 10px; background: var(--panel-strong); box-shadow: 0 8px 26px rgba(0, 0, 0, .28); color: var(--text-primary); font-size: 12px; line-height: 1.5; }
+.chart-event-card.is-pinned { pointer-events: auto; }
+.chart-event-card section + section { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+.chart-event-card header { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 13px; font-weight: 700; }
+.chart-event-card dl { margin: 0; }
+.chart-event-card dl > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.chart-event-card dt { color: var(--text-secondary); }
+.chart-event-card dd { margin: 0; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.chart-event-card dd.is-figure { font-weight: 700; }
+.chart-event-card p { margin: 6px 0 0; color: var(--text-secondary); font-size: 11px; line-height: 1.4; }
+@media (prefers-reduced-motion: reduce) { .chart-event-badge > span { transition: none; } }

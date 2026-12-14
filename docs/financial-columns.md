@@ -150,6 +150,18 @@ The interface includes original forms, source passports, calculation inputs,
 history charts, shareholders and data-quality explanations. The new module
 contains no fair-value model, DCF or forecast.
 
+The PL screen and every PNL panel set to PL open with the income dashboard
+(`IncomeDashboard.jsx`): the bridge from revenue to net profit, margins by period
+and the statement beside the same interval one year earlier. It is rendered by
+`FinancialColumns` from the filed columns, so both places always match and it does
+not depend on a published report. Year-to-date figures compare only with the same
+interval; a bank form without a prior-year column shows no comparison. When a
+filing's unexplained gap exceeds every amount in it, the bridge and margins are
+withheld and the filed rows remain visible. On PL the dashboard replaces the
+assets, equity and net-profit strip and comes before the view tabs; a ⚑ on a period
+button marks a filing whose totals do not reconcile. In a quarter-screen panel the
+bridge uses one-line rows so that up to 15 steps show without scrolling.
+
 Each PNL workspace panel can expand to the viewport with Full screen and return
 with Restore or Escape without resetting its controls. Native fullscreen is
 used when supported; embedded browsers retain the viewport fallback. A single

@@ -89,7 +89,7 @@ function LatestNews({ ticker, cache, lang }) {
     <a href={safeHref(newsArticlePath(story, lang))}>{edHeadline(story, lang).text}</a></div>;
 }
 
-export function HeatmapPreview({ interaction, row, peers, industry, name, security, lang, period, type,
+export function HeatmapPreview({ interaction, row, peers, industry, name, capitalization, security, lang, period, type,
   statusOf, formatPct, metrics, values, onOpen, portalContainer }) {
   const { hover, close, keep, leave, panel, cache, id } = interaction;
   const t = (ru, uz, en) => lang === 'en' ? en : lang === 'uz' ? uz : ru;
@@ -120,6 +120,7 @@ export function HeatmapPreview({ interaction, row, peers, industry, name, securi
         <div className="heatmap-preview-identity">
           <CompanyLogo logo={security?.logo_url || row.logo_url} ticker={row.ticker} name={name} />
           <div><strong>{row.ticker}</strong><time>{quoteDate || '—'}</time></div>
+          {capitalization && <div className="heatmap-preview-cap"><small>{capitalization.label}</small><b>{capitalization.value}</b></div>}
           <div className="heatmap-preview-quote"><strong className="heatmap-preview-price">{price != null ? formatMarketNumber(price, lang) : '—'} <small>UZS</small></strong>
             <span className={`heatmap-preview-change tone-${tone(row)}`}>{change(row)} <small>· {changePeriodLabel(period, lang, 'short')}</small></span>
           </div>
