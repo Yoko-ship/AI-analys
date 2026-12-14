@@ -23,8 +23,8 @@ function Heading({ title, children }) {
   );
 }
 
-function PrimaryButton({ pending, className = "", ...props }) {
-  return <button className={`auth-primary-button ${className}`} type="submit" aria-busy={pending || undefined} {...props} />;
+function PrimaryButton({ pending, ...props }) {
+  return <button className="auth-primary-button" type="submit" aria-busy={pending || undefined} {...props} />;
 }
 
 function PasswordInput({ label, shown, onToggle, copy, ...input }) {
@@ -255,23 +255,6 @@ function InterestsScreen({ auth }) {
   </>;
 }
 
-function DoneScreen({ auth }) {
-  const { copy, language, interests, profileUser } = auth;
-  const name = profileUser.full_name?.trim();
-  return <div className="auth-done">
-    <svg width="96" height="96" viewBox="0 0 96 96" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="48" cy="48" r="38" /><path d="m31 49 11 11 23-24" />
-    </svg>
-    <Heading title={name ? `${copy.doneTitle}, ${name}` : copy.doneTitle}>
-      <WithEmail text={copy.doneSubtitle} email={profileUser.email} />
-    </Heading>
-    {interests.length ? <p className="auth-done-topics">
-      {INTERESTS.filter((row) => interests.includes(row[0])).map((row) => <span key={row[0]}>{interestLabel(row, language)}</span>)}
-    </p> : null}
-    <PrimaryButton type="button" className="is-success" onClick={auth.finishWelcome}>{auth.returning ? copy.next : copy.openMarket}</PrimaryButton>
-  </div>;
-}
-
 function SignedInScreen({ auth }) {
   const { copy, language, profileUser } = auth;
   return <>
@@ -294,7 +277,6 @@ const SCREENS = {
   forgot: ForgotScreen,
   reset: ResetScreen,
   interests: InterestsScreen,
-  done: DoneScreen,
   account: SignedInScreen,
 };
 
@@ -339,7 +321,7 @@ export function AuthView({ auth, wipeRef, intro }) {
           <article className="auth-hub-card" ref={card}>
             <div ref={content}>
               <div className="auth-body" key={screen} data-screen={screen}>
-                {step >= 0 && step < steps.length ? <div className="auth-progress">
+                {step >= 0 ? <div className="auth-progress">
                   <p>{copy.stepOf.replace("{step}", step + 1).replace("{total}", steps.length)}</p>
                   <div aria-hidden="true">{steps.map((key, i) => <span key={key} className={i <= step ? "is-on" : ""} />)}</div>
                 </div> : null}

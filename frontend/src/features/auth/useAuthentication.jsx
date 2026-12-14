@@ -6,6 +6,7 @@ import { t } from "../../shared/i18n.jsx";
 import { translateAuthError } from "../../lib/passwordStrength.js";
 import { AuthView } from "./AuthView.jsx";
 import { authPageText } from "./copy.jsx";
+import { WelcomeSplash } from "./WelcomeSplash.jsx";
 import { isNativeApp, testGuestCredentials } from "../../lib/nativeApp.js";
 
 const nativeApp = isNativeApp();
@@ -46,10 +47,10 @@ async function exchangeOauthCode(body) {
 
 /**
  * Sign-in, registration and account recovery. `welcome` is the composition
- * root's hold on the page after registration: while `welcome.step` is set, a
- * signed-in newcomer stays here for the interests and done screens.
+ * root's hold on the page after registration: while `welcome.active`, a
+ * signed-in newcomer stays here to choose interests.
  */
-export function useAuthentication({ navigation: navigationModule, session: sessionModule, toasts: toastsModule, preferences: preferencesModule, welcome }) {
+export function useAuthentication({ navigation: navigationModule, session: sessionModule, toasts: toastsModule, preferences: preferencesModule, market, welcome }) {
   const { activeView, setActiveView, returnView } = navigationModule;
   const { acceptSession, loadProfile, endSession, token, profileUser, apiFetch } = sessionModule;
   const { addToast } = toastsModule;
@@ -72,6 +73,7 @@ export function useAuthentication({ navigation: navigationModule, session: sessi
   const [authCode, setAuthCode] = useState("");
   const [resetNewPassword, setResetNewPassword] = useState("");
   const [interests, setInterests] = useState([]);
+  const [splash, setSplash] = useState(null);
 
   const [rememberLogin, setRememberLogin] = useState(() => localStorage.getItem(AUTH_REMEMBER_KEY) !== "0");
   const [showPassword, setShowPassword] = useState(false);
@@ -340,7 +342,13 @@ export function useAuthentication({ navigation: navigationModule, session: sessi
 
   // --- Welcome after registration ----------------------------------------------
 
-  const showDone = () => transition(() => { setMessage(NO_MESSAGE); welcome.advance(); }, "success");
+  // The splash covers the page; the reader's own destination loads under it.
+  const finishWelcome = (interestsSaved) => transition(() => {
+    setMessage(NO_MESSAGE);
+    setSplash({ name: profileUser.full_name?.trim(), interestsSaved });
+    welcome.end();
+    if (!returnView) setActiveView("market");
+  }, "success");
 
   const handleInterests = (event) => {
     event.preventDefault();
@@ -350,22 +358,22 @@ export function useAuthentication({ navigation: navigationModule, session: sessi
         if (!res.ok) throw new Error("Request failed");
         loadProfile().catch(() => {});
       }
-      showDone();
+      finishWelcome(interests.length > 0);
     }, () => setMessage({ text: copy.interestsFailed, error: true }));
   };
 
   // --- What the page shows ---------------------------------------------------------
 
-  const screen = welcome.step
-    || (token && profileUser ? "account"
+  const screen = welcome.active ? "interests"
+    : token && profileUser ? "account"
       : authFlow?.kind === "forgot" ? (authFlow.step === "code" ? "reset" : "forgot")
         : authFlow ? authFlow.kind
-          : authTab === "login" ? "login" : registerStep);
+          : authTab === "login" ? "login" : registerStep;
 
   // Registration's steps as this server runs them: no code step without mail.
   const steps = ["contact", "password", ...(emailCodesEnabled === false ? [] : ["verify"]), "interests"];
   const registering = screen !== "verify" || authFlow.origin === "register";
-  const step = screen === "done" ? steps.length : registering ? steps.indexOf(screen) : -1;
+  const step = registering ? steps.indexOf(screen) : -1;
 
   const auth = {
     copy, language, screen, steps, step, message, pending, profileUser,
@@ -387,9 +395,7 @@ export function useAuthentication({ navigation: navigationModule, session: sessi
     handleLogout, openProfile: () => setActiveView("profile"),
     interests, handleInterests,
     toggleInterest: (key) => setInterests((chosen) => (chosen.includes(key) ? chosen.filter((item) => item !== key) : [...chosen, key])),
-    skipInterests: () => { setInterests([]); showDone(); },
-    returning: Boolean(returnView),
-    finishWelcome: () => { welcome.end(); if (!returnView) setActiveView("market"); },
+    skipInterests: () => finishWelcome(false),
   };
 
   const view = <>
@@ -400,6 +406,7 @@ export function useAuthentication({ navigation: navigationModule, session: sessi
         onClose={() => document.getElementById("auth-page-title")?.focus()} onAuthTab={showTab} />
     )}
     {activeView === "auth" && <AuthView auth={auth} wipeRef={wipeRef} intro={!token} />}
+    {splash && token && <WelcomeSplash {...splash} copy={copy} language={language} market={market} onClose={() => setSplash(null)} />}
   </>;
   return { handleLogout, showMarketWelcome: () => marketWelcome.current?.showModal(), view };
 }

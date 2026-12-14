@@ -47,22 +47,21 @@ function App() {
   // The mobile app has no landing page: its start URL "/" is the board, which
   // a signed-out user meets as the login screen through the same lock.
   const requestedView = nativeView(destination.activeView);
-  // Registration signs the reader in and then offers two more screens. The hold
+  // Registration signs the reader in and then offers one more screen. The hold
   // belongs to the view they were opened over, so going anywhere else drops it.
   const [welcomeHold, setWelcomeHold] = useState(null);
   useEffect(() => () => setWelcomeHold(null), [requestedView]);
   const welcome = {
-   step: session.user && welcomeHold?.view === requestedView ? welcomeHold.step : null,
-   begin: () => setWelcomeHold({ view: requestedView, step: 'interests' }),
-   advance: () => setWelcomeHold(hold => hold && { ...hold, step: 'done' }),
+   active: Boolean(session.user && welcomeHold === requestedView),
+   begin: () => setWelcomeHold(requestedView),
    end: () => setWelcomeHold(null),
   };
   const locked = !['main', 'auth'].includes(requestedView)
-    && Boolean(welcome.step || (!session.user && !(requestedView === 'catalog' && session.canAccessCatalog)));
+    && (welcome.active || (!session.user && !(requestedView === 'catalog' && session.canAccessCatalog)));
   const navigation = { ...destination, returnView: locked ? requestedView : null, activeView: locked ? 'auth' : requestedView };
   const toasts = useToasts();
   const market = useMarketData({ toasts, preferences, session, navigation });
-  const auth = useAuthentication({ navigation, session, toasts, preferences, welcome });
+  const auth = useAuthentication({ navigation, session, toasts, preferences, market, welcome });
   const favorites = useFavorites({ session, toasts, preferences, navigation });
   const research = useResearch({ session, toasts, preferences, navigation, market, favorites });
   const account = useProfile({ session, toasts, preferences, navigation, market, auth, favorites });

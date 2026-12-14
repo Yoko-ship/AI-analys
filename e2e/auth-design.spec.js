@@ -2,7 +2,8 @@ import { test, expect } from "@playwright/test";
 
 // The sign-in page: a brand side and a stepped card whose screens change behind
 // a liquid wipe. Registration walks contact → password → emailed code →
-// interests → done; every step maps to something the server really does.
+// interests, then a splash that opens the reader's page; every step maps to
+// something the server really does.
 
 const USER = { id: 1, email: "reader@example.test", full_name: "Азиз", email_verified: true };
 
@@ -26,6 +27,14 @@ async function mockAuthPageApi(page, { emailCodes = true, overrides = {} } = {})
   });
   return calls;
 }
+
+// Five traded shares, the fewest that make a tape, and one nobody traded.
+const DAY = { last_trade_date: "2026-12-11", close_date: "2026-12-10", type: "stock" };
+const STOCKS = [["AAAA", 101.25], ["BBBB", 98], ["CCCC", 100], ["DDDD", 103], ["EEEE", 110], ["IDLE", 100]].map(([ticker, last], i) => ({
+  ...DAY, ticker, isin: `UZ${ticker}`, name: ticker, last_price: last, close_price: 100, volume: ticker === "IDLE" ? 0 : 1000 * (9 - i), trade_count: ticker === "IDLE" ? 0 : 4,
+}));
+const withQuotes = { "/api/market/stocks": (send) => send({ ok: true, stocks: STOCKS, count: STOCKS.length, type: "stock" }) };
+const splash = (page) => page.getByRole("dialog", { name: /^Добро пожаловать/ });
 
 const heading = (page, name) => page.getByRole("heading", { name, level: 1 });
 const step = (page) => page.locator(".auth-road [aria-current=step]");
@@ -81,14 +90,16 @@ test("registration walks every step and saves the chosen interests", async ({ pa
   await expect(banks).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Готово", exact: true }).click();
 
-  await expect(heading(page, "Аккаунт создан, Азиз")).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Добро пожаловать, Азиз" })).toBeVisible();
+  await expect(splash(page).getByRole("status")).toHaveText("Аккаунт создан, интересы сохранены");
   expect(calls.filter((c) => c.path === "/api/auth/email/verify")).toHaveLength(1);
   expect(calls.find((c) => c.path === "/api/auth/register").body)
     .toMatchObject({ email: "Reader@Example.test", full_name: "Азиз", password: "Samarqand-Registon-1" });
   expect(calls.find((c) => c.path === "/api/profile/preferences"))
     .toMatchObject({ method: "PATCH", body: { investment_interests: ["banks"] }, authorization: "Bearer tok-1" });
 
-  await page.getByRole("button", { name: "Открыть рынок" }).click();
+  // The splash opens the market by itself.
+  await expect(splash(page)).toHaveCount(0);
   await expect(page).toHaveURL(/\/market$/);
   await page.goBack();
   await expect(heading(page, "Что вам интересно?")).toHaveCount(0);
@@ -102,7 +113,8 @@ test("without emailed codes registration has no code step, and interests can be 
   await fillPassword(page);
   await expect(heading(page, "Что вам интересно?")).toBeVisible();
   await page.getByRole("button", { name: "Пропустить" }).click();
-  await expect(heading(page, "Аккаунт создан, Азиз")).toBeVisible();
+  // Nothing was chosen, so nothing is said to be saved.
+  await expect(splash(page).getByRole("status")).toHaveText("Аккаунт создан");
   expect(calls.some((c) => c.path === "/api/profile/preferences")).toBe(false);
 });
 
@@ -113,9 +125,90 @@ test("registering from a locked page returns to it after the welcome", async ({ 
   await fillPassword(page);
   await page.getByLabel("Код из письма").fill("123456");
   await page.getByRole("button", { name: "Пропустить" }).click();
-  await page.getByRole("button", { name: "Продолжить", exact: true }).click();
+  await expect(splash(page)).toBeVisible();
+  await expect(page).toHaveURL(/\/news$/);
+  await expect(splash(page)).toHaveCount(0);
   await expect(page.locator(".auth-hub-page")).toHaveCount(0);
   await expect(page).toHaveURL(/\/news$/);
+});
+
+/** Registers, skips the interests, and stops at the splash. */
+async function reachSplash(page, { overrides = withQuotes } = {}) {
+  await mockAuthPageApi(page, { emailCodes: false, overrides });
+  await page.goto("/login");
+  await fillContact(page);
+  await fillPassword(page);
+  await expect(heading(page, "Что вам интересно?")).toBeVisible();
+  await page.locator(".auth-back").click();
+  await expect(splash(page)).toBeVisible();
+}
+
+test("the splash shows the session's real moves, then clears the market", async ({ page }) => {
+  await reachSplash(page);
+  const started = Date.now();
+  const tape = splash(page).locator(".auth-splash-tape");
+  await expect(tape).toContainText("AAAA +1,25%");
+  await expect(tape).toContainText("BBBB -2%");
+  await expect(tape).not.toContainText("IDLE");
+  await expect(splash(page).getByRole("status")).toHaveText("Всё готово");
+  await expect(splash(page)).toHaveCount(0);
+  expect(Date.now() - started).toBeLessThan(4500);
+  await expect(page).toHaveURL(/\/market$/);
+  // The keyboard continues in the page, not at the top of the document.
+  await expect(page.locator("main")).toBeFocused();
+});
+
+test("without quotes the splash has no tape and does not claim to be ready", async ({ page }) => {
+  await reachSplash(page, { overrides: { "/api/market/stocks": () => {} } });
+  await expect(splash(page).getByRole("status")).toHaveText("Загружаем котировки РФБ «Тошкент»");
+  await expect(splash(page).locator(".auth-splash-tape")).toHaveCount(0);
+  // Slow quotes hold it for a moment, never for good.
+  await expect(splash(page)).toHaveCount(0, { timeout: 7000 });
+  await expect(page).toHaveURL(/\/market$/);
+});
+
+test("a failed quote request neither holds the splash nor passes for success", async ({ page }) => {
+  await reachSplash(page, { overrides: { "/api/market/stocks": (send) => send({ detail: "down" }, 503) } });
+  const said = new Set();
+  while (await splash(page).count()) {
+    said.add(await splash(page).getByRole("status").textContent({ timeout: 500 }).catch(() => "Аккаунт создан"));
+    await page.waitForTimeout(100);
+  }
+  expect([...said]).not.toContain("Всё готово");
+});
+
+for (const way of ["button", "Escape"]) {
+  test(`the splash can be skipped by ${way}`, async ({ page }) => {
+    await reachSplash(page, { overrides: { "/api/market/stocks": () => {} } });
+    const started = Date.now();
+    const skip = splash(page).getByRole("button", { name: "Пропустить" });
+    await expect(skip).toBeFocused();
+    if (way === "button") await skip.click();
+    else await page.keyboard.press("Escape");
+    await expect(splash(page)).toHaveCount(0);
+    expect(Date.now() - started).toBeLessThan(1500);
+    await expect(page.locator("main")).toBeFocused();
+    await expect(page.locator("main")).toHaveCSS("outline-style", "none");
+    await expect(page).toHaveURL(/\/market$/);
+  });
+}
+
+test("signing in to an existing account has no splash", async ({ page }) => {
+  await mockAuthPageApi(page, { overrides: { "/api/auth/login": (send) => send({ ok: true, token: "tok-1", user: USER }) } });
+  await page.goto("/login");
+  await page.getByLabel("Email").fill(USER.email);
+  await page.getByLabel("Пароль", { exact: true }).fill("Samarqand-Registon-1");
+  await page.locator(".auth-body").getByRole("button", { name: "Войти", exact: true }).click();
+  await expect(page).toHaveURL(/\/profile/);
+  await expect(page.locator(".auth-splash")).toHaveCount(0);
+});
+
+test("reduced motion gets a still splash", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await reachSplash(page);
+  await expect(splash(page).locator(".auth-splash-tape")).toBeVisible();
+  expect(await splash(page).evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0);
+  await expect(splash(page)).toHaveCount(0);
 });
 
 test("leaving the interests step by the menu ends the welcome", async ({ page }) => {
@@ -179,9 +272,12 @@ for (const theme of ["dark", "light"]) {
     await page.setViewportSize({ width: 390, height: 844 });
     await mockAuthPageApi(page);
     await page.goto("/login");
-    const remember = page.getByRole("checkbox", { name: "Запомнить меня" });
-    const middle = (box) => box.y + box.height / 2;
-    expect(Math.abs(middle(await remember.boundingBox()) - middle(await page.locator(".auth-remember span").boundingBox()))).toBeLessThan(2);
+    // Both measured in one frame: the card is still sliding in.
+    const offset = await page.locator(".auth-remember").evaluate((label) => {
+      const [box, text] = [...label.children].map((el) => el.getBoundingClientRect());
+      return Math.abs(box.top + box.height / 2 - text.top - text.height / 2);
+    });
+    expect(offset).toBeLessThan(2);
 
     await fillContact(page);
     await fillPassword(page);
@@ -240,7 +336,9 @@ for (const language of ["ru", "en", "uz"]) {
   test(`every screen fits a 360px phone in ${language}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 360, height: 780 });
     await page.addInitScript((lang) => localStorage.setItem("uz_stock_analyzer_language", lang), language);
-    await mockAuthPageApi(page);
+    const longName = { ...USER, full_name: "Абдурахмонова-Хайитбоева Гулчехрахон Мухаммадкаримовна" };
+    await mockAuthPageApi(page, { overrides: { ...withQuotes,
+      "/api/auth/email/verify": (send) => send({ ok: true, token: "tok-1", user: longName }) } });
     const fits = async (name) => {
       await expect(page.locator(".auth-body h1")).toBeVisible();
       const wide = await page.evaluate(() => {
@@ -269,7 +367,14 @@ for (const language of ["ru", "en", "uz"]) {
     await body.locator("input[autocomplete=one-time-code]").fill("123456");
     await screen("interests"); await fits("interests");
     await body.locator(".auth-link-button").click();
-    await screen("done"); await fits("done");
+    const dialog = page.locator(".auth-splash");
+    await expect(dialog.locator(".auth-splash-tape")).toBeVisible();
+    const spilled = await dialog.evaluate((el) => [...el.querySelectorAll("button, h2, .auth-splash-body > p, svg, .auth-splash-tape")].filter((node) => {
+      const box = node.getBoundingClientRect();
+      return box.left < 0 || box.right > innerWidth || box.top < 0 || box.bottom > innerHeight;
+    }).map((node) => node.className || node.tagName));
+    expect(spilled).toEqual([]);
+    await page.screenshot({ path: testInfo.outputPath("splash.png") });
   });
 }
 
