@@ -70,6 +70,12 @@ published figures. Missing ratio bases are not filled with estimates.
   signed check difference and severity. A warning cannot downgrade a blocked
   input. Ratio cells explain warnings and missing values, and their source
   passports show the reconciliation evidence.
+* A year-end Form 1 whose assets contradict its own funding side stays blocked in
+  the statement. Ratios may still use that date when the filing's equity and
+  liabilities tie, and the next annual filing plus at least one other later filing
+  print the same four totals as their opening balance. This applies to the date
+  wherever a ratio needs it, as a closing or an opening balance; any disagreement,
+  a missing next annual filing or a review hold keeps the ratio blocked.
 * OpenInfo-published ratios remain separate from UZStock calculations.
 
 ## Interfaces
