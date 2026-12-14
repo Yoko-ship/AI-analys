@@ -248,6 +248,15 @@ async def api_company_chart_events(request: Request, ticker: str) -> Response:
     return http._etag_json(request, {"ok": True, "ticker": ticker, "items": items}, max_age=300)
 
 
+@router.get("/api/company/{ticker}/chart-events/eps")
+async def api_company_chart_event_eps(request: Request, ticker: str, period: str) -> Response:
+    """Verified EPS of one report badge, asked for when its card is opened."""
+    from .chart_events import report_eps
+    ticker = ticker.strip().upper()
+    eps = await asyncio.to_thread(report_eps, ticker, period)
+    return http._etag_json(request, {"ok": True, "ticker": ticker, "period": period, "eps": eps}, max_age=300)
+
+
 @router.get("/api/company/{ticker}/registry")
 async def api_company_registry(ticker: str) -> dict[str, Any]:
     """Resolve the ticker through OpenInfo and fetch its full Soliq record.

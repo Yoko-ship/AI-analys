@@ -1126,7 +1126,7 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
                 viewKey={viewKey} initialView={initialView} resetToken={resetToken} focus={focus}
                 paneTitles={synthetic ? null : [volumeTitle(changeBase, lang)]}
                 onHover={setHover} onClick={onChartClick}
-                overlay={eventBadges.length ? (layout) => <ChartEventBadges layout={layout} items={eventBadges} lang={lang} /> : null}
+                overlay={eventBadges.length ? (layout) => <ChartEventBadges ticker={up} layout={layout} items={eventBadges} lang={lang} /> : null}
                 onRange={(r) => setVisible((cur) => (cur && cur.from === r.from && cur.to === r.to && cur.changed === r.changed ? cur : r))}
                 className={`ac-canvas ${drawMode ? "is-drawing" : ""}`}
                 data-chart-type={drawType} data-chart-interval={effInterval}

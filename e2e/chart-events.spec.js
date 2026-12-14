@@ -22,10 +22,10 @@ const sessions = (() => {
 const dayAt = (back) => sessions.at(-back).date;
 const DIVIDEND = { type: "dividend", date: dayAt(120), date_basis: "decision", amount: 372.57, share: "ordinary",
   pay_from: "2026-06-30", pay_to: "2026-08-27", before_split: false };
-const REPORT = { type: "report", date: dayAt(40), period: "2026Q3", period_end: "2026-09-30", eps: 12.5,
+const REPORT = { type: "report", date: dayAt(40), period: "2026Q3", period_end: "2026-09-30",
   income: { kind: "interest_income", value: 4645444343000 }, net_income: null, before_split: false };
 
-async function mock(page, items) {
+async function mock(page, items, eps = (route) => route.fulfill({ json: { ok: true, eps: 12.5 } })) {
   await page.addInitScript(() => {
     localStorage.setItem("uz_stock_analyzer_token", "e2e-token");
     sessionStorage.setItem("uz_sponsor_seen", "1");
@@ -38,6 +38,7 @@ async function mock(page, items) {
     if (path === `/api/price-history/${TICKER}`) return json({ ok: true, points: sessions, adjustments: [] });
     if (path === `/api/company/${TICKER}/metrics`) return json({ ok: true, quality: { candles_enabled: true } });
     if (path === `/api/company/${TICKER}/chart-events`) return items ? json({ ok: true, ticker: TICKER, items }) : json({}, 500);
+    if (path === `/api/company/${TICKER}/chart-events/eps`) return eps(route);
     if (path === "/api/auth/me") return json({ user: { id: 1, email: "reader@example.com", full_name: "Reader" } });
     return json({});
   });
@@ -70,6 +71,50 @@ for (const [name, path] of [["company", `/company/${TICKER}`], ["advanced", `/ch
     await expect(card).not.toContainText(/Reported|Surprise|Estimate|Прогноз/i);
     await page.keyboard.press("Escape");
     await expect(card).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+}
+
+test("badges and the card do not wait for EPS, which is asked once and only for the opened report", async ({ page }) => {
+  const asked = [];
+  let answer;
+  const held = new Promise((resolve) => { answer = resolve; });
+  await mock(page, [DIVIDEND, REPORT, { ...REPORT, date: dayAt(100), period: "2026Q2" }], async (route) => {
+    asked.push(new URL(route.request().url()).searchParams.get("period"));
+    await held;
+    await route.fulfill({ json: { ok: true, eps: 12.5 } });
+  });
+  await page.goto(`/company/${TICKER}`);
+  const badges = page.locator(".chart-event-badge");
+  const card = page.getByTestId("chart-event-card");
+  await expect(badges).toHaveCount(3);
+  expect(asked).toEqual([]);
+  await badges.first().click();
+  await expect(card).toContainText("Дивиденды");
+  expect(asked).toEqual([]);
+  await badges.last().click();
+  await expect(card).toContainText("4,65 трлн сум");
+  await expect(card).not.toContainText("EPS");
+  answer();
+  await expect(card).toContainText("12,5 сум");
+  await badges.first().click();
+  await badges.last().click();
+  await expect(card).toContainText("12,5 сум");
+  expect(asked).toEqual(["2026Q3"]);
+});
+
+for (const [name, eps] of [["is unproven", (route) => route.fulfill({ json: { ok: true, eps: null } })],
+  ["fails", (route) => route.fulfill({ status: 504, body: "<html>timeout</html>" })]]) {
+  test(`the report card stays whole when EPS ${name}`, async ({ page }) => {
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await mock(page, [{ ...REPORT, before_split: true }], eps);
+    await page.goto(`/company/${TICKER}`);
+    await page.locator(".chart-event-badge").click();
+    const card = page.getByTestId("chart-event-card");
+    await page.waitForTimeout(300);
+    await expect(card).toContainText("4,65 трлн сум");
+    await expect(card).not.toContainText(/EPS|до дробления/);
     expect(errors).toEqual([]);
   });
 }

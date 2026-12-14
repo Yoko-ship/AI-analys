@@ -736,7 +736,7 @@ function CompanyPriceChart({ history, loading, range, onRangeChange, adjustments
       <div className="cpc-plot">
         <LwCanvas spec={spec} height={chartPx} lang={lang} grid={chartPrefs.grid} crosshair={cursorOn} onReady={observeChart}
           pan={!drawMode} viewKey={viewKey} initialView={initialView} resetToken={resetToken} focus={focus}
-          overlay={eventBadges.length ? (layout) => <ChartEventBadges layout={layout} items={eventBadges} lang={lang} /> : null}
+          overlay={eventBadges.length ? (layout) => <ChartEventBadges ticker={ticker} layout={layout} items={eventBadges} lang={lang} /> : null}
           onHover={setHover}
           onClick={onChartClick}
           onRange={(r) => setVisible((cur) => (cur && cur.from === r.from && cur.to === r.to && cur.changed === r.changed ? cur : r))}

@@ -78,7 +78,7 @@ def _published(reports, today):
     return first
 
 
-def report_events(reports, rows_by_end, eps, *, today, actions=()):
+def report_events(reports, rows_by_end, *, today, actions=()):
     events = []
     for end, (day, period) in _published(reports, today).items():
         rows = rows_by_end.get(end) or []
@@ -86,8 +86,7 @@ def report_events(reports, rows_by_end, eps, *, today, actions=()):
         if income is None and profit is None:
             continue
         events.append({'type': 'report', 'date': day.isoformat(), 'period': period, 'period_end': end,
-                       'income': income, 'net_income': profit, 'eps': eps.get(period),
-                       'before_split': eps.get(period) is not None and _before_split(day, actions)})
+                       'income': income, 'net_income': profit, 'before_split': _before_split(day, actions)})
     return events
 
 
@@ -104,23 +103,40 @@ def _filed_rows(ticker, org_id):
     return by_end
 
 
-def _verified_eps(ticker, periods):
-    """Basic EPS only where the report engine can prove the share count."""
+def _is_preferred(security):
+    return bool(security.get('is_preferred')) or 'preferred' in {security.get('stock_type'), security.get('share_type')}
+
+
+def report_eps(ticker, period, today=None):
+    """Basic EPS of one filed period, only where the report engine can prove the share count.
+
+    The engine reads the whole market for every period it checks, so this
+    answers for the one report a reader opened and never for the list.
+    """
+    import catalogue.filings as filings
+    from catalogue.read_batch import scope as read_scope
     from financial_analysis.report_investor_metrics import _metrics_at
-    from issuer_financials import report_rows, resolve_issuer
-    issuer = resolve_issuer(ticker)
-    filings = report_rows(issuer, 'nsbu')
-    result = {}
-    for end, period in periods:
-        try:
-            metrics = _metrics_at(issuer, 'nsbu', 'separate', period, end, None, filings)
-        except Exception:  # noqa: BLE001 - EPS is optional on the card
-            logger.info('EPS unavailable for %s %s', ticker, period, exc_info=True)
-            continue
-        value = next((m['value'] for m in metrics if m['metric_code'] == 'eps_basic'), None)
-        if value is not None:
-            result[period] = value
-    return result
+    from issuer_financials import IssuerNotFoundError, report_rows, resolve_issuer
+    from securities_catalog import get_securities_map
+
+    ticker, today = ticker.strip().upper(), today or date.today()
+    # EPS belongs to the ordinary share; a preferred holder's card leaves it out.
+    if _is_preferred(get_securities_map().get(ticker) or {}):
+        return None
+    try:
+        issuer = resolve_issuer(ticker)
+    except IssuerNotFoundError:
+        return None
+    end = next((end for end, (_, named) in _published(filings.get_company_reports(ticker), today).items() if named == period), None)
+    if not end:
+        return None
+    try:
+        with read_scope():
+            metrics = _metrics_at(issuer, 'nsbu', 'separate', period, end, None, report_rows(issuer, 'nsbu'))
+    except Exception:  # noqa: BLE001 - EPS is optional on the card
+        logger.info('EPS unavailable for %s %s', ticker, period, exc_info=True)
+        return None
+    return next((m['value'] for m in metrics if m['metric_code'] == 'eps_basic'), None)
 
 
 def load(ticker, today=None):
@@ -134,7 +150,7 @@ def load(ticker, today=None):
     security = get_securities_map().get(ticker) or {}
     if security.get('security_type') == 'bond':
         return []
-    preferred = bool(security.get('is_preferred')) or 'preferred' in {security.get('stock_type'), security.get('share_type')}
+    preferred = _is_preferred(security)
     actions = corporate_actions.actions_for(ticker)
     events = []
     try:
@@ -145,10 +161,7 @@ def load(ticker, today=None):
         issuer = resolve_issuer(ticker)
         reports = filings.get_company_reports(ticker)
         rows = _filed_rows(issuer['ticker'], issuer['id'])
-        published = [(end, period) for end, (_, period) in _published(reports, today).items() if end in rows]
-        # EPS belongs to the ordinary share; a preferred holder's card leaves it out.
-        eps = {} if preferred else _verified_eps(ticker, published)
-        events += report_events(reports, rows, eps, today=today, actions=actions)
+        events += report_events(reports, rows, today=today, actions=actions)
     except IssuerNotFoundError:
         pass
     except Exception:  # noqa: BLE001

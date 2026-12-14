@@ -24,13 +24,36 @@ export function useChartEvents(ticker) {
   return state.ticker === ticker ? state.items : NO_EVENTS;
 }
 
+/**
+ * Verified EPS of the opened reports, by period. Proving a share count is slow,
+ * so it is asked for one report at a time, when its card opens, and the card is
+ * complete without it.
+ */
+function useReportEps(ticker, periods) {
+  const [eps, setEps] = React.useState({});
+  const asked = React.useRef(new Set());
+  const wanted = periods.join(",");
+  React.useEffect(() => {
+    (wanted ? wanted.split(",") : []).forEach((period) => {
+      const key = `${ticker}:${period}`;
+      if (asked.current.has(key)) return;
+      asked.current.add(key);
+      fetch(`/api/company/${encodeURIComponent(ticker)}/chart-events/eps?period=${encodeURIComponent(period)}`)
+        .then((response) => response.json())
+        .then((body) => { if (body.ok && body.eps != null) setEps((now) => ({ ...now, [key]: body.eps })); })
+        .catch(() => {});
+    });
+  }, [ticker, wanted]);
+  return (period) => eps[`${ticker}:${period}`] ?? null;
+}
+
 function day(value, lang) {
   if (!value) return "—";
   return new Date(`${value}T00:00:00Z`).toLocaleDateString(lang === "en" ? "en-US" : "ru-RU",
     { timeZone: "UTC", day: "2-digit", month: lang === "en" ? "short" : "2-digit", year: "numeric" });
 }
 
-function eventText(event, lang) {
+function eventText(event, lang, eps = null) {
   const t = (ru, uz, en) => (lang === "uz" ? uz : lang === "en" ? en : ru);
   const currency = t("сум", "so'm", "UZS");
   if (event.type === "dividend") {
@@ -54,7 +77,7 @@ function eventText(event, lang) {
     [t("Опубликован", "E'lon qilingan", "Published"), day(event.date, lang)],
     [t("Период", "Davr", "Period"), periodLabel(event.period, lang)],
   ];
-  if (event.eps != null) rows.push(["EPS", `${price(event.eps, lang)} ${currency}`, true]);
+  if (eps != null) rows.push(["EPS", `${price(eps, lang)} ${currency}`, true]);
   rows.push([income, money(event.income?.value), true],
     [t("Чистая прибыль", "Sof foyda", "Net profit"), money(event.net_income), true]);
   return { title: t("Отчёт НСБУ", "NSBU hisoboti", "NSBU report"), rows };
@@ -63,9 +86,9 @@ function eventText(event, lang) {
 /**
  * The badges and the open card, laid over a chart canvas. `layout` is what
  * LwCanvas reports: the plot's width, the price pane's height and `x(time)`.
- * `items` are [{ time, event }].
+ * `items` are [{ time, event }] of `ticker`.
  */
-export function ChartEventBadges({ layout, items, lang }) {
+export function ChartEventBadges({ ticker, layout, items, lang }) {
   const t = (ru, uz, en) => (lang === "uz" ? uz : lang === "en" ? en : ru);
   const cardId = React.useId();
   const rootRef = React.useRef(null);
@@ -75,6 +98,7 @@ export function ChartEventBadges({ layout, items, lang }) {
   const keyOf = (badge) => eventKey(badge.events[0]);
   const active = badges.find((badge) => keyOf(badge) === open?.key);
   const tabStop = active || badges.at(-1);
+  const epsOf = useReportEps(ticker, (active?.events || []).filter((event) => event.type === "report").map((event) => event.period));
 
   const isOpen = Boolean(open);
   React.useEffect(() => {
@@ -131,7 +155,8 @@ export function ChartEventBadges({ layout, items, lang }) {
         <div id={cardId} className={`chart-event-card ${open.pinned ? "is-pinned" : ""}`} role="status" data-testid="chart-event-card"
           style={{ width, left, bottom: `calc(100% - ${cardBottom}px)`, maxHeight: Math.max(120, cardBottom - 4) }}>
           {active.events.map((event) => {
-            const { title, rows } = eventText(event, lang);
+            const eps = event.type === "report" ? epsOf(event.period) : null;
+            const { title, rows } = eventText(event, lang, eps);
             return (
               <section key={eventKey(event)}>
                 <header><i className={`is-${event.type}`} aria-hidden="true">{event.type === "dividend" ? "D" : "E"}</i>{title}</header>
@@ -140,7 +165,7 @@ export function ChartEventBadges({ layout, items, lang }) {
                     <div key={label}><dt>{label}</dt><dd className={strong ? "is-figure" : undefined}>{value}</dd></div>
                   ))}
                 </dl>
-                {event.before_split && (
+                {event.before_split && (event.type === "dividend" || eps != null) && (
                   <p>{t("На акцию до дробления: цены на графике пересчитаны, эта сумма — нет.",
                     "Maydalashdan oldingi aksiyaga: grafik narxlari qayta hisoblangan, bu summa — yo'q.",
                     "Per share before the split: chart prices are restated, this amount is not.")}</p>

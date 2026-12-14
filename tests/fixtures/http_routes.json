@@ -1908,6 +1908,16 @@
     ]
   },
   {
+    "path": "/api/company/{ticker}/chart-events/eps",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_company_chart_event_eps",
+    "dependencies": [
+      "_require_user"
+    ]
+  },
+  {
     "path": "/api/company/{ticker}/financials",
     "methods": [
       "GET"
@@ -4109,6 +4119,16 @@
       "GET"
     ],
     "name": "api_company_chart_events__v2",
+    "dependencies": [
+      "_require_user"
+    ]
+  },
+  {
+    "path": "/api/v2/company/{ticker}/chart-events/eps",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_company_chart_event_eps__v2",
     "dependencies": [
       "_require_user"
     ]
