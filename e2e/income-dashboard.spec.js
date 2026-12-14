@@ -45,6 +45,10 @@ for (const [theme, width] of [['dark', 1440], ['light', 1440], ['dark', 390]]) t
   await expect(bridge.locator('[data-step="revenue"]')).toContainText('682,2');
   await expect(bridge.locator('[data-step="cost_of_sales"]')).toContainText('−481,2');
   await expect(bridge.locator('[data-step="net_income"]')).toContainText('4,7');
+  // Subtotals are orange, apart from the red costs and green income.
+  const colour = step => bridge.locator(`[data-step="${step}"] .idb-bar`).evaluate(el => getComputedStyle(el).backgroundColor);
+  for (const step of ['revenue', 'gross_profit', 'net_income']) expect(await colour(step)).toBe(theme === 'dark' ? 'rgb(255, 176, 32)' : 'rgb(232, 113, 10)');
+  expect(await colour('cost_of_sales')).not.toBe(await colour('revenue'));
   await expect(dashboard.getByRole('region', {name: 'Маржинальность по годам'}).getByRole('img')).toBeVisible();
   const table = dashboard.getByRole('table', {name: /Отчёт о прибылях/});
   await expect(table.getByRole('row').filter({hasText: 'Чистая выручка'})).toContainText('1 115');

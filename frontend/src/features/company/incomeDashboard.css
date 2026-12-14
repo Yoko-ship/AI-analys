@@ -1,10 +1,10 @@
 /* Sized by its own width: the same block fills the PL screen and a PNL panel. */
 .income-dashboard {
-  --idb-1: #6257d9; --idb-2: #c98208; --idb-3: #0b9f72;
+  --idb-1: #6257d9; --idb-2: #c98208; --idb-3: #0b9f72; --idb-total: #e8710a;
   container-type: inline-size; min-width: 0; margin: 0 0 16px;
   color: var(--text); font-variant-numeric: tabular-nums;
 }
-:root[data-theme="dark"] .income-dashboard { --idb-1: #8b7cff; --idb-2: #cf8a1f; --idb-3: #0fa878; }
+:root[data-theme="dark"] .income-dashboard { --idb-1: #8b7cff; --idb-2: #cf8a1f; --idb-3: #0fa878; --idb-total: #ffb020; }
 .idb-periods { display: flex; gap: 4px; max-width: 100%; margin-bottom: 8px; overflow-x: auto; scrollbar-width: thin; }
 #root .idb-periods button {
   flex: none; min-height: 28px; padding: 3px 9px; border: 1px solid var(--border); border-radius: 4px;
@@ -27,6 +27,7 @@
 .idb-track { position: relative; height: 14px; }
 .idb-zero { position: absolute; inset: -4px auto -4px 0; width: 1px; background: var(--border-hover); }
 .idb-bar { position: absolute; top: 0; bottom: 0; min-width: 2px; border-radius: 2px; background: var(--muted); }
+.is-total .idb-bar { background: var(--idb-total); }
 .is-minus .idb-bar { background: var(--danger); }
 .is-plus .idb-bar { background: var(--success); }
 .is-difference .idb-bar { background: repeating-linear-gradient(45deg, var(--muted) 0 2px, transparent 2px 5px); outline: 1px solid var(--muted); outline-offset: -1px; }
