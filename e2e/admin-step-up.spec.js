@@ -59,11 +59,10 @@ test("Google sign-in to an account with two-factor waits for the code", async ({
   await expect(page.getByRole("heading", { name: "Two-factor protection" })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem("uz_stock_analyzer_token"))).toBeNull();
   const code = page.getByLabel("Authenticator code");
+  // The sixth digit sends the code.
   await code.fill("000000");
-  await page.getByRole("button", { name: "Confirm" }).click();
   await expect(page.locator(".auth-message")).toHaveText("Invalid authenticator code. Try again.");
   await code.fill("123456");
-  await page.getByRole("button", { name: "Confirm" }).click();
 
   await expect.poll(() => page.evaluate(() => localStorage.getItem("uz_stock_analyzer_token"))).toBe("tok-google");
   expect(exchanges).toEqual([

@@ -948,10 +948,10 @@ for (const [role,user,admin] of [['guest',null,false],['member',{id:2},false],['
   await page.goto('/company/AGBA');
   if(!user){
     // Visitors without a session get the sign-in page (member-access.spec.js), so neither presentation reaches them.
-    await expect(page.getByRole('heading',{name:'Войти в UZ Stock Analyzer',exact:true})).toBeVisible();
+    await expect(page.getByRole('heading',{name:'С возвращением',exact:true})).toBeVisible();
     for(const name of ['Мультипликатор','Оценка'])await expect(page.getByRole('heading',{name,exact:true})).toHaveCount(0);
     await page.goto('/company/AGBA?tab=financials');
-    await expect(page.getByRole('heading',{name:'Войти в UZ Stock Analyzer',exact:true})).toBeVisible();
+    await expect(page.getByRole('heading',{name:'С возвращением',exact:true})).toBeVisible();
     await expect(page.locator('.terminal-fx-rates')).toHaveCount(0);
     return;
   }

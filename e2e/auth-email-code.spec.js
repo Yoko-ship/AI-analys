@@ -36,8 +36,10 @@ async function mockApi(page, { emailCodes = true } = {}) {
 test("registration asks for the emailed code and signs in with it", async ({ page }) => {
   const calls = await mockApi(page);
   await page.goto("/login");
-  await page.getByRole("tab", { name: "Регистрация" }).click();
+  await page.getByRole("button", { name: "Создать", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Создайте аккаунт" })).toBeVisible();
   await page.getByLabel("Email").fill("Reader@Example.test");
+  await page.getByRole("button", { name: "Продолжить", exact: true }).click();
   await page.getByLabel("Пароль", { exact: true }).fill("long-password");
   await page.getByRole("button", { name: /Создать аккаунт|Зарегистрироваться/ }).click();
 
@@ -47,9 +49,11 @@ test("registration asks for the emailed code and signs in with it", async ({ pag
   await expect(confirm).toBeDisabled();
   await expect(page.getByRole("button", { name: /Отправить снова через/ })).toBeDisabled();
 
+  await page.getByLabel("Код из письма").fill("123 45");
+  await expect(page.getByLabel("Код из письма")).toHaveValue("12345");
+  await expect(confirm).toBeDisabled();
+  // The sixth digit sends the code.
   await page.getByLabel("Код из письма").fill("123 456");
-  await expect(page.getByLabel("Код из письма")).toHaveValue("123456");
-  await confirm.click();
 
   await expect(page.getByRole("heading", { name: "Подтвердите email" })).toBeHidden();
   const verify = calls.find((c) => c.path === "/api/auth/email/verify");
@@ -83,7 +87,7 @@ test("forgot password sends a code and sets the new password", async ({ page }) 
 test("no reset link while the server cannot send mail", async ({ page }) => {
   await mockApi(page, { emailCodes: false });
   await page.goto("/login");
-  await expect(page.getByRole("heading", { name: "Войти в UZ Stock Analyzer" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "С возвращением" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Забыли пароль?" })).toHaveCount(0);
 });
 
@@ -92,6 +96,7 @@ test("code screen fits a phone without horizontal overflow", async ({ page }) =>
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("/login");
   await page.getByRole("button", { name: "Забыли пароль?" }).click();
+  await expect(page.getByRole("heading", { name: "Восстановление пароля" })).toBeVisible();
   await page.getByLabel("Email").fill("reader@example.test");
   await page.getByRole("button", { name: /Отправить код/ }).click();
   await expect(page.getByLabel("Код из письма")).toBeVisible();

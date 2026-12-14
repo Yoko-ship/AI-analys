@@ -59,6 +59,11 @@ test('the app opens on the login screen when nobody is signed in', async ({ page
   await expect(page.locator('nav.app-tabbar')).toHaveCount(0);
   // Test credentials are not given to this build, so there is no guest entry.
   await expect(page.getByRole('button', { name: /Войти как гость/ })).toHaveCount(0);
+  // Google refuses its sign-in page inside a WebView, on either screen.
+  await expect(page.getByRole('button', { name: /Google/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Создать', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Создайте аккаунт' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Google/ })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

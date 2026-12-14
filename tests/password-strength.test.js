@@ -1,6 +1,7 @@
 // The sign-up strength meter mirrors the server's password policy
 // (password_policy.py) so a refusal is explained while typing, not after.
 import { strict as assert } from "node:assert";
+import fs from "node:fs";
 import { describe, it } from "node:test";
 import { passwordStrength, passwordHint, translateAuthError } from "../frontend/src/lib/passwordStrength.js";
 
@@ -46,5 +47,20 @@ describe("hints and server messages", () => {
     assert.match(translateAuthError("This password is too common — choose a less predictable one", "ru"), /распространён/);
     assert.match(translateAuthError("Too many failed sign-in attempts. Try again in 15 min or reset your password.", "ru"), /15 мин/);
     assert.equal(translateAuthError("Something else entirely", "ru"), "Something else entirely");
+  });
+
+  it("translates every refusal the account store and code mail can raise", () => {
+    // Read from the server source, so a new message there cannot reach a
+    // Russian or Uzbek reader in English unnoticed.
+    const accounts = fs.readFileSync("identity/accounts.py", "utf8");
+    const routes = fs.readFileSync("server/auth/routes.py", "utf8");
+    const raised = [...accounts.matchAll(/raise ValueError\("([^"]+)"\)/g), ...routes.matchAll(/HTTPException\(status_code=\d+, detail="([^"]+)"\)/g)]
+      .map((match) => match[1]);
+    assert.ok(raised.includes("Invalid or expired code"));
+    for (const message of new Set(raised)) {
+      for (const language of ["ru", "uz"]) {
+        assert.notEqual(translateAuthError(message, language), message, `${language}: ${message}`);
+      }
+    }
   });
 });

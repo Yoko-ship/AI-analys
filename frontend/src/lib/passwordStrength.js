@@ -128,6 +128,26 @@ const SERVER_REASONS = {
   "The password must not contain your name or email": "personal",
 };
 
+// Everything else the account store, the code mail and the browser's own failed
+// request can say. tests/password-strength.test.js reads the server's messages
+// from its source and fails when one is missing here.
+const SERVER_TEXT = {
+  "Email is required": { ru: "Введите email.", uz: "Email kiriting.", en: "Enter your email." },
+  "Enter a valid email address": { ru: "Введите корректный email.", uz: "To‘g‘ri email kiriting.", en: "Enter a valid email address." },
+  "Email already registered": { ru: "Этот email уже зарегистрирован. Войдите в аккаунт.", uz: "Bu email allaqachon ro‘yxatdan o‘tgan. Akkauntga kiring.", en: "This email is already registered. Sign in instead." },
+  "Confirm with your current password or authenticator code": { ru: "Подтвердите текущим паролем или кодом из приложения.", uz: "Joriy parol yoki ilovadagi kod bilan tasdiqlang.", en: "Confirm with your current password or authenticator code." },
+  "Invalid email or password": { ru: "Неверный email или пароль.", uz: "Email yoki parol noto‘g‘ri.", en: "Invalid email or password." },
+  "Two-factor code required": { ru: "Введите код из приложения-аутентификатора.", uz: "Autentifikator ilovasidagi kodni kiriting.", en: "Enter the code from your authenticator app." },
+  "Invalid two-factor code": { ru: "Неверный код из приложения. Попробуйте ещё раз.", uz: "Ilovadagi kod noto‘g‘ri. Qayta urinib ko‘ring.", en: "Invalid authenticator code. Try again." },
+  "Invalid or expired sign-in code": { ru: "Время входа истекло. Войдите через Google ещё раз.", uz: "Kirish vaqti tugadi. Google orqali qayta kiring.", en: "The sign-in expired. Sign in with Google again." },
+  "Invalid or expired code": { ru: "Неверный код или срок его действия истёк.", uz: "Kod noto‘g‘ri yoki muddati tugagan.", en: "The code is wrong or has expired." },
+  "The code has expired — request a new one": { ru: "Срок действия кода истёк. Запросите новый.", uz: "Kod muddati tugagan. Yangisini so‘rang.", en: "The code has expired. Request a new one." },
+  "Too many wrong codes — request a new one": { ru: "Слишком много неверных кодов. Запросите новый.", uz: "Juda ko‘p noto‘g‘ri kod kiritildi. Yangisini so‘rang.", en: "Too many wrong codes. Request a new one." },
+  "Could not send the email — try again later": { ru: "Не удалось отправить письмо. Попробуйте позже.", uz: "Xatni yuborib bo‘lmadi. Keyinroq urinib ko‘ring.", en: "Could not send the email. Try again later." },
+  "Password reset by email is not available": { ru: "Восстановление пароля по email сейчас недоступно.", uz: "Parolni email orqali tiklash hozir mavjud emas.", en: "Password reset by email is not available right now." },
+  "Request failed": { ru: "Не удалось выполнить запрос. Попробуйте ещё раз.", uz: "So‘rovni bajarib bo‘lmadi. Qayta urinib ko‘ring.", en: "The request failed. Try again." },
+};
+
 export function translateAuthError(message, language) {
   const text = String(message || "");
   const reason = SERVER_REASONS[text];
@@ -141,23 +161,5 @@ export function translateAuthError(message, language) {
       en: `Too many failed sign-in attempts. Try again in ${minutes} min or reset your password.`,
     }[language] || text;
   }
-  if (text === "Enter a valid email address") {
-    return { ru: "Введите корректный email.", uz: "To‘g‘ri email kiriting.", en: "Enter a valid email address." }[language] || text;
-  }
-  if (text === "Confirm with your current password or authenticator code") {
-    return { ru: "Подтвердите текущим паролем или кодом из приложения.", uz: "Joriy parol yoki ilovadagi kod bilan tasdiqlang.", en: "Confirm with your current password or authenticator code." }[language] || text;
-  }
-  if (text === "Invalid email or password") {
-    return { ru: "Неверный email или пароль.", uz: "Email yoki parol noto‘g‘ri.", en: "Invalid email or password." }[language] || text;
-  }
-  if (text === "Two-factor code required") {
-    return { ru: "Введите код из приложения-аутентификатора.", uz: "Autentifikator ilovasidagi kodni kiriting.", en: "Enter the code from your authenticator app." }[language] || text;
-  }
-  if (text === "Invalid two-factor code") {
-    return { ru: "Неверный код из приложения. Попробуйте ещё раз.", uz: "Ilovadagi kod noto‘g‘ri. Qayta urinib ko‘ring.", en: "Invalid authenticator code. Try again." }[language] || text;
-  }
-  if (text === "Invalid or expired sign-in code") {
-    return { ru: "Время входа истекло. Войдите через Google ещё раз.", uz: "Kirish vaqti tugadi. Google orqali qayta kiring.", en: "The sign-in expired. Sign in with Google again." }[language] || text;
-  }
-  return text;
+  return SERVER_TEXT[text]?.[language] || text;
 }
