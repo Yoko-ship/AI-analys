@@ -1,7 +1,7 @@
 import {ratioGroups} from '../lib/ratioGroups.js';
 import React from "react";
 import OtherFilingValue from '../shared/OtherFilingValue.jsx';
-import {visibleReportRatios,displayReportRatio,reportRatioUnit,reportRatioReason,reportRatioNote} from '../lib/reportRatioDisplay.js';
+import {visibleReportRatios,displayReportRatio,reportRatioFigure,reportRatioUnit,reportRatioReason,reportRatioNote} from '../lib/reportRatioDisplay.js';
 import "./verified-report.css";
 
 const pick = (lang, ru, uz, en) => ({ ru, uz, en }[lang] || ru);
@@ -162,7 +162,7 @@ export default function VerifiedReport({ report, lang = "ru", narrative = false,
         <div className="verified-ratios">
         {group.rows.map(item=>displayReportRatio(item,lang)).map((item) => <article key={item.method_id} data-testid={`verified-ratio-${item.metric_code}`}>
           <strong className="verified-ratio-name">{ratioText(item, lang, 0)}</strong>
-          <p className="verified-ratio-value">{fmt(item.value, lang)}{item.value != null && reportRatioUnit(item.unit,lang)}</p>
+          <p className="verified-ratio-value">{reportRatioFigure(item,lang).text}{reportRatioFigure(item,lang).unit}</p>
           {item.asOfLabel && <small>{item.asOfLabel}</small>}
           <OtherFilingValue filing={item.other_filing} lang={lang}/>
           {item.market_as_of && <small>{t('Котировка','Kotirovka','Quote')}: {item.market_as_of}</small>}

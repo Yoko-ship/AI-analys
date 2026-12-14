@@ -23,7 +23,10 @@ ADDITIONAL = {'P2', 'P7', 'P8'}
 # ROA on average assets, P4 pre-tax profit over closing equity beside ROE, and
 # the total equity amount sits beside book value per share and P/B.
 WITHHELD = {'P1', 'P4', 'book_value'}
-VERSION = 'report-investor-metrics-14'
+VERSION = 'report-investor-metrics-15'
+# Form 1 line 760 above this share of all liabilities: the leverage is mostly
+# other payables, not loans or suppliers, and the card says so.
+OTHER_PAYABLES_SHARE = 50
 HISTORICAL_METRICS = {'book_value_per_share', 'price_to_book', 'eps_basic', 'ebit'}
 SHARE_METRICS = {'price_to_book', 'book_value_per_share', 'eps_basic', 'eps_closing_estimate',
                  'pe_annualized', 'forward_pe_fy1', 'forward_pe_ntm'}
@@ -35,7 +38,8 @@ NAMES = {
     'eps_closing_estimate': ('Приблизительная EPS по числу акций на конец периода', 'Davr oxiridagi aksiyalar bo‘yicha taxminiy EPS', 'Estimated EPS using closing shares'),
     'operating_margin': ('Операционная маржа', 'Operatsion marja', 'Operating margin'),
     'book_value': ('Балансовая стоимость капитала', 'Kapitalning balans qiymati', 'Book value of equity'),
-    'interest_debt_to_equity': ('Долг / капитал (D/E)', 'Qarz / kapital (D/E)', 'Debt / equity (D/E)'),
+    'liabilities_to_equity': ('Долг / капитал (D/E)', 'Qarz / kapital (D/E)', 'Debt / equity (D/E)'),
+    'interest_debt_to_equity': ('Кредиты / капитал', 'Kreditlar / kapital', 'Loans / equity'),
     'price_to_book': ('P/BV', 'P/BV', 'P/BV'),
     'eps_basic': ('Базовая прибыль на акцию (EPS)', 'Aksiyaga bazaviy foyda (EPS)', 'Basic earnings per share (EPS)'),
     'pe_annualized': ('P/E по годовому темпу', 'Yillik sur’at bo‘yicha P/E', 'P/E at annual pace'),
@@ -57,9 +61,12 @@ MEANINGS = {
     'book_value': ('Собственный капитал на отчётную дату, тыс. UZS; весь капитал, включая неконтролирующие доли при консолидации.',
                    'Hisobot sanasidagi jami o‘z kapitali, ming UZS; konsolidatsiyada nazorat qilinmaydigan ulushlar ham kiradi.',
                    'Total equity at the reporting date, thousand UZS; includes non-controlling interests in consolidated accounts.'),
-    'interest_debt_to_equity': ('Процентный долг / собственный капитал. НСБУ: строки 570 + 580 + 730 + 740 + 750 формы 1. МСФО: краткосрочные и долгосрочные заимствования плюс аренда. Отсутствующий компонент не равен нулю.',
-                              'Foizli qarz / o‘z kapitali. NSBU: 1-shaklning 570 + 580 + 730 + 740 + 750 satrlari. MHXS: qisqa va uzoq muddatli qarzlar hamda ijara. Yetishmagan qiymat nol emas.',
-                              'Interest-bearing debt / total equity. NSBU: Form 1 lines 570 + 580 + 730 + 740 + 750. IFRS: short- and long-term borrowings plus lease liabilities. Missing components are not zero.'),
+    'liabilities_to_equity': ('Все обязательства / собственный капитал: кредиты, долги поставщикам, авансы, налоги и прочее. Так же считается D/E в скринере.',
+                              'Barcha majburiyatlar / o‘z kapitali: kreditlar, yetkazib beruvchilarga qarz, bo‘naklar, soliqlar va boshqalar. Skrinerdagi D/E ham shunday hisoblanadi.',
+                              'All liabilities / total equity: loans, supplier debt, advances, taxes and the rest. The screener uses the same D/E.'),
+    'interest_debt_to_equity': ('Только кредиты, займы и аренда под проценты / собственный капитал. НСБУ: строки 570 + 580 + 730 + 740 + 750 формы 1. МСФО: краткосрочные и долгосрочные заимствования плюс аренда. Отсутствующий компонент не равен нулю.',
+                              'Faqat foizli kreditlar, qarzlar va ijara / o‘z kapitali. NSBU: 1-shaklning 570 + 580 + 730 + 740 + 750 satrlari. MHXS: qisqa va uzoq muddatli qarzlar hamda ijara. Yetishmagan qiymat nol emas.',
+                              'Interest-bearing loans, borrowings and leases only / total equity. NSBU: Form 1 lines 570 + 580 + 730 + 740 + 750. IFRS: short- and long-term borrowings plus lease liabilities. Missing components are not zero.'),
     'price_to_book': ('Цена обычной акции / баланс на обычную акцию. Используются подтверждённые капитал обычных акционеров и число акций на отчётную дату; дата котировки указана отдельно.',
                       'Oddiy aksiya narxi / oddiy aksiyaning balans qiymati. Hisobot sanasidagi tasdiqlangan kapital va aksiyalar soni; kotirovka sanasi alohida.',
                       'Ordinary share price / ordinary book value per share. Uses verified ordinary equity and shares at the reporting date; the quote date is shown separately.'),
@@ -1161,6 +1168,25 @@ def _fill_estimates(report, rows, metrics):
                **({'market_as_of': traded} if traded else {}))
 
 
+def _other_payables_note(rows, liabilities):
+    """Say when most of the liabilities are other payables (Form 1 line 760).
+
+    An exchange holds its participants' money there, so its D/E is not
+    borrowing and must not be judged against producers.
+    """
+    line = _pick([{**r, 'metric_id': 'F1/760'} for r in rows
+                  if r.get('source_form') == 'F1' and r.get('source_code') == '760'],
+                 'F1/760', 'UZS_thousand', rows[0]['period_end'])['value'] if rows else None
+    share = ratio(line, liabilities, True)
+    if share is None or not OTHER_PAYABLES_SHARE < share <= 100:
+        return {}
+    pct = int(share)
+    return {'flags': ['OTHER_PAYABLES_DOMINATE'],
+            'note_ru': f'{pct} % обязательств — не кредиты, а прочие долги (стр. 760).',
+            'note_uz': f'Majburiyatlarning {pct} % i kredit emas, boshqa qarzlar (760-satr).',
+            'note_en': f'{pct}% of liabilities are other payables (line 760), not loans.'}
+
+
 def calculate(report, rows, share_basis=None):
     facts = _facts(report)
     end, start = report['financial_as_of'], report['financial_as_of'][:4] + '-01-01'
@@ -1269,6 +1295,13 @@ def calculate(report, rows, share_basis=None):
     emit('operating_margin', ratio(operating['value'], revenue['value'], True),
          'operating_income / revenue × 100', [operating, revenue], 'percent')
     emit('book_value', equity['value'], 'total_equity = total_assets − total_liabilities', [equity], 'UZS_thousand')
+    liabilities = fact('total_liabilities')
+    if not liabilities['components']:
+        liabilities = pick('total_liabilities')
+    if liabilities['value'] is not None and liabilities['value'] < 0:
+        liabilities['value'] = None
+    emit('liabilities_to_equity', ratio(liabilities['value'], equity['value']), 'total_liabilities / total_equity',
+         [liabilities, equity], reason='LIABILITIES_INPUTS_MISSING', **_other_payables_note(balance_rows, liabilities['value']))
     fields = (['bank_borrowings_long', 'other_borrowings_long', 'bank_borrowings_short',
                'other_borrowings_short', 'current_portion_long_term_debt'] if report['standard'].lower() == 'nsbu'
               else ['borrowings_short', 'borrowings_long', 'lease_liabilities'])

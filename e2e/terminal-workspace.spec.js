@@ -70,7 +70,7 @@ async function chooseCurrency(page, name) {
   await page.getByRole('option', {name, exact: true}).click();
 }
 
-for (const [ticker,expected] of [['CBSK','0,18 ×'],['QATT','0,09 ×']])
+for (const [ticker,expected,leverage] of [['CBSK','0,18 ×','0,22 ×'],['QATT','0,09 ×','0,35 ×']])
 for (const width of [1440, 390]) test(`${ticker} verified debt remains visible despite an unrelated profit discrepancy (${width}px)`, async ({page},testInfo) => {
   await page.setViewportSize({width,height:1000});
   const python = process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python';
@@ -105,7 +105,8 @@ print(json.dumps({**report, 'ratios': calculate(report, rows) + statutory}))
   await run(page,`${ticker} RAT`);
   const table=page.locator('.terminal-sector-metrics');
   await expect(table).toContainText('2026Q3');
-  await expect(table.getByRole('row').filter({hasText:'Долг / капитал'})).toContainText(expected);
+  await expect(table.getByRole('row').filter({hasText:'Кредиты / капитал'})).toContainText(expected);
+  await expect(table.getByRole('row').filter({hasText:'Долг / капитал'})).toContainText(leverage);
   const pb=table.getByRole('row').filter({hasText:'Балансовая стоимость на акцию, сум'});
   await expect(pb).toContainText('число обычных акций на отчётную дату');
   await expect(pb).not.toContainText('Котировка');

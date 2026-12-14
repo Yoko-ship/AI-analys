@@ -56,6 +56,11 @@ published figures. Missing ratio bases are not filled with estimates.
   assets; CoR requires the matching loan portfolio. Bank CIR uses income before
   credit losses. ROCE needs an explicit NOPAT/invested-capital policy. Combined
   insurance ratios require expenses explicitly excluding claims.
+* «Долг / капитал (D/E)» (`liabilities_to_equity`) is all liabilities over equity,
+  the same definition as the screener's `de`, so the card is compared with peers.
+  «Кредиты / капитал» (`interest_debt_to_equity`) counts loans only; a filed zero
+  reads «Кредитов нет». Where F1 760 is over half of all liabilities the D/E card
+  says so and gives no peer verdict: an exchange holds participants' money there.
 * NSBU interest-bearing debt uses F1 570 + 580 + 730 + 740 + 750. Total
   liabilities are not substituted for debt. Construction or PPE movement is
   not cash CAPEX. NAV per share is restricted to UZNF with verified share counts.

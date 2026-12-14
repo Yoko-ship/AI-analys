@@ -1,7 +1,7 @@
 import React from 'react';
 import { reportRatioSections } from '../../../lib/reportRatioSections.js';
 import { cbuComparison, nplCard, latestQuoteDate, dottedDate, splitRatioName, peerComparison, ratioSentence } from '../../../lib/reportRatioCards.js';
-import { reportRatioUnit, reportRatioReason } from '../../../lib/reportRatioDisplay.js';
+import { reportRatioUnit, reportRatioReason, reportRatioNote } from '../../../lib/reportRatioDisplay.js';
 import { safeHref } from '../../../lib/safeHref.js';
 import { words } from '../../../shared/TerminalTables.jsx';
 import { RatioFigure, RatioHelp, prepareRatio, ratioName, ratioMeaning, ratioMissing, ratioNumber, ratioDetails } from './RatioValue.jsx';
@@ -84,12 +84,14 @@ function RatioCard({row, bank, peers, ticker, lang}) {
   const r = prepareRatio(row, lang);
   const missing = ratioMissing(r);
   const cbu = cbuComparison(r.metric_code, bank?.cbu, bank?.sector);
-  const peer = cbu || missing ? null : peerComparison(r.metric_code, peers, ticker);
+  // Money held for others (an exchange's participants) is not leverage to rank.
+  const payables = (r.flags || []).includes('OTHER_PAYABLES_DOMINATE');
+  const peer = cbu || missing || payables ? null : peerComparison(r.metric_code, peers, ticker);
   const unitOf = u => reportRatioUnit(u, lang).replace(/^ /, '\u00a0');
   const shown = Number(r.est ? r.est.value : r.value ?? r.raw_result);
   // Name the company's screener figure only when it is not the one on the card.
   const sameFigure = peer && Number.isFinite(shown) && Math.abs(peer.company - shown) <= Math.abs(shown) * 0.01;
-  const sentence = (missing && reportRatioReason(r, lang)) || ratioSentence(r, lang) || ratioMeaning(r, lang);
+  const sentence = (missing && reportRatioReason(r, lang)) || (payables && reportRatioNote(r, lang)) || ratioSentence(r, lang) || ratioMeaning(r, lang);
   const tone = (cbu || peer)?.tone;
   return <article className={`report-ratio-card${missing ? ' is-missing' : ''}${tone === 'bad' ? ' is-alert' : ''}`} data-metric={r.metric_code}>
     <div className="report-ratio-card-top">

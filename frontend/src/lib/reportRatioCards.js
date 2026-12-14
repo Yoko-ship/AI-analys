@@ -73,7 +73,7 @@ export function nplCard(cbu, sector) {
 // negative-equity rows, for which the multiple has no meaning. Only the same
 // definition is compared: the screener's P/E is trailing twelve months like
 // issuer_pe_ttm (not the run-rate pe_annualized), and its D/E is total
-// liabilities to equity, not the filing's interest-bearing debt, so D/E has none.
+// liabilities to equity, so the loans-only ratio has none.
 const PEER_MEASURES = [
   [code => code === 'issuer_pe_ttm', {key: 'pe', better: 'lower', cheap: true, positive: true, unit: 'ratio'}],
   [code => code === 'price_to_book', {key: 'pb', better: 'lower', cheap: true, positive: true, unit: 'ratio'}],
@@ -88,6 +88,7 @@ const PEER_MEASURES = [
   [code => code === 'P6', {key: 'gross_markup', better: 'higher', unit: 'percent'}],
   [code => code === 'equity_to_assets', {key: 'equity_to_assets', better: 'higher', unit: 'percent'}],
   [code => code === 'loans_to_deposits', {key: 'loans_to_deposits', better: 'lower', unit: 'ratio'}],
+  [code => code === 'liabilities_to_equity', {key: 'de', better: 'lower', unit: 'ratio'}],
   [code => code === 'cost_to_income' || code === 'cir', {key: 'cost_to_income', better: 'lower', unit: 'percent'}],
 ];
 export const MIN_PEERS = 3;
@@ -159,10 +160,20 @@ export function ratioSentence(r, lang) {
       `Har 100 so‘m ${base[1]} yiliga ${nf(abs, lang)} so‘m ${result[1]}.`,
       `UZS ${nf(abs, lang)} of yearly ${result[2]} per UZS 100 of ${base[2]}.`);
   }
-  if (['de', 'interest_debt_to_equity', 'debt_to_equity'].includes(code) && v >= 0) {
-    return pick(lang, `На 1 сум собственного капитала приходится ${nf(v, lang)} сум долга.`,
-      `Har 1 so‘m xususiy kapitalga ${nf(v, lang)} so‘m qarz to‘g‘ri keladi.`,
-      `UZS ${nf(v, lang)} of debt per UZS 1 of equity.`);
+  if (code === 'interest_debt_to_equity' && v === 0) {
+    return pick(lang, 'В отчёте нет ни банковских кредитов, ни займов.', 'Hisobotda bank kreditlari ham, qarzlar ham yo‘q.',
+      'The filing shows no bank loans or other borrowings.');
+  }
+  if (code === 'interest_debt_to_equity' && v > 0) {
+    const amount = v < 0.005 ? pick(lang, `меньше ${nf(0.01, lang)}`, `${nf(0.01, lang)} dan kam`, `less than ${nf(0.01, lang)}`) : nf(v, lang);
+    return pick(lang, `На 1 сум капитала — ${amount} сум кредитов и займов.`,
+      `Har 1 so‘m kapitalga — ${amount} so‘m kredit va qarz.`,
+      `UZS ${amount} of loans and borrowings per UZS 1 of equity.`);
+  }
+  if (['de', 'liabilities_to_equity', 'debt_to_equity'].includes(code) && v >= 0) {
+    return pick(lang, `На 1 сум собственного капитала приходится ${nf(v, lang)} сум обязательств.`,
+      `Har 1 so‘m xususiy kapitalga ${nf(v, lang)} so‘m majburiyat to‘g‘ri keladi.`,
+      `UZS ${nf(v, lang)} of liabilities per UZS 1 of equity.`);
   }
   if (code === 'cost_to_income' && v >= 0) {
     return pick(lang, `Из каждых 100 сум дохода ${nf(v, lang)} уходит на операционные расходы.`,

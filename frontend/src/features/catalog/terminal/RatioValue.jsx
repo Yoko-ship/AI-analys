@@ -1,5 +1,5 @@
 import React from 'react';
-import { displayReportRatio, reportRatioUnit, reportRatioReason, reportRatioNote, reportRatioEstimate, reportRatioPrior } from '../../../lib/reportRatioDisplay.js';
+import { displayReportRatio, reportRatioFigure, reportRatioUnit, reportRatioReason, reportRatioNote, reportRatioEstimate, reportRatioPrior } from '../../../lib/reportRatioDisplay.js';
 import { finLabel } from '../../../shared/financialLabels.jsx';
 import OtherFilingValue from '../../../shared/OtherFilingValue.jsx';
 import { RatioInfo } from '../../../shared/RatioInfo.jsx';
@@ -22,7 +22,11 @@ export const ratioMissing = r => !r.est && (r.value ?? r.raw_result) == null;
 
 export function ratioExportValue(r, lang) {
   if (r.est) return r.est.exportValue;
-  if (!EXPORTED.includes(r.metric_code)) return undefined;
+  if (!EXPORTED.includes(r.metric_code)) {
+    // The file keeps the number where the screen words it ("Кредитов нет", "< 0,01").
+    const raw = r.value ?? r.raw_result, {text, worded} = reportRatioFigure(r, 'en');
+    return worded || /^[<>]/.test(text) ? String(Number(raw)) : undefined;
+  }
   return r.datedExport ?? r.raw_result ?? (r.value == null ? reportRatioReason(r, lang) : String(r.value));
 }
 
@@ -47,11 +51,11 @@ export function ratioDetails(r, lang) {
 
 // The figure alone (with its estimate marker): the card's headline number.
 export function RatioFigure({r, lang}) {
-  const shown = r.value ?? r.raw_result;
   if (r.est) return <span className="terminal-ratio-estimate" title={reportRatioReason(r, lang)}>
     <span className="terminal-ratio-estimate-value">≈ {ratioNumber(r.est.value, lang)}<RatioUnit unit={r.unit} lang={lang}/></span> <span className="terminal-ratio-estimate-label">{r.est.label}</span>
   </span>;
-  return <>{ratioNumber(shown, lang)}{shown != null && <RatioUnit unit={r.unit} lang={lang}/>}</>;
+  const {text, unit, worded} = reportRatioFigure(r, lang);
+  return <>{worded ? <span className="terminal-ratio-worded">{text}</span> : text}{unit && <RatioUnit unit={r.unit} lang={lang}/>}</>;
 }
 
 // The unit is its own element so the card view can set a worded unit
@@ -69,7 +73,7 @@ export function RatioValue({r, lang}) {
       <span className="terminal-ratio-estimate" title={reportRatioReason(r, lang)}><span className="terminal-ratio-estimate-value">≈ {ratioNumber(r.est.value, lang)}<RatioUnit unit={r.unit} lang={lang}/></span> <span className="terminal-ratio-estimate-label">{r.est.label}</span></span>
       {r.est.note && <div className="muted">{r.est.note}</div>}
       {r.prior && <div className="muted">{r.prior}</div>}
-    </> : <>{ratioNumber(shown, lang)}{shown != null ? <RatioUnit unit={r.unit} lang={lang}/> : <div className="muted" title={reportRatioReason(r, lang)}>{reportRatioReason(r, lang)}</div>}</>}
+    </> : <><RatioFigure r={r} lang={lang}/>{shown == null && <div className="muted" title={reportRatioReason(r, lang)}>{reportRatioReason(r, lang)}</div>}</>}
     {reportRatioNote(r, lang) && <div className="muted">{reportRatioNote(r, lang)}</div>}
     {r.asOfLabel && <div className="muted">{r.asOfLabel}</div>}
     {r.other_filing && <div className="terminal-ratio-other-filing"><OtherFilingValue filing={r.other_filing} lang={lang}/></div>}

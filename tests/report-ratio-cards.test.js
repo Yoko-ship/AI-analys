@@ -196,9 +196,22 @@ test('the plain sentence restates the figure and nothing more', () => {
   assert.equal(ratioSentence(r('roe', 6.4, {est:{value:6.4}}), 'ru'), null);
 });
 
-test('only the same definition is compared: run-rate P/E and interest-debt D/E get no peer verdict', () => {
+test('only the same definition is compared: run-rate P/E and loans-only leverage get no peer verdict', () => {
   assert.ok(peerComparison('issuer_pe_ttm', banks, 'BRBN'));
   assert.equal(peerComparison('pe_annualized', banks, 'BRBN'), null);
   const industry = banks.map(r => ({...r, kind:'industry', de:1.5}));
   assert.equal(peerComparison('interest_debt_to_equity', industry, 'BRBN'), null);
+  // D/E counts all liabilities, exactly like the screener's `de`; less is better.
+  const rows = industry.map((r, i) => ({...r, de:[4, 1, 1.5, 2, 1, 9, 9][i]}));
+  const de = peerComparison('liabilities_to_equity', rows, 'BRBN');
+  assert.equal(de.company, 4); assert.equal(de.better, false); assert.equal(de.unit, 'ratio');
+});
+
+test('leverage sentences name what is counted, and no loans is said in words', () => {
+  const r = (metric_code, value) => ({metric_code, value});
+  assert.equal(ratioSentence(r('liabilities_to_equity', 0.2827), 'ru'), 'На 1 сум собственного капитала приходится 0,28 сум обязательств.');
+  assert.equal(ratioSentence(r('interest_debt_to_equity', 0.5), 'ru'), 'На 1 сум капитала — 0,5 сум кредитов и займов.');
+  assert.equal(ratioSentence(r('interest_debt_to_equity', 0), 'ru'), 'В отчёте нет ни банковских кредитов, ни займов.');
+  assert.equal(ratioSentence(r('interest_debt_to_equity', 0.0000246), 'ru'), 'На 1 сум капитала — меньше 0,01 сум кредитов и займов.');
+  assert.equal(ratioSentence(r('interest_debt_to_equity', null), 'ru'), null);
 });

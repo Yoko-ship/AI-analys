@@ -257,7 +257,8 @@ test('bank report keeps bank ratios together and general ratios separate', async
 
 test('investor indicators retain units, precise missing inputs and additional ratios in the full report', async ({page}) => {
   await api(page, {...PUBLIC_REPORT,ratios:[
-    {metric_code:'interest_debt_to_equity',method_id:'de',name_ru:'Долг / капитал (D/E)',value:36000000/173774432,unit:'ratio'},
+    {metric_code:'interest_debt_to_equity',method_id:'loans',name_ru:'Кредиты / капитал',value:36000000/173774432,unit:'ratio'},
+    {metric_code:'liabilities_to_equity',method_id:'de',name_ru:'Долг / капитал (D/E)',value:51514234/173774432,unit:'ratio'},
     {metric_code:'book_value',method_id:'bv',name_ru:'Балансовая стоимость капитала',value:173774432,unit:'UZS_thousand'},
     {metric_code:'eps_basic',method_id:'eps',name_ru:'EPS',value:0.25,unit:'UZS_per_share'},
     {metric_code:'book_value_per_share',method_id:'bvps',name_ru:'Book value per share',value:null,unit:'UZS_per_share',missing_inputs:['ordinary_shares']},
@@ -267,6 +268,7 @@ test('investor indicators retain units, precise missing inputs and additional ra
   const dialog=page.getByRole('dialog');
   await dialog.getByText('Финансовые коэффициенты',{exact:true}).click();
   await expect(dialog.getByTestId('verified-ratio-interest_debt_to_equity')).toContainText('0,21 ×');
+  await expect(dialog.getByTestId('verified-ratio-liabilities_to_equity')).toContainText('0,3 ×');
   await expect(dialog.getByTestId('verified-ratio-book_value')).toContainText('тыс. UZS');
   await expect(dialog.getByTestId('verified-ratio-eps_basic')).toContainText('0,25 UZS/акция');
   await expect(dialog.getByTestId('verified-ratio-book_value_per_share')).toContainText('число обычных акций на отчётную дату');
