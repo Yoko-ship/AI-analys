@@ -1,7 +1,7 @@
 import React from 'react';
 import {useCatalogRequests} from '../../shared/CatalogData.jsx';
 import {incomeFlow} from './incomeFlow.js';
-import {axisTicks, bridgeSteps, comparisonColumn, comparisonRows, contradictsItself, incomePeriods, incomeRows, marginSeries, periodLabel} from './incomeDashboard.js';
+import {axisTicks, bridgeSteps, comparisonColumn, comparisonRows, comparisonUrl, contradictsItself, incomePeriods, incomeRows, marginSeries, periodLabel} from './incomeDashboard.js';
 import {LINE_LABELS, LOSS_LABELS, TOTAL_LABELS} from './IncomeSankey.jsx';
 import './incomeDashboard.css';
 
@@ -120,7 +120,7 @@ function Margins({series, title, percent, t}) {
 function useComparison(data, active, interimUrl) {
   const {read} = useCatalogRequests();
   const own = comparisonColumn(active, data.columns);
-  const url = active?.basis === 'ytd' && !own ? interimUrl : null;
+  const url = active?.basis === 'ytd' && !own ? comparisonUrl(interimUrl, active) : null;
   const [loaded, setLoaded] = React.useState(null);
   React.useEffect(() => {
     if (!url) return undefined;

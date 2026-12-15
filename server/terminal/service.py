@@ -198,7 +198,6 @@ async def _screener_batch(form, scope, year, **selection):
 
 
 async def _screener(form="NSBU", scope="separate", year=None, *, peer_ticker=None, rv=False):
-    loop = asyncio.get_running_loop()
     central_read = partial(cbu.context,year=year) if year is not None else cbu.context
     if peer_ticker:
         companies = await asyncio.to_thread(universe)
@@ -215,7 +214,7 @@ async def _screener(form="NSBU", scope="separate", year=None, *, peer_ticker=Non
             else:
                 market = await asyncio.to_thread(market_context)
     else:
-        companies, market, central = await asyncio.gather(loop.run_in_executor(None, universe), loop.run_in_executor(None, market_context), loop.run_in_executor(None, central_read))
+        companies, market, central = await asyncio.gather(asyncio.to_thread(universe), asyncio.to_thread(market_context), asyncio.to_thread(central_read))
     # SQLite issuer reads contend across executor threads: the 65-issuer
     # production probe took 1.33s serialized versus 4.19s with six readers.
     semaphore = asyncio.Semaphore(1)
@@ -242,7 +241,7 @@ async def _screener(form="NSBU", scope="separate", year=None, *, peer_ticker=Non
                          message="Проверить число акций: P/B > 10", details={"pb": row["pb"]},
                          dedupe_key=f"{ticker}:{form}:{scope}:{row['period']}:{context.get('market_date')}:{row['pb']}")
         bank = central["banks"].get(_cbu_ticker(central["banks"], ticker, company.get("tickers")), {}) if company["kind"] == "bank" else {}
-        payments = await loop.run_in_executor(None, dividends.read_snapshot, ticker)
+        payments = await asyncio.to_thread(dividends.read_snapshot, ticker)
         dividend = _security_dividend(payments, context) if year is None else {"dy": None}
         return explain_missing({**company, **row, **context, "dy": dividend["dy"], "dividend": dividend,
                 "cbu": bank, **bank_metrics(bank), "npl": (bank.get("npl") or {}).get("npl_pct"), "years": data.get("periods", []),
@@ -340,16 +339,22 @@ def _bank_interim_snapshot(ticker, form, scope, period, series, published, held,
 
 
 async def issuer(ticker, form="NSBU", scope="separate"):
-    loop = asyncio.get_running_loop()
+    from catalogue.read_batch import scope as read_scope
+    with read_scope():
+        return await _issuer(ticker, form, scope)
+
+
+async def _issuer(ticker, form, scope):
     annual, quarterly, kind, index = await asyncio.gather(
         financial_series(ticker, "annual", form, scope if form == "MSFO" else None),
         financial_series(ticker, "quarterly", form, scope if form == "MSFO" else None),
-        loop.run_in_executor(None, partial(organization.organization_kind, ticker)),
-        loop.run_in_executor(None, partial(filings.get_company_index, ticker)))
+        asyncio.to_thread(organization.organization_kind, ticker),
+        asyncio.to_thread(filings.get_company_index, ticker))
     from financial_analysis.sector_templates import resolve_template
     template = resolve_template(index or {}, {"fund": "investment_fund", "industry": "non_financial"}.get(kind, kind))
     from server.currency import history
-    central, fx, market, payments = await asyncio.gather(loop.run_in_executor(None, cbu.context), loop.run_in_executor(None, history.cached_usd), loop.run_in_executor(None, market_context), loop.run_in_executor(None, dividends.read_snapshot, ticker))
+    central, fx, market, payments = await asyncio.gather(asyncio.to_thread(cbu.context), asyncio.to_thread(history.cached_usd),
+                                                  asyncio.to_thread(market_context), asyncio.to_thread(dividends.read_snapshot, ticker))
     context = market.get(ticker) or {}
     snap = {**analytics.snapshot(annual, kind=kind, market_cap=context.get("market_cap")), **context}
     snap["credit_metrics_applicable"] = organization.uses_credit_metrics(kind, (index or {}).get("company_name"))
@@ -358,7 +363,7 @@ async def issuer(ticker, form="NSBU", scope="separate"):
     snap["dy"] = payment["dy"]
     explain_missing(snap)
     cbu_ticker = _cbu_ticker(central['banks'], ticker, (index or {}).get('tickers')) if kind == 'bank' else None
-    bank_history = await loop.run_in_executor(None, cbu.monthly_bank_history, cbu_ticker) if cbu_ticker else []
+    bank_history = await asyncio.to_thread(cbu.monthly_bank_history, cbu_ticker) if cbu_ticker else []
     growth = []
     if snap["period"]:
         for field in ("net_profit", "net_revenue", "total_assets"):

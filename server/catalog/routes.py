@@ -172,7 +172,7 @@ async def api_periods(company: str) -> dict[str, Any]:
 
 
 @router.get("/api/catalog/reports/summary")
-async def api_catalog_reports_summary(request: Request) -> Response:
+def api_catalog_reports_summary(request: Request) -> Response:
     """Counters AND the issuer list from ONE query (Дополнение 1 §Б.5).
 
     The header said 85 companies and the list returned 73 because they were two
@@ -186,7 +186,7 @@ async def api_catalog_reports_summary(request: Request) -> Response:
 
 
 @router.get("/api/catalog/reports/{report_id}")
-async def api_catalog_report(report_id: int) -> dict[str, Any]:
+def api_catalog_report(report_id: int) -> dict[str, Any]:
     """One report: its parse state, the figures taken from it, and why it was
     rejected if it was. `used_by` answers the reverse question — is this report
     behind a number we publish?"""
@@ -197,7 +197,7 @@ async def api_catalog_report(report_id: int) -> dict[str, Any]:
 
 
 @router.get("/api/catalog/reports/queue")
-async def api_catalog_queue(limit: int = 200,
+def api_catalog_queue(limit: int = 200,
                             _: None = Depends(auth_access._require_admin)) -> dict[str, Any]:
     """What has not been parsed — a work queue, not a shelf of links."""
     rows = provenance.queue(max(1, min(limit, 1000)))
@@ -440,7 +440,7 @@ async def api_admin_catalog_issuers(
 
 
 @router.get("/api/admin/companies")
-async def api_admin_companies(
+def api_admin_companies(
     status: str | None = None,
     _: identity_users.WebUser = Depends(auth_access._require_admin_user),
 ) -> dict[str, Any]:
@@ -653,7 +653,7 @@ async def api_admin_catalog_watch(
 # ---------------------------------------------------------------------------
 
 @router.get("/api/catalog/status")
-async def api_catalog_status() -> dict[str, Any]:
+def api_catalog_status() -> dict[str, Any]:
     try:
         return {"ok": True, **catalogue_filings.get_catalog_stats()}
     except Exception as exc:
@@ -662,7 +662,7 @@ async def api_catalog_status() -> dict[str, Any]:
 
 
 @router.get("/api/catalog/companies")
-async def api_catalog_companies() -> dict[str, Any]:
+def api_catalog_companies() -> dict[str, Any]:
     try:
         companies = catalogue_filings.list_companies_with_stats()
         approved = company_imports.approved_metadata_map()
@@ -687,7 +687,7 @@ async def api_catalog_companies() -> dict[str, Any]:
 
 
 @router.get("/api/catalog/index/{ticker}")
-async def api_catalog_index(ticker: str) -> dict[str, Any]:
+def api_catalog_index(ticker: str) -> dict[str, Any]:
     try:
         index = catalogue_filings.get_company_index(ticker.upper())
         return {"ok": True, **index}

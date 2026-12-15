@@ -325,7 +325,7 @@ def context(year=None):
     for kind in ('capital','liquidity','profitability','industry'):
         dataset=latest(kind) if year is None else latest(kind,year)
         if dataset:sector_series[kind]=dataset
-    return {"banks":banks,"sector":sector,"deposit":deposit,"fsi":latest("fsi") or [], "inflation":annual_inflation(latest("inflation") or []),
+    return {"banks":banks,"sector":sector,"deposit":deposit,"inflation":annual_inflation(latest("inflation") or []),
             "sector_series":sector_series}
 
 

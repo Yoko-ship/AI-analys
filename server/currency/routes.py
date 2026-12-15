@@ -143,7 +143,7 @@ def _bank_fx_payload() -> dict[str, Any]:
 
 
 @router.get("/api/bank-fx")
-async def api_bank_fx(request: Request) -> Response:
+def api_bank_fx(request: Request) -> Response:
     """Every commercial bank's published exchange rate, refreshed hourly by
     the collector — see bank_fx_collector.py for what the source publishes
     and why a wide spread is flagged rather than dropped."""

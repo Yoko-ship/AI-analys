@@ -22,7 +22,7 @@ router = APIRouter()
 
 
 @router.get("/ready")
-async def api_ready() -> Response:
+def api_ready() -> Response:
     """Readiness, not liveness (ТЗ §10.4.1/§10.4.6).
 
     503 while the database is behind the code: serving from a shape the code
@@ -115,6 +115,6 @@ async def api_admin_materialise_logos(_: None = Depends(auth_access._require_adm
 
 
 @router.get("/api/admin/logos/audit")
-async def api_admin_logo_audit(_: None = Depends(auth_access._require_admin)) -> dict[str, Any]:
+def api_admin_logo_audit(_: None = Depends(auth_access._require_admin)) -> dict[str, Any]:
     """How much of the interface still depends on a third party."""
     return http._json_safe({"ok": True, **logo_store.audit()})

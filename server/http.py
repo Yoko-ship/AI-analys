@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from fastapi import Request
-from fastapi.responses import JSONResponse
 from fastapi.responses import Response
 from typing import Any
 import hashlib
@@ -46,11 +45,12 @@ def _etag_json(request: Request, payload: dict[str, Any], max_age: int) -> Respo
     carried no cache header at all and the browser refetched an immutable file on
     every load.
     """
-    body = _json_safe(payload)
-    etag = '"%s"' % hashlib.sha256(
-        json.dumps(body, sort_keys=True, default=str, ensure_ascii=False).encode("utf-8")
-    ).hexdigest()[:32]
+    # The bytes that are hashed are the bytes that are sent: a company's table is
+    # megabytes, and encoding it a second time held up every other request.
+    body = json.dumps(_json_safe(payload), ensure_ascii=False, allow_nan=False,
+                      separators=(",", ":")).encode("utf-8")
+    etag = '"%s"' % hashlib.sha256(body).hexdigest()[:32]
     headers = {"ETag": etag, "Cache-Control": f"public, max-age={max_age}"}
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers=headers)
-    return JSONResponse(body, headers=headers)
+    return Response(body, media_type="application/json", headers=headers)

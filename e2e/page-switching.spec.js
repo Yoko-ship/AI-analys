@@ -83,7 +83,7 @@ test('the board paints its first screen and adds rows as the reader scrolls', as
   await expect(rows(page)).toHaveCount(BOARD_SIZE);
   // Search always covers the whole board, not only the rows drawn so far.
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.locator('.market-hero-search input').fill('T299');
+  await page.locator('.market-hero-search input').fill('T298');
   await expect(rows(page)).toHaveCount(1);
   expect(site.errors).toEqual([]);
 });

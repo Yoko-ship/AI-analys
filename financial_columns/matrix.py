@@ -22,6 +22,14 @@ def choose(items):
             'sources': [{k: r.get(k) for k in ('source_version', 'source_url', 'page', 'sheet', 'row', 'raw_label')} for r in items]}
 
 
+def _resolved_spans(items):
+    """One chosen observation per exact period, in date order, for period arithmetic."""
+    spans = defaultdict(list)
+    for r in items:
+        spans[(r['period_end'], r.get('period_start') or '')].append(r)
+    return [item for item in (choose(spans[span]) for span in sorted(spans)) if item.get('period_end')]
+
+
 def build(observations, *, mode, recent=False, annual_history=False, interim_ttm=False, recent_ttm=False, filed_end=None):
     if mode not in {'annual', 'quarter', 'interim'}:
         raise ValueError('Unknown frequency')
@@ -57,10 +65,15 @@ def build(observations, *, mode, recent=False, annual_history=False, interim_ttm
     if mode == 'interim' and interim_ttm and columns:
         end = columns[-1]['end']
         columns.append({'key':'ttm:'+end, 'label':'TTM · '+end, 'end':end, 'basis':'ttm'})
+    dates = {column['end'] for column in columns if column['basis'] == 'annual'}
+    dated_rows = defaultdict(list)
+    for r in observations:
+        if (end := periods.statement_end(r)) in dates:
+            dated_rows[end].append(r)
     for column in columns:
         if column['basis'] != 'annual':
             continue
-        dated = [r for r in observations if periods.statement_end(r) == column['end']]
+        dated = dated_rows[column['end']]
         stocks = [r for r in dated if r['kind'] == 'stock']
         annual_flows = [r for r in dated if r['kind'] == 'flow' and (r.get('period_start') == column['end'][:4] + '-01-01' or r.get('reported_annual'))]
         starts = {r.get('period_start') for r in annual_flows}
@@ -76,22 +89,26 @@ def build(observations, *, mode, recent=False, annual_history=False, interim_ttm
     for row in observations:
         identity = (row['source_form'], row.get('source_code') or row.get('metric_id') or row['raw_label'])
         grouped[identity].append(row)
+    calculated = any(column['basis'] in {'quarter', 'ttm'} for column in columns)
     rows = []
     for (form, code), items in grouped.items():
         sample = items[-1]
-        spans = sorted({(r['period_end'], r.get('period_start') or '') for r in items})
-        direct = {(end, start): choose([r for r in items if r['period_end'] == end and (r.get('period_start') or '') == start]) for end, start in spans}
-        resolved = [item for item in direct.values() if item.get('period_end')]
+        stock = sample['kind'] == 'stock'
+        # Each filing adds both rows and periods. Index the rows by date once:
+        # scanning all of them for every period makes long histories quadratic.
+        by_statement = defaultdict(list)
+        for r in items:
+            by_statement[periods.statement_end(r)].append(r)
+        resolved = _resolved_spans(items) if calculated and not stock else []
         cells = {}
         for column in columns:
             basis, end = column['basis'], column['end']
-            stock = sample['kind'] == 'stock'
             if (stock and basis == 'ttm') or (not stock and basis == 'as_of'):
                 value = {'value': None, 'quality': 'not_applicable', 'reason': 'STOCK_IS_AS_OF_DATE' if stock else 'FLOW_NEEDS_PERIOD'}
             elif not stock and basis in {'quarter', 'ttm'}:
                 value = periods.calculate(resolved, end, basis)
             else:
-                candidates = [r for r in items if periods.statement_end(r) == end and
+                candidates = [r for r in by_statement.get(end, ()) if
                               (r['period_end'] == end or periods.opening_in_column(r, column)) and
                               (stock or r.get('period_start') == end[:4] + '-01-01' or (basis == 'annual' and r.get('reported_annual')))]
                 value = choose(candidates)

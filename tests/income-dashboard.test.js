@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {incomeFlow} from '../frontend/src/features/company/incomeFlow.js';
-import {axisTicks, bridgeSteps, comparisonColumn, comparisonRows, contradictsItself, incomeRows, incomePeriods, marginSeries, periodLabel} from '../frontend/src/features/company/incomeDashboard.js';
+import {axisTicks, bridgeSteps, comparisonColumn, comparisonRows, comparisonUrl, contradictsItself, incomeRows, incomePeriods, marginSeries, periodLabel} from '../frontend/src/features/company/incomeDashboard.js';
 
 const load = name => JSON.parse(readFileSync(new URL(`../e2e/fixtures/${name}-income-dashboard.json`, import.meta.url), 'utf8'));
 const qzsm = load('qzsm'), agba = load('agba');
@@ -123,4 +123,13 @@ test('SQBN 2024 placeholder rows give no margins while an ordinary discrepancy s
     assert.equal(line.values[0], null);
     assert.ok(line.values[1] > 0 && line.values[1] < 100);
   }
+});
+
+test('the year-ago comparison asks for the years it compares, not the whole history', () => {
+  const url = comparisonUrl('/api/company/QZSM/financials/columns?form=NSBU&freq=interim&from_year=2015', {end: '2026-09-30'});
+  const [path, query] = url.split('?'), params = new URLSearchParams(query);
+  assert.equal(path, '/api/company/QZSM/financials/columns');
+  assert.equal(params.get('from_year'), '2025');
+  assert.equal(params.get('freq'), 'interim');
+  assert.equal(params.get('form'), 'NSBU');
 });

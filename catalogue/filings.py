@@ -8,6 +8,7 @@ import sqlite3
 from company_catalog import COMPANY_SECTORS
 from entity_resolver import ORG_OVERRIDES
 import catalogue.periods as catalogue_periods
+import catalogue.read_batch as read_batch
 import catalogue.settings as catalogue_settings
 import catalogue.storage as catalogue_storage
 
@@ -275,15 +276,18 @@ def _org_siblings(conn, ticker: str) -> list[str]:
     org = _issuer_org(conn, ticker)
     if not org:
         return [ticker]
-    rows = conn.execute(
-        "SELECT ticker FROM catalog_companies WHERE org_id = ?", (org,)).fetchall()
-    return sorted({ticker} | {str(r["ticker"]).upper() for r in rows if r["ticker"]})
+    listed = read_batch.get(("org_tickers", org), lambda: tuple(
+        str(r["ticker"]).upper() for r in conn.execute(
+            "SELECT ticker FROM catalog_companies WHERE org_id = ?", (org,)).fetchall() if r["ticker"]))
+    return sorted({ticker, *listed})
 
 
 def _registered_org(conn, ticker: str) -> str:
-    row = conn.execute(
-        "SELECT org_id FROM catalog_companies WHERE ticker = ?", (ticker,)).fetchone()
-    return str((row["org_id"] if row else "") or "").strip()
+    def read():
+        row = conn.execute(
+            "SELECT org_id FROM catalog_companies WHERE ticker = ?", (ticker,)).fetchone()
+        return str((row["org_id"] if row else "") or "").strip()
+    return read_batch.get(("registered_org", ticker), read)
 
 
 # Uzbek shares (UZ7) and corporate bonds (UZ6) carry the same five-digit

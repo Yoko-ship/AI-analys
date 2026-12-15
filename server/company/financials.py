@@ -276,10 +276,12 @@ async def financial_passport(ticker: str, period: str, field: str, form: str='NS
 
 
 async def financial_series(ticker: str, freq: str='annual', form: str='NSBU', scope: str | None=None) -> dict[str, Any]:
+    from catalogue.read_batch import scope as read_scope
     from server.terminal.quarantine import protect
-    data = await _financial_series(ticker, freq, form, scope)
-    data = await asyncio.to_thread(protect, data, ticker.upper(), form.upper())
-    return await asyncio.to_thread(_sector_presentation, data, ticker.upper())
+    with read_scope():
+        data = await _financial_series(ticker, freq, form, scope)
+        data = await asyncio.to_thread(protect, data, ticker.upper(), form.upper())
+        return await asyncio.to_thread(_sector_presentation, data, ticker.upper())
 
 
 def _sector_presentation(data, ticker):

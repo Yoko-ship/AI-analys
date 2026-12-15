@@ -54,6 +54,13 @@ export function contradictsItself({totals, bridges}) {
     largest([...totals, ...lines.filter(line => line.id !== 'difference')]);
 }
 
+/** The interim feed from the year before `column`: the whole history is megabytes. */
+export function comparisonUrl(interimUrl, column) {
+  const [path, query] = interimUrl.split('?'), params = new URLSearchParams(query);
+  params.set('from_year', String(Number(column.end.slice(0, 4)) - 1));
+  return `${path}?${params}`;
+}
+
 /** The same reporting interval one year earlier, never a merely adjacent column. */
 export function comparisonColumn(column, columns) {
   if (!column) return undefined;

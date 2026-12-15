@@ -213,7 +213,7 @@ async def api_quotes_series(request: Request, tickers: str = "", days: int = 30,
 
 
 @router.get("/api/company/{ticker}/splits")
-async def api_company_splits(ticker: str) -> dict[str, Any]:
+def api_company_splits(ticker: str) -> dict[str, Any]:
     """Share-count events for one security — the «Сплиты» view of the Финансы tab.
 
     Served from the curated register in corporate_actions.py: the same entries

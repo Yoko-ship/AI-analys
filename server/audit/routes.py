@@ -45,13 +45,13 @@ async def api_audit_run(payload: dict[str, Any] | None = None,
 
 
 @router.get("/api/audit/runs")
-async def api_audit_runs(limit: int = 20, _: None = Depends(auth_access._admin_gate)) -> dict[str, Any]:
+def api_audit_runs(limit: int = 20, _: None = Depends(auth_access._admin_gate)) -> dict[str, Any]:
     from audit import list_runs
     return http._json_safe({"ok": True, "items": list_runs(max(1, min(limit, 200)))})
 
 
 @router.get("/api/audit/runs/{run_id}")
-async def api_audit_run_detail(run_id: str, _: None = Depends(auth_access._admin_gate)) -> dict[str, Any]:
+def api_audit_run_detail(run_id: str, _: None = Depends(auth_access._admin_gate)) -> dict[str, Any]:
     from audit import find_findings, get_run
 
     run = get_run(run_id)
@@ -61,7 +61,7 @@ async def api_audit_run_detail(run_id: str, _: None = Depends(auth_access._admin
 
 
 @router.get("/api/audit/findings")
-async def api_audit_findings(severity: str | None = None, group: str | None = None,
+def api_audit_findings(severity: str | None = None, group: str | None = None,
                              status: str | None = None, ticker: str | None = None,
                              limit: int = 200,
                              _: None = Depends(auth_access._admin_gate)) -> dict[str, Any]:
@@ -92,7 +92,7 @@ async def api_audit_update_finding(finding_id: int, payload: dict[str, Any],
 
 
 @router.get("/api/audit/rules")
-async def api_audit_rules(request: Request) -> Response:
+def api_audit_rules(request: Request) -> Response:
     """The rule book, readable without credentials: what is checked and why."""
     from audit import ALL_RULES, GROUPS
     return http._etag_json(request, {
@@ -106,7 +106,7 @@ async def api_audit_rules(request: Request) -> Response:
 
 
 @router.get("/api/audit/diff")
-async def api_audit_diff(from_run: str | None = None, to_run: str | None = None,
+def api_audit_diff(from_run: str | None = None, to_run: str | None = None,
                          _: None = Depends(auth_access._admin_gate)) -> dict[str, Any]:
     """What changed between two runs (ТЗ v1.3 §12.5).
 
@@ -144,7 +144,7 @@ async def api_audit_diff(from_run: str | None = None, to_run: str | None = None,
 
 
 @router.get("/api/audit/export")
-async def api_audit_export(run_id: str | None = None,
+def api_audit_export(run_id: str | None = None,
                            _: None = Depends(auth_access._admin_gate)) -> Response:
     """The full report as CSV (ТЗ v1.3 §12.5)."""
     import csv
@@ -171,7 +171,7 @@ async def api_audit_export(run_id: str | None = None,
 
 
 @router.get("/api/audit/badge/{ticker}")
-async def api_audit_badge(ticker: str) -> dict[str, Any]:
+def api_audit_badge(ticker: str) -> dict[str, Any]:
     """Can this security's numbers be trusted right now? (ТЗ §12.5/§12.6)
 
     Public: this is the fact the reader needs. They do not need rule codes.
@@ -245,7 +245,7 @@ async def api_admin_reports(_: None = Depends(auth_access._admin_gate)) -> dict[
 
 
 @router.get("/api/admin/rules")
-async def api_admin_rules(_: None = Depends(auth_access._admin_gate)) -> dict[str, Any]:
+def api_admin_rules(_: None = Depends(auth_access._admin_gate)) -> dict[str, Any]:
     """Screen «Правила» — the parameters, and the line the panel must not cross."""
     import admin_data
 
@@ -342,7 +342,7 @@ async def api_admin_invariants(_: None = Depends(auth_access._admin_gate)) -> di
 
 
 @router.get("/api/admin/trace/{trace_id}")
-async def api_admin_trace(trace_id: str, _: None = Depends(auth_access._require_admin)) -> dict[str, Any]:
+def api_admin_trace(trace_id: str, _: None = Depends(auth_access._require_admin)) -> dict[str, Any]:
     """Replay one number's chain of derivation (ТЗ §12)."""
     record = obs.get_trace(trace_id)
     if not record:
@@ -351,6 +351,6 @@ async def api_admin_trace(trace_id: str, _: None = Depends(auth_access._require_
 
 
 @router.get("/api/admin/traces")
-async def api_admin_traces(limit: int = 50,
+def api_admin_traces(limit: int = 50,
                            _: None = Depends(auth_access._require_admin)) -> dict[str, Any]:
     return http._json_safe({"ok": True, "items": obs.recent_traces(max(1, min(limit, 200)))})
