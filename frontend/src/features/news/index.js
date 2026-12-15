@@ -1,8 +1,7 @@
 // Public interface for this feature.
 import { lazy } from "react";
-export const NewsView = lazy(() => import("./NewsView.jsx").then(module => ({
-  default: module.NewsView
-})));
+import { lazyView } from "../../lib/lazyView.js";
+export const NewsView = lazyView(() => import("./NewsView.jsx"), "NewsView");
 export const NewsArticleView = lazy(() => import("./NewsArticleView.jsx").then(module => ({
   default: module.NewsArticleView
 })));

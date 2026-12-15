@@ -1,10 +1,15 @@
 import { NEWS_TX, newsRelTime } from "./editorial.jsx";
 import React from "react";
+import "./newsDesk.css";
 import "./publisher-picker.css";
 import { markSearchResult, trackProductAction } from '../../lib/productActions.js';
 import { CorporateEvents } from "./CorporateEvents.jsx";
 import { useTranslationTick } from "./newsTranslation.js";
-import { NewsDeskRow } from "./NewsCards.jsx";
+import { NewsDeskCard, NewsDeskLead, NewsDeskRow } from "./NewsCards.jsx";
+import { groupByDay, pickFront } from "./newsFront.js";
+import { tashkentToday } from "./calendarEvents.js";
+import { useProgressiveCount } from "../../shared/useProgressiveCount.js";
+import { RowSkeleton } from "../../shared/PageSkeleton.jsx";
 import { NEWS_TABS, NEWS_INSTRUMENTS } from "./newsRouting.js";
 import { NewsCalendarView } from "./NewsCalendarView.jsx";
 import { useNewsFeed } from "./useNewsFeed.js";
@@ -56,7 +61,16 @@ export function NewsView({
       query_type: 'other', search_area: 'news_feed', search_scope: 'complete', result_count: items.length, language }), 500);
     return () => clearTimeout(timer);
   }, [newsSearch, loading, error, tab, items.length, language]);
-  const feedItems=latest;
+  // A search is a list of matches; the front page belongs to the whole feed.
+  const front = React.useMemo(() => newsSearch.trim() ? null : pickFront(sourceItems), [sourceItems, newsSearch]);
+  const feedItems = React.useMemo(() => front ? latest.filter(item => item !== front.lead && !front.cards.includes(item)) : latest, [latest, front]);
+  const { count: drawn, more, sentinel } = useProgressiveCount(feedItems.length, { name: "news", initial: 12, step: 12 });
+  const days = groupByDay(feedItems.slice(0, drawn), tashkentToday(), language);
+  const openStory = item => {
+    if (newsSearch.trim()) markSearchResult({ news_id: item.id, search_area: 'news_feed' });
+    onOpenNews(item);
+  };
+  const story = { language, onOpen: openStory, securitiesMap };
   const dtx = tx.desk || NEWS_TX.ru.desk;
   const updated = latest[0] && latest[0].published_at ? newsRelTime(latest[0].published_at, language) : "";
   const corporateDetail = tab === "corporate" && Boolean(corporateEventId);
@@ -91,8 +105,8 @@ export function NewsView({
       {tab === "general" && <>
         <div className="newsdesk-tools">
           <label className="newsdesk-search">
-            <span>{searchLabel}</span>
-            <input type="search" value={newsSearch} onChange={e => setNewsSearch(e.target.value)} />
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></svg>
+            <input type="search" aria-label={searchLabel} placeholder={searchLabel} value={newsSearch} onChange={e => setNewsSearch(e.target.value)} />
           </label>
           {(publishers.length > 0 || selection !== null) && <button type="button" className="publisher-trigger"
             aria-expanded={sourcesOpen} aria-controls="news-publishers" onClick={() => setSourcesOpen(!sourcesOpen)}>
@@ -131,28 +145,29 @@ export function NewsView({
             </button>)}
         </div>}
 
-      {tab === "corporate" ? <CorporateEvents apiFetch={apiFetch} signedIn={signedIn} securitiesMap={securitiesMap} language={language} favoriteTickers={favoriteTickers} instrument={instrument} onOpenCompany={onOpenCompany} /> : tab === "calendar" ? <NewsCalendarView language={language} securitiesMap={securitiesMap} onOpenCompany={onOpenCompany} onOpenAnnouncement={onOpenAnnouncement} onOpenNews={onOpenNews} /> : loading ? <div className="newsdesk-loading" aria-label={tx.loadingText}>
-          <div className="newsdesk-loading-lead" />
-          <div className="newsdesk-loading-feed" />
+      {tab === "corporate" ? <CorporateEvents apiFetch={apiFetch} signedIn={signedIn} securitiesMap={securitiesMap} language={language} favoriteTickers={favoriteTickers} instrument={instrument} onOpenCompany={onOpenCompany} /> : tab === "calendar" ? <NewsCalendarView language={language} securitiesMap={securitiesMap} onOpenCompany={onOpenCompany} onOpenAnnouncement={onOpenAnnouncement} onOpenNews={onOpenNews} /> : loading ? <div className="newsdesk-loading" role="status" aria-label={tx.loadingText}>
+          <div className="newsdesk-front" aria-hidden="true">
+            <span className="newsdesk-loading-lead" />
+            {[0, 1, 2, 3].map(i => <span key={i} className="newsdesk-loading-card" />)}
+          </div>
+          <RowSkeleton rows={4} />
         </div> : error ? <div className="led-empty">{tx.error}</div> : !items.length ? <div className="led-empty">
           {selection?.length === 0 ? tx.publishers.empty : newsSearch.trim() ? language === "en" ? "No news matches your search." : language === "uz" ? "So‘rovingiz bo‘yicha yangiliklar yo‘q." : "По вашему запросу новостей нет." : tab === "general" ? tx.empty : tx.emptyTab || tx.empty}
         </div> : <div className="newsdesk-board">
-          <section className="newsdesk-feed-layout">
-            <main className="newsdesk-feed">
-              <div className="newsdesk-feed-head">
-                <span className="newsdesk-live-dot" aria-hidden="true" />
-                <h2>{dtx.latest}</h2>
-                <span>{dtx.important}</span>
-              </div>
-              <div className="newsdesk-rows">
-                {feedItems.map((item, index) => <NewsDeskRow key={item.id || item.url || index} item={item} language={language} onOpen={id => {
-                  if (newsSearch.trim()) markSearchResult({ news_id: item.id, search_area: 'news_feed' });
-                  onOpenNews(id);
-                }} />)}
-                {!feedItems.length && <div className="newsdesk-feed-empty">{tx.emptyTab || tx.empty}</div>}
-              </div>
-            </main>
-          </section>
+          {front && <section className="newsdesk-front" aria-label={dtx.main}>
+            <NewsDeskLead item={front.lead} {...story} />
+            {front.cards.map(item => <NewsDeskCard key={item.id || item.url} item={item} {...story} />)}
+          </section>}
+          {feedItems.length > 0 && <section className="newsdesk-stream">
+            <h2>{dtx.latest}</h2>
+            <div className="newsdesk-rows">
+              {days.map(({ day, label, items: stories }) => <section className="newsdesk-day" key={day || "undated"} aria-label={label || undefined}>
+                <h3>{label}</h3>
+                <div>{stories.map(item => <NewsDeskRow key={item.id || item.url} item={item} {...story} />)}</div>
+              </section>)}
+            </div>
+            {more && <div ref={sentinel} className="newsdesk-more"><RowSkeleton rows={2} /></div>}
+          </section>}
         </div>}
 
     </div>;

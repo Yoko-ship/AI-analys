@@ -37,12 +37,6 @@ function CompanyPage({ ticker, securitiesMap, language, onBack, onOpenCompany, o
   // the restricted section until the current account has been verified.
   const tab = selectedTab === 'shareholders' && !isAdmin ? 'overview' : selectedTab;
 
-  // A company is a new page, even though the SPA swaps it into the same
-  // document. Reset the previous view's scroll offset before paint so opening
-  // a row near the bottom of the market board still shows the company header.
-  React.useLayoutEffect(() => {
-    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
-  }, [ticker]);
   // Issuer-level multiples, straight from the endpoint the market board reads.
   const [mult, setMult] = React.useState(null);
   // A twelve-month snapshot pinned for the 52-week rail. The initial 1Y metrics

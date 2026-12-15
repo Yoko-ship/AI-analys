@@ -27,6 +27,11 @@ import { StatementOverview } from "./terminal/StatementOverview.jsx";
 import { TerminalAdmin } from "../../admin/TerminalAdmin.jsx";
 import { CatalogDataProvider, useCatalogRequests } from '../../shared/CatalogData.jsx';
 import { CatalogIssuerList } from './CatalogIssuerList.jsx';
+import { pageData } from '../../lib/pageData.js';
+import { RowSkeleton } from '../../shared/PageSkeleton.jsx';
+
+const ISSUERS = "/api/catalog/companies";
+const STATUS = "/api/catalog/status";
 
 // The terminal's PL, BS and RAT are sections of the one Финансы view.
 const FINANCIAL_SECTIONS = { PL: "income", BS: "balance" };
@@ -510,9 +515,9 @@ function CatalogView(props) {
 function CatalogScreen({ language, token, addToast, initialStatus, user }) {
   const {read, version, invalidate} = useCatalogRequests();
   const lang = normalizeLanguage(language);
-  const [status, setStatus] = useState(initialStatus || null);
-  const [catalogComps, setCatalogComps] = useState([]);
-  const [compsLoading, setCompsLoading] = useState(false);
+  const [status, setStatus] = useState(() => initialStatus || pageData.peek(STATUS) || null);
+  const [catalogComps, setCatalogComps] = useState(() => pageData.peek(ISSUERS) || []);
+  const [compsLoading, setCompsLoading] = useState(() => !pageData.peek(ISSUERS));
   const [search, setSearch] = useState("");
   const [compactCatalog, setCompactCatalog] = useState(() => window.matchMedia('(max-width: 860px)').matches);
   const [issuersOpen, setIssuersOpen] = useState(false);
@@ -583,19 +588,22 @@ function CatalogScreen({ language, token, addToast, initialStatus, user }) {
   }, []);
 
   const loadStatus = React.useCallback(async () => {
+    const keep = pageData.keeper(STATUS);
     try {
-      const res = await apiFetch("/api/catalog/status");
+      const res = await apiFetch(STATUS);
       const data = await res.json();
-      if (res.ok) setStatus(data);
+      if (res.ok) { keep(data); setStatus(data); }
     } catch { /* optional */ }
   }, [apiFetch]);
 
   const loadCatalogComps = React.useCallback(async () => {
-    setCompsLoading(true);
+    const keep = pageData.keeper(ISSUERS);
+    // The list the reader had stays in place while it is read again.
+    if (!pageData.peek(ISSUERS)) setCompsLoading(true);
     try {
-      const res = await apiFetch("/api/catalog/companies");
+      const res = await apiFetch(ISSUERS);
       const data = await res.json();
-      if (res.ok) setCatalogComps(data.companies || []);
+      if (res.ok) { keep(data.companies || []); setCatalogComps(data.companies || []); }
     } catch { /* ignore */ }
     finally { setCompsLoading(false); }
   }, [apiFetch]);
@@ -961,7 +969,7 @@ function CatalogScreen({ language, token, addToast, initialStatus, user }) {
               </div>
             ) : <div className="catalog-list-loading" role="status">{words(lang, "Загрузка оценок…", "Baholar yuklanmoqda…", "Loading valuations…")}</div>
           ) : compsLoading ? (
-            <div className="catalog-list-loading">{clg(lang, "loading")}</div>
+            <div className="catalog-list-loading" role="status">{clg(lang, "loading")}<RowSkeleton rows={7} compact /></div>
           ) : filteredComps.length === 0 ? (
             <div className="catalog-list-empty">
               {valuationUrl ? words(lang, "Нет подходящих эмитентов", "Mos emitentlar yo‘q", "No matching issuers") : catalogComps.length === 0 ? clg(lang, "empty") : clg(lang, "noReports")}
@@ -974,7 +982,7 @@ function CatalogScreen({ language, token, addToast, initialStatus, user }) {
         </aside>
 
         <main className="catalog-main">
-          {!ticker ? (
+          {!ticker && compsLoading ? <RowSkeleton rows={9} /> : !ticker ? (
             <div className="empty-state"><p className="empty-copy">{clg(lang, "selectCompany")}</p></div>
           ) : (
             <>

@@ -13,6 +13,7 @@ import { RatingPrompt } from "../features/feedback/index.js";
 import { ToastStack } from "./toasts.jsx";
 import { AccountMenu } from "./AccountMenu.jsx";
 import { localizedPath } from "./routing.jsx";
+import { preloadTab } from "./usePreloadedTabs.js";
 import { isNativeApp, syncSystemBars } from "../lib/nativeApp.js";
 import { AppMoreSheet, AppTabBar, OfflineNotice } from "./AppShell.jsx";
 
@@ -228,6 +229,8 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
     document.body
   );
 
+  // Guests are sent to sign-in, so only a member's intent starts a download.
+  const headingFor = key => user ? { onPointerEnter: () => preloadTab(key), onPointerDown: () => preloadTab(key), onFocus: () => preloadTab(key) } : {};
   const navDdLabel = (ru, uz, en) => (language === "en" ? en : language === "uz" ? uz : ru);
   const newsDestinations = [
     {key:'general',label:navDdLabel('Новостная лента','Yangiliklar lentasi','News feed')},
@@ -276,6 +279,7 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
                 ref={(el) => { navMenuWrapRefs.current.market = el; }}
                 onMouseEnter={() => openNavMenu("market")}
                 onMouseLeave={closeNavMenuSoon}
+                {...headingFor("market")}
               >
                 <button
                   className={`topbar-nav-btn ${activeView === key || activeView === "issuers" || activeView === "bankfx" || activeView === "heatmap" || activeView === "companyCompare" ? "active" : ""}`}
@@ -324,6 +328,7 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
                 ref={(el) => { navMenuWrapRefs.current.news = el; }}
                 onMouseEnter={() => openNavMenu("news")}
                 onMouseLeave={closeNavMenuSoon}
+                {...headingFor("news")}
               >
                 <button
                   className={`topbar-nav-btn ${["news", "newsArticle", "announcementArticle"].includes(activeView) ? "active" : ""}`}
@@ -351,7 +356,7 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
                 </button>)}
               </div>
             ) : (
-              <button key={key} data-track-control="site_navigation" data-track-value={key} className={`topbar-nav-btn ${activeView === key || (key === "news" && ["newsArticle", "announcementArticle"].includes(activeView)) ? "active" : ""}`} type="button" onClick={() => { setActiveView(key); setMobileNavOpen(false); }}>
+              <button key={key} {...headingFor(key)} data-track-control="site_navigation" data-track-value={key} className={`topbar-nav-btn ${activeView === key || (key === "news" && ["newsArticle", "announcementArticle"].includes(activeView)) ? "active" : ""}`} type="button" onClick={() => { setActiveView(key); setMobileNavOpen(false); }}>
                 {key === "catalog" ? (
                   <span className="nav-catalog-wrap">
                     {t(language, "nav.catalog")}

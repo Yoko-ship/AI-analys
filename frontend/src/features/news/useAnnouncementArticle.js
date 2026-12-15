@@ -16,10 +16,6 @@ export function useAnnouncementArticle({
       error: "",
       item: null
     });
-    window.scrollTo({
-      top: 0,
-      behavior: "auto"
-    });
     fetch(`/api/news/calendar/announcements/${encodeURIComponent(announcementId)}?language=${lang}`).then(async r => ({
       status: r.status,
       body: await r.json().catch(() => null)

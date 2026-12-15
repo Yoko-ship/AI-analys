@@ -60,9 +60,11 @@ function ActiveCompanyPreviewProvider({ lang, changePeriod, onOpenCompany, child
   React.useLayoutEffect(() => {
     if (!active) return undefined;
     const element = panel.current;
+    let anchorAt = null;
     const place = () => {
       if (!active.anchor.isConnected) { close(); return; }
       const box = active.anchor.getBoundingClientRect(), card = element.getBoundingClientRect();
+      anchorAt = box;
       const margin = 8, gap = 10, vw = window.innerWidth, vh = window.innerHeight;
       // Prefer beside the logo, where the pointer can travel straight into the
       // card. Narrow screens place it above/below and clamp both dimensions.
@@ -84,6 +86,9 @@ function ActiveCompanyPreviewProvider({ lang, changePeriod, onOpenCompany, child
     const onScroll = event => {
       if (element.contains(event.target)) return;
       const box = active.anchor.getBoundingClientRect();
+      // Content loading above makes the browser adjust the scroll to hold the
+      // page still. The logo has not moved, so the reader has not scrolled away.
+      if (anchorAt && Math.abs(box.top - anchorAt.top) < 2 && Math.abs(box.left - anchorAt.left) < 2) return;
       // Tabbing to a logo below the fold scrolls it into view. Keep its newly
       // opened preview attached instead of dismissing it on that same scroll.
       if (document.activeElement === active.anchor && box.bottom > 0 && box.top < window.innerHeight

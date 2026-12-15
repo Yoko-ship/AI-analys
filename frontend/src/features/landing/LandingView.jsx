@@ -17,8 +17,8 @@ export function LandingView({ language, onNavigate, onOpenCompany, market, onOpe
     document.getElementById('landing-market')?.scrollIntoView({ block: 'start' });
   };
   return <CompanyPreviewProvider enabled={isAdmin} lang={lang} changePeriod="1d" onOpenCompany={onOpenCompany}><div className="landing-view" id="landing-top">
+    <LandingHero copy={copy} onNavigate={onNavigate} />
     <div className="landing-container">
-      <LandingHero copy={copy} onNavigate={onNavigate} />
       <nav className="landing-steps" aria-label={copy.explore}>
         {copy.steps.map(([title, description], index) => {
           const content = <><span className="landing-step-number">0{index + 1}</span><h2>{title}</h2><p>{description}</p></>;

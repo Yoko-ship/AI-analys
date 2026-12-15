@@ -22,10 +22,6 @@ export function useNewsArticle({
     });
     setImgOk(true);
     setImgSmall(false);
-    window.scrollTo({
-      top: 0,
-      behavior: "auto"
-    });
     fetch(`/api/news/item/${encodeURIComponent(newsId)}`).then(async r => ({
       status: r.status,
       body: await r.json().catch(() => null)

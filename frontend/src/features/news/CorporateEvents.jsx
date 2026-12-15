@@ -9,6 +9,10 @@ import { safeHref } from '../../lib/safeHref.js';
 import { addDays, tashkentToday, formatDay } from './calendarEvents.js';
 import './corporate-events.css';
 import {rankEvent} from './eventPersonalization.js';
+import { pageData } from '../../lib/pageData.js';
+import { CompanyLogo } from '../../shared/CompanyLogo.jsx';
+import { useProgressiveCount } from '../../shared/useProgressiveCount.js';
+import { RowSkeleton } from '../../shared/PageSkeleton.jsx';
 
 const COPY = {
   ru: { title:'Корпоративные события', search:'Компания, тикер или ISIN', sort:'Порядок событий', recent:'По времени', priority:'По важности', subscriptions:'Сначала мои компании', from:'Опубликовано с', to:'По', filters:'Расширенные фильтры', code:'Тип по OpenInfo', any:'Все', security:'Вид бумаги', ordinary:'Простые акции', preferred:'Привилегированные акции', share:'Акции (класс не указан)', bond:'Облигации', published:'Опубликовано', decision:'Решение принято', event:'Дата события', payment_start:'Начало окна выплат', payment_end:'Конец окна выплат', source:'Первоисточник OpenInfo', documents:'Документы и история', docCount:'док.', close:'Закрыть', review:'Проверяется', confirmed:'Подтверждено источником', provisional:'Предварительный приоритет по типу раскрытия', note:'Краткое изложение UZStock. Официальный текст — в первоисточнике. Приоритет показывает внимание к раскрытию, а не направление цены.', proposal:'Предложение не означает утверждённую выплату.', agenda:'Вопрос в повестке не означает принятого решения.', loading:'Загрузка событий…', empty:'По выбранным фильтрам событий нет.', error:'Не удалось загрузить события.', retry:'Повторить', partial:'Часть источников временно недоступна.', reset:'Сбросить фильтры', refresh:'Проверить документ', checking:'Проверяем…', refreshError:'Документ временно недоступен. Первоначальная запись сохранена.', original:'Оригинальное название', changes:'История изменений', observed:'Обнаружено', record:'Дата права на дивиденды',unit:'сум на бумагу', stages:{approved:'Утверждено',paying:'Выплачивается',paid:'Выплачено',proposed:'Предложение',agenda:'Повестка',announced:'Объявлено',decision_disclosed:'Решение раскрыто',scheduled:'Сроки определены',accrued:'Начислено',payment_disclosed:'Данные о выплатах',disclosed:'Раскрыто'}, priorities:['Критично','Важно','Наблюдать','Справочно'] },
@@ -75,10 +79,11 @@ function StoryDocuments({ story, tx, lang, locale, onUpdated, article = false })
 
 export function CorporateEvents({ language, favoriteTickers = new Set(), instrument = 'all', onOpenCompany, apiFetch, signedIn, securitiesMap={} }) {
   const lang=COPY[language]?language:'ru', tx=COPY[lang], locale=lang==='en'?'en-US':lang==='uz'?'uz-UZ':'ru-RU';
-  const [data,setData]=useState({items:[]}), [loading,setLoading]=useState(true), [error,setError]=useState(false);
   const [reload,setReload]=useState(0);
   const [search,setSearch]=useState(''), [code,setCode]=useState(''), [security,setSecurity]=useState(''), [sort,setSort]=useState('recent');
   const [from,setFrom]=useState(()=>new URLSearchParams(location.search).get('start') || addDays(tashkentToday(),-90)), [to,setTo]=useState(()=>new URLSearchParams(location.search).get('end') || tashkentToday());
+  const eventsPath=`/api/news/corporate-events?start=${encodeURIComponent(from)}&end=${encodeURIComponent(to)}`;
+  const [data,setData]=useState(()=>pageData.peek(eventsPath)||{items:[]}), [loading,setLoading]=useState(()=>!pageData.peek(eventsPath)), [error,setError]=useState(false);
   const [eventId,setEventId]=useState(()=>new URLSearchParams(location.search).get('event'));
   useEffect(()=>{
     const onPop=()=>{
@@ -105,12 +110,14 @@ export function CorporateEvents({ language, favoriteTickers = new Set(), instrum
   };
   useEffect(()=>{
     const controller=new AbortController();
-    setLoading(true); setError(false);
-    fetch(`/api/news/corporate-events?start=${encodeURIComponent(from)}&end=${encodeURIComponent(to)}`,{signal:controller.signal}).then(async r=>{
+    const kept=pageData.peek(eventsPath), keep=pageData.keeper(eventsPath);
+    if(kept) setData(kept);
+    setLoading(!kept); setError(false);
+    fetch(eventsPath,{signal:controller.signal}).then(async r=>{
       const body=await r.json(); if(!r.ok || !body.ok) throw new Error(); return body;
-    }).then(body=>{setData(body);setLoading(false);}).catch(e=>{if(e.name!=='AbortError'){setError(true);setLoading(false);}});
+    }).then(body=>{keep(body);setData(body);setLoading(false);}).catch(e=>{if(e.name!=='AbortError'&&!kept){setError(true);setLoading(false);}});
     return ()=>controller.abort();
-  },[from,to,reload]);
+  },[eventsPath,reload]);
   const [held,setHeld]=useState([]),[holdingsError,setHoldingsError]=useState(false);
   useEffect(()=>{
     if(!signedIn||!apiFetch){setHeld([]);return;}
@@ -126,6 +133,7 @@ export function CorporateEvents({ language, favoriteTickers = new Set(), instrum
       && (instrument==='all'||docs.some(d=>(d.security_types||[]).includes(instrument)))
       && [s.organization,...(s.tickers||[]),...(s.isins||[]),...docs.map(d=>pick(d.title,lang))].join(' ').toLowerCase().includes(search.trim().toLowerCase());
   }).sort((a,b)=>(sort==='priority'?a.priority-b.priority:sort==='subscriptions'?rankEvent(b,personalTickers,tashkentToday())-rankEvent(a,personalTickers,tashkentToday()):0)||String(b.published_at).localeCompare(String(a.published_at)));
+  const {count:drawn,more,sentinel}=useProgressiveCount(items.length,{name:'corporate-events',initial:15,step:15});
   const reset=()=>{setSearch('');setCode('');setSecurity('');setSort('recent');};
   if(eventId) {
     const story=(data.items||[]).find(s=>s.story_id===eventId);
@@ -156,7 +164,7 @@ export function CorporateEvents({ language, favoriteTickers = new Set(), instrum
       {holdingsError&&sort==='subscriptions'&&<p role="alert">{lang==='en'?'Portfolio unavailable; sorting by watchlist only.':lang==='uz'?'Portfel mavjud emas; saralash faqat tanlanganlar bo‘yicha.':'Портфель недоступен; сортировка учитывает только избранное.'}</p>}
       <div className="ce-stream newsdesk-feed">
       <div className="newsdesk-feed-head"><span className="newsdesk-live-dot" aria-hidden="true" /><h2>{DETAIL_COPY[lang].latest}</h2>{!loading&&!error&&<span>{items.length} {DETAIL_COPY[lang].count}</span>}</div>
-      {loading?<p role="status" className="ce-empty">{tx.loading}</p>:error?<div role="alert" className="ce-empty">{tx.error} <button type="button" className="ghost-btn" onClick={()=>setReload(n=>n+1)}>{tx.retry}</button></div>:items.length?items.map(s=><article className="ce-story" key={s.story_id}>
+      {loading?<div className="ce-loading"><p role="status" className="ce-loading-label">{tx.loading}</p><RowSkeleton rows={6} /></div>:error?<div role="alert" className="ce-empty">{tx.error} <button type="button" className="ghost-btn" onClick={()=>setReload(n=>n+1)}>{tx.retry}</button></div>:items.length?items.slice(0,drawn).map(s=><article className="ce-story" key={s.story_id}>
         <a className="ce-story-link" href={eventPath(s.story_id)} onClick={interceptNav(()=>navigateEvent(s.story_id))} aria-labelledby={`ce-headline-${s.story_id}`}>
           <div className="ce-story-meta"><span className="ce-category">{pick(data.categories?.[s.category],lang)||tx.title}</span><span className="ce-company">{s.organization}{s.tickers?.length>0&&<span className="ce-row-tickers"> · {s.tickers.join(' · ')}</span>}</span></div>
           <h3 id={`ce-headline-${s.story_id}`}>{pick(s.title,lang)}</h3>
@@ -165,6 +173,6 @@ export function CorporateEvents({ language, favoriteTickers = new Set(), instrum
           <span className="ce-story-arrow" aria-hidden="true">→</span>
         </a>
       </article>):<p className="ce-empty">{tx.empty}</p>}
-    </div></div>
+    </div>{more&&<div ref={sentinel} aria-hidden="true" />}</div>
   </section>;
 }

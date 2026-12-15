@@ -1,0 +1,55 @@
+// What the news page puts first, and how it divides the rest by day.
+const FRONT_CARDS = 4;
+const FRONT_DAYS = 3;
+const DAY = /^\d{4}-\d{2}-\d{2}/;
+
+export function storyDay(item) {
+  return String(item?.published_at || "").match(DAY)?.[0] || "";
+}
+
+/**
+ * The lead story and four cards beside it, or null when there is too little
+ * recent news for a front page. `items` come from the server ranked by impact;
+ * the front is limited to the latest days so an old story cannot stay on top.
+ */
+export function pickFront(items) {
+  const newest = items.reduce((latest, item) => storyDay(item) > latest ? storyDay(item) : latest, "");
+  if (!newest) return null;
+  const from = new Date(`${newest}T00:00:00Z`);
+  from.setUTCDate(from.getUTCDate() - (FRONT_DAYS - 1));
+  const oldest = from.toISOString().slice(0, 10);
+  const recent = items.filter(item => storyDay(item) >= oldest);
+  if (items.length <= FRONT_CARDS + 1 || recent.length < FRONT_CARDS + 1) return null;
+  const lead = recent.find(item => item.image_url) || recent[0];
+  return { lead, cards: recent.filter(item => item !== lead).slice(0, FRONT_CARDS) };
+}
+
+const RELATIVE = { ru: ["Сегодня", "Вчера"], en: ["Today", "Yesterday"], uz: ["Bugun", "Kecha"] };
+const LOCALES = { ru: "ru-RU", en: "en-GB", uz: "uz-UZ" };
+
+export function dayLabel(day, today, language) {
+  if (!day) return "";
+  const days = (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86_400_000;
+  const relative = (RELATIVE[language] || RELATIVE.ru)[days];
+  if (relative) return relative;
+  return new Date(`${day}T12:00:00`).toLocaleDateString(LOCALES[language] || LOCALES.ru, {
+    day: "numeric", month: "long", ...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" }),
+  });
+}
+
+/** Keeps the given order; `items` are expected newest first. */
+export function groupByDay(items, today, language) {
+  const groups = [];
+  for (const item of items) {
+    const day = storyDay(item);
+    if (groups.at(-1)?.day !== day) groups.push({ day, label: dayLabel(day, today, language), items: [] });
+    groups.at(-1).items.push(item);
+  }
+  return groups;
+}
+
+/** HH:MM as published. Midnight is how a source without a clock time arrives. */
+export function clockTime(published) {
+  const time = String(published || "").match(/^\d{4}-\d{2}-\d{2}[T ](\d{2}:\d{2})/)?.[1] || "";
+  return time === "00:00" ? "" : time;
+}

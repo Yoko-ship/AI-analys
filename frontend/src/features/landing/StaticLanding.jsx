@@ -54,9 +54,8 @@ export function StaticLanding({ language }) {
           </details>
         </div>
       </header>
-      <main className="content"><div className="landing-view"><div className="landing-container">
+      <main className="content"><div className="landing-view">
         <LandingHero copy={LANDING_COPY[language]} lang={language} staticPage />
-      </div>
       </div></main>
     </div>
   </div>;

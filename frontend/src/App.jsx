@@ -19,6 +19,7 @@ import { useSession } from "./session/useSession.js";
 import { canOpenCatalog } from "./session/catalogAccess.js";
 import { usePreferences } from "./app/usePreferences.jsx";
 import { useNavigation } from "./app/useNavigation.jsx";
+import { usePreloadedTabs } from "./app/usePreloadedTabs.js";
 import { useToasts } from "./app/useToasts.jsx";
 import { useMarketData } from "./features/market/index.js";
 import { useAuthentication } from "./features/auth/index.js";
@@ -27,6 +28,8 @@ import { useProfile } from "./features/profile/index.js";
 import { useNotifications } from "./app/useNotifications.jsx";
 import { useShell } from "./app/useShell.jsx";
 import { useFavorites } from "./features/profile/index.js";
+import { pageData } from "./lib/pageData.js";
+import { clearCatalogData } from "./shared/CatalogData.jsx";
 import { FeatureBoundary } from "./app/FeatureBoundary.jsx";
 import { nativeView } from "./lib/nativeApp.js";
 
@@ -42,6 +45,8 @@ function App() {
    hasProAccess: Boolean(sessionState.profile?.user?.pro_access ?? sessionState.user?.pro_access),
    loadProfile: sessionState.refreshProfile, endSession: sessionState.logout,
   };
+  // What one account loaded must not outlive its session.
+  useEffect(() => () => { pageData.clear(); clearCatalogData(); }, [session.token]);
   useEffect(() => { setTrackedUser(session.user && session.user.id); }, [session.user]);
   const destination = useNavigation({ language: preferences.language });
   // The mobile app has no landing page: its start URL "/" is the board, which
@@ -59,6 +64,7 @@ function App() {
   const locked = !['main', 'auth'].includes(requestedView)
     && (welcome.active || (!session.user && !(requestedView === 'catalog' && session.canAccessCatalog)));
   const navigation = { ...destination, returnView: locked ? requestedView : null, activeView: locked ? 'auth' : requestedView };
+  usePreloadedTabs({ enabled: Boolean(session.user), canAccessCatalog: session.canAccessCatalog });
   const toasts = useToasts();
   const market = useMarketData({ toasts, preferences, session, navigation });
   const auth = useAuthentication({ navigation, session, toasts, preferences, market, welcome });

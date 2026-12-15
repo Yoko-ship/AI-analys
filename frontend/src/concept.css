@@ -175,12 +175,9 @@
 .newsdesk .newsdesk-tabs {border:0;gap:16px;}
 .newsdesk .newsdesk-tab {border:0;border-bottom:2px solid transparent;border-radius:0;padding:12px 14px;background:none;font-size:13px;}
 .newsdesk .newsdesk-tab.active {border-bottom-color:var(--accent);color:var(--accent);}
-.newsdesk .newsdesk-feed-layout {display:grid;grid-template-columns:minmax(0,1fr);}
 .newsdesk .newsdesk-feed {background:var(--panel);border:1px solid var(--border);border-radius:18px;padding:24px;box-shadow:var(--concept-shadow);min-width:0;}
 
 
-.newsdesk .newsdesk-row {padding:20px 0;background:none;border:0;border-bottom:1px solid var(--border);}
-.newsdesk .newsdesk-row-title {font-size:15px;font-family:var(--concept-title);font-weight:800;}
 .newsdesk .newsdesk-feed-head {border:0;padding:0 0 16px;}
 .newsdesk .newsdesk-feed-head h2 {font-family:var(--concept-title);font-size:19px;font-weight:800;}
 .newsdesk .newsdesk-search {background:var(--panel);padding:12px 16px;border:1px solid var(--border);border-radius:12px;margin:16px 0;}
@@ -215,8 +212,8 @@
 .view-market .market-board-head,.view-heatmap .market-board-head {border:0;padding:20px 24px;}
 .view-market .market-hero-title,.view-heatmap .market-hero-title {font-family:var(--concept-title);font-weight:800;}
 @media(min-width:1000px){.global-search-trigger span,.global-search-trigger kbd {display:inline;}.global-search-trigger {min-width:190px;}.topbar {gap:16px;}.topbar-nav {gap:0;}.topbar-nav-btn {padding-left:10px;padding-right:10px;}.topbar-fx {display:none;}}
-@media(max-width:1000px){.concept-content-grid,.profile-reference-grid,.newsdesk .newsdesk-feed-layout {grid-template-columns:minmax(0,1.5fr) minmax(260px,1fr);gap:16px;}.concept-card {padding:18px;}.concept-security {display:block;}.concept-security span {display:block;max-width:150px;}.issuer-grid {grid-template-columns:repeat(2,minmax(0,1fr));}.concept-badge {display:none;}}
-@media(max-width:760px){.concept-page-heading {margin-bottom:18px;}.concept-page-heading h1,.newsdesk .newsdesk-head h1,.reference-home .lv-h1 {font-size:26px;}.concept-content-grid,.concept-two-grid,.profile-reference-grid,.newsdesk .newsdesk-feed-layout {display:flex;flex-direction:column;gap:16px;}.concept-content-grid>*,.concept-two-grid>*,.profile-reference-grid>*,.newsdesk .newsdesk-feed-layout>* {width:100%;min-width:0;}.concept-card {padding:18px 16px;}.concept-card h2 {font-size:18px;}.concept-table th,.concept-table td {padding:14px 8px;}.concept-table .concept-security {min-width:130px;}.reference-home .hd-map-card .heatmap-tree {height:440px;}.reference-home .hd-toolbar {gap:8px;}.reference-home .hd-toolbar>* {min-height:40px;flex:auto;}.reference-home .hd-toolbar input {width:100%;}.reference-home .hd-stats article {padding:16px;min-height:96px;}.concept-segment button {padding:8px;}.profile-reference-grid>.pf-watch {order:0;}.profile-reference-grid>.profile-quick-actions {order:1;}.profile-reference-grid>.portfolio-preview {order:2;}.profile-reference-grid>.iw-grid {display:grid;grid-template-columns:1fr;order:3;margin:0;gap:16px;}.profile-reference-grid>.pf-lower {order:4;}.profile-reference-grid .iw-card {grid-column:auto;grid-row:auto;}.pf .iw-tabs {gap:8px;}.issuer-grid {grid-template-columns:1fr;}.currency-banner {padding:20px;}.currency-banner-mark {display:none;}.currency-converter-fields label:first-child {flex-basis:100%;}.currency-workspace .concept-stack {width:100%;}.ce-extracted-fields {grid-template-columns:1fr;}.newscal {padding:12px;}}
+@media(max-width:1000px){.concept-content-grid,.profile-reference-grid {grid-template-columns:minmax(0,1.5fr) minmax(260px,1fr);gap:16px;}.concept-card {padding:18px;}.concept-security {display:block;}.concept-security span {display:block;max-width:150px;}.issuer-grid {grid-template-columns:repeat(2,minmax(0,1fr));}.concept-badge {display:none;}}
+@media(max-width:760px){.concept-page-heading {margin-bottom:18px;}.concept-page-heading h1,.newsdesk .newsdesk-head h1,.reference-home .lv-h1 {font-size:26px;}.concept-content-grid,.concept-two-grid,.profile-reference-grid {display:flex;flex-direction:column;gap:16px;}.concept-content-grid>*,.concept-two-grid>*,.profile-reference-grid>* {width:100%;min-width:0;}.concept-card {padding:18px 16px;}.concept-card h2 {font-size:18px;}.concept-table th,.concept-table td {padding:14px 8px;}.concept-table .concept-security {min-width:130px;}.reference-home .hd-map-card .heatmap-tree {height:440px;}.reference-home .hd-toolbar {gap:8px;}.reference-home .hd-toolbar>* {min-height:40px;flex:auto;}.reference-home .hd-toolbar input {width:100%;}.reference-home .hd-stats article {padding:16px;min-height:96px;}.concept-segment button {padding:8px;}.profile-reference-grid>.pf-watch {order:0;}.profile-reference-grid>.profile-quick-actions {order:1;}.profile-reference-grid>.portfolio-preview {order:2;}.profile-reference-grid>.iw-grid {display:grid;grid-template-columns:1fr;order:3;margin:0;gap:16px;}.profile-reference-grid>.pf-lower {order:4;}.profile-reference-grid .iw-card {grid-column:auto;grid-row:auto;}.pf .iw-tabs {gap:8px;}.issuer-grid {grid-template-columns:1fr;}.currency-banner {padding:20px;}.currency-banner-mark {display:none;}.currency-converter-fields label:first-child {flex-basis:100%;}.currency-workspace .concept-stack {width:100%;}.ce-extracted-fields {grid-template-columns:1fr;}.newscal {padding:12px;}}
 
 @font-face {font-family:Manrope;src:url('/fonts/Manrope.ttf') format('truetype');font-style:normal;font-weight:200 800;font-display:swap;}
 .pf .concept-page-heading h2 {font-family:var(--concept-title);font-size:32px;letter-spacing:-.04em;margin:0;}
@@ -246,8 +243,6 @@
 .newsdesk .newsdesk-tab.active {box-shadow:none;background:none;}
 .newsdesk .newsdesk-search {max-width:none;display:flex;align-items:center;gap:16px;margin:16px 0;padding:10px 14px;}
 .newsdesk .newsdesk-search input {flex:1;background:var(--panel);}
-.newsdesk .newsdesk-feed-layout {margin-top:0;}
-.newsdesk .newsdesk-board {margin-top:0;}
 @media(max-width:760px){.newsdesk .newsdesk-search {align-items:stretch;flex-direction:column;gap:8px;}.newsdesk .newsdesk-head h1{font-size:26px;}}
 .portfolio-preview-allocation {display:flex;align-items:center;gap:28px;margin-bottom:20px;}
 .portfolio-preview-donut {width:150px;height:150px;flex:0 0 150px;display:grid;place-items:center;border-radius:50%;}

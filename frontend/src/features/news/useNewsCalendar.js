@@ -2,6 +2,7 @@ import { dataFetch as fetch } from "../../session/dataFetch.js";
 import React from "react";
 import { normalizeLanguage } from "../../shared/i18n.jsx";
 import { EVENT_TYPES, NEWSCAL_TX, NEWS_CALENDAR_POLL_MS } from "./calendarCopy.js";
+import { pageData } from "../../lib/pageData.js";
 import { addDays, addMonths, daysBetween, filterEvents, groupByDay, tashkentToday, viewWindow } from "./calendarEvents.js";
 
 const UPCOMING_DAYS = 60;
@@ -18,22 +19,25 @@ function readView() {
 
 /** One fetch of /api/news/calendar/events, refetched whenever `tick` moves. */
 function useEvents(start, end, tick) {
-  const [state, setState] = React.useState({ loading: true, error: false, partial: false, items: [] });
+  const path = `/api/news/calendar/events?start=${start}&end=${end}`;
+  const [state, setState] = React.useState(() => pageData.peek(path) || { loading: true, error: false, partial: false, items: [] });
   React.useEffect(() => {
     if (!start || !end) return undefined;
     let alive = true;
-    setState((s) => ({ ...s, loading: true }));
-    fetch(`/api/news/calendar/events?start=${start}&end=${end}`)
+    const keep = pageData.keeper(path);
+    setState((s) => pageData.peek(path) || { ...s, loading: true });
+    fetch(path)
       .then((r) => r.json())
       .then((d) => {
-        if (!alive) return;
         const sources = Object.values((d && d.sources) || {});
-        setState({
+        const next = {
           loading: false,
           error: !d || !d.ok,
           partial: sources.some((s) => s && s.ok === false),
           items: (d && d.items) || [],
-        });
+        };
+        if (!next.error) keep(next);
+        if (alive) setState(next);
       })
       .catch(() => {
         if (alive) setState({ loading: false, error: true, partial: false, items: [] });
@@ -41,7 +45,7 @@ function useEvents(start, end, tick) {
     return () => {
       alive = false;
     };
-  }, [start, end, tick]);
+  }, [start, end, path, tick]);
   return state;
 }
 
