@@ -1,0 +1,43 @@
+// The region and the period a reader picked on the general news tab.
+// The same codes as news_regions.py on the server.
+export const REGION_CODES = ["an", "bu", "fe", "ji", "kk", "na", "nm", "qa", "sa", "si", "su", "tc", "tr", "xo"];
+export const REGION_NAMES = {
+  ru: {
+    an: "Андижанская область", bu: "Бухарская область", fe: "Ферганская область", ji: "Джизакская область",
+    kk: "Каракалпакстан", na: "Навоийская область", nm: "Наманганская область", qa: "Кашкадарьинская область",
+    sa: "Самаркандская область", si: "Сырдарьинская область", su: "Сурхандарьинская область", tc: "Город Ташкент",
+    tr: "Ташкентская область", xo: "Хорезмская область",
+  },
+  uz: {
+    an: "Andijon viloyati", bu: "Buxoro viloyati", fe: "Farg‘ona viloyati", ji: "Jizzax viloyati",
+    kk: "Qoraqalpog‘iston", na: "Navoiy viloyati", nm: "Namangan viloyati", qa: "Qashqadaryo viloyati",
+    sa: "Samarqand viloyati", si: "Sirdaryo viloyati", su: "Surxondaryo viloyati", tc: "Toshkent shahri",
+    tr: "Toshkent viloyati", xo: "Xorazm viloyati",
+  },
+  en: {
+    an: "Andijan Region", bu: "Bukhara Region", fe: "Fergana Region", ji: "Jizzakh Region",
+    kk: "Karakalpakstan", na: "Navoi Region", nm: "Namangan Region", qa: "Kashkadarya Region",
+    sa: "Samarkand Region", si: "Syrdarya Region", su: "Surkhandarya Region", tc: "Tashkent City",
+    tr: "Tashkent Region", xo: "Khorezm Region",
+  },
+};
+export const NEWS_PERIODS = [7, 30, 90];
+export const DEFAULT_PERIOD = 30;
+
+/** The news page's query string: one writer for every choice the page keeps there. */
+export function newsQuery({ tab, instrument, region, days }) {
+  const params = new URLSearchParams();
+  if (tab !== "general") params.set("tab", tab);
+  // Each filter belongs to one tab: the instrument to issuer news, the rest to general news.
+  if (tab === "corporate" && instrument !== "all") params.set("instrument", instrument);
+  if (tab === "general" && region) params.set("region", region);
+  if (tab === "general" && days !== DEFAULT_PERIOD) params.set("days", String(days));
+  const query = params.toString();
+  return query ? `?${query}` : "";
+}
+
+/** «60 из 412» when the page lists only part of the period's stories. */
+export function storyCount(listed, total, language) {
+  if (!(total > listed)) return String(listed);
+  return language === "en" ? `${listed} of ${total}` : language === "uz" ? `${total} tadan ${listed}` : `${listed} из ${total}`;
+}

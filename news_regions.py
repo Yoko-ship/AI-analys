@@ -1,0 +1,161 @@
+"""Which of Uzbekistan's 14 regions a story is about, read from its own words.
+
+The news page filters by region (customer, 2026-12-15). The classifier has no region
+field, so the place is found by name when a story is read: no model call, no stored
+column, and the stories already collected are covered.
+
+What decides:
+
+1. The headline. Only when it names no place, the first sentence of our summary —
+   later sentences are where a national figure lists its leading regions. The
+   publisher's snippet is never read: it opens with the dateline city.
+2. A company is not a place. Quoted names, names beside a legal form and runs of
+   capitals are taken out first; the few enterprises whose name does tell where they
+   work are listed in ``_ENTERPRISES``.
+3. A story naming more than ``_MAX_REGIONS`` regions is about the country. The Fergana
+   Valley alone is three regions, so it names none of them.
+
+Known gap: «Ташкент» used for the government («Ташкент и Москва договорились») counts
+as the city.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any
+
+REGIONS = ("an", "nm", "fe", "kk", "xo", "na", "su", "sa", "tr", "si", "ji", "bu", "qa", "tc")
+_MAX_REGIONS = 3
+_VALLEY_REGIONS = 3
+
+# The apostrophes Uzbek is typed with, and the letters of its newer alphabet.
+_SPELLING = str.maketrans({
+    **dict.fromkeys("ʻʼ’‘`´", "'"), "ё": "е", "Ё": "Е", "ş": "sh", "Ş": "Sh", "ç": "ch", "Ç": "Ch",
+    "ö": "o'", "Ö": "O'", "ğ": "g'", "Ğ": "G'", " ": " ", "­": None})
+
+_LIST = r"(?:\s*,\s*|\s+(?:и|va|ва|and)\s+)"
+_VALLEY = r"ферганск\w+ долин\w*|farg'ona vod\w+|фар[гғ]она водий\w*|ferg?h?ana valley"
+_TASHKENT_REGION = (
+    rf"ташкентск\w+(?:{_LIST}\w+ск\w+)*\s+(?:област\w*|обл\b|район\w*)|ташобласт\w*|"
+    r"(?:под|близ|возле|недалеко от|окрестностях) ташкент(?:ом|а)\b|"
+    rf"toshkent(?:{_LIST}\w+)*\s+(?:viloyatlar\w*)|toshkent\s+(?:viloyat|tuman)\w*|"
+    rf"тошкент(?:{_LIST}\w+)*\s+(?:вилоятлар\w*)|тошкент\s+(?:вилоят|туман)\w*|"
+    rf"(?:near|outside)\s+tashkent\b|tashkent(?:{_LIST}\w+)*\s+(?:regions|provinces)|tashkent\s+(?:region|province|oblast|district)\b")
+
+# Any letter case. «\w*» follows a stem only where nothing else begins with it.
+_PLACES = {
+    "an": r"андижан\w*|andijon\w*|andijan\w*|андижон\w*|"
+          r"(?<!банк )(?<!bank )(?:асак(?:а|е|у|и|инск\w+)|asaka(?:da|dan|ga|dagi)?)(?!\s+(?:банк|bank))|шахрихан\w*|shahrixon\w*",
+    "nm": r"наманган\w*|namangan\w*|чартак\w*|chortoq\w*|касансай\w*|kosonsoy\w*|туракурган\w*|to'raqo'rg'on\w*",
+    "fe": r"ферган(?:а|ы|е|у|ой|ск\w+)|farg'ona\w*|фар[гғ]она\w*|ferg?h?ana|"
+          r"коканд\w*|qo'qon\w*|kokand|маргилан\w*|marg'ilon\w*|кувасай\w*|quvasoy\w*|риштан\w*|rishton\w*|дангарин\w*",
+    "kk": r"каракалпак\w*|qoraqalpo\w*(?:'\w+)?|[қк]ора[қк]алпо\w*|karakalpak\w*|нукус\w*|nukus\w*|муйнак\w*|mo'ynoq\w*|"
+          r"кунград\w*|qo'ng'irot\w*|тахиаташ\w*",
+    "xo": r"хорезм(?:а|е|у|ом|ск\w+)?|xorazm(?!iy)\w*|хоразм(?!ий)\w*|khorezm|ургенч\w*|urganch\w*|urgench|"
+          r"хив(?:а|ы|е|у|ой|инск\w+)|xiva(?:da|dan|ga|dagi|ning)?|khiva",
+    "na": r"навоийск\w+|навои|navoiy?(?:da|dan|ga|dagi|ning)?|навоий(?:да|дан|га|даги|нинг)?|учкудук\w*|uchquduq\w*",
+    "su": r"сурхандарь\w+|surxondaryo\w*|surkhandar\w+|сурхондаре\w*|термез\w*|termiz\w*|термиз\w*|termez|шерабад\w*|sherobod\w*",
+    "sa": r"самарканд\w*|samarqand\w*|самар[қк]анд\w*|samarkand|каттакурган\w*|kattaqo'rg'on\w*|ургут(?:а|е|ск\w+)?|urgut(?:da)?",
+    "tr": r"чирчик\w*|chirchiq\w*|ангрен\w*|angren\w*|алмалык\w*|olmaliq\w*|бекабад\w*|bekobod\w*|ахангаран\w*|ohangaron\w*|"
+          r"янгиюл\w+|yangiyo'l\w*|нурафшон\w*|nurafshon\w*|зангиат\w+|zangiota\w*|бостанлык\w*|bo'stonliq\w*|чарвак\w*|chorvoq\w*|"
+          r"паркент\w*|parkent\w*|газалкент\w*|g'azalkent\w*|кибрай\w*|qibray\w*|чиназ\w*",
+    "si": r"сырдарьинск\w+|sirdaryo viloyat\w*|сирдаре вилоят\w*|syrdarya region|гулистан\w*|guliston\w*|янгиер\w*|yangiyer\w*",
+    "ji": r"джизак\w*|jizzax\w*|жиззах\w*|jizzakh|заамин\w*|зомин\w*|zomin\w*",
+    "bu": r"бухар(?:а|ы|е|у|ой|ск\w+)|buxoro\w*|бухоро\w*|bukhara|гиждуван\w*|g'ijduvon\w*|вабкент\w*",
+    "qa": r"кашкадарь\w+|qashqadaryo\w*|[қк]аш[қк]адаре\w*|kashkadar\w+|шахрисабз\w*|shahrisabz\w*|"
+          r"талимарджан\w*|talimarjon\w*|дехканабад\w*|dehqonobod\w*|мубарекск\w+|шуртан\w*",
+    "tc": r"ташкент(?:а|е|у|ом|ск\w+|ц\w+)?|toshkent\w*|тошкент\w*|tashkent",
+}
+# Names that are ordinary words in lower case: «gazli» (gas-fired), «qarshi» (against).
+_CAPITALISED = {
+    "qa": r"Карши(?:нск\w+)?|Qarshi(?:da|dan|ga|dagi|ning)?|Қарши(?:да|дан|га|даги|нинг)?",
+    "bu": r"Газли(?:йск\w+)?|Gazli(?:da|dan|ga|dagi|ning)?",
+}
+# The river has the region's name in Russian short form and in Uzbek.
+_SYRDARYA = r"сырдарь(?:я|и|е|ю|ей)|sirdaryo(?:da|dan|ga|dagi|ning)?|сирдаре(?:да|дан|га|даги|нинг)?|syr\s?darya"
+_WATER = r"рек[аиеу]\b|рекой|вод[аыеу]\b|водохранил|бассейн|русл|амударь|аральск|daryosi|\bsuv|amudaryo|\briver|basin|\bwater|дареси|\bсув"
+
+# Headlines only: the enterprises whose name stands for the town they work in.
+_ENTERPRISES = {
+    "na": r"нгмк|nmmc|ngmk|nkmk|навои\s?азот|navoiy?\s?azot|кызылкумцемент|qizilqumsement",
+    "tr": r"агмк|ammc|agmk|okmk|алмалыкск\w+ (?:гмк|горно-металлург\w+)|maxam-chirchiq|максам-чирчик|бекабадцемент|bekobodsement",
+    "fe": r"фергана\s?азот|farg'ona\s?azot|fergana\s?azot|кувасайцемент|quvasoysement",
+}
+# Not the place: a person, an exchange, a street.
+_NOT_PLACES = (
+    r"(?:алишер\w*|alisher)\s+(?:навои|navoiy?|навоий)\w*|(?:имени|им\.|улиц\w+|проспект\w*|ул\.)\s+навои\b|"
+    r"navoiy? (?:nomidagi|ko'chasi|teatri|theatre|theater|street)|навоий номидаги|"
+    r"(?:рфб|фондов\w+ бирж\w+)\s+(?:ташкент|тошкент|toshkent)\w*|ташкентск\w+ (?:республиканск\w+ )?фондов\w+ бирж\w+|"
+    r"toshkent (?:respublika )?fond birja\w*|тошкент (?:республика )?фонд биржа\w*|tashkent (?:republican )?stock exchange")
+
+_QUOTED = re.compile(r"«[^«»]*»|“[^“”]*”|„[^„“”]*[“”]|\"[^\"]*\"")
+_NEW_TASHKENT = re.compile(r"\W*(?:нов\w+ ташкент\w*|yangi toshkent\w*|янги тошкент\w*|new tashkent)\W*", re.I)
+_QUOTED_SPEECH_WORDS = 5
+_NAME = r"[A-ZА-ЯЎҚҒҲ][\w'-]*"
+_FORM_FIRST = re.compile(
+    rf"\b(?:ООО|ОАО|ЗАО|АО|АК|АКБ|АТБ|СП|ИП|ЧП|ГУП|JSC|LLC|OOO|AO)\s+{_NAME}(?:\s+{_NAME}){{0,2}}")
+_FORM_LAST = re.compile(
+    rf"(?:\b(?!\w+(?:da|dan|ga|dagi|ning|да|дан|га|даги|нинг)\b){_NAME}\s+){{1,3}}(?:MChJ|AJ|QK|XK|ATB|JSC|LLC|Ltd|МЧЖ|АЖ)\b")
+_CAPITALS = re.compile(r"\b[A-ZА-ЯЎҚҒҲ]{3,}(?:\s+[A-ZА-ЯЎҚҒҲ]{3,})+\b")
+# «г. Самарканд» does not end a sentence.
+_SENTENCE_END = re.compile(r"(?<!\bг)(?<!\bим)(?<!\bул)(?<!\bобл)(?<!\bsh)(?<!\bSt)[.!?…]+\s+(?=[\"«“A-ZА-ЯЎҚҒҲ0-9])|;\s")
+_RANKING = re.compile(
+    r"больше всего|лидир|лидер|наибольш|наименьш|меньше всего|eng ko'p|eng katta|yetakchi|етакчи|энг к[ўу]п|highest|\bled by|\bmost\b", re.I)
+
+
+def _words(pattern: str, flags: int = re.I) -> re.Pattern[str]:
+    return re.compile(rf"(?<![\w'])(?:{pattern})(?![\w'])", flags)
+
+
+_VALLEY_RE = _words(_VALLEY)
+_TASHKENT_REGION_RE = _words(_TASHKENT_REGION)
+_CAPITAL_RE = re.compile(r"(?:ташкент|тошкент|toshkent|tashkent)\w*", re.I)
+_NOT_PLACES_RE = _words(_NOT_PLACES)
+_SYRDARYA_RE = _words(_SYRDARYA)
+_WATER_RE = re.compile(_WATER, re.I)
+_PLACE_RES = {code: _words(pattern) for code, pattern in _PLACES.items()}
+_CAPITALISED_RES = {code: _words(pattern, 0) for code, pattern in _CAPITALISED.items()}
+_ENTERPRISE_RES = {code: _words(pattern) for code, pattern in _ENTERPRISES.items()}
+
+
+def _unquote(match: re.Match[str]) -> str:
+    """Drop a quoted name; keep a quoted statement and the one quoted place."""
+    inner = match.group(0)[1:-1]
+    if len(inner.split()) > _QUOTED_SPEECH_WORDS or _NEW_TASHKENT.fullmatch(inner):
+        return f" {inner} "
+    return " · "
+
+
+def _places(text: str) -> tuple[set[str], int]:
+    """The regions ``text`` names, and how many regions it speaks of in all."""
+    text = _QUOTED.sub(_unquote, text)
+    text = _FORM_LAST.sub(" · ", _FORM_FIRST.sub(" · ", text))
+    if sum(c.islower() for c in text) > sum(c.isupper() for c in text):
+        text = _CAPITALS.sub(" · ", text)
+    text = _NOT_PLACES_RE.sub(" · ", text)
+    text, valleys = _VALLEY_RE.subn(" · ", text)
+    found: set[str] = set()
+    if _TASHKENT_REGION_RE.search(text):
+        found.add("tr")
+        # Only the capital's name goes: «Ташкентской и Самаркандской областях» names two.
+        text = _TASHKENT_REGION_RE.sub(lambda m: _CAPITAL_RE.sub(" ", m.group(0)), text)
+    found |= {code for code, rx in _PLACE_RES.items() if rx.search(text)}
+    found |= {code for code, rx in _CAPITALISED_RES.items() if rx.search(text)}
+    if _SYRDARYA_RE.search(text) and not _WATER_RE.search(text):
+        found.add("si")
+    return found, len(found) + (_VALLEY_REGIONS if valleys else 0)
+
+
+def regions_for(item: dict[str, Any]) -> list[str]:
+    """The regions a news item is about, in :data:`REGIONS` order; usually one or none."""
+    title = str(item.get("title") or "").translate(_SPELLING)
+    found, mentioned = _places(title)
+    enterprises = {code for code, rx in _ENTERPRISE_RES.items() if rx.search(title)}
+    found |= enterprises
+    if not mentioned and not enterprises:
+        summary = next((str(item[key]) for key in ("summary_ru", "summary_en", "summary_uz") if item.get(key)), "")
+        first = _SENTENCE_END.split(summary.translate(_SPELLING).strip(), maxsplit=1)[0]
+        if not _RANKING.search(first):
+            found, mentioned = _places(first)
+    if max(mentioned, len(found)) > _MAX_REGIONS:
+        return []
+    return [code for code in REGIONS if code in found]

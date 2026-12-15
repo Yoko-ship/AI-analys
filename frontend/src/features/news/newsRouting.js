@@ -1,3 +1,4 @@
+import { DEFAULT_PERIOD, NEWS_PERIODS, REGION_CODES } from "./newsRegions.js";
 // News feeds and the events calendar share one navigation row.
 export const NEWS_TABS = [
   { key: "general", section: "general" },
@@ -17,4 +18,17 @@ export function newsTabFromLocation() {
   const raw = new URLSearchParams(window.location.search).get("tab");
   const wanted = LEGACY_TABS[raw] || raw;
   return NEWS_TABS.some(t => t.key === wanted) ? wanted : "general";
+}
+// A region and a period narrow general news only.
+function generalParam(name) {
+  if (typeof window === "undefined" || newsTabFromLocation() !== "general") return null;
+  return new URLSearchParams(window.location.search).get(name);
+}
+export function newsRegionFromLocation() {
+  const wanted = generalParam("region");
+  return REGION_CODES.includes(wanted) ? wanted : null;
+}
+export function newsDaysFromLocation() {
+  const wanted = Number(generalParam("days"));
+  return NEWS_PERIODS.includes(wanted) ? wanted : DEFAULT_PERIOD;
 }

@@ -11,6 +11,8 @@ for distinct filings, and two outlets covering two same-shaped events («Узб�
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta
+
 import news_store as ns
 
 
@@ -337,3 +339,40 @@ class TestAMergedStoryCarriesOneToneForAllItsCopies:
             news_id = conn.execute("SELECT id FROM news WHERE url = ?", (it["url"],)).fetchone()["id"]
             conn.close()
             assert ns.get_news_item(news_id)["tone"] == "positive"
+
+
+def test_comparing_only_nearby_stories_changes_no_result() -> None:
+    """A quarter of news is too many stories to compare every pair, so only those
+    inside the time window meet. The survivors and their order stay the same."""
+    import random
+
+    rng = random.Random(7)
+    words = [a + b for a in ("банк", "завод", "тариф", "экспорт", "кредит", "газ") for b in ("", "ный", "ами", "ировал")]
+    start = datetime(2026, 9, 15)
+    items = [_item(i, rng.choice(("spot", "kun", "openinfo_facts")), " ".join(rng.sample(words, 5)),
+                   " ".join(rng.sample(words, 9)) + f" {rng.randint(10, 30)}",
+                   None if i % 40 == 0 else (start + timedelta(minutes=rng.randint(0, 90 * 1440))).isoformat())
+             for i in range(700)]
+
+    disclosures = ns.disclosure_source_ids()
+    kept, expected = [], []
+    for it in items:
+        if it["source_id"] in disclosures:
+            expected.append(it["id"])
+            continue
+        key = ns._story_key(it)
+        if not any(ns._same_story(key, earlier, ns._DEDUP_SIMILARITY) for earlier in kept):
+            kept.append(key)
+            expected.append(it["id"])
+    assert _ids(_dedupe(items)) == expected
+    assert len(expected) < len(items)
+
+
+def test_stories_far_apart_in_time_are_never_compared(monkeypatch) -> None:
+    compared = []
+    real = ns._same_story
+    monkeypatch.setattr(ns, "_same_story", lambda a, b, t: compared.append(1) or real(a, b, t))
+    items = [_item(i, "spot", f"Заголовок номер{i} слово{i}", "", (datetime(2026, 9, 15) + timedelta(days=i)).isoformat())
+             for i in range(90)]
+    assert len(_dedupe(items)) == 90
+    assert len(compared) < 90 * 8

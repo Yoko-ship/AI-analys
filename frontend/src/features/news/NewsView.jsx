@@ -14,6 +14,8 @@ import { RowSkeleton } from "../../shared/PageSkeleton.jsx";
 import { NEWS_TABS, NEWS_INSTRUMENTS } from "./newsRouting.js";
 import { NewsCalendarView } from "./NewsCalendarView.jsx";
 import { useNewsFeed } from "./useNewsFeed.js";
+import { RegionMap } from "./RegionMap.jsx";
+import { storyCount } from "./newsRegions.js";
 export function NewsView({
   language,
   onOpenCompany,
@@ -28,6 +30,7 @@ export function NewsView({
     tab,
     instrument,
     publishers, selection, selectPublishers,
+    region, days: period, places, selectRegion, selectDays,
     corporateEventId,
     selectTab,
     selectInstrument
@@ -62,8 +65,8 @@ export function NewsView({
       query_type: 'other', search_area: 'news_feed', search_scope: 'complete', result_count: items.length, language }), 500);
     return () => clearTimeout(timer);
   }, [newsSearch, loading, error, tab, items.length, language]);
-  // A search is a list of matches; the front page belongs to the whole feed.
-  const front = React.useMemo(() => newsSearch.trim() ? null : pickFront(sourceItems), [sourceItems, newsSearch]);
+  // A search or a region is a list of matches; the front page belongs to the whole feed.
+  const front = React.useMemo(() => newsSearch.trim() || region ? null : pickFront(sourceItems), [sourceItems, newsSearch, region]);
   const feedItems = React.useMemo(() => front ? latest.filter(item => item !== front.lead && !front.cards.includes(item)) : latest, [latest, front]);
   const { count: drawn, more, sentinel } = useProgressiveCount(feedItems.length, { name: "news", initial: 12, step: 12 });
   const days = groupByDay(feedItems.slice(0, drawn), tashkentToday(), language);
@@ -84,7 +87,7 @@ export function NewsView({
         </div>
         {!loading && tab !== "calendar" && tab !== "corporate" && <div className="newsdesk-updated">
             {updated && <span>{dtx.updated} {updated}</span>}
-            <span>{items.length} {dtx.stories}</span>
+            <span>{storyCount(items.length, newsSearch.trim() ? undefined : region ? places?.counts[region] : places?.total, language)} {dtx.stories}</span>
           </div>}
       </header>}
 
@@ -131,6 +134,8 @@ export function NewsView({
             </label>
           )}</div>
         </div>}
+        {places && <RegionMap {...places} region={region} days={period} language={language} tx={tx.regions}
+          onRegion={selectRegion} onDays={selectDays} />}
       </>}
 
       {/* A second row, not three more tabs beside the first: this narrows
@@ -154,7 +159,10 @@ export function NewsView({
           </div>
           <RowSkeleton rows={4} />
         </div> : error ? <div className="led-empty">{tx.error}</div> : !items.length ? <div className="led-empty">
-          {selection?.length === 0 ? tx.publishers.empty : newsSearch.trim() ? language === "en" ? "No news matches your search." : language === "uz" ? "So‘rovingiz bo‘yicha yangiliklar yo‘q." : "По вашему запросу новостей нет." : tab === "general" ? tx.empty : tx.emptyTab || tx.empty}
+          {selection?.length === 0 ? tx.publishers.empty : newsSearch.trim() ? language === "en" ? "No news matches your search." : language === "uz" ? "So‘rovingiz bo‘yicha yangiliklar yo‘q." : "По вашему запросу новостей нет." : region ? <>
+            {tx.regions.empty}
+            <button type="button" className="region-reset" onClick={() => selectRegion(null)}>{tx.regions.all}</button>
+          </> : tab === "general" ? tx.empty : tx.emptyTab || tx.empty}
         </div> : <div className="newsdesk-board">
           {front && <section className="newsdesk-front" aria-label={dtx.main}>
             <NewsDeskLead item={front.lead} {...story} />

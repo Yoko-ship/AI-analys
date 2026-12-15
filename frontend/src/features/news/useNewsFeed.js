@@ -1,19 +1,23 @@
 import { dataFetch as fetch } from "../../session/dataFetch.js";
 import React from "react";
-import { newsInstrumentFromLocation, newsTabFromLocation } from "./newsRouting.js";
+import { newsDaysFromLocation, newsInstrumentFromLocation, newsRegionFromLocation, newsTabFromLocation } from "./newsRouting.js";
+import { DEFAULT_PERIOD, newsQuery } from "./newsRegions.js";
 import { localizedPath, locationLanguage } from "../../lib/languagePath.js";
 import { pageData } from "../../lib/pageData.js";
 const storageKey = "uz_news_publishers";
-function feedPath(selection) {
-  const params = new URLSearchParams({ limit: "60", days: "30", section: "general", include_publishers: "true" });
+function feedPath(selection, region, days) {
+  // A chosen region or period is read as a list, so it asks for all the server gives.
+  const params = new URLSearchParams({ limit: region || days !== DEFAULT_PERIOD ? "200" : "60", days: String(days),
+    section: "general", include_publishers: "true", include_regions: "true" });
+  if (region) params.set("region", region);
   if (selection !== null) {
     for (const name of selection.length ? selection : [""]) params.append("publisher", name);
   }
   return `/api/news/feed?${params}`;
 }
 // The stories from the last visit open the page; the request below updates them.
-function keptFeed(tab, selection) {
-  const kept = tab === "general" ? pageData.peek(feedPath(selection)) : null;
+function keptFeed(tab, selection, region, days) {
+  const kept = tab === "general" ? pageData.peek(feedPath(selection, region, days)) : null;
   return { loading: tab === "general" && !kept, error: false, items: kept?.items || [] };
 }
 function savedPublishers() {
@@ -34,61 +38,60 @@ export function useNewsFeed({}) {
   }
   const [reloadKey, setReloadKey] = React.useState(0);
   const [tab, setTab] = React.useState(newsTabFromLocation);
-  const [publishers, setPublishers] = React.useState(() => pageData.peek(feedPath(selection))?.publishers || []);
-  const [state, setState] = React.useState(() => keptFeed(tab, selection));
+  const [region, setRegion] = React.useState(newsRegionFromLocation);
+  const [days, setDays] = React.useState(newsDaysFromLocation);
+  const [publishers, setPublishers] = React.useState(() => pageData.peek(feedPath(selection, region, days))?.publishers || []);
+  // Stories per region stay on the map while another region's stories load.
+  const [places, setPlaces] = React.useState(() => pageData.peek(feedPath(selection, region, days))?.places || null);
+  const [state, setState] = React.useState(() => keptFeed(tab, selection, region, days));
   const [corporateEventId, setCorporateEventId] = React.useState(() => new URLSearchParams(location.search).get("event"));
   const [instrument, setInstrument] = React.useState(newsInstrumentFromLocation);
   React.useEffect(() => {
     const onPop = () => {
       setTab(newsTabFromLocation());
       setInstrument(newsInstrumentFromLocation());
+      setRegion(newsRegionFromLocation());
+      setDays(newsDaysFromLocation());
       setCorporateEventId(new URLSearchParams(location.search).get("event"));
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
-  const pushQuery = React.useCallback((nextTab, nextInstrument) => {
-    const p = new URLSearchParams();
-    if (nextTab !== "general") p.set("tab", nextTab);
-    if (nextTab === "corporate" && nextInstrument !== "all") p.set("instrument", nextInstrument);
-    const q = p.toString();
+  // The address is written whole, then read back by `onPop` above.
+  const show = React.useCallback(change => {
+    const query = newsQuery({ tab, instrument, region, days, ...change });
     try {
-      window.history.replaceState({}, "", localizedPath(q ? `/news?${q}` : "/news", locationLanguage()));
+      window.history.replaceState({}, "", localizedPath(`/news${query}`, locationLanguage()));
       window.dispatchEvent(new PopStateEvent("popstate"));
     } catch {/* history is unavailable in some embedded views */}
-  }, []);
-  const selectTab = React.useCallback(key => {
-    setTab(key);
-    // The instrument filter applies only to issuer disclosures.
-    const nextInstrument = key === "corporate" ? instrument : "all";
-    setInstrument(nextInstrument);
-    pushQuery(key, nextInstrument);
-  }, [instrument, pushQuery]);
-  const selectInstrument = React.useCallback(key => {
-    setInstrument(key);
-    pushQuery("corporate", key);
-  }, [pushQuery]);
+  }, [tab, instrument, region, days]);
+  const selectTab = React.useCallback(key => show({ tab: key }), [show]);
+  const selectInstrument = React.useCallback(key => show({ tab: "corporate", instrument: key }), [show]);
+  const selectRegion = React.useCallback(code => show({ region: code }), [show]);
+  const selectDays = React.useCallback(value => show({ days: value }), [show]);
   React.useEffect(() => {
     const controller = new AbortController();
-    const initial = keptFeed(tab, selection);
+    const initial = keptFeed(tab, selection, region, days);
     setState(initial);
     // Corporate news and the calendar fetch their own endpoints.
     if (tab !== "general") return undefined;
-    const path = feedPath(selection);
+    const path = feedPath(selection, region, days);
     const keep = pageData.keeper(path);
     // A failed refresh is not a reason to take away stories already on screen.
     const failed = () => setState(initial.loading ? { loading: false, error: true, items: [] } : initial);
     fetch(path, { signal: controller.signal }).then(r => r.json()).then(d => {
       if (controller.signal.aborted) return;
       if (!d?.ok) { failed(); return; }
-      keep({ items: d.items || [], publishers: d.publishers || [] });
+      const counted = d.regions ? { counts: d.regions, total: d.total } : null;
+      keep({ items: d.items || [], publishers: d.publishers || [], places: counted });
       setPublishers(d.publishers || []);
+      setPlaces(counted);
       setState({ loading: false, error: false, items: d.items || [] });
     }).catch(() => {
       if (!controller.signal.aborted) failed();
     });
     return () => controller.abort();
-  }, [reloadKey, tab, selection]);
+  }, [reloadKey, tab, selection, region, days]);
   return {
     state,
     tab,
@@ -96,6 +99,7 @@ export function useNewsFeed({}) {
     selection,
     selectPublishers,
     instrument,
+    region, days, places, selectRegion, selectDays,
     corporateEventId,
     selectTab,
     selectInstrument,

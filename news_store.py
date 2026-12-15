@@ -19,6 +19,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import news_lang
+import news_regions
 import reports_catalog as rc
 import catalogue.storage as catalogue_storage
 import catalogue.storage as catalogue_storage
@@ -966,7 +967,11 @@ def _dedupe_stories(items: list[dict[str, Any]], threshold: float) -> list[dict[
     if threshold <= 0 or len(items) < 2:
         return items
     disclosures = disclosure_source_ids()
-    kept: list[tuple[tuple[Any, ...], int]] = []
+    # Filed by date in spans of the window, so a story meets only those it could match:
+    # its own span, the two beside it and the undated ones. Comparing every pair of a
+    # quarter's news took over a second.
+    span = max(_DEDUP_WINDOW_H, 1.0) * 3600.0
+    kept: dict[int | None, list[tuple[tuple[Any, ...], int]]] = {}
     out: list[dict[str, Any]] = []
     copies: dict[int, list[dict[str, Any]]] = {}
     for it in items:
@@ -974,9 +979,13 @@ def _dedupe_stories(items: list[dict[str, Any]], threshold: float) -> list[dict[
             out.append(it)
             continue
         key = _story_key(it)
-        match = next((pos for prev, pos in kept if _same_story(key, prev, threshold)), None)
-        if match is None:
-            kept.append((key, len(out)))
+        bucket = int((key[4] - datetime(1970, 1, 1)).total_seconds() // span) if key[4] else None
+        near = kept.values() if bucket is None else (
+            kept.get(b, ()) for b in (None, bucket - 1, bucket, bucket + 1))
+        match = min((next((pos for prev, pos in group if _same_story(key, prev, threshold)), len(out))
+                     for group in near), default=len(out))
+        if match == len(out):
+            kept.setdefault(bucket, []).append((key, len(out)))
             out.append(it)
         else:
             copies.setdefault(match, []).append(it)
@@ -1284,7 +1293,7 @@ def get_news_feed(
     instrument: str | None = None, ticker_types: dict[str, str] | None = None,
     notes: dict[str, Any] | None = None, category: str | None = None,
     section: str | None = None, publishers: list[str] | None = None,
-    include_publishers: bool = False,
+    include_publishers: bool = False, region: str | None = None, include_regions: bool = False,
 ) -> list[dict[str, Any]]:
     """Public editorial feed: relevant, classified items, **ranked by likely impact**.
 
@@ -1295,7 +1304,18 @@ def get_news_feed(
 
     Ranking happens over a window wider than ``limit`` so a strong item just outside the
     newest N can still surface; each returned item carries its ``rank`` for transparency.
+
+    ``region`` keeps the stories about one region (:mod:`news_regions`). ``include_regions``
+    adds ``regions`` to each item, ``notes["regions"]`` (stories per region, zeros included)
+    and ``notes["total"]``. Both count the whole period after the noise floor and the
+    merging, whatever ``limit`` and ``region`` are; the page without a region keeps
+    exactly the stories it has without the counts.
     """
+    by_region = include_regions or region is not None
+    if region is not None and region not in news_regions.REGIONS:
+        raise ValueError("unknown region")
+    if by_region and notes is not None:
+        notes.update(total=0, regions=dict.fromkeys(news_regions.REGIONS, 0))
     section = str(section or "").strip().lower() or None
     if section not in (None, "general", "corporate"):
         raise ValueError("section must be general or corporate")
@@ -1389,12 +1409,15 @@ def get_news_feed(
                 return []
             q.append(f"AND {byline} IN ({','.join('?' * len(chosen))})")
             params.extend(chosen)
-        q.append("ORDER BY COALESCE(n.published_at, n.collected_at) DESC LIMIT ?")
-        params.append(fetch)
+        q.append("ORDER BY COALESCE(n.published_at, n.collected_at) DESC")
+        if not by_region:
+            q.append("LIMIT ?")
+            params.append(fetch)
         rows = conn.execute(" ".join([*select, *q]), params).fetchall()
     finally:
         conn.close()
     items = [_row_to_item(r) for r in rows]
+    newest = {it["id"] for it in items[:fetch]} if by_region and region is None else None
     if category:
         items = [it for it in items if it["category"] == category]
     # Before ranking, not after: the rank window exists so a strong item just
@@ -1407,16 +1430,36 @@ def get_news_feed(
         if notes is not None:
             notes["untyped_tickers"] = untyped_named_tickers(items, ticker_types)
         items = filter_by_instrument(items, instrument, ticker_types)
+    limit = max(1, min(limit, 200))
+    floor = _MIN_RELEVANCE if min_relevance is None else min_relevance
+    if by_region:
+        for it in items:
+            it["regions"] = news_regions.regions_for(it)
+        stories = _ranked_stories(items, floor)
+        if notes is not None:
+            notes["total"] = len(stories)
+            for it in stories:
+                for code in it["regions"]:
+                    notes["regions"][code] += 1
+        if region is not None:
+            found = [it for it in stories if region in it["regions"]]
+            if order != "rank":
+                return sorted(found, key=lambda it: str(it.get("published_at") or ""), reverse=True)[:limit]
+            return _balance_origins(found, limit)
+        items = [it for it in items if it["id"] in newest]
     if order != "rank":
-        return items[:max(1, min(limit, 200))]
+        return items[:limit]
+    return _balance_origins(_ranked_stories(items, floor), limit)
 
+
+def _ranked_stories(items: list[dict[str, Any]], min_relevance: float) -> list[dict[str, Any]]:
+    """Without the noise, best first, each story once."""
     now = datetime.now()
-    items = _drop_noise(items, _MIN_RELEVANCE if min_relevance is None else min_relevance)
+    items = _drop_noise(items, min_relevance)
     for it in items:
         it["rank"] = rank_score(it, now)
     items.sort(key=lambda it: (-it["rank"], str(it.get("published_at") or "")))
-    items = _dedupe_stories(items, _DEDUP_SIMILARITY)
-    return _balance_origins(items, max(1, min(limit, 200)))
+    return _dedupe_stories(items, _DEDUP_SIMILARITY)
 
 
 def get_news_item(news_id: int) -> dict[str, Any] | None:

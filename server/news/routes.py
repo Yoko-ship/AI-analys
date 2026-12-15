@@ -11,6 +11,7 @@ from pydantic import Field
 from typing import Annotated, Any
 import asyncio
 import formulas
+import news_regions
 import news_store
 import web_auth as identity
 import identity.users as identity_users
@@ -173,7 +174,8 @@ async def api_news_feed(limit: int = 60, days: int = 30, type: str | None = None
                         order: str = "rank", instrument: str | None = None,
                         category: str | None = None, section: str | None = None,
                         publisher: Annotated[list[str] | None, Query(max_length=500)] = None,
-                        include_publishers: bool = False) -> dict[str, Any]:
+                        include_publishers: bool = False, region: str | None = None,
+                        include_regions: bool = False) -> dict[str, Any]:
     """Editorial news feed (§3.11): classified, market-relevant items, ranked by impact.
 
     Distinct from /api/news (the market-events timeline). Each item carries a
@@ -199,6 +201,11 @@ async def api_news_feed(limit: int = 60, days: int = 30, type: str | None = None
     value for none. ``include_publishers`` lists available bylines in the section and
     date window independently of the selected publishers and page limit.
 
+    ``region`` (a code from news_regions.REGIONS) keeps the stories about that region.
+    ``include_regions`` adds ``regions`` to each item and, for the whole period and the
+    chosen publishers, ``regions`` (stories per region) and ``total`` to the answer. With
+    either of them ``days`` is limited to 1–90, because the whole period is read.
+
     ``category`` remains a legacy topic filter (news_store.NEWS_CATEGORIES).
 
     ``instrument`` (``stock`` / ``bond``) narrows the feed to the filings that name a
@@ -210,6 +217,10 @@ async def api_news_feed(limit: int = 60, days: int = 30, type: str | None = None
     section = str(section or "").strip().lower() or None
     if section not in (None, "general", "corporate"):
         raise HTTPException(status_code=422, detail="section must be general or corporate")
+    if region is not None and region not in news_regions.REGIONS:
+        raise HTTPException(status_code=422, detail="unknown region")
+    if (region is not None or include_regions) and not 1 <= days <= 90:
+        raise HTTPException(status_code=422, detail="days must be 1 to 90 with regions")
     loop = asyncio.get_running_loop()
     ticker_types = None
     notes: dict[str, Any] = {}
@@ -241,7 +252,8 @@ async def api_news_feed(limit: int = 60, days: int = 30, type: str | None = None
         None, partial(news_store.get_news_feed, limit=limit, days=days, news_type=type,
                       order="recent" if order == "recent" else "rank",
                       instrument=instrument, ticker_types=ticker_types, notes=notes,
-                      category=category, section=section, publishers=publisher, include_publishers=include_publishers))
+                      category=category, section=section, publishers=publisher, include_publishers=include_publishers,
+                      region=region, include_regions=include_regions))
     body: dict[str, Any] = {"ok": True, "count": len(items), "items": items,
                             "disclaimer": NEWS_DISCLAIMER}
     # Diagnostic, not rendered: the news page showed this and the customer had
@@ -250,6 +262,8 @@ async def api_news_feed(limit: int = 60, days: int = 30, type: str | None = None
     # all, and the items themselves are still reachable under «Все бумаги».
     if include_publishers:
         body["publishers"] = notes.get("publishers", [])
+    if include_regions:
+        body["regions"], body["total"] = notes["regions"], notes["total"]
     if notes.get("untyped_tickers"):
         body["untyped_tickers"] = notes["untyped_tickers"]
     return http._json_safe(body)

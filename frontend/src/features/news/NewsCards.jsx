@@ -3,6 +3,7 @@ import React from "react";
 import { newsHeadline, newsDek, _TONE_CLS, edSummary } from "./newsText.jsx";
 import { useBrowserHeadline } from "./newsTranslation.js";
 import { clockTime } from "./newsFront.js";
+import { REGION_NAMES } from "./newsRegions.js";
 import { CompanyLogo } from "../../shared/CompanyLogo.jsx";
 export function NewsCard({
   item,
@@ -111,6 +112,7 @@ function StoryKicker({ item, language, securitiesMap }) {
       {newsDeskTickers(item).slice(0, 2).map(ticker => <span key={ticker} className="newsdesk-row-tickers">
           <CompanyLogo logo={securitiesMap?.[ticker]?.logo_url} name="" ticker={ticker} />{ticker}
         </span>)}
+      {(item.regions || []).map(code => <span key={code} className="newsdesk-row-region">{(REGION_NAMES[language] || REGION_NAMES.ru)[code]}</span>)}
       {toned && <span className={`newsdesk-row-tone ${_TONE_CLS[item.tone]}`}><span aria-hidden="true">{item.tone === "positive" ? "↑" : "↓"}</span>{etx.tone[item.tone]}</span>}
     </span>;
 }

@@ -120,6 +120,24 @@ chronological.
 Set `NEWS_MIN_RELEVANCE=0`, `NEWS_DEDUP_SIMILARITY=0` or `NEWS_RANK_HALF_LIFE_H=0` to switch
 any stage off without a code change.
 
+## News by region
+
+The general tab has a map of the 14 regions with a story count each, and a 7, 30 or 90 day
+period. `news_regions.py` finds the region by place name when a story is read: no model call,
+no stored column, and stories collected earlier are covered. The headline decides; only when it
+names no place is the first sentence of our summary read. Company names, the Tashkent stock
+exchange and stories naming more than three regions give no region. `tests/fixtures/news-regions.json`
+holds real stories with the expected answer; add a wrongly filed story there before changing a rule.
+«Ташкент» meaning the government still counts as the city.
+
+`GET /api/news/feed?include_regions=true` adds `regions` to each item, and `regions` (stories per
+region) and `total` to the answer. They cover the whole period for the chosen publishers, after
+the noise floor and the merging, whatever `limit` and `region` are. `region=sa` keeps one region's
+stories. With either parameter `days` must be 1–90. Without them the answer is unchanged.
+
+The outlines in `regionMapPaths.js` come from geoBoundaries (CC BY 4.0), so the credit under the
+map must stay visible.
+
 ## Adding a source
 
 Register it in `news_sources.json`; the keys are described in its `_legend`. Three rules:

@@ -1,0 +1,69 @@
+/* News by region: one control drawn twice, as a map and as a list. */
+.region-map { margin: 0 0 32px; padding: 20px 24px 14px; border: 1px solid var(--border); border-radius: 18px; background: var(--panel); }
+.region-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 24px; }
+.region-head h2 { margin: 0; color: var(--text); font-family: var(--workspace-title); font-size: 20px; font-weight: 750; letter-spacing: -.02em; }
+.region-head p { margin: 4px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.region-map button { font: inherit; color: var(--text-secondary); cursor: pointer; }
+.region-map button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.region-periods { display: flex; gap: 4px; padding: 3px; border: 1px solid var(--border); border-radius: 10px; }
+.region-periods button { min-height: 36px; padding: 6px 14px; border: 0; border-radius: 7px; background: none; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.region-periods button:hover { color: var(--text); }
+.region-periods button[aria-pressed="true"] { color: var(--accent); background: var(--accent-light); }
+
+.region-body { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: center; gap: 32px; margin-top: 12px; }
+.region-canvas { position: relative; min-width: 0; }
+.region-drawing { display: block; width: 100%; max-height: 420px; }
+.region-shape { fill: color-mix(in srgb, var(--accent) var(--share), var(--panel)); stroke: var(--panel); stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; cursor: pointer; transition: opacity .15s ease; }
+.region-hatch-back { fill: var(--surface-2); }
+.region-hatch-line { fill: color-mix(in srgb, var(--text) 9%, transparent); }
+.has-choice .region-shape:not(.is-chosen, .is-pointed) { opacity: .4; }
+.region-shape:is(.is-chosen, .is-pointed) { stroke: var(--text); stroke-width: 2; }
+.region-lead { fill: none; stroke: var(--text-secondary); stroke-width: 1.2; vector-effect: non-scaling-stroke; pointer-events: none; }
+.region-mark { cursor: pointer; }
+.region-hit { fill: transparent; }
+.region-dot { fill: var(--panel); stroke: var(--border-hover); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+.region-mark text { fill: var(--text); font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; text-anchor: middle; dominant-baseline: central; }
+.region-mark.is-empty text { fill: var(--muted); font-weight: 500; }
+.region-mark.is-chosen .region-dot { fill: var(--accent); stroke: var(--panel); }
+.region-mark.is-chosen text { fill: #fff; }
+/* Uzbekistan leaves the upper right corner of its map free. */
+.region-caption { position: absolute; top: 4px; right: 0; display: grid; gap: 2px; max-width: 38%; margin: 0; text-align: right; pointer-events: none; }
+.region-caption strong { color: var(--text); font-size: 16px; font-weight: 700; line-height: 1.25; }
+.region-caption span { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+.region-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 16px; min-width: 0; }
+.region-list button { display: grid; grid-template-columns: minmax(0, 1fr) 48px 28px; align-items: center; gap: 10px; min-height: 40px; padding: 6px 10px; border: 1px solid transparent; border-radius: 8px; background: none; font-size: 13px; line-height: 1.25; text-align: left; }
+.region-list button:is(:hover, .is-pointed) { color: var(--text); background: var(--surface-2); }
+.region-list button[aria-pressed="true"] { border-color: var(--accent); color: var(--text); background: var(--accent-light); }
+.region-list b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.region-list button > i { height: 4px; overflow: hidden; border-radius: 2px; background: var(--surface-2); }
+.region-list i i { display: block; height: 100%; border-radius: 2px; background: var(--accent); }
+.region-list .region-all { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) auto; margin-bottom: 6px; border-color: var(--border); }
+.region-credit { margin: 10px 0 0; color: var(--muted); font-size: 11px; }
+
+.newsdesk-row-region { color: var(--text-secondary); }
+.newsdesk .led-empty .region-reset { display: block; min-height: 44px; margin: 12px auto 0; padding: 8px 18px; border: 1px solid var(--border-hover); border-radius: 10px; background: var(--panel); color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
+
+@media (max-width: 1280px) {
+  .region-body { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+  .region-list { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .region-list button { min-height: 30px; padding-block: 3px; }
+}
+@media (max-width: 980px) {
+  .region-map { padding: 16px 16px 12px; }
+  .region-body { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .region-list { display: flex; gap: 8px; margin: 0 -16px; padding: 2px 16px 8px; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--border-hover) transparent; }
+  .region-list button, .region-list .region-all { display: flex; flex: none; gap: 8px; min-height: 44px; margin: 0; padding: 8px 14px; border-color: var(--border); border-radius: 22px; white-space: nowrap; }
+  .region-list button > i { display: none; }
+}
+/* Counts drawn at this scale could not be read; the list right below has them. */
+@media (max-width: 620px) {
+  .region-periods { width: 100%; }
+  .region-periods button { flex: 1; min-height: 40px; padding-inline: 6px; }
+  .region-mark, .region-lead { display: none; }
+  .region-caption strong { font-size: 13px; }
+  .region-caption span { font-size: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .region-shape { transition: none; }
+}

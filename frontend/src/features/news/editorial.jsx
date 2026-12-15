@@ -18,6 +18,11 @@ function newsArticlePath(item, language) {
 // ─────────────────────────────────────────────────────────────────────────────
 const NEWS_TX = {
   ru: {
+    regions: {
+      title: "Новости по регионам", hint: "Выберите регион на карте или в списке, чтобы читать новости только о нём.",
+      all: "Вся страна", period: "Период", periods: { 7: "Неделя", 30: "Месяц", 90: "Квартал" }, stories: "материалов",
+      empty: "За этот период новостей о регионе нет.", credit: "Границы: geoBoundaries, CC BY 4.0",
+    },
     publishers: { title: "Источники", all: "Все", selectAll: "Выбрать все", deselectAll: "Снять все", empty: "Выберите хотя бы один источник." },
     eyebrow: "Рынок · Аналитическая лента", title: "Новости",
     subtitle: "Главные новости экономики, рынка и эмитентов Узбекистана — собраны из узбекских источников и отсортированы ИИ по возможному влиянию на котировки.",
@@ -45,6 +50,11 @@ const NEWS_TX = {
     forms: { NAS: "НСБУ", NSBU: "НСБУ", IFRS: "МСФО", MSFO: "МСФО", Audit: "Аудиторское заключение", Audition: "Аудиторское заключение" },
   },
   en: {
+    regions: {
+      title: "News by region", hint: "Choose a region on the map or in the list to read only its news.",
+      all: "Whole country", period: "Period", periods: { 7: "Week", 30: "Month", 90: "Quarter" }, stories: "stories",
+      empty: "No news about this region in this period.", credit: "Boundaries: geoBoundaries, CC BY 4.0",
+    },
     publishers: { title: "Sources", all: "All", selectAll: "Select all", deselectAll: "Deselect all", empty: "Select at least one source." },
     eyebrow: "Market · Analytical feed", title: "News",
     subtitle: "The economy, market and issuer news that matters in Uzbekistan — gathered from Uzbek sources and AI-sorted by likely price impact.",
@@ -72,6 +82,11 @@ const NEWS_TX = {
     forms: { NAS: "NAS", NSBU: "NAS", IFRS: "IFRS", MSFO: "IFRS", Audit: "Auditor's report", Audition: "Auditor's report" },
   },
   uz: {
+    regions: {
+      title: "Hududlar bo‘yicha yangiliklar", hint: "Faqat bitta hudud yangiliklarini o‘qish uchun uni xaritada yoki ro‘yxatda tanlang.",
+      all: "Butun mamlakat", period: "Davr", periods: { 7: "Hafta", 30: "Oy", 90: "Chorak" }, stories: "material",
+      empty: "Bu davrda hudud haqida yangilik yo‘q.", credit: "Chegaralar: geoBoundaries, CC BY 4.0",
+    },
     publishers: { title: "Manbalar", all: "Barchasi", selectAll: "Barchasini tanlash", deselectAll: "Tanlovni bekor qilish", empty: "Kamida bitta manbani tanlang." },
     eyebrow: "Bozor · Tahliliy lenta", title: "Yangiliklar",
     subtitle: "O'zbekiston iqtisodiyoti, bozori va emitentlari bo'yicha muhim yangiliklar — o'zbek manbalaridan yig'iladi va sun'iy intellekt tomonidan ta'sir bo'yicha saralanadi.",
