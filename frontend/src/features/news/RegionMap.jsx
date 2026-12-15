@@ -1,7 +1,7 @@
 import React from "react";
 import "./regionMap.css";
 import { MAP_HEIGHT, MAP_WIDTH, REGION_SHAPES } from "./regionMapPaths.js";
-import { NEWS_PERIODS, REGION_CODES, REGION_NAMES } from "./newsRegions.js";
+import { NEWS_PERIODS, REGION_CODES, REGION_NAMES, storyCount } from "./newsRegions.js";
 
 // The capital is a speck inside its region: its count stands in the empty
 // corner above, joined to the city by a line.
@@ -62,7 +62,7 @@ export function RegionMap({ counts, total, region, days, language, tx, onRegion,
                 </g>;
             })}
           </svg>
-          {named && <p className="region-caption" aria-hidden="true"><strong>{names[named]}</strong><span>{counts[named] || 0} {tx.stories}</span></p>}
+          {named && <p className="region-caption" aria-hidden="true"><strong>{names[named]}</strong><span>{storyCount(counts[named] || 0, undefined, language)}</span></p>}
         </div>
         <div className="region-list" role="group" aria-label={tx.title} ref={list}>
           <button type="button" className="region-all" aria-pressed={!region} data-track-control="news_region" data-track-value="all"

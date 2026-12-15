@@ -1,3 +1,4 @@
+import { plural } from "../../lib/plural.js";
 // The region and the period a reader picked on the general news tab.
 // The same codes as news_regions.py on the server.
 export const REGION_CODES = ["an", "bu", "fe", "ji", "kk", "na", "nm", "qa", "sa", "si", "su", "tc", "tr", "xo"];
@@ -36,8 +37,12 @@ export function newsQuery({ tab, instrument, region, days }) {
   return query ? `?${query}` : "";
 }
 
-/** «60 из 412» when the page lists only part of the period's stories. */
+/** «4 материала», or «60 из 412 материалов» when the page lists only part of the period's stories. */
 export function storyCount(listed, total, language) {
-  if (!(total > listed)) return String(listed);
-  return language === "en" ? `${listed} of ${total}` : language === "uz" ? `${total} tadan ${listed}` : `${listed} из ${total}`;
+  const part = total > listed;
+  if (language === "en") return `${part ? `${listed} of ${total}` : listed} ${(part ? total : listed) === 1 ? "story" : "stories"}`;
+  if (language === "uz") return `${part ? `${total} tadan ${listed}` : listed} material`;
+  // After «из» the noun is in the genitive: «из 301 материала», «из 304 материалов».
+  return part ? `${listed} из ${total} ${plural(total, "материала", "материалов", "материалов")}`
+    : `${listed} ${plural(listed, "материал", "материала", "материалов")}`;
 }

@@ -61,10 +61,14 @@ test('the address keeps every choice that applies to the open tab', () => {
   assert.equal(newsQuery({ tab: 'calendar', instrument: 'stock', region: 'sa', days: 7 }), '?tab=calendar');
 });
 
-test('the header says how many stories of the total are listed', () => {
-  assert.equal(storyCount(60, 412, 'ru'), '60 из 412');
-  assert.equal(storyCount(60, 412, 'en'), '60 of 412');
-  assert.equal(storyCount(60, 412, 'uz'), '412 tadan 60');
-  assert.equal(storyCount(12, 12, 'ru'), '12');
-  assert.equal(storyCount(12, undefined, 'ru'), '12');
+test('the number of stories is said in full and agrees with its noun', () => {
+  for (const [listed, total, language, said] of [
+    [0, undefined, 'ru', '0 материалов'], [1, undefined, 'ru', '1 материал'], [4, 4, 'ru', '4 материала'],
+    [5, 5, 'ru', '5 материалов'], [11, 11, 'ru', '11 материалов'], [21, 21, 'ru', '21 материал'], [112, 112, 'ru', '112 материалов'],
+    // After «из» the noun follows the total, in the genitive.
+    [60, 284, 'ru', '60 из 284 материалов'], [200, 301, 'ru', '200 из 301 материала'], [200, 311, 'ru', '200 из 311 материалов'],
+    [1, 1, 'en', '1 story'], [4, undefined, 'en', '4 stories'], [60, 412, 'en', '60 of 412 stories'],
+    [4, 4, 'uz', '4 material'], [60, 412, 'uz', '412 tadan 60 material'],
+    [3, 3, undefined, '3 материала'],
+  ]) assert.equal(storyCount(listed, total, language), said);
 });

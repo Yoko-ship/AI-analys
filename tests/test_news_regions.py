@@ -1,6 +1,6 @@
 """Which region of Uzbekistan a story is about, and how many stories each one has.
 
-The fixture holds real stories from the served feed (19 Nov – 5 Dec 2026) with the
+The fixture holds real stories from the served feed (Sep – Dec 2026) with the
 region a reader would file them under. The hard ones are kept on purpose: a company
 called «SURXONDARYO VAQT», a national egg count that names the leading regions, a
 power line that ends in the Fergana Valley.
@@ -97,6 +97,70 @@ class TestTheRegionOfAStory:
     ])
     def test_no_single_region(self, title) -> None:
         assert _of(title) == []
+
+    @pytest.mark.parametrize(("title", "expected"), [
+        ("Вдоль реки Чирчик высадят деревья", []),
+        ("На берегу реки Ангрен построят дамбу", []),
+        ("Chirchiq daryosi qirg‘og‘i obod qilinadi", []),
+        ("Chirchiq River cleanup begins", []),
+        ("Уровень рек Чирчик и Сырдарья снизился", []),
+        ("Вода в реке Кашкадарья поднялась", []),
+        ("В городе Чирчик открыли завод", ["tr"]),
+        ("Чирчикский завод нарастил выпуск", ["tr"]),
+        ("В Ташкенте очистят реку Чирчик", ["tc"]),
+    ])
+    def test_a_river_is_not_the_town_on_it(self, title, expected) -> None:
+        assert _of(title) == expected
+
+    @pytest.mark.parametrize(("title", "expected"), [
+        ("Кредиты за пределами Ташкента выросли", []),
+        ("Цены выросли везде, кроме Ташкента", []),
+        ("Тариф повысят по всей стране, за исключением города Ташкента", []),
+        ("Toshkentdan tashqari hududlarda savdo o‘sdi", []),
+        ("Prices rose everywhere except Tashkent", []),
+        ("За исключением Ташкента и Самарканда банки сократили филиалы", []),
+        ("Завод за пределами Ташкента откроют в Бухаре", ["bu"]),
+        # «Помимо» adds a place instead of leaving it out.
+        ("Помимо Ташкента, рейсы откроют из Самарканда", ["sa", "tc"]),
+        ("A plant will open outside Tashkent", ["tr"]),
+    ])
+    def test_a_place_left_out_is_not_the_region(self, title, expected) -> None:
+        assert _of(title) == expected
+
+    def test_a_company_in_a_list_is_not_the_region(self) -> None:
+        for name in ("Navoi Azot", "Навои Азот", "Navoiyazot", "«Навоиазот»", "Fergana Azot"):
+            assert _of("Что приватизируют", f"Государство продаст доли UzAuto Motors, {name} и Uzbekistan Airways.") == [], name
+        assert _of("Navoi Azot нарастил экспорт") == ["na"]
+        assert _of("Navoiyuran hosilni oshiradi") == ["na"]
+        # The adjective is the place itself.
+        assert _of("Фабрика переработала руду", "Фабрика Алмалыкского ГМК переработала 10 млн тонн.") == ["tr"]
+
+    @pytest.mark.parametrize(("summary", "expected"), [
+        ("Цены в Узбекистане выросли на 5%, а в Бухаре — на 7%.", []),
+        ("O‘zbekistonda narxlar 5 foizga, Buxoroda 7 foizga oshdi.", []),
+        ("Prices in Uzbekistan rose 5%, in Bukhara 7%.", []),
+        # One figure, or two of different kinds, compares nothing.
+        ("В Узбекистане откроют 5 заводов, один из них в Бухаре за $30 млн.", ["bu"]),
+        ("В Бухаре выпуск вырос на 7%, сообщили в министерстве.", ["bu"]),
+        ("Узбекистан и Wildberries построят комплекс на 67,3 га в Ташкентской области, создав 7 500 мест.", ["tr"]),
+        ("В Бухаре цены выросли на 7%, в Самарканде — на 5%.", ["sa", "bu"]),
+    ])
+    def test_a_national_figure_set_beside_a_region_is_national(self, summary, expected) -> None:
+        assert _of("Новые данные", summary) == expected
+
+    def test_a_headline_comparison_still_names_the_region(self) -> None:
+        assert _of("Цены в Узбекистане выросли на 5%, в Бухаре — на 7%") == ["bu"]
+
+    @pytest.mark.parametrize(("title", "expected"), [
+        ("Tashkent’s metro gets new trains", ["tc"]),
+        ("Governors explore Fergana's potential", ["fe"]),
+        ("Remont aeroporta Urgench'a zavershat", ["xo"]),
+        ("V Tashkente proydet kongress", ["tc"]),
+        ("V Tashkentskoy oblasti otkryli zavod", ["tr"]),
+        ("V Samarkande otkryli zavod", ["sa"]),
+    ])
+    def test_possessive_and_transliterated_endings(self, title, expected) -> None:
+        assert _of(title) == expected
 
     def test_the_headline_decides_and_only_then_the_first_sentence(self) -> None:
         assert _of("В Бухаре открыли завод", "Завод построил холдинг из Самарканда.") == ["bu"]

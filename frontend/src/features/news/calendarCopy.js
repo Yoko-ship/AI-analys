@@ -1,6 +1,7 @@
 // Every string of the news «Календарь» in the three interface languages.
 // Event types are the server's (calendar_events.py); their order here is the
 // order of the filter chips and the legend.
+import { plural } from "../../lib/plural.js";
 import { localizedPath } from "../../lib/languagePath.js";
 
 export const EVENT_TYPES = ["meeting", "dividend", "report", "fact", "notice", "listing"];
@@ -298,14 +299,6 @@ export const NEWSCAL_TX = {
     source: "Manba: openinfo.uz, «Toshkent» RFB",
   },
 };
-
-function plural(n, one, few, many) {
-  const m10 = n % 10;
-  const m100 = n % 100;
-  if (m10 === 1 && m100 !== 11) return one;
-  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
-  return many;
-}
 
 export const NEWS_CALENDAR_POLL_MS = 5 * 60 * 1000;
 

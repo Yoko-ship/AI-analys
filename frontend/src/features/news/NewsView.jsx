@@ -87,7 +87,7 @@ export function NewsView({
         </div>
         {!loading && tab !== "calendar" && tab !== "corporate" && <div className="newsdesk-updated">
             {updated && <span>{dtx.updated} {updated}</span>}
-            <span>{storyCount(items.length, newsSearch.trim() ? undefined : region ? places?.counts[region] : places?.total, language)} {dtx.stories}</span>
+            <span>{storyCount(items.length, newsSearch.trim() ? undefined : region ? places?.counts[region] : places?.total, language)}</span>
           </div>}
       </header>}
 

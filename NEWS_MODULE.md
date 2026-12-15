@@ -126,7 +126,8 @@ The general tab has a map of the 14 regions with a story count each, and a 7, 30
 period. `news_regions.py` finds the region by place name when a story is read: no model call,
 no stored column, and stories collected earlier are covered. The headline decides; only when it
 names no place is the first sentence of our summary read. Company names, the Tashkent stock
-exchange and stories naming more than three regions give no region. `tests/fixtures/news-regions.json`
+exchange, rivers, a place named to leave it out («за пределами Ташкента»), a national figure set
+beside a region's and stories naming more than three regions give no region. `tests/fixtures/news-regions.json`
 holds real stories with the expected answer; add a wrongly filed story there before changing a rule.
 «Ташкент» meaning the government still counts as the city.
 

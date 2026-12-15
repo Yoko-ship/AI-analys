@@ -20,7 +20,7 @@ const NEWS_TX = {
   ru: {
     regions: {
       title: "Новости по регионам", hint: "Выберите регион на карте или в списке, чтобы читать новости только о нём.",
-      all: "Вся страна", period: "Период", periods: { 7: "Неделя", 30: "Месяц", 90: "Квартал" }, stories: "материалов",
+      all: "Вся страна", period: "Период", periods: { 7: "Неделя", 30: "Месяц", 90: "Квартал" },
       empty: "За этот период новостей о регионе нет.", credit: "Границы: geoBoundaries, CC BY 4.0",
     },
     publishers: { title: "Источники", all: "Все", selectAll: "Выбрать все", deselectAll: "Снять все", empty: "Выберите хотя бы один источник." },
@@ -34,7 +34,7 @@ const NEWS_TX = {
       corporate: "Официальные раскрытия эмитентов с openinfo.uz",
       calendar: "Собрания, дивиденды, отчётность и существенные факты эмитентов на одной шкале — только даты, которые раскрыли сами компании",
     },
-    desk: { updated: "Обновлено", stories: "материалов", main: "Главная тема", marketNow: "Рынок сейчас", days30: "30 дней",
+    desk: { updated: "Обновлено", main: "Главная тема", marketNow: "Рынок сейчас", days30: "30 дней",
       positive: "Позитивных", neutral: "Нейтральных", negative: "Негативных", latest: "Последние новости",
       important: "важное и свежее", time: "Время", category: "Категория", headline: "Заголовок", instrument: "Инструмент",
       signal: "Сигнал", focus: "В фокусе", events: "событий", calendar: "Календарь", calendarCopy: "Собрания, дивиденды, отчётность и факты эмитентов", openCalendar: "Открыть календарь" },
@@ -52,7 +52,7 @@ const NEWS_TX = {
   en: {
     regions: {
       title: "News by region", hint: "Choose a region on the map or in the list to read only its news.",
-      all: "Whole country", period: "Period", periods: { 7: "Week", 30: "Month", 90: "Quarter" }, stories: "stories",
+      all: "Whole country", period: "Period", periods: { 7: "Week", 30: "Month", 90: "Quarter" },
       empty: "No news about this region in this period.", credit: "Boundaries: geoBoundaries, CC BY 4.0",
     },
     publishers: { title: "Sources", all: "All", selectAll: "Select all", deselectAll: "Deselect all", empty: "Select at least one source." },
@@ -66,7 +66,7 @@ const NEWS_TX = {
       corporate: "Issuers' official disclosures from openinfo.uz",
       calendar: "Issuers' meetings, dividends, reports and material facts on one timeline — only dates the companies disclosed themselves",
     },
-    desk: { updated: "Updated", stories: "stories", main: "Lead story", marketNow: "Market now", days30: "30 days",
+    desk: { updated: "Updated", main: "Lead story", marketNow: "Market now", days30: "30 days",
       positive: "Positive", neutral: "Neutral", negative: "Negative", latest: "Latest news",
       important: "important and recent", time: "Time", category: "Category", headline: "Headline", instrument: "Instrument",
       signal: "Signal", focus: "In focus", events: "stories", calendar: "Calendar", calendarCopy: "Meetings, dividends, reports and issuer facts", openCalendar: "Open calendar" },
@@ -84,7 +84,7 @@ const NEWS_TX = {
   uz: {
     regions: {
       title: "Hududlar bo‘yicha yangiliklar", hint: "Faqat bitta hudud yangiliklarini o‘qish uchun uni xaritada yoki ro‘yxatda tanlang.",
-      all: "Butun mamlakat", period: "Davr", periods: { 7: "Hafta", 30: "Oy", 90: "Chorak" }, stories: "material",
+      all: "Butun mamlakat", period: "Davr", periods: { 7: "Hafta", 30: "Oy", 90: "Chorak" },
       empty: "Bu davrda hudud haqida yangilik yo‘q.", credit: "Chegaralar: geoBoundaries, CC BY 4.0",
     },
     publishers: { title: "Manbalar", all: "Barchasi", selectAll: "Barchasini tanlash", deselectAll: "Tanlovni bekor qilish", empty: "Kamida bitta manbani tanlang." },
@@ -98,7 +98,7 @@ const NEWS_TX = {
       corporate: "Emitentlarning openinfo.uz'dagi rasmiy oshkor qilishlari",
       calendar: "Emitentlarning yig'ilishlari, dividendlari, hisobotlari va muhim faktlari bitta shkalada — faqat kompaniyalarning o'zi oshkor qilgan sanalar",
     },
-    desk: { updated: "Yangilandi", stories: "material", main: "Asosiy mavzu", marketNow: "Bozor hozir", days30: "30 kun",
+    desk: { updated: "Yangilandi", main: "Asosiy mavzu", marketNow: "Bozor hozir", days30: "30 kun",
       positive: "Ijobiy", neutral: "Neytral", negative: "Salbiy", latest: "So'nggi yangiliklar",
       important: "muhim va yangi", time: "Vaqt", category: "Tur", headline: "Sarlavha", instrument: "Instrument",
       signal: "Signal", focus: "Diqqat markazida", events: "voqea", calendar: "Taqvim", calendarCopy: "Yig'ilishlar, dividendlar, hisobotlar va emitent faktlari", openCalendar: "Taqvimni ochish" },

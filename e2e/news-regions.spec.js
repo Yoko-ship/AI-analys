@@ -120,6 +120,15 @@ test('a region without stories says so and offers the whole country', async ({ p
   await expect(page.locator('.newsdesk-lead')).toHaveCount(1);
 });
 
+for (const [path, language, said] of [
+  ['/news?region=sa', undefined, '3 материала'], ['/news?region=ji', undefined, '1 материал'], ['/news?region=xo', undefined, '0 материалов'],
+  ['/uz/news?region=sa', undefined, '3 material'], ['/news?region=ji', 'en', '1 story'],
+]) test(`the count reads «${said}» in the header and on the map`, async ({ page }) => {
+  await openNews(page, path, { language });
+  await expect(page.locator('.region-caption span')).toHaveText(said);
+  await expect(page.locator('.newsdesk-updated span').last()).toHaveText(said);
+});
+
 test('the map stays while a region loads and when its request fails', async ({ page }) => {
   await openNews(page);
   let release;
