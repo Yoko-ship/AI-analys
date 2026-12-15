@@ -120,7 +120,7 @@ function OriginalTitle({ head }) {
 export function NewsDeskLead({ item, language, onOpen, securitiesMap }) {
   const { head, summary, picture, onPictureError } = useStory(item, language);
   return <a className={`newsdesk-lead${picture ? " has-art" : ""}`} {...storyLink(item, language, onOpen)}>
-      {picture && <img className="newsdesk-lead-picture" src={picture} alt="" decoding="async" fetchPriority="high" onError={onPictureError} />}
+      {picture && <span className="newsdesk-lead-picture"><img src={picture} alt="" decoding="async" fetchPriority="high" onError={onPictureError} /></span>}
       <span className="newsdesk-lead-copy">
         <StoryKicker item={item} language={language} securitiesMap={securitiesMap} />
         <strong>{head.text}</strong>

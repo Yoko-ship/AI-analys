@@ -120,6 +120,20 @@ chronological.
 Set `NEWS_MIN_RELEVANCE=0`, `NEWS_DEDUP_SIMILARITY=0` or `NEWS_RANK_HALF_LIFE_H=0` to switch
 any stage off without a code change.
 
+## Adding a source
+
+Register it in `news_sources.json`; the keys are described in its `_legend`. Three rules:
+
+- **A whole-site feed needs `item_filter`.** It runs before `max_items`, so the cap is spent on
+  our market. Without it the cap fills with other countries' news.
+- **Every item needs a date we can trust.** Undated items pass the recency filter. `_entry_date`
+  reads the formats publishers use; an archive sitemap with only `<lastmod>` needs `url_year`.
+- **Give it a logo** in `frontend/src/features/news/publisherLogos.js`, the file in
+  `frontend/public/news-logos/`. `tests/news-publishers.test.js` fails without an entry.
+
+A site that answers an automated reader with a bot challenge (OECD, 2026-12-15) stays disabled
+with a note: we do not work around it.
+
 ## Keeping a Russian-first feed Russian (no model, no translation service)
 
 The feed is Russian-first, but the sources are not. Three layers, cheapest first, and **none

@@ -12,17 +12,17 @@
 .newsdesk :is(.newsdesk-lead, .newsdesk-card, .newsdesk-row) strong { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; color: var(--text); font-family: var(--workspace-title); letter-spacing: -.015em; overflow-wrap: anywhere; }
 .newsdesk :is(.newsdesk-lead, .newsdesk-card) time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 
-.newsdesk-lead { position: relative; isolation: isolate; grid-row: 1 / -1; display: flex; align-items: flex-end; overflow: hidden; min-height: 460px; border: 1px solid var(--border); border-radius: 18px; background: var(--panel); }
-.newsdesk-lead-picture { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; object-fit: cover; transition: transform .6s cubic-bezier(.2, .7, .2, 1); }
-.newsdesk-lead-copy { display: grid; justify-items: start; gap: 14px; width: 100%; padding: 32px; }
-.newsdesk .newsdesk-lead strong { max-width: 24ch; font-size: clamp(26px, 2.5vw, 42px); font-weight: 750; line-height: 1.14; letter-spacing: -.03em; text-wrap: balance; -webkit-line-clamp: 5; }
-.newsdesk-lead small { display: -webkit-box; overflow: hidden; max-width: 62ch; color: var(--text-secondary); font-size: 15px; line-height: 1.55; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
-/* Type over a photograph is white in both themes; the shade below it keeps the
-   headline readable over a bright sky. */
-.newsdesk-lead.has-art { border-color: transparent; background: #10131c; }
-.newsdesk-lead.has-art::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(to top, rgb(9 11 18 / .94) 0%, rgb(9 11 18 / .78) 38%, rgb(9 11 18 / .12) 78%, transparent); }
-.newsdesk .newsdesk-lead.has-art :is(strong, .newsdesk-row-source, .newsdesk-row-tickers, .newsdesk-type) { color: #fff; }
-.newsdesk .newsdesk-lead.has-art :is(small, time, .newsdesk-original) { color: rgb(255 255 255 / .8); }
+/* The picture stands above the headline, never behind it: agencies often publish
+   posters with their own lettering, which type laid over them would cross. */
+.newsdesk-lead { grid-row: 1 / -1; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border); border-radius: 18px; background: var(--panel); transition: border-color .18s ease; }
+.newsdesk-lead:hover { border-color: var(--border-hover); }
+.newsdesk-lead-picture { flex: none; aspect-ratio: 16 / 9; overflow: hidden; background: var(--surface-2); }
+.newsdesk-lead-picture img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform .6s cubic-bezier(.2, .7, .2, 1); }
+.newsdesk-lead-copy { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 24px 28px 26px; }
+.newsdesk-lead:not(.has-art) .newsdesk-lead-copy { justify-content: flex-end; }
+.newsdesk .newsdesk-lead strong { max-width: 38ch; font-size: clamp(24px, 1.75vw, 36px); font-weight: 750; line-height: 1.18; letter-spacing: -.025em; text-wrap: balance; -webkit-line-clamp: 5; }
+.newsdesk-lead small { display: -webkit-box; overflow: hidden; max-width: 72ch; color: var(--text-secondary); font-size: 15px; line-height: 1.55; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.newsdesk-lead.has-art time { margin-top: auto; }
 
 .newsdesk-card { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border); border-radius: 14px; background: var(--panel); transition: border-color .18s ease; }
 .newsdesk-card:hover { border-color: var(--border-hover); }
@@ -49,8 +49,6 @@
 .newsdesk-row-tone { display: inline-flex; gap: 4px; }
 .newsdesk-row-tone.pos { color: var(--success); }
 .newsdesk-row-tone.neg { color: var(--danger); }
-.newsdesk .newsdesk-lead.has-art .newsdesk-row-tone.pos { color: #6fe0a6; }
-.newsdesk .newsdesk-lead.has-art .newsdesk-row-tone.neg { color: #ff9c9c; }
 
 .newsdesk-stream > h2 { margin: 0 0 8px; font-size: 24px; font-weight: 750; letter-spacing: -.025em; }
 .newsdesk-day { display: grid; grid-template-columns: 172px minmax(0, 1fr); gap: 24px; padding-top: 20px; border-top: 1px solid var(--border); }
@@ -77,12 +75,28 @@
 /* On a wide monitor one column would leave the picture far from its headline. */
 @media (min-width: 1800px) {
   .newsdesk-day > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 56px; }
+  .newsdesk-day .newsdesk-row:nth-last-child(2):nth-child(odd) { border-bottom: 0; }
+  /* A day's unpaired last story takes the whole row: the headline in the left
+     column, its summary and picture in the right one. */
+  .newsdesk-day .newsdesk-row:last-child:nth-child(odd) { grid-column: 1 / -1; grid-template-columns: 48px calc(50% - 60px) minmax(0, 1fr); grid-template-rows: 19px auto; row-gap: 7px; }
+  .newsdesk-day .newsdesk-row.has-art:last-child:nth-child(odd) { grid-template-columns: 48px calc(50% - 60px) minmax(0, 1fr) 196px; }
+  .newsdesk-row:last-child:nth-child(odd) .newsdesk-row-copy { display: contents; }
+  .newsdesk-row:last-child:nth-child(odd) :is(.newsdesk-row-kicker, strong) { grid-column: 2; margin-right: 36px; }
+  .newsdesk-row:last-child:nth-child(odd) strong { grid-row: 2; align-self: start; }
+  .newsdesk-row:last-child:nth-child(odd) :is(small, .newsdesk-original) { grid-area: 2 / 3; align-self: start; max-width: 820px; }
+  .newsdesk-row:last-child:nth-child(odd) small { -webkit-line-clamp: 4; }
+  .newsdesk-row:last-child:nth-child(odd) .newsdesk-row-picture { grid-area: 1 / 4 / span 2; align-self: start; }
 }
 @media (max-width: 1180px) {
   .newsdesk-front { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; }
-  .newsdesk :is(.newsdesk-lead, .newsdesk-loading-lead) { grid-column: 1 / -1; grid-row: auto; min-height: 400px; }
+  .newsdesk :is(.newsdesk-lead, .newsdesk-loading-lead) { grid-column: 1 / -1; grid-row: auto; }
+  .newsdesk-loading-lead { min-height: 320px; }
   .newsdesk-card { min-height: 244px; }
   .newsdesk-loading-card { min-height: 180px; }
+}
+@media (min-width: 621px) and (max-width: 1180px) {
+  .newsdesk-lead.has-art { flex-direction: row; align-items: stretch; }
+  .newsdesk-lead-picture { flex: 0 0 56%; align-self: flex-start; }
 }
 @media (max-width: 860px) {
   .newsdesk-day { grid-template-columns: minmax(0, 1fr); gap: 0; }
@@ -94,10 +108,9 @@
 @media (max-width: 620px) {
   .newsdesk-board { gap: 28px; }
   .newsdesk-front { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  .newsdesk :is(.newsdesk-lead, .newsdesk-loading-lead) { min-height: 380px; margin-bottom: 8px; }
-  .newsdesk-lead:not(.has-art) { min-height: 0; }
+  .newsdesk :is(.newsdesk-lead, .newsdesk-loading-lead) { margin-bottom: 8px; }
   .newsdesk-lead-copy { gap: 10px; padding: 20px; }
-  .newsdesk .newsdesk-lead strong { font-size: 25px; }
+  .newsdesk .newsdesk-lead strong { font-size: 23px; }
   .newsdesk-lead small { font-size: 14px; -webkit-line-clamp: 2; }
   /* On a phone the cards join the list instead of stacking as tall tiles. */
   .newsdesk-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-height: 0; padding: 16px 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: none; }

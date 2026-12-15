@@ -11,6 +11,8 @@ export function storyDay(item) {
  * The lead story and four cards beside it, or null when there is too little
  * recent news for a front page. `items` come from the server ranked by impact;
  * the front is limited to the latest days so an old story cannot stay on top.
+ * Stories with a picture go first: one without leaves a blank tile among them,
+ * while the list below is set to carry it. The cards keep the order of impact.
  */
 export function pickFront(items) {
   const newest = items.reduce((latest, item) => storyDay(item) > latest ? storyDay(item) : latest, "");
@@ -21,7 +23,9 @@ export function pickFront(items) {
   const recent = items.filter(item => storyDay(item) >= oldest);
   if (items.length <= FRONT_CARDS + 1 || recent.length < FRONT_CARDS + 1) return null;
   const lead = recent.find(item => item.image_url) || recent[0];
-  return { lead, cards: recent.filter(item => item !== lead).slice(0, FRONT_CARDS) };
+  const rest = recent.filter(item => item !== lead);
+  const chosen = new Set([...rest.filter(item => item.image_url), ...rest.filter(item => !item.image_url)].slice(0, FRONT_CARDS));
+  return { lead, cards: rest.filter(item => chosen.has(item)) };
 }
 
 const RELATIVE = { ru: ["Сегодня", "Вчера"], en: ["Today", "Yesterday"], uz: ["Bugun", "Kecha"] };

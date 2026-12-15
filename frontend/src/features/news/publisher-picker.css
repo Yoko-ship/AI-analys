@@ -52,10 +52,16 @@
   padding-top: 6px;
 }
 .publisher-options label { padding: 7px 0; overflow-wrap: anywhere; font-size: 14px; cursor: pointer; }
-.publisher-options input { accent-color: var(--accent); flex: none; }
+/* Site icons are drawn for a light tab bar, so they keep a light tile in both themes. */
+.publisher-logo { display: grid; place-items: center; flex: none; width: 24px; height: 24px; overflow: hidden; border-radius: 6px; background: #fff; box-shadow: 0 0 0 1px var(--border); color: #1d2433; font-size: 12px; font-weight: 700; line-height: 1; }
+.publisher-logo img { display: block; width: 20px; height: 20px; border-radius: 4px; object-fit: contain; }
+.publisher-options input { accent-color: var(--accent); flex: none; align-self: center; margin-block: 0; }
 @media (max-width: 760px) {
   .newsdesk-tools { flex-wrap: wrap; }
   .newsdesk .newsdesk-tools .newsdesk-search { flex-basis: 100%; }
   .publisher-trigger { min-height: 40px; }
   .publisher-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 520px) {
+  .publisher-options { grid-template-columns: minmax(0, 1fr); }
 }

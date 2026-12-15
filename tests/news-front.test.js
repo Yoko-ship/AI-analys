@@ -13,6 +13,17 @@ test('the lead is the highest-ranked recent story with a picture', () => {
   assert.deepEqual(front.cards.map(x => x.id), [1, 4, 5, 6]);
 });
 
+test('a story without a picture takes a card only when too few have one', () => {
+  const pictured = new Set([2, 3, 5, 6, 7]);
+  const feed = Array.from({ length: 8 }, (_, i) => item(i, '2026-12-15T09:00:00', pictured.has(i) ? `${i}.jpg` : null));
+  const front = pickFront(feed);
+  assert.equal(front.lead.id, 2);
+  assert.deepEqual(front.cards.map(x => x.id), [3, 5, 6, 7]);
+  // An old picture does not come back to fill the place.
+  const few = feed.map(x => x.id > 5 ? { ...x, published_at: '2026-11-20T09:00:00' } : x);
+  assert.deepEqual(pickFront(few).cards.map(x => x.id), [0, 1, 3, 5]);
+});
+
 test('without a picture the highest-ranked story still leads', () => {
   const feed = Array.from({ length: 6 }, (_, i) => item(i, '2026-12-15T09:00:00'));
   assert.equal(pickFront(feed).lead.id, 0);

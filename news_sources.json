@@ -19,7 +19,11 @@
     "title_case": "'title' = the publisher lower-cases its slugs, so re-case the headline read out of the URL. Omit for slugs that carry their own capitals (Moody's).",
     "skip_triage": "true = the item's relevance was established before any model saw it (a url_filter match on one of our issuers), so send it straight to the full classification. Triage rejections are stored permanently, so a wrong one is not retried.",
     "paywall": "true = the article page asks the reader for money, so the card's only action is one the reader cannot take. Hidden at READ time (news_store.hidden_source_ids) and never collected.",
-    "hidden": "true = the outlet is off the site by the customer's decision, with nothing wrong with its pages. Same read-time suppression as paywall: the stored rows are kept, so flipping the flag back brings the source's history with it."
+    "hidden": "true = the outlet is off the site by the customer's decision, with nothing wrong with its pages. Same read-time suppression as paywall: the stored rows are kept, so flipping the flag back brings the source's history with it.",
+    "item_filter": "rss only: regex over title, summary, link and tags, applied before max_items, so a whole-site feed spends neither its cap nor a model call on other countries' news.",
+    "tag_filter": "rss only: regex one of the entry's own tags must match.",
+    "url_year": "sitemap only: regex whose group 1 is the year in the URL. An entry is kept only when <lastmod> falls in that year. For an archive sitemap with no publication dates.",
+    "page_meta": "sitemap only: true = read og:title and og:description from the head of each recent, filtered article, where the slug is cut short or loses signs ('us--25-million')."
   },
   "sources": [
     {
@@ -485,7 +489,7 @@
       "attribution": "International Monetary Fund (imf.org)",
       "enabled": true,
       "crawl_delay_s": 20,
-      "notes": "Read dated English article links from the IMF News listing. The URL date is used when the link has no displayed publication date. The regular age and relevance filters apply.",
+      "notes": "Read dated English article links from the IMF News listing. The URL date is used when the link has no displayed publication date. The regular age and relevance filters apply. Checked 2026-12-15: the customer asked for imf.org/en/Countries/UZB. That page lists no news, and the listing served to us had nothing newer than 2026-10-07, so this source currently adds nothing inside the 30-day window.",
       "feed_image": false,
       "page_image": false
     },
@@ -502,9 +506,14 @@
       "coverage_weight": 0.7,
       "legal": "caution",
       "attribution": "bne IntelliNews (intellinews.com)",
-      "enabled": false,
+      "enabled": true,
       "crawl_delay_s": 15,
-      "notes": "Emerging-markets business wire, and the obvious fourth English source. NOT deferred, NOT unreachable — refused by robots.txt: checked 2026-08-07, https://www.intellinews.com/feed/ returns 22 dated entries at HTTP 200, and the site's robots.txt disallows `/feed` outright (alongside /search, /podcasts, /user/ and binary types). It answers us; we are asked not to read it, so we do not. Its Uzbekistan rate was 1 of 22 entries in a 10-hour window anyway. Do not enable without a licence or an explicitly permitted path."
+      "notes": "Asked for by the customer 2026-12-15. Was off because robots.txt disallowed /feed; re-read 2026-12-15, the site has moved to WordPress and robots.txt now disallows only /wp-admin/, /imunify-bot-check and /wp-json/wp/v2/, so the advertised feed may be read. Whole-site wire: 206 entries over about 11 hours, hence item_filter. LIMIT: the collector runs once a day, so a story that enters and leaves the feed between runs is missed; the Uzbekistan page and its feed answer with a bot challenge, which we do not work around. Article pages do the same, so no body and no page image.",
+      "max_items": 15,
+      "item_filter": "uzbek|tashkent|toshkent",
+      "skip_triage_filter": "uzbek|tashkent|toshkent",
+      "page_image": false,
+      "article_body": false
     },
     {
       "id": "spglobal",
@@ -539,6 +548,130 @@
       },
       "notes": "NO ARTICLE BODY (article_body: false) — the notes below already record the pages as paywalled behind a registration wall. Stated explicitly rather than inferred from content:\"none\", which describes the sitemap listing and not the page. The third agency, LIVE since 2026-08-07 — the earlier 'no route at all' reading was measured with a bare User-Agent and is wrong. The edge (Akamai) rejects a lone UA header, ours and a Chrome string alike, but answers 200 to the ordinary browser navigation header set: robots.txt (9.9KB), the ratings sitemaps and the ratings-actions page all come back. And robots.txt ITSELF advertises this file - it lists /ratings/sitemaps/news-sitemap.xml among its Sitemap: directives, disallows only the search and identifier-lookup paths (none of which we touch), and gives even GPTBot a plain Crawl-delay: 10 rather than a ban. So this is a header shape the edge insists on, not a permission we are working around. The file is a Google-news sitemap: ~218 entries the day it was checked, each with the publisher's OWN <news:title> and <news:publication_date> - better than Moody's and Fitch, whose headline has to be read out of a URL slug. The <loc> is a numeric sourceId with no words in it, which is why the gate here is title_filter rather than url_filter. No article page is opened (they are paywalled behind a registration wall anyway); headline + link + our own summary only. S&P rates the sovereign and several of our banks, so expect the same rate as the other two - roughly one hit every week or two - and the same window caveat as moodys: the file is a rolling ~1-2 days, so a once-daily run is the floor, not a margin. press.spglobal.com answers 200 but serves an HTML press page with no feed; disclosure.spglobal.com redirects into www.",
       "article_body": false
+    },
+    {
+      "id": "eurasianet",
+      "name": "Eurasianet",
+      "type": "rss",
+      "url": "https://eurasianet.org/rss",
+      "lang": [
+        "en"
+      ],
+      "origin": "international",
+      "legal": "caution",
+      "content": "snippet",
+      "coverage_weight": 0.6,
+      "attribution": "Eurasianet (eurasianet.org)",
+      "enabled": true,
+      "crawl_delay_s": 15,
+      "max_items": 10,
+      "item_filter": "uzbek|tashkent|toshkent|central[- ]asia",
+      "skip_triage_filter": "uzbek|tashkent|toshkent",
+      "page_image": false,
+      "article_body": false,
+      "notes": "Asked for by the customer 2026-12-15. The feed holds 10 entries over about 10 days for the whole Caucasus and Central Asia. Its dates are 'Dec 14, 2026', which feedparser does not read; _entry_date does. robots.txt allows * and bans AI-labelled crawlers by name, like The Diplomat's: keep the neutral UA, never train, store headline + link + our own summary. Pages outside the feed answer with a bot challenge, so no body and no page image."
+    },
+    {
+      "id": "caspianpolicy",
+      "name": "Caspian Policy Center",
+      "type": "rss",
+      "url": "https://caspianpolicy.org/rss.xml",
+      "lang": [
+        "en"
+      ],
+      "origin": "international",
+      "legal": "caution",
+      "content": "snippet",
+      "coverage_weight": 0.5,
+      "attribution": "Caspian Policy Center (caspianpolicy.org)",
+      "enabled": true,
+      "crawl_delay_s": 15,
+      "max_items": 10,
+      "item_filter": "uzbek|tashkent|toshkent|central[- ]asia",
+      "skip_triage_filter": "uzbek|tashkent|toshkent",
+      "page_image": true,
+      "notes": "Asked for by the customer 2026-12-15. 100 dated entries over four and a half months, 24 of them on Uzbekistan or Central Asia. robots.txt allows everything but /search and tracking parameters."
+    },
+    {
+      "id": "jamestown",
+      "name": "The Jamestown Foundation",
+      "type": "rss",
+      "url": "https://jamestown.org/region/uzbekistan/feed/",
+      "lang": [
+        "en"
+      ],
+      "origin": "international",
+      "legal": "caution",
+      "content": "full",
+      "coverage_weight": 0.5,
+      "attribution": "The Jamestown Foundation (jamestown.org)",
+      "enabled": true,
+      "crawl_delay_s": 15,
+      "max_items": 10,
+      "page_image": true,
+      "notes": "Asked for by the customer 2026-12-15. The Uzbekistan REGION feed: 10 entries over a year, newest 2026-11-30. The tag feed (/tag/uzbekistan/) had nothing after June. Much of it is security analysis, so it faces the full relevance gate. robots.txt bans AI-labelled crawlers by name: keep the neutral UA. Ships content:encoded; we keep the teaser only."
+    },
+    {
+      "id": "ebrd",
+      "name": "EBRD",
+      "type": "sitemap",
+      "url": "https://www.ebrd.com/content/ebrd_dxp/uk.sitemap.news-sitemap.xml",
+      "lang": [
+        "en"
+      ],
+      "origin": "international",
+      "content": "none",
+      "coverage_weight": 0.85,
+      "legal": "caution",
+      "attribution": "European Bank for Reconstruction and Development (ebrd.com)",
+      "enabled": true,
+      "crawl_delay_s": 10,
+      "max_items": 10,
+      "url_filter": "uzbek|tashkent|toshkent",
+      "url_year": "/news/(\\d{4})/",
+      "page_meta": true,
+      "page_image": true,
+      "title_from": "slug",
+      "title_case": "title",
+      "skip_triage": true,
+      "notes": "Asked for by the customer 2026-12-15. No feed; the news sitemap its robots.txt advertises lists 8,592 releases since 2005, 136 of them on Uzbekistan. The only date is <lastmod>, absent on most, so url_year drops undated entries and old releases that were merely edited. A release edited later in the same year is still dated by the edit. Headlines come from og:title: slugs are cut at 64 characters and lose '$'."
+    },
+    {
+      "id": "euromoney",
+      "name": "Euromoney",
+      "type": "rss",
+      "url": "https://www.euromoney.com/feed/",
+      "lang": [
+        "en"
+      ],
+      "origin": "international",
+      "legal": "caution",
+      "content": "snippet",
+      "coverage_weight": 0.65,
+      "attribution": "Euromoney (euromoney.com)",
+      "enabled": true,
+      "crawl_delay_s": 15,
+      "max_items": 10,
+      "item_filter": "uzbek|tashkent|toshkent",
+      "tag_filter": "^free content$",
+      "notes": "Asked for by the customer 2026-12-15. Global banking magazine: 12 entries in the feed, none on Uzbekistan that day, so expect little. tag_filter keeps the articles it marks 'Free content': the customer had Trend removed because its stories ask the reader to pay (2026-08-09)."
+    },
+    {
+      "id": "oecd",
+      "name": "OECD",
+      "type": "html",
+      "url": "https://www.oecd.org/eurasia",
+      "lang": [
+        "en"
+      ],
+      "origin": "international",
+      "content": "none",
+      "coverage_weight": 0.8,
+      "legal": "caution",
+      "attribution": "OECD (oecd.org)",
+      "enabled": false,
+      "crawl_delay_s": 20,
+      "notes": "Asked for by the customer 2026-12-15, not collected: every page, the news list and the sitemap named in robots.txt answer an automated reader with HTTP 403 and a Cloudflare challenge. We do not work around bot checks. Enable only with access granted by OECD."
     }
   ]
 }

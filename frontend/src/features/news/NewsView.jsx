@@ -2,6 +2,7 @@ import { NEWS_TX, newsRelTime } from "./editorial.jsx";
 import React from "react";
 import "./newsDesk.css";
 import "./publisher-picker.css";
+import { PublisherLogo } from "./PublisherLogo.jsx";
 import { markSearchResult, trackProductAction } from '../../lib/productActions.js';
 import { CorporateEvents } from "./CorporateEvents.jsx";
 import { useTranslationTick } from "./newsTranslation.js";
@@ -125,6 +126,7 @@ export function NewsView({
                 const next = e.target.checked ? [...activePublishers, name] : activePublishers.filter(item => item !== name);
                 selectPublishers(next.length === publishers.length ? null : next);
               }} />
+              <PublisherLogo name={name} />
               {name}
             </label>
           )}</div>
