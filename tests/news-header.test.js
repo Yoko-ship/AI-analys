@@ -34,12 +34,22 @@ test('an event of today counts as ahead until its hour comes', () => {
 });
 
 test('the calendar names its nearest meeting, or says there is none', () => {
-  const ahead = [{ type: 'dividend', kind: 'payment_start', date: today }, { type: 'dividend', kind: 'record', date: today }, { type: 'meeting', date: '2026-12-18', organization: 'TOSHEX' }];
+  const ahead = [{ id: 'dividend:1:payment_start', type: 'dividend', kind: 'payment_start', date: today }, { id: 'dividend:2:decision', type: 'dividend', kind: 'decision', date: today }, { type: 'meeting', date: '2026-12-18', organization: 'TOSHEX' }];
   const figures = calendarFigures({ events: [1, 2], month: 'декабрь', ahead, today, locale, copy });
   assert.deepEqual(figures.map(figure => figure.value).slice(0, 3), [2, 1, 1]);
   assert.equal(figures[0].label, 'события за декабрь');
   assert.deepEqual([figures[3].label, figures[3].more], ['ближайшее собрание', 'TOSHEX']);
   assert.equal(calendarFigures({ events: [], month: '', ahead: [], today, locale, copy })[3].value, null);
+});
+
+test('a payout counts while its last day is ahead, and once however many of its days are', () => {
+  const pay = (filing, kind, date) => ({ id: `dividend:${filing}:${kind}`, type: 'dividend', kind, date });
+  const paid = ahead => calendarFigures({ events: [], month: '', ahead, today, locale, copy })[2];
+  // Money is already being paid, and tomorrow is the last day for it.
+  assert.deepEqual([paid([pay(7, 'payment_end', '2026-12-17')]).value, paid([pay(7, 'payment_end', '2026-12-17')]).label], [1, 'выплата идёт или впереди']);
+  assert.equal(paid([pay(7, 'payment_start', '2026-12-20'), pay(7, 'payment_end', '2026-12-30'), pay(8, 'payment_start', '2026-12-20')]).value, 2);
+  // A decision pays nothing by itself.
+  assert.deepEqual([paid([pay(9, 'decision', '2026-12-20')]).value, paid([]).label], [0, 'выплат идут или впереди']);
 });
 
 test('the running line shows the newest first and only the hour for today', () => {

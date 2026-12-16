@@ -33,9 +33,18 @@ export function eventsAhead(events, today, clock) {
   return events.filter(event => event.date > today || event.date === today && (!event.time || event.time > clock)).sort((a, b) => at(a).localeCompare(at(b)));
 }
 
+/**
+ * Payouts whose money is still to come: one being paid counts until its last
+ * day, and a payout with both days ahead counts once. A decision pays nothing.
+ */
+function payoutsAhead(ahead) {
+  const days = ahead.filter(event => event.type === "dividend" && (event.kind === "payment_start" || event.kind === "payment_end"));
+  return new Set(days.map(event => String(event.id).slice(0, -event.kind.length))).size;
+}
+
 /** `events` are those of the month on screen, `ahead` the ones to come, whatever month is open. */
 export function calendarFigures({ events, month, ahead, today, locale, copy }) {
-  const meetings = ahead.filter(event => event.type === "meeting"), paid = ahead.filter(event => event.type === "dividend" && event.kind === "payment_start").length, [next] = meetings;
+  const meetings = ahead.filter(event => event.type === "meeting"), paid = payoutsAhead(ahead), [next] = meetings;
   return [{ value: events.length, label: copy.events(events.length, month) }, { value: meetings.length, label: copy.ahead(meetings.length) }, { value: paid, label: copy.paid(paid) },
     next ? { value: shortDay(next.date, locale, today), label: copy.nearest, more: next.organization || next.ticker, colour: "var(--cat-governance)", words: true } : { value: null, label: copy.noNearest }];
 }

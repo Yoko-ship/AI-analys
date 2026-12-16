@@ -333,6 +333,9 @@ class PageMeta:
     description: str = DEFAULT_DESCRIPTION
     canonical: str | None = None
     noindex: bool = False
+    # The title names the sign-in screen, not the page behind it. The browser is
+    # told, so the app can drop it for a reader who is signed in.
+    sign_in: bool = False
     status: int = 200
     lang: str = DEFAULT_LANGUAGE
     # The unprefixed path of a page that exists in every language: render()
@@ -990,7 +993,7 @@ async def public_page_meta(full_path: str, query: dict[str, str] | None = None) 
     if (path in _STATIC_PAGES or path in _ALIASES or path == '/compare'
             or path.startswith((*_PRIVATE_PREFIXES, *_ENTITY_PREFIXES))):
         title = 'Войдите в аккаунт' if lang == 'ru' else 'Hisobingizga kiring'
-        meta = _with_body(PageMeta(title=f'{title} | {SITE_NAME}', noindex=True, lang=lang))
+        meta = _with_body(PageMeta(title=f'{title} | {SITE_NAME}', noindex=True, sign_in=True, lang=lang))
         token = (query or {}).get('uz_pub', '')
         if re.fullmatch(r'[A-Za-z0-9_-]{32}', token) and (article := re.fullmatch(r'/news/([0-9]{1,18})', path)):
             try:
@@ -1000,6 +1003,7 @@ async def public_page_meta(full_path: str, query: dict[str, str] | None = None) 
                 preview = None
             if preview:
                 meta.title, meta.image = preview
+                meta.sign_in = False
                 meta.og_type = 'article'
                 meta.description = _TX[lang]['news'] + ' · ' + SITE_NAME
         return meta
@@ -1101,6 +1105,8 @@ def render(template: str, meta: PageMeta) -> str:
             f"<meta name=\"description\" content=\"{_esc(meta.description)}\" />"]
     if meta.noindex:
         head.append("<meta name=\"robots\" content=\"noindex, nofollow\" />")
+    if meta.sign_in:
+        head.append('<meta name="uz-title" content="sign-in" />')
     if meta.canonical:
         url = f"{SITE_URL}{meta.canonical}"
         head += [f"<link rel=\"canonical\" href=\"{_esc(url)}\" />",

@@ -30,6 +30,7 @@ import { useShell } from "./app/useShell.jsx";
 import { useFavorites } from "./features/profile/index.js";
 import { pageData } from "./lib/pageData.js";
 import { clearCatalogData } from "./shared/CatalogData.jsx";
+import { useTitleForReader } from "./app/pageTitle.js";
 import { FeatureBoundary } from "./app/FeatureBoundary.jsx";
 import { nativeView } from "./lib/nativeApp.js";
 
@@ -49,6 +50,7 @@ function App() {
   useEffect(() => () => { pageData.clear(); clearCatalogData(); }, [session.token]);
   useEffect(() => { setTrackedUser(session.user && session.user.id); }, [session.user]);
   const destination = useNavigation({ language: preferences.language });
+  useTitleForReader(Boolean(session.token || session.user));
   // The mobile app has no landing page: its start URL "/" is the board, which
   // a signed-out user meets as the login screen through the same lock.
   const requestedView = nativeView(destination.activeView);
