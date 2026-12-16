@@ -1497,6 +1497,16 @@
     ]
   },
   {
+    "path": "/api/admin/news/usage",
+    "methods": [
+      "POST"
+    ],
+    "name": "api_admin_news_usage",
+    "dependencies": [
+      "_require_admin"
+    ]
+  },
+  {
     "path": "/api/admin/news/purge-failed",
     "methods": [
       "POST"
@@ -3728,6 +3738,16 @@
       "POST"
     ],
     "name": "api_admin_news_known__v2",
+    "dependencies": [
+      "_require_admin"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/news/usage",
+    "methods": [
+      "POST"
+    ],
+    "name": "api_admin_news_usage__v2",
     "dependencies": [
       "_require_admin"
     ]

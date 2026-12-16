@@ -10,6 +10,7 @@ from typing import Any
 import asyncio
 import hashlib
 import json
+import news_outage
 import reports_catalog as catalog_store
 import catalogue.filings as catalogue_filings
 import catalogue.market_store as catalogue_market_store
@@ -71,6 +72,9 @@ async def api_notifications(current_user: identity_users.WebUser = Depends(auth_
                 items.append({"ticker": "ADMIN", "report_form": "DATA_PIPELINE", "year": None, "quarter": 0,
                               "title": f"Bank data: {incident['code']} — {incident['detail']}",
                               "detected_at": incident["first_seen"], "kind": "data_pipeline", "href": "/admin"})
+            news_alert = await loop.run_in_executor(None, news_outage.current_alert)
+            if news_alert:
+                items.append(news_alert)
             feedback = await loop.run_in_executor(
                 None, partial(identity.web_auth_store.support.list_support_requests, status="open", limit=100))
             for request in feedback.get("items", []):

@@ -8,6 +8,7 @@ import { mt } from "../shared/marketCopy.jsx";
 import { createPortal } from "react-dom";
 import { ct } from "../features/research/index.js";
 import { patternName } from "../lib/patterns.js";
+import { newsAlertText } from "../lib/newsAlert.js";
 import { DisclaimerNote } from "../shared/DisclaimerNote.jsx";
 import { RatingPrompt } from "../features/feedback/index.js";
 import { ToastStack } from "./toasts.jsx";
@@ -404,14 +405,14 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
                       {notifItems.map((n, i) => (
                         <li key={n.id || i} className={`notif-item${n.read ? " is-read" : ""}`}>
                           <button className="notif-item-main" type="button" onClick={() => openNotification(n)}>
-                            <div className="notif-item-title">{n.kind === "feedback"
+                            <div className="notif-item-title">{newsAlertText(n, language)?.title ?? (n.kind === "feedback"
                               ? (language === "en" ? "New feedback" : language === "uz" ? "Yangi fikr-mulohaza" : "Новая обратная связь")
                               : n.kind === "pattern"
                                 ? `${n.ticker} · ${patternName(n.pattern, normalizeLanguage(language))}`
-                                : `${n.ticker} · ${n.report_form} · ${n.year || "—"}${n.quarter > 0 ? ` Q${n.quarter}` : ""}`}</div>
-                            <div className="notif-item-sub muted">{n.kind === "pattern"
+                                : `${n.ticker} · ${n.report_form} · ${n.year || "—"}${n.quarter > 0 ? ` Q${n.quarter}` : ""}`)}</div>
+                            <div className="notif-item-sub muted">{newsAlertText(n, language)?.body ?? <>{n.kind === "pattern"
                               ? `${n.direction === "bullish" ? "↑" : "↓"} ${language === "en" ? "pattern completed on the chart" : language === "uz" ? "grafikda pattern yakunlandi" : "фигура завершилась на графике"}`
-                              : (n.title || clg(language, "notifNewReport"))} · {n.detected_at?.slice(0, 10)}</div>
+                              : (n.title || clg(language, "notifNewReport"))} · {n.detected_at?.slice(0, 10)}</>}</div>
                           </button>
                           <button className="notif-item-dismiss" type="button" onClick={() => updateNotificationState([n.id], true)} aria-label={language === "en" ? "Dismiss" : language === "uz" ? "O'chirish" : "Удалить"}>×</button>
                         </li>

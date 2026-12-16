@@ -56,6 +56,8 @@ def recorded_events(value):
 
 
 def _cause(reason, phase):
+    if "News service is signed out" in reason:
+        return "signed_out"
     if "no published table" in reason:
         return "table_missing"
     if "workbook header states" in reason and "catalogued as" in reason:

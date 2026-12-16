@@ -76,6 +76,11 @@ class AdminNewsKnownRequest(BaseModel):
     urls: list[str] = Field(default_factory=list, max_length=5000)
 
 
+class AdminNewsUsageRequest(BaseModel):
+    """One collector run's usage record (see news_store.record_news_usage)."""
+    record: dict[str, Any]
+
+
 # TZ §3.11: every news signal is statistical/analytical, never a diagnosis or a
 # claim of manipulation. Returned with every editorial-news response.
 NEWS_DISCLAIMER = (
@@ -629,6 +634,23 @@ async def api_admin_news_known(
     loop = asyncio.get_running_loop()
     known = await loop.run_in_executor(None, partial(news_store.existing_urls, urls))
     return {"ok": True, "checked": len(urls), "known": sorted(known)}
+
+
+@router.post("/api/admin/news/usage")
+async def api_admin_news_usage(
+    payload: AdminNewsUsageRequest,
+    _: None = Depends(auth_access._require_admin),
+) -> dict[str, Any]:
+    """Keep one collector run's usage record.
+
+    Idempotent by ``run_id``: the server's collector has already written the same row to the
+    same database, and a collector on another machine has only this way in.
+    """
+    if not str(payload.record.get("run_id") or "").strip():
+        raise HTTPException(status_code=422, detail="record.run_id is required")
+    loop = asyncio.get_running_loop()
+    n = await loop.run_in_executor(None, partial(news_store.record_news_usage, payload.record))
+    return {"ok": True, "recorded": n}
 
 
 @router.post("/api/admin/news/purge-failed")
