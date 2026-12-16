@@ -38,7 +38,7 @@ test('the calendar names its nearest meeting, or says there is none', () => {
   const figures = calendarFigures({ events: [1, 2], month: 'декабрь', ahead, today, locale, copy });
   assert.deepEqual(figures.map(figure => figure.value).slice(0, 3), [2, 1, 1]);
   assert.equal(figures[0].label, 'события за декабрь');
-  assert.match(figures[3].label, /TOSHEX/);
+  assert.deepEqual([figures[3].label, figures[3].more], ['ближайшее собрание', 'TOSHEX']);
   assert.equal(calendarFigures({ events: [], month: '', ahead: [], today, locale, copy })[3].value, null);
 });
 

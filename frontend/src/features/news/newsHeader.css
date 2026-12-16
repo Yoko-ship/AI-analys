@@ -21,8 +21,9 @@
 .newsdesk-head h1 { order: 1; margin: 14px 0 0; color: var(--text); font-size: clamp(44px, 5vw, 68px); font-weight: 800; line-height: 1; letter-spacing: -.05em; }
 .newsdesk-head h1::after { content: "."; color: var(--accent); }
 .newsdesk-head h1:has(.sr-only)::after { margin-left: 0; }
-.newsdesk-head-hint { order: 2; margin-top: 10px !important; color: var(--text-secondary); font-size: 15px; line-height: 1.5; max-width: 54ch; }
+.newsdesk-head-hint { order: 2; margin-top: 10px !important; color: var(--text-secondary); font-size: 15px; line-height: 1.5; min-height: 3em; max-width: 54ch; }
 .newsdesk-updated { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; padding: 3px 12px 3px 10px; border: 1px solid var(--border-hover); border-radius: 99px; background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--text-secondary); font-size: 12.5px; }
+.newsdesk-updated.is-unknown { visibility: hidden; }
 .newsdesk-updated i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px var(--accent-light); }
 .newsdesk-updated b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 
@@ -43,7 +44,8 @@
 .tape { margin: 22px calc(-1 * var(--side)) 0; height: 46px; overflow: hidden; border-top: 1px solid var(--border); background: color-mix(in srgb, var(--bg) 45%, transparent);
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent); mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent); }
 .tape-track { display: flex; width: max-content; animation: tape var(--tape-time) linear infinite; }
-.tape:is(:hover, :focus-within) .tape-track { animation-play-state: paused; }
+.tape:hover .tape-track, .tape:has(:focus-visible) .tape-track { animation-play-state: paused; }
+.tape.is-still .tape-track { animation: none; }
 .tape-lines { display: flex; }
 @keyframes tape { to { transform: translateX(-50%); } }
 .tape button { display: inline-flex; align-items: center; gap: 9px; height: 45px; padding: 0 20px; border: 0; border-right: 1px solid var(--border); background: none; color: var(--text-secondary); font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; }
@@ -63,7 +65,8 @@
 .newsdesk-tab:hover { color: var(--text); }
 .newsdesk-tab.active { color: var(--accent); }
 .newsdesk-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
-.newsdesk-tab b { padding: 1px 7px; border-radius: 99px; background: var(--accent-light); color: var(--accent); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.newsdesk-tab b { padding: 1px 7px; border-radius: 99px; background: var(--accent-light); color: var(--accent); min-width: 2.6em; font-size: 11.5px; text-align: center; font-variant-numeric: tabular-nums; }
+.newsdesk-tab b.is-unknown { visibility: hidden; }
 .newsdesk-tab-line { position: absolute; bottom: -1px; left: 0; height: 2px; border-radius: 2px; background: linear-gradient(90deg, var(--accent), var(--success)); pointer-events: none; transition: transform .3s cubic-bezier(.2, .7, .2, 1), width .3s cubic-bezier(.2, .7, .2, 1); }
 
 /* Few matches leave a short page, which could not bring the search to its top. */
@@ -78,7 +81,7 @@
 .newsdesk-search kbd { position: absolute; top: 12px; right: 12px; display: grid; place-items: center; width: 22px; height: 22px; border: 1px solid var(--border-hover); border-bottom-width: 2px; border-radius: 6px; font: 600 11px "IBM Plex Mono", monospace; pointer-events: none; }
 .newsdesk-search button { position: absolute; top: 5px; right: 5px; width: 36px; height: 36px; border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; }
 .newsdesk-search button:hover { background: var(--surface-2); color: var(--text); }
-@media (hover: none) { .newsdesk-search kbd { display: none; } .newsdesk-search input { font-size: 16px; } }
+@media (hover: none) { .newsdesk-search kbd { display: none; } .newsdesk-search input { font-size: 16px; padding-right: 8px; } .newsdesk-search:has(button) input { padding-right: 44px; } }
 
 .news-often { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 20px; color: var(--muted); font-size: 12.5px; }
 .news-often button { min-height: 32px; padding: 4px 12px; border: 1px solid var(--border-hover); border-radius: 99px; background: var(--panel); color: var(--text-secondary); font: inherit; font-size: 12.5px; font-variant-numeric: tabular-nums; cursor: pointer; transition: border-color .15s; }
@@ -91,6 +94,7 @@
   .newsdesk-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .newsdesk-head-map { width: 60%; opacity: .3; }
 }
+.newsdesk-figures em { font-style: normal; }
 /* On a phone the header stays short: the news must not move off the first screens. */
 @media (max-width: 620px) {
   .newsdesk-head { --side: 16px; padding-top: 14px; border-radius: 18px; }
@@ -114,6 +118,7 @@
   .newsdesk-figures li:has(.head-tone) > b { font-size: 16px; line-height: 1; white-space: nowrap; }
   .newsdesk-figures .head-tone { flex: 1 0 100%; height: 3px; margin: 2px 0 0; }
   .newsdesk-figures .is-waiting b { width: 36px; height: 20px; }
+  .newsdesk-figures em { display: none; }
   .tape { height: 40px; margin-top: 12px; }
   .tape button { height: 39px; padding: 0 14px; font-size: 12.5px; }
   .newsdesk-tabs { display: grid; grid-template-columns: 1fr 1.5fr 1fr; gap: 4px; }

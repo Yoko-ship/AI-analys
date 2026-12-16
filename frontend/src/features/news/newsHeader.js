@@ -37,7 +37,7 @@ export function eventsAhead(events, today, clock) {
 export function calendarFigures({ events, month, ahead, today, locale, copy }) {
   const meetings = ahead.filter(event => event.type === "meeting"), paid = ahead.filter(event => event.type === "dividend" && event.kind === "payment_start").length, [next] = meetings;
   return [{ value: events.length, label: copy.events(events.length, month) }, { value: meetings.length, label: copy.ahead(meetings.length) }, { value: paid, label: copy.paid(paid) },
-    next ? { value: shortDay(next.date, locale, today), label: copy.nearest(next.organization || next.ticker || ""), colour: "var(--cat-governance)", words: true } : { value: null, label: copy.noNearest }];
+    next ? { value: shortDay(next.date, locale, today), label: copy.nearest, more: next.organization || next.ticker, colour: "var(--cat-governance)", words: true } : { value: null, label: copy.noNearest }];
 }
 
 const when = (stamp, locale, today) => {

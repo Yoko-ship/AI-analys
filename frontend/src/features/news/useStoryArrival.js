@@ -3,7 +3,8 @@ import { returnedByHistory } from "../../lib/historyReturn.js";
 
 const CARDS = ".region-bar, .newsdesk-lead, .newsdesk-card, .stream-story, .ce-story";
 const MOVE = [{ opacity: 0, transform: "translateY(26px)" }, { opacity: 1, transform: "none" }];
-const STEP = 50, LONGEST = 400;
+// They set off a little below the edge, so that the screen never shows one standing still first.
+const STEP = 50, LONGEST = 400, AHEAD = 40;
 const GESTURES = ["wheel", "touchmove", "pointerdown", "keydown"];
 
 /**
@@ -14,31 +15,38 @@ const GESTURES = ["wheel", "touchmove", "pointerdown", "keydown"];
  */
 export function useStoryArrival(page) {
   React.useEffect(() => {
-    if (typeof IntersectionObserver === "undefined" || typeof Element.prototype.animate !== "function"
-      || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return undefined;
-    const met = new WeakSet();
+    if (typeof Element.prototype.animate !== "function" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return undefined;
+    const met = new WeakSet(), waiting = new Set();
     let still = returnedByHistory();
     const moved = () => { still = false; GESTURES.forEach(name => window.removeEventListener(name, moved)); };
     if (still) GESTURES.forEach(name => window.addEventListener(name, moved, { passive: true }));
-    const rise = (card, turn = 0) => card.animate(MOVE, { duration: 600, delay: Math.min(turn * STEP, LONGEST), easing: "cubic-bezier(.2, .7, .2, 1)", fill: "backwards" });
-    const entering = new IntersectionObserver(entries => entries.filter(entry => entry.isIntersecting).forEach((entry, turn) => {
-      entering.unobserve(entry.target);
-      // One scrolled past from below has been seen already.
-      if (!still && entry.boundingClientRect.top > 0) rise(entry.target, turn);
-    }));
-    const meet = () => {
-      const fresh = [...page.current.querySelectorAll(CARDS)].filter(card => !met.has(card));
+    // Run by the scroll itself, before the frame is drawn: an observer would answer after it.
+    const look = () => {
+      if (!waiting.size) return;
+      const edge = window.innerHeight + AHEAD;
       // All are measured before any is moved.
-      const onScreen = fresh.map(card => { const { top, bottom } = card.getBoundingClientRect(); return top < window.innerHeight && bottom > 0; });
+      const reached = [...waiting].map(card => [card, card.getBoundingClientRect()]).filter(([, box]) => box.top < edge);
       let turn = 0;
-      fresh.forEach((card, i) => {
-        met.add(card);
-        if (!onScreen[i]) entering.observe(card); else if (!still) rise(card, turn++);
-      });
+      for (const [card, box] of reached) {
+        waiting.delete(card);
+        // One that is above the screen has been passed, or is gone.
+        if (!still && box.bottom > 0) card.animate(MOVE, { duration: 600, delay: Math.min(turn++ * STEP, LONGEST), easing: "cubic-bezier(.2, .7, .2, 1)", fill: "backwards" });
+      }
+    };
+    const meet = () => {
+      for (const card of page.current.querySelectorAll(CARDS)) if (!met.has(card)) { met.add(card); waiting.add(card); }
+      look();
     };
     meet();
-    const changes = new MutationObserver(meet);
+    const changes = new MutationObserver(meet), size = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(look);
     changes.observe(page.current, { childList: true, subtree: true });
-    return () => { GESTURES.forEach(name => window.removeEventListener(name, moved)); changes.disconnect(); entering.disconnect(); };
+    // A picture that loads or a list that shrinks moves the cards without a scroll.
+    size?.observe(page.current);
+    window.addEventListener("scroll", look, { passive: true });
+    return () => {
+      GESTURES.forEach(name => window.removeEventListener(name, moved));
+      window.removeEventListener("scroll", look);
+      changes.disconnect(); size?.disconnect();
+    };
   }, [page]);
 }

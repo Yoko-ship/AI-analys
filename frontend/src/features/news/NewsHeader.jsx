@@ -18,13 +18,13 @@ export function NewsHeader({ tab, title, section, hint, updated, figures, lines,
       <div className="newsdesk-head-copy">
         {/* The tabs below name the section for the eye. */}
         <h1>{title}{section && <span className="sr-only">: {section}</span>}</h1>
-        <p className="newsdesk-updated"><i aria-hidden="true" /><span>{copy.live[tab]}</span> {updated && <b>{updated}</b>}</p>
+        <p className={`newsdesk-updated${updated ? "" : " is-unknown"}`}><i aria-hidden="true" /><span>{copy.live[tab]}</span> {updated && <b>{updated}</b>}</p>
         <p className="newsdesk-head-hint">{hint}</p>
       </div>
-      <ul className="newsdesk-figures" aria-label={copy.figures}>{(figures || [{}, {}, {}, {}]).map(({ value, label, colour, tone, words, name }, i) =>
+      <ul className="newsdesk-figures" aria-label={copy.figures}>{(figures || [{}, {}, {}, {}]).map(({ value, label, colour, tone, words, name, more }, i) =>
         <li key={i} className={`${words ? "is-words" : ""}${name ? " is-name" : ""}${figures ? "" : " is-waiting"}`}>
           {tone ? <Tone tone={tone} label={copy.toneOf(tone.positive, tone.negative)} text={label} /> : <b>{colour && <i style={{ background: colour }} aria-hidden="true" />}<span>{figures ? value ?? "—" : " "}</span></b>}
-          {!tone && <span title={label}>{label || " "}</span>}
+          {!tone && <span title={more ? `${label} · ${more}` : label}>{label || " "}{more && <em> · {more}</em>}</span>}
         </li>)}</ul>
       <NewsTape label={copy.tapes[tab]} lines={lines} onPick={onPick} />
     </header>;

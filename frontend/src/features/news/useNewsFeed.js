@@ -41,6 +41,12 @@ function savedPublishers() {
 }
 
 export function useNewsFeed({}) {
+  // Typed words stay out of the address; the history entry keeps them for Back and for a reload.
+  const [search, setSearchState] = React.useState(() => window.history.state?.newsQuery || "");
+  const setSearch = React.useCallback(words => {
+    setSearchState(words);
+    try { window.history.replaceState({ ...window.history.state, newsQuery: words }, ""); } catch {/* history is unavailable in some embedded views */}
+  }, []);
   const [selection, setSelection] = React.useState(savedPublishers);
   function selectPublishers(next) {
     setSelection(next);
@@ -69,6 +75,7 @@ export function useNewsFeed({}) {
   const keepFilters = React.useCallback(next => { filtersNow.current = next; setCorporateFilters(next); }, []);
   React.useEffect(() => {
     const onPop = () => {
+      setSearchState(window.history.state?.newsQuery || "");
       setTab(newsTabFromLocation());
       setInstrument(newsInstrumentFromLocation());
       // Other tabs say nothing about the region: it waits for the reader to come back.
@@ -88,7 +95,7 @@ export function useNewsFeed({}) {
   const show = React.useCallback((change, write = "replaceState") => {
     const filters = filtersNow.current, query = newsQuery({ tab, instrument, region, days, stream, corporate: corporateParams(filters), ...change });
     try {
-      window.history[write]({ corporateQuery: filters.query }, "", localizedPath(`/news${query}`, locationLanguage()));
+      window.history[write]({ corporateQuery: filters.query, newsQuery: window.history.state?.newsQuery }, "", localizedPath(`/news${query}`, locationLanguage()));
       window.dispatchEvent(new PopStateEvent("popstate"));
     } catch {/* history is unavailable in some embedded views */}
   }, [tab, instrument, region, days, stream]);
@@ -164,6 +171,7 @@ export function useNewsFeed({}) {
     corporateFilters, changeCorporateFilters,
     selectTab,
     selectInstrument,
+    search, setSearch,
     reload: () => setReloadKey(n => n + 1),
     retryRest: () => askRest.current ? askRest.current() : setReloadKey(n => n + 1)
   };

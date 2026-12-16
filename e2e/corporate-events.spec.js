@@ -272,6 +272,16 @@ test('when earlier disclosures cannot be loaded, the list stays and can ask agai
   await expect(feed.locator('.ce-vain')).toBeVisible();
 });
 
+test('a headline of the running line finds its company whatever kinds were chosen', async ({ page }) => {
+  const { feed } = await setupWeek(page);
+  await page.goto('/news?tab=corporate&category=dividends&important=1&instrument=bond');
+  const line = page.locator('.tape button').filter({ hasText: 'Hududiy elektr tarmoqlari' }).first();
+  await line.evaluate(button => button.click());
+  await expect(feed.locator('.ce-story')).toHaveCount(1);
+  await expect(feed.locator('.ce-story')).toContainText('Hududiy elektr tarmoqlari');
+  await expect(page).toHaveURL(/\/news\?tab=corporate$/);
+});
+
 for (const by of ['Back', 'the link']) test(`leaving a disclosure by ${by} returns to the card it was opened from`, async ({ page }) => {
   const { feed } = await setupWeek(page);
   const many = Array.from({ length: 60 }, (_, i) => ({ ...week().items[0], story_id: `m${i}`, id: `m${i}`, organization: `Эмитент ${i}`, documents: [] }));

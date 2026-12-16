@@ -67,8 +67,8 @@ async function openNews(page, path = "/news", { admin = false, outlets } = {}) {
 test("news tabs open both feeds and the calendar and general news excludes issuer disclosures", async ({ page }) => {
   const asked = await openNews(page);
   const tabs = page.locator(".newsdesk-tabs .newsdesk-tab");
-  await expect(tabs).toHaveText(["Общие новости", "Корпоративные новости", "Календарь"]);
-  await expect(page.locator(".newsdesk-tab.active")).toHaveText("Общие новости");
+  await expect(tabs.locator("> span")).toHaveText(["Общие новости", "Корпоративные новости", "Календарь"]);
+  await expect(page.locator(".newsdesk-tab.active > span")).toHaveText("Общие новости");
   await expect(page.locator(".newsdesk-tab-more")).toHaveCount(0);
   await expect(page.locator(".newsdesk-stream")).toContainText(press.title);
   await expect(page.locator(".newsdesk-side, .newsdesk-mood")).toHaveCount(0);
@@ -84,15 +84,15 @@ test("news tabs open both feeds and the calendar and general news excludes issue
   await tabs.getByText("Календарь", { exact: true }).click();
   await expect(page).toHaveURL(/\/news\?tab=calendar$/);
   await expect(page.locator(".newscal")).toBeVisible();
-  await expect(page.locator(".newsdesk-tab.active")).toHaveText("Календарь");
+  await expect(page.locator(".newsdesk-tab.active > span")).toHaveText("Календарь");
   await expect(page.locator(".newsdesk-subtabs")).toHaveCount(0);
   expect(asked).toHaveLength(1);
   await page.reload();
-  await expect(page.locator(".newsdesk-tab.active")).toHaveText("Календарь");
+  await expect(page.locator(".newsdesk-tab.active > span")).toHaveText("Календарь");
   await expect(page.locator(".newscal")).toBeVisible();
   await tabs.getByText("Общие новости", { exact: true }).click();
   await expect(page).toHaveURL(/\/news$/);
-  await expect(page.locator(".newsdesk-tab.active")).toHaveText("Общие новости");
+  await expect(page.locator(".newsdesk-tab.active > span")).toHaveText("Общие новости");
   await expect(page.locator(".newsdesk-search input")).toBeVisible();
   await expect.poll(() => asked.length).toBe(2);
 });
@@ -121,6 +121,10 @@ test("readers can combine publisher checkboxes with search and keep their select
   await expect(page.getByText("Выберите хотя бы один источник.")).toBeVisible();
   await expect(spot).not.toBeChecked();
   await page.getByRole("button", { name: "Выбрать все" }).click();
+  // The search survived the reload too.
+  await expect(page.getByRole("searchbox")).toHaveValue("Обзор");
+  await expect(rows).toHaveCount(1);
+  await page.getByRole("searchbox").fill("");
   await expect(rows).toHaveCount(2);
   await expect(fitch).toBeChecked();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -130,7 +134,7 @@ test("readers can combine publisher checkboxes with search and keep their select
 
 test("an old financial-report category link opens corporate news", async ({ page }) => {
   const asked = await openNews(page, "/news?tab=reporting");
-  await expect(page.locator(".newsdesk-tab.active")).toHaveText("Корпоративные новости");
+  await expect(page.locator(".newsdesk-tab.active > span")).toHaveText("Корпоративные новости");
   await expect(page.getByTestId("corporate-events")).toBeVisible();
   expect(asked).toEqual([]);
 });
@@ -144,7 +148,7 @@ for (const [path, labels] of [
   for (const theme of ["light", "dark"]) {
     await page.evaluate(value => { document.documentElement.dataset.theme = document.body.dataset.theme = value; }, theme);
     const tabs = page.locator(".newsdesk-tabs .newsdesk-tab");
-    await expect(tabs).toHaveText(labels);
+    await expect(tabs.locator('> span')).toHaveText(labels);
     const bounds = await page.locator(".newsdesk-tabs").boundingBox();
     for (const button of await tabs.all()) {
       const box = await button.boundingBox();
@@ -160,7 +164,7 @@ for (const [path, labels] of [
 
 test("an administrator's news page carries no agent panel", async ({ page }) => {
   await openNews(page, "/news", { admin: true });
-  await expect(page.locator(".newsdesk-tab.active")).toHaveText("Общие новости");
+  await expect(page.locator(".newsdesk-tab.active > span")).toHaveText("Общие новости");
   await expect(page.getByText(/Новостной агент|Grok/)).toHaveCount(0);
 });
 
@@ -185,16 +189,16 @@ test("the news hover menu offers text links for the feed and calendar", async ({
   await expect(page).toHaveURL(/\/news$/);
   await expect(panel).toHaveCount(0);
   await page.locator('.newsdesk-tabs').getByRole('button', {name:'Корпоративные новости',exact:true}).click();
-  await expect(page.locator(".newsdesk-tab.active")).toHaveText("Корпоративные новости");
+  await expect(page.locator(".newsdesk-tab.active > span")).toHaveText("Корпоративные новости");
   await trigger.locator(".topbar-nav-btn").first().hover();
   await panel.getByRole("menuitem", { name: "Календарь событий", exact: true }).click();
   await expect(page).toHaveURL(/\/news\?tab=calendar$/);
   await expect(page.locator(".newscal")).toBeVisible();
   await expect(page.locator('.newsdesk-head h1')).toHaveText('Новости: Календарь'); await expect(page.locator('.newscal')).toBeVisible();
   await expect(page.locator(".newsdesk-tabs .newsdesk-tab")).toHaveCount(3);
-  await expect(page.locator(".newsdesk-tab.active")).toHaveText("Календарь");
+  await expect(page.locator(".newsdesk-tab.active > span")).toHaveText("Календарь");
   await page.goBack();
-  await expect(page.locator(".newsdesk-tab.active")).toHaveText("Корпоративные новости");
+  await expect(page.locator(".newsdesk-tab.active > span")).toHaveText("Корпоративные новости");
 });
 
 test.describe('news navigation on touch screens', () => {

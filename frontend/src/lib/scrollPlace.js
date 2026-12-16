@@ -1,6 +1,8 @@
 // How far down each page the reader was, so Back and Forward return them there.
 // The browser's own restoration runs before a page drawn by React is as tall as
-// it was, and lands short; this one waits for the height.
+// it was, and lands short, or holds on to the footer while the page grows above
+// it; this one waits for the height.
+import { openedAgain } from "./historyReturn.js";
 const KEY = "uz_scroll_places";
 const GIVE_UP_MS = 4000;
 const GESTURES = ["wheel", "touchstart", "pointerdown", "keydown"];
@@ -13,36 +15,37 @@ let cancel = () => {};
 export function trackScrollPlaces() {
   try { places = new Map(JSON.parse(window.sessionStorage.getItem(KEY)) || []); } catch { /* start empty */ }
   const note = () => places.set(address(), window.scrollY);
-  // A reload is the browser's to restore, and it reads this setting on leaving.
   const leave = () => {
-    window.history.scrollRestoration = "auto";
     try { window.sessionStorage.setItem(KEY, JSON.stringify([...places].slice(-60))); } catch { /* storage refused */ }
   };
-  const arrive = () => { window.history.scrollRestoration = "manual"; };
-  arrive();
+  window.history.scrollRestoration = "manual";
+  if (openedAgain && rememberedPlace()) moveTo(rememberedPlace(), { hold: true });
   window.addEventListener("scroll", note, { passive: true });
   window.addEventListener("pagehide", leave);
-  window.addEventListener("pageshow", arrive);
   return () => {
     cancel();
     leave();
+    window.history.scrollRestoration = "auto";
     window.removeEventListener("scroll", note);
     window.removeEventListener("pagehide", leave);
-    window.removeEventListener("pageshow", arrive);
   };
 }
 
 export const rememberedPlace = () => places.get(address()) || 0;
 
-/** Move to `top`, again as the page grows, until it is reached or the reader takes over. */
-export function moveTo(top) {
+/**
+ * Move to `top`, again as the page grows, until it is reached or the reader takes
+ * over. With `hold` the place is kept after that too, while everything loads: a
+ * document opened anew grows above the reader long after it is tall enough.
+ */
+export function moveTo(top, { hold = false } = {}) {
   cancel();
   const go = () => {
     window.scrollTo({ top, left: 0, behavior: "instant" });
     return Math.abs(window.scrollY - top) < 2;
   };
-  if (go()) return;
-  const observer = new ResizeObserver(() => { if (go()) stop(); });
+  if (go() && !hold) return;
+  const observer = new ResizeObserver(() => { if (go() && !hold) stop(); });
   let timer = 0;
   const stop = () => {
     observer.disconnect();

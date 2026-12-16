@@ -15,6 +15,8 @@ import { SourcePicker } from "./SourcePicker.jsx";
 import { HEADER_COPY } from "./headerCopy.js";
 import { searchNews } from "./newsHeader.js";
 import { newestStamp } from "./newsStream.js";
+import { STREAM_COPY } from "./streamCopy.js";
+import { defaultFilters } from "./corporateFeed.js";
 import { useNewsHeader } from "./useNewsHeader.js";
 import { useStoryArrival } from "./useStoryArrival.js";
 import { ReadingProgress } from "./ReadingProgress.jsx";
@@ -41,7 +43,7 @@ export function NewsView({
     tab,
     instrument,
     publishers, publisherCounts, selection, selectPublishers,
-    region, days: period, places, selectRegion, selectDays, stream, selectStream, reload, retryRest,
+    region, days: period, places, selectRegion, selectDays, stream, selectStream, reload, retryRest, search: newsSearch, setSearch,
     corporateEventId,
     corporateFilters, changeCorporateFilters,
     calendarDate, openCalendarDay,
@@ -64,7 +66,6 @@ export function NewsView({
   const eventCard = useEventCard();
   const [sourcesOpen, setSourcesOpen] = React.useState(false);
   const activePublishers = publishers.filter(name => selection === null || selection.includes(name));
-  const [newsSearch, setNewsSearch] = React.useState("");
   const searching = newsSearch.trim() !== "";
   const items = React.useMemo(() => searchNews(sourceItems, newsSearch), [sourceItems, newsSearch]);
   const latest = React.useMemo(() => [...items].sort((a,b)=>String(b.published_at||'').localeCompare(String(a.published_at||''))),[items]);
@@ -100,9 +101,10 @@ export function NewsView({
   };
   // A search is answered where it is typed: the header gives way to the matches.
   // At once, since the browser's own scrolling to the field being typed in would cut a smooth ride short.
-  const tools = React.useRef(null);
+  const tools = React.useRef(null), typed = React.useRef(false);
+  const setNewsSearch = words => { typed.current = true; setSearch(words); };
   React.useEffect(() => {
-    if (!searching || !tools.current) return;
+    if (!typed.current || !searching || !tools.current) return;
     const header = document.querySelector(".topbar")?.offsetHeight || 0;
     if (tools.current.getBoundingClientRect().top > header + 24) tools.current.scrollIntoView({ block: "start" });
   }, [searching]);
@@ -119,7 +121,7 @@ export function NewsView({
   const page = React.useRef(null);
   useSearchKey(page);
   useStoryArrival(page);
-  const header = useNewsHeader({ tab, language, general: { items: top, listed: sourceItems.length, places, days: period, ready: !loading && !error } });
+  const header = useNewsHeader({ tab, language, general: { items: top, newest, listed: sourceItems.length, places, days: period, ready: !loading && !error } });
   // A headline pressed in the running line is found below, whatever hid it: a search or the feed's own filters.
   const [sought, setSought] = React.useState(null);
   React.useEffect(() => {
@@ -127,6 +129,7 @@ export function NewsView({
     const found = page.current.querySelector(`[data-story="${CSS.escape(String(sought.id))}"]`);
     if (!found) { onOpenNews(sought.item); return undefined; }
     found.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    found.querySelector("a")?.focus({ preventScroll: true });
     found.classList.add("is-found");
     const timer = setTimeout(() => found.classList.remove("is-found"), 2600);
     return () => { clearTimeout(timer); found.classList.remove("is-found"); };
@@ -135,8 +138,11 @@ export function NewsView({
   const pickLine = ({ item }) => {
     if (tab === "calendar") eventCard.open(item);
     else if (tab === "corporate") {
-      changeCorporateFilters(was => ({ ...was, query: item.organization || item.tickers?.[0] || "" }));
+      // Of the period on the list, whatever kinds were chosen: the company's own disclosure must be among them.
+      changeCorporateFilters(({ from, to, earlier, merge }) => ({ ...defaultFilters(), from, to, earlier, merge, query: item.organization || item.tickers?.[0] || "" }));
+      if (instrument !== "all") selectInstrument("all");
       tabs.current.scrollIntoView({ block: "start" });
+      tabs.current.querySelector(".active").focus({ preventScroll: true });
     } else {
       setNewsSearch("");
       if (stream.topic || stream.tone) selectStream({ topic: "", tone: "" });
@@ -150,7 +156,7 @@ export function NewsView({
       {!corporateDetail && <NewsHeader tab={tab} title={tx.title} section={tab !== "general" && tx.tabs?.[tab]} language={language}
         hint={tab === "corporate" && instrument !== "all" && tx.instrumentHint?.[instrument] || copy.hints[tab]}
         {...header} onPick={pickLine} counts={places?.counts} region={region} />}
-      <div className="newsdesk-tabbar" ref={tabs}><NewsTabs tab={tab} names={tx.tabs} title={tx.title} count={places?.total} onSelect={selectTab} /></div>
+      <div className="newsdesk-tabbar" ref={tabs}><NewsTabs tab={tab} names={tx.tabs} title={tx.title} count={tab === "general" && !loading && !error ? places?.total ?? sourceItems.length : undefined} onSelect={selectTab} /></div>
 
       {tab === "general" && <>
         <div className="newsdesk-tools" ref={tools}>
@@ -181,7 +187,7 @@ export function NewsView({
             {[0, 1, 2, 3].map(i => <span key={i} className="newsdesk-loading-card" />)}
           </div>
           <RowSkeleton rows={4} />
-        </div> : error ? <div className="led-empty">{tx.error}</div> : !items.length && (whole || restFailed) ? <div className="led-empty">
+        </div> : error ? <div className="led-empty" role="alert">{tx.error}<span className="region-next"><button type="button" onClick={reload}>{(STREAM_COPY[language] || STREAM_COPY.ru).retry}</button></span></div> : !items.length && whole ? <div className="led-empty">
           {selection?.length === 0 ? tx.publishers.empty : newsSearch.trim() ? language === "en" ? "No news matches your search." : language === "uz" ? "So‘rovingiz bo‘yicha yangiliklar yo‘q." : "По вашему запросу новостей нет." : region ? <>
             {tx.regions.empty}
             <span className="region-next">

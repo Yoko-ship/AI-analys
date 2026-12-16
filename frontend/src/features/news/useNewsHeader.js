@@ -18,15 +18,15 @@ const tashkentClock = () => new Date().toLocaleTimeString("en-GB", { timeZone: "
 export function useNewsHeader({ tab, language, general }) {
   const [told, setTold] = React.useState({});
   const report = React.useCallback((from, data) => setTold(was => ({ ...was, [from]: data })), []);
-  const { items, listed, places, days, ready } = general, data = told[tab];
+  const { items, newest, listed, places, days, ready } = general, data = told[tab];
   const said = React.useMemo(() => {
     const lang = HEADER_COPY[language] ? language : "ru", copy = HEADER_COPY[lang], today = tashkentToday();
     const locale = lang === "en" ? "en-GB" : lang === "uz" ? "uz" : "ru-RU";
-    const last = list => {
-      const stamp = list.reduce((latest, item) => String(item.published_at || "") > latest ? String(item.published_at) : latest, "");
-      return stamp ? [shortDay(stamp.slice(0, 10), locale, today), clockTime(stamp)].filter(Boolean).join(", ") : "";
-    };
-    if (tab === "general") return !ready ? NONE : { figures: generalFigures({ places, listed, days, names: REGION_NAMES[lang], copy }), updated: last(items),
+    const moment = stamp => stamp ? [shortDay(stamp.slice(0, 10), locale, today), clockTime(stamp)].filter(Boolean).join(", ") : "";
+    const last = list => moment(list.reduce((latest, item) => String(item.published_at || "") > latest ? String(item.published_at) : latest, ""));
+    if (tab === "general") return !ready ? NONE : { figures: generalFigures({ places, listed, days, names: REGION_NAMES[lang], copy }), 
+      // The whole feed's, like the figures: a quiet region must not make the site look days old.
+      updated: newest === undefined ? last(items) : moment(newest),
       lines: generalTape(items, { locale, today, headline: item => edHeadline(item, lang).text }) };
     if (tab === "corporate") return !data ? NONE : { figures: corporateFigures({ ...data, copy }), updated: last(data.stories),
       lines: corporateTape(data.stories, { locale, today, pick: title => pickText(title, lang) }) };
@@ -36,6 +36,6 @@ export function useNewsHeader({ tab, language, general }) {
     const month = data.month && formatDay(data.month, locale, { month: "long" });
     return { figures: calendarFigures({ events: data.events, month, ahead, today, locale, copy }), updated,
       lines: calendarTape(ahead, { locale, today, describe: event => event.type === "dividend" ? paymentText(event, tx, locale) : eventTitle(event, lang, tx, locale, forms) }) };
-  }, [tab, language, items, listed, places, days, ready, data]);
+  }, [tab, language, items, newest, listed, places, days, ready, data]);
   return { ...said, report };
 }

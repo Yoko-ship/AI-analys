@@ -7,14 +7,16 @@ const TOTAL = 90;
 const stories = feed({ size: TOTAL }).map((item, i) => ({ ...item, type: i % 4 ? 'market' : 'regulatory', tickers: i % 2 ? ['HMKB'] : i % 10 ? [] : ['UZMK'], regions: i % 3 ? [] : [i % 2 ? 'sa' : 'qa'], source: i % 5 ? 'Spot.uz' : 'Kun.uz' }));
 const tone = name => stories.filter(item => item.tone === name).length;
 
-async function openNews(page, path = '/news', { gate, width = 1440 } = {}) {
+async function openNews(page, path = '/news', { gate, width = 1440, language, broken = () => false } = {}) {
   await page.setViewportSize({ width, height: 900 });
+  if (language) await page.addInitScript(value => localStorage.setItem('uz_stock_analyzer_language', value), language);
   const site = await openSite(page, '/market');
   await page.route('**/api/news/feed?**', async route => {
     const url = new URL(route.request().url()), region = url.searchParams.get('region'), limit = Number(url.searchParams.get('limit'));
     if (gate) await gate(limit);
+    if (broken(limit)) return route.fulfill({ status: 500, json: { ok: false } });
     const items = stories.filter(item => !region || item.regions.includes(region));
-    return route.fulfill({ json: { ok: true, items: items.slice(0, limit), total: TOTAL, placed: stories.filter(item => item.regions.length).length, tones: { positive: tone('positive'), negative: tone('negative') },
+    return route.fulfill({ json: { ok: true, items: items.slice(0, limit), total: TOTAL, newest: stories[0].published_at, placed: stories.filter(item => item.regions.length).length, tones: { positive: tone('positive'), negative: tone('negative') },
       regions: Object.fromEntries(CODES.map(code => [code, stories.filter(item => item.regions.includes(code)).length])), latest: {}, period: { start: '2026-11-16', end: '2026-12-15' },
       tickers: [{ ticker: 'HMKB', count: 45 }, { ticker: 'UZMK', count: 9 }], publishers: ['Kun.uz', 'Spot.uz'], publisher_counts: { 'Kun.uz': 18, 'Spot.uz': 72 } } });
   });
@@ -35,21 +37,23 @@ test('the figures are those of the whole country, and stay so when a region is c
   await expect(figures(page)).toHaveText(said);
 });
 
-for (const width of [390, 820, 1440]) test(`the header keeps its height while it loads and between tabs at ${width}px`, async ({ page }) => {
+for (const [width, language] of [[390], [820], [1440], [820, 'en'], [1440, 'en'], [390, 'uz'], [1440, 'uz']]) test(`the header keeps its height while it loads and between tabs at ${width}px ${language || ''}`, async ({ page }) => {
   let open;
   const closed = new Promise(resolve => { open = resolve; });
-  await openNews(page, '/news', { gate: () => closed, width });
+  await openNews(page, '/news', { gate: () => closed, width, language });
   const height = () => page.locator('.newsdesk-head').evaluate(el => el.offsetHeight);
   await expect(figures(page).first()).toHaveClass(/is-waiting/);
   await page.evaluate(() => document.fonts.ready);
-  const first = await height();
+  const first = await height(), places = () => page.locator('.newsdesk-tab').evaluateAll(all => all.map(el => Math.round(el.getBoundingClientRect().left))), tabs = await places();
   open();
   await expect(figures(page).first()).toContainText(String(TOTAL));
   expect(await height()).toBe(first);
+  expect(await places()).toEqual(tabs);
   for (const tab of ['corporate', 'calendar']) {
     await page.locator(`[data-tab="${tab}"]`).click();
     await expect(page.locator('.newsdesk-figures .is-waiting')).toHaveCount(0);
     expect(await height(), tab).toBe(first);
+    expect(await places(), tab).toEqual(tabs);
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   if (width === 390) expect(first).toBeLessThan(240);
@@ -66,8 +70,10 @@ test('a headline in the running line leads to its story, whatever hid it', async
   await page.keyboard.press('Enter');
   await expect(search(page)).toHaveValue('');
   await expect(page).toHaveURL(/\/news$/);
-  await expect(page.locator('.is-found')).toBeInViewport();
-  await expect(page.locator('.is-found')).toContainText('№10');
+  // The keyboard goes on from the story, not from the line.
+  const story = page.locator('[data-story]').filter({ has: page.locator('a:focus') });
+  await expect(story).toContainText('№10');
+  await expect(story).toBeInViewport();
 });
 
 test('a headline whose story is not drawn opens the story itself', async ({ page }) => {
@@ -174,4 +180,93 @@ for (const motion of ['no-preference', 'reduce']) test(`with motion «${motion}�
     await expect(page.locator('.tape-lines[aria-hidden]')).toBeHidden();
   } else await expect.poll(() => page.evaluate(() => window.risen)).toBeGreaterThan(0);
   await expect(last).toHaveCSS('opacity', '1');
+});
+
+test('the line the keyboard reaches is wound into view before it is opened', async ({ page }) => {
+  await openNews(page);
+  await expect(lines(page).first()).toBeVisible();
+  await lines(page).first().focus();
+  for (let i = 0; i < 12; i++) {
+    await page.keyboard.press('Tab');
+    const left = await page.evaluate(() => document.activeElement.getBoundingClientRect().left);
+    expect(left, `line ${i + 2}`).toBeGreaterThan(40);
+    expect(left, `line ${i + 2}`).toBeLessThan(400);
+  }
+});
+
+test('a line that fits stands still and is shown once', async ({ page }) => {
+  await openSite(page, '/market');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.route('**/api/news/feed?**', route => route.fulfill({ json: { ok: true, items: stories.slice(0, 1).map(item => ({ ...item, title: 'Короткая новость' })), total: 1, publishers: ['Spot.uz'] } }));
+  await page.goto('/news');
+  await expect(page.locator('.tape button')).toHaveCount(1);
+  await expect(page.locator('.tape-track')).toHaveCSS('animation-name', 'none');
+});
+
+test('the time of the last update is that of the whole feed, whatever region is open', async ({ page }) => {
+  await openNews(page);
+  const said = await page.locator('.newsdesk-updated b').textContent();
+  expect(said).toContain('12:00');
+  await page.goto('/news?region=sa');
+  await expect(page.locator('.newsdesk-updated b')).toHaveText(said);
+  await page.goto('/news?region=xo');
+  await expect(page.locator('.newsdesk-updated b')).toHaveText(said);
+});
+
+test('Back from a story finds the search as it was typed, and nothing of it in the address', async ({ page }) => {
+  await openNews(page);
+  await search(page).fill('№8');
+  const found = await page.locator('.stream-story').count();
+  expect(found).toBeGreaterThan(1);
+  await page.mouse.wheel(0, 300);
+  await page.waitForTimeout(400);
+  const before = await page.evaluate(() => scrollY);
+  await page.locator('.stream-story a').nth(1).evaluate(link => link.click());
+  await expect(page).toHaveURL(/\/news\/\d+$/);
+  await page.goBack();
+  await expect(search(page)).toHaveValue('№8');
+  await expect(page.locator('.stream-story')).toHaveCount(found);
+  await expect(page).toHaveURL(/\/news$/);
+  await expect.poll(async () => Math.abs(await page.evaluate(() => scrollY) - before)).toBeLessThan(60);
+  // It belongs to that visit: the page opened anew is the whole feed.
+  await page.goto('/market');
+  await page.goto('/news');
+  await expect(search(page)).toHaveValue('');
+});
+
+test('a search in a feed that came in part says so instead of claiming there is nothing', async ({ page }) => {
+  let down = true;
+  await openNews(page, '/news', { broken: limit => down && limit > 60 });
+  await expect(page.getByRole('alert')).toContainText('не загрузились');
+  await search(page).fill('№85');
+  await expect(page.getByText('По вашему запросу новостей нет.')).toHaveCount(0);
+  await expect(page.getByRole('alert')).toContainText('не загрузились');
+  down = false;
+  await page.getByRole('button', { name: 'Повторить' }).click();
+  await expect(page.locator('.stream-story')).toHaveCount(1);
+});
+
+test('general news that did not load can be asked for again', async ({ page }) => {
+  let down = true;
+  await openNews(page, '/news', { broken: () => down });
+  await expect(page.locator('.led-empty')).toContainText('Не удалось');
+  down = false;
+  await page.locator('.led-empty').getByRole('button', { name: 'Повторить' }).click();
+  await expect(page.locator('.newsdesk-lead')).toBeVisible();
+});
+
+for (const to of [300, 1500]) test(`a reload finds the news where they were, ${to}px down`, async ({ page }) => {
+  // The stories come late, as they do: the page is short at first and grows above its footer.
+  await openNews(page, '/news', { gate: () => new Promise(resolve => setTimeout(resolve, 400)) });
+  await expect(page.locator('.stream-story').first()).toBeVisible();
+  await page.evaluate(top => window.scrollTo(0, top), to);
+  await page.waitForTimeout(200);
+  await page.reload();
+  await expect(page.locator('.stream-story').first()).toBeAttached();
+  await expect.poll(async () => Math.abs(await page.evaluate(() => scrollY) - to)).toBeLessThan(3);
+  await page.waitForTimeout(600);
+  expect(Math.abs(await page.evaluate(() => scrollY) - to)).toBeLessThan(3);
+  // The reader is free to go on at once.
+  await page.mouse.wheel(0, 200);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(to + 100);
 });

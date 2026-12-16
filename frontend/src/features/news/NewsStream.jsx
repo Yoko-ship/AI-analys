@@ -105,7 +105,7 @@ export function NewsStream({ items, all, newest, whole, failed, onRetry, place, 
             {day && <DayCard day={day} facts={facts.get(day)} above={(facts.get(day)?.count || 0) - listed} today={today} language={language} copy={copy} />}
             {view === "compact" ? <div className="stream-items">{blocks.map(({ items: [item] }) => <Line key={item.id || item.url} item={item} story={told} />)}</div> : <DayStories blocks={blocks} story={told} />}
           </section>)}
-        {!shown.length && (whole || failed) && <p className="stream-nothing">{copy.nothing} <button type="button" className="ghost-btn" onClick={() => onFilters({ topic: "", tone: "" })}>{copy.reset}</button></p>}
+        {!shown.length && (whole || failed && (topic || tone)) && <p className="stream-nothing">{copy.nothing} <button type="button" className="ghost-btn" onClick={() => onFilters({ topic: "", tone: "" })}>{copy.reset}</button></p>}
         {failed && <p className="stream-nothing" role="alert">{copy.restFailed} <button type="button" className="ghost-btn" onClick={onRetry}>{copy.retry}</button></p>}
         {!whole && !failed && <RowSkeleton rows={drawn.length ? 2 : 6} />}
         {rest > 0 && (whole || failed) && <button type="button" className="stream-more" data-track-control="news_more" onClick={() => { ending.current = rest <= STREAM_STEP ? count : null; setGrown({ key, limit: count + STREAM_STEP }); }}><b>{copy.more(Math.min(STREAM_STEP, rest))}</b><span>{copy.left(storyCount(rest, undefined, language))}</span></button>}

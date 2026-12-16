@@ -9,7 +9,8 @@ function useExamples(input, { search, examples, example }) {
     const el = input.current;
     el.placeholder = search;
     if (matches("(prefers-reduced-motion: reduce)")) return undefined;
-    const lines = [search, ...examples.map(example)];
+    // A phone has room for the example alone.
+    const lines = [search, ...examples.map(word => matches("(max-width: 620px)") ? word : example(word))];
     let line = 0, shown = search.length, step = -1, rest = 40;
     const timer = setInterval(() => {
       if (document.hidden || el.value || document.activeElement === el) { if (el.placeholder !== search) el.placeholder = search; return; }
