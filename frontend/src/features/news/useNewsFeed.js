@@ -1,6 +1,6 @@
 import { dataFetch as fetch } from "../../session/dataFetch.js";
 import React from "react";
-import { newsDaysFromLocation, newsInstrumentFromLocation, newsRegionFromLocation, newsTabFromLocation } from "./newsRouting.js";
+import { newsDateFromLocation, newsDaysFromLocation, newsInstrumentFromLocation, newsRegionFromLocation, newsTabFromLocation } from "./newsRouting.js";
 import { DEFAULT_PERIOD, newsQuery } from "./newsRegions.js";
 import { localizedPath, locationLanguage } from "../../lib/languagePath.js";
 import { pageData } from "../../lib/pageData.js";
@@ -46,26 +46,33 @@ export function useNewsFeed({}) {
   const [state, setState] = React.useState(() => keptFeed(tab, selection, region, days));
   const [corporateEventId, setCorporateEventId] = React.useState(() => new URLSearchParams(location.search).get("event"));
   const [instrument, setInstrument] = React.useState(newsInstrumentFromLocation);
+  const [calendarDate, setCalendarDate] = React.useState(newsDateFromLocation);
   React.useEffect(() => {
     const onPop = () => {
       setTab(newsTabFromLocation());
       setInstrument(newsInstrumentFromLocation());
-      setRegion(newsRegionFromLocation());
-      setDays(newsDaysFromLocation());
+      // Other tabs say nothing about the region: it waits for the reader to come back.
+      if (newsTabFromLocation() === "general") {
+        setRegion(newsRegionFromLocation());
+        setDays(newsDaysFromLocation());
+      }
+      setCalendarDate(newsDateFromLocation());
       setCorporateEventId(new URLSearchParams(location.search).get("event"));
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
   // The address is written whole, then read back by `onPop` above.
-  const show = React.useCallback(change => {
+  const show = React.useCallback((change, write = "replaceState") => {
     const query = newsQuery({ tab, instrument, region, days, ...change });
     try {
-      window.history.replaceState({}, "", localizedPath(`/news${query}`, locationLanguage()));
+      window.history[write]({}, "", localizedPath(`/news${query}`, locationLanguage()));
       window.dispatchEvent(new PopStateEvent("popstate"));
     } catch {/* history is unavailable in some embedded views */}
   }, [tab, instrument, region, days]);
   const selectTab = React.useCallback(key => show({ tab: key }), [show]);
+  // A new step in the history, so that Back returns to the disclosure list.
+  const openCalendarDay = React.useCallback(date => show({ tab: "calendar", date }, "pushState"), [show]);
   const selectInstrument = React.useCallback(key => show({ tab: "corporate", instrument: key }), [show]);
   const selectRegion = React.useCallback(code => show({ region: code }), [show]);
   const selectDays = React.useCallback(value => show({ days: value }), [show]);
@@ -105,6 +112,7 @@ export function useNewsFeed({}) {
     instrument,
     region, days, places, selectRegion, selectDays,
     corporateEventId,
+    calendarDate, openCalendarDay,
     selectTab,
     selectInstrument,
     setReloadKey

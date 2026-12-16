@@ -24,6 +24,12 @@ function generalParam(name) {
   if (typeof window === "undefined" || newsTabFromLocation() !== "general") return null;
   return new URLSearchParams(window.location.search).get(name);
 }
+/** The calendar day another part of the news sent the reader to. */
+export function newsDateFromLocation() {
+  if (typeof window === "undefined" || newsTabFromLocation() !== "calendar") return null;
+  const wanted = new URLSearchParams(window.location.search).get("date");
+  return /^\d{4}-\d{2}-\d{2}$/.test(wanted || "") && !isNaN(Date.parse(wanted)) ? wanted : null;
+}
 export function newsRegionFromLocation() {
   const wanted = generalParam("region");
   return REGION_CODES.includes(wanted) ? wanted : null;

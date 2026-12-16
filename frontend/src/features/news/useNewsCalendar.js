@@ -49,14 +49,14 @@ function useEvents(start, end, tick) {
   return state;
 }
 
-export function useNewsCalendar({ language }) {
+export function useNewsCalendar({ language, date }) {
   const lang = normalizeLanguage(language);
   const tx = NEWSCAL_TX[lang] || NEWSCAL_TX.ru;
   const locale = lang === "en" ? "en-US" : lang === "uz" ? "uz" : "ru-RU";
   const today = tashkentToday();
 
-  const [view, setViewState] = React.useState(readView);
-  const [anchor, setAnchor] = React.useState(today);
+  const [view, setViewState] = React.useState(() => date ? "tiles" : readView());
+  const [anchor, setAnchor] = React.useState(date || today);
   const [range, setRangeState] = React.useState({ from: addDays(today, -7), to: addDays(today, 60) });
   const [types, setTypes] = React.useState(() => new Set(EVENT_TYPES));
   const [company, setCompany] = React.useState("");

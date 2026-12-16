@@ -347,8 +347,8 @@ function Detail({ ev, cal, ctx, onOpenCompany, onOpenAnnouncement, onOpenNews })
   );
 }
 
-export function NewsCalendarView({ language, securitiesMap, onOpenCompany, onOpenAnnouncement, onOpenNews }) {
-  const cal = useNewsCalendar({ language });
+export function NewsCalendarView({ language, date, securitiesMap, onOpenCompany, onOpenAnnouncement, onOpenNews }) {
+  const cal = useNewsCalendar({ language, date });
   const [filtersOpen, setFiltersOpen] = React.useState(false);
   const filtersId = React.useId();
   const { lang, tx, locale, view, setView, range, setRange, move, goToday, types, toggleType, setTypes,
@@ -448,7 +448,7 @@ export function NewsCalendarView({ language, securitiesMap, onOpenCompany, onOpe
 
       {events.loading && !events.items.length ? <div className="led-empty">{tx.loading}</div>
         : events.error ? <div className="led-empty">{tx.error}</div>
-          : view === "tiles" ? <CalendarTiles cal={cal} ctx={ctx} securitiesMap={securitiesMap} />
+          : view === "tiles" ? <CalendarTiles target={date} cal={cal} ctx={ctx} securitiesMap={securitiesMap} />
             : view === "week" ? <WeekView cal={cal} ctx={ctx} />
             : view === "list" ? (visible.length
               ? <EventList items={visible} today={today} ctx={ctx} grouped />

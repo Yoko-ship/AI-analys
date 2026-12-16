@@ -183,6 +183,7 @@ body[data-theme="dark"] .led .newscal {
 .led .newscal-tile-days { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: start; gap: 8px; }
 .led .newscal-tile-day { min-width: 0; min-height: 92px; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); }
 .led .newscal-tile-day.today { border-color: var(--accent); }
+.led .newscal-tile-day.is-target { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-light); }
 .led .newscal-tile-dayhead { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin-bottom: 8px; font-size: 11px; color: var(--muted); }
 .led .newscal-tile-dayhead time { text-transform: capitalize; }
 .led .newscal-tile-dayhead > span { font-size: 10px; font-variant-numeric: tabular-nums; }

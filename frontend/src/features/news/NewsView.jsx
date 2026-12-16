@@ -4,14 +4,14 @@ import "./newsDesk.css";
 import "./publisher-picker.css";
 import { PublisherLogo } from "./PublisherLogo.jsx";
 import { markSearchResult, trackProductAction } from '../../lib/productActions.js';
-import { CorporateEvents } from "./CorporateEvents.jsx";
+import { CorporateEvents, corporateFiltersFromLocation } from "./CorporateEvents.jsx";
 import { useTranslationTick } from "./newsTranslation.js";
 import { NewsDeskCard, NewsDeskLead, NewsDeskRow } from "./NewsCards.jsx";
 import { groupByDay, pickFront } from "./newsFront.js";
 import { tashkentToday } from "./calendarEvents.js";
 import { useProgressiveCount } from "../../shared/useProgressiveCount.js";
 import { RowSkeleton } from "../../shared/PageSkeleton.jsx";
-import { NEWS_TABS, NEWS_INSTRUMENTS } from "./newsRouting.js";
+import { NEWS_TABS } from "./newsRouting.js";
 import { NewsCalendarView } from "./NewsCalendarView.jsx";
 import { useNewsFeed } from "./useNewsFeed.js";
 import { RegionMap } from "./RegionMap.jsx";
@@ -34,6 +34,7 @@ export function NewsView({
     publishers, selection, selectPublishers,
     region, days: period, places, selectRegion, selectDays,
     corporateEventId,
+    calendarDate, openCalendarDay,
     selectTab,
     selectInstrument
   } = useNewsFeed({});
@@ -50,6 +51,8 @@ export function NewsView({
     error,
     items: sourceItems
   } = state;
+  // Kept here, above the tabs, so that a look at the calendar does not undo the filters.
+  const [corporateFilters, setCorporateFilters] = React.useState(corporateFiltersFromLocation);
   const [sourcesOpen, setSourcesOpen] = React.useState(false);
   const activePublishers = publishers.filter(name => selection === null || selection.includes(name));
   const [newsSearch, setNewsSearch] = React.useState("");
@@ -153,21 +156,7 @@ export function NewsView({
           language={language} tx={tx.regions} securitiesMap={securitiesMap} onRegion={chooseRegion} onOpenCompany={onOpenCompany} />}
       </>}
 
-      {/* A second row, not three more tabs beside the first: this narrows
-          «Корпоративные», it is not a fourth peer of it. */}
-      {tab === "corporate" && !corporateDetail && <div className="newsdesk-subtabs" role="group" aria-label={tx.tabs && tx.tabs.corporate || "corporate"}>
-          {NEWS_INSTRUMENTS.map(key => <button
-            key={key}
-            type="button"
-            className={`newsdesk-subtab ${instrument === key ? "active" : ""}`}
-            data-track-control="news_instrument" data-track-value={key} aria-pressed={instrument === key}
-            onClick={() => selectInstrument(key)}
-          >
-              {tx.instruments && tx.instruments[key] || key}
-            </button>)}
-        </div>}
-
-      {tab === "corporate" ? <CorporateEvents apiFetch={apiFetch} signedIn={signedIn} securitiesMap={securitiesMap} language={language} favoriteTickers={favoriteTickers} instrument={instrument} onOpenCompany={onOpenCompany} /> : tab === "calendar" ? <NewsCalendarView language={language} securitiesMap={securitiesMap} onOpenCompany={onOpenCompany} onOpenAnnouncement={onOpenAnnouncement} onOpenNews={onOpenNews} /> : loading ? <div className="newsdesk-loading" role="status" aria-label={tx.loadingText}>
+      {tab === "corporate" ? <CorporateEvents apiFetch={apiFetch} signedIn={signedIn} securitiesMap={securitiesMap} language={language} favoriteTickers={favoriteTickers} instrument={instrument} onInstrument={selectInstrument} filters={corporateFilters} onFilters={setCorporateFilters} onOpenDay={openCalendarDay} onOpenCompany={onOpenCompany} /> : tab === "calendar" ? <NewsCalendarView key={calendarDate || "today"} date={calendarDate} language={language} securitiesMap={securitiesMap} onOpenCompany={onOpenCompany} onOpenAnnouncement={onOpenAnnouncement} onOpenNews={onOpenNews} /> : loading ? <div className="newsdesk-loading" role="status" aria-label={tx.loadingText}>
           <div className="newsdesk-front" aria-hidden="true">
             <span className="newsdesk-loading-lead" />
             {[0, 1, 2, 3].map(i => <span key={i} className="newsdesk-loading-card" />)}

@@ -6,6 +6,7 @@
 // for 1 October is on 1 October for a reader in New York too.
 import { matchesSecurity } from "../../lib/nameSearch.js";
 import { localizedCalendarTitle } from "../../lib/calendarTitle.js";
+import { uzbekDay } from "../../lib/dayMonth.js";
 
 const pad = (n) => String(n).padStart(2, "0");
 
@@ -136,6 +137,7 @@ export function formatDay(iso, locale, opts = { day: "numeric", month: "short", 
   if (!iso) return "";
   const { y, m, d } = splitDay(iso);
   if (!y) return "";
+  if (String(locale).startsWith("uz")) return uzbekDay(iso, opts);
   return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString(locale, { timeZone: "UTC", ...opts });
 }
 

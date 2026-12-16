@@ -116,9 +116,10 @@ test('a link to a region survives a reload, Back and another tab', async ({ page
   await page.locator('[data-tab="corporate"]').click();
   await expect(page).toHaveURL(/\/news\?tab=corporate$/);
   await expect(page.locator('.region-map')).toHaveCount(0);
+  // The other tab has no regions, and the reader comes back to the one they were reading.
   await page.locator('[data-tab="general"]').click();
-  await expect(page).toHaveURL(/\/news$/);
-  await expect(page.locator('.newsdesk-lead')).toHaveCount(1);
+  await expect(page).toHaveURL(/region=sa&days=90$/);
+  await expect(links(page)).toHaveCount(expected('sa', 90));
 });
 
 test('a region without stories says so and offers the whole country', async ({ page }) => {

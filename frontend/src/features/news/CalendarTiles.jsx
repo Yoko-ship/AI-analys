@@ -5,11 +5,11 @@ import { addDays, eventTitle, formatDay, viewWindow } from './calendarEvents.js'
 
 const DAY_CAP = 20;
 
-function TileDay({ iso, events, today, ctx, securitiesMap }) {
+function TileDay({ iso, events, today, target, ctx, securitiesMap }) {
   const [expanded, setExpanded] = React.useState(false);
   const { tx, locale, lang, forms, open } = ctx;
   const label = formatDay(iso, locale, { weekday:'long', day:'numeric', month:'short' });
-  return <section className={`newscal-tile-day${iso === today ? ' today' : ''}`} data-date={iso} aria-label={label}>
+  return <section className={`newscal-tile-day${iso === today ? ' today' : ''}${iso === target ? ' is-target' : ''}`} data-date={iso} aria-label={label}>
     <header className="newscal-tile-dayhead">
       <time dateTime={iso}>{label}</time>
       {events.length > 0 && <span aria-label={tx.dayEvents(events.length)}>{events.length}</span>}
@@ -36,16 +36,21 @@ function TileDay({ iso, events, today, ctx, securitiesMap }) {
   </section>;
 }
 
-export function CalendarTiles({ cal, ctx, securitiesMap = {} }) {
+export function CalendarTiles({ target, cal, ctx, securitiesMap = {} }) {
+  const tiles = React.useRef(null);
+  const loaded = !cal.events.loading;
+  React.useEffect(() => {
+    if (target && loaded) tiles.current.querySelector(`[data-date="${target}"]`)?.scrollIntoView({ block: 'center' });
+  }, [target, loaded]);
   const { start } = viewWindow('tiles',cal.anchor);
   const weeks = Array.from({length:4},(_,i)=>Array.from({length:7},(_,j)=>addDays(start,i*7+j)));
-  return <div className="newscal-tiles" aria-label={ctx.monthLabel}>
+  return <div ref={tiles} className="newscal-tiles" aria-label={ctx.monthLabel}>
     {!cal.visible.length && <p className="led-empty">{cal.filtered ? ctx.tx.emptyFiltered : ctx.tx.empty}</p>}
     {weeks.map(days => <section key={days[0]} className="newscal-tile-week" data-week={days[0]}>
       <h3>{ctx.tx.weekOf(formatDay(days[0],ctx.locale,{day:'numeric',month:'long'}))}</h3>
       <div className="newscal-tile-days">
         {days.filter((iso,i)=>i < 5 || cal.byDay.has(iso)).map(iso =>
-          <TileDay key={iso} iso={iso} events={cal.byDay.get(iso) || []} today={cal.today} ctx={ctx} securitiesMap={securitiesMap} />)}
+          <TileDay key={iso} iso={iso} events={cal.byDay.get(iso) || []} today={cal.today} target={target} ctx={ctx} securitiesMap={securitiesMap} />)}
       </div>
     </section>)}
   </div>;
