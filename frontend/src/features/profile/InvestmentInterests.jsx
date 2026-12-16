@@ -1,18 +1,12 @@
 import {useRef,useState,useEffect} from 'react';
 import {createPortal} from 'react-dom';
 import './investor-workspace.css';
-export const INTERESTS=[
- ['dividends','Дивидендные акции','Dividend shares','Dividend aksiyalari'],['telecom','Телеком','Telecom','Telekom'],
- ['fundamentals','Фундаментальный анализ','Fundamental analysis','Fundamental tahlil'],['banks','Банки','Banks','Banklar'],
- ['insurance','Страхование','Insurance','Sug‘urta'],['energy','Энергетика','Energy','Energetika'],
- ['industry','Промышленность','Industry','Sanoat'],['bonds','Облигации','Bonds','Obligatsiyalar'],
- ['low_volatility','Низкая волатильность','Low volatility','Past o‘zgaruvchanlik'],['growth','Высокий рост','High growth','Yuqori o‘sish'],
- ['corporate','Корпоративные события','Corporate events','Korporativ voqealar']];
+import {INTERESTS,interestLabel} from '../../shared/investmentInterests.js';
 export function InvestmentInterests({language,values=[],apiFetch,onRefresh,onExplore}){
  const [editing,setEditing]=useState(false),[selected,setSelected]=useState(values),[busy,setBusy]=useState(false),[error,setError]=useState(false);
  const dialog=useRef(null),opener=useRef(null);
  const t=(ru,en,uz)=>language==='en'?en:language==='uz'?uz:ru;
- const label=row=>row[language==='en'?2:language==='uz'?3:1];
+ const label=row=>interestLabel(row,language);
  useEffect(()=>{if(!editing)return;const trigger=opener.current;dialog.current?.showModal();return()=>trigger?.focus();},[editing]);
  const close=()=>{if(!busy)setEditing(false);};
  const save=async()=>{

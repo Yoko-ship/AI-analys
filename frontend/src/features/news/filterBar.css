@@ -1,0 +1,68 @@
+/* The filter block of corporate news and of the calendar: main choice above, narrowing below. */
+.filterbar { position: sticky; top: calc(var(--topbar-h, 80px) + 10px); z-index: 20; margin: 0 0 24px; border: 1px solid var(--border-hover); border-radius: var(--workspace-radius); background: var(--panel); box-shadow: var(--shadow-sm); --filter-h: 36px; }
+.filterbar-row { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 12px; }
+.filterbar-row + .filterbar-row { border-top: 1px solid var(--border); }
+.filterbar-row > .strip { flex: 1; }
+/* The page slides under the bar, not through the gap above it. */
+.filterbar::before { content: ""; position: absolute; inset: -12px -1px calc(100% + 1px); background: var(--bg); }
+.filterbar:has(.filterbar-panel:not([hidden])) { position: static; }
+:where(.filterbar) :where(button, select) { font: inherit; cursor: pointer; }
+.filterbar :is(button, input, select):focus-visible { outline-offset: 1px; }
+
+.filter-choice { display: flex; flex: none; gap: 2px; padding: 3px; border-radius: 10px; background: var(--surface-2); }
+.filter-choice button { min-height: calc(var(--filter-h) - 6px); padding: 0 12px; border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.filter-choice button:hover { color: var(--text); }
+.filter-choice button.active { background: var(--panel-elevated); color: var(--text); box-shadow: 0 0 0 1px var(--border-hover); }
+
+/* A category or an event type: its colour is in the icon and, when chosen, in the frame. */
+.filter-tag { display: inline-flex; align-items: center; gap: 8px; min-height: var(--filter-h); padding: 0 12px 0 8px; border: 1px solid var(--border-hover); border-radius: 10px; background: none; color: var(--text-secondary); font-size: 12.5px; font-weight: 500; white-space: nowrap; }
+.filter-tag.is-all { padding-left: 12px; }
+.filter-tag:hover { border-color: var(--border-hover); color: var(--text); }
+.filter-tag[aria-pressed=true] { border-color: var(--tag, var(--accent)); background: color-mix(in srgb, var(--tag, var(--accent)) 12%, transparent); color: var(--text); }
+.filter-tag b { color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }
+.filter-tag.is-empty { color: var(--muted); }
+
+.filter-switch { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: var(--filter-h); padding: 0 6px; color: var(--text-secondary); font-size: 12.5px; white-space: nowrap; cursor: pointer; }
+.filter-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.filter-switch i { position: relative; width: 30px; height: 18px; border-radius: 18px; background: var(--muted); transition: background .2s; }
+.filter-switch i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--panel); transition: transform .2s; }
+.filter-switch input:checked + i { background: var(--accent); }
+.filter-switch input:checked + i::after { transform: translateX(12px); }
+.filter-switch input:focus-visible + i { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.filter-more { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: var(--filter-h); padding: 0 10px; border: 0; border-radius: 10px; background: none; color: var(--text-secondary); font-size: 12.5px; }
+.filter-more:hover, .filter-more[aria-expanded=true] { background: var(--surface-2); color: var(--text); }
+.filter-more b { min-width: 18px; padding: 1px 5px; border-radius: 9px; background: var(--accent-light); color: var(--accent); font-size: 11px; }
+.filter-more svg { transition: transform .2s; }
+.filter-more[aria-expanded=true] svg { transform: rotate(180deg); }
+
+.filter-search { position: relative; flex: 0 1 260px; min-width: 150px; margin-left: auto; color: var(--muted); }
+.filter-search svg { position: absolute; left: 12px; top: calc(50% - 7px); pointer-events: none; }
+.filter-search input { width: 100%; height: var(--filter-h); padding: 0 10px 0 34px; border: 1px solid var(--border-hover); border-radius: 10px; background: var(--bg-2); color: var(--text); font: inherit; font-size: 13px; }
+.filter-search input::placeholder { color: var(--muted); opacity: 1; }
+.filter-count { flex: none; margin: 0; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.filter-count b { color: var(--text); }
+.filter-count button { margin-left: 4px; padding: 6px; border: 0; background: none; color: var(--accent); font-weight: 600; }
+/* Its place is kept, so the search does not move under the first typed letter. */
+.filter-count .is-idle { visibility: hidden; }
+.filter-count button:hover { text-decoration: underline; }
+
+.filterbar-panel:not([hidden]) { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding: 12px; border-top: 1px solid var(--border); }
+.filterbar-panel label { display: grid; flex: 1 1 150px; gap: 6px; min-width: 0; color: var(--muted); font-size: 12px; }
+.filterbar-panel :is(input, select) { width: 100%; min-width: 0; height: 40px; padding: 0 10px; border: 1px solid var(--border-hover); border-radius: 10px; background: var(--bg-2); color: var(--text); font: inherit; font-size: 13px; }
+
+@media (prefers-reduced-motion: reduce) { .filter-switch i, .filter-switch i::after, .filter-more svg { transition: none; } }
+/* Two short rows do not fit beside a sidebar-wide search: the switches go under it. */
+@media (max-width: 1100px) { .filterbar-row { flex-wrap: wrap; } }
+@media (max-width: 760px) {
+  .filterbar { position: static; --filter-h: 42px; }
+  .filter-search { order: -2; flex: 1 1 0; min-width: 0; }
+  .filter-search input, .filterbar-panel :is(input, select) { font-size: 16px; }
+  .filter-count { order: -1; }
+  .filter-count .is-idle { display: none; }
+  .filter-choice { flex: 1 1 100%; }
+  .filter-choice button { flex: 1; padding: 0 8px; }
+  .filter-switch { flex: 1 1 auto; padding: 0; }
+  .filter-more { padding: 0 4px; }
+  .filterbar-row > .strip { flex: 1 1 100%; }
+}

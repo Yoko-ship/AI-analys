@@ -1669,6 +1669,10 @@ def test_cbsk_q2_short_term_loans_are_debt_and_missing_is_not_zero(monkeypatch, 
         assert debt['value'] == pytest.approx(36000000 / 173774432)
         assert debt['numerator_value'] == 36000000
         assert {'570', '580', '730', '740', '750'} <= {c.get('source_code') for c in debt['components']}
+    # D/E counts every liability, so a missing loan line does not affect it.
+    leverage = out['liabilities_to_equity']
+    assert leverage['value'] == pytest.approx(51514234 / 173774432)
+    assert 'flags' not in leverage and 'note_ru' not in leverage
     assert out['price_to_book']['value'] is None
     assert out['price_to_book']['missing_inputs'] == ['common_equity', 'ordinary_shares']
     assert out['eps_basic']['value'] is None
@@ -1880,7 +1884,7 @@ def test_blocked_filings_and_financial_sectors_do_not_gain_enterprise_metrics(re
     for org in ('bank', 'insurance', 'investment_fund_ifrs_annual'):
         report['issuer']['organization_type'] = org
         keys = metrics(report).keys()
-        assert not {'operating_margin', 'book_value', 'interest_debt_to_equity', 'ebit'} & keys
+        assert not {'operating_margin', 'book_value', 'interest_debt_to_equity', 'liabilities_to_equity', 'ebit'} & keys
         if org in ('bank', 'insurance'):
             assert {'eps_basic', 'price_to_book', 'book_value_per_share'} <= keys
 
@@ -2625,3 +2629,50 @@ def test_uzmk_issuer_pe_uses_full_ttm_when_basic_eps_inputs_are_missing(report, 
     rows['2025-06-30'] = [dict(prior, role='PRIMARY')]
     rows['2026-06-30'] = [current, dict(prior, value=None, quality='blocked')]
     assert 'issuer_pe_ttm' not in metrics(report)
+
+
+def leverage_report(report, monkeypatch, *, equity, liabilities, other_payables, loans=0, quality='valid'):
+    for fact in report['verified_facts']:
+        if fact['metric_code'] in {'total_equity', 'total_assets', 'total_liabilities'}:
+            fact['value'] = {'total_equity': equity, 'total_liabilities': liabilities,
+                             'total_assets': equity + liabilities}[fact['metric_code']]
+    report['verified_facts'] = [f for f in report['verified_facts'] if f['metric_code'] != 'total_liabilities']
+    rows = source_rows(report, total_liabilities=liabilities, bank_borrowings_long=0, other_borrowings_long=0,
+                       bank_borrowings_short=loans, other_borrowings_short=0, current_portion_long_term_debt=0,
+                       other_payables_line=other_payables)
+    rows[-1].update(metric_id=None, source_form='F1', source_code='760', quality=quality)
+    inject(monkeypatch, rows)
+    return metrics(report)
+
+
+def test_company_without_loans_still_has_a_debt_to_equity_ratio(report, monkeypatch):
+    # BIOK, Openinfo quarterly report 18938 (30.09.2026): no loans, 36.9 bn of liabilities.
+    out = leverage_report(report, monkeypatch, equity=130595895, liabilities=36921587, other_payables=480000)
+    assert out['interest_debt_to_equity']['value'] == 0
+    assert out['liabilities_to_equity']['value'] == pytest.approx(0.28272, abs=1e-5)
+    assert out['liabilities_to_equity']['name_ru'] == 'Долг / капитал (D/E)'
+    assert out['interest_debt_to_equity']['name_ru'] == 'Кредиты / капитал'
+    assert 'flags' not in out['liabilities_to_equity']
+
+
+@pytest.mark.parametrize(('share', 'quality', 'noted'), [
+    (99.8, 'valid', True),    # URTS exchange, 30.09.2026
+    (50.1, 'valid', True), (50, 'valid', False),
+    (26.4, 'valid', False),   # UZMT, the next highest of 40 issuers
+    (99.8, 'blocked', False),
+])
+def test_other_payables_are_named_only_where_they_are_most_of_the_liabilities(report, monkeypatch, share, quality, noted):
+    item = leverage_report(report, monkeypatch, equity=1000, liabilities=16000, other_payables=share * 160,
+                           quality=quality)['liabilities_to_equity']
+    assert item['value'] == 16
+    assert (item.get('flags') == ['OTHER_PAYABLES_DOMINATE']) is noted
+    assert ('note_ru' in item) is noted
+    if noted:
+        assert item['note_ru'].startswith(f'{int(share)} % обязательств')
+
+
+@pytest.mark.parametrize('equity', [0, -5])
+def test_debt_to_equity_needs_positive_equity(report, monkeypatch, equity):
+    item = leverage_report(report, monkeypatch, equity=equity, liabilities=100, other_payables=0)['liabilities_to_equity']
+    assert item['value'] is None
+    assert item['reason_code'] == 'LIABILITIES_INPUTS_MISSING'

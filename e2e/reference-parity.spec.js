@@ -155,7 +155,7 @@ test('public issuer directory is searchable and opens real company routes',async
 });
 test('corporate detail shows extracted fields and the reason for its attention level',async({page})=>{
  await setup(page);await page.route('**/api/news/corporate-events?**',r=>r.fulfill({json:{ok:true,items:[{id:'license',story_id:'license',organization:'Issuer',title:{en:'Licence returned'},summary:{en:'Voluntary licence return'},stage:'disclosed',category:'risks',priority:1,confidence:'confirmed',priority_provisional:false,priority_explanation:{en:'The issuer reports voluntary licence return.'},facts:[{source_field:'type_activity',label:{en:'Licensed activity'},value:'Payment system',unit:'text'}],source_url:'https://openinfo.uz/ru/facts/23/1',published_at:'2026-10-26',documents:[],document_count:1}],categories:{risks:{en:'Risks'}},facts:{}}}));
- await page.goto('/news?tab=corporate');await page.getByRole('link',{name:'Licence returned',exact:true}).click();
+ await page.goto('/news?tab=corporate');await page.getByRole('link',{name:/Licence returned$/}).click();
  const detail=page.getByTestId('corporate-event-detail');
  await expect(detail).toContainText('Payment system');await expect(detail).toContainText('voluntary licence return');
 });

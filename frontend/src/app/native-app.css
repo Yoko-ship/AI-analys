@@ -417,25 +417,22 @@ html.is-native-app {
 
 /* ── Sign-in (DESIGN.md screen 9) ─────────────────────────────────────────────
    The screen is the form and nothing else: no site header (its «Войти» button
-   points at the screen it is on), no market strip, no card frame around the
-   form. The tabs below it lead back to the data, which needs no account. */
+   points at the screen it is on). The tabs below it lead back to the data,
+   which needs no account. */
 .is-native-app .view-auth .topbar,
-.is-native-app .view-auth .app-footer,
-.is-native-app .auth-market-strip {
+.is-native-app .view-auth .app-footer {
   display: none !important;
 }
 
+/* The site's backdrop reaches every edge of the screen; the room for the
+   language pill is inside it. */
 .is-native-app .view-auth .content {
-  padding-top: calc(56px + env(safe-area-inset-top));
+  padding: 0;
 }
 
-.is-native-app .view-auth .auth-hub-card {
-  /* The frame is not drawn, so its inset would only push «Войти» under the tabs. */
-  margin-top: 0;
-  padding-top: 0;
-  border-color: transparent;
-  background: transparent;
-  box-shadow: none;
+.is-native-app .auth-hub-page {
+  min-height: 100svh;
+  padding-top: calc(48px + env(safe-area-inset-top));
 }
 
 /* Scrolls away with the form, and messages are drawn over it. */

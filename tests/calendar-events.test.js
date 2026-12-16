@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  addDays, addMonths, companyOptions, daysBetween, eventTitle, eventsToCsv, filterEvents, monthGrid,
-  tashkentToday, upcomingEvents, viewWindow, weekRange, weekdayIndex,
+  addDays, addMonths, countText, daysBetween, eventTitle, eventsToCsv, filterEvents, monthGrid,
+  paymentText, tashkentToday, upcomingEvents, weekdayIndex,
 } from "../frontend/src/features/news/calendarEvents.js";
 import { NEWSCAL_TX } from "../frontend/src/features/news/calendarCopy.js";
 
@@ -25,16 +25,6 @@ test("the month grid is whole Monday-first weeks", () => {
   assert.equal(g.days.length % 7, 0);
   assert.equal(g.first, "2026-10-01");
   assert.equal(g.last, "2026-10-31");
-});
-
-test("each view fetches its own window", () => {
-  assert.deepEqual(weekRange("2026-10-09").days.at(0), "2026-10-05");
-  assert.deepEqual(viewWindow("week", "2026-10-09", {}), { start: "2026-10-05", end: "2026-10-11" });
-  assert.deepEqual(viewWindow("list", "2026-10-09", { from: "2026-10-01", to: "2026-12-01" }),
-    { start: "2026-10-01", end: "2026-12-01" });
-  // The tile preview starts this week and includes the next month's events.
-  assert.deepEqual(viewWindow("tiles", "2026-11-18", {}), { start: "2026-11-16", end: "2026-12-13" });
-  assert.deepEqual(viewWindow("tiles", "2026-12-31", {}), { start: "2026-12-28", end: "2027-01-24" });
 });
 
 test("today is the exchange's day, not the reader's", () => {
@@ -67,20 +57,29 @@ test("a dividend step is titled by the class that pays on that day", () => {
     "Отчёт МСФО за 2 кв. 2026");
 });
 
-test("company suggestions are unique and sorted", () => {
-  const opts = companyOptions([...events, events[0]]);
-  assert.deepEqual(opts.map((o) => o.ticker), ["ALFA", "BNGP", "UZMK"]);
-});
-
 test("the CSV has a BOM and one line per event", () => {
   const csv = eventsToCsv(events, "ru", tx, "ru-RU", {});
   assert.ok(csv.startsWith("﻿"));
   assert.equal(csv.split("\r\n").length, events.length + 1);
   assert.match(csv, /"BNGP, BNGPP"/);
+  assert.ok(!csv.split("\r\n")[0].includes('""'), "every column has a heading");
+  const bond = { type: "dividend", kind: "payment_start", date: "2026-12-01", classes: ["bond"], details: { classes: [{ class: "bond", amount: 5 }] } };
+  assert.match(eventsToCsv([bond], "ru", tx, "ru-RU", {}), /"Купон"/);
 });
 
 test("a bond line of the dividend feed is named as bond income", () => {
   const ev = { type: "dividend", kind: "payment_end", classes: ["bond"],
     details: { classes: [{ class: "bond", amount: 23013.69 }] } };
-  assert.equal(eventTitle(ev, "ru", tx, "ru-RU"), "Окончание выплаты дохода · 23\u00a0013,69 сум");
+  assert.equal(eventTitle(ev, "ru", tx, "ru-RU"), "Окончание выплаты купона · 23\u00a0013,69 сум");
+});
+
+test("a payment line names what is paid and how much, and a decision is not called a payment", () => {
+  const paid = events[1], bond = { type: "dividend", kind: "payment_start", classes: ["bond"], details: { classes: [{ class: "bond", amount: 34564.38 }] } };
+  assert.equal(paymentText(paid, tx, "ru-RU"), "Дивиденд · 300 сум");
+  assert.equal(paymentText(bond, tx, "ru-RU"), "Купон · 34\u00a0564,38 сум");
+  const decision = { ...paid, kind: "decision" };
+  assert.equal(paymentText(decision, tx, "ru-RU"), "Решение о дивидендах · 300 сум");
+  assert.equal(countText("dividend", [paid, bond], tx), "2 выплаты");
+  assert.equal(countText("dividend", [paid, decision], tx), "2 по выплатам");
+  assert.equal(countText("meeting", events, tx), "1 собрание");
 });

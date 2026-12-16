@@ -77,6 +77,10 @@ const IFRS_FUND = [
 
 const FORMS = {F2: [BUSINESS], INSURANCE_PL: [INSURER], BANK_PL: [BANK], PL: [BUSINESS, IFRS_INSURER, IFRS_BANK, IFRS_FUND]};
 
+// Lines that reduce profit in every form, shown as positive amounts in tables.
+export const EXPENSE_LINES = new Set(['cost_of_sales', 'insurance_cost', ...OPERATING_COSTS, ...FINANCE_COSTS,
+  'income_tax', 'other_profit_payments', 'credit_loss_expense', 'noninterest_expense', 'fee_expense', 'noncredit_impairment']);
+
 const BANK_DEDUCTIONS = new Set([
   'interest_expense', 'credit_loss_expense', 'noninterest_expense', 'fee_expense',
   ...OPERATING_COSTS, 'noncredit_impairment', 'income_tax',
@@ -96,7 +100,27 @@ function adjustmentLines(definition, amounts) {
   return disclosed.length && reconciles(total.value - sum, [total.value, sum]) ? disclosed : [total];
 }
 
-export function incomeFlow(rows, period) {
+// Some banks file a deduction with a minus sign although the form expects its
+// magnitude. Correct the sign only when the next filed subtotal proves it.
+function correctFiledSigns(amounts, definition) {
+  let prior = amounts.get(definition[0][0]);
+  for (const [id, ...adjustments] of definition.slice(1)) {
+    const total = amounts.get(id);
+    if (!prior || !total) return;
+    const lines = adjustments.flatMap(item => adjustmentLines(item, amounts));
+    const values = [prior, ...lines, total].map(line => line.value);
+    const difference = total.value - prior.value - lines.reduce((sum, line) => sum + line.value, 0);
+    if (!reconciles(difference, values)) {
+      const misfiled = lines.filter(line => line.value > 0 && BANK_DEDUCTIONS.has(line.id) &&
+        reconciles(difference + 2 * line.value, values));
+      if (misfiled.length === 1) amounts.set(misfiled[0].id, {...misfiled[0], value: -misfiled[0].value});
+    }
+    prior = total;
+  }
+}
+
+// Filed income-statement amounts of one period: income positive, deductions negative.
+export function incomeAmounts(rows, period) {
   for (const [form, definitions] of Object.entries(FORMS)) {
     const amounts = new Map();
     const conflicts = new Set();
@@ -110,32 +134,47 @@ export function incomeFlow(rows, period) {
       const value = Number(cell.value) * (form === 'BANK_PL' && BANK_DEDUCTIONS.has(row.metric_id) ? -1 : 1);
       if (!Number.isFinite(value)) continue;
       if (amounts.has(row.metric_id) && amounts.get(row.metric_id).value !== value) conflicts.add(row.metric_id);
-      amounts.set(row.metric_id, {id: row.metric_id, label: row.label, value});
+      amounts.set(row.metric_id, {id: row.metric_id, label: row.label, value, quality: cell.quality, reason: cell.reason});
     }
     for (const metric of conflicts) amounts.delete(metric);
     const definition = definitions.find(stages => amounts.has(stages[0][0]) && amounts.has('net_income'));
     if (!definition) continue;
+    if (form === 'BANK_PL') correctFiledSigns(amounts, definition);
+    return {form, definition, amounts};
+  }
+  return null;
+}
 
-    const totals = [amounts.get(definition[0][0])];
-    const bridges = [];
-    let lines = [];
-    for (const [id, ...adjustments] of definition.slice(1)) {
-      lines.push(...adjustments.flatMap(item => adjustmentLines(item, amounts)));
-      const total = amounts.get(id);
-      if (!total) continue;
-      const prior = totals.at(-1);
-      const entries = [...new Map(lines.map(line => [line.id, line])).values()].filter(line => line.value !== 0);
-      const values = [prior.value, ...entries.map(line => line.value)];
-      const difference = total.value - values.reduce((sum, value) => sum + value, 0);
-      if (!reconciles(difference, [...values, total.value])) entries.push({id: 'difference', value: difference});
-      bridges.push(entries);
-      totals.push(total);
-      lines = [];
-    }
-    const hasBreakdown = totals.length > 2 || bridges.some(entries => entries.some(line => line.id !== 'difference'));
-    if (hasBreakdown && (totals.some(total => total.value) || bridges.some(entries => entries.length))) {
-      return {totals, bridges, issues: incomeReconciliationIssues(rows, period)};
-    }
+/** The chosen period, or the latest one whose filing supports a diagram. */
+export function incomeFlowPeriod(rows, columns, selected) {
+  const periods = columns.filter(column => column.basis !== 'as_of');
+  return periods.find(column => column.key === selected) ||
+    periods.findLast(column => incomeFlow(rows, column.key)) || periods.at(-1);
+}
+
+export function incomeFlow(rows, period) {
+  const filed = incomeAmounts(rows, period);
+  if (!filed) return null;
+  const {definition, amounts} = filed;
+  const totals = [amounts.get(definition[0][0])];
+  const bridges = [];
+  let lines = [];
+  for (const [id, ...adjustments] of definition.slice(1)) {
+    lines.push(...adjustments.flatMap(item => adjustmentLines(item, amounts)));
+    const total = amounts.get(id);
+    if (!total) continue;
+    const prior = totals.at(-1);
+    const entries = [...new Map(lines.map(line => [line.id, line])).values()].filter(line => line.value !== 0);
+    const values = [prior.value, ...entries.map(line => line.value)];
+    const difference = total.value - values.reduce((sum, value) => sum + value, 0);
+    if (!reconciles(difference, [...values, total.value])) entries.push({id: 'difference', value: difference});
+    bridges.push(entries);
+    totals.push(total);
+    lines = [];
+  }
+  const hasBreakdown = totals.length > 2 || bridges.some(entries => entries.some(line => line.id !== 'difference'));
+  if (hasBreakdown && (totals.some(total => total.value) || bridges.some(entries => entries.length))) {
+    return {totals, bridges, issues: incomeReconciliationIssues(rows, period)};
   }
   return null;
 }

@@ -37,6 +37,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 import news_lang
+import news_regions
 import claude_client
 from claude_client import ClaudeCodeClient, ClaudeGatewayClient
 from codex_client import CodexClient, CodexGatewayClient
@@ -70,6 +71,9 @@ class NewsClassification(BaseModel):
     impact: Impact = "none"
     direction: Direction = "unclear"
     topic: Topic = "other"
+    # The regions the event happened in: [] is the whole country, None is «not asked» — a
+    # filing, a story rejected before this question, an answer we could not read.
+    regions: list[str] | None = None
     tickers: list[str] = Field(default_factory=list)
     sectors: list[str] = Field(default_factory=list)
     summary_ru: str = Field(default="", description="Our own 1-2 sentence factual summary in Russian.")
@@ -91,6 +95,11 @@ class NewsClassification(BaseModel):
         if isinstance(v, str):
             return [v] if v.strip() else []
         return [str(x).strip() for x in v if str(x).strip()]
+
+    @field_validator("regions", mode="before")
+    @classmethod
+    def _known_regions(cls, v: Any) -> list[str] | None:
+        return news_regions.known_codes(v)
 
     @field_validator("type", "tone", "impact", "direction", "topic", mode="before")
     @classmethod
@@ -197,6 +206,7 @@ _CLASSIFICATION_SCHEMA = _strict_object({
     "impact": {"type": "string", "enum": ["high", "medium", "low", "none"]},
     "direction": {"type": "string", "enum": ["up", "down", "mixed", "unclear"]},
     "topic": {"type": "string", "enum": ["economy", "markets", "companies", "politics", "technology", "other"]},
+    "regions": {"type": "array", "items": {"type": "string", "enum": list(news_regions.REGIONS)}},
     "tickers": {"type": "array", "items": {"type": "string"}},
     "sectors": {"type": "array", "items": {"type": "string"}},
     "summary_ru": {"type": "string"},
@@ -524,6 +534,20 @@ never a claim of manipulation or "attack"):
    - "politics"   : state decisions, laws/decrees, government programmes, diplomacy with economic stakes
    - "technology" : IT, telecom, fintech, e-commerce, digital services, data centres, AI, crypto
    - "other"      : none of the above fits
+5c. regions — the regions of Uzbekistan where the event itself happens, as codes:
+   "an" Andijan, "nm" Namangan, "fe" Fergana, "kk" Karakalpakstan, "xo" Khorezm, "na" Navoi,
+   "su" Surkhandarya, "sa" Samarkand, "tr" Tashkent Region, "si" Syrdarya, "ji" Jizzakh,
+   "bu" Bukhara, "qa" Kashkadarya, "tc" Tashkent City.
+   - Name a region when the story is about a place in it: a city or district, a project, a plant,
+     a mine or a deposit there. A plant counts where it stands, even if the text does not name the
+     region (Navoiyazot -> "na", the nuclear power plant -> "ji").
+   - Several regions are allowed when the event really happens in each of them.
+   - [] for the whole country: laws, the central bank, national statistics and rankings of regions,
+     even when they name the leading region ("inflation rose, most of all in Samarkand" -> []).
+   - [] when a place is mentioned only in passing: a head office or a bank's address in Tashkent, a
+     meeting room, a person's birthplace, "Tashkent" for the government, the name of a forum.
+   - "tc" only for events in the city itself; "tr" is the region around it, a different place.
+   - The Fergana Valley as a whole is three regions, not "fe": use [] unless one of them is named.
 6. tickers — ONLY symbols from the provided issuer universe that the item is genuinely about. Empty if none.
 7. sectors — affected sectors (e.g. "banking", "cement", "energy"), if any.
 8. summary_ru — YOUR OWN 1-2 sentence factual summary in Russian. Do NOT copy the source's wording.
@@ -533,7 +557,7 @@ never a claim of manipulation or "attack"):
 10. reason — why this class/tone, in AT MOST 12 WORDS. It is an internal note, never shown.
 
 Reply with ONLY a JSON object with keys:
-relevant, relevance_score, type, tone, tone_score, impact, direction, topic, tickers, sectors,
+relevant, relevance_score, type, tone, tone_score, impact, direction, topic, regions, tickers, sectors,
 summary_ru, summary_en, summary_uz, reason."""
 
 

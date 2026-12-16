@@ -1,3 +1,4 @@
+import { matchesSecurity } from "../../lib/nameSearch.js";
 import { Suspense, useEffect, useState } from "react";
 import { t } from "../../shared/i18n.jsx";
 import { ProfileAvatar, readFileAsDataUrl } from "./avatar.jsx";
@@ -107,7 +108,7 @@ export function useProfile({ session: sessionModule, toasts: toastsModule, prefe
   const profileFavorites = Array.isArray(profile?.favorites) ? profile.favorites : [];
   const watchLabel = language === "en" ? "Search watchlist" : language === "uz" ? "Tanlanganlardan qidirish" : "Поиск в избранном";
   const exportWatchLabel = language === "en" ? "Export watchlist CSV" : language === "uz" ? "Tanlanganlarni CSV eksport qilish" : "Экспорт избранного CSV";
-  const shownFavorites = profileFavorites.filter(item => `${item.ticker} ${item.company_name || ""}`.toLowerCase().includes(watchSearch.trim().toLowerCase()));
+  const shownFavorites = profileFavorites.filter(item => matchesSecurity(watchSearch, [item.ticker], [item.company_name]));
   const exportWatchlist = () => {
     const cell = value => `"${String(value ?? "").replace(/^[=+@-]/, "'$&").replace(/"/g, '""')}"`;
     const rows = [["Ticker", "Company", "Price UZS", "Change %"], ...shownFavorites.map(item => {

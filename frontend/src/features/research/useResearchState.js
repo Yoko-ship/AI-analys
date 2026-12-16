@@ -1,3 +1,4 @@
+import { matchesSecurity } from "../../lib/nameSearch.js";
 import { dataFetch as fetch } from "../../session/dataFetch.js";
 import { useEffect, useState } from "react";
 import { disclosureText, t } from "../../shared/i18n.jsx";
@@ -332,8 +333,7 @@ export function useResearchState({
   };
   const availableSectors = [...new Set(companies.map(c => c.sector).filter(Boolean))];
   const filteredCompanies = companies.filter(item => {
-    const q = analysisCompany.trim().toLowerCase();
-    const matchSearch = !q || item.ticker.toLowerCase().includes(q) || item.company_name.toLowerCase().includes(q);
+    const matchSearch = matchesSecurity(analysisCompany, [item.ticker], [item.company_name]);
     const matchSector = !selectedSector || item.sector === selectedSector;
     return matchSearch && matchSector;
   }).slice(0, 48);

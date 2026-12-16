@@ -1,5 +1,6 @@
 import { Component, Suspense } from "react";
 import { normalizeLanguage } from "../shared/i18n.jsx";
+import { PageSkeleton } from "../shared/PageSkeleton.jsx";
 
 const COPY = {
   ru: { loading: "Загрузка...", error: "Не удалось открыть страницу. Попробуйте обновить её.", reload: "Обновить страницу" },
@@ -24,7 +25,7 @@ export class FeatureBoundary extends Component {
         <button type="button" className="ghost-btn" onClick={() => window.location.reload()}>{copy.reload}</button>
       </div>;
     }
-    return <Suspense fallback={<div className="empty-state" role="status">{copy.loading}</div>}>
+    return <Suspense fallback={<PageSkeleton label={copy.loading} />}>
       {this.props.children}
     </Suspense>;
   }

@@ -181,7 +181,7 @@ test('search excludes entered text and confirms a result only after its content 
   await expect.poll(() => actions.filter(a => a.kind === 'search').length).toBe(1);
   expect(actions.find(a => a.kind === 'search')).toMatchObject({ query_type: 'other', search_area: 'news_feed', result_count: 1 });
   state.content = true;
-  await page.locator('.newsdesk-rows a').first().click();
+  await page.locator('.stream-story a').first().click();
   await expect.poll(() => actions.filter(a => a.kind === 'search_open').length).toBe(1);
   expect(actions.find(a => a.kind === 'search_open').news_id).toBe(story.id);
   expect(JSON.stringify(actions)).not.toContain('private');
@@ -208,13 +208,13 @@ test('a failed search destination cannot claim a later direct open', async ({ pa
   const input = page.getByRole('searchbox', { name: 'Search news' });
   await input.fill('IMAN');
   await expect.poll(() => actions.filter(a => a.kind === 'search').length).toBe(1);
-  await page.locator('.newsdesk-rows a').first().click();
+  await page.locator('.stream-story a').first().click();
   await expect(page.locator('.led-empty')).toBeVisible();
   expect(actions.filter(a => a.kind === 'search_open')).toHaveLength(0);
   state.content = true;
   await page.locator('.led-back').click();
   await expect(input).toHaveValue('');
-  await page.locator('.newsdesk-rows a').first().click();
+  await page.locator('.stream-story a').first().click();
   await expect.poll(() => actions.filter(a => a.kind === 'news_open').length).toBe(1);
   expect(actions.filter(a => a.kind === 'search_open')).toHaveLength(0);
 });

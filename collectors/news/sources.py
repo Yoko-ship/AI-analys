@@ -13,6 +13,8 @@ import collectors.news.images as collectors_news_images
 import collectors.news.settings as collectors_news_settings
 import html
 import json
+import os
+import public_fetch
 import re
 import requests
 import time
@@ -76,6 +78,24 @@ _TAG_RE = re.compile(r"<[^>]+>")
 
 
 _WS_RE = re.compile(r"\s+")
+
+
+def _entry_date(entry: Any) -> str | None:
+    """When the entry was published, also from a feed whose date is not RFC 822.
+
+    Eurasianet writes 'Dec 14, 2026', which feedparser leaves unparsed. Undated items pass
+    the recency filter, so an unread date would serve an old story as a current one.
+    """
+    parsed = _iso(getattr(entry, "published_parsed", None)) or _iso(getattr(entry, "updated_parsed", None))
+    if parsed:
+        return parsed
+    raw = str(getattr(entry, "published", "") or getattr(entry, "updated", "") or "").strip()
+    for fmt in ("%b %d, %Y", "%B %d, %Y", "%d %b %Y", "%d %B %Y"):
+        try:
+            return datetime.strptime(raw, fmt).strftime("%Y-%m-%d")
+        except ValueError:
+            continue
+    return None
 
 
 def _clean_text(value: Any) -> str:
@@ -150,8 +170,22 @@ def fetch_rss(source: dict[str, Any], limit: int) -> list[dict[str, Any]]:
         collectors_news_settings.logger.error("feedparser is not installed — run: pip install feedparser")
         return []
     feed = feedparser.parse(source["url"], request_headers=collectors_news_http._source_headers(source))
+    entries = feed.entries
+    # A whole-site feed is mostly other countries' news. Filter it before the cap, or the
+    # cap is spent on entries that are dropped and ours, further down, is never seen.
+    item_filter, tag_filter = source.get("item_filter"), source.get("tag_filter")
+    if item_filter or tag_filter:
+        def wanted(e: Any) -> bool:
+            tags = [str(t.get("term") or "") for t in (getattr(e, "tags", None) or [])]
+            text = " ".join([getattr(e, "title", ""), _clean_text(getattr(e, "summary", "")),
+                             getattr(e, "link", ""), *tags])
+            return bool((not item_filter or re.search(item_filter, text, re.I))
+                        and (not tag_filter or any(re.search(tag_filter, t, re.I) for t in tags)))
+        entries = [e for e in feed.entries if wanted(e)]
+        collectors_news_settings.logger.info("  %s: filter kept %d of %d feed entries", source["id"],
+                                             len(entries), len(feed.entries))
     items: list[dict[str, Any]] = []
-    for e in feed.entries[:limit]:
+    for e in entries[:limit]:
         url = (getattr(e, "link", "") or "").strip()
         if not url:
             continue
@@ -163,8 +197,7 @@ def fetch_rss(source: dict[str, Any], limit: int) -> list[dict[str, Any]]:
             "title": _clean_text(getattr(e, "title", "")),
             # RSS 'summary' is the source's own short description — snippet, not body.
             "snippet": _clean_text(getattr(e, "summary", ""))[:1000],
-            "published_at": _iso(getattr(e, "published_parsed", None))
-            or _iso(getattr(e, "updated_parsed", None)),
+            "published_at": _entry_date(e),
             # "feed_image": false opts a source out entirely (its ToS bars media reuse).
             "image_url": _rss_image(e) if source.get("feed_image", True) else None,
             "lang": (source.get("lang") or ["ru"])[0],
@@ -312,14 +345,14 @@ def _title_from_slug(url: str, strip_pattern: str | None = None) -> str:
 
     Publishers that put the headline in the URL let us name an item without opening it.
     """
-    slug = urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1]
+    slug = re.sub(r"\.html?$", "", urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1], flags=re.I)
     if strip_pattern:
         slug = re.sub(strip_pattern, "", slug)
     return _clean_text(re.sub(r"[-_]+", " ", slug).strip())
 
 
 _SLUG_ACRONYMS = {"jsc", "ojsc", "pjsc", "llc", "ltd", "plc", "idr", "idrs", "ifs", "esg",
-                  "abs", "rmbs", "cmbs", "sme", "ipo", "gdp", "usd", "eur", "uk", "us", "uae"}
+                  "abs", "rmbs", "cmbs", "ebrd", "sme", "ipo", "gdp", "usd", "eur", "uk", "us", "uae"}
 
 
 _RATING_GRADE = re.compile(r"(?:aaa|aa|a|bbb|bb|b|ccc|cc|c|d)[+-]?$")
@@ -353,6 +386,26 @@ def _recase_title(title: str, mode: str | None) -> str:
     return " ".join(out)
 
 
+def _page_meta(session: requests.Session, url: str) -> dict[str, str]:
+    """The article page's own ``og:title`` and ``og:description``, read from its head only."""
+    try:
+        resp = public_fetch.fetch(session, url, max_bytes=collectors_news_images._HEAD_MAX_BYTES, timeout=15,
+                                  truncate=True, stop=lambda buf: b"</head" in buf.lower())
+    except (public_fetch.FetchRefused, requests.RequestException) as exc:
+        collectors_news_settings.logger.warning("page read failed for %s: %s", url, exc)
+        return {}
+    if resp.status_code != 200:
+        return {}
+    head = resp.content.decode("utf-8", "replace")
+    found = {}
+    for tag in re.findall(r"<meta\b[^>]*>", head, re.I):
+        name = re.search(r"(?:property|name)=[\"']og:(title|description)[\"']", tag, re.I)
+        content = re.search(r"content=(\"([^\"]*)\"|'([^']*)')", tag, re.I)
+        if name and content:
+            found.setdefault(name[1].lower(), _clean_text(content[2] or content[3]))
+    return found
+
+
 def fetch_sitemap(source: dict[str, Any], limit: int) -> list[dict[str, Any]]:
     """A publisher's XML sitemap read as a feed, filtered to our market before anything costs.
 
@@ -380,6 +433,12 @@ def fetch_sitemap(source: dict[str, Any], limit: int) -> list[dict[str, Any]]:
     and stamps EVERY entry with the generation time, so a rating action published five days
     ago would be served to readers as today's news; its slug ends in the real date
     (``…-23-07-2026``).
+
+    ``url_year`` is for a whole-archive sitemap whose only date is ``<lastmod>``: the year
+    the publisher put in the path has to agree with it. EBRD lists 8,600 releases back to
+    2005, most undated, and touching an old one would otherwise present it as new. Such a
+    source is read newest first. ``page_meta`` reads the headline from the article's head
+    for the recent entries that passed the filter, where the slug is cut or loses signs.
     """
     try:
         resp = requests.get(source["url"], timeout=40, headers=collectors_news_http._source_headers(source))
@@ -429,6 +488,19 @@ def fetch_sitemap(source: dict[str, Any], limit: int) -> list[dict[str, Any]]:
                        source["id"], len(entries))
         return []
 
+    url_year = source.get("url_year")
+    if url_year:
+        def confirmed(entry: dict[str, Any]) -> bool:
+            year = re.search(url_year, entry["url"])
+            return bool(year and (entry["published"] or "").startswith(year[1]))
+        entries = sorted(filter(confirmed, entries), key=lambda e: e["published"], reverse=True)
+    meta_session = None
+    if source.get("page_meta"):
+        max_age = int(os.getenv("NEWS_MAX_AGE_DAYS", "30"))
+        entries = [e for e in entries if _is_recent(e["published"], max_age)]
+        meta_session = requests.Session()
+        meta_session.headers.update(collectors_news_http._source_headers(source))
+
     slug_date = source.get("slug_date") or {}
     date_pattern = slug_date.get("pattern")
     date_format = slug_date.get("format", "%d-%m-%Y")
@@ -447,11 +519,16 @@ def fetch_sitemap(source: dict[str, Any], limit: int) -> list[dict[str, Any]]:
                 except ValueError:
                     collectors_news_settings.logger.warning("  %s: unparseable slug date %r in %s",
                                    source["id"], match.group(1), url)
+        meta = {}
+        if meta_session is not None:
+            if items:
+                time.sleep(min(source.get("crawl_delay_s", 2), 5))
+            meta = _page_meta(meta_session, url)
         items.append({
             "url": _canonical_url(url),
             "raw_url": url,
-            "title": title,
-            "snippet": "",
+            "title": meta.get("title") or title,
+            "snippet": meta.get("description", "")[:1000],
             "published_at": published,
             "image_url": None,
             "lang": (source.get("lang") or ["en"])[0],

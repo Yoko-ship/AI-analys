@@ -213,7 +213,7 @@ async def api_quotes_series(request: Request, tickers: str = "", days: int = 30,
 
 
 @router.get("/api/company/{ticker}/splits")
-async def api_company_splits(ticker: str) -> dict[str, Any]:
+def api_company_splits(ticker: str) -> dict[str, Any]:
     """Share-count events for one security — the «Сплиты» view of the Финансы tab.
 
     Served from the curated register in corporate_actions.py: the same entries
@@ -237,6 +237,24 @@ async def api_company_splits(ticker: str) -> dict[str, Any]:
         for action in corporate_actions.actions_for(ticker)
     ]
     return {"ok": True, "ticker": ticker, "items": items}
+
+
+@router.get("/api/company/{ticker}/chart-events")
+async def api_company_chart_events(request: Request, ticker: str) -> Response:
+    """Dividends and filed reports, dated, for the badges on the price charts."""
+    from .chart_events import load
+    ticker = ticker.strip().upper()
+    items = await asyncio.to_thread(load, ticker)
+    return http._etag_json(request, {"ok": True, "ticker": ticker, "items": items}, max_age=300)
+
+
+@router.get("/api/company/{ticker}/chart-events/eps")
+async def api_company_chart_event_eps(request: Request, ticker: str, period: str) -> Response:
+    """Verified EPS of one report badge, asked for when its card is opened."""
+    from .chart_events import report_eps
+    ticker = ticker.strip().upper()
+    eps = await asyncio.to_thread(report_eps, ticker, period)
+    return http._etag_json(request, {"ok": True, "ticker": ticker, "period": period, "eps": eps}, max_age=300)
 
 
 @router.get("/api/company/{ticker}/registry")

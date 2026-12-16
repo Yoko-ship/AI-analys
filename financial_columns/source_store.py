@@ -10,10 +10,10 @@ import json
 import re
 
 import dbx
-from catalogue.storage import get_catalog_conn
+from catalogue.storage import _catalog_db_path, get_catalog_conn
 from financial_ingestion.store import digest, encoded
 from financial_ingestion.statements import units, currency
-from . import nsbu
+from . import filing_cache, nsbu
 from .share_disclosures import filing_key
 
 CONSOLIDATED_TITLE = re.compile(r'консолидированн|consolidated|konsolidatsiyalashgan', re.I)
@@ -146,9 +146,17 @@ def read(issuer_id, *, standard, scope, period_end=None, latest=False):
             restriction = ' AND h.period_end<?'
             params.append(date.today().isoformat())
             order = ' ORDER BY h.period_end DESC LIMIT 1'
-        return [json.loads(row['payload_json']) for row in c.execute(
-            'SELECT v.payload_json FROM financial_form_heads h JOIN financial_form_versions v ON v.id=h.version_id '
+        current = [row['id'] for row in c.execute(
+            'SELECT v.id FROM financial_form_heads h JOIN financial_form_versions v ON v.id=h.version_id '
             'WHERE h.issuer_id=? AND h.standard=? AND h.scope=?' + restriction + order, params)]
+
+        def fetch(ids):
+            for start in range(0, len(ids), 200):
+                part = ids[start:start + 200]
+                yield from ((row['id'], row['payload_json']) for row in c.execute(
+                    'SELECT id,payload_json FROM financial_form_versions WHERE id IN ('
+                    + ','.join('?' * len(part)) + ')', part))
+        return filing_cache.documents((dbx.backend(), dbx.postgres_schema(), _catalog_db_path(), str(issuer_id)), current, fetch)
     finally:
         c.close()
 

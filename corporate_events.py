@@ -18,14 +18,14 @@ def tr(ru, en, uz):
 
 
 CATEGORIES = {
-    "dividends": tr("Дивиденды и выплаты", "Dividends & payments", "Dividendlar va to‘lovlar"),
-    "capital": tr("Акции и капитал", "Shares & capital", "Aksiyalar va kapital"),
-    "ownership": tr("Владельцы и контроль", "Ownership & control", "Mulkdorlar va nazorat"),
+    "dividends": tr("Дивиденды и доходы", "Dividends & income", "Dividendlar va daromadlar"),
+    "capital": tr("Капитал и выпуски", "Capital & issues", "Kapital va emissiyalar"),
+    "ownership": tr("Владение", "Ownership", "Mulkdorlik"),
     "transactions": tr("Сделки и финансы", "Deals & finance", "Bitimlar va moliya"),
-    "risks": tr("Риски и лицензии", "Risks & licences", "Xatarlar va litsenziyalar"),
+    "risks": tr("Риски", "Risks", "Xatarlar"),
     "governance": tr("Собрания и управление", "Meetings & governance", "Yig‘ilishlar va boshqaruv"),
     "structure": tr("Структура бизнеса", "Business structure", "Biznes tuzilmasi"),
-    "reference": tr("Справочные и листинг", "Reference & listing", "Ma’lumotlar va listing"),
+    "reference": tr("Справочно", "Reference", "Ma’lumot uchun"),
 }
 _GROUPS = {"dividends": [31,32,41,42], "capital": [7,25,26,27,28,29,37,40],
            "ownership": [30,34,35,43,44,45], "transactions": list(range(15,22)),
@@ -208,8 +208,8 @@ def from_announcement(row, detail=None):
         'E’tibor e’lon qilingan kun tartibiga asoslangan; bu qabul qilingan qaror emas.' if confirmed else 'E’lon mazmuni yoki yig‘ilish sanasini tekshirish kerak.')
     event['summary']=tr(
         (f'Собрание назначено на {event_date}.' if event_date else 'Дата собрания требует подтверждения.')+(' В повестке дивиденды; утверждение не подтверждено.' if dividend else ' Решения собрания раскрываются отдельно.'),
-        (f'Meeting scheduled for {event_date}.' if event_date else 'The meeting date requires confirmation.')+(' Dividends are on the agenda; approval is not confirmed.' if dividend else 'Meeting decisions are disclosed separately.'),
-        (f'Yig‘ilish {event_date} sanasiga belgilangan.' if event_date else 'Yig‘ilish sanasini tasdiqlash kerak.')+(' Kun tartibida dividendlar bor; tasdiqlangani aniqlanmagan.' if dividend else 'Yig‘ilish qarorlari alohida oshkor qilinadi.'))
+        (f'Meeting scheduled for {event_date}.' if event_date else 'The meeting date requires confirmation.')+(' Dividends are on the agenda; approval is not confirmed.' if dividend else ' Meeting decisions are disclosed separately.'),
+        (f'Yig‘ilish {event_date} sanasiga belgilangan.' if event_date else 'Yig‘ilish sanasini tasdiqlash kerak.')+(' Kun tartibida dividendlar bor; tasdiqlangani aniqlanmagan.' if dividend else ' Yig‘ilish qarorlari alohida oshkor qilinadi.'))
     event['evidence']=[re.sub(r'\s+',' ',p.get('text','')).strip()[:1800] for p in detail.get('content',[]) if p.get('text')][:3]
     return event
 

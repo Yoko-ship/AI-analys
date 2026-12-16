@@ -173,6 +173,23 @@ class TestStore:
             translated = dbx.translate(sql, dbx.POSTGRES)
             assert not re.search(r"\b(datetime|GROUP_CONCAT|IFNULL)\s*\(", translated, re.I), translated
 
+    def test_a_meeting_says_when_dividends_are_on_its_agenda(self, catalog, monkeypatch):
+        import corporate_events
+        import meetings
+
+        rows = [{"announcement_id": aid, "organization": name, "ticker": None, "title": "Собрание",
+                 "meeting_date": "2026-10-20T10:00:00", "pub_date": "2026-09-28"}
+                for aid, name in (("1", "Alpha"), ("2", "Beta"), ("3", "Gamma"))]
+        monkeypatch.setattr(meetings, "ensure_snapshot", lambda: {"announcements": 3})
+        monkeypatch.setattr(meetings, "read_window", lambda lo, hi: rows)
+        # The date needs no correction here: the agenda is known all the same.
+        monkeypatch.setattr(corporate_events, "read_announcement_documents", lambda: [
+            {"announcement_id": "1", "stage": "agenda", "date_source": "metadata"},
+            {"announcement_id": "2", "stage": "announced", "date_source": "metadata"}])
+        found = calendar_events._meetings("2026-10-01", "2026-11-01")
+        assert [(e["organization"], e["details"]["dividends_on_agenda"]) for e in found] == [
+            ("Alpha", True), ("Beta", False), ("Gamma", False)]
+
     def test_material_facts_split_the_issuer_from_the_fact(self, catalog, monkeypatch):
         import news_store
         from catalogue.storage import get_catalog_conn

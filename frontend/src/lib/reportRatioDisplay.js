@@ -71,6 +71,20 @@ export function reportRatioPrior(item,lang){
   return label+': '+num(last.value,lang);
 }
 
+// The figure with its unit. A filed zero for loans is an answer, not an empty
+// ratio, so it is worded; a value too small for two decimals is not called 0.
+export function reportRatioFigure(item,lang){
+  const raw=item?.value??item?.raw_result;
+  if(raw==null)return {text:'—',unit:''};
+  const value=Number(raw);
+  if(item.metric_code==='interest_debt_to_equity'&&value===0){
+    return {text:pick(lang,'Кредитов нет','Kreditlar yo‘q','No loans'),unit:'',worded:true};
+  }
+  const format=n=>n.toLocaleString(lang==='en'?'en-US':'ru-RU',{maximumFractionDigits:2});
+  const text=value!==0&&Math.abs(value)<0.005?(value>0?'< '+format(0.01):'> '+format(-0.01)):format(value);
+  return {text,unit:reportRatioUnit(item.unit,lang)};
+}
+
 export function reportRatioUnit(unit,lang){
   if(['percent','%'].includes(unit))return '%';
   if(unit==='UZS_thousand')return pick(lang,' тыс. UZS',' ming UZS',' thousand UZS');
@@ -137,6 +151,7 @@ export function reportRatioReason(item,lang){
   const reasons={
     GROSS_MARGIN_NO_COST_OF_SALES:['Себестоимость продаж не выделена в отчёте','Sotish tannarxi hisobotda alohida ko‘rsatilmagan','Cost of sales is not shown separately in the filing'],
     EPS_INPUTS_MISSING:['Нет подтверждённой EPS или данных для её расчёта','Tasdiqlangan EPS yoki hisoblash ma’lumotlari yo‘q','Verified EPS or the inputs needed to calculate it are unavailable'],
+    LIABILITIES_INPUTS_MISSING:['Не подтверждены обязательства или положительный капитал','Majburiyatlar yoki musbat kapital tasdiqlanmagan','Total liabilities or positive equity are unverified'],
     DEBT_INPUTS_MISSING:['Не подтверждён полный состав долга или положительный капитал','Qarz tarkibi yoki musbat kapital tasdiqlanmagan','Complete debt components or positive equity are unverified'],
     BOOK_OR_QUOTE_INPUTS_MISSING:['Нет подтверждённой базы обычных акций или актуальной котировки','Oddiy aksiyalar bazasi yoki dolzarb kotirovka tasdiqlanmagan','Verified ordinary-share inputs or a current quote are unavailable'],
     EBIT_INPUTS_MISSING:['Нужна подтверждённая строка 100 формы 2','2-shaklning 100-satri tasdiqlanishi kerak','Verified Form 2 line 100 is required'],

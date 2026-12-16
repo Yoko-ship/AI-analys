@@ -278,6 +278,7 @@
 }
 .catalog-terminal-ui .terminal-report-ratios .report-ratio-card.is-missing .report-ratio-card-value { color:var(--text-secondary); font-size:22px; }
 /* A worded unit ("тыс. UZS", "UZS/акция") reads smaller than the figure. */
+.catalog-terminal-ui .terminal-report-ratios .report-ratio-card-value .terminal-ratio-worded { font-size:22px; }
 .catalog-terminal-ui .terminal-report-ratios .report-ratio-card-value .terminal-ratio-unit.is-word { margin-left:2px; color:var(--text-secondary); font-size:15px; font-weight:500; letter-spacing:0; white-space:nowrap; }
 /* An estimate stays grey, as in the table, so it never reads as confirmed. */
 .catalog-terminal-ui .terminal-report-ratios .report-ratio-card-value .terminal-ratio-estimate { color:var(--text-secondary); }

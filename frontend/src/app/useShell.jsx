@@ -8,11 +8,13 @@ import { mt } from "../shared/marketCopy.jsx";
 import { createPortal } from "react-dom";
 import { ct } from "../features/research/index.js";
 import { patternName } from "../lib/patterns.js";
+import { newsAlertText } from "../lib/newsAlert.js";
 import { DisclaimerNote } from "../shared/DisclaimerNote.jsx";
 import { RatingPrompt } from "../features/feedback/index.js";
 import { ToastStack } from "./toasts.jsx";
 import { AccountMenu } from "./AccountMenu.jsx";
 import { localizedPath } from "./routing.jsx";
+import { preloadTab } from "./usePreloadedTabs.js";
 import { isNativeApp, syncSystemBars } from "../lib/nativeApp.js";
 import { AppLanguagePill, AppMoreSheet, AppTabBar, OfflineNotice } from "./AppShell.jsx";
 
@@ -228,6 +230,8 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
     document.body
   );
 
+  // Guests are sent to sign-in, so only a member's intent starts a download.
+  const headingFor = key => user ? { onPointerEnter: () => preloadTab(key), onPointerDown: () => preloadTab(key), onFocus: () => preloadTab(key) } : {};
   const navDdLabel = (ru, uz, en) => (language === "en" ? en : language === "uz" ? uz : ru);
   const newsDestinations = [
     {key:'general',label:navDdLabel('Новостная лента','Yangiliklar lentasi','News feed')},
@@ -276,6 +280,7 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
                 ref={(el) => { navMenuWrapRefs.current.market = el; }}
                 onMouseEnter={() => openNavMenu("market")}
                 onMouseLeave={closeNavMenuSoon}
+                {...headingFor("market")}
               >
                 <button
                   className={`topbar-nav-btn ${activeView === key || activeView === "issuers" || activeView === "bankfx" || activeView === "heatmap" || activeView === "companyCompare" ? "active" : ""}`}
@@ -324,6 +329,7 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
                 ref={(el) => { navMenuWrapRefs.current.news = el; }}
                 onMouseEnter={() => openNavMenu("news")}
                 onMouseLeave={closeNavMenuSoon}
+                {...headingFor("news")}
               >
                 <button
                   className={`topbar-nav-btn ${["news", "newsArticle", "announcementArticle"].includes(activeView) ? "active" : ""}`}
@@ -351,7 +357,7 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
                 </button>)}
               </div>
             ) : (
-              <button key={key} data-track-control="site_navigation" data-track-value={key} className={`topbar-nav-btn ${activeView === key || (key === "news" && ["newsArticle", "announcementArticle"].includes(activeView)) ? "active" : ""}`} type="button" onClick={() => { setActiveView(key); setMobileNavOpen(false); }}>
+              <button key={key} {...headingFor(key)} data-track-control="site_navigation" data-track-value={key} className={`topbar-nav-btn ${activeView === key || (key === "news" && ["newsArticle", "announcementArticle"].includes(activeView)) ? "active" : ""}`} type="button" onClick={() => { setActiveView(key); setMobileNavOpen(false); }}>
                 {key === "catalog" ? (
                   <span className="nav-catalog-wrap">
                     {t(language, "nav.catalog")}
@@ -399,14 +405,14 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
                       {notifItems.map((n, i) => (
                         <li key={n.id || i} className={`notif-item${n.read ? " is-read" : ""}`}>
                           <button className="notif-item-main" type="button" onClick={() => openNotification(n)}>
-                            <div className="notif-item-title">{n.kind === "feedback"
+                            <div className="notif-item-title">{newsAlertText(n, language)?.title ?? (n.kind === "feedback"
                               ? (language === "en" ? "New feedback" : language === "uz" ? "Yangi fikr-mulohaza" : "Новая обратная связь")
                               : n.kind === "pattern"
                                 ? `${n.ticker} · ${patternName(n.pattern, normalizeLanguage(language))}`
-                                : `${n.ticker} · ${n.report_form} · ${n.year || "—"}${n.quarter > 0 ? ` Q${n.quarter}` : ""}`}</div>
-                            <div className="notif-item-sub muted">{n.kind === "pattern"
+                                : `${n.ticker} · ${n.report_form} · ${n.year || "—"}${n.quarter > 0 ? ` Q${n.quarter}` : ""}`)}</div>
+                            <div className="notif-item-sub muted">{newsAlertText(n, language)?.body ?? <>{n.kind === "pattern"
                               ? `${n.direction === "bullish" ? "↑" : "↓"} ${language === "en" ? "pattern completed on the chart" : language === "uz" ? "grafikda pattern yakunlandi" : "фигура завершилась на графике"}`
-                              : (n.title || clg(language, "notifNewReport"))} · {n.detected_at?.slice(0, 10)}</div>
+                              : (n.title || clg(language, "notifNewReport"))} · {n.detected_at?.slice(0, 10)}</>}</div>
                           </button>
                           <button className="notif-item-dismiss" type="button" onClick={() => updateNotificationState([n.id], true)} aria-label={language === "en" ? "Dismiss" : language === "uz" ? "O'chirish" : "Удалить"}>×</button>
                         </li>

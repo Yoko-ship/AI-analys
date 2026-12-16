@@ -98,3 +98,21 @@ test('an empty P/BV or P/E says why no trade prices it', async () => {
   // Without a skip the generic reason is unchanged.
   assert.match(reportRatioReason(row(undefined), 'ru'), /^Отсутствуют или не подтверждены: подходящая котировка/);
 });
+
+test('a filed zero for loans is worded, a tiny ratio is not called zero, and a missing one stays a dash', async () => {
+  const { reportRatioFigure } = await import('../frontend/src/lib/reportRatioDisplay.js');
+  const figure = (metric_code, value, lang = 'ru', unit = 'ratio') => {
+    const {text, unit: suffix} = reportRatioFigure({metric_code, value, unit}, lang);
+    return text + suffix;
+  };
+  assert.equal(figure('interest_debt_to_equity', 0), 'Кредитов нет');
+  assert.equal(figure('interest_debt_to_equity', 0, 'uz'), 'Kreditlar yo‘q');
+  assert.equal(figure('interest_debt_to_equity', 0, 'en'), 'No loans');
+  assert.equal(figure('interest_debt_to_equity', 0.0000246), '< 0,01 ×');
+  assert.equal(figure('operating_margin', -0.001, 'ru', 'percent'), '> -0,01%');
+  assert.equal(figure('interest_debt_to_equity', null), '—');
+  assert.equal(figure('interest_debt_to_equity', 0.178), '0,18 ×');
+  // Zero means "no loans" only for the loans ratio.
+  assert.equal(figure('liabilities_to_equity', 0), '0 ×');
+  assert.equal(figure('operating_margin', 0, 'ru', 'percent'), '0%');
+});

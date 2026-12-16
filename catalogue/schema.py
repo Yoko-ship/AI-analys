@@ -1166,4 +1166,11 @@ def _init_schema(conn: sqlite3.Connection) -> None:
 
         conn.execute("ALTER TABLE news_nlp ADD COLUMN topic TEXT")
 
+    # Where a story happened, and an editor's correction (migration 17).
+    have_nlp = set(dbx.columns(conn, "news_nlp"))
+    for column, kind in (("regions_json", "TEXT"), ("regions_review", "INTEGER"), ("regions_editor_json", "TEXT"),
+                         ("regions_edited_by", "TEXT"), ("regions_edited_at", "TEXT")):
+        if column not in have_nlp:
+            conn.execute(f"ALTER TABLE news_nlp ADD COLUMN {column} {kind}")
+
     conn.commit()

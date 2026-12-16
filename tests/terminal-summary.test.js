@@ -97,3 +97,14 @@ test('annual chart keeps missing years and incomplete balance components as gaps
   assert.equal(rows[2].net_profit,0);
   assert.equal(rows[2].balance_complete,false);
 });
+
+test('a period that has not ended yet is never shown as the latest figures',()=>{
+  const value=amount=>({unit:'UZS',values:amount});
+  const annual={standard:'NSBU',scope:'separate',periods:['2025','2026'],series:{total_equity:value({2025:5,2026:9})}};
+  const quarterly={standard:'NSBU',scope:'separate',periods:['2026Q3','2026Q4'],series:{total_equity:value({'2026Q3':7,'2026Q4':8})}};
+  const rows=historyRows(annual,2020,quarterly,'2026-12-14');
+  assert.deepEqual(rows.map(row=>row.period),['2025','2026Q3']);
+  assert.equal(rows.at(-1).total_equity,7);
+  // The same filings count from the day their period closes.
+  assert.deepEqual(historyRows(annual,2020,quarterly,'2026-12-31').map(row=>row.period),['2025','2026']);
+});

@@ -1,3 +1,4 @@
+import { listingMatcher } from "../../lib/listingSearch.js";
 import { downloadFile } from "../../session/download.js";
 import { dataFetch as fetch } from "../../session/dataFetch.js";
 import { Fragment, useEffect, useRef, useState } from 'react';
@@ -75,9 +76,10 @@ function CompanyPicker({ selected, replacing, language, onSelect, onClose, avail
   const tx = key => comparisonText(language, key);
   const groups = new Map();
   const needle = query.trim().toLocaleLowerCase();
+  const isFound = listingMatcher(needle, availableCompanies.map(company => ({ ticker: company.ticker, names: [company.name] })));
   for (const company of availableCompanies) {
     const label = companyGroup(company, language);
-    if (![company.name, company.ticker, label].join(' ').toLocaleLowerCase().includes(needle)) continue;
+    if (!label.toLocaleLowerCase().includes(needle) && !isFound(company.ticker)) continue;
     if (!groups.has(label)) groups.set(label, []);
     groups.get(label).push(company);
   }

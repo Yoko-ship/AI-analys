@@ -1,0 +1,16 @@
+/* A horizontal row without a scrollbar: fades and round arrows stand only where there is more. */
+.strip { position: relative; min-width: 0; }
+.strip-row { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; --fade-earlier: 0px; --fade-later: 0px;
+  mask-image: linear-gradient(90deg, transparent, #000 var(--fade-earlier), #000 calc(100% - var(--fade-later)), transparent); }
+.strip-row::-webkit-scrollbar { display: none; }
+.strip.has-earlier .strip-row { --fade-earlier: 56px; }
+.strip.has-later .strip-row { --fade-later: 56px; }
+.strip-row > * { flex: none; }
+.strip .strip-arrow { position: absolute; top: calc(50% - 16px); z-index: 2; display: grid; place-items: center; width: 32px; height: 32px; padding: 0 0 2px; border: 1px solid var(--border-hover); border-radius: 50%; background: var(--panel-elevated); color: var(--text); font: inherit; font-size: 18px; line-height: 1; cursor: pointer; box-shadow: var(--shadow-sm); }
+.strip .strip-arrow:hover { border-color: var(--accent); color: var(--accent); }
+.strip-arrow.is-earlier { left: 2px; }
+.strip-arrow.is-later { right: 2px; }
+.strip-progress { position: relative; height: 3px; margin-top: 10px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+.strip-progress i { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: linear-gradient(90deg, var(--accent), var(--success)); }
+/* A finger swipes the row; arrows would only cover it. */
+@media (hover: none) { .strip .strip-arrow { display: none; } }

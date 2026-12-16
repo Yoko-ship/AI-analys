@@ -940,3 +940,20 @@ def test_portfolio_is_private_in_both_languages(tmp_path, monkeypatch):
         assert response.status_code == 200
         assert '<meta name="robots" content="noindex, nofollow" />' in response.text
         assert f'Disallow: {path}' in client.get('/robots.txt').text
+
+
+def test_only_the_sign_in_shell_says_its_title_is_the_sign_in_screens(tmp_path, monkeypatch):
+    """The app drops that title once the reader is signed in, so a page that
+    carries a name of its own must not be marked."""
+    mark = '<meta name="uz-title" content="sign-in" />'
+    member = _client(tmp_path, monkeypatch)
+    # A browser opens a page without the token, whoever is reading.
+    client = TestClient(api.app)
+    assert mark not in member.get('/news').text
+    for path in ('/news', '/market', '/catalog', '/uz/news', '/news/10738'):
+        assert mark in client.get(path).text, path
+    for path in ('/', '/uz', '/no-such-page'):
+        assert mark not in client.get(path).text, path
+    monkeypatch.setattr(seo, '_telegram_news_preview', lambda *_: ('Банк выплатит дивиденды', None))
+    shared = client.get('/news/10738?uz_pub=' + 'a' * 32).text
+    assert '<title>Банк выплатит дивиденды</title>' in shared and mark not in shared

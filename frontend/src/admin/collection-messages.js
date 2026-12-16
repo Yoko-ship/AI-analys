@@ -9,6 +9,7 @@ const CAUSES = {
   publication_unavailable: ["Не удалось сохранить полученные данные на сайте.", "Olingan ma’lumotlarni saytga saqlab bo‘lmadi.", "The collected data could not be saved to the website."],
   missing_dependency: ["На сервере не хватает компонента для этого сбора.", "Serverda ushbu yig‘ish uchun zarur dasturiy qism yetishmayapti.", "The server is missing a component required for this collection."],
   credentials_missing: ["Для сбора не настроен доступ к данным.", "Yig‘ish uchun ma’lumotlarga kirish sozlanmagan.", "Access credentials for this collection have not been configured."],
+  signed_out: ["Вход в сервис, который готовит новости, больше не действует.", "Yangiliklarni tayyorlaydigan xizmatga kirish muddati tugagan.", "The sign-in to the service that prepares the news no longer works."],
   storage_error: ["Сервер не смог записать данные в хранилище.", "Server ma’lumotlarni saqlash joyiga yoza olmadi.", "The server could not write to its data storage."],
   time_limit: ["Сбор занял больше разрешённого времени и был остановлен.", "Yig‘ish ruxsat etilgan vaqtdan oshdi va to‘xtatildi.", "The collection exceeded its allowed time and was stopped."],
   memory_limit: ["Сбор остановлен: серверу не хватило выделенной памяти.", "Yig‘ish to‘xtatildi: ajratilgan xotira yetmadi.", "The collection stopped because it exceeded its memory allowance."],
@@ -81,6 +82,9 @@ export function runIssues(run) {
 export function nextAction(run, t) {
   const codes = runIssues(run).map(i => i.code);
   if (!codes.length) return "";
+  if (codes.includes("signed_out")) return t("Нужно войти в сервис заново. Пока этого не сделать, новые статьи появляться не будут.",
+    "Xizmatga qaytadan kirish kerak. Shu qilinmaguncha yangi maqolalar chiqmaydi.",
+    "Someone needs to sign in again. No new articles will appear until then.");
   if (codes.some(c => ["format_changed", "period_mismatch", "incomplete_values", "empty_filing", "document_missing", "missing_dependency", "credentials_missing", "storage_error"].includes(c)))
     return t("Нужна проверка источника или загрузчика разработчиком. Повторный запуск сам по себе может не помочь.",
       "Manba yoki yuklash dasturini dasturchi tekshirishi kerak. Qayta ishga tushirishning o‘zi yordam bermasligi mumkin.",

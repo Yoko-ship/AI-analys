@@ -350,3 +350,20 @@ def test_corporate_feed_preserves_the_disclosures_own_source_image(monkeypatch, 
     assert own['documents'][0]['image_url'] == image
     other = next(item for item in items if item['source_url'] == unrelated['source_url'])
     assert not other.get('image_url')
+
+
+def test_the_meeting_summary_separates_its_two_sentences_in_every_language():
+    row = {"announcement_id": 7, "org_id": 1, "organization": "Issuer", "title": "Umumiy yig‘ilish", "pub_date": "2026-12-01", "meeting_date": "2027-01-05"}
+    summary = ce.from_announcement(row)["summary"]
+    for language in ("ru", "en", "uz"):
+        first, second = summary[language].split(". ")
+        assert "2027-01-05" in first and second[0].isupper()
+
+
+def test_category_names_cover_what_their_codes_hold():
+    names = {key: value["ru"] for key, value in ce.CATEGORIES.items()}
+    # Coupons and other income stand beside dividends; bond issues beside shares.
+    assert names["dividends"] == "Дивиденды и доходы" and names["capital"] == "Капитал и выпуски"
+    # Bankruptcy and claims are in the same group as licences.
+    assert names["risks"] == "Риски"
+    assert all(value[lang] for value in ce.CATEGORIES.values() for lang in ("ru", "en", "uz"))

@@ -5,6 +5,7 @@ from datetime import datetime
 from datetime import timezone
 from claude_client import ClaudeGatewayClient
 from codex_client import CodexGatewayClient
+from collection_ops.model import receipt
 from news_classifier import classifier_model_name
 from news_classifier import get_classifier_client
 from runtime_preflight import NEWS_REQUIREMENTS
@@ -38,6 +39,7 @@ def require_claude_login() -> None:
     if not status.get("logged_in"):
         collectors_news_settings.logger.error(
             "News AI gateway is not logged in — authenticate the configured gateway on the server")
+        receipt("news/sign-in", ok=False, reason="News service is signed out")
         raise SystemExit(1)
 
 

@@ -6,9 +6,10 @@ const COMPACT_MARK_LOGO_TICKERS = new Set([
   "UPOS", "UPOSP", "URTS", "UTYK", "UZAL", "UZINP", "UZML", "UZNF", "YRFS",
 ]);
 
-function CompanyLogo({ logo, name, ticker }) {
+function CompanyLogo({ logo, name, ticker, fallback }) {
   const [failed, setFailed] = React.useState(false);
   if (!logo || failed) {
+    if (fallback !== undefined) return fallback;
     // No logo: render a designed monogram tile — the ticker initials over a
     // gradient whose hue is derived deterministically from the ticker, so each
     // issuer gets a distinct, stable, intentional-looking mark.

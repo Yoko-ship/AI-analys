@@ -1,3 +1,4 @@
+import { matchesSecurity } from "../../lib/nameSearch.js";
 import { dataFetch as fetch } from "../../session/dataFetch.js";
 import { safeHref } from "../../lib/safeHref.js";
 import { apiErrorMessage, readApiResponse, unavailableMessage } from "../../lib/httpErrors.js";
@@ -26,6 +27,11 @@ import { StatementOverview } from "./terminal/StatementOverview.jsx";
 import { TerminalAdmin } from "../../admin/TerminalAdmin.jsx";
 import { CatalogDataProvider, useCatalogRequests } from '../../shared/CatalogData.jsx';
 import { CatalogIssuerList } from './CatalogIssuerList.jsx';
+import { pageData } from '../../lib/pageData.js';
+import { RowSkeleton } from '../../shared/PageSkeleton.jsx';
+
+const ISSUERS = "/api/catalog/companies";
+const STATUS = "/api/catalog/status";
 
 // The terminal's PL, BS and RAT are sections of the one Финансы view.
 const FINANCIAL_SECTIONS = { PL: "income", BS: "balance" };
@@ -509,9 +515,9 @@ function CatalogView(props) {
 function CatalogScreen({ language, token, addToast, initialStatus, user }) {
   const {read, version, invalidate} = useCatalogRequests();
   const lang = normalizeLanguage(language);
-  const [status, setStatus] = useState(initialStatus || null);
-  const [catalogComps, setCatalogComps] = useState([]);
-  const [compsLoading, setCompsLoading] = useState(false);
+  const [status, setStatus] = useState(() => initialStatus || pageData.peek(STATUS) || null);
+  const [catalogComps, setCatalogComps] = useState(() => pageData.peek(ISSUERS) || []);
+  const [compsLoading, setCompsLoading] = useState(() => !pageData.peek(ISSUERS));
   const [search, setSearch] = useState("");
   const [compactCatalog, setCompactCatalog] = useState(() => window.matchMedia('(max-width: 860px)').matches);
   const [issuersOpen, setIssuersOpen] = useState(false);
@@ -582,19 +588,22 @@ function CatalogScreen({ language, token, addToast, initialStatus, user }) {
   }, []);
 
   const loadStatus = React.useCallback(async () => {
+    const keep = pageData.keeper(STATUS);
     try {
-      const res = await apiFetch("/api/catalog/status");
+      const res = await apiFetch(STATUS);
       const data = await res.json();
-      if (res.ok) setStatus(data);
+      if (res.ok) { keep(data); setStatus(data); }
     } catch { /* optional */ }
   }, [apiFetch]);
 
   const loadCatalogComps = React.useCallback(async () => {
-    setCompsLoading(true);
+    const keep = pageData.keeper(ISSUERS);
+    // The list the reader had stays in place while it is read again.
+    if (!pageData.peek(ISSUERS)) setCompsLoading(true);
     try {
-      const res = await apiFetch("/api/catalog/companies");
+      const res = await apiFetch(ISSUERS);
       const data = await res.json();
-      if (res.ok) setCatalogComps(data.companies || []);
+      if (res.ok) { keep(data.companies || []); setCatalogComps(data.companies || []); }
     } catch { /* ignore */ }
     finally { setCompsLoading(false); }
   }, [apiFetch]);
@@ -780,8 +789,7 @@ function CatalogScreen({ language, token, addToast, initialStatus, user }) {
       || (reportFilter === "Audition" && c.audit_count > 0);
     // An entry stands for every ticker of its issuer, so searching for a bond
     // series (ACMT2B4) has to reach the company it belongs to.
-    const matchesSearch = !q || normalizeSearch(c.company_name).includes(q)
-      || (c.tickers?.length ? c.tickers : [c.ticker]).some((t) => t.toLowerCase().includes(q));
+    const matchesSearch = matchesSecurity(q, c.tickers?.length ? c.tickers : [c.ticker], [normalizeSearch(c.company_name)]);
     return matchesSearch && matchesSector && matchesReport && (!valuationUrl || undervaluedTickers.has(c.ticker));
   }).sort((a, b) => (b.total_count || 0) - (a.total_count || 0)
     || String(a.company_name || a.ticker).localeCompare(String(b.company_name || b.ticker), lang)), [catalogComps, sectorFilter, reportFilter, q, lang, valuationUrl, undervaluedTickers]);
@@ -873,11 +881,6 @@ function CatalogScreen({ language, token, addToast, initialStatus, user }) {
               : clg(lang, "loading")}
           </p>
         </div>
-        {user?.is_admin && (
-          <button className="ghost-btn catalog-sync-all" type="button" onClick={() => handleSync()} disabled={syncing}>
-            {syncing ? clg(lang, "syncing") : clg(lang, "syncAll")}
-          </button>
-        )}
       </header>
 
       <CommandBar terminal={terminal} companies={catalogComps} lang={lang} text={search} onTextChange={setSearch}
@@ -887,9 +890,16 @@ function CatalogScreen({ language, token, addToast, initialStatus, user }) {
           onRun={(code) => { terminal.setOverlay(null); terminal.run(code); }} />
       )}
       {terminal.overlay === "LAST" && <LastPanel terminal={terminal} lang={lang} />}
+      <div className="terminal-market-row">
       <nav className="terminal-market-nav" aria-label="Terminal">
         {MARKET_FUNCTIONS.filter(f => f.code !== "ADM" || user?.is_admin).map(f => <button type="button" key={f.code} data-track-control="catalog_function" data-track-value={f.code} className={`ghost-btn ${terminal.market === f.code ? "active" : ""}`} onClick={() => terminal.run(f.code)}>{f.code} · {functionLabel(f.code,lang)}</button>)}
       </nav>
+        {user?.is_admin && (
+          <button className="ghost-btn catalog-sync-all" type="button" onClick={() => handleSync()} disabled={syncing}>
+            {syncing ? clg(lang, "syncing") : clg(lang, "syncAll")}
+          </button>
+        )}
+      </div>
       {["EQS", "MON"].includes(terminal.market) && <MarketScreen mode={terminal.market} terminal={terminal} lang={lang} user={user} apiFetch={apiFetch} />}
       {terminal.market === "PNL" && <PanelWorkspace companies={catalogComps} terminal={{...terminal,ticker}} lang={lang} user={user} apiFetch={apiFetch} />}
       {terminal.market === "ADM" && (user?.is_admin
@@ -959,7 +969,7 @@ function CatalogScreen({ language, token, addToast, initialStatus, user }) {
               </div>
             ) : <div className="catalog-list-loading" role="status">{words(lang, "Загрузка оценок…", "Baholar yuklanmoqda…", "Loading valuations…")}</div>
           ) : compsLoading ? (
-            <div className="catalog-list-loading">{clg(lang, "loading")}</div>
+            <div className="catalog-list-loading" role="status">{clg(lang, "loading")}<RowSkeleton rows={7} compact /></div>
           ) : filteredComps.length === 0 ? (
             <div className="catalog-list-empty">
               {valuationUrl ? words(lang, "Нет подходящих эмитентов", "Mos emitentlar yo‘q", "No matching issuers") : catalogComps.length === 0 ? clg(lang, "empty") : clg(lang, "noReports")}
@@ -972,7 +982,7 @@ function CatalogScreen({ language, token, addToast, initialStatus, user }) {
         </aside>
 
         <main className="catalog-main">
-          {!ticker ? (
+          {!ticker && compsLoading ? <RowSkeleton rows={9} /> : !ticker ? (
             <div className="empty-state"><p className="empty-copy">{clg(lang, "selectCompany")}</p></div>
           ) : (
             <>
@@ -983,33 +993,32 @@ function CatalogScreen({ language, token, addToast, initialStatus, user }) {
                     <div className="catalog-company-identity">
                       <CompanyLogo logo={selectedCompany?.logo} name={index?.company_name || ticker} ticker={ticker} />
                       <div>
-                        <div className="catalog-eyebrow">{index?.sector ? sectorLabel(lang, index.sector) : sectorLabel(lang, selectedCompany?.sector || "other")}</div>
                         <h2>{index?.company_name || ticker}</h2>
-                        <p>{(index?.tickers?.length ? index.tickers : [ticker]).join(" · ")}</p>
+                        <div className="catalog-company-facts">
+                          <p>{(index?.tickers?.length ? index.tickers : [ticker]).join(" · ")}</p>
+                          <div className="catalog-eyebrow">{index?.sector ? sectorLabel(lang, index.sector) : sectorLabel(lang, selectedCompany?.sector || "other")}</div>
+                        <div className="catalog-report-stats">
+                          <span><small>{catalogTerminalText(lang, "tickers")}</small><strong>{(index?.tickers?.length ? index.tickers : [ticker]).join(" · ")}</strong></span>
+                          <span><small>{formsObj.NSBU}</small><strong>{selectedCompany?.nsbu_count || 0}</strong></span>
+                          <span><small>{formsObj.MSFO}</small><strong>{selectedCompany?.msfo_count || 0}</strong></span>
+                          <span><small>{formsObj.Audition}</small><strong>{selectedCompany?.audit_count || 0}</strong></span>
+                          <span>
+                            <small>{catalogTerminalText(lang, "latest")}</small>
+                            <strong>{latestReport ? `${latestReport.year} · ${latestReport.quarter ? `Q${latestReport.quarter}` : periodsObj.annual}` : "—"}</strong>
+                          </span>
+                        </div>
+                        </div>
                       </div>
                     </div>
                     <div className="catalog-company-actions">
+                      <ContextControls tabs form={terminal.form} scope={terminal.scope} onForm={terminal.setForm} onScope={terminal.setScope} lang={lang} />
                       <button className="ghost-btn" type="button" onClick={() => handleSync(ticker)} disabled={syncing}>
                         {syncing ? clg(lang, "syncing") : clg(lang, "syncCompany")}
                       </button>
                     </div>
                   </div>
-
-                  <div className="catalog-report-stats">
-                    <span><small>{catalogTerminalText(lang, "tickers")}</small><strong>{(index?.tickers?.length ? index.tickers : [ticker]).join(" · ")}</strong></span>
-                    <span><small>{formsObj.NSBU}</small><strong>{selectedCompany?.nsbu_count || 0}</strong></span>
-                    <span><small>{formsObj.MSFO}</small><strong>{selectedCompany?.msfo_count || 0}</strong></span>
-                    <span><small>{formsObj.Audition}</small><strong>{selectedCompany?.audit_count || 0}</strong></span>
-                    <span>
-                      <small>{catalogTerminalText(lang, "latest")}</small>
-                      <strong>{latestReport ? `${latestReport.year} · ${latestReport.quarter ? `Q${latestReport.quarter}` : periodsObj.annual}` : "—"}</strong>
-                    </span>
-                  </div>
                 </div>
-
               </section>
-
-              <ContextControls tabs form={terminal.form} scope={terminal.scope} onForm={terminal.setForm} onScope={terminal.setScope} lang={lang} />
               <FunctionTabs terminal={terminal} lang={lang} />
               {terminal.form !== "MSFO" && terminal.func === "RAT" && <AnalyticsScreen ticker={ticker} form={terminal.form} scope={terminal.scope} lang={lang} fromYear={terminal.fromYear} />}
               {terminal.func === "REC" && <Reconciliation ticker={ticker} scope={terminal.scope} lang={lang} />}

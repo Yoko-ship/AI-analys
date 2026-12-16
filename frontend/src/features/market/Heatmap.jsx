@@ -14,10 +14,12 @@ import { CompanyLogo } from "../../shared/CompanyLogo.jsx";
 import {sectorOf} from '../../lib/sectors.js';
 import {industryOf} from '../../lib/companyIndustries.js';
 import {groupMarketIndustries} from '../../lib/marketIndustries.js';
+import { compact as formatCompactSum } from "../../lib/format.js";
 import { formatMarketNumber, formatRatio } from "../../shared/format.jsx";
 import { formatCompactVolume, marketDisplayPrice } from "../../shared/marketModel.jsx";
 import {marketIndustryLabel} from '../../shared/industryCopy.js';
 import { marketVolumeMetrics } from "../../lib/marketVolume.js";
+import { listingMatcher } from "../../lib/listingSearch.js";
 import { formatMapMetric, HeatmapMetricPicker, mapMetricCoverage, useHeatmapMetrics } from "./HeatmapMetrics.jsx";
 import { HeatmapPreview, useHeatmapHover } from './HeatmapPreview.jsx';
 
@@ -67,10 +69,6 @@ function heatmapShortName(name) {
   const m = name.match(/["""«»]([^"""«»]+)["""«»]/);
   const base = m ? m[1] : name.replace(/\s+(AJ|ATB|MK|OAJ|XK)\b.*/i, "").trim();
   return base.length > 13 ? base.slice(0, 12) + "…" : base;
-}
-
-function normalizeHeatmapSearch(text) {
-  return text.trim().toLocaleLowerCase().replace(/[‘’ʻʼ`]/g, "'");
 }
 
 // Bruls/Huizing/van Wijk squarified treemap. Every returned rectangle keeps
@@ -133,7 +131,7 @@ function squarifyTreemap(items, x, y, width, height) {
   return output;
 }
 
-function MarketHeatmap({ filters, viewControl, presentation = 'map', isAdmin = false, rows, companies, securitiesMap, language, onAnalyze, onOpenCompany, type, mapData, stats, period = "1d", initialArea = "movement", emptyFiltered = false, onResetFilters }) {
+function MarketHeatmap({ filters, viewControl, presentation = 'map', isAdmin = false, rows, listed = rows, companies, securitiesMap, language, onAnalyze, onOpenCompany, type, mapData, stats, period = "1d", initialArea = "movement", emptyFiltered = false, onResetFilters }) {
   // Which question the map is drawing. Over a window every cell's colour is the
   // change over it and its bottom meter is the turnover over it — the caller
   // has already restated the rows (see `mapRows`), so the board arithmetic
@@ -242,10 +240,11 @@ function MarketHeatmap({ filters, viewControl, presentation = 'map', isAdmin = f
     && matchesCapitalization(row, minCapitalization)
     && changeBand(row)
   ));
-  const needle = normalizeHeatmapSearch(query);
+  const needle = query.trim();
+  const isFound = listingMatcher(needle, [...(listed || []), ...marketRows].map(row => ({ticker: row.ticker, isin: row.isin, names: [nameOf(row)]})));
   const visibleRows = needle ? tradedRows.filter(row => selectedTicker
     ? row.ticker === selectedTicker
-    : normalizeHeatmapSearch(`${row.ticker} ${nameOf(row)}`).includes(needle)) : tradedRows;
+    : isFound(row.ticker)) : tradedRows;
   const searchEmpty = Boolean(needle && !visibleRows.length);
   const {zoom, changeZoom, setViewport, onClickCapture, onPointerDownCapture} = useHeatmapZoom(
     closePreview, !matrixMode && visibleRows.length > 0,
@@ -412,6 +411,12 @@ function MarketHeatmap({ filters, viewControl, presentation = 'map', isAdmin = f
   const toolbarLabel = lang === 'ru' ? 'Управление картой' : lang === 'uz' ? 'Xarita boshqaruvi' : 'Map controls';
   const capLabel = lang === 'ru' ? 'Капитализация, UZS' : lang === 'uz' ? 'Kapitalizatsiya, UZS' : 'Market cap, UZS';
   const trillion = lang === 'ru' ? 'трлн' : lang === 'uz' ? 'trln' : 'T';
+  // The value that puts a tile in its matrix column. Two decimals keep
+  // 5,04 трлн from reading as the 5 трлн limit.
+  const capitalization = type === 'bond' ? null : {
+    label: lang === 'ru' ? 'Капитализация' : lang === 'uz' ? 'Kapitalizatsiya' : 'Market cap',
+    of: row => row?.marketCap > 0 ? `${formatCompactSum(row.marketCap, lang)} UZS` : '—',
+  };
   const noCap = lang === 'ru' ? 'Нет данных' : lang === 'uz' ? 'Ma’lumot yo‘q' : 'Unknown';
   const noMatches = lang === 'ru' ? 'Ничего не найдено' : lang === 'uz' ? 'Hech narsa topilmadi' : 'No matches found';
   return (
@@ -580,6 +585,7 @@ function MarketHeatmap({ filters, viewControl, presentation = 'map', isAdmin = f
                       status === 'ok' ? formatPct(row.changePercent) : mapCopy.noData].filter(Boolean).join(', ')}
                     title={isAdmin ? undefined : [marketIndustryLabel(lang, sector.sector),
                       industryOf(row.ticker)?.group && marketIndustryLabel(lang, `group:${industryOf(row.ticker).group}`),
+                      capitalization && `${capitalization.label}: ${capitalization.of(row)}`,
                       ...selectedMetrics.map(({key, label}) => [
                         `${label}: ${formatMapMetric(key, values[key], lang)}`,
                         windowed ? mapMetricCoverage(row, key, lang) : '',
@@ -652,6 +658,7 @@ function MarketHeatmap({ filters, viewControl, presentation = 'map', isAdmin = f
           </span>
           <span className="heatmap-focus-facts">
             <span><small>{mapCopy.price}</small><strong>{focusPrice != null ? `${formatMarketNumber(focusPrice, lang)} UZS` : "—"}</strong></span>
+            {capitalization && <span data-fact="capitalization"><small>{capitalization.label}</small><strong>{capitalization.of(focusRow)}</strong></span>}
             <span><small>{mapCopy.sectors}</small><strong>{marketIndustryLabel(lang, sectorKeyOf(focusRow.ticker))}
               {industryOf(focusRow.ticker)?.group && <small>{marketIndustryLabel(lang, `group:${industryOf(focusRow.ticker).group}`)}</small>}
             </strong></span>
@@ -671,7 +678,7 @@ function MarketHeatmap({ filters, viewControl, presentation = 'map', isAdmin = f
 
       {isAdmin && hoverRow && hoverGroup && <HeatmapPreview interaction={preview} row={hoverRow} peers={hoverGroup.rows}
         industry={[marketIndustryLabel(lang, hoverSector.sector), hoverGroup.id && marketIndustryLabel(lang, `group:${hoverGroup.id}`)].filter(Boolean).join(' · ')}
-        name={nameOf(hoverRow)}
+        name={nameOf(hoverRow)} capitalization={capitalization && {label: capitalization.label, value: capitalization.of(hoverRow)}}
         security={securitiesMap?.[hoverRow.ticker]} lang={lang} period={period} type={type}
         statusOf={tileStatus} formatPct={formatPct} metrics={selectedMetrics} values={marketVolumeMetrics(hoverRow, stats)} onOpen={openCompany}
         portalContainer={fullscreen.expanded ? fullscreen.element.current : undefined} />}

@@ -23,13 +23,13 @@ html[data-theme="dark"] .app-shell-wrap.view-catalog {
   --catalog-accent:var(--accent); --catalog-accent-hover:var(--accent-hover); --catalog-accent-soft:var(--accent-light);
   --catalog-surface:var(--panel); --catalog-surface-2:var(--surface-2); --catalog-border:var(--border);
   --catalog-ink:var(--text); --catalog-muted:var(--text-secondary);
-  padding:0; gap:16px; background:transparent; color:var(--text); font:14px/1.5 Inter,system-ui,sans-serif;
+  padding:0; gap:8px; background:transparent; color:var(--text); font:14px/1.5 Inter,system-ui,sans-serif;
 }
 .catalog-terminal-ui :is(button,input,select) { font-family:inherit; }
 .app-shell-wrap[data-ui="purple"] .catalog-terminal-head { align-items:center; padding:0; gap:16px; }
-.app-shell-wrap[data-ui="purple"] .catalog-terminal-head h1 { font-size:28px; line-height:1.25; font-weight:600; letter-spacing:-.02em; margin:0; }
-.app-shell-wrap[data-ui="purple"] .catalog-terminal-head p { font-size:12px; margin:8px 0 0; color:var(--text-secondary); }
-.app-shell-wrap[data-ui="purple"] .catalog-terminal-head .catalog-eyebrow { display:block; font-size:12px; font-weight:400; text-transform:none; letter-spacing:0; color:var(--text-secondary); margin-bottom:4px; }
+.app-shell-wrap[data-ui="purple"] .catalog-terminal-head h1 { font-size:18px; line-height:1.4; font-weight:600; letter-spacing:-.02em; margin:0; }
+.app-shell-wrap[data-ui="purple"] .catalog-terminal-head p { font-size:12px; margin:2px 0 0; color:var(--text-secondary); }
+.app-shell-wrap[data-ui="purple"] .catalog-terminal-head .catalog-eyebrow { display:none; }
 .app-shell-wrap[data-ui="purple"] .catalog-body { grid-template-columns:280px minmax(0,1fr); gap:24px; }
 .app-shell-wrap[data-ui="purple"] .catalog-sidebar { align-self:start; min-width:0; padding:16px; background:var(--panel); border:1px solid var(--border); border-radius:12px; box-shadow:none; }
 .catalog-issuer-toggle { display:none; }
@@ -54,14 +54,17 @@ html[data-theme="dark"] .app-shell-wrap.view-catalog {
 .app-shell-wrap[data-ui="purple"] .catalog-company-title { font-size:13px; line-height:1.4; font-weight:500; }
 .app-shell-wrap[data-ui="purple"] .catalog-company-ticker { font:400 12px/1.5 'IBM Plex Mono',monospace; color:var(--text-secondary); }
 .app-shell-wrap[data-ui="purple"] .catalog-company-count { background:none; color:var(--text-secondary); font-size:12px; padding:0; font-variant-numeric:tabular-nums; }
-.app-shell-wrap[data-ui="purple"] .catalog-company-summary { padding:16px 20px; background:var(--panel); border:1px solid var(--border); border-radius:12px; box-shadow:none; }
-.app-shell-wrap[data-ui="purple"] .catalog-company-header { grid-template-columns:minmax(0,1fr) auto; gap:16px; }
-.app-shell-wrap[data-ui="purple"] .catalog-company-identity h2 { margin:0; font-size:22px; line-height:1.4; font-weight:600; }
-.app-shell-wrap[data-ui="purple"] .catalog-company-identity p { font:400 12px/1.5 'IBM Plex Mono',monospace; color:var(--text-secondary); margin:4px 0 0; }
-.app-shell-wrap[data-ui="purple"] .catalog-company-identity .catalog-eyebrow { font-size:12px; font-weight:400; letter-spacing:0; text-transform:none; color:var(--text-secondary); margin-bottom:4px; }
-.app-shell-wrap[data-ui="purple"] .catalog-company-actions { display:flex; width:auto; margin:0; }
+.app-shell-wrap[data-ui="purple"] .catalog-company-summary { padding:10px 16px; background:var(--panel); border:1px solid var(--border); border-radius:12px; box-shadow:none; }
+.app-shell-wrap[data-ui="purple"] .catalog-company-header { grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:16px; }
+.app-shell-wrap[data-ui="purple"] .catalog-company-identity h2 { margin:0; font-size:18px; line-height:1.4; font-weight:600; }
+.app-shell-wrap[data-ui="purple"] .catalog-company-identity p { font:400 12px/1.5 'IBM Plex Mono',monospace; color:var(--text-secondary); margin:0; }
+.app-shell-wrap[data-ui="purple"] .catalog-company-identity .catalog-eyebrow { font-size:12px; line-height:1.5; font-weight:400; letter-spacing:0; text-transform:none; color:var(--text-secondary); margin:0; }
+.catalog-company-facts { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 16px; margin-top:2px; }
+/* The facts share one line and wrap one by one. */
+.app-shell-wrap[data-ui="purple"] .catalog-company-facts .catalog-report-stats { display:contents; }
+.app-shell-wrap[data-ui="purple"] .catalog-company-actions { display:flex; align-items:center; gap:12px; width:auto; margin:0; }
 .app-shell-wrap[data-ui="purple"] .catalog-company-actions .ghost-btn { min-height:40px; padding:8px 12px; font-size:12px; font-weight:500; }
-.app-shell-wrap[data-ui="purple"] .catalog-report-stats { display:flex; flex-wrap:wrap; gap:8px 16px; margin:16px 0 0; border:0; }
+.app-shell-wrap[data-ui="purple"] .catalog-report-stats { display:flex; flex-wrap:wrap; gap:2px 16px; margin:0; border:0; }
 .app-shell-wrap[data-ui="purple"] .catalog-report-stats>span { display:flex; flex-direction:row; align-items:baseline; gap:4px; padding:0; border:0; }
 .catalog-terminal-ui .catalog-report-stats>span:first-child { display:none; }
 .app-shell-wrap[data-ui="purple"] .catalog-report-stats small { font-size:12px; letter-spacing:0; text-transform:none; color:var(--text-secondary); }
@@ -74,18 +77,20 @@ html[data-theme="dark"] .app-shell-wrap.view-catalog {
 .app-shell-wrap[data-ui="purple"] .catalog-terminal-ui .terminal-run::before { content:none; }
 .catalog-terminal-ui .terminal-suggestions li { min-height:44px; align-items:center; }
 .app-shell-wrap[data-ui="purple"] .terminal-screen-label { font-size:12px; font-weight:400; color:var(--text-secondary); background:none; padding:0 8px; }
-.app-shell-wrap[data-ui="purple"] .catalog-terminal-ui .terminal-market-nav { margin:0; gap:4px; padding-bottom:8px; border-bottom:1px solid var(--border); }
+.app-shell-wrap[data-ui="purple"] .catalog-terminal-ui .terminal-market-row { display:flex; align-items:center; gap:4px 12px; min-width:0; margin:0 0 4px; padding-bottom:6px; border-bottom:1px solid var(--border); }
+.app-shell-wrap[data-ui="purple"] .catalog-terminal-ui .terminal-market-nav { flex:1 1 auto; min-width:0; margin:0; gap:4px; }
+#root .terminal-market-row > .catalog-sync-all { flex:none; min-height:36px; padding:6px 12px; font-size:12px; font-weight:500; }
 .app-shell-wrap[data-ui="purple"] .catalog-terminal-ui .terminal-market-nav button { min-height:36px; padding:8px 12px; border:1px solid transparent; border-radius:8px; background:transparent; color:var(--text-secondary); font-size:12px; font-weight:500; }
 .app-shell-wrap[data-ui="purple"] .catalog-terminal-ui .terminal-market-nav button:is(.active,:hover) { background:var(--surface-2); color:var(--text); border-color:var(--border); }
-.app-shell-wrap[data-ui="purple"] .terminal-context-tabs { gap:12px; margin:0; padding:0; }
-.app-shell-wrap[data-ui="purple"] .terminal-context-tabs button { min-height:40px; font-size:12px; }
-.app-shell-wrap[data-ui="purple"] .terminal-context-tabs button.active { color:var(--accent); }
+.app-shell-wrap[data-ui="purple"] .terminal-context-tabs { gap:12px; margin:0; padding:0; border:0; }
+.app-shell-wrap[data-ui="purple"] .terminal-context-tabs button { min-height:40px; padding:4px 12px; border:1px solid var(--border); border-radius:8px; font:500 12px/1.5 'IBM Plex Mono',monospace; }
+.app-shell-wrap[data-ui="purple"] .terminal-context-tabs button.active { color:var(--accent); background:var(--accent-light); }
 .app-shell-wrap[data-ui="purple"] .catalog-terminal-ui .terminal-tabs-row { flex-wrap:wrap; gap:8px; margin:0 0 8px; }
-.app-shell-wrap[data-ui="purple"] .catalog-terminal-ui .terminal-tabs { flex-wrap:wrap; overflow:visible; gap:4px; }
+.app-shell-wrap[data-ui="purple"] .catalog-terminal-ui .terminal-tabs { flex:1 1 0; min-width:0; flex-wrap:wrap; overflow:visible; gap:4px; }
 .app-shell-wrap[data-ui="purple"] .catalog-terminal-ui .terminal-tab { min-height:40px; padding:8px 12px; border:1px solid transparent; border-radius:8px; background:transparent; color:var(--text-secondary); font-size:13px; }
 .app-shell-wrap[data-ui="purple"] .catalog-terminal-ui .terminal-tab.active { color:var(--accent); border-color:var(--border); background:var(--accent-light); box-shadow:none; }
 .catalog-terminal-ui .terminal-tab :is(strong,kbd) { font-size:12px; font-weight:500; }
-.app-shell-wrap[data-ui="purple"] .catalog-terminal-ui .terminal-history { margin-left:auto; }
+.app-shell-wrap[data-ui="purple"] .catalog-terminal-ui .terminal-history { margin-left:auto; align-self:flex-end; }
 .app-shell-wrap[data-ui="purple"] .catalog-terminal-ui .fin-freq-btn { min-height:36px; padding:8px 12px; border-radius:6px; color:var(--text-secondary); transition:color 150ms ease-out,background-color 150ms ease-out; }
 .app-shell-wrap[data-ui="purple"] .catalog-terminal-ui .fin-freq-btn.active { background:var(--accent); color:var(--catalog-action-ink); }
 .app-shell-wrap[data-ui="purple"] .catalog-terminal-ui :is(button,a,input,select) { transition:color 150ms ease-out,background-color 150ms ease-out,border-color 150ms ease-out; }
@@ -99,7 +104,20 @@ html[data-theme="dark"] .app-shell-wrap.view-catalog {
 .app-shell-wrap.view-catalog .disclaimer-note { padding:20px 0; border:0; border-top:1px solid var(--border); border-radius:0; background:none; }
 .app-shell-wrap.view-catalog .disclaimer-note__label { color:var(--text-secondary); font-size:13px; font-weight:500; letter-spacing:0; text-transform:none; margin-bottom:8px; }
 .app-shell-wrap.view-catalog .disclaimer-note__label::before { content:none; }
-@media(max-width:1000px) {
+/* Title and search share the first row, in the same place on every catalog page. */
+@media(min-width:800px) {
+  #root .catalog-layout.catalog-terminal-ui { display:grid; grid-template-columns:minmax(235px,1fr) minmax(300px,2fr); align-items:start; }
+  .catalog-terminal-ui > :not(.catalog-terminal-head,.terminal-command) { grid-column:1/-1; }
+  .catalog-terminal-ui > .terminal-command { grid-column:2; grid-row:1; }
+}
+/* Tabs keep their 40px targets; the two rows sit close together instead. */
+@media(min-width:861px) {
+  .app-shell-wrap[data-ui="purple"] .catalog-terminal-ui .terminal-tab { padding-inline:10px; }
+  .app-shell-wrap[data-ui="purple"] .catalog-terminal-ui .terminal-tabs { row-gap:0; }
+  .app-shell-wrap[data-ui="purple"] .catalog-terminal-ui .terminal-tabs-row { margin:-4px 0 0; }
+}
+@media(max-width:1280px) { .catalog-terminal-ui .terminal-tab kbd { display:none; } }
+@media(max-width:1100px) {
   .app-shell-wrap[data-ui="purple"] .catalog-body { grid-template-columns:240px minmax(0,1fr); gap:16px; }
 }
 @media(max-width:860px) {
@@ -118,14 +136,17 @@ html[data-theme="dark"] .app-shell-wrap.view-catalog {
   .catalog-terminal-ui .terminal-market-nav button { flex:none; width:auto; white-space:nowrap; }
 }
 @media(max-width:600px) {
+  .app-shell-wrap[data-ui="purple"] .catalog-terminal-ui .terminal-market-row { flex-wrap:wrap; }
+  .catalog-terminal-ui .terminal-market-row > .terminal-market-nav { flex-basis:100%; }
+  #root .terminal-market-row > .catalog-sync-all { width:auto; min-height:40px; }
   .app-shell-wrap[data-ui="purple"] .catalog-terminal-head { flex-direction:row; align-items:flex-start; flex-wrap:wrap; gap:8px; }
-  .app-shell-wrap[data-ui="purple"] .catalog-terminal-head h1 { font-size:24px; }
-  .app-shell-wrap[data-ui="purple"] .catalog-terminal-head .catalog-eyebrow { font-size:12px; }
   .app-shell-wrap[data-ui="purple"] .catalog-sync-all { font-size:12px; font-weight:500; min-height:36px; padding:8px 12px; }
   .catalog-terminal-ui .terminal-command-row { grid-template-columns:minmax(0,1fr) auto; }
-  .app-shell-wrap[data-ui="purple"] .catalog-company-summary { padding:16px; }
-  .app-shell-wrap[data-ui="purple"] .catalog-company-identity h2 { font-size:20px; }
-  .app-shell-wrap[data-ui="purple"] .catalog-report-stats { gap:8px 12px; margin-top:12px; }
+  .app-shell-wrap[data-ui="purple"] .catalog-company-summary { padding:12px; }
+  .app-shell-wrap[data-ui="purple"] .catalog-company-header { grid-template-columns:minmax(0,1fr); gap:10px; }
+  .catalog-company-facts { gap:2px 12px; }
+  #root .catalog-company-actions { flex-direction:row; justify-content:space-between; }
+  #root .catalog-company-actions > .ghost-btn { flex:none; width:auto; }
   .app-shell-wrap[data-ui="purple"] .catalog-terminal-ui .terminal-run { padding:8px 12px; }
   .catalog-terminal-ui .terminal-controls :is(input,select) { font-size:16px; }
 }

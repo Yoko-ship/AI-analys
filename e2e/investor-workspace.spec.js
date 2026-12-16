@@ -49,6 +49,7 @@ test('legacy personal feed links show all corporate events and retain optional s
  await expect(page.getByRole('button',{name:/^(All events|Important|My companies|For you)$/})).toHaveCount(0);
  await page.reload();
  await expect(page.locator('.ce-story')).toHaveCount(3);
+ await page.getByRole('button',{name:'More filters'}).click();
  await page.getByLabel('Event order').selectOption('subscriptions');
  await expect(page.locator('.ce-story')).toHaveCount(3);
  await expect(page.locator('.ce-story').first()).toContainText('UZMK');

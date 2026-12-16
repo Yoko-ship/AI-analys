@@ -4,7 +4,9 @@
 // Days are "YYYY-MM-DD" strings throughout. Comparing them as strings is
 // comparing them as dates, and no Date ever crosses a time zone: an event filed
 // for 1 October is on 1 October for a reader in New York too.
+import { matchesSecurity } from "../../lib/nameSearch.js";
 import { localizedCalendarTitle } from "../../lib/calendarTitle.js";
+import { uzbekDay } from "../../lib/dayMonth.js";
 
 const pad = (n) => String(n).padStart(2, "0");
 
@@ -74,26 +76,8 @@ export function weekRange(anchor) {
   return { start, end: days[6], days };
 }
 
-/** The [start, end] a view has to fetch. */
-export function viewWindow(view, anchor, range) {
-  if (view === "tiles") {
-    const { start } = weekRange(anchor);
-    return { start, end: addDays(start, 27) };
-  }
-  if (view === "week") {
-    const w = weekRange(anchor);
-    return { start: w.start, end: w.end };
-  }
-  if (view === "list") return { start: range.from, end: range.to };
-  const g = monthGrid(anchor);
-  return { start: g.start, end: g.end };
-}
-
 export function matchesCompany(ev, query) {
-  const q = String(query || "").trim().toLowerCase();
-  if (!q) return true;
-  if (String(ev.organization || "").toLowerCase().includes(q)) return true;
-  return [ev.ticker, ...(ev.tickers || [])].some((t) => t && String(t).toLowerCase().includes(q));
+  return matchesSecurity(query, [ev.ticker, ...(ev.tickers || [])], [ev.organization]);
 }
 
 export function filterEvents(items, { types, company }) {
@@ -120,24 +104,13 @@ export function upcomingEvents(items, today, limit = 8) {
   return (items || []).filter((ev) => ev.date >= today).slice(0, limit);
 }
 
-/** Every company that has an event in the loaded window, for the filter's suggestions. */
-export function companyOptions(items) {
-  const seen = new Map();
-  for (const ev of items || []) {
-    const name = String(ev.organization || "").trim();
-    if (!name) continue;
-    const key = ev.ticker || name;
-    if (!seen.has(key)) seen.set(key, { name, ticker: ev.ticker || null });
-  }
-  return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name, "ru"));
-}
-
 export { reportPeriod };
 
 export function formatDay(iso, locale, opts = { day: "numeric", month: "short", year: "numeric" }) {
   if (!iso) return "";
   const { y, m, d } = splitDay(iso);
   if (!y) return "";
+  if (String(locale).startsWith("uz")) return uzbekDay(iso, opts);
   return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString(locale, { timeZone: "UTC", ...opts });
 }
 
@@ -157,6 +130,20 @@ export function dividendKind(ev, tx) {
   const kinds = isBondIncome(ev) ? tx.bondKinds : tx.divKinds;
   return kinds[ev.kind] || tx.typeOne.dividend;
 }
+
+/** «Купон · 34 564,38 сум»: what a payment line says under the company. */
+export function paymentText(ev, tx, locale) {
+  const bond = isBondIncome(ev), classes = ev.details?.classes || [];
+  const lead = classes.find(c => (ev.classes || []).includes(c.class)) || classes[0];
+  const name = ev.kind === "payment_start" ? tx.row[bond ? "bond" : "dividend"] : dividendKind(ev, tx);
+  return lead?.amount ? `${name} · ${formatAmount(lead.amount, locale)} ${tx.d.sum}` : name;
+}
+
+/** «13 собраний». Decisions and last days are not payments, so a mix is counted as «по выплатам». */
+export const countText = (type, events, tx) => {
+  const mine = events.filter(ev => ev.type === type);
+  return tx.counts[type === "dividend" && mine.some(ev => ev.kind && ev.kind !== "payment_start") ? "payouts" : type](mine.length);
+};
 
 /** The headline an event is listed under, in the interface language. */
 export function eventTitle(ev, lang, tx, locale, forms = {}) {
@@ -188,13 +175,13 @@ export function eventTitle(ev, lang, tx, locale, forms = {}) {
 /** The filtered events as a spreadsheet: semicolons and a BOM, as Excel in RU reads it. */
 export function eventsToCsv(items, lang, tx, locale, forms) {
   const esc = (v) => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
-  const head = [tx.d.date, tx.d.type, tx.d.company, tx.d.ticker, "", tx.d.amount, tx.d.window, "Link"];
+  const head = [tx.d.date, tx.d.type, tx.d.company, tx.d.ticker, tx.d.what, tx.d.amount, tx.d.window, tx.d.link];
   const lines = [head.map(esc).join(";")];
   for (const ev of items) {
     const cls = (ev.details?.classes || []).filter((c) => (ev.classes || []).includes(c.class));
     lines.push([
       ev.date,
-      tx.typeOne[ev.type],
+      isBondIncome(ev) ? tx.row.bond : tx.typeOne[ev.type],
       ev.organization,
       [ev.ticker, ...(ev.tickers || [])].filter((t, i, all) => t && all.indexOf(t) === i).join(", "),
       eventTitle(ev, lang, tx, locale, forms),

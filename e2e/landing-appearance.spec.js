@@ -23,6 +23,8 @@ for (const width of [1440, 390]) for (const theme of ['light', 'dark']) {
     await page.goto('/');
     const section = page.getByRole('region', { name: 'За цифрами — события' });
     const rows = section.getByRole('listitem');
+    // The stories are requested when the reader gets near them.
+    await section.scrollIntoViewIfNeeded();
     await expect(rows).toHaveCount(3);
     const listBox = await section.getByRole('list').boundingBox();
     let previousBottom = null;

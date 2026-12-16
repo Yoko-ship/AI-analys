@@ -1497,6 +1497,16 @@
     ]
   },
   {
+    "path": "/api/admin/news/usage",
+    "methods": [
+      "POST"
+    ],
+    "name": "api_admin_news_usage",
+    "dependencies": [
+      "_require_admin"
+    ]
+  },
+  {
     "path": "/api/admin/news/purge-failed",
     "methods": [
       "POST"
@@ -1504,6 +1514,26 @@
     "name": "api_admin_news_purge_failed",
     "dependencies": [
       "_require_admin"
+    ]
+  },
+  {
+    "path": "/api/admin/news/regions",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_admin_news_regions",
+    "dependencies": [
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/admin/news/{news_id}/regions",
+    "methods": [
+      "PUT"
+    ],
+    "name": "api_admin_news_regions_save",
+    "dependencies": [
+      "_require_admin_user"
     ]
   },
   {
@@ -1893,6 +1923,26 @@
       "GET"
     ],
     "name": "api_company_financial_passport",
+    "dependencies": [
+      "_require_reader"
+    ]
+  },
+  {
+    "path": "/api/company/{ticker}/chart-events",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_company_chart_events",
+    "dependencies": [
+      "_require_reader"
+    ]
+  },
+  {
+    "path": "/api/company/{ticker}/chart-events/eps",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_company_chart_event_eps",
     "dependencies": [
       "_require_reader"
     ]
@@ -3693,6 +3743,16 @@
     ]
   },
   {
+    "path": "/api/v2/admin/news/usage",
+    "methods": [
+      "POST"
+    ],
+    "name": "api_admin_news_usage__v2",
+    "dependencies": [
+      "_require_admin"
+    ]
+  },
+  {
     "path": "/api/v2/admin/news/purge-failed",
     "methods": [
       "POST"
@@ -3700,6 +3760,26 @@
     "name": "api_admin_news_purge_failed__v2",
     "dependencies": [
       "_require_admin"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/news/regions",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_admin_news_regions__v2",
+    "dependencies": [
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/news/{news_id}/regions",
+    "methods": [
+      "PUT"
+    ],
+    "name": "api_admin_news_regions_save__v2",
+    "dependencies": [
+      "_require_admin_user"
     ]
   },
   {
@@ -4089,6 +4169,26 @@
       "GET"
     ],
     "name": "api_company_financial_passport__v2",
+    "dependencies": [
+      "_require_reader"
+    ]
+  },
+  {
+    "path": "/api/v2/company/{ticker}/chart-events",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_company_chart_events__v2",
+    "dependencies": [
+      "_require_reader"
+    ]
+  },
+  {
+    "path": "/api/v2/company/{ticker}/chart-events/eps",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_company_chart_event_eps__v2",
     "dependencies": [
       "_require_reader"
     ]

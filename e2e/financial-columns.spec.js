@@ -1051,7 +1051,9 @@ test('source columns preserve units, periods and passports at desktop and mobile
   const terminal = page.getByTestId('financial-columns');
   await expect(terminal).toBeVisible();
   await terminal.getByRole('button', { name: '6M / 9M', exact: true }).click();
-  await expect(terminal.locator('.fc-stats > div').filter({ hasText: 'Assets' })).toContainText('2026-09-30');
+  // PL leads with its dashboard, not with balance totals.
+  await expect(terminal.locator('.fc-stats')).toHaveCount(0);
+  await expect(terminal.locator('.fc-table thead')).toContainText('2026-09-30');
   const income = terminal.locator('tr[data-metric="interest_income"]').filter({ hasText: 'Итого' });
   await expect(income).toContainText('9,447,836,814');
   await expect(income.locator('th')).toHaveText('Итого процентных доходовОтчёт о финансовых результатах: 1.л · thous.');
@@ -1255,7 +1257,7 @@ test('ABKZ overview shows only the income breakdown in chart mode', async ({page
   await expect(period.getByRole('button', {name: '2026 · 9M', exact: true})).toHaveAttribute('aria-pressed', 'true');
   await expect(diagram).toContainText('Net income');
   await expect(diagram).toContainText('6.32');
-  const statementRows = breakdown.getByRole('table', {name: 'All statement rows'});
+  const statementRows = terminal.getByRole('table', {name: 'All statement rows'});
   await expect(statementRows).toBeVisible();
   await expect(statementRows.locator('tbody tr')).toHaveCount(reports.chart_rows.filter(row => row.kind === 'flow' && row.source_form !== 'DERIVED').length);
   await expect(statementRows.locator('[data-statement-row="F2:200"]')).toBeVisible();
@@ -1317,8 +1319,10 @@ test('ABKZ overview shows only the income breakdown in chart mode', async ({page
   await expect(breakdown.locator('.fc-sankey-amounts').getByText('8,704,704', {exact: true})).toBeVisible();
   await breakdown.screenshot({path: testInfo.outputPath('abkz-income-breakdown-mobile.png')});
 
+  // The tabs below the diagram replace its rows, not the diagram.
   await terminal.getByRole('tab', {name: 'Ratios', exact: true}).click();
-  await expect(breakdown).toHaveCount(0);
+  await expect(statementRows).toHaveCount(0);
+  await expect(breakdown).toBeVisible();
 
   await page.setViewportSize({width: 1440, height: 1050});
   await page.getByRole('button', {name: 'PNL · Panels', exact: true}).click();

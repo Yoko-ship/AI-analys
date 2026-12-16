@@ -59,7 +59,7 @@ async def api_bonds(request: Request) -> Response:
 
 
 @router.get("/api/bonds/curve")
-async def api_bonds_curve(request: Request) -> Response:
+def api_bonds_curve(request: Request) -> Response:
     """The UZS base curve: every ГЦБ auction on record, the interpolable points
     of the current curve (freshest auction per tenor), and the key rate.
 
@@ -85,7 +85,7 @@ async def api_bonds_curve(request: Request) -> Response:
 
 
 @router.get("/api/bonds/calendar")
-async def api_bonds_calendar(request: Request, months: int = 14) -> Response:
+def api_bonds_calendar(request: Request, months: int = 14) -> Response:
     """Every future payment the bond market owes, by issue and by month.
 
     Declared before /api/bonds/{ticker} so "calendar" cannot be read as a
@@ -173,6 +173,6 @@ async def api_bond_detail(ticker: str) -> dict[str, Any]:
 
 
 @router.get("/api/bonds/{ticker}/coupons")
-async def api_bond_coupons(ticker: str) -> dict[str, Any]:
+def api_bond_coupons(ticker: str) -> dict[str, Any]:
     rows = provenance.bond_coupons().get(ticker.upper(), [])
     return http._json_safe({"ok": True, "ticker": ticker.upper(), "count": len(rows), "items": rows})

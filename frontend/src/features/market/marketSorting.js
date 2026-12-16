@@ -1,6 +1,8 @@
 import {TECHNICAL_KEYS, technicalValue} from './technicalColumns.js';
 import { avgSharePrice, avgTradeValue, compareSortValues, marketDisplayPrice } from "../../shared/marketModel.jsx";
 import { marketRowDay } from "../../lib/valuation.js";
+import { listingMatcher } from "../../lib/listingSearch.js";
+import { SESSION_ACTIVITY, compareSessionActivity } from "../../lib/marketVolume.js";
 export function sortMarketRows({
   changePeriod,
   changeOver,
@@ -14,11 +16,13 @@ export function sortMarketRows({
   multipleOf,
   ratioOf,
   prepared,
+  listed = prepared,
   favOnly,
   hasFav,
   matchesIndustry,
   search,
   sortKeys,
+  boardDay = null,
   technical = {}
 }) {
   const sortAccessors = {
@@ -80,13 +84,20 @@ export function sortMarketRows({
     date: r => marketRowDay(r) || "",
     source: r => r.url || ""
   };
+  // Names come from the whole feed: a filter may hide the class that has the usual one.
+  const isFound = listingMatcher(search, [...listed, ...prepared].map(row => ({ ticker: row.ticker, isin: row.isin, names: [row.name] })));
   const visibleRows = prepared.filter(row => {
     if (favOnly && !hasFav(row.ticker)) return false;
     if (!matchesIndustry(row)) return false;
-    if (!search) return true;
-    return `${row.ticker || ""} ${row.name || ""} ${row.isin || ""}`.toLowerCase().includes(search);
+    return isFound(row.ticker);
   }).sort((a, b) => {
     if (!sortKeys.length) {
+      // Over a period the board ranks moves, so a security without one goes last
+      // however recently it traded.
+      if (changePeriod !== "1d") {
+        const unmeasured = Number(!Number.isFinite(a.changePercent)) - Number(!Number.isFinite(b.changePercent));
+        if (unmeasured) return unmeasured;
+      }
       // Same normalization as the `date` accessor — the default "most recently
       // traded first" order was wrong across month boundaries for exactly the
       // same reason (mixed DD.MM.YYYY / YYYY-MM-DD compared lexicographically).
@@ -103,7 +114,9 @@ export function sortMarketRows({
     } of sortKeys) {
       const acc = sortAccessors[key];
       if (!acc) continue;
-      const c = compareSortValues(acc(a), acc(b), dir);
+      const av = acc(a), bv = acc(b);
+      const c = (SESSION_ACTIVITY.has(key) && compareSessionActivity(a, b, av, bv, boardDay))
+        || compareSortValues(av, bv, dir);
       if (c) return c;
     }
     return 0;

@@ -242,3 +242,40 @@ for(const theme of ['light','dark'])test(`peer medians give the cards a status, 
   expect(Math.max(...heights)).toBeLessThanOrEqual(220);
   await page.locator('.terminal-report-ratios').screenshot({path:testInfo.outputPath(`ratio-cards-peers-${theme}.png`)});
 });
+
+// Latest NSBU filings, 30.09.2026: D/E is all liabilities over equity (F1 770 / 480), as in the screener.
+const DE={BIOK:0.28272,BNGP:0.34389,URTS:16.75798,UZTL:3.12095,UZMK:1.10235,QATT:0.35116,OTNGK:1.81469};
+const leverage=(ticker,loans,extra={})=>[
+  ratio('liabilities_to_equity','Долг / капитал (D/E)','Debt / equity (D/E)',DE[ticker],'ratio',{meaning_ru:'Все обязательства / собственный капитал.',...extra}),
+  ratio('interest_debt_to_equity','Кредиты / капитал','Loans / equity',loans,'ratio',{meaning_ru:'Только кредиты, займы и аренда.'}),
+];
+const payables={flags:['OTHER_PAYABLES_DOMINATE'],note_ru:'99 % обязательств — не кредиты, а прочие долги (стр. 760).'};
+for(const width of [1280,390])for(const [ticker,loans,figure,chip,extra] of [
+  ['BIOK',0,'Кредитов нет','лучше аналогов'],
+  ['BNGP',0.0000246,'< 0,01 ×','лучше аналогов'],
+  ['UZTL',2.13428,'2,13 ×','хуже аналогов'],
+  ['URTS',0,'Кредитов нет',null,payables],
+])test(`${ticker}: D/E counts all liabilities and loans stand apart (${width}px)`,async({page},testInfo)=>{
+  const peers=Object.entries(DE).map(([t,de])=>({ticker:t,kind:'industry',standard:'NSBU',scope:'separate',period:'2026Q3',de}));
+  await setup(page,{ratios:leverage(ticker,loans,extra),peers,analyticsFails:true});
+  await page.route('**/api/catalog/companies**',r=>r.fulfill({json:{ok:true,companies:[{ticker,company_name:ticker,sector:'industry'}]}}));
+  await page.route('**/ai-report**',r=>r.fulfill({json:{...report,issuer:{ticker,name:ticker,organization_type:'non_financial'},ratios:leverage(ticker,loans,extra)}}));
+  await page.setViewportSize({width,height:900});
+  await page.goto(`/catalog?t=${ticker}&f=RAT`);
+  const de=cards(page).and(page.locator('[data-metric="liabilities_to_equity"]'));
+  const loanCard=cards(page).and(page.locator('[data-metric="interest_debt_to_equity"]'));
+  await expect(de.locator('.report-ratio-card-value')).toHaveText(`${DE[ticker].toLocaleString('ru-RU',{maximumFractionDigits:2})} ×`);
+  await expect(loanCard.locator('.report-ratio-card-value')).toHaveText(figure);
+  await expect(loanCard.locator('.report-ratio-chip')).toHaveCount(0);
+  if(chip)await expect(de.locator('.report-ratio-chip')).toHaveText(chip);
+  else{
+    // Participants' money on an exchange is not ranked against producers' debt.
+    await expect(de).toContainText('не кредиты, а прочие долги');
+    await expect(de).not.toHaveClass(/is-alert/);
+    await expect(de.locator('.report-ratio-chip')).toHaveCount(0);
+  }
+  // The sentence fits its two lines; nothing is cut off.
+  for(const c of [de,loanCard])expect(await c.locator('.report-ratio-card-meaning').evaluate(e=>e.scrollHeight-e.clientHeight)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  await page.locator('.report-ratio-cards').screenshot({path:testInfo.outputPath('leverage.png')});
+});

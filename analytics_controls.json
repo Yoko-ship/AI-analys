@@ -222,6 +222,114 @@
       ]
     }
   },
+  "news_region": {
+    "label": [
+      "Регион новостей",
+      "Yangiliklar hududi",
+      "News region"
+    ],
+    "values": {
+      "all": [
+        "Вся страна",
+        "Butun mamlakat",
+        "Whole country"
+      ],
+      "an": [
+        "Андижанская область",
+        "Andijon viloyati",
+        "Andijan Region"
+      ],
+      "bu": [
+        "Бухарская область",
+        "Buxoro viloyati",
+        "Bukhara Region"
+      ],
+      "fe": [
+        "Ферганская область",
+        "Farg‘ona viloyati",
+        "Fergana Region"
+      ],
+      "ji": [
+        "Джизакская область",
+        "Jizzax viloyati",
+        "Jizzakh Region"
+      ],
+      "kk": [
+        "Каракалпакстан",
+        "Qoraqalpog‘iston",
+        "Karakalpakstan"
+      ],
+      "na": [
+        "Навоийская область",
+        "Navoiy viloyati",
+        "Navoi Region"
+      ],
+      "nm": [
+        "Наманганская область",
+        "Namangan viloyati",
+        "Namangan Region"
+      ],
+      "qa": [
+        "Кашкадарьинская область",
+        "Qashqadaryo viloyati",
+        "Kashkadarya Region"
+      ],
+      "sa": [
+        "Самаркандская область",
+        "Samarqand viloyati",
+        "Samarkand Region"
+      ],
+      "si": [
+        "Сырдарьинская область",
+        "Sirdaryo viloyati",
+        "Syrdarya Region"
+      ],
+      "su": [
+        "Сурхандарьинская область",
+        "Surxondaryo viloyati",
+        "Surkhandarya Region"
+      ],
+      "tc": [
+        "Город Ташкент",
+        "Toshkent shahri",
+        "Tashkent City"
+      ],
+      "tr": [
+        "Ташкентская область",
+        "Toshkent viloyati",
+        "Tashkent Region"
+      ],
+      "xo": [
+        "Хорезмская область",
+        "Xorazm viloyati",
+        "Khorezm Region"
+      ]
+    }
+  },
+  "news_period": {
+    "label": [
+      "Период новостей",
+      "Yangiliklar davri",
+      "News period"
+    ],
+    "values": {
+      "7": [
+        "Неделя",
+        "Hafta",
+        "Week"
+      ],
+      "30": [
+        "Месяц",
+        "Oy",
+        "Month"
+      ],
+      "90": [
+        "Квартал",
+        "Chorak",
+        "Quarter"
+      ]
+    }
+  },
   "navigation": {
     "label": [
       "Переход по ссылке",

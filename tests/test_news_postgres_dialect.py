@@ -80,6 +80,7 @@ def test_the_read_path_speaks_postgres(captured):
     """Every query behind /api/news/feed, /news/{id} and the per-issuer block."""
     news_store.get_news_feed(limit=5, days=30)
     news_store.get_news_feed(limit=5, days=30, order="recent", news_type="market")
+    news_store.get_news_feed(limit=5, days=90, region="sa", include_regions=True, notes={})
     news_store.get_news_item(1)
     news_store.get_related_news(1)
     news_store.get_news_for_ticker("AGBA", days=90)
@@ -93,6 +94,9 @@ def test_the_write_path_speaks_postgres(captured):
     assert news_store.upsert_news([ITEM]) == 1
     news_store.image_urls_for([ITEM["url"]])
     news_store.set_image_urls({ITEM["url"]: "https://example.test/a.jpg"})
+    news_store.region_review()
+    news_store.region_review("текст")
+    news_store.set_story_regions(1, ["sa"], editor="7")
     _assert_translates_clean(captured)
 
 

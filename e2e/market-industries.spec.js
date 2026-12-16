@@ -282,7 +282,7 @@ for (const [role, user] of [['guest',null], ['member',{id:2}], ['pro',{id:3,pro_
     await openMarket(page, '/heatmap', user);
     await expect(page.locator('.heatmap-performance-trigger')).toHaveCount(0);
     if (!user) {
-      await expect(page.getByRole('heading',{name:'Войти в UZ Stock Analyzer'})).toBeVisible();
+      await expect(page.getByRole('heading',{name:'С возвращением'})).toBeVisible();
       await expect(tiles(page)).toHaveCount(0);
       expect(previewRequests).toEqual([]);
       return;

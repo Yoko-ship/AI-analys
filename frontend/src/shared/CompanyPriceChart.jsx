@@ -12,6 +12,8 @@ import { compact as fmtCompact } from "../lib/format.js";
 import { fmtRelVol, peerVolumeAt, relativeVolume } from "./volume.js";
 import { formatChangePercent } from "./format.jsx";
 import LwCanvas from "../charts/LwCanvas.jsx";
+import { ChartEventBadges, useChartEvents } from "./ChartEvents.jsx";
+import { placeEvents } from "../lib/chartEvents.js";
 import { useProductObserver } from '../lib/useProductObservation.js';
 import { patternName } from "../lib/patterns.js";
 
@@ -269,6 +271,12 @@ function CompanyPriceChart({ history, loading, range, onRangeChange, adjustments
   const eventMarks = React.useMemo(() => (synthetic ? [] : (adjustments || [])
     .map((a) => ({ ...a, i: points.findIndex((p) => String(p.date) >= String(a.ex_date)) }))
     .filter((a) => a.i > 0)), [adjustments, points, synthetic]);
+
+  // Filed reports and dividends: badges over the canvas, so each opens a card.
+  const chartEvents = useChartEvents(ticker);
+  const eventBadges = React.useMemo(() => (synthetic || !chartPrefs.events ? []
+    : placeEvents(chartEvents, points).map(({ event, index }) => ({ event, time: lwTime(points[index].date) }))),
+  [chartEvents, chartPrefs.events, points, synthetic]);
 
   const up = baseVals.length >= 2
     ? baseVals.at(-1) >= (cmpOn ? 0 : (model.rangeWindow[0]?.close ?? baseVals[0]))
@@ -728,6 +736,7 @@ function CompanyPriceChart({ history, loading, range, onRangeChange, adjustments
       <div className="cpc-plot">
         <LwCanvas spec={spec} height={chartPx} lang={lang} grid={chartPrefs.grid} crosshair={cursorOn} onReady={observeChart}
           pan={!drawMode} viewKey={viewKey} initialView={initialView} resetToken={resetToken} focus={focus}
+          overlay={eventBadges.length ? (layout) => <ChartEventBadges ticker={ticker} layout={layout} items={eventBadges} lang={lang} /> : null}
           onHover={setHover}
           onClick={onChartClick}
           onRange={(r) => setVisible((cur) => (cur && cur.from === r.from && cur.to === r.to && cur.changed === r.changed ? cur : r))}

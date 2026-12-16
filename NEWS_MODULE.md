@@ -120,6 +120,55 @@ chronological.
 Set `NEWS_MIN_RELEVANCE=0`, `NEWS_DEDUP_SIMILARITY=0` or `NEWS_RANK_HALF_LIFE_H=0` to switch
 any stage off without a code change.
 
+## News by region
+
+The general tab has a map of the 14 regions with a story count each, and a 7, 30 or 90 day
+period. Choosing a region (on the map, in the list, on a story's label or in the small panel that
+follows the reader) leaves its stories only, with their own front page from the first story on.
+
+Who decides a story's region, in this order:
+
+1. **An editor**, in «Админка» → «Система» → «Регионы новостей». The correction is kept beside the
+   classifier's answer in `news_nlp.regions_editor_json`; the collector never writes that column.
+2. **The classifier**, in the same call that rates the story: `regions` in `NewsClassification`,
+   stored in `regions_json`. `[]` means the whole country, `NULL` means nobody has decided. It sees
+   the headline and up to 1,200 characters of the snippet, not the whole article.
+3. **The place names** (`news_regions.py`), for stories collected before the classifier was asked.
+   The headline decides; only when it names no place is the first sentence of our summary read.
+   Company names, the Tashkent stock exchange, rivers, a place named to leave it out («за пределами
+   Ташкента»), rankings of regions, a national figure set beside a region's and stories naming more
+   than three regions give no region. `tests/fixtures/news-regions.json` holds real stories with the
+   expected answer; add a wrongly filed story there before changing a rule.
+
+Issuer filings and `napp` never have a region: they name an address, not the place of an event. A
+merged story takes the strongest decision among its copies. When the classifier names a region that
+the story's own words do not support (`regions_named`), `regions_review` marks it for the editors'
+list; the reader's answer shows neither the mark nor who decided.
+
+`GET /api/news/feed?include_regions=true` adds `regions` to each item, and to the answer `regions`
+(stories per region), `total`, `period` (its first and last day), `latest` (each region's newest
+headline) and, with `region`, `tickers`. They cover the whole period for the chosen publishers, after
+the noise floor and the merging, whatever `limit` and `region` are. `region=sa` keeps one region's
+stories. With either parameter `days` must be 1–90 and means whole days in Tashkent, today included;
+stored dates are taken as they are. Without them the answer is unchanged.
+
+The outlines in `regionMapPaths.js` come from geoBoundaries (CC BY 4.0), so the credit under the
+map must stay visible.
+
+## Adding a source
+
+Register it in `news_sources.json`; the keys are described in its `_legend`. Three rules:
+
+- **A whole-site feed needs `item_filter`.** It runs before `max_items`, so the cap is spent on
+  our market. Without it the cap fills with other countries' news.
+- **Every item needs a date we can trust.** Undated items pass the recency filter. `_entry_date`
+  reads the formats publishers use; an archive sitemap with only `<lastmod>` needs `url_year`.
+- **Give it a logo** in `frontend/src/features/news/publisherLogos.js`, the file in
+  `frontend/public/news-logos/`. `tests/news-publishers.test.js` fails without an entry.
+
+A site that answers an automated reader with a bot challenge (OECD, 2026-12-15) stays disabled
+with a note: we do not work around it.
+
 ## Keeping a Russian-first feed Russian (no model, no translation service)
 
 The feed is Russian-first, but the sources are not. Three layers, cheapest first, and **none

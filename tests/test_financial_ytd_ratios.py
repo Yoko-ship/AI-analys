@@ -763,3 +763,76 @@ def test_biok_annual_ratios_use_corroborated_opening_form1(case):
             assert result['components'][1]['source_version'] == '5983'
         else:
             assert result['value'] is None
+
+
+def _biok_2024_rows(case):
+    """BIOK's 2024 filing repeats the prior year's asset side; later filings print the right one."""
+    from financial_columns.observations import check
+
+    rows = []
+    opening, at, following = '2023-12-31', '2024-12-31', '2025-12-31'
+    fields = [('400', 'total_assets'), ('480', 'total_equity'), ('770', 'total_liabilities'),
+              ('780', 'total_equity_liabilities')]
+    correct = [137385868, 111178602, 26207266, 137385868]
+    for report, kind, role, date, amounts in [
+        (4957, 'annual', 'PRIMARY', opening, [94799303, 93730989, 1068314, 94799303]),
+        (5494, 'annual', 'COMPARATIVE', opening, [79299588, 93730989, 1068314, 94799303]),
+        (5494, 'annual', 'PRIMARY', at, [94799303, 111178602, 26207266, 137385868]),
+        (16816, 'quarter', 'COMPARATIVE', at, correct),
+        (5983, 'annual', 'COMPARATIVE', at, correct),
+        (5983, 'annual', 'PRIMARY', following, [128528451, 118581051, 9947400, 128528451]),
+    ]:
+        if (case, report) in {('one_filing', 16816), ('no_next_annual', 5983)}:
+            continue
+        if (case, report) == ('conflict', 16816):
+            amounts = [137385900, 111178634, 26207266, 137385900]
+        if (case, report, date) == ('funding_mismatch', 5494, at):
+            amounts = [94799303, 111178602, 26207266, 137999999]
+        url = ('https://new-api.openinfo.uz/api/v2/reports/export-excel/?org_type=jsc'
+               f'&report_type={kind}&report_id={report}')
+        for (code, metric), value in zip(fields, amounts):
+            rows.append(dict(source_code=code, metric_id=metric, kind='stock', value=str(value),
+                             role=role, standard='NSBU', scope='separate', issuer_id='396',
+                             currency='UZS', unit='UZS_thousand', unit_scale='1000', source_form='F1',
+                             period_end=date, period_start=date, quality='valid', raw_label=metric,
+                             source_version=str(report), source_url=url))
+    filed = next(r for r in rows if r['source_version'] == '5494' and r['period_end'] == at)
+    for code, metric, value in [('010', 'revenue', '238093340'), ('270', 'net_income', '31978705')]:
+        rows.append({**filed, 'source_form': 'F2', 'source_code': code, 'metric_id': metric,
+                     'value': value, 'kind': 'flow', 'period_start': '2024-01-01', 'raw_label': metric})
+    check(rows)
+    if case == 'held':
+        for row in rows:
+            if row['source_version'] == '5494':
+                row.update(quality='blocked', reason='UNDER_REVIEW')
+    return rows
+
+
+@pytest.mark.parametrize('case', ['confirmed', 'conflict', 'one_filing', 'no_next_annual', 'funding_mismatch', 'held'])
+def test_biok_year_with_a_misfiled_closing_balance_uses_the_corroborated_one(case):
+    rows = _biok_2024_rows(case)
+    results = {r['metric_id']: r for r in ratios.calculate(rows, ticker='BIOK', template='industry',
+                                                           end='2024-12-31', basis='annual')}
+    expected = {'roe': 31.2125, 'roa': 27.5458, 'asset_turnover': 2.0509,
+                'liabilities_to_assets': 0.19076, 'liabilities_to_equity': 0.23572}
+    for metric, value in expected.items():
+        if case == 'confirmed':
+            assert float(results[metric]['value']) == pytest.approx(value, abs=1e-3)
+            assert results[metric]['components'][-1]['source_version'] == '5983'
+        else:
+            assert results[metric]['value'] is None
+
+
+def test_confirmed_year_end_opens_interim_ratios_and_leaves_filed_rows_blocked():
+    rows = _biok_2024_rows('confirmed')
+    filed = next(r for r in rows if r['source_version'] == '5494' and r['period_end'] == '2024-12-31')
+    for metric, value in [('total_assets', '138999125'), ('total_equity', '114650987')]:
+        rows.append({**filed, 'metric_id': metric, 'raw_label': metric, 'value': value, 'quality': 'valid', 'reason': None,
+                     'reconciliation_issues': [], 'source_version': '16816', 'period_start': '2025-03-31', 'period_end': '2025-03-31'})
+    rows.append({**rows[-1], 'source_form': 'F2', 'source_code': '270', 'metric_id': 'net_income', 'raw_label': 'net_income',
+                 'value': '3520000', 'kind': 'flow', 'period_start': '2025-01-01'})
+    roe = next(r for r in ratios.calculate(rows, ticker='BIOK', template='industry', end='2025-03-31', basis='ytd')
+               if r['metric_id'] == 'roe')
+    assert float(roe['value']) == pytest.approx(3520000 / ((111178602 + 114650987) / 2) * 100 * 4)
+    # Only the calculation uses the later filings; the source table still shows the filing's own contradiction.
+    assert filed['quality'] == 'blocked' and filed['reason'] == 'SOURCE_BALANCE_MISMATCH'

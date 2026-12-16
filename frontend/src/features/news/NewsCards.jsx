@@ -1,7 +1,10 @@
-import { EDNEWS_TX, NEWS_TX, edHeadline, interceptNav, newsArticlePath, newsRelTime } from "./editorial.jsx";
+import { EDNEWS_TX, edHeadline, interceptNav, newsArticlePath, newsRelTime } from "./editorial.jsx";
 import React from "react";
 import { newsHeadline, newsDek, _TONE_CLS, edSummary } from "./newsText.jsx";
 import { useBrowserHeadline } from "./newsTranslation.js";
+import { clockTime } from "./newsFront.js";
+import { REGION_NAMES } from "./newsRegions.js";
+import { CompanyLogo } from "../../shared/CompanyLogo.jsx";
 export function NewsCard({
   item,
   language,
@@ -84,98 +87,48 @@ export function newsDeskTickers(item) {
   const values = Array.isArray(item.tickers) ? item.tickers : item.ticker ? [item.ticker] : [];
   return [...new Set(values.map(v => String(v || "").trim().toUpperCase()).filter(Boolean))];
 }
-export function NewsDeskPriorityStory({
-  item,
-  language,
-  variant,
-  onOpen
-}) {
-  const etx = EDNEWS_TX[language] || EDNEWS_TX.ru;
-  const dtx = (NEWS_TX[language] || NEWS_TX.ru).desk;
-  const isLead = variant === "lead";
-  const {
-    machine
-  } = useBrowserHeadline(item, language);
+// One link to a story: opens here when we hold its page, otherwise at its source.
+function storyLink(item, language, onOpen) {
+  const href = newsArticlePath(item, language);
+  return item.id && onOpen ? { href, onClick: interceptNav(() => onOpen(item)) }
+    : { href, target: "_blank", rel: "noopener noreferrer" };
+}
+export function useStory(item, language) {
+  const { machine } = useBrowserHeadline(item, language);
   const head = edHeadline(item, language, machine);
   const summary = head.original && !head.machine ? "" : edSummary(item, language);
-  const toneCls = _TONE_CLS[item.tone] || "neu";
-  const inApp = Boolean(item.id && onOpen);
-  const tickers = newsDeskTickers(item);
-  const TitleTag = isLead ? "h2" : "h3";
-  const [imgOk, setImgOk] = React.useState(true);
-  React.useEffect(() => setImgOk(true), [item.image_url]);
-  const art = Boolean(item.image_url) && imgOk;
-  return <a className={`newsdesk-priority-story newsdesk-priority-story--${variant}${art ? " has-art" : ""}`} href={newsArticlePath(item, language)} {...inApp ? {
-    onClick: interceptNav(() => onOpen(item))
-  } : {
-    target: "_blank",
-    rel: "noopener noreferrer"
-  }}>
-      {art && <figure className="newsdesk-priority-picture">
-          <img src={item.image_url} alt="" loading={isLead ? "eager" : "lazy"} decoding="async" onError={() => setImgOk(false)} />
-        </figure>}
-      <div className="newsdesk-meta">
-        {isLead && <span>{dtx.main}</span>}
-        <span className="newsdesk-category">{etx.cat[item.type] || item.type}</span>
-        {item.tone && <span className={`newsdesk-tone ${toneCls}`}>{etx.tone[item.tone] || item.tone}</span>}
-        {isLead && item.impact && item.impact !== "none" && <span>{etx.impact[item.impact] || item.impact}</span>}
-      </div>
-      <TitleTag>{head.text}</TitleTag>
-      {isLead && summary && <p>{summary}</p>}
-      {isLead && head.original && <p className="newsdesk-original"><span>{head.lang}</span>{head.original}</p>}
-      <div className="newsdesk-byline">
-        {item.source && <b>{item.source}</b>}
-        {item.published_at && <span>{newsRelTime(item.published_at, language)}</span>}
-        {tickers.length > 0 && <span className="newsdesk-related">{tickers.slice(0, 2).join(" · ")}</span>}
-      </div>
-    </a>;
+  const [broken, setBroken] = React.useState(null);
+  // Many filings and central-bank notices never carry a picture; those stories
+  // are set in type alone rather than beside an empty frame.
+  const picture = item.image_url && broken !== item.image_url ? item.image_url : null;
+  return { head, summary, picture, onPictureError: () => setBroken(item.image_url) };
 }
-export function NewsDeskRow({
-  item,
-  language,
-  onOpen
-}) {
+// The headline is the link, stretched over the whole card in newsDesk.css, so a
+// region's button can stand on the card without standing inside the link.
+export function StoryLink({ item, language, onOpen, children }) {
+  return <strong><a className="newsdesk-link" {...storyLink(item, language, onOpen)}>{children}</a></strong>;
+}
+export function RegionLabel({ code, language, onRegion }) {
+  const name = (REGION_NAMES[language] || REGION_NAMES.ru)[code];
+  const colour = { "--region": `var(--region-${code})` };
+  return onRegion ? <button type="button" className="newsdesk-row-region" style={colour}
+      data-track-control="news_region" data-track-value={code} onClick={() => onRegion(code)}>{name}</button>
+    : <span className="newsdesk-row-region" style={colour}>{name}</span>;
+}
+// In a chosen region's feed its own name on every story would say nothing: only the others are named.
+export function StoryKicker({ item, language, securitiesMap, region, onRegion }) {
   const etx = EDNEWS_TX[language] || EDNEWS_TX.ru;
-  const {
-    machine
-  } = useBrowserHeadline(item, language);
-  const head = edHeadline(item, language, machine);
-  const summary = head.original && !head.machine ? "" : edSummary(item, language);
-  const detail = summary || head.original || item.source;
-  const toneCls = _TONE_CLS[item.tone] || "neu";
-  const tickers = newsDeskTickers(item);
-  const inApp = Boolean(item.id && onOpen);
-  const [imgOk, setImgOk] = React.useState(true);
-  React.useEffect(() => setImgOk(true), [item.image_url]);
-  const art = Boolean(item.image_url) && imgOk;
-  return <a className={`newsdesk-row${art ? " has-art" : ""}`} href={newsArticlePath(item, language)} {...inApp ? {
-    onClick: interceptNav(() => onOpen(item))
-  } : {
-    target: "_blank",
-    rel: "noopener noreferrer"
-  }}>
-      <time>{item.published_at ? newsRelTime(item.published_at, language) : "—"}</time>
-      {art && <span className="newsdesk-row-picture">
-          <img src={item.image_url} alt="" loading="lazy" decoding="async" onError={() => setImgOk(false)} />
-        </span>}
-      <span className="newsdesk-row-copy">
-        <span className="newsdesk-row-kicker">
-          {item.source && <span className="newsdesk-row-source">{item.source}</span>}
-          {tickers.length > 0 && <span className="newsdesk-row-tickers">{tickers.slice(0, 2).join(" · ")}</span>}
-        </span>
-        <strong>{head.text}</strong>
-        {head.original?<span className="newsdesk-original"><span>{head.lang}</span>{head.original}</span>:detail && <small>{detail}</small>}
-      </span>
-      <span className="newsdesk-row-end">
-        <span className={`newsdesk-row-tone ${toneCls}`}>{etx.tone[item.tone] || item.tone || "—"}</span>
-        <span className="newsdesk-row-arrow" aria-hidden="true">→</span>
-      </span>
-    </a>;
+  const toned = item.tone === "positive" || item.tone === "negative";
+  return <span className="newsdesk-row-kicker">
+      {etx.cat[item.type] && <span className={`newsdesk-type is-${item.type}`}>{etx.cat[item.type]}</span>}
+      {item.source && <span className="newsdesk-row-source">{item.source}</span>}
+      {newsDeskTickers(item).slice(0, 2).map(ticker => <span key={ticker} className="newsdesk-row-tickers">
+          <CompanyLogo logo={securitiesMap?.[ticker]?.logo_url} name="" ticker={ticker} />{ticker}
+        </span>)}
+      {(item.regions || []).filter(code => code !== region).map(code => <RegionLabel key={code} code={code} language={language} onRegion={onRegion} />)}
+      {toned && <span className={`newsdesk-row-tone ${_TONE_CLS[item.tone]}`}><span aria-hidden="true">{item.tone === "positive" ? "↑" : "↓"}</span>{etx.tone[item.tone]}</span>}
+    </span>;
 }
-export function newsDeskFocus(items) {
-  const counts = new Map();
-  for (const item of items || []) {
-    for (const ticker of newsDeskTickers(item)) counts.set(ticker, (counts.get(ticker) || 0) + 1);
-  }
-  return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5);
+export function OriginalTitle({ head }) {
+  return head.original ? <span className="newsdesk-original"><span>{head.lang}</span>{head.original}</span> : null;
 }

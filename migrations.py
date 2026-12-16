@@ -245,6 +245,16 @@ MIGRATIONS: tuple[Migration, ...] = (
     # existed keep NULL and are filed by news_store's fallback rules.
     Migration(16, "news: the classifier's subject heading",
               columns("news_nlp", ("topic", "TEXT"))),
+    # Where a story happened: the classifier's answer, whether the text confirms it, and an
+    # editor's correction beside it, which the collector never writes. NULL means nobody has
+    # decided, and the place names do (news_regions); "[]" means the whole country.
+    Migration(17, "news: the region of a story and an editor's correction",
+              columns("news_nlp",
+                      ("regions_json", "TEXT"),
+                      ("regions_review", "INTEGER"),
+                      ("regions_editor_json", "TEXT"),
+                      ("regions_edited_by", "TEXT"),
+                      ("regions_edited_at", "TEXT"))),
 )
 
 

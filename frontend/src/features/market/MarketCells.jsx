@@ -6,8 +6,8 @@ import { avgSharePrice, avgTradeValue, finValue, marketDisplayPrice, marketRange
 import { mt } from "../../shared/marketCopy.jsx";
 import { RangeHelpIcon, incompleteIssuerCapAvailability, lossLabel, lossTitle, multipleStatusText, notApplicableTitle, outlierLabel, outlierTitle } from "../../shared/valuationLabels.jsx";
 import { formatMarketNumber, formatRatio } from "../../shared/format.jsx";
-import { finFieldCoverage, finFieldPeriod, finPeriodCoverage } from "../../lib/valuation.js";
-import { marketVolumeShare } from "../../lib/marketVolume.js";
+import { finFieldCoverage, finFieldPeriod, finPeriodCoverage, marketRowDay } from "../../lib/valuation.js";
+import { fromEarlierSession, marketVolumeShare } from "../../lib/marketVolume.js";
 import { MarketChangeBadge } from "../../shared/MarketChangeBadge.jsx";
 import { ratioCalculationDescription, ratioUnavailableLabel } from './ratioCalculation.js';
 export function createMarketCells({
@@ -200,6 +200,9 @@ export function createMarketCells({
         <MarketChangeBadge percent={hit.pct} language={lang} />
       </td>;
   };
+  // An older session's turnover stands beside today's only with its own date on it.
+  const earlierDay = row => fromEarlierSession(row, stats.boardDay)
+    ? <small className="fin-cell-period">{prettyDay(marketRowDay(row))}</small> : null;
   const PERIOD_COLS = new Set(["open", "high", "low", "volume", "volQty", "avgShare", "avgTrade", "bigTrade", "volShare"]);
   const LABEL_OF = Object.fromEntries([["last", mt(lang, "last")], ...MARKET_COLS].map(([k, label]) => [k, windowed && PERIOD_COLS.has(k) ? `${label} · ${changePeriodLabel(changePeriod, lang, "short")}` : label]));
   const NUM_COLS = new Set(MOVABLE_KEYS.filter(k => k !== "date" && k !== "source"));
@@ -283,15 +286,16 @@ export function createMarketCells({
         {row.stockTradeCount !== null && <span title={periodHint(row, {
         detail: true
       })}>{formatRatio(row.stockTradeCount, 0, lang)} {tradeCountLabel(row.stockTradeCount, lang)}</span>}
+        {row.stockVolume !== null && earlierDay(row)}
       </td>,
-    volQty: row => <td className="num" title={periodHint(row)}>{row.stockQuantity !== null ? formatRatio(row.stockQuantity, 0, lang) : "—"}</td>,
+    volQty: row => <td className="num" title={periodHint(row)}>{row.stockQuantity !== null ? <>{formatRatio(row.stockQuantity, 0, lang)}{earlierDay(row)}</> : "—"}</td>,
     avgShare: row => {
       const v = Number.isFinite(row.avgPrice) ? row.avgPrice : avgSharePrice(row);
-      return <td className="num" title={periodHint(row)}>{v === null || v === undefined ? neverTraded(row) : formatMarketNumber(v, lang)}</td>;
+      return <td className="num" title={periodHint(row)}>{v === null || v === undefined ? neverTraded(row) : <>{formatMarketNumber(v, lang)}{earlierDay(row)}</>}</td>;
     },
     avgTrade: row => <td className="num" title={periodHint(row, {
       detail: true
-    })}>{avgTradeValue(row) !== null ? formatRatio(avgTradeValue(row), 0, lang) : neverTraded(row)}</td>,
+    })}>{avgTradeValue(row) !== null ? <>{formatRatio(avgTradeValue(row), 0, lang)}{earlierDay(row)}</> : neverTraded(row)}</td>,
     // Over a window this is the biggest deal of the whole period, and the
     // tooltip names the session it was struck in — «крупнейшая сделка за год»
     // is a fact about one day inside the year.
@@ -304,6 +308,7 @@ export function createMarketCells({
               {Number.isFinite(row.ts.largest_qty) ? `${formatRatio(row.ts.largest_qty, 0, lang)} ${mt(lang, "tradeQtyUnit")}` : ""}
               {Number.isFinite(row.ts.largest_pct_value) ? ` · ${formatRatio(row.ts.largest_pct_value, 1, lang)}%` : ""}
             </span>
+            {earlierDay(row)}
           </> : neverTraded(row)}
       </td>,
     volShare: row => <td className="num" title={periodHint(row)}>{(() => {

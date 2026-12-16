@@ -19,8 +19,10 @@ async function mockApi(page, overrides = {}) {
 test("registration shows the meter and blocks a common password", async ({ page }) => {
   await mockApi(page);
   await page.goto("/login");
-  await page.getByRole("tab", { name: "Регистрация" }).click();
+  await page.getByRole("button", { name: "Создать", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Создайте аккаунт" })).toBeVisible();
   await page.getByLabel("Email").fill("reader@example.uz");
+  await page.getByRole("button", { name: "Продолжить", exact: true }).click();
   const password = page.getByLabel("Пароль", { exact: true });
   const submit = page.getByRole("button", { name: /Создать аккаунт|Зарегистрироваться/ });
 
@@ -53,6 +55,7 @@ test("password reset refuses a weak new password before sending it", async ({ pa
   await mockApi(page);
   await page.goto("/login");
   await page.getByRole("button", { name: "Забыли пароль?" }).click();
+  await expect(page.getByRole("heading", { name: "Восстановление пароля" })).toBeVisible();
   await page.getByLabel("Email").fill("reader@example.uz");
   await page.getByRole("button", { name: /Отправить код/ }).click();
   await page.getByLabel("Код из письма").fill("246810");

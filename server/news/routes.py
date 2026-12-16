@@ -4,13 +4,15 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 from fastapi import Depends
-from fastapi import HTTPException, Query
+from fastapi import HTTPException, Query, Request
 from functools import partial
 from pydantic import BaseModel
 from pydantic import Field
 from typing import Annotated, Any
 import asyncio
+import uuid
 import formulas
+import news_regions
 import news_store
 import web_auth as identity
 import identity.users as identity_users
@@ -20,6 +22,7 @@ import catalogue.market_store as catalogue_market_store
 import catalogue.settings as catalogue_settings
 import securities_catalog as securities_store
 import server.auth.access as auth_access
+import server.auth.limits as auth_limits
 import server.http as http
 import server.market.board as market_board
 import server.market.history as market_history
@@ -63,9 +66,19 @@ class AdminNewsDetailsRequest(BaseModel):
     replace: bool = False
 
 
+class AdminNewsRegionsRequest(BaseModel):
+    """An editor's regions for one story; [] is the whole country, null takes the correction back."""
+    regions: list[str] | None = Field(max_length=len(news_regions.REGIONS))
+
+
 class AdminNewsKnownRequest(BaseModel):
     """Candidate URLs a collector is about to classify, for a dedup check against prod."""
     urls: list[str] = Field(default_factory=list, max_length=5000)
+
+
+class AdminNewsUsageRequest(BaseModel):
+    """One collector run's usage record (see news_store.record_news_usage)."""
+    record: dict[str, Any]
 
 
 # TZ §3.11: every news signal is statistical/analytical, never a diagnosis or a
@@ -173,7 +186,8 @@ async def api_news_feed(limit: int = 60, days: int = 30, type: str | None = None
                         order: str = "rank", instrument: str | None = None,
                         category: str | None = None, section: str | None = None,
                         publisher: Annotated[list[str] | None, Query(max_length=500)] = None,
-                        include_publishers: bool = False) -> dict[str, Any]:
+                        include_publishers: bool = False, region: str | None = None,
+                        include_regions: bool = False) -> dict[str, Any]:
     """Editorial news feed (§3.11): classified, market-relevant items, ranked by impact.
 
     Distinct from /api/news (the market-events timeline). Each item carries a
@@ -197,7 +211,17 @@ async def api_news_feed(limit: int = 60, days: int = 30, type: str | None = None
 
     Repeat ``publisher`` to include several bylines. Omit it for all or pass an empty
     value for none. ``include_publishers`` lists available bylines in the section and
-    date window independently of the selected publishers and page limit.
+    date window independently of the selected publishers and page limit, with the number
+    of stories of each (``publisher_counts``, before look-alike stories are merged) and the
+    time of the newest story of them all (``newest``).
+
+    ``region`` (a code from news_regions.REGIONS) keeps the stories about that region.
+    ``include_regions`` adds ``regions`` to each item and, for the whole period and the
+    chosen publishers, ``regions`` (stories per region), ``total``, ``period`` (its first
+    and last day), ``latest`` (each region's newest headline) and, with ``region``,
+    ``tickers`` (its most mentioned ones) to the answer. With either of them ``days`` is
+    limited to 1–90, because the whole period is read, and means whole days in Tashkent;
+    ``limit`` may then go up to 2000, enough for every story of the period, against 200.
 
     ``category`` remains a legacy topic filter (news_store.NEWS_CATEGORIES).
 
@@ -210,6 +234,10 @@ async def api_news_feed(limit: int = 60, days: int = 30, type: str | None = None
     section = str(section or "").strip().lower() or None
     if section not in (None, "general", "corporate"):
         raise HTTPException(status_code=422, detail="section must be general or corporate")
+    if region is not None and region not in news_regions.REGIONS:
+        raise HTTPException(status_code=422, detail="unknown region")
+    if (region is not None or include_regions) and not 1 <= days <= 90:
+        raise HTTPException(status_code=422, detail="days must be 1 to 90 with regions")
     loop = asyncio.get_running_loop()
     ticker_types = None
     notes: dict[str, Any] = {}
@@ -241,7 +269,8 @@ async def api_news_feed(limit: int = 60, days: int = 30, type: str | None = None
         None, partial(news_store.get_news_feed, limit=limit, days=days, news_type=type,
                       order="recent" if order == "recent" else "rank",
                       instrument=instrument, ticker_types=ticker_types, notes=notes,
-                      category=category, section=section, publishers=publisher, include_publishers=include_publishers))
+                      category=category, section=section, publishers=publisher, include_publishers=include_publishers,
+                      region=region, include_regions=include_regions))
     body: dict[str, Any] = {"ok": True, "count": len(items), "items": items,
                             "disclaimer": NEWS_DISCLAIMER}
     # Diagnostic, not rendered: the news page showed this and the customer had
@@ -250,6 +279,10 @@ async def api_news_feed(limit: int = 60, days: int = 30, type: str | None = None
     # all, and the items themselves are still reachable under «Все бумаги».
     if include_publishers:
         body["publishers"] = notes.get("publishers", [])
+        body["publisher_counts"] = notes.get("publisher_counts", {})
+        body["newest"] = notes.get("newest")
+    if include_regions:
+        body.update({key: notes[key] for key in ("period", "regions", "placed", "total", "tones", "latest", "tickers") if key in notes})
     if notes.get("untyped_tickers"):
         body["untyped_tickers"] = notes["untyped_tickers"]
     return http._json_safe(body)
@@ -608,6 +641,23 @@ async def api_admin_news_known(
     return {"ok": True, "checked": len(urls), "known": sorted(known)}
 
 
+@router.post("/api/admin/news/usage")
+async def api_admin_news_usage(
+    payload: AdminNewsUsageRequest,
+    _: None = Depends(auth_access._require_admin),
+) -> dict[str, Any]:
+    """Keep one collector run's usage record.
+
+    Idempotent by ``run_id``: the server's collector has already written the same row to the
+    same database, and a collector on another machine has only this way in.
+    """
+    if not str(payload.record.get("run_id") or "").strip():
+        raise HTTPException(status_code=422, detail="record.run_id is required")
+    loop = asyncio.get_running_loop()
+    n = await loop.run_in_executor(None, partial(news_store.record_news_usage, payload.record))
+    return {"ok": True, "recorded": n}
+
+
 @router.post("/api/admin/news/purge-failed")
 async def api_admin_news_purge_failed(
     _: None = Depends(auth_access._require_admin),
@@ -716,6 +766,41 @@ async def api_admin_dividends_state(_: None = Depends(auth_access._require_admin
 
     loop = asyncio.get_running_loop()
     return http._json_safe({"ok": True, **await loop.run_in_executor(None, dividends_store.snapshot_state)})
+
+
+@router.get("/api/admin/news/regions")
+async def api_admin_news_regions(
+    q: str = Query(default="", max_length=200),
+    _: identity_users.WebUser = Depends(auth_access._require_admin_user),
+) -> dict[str, Any]:
+    """Stories whose region needs a look, or recent ones whose headline has the words of ``q``."""
+    items = await asyncio.get_running_loop().run_in_executor(None, news_store.region_review, q)
+    return http._json_safe({"ok": True, "items": items})
+
+
+@router.put("/api/admin/news/{news_id}/regions")
+async def api_admin_news_regions_save(
+    news_id: int, payload: AdminNewsRegionsRequest, request: Request,
+    current_user: identity_users.WebUser = Depends(auth_access._require_admin_user),
+) -> dict[str, Any]:
+    """Keep an editor's regions for a story; the collector never overwrites them."""
+    import web_analytics
+
+    loop = asyncio.get_running_loop()
+    try:
+        item = await loop.run_in_executor(None, partial(
+            news_store.set_story_regions, news_id, payload.regions, editor=str(current_user.id)))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if item is None:
+        raise HTTPException(status_code=404, detail="Story not found")
+    before = item.pop("before")
+    await loop.run_in_executor(None, partial(
+        web_analytics.record_admin_action, actor_user_id=current_user.id, actor_email=current_user.email,
+        action="news_regions", target_type="news", target_id=str(news_id), target_label=item["title"][:200],
+        outcome="success", request_id=uuid.uuid4().hex, source_ip_hash=web_analytics.hash_ip(auth_limits._client_ip(request)),
+        details={"from": before, "to": payload.regions and item["regions"]}))
+    return http._json_safe({"ok": True, "item": item})
 
 
 @router.get("/api/news/agent-search")

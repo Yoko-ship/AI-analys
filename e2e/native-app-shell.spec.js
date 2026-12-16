@@ -40,7 +40,7 @@ async function openApp(page, { native = true, signedIn = true, path = '/', favor
       const admitted = headers.authorization ? live : headers['x-app-guest'] === 'guest-pass' && !/^\/api\/(profile|favorites|portfolio|notifications)/.test(url.pathname);
       if (native && !admitted) return json({ detail: 'Authorization header is required' }, 401);
     }
-    if (url.pathname === '/api/auth/login') { live = true; return json({ ok: true, token: 'app-member', user: { id: 7, email: 'app@example.test' } }); }
+    if (['/api/auth/login', '/api/auth/register'].includes(url.pathname)) { live = true; return json({ ok: true, token: 'app-member', user: { id: 7, email: 'app@example.test' } }); }
     if (url.pathname === '/api/auth/options') return json({ ok: true, email_codes: true });
     if (url.pathname === '/api/favorites') return json({ ok: true, favorites });
     if (url.pathname === '/api/auth/me') return live ? json({ user: { id: 7, email: 'app@example.test' } }) : json({ detail: 'no' }, 401);
@@ -149,6 +149,30 @@ for (const saved of [false, true]) {
   });
 }
 
+// Registration ends with interests and a splash before the reader goes on; on the
+// website that leads to the board, in the app back to what was being read.
+test('a star tapped without an account is kept through registration', async ({ page }) => {
+  const toggles = [];
+  page.on('request', (request) => { if (request.url().endsWith('/api/favorites/toggle')) toggles.push(request.postDataJSON()); });
+  const { errors } = await openApp(page, { signedIn: false, guest: true });
+  await page.locator('.market-table tbody tr').filter({ hasText: 'KVTS' }).first().getByText('KVTS').first().click();
+  const bar = page.locator('.company-app-bar');
+  await bar.getByRole('button', { name: 'Избранное' }).click();
+  await page.getByRole('button', { name: 'Создать', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Создайте аккаунт' })).toBeVisible();
+  await page.locator('input[type="email"]').fill('app@example.test');
+  await page.locator('.auth-primary-button').click();
+  await page.locator('input[type="password"]').fill('Kvarts-2026-olma');
+  await page.locator('.auth-primary-button').click();
+  await page.getByRole('button', { name: 'Пропустить' }).click();
+  await expect(page.locator('.auth-splash')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/company\/KVTS$/);
+  await expect(bar).toContainText('KVTS');
+  await expect.poll(() => toggles.length).toBe(1);
+  expect(toggles[0]).toMatchObject({ ticker: 'KVTS' });
+  expect(errors).toEqual([]);
+});
+
 test('a star is forgotten when the reader leaves the login form instead', async ({ page }) => {
   const toggles = [];
   page.on('request', (request) => { if (request.url().endsWith('/api/favorites/toggle')) toggles.push(request.url()); });
@@ -164,8 +188,8 @@ test('a star is forgotten when the reader leaves the login form instead', async 
   expect(toggles).toEqual([]);
 });
 
-test('signing out returns to the market and leaves nothing typed in the form', async ({ page }) => {
-  await openApp(page, { signedIn: false, guest: true });
+test('signing out returns to the market and leaves no password in the form', async ({ page }) => {
+  const { errors } = await openApp(page, { signedIn: false, guest: true });
   const tabs = page.locator('nav.app-tabbar');
   const openMore = () => tabs.getByRole('button', { name: 'Ещё' }).click();
   const more = page.getByRole('dialog', { name: 'Ещё' });
@@ -174,10 +198,12 @@ test('signing out returns to the market and leaves nothing typed in the form', a
   await signIn(page);
   await openMore();
   await more.getByRole('button', { name: 'Выйти' }).click();
+  await expect(page.locator('.toast').filter({ hasText: 'Выход выполнен' })).toBeVisible();
   await expect(page.locator('.market-table tbody tr').first()).toBeVisible();
+  expect(errors).toEqual([]);
   await openMore();
   await more.getByRole('button', { name: 'Войти' }).click();
-  await expect(page.locator('input[type="email"]')).toHaveValue('');
+  // As on the website, the address stays for the next sign-in.
   await expect(page.locator('input[type="password"]').first()).toHaveValue('');
   await expect(page.locator('.auth-message')).toHaveText('');
 });
@@ -257,11 +283,19 @@ test('with guest access turned off the app opens on the login screen', async ({ 
   await expect(page.locator('nav.app-tabbar')).toHaveCount(0);
   // Test credentials are not given to this build, so there is no guest entry.
   await expect(page.getByRole('button', { name: /Войти как гость/ })).toHaveCount(0);
+  // Google refuses its sign-in page inside a WebView, on either screen.
+  await expect(page.getByRole('button', { name: /Google/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Создать', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Создайте аккаунт' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Google/ })).toHaveCount(0);
   // The form is the whole screen (DESIGN.md screen 9): the site header, whose
-  // «Войти» points at this very screen, and the quote strip, which has nothing
-  // to show before sign-in, are not drawn.
+  // «Войти» points at this very screen, is not drawn.
   await expect(page.locator('.topbar')).toBeHidden();
-  await expect(page.locator('.auth-market-strip')).toBeHidden();
+  // Its backdrop reaches the edges of the screen instead of ending in a box.
+  expect(await page.locator('.auth-hub-page').evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    return [box.left, box.top, box.right, box.bottom >= window.innerHeight];
+  })).toEqual([0, 0, 360, true]);
   // The language is chosen before signing in, from the pill at the top.
   const language = page.getByRole('combobox', { name: 'Язык' });
   await expect(language).toBeInViewport();

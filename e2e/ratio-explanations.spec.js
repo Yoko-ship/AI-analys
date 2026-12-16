@@ -213,7 +213,8 @@ for(const theme of ['light','dark'])test(`investor metrics show units and readab
     status:'available',period:'2026Q2',scope:'separate',ratios:[
       {metric_code:'operating_margin',name_ru:'Операционная маржа',value:11.65,unit:'percent',meaning_ru:'Операционная прибыль относительно выручки.',formula:'operating_income / revenue × 100'},
       {metric_code:'book_value',name_ru:'Балансовая стоимость капитала',value:500,unit:'UZS_thousand'},
-      {metric_code:'interest_debt_to_equity',name_ru:'Долг / капитал (D/E)',value:0.5,unit:'ratio'},
+      {metric_code:'liabilities_to_equity',name_ru:'Долг / капитал (D/E)',value:0.5,unit:'ratio'},
+      {metric_code:'interest_debt_to_equity',name_ru:'Кредиты / капитал',value:0,unit:'ratio'},
       {metric_code:'book_value_per_share',name_ru:'Балансовая стоимость на акцию, сум',value:5000,unit:'UZS_per_share'},
       {metric_code:'eps_basic',name_ru:'Базовая прибыль на акцию (EPS)',value:null,unit:'UZS_per_share',reason_code:'EPS_INPUTS_MISSING'},
     ],additional_ratios:[
@@ -226,6 +227,8 @@ for(const theme of ['light','dark'])test(`investor metrics show units and readab
   const sector=page.locator('.terminal-sector-metrics');
   await expect(sector.getByRole('row').filter({hasText:'Балансовая стоимость капитала'})).toContainText('500 тыс. UZS');
   await expect(sector.getByRole('row').filter({hasText:'Долг / капитал'})).toContainText('0,5 ×');
+  await expect(sector.getByRole('row').filter({hasText:'Кредиты / капитал'}).locator('td')).toHaveText('Кредитов нет');
+  await expect(sector.getByRole('row').filter({hasText:'Кредиты / капитал'}).locator('td')).toHaveAttribute('data-export-value','0');
   await expect(sector.getByRole('row').filter({hasText:'Балансовая стоимость на акцию, сум'})).toContainText('5 000 UZS/акция');
   await expect(sector.getByRole('row').filter({hasText:'Базовая прибыль'})).toContainText('Нет подтверждённой EPS или данных для её расчёта');
   await expect(sector.getByText('Прибыль до налога / выручка',{exact:true})).not.toBeVisible();

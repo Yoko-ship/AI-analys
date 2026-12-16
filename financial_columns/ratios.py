@@ -44,54 +44,62 @@ def _gross_profit_for_margin(metrics):
     return [verified.get(id(r), r) for r in metrics['gross_profit']]
 
 
-def _confirmed_opening(metrics, field, opening, end):
-    """Use the annual filing's opening balance when independent Form 1 filings confirm it."""
+CONFIRMABLE_TOTALS = ('total_assets', 'total_equity', 'total_liabilities')
+
+
+def _confirmed_year_end(metrics, field, filed):
+    """Use the next annual filing's opening balance when independent Form 1 filings confirm it.
+
+    The evidence concerns the date, not the ratio: the same year-end closes one
+    year's average and opens the next one's.
+    """
     from .share_disclosures import filing_key
 
-    at = opening['period_end']
-    closing = choose([r for r in metrics[field] if r['period_end'] == end])
+    at = filed['period_end']
+    next_end = f'{int(at[:4]) + 1}-12-31'
+    closing = choose([r for r in metrics[field] if r['period_end'] == next_end])
     annual = filing_key(closing.get('source_url'))
     if not annual or annual[:2] != ('jsc', 'annual') or closing.get('quality') != 'valid':
-        return opening
+        return filed
     keys = (*CONTEXT, 'currency', 'unit', 'unit_scale')
     def context(row):
         return tuple(row.get(k) for k in keys)
-    if context(opening) != context(closing) or opening.get('unit') != 'UZS_thousand':
-        return opening
+    if context(filed) != context(closing) or filed.get('unit') != 'UZS_thousand':
+        return filed
 
     fields = ('total_equity', 'total_liabilities', 'total_equity_liabilities', 'total_assets')
     groups = defaultdict(dict)
     for metric in fields:
         for row in metrics[metric]:
-            if row['period_end'] != at or context(row) != context(opening) or row.get('source_form') != 'F1':
+            if row['period_end'] != at or context(row) != context(filed) or row.get('source_form') != 'F1':
                 continue
             group = groups[row.get('source_version')]
             if metric in group or row.get('value') is None:
-                return opening
+                return filed
             group[metric] = row
-    original = groups.pop(opening.get('source_version'), {})
+    original = groups.pop(filed.get('source_version'), {})
     if set(original) != set(fields) or any(r.get('role') != 'PRIMARY' for r in original.values()):
-        return opening
+        return filed
     # The prior filing's funding side must tie independently of its blocked asset line.
     equity, liabilities, total = [Decimal(original[m]['value']) for m in fields[:3]]
     if equity + liabilities != total or total <= 0 or liabilities < 0:
-        return opening
+        return filed
     expected = (equity, liabilities, total, total)
     filings = set()
     for form in groups.values():
         if set(form) != set(fields):
-            return opening
+            return filed
         for metric, amount in zip(fields, expected):
             row = form[metric]
             if row.get('role') != 'COMPARATIVE' or row.get('quality') != 'valid' or Decimal(row['value']) != amount:
-                return opening
+                return filed
         filing = filing_key(form[field].get('source_url'))
         if not filing or filing[0] != 'jsc':
-            return opening
+            return filed
         filings.add(filing)
     annual_form = groups.get(closing.get('source_version'))
     if len(filings) < 2 or not annual_form:
-        return opening
+        return filed
     return {**annual_form[field], 'sources': [form[field] for form in groups.values()]}
 
 
@@ -116,10 +124,10 @@ def calculate(observations, *, ticker, template, end, basis, enriched=False):
 
     def point(field, at):
         selected = choose([r for r in by_metric[field] if r['period_end'] == at])
-        if (basis == 'annual' and at == start and field in {'total_assets', 'total_equity'}
+        if (at.endswith('-12-31') and field in CONFIRMABLE_TOTALS
                 and selected.get('standard') == 'NSBU' and selected.get('source_form') == 'F1'
                 and selected.get('quality') == 'blocked' and selected.get('reason') == 'SOURCE_BALANCE_MISMATCH'):
-            return _confirmed_opening(by_metric, field, selected, end)
+            return _confirmed_year_end(by_metric, field, selected)
         return selected
 
     def flow(field, data=None):

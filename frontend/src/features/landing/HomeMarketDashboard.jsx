@@ -1,3 +1,4 @@
+import { listingMatcher } from "../../lib/listingSearch.js";
 import { dataFetch as fetch } from "../../session/dataFetch.js";
 import {marketDisplayPrice} from '../../shared/marketModel.jsx';
 import {price,pct} from '../../lib/format.js';
@@ -13,7 +14,8 @@ export function HomeMarketDashboard({rows,stats,companies,securitiesMap,language
  useEffect(()=>{if(!expanded)return;const close=e=>{if(e.key==='Escape')setExpanded(false);};window.addEventListener('keydown',close);return()=>window.removeEventListener('keydown',close);},[expanded]);
  const companyMap=Object.fromEntries((companies||[]).map(c=>[c.ticker,c]));
  const sectors=[...new Set(rows.map(r=>sectorOf(r.ticker,securitiesMap,companyMap)))];
- const visible=rows.filter(r=>r.type!=='bond'&&(!sector||sectorOf(r.ticker,securitiesMap,companyMap)===sector)&&`${r.ticker} ${r.name||''} ${companyMap[r.ticker]?.company_name||''}`.toLowerCase().includes(query.toLowerCase())).map(r=>period==='1d'?r:{...r,changePercent:changes[r.ticker]?.[period]?.pct??null,stockVolume:changes[r.ticker]?.stats?.[period]?.value??null});
+ const isFound=listingMatcher(query,rows.map(r=>({ticker:r.ticker,isin:r.isin,names:[r.name,companyMap[r.ticker]?.company_name]})));
+ const visible=rows.filter(r=>r.type!=='bond'&&(!sector||sectorOf(r.ticker,securitiesMap,companyMap)===sector)&&isFound(r.ticker)).map(r=>period==='1d'?r:{...r,changePercent:changes[r.ticker]?.[period]?.pct??null,stockVolume:changes[r.ticker]?.stats?.[period]?.value??null});
  return <section className="hd-dashboard" data-testid="home-market-dashboard">
  <div className="hd-stats">{[[t('Бумаги на рынке','Market securities','Bozordagi qog‘ozlar'),rows.filter(r=>r.type!=='bond').length],[t('Бумаги в плюсе','Gainers','O‘sayotganlar'),stats.advancers],[t('Бумаги в минусе','Decliners','Pasayayotganlar'),stats.decliners],[t('Без изменения','Unchanged','O‘zgarmaganlar'),stats.unchanged]].map(([label,value])=><article key={label}><span>{label}</span><strong>{rows.length?value:'—'}</strong><small>{(stats.boardDay?.length===8?`${stats.boardDay.slice(6,8)}.${stats.boardDay.slice(4,6)}.${stats.boardDay.slice(0,4)}`:stats.boardDay)||t('Ожидание котировок','Waiting for quotes','Kotirovkalar kutilmoqda')}</small></article>)}</div>
  <section ref={panel} className={`hd-map-card${expanded?' is-expanded':''}`}>

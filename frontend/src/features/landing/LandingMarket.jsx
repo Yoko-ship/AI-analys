@@ -1,3 +1,4 @@
+import { listingMatcher } from "../../lib/listingSearch.js";
 import { useState } from 'react';
 import { prepareMarketRows } from '../../lib/marketData.js';
 import { sectorOf } from '../../lib/sectors.js';
@@ -19,8 +20,9 @@ export function LandingMarket({ copy, lang, market, sector, onSector, onNavigate
   const [query, setQuery] = useState('');
   const companyMap = Object.fromEntries(market.companies.map(company => [company.ticker, company]));
   const rows = prepareMarketRows(market.marketRows, market.marketTradeStats).filter(row => row.type !== 'bond');
+  const isFound = listingMatcher(query, rows.map(row => ({ ticker: row.ticker, isin: row.isin, names: [row.name, companyMap[row.ticker]?.company_name] })));
   const filtered = rows.filter(row => (!sector || sectorOf(row.ticker, market.securitiesMap, companyMap) === sector)
-    && `${row.ticker} ${row.name || ''} ${companyMap[row.ticker]?.company_name || ''}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
+    && isFound(row.ticker))
     // A historic block-sized trade must not lead a preview of the current market.
     // Keep older securities searchable, ordered after the most recent sessions.
     .sort((a, b) => (marketRowDay(b) || '').localeCompare(marketRowDay(a) || '')

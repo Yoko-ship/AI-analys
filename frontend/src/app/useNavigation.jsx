@@ -1,7 +1,17 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { HIDDEN_VIEWS, localizedPath, pathToView, splitLanguagePath, viewToPath } from "./routing.jsx";
 import { endPageview, trackPageview } from "../lib/track.js";
 import { applyPageTitle } from "./pageTitle.js";
+import { markNavigation } from "../lib/historyReturn.js";
+import { moveTo, rememberedPlace, trackScrollPlaces } from "../lib/scrollPlace.js";
+
+// A corporate disclosure and a day of the calendar are pages of their own that
+// the news keeps in the query string. Its tabs are not: they switch what stands
+// below them, and the page stays where it is.
+const newsPageInAddress = () => {
+  const query = new URLSearchParams(window.location.search);
+  return `${query.get("event") || ""}:${query.get("date") || ""}`;
+};
 
 // `language` is the reader's UI language: every URL this hook writes is that
 // language's form of the page (/uz/market for Uzbek), and a Back/Forward onto an
@@ -45,11 +55,36 @@ export function useNavigation({ language } = {}) {
 
   const [prevView, setPrevView] = useState("market");
 
-  useEffect(() => {
+  // A page opened by a link starts at its top; Back and Forward return to where
+  // the reader was. Every page follows this one rule, so none moves the scroll
+  // itself when it opens.
+  useEffect(() => trackScrollPlaces(), []);
+  const newsPage = activeView === "news" ? newsPageInAddress() : "";
+  const [, lookAgain] = useState(0);
+  const place = `${activeView === "heatmap" ? "market" : activeView}:${companyTicker || ""}:${newsId || ""}:${newsPage}`;
+  const shown = useRef(place);
+  const byHistory = useRef(false);
+  if (shown.current !== place) markNavigation(byHistory.current);
+  const writeAddress = React.useCallback(() => {
     const target = viewToPath(activeView, companyTicker, newsId, adminSection, languageRef.current);
     if (window.location.pathname !== target) {
       window.history.pushState({ view: activeView }, "", target);
     }
+    return target;
+  }, [activeView, companyTicker, newsId, adminSection]);
+  useLayoutEffect(() => {
+    // Nothing was left behind on the first render, and usePreferences has yet to
+    // put the saved language into the address the reader arrived with.
+    if (shown.current === place) return;
+    // The URL first: a page's place is kept under its address, so moving to the
+    // top before it is written would overwrite the place of the page being left.
+    writeAddress();
+    shown.current = place;
+    moveTo(byHistory.current ? rememberedPlace() : 0);
+  }, [place, writeAddress]);
+
+  useEffect(() => {
+    const target = writeAddress();
     applyPageTitle();
     // Count the view once the URL settles. The admin's own walks through the
     // panel are not audience and would only pollute its numbers.
@@ -64,20 +99,25 @@ export function useNavigation({ language } = {}) {
     } else {
       endPageview();
     }
-  }, [activeView, companyTicker, newsId, adminSection]);
+  }, [activeView, companyTicker, writeAddress]);
 
   useEffect(() => {
-    const onPop = () => {
+    const onPop = (event) => {
       const { pathname, search, hash } = window.location;
       const localized = localizedPath(pathname, languageRef.current);
       if (localized !== pathname) {
         try { window.history.replaceState(window.history.state, "", `${localized}${search}${hash}`); } catch { /* noop */ }
       }
       const { view, ticker, newsId: popNewsId, adminSection: popSection } = pathToView(pathname);
+      // The app also raises popstate itself after changing a query string. Both
+      // kinds can leave the page in place, so the mark lasts only for this render.
+      byHistory.current = event.isTrusted;
+      window.setTimeout(() => { byHistory.current = false; }, 0);
       if (ticker) setCompanyTicker(ticker);
       if (popNewsId) setNewsId(popNewsId);
       if (popSection) setAdminSection(popSection);
       setActiveView(view);
+      if (view === "news" && !shown.current.endsWith(`:${newsPageInAddress()}`)) lookAgain(n => n + 1);
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);

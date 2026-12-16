@@ -1,4 +1,5 @@
 import { dataFetch as fetch } from "../session/dataFetch.js";
+import { matchesSecurity } from "../lib/nameSearch.js";
 import {useState,useRef,useEffect} from 'react';
 import {createPortal} from 'react-dom';
 export function GlobalSearch({language,securities={},companies=[],onCompany,onNews}){
@@ -9,7 +10,7 @@ export function GlobalSearch({language,securities={},companies=[],onCompany,onNe
  fetch('/api/news/feed?limit=60&days=30',{signal:c.signal}).then(async r=>{if(!r.ok)throw Error();return r.json();}).then(d=>setNews(d.items||[])).catch(e=>{if(e.name!=='AbortError')setNewsError(true);});
  return()=>{c.abort();opener?.focus();};},[open]);
  const all=new Map(companies.map(c=>[c.ticker,{...c,name:c.company_name}]));for(const [ticker,s] of Object.entries(securities))all.set(ticker,{...all.get(ticker),...s,ticker});
- const q=query.trim().toLowerCase();const securitiesFound=q?[...all.values()].filter(s=>[s.ticker,s.name,s.company_name,s.isin].join(' ').toLowerCase().includes(q)).slice(0,8):[];
+ const q=query.trim().toLowerCase();const securitiesFound=q?[...all.values()].filter(s=>matchesSecurity(q,[s.ticker,s.isin],[s.name,s.company_name])).slice(0,8):[];
  const stories=q?news.filter(s=>[s.title,s['title_'+language],...(s.tickers||[])].join(' ').toLowerCase().includes(q)).slice(0,5):[];
  return <><button ref={button} type="button" className="global-search-trigger" aria-label={t('Поиск по сайту','Search site','Saytda qidirish')} onClick={()=>setOpen(true)}><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><span>{t('Компания, тикер, новость…','Company, ticker, news…','Kompaniya, tiker, yangilik…')}</span><kbd>⌘ K</kbd></button>
  {open&&createPortal(<dialog ref={ref} className="iw-dialog global-search-dialog" aria-labelledby="global-search-title" onCancel={()=>setOpen(false)}><header><h2 id="global-search-title">{t('Поиск по сайту','Search site','Saytda qidirish')}</h2><button className="ghost-btn" type="button" onClick={()=>setOpen(false)}>{t('Закрыть','Close','Yopish')}</button></header>

@@ -53,7 +53,7 @@ for (const sample of [
     await welcome.getByRole('button', { name: sample.register, exact: true }).click();
     await expect(welcome).toBeHidden();
     await expect(page).toHaveURL(new RegExp(marketPath + '$'));
-    await expect(page.locator('input[autocomplete="new-password"]').first()).toBeVisible();
+    await expect(page.locator('.auth-body[data-screen="contact"] input[type="email"]')).toBeVisible();
     await page.goto(marketPath);
     await welcome.getByRole('button', { name: sample.signIn, exact: true }).click();
     await expect(page.locator('input[autocomplete="current-password"]')).toBeVisible();
@@ -64,7 +64,7 @@ test('leaving welcome registration restores the regular header sign-in action', 
   await page.route('**/api/**', route => route.fulfill({ json: { ok: true } }));
   await page.goto('/market');
   await page.getByRole('dialog').getByRole('button', { name: 'Зарегистрироваться' }).click();
-  await expect(page.locator('input[autocomplete="new-password"]')).toBeVisible();
+  await expect(page.locator('.auth-body[data-screen="contact"] input[type="email"]')).toBeVisible();
   await page.locator('.topbar-brand').click();
   await page.locator('.account-signin').click();
   await expect(page.getByRole('dialog')).toHaveCount(0);

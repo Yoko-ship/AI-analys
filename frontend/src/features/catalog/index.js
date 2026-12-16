@@ -1,4 +1,4 @@
 // Public interface for this feature.
 export { CatalogAccessNotice } from "./CatalogAccessNotice.jsx";
-import { lazy } from "react";
-export const CatalogView = lazy(() => import("./CatalogView.jsx").then(module => ({ default: module.CatalogView })));
+import { lazyView } from "../../lib/lazyView.js";
+export const CatalogView = lazyView(() => import("./CatalogView.jsx"), "CatalogView");

@@ -1,0 +1,93 @@
+/* Sized by its own width: the same block fills the PL screen and a PNL panel. */
+.income-dashboard {
+  --idb-1: #6257d9; --idb-2: #c98208; --idb-3: #0b9f72; --idb-total: #e8710a;
+  container-type: inline-size; min-width: 0; margin: 0 0 16px;
+  color: var(--text); font-variant-numeric: tabular-nums;
+}
+:root[data-theme="dark"] .income-dashboard { --idb-1: #8b7cff; --idb-2: #cf8a1f; --idb-3: #0fa878; --idb-total: #ffb020; }
+.idb-periods { display: flex; gap: 4px; max-width: 100%; margin-bottom: 8px; overflow-x: auto; scrollbar-width: thin; }
+#root .idb-periods button {
+  flex: none; min-height: 28px; padding: 3px 9px; border: 1px solid var(--border); border-radius: 4px;
+  background: transparent; color: var(--text-secondary); font-size: 12px; box-shadow: none;
+}
+#root .idb-periods button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-light); color: var(--text); }
+.idb-charts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+@container (min-width: 600px) { .idb-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.idb-card { min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); }
+.idb-card h3 { margin: 0 0 2px; font-size: 13px; font-weight: 600; line-height: 1.4; }
+.idb-caption { margin: 0 0 8px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.idb-flag { color: var(--warning); }
+.idb-placeholder { min-height: 420px; }
+.idb-empty { color: var(--muted); font-size: 13px; }
+.idb-bridge { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; font-size: 12px; }
+.idb-bridge li { display: grid; grid-template-columns: 11.5em minmax(40px, 1fr) minmax(5.5em, auto); gap: 8px; align-items: center; min-height: 22px; }
+.idb-name { color: var(--text-secondary); line-height: 1.3; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.idb-amount { text-align: right; white-space: nowrap; }
+.idb-bridge .is-total :is(.idb-name, .idb-amount) { color: var(--text); font-weight: 600; }
+.idb-track { position: relative; height: 14px; }
+.idb-zero { position: absolute; inset: -4px auto -4px 0; width: 1px; background: var(--border-hover); }
+.idb-bar { position: absolute; top: 0; bottom: 0; min-width: 2px; border-radius: 2px; background: var(--muted); }
+.is-total .idb-bar { background: var(--idb-total); }
+.is-minus .idb-bar { background: var(--danger); }
+.is-plus .idb-bar { background: var(--success); }
+.is-difference .idb-bar { background: repeating-linear-gradient(45deg, var(--muted) 0 2px, transparent 2px 5px); outline: 1px solid var(--muted); outline-offset: -1px; }
+.idb-bridge li:hover .idb-track { background: var(--accent-light); }
+.idb-plot { position: relative; min-width: 0; }
+.idb-plot svg { display: block; max-width: 100%; }
+.idb-plot text { fill: var(--muted); font-size: 11px; }
+.idb-grid { stroke: var(--border); }
+.idb-axis { stroke: var(--border-hover); }
+.idb-cursor { stroke: var(--muted); stroke-dasharray: 2 3; }
+.idb-series-1 { --idb-series: var(--idb-1); }
+.idb-series-2 { --idb-series: var(--idb-2); }
+.idb-series-3 { --idb-series: var(--idb-3); }
+.idb-line { stroke: var(--idb-series); stroke-width: 2; }
+.idb-plot circle { fill: var(--idb-series); stroke: var(--panel); stroke-width: 2; }
+.idb-targets { position: absolute; top: 0; bottom: 0; display: grid; }
+#root .idb-targets button { min-width: 0; min-height: 0; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 4px; background: transparent; box-shadow: none; cursor: crosshair; }
+#root .idb-targets button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.idb-legend { display: flex; flex-wrap: wrap; gap: 2px 12px; min-height: 18px; margin: 0 0 8px; color: var(--text-secondary); font-size: 12px; line-height: 1.5; }
+.idb-legend :is(strong, b) { color: var(--text); font-weight: 600; }
+.idb-legend i { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 2px; background: var(--idb-series); }
+.idb-table { margin-top: 8px; overflow-x: auto; }
+.idb-table table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.idb-table caption { padding: 0 0 8px; text-align: left; font-size: 13px; font-weight: 600; }
+.idb-table :is(th, td) { padding: 5px 6px; border-top: 1px solid var(--border); text-align: right; font-weight: 400; white-space: nowrap; }
+.idb-table thead th { border-top: 0; color: var(--muted); }
+.idb-table :is(thead, tbody) th:first-child { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.idb-table .is-total :is(th, td) { font-weight: 600; }
+.idb-table .is-part th { padding-left: 18px; color: var(--text-secondary); }
+.idb-table .is-up { color: var(--success); }
+.idb-table .is-down { color: var(--danger); }
+.idb-table .idb-caption { margin: 8px 0 0; }
+@container (max-width: 480px) {
+  .idb-card { padding: 10px 8px; }
+  .idb-table :is(th, td) { padding-inline: 3px; }
+  .idb-table thead th { white-space: normal; }
+  .idb-table .is-part th { padding-left: 10px; }
+}
+@media (pointer: coarse), (max-width: 600px) { #root .idb-periods button { min-height: 40px; padding-inline: 13px; } }
+.idb-charts + .idb-caption { margin: 6px 0 0; }
+
+
+/* A quarter-screen panel: the closed settings share the period row, and every
+   bar of the bridge takes one tight line. */
+.terminal-panel-content .fc-notice { margin: 0 0 6px; padding: 4px 10px; font-size: 12px; line-height: 1.45; }
+.terminal-work-panel:not(.is-expanded) .fc-has-dashboard > details:not([open]) { position: relative; z-index: 1; width: fit-content; margin: 0 0 -24px auto; }
+.terminal-work-panel:not(.is-expanded) .fc-has-dashboard > details:not([open]) > summary { margin: 0; line-height: 24px; }
+.terminal-work-panel:not(.is-expanded) .fc-has-dashboard > details:not([open]) + .income-dashboard .idb-periods { max-width: calc(100% - 160px); }
+#root .terminal-work-panel:not(.is-expanded) .idb-periods { margin-bottom: 4px; }
+#root .terminal-work-panel:not(.is-expanded) .idb-periods button { min-height: 24px; padding: 1px 8px; }
+.terminal-work-panel:not(.is-expanded) .idb-card { padding: 6px 10px; }
+.terminal-work-panel:not(.is-expanded) .idb-card h3 { display: inline; margin-right: 8px; font-size: 12px; }
+.terminal-work-panel:not(.is-expanded) .idb-card h3 + .idb-caption { display: inline; font-size: 11px; }
+/* The pressed period button above already names it. */
+.terminal-work-panel:not(.is-expanded) .idb-caption-period { display: none; }
+.terminal-work-panel:not(.is-expanded) .idb-bridge { gap: 0; margin-top: 2px; }
+.terminal-work-panel:not(.is-expanded) .idb-bridge li { min-height: 14px; font-size: 11px; line-height: 14px; }
+.terminal-work-panel:not(.is-expanded) .idb-name { line-height: 14px; }
+/* The longest filed statements have 16 steps. */
+.terminal-work-panel:not(.is-expanded) .idb-bridge:has(> :nth-child(16)) :is(li, .idb-name) { min-height: 13px; line-height: 13px; }
+.terminal-work-panel:not(.is-expanded) .idb-track { height: 10px; }
+.terminal-work-panel:not(.is-expanded) .idb-zero { inset-block: -3px; }
+.terminal-work-panel:not(.is-expanded) .idb-legend { margin: 2px 0 4px; font-size: 11px; }

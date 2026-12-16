@@ -1574,6 +1574,23 @@ def _write_admin_audit(conn, *, actor_user_id: int, actor_email: str,
     )
 
 
+def record_admin_action(**entry: Any) -> bool:
+    """Audit an action on data kept outside this database, right after it was done.
+
+    Such an action cannot share a transaction with its record, so a failure here is logged
+    and does not undo it. Takes the fields of :func:`_write_admin_audit`.
+    """
+    if not _available():
+        return False
+    try:
+        with _conn() as conn:
+            _write_admin_audit(conn, **entry)
+        return True
+    except Exception:
+        logger.exception("admin action %s was not recorded", entry.get("action"))
+        return False
+
+
 def admin_audit_log(limit: int = 50, offset: int = 0) -> dict[str, Any]:
     """Recent privileged mutations, newest first; secrets never enter this log."""
     if not _available():

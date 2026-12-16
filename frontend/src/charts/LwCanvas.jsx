@@ -41,12 +41,16 @@ const MIN_VISIBLE_BARS = 12;
  * re-applies it. `focus` ({ from, to, token } in chart time) moves the view to
  * a span — a pattern picked from a list — without resetting anything else.
  *
+ * `overlay(layout)` draws HTML over the canvas — badges a reader can tab to and
+ * tap. `layout` is { width, height, x(time) } of the price pane, renewed on
+ * every pan, zoom, resize and rebuild.
+ *
  * Scroll-wheel over the chart scrolls the PAGE — this sits in the middle of a
  * long company page — and Ctrl + wheel zooms, as the charts here always have.
  */
 export default function LwCanvas({
   spec, height, lang, grid = true, crosshair = true, pan = true, viewKey, initialView = null,
-  resetToken = 0, focus = null, paneTitles = null, preserveTimeOnPrepend = false, onHover, onClick, onRange, onReady, className = "", style, ...rest
+  resetToken = 0, focus = null, paneTitles = null, preserveTimeOnPrepend = false, onHover, onClick, onRange, onReady, overlay = null, className = "", style, ...rest
 }) {
   const boxRef = React.useRef(null);
   const chartRef = React.useRef(null);
@@ -60,6 +64,9 @@ export default function LwCanvas({
   const lastFirstTimeRef = React.useRef(null);
   const rebuildingRef = React.useRef(false);
   const [themeTick, setThemeTick] = React.useState(0);
+  const [layout, setLayout] = React.useState(null);
+  const frameRef = React.useRef(0);
+  const hasOverlay = Boolean(overlay);
   const locale = lang === "en" ? "en-US" : "ru-RU";
 
   cbRef.current = { onHover, onClick, onRange, onReady };
@@ -89,6 +96,20 @@ export default function LwCanvas({
     }
     const changed = Math.abs(from - expFrom) > 1 || Math.abs(to - last) > 1;
     cbRef.current.onRange?.({ from, to, changed, logicalFrom: lr.from });
+  }, []);
+
+  // One measurement a frame, after the library has laid its panes out.
+  const measure = React.useCallback(() => {
+    if (frameRef.current) return;
+    frameRef.current = requestAnimationFrame(() => {
+      frameRef.current = requestAnimationFrame(() => {
+        frameRef.current = 0;
+        const chart = chartRef.current;
+        if (!chart) return;
+        const ts = chart.timeScale();
+        setLayout({ width: ts.width(), height: chart.panes()[0]?.getHeight() || 0, x: (time) => ts.timeToCoordinate(time) });
+      });
+    });
   }, []);
 
   const applyInitialView = React.useCallback(() => {
@@ -211,6 +232,24 @@ export default function LwCanvas({
       liveRef.current = { series: new Map(), detach: [] };
     };
   }, [reportRange]);
+
+  React.useEffect(() => {
+    const ts = chartRef.current?.timeScale();
+    if (!hasOverlay || !ts) return undefined;
+    ts.subscribeVisibleLogicalRangeChange(measure);
+    ts.subscribeSizeChange(measure);
+    measure();
+    return () => {
+      cancelAnimationFrame(frameRef.current);
+      frameRef.current = 0;
+      if (!chartRef.current) return;
+      ts.unsubscribeVisibleLogicalRangeChange(measure);
+      ts.unsubscribeSizeChange(measure);
+    };
+  }, [hasOverlay, measure]);
+
+  // A rebuilt chart can keep its range and still move its panes.
+  React.useEffect(() => { if (hasOverlay) measure(); }, [hasOverlay, measure, spec, height, viewKey]);
 
   // Look and feel: theme, grid, crosshair, the axis language.
   React.useEffect(() => {
@@ -376,6 +415,7 @@ export default function LwCanvas({
   return (
     <div className={`lw-canvas ${className}`} style={{ position: "relative", height, ...style }} {...rest}>
       <div ref={boxRef} className="lw-canvas-surface" style={{ position: "absolute", inset: 0 }} />
+      {overlay && layout && overlay(layout)}
     </div>
   );
 }

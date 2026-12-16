@@ -1,12 +1,4 @@
 /* The viewport belongs to the four reports. Each report scrolls below its own toolbar. */
-#root .catalog-terminal-ui:has(.terminal-panel-workspace) .catalog-terminal-head .catalog-eyebrow { display:none; }
-#root .app-shell-wrap .catalog-terminal-ui:has(.terminal-panel-workspace) {
-  gap:8px;
-}
-.app-shell-wrap[data-ui="purple"] .catalog-terminal-ui:has(.terminal-panel-workspace) .catalog-terminal-head h1 {
-  font-size:18px;
-}
-.catalog-terminal-ui:has(.terminal-panel-workspace) .catalog-terminal-head p { margin:2px 0 0; }
 .terminal-panel-workspace > .terminal-section-head { gap:6px; margin:0 0 6px; }
 .terminal-panel-workspace > .terminal-section-head h2 { font-size:17px; margin:0; }
 .terminal-panel-workspace > .terminal-section-head h2 code,
@@ -79,16 +71,7 @@
   .terminal-panel-grid .terminal-work-panel:not(.is-expanded) .terminal-summary-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .terminal-panel-grid .terminal-work-panel:not(.is-expanded) .terminal-summary-narrative { grid-template-columns:minmax(0,1fr); }
 }
-@media(min-width:800px) {
-  #root .catalog-terminal-ui:has(.terminal-panel-workspace) {
-    display:grid; grid-template-columns:minmax(235px,1fr) minmax(300px,2fr); align-items:center;
-  }
-  .catalog-terminal-ui:has(.terminal-panel-workspace) > :not(.catalog-terminal-head,.terminal-command) { grid-column:1/-1; }
-  .catalog-terminal-ui:has(.terminal-panel-workspace) > .terminal-command { grid-column:2; grid-row:1; }
-}
 @media(max-width:799px) {
-  #root .catalog-terminal-ui:has(.terminal-panel-workspace) .catalog-terminal-head { display:flex; flex-direction:row; align-items:center; }
-  #root .catalog-terminal-ui:has(.terminal-panel-workspace) .catalog-terminal-head p { margin:0; }
   #root .terminal-panel-workspace > .terminal-section-head > .terminal-controls { width:auto; }
 }
 .terminal-panel-content .financial-columns > details > summary { width:fit-content; margin-bottom:4px; font-size:12px; color:var(--text-secondary); cursor:pointer; }

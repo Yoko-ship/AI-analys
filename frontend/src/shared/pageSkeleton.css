@@ -1,0 +1,28 @@
+.page-skeleton { display: grid; gap: 20px; width: 100%; }
+.page-skeleton-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.page-skeleton-title { width: min(340px, 60%); height: 38px; }
+.page-skeleton-tools { height: 52px; }
+.page-skeleton :is(.page-skeleton-title, .page-skeleton-tools), .row-skeleton-row > * {
+  display: block; border-radius: 8px;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  animation: skeleton-breathe 1.5s ease-in-out infinite;
+}
+.row-skeleton { display: grid; width: 100%; }
+.row-skeleton-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) minmax(60px, 18%); gap: 16px; align-items: center; min-height: 64px; border-bottom: 1px solid var(--border); }
+.row-skeleton-row i { height: 36px; }
+.row-skeleton-row b { width: 46%; height: 14px; }
+.row-skeleton-row em { height: 14px; }
+.row-skeleton-row:nth-child(even) b { width: 62%; }
+.row-skeleton--compact .row-skeleton-row { grid-template-columns: 32px minmax(0, 1fr); min-height: 56px; gap: 12px; }
+.row-skeleton--compact .row-skeleton-row em { display: none; }
+.row-skeleton--compact .row-skeleton-row i { height: 32px; }
+@keyframes skeleton-breathe { 50% { opacity: .45; } }
+
+/* A page arrives softly rather than snapping in. Opacity only: a transform
+   would re-anchor the fixed and sticky parts of the page while it runs. */
+.content > * { animation: page-arrives .18s ease-out; }
+html[data-landing-prerendered] .content > .landing-view { animation: none; }
+@keyframes page-arrives { from { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) {
+  .content > *, .page-skeleton *, .row-skeleton-row > * { animation: none; }
+}

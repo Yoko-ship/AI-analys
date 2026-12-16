@@ -35,12 +35,15 @@ import { isNativeApp } from "../../lib/nativeApp.js";
 const nativeApp = isNativeApp();
 import { MarketFilters } from "./MarketFilters.jsx";
 import { MarketTable } from "./MarketTable.jsx";
+import { MarketLoadError } from "./MarketLoadError.jsx";
 import { SavedScreenerLink } from "./SavedScreenerLink.jsx";
 import { matchesDirection } from "./savedScreeners.js";
 function MarketView({
   rows,
   meta,
   loading,
+  error = false,
+  onRetry,
   loadVersion,
   message,
   query,
@@ -101,6 +104,9 @@ function MarketView({
   // Off-listing (SMS) board — administrators only, table view only.
   const [otc, setOtc] = useState(false);
   const otcActive = isAdmin && otc && viewMode === "table";
+  // The bonds table loads, searches, filters and counts its own issues.
+  const bondTable = type === "bond" && viewMode === "table";
+  const loadFailed = error && !loading && !rows.length;
   const {
     COL_GROUPS,
     MARKET_COLS,
@@ -280,6 +286,7 @@ function MarketView({
   const {
     visibleRows
   } = useMemo(() => sortMarketRows({
+    listed: rows,
     changePeriod,
     changeOver,
     parOf,
@@ -297,8 +304,9 @@ function MarketView({
     hasFav,
     matchesIndustry,
     search,
-    sortKeys
-  }), [changePeriod, changeOver, parOf, priceToPar, annualisedFin, finOf, mktCapOf, peOf, pbOf, multipleOf, ratioOf, prepared, direction, favOnly, hasFav, matchesIndustry, search, sortKeys, technical.data]);
+    sortKeys,
+    boardDay: stats.boardDay
+  }), [changePeriod, changeOver, parOf, priceToPar, annualisedFin, finOf, mktCapOf, peOf, pbOf, multipleOf, ratioOf, rows, prepared, direction, favOnly, hasFav, matchesIndustry, search, sortKeys, stats.boardDay, technical.data]);
   const {
     exportCsv
   } = createMarketExport({
@@ -406,7 +414,8 @@ function MarketView({
           inactiveOnly={inactiveOnly}
           setInactiveOnly={setInactiveOnly}
           exportCsv={nativeApp ? undefined : startExport}
-          exporting={exporting || loading || !rows.length || (technicalEnabled && technicalNeeded && technical.status === 'loading')}
+          exporting={exporting || (technicalEnabled && technicalNeeded && technical.status === 'loading')}
+          exportDisabled={exporting || loading || !rows.length || (technicalEnabled && technicalNeeded && technical.status === 'loading')}
           exportError={exportError}
           colsBtnRef={colsBtnRef}
           colsOpen={colsOpen}
@@ -447,7 +456,7 @@ function MarketView({
         />}
         </MarketFilters>);
   return <section className={`market-layout${viewMode === "heatmap" ? " is-heatmap" : ""}`}>
-      <MarketHeader lang={lang} isAdmin={isAdmin} meta={meta} onRefresh={onRefresh} loading={loading} rows={rows} compact={viewMode !== "table"} showSearch={viewMode === "table"} query={query} onQueryChange={onQueryChange} />
+      <MarketHeader lang={lang} isAdmin={isAdmin} meta={meta} onRefresh={onRefresh} loading={loading} rows={rows} compact={viewMode !== "table"} bonds={bondTable} showSearch={viewMode === "table" && !bondTable} query={query} onQueryChange={onQueryChange} />
 
       {nativeApp && !otcActive && !performance && type !== "bond" && <MarketMovers
         viewMode={viewMode}
@@ -468,11 +477,11 @@ function MarketView({
               : <><div className="panel-label">{mt(lang, "tableTitle")}</div><h2>{mt(lang, "tableTitle")}</h2></>}
           </div>
           <div className="market-board-head-right">
-            {!performance && !otcActive && (windowed || stats.boardDay) && <span className="market-session-date">
+            {!performance && !otcActive && !bondTable && (windowed || stats.boardDay) && <span className="market-session-date">
                 {windowed ? changePeriodLabel(changePeriod, lang, "label") : `${stats.boardDay.slice(6, 8)}.${stats.boardDay.slice(4, 6)}.${stats.boardDay.slice(0, 4)}`}
               </span>}
             {viewMode !== "heatmap" && !nativeApp && viewControl}
-            {viewMode === "table" && !otcActive && !nativeApp && <span className="status-badge muted">{mt(lang, "showing")}: {visibleRows.length}/{prepared.length}</span>}
+            {viewMode === "table" && !otcActive && !nativeApp && !bondTable && rows.length > 0 && <span className="status-badge muted">{mt(lang, "showing")}: {visibleRows.length}/{prepared.length}</span>}
           </div>
         </div>
 
@@ -482,7 +491,7 @@ function MarketView({
             cost the reader the controls that put those rows on screen. */}
         {viewMode === "table" && filters}
         {!otcActive && technicalEnabled && technicalNeeded && <TechnicalStatus lang={lang} status={technical.status} asOf={technical.asOf} retry={technical.retry} />}
-        {otcActive ? <OtcBoard lang={lang} apiFetch={apiFetch} /> : performance ? <SectorPerformance rows={sessionRows} companies={companies} securitiesMap={smap} lang={lang}
+        {otcActive ? <OtcBoard lang={lang} apiFetch={apiFetch} /> : performance && loadFailed ? <MarketLoadError lang={lang} onRetry={onRetry} /> : performance ? <SectorPerformance rows={sessionRows} companies={companies} securitiesMap={smap} lang={lang}
           changes={changes} changesStatus={changesStatus} loading={loading} boardDay={meta?.trade_date} params={screenParams} onOpen={onOpenCompany || onAnalyze} /> : <MarketTable
           heatmapFilters={filters}
           heatmapViewControl={viewControl}
@@ -498,6 +507,8 @@ function MarketView({
           onOpenBond={onOpenBond}
           onAnalyze={onAnalyze}
           loading={loading}
+          loadFailed={loadFailed}
+          onRetry={onRetry}
           rows={rows}
           sectorMapRows={sectorMapRows}
           companies={companies}
@@ -534,7 +545,8 @@ function MarketView({
       </article>
 
       {/* Supporting market totals follow the map; arrivals see the tiles first. */}
-      <MarketOverview
+      {/* No quotes, no totals: «0 up, 0 down» would state a market that was never read. */}
+      {rows.length > 0 && <MarketOverview
         viewMode={viewMode}
         lang={lang}
         cardIndustry={cardIndustry}
@@ -546,7 +558,7 @@ function MarketView({
         capPeriodChange={capPeriodChange}
         changePeriod={changePeriod}
         windowed={windowed}
-      />
+      />}
 
       {panelTicker && <CompanyInfoPanel ticker={panelTicker} secInfo={smap[panelTicker]} wikiInfo={panelWiki} language={language} onClose={() => {
       setPanelTicker(null);

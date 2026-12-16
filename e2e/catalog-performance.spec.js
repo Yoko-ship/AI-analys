@@ -35,6 +35,8 @@ test('company search leaves the loaded HMKB financial table alone and metric fil
 test('sync invalidates displayed financial data and a failed read remains retryable', async ({page}) => {
   let calls = 0, fail = true;
   await setupCatalogPages(page, {beforeNavigate:() => page.route('**/financials/columns?*', async route => {
+    // The dashboard's prior-year interval is a separate interim read.
+    if (!route.request().url().includes('freq=annual')) return route.fallback();
     calls++;
     if (fail) {fail = false; return route.fulfill({status:503, json:{detail:'Unavailable'}});}
     await route.fallback();
@@ -68,12 +70,18 @@ test('a late index response cannot replace the newly selected issuer', async ({p
 
 test('SUM and RAT reuse analytics and returning to SUM reuses financial data', async ({page}) => {
   const requests = [];
-  page.on('request', r => {if(r.url().includes('/api/')) requests.push(new URL(r.url()).pathname);});
+  const columns = [];
+  page.on('request', r => {
+    const url = new URL(r.url());
+    if (url.pathname.includes('/api/')) requests.push(url.pathname);
+    if (url.pathname.endsWith('/financials/columns')) columns.push(url.searchParams.get('freq'));
+  });
   await setupCatalogPages(page);
   await ready(page);
-  for (const code of ['SUM','RAT','SUM']) {await tab(page, code).click(); await ready(page);}
+  for (const code of ['SUM','RAT','SUM','PL']) {await tab(page, code).click(); await ready(page);}
   expect(requests.filter(p => p.endsWith('/analytics'))).toHaveLength(1);
-  expect(requests.filter(p => p.endsWith('/financials/columns'))).toHaveLength(1);
+  // PL reads its annual columns and last year's interval once each, then reuses both.
+  expect(columns.sort()).toEqual(['annual', 'interim']);
   expect(requests.filter(p => p.endsWith('/ai-report'))).toHaveLength(1);
   expect(requests.filter(p => p === '/api/catalog/status')).toHaveLength(1);
 });

@@ -43,10 +43,20 @@ for (const options of cases) {
       const buttonBox = await primary.boundingBox();
       expect(artBox.y).toBeGreaterThanOrEqual(buttonBox.y + buttonBox.height);
     } else {
-      // The reference shows the full panorama at 1440px and about 84% at 900px.
-      const skylineFraction = Math.min(1, (artBox.width / artBox.height) / (863 / 383));
-      expect(skylineFraction).toBeGreaterThanOrEqual(options.width >= 1440 ? 0.99 : 0.83);
-      await expect(artwork).toHaveCSS('object-position', '100% 50%');
+      // The picture covers the whole first screen, so its sides are cropped. The
+      // TV tower, 53% across it, stays in view and clear of the headline.
+      const hero = await landing.locator('.landing-hero').boundingBox();
+      expect(Math.abs(artBox.height - hero.height)).toBeLessThan(1);
+      const [tower, headline] = await artwork.evaluate(img => {
+        const box = img.getBoundingClientRect();
+        const width = 863 * Math.max(box.width / 863, box.height / 383);
+        const text = document.createRange();
+        text.selectNodeContents(document.querySelector('.landing-hero h1'));
+        return [box.x + (box.width - width) * parseFloat(getComputedStyle(img).objectPosition) / 100 + 0.532 * width,
+          Math.max(...[...text.getClientRects()].map(line => line.right))];
+      });
+      expect(tower).toBeGreaterThan(headline);
+      expect(tower).toBeLessThan(artBox.x + artBox.width);
     }
     const sectorImages = landing.locator('.landing-sector-card img');
     await sectorImages.last().scrollIntoViewIfNeeded();
@@ -138,6 +148,7 @@ test('shared language control translates the whole homepage and preserves naviga
   await selectLanguage(page, 'en');
   await expect(page.locator('.lv-h1')).toHaveText('The bigger picture. Behind every company.');
   await expect(page.locator('.landing-sector-card').first()).toContainText('Finance');
+  await page.locator('.landing-news').scrollIntoViewIfNeeded();
   await expect(page.locator('.landing-news-row')).toContainText('Companies publish annual results');
   await selectLanguage(page, 'uz');
   await expect(page).toHaveURL(/\/uz\/?$/);
@@ -151,6 +162,7 @@ test('shared language control translates the whole homepage and preserves naviga
 test('news list and event shortcut open the actual article and calendar', async ({ page }) => {
   await setupMemberHomepage(page);
   await page.goto('/');
+  await page.locator('.landing-news').scrollIntoViewIfNeeded();
   await page.locator('.landing-news-row').click();
   await expect(page).toHaveURL(/\/news\/6570$/);
   await page.goBack();
@@ -167,6 +179,7 @@ test('failed data has a retry and never fabricates quotes or news', async ({ pag
   await expect(page.locator('.landing-ticker-links button')).toHaveCount(0);
   await expect(page.locator('.landing-company-example')).toHaveCount(0);
   await expect(page.locator('.landing-market').getByRole('alert')).toContainText('Не удалось загрузить котировки');
+  await page.locator('.landing-news').scrollIntoViewIfNeeded();
   await expect(page.locator('.landing-news').getByRole('alert')).toContainText('Не удалось загрузить новости');
   await page.unroute('**/api/market/stocks?*');
   await page.unroute('**/api/news/feed?*');

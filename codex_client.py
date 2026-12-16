@@ -349,10 +349,10 @@ class CodexGatewayClient:
         self.retries = max(1, retries)
         self.retry_delay = retry_delay
 
-    def health(self) -> dict[str, Any]:
+    def health(self, timeout: float = 30) -> dict[str, Any]:
         import requests
 
-        response = requests.get(f"{self.url}/health", timeout=30)
+        response = requests.get(f"{self.url}/health", timeout=timeout)
         response.raise_for_status()
         return response.json()
 

@@ -1,4 +1,5 @@
-import { Suspense, useEffect, useSyncExternalStore } from "react";
+import { mt } from "./shared/marketCopy.jsx";
+import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import { loadConfig } from "./lib/flags.js";
 import { setTrackedUser } from "./lib/track.js";
 import { LandingView } from "./features/landing/index.js";
@@ -18,6 +19,7 @@ import { useSession } from "./session/useSession.js";
 import { canOpenCatalog } from "./session/catalogAccess.js";
 import { usePreferences } from "./app/usePreferences.jsx";
 import { useNavigation } from "./app/useNavigation.jsx";
+import { usePreloadedTabs } from "./app/usePreloadedTabs.js";
 import { useToasts } from "./app/useToasts.jsx";
 import { useMarketData } from "./features/market/index.js";
 import { useAuthentication } from "./features/auth/index.js";
@@ -26,6 +28,9 @@ import { useProfile } from "./features/profile/index.js";
 import { useNotifications } from "./app/useNotifications.jsx";
 import { useShell } from "./app/useShell.jsx";
 import { useFavorites } from "./features/profile/index.js";
+import { pageData } from "./lib/pageData.js";
+import { clearCatalogData } from "./shared/CatalogData.jsx";
+import { useTitleForReader } from "./app/pageTitle.js";
 import { FeatureBoundary } from "./app/FeatureBoundary.jsx";
 import { nativeView } from "./lib/nativeApp.js";
 import { appGuest, guestView } from "./lib/guestAccess.js";
@@ -47,19 +52,33 @@ function App() {
    hasProAccess: Boolean(sessionState.profile?.user?.pro_access ?? sessionState.user?.pro_access),
    loadProfile: sessionState.refreshProfile, endSession: sessionState.logout,
   };
+  // What one account loaded must not outlive its session.
+  useEffect(() => () => { pageData.clear(); clearCatalogData(); }, [session.token]);
   useEffect(() => { setTrackedUser(session.user && session.user.id); }, [session.user]);
   const destination = useNavigation({ language: preferences.language });
+  useTitleForReader(Boolean(session.token || session.user));
   // The mobile app has no landing page: its start URL "/" is the board. Its
   // personal screens, and every screen once guest access is turned off, meet a
   // signed-out user as the login screen through the same lock.
   const requestedView = nativeView(destination.activeView);
-  const locked = !session.user && !['main', 'auth'].includes(requestedView)
-    && !(guest && guestView(requestedView))
-    && !(requestedView === 'catalog' && session.canAccessCatalog);
+  // Registration signs the reader in and then offers one more screen. The hold
+  // belongs to the view they were opened over, so going anywhere else drops it.
+  const [welcomeHold, setWelcomeHold] = useState(null);
+  useEffect(() => () => setWelcomeHold(null), [requestedView]);
+  const welcome = {
+   active: Boolean(session.user && welcomeHold === requestedView),
+   begin: () => setWelcomeHold(requestedView),
+   end: () => setWelcomeHold(null),
+  };
+  const locked = !['main', 'auth'].includes(requestedView)
+    && (welcome.active || (!session.user
+      && !(guest && guestView(requestedView))
+      && !(requestedView === 'catalog' && session.canAccessCatalog)));
   const navigation = { ...destination, returnView: locked ? requestedView : null, activeView: locked ? 'auth' : requestedView };
+  usePreloadedTabs({ enabled: session.canRead, canAccessCatalog: session.canAccessCatalog });
   const toasts = useToasts();
   const market = useMarketData({ toasts, preferences, session, navigation });
-  const auth = useAuthentication({ navigation, session, toasts, preferences, market });
+  const auth = useAuthentication({ navigation, session, toasts, preferences, market, welcome });
   const favorites = useFavorites({ session, toasts, preferences, navigation });
   const research = useResearch({ session, toasts, preferences, navigation, market, favorites });
   const account = useProfile({ session, toasts, preferences, navigation, market, auth, favorites });
@@ -67,7 +86,7 @@ function App() {
   const shell = useShell({ session, preferences, navigation, market, notifications, auth, toasts });
   const { activeView, setActiveView, openCompanyPage, openNewsArticle, adminSection, setAdminSection, openAnnouncementArticle, newsId, backToNewsCalendar, companyTicker, openChartPage, prevView, chartState, openBondPage } = navigation;
   const { language, theme } = preferences;
-  const { marketLoadVersion, marketRows, marketTradeStats, securitiesMap, companies, catalogStatus, setMarketType, marketMeta, marketLoading, marketMessage, marketQuery, setMarketQuery, marketType, loadMarketStocks, marketFinancials } = market;
+  const { marketLoadVersion, marketRows, marketTradeStats, securitiesMap, companies, catalogStatus, setMarketType, marketMeta, marketLoading, marketError, marketMessage, marketQuery, setMarketQuery, marketType, loadMarketStocks, marketFinancials } = market;
   const { token, user, apiFetch, favoriteTickers, hasProAccess, canAccessCatalog } = session;
   const { addToast } = toasts;
   const { setAnalysisCompany } = research;
@@ -236,13 +255,15 @@ function App() {
               rows={marketRows}
               meta={marketMeta}
               loading={marketLoading}
+              error={marketError}
+              onRetry={() => { loadMarketStocks().catch(() => {}); }}
               loadVersion={marketLoadVersion}
               message={marketMessage}
               query={marketQuery}
               onQueryChange={setMarketQuery}
               type={marketType}
               onTypeChange={setMarketType}
-              onRefresh={() => { loadMarketStocks(null, { refresh: true }).catch((error) => addToast(error.message, "error")); }}
+              onRefresh={() => { loadMarketStocks(null, { refresh: true }).catch(() => addToast(mt(language, "loadFailed"), "error")); }}
               onAnalyze={(ticker) => {
                 setAnalysisCompany(ticker || "");
                 setActiveView("analysis");

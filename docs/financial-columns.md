@@ -56,6 +56,11 @@ published figures. Missing ratio bases are not filled with estimates.
   assets; CoR requires the matching loan portfolio. Bank CIR uses income before
   credit losses. ROCE needs an explicit NOPAT/invested-capital policy. Combined
   insurance ratios require expenses explicitly excluding claims.
+* «Долг / капитал (D/E)» (`liabilities_to_equity`) is all liabilities over equity,
+  the same definition as the screener's `de`, so the card is compared with peers.
+  «Кредиты / капитал» (`interest_debt_to_equity`) counts loans only; a filed zero
+  reads «Кредитов нет». Where F1 760 is over half of all liabilities the D/E card
+  says so and gives no peer verdict: an exchange holds participants' money there.
 * NSBU interest-bearing debt uses F1 570 + 580 + 730 + 740 + 750. Total
   liabilities are not substituted for debt. Construction or PPE movement is
   not cash CAPEX. NAV per share is restricted to UZNF with verified share counts.
@@ -70,6 +75,12 @@ published figures. Missing ratio bases are not filled with estimates.
   signed check difference and severity. A warning cannot downgrade a blocked
   input. Ratio cells explain warnings and missing values, and their source
   passports show the reconciliation evidence.
+* A year-end Form 1 whose assets contradict its own funding side stays blocked in
+  the statement. Ratios may still use that date when the filing's equity and
+  liabilities tie, and the next annual filing plus at least one other later filing
+  print the same four totals as their opening balance. This applies to the date
+  wherever a ratio needs it, as a closing or an opening balance; any disagreement,
+  a missing next annual filing or a review hold keeps the ratio blocked.
 * OpenInfo-published ratios remain separate from UZStock calculations.
 
 ## Interfaces
@@ -149,6 +160,23 @@ shareholder evidence. The normal v2 aliases are registered too.
 The interface includes original forms, source passports, calculation inputs,
 history charts, shareholders and data-quality explanations. The new module
 contains no fair-value model, DCF or forecast.
+
+The PL screen and every PNL panel set to PL open with the income dashboard
+(`IncomeDashboard.jsx`): the bridge from revenue to net profit, margins by period
+and the statement beside the same interval one year earlier. It is rendered by
+`FinancialColumns` from the filed columns, so both places always match and it does
+not depend on a published report. Year-to-date figures compare only with the same
+interval; a bank form without a prior-year column shows no comparison. When a
+filing's unexplained gap exceeds every amount in it, the bridge and margins are
+withheld and the filed rows remain visible. On PL the dashboard replaces the
+assets, equity and net-profit strip and comes before the view tabs; a ⚑ on a period
+button marks a filing whose totals do not reconcile. In a quarter-screen panel the
+bridge uses one-line rows so that up to 15 steps show without scrolling.
+
+On the full PL screen the Chart view puts the revenue and expenses flow diagram in
+the bridge's place, because both draw the same steps. Margins, the year-on-year table
+and the full list of filed rows below it use the period picked above the diagram.
+Table view keeps the bridge, and so do the panels, which show the diagram below it.
 
 Each PNL workspace panel can expand to the viewport with Full screen and return
 with Restore or Escape without resetting its controls. Native fullscreen is
