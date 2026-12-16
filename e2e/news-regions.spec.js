@@ -47,7 +47,7 @@ const inList = (page, code) => page.locator(`.region-list button[data-region="${
 test('choosing a region on the map leaves only its stories until the whole country is chosen again', async ({ page }) => {
   const { asked } = await openNews(page);
   await expect(page.locator('.newsdesk-lead')).toHaveCount(1);
-  await expect(page.locator('.newsdesk-card')).toHaveCount(4);
+  await expect(page.locator('.newsdesk-card')).toHaveCount(5);
   await expect(page.locator('.region-list button[data-region]')).toHaveCount(14);
   await expect(inList(page, 'sa')).toContainText(String(expected('sa')));
   expect(asked.at(-1).get('include_regions')).toBe('true');
@@ -182,13 +182,18 @@ for (const [path, language, heading, credit] of [
   for (const theme of ['light', 'dark']) {
     await page.evaluate(value => { document.documentElement.dataset.theme = document.body.dataset.theme = value; }, theme);
     // Colours change over a moment; a picture taken in between shows neither theme.
-    await expect.poll(() => page.locator('.newsdesk strong a').first().evaluate(el => getComputedStyle(el).color)).toBe(theme === 'light' ? 'rgb(24, 33, 55)' : 'rgb(243, 245, 251)');
+    await expect.poll(() => page.locator('.region-head h2').first().evaluate(el => getComputedStyle(el).color)).toBe(theme === 'light' ? 'rgb(24, 33, 55)' : 'rgb(243, 245, 251)');
     await expect(page.locator('.region-drawing.is-arriving')).toHaveCount(0);
     const map = await page.locator('.region-map').boundingBox();
     const drawing = await page.locator('.region-drawing').boundingBox();
     expect(drawing.x).toBeGreaterThanOrEqual(map.x);
     expect(drawing.x + drawing.width).toBeLessThanOrEqual(map.x + map.width + 1);
-    expect(drawing.height).toBeLessThanOrEqual(440);
+    expect(drawing.height).toBeLessThanOrEqual(570);
+    // The names stand clear of one another and inside the drawing; on a phone the row below has them.
+    const names = await page.locator('.region-name').evaluateAll(all => all.map(x => x.getBoundingClientRect()).filter(b => b.width).map(b => [b.left, b.top, b.right, b.bottom]));
+    expect(names.length).toBe(width < 621 ? 0 : 9);
+    expect(names.filter((a, i) => names.slice(i + 1).some(b => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]))).toEqual([]);
+    expect(names.filter(b => b[0] < drawing.x || b[2] > drawing.x + drawing.width || b[3] > drawing.y + drawing.height)).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     for (const button of await page.locator('.region-periods button').all())
       expect(await button.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -219,7 +224,7 @@ test('each region has its own colour, and one without stories is grey', async ({
   expect(new Set(coloured.map(([, fill]) => fill)).size).toBe(coloured.length);
   expect(grey.length).toBeGreaterThan(0);
   expect(new Set(grey.map(([, fill]) => fill)).size).toBe(1);
-  for (const [code] of grey) await expect(page.locator(`.region-mark[data-region="${code}"] text`)).toHaveText('0');
+  for (const [code] of grey) await expect(page.locator(`.region-mark[data-region="${code}"] .region-dot + text`)).toHaveText('0');
 });
 
 for (const [path, language, said] of [['/news', undefined, '16 ноября — 15 декабря'], ['/uz/news', undefined, '16-noyabr — 15-dekabr'], ['/news', 'en', '16 November — 15 December']])
@@ -241,7 +246,7 @@ test('the region bar names the region, its count and its companies, and leads ba
   const bar = page.locator('.region-bar'), n = expected('tc');
   await expect(bar.getByRole('heading', { name: 'Город Ташкент' })).toBeVisible();
   await expect(bar.locator('.region-bar-count')).toContainText(String(n));
-  await expect(page.locator('.region-mark[data-region="tc"] text')).toHaveText(String(n));
+  await expect(page.locator('.region-mark[data-region="tc"] .region-dot + text')).toHaveText(String(n));
   await expect(bar.getByRole('button', { name: /SQBN/ })).toBeVisible();
   const hrefs = await links(page).getByRole('link').evaluateAll(all => all.map(a => a.getAttribute('href')));
   expect(new Set(hrefs).size).toBe(hrefs.length);
@@ -250,7 +255,7 @@ test('the region bar names the region, its count and its companies, and leads ba
   await expect(bar).toHaveCount(0);
 });
 
-for (const n of [1, 2, 3, 4]) for (const width of [360, 820, 1440]) test(`a region with ${n} stories has a tidy front at ${width}px`, async ({ page }, info) => {
+for (const n of [1, 2, 3, 4, 5, 6]) for (const width of [360, 820, 1440]) test(`a region with ${n} stories has a tidy front at ${width}px`, async ({ page }, info) => {
   // Cards rise as they appear; here their final places are measured.
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width, height: 900 });
@@ -313,7 +318,7 @@ for (const width of [360, 820, 1440]) test(`the small panel follows the reader p
   for (const theme of ['light', 'dark']) {
     await page.evaluate(value => { document.documentElement.dataset.theme = document.body.dataset.theme = value; }, theme);
     // Colours change over a moment; a picture taken in between shows neither theme.
-    await expect.poll(() => page.locator('.newsdesk strong a').first().evaluate(el => getComputedStyle(el).color)).toBe(theme === 'light' ? 'rgb(24, 33, 55)' : 'rgb(243, 245, 251)');
+    await expect.poll(() => page.locator('.region-head h2').first().evaluate(el => getComputedStyle(el).color)).toBe(theme === 'light' ? 'rgb(24, 33, 55)' : 'rgb(243, 245, 251)');
     await expect(page.locator('.region-drawing.is-arriving')).toHaveCount(0);
     await page.screenshot({ path: info.outputPath(`float-${theme}.png`) });
   }
@@ -366,7 +371,7 @@ test('the region row scrolls by arrows and by its bar, and centres the chosen re
   await expect.poll(() => row.evaluate(el => Math.round(el.scrollWidth - el.clientWidth - el.scrollLeft))).toBeLessThan(12);
   // The bar runs from the first region in sight to the last, or is the chosen one's colour.
   const paint = () => page.locator('.region-track span').evaluate(el => ({ image: getComputedStyle(el).backgroundImage, colour: getComputedStyle(el).backgroundColor }));
-  const colourOf = code => page.locator(`.region-list [data-region="${code}"]`).evaluate(el => getComputedStyle(el, '::before').backgroundColor);
+  const colourOf = code => page.locator(`.region-list [data-region="${code}"] span`).evaluate(el => getComputedStyle(el, '::before').backgroundColor);
   const seen = await row.evaluate(el => { const r = el.getBoundingClientRect();
     return [...el.querySelectorAll('[data-region]')].filter(b => { const x = b.getBoundingClientRect(); return (x.left + x.right) / 2 > r.left && (x.left + x.right) / 2 < r.right; }).map(b => b.dataset.region); });
   expect((await paint()).image).toBe(`linear-gradient(90deg, ${await colourOf(seen[0])}, ${await colourOf(seen.at(-1))})`);
@@ -394,12 +399,12 @@ for (const motion of ['no-preference', 'reduce']) test(`the first view with moti
   // The map plays its entrance when the reader gets to it, not below the fold.
   if (motion === 'reduce') expect(await page.locator('.region-drawing:is(.is-waiting, .is-arriving)').count()).toBe(0);
   await page.locator('.region-drawing').scrollIntoViewIfNeeded();
-  await expect(page.locator('.region-mark[data-region="tc"] text')).toHaveText(String(expected('tc')));
+  await expect(page.locator('.region-mark[data-region="tc"] .region-dot + text')).toHaveText(String(expected('tc')));
   await expect(page.locator('.region-drawing.is-arriving')).toHaveCount(0);
   // Once a visit: returning from another tab shows the map as it is.
   await page.locator('[data-tab="corporate"]').click();
   await page.locator('[data-tab="general"]').click();
-  expect(await page.locator('.region-mark[data-region="tc"] text').textContent()).toBe(String(expected('tc')));
+  expect(await page.locator('.region-mark[data-region="tc"] .region-dot + text').textContent()).toBe(String(expected('tc')));
 });
 
 test('the page works as before when the answer carries no region counts', async ({ page }) => {

@@ -23,6 +23,12 @@ export const REGION_NAMES = {
     tr: "Tashkent Region", xo: "Khorezm Region",
   },
 };
+/** As the map has room for them: the place itself, without «область». */
+export const REGION_SHORT = {
+  ru: { an: "Андижан", bu: "Бухара", fe: "Фергана", ji: "Джизак", kk: "Каракалпакстан", na: "Навои", nm: "Наманган", qa: "Кашкадарья", sa: "Самарканд", si: "Сырдарья", su: "Сурхандарья", tc: "г. Ташкент", tr: "Ташкентская обл.", xo: "Хорезм" },
+  uz: { an: "Andijon", bu: "Buxoro", fe: "Farg‘ona", ji: "Jizzax", kk: "Qoraqalpog‘iston", na: "Navoiy", nm: "Namangan", qa: "Qashqadaryo", sa: "Samarqand", si: "Sirdaryo", su: "Surxondaryo", tc: "Toshkent sh.", tr: "Toshkent vil.", xo: "Xorazm" },
+  en: { an: "Andijan", bu: "Bukhara", fe: "Fergana", ji: "Jizzakh", kk: "Karakalpakstan", na: "Navoi", nm: "Namangan", qa: "Kashkadarya", sa: "Samarkand", si: "Syrdarya", su: "Surkhandarya", tc: "Tashkent", tr: "Tashkent Reg.", xo: "Khorezm" },
+};
 export const NEWS_PERIODS = [7, 30, 90];
 export const DEFAULT_PERIOD = 30;
 /** What an empty region offers next; the longest period has nothing after it. */

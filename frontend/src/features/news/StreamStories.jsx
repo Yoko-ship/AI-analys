@@ -21,7 +21,7 @@ function useForm(item, story) {
 /** The day's first story with a photo: the whole width, the words over the picture. */
 function Feature({ item, story }) {
   const { picture, onPictureError, figure, region, kicker, link, text } = useForm(item, story);
-  return <article data-story={item.id ?? item.url} className="stream-story newsdesk-feature">
+  return <article data-story={item.id ?? item.url} className="stream-story newsdesk-feature story-cover">
       <StoryArt className="is-cover" picture={picture} onPictureError={onPictureError} region={region} />
       <span className="newsdesk-feature-copy">
         <span className="story-marks"><Time item={item} /><Figure text={figure} /><Fresh story={story} item={item} /></span>

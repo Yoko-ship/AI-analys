@@ -4,7 +4,7 @@ import "./newsDesk.css";
 import { markSearchResult, trackProductAction } from '../../lib/productActions.js';
 import { CorporateEvents } from "./CorporateEvents.jsx";
 import { useTranslationTick } from "./newsTranslation.js";
-import { NewsDeskCard, NewsDeskLead } from "./NewsCards.jsx";
+import { FrontSkeleton, NewsFront } from "./NewsFront.jsx";
 import { pickFront } from "./newsFront.js";
 import { NewsStream } from "./NewsStream.jsx";
 import { RowSkeleton } from "../../shared/PageSkeleton.jsx";
@@ -117,7 +117,7 @@ export function NewsView({
   const chooseDays = value => { toResults(); selectDays(value); };
   const longer = nextPeriod(period);
   const story = { language, onOpen: openStory, securitiesMap, onRegion: places ? chooseRegion : undefined };
-  const dtx = tx.desk || NEWS_TX.ru.desk, copy = HEADER_COPY[language] || HEADER_COPY.ru;
+  const copy = HEADER_COPY[language] || HEADER_COPY.ru;
   const page = React.useRef(null);
   useSearchKey(page);
   useStoryArrival(page);
@@ -182,10 +182,7 @@ export function NewsView({
       </>}
 
       {tab === "corporate" ? <CorporateEvents apiFetch={apiFetch} signedIn={signedIn} securitiesMap={securitiesMap} language={language} favoriteTickers={favoriteTickers} instrument={instrument} onInstrument={selectInstrument} filters={corporateFilters} onFilters={changeCorporateFilters} onOpenDay={openCalendarDay} onOpenCompany={onOpenCompany} onReport={header.report} /> : tab === "calendar" ? <NewsCalendarView key={calendarDate || "today"} date={calendarDate} card={eventCard} onReport={header.report} language={language} securitiesMap={securitiesMap} onOpenCompany={onOpenCompany} onOpenAnnouncement={onOpenAnnouncement} onOpenNews={onOpenNews} /> : loading ? <div className="newsdesk-loading" role="status" aria-label={tx.loadingText}>
-          <div className="newsdesk-front" aria-hidden="true">
-            <span className="newsdesk-loading-lead" />
-            {[0, 1, 2, 3].map(i => <span key={i} className="newsdesk-loading-card" />)}
-          </div>
+          <FrontSkeleton />
           <RowSkeleton rows={4} />
         </div> : error ? <div className="led-empty" role="alert">{tx.error}<span className="region-next"><button type="button" onClick={reload}>{(STREAM_COPY[language] || STREAM_COPY.ru).retry}</button></span></div> : !items.length && whole ? <div className="led-empty">
           {selection?.length === 0 ? tx.publishers.empty : newsSearch.trim() ? language === "en" ? "No news matches your search." : language === "uz" ? "So‘rovingiz bo‘yicha yangiliklar yo‘q." : "По вашему запросу новостей нет." : region ? <>
@@ -196,10 +193,7 @@ export function NewsView({
             </span>
           </> : <>{tx.empty}{longer && <span className="region-next"><button type="button" onClick={() => chooseDays(longer)}>{tx.regions.longer[longer]}</button></span>}</>}
         </div> : <div className="newsdesk-board">
-          {front && <section className={`newsdesk-front has-${front.cards.length}`} aria-label={dtx.main}>
-            <NewsDeskLead item={front.lead} {...story} />
-            {front.cards.map(item => <NewsDeskCard key={item.id || item.url} item={item} {...story} />)}
-          </section>}
+          {front && <NewsFront front={front} region={region} story={story} />}
           {(feedItems.length > 0 || !whole) && <NewsStream items={feedItems} all={latest} newest={newestStamp(sourceItems, newest)} whole={whole} failed={restFailed} onRetry={retryRest} searching={searching}
             place={[region || "", period, selection === null ? "*" : selection.join(","), newsSearch.trim().toLowerCase()].join("|")} filters={stream} onFilters={selectStream} story={story} language={language} />}
         </div>}

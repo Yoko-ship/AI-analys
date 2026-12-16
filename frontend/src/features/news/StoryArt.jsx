@@ -15,9 +15,9 @@ function boxOf(code) {
 }
 
 /** A story's photo; without one, the outline of its region in the region's colour, or of the country. */
-export function StoryArt({ picture, onPictureError, region, className }) {
+export function StoryArt({ picture, onPictureError, region, className, first = false }) {
   return <span className={`story-art ${className}`} style={region ? { "--region": `var(--region-${region})` } : undefined}>
-      {picture ? <img src={picture} alt="" loading="lazy" decoding="async" onError={onPictureError} />
+      {picture ? <img src={picture} alt="" {...(first ? { fetchPriority: "high" } : { loading: "lazy" })} decoding="async" onError={onPictureError} />
         : region ? <svg viewBox={boxOf(region)} aria-hidden="true"><path d={REGION_SHAPES[region].d} /></svg>
           : <svg className="is-country" viewBox={`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`} aria-hidden="true">{REGION_CODES.map(code => <path key={code} d={REGION_SHAPES[code].d} />)}</svg>}
     </span>;

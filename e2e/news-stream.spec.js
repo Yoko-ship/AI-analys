@@ -23,7 +23,7 @@ const drawn = page => rows(page).count();
 
 test('every story of the period can be reached, 24 or so at a time', async ({ page }) => {
   const asked = await openNews(page);
-  await expect(page.locator('.stream-head h2')).toContainText(`${TOTAL - 5} материалов`);
+  await expect(page.locator('.stream-head h2')).toContainText(`${TOTAL - 6} материала`);
   expect(asked).toEqual([60, 2000]);
   expect(await drawn(page)).toBeGreaterThanOrEqual(24);
   expect(await drawn(page)).toBeLessThan(27);
@@ -32,7 +32,7 @@ test('every story of the period can be reached, 24 or so at a time', async ({ pa
   // What was already read keeps its place and its look.
   expect((await rows(page).evaluateAll(all => all.map(x => x.className + x.querySelector('a').href))).slice(0, first.length)).toEqual(first);
   await readAll(page);
-  await expect(rows(page)).toHaveCount(TOTAL - 5);
+  await expect(rows(page)).toHaveCount(TOTAL - 6);
 });
 
 test('a day speaks of all its stories, those on the front page included', async ({ page }) => {
@@ -54,12 +54,12 @@ test('a day speaks of all its stories, those on the front page included', async 
 });
 
 test('only stories close to the newest one of all are called fresh', async ({ page }) => {
-  // The five newest are on the front page, a day ahead of the list.
-  const spread = feed({ size: 20 }).map((item, i) => ({ ...item, image_url: null, published_at: i < 5 ? `2026-12-15T1${i}:00:00` : `2026-12-14T0${i % 10}:30:00` }));
+  // The six newest are on the front page, a day ahead of the list.
+  const spread = feed({ size: 20 }).map((item, i) => ({ ...item, image_url: null, published_at: i < 6 ? `2026-12-15T1${i}:00:00` : `2026-12-14T0${i % 10}:30:00` }));
   await openSite(page, '/market');
   await page.route('**/api/news/feed?**', route => route.fulfill({ json: { ok: true, items: spread, total: 20, publishers: ['Spot.uz'] } }));
   await page.goto('/news');
-  await expect(page.locator('.stream-story')).toHaveCount(15);
+  await expect(page.locator('.stream-story')).toHaveCount(14);
   await expect(page.locator('.story-fresh')).toHaveCount(0);
 });
 
@@ -77,7 +77,7 @@ test('the stories already received are shown while the rest load, without number
   await expect(page.locator('.stream-head h2')).toHaveText('Лента');
   await expect(page.locator('.stream-day-count')).toHaveCount(0);
   open();
-  await expect(page.locator('.stream-head h2')).toContainText(`${TOTAL - 5} материалов`);
+  await expect(page.locator('.stream-head h2')).toContainText(`${TOTAL - 6} материала`);
 });
 
 test('after the last stories are asked for, the keyboard goes on from the first of them', async ({ page }) => {
@@ -102,7 +102,7 @@ test('topic and tone are kept in the address, and a filter with no news offers t
   await page.goto('/news?topic=financial_report');
   await page.getByRole('button', { name: 'Сбросить фильтры' }).click();
   await expect(page).toHaveURL(/\/news$/);
-  await expect(page.locator('.stream-head h2')).toContainText(`${TOTAL - 5}`);
+  await expect(page.locator('.stream-head h2')).toContainText(`${TOTAL - 6}`);
 });
 
 test('the short view is one line a story and is remembered', async ({ page }) => {
@@ -130,7 +130,7 @@ test('when the rest of the period fails, the first stories stay and the rest can
   broken = false;
   await retry.click();
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await expect(page.locator('.stream-head h2')).toContainText(`${TOTAL - 5}`);
+  await expect(page.locator('.stream-head h2')).toContainText(`${TOTAL - 6}`);
   expect(await drawn(page)).toBeGreaterThanOrEqual(read);
   expect(await page.evaluate(() => scrollY)).toBeGreaterThan(before - 600);
 });

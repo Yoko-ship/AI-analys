@@ -1943,11 +1943,11 @@ memberTest('calendar dialog confines keyboard focus and restores the opened even
 
 memberTest('workspace headings and panels share the same visual system', async ({ page }) => {
   // Enough stories for a front page: its lead is the panel of the general news.
-  const stories = Array.from({ length: 6 }, (_, i) => ({ ...NEWS_ITEMS[0], id: 100 + i, url: `https://spot.uz/front-${i}`, title: `Новость ${i}` }));
+  const stories = Array.from({ length: 7 }, (_, i) => ({ ...NEWS_ITEMS[0], id: 100 + i, url: `https://spot.uz/front-${i}`, title: `Новость ${i}` }));
   await page.route('**/api/news/feed?**', route => route.fulfill({ json: { ok: true, count: stories.length, items: stories } }));
   const routes = [
     ['/market', '.market-board-head h2', '.market-board', '16px'],
-    ['/news', '.newsdesk-head h1', '.newsdesk-lead', '18px'],
+    ['/news', '.newsdesk-head h1', '.newsdesk-lead', '20px'],
     ['/news?tab=calendar', '.newscal-month', '.newscal-pulse', '16px'],
     ['/news?tab=corporate', '.newsdesk-head h1', '.ce-empty', '16px'],
   ];

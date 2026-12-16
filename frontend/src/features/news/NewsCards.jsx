@@ -131,27 +131,3 @@ export function StoryKicker({ item, language, securitiesMap, onRegion }) {
 export function OriginalTitle({ head }) {
   return head.original ? <span className="newsdesk-original"><span>{head.lang}</span>{head.original}</span> : null;
 }
-export function NewsDeskLead({ item, language, onOpen, securitiesMap, onRegion }) {
-  const { head, summary, picture, onPictureError } = useStory(item, language);
-  return <article data-story={item.id ?? item.url} className={`newsdesk-lead${picture ? " has-art" : ""}`}>
-      {picture && <span className="newsdesk-lead-picture"><img src={picture} alt="" decoding="async" fetchPriority="high" onError={onPictureError} /></span>}
-      <span className="newsdesk-lead-copy">
-        <StoryKicker item={item} language={language} securitiesMap={securitiesMap} onRegion={onRegion} />
-        <StoryLink item={item} language={language} onOpen={onOpen}>{head.text}</StoryLink>
-        {summary ? <small>{summary}</small> : <OriginalTitle head={head} />}
-        <time dateTime={item.published_at}>{newsRelTime(item.published_at, language)}</time>
-      </span>
-    </article>;
-}
-export function NewsDeskCard({ item, language, onOpen, securitiesMap, onRegion }) {
-  const { head, summary, picture, onPictureError } = useStory(item, language);
-  return <article data-story={item.id ?? item.url} className={`newsdesk-card${picture ? " has-art" : ""}`}>
-      {picture && <span className="newsdesk-card-picture"><img src={picture} alt="" decoding="async" onError={onPictureError} /></span>}
-      <span className="newsdesk-card-copy">
-        <StoryKicker item={item} language={language} securitiesMap={securitiesMap} onRegion={onRegion} />
-        <StoryLink item={item} language={language} onOpen={onOpen}>{head.text}</StoryLink>
-        {!picture && summary && <small>{summary}</small>}
-        <time dateTime={item.published_at}>{newsRelTime(item.published_at, language)}</time>
-      </span>
-    </article>;
-}

@@ -1,6 +1,6 @@
 import { dayMonth } from "../../lib/dayMonth.js";
 // What the news page puts first, and how it divides the rest by day.
-const FRONT_CARDS = 4;
+const FRONT_CARDS = 5;
 const FRONT_DAYS = 3;
 const DAY = /^\d{4}-\d{2}-\d{2}/;
 
@@ -9,11 +9,11 @@ export function storyDay(item) {
 }
 
 /**
- * The lead story and four cards beside it, or null when there is too little
+ * The lead story and five cards around it, or null when there is too little
  * recent news for a front page. `items` come from the server ranked by impact;
  * the front is limited to the latest days so an old story cannot stay on top.
- * Stories with a picture go first: one without leaves a blank tile among them,
- * while the list below is set to carry it. The cards keep the order of impact.
+ * Stories with a photo go first: the front is made of pictures, while the list
+ * below is set to carry stories without one. The cards keep the order of impact.
  *
  * A region has far fewer stories, so it has a front from the first one and from
  * the whole period.

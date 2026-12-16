@@ -2,7 +2,10 @@
    other story under the day it was published. */
 .newsdesk .publisher-trigger { min-height: 44px; border-radius: var(--workspace-control-radius); font-size: 14px; }
 .newsdesk-board { display: grid; gap: 40px; margin-top: 4px; }
-.newsdesk-front { display: grid; grid-template-columns: minmax(0, 1.5fr) repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(clamp(244px, 14vw, 360px), auto)); gap: 20px; }
+.front-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 14px; }
+.front-head h2 { margin: 0; color: var(--text); font-family: var(--workspace-title); font-size: 24px; font-weight: 800; line-height: 1.3; letter-spacing: -.025em; }
+.front-head span { color: var(--muted); font-size: 13px; }
+.front-head.is-loading { height: 31px; }
 .newsdesk :is(.newsdesk-lead, .newsdesk-card) { position: relative; isolation: isolate; cursor: pointer; }
 /* The headline's link covers its whole card, under the region buttons. */
 .newsdesk .newsdesk-link { color: inherit; text-decoration: none; }
@@ -12,46 +15,31 @@
 .newsdesk :is(.newsdesk-lead, .newsdesk-card) strong { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; color: var(--text); font-family: var(--workspace-title); letter-spacing: -.015em; overflow-wrap: anywhere; }
 .newsdesk :is(.newsdesk-lead, .newsdesk-card) time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 
-/* A region may have fewer than five stories; every count fills its rectangle. */
-@media (min-width: 1181px) {
-  .newsdesk-front:is(.has-1, .has-2) { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
-  .newsdesk-front:is(.has-0, .has-1) { grid-template-rows: auto; }
-  .newsdesk-front.has-0 { grid-template-columns: minmax(0, 1fr); }
-  .newsdesk-front.has-0 .newsdesk-lead.has-art { flex-direction: row; }
-  .newsdesk-front.has-0 .newsdesk-lead-picture { flex: 0 0 50%; align-self: flex-start; }
-}
-@media (min-width: 621px) {
-  .newsdesk-front:is(.has-1, .has-3) .newsdesk-card:last-child { grid-column-end: -1; }
-  .newsdesk-front.has-3 .newsdesk-card:last-child { grid-column-start: span 2; }
-}
-@media (min-width: 621px) and (max-width: 1180px) {
-  .newsdesk-front.has-1 .newsdesk-card { grid-column: 1 / -1; }
-}
+/* Twelve columns: the lead over seven, two stories beside it, up to three below.
+   A region may have fewer than six stories; every count fills its rectangle. */
+.newsdesk-front { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; }
+.newsdesk-front > * { grid-column: span 4; min-height: clamp(236px, 13.5vw, 340px); }
+.newsdesk-front > :nth-child(2), .newsdesk-front > :nth-child(3) { grid-column: span 5; min-height: clamp(262px, 15vw, 380px); }
+.newsdesk-front > :first-child { grid-column: span 7; grid-row: span 2; min-height: clamp(540px, 31vw, 776px); }
+.newsdesk-front.has-0 > * { grid-column: 1 / -1; min-height: 420px; }
+.newsdesk-front.has-1 > :nth-child(2) { grid-row: span 2; }
+.newsdesk-front.has-3 > :nth-child(4) { grid-column: 1 / -1; }
+.newsdesk-front.has-4 > :nth-child(n + 4) { grid-column: span 6; }
 
-/* The picture stands above the headline, never behind it: agencies often publish
-   posters with their own lettering, which type laid over them would cross. */
-.newsdesk-lead { grid-row: 1 / -1; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border); border-radius: 18px; background: var(--panel); transition: border-color .18s ease; }
-.newsdesk-lead:hover { border-color: var(--border-hover); }
-.newsdesk-lead-picture { flex: none; aspect-ratio: 16 / 9; overflow: hidden; background: var(--surface-2); }
-.newsdesk-lead-picture img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform .6s cubic-bezier(.2, .7, .2, 1); }
-.newsdesk-lead-copy { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 24px 28px 26px; }
-.newsdesk-lead:not(.has-art) .newsdesk-lead-copy { justify-content: flex-end; }
-.newsdesk .newsdesk-lead strong { max-width: 38ch; font-size: clamp(24px, 1.75vw, 36px); font-weight: 750; line-height: 1.18; letter-spacing: -.025em; text-wrap: balance; -webkit-line-clamp: 5; }
-.newsdesk-lead small { display: -webkit-box; overflow: hidden; max-width: 72ch; color: var(--text-secondary); font-size: 15px; line-height: 1.55; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
-.newsdesk-lead.has-art time { margin-top: auto; }
-
-.newsdesk-card { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border); border-radius: 14px; background: var(--panel); transition: border-color .18s ease; }
-.newsdesk-card:hover { border-color: var(--border-hover); }
-.newsdesk-card-picture { flex: 1 1 116px; min-height: 116px; position: relative; overflow: hidden; background: var(--surface-2); }
-.newsdesk-card-picture img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform .5s cubic-bezier(.2, .7, .2, 1); }
-.newsdesk-card-copy { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px 16px; }
-.newsdesk-card:not(.has-art) .newsdesk-card-copy { flex: 1; padding: 20px; }
-.newsdesk-card time { margin-top: auto; padding-top: 4px; }
-.newsdesk .newsdesk-card strong { font-size: 15.5px; font-weight: 700; line-height: 1.35; -webkit-line-clamp: 3; }
-.newsdesk .newsdesk-card:not(.has-art) strong { font-size: 18px; -webkit-line-clamp: 4; }
-.newsdesk-card small { display: -webkit-box; overflow: hidden; color: var(--muted); font-size: 13px; line-height: 1.5; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
-.newsdesk :is(.newsdesk-lead, .newsdesk-card):hover img:not(.chip-logo) { transform: scale(1.025); }
-.newsdesk :is(.newsdesk-card):hover strong { color: var(--accent); }
+/* The headline lies on the photo, as in the day's large card: the shade under it
+   is dark enough for white type on any picture, in both themes. */
+.front-copy { display: flex; flex-direction: column; gap: 10px; align-self: end; width: 100%; padding: 64px 22px 20px; background: linear-gradient(180deg, transparent, #06080c8c 50px, #06080c26); }
+.newsdesk .story-cover .front-copy strong { max-width: 60ch; color: #fff; font-size: 18px; font-weight: 750; line-height: 1.3; letter-spacing: -.02em; text-shadow: 0 1px 12px #0008; text-wrap: balance; -webkit-line-clamp: 3; }
+.newsdesk .newsdesk-lead .front-copy { gap: 14px; padding: 72px 32px 30px; }
+.newsdesk .newsdesk-lead .front-copy strong { max-width: 24ch; font-size: clamp(28px, 2.4vw, 40px); line-height: 1.12; -webkit-line-clamp: 4; }
+.front-copy small { display: -webkit-box; overflow: hidden; max-width: 62ch; color: #ffffffd1; font-size: 15px; line-height: 1.55; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.newsdesk .story-cover .front-copy time { color: #ffffffb8; }
+.front-number, .front-place { position: absolute; top: 16px; border: 1px solid #ffffff29; background: #0a0c12b8; }
+.front-number { left: 18px; padding: 4px 10px; border-radius: 99px; color: #fff; font: 800 12px/1.5 var(--workspace-title); letter-spacing: .06em; }
+.front-place { right: 16px; width: 60px; padding: 7px 8px; border-radius: 12px; }
+.front-place svg { display: block; width: 100%; }
+.front-place path { fill: #ffffff38; }
+.front-place .is-here { fill: color-mix(in srgb, var(--region) 70%, #fff); }
 
 .newsdesk-row-kicker { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1.5; }
 .newsdesk-type { display: inline-flex; align-items: center; gap: 7px; color: var(--text-secondary); font-weight: 650; }
@@ -70,38 +58,24 @@
 
 .newsdesk-loading { display: grid; gap: 32px; }
 .newsdesk-loading :is(.newsdesk-loading-lead, .newsdesk-loading-card) { border-radius: 14px; background: color-mix(in srgb, var(--text) 7%, transparent); animation: skeleton-breathe 1.5s ease-in-out infinite; }
-.newsdesk-loading-lead { grid-row: 1 / -1; min-height: 460px; }
 
 .ce-loading { padding: 4px 20px 12px; }
 .ce-loading-label { margin: 16px 0 4px; color: var(--muted); font-size: 13px; }
 
 @media (max-width: 1180px) {
-  .newsdesk-front { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; }
-  .newsdesk :is(.newsdesk-lead, .newsdesk-loading-lead) { grid-column: 1 / -1; grid-row: auto; }
-  .newsdesk-loading-lead { min-height: 320px; }
-  .newsdesk-card { min-height: 244px; }
-  .newsdesk-loading-card { min-height: 180px; }
-}
-@media (min-width: 621px) and (max-width: 1180px) {
-  .newsdesk-lead.has-art { flex-direction: row; align-items: stretch; }
-  .newsdesk-lead-picture { flex: 0 0 56%; align-self: flex-start; }
+  .newsdesk-front > *, .newsdesk-front.has-4 > * { grid-column: span 6 !important; grid-row: auto !important; min-height: 236px; }
+  .newsdesk-front > :first-child, .newsdesk-front > :last-child:nth-child(even) { grid-column: 1 / -1 !important; }
+  .newsdesk-front > :first-child { min-height: 440px; }
 }
 @media (max-width: 620px) {
   .newsdesk-board { gap: 28px; }
-  .newsdesk-front { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  .newsdesk :is(.newsdesk-lead, .newsdesk-loading-lead) { margin-bottom: 8px; }
-  .newsdesk-lead-copy { gap: 10px; padding: 20px; }
-  .newsdesk .newsdesk-lead strong { font-size: 23px; }
-  .newsdesk-lead small { font-size: 14px; -webkit-line-clamp: 2; }
-  /* On a phone the cards join the list instead of stacking as tall tiles. */
-  .newsdesk-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-height: 0; padding: 16px 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: none; }
-  .newsdesk-card.has-art { grid-template-columns: minmax(0, 1fr) 104px; }
-  .newsdesk-card-picture { order: 1; height: 78px; min-height: 0; border-radius: 10px; }
-  .newsdesk .newsdesk-card .newsdesk-card-copy { padding: 0; }
-  .newsdesk .newsdesk-card:not(.has-art) strong { font-size: 16px; }
-  .newsdesk-loading-card { min-height: 78px; margin: 12px 0; }
+  .newsdesk-front { gap: 12px; }
+  .newsdesk-front > *, .newsdesk-front.has-4 > * { grid-column: 1 / -1 !important; min-height: 208px; }
+  .newsdesk-front > :first-child { min-height: 380px; }
+  .front-copy, .newsdesk .newsdesk-lead .front-copy { gap: 10px; padding: 60px 18px 18px; }
+  .newsdesk .newsdesk-lead .front-copy strong { font-size: 25px; -webkit-line-clamp: 5; }
 }
 @media (prefers-reduced-motion: reduce) {
   .newsdesk-loading * { animation: none; }
-  .newsdesk :is(.newsdesk-lead, .newsdesk-card) img { transition: none; }
+  .story-cover .story-art :is(img, svg) { transition: none; }
 }
