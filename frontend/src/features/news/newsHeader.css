@@ -52,7 +52,6 @@
 .tape time { color: var(--muted); font: 500 12px "IBM Plex Mono", monospace; }
 .tape button > i { width: 7px; height: 7px; border-radius: 50%; background: var(--tag, var(--muted)); }
 .tape :is(.pos, .neg) { font-size: 9px; }
-.tape-text { max-width: 620px; overflow: hidden; text-overflow: ellipsis; }
 .tape-text b { color: var(--text); font-weight: 600; }
 .tape-ticker { color: var(--accent); font: 600 12px "IBM Plex Mono", monospace; }
 .newsdesk .is-found { animation: story-found 2.4s ease; }
@@ -115,7 +114,6 @@
   .newsdesk-figures .is-waiting b { width: 36px; height: 20px; }
   .tape { height: 40px; margin-top: 12px; }
   .tape button { height: 39px; padding: 0 14px; font-size: 12.5px; }
-  .tape-text { max-width: 320px; }
   .newsdesk-tabs { display: grid; grid-template-columns: 1fr 1.5fr 1fr; gap: 4px; }
   .newsdesk-tab { padding: 10px 6px; font-size: 13px; }
   .newsdesk-tab b { display: none; }
