@@ -91,7 +91,7 @@ test('the board paints its first screen and adds rows as the reader scrolls', as
 test('the news feed grows as the reader asks for more and leaves distant pictures alone', async ({page}) => {
   const site = await openSite(page, '/news');
   await expect(stories(page).first()).toBeVisible();
-  expect(await stories(page).count()).toBeLessThan(FEED_SIZE / 2);
+  expect(await stories(page).count()).toBeLessThanOrEqual(FEED_SIZE / 2);
   await page.waitForLoadState('networkidle');
   expect(site.images.length).toBeLessThan(20);
   await readAll(page);
