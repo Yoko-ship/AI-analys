@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { formatDay } from "../frontend/src/features/news/calendarEvents.js";
 import {
-  categoryCounts, defaultFilters, eventMoment, filterStories, filtersActive, isImportant, mergeRepeats,
-  readableDates, topIssuers, upcomingMeetings,
+  categoryCounts, corporateParams, defaultFilters, eventMoment, filterStories, filtersActive, isImportant, listPeriod, mergeRepeats,
+  readCorporateFilters, readableDates, searchedInVain, shortDay, splitAmounts, summaryOf, topIssuers, upcomingMeetings,
 } from "../frontend/src/features/news/corporateFeed.js";
 
 const story = (over = {}) => {
@@ -89,15 +90,78 @@ test("the event date is named by what the disclosure says about it", () => {
   assert.equal(at({ event_date: "" }), null);
 });
 
-test("coming up takes announced meetings from today, one per company and day, soonest first", () => {
-  const meeting = (id, organization, event_date, over = {}) => story({ id, organization, event_date, stage: "announced", category: "governance", ...over });
-  const items = [
-    meeting(1, "Z", "2027-01-05"), meeting(2, "A", "2026-12-16"), meeting(3, "A", "2026-12-16"), meeting(4, "A", "2026-12-15"),
-    meeting(5, "B", "2026-12-20", { stage: "agenda", category: "dividends" }), meeting(6, "C", "2026-12-21", { stage: "decision_disclosed" }), meeting(7, "D", null),
+test("coming up is the calendar's meetings from today, one per company and day, soonest first", () => {
+  const meeting = (id, organization, date, over = {}) => ({ id: `meeting:${id}`, announcement_id: String(id), type: "meeting", organization, date, time: null, ...over });
+  const events = [
+    meeting(1, "Z", "2027-01-05"), meeting(2, "A", "2026-12-16", { time: "15:00" }), meeting(3, "A", "2026-12-16"), meeting(4, "A", "2026-12-15"),
+    meeting(5, "B", "2026-12-20"), meeting(7, "D", "2026-12-16", { time: "10:00" }), { id: "fact:1", type: "fact", organization: "F", date: "2026-12-17" },
   ];
-  assert.deepEqual(upcomingMeetings(items, "2026-12-16").map(s => s.story_id), ["2", "5", "1"]);
+  // Only the filing knows that dividends are on the agenda; the announcement's number says which meeting it is.
+  const filings = [story({ id: 9, stage: "agenda", organization: "B AJ", announcement_id: "5" }), story({ id: 8, stage: "announced", announcement_id: "1" })];
+  assert.deepEqual(upcomingMeetings(events, filings, "2026-12-16").map(m => [m.id, m.dividends]), [["meeting:7", false], ["meeting:2", false], ["meeting:5", true], ["meeting:1", false]]);
+  assert.deepEqual(upcomingMeetings([], filings, "2026-12-16"), []);
   const many = Array.from({ length: 20 }, (_, i) => meeting(i, `Org ${i}`, "2026-12-20"));
-  assert.equal(upcomingMeetings(many, "2026-12-16").length, 14);
+  assert.equal(upcomingMeetings(many, [], "2026-12-16").length, 14);
+});
+
+test("loading earlier days lengthens the list without counting as a filter", () => {
+  const today = "2026-12-16", start = defaultFilters(today);
+  assert.deepEqual(listPeriod(start), { from: "2026-12-03", to: "2026-12-16" });
+  assert.deepEqual(listPeriod({ ...start, earlier: 28 }), { from: "2026-11-05", to: "2026-12-16" });
+  assert.equal(filtersActive({ ...start, earlier: 28 }, today), false);
+});
+
+test("a search of earlier days that found nothing says from which day it looked", () => {
+  const today = "2026-12-16", filters = { ...defaultFilters(today), earlier: 14 };
+  const items = [story({ id: 1, published_at: "2026-12-07T10:00:00" })];
+  assert.equal(searchedInVain(items, filters), "2026-11-19");
+  assert.equal(searchedInVain([], filters), "2026-11-19");
+  assert.equal(searchedInVain([...items, story({ id: 2, published_at: "2026-11-25T10:00:00" })], filters), null);
+  // Further back the last press counts, not the first one.
+  assert.equal(searchedInVain([...items, story({ id: 2, published_at: "2026-11-25T10:00:00" })], { ...filters, earlier: 28 }), "2026-11-05");
+  assert.equal(searchedInVain(items, defaultFilters(today)), null);
+});
+
+test("filters survive in the address, and the typed search is never written there", () => {
+  const today = "2026-12-16", start = defaultFilters(today);
+  const read = (filters, words) => readCorporateFilters("?" + new URLSearchParams(corporateParams(filters, today)), words, today);
+  assert.deepEqual(corporateParams(start, today), []);
+  assert.deepEqual(read(start), start);
+  const all = { ...start, category: "governance", important: true, merge: false, code: "21", security: "bond", sort: "priority", from: "2026-11-01", to: "2026-12-01", earlier: 14 };
+  assert.deepEqual(read(all), all);
+  assert.equal(JSON.stringify(corporateParams({ ...all, query: "Hamkorbank" }, today)).includes("Hamkorbank"), false);
+  assert.equal(read({ ...start, query: "Hamkorbank" }, "Hamkorbank").query, "Hamkorbank");
+  // An address typed by hand must not break the page.
+  assert.deepEqual(readCorporateFilters("?sort=x&start=2026-13-45&end=abc&earlier=-5&security=zzz", undefined, today), start);
+  // A disclosure's own address names the whole period its list had.
+  const link = new URLSearchParams(corporateParams({ ...start, earlier: 14 }, today, true));
+  assert.deepEqual([link.get("start"), link.get("end"), link.get("earlier")], ["2026-11-19", "2026-12-16", null]);
+});
+
+test("every month keeps its name on a card", () => {
+  const days = Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, "0")}-19`);
+  for (const day of days) for (const locale of ["ru-RU", "en-GB", "uz-UZ"])
+    assert.equal(shortDay(day, locale, "2026-12-16"), formatDay(day, locale, { day: "numeric", month: "short" }), `${day} ${locale}`);
+  assert.match(shortDay("2026-08-19", "ru-RU", "2026-12-16"), /^19 авг/);
+  // Another year is named, without the Russian «г.» after it.
+  assert.match(shortDay("2027-08-19", "ru-RU", "2026-12-16"), /^19 авг\.? 2027$/);
+  assert.equal(shortDay("2027-01-05", "en-GB", "2026-12-16"), "5 Jan 2027");
+});
+
+test("an amount is one piece of text, and other numbers stay in the sentence", () => {
+  const parts = text => splitAmounts(text).filter(([, whole]) => whole).map(([piece]) => piece);
+  assert.deepEqual(parts("Предмет: Дизельное топливо. Сумма сделки: 465 020 650 000 сум."), ["465 020 650 000 сум"]);
+  assert.deepEqual(parts("Summa: 52 240,50 so‘m, 1 200 UZS"), ["52 240,50 so‘m", "1 200 UZS"]);
+  assert.deepEqual(parts("Автобензин АИ-92, 30 dona, 7 декабря 2026"), []);
+  for (const text of ["Сумма сделки: 88 808 740 сум", "Без суммы", ""]) assert.equal(splitAmounts(text).map(([piece]) => piece).join(""), text);
+});
+
+test("a summary that only repeats the date of an announced meeting is left out", () => {
+  const text = { ru: "Собрание назначено на 2026-12-30." };
+  assert.equal(summaryOf(story({ stage: "announced", event_date: "2026-12-30", summary: text }), "ru", "2026-12-16"), "");
+  // Without a date the sentence is the only place that says so; an agenda tells what is on it.
+  assert.equal(summaryOf(story({ stage: "announced", event_date: null, summary: { ru: "Дата собрания требует подтверждения." } }), "ru", "2026-12-16"), "Дата собрания требует подтверждения.");
+  assert.equal(summaryOf(story({ stage: "agenda", event_date: "2026-12-30", summary: text }), "ru", "2026-12-16"), "Собрание назначено на 30 декабря.");
 });
 
 test("companies that disclose most come first, ties by name", () => {

@@ -2,7 +2,7 @@
 // side figures. Plain data in, plain data out — no request and no markup.
 import { matchesSecurity } from "../../lib/nameSearch.js";
 import { dayMonth } from "../../lib/dayMonth.js";
-import { addDays, daysBetween, tashkentToday } from "./calendarEvents.js";
+import { addDays, daysBetween, formatDay, tashkentToday } from "./calendarEvents.js";
 import { rankEvent } from "./eventPersonalization.js";
 
 export const FEED_DAYS = 14;
@@ -11,12 +11,37 @@ export const categoryOf = story => story.category || "reference";
 const documentsOf = story => story.documents?.length ? story.documents : [story];
 
 export const defaultFilters = (today = tashkentToday()) => ({ category: "", important: false, merge: true, query: "",
-  code: "", security: "", sort: "recent", from: addDays(today, 1 - FEED_DAYS), to: today });
+  code: "", security: "", sort: "recent", from: addDays(today, 1 - FEED_DAYS), to: today, earlier: 0 });
 
-/** Whether there is anything to reset. Merging repeats hides nothing, so it does not count. */
+/** The days on the list: the chosen ones and those the reader went further back to. */
+export const listPeriod = ({ from, to, earlier }) => ({ from: addDays(from, -earlier), to });
+
+/** Whether there is anything to reset. Merging repeats and going further back hide nothing, so they do not count. */
 export function filtersActive(filters, today = tashkentToday()) {
-  const { merge: _merge, query, ...start } = defaultFilters(today);
+  const { merge: _merge, earlier: _earlier, query, ...start } = defaultFilters(today);
   return Boolean(filters.query.trim()) || Object.keys(start).some(key => filters[key] !== start[key]);
+}
+
+const SORTS = ["recent", "priority", "subscriptions"], CLASSES = ["ordinary", "preferred", "share", "bond"];
+/**
+ * The filters as the address keeps them, without the typed search: what a reader
+ * types stays in the browser. A disclosure's address names the list's whole period.
+ */
+export function corporateParams(filters, today = tashkentToday(), disclosure = false) {
+  const start = defaultFilters(today), { from, to } = disclosure ? listPeriod(filters) : filters;
+  return [["category", filters.category], ["important", filters.important && "1"], ["merge", !filters.merge && "0"], ["code", filters.code],
+    ["security", filters.security], ["sort", filters.sort !== start.sort && filters.sort],
+    ["start", (disclosure || from !== start.from) && from], ["end", (disclosure || to !== start.to) && to],
+    ["earlier", !disclosure && filters.earlier && String(filters.earlier)]].filter(([, value]) => value);
+}
+
+export function readCorporateFilters(search, query = "", today = tashkentToday()) {
+  const params = new URLSearchParams(search), start = defaultFilters(today);
+  const one = (name, allowed) => allowed(params.get(name) || "") ? params.get(name) : null;
+  const day = value => /^\d{4}-\d{2}-\d{2}$/.test(value) && !isNaN(Date.parse(value)), back = Number(params.get("earlier"));
+  return { ...start, query, category: one("category", v => /^[a-z_]+$/.test(v)) || "", important: params.get("important") === "1", merge: params.get("merge") !== "0",
+    code: one("code", v => /^\d+$/.test(v)) || "", security: one("security", v => CLASSES.includes(v)) || "", sort: one("sort", v => SORTS.includes(v)) || start.sort,
+    from: one("start", day) || start.from, to: one("end", day) || start.to, earlier: Number.isInteger(back) && back > 0 && back < 400 ? back : 0 };
 }
 
 /** Priority 0 is critical and stands above 1, so both are important. */
@@ -68,15 +93,36 @@ export function eventMoment(story) {
   return { kind: decided ? "decision" : "event", day };
 }
 
-/** Meetings still ahead, one per company and day. */
-export function upcomingMeetings(stories, today, limit = 14) {
+/** The day of a card: «19 авг.», and «5 янв. 2027» when the year is another one. */
+export function shortDay(day, locale, today) {
+  const other = day.slice(0, 4) !== today.slice(0, 4);
+  const text = formatDay(day, locale, { day: "numeric", month: "short", ...(other ? { year: "numeric" } : {}) });
+  return other ? text.replace(/\sг\.$/, "") : text;
+}
+
+/** An announced meeting's summary is its date again, and the card already shows that. */
+export const summaryOf = (story, lang, today) => story.stage === "announced" && story.event_date ? "" : readableDates(pickText(story.summary, lang), lang, today);
+
+const AMOUNT = /(\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?(?:[ \u00a0](?:сум|so[‘'’`]m|UZS))?)/;
+/** [text, isAmount] pieces: an amount must be shown whole or not at all. */
+export const splitAmounts = text => String(text || "").split(AMOUNT).map((piece, i) => [piece, i % 2 === 1]).filter(([piece]) => piece);
+
+/**
+ * Meetings still ahead, one per company and day. They come from the calendar:
+ * a meeting is announced weeks before, so recent filings miss the nearest ones.
+ * Filings add what only they know: that dividends are on the agenda.
+ */
+export function upcomingMeetings(events, stories, today, limit = 14) {
+  const payouts = new Set(stories.flatMap(documentsOf).filter(d => d.stage === "agenda" && d.announcement_id).map(d => String(d.announcement_id)));
   const found = new Map();
-  for (const story of stories) {
-    if (!isMeeting(story) || !story.event_date || story.event_date < today) continue;
-    const key = `${story.organization || story.story_id}\n${story.event_date}`;
-    if (!found.has(key)) found.set(key, story);
+  for (const event of events) {
+    if (event.type !== "meeting" || event.date < today) continue;
+    const key = `${event.organization || event.id}\n${event.date}`, dividends = payouts.has(String(event.announcement_id));
+    if (!found.has(key)) found.set(key, { ...event, dividends });
+    else if (dividends) found.get(key).dividends = true;
   }
-  return [...found.values()].sort((a, b) => a.event_date.localeCompare(b.event_date)).slice(0, limit);
+  const at = event => `${event.date} ${event.time || "99"}`;
+  return [...found.values()].sort((a, b) => at(a).localeCompare(at(b))).slice(0, limit);
 }
 
 export function topIssuers(stories, limit = 7) {
@@ -93,9 +139,13 @@ export function readableDates(text, lang, today = tashkentToday()) {
   });
 }
 
-/** The same period with two more weeks in front of it. */
-export const earlierStart = filters => addDays(filters.from, -FEED_DAYS);
-export const periodLength = filters => daysBetween(filters.from, filters.to) + 1;
+export const periodLength = filters => daysBetween(listPeriod(filters).from, filters.to) + 1;
+/** After a step further back that added nothing to the list: the day it looked from. */
+export function searchedInVain(shown, filters) {
+  if (!filters.earlier) return null;
+  const { from } = listPeriod(filters), before = addDays(from, FEED_DAYS);
+  return shown.some(story => String(story.published_at).slice(0, 10) < before) ? null : from;
+}
 
 const newestFirst = (a, b) => String(b.published_at).localeCompare(String(a.published_at));
 /** Newest first, or the chosen order with the newest first among equals. */

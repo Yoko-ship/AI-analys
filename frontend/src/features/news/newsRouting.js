@@ -1,3 +1,4 @@
+import { readCorporateFilters } from "./corporateFeed.js";
 import { DEFAULT_PERIOD, NEWS_PERIODS, REGION_CODES } from "./newsRegions.js";
 // News feeds and the events calendar share one navigation row.
 export const NEWS_TABS = [
@@ -19,6 +20,9 @@ export function newsTabFromLocation() {
   const wanted = LEGACY_TABS[raw] || raw;
   return NEWS_TABS.some(t => t.key === wanted) ? wanted : "general";
 }
+/** The typed search is not in the address: it waits in this browser's history entry. */
+export const corporateFiltersFromLocation = () => newsTabFromLocation() === "corporate"
+  ? readCorporateFilters(window.location.search, window.history.state?.corporateQuery) : readCorporateFilters("");
 // A region and a period narrow general news only.
 function generalParam(name) {
   if (typeof window === "undefined" || newsTabFromLocation() !== "general") return null;

@@ -43,6 +43,8 @@
 .filter-count { flex: none; margin: 0; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .filter-count b { color: var(--text); }
 .filter-count button { margin-left: 4px; padding: 6px; border: 0; background: none; color: var(--accent); font-weight: 600; }
+/* Its place is kept, so the search does not move under the first typed letter. */
+.filter-count .is-idle { visibility: hidden; }
 .filter-count button:hover { text-decoration: underline; }
 
 .filterbar-panel:not([hidden]) { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding: 12px; border-top: 1px solid var(--border); }
@@ -57,6 +59,7 @@
   .filter-search { order: -2; flex: 1 1 0; min-width: 0; }
   .filter-search input, .filterbar-panel :is(input, select) { font-size: 16px; }
   .filter-count { order: -1; }
+  .filter-count .is-idle { display: none; }
   .filter-choice { flex: 1 1 100%; }
   .filter-choice button { flex: 1; padding: 0 8px; }
   .filter-switch { flex: 1 1 auto; padding: 0; }

@@ -5,6 +5,8 @@ import { applyPageTitle } from "./pageTitle.js";
 import { markNavigation } from "../lib/historyReturn.js";
 import { moveTo, rememberedPlace, trackScrollPlaces } from "../lib/scrollPlace.js";
 
+const disclosureInAddress = () => new URLSearchParams(window.location.search).get("event") || "";
+
 // `language` is the reader's UI language: every URL this hook writes is that
 // language's form of the page (/uz/market for Uzbek), and a Back/Forward onto an
 // entry written before a language switch is rewritten to it. usePreferences owns
@@ -51,7 +53,10 @@ export function useNavigation({ language } = {}) {
   // the reader was. Every page follows this one rule, so none moves the scroll
   // itself when it opens.
   useEffect(() => trackScrollPlaces(), []);
-  const place = `${activeView === "heatmap" ? "market" : activeView}:${companyTicker || ""}:${newsId || ""}`;
+  // A corporate disclosure is a page of its own that the news keeps in the query string.
+  const disclosure = activeView === "news" ? disclosureInAddress() : "";
+  const [, lookAgain] = useState(0);
+  const place = `${activeView === "heatmap" ? "market" : activeView}:${companyTicker || ""}:${newsId || ""}:${disclosure}`;
   const shown = useRef(place);
   const byHistory = useRef(false);
   if (shown.current !== place) markNavigation(byHistory.current);
@@ -107,6 +112,7 @@ export function useNavigation({ language } = {}) {
       if (popNewsId) setNewsId(popNewsId);
       if (popSection) setAdminSection(popSection);
       setActiveView(view);
+      if (view === "news" && !shown.current.endsWith(`:${disclosureInAddress()}`)) lookAgain(n => n + 1);
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);

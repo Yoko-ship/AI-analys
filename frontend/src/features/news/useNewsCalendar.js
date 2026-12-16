@@ -5,7 +5,7 @@ import { EVENT_TYPES, NEWSCAL_TX, NEWS_CALENDAR_POLL_MS } from "./calendarCopy.j
 import { pageData } from "../../lib/pageData.js";
 import { addDays, addMonths, daysBetween, filterEvents, groupByDay, tashkentToday, viewWindow } from "./calendarEvents.js";
 
-const UPCOMING_DAYS = 60;
+export const UPCOMING_DAYS = 60;
 const VIEW_KEY = "uzstock:newscal:view";
 
 function readView() {
@@ -18,7 +18,7 @@ function readView() {
 }
 
 /** One fetch of /api/news/calendar/events, refetched whenever `tick` moves. */
-function useEvents(start, end, tick) {
+export function useCalendarEvents(start, end, tick) {
   const path = `/api/news/calendar/events?start=${start}&end=${end}`;
   const [state, setState] = React.useState(() => pageData.peek(path) || { loading: true, error: false, partial: false, items: [] });
   React.useEffect(() => {
@@ -101,8 +101,8 @@ export function useNewsCalendar({ language, date }) {
   }, []);
 
   const win = viewWindow(view, anchor, range);
-  const events = useEvents(win.start, win.end, tick);
-  const ahead = useEvents(today, addDays(today, UPCOMING_DAYS), tick);
+  const events = useCalendarEvents(win.start, win.end, tick);
+  const ahead = useCalendarEvents(today, addDays(today, UPCOMING_DAYS), tick);
 
   const move = React.useCallback((dir) => {
     setDay(null);

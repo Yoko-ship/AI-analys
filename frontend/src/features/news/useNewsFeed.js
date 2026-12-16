@@ -1,6 +1,7 @@
 import { dataFetch as fetch } from "../../session/dataFetch.js";
 import React from "react";
-import { newsDateFromLocation, newsDaysFromLocation, newsInstrumentFromLocation, newsRegionFromLocation, newsTabFromLocation } from "./newsRouting.js";
+import { corporateParams } from "./corporateFeed.js";
+import { corporateFiltersFromLocation, newsDateFromLocation, newsDaysFromLocation, newsInstrumentFromLocation, newsRegionFromLocation, newsTabFromLocation } from "./newsRouting.js";
 import { DEFAULT_PERIOD, newsQuery } from "./newsRegions.js";
 import { localizedPath, locationLanguage } from "../../lib/languagePath.js";
 import { pageData } from "../../lib/pageData.js";
@@ -47,6 +48,11 @@ export function useNewsFeed({}) {
   const [corporateEventId, setCorporateEventId] = React.useState(() => new URLSearchParams(location.search).get("event"));
   const [instrument, setInstrument] = React.useState(newsInstrumentFromLocation);
   const [calendarDate, setCalendarDate] = React.useState(newsDateFromLocation);
+  // Kept here, above the tabs, so that a look at the calendar does not undo the filters.
+  // The ref is for two choices made by one press: the second must see the first.
+  const [corporateFilters, setCorporateFilters] = React.useState(corporateFiltersFromLocation);
+  const filtersNow = React.useRef(corporateFilters);
+  const keepFilters = React.useCallback(next => { filtersNow.current = next; setCorporateFilters(next); }, []);
   React.useEffect(() => {
     const onPop = () => {
       setTab(newsTabFromLocation());
@@ -56,17 +62,18 @@ export function useNewsFeed({}) {
         setRegion(newsRegionFromLocation());
         setDays(newsDaysFromLocation());
       }
+      if (newsTabFromLocation() === "corporate") keepFilters(corporateFiltersFromLocation());
       setCalendarDate(newsDateFromLocation());
       setCorporateEventId(new URLSearchParams(location.search).get("event"));
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, []);
+  }, [keepFilters]);
   // The address is written whole, then read back by `onPop` above.
   const show = React.useCallback((change, write = "replaceState") => {
-    const query = newsQuery({ tab, instrument, region, days, ...change });
+    const filters = filtersNow.current, query = newsQuery({ tab, instrument, region, days, corporate: corporateParams(filters), ...change });
     try {
-      window.history[write]({}, "", localizedPath(`/news${query}`, locationLanguage()));
+      window.history[write]({ corporateQuery: filters.query }, "", localizedPath(`/news${query}`, locationLanguage()));
       window.dispatchEvent(new PopStateEvent("popstate"));
     } catch {/* history is unavailable in some embedded views */}
   }, [tab, instrument, region, days]);
@@ -74,6 +81,14 @@ export function useNewsFeed({}) {
   // A new step in the history, so that Back returns to the disclosure list.
   const openCalendarDay = React.useCallback(date => show({ tab: "calendar", date }, "pushState"), [show]);
   const selectInstrument = React.useCallback(key => show({ tab: "corporate", instrument: key }), [show]);
+  const changeCorporateFilters = React.useCallback(change => {
+    const next = change(filtersNow.current);
+    keepFilters(next);
+    try {
+      window.history.replaceState({ ...window.history.state, corporateQuery: next.query }, "",
+        localizedPath(`/news${newsQuery({ tab: "corporate", instrument: newsInstrumentFromLocation(), corporate: corporateParams(next) })}`, locationLanguage()));
+    } catch {/* history is unavailable in some embedded views */}
+  }, [keepFilters]);
   const selectRegion = React.useCallback(code => show({ region: code }), [show]);
   const selectDays = React.useCallback(value => show({ days: value }), [show]);
   React.useEffect(() => {
@@ -113,6 +128,7 @@ export function useNewsFeed({}) {
     region, days, places, selectRegion, selectDays,
     corporateEventId,
     calendarDate, openCalendarDay,
+    corporateFilters, changeCorporateFilters,
     selectTab,
     selectInstrument,
     setReloadKey

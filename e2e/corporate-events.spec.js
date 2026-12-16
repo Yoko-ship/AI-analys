@@ -87,7 +87,7 @@ test('corporate feed keeps search and filters with source evidence in the detail
   await expect(feed.locator('.ce-story')).toHaveCount(2);
   await feed.getByLabel('Компания, тикер или ISIN').fill('UZGF');
   await expect(feed.locator('.ce-story')).toHaveCount(1);
-  await feed.getByRole('link', {name:a.title.ru,exact:true}).click();
+  await feed.getByRole('link', {name:a.title.ru}).click();
   const detail = page.getByTestId('corporate-event-detail');
   await expect(detail).toContainText('Предложение');
   await expect(detail).toContainText('8,01');
@@ -101,7 +101,7 @@ test('corporate feed keeps search and filters with source evidence in the detail
   await expect(feed.locator('.ce-story')).toHaveCount(0);
   await expect(feed).toContainText('По выбранным фильтрам событий нет.');
   await expect(feed.locator('.filter-count')).toContainText('0 из 2');
-  await feed.getByRole('button', { name: 'Сбросить фильтры' }).click();
+  await feed.locator('.ce-empty').getByRole('button', { name: 'Сбросить фильтры' }).click();
   await expect(feed.locator('.ce-story')).toHaveCount(2);
   await expect(feed.getByLabel('Компания, тикер или ISIN')).toHaveValue('');
 });
@@ -116,15 +116,22 @@ function week() {
     title: { ru: 'Объявлено собрание акционеров' }, summary: { ru: `Собрание назначено на ${daysFrom(days)}. Решения собрания раскрываются отдельно.` }, ...over });
   const items = [1, 2, 3].map(id => make(id)).concat(
     meeting(4, 'Hududiy elektr tarmoqlari', 9), meeting(5, 'ASIA INSURANCE', 14), meeting(6, 'ASIA INSURANCE', 14, { published_at: `${daysFrom(-3)}T09:00:00` }),
-    meeting(7, "O'zbekko'mir", 11, { category: 'dividends', stage: 'agenda', priority: 1, title: { ru: 'Вопрос дивидендов в повестке собрания' } }),
+    meeting(7, "O'zbekko'mir", 11, { category: 'dividends', stage: 'agenda', announcement_id: '7', priority: 1, title: { ru: 'Вопрос дивидендов в повестке собрания' } }),
     make(8, { organization: 'IQ MARKAZI', tickers: ['IQMK5B8'], security_types: ['bond'], category: 'dividends', stage: 'accrued', title: { ru: 'Начислен доход по ценным бумагам' }, decision_date: daysFrom(-40), event_date: daysFrom(-40), published_at: `${daysFrom(-3)}T11:00:00` }),
     make(9, { published_at: `${daysFrom(-3)}T12:00:00` }));
   return { ...payload, categories: { governance: { ru: 'Собрания и управление' }, transactions: { ru: 'Сделки и финансы' }, dividends: { ru: 'Дивиденды и доходы' } }, items };
+}
+// The calendar knows every meeting; the filings above announce only some of them.
+function meetings() {
+  const at = (id, organization, days, over = {}) => ({ id: `meeting:${id}`, announcement_id: String(id), type: 'meeting', date: daysFrom(days), time: null, organization, ticker: null, details: {}, ...over });
+  return [at(50, 'Agrobank', 0, { time: '10:00' }), at(51, 'Ipoteka-bank', 7), at(4, 'Hududiy elektr tarmoqlari', 9), at(7, "O'zbekko'mir", 11), at(5, 'ASIA INSURANCE', 14), at(6, 'ASIA INSURANCE', 14),
+    { id: 'fact:1', type: 'fact', date: daysFrom(1), organization: 'Hamkorbank', details: {} }];
 }
 async function setupWeek(page, width = 1440) {
   await page.setViewportSize({ width, height: 900 });
   await setup(page);
   const asked = [];
+  await page.route('**/api/news/calendar/events?**', route => route.fulfill({ json: { ok: true, sources: {}, items: meetings() } }));
   await page.route('**/api/news/corporate-events?**', route => { asked.push(new URL(route.request().url()).searchParams); return route.fulfill({ json: week() }); });
   await page.goto('/news?tab=corporate');
   const feed = page.getByTestId('corporate-events');
@@ -176,6 +183,7 @@ test('a card says its stage, importance and event date in words', async ({ page 
   await expect(meeting.locator('.ce-when')).toContainText('собрание');
   await expect(meeting.locator('.ce-when')).toContainText('через 9 дней');
   await expect(meeting.locator('.ce-when')).toHaveClass(/is-ahead/);
+  await expect(meeting.locator('.ce-summary')).toHaveCount(0);
   // No date is left the way a computer writes it.
   await expect(feed.locator('.ce-summary').filter({ hasText: /\d{4}-\d{2}-\d{2}/ })).toHaveCount(0);
   // An accrual knows the day it was decided, not the day it is paid.
@@ -188,11 +196,14 @@ test('a coming meeting opens its day in the calendar, and Back returns to the fi
   const { feed } = await setupWeek(page);
   const soon = feed.getByRole('region', { name: 'Скоро' }).locator('.ce-soon-card');
   // One card per company and day, soonest first.
-  await expect(soon).toHaveCount(3);
-  await expect(soon.first()).toContainText('Hududiy elektr tarmoqlari');
-  await expect(soon.nth(1)).toContainText('Дивиденды в повестке');
+  // Two of them were announced long before the filings on the list.
+  await expect(soon).toHaveCount(5);
+  await expect(soon.first()).toContainText('Agrobank');
+  await expect(soon.first()).toContainText('сегодня, 10:00');
+  await expect(soon.nth(1)).toContainText('Ipoteka-bank');
+  await expect(soon.nth(3)).toContainText('Дивиденды в повестке');
   await feed.getByLabel('Компания, тикер или ISIN').fill('ASIA');
-  await soon.first().click();
+  await soon.nth(2).click();
   await expect(page).toHaveURL(new RegExp(`tab=calendar&date=${daysFrom(9)}$`));
   await page.goBack();
   await expect(feed.getByLabel('Компания, тикер или ISIN')).toHaveValue('ASIA');
@@ -205,10 +216,65 @@ test('earlier disclosures and a reset of the dates are one press away', async ({
   await expect.poll(() => asked.at(-1).get('start')).toBe(daysFrom(-27));
   await expect(feed.locator('.ce-story')).toHaveCount(7);
   await expect(feed.getByLabel('Опубликовано с')).toBeHidden();
-  await feed.getByRole('button', { name: /Ещё фильтры/ }).click();
+  // Going further back is not a filter: nothing to reset, and the reader is told when nothing was there.
+  await expect(feed.locator('.filter-count').getByRole('button')).toHaveCount(0);
+  await expect(feed.locator('.ce-vain')).toContainText('более ранних раскрытий не нашлось');
+  await feed.getByRole('button', { name: /^Ещё фильтры$/ }).click();
   await expect(feed.getByLabel('Опубликовано с')).toHaveValue(daysFrom(-27));
+  await feed.getByLabel('Опубликовано с').fill(daysFrom(-5));
+  await expect.poll(() => asked.at(-1).get('start')).toBe(daysFrom(-5));
   await feed.locator('.filter-count').getByRole('button', { name: 'Сбросить' }).click();
   await expect(feed.getByLabel('Опубликовано с')).toHaveValue(daysFrom(-13));
+});
+
+test('when earlier disclosures cannot be loaded, the list stays and can ask again', async ({ page }) => {
+  const { feed } = await setupWeek(page);
+  let broken = true;
+  await page.route('**/api/news/corporate-events?**', route => broken ? route.fulfill({ status: 500, json: { ok: false } }) : route.fulfill({ json: week() }));
+  await feed.getByRole('button', { name: 'Показать более ранние' }).click();
+  const note = feed.getByRole('alert');
+  await expect(note).toContainText('Не удалось загрузить более ранние раскрытия.');
+  await expect(feed.locator('.ce-story')).toHaveCount(7);
+  await expect(feed.locator('.filter-count')).toContainText('9 из 9');
+  broken = false;
+  await note.getByRole('button', { name: 'Повторить' }).click();
+  await expect(note).toHaveCount(0);
+  await expect(feed.locator('.ce-vain')).toBeVisible();
+});
+
+for (const by of ['Back', 'the link']) test(`leaving a disclosure by ${by} returns to the card it was opened from`, async ({ page }) => {
+  const { feed } = await setupWeek(page);
+  const many = Array.from({ length: 60 }, (_, i) => ({ ...week().items[0], story_id: `m${i}`, id: `m${i}`, organization: `Эмитент ${i}`, documents: [] }));
+  await page.route('**/api/news/corporate-events?**', route => route.fulfill({ json: { ...week(), items: many } }));
+  await page.reload();
+  const card = feed.locator('.ce-story').filter({ has: page.getByText('Эмитент 45', { exact: true }) });
+  for (let i = 0; i < 30 && !await card.count(); i++) { await page.mouse.wheel(0, 1500); await page.waitForTimeout(60); }
+  await card.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(200);
+  const before = await page.evaluate(() => scrollY);
+  expect(before).toBeGreaterThan(2000);
+  await card.getByRole('link').click();
+  const detail = page.getByTestId('corporate-event-detail');
+  await expect(detail).toBeVisible();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+  if (by === 'Back') await page.goBack(); else await detail.locator('.led-back').click();
+  await expect(card).toBeInViewport();
+  expect(Math.abs(await page.evaluate(() => scrollY) - before)).toBeLessThan(3);
+});
+
+test('filters survive a refresh, and the typed search never enters the address', async ({ page }) => {
+  const { feed } = await setupWeek(page);
+  await feed.getByRole('group', { name: 'Категории' }).getByRole('button', { name: /Собрания/ }).click();
+  await feed.getByRole('switch', { name: 'Собирать похожие' }).uncheck({ force: true });
+  await feed.getByLabel('Компания, тикер или ISIN').fill('ASIA');
+  await expect(feed.locator('.filter-count')).toContainText('2 из 9');
+  await expect(page).toHaveURL(/tab=corporate&category=governance&merge=0$/);
+  await page.reload();
+  await expect(feed.locator('.filter-count')).toContainText('2 из 9');
+  await expect(feed.getByLabel('Компания, тикер или ISIN')).toHaveValue('ASIA');
+  await expect(feed.getByRole('switch', { name: 'Собирать похожие' })).not.toBeChecked();
+  await feed.locator('.filter-count').getByRole('button', { name: 'Сбросить' }).click();
+  await expect(page).toHaveURL(/tab=corporate&merge=0$/);
 });
 
 test('the figures beside the list follow the filters, and a company there becomes the search', async ({ page }) => {
@@ -218,6 +284,33 @@ test('the figures beside the list follow the filters, and a company there become
   await side.getByRole('button', { name: /O'zbekneftgaz/ }).click();
   await expect(feed.getByLabel('Компания, тикер или ISIN')).toHaveValue("O'zbekneftgaz");
   await expect(side.getByRole('listitem')).toHaveCount(1);
+});
+
+test('on a phone a company chosen under the list brings its search into view', async ({ page }) => {
+  const { feed } = await setupWeek(page, 390);
+  await feed.getByRole('complementary').getByRole('button', { name: /O'zbekneftgaz/ }).click();
+  await expect(feed.getByLabel('Компания, тикер или ISIN')).toBeInViewport();
+  await expect(feed.locator('.filter-count')).toContainText('4 из 9');
+});
+
+test('the search stays in place while typing, and links name their company', async ({ page }) => {
+  const { feed } = await setupWeek(page);
+  const search = feed.getByLabel('Компания, тикер или ISIN'), x = (await search.boundingBox()).x;
+  await search.fill('A');
+  await expect(feed.locator('.filter-count').getByRole('button')).toBeVisible();
+  // The figures beside it change, so a digit's width may go either way.
+  expect(Math.abs((await search.boundingBox()).x - x)).toBeLessThan(12);
+  await search.fill('');
+  await expect(feed.getByRole('link', { name: 'Hududiy elektr tarmoqlari Объявлено собрание акционеров', exact: true })).toHaveCount(1);
+});
+
+test('a sum on a card is shown whole or not at all', async ({ page }) => {
+  const { feed } = await setupWeek(page, 390);
+  const items = week().items.map((s, i) => ({ ...s, summary: { ru: `Вид сделки: Двухсторонняя. Предмет: Дизельное топливо${' для нужд предприятия'.repeat(i)}. Сумма сделки: 465 020 650 000 сум. Решение принято.` } }));
+  await page.route('**/api/news/corporate-events?**', route => route.fulfill({ json: { ...week(), items } }));
+  await page.reload();
+  await expect(feed.locator('.ce-amount').first()).toHaveText('465 020 650 000 сум');
+  for (const amount of await feed.locator('.ce-amount').all()) expect((await amount.evaluateAll(els => els.map(el => el.getClientRects().length)))[0]).toBe(1);
 });
 
 test('the filter bar stays under the header on a computer and scrolls away on a phone', async ({ page }) => {
@@ -271,7 +364,7 @@ test('payment totals and approved resolutions are explained separately from per-
  const paid={...a,stage:'paid',amounts:[],payment:{calculated:6060825,paid:6060825,debt:0,paid_percent:100,unit:'thousand_uzs'},summary:{ru:'Общие суммы в тысячах сум'},evidence:['Dividendlar to‘liq to‘langan'],record_date:null};
  await page.route('**/api/news/corporate-events?**',r=>r.fulfill({json:{...payload,items:[{...paid,story_id:paid.id,documents:[paid],document_count:1}]}}));
  await page.reload();await expect(page.locator('.ce-story')).toHaveCount(1);
- await page.locator('.ce-story').getByRole('link',{name:paid.title.ru,exact:true}).click();
+ await page.locator('.ce-story').getByRole('link',{name:paid.title.ru}).click();
  const detail = page.getByTestId('corporate-event-detail');
  await expect(detail).toContainText('Выплачено');
  await expect(detail).toContainText('тыс. сум');
@@ -290,7 +383,7 @@ test('meeting documents distinguish publication from the date supported by sourc
   await page.reload();
   const card = page.locator('.ce-story');
   await expect(card.locator('time').first()).toHaveAttribute('datetime','2026-10-02T17:33:06');
-  await card.getByRole('link',{name:meeting.title.ru,exact:true}).click();
+  await card.getByRole('link',{name:meeting.title.ru}).click();
   const detail = page.getByTestId('corporate-event-detail');
   await expect(detail).toContainText('11:00');
   await expect(detail).toContainText('Дата собрания взята из текста объявления');
@@ -308,7 +401,7 @@ for (const prefix of ['', '/uz']) test(`corporate headlines open reloadable deta
   await page.goto(`${prefix}/news?tab=corporate&instrument=stock&start=2026-07-01&end=2026-07-31`);
   await expect(page.locator('.newsdesk-subtabs')).toBeVisible();
   const card = page.locator('.ce-story').filter({ hasText: 'O‘zbekgeofizika' });
-  const headline = card.getByRole('link', { name: prefix ? 'Kuzatuv kengashi dividendlarni tavsiya qildi' : a.title.ru, exact: true });
+  const headline = card.getByRole('link', { name: prefix ? 'Kuzatuv kengashi dividendlarni tavsiya qildi' : a.title.ru });
   await expect(headline).toHaveAttribute('href', /event=577/);
   const detailURL = await headline.getAttribute('href');
   await headline.click();
@@ -338,7 +431,7 @@ for (const prefix of ['', '/uz']) test(`corporate headlines open reloadable deta
   await detail.locator('.led-back').click();
   await expect(page.locator('.ce-story')).toHaveCount(2);
   await expect(page.locator('.newsdesk-subtabs')).toBeVisible();
-  await expect(page).toHaveURL(/tab=corporate&instrument=stock$/);
+  await expect(page).toHaveURL(/tab=corporate&instrument=stock&start=2026-07-01&end=2026-07-31$/);
 });
 
 test('a missing corporate detail has a clear state and a working return link', async ({ page }) => {
@@ -354,7 +447,7 @@ test('a missing corporate detail has a clear state and a working return link', a
 
 test('corporate instrument filter works after returning from detail', async ({ page }) => {
   await setup(page);
-  await page.locator('.ce-story').filter({hasText:'O‘zbekgeofizika'}).getByRole('link',{name:a.title.ru,exact:true}).click();
+  await page.locator('.ce-story').filter({hasText:'O‘zbekgeofizika'}).getByRole('link',{name:a.title.ru}).click();
   await expect(page.getByTestId('corporate-event-detail')).toBeVisible();
   await page.getByTestId('corporate-event-detail').locator('.led-back').click();
   await page.locator('.newsdesk-subtabs').getByRole('button',{name:'Акции',exact:true}).click();
@@ -434,7 +527,7 @@ for (const width of [390,1440]) test(`corporate news uses clean text rows and ke
     await page.screenshot({path:info.outputPath(`editorial-detail-${theme}.png`),fullPage:true,animations:'disabled'});
   }
   await detail.locator('.led-back').click();
-  await logoCard.getByRole('link',{name:a.title.ru,exact:true}).click();
+  await logoCard.getByRole('link',{name:a.title.ru}).click();
   await expect(detail.locator('.ce-article-issuer img')).toHaveAttribute('src','/logos/UZGFP.svg');
   await expect(detail.locator('.ce-article-photo')).toHaveCount(0);
   await expect(detail).toContainText('Предложение не означает утверждённую выплату');
@@ -444,9 +537,9 @@ test('failed corporate images fall back to issuer identity without hiding the st
   await setupEditorial(page,{brokenPhoto:true,brokenLogo:true});
   const logoCard=page.locator('.ce-story').filter({hasText:'O‘zbekgeofizika'});
   const photoCard=page.locator('.ce-story').filter({hasText:'Hamkorbank'});
-  await expect(logoCard.getByRole('link',{name:a.title.ru,exact:true})).toBeVisible();
-  await expect(photoCard.getByRole('link',{name:b.title.ru,exact:true})).toBeVisible();
-  await logoCard.getByRole('link',{name:a.title.ru,exact:true}).click();
+  await expect(logoCard.getByRole('link',{name:a.title.ru})).toBeVisible();
+  await expect(photoCard.getByRole('link',{name:b.title.ru})).toBeVisible();
+  await logoCard.getByRole('link',{name:a.title.ru}).click();
   const detail=page.getByTestId('corporate-event-detail');
   await expect(detail.locator('.ce-article-issuer .chip-logo-fallback')).toBeVisible();
   await expect(detail).toContainText('8,01');

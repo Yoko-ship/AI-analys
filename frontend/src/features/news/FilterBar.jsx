@@ -38,5 +38,5 @@ export function FilterSearch({ label, value, onChange, ...input }) {
 export function FilterCount({ shown, total, language, active, reset, onReset }) {
   const of = language === "en" ? ["", " of "] : language === "uz" ? null : ["", " из "];
   return <p className="filter-count"><span role="status">{of ? <><b>{shown}</b>{of[1]}{total}</> : <>{total} tadan <b>{shown}</b></>}</span>
-      {active && <button type="button" onClick={onReset}>{reset}</button>}</p>;
+      <button type="button" className={active ? undefined : "is-idle"} onClick={onReset}>{reset}</button></p>;
 }

@@ -6,8 +6,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { interceptNav } from './editorial.jsx';
 import { localizedPath } from '../../lib/languagePath.js';
 import { safeHref } from '../../lib/safeHref.js';
-import { formatDay } from './calendarEvents.js';
-import { defaultFilters, earlierStart, pickText as pick } from './corporateFeed.js';
+import { addDays, formatDay, tashkentToday } from './calendarEvents.js';
+import { FEED_DAYS, corporateParams, defaultFilters, listPeriod, pickText as pick } from './corporateFeed.js';
+import { newsQuery } from './newsRegions.js';
+import { UPCOMING_DAYS, useCalendarEvents } from './useNewsCalendar.js';
 import { CorporateFeed } from './CorporateFeed.jsx';
 import './corporate-events.css';
 import './corporate-feed.css';
@@ -15,9 +17,9 @@ import { pageData } from '../../lib/pageData.js';
 
 const NO_TICKERS = new Set();
 const COPY = {
-  ru: { title:'Корпоративные события', search:'Компания, тикер или ISIN', sort:'Порядок событий', recent:'По времени', priority:'По важности', subscriptions:'Сначала мои компании', from:'Опубликовано с', to:'По', filters:'Расширенные фильтры', code:'Тип по OpenInfo', any:'Все', security:'Вид бумаги', ordinary:'Простые акции', preferred:'Привилегированные акции', share:'Акции (класс не указан)', bond:'Облигации', published:'Опубликовано', decision:'Решение принято', event:'Дата события', payment_start:'Начало окна выплат', payment_end:'Конец окна выплат', source:'Первоисточник OpenInfo', documents:'Документы и история', docCount:'док.', close:'Закрыть', review:'Проверяется', confirmed:'Подтверждено источником', provisional:'Предварительный приоритет по типу раскрытия', note:'Краткое изложение UZStock. Официальный текст — в первоисточнике. Приоритет показывает внимание к раскрытию, а не направление цены.', proposal:'Предложение не означает утверждённую выплату.', agenda:'Вопрос в повестке не означает принятого решения.', loading:'Загрузка событий…', empty:'По выбранным фильтрам событий нет.', error:'Не удалось загрузить события.', retry:'Повторить', partial:'Часть источников временно недоступна.', reset:'Сбросить фильтры', refresh:'Проверить документ', checking:'Проверяем…', refreshError:'Документ временно недоступен. Первоначальная запись сохранена.', original:'Оригинальное название', changes:'История изменений', observed:'Обнаружено', record:'Дата права на дивиденды',unit:'сум на бумагу', stages:{approved:'Утверждено',paying:'Выплачивается',paid:'Выплачено',proposed:'Предложение',agenda:'Повестка',announced:'Объявлено',decision_disclosed:'Решение раскрыто',scheduled:'Сроки определены',accrued:'Начислено',payment_disclosed:'Данные о выплатах',disclosed:'Раскрыто'}, priorities:['Критично','Важно','Наблюдать','Справочно'] },
+  ru: { title:'Корпоративные события', search:'Компания, тикер или ISIN', sort:'Порядок событий', recent:'По времени', priority:'По важности', subscriptions:'Сначала мои компании', from:'Опубликовано с', to:'По', filters:'Расширенные фильтры', code:'Тип по OpenInfo', any:'Все', security:'Вид бумаги', ordinary:'Простые акции', preferred:'Привилегированные акции', share:'Акции (класс не указан)', bond:'Облигации', published:'Опубликовано', decision:'Решение принято', event:'Дата события', payment_start:'Начало окна выплат', payment_end:'Конец окна выплат', source:'Первоисточник OpenInfo', documents:'Документы и история', docCount:'док.', close:'Закрыть', review:'Проверяется', confirmed:'Подтверждено источником', provisional:'Предварительный приоритет по типу раскрытия', note:'Краткое изложение UZStock. Официальный текст — в первоисточнике. Приоритет показывает внимание к раскрытию, а не направление цены.', proposal:'Предложение не означает утверждённую выплату.', agenda:'Вопрос в повестке не означает принятого решения.', loading:'Загрузка событий…', empty:'По выбранным фильтрам событий нет.', error:'Не удалось загрузить события.', retry:'Повторить', partial:'Часть источников временно недоступна.', reset:'Сбросить фильтры', refresh:'Проверить документ', checking:'Проверяем…', refreshError:'Документ временно недоступен. Первоначальная запись сохранена.', original:'Оригинальное название', changes:'История изменений', observed:'Обнаружено', record:'Дата права на дивиденды',unit:'сум на бумагу', stages:{approved:'Утверждено',paying:'Выплачивается',paid:'Выплачено',proposed:'Предложение',agenda:'В повестке',announced:'Объявлено',decision_disclosed:'Решения раскрыты',scheduled:'Сроки определены',accrued:'Начислено',payment_disclosed:'Данные о выплатах',disclosed:'Раскрыто'}, priorities:['Критично','Важно','Наблюдать','Справочно'] },
   en: { title:'Corporate events', search:'Company, ticker or ISIN', sort:'Event order', recent:'Latest first', priority:'By importance', subscriptions:'My companies first', from:'Published from', to:'To', filters:'Advanced filters', code:'OpenInfo type', any:'All', security:'Security class', ordinary:'Ordinary shares', preferred:'Preferred shares', share:'Shares (class unspecified)', bond:'Bonds', published:'Published', decision:'Decision made', event:'Event date', payment_start:'Payment window opens', payment_end:'Payment window ends', source:'Original on OpenInfo', documents:'Documents & history', docCount:'docs', close:'Close', review:'Under review', confirmed:'Source confirmed', provisional:'Provisional priority based on disclosure type', note:'UZStock summary. The source carries the official text. Priority indicates attention to a disclosure, not price direction.', proposal:'A proposal is not an approved payment.', agenda:'An agenda item is not a decision.', loading:'Loading events…', empty:'No events match these filters.', error:'Could not load events.', retry:'Retry', partial:'Some sources are temporarily unavailable.', reset:'Reset filters', refresh:'Check document', checking:'Checking…', refreshError:'Document temporarily unavailable. The original record is preserved.', original:'Original title', changes:'Revision history', observed:'Observed', record:'Dividend entitlement date',unit:'UZS per security', stages:{approved:'Approved',paying:'Partially paid',paid:'Paid',proposed:'Proposed',agenda:'Agenda',announced:'Announced',decision_disclosed:'Decision disclosed',scheduled:'Scheduled',accrued:'Accrued',payment_disclosed:'Payment data',disclosed:'Disclosed'}, priorities:['Critical','Important','Watch','Reference'] },
-  uz: { title:'Korporativ voqealar', search:'Kompaniya, tiker yoki ISIN', sort:'Voqealar tartibi', recent:'Vaqt bo‘yicha', priority:'Muhimlik bo‘yicha', subscriptions:'Avval mening kompaniyalarim', from:'E’lon qilingan sana: dan', to:'Gacha', filters:'Qo‘shimcha filtrlar', code:'OpenInfo turi', any:'Barchasi', security:'Qimmatli qog‘oz turi', ordinary:'Oddiy aksiyalar', preferred:'Imtiyozli aksiyalar', share:'Aksiyalar (turi ko‘rsatilmagan)', bond:'Obligatsiyalar', published:'E’lon qilindi', decision:'Qaror qabul qilindi', event:'Voqea sanasi', payment_start:'To‘lov davri boshlanishi', payment_end:'To‘lov davri tugashi', source:'OpenInfo birlamchi manbasi', documents:'Hujjatlar va tarix', docCount:'hujjat', close:'Yopish', review:'Tekshirilmoqda', confirmed:'Manba tasdiqlagan', provisional:'Ma’lumot turi bo‘yicha dastlabki ustuvorlik', note:'UZStock qisqa bayoni. Rasmiy matn birlamchi manbada. Ustuvorlik narx yo‘nalishini emas, voqeaga e’tiborni bildiradi.', proposal:'Taklif tasdiqlangan to‘lov degani emas.', agenda:'Kun tartibidagi masala qabul qilingan qaror emas.', loading:'Voqealar yuklanmoqda…', empty:'Ushbu filtrlarga mos voqealar yo‘q.', error:'Voqealarni yuklab bo‘lmadi.', retry:'Qayta urinish', partial:'Ayrim manbalar vaqtincha mavjud emas.', reset:'Filtrlarni tozalash', refresh:'Hujjatni tekshirish', checking:'Tekshirilmoqda…', refreshError:'Hujjat vaqtincha mavjud emas. Asl yozuv saqlangan.', original:'Asl sarlavha', changes:'O‘zgarishlar tarixi', observed:'Aniqlandi', record:'Dividend huquqi sanasi',unit:'so‘m / qimmatli qog‘oz', stages:{approved:'Tasdiqlandi',paying:'Qisman to‘landi',paid:'To‘landi',proposed:'Taklif',agenda:'Kun tartibi',announced:'E’lon qilindi',decision_disclosed:'Qaror e’lon qilindi',scheduled:'Muddatlar belgilandi',accrued:'Hisoblandi',payment_disclosed:'To‘lov ma’lumotlari',disclosed:'E’lon qilindi'}, priorities:['Jiddiy','Muhim','Kuzatish','Ma’lumot'] },
+  uz: { title:'Korporativ voqealar', search:'Kompaniya, tiker yoki ISIN', sort:'Voqealar tartibi', recent:'Vaqt bo‘yicha', priority:'Muhimlik bo‘yicha', subscriptions:'Avval mening kompaniyalarim', from:'E’lon qilingan sana: dan', to:'Gacha', filters:'Qo‘shimcha filtrlar', code:'OpenInfo turi', any:'Barchasi', security:'Qimmatli qog‘oz turi', ordinary:'Oddiy aksiyalar', preferred:'Imtiyozli aksiyalar', share:'Aksiyalar (turi ko‘rsatilmagan)', bond:'Obligatsiyalar', published:'E’lon qilindi', decision:'Qaror qabul qilindi', event:'Voqea sanasi', payment_start:'To‘lov davri boshlanishi', payment_end:'To‘lov davri tugashi', source:'OpenInfo birlamchi manbasi', documents:'Hujjatlar va tarix', docCount:'hujjat', close:'Yopish', review:'Tekshirilmoqda', confirmed:'Manba tasdiqlagan', provisional:'Ma’lumot turi bo‘yicha dastlabki ustuvorlik', note:'UZStock qisqa bayoni. Rasmiy matn birlamchi manbada. Ustuvorlik narx yo‘nalishini emas, voqeaga e’tiborni bildiradi.', proposal:'Taklif tasdiqlangan to‘lov degani emas.', agenda:'Kun tartibidagi masala qabul qilingan qaror emas.', loading:'Voqealar yuklanmoqda…', empty:'Ushbu filtrlarga mos voqealar yo‘q.', error:'Voqealarni yuklab bo‘lmadi.', retry:'Qayta urinish', partial:'Ayrim manbalar vaqtincha mavjud emas.', reset:'Filtrlarni tozalash', refresh:'Hujjatni tekshirish', checking:'Tekshirilmoqda…', refreshError:'Hujjat vaqtincha mavjud emas. Asl yozuv saqlangan.', original:'Asl sarlavha', changes:'O‘zgarishlar tarixi', observed:'Aniqlandi', record:'Dividend huquqi sanasi',unit:'so‘m / qimmatli qog‘oz', stages:{approved:'Tasdiqlandi',paying:'Qisman to‘landi',paid:'To‘landi',proposed:'Taklif',agenda:'Kun tartibi',announced:'E’lon qilindi',decision_disclosed:'Qaror e’lon qilindi',scheduled:'Muddatlar belgilandi',accrued:'Hisoblandi',payment_disclosed:'To‘lov ma’lumotlari',disclosed:'Oshkor qilindi'}, priorities:['Jiddiy','Muhim','Kuzatish','Ma’lumot'] },
 };
 const DETAIL_COPY = {
   ru: { back: 'К корпоративным новостям', missing: 'Событие не найдено.' },
@@ -76,42 +78,32 @@ function StoryDocuments({ story, tx, lang, locale, onUpdated, article = false })
   </>;
 }
 
-/** The address may name the period a shared disclosure was opened from. */
-export function corporateFiltersFromLocation() {
-  const query=new URLSearchParams(location.search), start=defaultFilters();
-  return {...start, from:query.get('start')||start.from, to:query.get('end')||start.to};
-}
-
 export function CorporateEvents({ language, favoriteTickers = NO_TICKERS, instrument = 'all', onInstrument, filters, onFilters, onOpenDay, onOpenCompany, apiFetch, signedIn, securitiesMap={} }) {
-  const lang=COPY[language]?language:'ru', tx=COPY[lang], locale=lang==='en'?'en-US':lang==='uz'?'uz-UZ':'ru-RU';
+  const lang=COPY[language]?language:'ru', tx=COPY[lang], locale=lang==='en'?'en-GB':lang==='uz'?'uz-UZ':'ru-RU';
   const [reload,setReload]=useState(0);
-  const {from,to}=filters;
+  const {from,to}=listPeriod(filters), today=tashkentToday();
+  const ahead=useCalendarEvents(today,addDays(today,UPCOMING_DAYS),reload);
   const eventsPath=`/api/news/corporate-events?start=${encodeURIComponent(from)}&end=${encodeURIComponent(to)}`;
   // What is on screen remembers its period: a longer one keeps it there while the rest loads.
   const [data,setData]=useState(()=>({from,to,items:[],...pageData.peek(eventsPath)})), [loading,setLoading]=useState(()=>!pageData.peek(eventsPath)), [error,setError]=useState(false);
   const [eventId,setEventId]=useState(()=>new URLSearchParams(location.search).get('event'));
   useEffect(()=>{
-    const onPop=()=>{
-      const query=new URLSearchParams(location.search), start=query.get('start'), end=query.get('end');
-      setEventId(query.get('event'));
-      if(start||end) onFilters(was=>({...was,from:start||was.from,to:end||was.to}));
-    };
+    const onPop=()=>setEventId(new URLSearchParams(location.search).get('event'));
     window.addEventListener('popstate',onPop);
     return ()=>window.removeEventListener('popstate',onPop);
-  },[onFilters]);
+  },[]);
   const eventPath = id => {
-    const query=new URLSearchParams(location.search);
-    query.delete('mode');
-    if(id) { query.set('event',id); query.set('start',from); query.set('end',to); }
-    else { query.delete('event'); query.delete('start'); query.delete('end'); }
-    return localizedPath(`/news?${query}`,lang);
+    // The list reached from a shared disclosure is today's, not the one the link was made in.
+    const recent={...filters,from:defaultFilters(today).from,to:today,earlier:0};
+    return localizedPath(`/news${newsQuery({tab:'corporate',instrument,event:id,corporate:corporateParams(id?filters:recent,today,Boolean(id))})}`,lang);
   };
+  // Where the page stands afterwards is the navigation's rule, the same for every page.
   const navigateEvent = id => {
-    window.history.pushState({},'',eventPath(id));
-    setEventId(id);
+    window.history.pushState({fromList:Boolean(id),corporateQuery:filters.query},'',eventPath(id));
     window.dispatchEvent(new PopStateEvent("popstate"));
-    window.scrollTo({top:0,behavior:'auto'});
   };
+  // Back to the list the reader left, at the card they left it from.
+  const leaveEvent = () => window.history.state?.fromList ? window.history.back() : navigateEvent(null);
   useEffect(()=>{
     const controller=new AbortController();
     const kept=pageData.peek(eventsPath), keep=pageData.keeper(eventsPath);
@@ -135,7 +127,7 @@ export function CorporateEvents({ language, favoriteTickers = NO_TICKERS, instru
     const story=(data.items||[]).find(s=>s.story_id===eventId);
     const detailTx=DETAIL_COPY[lang];
     return <section className="ce-feed ce-detail" data-testid="corporate-event-detail">
-      <a className="led-back" href={eventPath(null)} onClick={interceptNav(()=>navigateEvent(null))}>← {detailTx.back}</a>
+      <a className="led-back" href={eventPath(null)} onClick={interceptNav(leaveEvent)}>← {detailTx.back}</a>
       {loading&&!story ? <p role="status" className="ce-empty">{tx.loading}</p> : error ? <div role="alert" className="ce-empty">{tx.error} <button type="button" className="ghost-btn" onClick={()=>setReload(n=>n+1)}>{tx.retry}</button></div> : !story ? <p className="ce-empty">{detailTx.missing}</p> : <>
         <CorporateEventArticle story={story} categories={data.categories} tx={tx} lang={lang} locale={locale} securitiesMap={securitiesMap} onOpenCompany={onOpenCompany}>
           <StoryDocuments key={`${story.story_id}-${reload}`} article story={story} tx={tx} lang={lang} locale={locale} onUpdated={()=>setReload(n=>n+1)} />
@@ -147,7 +139,7 @@ export function CorporateEvents({ language, favoriteTickers = NO_TICKERS, instru
     {Object.values(data.sources||{}).some(s=>s.ok===false)&&<p className="ce-caution">{tx.partial}</p>}
     {holdingsError&&filters.sort==='subscriptions'&&<p role="alert">{lang==='en'?'Portfolio unavailable; sorting by watchlist only.':lang==='uz'?'Portfel mavjud emas; saralash faqat tanlanganlar bo‘yicha.':'Портфель недоступен; сортировка учитывает только избранное.'}</p>}
   </>;
-  return <CorporateFeed data={data} loading={loading} error={error} onRetry={()=>setReload(n=>n+1)} notice={notice} filters={filters} onFilters={onFilters}
+  return <CorporateFeed data={data} ahead={ahead} loading={loading} error={error} onRetry={()=>setReload(n=>n+1)} notice={notice} filters={filters} onFilters={onFilters}
     instrument={instrument} onInstrument={onInstrument} personal={personal} tx={tx} lang={lang} locale={locale} pathOf={eventPath} onOpen={navigateEvent} onOpenDay={onOpenDay}
-    onEarlier={()=>onFilters(was=>({...was,from:earlierStart(was)}))} />;
+    onEarlier={()=>onFilters(was=>({...was,earlier:was.earlier+FEED_DAYS}))} />;
 }
