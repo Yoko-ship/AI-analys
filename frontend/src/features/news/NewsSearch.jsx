@@ -4,13 +4,13 @@ import { HEADER_COPY } from "./headerCopy.js";
 const matches = query => window.matchMedia(query).matches;
 
 /** Types example searches into the empty field, one after another, until the reader comes to it. */
-function useExamples(input, { search, examples, example }) {
+function useExamples(input, { search: full, short, examples, example }) {
   React.useEffect(() => {
-    const el = input.current;
+    // A phone has room for one word, or for the example alone.
+    const el = input.current, narrow = matches("(max-width: 620px)"), search = narrow ? short : full;
     el.placeholder = search;
     if (matches("(prefers-reduced-motion: reduce)")) return undefined;
-    // A phone has room for the example alone.
-    const lines = [search, ...examples.map(word => matches("(max-width: 620px)") ? word : example(word))];
+    const lines = [search, ...examples.map(word => narrow ? word : example(word))];
     let line = 0, shown = search.length, step = -1, rest = 40;
     const timer = setInterval(() => {
       if (document.hidden || el.value || document.activeElement === el) { if (el.placeholder !== search) el.placeholder = search; return; }
@@ -21,7 +21,7 @@ function useExamples(input, { search, examples, example }) {
       el.placeholder = lines[line].slice(0, Math.max(shown, 0));
     }, 60);
     return () => clearInterval(timer);
-  }, [input, search, examples, example]);
+  }, [input, full, short, examples, example]);
 }
 
 export function NewsSearch({ value, onChange, language }) {

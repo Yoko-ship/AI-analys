@@ -115,7 +115,8 @@ export function RegionLabel({ code, language, onRegion }) {
       data-track-control="news_region" data-track-value={code} onClick={() => onRegion(code)}>{name}</button>
     : <span className="newsdesk-row-region" style={colour}>{name}</span>;
 }
-export function StoryKicker({ item, language, securitiesMap, onRegion }) {
+// In a chosen region's feed its own name on every story would say nothing: only the others are named.
+export function StoryKicker({ item, language, securitiesMap, region, onRegion }) {
   const etx = EDNEWS_TX[language] || EDNEWS_TX.ru;
   const toned = item.tone === "positive" || item.tone === "negative";
   return <span className="newsdesk-row-kicker">
@@ -124,7 +125,7 @@ export function StoryKicker({ item, language, securitiesMap, onRegion }) {
       {newsDeskTickers(item).slice(0, 2).map(ticker => <span key={ticker} className="newsdesk-row-tickers">
           <CompanyLogo logo={securitiesMap?.[ticker]?.logo_url} name="" ticker={ticker} />{ticker}
         </span>)}
-      {(item.regions || []).map(code => <RegionLabel key={code} code={code} language={language} onRegion={onRegion} />)}
+      {(item.regions || []).filter(code => code !== region).map(code => <RegionLabel key={code} code={code} language={language} onRegion={onRegion} />)}
       {toned && <span className={`newsdesk-row-tone ${_TONE_CLS[item.tone]}`}><span aria-hidden="true">{item.tone === "positive" ? "↑" : "↓"}</span>{etx.tone[item.tone]}</span>}
     </span>;
 }

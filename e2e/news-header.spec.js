@@ -270,3 +270,15 @@ for (const to of [300, 1500]) test(`a reload finds the news where they were, ${t
   await page.mouse.wheel(0, 200);
   await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(to + 100);
 });
+
+for (const language of ['ru', 'en', 'uz']) test(`the search says what it is in full on a small phone, ${language}`, async ({ page }) => {
+  await openNews(page, '/news', { width: 360, language });
+  // Measured, not looked at: a hint that does not fit is cut without a sign.
+  const { text, room } = await search(page).evaluate(el => {
+    const style = getComputedStyle(el), pen = document.createElement('canvas').getContext('2d');
+    pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    return { text: pen.measureText(el.placeholder).width, room: el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) };
+  });
+  expect(text).toBeGreaterThan(20);
+  expect(text).toBeLessThanOrEqual(room);
+});

@@ -15,7 +15,7 @@ function useForm(item, story) {
   const told = useStory(item, story.language);
   return { ...told, figure: headlineFigure(told.head.text), region: item.regions?.[0], text: told.head.original ? <OriginalTitle head={told.head} /> : told.summary && <small>{told.summary}</small>,
     link: <StoryLink item={item} language={story.language} onOpen={story.onOpen}>{told.head.text}</StoryLink>,
-    kicker: <StoryKicker item={item} language={story.language} securitiesMap={story.securitiesMap} onRegion={story.onRegion} /> };
+    kicker: <StoryKicker item={item} language={story.language} securitiesMap={story.securitiesMap} region={story.region} onRegion={story.onRegion} /> };
 }
 
 /** The day's first story with a photo: the whole width, the words over the picture. */

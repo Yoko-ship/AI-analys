@@ -31,7 +31,7 @@ export function useRegionArrival(map, regions, skip) {
       });
     };
     if (typeof IntersectionObserver === "undefined") { begin(); return () => cancelAnimationFrame(frame); }
-    const view = new IntersectionObserver(([entry]) => { if (entry.isIntersecting) { view.disconnect(); begin(); } }, { threshold: .2 });
+    const view = new IntersectionObserver(([entry]) => { if (entry.isIntersecting) { view.disconnect(); begin(); } }, { threshold: 0 });
     view.observe(map.current);
     return () => { view.disconnect(); cancelAnimationFrame(frame); };
   }, [map]);

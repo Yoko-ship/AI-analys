@@ -17,7 +17,7 @@ export const HEADER_COPY = {
     events: (n, month) => `${plural(n, "событие", "события", "событий")} за ${month || "период"}`,
     ahead: n => `${plural(n, "собрание", "собрания", "собраний")} впереди`, paid: n => `${plural(n, "выплата", "выплаты", "выплат")} впереди`,
     nearest: "ближайшее собрание", noNearest: "ближайшее собрание не назначено",
-    search: "Поиск новостей", examples: ["Новый Ташкент", "UZNGP", "госдолг", "Навои", "ветровая станция"], example: word => `Например: ${word}`, clear: "Очистить поиск",
+    search: "Поиск новостей", short: "Поиск", examples: ["Новый Ташкент", "UZNGP", "госдолг", "Навои", "ветровая станция"], example: word => `Например: ${word}`, clear: "Очистить поиск",
     often6: "Часто в новостях", only: ticker => `Только новости о ${ticker}`, sources: (on, all, n) => `Включено ${on} из ${all} · ${n}`,
   },
   en: {
@@ -33,7 +33,7 @@ export const HEADER_COPY = {
     related: n => `related party ${n === 1 ? "deal" : "deals"}`, important: () => "marked as important",
     events: (n, month) => `${n === 1 ? "event" : "events"} in ${month || "the period"}`,
     ahead: n => `${n === 1 ? "meeting" : "meetings"} ahead`, paid: n => `${n === 1 ? "payment" : "payments"} ahead`, nearest: "next meeting", noNearest: "no meeting is called yet",
-    search: "Search news", examples: ["New Tashkent", "UZNGP", "public debt", "Navoi", "wind farm"], example: word => `For example: ${word}`, clear: "Clear the search",
+    search: "Search news", short: "Search", examples: ["New Tashkent", "UZNGP", "public debt", "Navoi", "wind farm"], example: word => `For example: ${word}`, clear: "Clear the search",
     often6: "Often in the news", only: ticker => `Only news about ${ticker}`, sources: (on, all, n) => `${on} of ${all} on · ${n}`,
   },
   uz: {
@@ -47,7 +47,7 @@ export const HEADER_COPY = {
     tone: "yangiliklar ohangi", toneOf: (up, down) => `ijobiy ${up}, salbiy ${down}`,
     filed: (_n, days) => `xabar · ${days} kunda`, called: () => "yig‘ilish belgilangan", related: () => "affillangan shaxslar bilan bitim", important: () => "muhim deb belgilangan",
     events: (_n, month) => `voqea · ${month || "davr"}`, ahead: () => "yig‘ilish oldinda", paid: () => "to‘lov oldinda", nearest: "eng yaqin yig‘ilish", noNearest: "yaqin yig‘ilish belgilanmagan",
-    search: "Yangiliklarni qidirish", examples: ["Yangi Toshkent", "UZNGP", "davlat qarzi", "Navoiy"], example: word => `Masalan: ${word}`, clear: "Qidiruvni tozalash",
+    search: "Yangiliklarni qidirish", short: "Qidirish", examples: ["Yangi Toshkent", "UZNGP", "davlat qarzi", "Navoiy"], example: word => `Masalan: ${word}`, clear: "Qidiruvni tozalash",
     often6: "Yangiliklarda ko‘p uchraydi", only: ticker => `Faqat ${ticker} haqidagi yangiliklar`, sources: (on, all, n) => `${all} tadan ${on} tasi yoqilgan · ${n}`,
   },
 };

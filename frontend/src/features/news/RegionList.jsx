@@ -14,7 +14,8 @@ export function RegionList({ counts, total, region, language, tx, onRegion, poin
   const most = Math.max(1, ...Object.values(counts));
   const ordered = Object.keys(names).sort((a, b) => (counts[b] || 0) - (counts[a] || 0) || names[a].localeCompare(names[b], language));
   const row = React.useRef(null), track = React.useRef(null), held = React.useRef(null);
-  const [sight, setSight] = React.useState(null);
+  // Undefined until the row is measured: its arrows keep their place meanwhile, or the page would move under the reader.
+  const [sight, setSight] = React.useState(undefined);
   const order = ordered.join();
 
   const measure = React.useCallback(() => {
@@ -65,6 +66,7 @@ export function RegionList({ counts, total, region, language, tx, onRegion, poin
             <b>{counts[code] || 0}</b>
           </button>)}
       </div>
+      {sight === undefined && <div className="region-scroll is-unknown" />}
       {sight && <div className="region-scroll">
         <button type="button" aria-label={tx.earlier} disabled={sight.start <= .002} onClick={() => page(-1)}>‹</button>
         <div className="region-track" ref={track} aria-hidden="true" onPointerDown={grab} onPointerMove={drag} onPointerUp={drop} onPointerCancel={drop}>

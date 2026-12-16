@@ -44,7 +44,9 @@
 .tape { margin: 22px calc(-1 * var(--side)) 0; height: 46px; overflow: hidden; border-top: 1px solid var(--border); background: color-mix(in srgb, var(--bg) 45%, transparent);
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent); mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent); }
 .tape-track { display: flex; width: max-content; animation: tape var(--tape-time) linear infinite; }
-.tape:hover .tape-track, .tape:has(:focus-visible) .tape-track { animation-play-state: paused; }
+/* A finger leaves :hover behind it: only a real mouse stops the line by standing on it. */
+@media (hover: hover) { .tape:hover .tape-track { animation-play-state: paused; } }
+.tape:has(:focus-visible) .tape-track { animation-play-state: paused; }
 .tape.is-still .tape-track { animation: none; }
 .tape-lines { display: flex; }
 @keyframes tape { to { transform: translateX(-50%); } }
@@ -128,7 +130,7 @@
   .news-often { flex-wrap: nowrap; overflow-x: auto; margin-right: -14px; padding-right: 14px; scrollbar-width: none; white-space: nowrap; }
   .news-often button { min-height: 36px; }
 }
-@media (max-width: 379px) { .newsdesk-figures .is-name b > i { display: none; } }
+@media (max-width: 379px) { .newsdesk-figures :is(.is-name, .is-words) b > i { display: none; } }
 /* Registered, so that the colours can fade from one region to another. */
 @property --from { syntax: "<color>"; inherits: false; initial-value: #8b7cff; }
 @property --to { syntax: "<color>"; inherits: false; initial-value: #5df0b0; }

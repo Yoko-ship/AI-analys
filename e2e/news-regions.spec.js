@@ -59,7 +59,9 @@ test('choosing a region on the map leaves only its stories until the whole count
   await expect(page).toHaveURL(/\/news\?region=sa$/);
   await expect(links(page)).toHaveCount(expected('sa'));
   await expect(page.locator('.newsdesk-lead')).toHaveCount(1);
-  await expect(links(page).first()).toContainText('Самаркандская область');
+  // The bar names the region once; its stories name only the others they concern.
+  await expect(page.locator('.region-bar h2')).toHaveText('Самаркандская область');
+  await expect(page.locator('.newsdesk-row-region[data-track-value="sa"]')).toHaveCount(0);
   await expect(inList(page, 'sa')).toHaveAttribute('aria-pressed', 'true');
   // The other regions keep their counts, so the reader can move straight to one.
   await expect(inList(page, 'tc')).toContainText(String(expected('tc')));
@@ -411,4 +413,49 @@ test('the page works as before when the answer carries no region counts', async 
   await openSite(page, '/news');
   await expect(page.locator('.newsdesk-lead')).toBeVisible();
   await expect(page.locator('.region-map')).toHaveCount(0);
+});
+
+test('the region that slides under a resting mouse after a press is not taken as pointed at', async ({ page }) => {
+  await openNews(page);
+  await page.locator('.region-drawing').evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await expect(page.locator('.region-mark[data-region="tc"] .region-dot + text')).toHaveText(String(expected('tc')));
+  const box = await page.locator('.region-mark[data-region="nm"] .region-dot').boundingBox();
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await expect(page.locator('.region-caption')).toContainText('Наманганская область');
+  await page.mouse.click(x, y);
+  await expect(page).toHaveURL(/region=nm/);
+  await page.waitForTimeout(800);
+  await expect(page.locator('.region-caption')).toHaveCount(0);
+  await expect(page.locator('.region-drawing .is-pointed')).toHaveCount(0);
+  // A real move points again.
+  await page.mouse.move(x - 30, y + 10, { steps: 4 });
+  await page.mouse.move(x - 60, y + 20, { steps: 4 });
+  await expect(page.locator('.region-caption')).toHaveCount(1);
+});
+
+for (const width of [390, 820, 1440]) test(`Back from a story lands exactly where the reader was at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 850 });
+  await openNews(page);
+  await page.waitForTimeout(500);
+  await page.evaluate(() => window.scrollTo(0, 1900));
+  await page.waitForTimeout(200);
+  const before = await page.evaluate(() => scrollY);
+  await page.locator('.stream-story a').first().evaluate(link => link.click());
+  await expect(page).toHaveURL(/\/news\/\d+/);
+  await page.goBack();
+  await expect(page.locator('.region-map')).toBeVisible();
+  await page.waitForTimeout(700);
+  expect(Math.abs(await page.evaluate(() => scrollY) - before)).toBeLessThan(3);
+});
+
+test('the map is drawn as soon as its edge is on the screen', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openNews(page);
+  // The window ends just inside the drawing.
+  const top = await page.locator('.region-drawing').evaluate(el => el.getBoundingClientRect().top + scrollY);
+  await page.setViewportSize({ width: 1440, height: Math.round(top) + 60 });
+  await page.reload();
+  await expect(page.locator('.region-drawing.is-waiting')).toHaveCount(0);
+  await expect(page.locator('.region-mark[data-region="tc"] .region-dot + text')).toHaveText(String(expected('tc')));
 });

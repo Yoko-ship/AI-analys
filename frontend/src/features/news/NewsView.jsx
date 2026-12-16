@@ -116,7 +116,7 @@ export function NewsView({
   const chooseRegion = code => { toResults(); selectRegion(code); };
   const chooseDays = value => { toResults(); selectDays(value); };
   const longer = nextPeriod(period);
-  const story = { language, onOpen: openStory, securitiesMap, onRegion: places ? chooseRegion : undefined };
+  const story = { language, onOpen: openStory, securitiesMap, region, onRegion: places ? chooseRegion : undefined };
   const copy = HEADER_COPY[language] || HEADER_COPY.ru;
   const page = React.useRef(null);
   useSearchKey(page);
@@ -193,7 +193,7 @@ export function NewsView({
             </span>
           </> : <>{tx.empty}{longer && <span className="region-next"><button type="button" onClick={() => chooseDays(longer)}>{tx.regions.longer[longer]}</button></span>}</>}
         </div> : <div className="newsdesk-board">
-          {front && <NewsFront front={front} region={region} story={story} />}
+          {front && <NewsFront front={front} story={story} />}
           {(feedItems.length > 0 || !whole) && <NewsStream items={feedItems} all={latest} newest={newestStamp(sourceItems, newest)} whole={whole} failed={restFailed} onRetry={retryRest} searching={searching}
             place={[region || "", period, selection === null ? "*" : selection.join(","), newsSearch.trim().toLowerCase()].join("|")} filters={stream} onFilters={selectStream} story={story} language={language} />}
         </div>}

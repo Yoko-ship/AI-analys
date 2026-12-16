@@ -29,7 +29,7 @@ function FrontStory({ item, place, copy, story }) {
       {/* With a region chosen every story would carry the same small map. */}
       {regions.length > 0 && !story.region && <Place regions={regions} />}
       <span className="front-copy">
-        <StoryKicker item={item} language={language} securitiesMap={story.securitiesMap} onRegion={story.onRegion} />
+        <StoryKicker item={item} language={language} securitiesMap={story.securitiesMap} region={story.region} onRegion={story.onRegion} />
         <StoryLink item={item} language={language} onOpen={story.onOpen}>{head.text}</StoryLink>
         {lead && (summary ? <small>{summary}</small> : <OriginalTitle head={head} />)}
         {day && <time dateTime={item.published_at}>{[dayMonth(day, language), clockTime(item.published_at)].filter(Boolean).join(" · ")}</time>}
@@ -38,18 +38,18 @@ function FrontStory({ item, place, copy, story }) {
 }
 
 /** The stories that matter most: the first one large, the next two beside it, three below. */
-export function NewsFront({ front, region, story }) {
+export function NewsFront({ front, story }) {
   const copy = COPY[story.language] || COPY.ru, stories = [front.lead, ...front.cards];
   const days = stories.map(storyDay).filter(Boolean).sort(), [start, end] = [days[0], days.at(-1)];
   // The front takes only the latest days: its dates are those of the stories on it, not of the period.
   const dates = !end ? "" : start === end ? dayMonth(end, story.language) : periodDates({ start, end }, story.language);
   return <section aria-labelledby="news-front-title">
       <header className="front-head">
-        <h2 id="news-front-title">{region ? copy.inRegion : copy.title}</h2>
-        <span>{[!region && copy.country, dates].filter(Boolean).join(" · ")}</span>
+        <h2 id="news-front-title">{story.region ? copy.inRegion : copy.title}</h2>
+        <span>{[!story.region && copy.country, dates].filter(Boolean).join(" · ")}</span>
       </header>
       <div className={`newsdesk-front has-${front.cards.length}`}>
-        {stories.map((item, place) => <FrontStory key={item.id ?? item.url} item={item} place={place} copy={copy} story={{ ...story, region }} />)}
+        {stories.map((item, place) => <FrontStory key={item.id ?? item.url} item={item} place={place} copy={copy} story={story} />)}
       </div>
     </section>;
 }

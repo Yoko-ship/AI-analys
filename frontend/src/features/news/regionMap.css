@@ -56,7 +56,8 @@
 .region-list button > i { height: 4px; overflow: hidden; border-radius: 2px; background: var(--surface-2); }
 .region-list i i { display: block; height: 100%; border-radius: 2px; background: var(--region); }
 .region-list .region-all { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) auto; margin-bottom: 6px; border-color: var(--border); }
-.region-scroll { display: flex; align-items: center; gap: 8px; }
+.region-scroll { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+@media (min-width: 981px) { .region-scroll.is-unknown { display: none; } }
 .region-scroll button { flex: none; width: 44px; height: 44px; padding: 0 0 3px; border: 1px solid var(--border); border-radius: 50%; background: var(--panel); font-size: 22px; line-height: 1; }
 .region-scroll button:disabled { opacity: .35; cursor: default; }
 .region-track { position: relative; flex: 1; height: 44px; cursor: grab; touch-action: none; }

@@ -53,10 +53,20 @@ function Caption({ name, count, latest, language }) {
 export function RegionMap({ counts, total, latest, period, region, days, language, tx, onRegion, onDays, anchor }) {
   const names = REGION_NAMES[language] || REGION_NAMES.ru;
   const [pointed, setPointed] = React.useState(null);
+  // After a press the drawing moves under a mouse that stands still: the region
+  // that slides beneath it was not pointed at.
+  const pressed = React.useRef(null);
+  const onMove = event => {
+    const at = pressed.current;
+    if (!at || Math.hypot(event.clientX - at.x, event.clientY - at.y) < 4) return;
+    pressed.current = null;
+    setPointed(event.target.closest("[data-region]")?.dataset.region || null);
+  };
   const drawing = React.useRef(null);
   const { share, waiting } = useRegionArrival(drawing, REGION_CODES.length, Boolean(region));
   const zoom = regionZoom(region);
-  const pointer = code => ({ ...pick(code, region, onRegion), onPointerEnter: () => setPointed(code), onPointerLeave: () => setPointed(null) });
+  const pointer = code => ({ ...pick(code, region, onRegion), onPointerEnter: () => { if (!pressed.current) setPointed(code); }, onPointerLeave: () => setPointed(null),
+    onClick: event => { pressed.current = { x: event.clientX, y: event.clientY }; setPointed(null); onRegion(code === region ? null : code); } });
   const markAt = code => {
     const { x, y } = code === "tc" && region !== "tc" ? CAPITAL_MARK : REGION_SHAPES[code];
     return `translate(${x * zoom.scale + zoom.x}px, ${y * zoom.scale + zoom.y}px)`;
@@ -74,7 +84,7 @@ export function RegionMap({ counts, total, latest, period, region, days, languag
       </header>
       <div className="region-body">
         <div className="region-canvas">
-          <svg ref={drawing} className={`region-drawing${region ? " has-choice" : ""}${waiting ? " is-waiting" : share < 1 ? " is-arriving" : ""}${share ? "" : " is-uncounted"}`} viewBox={VIEW_BOX} aria-hidden="true">
+          <svg ref={drawing} onPointerMove={onMove} onPointerLeave={() => { pressed.current = null; }} className={`region-drawing${region ? " has-choice" : ""}${waiting ? " is-waiting" : share < 1 ? " is-arriving" : ""}${share ? "" : " is-uncounted"}`} viewBox={VIEW_BOX} aria-hidden="true">
             <defs><pattern id="region-none" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform={`rotate(45) scale(${1 / zoom.scale})`}>
               <rect width="9" height="9" className="region-none-ground" /><rect width="4" height="9" className="region-none-stripe" /></pattern></defs>
             <g className="region-stage" style={{ transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})` }}>
