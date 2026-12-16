@@ -35,13 +35,57 @@ test('every story of the period can be reached, 24 or so at a time', async ({ pa
   await expect(rows(page)).toHaveCount(TOTAL - 5);
 });
 
-test('a day says how many stories it had in all, not how many are drawn', async ({ page }) => {
+test('a day speaks of all its stories, those on the front page included', async ({ page }) => {
   await openNews(page);
+  await readAll(page);
   const front = await page.locator('.newsdesk-lead a, .newsdesk-card a').evaluateAll(all => all.map(x => Number(x.pathname.split('/').at(-1))));
   const days = new Map();
-  for (const story of stories.filter(x => !front.includes(x.id))) days.set(story.published_at.slice(0, 10), (days.get(story.published_at.slice(0, 10)) || 0) + 1);
+  for (const story of stories) {
+    const day = story.published_at.slice(0, 10), had = days.get(day) || { all: 0, above: 0, up: 0 };
+    days.set(day, { all: had.all + 1, above: had.above + front.includes(story.id), up: had.up + (story.tone === 'positive') });
+  }
+  const listed = [...days.values()].filter(day => day.all > day.above);
+  expect(listed[0].above).toBeGreaterThan(0);
   const counts = await page.locator('.stream-day-count').allTextContents();
-  expect(counts.map(text => parseInt(text, 10))).toEqual([...days.values()].slice(0, counts.length));
+  expect(counts.map(text => parseInt(text, 10))).toEqual(listed.map(day => day.all));
+  expect(counts[0]).toContain(`${listed[0].above} выше, в главном`);
+  expect(counts.at(-1)).not.toContain('выше');
+  expect(await page.locator('.stream-day-marks .pos').first().textContent()).toBe(`↑ ${listed[0].up}`);
+});
+
+test('only stories close to the newest one of all are called fresh', async ({ page }) => {
+  // The five newest are on the front page, a day ahead of the list.
+  const spread = feed({ size: 20 }).map((item, i) => ({ ...item, image_url: null, published_at: i < 5 ? `2026-12-15T1${i}:00:00` : `2026-12-14T0${i % 10}:30:00` }));
+  await openSite(page, '/market');
+  await page.route('**/api/news/feed?**', route => route.fulfill({ json: { ok: true, items: spread, total: 20, publishers: ['Spot.uz'] } }));
+  await page.goto('/news');
+  await expect(page.locator('.stream-story')).toHaveCount(15);
+  await expect(page.locator('.story-fresh')).toHaveCount(0);
+});
+
+test('the stories already received are shown while the rest load, without numbers that would be wrong', async ({ page }) => {
+  let open;
+  const closed = new Promise(resolve => { open = resolve; });
+  await openSite(page, '/market');
+  await page.route('**/api/news/feed?**', async route => {
+    const limit = Number(new URL(route.request().url()).searchParams.get('limit'));
+    if (limit > 60) await closed;
+    return route.fulfill({ json: { ok: true, items: stories.slice(0, limit), total: TOTAL, publishers: ['Spot.uz'] } });
+  });
+  await page.goto('/news');
+  await expect(rows(page).first()).toBeVisible();
+  await expect(page.locator('.stream-head h2')).toHaveText('Лента');
+  await expect(page.locator('.stream-day-count')).toHaveCount(0);
+  open();
+  await expect(page.locator('.stream-head h2')).toContainText(`${TOTAL - 5} материалов`);
+});
+
+test('after the last stories are asked for, the keyboard goes on from the first of them', async ({ page }) => {
+  await openNews(page);
+  const more = page.locator('.stream-more');
+  let seen = 0;
+  while (await more.count()) { seen = await drawn(page); await more.press('Enter'); }
+  await expect(rows(page).nth(seen).locator('a').first()).toBeFocused();
 });
 
 test('topic and tone are kept in the address, and a filter with no news offers the way back', async ({ page }) => {
@@ -75,10 +119,49 @@ test('when the rest of the period fails, the first stories stay and the rest can
   await openNews(page, '/news', { fail: limit => broken && limit > 60 });
   await expect(page.getByRole('alert')).toContainText('не загрузились');
   expect(await drawn(page)).toBeGreaterThanOrEqual(24);
+  await page.locator('.stream-more').click();
+  // Another failure and then the rest: neither takes away what was read nor moves the page.
+  const read = await drawn(page), retry = page.getByRole('button', { name: 'Повторить' });
+  await retry.scrollIntoViewIfNeeded();
+  const before = await page.evaluate(() => scrollY);
+  await retry.click();
+  await expect(retry).toBeVisible();
+  expect(await drawn(page)).toBe(read);
   broken = false;
-  await page.getByRole('button', { name: 'Повторить' }).click();
+  await retry.click();
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(page.locator('.stream-head h2')).toContainText(`${TOTAL - 5}`);
+  expect(await drawn(page)).toBeGreaterThanOrEqual(read);
+  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(before - 600);
+});
+
+test('Back from a story that was reloaded still opens the feed as far as it was read', async ({ page }) => {
+  await openNews(page);
+  await page.locator('.stream-more').click();
+  await expect(rows(page).nth(45)).toBeAttached();
+  const read = await drawn(page);
+  await rows(page).nth(40).locator('a').first().evaluate(link => link.click());
+  await expect(page).toHaveURL(/\/news\/\d+/);
+  await page.reload();
+  await page.goBack();
+  await expect(rows(page)).toHaveCount(read);
+});
+
+test('a filter from the address works in a region with few stories, and an empty period offers a longer one', async ({ page }) => {
+  const few = stories.slice(0, 4).map((item, i) => ({ ...item, regions: ['na'], tone: i === 2 ? 'negative' : 'positive' }));
+  await openSite(page, '/market');
+  await page.route('**/api/news/feed?**', route => {
+    const query = new URL(route.request().url()).searchParams, items = query.get('days') === '7' ? [] : few;
+    return route.fulfill({ json: { ok: true, items, total: items.length, regions: { na: items.length }, latest: {}, tickers: [], publishers: ['Spot.uz'], period: { start: '2026-11-16', end: '2026-12-15' } } });
+  });
+  await page.goto('/news?region=na&tone=negative');
+  await expect(rows(page)).toHaveCount(1);
+  await expect(page.locator('.newsdesk-front')).toHaveCount(0);
+  await page.goto('/news?region=na');
+  await expect(page.locator('.newsdesk-lead, .newsdesk-card')).toHaveCount(4);
+  await page.goto('/news?days=7');
+  await page.locator('.led-empty').getByRole('button', { name: 'Показать за месяц' }).click();
+  await expect(page.locator('.newsdesk-lead, .newsdesk-card, .stream-story')).toHaveCount(4);
 });
 
 test('Back from a story far down returns to it', async ({ page }) => {

@@ -190,7 +190,7 @@ test("the news hover menu offers text links for the feed and calendar", async ({
   await panel.getByRole("menuitem", { name: "Календарь событий", exact: true }).click();
   await expect(page).toHaveURL(/\/news\?tab=calendar$/);
   await expect(page.locator(".newscal")).toBeVisible();
-  await expect(page.getByRole('heading',{name:'Календарь событий',level:1})).toBeVisible();
+  await expect(page.locator('.newsdesk-head h1')).toHaveText('Новости: Календарь'); await expect(page.locator('.newscal')).toBeVisible();
   await expect(page.locator(".newsdesk-tabs .newsdesk-tab")).toHaveCount(3);
   await expect(page.locator(".newsdesk-tab.active")).toHaveText("Календарь");
   await page.goBack();
@@ -266,8 +266,8 @@ for (const label of ['Рынок', 'Новости']) {
 
 test('audit: calendar identifies itself and offers a route back to news', async ({page}) => {
   await openNews(page, '/news?tab=calendar');
-  await expect(page.getByRole('heading', {name:'Календарь событий', level:1})).toBeVisible();
-  await page.getByRole('button', {name:'← Новости', exact:true}).click();
+  await expect(page.locator('.newsdesk-head h1')).toHaveText('Новости: Календарь');
+  await page.locator('.newsdesk-tabs').getByRole('button', {name:'Общие новости', exact:true}).click();
   await expect(page).toHaveURL(/\/news$/);
   await expect(page.getByRole('heading', {name:'Новости', level:1})).toBeVisible();
 });
@@ -519,6 +519,21 @@ for (const width of [800,900,1024,1240,1280,1440]) test(`badges and the rest add
     return {day:cell.dataset.date, total, counted:shown.length - rest.length + rest.reduce((sum,mark) => sum + Number(mark.textContent), 0)};
   }).filter(day => day.total !== day.counted));
   expect(wrong).toEqual([]);
+});
+
+test('Back from a company page finds the calendar as it was: its view, search and kinds', async ({page}) => {
+  const {cal} = await openCalendar(page);
+  await page.getByRole('button',{name:'Список',exact:true}).click();
+  await cal.locator('.newscal-type.ev-fact').click();
+  await cal.getByRole('searchbox').fill('hamkor');
+  await cal.locator('.newscal-event').first().click();
+  await page.getByRole('dialog').getByRole('button',{name:'HMKB',exact:true}).click();
+  await expect(page).toHaveURL(/company\/HMKB/);
+  await page.goBack();
+  await page.keyboard.press('Escape');
+  await expect(cal.getByRole('searchbox')).toHaveValue('hamkor');
+  await expect(page.getByRole('button',{name:'Список',exact:true})).toHaveAttribute('aria-pressed','true');
+  await expect(cal.locator('.newscal-type.ev-fact')).toHaveAttribute('aria-pressed','false');
 });
 
 test('Back closes the event card, and Back from a company page returns to it', async ({page}) => {

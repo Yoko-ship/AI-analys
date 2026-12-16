@@ -133,7 +133,7 @@ export function OriginalTitle({ head }) {
 }
 export function NewsDeskLead({ item, language, onOpen, securitiesMap, onRegion }) {
   const { head, summary, picture, onPictureError } = useStory(item, language);
-  return <article className={`newsdesk-lead${picture ? " has-art" : ""}`}>
+  return <article data-story={item.id ?? item.url} className={`newsdesk-lead${picture ? " has-art" : ""}`}>
       {picture && <span className="newsdesk-lead-picture"><img src={picture} alt="" decoding="async" fetchPriority="high" onError={onPictureError} /></span>}
       <span className="newsdesk-lead-copy">
         <StoryKicker item={item} language={language} securitiesMap={securitiesMap} onRegion={onRegion} />
@@ -145,7 +145,7 @@ export function NewsDeskLead({ item, language, onOpen, securitiesMap, onRegion }
 }
 export function NewsDeskCard({ item, language, onOpen, securitiesMap, onRegion }) {
   const { head, summary, picture, onPictureError } = useStory(item, language);
-  return <article className={`newsdesk-card${picture ? " has-art" : ""}`}>
+  return <article data-story={item.id ?? item.url} className={`newsdesk-card${picture ? " has-art" : ""}`}>
       {picture && <span className="newsdesk-card-picture"><img src={picture} alt="" decoding="async" onError={onPictureError} /></span>}
       <span className="newsdesk-card-copy">
         <StoryKicker item={item} language={language} securitiesMap={securitiesMap} onRegion={onRegion} />

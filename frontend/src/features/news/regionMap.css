@@ -31,6 +31,7 @@
 .has-choice :is(.region-mark:not(.is-chosen), .region-lead) { opacity: .5; }
 .region-mark.is-chosen .region-dot { fill: var(--accent); stroke: var(--panel); }
 .region-mark.is-chosen text { fill: #fff; }
+.is-waiting .region-shape { opacity: 0; }
 .is-arriving .region-shape { animation: region-arrive .32s ease-out var(--order) both; }
 .is-uncounted :is(.region-mark, .region-lead) { opacity: 0; }
 @keyframes region-arrive { from { opacity: 0; } }

@@ -27,7 +27,7 @@
   border-color: var(--border);
   background-color: var(--panel);
 }
-:root body :is(.ce-controls, .hd-toolbar, .currency-converter-fields, .pf-watch-tools, .newsdesk-search) :is(input, select) {
+:root body :is(.ce-controls, .hd-toolbar, .currency-converter-fields, .pf-watch-tools) :is(input, select) {
   border-radius: var(--workspace-control-radius); background: var(--panel);
   border: 1px solid var(--border-hover); min-height: 44px; color: var(--text);
 }

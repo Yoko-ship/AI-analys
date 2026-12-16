@@ -127,6 +127,7 @@
 .newscal-kinds i, .newscal-dots i { flex: none; width: 7px; height: 7px; border-radius: 2px; background: var(--tag); }
 .newscal-kinds .is-short, .newscal-dots, .newscal-faces .is-narrow { display: none; }
 @container (max-width: 112px) { .newscal-kinds .is-long { display: none; } .newscal-kinds .is-short { display: inline; } .newscal-faces .newscal-mark:nth-child(n+3) { display: none; } .newscal-faces .newscal-mark.is-narrow { display: grid; } }
+@container (max-width: 96px) { .newscal-kinds > span { gap: 4px; font-size: 10.5px; letter-spacing: -.02em; } }
 @container (max-width: 80px) { .newscal-faces, .newscal-cell-day i { display: none; } }
 .newscal-agenda { position: sticky; top: calc(var(--topbar-h, 80px) + var(--filterbar-h, 0px) + 24px); max-height: calc(100vh - var(--topbar-h, 80px) - var(--filterbar-h, 0px) - 44px); overflow: auto; padding: 18px; border: var(--line); border-radius: 18px; background: var(--panel); overscroll-behavior: contain; scroll-margin: 90px 0 16px; scrollbar-width: thin; }
 .newscal-agenda > header { display: flex; align-items: flex-start; gap: 4px; margin-bottom: 4px; }

@@ -13,16 +13,32 @@ function Events({ events, ctx, few, card }) {
     </div>;
 }
 
+/**
+ * How to travel to a day: at once when the view has just opened on it, smoothly
+ * from one day to another. A smooth ride still running when the reader goes Back
+ * would carry on over the page they return to.
+ */
+export function useTravel() {
+  const open = React.useRef(false);
+  React.useEffect(() => {
+    // After the effects of the first drawing, which do the opening move.
+    const frame = requestAnimationFrame(() => { open.current = true; });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  return () => open.current && !window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "auto";
+}
+
 /** Days with events one under another, from today on. */
 export function CalendarList({ cal, ctx }) {
-  const { tx, locale, today, lang } = ctx, list = React.useRef(null), { aim } = cal;
+  const { tx, locale, today, lang } = ctx, list = React.useRef(null), travel = useTravel(), { aim } = cal;
   const days = [...cal.byDay.keys()].sort(), gone = days.filter(day => day < today);
   const folded = !cal.own && !cal.past && gone.length > 0 && cal.grid.days.includes(today), shown = folded ? days.slice(gone.length) : days;
   React.useEffect(() => {
     if (!aim?.day) return;
     // A day without events is not in the list: the next one is the closest answer.
     const all = [...list.current.querySelectorAll("[data-date]")];
-    (all.find(el => el.dataset.date >= aim.day) || all.at(-1))?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    (all.find(el => el.dataset.date >= aim.day) || all.at(-1))?.scrollIntoView({ block: "start", behavior: travel() });
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `travel` only reads how
   }, [aim]);
   return <div className="newscal-list" ref={list}>
       {folded && <PastBar label={tx.pastDays} events={cal.visible.filter(event => event.date < today)} ctx={ctx} onShow={() => cal.setPast(true)} />}

@@ -77,3 +77,9 @@ test('topic and tone narrow together, and topics are counted from the most frequ
   assert.equal(filterStream(items, { topic: '', tone: '' }).length, 4);
   assert.deepEqual(countTopics(items), [['market', 2], ['regulatory', 1]]);
 });
+
+test('an hour with one story is no peak of the day', () => {
+  const at = hour => ({ published_at: `2026-12-01T${hour}:10:00` });
+  assert.equal(dayFacts([at('06'), at('11')]).peak, null);
+  assert.equal(dayFacts([at('06'), at('11'), at('11')]).peak, 11);
+});

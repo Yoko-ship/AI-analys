@@ -19,9 +19,14 @@ import { saveFile } from "./saveFile.js";
 const VIEWS = { tiles: CalendarTiles, month: CalendarMonth, week: CalendarWeek, list: CalendarList };
 
 /** `card` is the open event and the ways to open and close it: the page's header opens cards too. */
-export function NewsCalendarView({ language, date, card, securitiesMap, onOpenCompany, onOpenAnnouncement, onOpenNews }) {
+export function NewsCalendarView({ language, date, card, onReport, securitiesMap, onOpenCompany, onOpenAnnouncement, onOpenNews }) {
   const cal = useNewsCalendar({ language, date }), [period, setPeriod] = React.useState(false);
   const { lang, tx, locale, view, place, own, win, today, events, visible, filtered } = cal;
+  const told = events.loading || events.error ? null : events.items, coming = cal.ahead.items, month = own ? "" : place.month;
+  React.useEffect(() => {
+    // The grid also shows the edges of the neighbouring months; the figure is the month's own.
+    onReport?.("calendar", told && { events: month ? told.filter(event => event.date.startsWith(month.slice(0, 7))) : told, ahead: coming, month });
+  }, [onReport, told, coming, month]);
   const forms = (NEWS_TX[lang] || NEWS_TX.ru).forms || {};
   const ctx = { tx, locale, lang, forms, today, open: card.open, logos: securitiesMap || {} };
   const byWeek = view === "tiles" || view === "week", thisWeek = placeOf(today).week;

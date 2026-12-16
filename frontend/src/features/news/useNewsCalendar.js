@@ -4,6 +4,7 @@ import { normalizeLanguage } from "../../shared/i18n.jsx";
 import { EVENT_TYPES, NEWSCAL_TX, NEWS_CALENDAR_POLL_MS } from "./calendarCopy.js";
 import { pageData } from "../../lib/pageData.js";
 import { addDays, addMonths, daysBetween, filterEvents, groupByDay, monthGrid, tashkentToday } from "./calendarEvents.js";
+import { returnedByHistory } from "../../lib/historyReturn.js";
 import { lastKnownDay, orderEvents, placeOf, stepWeek } from "./calendarWeeks.js";
 
 export const UPCOMING_DAYS = 60;
@@ -62,19 +63,24 @@ function useTick() {
   return [tick, () => setTick(n => n + 1)];
 }
 
+// The calendar as the reader left it, for the browser's Back button. In memory alone: it holds a typed search.
+let left = null;
+
 export function useNewsCalendar({ language, date }) {
+  const [kept] = React.useState(() => returnedByHistory() && left?.date === date ? left : null);
   const lang = normalizeLanguage(language), tx = NEWSCAL_TX[lang] || NEWSCAL_TX.ru;
   const locale = lang === "en" ? "en-GB" : lang === "uz" ? "uz" : "ru-RU", today = tashkentToday();
-  const [view, setViewState] = React.useState(() => date ? "tiles" : readView());
-  const [place, setPlace] = React.useState(() => placeOf(date || today));
+  const [view, setViewState] = React.useState(() => kept?.view || (date ? "tiles" : readView()));
+  const [place, setPlace] = React.useState(() => kept?.place || placeOf(date || today));
   // A period of the reader's own, for the list only.
-  const [own, setOwn] = React.useState(null);
-  const [off, setOff] = React.useState(() => new Set());
-  const [company, setCompany] = React.useState("");
-  const [day, setDay] = React.useState(date || today);
-  const [past, setPast] = React.useState(() => Boolean(date) && date < placeOf(today).week);
+  const [own, setOwn] = React.useState(() => kept?.own || null);
+  const [off, setOff] = React.useState(() => kept?.off || new Set());
+  const [company, setCompany] = React.useState(() => kept?.company || "");
+  const [day, setDay] = React.useState(() => kept ? kept.day : date || today);
+  const [past, setPast] = React.useState(() => kept ? kept.past : Boolean(date) && date < placeOf(today).week);
   // Where the page goes once its days are drawn; `n` tells two presses on one day apart.
-  const [aim, setAim] = React.useState(() => date ? { day: date, n: 1 } : null);
+  const [aim, setAim] = React.useState(() => date && !kept ? { day: date, n: 1 } : null);
+  React.useEffect(() => { left = { date, view, place, own, off, company, day, past }; }, [date, view, place, own, off, company, day, past]);
   // The days are being walked with the arrows: the next one takes the focus when it is drawn.
   const walking = React.useRef(false);
   const aimAt = to => setAim(was => ({ ...to, n: (was?.n || 0) + 1 }));

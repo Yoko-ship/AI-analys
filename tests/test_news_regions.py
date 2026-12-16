@@ -398,7 +398,16 @@ class TestThePeriodAndItsDetails:
         _, notes = _feed(region="sa", limit=1)
         assert notes["tickers"][:2] == [{"ticker": "UZTL", "count": 4}, {"ticker": "SQBN", "count": 3}]
         assert len(notes["tickers"]) == 6
-        assert "tickers" not in _feed()[1]
+        # The whole country has its own.
+        assert _feed()[1]["tickers"][:2] == [{"ticker": "HMKB", "count": 4}, {"ticker": "UZTL", "count": 4}]
+
+    def test_the_header_counts_placed_stories_and_tones_of_the_whole_country(self, store) -> None:
+        store(3, 0, tone="positive")
+        store(2, 100, tone="negative", place="В Самарканде и Бухаре:")
+        for query in ({}, {"region": "sa"}, {"limit": 1}):
+            _, notes = _feed(**query)
+            assert (notes["total"], notes["placed"]) == (5, 2)
+            assert notes["tones"] == {"positive": 3, "negative": 2}
 
 
 class TestTheEndpoint:

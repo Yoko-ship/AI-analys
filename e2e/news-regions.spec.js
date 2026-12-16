@@ -138,10 +138,9 @@ test('a region without stories says so and offers the whole country', async ({ p
 for (const [path, language, said] of [
   ['/news?region=sa', undefined, '3 материала'], ['/news?region=si', undefined, '1 материал'], ['/news?region=xo', undefined, '0 материалов'],
   ['/uz/news?region=sa', undefined, '3 material'], ['/news?region=si', 'en', '1 story'],
-]) test(`the count reads «${said}» in the header and in the region bar`, async ({ page }) => {
+]) test(`the count reads «${said}» in the region bar`, async ({ page }) => {
   await openNews(page, path, { language });
   await expect(page.locator('.region-bar-count')).toHaveText(said);
-  await expect(page.locator('.newsdesk-updated span').last()).toHaveText(said);
 });
 
 test('the map stays while a region loads and when its request fails', async ({ page }) => {
@@ -252,6 +251,8 @@ test('the region bar names the region, its count and its companies, and leads ba
 });
 
 for (const n of [1, 2, 3, 4]) for (const width of [360, 820, 1440]) test(`a region with ${n} stories has a tidy front at ${width}px`, async ({ page }, info) => {
+  // Cards rise as they appear; here their final places are measured.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width, height: 900 });
   await openNews(page);
   const chosen = stories.filter(s => s.age < 30).slice(0, n).map((s, i) => ({ ...s, regions: ['sa'],
@@ -390,7 +391,9 @@ for (const motion of ['no-preference', 'reduce']) test(`the first view with moti
   await openNews(page);
   // The list never counts up: it is what a screen reader reads.
   expect(await inList(page, 'tc').locator('b').textContent()).toBe(String(expected('tc')));
-  if (motion === 'reduce') expect(await page.locator('.region-drawing.is-arriving').count()).toBe(0);
+  // The map plays its entrance when the reader gets to it, not below the fold.
+  if (motion === 'reduce') expect(await page.locator('.region-drawing:is(.is-waiting, .is-arriving)').count()).toBe(0);
+  await page.locator('.region-drawing').scrollIntoViewIfNeeded();
   await expect(page.locator('.region-mark[data-region="tc"] text')).toHaveText(String(expected('tc')));
   await expect(page.locator('.region-drawing.is-arriving')).toHaveCount(0);
   // Once a visit: returning from another tab shows the map as it is.

@@ -280,7 +280,7 @@ async def api_news_feed(limit: int = 60, days: int = 30, type: str | None = None
         body["publishers"] = notes.get("publishers", [])
         body["publisher_counts"] = notes.get("publisher_counts", {})
     if include_regions:
-        body.update({key: notes[key] for key in ("period", "regions", "total", "latest", "tickers") if key in notes})
+        body.update({key: notes[key] for key in ("period", "regions", "placed", "total", "tones", "latest", "tickers") if key in notes})
     if notes.get("untyped_tickers"):
         body["untyped_tickers"] = notes["untyped_tickers"]
     return http._json_safe(body)

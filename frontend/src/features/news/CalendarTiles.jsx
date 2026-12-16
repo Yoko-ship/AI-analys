@@ -2,6 +2,7 @@ import React from "react";
 import { addDays, countText, daysBetween } from "./calendarEvents.js";
 import { daySummary, weeksOf } from "./calendarWeeks.js";
 import { EventRow, TypeBar } from "./CalendarEvent.jsx";
+import { useTravel } from "./CalendarDays.jsx";
 import { PastBar } from "./CalendarPast.jsx";
 import { weekTitle } from "./calendarTitle.js";
 
@@ -29,10 +30,8 @@ function Tile({ days, cal, ctx }) {
     </article>;
 }
 
-const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
 export function CalendarTiles({ cal, ctx }) {
-  const { tx, today } = ctx, board = React.useRef(null), goingTo = React.useRef(null), { aim, seeWeek } = cal;
+  const { tx, today } = ctx, board = React.useRef(null), goingTo = React.useRef(null), travel = useTravel(), { aim, seeWeek } = cal;
   const weeks = weeksOf(cal.place.month), thisWeek = weeks.find(days => days.includes(today))?.[0];
   // Only weeks before this one fold, so a month that is over stays open.
   const before = weeks.filter(days => thisWeek && days[0] < thisWeek), folded = before.length > 0 && !cal.past;
@@ -44,7 +43,8 @@ export function CalendarTiles({ cal, ctx }) {
     const goal = day || board.current.querySelector(`[data-week="${aim.week}"]`);
     if (!goal) return;
     goingTo.current = goal;
-    goal.scrollIntoView({ block: goal === day && window.innerWidth > 760 && goal.offsetHeight < window.innerHeight / 2 ? "center" : "start", behavior: calm() ? "auto" : "smooth" });
+    goal.scrollIntoView({ block: goal === day && window.innerWidth > 760 && goal.offsetHeight < window.innerHeight / 2 ? "center" : "start", behavior: travel() });
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `travel` only reads how
   }, [aim]);
 
   // The title names the week under the bar, unless the page itself is on its way somewhere.

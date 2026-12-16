@@ -283,7 +283,8 @@ for (const by of ['Back', 'the link']) test(`leaving a disclosure by ${by} retur
   await page.waitForTimeout(200);
   const before = await page.evaluate(() => scrollY);
   expect(before).toBeGreaterThan(2000);
-  await card.getByRole('link').click();
+  // Playwright's own click may scroll the page first, and it is that place the reader would return to.
+  await card.getByRole('link').evaluate(link => link.click());
   const detail = page.getByTestId('corporate-event-detail');
   await expect(detail).toBeVisible();
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
@@ -357,6 +358,7 @@ test('a row wider than the page follows the mouse, and stands still under reduce
   await setupWeek(page, 900);
   const row = page.locator('.ce-soon .strip-row');
   await page.addStyleTag({ content: '.ce-soon-card { width: 500px !important }' });
+  await row.scrollIntoViewIfNeeded();
   const box = await row.boundingBox(), y = box.y + box.height / 2, left = () => row.evaluate(el => el.scrollLeft);
   const end = await row.evaluate(el => el.scrollWidth - el.clientWidth);
   await page.mouse.move(box.x + 5, y);

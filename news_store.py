@@ -1413,7 +1413,7 @@ def set_story_regions(news_id: int, regions: list[str] | None, *, editor: str) -
 
 
 def _describe_regions(stories: list[dict[str, Any]], region: str | None) -> dict[str, Any]:
-    """What the map, its list and the region bar say, from every story of the period."""
+    """What the page's header, the map, its list and the region bar say, from every story of the period."""
     counts = dict.fromkeys(news_regions.REGIONS, 0)
     newest: dict[str, dict[str, Any]] = {}
     tickers: Counter[str] = Counter()
@@ -1422,15 +1422,15 @@ def _describe_regions(stories: list[dict[str, Any]], region: str | None) -> dict
             counts[code] += 1
             if code not in newest or str(it.get("published_at") or "") > str(newest[code].get("published_at") or ""):
                 newest[code] = it
-        if region in it["regions"]:
+        if region is None or region in it["regions"]:
             tickers.update(dict.fromkeys(it.get("tickers") or [], 1))
-    about: dict[str, Any] = {
-        "total": len(stories), "regions": counts,
-        "latest": {code: {key: it.get(key) for key in _HEADLINE_FIELDS} for code, it in newest.items()}}
-    if region is not None:
-        about["tickers"] = [{"ticker": ticker, "count": count} for ticker, count in
-                            sorted(tickers.items(), key=lambda row: (-row[1], row[0]))[:_REGION_TICKERS]]
-    return about
+    tones = Counter(it.get("tone") for it in stories)
+    return {
+        "total": len(stories), "regions": counts, "placed": sum(bool(it["regions"]) for it in stories),
+        "tones": {tone: tones[tone] for tone in ("positive", "negative")},
+        "latest": {code: {key: it.get(key) for key in _HEADLINE_FIELDS} for code, it in newest.items()},
+        "tickers": [{"ticker": ticker, "count": count} for ticker, count in
+                    sorted(tickers.items(), key=lambda row: (-row[1], row[0]))[:_REGION_TICKERS]]}
 
 
 # A feed read by region already reads its whole period (90 days at most), so it may return all of it.
@@ -1459,8 +1459,8 @@ def get_news_feed(
     ``region`` keeps the stories about one region (:mod:`news_regions`). ``include_regions``
     adds ``regions`` to each item and to ``notes``: ``period`` (the whole days read, see
     :func:`region_period`), ``regions`` (stories per region, zeros included), ``total``,
-    ``latest`` (each region's newest headline) and, with a region, ``tickers`` (its most
-    mentioned ones). All cover the whole period after the noise floor and the merging,
+    ``placed`` (stories with a region), ``tones``, ``latest`` (each region's newest headline)
+    and ``tickers`` (the most mentioned ones, of the region when one is chosen). All cover the whole period after the noise floor and the merging,
     whatever ``limit`` and ``region`` are; the page without a region is still chosen from
     the newest rows, as it is without the counts. Only such a feed may ask for more than
     ``PAGE_LIMIT`` stories: up to ``PERIOD_LIMIT``, which returns every story it counted.

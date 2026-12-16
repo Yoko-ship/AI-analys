@@ -28,6 +28,7 @@
 .stream-day h3 b { color: var(--text); font-size: 54px; font-weight: 800; line-height: .95; letter-spacing: -.05em; }
 .stream-day h3 em { color: var(--text-secondary); font-size: 15px; font-style: normal; font-weight: 700; letter-spacing: -.01em; }
 .stream-day-count { color: var(--muted); font-size: 12.5px; }
+.stream-day-count small { display: block; font-size: inherit; }
 .stream-day-tone { display: flex; gap: 2px; height: 6px; overflow: hidden; border-radius: 6px; }
 .stream-day-tone i { min-width: 3px; background: var(--tone); }
 .stream-day-marks { display: flex; gap: 10px; color: var(--muted); font-size: 12px; font-weight: 600; }
@@ -56,7 +57,7 @@
 @keyframes story-fresh { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 60%, transparent); } 70%, 100% { box-shadow: 0 0 0 7px transparent; } }
 
 .story-art { --region: var(--accent); position: relative; display: block; overflow: hidden; background: radial-gradient(120% 120% at 100% 0, color-mix(in srgb, var(--region) 30%, transparent), transparent 70%), var(--surface-2); }
-.story-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform .7s cubic-bezier(.2, .7, .2, 1); }
+.story-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; transition: transform .7s cubic-bezier(.2, .7, .2, 1); }
 .story-art svg { position: absolute; inset: 8%; width: 84%; height: 84%; transition: transform .7s cubic-bezier(.2, .7, .2, 1); }
 .story-art path { fill: color-mix(in srgb, var(--region) 40%, transparent); stroke: var(--region); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .story-art .is-country path { fill: none; stroke: color-mix(in srgb, var(--accent) 60%, transparent); stroke-width: 1; }
@@ -154,6 +155,8 @@
   .stream-day h3 b, .is-compact .stream-day h3 b { font-size: 24px; letter-spacing: -.03em; }
   .stream-day h3 em { font-size: 13.5px; }
   .stream-day-count { margin-left: auto !important; }
+  .stream-day-count small { display: inline; }
+  .stream-day-count small::before { content: " · "; }
   .stream-day-tone { flex: 1 1 100%; height: 4px; }
   .stream-day :is(.stream-day-marks, .stream-day-hours, .stream-day-tickers) { display: none; }
 }

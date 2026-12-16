@@ -40,7 +40,8 @@ export function dayFacts(items) {
     count: items.length,
     positive: items.filter(item => item.tone === "positive").length,
     negative: items.filter(item => item.tone === "negative").length,
-    hours, peak: most ? hours.indexOf(most) : null,
+    // One story an hour is no peak.
+    hours, peak: most > 1 ? hours.indexOf(most) : null,
     tickers: [...named].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([ticker, count]) => ({ ticker, count })),
   };
 }

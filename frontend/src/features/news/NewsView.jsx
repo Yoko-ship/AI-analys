@@ -1,8 +1,6 @@
-import { NEWS_TX, newsRelTime } from "./editorial.jsx";
+import { NEWS_TX } from "./editorial.jsx";
 import React from "react";
 import "./newsDesk.css";
-import "./publisher-picker.css";
-import { PublisherLogo } from "./PublisherLogo.jsx";
 import { markSearchResult, trackProductAction } from '../../lib/productActions.js';
 import { CorporateEvents } from "./CorporateEvents.jsx";
 import { useTranslationTick } from "./newsTranslation.js";
@@ -10,14 +8,22 @@ import { NewsDeskCard, NewsDeskLead } from "./NewsCards.jsx";
 import { pickFront } from "./newsFront.js";
 import { NewsStream } from "./NewsStream.jsx";
 import { RowSkeleton } from "../../shared/PageSkeleton.jsx";
-import { NEWS_TABS } from "./newsRouting.js";
+import { NewsHeader } from "./NewsHeader.jsx";
+import { NewsTabs } from "./NewsTabs.jsx";
+import { NewsSearch, useSearchKey } from "./NewsSearch.jsx";
+import { SourcePicker } from "./SourcePicker.jsx";
+import { HEADER_COPY } from "./headerCopy.js";
+import { searchNews } from "./newsHeader.js";
+import { useNewsHeader } from "./useNewsHeader.js";
+import { useStoryArrival } from "./useStoryArrival.js";
+import { ReadingProgress } from "./ReadingProgress.jsx";
 import { NewsCalendarView } from "./NewsCalendarView.jsx";
 import { useEventCard } from "./useEventCard.js";
 import { useNewsFeed } from "./useNewsFeed.js";
 import { RegionMap } from "./RegionMap.jsx";
 import { RegionBar } from "./RegionBar.jsx";
 import { RegionFloat } from "./RegionFloat.jsx";
-import { nextPeriod, storyCount } from "./newsRegions.js";
+import { nextPeriod } from "./newsRegions.js";
 const storyKey = item => item.id ?? item.url;
 
 export function NewsView({
@@ -33,8 +39,8 @@ export function NewsView({
     state,
     tab,
     instrument,
-    publishers, selection, selectPublishers,
-    region, days: period, places, selectRegion, selectDays, stream, selectStream, reload,
+    publishers, publisherCounts, selection, selectPublishers,
+    region, days: period, places, selectRegion, selectDays, stream, selectStream, reload, retryRest,
     corporateEventId,
     corporateFilters, changeCorporateFilters,
     calendarDate, openCalendarDay,
@@ -59,22 +65,22 @@ export function NewsView({
   const activePublishers = publishers.filter(name => selection === null || selection.includes(name));
   const [newsSearch, setNewsSearch] = React.useState("");
   const searching = newsSearch.trim() !== "";
-  const searchLabel = language === "en" ? "Search news" : language === "uz" ? "Yangiliklarni qidirish" : "Поиск новостей";
-  const items = React.useMemo(() => {
-    const query = newsSearch.trim().toLocaleLowerCase();
-    return query ? sourceItems.filter(item => [item.title, item.title_ru, item.title_en, item.title_uz,
-      item.summary_ru, item.summary_en, item.summary_uz, ...(item.tickers || [])].filter(Boolean).join(" ").toLocaleLowerCase().includes(query)) : sourceItems;
-  }, [sourceItems, newsSearch]);
+  const items = React.useMemo(() => searchNews(sourceItems, newsSearch), [sourceItems, newsSearch]);
   const latest = React.useMemo(() => [...items].sort((a,b)=>String(b.published_at||'').localeCompare(String(a.published_at||''))),[items]);
   React.useEffect(() => {
-    if (!newsSearch.trim() || loading || error || ['corporate', 'calendar'].includes(tab)) return undefined;
+    if (!newsSearch.trim() || loading || error || !(whole || restFailed) || ['corporate', 'calendar'].includes(tab)) return undefined;
     // Only the returned feed is searched. No input text, headline or query hash leaves the browser.
     const timer = setTimeout(() => trackProductAction({ kind: items.length ? 'search' : 'search_empty',
       query_type: 'other', search_area: 'news_feed', search_scope: 'complete', result_count: items.length, language }), 500);
     return () => clearTimeout(timer);
-  }, [newsSearch, loading, error, tab, items.length, language]);
+  }, [newsSearch, loading, error, whole, restFailed, tab, items.length, language]);
   // A search is a list of matches; the whole feed and each region have a front page.
-  const front = React.useMemo(() => searching ? null : pickFront(top, { region: Boolean(region) }), [top, searching, region]);
+  // A small region's front would take every story and leave no list to filter: a filter asked for by the address gets the list.
+  const front = React.useMemo(() => {
+    if (searching) return null;
+    const picked = pickFront(top, { region: Boolean(region) });
+    return picked && (stream.topic || stream.tone) && picked.cards.length + 1 >= sourceItems.length ? null : picked;
+  }, [top, searching, region, stream, sourceItems.length]);
   const feedItems = React.useMemo(() => {
     const above = new Set(front ? [front.lead, ...front.cards].map(storyKey) : []);
     return latest.filter(item => !above.has(storyKey(item)));
@@ -86,101 +92,100 @@ export function NewsView({
   // A choice made far down the page, on a story or in the small panel, opens the
   // new list from its start; one made on the map leaves the map where it is.
   const map = React.useRef(null), results = React.useRef(null);
+  const restart = React.useRef(false);
   const toResults = () => {
     const header = document.querySelector(".topbar")?.offsetHeight || 0;
-    if (results.current?.getBoundingClientRect().top < header) results.current.scrollIntoView({ block: "start" });
+    restart.current = results.current?.getBoundingClientRect().top < header;
   };
+  // Once the choice is drawn: what stands above the list differs with a region and without.
+  React.useLayoutEffect(() => {
+    if (restart.current) results.current?.scrollIntoView({ block: "start" });
+    restart.current = false;
+  }, [region, period]);
   const chooseRegion = code => { toResults(); selectRegion(code); };
   const chooseDays = value => { toResults(); selectDays(value); };
   const longer = nextPeriod(period);
   const story = { language, onOpen: openStory, securitiesMap, onRegion: places ? chooseRegion : undefined };
-  const dtx = tx.desk || NEWS_TX.ru.desk;
-  const updated = latest[0] && latest[0].published_at ? newsRelTime(latest[0].published_at, language) : "";
+  const dtx = tx.desk || NEWS_TX.ru.desk, copy = HEADER_COPY[language] || HEADER_COPY.ru;
+  const page = React.useRef(null);
+  useSearchKey(page);
+  useStoryArrival(page);
+  const header = useNewsHeader({ tab, language, general: { items: top, listed: sourceItems.length, places, days: period, ready: !loading && !error } });
+  // A headline pressed in the running line is found below, whatever hid it: a search or the feed's own filters.
+  const [sought, setSought] = React.useState(null);
+  React.useEffect(() => {
+    if (!sought) return undefined;
+    const found = page.current.querySelector(`[data-story="${CSS.escape(String(sought.id))}"]`);
+    if (!found) { onOpenNews(sought.item); return undefined; }
+    found.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    found.classList.add("is-found");
+    const timer = setTimeout(() => found.classList.remove("is-found"), 2600);
+    return () => { clearTimeout(timer); found.classList.remove("is-found"); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only a press starts the search for it
+  }, [sought]);
+  const pickLine = ({ item }) => {
+    if (tab === "calendar") eventCard.open(item);
+    else if (tab === "corporate") {
+      changeCorporateFilters(was => ({ ...was, query: item.organization || item.tickers?.[0] || "" }));
+      tabs.current.scrollIntoView({ block: "start" });
+    } else {
+      setNewsSearch("");
+      if (stream.topic || stream.tone) selectStream({ topic: "", tone: "" });
+      setSought({ id: storyKey(item), item });
+    }
+  };
+  const tabs = React.useRef(null), often = places?.tickers?.region === region ? places.tickers.named : [];
   const corporateDetail = tab === "corporate" && Boolean(corporateEventId);
-  return <div className={`news-view led newsdesk${corporateDetail ? " newsdesk--corporate-article" : ""}`}>
-      {!corporateDetail && <header className="newsdesk-head">
-        <div>
-          {tab === 'calendar' && <button type="button" className="newsdesk-back" onClick={() => selectTab('general')}>← {tx.title}</button>}
-          <h1>{tab === 'calendar' ? language === 'en' ? 'Events calendar' : language === 'uz' ? 'Voqealar taqvimi' : 'Календарь событий' : tx.title}</h1>
-          <p>{tab === "corporate" && instrument !== "all" && tx.instrumentHint && tx.instrumentHint[instrument] || tx.tabHint && tx.tabHint[tab] || tx.subtitle}</p>
-        </div>
-        {!loading && tab !== "calendar" && tab !== "corporate" && <div className="newsdesk-updated">
-            {updated && <span>{dtx.updated} {updated}</span>}
-            <span>{storyCount(items.length, newsSearch.trim() ? undefined : region ? places?.counts[region] : places?.total, language)}</span>
-          </div>}
-      </header>}
-
-      <div className="newsdesk-tabbar">
-      <nav className="newsdesk-tabs" aria-label={tx.title}>
-        {NEWS_TABS.map(t => <button
-          key={t.key}
-          type="button"
-          data-track-control="news_tab" data-track-value={t.key} data-tab={t.key}
-          className={`newsdesk-tab ${tab === t.key ? "active" : ""}`}
-          aria-current={tab === t.key ? "page" : undefined}
-          onClick={() => selectTab(t.key)}
-        >
-            {tx.tabs && tx.tabs[t.key] || t.key}
-          </button>)}
-      </nav>
-      </div>
+  return <div className={`news-view led newsdesk${corporateDetail ? " newsdesk--corporate-article" : ""}`} ref={page}>
+      <ReadingProgress region={tab === "general" ? region : null} />
+      {!corporateDetail && <NewsHeader tab={tab} title={tx.title} section={tab !== "general" && tx.tabs?.[tab]} language={language}
+        hint={tab === "corporate" && instrument !== "all" && tx.instrumentHint?.[instrument] || copy.hints[tab]}
+        {...header} onPick={pickLine} counts={places?.counts} region={region} />}
+      <div className="newsdesk-tabbar" ref={tabs}><NewsTabs tab={tab} names={tx.tabs} title={tx.title} count={places?.total} onSelect={selectTab} /></div>
 
       {tab === "general" && <>
         <div className="newsdesk-tools">
-          <label className="newsdesk-search">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></svg>
-            <input type="search" aria-label={searchLabel} placeholder={searchLabel} value={newsSearch} onChange={e => setNewsSearch(e.target.value)} />
-          </label>
+          <NewsSearch value={newsSearch} onChange={setNewsSearch} language={language} />
           {(publishers.length > 0 || selection !== null) && <button type="button" className="publisher-trigger"
             aria-expanded={sourcesOpen} aria-controls="news-publishers" onClick={() => setSourcesOpen(!sourcesOpen)}>
             {tx.publishers.title} <span>{selection === null ? tx.publishers.all : activePublishers.length}</span>
           </button>}
         </div>
-        {sourcesOpen && <div className="publisher-panel" id="news-publishers" role="group" aria-label={tx.publishers.title}>
-          <div className="publisher-actions">
-            <strong>{tx.publishers.title}</strong>
-            <button type="button" onClick={() => selectPublishers(null)}>{tx.publishers.selectAll}</button>
-            <button type="button" onClick={() => selectPublishers([])}>{tx.publishers.deselectAll}</button>
-          </div>
-          <div className="publisher-options">{publishers.map(name =>
-            <label key={name}>
-              <input type="checkbox" checked={activePublishers.includes(name)} onChange={e => {
-                const next = e.target.checked ? [...activePublishers, name] : activePublishers.filter(item => item !== name);
-                selectPublishers(next.length === publishers.length ? null : next);
-              }} />
-              <PublisherLogo name={name} />
-              {name}
-            </label>
-          )}</div>
-        </div>}
+        {sourcesOpen && <SourcePicker publishers={publishers} counts={publisherCounts} selection={selection} onSelect={selectPublishers} language={language} tx={tx.publishers} />}
+        {/* A chosen region names its own securities in its bar. */}
+        {!region && places && (often.length > 0 || places.tickers.region !== null) && <div className="news-often" role="group" aria-label={copy.often6}><span aria-hidden="true">{copy.often6}:</span>
+            {often.map(({ ticker, count }) => {
+              const chosen = newsSearch.trim().toUpperCase() === ticker;
+              return <button key={ticker} type="button" aria-pressed={chosen} title={copy.only(ticker)} data-track-control="news_often" data-track-value={ticker} onClick={() => setNewsSearch(chosen ? "" : ticker)}><b>{ticker}</b> {count}</button>;
+            })}</div>}
         {/* A search is answered right below it, not under the map. */}
         {places && !searching && <RegionMap {...places} region={region} days={period} language={language} tx={tx.regions}
           onRegion={chooseRegion} onDays={chooseDays} anchor={map} />}
         <div className="region-results" ref={results} />
-        {places && region && !searching && <RegionBar region={region} counts={places.counts} tickers={places.tickers?.region === region ? places.tickers.named : []}
+        {places && region && <RegionBar region={region} counts={places.counts} tickers={places.tickers?.region === region ? places.tickers.named : []}
           language={language} tx={tx.regions} securitiesMap={securitiesMap} onRegion={chooseRegion} onOpenCompany={onOpenCompany} />}
       </>}
 
-      {tab === "corporate" ? <CorporateEvents apiFetch={apiFetch} signedIn={signedIn} securitiesMap={securitiesMap} language={language} favoriteTickers={favoriteTickers} instrument={instrument} onInstrument={selectInstrument} filters={corporateFilters} onFilters={changeCorporateFilters} onOpenDay={openCalendarDay} onOpenCompany={onOpenCompany} /> : tab === "calendar" ? <NewsCalendarView key={calendarDate || "today"} date={calendarDate} card={eventCard} language={language} securitiesMap={securitiesMap} onOpenCompany={onOpenCompany} onOpenAnnouncement={onOpenAnnouncement} onOpenNews={onOpenNews} /> : loading ? <div className="newsdesk-loading" role="status" aria-label={tx.loadingText}>
+      {tab === "corporate" ? <CorporateEvents apiFetch={apiFetch} signedIn={signedIn} securitiesMap={securitiesMap} language={language} favoriteTickers={favoriteTickers} instrument={instrument} onInstrument={selectInstrument} filters={corporateFilters} onFilters={changeCorporateFilters} onOpenDay={openCalendarDay} onOpenCompany={onOpenCompany} onReport={header.report} /> : tab === "calendar" ? <NewsCalendarView key={calendarDate || "today"} date={calendarDate} card={eventCard} onReport={header.report} language={language} securitiesMap={securitiesMap} onOpenCompany={onOpenCompany} onOpenAnnouncement={onOpenAnnouncement} onOpenNews={onOpenNews} /> : loading ? <div className="newsdesk-loading" role="status" aria-label={tx.loadingText}>
           <div className="newsdesk-front" aria-hidden="true">
             <span className="newsdesk-loading-lead" />
             {[0, 1, 2, 3].map(i => <span key={i} className="newsdesk-loading-card" />)}
           </div>
           <RowSkeleton rows={4} />
-        </div> : error ? <div className="led-empty">{tx.error}</div> : !items.length ? <div className="led-empty">
+        </div> : error ? <div className="led-empty">{tx.error}</div> : !items.length && (whole || restFailed) ? <div className="led-empty">
           {selection?.length === 0 ? tx.publishers.empty : newsSearch.trim() ? language === "en" ? "No news matches your search." : language === "uz" ? "So‘rovingiz bo‘yicha yangiliklar yo‘q." : "По вашему запросу новостей нет." : region ? <>
             {tx.regions.empty}
             <span className="region-next">
               {longer && <button type="button" onClick={() => chooseDays(longer)}>{tx.regions.longer[longer]}</button>}
               <button type="button" onClick={() => chooseRegion(null)}>{tx.regions.all}</button>
             </span>
-          </> : tab === "general" ? tx.empty : tx.emptyTab || tx.empty}
+          </> : <>{tx.empty}{longer && <span className="region-next"><button type="button" onClick={() => chooseDays(longer)}>{tx.regions.longer[longer]}</button></span>}</>}
         </div> : <div className="newsdesk-board">
           {front && <section className={`newsdesk-front has-${front.cards.length}`} aria-label={dtx.main}>
             <NewsDeskLead item={front.lead} {...story} />
             {front.cards.map(item => <NewsDeskCard key={item.id || item.url} item={item} {...story} />)}
           </section>}
-          {(feedItems.length > 0 || !whole) && <NewsStream items={feedItems} whole={whole} failed={restFailed} onRetry={reload} searching={searching}
+          {(feedItems.length > 0 || !whole) && <NewsStream items={feedItems} all={latest} whole={whole} failed={restFailed} onRetry={retryRest} searching={searching}
             place={[region || "", period, selection === null ? "*" : selection.join(","), newsSearch.trim().toLowerCase()].join("|")} filters={stream} onFilters={selectStream} story={story} language={language} />}
         </div>}
       {tab === "general" && places && !searching && <RegionFloat anchor={map} {...places} region={region} days={period} language={language} tx={tx.regions}

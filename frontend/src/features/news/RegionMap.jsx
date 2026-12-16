@@ -51,7 +51,8 @@ function Caption({ name, count, latest, language }) {
 export function RegionMap({ counts, total, latest, period, region, days, language, tx, onRegion, onDays, anchor }) {
   const names = REGION_NAMES[language] || REGION_NAMES.ru;
   const [pointed, setPointed] = React.useState(null);
-  const share = useRegionArrival(REGION_CODES.length, Boolean(region));
+  const drawing = React.useRef(null);
+  const { share, waiting } = useRegionArrival(drawing, REGION_CODES.length, Boolean(region));
   const zoom = regionZoom(region);
   const pointer = code => ({ ...pick(code, region, onRegion), onPointerEnter: () => setPointed(code), onPointerLeave: () => setPointed(null) });
   const markAt = code => {
@@ -71,7 +72,7 @@ export function RegionMap({ counts, total, latest, period, region, days, languag
       </header>
       <div className="region-body">
         <div className="region-canvas">
-          <svg className={`region-drawing${region ? " has-choice" : ""}${share < 1 ? " is-arriving" : ""}${share ? "" : " is-uncounted"}`} viewBox={VIEW_BOX} aria-hidden="true">
+          <svg ref={drawing} className={`region-drawing${region ? " has-choice" : ""}${waiting ? " is-waiting" : share < 1 ? " is-arriving" : ""}${share ? "" : " is-uncounted"}`} viewBox={VIEW_BOX} aria-hidden="true">
             <g className="region-stage" style={{ transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})` }}>
               <RegionShapes counts={counts} region={region} pointed={pointed} pointer={pointer} />
               {region !== "tc" && <path className="region-lead" d={`M${CAPITAL_MARK.x},${CAPITAL_MARK.y}L${REGION_SHAPES.tc.x},${REGION_SHAPES.tc.y}`} />}

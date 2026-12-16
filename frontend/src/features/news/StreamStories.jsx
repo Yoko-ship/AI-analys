@@ -21,7 +21,7 @@ function useForm(item, story) {
 /** The day's first story with a photo: the whole width, the words over the picture. */
 function Feature({ item, story }) {
   const { picture, onPictureError, figure, region, kicker, link, text } = useForm(item, story);
-  return <article className="stream-story newsdesk-feature">
+  return <article data-story={item.id ?? item.url} className="stream-story newsdesk-feature">
       <StoryArt className="is-cover" picture={picture} onPictureError={onPictureError} region={region} />
       <span className="newsdesk-feature-copy">
         <span className="story-marks"><Time item={item} /><Figure text={figure} /><Fresh story={story} item={item} /></span>
@@ -33,7 +33,7 @@ function Feature({ item, story }) {
 /** Time and tone at the left, the words, the picture at the right. */
 function Row({ item, story }) {
   const { picture, onPictureError, region, kicker, link, text } = useForm(item, story), art = picture || region;
-  return <article className={`stream-story newsdesk-row ${toneOf(item)}${art ? " has-art" : ""}`}>
+  return <article data-story={item.id ?? item.url} className={`stream-story newsdesk-row ${toneOf(item)}${art ? " has-art" : ""}`}>
       <span className="newsdesk-row-time"><Time item={item} /><Fresh story={story} item={item} /></span>
       <span className="newsdesk-row-copy">{kicker}{link}{text}</span>
       {art && <StoryArt className="newsdesk-row-picture" picture={picture} onPictureError={onPictureError} region={region} />}
@@ -43,7 +43,7 @@ function Row({ item, story }) {
 /** One of two cards side by side, the picture on top. */
 function Tile({ item, story }) {
   const { picture, onPictureError, figure, region, kicker, link, text } = useForm(item, story);
-  return <article className={`stream-story newsdesk-tile ${toneOf(item)}`}>
+  return <article data-story={item.id ?? item.url} className={`stream-story newsdesk-tile ${toneOf(item)}`}>
       <span className="newsdesk-tile-top"><StoryArt className="newsdesk-tile-picture" picture={picture} onPictureError={onPictureError} region={region} /><Time item={item} /><Figure text={figure} /></span>
       <span className="newsdesk-tile-copy"><Fresh story={story} item={item} />{kicker}{link}{text}</span>
     </article>;
@@ -53,7 +53,7 @@ function Tile({ item, story }) {
 function Brief({ item, story }) {
   const { figure, link, head, text } = useForm(item, story), words = EDNEWS_TX[story.language] || EDNEWS_TX.ru, toned = toneOf(item);
   const tickers = newsDeskTickers(item).slice(0, 3), regions = item.regions || [];
-  return <article className={`stream-story newsdesk-brief ${toned} topic-${item.type}`}>
+  return <article data-story={item.id ?? item.url} className={`stream-story newsdesk-brief ${toned} topic-${item.type}`}>
       <span className="newsdesk-brief-top"><Time item={item} />{words.cat[item.type] && <span className={`newsdesk-type is-${item.type}`}>{words.cat[item.type]}</span>}
         <Fresh story={story} item={item} />{item.source && <span className="newsdesk-row-source">{item.source}</span>}</span>
       <Figure text={figure} />
@@ -70,7 +70,7 @@ function Brief({ item, story }) {
 /** The short view: one line a story. */
 export function Line({ item, story }) {
   const { link } = useForm(item, story), words = EDNEWS_TX[story.language] || EDNEWS_TX.ru, toned = toneOf(item);
-  return <article className={`stream-story newsdesk-line ${toned}`}>
+  return <article data-story={item.id ?? item.url} className={`stream-story newsdesk-line ${toned}`}>
       <Time item={item} /><i title={toned ? words.tone[item.tone] : undefined} aria-hidden="true" />{link}
       <span className="newsdesk-line-foot"><Fresh story={story} item={item} />{newsDeskTickers(item).slice(0, 2).map(ticker => <b key={ticker}>{ticker}</b>)}{item.source}</span>
     </article>;

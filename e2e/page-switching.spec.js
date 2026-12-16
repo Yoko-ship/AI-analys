@@ -36,7 +36,7 @@ test('returning to the news replaces the kept feed with the collected one', asyn
   await openTab(page, 'Главная');
   site.items = [{...feed()[0], id: 9999, title: 'Новая публикация после возвращения'}, ...feed()];
   await openTab(page, 'Новости');
-  await expect(page.getByText('Новая публикация после возвращения')).toBeVisible();
+  await expect(stories(page).filter({hasText: 'Новая публикация после возвращения'})).toBeVisible();
 });
 
 test('a failed refresh keeps the stories the reader already had', async ({page}) => {

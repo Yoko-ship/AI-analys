@@ -6,7 +6,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { interceptNav } from './editorial.jsx';
 import { localizedPath } from '../../lib/languagePath.js';
 import { safeHref } from '../../lib/safeHref.js';
-import { addDays, formatDay, tashkentToday } from './calendarEvents.js';
+import { addDays, daysBetween, formatDay, tashkentToday } from './calendarEvents.js';
 import { FEED_DAYS, corporateParams, defaultFilters, listPeriod, pickText as pick } from './corporateFeed.js';
 import { newsQuery } from './newsRegions.js';
 import { UPCOMING_DAYS, useCalendarEvents } from './useNewsCalendar.js';
@@ -79,7 +79,7 @@ function StoryDocuments({ story, tx, lang, locale, onUpdated, article = false })
   </>;
 }
 
-export function CorporateEvents({ language, favoriteTickers = NO_TICKERS, instrument = 'all', onInstrument, filters, onFilters, onOpenDay, onOpenCompany, apiFetch, signedIn, securitiesMap={} }) {
+export function CorporateEvents({ language, favoriteTickers = NO_TICKERS, instrument = 'all', onInstrument, filters, onFilters, onOpenDay, onOpenCompany, apiFetch, signedIn, securitiesMap={}, onReport }) {
   const lang=COPY[language]?language:'ru', tx=COPY[lang], locale=lang==='en'?'en-GB':lang==='uz'?'uz-UZ':'ru-RU';
   const [reload,setReload]=useState(0);
   const {from,to}=listPeriod(filters), today=tashkentToday();
@@ -116,6 +116,8 @@ export function CorporateEvents({ language, favoriteTickers = NO_TICKERS, instru
     }).then(body=>{keep(body);setData({...body,from,to});setLoading(false);}).catch(e=>{if(e.name!=='AbortError'&&!kept){setError(true);setLoading(false);}});
     return ()=>controller.abort();
   },[eventsPath,reload,from,to]);
+  const days=daysBetween(from,to)+1;
+  useEffect(()=>{ onReport?.('corporate',loading||error?null:{stories:data.items||[],days}); },[onReport,loading,error,data,days]);
   const [held,setHeld]=useState([]),[holdingsError,setHoldingsError]=useState(false);
   useEffect(()=>{
     if(!signedIn||!apiFetch){setHeld([]);return;}

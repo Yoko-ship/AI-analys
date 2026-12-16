@@ -24,7 +24,7 @@ const readFeed = (path, signal) => fetch(path, { signal }).then(r => r.json()).t
 function readAnswer(d, region) {
   const items = d.items || [], of = region ? d.regions?.[region] : d.total;
   return { items, publishers: d.publishers || [], publisherCounts: d.publisher_counts || {}, whole: !(of > items.length),
-    places: d.regions ? { counts: d.regions, total: d.total, period: d.period, latest: d.latest,
+    places: d.regions ? { counts: d.regions, total: d.total, placed: d.placed, tones: d.tones, period: d.period, latest: d.latest,
       // The companies named in one region's news must not stand under another's while it loads.
       tickers: { region, named: d.tickers || [] } } : null };
 }
@@ -107,7 +107,9 @@ export function useNewsFeed({}) {
   const selectRegion = React.useCallback(code => show({ region: code }), [show]);
   const selectDays = React.useCallback(value => show({ days: value }), [show]);
   const selectStream = React.useCallback(next => show({ stream: next }), [show]);
+  const askRest = React.useRef(null);
   React.useEffect(() => {
+    askRest.current = null;
     const controller = new AbortController();
     const initial = keptFeed(tab, selection, region, days);
     setState(initial);
@@ -130,9 +132,18 @@ export function useNewsFeed({}) {
       }
       // A list read before stays while it is read again: it would jump if it were cut to the first stories.
       if (!initial.whole) show(first.items, false);
-      const { items: all } = readAnswer(await readFeed(feedPath(selection, region, days, ALL), signal), region);
-      keep({ ...first, all, whole: true });
-      show(all, true);
+      const rest = async () => {
+        try {
+          const { items: all } = readAnswer(await readFeed(feedPath(selection, region, days, ALL), signal), region);
+          keep({ ...first, all, whole: true });
+          show(all, true);
+        } catch {
+          if (!signal.aborted) setState(was => was.whole ? was : { ...was, restFailed: true });
+        }
+      };
+      // Asked again, it leaves the stories already read where they are.
+      askRest.current = () => { setState(was => ({ ...was, restFailed: false })); rest(); };
+      await rest();
     };
     // A failed refresh is not a reason to take away stories already on screen.
     load().catch(() => {
@@ -153,6 +164,7 @@ export function useNewsFeed({}) {
     corporateFilters, changeCorporateFilters,
     selectTab,
     selectInstrument,
-    reload: () => setReloadKey(n => n + 1)
+    reload: () => setReloadKey(n => n + 1),
+    retryRest: () => askRest.current ? askRest.current() : setReloadKey(n => n + 1)
   };
 }

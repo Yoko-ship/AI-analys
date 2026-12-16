@@ -1,10 +1,5 @@
 /* The general feed: a front page for the stories that matter most, then every
    other story under the day it was published. */
-/* One field, not a labelled field inside a card. */
-.newsdesk .newsdesk-tools { margin: 4px 0 20px; }
-.newsdesk .newsdesk-tools .newsdesk-search { position: relative; display: block; max-width: 460px; padding: 0; border: 0; background: none; }
-.newsdesk .newsdesk-tools .newsdesk-search input { width: 100%; padding-left: 42px; }
-.newsdesk .newsdesk-search svg { position: absolute; top: 50%; left: 14px; color: var(--muted); transform: translateY(-50%); pointer-events: none; }
 .newsdesk .publisher-trigger { min-height: 44px; border-radius: var(--workspace-control-radius); font-size: 14px; }
 .newsdesk-board { display: grid; gap: 40px; margin-top: 4px; }
 .newsdesk-front { display: grid; grid-template-columns: minmax(0, 1.5fr) repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(clamp(244px, 14vw, 360px), auto)); gap: 20px; }
@@ -90,9 +85,6 @@
 @media (min-width: 621px) and (max-width: 1180px) {
   .newsdesk-lead.has-art { flex-direction: row; align-items: stretch; }
   .newsdesk-lead-picture { flex: 0 0 56%; align-self: flex-start; }
-}
-@media (max-width: 760px) {
-  .newsdesk .newsdesk-tools .newsdesk-search { max-width: none; }
 }
 @media (max-width: 620px) {
   .newsdesk-board { gap: 28px; }
