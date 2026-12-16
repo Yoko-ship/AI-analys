@@ -19,9 +19,9 @@ import { AppLanguagePill, AppMoreSheet, AppTabBar, OfflineNotice } from "./AppSh
 const nativeApp = isNativeApp();
 
 export function useShell({ session: sessionModule, preferences: preferencesModule, navigation: navigationModule, market: marketModule, notifications: notificationsModule, auth: authModule, toasts: toastsModule }) {
-  const { token, user, canAccessCatalog } = sessionModule;
+  const { token, user, canAccessCatalog, canRead } = sessionModule;
   const { language, setLanguage, toggleTheme, theme } = preferencesModule;
-  const { activeView, setActiveView, openNewsTab } = navigationModule;
+  const { activeView, returnView, setActiveView, openNewsTab } = navigationModule;
   const { catalogStatus } = marketModule;
   const { setNotifOpen, notifCount, notifOpen, notifItems, updateNotificationState, openNotification } = notificationsModule;
   const { handleLogout, showMarketWelcome } = authModule;
@@ -476,7 +476,9 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
         </footer>}
       </div>
 
-      {nativeApp && activeView !== "auth" && <AppTabBar language={language} activeView={activeView} moreOpen={moreOpen}
+      {/* A login screen met on the way to a personal screen keeps that screen's
+          tab lit; without guest access there is nowhere else to go, so no tabs. */}
+      {nativeApp && (activeView !== "auth" || canRead) && <AppTabBar language={language} activeView={returnView || activeView} moreOpen={moreOpen}
         onMarket={() => openTab("market")}
         onWatchlist={() => openTab("watchlist")}
         onNews={() => openTab("news")}

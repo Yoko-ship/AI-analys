@@ -32,6 +32,7 @@ import server.accounts.notifications as accounts_notifications
 import server.accounts.routes as accounts_routes
 import server.audit.routes as audit_routes
 import server.auth.access as auth_access
+import server.auth.app_guest as app_guest
 import server.auth.routes as auth_routes
 import server.bonds.routes as bonds_routes
 import server.catalog.routes as catalog_routes
@@ -238,6 +239,7 @@ from collection_ops import routes as collection_routes
 app.include_router(collection_routes.router)
 include_member_router(app, research_routes.router)
 app.include_router(auth_routes.router)
+app.include_router(app_guest.router)
 app.include_router(accounts_routes.router)
 include_member_router(app, catalog_routes.router)
 include_member_router(app, comparison_routes.router)

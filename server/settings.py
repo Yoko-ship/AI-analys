@@ -14,7 +14,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 FEATURE_FLAGS: dict[str, bool] = {
     key: os.getenv(f"FLAG_{key.upper()}", "1").strip().lower() not in {"0", "false", "no"}
     for key in ("catalog_v2", "metrics_v2", "tiers_v1", "multiples_v2",
-                "market_validation_v1", "map_v2", "audit_v1")
+                "market_validation_v1", "map_v2", "audit_v1", "app_guest")
 }
 
 

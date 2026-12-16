@@ -42,7 +42,7 @@ def test_anything_else_needs_a_session(monkeypatch, env, req, db):
 def test_only_a_local_app_installs_the_exception(monkeypatch):
     from fastapi import APIRouter, FastAPI
     from server.auth import member_routes
-    from server.auth.access import _require_user
+    from server.auth.app_guest import _require_reader
 
     def mounted(env):
         monkeypatch.setenv('APP_ENV', env)
@@ -52,5 +52,5 @@ def test_only_a_local_app_installs_the_exception(monkeypatch):
         route = next(r for r in app.routes if getattr(r, 'path', '') == '/api/thing')
         return {d.call for d in route.dependant.dependencies}
 
-    assert mounted('production') == {_require_user}
+    assert mounted('production') == {_require_reader}
     assert mounted('local') == {member_routes._require_member}

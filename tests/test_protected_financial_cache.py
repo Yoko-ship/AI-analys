@@ -5,7 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import api
-from server.auth.access import _require_user
+from conftest import sign_in
 from server.company import financials
 
 
@@ -22,7 +22,7 @@ def test_financial_responses_require_authentication_after_logout(monkeypatch, pr
     anonymous = client.get(path)
     assert anonymous.status_code == 401
     with monkeypatch.context() as signed_in:
-        signed_in.setitem(api.app.dependency_overrides, _require_user, lambda: SimpleNamespace(id=1))
+        sign_in(signed_in, SimpleNamespace(id=1))
         response = client.get(path)
         assert response.status_code == 200
         assert response.json()["value"] == 120

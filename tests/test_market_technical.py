@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import api
+from conftest import sign_in
 import catalogue.market_store as quotes
 import securities_catalog as securities
 import server.auth.access as access
@@ -30,8 +31,7 @@ def source(monkeypatch):
         calls.append((codes, days))
         return {f'UZ{t}': rows for t, rows in data.items() if f'UZ{t}' in codes}
     monkeypatch.setattr(quotes, 'get_quote_history', read)
-    monkeypatch.setitem(api.app.dependency_overrides, access._require_user,
-                        lambda: SimpleNamespace(id=1, email='admin@example.test', email_verified=True))
+    sign_in(monkeypatch, SimpleNamespace(id=1, email='admin@example.test', email_verified=True))
     monkeypatch.setattr(access, '_admin_role', lambda user: 'administrator')
     return data, calls, TestClient(api.app)
 
@@ -170,6 +170,6 @@ def test_non_administrators_are_rejected_before_reading_quotes(source, monkeypat
 
 
 def test_anonymous_request_is_rejected(source, monkeypatch):
-    monkeypatch.delitem(api.app.dependency_overrides, access._require_user)
+    monkeypatch.setattr(api.app, 'dependency_overrides', {})
     assert source[2].get('/api/market/technical').status_code == 401
     assert source[1] == []

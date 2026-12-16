@@ -146,6 +146,8 @@ const TEXTS = {
         registerOk: "Аккаунт создан",
         logoutOk: "Выход выполнен",
         authRequired: "Сначала выполните вход",
+        signInToSave: "Войдите, чтобы сохранить {ticker}",
+        starNotSaved: "Не удалось сохранить {ticker}. Нажмите на звезду ещё раз.",
       },
     },
     profile: {
@@ -483,6 +485,8 @@ const TEXTS = {
         registerOk: "Account created",
         logoutOk: "Signed out",
         authRequired: "Please sign in first",
+        signInToSave: "Sign in to save {ticker}",
+        starNotSaved: "Could not save {ticker}. Tap the star again.",
       },
     },
     profile: {
@@ -820,6 +824,8 @@ const TEXTS = {
         registerOk: "Akkaunt yaratildi",
         logoutOk: "Chiqish amalga oshirildi",
         authRequired: "Avval tizimga kiring",
+        signInToSave: "{ticker} ni saqlash uchun tizimga kiring",
+        starNotSaved: "{ticker} saqlanmadi. Yulduzchani yana bosing.",
       },
     },
     profile: {

@@ -1,4 +1,4 @@
-import { Suspense, useEffect } from "react";
+import { Suspense, useEffect, useSyncExternalStore } from "react";
 import { loadConfig } from "./lib/flags.js";
 import { setTrackedUser } from "./lib/track.js";
 import { LandingView } from "./features/landing/index.js";
@@ -28,13 +28,19 @@ import { useShell } from "./app/useShell.jsx";
 import { useFavorites } from "./features/profile/index.js";
 import { FeatureBoundary } from "./app/FeatureBoundary.jsx";
 import { nativeView } from "./lib/nativeApp.js";
+import { appGuest, guestView } from "./lib/guestAccess.js";
 
 function App() {
   useEffect(() => { loadConfig(); }, []);
   const preferences = usePreferences();
   const sessionState = useSession(preferences.language);
+  // The mobile app shows market data without an account; on the website this is
+  // always false and everything past the landing page needs a signed-in user.
+  const guest = useSyncExternalStore(appGuest.subscribe, appGuest.getSnapshot) === "open";
   const session = {
    ...sessionState,
+   guest,
+   canRead: guest || Boolean(sessionState.user),
    canAccessCatalog: canOpenCatalog(sessionState, { development: import.meta.env.DEV, hostname: globalThis.location?.hostname }),
    favoriteTickers: new Set((sessionState.profile?.favorites || []).map(item => String(item?.ticker || "").trim().toUpperCase()).filter(Boolean)),
    profileUser: sessionState.profile?.user || sessionState.user,
@@ -43,10 +49,12 @@ function App() {
   };
   useEffect(() => { setTrackedUser(session.user && session.user.id); }, [session.user]);
   const destination = useNavigation({ language: preferences.language });
-  // The mobile app has no landing page: its start URL "/" is the board, which
-  // a signed-out user meets as the login screen through the same lock.
+  // The mobile app has no landing page: its start URL "/" is the board. Its
+  // personal screens, and every screen once guest access is turned off, meet a
+  // signed-out user as the login screen through the same lock.
   const requestedView = nativeView(destination.activeView);
   const locked = !session.user && !['main', 'auth'].includes(requestedView)
+    && !(guest && guestView(requestedView))
     && !(requestedView === 'catalog' && session.canAccessCatalog);
   const navigation = { ...destination, returnView: locked ? requestedView : null, activeView: locked ? 'auth' : requestedView };
   const toasts = useToasts();

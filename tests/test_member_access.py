@@ -7,6 +7,7 @@ import server.auth.access as access
 
 
 def test_all_data_reads_require_a_member_including_future_routes():
+    from server.auth.app_guest import _require_reader
     from fastapi.routing import APIRoute
     public = {'/api/config', '/api/campaigns/{key}/visit'}
     for route in api.app.routes:
@@ -15,7 +16,7 @@ def test_all_data_reads_require_a_member_including_future_routes():
         path = route.path.replace('/api/v2/', '/api/', 1)
         if not path.startswith('/api/') or path.startswith(('/api/auth/', '/api/admin/', '/api/marketing/media/')) or path in public:
             continue
-        assert any(d.call is access._require_user for d in route.dependant.dependencies), route.path
+        assert any(d.call in (access._require_user, _require_reader) for d in route.dependant.dependencies), route.path
 
 
 @pytest.mark.parametrize('prefix', ['/api', '/api/v2'])

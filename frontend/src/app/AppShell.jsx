@@ -9,7 +9,7 @@ const say = (language, ru, uz, en) => (language === "en" ? en : language === "uz
 // account open from «Ещё», so that tab stays lit while they are on screen.
 const MARKET_VIEWS = ["market", "company", "chart", "bond"];
 const NEWS_VIEWS = ["news", "newsArticle", "announcementArticle"];
-const MORE_VIEWS = ["heatmap", "issuers", "bankfx", "companyCompare", "catalog", "profile", "feedback"];
+const MORE_VIEWS = ["heatmap", "issuers", "bankfx", "companyCompare", "catalog", "profile", "auth", "feedback"];
 
 export function appTabOf(view, moreOpen = false) {
   if (moreOpen || MORE_VIEWS.includes(view)) return "more";
@@ -33,8 +33,29 @@ function Icon({ name }) {
   );
 }
 
+const typing = () => document.activeElement?.matches?.("input, textarea, select, [contenteditable]") || false;
+
+// Android shrinks the page for the keyboard, which would lift the tabs over the
+// field being typed in. Focus alone does not tell: closing the keyboard keeps it.
+function useKeyboardOpen() {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    let width = window.innerWidth;
+    let tallest = window.innerHeight;
+    const update = () => {
+      if (window.innerWidth !== width) { width = window.innerWidth; tallest = 0; }
+      tallest = Math.max(tallest, window.innerHeight);
+      setOpen(typing() && window.innerHeight < tallest * 0.8);
+    };
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
+  return open;
+}
+
 export function AppTabBar({ language, activeView, moreOpen, onMarket, onWatchlist, onNews, onMore }) {
   const current = appTabOf(activeView, moreOpen);
+  const keyboardOpen = useKeyboardOpen();
   const tabs = [
     ["market", say(language, "Рынок", "Bozor", "Market"), onMarket],
     ["watch", say(language, "Избранное", "Tanlanganlar", "Watchlist"), onWatchlist],
@@ -42,7 +63,7 @@ export function AppTabBar({ language, activeView, moreOpen, onMarket, onWatchlis
     ["more", say(language, "Ещё", "Yana", "More"), onMore],
   ];
   return (
-    <nav className="app-tabbar" aria-label={say(language, "Разделы", "Bo'limlar", "Sections")}>
+    <nav className="app-tabbar" hidden={keyboardOpen} aria-label={say(language, "Разделы", "Bo'limlar", "Sections")}>
       {tabs.map(([key, label, onSelect]) => (
         <button key={key} type="button" className="app-tab" aria-current={current === key ? "page" : undefined} onClick={onSelect}>
           <span className="app-tab-icon"><Icon name={key} /></span>
@@ -69,7 +90,7 @@ export function AppMoreSheet({ language, user, canAccessCatalog, theme, onToggle
     ...(canAccessCatalog ? [["catalog", say(language, "Каталог отчётов", "Hisobotlar katalogi", "Report catalog")]] : []),
   ];
   const account = [
-    ["profile", say(language, "Профиль", "Profil", "Profile")],
+    user ? ["profile", say(language, "Профиль", "Profil", "Profile")] : ["auth", say(language, "Войти", "Kirish", "Sign in")],
     ["feedback", say(language, "Обратная связь", "Fikr-mulohaza", "Feedback")],
   ];
   const row = ([view, label]) => (

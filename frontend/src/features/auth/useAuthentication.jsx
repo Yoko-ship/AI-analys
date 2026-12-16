@@ -1,5 +1,5 @@
 import { MarketWelcomeDialog } from './MarketWelcomeDialog.jsx';
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { REMEMBER_KEY as AUTH_REMEMBER_KEY } from "../../session/session.js";
 import { t } from "../../shared/i18n.jsx";
 import { passwordStrength, translateAuthError } from "../../lib/passwordStrength.js";
@@ -16,7 +16,7 @@ const testGuest = nativeApp ? testGuestCredentials() : null;
 
 export function useAuthentication({ navigation: navigationModule, session: sessionModule, toasts: toastsModule, preferences: preferencesModule, market: marketModule }) {
   const { activeView, setActiveView } = navigationModule;
-  const { acceptSession, loadProfile, endSession, token, profileUser } = sessionModule;
+  const { acceptSession, loadProfile, endSession, token, profileUser, guest } = sessionModule;
   const { addToast } = toastsModule;
   const { language } = preferencesModule;
   const { marketRows, securitiesMap } = marketModule;
@@ -52,6 +52,17 @@ export function useAuthentication({ navigation: navigationModule, session: sessi
       .catch(() => {});
     return () => { alive = false; };
   }, [activeView, navigationModule.returnView]);
+
+  useEffect(() => {
+    // Leaving the login screen drops a reset nobody asked a code for yet; a form
+    // that waits for an emailed code stays.
+    if (activeView !== "auth") setAuthFlow((flow) => (flow?.kind === "forgot" && flow.step === "email" ? null : flow));
+  }, [activeView]);
+
+  useLayoutEffect(() => {
+    // The app's tabs and stars open the login from anywhere down a page.
+    if (nativeApp && activeView === "auth") window.scrollTo(0, 0);
+  }, [activeView]);
 
   useEffect(() => {
     if (!authFlow || resendAt <= Date.now()) return undefined;
@@ -107,11 +118,21 @@ export function useAuthentication({ navigation: navigationModule, session: sessi
     }).then((r) => r.json());
   }
 
+  // Where a finished sign-in leads. A locked screen opens by itself. The app's
+  // login is a step aside from reading, so it returns to the page it was opened
+  // from and leaves no login form in the Back history; the website opens the profile.
+  function leaveLogin() {
+    if (navigationModule.returnView) return;
+    if (!nativeApp) setActiveView("profile");
+    else if (window.history.length > 1) window.history.back();
+    else setActiveView("market");
+  }
+
   function finishOauthLogin(newToken, providerName) {
     acceptSession({ token: newToken }, { remember: rememberLogin });
     const providerLabel = providerName === "google" ? "Google" : providerName || "";
     addToast(providerLabel ? `${providerLabel}: ${t(language, "auth.messages.loginOk")}` : t(language, "auth.messages.loginOk"), "success");
-    if (!navigationModule.returnView) setActiveView("profile");
+    leaveLogin();
   }
 
   const handleOauthOtp = async (event) => {
@@ -144,9 +165,13 @@ export function useAuthentication({ navigation: navigationModule, session: sessi
     acceptSession(data, { remember: rememberLogin });
     setAuthMessage(t(language, "auth.messages.loginOk"));
     setAuthOtpRequired(false);
-    setLoginForm((current) => ({ ...current, otp: "" }));
+    // Nothing typed stays behind for whoever opens the form after a sign-out.
+    setLoginForm({ email: "", password: "", otp: "" });
+    setRegisterForm({ full_name: "", email: "", password: "" });
+    setShowLoginPassword(false);
+    setShowRegisterPassword(false);
     addToast(t(language, "auth.messages.loginOk"), "success");
-    if (!navigationModule.returnView) setActiveView("profile");
+    leaveLogin();
   };
 
   const handleLogin = (event) => {
@@ -310,7 +335,9 @@ export function useAuthentication({ navigation: navigationModule, session: sessi
 
   const handleLogout = async () => {
     const revoked = endSession();
-    setActiveView("auth");
+    setAuthMessage("");
+    // Where reading needs no account, signing out goes back to the market.
+    setActiveView(guest ? "market" : "auth");
     addToast(t(language, "auth.messages.logoutOk"), "info");
     await revoked;
   };

@@ -26,6 +26,10 @@ html.is-native-app {
   padding-bottom: var(--app-tabbar-h);
 }
 
+.app-tabbar[hidden] {
+  display: none;
+}
+
 /* Material 3 navigation bar: 4 destinations, pill indicator on the active one. */
 .app-tabbar {
   position: fixed;
@@ -412,9 +416,9 @@ html.is-native-app {
 }
 
 /* ── Sign-in (DESIGN.md screen 9) ─────────────────────────────────────────────
-   The first screen of the app is the form and nothing else: no site header
-   (its «Войти» button points at the screen it is on), no market strip (it has
-   no quotes to show before sign-in), no card frame around the form. */
+   The screen is the form and nothing else: no site header (its «Войти» button
+   points at the screen it is on), no market strip, no card frame around the
+   form. The tabs below it lead back to the data, which needs no account. */
 .is-native-app .view-auth .topbar,
 .is-native-app .view-auth .app-footer,
 .is-native-app .auth-market-strip {
@@ -426,16 +430,20 @@ html.is-native-app {
 }
 
 .is-native-app .view-auth .auth-hub-card {
+  /* The frame is not drawn, so its inset would only push «Войти» under the tabs. */
+  margin-top: 0;
+  padding-top: 0;
   border-color: transparent;
   background: transparent;
   box-shadow: none;
 }
 
+/* Scrolls away with the form, and messages are drawn over it. */
 .app-language-pill {
-  position: fixed;
+  position: absolute;
   top: calc(12px + env(safe-area-inset-top));
   right: 16px;
-  z-index: 900;
+  z-index: 10;
   display: inline-flex;
   align-items: center;
   gap: 6px;

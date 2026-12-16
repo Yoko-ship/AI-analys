@@ -62,13 +62,20 @@ def isolated_terminal_journal(monkeypatch, tmp_path):
         journal._buffer.clear()
 
 
+def sign_in(monkeypatch, user):
+    """`user` is signed in: for the routes that ask who it is, and for the data
+    routes, whose guard also admits the mobile app's guest pass."""
+    import api
+    from server.auth.app_guest import _require_reader
+
+    for guard in (subject_server_auth_access._require_user, _require_reader):
+        monkeypatch.setitem(api.app.dependency_overrides, guard, lambda: user)
+
+
 @pytest.fixture
 def authenticated_reader(monkeypatch):
     """Opt in only for data-contract tests; authorization tests use real guards."""
-    import api
-
-    monkeypatch.setitem(api.app.dependency_overrides, subject_server_auth_access._require_user,
-                        lambda: SimpleNamespace(id=1, email="reader@example.test"))
+    sign_in(monkeypatch, SimpleNamespace(id=1, email="reader@example.test"))
 
 
 @pytest.fixture(autouse=True)

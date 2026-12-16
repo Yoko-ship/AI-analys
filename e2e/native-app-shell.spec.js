@@ -9,26 +9,41 @@ const stocks = [
   { ticker: 'HMKB', type: 'stock', isin: 'UZHMKB', name: 'Hamkorbank', last_price: 95.49, close_price: 90, volume: 8e8, last_trade_date: '2026-08-07' },
 ];
 
-async function openApp(page, { native = true, signedIn = true, path = '/', favorites = [], width = 360 } = {}) {
+async function openApp(page, { native = true, signedIn = true, path = '/', favorites = [], width = 360, guest = false, token = 'app-member' } = {}) {
   const errors = [];
   const serverCalls = [];
+  const passes = [];
+  let live = signedIn;
   page.on('pageerror', (error) => errors.push(error.message));
   await page.setViewportSize({ width, height: 800 });
-  await page.addInitScript(({ native, signedIn }) => {
+  await page.addInitScript(({ native, token }) => {
     if (native) window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android' };
     try {
       localStorage.setItem('uz_track_internal', '1');
       sessionStorage.setItem('uz_sponsor_seen', '1');
-      if (signedIn) localStorage.setItem('uz_stock_analyzer_token', 'app-member');
+      if (token && !sessionStorage.getItem('seeded')) localStorage.setItem('uz_stock_analyzer_token', token);
+      sessionStorage.setItem('seeded', '1');
     } catch { /* storage blocked */ }
-  }, { native, signedIn });
+  }, { native, token: signedIn || token === 'expired' ? token : '' });
   // Anything addressed to the real server that the handlers below miss.
   await page.route('https://uzstock.uz/**', (route) => route.fulfill({ status: 404, body: '' }));
   await page.route('**/api/**', (route) => {
     const url = new URL(route.request().url());
     serverCalls.push(url.origin + url.pathname);
     const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-    if (url.pathname === '/api/auth/me') return signedIn ? json({ user: { id: 7, email: 'app@example.test' } }) : json({ detail: 'no' }, 401);
+    // The server's rules: a guest pass when guest access is on, and data only
+    // for a live session or that pass.
+    if (url.pathname === '/api/app/guest') return guest ? json({ ok: true, pass: 'guest-pass', expires_at: Date.now() / 1000 + 30 * 86400 }) : json({ detail: 'Guest access is turned off' }, 404);
+    if (route.request().method() === 'GET' && !/^\/api\/(auth\/|config)/.test(url.pathname)) {
+      const headers = route.request().headers();
+      passes.push(headers['x-app-guest'] || null);
+      const admitted = headers.authorization ? live : headers['x-app-guest'] === 'guest-pass' && !/^\/api\/(profile|favorites|portfolio|notifications)/.test(url.pathname);
+      if (native && !admitted) return json({ detail: 'Authorization header is required' }, 401);
+    }
+    if (url.pathname === '/api/auth/login') { live = true; return json({ ok: true, token: 'app-member', user: { id: 7, email: 'app@example.test' } }); }
+    if (url.pathname === '/api/auth/options') return json({ ok: true, email_codes: true });
+    if (url.pathname === '/api/favorites') return json({ ok: true, favorites });
+    if (url.pathname === '/api/auth/me') return live ? json({ user: { id: 7, email: 'app@example.test' } }) : json({ detail: 'no' }, 401);
     if (url.pathname === '/api/market/stocks') return json({ stocks, updated_at: '2026-08-07T10:00:00Z' });
     if (url.pathname === '/api/securities') return json({ ok: true, securities: Object.fromEntries(stocks.map((s) => [s.ticker, { ...s, security_type: 'stock' }])) });
     if (url.pathname === '/api/companies') return json({ companies: stocks.map((s) => ({ ticker: s.ticker, company_name: s.name })) });
@@ -36,7 +51,7 @@ async function openApp(page, { native = true, signedIn = true, path = '/', favor
     return json({ ok: true });
   });
   await page.goto(path);
-  return { errors, serverCalls };
+  return { errors, serverCalls, passes };
 }
 
 test('the website keeps its own header and gets no app tab bar', async ({ page }) => {
@@ -47,13 +62,196 @@ test('the website keeps its own header and gets no app tab bar', async ({ page }
   expect(errors).toEqual([]);
 });
 
-test('the app opens on the login screen when nobody is signed in', async ({ page }) => {
+// uzstock-mobile DECISIONS.md D-19: the app reads market data without an account.
+for (const width of [320, 360]) {
+  test(`without an account the app opens on the board at ${width}px`, async ({ page }) => {
+    const { errors, serverCalls, passes } = await openApp(page, { signedIn: false, guest: true, width });
+    await expect(page.locator('.market-table tbody tr').first()).toContainText(/KVTS|HMKB/);
+    await expect(page.locator('input[type="password"]')).toHaveCount(0);
+    await expect(page.locator('.toast')).toHaveCount(0);
+    expect(serverCalls.filter((call) => call.endsWith('/api/app/guest'))).toHaveLength(1);
+    expect(passes.length).toBeGreaterThan(3);
+    expect(new Set(passes)).toEqual(new Set(['guest-pass']));
+
+    const tabs = page.locator('nav.app-tabbar');
+    await tabs.getByRole('button', { name: 'Новости' }).click();
+    await expect(page).toHaveURL(/\/news/);
+    await expect(page.locator('input[type="password"]')).toHaveCount(0);
+
+    // «Ещё» offers signing in instead of a profile nobody has.
+    await tabs.getByRole('button', { name: 'Ещё' }).click();
+    const more = page.getByRole('dialog', { name: 'Ещё' });
+    await expect(more.getByRole('button', { name: 'Профиль' })).toHaveCount(0);
+    await expect(more.getByRole('button', { name: 'Выйти' })).toHaveCount(0);
+    await more.getByRole('button', { name: 'Войти' }).click();
+    await expect(page.locator('input[type="password"]').first()).toBeVisible();
+    await expect(tabs.getByRole('button', { name: 'Ещё' })).toHaveAttribute('aria-current', 'page');
+
+    // Signing in is optional, so the tabs stay and lead back to the data, and
+    // they do not cover the end of the form.
+    if (width === 360) {
+      // A common phone (360×780) less its status and gesture bars: the button
+      // that submits the form is on the first screen, not under the tabs.
+      await page.setViewportSize({ width, height: 705 });
+      const submit = await page.locator('.auth-primary-button').boundingBox();
+      expect(submit.y + submit.height).toBeLessThanOrEqual((await tabs.boundingBox()).y);
+    }
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const note = await page.locator('.auth-privacy-note').boundingBox();
+    expect(note.y + note.height).toBeLessThanOrEqual((await tabs.boundingBox()).y);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+    await tabs.getByRole('button', { name: 'Рынок' }).click();
+    await expect(page.locator('.market-table tbody tr').first()).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+}
+
+async function signIn(page) {
+  await page.locator('input[type="email"]').fill('app@example.test');
+  await page.locator('input[type="password"]').first().fill('password-1');
+  await page.locator('.auth-primary-button').click();
+}
+
+for (const saved of [false, true]) {
+  test(`a star tapped without an account is kept through signing in (${saved ? 'already' : 'not yet'} on the account)`, async ({ page }) => {
+    const toggles = [];
+    page.on('request', (request) => { if (request.url().endsWith('/api/favorites/toggle')) toggles.push(request.postDataJSON()); });
+    const { errors } = await openApp(page, { signedIn: false, guest: true, favorites: saved ? [{ ticker: 'KVTS' }] : [] });
+    await page.locator('.market-table tbody tr').filter({ hasText: 'KVTS' }).first().getByText('KVTS').first().click();
+    const bar = page.locator('.company-app-bar');
+    await expect(bar).toContainText('KVTS');
+    await page.evaluate(() => window.scrollTo(0, 400));
+    await bar.getByRole('button', { name: 'Избранное' }).click();
+    // Why the form appeared, as information: nothing went wrong.
+    const toast = page.locator('.toast');
+    await expect(toast).toContainText('Войдите, чтобы сохранить KVTS');
+    await expect(toast).not.toContainText('Ошибка', { ignoreCase: true });
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    await signIn(page);
+    // Back on the company, with the star on. A toggle would remove one that the
+    // account already had.
+    await expect(bar).toContainText('KVTS');
+    await expect(page).toHaveURL(/\/company\/KVTS$/);
+    await expect(page.locator('input[type="password"]')).toHaveCount(0);
+    if (saved) {
+      await expect(bar.getByRole('button', { name: 'Избранное' })).toHaveAttribute('aria-pressed', 'true');
+      await page.waitForLoadState('networkidle');
+      expect(toggles).toEqual([]);
+    } else {
+      await expect.poll(() => toggles.length).toBe(1);
+      expect(toggles[0]).toMatchObject({ ticker: 'KVTS' });
+    }
+    // The login form is not left behind in the Back history.
+    await page.goBack();
+    await expect(page.locator('.market-table tbody tr').first()).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+}
+
+test('a star is forgotten when the reader leaves the login form instead', async ({ page }) => {
+  const toggles = [];
+  page.on('request', (request) => { if (request.url().endsWith('/api/favorites/toggle')) toggles.push(request.url()); });
+  await openApp(page, { signedIn: false, guest: true, path: '/company/KVTS' });
+  await page.locator('.company-app-bar').getByRole('button', { name: 'Избранное' }).click();
+  const tabs = page.locator('nav.app-tabbar');
+  await tabs.getByRole('button', { name: 'Новости' }).click();
+  await tabs.getByRole('button', { name: 'Ещё' }).click();
+  await page.getByRole('dialog', { name: 'Ещё' }).getByRole('button', { name: 'Войти' }).click();
+  await signIn(page);
+  await expect(page).toHaveURL(/\/news$/);
+  await page.waitForLoadState('networkidle');
+  expect(toggles).toEqual([]);
+});
+
+test('signing out returns to the market and leaves nothing typed in the form', async ({ page }) => {
+  await openApp(page, { signedIn: false, guest: true });
+  const tabs = page.locator('nav.app-tabbar');
+  const openMore = () => tabs.getByRole('button', { name: 'Ещё' }).click();
+  const more = page.getByRole('dialog', { name: 'Ещё' });
+  await openMore();
+  await more.getByRole('button', { name: 'Войти' }).click();
+  await signIn(page);
+  await openMore();
+  await more.getByRole('button', { name: 'Выйти' }).click();
+  await expect(page.locator('.market-table tbody tr').first()).toBeVisible();
+  await openMore();
+  await more.getByRole('button', { name: 'Войти' }).click();
+  await expect(page.locator('input[type="email"]')).toHaveValue('');
+  await expect(page.locator('input[type="password"]').first()).toHaveValue('');
+  await expect(page.locator('.auth-message')).toHaveText('');
+});
+
+// Android shrinks the page when the keyboard opens, which lifted the tabs over
+// the field being typed in. Closing the keyboard keeps the focus.
+test('the tabs make room for the keyboard', async ({ page }) => {
+  await openApp(page, { signedIn: false, guest: true, path: '/watchlist' });
+  const tabs = page.locator('nav.app-tabbar');
+  await page.locator('input[type="email"]').focus();
+  await expect(tabs).toBeVisible();
+  await page.setViewportSize({ width: 360, height: 460 });
+  await expect(tabs).toBeHidden();
+  await page.setViewportSize({ width: 360, height: 800 });
+  await expect(tabs).toBeVisible();
+});
+
+test('the language pill scrolls away with the form instead of covering it', async ({ page }) => {
+  await openApp(page, { signedIn: false, guest: true, path: '/watchlist' });
+  const pill = page.locator('.app-language-pill');
+  await page.setViewportSize({ width: 360, height: 560 });
+  const before = await pill.boundingBox();
+  await page.evaluate(() => window.scrollTo(0, 120));
+  await expect.poll(async () => Math.round((await pill.boundingBox()).y)).toBe(Math.round(before.y - 120));
+});
+
+test('a half-started password reset does not replace the login form later', async ({ page }) => {
+  await openApp(page, { signedIn: false, guest: true, path: '/watchlist' });
+  await page.getByRole('button', { name: 'Забыли пароль?' }).click();
+  await expect(page.locator('input[type="password"]')).toHaveCount(0);
+  const tabs = page.locator('nav.app-tabbar');
+  await tabs.getByRole('button', { name: 'Рынок' }).click();
+  await tabs.getByRole('button', { name: 'Избранное' }).click();
+  await expect(page.locator('input[type="password"]').first()).toBeVisible();
+});
+
+test('opening «Избранное» asks for an account and comes back after signing in', async ({ page }) => {
+  const { errors } = await openApp(page, { signedIn: false, guest: true });
+  const tabs = page.locator('nav.app-tabbar');
+  await tabs.getByRole('button', { name: 'Избранное' }).click();
+  await expect(page).toHaveURL(/\/watchlist$/);
+  await expect(page.locator('input[type="password"]').first()).toBeVisible();
+  await expect(tabs.getByRole('button', { name: 'Избранное' })).toHaveAttribute('aria-current', 'page');
+
+  await signIn(page);
+  await expect(page.getByRole('heading', { name: 'Избранное', level: 1 })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+// A session ends on the server (30 days, or a password change elsewhere): the
+// reader loses the account, not the market.
+test('an expired session turns into guest reading, not a login screen or an empty board', async ({ page }) => {
+  const { errors } = await openApp(page, { signedIn: false, guest: true, token: 'expired' });
+  await expect(page.locator('.market-table tbody tr').first()).toContainText(/KVTS|HMKB/);
+  await expect(page.locator('input[type="password"]')).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('uz_stock_analyzer_token'))).toBeNull();
+  await expect(page.locator('.toast')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('the website never asks for a guest pass and keeps its sign-in wall', async ({ page }) => {
+  const { serverCalls } = await openApp(page, { native: false, signedIn: false, guest: true, path: '/market' });
+  await expect(page.locator('input[type="password"]').first()).toBeAttached();
+  await expect(page.locator('.market-table')).toHaveCount(0);
+  expect(serverCalls.filter((call) => call.endsWith('/api/app/guest'))).toEqual([]);
+});
+
+test('with guest access turned off the app opens on the login screen', async ({ page }) => {
   const { errors, serverCalls } = await openApp(page, { signedIn: false });
   await expect(page.locator('input[type="password"]').first()).toBeVisible();
   // The app's own origin is https://localhost, which is not a developer's
   // machine: it must not ask production for the local demo session.
   expect(serverCalls.filter((call) => call.endsWith('/api/auth/local-session'))).toEqual([]);
-  // The login screen is the app's first screen (DESIGN.md screen 9); the web's
+  // Here the login screen is the only screen (DESIGN.md screen 9); the web's
   // «why sign in» dialog for visitors who clicked the board does not cover it.
   await expect(page.locator('dialog.guest-welcome[open]')).toHaveCount(0);
   await expect(page.locator('nav.app-tabbar')).toHaveCount(0);

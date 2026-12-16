@@ -28,6 +28,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import api
+from conftest import sign_in
 import catalogue.market_store as market_store
 import catalogue.otc_store as otc_store
 import collectors.openinfo.otc as otc
@@ -277,8 +278,7 @@ def test_collect_banks_the_screener_and_rebuilds_recent_days_skipping_incomplete
 
 def test_otc_board_is_for_administrators_only(store, monkeypatch):
     store.upsert_sessions(otc.sessions_from_screener(screener_raw()))
-    monkeypatch.setitem(api.app.dependency_overrides, access._require_user,
-                        lambda: SimpleNamespace(id=1, email='reader@example.test', email_verified=True))
+    sign_in(monkeypatch, SimpleNamespace(id=1, email='reader@example.test', email_verified=True))
     monkeypatch.setattr(access, '_admin_role', lambda user: None)
     client = TestClient(api.app)
     assert client.get('/api/market/otc').status_code == 403
