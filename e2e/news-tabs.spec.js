@@ -230,7 +230,7 @@ test("the calendar is in the news tabs without duplicate buttons or sidebar prev
   await expect(page).toHaveURL(/tab=calendar$/);
   await page.locator(".newsdesk-tabs").getByRole("button", { name: "Корпоративные новости", exact: true }).click();
   await expect(page.getByTestId("corporate-events")).toBeVisible();
-  await expect(page.locator(".ce-heading").getByRole("button", { name: /Календарь/ })).toHaveCount(0);
+  await expect(page.locator(".ce-feed").getByRole("button", { name: /Календарь/ })).toHaveCount(0);
 });
 
 test("the market menu still opens its own sections", async ({ page }) => {

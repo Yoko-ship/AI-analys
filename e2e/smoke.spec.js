@@ -1945,7 +1945,7 @@ memberTest('workspace headings and panels share the same visual system', async (
     ['/market', '.market-board-head h2', '.market-board', '16px'],
     ['/news', '.newsdesk-head h1', '.newsdesk-lead', '18px'],
     ['/news?tab=calendar', '.newscal-month', '.newscal', '16px'],
-    ['/news?tab=corporate', '.ce-heading h2', '.ce-empty', '16px'],
+    ['/news?tab=corporate', '.newsdesk-head h1', '.ce-empty', '16px'],
   ];
   for (const [route, heading, panel, radius] of routes) {
     await page.goto(route);

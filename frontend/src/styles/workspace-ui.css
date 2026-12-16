@@ -94,12 +94,12 @@
 /* Application-wide primitives: retain each page's data layout while sharing
    the heading family, card geometry, input treatment and focus state. */
 :root body :is(.concept-page-heading, .newsdesk-head, .market-hero, .catalog-terminal-header,
-  .company-page-header, .bondsec-header, .ce-heading, .ce-dialog, .pf, .led, .cmp) {
+  .company-page-header, .bondsec-header, .ce-dialog, .pf, .led, .cmp) {
   --led-serif: var(--workspace-title);
 }
 :root body :is(.concept-page-heading h1, .concept-page-heading h2, .newsdesk-head h1,
   .market-hero-title, .market-board-head h2, .catalog-terminal-header h1, .company-page-name, .bondsec-title,
-  .ce-heading h2, .ce-story h3, .ce-document h3, .ce-dialog h2, .led-title,
+  .ce-story h3, .ce-document h3, .ce-dialog h2, .led-title,
   .led-lead-title, .led-section-title, .cmp-title, .pf h2) {
   font-family: var(--workspace-title); letter-spacing: -.025em;
 }
