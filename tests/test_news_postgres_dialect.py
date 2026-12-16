@@ -94,6 +94,9 @@ def test_the_write_path_speaks_postgres(captured):
     assert news_store.upsert_news([ITEM]) == 1
     news_store.image_urls_for([ITEM["url"]])
     news_store.set_image_urls({ITEM["url"]: "https://example.test/a.jpg"})
+    news_store.region_review()
+    news_store.region_review("текст")
+    news_store.set_story_regions(1, ["sa"], editor="7")
     _assert_translates_clean(captured)
 
 

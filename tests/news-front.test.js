@@ -35,11 +35,24 @@ test('a quiet period has no front: a few stories read better as a list', () => {
   assert.equal(pickFront([item(1, '2026-12-15T09:00:00'), item(2, '2026-12-15T08:00:00'), ...[3, 4, 5, 6].map(i => item(i, '2026-11-20T09:00:00'))]), null);
 });
 
+test('a region has a front from its first story, whatever the story\'s day', () => {
+  const feed = Array.from({ length: 7 }, (_, i) => item(i, `2026-${12 - i}-10T09:00:00`.replace(/-(\d)-/, '-0$1-'), i === 2 ? 'x.jpg' : null));
+  for (const n of [1, 2, 3, 4, 5, 7]) {
+    const { lead, cards } = pickFront(feed.slice(0, n), { region: true });
+    assert.equal(lead.id, n > 2 ? 2 : 0, `${n}`);
+    assert.equal(cards.length, Math.min(n - 1, 4));
+    assert.equal(new Set([lead, ...cards]).size, cards.length + 1);
+  }
+  assert.equal(pickFront([], { region: true }), null);
+  assert.equal(pickFront([item(1, null)], { region: true }).lead.id, 1);
+});
+
 test('stories are grouped under the day they were published, undated ones last', () => {
   const groups = groupByDay([item(1, '2026-12-15T09:00:00'), item(2, '2026-12-15 01:00:00'), item(3, '2026-12-14'), item(4, null)], '2026-12-15', 'ru');
   assert.deepEqual(groups.map(g => [g.label, g.items.map(x => x.id)]), [['Сегодня', [1, 2]], ['Вчера', [3]], ['', [4]]]);
   const older = groupByDay([item(1, '2026-12-12T09:00:00')], '2026-12-15', 'ru')[0];
   assert.equal(older.label, '12 декабря');
+  assert.equal(groupByDay([item(1, '2026-12-12T09:00:00')], '2026-12-15', 'uz')[0].label, '12-dekabr');
   assert.equal(groupByDay([item(1, '2025-12-12T09:00:00')], '2026-12-15', 'ru')[0].label, '12 декабря 2025 г.');
 });
 

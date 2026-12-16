@@ -1,3 +1,4 @@
+import { dayMonth } from "../../lib/dayMonth.js";
 import { plural } from "../../lib/plural.js";
 // The region and the period a reader picked on the general news tab.
 // The same codes as news_regions.py on the server.
@@ -24,6 +25,15 @@ export const REGION_NAMES = {
 };
 export const NEWS_PERIODS = [7, 30, 90];
 export const DEFAULT_PERIOD = 30;
+/** What an empty region offers next; the longest period has nothing after it. */
+export const nextPeriod = days => NEWS_PERIODS.find(value => value > days) ?? null;
+
+/** «16 ноября — 15 декабря», from the days the server counted. */
+export function periodDates(period, language) {
+  if (!period) return "";
+  const year = period.start.slice(0, 4) !== period.end.slice(0, 4);
+  return [period.start, period.end].map(day => dayMonth(day, language, { year })).join(" — ");
+}
 
 /** The news page's query string: one writer for every choice the page keeps there. */
 export function newsQuery({ tab, instrument, region, days }) {

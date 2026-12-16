@@ -173,6 +173,16 @@ const REACTION = {
   volume_vs_normal: { value: 2.4, status: "ok", baseline_sessions: 30, baseline_volume: 10000 },
 };
 
+// Market, catalog, news, calendar and company pages open for a signed-in reader only
+// (member-access.spec.js checks what a guest sees there), so their tests use memberTest.
+const READER_TOKEN = "smoke-reader";
+const memberTest = test.extend({
+  page: async ({ page }, use) => {
+    await page.addInitScript(token => localStorage.setItem("uz_stock_analyzer_token", token), READER_TOKEN);
+    await use(page);
+  },
+});
+
 async function mockApi(page) {
   await page.route("**/api/**", (route) => {
     const p = new URL(route.request().url()).pathname;
@@ -192,7 +202,8 @@ async function mockApi(page) {
     if (p === "/api/market/trade-stats") return j({ ok: true, stats: {}, refreshed_at: "2026-07-31T12:00:00Z", quotes_refreshed_at: "2026-07-31T11:10:04Z", trade_date: "20260731" });
     if (p === "/api/market/stocks") return j(STOCKS);
     if (p === "/api/market/trades") return j({ total_volume: 7.8e6, total_trade_count: 73 });
-    if (p === "/api/auth/me") return j({ user: null }, 401);
+    if (p === "/api/auth/me") return route.request().headers().authorization === `Bearer ${READER_TOKEN}`
+      ? j({ user: { id: 97, full_name: "Reader", email: "reader@example.test" } }) : j({ user: null }, 401);
     if (p === "/api/notifications") return j({ count: 0, notifications: [] });
     if (p === "/api/catalog/status") return j({ last_sync: null });
     if (p === "/api/news") return j({ ok: true, count: 3, items: [
@@ -297,7 +308,7 @@ test("boots to the landing view without uncaught errors", async ({ page }) => {
   expect(errors, errors.join("\n")).toHaveLength(0);
 });
 
-test("deferred market code shows a readable loading state and leaves navigation usable", async ({ page }, testInfo) => {
+memberTest("deferred market code shows a readable loading state and leaves navigation usable", async ({ page }, testInfo) => {
   let release;
   const ready = new Promise(resolve => { release = resolve; });
   await page.route(/\/assets\/MarketView-[^/]+\.m?js$/, async route => {
@@ -316,7 +327,7 @@ test("deferred market code shows a readable loading state and leaves navigation 
 });
 
 for (const saved of [null, ['change', 'pe', 'pb', 'roe', 'finRevenue', 'currentRatio']])
-test(`market data and code start before the main application downloads (${saved ? 'saved financial columns' : 'default columns'})`, async ({page}) => {
+memberTest(`market data and code start before the main application downloads (${saved ? 'saved financial columns' : 'default columns'})`, async ({page}) => {
   if (saved) await page.addInitScript(cols => localStorage.setItem('uz_market_cols_v3', JSON.stringify(cols)), saved);
   let release;
   const gate = new Promise(resolve => {release = resolve;});
@@ -345,7 +356,7 @@ test(`market data and code start before the main application downloads (${saved 
   } finally {release();}
 });
 
-test("a failed feature download offers reload and recovers without losing the shell", async ({ page }, testInfo) => {
+memberTest("a failed feature download offers reload and recovers without losing the shell", async ({ page }, testInfo) => {
   const chunk = /\/assets\/MarketView-[^/]+\.m?js$/;
   await page.route(chunk, route => route.abort("failed"));
   await page.goto("/market");
@@ -358,7 +369,7 @@ test("a failed feature download offers reload and recovers without losing the sh
   await expect(page.locator(".market-table-wrap")).toBeVisible();
 });
 
-test("module navigation preserves market filters through browser back and forward", async ({ page }) => {
+memberTest("module navigation preserves market filters through browser back and forward", async ({ page }) => {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/market");
@@ -378,7 +389,7 @@ test("module navigation preserves market filters through browser back and forwar
   expect(errors).toEqual([]);
 });
 
-test("module routing preserves hidden workspace redirects and the bonds alias", async ({ page }) => {
+memberTest("module routing preserves hidden workspace redirects and the bonds alias", async ({ page }) => {
   await page.route("**/api/bonds", (route) => route.fulfill({ json: { ok: true, items: [], count: 0 } }));
   for (const path of ["/analysis"]) {
     await page.goto(path);
@@ -390,7 +401,7 @@ test("module routing preserves hidden workspace redirects and the bonds alias", 
   await expect(page.locator(".bonds-head")).toBeVisible();
 });
 
-test("shared market data keeps the board, company and chart aligned", async ({ page }, testInfo) => {
+memberTest("shared market data keeps the board, company and chart aligned", async ({ page }, testInfo) => {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.addInitScript(() => localStorage.setItem("uz_market_cols_v3", JSON.stringify(["change"])));
@@ -466,7 +477,7 @@ test("language switch re-renders the hero copy", async ({ page }) => {
   await expect(page.locator(".lv-h1")).toHaveText(/The bigger picture\.\s*Behind every company\./);
 });
 
-test("calendar meeting headlines follow the selected interface language", async ({ page }) => {
+memberTest("calendar meeting headlines follow the selected interface language", async ({ page }) => {
   await page.goto("/news?tab=calendar");
   await page.getByRole("button", { name: "Месяц", exact: true }).click();
   const titles = page.locator(".newscal-list .newscal-row-title");
@@ -484,7 +495,7 @@ test("calendar meeting headlines follow the selected interface language", async 
   await expect(titles.nth(1)).toHaveText("Aksiyadorlarning yillik umumiy yig‘ilishi");
 });
 
-test("clicking a calendar event opens its detail, and the announcement on our site", async ({ page }) => {
+memberTest("clicking a calendar event opens its detail, and the announcement on our site", async ({ page }) => {
   await page.goto("/news?tab=calendar");
   await page.getByRole("button", { name: "Месяц", exact: true }).click();
 
@@ -506,7 +517,7 @@ test("clicking a calendar event opens its detail, and the announcement on our si
   await expect(page.getByText("200000001")).toBeVisible();
 });
 
-test("a dividend event shows its amounts, and filters narrow the calendar", async ({ page }) => {
+memberTest("a dividend event shows its amounts, and filters narrow the calendar", async ({ page }) => {
   await page.goto("/news?tab=calendar");
   await page.getByRole("button", { name: "Месяц", exact: true }).click();
   await expect(page.locator(".newscal-up-card")).toHaveCount(CALENDAR_EVENTS.length);
@@ -536,7 +547,7 @@ test("a dividend event shows its amounts, and filters narrow the calendar", asyn
   await expect(page.getByRole("button", { name: "Скачать CSV" })).toBeVisible();
 });
 
-test("an open calendar refetches when the tab regains focus", async ({ page }) => {
+memberTest("an open calendar refetches when the tab regains focus", async ({ page }) => {
   await page.goto("/news?tab=calendar");
   await page.getByRole("button", { name: "Месяц", exact: true }).click();
   await expect(page.locator(".newscal-list .newscal-row").first()).toBeVisible();
@@ -549,7 +560,7 @@ test("an open calendar refetches when the tab regains focus", async ({ page }) =
   await refreshed;
 });
 
-test("calendar rows identify the issuer on a phone without overflowing", async ({ page }) => {
+memberTest("calendar rows identify the issuer on a phone without overflowing", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/news?tab=calendar");
   await page.getByRole("button", { name: "Месяц", exact: true }).click();
@@ -564,7 +575,7 @@ test("calendar rows identify the issuer on a phone without overflowing", async (
   expect(widths.scroll).toBeLessThanOrEqual(widths.client);
 });
 
-test("calendar keeps all seven weekdays inside the screenshot-width viewport", async ({ page }) => {
+memberTest("calendar keeps all seven weekdays inside the screenshot-width viewport", async ({ page }) => {
   await page.setViewportSize({ width: 705, height: 1001 });
   await page.goto("/news?tab=calendar");
   await page.getByRole("button", { name: "Месяц", exact: true }).click();
@@ -598,7 +609,7 @@ test("calendar keeps all seven weekdays inside the screenshot-width viewport", a
   expect(geometry.lastDayRight).toBeLessThanOrEqual(geometry.clientWidth);
 });
 
-test("navigating to Рынок shows the market board", async ({ page }) => {
+memberTest("navigating to Рынок shows the market board", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Рынок", exact: true }).click();
   await expect(page.getByText(/Цены акций/)).toBeVisible();
@@ -648,7 +659,7 @@ test("a slow quote refresh keeps the existing market rows visible", async ({ pag
   for (const path of new Set(supplemental)) expect(supplemental.filter(item => item === path)).toHaveLength(2);
 });
 
-test("default market loads essential data together and defers optional analytics", async ({ page }) => {
+memberTest("default market loads essential data together and defers optional analytics", async ({ page }) => {
   let releaseStocks;
   const stocksGate = new Promise((resolve) => { releaseStocks = resolve; });
   const secondaryPaths = new Set([
@@ -695,7 +706,7 @@ test("default market loads essential data together and defers optional analytics
   await expect.poll(() => requested.includes("/api/heatmap")).toBe(true);
 });
 
-test('UZTL week and month columns fill while Session remains selected', async ({page}) => {
+memberTest('UZTL week and month columns fill while Session remains selected', async ({page}) => {
   await page.route('**/api/market/stocks**', route => route.fulfill({json:{stocks:[
     {ticker:'UZTL', name:'Uzbektelecom', isin:'UZ7047110000', last_price:22150, close_price:22499.2, trade_count:5, last_trade_date:'2026-11-05'},
   ]}}));
@@ -709,7 +720,7 @@ test('UZTL week and month columns fill while Session remains selected', async ({
   await expect(row.locator('td[title*="05.10.2026"]')).toContainText(/27[,.]95/);
 });
 
-test("a saved market period starts history while quotes are still loading", async ({page}) => {
+memberTest("a saved market period starts history while quotes are still loading", async ({page}) => {
   await page.addInitScript(() => localStorage.setItem('uz_market_change_period', '1m'));
   let release;
   const gate = new Promise(resolve => {release = resolve;});
@@ -730,7 +741,7 @@ test("a saved market period starts history while quotes are still loading", asyn
   } finally {release();}
 });
 
-test("saved optional market columns request only their supporting datasets", async ({ page }) => {
+memberTest("saved optional market columns request only their supporting datasets", async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem("uz_market_cols_v3", JSON.stringify([
       "change", "finRevenue", "currentRatio", "pe",
@@ -753,7 +764,7 @@ test("saved optional market columns request only their supporting datasets", asy
   expect(new Set(requested)).toEqual(optional);
 });
 
-test("market cells distinguish published, provisional, out-of-range and blocked values", async ({ page }) => {
+memberTest("market cells distinguish published, provisional, out-of-range and blocked values", async ({ page }) => {
   await page.setViewportSize({ width: 1900, height: 1000 });
   await page.addInitScript(() => {
     localStorage.setItem("uz_market_cols_v3", JSON.stringify([
@@ -791,7 +802,7 @@ test("market cells distinguish published, provisional, out-of-range and blocked 
   await expect(row.locator("td").last()).toContainText("0%");
 });
 
-test("company details stay fixed to the viewport when opened from a scrolled market row", async ({ page }) => {
+memberTest("company details stay fixed to the viewport when opened from a scrolled market row", async ({ page }) => {
   // Short enough that the fixture board's last row sits below the fold.
   await page.setViewportSize({ width: 1280, height: 480 });
   await page.goto("/market");
@@ -819,7 +830,7 @@ test("company details stay fixed to the viewport when opened from a scrolled mar
   await expect(opener).toBeFocused();
 });
 
-test("company details use a viewport-bound bottom sheet on mobile", async ({ page }) => {
+memberTest("company details use a viewport-bound bottom sheet on mobile", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/market");
   await page.locator(".market-info-btn").last().click();
@@ -847,14 +858,14 @@ async function signInReportReader(page) {
   await page.route("**/api/auth/me", route => route.fulfill({ json: { user: { id: 98, full_name: "Report reader", email: "reader@test.uz" } } }));
 }
 
-test("company report preserves public access without sign-in", async ({ page }) => {
+memberTest("company report opens from its card and from a shared link", async ({ page }) => {
   const requests = [];
   page.on("request", request => { if (request.url().includes("/ai-report")) requests.push(request.url()); });
   await page.goto("/company/AGBA");
   await page.getByTestId("company-insight-card").getByRole("button", { name: "Открыть полный анализ" }).click();
   const dialog = page.getByRole("dialog", { name: "AI-финансовый отчёт AGBA" });
   await expect(dialog).toBeVisible();
-  // The reader stays on the public company page; the address names the open
+  // The reader stays on the company page; the address names the open
   // report so it can be shared, and closing the report drops that again.
   await expect(page).toHaveURL(/\/company\/AGBA\?report=ai$/);
   expect(requests.length).toBeGreaterThan(0);
@@ -865,7 +876,7 @@ test("company report preserves public access without sign-in", async ({ page }) 
   await expect(page.getByRole("dialog", { name: "AI-финансовый отчёт AGBA" })).toBeVisible();
 });
 
-test("the AI report can be shared from its header", async ({ page }) => {
+memberTest("the AI report can be shared from its header", async ({ page }) => {
   await page.goto("/company/AGBA?report=ai");
   const dialog = page.getByRole("dialog", { name: "AI-финансовый отчёт AGBA" });
   await dialog.getByRole("button", { name: "Поделиться отчётом" }).click();
@@ -1113,16 +1124,16 @@ test("profile and analysis workspaces do not overflow a phone viewport", async (
   }
 });
 
-test("Новости renders the editorial feed (§3.11)", async ({ page }, testInfo) => {
+memberTest("Новости renders the editorial feed (§3.11)", async ({ page }, testInfo) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Новости", exact: true }).click();
   await expect(page.locator(".newsdesk-head").getByRole("heading", { level: 1 })).toHaveText("Новости");
   await expect(page.locator(".newsdesk-row").first()).toContainText("Биржа расширяет листинг банков");
   await expect(page.locator(".newsdesk-row").nth(1)).toContainText("ЦБ уточнил требования");
-  await expect(page.locator(".newsdesk-feed-layout")).toBeVisible();
+  await expect(page.locator(".newsdesk-stream")).toBeVisible();
   await expect(page.locator(".newsdesk-side, .newsdesk-mood")).toHaveCount(0);
-  const layoutBox = await page.locator(".newsdesk-feed-layout").boundingBox();
-  const feedBox = await page.locator(".newsdesk-feed-layout > .newsdesk-feed").boundingBox();
+  const layoutBox = await page.locator(".newsdesk-head").boundingBox();
+  const feedBox = await page.locator(".newsdesk-board > .newsdesk-stream").boundingBox();
   expect(Math.abs(feedBox.x - layoutBox.x)).toBeLessThan(2);
   expect(Math.abs(feedBox.width - layoutBox.width)).toBeLessThan(2);
   await page.screenshot({ path: testInfo.outputPath("news-desktop.png"), fullPage: true });
@@ -1130,7 +1141,7 @@ test("Новости renders the editorial feed (§3.11)", async ({ page }, test
 
 // Source imagery is part of the newsroom when it exists; filings without an image stay
 // honest and compact instead of receiving a generated placeholder.
-test("the newsroom uses source imagery without inventing placeholders (§3.11)", async ({ page }) => {
+memberTest("the newsroom uses source imagery without inventing placeholders (§3.11)", async ({ page }) => {
   await page.goto("/news");
   await expect(page.locator(".newsdesk-row").first()).toBeVisible();
   await expect(page.locator(".newsdesk-row")).toHaveCount(3);
@@ -1138,11 +1149,11 @@ test("the newsroom uses source imagery without inventing placeholders (§3.11)",
   await expect(page.locator(".newsdesk-row").filter({hasNot:page.locator("[src]")}).locator(".newsdesk-row-picture img")).toHaveCount(0);
 });
 
-test("a story opens on its own /news/{id} page instead of the source site (§3.11)", async ({ page }, testInfo) => {
+memberTest("a story opens on its own /news/{id} page instead of the source site (§3.11)", async ({ page }, testInfo) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Новости", exact: true }).click();
   // The card is a real link to our own route, not to the outlet.
-  await expect(page.locator(".newsdesk-row").first()).toHaveAttribute("href", "/news/11");
+  await expect(page.locator(".newsdesk-row").first().getByRole("link")).toHaveAttribute("href", "/news/11");
   await page.locator(".newsdesk-row").first().click();
   await expect(page).toHaveURL(/\/news\/11$/);
   await expect(page.locator(".led-art-title")).toContainText("Биржа расширяет листинг банков");
@@ -1177,7 +1188,7 @@ test("a story opens on its own /news/{id} page instead of the source site (§3.1
   await expect(page.locator(".newsdesk-row").first()).toBeVisible();
 });
 
-test("the story page shows what the price did around it, and hedges it (§3.11)", async ({ page }) => {
+memberTest("the story page shows what the price did around it, and hedges it (§3.11)", async ({ page }) => {
   await page.goto("/news/11");
   const rx = page.locator(".led-rx");
   await expect(rx).toBeVisible();
@@ -1193,7 +1204,7 @@ test("the story page shows what the price did around it, and hedges it (§3.11)"
   await expect(rx.locator(".led-art-hint")).toContainText("того же дня");
 });
 
-test("an issuer that has not traded since publication is not shown as a zero (§3.11)", async ({ page }) => {
+memberTest("an issuer that has not traded since publication is not shown as a zero (§3.11)", async ({ page }) => {
   await page.route("**/api/news/item/*/reaction", (route) => route.fulfill({
     status: 200, contentType: "application/json",
     body: JSON.stringify({ ok: true, id: 11, items: [{
@@ -1207,7 +1218,7 @@ test("an issuer that has not traded since publication is not shown as a zero (§
   await expect(page.locator(".led-rx-chg")).toHaveCount(0);
 });
 
-test("an openinfo filing says the link opens the issuer card, not an article (§3.11)", async ({ page }) => {
+memberTest("an openinfo filing says the link opens the issuer card, not an article (§3.11)", async ({ page }) => {
   await page.goto("/news/13");
   await expect(page.locator(".led-art-title")).toContainText("Выплаты дивидендов");
   // Not "Читать в источнике": openinfo publishes no page for a single material fact.
@@ -1219,18 +1230,18 @@ test("an openinfo filing says the link opens the issuer card, not an article (§
   await expect(page.locator(".led-art-quote")).toContainText("Не выплачено 27.62%");
 });
 
-test("a /news/{id} deep link renders the story directly (§3.11)", async ({ page }) => {
+memberTest("a /news/{id} deep link renders the story directly (§3.11)", async ({ page }) => {
   await page.goto("/news/12");
   await expect(page.locator(".led-art-title")).toContainText("ЦБ уточнил требования");
   await expect(page.getByRole("button", { name: "Новости", exact: true })).toHaveClass(/active/);
 });
 
-test("an unknown /news/{id} shows a not-found notice, not a blank page (§3.11)", async ({ page }) => {
+memberTest("an unknown /news/{id} shows a not-found notice, not a blank page (§3.11)", async ({ page }) => {
   await page.goto("/news/999");
   await expect(page.locator(".led-empty")).toContainText("не найдена");
 });
 
-test("Рынок shows §3.8 multiplier columns and exports CSV", async ({ page }) => {
+memberTest("Рынок shows §3.8 multiplier columns and exports CSV", async ({ page }) => {
   await page.addInitScript(() =>
     localStorage.setItem("uz_market_cols_v3", JSON.stringify(["change", "mktCap", "pe", "pb", "roe"]))
   );
@@ -1249,7 +1260,7 @@ test("Рынок shows §3.8 multiplier columns and exports CSV", async ({ page 
 // full-precision floats and a comma delimiter Russian Excel cannot split — which read as
 // somebody else's file rather than our report. What makes it ours is the issuer reporting
 // beside the quote, so that is what this pins.
-test("market CSV waits for hidden financial data and exports issuer reporting (§3.8)", async ({ page }) => {
+memberTest("market CSV waits for hidden financial data and exports issuer reporting (§3.8)", async ({ page }) => {
   await mockApi(page);
   // Registered after mockApi, so these win: the shared fixtures carry no reporting period
   // and no OHLC, and both are columns under test.
@@ -1311,7 +1322,7 @@ test("market CSV waits for hidden financial data and exports issuer reporting (�
   expect(row[header.split(";").indexOf("Изм. (посл. сессия), %")]).toBe("4,17");
 });
 
-test("market CSV fails visibly and retries without downloading incomplete data", async ({ page }, testInfo) => {
+memberTest("market CSV fails visibly and retries without downloading incomplete data", async ({ page }, testInfo) => {
   let calls = 0;
   const downloads = [];
   page.on("download", download => downloads.push(download));
@@ -1356,7 +1367,7 @@ for (const [lang, expected] of [
   ["en", "The central bank held its rate."],
   ["uz", "Markaziy bank stavkani saqlab qoldi."],
 ]) {
-  test(`the ${lang} feed reads in ${lang} (§3.11)`, async ({ page }) => {
+  memberTest(`the ${lang} feed reads in ${lang} (§3.11)`, async ({ page }) => {
     await mockApi(page);
     await page.route("**/api/news/feed**", (route) => route.fulfill({
       status: 200, contentType: "application/json",
@@ -1400,7 +1411,7 @@ test("mobile: hamburger opens the nav drawer (§3.12)", async ({ page }) => {
 
 // The filter bar scrolls with the page: it was pinned under the topbar for a
 // while and that is deliberately undone. Only the column headers stay.
-test("the filter bar scrolls away, the column headers do not (§3.8)", async ({ page }) => {
+memberTest("the filter bar scrolls away, the column headers do not (§3.8)", async ({ page }) => {
   await page.route("**/api/market/stocks**", route => route.fulfill({ json: {
     stocks: Array.from({ length: 60 }, (_, i) => ({ ticker: `QA${i}`, name: `Issuer ${i}`,
       isin: `QA${i}`, last_price: 100, close_price: 90, last_trade_date: "2026-09-25" })),
@@ -1420,7 +1431,7 @@ test("the filter bar scrolls away, the column headers do not (§3.8)", async ({ 
 
 // "Фин. показатели", "Мультипликаторы" and the rest live inside this menu, so a
 // menu that scrolls out of reach is a filter that cannot be used.
-test("the column picker follows its button while the page scrolls (§3.8)", async ({ page }) => {
+memberTest("the column picker follows its button while the page scrolls (§3.8)", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Рынок", exact: true }).click();
   await page.locator(".market-cols-btn").click();
@@ -1444,7 +1455,7 @@ test("the column picker follows its button while the page scrolls (§3.8)", asyn
 
 // On a phone the picker is a bottom sheet, and the page behind it is frozen:
 // the complaint was that scrolling "gets in the way" of filtering.
-test("mobile: the column picker is a sheet and the page behind it holds still (§3.12)", async ({ page }) => {
+memberTest("mobile: the column picker is a sheet and the page behind it holds still (§3.12)", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 780 });
   await page.goto("/");
   await page.locator(".topbar-burger").click();
@@ -1560,7 +1571,7 @@ async function sortBoard(page) {
 // "what traded most heavily" — and a single sort key could only ever answer one:
 // clicking ОБЪЁМ threw away the date order that put those rows on screen. The chain
 // has to hold, and each key may only decide the rows the ones before it tied on.
-test("the board sorts on a chain of keys, not just the last one clicked", async ({ page }) => {
+memberTest("the board sorts on a chain of keys, not just the last one clicked", async ({ page }) => {
   const { tickers, dateTh, volTh, chips } = await sortBoard(page);
 
   // One key: the newest session leads, and the two rows on it stay in feed order.
@@ -1589,7 +1600,13 @@ test("the board sorts on a chain of keys, not just the last one clicked", async 
   await expect(chips).toHaveCount(2);
   await volTh.click();
   await expect(chips).toHaveCount(1);
-  await expect(tickers).toHaveText(["CCC", "BBB", "AAA"]);
+  await expect(chips).toContainText("Объём");
+  // CCC's turnover is the largest but belongs to an earlier session, so it stays
+  // below the displayed one in both directions (market-board-trust.spec.js).
+  await expect(tickers).toHaveText(["BBB", "AAA", "CCC"]);
+  await volTh.click();
+  await expect(chips).toHaveCount(1);
+  await expect(tickers).toHaveText(["AAA", "BBB", "CCC"]);
 
   // And there is a way back to the board's own order, which a sorted header alone
   // never offered: before this, the default could not be restored at all.
@@ -1601,7 +1618,7 @@ test("the board sorts on a chain of keys, not just the last one clicked", async 
 // A modifier nobody is told about is a feature nobody has: shift-click is invisible,
 // and the chain row that would demonstrate it only exists once you have already done
 // it. So the hint has to arrive on the FIRST sort — and then get out of the way.
-test("the board teaches the multi-sort modifier once, then stops", async ({ page }) => {
+memberTest("the board teaches the multi-sort modifier once, then stops", async ({ page }) => {
   const { dateTh, volTh } = await sortBoard(page);
   const teach = page.locator(".market-sort-teach");
 
@@ -1625,7 +1642,7 @@ test("the board teaches the multi-sort modifier once, then stops", async ({ page
 });
 
 // Dismissing is the other way to be done with it, and it must stick just as hard.
-test("dismissing the multi-sort hint keeps it dismissed", async ({ page }) => {
+memberTest("dismissing the multi-sort hint keeps it dismissed", async ({ page }) => {
   const { dateTh } = await sortBoard(page);
   await dateTh.click();
   await expect(page.locator(".market-sort-teach")).toBeVisible();
@@ -1685,7 +1702,7 @@ const BONDS = {
   ],
 };
 
-test("the bonds table says which session each row is from", async ({ page }) => {
+memberTest("the bonds table says which session each row is from", async ({ page }) => {
   await page.route("**/api/bonds", (route) => route.fulfill({
     status: 200, contentType: "application/json", body: JSON.stringify(BONDS),
   }));
@@ -1736,7 +1753,7 @@ const SECTOR_SECURITIES = { ok: true, securities: {
   BFMT2B5: { name: "Biznes Finans", type: "bond" },
 } };
 
-test("the sector row is drawn only where it can actually choose", async ({ page }) => {
+memberTest("the sector row is drawn only where it can actually choose", async ({ page }) => {
   await page.route("**/api/**", (route) => {
     const url = new URL(route.request().url());
     const j = (b) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(b) });
@@ -1778,7 +1795,7 @@ test("the sector row is drawn only where it can actually choose", async ({ page 
 test.describe("mobile multi-sort", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test("long-press appends a sort key, and the hint says so (§3.12)", async ({ page }) => {
+  memberTest("long-press appends a sort key, and the hint says so (§3.12)", async ({ page }) => {
     await page.route("**/api/market/stocks**", (route) => route.fulfill({
       status: 200, contentType: "application/json", body: JSON.stringify(SORT_STOCKS),
     }));
@@ -1810,14 +1827,15 @@ test.describe("mobile multi-sort", () => {
     // the tap so that asking what a column means never reorders the board.
     await volTh.tap({ position: { x: 6, y: 6 } });
     await expect(page.locator(".market-sort-chain-chip")).toHaveCount(1);
-    await expect(tickers).toHaveText(["CCC", "BBB", "AAA"]);
+    await expect(page.locator(".market-sort-chain-chip")).toContainText("Объём");
+    await expect(tickers).toHaveText(["BBB", "AAA", "CCC"]);
   });
 });
 
 // Every economic label carries its own definition (ТЗ §3.2). The glossary page was
 // deleted; these markers are where the terms live now, so they have to actually
 // answer — and they must not fire the sort or the drag on the header underneath.
-test("a column header explains its own term without sorting the board", async ({ page }) => {
+memberTest("a column header explains its own term without sorting the board", async ({ page }) => {
   await page.route("**/api/market/stocks**", (route) => route.fulfill({
     status: 200, contentType: "application/json", body: JSON.stringify(SORT_STOCKS),
   }));
@@ -1851,7 +1869,7 @@ test("a column header explains its own term without sorting the board", async ({
 
 // A column that is not an economic term must not sprout a marker promising an
 // explanation there is none of.
-test("only economic columns carry a term marker", async ({ page }) => {
+memberTest("only economic columns carry a term marker", async ({ page }) => {
   await page.addInitScript(() =>
     localStorage.setItem("uz_market_cols_v3", JSON.stringify(["volume", "source", "pe"]))
   );
@@ -1867,7 +1885,7 @@ test("only economic columns carry a term marker", async ({ page }) => {
 
 // The definitions follow the site's language — the glossary they replaced was
 // Russian only, so an English reader met Russian text on an English page.
-test("term definitions follow the interface language", async ({ page }) => {
+memberTest("term definitions follow the interface language", async ({ page }) => {
   await page.goto("/");
   await selectLanguage(page, 'en');
   await page.getByRole("button", { name: "Market", exact: true }).click();
@@ -1876,7 +1894,7 @@ test("term definitions follow the interface language", async ({ page }) => {
   await expect(page.locator(".term-tooltip")).toContainText("turnover in soum");
 });
 
-test('calendar puts the month beside its agenda and lets readers select empty dates', async ({ page }) => {
+memberTest('calendar puts the month beside its agenda and lets readers select empty dates', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/news?tab=calendar');
   await page.getByRole('button', { name: 'Месяц', exact: true }).click();
@@ -1903,7 +1921,7 @@ test('calendar puts the month beside its agenda and lets readers select empty da
   }
 });
 
-test('calendar dialog confines keyboard focus and restores the opened event', async ({ page }) => {
+memberTest('calendar dialog confines keyboard focus and restores the opened event', async ({ page }) => {
   await page.goto('/news?tab=calendar');
   await page.getByRole('button', { name: 'Месяц', exact: true }).click();
   const event = page.locator('.newscal-list .newscal-row').first();
@@ -1919,23 +1937,26 @@ test('calendar dialog confines keyboard focus and restores the opened event', as
   await expect(event).toBeFocused();
 });
 
-test('workspace headings and panels share the same visual system', async ({ page }) => {
+memberTest('workspace headings and panels share the same visual system', async ({ page }) => {
+  // Enough stories for a front page: its lead is the panel of the general news.
+  const stories = Array.from({ length: 6 }, (_, i) => ({ ...NEWS_ITEMS[0], id: 100 + i, url: `https://spot.uz/front-${i}`, title: `Новость ${i}` }));
+  await page.route('**/api/news/feed?**', route => route.fulfill({ json: { ok: true, count: stories.length, items: stories } }));
   const routes = [
-    ['/market', '.market-board-head h2', '.market-board'],
-    ['/news', '.newsdesk-head h1', '.newsdesk-feed'],
-    ['/news?tab=calendar', '.newscal-month', '.newscal'],
-    ['/news?tab=corporate', '.ce-heading h2', '.ce-empty'],
+    ['/market', '.market-board-head h2', '.market-board', '16px'],
+    ['/news', '.newsdesk-head h1', '.newsdesk-lead', '18px'],
+    ['/news?tab=calendar', '.newscal-month', '.newscal', '16px'],
+    ['/news?tab=corporate', '.ce-heading h2', '.ce-empty', '16px'],
   ];
-  for (const [route, heading, panel] of routes) {
+  for (const [route, heading, panel, radius] of routes) {
     await page.goto(route);
     await expect(page.locator(heading).first()).toBeVisible();
     expect(await page.locator(heading).first().evaluate(el => getComputedStyle(el).fontFamily)).toContain('Manrope');
     await expect(page.locator(panel).first()).toBeVisible();
-    expect(await page.locator(panel).first().evaluate(el => getComputedStyle(el).borderRadius)).toBe('16px');
+    expect(await page.locator(panel).first().evaluate(el => getComputedStyle(el).borderRadius)).toBe(radius);
   }
 });
 
-test('calendar labels a filing date as publication and shows meeting date evidence', async ({ page }) => {
+memberTest('calendar labels a filing date as publication and shows meeting date evidence', async ({ page }) => {
   const fact = {id:'fact:source',type:'fact',date:CAL_TODAY,organization:'BMKB-Agromash',title:'Решения акционеров', details:{link:'https://openinfo.uz/ru/facts/6/14892'}};
   await page.route('**/api/news/calendar/events**', r=>r.fulfill({json:{ok:true,items:[fact],sources:{}}}));
   await page.goto('/news?tab=calendar');

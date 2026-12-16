@@ -1,3 +1,4 @@
+import { dayMonth } from "../../lib/dayMonth.js";
 // What the news page puts first, and how it divides the rest by day.
 const FRONT_CARDS = 4;
 const FRONT_DAYS = 3;
@@ -13,8 +14,12 @@ export function storyDay(item) {
  * the front is limited to the latest days so an old story cannot stay on top.
  * Stories with a picture go first: one without leaves a blank tile among them,
  * while the list below is set to carry it. The cards keep the order of impact.
+ *
+ * A region has far fewer stories, so it has a front from the first one and from
+ * the whole period.
  */
-export function pickFront(items) {
+export function pickFront(items, { region = false } = {}) {
+  if (region) return items.length ? arrange(items) : null;
   const newest = items.reduce((latest, item) => storyDay(item) > latest ? storyDay(item) : latest, "");
   if (!newest) return null;
   const from = new Date(`${newest}T00:00:00Z`);
@@ -22,23 +27,24 @@ export function pickFront(items) {
   const oldest = from.toISOString().slice(0, 10);
   const recent = items.filter(item => storyDay(item) >= oldest);
   if (items.length <= FRONT_CARDS + 1 || recent.length < FRONT_CARDS + 1) return null;
-  const lead = recent.find(item => item.image_url) || recent[0];
-  const rest = recent.filter(item => item !== lead);
+  return arrange(recent);
+}
+
+function arrange(stories) {
+  const lead = stories.find(item => item.image_url) || stories[0];
+  const rest = stories.filter(item => item !== lead);
   const chosen = new Set([...rest.filter(item => item.image_url), ...rest.filter(item => !item.image_url)].slice(0, FRONT_CARDS));
   return { lead, cards: rest.filter(item => chosen.has(item)) };
 }
 
 const RELATIVE = { ru: ["Сегодня", "Вчера"], en: ["Today", "Yesterday"], uz: ["Bugun", "Kecha"] };
-const LOCALES = { ru: "ru-RU", en: "en-GB", uz: "uz-UZ" };
 
 export function dayLabel(day, today, language) {
   if (!day) return "";
   const days = (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86_400_000;
   const relative = (RELATIVE[language] || RELATIVE.ru)[days];
   if (relative) return relative;
-  return new Date(`${day}T12:00:00`).toLocaleDateString(LOCALES[language] || LOCALES.ru, {
-    day: "numeric", month: "long", ...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" }),
-  });
+  return dayMonth(day, language, { year: day.slice(0, 4) !== today.slice(0, 4) });
 }
 
 /** Keeps the given order; `items` are expected newest first. */

@@ -123,18 +123,34 @@ any stage off without a code change.
 ## News by region
 
 The general tab has a map of the 14 regions with a story count each, and a 7, 30 or 90 day
-period. `news_regions.py` finds the region by place name when a story is read: no model call,
-no stored column, and stories collected earlier are covered. The headline decides; only when it
-names no place is the first sentence of our summary read. Company names, the Tashkent stock
-exchange, rivers, a place named to leave it out («за пределами Ташкента»), a national figure set
-beside a region's and stories naming more than three regions give no region. `tests/fixtures/news-regions.json`
-holds real stories with the expected answer; add a wrongly filed story there before changing a rule.
-«Ташкент» meaning the government still counts as the city.
+period. Choosing a region (on the map, in the list, on a story's label or in the small panel that
+follows the reader) leaves its stories only, with their own front page from the first story on.
 
-`GET /api/news/feed?include_regions=true` adds `regions` to each item, and `regions` (stories per
-region) and `total` to the answer. They cover the whole period for the chosen publishers, after
+Who decides a story's region, in this order:
+
+1. **An editor**, in «Админка» → «Система» → «Регионы новостей». The correction is kept beside the
+   classifier's answer in `news_nlp.regions_editor_json`; the collector never writes that column.
+2. **The classifier**, in the same call that rates the story: `regions` in `NewsClassification`,
+   stored in `regions_json`. `[]` means the whole country, `NULL` means nobody has decided. It sees
+   the headline and up to 1,200 characters of the snippet, not the whole article.
+3. **The place names** (`news_regions.py`), for stories collected before the classifier was asked.
+   The headline decides; only when it names no place is the first sentence of our summary read.
+   Company names, the Tashkent stock exchange, rivers, a place named to leave it out («за пределами
+   Ташкента»), rankings of regions, a national figure set beside a region's and stories naming more
+   than three regions give no region. `tests/fixtures/news-regions.json` holds real stories with the
+   expected answer; add a wrongly filed story there before changing a rule.
+
+Issuer filings and `napp` never have a region: they name an address, not the place of an event. A
+merged story takes the strongest decision among its copies. When the classifier names a region that
+the story's own words do not support (`regions_named`), `regions_review` marks it for the editors'
+list; the reader's answer shows neither the mark nor who decided.
+
+`GET /api/news/feed?include_regions=true` adds `regions` to each item, and to the answer `regions`
+(stories per region), `total`, `period` (its first and last day), `latest` (each region's newest
+headline) and, with `region`, `tickers`. They cover the whole period for the chosen publishers, after
 the noise floor and the merging, whatever `limit` and `region` are. `region=sa` keeps one region's
-stories. With either parameter `days` must be 1–90. Without them the answer is unchanged.
+stories. With either parameter `days` must be 1–90 and means whole days in Tashkent, today included;
+stored dates are taken as they are. Without them the answer is unchanged.
 
 The outlines in `regionMapPaths.js` come from geoBoundaries (CC BY 4.0), so the credit under the
 map must stay visible.

@@ -14,9 +14,11 @@ import json
 import logging
 import os
 import re
-from datetime import datetime, timedelta
+from collections import Counter
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 import news_lang
 import news_regions
@@ -294,23 +296,32 @@ def upsert_news(items: list[dict[str, Any]]) -> int:
             if it.get("source_id") in disclosure_source_ids() and it.get("disclosure_documents"):
                 import corporate_events
                 corporate_events.save_documents(it["disclosure_documents"], conn=conn)
+            regions = news_regions.known_codes(it.get("regions"))
+            # A region the story's words do not name may be right, but somebody should look.
+            review = None if regions is None else int(bool(set(regions) - news_regions.regions_named(it)))
             conn.execute(
                 """
                 INSERT INTO news_nlp (news_id, relevant, relevance_score, type, tone,
                                       tone_score, impact, direction, sectors_json, reason, model,
-                                      topic, classified_at)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'))
+                                      topic, regions_json, regions_review, classified_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'))
                 ON CONFLICT(news_id) DO UPDATE SET
                     relevant=excluded.relevant, relevance_score=excluded.relevance_score,
                     type=excluded.type, tone=excluded.tone, tone_score=excluded.tone_score,
                     impact=excluded.impact, direction=excluded.direction,
                     sectors_json=excluded.sectors_json, reason=excluded.reason,
-                    model=excluded.model, topic=excluded.topic, classified_at=datetime('now')
+                    model=excluded.model, topic=excluded.topic,
+                    -- A run that did not decide the region keeps the one already decided.
+                    -- The regions_edit* columns are the editor's and are not written here.
+                    regions_json=COALESCE(excluded.regions_json, news_nlp.regions_json),
+                    regions_review=COALESCE(excluded.regions_review, news_nlp.regions_review),
+                    classified_at=datetime('now')
                 """,
                 (news_id, 1 if it.get("relevant") else 0, it.get("relevance_score"),
                  it.get("type"), it.get("tone"), it.get("tone_score"), it.get("impact"),
                  it.get("direction"), json.dumps(it.get("sectors") or [], ensure_ascii=False),
-                 it.get("reason"), it.get("model"), it.get("topic")),
+                 it.get("reason"), it.get("model"), it.get("topic"),
+                 None if regions is None else json.dumps(regions), review),
             )
             conn.execute("DELETE FROM news_entities WHERE news_id = ?", (news_id,))
             for ticker in _validated_tickers(it):
@@ -930,6 +941,25 @@ def _reconcile_tone(item: dict[str, Any], copies: list[dict[str, Any]]) -> dict[
             "direction": directions.pop() if len(directions) == 1 else "mixed"}
 
 
+# Whose word on a story's region counts for more.
+_DECIDED_BY = {"rules": 1, "ai": 2, "editor": 3}
+
+
+def _reconcile_regions(item: dict[str, Any], copies: list[dict[str, Any]]) -> dict[str, Any]:
+    """The regions of a merged story: an editor's word on any copy, else the classifier's.
+
+    Items that carry no decision (every reader but the region feed, filings, the regulator)
+    come back as they are.
+    """
+    mine = _DECIDED_BY.get(item.get("_decided_by"))
+    if mine is None:
+        return item
+    best = max([item, *copies], key=lambda it: _DECIDED_BY.get(it.get("_decided_by"), 0))
+    if _DECIDED_BY[best["_decided_by"]] <= mine:
+        return item
+    return {**item, "regions": best["regions"], "_decided_by": best["_decided_by"]}
+
+
 def _dedupe_stories(items: list[dict[str, Any]], threshold: float) -> list[dict[str, Any]]:
     """Collapse the same story reported by several outlets, keeping the best-ranked copy.
 
@@ -991,7 +1021,7 @@ def _dedupe_stories(items: list[dict[str, Any]], threshold: float) -> list[dict[
             copies.setdefault(match, []).append(it)
     if copies:
         for pos, dupes in copies.items():
-            out[pos] = _reconcile_tone(out[pos], dupes)
+            out[pos] = _reconcile_regions(_reconcile_tone(out[pos], dupes), dupes)
         logger.info("news feed: merged %d duplicate cross-source story/stories",
                     sum(len(d) for d in copies.values()))
     return out
@@ -1286,6 +1316,123 @@ def filter_by_instrument(items: list[dict[str, Any]], instrument: str | None,
     return out
 
 
+def region_period(days: int, now: datetime | None = None) -> dict[str, str]:
+    """The last ``days`` whole days in Tashkent, today included, as the page names them."""
+    today = (now or datetime.now(timezone.utc)).astimezone(ZoneInfo("Asia/Tashkent")).date()
+    return {"start": (today - timedelta(days=days - 1)).isoformat(), "end": today.isoformat()}
+
+
+# What the map shows of a region's latest story: enough for a headline in any language.
+_HEADLINE_FIELDS = ("id", "title", "title_ru", "title_en", "title_uz", "lang", "translatable", "published_at")
+_REGION_TICKERS = 6
+
+
+_REGION_COLUMNS = "p.regions_json, p.regions_editor_json"
+
+
+def _has_no_region(item: dict[str, Any]) -> bool:
+    """A filing or a decree names an address, not the place of an event."""
+    source = str(item.get("source_id") or "")
+    return source in REGULATORY_SOURCE_IDS or source in disclosure_source_ids()
+
+
+def _story_regions(item: dict[str, Any], row: Any) -> tuple[list[str], str | None]:
+    """The regions a story counts for and who decided: an editor, the classifier or the names in it."""
+    if _has_no_region(item):
+        return [], None
+    for column, who in (("regions_editor_json", "editor"), ("regions_json", "ai")):
+        if row[column]:
+            decided = news_regions.known_codes(json.loads(row[column]))
+            if decided is not None:
+                return decided, who
+    return news_regions.regions_for(item), "rules"
+
+
+_REVIEW_DAYS, _REVIEW_LIMIT = 90, 100
+_REVIEW_SELECT = f"""
+    SELECT n.*, p.type, p.tone, p.tone_score, p.impact, p.direction, p.sectors_json, p.topic,
+           p.regions_review, p.regions_edited_at, {_REGION_COLUMNS}
+    FROM news n JOIN news_nlp p ON p.news_id = n.id
+"""
+
+
+def _review_item(row: Any) -> dict[str, Any]:
+    """One story as the administrator checks it."""
+    item = _row_to_item(row)
+    regions, who = _story_regions(item, row)
+    return {**{key: item.get(key) for key in (*_HEADLINE_FIELDS, "url", "source")},
+            "regions": regions, "decided_by": who, "edited_at": row["regions_edited_at"],
+            "review": bool(row["regions_review"]) and not row["regions_editor_json"]}
+
+
+def region_review(query: str = "") -> list[dict[str, Any]]:
+    """Recent stories whose region the classifier named without support in the text; with a
+    query, any recent story that has the words in its headline."""
+    sql = _REVIEW_SELECT + "WHERE p.relevant = 1 AND COALESCE(n.published_at, n.collected_at) >= ?"
+    if not query.strip():
+        sql += " AND p.regions_review = 1 AND p.regions_editor_json IS NULL"
+    conn = catalogue_storage.get_catalog_conn()
+    try:
+        rows = conn.execute(sql + " ORDER BY COALESCE(n.published_at, n.collected_at) DESC",
+                            (region_period(_REVIEW_DAYS)["start"],)).fetchall()
+    finally:
+        conn.close()
+    words = query.casefold().split()
+    items = [_review_item(row) for row in rows if not _has_no_region(dict(row))]
+    # Matched here: SQLite folds the case of Latin letters only.
+    return [it for it in items if all(
+        word in " ".join(str(it[key] or "") for key in ("title", "title_ru", "title_en", "title_uz")).casefold()
+        for word in words)][:_REVIEW_LIMIT]
+
+
+def set_story_regions(news_id: int, regions: list[str] | None, *, editor: str) -> dict[str, Any] | None:
+    """Keep an editor's regions for one story; ``None`` takes the correction back.
+
+    Returns the story with ``before``, the regions it had, or ``None`` when there is no such
+    story or its source never has a region.
+    """
+    decided = None if regions is None else news_regions.known_codes(regions)
+    if regions is not None and (decided is None or len(decided) != len(set(regions))):
+        raise ValueError("unknown region")
+    conn = catalogue_storage.get_catalog_conn()
+    try:
+        with conn:
+            row = conn.execute(_REVIEW_SELECT + "WHERE n.id = ?", (news_id,)).fetchone()
+            if row is None or _has_no_region(dict(row)):
+                return None
+            before = _review_item(row)["regions"]
+            conn.execute(
+                f"""UPDATE news_nlp SET regions_editor_json = ?, regions_edited_by = ?,
+                        regions_edited_at = {"NULL" if decided is None else "datetime('now')"}
+                    WHERE news_id = ?""",
+                (None if decided is None else json.dumps(decided), None if decided is None else editor, news_id))
+            row = conn.execute(_REVIEW_SELECT + "WHERE n.id = ?", (news_id,)).fetchone()
+            return {**_review_item(row), "before": before}
+    finally:
+        conn.close()
+
+
+def _describe_regions(stories: list[dict[str, Any]], region: str | None) -> dict[str, Any]:
+    """What the map, its list and the region bar say, from every story of the period."""
+    counts = dict.fromkeys(news_regions.REGIONS, 0)
+    newest: dict[str, dict[str, Any]] = {}
+    tickers: Counter[str] = Counter()
+    for it in stories:
+        for code in it["regions"]:
+            counts[code] += 1
+            if code not in newest or str(it.get("published_at") or "") > str(newest[code].get("published_at") or ""):
+                newest[code] = it
+        if region in it["regions"]:
+            tickers.update(dict.fromkeys(it.get("tickers") or [], 1))
+    about: dict[str, Any] = {
+        "total": len(stories), "regions": counts,
+        "latest": {code: {key: it.get(key) for key in _HEADLINE_FIELDS} for code, it in newest.items()}}
+    if region is not None:
+        about["tickers"] = [{"ticker": ticker, "count": count} for ticker, count in
+                            sorted(tickers.items(), key=lambda row: (-row[1], row[0]))[:_REGION_TICKERS]]
+    return about
+
+
 def get_news_feed(
     *, limit: int = 60, days: int = 30, only_relevant: bool = True,
     news_type: Any = None, order: str = "rank",
@@ -1306,16 +1453,18 @@ def get_news_feed(
     newest N can still surface; each returned item carries its ``rank`` for transparency.
 
     ``region`` keeps the stories about one region (:mod:`news_regions`). ``include_regions``
-    adds ``regions`` to each item, ``notes["regions"]`` (stories per region, zeros included)
-    and ``notes["total"]``. Both count the whole period after the noise floor and the
-    merging, whatever ``limit`` and ``region`` are; the page without a region keeps
-    exactly the stories it has without the counts.
+    adds ``regions`` to each item and to ``notes``: ``period`` (the whole days read, see
+    :func:`region_period`), ``regions`` (stories per region, zeros included), ``total``,
+    ``latest`` (each region's newest headline) and, with a region, ``tickers`` (its most
+    mentioned ones). All cover the whole period after the noise floor and the merging,
+    whatever ``limit`` and ``region`` are; the page without a region is still chosen from
+    the newest rows, as it is without the counts.
     """
     by_region = include_regions or region is not None
     if region is not None and region not in news_regions.REGIONS:
         raise ValueError("unknown region")
     if by_region and notes is not None:
-        notes.update(total=0, regions=dict.fromkeys(news_regions.REGIONS, 0))
+        notes.update(_describe_regions([], region), period=region_period(days) if days else None)
     section = str(section or "").strip().lower() or None
     if section not in (None, "general", "corporate"):
         raise ValueError("section must be general or corporate")
@@ -1334,7 +1483,7 @@ def get_news_feed(
         "SELECT n.*, p.type, p.tone, p.tone_score, p.impact, p.direction, p.sectors_json, p.topic,",
         "       p.relevant, p.relevance_score,",
         "       (SELECT GROUP_CONCAT(e.ticker) FROM news_entities e",
-        "         WHERE e.news_id = n.id) AS tickers_csv",
+        "         WHERE e.news_id = n.id) AS tickers_csv" + (f", {_REGION_COLUMNS}" if by_region else ""),
     ]
     q = [
         "FROM news n JOIN news_nlp p ON p.news_id = n.id",
@@ -1347,7 +1496,11 @@ def get_news_feed(
     if wanted:
         q.append(f"AND p.type IN ({','.join('?' * len(wanted))})")
         params.extend(wanted)
-    if days:
+    if days and by_region:
+        # Whole days, so the period on the page is the period that was counted.
+        q.append("AND COALESCE(n.published_at, n.collected_at) >= ?")
+        params.append(region_period(days)["start"])
+    elif days:
         q.append("AND (n.published_at IS NULL OR n.published_at >= datetime('now', ?))")
         params.append(f"-{int(days)} days")
     # In SQL rather than after the fetch: a hidden source would otherwise eat rows out of
@@ -1417,6 +1570,9 @@ def get_news_feed(
     finally:
         conn.close()
     items = [_row_to_item(r) for r in rows]
+    if by_region:
+        for it, row in zip(items, rows):
+            it["regions"], it["_decided_by"] = _story_regions(it, row)
     newest = {it["id"] for it in items[:fetch]} if by_region and region is None else None
     if category:
         items = [it for it in items if it["category"] == category]
@@ -1433,23 +1589,25 @@ def get_news_feed(
     limit = max(1, min(limit, 200))
     floor = _MIN_RELEVANCE if min_relevance is None else min_relevance
     if by_region:
-        for it in items:
-            it["regions"] = news_regions.regions_for(it)
         stories = _ranked_stories(items, floor)
         if notes is not None:
-            notes["total"] = len(stories)
-            for it in stories:
-                for code in it["regions"]:
-                    notes["regions"][code] += 1
+            notes.update(_describe_regions(stories, region))
         if region is not None:
             found = [it for it in stories if region in it["regions"]]
             if order != "rank":
-                return sorted(found, key=lambda it: str(it.get("published_at") or ""), reverse=True)[:limit]
-            return _balance_origins(found, limit)
+                return _undecorated(sorted(found, key=lambda it: str(it.get("published_at") or ""), reverse=True)[:limit])
+            return _undecorated(_balance_origins(found, limit))
         items = [it for it in items if it["id"] in newest]
     if order != "rank":
-        return items[:limit]
-    return _balance_origins(_ranked_stories(items, floor), limit)
+        return _undecorated(items[:limit])
+    return _undecorated(_balance_origins(_ranked_stories(items, floor), limit))
+
+
+def _undecorated(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Who decided a region is the editors' business, not the reader's."""
+    for it in items:
+        it.pop("_decided_by", None)
+    return items
 
 
 def _ranked_stories(items: list[dict[str, Any]], min_relevance: float) -> list[dict[str, Any]]:

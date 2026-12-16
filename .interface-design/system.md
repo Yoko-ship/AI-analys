@@ -38,6 +38,12 @@ recommendations.
   values 15px/500; row labels 12px/500; supporting labels 10–11px. Financial rows
   gain emphasis through weight and a restrained surface tint.
 
+- The 14 --region-* tokens are data colours: one hue per region of Uzbekistan, the
+  same in both themes, each at least 3:1 on --panel and clearly apart from its
+  neighbours (checked in tests/news-regions.test.js). Use them for shapes, dots and
+  bars, never for small text. A region without news is grey and shows 0. Violet still
+  marks the chosen region and every control.
+
 ## Reusable patterns
 
 | Pattern | Established measurements and behavior |

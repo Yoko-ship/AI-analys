@@ -103,7 +103,19 @@ function useStory(item, language) {
   const picture = item.image_url && broken !== item.image_url ? item.image_url : null;
   return { head, summary, picture, onPictureError: () => setBroken(item.image_url) };
 }
-function StoryKicker({ item, language, securitiesMap }) {
+// The headline is the link, stretched over the whole card in newsDesk.css, so a
+// region's button can stand on the card without standing inside the link.
+function StoryLink({ item, language, onOpen, children }) {
+  return <strong><a className="newsdesk-link" {...storyLink(item, language, onOpen)}>{children}</a></strong>;
+}
+function RegionLabel({ code, language, onRegion }) {
+  const name = (REGION_NAMES[language] || REGION_NAMES.ru)[code];
+  const colour = { "--region": `var(--region-${code})` };
+  return onRegion ? <button type="button" className="newsdesk-row-region" style={colour}
+      data-track-control="news_region" data-track-value={code} onClick={() => onRegion(code)}>{name}</button>
+    : <span className="newsdesk-row-region" style={colour}>{name}</span>;
+}
+function StoryKicker({ item, language, securitiesMap, onRegion }) {
   const etx = EDNEWS_TX[language] || EDNEWS_TX.ru;
   const toned = item.tone === "positive" || item.tone === "negative";
   return <span className="newsdesk-row-kicker">
@@ -112,48 +124,48 @@ function StoryKicker({ item, language, securitiesMap }) {
       {newsDeskTickers(item).slice(0, 2).map(ticker => <span key={ticker} className="newsdesk-row-tickers">
           <CompanyLogo logo={securitiesMap?.[ticker]?.logo_url} name="" ticker={ticker} />{ticker}
         </span>)}
-      {(item.regions || []).map(code => <span key={code} className="newsdesk-row-region">{(REGION_NAMES[language] || REGION_NAMES.ru)[code]}</span>)}
+      {(item.regions || []).map(code => <RegionLabel key={code} code={code} language={language} onRegion={onRegion} />)}
       {toned && <span className={`newsdesk-row-tone ${_TONE_CLS[item.tone]}`}><span aria-hidden="true">{item.tone === "positive" ? "↑" : "↓"}</span>{etx.tone[item.tone]}</span>}
     </span>;
 }
 function OriginalTitle({ head }) {
   return head.original ? <span className="newsdesk-original"><span>{head.lang}</span>{head.original}</span> : null;
 }
-export function NewsDeskLead({ item, language, onOpen, securitiesMap }) {
+export function NewsDeskLead({ item, language, onOpen, securitiesMap, onRegion }) {
   const { head, summary, picture, onPictureError } = useStory(item, language);
-  return <a className={`newsdesk-lead${picture ? " has-art" : ""}`} {...storyLink(item, language, onOpen)}>
+  return <article className={`newsdesk-lead${picture ? " has-art" : ""}`}>
       {picture && <span className="newsdesk-lead-picture"><img src={picture} alt="" decoding="async" fetchPriority="high" onError={onPictureError} /></span>}
       <span className="newsdesk-lead-copy">
-        <StoryKicker item={item} language={language} securitiesMap={securitiesMap} />
-        <strong>{head.text}</strong>
+        <StoryKicker item={item} language={language} securitiesMap={securitiesMap} onRegion={onRegion} />
+        <StoryLink item={item} language={language} onOpen={onOpen}>{head.text}</StoryLink>
         {summary ? <small>{summary}</small> : <OriginalTitle head={head} />}
         <time dateTime={item.published_at}>{newsRelTime(item.published_at, language)}</time>
       </span>
-    </a>;
+    </article>;
 }
-export function NewsDeskCard({ item, language, onOpen, securitiesMap }) {
+export function NewsDeskCard({ item, language, onOpen, securitiesMap, onRegion }) {
   const { head, summary, picture, onPictureError } = useStory(item, language);
-  return <a className={`newsdesk-card${picture ? " has-art" : ""}`} {...storyLink(item, language, onOpen)}>
+  return <article className={`newsdesk-card${picture ? " has-art" : ""}`}>
       {picture && <span className="newsdesk-card-picture"><img src={picture} alt="" decoding="async" onError={onPictureError} /></span>}
       <span className="newsdesk-card-copy">
-        <StoryKicker item={item} language={language} securitiesMap={securitiesMap} />
-        <strong>{head.text}</strong>
+        <StoryKicker item={item} language={language} securitiesMap={securitiesMap} onRegion={onRegion} />
+        <StoryLink item={item} language={language} onOpen={onOpen}>{head.text}</StoryLink>
         {!picture && summary && <small>{summary}</small>}
         <time dateTime={item.published_at}>{newsRelTime(item.published_at, language)}</time>
       </span>
-    </a>;
+    </article>;
 }
-export function NewsDeskRow({ item, language, onOpen, securitiesMap }) {
+export function NewsDeskRow({ item, language, onOpen, securitiesMap, onRegion }) {
   const { head, summary, picture, onPictureError } = useStory(item, language);
-  return <a className={`newsdesk-row${picture ? " has-art" : ""}`} {...storyLink(item, language, onOpen)}>
+  return <article className={`newsdesk-row${picture ? " has-art" : ""}`}>
       <time dateTime={item.published_at || undefined}>{clockTime(item.published_at)}</time>
       <span className="newsdesk-row-copy">
-        <StoryKicker item={item} language={language} securitiesMap={securitiesMap} />
-        <strong>{head.text}</strong>
+        <StoryKicker item={item} language={language} securitiesMap={securitiesMap} onRegion={onRegion} />
+        <StoryLink item={item} language={language} onOpen={onOpen}>{head.text}</StoryLink>
         {head.original ? <OriginalTitle head={head} /> : summary && <small>{summary}</small>}
       </span>
       {picture && <span className="newsdesk-row-picture">
           <img src={picture} alt="" loading="lazy" decoding="async" onError={onPictureError} />
         </span>}
-    </a>;
+    </article>;
 }

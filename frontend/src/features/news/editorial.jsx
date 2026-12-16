@@ -21,6 +21,8 @@ const NEWS_TX = {
     regions: {
       title: "Новости по регионам", hint: "Выберите регион на карте или в списке, чтобы читать новости только о нём.",
       all: "Вся страна", period: "Период", periods: { 7: "Неделя", 30: "Месяц", 90: "Квартал" },
+      wholeMap: "Вся карта", toMap: "Карта", clear: "Сбросить регион", float: "Карта новостей", tickers: "Чаще всего упоминаются",
+      earlier: "Предыдущие регионы", later: "Следующие регионы", longer: { 30: "Показать за месяц", 90: "Показать за квартал" },
       empty: "За этот период новостей о регионе нет.", credit: "Границы: geoBoundaries, CC BY 4.0",
     },
     publishers: { title: "Источники", all: "Все", selectAll: "Выбрать все", deselectAll: "Снять все", empty: "Выберите хотя бы один источник." },
@@ -53,6 +55,8 @@ const NEWS_TX = {
     regions: {
       title: "News by region", hint: "Choose a region on the map or in the list to read only its news.",
       all: "Whole country", period: "Period", periods: { 7: "Week", 30: "Month", 90: "Quarter" },
+      wholeMap: "Whole map", toMap: "Map", clear: "Clear the region", float: "News map", tickers: "Mentioned most often",
+      earlier: "Previous regions", later: "Next regions", longer: { 30: "Show the month", 90: "Show the quarter" },
       empty: "No news about this region in this period.", credit: "Boundaries: geoBoundaries, CC BY 4.0",
     },
     publishers: { title: "Sources", all: "All", selectAll: "Select all", deselectAll: "Deselect all", empty: "Select at least one source." },
@@ -85,6 +89,8 @@ const NEWS_TX = {
     regions: {
       title: "Hududlar bo‘yicha yangiliklar", hint: "Faqat bitta hudud yangiliklarini o‘qish uchun uni xaritada yoki ro‘yxatda tanlang.",
       all: "Butun mamlakat", period: "Davr", periods: { 7: "Hafta", 30: "Oy", 90: "Chorak" },
+      wholeMap: "Butun xarita", toMap: "Xarita", clear: "Hududni bekor qilish", float: "Yangiliklar xaritasi", tickers: "Eng ko‘p tilga olingan",
+      earlier: "Oldingi hududlar", later: "Keyingi hududlar", longer: { 30: "Bir oy uchun ko‘rsatish", 90: "Chorak uchun ko‘rsatish" },
       empty: "Bu davrda hudud haqida yangilik yo‘q.", credit: "Chegaralar: geoBoundaries, CC BY 4.0",
     },
     publishers: { title: "Manbalar", all: "Barchasi", selectAll: "Barchasini tanlash", deselectAll: "Tanlovni bekor qilish", empty: "Kamida bitta manbani tanlang." },

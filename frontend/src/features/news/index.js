@@ -10,6 +10,7 @@ export const AnnouncementArticleView = lazy(() => import("./AnnouncementArticleV
 })));
 export { NEWS_TX, EDNEWS_TX, edHeadline, interceptNav, newsArticlePath, newsRelTime } from "./editorial.jsx";
 export { NEWS_TABS } from "./newsRouting.js";
+export { REGION_CODES, REGION_NAMES } from "./newsRegions.js";
 export { addDays, tashkentToday, formatDay, eventTitle } from "./calendarEvents.js";
 export { NEWSCAL_TX } from "./calendarCopy.js";
 

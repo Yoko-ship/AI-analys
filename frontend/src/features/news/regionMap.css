@@ -1,10 +1,14 @@
-/* News by region: one control drawn twice, as a map and as a list. */
-.region-map { margin: 0 0 32px; padding: 20px 24px 14px; border: 1px solid var(--border); border-radius: 18px; background: var(--panel); }
+/* News by region: one control drawn twice, as a map and as a list. Each region's
+   own colour comes as --region; violet stays for what the reader has chosen. */
+.region-map { margin: 0 0 32px; padding: 20px 24px 14px; border: 1px solid var(--border); border-radius: 18px; background: var(--panel); scroll-margin-top: calc(var(--topbar-h, 80px) + 16px); }
+.region-results { scroll-margin-top: calc(var(--topbar-h, 80px) + 104px); } /* Below the small panel. */
 .region-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 24px; }
 .region-head h2 { margin: 0; color: var(--text); font-family: var(--workspace-title); font-size: 20px; font-weight: 750; letter-spacing: -.02em; }
+.region-head h2:focus { outline: none; }
 .region-head p { margin: 4px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
-.region-map button { font: inherit; color: var(--text-secondary); cursor: pointer; }
-.region-map button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.region-head .region-dates { margin-top: 6px; font-variant-numeric: tabular-nums; text-align: center; }
+:is(.region-map, .region-bar, .region-float, .region-next) button { font: inherit; color: var(--text-secondary); cursor: pointer; }
+:is(.region-map, .region-bar, .region-float, .region-next) button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .region-periods { display: flex; gap: 4px; padding: 3px; border: 1px solid var(--border); border-radius: 10px; }
 .region-periods button { min-height: 36px; padding: 6px 14px; border: 0; border-radius: 7px; background: none; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .region-periods button:hover { color: var(--text); }
@@ -12,11 +16,11 @@
 
 .region-body { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: center; gap: 32px; margin-top: 12px; }
 .region-canvas { position: relative; min-width: 0; }
-.region-drawing { display: block; width: 100%; max-height: 420px; }
-.region-shape { fill: color-mix(in srgb, var(--accent) var(--share), var(--panel)); stroke: var(--panel); stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; cursor: pointer; transition: opacity .15s ease; }
-.region-hatch-back { fill: var(--surface-2); }
-.region-hatch-line { fill: color-mix(in srgb, var(--text) 9%, transparent); }
-.has-choice .region-shape:not(.is-chosen, .is-pointed) { opacity: .4; }
+.region-drawing { display: block; width: 100%; max-height: 420px; overflow: hidden; border-radius: 12px; }
+.region-stage, .region-mark { transition: transform .5s cubic-bezier(.3, .7, .2, 1); }
+.region-shape { fill: var(--region); stroke: var(--panel); stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; cursor: pointer; transition: opacity .2s ease; }
+.region-shape.is-empty { fill: color-mix(in srgb, var(--text) 14%, var(--panel)); }
+.has-choice .region-shape:not(.is-chosen, .is-pointed) { opacity: .3; }
 .region-shape:is(.is-chosen, .is-pointed) { stroke: var(--text); stroke-width: 2; }
 .region-lead { fill: none; stroke: var(--text-secondary); stroke-width: 1.2; vector-effect: non-scaling-stroke; pointer-events: none; }
 .region-mark { cursor: pointer; }
@@ -24,25 +28,71 @@
 .region-dot { fill: var(--panel); stroke: var(--border-hover); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
 .region-mark text { fill: var(--text); font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; text-anchor: middle; dominant-baseline: central; }
 .region-mark.is-empty text { fill: var(--muted); font-weight: 500; }
+.has-choice :is(.region-mark:not(.is-chosen), .region-lead) { opacity: .5; }
 .region-mark.is-chosen .region-dot { fill: var(--accent); stroke: var(--panel); }
 .region-mark.is-chosen text { fill: #fff; }
+.is-arriving .region-shape { animation: region-arrive .32s ease-out var(--order) both; }
+.is-uncounted :is(.region-mark, .region-lead) { opacity: 0; }
+@keyframes region-arrive { from { opacity: 0; } }
+.region-map .region-whole { position: absolute; top: 8px; left: 8px; min-height: 44px; padding: 8px 16px; border: 1px solid var(--border-hover); border-radius: 10px; background: var(--panel); color: var(--text); font-size: 13px; font-weight: 600; }
 /* Uzbekistan leaves the upper right corner of its map free. */
-.region-caption { position: absolute; top: 4px; right: 0; display: grid; gap: 2px; max-width: 38%; margin: 0; text-align: right; pointer-events: none; }
+.region-caption { position: absolute; top: 4px; right: 0; display: grid; gap: 2px; width: max-content; max-width: 37%; margin: 0; padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, var(--panel) 90%, transparent); text-align: right; pointer-events: none; }
 .region-caption strong { color: var(--text); font-size: 16px; font-weight: 700; line-height: 1.25; }
 .region-caption span { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.region-caption em { display: -webkit-box; overflow: hidden; margin-top: 4px; color: var(--text-secondary); font-size: 12.5px; font-style: normal; line-height: 1.4; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 
+.region-choice { min-width: 0; }
 .region-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 16px; min-width: 0; }
 .region-list button { display: grid; grid-template-columns: minmax(0, 1fr) 48px 28px; align-items: center; gap: 10px; min-height: 40px; padding: 6px 10px; border: 1px solid transparent; border-radius: 8px; background: none; font-size: 13px; line-height: 1.25; text-align: left; }
 .region-list button:is(:hover, .is-pointed) { color: var(--text); background: var(--surface-2); }
 .region-list button[aria-pressed="true"] { border-color: var(--accent); color: var(--text); background: var(--accent-light); }
 .region-list b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.region-list .is-empty b { color: var(--muted); font-weight: 500; }
 .region-list button > i { height: 4px; overflow: hidden; border-radius: 2px; background: var(--surface-2); }
-.region-list i i { display: block; height: 100%; border-radius: 2px; background: var(--accent); }
+.region-list i i { display: block; height: 100%; border-radius: 2px; background: var(--region); }
 .region-list .region-all { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) auto; margin-bottom: 6px; border-color: var(--border); }
+.region-scroll { display: flex; align-items: center; gap: 8px; }
+.region-scroll button { flex: none; width: 44px; height: 44px; padding: 0 0 3px; border: 1px solid var(--border); border-radius: 50%; background: var(--panel); font-size: 22px; line-height: 1; }
+.region-scroll button:disabled { opacity: .35; cursor: default; }
+.region-track { position: relative; flex: 1; height: 44px; cursor: grab; touch-action: none; }
+.region-track:active { cursor: grabbing; }
+.region-track::before { content: ""; position: absolute; inset: 19px 0; border-radius: 3px; background: var(--surface-2); }
+.region-track span { position: absolute; top: 19px; height: 6px; border-radius: 3px; }
 .region-credit { margin: 10px 0 0; color: var(--muted); font-size: 11px; }
 
-.newsdesk-row-region { color: var(--text-secondary); }
-.newsdesk .led-empty .region-reset { display: block; min-height: 44px; margin: 12px auto 0; padding: 8px 18px; border: 1px solid var(--border-hover); border-radius: 10px; background: var(--panel); color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
+.region-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin: 0 0 20px; padding: 10px 10px 10px 20px; border: 1px solid var(--border); border-left: 4px solid var(--region); border-radius: 14px; background: var(--panel); }
+.region-bar-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+.region-bar h2 { margin: 0; color: var(--text); font-family: var(--workspace-title); font-size: 20px; font-weight: 750; letter-spacing: -.02em; }
+.region-bar-count { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.region-bar-tickers { display: flex; flex-wrap: wrap; gap: 6px; }
+.region-bar-tickers button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 8px; background: none; font-family: "IBM Plex Mono", monospace; font-size: 12px; font-weight: 600; }
+.region-bar-tickers button:hover { border-color: var(--border-hover); color: var(--accent); }
+.region-bar-tickers :is(.chip-logo, .chip-logo-fallback) { width: 18px; height: 18px; flex: none; border-radius: 4px; object-fit: contain; font-size: 8px; }
+.region-bar-tickers b { color: var(--muted); font-weight: 500; }
+.region-bar .region-back { min-height: 44px; margin-left: auto; padding: 8px 16px; border: 1px solid var(--border-hover); border-radius: 10px; background: none; color: var(--text); font-size: 14px; }
+.region-back:hover { background: var(--surface-2) !important; }
+
+/* Above the stretched link of its card; the dot carries the region's colour and
+   the name stays in a text colour, which small type needs to be read. */
+.newsdesk-row-region { position: relative; z-index: 2; display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px 2px 8px; border: 1px solid color-mix(in srgb, var(--region) 45%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--region) 12%, transparent); color: var(--text); font: inherit; }
+.newsdesk-row-region::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--region); }
+button.newsdesk-row-region { min-height: 26px; cursor: pointer; }
+button.newsdesk-row-region:hover { border-color: var(--region); }
+
+.region-next { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; }
+.region-next button { min-height: 44px; padding: 8px 18px; border: 1px solid var(--border-hover); border-radius: 10px; background: var(--panel); color: var(--text); font-size: 14px; }
+
+.region-float { position: fixed; top: calc(var(--topbar-h, 80px) + 12px); left: 50%; z-index: 30; display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100vw - 24px); box-sizing: border-box; padding: 8px 12px; border: 1px solid var(--border-hover); border-radius: 16px; background: var(--panel-elevated); box-shadow: var(--shadow-lg); transform: translateX(-50%); }
+/* The date of a day stays on screen too, one step lower. */
+.newsdesk:has(.region-float) .newsdesk-day > h3 { top: calc(var(--topbar-h, 80px) + 92px); }
+.region-mini { display: block; flex: none; width: 84px; }
+.region-mini .region-shape { stroke: var(--panel-elevated); stroke-width: .8; }
+.region-mini .region-shape.is-chosen { stroke: var(--text); stroke-width: 1.4; }
+.region-float p { display: grid; gap: 2px; flex: 1; margin: 0; min-width: 0; }
+.region-float strong { color: var(--text); font-size: 14px; font-weight: 700; line-height: 1.3; }
+.region-float p span { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.region-float > button { min-height: 44px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: none; color: var(--text); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.region-float > .region-clear { min-width: 44px; padding: 0; font-size: 20px; font-weight: 400; }
 
 @media (max-width: 1280px) {
   .region-body { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
@@ -52,18 +102,28 @@
 @media (max-width: 980px) {
   .region-map { padding: 16px 16px 12px; }
   .region-body { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .region-list { display: flex; gap: 8px; margin: 0 -16px; padding: 2px 16px 8px; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--border-hover) transparent; }
+  .region-list { display: flex; gap: 8px; margin: 0 -16px; padding: 2px 16px 4px; overflow-x: auto; scrollbar-width: none; }
   .region-list button, .region-list .region-all { display: flex; flex: none; gap: 8px; min-height: 44px; margin: 0; padding: 8px 14px; border-color: var(--border); border-radius: 22px; white-space: nowrap; }
+  .region-list button[data-region]::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--region); }
+  .region-list button.is-empty::before { background: var(--border-hover); }
   .region-list button > i { display: none; }
 }
-/* Counts drawn at this scale could not be read; the list right below has them. */
 @media (max-width: 620px) {
-  .region-periods { width: 100%; }
+  .region-head > div { width: 100%; }
   .region-periods button { flex: 1; min-height: 40px; padding-inline: 6px; }
-  .region-mark, .region-lead { display: none; }
+  /* Counts drawn at this scale could not be read; the row right below has them.
+     The chosen region is drawn large enough to carry its own. */
+  .region-mark:not(.is-chosen), .region-lead { display: none; }
+  .region-mark.is-chosen .region-dot { r: 46px; }
+  .region-mark.is-chosen text { font-size: 44px; }
   .region-caption strong { font-size: 13px; }
   .region-caption span { font-size: 12px; }
+  .region-caption em { display: none; }
+  .region-bar { padding-left: 14px; }
+  .region-float { right: 12px; left: 12px; gap: 8px; width: auto; max-width: none; padding: 6px 8px; border-radius: 14px; transform: none; }
+  .region-mini { width: 72px; }
+  .region-float .region-periods { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .region-shape { transition: none; }
+  .region-shape, .region-stage, .region-mark { transition: none; }
 }

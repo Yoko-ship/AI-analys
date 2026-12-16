@@ -45,7 +45,7 @@ for (const width of [390, 1000, 1440]) {
       await page.mouse.wheel(0, 4000);
       return rows.count();
     }).toBe(FEED_SIZE - 5);
-    const links = await page.locator('.newsdesk-lead, .newsdesk-card, .newsdesk-row').evaluateAll(all => all.map(a => a.getAttribute('href')));
+    const links = await page.locator('.newsdesk-lead, .newsdesk-card, .newsdesk-row').evaluateAll(all => all.map(x => x.querySelector('a').getAttribute('href')));
     expect(new Set(links).size).toBe(FEED_SIZE);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });

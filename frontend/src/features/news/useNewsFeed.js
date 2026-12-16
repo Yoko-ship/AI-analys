@@ -76,13 +76,17 @@ export function useNewsFeed({}) {
     // Corporate news and the calendar fetch their own endpoints.
     if (tab !== "general") return undefined;
     const path = feedPath(selection, region, days);
+    const known = pageData.peek(path)?.places;
+    if (known) setPlaces(known);
     const keep = pageData.keeper(path);
     // A failed refresh is not a reason to take away stories already on screen.
     const failed = () => setState(initial.loading ? { loading: false, error: true, items: [] } : initial);
     fetch(path, { signal: controller.signal }).then(r => r.json()).then(d => {
       if (controller.signal.aborted) return;
       if (!d?.ok) { failed(); return; }
-      const counted = d.regions ? { counts: d.regions, total: d.total } : null;
+      const counted = d.regions ? { counts: d.regions, total: d.total, period: d.period, latest: d.latest,
+        // The companies named in one region's news must not stand under another's while it loads.
+        tickers: { region, named: d.tickers || [] } } : null;
       keep({ items: d.items || [], publishers: d.publishers || [], places: counted });
       setPublishers(d.publishers || []);
       setPlaces(counted);

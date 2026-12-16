@@ -14,6 +14,7 @@ import { AnalysisUsageSection } from "./AnalysisUsageSection.jsx";
 import { EngagementSection } from "./EngagementSection.jsx";
 import { AudienceSection } from "./AudienceSection.jsx";
 import { ProductOverviewSection } from "./ProductOverviewSection.jsx";
+import { NewsRegionsSection } from "./NewsRegionsSection.jsx";
 import { useAdminData } from "./useAdminData.js";
 import { TerminalAdmin } from "./TerminalAdmin.jsx";
 const AiMarketingWorkspace = lazy(() => import("./marketing/MarketingWorkspace.jsx"));
@@ -125,6 +126,7 @@ export default function AdminPanel({
     companies: t("Новые бумаги приходят с UZSE и OpenInfo автоматически. Здесь администратор проверяет точное соответствие эмитента и публикует компанию без правки кода.", "Yangi qog'ozlar UZSE va OpenInfo'dan avtomatik keladi; administrator ularni tekshiradi va e'lon qiladi.", "New securities arrive automatically from UZSE and OpenInfo. Review the issuer match here and publish without a code change."),
     streams: t("Результаты сборов, причины ошибок и ручной запуск. Проверяйте подтверждение публикации отдельно от завершения процесса.", "Yig‘ish natijalari, xato sabablari va qo‘lda ishga tushirish. Nashr tasdig‘i alohida ko‘rsatiladi.", "Collection results, failure reasons and manual runs. Publication confirmation is shown separately from process completion."),
     issuer: t("Расчёт разложен построчно: каждое слагаемое двенадцатимесячной базы со своим периодом и знаком, капитализация по классам, остатки, из которых берутся знаменатели, и все прошедшие проверки.", "Hisob-kitob qatorma-qator yoyilgan.", "The calculation laid out line by line: every component of the twelve-month base with its period and sign, the capitalisation by class, the balances the denominators come from."),
+    "news-regions": t("К какому региону отнести новость на карте. Исправление редактора важнее решения ИИ, и новый сбор его не меняет.", "Yangilik xaritada qaysi hududga tegishli. Muharrir tuzatishi SI qaroridan ustun, yangi yig‘ish uni o‘zgartirmaydi.", "Which region a story belongs to on the news map. An editor's correction outranks AI, and later collections keep it."),
   };
 
   /* labels shared by the product bodies */
@@ -263,6 +265,7 @@ export default function AdminPanel({
     companies: companiesBody,
     streams: streamsBody,
     issuer: issuerBody,
+    "news-regions": <NewsRegionsSection apiFetch={apiFetch} language={language} t={t} />,
   };
   return <div className="admin-view">
       <IconSprite />

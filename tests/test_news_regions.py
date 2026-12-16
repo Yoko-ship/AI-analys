@@ -151,6 +151,72 @@ class TestTheRegionOfAStory:
     def test_a_headline_comparison_still_names_the_region(self) -> None:
         assert _of("Цены в Узбекистане выросли на 5%, в Бухаре — на 7%") == ["bu"]
 
+    @pytest.mark.parametrize(("code", "names"), [
+        ("na", ["В Зарафшане открыли фабрику", "Zarafshonda yangi zavod", "Зарафшон шаҳрида янги завод", "A new plant in Zarafshan"]),
+        ("qa", ["В Мубареке запустили линию", "Muborakda yangi liniya", "Муборак туманида янги линия", "New line at the Mubarek gas plant"]),
+        ("qa", ["В Гузаре построят кластер", "G‘uzorda klaster quriladi", "Ғузор туманида кластер", "A cluster in Guzar"]),
+        ("su", ["В Денау открыли рынок", "Denovda bozor ochildi", "Денов туманида бозор", "A market in Denau"]),
+    ])
+    def test_the_towns_of_the_editors_dictionary(self, code, names) -> None:
+        for name in names:
+            assert _of(name) == [code], name
+
+    @pytest.mark.parametrize("title", [
+        "Уровень воды в реке Зарафшан снизился", "Зарафшанская долина ждёт инвесторов", "Zarafshon daryosi suvi kamaydi",
+        "Bayramingiz muborak bo‘lsin", "Muborak Ramazon oyi boshlandi", "Муборак Рамазон ойи бошланди",
+        "Рамазан мубарек: поздравление президента", "Иван Денов возглавил банк", "Ivan Denov appointed to the board",
+        "Mahallada yangi guzar qurildi", "Новый гузар построят в каждой махалле"])
+    def test_words_that_only_look_like_those_towns(self, title) -> None:
+        assert _of(title) == []
+
+    @pytest.mark.parametrize(("title", "summary", "expected"), [
+        ("Венгерская MVM посетила площадку строительства АЭС", "Компания осмотрела площадку АЭС в Узбекистане.", ["ji"]),
+        ("«Узатом» начал заливку бетона на площадке АЭС", "", ["ji"]),
+        ("O‘zbekistonda atom elektr stansiyasi qurilishi boshlandi", "", ["ji"]),
+        ("Uzbekistan pours first concrete at its nuclear power plant", "", ["ji"]),
+        # A place the story names itself comes first.
+        ("В Ташкенте обсудили строительство АЭС в Узбекистане", "", ["tc"]),
+        ("Узбекистан поможет Казахстану построить АЭС в Казахстане", "", []),
+        ("Узбекистан изучает опыт турецкой АЭС «Аккую»", "", []),
+        ("Казахстан построит вторую АЭС", "Проект обсудили в Астане.", []),
+        ("ТЭС в Узбекистане перевели на уголь", "", []),
+        ("«Узатом» и НБР обсудили экологические стандарты", "", []),
+    ])
+    def test_the_nuclear_plant_stands_in_jizzakh(self, title, summary, expected) -> None:
+        assert _of(title, summary) == expected
+
+    @pytest.mark.parametrize(("title", "expected"), [
+        ("Ташкентский инвестиционный форум соберёт 3 тысячи гостей", []),
+        ("Итоги Ташкентского международного инвестиционного форума", []),
+        ("Tashkent International Investment Forum opens in June", []),
+        ("Toshkent xalqaro investitsiya forumi yakunlandi", []),
+        ("Тошкент халқаро инвестиция форуми якунланди", []),
+        ("Инвестиционный форум прошёл в Ташкенте", ["tc"]),
+        ("В Самарканде представили проекты Ташкентского инвестиционного форума", ["sa"]),
+    ])
+    def test_the_investment_forum_is_a_name(self, title, expected) -> None:
+        assert _of(title) == expected
+
+    @pytest.mark.parametrize(("title", "expected"), [
+        ("Производство мяса выросло на 2,1%, лидирует Ташкентская область", []),
+        ("Больше всего автомобилей на душу населения — в Навоийской области", []),
+        ("Navoi Region leads in services growth", []),
+        ("Sanoat o‘sishi bo‘yicha Jizzax viloyati yetakchi", []),
+        ("Лидеры стран встретились в Самарканде", ["sa"]),
+        ("Лидер рынка стройматериалов построит завод в Бухаре", ["bu"]),
+        ("В Самарканде открыли крупнейший ветропарк", ["sa"]),
+        ("Промышленность Бухарской области выросла на 8%", ["bu"]),
+    ])
+    def test_a_ranking_of_regions_is_national_statistics(self, title, expected) -> None:
+        # Nor is the leader picked up from the summary of the same ranking.
+        assert _of(title, "В Андижане показатель вырос.") == expected
+
+    def test_what_the_text_can_confirm_is_wider_than_what_it_is_about(self) -> None:
+        item = {"title": "Производство выросло, лидирует Ташкентская область", "summary_ru": "Среди участников — «Навоийазот».",
+                "summary_en": "Plants in Bukhara took part.", "snippet": "САМАРКАНД, 5 декабря. Узатом рассказал об АЭС."}
+        assert nr.regions_named(item) == {"tr", "na", "bu", "sa", "ji"}
+        assert nr.regions_named({"title": "Экспорт вырос"}) == set()
+
     @pytest.mark.parametrize(("title", "expected"), [
         ("Tashkent’s metro gets new trains", ["tc"]),
         ("Governors explore Fergana's potential", ["fe"]),
@@ -260,6 +326,66 @@ class TestCountsAndFilter:
         assert sum(it["has_detail"] for it in items) == 1
 
 
+class TestThePeriodAndItsDetails:
+    @pytest.mark.parametrize("now, days, start, end", [
+        (datetime(2026, 12, 15, 12, 0, tzinfo=timezone.utc), 30, "2026-11-16", "2026-12-15"),
+        (datetime(2026, 12, 15, 18, 59, tzinfo=timezone.utc), 7, "2026-12-09", "2026-12-15"),
+        # Tashkent is already on the next day.
+        (datetime(2026, 12, 15, 19, 0, tzinfo=timezone.utc), 7, "2026-12-10", "2026-12-16"),
+        (datetime(2026, 12, 31, 23, 59, tzinfo=timezone.utc), 1, "2027-01-01", "2027-01-01")])
+    def test_a_period_is_whole_days_in_tashkent(self, now, days, start, end) -> None:
+        assert ns.region_period(days, now) == {"start": start, "end": end}
+
+    def test_the_first_day_counts_in_full_and_the_day_before_does_not(self, store) -> None:
+        start = datetime.fromisoformat(ns.region_period(7)["start"])
+        ns.upsert_news([
+            _story(1, start, title="В Самарканде открыли завод стекла"),
+            _story(2, start - timedelta(seconds=1), title="В Бухаре начали ремонт аэропорта")])
+        _, notes = _feed(days=7)
+        assert notes["period"] == ns.region_period(7)
+        assert (notes["total"], notes["regions"]["sa"], notes["regions"]["bu"]) == (1, 1, 0)
+
+    def test_a_story_without_a_date_counts_from_the_day_we_found_it(self, store) -> None:
+        store(1, 0, place="В Самарканде:", published_at=None)
+        conn = catalogue_storage.get_catalog_conn()
+        conn.execute("UPDATE news SET collected_at = datetime('now', '-40 days')")
+        conn.commit()
+        conn.close()
+        assert _feed(days=30)[1]["total"] == 0
+        assert _feed(days=90)[1]["regions"]["sa"] == 1
+
+    @pytest.mark.parametrize("source", ["napp", "openinfo_facts"])
+    def test_a_regulator_or_a_filing_is_listed_but_has_no_region(self, store, source) -> None:
+        store(1, 0, place="В Самарканде:", source_id=source)
+        notes: dict = {}
+        items = ns.get_news_feed(include_regions=True, notes=notes)
+        assert [it["regions"] for it in items] == [[]]
+        assert notes["total"] == 1 and not any(notes["regions"].values())
+
+    def test_each_region_names_its_latest_story_whatever_the_page_shows(self, store) -> None:
+        store(1, 0, days=3, title="В Самарканде открыли завод стекла", impact="high")
+        store(1, 1, days=1, title="Самаркандский аэропорт принял новый рейс")
+        for query in ({"limit": 1}, {"region": "bu"}, {"region": "sa", "limit": 1}):
+            _, notes = _feed(**query)
+            assert list(notes["latest"]) == ["sa"]
+            assert notes["latest"]["sa"]["title"] == "Самаркандский аэропорт принял новый рейс"
+            assert set(notes["latest"]["sa"]) == {
+                "id", "title", "title_ru", "title_en", "title_uz", "lang", "translatable", "published_at"}
+
+    def test_a_chosen_region_lists_its_most_mentioned_tickers(self, store) -> None:
+        names = ["HMKB", "SQBN", "UZTL", "URTS", "IPTB", "KVTS", "UZMK"]
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(ns, "_validated_tickers", lambda it: it["tickers"])
+            store(1, 0, place="В Самарканде:", tickers=names)
+            store(2, 10, place="В Самарканде:", tickers=["UZTL", "SQBN"])
+            store(1, 20, place="В Самарканде:", tickers=["UZTL"])
+            store(3, 30, place="В Бухаре:", tickers=["HMKB"])
+        _, notes = _feed(region="sa", limit=1)
+        assert notes["tickers"][:2] == [{"ticker": "UZTL", "count": 4}, {"ticker": "SQBN", "count": 3}]
+        assert len(notes["tickers"]) == 6
+        assert "tickers" not in _feed()[1]
+
+
 class TestTheEndpoint:
     def _get(self, **kw):
         return asyncio.run(news_routes.api_news_feed(**kw))
@@ -274,6 +400,13 @@ class TestTheEndpoint:
         store(3, 0, place="В Самарканде:")
         body = self._get(section="general", region="sa", include_regions=True)
         assert (body["count"], body["total"], body["regions"]["sa"]) == (3, 3, 3)
+        assert body["period"] == ns.region_period(30)
+        assert list(body["latest"]) == ["sa"] and body["tickers"] == []
+
+    def test_an_answer_without_stories_has_the_same_shape(self, store) -> None:
+        body = self._get(section="general", region="sa", include_regions=True, publisher=[""])
+        assert (body["total"], body["latest"], body["tickers"]) == (0, {}, [])
+        assert body["period"] == ns.region_period(30)
 
     @pytest.mark.parametrize("query", [
         {"region": "xx"}, {"region": "sa", "days": 0}, {"include_regions": True, "days": 91}])
