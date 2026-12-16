@@ -14,6 +14,7 @@ import { NewsSearch, useSearchKey } from "./NewsSearch.jsx";
 import { SourcePicker } from "./SourcePicker.jsx";
 import { HEADER_COPY } from "./headerCopy.js";
 import { searchNews } from "./newsHeader.js";
+import { newestStamp } from "./newsStream.js";
 import { useNewsHeader } from "./useNewsHeader.js";
 import { useStoryArrival } from "./useStoryArrival.js";
 import { ReadingProgress } from "./ReadingProgress.jsx";
@@ -58,7 +59,7 @@ export function NewsView({
   const {
     loading,
     error,
-    items: sourceItems, top, whole, restFailed
+    items: sourceItems, newest, top, whole, restFailed
   } = state;
   const eventCard = useEventCard();
   const [sourcesOpen, setSourcesOpen] = React.useState(false);
@@ -97,6 +98,14 @@ export function NewsView({
     const header = document.querySelector(".topbar")?.offsetHeight || 0;
     restart.current = results.current?.getBoundingClientRect().top < header;
   };
+  // A search is answered where it is typed: the header gives way to the matches.
+  // At once, since the browser's own scrolling to the field being typed in would cut a smooth ride short.
+  const tools = React.useRef(null);
+  React.useEffect(() => {
+    if (!searching || !tools.current) return;
+    const header = document.querySelector(".topbar")?.offsetHeight || 0;
+    if (tools.current.getBoundingClientRect().top > header + 24) tools.current.scrollIntoView({ block: "start" });
+  }, [searching]);
   // Once the choice is drawn: what stands above the list differs with a region and without.
   React.useLayoutEffect(() => {
     if (restart.current) results.current?.scrollIntoView({ block: "start" });
@@ -136,7 +145,7 @@ export function NewsView({
   };
   const tabs = React.useRef(null), often = places?.tickers?.region === region ? places.tickers.named : [];
   const corporateDetail = tab === "corporate" && Boolean(corporateEventId);
-  return <div className={`news-view led newsdesk${corporateDetail ? " newsdesk--corporate-article" : ""}`} ref={page}>
+  return <div className={`news-view led newsdesk${corporateDetail ? " newsdesk--corporate-article" : ""}${searching ? " is-searching" : ""}`} ref={page}>
       <ReadingProgress region={tab === "general" ? region : null} />
       {!corporateDetail && <NewsHeader tab={tab} title={tx.title} section={tab !== "general" && tx.tabs?.[tab]} language={language}
         hint={tab === "corporate" && instrument !== "all" && tx.instrumentHint?.[instrument] || copy.hints[tab]}
@@ -144,7 +153,7 @@ export function NewsView({
       <div className="newsdesk-tabbar" ref={tabs}><NewsTabs tab={tab} names={tx.tabs} title={tx.title} count={places?.total} onSelect={selectTab} /></div>
 
       {tab === "general" && <>
-        <div className="newsdesk-tools">
+        <div className="newsdesk-tools" ref={tools}>
           <NewsSearch value={newsSearch} onChange={setNewsSearch} language={language} />
           {(publishers.length > 0 || selection !== null) && <button type="button" className="publisher-trigger"
             aria-expanded={sourcesOpen} aria-controls="news-publishers" onClick={() => setSourcesOpen(!sourcesOpen)}>
@@ -185,7 +194,7 @@ export function NewsView({
             <NewsDeskLead item={front.lead} {...story} />
             {front.cards.map(item => <NewsDeskCard key={item.id || item.url} item={item} {...story} />)}
           </section>}
-          {(feedItems.length > 0 || !whole) && <NewsStream items={feedItems} all={latest} whole={whole} failed={restFailed} onRetry={retryRest} searching={searching}
+          {(feedItems.length > 0 || !whole) && <NewsStream items={feedItems} all={latest} newest={newestStamp(sourceItems, newest)} whole={whole} failed={restFailed} onRetry={retryRest} searching={searching}
             place={[region || "", period, selection === null ? "*" : selection.join(","), newsSearch.trim().toLowerCase()].join("|")} filters={stream} onFilters={selectStream} story={story} language={language} />}
         </div>}
       {tab === "general" && places && !searching && <RegionFloat anchor={map} {...places} region={region} days={period} language={language} tx={tx.regions}

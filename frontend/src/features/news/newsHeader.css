@@ -66,7 +66,9 @@
 .newsdesk-tab b { padding: 1px 7px; border-radius: 99px; background: var(--accent-light); color: var(--accent); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .newsdesk-tab-line { position: absolute; bottom: -1px; left: 0; height: 2px; border-radius: 2px; background: linear-gradient(90deg, var(--accent), var(--success)); pointer-events: none; transition: transform .3s cubic-bezier(.2, .7, .2, 1), width .3s cubic-bezier(.2, .7, .2, 1); }
 
-.newsdesk-tools { display: flex; align-items: stretch; gap: 8px; margin: 0 0 14px; }
+/* Few matches leave a short page, which could not bring the search to its top. */
+.newsdesk.is-searching { align-content: start; min-height: calc(100vh + 520px); }
+.newsdesk-tools { scroll-margin-top: calc(var(--topbar-h, 80px) + 16px); display: flex; align-items: stretch; gap: 8px; margin: 0 0 14px; }
 .newsdesk-search { position: relative; flex: 0 1 520px; min-width: 0; color: var(--muted); }
 .newsdesk-search svg { position: absolute; top: calc(50% - 9px); left: 14px; pointer-events: none; }
 .newsdesk-search input { width: 100%; height: 46px; padding: 0 46px 0 42px; border: 1px solid var(--border-hover); border-radius: 12px; background: var(--panel); color: var(--text); font: inherit; font-size: 15px; transition: border-color .2s, box-shadow .2s; }

@@ -6,7 +6,7 @@ import { EDNEWS_TX } from "./editorial.jsx";
 import { FilterChoice } from "./FilterBar.jsx";
 import { Strip } from "./Strip.jsx";
 import { STREAM_COPY } from "./streamCopy.js";
-import { STREAM_STEP, STREAM_TONES, arrangeDay, countTopics, dayFacts, drawnDays, filterStream, isFresh, newestStamp } from "./newsStream.js";
+import { STREAM_STEP, STREAM_TONES, arrangeDay, countTopics, dayFacts, drawnDays, filterStream, isFresh } from "./newsStream.js";
 import { groupByDay } from "./newsFront.js";
 import { storyCount } from "./newsRegions.js";
 import { DayStories, Line } from "./StreamStories.jsx";
@@ -52,10 +52,11 @@ function remembered() {
 
 /**
  * Every story of the period that is not on the front page, by day. `all` are the
- * stories of the period with those of the front, for what is said of a day. `place` names
+ * stories of the period with those of the front, for what is said of a day,
+ * `newest` the moment of the newest story of the whole feed. `place` names
  * the list (region, period, search): a new one opens from its first stories.
  */
-export function NewsStream({ items, all, whole, failed, onRetry, place, searching, filters, onFilters, story, language }) {
+export function NewsStream({ items, all, newest, whole, failed, onRetry, place, searching, filters, onFilters, story, language }) {
   const copy = STREAM_COPY[language] || STREAM_COPY.ru, topics = (EDNEWS_TX[language] || EDNEWS_TX.ru).cat, today = tashkentToday();
   const [view, setViewState] = React.useState(savedView);
   const setView = next => {
@@ -71,7 +72,6 @@ export function NewsStream({ items, all, whole, failed, onRetry, place, searchin
   }, [key, limit, searching]);
 
   const shown = React.useMemo(() => filterStream(items, { topic, tone }), [items, topic, tone]);
-  const newest = React.useMemo(() => newestStamp(all), [all]);
   const facts = React.useMemo(() => new Map(whole ? groupByDay(filterStream(all, { topic, tone }), today, language).map(group => [group.day, dayFacts(group.items)]) : []), [all, whole, topic, tone, today, language]);
   const days = React.useMemo(() => groupByDay(shown, today, language).map(group => ({ day: group.day, count: group.items.length,
     blocks: view === "compact" ? group.items.map(item => ({ form: "line", items: [item] })) : arrangeDay(group.items, { hasText: item => Boolean(edSummary(item, language)) }) })), [shown, today, language, view]);

@@ -27,6 +27,12 @@ test('a story is new for six hours after the newest one, and only with a known t
   assert.deepEqual(items.map(item => isFresh(item, newest)), [true, true, false, false]);
 });
 
+test('the newest story of the feed is the measure even when only older ones are listed', () => {
+  const old = [at('09:49')];
+  assert.equal(isFresh(old[0], newestStamp(old, '2026-12-09T10:40:00')), false);
+  assert.equal(isFresh(old[0], newestStamp(old)), true);
+});
+
 test('the day card counts tone, hours and the most named securities', () => {
   const facts = dayFacts([at('10:05', { tone: 'positive', tickers: ['A', 'A', 'B'] }), at('10:50', { tone: 'negative', tickers: ['A'] }),
     at('16:00', { tone: 'neutral', tickers: ['C', 'D', 'E'] }), { published_at: '2026-12-04', tickers: [] }]);

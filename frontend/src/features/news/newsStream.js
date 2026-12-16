@@ -23,8 +23,9 @@ const FIGURE = new RegExp(
 export const headlineFigure = title => String(title || "").match(FIGURE)?.[0].trim() || "";
 
 const stamp = item => Date.parse(String(item.published_at || "").replace(" ", "T").slice(0, 19)) || 0;
-export const newestStamp = items => items.reduce((latest, item) => Math.max(latest, stamp(item)), 0);
-/** Published within six hours of the newest story. A day without a clock time is not a moment. */
+/** `known` is the time the server gives; without it, the newest of the stories loaded. */
+export const newestStamp = (items, known) => known ? stamp({ published_at: known }) : items.reduce((latest, item) => Math.max(latest, stamp(item)), 0);
+/** Published within six hours of the newest story of the whole feed, not of a search or a region. A day without a clock time is not a moment. */
 export const isFresh = (item, newest) => Boolean(clockTime(item.published_at)) && newest - stamp(item) < FRESH_HOURS * 3600e3;
 
 /** What the day's card says, from every story of the day. */

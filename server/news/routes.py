@@ -212,7 +212,8 @@ async def api_news_feed(limit: int = 60, days: int = 30, type: str | None = None
     Repeat ``publisher`` to include several bylines. Omit it for all or pass an empty
     value for none. ``include_publishers`` lists available bylines in the section and
     date window independently of the selected publishers and page limit, with the number
-    of stories of each (``publisher_counts``, before look-alike stories are merged).
+    of stories of each (``publisher_counts``, before look-alike stories are merged) and the
+    time of the newest story of them all (``newest``).
 
     ``region`` (a code from news_regions.REGIONS) keeps the stories about that region.
     ``include_regions`` adds ``regions`` to each item and, for the whole period and the
@@ -279,6 +280,7 @@ async def api_news_feed(limit: int = 60, days: int = 30, type: str | None = None
     if include_publishers:
         body["publishers"] = notes.get("publishers", [])
         body["publisher_counts"] = notes.get("publisher_counts", {})
+        body["newest"] = notes.get("newest")
     if include_regions:
         body.update({key: notes[key] for key in ("period", "regions", "placed", "total", "tones", "latest", "tickers") if key in notes})
     if notes.get("untyped_tickers"):

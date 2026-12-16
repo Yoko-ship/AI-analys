@@ -178,12 +178,25 @@ test('Back from a story far down returns to it', async ({ page }) => {
   await expect.poll(async () => Math.abs(await page.evaluate(() => scrollY) - before)).toBeLessThan(150);
 });
 
-for (const width of [390, 1440]) test(`a search is answered on the first screen at ${width}px`, async ({ page }) => {
-  await page.setViewportSize({ width, height: 900 });
+for (const [width, height] of [[360, 740], [390, 844], [820, 1000], [1280, 720], [1440, 900]]) test(`a search is answered on the first screen at ${width}x${height}`, async ({ page }) => {
+  await page.setViewportSize({ width, height });
   await openNews(page);
-  await page.getByRole('searchbox').fill('№119');
+  await page.getByRole('searchbox').pressSequentially('№119');
   await expect(rows(page)).toHaveCount(1);
-  await expect(rows(page)).toBeInViewport();
+  await expect(rows(page).locator('strong').first()).toBeInViewport({ ratio: .9 });
+  await expect(page.getByRole('searchbox')).toBeInViewport();
+  await expect(page.getByRole('searchbox')).toBeFocused();
+  // A single match must not stretch what stands above it.
+  expect((await page.locator('.newsdesk-tools').boundingBox()).height).toBeLessThan(60);
   await expect(page.locator('.stream-head h2')).toContainText('Найдено');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('a search whose matches are days old calls none of them fresh', async ({ page }) => {
+  await openSite(page, '/market');
+  await page.route('**/api/news/feed?**', route => route.fulfill({ json: { ok: true, items: stories.slice(0, 60), total: 60, publishers: ['Spot.uz'], publisher_counts: { 'Spot.uz': 60 }, newest: stories[0].published_at } }));
+  await page.goto('/news');
+  await page.getByRole('searchbox').fill('№55');
+  await expect(rows(page)).toHaveCount(1);
+  await expect(page.locator('.story-fresh')).toHaveCount(0);
 });

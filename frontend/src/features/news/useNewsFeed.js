@@ -23,7 +23,7 @@ const readFeed = (path, signal) => fetch(path, { signal }).then(r => r.json()).t
 });
 function readAnswer(d, region) {
   const items = d.items || [], of = region ? d.regions?.[region] : d.total;
-  return { items, publishers: d.publishers || [], publisherCounts: d.publisher_counts || {}, whole: !(of > items.length),
+  return { items, publishers: d.publishers || [], publisherCounts: d.publisher_counts || {}, newest: d.newest, whole: !(of > items.length),
     places: d.regions ? { counts: d.regions, total: d.total, placed: d.placed, tones: d.tones, period: d.period, latest: d.latest,
       // The companies named in one region's news must not stand under another's while it loads.
       tickers: { region, named: d.tickers || [] } } : null };
@@ -31,7 +31,7 @@ function readAnswer(d, region) {
 // The stories from the last visit open the page; the request below updates them.
 function keptFeed(tab, selection, region, days) {
   const kept = tab === "general" ? pageData.peek(feedPath(selection, region, days, TOP)) : null;
-  return { loading: tab === "general" && !kept, error: false, top: kept?.items || [], items: kept?.all || kept?.items || [], whole: Boolean(kept?.whole), restFailed: false };
+  return { loading: tab === "general" && !kept, error: false, top: kept?.items || [], items: kept?.all || kept?.items || [], newest: kept?.newest, whole: Boolean(kept?.whole), restFailed: false };
 }
 function savedPublishers() {
   try {
@@ -124,7 +124,7 @@ export function useNewsFeed({}) {
       setPublishers(first.publishers);
       setPublisherCounts(first.publisherCounts);
       setPlaces(first.places);
-      const show = (all, whole) => setState({ loading: false, error: false, restFailed: false, top: first.items, items: all, whole });
+      const show = (all, whole) => setState({ loading: false, error: false, restFailed: false, top: first.items, items: all, newest: first.newest, whole });
       if (first.whole) {
         keep(first);
         show(first.items, true);

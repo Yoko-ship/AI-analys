@@ -1552,7 +1552,7 @@ def get_news_feed(
     conn = catalogue_storage.get_catalog_conn()
     try:
         if include_publishers and notes is not None:
-            source_query = [f"SELECT {byline} AS publisher, COUNT(*) AS stories", *q, f"AND {byline} IS NOT NULL"]
+            source_query = [f"SELECT {byline} AS publisher, COUNT(*) AS stories, MAX(n.published_at) AS newest", *q, f"AND {byline} IS NOT NULL"]
             source_params = list(params)
             threshold = _MIN_RELEVANCE if min_relevance is None else min_relevance
             if order == "rank" and threshold > 0:
@@ -1561,7 +1561,10 @@ def get_news_feed(
                                     f"({','.join('?' * len(exempt))}))")
                 source_params.extend([threshold, *exempt])
             source_query.append(f"GROUP BY {byline}")
-            found = {r["publisher"]: r["stories"] for r in conn.execute(" ".join(source_query), source_params).fetchall()}
+            rows = conn.execute(" ".join(source_query), source_params).fetchall()
+            found = {r["publisher"]: r["stories"] for r in rows}
+            # Of every publisher and region: a narrowed feed must not take its own newest story for news.
+            notes["newest"] = max((str(r["newest"]).replace(" ", "T") for r in rows if r["newest"]), default=None)
             notes["publishers"] = sorted(found, key=lambda s: (s.casefold(), s))
             notes["publisher_counts"] = found
         if publishers is not None:

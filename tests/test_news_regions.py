@@ -294,6 +294,17 @@ class TestCountsAndFilter:
         _, notes = _feed(publishers=["Spot.uz"], include_publishers=True)
         assert notes["publisher_counts"] == {"Spot.uz": 5, "Kun.uz": 3}
 
+    def test_the_newest_story_is_that_of_the_whole_feed_whatever_narrows_it(self, store) -> None:
+        store(2, 0, days=1, source="Kun.uz", source_id="kun")
+        store(2, 100, days=9, place="В Самарканде:")
+        every = _feed(include_publishers=True)
+        latest = max(str(it["published_at"]) for it in every[0]).replace(" ", "T")
+        assert every[1]["newest"] == latest
+        for query in ({"region": "sa"}, {"publishers": ["Spot.uz"]}, {"publishers": []}):
+            items, notes = _feed(include_publishers=True, **query)
+            assert notes["newest"] == latest
+            assert all(str(it["published_at"]).replace(" ", "T") < latest for it in items)
+
     def test_the_unfiltered_page_keeps_its_stories(self, store) -> None:
         store(380, 0)
         store(40, 1000, days=20, impact="high", place="В Бухаре:")
