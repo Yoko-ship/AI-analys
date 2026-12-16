@@ -124,7 +124,7 @@ function week() {
 // The calendar knows every meeting; the filings above announce only some of them.
 function meetings() {
   const at = (id, organization, days, over = {}) => ({ id: `meeting:${id}`, announcement_id: String(id), type: 'meeting', date: daysFrom(days), time: null, organization, ticker: null, details: {}, ...over });
-  return [at(50, 'Agrobank', 0, { time: '10:00' }), at(51, 'Ipoteka-bank', 7), at(4, 'Hududiy elektr tarmoqlari', 9), at(7, "O'zbekko'mir", 11), at(5, 'ASIA INSURANCE', 14), at(6, 'ASIA INSURANCE', 14),
+  return [at(50, 'Agrobank', 0, { time: '10:00' }), at(51, 'Ipoteka-bank', 7), at(4, 'Hududiy elektr tarmoqlari', 9), at(7, "O'zbekko'mir", 11, { details: { dividends_on_agenda: true } }), at(5, 'ASIA INSURANCE', 14), at(6, 'ASIA INSURANCE', 14),
     { id: 'fact:1', type: 'fact', date: daysFrom(1), organization: 'Hamkorbank', details: {} }];
 }
 async function setupWeek(page, width = 1440) {
@@ -202,12 +202,42 @@ test('a coming meeting opens its day in the calendar, and Back returns to the fi
   await expect(soon.first()).toContainText('сегодня, 10:00');
   await expect(soon.nth(1)).toContainText('Ipoteka-bank');
   await expect(soon.nth(3)).toContainText('Дивиденды в повестке');
+  await expect(feed.locator('.ce-soon-card', { hasText: 'Дивиденды в повестке' })).toHaveCount(1);
   await feed.getByLabel('Компания, тикер или ISIN').fill('ASIA');
   await soon.nth(2).click();
   await expect(page).toHaveURL(new RegExp(`tab=calendar&date=${daysFrom(9)}$`));
   await page.goBack();
   await expect(feed.getByLabel('Компания, тикер или ISIN')).toHaveValue('ASIA');
   await expect(feed.locator('.ce-story')).toHaveCount(2);
+});
+
+test('Back from a calendar day finds the page and the row of meetings where they were', async ({ page }) => {
+  const { feed } = await setupWeek(page, 390);
+  const row = feed.locator('.ce-soon .strip-row');
+  await expect(feed.locator('.ce-soon-card').first()).toContainText('Agrobank');
+  await page.evaluate(() => window.scrollTo(0, 300));
+  await row.evaluate(el => { el.scrollLeft = 380; });
+  await page.waitForTimeout(100);
+  const before = await page.evaluate(() => window.scrollY);
+  await feed.locator('.ce-soon-card').nth(3).evaluate(el => el.click());
+  await expect(page.locator('.newscal')).toBeVisible();
+  await page.goBack();
+  await expect(feed.locator('.ce-soon-card').first()).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeCloseTo(before, -1);
+  await expect.poll(() => row.evaluate(el => el.scrollLeft)).toBeGreaterThan(350);
+});
+
+test('coming meetings that did not load say so and load on request', async ({ page }) => {
+  const { feed } = await setupWeek(page);
+  await expect(feed.locator('.ce-soon-card').first()).toBeVisible();
+  let down = true;
+  await page.route('**/api/news/calendar/events?**', route => down ? route.fulfill({ status: 500, json: { ok: false } }) : route.fallback());
+  await page.reload();
+  await expect(feed.getByText('Ближайшие собрания не загрузились.')).toBeVisible();
+  await expect(feed.locator('.ce-story').first()).toBeVisible();
+  down = false;
+  await feed.locator('.ce-soon-failed').getByRole('button', { name: 'Повторить' }).click();
+  await expect(feed.locator('.ce-soon-card').first()).toContainText('Agrobank');
 });
 
 test('earlier disclosures and a reset of the dates are one press away', async ({ page }) => {

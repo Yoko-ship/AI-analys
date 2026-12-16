@@ -94,14 +94,12 @@ test("coming up is the calendar's meetings from today, one per company and day, 
   const meeting = (id, organization, date, over = {}) => ({ id: `meeting:${id}`, announcement_id: String(id), type: "meeting", organization, date, time: null, ...over });
   const events = [
     meeting(1, "Z", "2027-01-05"), meeting(2, "A", "2026-12-16", { time: "15:00" }), meeting(3, "A", "2026-12-16"), meeting(4, "A", "2026-12-15"),
-    meeting(5, "B", "2026-12-20"), meeting(7, "D", "2026-12-16", { time: "10:00" }), { id: "fact:1", type: "fact", organization: "F", date: "2026-12-17" },
+    meeting(5, "B", "2026-12-20", { details: { dividends_on_agenda: true } }), meeting(7, "D", "2026-12-16", { time: "10:00" }), { id: "fact:1", type: "fact", organization: "F", date: "2026-12-17" },
   ];
-  // Only the filing knows that dividends are on the agenda; the announcement's number says which meeting it is.
-  const filings = [story({ id: 9, stage: "agenda", organization: "B AJ", announcement_id: "5" }), story({ id: 8, stage: "announced", announcement_id: "1" })];
-  assert.deepEqual(upcomingMeetings(events, filings, "2026-12-16").map(m => [m.id, m.dividends]), [["meeting:7", false], ["meeting:2", false], ["meeting:5", true], ["meeting:1", false]]);
-  assert.deepEqual(upcomingMeetings([], filings, "2026-12-16"), []);
+  assert.deepEqual(upcomingMeetings(events, "2026-12-16").map(m => [m.id, m.dividends]), [["meeting:7", false], ["meeting:2", false], ["meeting:5", true], ["meeting:1", false]]);
+  assert.deepEqual(upcomingMeetings([], "2026-12-16"), []);
   const many = Array.from({ length: 20 }, (_, i) => meeting(i, `Org ${i}`, "2026-12-20"));
-  assert.equal(upcomingMeetings(many, [], "2026-12-16").length, 14);
+  assert.equal(upcomingMeetings(many, "2026-12-16").length, 14);
 });
 
 test("loading earlier days lengthens the list without counting as a filter", () => {

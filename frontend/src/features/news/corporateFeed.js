@@ -110,14 +110,12 @@ export const splitAmounts = text => String(text || "").split(AMOUNT).map((piece,
 /**
  * Meetings still ahead, one per company and day. They come from the calendar:
  * a meeting is announced weeks before, so recent filings miss the nearest ones.
- * Filings add what only they know: that dividends are on the agenda.
  */
-export function upcomingMeetings(events, stories, today, limit = 14) {
-  const payouts = new Set(stories.flatMap(documentsOf).filter(d => d.stage === "agenda" && d.announcement_id).map(d => String(d.announcement_id)));
+export function upcomingMeetings(events, today, limit = 14) {
   const found = new Map();
   for (const event of events) {
     if (event.type !== "meeting" || event.date < today) continue;
-    const key = `${event.organization || event.id}\n${event.date}`, dividends = payouts.has(String(event.announcement_id));
+    const key = `${event.organization || event.id}\n${event.date}`, dividends = Boolean(event.details?.dividends_on_agenda);
     if (!found.has(key)) found.set(key, { ...event, dividends });
     else if (dividends) found.get(key).dividends = true;
   }

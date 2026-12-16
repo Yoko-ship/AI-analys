@@ -1,18 +1,5 @@
 /* Corporate news: the list of disclosures, what is coming up, and the figures beside it. */
 
-/* One colour per category, for marks; `--ink` is the same hue where it has to be read as text. */
-.newsdesk { --cat-governance: #7a6bf0; --cat-transactions: #2389a0; --cat-dividends: #0f9f6e; --cat-ownership: #c98208; --cat-capital: #3d6fd4; --cat-structure: #d0648a; --cat-reference: #6d798c; --cat-risks: #d9534f;
-  --ink-governance: #5548c8; --ink-transactions: #12697c; --ink-dividends: #08734f; --ink-ownership: #85560a; --ink-capital: #2c58b3; --ink-structure: #a23a63; --ink-reference: #566274; --ink-risks: #b03330; }
-html[data-theme="dark"] .newsdesk { --cat-governance: #8b7cff; --cat-transactions: #2f9fb4; --cat-dividends: #34d399; --cat-ownership: #f0b25e; --cat-capital: #4b7de0; --cat-structure: #e985a1; --cat-reference: #8f9aaf; --cat-risks: #ff7f7a;
-  --ink-governance: #a89dff; --ink-transactions: #56bdd1; --ink-dividends: #4fdcab; --ink-ownership: #f0b25e; --ink-capital: #86a9f2; --ink-structure: #ef9db4; --ink-reference: #a3adc0; --ink-risks: #ff938f; }
-.cat-governance { --tag: var(--cat-governance); --ink: var(--ink-governance); }
-.cat-transactions { --tag: var(--cat-transactions); --ink: var(--ink-transactions); }
-.cat-dividends { --tag: var(--cat-dividends); --ink: var(--ink-dividends); }
-.cat-ownership { --tag: var(--cat-ownership); --ink: var(--ink-ownership); }
-.cat-capital { --tag: var(--cat-capital); --ink: var(--ink-capital); }
-.cat-structure { --tag: var(--cat-structure); --ink: var(--ink-structure); }
-.cat-reference { --tag: var(--cat-reference); --ink: var(--ink-reference); }
-.cat-risks { --tag: var(--cat-risks); --ink: var(--ink-risks); }
 .cat-icon { display: grid; flex: none; place-items: center; width: 22px; height: 22px; border-radius: 7px; background: color-mix(in srgb, var(--tag) 16%, transparent); color: var(--ink); }
 .cat-icon svg { width: 60%; height: 60%; }
 
@@ -24,11 +11,13 @@ html[data-theme="dark"] .newsdesk { --cat-governance: #8b7cff; --cat-transaction
 .ce-soon-card { display: grid; grid-template-rows: auto auto 1fr auto; gap: 6px; width: 212px; padding: 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--panel); color: var(--text); font: inherit; text-align: left; transition: border-color .2s; }
 .ce-soon-card:hover { border-color: var(--tag); }
 .ce-soon-card.is-today { border-color: var(--accent); }
-.ce-soon-card.is-loading { min-height: 136px; background: var(--surface-2); }
+.ce-soon-card.is-loading { background: var(--surface-2); }
+.ce-soon-card.is-loading > * { visibility: hidden; }
+.ce-soon-failed { margin: 0 0 24px; color: var(--muted); font-size: 13.5px; }
 .ce-soon-kind { color: var(--ink); font-size: 12px; font-weight: 600; }
 .ce-soon-day { color: var(--muted); font-size: 13px; }
 .ce-soon-day b { margin-right: 2px; color: var(--text); font-family: var(--workspace-title); font-size: 28px; font-weight: 800; line-height: 1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
-.ce-soon-company { display: -webkit-box; overflow: hidden; font-size: 13.5px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ce-soon-company { display: -webkit-box; overflow: hidden; font-size: 13.5px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; hyphens: auto; min-height: 2.7em; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .ce-soon-when { color: var(--muted); font-size: 12.5px; }
 
 .ce-feed { scroll-margin-top: calc(var(--topbar-h, 80px) + 10px); }
@@ -75,10 +64,10 @@ html[data-theme="dark"] .newsdesk { --cat-governance: #8b7cff; --cat-transaction
 .ce-older { display: block; width: 100%; min-height: 44px; margin-top: 24px; border: 1px solid var(--border-hover); border-radius: 12px; background: none; color: var(--text); font: inherit; font-size: 14px; font-weight: 600; }
 .ce-vain { margin: 24px 0 0; color: var(--muted); font-size: 13.5px; text-align: center; }
 .ce-vain + .ce-older { margin-top: 12px; }
-.ce-vain .ghost-btn { margin-left: 8px; }
+:is(.ce-vain, .ce-soon-failed) .ghost-btn { margin: 8px 0 8px 8px; }
 .ce-older:hover { border-color: var(--accent); color: var(--accent); }
 .ce-feed .ce-empty { margin: 0; }
-.ce-empty .ghost-btn { margin-left: 12px; }
+.ce-empty .ghost-btn { margin: 8px 0 8px 12px; }
 
 .ce-side { position: sticky; top: calc(var(--topbar-h, 80px) + var(--filterbar-h, 0px) + 26px); display: grid; gap: 28px; min-width: 0; }
 .ce-side h3 { margin: 0 0 14px; font-size: 16px; font-weight: 700; letter-spacing: -.01em; }

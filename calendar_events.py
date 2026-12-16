@@ -92,16 +92,22 @@ def parse_range(start: str | None, end: str | None) -> tuple[date, date]:
 # Sources. Each takes [lo, hi) as ISO days and returns events.
 # ---------------------------------------------------------------------------
 
-def _meeting_evidence():
+def _announcement_documents():
     import corporate_events
-    return {str(d['announcement_id']): d for d in corporate_events.read_announcement_documents()
-            if d.get('announcement_id') and (d.get('date_source') == 'announcement_body' or d.get('date_conflict'))}
+    return {str(d['announcement_id']): d for d in corporate_events.read_announcement_documents() if d.get('announcement_id')}
+
+
+def _meeting_evidence(documents=None):
+    """The announcements whose own text says when the meeting is."""
+    documents = _announcement_documents() if documents is None else documents
+    return {aid: d for aid, d in documents.items() if d.get('date_source') == 'announcement_body' or d.get('date_conflict')}
 
 
 def _meetings(lo: str, hi: str) -> list[dict[str, Any]]:
     import meetings
     meetings.ensure_snapshot()
-    evidence = _meeting_evidence()
+    documents = _announcement_documents()
+    evidence = _meeting_evidence(documents)
     rows = {str(r['announcement_id']): r for r in meetings.read_window(lo, hi)}
     # A corrected date may enter this window even when the portal's date was
     # outside it. Include stored evidence before filtering the final dates.
@@ -123,7 +129,8 @@ def _meetings(lo: str, hi: str) -> list[dict[str, Any]]:
             'details': {'pub_date': row.get('pub_date'),
                         'date_evidence': doc.get('date_evidence') if doc else None,
                         'date_conflict': doc.get('date_conflict', False) if doc else False,
-                        'date_unresolved': doc.get('date_unresolved', False) if doc else False},
+                        'date_unresolved': doc.get('date_unresolved', False) if doc else False,
+                        'dividends_on_agenda': documents.get(str(aid), {}).get('stage') == 'agenda'},
         })
     return out
 

@@ -32,7 +32,7 @@ export function CorporateFeed({ data, ahead, loading, error, onRetry, notice, fi
   const shown = React.useMemo(() => inOrder(filterStories(all, filters, { lang, instrument }), filters.sort, personal, today), [all, filters, lang, instrument, personal, today]);
   const anyCategory = React.useMemo(() => filterStories(all, { ...filters, category: "" }, { lang, instrument }), [all, filters, lang, instrument]);
   const groups = React.useMemo(() => mergeRepeats(shown, lang, filters.merge), [shown, lang, filters.merge]);
-  const soon = React.useMemo(() => upcomingMeetings(ahead.items, all, today), [ahead.items, all, today]);
+  const soon = React.useMemo(() => upcomingMeetings(ahead.items, today), [ahead.items, today]);
   const { count: drawn, more, sentinel } = useProgressiveCount(groups.length, { name: "corporate-events", initial: 20, step: 20 });
   // Sorted by anything but time the list has no days to stand under.
   const byDay = filters.sort === "recent";
@@ -88,7 +88,7 @@ export function CorporateFeed({ data, ahead, loading, error, onRetry, notice, fi
       {waiting ? <div className="ce-loading"><p role="status" className="ce-loading-label">{tx.loading}</p><RowSkeleton rows={6} /></div>
         : error && !all.length ? <div role="alert" className="ce-empty">{tx.error} <button type="button" className="ghost-btn" onClick={onRetry}>{tx.retry}</button></div>
         : <>
-          <CorporateSoon meetings={soon} loading={ahead.loading && !ahead.items.length} copy={copy} lang={lang} locale={locale} today={today} onOpenDay={onOpenDay} />
+          <CorporateSoon meetings={soon} loading={ahead.loading && !ahead.items.length} error={ahead.error} onRetry={onRetry} retry={tx.retry} copy={copy} lang={lang} locale={locale} today={today} onOpenDay={onOpenDay} />
           <div className="ce-body" aria-busy={loading || undefined}>
             <div className="ce-stream">
               {!groups.length ? <p className="ce-empty">{all.length ? tx.empty : copy.quiet}{active && <button type="button" className="ghost-btn" onClick={reset}>{tx.reset}</button>}</p>

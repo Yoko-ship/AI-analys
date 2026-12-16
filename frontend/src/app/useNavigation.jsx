@@ -5,7 +5,13 @@ import { applyPageTitle } from "./pageTitle.js";
 import { markNavigation } from "../lib/historyReturn.js";
 import { moveTo, rememberedPlace, trackScrollPlaces } from "../lib/scrollPlace.js";
 
-const disclosureInAddress = () => new URLSearchParams(window.location.search).get("event") || "";
+// A corporate disclosure and a day of the calendar are pages of their own that
+// the news keeps in the query string. Its tabs are not: they switch what stands
+// below them, and the page stays where it is.
+const newsPageInAddress = () => {
+  const query = new URLSearchParams(window.location.search);
+  return `${query.get("event") || ""}:${query.get("date") || ""}`;
+};
 
 // `language` is the reader's UI language: every URL this hook writes is that
 // language's form of the page (/uz/market for Uzbek), and a Back/Forward onto an
@@ -53,10 +59,9 @@ export function useNavigation({ language } = {}) {
   // the reader was. Every page follows this one rule, so none moves the scroll
   // itself when it opens.
   useEffect(() => trackScrollPlaces(), []);
-  // A corporate disclosure is a page of its own that the news keeps in the query string.
-  const disclosure = activeView === "news" ? disclosureInAddress() : "";
+  const newsPage = activeView === "news" ? newsPageInAddress() : "";
   const [, lookAgain] = useState(0);
-  const place = `${activeView === "heatmap" ? "market" : activeView}:${companyTicker || ""}:${newsId || ""}:${disclosure}`;
+  const place = `${activeView === "heatmap" ? "market" : activeView}:${companyTicker || ""}:${newsId || ""}:${newsPage}`;
   const shown = useRef(place);
   const byHistory = useRef(false);
   if (shown.current !== place) markNavigation(byHistory.current);
@@ -112,7 +117,7 @@ export function useNavigation({ language } = {}) {
       if (popNewsId) setNewsId(popNewsId);
       if (popSection) setAdminSection(popSection);
       setActiveView(view);
-      if (view === "news" && !shown.current.endsWith(`:${disclosureInAddress()}`)) lookAgain(n => n + 1);
+      if (view === "news" && !shown.current.endsWith(`:${newsPageInAddress()}`)) lookAgain(n => n + 1);
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);

@@ -12,6 +12,7 @@ import { newsQuery } from './newsRegions.js';
 import { UPCOMING_DAYS, useCalendarEvents } from './useNewsCalendar.js';
 import { CorporateFeed } from './CorporateFeed.jsx';
 import './corporate-events.css';
+import './newsColors.css';
 import './corporate-feed.css';
 import { pageData } from '../../lib/pageData.js';
 

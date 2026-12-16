@@ -1,0 +1,236 @@
+/* The calendar of issuers' events: filter bar on top, the month's pulse, then tiles, a month, a week or a list. */
+.newscal { --line: 1px solid var(--border); }
+:where(.newscal) :where(button) { font: inherit; color: inherit; cursor: pointer; }
+:where(.newscal) :is(h2, h3, h4, p, dl, dd) { margin: 0; }
+.newscal-nav { display: flex; flex: none; gap: 4px; }
+.newscal-nav button, .newscal-arrow { min-width: var(--filter-h, 36px); height: var(--filter-h, 36px); padding: 0 8px; border: 1px solid var(--border-hover); border-radius: 10px; background: none; font-size: 15px; transition: border-color .15s, background .15s; }
+.newscal-nav .newscal-today { padding: 0 12px; font-size: 12.5px; font-weight: 600; }
+.newscal-nav button:hover, .newscal-arrow:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.newscal-arrow:disabled { opacity: .35; cursor: default; }
+.newscal .newscal-month { display: flex; align-items: baseline; gap: 10px; margin: 0 auto 0 6px; font-size: 20px; font-weight: 800; letter-spacing: -.02em; white-space: nowrap; }
+.newscal-month small { color: var(--muted); font: 500 12.5px Inter, sans-serif; letter-spacing: 0; }
+.newscal-tools { display: flex; }
+.newscal-type { padding-left: 12px; }
+.newscal-type i { width: 9px; height: 9px; border-radius: 3px; background: var(--tag); }
+.newscal-type[aria-pressed=false] { color: var(--muted); }
+.newscal-type[aria-pressed=false] i { background: none; box-shadow: inset 0 0 0 1.5px var(--tag); }
+.newscal-warn, .newscal-message { margin-bottom: 20px; padding: 16px; border: var(--line); border-radius: 14px; color: var(--text-secondary); font-size: 14px; }
+.newscal-message { padding: 48px 20px; text-align: center; }
+.newscal-message .ghost-btn { margin-left: 12px; }
+.newscal-waiting { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; min-height: 100vh; align-content: start; }
+.newscal-waiting p { grid-column: 1 / -1; color: var(--muted); font-size: 14px; }
+.newscal-waiting span { height: 176px; border-radius: 16px; background: var(--surface-2); }
+.newscal-note { margin-top: 28px; color: var(--muted); font-size: 12.5px; line-height: 1.6; max-width: 90ch; }
+.newscal .newscal-note { margin-top: 28px; }
+.newscal-link { padding: 4px 0; border: 0; background: none; }
+.newscal button.newscal-link { color: var(--accent); font-size: 13px; font-weight: 600; }
+
+/* an event and its mark */
+.newscal-mark { display: grid; flex: none; place-items: center; width: 28px; height: 28px; overflow: hidden; border-radius: 9px; background: color-mix(in srgb, var(--tag) 14%, var(--panel)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tag) 34%, transparent); color: var(--ink); font: 700 10.5px/1 'IBM Plex Mono', monospace; letter-spacing: -.02em; }
+.newscal-mark img { width: 76%; height: 76%; object-fit: contain; border-radius: 4px; }
+.newscal-mark img:not(.chip-logo--float) { padding: 1px; background: #fff; }
+.newscal-mark.is-big { width: 52px; height: 52px; border-radius: 15px; font-size: 16px; }
+.newscal-mark.is-more { --tag: var(--muted); --ink: var(--text-secondary); }
+.newscal-events { display: grid; gap: 2px; margin: 0 -6px; }
+.newscal-event { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 8px; width: 100%; padding: 6px; border: 0; border-radius: 10px; background: none; text-align: left; transition: background .15s; }
+.newscal-event:hover { background: color-mix(in srgb, var(--tag) 12%, transparent); }
+.newscal-event-text { min-width: 0; }
+.newscal-event b { display: -webkit-box; overflow: hidden; font-size: 12.5px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.newscal-event small { display: block; overflow: hidden; color: var(--muted); font-size: 11.5px; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+.newscal-event small.is-sum { color: var(--ink); font-weight: 600; white-space: normal; }
+.newscal-event-time { display: grid; justify-items: end; gap: 2px; align-self: start; padding-top: 2px; color: var(--muted); font: 500 11.5px/1.2 'IBM Plex Mono', monospace; }
+.newscal-event-time i { font: 600 11px/1.2 Inter, sans-serif; }
+.newscal-event.is-card { grid-template-columns: 34px minmax(0, 1fr) auto; gap: 10px; padding: 10px 12px; border: var(--line); border-radius: 12px; background: var(--panel); }
+.newscal-event.is-card:hover { border-color: var(--tag); }
+.newscal-event.is-card .newscal-mark { width: 34px; height: 34px; }
+.newscal-event.is-card b { font-size: 13.5px; }
+.newscal-event.is-card small { font-size: 12.5px; }
+.newscal-shares { display: flex; gap: 2px; height: 4px; overflow: hidden; border-radius: 4px; }
+.newscal-shares i { flex-basis: 0; min-width: 3px; background: var(--tag); }
+.newscal-tile-more { justify-self: start; align-self: flex-start; min-height: 30px; padding: 0 10px; border: 1px dashed var(--border-hover); border-radius: 9px; background: none; }
+.newscal button.newscal-tile-more { color: var(--text-secondary); font-size: 12px; }
+.newscal button.newscal-tile-more:hover { border-color: var(--accent); color: var(--text); }
+.newscal-past { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; width: 100%; min-height: 46px; margin: 0 0 24px; padding: 8px 16px; border: 1px dashed var(--border-hover); border-radius: 14px; background: none; text-align: left; font-size: 13px; }
+.newscal button.newscal-past { color: var(--text-secondary); font-size: 13px; }
+.newscal-past span { color: var(--muted); }
+.newscal-past em { margin-left: auto; color: var(--accent); font-style: normal; font-weight: 600; }
+.newscal-past:hover { border-color: var(--accent); }
+
+/* pulse */
+.newscal-pulse { margin: 0 0 24px; padding: 14px 16px 10px; border: var(--line); border-radius: 16px; background: var(--panel); }
+.newscal-pulse header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin-bottom: 6px; }
+.newscal-pulse h3 { font-size: 15px; font-weight: 700; }
+.newscal-pulse header p { color: var(--muted); font-size: 12.5px; }
+.newscal-pulse-days { display: flex; align-items: end; gap: 3px; height: 94px; scrollbar-width: none; }
+.newscal-pulse-days::-webkit-scrollbar { display: none; }
+.newscal-pulse-day { position: relative; display: flex; flex: 1 1 0; flex-direction: column; justify-content: flex-end; gap: 3px; min-width: 0; height: 100%; padding: 0; border: 0; background: none; }
+.newscal-pulse-day.is-monday { margin-left: 8px; }
+.newscal-pulse-day.is-monday::before { content: ""; position: absolute; left: -6px; top: 14px; bottom: 20px; border-left: 1px dashed var(--border-hover); }
+.newscal-pulse-count { color: var(--muted); font-size: 10.5px; line-height: 1; opacity: 0; transition: opacity .15s; font-variant-numeric: tabular-nums; }
+.newscal-pulse-day:is(:hover, :focus-visible, .is-today, .is-chosen) .newscal-pulse-count { opacity: 1; }
+.newscal-pulse-bar { overflow: hidden; border-radius: 5px 5px 2px 2px; background: var(--surface-2); transition: filter .15s; }
+.newscal-pulse-bar .newscal-shares { flex-direction: column-reverse; gap: 1px; height: 100%; border-radius: 0; }
+.newscal-pulse-bar .newscal-shares i { min-height: 2px; }
+.newscal-pulse-day:hover .newscal-pulse-bar { filter: brightness(1.15); }
+.newscal-pulse-day.is-past .newscal-pulse-bar { opacity: .5; }
+.newscal-pulse-number { border-radius: 6px; color: var(--muted); font-size: 11px; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+.newscal-pulse-number i { display: none; }
+.newscal-pulse-day:is(.is-outside, .is-weekend) .newscal-pulse-number { opacity: .65; }
+.newscal-pulse-day.is-today .newscal-pulse-number { background: var(--accent); color: var(--on-accent, #fff); font-weight: 700; opacity: 1; }
+.newscal-pulse-day.is-chosen:not(.is-today) .newscal-pulse-number { box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--text); opacity: 1; }
+
+/* tiles */
+.newscal-week, .newscal-tile, .newscal-day { scroll-margin-top: calc(var(--topbar-h, 80px) + var(--filterbar-h, 0px) + 24px); }
+.newscal-week { margin: 0 0 28px; }
+.newscal-week-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 10px; }
+.newscal-week-head h3 { font-size: 17px; font-weight: 800; letter-spacing: -.01em; }
+.newscal-week-head em { padding: 2px 8px; border-radius: 99px; background: var(--accent-light); color: var(--accent); font-size: 11.5px; font-style: normal; font-weight: 700; }
+.newscal-week-head em.is-next { background: var(--surface-2); color: var(--text-secondary); }
+.newscal-week-head p { color: var(--muted); font-size: 13px; }
+.newscal-week-days { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(0, .86fr); gap: 10px; }
+.newscal-tile { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 150px; padding: 12px; border: var(--line); border-radius: 16px; background: var(--panel); transition: border-color .2s; }
+.newscal-tile header { display: flex; align-items: center; gap: 9px; }
+.newscal-tile header b { font: 800 26px/1 var(--workspace-title); letter-spacing: -.03em; }
+.newscal-tile.is-weekend header b { font-size: 20px; white-space: nowrap; }
+.newscal-tile header span { display: grid; color: var(--text-secondary); font-size: 12.5px; font-weight: 600; line-height: 1.3; }
+.newscal-tile header i { color: var(--muted); font-size: 11.5px; font-style: normal; font-weight: 500; }
+.newscal-tile header em { margin-left: auto; padding: 2px 8px; border-radius: 8px; background: var(--surface-2); font-size: 12px; font-style: normal; font-weight: 700; font-variant-numeric: tabular-nums; }
+.newscal-tile .newscal-tile-more { margin-top: auto; }
+.newscal-tile > p { margin: auto 0; color: var(--muted); font-size: 12.5px; }
+.newscal-tile.is-empty { border-style: dashed; background: none; }
+.newscal-tile.is-past:not(:hover, :focus-within) :is(header, .newscal-shares, .newscal-mark) { opacity: .6; }
+.newscal-tile.is-today { border-color: var(--accent); background: linear-gradient(var(--accent-light), transparent 45%), var(--panel); }
+.newscal-tile.is-today header :is(b, i) { color: var(--accent); }
+.newscal-tile.is-target, .newscal-day.is-target { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-light); }
+
+/* month */
+.newscal-month-layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 18px; align-items: start; }
+.newscal-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) repeat(2, minmax(0, .66fr)); overflow: hidden; border: var(--line); border-radius: 18px; background: var(--panel); }
+.newscal-dow { padding: 11px 12px 9px; color: var(--muted); font-size: 12px; font-weight: 700; }
+.newscal-cell { container-type: inline-size; display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 116px; padding: 10px; border: 0; border-top: var(--line); border-right: var(--line); background: color-mix(in srgb, var(--accent) calc(var(--heat) * 16%), transparent); text-align: left; transition: background .15s; }
+.newscal-cell:nth-child(7n) { border-right: 0; }
+.newscal-cell:hover { background: color-mix(in srgb, var(--accent) calc(var(--heat) * 16% + 7%), transparent); }
+.newscal .newscal-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.newscal-cell-day { display: flex; align-items: center; gap: 6px; }
+.newscal-cell-day b { display: grid; place-items: center; min-width: 26px; height: 26px; margin-left: -4px; border-radius: 50%; font: 800 15px/1 var(--workspace-title); }
+.newscal-cell-day i { overflow: hidden; color: var(--accent); font-size: 11.5px; font-style: normal; font-weight: 700; text-overflow: ellipsis; }
+.newscal-cell-day em { margin-left: auto; color: var(--text-secondary); font-size: 12px; font-style: normal; font-weight: 700; font-variant-numeric: tabular-nums; }
+.newscal-cell.is-outside { color: var(--muted); }
+.newscal-cell.is-outside > * { opacity: .5; }
+.newscal-cell.is-past:not([aria-pressed=true]) :is(.newscal-faces, .newscal-kinds) { opacity: .7; }
+.newscal-cell.is-today b { background: var(--accent); color: var(--on-accent, #fff); }
+.newscal-cell[aria-pressed=true] { background: color-mix(in srgb, var(--accent) 14%, var(--panel)); box-shadow: inset 0 0 0 2px var(--accent); }
+.newscal-faces { display: flex; padding-left: 4px; }
+.newscal-faces .newscal-mark { width: 24px; height: 24px; margin-left: -4px; border-radius: 8px; box-shadow: 0 0 0 2px var(--panel), inset 0 0 0 1px color-mix(in srgb, var(--tag) 40%, transparent); font-size: 9px; }
+.newscal-kinds { display: grid; gap: 3px; margin-top: auto; }
+.newscal-kinds > span { display: flex; align-items: center; gap: 6px; overflow: hidden; color: var(--text-secondary); font-size: 11.5px; line-height: 1.3; white-space: nowrap; }
+.newscal-kinds i, .newscal-dots i { flex: none; width: 7px; height: 7px; border-radius: 2px; background: var(--tag); }
+.newscal-kinds .is-short, .newscal-dots { display: none; }
+@container (max-width: 112px) { .newscal-kinds .is-long { display: none; } .newscal-kinds .is-short { display: inline; } .newscal-faces .newscal-mark:nth-child(n+3):not(.is-more) { display: none; } }
+@container (max-width: 80px) { .newscal-faces, .newscal-cell-day i { display: none; } }
+.newscal-agenda { position: sticky; top: calc(var(--topbar-h, 80px) + var(--filterbar-h, 0px) + 24px); max-height: calc(100vh - var(--topbar-h, 80px) - var(--filterbar-h, 0px) - 44px); overflow: auto; padding: 18px; border: var(--line); border-radius: 18px; background: var(--panel); overscroll-behavior: contain; scroll-margin: 90px 0 16px; scrollbar-width: thin; }
+.newscal-agenda > header { display: flex; align-items: flex-start; gap: 4px; margin-bottom: 4px; }
+.newscal-agenda > header > div { flex: 1; min-width: 0; }
+.newscal-agenda h3 { font-size: 19px; font-weight: 800; line-height: 1.25; letter-spacing: -.02em; }
+.newscal-agenda h3::first-letter { text-transform: uppercase; }
+.newscal-agenda header p { margin-top: 3px; color: var(--muted); font-size: 13px; }
+.newscal-agenda section { margin-top: 14px; }
+.newscal-agenda h4 { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; color: var(--ink); font-size: 13px; font-weight: 700; }
+.newscal-agenda h4 i { width: 8px; height: 8px; border-radius: 3px; background: var(--tag); }
+.newscal-agenda h4 b { color: var(--muted); font-weight: 600; }
+.newscal-nothing { display: grid; gap: 12px; margin-top: 14px; color: var(--muted); font-size: 14px; }
+
+/* list and week */
+.newscal-day { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 20px; padding: 18px 0; border-top: var(--line); }
+.newscal-day h3 { font-size: 16px; font-weight: 700; line-height: 1.35; }
+.newscal-day h3 small { display: block; margin-top: 2px; color: var(--muted); font: 500 12.5px/1.45 Inter, sans-serif; }
+.newscal-day.is-today h3 { color: var(--accent); }
+.newscal-day.is-target { border-radius: 12px; border-top-color: transparent; }
+.newscal-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; align-items: start; }
+.newscal-cards .newscal-tile-more { align-self: center; }
+.newscal-columns { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); overflow: hidden; border: var(--line); border-radius: 18px; background: var(--panel); }
+.newscal-wday { min-width: 0; min-height: 260px; padding: 12px; }
+.newscal-wday + .newscal-wday { border-left: var(--line); }
+.newscal-wday header { margin-bottom: 10px; font-size: 13px; }
+.newscal-wday header span { color: var(--muted); }
+.newscal-wday > p { color: var(--muted); }
+.newscal-wday.is-today { background: var(--accent-light); }
+.newscal-wday.is-today header :is(b, span) { color: var(--accent); }
+.newscal-wday .newscal-event { grid-template-columns: minmax(0, 1fr); }
+.newscal-wday .newscal-event .newscal-mark { display: none; }
+.newscal-wday .newscal-event { border-left: 3px solid var(--tag); border-radius: 4px 10px 10px 4px; }
+.newscal-wday .newscal-event-time { justify-items: start; padding: 0; }
+
+/* the event card */
+.newscal-modal { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; overflow: hidden; border: 0; background: none; color: var(--text); }
+.newscal-modal::backdrop { background: #0b0a148c; animation: newscal-fade .25s; }
+.newscal-detail { position: absolute; inset: 12px 12px 12px auto; width: min(430px, calc(100vw - 24px)); overflow: auto; padding: 22px; border: 1px solid var(--border-hover); border-radius: 20px; background: linear-gradient(200deg, color-mix(in srgb, var(--tag) 16%, transparent), transparent 220px), var(--panel); box-shadow: var(--shadow-lg, 0 30px 80px -30px #000c); overscroll-behavior: contain; animation: newscal-side .34s cubic-bezier(.2, .8, .2, 1); }
+@keyframes newscal-fade { from { opacity: 0; } }
+@keyframes newscal-side { from { transform: translateX(calc(100% + 24px)); } }
+@keyframes newscal-sheet { from { transform: translateY(100%); } }
+.newscal-close { position: absolute; top: 14px; right: 14px; width: 40px; height: 40px; border: var(--line); border-radius: 12px; background: var(--panel); font-size: 20px; line-height: 1; }
+.newscal-close:hover { border-color: var(--accent); }
+.newscal-detail-kind { display: flex; align-items: center; gap: 8px; padding-right: 50px; color: var(--ink); font-size: 13px; font-weight: 700; }
+.newscal-detail-kind i, .newscal-detail-more i { flex: none; width: 9px; height: 9px; border-radius: 3px; background: var(--tag); }
+.newscal-detail header { display: flex; align-items: center; gap: 14px; margin: 18px 0; }
+.newscal-detail h2 { font-size: 21px; font-weight: 800; line-height: 1.22; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.newscal-ticker { margin: 6px 6px 0 0; padding: 2px 8px; border: 0; border-radius: 6px; background: var(--accent-light); }
+.newscal .newscal-ticker { color: var(--accent); font: 600 12px/1.6 'IBM Plex Mono', monospace; }
+.newscal .newscal-detail-title { margin-bottom: 16px; font-size: 15px; font-weight: 600; line-height: 1.45; }
+.newscal-detail dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 16px; padding: 14px 16px; border: var(--line); border-radius: 14px; background: var(--surface-2); font-size: 13.5px; line-height: 1.45; }
+.newscal-detail dt { color: var(--muted); }
+.newscal-detail dd strong { color: var(--ink-dividends); font-size: 16px; }
+.newscal-detail-table { margin-top: 12px; overflow-x: auto; }
+.newscal-detail-table table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.newscal-detail-table :is(th, td) { padding: 8px 10px 8px 0; border-bottom: var(--line); text-align: left; vertical-align: top; }
+.newscal-detail-table th { color: var(--muted); font-weight: 500; }
+.newscal .newscal-detail-about { margin: 14px 0 0; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.newscal-detail-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.newscal-detail-actions :is(a, button) { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 14px; border: 1px solid var(--border-hover); border-radius: 12px; background: none; color: var(--text); font-size: 13px; font-weight: 600; text-decoration: none; }
+.newscal-detail-actions :is(a, button):hover { border-color: var(--accent); }
+.newscal .newscal-detail-actions .is-main { flex: 1 1 100%; border-color: var(--accent); background: var(--accent); color: var(--on-accent, #fff); }
+.newscal-detail-actions .is-main:hover { filter: brightness(1.08); }
+.newscal-detail-more { margin-top: 24px; }
+.newscal .newscal-detail-more h3 { margin-bottom: 8px; font-size: 15px; font-weight: 700; }
+.newscal-detail-more button { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 9px 8px; border: 0; border-top: var(--line); background: none; text-align: left; }
+.newscal .newscal-detail-more button { font-size: 13px; }
+.newscal-detail-more button:hover { background: color-mix(in srgb, var(--tag) 10%, transparent); }
+.newscal-detail-more time { flex: none; min-width: 52px; color: var(--muted); }
+
+@media (max-width: 1180px) {
+  .newscal-week-days { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .newscal-month-layout { grid-template-columns: minmax(0, 1fr); }
+  .newscal-agenda { position: static; max-height: none; overflow: visible; }
+  .newscal-columns { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .newscal .newscal-month { flex: 1; margin: 0 4px; font-size: 18px; }
+  .newscal-month small { display: none; }
+  .newscal-views { order: 2; }
+  .newscal-tools { order: 3; flex: 1 1 100%; }
+  .newscal-pulse { padding: 12px 0 8px; }
+  .newscal-pulse header { padding: 0 14px; }
+  .newscal-pulse-days { position: relative; gap: 4px; height: 104px; padding: 0 14px; overflow-x: auto; }
+  .newscal-pulse-day { flex: 0 0 34px; }
+  .newscal-pulse-count { opacity: 1; }
+  .newscal-pulse-number { padding: 2px 0; line-height: 15px; }
+  .newscal-pulse-number i { display: block; font-size: 10px; font-style: normal; }
+  .newscal-week-days { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .newscal-tile { min-height: 0; }
+  .newscal-tile.is-empty:not(.is-today) { display: none; }
+  .newscal-event { min-height: 44px; }
+  .newscal-tile-more { min-height: 40px; }
+  .newscal-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .newscal-dow { padding: 9px 0; text-align: center; }
+  .newscal-cell { align-items: center; gap: 4px; min-height: 60px; padding: 6px 2px; }
+  .newscal-cell-day b { margin: 0; font-size: 14px; }
+  .newscal-cell-day em, .newscal-cell-day i, .newscal-faces, .newscal-kinds { display: none; }
+  .newscal-dots { display: flex; gap: 3px; margin-top: auto; }
+  .newscal-day { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .newscal-cards { grid-template-columns: minmax(0, 1fr); }
+  .newscal-columns { grid-template-columns: minmax(0, 1fr); }
+  .newscal-wday { min-height: 0; }
+  .newscal-wday + .newscal-wday { border-left: 0; border-top: var(--line); }
+  .newscal-detail { inset: auto 0 0; width: auto; max-height: 86vh; border-width: 1px 0 0; border-radius: 22px 22px 0 0; animation-name: newscal-sheet; }
+}
+@media (prefers-reduced-motion: reduce) { .newscal-detail, .newscal-modal::backdrop { animation: none; } .newscal * { transition: none; } }

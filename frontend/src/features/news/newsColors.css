@@ -1,0 +1,19 @@
+/* One colour per category and per kind of event, for marks; `--ink` is the same hue where it has to be read as text. */
+.newsdesk { --cat-governance: #7a6bf0; --cat-transactions: #2389a0; --cat-dividends: #0f9f6e; --cat-ownership: #c98208; --cat-capital: #3d6fd4; --cat-structure: #d0648a; --cat-reference: #6d798c; --cat-risks: #d9534f;
+  --ink-governance: #5548c8; --ink-transactions: #12697c; --ink-dividends: #08734f; --ink-ownership: #85560a; --ink-capital: #2c58b3; --ink-structure: #a23a63; --ink-reference: #566274; --ink-risks: #b03330; }
+html[data-theme="dark"] .newsdesk { --cat-governance: #8b7cff; --cat-transactions: #2f9fb4; --cat-dividends: #34d399; --cat-ownership: #f0b25e; --cat-capital: #4b7de0; --cat-structure: #e985a1; --cat-reference: #8f9aaf; --cat-risks: #ff7f7a;
+  --ink-governance: #a89dff; --ink-transactions: #56bdd1; --ink-dividends: #4fdcab; --ink-ownership: #f0b25e; --ink-capital: #86a9f2; --ink-structure: #ef9db4; --ink-reference: #a3adc0; --ink-risks: #ff938f; }
+.cat-governance { --tag: var(--cat-governance); --ink: var(--ink-governance); }
+.cat-transactions { --tag: var(--cat-transactions); --ink: var(--ink-transactions); }
+.cat-dividends { --tag: var(--cat-dividends); --ink: var(--ink-dividends); }
+.cat-ownership { --tag: var(--cat-ownership); --ink: var(--ink-ownership); }
+.cat-capital { --tag: var(--cat-capital); --ink: var(--ink-capital); }
+.cat-structure { --tag: var(--cat-structure); --ink: var(--ink-structure); }
+.cat-reference { --tag: var(--cat-reference); --ink: var(--ink-reference); }
+.cat-risks { --tag: var(--cat-risks); --ink: var(--ink-risks); }
+.ev-meeting { --tag: var(--cat-governance); --ink: var(--ink-governance); }
+.ev-dividend { --tag: var(--cat-dividends); --ink: var(--ink-dividends); }
+.ev-notice { --tag: var(--cat-ownership); --ink: var(--ink-ownership); }
+.ev-fact { --tag: var(--cat-capital); --ink: var(--ink-capital); }
+.ev-report { --tag: var(--cat-transactions); --ink: var(--ink-transactions); }
+.ev-listing { --tag: var(--cat-structure); --ink: var(--ink-structure); }

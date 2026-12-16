@@ -19,7 +19,7 @@ test("live Russian calendar data fits the screenshot-width viewport", async ({ p
 
   const grid = page.locator(".newscal-grid");
   const weekdays = page.locator(".newscal-dow");
-  const titles = page.locator(".newscal-row-title");
+  const titles = page.locator(".newscal-mark");
   await expect(grid).toBeVisible({ timeout: 30_000 });
   await expect(weekdays).toHaveCount(7);
   await expect(titles.first()).toBeVisible({ timeout: 30_000 });
