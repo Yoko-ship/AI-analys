@@ -1,4 +1,5 @@
 import { readCorporateFilters } from "./corporateFeed.js";
+import { STREAM_TONES } from "./newsStream.js";
 import { DEFAULT_PERIOD, NEWS_PERIODS, REGION_CODES } from "./newsRegions.js";
 // News feeds and the events calendar share one navigation row.
 export const NEWS_TABS = [
@@ -37,6 +38,12 @@ export function newsDateFromLocation() {
 export function newsRegionFromLocation() {
   const wanted = generalParam("region");
   return REGION_CODES.includes(wanted) ? wanted : null;
+}
+const TOPICS = ["market", "regulatory", "corporate_event", "financial_report"];
+/** What the feed below the front page is narrowed to. */
+export function newsStreamFromLocation() {
+  const topic = generalParam("topic"), tone = generalParam("tone");
+  return { topic: TOPICS.includes(topic) ? topic : "", tone: STREAM_TONES.includes(tone) ? tone : "" };
 }
 export function newsDaysFromLocation() {
   const wanted = Number(generalParam("days"));

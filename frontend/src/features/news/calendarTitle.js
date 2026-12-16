@@ -1,4 +1,5 @@
 // How the calendar names a week, a month and a period.
+import { uzbekDay } from "../../lib/dayMonth.js";
 import { addDays, formatDay } from "./calendarEvents.js";
 
 const tidy = text => text.replace(/\sг\.$/, "");
@@ -15,3 +16,7 @@ export function periodTitle(from, to, { locale, lang, today }) {
   return `${start} – ${end}`;
 }
 export const weekTitle = (monday, ctx) => periodTitle(monday, addDays(monday, 6), ctx);
+
+/** The month as it is read after a number: «30 декабря», not «30 декабрь». */
+export const monthOf = (day, lang, locale) => lang === "uz" ? uzbekDay(day, { month: "long" })
+  : formatDay(day, locale, { day: "numeric", month: "long" }).replace(/\d+\s*/, "").trim();

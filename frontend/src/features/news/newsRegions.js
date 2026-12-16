@@ -36,7 +36,7 @@ export function periodDates(period, language) {
 }
 
 /** The news page's query string: one writer for every choice the page keeps there. */
-export function newsQuery({ tab, instrument, region, days, date, corporate = [], event }) {
+export function newsQuery({ tab, instrument, region, days, date, corporate = [], event, stream }) {
   const params = new URLSearchParams();
   if (tab !== "general") params.set("tab", tab);
   // Each filter belongs to one tab: the instrument to issuer news, the rest to general news.
@@ -46,6 +46,7 @@ export function newsQuery({ tab, instrument, region, days, date, corporate = [],
   if (tab === "calendar" && date) params.set("date", date);
   if (tab === "general" && region) params.set("region", region);
   if (tab === "general" && days !== DEFAULT_PERIOD) params.set("days", String(days));
+  if (tab === "general") for (const name of ["topic", "tone"]) if (stream?.[name]) params.set(name, stream[name]);
   const query = params.toString();
   return query ? `?${query}` : "";
 }

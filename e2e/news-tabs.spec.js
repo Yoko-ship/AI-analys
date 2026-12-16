@@ -23,10 +23,10 @@ with tempfile.TemporaryDirectory() as folder:
   await openNews(page);
   await page.route('**/api/news/feed?**', route => route.fulfill({json:{ok:true,items}}));
   await page.reload();
-  const stock = page.locator('.newsdesk-row').filter({hasText:'Объём торгов на РФБ «Тошкент» достиг 10,53 трлн сумов'});
+  const stock = page.locator('.stream-story').filter({hasText:'Объём торгов на РФБ «Тошкент» достиг 10,53 трлн сумов'});
   await expect(stock).toHaveCount(1);
   await expect(stock).not.toContainText('URTS');
-  const commodity = page.locator('.newsdesk-row').filter({hasText:'UZEX увеличила объём биржевых сделок на 29% за девять месяцев'});
+  const commodity = page.locator('.stream-story').filter({hasText:'UZEX увеличила объём биржевых сделок на 29% за девять месяцев'});
   await expect(commodity).toContainText('URTS');
 });
 
@@ -70,9 +70,9 @@ test("news tabs open both feeds and the calendar and general news excludes issue
   await expect(tabs).toHaveText(["Общие новости", "Корпоративные новости", "Календарь"]);
   await expect(page.locator(".newsdesk-tab.active")).toHaveText("Общие новости");
   await expect(page.locator(".newsdesk-tab-more")).toHaveCount(0);
-  await expect(page.locator(".newsdesk-rows")).toContainText(press.title);
+  await expect(page.locator(".newsdesk-stream")).toContainText(press.title);
   await expect(page.locator(".newsdesk-side, .newsdesk-mood")).toHaveCount(0);
-  await expect(page.locator(".newsdesk-rows")).not.toContainText(filing.title);
+  await expect(page.locator(".newsdesk-stream")).not.toContainText(filing.title);
   await expect(page.locator(".newsdesk-row-kicker").first()).toContainText(press.source);
   expect(asked).toEqual([{ section: "general", category: null }]);
   await tabs.getByText("Корпоративные новости", { exact: true }).click();
@@ -108,7 +108,7 @@ test("readers can combine publisher checkboxes with search and keep their select
   await expect(spot).toBeChecked();
   await expect(fitch).toBeChecked();
   await fitch.uncheck();
-  const rows = page.locator(".newsdesk-row");
+  const rows = page.locator(".stream-story");
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText(press.title);
   await page.getByRole("searchbox").fill("Обзор");
@@ -223,7 +223,7 @@ test.describe('news navigation on touch screens', () => {
 
 test("the calendar is in the news tabs without duplicate buttons or sidebar previews", async ({ page }) => {
   await openNews(page);
-  await expect(page.locator(".newsdesk-rows")).toContainText(press.title);
+  await expect(page.locator(".newsdesk-stream")).toContainText(press.title);
   await expect(page.locator(".newsdesk .event-preview, .newsdesk-calendar-callout")).toHaveCount(0);
   await page.locator(".newsdesk-tabs").getByRole("button", { name: "Календарь", exact: true }).click();
   await expect(page.locator(".newscal")).toBeVisible();

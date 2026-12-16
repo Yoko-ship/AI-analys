@@ -83,8 +83,6 @@ button.newsdesk-row-region:hover { border-color: var(--region); }
 .region-next button { min-height: 44px; padding: 8px 18px; border: 1px solid var(--border-hover); border-radius: 10px; background: var(--panel); color: var(--text); font-size: 14px; }
 
 .region-float { position: fixed; top: calc(var(--topbar-h, 80px) + 12px); left: 50%; z-index: 30; display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100vw - 24px); box-sizing: border-box; padding: 8px 12px; border: 1px solid var(--border-hover); border-radius: 16px; background: var(--panel-elevated); box-shadow: var(--shadow-lg); transform: translateX(-50%); }
-/* The date of a day stays on screen too, one step lower. */
-.newsdesk:has(.region-float) .newsdesk-day > h3 { top: calc(var(--topbar-h, 80px) + 92px); }
 .region-mini { display: block; flex: none; width: 84px; }
 .region-mini .region-shape { stroke: var(--panel-elevated); stroke-width: .8; }
 .region-mini .region-shape.is-chosen { stroke: var(--text); stroke-width: 1.4; }

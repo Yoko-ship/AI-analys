@@ -1433,6 +1433,10 @@ def _describe_regions(stories: list[dict[str, Any]], region: str | None) -> dict
     return about
 
 
+# A feed read by region already reads its whole period (90 days at most), so it may return all of it.
+PAGE_LIMIT, PERIOD_LIMIT = 200, 2000
+
+
 def get_news_feed(
     *, limit: int = 60, days: int = 30, only_relevant: bool = True,
     news_type: Any = None, order: str = "rank",
@@ -1458,7 +1462,8 @@ def get_news_feed(
     ``latest`` (each region's newest headline) and, with a region, ``tickers`` (its most
     mentioned ones). All cover the whole period after the noise floor and the merging,
     whatever ``limit`` and ``region`` are; the page without a region is still chosen from
-    the newest rows, as it is without the counts.
+    the newest rows, as it is without the counts. Only such a feed may ask for more than
+    ``PAGE_LIMIT`` stories: up to ``PERIOD_LIMIT``, which returns every story it counted.
     """
     by_region = include_regions or region is not None
     if region is not None and region not in news_regions.REGIONS:
@@ -1468,13 +1473,14 @@ def get_news_feed(
     section = str(section or "").strip().lower() or None
     if section not in (None, "general", "corporate"):
         raise ValueError("section must be general or corporate")
-    fetch = max(1, min(limit, 200))
+    limit = max(1, min(limit, PERIOD_LIMIT if by_region else PAGE_LIMIT))
+    fetch = limit
     category = str(category or "").strip().lower() or None
     if category not in NEWS_CATEGORIES:
         category = None
         # Rank over more rows than we return, or a high-impact filing from yesterday could
         # never outrank today's currency-rate note simply for being one row too far down.
-        fetch = max(1, min(max(limit * 3, 60), 300))
+        fetch = max(limit, min(max(limit * 3, 60), 300))
     if category:
         # A tab is filed in Python (news_category), so read the whole window: a
         # small tab must not lose its items to the newest rows of a large one.
@@ -1546,7 +1552,7 @@ def get_news_feed(
     conn = catalogue_storage.get_catalog_conn()
     try:
         if include_publishers and notes is not None:
-            source_query = [f"SELECT DISTINCT {byline} AS publisher", *q, f"AND {byline} IS NOT NULL"]
+            source_query = [f"SELECT {byline} AS publisher, COUNT(*) AS stories", *q, f"AND {byline} IS NOT NULL"]
             source_params = list(params)
             threshold = _MIN_RELEVANCE if min_relevance is None else min_relevance
             if order == "rank" and threshold > 0:
@@ -1554,8 +1560,10 @@ def get_news_feed(
                 source_query.append(f"AND (COALESCE(p.relevance_score, 0) >= ? OR n.source_id IN "
                                     f"({','.join('?' * len(exempt))}))")
                 source_params.extend([threshold, *exempt])
-            names = conn.execute(" ".join(source_query), source_params).fetchall()
-            notes["publishers"] = sorted((r["publisher"] for r in names), key=lambda s: (s.casefold(), s))
+            source_query.append(f"GROUP BY {byline}")
+            found = {r["publisher"]: r["stories"] for r in conn.execute(" ".join(source_query), source_params).fetchall()}
+            notes["publishers"] = sorted(found, key=lambda s: (s.casefold(), s))
+            notes["publisher_counts"] = found
         if publishers is not None:
             chosen = sorted({name.strip() for name in publishers if name.strip()})
             if not chosen:
@@ -1586,7 +1594,6 @@ def get_news_feed(
         if notes is not None:
             notes["untyped_tickers"] = untyped_named_tickers(items, ticker_types)
         items = filter_by_instrument(items, instrument, ticker_types)
-    limit = max(1, min(limit, 200))
     floor = _MIN_RELEVANCE if min_relevance is None else min_relevance
     if by_region:
         stories = _ranked_stories(items, floor)

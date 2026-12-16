@@ -93,7 +93,7 @@ function storyLink(item, language, onOpen) {
   return item.id && onOpen ? { href, onClick: interceptNav(() => onOpen(item)) }
     : { href, target: "_blank", rel: "noopener noreferrer" };
 }
-function useStory(item, language) {
+export function useStory(item, language) {
   const { machine } = useBrowserHeadline(item, language);
   const head = edHeadline(item, language, machine);
   const summary = head.original && !head.machine ? "" : edSummary(item, language);
@@ -105,17 +105,17 @@ function useStory(item, language) {
 }
 // The headline is the link, stretched over the whole card in newsDesk.css, so a
 // region's button can stand on the card without standing inside the link.
-function StoryLink({ item, language, onOpen, children }) {
+export function StoryLink({ item, language, onOpen, children }) {
   return <strong><a className="newsdesk-link" {...storyLink(item, language, onOpen)}>{children}</a></strong>;
 }
-function RegionLabel({ code, language, onRegion }) {
+export function RegionLabel({ code, language, onRegion }) {
   const name = (REGION_NAMES[language] || REGION_NAMES.ru)[code];
   const colour = { "--region": `var(--region-${code})` };
   return onRegion ? <button type="button" className="newsdesk-row-region" style={colour}
       data-track-control="news_region" data-track-value={code} onClick={() => onRegion(code)}>{name}</button>
     : <span className="newsdesk-row-region" style={colour}>{name}</span>;
 }
-function StoryKicker({ item, language, securitiesMap, onRegion }) {
+export function StoryKicker({ item, language, securitiesMap, onRegion }) {
   const etx = EDNEWS_TX[language] || EDNEWS_TX.ru;
   const toned = item.tone === "positive" || item.tone === "negative";
   return <span className="newsdesk-row-kicker">
@@ -128,7 +128,7 @@ function StoryKicker({ item, language, securitiesMap, onRegion }) {
       {toned && <span className={`newsdesk-row-tone ${_TONE_CLS[item.tone]}`}><span aria-hidden="true">{item.tone === "positive" ? "↑" : "↓"}</span>{etx.tone[item.tone]}</span>}
     </span>;
 }
-function OriginalTitle({ head }) {
+export function OriginalTitle({ head }) {
   return head.original ? <span className="newsdesk-original"><span>{head.lang}</span>{head.original}</span> : null;
 }
 export function NewsDeskLead({ item, language, onOpen, securitiesMap, onRegion }) {
@@ -153,19 +153,5 @@ export function NewsDeskCard({ item, language, onOpen, securitiesMap, onRegion }
         {!picture && summary && <small>{summary}</small>}
         <time dateTime={item.published_at}>{newsRelTime(item.published_at, language)}</time>
       </span>
-    </article>;
-}
-export function NewsDeskRow({ item, language, onOpen, securitiesMap, onRegion }) {
-  const { head, summary, picture, onPictureError } = useStory(item, language);
-  return <article className={`newsdesk-row${picture ? " has-art" : ""}`}>
-      <time dateTime={item.published_at || undefined}>{clockTime(item.published_at)}</time>
-      <span className="newsdesk-row-copy">
-        <StoryKicker item={item} language={language} securitiesMap={securitiesMap} onRegion={onRegion} />
-        <StoryLink item={item} language={language} onOpen={onOpen}>{head.text}</StoryLink>
-        {head.original ? <OriginalTitle head={head} /> : summary && <small>{summary}</small>}
-      </span>
-      {picture && <span className="newsdesk-row-picture">
-          <img src={picture} alt="" loading="lazy" decoding="async" onError={onPictureError} />
-        </span>}
     </article>;
 }

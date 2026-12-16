@@ -25,6 +25,13 @@ export function feed({size = FEED_SIZE, now = '2026-12-15T12:00:00'} = {}) {
   });
 }
 
+/** Presses «Показать ещё» until the whole feed is on the page. */
+export async function readAll(page) {
+  const more = page.locator('.stream-more');
+  await page.locator('.stream-story').first().waitFor();
+  while (await more.count()) await more.click();
+}
+
 export async function openSite(page, path = '/', {items = feed(), delay = 0} = {}) {
   const site = {requests: [], images: [], errors: [], delay, held: false, items, user: {id: 1, email: 'reader@example.test', full_name: 'Reader', is_admin: true}};
   const waiting = [];

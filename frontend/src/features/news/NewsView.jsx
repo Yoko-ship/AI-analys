@@ -6,10 +6,9 @@ import { PublisherLogo } from "./PublisherLogo.jsx";
 import { markSearchResult, trackProductAction } from '../../lib/productActions.js';
 import { CorporateEvents } from "./CorporateEvents.jsx";
 import { useTranslationTick } from "./newsTranslation.js";
-import { NewsDeskCard, NewsDeskLead, NewsDeskRow } from "./NewsCards.jsx";
-import { groupByDay, pickFront } from "./newsFront.js";
-import { tashkentToday } from "./calendarEvents.js";
-import { useProgressiveCount } from "../../shared/useProgressiveCount.js";
+import { NewsDeskCard, NewsDeskLead } from "./NewsCards.jsx";
+import { pickFront } from "./newsFront.js";
+import { NewsStream } from "./NewsStream.jsx";
 import { RowSkeleton } from "../../shared/PageSkeleton.jsx";
 import { NEWS_TABS } from "./newsRouting.js";
 import { NewsCalendarView } from "./NewsCalendarView.jsx";
@@ -18,6 +17,8 @@ import { RegionMap } from "./RegionMap.jsx";
 import { RegionBar } from "./RegionBar.jsx";
 import { RegionFloat } from "./RegionFloat.jsx";
 import { nextPeriod, storyCount } from "./newsRegions.js";
+const storyKey = item => item.id ?? item.url;
+
 export function NewsView({
   language,
   onOpenCompany,
@@ -32,7 +33,7 @@ export function NewsView({
     tab,
     instrument,
     publishers, selection, selectPublishers,
-    region, days: period, places, selectRegion, selectDays,
+    region, days: period, places, selectRegion, selectDays, stream, selectStream, reload,
     corporateEventId,
     corporateFilters, changeCorporateFilters,
     calendarDate, openCalendarDay,
@@ -50,12 +51,13 @@ export function NewsView({
   const {
     loading,
     error,
-    items: sourceItems
+    items: sourceItems, top, whole, restFailed
   } = state;
   const [calendarEvent, setCalendarEvent] = React.useState(null);
   const [sourcesOpen, setSourcesOpen] = React.useState(false);
   const activePublishers = publishers.filter(name => selection === null || selection.includes(name));
   const [newsSearch, setNewsSearch] = React.useState("");
+  const searching = newsSearch.trim() !== "";
   const searchLabel = language === "en" ? "Search news" : language === "uz" ? "Yangiliklarni qidirish" : "Поиск новостей";
   const items = React.useMemo(() => {
     const query = newsSearch.trim().toLocaleLowerCase();
@@ -71,10 +73,11 @@ export function NewsView({
     return () => clearTimeout(timer);
   }, [newsSearch, loading, error, tab, items.length, language]);
   // A search is a list of matches; the whole feed and each region have a front page.
-  const front = React.useMemo(() => newsSearch.trim() ? null : pickFront(sourceItems, { region: Boolean(region) }), [sourceItems, newsSearch, region]);
-  const feedItems = React.useMemo(() => front ? latest.filter(item => item !== front.lead && !front.cards.includes(item)) : latest, [latest, front]);
-  const { count: drawn, more, sentinel } = useProgressiveCount(feedItems.length, { name: "news", initial: 12, step: 12 });
-  const days = groupByDay(feedItems.slice(0, drawn), tashkentToday(), language);
+  const front = React.useMemo(() => searching ? null : pickFront(top, { region: Boolean(region) }), [top, searching, region]);
+  const feedItems = React.useMemo(() => {
+    const above = new Set(front ? [front.lead, ...front.cards].map(storyKey) : []);
+    return latest.filter(item => !above.has(storyKey(item)));
+  }, [latest, front]);
   const openStory = item => {
     if (newsSearch.trim()) markSearchResult({ news_id: item.id, search_area: 'news_feed' });
     onOpenNews(item);
@@ -149,10 +152,11 @@ export function NewsView({
             </label>
           )}</div>
         </div>}
-        {places && <RegionMap {...places} region={region} days={period} language={language} tx={tx.regions}
+        {/* A search is answered right below it, not under the map. */}
+        {places && !searching && <RegionMap {...places} region={region} days={period} language={language} tx={tx.regions}
           onRegion={chooseRegion} onDays={chooseDays} anchor={map} />}
         <div className="region-results" ref={results} />
-        {places && region && <RegionBar region={region} counts={places.counts} tickers={places.tickers?.region === region ? places.tickers.named : []}
+        {places && region && !searching && <RegionBar region={region} counts={places.counts} tickers={places.tickers?.region === region ? places.tickers.named : []}
           language={language} tx={tx.regions} securitiesMap={securitiesMap} onRegion={chooseRegion} onOpenCompany={onOpenCompany} />}
       </>}
 
@@ -175,18 +179,10 @@ export function NewsView({
             <NewsDeskLead item={front.lead} {...story} />
             {front.cards.map(item => <NewsDeskCard key={item.id || item.url} item={item} {...story} />)}
           </section>}
-          {feedItems.length > 0 && <section className="newsdesk-stream">
-            <h2>{dtx.latest}</h2>
-            <div className="newsdesk-rows">
-              {days.map(({ day, label, items: stories }) => <section className="newsdesk-day" key={day || "undated"} aria-label={label || undefined}>
-                <h3>{label}</h3>
-                <div>{stories.map(item => <NewsDeskRow key={item.id || item.url} item={item} {...story} />)}</div>
-              </section>)}
-            </div>
-            {more && <div ref={sentinel} className="newsdesk-more"><RowSkeleton rows={2} /></div>}
-          </section>}
+          {(feedItems.length > 0 || !whole) && <NewsStream items={feedItems} whole={whole} failed={restFailed} onRetry={reload} searching={searching}
+            place={[region || "", period, selection === null ? "*" : selection.join(","), newsSearch.trim().toLowerCase()].join("|")} filters={stream} onFilters={selectStream} story={story} language={language} />}
         </div>}
-      {tab === "general" && places && <RegionFloat anchor={map} {...places} region={region} days={period} language={language} tx={tx.regions}
+      {tab === "general" && places && !searching && <RegionFloat anchor={map} {...places} region={region} days={period} language={language} tx={tx.regions}
         onRegion={chooseRegion} onDays={chooseDays} />}
 
     </div>;

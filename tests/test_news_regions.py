@@ -279,6 +279,21 @@ class TestCountsAndFilter:
         found, _ = _feed(limit=200, region="sa")
         assert len(found) == 7 and all(it["regions"] == ["sa"] for it in found)
 
+    def test_every_story_of_the_period_can_be_asked_for(self, store) -> None:
+        store(380, 0)
+        store(7, 1000, days=20, place="В Самарканде:")
+        items, notes = _feed(limit=2000)
+        assert len(items) == len({it["id"] for it in items}) == notes["total"] == 387
+        # Without the period's counts the feed is read row by row, and stays bounded.
+        assert len(ns.get_news_feed(section="general", limit=2000)) == 200
+
+    def test_each_publisher_comes_with_its_number_of_stories(self, store) -> None:
+        store(5, 0)
+        store(3, 100, source="Kun.uz", source_id="kun")
+        store(2, 200, days=60, source="Kun.uz", source_id="kun")
+        _, notes = _feed(publishers=["Spot.uz"], include_publishers=True)
+        assert notes["publisher_counts"] == {"Spot.uz": 5, "Kun.uz": 3}
+
     def test_the_unfiltered_page_keeps_its_stories(self, store) -> None:
         store(380, 0)
         store(40, 1000, days=20, impact="high", place="В Бухаре:")

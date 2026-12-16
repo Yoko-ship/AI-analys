@@ -211,14 +211,16 @@ async def api_news_feed(limit: int = 60, days: int = 30, type: str | None = None
 
     Repeat ``publisher`` to include several bylines. Omit it for all or pass an empty
     value for none. ``include_publishers`` lists available bylines in the section and
-    date window independently of the selected publishers and page limit.
+    date window independently of the selected publishers and page limit, with the number
+    of stories of each (``publisher_counts``, before look-alike stories are merged).
 
     ``region`` (a code from news_regions.REGIONS) keeps the stories about that region.
     ``include_regions`` adds ``regions`` to each item and, for the whole period and the
     chosen publishers, ``regions`` (stories per region), ``total``, ``period`` (its first
     and last day), ``latest`` (each region's newest headline) and, with ``region``,
     ``tickers`` (its most mentioned ones) to the answer. With either of them ``days`` is
-    limited to 1–90, because the whole period is read, and means whole days in Tashkent.
+    limited to 1–90, because the whole period is read, and means whole days in Tashkent;
+    ``limit`` may then go up to 2000, enough for every story of the period, against 200.
 
     ``category`` remains a legacy topic filter (news_store.NEWS_CATEGORIES).
 
@@ -276,6 +278,7 @@ async def api_news_feed(limit: int = 60, days: int = 30, type: str | None = None
     # all, and the items themselves are still reachable under «Все бумаги».
     if include_publishers:
         body["publishers"] = notes.get("publishers", [])
+        body["publisher_counts"] = notes.get("publisher_counts", {})
     if include_regions:
         body.update({key: notes[key] for key in ("period", "regions", "total", "latest", "tickers") if key in notes})
     if notes.get("untyped_tickers"):

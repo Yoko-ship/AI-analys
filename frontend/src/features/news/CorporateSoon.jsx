@@ -1,13 +1,8 @@
 import React from "react";
 import { Strip } from "./Strip.jsx";
 import { fromToday } from "./CorporateCard.jsx";
-import { uzbekDay } from "../../lib/dayMonth.js";
 import { returnedByHistory } from "../../lib/historyReturn.js";
-import { formatDay } from "./calendarEvents.js";
-
-const month = (day, lang, locale) => lang === "uz" ? uzbekDay(day, { month: "long" })
-  // «30 декабря», not «30 декабрь»: the month is read together with its number.
-  : formatDay(day, locale, { day: "numeric", month: "long" }).replace(/\d+\s*/, "").trim();
+import { monthOf } from "./calendarTitle.js";
 
 let leftAt = 0;
 
@@ -32,7 +27,7 @@ export function CorporateSoon({ meetings, loading, error, onRetry, retry, copy, 
         {loading ? [0, 1, 2, 3, 4, 5].map(i => <span key={i} className="ce-soon-card is-loading" aria-hidden="true"><span className="ce-soon-kind">·</span><span className="ce-soon-day"><b>0</b></span><span className="ce-soon-company">·<br />·</span><span className="ce-soon-when">·</span></span>) : meetings.map(meeting => <button key={meeting.id} type="button" data-day={meeting.date} data-track-control="news_soon"
           className={`ce-soon-card cat-${meeting.dividends ? "dividends" : "governance"}${meeting.date === today ? " is-today" : ""}`} onClick={() => openDay(meeting.date)}>
             <span className="ce-soon-kind">{meeting.dividends ? copy.dividends : copy.meeting}</span>
-            <span className="ce-soon-day"><b>{Number(meeting.date.slice(8, 10))}</b> {month(meeting.date, lang, locale)}</span>
+            <span className="ce-soon-day"><b>{Number(meeting.date.slice(8, 10))}</b> {monthOf(meeting.date, lang, locale)}</span>
             <span className="ce-soon-company">{meeting.organization || meeting.ticker}</span>
             <span className="ce-soon-when">{fromToday(meeting.date, today, lang)}{meeting.time ? `, ${meeting.time}` : ""}</span>
           </button>)}

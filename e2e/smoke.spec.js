@@ -1133,8 +1133,8 @@ memberTest("Новости renders the editorial feed (§3.11)", async ({ page }
   await page.goto("/");
   await page.getByRole("button", { name: "Новости", exact: true }).click();
   await expect(page.locator(".newsdesk-head").getByRole("heading", { level: 1 })).toHaveText("Новости");
-  await expect(page.locator(".newsdesk-row").first()).toContainText("Биржа расширяет листинг банков");
-  await expect(page.locator(".newsdesk-row").nth(1)).toContainText("ЦБ уточнил требования");
+  await expect(page.locator(".stream-story").first()).toContainText("Биржа расширяет листинг банков");
+  await expect(page.locator(".stream-story").nth(1)).toContainText("ЦБ уточнил требования");
   await expect(page.locator(".newsdesk-stream")).toBeVisible();
   await expect(page.locator(".newsdesk-side, .newsdesk-mood")).toHaveCount(0);
   const layoutBox = await page.locator(".newsdesk-head").boundingBox();
@@ -1148,18 +1148,18 @@ memberTest("Новости renders the editorial feed (§3.11)", async ({ page }
 // honest and compact instead of receiving a generated placeholder.
 memberTest("the newsroom uses source imagery without inventing placeholders (§3.11)", async ({ page }) => {
   await page.goto("/news");
-  await expect(page.locator(".newsdesk-row").first()).toBeVisible();
-  await expect(page.locator(".newsdesk-row")).toHaveCount(3);
-  await expect(page.locator(".newsdesk-row").first().locator(".newsdesk-row-picture img")).toHaveCount(1);
-  await expect(page.locator(".newsdesk-row").filter({hasNot:page.locator("[src]")}).locator(".newsdesk-row-picture img")).toHaveCount(0);
+  await expect(page.locator(".stream-story").first()).toBeVisible();
+  await expect(page.locator(".stream-story")).toHaveCount(3);
+  await expect(page.locator(".stream-story").first().locator(".story-art img")).toHaveCount(1);
+  await expect(page.locator(".stream-story").filter({hasNot:page.locator("[src]")}).locator(".story-art img")).toHaveCount(0);
 });
 
 memberTest("a story opens on its own /news/{id} page instead of the source site (§3.11)", async ({ page }, testInfo) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Новости", exact: true }).click();
   // The card is a real link to our own route, not to the outlet.
-  await expect(page.locator(".newsdesk-row").first().getByRole("link")).toHaveAttribute("href", "/news/11");
-  await page.locator(".newsdesk-row").first().click();
+  await expect(page.locator(".stream-story").first().getByRole("link")).toHaveAttribute("href", "/news/11");
+  await page.locator(".stream-story").first().click();
   await expect(page).toHaveURL(/\/news\/11$/);
   await expect(page.locator(".led-art-title")).toContainText("Биржа расширяет листинг банков");
   await expect(page.locator(".led-art-lead")).toContainText("Краткое изложение первой новости");
@@ -1190,7 +1190,7 @@ memberTest("a story opens on its own /news/{id} page instead of the source site 
   await expect(page.locator(".led-art-title")).toContainText("ЦБ уточнил требования");
   await page.locator(".led-back").click();
   await expect(page).toHaveURL(/\/news$/);
-  await expect(page.locator(".newsdesk-row").first()).toBeVisible();
+  await expect(page.locator(".stream-story").first()).toBeVisible();
 });
 
 memberTest("the story page shows what the price did around it, and hedges it (§3.11)", async ({ page }) => {
@@ -1382,10 +1382,10 @@ for (const [lang, expected] of [
       try { localStorage.setItem("uz_stock_analyzer_language", l); } catch { /* ignore */ }
     }, lang);
     await page.goto("/news");
-    await expect(page.locator(".newsdesk-row").first().locator(".newsdesk-row-copy > strong")).toHaveText(expected);
+    await expect(page.locator(".stream-story").first().locator("strong")).toHaveText(expected);
     if (lang !== "ru") {
       // The summary is now the headline, so it must not also be printed as the dek…
-      await expect(page.locator(".newsdesk-row").first().locator(".newsdesk-row-copy > small")).toHaveCount(0);
+      await expect(page.locator(".stream-story").first().locator("small:not(.newsdesk-original)")).toHaveCount(0);
       // …and the publisher's own Russian headline stays on the card as attribution,
       // badged with the language it is in.
       await expect(page.locator(".newsdesk-original")).toContainText("ЦБ сохранил ставку");

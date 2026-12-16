@@ -39,7 +39,7 @@ async function openNews(page, path = '/news', { language } = {}) {
   await expect(page.locator('.region-map')).toBeVisible();
   return { site, asked };
 }
-const links = page => page.locator('.newsdesk-lead, .newsdesk-card, .newsdesk-row');
+const links = page => page.locator('.newsdesk-lead, .newsdesk-card, .stream-story');
 // The country and every region are also named on story labels, in the bar and in the floating panel.
 const country = page => page.locator('.region-all');
 const inList = (page, code) => page.locator(`.region-list button[data-region="${code}"]`);
@@ -290,7 +290,7 @@ for (const width of [360, 820, 1440]) test(`the small panel follows the reader p
   const panel = page.locator('.region-float');
   await expect(links(page).first()).toBeVisible();
   await expect(panel).toHaveCount(0);
-  await page.locator('.newsdesk-row').nth(1).scrollIntoViewIfNeeded();
+  await page.locator('.stream-story').nth(1).scrollIntoViewIfNeeded();
   await page.mouse.wheel(0, 500);
   await expect(panel).toBeVisible();
   await expect(panel).toContainText('Вся страна');
@@ -303,7 +303,7 @@ for (const width of [360, 820, 1440]) test(`the small panel follows the reader p
   expect(box.height).toBeLessThan(80);
   // The day's date stays on screen while its stories are read, clear of the panel.
   if (width > 620) {
-    const covered = () => page.locator('.newsdesk-day > h3').evaluateAll((all, b) => all.map(h => h.getBoundingClientRect())
+    const covered = () => page.locator('.stream-day').evaluateAll((all, b) => all.map(h => h.getBoundingClientRect())
       .filter(h => h.bottom > b.y && h.top < b.y + b.height && h.right > b.x && h.left < b.x + b.width).length, box);
     await expect.poll(covered).toBe(0);
   }
@@ -318,7 +318,7 @@ for (const width of [360, 820, 1440]) test(`the small panel follows the reader p
   }
 
   // The label of a story further down; the panel's own map is tried below.
-  await page.locator('.newsdesk-row button[data-track-value="tc"]').first().click();
+  await page.locator('.stream-story button[data-track-value="tc"]').first().click();
   await expect(page).toHaveURL(/region=tc/);
   // The new stories are read from the top, not from where the old list was left.
   await expect(page.locator('.region-bar')).toBeInViewport();
@@ -335,7 +335,7 @@ for (const width of [360, 820, 1440]) test(`the small panel follows the reader p
   await page.mouse.click(mini.x + mini.width * .6, mini.y + mini.height * .6);
   await expect(page).toHaveURL(/region=bu/);
   await inList(page, 'bu').click();
-  await page.locator('.newsdesk-row').nth(3).scrollIntoViewIfNeeded();
+  await page.locator('.stream-story').nth(3).scrollIntoViewIfNeeded();
   await page.mouse.wheel(0, 300);
   await panel.getByRole('button', { name: 'Карта' }).click();
   await expect(page.locator('.region-drawing')).toBeInViewport();

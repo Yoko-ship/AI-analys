@@ -1,8 +1,8 @@
 import {test, expect} from '@playwright/test';
-import {openSite, openTab, feed, BOARD_SIZE, FEED_SIZE} from './helpers/site-tabs.js';
+import {openSite, openTab, feed, BOARD_SIZE, FEED_SIZE, readAll } from './helpers/site-tabs.js';
 
 const rows = page => page.locator('.market-table-wrap tbody tr');
-const stories = page => page.locator('.newsdesk-lead, .newsdesk-card, .newsdesk-row');
+const stories = page => page.locator('.newsdesk-lead, .newsdesk-card, .stream-story');
 const issuers = page => page.locator('.catalog-company-item');
 
 test('a visited tab opens from what the reader already loaded while the server is still answering', async ({page}) => {
@@ -88,16 +88,13 @@ test('the board paints its first screen and adds rows as the reader scrolls', as
   expect(site.errors).toEqual([]);
 });
 
-test('the news feed grows as the reader scrolls and leaves distant pictures alone', async ({page}) => {
+test('the news feed grows as the reader asks for more and leaves distant pictures alone', async ({page}) => {
   const site = await openSite(page, '/news');
   await expect(stories(page).first()).toBeVisible();
   expect(await stories(page).count()).toBeLessThan(FEED_SIZE / 2);
   await page.waitForLoadState('networkidle');
   expect(site.images.length).toBeLessThan(20);
-  for (let i = 0; i < 40 && await stories(page).count() < FEED_SIZE; i++) {
-    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    await page.waitForTimeout(60);
-  }
+  await readAll(page);
   await expect(stories(page)).toHaveCount(FEED_SIZE);
   await page.getByRole('searchbox').fill('№60');
   await expect(stories(page)).toHaveCount(1);

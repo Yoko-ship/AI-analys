@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
-import { openSite, openTab, feed, FEED_SIZE } from './helpers/site-tabs.js';
+import { openSite, openTab, feed, FEED_SIZE, readAll } from './helpers/site-tabs.js';
 
 // The home page's first screen and the front page of the news.
 
@@ -40,12 +40,10 @@ for (const width of [390, 1000, 1440]) {
     await expect(page.locator('.newsdesk-lead')).toHaveCount(1);
     await expect(page.locator('.newsdesk-card')).toHaveCount(4);
     await expect(page.locator('.newsdesk-day').first().getByRole('heading')).toHaveText(/\S/);
-    const rows = page.locator('.newsdesk-row');
-    await expect.poll(async () => {
-      await page.mouse.wheel(0, 4000);
-      return rows.count();
-    }).toBe(FEED_SIZE - 5);
-    const links = await page.locator('.newsdesk-lead, .newsdesk-card, .newsdesk-row').evaluateAll(all => all.map(x => x.querySelector('a').getAttribute('href')));
+    const rows = page.locator('.stream-story');
+    await readAll(page);
+    await expect(rows).toHaveCount(FEED_SIZE - 5);
+    const links = await page.locator('.newsdesk-lead, .newsdesk-card, .stream-story').evaluateAll(all => all.map(x => x.querySelector('a').getAttribute('href')));
     expect(new Set(links).size).toBe(FEED_SIZE);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
@@ -81,7 +79,7 @@ test('a search lists its matches without a front page', async ({ page }) => {
   const title = await page.locator('.newsdesk-lead strong').textContent();
   await page.locator('.newsdesk-search input').fill(title);
   await expect(page.locator('.newsdesk-front')).toHaveCount(0);
-  await expect(page.locator('.newsdesk-row').first()).toContainText(title);
+  await expect(page.locator('.stream-story').first()).toContainText(title);
 });
 
 for (const width of [390, 820, 1180, 1440, 1920, 2560]) {
@@ -116,9 +114,9 @@ for (const width of [1800, 1920, 2560]) {
       ...(day === 2 ? { image_url: null } : day === 4 ? { image_url: 'https://images.example.test/odd.svg' } : {}),
       published_at: `2026-12-${15 - day}T${18 - i}:00:00` })));
     await openSite(page, '/news', { items });
-    const rows = page.locator('.newsdesk-row');
-    await expect.poll(async () => { await page.mouse.wheel(0, 4000); return rows.count(); }).toBe(items.length - 5);
-    const days = await page.locator('.newsdesk-day > div').evaluateAll(all => all.map(day => {
+    const rows = page.locator('.stream-story');
+    await expect(rows).toHaveCount(items.length - 5);
+    const days = await page.locator('.stream-row').evaluateAll(all => all.map(day => {
       const right = node => Math.round(node.getBoundingClientRect().right), shown = [...day.children];
       return { count: shown.length, height: shown.at(-1).getBoundingClientRect().height, gap: right(day) - right(shown.at(-1)),
         pictures: new Set([...day.querySelectorAll('.newsdesk-row-picture')].map(right).filter(x => x > right(day) - 100)).size,
@@ -128,20 +126,20 @@ for (const width of [1800, 1920, 2560]) {
     expect(days.some(day => day.count % 2)).toBe(true);
     for (const day of days) expect(day).toMatchObject({ gap: 0, overlap: false });
     for (const day of days) expect(day.pictures).toBeLessThan(2);
-    // No taller than a paired row: a 122px picture, its padding and the rule.
-    for (const day of days) expect(day.height).toBeLessThan(165);
+    // No taller than a paired row: a headline of three lines, its summary and the padding.
+    for (const day of days) expect(day.height).toBeLessThan(200);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 }
 
 test('a feed without pictures still reads as a front page with no empty frames', async ({ page }) => {
   await openSite(page, '/news', { items: feed().map(item => ({ ...item, image_url: null })) });
-  await expect(page.locator('.newsdesk-row').first()).toBeVisible();
-  await expect(page.locator('.newsdesk-lead img, .newsdesk-card img, .newsdesk-row-picture, .newsdesk-card-picture')).toHaveCount(0);
+  await expect(page.locator('.stream-story').first()).toBeVisible();
+  await expect(page.locator('.newsdesk-lead img, .newsdesk-card img, .story-art, .newsdesk-card-picture')).toHaveCount(0);
 });
 
 for (const [from, rows, to] of [
-  ['/news', '.newsdesk-row', 'Рынок'], ['/news', '.newsdesk-row', 'Обратная связь'],
+  ['/news', '.stream-story', 'Рынок'], ['/news', '.stream-story', 'Обратная связь'],
   ['/market', '.market-layout tbody tr', 'Новости'], ['/market', '.market-layout tbody tr', 'Обратная связь'],
 ]) {
   test(`Back from ${to} returns to the same place in ${from}`, async ({ page }) => {
