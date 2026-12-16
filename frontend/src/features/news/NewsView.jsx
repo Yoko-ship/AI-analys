@@ -12,6 +12,7 @@ import { NewsStream } from "./NewsStream.jsx";
 import { RowSkeleton } from "../../shared/PageSkeleton.jsx";
 import { NEWS_TABS } from "./newsRouting.js";
 import { NewsCalendarView } from "./NewsCalendarView.jsx";
+import { useEventCard } from "./useEventCard.js";
 import { useNewsFeed } from "./useNewsFeed.js";
 import { RegionMap } from "./RegionMap.jsx";
 import { RegionBar } from "./RegionBar.jsx";
@@ -53,7 +54,7 @@ export function NewsView({
     error,
     items: sourceItems, top, whole, restFailed
   } = state;
-  const [calendarEvent, setCalendarEvent] = React.useState(null);
+  const eventCard = useEventCard();
   const [sourcesOpen, setSourcesOpen] = React.useState(false);
   const activePublishers = publishers.filter(name => selection === null || selection.includes(name));
   const [newsSearch, setNewsSearch] = React.useState("");
@@ -160,7 +161,7 @@ export function NewsView({
           language={language} tx={tx.regions} securitiesMap={securitiesMap} onRegion={chooseRegion} onOpenCompany={onOpenCompany} />}
       </>}
 
-      {tab === "corporate" ? <CorporateEvents apiFetch={apiFetch} signedIn={signedIn} securitiesMap={securitiesMap} language={language} favoriteTickers={favoriteTickers} instrument={instrument} onInstrument={selectInstrument} filters={corporateFilters} onFilters={changeCorporateFilters} onOpenDay={openCalendarDay} onOpenCompany={onOpenCompany} /> : tab === "calendar" ? <NewsCalendarView key={calendarDate || "today"} date={calendarDate} event={calendarEvent} onEvent={setCalendarEvent} language={language} securitiesMap={securitiesMap} onOpenCompany={onOpenCompany} onOpenAnnouncement={onOpenAnnouncement} onOpenNews={onOpenNews} /> : loading ? <div className="newsdesk-loading" role="status" aria-label={tx.loadingText}>
+      {tab === "corporate" ? <CorporateEvents apiFetch={apiFetch} signedIn={signedIn} securitiesMap={securitiesMap} language={language} favoriteTickers={favoriteTickers} instrument={instrument} onInstrument={selectInstrument} filters={corporateFilters} onFilters={changeCorporateFilters} onOpenDay={openCalendarDay} onOpenCompany={onOpenCompany} /> : tab === "calendar" ? <NewsCalendarView key={calendarDate || "today"} date={calendarDate} card={eventCard} language={language} securitiesMap={securitiesMap} onOpenCompany={onOpenCompany} onOpenAnnouncement={onOpenAnnouncement} onOpenNews={onOpenNews} /> : loading ? <div className="newsdesk-loading" role="status" aria-label={tx.loadingText}>
           <div className="newsdesk-front" aria-hidden="true">
             <span className="newsdesk-loading-lead" />
             {[0, 1, 2, 3].map(i => <span key={i} className="newsdesk-loading-card" />)}

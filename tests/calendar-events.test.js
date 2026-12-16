@@ -62,12 +62,15 @@ test("the CSV has a BOM and one line per event", () => {
   assert.ok(csv.startsWith("﻿"));
   assert.equal(csv.split("\r\n").length, events.length + 1);
   assert.match(csv, /"BNGP, BNGPP"/);
+  assert.ok(!csv.split("\r\n")[0].includes('""'), "every column has a heading");
+  const bond = { type: "dividend", kind: "payment_start", date: "2026-12-01", classes: ["bond"], details: { classes: [{ class: "bond", amount: 5 }] } };
+  assert.match(eventsToCsv([bond], "ru", tx, "ru-RU", {}), /"Купон"/);
 });
 
 test("a bond line of the dividend feed is named as bond income", () => {
   const ev = { type: "dividend", kind: "payment_end", classes: ["bond"],
     details: { classes: [{ class: "bond", amount: 23013.69 }] } };
-  assert.equal(eventTitle(ev, "ru", tx, "ru-RU"), "Окончание выплаты дохода · 23\u00a0013,69 сум");
+  assert.equal(eventTitle(ev, "ru", tx, "ru-RU"), "Окончание выплаты купона · 23\u00a0013,69 сум");
 });
 
 test("a payment line names what is paid and how much, and a decision is not called a payment", () => {

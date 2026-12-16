@@ -175,13 +175,13 @@ export function eventTitle(ev, lang, tx, locale, forms = {}) {
 /** The filtered events as a spreadsheet: semicolons and a BOM, as Excel in RU reads it. */
 export function eventsToCsv(items, lang, tx, locale, forms) {
   const esc = (v) => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
-  const head = [tx.d.date, tx.d.type, tx.d.company, tx.d.ticker, "", tx.d.amount, tx.d.window, "Link"];
+  const head = [tx.d.date, tx.d.type, tx.d.company, tx.d.ticker, tx.d.what, tx.d.amount, tx.d.window, tx.d.link];
   const lines = [head.map(esc).join(";")];
   for (const ev of items) {
     const cls = (ev.details?.classes || []).filter((c) => (ev.classes || []).includes(c.class));
     lines.push([
       ev.date,
-      tx.typeOne[ev.type],
+      isBondIncome(ev) ? tx.row.bond : tx.typeOne[ev.type],
       ev.organization,
       [ev.ticker, ...(ev.tickers || [])].filter((t, i, all) => t && all.indexOf(t) === i).join(", "),
       eventTitle(ev, lang, tx, locale, forms),

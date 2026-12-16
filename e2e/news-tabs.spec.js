@@ -424,7 +424,7 @@ test('the month shows what each day holds, and the arrows walk its days', async 
   await expect(cal.locator('.newscal-month')).toContainText(/ноябрь 2026/i);
   const cell = iso => cal.locator(`.newscal-cell[data-date="${iso}"]`), panel = cal.locator('.newscal-agenda');
   await expect(cell('2026-11-18').locator('.newscal-mark:not(.is-more)')).toHaveCount(4);
-  await expect(cell('2026-11-18').locator('.is-more')).toHaveText('+4');
+  await expect(cell('2026-11-18').locator('.is-more:not(.is-narrow)')).toHaveText('+4');
   await expect(cell('2026-11-18')).toHaveAccessibleName(/18 ноября.*1 выплата, 7 собраний/);
   await expect(cell('2026-11-18')).toHaveAttribute('aria-pressed','true');
   await expect(panel.locator('h4')).toHaveText([/Выплаты/,/Собрания/]);
@@ -505,4 +505,81 @@ test('the calendar speaks Uzbek, and a company keeps its mark when its logo is g
   await expect(today.locator('.newscal-event').nth(1).locator('.newscal-mark')).toHaveText('HM');
   await today.getByRole('button',{name:'Yana 3 ta voqea',exact:true}).click();
   await expect(today.locator('.newscal-event')).toHaveCount(8);
+});
+
+for (const width of [800,900,1024,1240,1280,1440]) test(`badges and the rest add up to the day's total at ${width}px`, async ({page}) => {
+  await page.setViewportSize({width,height:900});
+  const {cal} = await openCalendar(page);
+  await view(page,'Месяц').click();
+  await expect(cal.locator('.newscal-cell .newscal-faces').first()).toBeVisible();
+  // A weekend's narrowest cells say it in words alone.
+  const wrong = await cal.locator('.newscal-cell:has(.newscal-faces)').evaluateAll(cells => cells.filter(cell => cell.querySelector('.newscal-faces').offsetParent).map(cell => {
+    const shown = [...cell.querySelectorAll('.newscal-mark')].filter(mark => mark.offsetParent);
+    const rest = shown.filter(mark => mark.matches('.is-more')), total = Number(cell.querySelector('em').textContent);
+    return {day:cell.dataset.date, total, counted:shown.length - rest.length + rest.reduce((sum,mark) => sum + Number(mark.textContent), 0)};
+  }).filter(day => day.total !== day.counted));
+  expect(wrong).toEqual([]);
+});
+
+test('Back closes the event card, and Back from a company page returns to it', async ({page}) => {
+  const {cal,tile} = await openCalendar(page);
+  const event = tile('2026-11-18').locator('.newscal-event').nth(1), dialog = page.getByRole('dialog');
+  await event.click();
+  await expect(dialog).toContainText('Hamkorbank');
+  await page.goBack();
+  await expect(dialog).toHaveCount(0);
+  await expect(cal).toBeVisible();
+  await event.click();
+  await dialog.getByRole('button',{name:'HMKB',exact:true}).click();
+  await expect(page).toHaveURL(/company\/HMKB/);
+  await page.goBack();
+  await expect(dialog).toContainText('Hamkorbank');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(cal).toBeVisible();
+});
+
+test('a failed calendar can be asked for again', async ({page}) => {
+  let broken = true;
+  await openCalendar(page, '/news');
+  await page.route('**/api/news/calendar/events?**', route => broken ? route.abort() : route.fallback());
+  await page.goto('/news?tab=calendar');
+  const retry = page.locator('.newscal').getByRole('button',{name:'Повторить',exact:true});
+  await expect(retry).toBeVisible();
+  broken = false;
+  await retry.click();
+  await expect(page.locator('.newscal-tile').first()).toBeVisible();
+});
+
+test('an empty day pressed on a phone says it is empty', async ({page}) => {
+  await page.setViewportSize({width:390,height:900});
+  const {cal,tile} = await openCalendar(page);
+  await cal.locator('.newscal-pulse button[data-day="2026-11-25"]').click();
+  await expect(tile('2026-11-25')).toBeInViewport();
+  await expect(tile('2026-11-25')).toContainText('Событий нет');
+});
+
+test("all events of a company are read from the filters down, what is over included", async ({page}) => {
+  await page.setViewportSize({width:390,height:900});
+  const {cal,tile,count} = await openCalendar(page);
+  await tile('2026-11-19').locator('.newscal-event').first().click();
+  await page.getByRole('dialog').getByRole('button',{name:'Все события компании'}).click();
+  await expect(count).toContainText('3 из 15');
+  await expect(count).toBeInViewport();
+  await expect(tile('2026-11-05')).toBeVisible();
+});
+
+test('a week without matches leads to the nearest one, and the arrows cross into another month', async ({page}) => {
+  await page.setViewportSize({width:1440,height:900});
+  const {cal} = await openCalendar(page);
+  await view(page,'Неделя').click();
+  await view(page,'Вперёд').click();
+  await cal.getByRole('searchbox').fill('Hamkorbank');
+  await cal.getByRole('button',{name:/^Ближайшее — /}).click();
+  await expect(cal.locator('.newscal-wday .newscal-event').first()).toContainText('Hamkorbank');
+  await view(page,'Месяц').click();
+  await cal.locator('.newscal-cell[data-date="2026-12-06"]').click();
+  await cal.locator('.newscal-cell[data-date="2026-12-06"]').press('ArrowRight');
+  await expect(cal.locator('.newscal-month')).toContainText(/декабрь/i);
+  await expect(cal.locator('.newscal-cell[data-date="2026-12-07"]')).toBeFocused();
 });

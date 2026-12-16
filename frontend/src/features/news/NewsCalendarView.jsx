@@ -18,16 +18,21 @@ import { saveFile } from "./saveFile.js";
 
 const VIEWS = { tiles: CalendarTiles, month: CalendarMonth, week: CalendarWeek, list: CalendarList };
 
-/** `event` is the one whose card is open: the page's header opens cards too. */
-export function NewsCalendarView({ language, date, event, onEvent, securitiesMap, onOpenCompany, onOpenAnnouncement, onOpenNews }) {
+/** `card` is the open event and the ways to open and close it: the page's header opens cards too. */
+export function NewsCalendarView({ language, date, card, securitiesMap, onOpenCompany, onOpenAnnouncement, onOpenNews }) {
   const cal = useNewsCalendar({ language, date }), [period, setPeriod] = React.useState(false);
   const { lang, tx, locale, view, place, own, win, today, events, visible, filtered } = cal;
   const forms = (NEWS_TX[lang] || NEWS_TX.ru).forms || {};
-  const ctx = { tx, locale, lang, forms, today, open: onEvent, logos: securitiesMap || {} };
+  const ctx = { tx, locale, lang, forms, today, open: card.open, logos: securitiesMap || {} };
   const byWeek = view === "tiles" || view === "week", thisWeek = placeOf(today).week;
   const title = own ? periodTitle(own.from, own.to, ctx) : byWeek ? weekTitle(place.week, ctx) : monthTitle(place.month, ctx);
   const View = VIEWS[view];
-  return <div className="newscal">
+  const page = React.useRef(null);
+  const showCompany = name => {
+    cal.showCompany(name);
+    requestAnimationFrame(() => page.current?.scrollIntoView({ block: "start" }));
+  };
+  return <div className="newscal" ref={page}>
       <FilterBar label={tx.filters}>
         <div className="filterbar-row">
           <div className="newscal-nav">
@@ -57,14 +62,14 @@ export function NewsCalendarView({ language, date, event, onEvent, securitiesMap
       </FilterBar>
       {events.partial && <p className="newscal-warn">{tx.partial}</p>}
       {events.loading ? <div className="newscal-waiting" role="status"><p>{tx.loading}</p>{Array.from({ length: 12 }, (_, i) => <span key={i} aria-hidden="true" />)}</div>
-        : events.error ? <p className="newscal-message" role="alert">{tx.error}</p>
+        : events.error ? <p className="newscal-message" role="alert">{tx.error}<button type="button" className="ghost-btn" onClick={cal.reload}>{tx.retry}</button></p>
           : <>
             {(view === "tiles" || view === "list" && !own) && <CalendarPulse cal={cal} ctx={ctx} />}
             {!visible.length && view !== "month" ? <p className="newscal-message">{filtered ? tx.emptyFiltered : tx.empty}{filtered && <button type="button" className="ghost-btn" onClick={cal.resetFilters}>{tx.reset}</button>}</p>
               : <View cal={cal} ctx={ctx} />}
           </>}
       <p className="newscal-note">{tx.note} {tx.source}</p>
-      {event && <CalendarCard event={event} events={events.items} ctx={ctx} onClose={() => onEvent(null)} onCompany={cal.setCompany}
+      {card.event && <CalendarCard event={card.event} events={events.items} ctx={ctx} onClose={card.close} onCompany={showCompany}
         onOpenCompany={onOpenCompany} onOpenAnnouncement={onOpenAnnouncement} onOpenNews={onOpenNews} />}
     </div>;
 }

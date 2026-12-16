@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { periodTitle } from "../frontend/src/features/news/calendarTitle.js";
 import { companyMark, daySummary, lastKnownDay, orderEvents, placeOf, stepWeek, typeShares, weeksOf } from "../frontend/src/features/news/calendarWeeks.js";
 import { calendarFile } from "../frontend/src/features/news/calendarFile.js";
 
@@ -72,4 +73,12 @@ test("long lines are folded without cutting a letter in two", () => {
   for (const line of text.split("\r\n")) assert.ok(Buffer.byteLength(line) <= 75, line);
   assert.ok(text.replace(/\r\n /g, "").includes("Собрание акционеров ".repeat(12).trim()));
   assert.ok(!text.includes("�"));
+});
+
+test("a period names its years when they would be missed", () => {
+  const ctx = { locale: "ru-RU", lang: "ru", today: "2026-12-16" };
+  const year = text => (text.match(/20\d\d/g) || []).join();
+  assert.equal(year(periodTitle("2026-12-28", "2027-01-03", ctx)), "");
+  assert.equal(year(periodTitle("2026-12-20", "2028-12-20", ctx)), "2026,2028");
+  assert.equal(year(periodTitle("2025-03-01", "2025-03-20", ctx)), "2025");
 });

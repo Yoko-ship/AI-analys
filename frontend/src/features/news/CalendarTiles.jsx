@@ -41,8 +41,7 @@ export function CalendarTiles({ cal, ctx }) {
   React.useEffect(() => {
     if (!aim) return;
     const day = aim.day && [...board.current.querySelectorAll("[data-date]")].find(el => el.dataset.date <= aim.day && aim.day <= el.dataset.until);
-    // A phone leaves empty days out: such a day is answered with its week.
-    const goal = day?.offsetParent ? day : day ? day.closest("[data-week]") : board.current.querySelector(`[data-week="${aim.week}"]`);
+    const goal = day || board.current.querySelector(`[data-week="${aim.week}"]`);
     if (!goal) return;
     goingTo.current = goal;
     goal.scrollIntoView({ block: goal === day && window.innerWidth > 760 && goal.offsetHeight < window.innerHeight / 2 ? "center" : "start", behavior: calm() ? "auto" : "smooth" });
@@ -93,7 +92,7 @@ export function CalendarTiles({ cal, ctx }) {
             <header className="newscal-week-head">
               <h3>{weekTitle(days[0], ctx)}</h3>
               {days[0] === thisWeek ? <em>{tx.thisWeek}</em> : thisWeek && days[0] === addDays(thisWeek, 7) && <em className="is-next">{tx.nextWeek}</em>}
-              <p>{events.length ? [tx.dayEvents(events.length), ...parts].join(" · ") : tx.noEvents}</p>
+              <p>{events.length ? [tx.dayEvents(events.length), ...parts].join(" · ") : daySummary(days[0], 0, cal.lastKnown) === "unknown" ? tx.unknown : tx.noEvents}</p>
               {!folded && before.length > 0 && days === weeks[0] && <button type="button" className="newscal-link" onClick={() => cal.setPast(false)}>{tx.hidePast}</button>}
             </header>
             <div className="newscal-week-days">

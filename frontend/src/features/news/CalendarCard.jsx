@@ -4,7 +4,7 @@ import { safeHref } from "../../lib/safeHref.js";
 import { interceptNav, newsArticlePath } from "./editorial.jsx";
 import { calendarAnnouncementPath } from "./calendarCopy.js";
 import { calendarFile } from "./calendarFile.js";
-import { daysBetween, dividendKind, eventTitle, formatAmount, formatDay, isBondIncome, paymentText } from "./calendarEvents.js";
+import { daysBetween, dividendKind, eventTitle, formatAmount, formatDay, paymentText } from "./calendarEvents.js";
 import { EventMark, longDay } from "./CalendarEvent.jsx";
 import { fromToday } from "./CorporateCard.jsx";
 import { saveFile } from "./saveFile.js";
@@ -78,34 +78,32 @@ export function CalendarCard({ event, events, ctx, onClose, onCompany, onOpenCom
   React.useEffect(() => { panel.current.scrollTop = 0; }, [event]);
   const d = event.details || {}, title = eventTitle(event, lang, tx, locale, forms), name = event.organization || event.ticker;
   const kind = event.type === "dividend" ? dividendKind(event, tx) : tx.typeOne[event.type];
-  const about = event.type === "dividend" ? (isBondIncome(event) ? tx.about.bond : tx.about.dividend)[event.kind] : tx.about[event.type];
   const tickers = [...new Set([event.ticker, ...(event.tickers || [])].filter(Boolean))];
   const others = events.filter(other => other.id !== event.id && other.organization && other.organization === event.organization).sort((a, b) => a.date.localeCompare(b.date));
   const announcement = ["meeting", "notice"].includes(event.type) ? calendarAnnouncementPath(event, lang) : "";
   const news = event.type === "fact" && event.news_id ? newsArticlePath({ id: event.news_id }, lang) : "";
-  const go = act => { onClose(); act(); };
   const save = () => saveFile(`uzstock-${event.date}.ics`, "text/calendar;charset=utf-8",
     calendarFile(event, { title: `${event.type === "dividend" ? paymentText(event, tx, locale) : title} — ${name}`, place: `${window.location.origin}/news?tab=calendar&date=${event.date}` }));
-  return <dialog ref={dialog} className="newscal-modal" aria-labelledby="newscal-detail-title" onCancel={e => { e.preventDefault(); onClose(); }} onClick={onClose}>
+  return <dialog ref={dialog} className="newscal-modal" aria-labelledby="newscal-detail-title" onCancel={e => { e.preventDefault(); onClose(); }} onClick={() => onClose()}>
       <div ref={panel} className={`newscal-detail ev-${event.type}`} onClick={e => e.stopPropagation()}>
-        <button type="button" className="newscal-close" aria-label={tx.close} onClick={onClose}>×</button>
+        <button type="button" className="newscal-close" aria-label={tx.close} onClick={() => onClose()}>×</button>
         <p className="newscal-detail-kind"><i aria-hidden="true" />{kind}</p>
         <header>
           <EventMark event={event} logos={logos} className="is-big" />
           <div><h2 id="newscal-detail-title" className="newscal-detail-org">{name}</h2>
-            {tickers.map(ticker => onOpenCompany ? <button key={ticker} type="button" className="newscal-ticker" onClick={() => go(() => onOpenCompany(ticker))}>{ticker}</button> : <span key={ticker} className="newscal-ticker">{ticker}</span>)}</div>
+            {tickers.map(ticker => onOpenCompany ? <button key={ticker} type="button" className="newscal-ticker" onClick={() => onOpenCompany(ticker)}>{ticker}</button> : <span key={ticker} className="newscal-ticker">{ticker}</span>)}</div>
         </header>
         {event.type !== "dividend" && title !== kind && <p className="newscal-detail-title">{title}</p>}
         <dl>{factsOf(event, ctx).map(([label, value]) => <React.Fragment key={label}><dt>{label}</dt><dd>{value}</dd></React.Fragment>)}</dl>
         <Payments event={event} ctx={ctx} />
-        {about && <p className="newscal-detail-about">{about}</p>}
+        {event.type === "meeting" && <p className="newscal-detail-about">{tx.about}</p>}
         <SourceDateEvidence document={d} language={lang} />
         <div className="newscal-detail-actions">
           {daysBetween(today, event.date) >= 0 && <button type="button" className="is-main" onClick={save}>{tx.addToCalendar}</button>}
-          {event.organization && others.length > 0 && <button type="button" onClick={() => go(() => onCompany(event.organization))}>{tx.allCompany}</button>}
-          {event.ticker && onOpenCompany && <button type="button" onClick={() => go(() => onOpenCompany(event.ticker))}>{tx.d.openCompany}</button>}
-          {announcement && <a href={announcement} {...(onOpenAnnouncement ? { onClick: interceptNav(() => go(() => onOpenAnnouncement(event))) } : {})}>{tx.d.openAnnouncement}</a>}
-          {news && <a href={news} {...(onOpenNews ? { onClick: interceptNav(() => go(() => onOpenNews({ id: event.news_id }))) } : {})}>{tx.d.openNews}</a>}
+          {event.organization && others.length > 0 && <button type="button" onClick={() => onClose(() => onCompany(event.organization))}>{tx.allCompany}</button>}
+          {event.ticker && onOpenCompany && <button type="button" onClick={() => onOpenCompany(event.ticker)}>{tx.d.openCompany}</button>}
+          {announcement && <a href={announcement} {...(onOpenAnnouncement ? { onClick: interceptNav(() => onOpenAnnouncement(event)) } : {})}>{tx.d.openAnnouncement}</a>}
+          {news && <a href={news} {...(onOpenNews ? { onClick: interceptNav(() => onOpenNews({ id: event.news_id })) } : {})}>{tx.d.openNews}</a>}
           {d.pdf_url && <a href={safeHref(d.pdf_url)} target="_blank" rel="noreferrer">{tx.d.pdf}</a>}
           {d.excel_url && <a href={safeHref(d.excel_url)} target="_blank" rel="noreferrer">{tx.d.excel}</a>}
           {d.link && <a href={safeHref(d.link)} target="_blank" rel="noreferrer">{tx.d.openSource} ↗</a>}

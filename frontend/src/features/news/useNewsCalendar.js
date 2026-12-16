@@ -59,7 +59,7 @@ function useTick() {
       document.removeEventListener("visibilitychange", refresh);
     };
   }, []);
-  return tick;
+  return [tick, () => setTick(n => n + 1)];
 }
 
 export function useNewsCalendar({ language, date }) {
@@ -75,12 +75,14 @@ export function useNewsCalendar({ language, date }) {
   const [past, setPast] = React.useState(() => Boolean(date) && date < placeOf(today).week);
   // Where the page goes once its days are drawn; `n` tells two presses on one day apart.
   const [aim, setAim] = React.useState(() => date ? { day: date, n: 1 } : null);
+  // The days are being walked with the arrows: the next one takes the focus when it is drawn.
+  const walking = React.useRef(false);
   const aimAt = to => setAim(was => ({ ...to, n: (was?.n || 0) + 1 }));
 
   const grid = monthGrid(place.month);
   const listed = view === "list" && own;
   const win = listed ? { start: own.from, end: own.to } : { start: grid.start, end: grid.end };
-  const tick = useTick();
+  const [tick, reload] = useTick();
   const events = useCalendarEvents(win.start, win.end, tick);
   const ahead = useCalendarEvents(today, addDays(today, UPCOMING_DAYS), tick);
 
@@ -98,7 +100,7 @@ export function useNewsCalendar({ language, date }) {
     setDay(to);
     // A day on the edge of two months is shown in the month already open.
     setPlace(was => ({ month: to >= grid.start && to <= grid.end ? was.month : placeOf(to).month, week: placeOf(to).week }));
-    if (to < today) setPast(true);
+    if (to < today && view !== "month") setPast(true);
     aimAt({ day: to });
   };
   const goToday = () => {
@@ -145,8 +147,10 @@ export function useNewsCalendar({ language, date }) {
   return {
     lang, tx, locale, today, view, setView, place, grid, own: listed, setRange, win, move, goToday, goTo, seeWeek,
     off, counts, toggleType, company, setCompany, filtered: off.size > 0 || company.trim() !== "",
+    // Everything the company has in this month, what is over included.
+    showCompany: name => { setCompany(name); setPast(true); setAim(null); }, reload,
     resetFilters: () => { setOff(new Set()); setCompany(""); },
-    day, setDay, past, setPast, aim, events, ahead, visible, byDay,
+    day, setDay, walking, past, setPast, aim, events, ahead, visible, byDay,
     lastKnown: lastKnownDay([...events.items, ...ahead.items], today),
   };
 }

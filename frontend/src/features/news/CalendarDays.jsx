@@ -36,12 +36,15 @@ export function CalendarList({ cal, ctx }) {
 
 /** Seven days side by side. */
 export function CalendarWeek({ cal, ctx }) {
-  const { tx, locale, today } = ctx;
-  return <div className="newscal-columns">{weekRange(cal.place.week).days.map((day, i) => {
+  const { tx, locale, today } = ctx, week = weekRange(cal.place.week).days, busy = [...cal.byDay.keys()].sort();
+  // With filters on, a week may hold nothing while the month does.
+  const nearest = !week.some(day => cal.byDay.has(day)) && (busy.find(day => day > week[0]) || busy.at(-1));
+  return <>{nearest && <p className="newscal-elsewhere">{cal.filtered ? tx.emptyFiltered : tx.empty} <button type="button" className="ghost-btn" onClick={() => cal.goTo(nearest)}>{tx.nearest(longDay(nearest, ctx))}</button></p>}
+    <div className="newscal-columns">{week.map((day, i) => {
       const events = cal.byDay.get(day) || [];
       return <section key={day} className={`newscal-wday${day === today ? " is-today" : ""}${day < today ? " is-past" : ""}`}>
           <header><b>{tx.weekdays[i]}</b> <span>{formatDay(day, locale, { day: "numeric", month: "short" })}</span></header>
           {events.length ? <Events events={events} ctx={ctx} few={8} /> : <p>—</p>}
         </section>;
-    })}</div>;
+    })}</div></>;
 }

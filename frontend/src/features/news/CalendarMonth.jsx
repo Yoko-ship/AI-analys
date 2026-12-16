@@ -1,10 +1,11 @@
 import React from "react";
-import { countText, formatDay } from "./calendarEvents.js";
+import { addDays, countText, formatDay } from "./calendarEvents.js";
 import { daySummary, typeShares } from "./calendarWeeks.js";
 import { EventMark, EventRow, longDay } from "./CalendarEvent.jsx";
 import { fromToday } from "./CorporateCard.jsx";
 
-const FACES = 4;
+// How many logos fit a day's cell, and how many a narrow one; the rest are counted.
+const FACES = 4, FEW_FACES = 2;
 const STEPS = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 7, ArrowUp: -7 };
 
 /** The month at once; the chosen day is read beside it. */
@@ -20,13 +21,16 @@ export function CalendarMonth({ cal, ctx }) {
     if (window.matchMedia("(max-width: 1180px)").matches) requestAnimationFrame(() => panel.current?.scrollIntoView({ block: "nearest" }));
   };
   const walk = event => {
-    const next = days[days.indexOf(chosen) + STEPS[event.key]];
     if (!STEPS[event.key]) return;
     event.preventDefault();
-    if (!next) return;
-    cal.setDay(next);
-    cells.current.querySelector(`[data-date="${next}"]`).focus();
+    cal.walking.current = true;
+    cal.goTo(addDays(chosen, STEPS[event.key]));
   };
+  // Past the edge of the grid another month loads, and the keyboard goes there with it.
+  React.useEffect(() => {
+    if (cal.walking.current) cells.current.querySelector(`[data-date="${chosen}"]`)?.focus();
+    cal.walking.current = false;
+  }, [chosen, cal.walking]);
   const step = (day, name, sign) => <button type="button" className="newscal-arrow" disabled={!day} aria-label={name} title={name} onClick={() => cal.setDay(day)}>{sign}</button>;
   return <div className="newscal-month-layout">
       <div className="newscal-grid" ref={cells} role="group" aria-label={cal.title}>
@@ -39,7 +43,7 @@ export function CalendarMonth({ cal, ctx }) {
             tabIndex={day === chosen ? 0 : -1} onClick={() => choose(day)} onKeyDown={walk}>
               <span className="newscal-cell-day"><b>{Number(day.slice(8))}</b>{day === today && <i>{tx.inDays(0)}</i>}{list.length > 0 && <em>{list.length}</em>}</span>
               {list.length > 0 && <>
-                <span className="newscal-faces">{list.slice(0, FACES).map(event => <EventMark key={event.id} event={event} logos={logos} />)}{list.length > FACES && <span className="newscal-mark is-more">+{list.length - FACES}</span>}</span>
+                <span className="newscal-faces">{list.slice(0, FACES).map(event => <EventMark key={event.id} event={event} logos={logos} />)}{list.length > FACES && <span className="newscal-mark is-more">+{list.length - FACES}</span>}{list.length > FEW_FACES && <span className="newscal-mark is-more is-narrow">+{list.length - FEW_FACES}</span>}</span>
                 <span className="newscal-kinds">{kinds.map(([type, count]) => <span key={type} className={`ev-${type}`}><i /><span className="is-long">{countText(type, list, tx)}</span><span className="is-short">{count} {tx.short[type]}</span></span>)}</span>
                 <span className="newscal-dots">{kinds.map(([type]) => <i key={type} className={`ev-${type}`} />)}</span>
               </>}
