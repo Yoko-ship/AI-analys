@@ -1,14 +1,19 @@
 import { test, expect } from '@playwright/test';
+import { setupGuestLanding } from './landing-summary.js';
 
-for (const [language, notice] of [
-  ['ru', 'Войдите, чтобы просматривать данные рынка'],
-  ['uz', 'Bozor ma’lumotlarini ko‘rish uchun tizimga kiring'],
+for (const [language, notice, signIn] of [
+  ['ru', 'Показаны шесть акций с наибольшим оборотом.', 'Войти и увидеть весь рынок'],
+  ['uz', 'Aylanmasi eng katta oltita aksiya ko‘rsatilgan.', 'Kirib, butun bozorni ko‘rish'],
 ]) {
-  test(`guest notice is readable in ${language}`, async ({page}) => {
-    await page.addInitScript(lang => localStorage.setItem('uz_stock_analyzer_language', lang), language);
-    await page.route('**/api/**', route => route.fulfill({json: {ok: true}}));
+  test(`a guest sees the public summary and where the rest is in ${language}`, async ({ page }) => {
+    const asked = await setupGuestLanding(page, { language });
     await page.goto(language === 'uz' ? '/uz' : '/');
-    await expect(page.locator('#landing-market')).toContainText(notice);
+    const market = page.locator('#landing-market');
+    await expect(market.locator('.landing-row-company')).toHaveCount(6);
+    await expect(market).toContainText(notice);
+    expect(asked.filter(path => /market|companies|securities|news|ifrs|financ/.test(path))).toEqual([]);
+    await market.getByRole('link', { name: signIn }).click();
+    await expect(page.locator('input[type="password"]').first()).toBeVisible();
   });
 }
 
@@ -112,7 +117,7 @@ test('visitors must sign in for menu pages and direct links', async ({ page }, i
   }
   await page.goto('/');
   await expect(page.locator('.lv-h1')).toBeVisible();
-  await expect(page.locator('#landing-market')).toContainText('Sign in to view market data');
+  await expect(page.locator('#landing-market')).toContainText('Trading data is unavailable right now.');
   await page.locator('#landing-market').screenshot({ path: info.outputPath('guest-market.png') });
   await page.locator('.topbar-nav').getByRole('button', { name: 'Market', exact: true }).click();
   await expect(page.locator('input[type="password"]').first()).toBeVisible();

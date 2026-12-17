@@ -100,13 +100,12 @@ test('the news feed grows as the reader asks for more and leaves distant picture
   await expect(stories(page)).toHaveCount(1);
 });
 
-test('the home page asks for its news only when the reader gets near them', async ({page}) => {
+test('the home page opens with one small summary and leaves the news feed alone', async ({page}) => {
   const site = await openSite(page, '/');
-  await expect(page.locator('.landing-table-wrap tbody tr').first()).toBeAttached();
-  expect(site.count('/api/news/feed')).toBe(0);
-  await page.locator('.landing-market').scrollIntoViewIfNeeded();
-  await page.locator('.landing-news').scrollIntoViewIfNeeded();
+  await expect(page.locator('.landing-market [role="cell"]').first()).toBeAttached();
   await expect(page.locator('.landing-news-row')).toHaveCount(3);
+  expect(site.count('/api/landing')).toBe(1);
+  expect(site.count('/api/news/feed')).toBe(0);
 });
 
 test('another account never sees what the previous one loaded', async ({page}) => {

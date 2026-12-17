@@ -101,7 +101,6 @@ function App() {
               onOpenCompany={openCompanyPage}
               market={market}
               onOpenNews={openNewsArticle}
-              onCalendar={() => navigation.openNewsTab('calendar')}
             />
           )}
 

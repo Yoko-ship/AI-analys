@@ -215,45 +215,36 @@ async function openHomepage(page, options = {}) {
   });
   await page.route('**/api/news/ticker/*?*', route => route.fulfill({ json: { ok: true, items: [] } }));
   await page.goto('/');
-  await expect(page.locator('.landing-market tbody tr')).toHaveCount(5);
+  await expect(page.locator('.landing-market .landing-row-company')).toHaveCount(5);
   return { requests, errors };
 }
 
-for (const theme of ['dark', 'light']) test(`homepage logos share the market chart preview (${theme})`, async ({ page }, testInfo) => {
+// The card at the end of the page: the session's second share.
+const homepageLogo = page => page.locator('.landing-start').getByRole('button', { name: 'Обзор компании GRBK', exact: true });
+
+for (const theme of ['dark', 'light']) test(`homepage company card shares the market chart preview (${theme})`, async ({ page }, testInfo) => {
   const { requests, errors } = await openHomepage(page, { theme });
   expect(requests).toEqual([]);
-  const tableLogo = page.locator('.landing-market').getByRole('button', { name: 'Обзор компании HMKB', exact: true });
-  const featuredLogo = page.locator('.landing-company-example').getByRole('button', { name: 'Обзор компании HMKB', exact: true });
-  await tableLogo.hover();
+  const logo = homepageLogo(page);
+  await logo.scrollIntoViewIfNeeded();
+  await logo.hover();
   const card = preview(page);
-  await expect(card.getByRole('img', { name: /График цены HMKB/ })).toBeVisible();
-  await expect(card.locator('[data-candle]')).toHaveCount(110);
-  await expect(card.locator('.company-preview-quote')).toContainText('118');
-  await expect(card).toContainText('Хамкорбанк');
-  await expect(tableLogo).toHaveAttribute('aria-expanded', 'true');
-  await expect(featuredLogo).toHaveAttribute('aria-expanded', 'false');
-  await expect(page).toHaveURL(/\/$/);
+  await expect(card.getByRole('img', { name: /График цены GRBK/ })).toBeVisible();
+  await expect(card.locator('.company-preview-quote')).toContainText(/4\s*315/);
+  await expect(card).toContainText('Гарант банк');
+  await expect(logo).toHaveAttribute('aria-expanded', 'true');
   expect(await card.evaluate(el => el.parentElement === document.body)).toBe(true);
-  await card.hover();
-  await page.screenshot({ path: testInfo.outputPath(`homepage-table-preview-${theme}.png`) });
-  await page.mouse.move(3, 3);
-  await expect(card).toBeHidden();
-  await featuredLogo.hover();
-  await expect(card.getByRole('img', { name: /График цены HMKB/ })).toBeVisible();
-  await expect(featuredLogo).toHaveAttribute('aria-expanded', 'true');
-  await expect(tableLogo).toHaveAttribute('aria-expanded', 'false');
-  await page.screenshot({ path: testInfo.outputPath(`homepage-featured-preview-${theme}.png`) });
-  expect(requests).toEqual(['/api/price-history/HMKB?months=6']);
+  await page.screenshot({ path: testInfo.outputPath(`homepage-preview-${theme}.png`) });
+  expect(requests).toEqual(['/api/price-history/GRBK?months=6']);
   await card.getByRole('link', { name: 'Открыть компанию', exact: true }).click();
-  await expect(page).toHaveURL(/\/company\/HMKB$/);
+  await expect(page).toHaveURL(/\/company\/GRBK$/);
   await expect(card).toBeHidden();
   expect(errors).toEqual([]);
 });
 
 test('homepage preview supports keyboard access and keeps company name navigation separate', async ({ page }) => {
   await openHomepage(page);
-  const table = page.locator('.landing-market');
-  const trigger = table.getByRole('button', { name: 'Обзор компании GRBK', exact: true });
+  const trigger = homepageLogo(page);
   await trigger.focus();
   await expect(preview(page)).toBeVisible();
   await page.keyboard.press('Escape');
@@ -262,33 +253,33 @@ test('homepage preview supports keyboard access and keeps company name navigatio
   await page.keyboard.press('Enter');
   await expect(preview(page).getByRole('link', { name: 'Открыть компанию', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
-  await table.locator('.landing-company').filter({ hasText: 'GRBK' }).click();
+  await page.locator('.landing-market').getByRole('link', { name: /GRBK/ }).click();
   await expect(page).toHaveURL(/\/company\/GRBK$/);
   await expect(preview(page)).toBeHidden();
 });
 
 test('homepage preview shows failed history and retries on reopening', async ({ page }) => {
   await openHomepage(page);
-  await page.route('**/api/price-history/MIQE?*', route => route.fulfill({ status: 503, json: { ok: false } }));
-  const trigger = page.locator('.landing-market').getByRole('button', { name: 'Обзор компании MIQE', exact: true });
+  await page.route('**/api/price-history/GRBK?*', route => route.fulfill({ status: 503, json: { ok: false } }));
+  const trigger = homepageLogo(page);
+  await trigger.scrollIntoViewIfNeeded();
   await trigger.hover();
   await expect(preview(page)).toContainText('Не удалось загрузить график');
   await expect(preview(page).locator('[data-candle]')).toHaveCount(0);
-  await expect(preview(page).locator('.company-preview-quote')).toContainText(/2\s*401/);
   await page.mouse.move(3, 3);
   await expect(preview(page)).toBeHidden();
-  await page.unroute('**/api/price-history/MIQE?*');
+  await page.unroute('**/api/price-history/GRBK?*');
   await trigger.hover();
-  await expect(preview(page).getByRole('img', { name: /График цены MIQE/ })).toBeVisible();
+  await expect(preview(page).getByRole('img', { name: /График цены GRBK/ })).toBeVisible();
 });
 
 test.describe('homepage touch previews', () => {
   test.use({ hasTouch: true });
-  for (const surface of ['.landing-market', '.landing-company-example']) test(`homepage logo opens a chart on tap at ${surface}`, async ({ page }, testInfo) => {
+  test('homepage logo opens a chart on tap', async ({ page }, testInfo) => {
     await openHomepage(page, { width: 320, theme: 'light' });
-    await page.locator(surface).getByRole('button', { name: 'Обзор компании HMKB', exact: true }).tap();
+    await homepageLogo(page).tap();
     const card = preview(page);
-    await expect(card.getByRole('img', { name: /График цены HMKB/ })).toBeVisible();
+    await expect(card.getByRole('img', { name: /График цены GRBK/ })).toBeVisible();
     const box = await card.boundingBox();
     expect(box.x).toBeGreaterThanOrEqual(8);
     expect(box.x + box.width).toBeLessThanOrEqual(312);
@@ -306,10 +297,7 @@ for (const role of [null, 'reader', 'analyst']) {
   for (const surface of ['market', 'homepage']) test(`${role || 'guest'} cannot open chart previews on ${surface}`, async ({ page }) => {
     const { requests } = await (surface === 'market' ? openBoard : openHomepage)(page, { role });
     if (role) await expect(page.getByRole('button', { name: `Аккаунт и настройки: ${role}@example.test` })).toBeVisible();
-    const logos = surface === 'market' ? [logoFor(page, 'UNVB')] : [
-      page.locator('.landing-market .chip-logo').first(),
-      page.locator('.landing-company-example .chip-logo').first(),
-    ];
+    const logos = surface === 'market' ? [logoFor(page, 'UNVB')] : [page.locator('.landing-start .chip-logo')];
     await page.clock.install();
     for (const logo of logos) {
       await logo.hover();
@@ -321,7 +309,7 @@ for (const role of [null, 'reader', 'analyst']) {
     await expect(page.locator('.company-preview-trigger')).toHaveCount(0);
     expect(requests).toEqual([]);
     const company = surface === 'market' ? rowFor(page, 'UNVB').getByRole('button', { name: 'UNVB', exact: true })
-      : page.locator('.landing-market .landing-company').filter({ hasText: 'HMKB' });
+      : page.locator('.landing-market').getByRole('link', { name: /HMKB/ });
     await company.click();
     await expect(page).toHaveURL(/\/company\/(UNVB|HMKB)$/);
   });
@@ -333,7 +321,7 @@ for (const surface of ['market', 'homepage']) test(`preview on ${surface} waits 
   await (surface === 'market' ? openBoard : openHomepage)(page, { authenticate: () => authenticated });
   await expect(page.locator('.company-preview-trigger')).toHaveCount(0);
   release();
-  const trigger = page.getByRole('button', { name: `Обзор компании ${surface === 'market' ? 'UNVB' : 'HMKB'}`, exact: true }).first();
+  const trigger = surface === 'market' ? page.getByRole('button', { name: 'Обзор компании UNVB', exact: true }).first() : homepageLogo(page);
   await trigger.focus();
   await expect(preview(page)).toBeVisible();
   await page.getByRole('button', { name: 'Аккаунт и настройки: administrator@example.test' }).click();

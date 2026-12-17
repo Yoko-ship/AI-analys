@@ -66,8 +66,8 @@ for (const { role, language, label } of [
     await expect(page.locator('.landing-view').getByRole('button', { name: label, exact: true })).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath('homepage-mobile.png'), animations: 'disabled' });
     await mainAction.click();
-    await expect(page).toHaveURL(/\/market$/);
-    await expect(page.getByRole('dialog', { name: /UZStock/ })).toHaveCount(role === 'guest' ? 1 : 0);
+    await expect(page).toHaveURL(/#landing-market$/);
+    await expect(page.locator('#landing-market-title')).toBeInViewport();
   });
 }
 

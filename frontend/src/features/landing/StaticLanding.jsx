@@ -1,12 +1,18 @@
-// Rendered at build time only. The hero and its assets/CSS are shared with React;
-// the fallback navigation uses ordinary links and needs no client JavaScript.
+// Rendered at build time only. The page itself is the one React shows; the
+// fallback navigation uses ordinary links and needs no client JavaScript.
+import displayCyrillic from '../../assets/fonts/unbounded-cyrillic-600.woff2';
+import displayLatin from '../../assets/fonts/unbounded-latin-600.woff2';
+import textCyrillic from '../../assets/fonts/onest-cyrillic-400.woff2';
+import textLatin from '../../assets/fonts/onest-latin-400.woff2';
 import { BrandIcon } from '../../shared/BrandIcon.jsx';
 import { t } from '../../shared/i18n.jsx';
 import { mt } from '../../shared/marketCopy.jsx';
 import { localizedPath } from '../../lib/languagePath.js';
-import { LandingHero } from './LandingHero.jsx';
-import { LANDING_COPY } from './landingCopy.js';
+import { LandingView } from './LandingView.jsx';
 import { GuestAvatar, accountLabels } from '../../app/AccountMenu.jsx';
+
+// The two faces of the first screen, in the reader's alphabet.
+const FONTS = { ru: [displayCyrillic, textCyrillic], uz: [displayLatin, textLatin], en: [displayLatin, textLatin] };
 
 export function StaticLanding({ language }) {
   const settings = accountLabels[language];
@@ -21,6 +27,7 @@ export function StaticLanding({ language }) {
     {labels[i]}{(i === 1 || i === 2) && <span className="nav-dd-caret" aria-hidden="true">▾</span>}
   </a>);
   return <div className="app-shell-wrap view-main landing-static" lang={language}>
+    {FONTS[language].map(href => <link key={href} rel="preload" as="font" type="font/woff2" href={href} crossOrigin="" />)}
     <div className="app-shell">
       <header className="topbar">
         <details className="landing-static-menu">
@@ -54,9 +61,7 @@ export function StaticLanding({ language }) {
           </details>
         </div>
       </header>
-      <main className="content"><div className="landing-view">
-        <LandingHero copy={LANDING_COPY[language]} lang={language} staticPage />
-      </div></main>
+      <main className="content"><LandingView language={language} /></main>
     </div>
   </div>;
 }

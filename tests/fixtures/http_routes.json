@@ -1317,6 +1317,14 @@
     ]
   },
   {
+    "path": "/api/landing",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_landing",
+    "dependencies": []
+  },
+  {
     "path": "/api/listings/feed",
     "methods": [
       "GET"
@@ -3561,6 +3569,14 @@
     "dependencies": [
       "_require_reader"
     ]
+  },
+  {
+    "path": "/api/v2/landing",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_landing__v2",
+    "dependencies": []
   },
   {
     "path": "/api/v2/listings/feed",

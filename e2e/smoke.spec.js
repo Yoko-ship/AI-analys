@@ -460,8 +460,8 @@ test("landing and workspace routes inherit one shared application palette", asyn
         return [document.documentElement, document.body, document.querySelector(".app-shell-wrap")]
           .map(el => tokens.map(token => getComputedStyle(el).getPropertyValue(token).trim()));
       }));
-      const headerColor = expected.theme === "light" ? "rgb(255, 255, 255)"
-        : path === "/" ? "rgb(10, 17, 32)" : "rgb(14, 16, 22)";
+      // The home page lays the header over its photo in both themes.
+      const headerColor = path === "/" ? "rgba(0, 0, 0, 0)" : expected.theme === "light" ? "rgb(255, 255, 255)" : "rgb(14, 16, 22)";
       await expect(page.locator(".topbar")).toHaveCSS("background-color", headerColor);
     }
     expect(palettes.every((palette) => JSON.stringify(palette) === JSON.stringify(palettes[0]))).toBe(true);

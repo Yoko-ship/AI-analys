@@ -9,7 +9,9 @@ import server.auth.access as access
 def test_all_data_reads_require_a_member_including_future_routes():
     from server.auth.app_guest import _require_reader
     from fastapi.routing import APIRoute
-    public = {'/api/config', '/api/campaigns/{key}/visit'}
+    # /api/landing is the home page's small public summary; what it may hold is
+    # pinned in tests/test_landing_summary.py.
+    public = {'/api/config', '/api/campaigns/{key}/visit', '/api/landing'}
     for route in api.app.routes:
         if not isinstance(route, APIRoute) or 'GET' not in route.methods:
             continue

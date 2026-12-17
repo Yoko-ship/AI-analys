@@ -1,186 +1,281 @@
-import { toggleTheme } from './language-control.js';
 import { test, expect } from '@playwright/test';
-import { setupLanding, setupLandingMember } from './landing-fixtures.js';
+import { selectLanguage, toggleTheme } from './language-control.js';
+import { landingStocks, setupLanding, setupLandingMember } from './landing-fixtures.js';
+import { landingSummary, setupGuestLanding } from './landing-summary.js';
 
-const palette = {
-  dark: { background: 'rgb(11, 13, 18)', header: 'rgb(14, 16, 22)', accent: '#8b7cff', hero: 'rgb(17, 20, 27)', masthead: 'rgb(10, 17, 32)', ink: 'rgb(243, 245, 251)', brand: 'rgb(240, 244, 255)', blend: 'normal' },
-  light: { background: 'rgb(255, 255, 255)', header: 'rgb(255, 255, 255)', accent: '#6257d9', hero: 'rgb(255, 255, 255)', masthead: 'rgb(255, 255, 255)', ink: 'rgb(24, 33, 55)', brand: 'rgb(24, 33, 55)', blend: 'normal' },
-};
+const NIGHT = 'rgb(12, 10, 19)';
+const TITLES = { ru: 'Большая картина. За каждой компанией.', uz: 'Katta manzara. Har bir kompaniya ortida.', en: 'The bigger picture. Behind every company.' };
+const rows = page => page.locator('.landing-market .landing-row-company');
+const panels = page => page.locator('.landing-panel').evaluateAll(all => all.map(el => Number(getComputedStyle(el).opacity)));
+const fits = page => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 
-const listNews = [
-  { id: 6570, source: 'The Times of Central Asia — Uzbekistan', title: 'Узбекистан планирует увеличить годовую добычу урана до 15 000 тонн к 2030 году с прогнозируемых 7 500 тонн. Рост производства может поддержать инвестиции и активность в горнодобывающем секторе.' },
-  { id: 6571, source: 'UzDaily.uz', title: '«Узбекнефтегаз» обсудил с Axens, Technip и CPECC модернизацию Бухарского НПЗ' },
-  { id: 6572, source: 'UzA — National News Agency (English)', title: 'TBC Uzbekistan опубликовала консолидированные результаты по МСФО за третий квартал 2026 года. Компания сообщила о росте клиентской базы бизнес-клиентов и цифровой экосистемы.' },
-].map(item => ({ ...item, title_ru: item.title, lang: 'ru', published_at: '2026-11-06T10:00:00Z' }));
+async function scrollStory(page, progress) {
+  await page.evaluate(p => {
+    const story = document.querySelector('.landing-story'), stage = document.querySelector('.landing-stage');
+    window.scrollTo(0, (story.offsetHeight - stage.offsetHeight) * p);
+  }, progress);
+}
 
-for (const width of [1440, 390]) for (const theme of ['light', 'dark']) {
-  test(`news reads as a compact list at ${width}px in ${theme}`, async ({ page }, testInfo) => {
+for (const sample of [
+  { width: 1440, height: 900, theme: 'dark', language: 'ru' },
+  { width: 1440, height: 900, theme: 'light', language: 'en' },
+  { width: 768, height: 1024, theme: 'light', language: 'uz' },
+  { width: 390, height: 844, theme: 'light', language: 'ru' },
+  { width: 390, height: 844, theme: 'dark', language: 'uz' },
+  { width: 320, height: 568, theme: 'dark', language: 'en' },
+  { width: 320, height: 568, theme: 'light', language: 'ru' },
+]) {
+  test(`the page is one night scene at ${sample.width}px, ${sample.theme}, ${sample.language}`, async ({ page }, testInfo) => {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    await setupLanding(page, { width, theme });
-    await setupLandingMember(page);
-    await page.route('**/api/news/feed?*', route => route.fulfill({ json: { ok: true, items: listNews } }));
-    await page.goto('/');
-    const section = page.getByRole('region', { name: 'За цифрами — события' });
-    const rows = section.getByRole('listitem');
-    // The stories are requested when the reader gets near them.
-    await section.scrollIntoViewIfNeeded();
-    await expect(rows).toHaveCount(3);
-    const listBox = await section.getByRole('list').boundingBox();
-    let previousBottom = null;
-    for (const [index, row] of (await rows.all()).entries()) {
-      const box = await row.boundingBox();
-      expect(Math.abs(box.x - listBox.x)).toBeLessThan(1);
-      expect(box.width).toBeGreaterThanOrEqual(listBox.width - 2);
-      if (previousBottom !== null) expect(box.y).toBeGreaterThanOrEqual(previousBottom - 1);
-      previousBottom = box.y + box.height;
-      expect(box.height).toBeLessThan(width > 760 ? 150 : 360);
-      await expect(row.getByRole('heading')).toHaveText(listNews[index].title);
-      await expect(row.getByText(listNews[index].source, { exact: true })).toBeVisible();
-      await expect(row.locator('time')).toHaveAttribute('datetime', listNews[index].published_at);
-      await expect(row.getByRole('link')).toHaveAttribute('href', `/news/${listNews[index].id}`);
+    await setupGuestLanding(page, { ...sample, motion: 'reduce' });
+    await page.goto(sample.language === 'uz' ? '/uz' : '/');
+    const heading = page.getByRole('heading', { level: 1 });
+    await expect(heading).toHaveText(TITLES[sample.language]);
+    expect(await heading.evaluate(el => getComputedStyle(el).fontFamily)).toMatch(/^Unbounded/);
+    // Both themes, because the photo is a night photo.
+    await expect(page.locator('body')).toHaveCSS('background-color', NIGHT);
+    await expect(heading).toHaveCSS('color', 'rgb(236, 232, 243)');
+    await expect(page.locator('.topbar .brand-title')).toHaveCSS('color', 'rgb(236, 232, 243)');
+    await expect(rows(page)).toHaveCount(6);
+    await expect(page.locator('.landing-steps > li')).toHaveCount(4);
+    await expect(page.locator('.landing-news-row')).toHaveCount(3);
+    await expect(page.locator('.landing-company-example')).toHaveCount(2);
+    expect(await fits(page)).toBe(true);
+    // Nothing is cut inside its own box: a word too long for a small phone.
+    expect(await page.locator('.landing-view :is(h1, h2, h3, dd, .landing-button, .landing-chips button)').evaluateAll(all =>
+      all.filter(el => el.getBoundingClientRect().right > innerWidth + 1 || el.scrollWidth > el.clientWidth + 2).map(el => el.textContent))).toEqual([]);
+    // The title's lines rise out of a clip, which must not cut the tails of letters.
+    expect(await heading.locator('.landing-line').evaluateAll(all => all.filter(line => {
+      const text = line.firstElementChild, size = parseFloat(getComputedStyle(text).fontSize);
+      return line.getBoundingClientRect().bottom - text.getBoundingClientRect().bottom < size * .2;
+    }).length)).toBe(0);
+    if (sample.width < 700) {
+      const small = await page.locator('.landing-view :is(.landing-button, .landing-chips button, .landing-leaders a)').evaluateAll(all =>
+        all.filter(el => el.getBoundingClientRect().height < 44).map(el => el.textContent));
+      expect(small).toEqual([]);
     }
-    expect(await section.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-    await section.scrollIntoViewIfNeeded();
-    await section.screenshot({ path: testInfo.outputPath('news-list.png'), animations: 'disabled' });
-    const first = rows.first().getByRole('link');
-    await first.focus();
-    await page.keyboard.press('Tab');
-    await expect(rows.nth(1).getByRole('link')).toBeFocused();
-    await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(/\/news\/6571$/);
+    await page.screenshot({ path: testInfo.outputPath('home.png') });
     expect(errors).toEqual([]);
   });
 }
 
-for (const theme of ['light', 'dark']) {
-  for (const width of [1440, 390]) {
-    test(`market search has a restrained accessible focus at ${width}px in ${theme}`, async ({ page }, testInfo) => {
-      await setupLanding(page, { theme, width });
-      await setupLandingMember(page);
-      await page.goto('/');
-      const search = page.getByRole('searchbox', { name: 'Поиск компании или тикера' });
-      await search.scrollIntoViewIfNeeded();
-      const resting = await search.boundingBox();
-      const radius = await search.evaluate(input => getComputedStyle(input).borderRadius);
-      await search.click();
-      await expect(search).toBeFocused();
-      await expect(search).toHaveCSS('outline-offset', '-2px');
-      await expect(search).toHaveCSS('outline-width', '2px');
-      await expect(search).toHaveCSS('outline-style', 'solid');
-      await expect(search).toHaveCSS('box-shadow', 'none');
-      await expect(search).toHaveCSS('border-radius', radius);
-      const clicked = await search.boundingBox();
-      expect(clicked.width).toBe(resting.width);
-      expect(clicked.height).toBe(resting.height);
-      const contrast = await search.evaluate(input => {
-        const luminance = color => color.match(/[\d.]+/g).slice(0, 3).map(Number)
-          .map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
-          .reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
-        const style = getComputedStyle(input);
-        const a = luminance(style.outlineColor), b = luminance(style.backgroundColor);
-        return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
-      });
-      expect(contrast).toBeGreaterThanOrEqual(3);
-      await page.screenshot({ path: testInfo.outputPath('search-focus.png'), clip: { x: clicked.x - 8, y: clicked.y - 8, width: clicked.width + 16, height: clicked.height + 16 } });
-      await page.keyboard.press('Shift+Tab');
-      const lastFilter = page.locator('.landing-filters button').last();
-      await expect(lastFilter).toBeFocused();
-      await expect(lastFilter).toHaveCSS('outline-style', 'solid');
-      await page.keyboard.press('Tab');
-      await expect(search).toBeFocused();
-      await expect(search).toHaveCSS('outline-width', '2px');
-      await expect(search).toHaveCSS('outline-offset', '-2px');
-      await search.fill('GRBK');
-      await expect(page.locator('.landing-market tbody tr')).toHaveCount(1);
-      await expect(page.locator('.landing-market tbody tr')).toContainText('GRBK');
-    });
-  }
-}
-
-async function setup(page, width, theme = 'dark') {
-  await page.setViewportSize({ width, height: 900 });
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.addInitScript(theme => {
-    localStorage.setItem('uz_stock_analyzer_language', 'ru');
-    if (!localStorage.getItem('uz_stock_analyzer_theme')) localStorage.setItem('uz_stock_analyzer_theme', theme);
-    localStorage.setItem('uz_track_internal', '1');
-    sessionStorage.setItem('uz_sponsor_seen', '1');
-  }, theme);
-  await page.route('**/api/**', route => route.fulfill({ json: {} }));
-  await setupLandingMember(page);
-}
-
-for (const width of [2560, 1440, 390]) {
-  for (const theme of ['dark', 'light']) {
-    test(`illustrated hero follows the ${theme} theme and preserves the workspace at ${width}px`, async ({ page }, testInfo) => {
-      await setup(page, width, theme);
-      const original = palette[theme];
-      const checkLanding = async expected => {
-        await expect(page.locator('.landing-view')).toBeVisible();
-        await expect(page.locator('body')).toHaveCSS('background-color', expected.background);
-        await expect(page.locator('.landing-view')).toHaveCSS('background-color', expected.background);
-        await expect(page.locator('.topbar')).toHaveCSS('background-color', expected.masthead);
-        await expect(page.locator('.landing-hero')).toHaveCSS('background-color', expected.hero);
-        await expect(page.locator('.lv-h1')).toHaveCSS('color', expected.ink);
-        await expect(page.locator('.topbar .brand-title')).toHaveCSS('color', expected.brand);
-        await expect(page.locator('.landing-hero-art img')).toHaveCSS('mix-blend-mode', expected.blend);
-        await expect(page.locator('.landing-hero-art img')).toHaveCSS('filter', 'none');
-        if (expected === palette.light) {
-          await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#ffffff');
-        }
-        // Both palettes must keep text and the primary action readable.
-        const contrasts = await page.locator('.landing-hero').evaluate(hero => {
-          const luminance = color => color.match(/[\d.]+/g).slice(0, 3).map(Number)
-            .map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
-            .reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
-          return ['.lv-h1', '.landing-hero-description', '.landing-hero-primary'].map(selector => {
-            const el = hero.querySelector(selector), style = getComputedStyle(el);
-            const a = luminance(style.color), b = luminance(selector.endsWith('primary') ? style.backgroundColor : getComputedStyle(hero).backgroundColor);
-            return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
-          });
-        });
-        for (const contrast of contrasts) expect(contrast).toBeGreaterThanOrEqual(4.5);
-        expect(await page.locator('.landing-view').evaluate(el => getComputedStyle(el).getPropertyValue('--accent').trim())).toBe(expected.accent);
-      };
-      await page.goto('/');
-      await checkLanding(original);
-      await page.screenshot({ path: testInfo.outputPath('landing.png') });
-      await page.goto('/market');
-      await expect(page.locator('.view-market')).toBeVisible();
-      await expect(page.locator('body')).toHaveCSS('background-color', original.background);
-      await expect(page.locator('.topbar')).toHaveCSS('background-color', original.header);
-      await page.goBack();
-      await checkLanding(original);
-      await page.reload();
-      await checkLanding(original);
-      const originalArtwork = await page.locator('.landing-hero-art img').evaluate(img => img.currentSrc);
-      await toggleTheme(page);
-      await checkLanding(palette[theme === 'dark' ? 'light' : 'dark']);
-      await expect.poll(() => page.locator('.landing-hero-art img').evaluate(img => img.currentSrc)).toBe(originalArtwork);
-      const switchedArtwork = await page.locator('.landing-hero-art img').evaluate(img => img.currentSrc);
-      await page.reload();
-      await checkLanding(palette[theme === 'dark' ? 'light' : 'dark']);
-      await expect.poll(() => page.locator('.landing-hero-art img').evaluate(img => img.currentSrc)).toBe(switchedArtwork);
-      if (width < 1180) {
-        await page.locator('.topbar-burger').click();
-        await expect(page.locator('.topbar-nav')).toBeVisible();
-        await page.keyboard.press('Escape');
-        await expect(page.locator('.topbar-burger')).toHaveAttribute('aria-expanded', 'false');
-      }
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    });
-  }
-
-  test(`shared header omits the information strip and global search at ${width}px`, async ({ page }) => {
-    await setup(page, width);
-    for (const path of ['/', '/market', '/news']) {
-      await page.goto(path);
-      await expect(page.locator('header.topbar')).toBeVisible();
-      await expect(page.getByTestId('market-source-strip')).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'Поиск по сайту', exact: true })).toHaveCount(0);
-      await page.keyboard.press('ControlOrMeta+k');
-      await expect(page.locator('.global-search-dialog')).toHaveCount(0);
+for (const width of [1440, 390]) {
+  test(`one text is always on screen while the opening scrolls at ${width}px`, async ({ page }) => {
+    await setupGuestLanding(page, { width, height: width === 390 ? 844 : 900 });
+    await page.goto('/');
+    await expect(rows(page)).toHaveCount(6);
+    for (let p = 0; p <= 1.001; p += 0.05) {
+      await scrollStory(page, p);
+      await expect.poll(() => panels(page), { message: `at ${p.toFixed(2)}`, timeout: 3000 }).toEqual(
+        p < 0.135 ? [1, 0, 0] : p < 0.535 ? [0, 1, 0] : [0, 0, 1]);
     }
   });
 }
+
+test('the photo comes closer as the reader scrolls', async ({ page }) => {
+  await setupGuestLanding(page);
+  await page.goto('/');
+  const photo = page.locator('.landing-photo img');
+  const scale = () => photo.evaluate(el => new DOMMatrix(getComputedStyle(el).transform).a);
+  await expect.poll(scale, { timeout: 8000 }).toBe(1);
+  await scrollStory(page, 1);
+  await expect.poll(scale).toBeGreaterThan(1.09);
+  const edges = await photo.evaluate(el => { const r = el.getBoundingClientRect(); return r.top <= 0 && r.left <= 0 && r.bottom >= innerHeight && r.right >= innerWidth; });
+  expect(edges).toBe(true);
+});
+
+test('a reader who asked for less motion gets no opening, parallax or drifting stamp', async ({ page }) => {
+  await setupGuestLanding(page, { motion: 'reduce' });
+  await page.goto('/');
+  const transform = selector => page.locator(selector).evaluate(el => getComputedStyle(el).transform);
+  await expect(page.locator('.landing-photo img')).toHaveCSS('transform', /matrix\(1, 0, 0, 1,/);
+  const photo = await transform('.landing-photo img');
+  await page.mouse.move(40, 40);
+  await page.mouse.move(1300, 800, { steps: 4 });
+  expect(await transform('.landing-photo img')).toBe(photo);
+  const stamp = await transform('.landing-khwarizmi figure');
+  await page.locator('.landing-khwarizmi').scrollIntoViewIfNeeded();
+  expect(await transform('.landing-khwarizmi figure')).toBe(stamp);
+});
+
+test('the keyboard brings up the text its focus goes to', async ({ page }) => {
+  await setupGuestLanding(page);
+  await page.goto('/');
+  await expect(rows(page)).toHaveCount(6);
+  const focusable = page.locator('.landing-story a');
+  await focusable.first().focus();
+  for (let i = 0; i < await focusable.count(); i++) {
+    await expect(focusable.nth(i)).toBeFocused();
+    await expect(focusable.nth(i)).toBeInViewport();
+    await expect.poll(() => focusable.nth(i).evaluate(el => getComputedStyle(el.closest('.landing-panel')).opacity)).toBe('1');
+    await page.keyboard.press('Tab');
+  }
+});
+
+test('a window too low for the scene shows its texts one after another', async ({ page }) => {
+  await setupGuestLanding(page, { width: 844, height: 390 });
+  await page.goto('/');
+  await expect(rows(page)).toHaveCount(6);
+  expect(await panels(page)).toEqual([1, 1, 1]);
+  const tops = await page.locator('.landing-panel').evaluateAll(all => all.map(el => el.getBoundingClientRect().top));
+  expect(tops[1]).toBeGreaterThan(tops[0]);
+  expect(tops[2]).toBeGreaterThan(tops[1]);
+});
+
+test('a sector button leaves only its own companies', async ({ page }) => {
+  await setupGuestLanding(page);
+  await page.goto('/');
+  const chips = page.locator('.landing-chips button');
+  await expect(chips).toHaveText(['Весь рынок', 'Финансы', 'Производство', 'Телеком']);
+  for (const [name, tickers] of [['Финансы', ['UZNF', 'URTS', 'HMKB', 'UZINP']], ['Телеком', ['UZTL']], ['Производство', ['UZMK']],
+    ['Весь рынок', landingSummary.market.stocks.map(s => s.ticker)]]) {
+    await chips.filter({ hasText: name }).click();
+    await expect(chips.filter({ hasText: name })).toHaveAttribute('aria-pressed', 'true');
+    await expect(rows(page).locator('b')).toHaveText(tickers);
+    for (const row of await rows(page).all()) await expect(row).toBeVisible();
+  }
+});
+
+test('the figures are the session’s own', async ({ page }) => {
+  await setupGuestLanding(page);
+  await page.goto('/');
+  await expect(page.locator('.landing-live')).toHaveText('Торги 15 декабря 2026 года. На платформе 84 эмитента.');
+  await expect(page.locator('.landing-leader')).toContainText('На торгах 15 декабря самый большой оборот был у акций UZNF.');
+  const card = page.locator('.landing-leader .landing-card');
+  await expect(card.locator('dd')).toHaveText(['6,44 сум', '−0,16%', '359,59 млн сум']);
+  await expect(page.locator('.landing-leaders a')).toHaveText(['UZNF финансы', 'UZMK производство', 'UZTL телеком']);
+  const hamkor = page.locator('.landing-row').filter({ hasText: 'HMKB' });
+  await expect(hamkor).toContainText('0,00%');
+  await expect(hamkor.locator('.is-down')).toHaveCount(0);
+  await expect(page.locator('.landing-start .landing-card')).toContainText('UZMK');
+  await expect(page.locator('.landing-source')).toContainText('по торгам 15.12.2026');
+});
+
+test('every link leads where it says', async ({ page }) => {
+  await setupLanding(page);
+  await setupLandingMember(page);
+  await page.goto('/');
+  for (const [open, url] of [
+    [page.locator('.landing-hero-primary'), /\/issuers$/],
+    [page.locator('.landing-market').getByRole('link', { name: /GRBK/ }), /\/company\/GRBK$/],
+    [page.locator('.landing-market .landing-more'), /\/market$/],
+    [page.locator('.landing-news .landing-more'), /\/news$/],
+    [page.locator('.landing-start .landing-card a'), /\/company\/GRBK$/],
+    [page.locator('.landing-start header a'), /\/issuers$/],
+  ]) {
+    await open.click();
+    await expect(page).toHaveURL(url);
+    await page.goBack();
+    await expect(page.locator('.lv-h1')).toBeAttached();
+  }
+  await page.locator('.landing-hero-secondary').click();
+  const title = page.locator('#landing-market-title');
+  await expect(title).toBeInViewport();
+  const header = await page.locator('.topbar').boundingBox();
+  expect((await title.boundingBox()).y).toBeGreaterThan(header.y + header.height);
+});
+
+test('the header turns solid over the page, and is itself again elsewhere', async ({ page }) => {
+  await setupLanding(page, { theme: 'light' });
+  await setupLandingMember(page);
+  await page.goto('/');
+  const shade = () => page.locator('.topbar').evaluate(el => getComputedStyle(el, '::before').opacity);
+  await expect.poll(shade).toBe('0');
+  await page.evaluate(() => window.scrollTo(0, 600));
+  await expect.poll(shade).toBe('1');
+  await page.locator('.topbar-nav').getByRole('button', { name: 'Рынок', exact: true }).click();
+  await expect(page.locator('.view-market')).toBeVisible();
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(page.locator('.topbar')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  expect(await page.locator('html').getAttribute('data-landing-scrolled')).toBe(null);
+  await page.goBack();
+  await toggleTheme(page);
+  await expect(page.locator('body')).toHaveCSS('background-color', NIGHT);
+});
+
+test('the phone menu opens over the page, also after scrolling', async ({ page }) => {
+  await setupGuestLanding(page, { width: 390, height: 844 });
+  await page.goto('/');
+  await page.evaluate(() => window.scrollTo(0, 2600));
+  await page.locator('.topbar-burger').click();
+  const nav = page.locator('.topbar-nav');
+  await expect(nav).toBeInViewport();
+  expect((await nav.boundingBox()).height).toBeGreaterThan(400);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.topbar-burger')).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('the language control translates the whole page', async ({ page }) => {
+  await setupLanding(page);
+  await setupLandingMember(page);
+  await page.goto('/');
+  for (const [language, sector] of [['en', 'Finance'], ['uz', 'Moliya']]) {
+    await selectLanguage(page, language);
+    await expect(page.locator('.lv-h1')).toHaveText(TITLES[language]);
+    await expect(page.locator('.landing-chips button').nth(1)).toHaveText(sector);
+  }
+  await expect(page).toHaveURL(/\/uz\/?$/);
+});
+
+test('without trading data the page says so, invents nothing and can retry', async ({ page }) => {
+  let broken = true;
+  await setupGuestLanding(page, { summary: route => broken ? route.fulfill({ status: 503, json: { ok: false } }) : route.fulfill({ json: landingSummary }) });
+  await page.goto('/');
+  const market = page.locator('.landing-market');
+  await expect(market.getByRole('alert')).toContainText('Данные торгов сейчас недоступны. Откройте каталог компаний.');
+  await expect(page.locator('.landing-news').getByRole('alert')).toContainText('Не удалось загрузить новости');
+  await expect(page.locator('.landing-live')).toHaveText('');
+  await expect(page.locator('.landing-company-example, .landing-leaders, .landing-row')).toHaveCount(0);
+  broken = false;
+  await market.getByRole('button', { name: 'Повторить' }).click();
+  await expect(rows(page)).toHaveCount(6);
+  await expect(page.locator('.landing-news-row')).toHaveCount(3);
+});
+
+test('half a summary shows the half there is', async ({ page }) => {
+  await setupGuestLanding(page, { summary: { ...landingSummary, market: null } });
+  await page.goto('/');
+  await expect(page.locator('.landing-news-row')).toHaveCount(3);
+  await expect(page.locator('.landing-market').getByRole('alert')).toBeVisible();
+});
+
+test('a member sees the whole market’s leaders in each sector, with company logos', async ({ page }) => {
+  await setupLanding(page);
+  await setupLandingMember(page);
+  const extra = Array.from({ length: 7 }, (_, i) => ({ ...landingStocks[0], ticker: `FIN${i}`, name: `Банк ${i}`, volume: 10000 - i }));
+  await page.route('**/api/market/stocks?*', route => route.fulfill({ json: { ok: true, stocks: [...landingStocks, ...extra] } }));
+  await page.route('**/api/companies', route => route.fulfill({ json: { companies: [...landingStocks, ...extra].map(s => ({ ...s, company_name: s.name })) } }));
+  await page.goto('/');
+  await expect(page.locator('.landing-market .landing-more')).toHaveText('Все акции');
+  await page.locator('.landing-chips button').filter({ hasText: 'Финансы' }).click();
+  await expect(rows(page).locator('b')).toHaveText(['HMKB', 'GRBK', 'FIN0', 'FIN1', 'FIN2', 'FIN3']);
+  const logo = page.locator('.landing-leader .chip-logo');
+  await expect(logo).toHaveAttribute('src', '/logos/HMKB_MARK.png');
+  await expect(logo).toHaveCSS('object-fit', 'contain');
+});
+
+test('a logo that does not load leaves its letters', async ({ page }) => {
+  await setupLanding(page);
+  await setupLandingMember(page);
+  await page.route('**/logos/**', route => route.fulfill({ status: 404, body: '' }));
+  await page.goto('/');
+  await expect(page.locator('.landing-leader .chip-logo-fallback')).toHaveText('HM');
+});
+
+test('the page remains usable if the photo fails', async ({ page }) => {
+  await setupGuestLanding(page);
+  await page.route('**/*registan*.webp', route => route.abort());
+  await page.goto('/');
+  await expect(page.locator('.lv-h1')).toBeVisible();
+  await expect(rows(page)).toHaveCount(6);
+});
+
+test('the photo names its author and licence', async ({ page }) => {
+  await setupGuestLanding(page);
+  await page.goto('/');
+  const credit = page.locator('.landing-footer small');
+  await expect(credit).toContainText('Benjamin Goetzinger');
+  await expect(credit.getByRole('link', { name: 'CC BY-SA 4.0' })).toHaveAttribute('href', 'https://creativecommons.org/licenses/by-sa/4.0/');
+  await expect(credit).toContainText('кадрировано и затемнено');
+});

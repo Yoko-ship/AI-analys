@@ -1,3 +1,0 @@
-/* The homepage owns its content spacing; the shared header stays outside it. */
-.view-main .content { padding: 0; gap: 0; }
-.landing-view { background: var(--bg); color: var(--text); line-height: 1.6; }

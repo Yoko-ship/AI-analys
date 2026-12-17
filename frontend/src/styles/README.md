@@ -19,7 +19,7 @@ Find the relevant area here:
 Edit the owning section rather than appending another override to the entry
 point. Import order affects specificity ties; avoid reordering or lazy-loading
 these files without checking the rendered pages. The separate `theme.css`,
-`mobile.css`, `landing.css`, `market.css`, `profile.css` and `auth.css` keep their
+`mobile.css`, `market.css`, `profile.css` and `auth.css` keep their
 existing order in `main.jsx`.
 
 The extraction preserved all 15,322 ordered non-comment syntax nodes from the

@@ -22,7 +22,7 @@ for (const sample of cases) {
     }, sample);
     const artworkRequests = [];
     page.on('request', request => {
-      if (/tashkent-economy.*webp/.test(request.url())) artworkRequests.push(request.url());
+      if (/registan-night.*webp/.test(request.url())) artworkRequests.push(request.url());
     });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -48,8 +48,10 @@ for (const sample of cases) {
       await expect(page.locator('.seo-snapshot')).toBeHidden();
       const hero = page.locator('.landing-hero');
       const heading = page.locator('.lv-h1');
-      const image = hero.locator('img');
+      const image = page.locator('.landing-photo img');
       await expect.poll(() => image.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
+      // The opening must be over, so positions are compared at rest.
+      await page.waitForTimeout(3000);
       // Isolate the app handoff from the independent webfont download.
       await page.evaluate(() => document.fonts.ready);
       await expect(page.locator('html')).toHaveAttribute('data-theme', sample.theme || 'dark');
@@ -57,7 +59,7 @@ for (const sample of cases) {
       const mark = page.locator('.topbar .brand-icon');
       await expect(mark).toHaveAttribute('src', '/favicon.svg?v=candles-1');
       await expect.poll(() => mark.evaluate(img => img.naturalWidth > 0)).toBe(true);
-      const stableElements = ['.landing-hero-primary', '.landing-hero-art', '.landing-hero-description', '.topbar', '.topbar .brand-icon'];
+      const stableElements = ['.landing-hero-primary', '.landing-steps', '.landing-hero-description', '.topbar', '.topbar .brand-icon'];
       await expect(page.locator('.topbar .account-avatar')).toBeVisible();
       await expect(page.locator('.topbar .language-trigger')).not.toBeVisible();
       await expect(page.locator('.topbar .theme-toggle')).not.toBeVisible();
@@ -81,11 +83,11 @@ for (const sample of cases) {
       expect(new Set(artworkRequests).size).toBe(1);
       await expect.poll(() => image.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
       const downloads = await page.evaluate(() => performance.getEntriesByType('resource')
-        .filter(entry => /tashkent-economy.*webp/.test(entry.name) && entry.transferSize > 0));
+        .filter(entry => /registan-night.*webp/.test(entry.name) && entry.transferSize > 0));
       expect(downloads).toHaveLength(1);
       await page.screenshot({ path: testInfo.outputPath('after-javascript.png') });
       await page.locator('.landing-hero-primary').click();
-      await expect(page).toHaveURL(/\/market$/);
+      await expect(page).toHaveURL(/\/issuers$/);
       expect(errors).toEqual([]);
     } finally { await release(); }
   });
@@ -109,8 +111,14 @@ test.describe('landing without JavaScript', () => {
       await expect(page.locator('.seo-snapshot')).toBeVisible();
       const marketPath = path === '/uz' ? '/uz/market' : '/market';
       await expect(page.locator(`.seo-snapshot a[href="${marketPath}"]`)).toBeVisible();
-      await page.locator('.landing-hero-primary').click();
-      await expect(page).toHaveURL(new RegExp(marketPath + '$'));
+      // The scene needs a script; without one its texts follow each other.
+      for (const panel of ['.landing-hero', '.landing-sectors']) await expect(page.locator(panel)).toHaveCSS('opacity', '1');
+      await expect(page.locator('.landing-leader')).toBeHidden();
+      await expect(page.locator(`.landing-market a[href="${marketPath}"]`)).toBeVisible();
+      await expect(page.locator('.landing-unavailable, .landing-awaiting').locator('visible=true')).toHaveCount(0);
+      // A script-less page draws no frames for click() to find the button at rest.
+      await page.locator('.landing-hero-primary').press('Enter');
+      await expect(page).toHaveURL(new RegExp((path === '/uz' ? '/uz' : '') + '/issuers$'));
     });
   }
 });

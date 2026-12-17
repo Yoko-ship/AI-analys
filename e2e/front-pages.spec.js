@@ -4,7 +4,7 @@ import { openSite, openTab, feed, FEED_SIZE, readAll } from './helpers/site-tabs
 
 // The home page's first screen and the front page of the news.
 
-for (const [width, height] of [[390, 844], [820, 1180], [1440, 900], [1920, 1080], [2560, 1440]]) {
+for (const [width, height] of [[320, 568], [390, 844], [820, 1180], [1280, 620], [1366, 657], [1440, 900], [1920, 1080], [2560, 1440]]) {
   test(`the home hero fills the first screen at ${width}x${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await openSite(page, '/');
@@ -14,10 +14,14 @@ for (const [width, height] of [[390, 844], [820, 1180], [1440, 900], [1920, 1080
     expect(box.x).toBeLessThan(1);
     expect(Math.abs(box.width - await page.evaluate(() => document.documentElement.clientWidth))).toBeLessThan(1.5);
     expect(Math.abs(box.y + box.height - height)).toBeLessThan(2);
-    const art = await hero.locator('.landing-hero-art').boundingBox();
-    expect(Math.abs(art.y + art.height - height)).toBeLessThan(2);
-    for (const button of await hero.locator('.landing-hero-copy a, .landing-hero-copy button').all()) {
-      const { y, height: h } = await button.boundingBox();
+    // The photo is behind everything, so it only has to reach the edges it shows at.
+    const photo = await page.locator('.landing-photo img').boundingBox();
+    expect(photo.x).toBeLessThanOrEqual(0);
+    expect(photo.x + photo.width).toBeGreaterThanOrEqual(width);
+    const header = await page.locator('header.topbar').boundingBox();
+    expect((await hero.locator('h1').boundingBox()).y).toBeGreaterThanOrEqual(header.y + header.height);
+    for (const link of await hero.locator('.landing-hero-copy a').all()) {
+      const { y, height: h } = await link.boundingBox();
       expect(y + h).toBeLessThan(height);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

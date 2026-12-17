@@ -58,6 +58,8 @@ export async function openSite(page, path = '/', {items = feed(), delay = 0} = {
     if (site.held) await new Promise(resolve => waiting.push(resolve));
     const json = body => route.fulfill({json: body}).catch(() => {});
     if (p === '/api/auth/me') return json({user: site.user});
+    if (p === '/api/landing') return json({ok: true, issuers: BOARD_SIZE, news: site.items.slice(0, 3), market: {
+      trade_date: '20261214', stocks: stocks.slice(0, 6), stats: {}, companies: [], securities: {}}});
     if (p === '/api/companies') return json({companies: issuers.map(ticker => ({ticker, company_name: `${ticker} issuer`, sector: 'finance'}))});
     if (p === '/api/catalog/companies') return json({ok: true, companies: issuers.map(ticker => ({ticker, company_name: `${ticker} issuer`, sector: 'finance', nsbu_count: 3, total_count: 3}))});
     if (p === '/api/securities') return json({ok: true, securities: Object.fromEntries(stocks.map(s => [s.ticker, s]))});

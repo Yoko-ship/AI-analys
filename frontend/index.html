@@ -13,6 +13,7 @@
     <meta name="msvalidate.01" content="36196DD495093E7257AC6E2FA33C9DC4" />
     <script>
       (function () {
+        document.documentElement.classList.add("js");
         var theme = "dark";
         try {
           var saved = localStorage.getItem("uz_stock_analyzer_theme");
@@ -50,16 +51,10 @@
         }
         var landing = root.querySelector(".landing-static");
         if (!landing) return;
-        // Apply an alternate artwork only when the hero provides one. A shared
-        // illustration keeps its original URL in both themes.
-        var image = landing.querySelector(".landing-hero-art img");
-        if (image) {
-          var themedSource = image.getAttribute("data-" + theme + "-src");
-          if (themedSource) image.src = themedSource;
-          image.loading = "eager";
-        }
         landing.querySelector(".theme-toggle strong").textContent = theme === "dark" ? "☀" : "☾";
         document.documentElement.dataset.landingPrerendered = "true";
+        // When the opening began, so the app continues it instead of replaying it.
+        requestAnimationFrame(function (at) { document.documentElement.dataset.landingAt = at; });
       })();
     </script>
     <script type="module" src="/src/main.jsx"></script>
