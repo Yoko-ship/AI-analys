@@ -178,7 +178,7 @@ class TestTheQueryItBuilds:
 
 
 class TestRegulatoryIsServedFromPrimarySources:
-    """Regulatory cards come only from NAPP and OpenInfo, in every feed view."""
+    """Regulatory cards come only from whoever made the decision, in every feed view."""
 
     def _sql(self, monkeypatch, news_type):
         seen = {}
@@ -198,14 +198,14 @@ class TestRegulatoryIsServedFromPrimarySources:
         ns.get_news_feed(news_type=news_type, order="recent", days=0)
         return seen
 
-    def test_the_allowlist_is_exactly_napp_and_openinfo(self) -> None:
-        assert ns.REGULATORY_SOURCE_IDS == {"napp", "openinfo_facts"}
+    def test_the_allowlist_is_exactly_napp_openinfo_and_the_president(self) -> None:
+        assert ns.REGULATORY_SOURCE_IDS == {"napp", "openinfo_facts", "president"}
 
     @pytest.mark.parametrize("news_type", ["regulatory", "economy", None])
     def test_regulatory_rows_are_restricted_in_every_view(self, monkeypatch, news_type) -> None:
         seen = self._sql(monkeypatch, news_type)
 
-        assert "p.type <> ? OR COALESCE(n.source_id, '') IN (?,?)" in seen["sql"]
+        assert "p.type <> ? OR COALESCE(n.source_id, '') IN (?,?,?)" in seen["sql"]
         assert "regulatory" in seen["params"]
         assert "napp" in seen["params"]
         assert "openinfo_facts" in seen["params"]
@@ -217,9 +217,10 @@ class TestRegulatoryIsServedFromPrimarySources:
             {"id": 2, "type": "regulatory", "source_id": "openinfo_facts"},
             {"id": 3, "type": "regulatory", "source_id": "cbu"},
             {"id": 4, "type": "market", "source_id": "cbu"},
+            {"id": 5, "type": "regulatory", "source_id": "president"},
         ]
 
-        assert [item["id"] for item in ns.drop_hidden(items)] == [1, 2, 4]
+        assert [item["id"] for item in ns.drop_hidden(items)] == [1, 2, 4, 5]
 
 
 class TestCorporateIsServedFromTheFilings:

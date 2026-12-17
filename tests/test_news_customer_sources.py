@@ -111,3 +111,32 @@ def test_every_filtered_source_can_be_read():
 
 def test_sources_that_refuse_automated_readers_are_not_collected():
     assert "oecd" not in {s["id"] for s in sources.load_sources()}
+
+
+# president.uz has no feed and an empty sitemap: its listing page is the only way in.
+PRESIDENT_LISTING = """
+<div class="news_box"><div class="img_box"><img  src="/uploads/1d2e1f93_lists_9965.jpeg" alt="x"></div>
+  <div class="text_box"><span><a href="/ru/lists/view/9965" target="_self">
+      Президент Узбекистана обсудил с Meta перспективы сотрудничества      </a></span>
+    <div class="grey_color_box"><span class="date_text">15-12-2026</span>
+      <ul class="share_news_link"><li><a href="#" class="sharer" data-url="https://president.uz/ru/lists/view/9965">
+        <img src="/img/telegram_icon.png" alt="icon"></a></li></ul></div></div></div>
+<div class="news_box"><div class="text_box"><span><a href="/ru/lists/view/9939" target="_self">
+      Работникам сельского хозяйства Узбекистана </a></span>
+    <div class="grey_color_box"><span class="date_text">11-12-2026</span></div></div></div>
+"""
+
+
+def test_the_presidents_site_is_read_from_its_listing_page(monkeypatch):
+    source = REGISTRY["president"]
+    assert source in sources.load_sources()
+
+    def get(url, **_k):
+        assert url == "https://president.uz/ru/lists/news"
+        return types.SimpleNamespace(text=PRESIDENT_LISTING, raise_for_status=lambda: None)
+    monkeypatch.setattr(sources.requests, "get", get)
+    found = runner._FETCHERS[source["type"]](source, 15)
+    assert [(x["url"], x["title"], x["published_at"], x["image_url"], x["lang"]) for x in found] == [
+        ("https://president.uz/ru/lists/view/9965", "Президент Узбекистана обсудил с Meta перспективы сотрудничества",
+         "2026-12-15", "https://president.uz/uploads/1d2e1f93_lists_9965.jpeg", "ru"),
+        ("https://president.uz/ru/lists/view/9939", "Работникам сельского хозяйства Узбекистана", "2026-12-11", None, "ru")]

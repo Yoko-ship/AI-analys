@@ -434,6 +434,27 @@
       "article_body": true
     },
     {
+      "id": "president",
+      "name": "President.uz",
+      "type": "html_list",
+      "url": "https://president.uz/ru/lists/news",
+      "lang": ["ru"],
+      "content": "none",
+      "coverage_weight": 0.85,
+      "legal": "safe",
+      "attribution": "Official website of the President of Uzbekistan (president.uz)",
+      "enabled": true,
+      "crawl_delay_s": 5,
+      "max_items": 15,
+      "list_selectors": {
+        "item": ".news_box",
+        "title": ".text_box > span > a",
+        "date": ".date_text",
+        "image": ".img_box img"
+      },
+      "notes": "Asked for by the customer 2026-12-17. No RSS and an empty sitemap.xml, so the Russian listing is the only route; robots.txt allows everything. It shows the last 15 items, about 2.5 days at ~6 a day, so a daily run misses nothing. Mostly protocol (meetings, congratulations, condolences), so it faces the full relevance gate. The listing picture is 450px, about 20 KB. Do not swap it for the article page's photo: those are 1900px and 1.0-2.4 MB each (13 measured), too heavy for the feed. Article pages are readable."
+    },
+    {
       "id": "napp",
       "name": "NAPP (capital-market regulator)",
       "type": "html_list",

@@ -19,6 +19,48 @@ _DETAIL_CAP = int(os.getenv("NEWS_DETAIL_CAP", "40"))
 _DETAIL_TAIL_SHARE = float(os.getenv("NEWS_DETAIL_TAIL_SHARE", "0.35"))
 
 
+_LEAD_CHARS = 3000
+
+
+def read_leads(items: list[dict[str, Any]], sources: dict[str, dict[str, Any]],
+               *, max_fetch: int | None = None) -> dict[str, str]:
+    """``{url: opening of the article}`` for stories whose listing gave only a headline.
+
+    A model asked about a bare headline fills the gap: it reports the article's figures as
+    undisclosed and guesses which issuer is meant. The text is only for the classifier to
+    read; it is never stored or pushed.
+    """
+    if max_fetch is None:
+        max_fetch = _DETAIL_CAP
+    todo = [it for it in items if not (it.get("snippet") or "").strip()
+            and collectors_news_articles.has_article_page(it, sources)][:max(0, max_fetch)]
+    leads: dict[str, str] = {}
+    session = requests.Session()
+    last_hit: dict[str, float] = {}
+    for it in todo:
+        src = sources.get(it.get("source_id")) or {}
+        session.headers.update(collectors_news_http._source_headers(src))
+        _wait_for_host(last_hit, it["url"], src)
+        text = collectors_news_articles._article_text(session, it["url"])
+        if text:
+            leads[it["url"]] = text[:_LEAD_CHARS]
+    session.close()
+    if todo:
+        collectors_news_settings.logger.info("lead pass: read the opening of %d of %d headline-only item(s)",
+                                             len(leads), len(todo))
+    return leads
+
+
+def _wait_for_host(last_hit: dict[str, float], url: str, source: dict[str, Any]) -> None:
+    """Keep the source's own pace between two pages of one host."""
+    host = urlparse(url).netloc
+    if host in last_hit:
+        wait = float(source.get("crawl_delay_s", 2) or 0) - (time.monotonic() - last_hit[host])
+        if wait > 0:
+            time.sleep(min(wait, 30))
+    last_hit[host] = time.monotonic()
+
+
 def enrich_details(items: list[dict[str, Any]], sources: dict[str, dict[str, Any]],
                    *, max_fetch: int | None = None,
                    usage: Any = None) -> dict[str, dict[str, str]]:
@@ -73,12 +115,7 @@ def enrich_details(items: list[dict[str, Any]], sources: dict[str, dict[str, Any
     for it in todo[:max_fetch]:
         src = sources.get(it.get("source_id")) or {}
         session.headers.update(collectors_news_http._source_headers(src))
-        host = urlparse(it["url"]).netloc
-        if host in last_hit:
-            wait = float(src.get("crawl_delay_s", 2) or 0) - (time.monotonic() - last_hit[host])
-            if wait > 0:
-                time.sleep(min(wait, 30))
-        last_hit[host] = time.monotonic()
+        _wait_for_host(last_hit, it["url"], src)
         text = collectors_news_articles._article_text(session, it["url"])
         detail = write_detail(it, text, usage=usage) if text else {"ru": ""}
         # The page was there and gave us nothing readable — a paywall, an SPA shell, an

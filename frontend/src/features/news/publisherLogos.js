@@ -14,6 +14,7 @@ const FILES = {
   "The Times of Central Asia — Uzbekistan": "timesca.png",
   "Moody's Ratings": "moodys.png",
   "Fitch Ratings": "fitch.png",
+  "President.uz": "president.png",
   "NAPP (capital-market regulator)": "napp.png",
   "The Diplomat — Central Asia": "thediplomat.png",
   "IMF News": "imf.png",

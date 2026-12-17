@@ -103,6 +103,34 @@ class TestTheSameStoryToldTwiceMerges:
 
 
 class TestTwoRealStoriesNeverMerge:
+    def test_one_publishers_headline_template_is_not_a_repeat(self) -> None:
+        """president.uz, 14 Dec 2026: the titles overlap by 0.71, the events are two."""
+        uk = _item(1, "president", "Президент Узбекистана встретился с Премьер-министром Великобритании",
+                   "Мирзиёев и премьер Великобритании обсудили торговлю, инвестиции и финансы, включая первое "
+                   "IPO Национального инвестиционного фонда на Лондонской бирже.", "2026-12-14")
+        singapore = _item(2, "president", "Президент Узбекистана встретился с Премьер-министром Сингапура",
+                          "Стороны обсудили соглашение о свободной торговле, подготовку кадров и "
+                          "совместные проекты в логистике.", "2026-12-14")
+        assert _ids(_dedupe([uk, singapore])) == [1, 2]
+        # Its own repeat under another or the same headline, and another outlet under the same headline, still merge.
+        assert _ids(_dedupe([uk, {**uk, "id": 3, "title": "О встрече в Майами"}])) == [1]
+        assert _ids(_dedupe([uk, {**singapore, "id": 4, "source_id": "kun"}])) == [1]
+        # Fitch files one action in two sections; our two summaries of it are worded apart.
+        fitch = _item(5, "fitch", "Fitch Assigns National Electric Grid of Uzbekistan First Time Bb IDR Outlook Positive",
+                      "Fitch присвоило Национальным электрическим сетям Узбекистана первый международный рейтинг "
+                      "дефолта эмитента BB с позитивным прогнозом.", "2026-12-01")
+        assert _ids(_dedupe([fitch, {**fitch, "id": 6, "summary_ru": "Компания впервые получила оценку агентства, "
+                                     "что откроет ей внешние рынки капитала."}])) == [5]
+
+    def test_a_daily_figure_is_a_new_story_every_day(self) -> None:
+        days = [_item(1, "uzdaily", "Выработка электроэнергии в Узбекистане 20 ноября выросла на 2,6%",
+                      "20 ноября 2026 года Узбекистан выработал 260,4 млн кВт·ч электроэнергии, что на 2,6% "
+                      "больше, чем годом ранее.", "2026-11-21"),
+                _item(2, "uzdaily", "Выработка электроэнергии в Узбекистане выросла на 3,6%",
+                      "19 ноября электростанции Узбекистана выработали 258,8 млн кВт·ч, что на 3,6% больше "
+                      "показателя годом ранее — 249,9 млн кВт·ч.", "2026-11-20")]
+        assert _ids(_dedupe(days)) == [1, 2]
+
     def test_same_agency_action_for_different_issuers_stays_separate(self) -> None:
         """The rating-event shortcut is issuer-scoped, not a blanket agency/action match."""
         first = {

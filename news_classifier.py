@@ -522,6 +522,7 @@ never a claim of manipulation or "attack"):
 2. type — exactly one of:
    - "financial_report"  : earnings, filings, financial results, dividends declared/paid
    - "corporate_event"   : share issuance, M&A/stakes, listings, management/ownership changes, IPO/SPO
+                            (an act of a named company; a state visit or official meeting is not one)
    - "regulatory"        : central-bank rate, regulator (NAPP) rules, laws/decrees, tariffs, state programs
    - "market"            : trading/liquidity, FX/sum moves, commodity prices, sector/macro conditions
 3. tone — positive / neutral / negative FOR INVESTORS IN THE AFFECTED ISSUERS, and tone_score in [-1,1].
@@ -546,11 +547,17 @@ never a claim of manipulation or "attack"):
      even when they name the leading region ("inflation rose, most of all in Samarkand" -> []).
    - [] when a place is mentioned only in passing: a head office or a bank's address in Tashkent, a
      meeting room, a person's birthplace, "Tashkent" for the government, the name of a forum.
+   - [] for a national plan that names a region only as a pilot or an example.
    - "tc" only for events in the city itself; "tr" is the region around it, a different place.
    - The Fergana Valley as a whole is three regions, not "fe": use [] unless one of them is named.
 6. tickers — ONLY symbols from the provided issuer universe that the item is genuinely about. Empty if none.
+   The issuer has to be named in the text: sharing a sector with the story is not enough.
 7. sectors — affected sectors (e.g. "banking", "cement", "energy"), if any.
 8. summary_ru — YOUR OWN 1-2 sentence factual summary in Russian. Do NOT copy the source's wording.
+   Give the story's main figures when the text has them. Never say that details are missing,
+   undisclosed or not in the headline: you may not have been shown the whole article.
+   Keep the status of each decision as the text gives it: approved, signed, planned, proposed
+   or only discussed. Never put things of different status under one verb.
 9. summary_en / summary_uz — THE SAME summary in English and in Uzbek (Latin script).
    Same facts, same figures, same length as summary_ru — a translation of your own summary,
    not a second opinion and not a longer one. Uzbek in Latin script only, never Cyrillic.
@@ -921,6 +928,8 @@ def _format_item(item: dict[str, Any]) -> str:
     snippet = (item.get("snippet") or item.get("summary") or "").strip()
     if snippet:
         parts.append(f"SNIPPET: {snippet[:1200]}")
+    elif item.get("lead"):
+        parts.append(f"ARTICLE OPENING: {item['lead']}")
     parts.append(f"URL: {item.get('url', '')}")
     return "\n".join(parts)
 

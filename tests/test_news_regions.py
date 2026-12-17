@@ -388,6 +388,13 @@ class TestThePeriodAndItsDetails:
         assert [it["regions"] for it in items] == [[]]
         assert notes["total"] == 1 and not any(notes["regions"].values())
 
+    def test_a_presidential_story_is_on_the_map_where_it_happens(self, store) -> None:
+        store(1, 0, place="В Самарканде:", source_id="president", type="regulatory")
+        notes: dict = {}
+        items = ns.get_news_feed(include_regions=True, notes=notes)
+        assert [it["regions"] for it in items] == [["sa"]]
+        assert notes["regions"]["sa"] == 1
+
     def test_each_region_names_its_latest_story_whatever_the_page_shows(self, store) -> None:
         store(1, 0, days=3, title="В Самарканде открыли завод стекла", impact="high")
         store(1, 1, days=1, title="Самаркандский аэропорт принял новый рейс")

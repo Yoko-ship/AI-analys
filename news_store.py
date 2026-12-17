@@ -899,18 +899,23 @@ def _story_key(it: dict[str, Any]) -> tuple[Any, ...]:
     numbers = _number_tokens(it)
     figures = {n for n in numbers if len(n) > 1 and not _YEAR_RE.fullmatch(n)}
     return (_title_words(it.get("title")), s_words, numbers, figures,
-            _parse_dt(it.get("published_at")), _rating_event_signature(it))
+            _parse_dt(it.get("published_at")), _rating_event_signature(it),
+            (str(it.get("source_id") or ""), str(it.get("title") or "").strip().casefold()))
 
 
 def _same_story(a: tuple[Any, ...], b: tuple[Any, ...], threshold: float) -> bool:
     """Whether two :func:`_story_key` s are one story; the rules are on _dedupe_stories."""
-    a_t, a_s, a_nums, a_figs, a_when, a_rating = a
-    b_t, b_s, b_nums, b_figs, b_when, b_rating = b
+    a_t, a_s, a_nums, a_figs, a_when, a_rating, (a_source, a_title) = a
+    b_t, b_s, b_nums, b_figs, b_when, b_rating, (b_source, b_title) = b
     if a_when and b_when and abs((a_when - b_when).total_seconds()) / 3600.0 > _DEDUP_WINDOW_H:
         return False
     if a_rating and b_rating and a_rating[:2] == b_rating[:2] and a_rating[2] & b_rating[2]:
         return True
-    score = _jaccard(a_t, b_t) if a_t and b_t else 0.0
+    # One publisher words its headlines to a template («Президент Узбекистана встретился с …»),
+    # so between two of its own stories a similar headline proves nothing: it takes the same
+    # headline or a similar summary.
+    templated = a_source and a_source == b_source and a_title != b_title and a_s and b_s
+    score = _jaccard(a_t, b_t) if a_t and b_t and not templated else 0.0
     if a_s and b_s:
         score = max(score, _jaccard(a_s, b_s))
     return (score >= threshold
@@ -1063,10 +1068,12 @@ _hidden_ids: set[str] | None = None
 _disclosure_ids: set[str] | None = None
 
 # A story classified as regulation is publishable only when it comes from the
-# regulator itself or from the statutory OpenInfo disclosure feed.  Other
-# outlets still remain valid sources for market and corporate stories; this is
-# a per-class editorial rule, not a source-wide block.
-REGULATORY_SOURCE_IDS = frozenset({"napp", "openinfo_facts"})
+# regulator itself, from the statutory OpenInfo disclosure feed or from the
+# president's own site.  Other outlets still remain valid sources for market and
+# corporate stories; this is a per-class editorial rule, not a source-wide block.
+REGULATORY_SOURCE_IDS = frozenset({"napp", "openinfo_facts", "president"})
+# The president's stories are visits and meetings held somewhere, so they keep a region.
+_PLACELESS_SOURCE_IDS = REGULATORY_SOURCE_IDS - {"president"}
 
 
 def hidden_source_ids() -> set[str]:
@@ -1333,7 +1340,7 @@ _REGION_COLUMNS = "p.regions_json, p.regions_editor_json"
 def _has_no_region(item: dict[str, Any]) -> bool:
     """A filing or a decree names an address, not the place of an event."""
     source = str(item.get("source_id") or "")
-    return source in REGULATORY_SOURCE_IDS or source in disclosure_source_ids()
+    return source in _PLACELESS_SOURCE_IDS or source in disclosure_source_ids()
 
 
 def _story_regions(item: dict[str, Any], row: Any) -> tuple[list[str], str | None]:

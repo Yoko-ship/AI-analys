@@ -108,6 +108,10 @@ just ordering by date. Three stages, all in one place so every consumer gets the
    because there a rewritten retelling and two same-template stories («Узбекистан и X
    обсудили проекты») overlap identically — measured 2026-08-11, what separates them is
    that two tellings of one fact quote the same number and two different stories never do.
+   Between two stories of **one publisher** a similar headline does not count, only the same
+   headline or a similar summary: outlets word recurring news to a template («Выработка
+   электроэнергии … выросла на …»). On 2,029 production stories (2026-12-17) the old rule had
+   merged different days' figures and different meetings.
    **Issuer disclosures are exempt on both sides**: the same issuer files «Сделка с
    аффилированным лицом» week after week — identical titles, distinct statutory facts, and
    merging them would silently drop a real disclosure.
@@ -165,6 +169,11 @@ Register it in `news_sources.json`; the keys are described in its `_legend`. Thr
   reads the formats publishers use; an archive sitemap with only `<lastmod>` needs `url_year`.
 - **Give it a logo** in `frontend/src/features/news/publisherLogos.js`, the file in
   `frontend/public/news-logos/`. `tests/news-publishers.test.js` fails without an entry.
+
+A source that lists headlines without a teaser needs nothing extra: `enrichment.read_leads` opens
+the article of each story that passed triage and the classifier reads its first 3,000 characters.
+Judged on the headline alone, it reported published figures as undisclosed and guessed an issuer.
+That text is not stored.
 
 A site that answers an automated reader with a bot challenge (OECD, 2026-12-15) stays disabled
 with a note: we do not work around it.
@@ -257,6 +266,7 @@ a re-run after a failed push costs nothing.
 | `kun` | ✅ **fixed** `/api/rss?lang=ru` | was the only Uzbek source |
 | `uzdaily` | ✅ `/rss` is Russian | host not reachable from every network; all stored rows detect `ru` |
 | `napp` | ✅ `/ru/…` | Russian titles, Uzbek slugs |
+| `president` | ✅ `/ru/lists/news` | |
 | `uzse` | — | produces **nothing**: `type: "html"` maps to the `fetch_pending` stub, and its sitemap is 68 static pages with no articles. `?locale=ru` exists if it is ever implemented |
 | `moodys` | ❌ none | `/ru/ratingsnewsmap.xml`, the `/ru/global/rss` research path and `ratings.moodys.com/ru` all return the English SPA shell |
 | `fitch` | ❌ none | `/ru` and `/site/ru` both serve `lang="en"` |
@@ -489,6 +499,7 @@ runs is lost for good. Measured 2026-07-25:
 | fitch | 502 global → **filtered** | ~5 business days | ~1 Uzbek hit/1–2 weeks | all that match |
 | spglobal | 218 global → **filtered** | ~1–2 days | ~1 Uzbek hit/1–2 weeks | all that match |
 | napp | 12 (listing) | ~13 days | ~0.5/day | all |
+| president | 15 (listing) | ~2.5 days | ~6/day | all |
 | thediplomat | 96 (Central Asia) | ~96 days | ~1/day | all (cap 15) |
 | trend | 25 (Central Asia) | ~10.5h | ~27 Uzbek/day | ~25 of 27 (cap 25) |
 | timesca | 10 (Uzbekistan) | ~50h | ~5/day | all (cap 10) |
@@ -625,7 +636,7 @@ by name, which is how you re-check one before bringing it back.
 
 ## MVP scope & what's pending
 
-Enabled now: `openinfo_facts`, `cbu`, `cbu_policy`, `cbu_releases`, `cbu_finstab`, `napp`, `moodys`, `fitch`, `spglobal`, `thediplomat`, `timesca`, `uza`, `uzse`, `spot`, `kun`, `uzdaily` (covers
+Enabled now: `openinfo_facts`, `cbu`, `cbu_policy`, `cbu_releases`, `cbu_finstab`, `napp`, `president`, `moodys`, `fitch`, `spglobal`, `thediplomat`, `timesca`, `uza`, `uzse`, `spot`, `kun`, `uzdaily` (covers
 taxonomy categories 1–9). Off the site: `trend` (paywall, 2026-08-09) and `kursiv` (customer's
 decision, 2026-08-11) — see *Taking a source off the site*. Working today: RSS / html_list / sitemap / openinfo fetch + classify + store + push + serve +
 `search_news`. **Pending adapters** (clearly stubbed, return `[]` with a log):
@@ -675,6 +686,14 @@ rules. It has no RSS and no sitemap — every feed path returns the same catch-a
 listing page is the only machine-readable route; `robots.txt` is `Disallow:` with an **empty**
 value, which permits crawling. It also publishes exam notices and seminars, so unlike `moodys`
 it is deliberately **not** exempt from the relevance floor — the classifier sorts it.
+
+**president.uz** (2026-12-17) has no feed and an empty sitemap, so its Russian listing page goes
+through the same adapter. It is the primary source for presidential decisions and is therefore in
+`REGULATORY_SOURCE_IDS`: in a dry run over 45 stories the classifier kept 17 and filed 13 of them
+as `regulatory`, which the read side hides from every other outlet. Unlike `napp`, its stories
+keep their region. The pictures are the listing's 450px ones: the article pages only have 1900px files of
+1.0–2.4 MB each, too heavy for a feed. The site asks for a link back to it wherever its material
+is used; every card has one.
 
 ### The second rating agency, the regional desk, and two that stay shut (2026-07-28)
 

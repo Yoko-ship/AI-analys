@@ -206,8 +206,11 @@ def run(*, only: str | None = None, limit: int = 40, push: bool = True, dry_run:
         records.append({**it, "model": usage.model or model, **rejected.model_dump()})
         triaged_out += 1
 
-    # gate 2, batched.
-    for it, cls in zip(survivors, classify_items(survivors, universe, usage=usage)):
+    # gate 2, batched. Stories that came as a bare headline are read with their opening.
+    by_id = {s["id"]: s for s in sources}
+    leads = collectors_news_enrichment.read_leads(survivors, by_id)
+    to_classify = [{**it, "lead": leads.get(it["url"], "")} for it in survivors]
+    for it, cls in zip(survivors, classify_items(to_classify, universe, usage=usage)):
         # A failed classification (no API key, quota, outage) is NOT stored: URL dedup
         # would then bury the item as irrelevant forever. Left unstored, it is simply
         # re-fetched and re-classified on the next run.
@@ -258,7 +261,6 @@ def run(*, only: str | None = None, limit: int = 40, push: bool = True, dry_run:
     # 2b) preview images, for the RELEVANT items only: those are the cards the feed
     # renders, and a whole-site feed like kursiv's is ~85% off-topic — fetching pages
     # for items about to be filtered out would be almost all of the requests.
-    by_id = {s["id"]: s for s in sources}
     collectors_news_images.enrich_images(relevant, by_id)
     # And where the feed handed us a thumbnail, take the full-size original instead: a
     # 320px picture stretched across an article column is what a reader notices first.
