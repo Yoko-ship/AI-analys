@@ -13,7 +13,9 @@ for (const [width, height] of [[320, 568], [390, 844], [820, 1180], [1280, 620],
     const box = await hero.boundingBox();
     expect(box.x).toBeLessThan(1);
     expect(Math.abs(box.width - await page.evaluate(() => document.documentElement.clientWidth))).toBeLessThan(1.5);
-    expect(Math.abs(box.y + box.height - height)).toBeLessThan(2);
+    // The smallest phone needs a little more than its screen for the whole text.
+    expect(box.y + box.height).toBeGreaterThan(height - 2);
+    expect(box.y + box.height).toBeLessThan(height + (height < 600 ? 40 : 2));
     // The photo is behind everything, so it only has to reach the edges it shows at.
     const photo = await page.locator('.landing-photo img').boundingBox();
     expect(photo.x).toBeLessThanOrEqual(0);

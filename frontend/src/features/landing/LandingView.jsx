@@ -23,18 +23,19 @@ const LICENCE = 'https://creativecommons.org/licenses/by-sa/4.0/';
 // Every link is a real address, so the same markup works before and without
 // JavaScript: StaticLanding renders this component at build time.
 export function LandingView({ isAdmin = false, ...page }) {
+  const reading = useLandingSummary();
   return <CompanyPreviewProvider enabled={isAdmin} lang={normalizeLanguage(page.language)} changePeriod="1d" onOpenCompany={page.onOpenCompany}>
-    <LandingPage {...page} />
+    <LandingPage {...page} reading={reading} />
   </CompanyPreviewProvider>;
 }
 
 // Inside the provider, which redraws what it holds when an administrator is
 // recognised: the scene must then take hold of the new elements, not the old.
-function LandingPage({ language, onNavigate, onOpenCompany, onOpenNews, market, signedIn = false }) {
+function LandingPage({ language, onNavigate, onOpenCompany, onOpenNews, market, reading, signedIn = false }) {
   const lang = normalizeLanguage(language);
   const copy = LANDING_COPY[lang];
   const scene = useLandingScene();
-  const { status, data, busy, retry } = useLandingSummary();
+  const { status, data, busy, retry } = reading;
   // The summary opens the page at once for everyone. A signed-in reader's own
   // market data then takes over, once both of its parts have arrived.
   const own = signedIn && market?.marketRows.length > 0 ? market : null;
