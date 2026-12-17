@@ -1,7 +1,8 @@
 import { edHeadline, newsArticlePath } from '../news/index.js';
+import { RetryButton } from './RetryButton.jsx';
 import { newsDay } from './landingData.js';
 
-export function LandingNews({ copy, lang, items, status, go, article, onRetry }) {
+export function LandingNews({ copy, lang, items, status, busy, go, article, onRetry }) {
   return <section className="landing-block landing-news" aria-labelledby="landing-news-title">
     <header><h2 id="landing-news-title">{copy.newsTitle}</h2></header>
     {items?.length ? <ul className="landing-news-list">{items.map(item => <li key={item.id}>
@@ -12,7 +13,7 @@ export function LandingNews({ copy, lang, items, status, go, article, onRetry })
       : status === 'loading' ? <div className="landing-news-list landing-awaiting" role="status" aria-label={copy.newsLoading} />
       : items ? <p className="landing-unavailable">{copy.newsEmpty}</p>
       : <div className="landing-unavailable" role="alert"><p>{copy.newsError}</p>
-        <button type="button" className="landing-button landing-button--small" onClick={onRetry}>{copy.retry}</button></div>}
+        <RetryButton busy={busy} label={copy.retry} waiting={copy.newsLoading} onRetry={onRetry} /></div>}
     <a className="landing-more" {...go('news')}>{copy.allNews}</a>
   </section>;
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PANEL_SPOT, approach, introAt, panelAt, photoTransform, sceneAt } from '../frontend/src/features/landing/landingScene.js';
+import { PANEL_SPOT, approach, fits, introAt, panelAt, photoTransform, sceneAt } from '../frontend/src/features/landing/landingScene.js';
 
 const metrics = { view: 900, storyTop: 0, storyHeight: 2250, stageHeight: 900, afterTop: 2250, afterHeight: 4000, stampTop: 3000, stampHeight: 800 };
 
@@ -35,4 +35,11 @@ test('the photo comes closer and never shows its edge', () => {
   assert.equal(scale({ p: 0, q: 0 }), 1);
   assert.equal(introAt(0), 0);
   assert.equal(introAt(2700), 1);
+});
+
+test('the scene is used only where every text has room below the header', () => {
+  const room = { view: 568, header: 60, texts: [{ height: 420, below: 45 }, { height: 440, below: 45 }] };
+  assert.equal(fits(room), true);
+  assert.equal(fits({ ...room, texts: [...room.texts, { height: 460, below: 45 }] }), false);
+  assert.equal(fits({ ...room, view: 390 }), false);
 });

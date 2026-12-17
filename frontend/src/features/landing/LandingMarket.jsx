@@ -3,13 +3,15 @@ import { marketDisplayPrice } from '../../shared/marketModel.jsx';
 import { sectorLabel } from '../../shared/marketCopy.jsx';
 import { compact, price } from '../../lib/format.js';
 import { shareName } from './CompanyCard.jsx';
+import { RetryButton } from './RetryButton.jsx';
 import { LANDING_SECTORS, changeText, dayDigits } from './landingData.js';
 
 const SHOWN = 6;
 
-export function LandingMarket({ copy, lang, shares, status, whole, go, company, onRetry }) {
+export function LandingMarket({ copy, lang, shares, status, whole, signedIn, busy, go, company, onRetry }) {
   const [picked, setPicked] = useState('');
-  const sectors = LANDING_SECTORS.filter(sector => shares.some(share => share.sector === sector));
+  const loading = status === 'loading' && !shares.length;
+  const sectors = loading ? LANDING_SECTORS : LANDING_SECTORS.filter(sector => shares.some(share => share.sector === sector));
   // A refresh can leave the picked sector without trades; show everything then.
   const sector = sectors.includes(picked) ? picked : '';
   const rows = shares.filter(share => !sector || share.sector === sector).slice(0, SHOWN);
@@ -17,7 +19,7 @@ export function LandingMarket({ copy, lang, shares, status, whole, go, company, 
     <div className="landing-market-head">
       <header><h2 id="landing-market-title">{copy.marketTitle}</h2><p>{copy.marketDescription}</p></header>
       {sectors.length > 1 && <div className="landing-chips" role="group" aria-label={copy.sector}>
-        {['', ...sectors].map(key => <button type="button" key={key} aria-pressed={sector === key} onClick={() => setPicked(key)}>
+        {['', ...sectors].map(key => <button type="button" key={key} disabled={loading} aria-pressed={sector === key} onClick={() => setPicked(key)}>
           {key ? sectorLabel(lang, key) : copy.wholeMarket}</button>)}
       </div>}
     </div>
@@ -36,14 +38,14 @@ export function LandingMarket({ copy, lang, shares, status, whole, go, company, 
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
         </div>)}
       </div>
-      <p className="landing-source">{copy.source(dayDigits(rows[0].day))} {!whole && copy.onlySix}</p>
-      <a className="landing-more" {...go('market')}>{whole ? copy.fullMarket : copy.signInForAll}</a>
+      <p className="landing-source">{copy.source(dayDigits(rows[0].day))} {!whole && shares.length >= SHOWN && (sector ? copy.sectorOfSix : copy.onlySix)}</p>
+      <a className="landing-more" {...go('market')}>{signedIn ? copy.fullMarket : copy.signInForAll}</a>
     </> : status === 'loading' ? <><div className="landing-table landing-awaiting" role="status" aria-label={copy.loading}>
       {Array.from({ length: SHOWN + 1 }, (_, i) => <div className="landing-row landing-row--empty" key={i} />)}
     </div>
       <noscript><a className="landing-more" {...go('market')}>{copy.signInForAll}</a></noscript></> : <div className="landing-unavailable" role="alert">
       <p>{copy.noTrading} <a {...go('issuers')}>{copy.openCatalog}</a></p>
-      <button type="button" className="landing-button landing-button--small" onClick={onRetry}>{copy.retry}</button>
+      <RetryButton busy={busy} label={copy.retry} waiting={copy.loading} onRetry={onRetry} />
     </div>}
   </section>;
 }

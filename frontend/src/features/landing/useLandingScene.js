@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { PANEL_SPOT, approach, introAt, panelAt, photoTransform, sceneAt, stampTransform } from './landingScene.js';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { PANEL_SPOT, approach, fits, introAt, panelAt, photoTransform, sceneAt, stampTransform } from './landingScene.js';
 
 const now = () => globalThis.performance?.now() ?? 0;
 
@@ -7,7 +7,7 @@ const now = () => globalThis.performance?.now() ?? 0;
  *  It draws only while something is still moving, and measures only on resize. */
 export function useLandingScene() {
   const story = useRef(null), stage = useRef(null), after = useRef(null);
-  const photo = useRef(null), dim = useRef(null), stamp = useRef(null), stampBlock = useRef(null);
+  const ruler = useRef(null), photo = useRef(null), dim = useRef(null), stamp = useRef(null), stampBlock = useRef(null);
   const reveal = useRef(() => {});
   // The prepared HTML may already have started the opening; carry on from there.
   const [[introStarted, introDelay]] = useState(() => {
@@ -17,7 +17,7 @@ export function useLandingScene() {
     return [at, `${(at - now()).toFixed(0)}ms`];
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = document.documentElement;
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const touch = matchMedia('(pointer: coarse)').matches;
@@ -31,10 +31,17 @@ export function useLandingScene() {
       written[key] = value;
       element.style[property] = value;
     };
+    const panels = [...stage.current.children].filter(element => element.matches('.landing-panel'));
     const measure = () => {
+      // The smallest height a phone's own bars leave, whatever they do now.
+      const view = ruler.current.offsetHeight;
+      story.current.toggleAttribute('data-flow', !fits({
+        view, header: document.querySelector('.topbar')?.offsetHeight || 0,
+        texts: panels.map(panel => ({ height: panel.firstElementChild.offsetHeight, below: parseFloat(getComputedStyle(panel).paddingBottom) })),
+      }));
       const top = element => element.getBoundingClientRect().top + window.scrollY;
       metrics = {
-        view: Math.min(stage.current.offsetHeight, window.innerHeight),
+        view,
         storyTop: top(story.current), storyHeight: story.current.offsetHeight, stageHeight: stage.current.offsetHeight,
         afterTop: top(after.current), afterHeight: after.current.offsetHeight,
         stampTop: top(stampBlock.current), stampHeight: stampBlock.current.offsetHeight,
@@ -72,7 +79,7 @@ export function useLandingScene() {
     Object.assign(shown, sceneAt(window.scrollY, metrics));
     schedule();
     const sizes = new ResizeObserver(remeasure);
-    for (const element of [story.current, stage.current, after.current]) sizes.observe(element);
+    for (const element of [ruler.current, story.current, after.current, ...panels.map(panel => panel.firstElementChild)]) sizes.observe(element);
     window.addEventListener('scroll', schedule, { passive: true });
     if (!still) window.addEventListener('pointermove', point, { passive: true });
     reveal.current = panel => {
@@ -91,7 +98,7 @@ export function useLandingScene() {
   }, [introStarted]);
 
   return {
-    refs: { story, stage, after, photo, dim, stamp, stampBlock },
+    refs: { story, stage, after, ruler, photo, dim, stamp, stampBlock },
     // Zero or negative: how long ago the opening began.
     introDelay,
     showPanel: useCallback(panel => reveal.current(panel), []),

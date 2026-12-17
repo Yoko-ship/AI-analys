@@ -13,6 +13,7 @@ export function useLandingSummary() {
     return { status: kept ? 'ready' : 'loading', data: kept || null };
   });
   const [request, setRequest] = useState(0);
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     const keep = pageData.keeper(SUMMARY);
@@ -31,7 +32,8 @@ export function useLandingSummary() {
       })
       .catch(error => {
         if (error.name !== 'AbortError') setState(previous => previous.data ? previous : { status: 'error', data: null });
-      });
+      })
+      .finally(() => { if (!controller.signal.aborted) setBusy(false); });
     const refresh = () => {
       if (document.visibilityState === 'visible' && Date.now() - readAt > STALE_AFTER) { readAt = Date.now(); setRequest(n => n + 1); }
     };
@@ -39,8 +41,8 @@ export function useLandingSummary() {
     return () => { controller.abort(); document.removeEventListener('visibilitychange', refresh); };
   }, [request]);
   const retry = useCallback(() => {
-    setState(previous => previous.data?.market && previous.data?.news ? previous : { ...previous, status: 'loading' });
+    setBusy(true);
     setRequest(n => n + 1);
   }, []);
-  return { ...state, retry };
+  return { ...state, busy, retry };
 }

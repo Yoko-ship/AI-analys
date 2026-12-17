@@ -9,6 +9,7 @@ export function LandingStory({ copy, lang, scene, shares, leaders, issuers, fail
   const own = panel => ({ onFocus: () => scene.showPanel(panel) });
   return <section className="landing-story" ref={scene.refs.story} aria-labelledby="landing-headline">
     <div className="landing-stage" ref={scene.refs.stage} data-panel="a">
+      <i className="landing-ruler" ref={scene.refs.ruler} aria-hidden="true" />
       <div className="landing-panel landing-hero" {...own('a')}>
         <div className="landing-hero-copy">
           <h1 className="lv-h1" id="landing-headline">{copy.title.map((line, i) => <span key={line} className="landing-line" style={{ '--line': i }}>{i > 0 && ' '}<span>{line}</span></span>)}</h1>

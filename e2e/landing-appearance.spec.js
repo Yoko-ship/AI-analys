@@ -113,14 +113,60 @@ test('the keyboard brings up the text its focus goes to', async ({ page }) => {
   }
 });
 
+for (const role of ['reader', 'admin']) {
+  test(`the scene still follows the scroll once a ${role} is recognised`, async ({ page }) => {
+    let recognise;
+    await setupLanding(page);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.addInitScript(() => sessionStorage.setItem('uz_stock_analyzer_token', 'landing-reader'));
+    await page.route('**/api/auth/me', route => new Promise(resolve => {
+      recognise = () => resolve(route.fulfill({ json: { user: { id: 7, email: 'reader@example.test', is_admin: role === 'admin' } } }));
+    }));
+    await page.goto('/');
+    await expect(page.locator('.lv-h1')).toBeVisible();
+    await expect.poll(() => typeof recognise).toBe('function');
+    recognise();
+    await expect(page.getByRole('button', { name: /reader@example\.test/ })).toBeVisible();
+    await expect.poll(() => panels(page)).toEqual([1, 0, 0]);
+    await scrollStory(page, 0.8);
+    await expect.poll(() => panels(page)).toEqual([0, 0, 1]);
+    await expect.poll(() => page.locator('.landing-photo img').evaluate(el => new DOMMatrix(getComputedStyle(el).transform).a)).toBeGreaterThan(1.07);
+  });
+}
+
+// Whether the texts fit depends on the language, the data and the fonts, not
+// only on the window. None may start under the header, in either arrangement.
+for (const [width, height] of [[844, 390], [320, 568], [320, 640], [375, 580], [390, 580], [1280, 562], [1280, 600], [1366, 625], [1366, 657]]) {
+  for (const language of ['ru', 'uz', 'en']) {
+    test(`no opening text hides under the header at ${width}x${height} in ${language}`, async ({ page }) => {
+      await setupGuestLanding(page, { width, height, language, motion: 'reduce' });
+      await page.goto(language === 'uz' ? '/uz' : '/');
+      await expect(rows(page)).toHaveCount(6);
+      await page.evaluate(() => document.fonts.ready);
+      for (const [panel, text] of [['.landing-hero', 'h1'], ['.landing-leader', 'h2'], ['.landing-sectors', 'h2']]) {
+        await expect.poll(() => page.evaluate(([panel, text]) => {
+          const header = document.querySelector('.topbar').getBoundingClientRect().bottom;
+          const story = document.querySelector('.landing-story'), stage = document.querySelector('.landing-stage');
+          const box = document.querySelector(panel);
+          if (story.hasAttribute('data-flow')) window.scrollTo(0, box.getBoundingClientRect().top + window.scrollY);
+          else window.scrollTo(0, (story.offsetHeight - stage.offsetHeight) * { '.landing-hero': 0, '.landing-leader': 0.32, '.landing-sectors': 0.78 }[panel]);
+          return getComputedStyle(box).opacity === '1' && box.querySelector(text).getBoundingClientRect().top >= header;
+        }, [panel, text]), { message: panel }).toBe(true);
+      }
+    });
+  }
+}
+
 test('a window too low for the scene shows its texts one after another', async ({ page }) => {
   await setupGuestLanding(page, { width: 844, height: 390 });
   await page.goto('/');
   await expect(rows(page)).toHaveCount(6);
-  expect(await panels(page)).toEqual([1, 1, 1]);
-  const tops = await page.locator('.landing-panel').evaluateAll(all => all.map(el => el.getBoundingClientRect().top));
-  expect(tops[1]).toBeGreaterThan(tops[0]);
-  expect(tops[2]).toBeGreaterThan(tops[1]);
+  await expect.poll(() => panels(page)).toEqual([1, 1, 1]);
+  // Turning the phone upright brings the scene back, and back again.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => panels(page)).toEqual([1, 0, 0]);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect.poll(() => panels(page)).toEqual([1, 1, 1]);
 });
 
 test('a sector button leaves only its own companies', async ({ page }) => {
@@ -134,7 +180,18 @@ test('a sector button leaves only its own companies', async ({ page }) => {
     await expect(chips.filter({ hasText: name })).toHaveAttribute('aria-pressed', 'true');
     await expect(rows(page).locator('b')).toHaveText(tickers);
     for (const row of await rows(page).all()) await expect(row).toBeVisible();
+    // A guest's filter covers the six shares only, and says so.
+    await expect(page.locator('.landing-source')).toContainText(name === 'Весь рынок' ? 'Показаны шесть акций с наибольшим оборотом.'
+      : 'Отрасль показана только среди шести акций с наибольшим оборотом.');
   }
+});
+
+test('a session of fewer shares than the summary holds is not called a selection', async ({ page }) => {
+  const market = { ...landingSummary.market, stocks: landingSummary.market.stocks.slice(0, 4) };
+  await setupGuestLanding(page, { summary: { ...landingSummary, market } });
+  await page.goto('/');
+  await expect(rows(page)).toHaveCount(4);
+  await expect(page.locator('.landing-source')).not.toContainText('шесть');
 });
 
 test('the figures are the session’s own', async ({ page }) => {
@@ -238,6 +295,80 @@ test('half a summary shows the half there is', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('.landing-news-row')).toHaveCount(3);
   await expect(page.locator('.landing-market').getByRole('alert')).toBeVisible();
+  // Asking again shows that it is asking.
+  let answer;
+  await page.route('**/api/landing', route => new Promise(resolve => { answer = () => resolve(route.fulfill({ json: landingSummary })); }));
+  const retry = page.locator('.landing-market .landing-unavailable button');
+  await retry.click();
+  await expect(retry).toHaveText('Загрузка котировок…');
+  await expect.poll(() => typeof answer).toBe('function');
+  answer();
+  await expect(rows(page)).toHaveCount(6);
+});
+
+test('a slow answer does not move the page under the reader', async ({ page }) => {
+  let answer;
+  await setupGuestLanding(page, { width: 390, height: 844, summary: route => new Promise(resolve => { answer = () => resolve(route.fulfill({ json: landingSummary })); }) });
+  await page.goto('/');
+  await expect(page.locator('.landing-chips button')).toHaveCount(4);
+  await page.evaluate(() => document.fonts.ready);
+  const top = () => page.locator('.landing-news').evaluate(el => el.getBoundingClientRect().top + window.scrollY);
+  const before = await top();
+  await expect.poll(() => typeof answer).toBe('function');
+  answer();
+  await expect(rows(page)).toHaveCount(6);
+  expect(Math.abs(await top() - before)).toBeLessThan(40);
+});
+
+test('a member whose own market data is late or fails is not asked to sign in', async ({ page }) => {
+  await setupLanding(page);
+  await setupLandingMember(page);
+  await page.route('**/api/market/stocks?*', route => route.fulfill({ status: 503, json: { detail: 'down' } }));
+  await page.goto('/');
+  await expect(rows(page)).toHaveCount(5);
+  await expect(page.locator('.account-button')).toBeVisible();
+  await expect(page.locator('.landing-market .landing-more')).toHaveText('Все акции');
+});
+
+for (const theme of ['light', 'dark']) test(`a member's letter and notifications are readable over the photo in ${theme}`, async ({ page }, testInfo) => {
+  await setupLanding(page, { theme });
+  await setupLandingMember(page);
+  await page.route('**/api/notifications**', route => route.fulfill({ json: { ok: true, notifications: [
+    { id: 1, ticker: 'HMKB', report_form: 'NSBU', year: 2026, quarter: 3, detected_at: '2026-12-15T08:00:00Z' }] } }));
+  await page.goto('/');
+  await page.locator('.notif-bell').click();
+  const panel = page.locator('.notif-panel');
+  await expect(panel).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('notifications.png') });
+  const contrasts = await page.evaluate(() => {
+    const numbers = color => color.match(/[\d.]+/g).map(Number);
+    const light = ([r, g, b]) => [r, g, b].map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+      .reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+    const ratio = (text, surface) => {
+      const a = light(numbers(getComputedStyle(text).color)), b = light(numbers(getComputedStyle(surface).backgroundColor));
+      return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+    };
+    const avatar = document.querySelector('.topbar .account-avatar'), panel = document.querySelector('.notif-panel');
+    return [ratio(avatar, avatar), ...[...panel.querySelectorAll('.panel-label, .notif-item-title, .notif-item-sub, .notif-empty, .notif-panel-actions button')].map(el => ratio(el, panel))];
+  });
+  expect(contrasts.length).toBeGreaterThan(2);
+  for (const contrast of contrasts) expect(contrast).toBeGreaterThanOrEqual(3.9);
+});
+
+test('the address of the table opens at the table', async ({ page }) => {
+  await setupGuestLanding(page);
+  await page.goto('/#landing-market');
+  await expect(page.locator('#landing-market-title')).toBeInViewport();
+});
+
+test('a wide logo is shown whole', async ({ page }) => {
+  const market = structuredClone(landingSummary.market);
+  market.securities.UZNF.logo_url = '/logos/UZNF.svg';
+  await setupGuestLanding(page, { summary: { ...landingSummary, market } });
+  await page.goto('/');
+  const logo = page.locator('.landing-leader .chip-logo');
+  await expect(logo).toHaveCSS('object-fit', 'contain');
+  expect((await logo.boundingBox()).width).toBeGreaterThan(60);
 });
 
 test('a member sees the whole market’s leaders in each sector, with company logos', async ({ page }) => {

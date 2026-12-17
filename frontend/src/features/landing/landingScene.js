@@ -14,6 +14,12 @@ export function panelAt(progress) {
   return PANELS[TAKES_OVER.filter(start => progress >= start).length - 1] || PANELS[0];
 }
 
+/** Whether every text fits between the header and the foot of the window. If one
+ *  does not, the texts follow one another down the page instead. */
+export function fits({ view, header, texts }) {
+  return texts.every(({ height, below }) => header + 12 + height + below <= view);
+}
+
 /** Everything the scroll position decides, from measurements taken beforehand. */
 export function sceneAt(scroll, m) {
   const run = m.storyHeight - m.stageHeight;
