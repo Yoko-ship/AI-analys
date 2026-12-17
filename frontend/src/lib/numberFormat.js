@@ -81,11 +81,17 @@ export function formatChangePercent(value, language, digits = 2) {
   return `${r > 0 ? "+" : ""}${formatRatio(r, digits, language)}%`;
 }
 
-/** A session move as the board writes it — «-1 699 · -5,16%» — so the company
- * header cannot print the same move in another notation. */
+/** The same move in money — «+2 229,02», «-1 699». */
+export function formatChangeAmount(value, language) {
+  const number = safeNumber(value);
+  if (number === null) return "—";
+  const r = settled(number, 2);
+  return `${r > 0 ? "+" : ""}${formatMarketNumber(r, language)}`;
+}
+
+/** A session move on one line — «-1 699 · -5,16%» — so the company header cannot
+ * print the same move in another notation than the board. */
 export function formatMarketChange(value, percent, language) {
-  const v = safeNumber(value), p = safeNumber(percent);
-  if (v === null || p === null) return "—";
-  const r = settled(v, 2);
-  return `${r > 0 ? "+" : ""}${formatMarketNumber(r, language)} · ${formatChangePercent(p, language)}`;
+  if (safeNumber(value) === null || safeNumber(percent) === null) return "—";
+  return `${formatChangeAmount(value, language)} · ${formatChangePercent(percent, language)}`;
 }

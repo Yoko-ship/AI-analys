@@ -25,7 +25,7 @@ test("the bonds table has one search and no share controls around it", async ({ 
   await expect(rows).toHaveCount(2);
 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Облигации");
-  await expect(page.locator(".market-search input")).toHaveCount(0);
+  await expect(page.locator(".market-hero-search input")).toHaveCount(0);
   await expect(page.locator(".market-export-btn, .market-cols-btn, .market-period-row, .market-fav-filter")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Избранное|Экспорт CSV|Колонки/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "1М", exact: true })).toHaveCount(0);
@@ -39,14 +39,14 @@ test("the bonds table has one search and no share controls around it", async ({ 
   // The share board gets its own controls back.
   await page.getByRole("button", { name: "Акции", exact: true }).click();
   await expect(tickers(page)).toHaveCount(3);
-  await expect(page.locator(".market-search input")).toBeVisible();
+  await expect(page.locator(".market-hero-search input")).toBeVisible();
   await expect(page.getByRole("button", { name: /Экспорт CSV/ })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
 test("a company is found by its everyday and Cyrillic spelling", async ({ page }) => {
   await openBoard(page, ["volume"], null, null, SHARES);
-  const search = page.locator(".market-search input");
+  const search = page.locator(".market-hero-search input");
   for (const query of ["узбектелеком", "Uzbektelecom", "O‘zbektelekom", "ozbektelekom", "uztl"]) {
     await search.fill(query);
     await expect(tickers(page), query).toHaveText(["UZTL"]);
@@ -108,7 +108,7 @@ test("either share class's name finds both", async ({ page }) => {
   await openBoard(page, ["volume"], null, null, [
     share("SQBN", `"O'zbekiston sanoat - qurilish banki" aksiyadorlik tijorat banki`, 1e9, "2026-11-06"),
     { ...share("SQBNP", "O'zsanoatqurilishbank ATB", 1e8, "2026-11-06"), share_type: "preferred" }, ...SHARES]);
-  await page.locator(".market-search input").fill("Узсаноаткурилишбанк");
+  await page.locator(".market-hero-search input").fill("Узсаноаткурилишбанк");
   await expect(tickers(page)).toHaveCount(2);
   await expect(tickers(page).filter({ hasText: "SQBN" })).toHaveCount(2);
   // The class filter hides the other class, not the name it lends.
@@ -120,7 +120,7 @@ for (const path of ["/market", "/heatmap"]) test(`the usual name finds a class t
   await openBoard(page, ["volume"], null, null, [
     share("UZNGP", `"O'zbekiston neftgaz" AJ (привилегированные)`, 1e8, "2026-11-06"), ...SHARES]);
   if (path === "/market") {
-    await page.locator(".market-search input").fill("Узбекнефтегаз");
+    await page.locator(".market-hero-search input").fill("Узбекнефтегаз");
     await expect(tickers(page)).toHaveText(["UZNGP"]);
   } else {
     await page.goto(path);

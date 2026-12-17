@@ -108,7 +108,7 @@ for (const admin of [false, true]) test(`incomplete trade statistics stay off th
 test("readers see the successful quote update, not a newer mirror timestamp", async ({ page }) => {
   await openBoard(page, ["date"], null, "2026-11-03T16:31:00Z");
   const status = page.getByTestId("market-last-update");
-  await expect(status).toContainText("Последнее обновление котировок");
+  await expect(status).toContainText("котировки на");
   await expect(status.locator("time")).toHaveAttribute("datetime", "2026-11-03T16:31:00Z");
   await expect(status).toContainText("21:31"); // Tashkent, independent of browser timezone
   await expect(status).toContainText("2026");
@@ -154,7 +154,7 @@ test("daily changes show each stock's latest traded session and export its real 
   ];
   await openBoard(page, ["change"], null, null, quotes);
   const changeCell = ticker => page.locator(".market-table tbody tr").filter({hasText: ticker}).locator("td").last();
-  await expect(changeCell("UQEQ")).toContainText(/-5\s?000.*-6,67%/);
+  await expect(changeCell("UQEQ")).toContainText(/-6,67%.*-5\s?000/);
   await expect(changeCell("UQEQ")).toContainText("18.11.2026");
   await expect(changeCell("TRSBP")).toContainText("0%");
   await expect(changeCell("TRSBP")).toContainText("18.11.2026");

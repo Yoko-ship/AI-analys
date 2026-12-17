@@ -505,17 +505,18 @@ html.is-native-app {
   }
 
   .is-native-app .market-layout .market-table-wrap > .market-table th,
+  .is-native-app .market-sticky-head .market-sticky-head__table th,
   .is-native-app .market-layout .market-table-wrap > .market-table td {
     padding-left: 6px;
     padding-right: 6px;
   }
 
-  .is-native-app .market-layout .market-table th.market-th-num .market-th-inner {
+  .is-native-app :is(.market-layout, .market-sticky-head) .market-table th.market-th-num .market-th-inner {
     width: auto;
     max-width: 88px;
   }
 
-  .is-native-app .market-layout .market-table th.market-th-num .market-th-label {
+  .is-native-app :is(.market-layout, .market-sticky-head) .market-table th.market-th-num .market-th-label {
     min-width: 0;
   }
 
@@ -529,20 +530,11 @@ html.is-native-app {
   }
 }
 
-.market-change-abs {
-  font: inherit;
-  letter-spacing: inherit;
-}
-
 @media (max-width: 480px) {
   /* The percent is the move a phone reader compares down the column; the
      amount stays on the company page. One line keeps a row one line tall. */
   .is-native-app .market-table .market-change-abs {
     display: none;
-  }
-
-  .is-native-app .market-layout .market-table-wrap .market-change-badge {
-    white-space: nowrap;
   }
 
   .is-native-app .market-layout .market-ticker-cell .chip-logo,
@@ -564,7 +556,7 @@ html.is-native-app {
   /* Header labels such as «Изм. (посл. сессия)» run to two lines; the cell
      grows to hold them instead of clipping them. */
   .is-native-app .market-layout .market-table-wrap > .market-table th,
-  .is-native-app .market-layout .market-sticky-head__table th {
+  .is-native-app .market-sticky-head .market-sticky-head__table th {
     height: auto;
     padding-top: 8px;
     padding-bottom: 8px;

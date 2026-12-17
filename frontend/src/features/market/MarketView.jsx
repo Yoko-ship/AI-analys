@@ -23,6 +23,8 @@ import { createMarketExport } from "./marketExport.js";
 import { useMarketExport } from "./useMarketExport.js";
 import { createMarketHeaders } from "./MarketHeaders.jsx";
 import { MarketHeader } from "./MarketHeader.jsx";
+import { MarketSession } from "./MarketSession.jsx";
+import { useShowSecurity } from "./useShowSecurity.js";
 import { MarketOverview } from "./MarketOverview.jsx";
 import { MarketMovers } from "./MarketMovers.jsx";
 import { isNativeApp } from "../../lib/nativeApp.js";
@@ -367,6 +369,22 @@ function MarketView({
     setMarketSector(null); onQueryChange(''); onTypeChange('stock'); setDirection('all');
     setFavOnly(false); setInactiveOnly(false); setSortKeys([]);
   };
+  // Choosing a security above the table must end with it on screen: filters that
+  // hide it give way, and the page moves to its row.
+  const showSecurity = useShowSecurity({
+    visibleRows,
+    wrapRef,
+    reveal: ticker => {
+      const row = sessionRows.find(item => item.ticker === ticker);
+      const shown = row && prepared.some(item => item.ticker === ticker && matchesDirection(item.changePercent, direction))
+        && matchesIndustry(row) && (!favOnly || hasFav(ticker));
+      if (row && !shown) {
+        setMarketSector(null); setDirection('all'); setFavOnly(false); onTypeChange('stock');
+        setInactiveOnly(isDormant(row));
+      }
+      onQueryChange(ticker);
+    }
+  });
   const viewControl = (<div className="market-view-toggle">
               <button type="button" className={viewMode === "heatmap" && mapPresentation === 'map' ? "active" : ""} data-track-control="market_view" data-track-value="heatmap" onClick={() => {setMapPresentation('map'); setViewMode("heatmap");}} title={lang === "en" ? "Market map" : lang === "uz" ? "Bozor xaritasi" : "Карта рынка"}>
                 <svg width="15" height="15" viewBox="0 0 15 15" fill="currentColor">
@@ -456,7 +474,9 @@ function MarketView({
         />}
         </MarketFilters>);
   return <section className={`market-layout${viewMode === "heatmap" ? " is-heatmap" : ""}`}>
-      <MarketHeader lang={lang} isAdmin={isAdmin} meta={meta} onRefresh={onRefresh} loading={loading} rows={rows} compact={viewMode !== "table"} bonds={bondTable} showSearch={viewMode === "table" && !bondTable} query={query} onQueryChange={onQueryChange} />
+      {viewMode === "table" && !bondTable && !otcActive && !nativeApp ? <MarketSession lang={lang} meta={meta} rows={sessionRows} isDormant={isDormant}
+        securities={smap} loading={loading} isAdmin={isAdmin} onRefresh={onRefresh} query={query} onQueryChange={onQueryChange} onPick={showSecurity} />
+      : <MarketHeader lang={lang} isAdmin={isAdmin} meta={meta} onRefresh={onRefresh} loading={loading} rows={rows} compact={viewMode !== "table"} bonds={bondTable} showSearch={viewMode === "table" && !bondTable} query={query} onQueryChange={onQueryChange} />}
 
       {nativeApp && !otcActive && !performance && type !== "bond" && <MarketMovers
         viewMode={viewMode}

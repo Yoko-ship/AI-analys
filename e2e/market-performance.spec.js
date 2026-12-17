@@ -97,12 +97,14 @@ test('search and column controls leave unchanged UZTL price cells alone', async 
   await page.keyboard.press('Escape');
   await page.locator('.market-hero-search input').pressSequentially('UZ');
   await expect(tickers(page)).toHaveCount(2);
+  await expect(page.getByRole('option')).toHaveCount(2);
   await page.locator('.market-table-wrap th[data-sort-key="last"]').click();
   await expect(tickers(page)).toHaveText(['UZTL','UZTLP']);
   await page.locator('.market-table-wrap th[data-sort-key="last"]').click();
   await expect(tickers(page)).toHaveText(['UZTLP','UZTL']);
   await frames(page);
-  expect(await page.evaluate(() => window.priceFormats)).toBe(before);
+  // The suggestions print both prices once for «U» and once for «UZ»; the table prints none again.
+  expect(await page.evaluate(() => window.priceFormats)).toBe(before + 4);
   // Filtering still changes the result, and a retained row still opens its issuer.
   await page.locator('.market-hero-search input').fill('UZTLP');
   await expect(tickers(page)).toHaveText(['UZTLP']);
@@ -115,7 +117,7 @@ test('ordinary and preferred filters reuse stock data while explicit refresh upd
   page.on('request', r => {if (/\/api\/(market\/|instruments)/.test(r.url())) requests.push(new URL(r.url()).pathname + new URL(r.url()).search);});
   await openBoard(page, ['volume','date'], null, null, stocks, {admin:true});
   await expect(tickers(page)).toHaveCount(2);
-  await expect(page.locator('.market-hero-actions .ghost-btn')).toBeEnabled();
+  await expect(page.locator('.market-session-refresh')).toBeEnabled();
   await frames(page);
   const before = requests.length;
   for (const [name, expected] of [['Обыкновенные',['UZTL']],['Привилегированные',['UZTLP']],['Все',['UZTL','UZTLP']]]) {
@@ -126,7 +128,7 @@ test('ordinary and preferred filters reuse stock data while explicit refresh upd
   expect(requests.slice(before)).toEqual([]);
   await page.route('**/api/market/stocks?*', route => route.fulfill({json:{stocks:stocks.map(stock => ({...stock,last_price:stock.last_price+100})),count:2}}));
   const refreshed = page.waitForRequest('**/api/market/stocks?type=stock&refresh=true');
-  await page.locator('.market-hero-actions .ghost-btn').click();
+  await page.locator('.market-session-refresh').click();
   await refreshed;
   await expect(body(page).locator('tr').filter({has:page.getByText('UZTL',{exact:true})})).toContainText(/21\s*080/);
   await expect(body(page).locator('tr').filter({has:page.getByText('UZTLP',{exact:true})})).toContainText(/12\s*780/);

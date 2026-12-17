@@ -1,5 +1,6 @@
 import { roundedDisplayValue } from "../lib/format.js";
 import { formatCompactNumber, formatRatio, safeNumber } from "./format.jsx";
+import { uzbekDay } from "../lib/dayMonth.js";
 import { marketRowDay, normalizeMarketDay, previousClose, tradeStatsApply } from "../lib/valuation.js";
 import { avgSharePrice, avgTradeValue } from "../lib/marketVolume.js";
 
@@ -38,8 +39,11 @@ function formatMarketTimestamp(value, language) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return String(value);
-  const locale = language === "en" ? "en-US" : language === "uz" ? "uz-Latn-UZ" : "ru-RU";
-  return new Intl.DateTimeFormat(locale, {
+  if (language === "uz") {
+    const part = (locale, options) => new Intl.DateTimeFormat(locale, { ...options, timeZone: "Asia/Tashkent" }).format(date);
+    return `${uzbekDay(part("en-CA", {}), { day: true, month: "short", year: true })}, ${part("ru-RU", { hour: "2-digit", minute: "2-digit" })}`;
+  }
+  return new Intl.DateTimeFormat(language === "en" ? "en-US" : "ru-RU", {
     day: "2-digit",
     month: "short",
     year: "numeric",
@@ -92,7 +96,8 @@ function marketStampTitle(meta, language) {
     const d = new Date(`${iso}T00:00:00`);
     const shown = Number.isNaN(d.getTime())
       ? raw
-      : new Intl.DateTimeFormat(language === "en" ? "en-US" : language === "uz" ? "uz-Latn-UZ" : "ru-RU",
+      : language === "uz" ? uzbekDay(iso, { day: true, month: "short", year: true })
+      : new Intl.DateTimeFormat(language === "en" ? "en-US" : "ru-RU",
           { day: "2-digit", month: "short", year: "numeric" }).format(d);
     lines.push(`${language === "en" ? "Trading session" : language === "uz" ? "Savdo sessiyasi" : "Торговая сессия"}: ${shown}`);
   }

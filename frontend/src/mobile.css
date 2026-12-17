@@ -689,16 +689,6 @@ iframe {
     font-size: 1.15rem;
   }
 
-  /* A 120px floor plus "+60 000 · +20%" on one line made the change column
-     wider than the price column. Let the badge wrap so ticker, last price and
-     change all land inside the first screen. */
-  .market-table-wrap .market-change-badge {
-    min-width: 0;
-    padding: 5px 7px;
-    font-size: 12px;
-    white-space: normal;
-  }
-
   /* Keep issuer details reachable on phones. The control is compact enough to
      live beside the ticker and opens the bottom sheet defined below. */
   .market-info-btn {

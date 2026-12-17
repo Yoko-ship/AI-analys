@@ -12,6 +12,7 @@
   gap: 12px;
 }
 
+.market-layout > .market-session,
 .market-layout > .market-hero-panel { order: 1; }
 .market-layout > .market-top-movers { order: 2; }
 .market-layout > .fx-bar { order: 3; }
@@ -1052,22 +1053,6 @@ html[data-theme="dark"] .market-layout .market-movers-tk .chip-logo {
   font-size: 0.95rem;
 }
 
-.market-layout .market-table td .market-change-badge {
-  min-width: 102px;
-  padding: 5px 9px;
-  border-radius: 6px;
-  font-size: 13px;
-  line-height: 1.15;
-}
-
-.market-layout .market-change-badge.tone-good {
-  border: 1px solid color-mix(in srgb, var(--success) 18%, transparent);
-}
-
-.market-layout .market-change-badge.tone-danger {
-  border: 1px solid color-mix(in srgb, var(--danger) 18%, transparent);
-}
-
 .market-layout .market-dormant-note {
   margin: 0;
   padding: 9px 12px;
@@ -1399,7 +1384,7 @@ html[data-theme="dark"] .market-layout .heatmap-tree-tile.is-neutral {
 
   .market-layout .market-table-wrap > .market-table th,
   .market-layout .market-table-wrap > .market-table td,
-  .market-layout .market-sticky-head__table th {
+  .market-sticky-head .market-sticky-head__table th {
     height: 48px;
     padding: 8px 9px;
   }
@@ -1410,8 +1395,9 @@ html[data-theme="dark"] .market-layout .heatmap-tree-tile.is-neutral {
   }
 
   .market-layout .market-table-wrap > .market-table td { font-size: 14px; }
-  .market-layout .market-table th.market-th-num .market-th-inner { width: 100px; max-width: 100px; flex-wrap: wrap; justify-content: flex-end; gap: 0 4px; }
-  .market-layout .market-table th.market-th-num .market-th-label { flex-basis: 100%; min-width: 0; }
+  /* The pinned header is drawn outside the board, with the board's column widths. */
+  :is(.market-layout, .market-sticky-head) .market-table th.market-th-num .market-th-inner { width: 100px; max-width: 100px; flex-wrap: wrap; justify-content: flex-end; gap: 0 4px; }
+  :is(.market-layout, .market-sticky-head) .market-table th.market-th-num .market-th-label { flex-basis: 100%; min-width: 0; }
   .market-layout .market-table-wrap .market-ticker-cell-inner { width: 166px; }
   .market-layout .market-table-wrap .market-ticker-info { flex: 1; min-width: 0; }
   .market-layout .market-table-wrap .market-ticker-info span { overflow-wrap: anywhere; }
@@ -1447,12 +1433,6 @@ html[data-theme="dark"] .market-layout .heatmap-tree-tile.is-neutral {
     display: flex;
     padding: 0;
     font-size: 12px;
-  }
-
-  .market-layout .market-table-wrap > .market-table td .market-change-badge {
-    min-width: 0;
-    padding: 5px 7px;
-    font-size: 12.25px;
   }
 
   .market-layout .market-top-movers {
@@ -1556,6 +1536,24 @@ html[data-theme="dark"] .market-layout .heatmap-tree-tile.is-neutral {
   }
 }
 
-@media (max-width: 380px) {
-  .market-layout .market-table-wrap .market-ticker-cell-inner { width: 146px; }
+/* The last price and the session's move are what a phone reader compares, so
+   both stay on the first screen: the two columns are as wide as their header's
+   controls, and the ticker takes what is left of any phone's width. */
+@media (max-width: 480px) {
+  .market-layout .market-table-wrap .market-ticker-cell-inner { width: clamp(130px, calc(100vw - 230px), 166px); }
+  :is(.market-layout, .market-sticky-head) .market-table th.market-th-num:is([data-sort-key="last"], [data-sort-key="change"]) {
+    .market-th-inner { width: 72px; max-width: 72px; gap: 0 2px; }
+    .term-info-btn { margin: 0; }
+    .market-th-grip { display: none; }
+  }
 }
+
+/* Below that the logo gives way before the ticker does. */
+@media (max-width: 400px) {
+  .market-layout .market-table-wrap .market-ticker-cell-inner { gap: 2px; }
+  .market-layout .market-table-wrap .market-ticker-cell-inner :is(.chip-logo, .chip-logo-fallback) { flex: 0 0 32px; width: 32px; min-width: 32px; height: 32px; margin-right: clamp(0px, calc(100vw - 365px), 6px); }
+}
+
+/* The floating scrollbar lies over the foot of the table; without this it
+   covered the last row, which is the only one after a search. */
+.market-layout .market-table-wrap { padding-bottom: 16px; }

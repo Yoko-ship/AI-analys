@@ -373,7 +373,7 @@ memberTest("module navigation preserves market filters through browser back and 
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/market");
-  await page.locator(".market-search input").fill("AGBA");
+  await page.locator(".market-hero-search input").fill("AGBA");
   const ticker = page.locator(".market-table-wrap .market-ticker-btn");
   await expect(ticker).toHaveText(["AGBA"]);
   await ticker.click();
@@ -381,7 +381,7 @@ memberTest("module navigation preserves market filters through browser back and 
   await expect(page.locator(".company-page-price-val")).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/\/market$/);
-  await expect(page.locator(".market-search input")).toHaveValue("AGBA");
+  await expect(page.locator(".market-hero-search input")).toHaveValue("AGBA");
   await expect(ticker).toHaveText(["AGBA"]);
   await page.goForward();
   await expect(page).toHaveURL(/\/company\/AGBA$/);
@@ -617,7 +617,7 @@ memberTest("calendar keeps all seven weekdays inside the screenshot-width viewpo
 memberTest("navigating to Рынок shows the market board", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Рынок", exact: true }).click();
-  await expect(page.getByText(/Цены акций/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Рынок акций/ })).toBeVisible();
   await expect(page.getByText("AGBA Bank").first()).toBeVisible();
 });
 
@@ -1504,7 +1504,7 @@ test.describe("the market timestamp", () => {
     await page.getByRole("button", { name: "Рынок", exact: true }).click();
     const badge = page.getByTestId("market-last-update");
     // 11:10:04Z is the 16:10 Tashkent quotes run.
-    await expect(badge).toContainText("Последнее обновление котировок");
+    await expect(badge).toContainText("котировки на");
     await expect(badge.locator("time")).toHaveAttribute("datetime", "2026-07-31T11:10:04Z");
     await expect(badge).toContainText("16:10");
     await expect(badge).not.toContainText("17:00");

@@ -17,10 +17,10 @@ async function mockBoard(page, theme = 'dark') {
     const json = (body, status = 200) => route.fulfill({ status, json: body });
     if (p === '/api/securities') return json({ ok: true, securities });
     if (p === '/api/market/stocks') return json({ ok: true, stocks });
-    if (p === '/api/auth/me') return json({ user: null }, 401);
+    if (p === '/api/auth/me') return json({ user: { id: 1, email: 'phone@example.test' } });
     return json({});
   });
-  await page.addInitScript((t) => { try { sessionStorage.setItem('uz_sponsor_seen', '1'); localStorage.setItem('uz_stock_analyzer_theme', t); } catch (e) { /* ignore */ } }, theme);
+  await page.addInitScript((t) => { try { localStorage.setItem('uz_stock_analyzer_token', 'phone-reader'); localStorage.setItem('uz_track_internal', '1'); sessionStorage.setItem('uz_sponsor_seen', '1'); localStorage.setItem('uz_stock_analyzer_theme', t); } catch (e) { /* ignore */ } }, theme);
 }
 
 // The light theme is its own case: its select brought back the native arrow.
@@ -97,7 +97,7 @@ test('audit: phone empty feedback stays visible and filtered results can be rese
   await page.setViewportSize({width:390,height:844});
   await mockBoard(page,'light');
   await page.goto('/market');
-  await page.getByRole('searchbox',{name:'Поиск по тикеру или компании'}).fill('missing-issuer');
+  await page.getByRole('combobox',{name:'Найти компанию: тикер, название или ISIN'}).fill('missing-issuer');
   const feedback=page.locator('.market-empty-cell');
   await expect(feedback).toContainText('Нет данных');
   const rect=await feedback.evaluate(el=>{const range=document.createRange();range.selectNodeContents(el);const r=range.getBoundingClientRect();return {left:r.left,right:r.right};});
@@ -114,9 +114,12 @@ test('audit: phone quotes lead secondary tools and filters remain usable', async
   const first=page.locator('.market-table-wrap tbody tr').first();
   await expect(first).toBeVisible();
   // The board slides into place; visibility alone can catch its arrival frame.
-  await expect.poll(async () => (await first.boundingBox()).y).toBeLessThan(480);
+  // The session block (customer's spec of 2026-12-17) takes the upper half; only the board's own tabs stand between it and the quotes.
+  const block=page.locator('.market-session');
+  await expect.poll(async () => (await block.boundingBox()).height).toBeLessThan(844/2);
+  await expect.poll(async () => { const b=await block.boundingBox(); return (await first.boundingBox()).y-b.y-b.height; }).toBeLessThan(400);
   await page.getByText('Фильтры и инструменты',{exact:true}).click();
-  await expect(page.getByLabel('Отрасль',{exact:true})).toBeVisible();
+  await expect(page.locator('.market-industry-trigger')).toBeVisible();
   await page.getByRole('button',{name:'Привилегированные',exact:true}).click();
   await expect(page.locator('.market-table-wrap tbody tr')).toHaveCount(4);
   await page.screenshot({path:info.outputPath('market-phone-fixed.png'),fullPage:true});

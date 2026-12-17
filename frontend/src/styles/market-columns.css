@@ -544,25 +544,35 @@ body:has(.topbar.is-nav-open) .market-float-scroll {
   background: rgba(63, 224, 143, 0.16);
 }
 
-.market-change-badge {
+/* A price change reads like the Technical columns beside it: the percent in the
+   cell's own size and weight, the amount on a second line as «3 сделки» stands
+   under the turnover. Every width and theme inherits this from its table cell;
+   the tones are the ones `.technical-value-*` uses. */
+.market-layout .market-table-wrap > .market-table td .market-change-badge {
   display: inline-flex;
-  justify-content: flex-end;
-  min-width: 120px;
-  padding: 6px 9px;
-  border-radius: 8px;
+  flex-direction: column;
+  align-items: flex-end;
+  margin: 0;
+  color: inherit;
+  font-size: inherit;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.market-layout .market-table-wrap > .market-table td .market-change-pct {
+  margin: 0;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+
+.market-layout .market-table-wrap > .market-table td .tone-good .market-change-pct { color: var(--market-up, var(--success)); }
+.market-layout .market-table-wrap > .market-table td .tone-danger .market-change-pct { color: var(--market-down, var(--danger)); }
+
+.market-layout .market-table-wrap > .market-table td .market-change-abs {
   color: var(--muted);
-  background: rgba(146, 165, 152, 0.1);
-  font-weight: 700;
-}
-
-.market-change-badge.tone-good {
-  color: var(--success);
-  background: var(--success-light);
-}
-
-.market-change-badge.tone-danger {
-  color: var(--danger);
-  background: var(--danger-light);
+  font-weight: 400;
 }
 
 .market-source-link {
