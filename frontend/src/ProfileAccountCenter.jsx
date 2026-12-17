@@ -137,7 +137,9 @@ export function ProfileAccountCenter({
   avatar,
 }) {
   const [tab, setTab] = useState(initialTab || "profile");
-  const [preferences, setPreferences] = useState(profile?.preferences || {});
+  // What the account remembers, and what was changed here but not saved yet.
+  const [stored, setStored] = useState(profile?.preferences || {});
+  const [edits, setEdits] = useState({});
   const [sessions, setSessions] = useState([]);
   const [sessionsLoading, setSessionsLoading] = useState(false);
   const [password, setPassword] = useState({ current_password: "", new_password: "", confirm: "" });
@@ -152,6 +154,9 @@ export function ProfileAccountCenter({
   const [busy, setBusy] = useState("");
 
   const tx = (ru, en, uz) => pick(language, ru, en, uz);
+  // Language and theme can also be changed outside this form, so it shows the page's own.
+  const preferences = { ...stored, language, theme, ...edits };
+  const change = (values) => setEdits((current) => ({ ...current, ...values }));
   const security = profile?.security || {};
   const user = profile?.user || {};
 
@@ -163,7 +168,8 @@ export function ProfileAccountCenter({
   useEffect(() => {
     if (!open) return;
     setTab(initialTab || "profile");
-    setPreferences(profile?.preferences || {});
+    setStored(profile?.preferences || {});
+    setEdits({});
     setStatus("");
     setConfirmation("");
     setTwoFactor(null);
@@ -195,12 +201,13 @@ export function ProfileAccountCenter({
     try {
       const data = await readJson(await apiFetch("/api/profile/preferences", {
         method: "PATCH",
-        // The theme is whatever this page shows now: it has its own switch, and the
-        // account menu's, so a copy read earlier must not put the old one back.
-        body: JSON.stringify({ ...preferences, theme }),
+        // Only what was changed: the rest of this copy may be older than the account's
+        // and would wipe filters or a terminal layout saved meanwhile.
+        body: JSON.stringify({ ...(tab === "preferences" ? { language, theme } : {}), ...edits }),
       }));
-      setPreferences(data.preferences || preferences);
-      if (data.preferences?.language) onLanguage(data.preferences.language);
+      setStored(data.preferences || { ...stored, ...edits });
+      setEdits({});
+      if (edits.language) onLanguage(edits.language);
       await onRefresh();
       notify(tx("Настройки сохранены", "Preferences saved", "Sozlamalar saqlandi"));
     } catch (error) {
@@ -413,7 +420,7 @@ export function ProfileAccountCenter({
             <form className="acct-form" onSubmit={savePreferences}>
               <div className="acct-section">
                 <AccountRow label={tx("Язык", "Language", "Til")} hint={tx("Язык интерфейса на всех устройствах.", "Interface language on every device.", "Barcha qurilmalarda interfeys tili.")}>
-                  <AccountChoice label={tx("Язык", "Language", "Til")} options={[["ru", "Русский"], ["uz", "O‘zbekcha"], ["en", "English"]]} value={preferences.language || language} onChange={(value) => setPreferences({ ...preferences, language: value })} />
+                  <AccountChoice label={tx("Язык", "Language", "Til")} options={[["ru", "Русский"], ["uz", "O‘zbekcha"], ["en", "English"]]} value={preferences.language} onChange={(value) => change({ language: value })} />
                 </AccountRow>
                 <AccountRow label={tx("Тема", "Theme", "Mavzu")} hint={tx("Потяните шар или нажмите. Тема меняется сразу, на этом устройстве.", "Drag the ball or press it. The theme changes at once, on this device.", "Sharni suring yoki bosing. Mavzu shu qurilmada darhol o'zgaradi.")}>
                   <DuskSwitch
@@ -429,7 +436,7 @@ export function ProfileAccountCenter({
                   />
                 </AccountRow>
                 <AccountRow label={tx("Часовой пояс", "Time zone", "Vaqt mintaqasi")} hint={tx("В нём показывается время новостей и торгов.", "News and trading times are shown in it.", "Yangiliklar va savdo vaqti shu mintaqada ko'rsatiladi.")} htmlFor="acct-timezone">
-                  <input id="acct-timezone" className="acct-input" value={preferences.timezone || "Asia/Tashkent"} onChange={(event) => setPreferences({ ...preferences, timezone: event.target.value })} />
+                  <input id="acct-timezone" className="acct-input" value={preferences.timezone || "Asia/Tashkent"} onChange={(event) => change({ timezone: event.target.value })} />
                 </AccountRow>
               </div>
               <AccountFooter
@@ -498,13 +505,13 @@ export function ProfileAccountCenter({
             <form className="acct-form" onSubmit={savePreferences}>
               <div className="acct-section">
                 <p className="acct-lead">{tx("Сигналы по компаниям из вашего избранного. Прочитанное синхронизируется между устройствами.", "Signals for the companies on your watchlist. Read state syncs across devices.", "Tanlangan kompaniyalar bo'yicha signallar. O'qilgan holat qurilmalar orasida saqlanadi.")}</p>
-                <AccountSwitch label={tx("Новая отчётность", "New company reports", "Yangi hisobotlar")} hint={tx("Опубликован квартальный или годовой отчёт", "A quarterly or annual filing is published", "Choraklik yoki yillik hisobot e'lon qilindi")} checked={preferences.notify_reports ?? true} onChange={(value) => setPreferences({ ...preferences, notify_reports: value })} />
-                <AccountSwitch label={tx("Новости компаний", "Company news", "Kompaniya yangiliklari")} hint={tx("Существенные факты и новости эмитента", "Material facts and issuer news", "Muhim faktlar va emitent yangiliklari")} checked={preferences.notify_news ?? true} onChange={(value) => setPreferences({ ...preferences, notify_news: value })} />
-                <AccountSwitch label={tx("Ценовые уровни", "Price alerts", "Narx signallari")} hint={tx("Цена пересекла заданный вами уровень", "The price crossed a level you set", "Narx siz belgilagan darajani kesib o'tdi")} checked={preferences.notify_price ?? true} onChange={(value) => setPreferences({ ...preferences, notify_price: value })} />
-                <AccountSwitch label={tx("Паттерны на графике", "Chart patterns", "Grafik patternlari")} hint={tx("На графике компании завершилась выбранная фигура — это описание, не сигнал к сделке", "A chosen figure completed on the company's chart — a description, not a trade signal", "Kompaniya grafigida tanlangan shakl yakunlandi — bu tavsif, savdo signali emas")} checked={preferences.notify_patterns ?? true} onChange={(value) => setPreferences({ ...preferences, notify_patterns: value })} />
+                <AccountSwitch label={tx("Новая отчётность", "New company reports", "Yangi hisobotlar")} hint={tx("Опубликован квартальный или годовой отчёт", "A quarterly or annual filing is published", "Choraklik yoki yillik hisobot e'lon qilindi")} checked={preferences.notify_reports ?? true} onChange={(value) => change({ notify_reports: value })} />
+                <AccountSwitch label={tx("Новости компаний", "Company news", "Kompaniya yangiliklari")} hint={tx("Существенные факты и новости эмитента", "Material facts and issuer news", "Muhim faktlar va emitent yangiliklari")} checked={preferences.notify_news ?? true} onChange={(value) => change({ notify_news: value })} />
+                <AccountSwitch label={tx("Ценовые уровни", "Price alerts", "Narx signallari")} hint={tx("Цена пересекла заданный вами уровень", "The price crossed a level you set", "Narx siz belgilagan darajani kesib o'tdi")} checked={preferences.notify_price ?? true} onChange={(value) => change({ notify_price: value })} />
+                <AccountSwitch label={tx("Паттерны на графике", "Chart patterns", "Grafik patternlari")} hint={tx("На графике компании завершилась выбранная фигура — это описание, не сигнал к сделке", "A chosen figure completed on the company's chart — a description, not a trade signal", "Kompaniya grafigida tanlangan shakl yakunlandi — bu tavsif, savdo signali emas")} checked={preferences.notify_patterns ?? true} onChange={(value) => change({ notify_patterns: value })} />
                 {(preferences.notify_patterns ?? true) ? (
                   <PatternTypePicker language={language} value={preferences.pattern_alert_types || []}
-                    onChange={(types) => setPreferences({ ...preferences, pattern_alert_types: types })} />
+                    onChange={(types) => change({ pattern_alert_types: types })} />
                 ) : null}
               </div>
               <AccountFooter
