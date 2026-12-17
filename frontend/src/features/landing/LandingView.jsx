@@ -25,6 +25,7 @@ const LICENCE = 'https://creativecommons.org/licenses/by-sa/4.0/';
 // JavaScript: StaticLanding renders this component at build time.
 export function LandingView({ isAdmin = false, ...page }) {
   const reading = useLandingSummary();
+  useAddressedSection();
   return <CompanyPreviewProvider enabled={isAdmin} lang={normalizeLanguage(page.language)} changePeriod="1d" onOpenCompany={page.onOpenCompany}>
     <LandingPage {...page} reading={reading} />
   </CompanyPreviewProvider>;
@@ -46,8 +47,6 @@ function LandingPage({ language, onNavigate, onOpenCompany, onOpenNews, market, 
   const shares = useMemo(() => board ? sessionShares(board) : [], [board]);
   const leaders = useMemo(() => sectorLeaders(shares), [shares]);
   const waiting = status === 'loading' && !data;
-
-  useAddressedSection();
 
   const link = (path, open) => ({ href: localizedPath(path, lang), onClick: interceptNav(open) });
   const go = view => link(PATHS[view], () => onNavigate(view));

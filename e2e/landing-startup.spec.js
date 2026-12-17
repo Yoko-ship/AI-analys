@@ -93,6 +93,22 @@ for (const sample of cases) {
   });
 }
 
+for (const [width, height] of [[375, 553], [1440, 900]]) {
+  test(`the table's address opens at the table at ${width}x${height}, also when the browser jumped first`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.addInitScript(() => localStorage.setItem('uz_track_internal', '1'));
+    // The app arrives after the browser has found the section in the prepared HTML.
+    await page.route('**/assets/*.mjs', async route => { await new Promise(resolve => setTimeout(resolve, 600)); await route.continue(); });
+    await page.goto('/#landing-market', { waitUntil: 'commit' });
+    await page.waitForFunction(() => document.querySelector('.landing-static #landing-market'));
+    await page.evaluate(() => document.getElementById('landing-market').scrollIntoView());
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await expect(page.locator('.landing-static')).toHaveCount(0);
+    await page.evaluate(() => document.fonts.ready);
+    await expect.poll(() => page.locator('#landing-market').evaluate(el => Math.abs(el.getBoundingClientRect().top))).toBeLessThan(2);
+  });
+}
+
 test.describe('landing without JavaScript', () => {
   test.use({ javaScriptEnabled: false });
   for (const path of ['/', '/uz']) {
