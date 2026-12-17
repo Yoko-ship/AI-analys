@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { PasswordMeter } from "./PasswordMeter.jsx";
 import { passwordStrength, translateAuthError } from "./lib/passwordStrength.js";
+import { DuskSwitch } from "./shared/DuskSwitch.jsx";
 import { CANDLE_PATTERN_TYPES, CHART_PATTERN_TYPES, patternName } from "./lib/patterns.js";
 
 const pick = (language, ru, en, uz) => (language === "en" ? en : language === "uz" ? uz : ru);
@@ -194,11 +195,12 @@ export function ProfileAccountCenter({
     try {
       const data = await readJson(await apiFetch("/api/profile/preferences", {
         method: "PATCH",
-        body: JSON.stringify(preferences),
+        // The theme is whatever this page shows now: it has its own switch, and the
+        // account menu's, so a copy read earlier must not put the old one back.
+        body: JSON.stringify({ ...preferences, theme }),
       }));
       setPreferences(data.preferences || preferences);
       if (data.preferences?.language) onLanguage(data.preferences.language);
-      if (data.preferences?.theme) onTheme(data.preferences.theme);
       await onRefresh();
       notify(tx("Настройки сохранены", "Preferences saved", "Sozlamalar saqlandi"));
     } catch (error) {
@@ -413,15 +415,25 @@ export function ProfileAccountCenter({
                 <AccountRow label={tx("Язык", "Language", "Til")} hint={tx("Язык интерфейса на всех устройствах.", "Interface language on every device.", "Barcha qurilmalarda interfeys tili.")}>
                   <AccountChoice label={tx("Язык", "Language", "Til")} options={[["ru", "Русский"], ["uz", "O‘zbekcha"], ["en", "English"]]} value={preferences.language || language} onChange={(value) => setPreferences({ ...preferences, language: value })} />
                 </AccountRow>
-                <AccountRow label={tx("Тема", "Theme", "Mavzu")}>
-                  <AccountChoice label={tx("Тема", "Theme", "Mavzu")} options={[["dark", tx("Тёмная", "Dark", "Qorong'i")], ["light", tx("Светлая", "Light", "Yorug'")]]} value={preferences.theme || theme} onChange={(value) => setPreferences({ ...preferences, theme: value })} />
+                <AccountRow label={tx("Тема", "Theme", "Mavzu")} hint={tx("Потяните шар или нажмите. Тема меняется сразу, на этом устройстве.", "Drag the ball or press it. The theme changes at once, on this device.", "Sharni suring yoki bosing. Mavzu shu qurilmada darhol o'zgaradi.")}>
+                  <DuskSwitch
+                    dark={theme === "dark"}
+                    label={tx("Тёмная тема", "Dark theme", "Qorong'i mavzu")}
+                    states={[tx("Светлая", "Light", "Yorug'"), tx("Тёмная", "Dark", "Qorong'i")]}
+                    periods={tx(
+                      ["Полдень", "День", "Золотой час", "Закат", "Сумерки", "Вечер", "Ночь", "Полночь"],
+                      ["Noon", "Day", "Golden hour", "Sunset", "Dusk", "Evening", "Night", "Midnight"],
+                      ["Tush payti", "Kunduz", "Oltin soat", "Quyosh botishi", "Shom", "Kechqurun", "Tun", "Yarim tun"],
+                    )}
+                    onChange={(dark) => onTheme(dark ? "dark" : "light")}
+                  />
                 </AccountRow>
                 <AccountRow label={tx("Часовой пояс", "Time zone", "Vaqt mintaqasi")} hint={tx("В нём показывается время новостей и торгов.", "News and trading times are shown in it.", "Yangiliklar va savdo vaqti shu mintaqada ko'rsatiladi.")} htmlFor="acct-timezone">
                   <input id="acct-timezone" className="acct-input" value={preferences.timezone || "Asia/Tashkent"} onChange={(event) => setPreferences({ ...preferences, timezone: event.target.value })} />
                 </AccountRow>
               </div>
               <AccountFooter
-                note={tx("Настройки сохраняются в аккаунте и работают на всех устройствах.", "These settings follow your account across devices.", "Bu sozlamalar barcha qurilmalarda hisobingizga bog'lanadi.")}
+                note={tx("Язык и часовой пояс сохраняются в аккаунте и работают на всех устройствах.", "Language and time zone follow your account across devices.", "Til va vaqt mintaqasi hisobingizda saqlanadi va barcha qurilmalarda ishlaydi.")}
                 cancelLabel={cancelLabel}
                 submitLabel={busy === "preferences" ? tx("Сохраняем…", "Saving…", "Saqlanmoqda…") : tx("Сохранить", "Save", "Saqlash")}
                 busy={busy === "preferences"}

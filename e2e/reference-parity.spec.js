@@ -198,5 +198,5 @@ test('currency bank table sorts offers and links related news',async({page})=>{
 });
 test('profile applies an account saved screener from its overview',async({page})=>{
  await setup(page);await page.route('**/api/profile',r=>r.fulfill({json:{user:{id:19,email:'investor@example.test',full_name:'Investor'},preferences:{saved_screeners:[{id:'gainers',name:'My gainers',filters:{sector:'',query:'HMKB',direction:'gain',period:'1d',type:'stock',favoriteOnly:false,sortKeys:[]}}]},favorites:[],notes:[],security:{}}}));
- await page.goto('/profile');await page.getByTestId('profile-saved-screeners').getByRole('button',{name:'My gainers'}).click();await expect(page).toHaveURL(/market\?screener=gainers$/);await expect(page.getByRole('searchbox')).toHaveValue('HMKB');await expect(page.locator('.market-table-wrap tbody tr')).toContainText('HMKB');
+ await page.goto('/profile');await page.getByTestId('profile-saved-screeners').getByRole('button',{name:'My gainers'}).click();await expect(page).toHaveURL(/market\?screener=gainers$/);await expect(page.locator('.market-hero-search input')).toHaveValue('HMKB');await expect(page.locator('.market-table-wrap tbody tr')).toContainText('HMKB');
 });

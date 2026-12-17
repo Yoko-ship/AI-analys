@@ -16,7 +16,7 @@ test('existing account screeners open in a second browser without local storage'
  await account(page,state);await page.goto('/profile');
  await expect(page.getByTestId('profile-workspace-stats').locator('article').filter({hasText:'Saved screeners'}).locator('strong')).toHaveText('1');
  const other=await browser.newPage();await account(other,state);await other.goto('/market?screener=banks');
- await expect(other.getByRole('searchbox')).toHaveValue('HMKB');
+ await expect(other.locator('.market-hero-search input')).toHaveValue('HMKB');
  await expect(other.getByTestId('saved-screeners')).toHaveCount(0);
  expect(await other.evaluate(()=>localStorage.getItem('uzstock:screeners:v1'))).toBeNull();
  expect(state.preferences.saved_screeners).toHaveLength(1);
