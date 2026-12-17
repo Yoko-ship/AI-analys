@@ -182,7 +182,7 @@ html:not(.js) :is(.landing-awaiting, .landing-leader) { display: none; } /* they
 .landing-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .landing-chips button { min-height: 44px; padding: 0 16px; border: 1px solid var(--ln-line-2); border-radius: 999px; background: none; color: var(--ln-muted); font: 500 14.5px var(--ln-body); cursor: pointer; transition: color .2s, background .2s, border-color .2s; }
 .landing-chips button:disabled { cursor: default; opacity: .55; }
-.landing-chips button:not(:disabled):hover { border-color: rgba(236, 232, 243, .45); color: var(--ln-text); }
+.landing-chips button:not(:disabled, [aria-pressed="true"]):hover { border-color: rgba(236, 232, 243, .45); color: var(--ln-text); }
 .landing-chips button[aria-pressed="true"] { border-color: var(--ln-text); background: var(--ln-text); color: var(--ln-night); }
 .landing-table { margin-top: 36px; border-top: 1px solid var(--ln-line); }
 .landing-row { position: relative; display: grid; grid-template-columns: minmax(0, 2.4fr) 1fr .8fr 1fr 24px; align-items: center; gap: 16px; padding: 18px 6px; border-bottom: 1px solid var(--ln-line); transition: background .2s; }
@@ -235,6 +235,7 @@ html:not(.js) :is(.landing-awaiting, .landing-leader) { display: none; } /* they
   .landing-view .landing-steps { grid-template-columns: 1fr 1fr; row-gap: 44px; }
   .landing-steps::before { display: none; }
   .landing-view .landing-news-list, .landing-start, .landing-market-head { grid-template-columns: 1fr; }
+  .landing-news-list.landing-awaiting { min-height: 370px; }
 }
 /* Where two texts would share the same place, the old one is gone before the new one shows. */
 @media (max-width: 1100px) {
@@ -269,7 +270,7 @@ html:not(.js) :is(.landing-awaiting, .landing-leader) { display: none; } /* they
 }
 @media (max-width: 360px) { .landing-hero .lv-h1 { font-size: 34px; } }
 /* A low laptop window: the opening tightens so the title clears the header. */
-@media (min-width: 641px) and (max-height: 760px) {
+@media (min-width: 641px) and (max-height: 799px) {
   .landing-panel { padding: 96px var(--ln-pad) 36px; }
   .landing-hero .lv-h1 { font-size: clamp(34px, min(7.2vw, 9.6vh), 112px); }
   .landing-hero .landing-hero-description { margin-top: 16px; }

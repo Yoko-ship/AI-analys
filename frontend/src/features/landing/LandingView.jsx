@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useMemo } from 'react';
 import photo1440 from '../../assets/landing/registan-night-1440.webp';
 import photo2560 from '../../assets/market/registan-night.webp';
 import stamp from '../../assets/landing/khwarizmi-stamp.webp';
@@ -12,6 +12,7 @@ import { LandingNews } from './LandingNews.jsx';
 import { LandingStory } from './LandingStory.jsx';
 import { LANDING_COPY } from './landingCopy.js';
 import { sectorLeaders, sessionShares, summaryMarket } from './landingData.js';
+import { useAddressedSection } from './useAddressedSection.js';
 import { useLandingScene } from './useLandingScene.js';
 import { useLandingSummary } from './useLandingSummary.js';
 
@@ -46,11 +47,7 @@ function LandingPage({ language, onNavigate, onOpenCompany, onOpenNews, market, 
   const leaders = useMemo(() => sectorLeaders(shares), [shares]);
   const waiting = status === 'loading' && !data;
 
-  // The browser looked for the address's #section before the app had drawn it.
-  useEffect(() => {
-    const id = window.location.hash.slice(1);
-    if (id && window.scrollY === 0) document.getElementById(id)?.scrollIntoView({ behavior: 'instant' });
-  }, []);
+  useAddressedSection();
 
   const link = (path, open) => ({ href: localizedPath(path, lang), onClick: interceptNav(open) });
   const go = view => link(PATHS[view], () => onNavigate(view));

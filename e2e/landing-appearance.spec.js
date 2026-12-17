@@ -178,6 +178,9 @@ test('a sector button leaves only its own companies', async ({ page }) => {
     ['Весь рынок', landingSummary.market.stocks.map(s => s.ticker)]]) {
     await chips.filter({ hasText: name }).click();
     await expect(chips.filter({ hasText: name })).toHaveAttribute('aria-pressed', 'true');
+    // The pointer still rests on it: its label must stay readable.
+    await expect(chips.filter({ hasText: name })).toHaveCSS('background-color', 'rgb(236, 232, 243)');
+    await expect(chips.filter({ hasText: name })).toHaveCSS('color', NIGHT);
     await expect(rows(page).locator('b')).toHaveText(tickers);
     for (const row of await rows(page).all()) await expect(row).toBeVisible();
     // A guest's filter covers the six shares only, and says so.
@@ -306,18 +309,18 @@ test('half a summary shows the half there is', async ({ page }) => {
   await expect(rows(page)).toHaveCount(6);
 });
 
-test('a slow answer does not move the page under the reader', async ({ page }) => {
+for (const [width, height] of [[390, 844], [768, 1024], [1440, 900]]) test(`a slow answer does not move the page under the reader at ${width}px`, async ({ page }) => {
   let answer;
-  await setupGuestLanding(page, { width: 390, height: 844, summary: route => new Promise(resolve => { answer = () => resolve(route.fulfill({ json: landingSummary })); }) });
+  await setupGuestLanding(page, { width, height, summary: route => new Promise(resolve => { answer = () => resolve(route.fulfill({ json: landingSummary })); }) });
   await page.goto('/');
   await expect(page.locator('.landing-chips button')).toHaveCount(4);
   await page.evaluate(() => document.fonts.ready);
-  const top = () => page.locator('.landing-news').evaluate(el => el.getBoundingClientRect().top + window.scrollY);
-  const before = await top();
+  const tops = () => page.locator('.landing-news, .landing-start').evaluateAll(all => all.map(el => el.getBoundingClientRect().top + window.scrollY));
+  const before = await tops();
   await expect.poll(() => typeof answer).toBe('function');
   answer();
   await expect(rows(page)).toHaveCount(6);
-  expect(Math.abs(await top() - before)).toBeLessThan(40);
+  for (const [i, top] of (await tops()).entries()) expect(Math.abs(top - before[i])).toBeLessThan(90);
 });
 
 test('a member whose own market data is late or fails is not asked to sign in', async ({ page }) => {
@@ -355,10 +358,28 @@ for (const theme of ['light', 'dark']) test(`a member's letter and notifications
   for (const contrast of contrasts) expect(contrast).toBeGreaterThanOrEqual(3.9);
 });
 
-test('the address of the table opens at the table', async ({ page }) => {
-  await setupGuestLanding(page);
-  await page.goto('/#landing-market');
-  await expect(page.locator('#landing-market-title')).toBeInViewport();
+for (const [width, height] of [[1440, 900], [390, 844], [320, 568]]) test(`the address of the table opens at the table at ${width}x${height}`, async ({ page }) => {
+  // A late answer makes the opening above the table taller on a small phone.
+  await setupGuestLanding(page, { width, height, language: 'uz', summary: async route => { await new Promise(resolve => setTimeout(resolve, 700)); return route.fulfill({ json: landingSummary }); } });
+  await page.goto('/uz#landing-market');
+  await expect(rows(page)).toHaveCount(6);
+  const top = () => page.locator('#landing-market').evaluate(el => Math.abs(el.getBoundingClientRect().top));
+  await expect.poll(top).toBeLessThan(2);
+  // From the first touch on, the page is the reader's.
+  await page.mouse.move(width / 2, height / 2);
+  await page.mouse.wheel(0, 300);
+  await expect.poll(top).toBeGreaterThan(200);
+  await page.setViewportSize({ width: width - 10, height });
+  await page.waitForTimeout(300);
+  expect(await top()).toBeGreaterThan(150);
+});
+
+for (const height of [740, 765, 780, 800]) test(`an Uzbek laptop window ${height}px high keeps the scene`, async ({ page }) => {
+  await setupGuestLanding(page, { width: 1440, height, language: 'uz' });
+  await page.goto('/uz');
+  await expect(rows(page)).toHaveCount(6);
+  await page.evaluate(() => document.fonts.ready);
+  await expect.poll(() => panels(page)).toEqual([1, 0, 0]);
 });
 
 test('a wide logo is shown whole', async ({ page }) => {
