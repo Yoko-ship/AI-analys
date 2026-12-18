@@ -431,6 +431,16 @@ test('each sector leader is shown with its company logo', async ({ page }) => {
   await expect(chips.nth(0).locator('img')).toHaveCSS('object-fit', 'contain');
 });
 
+test('on a phone the stacked sector leaders start their tickers at one line', async ({ page }) => {
+  const market = structuredClone(landingSummary.market);
+  market.securities.UZNF.logo_url = '/logos/UZNF.svg';
+  market.securities.UZMK.logo_url = '/logos/UZMK.png';
+  await setupGuestLanding(page, { width: 390, height: 844, summary: { ...landingSummary, market } });
+  await page.goto('/');
+  const starts = await page.locator('.landing-leaders a').evaluateAll(all => all.map(a => Math.round(a.querySelector('.landing-leader-logo').getBoundingClientRect().right)));
+  expect(new Set(starts).size).toBe(1);
+});
+
 test('a logo that does not load leaves its letters', async ({ page }) => {
   await setupLanding(page);
   await setupLandingMember(page);
