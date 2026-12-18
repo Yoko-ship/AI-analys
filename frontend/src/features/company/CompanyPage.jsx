@@ -607,7 +607,8 @@ function CompanyPage({ ticker, securitiesMap, language, onBack, onOpenCompany, o
           <CompanyDividendsTab items={dividends} loading={divLoading} lang={lang} isPreferred={isPreferred} lastPrice={lastPrice} />
         )}
         {tab === "reports" && (
-          <CompanyReportsTab reports={companyData?.reports || []} lang={lang} />
+          <CompanyReportsTab reports={companyData?.reports || []} loading={!companyData && !companyDataError}
+            error={companyDataError} lang={lang} />
         )}
         {tab === 'shareholders' && <CompanyShareholders key={ticker} ticker={ticker} lang={lang} apiFetch={apiFetch} onOpenReports={() => setTab('reports')}/>}
         {tab === "financials" && (

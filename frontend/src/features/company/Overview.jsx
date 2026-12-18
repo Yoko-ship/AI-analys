@@ -7,7 +7,8 @@ import { CompanyRegistryCard } from "./Registry.jsx";
 import { CompanyKeyStats } from "./keyStats.jsx";
 import { sectorLabel } from "../../shared/marketCopy.jsx";
 import React from "react";
-import { companyReportPresentation, reportFormLabel } from "../../lib/reportPresentation.js";
+import { reportFormLabel } from "../../lib/reportPresentation.js";
+import { reportGrid } from "../../lib/reportGrid.js";
 
 function CompanyOverviewTab({ isAdmin = false, sec, ticker, priceHistory, priceLoading, priceAdjustments, priceAsOf, intraday, priceRange, onRangeChange, lang, infoLoading, registryData, registryLoading, registryError, onRegistryRetry, securityType, isPreferred, industry, marketRow, priceMetrics, metrics12, mult, dividends, lastPrice, watchRail, compare, onExpandChart }) {
   const nominalVal = safeNumber(marketRow?.nominal) || null;
@@ -103,51 +104,129 @@ function CompanyOverviewTab({ isAdmin = false, sec, ticker, priceHistory, priceL
   );
 }
 
-function CompanyReportsTab({ reports, lang }) {
-  const forms = React.useMemo(() => [...new Set((reports || []).map((r) => r.report_form))], [reports]);
-  const [form, setForm] = React.useState(forms[0] || null);
-  // Keyed on the actual form set, not reports.length: two companies with the
-  // same report count but different form types used to keep a stale filter
-  // and show "no reports" even though reports existed.
-  React.useEffect(() => {
-    if (forms.length > 0 && !forms.includes(form)) setForm(forms[0]);
-  }, [forms, form]);
-  const visible = form ? reports.filter((r) => r.report_form === form) : reports;
+const REPORTS_COPY = {
+  ru: {
+    table: "Отчёты по годам", year: "Год", annual: "год", quarter: "квартал", balance: "Баланс",
+    columns: { "nsbu-annual": "НСБУ · год", msfo: "МСФО", audit: "Аудиторское заключение" },
+    note: "Оригиналы отчётов эмитента на openinfo.uz: НСБУ — таблицы Excel, МСФО и аудиторские заключения — PDF.",
+    apart: "Год не указан в источнике",
+    apartNote: "Эмитент не указал отчётный год этих документов, поэтому они перечислены по дате публикации, а не по годам.",
+    published: "опубл.", loading: "Загружаем отчёты…", empty: "Отчётов не найдено",
+  },
+  uz: {
+    table: "Yillar bo‘yicha hisobotlar", year: "Yil", annual: "yil", quarter: "chorak", balance: "Balans",
+    columns: { "nsbu-annual": "NSBU · yil", msfo: "MHXS", audit: "Auditor xulosasi" },
+    note: "Emitentning openinfo.uz dagi asl hisobotlari: NSBU — Excel jadvallari, MHXS va auditor xulosalari — PDF.",
+    apart: "Manbada yil ko‘rsatilmagan",
+    apartNote: "Emitent bu hujjatlarning hisobot yilini ko‘rsatmagan, shuning uchun ular yillar bo‘yicha emas, e’lon sanasi bo‘yicha berilgan.",
+    published: "e’lon", loading: "Hisobotlar yuklanmoqda…", empty: "Hisobotlar topilmadi",
+  },
+  en: {
+    table: "Reports by year", year: "Year", annual: "annual", quarter: "quarter", balance: "Balance",
+    columns: { "nsbu-annual": "NAS · annual", msfo: "IFRS", audit: "Auditor's report" },
+    note: "The issuer's original filings on openinfo.uz: NAS as Excel tables, IFRS and auditor's reports as PDF.",
+    apart: "Year not stated by the source",
+    apartNote: "The issuer did not state the reporting year of these documents, so they are listed by publication date rather than by year.",
+    published: "publ.", loading: "Loading reports…", empty: "No reports found",
+  },
+};
+
+function reportDay(value) {
+  const [year, month, day] = String(value || "").split("-");
+  return day ? `${day}.${month}.${year}` : "";
+}
+
+function ReportFileLink({ file, copy, lang, inColumn = true }) {
+  const period = file.period === "annual" ? copy.annual : file.period === "quarter" ? copy.quarter : file.period.toUpperCase();
+  const form = reportFormLabel(file.form, lang);
+  const kind = file.kind === "excel" ? "Excel" : file.kind === "balance" ? copy.balance : "PDF";
+  // Under an NSBU period column the column already names the period.
+  const text = file.kind === "pdf" && (file.form !== "NSBU" || !inColumn) ? `${period} · PDF` : kind;
+  const published = file.published ? `${copy.published} ${reportDay(file.published)}` : "";
+  const name = [`${form}${file.year ? ` ${file.year}` : ""} · ${period}`, kind, published].filter(Boolean).join(" · ");
   return (
-    <div>
-      {forms.length > 1 && (
-        <div className="company-chart-ranges" style={{ marginBottom: 12 }}>
-          {forms.map((f) => (
-            <button key={f} type="button" className={`range-btn ${form === f ? "active" : ""}`} onClick={() => setForm(f)}>{reportFormLabel(f, lang)}</button>
-          ))}
+    <a className={`company-report-file is-${file.kind}`} href={safeHref(file.href)} target="_blank" rel="noreferrer"
+      aria-label={name} title={file.fileName ? `${name}\n${file.fileName}` : name}>
+      {inColumn ? text : `${form} · ${text}`}
+      {inColumn && file.showDate && file.published && <span className="company-report-file-date">{reportDay(file.published)}</span>}
+    </a>
+  );
+}
+
+/** Whether a horizontally scrolling box still hides columns on its right. */
+function useHiddenRight() {
+  const [box, setBox] = React.useState(null);
+  const [hidden, setHidden] = React.useState(false);
+  React.useEffect(() => {
+    if (!box) return undefined;
+    const check = () => setHidden(box.scrollLeft + box.clientWidth < box.scrollWidth - 2);
+    check();
+    box.addEventListener("scroll", check, { passive: true });
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(check) : null;
+    observer?.observe(box);
+    if (box.firstElementChild) observer?.observe(box.firstElementChild);
+    return () => { box.removeEventListener("scroll", check); observer?.disconnect(); };
+  }, [box]);
+  return [setBox, hidden];
+}
+
+function CompanyReportsTab({ reports, loading = false, error = false, lang }) {
+  const copy = REPORTS_COPY[lang] || REPORTS_COPY.ru;
+  const grid = React.useMemo(() => reportGrid(reports), [reports]);
+  const [scrollBox, hiddenRight] = useHiddenRight();
+  const columnLabel = (column) => copy.columns[column] || `${reportFormLabel("NSBU", lang)} · ${column.slice(-2).toUpperCase()}`;
+  if (loading) return <div className="panel company-reports-state"><p className="muted">{copy.loading}</p></div>;
+  // A failed load is announced above the tabs with a retry; it is not «no reports».
+  if (error) return null;
+  if (!grid.rows.length && !grid.unplaced.length) {
+    return <div className="panel company-reports-state"><p className="muted">{copy.empty}</p></div>;
+  }
+  return (
+    <div className="company-reports">
+      <p className="company-reports-note">{copy.note}</p>
+      {grid.rows.length > 0 && (
+        <div className="panel company-reports-panel">
+          <div className={`company-reports-scroll${hiddenRight ? " has-hidden-right" : ""}`}>
+            <div className="company-reports-table-wrap" ref={scrollBox}>
+              <table className="fin-table company-reports-table" aria-label={copy.table}>
+                <thead>
+                  <tr>
+                    <th scope="col">{copy.year}</th>
+                    {grid.columns.map((column) => <th key={column} scope="col">{columnLabel(column)}</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  {grid.rows.map((row) => (
+                    <tr key={row.year}>
+                      <th scope="row">{row.year}</th>
+                      {grid.columns.map((column) => (
+                        <td key={column}>
+                          {row.cells[column]
+                            ? <span className="company-report-files">{row.cells[column].map((file) => <ReportFileLink key={file.href} file={file} copy={copy} lang={lang} />)}</span>
+                            : <span className="company-report-none">—</span>}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
       )}
-      {visible.length === 0 ? (
-        <div className="panel" style={{ padding: 32, textAlign: "center" }}>
-          <p className="muted">{lang === "ru" ? "Отчётов не найдено" : "No reports found"}</p>
-        </div>
-      ) : (
-        <div className="company-reports-list">
-          {visible.map((r, i) => {
-            const presentation = companyReportPresentation(r, lang);
-            return (
-              <div key={i} className="company-report-row panel">
-                <div>
-                  <div style={{ fontWeight: 600, fontSize: 14 }}>{presentation.title}</div>
-                  <div className="muted" style={{ fontSize: 12 }}>
-                    {presentation.periodType} · {r.year}{r.quarter ? ` Q${r.quarter}` : ""} · {presentation.formLabel}
-                  </div>
-                  {presentation.description && <div className="company-report-description">{presentation.description}</div>}
-                </div>
-                <div style={{ display: "flex", gap: 8 }}>
-                  {r.excel_url && <a href={safeHref(r.excel_url)} target="_blank" rel="noreferrer" className="ghost-btn" style={{ fontSize: 12 }}>Excel →</a>}
-                  {r.excel_url_form1 && r.excel_url_form1 !== r.excel_url && <a href={safeHref(r.excel_url_form1)} target="_blank" rel="noreferrer" className="ghost-btn" style={{ fontSize: 12 }}>{lang === "ru" ? "Баланс →" : lang === "uz" ? "Balans →" : "Balance →"}</a>}
-                  {r.pdf_url && !r.pdf_url.includes("/reports/to_pdf") && <a href={safeHref(r.pdf_url)} target="_blank" rel="noreferrer" className="ghost-btn" style={{ fontSize: 12 }}>PDF →</a>}
-                </div>
-              </div>
-            );
-          })}
-        </div>
+      {grid.unplaced.length > 0 && (
+        <section className="company-reports-apart" aria-labelledby="company-reports-apart-title">
+          <h3 id="company-reports-apart-title" className="co-heading">{copy.apart}</h3>
+          <p className="company-reports-note">{copy.apartNote}</p>
+          <ul>
+            {grid.unplaced.map((file) => (
+              <li key={file.href}>
+                <ReportFileLink file={file} copy={copy} lang={lang} inColumn={false} />
+                {file.published && <span className="muted">{copy.published} {reportDay(file.published)}</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </div>
   );
