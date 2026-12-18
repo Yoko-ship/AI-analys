@@ -460,6 +460,7 @@ test('sign-out clears account saves even if a delayed account request completes'
   await page.getByRole('button', {name: 'Log out', exact: true}).click();
   release();
   // Sign-out opens login; browser back must not restore private state.
+  await expect(page).toHaveURL(/\/login$/);
   await page.goBack();
   await expect(page.locator('input[type="password"]').first()).toBeVisible();
   await expect(page.getByRole('button', {name: 'Private coverage', exact: true})).toHaveCount(0);

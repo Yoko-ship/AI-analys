@@ -37,6 +37,14 @@ import { appGuest, guestView } from "./lib/guestAccess.js";
 
 function App() {
   useEffect(() => { loadConfig(); }, []);
+  // The header's thread and the tabs whose highlight glides to the next one (home
+  // page specification of 18.12.2026, change 3), kept as supplied in frontend/vendor.
+  // They take hold of the elements they find, so they start once the app has drawn
+  // its own header in place of the prepared one.
+  useEffect(() => {
+    import("../vendor/uzstock-nav-motion.js");
+    import("../vendor/uzstock-tabs-motion.js");
+  }, []);
   const preferences = usePreferences();
   const sessionState = useSession(preferences.language);
   // The mobile app shows market data without an account; on the website this is
@@ -85,7 +93,7 @@ function App() {
   const notifications = useNotifications({ session, toasts, navigation });
   const shell = useShell({ session, preferences, navigation, market, notifications, auth, toasts });
   const { activeView, setActiveView, openCompanyPage, openNewsArticle, adminSection, setAdminSection, openAnnouncementArticle, newsId, backToNewsCalendar, companyTicker, openChartPage, prevView, chartState, openBondPage } = navigation;
-  const { language, theme } = preferences;
+  const { language } = preferences;
   const { marketLoadVersion, marketRows, marketTradeStats, securitiesMap, companies, catalogStatus, setMarketType, marketMeta, marketLoading, marketError, marketMessage, marketQuery, setMarketQuery, marketType, loadMarketStocks, marketFinancials } = market;
   const { token, user, apiFetch, favoriteTickers, hasProAccess, canAccessCatalog } = session;
   const { addToast } = toasts;
@@ -95,7 +103,6 @@ function App() {
           {activeView === "main" && (
             <LandingView
               language={language}
-              theme={theme}
               signedIn={Boolean(user)}
               isAdmin={Boolean(token && (user?.is_admin || user?.admin_role === 'administrator'))}
               onNavigate={setActiveView}

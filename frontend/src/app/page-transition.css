@@ -1,0 +1,35 @@
+/* A change of page (pageTransition.js): only the page's content moves, the header
+   stays put. Home page specification of 18.12.2026, change 4. The names hold only
+   while the page changes: a named element stacks on its own, and a dialog drawn
+   inside the page would then sit under the header. */
+html.page-arriving main.content { view-transition-name: page; }
+html.page-changing header.topbar { view-transition-name: site-header; }
+::view-transition-group(site-header),
+::view-transition-old(site-header), ::view-transition-new(site-header) { animation: none; }
+/* Above the arriving page, which on Back may come scrolled up under it. */
+::view-transition-group(site-header) { z-index: 1; }
+/* Held without a fade, the header being left would show through the next one where
+   that is see-through (the home page's header over its photo). */
+::view-transition-old(site-header) { display: none; }
+
+/* «From the point of the click»: the new page opens as a circle from where it was
+   pressed; the page being left, part of the window's old picture, waits under it.
+   The window's new picture (the page's ground, the footer) opens in the same circle. */
+::view-transition-old(root), ::view-transition-group(page) { animation: none; }
+::view-transition-new(root) { animation: vt-reveal-window .52s cubic-bezier(.65, 0, .35, 1) both; }
+::view-transition-new(page) { animation: vt-reveal .52s cubic-bezier(.65, 0, .35, 1) both; }
+@keyframes vt-reveal {
+  from { clip-path: circle(0 at var(--vt-x) var(--vt-y)); }
+  to { clip-path: circle(150vmax at var(--vt-x) var(--vt-y)); }
+}
+@keyframes vt-reveal-window {
+  from { clip-path: circle(0 at var(--vt-window-x) var(--vt-window-y)); }
+  to { clip-path: circle(150vmax at var(--vt-window-x) var(--vt-window-y)); }
+}
+
+/* The header thread's own top-down reveal of the page would run as well. */
+main.content.uzn-enter { animation: none !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}

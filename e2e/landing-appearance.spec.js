@@ -7,9 +7,22 @@ const NIGHT = 'rgb(12, 10, 19)';
 const DAY = 'rgb(245, 241, 232)';
 // The page follows the theme: a night scene in the dark one, a day scene in the light one.
 const SCENE = {
-  dark: { page: NIGHT, ink: 'rgb(236, 232, 243)', photo: /registan-night/ },
-  light: { page: DAY, ink: 'rgb(28, 24, 48)', photo: /registan-day/ },
+  dark: { page: NIGHT, ink: 'rgb(236, 232, 243)', photo: 'night' },
+  light: { page: DAY, ink: 'rgb(28, 24, 48)', photo: 'day' },
 };
+// Both photos stay on the page: the night lies over the day under a mask that the
+// theme lowers (night) or lifts (day).
+const shownPhoto = page => page.locator('.lp-layer-night').evaluate(el => ({ '0px 0px': 'night', '0px 100%': 'day' })[getComputedStyle(el).maskPosition] || 'moving');
+const photoOf = (page, theme) => page.locator(theme === 'light' ? '.landing-photo .lp-day' : '.landing-photo .lp-night');
+// The pressed fill of a button group can be drawn by the gliding highlight under it
+// (frontend/vendor/uzstock-tabs-motion.js) instead of the button itself.
+const pressedFill = button => button.evaluate(el => {
+  const own = getComputedStyle(el).backgroundColor;
+  const glide = el.parentElement.querySelector(':scope > .uzt-glide');
+  if (own !== 'rgba(0, 0, 0, 0)' || !glide) return own;
+  const a = el.getBoundingClientRect(), b = glide.getBoundingClientRect();
+  return Math.abs(a.left - b.left) < 2 && Math.abs(a.right - b.right) < 2 ? getComputedStyle(glide).backgroundColor : 'moving';
+});
 const TITLES = { ru: 'Большая картина. За каждой компанией.', uz: 'Katta manzara. Har bir kompaniya ortida.', en: 'The bigger picture. Behind every company.' };
 const rows = page => page.locator('.landing-market .landing-row-company');
 const panels = page => page.locator('.landing-panel').evaluateAll(all => all.map(el => Number(getComputedStyle(el).opacity)));
@@ -43,7 +56,7 @@ for (const sample of [
     await expect(page.locator('body')).toHaveCSS('background-color', scene.page);
     await expect(heading).toHaveCSS('color', scene.ink);
     await expect(page.locator('.topbar .brand-title')).toHaveCSS('color', scene.ink);
-    await expect(page.locator('.landing-photo img')).toHaveAttribute('src', scene.photo);
+    await expect.poll(() => shownPhoto(page)).toBe(scene.photo);
     await expect(rows(page)).toHaveCount(6);
     await expect(page.locator('.landing-steps > li')).toHaveCount(4);
     await expect(page.locator('.landing-news-row')).toHaveCount(3);
@@ -83,11 +96,14 @@ for (const width of [1440, 390]) {
 test('the photo comes closer as the reader scrolls', async ({ page }) => {
   await setupGuestLanding(page);
   await page.goto('/');
-  const photo = page.locator('.landing-photo img');
+  const photo = page.locator('.landing-photo .lp-night');
   const scale = () => photo.evaluate(el => new DOMMatrix(getComputedStyle(el).transform).a);
   await expect.poll(scale, { timeout: 8000 }).toBe(1);
   await scrollStory(page, 1);
   await expect.poll(scale).toBeGreaterThan(1.09);
+  // The day photo under it moves the same way.
+  const [day, night] = await page.locator('.landing-photo img').evaluateAll(all => ['lp-day', 'lp-night'].map(name => all.find(img => img.classList.contains(name)).style.transform));
+  expect(day).toBe(night);
   const edges = await photo.evaluate(el => { const r = el.getBoundingClientRect(); return r.top <= 0 && r.left <= 0 && r.bottom >= innerHeight && r.right >= innerWidth; });
   expect(edges).toBe(true);
 });
@@ -96,11 +112,11 @@ test('a reader who asked for less motion gets no opening, parallax or drifting s
   await setupGuestLanding(page, { motion: 'reduce' });
   await page.goto('/');
   const transform = selector => page.locator(selector).evaluate(el => getComputedStyle(el).transform);
-  await expect(page.locator('.landing-photo img')).toHaveCSS('transform', /matrix\(1, 0, 0, 1,/);
-  const photo = await transform('.landing-photo img');
+  await expect(page.locator('.landing-photo .lp-night')).toHaveCSS('transform', /matrix\(1, 0, 0, 1,/);
+  const photo = await transform('.landing-photo .lp-night');
   await page.mouse.move(40, 40);
   await page.mouse.move(1300, 800, { steps: 4 });
-  expect(await transform('.landing-photo img')).toBe(photo);
+  expect(await transform('.landing-photo .lp-night')).toBe(photo);
   const stamp = await transform('.landing-khwarizmi figure');
   await page.locator('.landing-khwarizmi').scrollIntoViewIfNeeded();
   expect(await transform('.landing-khwarizmi figure')).toBe(stamp);
@@ -137,7 +153,7 @@ for (const role of ['reader', 'admin']) {
     await expect.poll(() => panels(page)).toEqual([1, 0, 0]);
     await scrollStory(page, 0.8);
     await expect.poll(() => panels(page)).toEqual([0, 0, 1]);
-    await expect.poll(() => page.locator('.landing-photo img').evaluate(el => new DOMMatrix(getComputedStyle(el).transform).a)).toBeGreaterThan(1.07);
+    await expect.poll(() => page.locator('.landing-photo .lp-night').evaluate(el => new DOMMatrix(getComputedStyle(el).transform).a)).toBeGreaterThan(1.07);
   });
 }
 
@@ -186,7 +202,7 @@ test('a sector button leaves only its own companies', async ({ page }) => {
     await chips.filter({ hasText: name }).click();
     await expect(chips.filter({ hasText: name })).toHaveAttribute('aria-pressed', 'true');
     // The pointer still rests on it: its label must stay readable.
-    await expect(chips.filter({ hasText: name })).toHaveCSS('background-color', 'rgb(236, 232, 243)');
+    await expect.poll(() => pressedFill(chips.filter({ hasText: name }))).toBe('rgb(236, 232, 243)');
     await expect(chips.filter({ hasText: name })).toHaveCSS('color', NIGHT);
     await expect(rows(page).locator('b')).toHaveText(tickers);
     for (const row of await rows(page).all()) await expect(row).toBeVisible();
@@ -272,19 +288,18 @@ test('the theme switch turns the whole home page between night and day', async (
     return {
       page: css('body').backgroundColor, ink: css('.lv-h1').color, footer: css('.landing-footer').backgroundColor,
       step: css('.landing-step-number').backgroundColor, row: css('.landing-row-company b').color,
-      photo: document.querySelector('.landing-photo img').currentSrc,
     };
   });
-  await expect.poll(async () => (await look()).photo).toMatch(SCENE.dark.photo);
+  await expect.poll(() => shownPhoto(page)).toBe(SCENE.dark.photo);
   const night = await look();
   expect(night).toMatchObject({ page: NIGHT, ink: SCENE.dark.ink });
   await toggleTheme(page);
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-  await expect.poll(async () => (await look()).photo).toMatch(SCENE.light.photo);
+  await expect.poll(() => shownPhoto(page)).toBe(SCENE.light.photo);
   const day = await look();
   expect(day).toMatchObject({ page: DAY, ink: SCENE.light.ink, footer: DAY, row: SCENE.light.ink });
   for (const part of ['footer', 'step', 'row']) expect(day[part], part).not.toBe(night[part]);
-  await expect.poll(() => page.locator('.landing-photo img').evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
+  await expect.poll(() => photoOf(page, 'light').evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
   await toggleTheme(page);
   await expect.poll(async () => (await look()).page).toBe(NIGHT);
 });
@@ -324,7 +339,7 @@ for (const width of [768, 1024, 1200, 1280, 1366, 1440, 1920]) test(`the day pho
   await setupLandingMember(page);
   await page.setViewportSize({ width, height: 800 });
   await page.goto('/');
-  await expect.poll(() => page.locator('.landing-photo img').evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
+  await expect.poll(() => photoOf(page, 'light').evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
   await page.evaluate(() => document.fonts.ready);
   const panels = [[0, '.landing-hero :is(.landing-hero-description, .landing-live span)'], [.32, '.landing-leader :is(h2 + p)'], [.78, '.landing-sectors :is(h2 + p, .landing-leaders-title)']];
   for (const [progress, selector] of panels) {
@@ -336,7 +351,7 @@ for (const width of [768, 1024, 1200, 1280, 1366, 1440, 1920]) test(`the day pho
   }
 });
 
-// The photo is drawn at 116% of the window. The file the browser picks must hold
+// The photos are drawn larger than the window (the day one 130% from 641px). The file the browser picks must hold
 // as many pixels as the screen draws, or it is stretched and looks soft: a retina
 // laptop and wide monitors, in both themes.
 for (const theme of ['light', 'dark']) for (const [width, height, scale] of [[1440, 900, 2], [2560, 1440, 1], [1920, 1080, 1.5], [390, 844, 3]]) {
@@ -345,7 +360,7 @@ for (const theme of ['light', 'dark']) for (const [width, height, scale] of [[14
     await setupLanding(page, { theme, width });
     await page.setViewportSize({ width, height });
     await page.goto('/');
-    const image = page.locator('.landing-photo img');
+    const image = photoOf(page, theme);
     await expect.poll(() => image.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
     const stretch = await image.evaluate(async img => {
       const file = new Image();
@@ -360,23 +375,44 @@ for (const theme of ['light', 'dark']) for (const [width, height, scale] of [[14
   });
 }
 
-// On a slow line the night photo must not stay under the day colours: the photo
-// waits hidden over the plain page until the day one has arrived.
+// Dusk: switching to the dark theme brings the night down from the top over about
+// 1.4s, and back to the light one lifts it again.
+test('the night comes down from the top and lifts again', async ({ page }) => {
+  await setupLanding(page, { theme: 'light' });
+  await setupLandingMember(page);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/');
+  await expect.poll(() => shownPhoto(page)).toBe('day');
+  // Every frame's mask while the theme changes: it must pass through the middle.
+  await page.evaluate(() => {
+    const night = document.querySelector('.lp-layer-night'), seen = window.maskFrames = [];
+    const until = performance.now() + 4000;
+    const watch = () => { seen.push(getComputedStyle(night).maskPosition); if (performance.now() < until) requestAnimationFrame(watch); };
+    requestAnimationFrame(watch);
+  });
+  await toggleTheme(page);
+  await expect.poll(() => shownPhoto(page), { timeout: 3000 }).toBe('night');
+  const between = await page.evaluate(() => window.maskFrames.filter(value => !['0px 0px', '0px 100%'].includes(value)));
+  expect(between.length).toBeGreaterThan(5);
+  await toggleTheme(page);
+  await expect.poll(() => shownPhoto(page), { timeout: 3000 }).toBe('day');
+});
+
+// On a slow line the night must not stay under the day colours: it lifts away over
+// the plain day ground, and the day photo shows when it arrives.
 test('after a switch the old photo does not show under the new colours', async ({ page }) => {
   await setupLanding(page, { theme: 'dark' });
   await setupLandingMember(page);
   let release;
   const held = new Promise(resolve => { release = resolve; });
   await page.route('**/*registan-day*.webp', async route => { await held; await route.continue(); });
-  await page.goto('/');
-  const image = page.locator('.landing-photo img');
-  await expect.poll(() => image.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await expect.poll(() => photoOf(page, 'dark').evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
   await toggleTheme(page);
   await expect(page.locator('body')).toHaveCSS('background-color', DAY);
-  await expect(image).toHaveCSS('opacity', '0');
+  await expect.poll(() => shownPhoto(page), { timeout: 3000 }).toBe('day');
   release();
-  await expect.poll(() => image.evaluate(img => img.complete && /registan-day/.test(img.currentSrc))).toBe(true);
-  await expect(image).toHaveCSS('opacity', '1');
+  await expect.poll(() => photoOf(page, 'light').evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
 });
 
 // Every text of the day scene stays readable where it sits on a plain surface.
@@ -391,6 +427,9 @@ test('the day scene keeps its texts readable', async ({ page }) => {
       .reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
     // Measured against the nearest surface that is painted, the element's own included.
     const surface = el => {
+      // A pressed button's fill may be the gliding highlight drawn under it.
+      const glide = el.matches('.uzt-on') && el.parentElement.querySelector(':scope > .uzt-glide');
+      if (glide) return lum(numbers(getComputedStyle(glide).backgroundColor));
       for (let node = el; node; node = node.parentElement) {
         const color = numbers(getComputedStyle(node).backgroundColor);
         if (color.length < 4 || color[3] > .9) return lum(color);

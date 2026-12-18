@@ -17,9 +17,11 @@ for (const [width, height] of [[320, 568], [390, 844], [820, 1180], [1280, 620],
     expect(box.y + box.height).toBeGreaterThan(height - 2);
     expect(box.y + box.height).toBeLessThan(height + (height < 600 ? 40 : 2));
     // The photo is behind everything, so it only has to reach the edges it shows at.
-    const photo = await page.locator('.landing-photo img').boundingBox();
-    expect(photo.x).toBeLessThanOrEqual(0);
-    expect(photo.x + photo.width).toBeGreaterThanOrEqual(width);
+    for (const image of await page.locator('.landing-photo img').all()) {
+      const photo = await image.boundingBox();
+      expect(photo.x).toBeLessThanOrEqual(0);
+      expect(photo.x + photo.width).toBeGreaterThanOrEqual(width);
+    }
     const header = await page.locator('header.topbar').boundingBox();
     expect((await hero.locator('h1').boundingBox()).y).toBeGreaterThanOrEqual(header.y + header.height);
     for (const link of await hero.locator('.landing-hero-copy a').all()) {

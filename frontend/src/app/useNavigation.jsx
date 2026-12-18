@@ -4,6 +4,7 @@ import { endPageview, trackPageview } from "../lib/track.js";
 import { applyPageTitle } from "./pageTitle.js";
 import { markNavigation } from "../lib/historyReturn.js";
 import { moveTo, rememberedPlace, trackScrollPlaces } from "../lib/scrollPlace.js";
+import { changePage, trackPresses } from "./pageTransition.js";
 
 // A corporate disclosure and a day of the calendar are pages of their own that
 // the news keeps in the query string. Its tabs are not: they switch what stands
@@ -26,14 +27,25 @@ export function useNavigation({ language } = {}) {
   languageRef.current = language;
 
   const [activeView, setActiveViewState] = useState(() => pathToView(window.location.pathname).view);
+  const [companyTicker, setCompanyTickerState] = useState(() => pathToView(window.location.pathname).ticker);
+  const [newsId, setNewsIdState] = useState(() => pathToView(window.location.pathname).newsId);
 
-  const setActiveView = React.useCallback((nextView) => {
-    setActiveViewState(HIDDEN_VIEWS.has(nextView) ? "main" : nextView);
+  // Set by Back and Forward for the render they cause.
+  const byHistory = useRef(false);
+  // A change of what the page shows opens the next page from where it was asked
+  // for (pageTransition.js); setting what is already shown changes nothing.
+  const shownNow = useRef({ activeView, companyTicker, newsId });
+  shownNow.current = { activeView, companyTicker, newsId };
+  const changeTo = React.useCallback((key, value, apply) => {
+    if (shownNow.current[key] === value) { apply(value); return; }
+    changePage(() => apply(value), { fromHistory: byHistory.current, mark: (flag) => { byHistory.current = flag; } });
   }, []);
-
-  const [companyTicker, setCompanyTicker] = useState(() => pathToView(window.location.pathname).ticker);
-
-  const [newsId, setNewsId] = useState(() => pathToView(window.location.pathname).newsId);
+  const setActiveView = React.useCallback((nextView) => {
+    changeTo("activeView", HIDDEN_VIEWS.has(nextView) ? "main" : nextView, setActiveViewState);
+  }, [changeTo]);
+  const setCompanyTicker = React.useCallback((ticker) => changeTo("companyTicker", ticker, setCompanyTickerState), [changeTo]);
+  const setNewsId = React.useCallback((id) => changeTo("newsId", id, setNewsIdState), [changeTo]);
+  useEffect(() => trackPresses(), []);
 
   const [chartState, setChartState] = useState(() => {
     const q = new URLSearchParams(window.location.search);
@@ -63,7 +75,6 @@ export function useNavigation({ language } = {}) {
   const [, lookAgain] = useState(0);
   const place = `${activeView === "heatmap" ? "market" : activeView}:${companyTicker || ""}:${newsId || ""}:${newsPage}`;
   const shown = useRef(place);
-  const byHistory = useRef(false);
   if (shown.current !== place) markNavigation(byHistory.current);
   const writeAddress = React.useCallback(() => {
     const target = viewToPath(activeView, companyTicker, newsId, adminSection, languageRef.current);
@@ -121,7 +132,7 @@ export function useNavigation({ language } = {}) {
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, [setActiveView]);
+  }, [setActiveView, setCompanyTicker, setNewsId]);
 
   const openCompanyPage = (ticker) => {
     setPrevView(activeView);

@@ -3,7 +3,7 @@ import { PANEL_SPOT, approach, fits, introAt, panelAt, photoTransform, sceneAt, 
 
 const now = () => globalThis.performance?.now() ?? 0;
 
-/** Moves the photo, the shade, the stamp and the opening texts with the scroll.
+/** Moves the photos, the shade, the stamp and the opening texts with the scroll.
  *  It draws only while something is still moving, and measures only on resize. */
 export function useLandingScene() {
   const story = useRef(null), stage = useRef(null), after = useRef(null);
@@ -59,7 +59,12 @@ export function useLandingScene() {
       const goal = { p: target.p, q: target.q, stamp: target.stamp, x: mouse.x, y: mouse.y };
       for (const key of Object.keys(goal)) shown[key] = still ? goal[key] : approach(shown[key], goal[key], elapsed, seconds);
       const intro = still ? 1 : introAt(now() - introStarted);
-      write('photo', photo.current, 'transform', photoTransform({ ...shown, intro }));
+      // The day and the night photo move as one.
+      const moved = photoTransform({ ...shown, intro });
+      if (photo.current && written.photo !== moved) {
+        written.photo = moved;
+        for (const image of photo.current.querySelectorAll('img')) image.style.transform = moved;
+      }
       write('dim', dim.current, 'opacity', target.dim.toFixed(3));
       if (!still) write('stamp', stamp.current, 'transform', stampTransform(shown.stamp));
       if (intro < 1 || Object.keys(goal).some(key => shown[key] !== goal[key])) schedule();

@@ -84,26 +84,73 @@ html:not(.js) :is(.landing-awaiting, .landing-leader) { display: none; } /* they
 .landing-more { position: relative; display: inline-flex; margin-top: 36px; padding-bottom: 3px; border-bottom: 1px solid var(--ln-turq); font-weight: 500; }
 .landing-more::after { content: ""; position: absolute; inset: -9px -8px; }
 
-/* Background layers, from the bottom up */
-.landing-photo { position: fixed; inset: 0; z-index: 0; overflow: hidden; background: var(--ln-night); }
-.landing-photo img {
-  position: absolute; left: 50%; top: 50%; width: 116%; max-width: none; height: 116%; object-fit: cover; object-position: 50% 72%;
-  transform: translate(-50%, -50%); will-change: transform; backface-visibility: hidden; animation: landing-appear 1.2s ease var(--opening, 0ms) backwards;
-  transition: opacity .35s ease;
+/* Background layers, from the bottom up. Both photos are always there: the day below,
+   the night above it under a mask, each with its own shades in its own colours. The
+   theme only moves the mask, so the night comes down from the top over 1.4s («Сумерки»,
+   home page specification of 18.12.2026, changes 1 and 2). */
+.landing-photo { position: fixed; inset: 0; z-index: 0; overflow: hidden; }
+.lp-layer, .lp-frame, .lp-scrim, .lp-frame::before, .lp-frame::after { position: absolute; inset: 0; }
+/* Each layer stacks on its own, so the day's shades stay under the night. */
+.lp-layer, .lp-frame { overflow: hidden; }
+.lp-layer { isolation: isolate; }
+.lp-layer-day { --ln-shade: 245, 241, 232; --ln-night: #f5f1e8; background: #f5f1e8; }
+.lp-layer-night {
+  --ln-shade: 12, 10, 19; --ln-night: #0c0a13; background: #0c0a13;
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 40%, transparent 60%, transparent 100%);
+          mask-image: linear-gradient(180deg, #000 0%, #000 40%, transparent 60%, transparent 100%);
+  -webkit-mask-size: 100% 250%; mask-size: 100% 250%;
+  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+  -webkit-mask-position: 0 100%; mask-position: 0 100%; /* day: no night to see */
+  transition: -webkit-mask-position 1.4s cubic-bezier(.45, 0, .2, 1), mask-position 1.4s cubic-bezier(.45, 0, .2, 1);
 }
-/* Just after a theme switch, until the other photo has arrived. */
-.landing-photo[data-switching] img { opacity: 0; transition: none; }
-.landing-photo::before { content: ""; position: absolute; inset: 0; z-index: 1; background: rgba(var(--ln-shade), .13); }
-.landing-photo::after {
-  content: ""; position: absolute; inset: 0; z-index: 1;
+html:not([data-theme="light"]) .lp-layer-night { -webkit-mask-position: 0 0; mask-position: 0 0; } /* night: all of it */
+.landing-photo img {
+  position: absolute; left: 50%; max-width: none; object-fit: cover;
+  transform: translate(-50%, -50%); will-change: transform; backface-visibility: hidden; animation: landing-appear 1.2s ease var(--opening, 0ms) backwards;
+}
+.landing-photo .lp-day { top: 50%; width: 116%; height: 116%; object-position: 50% 72%; }
+.landing-photo .lp-night { top: 50%; width: 116%; height: 116%; object-position: 50% 72%; }
+.lp-frame::before { content: ""; z-index: 1; background: rgba(var(--ln-shade), .13); }
+.lp-frame::after {
+  content: ""; z-index: 1;
   background: radial-gradient(120% 80% at 50% 38%, transparent 40%, rgba(var(--ln-shade), .7) 100%),
     linear-gradient(180deg, rgba(var(--ln-shade), .55) 0%, rgba(var(--ln-shade), .05) 30%, rgba(var(--ln-shade), .15) 70%, rgba(var(--ln-shade), .85) 100%);
 }
-.landing-scrim, .landing-dim { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
-.landing-scrim {
+.lp-scrim {
+  z-index: 1;
   background: linear-gradient(90deg, rgba(var(--ln-shade), .78) 0%, rgba(var(--ln-shade), .5) 34%, rgba(var(--ln-shade), 0) 58%),
     linear-gradient(180deg, rgba(var(--ln-shade), .6) 0%, rgba(var(--ln-shade), 0) 26%, rgba(var(--ln-shade), 0) 64%, rgba(var(--ln-shade), .75) 100%);
 }
+@media (min-width: 641px) {
+  /* Change 1: the day photo was taken lower than the night one, so it is raised and
+     its sky and square fade into the cream page. */
+  .landing-photo .lp-day { top: 34%; width: 130%; height: 130%; object-position: 50% 84%; filter: saturate(.82) brightness(1.03); }
+  .lp-layer-day .lp-frame::after {
+    background:
+      radial-gradient(120% 85% at 62% 55%, transparent 45%, rgba(var(--ln-shade), .75) 100%),
+      linear-gradient(180deg,
+        rgba(var(--ln-shade), 1) 0%, rgba(var(--ln-shade), .88) 14%,
+        rgba(var(--ln-shade), .45) 32%, rgba(var(--ln-shade), .08) 50%,
+        rgba(var(--ln-shade), 0) 62%, rgba(var(--ln-shade), .25) 78%,
+        rgba(var(--ln-shade), .92) 94%, rgba(var(--ln-shade), 1) 100%);
+  }
+  /* By day the photo's tiled portals sit behind the opening's grey text, so the shade
+     holds across the whole text column (its widest is the sectors' 520px) at any width
+     and only then fades. */
+  .lp-layer-day .lp-scrim {
+    --ln-column: calc(var(--ln-pad) + 560px);
+    background: linear-gradient(90deg, rgba(var(--ln-shade), .86) 0, rgba(var(--ln-shade), .72) var(--ln-column), rgba(var(--ln-shade), 0) calc(var(--ln-column) + 18vw)),
+      linear-gradient(180deg, rgba(var(--ln-shade), .6) 0%, rgba(var(--ln-shade), 0) 26%, rgba(var(--ln-shade), 0) 64%, rgba(var(--ln-shade), .75) 100%);
+  }
+}
+/* The opening's texts change colour with the photo. */
+.landing-view h1, .landing-view p, .landing-view .landing-button {
+  transition: color 1.4s cubic-bezier(.45, 0, .2, 1), background-color 1.4s, border-color 1.4s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lp-layer-night, .landing-view h1, .landing-view p { transition-duration: .25s; }
+}
+.landing-dim { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
 .landing-dim { background: var(--ln-night); opacity: 0; }
 
 /* Opening: without JavaScript the three texts simply follow one another. */
@@ -262,25 +309,15 @@ html:not(.js) :is(.landing-awaiting, .landing-leader) { display: none; } /* they
   .js .landing-panel { transition: opacity .12s ease, transform .12s ease; }
   .js .landing-stage[data-panel="a"] .landing-hero, .js .landing-stage[data-panel="b"] .landing-leader, .js .landing-stage[data-panel="c"] .landing-sectors { transition: opacity .25s ease .1s, transform .4s cubic-bezier(.2, .8, .2, 1) .1s; }
 }
-/* By day the photo's tiled portals sit behind the opening's grey text, so the shade
-   holds across the whole text column (its widest is the sectors' 520px) at any width
-   and only then fades. Phones have their own shade below. */
-@media (min-width: 641px) {
-  html[data-theme="light"] .landing-scrim {
-    --ln-column: calc(var(--ln-pad) + 560px);
-    background: linear-gradient(90deg, rgba(var(--ln-shade), .86) 0, rgba(var(--ln-shade), .72) var(--ln-column), rgba(var(--ln-shade), 0) calc(var(--ln-column) + 18vw)),
-      linear-gradient(180deg, rgba(var(--ln-shade), .6) 0%, rgba(var(--ln-shade), 0) 26%, rgba(var(--ln-shade), 0) 64%, rgba(var(--ln-shade), .75) 100%);
-  }
-}
 @media (max-width: 640px) {
   /* Stacked one under another, the tickers start at one line whatever the logo's width. */
   .landing-leader-logo { justify-content: center; width: 56px; }
   .landing-view { font-size: 16px; }
-  .landing-photo { bottom: auto; height: 64vh; height: 64svh; }
-  .landing-photo img { object-position: 50% 80%; }
-  .landing-photo::before { display: none; }
-  .landing-photo::after { background: linear-gradient(180deg, rgba(var(--ln-shade), .55) 0%, rgba(var(--ln-shade), 0) 30%, rgba(var(--ln-shade), 0) 62%, var(--ln-night) 100%); }
-  .landing-scrim { background: linear-gradient(180deg, rgba(var(--ln-shade), .55) 0, rgba(var(--ln-shade), 0) 16%, rgba(var(--ln-shade), 0) 32%, rgba(var(--ln-shade), .9) 50%, rgba(var(--ln-shade), .97) 100%); }
+  .lp-frame { bottom: auto; height: 64vh; height: 64svh; }
+  .landing-photo .lp-day, .landing-photo .lp-night { object-position: 50% 80%; }
+  .lp-frame::before { display: none; }
+  .lp-frame::after { background: linear-gradient(180deg, rgba(var(--ln-shade), .55) 0%, rgba(var(--ln-shade), 0) 30%, rgba(var(--ln-shade), 0) 62%, var(--ln-night) 100%); }
+  .lp-scrim { background: linear-gradient(180deg, rgba(var(--ln-shade), .55) 0, rgba(var(--ln-shade), 0) 16%, rgba(var(--ln-shade), 0) 32%, rgba(var(--ln-shade), .9) 50%, rgba(var(--ln-shade), .97) 100%); }
   .view-main .topbar::before, .landing-note .landing-card { -webkit-backdrop-filter: none; backdrop-filter: none; }
   .view-main .topbar::before { background: rgba(var(--ln-shade), .94); }
   .landing-note .landing-card { background: rgba(var(--ln-card-rgb), .95); }

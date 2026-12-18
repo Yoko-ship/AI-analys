@@ -48,8 +48,9 @@ for (const sample of cases) {
       await expect(page.locator('.seo-snapshot')).toBeHidden();
       const hero = page.locator('.landing-hero');
       const heading = page.locator('.lv-h1');
-      const image = page.locator('.landing-photo img');
-      await expect.poll(() => image.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
+      // Both photos are on the page from the start: the night lies over the day.
+      const image = page.locator(sample.theme === 'light' ? '.landing-photo .lp-day' : '.landing-photo .lp-night');
+      await expect.poll(() => page.locator('.landing-photo img').evaluateAll(all => all.every(img => img.complete && img.naturalWidth > 0))).toBe(true);
       // The opening must be over, so positions are compared at rest.
       await page.waitForTimeout(3000);
       // Isolate the app handoff from the independent webfont download.
@@ -80,13 +81,13 @@ for (const sample of cases) {
         const box = await page.locator(selector).boundingBox();
         for (const dimension of ['x', 'y', 'width', 'height']) expect(Math.abs(box[dimension] - boxes[index][dimension]), `${selector} ${dimension}`).toBeLessThan(1);
       }
-      expect(new Set(artworkRequests).size).toBe(1);
-      // Only the photo of the reader's theme is fetched.
-      expect(artworkRequests[0]).toMatch(sample.theme === 'light' ? /registan-day/ : /registan-night/);
+      // One file of each photo, fetched once: the app keeps what the prepared page loaded.
+      expect(artworkRequests).toHaveLength(2);
+      expect(artworkRequests.some(url => /registan-day/.test(url)) && artworkRequests.some(url => /registan-night/.test(url))).toBe(true);
       await expect.poll(() => image.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
       const downloads = await page.evaluate(() => performance.getEntriesByType('resource')
         .filter(entry => /registan-(night|day).*webp/.test(entry.name) && entry.transferSize > 0));
-      expect(downloads).toHaveLength(1);
+      expect(downloads).toHaveLength(2);
       await page.screenshot({ path: testInfo.outputPath('after-javascript.png') });
       await page.locator('.landing-hero-primary').click();
       await expect(page).toHaveURL(/\/issuers$/);

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import night1440 from '../../assets/landing/registan-night-1440.webp';
 import night2560 from '../../assets/market/registan-night.webp';
 import day1440 from '../../assets/landing/registan-day-1440.webp';
@@ -26,17 +26,19 @@ const DAY_PHOTO = 'https://commons.wikimedia.org/wiki/File:Registan_01.jpg';
 const STAMP = 'https://commons.wikimedia.org/wiki/File:1983_CPA_5426_(1).png';
 const LICENCE = 'https://creativecommons.org/licenses/by-sa/4.0/';
 const CC0 = 'https://creativecommons.org/publicdomain/zero/1.0/';
-// The scene follows the theme: the Registan at night in the dark one, by day in the light one.
-// The photo is drawn at 116% of the window, so a retina laptop or a wide monitor needs
-// close to 4000 pixels: below that the browser stretches the file and it looks soft.
-// The photo covers its box, so on a tall window its height decides how wide it is
-// drawn: 116% of the box's height times the photo's 1.585 proportion. The box is the
-// window, or 64% of it on phones (landing.css).
-const PHOTO_SIZES = '(max-width: 640px) max(116vw, 118vh), max(116vw, 184vh)';
-const PHOTOS = {
-  dark: { src: night1440, srcSet: `${night1440} 1440w, ${night2560} 2560w, ${night3840} 3840w` },
-  light: { src: day1440, srcSet: `${day1440} 1440w, ${day2560} 2560w, ${day3840} 3840w` },
-};
+// The scene holds both photos, day below and night above, and the theme only
+// lowers or lifts the night (landing.css): it comes down over the day like dusk.
+// Each photo is drawn larger than the window (116%, the day 130% on screens from
+// 641px, where it is raised), so a retina laptop or a wide monitor needs close to
+// 4000 pixels: below that the browser stretches the file and it looks soft. A photo
+// covers its box, so on a tall window its height decides how wide it is drawn: the
+// box's height times the photo's 1.585 proportion. The box is the window, or 64% of
+// it on phones.
+const PHONE_SIZES = '(max-width: 640px) max(116vw, 118vh)';
+const LAYERS = [
+  { name: 'day', sizes: `${PHONE_SIZES}, max(130vw, 206vh)`, srcSet: `${day1440} 1440w, ${day2560} 2560w, ${day3840} 3840w`, src: day1440 },
+  { name: 'night', sizes: `${PHONE_SIZES}, max(116vw, 184vh)`, srcSet: `${night1440} 1440w, ${night2560} 2560w, ${night3840} 3840w`, src: night1440 },
+];
 
 // Every link is a real address, so the same markup works before and without
 // JavaScript: StaticLanding renders this component at build time.
@@ -50,10 +52,7 @@ export function LandingView({ isAdmin = false, ...page }) {
 
 // Inside the provider, which redraws what it holds when an administrator is
 // recognised: the scene must then take hold of the new elements, not the old.
-// Without a theme (the HTML prepared at build time) the photo carries both addresses
-// and loads neither: the page's first script, which knows the theme, picks one, so
-// the browser never fetches the other scene's photo.
-function LandingPage({ language, theme, onNavigate, onOpenCompany, onOpenNews, market, reading, signedIn = false }) {
+function LandingPage({ language, onNavigate, onOpenCompany, onOpenNews, market, reading, signedIn = false }) {
   const lang = normalizeLanguage(language);
   const copy = LANDING_COPY[lang];
   const scene = useLandingScene();
@@ -73,18 +72,15 @@ function LandingPage({ language, theme, onNavigate, onOpenCompany, onOpenNews, m
   const company = (path, ticker) => link(path, () => onOpenCompany(ticker));
   const article = (path, id) => link(path, () => onOpenNews(id));
   const { photo, dim, after, stamp: stampRef, stampBlock } = scene.refs;
-  // After a switch the old photo would sit under the new colours until the new one
-  // arrives, so the photo stays hidden over the plain page until it has loaded.
-  const [loaded, setLoaded] = useState(theme);
-  const settle = () => setLoaded(theme);
-  const shot = PHOTOS[theme] || Object.fromEntries(
-    Object.entries(PHOTOS).flatMap(([name, { src, srcSet }]) => [[`data-${name}-src`, src], [`data-${name}-srcset`, srcSet]]));
 
   return <div className="landing-view" id="landing-top" style={{ '--opening': scene.introDelay }}>
-    <div className="landing-photo" aria-hidden="true" data-switching={theme && loaded !== theme ? '' : undefined}>
-      <img ref={photo} {...shot} onLoad={settle} onError={settle} sizes={PHOTO_SIZES} width="2560" height="1615" alt="" decoding="async" fetchPriority="high" />
+    {/* Each layer carries its own shades, so the night's come down with it. */}
+    <div className="landing-photo" ref={photo} aria-hidden="true">
+      {LAYERS.map(({ name, src, srcSet, sizes }) => <div className={`lp-layer lp-layer-${name}`} key={name}>
+        <div className="lp-frame"><img className={`lp-${name}`} src={src} srcSet={srcSet} sizes={sizes} width="2560" height="1615" alt="" decoding="async" fetchPriority="high" /></div>
+        <i className="lp-scrim" />
+      </div>)}
     </div>
-    <div className="landing-scrim" aria-hidden="true" />
     <div className="landing-dim" ref={dim} aria-hidden="true" />
 
     <LandingStory copy={copy} lang={lang} scene={scene} shares={shares} leaders={leaders} issuers={data?.issuers}
