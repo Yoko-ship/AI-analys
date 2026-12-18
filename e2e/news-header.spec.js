@@ -227,7 +227,9 @@ test('Back from a story finds the search as it was typed, and nothing of it in t
   await expect(search(page)).toHaveValue('№8');
   await expect(page.locator('.stream-story')).toHaveCount(found);
   await expect(page).toHaveURL(/\/news$/);
-  await expect.poll(async () => Math.abs(await page.evaluate(() => scrollY) - before)).toBeLessThan(60);
+  // Every page change opens at the top, Back too (home page specification, change 4).
+  expect(before).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
   // It belongs to that visit: the page opened anew is the whole feed.
   await page.goto('/market');
   await page.goto('/news');

@@ -211,7 +211,9 @@ test('a coming meeting opens its day in the calendar, and Back returns to the fi
   await expect(feed.locator('.ce-story')).toHaveCount(2);
 });
 
-test('Back from a calendar day finds the page and the row of meetings where they were', async ({ page }) => {
+// Every page change opens at the top, Back too (home page specification of 18.12.2026,
+// change 4); the row of meetings keeps its own sideways place.
+test('Back from a calendar day opens the page at its top, the row of meetings where it was', async ({ page }) => {
   const { feed } = await setupWeek(page, 390);
   const row = feed.locator('.ce-soon .strip-row');
   await expect(feed.locator('.ce-soon-card').first()).toContainText('Agrobank');
@@ -221,9 +223,10 @@ test('Back from a calendar day finds the page and the row of meetings where they
   const before = await page.evaluate(() => window.scrollY);
   await feed.locator('.ce-soon-card').nth(3).evaluate(el => el.click());
   await expect(page.locator('.newscal')).toBeVisible();
+  expect(before).toBeGreaterThan(0);
   await page.goBack();
   await expect(feed.locator('.ce-soon-card').first()).toBeVisible();
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeCloseTo(before, -1);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   await expect.poll(() => row.evaluate(el => el.scrollLeft)).toBeGreaterThan(350);
 });
 
@@ -282,7 +285,7 @@ test('a headline of the running line finds its company whatever kinds were chose
   await expect(page).toHaveURL(/\/news\?tab=corporate$/);
 });
 
-for (const by of ['Back', 'the link']) test(`leaving a disclosure by ${by} returns to the card it was opened from`, async ({ page }) => {
+for (const by of ['Back', 'the link']) test(`leaving a disclosure by ${by} opens the feed at its top, as every page change does`, async ({ page }) => {
   const { feed } = await setupWeek(page);
   const many = Array.from({ length: 60 }, (_, i) => ({ ...week().items[0], story_id: `m${i}`, id: `m${i}`, organization: `Эмитент ${i}`, documents: [] }));
   await page.route('**/api/news/corporate-events?**', route => route.fulfill({ json: { ...week(), items: many } }));
@@ -299,8 +302,8 @@ for (const by of ['Back', 'the link']) test(`leaving a disclosure by ${by} retur
   await expect(detail).toBeVisible();
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
   if (by === 'Back') await page.goBack(); else await detail.locator('.led-back').click();
-  await expect(card).toBeInViewport();
-  expect(Math.abs(await page.evaluate(() => scrollY) - before)).toBeLessThan(3);
+  await expect(card).toHaveCount(1);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
 });
 
 test('filters survive a refresh, and the typed search never enters the address', async ({ page }) => {

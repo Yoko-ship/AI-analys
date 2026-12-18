@@ -434,7 +434,8 @@ test('the region that slides under a resting mouse after a press is not taken as
   await expect(page.locator('.region-caption')).toHaveCount(1);
 });
 
-for (const width of [390, 820, 1440]) test(`Back from a story lands exactly where the reader was at ${width}px`, async ({ page }) => {
+// Every page change opens at the top, Back too (home page specification of 18.12.2026, change 4).
+for (const width of [390, 820, 1440]) test(`Back from a story opens the news at its top at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 850 });
   await openNews(page);
   await page.waitForTimeout(500);
@@ -446,7 +447,8 @@ for (const width of [390, 820, 1440]) test(`Back from a story lands exactly wher
   await page.goBack();
   await expect(page.locator('.region-map')).toBeVisible();
   await page.waitForTimeout(700);
-  expect(Math.abs(await page.evaluate(() => scrollY) - before)).toBeLessThan(3);
+  expect(before).toBeGreaterThan(0);
+  expect(await page.evaluate(() => scrollY)).toBe(0);
 });
 
 test('the map is drawn as soon as its edge is on the screen', async ({ page }) => {

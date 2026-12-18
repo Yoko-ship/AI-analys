@@ -147,8 +147,23 @@ html:not([data-theme="light"]) .lp-layer-night { -webkit-mask-position: 0 0; mas
 .landing-view h1, .landing-view p, .landing-view .landing-button {
   transition: color 1.4s cubic-bezier(.45, 0, .2, 1), background-color 1.4s, border-color 1.4s;
 }
+/* «Вместе с картинкой за то же время меняются цвета текста и кнопок»: the header's
+   too, over the photo. Only while the theme turns (usePreferences), so its own
+   quick hover answers stay as they are; the thread under the menu moves by itself.
+   Colour is inherited: it eases on the header and on its links and buttons only, so
+   their labels and icons follow them instead of restarting their own ease each frame. */
+html.theme-dusk:has(.landing-view) header.topbar *:not(.nav-dd-caret) {
+  transition: background-color 1.4s cubic-bezier(.45, 0, .2, 1), border-color 1.4s, box-shadow 1.4s;
+}
+html.theme-dusk:has(.landing-view) header.topbar,
+html.theme-dusk:has(.landing-view) header.topbar :is(a, button):not(.nav-dd-caret) {
+  transition: color 1.4s cubic-bezier(.45, 0, .2, 1), background-color 1.4s, border-color 1.4s, box-shadow 1.4s;
+}
 @media (prefers-reduced-motion: reduce) {
-  .lp-layer-night, .landing-view h1, .landing-view p { transition-duration: .25s; }
+  .lp-layer-night, .landing-view h1, .landing-view p,
+  html.theme-dusk:has(.landing-view) header.topbar,
+  html.theme-dusk:has(.landing-view) header.topbar *:not(.nav-dd-caret),
+  html.theme-dusk:has(.landing-view) header.topbar :is(a, button):not(.nav-dd-caret) { transition-duration: .25s; }
 }
 .landing-dim { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
 .landing-dim { background: var(--ln-night); opacity: 0; }

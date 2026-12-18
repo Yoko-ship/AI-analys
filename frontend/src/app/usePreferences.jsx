@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { normalizeLanguage } from "../shared/i18n.jsx";
 import { LANGUAGE_KEY, THEME_KEY } from "./preferences.jsx";
 import { applyPageTitle } from "./pageTitle.js";
@@ -49,15 +49,30 @@ export function usePreferences() {
     applyPageTitle(lang);
   }, [language]);
 
+  // While the theme turns, html.theme-dusk lets what is drawn over the home page's
+  // photo (its header among it) change colour with the night coming down.
+  const themeShown = useRef(theme);
   useEffect(() => {
+    const root = document.documentElement;
+    let settle = 0;
+    // The browser's own colours (scrollbars, fields) follow color-scheme. Over the
+    // home page's photo they turn when the night is down: a changed scheme makes
+    // Chrome restart the header's colour ease on every frame, so it would not move.
+    const scheme = () => { root.style.colorScheme = theme; };
+    if (themeShown.current !== theme) {
+      themeShown.current = theme;
+      root.classList.add("theme-dusk");
+      settle = window.setTimeout(() => { root.classList.remove("theme-dusk"); scheme(); }, 1500);
+    }
     document.documentElement.dataset.theme = theme;
     document.body.dataset.theme = theme;
-    document.documentElement.style.colorScheme = theme;
+    if (!settle || !document.querySelector(".landing-view")) scheme();
     const themeMeta = document.querySelector('meta[name="theme-color"]');
     if (themeMeta) {
       themeMeta.setAttribute("content", theme === "dark" ? "#0a0f1a" : "#ffffff");
     }
     localStorage.setItem(THEME_KEY, theme);
+    return () => window.clearTimeout(settle);
   }, [theme]);
 
   const toggleTheme = () => {

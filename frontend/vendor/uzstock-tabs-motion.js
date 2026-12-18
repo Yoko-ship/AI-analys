@@ -80,6 +80,7 @@
       var list = buttons(g), right = list.indexOf(a) > list.indexOf(st.cur);
       var sameRow = Math.abs(st.top - T) < 2;
       var fast = '.22s ' + EASE, slow = '.34s ' + EASE + ' .06s';
+      st.until = performance.now() + 450;   // UZStock: see the ResizeObserver below
       glide.style.transition = !sameRow
         ? 'left .3s ' + EASE + ', right .3s ' + EASE + ', top .3s ' + EASE + ', bottom .3s ' + EASE
         : right ? 'right ' + fast + ', left ' + slow + ', top 0s, bottom 0s'
@@ -146,7 +147,9 @@
       if (relevant) sync(st, true);
     });
     st.mo.observe(g, {attributes: true, attributeFilter: ['class', 'aria-selected', 'aria-pressed'], subtree: true, childList: true});
-    if (window.ResizeObserver) { st.ro = new ResizeObserver(function () { if (st.cur) place(st, st.cur, false); }); st.ro.observe(g); }
+    // UZStock: a choice can change the group's own size (Акции → Облигации leaves the
+    // filter bar with fewer controls); while the glide is under way it follows on.
+    if (window.ResizeObserver) { st.ro = new ResizeObserver(function () { if (st.cur) place(st, st.cur, performance.now() < (st.until || 0)); }); st.ro.observe(g); }
   }
 
   function scan() {

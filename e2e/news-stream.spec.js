@@ -164,7 +164,9 @@ test('a filter from the address works in a region with few stories, and an empty
   await expect(page.locator('.newsdesk-lead, .newsdesk-card, .stream-story')).toHaveCount(4);
 });
 
-test('Back from a story far down returns to it', async ({ page }) => {
+// Every page change opens at the top, Back too (home page specification of 18.12.2026,
+// change 4); the stories already loaded are still there.
+test('Back to a feed read far down opens it at its top with the loaded stories kept', async ({ page }) => {
   await openNews(page);
   await page.locator('.stream-more').click();
   await page.locator('.stream-more').click();
@@ -173,9 +175,10 @@ test('Back from a story far down returns to it', async ({ page }) => {
   await page.waitForTimeout(400);
   const before = await page.evaluate(() => scrollY);
   await openTab(page, 'Рынок');
+  expect(before).toBeGreaterThan(0);
   await page.goBack();
-  await expect(story).toBeInViewport();
-  await expect.poll(async () => Math.abs(await page.evaluate(() => scrollY) - before)).toBeLessThan(150);
+  await expect(story).toBeAttached();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
 });
 
 for (const [width, height] of [[360, 740], [390, 844], [820, 1000], [1280, 720], [1440, 900]]) test(`a search is answered on the first screen at ${width}x${height}`, async ({ page }) => {

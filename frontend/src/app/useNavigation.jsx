@@ -3,7 +3,7 @@ import { HIDDEN_VIEWS, localizedPath, pathToView, splitLanguagePath, viewToPath 
 import { endPageview, trackPageview } from "../lib/track.js";
 import { applyPageTitle } from "./pageTitle.js";
 import { markNavigation } from "../lib/historyReturn.js";
-import { moveTo, rememberedPlace, trackScrollPlaces } from "../lib/scrollPlace.js";
+import { moveTo, trackScrollPlaces } from "../lib/scrollPlace.js";
 import { changePage, trackPresses } from "./pageTransition.js";
 
 // A corporate disclosure and a day of the calendar are pages of their own that
@@ -67,9 +67,10 @@ export function useNavigation({ language } = {}) {
 
   const [prevView, setPrevView] = useState("market");
 
-  // A page opened by a link starts at its top; Back and Forward return to where
-  // the reader was. Every page follows this one rule, so none moves the scroll
-  // itself when it opens.
+  // Every page change opens the new page at its top, by a link and by Back or
+  // Forward alike (home page specification of 18.12.2026, change 4: «новая страница
+  // открывается сверху»). Every page follows this one rule, so none moves the scroll
+  // itself when it opens. A page reloaded is still found where the reader was.
   useEffect(() => trackScrollPlaces(), []);
   const newsPage = activeView === "news" ? newsPageInAddress() : "";
   const [, lookAgain] = useState(0);
@@ -91,7 +92,7 @@ export function useNavigation({ language } = {}) {
     // top before it is written would overwrite the place of the page being left.
     writeAddress();
     shown.current = place;
-    moveTo(byHistory.current ? rememberedPlace() : 0);
+    moveTo(0);
   }, [place, writeAddress]);
 
   useEffect(() => {
