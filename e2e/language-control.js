@@ -13,6 +13,7 @@ export async function selectLanguage(page, language) {
 
 export async function toggleTheme(page) {
   await openAccountMenu(page);
-  await page.locator('.account-preferences .theme-toggle').click();
+  const shown = await page.locator('html').getAttribute('data-theme');
+  await page.locator(`.account-preferences .theme-chips [data-theme-option="${shown === 'dark' ? 'light' : 'dark'}"]`).click();
   await page.keyboard.press('Escape');
 }

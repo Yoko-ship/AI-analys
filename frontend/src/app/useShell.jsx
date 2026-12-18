@@ -22,7 +22,7 @@ const nativeApp = isNativeApp();
 
 export function useShell({ session: sessionModule, preferences: preferencesModule, navigation: navigationModule, market: marketModule, notifications: notificationsModule, auth: authModule, toasts: toastsModule }) {
   const { token, user, canAccessCatalog, canRead } = sessionModule;
-  const { language, setLanguage, toggleTheme, theme } = preferencesModule;
+  const { language, setLanguage, setTheme, toggleTheme, theme } = preferencesModule;
   const { activeView, returnView, setActiveView, openNewsTab } = navigationModule;
   const { catalogStatus } = marketModule;
   const { setNotifOpen, notifCount, notifOpen, notifItems, updateNotificationState, openNotification } = notificationsModule;
@@ -431,7 +431,7 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
           )}
 
           <AccountMenu user={token ? user : null} language={language} setLanguage={setLanguage}
-            theme={theme} toggleTheme={toggleTheme} open={accountMenuOpen} landing={activeView === "main"}
+            theme={theme} setTheme={setTheme} open={accountMenuOpen} landing={activeView === "main"}
             onOpenChange={open => {
               setAccountMenuOpen(open);
               if (open) { setNotifOpen(false); setNavMenu(null); setMobileNavOpen(false); }

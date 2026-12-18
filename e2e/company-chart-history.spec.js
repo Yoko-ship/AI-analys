@@ -240,12 +240,12 @@ test("the company overview chart zooms, pans through history, and resets", async
   await expect(range).toHaveAttribute("data-to", initial.to);
   // A member's theme switch lives in the account menu.
   await page.locator(".account-button").click();
-  await page.locator(".account-preferences .theme-toggle").click();
+  await page.locator('.account-preferences .theme-chips [data-theme-option="light"]').click();
   await expect(page.locator("body")).toHaveAttribute("data-theme", "light");
   const lightShot = testInfo.outputPath("company-chart-history-light.png");
   await page.screenshot({ path: lightShot, fullPage: false });
   await testInfo.attach("company-chart-history-light", { path: lightShot, contentType: "image/png" });
-  await page.locator(".account-preferences .theme-toggle").click();
+  await page.locator('.account-preferences .theme-chips [data-theme-option="dark"]').click();
   await page.keyboard.press("Escape");
 
   // Hourly presets retain their established session behavior and do not claim

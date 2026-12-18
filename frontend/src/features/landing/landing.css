@@ -326,7 +326,9 @@ html:not(.js) :is(.landing-awaiting, .landing-leader) { display: none; } /* they
 
 /* Build-time HTML uses real links, with the same geometry as the app buttons. */
 .landing-static a { text-decoration: none; }
-.landing-static :is(.theme-toggle, .account-signin) { display: inline-flex; align-items: center; justify-content: center; }
+.landing-static .account-signin { display: inline-flex; align-items: center; justify-content: center; }
+/* The header remaps --border-hover to a strong hover line; the static theme chips keep the sector chips' outline. */
+.landing-static .theme-chips > span { border-color: var(--ln-line-2); }
 .landing-static-menu { display: none; }
 .landing-snapshot { position: relative; z-index: 4; padding: 16px clamp(20px, 5vw, 72px); background: var(--ln-night); color: var(--ln-text); }
 html[data-landing-prerendered] .landing-snapshot { display: none; }

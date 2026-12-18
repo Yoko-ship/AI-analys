@@ -16,7 +16,22 @@ export function GuestAvatar() {
   </svg>;
 }
 
-export function AccountMenu({ user, language, setLanguage, theme, toggleTheme, open, onOpenChange, onProfile, onLogout, landing }) {
+const THEMES = ['light', 'dark'];
+
+/** Both themes side by side, like the home page's sector chips: the shown one
+ * is pressed. Without onPick (the server-rendered header) the chips only show,
+ * and the stylesheet presses the one the page starts in. */
+export function ThemeChips({ copy, theme, onPick, labelledBy }) {
+  if (!onPick) return <span className="theme-chips" aria-hidden="true">
+    {THEMES.map(name => <span key={name} data-theme-option={name}>{copy[name]}</span>)}
+  </span>;
+  return <div className="theme-chips" role="group" aria-labelledby={labelledBy}>
+    {THEMES.map(name => <button type="button" key={name} data-theme-option={name} aria-pressed={theme === name}
+      onClick={() => onPick(name)}>{copy[name]}</button>)}
+  </div>;
+}
+
+export function AccountMenu({ user, language, setLanguage, theme, setTheme, open, onOpenChange, onProfile, onLogout, landing }) {
   const copy = accountLabels[normalizeLanguage(language)];
   return <Popover.Root open={open} onOpenChange={onOpenChange}>
     <div className="account-wrap">
@@ -39,12 +54,8 @@ export function AccountMenu({ user, language, setLanguage, theme, toggleTheme, o
           <LanguageSelect language={language} onChange={setLanguage} landing={landing} />
         </div>
         <div className="account-preference-row">
-          <span>{copy.theme}</span>
-          <button className="theme-toggle" type="button" onClick={toggleTheme}
-            aria-label={theme === 'dark' ? t(language, 'theme.light') : t(language, 'theme.dark')}>
-            <strong aria-hidden="true">{theme === 'dark' ? '☾' : '☀'}</strong>
-            <span>{theme === 'dark' ? copy.dark : copy.light}</span>
-          </button>
+          <span id="account-theme-label">{copy.theme}</span>
+          <ThemeChips copy={copy} theme={theme} onPick={setTheme} labelledBy="account-theme-label" />
         </div>
         {user && <div className="account-menu-footer">
           <button className="account-menu-action is-logout" type="button" onClick={onLogout}>{t(language, 'auth.logout')}</button>

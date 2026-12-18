@@ -178,7 +178,7 @@ test("candle history zooms with Ctrl+wheel, pans by mouse, and resets", async ({
   await page.mouse.click(lineBox.x + lineBox.width * 0.68, lineBox.y + lineBox.height * 0.55);
   await expect(chart).toHaveAttribute("data-trend-points", "2");
   await page.getByRole("button", { name: "Аккаунт и настройки", exact: true }).click();
-  await page.locator(".account-menu .theme-toggle").click();
+  await page.locator('.account-menu .theme-chips [data-theme-option="light"]').click();
   await page.keyboard.press("Escape");
   await expect(page.locator("body")).toHaveAttribute("data-theme", "light");
   const lightShot = testInfo.outputPath("candle-history-light.png");

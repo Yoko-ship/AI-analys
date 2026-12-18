@@ -29,8 +29,7 @@
   padding: 4px 10px;
   font-size: 14px;
 }
-.account-preferences .language-trigger,
-.account-preferences .theme-toggle {
+.account-preferences .language-trigger {
   width: 112px;
   height: 44px;
   min-height: 44px;
@@ -43,10 +42,32 @@
   font-size: 13px;
   font-weight: 500;
 }
-.account-preferences .theme-toggle { transition: background-color 150ms; }
 .account-preferences .language-globe { display: block; }
-.account-preferences .theme-toggle strong { font-size: 18px; }
-.account-preferences .theme-toggle:focus-visible,
+/* The theme chips follow the home page's sector chips: outlined pills, the
+   pressed one filled with the text colour. */
+.theme-chips { display: flex; gap: 6px; }
+.theme-chips > * {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--border-hover);
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color 150ms, background-color 150ms, border-color 150ms;
+}
+.theme-chips button { cursor: pointer; }
+.theme-chips button:not([aria-pressed="true"]):hover { border-color: var(--muted); color: var(--text); }
+.theme-chips [aria-pressed="true"],
+html:not([data-theme="light"]) .theme-chips > span[data-theme-option="dark"],
+html[data-theme="light"] .theme-chips > span[data-theme-option="light"] { border-color: var(--text); background: var(--text); color: var(--panel-strong); }
+/* The site-wide focus ring squares corners off; a chip keeps its pill. */
+.theme-chips button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 999px; }
 .account-menu-action:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .account-menu-action {
   display: block;

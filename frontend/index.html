@@ -57,7 +57,6 @@
           photo.srcset = photo.getAttribute("data-" + theme + "-srcset");
           photo.src = photo.getAttribute("data-" + theme + "-src");
         }
-        landing.querySelector(".theme-toggle strong").textContent = theme === "dark" ? "☀" : "☾";
         document.documentElement.dataset.landingPrerendered = "true";
         // When the opening began, so the app continues it instead of replaying it.
         requestAnimationFrame(function (at) { document.documentElement.dataset.landingAt = at; });

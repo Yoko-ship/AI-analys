@@ -9,7 +9,7 @@ import { t } from '../../shared/i18n.jsx';
 import { mt } from '../../shared/marketCopy.jsx';
 import { localizedPath } from '../../lib/languagePath.js';
 import { LandingView } from './LandingView.jsx';
-import { GuestAvatar, accountLabels } from '../../app/AccountMenu.jsx';
+import { GuestAvatar, ThemeChips, accountLabels } from '../../app/AccountMenu.jsx';
 
 // The two faces of the first screen, in the reader's alphabet.
 const FONTS = { ru: [displayCyrillic, textCyrillic], uz: [displayLatin, textLatin], en: [displayLatin, textLatin] };
@@ -56,7 +56,7 @@ export function StaticLanding({ language }) {
                 <span className="language-chevron"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></span>
               </a>
               </div></div>
-              <div className="account-preference-row"><span>{settings.theme}</span><span className="theme-toggle" aria-hidden="true"><strong>☾</strong></span></div>
+              <div className="account-preference-row"><span>{settings.theme}</span><ThemeChips copy={settings} /></div>
             </div>
           </details>
         </div>

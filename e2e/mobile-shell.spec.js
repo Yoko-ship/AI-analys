@@ -40,7 +40,7 @@ for (const [width, theme] of [[320, 'dark'], [360, 'dark'], [390, 'dark'], [390,
     if (width >= 360) expect((await page.locator('.topbar-brand').boundingBox()).width).toBeGreaterThanOrEqual(30);
     await expect(page.locator('.account-button')).toBeInViewport({ ratio: 1 });
     await page.locator('.account-button').click();
-    await expect(page.locator('.account-preferences .theme-toggle')).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('.account-preferences .theme-chips')).toBeInViewport({ ratio: 1 });
     await expect(page.locator('#languageSelect')).toBeInViewport({ ratio: 1 });
     await page.keyboard.press('Escape');
 

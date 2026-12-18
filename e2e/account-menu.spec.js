@@ -32,18 +32,30 @@ for (const [device, viewport] of [["desktop", { width: 1440, height: 900 }], ["p
       await mockApi(page, { signedIn });
       await page.goto('/');
       await expect(page.locator('#languageSelect')).not.toBeVisible();
-      await expect(page.locator('.theme-toggle')).not.toBeVisible();
+      await expect(page.getByRole('group', { name: 'Тема' })).not.toBeVisible();
       const avatar = page.locator('.topbar .account-button');
       await avatar.click();
       const preferences = page.getByRole('dialog', { name: /Аккаунт/ });
       await expect(preferences.getByRole('combobox', { name: 'Язык', exact: true })).toBeVisible();
+      // Both themes stand side by side as chips, like the sector filter on the
+      // home page; the one shown is pressed, and picking it again changes nothing.
+      const themes = preferences.getByRole('group', { name: 'Тема' });
+      const chip = { light: themes.getByRole('button', { name: 'Светлая', exact: true }), dark: themes.getByRole('button', { name: 'Тёмная', exact: true }) };
+      await expect(themes.getByRole('button')).toHaveCount(2);
       const initialTheme = await page.locator('html').getAttribute('data-theme');
-      await preferences.locator('.theme-toggle').click();
       const changedTheme = initialTheme === 'dark' ? 'light' : 'dark';
+      await expect(chip[initialTheme]).toHaveAttribute('aria-pressed', 'true');
+      await expect(chip[changedTheme]).toHaveAttribute('aria-pressed', 'false');
+      await chip[initialTheme].click();
+      await expect(page.locator('html')).toHaveAttribute('data-theme', initialTheme);
+      await chip[changedTheme].click();
       await expect(page.locator('html')).toHaveAttribute('data-theme', changedTheme);
+      await expect(chip[changedTheme]).toHaveAttribute('aria-pressed', 'true');
+      await expect(chip[initialTheme]).toHaveAttribute('aria-pressed', 'false');
       await expect(preferences).toBeVisible();
+      for (const name of ['light', 'dark']) await expect(chip[name]).toBeInViewport({ ratio: 1 });
       await page.screenshot({ path: testInfo.outputPath(`avatar-${changedTheme}.png`), animations: 'disabled' });
-      await preferences.locator('.theme-toggle').click();
+      await chip[initialTheme].click();
       await expect(page.locator('html')).toHaveAttribute('data-theme', initialTheme);
       await page.screenshot({ path: testInfo.outputPath(`avatar-${initialTheme}.png`), animations: 'disabled' });
       const box = await preferences.boundingBox();
