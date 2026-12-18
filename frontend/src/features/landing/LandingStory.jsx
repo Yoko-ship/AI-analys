@@ -1,3 +1,4 @@
+import { CompanyLogo } from '../../shared/CompanyLogo.jsx';
 import { sectorLabel } from '../../shared/marketCopy.jsx';
 import { CompanyCard } from './CompanyCard.jsx';
 import { dayWords } from './landingData.js';
@@ -37,8 +38,9 @@ export function LandingStory({ copy, lang, scene, shares, leaders, issuers, fail
           {leaders.length > 0 && <>
             <p className="landing-leaders-title" id="landing-leaders-title">{copy.sectorLeaders}</p>
             <ul className="landing-leaders" aria-labelledby="landing-leaders-title">
-              {leaders.map(({ ticker, sector }) => <li key={sector}><a data-sector={sector} {...company(`/company/${encodeURIComponent(ticker)}`, ticker)}>
-                <i aria-hidden="true" />{ticker} <span>{sectorLabel(lang, sector).toLocaleLowerCase()}</span></a></li>)}
+              {leaders.map(({ ticker, sector, row, security }) => <li key={sector}><a data-sector={sector} {...company(`/company/${encodeURIComponent(ticker)}`, ticker)}>
+                <span className="landing-leader-logo" aria-hidden="true"><CompanyLogo logo={security.logo_url || row.logo_url} name="" ticker={ticker} /></span>
+                {ticker} <span className="landing-leader-sector">{sectorLabel(lang, sector).toLocaleLowerCase()}</span></a></li>)}
             </ul>
           </>}
         </div>

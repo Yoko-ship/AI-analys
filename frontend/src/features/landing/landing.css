@@ -130,8 +130,13 @@ html:not(.js) :is(.landing-awaiting, .landing-leader) { display: none; } /* they
 .landing-view .landing-leaders { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
 .landing-leaders a { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 14px 8px 8px; border: 1px solid var(--ln-line); border-radius: 999px; background: rgba(12, 10, 19, .6); font-size: 14.5px; transition: border-color .2s; }
 .landing-leaders a:hover { border-color: var(--ln-line-2); }
-.landing-leaders i { width: 28px; height: 28px; border-radius: 50%; background: var(--sector); }
-.landing-leaders span { color: var(--ln-muted); }
+.landing-leader-logo { display: flex; flex: none; }
+/* The same white plate as the leader's card, so every logo reads on the night photo. */
+.landing-leader-logo :is(.chip-logo, .chip-logo-fallback) { display: grid; place-items: center; width: 32px; height: 32px; margin: 0; border-radius: 10px; object-fit: contain; }
+.landing-leader-logo .chip-logo { padding: 3px; background: #fff; }
+.landing-leader-logo .chip-logo--compact-mark { width: 56px; padding: 2px 3px; }
+.landing-leader-logo .chip-logo-fallback { background: rgba(217, 179, 106, .14); color: var(--ln-sand); font: 600 11px/1 var(--ln-display); }
+.landing-leader-sector { color: var(--ln-muted); }
 .landing-view [data-sector] { --sector: #c2b4ec; }
 .landing-view [data-sector="finance"] { --sector: #3cc2b2; }
 .landing-view [data-sector="manufacturing"] { --sector: #d9b36a; }

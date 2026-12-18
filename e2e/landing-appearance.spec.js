@@ -204,7 +204,7 @@ test('the figures are the session’s own', async ({ page }) => {
   await expect(page.locator('.landing-leader')).toContainText('На торгах 15 декабря самый большой оборот был у акций UZNF.');
   const card = page.locator('.landing-leader .landing-card');
   await expect(card.locator('dd')).toHaveText(['6,44 сум', '−0,16%', '359,59 млн сум']);
-  await expect(page.locator('.landing-leaders a')).toHaveText(['UZNF финансы', 'UZMK производство', 'UZTL телеком']);
+  for (const [i, name] of ['UZNF финансы', 'UZMK производство', 'UZTL телеком'].entries()) await expect(page.locator('.landing-leaders a').nth(i)).toHaveAccessibleName(name);
   const hamkor = page.locator('.landing-row').filter({ hasText: 'HMKB' });
   await expect(hamkor).toContainText('0,00%');
   await expect(hamkor.locator('.is-down')).toHaveCount(0);
@@ -405,6 +405,30 @@ test('a member sees the whole market’s leaders in each sector, with company lo
   const logo = page.locator('.landing-leader .chip-logo');
   await expect(logo).toHaveAttribute('src', '/logos/HMKB_MARK.png');
   await expect(logo).toHaveCSS('object-fit', 'contain');
+});
+
+test('each sector leader is shown with its company logo', async ({ page }) => {
+  const market = structuredClone(landingSummary.market);
+  market.securities.UZNF.logo_url = '/logos/UZNF.svg';
+  market.securities.UZMK.logo_url = '/logos/UZMK.png';
+  delete market.securities.UZTL.logo_url;
+  for (const row of market.stocks) if (row.ticker === 'UZTL') delete row.logo_url;
+  await setupGuestLanding(page, { summary: { ...landingSummary, market } });
+  await page.route('**/logos/*', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="#3cc2b2"/></svg>' }));
+  await page.goto('/');
+  const chips = page.locator('.landing-leaders a');
+  for (const [i, name] of ['UZNF финансы', 'UZMK производство', 'UZTL телеком'].entries()) await expect(chips.nth(i)).toHaveAccessibleName(name);
+  await expect(chips.nth(0).locator('img')).toHaveAttribute('src', '/logos/UZNF.svg');
+  await expect(chips.nth(1).locator('img')).toHaveAttribute('src', '/logos/UZMK.png');
+  // Without a logo the company keeps its letters, never an empty space.
+  await expect(chips.nth(2).locator('.chip-logo-fallback')).toHaveText('UZ');
+  for (const chip of await chips.all()) {
+    const box = await chip.locator('.landing-leader-logo').boundingBox();
+    expect(box.height).toBeGreaterThanOrEqual(28);
+    expect(box.width).toBeLessThanOrEqual(60);
+    await expect(chip.locator('.landing-leader-logo')).toHaveAttribute('aria-hidden', 'true');
+  }
+  await expect(chips.nth(0).locator('img')).toHaveCSS('object-fit', 'contain');
 });
 
 test('a logo that does not load leaves its letters', async ({ page }) => {
