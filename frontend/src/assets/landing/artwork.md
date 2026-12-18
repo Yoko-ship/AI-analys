@@ -5,9 +5,14 @@ The day photo is shown in the light theme instead of the night one.
 
 | Asset | Subject | Size | Author and licence |
 | --- | --- | --- | --- |
-| `../market/registan-night.webp`, `registan-night-1440.webp` | Registan at night, cropped and darkened | 2560 × 1615, 1440 × 908 | Benjamin Goetzinger, Wikimedia Commons, CC BY-SA 4.0 |
-| `registan-day.webp`, `registan-day-1440.webp` | Registan by day, cropped to the night photo's frame, sky continued upwards | 2560 × 1615, 1440 × 908 | Bernard Gagnon, Wikimedia Commons (`File:Registan_01.jpg`, a Quality image), CC0 |
+| `../market/registan-night.webp`, `registan-night-1440.webp`, `registan-night-3840.webp` | Registan at night, cropped and darkened | 2560 × 1615, 1440 × 908, 3840 × 2423 | Benjamin Goetzinger, Wikimedia Commons, CC BY-SA 4.0 |
+| `registan-day.webp`, `registan-day-1440.webp`, `registan-day-3840.webp` | Registan by day, cropped to the night photo's frame, sky continued upwards | 2560 × 1615, 1440 × 908, 3840 × 2423 | Bernard Gagnon, Wikimedia Commons (`File:Registan_01.jpg`, a Quality image), CC0 |
 | `khwarizmi-stamp.webp` | Stamp of 1983, al-Khwarizmi | 696 × 966 | USSR Post, Wikimedia Commons, public domain |
+
+The 3840 night photo is the 2560 one with the fine detail of the original
+(5177 × 3266 on Commons) added back, so its colours are the same. A retina
+laptop or a wide monitor draws the photo close to 4000 pixels wide; a smaller
+largest file makes it look soft.
 
 The night photo may be used only while the page names its author, links the licence
 and says it was changed. The home page's footer does whenever that photo is on

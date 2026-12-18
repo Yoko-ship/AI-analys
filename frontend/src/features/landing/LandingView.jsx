@@ -3,6 +3,8 @@ import night1440 from '../../assets/landing/registan-night-1440.webp';
 import night2560 from '../../assets/market/registan-night.webp';
 import day1440 from '../../assets/landing/registan-day-1440.webp';
 import day2560 from '../../assets/landing/registan-day.webp';
+import night3840 from '../../assets/landing/registan-night-3840.webp';
+import day3840 from '../../assets/landing/registan-day-3840.webp';
 import stamp from '../../assets/landing/khwarizmi-stamp.webp';
 import { normalizeLanguage } from '../../shared/i18n.jsx';
 import { localizedPath } from '../../lib/languagePath.js';
@@ -25,9 +27,15 @@ const STAMP = 'https://commons.wikimedia.org/wiki/File:1983_CPA_5426_(1).png';
 const LICENCE = 'https://creativecommons.org/licenses/by-sa/4.0/';
 const CC0 = 'https://creativecommons.org/publicdomain/zero/1.0/';
 // The scene follows the theme: the Registan at night in the dark one, by day in the light one.
+// The photo is drawn at 116% of the window, so a retina laptop or a wide monitor needs
+// close to 4000 pixels: below that the browser stretches the file and it looks soft.
+// The photo covers its box, so on a tall window its height decides how wide it is
+// drawn: 116% of the box's height times the photo's 1.585 proportion. The box is the
+// window, or 64% of it on phones (landing.css).
+const PHOTO_SIZES = '(max-width: 640px) max(116vw, 118vh), max(116vw, 184vh)';
 const PHOTOS = {
-  dark: { src: night1440, srcSet: `${night1440} 1440w, ${night2560} 2560w` },
-  light: { src: day1440, srcSet: `${day1440} 1440w, ${day2560} 2560w` },
+  dark: { src: night1440, srcSet: `${night1440} 1440w, ${night2560} 2560w, ${night3840} 3840w` },
+  light: { src: day1440, srcSet: `${day1440} 1440w, ${day2560} 2560w, ${day3840} 3840w` },
 };
 
 // Every link is a real address, so the same markup works before and without
@@ -74,7 +82,7 @@ function LandingPage({ language, theme, onNavigate, onOpenCompany, onOpenNews, m
 
   return <div className="landing-view" id="landing-top" style={{ '--opening': scene.introDelay }}>
     <div className="landing-photo" aria-hidden="true" data-switching={theme && loaded !== theme ? '' : undefined}>
-      <img ref={photo} {...shot} onLoad={settle} onError={settle} sizes="116vw" width="2560" height="1615" alt="" decoding="async" fetchPriority="high" />
+      <img ref={photo} {...shot} onLoad={settle} onError={settle} sizes={PHOTO_SIZES} width="2560" height="1615" alt="" decoding="async" fetchPriority="high" />
     </div>
     <div className="landing-scrim" aria-hidden="true" />
     <div className="landing-dim" ref={dim} aria-hidden="true" />

@@ -336,6 +336,30 @@ for (const width of [768, 1024, 1200, 1280, 1366, 1440, 1920]) test(`the day pho
   }
 });
 
+// The photo is drawn at 116% of the window. The file the browser picks must hold
+// as many pixels as the screen draws, or it is stretched and looks soft: a retina
+// laptop and wide monitors, in both themes.
+for (const theme of ['light', 'dark']) for (const [width, height, scale] of [[1440, 900, 2], [2560, 1440, 1], [1920, 1080, 1.5], [390, 844, 3]]) {
+  test(`the ${theme} photo is sharp at ${width}x${height}@${scale}x`, async ({ browser }) => {
+    const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale });
+    await setupLanding(page, { theme, width });
+    await page.setViewportSize({ width, height });
+    await page.goto('/');
+    const image = page.locator('.landing-photo img');
+    await expect.poll(() => image.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
+    const stretch = await image.evaluate(async img => {
+      const file = new Image();
+      file.src = img.currentSrc;
+      await file.decode();
+      const box = img.getBoundingClientRect();
+      const drawn = Math.max(box.width, box.height * file.naturalWidth / file.naturalHeight) * devicePixelRatio;
+      return drawn / file.naturalWidth;
+    });
+    expect(stretch).toBeLessThanOrEqual(1.05);
+    await page.close();
+  });
+}
+
 // On a slow line the night photo must not stay under the day colours: the photo
 // waits hidden over the plain page until the day one has arrived.
 test('after a switch the old photo does not show under the new colours', async ({ page }) => {
