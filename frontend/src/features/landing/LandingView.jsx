@@ -1,6 +1,8 @@
-import { useMemo } from 'react';
-import photo1440 from '../../assets/landing/registan-night-1440.webp';
-import photo2560 from '../../assets/market/registan-night.webp';
+import { useMemo, useState } from 'react';
+import night1440 from '../../assets/landing/registan-night-1440.webp';
+import night2560 from '../../assets/market/registan-night.webp';
+import day1440 from '../../assets/landing/registan-day-1440.webp';
+import day2560 from '../../assets/landing/registan-day.webp';
 import stamp from '../../assets/landing/khwarizmi-stamp.webp';
 import { normalizeLanguage } from '../../shared/i18n.jsx';
 import { localizedPath } from '../../lib/languagePath.js';
@@ -18,8 +20,15 @@ import { useLandingSummary } from './useLandingSummary.js';
 
 const PATHS = { issuers: '/issuers', market: '/market', news: '/news' };
 const PHOTO = 'https://commons.wikimedia.org/wiki/File:Registan_square_Samarkand,_Uzbekistan,_at_night.jpg';
+const DAY_PHOTO = 'https://commons.wikimedia.org/wiki/File:Registan_01.jpg';
 const STAMP = 'https://commons.wikimedia.org/wiki/File:1983_CPA_5426_(1).png';
 const LICENCE = 'https://creativecommons.org/licenses/by-sa/4.0/';
+const CC0 = 'https://creativecommons.org/publicdomain/zero/1.0/';
+// The scene follows the theme: the Registan at night in the dark one, by day in the light one.
+const PHOTOS = {
+  dark: { src: night1440, srcSet: `${night1440} 1440w, ${night2560} 2560w` },
+  light: { src: day1440, srcSet: `${day1440} 1440w, ${day2560} 2560w` },
+};
 
 // Every link is a real address, so the same markup works before and without
 // JavaScript: StaticLanding renders this component at build time.
@@ -33,7 +42,10 @@ export function LandingView({ isAdmin = false, ...page }) {
 
 // Inside the provider, which redraws what it holds when an administrator is
 // recognised: the scene must then take hold of the new elements, not the old.
-function LandingPage({ language, onNavigate, onOpenCompany, onOpenNews, market, reading, signedIn = false }) {
+// Without a theme (the HTML prepared at build time) the photo carries both addresses
+// and loads neither: the page's first script, which knows the theme, picks one, so
+// the browser never fetches the other scene's photo.
+function LandingPage({ language, theme, onNavigate, onOpenCompany, onOpenNews, market, reading, signedIn = false }) {
   const lang = normalizeLanguage(language);
   const copy = LANDING_COPY[lang];
   const scene = useLandingScene();
@@ -53,10 +65,16 @@ function LandingPage({ language, onNavigate, onOpenCompany, onOpenNews, market, 
   const company = (path, ticker) => link(path, () => onOpenCompany(ticker));
   const article = (path, id) => link(path, () => onOpenNews(id));
   const { photo, dim, after, stamp: stampRef, stampBlock } = scene.refs;
+  // After a switch the old photo would sit under the new colours until the new one
+  // arrives, so the photo stays hidden over the plain page until it has loaded.
+  const [loaded, setLoaded] = useState(theme);
+  const settle = () => setLoaded(theme);
+  const shot = PHOTOS[theme] || Object.fromEntries(
+    Object.entries(PHOTOS).flatMap(([name, { src, srcSet }]) => [[`data-${name}-src`, src], [`data-${name}-srcset`, srcSet]]));
 
   return <div className="landing-view" id="landing-top" style={{ '--opening': scene.introDelay }}>
-    <div className="landing-photo" aria-hidden="true">
-      <img ref={photo} src={photo1440} srcSet={`${photo1440} 1440w, ${photo2560} 2560w`} sizes="116vw" width="2560" height="1615" alt="" decoding="async" fetchPriority="high" />
+    <div className="landing-photo" aria-hidden="true" data-switching={theme && loaded !== theme ? '' : undefined}>
+      <img ref={photo} {...shot} onLoad={settle} onError={settle} sizes="116vw" width="2560" height="1615" alt="" decoding="async" fetchPriority="high" />
     </div>
     <div className="landing-scrim" aria-hidden="true" />
     <div className="landing-dim" ref={dim} aria-hidden="true" />
@@ -96,7 +114,10 @@ function LandingPage({ language, onNavigate, onOpenCompany, onOpenNews, market, 
 
     <footer className="landing-footer">
       <strong>UZStock</strong><p>{copy.footer}</p><a href="#landing-top">{copy.backTop}</a>
-      <small>{copy.photoBy} <a href={PHOTO} target="_blank" rel="noopener noreferrer">Benjamin Goetzinger</a>, <a href={LICENCE} target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>, {copy.photoChanged} {copy.stampBy} <a href={STAMP} target="_blank" rel="noopener noreferrer">{copy.stampSource}</a>, {copy.publicDomain}</small>
+      <small>
+        <span className="landing-credit-night">{copy.photoBy} <a href={PHOTO} target="_blank" rel="noopener noreferrer">Benjamin Goetzinger</a>, <a href={LICENCE} target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>, {copy.photoChanged}</span>
+        <span className="landing-credit-day">{copy.photoBy} <a href={DAY_PHOTO} target="_blank" rel="noopener noreferrer">Bernard Gagnon</a>, <a href={CC0} target="_blank" rel="noopener noreferrer">CC0</a>, {copy.dayPhotoChanged}</span>
+        {' '}{copy.stampBy} <a href={STAMP} target="_blank" rel="noopener noreferrer">{copy.stampSource}</a>, {copy.publicDomain}</small>
     </footer>
   </div>;
 }

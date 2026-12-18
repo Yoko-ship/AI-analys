@@ -1,4 +1,4 @@
-// The home page's scroll scene: the night photo drifts and comes closer, and
+// The home page's scroll scene: the photo drifts and comes closer, and
 // three texts take turns over it. Pure arithmetic here; useLandingScene applies it.
 
 const clamp = (value, low = 0, high = 1) => Math.min(high, Math.max(low, value));

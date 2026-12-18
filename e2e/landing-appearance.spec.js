@@ -4,6 +4,12 @@ import { landingStocks, setupLanding, setupLandingMember } from './landing-fixtu
 import { landingSummary, setupGuestLanding } from './landing-summary.js';
 
 const NIGHT = 'rgb(12, 10, 19)';
+const DAY = 'rgb(245, 241, 232)';
+// The page follows the theme: a night scene in the dark one, a day scene in the light one.
+const SCENE = {
+  dark: { page: NIGHT, ink: 'rgb(236, 232, 243)', photo: /registan-night/ },
+  light: { page: DAY, ink: 'rgb(28, 24, 48)', photo: /registan-day/ },
+};
 const TITLES = { ru: 'Большая картина. За каждой компанией.', uz: 'Katta manzara. Har bir kompaniya ortida.', en: 'The bigger picture. Behind every company.' };
 const rows = page => page.locator('.landing-market .landing-row-company');
 const panels = page => page.locator('.landing-panel').evaluateAll(all => all.map(el => Number(getComputedStyle(el).opacity)));
@@ -25,7 +31,7 @@ for (const sample of [
   { width: 320, height: 568, theme: 'dark', language: 'en' },
   { width: 320, height: 568, theme: 'light', language: 'ru' },
 ]) {
-  test(`the page is one night scene at ${sample.width}px, ${sample.theme}, ${sample.language}`, async ({ page }, testInfo) => {
+  test(`the page is the ${sample.theme} scene at ${sample.width}px, ${sample.language}`, async ({ page }, testInfo) => {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await setupGuestLanding(page, { ...sample, motion: 'reduce' });
@@ -33,10 +39,11 @@ for (const sample of [
     const heading = page.getByRole('heading', { level: 1 });
     await expect(heading).toHaveText(TITLES[sample.language]);
     expect(await heading.evaluate(el => getComputedStyle(el).fontFamily)).toMatch(/^Unbounded/);
-    // Both themes, because the photo is a night photo.
-    await expect(page.locator('body')).toHaveCSS('background-color', NIGHT);
-    await expect(heading).toHaveCSS('color', 'rgb(236, 232, 243)');
-    await expect(page.locator('.topbar .brand-title')).toHaveCSS('color', 'rgb(236, 232, 243)');
+    const scene = SCENE[sample.theme];
+    await expect(page.locator('body')).toHaveCSS('background-color', scene.page);
+    await expect(heading).toHaveCSS('color', scene.ink);
+    await expect(page.locator('.topbar .brand-title')).toHaveCSS('color', scene.ink);
+    await expect(page.locator('.landing-photo img')).toHaveAttribute('src', scene.photo);
     await expect(rows(page)).toHaveCount(6);
     await expect(page.locator('.landing-steps > li')).toHaveCount(4);
     await expect(page.locator('.landing-news-row')).toHaveCount(3);
@@ -250,8 +257,129 @@ test('the header turns solid over the page, and is itself again elsewhere', asyn
   await expect(page.locator('.topbar')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   expect(await page.locator('html').getAttribute('data-landing-scrolled')).toBe(null);
   await page.goBack();
+  await expect(page.locator('body')).toHaveCSS('background-color', DAY);
   await toggleTheme(page);
   await expect(page.locator('body')).toHaveCSS('background-color', NIGHT);
+});
+
+// The switch in the account menu repaints the page under it, not only the menu.
+test('the theme switch turns the whole home page between night and day', async ({ page }) => {
+  await setupLanding(page, { theme: 'dark' });
+  await setupLandingMember(page);
+  await page.goto('/');
+  const look = () => page.evaluate(() => {
+    const css = el => getComputedStyle(document.querySelector(el));
+    return {
+      page: css('body').backgroundColor, ink: css('.lv-h1').color, footer: css('.landing-footer').backgroundColor,
+      step: css('.landing-step-number').backgroundColor, row: css('.landing-row-company b').color,
+      photo: document.querySelector('.landing-photo img').currentSrc,
+    };
+  });
+  await expect.poll(async () => (await look()).photo).toMatch(SCENE.dark.photo);
+  const night = await look();
+  expect(night).toMatchObject({ page: NIGHT, ink: SCENE.dark.ink });
+  await toggleTheme(page);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect.poll(async () => (await look()).photo).toMatch(SCENE.light.photo);
+  const day = await look();
+  expect(day).toMatchObject({ page: DAY, ink: SCENE.light.ink, footer: DAY, row: SCENE.light.ink });
+  for (const part of ['footer', 'step', 'row']) expect(day[part], part).not.toBe(night[part]);
+  await expect.poll(() => page.locator('.landing-photo img').evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
+  await toggleTheme(page);
+  await expect.poll(async () => (await look()).page).toBe(NIGHT);
+});
+
+// The opening's grey texts sit straight on the day photo. Measured against the
+// photo's own pixels behind them (text hidden), at widths from tablet to wide
+// desktop, so the shade is judged where the text really ends at every size.
+async function photoContrast(page, selector) {
+  const boxes = await page.locator(selector).evaluateAll(all => all.filter(el => el.getClientRects().length && getComputedStyle(el).opacity === '1')
+    .map(el => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, color: getComputedStyle(el).color }; }));
+  await page.addStyleTag({ content: '.landing-story * { color: transparent !important; text-shadow: none !important; }' });
+  const shot = (await page.screenshot()).toString('base64');
+  await page.evaluate(() => document.querySelector('style:last-of-type').remove());
+  return page.evaluate(async ({ shot, boxes }) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${shot}`;
+    await image.decode();
+    const canvas = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height });
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0);
+    const scale = image.width / innerWidth;
+    const lum = rgb => rgb.map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+    return boxes.map(box => {
+      const data = context.getImageData(box.x * scale, box.y * scale, box.width * scale, box.height * scale).data;
+      const ground = [];
+      for (let i = 0; i < data.length; i += 4) ground.push(lum([data[i], data[i + 1], data[i + 2]]));
+      ground.sort((a, b) => a - b);
+      const ink = lum(box.color.match(/[\d.]+/g).slice(0, 3).map(Number));
+      const darkest = ground[Math.floor(ground.length * .02)];
+      return Math.round((Math.max(ink, darkest) + .05) / (Math.min(ink, darkest) + .05) * 100) / 100;
+    });
+  }, { shot, boxes });
+}
+
+for (const width of [768, 1024, 1200, 1280, 1366, 1440, 1920]) test(`the day photo leaves the opening's grey text readable at ${width}px`, async ({ page }) => {
+  await setupLanding(page, { theme: 'light', width });
+  await setupLandingMember(page);
+  await page.setViewportSize({ width, height: 800 });
+  await page.goto('/');
+  await expect.poll(() => page.locator('.landing-photo img').evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
+  await page.evaluate(() => document.fonts.ready);
+  const panels = [[0, '.landing-hero :is(.landing-hero-description, .landing-live span)'], [.32, '.landing-leader :is(h2 + p)'], [.78, '.landing-sectors :is(h2 + p, .landing-leaders-title)']];
+  for (const [progress, selector] of panels) {
+    await scrollStory(page, progress);
+    await page.waitForTimeout(700);
+    const ratios = await photoContrast(page, selector);
+    expect(ratios.length, selector).toBeGreaterThan(0);
+    for (const ratio of ratios) expect(ratio, `${selector} at ${width}px`).toBeGreaterThanOrEqual(4.5);
+  }
+});
+
+// On a slow line the night photo must not stay under the day colours: the photo
+// waits hidden over the plain page until the day one has arrived.
+test('after a switch the old photo does not show under the new colours', async ({ page }) => {
+  await setupLanding(page, { theme: 'dark' });
+  await setupLandingMember(page);
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/*registan-day*.webp', async route => { await held; await route.continue(); });
+  await page.goto('/');
+  const image = page.locator('.landing-photo img');
+  await expect.poll(() => image.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
+  await toggleTheme(page);
+  await expect(page.locator('body')).toHaveCSS('background-color', DAY);
+  await expect(image).toHaveCSS('opacity', '0');
+  release();
+  await expect.poll(() => image.evaluate(img => img.complete && /registan-day/.test(img.currentSrc))).toBe(true);
+  await expect(image).toHaveCSS('opacity', '1');
+});
+
+// Every text of the day scene stays readable where it sits on a plain surface.
+test('the day scene keeps its texts readable', async ({ page }) => {
+  await setupLanding(page, { theme: 'light' });
+  await setupLandingMember(page);
+  await page.goto('/');
+  await expect(rows(page)).toHaveCount(5);
+  const weak = await page.evaluate(() => {
+    const numbers = color => color.match(/[\d.]+/g).map(Number);
+    const lum = ([r, g, b]) => [r, g, b].map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+      .reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+    // Measured against the nearest surface that is painted, the element's own included.
+    const surface = el => {
+      for (let node = el; node; node = node.parentElement) {
+        const color = numbers(getComputedStyle(node).backgroundColor);
+        if (color.length < 4 || color[3] > .9) return lum(color);
+      }
+      return lum(numbers(getComputedStyle(document.body).backgroundColor));
+    };
+    const selectors = '.landing-after :is(h2, h3, p, dt, dd, small, .landing-row > span, .landing-row-company span, .landing-chips button, .landing-more), .landing-footer :is(p, strong, a, small)';
+    return [...document.querySelectorAll(selectors)].filter(el => el.textContent.trim()).map(el => {
+      const ink = lum(numbers(getComputedStyle(el).color)), page = surface(el);
+      return { text: el.textContent.trim().slice(0, 30), ratio: (Math.max(ink, page) + .05) / (Math.min(ink, page) + .05) };
+    }).filter(item => item.ratio < 4.5);
+  });
+  expect(weak).toEqual([]);
 });
 
 test('the phone menu opens over the page, also after scrolling', async ({ page }) => {
@@ -464,4 +592,14 @@ test('the photo names its author and licence', async ({ page }) => {
   await expect(credit).toContainText('Benjamin Goetzinger');
   await expect(credit.getByRole('link', { name: 'CC BY-SA 4.0' })).toHaveAttribute('href', 'https://creativecommons.org/licenses/by-sa/4.0/');
   await expect(credit).toContainText('кадрировано и затемнено');
+  await expect(credit.getByText('Bernard Gagnon')).toBeHidden();
+});
+
+test('the day photo names its author too', async ({ page }) => {
+  await setupGuestLanding(page, { theme: 'light' });
+  await page.goto('/');
+  const credit = page.locator('.landing-footer small');
+  await expect(credit.getByText('Bernard Gagnon')).toBeVisible();
+  await expect(credit.getByRole('link', { name: 'CC0' })).toHaveAttribute('href', 'https://creativecommons.org/publicdomain/zero/1.0/');
+  await expect(credit.getByText('Benjamin Goetzinger')).toBeHidden();
 });

@@ -95,6 +95,7 @@ function App() {
           {activeView === "main" && (
             <LandingView
               language={language}
+              theme={theme}
               signedIn={Boolean(user)}
               isAdmin={Boolean(token && (user?.is_admin || user?.admin_role === 'administrator'))}
               onNavigate={setActiveView}

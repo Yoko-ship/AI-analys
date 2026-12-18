@@ -51,6 +51,12 @@
         }
         var landing = root.querySelector(".landing-static");
         if (!landing) return;
+        // The prepared photo has no address yet: it takes the one of the reader's theme.
+        var photo = landing.querySelector(".landing-photo img[data-" + theme + "-src]");
+        if (photo) {
+          photo.srcset = photo.getAttribute("data-" + theme + "-srcset");
+          photo.src = photo.getAttribute("data-" + theme + "-src");
+        }
         landing.querySelector(".theme-toggle strong").textContent = theme === "dark" ? "☀" : "☾";
         document.documentElement.dataset.landingPrerendered = "true";
         // When the opening began, so the app continues it instead of replaying it.

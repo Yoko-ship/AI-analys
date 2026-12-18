@@ -3,7 +3,7 @@ import { sectorLabel } from '../../shared/marketCopy.jsx';
 import { CompanyCard } from './CompanyCard.jsx';
 import { dayWords } from './landingData.js';
 
-/** The opening: three texts that take turns over the night photo. */
+/** The opening: three texts that take turns over the photo. */
 export function LandingStory({ copy, lang, scene, shares, leaders, issuers, failed, go, company }) {
   const leader = shares[0];
   // Every text stays reachable from the keyboard: focus brings its own one up.

@@ -22,7 +22,7 @@ for (const sample of cases) {
     }, sample);
     const artworkRequests = [];
     page.on('request', request => {
-      if (/registan-night.*webp/.test(request.url())) artworkRequests.push(request.url());
+      if (/registan-(night|day).*webp/.test(request.url())) artworkRequests.push(request.url());
     });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -81,9 +81,11 @@ for (const sample of cases) {
         for (const dimension of ['x', 'y', 'width', 'height']) expect(Math.abs(box[dimension] - boxes[index][dimension]), `${selector} ${dimension}`).toBeLessThan(1);
       }
       expect(new Set(artworkRequests).size).toBe(1);
+      // Only the photo of the reader's theme is fetched.
+      expect(artworkRequests[0]).toMatch(sample.theme === 'light' ? /registan-day/ : /registan-night/);
       await expect.poll(() => image.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
       const downloads = await page.evaluate(() => performance.getEntriesByType('resource')
-        .filter(entry => /registan-night.*webp/.test(entry.name) && entry.transferSize > 0));
+        .filter(entry => /registan-(night|day).*webp/.test(entry.name) && entry.transferSize > 0));
       expect(downloads).toHaveLength(1);
       await page.screenshot({ path: testInfo.outputPath('after-javascript.png') });
       await page.locator('.landing-hero-primary').click();
