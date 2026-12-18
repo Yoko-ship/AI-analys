@@ -11,7 +11,14 @@ import logging
 logger = logging.getLogger(__name__)
 
 # The top line differs by kind of issuer, so the card names the one it shows.
-INCOME_LINES = ('revenue', 'net_insurance_revenue', 'interest_income')
+INCOME_LINES = ('revenue', 'net_insurance_revenue')
+# A lender's income is every income line its form states, not its first one:
+# the bank form's line 1 (interest) and line 4 (non-interest), and the
+# commercial form №2's стр.010, 090 and 110 for a leasing company.
+TOTAL_INCOME_LINES = {
+    'bank': ('interest_income', 'noninterest_income'),
+    'leasing': ('revenue', 'other_operating_income', 'finance_income'),
+}
 FIRST_YEAR = 2015
 
 
@@ -53,7 +60,23 @@ def _amount(rows, metric):
     return float(Decimal(cell['value']) * 1000)
 
 
-def _income(rows):
+def lender_kind(kind, name):
+    """'bank' or 'leasing' for an issuer whose card shows a total income, else None."""
+    from catalogue.organization import BANK, uses_credit_metrics
+    if kind == BANK:
+        return 'bank'
+    return 'leasing' if uses_credit_metrics(kind, name) else None
+
+
+def _total_income(rows, lines):
+    """The sum of every line, or None when one is unfiled or unproven: a part is not the total."""
+    parts = [_amount(rows, metric) for metric in lines]
+    return {'kind': 'total_income', 'value': sum(parts)} if None not in parts else None
+
+
+def _income(rows, lender=None):
+    if lender:
+        return _total_income(rows, TOTAL_INCOME_LINES[lender])
     filed = {r['metric_id'] for r in rows}
     metric = next((m for m in INCOME_LINES if m in filed), None)
     value = _amount(rows, metric) if metric else None
@@ -78,11 +101,11 @@ def _published(reports, today):
     return first
 
 
-def report_events(reports, rows_by_end, *, today, actions=()):
+def report_events(reports, rows_by_end, *, today, actions=(), lender=None):
     events = []
     for end, (day, period) in _published(reports, today).items():
         rows = rows_by_end.get(end) or []
-        income, profit = _income(rows), _amount(rows, 'net_income')
+        income, profit = _income(rows, lender), _amount(rows, 'net_income')
         if income is None and profit is None:
             continue
         events.append({'type': 'report', 'date': day.isoformat(), 'period': period, 'period_end': end,
@@ -143,6 +166,7 @@ def load(ticker, today=None):
     import catalogue.filings as filings
     import corporate_actions
     import dividends
+    from catalogue.organization import organization_kind
     from issuer_financials import IssuerNotFoundError, resolve_issuer
     from securities_catalog import get_securities_map
 
@@ -161,7 +185,10 @@ def load(ticker, today=None):
         issuer = resolve_issuer(ticker)
         reports = filings.get_company_reports(ticker)
         rows = _filed_rows(issuer['ticker'], issuer['id'])
-        events += report_events(reports, rows, today=today, actions=actions)
+        index = filings.get_company_index(ticker) or {}
+        name = index.get('company_name')
+        lender = lender_kind(organization_kind(ticker, name=name, sector=index.get('sector')), name)
+        events += report_events(reports, rows, today=today, actions=actions, lender=lender)
     except IssuerNotFoundError:
         pass
     except Exception:  # noqa: BLE001

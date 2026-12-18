@@ -23,7 +23,7 @@ const dayAt = (back) => sessions.at(-back).date;
 const DIVIDEND = { type: "dividend", date: dayAt(120), date_basis: "decision", amount: 372.57, share: "ordinary",
   pay_from: "2026-06-30", pay_to: "2026-08-27", before_split: false };
 const REPORT = { type: "report", date: dayAt(40), period: "2026Q3", period_end: "2026-09-30",
-  income: { kind: "interest_income", value: 4645444343000 }, net_income: null, before_split: false };
+  income: { kind: "total_income", value: 4645444343000 }, net_income: null, before_split: false };
 
 async function mock(page, items, eps = (route) => route.fulfill({ json: { ok: true, eps: 12.5 } })) {
   await page.addInitScript(() => {
@@ -65,7 +65,9 @@ for (const [name, path] of [["company", `/company/${TICKER}`], ["advanced", `/ch
     await badges.last().click();
     await page.mouse.move(2, 2);
     await expect(card).toContainText("9 мес. 2026");
-    await expect(card).toContainText("4,65 трлн сум");
+    // A bank's income on the card is its total income, not interest alone.
+    await expect(card).toContainText(/Совокупный доход\s*4,65 трлн сум/);
+    await expect(card).not.toContainText("Процентные доходы");
     await expect(card).toContainText("12,5 сум");
     await expect(card).toContainText(/Чистая прибыль\s*—/);
     await expect(card).not.toContainText(/Reported|Surprise|Estimate|Прогноз/i);

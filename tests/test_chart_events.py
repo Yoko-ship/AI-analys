@@ -68,15 +68,70 @@ def test_a_report_before_a_split_is_marked_as_per_old_share():
     assert event['before_split'] is False
 
 
-def test_bank_and_insurer_income_is_named_for_what_it_is():
-    for metric in ('interest_income', 'net_insurance_revenue'):
-        event, = chart_events.report_events([report()], {'2026-09-30': [row(metric, '10')]}, today=TODAY)
-        assert event['income'] == {'kind': metric, 'value': 10000.0}
-        assert event['net_income'] is None
+def test_insurer_income_is_named_for_what_it_is():
+    event, = chart_events.report_events([report()], {'2026-09-30': [row('net_insurance_revenue', '10')]}, today=TODAY)
+    assert event['income'] == {'kind': 'net_insurance_revenue', 'value': 10000.0}
+    assert event['net_income'] is None
     # A company's interest income is a side line, never its revenue.
     rows = {'2026-09-30': [row('interest_income', '5'), row('revenue', None, 'missing'), row('net_income', '7')]}
     event, = chart_events.report_events([report()], rows, today=TODAY)
     assert event['income'] is None
+
+
+# SQBN's 2025 annual as filed on the bank form (thousand UZS): the card showed
+# line 1 alone, 10,80 trillion of «Процентные доходы», as the bank's income.
+SQBN_2025 = [row('interest_income', '10798148130', end='2025-12-31'),
+             row('noninterest_income', '7030153839', end='2025-12-31'),
+             row('net_income', '1880069362', end='2025-12-31')]
+# UZAL's 2025 annual on the commercial form №2: стр.010, 090, 110 and the
+# interest line inside 110.
+UZAL_2025 = [row('revenue', '694333485.1', end='2025-12-31'),
+             row('other_operating_income', '34786021.3', end='2025-12-31'),
+             row('finance_income', '5177247.5', end='2025-12-31'),
+             row('interest_income', '5175636.2', end='2025-12-31'),
+             row('net_income', '28065468.3', end='2025-12-31')]
+ANNUAL_2025 = report(year=2025, quarter=0, published_at='2026-07-02T10:00:00')
+
+
+def test_a_bank_card_shows_total_income_interest_plus_noninterest():
+    event, = chart_events.report_events([ANNUAL_2025], {'2025-12-31': SQBN_2025}, today=TODAY, lender='bank')
+    assert event['income'] == {'kind': 'total_income', 'value': (10798148130 + 7030153839) * 1000.0}
+    assert event['net_income'] == 1880069362000.0
+
+
+def test_a_leasing_card_shows_every_income_line_of_form_2():
+    event, = chart_events.report_events([ANNUAL_2025], {'2025-12-31': UZAL_2025}, today=TODAY, lender='leasing')
+    assert event['income']['kind'] == 'total_income'
+    assert event['income']['value'] == pytest.approx((694333485.1 + 34786021.3 + 5177247.5) * 1000)
+
+
+def test_a_company_that_lends_nothing_keeps_its_revenue():
+    event, = chart_events.report_events([ANNUAL_2025], {'2025-12-31': UZAL_2025}, today=TODAY)
+    assert event['income'] == {'kind': 'revenue', 'value': pytest.approx(694333485100.0)}
+
+
+@pytest.mark.parametrize('lender,rows', [
+    ('bank', [r for r in SQBN_2025 if r['metric_id'] != 'noninterest_income']),
+    ('bank', [{**r, 'value': None, 'quality': 'blocked'} if r['metric_id'] == 'noninterest_income' else r for r in SQBN_2025]),
+    ('leasing', [r for r in UZAL_2025 if r['metric_id'] != 'finance_income']),
+    ('leasing', [{**r, 'value': None, 'quality': 'blocked'} if r['metric_id'] == 'revenue' else r for r in UZAL_2025]),
+])
+def test_a_total_with_a_missing_or_unproven_part_is_left_out(lender, rows):
+    event, = chart_events.report_events([ANNUAL_2025], {'2025-12-31': rows}, today=TODAY, lender=lender)
+    assert event['income'] is None and event['net_income'] is not None
+
+
+@pytest.mark.parametrize('kind,name,lender', [
+    ('bank', '"O\'zbekiston sanoat - qurilish banki" aksiyadorlik tijorat banki', 'bank'),
+    ('financial', '"O\'zagrolizing" aksiyadorlik jamiyati', 'leasing'),
+    ('financial', '"UzMED-lizing" aksiyadorlik jamiyati lizing kompaniyasi', 'leasing'),
+    # The exchange and insurers file the same forms but lend nothing.
+    ('financial', '"O\'zbekiston respublika tovar-xomashyo birjasi" aksiyadorlik jamiyati', None),
+    ('insurance', '"Kafolat" sug\'urta kompaniyasi', None),
+    ('industry', '"Kvarts" aksiyadorlik jamiyati', None),
+])
+def test_which_issuers_report_a_total_income(kind, name, lender):
+    assert chart_events.lender_kind(kind, name) == lender
 
 
 def test_unproven_amounts_make_no_badge():
@@ -152,6 +207,18 @@ def test_a_failed_eps_check_is_no_eps(uztl, monkeypatch):
     import financial_analysis.report_investor_metrics as investor
     monkeypatch.setattr(investor, '_metrics_at', lambda *_: 1 / 0)
     assert chart_events.report_eps('UZTL', '2025Q2', today=TODAY) is None
+
+
+def test_a_bank_chart_reads_its_total_income(uztl, monkeypatch):
+    import catalogue.filings
+    import catalogue.organization
+    monkeypatch.setattr(catalogue.filings, 'get_company_reports', lambda _ticker: [ANNUAL_2025])
+    monkeypatch.setattr(catalogue.filings, 'get_company_index',
+                        lambda _ticker: {'company_name': 'Sanoat qurilish banki', 'sector': 'finance'})
+    monkeypatch.setattr(catalogue.organization, 'filing_org_type', lambda _ticker: 'bank')
+    monkeypatch.setattr(chart_events, '_filed_rows', lambda *_: {'2025-12-31': SQBN_2025})
+    report_event, = [e for e in chart_events.load('UZTL', today=TODAY) if e['type'] == 'report']
+    assert report_event['income'] == {'kind': 'total_income', 'value': 17828301969000.0}
 
 
 def test_route_answers_ok_empty_for_an_unknown_security(authenticated_reader):

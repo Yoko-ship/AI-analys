@@ -70,7 +70,7 @@ function eventText(event, lang, eps = null) {
   }
   const money = (value) => (value == null ? "—" : `${compact(value, lang)} ${currency}`);
   const income = {
-    interest_income: t("Процентные доходы", "Foizli daromadlar", "Interest income"),
+    total_income: t("Совокупный доход", "Jami daromad", "Total income"),
     net_insurance_revenue: t("Доход от страхования", "Sug'urta daromadi", "Insurance revenue"),
   }[event.income?.kind] || t("Выручка", "Tushum", "Revenue");
   const rows = [
