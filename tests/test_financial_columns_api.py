@@ -486,7 +486,10 @@ def test_reviewed_domestic_annual_matches_company_history_and_passport(monkeypat
         history = asyncio.run(financials.financial_series(ticker))
         assert history['series']['net_profit']['values']['2025'] == 54_721_675_000
         assert history['series']['net_profit']['values']['2024'] == 34_142_728_000
-        assert history['series']['gross_profit']['values']['2023'] == 38_559_566_000
+        # No cost of sales is filed: gross profit would only repeat revenue,
+        # so revenue carries the figure and gross profit stays blank.
+        assert history['series']['net_revenue']['values']['2023'] == 38_559_566_000
+        assert '2023' not in history['series'].get('gross_profit', {}).get('values', {})
         assert history['series']['roe']['values']['2025'] == pytest.approx(54_721_675 * 200 / (100_627_996 + 61_474_743))
         assert history['series']['roa']['values']['2025'] == pytest.approx(54_721_675 * 200 / (237_963_099 + 143_140_141))
         passport = asyncio.run(financials.financial_passport(ticker, '2025', 'net_profit'))

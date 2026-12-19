@@ -287,6 +287,22 @@ RATIO_INPUTS = {
 }
 
 
+def _note_lines(data: dict[str, Any], notes: list[dict[str, Any]]) -> None:
+    """Add notes that name the lines they explain. Each blank cell reads the
+    note naming its own line, so a period's other note does not stand in for
+    it (GRBK 2024: revenue missing and total assets a false nought). A line
+    already explained, or a period under one period-wide note, is not noted
+    again."""
+    gaps = list(data.get('data_gaps') or [])
+    wide = {g.get('period') for g in gaps if not g.get('field') and not g.get('fields')}
+    named = {(g.get('period'), f) for g in gaps for f in ([g['field']] if g.get('field') else g.get('fields') or [])}
+    for note in notes:
+        fields = [f for f in note['fields'] if (note['period'], f) not in named]
+        if fields and note['period'] not in wide:
+            gaps.append({**note, 'fields': fields})
+    data['data_gaps'] = gaps
+
+
 def _false_zeros(data: dict[str, Any]) -> dict[str, Any]:
     """A nought on a money line that is non-zero in another period is a gap.
 
@@ -320,11 +336,10 @@ def _false_zeros(data: dict[str, Any]) -> dict[str, Any]:
         for period, fields in blanked.items():
             if period in values and set(inputs) & set(fields):
                 del values[period]
-    noted = {gap.get('period') for gap in data.get('data_gaps') or []}
     order = {p: i for i, p in enumerate(data.get('periods') or [])}
-    data['data_gaps'] = list(data.get('data_gaps') or []) + [
+    _note_lines(data, [
         {'period': p, 'code': 'EMPTY_REPORT' if p in empty else 'FALSE_ZERO', 'fields': sorted(fields)}
-        for p, fields in sorted(blanked.items(), key=lambda item: order.get(item[0], len(order))) if p not in noted]
+        for p, fields in sorted(blanked.items(), key=lambda item: order.get(item[0], len(order)))])
     return data
 
 
@@ -405,10 +420,8 @@ def _insurance_income_statement(data: dict[str, Any], issuer_id: Any) -> None:
         if field == 'net_revenue' and 'net_revenue' in series:
             continue  # the store's 060, kept with its passport
         series[field] = entry
-    noted = {gap.get('period') for gap in data.get('data_gaps') or []}
-    data['data_gaps'] = list(data.get('data_gaps') or []) + [
-        {'period': p, 'code': 'LINE_CHECK_FAILED', 'fields': ['investment_other_income']}
-        for p in insurance_history.failed_periods(history) if p not in noted]
+    _note_lines(data, [{'period': p, 'code': 'LINE_CHECK_FAILED', 'fields': ['investment_other_income']}
+                       for p in insurance_history.failed_periods(history)])
     data['income_layout'] = 'insurance'
 
 
@@ -483,9 +496,7 @@ def _commercial_income_statement(data: dict[str, Any], issuer_id: Any) -> None:
         for field in fields:
             for name in (field, *SUBTOTAL_RATIOS.get(field, ())):
                 ((series.get(name) or {}).get('values') or {}).pop(period, None)
-    noted = {gap.get('period') for gap in data.get('data_gaps') or []}
-    data['data_gaps'] = list(data.get('data_gaps') or []) + [
-        {'period': p, 'code': 'LINE_CHECK_FAILED', 'fields': fields} for p, fields in failed.items() if p not in noted]
+    _note_lines(data, [{'period': p, 'code': 'LINE_CHECK_FAILED', 'fields': fields} for p, fields in failed.items()])
 
 
 def _no_cost_of_sales(series: dict[str, Any]) -> None:
@@ -537,10 +548,9 @@ def _bank_income_statement(data: dict[str, Any], withheld: dict[str, str],
     noted = {gap.get('period') for gap in gaps}
     gaps += [{'period': p, 'code': withheld.get(p, 'MISSING_FINANCIAL_FIELDS'), 'fields': ['net_revenue']}
              for p in data.get('periods') or [] if p not in shown and p not in noted]
-    noted = {gap.get('period') for gap in gaps}
-    gaps += [{'period': p, 'code': 'LINE_CHECK_FAILED', 'fields': (failed or {})[p]}
-             for p in data.get('periods') or [] if p in (failed or {}) and p not in noted]
     data['data_gaps'] = gaps
+    _note_lines(data, [{'period': p, 'code': 'LINE_CHECK_FAILED', 'fields': (failed or {})[p]}
+                       for p in data.get('periods') or [] if p in (failed or {})])
 
 
 async def _financial_series(ticker: str, freq: str='annual', form: str='NSBU', scope: str | None=None) -> dict[str, Any]:

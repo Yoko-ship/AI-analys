@@ -35,13 +35,21 @@ def test_a_ratio_built_on_a_false_nought_goes_with_it():
     assert data['series']['loans_to_deposits']['values'] == {'2015': 0.88, '2017': 0.96}
 
 
-def test_a_period_with_a_note_already_is_not_noted_twice():
-    data = {'freq': 'annual', 'periods': ['2022', '2021'],
-            'series': {'profit_before_tax': money({'2021': 1.2e12, '2022': 0})},
-            'data_gaps': [{'period': '2022', 'code': 'VALUE_QUARANTINE', 'field': 'total_equity'}]}
+def test_each_blank_line_keeps_its_own_note_beside_another_lines_note():
+    """GRBK 2024: revenue is missing and total assets read a false nought. The
+    blank total-assets cell explains itself, not with the revenue note; a line
+    already explained, or a period under a period-wide note, is not noted again."""
+    data = {'freq': 'annual', 'periods': ['2024', '2023', '2022'],
+            'series': {'total_assets': money({'2022': 2.0e12, '2023': 2.3e12, '2024': 0}),
+                       'total_liabilities': money({'2022': 1.7e12, '2023': 2.0e12, '2024': 1.94e12}),
+                       'total_equity': money({'2022': 0.3e12, '2023': 0}),
+                       'profit_before_tax': money({'2022': 0.1e12, '2023': 0.2e12, '2024': 0})},
+            'data_gaps': [{'period': '2024', 'code': 'MISSING_FINANCIAL_FIELDS', 'fields': ['net_revenue', 'net_profit']},
+                          {'period': '2024', 'code': 'VALUE_QUARANTINE', 'field': 'profit_before_tax'},
+                          {'period': '2023', 'code': 'REPORT_NOT_PARSED'}]}
     _false_zeros(data)
-    assert data['series']['profit_before_tax']['values'] == {'2021': 1.2e12}
-    assert data['data_gaps'] == [{'period': '2022', 'code': 'VALUE_QUARANTINE', 'field': 'total_equity'}]
+    assert data['series']['total_assets']['values'] == {'2022': 2.0e12, '2023': 2.3e12}
+    assert data['data_gaps'][3:] == [{'period': '2024', 'code': 'FALSE_ZERO', 'fields': ['total_assets']}]
 
 
 def test_a_real_loss_or_negative_line_is_not_touched():

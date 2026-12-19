@@ -187,6 +187,15 @@ def test_every_correction_reaches_the_public_api_in_full_uzs(monkeypatch, tmp_pa
                 correction.ticker, f"{correction.period[:4]}Q{int(correction.period[-1]) - 1}")
             expected -= prior["operating_expenses"].value_thousands_uzs
         public_field = "net_revenue" if correction.field == "revenue" else correction.field
+        if not expected and any(body["series"][public_field]["values"].values()):
+            # A nought where the line is filled in other periods (GRBK 2024
+            # total assets 0 beside 1.94 tn of liabilities) is shown blank
+            # with its own note, never as a 0 (ТЗ v2, «ложный ноль»).
+            assert period not in body["series"][public_field]["values"]
+            assert any(gap.get("period") == period and gap.get("code") == "FALSE_ZERO"
+                       and public_field in gap.get("fields", ()) for gap in body["data_gaps"]), (
+                correction.ticker, correction.period, correction.field)
+            continue
         assert body["series"][public_field]["values"][period] == pytest.approx(
             expected * catalogue_fields.NSBU_THOUSANDS_UZS
         ), (correction.ticker, correction.period, correction.field)
