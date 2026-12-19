@@ -23,9 +23,21 @@ export function quickComparePeers({ ticker, rows, securitiesMap, limit = 8 }) {
     (r) => Number.isFinite(r.lastPrice) && r.lastPrice > 0
       && String(r.ticker || "").toUpperCase() !== up,
   );
-  const bySize = own?.marketCap > 0
-    ? (a, b) => sizeGap(a.marketCap, own.marketCap) - sizeGap(b.marketCap, own.marketCap)
-    : (a, b) => (b.marketCap || 0) - (a.marketCap || 0);
+  // An issuer is as large as all its share classes together: AGMK's
+  // preferred class alone (304 bn) made a multi-trillion miner look the size
+  // of a 40 bn trading complex.
+  const tickers = new Set(all.map((r) => String(r.ticker || "").toUpperCase()));
+  const issuerOf = (tk) => (tk.endsWith("P") && tickers.has(tk.slice(0, -1)) ? tk.slice(0, -1) : tk);
+  const issuerCap = new Map();
+  for (const r of all) {
+    const key = issuerOf(String(r.ticker || "").toUpperCase());
+    issuerCap.set(key, (issuerCap.get(key) || 0) + (Number(r.marketCap) > 0 ? Number(r.marketCap) : 0));
+  }
+  const capOf = (r) => issuerCap.get(issuerOf(String(r.ticker || "").toUpperCase())) || 0;
+  const ownCap = own ? capOf(own) : 0;
+  const bySize = ownCap > 0
+    ? (a, b) => sizeGap(capOf(a), ownCap) - sizeGap(capOf(b), ownCap)
+    : (a, b) => capOf(b) - capOf(a);
   // The issuer's OTHER class first. It is the one comparison whose two lines
   // are supposed to agree, so the days they part are worth seeing.
   const sibling = up.endsWith("P") ? up.slice(0, -1) : `${up}P`;
@@ -34,15 +46,26 @@ export function quickComparePeers({ ticker, rows, securitiesMap, limit = 8 }) {
   const mine = sectorOf(up, securitiesMap, null);
   const sameSector = (!mine || mine === "other") ? [] : priced
     .filter((r) => sectorOf(r.ticker, securitiesMap, null) === mine).sort(bySize);
+  // A bank or an insurer is no fill-in for a company's page: its balance
+  // sheet and income are of another kind.
+  const fillIn = [...priced]
+    .filter((r) => mine === "finance" || sectorOf(r.ticker, securitiesMap, null) !== "finance")
+    .sort(bySize);
   const ordered = [
     ...priced.filter((r) => String(r.ticker || "").toUpperCase() === sibling),
     ...sameSector,
-    ...[...priced].sort(bySize),
+    ...fillIn,
   ];
   const out = [];
+  const issuers = new Set([issuerOf(up)]);
   for (const row of ordered) {
     const tk = String(row.ticker || "").toUpperCase();
     if (out.some((x) => String(x.ticker || "").toUpperCase() === tk)) continue;
+    // One card per other issuer: its ordinary class when that is priced.
+    const issuer = issuerOf(tk);
+    if (tk !== sibling && issuers.has(issuer)) continue;
+    if (tk !== sibling && tk !== issuer && priced.some((r) => String(r.ticker || "").toUpperCase() === issuer)) continue;
+    issuers.add(issuer);
     out.push(row);
     if (out.length >= limit) break;
   }
