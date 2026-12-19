@@ -71,6 +71,31 @@ def _lines(doc):
     return out
 
 
+HEADLINES = {'net_revenue': '010', 'gross_profit': '030', 'operating_income': '100', 'net_profit': '270'}
+
+
+def _headlines(doc):
+    a = form_lines.amounts(doc, 'F2', set(HEADLINES.values()))
+    return {field: a[code] for field, code in HEADLINES.items() if code in a}
+
+
+def headlines(issuer_id, periods):
+    """Per period, the headline figures as this form №2 files them, to tell a
+    column whose headline came from another filing."""
+    return form_lines.history(issuer_id, periods, _headlines, template={'industry', 'financial'})
+
+
+def disagreeing(headlines_, served):
+    """period → headline fields whose served figure is not its form №2 line."""
+    out = {}
+    for period, lines in headlines_.items():
+        for field, filed in lines.items():
+            value = ((served.get(field) or {}).get('values') or {}).get(period)
+            if value is not None and abs(Decimal(str(value)) - filed) > TOLERANCE * abs(filed) + 2000:
+                out.setdefault(period, []).append(field)
+    return out
+
+
 def cells(issuer_id, periods):
     """Per period, the added lines in UZS and the subtotals that failed."""
     return form_lines.history(issuer_id, periods, _lines, template={'industry', 'financial'})
