@@ -90,9 +90,9 @@ def apply(data: dict[str, Any]) -> dict[str, Any]:
     for period, fields in copied.items():
         for field in fields:
             series[field]['values'].pop(period, None)
-    noted = {gap.get('period') for gap in data.get('data_gaps') or []}
+    # Its own note even beside another for the period: the blank cells say why.
     data['data_gaps'] = list(data.get('data_gaps') or []) + [
-        {'period': p, 'code': 'LINES_COPIED', 'fields': f} for p, f in copied.items() if p not in noted]
+        {'period': p, 'code': 'LINES_COPIED', 'fields': f} for p, f in copied.items()]
     for field, periods in marks(series).items():
         series[field]['warnings'] = periods
     return data

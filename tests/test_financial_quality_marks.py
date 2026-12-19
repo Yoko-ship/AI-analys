@@ -59,7 +59,8 @@ def test_two_sibling_lines_with_one_value_are_withheld():
               'term_deposits': money({'2020': 337.2 * bn, '2021': 619.667159 * bn}),
               'customer_funds': money({'2021': 619.667159 * bn}),
               'net_profit': money({'2021': 5 * bn}), 'profit_before_tax': money({'2021': 5 * bn})}
-    data = {'periods': ['2021', '2020'], 'series': series, 'data_gaps': []}
+    data = {'periods': ['2021', '2020'], 'series': series,
+            'data_gaps': [{'period': '2021', 'code': 'FALSE_ZERO', 'fields': ['savings_deposits']}]}
     quality_marks.apply(data)
     assert '2021' not in series['demand_deposits']['values'] and '2021' not in series['term_deposits']['values']
     assert series['customer_funds']['values'] == {'2021': 619.667159 * bn}

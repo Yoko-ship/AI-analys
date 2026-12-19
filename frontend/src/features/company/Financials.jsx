@@ -957,7 +957,9 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
         {cols.map((p) => {
           const value = series[f].values[p];
           if (!Number.isFinite(value)) {
-            const gap = dataGaps.find((item) => item.period === p && (!item.field || item.field === f));
+            // The note that names this line first; a period-wide note otherwise.
+            const gap = dataGaps.find((item) => item.period === p && (item.field === f || item.fields?.includes(f)))
+              || dataGaps.find((item) => item.period === p && !item.field && !item.fields);
             return <td key={p} className="num" title={gapReason(gap?.code)}>—</td>;
           }
           return (
