@@ -1,0 +1,33 @@
+import {test, expect} from '@playwright/test';
+
+// Qizilqumsement 2025 from its form №2 (thousands of UZS × 1000): every step
+// from revenue to net profit, so each subtotal is the lines above it (ТЗ v2 §4.2).
+const money = value => ({money: true, unit: 'UZS', values: {2025: value}});
+const QZSM_2025 = {
+  net_revenue: money(1421648942000), cost_of_sales: money(995864988000), gross_profit: money(425783954000),
+  operating_expenses: money(319828189000), other_operating_income: money(18977105000),
+  operating_income: money(124932870000), finance_other_result: {...money(-123037886000), derived: true},
+  profit_before_tax: money(1894984000), income_tax: money(876362000), net_profit: money(1018622000),
+};
+
+test('a company income statement carries every step to net profit', async ({page}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('uz_stock_analyzer_token', 'member-documents');
+    localStorage.setItem('uz_stock_analyzer_language', 'en');
+    sessionStorage.setItem('uz_sponsor_seen', '1');
+  });
+  await page.route('**/api/**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/auth/me') return route.fulfill({json: {user: {id: 7, email: 'reader@example.test'}}});
+    if (url.pathname === '/api/company/QZSM/financials') {
+      return route.fulfill({json: {ok: true, standard: 'NSBU', organization_type: 'industry', income_layout: 'commercial',
+        periods: ['2025'], series: QZSM_2025}});
+    }
+    return route.fulfill({json: {ok: true, items: [], companies: [], securities: {}}});
+  });
+  await page.goto('/company/QZSM?tab=financials');
+  await page.getByRole('button', {name: 'Table', exact: true}).click();
+  const rowLabels = (await page.locator('.fin-table tbody th[scope="row"]').allInnerTexts()).map(label => label.trim());
+  expect(rowLabels).toEqual(['Revenue', 'Cost of Sales', 'Gross Profit', 'Operating Expenses', 'Other Operating Income',
+    'Operating Income', 'Finance and Other Result', 'Profit Before Tax', 'Income and Other Taxes', 'Net Profit']);
+});

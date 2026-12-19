@@ -113,6 +113,13 @@ const FUND_INCOME = {
   chart: ["fund_income", "fund_expenses", "net_profit"],
 };
 
+// A company's form №2 step by step, so each subtotal is visibly the lines
+// above it (ТЗ v2 §4.2). Only for a filing read line by line (NSBU).
+const COMMERCIAL_INCOME = {
+  rows: ["net_revenue", "cost_of_sales", "gross_profit", "operating_expenses", "other_operating_income",
+         "operating_income", "finance_other_result", "profit_before_tax", "income_tax", "net_profit"],
+};
+
 // "2024Q2" → {y: 2024, q: 2}; anything else → null.
 const parseQPeriod = (p) => {
   const m = /^(\d{4})Q([1-4])$/.exec(String(p));
@@ -740,6 +747,7 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
     .map(sec=>organizationType==='bank'&&standard==='NSBU'&&sec.key==='income'?{...sec,...BANK_INCOME}:sec)
     .map(sec=>incomeLayout==='leasing'&&standard==='NSBU'&&sec.key==='income'?{...sec,...LEASING_INCOME}:sec)
     .map(sec=>incomeLayout==='insurance'&&standard==='NSBU'&&sec.key==='income'?{...sec,...INSURANCE_INCOME}:sec)
+    .map(sec=>incomeLayout==='commercial'&&standard==='NSBU'&&sec.key==='income'?{...sec,...COMMERCIAL_INCOME}:sec)
     .map((sec) => {
       const filed = Object.keys(series || {}).filter((field) => series[field]?.statement_section === sec.key);
       return { ...sec, rows: [...(sec.rows || []), ...filed].filter(has), margins: (sec.margins || []).filter(has) };

@@ -301,7 +301,8 @@ def _false_zeros(data: dict[str, Any]) -> dict[str, Any]:
         values = entry.get('values') or {}
         if not entry.get('money') or not any(v for v in values.values() if v is not None):
             continue
-        for period in [p for p, v in values.items() if v == 0]:
+        confirmed = set(entry.get('confirmed') or ())
+        for period in [p for p, v in values.items() if v == 0 and p not in confirmed]:
             del values[period]
             blanked.setdefault(period, []).append(field)
     if not blanked:
@@ -346,8 +347,11 @@ def _sector_presentation(data, ticker):
         if kind == 'bank':
             _bank_income_statement(data, withheld, failed)
         from financial_columns.presentation import template_for
-        if template_for(kind, index.get('company_name')) == 'leasing':
+        template = template_for(kind, index.get('company_name'))
+        if template == 'leasing':
             _leasing_income_statement(data, index.get('org_id'))
+        elif kind in {'industry', 'financial'}:
+            _commercial_income_statement(data, index.get('org_id'))
         if kind == 'insurance':
             _insurance_income_statement(data, index.get('org_id'))
         if kind == 'fund':
@@ -448,6 +452,32 @@ def _fund_income_statement(data: dict[str, Any], issuer_id: Any) -> None:
         series['total_equity'].update(label_ru='Стоимость чистых активов', label_uz='Sof aktivlar qiymati',
                                       label_en='Net asset value')
     data['income_layout'] = 'fund'
+
+
+# A withheld subtotal takes its own ratios with it.
+SUBTOTAL_RATIOS = {'gross_profit': ('gross_margin', 'gross_profit_margin'),
+                   'operating_income': ('ebit_margin', 'operating_margin')}
+
+
+def _commercial_income_statement(data: dict[str, Any], issuer_id: Any) -> None:
+    """Every step of form №2 from revenue to net profit; a subtotal that does
+    not come out of its own lines withheld with a note (ТЗ v2 §4.2)."""
+    from financial_columns import commercial_history
+    history = commercial_history.cells(issuer_id, data.get('periods') or [])
+    if not history:
+        return
+    series = data['series']
+    data['income_layout'] = 'commercial'
+    for field, entry in commercial_history.series(history).items():
+        series.setdefault(field, entry)
+    failed = commercial_history.failed_periods(history)
+    for period, fields in failed.items():
+        for field in fields:
+            for name in (field, *SUBTOTAL_RATIOS.get(field, ())):
+                ((series.get(name) or {}).get('values') or {}).pop(period, None)
+    noted = {gap.get('period') for gap in data.get('data_gaps') or []}
+    data['data_gaps'] = list(data.get('data_gaps') or []) + [
+        {'period': p, 'code': 'LINE_CHECK_FAILED', 'fields': fields} for p, fields in failed.items() if p not in noted]
 
 
 def _no_cost_of_sales(series: dict[str, Any]) -> None:
