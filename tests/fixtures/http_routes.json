@@ -8150,5 +8150,25 @@
     ],
     "name": "api_app_guest__v2",
     "dependencies": []
+  },
+  {
+    "path": "/api/catalog/peer-pack",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_catalog_peer_pack",
+    "dependencies": [
+      "_require_reader"
+    ]
+  },
+  {
+    "path": "/api/v2/catalog/peer-pack",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_catalog_peer_pack__v2",
+    "dependencies": [
+      "_require_reader"
+    ]
   }
 ]

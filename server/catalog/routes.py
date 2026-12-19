@@ -822,3 +822,14 @@ async def api_admin_companies_search(
     """Small, live issuer lookup used by operational admin controls."""
     return http._json_safe({"ok": True, "items": await asyncio.get_running_loop().run_in_executor(
         None, partial(company_imports.search_companies, q, limit))})
+
+
+@router.get("/api/catalog/peer-pack")
+def api_catalog_peer_pack() -> dict[str, Any]:
+    """Comparison lines of every industrial issuer and bank (issuer page ratios, peers, data quality)."""
+    from server.catalog import peer_pack
+    try:
+        return http._json_safe(peer_pack.build())
+    except Exception as exc:
+        http.logger.exception("Catalog peer pack failed")
+        raise HTTPException(status_code=500, detail=str(exc)) from exc

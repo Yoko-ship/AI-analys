@@ -1,0 +1,144 @@
+"""Comparison lines of every industrial issuer and bank in one response.
+
+The catalogue's issuer page ranks a company among all industrial issuers (or
+all banks) and lists every issuer in its data-quality registry. Each of those
+needs a handful of statement lines for 2020 onwards; asking for ~60 statement
+tables would cost ~60 round trips. This module reads them once and keeps the
+result until a filing version or an audit run changes.
+"""
+from __future__ import annotations
+
+from datetime import date
+import hashlib
+import logging
+import threading
+from typing import Any
+
+logger = logging.getLogger(__name__)
+
+FROM_YEAR = 2020
+
+# The lines the page's formulas read (frontend/src/features/catalog/issuer/model.js).
+INDUSTRY_LINES = (
+    'F2:010', 'F2:020', 'F2:030', 'F2:100', 'F2:180', 'F2:240', 'F2:250', 'F2:270',
+    'F1:011', 'F1:021', 'F1:130', 'F1:390', 'F1:400', 'F1:480', 'F1:600', 'F1:770',
+)
+BANK_LINES = (
+    'BANK_PL:1л', 'BANK_PL:1з', 'BANK_PL:2л', 'BANK_PL:3а', 'BANK_PL:4е', 'BANK_PL:5е', 'BANK_PL:7з',
+    'BANK_PL:9', 'BANK_PL:11',
+    'BANK_BS:1', 'BANK_BS:2', 'BANK_BS:3', 'BANK_BS:4а', 'BANK_BS:5а', 'BANK_BS:6', 'BANK_BS:7',
+    'BANK_BS:7а', 'BANK_BS:7б', 'BANK_BS:7в', 'BANK_BS:7г', 'BANK_BS:8а', 'BANK_BS:14',
+    'BANK_BS:15', 'BANK_BS:16', 'BANK_BS:17', 'BANK_BS:25', 'BANK_BS:30', 'DERIVED:customer_funds',
+)
+LINES = {'industry': INDUSTRY_LINES, 'bank': BANK_LINES}
+AUDIT_FIELDS = ('status', 'blocking', 'warnings', 'metrics_withheld', 'reasons', 'last_run_at')
+
+_lock = threading.Lock()
+_cache: dict[str, Any] = {}
+
+
+def universe():
+    from server.terminal.service import universe as listed
+    return listed()
+
+
+def load_columns(ticker, **kwargs):
+    from catalogue.read_batch import scope as read_scope
+    from financial_columns.service import load
+    with read_scope():
+        return load(ticker, **kwargs)
+
+
+def audit_badge(ticker):
+    from audit.store import ticker_badge
+    return ticker_badge(ticker)
+
+
+def fingerprint() -> str:
+    """Changes when any NSBU filing version, the audit run or the day changes."""
+    from catalogue.storage import get_catalog_conn
+    import dbx
+    digest = hashlib.sha256(date.today().isoformat().encode())
+    c = get_catalog_conn()
+    try:
+        if 'financial_form_heads' in dbx.tables(c):
+            for row in c.execute("SELECT issuer_id,period_end,version_id FROM financial_form_heads "
+                                 "WHERE standard='NSBU' AND scope='separate' ORDER BY issuer_id,period_end"):
+                digest.update(f"{row['issuer_id']}|{row['period_end']}|{row['version_id']};".encode())
+    finally:
+        c.close()
+    try:
+        from audit.store import latest_run
+        run = latest_run() or {}
+        digest.update(str(run.get('id') or run.get('finished_at') or '').encode())
+    except Exception:  # noqa: BLE001 — the pack must survive an audit outage
+        logger.exception("audit run unavailable for the peer pack fingerprint")
+    return digest.hexdigest()
+
+
+def _number(value):
+    if value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return int(number) if number.is_integer() else number
+
+
+def _issuer(company):
+    ticker = company['ticker']
+    table = load_columns(ticker, form='NSBU', scope='separate', view='full',
+                         include_sources=False, include_ratios=False, from_year=FROM_YEAR)
+    kind = table.get('template')
+    wanted = LINES.get(kind)
+    if not wanted:
+        return None
+    columns = [c for c in table.get('columns') or []
+               if c.get('basis') != 'ttm' and not str(c.get('key', '')).startswith('ttm:')]
+    keys = [c['key'] for c in columns]
+    lines = {}
+    for row in table.get('rows') or []:
+        if row.get('id') not in wanted:
+            continue
+        values = [_number((row.get('cells', {}).get(key) or {}).get('value')) for key in keys]
+        if any(v is not None for v in values):
+            lines[row['id']] = values
+    if not lines:
+        return None
+    try:
+        badge = audit_badge(ticker) or {}
+        audit = {field: badge.get(field) for field in AUDIT_FIELDS}
+    except Exception:  # noqa: BLE001
+        logger.exception("audit badge unavailable for %s", ticker)
+        audit = None
+    return {'name': company.get('name') or company.get('company_name') or ticker, 'sector': company.get('sector'),
+            'kind': kind, 'tickers': company.get('tickers') or [ticker], 'columns': keys, 'lines': lines, 'audit': audit}
+
+
+def build() -> dict[str, Any]:
+    key = fingerprint()
+    with _lock:
+        cached = _cache.get(key)
+        if cached is not None:
+            return cached
+        issuers = {}
+        for company in universe():
+            if company.get('kind') not in LINES:
+                continue
+            try:
+                issuer = _issuer(company)
+            except Exception:  # noqa: BLE001 — one broken filing must not empty the group
+                logger.exception("peer pack: %s unavailable", company.get('ticker'))
+                continue
+            if issuer:
+                issuers[company['ticker']] = issuer
+        pack = {'ok': True, 'unit': 'UZS_thousand', 'from_year': FROM_YEAR, 'issuers': issuers}
+        _cache.clear()
+        _cache[key] = pack
+        return pack
+
+
+def clear():
+    with _lock:
+        _cache.clear()
