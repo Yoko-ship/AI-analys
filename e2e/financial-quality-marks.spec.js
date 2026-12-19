@@ -67,3 +67,39 @@ test('a blank cell explains its own line when its period has two notes', async (
   await expect(cell('Demand deposits')).toHaveAttribute('title', /copied/i);
   await expect(cell('Savings deposits')).not.toHaveAttribute('title', /copied/i);
 });
+
+test('notes name their line, merge repeated years and never print undefined', async ({page}) => {
+  // Review 19.12.2026: AGBA listed one savings-deposit sentence per year
+  // without naming the line; ALSM 2020's blank cells said «…за undefined».
+  await page.addInitScript(() => {
+    localStorage.setItem('uz_stock_analyzer_token', 'member-documents');
+    localStorage.setItem('uz_stock_analyzer_language', 'en');
+    sessionStorage.setItem('uz_sponsor_seen', '1');
+  });
+  const money = values => ({money: true, unit: 'UZS', values});
+  await page.route('**/api/**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/auth/me') return route.fulfill({json: {user: {id: 7, email: 'reader@example.test'}}});
+    if (url.pathname === '/api/company/ALSM/financials') {
+      return route.fulfill({json: {ok: true, standard: 'NSBU', organization_type: 'insurance', income_layout: 'insurance',
+        periods: ['2023', '2022', '2021', '2020'],
+        series: {net_revenue: money({2020: 50e9, 2021: 60e9, 2022: 70e9, 2023: 80e9}),
+          profit_before_tax: money({2021: 9e9, 2022: 8e9, 2023: 7e9}),
+          net_profit: money({2020: 5e9, 2021: 6e9, 2022: 7e9, 2023: 8e9})},
+        data_gaps: [{period: '2020', code: 'FROM_COMPARATIVE', source_year: 2021},
+                    {period: '2021', code: 'FALSE_ZERO', fields: ['savings_deposits']},
+                    {period: '2022', code: 'FALSE_ZERO', fields: ['savings_deposits']},
+                    {period: '2023', code: 'FALSE_ZERO', fields: ['savings_deposits']}]}});
+    }
+    return route.fulfill({json: {ok: true, items: [], companies: [], securities: {}}});
+  });
+  await page.goto('/company/ALSM?tab=financials');
+  await page.getByRole('button', {name: 'Table', exact: true}).click();
+  const blank = page.locator('.fin-table tbody tr').filter({has: page.locator('th', {hasText: 'Profit Before Tax'})}).first().locator('td').first();
+  await expect(blank).toHaveText('—');
+  await expect(blank).not.toHaveAttribute('title', /undefined|taken from/);
+  const notes = page.locator('details.panel li');
+  await expect(notes).toHaveCount(2);
+  await expect(notes.filter({hasText: '2021, 2022, 2023'})).toContainText('Savings deposits');
+  await expect(notes.filter({hasText: '2020'})).toContainText('2021 annual');
+});

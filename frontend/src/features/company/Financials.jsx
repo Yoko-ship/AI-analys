@@ -701,11 +701,29 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
     if (code === "UNSUPPORTED_DUPLICATE_PERIOD") return t("Дубликат периода не подтверждён отдельным отчётом.", "Takrorlangan davr alohida hisobot bilan tasdiqlanmagan.", "The duplicate period has no supporting filing.");
     return t("Данные отчёта ещё не получены полностью.", "Hisobot ma'lumotlari hali to‘liq olinmagan.", "The filing's figures have not been fully collected.");
   };
-  const gapRows = [...new Map(dataGaps.map((gap) => [`${gap.period}:${gap.code}`, gap])).values()];
+  // A cell blank with no note: a derived line misses one of its inputs; a
+  // filed line is not in this period's report.
+  const blankReason = (field) => series[field]?.derived
+    ? t("Не рассчитывается: за этот период нет одной из строк, из которых он складывается.", "Hisoblanmaydi: bu davr uchun uni tashkil etuvchi satrlardan biri yo‘q.", "Not computed: one of the lines it is built from is missing for this period.")
+    : t("В отчёте за этот период этой строки нет.", "Bu davr hisobotida bu satr yo‘q.", "This line is not in the period's filing.");
+  // One note per reason and line, its years merged, the line named:
+  // «2018, 2019, 2020: … (Сберегательные депозиты)».
+  const gapRows = [...dataGaps.reduce((groups, gap) => {
+    const fields = gap.fields || (gap.field ? [gap.field] : []);
+    const key = `${gap.code}:${fields.join(",")}:${gap.source_year ?? ""}:${gap.required_period ? "q" : ""}`;
+    const group = groups.get(key) || { ...gap, key, fields, periods: [] };
+    if (!group.periods.includes(gap.period)) group.periods.push(gap.period);
+    return groups.set(key, group);
+  }, new Map()).values()].map((group) => ({ ...group, periods: [...group.periods].sort() }));
   const gapNotice = gapRows.length > 0 ? (
     <details className="panel" style={{ padding: "12px 16px", marginBottom: 12 }}>
       <summary>{t("Некоторые финансовые данные недоступны", "Ayrim moliyaviy ma'lumotlar mavjud emas", "Some financial figures are unavailable")}</summary>
-      <ul>{gapRows.map((gap) => <li key={`${gap.period}:${gap.code}`}>{gap.period}: {gapReason(gap.code, gap)}</li>)}</ul>
+      <ul>{gapRows.map((gap) => (
+        <li key={gap.key}>
+          {gap.periods.join(", ")}: {gapReason(gap.code, gap)}
+          {gap.fields.length > 0 && ` (${gap.fields.map((field) => seriesLabel(field, series, lang)).join(", ")})`}
+        </li>
+      ))}</ul>
     </details>
   ) : null;
 
@@ -958,9 +976,11 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
           const value = series[f].values[p];
           if (!Number.isFinite(value)) {
             // The note that names this line first; a period-wide note otherwise.
+            // «Taken from the prior-year column» says where figures came from,
+            // not why this one is blank.
             const gap = dataGaps.find((item) => item.period === p && (item.field === f || item.fields?.includes(f)))
-              || dataGaps.find((item) => item.period === p && !item.field && !item.fields);
-            return <td key={p} className="num" title={gapReason(gap?.code)}>—</td>;
+              || dataGaps.find((item) => item.period === p && !item.field && !item.fields && item.code !== "FROM_COMPARATIVE");
+            return <td key={p} className="num" title={gap ? gapReason(gap.code, gap) : blankReason(f)}>—</td>;
           }
           return (
             <td key={p} className="num fin-passport-cell">
