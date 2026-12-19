@@ -97,3 +97,34 @@ test('a row without its own source passport explains itself in the reader\'s lan
   await expect(reason).toContainText('строк формы');
   await expect(reason).not.toContainText('No filing-level');
 });
+
+test('a total from another filing is withheld while a form that adds up keeps its lines', async ({page}) => {
+  // QZSM 2019: gross profit 569.11 bn came from another filing than the
+  // form №2, whose own lines add up (1 682.70 − 1 023.59 = 659.11). The
+  // form's lines stay; only the total is blank, and the note says why.
+  await page.addInitScript(() => {
+    localStorage.setItem('uz_stock_analyzer_token', 'member-documents');
+    localStorage.setItem('uz_stock_analyzer_language', 'en');
+    sessionStorage.setItem('uz_sponsor_seen', '1');
+  });
+  const year = value => ({money: true, unit: 'UZS', values: {2019: value}});
+  await page.route('**/api/**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/auth/me') return route.fulfill({json: {user: {id: 7, email: 'reader@example.test'}}});
+    if (url.pathname === '/api/company/QZSM/financials') {
+      return route.fulfill({json: {ok: true, standard: 'NSBU', organization_type: 'industry', income_layout: 'commercial',
+        periods: ['2020', '2019'], series: {net_revenue: year(1682700000000), cost_of_sales: year(1023590000000),
+          gross_profit: {money: true, unit: 'UZS', values: {2020: 987290000000}}, operating_expenses: year(378290000000),
+          other_operating_income: year(18310000000), operating_income: year(299130000000), net_profit: year(274490000000)},
+        data_gaps: [{period: '2019', code: 'SOURCES_DISAGREE', fields: ['gross_profit'], form_adds_up: true}]}});
+    }
+    return route.fulfill({json: {ok: true, items: [], companies: [], securities: {}}});
+  });
+  await page.goto('/company/QZSM?tab=financials');
+  await page.getByRole('button', {name: 'Table', exact: true}).click();
+  const cell = label => page.locator('.fin-table tbody tr').filter({has: page.locator('th', {hasText: label})}).first().locator('td').first();
+  await expect(cell('Gross Profit')).toHaveText('—');
+  await expect(cell('Gross Profit')).toHaveAttribute('title', /form's own lines add up/);
+  await expect(cell('Cost of Sales')).not.toHaveText('—');
+  await expect(page.locator('details.panel')).toContainText("form's own lines add up");
+});

@@ -68,6 +68,9 @@ def _lines(doc):
     if failed:
         out['_failed'] = frozenset(failed)
     out['_confirmed'] = frozenset(confirmed)
+    # Every subtotal comes out of its own lines: the form is its own witness.
+    if not failed and len(held) == len(CHECKS):
+        out['_adds_up'] = True
     return out
 
 

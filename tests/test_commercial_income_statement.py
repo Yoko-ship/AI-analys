@@ -155,31 +155,54 @@ def test_a_quarter_whose_income_is_held_shows_no_statement_rows(monkeypatch):
         assert set(result['series'][field]['values']) == {'2016Q1'}, field
 
 
-def test_a_year_whose_headline_comes_from_another_filing_is_not_mixed(monkeypatch):
+QZSM_2019 = {'010': '1682700000', '020': '-1023590000', '030': '659110000', '040': '-378290000',
+             '090': '18310000', '100': '299130000', '240': '300000000', '250': '-60000000', '260': '0',
+             '270': '240000000'}
+
+
+def _qzsm_2019(monkeypatch, amounts):
+    money = lambda v: {'unit': 'UZS', 'money': True, 'values': {'2019': v}}
+    return _endpoint(monkeypatch, [doc('2019-12-31', amounts)], ['2019'], {
+        'net_revenue': money(1682700000000), 'gross_profit': money(569110000000),
+        'gross_margin': {'unit': '%', 'values': {'2019': 33.8}},
+        'operating_income': money(299130000000), 'net_profit': money(240000000000)})
+
+
+def test_a_headline_from_another_filing_is_withheld_beside_a_form_that_adds_up(monkeypatch):
     """QZSM 2019 served a gross profit of 569.11 bn beside its form №2, whose
     own line 030 is 659.11 (revenue 1 682.70 less cost 1 023.59). One column
     then mixed two filings: the lines under the subtotal did not lead to it.
     Measured on 1 566 headline figures with a stored form №2: 19 disagree
-    (QZSM, UZIR, UZHM 2025, METQ 2025, KVTS 2017…). Which filing is right
-    cannot be told, so the disagreeing headline and the year's form rows are
-    both withheld with a note; headlines that agree stay."""
-    qzsm_2019 = {'010': '1682700000', '020': '-1023590000', '030': '659110000', '040': '-378290000',
-                 '090': '18310000', '100': '299130000', '240': '300000000', '250': '-60000000', '260': '0',
-                 '270': '240000000'}
-    money = lambda v: {'unit': 'UZS', 'money': True, 'values': {'2019': v}}
-    result = _endpoint(monkeypatch, [doc('2019-12-31', qzsm_2019)], ['2019'], {
-        'net_revenue': money(1682700000000), 'gross_profit': money(569110000000),
-        'gross_margin': {'unit': '%', 'values': {'2019': 33.8}},
-        'operating_income': money(299130000000), 'net_profit': money(240000000000)})
+    (QZSM, UZIR, UZHM 2025, METQ 2025, KVTS 2017…). Where every subtotal of
+    the form comes out of its own lines, the form is its own witness: its
+    rows stay and only the headline that disagrees with it is withheld."""
+    result = _qzsm_2019(monkeypatch, QZSM_2019)
     series = result['series']
     assert '2019' not in series['gross_profit']['values']
     assert '2019' not in series.get('gross_margin', {}).get('values', {})
-    for field in ('cost_of_sales', 'operating_expenses', 'other_operating_income', 'profit_before_tax', 'income_tax'):
-        assert '2019' not in series.get(field, {}).get('values', {}), field
+    assert series['cost_of_sales']['values']['2019'] == 1023590000000
+    assert series['operating_expenses']['values']['2019'] == 378290000000
+    assert series['profit_before_tax']['values']['2019'] == 300000000000
     assert series['net_revenue']['values']['2019'] == 1682700000000
     assert series['operating_income']['values']['2019'] == 299130000000
     gap = next(g for g in result['data_gaps'] if g['code'] == 'SOURCES_DISAGREE')
+    assert gap['period'] == '2019' and gap['fields'] == ['gross_profit'] and gap['form_adds_up'] is True
+
+
+def test_a_headline_from_another_filing_beside_a_form_that_does_not_add_up_withholds_the_year(monkeypatch):
+    """The same year with its profit filed on 230 and 240–260 at nought (as
+    TGPG files): the form does not vouch for itself, which filing is right
+    cannot be told, so the disagreeing headline and the year's form rows are
+    both withheld with a note."""
+    result = _qzsm_2019(monkeypatch, {**QZSM_2019, '240': '0', '250': '0', '260': '0'})
+    series = result['series']
+    assert '2019' not in series['gross_profit']['values']
+    for field in ('cost_of_sales', 'operating_expenses', 'other_operating_income'):
+        assert '2019' not in series.get(field, {}).get('values', {}), field
+    assert series['net_revenue']['values']['2019'] == 1682700000000
+    gap = next(g for g in result['data_gaps'] if g['code'] == 'SOURCES_DISAGREE')
     assert gap['period'] == '2019' and 'gross_profit' in gap['fields'] and 'cost_of_sales' in gap['fields']
+    assert 'form_adds_up' not in gap
 
 
 def test_headlines_that_agree_with_the_form_keep_every_row(monkeypatch):

@@ -513,13 +513,17 @@ def _commercial_income_statement(data: dict[str, Any], issuer_id: Any) -> None:
     for field, entry in rows.items():
         series.setdefault(field, entry)
     # A headline served from another filing than the year's form №2 (QZSM
-    # 2019 gross profit 569 bn against its own line 030 of 659 bn): the column
-    # would mix two filings, and which one is right cannot be told here.
+    # 2019 gross profit 569 bn against its own line 030 of 659 bn) is
+    # withheld. A form whose subtotals all come out of their own lines keeps
+    # its rows; otherwise which filing is right cannot be told and the year's
+    # form rows go too, so the column never mixes two filings.
     mixed = commercial_history.disagreeing(
         commercial_history.headlines(issuer_id, list(history)), series)
     form_rows = set(rows) | {'operating_expenses'}
     for period, heads in mixed.items():
-        withheld = sorted(set(heads) | {f for f in form_rows if period in ((series.get(f) or {}).get('values') or {})})
+        own = set() if history[period].get('_adds_up') else \
+            {f for f in form_rows if period in ((series.get(f) or {}).get('values') or {})}
+        withheld = sorted(set(heads) | own)
         for field in withheld:
             series[field]['values'].pop(period, None)
             for name in SUBTOTAL_RATIOS.get(field, ()):
@@ -527,7 +531,10 @@ def _commercial_income_statement(data: dict[str, Any], issuer_id: Any) -> None:
         for ratio, inputs in RATIO_INPUTS.items():
             if set(inputs) & set(heads):
                 ((series.get(ratio) or {}).get('values') or {}).pop(period, None)
-        _note_lines(data, [{'period': period, 'code': 'SOURCES_DISAGREE', 'fields': withheld}])
+        note = {'period': period, 'code': 'SOURCES_DISAGREE', 'fields': withheld}
+        if not own:
+            note['form_adds_up'] = True
+        _note_lines(data, [note])
     failed = commercial_history.failed_periods(history)
     for period, fields in failed.items():
         for field in fields:
