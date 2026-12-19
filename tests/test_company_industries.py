@@ -63,6 +63,9 @@ def test_one_display_sector_for_every_surface():
     assert display_sector("AAB1B3U", "other", name='"Asia Alliance Bank" ATB') == "finance"
     assert display_sector("ACMT1B2", "other", name='"AGAT CREDIT" AJ mikromoliya tashkiloti') == "finance"
     assert display_sector("UZUMN2B2", "other", name="<MAKESENSE> MChJ") == "other"
+    # IQMK5B8: a mortgage refinancer filing the bank form, «bank» not in its name.
+    assert display_sector("IQMK5B8", "other", name="O'zbekiston ipotekani qayta moliyalashtirish kompaniyasi",
+                          org_type="bank") == "finance"
     assert display_sector("NEW", None) is None
 
 

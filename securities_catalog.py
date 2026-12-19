@@ -402,6 +402,16 @@ def get_securities_map() -> dict[str, dict]:
     conn.close()
     records = {v["ticker"]: v for v in vrows}
     from company_industries import classification_for, display_sector
+    # The form an unclassified issuer files on (one batch, not a query per row):
+    # IQMK5B8's mortgage refinancer files the bank form under a name without «bank».
+    unclassified = [row["ticker"] for row in rows
+                    if not classification_for(row["ticker"]) and (row["sector"] or "other") == "other"]
+    try:
+        from catalogue.organization import filing_org_types
+        org_types = filing_org_types(unclassified) if unclassified else {}
+    except Exception:  # noqa: BLE001 — the name and the legacy sector still answer
+        logger.exception("filing forms unavailable for display sectors")
+        org_types = {}
 
     result: dict[str, dict] = {}
     for row in rows:
@@ -440,7 +450,7 @@ def get_securities_map() -> dict[str, dict]:
         # Keep the legacy sector for financial-template compatibility.
         d["industry_classification"] = classification_for(d["ticker"])
         d["display_sector"] = display_sector(d["ticker"], d.get("sector"),
-                                             d.get("company_name") or d.get("name"))
+                                             d.get("company_name") or d.get("name"), org_types.get(d["ticker"]))
         result[d["ticker"]] = d
     return result
 
