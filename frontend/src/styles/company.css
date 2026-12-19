@@ -193,9 +193,13 @@
 }
 .fin-passport-cell > button:hover { color: var(--accent); border-bottom-color: var(--accent); }
 .fin-passport-cell > button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 2px; }
-/* ТЗ v2 §5: a figure kept but in doubt. */
+/* ТЗ v2 §5: a figure kept but in doubt. The mark sits in the cell's right
+   padding, so its figure stays aligned with the column. */
+.fin-passport-cell { position: relative; }
 .fin-doubt {
-  margin-left: 2px;
+  position: absolute;
+  right: 1px;
+  top: 3px;
   color: var(--warning);
   font-weight: 700;
   cursor: help;
