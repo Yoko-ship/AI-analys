@@ -20,28 +20,13 @@ not come out of its parts (1%), the investment line is withheld.
 """
 from decimal import Decimal
 
-from issuer_financials import period_end
-from . import source_store
+from . import form_lines
 
 LINES = {'premiums_written': ('011',), 'net_revenue': ('060',), 'insurance_result': ('080',),
          'operating_expenses': ('090',), 'investment_other_income': ('140', '160', '220', '280'),
          'profit_before_tax': ('290',), 'net_profit': ('320',)}
 CODES = {code for codes in LINES.values() for code in codes}
 CHECK_TOLERANCE = Decimal('0.01')
-
-
-def _amounts(doc):
-    scale = Decimal(doc.get('unit_scale') or 1000)
-    found = {}
-    if doc.get('quality') == 'blocked':
-        return found
-    for row in doc.get('rows', []):
-        cell = row.get('current') or {}
-        code = row.get('source_code')
-        if row.get('source_form') == 'INSURANCE_PL' and code in CODES and code not in found \
-                and cell.get('value') is not None and cell.get('quality') in {'valid', 'warn'}:
-            found[code] = Decimal(str(cell['value'])) * scale
-    return found
 
 
 def _lines(amounts):
@@ -58,42 +43,19 @@ def _lines(amounts):
         got = out['profit_before_tax']
         if abs(got - expected) > CHECK_TOLERANCE * max(abs(got), abs(expected)) + 1000:
             del out['investment_other_income']
-            out['_check_failed'] = True
+            out['_failed'] = frozenset({'investment_other_income'})
     return out
 
 
 def cells(issuer_id, periods):
     """Per period, the insurer's lines in UZS; a quarter is its three months."""
-    if not issuer_id or not periods:
-        return {}
-    filed = {doc['period_end']: _lines(_amounts(doc))
-             for doc in source_store.read(issuer_id, standard='NSBU', scope='separate') if doc.get('template') == 'insurance'}
-    result = {}
-    for period in periods:
-        current = filed.get(period_end(period))
-        if not current:
-            continue
-        if 'Q' in period and not period.endswith('Q1'):
-            year, quarter = int(period[:4]), int(period[-1])
-            earlier = filed.get(period_end(f'{year}Q{quarter - 1}'))
-            if not earlier:
-                continue
-            current = {k: v - earlier[k] for k, v in current.items() if k in earlier and not k.startswith('_')} | \
-                      ({'_check_failed': True} if current.get('_check_failed') or earlier.get('_check_failed') else {})
-        result[period] = current
-    return result
+    return form_lines.history(issuer_id, periods, lambda doc: _lines(form_lines.amounts(doc, 'INSURANCE_PL', CODES)),
+                              template={'insurance'})
 
 
 def series(history):
-    out = {}
-    for period, fields in history.items():
-        for key, value in fields.items():
-            if key.startswith('_'):
-                continue
-            entry = out.setdefault(key, {'unit': 'UZS', 'money': True, 'derived': key == 'investment_other_income', 'values': {}})
-            entry['values'][period] = int(value) if value == value.to_integral_value() else float(value)
-    return out
+    return form_lines.series(history, derived={'investment_other_income'})
 
 
 def failed_periods(history):
-    return sorted(p for p, fields in history.items() if fields.get('_check_failed'))
+    return form_lines.flagged(history, '_failed')
