@@ -346,6 +346,8 @@ def _sector_presentation(data, ticker):
         from financial_columns.presentation import template_for
         if template_for(kind, index.get('company_name')) == 'leasing':
             _leasing_income_statement(data, index.get('org_id'))
+        if kind == 'insurance':
+            _insurance_income_statement(data, index.get('org_id'))
     if kind in {'bank', 'insurance', 'fund'}:
         for field in ('net_margin', 'net_profit_margin'):
             series.pop(field, None)
@@ -369,6 +371,27 @@ def _leasing_income_statement(data: dict[str, Any], issuer_id: Any) -> None:
         series.pop(field, None)
     series.update(rows)
     data['income_layout'] = 'leasing'
+
+
+def _insurance_income_statement(data: dict[str, Any], issuer_id: Any) -> None:
+    """An insurer's underwriting and investment lines from its own form (ТЗ v2 §4.3)."""
+    from financial_columns import insurance_history
+    history = insurance_history.cells(issuer_id, data.get('periods') or [])
+    rows = insurance_history.series(history)
+    if not rows:
+        return
+    series = data['series']
+    for field in ('gross_profit', 'gross_margin', 'gross_profit_margin', 'operating_income', 'operating_expenses'):
+        series.pop(field, None)
+    for field, entry in rows.items():
+        if field == 'net_revenue' and 'net_revenue' in series:
+            continue  # the store's 060, kept with its passport
+        series[field] = entry
+    noted = {gap.get('period') for gap in data.get('data_gaps') or []}
+    data['data_gaps'] = list(data.get('data_gaps') or []) + [
+        {'period': p, 'code': 'LINE_CHECK_FAILED', 'fields': ['investment_other_income']}
+        for p in insurance_history.failed_periods(history) if p not in noted]
+    data['income_layout'] = 'insurance'
 
 
 def _no_cost_of_sales(series: dict[str, Any]) -> None:
