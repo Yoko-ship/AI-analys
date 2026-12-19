@@ -5,7 +5,7 @@ from datetime import date
 import re
 
 
-VERSION = "sector-analysis-3.1"  # 3.1: falls worded on the verdict scale (ТЗ v2 19.12.2026 §8); 3.0: six-block text (2026-10-12)
+VERSION = "sector-analysis-3.0"  # 3.0: six-block text by «AI-анализ отчётности: ТЗ по секторам» (2026-10-12)
 
 
 CALCULATION_VERSION = "nsbu-core-2.5"  # 2.5: terminal bank/insurer ratios and high-risk verdict rule
