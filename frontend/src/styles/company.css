@@ -193,6 +193,14 @@
 }
 .fin-passport-cell > button:hover { color: var(--accent); border-bottom-color: var(--accent); }
 .fin-passport-cell > button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 2px; }
+/* ТЗ v2 §5: a figure kept but in doubt. */
+.fin-doubt {
+  margin-left: 2px;
+  color: var(--warning);
+  font-weight: 700;
+  cursor: help;
+}
+.fin-doubt:focus-visible { outline: 2px solid var(--warning); outline-offset: 2px; border-radius: 2px; }
 .financial-passport-copy { display: grid; gap: 18px; padding: 20px 0 4px; }
 .financial-passport-status { width: fit-content; padding: 5px 10px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 12px; font-weight: 700; }
 .financial-passport-status.SOURCED { background: var(--positive-light); color: var(--positive); }

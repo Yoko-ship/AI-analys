@@ -666,6 +666,23 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
     try { localStorage.setItem(FIN_DASHBOARD_KEY, dashboard); } catch (e) { /* ignore */ }
   }, [dashboard]);
   const quarterly = freq === "quarterly";
+  // ТЗ v2 §5: a figure kept but in doubt. The server marks it; the page says why.
+  const warningReason = (code) => {
+    if (code === "REPEATED_VALUE") return t(
+      "Совпадает с прошлым периодом до последней цифры — возможно, отчёт скопирован. Рост не считается.",
+      "Oldingi davr bilan oxirgi raqamigacha bir xil — hisobot ko‘chirilgan bo‘lishi mumkin. O‘sish hisoblanmaydi.",
+      "Exactly the same as the previous period — the filing may be a copy. Growth is not formed.");
+    if (code === "JUMP") return t(
+      "Изменилось больше чем в 8 раз к прошлому периоду — проверьте единицы отчёта. Рост не считается.",
+      "Oldingi davrga nisbatan 8 martadan ko‘p o‘zgardi — hisobot birliklarini tekshiring. O‘sish hisoblanmaydi.",
+      "Changed more than eightfold on the previous period — check the filing's units. Growth is not formed.");
+    if (code === "OTHER_ABOVE_REVENUE") return t(
+      "Прочие доходы больше выручки — проверьте по исходному отчёту.",
+      "Boshqa daromadlar tushumdan katta — manba hisobotida tekshiring.",
+      "Other income exceeds revenue — check against the source filing.");
+    return code ? t("Значение под вопросом.", "Qiymat shubhali.", "This figure is in doubt.") : "";
+  };
+  const doubtful = (f, p) => Boolean(series[f]?.warnings?.[p]);
   const gapReason = (code, gap = {}) => {
     if (code === "FROM_COMPARATIVE") return t(
       `Отдельного отчёта за год нет: цифры взяты из колонки «прошлый год» годового отчёта за ${gap.source_year}.`,
@@ -881,6 +898,7 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
       if (!pq) return null;
       const v = series[f].values[cols[i]];
       const prev = series[f].values[`${pq.y - 1}Q${pq.q}`];
+      if (doubtful(f, cols[i]) || doubtful(f, `${pq.y - 1}Q${pq.q}`)) return { doubt: true };
       if (!Number.isFinite(v) || !Number.isFinite(prev) || prev === 0) return null;
       return { value: ((v - prev) / Math.abs(prev)) * 100 };
     }
@@ -889,6 +907,7 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
     if (y != null && yPrev != null && y - yPrev !== 1) {
       return { gap: true, missing: y - yPrev === 2 ? `${y - 1}` : `${yPrev + 1}–${y - 1}` };
     }
+    if (doubtful(f, cols[i]) || (i > 0 && doubtful(f, cols[i - 1]))) return { doubt: true };
     if (!Number.isFinite(v) || !Number.isFinite(prev) || prev === 0) return null;
     return { value: ((v - prev) / Math.abs(prev)) * 100 };
   };
@@ -900,6 +919,7 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
     if (!pq) return null;
     const prevKey = pq.q === 1 ? `${pq.y - 1}Q4` : `${pq.y}Q${pq.q - 1}`;
     const v = series[f].values[cols[i]], prev = series[f].values[prevKey];
+    if (doubtful(f, cols[i]) || doubtful(f, prevKey)) return { doubt: true };
     if (!Number.isFinite(v) || !Number.isFinite(prev) || prev === 0) return null;
     return { value: ((v - prev) / Math.abs(prev)) * 100 };
   };
@@ -944,6 +964,10 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
                 title={t("Открыть паспорт источника", "Manba pasportini ochish", "Open source passport")}>
                 {cell(f, p)}
               </button>
+              {doubtful(f, p) && (
+                <sup className="fin-doubt" tabIndex={0} title={warningReason(series[f].warnings[p])}
+                  aria-label={warningReason(series[f].warnings[p])}>?</sup>
+              )}
             </td>
           );
         })}
@@ -956,14 +980,18 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
           <th scope="row">{t("Рост г/г", "Osish y/y", "Growth YoY")}</th>
           {cols.map((p, i) => {
             const g = growth(f, i);
-            const v = g && !g.gap ? g.value : null;
+            const v = g && !g.gap && !g.doubt ? g.value : null;
             return (
               <td key={p} className={`num ${v == null ? "" : v >= 0 ? "pos" : "neg"}`}
                 title={g && g.gap
                   ? t(`Нет отчёта за ${g.missing} — рост за год не посчитать`,
                       `${g.missing} uchun hisobot yo'q`,
                       `No filing for ${g.missing} — a year-on-year change cannot be formed`)
-                  : undefined}>
+                  : g && g.doubt
+                    ? t("Значение под вопросом — рост не считается",
+                        "Qiymat shubhali — o‘sish hisoblanmaydi",
+                        "A figure is in doubt — growth is not formed")
+                    : undefined}>
                 {v == null ? "—" : formatChangePercent(v, lang)}
               </td>
             );
@@ -975,7 +1003,7 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
           <th scope="row">{t("Рост кв/кв", "Osish ch/ch", "Growth QoQ")}</th>
           {cols.map((p, i) => {
             const g = growthQoQ(f, i);
-            const v = g ? g.value : null;
+            const v = g && !g.doubt ? g.value : null;
             return (
               <td key={p} className={`num ${v == null ? "" : v >= 0 ? "pos" : "neg"}`}>
                 {v == null ? "—" : formatChangePercent(v, lang)}

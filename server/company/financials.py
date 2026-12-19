@@ -273,7 +273,8 @@ async def financial_series(ticker: str, freq: str='annual', form: str='NSBU', sc
         data = await _financial_series(ticker, freq, form, scope)
         data = await asyncio.to_thread(protect, data, ticker.upper(), form.upper())
         data = await asyncio.to_thread(_sector_presentation, data, ticker.upper())
-        return _false_zeros(data)
+        from server.company import quality_marks
+        return quality_marks.apply(_false_zeros(data))
 
 
 # The lines each ratio is built on: a ratio goes when one of them is a gap.
