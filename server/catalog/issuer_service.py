@@ -6,6 +6,7 @@ filing versions, audit run, day) and currency, then served from memory.
 from __future__ import annotations
 
 import logging
+import re
 import threading
 from datetime import date
 from typing import Any
@@ -152,11 +153,15 @@ def registry() -> list[dict]:
     return _cached(('registry', peer_pack.fingerprint()), build)
 
 
-def dividends(ticker: str, items: list[dict], market_row: dict | None, deposit_rate, today: date | None = None) -> dict[str, Any]:
+def dividends(ticker: str, items: list[dict], market_row: dict | None, deposit, today: date | None = None) -> dict[str, Any]:
     """«Дивиденды»: decisions newest first, the last ordinary dividend, its yield
     on today's price (only when paid within a year), totals by decision year
-    and the gap to the CBU deposit rate."""
+    and the gap to the CBU deposit rate. `deposit` is the CBU series point
+    {'value', 'period': 'YYYY-MM'} (a bare rate is accepted too)."""
     today = today or date.today()
+    deposit_rate = deposit.get('value') if isinstance(deposit, dict) else deposit
+    month = re.fullmatch(r'(\d{4})-M?(\d{2})', str(deposit.get('period') or '')) if isinstance(deposit, dict) else None
+    deposit_period = f'{month[1]}-{month[2]}' if month else None
 
     def num(v):
         try:
@@ -183,4 +188,4 @@ def dividends(ticker: str, items: list[dict], market_row: dict | None, deposit_r
     years = [{'y': y, 'v': totals.get(y, 0)} for y in range(since, today.year + 1)] if since else []
     gap = yld - deposit_rate if yld is not None and deposit_rate is not None else None
     return {'ok': True, 'ticker': ticker, 'rows': rows, 'last': last, 'yield': yld, 'yieldNote': note, 'ep': ep if ep and ep > 0 else None,
-            'deposit': deposit_rate, 'gap': gap, 'paid': paid, 'total': len(rows), 'since': since, 'years': years}
+            'deposit': deposit_rate, 'depositPeriod': deposit_period, 'gap': gap, 'paid': paid, 'total': len(rows), 'since': since, 'years': years}

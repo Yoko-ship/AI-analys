@@ -5,8 +5,9 @@ import { terminalCopy } from "./terminalCopy.js";
 // The terminal's one input. Suggestions follow the word being typed: tickers
 // (and company names) first, then function codes once a ticker is on the line.
 // ↑/↓ choose a result; Enter or a click opens it. Tab completes a suggestion
-// so experienced users can continue typing a command.
-function CommandBar({ terminal, companies, lang, screenLabel, text, onTextChange }) {
+// so experienced users can continue typing a command. There is no submit
+// button: Enter submits the one-field form, and «/» (the hint) focuses it.
+function CommandBar({ terminal, companies, lang, text, onTextChange, className = "" }) {
   const copy = terminalCopy(lang);
   const [open, setOpen] = React.useState(false);
   const [active, setActive] = React.useState(-1);
@@ -69,7 +70,7 @@ function CommandBar({ terminal, companies, lang, screenLabel, text, onTextChange
   };
 
   return (
-    <form className="terminal-command" onSubmit={submit} role="search" aria-label={copy.commandLabel}>
+    <form className={`terminal-command ${className}`.trim()} onSubmit={submit} role="search" aria-label={copy.commandLabel}>
       <div className="terminal-command-row">
         <label className="catalog-search-field terminal-command-field">
           <svg className="terminal-search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
@@ -96,9 +97,8 @@ function CommandBar({ terminal, companies, lang, screenLabel, text, onTextChange
             autoCapitalize="none"
             spellCheck={false}
           />
-          {screenLabel && <span className="terminal-screen-label">{screenLabel}</span>}
+          <kbd aria-hidden="true">/</kbd>
         </label>
-        <button className="primary-btn terminal-run" type="submit">{copy.run}</button>
       </div>
       {suggestions.length > 0 && (
         <ul className="terminal-suggestions" id={listId} role="listbox">

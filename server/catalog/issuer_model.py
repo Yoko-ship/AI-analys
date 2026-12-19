@@ -332,7 +332,7 @@ def avail_years(co: Issuer) -> list[int]:
     rng = range(co.grid['n'])
     if co.kind == 'bank':
         checked = bank_checked(co)
-        return [i for i in rng if checked[i]['bal'] or (co.g('NP', i) is not None and bank_pl_ok(co, i))]
+        return [i for i in rng if checked[i]['bal'] or co.g('NP', i) is not None]
     return [i for i in rng if co.g('F2010', i) is not None or co.g('F1400', i) is not None]
 
 

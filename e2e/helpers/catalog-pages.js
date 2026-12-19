@@ -60,10 +60,17 @@ export async function setupCatalogPages(page,{theme='light',width=1440,lang='ru'
  await page.goto(`/catalog?t=HMKB&f=${func}`);
  await expect(page.locator(waitFor)).toBeVisible();
 }
-export async function openCatalogPage(page,code){
- if(code==='LAST'){const search=page.locator('.terminal-command').getByRole('combobox');await search.fill('HMKB BS');await search.press('Enter');await expect(page).toHaveURL(/f=BS/);}
- const command=code.startsWith('ADM-')?'ADM':(['EQS','MON','PNL','HELP','LAST'].includes(code)?code:`HMKB ${code}`);
+// The phone issuer page is its own shell without the catalogue's search
+// (ТЗ каталога, «Мобильная версия»); a market screen still has it.
+async function commandLine(page){
  const search=page.locator('.terminal-command').getByRole('combobox');
+ if(!await search.isVisible()){await page.goto('/catalog?t=HMKB&view=EQS');await expect(search).toBeVisible();}
+ return search;
+}
+export async function openCatalogPage(page,code){
+ if(code==='LAST'){const search=await commandLine(page);await search.fill('HMKB BS');await search.press('Enter');await expect(page).toHaveURL(/f=BS/);}
+ const command=code.startsWith('ADM-')?'ADM':(['EQS','MON','PNL','HELP','LAST'].includes(code)?code:`HMKB ${code}`);
+ const search=await commandLine(page);
  await search.fill(command);await search.press('Enter');
  if(code.startsWith('ADM-'))await page.locator('.terminal-admin-tabs').getByRole('button',{name:adminNames[code.slice(4)],exact:true}).click();
  const selector=catalogPages.find(([name])=>name===code)[1];await expect(page.locator(selector).first()).toBeVisible();

@@ -105,9 +105,9 @@ test('admin catalog still hides MSFO including old links and panels',async({page
   await command.fill('HMKB IFRS PL');await command.press('Enter');
   await expect(page).toHaveURL(/f=PL/);
   await expect(standard.getByRole('button',{name:'NSBU',exact:true})).toHaveAttribute('aria-pressed','true');
-  await page.getByRole('button',{name:'EQS · Screener',exact:true}).click();
+  await page.getByRole('link',{name:'Screener',exact:true}).click();
   await expect(page.getByLabel(/^Standard/).locator('option')).toHaveText(['NSBU']);
-  await page.getByRole('button',{name:'PNL · Panels',exact:true}).click();
+  await page.getByRole('link',{name:'Panels',exact:true}).click();
   const panel=page.locator('.terminal-work-panel');
   await expect(panel).toHaveAttribute('data-terminal-standard','NSBU');
   await expect(panel).toHaveAttribute('data-terminal-scope','separate');

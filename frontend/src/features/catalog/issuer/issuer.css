@@ -30,7 +30,8 @@ html[data-theme="light"] .uzc{--bg:#ffffff;--bg-2:#f7f7f7;--panel:#ffffff;--surf
 .uzc .tab:hover{color:var(--text)}
 .uzc .tab.on{color:var(--text);border-bottom-color:var(--accent)}
 .uzc .tabs .dq{margin-left:auto;flex:none;font-size:12px;color:var(--muted);padding:10px 6px;cursor:pointer;border:0;background:none}
-.uzc .tabs .dq:hover{color:var(--text)}
+.uzc .tabs .dq:hover,.uzc .tabs .dq.on{color:var(--text)}
+.uzc .tabs .dq.on{font-weight:600}
 .uzc .ctx{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:14px 0 12px}
 .uzc .ctx .per{font-size:13px;color:var(--text-secondary)}
 .uzc .ctx .per b{color:var(--text)}
@@ -130,6 +131,8 @@ html[data-theme="light"] .uzc{--bg:#ffffff;--bg-2:#f7f7f7;--panel:#ffffff;--surf
 .uzc .dqc{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:7px;font:600 12px Inter,sans-serif;color:var(--dc);background:color-mix(in srgb,var(--dc) 14%,transparent)}
 .uzc .dqc.na{color:var(--muted);background:none}
 .uzc .dqr td{text-align:left;font-family:Inter,sans-serif}
+/* The main reason wraps inside the card instead of pushing its column out of view. */
+.uzc .dqr td:last-child{white-space:normal;min-width:220px}
 .uzc .dqg td{font-family:Inter,sans-serif}
 .uzc .dqg td:first-child small{font-family:Inter,sans-serif}
 .uzc .dqr td.n{text-align:right;font-family:Inter,system-ui,sans-serif}
@@ -331,8 +334,8 @@ html[data-theme="light"] .uzc{--bg:#ffffff;--bg-2:#f7f7f7;--panel:#ffffff;--surf
 .uzc .mx th:first-child,.uzc .mx td:first-child{min-width:140px}
 .uzc .sbar i em{display:none}}
 .uzc .qwrap{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(220px,1fr);gap:16px;align-items:center;margin-top:10px}
-.uzc .quad{width:100%;max-width:700px;height:auto;display:block;margin:0 auto}
-.uzc .quad .ax{font:500 12px Inter,sans-serif;fill:var(--muted)}
+.uzc .quad{width:100%;max-width:640px;height:auto;display:block;margin:0 auto}
+.uzc .quad .ax{font:500 11.5px Inter,sans-serif;fill:var(--muted)}
 .uzc .qp circle{transition:r .12s}
 .uzc .qp:hover circle{r:8}
 .uzc .qsum{display:flex;flex-direction:column;gap:10px}
@@ -526,19 +529,16 @@ html[data-theme="light"] .uzc .seg button.on{box-shadow:0 1px 2px rgba(29,36,51,
 .uzc .bnav .bi{position:relative;display:grid;place-items:center}
 .uzc .bnav .bdot{position:absolute;top:0;right:-3px;width:8px;height:8px;border-radius:50%;background:var(--danger);border:2px solid var(--panel)}
 }
-/* catalog chrome the phone shell replaces: the title and the issuer list
-   (the issuer sheet). The command line and EQS/MON/ADM stay reachable. */
-@media (max-width:620px){
-.catalog-layout:has(.uzc.is-phone) :is(.catalog-terminal-head,.catalog-sidebar){display:none!important}
-.catalog-layout:has(.uzc.is-phone) .catalog-body{display:block}
-}
+/* The catalogue chrome the phone shell replaces is hidden in catalogShell.css. */
 
 /* ---- sheets ---- */
 .uzc .sheet-wrap{position:fixed;inset:0;z-index:200}
 .uzc .sheet-bg{position:absolute;inset:0;background:rgba(5,6,10,.5);animation:uzc-fade .34s cubic-bezier(.22,1,.36,1)}
 .uzc .sheet{position:absolute;left:0;right:0;bottom:0;max-height:88vh;max-height:88dvh;display:flex;flex-direction:column;background:var(--panel);color:var(--text);border-radius:22px 22px 0 0;padding:0 16px calc(12px + env(safe-area-inset-bottom));animation:uzc-up .34s cubic-bezier(.22,1,.36,1);transition:transform .34s cubic-bezier(.22,1,.36,1);outline:none;touch-action:pan-y}
 .uzc .sheet-wrap.closing .sheet{transform:translateY(100%)!important}
-.uzc .sheet-wrap.closing .sheet-bg{opacity:0;transition:opacity .22s}
+.uzc .sheet-wrap.closing .sheet-bg{opacity:0;transition:opacity .34s}
+/* The grab handle and head take the drag themselves, so a swipe down is not eaten by page scrolling. */
+.uzc .sh-grab,.uzc .sh-head{touch-action:none}
 @keyframes uzc-up{from{transform:translateY(100%)}to{transform:none}}
 @keyframes uzc-fade{from{opacity:0}}
 .uzc .sh-grab{display:grid;place-items:center;padding:8px 0 4px;cursor:grab}
@@ -558,7 +558,7 @@ html[data-theme="light"] .uzc .seg button.on{box-shadow:0 1px 2px rgba(29,36,51,
 .uzc .seg.full button{flex:1;min-height:38px}
 .uzc .sh-q{width:100%;font-size:16px;min-height:42px}
 .uzc .chips{display:flex;gap:6px;overflow-x:auto;padding:10px 0;scrollbar-width:none}
-.uzc .chips button{flex:0 0 auto;min-height:34px;padding:0 12px;border:0;border-radius:999px;background:color-mix(in srgb,var(--text) 6%,var(--panel));color:var(--text-secondary);font-size:13px;cursor:pointer;white-space:nowrap}
+.uzc .chips button{flex:0 0 auto;min-height:36px;padding:0 12px;border:0;border-radius:999px;background:color-mix(in srgb,var(--text) 6%,var(--panel));color:var(--text-secondary);font-size:13px;cursor:pointer;white-space:nowrap}
 .uzc .chips button.on{background:color-mix(in srgb,var(--accent) 20%,var(--panel));color:var(--text)}
 .uzc .sheet .list{display:flex;flex-direction:column;gap:2px}
 .uzc .sheet .it{display:flex;flex-direction:column;gap:2px;width:100%;min-height:48px;padding:9px 10px;border:0;border-radius:10px;background:none;color:var(--text);text-align:left;cursor:pointer}
@@ -576,3 +576,13 @@ html[data-theme="light"] .uzc .seg button.on{box-shadow:0 1px 2px rgba(29,36,51,
 /* the site's light page is white: phone cards keep their outline there */
 @media (max-width:620px){html[data-theme="light"] .uzc .card{border-color:var(--border)}}
 .uzc .sh-top{padding-bottom:2px}
+/* ТЗ: phone text is 15 px (the integration block above sets 14 px for every width). */
+@media (max-width:620px){.uzc.is-phone{font-size:15px}}
+.uzc a.btn{text-decoration:none}
+/* Prototype headings are Inter; the site-wide `#root :is(h1,h2,h3)` title font must not reach them. */
+#root .uzc :is(h3,h4){font-family:Inter,system-ui,sans-serif}
+/* Prototype density: 68 px KPI cards, tighter statement rows. */
+.uzc .kpi{padding:11px 12px}
+.uzc .kpi b{margin-top:3px;line-height:1.25}
+/* The prototype's body sets no line-height; the site's 1.5 made every legend, KPI and row taller. Text blocks keep their own. */
+.uzc{line-height:normal}

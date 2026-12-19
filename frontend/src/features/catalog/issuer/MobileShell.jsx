@@ -53,7 +53,7 @@ export function Sheet({ title, onClose, children, footer, top }) {
   const [closing, setClosing] = React.useState(false);
   const close = React.useCallback(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { onClose(); return; }
-    setClosing(true); setTimeout(onClose, 220);
+    setClosing(true); setTimeout(onClose, 340);
   }, [onClose]);
   React.useEffect(() => {
     const back = document.activeElement;
@@ -119,7 +119,7 @@ export function MoreSheet({ onClose, tab, onGo, count, dqColor, theme, onToggleT
     <div className="mrows">
       {[['CF', 'Отчёты'], ['CN', 'Новости'], ['DQ', 'Качество данных']].map(([k, l]) => <button key={k} type="button" className={`mrow2 ${tab === k ? 'on' : ''}`} aria-current={tab === k ? 'page' : undefined} onClick={() => onGo(k)}>
         <span>{t(l)}</span>{k === 'DQ' && count > 0 && <i className="dqn" style={{ '--dc': dqColor }}>{count}</i>}<em aria-hidden="true">›</em></button>)}
-      {onToggleTheme && <button type="button" className="mrow2" aria-pressed={theme === 'light'} onClick={onToggleTheme}><span>{t('Тема')}</span><em>{theme === 'light' ? t('светлая') : t('тёмная')}</em></button>}
+      {onToggleTheme && <button type="button" className="mrow2" role="switch" aria-checked={theme === 'light'} onClick={onToggleTheme}><span>{t('Тема')}</span><em>{theme === 'light' ? t('светлая') : t('тёмная')}</em></button>}
     </div>
   </Sheet>;
 }

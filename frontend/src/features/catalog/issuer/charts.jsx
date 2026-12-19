@@ -98,7 +98,7 @@ export function barsDrawing({ labels, series, cur, unit, stacked = false, descri
 }
 
 /** Lines over periods with end labels on wide charts, a legend on narrow ones. */
-export function linesDrawing({ labels, series, cur, describe, wideRight = 170, coarse = 10 }) {
+export function linesDrawing({ labels, series, cur, describe, wideRight = 170, coarse = 10, height = 220 }) {
   return width => {
     const all = series.flatMap(s => s[2].filter(v => v != null));
     if (!all.length) return { height: 40, label: describe, svg: null };
@@ -106,7 +106,7 @@ export function linesDrawing({ labels, series, cur, describe, wideRight = 170, c
     const mn = Math.min(0, Math.floor(Math.min(...all) / coarse) * coarse);
     if (mx - mn > coarse * 8) mx = mn + Math.ceil((mx - mn) / (coarse * 2)) * coarse * 2;
     const stp = mx - mn > coarse * 8 ? coarse * 2 : coarse;
-    const H = 220, L = 44, Rr = width < 640 ? 14 : wideRight, T = 12, B = 26;
+    const H = height, L = 44, Rr = width < 640 ? 14 : wideRight, T = 12, B = 26;
     const step = (width - L - Rr) / Math.max(1, labels.length - 1), x = k => L + k * step, y = v => T + (mx - v) / (mx - mn) * (H - T - B);
     const grid = [];
     for (let v = mn; v <= mx; v += stp) grid.push(<g key={v}><line className="gl" x1={L} x2={width - Rr + 10} y1={y(v)} y2={y(v)} strokeDasharray={v === 0 ? undefined : '3 4'} /><text className="ax" x={L - 8} y={y(v) + 4} textAnchor="end">{v}%</text></g>);

@@ -55,7 +55,7 @@ export function EmptyCard({ title, children }) {
 }
 
 /** Statement table: rows = [{code,label,total,values}] with values[] per period. */
-export function StatementTable({ ctx, title, unitNote, groups, cols, exportPath, highlight = true }) {
+export function StatementTable({ ctx, title, unitNote, groups, cols, exportPath, highlight = true, search = true, freq = true }) {
   const [closed, setClosed] = React.useState({});
   const [query, setQuery] = React.useState('');
   const [failed, setFailed] = React.useState(false);
@@ -68,8 +68,9 @@ export function StatementTable({ ctx, title, unitNote, groups, cols, exportPath,
   };
   return <div className="card stm">
     <div className="stm-h"><h3>{title}</h3>
+      {freq && <span className="seg" role="group" aria-label={t('Периодичность')}><button type="button" className="on" aria-pressed="true">{t('Годовые')}</button><button type="button" disabled title={t('Скоро')}>{t('Кварталы')}</button></span>}
       <span className="unit">{ctx.UC} · {unitNote}</span><span className="sp" />
-      <input className="inp" type="search" placeholder={t('Найти показатель')} aria-label={t('Найти показатель')} value={query} onChange={e => setQuery(e.target.value)} />
+      {search && <input className="inp" type="search" placeholder={t('Найти показатель')} aria-label={t('Найти показатель')} value={query} onChange={e => setQuery(e.target.value)} />}
       {exportPath && <Menu label={t('Скачать')} items={[['Excel (XLSX)', download('xlsx')], ['CSV', download('csv')]]} />}
     </div>
     {failed && <p className="gnote" role="alert">{t('Не удалось скачать файл.')}</p>}
@@ -110,15 +111,16 @@ export function Bridge({ ctx, bridge, baseLabel }) {
 
 /** 100% bar of the server's parts with a legend showing the share change since `fromLabel`. */
 export function ShareBar({ ctx, title, side, fromLabel }) {
-  const shown = side.parts.filter(x => x.v > 0 || x.dd != null);
+  // A part shows in the legend when it has a share now or had one in the first year (ТЗ: zero items stay out).
+  const shown = side.parts.filter(x => x.v > 0 || (x.dd != null && x.share - x.dd > 0.05));
   return <div className="sgrp"><div>{title}<span>{ctx.f(side.total)} {ctx.U}</span></div>
-    <div className="sbar">{side.parts.filter(x => x.v > 0).map(x => <i key={x.l} style={{ width: `${x.share}%`, background: PART_COLOR[x.l] }} title={`${t(x.l)}: ${ctx.f(x.v)} ${ctx.U} · ${nf(x.share, 1)}%`}>{x.share >= 9 && <em>{share(x.share)}</em>}</i>)}</div>
-    <div className="slg">{shown.map(x => <div key={x.l}><i style={{ background: PART_COLOR[x.l] }} /><span>{t(x.l)}</span><b>{ctx.f(x.v)}</b>
+    <div className="sbar">{side.parts.filter(x => x.v > 0).map(x => <i key={x.l} style={{ width: `${x.share}%`, background: x.c || PART_COLOR[x.l] }} title={`${t(x.l)}: ${ctx.f(x.v)} ${ctx.U} · ${nf(x.share, 1)}%`}>{x.share >= 9 && <em>{share(x.share)}</em>}</i>)}</div>
+    <div className="slg">{shown.map(x => <div key={x.l}><i style={{ background: x.c || PART_COLOR[x.l] }} /><span>{t(x.l)}</span><b>{ctx.f(x.v)}</b>
       <small className={x.dd == null || Math.abs(x.dd) < 1 ? '' : x.dd > 0 ? 'up' : 'dn'} title={fromLabel ? t('Изменение доли с {y}', { y: fromLabel }) : undefined}>{x.dd == null ? '' : `${signed(x.dd, whole(Math.abs(x.dd)))} ${t('п.п.')}`}</small></div>)}</div>
   </div>;
 }
 
-const MONTHS = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
+export const MONTHS = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
 export const periodText = (grid, i) => i === grid.ytd ? t('январь–{m} {y}', { m: t(MONTHS[grid.months - 1]), y: grid.keys[i].slice(5, 9) }) : t('{y} год', { y: grid.short[i] });
 const MONTHS_GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 export const balanceDate = (grid, i) => i === grid.ytd ? `${+grid.ytdDate.slice(8, 10)} ${t(MONTHS_GEN[+grid.ytdDate.slice(5, 7) - 1])} ${grid.ytdDate.slice(0, 4)}` : t('31 декабря {y}', { y: grid.short[i] });

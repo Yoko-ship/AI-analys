@@ -11,10 +11,12 @@ import { STORAGE_KEY } from "../../shared/sessionKeys.jsx";
 import { orderSectors } from "../../lib/sectors.js";
 import { sectorLabel } from "../../shared/marketCopy.jsx";
 import { SectionCard, StructuredReportBlocks, getSectionTitle } from "../../shared/ReportDocument.jsx";
-import { formatMarketTimestamp } from "../../shared/marketModel.jsx";
+import { plural } from "../../lib/plural.js";
+import { uzbekDay } from "../../lib/dayMonth.js";
+import { screenUrl } from "../../lib/terminalWorkspace.js";
 import { CompanyLogo } from "../../shared/CompanyLogo.jsx";
 import { reportScreenLoad } from "../../lib/terminalJournal.js";
-import { functionLabel, MARKET_FUNCTIONS, parseCommand, isEmptyCommand } from "../../lib/terminalCommands.js";
+import { functionLabel, parseCommand, isEmptyCommand } from "../../lib/terminalCommands.js";
 import { IssuerFinancials, FinancialColumns, InvestorView } from "../company/index.js";
 import { CommandBar } from "./terminal/CommandBar.jsx";
 import { FunctionTabs, HelpPanel, LastPanel, NewsScreen, QualityScreen } from "./terminal/TerminalPanels.jsx";
@@ -23,6 +25,7 @@ import { MarketScreen, PanelWorkspace, DividendsScreen, AnalyticsScreen, Reconci
 import { useTableExports, words } from "../../shared/TerminalTables.jsx";
 import { TerminalValuation } from "../../shared/TerminalValuation.jsx";
 import "./terminal/catalogTerminal.css";
+import "./catalogShell.css";
 import { StatementOverview } from "./terminal/StatementOverview.jsx";
 import { TerminalAdmin } from "../../admin/TerminalAdmin.jsx";
 import { CatalogDataProvider, useCatalogRequests } from '../../shared/CatalogData.jsx';
@@ -44,92 +47,6 @@ const validValuationRows = data => data?.ok === true && Array.isArray(data.rows)
 // CatalogView helpers
 // ---------------------------------------------------------------------------
 
-function CatalogFilterSelect({ value, onChange, options, label, className = "" }) {
-  const [open, setOpen] = useState(false);
-  const selectedIndex = Math.max(0, options.findIndex((option) => option.value === value));
-  const [activeIndex, setActiveIndex] = useState(selectedIndex);
-  const listboxId = React.useId();
-  const selectedOption = options[selectedIndex] || options[0];
-
-  useEffect(() => {
-    setActiveIndex(selectedIndex);
-  }, [selectedIndex]);
-
-  const choose = (index) => {
-    const option = options[index];
-    if (!option) return;
-    onChange(option.value);
-    setActiveIndex(index);
-    setOpen(false);
-  };
-
-  const handleKeyDown = (event) => {
-    if (event.key === "Escape") {
-      setOpen(false);
-      return;
-    }
-    if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
-      event.preventDefault();
-      setOpen(true);
-      setActiveIndex((current) => {
-        if (event.key === "Home") return 0;
-        if (event.key === "End") return options.length - 1;
-        const direction = event.key === "ArrowDown" ? 1 : -1;
-        return Math.max(0, Math.min(options.length - 1, current + direction));
-      });
-      return;
-    }
-    if ((event.key === "Enter" || event.key === " ") && open) {
-      event.preventDefault();
-      choose(activeIndex);
-    }
-  };
-
-  return (
-    <div
-      className={`catalog-filter-control ${open ? "is-open" : ""} ${className}`.trim()}
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-      }}
-    >
-      <button
-        className="catalog-filter-trigger"
-        type="button"
-        aria-label={label}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-controls={listboxId}
-        onClick={() => setOpen((current) => !current)}
-        onKeyDown={handleKeyDown}
-      >
-        <span>{selectedOption?.label || label}</span>
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
-      </button>
-      {open && (
-        <div className="catalog-filter-menu" id={listboxId} role="listbox" aria-label={label}>
-          {options.map((option, index) => (
-            <button
-              key={option.value}
-              className={`${index === activeIndex ? "is-highlighted" : ""} ${option.value === value ? "is-selected" : ""}`.trim()}
-              type="button"
-              role="option"
-              aria-selected={option.value === value}
-              onMouseEnter={() => setActiveIndex(index)}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => choose(index)}
-            >
-              <span>{option.label}</span>
-              {option.value === value && (
-                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7" /></svg>
-              )}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 const CATALOG_TERMINAL_TEXT = {
   ru: {
     eyebrow: "Раскрытие и финансовая отчётность",
@@ -138,7 +55,20 @@ const CATALOG_TERMINAL_TEXT = {
     allForms: "Все типы отчётов",
     allYears: "Все годы",
     results: "Результаты",
-    totals: (companies, reports) => `Эмитенты: ${companies} · Отчёты: ${reports}`,
+    totals: (companies, reports, updated) => [`${count(companies, "ru")} ${plural(companies, "эмитент", "эмитента", "эмитентов")}`,
+      `${count(reports, "ru")} ${plural(reports, "отчёт", "отчёта", "отчётов")}`, updated && `обновлено ${updated}`].filter(Boolean).join(" · "),
+    allReports: "Все отчёты",
+    auditShort: "Аудит",
+    moreFilters: "Ещё фильтры",
+    sector: "Отрасль",
+    reportType: "Тип отчёта",
+    year: "Год",
+    issuer: "Эмитент",
+    undervaluedOnly: "Только недооценённые",
+    tools: "Инструменты каталога",
+    more: "Ещё",
+    helpMenu: "Справка и горячие клавиши",
+    nobody: "Никого не нашли. Измените фильтр или поиск.",
     issuers: "Эмитенты",
     reports: "Финансовые отчёты",
     scrollReports: "Прокрутите вправо, чтобы увидеть даты, источники и файлы",
@@ -168,7 +98,20 @@ const CATALOG_TERMINAL_TEXT = {
     allForms: "All report types",
     allYears: "All years",
     results: "Results",
-    totals: (companies, reports) => `Issuers: ${companies} · Reports: ${reports}`,
+    totals: (companies, reports, updated) => [`${count(companies, "en")} ${companies === 1 ? "issuer" : "issuers"}`,
+      `${count(reports, "en")} ${reports === 1 ? "report" : "reports"}`, updated && `updated ${updated}`].filter(Boolean).join(" · "),
+    allReports: "All reports",
+    auditShort: "Audit",
+    moreFilters: "More filters",
+    sector: "Sector",
+    reportType: "Report type",
+    year: "Year",
+    issuer: "Issuer",
+    undervaluedOnly: "Undervalued only",
+    tools: "Catalogue tools",
+    more: "More",
+    helpMenu: "Help and keyboard shortcuts",
+    nobody: "Nothing found. Change the filter or the search.",
     issuers: "Issuers",
     reports: "Financial reports",
     scrollReports: "Scroll right to see dates, sources and files",
@@ -198,7 +141,20 @@ const CATALOG_TERMINAL_TEXT = {
     allForms: "Barcha hisobot turlari",
     allYears: "Barcha yillar",
     results: "Natijalar",
-    totals: (companies, reports) => `Emitentlar: ${companies} · Hisobotlar: ${reports}`,
+    totals: (companies, reports, updated) => [`${count(companies, "uz")} emitent`, `${count(reports, "uz")} hisobot`,
+      updated && `yangilangan: ${updated}`].filter(Boolean).join(" · "),
+    allReports: "Barcha hisobotlar",
+    auditShort: "Audit",
+    moreFilters: "Qo‘shimcha filtrlar",
+    sector: "Tarmoq",
+    reportType: "Hisobot turi",
+    year: "Yil",
+    issuer: "Emitent",
+    undervaluedOnly: "Faqat past baholanganlar",
+    tools: "Katalog vositalari",
+    more: "Yana",
+    helpMenu: "Yordam va tezkor tugmalar",
+    nobody: "Hech narsa topilmadi. Filtr yoki qidiruvni o‘zgartiring.",
     issuers: "Emitentlar",
     reports: "Moliyaviy hisobotlar",
     scrollReports: "Sanalar, manbalar va fayllarni ko‘rish uchun o‘ngga suring",
@@ -222,6 +178,20 @@ const CATALOG_TERMINAL_TEXT = {
     publicationPeriod: "E’lon sanasi asosida",
   },
 };
+
+function count(value, language) {
+  return new Intl.NumberFormat(language === "en" ? "en-US" : "ru-RU").format(Number(value) || 0);
+}
+
+// «15 дек., 14:41» — the day and the time of the last sync, on Tashkent time.
+function syncStamp(value, language) {
+  const date = value ? new Date(value) : null;
+  if (!date || Number.isNaN(date.getTime())) return "";
+  const part = (locale, options) => new Intl.DateTimeFormat(locale, { ...options, timeZone: "Asia/Tashkent" }).format(date);
+  const time = part("ru-RU", { hour: "2-digit", minute: "2-digit" });
+  if (language === "uz") return `${uzbekDay(part("en-CA", {}), { day: true, month: "short" })}, ${time}`;
+  return `${part(language === "en" ? "en-GB" : "ru-RU", { day: "numeric", month: "short" })}, ${time}`;
+}
 
 function catalogTerminalText(language, key, ...args) {
   const value = (CATALOG_TERMINAL_TEXT[language] || CATALOG_TERMINAL_TEXT.ru)[key];
@@ -509,6 +479,9 @@ const CatalogFinancials = React.memo(function CatalogFinancials({ticker, lang, f
   </React.Suspense>;
 });
 
+/** Alphabetical by the name itself: a leading quote or bracket («Чиланзарский…») does not move it to the top. */
+const sortName = c => String(c.company_name || c.ticker || '').replace(/^[^\p{L}\p{N}]+/u, '');
+
 function CatalogView(props) {
   return <CatalogDataProvider key={props.token} token={props.token}><CatalogScreen {...props}/></CatalogDataProvider>;
 }
@@ -520,16 +493,8 @@ function CatalogScreen({ language, token, addToast, initialStatus, user, theme, 
   const [catalogComps, setCatalogComps] = useState(() => pageData.peek(ISSUERS) || []);
   const [compsLoading, setCompsLoading] = useState(() => !pageData.peek(ISSUERS));
   const [search, setSearch] = useState("");
-  const [compactCatalog, setCompactCatalog] = useState(() => window.matchMedia('(max-width: 860px)').matches);
-  const [issuersOpen, setIssuersOpen] = useState(false);
-  const issuerToggle = React.useRef(null);
-  const issuerPanelId = React.useId();
-  useEffect(() => {
-    const media = window.matchMedia('(max-width: 860px)');
-    const update = () => setCompactCatalog(media.matches);
-    media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
-  }, []);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRoot = React.useRef(null);
   const [ticker, setTicker] = useState("");
   const [loadedIndex, setLoadedIndex] = useState(null);
   const index = loadedIndex?.ticker === ticker ? loadedIndex.data : null;
@@ -541,11 +506,9 @@ function CatalogScreen({ language, token, addToast, initialStatus, user, theme, 
   const [analysisType, setAnalysisType] = useState("financial");
   // «Разобрать отчёт» on the issuer page picks the report and the analysis and starts it.
   const [autoRun, setAutoRun] = useState(false);
-  const [compareTicker, setCompareTicker] = useState("");
-  const [compareYear, setCompareYear] = useState("");
-  const [compareQuarter, setCompareQuarter] = useState(0);
   const [result, setResult] = useState(null);
   const [resultLoading, setResultLoading] = useState(false);
+  const [resultError, setResultError] = useState("");
   const [syncing, setSyncing] = useState(false);
   const [sectorFilter, setSectorFilter] = useState("all");
   const [reportFilter, setReportFilter] = useState("all");
@@ -554,7 +517,7 @@ function CatalogScreen({ language, token, addToast, initialStatus, user, theme, 
   const [valuationLoad, setValuationLoad] = useState(null);
   const [valuationAttempt, setValuationAttempt] = useState(0);
   const [reportPage, setReportPage] = useState(0);
-  const [peers, setPeers] = useState(null);
+  const [peerLoad, setPeerLoad] = useState(null);
   const terminal = useTerminal({
     companies: catalogComps, ticker, setTicker, lang,
   });
@@ -666,59 +629,56 @@ function CatalogScreen({ language, token, addToast, initialStatus, user, theme, 
     finally { setSyncing(false); }
   };
 
-  const handleRunAnalysis = async () => {
+  // The issuer page's «Разобрать отчёт» names the report and the analysis. A
+  // comparison of periods takes the server's default second period (the year
+  // before); a comparison of companies takes the closest peer.
+  const handleRunAnalysis = async ({ compareTicker = "" } = {}) => {
     if (!token) { addToast(lang === "ru" ? "Войдите для анализа" : "Sign in to analyze", "error"); return; }
     if (!ticker || !year) return;
     setResultLoading(true);
     setResult(null);
+    setResultError("");
     try {
       const body = {
         ticker, year: parseInt(year), quarter, form, analysis_type: analysisType, language: lang,
         ...(analysisType === "multi_company" && compareTicker ? { compare_ticker: compareTicker } : {}),
-        // An annual comparison is annual on both sides, whatever quarter
-        // selector was left at; the server applies the same rule.
-        ...(compareYear ? {
-          compare_year: parseInt(compareYear),
-          compare_quarter: analysisType === "annual_compare" ? 0 : compareQuarter,
-        } : {}),
       };
       const res = await apiFetch("/api/catalog/analyze", { method: "POST", body: JSON.stringify(body) });
       const { data } = await readApiResponse(res);
       if (!res.ok || !data) throw new Error(apiErrorMessage(res, data, lang));
       setResult(data);
     } catch (err) {
-      addToast(err instanceof TypeError ? unavailableMessage(0, lang) : err.message, "error");
+      setResultError(err instanceof TypeError ? unavailableMessage(0, lang) : err.message);
     }
     finally { setResultLoading(false); }
   };
 
+  // Peers belong to one issuer and period: a list read for another is not used.
+  const peerKey = analysisType === "multi_company" && ticker && year ? `${ticker}:${form}:${year}:${quarter || 0}:${lang}` : "";
+  const peers = peerKey && peerLoad?.key === peerKey ? peerLoad.list : null;
   useEffect(() => {
-    if (analysisType !== "multi_company" || !ticker || !year) { setPeers(null); return undefined; }
+    if (!peerKey) return undefined;
     let cancelled = false;
-    setPeers(null);
     const params = new URLSearchParams({ year: String(parseInt(year)), quarter: String(quarter || 0), form, language: lang });
     apiFetch(`/api/catalog/peers/${encodeURIComponent(ticker)}?${params}`)
       .then(async (res) => {
         const { data } = await readApiResponse(res);
-        if (!cancelled) setPeers(res.ok && data?.peers ? data.peers : []);
+        if (!cancelled) setPeerLoad({ key: peerKey, list: res.ok && data?.peers ? data.peers : [] });
       })
-      .catch(() => { if (!cancelled) setPeers([]); });
+      .catch(() => { if (!cancelled) setPeerLoad({ key: peerKey, list: [] }); });
     return () => { cancelled = true; };
-  }, [analysisType, ticker, year, quarter, form, lang, apiFetch]);
-  useEffect(() => {
-    if (compareTicker && Array.isArray(peers) && !peers.some((p) => p.ticker === compareTicker)) setCompareTicker("");
-  }, [peers, compareTicker]);
+  }, [peerKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSelectReport = (report) => {
     setForm(report.form);
     setYear(String(report.year));
     setQuarter(Number(report.quarter || 0));
     setResult(null);
-    // The report table now follows the analysis controls. After choosing a row near the
-    // bottom of the page, return the reader to the controls that changed above it.
+    setResultError("");
+    // The analysis appears under the reports list; bring the reader to it.
     window.requestAnimationFrame(() => {
       window.requestAnimationFrame(() => {
-        document.getElementById("catalog-selected-report")?.scrollIntoView({
+        document.getElementById("catalog-analysis")?.scrollIntoView({
           behavior: "smooth",
           block: "start",
         });
@@ -737,16 +697,6 @@ function CatalogScreen({ language, token, addToast, initialStatus, user, theme, 
   const reportPageCount = Math.max(1, Math.ceil(visibleReportRows.length / reportsPerPage));
   const safeReportPage = Math.min(reportPage, reportPageCount - 1);
   const pagedReportRows = visibleReportRows.slice(safeReportPage * reportsPerPage, (safeReportPage + 1) * reportsPerPage);
-  const avail = index?.availability || {};
-  const formAvail = avail[form] || { annual: [], quarter: [] };
-  const availYears = [...new Set([...(formAvail.annual || []), ...(formAvail.quarter || [])].map((r) => r.year))].filter(Boolean).sort((a, b) => b - a);
-  const availQuarters = year ? (formAvail.quarter || []).filter((r) => r.year === parseInt(year)).map((r) => r.quarter).sort() : [];
-  const isAnnualAvail = year ? (formAvail.annual || []).some((r) => r.year === parseInt(year)) : false;
-  const isCurrentAvail = year ? (quarter === 0 ? isAnnualAvail : (formAvail.quarter || []).some((r) => r.year === parseInt(year) && r.quarter === quarter)) : false;
-  const currentReport = year ? (quarter === 0
-    ? (formAvail.annual || []).find((r) => r.year === parseInt(year))
-    : (formAvail.quarter || []).find((r) => r.year === parseInt(year) && r.quarter === quarter)
-  ) : null;
 
   useEffect(() => {
     if (!index) return;
@@ -773,14 +723,19 @@ function CatalogScreen({ language, token, addToast, initialStatus, user, theme, 
   }, [index, reportFilter, yearFilter, form, year, quarter]);
   useEffect(() => { setReportPage(0); }, [index, reportFilter, yearFilter]);
 
-  const needsComparePeriod = ["quarter_compare", "annual_compare"].includes(analysisType);
-  const needsCompareTicker = analysisType === "multi_company";
   useEffect(() => {
     if (!autoRun || !ticker || !year) return;
+    if (analysisType === "multi_company") {
+      // The comparison waits for the list of peers, then takes the first.
+      if (peers === null) return;
+      setAutoRun(false);
+      if (peers.length) handleRunAnalysis({ compareTicker: peers[0].ticker });
+      else setResultError(clg(lang, "noPeers"));
+      return;
+    }
     setAutoRun(false);
-    // A comparison still needs its second report or company: the controls wait for it.
-    if (!needsComparePeriod && !needsCompareTicker) handleRunAnalysis();
-  }, [autoRun, ticker, form, year, quarter, analysisType]); // eslint-disable-line react-hooks/exhaustive-deps
+    handleRunAnalysis();
+  }, [autoRun, ticker, form, year, quarter, analysisType, peers]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const catalogSectors = React.useMemo(() => orderSectors(new Set(catalogComps.map((c) => c.sector || "other")))
     .sort((a, b) => sectorLabel(lang, a).localeCompare(sectorLabel(lang, b), lang)), [catalogComps, lang]);
@@ -800,17 +755,50 @@ function CatalogScreen({ language, token, addToast, initialStatus, user, theme, 
     // series (ACMT2B4) has to reach the company it belongs to.
     const matchesSearch = matchesSecurity(q, c.tickers?.length ? c.tickers : [c.ticker], [normalizeSearch(c.company_name)]);
     return matchesSearch && matchesSector && matchesReport && (!valuationUrl || undervaluedTickers.has(c.ticker));
-  }).sort((a, b) => (b.total_count || 0) - (a.total_count || 0)
-    || String(a.company_name || a.ticker).localeCompare(String(b.company_name || b.ticker), lang)), [catalogComps, sectorFilter, reportFilter, q, lang, valuationUrl, undervaluedTickers]);
+  // Issuers with НСБУ statements first, then by name (the prototype's list).
+  }).sort((a, b) => Number((b.nsbu_count || 0) > 0) - Number((a.nsbu_count || 0) > 0)
+    || sortName(a).localeCompare(sortName(b), lang)), [catalogComps, sectorFilter, reportFilter, q, lang, valuationUrl, undervaluedTickers]);
+  const sectorCounts = React.useMemo(() => catalogComps.reduce((counts, c) => {
+    const sector = c.sector || "other";
+    counts[sector] = (counts[sector] || 0) + 1;
+    return counts;
+  }, {}), [catalogComps]);
   const issuerCount = valuationPending ? "—" : filteredComps.length;
   const goToIssuer = terminal.go;
-  const selectIssuer = React.useCallback(ticker => {
-    goToIssuer({ticker});
-    if (compactCatalog) {
-      setIssuersOpen(false);
-      issuerToggle.current?.focus();
-    }
-  }, [goToIssuer, compactCatalog]);
+  const selectIssuer = React.useCallback(ticker => goToIssuer({ticker}), [goToIssuer]);
+
+  // The ⋯ menu closes on a choice, a click outside it and Esc (which then
+  // does not also take the terminal back a screen).
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const onPointer = event => { if (!menuRoot.current?.contains(event.target)) setMenuOpen(false); };
+    const onKey = event => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      setMenuOpen(false);
+      menuRoot.current?.querySelector(".cs-more-btn")?.focus();
+    };
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey, true);
+    };
+  }, [menuOpen]);
+  const runFromMenu = code => { setMenuOpen(false); terminal.run(code); };
+  const toolLink = (code, label = functionLabel(code, lang)) => {
+    const active = code === "CAT" ? false : terminal.market === code;
+    return <a key={code} href={screenUrl({ticker, func:terminal.func, form:terminal.form, scope:terminal.scope, market:code === "CAT" ? null : code}, window.location.href)}
+      className={active ? "on" : undefined} aria-current={active ? "page" : undefined}
+      data-track-control="catalog_function" data-track-value={code}
+      onClick={event => {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        terminal.run(code);
+      }}>{label}</a>;
+  };
+  const isAdmin = Boolean(user?.is_admin);
 
   const selectedCompany = catalogComps.find((c) => c.ticker === ticker);
   const latestReport = allReportRows[0] || null;
@@ -878,207 +866,139 @@ function CatalogScreen({ language, token, addToast, initialStatus, user, theme, 
     );
   };
 
-  // The selected report and its analysis, under the reports list of either page.
-  const cfAnalysis = <>
-              {terminal.func === "CF" && year && isCurrentAvail && currentReport && (
-                <section className="catalog-selected-report" id="catalog-selected-report">
-                  <div className="catalog-selected-summary">
-                    <div>
-                      <span>{catalogTerminalText(lang, "selected")}</span>
-                      <strong>{formsObj[form]} · {year}{quarter > 0 ? ` Q${quarter}` : ` · ${periodsObj.annual}`}</strong>
-                      <small>{formatCatalogDate(currentReport.published_at, lang)} · openinfo.uz</small>
-                    </div>
-                    <div className="catalog-selected-files">
-                      {currentReport.excel_url && <a className="ghost-btn" href={safeHref(currentReport.excel_url)} target="_blank" rel="noreferrer">{clg(lang, "excelReport")}</a>}
-                      {currentReport.pdf_url && !currentReport.pdf_url.includes("/reports/to_pdf") && <a className="ghost-btn" href={safeHref(currentReport.pdf_url)} target="_blank" rel="noreferrer">{clg(lang, "pdfReport")}</a>}
-                    </div>
-                  </div>
+  // The analysis the issuer page's «Разобрать отчёт» started, under the reports
+  // list: its progress, its error or its result. The page itself picks the
+  // report and the kind of analysis.
+  const cfAnalysis = terminal.func === "CF" && (resultLoading || resultError || result) ? (
+    <section className="catalog-analysis" id="catalog-analysis" aria-live="polite">
+      {resultLoading && <p className="catalog-analysis-status muted" role="status">{clg(lang, "analysisLoading")}</p>}
+      {!resultLoading && resultError && <p className="catalog-analysis-error" role="alert">{resultError}</p>}
+      {!resultLoading && result && (
+        <article className="panel catalog-result-panel" id="catalog-print-target">
+          <div className="panel-head">
+            <div>
+              <div className="panel-label">{analysisTypesObj[result.analysis_type] || result.analysis_type}</div>
+              <h3>{result.company_name || ticker} · {result.year}{result.quarter > 0 ? ` Q${result.quarter}` : ""}</h3>
+              {result.sector && <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>{result.sector}</div>}
+            </div>
+            <button className="ghost-btn catalog-export-btn no-print" type="button" onClick={() => window.print()}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="15" height="15"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+              {clg(lang, "exportPdf")}
+            </button>
+          </div>
+          {Array.isArray(result.notes) && result.notes.length > 0 && (
+            <ul className="catalog-result-notes muted">
+              {result.notes.map((note) => <li key={note}>{note}</li>)}
+            </ul>
+          )}
+          {renderResult()}
+        </article>
+      )}
+    </section>
+  ) : null;
 
-                  <div className="catalog-analysis-heading">{catalogTerminalText(lang, "analyze")}</div>
-                <div className="catalog-analysis-controls">
-                  <label className="catalog-field">
-                    <span>{clg(lang, "analysisLabel")}</span>
-                    <select value={analysisType} onChange={(e) => { setAnalysisType(e.target.value); setResult(null); }}>
-                      {Object.entries(analysisTypesObj).map(([k, v]) => (
-                        <option key={k} value={k}>{v}</option>
-                      ))}
-                    </select>
-                  </label>
-
-                  {needsCompareTicker && (
-                    <label className="catalog-field">
-                      <span>{clg(lang, "compareWith")}</span>
-                      <select value={compareTicker} onChange={(e) => setCompareTicker(e.target.value)} disabled={!peers?.length}>
-                        <option value="">{peers === null ? clg(lang, "loading") : peers.length ? "—" : clg(lang, "noPeers")}</option>
-                        {(peers || []).map((c) => (
-                          <option key={c.ticker} value={c.ticker}>{c.ticker} — {c.company_name}</option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-
-                  {needsComparePeriod && (
-                    <div className="catalog-compare-period">
-                      <span>{clg(lang, "comparePeriod")}</span>
-                      <div className="catalog-compare-period-row">
-                        <select value={compareYear} onChange={(e) => setCompareYear(e.target.value)}>
-                          <option value="">—</option>
-                          {availYears.map((y) => <option key={y} value={y}>{y}</option>)}
-                        </select>
-                        {form === "NSBU" && analysisType !== "annual_compare" && (
-                          <select value={compareQuarter} onChange={(e) => setCompareQuarter(parseInt(e.target.value))}>
-                            <option value={0}>{periodsObj.annual}</option>
-                            {[1, 2, 3].map((q) => <option key={q} value={q}>{periodsObj[`q${q}`]}</option>)}
-                          </select>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  <button className="primary-btn" type="button" onClick={handleRunAnalysis} disabled={resultLoading}>
-                    {resultLoading ? clg(lang, "analysisLoading") : clg(lang, "runAnalysis")}
-                  </button>
-                </div>
-                </section>
-              )}
-
-              {terminal.func === "CF" && result && (
-                <article className="panel catalog-result-panel" id="catalog-print-target">
-                  <div className="panel-head">
-                    <div>
-                      <div className="panel-label">{analysisTypesObj[result.analysis_type] || result.analysis_type}</div>
-                      <h3>{result.company_name || ticker} · {result.year}{result.quarter > 0 ? ` Q${result.quarter}` : ""}</h3>
-                      {result.sector && <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>{result.sector}</div>}
-                    </div>
-                    <button className="ghost-btn catalog-export-btn no-print" type="button" onClick={() => window.print()}>
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="15" height="15"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-                      {clg(lang, "exportPdf")}
-                    </button>
-                  </div>
-                  {Array.isArray(result.notes) && result.notes.length > 0 && (
-                    <ul className="catalog-result-notes muted">
-                      {result.notes.map((note) => <li key={note}>{note}</li>)}
-                    </ul>
-                  )}
-                  {renderResult()}
-                </article>
-              )}
-
-  </>;
-
+  const t = (key, ...args) => catalogTerminalText(lang, key, ...args);
+  const issuerTickers = c => (c.tickers?.length ? c.tickers : [c.ticker]);
   return (
-    <section className="catalog-layout catalog-terminal-ui" ref={exportRoot}>
-      <header className="catalog-terminal-head">
-        <div>
-          <div className="catalog-eyebrow">{catalogTerminalText(lang, "eyebrow")}</div>
-          <h1>{catalogTerminalText(lang, "heading")}</h1>
-          <p>
-            {status
-              ? `${catalogTerminalText(lang, "totals", status.companies_synced, status.total_reports)}${status.last_sync ? ` · ${clg(lang, "lastSync")}: ${formatMarketTimestamp(status.last_sync, lang)}` : ""}`
-              : clg(lang, "loading")}
-          </p>
+    <section className="catalog-layout catalog-terminal-ui catalog-shell" ref={exportRoot}>
+      <div className="cs-head">
+        <div className="cs-title">
+          <h1>{t("heading")}</h1>
+          <p>{status ? t("totals", status.companies_synced, status.total_reports, syncStamp(status.last_sync, lang)) : clg(lang, "loading")}</p>
         </div>
-      </header>
-
-      <CommandBar terminal={terminal} companies={catalogComps} lang={lang} text={search} onTextChange={setSearch}
-        screenLabel={ticker ? `${ticker} · ${terminal.form === "MSFO" ? "МСФО" : "НСБУ"} · ${terminal.func}` : ""} />
+        <CommandBar className="cs-search" terminal={terminal} companies={catalogComps} lang={lang} text={search} onTextChange={setSearch} />
+        <nav className="cs-tools" aria-label={t("tools")}>
+          {terminal.market && toolLink("CAT")}
+          {["EQS", "MON", "PNL"].map(code => toolLink(code))}
+          <span className="cs-more" ref={menuRoot}>
+            <button type="button" className="cs-more-btn" aria-label={t("more")} aria-haspopup="menu" aria-expanded={menuOpen}
+              onClick={() => setMenuOpen(open => !open)}>⋯</button>
+            {menuOpen && (
+              <div className="cs-menu" role="menu" aria-label={t("more")}>
+                {/* The tool links fold away on narrow screens; the menu keeps them. */}
+                {terminal.market && <button type="button" role="menuitem" className="cs-menu-narrow" onClick={() => runFromMenu("CAT")}>{functionLabel("CAT", lang)}</button>}
+                {["EQS", "MON", "PNL"].map(code => <button key={code} type="button" role="menuitem" className="cs-menu-narrow" onClick={() => runFromMenu(code)}>{functionLabel(code, lang)}</button>)}
+                <hr className="cs-menu-narrow" />
+                <button type="button" role="menuitem" data-track-control="catalog_function" data-track-value="LAST" onClick={() => runFromMenu("LAST")}>{functionLabel("LAST", lang)}</button>
+                <button type="button" role="menuitem" data-track-control="catalog_function" data-track-value="HELP" onClick={() => runFromMenu("HELP")}>{t("helpMenu")}</button>
+                {isAdmin && <>
+                  <hr />
+                  <button type="button" role="menuitem" className="catalog-sync-all" disabled={syncing}
+                    onClick={() => { setMenuOpen(false); handleSync(); }}>{syncing ? clg(lang, "syncing") : clg(lang, "syncAll")}</button>
+                  <button type="button" role="menuitem" data-track-control="catalog_function" data-track-value="ADM" onClick={() => runFromMenu("ADM")}>{functionLabel("ADM", lang)}</button>
+                </>}
+              </div>
+            )}
+          </span>
+        </nav>
+      </div>
       {terminal.overlay === "HELP" && (
         <HelpPanel lang={lang} onClose={() => terminal.setOverlay(null)}
           onRun={(code) => { terminal.setOverlay(null); terminal.run(code); }} />
       )}
       {terminal.overlay === "LAST" && <LastPanel terminal={terminal} lang={lang} />}
-      <div className="terminal-market-row">
-      <nav className="terminal-market-nav" aria-label="Terminal">
-        {MARKET_FUNCTIONS.filter(f => f.code !== "ADM" || user?.is_admin).map(f => <button type="button" key={f.code} data-track-control="catalog_function" data-track-value={f.code} className={`ghost-btn ${terminal.market === f.code ? "active" : ""}`} onClick={() => terminal.run(f.code)}>{f.code} · {functionLabel(f.code,lang)}</button>)}
-      </nav>
-        {user?.is_admin && (
-          <button className="ghost-btn catalog-sync-all" type="button" onClick={() => handleSync()} disabled={syncing}>
-            {syncing ? clg(lang, "syncing") : clg(lang, "syncAll")}
-          </button>
-        )}
-      </div>
       {["EQS", "MON"].includes(terminal.market) && <MarketScreen mode={terminal.market} terminal={terminal} lang={lang} user={user} apiFetch={apiFetch} />}
       {terminal.market === "PNL" && <PanelWorkspace companies={catalogComps} terminal={{...terminal,ticker}} lang={lang} user={user} apiFetch={apiFetch} />}
-      {terminal.market === "ADM" && (user?.is_admin
+      {terminal.market === "ADM" && (isAdmin
         ? <TerminalAdmin language={lang} apiFetch={apiFetch} />
         : <section className="panel"><h2>{lang === "ru" ? "Только для администраторов" : lang === "uz" ? "Faqat administratorlar uchun" : "Administrators only"}</h2></section>)}
       {!terminal.market && <>
 
-      <div className="catalog-body">
-        <aside className="catalog-sidebar">
-          <button className="catalog-issuer-toggle" type="button" ref={issuerToggle}
-            aria-expanded={!compactCatalog || issuersOpen} aria-controls={issuerPanelId}
-            onClick={() => setIssuersOpen(open => !open)}>
-            <span>{catalogTerminalText(lang, "issuers")}: {issuerCount}</span>
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
-          </button>
-          <div id={issuerPanelId} hidden={compactCatalog && !issuersOpen}>
-      <div className="catalog-toolbar" aria-label={catalogTerminalText(lang, "heading")}>
-        <CatalogFilterSelect
-          value={sectorFilter}
-          onChange={setSectorFilter}
-          label={catalogTerminalText(lang, "allSectors")}
-          options={[
-            { value: "all", label: catalogTerminalText(lang, "allSectors") },
-            ...catalogSectors.map((sector) => ({ value: sector, label: sectorLabel(lang, sector) })),
-          ]}
-        />
-        <CatalogFilterSelect
-          value={reportFilter}
-          onChange={setReportFilter}
-          label={catalogTerminalText(lang, "allForms")}
-          options={[
-            { value: "all", label: catalogTerminalText(lang, "allForms") },
-            ...Object.entries(formsObj).map(([key, optionLabel]) => ({ value: key, label: optionLabel })),
-          ]}
-        />
-        <CatalogFilterSelect
-          className="catalog-filter-control-year"
-          value={yearFilter}
-          onChange={setYearFilter}
-          label={catalogTerminalText(lang, "allYears")}
-          options={[
-            { value: "all", label: catalogTerminalText(lang, "allYears") },
-            ...reportYears.map((reportYear) => ({ value: reportYear, label: reportYear })),
-          ]}
-        />
-        <span className="catalog-toolbar-count">{catalogTerminalText(lang, "results")}: {issuerCount}</span>
-        {user?.is_admin && (
-          <div className="catalog-valuation-filter">
-            <label className="catalog-valuation-toggle">
+      <div className="cs-layout">
+        <aside className="cs-side" aria-label={t("issuers")}>
+          <select className="cs-sec" aria-label={t("sector")} value={sectorFilter} onChange={e => setSectorFilter(e.target.value)}>
+            <option value="all">{t("allSectors")} · {catalogComps.length}</option>
+            {catalogSectors.map(sector => <option key={sector} value={sector}>{sectorLabel(lang, sector)} · {sectorCounts[sector] || 0}</option>)}
+          </select>
+          <details className="cs-fmore">
+            <summary>{t("moreFilters")}</summary>
+            <div>
+              <select aria-label={t("reportType")} value={reportFilter} onChange={e => setReportFilter(e.target.value)}>
+                <option value="all">{t("allReports")}</option>
+                {Object.entries(formsObj).map(([key, label]) => <option key={key} value={key}>{key === "Audition" ? t("auditShort") : label}</option>)}
+              </select>
+              <select aria-label={t("year")} value={yearFilter} onChange={e => setYearFilter(e.target.value)}>
+                <option value="all">{t("allYears")}</option>
+                {reportYears.map(reportYear => <option key={reportYear} value={reportYear}>{reportYear}</option>)}
+              </select>
+            </div>
+          </details>
+          {/* Prices against the admin valuation models: admins only until the models are reviewed. */}
+          {isAdmin && <>
+            <label className="cs-tgl">
               <input type="checkbox" checked={undervaluedOnly} onChange={e => setUndervaluedOnly(e.target.checked)} />
-              {words(lang, "Недооценённый", "Past baholangan", "Undervalued")}
+              <i aria-hidden="true" />{t("undervaluedOnly")}
             </label>
-            {undervaluedOnly && <small>{words(lang, "Цена к оценке < 100% по последнему годовому отчёту", "Oxirgi yillik hisobot bo‘yicha narx / baho < 100%", "Price / valuation < 100% using the latest annual filing")}</small>}
-          </div>
-        )}
-      </div>
-
-          <div className="catalog-sidebar-head">
-            <span>{catalogTerminalText(lang, "issuers")}</span>
-            <span>{issuerCount}</span>
-          </div>
+            {undervaluedOnly && <small className="cs-tgl-note">{words(lang, "Цена к оценке < 100% по последнему годовому отчёту", "Oxirgi yillik hisobot bo‘yicha narx / baho < 100%", "Price / valuation < 100% using the latest annual filing")}</small>}
+          </>}
+          {filteredComps.length > 0 && !valuationPending && (
+            <select className="cs-mobsel" aria-label={t("issuer")} value={filteredComps.some(c => c.ticker === ticker) ? ticker : ""}
+              onChange={e => e.target.value && selectIssuer(e.target.value)}>
+              {!filteredComps.some(c => c.ticker === ticker) && <option value="">—</option>}
+              {filteredComps.map(c => <option key={c.ticker} value={c.ticker}>{c.company_name || c.ticker} · {issuerTickers(c)[0]}</option>)}
+            </select>
+          )}
+          <div className="cs-lhead"><span>{t("issuers")}</span><span>{issuerCount}</span></div>
           {valuationPending ? (
             valuation?.error ? (
-              <div className="catalog-list-empty" role="alert">
+              <div className="cs-empty" role="alert">
                 <div>{words(lang, "Не удалось загрузить оценки", "Baholar yuklanmadi", "Could not load valuations")}</div>
                 <button className="ghost-btn" type="button" onClick={() => setValuationAttempt(n => n + 1)}>{words(lang, "Повторить", "Qayta urinish", "Retry")}</button>
               </div>
-            ) : <div className="catalog-list-loading" role="status">{words(lang, "Загрузка оценок…", "Baholar yuklanmoqda…", "Loading valuations…")}</div>
+            ) : <div className="cs-empty" role="status">{words(lang, "Загрузка оценок…", "Baholar yuklanmoqda…", "Loading valuations…")}</div>
           ) : compsLoading ? (
-            <div className="catalog-list-loading" role="status">{clg(lang, "loading")}<RowSkeleton rows={7} compact /></div>
+            <div className="cs-empty" role="status">{clg(lang, "loading")}<RowSkeleton rows={7} compact /></div>
           ) : filteredComps.length === 0 ? (
-            <div className="catalog-list-empty">
-              {valuationUrl ? words(lang, "Нет подходящих эмитентов", "Mos emitentlar yo‘q", "No matching issuers") : catalogComps.length === 0 ? clg(lang, "empty") : clg(lang, "noReports")}
-            </div>
+            <p className="cs-empty">
+              {valuationUrl ? words(lang, "Нет подходящих эмитентов", "Mos emitentlar yo‘q", "No matching issuers") : catalogComps.length === 0 ? clg(lang, "empty") : t("nobody")}
+            </p>
           ) : (
             <CatalogIssuerList key={`${q}:${sectorFilter}:${reportFilter}:${undervaluedOnly}:${undervaluedOnly ? yearFilter : ''}`} companies={filteredComps}
               ticker={ticker} lang={lang} onSelect={selectIssuer}/>
           )}
-          </div>
         </aside>
 
-        <main className="catalog-main">
+        <main className="cs-main">
           {!ticker && compsLoading ? <RowSkeleton rows={9} /> : !ticker ? (
             <div className="empty-state"><p className="empty-copy">{clg(lang, "selectCompany")}</p></div>
           ) : (

@@ -80,12 +80,23 @@ test('every PNL panel set to PL shows the same dashboard, readable at panel widt
 for (const width of [1440, 390]) test(`the admin sync action leaves the title and search alone (${width}px)`, async ({page}, info) => {
   await page.setViewportSize({width, height: 900});
   await setup(page, '/catalog?t=QZSM&f=PL');
-  const sync = page.locator('.catalog-sync-all'), nav = page.locator('.terminal-market-nav');
-  await expect(sync).toBeVisible();
-  const [syncBox, navBox, head] = await Promise.all([sync, nav, page.locator('.catalog-terminal-head')].map(l => l.boundingBox()));
-  // A phone issuer page hides the catalogue title (ТЗ каталога, «Мобильная версия»).
-  if (head) expect(head.height).toBeLessThan(70);
-  expect(syncBox.x >= navBox.x + navBox.width || syncBox.y >= navBox.y + navBox.height).toBe(true);
+  // A phone issuer page hides the catalogue title, search and tools (ТЗ каталога, «Мобильная версия»).
+  const head = page.locator('.cs-head');
+  await expect(page.locator(':is(.cs-head, .uzc.is-phone):visible').first()).toBeVisible();
+  if (await head.isVisible()) {
+    // «Синхронизировать всё» lives in the ⋯ menu, over the page, not in the title row.
+    const before = await head.boundingBox();
+    expect(before.height).toBeLessThan(width > 1100 ? 70 : 130);
+    await head.getByRole('button', {name:'Ещё', exact:true}).click();
+    const sync = page.getByRole('menuitem', {name:'Синхронизировать всё', exact:true});
+    await expect(sync).toBeVisible();
+    await expect(sync).toHaveClass(/catalog-sync-all/);
+    // The open menu floats over the page: the title row keeps its height.
+    expect((await head.boundingBox()).height).toBeCloseTo(before.height, 0);
+    await expect(sync).toBeInViewport({ratio:1});
+  } else {
+    await expect(page.getByTestId('issuer-page')).toHaveClass(/is-phone/);
+  }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
   await page.screenshot({path: info.outputPath('admin-header.png')});
 });

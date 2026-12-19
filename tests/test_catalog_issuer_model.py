@@ -90,3 +90,13 @@ def test_a_missing_year_is_empty_never_zero_and_ttm_is_not_a_period():
     assert m.slot_key('ttm:2026-09-30') is None
     assert m.slot_key('2026-09-30') == 'asof:2026-09-30'
     assert m.build_grid(['2025', '2026', '2026-09-30'])['ytd'] == -1
+
+
+def test_a_bank_year_with_a_filed_but_unusable_pnl_stays_choosable():
+    """SQBN filed its 2024 P&L in single sums against trillions around it. The
+    year stays on the «Год» bar (its report exists), and each tab falls back
+    to the nearest usable year with the yellow line, as in the prototype."""
+    co = load('SQBN')
+    y2024 = co.grid['keys'].index('2024')
+    assert not m.bank_pl_ok(co, y2024)
+    assert y2024 in m.avail_years(co)

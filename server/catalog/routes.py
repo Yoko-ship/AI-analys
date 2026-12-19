@@ -903,4 +903,4 @@ async def api_catalog_issuer_dividends(ticker: str) -> dict[str, Any]:
         stored = await asyncio.to_thread(dividends_store.dividends_for, ticker.upper())
         screener, market, _ = await _issuer_market()
         return http._json_safe(issuer_service.dividends(ticker.upper(), stored.get("items") or [],
-                                                        market.get(ticker.upper()), screener.get("deposit_rate")))
+                                                        market.get(ticker.upper()), screener.get("deposit") or screener.get("deposit_rate")))

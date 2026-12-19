@@ -1,38 +1,40 @@
 import React from 'react';
-import {CompanyLogo} from '../../shared/CompanyLogo.jsx';
 import {sectorLabel} from '../../shared/marketCopy.jsx';
 
-const PAGE_SIZE = 50;
-const labels = {
-  ru:['Предыдущие эмитенты', 'Следующие эмитенты'],
-  uz:['Oldingi emitentlar', 'Keyingi emitentlar'],
-  en:['Previous issuers', 'Next issuers'],
-};
+// Rows are mounted fifty at a time: the next fifty join when the end of the
+// list scrolls into view, so a long catalogue never mounts every issuer at
+// once, and the selected issuer is always among the mounted rows.
+export const ISSUER_STEP = 50;
+
+export function mountedIssuerCount(total, requested, selectedIndex) {
+  const withSelected = selectedIndex >= 0 ? Math.ceil((selectedIndex + 1) / ISSUER_STEP) * ISSUER_STEP : 0;
+  return Math.min(total, Math.max(requested, withSelected));
+}
 
 export const CatalogIssuerList = React.memo(function CatalogIssuerList({companies, ticker, lang, onSelect}) {
-  const [page, setPage] = React.useState(0);
-  const list = React.useRef(null);
-  const current = Math.min(page, Math.max(0, Math.ceil(companies.length / PAGE_SIZE) - 1));
-  const start = current * PAGE_SIZE, end = Math.min(start + PAGE_SIZE, companies.length);
-  React.useEffect(() => {if (list.current) list.current.scrollTop = 0;}, [current]);
-  const copy = labels[lang] || labels.ru;
-  return <>
-    <div className="catalog-company-list" ref={list}>
-      {companies.slice(start, end).map(c => <button key={c.ticker} type="button"
-        className={`catalog-company-item ${ticker === c.ticker ? 'active' : ''}`}
-        onClick={() => onSelect(c.ticker)} aria-pressed={ticker === c.ticker}>
-        <CompanyLogo logo={c.logo} name={c.company_name} ticker={c.ticker}/>
-        <div className="catalog-company-item-body">
-          <strong className="catalog-company-title">{c.company_name || c.ticker}</strong>
-          <span className="catalog-company-ticker">{(c.tickers?.length ? c.tickers : [c.ticker]).join(' · ')} · {sectorLabel(lang, c.sector || 'other')}</span>
-        </div>
-        <span className="catalog-company-count">{c.total_count || 0}</span>
-      </button>)}
-    </div>
-    {companies.length > PAGE_SIZE && <div className="catalog-issuer-pages">
-      <button type="button" className="ghost-btn" aria-label={copy[0]} disabled={!current} onClick={() => setPage(current - 1)}>←</button>
-      <span aria-live="polite">{start + 1}–{end} / {companies.length}</span>
-      <button type="button" className="ghost-btn" aria-label={copy[1]} disabled={end >= companies.length} onClick={() => setPage(current + 1)}>→</button>
-    </div>}
-  </>;
+  const [requested, setRequested] = React.useState(ISSUER_STEP);
+  const sentinel = React.useRef(null);
+  const shown = mountedIssuerCount(companies.length, requested, companies.findIndex(c => c.ticker === ticker));
+  const more = shown < companies.length;
+  React.useEffect(() => {
+    const node = sentinel.current;
+    if (!more || !node || typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) setRequested(count => Math.max(count, shown) + ISSUER_STEP);
+    }, {root:node.parentElement, rootMargin:'0px 0px 240px 0px'});
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [more, shown]);
+  return <div className="cs-list">
+    {companies.slice(0, shown).map(c => {
+      const on = ticker === c.ticker;
+      const tickers = c.tickers?.length ? c.tickers : [c.ticker];
+      return <button key={c.ticker} type="button" className={`it catalog-company-item${on ? ' on' : ''}`}
+        onClick={() => onSelect(c.ticker)} aria-pressed={on}>
+        <b>{c.company_name || c.ticker}</b>
+        <small><span className="mono">{tickers.slice(0, 2).join(' · ')}</span> · {sectorLabel(lang, c.sector || 'other')}</small>
+      </button>;
+    })}
+    {more && <div className="cs-list-more" ref={sentinel} aria-hidden="true" />}
+  </div>;
 });

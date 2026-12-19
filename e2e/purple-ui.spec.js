@@ -43,22 +43,28 @@ for (const theme of ['light', 'dark']) {
         panel: s.getPropertyValue('--panel').trim(), pagePanel: root.getPropertyValue('--panel').trim(),
         font: s.fontFamily, chart: s.getPropertyValue('--terminal-chart').trim(), positive: s.getPropertyValue('--positive').trim(), success: root.getPropertyValue('--success').trim()};
     });
-    expect(tokens.accent).toBe(tokens.pageAccent);
-    expect(tokens.panel).toBe(tokens.pagePanel);
-    expect(tokens.chart).toBe(tokens.pageAccent);
+    // The catalogue keeps the prototype's calmer palette inside its own section;
+    // the header and the rest of the site keep theirs.
+    expect(tokens.accent).toBe(theme === 'light' ? '#5d55c9' : '#9189e3');
+    expect(tokens.panel).toBe(theme === 'light' ? '#ffffff' : '#171a20');
+    expect(tokens.pageAccent).toBe(theme === 'light' ? '#5145b7' : '#b6aaff');
+    expect(tokens.chart).toBe(tokens.accent);
     expect(tokens.positive).toBe(tokens.success);
     expect(tokens.font).toContain('Inter');
-    await expect(catalog.locator('.catalog-company-item.active')).toHaveCSS('background-color',
-      theme === 'light' ? 'rgba(81, 69, 183, 0.08)' : 'rgba(182, 170, 255, 0.1)');
+    // The selected issuer: a 14% accent tint, no border or bar.
+    const active = catalog.locator('.catalog-company-item[aria-pressed="true"]');
+    await expect(active).toHaveCSS('background-color', /\/ 0\.14\)$/);
+    await expect(active).toHaveCSS('box-shadow', 'none');
+    await expect(active).toHaveCSS('border-top-width', '0px');
     const control = catalog.locator('.terminal-tab').first();
     await expect(control).toBeVisible();
     // Root zoom can leave a fractional pixel below the 40px minimum.
     expect((await control.boundingBox()).height).toBeGreaterThanOrEqual(39.99);
-    expect(await catalog.locator('.catalog-sidebar').evaluate(el => getComputedStyle(el).borderRadius)).toBe('12px');
+    expect(await catalog.locator('.cs-side').evaluate(el => getComputedStyle(el).borderRadius)).toBe('14px');
     await page.screenshot({path: testInfo.outputPath(`catalog-${theme}.png`)});
     await page.setViewportSize({width:390, height:1000});
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await expect(catalog.locator('.catalog-company-item.active')).toContainText('UZMK');
+    await expect(catalog.locator('.cs-mobsel')).toHaveValue('UZMK');
     await page.screenshot({path: testInfo.outputPath(`catalog-${theme}-mobile.png`)});
   });
 }
@@ -83,11 +89,10 @@ for (const theme of ['light','dark']) {
   test(`embedded financial screens and primary actions follow Purple in ${theme}`, async ({page}) => {
     await setup(page, theme);
     await page.goto('/catalog?t=UZMK&f=SUM&std=NSBU');
-    const run = page.locator('.terminal-run');
-    await expect(run).toBeVisible();
-    await expect(run).toHaveCSS('background-color', theme === 'light' ? 'rgb(81, 69, 183)' : 'rgb(182, 170, 255)');
-    await run.hover();
-    await expect(run).toHaveCSS('background-color', theme === 'light' ? 'rgb(69, 57, 159)' : 'rgb(199, 190, 255)');
+    // The search has no button (Enter submits); its focus ring is the catalogue accent.
+    await expect(page.locator('.terminal-run')).toHaveCount(0);
+    await page.getByRole('combobox', {name:'Company search', exact:true}).focus();
+    await expect(page.locator('.cs-search .terminal-command-field')).toHaveCSS('border-top-color', theme === 'light' ? 'rgb(93, 85, 201)' : 'rgb(145, 137, 227)');
     const period = page.locator('.fc-segment button').first();
     await expect(period).toBeVisible();
     expect((await period.boundingBox()).height).toBeGreaterThanOrEqual(40);

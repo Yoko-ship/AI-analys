@@ -194,6 +194,16 @@ def test_dividend_yield_only_for_a_payment_within_a_year():
     assert late['yield'] is None and late['yieldNote'] == 'no_recent'
 
 
+def test_the_deposit_rate_names_the_month_it_is_for():
+    """The footnote says which CBU month the deposit rate is (prototype: «за октябрь 2026»)."""
+    out = svc.dividends('X', [], {'price': 2400}, {'value': 17.13, 'period': '2026-10'}, today=date(2026, 12, 19))
+    assert out['deposit'] == pytest.approx(17.13) and out['depositPeriod'] == '2026-10'
+    assert svc.dividends('X', [], {'price': 2400}, None)['depositPeriod'] is None
+    # SDMX monthly periods also come as «2026-M10»; anything else names no month.
+    assert svc.dividends('X', [], {}, {'value': 17.1, 'period': '2026-M10'})['depositPeriod'] == '2026-10'
+    assert svc.dividends('X', [], {}, {'value': 17.1, 'period': '2026-Q3'})['depositPeriod'] is None
+
+
 # ------------------------------------------------------------- routes
 def _client(monkeypatch, columns):
     from server.catalog import peer_pack

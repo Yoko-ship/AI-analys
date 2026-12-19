@@ -31,8 +31,11 @@ test("catalog refresh updates reports and the obsolete analysis shortcut is abse
   await expect(page.getByRole("button", { name: "Открыть в Анализе" })).toHaveCount(0);
   await page.getByRole("button", { name: "Обновить", exact: true }).click();
   try {
-    await expect(page.getByRole("button", { name: "Синхронизация...", exact: true })).toHaveCount(2);
-    for (const button of await page.getByRole("button", { name: "Синхронизация...", exact: true }).all()) await expect(button).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Синхронизация...", exact: true })).toBeDisabled();
+    // «Синхронизировать всё» in the ⋯ menu waits for the running sync too.
+    await page.locator(".cs-head").getByRole("button", { name: "Ещё", exact: true }).click();
+    await expect(page.getByRole("menuitem", { name: "Синхронизация...", exact: true })).toBeDisabled();
+    await page.keyboard.press("Escape");
     expect(requests).toEqual([{ force: true, ticker: "BIOK" }]);
   } finally { finish(); }
   await expect(page.locator(".catalog-report-table tbody tr")).toHaveCount(2);

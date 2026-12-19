@@ -82,13 +82,18 @@ test('a slow filing index does not block the statements', async ({page}) => {
 test('issuer browsing bounds mounted rows while keeping every company searchable and reachable', async ({page}) => {
   const companies = Array.from({length:125}, (_, i) => ({ticker:i ? `ISS${String(i).padStart(3,'0')}` : 'HMKB', company_name:i ? `Issuer ${i}` : 'Hamkorbank', sector:'finance', total_count:125-i}));
   await setupCatalogPages(page, {beforeNavigate:() => page.route('**/api/catalog/companies', route => route.fulfill({json:{ok:true, companies}}))});
-  await expect(page.locator('.catalog-toolbar-count')).toHaveText('Результаты: 125');
-  expect(await page.locator('.catalog-company-item').count()).toBeLessThanOrEqual(50);
-  await page.getByRole('button', {name:'Следующие эмитенты'}).click();
-  await expect(page.locator('.catalog-company-item').first()).toContainText('ISS050');
-  await page.getByRole('button', {name:'Следующие эмитенты'}).click();
-  await expect(page.locator('.catalog-company-item').last()).toContainText('ISS124');
-  await expect(page.getByRole('button', {name:'Следующие эмитенты'})).toBeDisabled();
+  // Fifty rows are mounted; the next fifty join as the end of the list scrolls into view.
+  await expect(page.locator('.cs-lhead')).toHaveText(/Эмитенты\s*125/);
+  const items = page.locator('.catalog-company-item');
+  await expect(items).toHaveCount(50);
+  await expect(items.first()).toContainText('HMKB');
+  await items.last().scrollIntoViewIfNeeded();
+  await expect(items).toHaveCount(100);
+  await items.last().scrollIntoViewIfNeeded();
+  await expect(items).toHaveCount(125);
+  await expect(page.locator('.cs-list-more')).toHaveCount(0);
+  // By name: «Issuer 99» is last; every issuer is reachable by scrolling.
+  await expect(items.last()).toContainText('ISS099');
   const search = page.getByRole('combobox', {name:'Поиск компании', exact:true});
   await search.fill('HMKB');
   await expect(page.locator('.catalog-company-item')).toHaveCount(1);
@@ -98,4 +103,11 @@ test('issuer browsing bounds mounted rows while keeping every company searchable
   await expect(page).toHaveURL(/t=ISS124/);
   await search.fill('');
   await expect(page.locator('.catalog-company-item').first()).toContainText('HMKB');
+  await expect(items).toHaveCount(50);
+  // An issuer selected past the first fifty is mounted with the rows before it.
+  await search.fill('ISS099');
+  await page.locator('.catalog-company-item').click();
+  await search.fill('');
+  await expect(items).toHaveCount(125);
+  await expect(items.last()).toHaveAttribute('aria-pressed', 'true');
 });

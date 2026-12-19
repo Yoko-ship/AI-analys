@@ -48,9 +48,10 @@ export function PeersPending({ ctx }) {
 
 export function BankTable({ ctx, which }) {
   const { co, grid } = ctx, V = bankChecked(co), rows = BANK_ROWS[which];
-  const cols = grid.all.filter(i => rows.some(([k]) => bankValue(co, k, i) != null) && (which !== 'pl' || bankPlOk(co, i)));
-  const groups = [{ id: which, rows: rows.map(([k, l, tot]) => ({ code: k, label: t(l), total: !!tot, values: grid.all.map(i => which === 'pl' && !bankPlOk(co, i) ? null : bankValue(co, k, i)), dim: which === 'bs' ? i => !V[i].bal : undefined })) }];
-  return <StatementTable ctx={ctx} cols={cols} groups={groups} highlight={false} unitNote={t('НСБУ, банковская форма')} title={which === 'pl' ? t('Отчёт о прибылях и убытках') : t('Баланс')}
+  // As filed: a year with a report keeps its column (SQBN 2024 prints its zero P&L), a failing balance is dimmed.
+  const cols = grid.all.filter(i => rows.some(([k]) => bankValue(co, k, i) != null));
+  const groups = [{ id: which, rows: rows.map(([k, l, tot]) => ({ code: k, label: t(l), total: !!tot, values: grid.all.map(i => bankValue(co, k, i)), dim: which === 'bs' ? i => !V[i].bal : undefined })) }];
+  return <StatementTable ctx={ctx} cols={cols} groups={groups} highlight={false} search={false} freq={false} unitNote={t('НСБУ, банковская форма')} title={which === 'pl' ? t('Отчёт о прибылях и убытках') : t('Баланс')}
     exportPath={`/api/company/${encodeURIComponent(co.ticker)}/financials/columns.{ext}?form=NSBU&scope=separate&freq=annual&view=template&statement=${which === 'pl' ? 'income' : 'balance'}&layout=table&lang=${lang()}&tab=original&from_year=${grid.keys[0]}`} />;
 }
 
@@ -66,7 +67,7 @@ export function BankPL({ ctx }) {
         <Bridge ctx={ctx} bridge={pl.bridge} baseLabel={t('% п.д.')} /></div>}
     {ys.length > 0 && <ChartCard title={t('Сколько банк зарабатывает на деньгах')} sub={t('в процентах годовых') + (grid.ytd >= 0 ? ` · ${t('{p} пересчитаны на год', { p: grid.short[grid.ytd] })}` : '')} unit={ctx.unit} unitLabel={ctx.U}
       tips={ys.map(j => ({ l: grid.short[j], rows: L.map(([k, n]) => [t(n), H[j][k], 'pct']) }))}
-      draw={linesDrawing({ labels: labelsFor(grid, ys), cur: ys.indexOf(ctx.sel), coarse: 5, wideRight: 230, series: L.map(([k, n, c]) => [t(n), c, ys.map(j => H[j][k])]), describe: t('Доходность процентных активов, кредитов, стоимость фондирования и NIM по годам') })} />}
+      draw={linesDrawing({ labels: labelsFor(grid, ys), cur: ys.indexOf(ctx.sel), coarse: 5, wideRight: 230, height: 230, series: L.map(([k, n, c]) => [t(n), c, ys.map(j => H[j][k])]), describe: t('Доходность процентных активов, кредитов, стоимость фондирования и NIM по годам') })} />}
     <BankTable ctx={ctx} which="pl" />
   </div>;
 }
@@ -79,7 +80,7 @@ export function BankBS({ ctx }) {
     <div className="card box"><h3>{t('Из чего состоит баланс банка')}</h3><p className="sub">{grid.short[i]} · {ctx.UC} · {t('справа изменение доли с {y}', { y: grid.short[from] })}</p>
       <ShareBar ctx={ctx} title={t('Активы')} side={bs.assets} fromLabel={grid.short[from]} />
       {bs.iea != null && <p className="smallnote" style={{ marginTop: 8 }}>{t('Процентные активы (оценка, стр. 2+3+4а+5а+6+7+8а):')} <b style={{ color: 'var(--text)' }}>{ctx.f(bs.iea)} {ctx.U}</b> — {t('{p}% активов.', { p: nf(bs.iea_share, 1) })}</p>}
-      <ShareBar ctx={ctx} title={t('На чьи деньги')} side={bs.funding} fromLabel={grid.short[from]} />
+      <ShareBar ctx={ctx} title={t('На чьи деньги')} side={{ ...bs.funding, parts: bs.funding.parts.map(x => x.l === 'Другие банки' ? { ...x, c: '#df9a7e' } : x) }} fromLabel={grid.short[from]} />
     </div>
     <BankTable ctx={ctx} which="bs" />
   </div>;
@@ -96,7 +97,9 @@ export function BankPeers({ ctx }) {
   const f = (k, v) => v == null ? '—' : MONEY_KEYS.includes(k) || k === 'as' ? ctx.f(v) : (k === 'pe' || k === 'pb') && v >= 100 ? '>100' : nf(v, k === 'pb' || k === 'pe' ? 2 : 1);
   const P = [['roe', 'ROE', '%'], ['nim', 'NIM', '%'], ['cir', 'Расходы к доходам', '%'], ['cor', 'Стоимость риска', '%']];
   const card = ([k, l, u]) => { const c = stats.cards[k];
-    if (!c) return <div key={k} className="card na"><span>{t(l)}</span><b>—</b><p>{t('Нет данных')}</p></div>;
+    // The bank's own figure stands even when no other bank has it for the year.
+    if (!c) return me[k] != null ? <div key={k} className="card"><span>{t(l)}</span><b>{nf(me[k], 1)}{u}</b><p>{t('Не с кем сравнить')}</p></div>
+      : <div key={k} className="card na"><span>{t(l)}</span><b>—</b><p>{t('Нет данных')}</p></div>;
     return <div key={k} className="card"><span>{t(l)}</span><b>{nf(c.v, 1)}{u}<small>{t('медиана')} {nf(c.med, 1)}</small></b><div className="pbar"><u /><i style={{ left: `${Math.max(2, Math.min(98, c.gd))}%` }} /></div><p>{c.gd >= 50 ? t('лучше, чем у {n} банков', { n: share(c.gd) }) : t('хуже, чем у {n} банков', { n: share(100 - c.gd) })}</p></div>; };
   const sort = k => ctx.setUi({ brv: { ...ui, sort: k, dir: ui.sort === k ? -ui.dir : -1 } });
   const tr = (r, cls) => <tr key={r.t} className={cls || 'click'} onClick={cls ? undefined : () => ctx.openIssuer(r.t)}><td><b>{ctx.names[r.t] || r.t}</b><small>{r.t}</small></td>{cols.map(([k]) => <td key={k} className={r[k] == null ? 'na' : r[k] < 0 ? 'neg' : ''}>{f(k, r[k])}</td>)}</tr>;

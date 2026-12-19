@@ -14,6 +14,8 @@ import { lang, t } from './i18n.js';
 const NBSP = '\u00a0';
 const loc = () => localeOf(lang());
 const minus = s => s.replace(/^-/, '−').replace(/\s/g, NBSP);
+/** Up to `d` decimals, none forced: «19,91», «7,5», «12» (the prototype's peer tables). */
+export const nfMax = (v, d = 2) => minus(Number(v).toLocaleString(loc(), { maximumFractionDigits: d })).replace(/\s/g, NBSP);
 export const nf = (v, d = 1) => minus(Number(v).toLocaleString(loc(), { minimumFractionDigits: d, maximumFractionDigits: d }));
 export const pct = v => v == null || !Number.isFinite(v) ? '—' : nf(v, 2) + '%';
 export const whole = v => minus(roundedDisplayValue(v).toLocaleString(loc()));

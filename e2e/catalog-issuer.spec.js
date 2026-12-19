@@ -97,6 +97,40 @@ test('an issuer without a full year for the peer comparison says so instead of s
   await expect(issuer.locator('svg.chord')).toHaveCount(0);
 });
 
+test('statements, conclusion and dividends read as in the prototype',async({page})=>{
+  await setup(page,{func:'PL'});
+  const issuer=page.getByTestId('issuer-page');
+  const freq=issuer.getByRole('group',{name:'Периодичность'});
+  await expect(freq.getByRole('button',{name:'Годовые'})).toHaveAttribute('aria-pressed','true');
+  await expect(freq.getByRole('button',{name:'Кварталы'}),'quarterly statements are not offered yet').toBeDisabled();
+  await expect(issuer.getByRole('searchbox',{name:'Найти показатель'})).toBeVisible();
+  // Every line of the form is listed, also one this filing leaves empty.
+  await expect(issuer.locator('table[data-own-export] tbody tr').filter({hasText:'Расходы периода'})).toHaveCount(1);
+  const tabs=issuer.getByRole('tablist',{name:'Разделы эмитента'});
+  await tabs.getByRole('tab',{name:'Обзор',exact:true}).click();
+  // Without named control points the first risks are what to check in the next report.
+  await expect(issuer.getByText('Контрольные точки')).toBeVisible();
+  await tabs.getByRole('tab',{name:'Дивиденды',exact:true}).click();
+  await expect(issuer).toContainText('по данным ЦБ за октябрь 2026');
+});
+
+test('the issuer list is alphabetical by the name itself, a leading quote does not lift an issuer to the top',async({page})=>{
+  await setup(page);
+  const names=await page.locator('.catalog-company-item b').allTextContents();
+  const bare=names.map(n=>n.replace(/^[^\p{L}\p{N}]+/u,''));
+  expect(bare).toEqual([...bare].sort((a,b)=>a.localeCompare(b,'ru')));
+});
+
+test('a bank table is the filed form: no search, no frequency switch, every filed year kept',async({page})=>{
+  await setup(page,{ticker:'SQBN',func:'PL'});
+  const issuer=page.getByTestId('issuer-page');
+  await expect(issuer.getByRole('searchbox',{name:'Найти показатель'})).toHaveCount(0);
+  await expect(issuer.getByRole('group',{name:'Периодичность'})).toHaveCount(0);
+  // SQBN filed 2024 in single sums: the year stays on the bar and in the table, the tab falls back with the yellow line.
+  await expect(issuer.getByRole('group',{name:'Год'}).getByRole('button',{name:'2024',exact:true})).toBeVisible();
+  await expect(issuer.locator('table[data-own-export] thead')).toContainText('2024');
+});
+
 test('a bank gets its own overview and the auditor tab lists the findings',async({page})=>{
   await setup(page,{ticker:'HMKB',badge:{status:'blocking',blocking:2,warnings:0,metrics_withheld:['market_cap'],reasons:['капитализация не сходится с ценой']}});
   const issuer=page.getByTestId('issuer-page');
@@ -107,6 +141,8 @@ test('a bank gets its own overview and the auditor tab lists the findings',async
   await expect(issuer).toContainText('капитализация');
   await expect(issuer.getByRole('heading',{name:'Реестр расхождений'})).toBeVisible();
   await expect(issuer.locator('.dqr tbody tr')).toHaveCount(5);
+  // Each issuer's own auditor verdict, blocking / warnings.
+  await expect(issuer.locator('.dqr tbody tr').filter({hasText:'ABKZ'})).toContainText('1 / 2');
 });
 
 test('on a phone: bottom bar, period sheet and issuer sheet',async({page})=>{
@@ -226,4 +262,19 @@ test('«Разобрать отчёт» picks the latest report and starts the c
   await issuer.getByRole('menuitem',{name:'SWOT-анализ'}).click();
   await expect.poll(()=>posts.length).toBe(1);
   expect(posts[0]).toMatchObject({ticker:'ABKZ',year:2026,quarter:3,form:'NSBU',analysis_type:'swot'});
+  // The result shows under the reports; the old controls block is gone.
+  await expect(page.locator('#catalog-analysis .catalog-result-panel')).toBeVisible();
+  for(const old of ['Выбранный отчёт','Анализировать отчёт','Тип аналитики','Запустить анализ'])
+    await expect(page.getByText(old,{exact:true})).toHaveCount(0);
+});
+
+test('«Сравнение компаний» compares with the closest peer without asking for one',async({page})=>{
+  const posts=[];
+  await setup(page,{func:'CF',posts});
+  await page.route('**/api/catalog/peers/ABKZ?**',route=>route.fulfill({json:{ok:true,peers:[{ticker:'CBSK',company_name:'«Чиланзарский строительный комбинат»'}]}}));
+  const issuer=page.getByTestId('issuer-page');
+  await issuer.getByRole('button',{name:'Разобрать отчёт'}).click();
+  await issuer.getByRole('menuitem',{name:'Сравнение компаний'}).click();
+  await expect.poll(()=>posts.length).toBe(1);
+  expect(posts[0]).toMatchObject({ticker:'ABKZ',year:2026,quarter:3,analysis_type:'multi_company',compare_ticker:'CBSK'});
 });

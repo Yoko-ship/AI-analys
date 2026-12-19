@@ -4,7 +4,7 @@ import { useWidth } from './charts.jsx';
 import { CsvButton, EmptyCard, Seg } from './common.jsx';
 import { PeersPending } from './BankTabs.jsx';
 import { t, tn } from './i18n.js';
-import { BMX, MX, RVSETS, axisLabel, fmtRatio, metricName, metricUnit, nf, share, whole } from './model.js';
+import { BMX, MX, RVSETS, axisLabel, fmtRatio, metricName, metricUnit, nf, nfMax, share, whole } from './model.js';
 
 const kindCfg = bank => bank ? { MX: BMX, sizeWord: 'активам' } : { MX, sizeWord: 'выручке' };
 
@@ -20,7 +20,8 @@ export function RatioTab({ ctx }) {
   const { grid, sel, peers } = ctx, bank = ctx.kind === 'bank', cfg = kindCfg(bank), entry = peers.entry;
   const { own, name, size, poolName } = ratioPool(ctx), pool = entry.pools[name], ys = entry.ys;
   const who = bank ? 'банков' : 'аналогов';
-  const swList = (list, none) => list.length ? list.map(x => <p key={x.k}><b>{t(metricName(bank, x.k))}</b> — {t('{w}, чем у {n} {who}', { w: t(WORD[x.word]), n: share(x.n), who: t(who) })}</p>) : <p>{t(none)}</p>;
+  const rowName = k => cfg.MX.flatMap(g => g[1]).find(m => m[0] === k)?.[1] || metricName(bank, k);
+  const swList = (list, none) => list.length ? list.map(x => <p key={x.k}><b>{t(rowName(x.k))}</b> — {t('{w}, чем у {n} {who}', { w: t(WORD[x.word]), n: share(x.n), who: t(who) })}</p>) : <p>{t(none)}</p>;
   return <div className="tabc">
     <div className="sw"><div className="card" style={{ '--sc': 'var(--success)' }}><h4>{bank ? t('Сильнее других банков') : t('Сильнее отрасли')}</h4>{swList(pool.good, 'Явных преимуществ нет')}</div>
       <div className="card" style={{ '--sc': 'var(--danger)' }}><h4>{bank ? t('Слабее других банков') : t('Слабее отрасли')}</h4>{swList(pool.bad, 'Явных отставаний нет')}</div></div>
@@ -54,7 +55,7 @@ function Quad({ ctx, points, poolName }) {
   const [ref, cw] = useWidth(640);
   const bank = ctx.kind === 'bank';
   const S = points.map(p => ({ ...p, l: t(metricName(bank, p.k)) }));
-  const W = Math.min(700, cw), H = W < 520 ? 380 : 440, P = W < 520 ? 22 : 40, PT = 30, PB = 62, cl = v => Math.max(3, Math.min(97, v));
+  const W = Math.min(640, cw), H = W < 520 ? 380 : 440, P = W < 520 ? 22 : 40, PT = 30, PB = 62, cl = v => Math.max(3, Math.min(97, v));
   const X = v => P + cl(v) / 100 * (W - 2 * P), Y = v => H - PB - cl(v) / 100 * (H - PT - PB);
   const raw = S.map(s => ({ ...s, x: X(s.self), y: Y(s.peer) })), pts = [];
   raw.forEach(p => { const q = pts.find(o => Math.abs(o.x - p.x) < 9 && Math.abs(o.y - p.y) < 9); if (q) { q.l += ', ' + p.l; q.tip += '\n' + tipOf(p); } else pts.push({ ...p, tip: tipOf(p) }); });
@@ -138,7 +139,7 @@ function Chord({ ctx, chord, poolName, cfg }) {
       </div></div></div>;
 }
 
-const rvs = (v, k) => v == null ? '—' : (k === 'pe' || k === 'pb') && v >= 100 ? '>100' : Math.abs(v) >= 100 ? whole(v) : nf(v, Math.abs(v) < 10 ? 2 : 1);
+const rvs = (v, k) => v == null ? '—' : (k === 'pe' || k === 'pb') && v >= 100 ? '>100' : nfMax(v, 2);
 
 export function PeersTab({ ctx }) {
   if (!ctx.peers) return <div className="tabc"><PeersPending ctx={ctx} /></div>;

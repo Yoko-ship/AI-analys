@@ -1,6 +1,6 @@
 /** «Оценка», «Дивиденды», «Отчёты», «Новости» and «Качество данных». */
 import React from 'react';
-import { CsvButton, EmptyCard, Menu, Seg } from './common.jsx';
+import { CsvButton, EmptyCard, MONTHS, Menu, Seg } from './common.jsx';
 import { PeersPending } from './BankTabs.jsx';
 import { lang, t, tn } from './i18n.js';
 import { DQROWS, axisLabel, dfmt, dqText, nf, perShare, share, unitText } from './model.js';
@@ -88,7 +88,7 @@ export function DividendsTab({ ctx }) {
     </div>
     <div className="card box"><h3>{t('Дивиденды и депозит')}</h3><p className="sub">{P.gap == null ? t('Доходность сейчас не посчитать, поэтому на полосах только то, что есть.') : P.gap < 0 ? t('Депозит в сумах сейчас даёт на {n} п.п. больше, чем дивиденды.', { n: nf(-P.gap, 1) }) : t('Дивиденды дают на {n} п.п. больше депозита.', { n: nf(P.gap, 1) })}</p>
       <div className="cmp">{bars.map(([l, v, c]) => <div key={l}><span>{l}</span><s style={{ '--bc': c, width: `${v == null ? 0 : v / bmax * 100}%` }} /><em>{v == null ? '—' : nf(v, 2) + '%'}</em></div>)}</div>
-      <p className="smallnote" style={{ marginTop: 10 }}>{t('Ставка по депозитам — средняя по данным ЦБ. Доходность посчитана по последней цене без учёта даты закрытия реестра.')}</p></div>
+      <p className="smallnote" style={{ marginTop: 10 }}>{P.depositPeriod ? t('Ставка по депозитам средняя, по данным ЦБ за {m} {y}.', { m: t(MONTHS[+P.depositPeriod.slice(5, 7) - 1]), y: P.depositPeriod.slice(0, 4) }) : t('Ставка по депозитам — средняя по данным ЦБ.')} {t('Доходность посчитана по последней цене без учёта даты закрытия реестра.')}</p></div>
     {ymax > 0 && <div className="card box"><h3>{t('Дивиденд на обычную акцию по годам')}</h3><p className="sub">{t('Сум на акцию, по году решения')}</p>
       <div className="dbars">{P.years.map(({ y, v }) => <div key={y} title={`${y}: ${v ? perShare(v) + ' ' + t('сум') : t('не платили')}`}>{v ? <em>{perShare(v)}</em> : null}<s className={v ? '' : 'z'} style={{ height: `${v / ymax * 100}%` }} /><span>{String(y).slice(2)}</span></div>)}</div></div>}
     <div className="card box"><div className="hrow"><h3>{t('История выплат')}</h3><span className="sp" /><CsvButton name={`${ctx.co.ticker}-dividends`} rows={() => [[t('Решение'), t('Обычная, сум'), t('Привилег., сум'), t('Реестр'), t('Выплата до')], ...D.map(d => [d.d, d.o, d.p, d.s, d.e])]} /></div>
@@ -128,7 +128,7 @@ export function ReportsTab({ ctx }) {
   }
   return <div className="tabc">
     <div className="card box cfbar"><div className="lt"><span>{t('Последний отчёт')}</span><b>{t('НСБУ')} · {last ? (last.q ? `${qn(last.q)} ${last.y}` : t('{y} год', { y: last.y })) : '—'}</b> <span style={{ display: 'inline' }} className="muted">· {t('опубликован {d}', { d: last ? dfmt(last.d) : '—' })}</span></div><span className="sp" />
-      {last?.xls && <a className="btn" href={last.xls} target="_blank" rel="noreferrer">{t('Скачать XLSX')}</a>}
+      {last?.xls ? <a className="btn" href={last.xls} target="_blank" rel="noreferrer">{t('Скачать XLSX')}</a> : <button type="button" className="btn" disabled title={t('нет файла')}>{t('Скачать XLSX')}</button>}
       {last && <Menu primary label={t('Разобрать отчёт')} items={AN.map(([k, l]) => [t(l), () => ctx.onAnalyze?.(last.raw, k)])} />}</div>
     <div className="card box"><div className="hrow"><h3>{t('Все отчёты')}</h3><span className="sp" />
       <Seg label={t('Тип отчёта')} value={cf} onChange={v => ctx.setUi({ cf: v })} options={[['NSBU', t('НСБУ'), { count: N.length, disabled: !N.length }], ['MSFO', t('МСФО'), { count: MS.length, disabled: !MS.length }], ['Audition', t('Аудит'), { count: AU.length, disabled: !AU.length }]]} /></div>
@@ -191,7 +191,7 @@ export function QualityTab({ ctx }) {
   const list = checks.filter(x => x.lvl !== 'info').sort((x, y) => rank[y.lvl] - rank[x.lvl] || x.y - y.y);
   const withheld = a?.metrics_withheld || [], reasons = a?.reasons || [];
   return <div className="tabc">
-    <div className="card box"><div className="hrow"><div><h3>{t('Аудитор сайта')}</h3><p className="sub">{t('Автоматическая сверка данных эмитента · последняя проверка {at}', { at })}</p></div><span className="sp" /><span className="dqs" style={{ '--dc': DQC[stTxt[1]] }}>{stTxt[1] === 'block' ? '✕ ' : stTxt[1] === 'warn' ? '! ' : stTxt[1] === 'ok' ? '✓ ' : ''}{t(stTxt[0])}</span></div>
+    <div className="card box"><div className="hrow"><div><h3>{t('Аудитор сайта')}</h3><p className="sub">{t('Автоматическая сверка данных эмитента · последняя проверка {at}', { at })}</p></div><span className="sp" /><span className="dqs" style={{ '--dc': DQC[stTxt[1]] }}>{t(stTxt[0])}</span></div>
       {a ? <><div className="pos" style={{ marginTop: 12 }}>
         <div className="card"><span>{t('Блокирующих ошибок')}</span><b style={{ color: a.blocking ? 'var(--danger)' : 'inherit' }}>{a.blocking || 0}</b><p>{t('из-за них показатели скрываются с карточки')}</p></div>
         <div className="card"><span>{t('Предупреждений')}</span><b style={{ color: a.warnings ? '#d6a35e' : 'inherit' }}>{a.warnings || 0}</b><p>{t('показатели видны, но требуют проверки')}</p></div>

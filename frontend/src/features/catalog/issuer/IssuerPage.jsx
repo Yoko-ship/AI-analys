@@ -128,7 +128,8 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
   const [ui, setUiState] = React.useState(() => INITIAL_UI(window.matchMedia(PHONE).matches));
   const setUi = React.useCallback(patch => setUiState(s => ({ ...s, ...patch })), []);
   const [sheet, setSheet] = React.useState(null);
-  const [sectionTabs, setSectionTabs] = React.useState({ fin: 'PL', cmp: 'RAT', val: 'FV' });
+  // A section remembers the tab it was opened on, also when the page was opened by link.
+  const [sectionTabs, setSectionTabs] = React.useState(() => ({ fin: func === 'BS' ? 'BS' : 'PL', cmp: func === 'RV' ? 'RV' : 'RAT', val: func === 'DVD' ? 'DVD' : 'FV' }));
   React.useEffect(() => { setUi({ chSel: null, cf: 'NSBU', cn: 'all' }); }, [ticker, setUi]);
 
   const writeUnit = React.useCallback((u, c) => { setUnitState(u); store(UNIT_KEY, u); writeParams({ u: u === defaultScale(c) ? null : u }); }, []);
@@ -228,7 +229,7 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
 
   const section = sectionOf(tab);
   const sub = SECTIONS[section]?.tabs;
-  return <div className={`uzc${phone && co ? ' is-phone' : ''}`} data-testid="issuer-page" data-kind={co?.kind || ''} data-ccy={shownCcy} lang={lang()}>
+  return <div className={`uzc${phone && co ? ' is-phone' : ''}`} data-uzt-skip="" data-testid="issuer-page" data-kind={co?.kind || ''} data-ccy={shownCcy} lang={lang()}>
     {phone ? <>
       <button type="button" className="card mhead" onClick={() => setSheet('issuers')} aria-haspopup="dialog">
         <span className="mtk mono">{ticker.slice(0, 5)}</span>
@@ -248,7 +249,7 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
     </>}
     {body}
     {phone && <>
-      <BottomNav tab={tab} sectionTabs={sectionTabs} onGo={code => { go(code); window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }} onMore={() => setSheet('more')} alert={!!badge?.blocking || count > 0} />
+      <BottomNav tab={tab} sectionTabs={sectionTabs} onGo={code => { go(code); window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }} onMore={() => setSheet('more')} alert={!!badge?.blocking} />
       {sheet === 'period' && co && <PeriodSheet onClose={() => setSheet(null)} grid={grid} years={years} sel={sel} onPeriod={choosePeriod} unit={unit} onUnit={setUnit} ccy={ccy} shownCcy={shownCcy} onCcy={setCcy} msfo={!!meta.msfo_count} onForm={onForm} />}
       {sheet === 'issuers' && <IssuerSheet onClose={() => setSheet(null)} companies={companies} ticker={ticker} onPick={x => { setSheet(null); openIssuer(x); }} />}
       {sheet === 'more' && <MoreSheet onClose={() => setSheet(null)} tab={tab} onGo={code => { setSheet(null); go(code); }} count={count} dqColor={dqColor} theme={theme} onToggleTheme={onToggleTheme} />}

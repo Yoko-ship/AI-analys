@@ -277,7 +277,7 @@ test('BIOK downloads the displayed table with periods, language and active filte
 
 test('SUM workspace panels include the same year columns', async ({ page }) => {
   await setup(page, { func: 'SUM' });
-  await page.getByRole('button', { name: 'PNL · Panels', exact: true }).click();
+  await page.getByRole('link', { name: 'Panels', exact: true }).click();
   const panel = page.locator('.terminal-work-panel').first();
   await expect(panel).toHaveAttribute('data-terminal-function', 'SUM');
   await expect(panel.getByTestId('financial-columns').locator('.fc-table thead')).toContainText('2025');
@@ -295,7 +295,7 @@ for (const fallback of [false, true]) test(`report panels expand and restore wit
   });
   await setup(page, { ticker: 'HMKB', func: 'SUM', theme: fallback ? 'light' : 'dark', reports: recentReports });
   await page.route('**/api/profile',route=>route.fulfill({json:{preferences:{terminal_layout:[{ticker:'HMKB',func:'SUM'}]}}}));
-  await page.getByRole('button', { name: 'PNL · Panels', exact: true }).click();
+  await page.getByRole('link', { name: 'Panels', exact: true }).click();
   const panels = page.locator('.terminal-work-panel'), first = panels.first();
   await expect(panels).toHaveCount(1);
   const grid = await page.locator('.terminal-panel-grid').boundingBox();
@@ -487,7 +487,7 @@ test('ABKZ overview shows only the income breakdown in chart mode', async ({page
   await expect(breakdown).toBeVisible();
 
   await page.setViewportSize({width: 1440, height: 1050});
-  await page.getByRole('button', {name: 'PNL · Panels', exact: true}).click();
+  await page.getByRole('link', {name: 'Panels', exact: true}).click();
   const panel = page.locator('.terminal-work-panel').first();
   await panel.getByLabel(/^Function/).selectOption('PL');
   await panel.getByText('Report settings',{exact:true}).click();

@@ -14,10 +14,16 @@ export function Conclusion({ ctx, shown }) {
   const r = ctx.aiReport;
   const auto = autoYear(ctx.co);
   // No report yet is one quiet line, not an empty «Риски» card beside it.
-  if (!r) return <div className="card concl solo"><h3>{t('Вывод и риски')}</h3><p className="smallnote">{ctx.aiReportError ? t('Вывод по последнему отчёту ещё не подготовлен. Цифры выше и ниже — из самой отчётности.') : t('Загружаем вывод…')}</p></div>;
+  // The prototype's two cards stay in place while the conclusion is missing or loading.
+  if (!r) return <div className="two">
+    <div className="card concl"><h3>{t('Вывод')}</h3><p className="smallnote">{ctx.aiReportError ? t('Вывод по последнему отчёту ещё не подготовлен. Цифры выше и ниже — из самой отчётности.') : t('Загружаем вывод…')}</p></div>
+    <div className="card risks"><h3>{t('Риски')}</h3><p className="smallnote">{ctx.aiReportError ? t('Риски появятся вместе с выводом.') : t('Загружаем вывод…')}</p></div>
+  </div>;
   const sec = id => (r.sections || []).find(s => s.id === id)?.text;
   const main = sec('key_points') || (r.sections || [])[0]?.text, res = sec('results'), stab = sec('strength');
-  const risks = r.risks || [], points = (r.monitoring_points || []).map(point).filter(Boolean);
+  const risks = r.risks || [], named = (r.monitoring_points || []).map(point).filter(Boolean);
+  // As in the prototype: without named control points the first two risks are what to check next time.
+  const points = named.length ? named : risks.slice(0, 2).map(k => k.title).filter(Boolean);
   const src = (r.sources || []).find(s => s.url)?.url;
   const srcLink = src && <a className="src" href={src} target="_blank" rel="noreferrer">{t('Источник отчёта ↗')}</a>;
   return <div className="two">
@@ -62,7 +68,10 @@ export function Statements({ ctx, which }) {
   const { co, grid } = ctx;
   const codes = which === 'pl' ? PL_ROWS : which === 'bs' ? BS_ROWS : [...PL_ROWS, ...BS_ROWS];
   const cols = grid.all.filter(i => codes.some(k => co.g(k, i) != null));
-  const rows = list => list.filter(k => co.d[k]).map(k => ({ code: k, label: t(LABEL[k]), small: k.slice(2), total: TOTALS.has(k), values: co.d[k] }));
+  // Every line of the form is listed, «—» where the filing has none (prototype statements()).
+  // A year whose balance does not balance keeps its figures, dimmed, as on the bank form.
+  const none = grid.all.map(() => null), failing = i => co.bad[i] === true;
+  const rows = list => list.map(k => ({ code: k, label: t(LABEL[k]), small: k.slice(2), total: TOTALS.has(k), values: co.d[k] || none, dim: k.startsWith('F1') ? failing : undefined }));
   const groups = [];
   if (which !== 'bs') groups.push({ id: 'pl', title: t('Отчёт о прибылях и убытках · форма №2'), rows: rows(PL_ROWS) });
   if (which !== 'pl') groups.push({ id: 'bs', title: t('Баланс · форма №1'), rows: rows(BS_ROWS) });

@@ -77,7 +77,8 @@ test('BIOK FV refreshes after catalog sync instead of keeping an old valuation',
   const requests=await setup(page,{valuationResult:result});
   await expect(page.locator('.terminal-fv-kpis')).toContainText('97.44');
   result.current_price=14400;
-  await page.locator('.catalog-sync-all').click();
+  await page.locator('.cs-head').getByRole('button',{name:'More',exact:true}).click();
+  await page.getByRole('menuitem',{name:'Sync all',exact:true}).click();
   await expect.poll(()=>requests.length).toBe(2);
   await expect(page.locator('.terminal-fv-kpis')).toContainText('14,400');
 });
@@ -250,14 +251,14 @@ test('CAT uses the FV annual valuation strictly below 100% for the matching issu
     }),
   });
   await expect(page.locator('.terminal-valuation')).toContainText('97,09');
-  const sidebar = page.locator('.catalog-sidebar');
-  const filter = sidebar.getByRole('checkbox', {name:'Недооценённый', exact:true});
+  const sidebar = page.getByRole('complementary', {name:'Эмитенты'});
+  const filter = sidebar.getByRole('checkbox', {name:'Только недооценённые', exact:true});
   await expect(filter).toBeVisible();
   await filter.check();
-  await expect(sidebar.locator('.catalog-toolbar-count')).toHaveText('Результаты: 2');
+  await expect(sidebar.locator('.cs-lhead')).toHaveText(/Эмитенты\s*2/);
   await expect(sidebar.locator('.catalog-company-item')).toHaveText([/UNVB/, /TEST/]);
-  await sidebar.getByRole('button', {name:'Все годы'}).click();
-  await sidebar.getByRole('option', {name:'2025'}).click();
+  await sidebar.getByText('Ещё фильтры', {exact:true}).click();
+  await sidebar.getByRole('combobox', {name:'Год', exact:true}).selectOption('2025');
   await expect(sidebar.locator('.catalog-company-item')).toHaveText([/UNVB/]);
   expect(requests).toHaveLength(1);
   expect(requests[0].headers().authorization).toBe('Bearer admin-token');
@@ -315,7 +316,10 @@ for (const [theme, width] of [['light',1440],['dark',390]]) test(`admin EQS has 
   await page.getByRole('combobox',{name:'Year',exact:true}).selectOption('2025');
   await expect(page.locator('.terminal-screener tbody tr')).toHaveCount(2);
   await expect(page.getByLabel('Price / valuation ≤, %')).toBeDisabled();
-  await page.locator('.terminal-market-nav').getByRole('button',{name:/^MON/}).click();
+  // The tool links fold into the ⋯ menu on narrow screens.
+  const monitor=page.getByRole('navigation',{name:'Catalogue tools'}).getByRole('link',{name:'Monitor',exact:true});
+  if(await monitor.isVisible())await monitor.click();
+  else{await page.locator('.cs-head').getByRole('button',{name:'More',exact:true}).click();await page.getByRole('menuitem',{name:'Monitor',exact:true}).click();}
   const metric=screen.getByRole('combobox',{name:'Metric',exact:true});
   await metric.selectOption('cg5');
   await expect(metric).toHaveValue('cg5');

@@ -42,7 +42,12 @@ def build():
         return {'template': f['kind'], 'columns': [{'key': k} for k in f['columns']],
                 'rows': [{'id': line, 'cells': {k: {'value': x} for k, x in zip(f['columns'], values)}} for line, values in f['lines'].items()]}
 
-    pack = {'issuers': {t: {**f, 'name': t, 'sector': SECTORS[t], 'audit': None} for t, f in issuers.items()}}
+    # The site auditor's verdict rides in the pack: the registry's «Аудитор сайта» column shows it.
+    audits = {'ABKZ': (1, 2), 'CBSK': (0, 3)}
+    pack = {'issuers': {t: {**f, 'name': t, 'sector': SECTORS[t],
+                            'audit': {'status': 'blocking' if audits.get(t, (0, 0))[0] else 'warning' if audits.get(t, (0, 0))[1] else 'ok',
+                                      'blocking': audits.get(t, (0, 0))[0], 'warnings': audits.get(t, (0, 0))[1]}}
+                        for t, f in issuers.items()}}
     market = svc.market_map(SCREENER)
     with mock.patch.object(peer_pack, 'load_columns', columns), mock.patch.object(peer_pack, 'build', lambda: pack), \
             mock.patch.object(peer_pack, 'fingerprint', lambda: 'fixture'), mock.patch.object(usd_rates, 'usd_rate', _rate), \
@@ -50,7 +55,7 @@ def build():
         svc.clear()
         out = {'view': {'UZS': {t: svc.statement(t) for t in issuers}, 'USD': {'ABKZ': svc.statement('ABKZ', 'USD')}},
                'compare': {'UZS': {t: svc.compare(t, 'UZS', market, 'fixture') for t in issuers}, 'USD': {'ABKZ': svc.compare('ABKZ', 'USD', market, 'fixture')}},
-               'dividends': {'ABKZ': svc.dividends('ABKZ', DIVIDENDS, market['ABKZ'], 17.13, today=TODAY)}}
+               'dividends': {'ABKZ': svc.dividends('ABKZ', DIVIDENDS, market['ABKZ'], {'value': 17.13, 'period': '2026-10'}, today=TODAY)}}
         svc.clear()
     return json.loads(json.dumps(http._json_safe(out)))
 
