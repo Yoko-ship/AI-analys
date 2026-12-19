@@ -333,9 +333,11 @@ def _sector_presentation(data, ticker):
         withheld: dict[str, str] = {}
         failed: dict[str, list[str]] = {}
         series.update(bank_history.series(bank_history.cells(ticker, index.get('org_id'), kind, periods, withheld, failed)))
-        if data.get('freq') == 'quarterly' and kind in {'microfinance', 'financial', 'leasing'}:
+        mfi_series: dict[str, Any] = {}
+        if data.get('freq') == 'quarterly' and kind in {'microfinance', 'financial', 'leasing', 'bank'}:
             from financial_columns import microfinance
-            series.update(microfinance.series(microfinance.quarter_cells(ticker, index.get('org_id'), periods)))
+            mfi_series = microfinance.series(microfinance.quarter_cells(ticker, index.get('org_id'), periods))
+            series.update(mfi_series)
         from financial_columns.service import history_gross_margins
         values = history_gross_margins(ticker, index.get('org_id'), kind, series, data.get('periods') or [])
         series.pop('gross_margin', None)
@@ -350,6 +352,8 @@ def _sector_presentation(data, ticker):
             _insurance_income_statement(data, index.get('org_id'))
         if kind == 'fund':
             _fund_income_statement(data, index.get('org_id'))
+        if mfi_series:
+            _microfinance_common_rows(data, mfi_series, index.get('org_id'))
     if kind in {'bank', 'insurance', 'fund'}:
         for field in ('net_margin', 'net_profit_margin'):
             series.pop(field, None)
@@ -394,6 +398,42 @@ def _insurance_income_statement(data: dict[str, Any], issuer_id: Any) -> None:
         {'period': p, 'code': 'LINE_CHECK_FAILED', 'fields': ['investment_other_income']}
         for p in insurance_history.failed_periods(history) if p not in noted]
     data['income_layout'] = 'insurance'
+
+
+# The microfinance form's lines under the page's common rows (ТЗ v2 §4.5):
+# revenue is total income, interest plus non-interest, as for a bank.
+MFI_COMMON = {'net_revenue': ('mfi_pl_180', 'mfi_pl_470'), 'interest_expense': ('mfi_pl_270',),
+              'profit_before_tax': ('mfi_pl_900',), 'net_profit': ('mfi_pl_1200',)}
+FORM_FAMILIES = (('BANK', {'BANK_PL', 'BANK_BS'}), ('INSURANCE', {'INSURANCE_PL', 'INSURANCE_BS'}), ('F2', {'F1', 'F2'}))
+
+
+def _microfinance_common_rows(data: dict[str, Any], mfi_series: dict[str, Any], issuer_id: Any) -> None:
+    """Continue the common rows through the periods filed on the microfinance
+    form (DMMT2B from form №2, ACMT1B2 from the bank form), and mark the first
+    period on a new form: the comparison across it is approximate."""
+    from financial_columns import source_store
+    series = data['series']
+    mfi_periods = set()
+    for field, inputs in MFI_COMMON.items():
+        parts = [(mfi_series.get(code) or {}).get('values') or {} for code in inputs]
+        for period in set.intersection(*(set(p) for p in parts)) if parts else set():
+            mfi_periods.add(period)
+            entry = series.setdefault(field, {'unit': 'UZS', 'money': True, 'derived': len(inputs) > 1, 'values': {}})
+            entry['values'].setdefault(period, sum(part[period] for part in parts))
+    if not mfi_periods:
+        return
+    families = {}
+    for doc in source_store.read(issuer_id, standard='NSBU', scope='separate'):
+        forms = {row.get('source_form') for row in doc.get('rows', [])}
+        families[doc['period_end']] = next((name for name, codes in FORM_FAMILIES if forms & codes), None)
+    from issuer_financials import period_end as end_of
+    ordered = sorted(data.get('periods') or [], key=end_of)
+    previous = None
+    for period in ordered:
+        family = 'MFI' if period in mfi_periods else families.get(end_of(period))
+        if family and previous and family != previous:
+            data.setdefault('data_gaps', []).append({'period': period, 'code': 'FORM_CHANGED', 'from': previous, 'to': family})
+        previous = family or previous
 
 
 def _fund_income_statement(data: dict[str, Any], issuer_id: Any) -> None:
