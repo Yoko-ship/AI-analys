@@ -141,6 +141,47 @@ class TestExtraction:
         # Paragraphs survive as paragraphs — the field's whole shape depends on it.
         assert text.count("\n\n") == 2
 
+    def test_a_page_with_no_known_container_keeps_the_site_blurb_out(self, served):
+        """napp.uz after its redesign: no <article>/<main>, the story in a classless pair of
+        divs, and a site-wide 'about the agency' paragraph in the hero band of EVERY page.
+        Taking every <p> on the page handed the model that blurb ahead of the story
+        (/news/12437, 2026-12-19), and it answered with no long read at all."""
+        served("""<html><body>
+          <div class="relative bg-primary"><div class="container-full">
+            <p>Национальное агентство перспективных проектов Республики Узбекистан — государственное
+               учреждение, отвечающее за регулирование, лицензирование и надзор в сфере рынка капитала.</p>
+          </div></div>
+          <div class="mx-8 py-8"><div class="w-full"><div class="center-info"><div class="info-p">
+            <p>Национальное агентство перспективных проектов зарегистрировало АО «TBC Bank» в качестве
+               участника специального правового режима регулятивной песочницы на рынке капитала.</p>
+            <p>В рамках режима банк протестирует новые инструменты для розничных инвесторов и
+               отчитается о результатах перед регулятором по итогам пилотного периода.</p>
+          </div></div></div></div>
+        </body></html>""")
+        text = collectors_news_articles._article_text(nc.requests.Session(), "https://napp.uz/ru/news/x")
+
+        assert text.startswith("Национальное агентство перспективных проектов зарегистрировало")
+        assert "TBC Bank" in text and "пилотного периода" in text
+        assert "государственное" not in text
+
+    def test_an_empty_first_container_does_not_hide_the_story(self, served):
+        """uza.uz: its <article> is the 85-character title block, and the story sits in
+        .news-content further down. Stopping at the first selector that MATCHED read an empty
+        page, so every UzA long read was laid out from our one-line summary instead of the
+        article (measured 2026-12-19 on /en/posts/…_961394)."""
+        served("""<html><body>
+          <article><h1>Uzbekistan's airports reach the 11 million passenger milestone</h1></article>
+          <div class="news-content">
+            <p>Uzbekistan's airports have served more than 11 million passengers since the start
+               of the year, the first time the national network has crossed that mark.</p>
+            <p>Tashkent International Airport accounted for the largest share of the traffic,
+               followed by Samarkand and Bukhara, according to Uzbekistan Airports JSC.</p>
+          </div>
+        </body></html>""")
+        text = collectors_news_articles._article_text(nc.requests.Session(), "https://uza.uz/en/posts/x")
+
+        assert "11 million passengers" in text and "Samarkand and Bukhara" in text
+
     def test_a_short_stub_yields_nothing_rather_than_a_headline(self, served):
         served("<html><body><article><p>Sign in to continue.</p></article></body></html>")
         assert collectors_news_articles._article_text(nc.requests.Session(), "https://x.uz/a") == ""
@@ -217,6 +258,10 @@ class TestWhatIsNeverAsked:
         for sid in ("moodys", "spglobal"):
             assert _source(sid).get("article_body") is False, sid
         assert _source("napp").get("article_body") is None
+        # Eurasianet's feed links ARE its article pages, and they read: 3496 and 2190 chars of
+        # prose on 2026-12-19. The bot challenge is for pages outside the feed, which the pass
+        # never opens. The flag had left its stories as a summary and a link.
+        assert _source("eurasianet").get("article_body") is None
 
     def test_an_unreadable_page_is_never_sent_as_an_article(self, monkeypatch):
         """No body means no article call — the fallback below is a different prompt."""
@@ -442,6 +487,11 @@ class TestEveryItemCanHaveABody:
         same = "Эмитент заключил крупную сделку на 50 млрд сумов." * 4
 
         assert news_classifier.brief_material({"summary_ru": same, "snippet": same}) == same
+
+    def test_text_about_another_story_is_not_retold_as_this_one(self):
+        """A page whose first block of prose is a 'related stories' rail must not come back
+        as a long read under this headline."""
+        assert "different story" in news_classifier._DETAIL_SYSTEM
 
     def test_the_brief_prompt_forbids_adding_facts(self):
         """The whole safety of a page written without a source behind it."""

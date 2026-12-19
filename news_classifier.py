@@ -724,8 +724,9 @@ Latin script (never Cyrillic). Never transliterate the Russian text into Latin l
 facts, same figures, same length in each.
 
 If the text you are given is not an article — a paywall notice, a cookie banner, a navigation
-menu, an error page, or fewer than three sentences of substance — return empty strings rather
-than inventing an article.
+menu, an error page, a list of teasers for other stories, or text about a different story than
+the headline — return empty strings rather than inventing an article. A short official notice
+of one or two sentences IS an article: retell it in one or two paragraphs and add nothing.
 
 Reply with ONLY a JSON object: {"detail_ru": "...", "detail_en": "...", "detail_uz": "..."}"""
 

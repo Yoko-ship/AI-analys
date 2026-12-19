@@ -589,8 +589,7 @@
       "item_filter": "uzbek|tashkent|toshkent|central[- ]asia",
       "skip_triage_filter": "uzbek|tashkent|toshkent",
       "page_image": false,
-      "article_body": false,
-      "notes": "Asked for by the customer 2026-12-15. The feed holds 10 entries over about 10 days for the whole Caucasus and Central Asia. Its dates are 'Dec 14, 2026', which feedparser does not read; _entry_date does. robots.txt allows * and bans AI-labelled crawlers by name, like The Diplomat's: keep the neutral UA, never train, store headline + link + our own summary. Pages outside the feed answer with a bot challenge, so no body and no page image."
+      "notes": "Asked for by the customer 2026-12-15. The feed holds 10 entries over about 10 days for the whole Caucasus and Central Asia. Its dates are 'Dec 14, 2026', which feedparser does not read; _entry_date does. robots.txt allows * and bans AI-labelled crawlers by name, like The Diplomat's: keep the neutral UA, never train, store headline + link + our own summary. Pages outside the feed answer with a bot challenge, so no page image. The FEED's own links are the article pages and they read (2026-12-19: 3496 and 2190 chars of prose), so the long-read pass retells them like The Diplomat's; the article_body:false that used to sit here left every Eurasianet story as a summary and a link."
     },
     {
       "id": "caspianpolicy",

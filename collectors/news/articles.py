@@ -13,6 +13,11 @@ import requests
 _ARTICLE_MAX_BYTES = 900_000
 
 
+# Shorter than this is a dateline, a share prompt, a photo credit or a menu item; see
+# ``_article_text`` for the measurement.
+_MIN_PARAGRAPH = 80
+
+
 _ARTICLE_STRIP = ("script", "style", "noscript", "nav", "header", "footer", "aside", "form",
                   "figure", "figcaption", "iframe", "button", "svg")
 
@@ -203,27 +208,66 @@ def _article_text(session: requests.Session, page_url: str, timeout: int = 20) -
     soup = BeautifulSoup(raw.decode(resp.encoding or "utf-8", "replace"), "html.parser")
     for tag in soup(list(_ARTICLE_STRIP)):
         tag.decompose()
-    root = None
+    # The first container that HOLDS prose, not the first that matches: uza.uz's <article> is
+    # its title block and the story sits in .news-content below it, so stopping at the first
+    # match read an empty page (2026-12-19). A page with no known container at all is read
+    # from its densest block of prose, never from every <p> on the page.
     for selector in _ARTICLE_ROOTS:
-        root = soup.select_one(selector)
-        if root is not None:
-            break
-    paragraphs = [collectors_news_sources._clean_text(p.get_text(" ", strip=True))
-                  for p in (root or soup).find_all("p")]
-    # 80 chars keeps datelines, share prompts, photo credits and menu items out while
-    # keeping every real paragraph: the shortest genuine one measured across our sources
-    # (uza.uz, trend.az, kursiv, spot) was 118.
-    # Malformed publisher markup can nest one paragraph inside another, producing the exact
-    # same text twice in BeautifulSoup. Deduplicate before the model sees it: repeated source
-    # text otherwise becomes repeated claims in the generated article.
+        for root in soup.select(selector):
+            body = _paragraphs(root)
+            if body:
+                return "\n\n".join(body)
+    root = _densest_container(soup)
+    return "\n\n".join(_paragraphs(root if root is not None else soup))
+
+
+def _paragraphs(root: Any) -> list[str]:
+    """The real paragraphs under ``root``, in order, each once.
+
+    80 chars keeps datelines, share prompts, photo credits and menu items out while keeping
+    every real paragraph: the shortest genuine one measured across our sources (uza.uz,
+    trend.az, kursiv, spot) was 118.
+    Malformed publisher markup can nest one paragraph inside another, producing the exact same
+    text twice in BeautifulSoup. Deduplicate before the model sees it: repeated source text
+    otherwise becomes repeated claims in the generated article.
+    """
     body, seen = [], set()
-    for paragraph in paragraphs:
+    for p in root.find_all("p"):
+        paragraph = collectors_news_sources._clean_text(p.get_text(" ", strip=True))
         key = re.sub(r"\s+", " ", paragraph).strip().casefold()
-        if len(paragraph) < 80 or key in seen:
+        if len(paragraph) < _MIN_PARAGRAPH or key in seen:
             continue
         seen.add(key)
         body.append(paragraph)
-    return "\n\n".join(body)
+    return body
+
+
+def _densest_container(soup: Any) -> Any:
+    """The element holding the most paragraph prose, for a page with no known container.
+
+    Without one the extraction used to take every ``<p>`` on the page, so a site-wide line in
+    the header band or the footer — the same on every page — went to the model ahead of the
+    story. napp.uz after its redesign is that page: no ``<article>``/``<main>``, the story in
+    classless divs, and an "about the agency" paragraph above it (/news/12437, 2026-12-19).
+
+    Scored the way readability tools do it: each real paragraph credits its parent with its
+    length and its grandparent with half, so a body split into a few sibling blocks still wins
+    as their common ancestor, while a lone blurb elsewhere on the page does not. ``None`` when
+    the page has no real paragraph at all, which leaves the old whole-page behaviour.
+    """
+    scores: dict[int, tuple[float, Any]] = {}
+    for p in soup.find_all("p"):
+        length = len(p.get_text(" ", strip=True))
+        if length < _MIN_PARAGRAPH:
+            continue
+        for element, weight in ((p.parent, 1.0), (p.parent.parent if p.parent else None, 0.5)):
+            if element is None or element.name in (None, "[document]", "html", "body"):
+                continue
+            score, _ = scores.get(id(element), (0.0, element))
+            scores[id(element)] = (score + length * weight, element)
+    if not scores:
+        return None
+    return max(scores.values(), key=lambda pair: pair[0])[1]
 
 
 def has_article_page(item: dict[str, Any], sources: dict[str, dict[str, Any]]) -> bool:
