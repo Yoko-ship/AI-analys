@@ -104,7 +104,7 @@ const safe = u => /^(https?:)?\/\//.test(u || '') || String(u || '').startsWith(
 export const reportRows = (index, form) => {
   const a = index?.availability?.[form] || {};
   return [...(a.annual || []).map(r => ({ ...r, quarter: 0 })), ...(a.quarter || [])].map(r => ({
-    form, y: r.year, q: Number(r.quarter || 0), d: r.published_at ? String(r.published_at).slice(0, 10) : '', guess: r.period_source === 'publication_date',
+    form, y: r.year, q: Number(r.quarter || 0), d: r.published_at ? String(r.published_at).slice(0, 10) : '', guess: r.period_source === 'publication_date', named: r.period_source === 'file_name',
     pdf: r.has_pdf !== false && safe(r.pdf_url) && !String(r.pdf_url).includes('/reports/to_pdf') ? r.pdf_url : null, xls: safe(r.excel_url), raw: r }));
 };
 
@@ -116,7 +116,7 @@ export function ReportsTab({ ctx }) {
   const qn = q => t({ 1: '3 мес.', 2: '6 мес.', 3: '9 мес.', 4: '12 мес.' }[q]);
   const ft = r => [r.xls ? 'XLSX' : '', r.pdf ? 'PDF' : ''].filter(Boolean).join(' · ');
   const chip = r => { const href = r.xls || r.pdf; const body = <><b>{r.d ? dfmt(r.d, false) : t('файл')}</b><small>{ft(r) || t('нет файла')}</small></>;
-    return href ? <a className={`fchip ${r === last ? 'last' : ''}`} href={href} target="_blank" rel="noreferrer" title={`${t('Опубликован {d}', { d: dfmt(r.d) })}${r.guess ? ' · ' + t('год определён по дате публикации') : ''}`}>{body}</a> : <span className={`fchip ${r === last ? 'last' : ''}`}>{body}</span>; };
+    return href ? <a className={`fchip ${r === last ? 'last' : ''}`} href={href} target="_blank" rel="noreferrer" title={`${t('Опубликован {d}', { d: dfmt(r.d) })}${r.guess ? ' · ' + t('год определён по дате публикации') : r.named ? ' · ' + t('год прочитан из имени файла') : ''}`}>{body}</a> : <span className={`fchip ${r === last ? 'last' : ''}`}>{body}</span>; };
   let body;
   if (cf === 'NSBU') {
     const ys = [...new Set(N.map(r => r.y).filter(Boolean))].sort((a, b) => b - a);
@@ -124,7 +124,7 @@ export function ReportsTab({ ctx }) {
       <tbody>{ys.map(y => <tr key={y}><td><b>{y}</b></td>{[1, 2, 3, 0].map(q => { const r = N.find(x => x.y === y && x.q === q); return r ? <td key={q}>{chip(r)}</td> : <td key={q} className="no">—</td>; })}</tr>)}</tbody></table>;
   } else {
     const L = (cf === 'MSFO' ? MS : AU).slice().sort((a, b) => (b.d || '').localeCompare(a.d || ''));
-    body = L.length ? <table className="cfg" data-own-export><thead><tr><th>{t('За год')}</th><th>{t('Опубликован')}</th><th>{t('Файл')}</th></tr></thead><tbody>{L.map(r => <tr key={`${r.y}-${r.q}-${r.d}`}><td><b>{r.y || '—'}</b>{r.guess && <> <span className="muted tip" title={t('Год в источнике не указан, определён по дате публикации')}>≈</span></>}</td><td>{dfmt(r.d)}</td><td>{chip(r)}</td></tr>)}</tbody></table> : <p className="placeholder">{t('Отчётов этого типа нет')}</p>;
+    body = L.length ? <table className="cfg" data-own-export><thead><tr><th>{t('За год')}</th><th>{t('Опубликован')}</th><th>{t('Файл')}</th></tr></thead><tbody>{L.map(r => <tr key={`${r.y}-${r.q}-${r.d}`}><td><b>{r.y || '—'}</b>{r.guess && <> <span className="muted tip" title={t('Год в источнике не указан, определён по дате публикации')}>≈</span></>}{r.named && <> <span className="muted tip" title={t('Год в листинге не указан, прочитан из имени файла')}>≈</span></>}</td><td>{dfmt(r.d)}</td><td>{chip(r)}</td></tr>)}</tbody></table> : <p className="placeholder">{t('Отчётов этого типа нет')}</p>;
   }
   return <div className="tabc">
     <div className="card box cfbar"><div className="lt"><span>{t('Последний отчёт')}</span><b>{t('НСБУ')} · {last ? (last.q ? `${qn(last.q)} ${last.y}` : t('{y} год', { y: last.y })) : '—'}</b> <span style={{ display: 'inline' }} className="muted">· {t('опубликован {d}', { d: last ? dfmt(last.d) : '—' })}</span></div><span className="sp" />

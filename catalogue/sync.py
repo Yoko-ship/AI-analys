@@ -739,6 +739,19 @@ def sync_company(
 
                 yr = reviewed_catalog_year(conn, org_id, doc.get("pdf_url"), yr)
 
+            period_from = "reported"
+            if yr is None and pt == "annual":
+                # The listing states no year: the uploaded file's own name may.
+                # Not when another file already holds that year (the unique
+                # period key would refuse the row and stop the sync).
+                named = catalogue_periods.year_from_file_name(doc.get("pdf_url"), doc.get("published_at"), pt)
+                taken = named is not None and conn.execute(
+                    "SELECT 1 FROM catalog_reports WHERE ticker=? AND report_form=? AND period_type='annual' "
+                    "AND year=? AND quarter=0 AND COALESCE(pdf_url,'')<>? LIMIT 1",
+                    (ticker, form, named, doc.get("pdf_url") or "")).fetchone()
+                if named is not None and not taken:
+                    yr, period_from = named, "file_name"
+
             q = 0
 
             if pt == "quarter":
@@ -774,6 +787,7 @@ def sync_company(
                 openinfo_report_id=str(doc.get("id") or ""),
 
                 object_id=str(doc.get("object_id") or ""),
+                period_source=period_from,
 
             )
 

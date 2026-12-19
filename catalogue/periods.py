@@ -25,6 +25,21 @@ def _extract_year(report: dict[str, Any]) -> int | None:
     return int(next(iter(years))) if len(years) == 1 else None
 
 
+def year_from_file_name(url: Any, published_at: Any, period_type: str) -> int | None:
+    """The reporting year an uploaded file's own name states (error 72: five
+    SQB IFRS reports listed without a year). One four-digit year, not after
+    the publication — and for an annual, before it: an annual covers a year
+    that has ended. None when the name states none or more than one."""
+    from urllib.parse import unquote
+    name = unquote(str(url or "").rsplit("/", 1)[-1])
+    published = str(published_at or "")[:4]
+    if not name or not published.isdigit():
+        return None
+    latest = int(published) - (1 if period_type == "annual" else 0)
+    years = {int(y) for y in re.findall(r"(?<!\d)(20\d{2})(?!\d)", name) if 2000 <= int(y) <= latest}
+    return years.pop() if len(years) == 1 else None
+
+
 def _extract_quarter(period_str: str) -> int | None:
     """Parse quarter number from strings like 'Q1 2024' or 'I квартал 2024'."""
     m = re.search(r"Q([1-3])", period_str, re.IGNORECASE)

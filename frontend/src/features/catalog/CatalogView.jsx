@@ -90,6 +90,7 @@ const CATALOG_TERMINAL_TEXT = {
     annualDetail: "12 месяцев",
     quarterDetail: (q) => `${q * 3} месяцев`,
     publicationPeriod: "По дате публикации",
+    fileNamePeriod: "Год из имени файла",
   },
   en: {
     eyebrow: "Disclosures and financial reporting",
@@ -133,6 +134,7 @@ const CATALOG_TERMINAL_TEXT = {
     annualDetail: "12 months",
     quarterDetail: (q) => `${q * 3} months`,
     publicationPeriod: "Based on publication date",
+    fileNamePeriod: "Year from the file name",
   },
   uz: {
     eyebrow: "Oshkorotlar va moliyaviy hisobotlar",
@@ -176,6 +178,7 @@ const CATALOG_TERMINAL_TEXT = {
     annualDetail: "12 oy",
     quarterDetail: (q) => `${q * 3} oy`,
     publicationPeriod: "E’lon sanasi asosida",
+    fileNamePeriod: "Yil fayl nomidan",
   },
 };
 
@@ -1115,7 +1118,7 @@ function CatalogScreen({ language, token, addToast, initialStatus, user, theme, 
                                   onClick={() => handleSelectReport(report)}
                                 >
                                   <strong>{report.year} · {report.quarter ? `Q${report.quarter}` : periodsObj.annual}</strong>
-                                  <small>{report.period_source === "publication_date" ? catalogTerminalText(lang, "publicationPeriod") : report.quarter ? catalogTerminalText(lang, "quarterDetail", report.quarter) : catalogTerminalText(lang, "annualDetail")}</small>
+                                  <small>{report.period_source === "publication_date" ? catalogTerminalText(lang, "publicationPeriod") : report.period_source === "file_name" ? catalogTerminalText(lang, "fileNamePeriod") : report.quarter ? catalogTerminalText(lang, "quarterDetail", report.quarter) : catalogTerminalText(lang, "annualDetail")}</small>
                                 </button>
                               </td>
                               <td><span className={`catalog-report-type type-${report.form.toLowerCase()}`} title={formsObj[report.form] || report.form}>

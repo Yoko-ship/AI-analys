@@ -68,9 +68,9 @@ def _upsert_report(
 
                 "UPDATE catalog_reports SET period_type=?,year=?,quarter=?,title=?,"
 
-                "published_at=COALESCE(?,published_at),pdf_url=?,synced_at=datetime('now') WHERE id=?",
+                "published_at=COALESCE(?,published_at),pdf_url=?,period_source=?,synced_at=datetime('now') WHERE id=?",
 
-                (period_type, year, quarter, title, published_at, pdf_url, identity["id"]),
+                (period_type, year, quarter, title, published_at, pdf_url, period_source, identity["id"]),
 
             )
 

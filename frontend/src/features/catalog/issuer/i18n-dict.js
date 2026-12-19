@@ -164,6 +164,8 @@ export const DICT = {
   "Главное.": ["Asosiysi.","Key point."],
   "Год": ["Yil","Year"],
   "Год в источнике не указан, определён по дате публикации": ["Manbada yil ko'rsatilmagan, e'lon qilingan sana bo'yicha aniqlangan","Year not stated in the source; inferred from the publication date"],
+  "Год в листинге не указан, прочитан из имени файла": ["Ro'yxatda yil ko'rsatilmagan, fayl nomidan o'qilgan","Year not stated in the listing; read from the file name"],
+  "год прочитан из имени файла": ["yil fayl nomidan o'qilgan","year read from the file name"],
   "год определён по дате публикации": ["yil e'lon qilingan sana bo'yicha aniqlangan","year inferred from the publication date"],
   "годовой или за 9 месяцев": ["yillik yoki 9 oylik","annual or 9-month"],
   "Годовой отчёт": ["Yillik hisobot","Annual report"],
