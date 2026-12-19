@@ -72,7 +72,8 @@ def test_pack_returns_only_comparison_lines_of_industrial_issuers_and_banks(monk
     assert abkz['audit'] == {'status': 'blocking', 'blocking': 1, 'warnings': 2, 'metrics_withheld': ['balance'],
                              'reasons': ['баланс не сходится'], 'last_run_at': '2026-12-19T04:31:48+00:00'}
     assert pack['unit'] == 'UZS_thousand'
-    assert {kwargs['view'] for _, kwargs in loads} == {'full'}
+    assert {kwargs['view'] for _, kwargs in loads} == {'full', 'template'}
+    assert ('ALSK', 'template') not in {(t, kwargs['view']) for t, kwargs in loads}, 'no second read for non-peers'
     assert all(kwargs['form'] == 'NSBU' and kwargs['scope'] == 'separate' for _, kwargs in loads)
 
 
@@ -97,3 +98,33 @@ def test_route_serves_the_pack(monkeypatch):
     assert response.status_code == 200
     body = response.json()
     assert body['ok'] is True and set(body['issuers']) == {'ABKZ', 'SQBN'}
+
+
+def test_year_to_date_income_comes_from_the_template_view(monkeypatch):
+    """HMKB on 2026-12-19: the full view keeps the 9-month column as a balance
+    date («asof:», income empty); only the template view carries January–
+    September income, under the bare date key. Without it every bank scored
+    against «0 banks» for 9 months 2026."""
+    from server.catalog import peer_pack
+    peer_pack.clear()
+    template = {'ok': True, 'template': 'bank',
+                'columns': [{'key': '2025', 'basis': 'annual'}, {'key': '2026-09-30', 'basis': 'ytd'}],
+                'rows': [{'id': 'BANK_PL:11', 'cells': {'2025': _cell('1704969118'), '2026-09-30': _cell('1480422343')}},
+                         {'id': 'BANK_BS:1', 'cells': {'2025': _cell('100'), '2026-09-30': _cell(None)}}]}
+    full = {'ok': True, 'template': 'bank',
+            'columns': [{'key': '2025', 'basis': 'annual'}, {'key': 'asof:2026-09-30', 'basis': 'as_of'},
+                        {'key': 'ttm:2026-09-30', 'basis': 'ttm'}],
+            'rows': [{'id': 'BANK_PL:11', 'cells': {'2025': _cell('1704969118'), 'asof:2026-09-30': _cell(None),
+                                                    'ttm:2026-09-30': _cell('1917587479')}},
+                     {'id': 'BANK_BS:1', 'cells': {'2025': _cell('100'), 'asof:2026-09-30': _cell('120')}},
+                     {'id': 'BANK_BS:4а', 'cells': {'2025': _cell('7'), 'asof:2026-09-30': _cell('9')}}]}
+    monkeypatch.setattr(peer_pack, 'universe', lambda: [
+        {'ticker': 'HMKB', 'name': 'Hamkorbank', 'sector': 'finance', 'kind': 'bank', 'tickers': ['HMKB', 'HMKBP']}])
+    monkeypatch.setattr(peer_pack, 'load_columns', lambda ticker, **kw: template if kw['view'] == 'template' else full)
+    monkeypatch.setattr(peer_pack, 'fingerprint', lambda: 'hmkb')
+    monkeypatch.setattr(peer_pack, 'audit_badge', lambda ticker: {})
+    hmkb = peer_pack.build()['issuers']['HMKB']
+    assert hmkb['columns'] == ['2025', 'asof:2026-09-30']
+    assert hmkb['lines']['BANK_PL:11'] == [1704969118, 1480422343], 'January–September income is kept'
+    assert hmkb['lines']['BANK_BS:1'] == [100, 120], 'an empty template cell does not hide the full view value'
+    assert hmkb['lines']['BANK_BS:4а'] == [7, 9], 'lines only the full view has are kept'

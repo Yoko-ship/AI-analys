@@ -4,9 +4,10 @@ const read=path=>JSON.parse(readFileSync(new URL(path,import.meta.url),'utf8'));
 const columns=read('../fixtures/hmkb-recent-reports.json');
 const bank=read('../../tests/fixtures/terminal_hmkb_bank_2025.json');
 const overview=read('../fixtures/hmkb-overview.json');
+// HMKB is a bank: its issuer tabs are the catalogue issuer page (ТЗ каталога).
+const issuerTab='[data-testid="issuer-page"] .tabc-root';
 export const catalogPages=[
- ['SUM','.terminal-summary'],['PL','.financial-columns'],['BS','.financial-columns'],['RAT','.terminal-annual-ratios'],['FV','.terminal-fv-detail'],['RV','.terminal-peers-screen'],
- ['DVD','.terminal-dividend-comparison'],['CF','.catalog-report-section'],['CN','.terminal-news'],['DQ','.terminal-dq'],['REC','.terminal-reconciliation'],
+ ...['SUM','PL','BS','RAT','FV','RV','DVD','CF','CN','DQ'].map(code=>[code,issuerTab]),['REC','.terminal-reconciliation'],
  ['EQS','.terminal-market-screen'],['MON','.terminal-monitor'],['PNL','.terminal-work-panel'],['HELP','.terminal-help-grid'],['LAST','.terminal-last'],
  ...['summary','templates','fv','coverage','journal','usage'].map(tab=>[`ADM-${tab}`,'.terminal-admin-tabs']),
 ];
@@ -15,7 +16,7 @@ const params={key_rate:14,default_spread:3.06,equity_premium:8.89,growth:9.8};
 const configuration={values:params,as_of:'2026-10-15',version:'reviewed-v2',reference_only:false};
 const companies=[{ticker:'HMKB',company_name:'Hamkorbank',sector:'finance',nsbu_count:45,total_count:46},{ticker:'AGBA',company_name:'Агробанк',sector:'finance',nsbu_count:42,total_count:42}];
 const rows=companies.map((company,i)=>({...company,name:company.company_name,kind:'bank',standard:'NSBU',scope:'separate',period:'2025',roe:i?20:25.43,roa:3.1,pb:1.36,pe:8.38,ep:11.93,dy:12,cg5:10,de:null,price:97.44,market_date:'2026-10-15',issues:[]}));
-export async function setupCatalogPages(page,{theme='light',width=1440,lang='ru',func='PL',beforeNavigate}={}){
+export async function setupCatalogPages(page,{theme='light',width=1440,lang='ru',func='PL',beforeNavigate,waitFor=issuerTab}={}){
  await page.setViewportSize({width,height:900});
  await page.addInitScript(({theme,lang})=>{
   localStorage.setItem('uz_stock_analyzer_theme',theme);localStorage.setItem('uz_stock_analyzer_language',lang);localStorage.setItem('uz_stock_analyzer_token','catalog-fixture');
@@ -52,7 +53,7 @@ export async function setupCatalogPages(page,{theme='light',width=1440,lang='ru'
  });
  await beforeNavigate?.();
  await page.goto(`/catalog?t=HMKB&f=${func}`);
- await expect(page.locator('.financial-columns')).toBeVisible();
+ await expect(page.locator(waitFor)).toBeVisible();
 }
 export async function openCatalogPage(page,code){
  if(code==='LAST'){const search=page.locator('.terminal-command').getByRole('combobox');await search.fill('HMKB BS');await search.press('Enter');await expect(page).toHaveURL(/f=BS/);}

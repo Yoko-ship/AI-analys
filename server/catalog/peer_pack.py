@@ -86,26 +86,49 @@ def _number(value):
     return int(number) if number.is_integer() else number
 
 
+def _slot(key) -> str:
+    """One reporting period whichever view names it: the template keys the
+    year-to-date column by its date, the full view as «asof:<date>»."""
+    key = str(key)
+    return f'asof:{key}' if len(key) == 10 and key[4] == '-' else key
+
+
+def _values(table, wanted):
+    """{line: {slot: number}} of the lines the page reads; TTM is never a period."""
+    keys = [c['key'] for c in table.get('columns') or []
+            if c.get('basis') != 'ttm' and not str(c.get('key', '')).startswith('ttm:')]
+    out = {}
+    for row in table.get('rows') or []:
+        if row.get('id') in wanted:
+            cells = row.get('cells') or {}
+            out[row['id']] = {_slot(key): _number((cells.get(key) or {}).get('value')) for key in keys}
+    return out, [_slot(key) for key in keys]
+
+
 def _issuer(company):
+    """The page's own merge (model.js mergeSeries): the template view carries
+    year-to-date income, the full view the lines the template leaves out
+    (F1:011/021, bank 4а…8а). A filled template cell wins."""
     ticker = company['ticker']
-    table = load_columns(ticker, form='NSBU', scope='separate', view='full',
-                         include_sources=False, include_ratios=False, from_year=FROM_YEAR)
-    kind = table.get('template')
+    read = dict(form='NSBU', scope='separate', include_sources=False, include_ratios=False, from_year=FROM_YEAR)
+    full = load_columns(ticker, view='full', **read)
+    kind = full.get('template')
     wanted = LINES.get(kind)
     if not wanted:
         return None
-    columns = [c for c in table.get('columns') or []
-               if c.get('basis') != 'ttm' and not str(c.get('key', '')).startswith('ttm:')]
-    keys = [c['key'] for c in columns]
+    template = load_columns(ticker, view='template', **read)
+    full_values, full_slots = _values(full, wanted)
+    template_values, template_slots = _values(template, wanted)
+    slots = sorted(set(full_slots) | set(template_slots), key=lambda k: (k.removeprefix('asof:')[:4], k.startswith('asof:')))
     lines = {}
-    for row in table.get('rows') or []:
-        if row.get('id') not in wanted:
-            continue
-        values = [_number((row.get('cells', {}).get(key) or {}).get('value')) for key in keys]
+    for line in wanted:
+        a, b = template_values.get(line, {}), full_values.get(line, {})
+        values = [a.get(k) if a.get(k) is not None else b.get(k) for k in slots]
         if any(v is not None for v in values):
-            lines[row['id']] = values
+            lines[line] = values
     if not lines:
         return None
+    keys = slots
     try:
         badge = audit_badge(ticker) or {}
         audit = {field: badge.get(field) for field in AUDIT_FIELDS}

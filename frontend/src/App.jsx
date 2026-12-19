@@ -124,6 +124,8 @@ function App() {
               addToast={addToast}
               initialStatus={catalogStatus}
               user={user}
+              theme={preferences.theme}
+              onToggleTheme={preferences.toggleTheme}
             /> : <CatalogAccessNotice language={language} pending={Boolean(token && !user)} onBack={() => setActiveView("main")} />
           )}
 

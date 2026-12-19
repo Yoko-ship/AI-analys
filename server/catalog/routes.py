@@ -832,4 +832,4 @@ def api_catalog_peer_pack() -> dict[str, Any]:
         return http._json_safe(peer_pack.build())
     except Exception as exc:
         http.logger.exception("Catalog peer pack failed")
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+        raise HTTPException(status_code=500, detail="Peer comparison is unavailable") from exc

@@ -13,19 +13,18 @@ for(const [theme,width] of [['light',1440],['dark',390]])for(const [code,selecto
   const cells=body.locator('table.terminal-table tbody th,table.terminal-table tbody td,.catalog-report-table tbody td');
   const sizes=await cells.evaluateAll(els=>els.filter(e=>e.getClientRects().length).map(e=>({text:e.textContent.slice(0,50),size:parseFloat(getComputedStyle(e).fontSize)})));
   expect(sizes.filter(x=>x.size<14),'data cells must be at least 14px').toEqual([]);
-  if(code==='SUM')expect(await body.locator('.terminal-summary-kpis small').first().evaluate(e=>parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(12);
+  if(code==='SUM')expect(await body.locator('.kpi small').first().evaluate(e=>parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(12);
   if(code==='CF'){
    expect(await body.locator('thead th').first().evaluate(e=>getComputedStyle(e).textTransform)).toBe('none');
-   expect(await body.locator('.catalog-report-select small').first().evaluate(e=>parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(12);
+   expect(await body.locator('.fchip small').first().evaluate(e=>parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(12);
    const scroll=body.getByRole('region',{name:'Финансовые отчёты'});
-   await expect(scroll).toHaveAttribute('tabindex','0');
-   if(width<600){
-    await expect(body.getByText('Прокрутите вправо, чтобы увидеть даты, источники и файлы')).toBeVisible();
+   await expect(scroll,'a table that may scroll sideways is reachable by keyboard').toHaveAttribute('tabindex','0');
+   if(await scroll.evaluate(el=>el.scrollWidth>el.clientWidth)){
     await scroll.focus();await page.keyboard.press('ArrowRight');
     await expect.poll(()=>scroll.evaluate(el=>el.scrollLeft)).toBeGreaterThan(0);
    }
   }
-  if(['CN','DQ'].includes(code))await expect(page.locator('.catalog-main').getByRole('heading',{name:code==='CN'?'Новости':'Качество данных',exact:true})).toBeVisible();
+  if(['CN','DQ'].includes(code))await expect(page.getByTestId('issuer-page').getByRole('heading',{name:code==='CN'?/Новости/:'Аудитор сайта'}).first()).toBeVisible();
   if(code==='HELP'){
    // Layout heights are multiples of 1/64 px; at fractional offsets the float rect can read 43.99997 for a 44 px button.
    for(const button of await body.locator('.terminal-code').all())expect(Math.round((await button.boundingBox()).height*64)/64).toBeGreaterThanOrEqual(44);

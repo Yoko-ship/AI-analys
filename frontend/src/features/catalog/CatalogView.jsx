@@ -29,6 +29,7 @@ import { CatalogDataProvider, useCatalogRequests } from '../../shared/CatalogDat
 import { CatalogIssuerList } from './CatalogIssuerList.jsx';
 import { pageData } from '../../lib/pageData.js';
 import { RowSkeleton } from '../../shared/PageSkeleton.jsx';
+import { IssuerPage } from './issuer/IssuerPage.jsx';
 
 const ISSUERS = "/api/catalog/companies";
 const STATUS = "/api/catalog/status";
@@ -512,7 +513,7 @@ function CatalogView(props) {
   return <CatalogDataProvider key={props.token} token={props.token}><CatalogScreen {...props}/></CatalogDataProvider>;
 }
 
-function CatalogScreen({ language, token, addToast, initialStatus, user }) {
+function CatalogScreen({ language, token, addToast, initialStatus, user, theme, onToggleTheme }) {
   const {read, version, invalidate} = useCatalogRequests();
   const lang = normalizeLanguage(language);
   const [status, setStatus] = useState(() => initialStatus || pageData.peek(STATUS) || null);
@@ -869,6 +870,94 @@ function CatalogScreen({ language, token, addToast, initialStatus, user }) {
     );
   };
 
+  // The selected report and its analysis, under the reports list of either page.
+  const cfAnalysis = <>
+              {terminal.func === "CF" && year && isCurrentAvail && currentReport && (
+                <section className="catalog-selected-report" id="catalog-selected-report">
+                  <div className="catalog-selected-summary">
+                    <div>
+                      <span>{catalogTerminalText(lang, "selected")}</span>
+                      <strong>{formsObj[form]} · {year}{quarter > 0 ? ` Q${quarter}` : ` · ${periodsObj.annual}`}</strong>
+                      <small>{formatCatalogDate(currentReport.published_at, lang)} · openinfo.uz</small>
+                    </div>
+                    <div className="catalog-selected-files">
+                      {currentReport.excel_url && <a className="ghost-btn" href={safeHref(currentReport.excel_url)} target="_blank" rel="noreferrer">{clg(lang, "excelReport")}</a>}
+                      {currentReport.pdf_url && !currentReport.pdf_url.includes("/reports/to_pdf") && <a className="ghost-btn" href={safeHref(currentReport.pdf_url)} target="_blank" rel="noreferrer">{clg(lang, "pdfReport")}</a>}
+                    </div>
+                  </div>
+
+                  <div className="catalog-analysis-heading">{catalogTerminalText(lang, "analyze")}</div>
+                <div className="catalog-analysis-controls">
+                  <label className="catalog-field">
+                    <span>{clg(lang, "analysisLabel")}</span>
+                    <select value={analysisType} onChange={(e) => { setAnalysisType(e.target.value); setResult(null); }}>
+                      {Object.entries(analysisTypesObj).map(([k, v]) => (
+                        <option key={k} value={k}>{v}</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  {needsCompareTicker && (
+                    <label className="catalog-field">
+                      <span>{clg(lang, "compareWith")}</span>
+                      <select value={compareTicker} onChange={(e) => setCompareTicker(e.target.value)} disabled={!peers?.length}>
+                        <option value="">{peers === null ? clg(lang, "loading") : peers.length ? "—" : clg(lang, "noPeers")}</option>
+                        {(peers || []).map((c) => (
+                          <option key={c.ticker} value={c.ticker}>{c.ticker} — {c.company_name}</option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+
+                  {needsComparePeriod && (
+                    <div className="catalog-compare-period">
+                      <span>{clg(lang, "comparePeriod")}</span>
+                      <div className="catalog-compare-period-row">
+                        <select value={compareYear} onChange={(e) => setCompareYear(e.target.value)}>
+                          <option value="">—</option>
+                          {availYears.map((y) => <option key={y} value={y}>{y}</option>)}
+                        </select>
+                        {form === "NSBU" && analysisType !== "annual_compare" && (
+                          <select value={compareQuarter} onChange={(e) => setCompareQuarter(parseInt(e.target.value))}>
+                            <option value={0}>{periodsObj.annual}</option>
+                            {[1, 2, 3].map((q) => <option key={q} value={q}>{periodsObj[`q${q}`]}</option>)}
+                          </select>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  <button className="primary-btn" type="button" onClick={handleRunAnalysis} disabled={resultLoading}>
+                    {resultLoading ? clg(lang, "analysisLoading") : clg(lang, "runAnalysis")}
+                  </button>
+                </div>
+                </section>
+              )}
+
+              {terminal.func === "CF" && result && (
+                <article className="panel catalog-result-panel" id="catalog-print-target">
+                  <div className="panel-head">
+                    <div>
+                      <div className="panel-label">{analysisTypesObj[result.analysis_type] || result.analysis_type}</div>
+                      <h3>{result.company_name || ticker} · {result.year}{result.quarter > 0 ? ` Q${result.quarter}` : ""}</h3>
+                      {result.sector && <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>{result.sector}</div>}
+                    </div>
+                    <button className="ghost-btn catalog-export-btn no-print" type="button" onClick={() => window.print()}>
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="15" height="15"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+                      {clg(lang, "exportPdf")}
+                    </button>
+                  </div>
+                  {Array.isArray(result.notes) && result.notes.length > 0 && (
+                    <ul className="catalog-result-notes muted">
+                      {result.notes.map((note) => <li key={note}>{note}</li>)}
+                    </ul>
+                  )}
+                  {renderResult()}
+                </article>
+              )}
+
+  </>;
+
   return (
     <section className="catalog-layout catalog-terminal-ui" ref={exportRoot}>
       <header className="catalog-terminal-head">
@@ -986,6 +1075,11 @@ function CatalogScreen({ language, token, addToast, initialStatus, user }) {
             <div className="empty-state"><p className="empty-copy">{clg(lang, "selectCompany")}</p></div>
           ) : (
             <>
+              <IssuerPage ticker={ticker} companies={catalogComps} func={terminal.func} onFunc={code => terminal.go({func:code})}
+                onOpenIssuer={selectIssuer} index={index} user={user} apiFetch={apiFetch} form={terminal.form} onForm={terminal.setForm}
+                onSync={() => handleSync(ticker)} syncing={syncing} theme={theme} onToggleTheme={onToggleTheme}
+                onAnalyze={(report, type) => { setAnalysisType(type); handleSelectReport({form:"NSBU", year:report.year, quarter:Number(report.quarter || 0)}); }}
+                reportsExtra={cfAnalysis}>
               {indexLoading && <p className="muted" role="status">{clg(lang, 'loading')}</p>}
               <section className="catalog-company-overview">
                 <div className="catalog-company-summary">
@@ -1054,90 +1148,7 @@ function CatalogScreen({ language, token, addToast, initialStatus, user }) {
               )}
 
 
-              {terminal.func === "CF" && year && isCurrentAvail && currentReport && (
-                <section className="catalog-selected-report" id="catalog-selected-report">
-                  <div className="catalog-selected-summary">
-                    <div>
-                      <span>{catalogTerminalText(lang, "selected")}</span>
-                      <strong>{formsObj[form]} · {year}{quarter > 0 ? ` Q${quarter}` : ` · ${periodsObj.annual}`}</strong>
-                      <small>{formatCatalogDate(currentReport.published_at, lang)} · openinfo.uz</small>
-                    </div>
-                    <div className="catalog-selected-files">
-                      {currentReport.excel_url && <a className="ghost-btn" href={safeHref(currentReport.excel_url)} target="_blank" rel="noreferrer">{clg(lang, "excelReport")}</a>}
-                      {currentReport.pdf_url && !currentReport.pdf_url.includes("/reports/to_pdf") && <a className="ghost-btn" href={safeHref(currentReport.pdf_url)} target="_blank" rel="noreferrer">{clg(lang, "pdfReport")}</a>}
-                    </div>
-                  </div>
-
-                  <div className="catalog-analysis-heading">{catalogTerminalText(lang, "analyze")}</div>
-                <div className="catalog-analysis-controls">
-                  <label className="catalog-field">
-                    <span>{clg(lang, "analysisLabel")}</span>
-                    <select value={analysisType} onChange={(e) => { setAnalysisType(e.target.value); setResult(null); }}>
-                      {Object.entries(analysisTypesObj).map(([k, v]) => (
-                        <option key={k} value={k}>{v}</option>
-                      ))}
-                    </select>
-                  </label>
-
-                  {needsCompareTicker && (
-                    <label className="catalog-field">
-                      <span>{clg(lang, "compareWith")}</span>
-                      <select value={compareTicker} onChange={(e) => setCompareTicker(e.target.value)} disabled={!peers?.length}>
-                        <option value="">{peers === null ? clg(lang, "loading") : peers.length ? "—" : clg(lang, "noPeers")}</option>
-                        {(peers || []).map((c) => (
-                          <option key={c.ticker} value={c.ticker}>{c.ticker} — {c.company_name}</option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-
-                  {needsComparePeriod && (
-                    <div className="catalog-compare-period">
-                      <span>{clg(lang, "comparePeriod")}</span>
-                      <div className="catalog-compare-period-row">
-                        <select value={compareYear} onChange={(e) => setCompareYear(e.target.value)}>
-                          <option value="">—</option>
-                          {availYears.map((y) => <option key={y} value={y}>{y}</option>)}
-                        </select>
-                        {form === "NSBU" && analysisType !== "annual_compare" && (
-                          <select value={compareQuarter} onChange={(e) => setCompareQuarter(parseInt(e.target.value))}>
-                            <option value={0}>{periodsObj.annual}</option>
-                            {[1, 2, 3].map((q) => <option key={q} value={q}>{periodsObj[`q${q}`]}</option>)}
-                          </select>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  <button className="primary-btn" type="button" onClick={handleRunAnalysis} disabled={resultLoading}>
-                    {resultLoading ? clg(lang, "analysisLoading") : clg(lang, "runAnalysis")}
-                  </button>
-                </div>
-                </section>
-              )}
-
-              {terminal.func === "CF" && result && (
-                <article className="panel catalog-result-panel" id="catalog-print-target">
-                  <div className="panel-head">
-                    <div>
-                      <div className="panel-label">{analysisTypesObj[result.analysis_type] || result.analysis_type}</div>
-                      <h3>{result.company_name || ticker} · {result.year}{result.quarter > 0 ? ` Q${result.quarter}` : ""}</h3>
-                      {result.sector && <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>{result.sector}</div>}
-                    </div>
-                    <button className="ghost-btn catalog-export-btn no-print" type="button" onClick={() => window.print()}>
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="15" height="15"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-                      {clg(lang, "exportPdf")}
-                    </button>
-                  </div>
-                  {Array.isArray(result.notes) && result.notes.length > 0 && (
-                    <ul className="catalog-result-notes muted">
-                      {result.notes.map((note) => <li key={note}>{note}</li>)}
-                    </ul>
-                  )}
-                  {renderResult()}
-                </article>
-              )}
-
+              {cfAnalysis}
               {terminal.func === "CF" && <section className="catalog-report-section">
                 <div className="catalog-report-head">
                   <div>
@@ -1219,6 +1230,7 @@ function CatalogScreen({ language, token, addToast, initialStatus, user }) {
                   <div className="catalog-report-empty">{catalogTerminalText(lang, "noFilteredReports")}</div>
                 )}
               </section>}
+              </IssuerPage>
             </>
           )}
         </main>
