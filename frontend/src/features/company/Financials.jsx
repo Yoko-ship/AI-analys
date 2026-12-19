@@ -88,6 +88,14 @@ const BANK_INCOME = {
   chart: ["interest_income", "noninterest_income", "net_profit"],
 };
 
+// A lessor borrows to lease: its interest (стр.180) is what its revenue costs,
+// so it sits under revenue and there is no gross profit (ТЗ v2 §4.4).
+const LEASING_INCOME = {
+  rows: ["net_revenue", "interest_expense", "net_leasing_income", "operating_expenses", "operating_income", "net_profit"],
+  margins: ["operating_margin", "net_margin"],
+  chart: ["net_revenue", "net_leasing_income", "net_profit"],
+};
+
 // "2024Q2" → {y: 2024, q: 2}; anything else → null.
 const parseQPeriod = (p) => {
   const m = /^(\d{4})Q([1-4])$/.exec(String(p));
@@ -604,7 +612,7 @@ function FinancialPassportDialog({ passport, loading, field, rowLabel, period, l
   ), document.body);
 }
 
-function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, periods, loading, lang, standard = "NSBU", freq = "annual", onFreqChange, splits, dataGaps = [], periodBasis, scope, onScopeChange, section: sectionProp, onSectionChange, organizationType }) {
+function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, periods, loading, lang, standard = "NSBU", freq = "annual", onFreqChange, splits, dataGaps = [], periodBasis, scope, onScopeChange, section: sectionProp, onSectionChange, organizationType, incomeLayout }) {
   const t = React.useCallback((ru, uz, en) => (lang === "uz" ? uz : lang === "en" ? en : ru), [lang]);
   // A host may steer the sub-tab: the catalog terminal opens PL, BS and RAT as
   // sections of this one view. A click is still the tab's own (the host only
@@ -712,6 +720,7 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
   const available = sections
     .map(sec=>organizationType==='fund'&&sec.key==='income'?{...sec,rows:['net_profit'],margins:[],chart:['net_profit']}:sec)
     .map(sec=>organizationType==='bank'&&standard==='NSBU'&&sec.key==='income'?{...sec,...BANK_INCOME}:sec)
+    .map(sec=>incomeLayout==='leasing'&&standard==='NSBU'&&sec.key==='income'?{...sec,...LEASING_INCOME}:sec)
     .map((sec) => {
       const filed = Object.keys(series || {}).filter((field) => series[field]?.statement_section === sec.key);
       return { ...sec, rows: [...(sec.rows || []), ...filed].filter(has), margins: (sec.margins || []).filter(has) };

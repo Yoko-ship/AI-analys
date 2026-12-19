@@ -24,6 +24,8 @@ const FIN_FIELD_LABELS = {
   gross_profit: ["Валовая прибыль", "Yalpi foyda", "Gross Profit"],
   operating_expenses: ["Операционные расходы", "Operatsion xarajatlar", "Operating Expenses"],
   operating_income: ["Операционная прибыль", "Operatsion foyda", "Operating Income"],
+  net_leasing_income: ["Чистый доход от лизинга", "Lizingdan sof daromad", "Net Leasing Income"],
+  operating_margin: ["Операционная маржа", "Operatsion marja", "Operating Margin"],
   cash: ["Денежные средства", "Pul mablaglari", "Cash"],
   loans_gross: ["Кредиты брутто", "Yalpi kreditlar", "Gross loans"],
   customer_funds: ["Депозиты клиентов", "Mijozlar depozitlari", "Customer deposits"],

@@ -161,6 +161,7 @@ function LegacyIssuerFinancials({ isAdmin = false, ticker, lang, ratios, standar
       onScopeChange={showContextControls ? setScope : undefined}
       series={financialDisplaySeries(convertSeries(series?.series || {}, fx, currency))}
       organizationType={series?.organization_type}
+      incomeLayout={series?.income_layout}
       currency={currency}
       periods={periods}
       dataGaps={dataGaps}

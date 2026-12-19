@@ -343,14 +343,45 @@ def _sector_presentation(data, ticker):
             series['gross_margin'] = {'unit': '%', 'money': False, 'derived': True, 'values': values}
         if kind == 'bank':
             _bank_income_statement(data, withheld, failed)
+        from financial_columns.presentation import template_for
+        if template_for(kind, index.get('company_name')) == 'leasing':
+            _leasing_income_statement(data, index.get('org_id'))
     if kind in {'bank', 'insurance', 'fund'}:
         for field in ('net_margin', 'net_profit_margin'):
             series.pop(field, None)
+    if kind != 'bank':
+        _no_cost_of_sales(series)
     labels = {'bank': ('Совокупные доходы', 'Jami daromad', 'Total income'),
               'insurance': ('Заработанные премии', 'Ishlab topilgan mukofotlar', 'Earned premiums')}
     if kind in labels and 'net_revenue' in series:
         series['net_revenue'].update(zip(('label_ru', 'label_uz', 'label_en'), labels[kind]))
     return data
+
+
+def _leasing_income_statement(data: dict[str, Any], issuer_id: Any) -> None:
+    """A lessor's interest under its revenue, and no gross profit (ТЗ v2 §4.4)."""
+    from financial_columns import leasing_history
+    series = data['series']
+    rows = leasing_history.series(leasing_history.cells(issuer_id, data.get('periods') or []))
+    if not rows:
+        return
+    for field in ('gross_profit', 'gross_margin', 'gross_profit_margin', 'ebit_margin', 'operating_income'):
+        series.pop(field, None)
+    series.update(rows)
+    data['income_layout'] = 'leasing'
+
+
+def _no_cost_of_sales(series: dict[str, Any]) -> None:
+    """A «gross profit» equal to revenue is a form with no cost of sales (020
+    empty: rent, leasing, services — CBSK, UZML); it is no gross profit and
+    its 100% margin no margin (ТЗ v2 §4.2)."""
+    revenue = (series.get('net_revenue') or {}).get('values') or {}
+    gross = (series.get('gross_profit') or {}).get('values') or {}
+    same = [p for p, v in gross.items() if v and revenue.get(p) == v]
+    for period in same:
+        del gross[period]
+        for margin in ('gross_margin', 'gross_profit_margin'):
+            ((series.get(margin) or {}).get('values') or {}).pop(period, None)
 
 
 def _bank_income_statement(data: dict[str, Any], withheld: dict[str, str],
