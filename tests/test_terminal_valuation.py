@@ -148,3 +148,42 @@ def test_uzgfp_preferred_quote_cannot_use_ordinary_gordon_dividend():
     result = calculate(base, [], REFERENCE)
     assert result['models']['gordon']['reason'] == 'ORDINARY_SHARES_ONLY'
     assert result['models']['gordon']['per_share']['value'] is None
+
+
+def test_issuer_valuation_is_calculated_once_and_shared_until_its_inputs_change(monkeypatch, mockup_banks):
+    """The catalogue's «Оценка» costs one screener pass (≈45 s on production);
+    every catalogue user then reads the stored result until the filings, the
+    valuation rule or the quote window change. A scenario is never stored."""
+    from server.terminal import service, configuration, valuation, valuation_cache
+    from server.catalog import peer_pack
+    from server.auth import access
+    client = TestClient(api.app)
+    calls, clock, version, filings = [], [1000.0], ['v1'], ['f1']
+    async def screener(form, scope, *, peer_ticker=None):
+        calls.append(peer_ticker)
+        return {'rows': mockup_banks}
+    monkeypatch.setattr(service, 'screener', screener)
+    monkeypatch.setattr(configuration, 'parameters', lambda: {'values': valuation.REFERENCE, 'as_of': '2026-10-15', 'version': version[0]})
+    monkeypatch.setattr(peer_pack, 'fingerprint', lambda: filings[0])
+    monkeypatch.setattr(valuation_cache, 'now', lambda: clock[0])
+    api.app.dependency_overrides[access._admin_panel_gate] = lambda: {'id': 1, 'is_admin': True}
+    try:
+        first = client.get('/api/admin/terminal/valuation/HMKB').json()
+        again = client.get('/api/admin/terminal/valuation/hmkb').json()
+        assert again == first and calls == ['HMKB']
+        client.get('/api/admin/terminal/valuation/HMKB?growth=3')
+        assert calls == ['HMKB', 'HMKB'], 'a scenario is calculated, never served from the store'
+        client.get('/api/admin/terminal/valuation/HMKB')
+        assert len(calls) == 2, 'a scenario must not replace the stored result'
+        clock[0] += valuation_cache.TTL_S + 1
+        client.get('/api/admin/terminal/valuation/HMKB')
+        assert len(calls) == 3, 'prices move: the result expires'
+        version[0] = 'v2'
+        client.get('/api/admin/terminal/valuation/HMKB')
+        assert len(calls) == 4, 'a new valuation rule recalculates'
+        filings[0] = 'f2'
+        client.get('/api/admin/terminal/valuation/HMKB')
+        assert len(calls) == 5, 'a new filing recalculates'
+    finally:
+        api.app.dependency_overrides.pop(access._admin_panel_gate, None)
+        valuation_cache.clear()

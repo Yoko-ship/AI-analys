@@ -1,98 +1,100 @@
 /** «Оценка», «Дивиденды», «Отчёты», «Новости» and «Качество данных». */
-import { roundedDisplayValue } from '../../../lib/format.js';
 import React from 'react';
 import { CsvButton, EmptyCard, Menu, Seg } from './common.jsx';
 import { PeersPending } from './BankTabs.jsx';
-import { DQROWS, axisLabel, dfmt, dqSummary, nf, perShare, plural } from './model.js';
+import { lang, t, tn } from './i18n.js';
+import { DQROWS, axisLabel, dfmt, dqText, nf, perShare, share, unitText } from './model.js';
 
 const MNAME = { peers_pb: ['По аналогам — капитал', 'P/B'], peers_pe: ['По аналогам — прибыль', 'P/E'], gordon: ['По дивидендам', 'модель Гордона'], justified_pb: ['Обоснованный P/B', 'для банков'] };
 const WHY = { MARKET_BASIS_UNAVAILABLE: 'нет проверенной цены или капитализации', NOT_A_BANK: 'метод только для банков', ORDINARY_SHARES_ONLY: 'считается только для обычных акций', RECENT_DIVIDEND_UNAVAILABLE: 'не было дивиденда по обычной акции за последний год' };
 const pctOf = v => v == null ? null : Math.abs(v) < 1 ? v * 100 : v;
 const num = v => v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
-const daysAgo = s => (Date.now() - new Date(String(s).slice(0, 10))) / 864e5;
+const why = m => WHY[m.why] ? t(WHY[m.why]) : m.why;
+const mname = (k, j) => t(MNAME[k][j]);
 
-/** /api/admin/terminal/valuation/{T} → the prototype's VAL and MOD. */
-export function valuationModel(data, dividends) {
+/** /api/admin/terminal/valuation/{T} (calculated once on the server) as the page shows it. */
+export function valuationModel(data, lastDividend) {
   if (!data) return null;
   const sm = data.summary || {};
   const models = Object.entries(data.models || {}).filter(([k]) => MNAME[k]).map(([k, m]) => {
     const ps = m?.per_share || m || {};
     return { k, v: num(ps.value), lo: num(ps.low), hi: num(ps.high), why: ps.reason || m?.reason || '', mult: num(m?.multiple), peers: num(m?.peer_count) };
   });
-  const lastDiv = (dividends || []).find(d => d.o > 0);
   return { price: num(data.current_price), date: data.market_date, v: num(sm.value), lo: num(sm.low), hi: num(sm.high), p2v: num(sm.price_to_value_pct),
-    wide: !!sm.wide_spread, r: pctOf(num(data.required_return)), g: pctOf(num(data.parameters?.growth)), per: data.period, models, lastDiv };
+    wide: !!sm.wide_spread, r: pctOf(num(data.required_return)), g: pctOf(num(data.parameters?.growth)), per: data.period, models, lastDiv: lastDividend };
 }
+
+/** The price against the estimate in words: «выше оценки в 1,8 раза», «ниже оценки на 12%». */
+const verdictOf = p2v => p2v == null ? t('не сравнить с оценкой') : p2v >= 150 ? t('выше оценки в {n} раза', { n: nf(p2v / 100, 1) })
+  : p2v >= 100 ? t('выше оценки на {n}%', { n: share(p2v - 100).replace('%', '') }) : t('ниже оценки на {n}%', { n: share(100 - p2v).replace('%', '') });
 
 export function ValuationTab({ ctx }) {
   const st = ctx.valuation;
-  if (!ctx.user?.is_admin) return <div className="tabc"><EmptyCard title="Оценка пока доступна администраторам">Модели проверяются на десяти эмитентах, после этого оценка откроется всем.</EmptyCard></div>;
-  if (!st || st.loading) return <div className="tabc"><div className="card box"><b>Считаем оценку…</b><div className="progress" role="progressbar" aria-label="Считаем оценку"><i /></div><p className="smallnote">Расчёт занимает до 40 секунд. Другие вкладки можно открывать.</p></div></div>;
-  if (st.error) return <div className="tabc"><div className="card box err" role="alert"><b>Не удалось загрузить данные</b> <button type="button" className="btn" onClick={st.retry}>Повторить</button></div></div>;
-  const V = valuationModel(st.data, ctx.dividends), M = V.models;
+  if (st?.forbidden) return <div className="tabc"><EmptyCard title={t('Оценка доступна пользователям каталога')}>{t('Войдите под учётной записью с доступом к каталогу.')}</EmptyCard></div>;
+  if (!st || st.loading) return <div className="tabc"><div className="card box"><b>{t('Считаем оценку…')}</b><div className="progress" role="progressbar" aria-label={t('Считаем оценку')}><i /></div><p className="smallnote">{t('Первый расчёт по эмитенту занимает до 45 секунд, потом оценка открывается сразу. Другие вкладки можно открывать.')}</p></div></div>;
+  if (st.error) return <div className="tabc"><div className="card box err" role="alert"><b>{t('Не удалось загрузить данные')}</b> <button type="button" className="btn" onClick={st.retry}>{t('Повторить')}</button></div></div>;
+  const V = valuationModel(st.data, ctx.dividends?.last), M = V.models;
   const ok = M.filter(m => m.v != null), off = M.filter(m => m.v == null);
-  if (!ok.length) return <div className="tabc"><div className="card box empty"><b>Оценку сейчас не посчитать</b><p>Ни один метод не подходит, причины ниже. Чаще всего мешает то, что у акции нет свежей цены.{!V.price && V.date ? ` Последняя сделка по акции была ${dfmt(V.date)}.` : ''}</p>
-    <ul>{M.map(m => <li key={m.k}><b>{MNAME[m.k][0]} · {MNAME[m.k][1]}</b><span>{WHY[m.why] || m.why}</span></li>)}</ul></div></div>;
-  const above = V.p2v >= 100, ratio = V.p2v / 100;
-  const verdict = V.p2v == null ? 'не сравнить с оценкой' : above ? (ratio >= 1.5 ? `выше оценки в ${nf(ratio, 1)} раза` : `выше оценки на ${roundedDisplayValue(V.p2v - 100)}%`) : `ниже оценки на ${roundedDisplayValue(100 - V.p2v)}%`;
+  if (!ok.length) return <div className="tabc"><div className="card box empty"><b>{t('Оценку сейчас не посчитать')}</b><p>{t('Ни один метод не подходит, причины ниже. Чаще всего мешает то, что у акции нет свежей цены.')}{!V.price && V.date ? ' ' + t('Последняя сделка по акции была {d}.', { d: dfmt(V.date) }) : ''}</p>
+    <ul>{M.map(m => <li key={m.k}><b>{mname(m.k, 0)} · {mname(m.k, 1)}</b><span>{why(m)}</span></li>)}</ul></div></div>;
+  const above = V.p2v >= 100;
   const vals = [V.price, ...ok.flatMap(m => [m.lo, m.hi, m.v])].filter(x => x > 0);
   const L0 = Math.log10(Math.min(...vals) / 1.35), L1 = Math.log10(Math.max(...vals) * 1.35), X = v => (Math.log10(v) - L0) / (L1 - L0) * 100;
   const ticks = []; for (let e = Math.floor(L0); e <= Math.ceil(L1); e++) [1, 2, 5].forEach(k => { const v = k * 10 ** e; if (X(v) > 3 && X(v) < 97) ticks.push(v); });
   const tk = ticks.length > 7 ? ticks.filter((_, i) => i % 2 === 0) : ticks;
-  const basis = m => m.k === 'gordon' ? `Последний дивиденд ${perShare(V.lastDiv?.o)} сум, рост ${V.g == null ? '—' : nf(V.g, 1)}% в год, требуемая доходность ${V.r == null ? '—' : nf(V.r, 2)}%` : `${m.k === 'peers_pb' || m.k === 'justified_pb' ? 'Капитал' : 'Прибыль'} на акцию × ${m.k === 'justified_pb' ? 'обоснованный P/B' : `медиана ${MNAME[m.k][1]} у ${m.peers ?? '—'} аналогов`} (${m.mult == null ? '—' : nf(m.mult, 2)})`;
-  const csv = () => [['Метод', 'Оценка, сум', 'От', 'До'], ...ok.map(m => [MNAME[m.k][0], m.v, m.lo, m.hi])];
+  const basis = m => m.k === 'gordon'
+    ? t('Последний дивиденд {d} сум, рост {g}% в год, требуемая доходность {r}%', { d: perShare(V.lastDiv?.o), g: V.g == null ? '—' : nf(V.g, 1), r: V.r == null ? '—' : nf(V.r, 2) })
+    : t('{what} на акцию × {how} ({m})', { what: m.k === 'peers_pb' || m.k === 'justified_pb' ? t('Капитал') : t('Прибыль'), how: m.k === 'justified_pb' ? t('обоснованный P/B') : t('медиана {x} у {n} аналогов', { x: MNAME[m.k][1], n: m.peers ?? '—' }), m: m.mult == null ? '—' : nf(m.mult, 2) });
+  const csv = () => [[t('Метод'), t('Оценка, сум'), t('От'), t('До')], ...ok.map(m => [mname(m.k, 0), m.v, m.lo, m.hi])];
   return <div className="tabc">
+    {ctx.ccy === 'USD' && <p className="gnote">{t('Цена и оценка — в сумах на акцию: так их считает биржа.')}</p>}
     <div className="fvtop">
-      <div className="card kpi"><span>Цена акции</span><b>{perShare(V.price)}<small>сум</small></b><em>на {dfmt(V.date)}</em></div>
-      <div className="card kpi"><span>Расчётная оценка</span><b>{perShare(V.v)}<small>сум</small></b><em>середина {ok.length} {plural(ok.length, 'метода', 'методов', 'методов')} · от {perShare(V.lo)} до {perShare(V.hi)}</em></div>
-      <div className="card kpi fvv"><span className="pill" style={{ '--pc': above ? 'var(--danger)' : 'var(--success)' }}>Цена {verdict}</span><p>Посчитано по отчётности за {V.per} год. Оценка не прогнозирует цену акции.</p></div>
+      <div className="card kpi"><span>{t('Цена акции')}</span><b>{perShare(V.price)}<small>{t('сум')}</small></b><em>{t('на {d}', { d: dfmt(V.date) })}</em></div>
+      <div className="card kpi"><span>{t('Расчётная оценка')}</span><b>{perShare(V.v)}<small>{t('сум')}</small></b><em>{t('середина {n} {w} · от {a} до {b}', { n: ok.length, w: tn(ok.length, 'метода', 'методов', 'методов'), a: perShare(V.lo), b: perShare(V.hi) })}</em></div>
+      <div className="card kpi fvv"><span className="pill" style={{ '--pc': above ? 'var(--danger)' : 'var(--success)' }}>{t('Цена {v}', { v: verdictOf(V.p2v) })}</span><p>{t('Посчитано по отчётности за {p} год. Оценка не прогнозирует цену акции.', { p: V.per })}</p></div>
     </div>
-    {V.wide && <div className="warn">Методы расходятся больше чем в 3 раза, поэтому одной итоговой цифре верить трудно. Ниже каждый метод отдельно.</div>}
-    <div className="card box"><div className="hrow"><div><h3>Как считали</h3><p className="sub">Сум на одну акцию · шкала логарифмическая</p></div><span className="sp" /><CsvButton name={`${ctx.co.ticker}-valuation`} rows={csv} /></div>
-      <div className="meth">{ok.map((m, i) => <div key={m.k} className="mrow"><div className="ml"><b>{MNAME[m.k][0]} <span className="muted">· {MNAME[m.k][1]}</span></b><small>{basis(m)}</small></div>
-        <div className="trk">{m.lo > 0 && m.hi > 0 && <s className="rg" style={{ left: `${X(m.lo)}%`, width: `${X(m.hi) - X(m.lo)}%` }} title={`Разброс: ${perShare(m.lo)} – ${perShare(m.hi)} сум`} />}
-          {V.v > 0 && <span className="md" style={{ left: `${X(V.v)}%` }} />}{V.price > 0 && <span className="pl" style={{ left: `${X(V.price)}%` }} />}{i === 0 && V.price > 0 && <span className="lab" style={{ left: `${X(V.price)}%` }}>цена</span>}
+    {V.wide && <div className="warn">{t('Методы расходятся больше чем в 3 раза, поэтому одной итоговой цифре верить трудно. Ниже каждый метод отдельно.')}</div>}
+    <div className="card box"><div className="hrow"><div><h3>{t('Как считали')}</h3><p className="sub">{t('Сум на одну акцию · шкала логарифмическая')}</p></div><span className="sp" /><CsvButton name={`${ctx.co.ticker}-valuation`} rows={csv} /></div>
+      <div className="meth">{ok.map((m, i) => <div key={m.k} className="mrow"><div className="ml"><b>{mname(m.k, 0)} <span className="muted">· {mname(m.k, 1)}</span></b><small>{basis(m)}</small></div>
+        <div className="trk">{m.lo > 0 && m.hi > 0 && <s className="rg" style={{ left: `${X(m.lo)}%`, width: `${X(m.hi) - X(m.lo)}%` }} title={t('Разброс: {a} – {b} сум', { a: perShare(m.lo), b: perShare(m.hi) })} />}
+          {V.v > 0 && <span className="md" style={{ left: `${X(V.v)}%` }} />}{V.price > 0 && <span className="pl" style={{ left: `${X(V.price)}%` }} />}{i === 0 && V.price > 0 && <span className="lab" style={{ left: `${X(V.price)}%` }}>{t('цена')}</span>}
           <i className="dot" style={{ left: `${X(m.v)}%` }} /></div>
         <div className="mv">{perShare(m.v)}<small>{perShare(m.lo)} – {perShare(m.hi)}</small></div></div>)}
         <div className="mrow axis"><div className="ml" /><div className="trk">{tk.map(v => <span key={v} style={{ left: `${X(v)}%` }}>{perShare(v)}</span>)}</div><div className="mv" /></div></div>
-      <div className="mleg"><span><i style={{ width: 12, height: 12, borderRadius: '50%', background: '#a39ae6' }} />оценка метода</span><span><i style={{ width: 22, height: 8, borderRadius: 999, background: 'color-mix(in srgb,#a39ae6 35%,transparent)' }} />разброс</span><span><i style={{ width: 2, height: 14, background: 'var(--accent)' }} />цена акции</span><span><i style={{ height: 14, borderLeft: '2px dashed var(--muted)' }} />итоговая оценка</span></div>
-      {off.length > 0 && <p className="smallnote" style={{ marginTop: 12 }}>Не применялись: {off.map(m => `${MNAME[m.k][0]} — ${WHY[m.why] || m.why}`).join('; ')}.</p>}
-      <details style={{ marginTop: 12 }}><summary>Допущения расчёта</summary><p>Требуемая доходность — {V.r == null ? '—' : nf(V.r, 2)}% в год, долгосрочный рост — {V.g == null ? '—' : nf(V.g, 1)}%. Аналоги берутся того же типа, стандарта и года отчётности. Разброс по аналогам считается от первой до третьей четверти выборки, для дивидендной модели — при доходности ±1 п.п.</p></details>
+      <div className="mleg"><span><i style={{ width: 12, height: 12, borderRadius: '50%', background: '#a39ae6' }} />{t('оценка метода')}</span><span><i style={{ width: 22, height: 8, borderRadius: 999, background: 'color-mix(in srgb,#a39ae6 35%,transparent)' }} />{t('разброс')}</span><span><i style={{ width: 2, height: 14, background: 'var(--accent)' }} />{t('цена акции')}</span><span><i style={{ height: 14, borderLeft: '2px dashed var(--muted)' }} />{t('итоговая оценка')}</span></div>
+      {off.length > 0 && <p className="smallnote" style={{ marginTop: 12 }}>{t('Не применялись:')} {off.map(m => `${mname(m.k, 0)} — ${why(m)}`).join('; ')}.</p>}
+      <details style={{ marginTop: 12 }}><summary>{t('Допущения расчёта')}</summary><p>{t('Требуемая доходность — {r}% в год, долгосрочный рост — {g}%. Аналоги берутся того же типа, стандарта и года отчётности. Разброс по аналогам считается от первой до третьей четверти выборки, для дивидендной модели — при доходности ±1 п.п.', { r: V.r == null ? '—' : nf(V.r, 2), g: V.g == null ? '—' : nf(V.g, 1) })}</p></details>
     </div></div>;
 }
 
-/** /api/dividends/{T} items as decision rows, newest first. */
-export const dividendRows = data => (data?.items || []).filter(d => d.decision_date).map(d => ({ d: String(d.decision_date).slice(0, 10), o: num(d.ordinary_amount), op: num(d.ordinary_percent), p: num(d.preferred_amount), pp: num(d.preferred_percent), s: d.ordinary_start, e: d.ordinary_end }))
-  .sort((a, b) => b.d.localeCompare(a.d));
+const YIELD_NOTE = { no_recent: 'не было выплаты за последний год', no_price: 'нет свежей цены акции', last_to_price: 'последний дивиденд к цене акции' };
 
+/** «Дивиденды» of /api/catalog/issuer/{T}/dividends: every figure arrives computed. */
 export function DividendsTab({ ctx }) {
   if (ctx.dividendsState === 'loading') return <div className="tabc"><div className="card box skel" aria-busy="true"><span className="sk-line" /><span className="sk-line short" /></div></div>;
-  if (ctx.dividendsState === 'error') return <div className="tabc"><div className="card box err" role="alert"><b>Не удалось загрузить данные</b></div></div>;
-  const D = ctx.dividends || [], mk = ctx.market[ctx.co.ticker] || {}, price = num(mk.price), DEPO = ctx.depositRate;
-  if (!D.length) return <div className="tabc"><EmptyCard title="Компания не объявляла дивиденды">В базе нет решений о выплате за последние 10 лет.</EmptyCard></div>;
-  const lastO = D.find(d => d.o > 0), recent = lastO && daysAgo(lastO.d) <= 366 ? lastO : null, yld = recent && price ? recent.o / price * 100 : null;
-  const ep = num(mk.ep), paid = D.filter(d => d.o > 0).length, since = D[D.length - 1].d.slice(0, 4);
-  const yldNote = !recent ? 'не было выплаты за последний год' : !price ? 'нет свежей цены акции' : 'последний дивиденд к цене акции';
-  const bars = [['Дивидендная доходность', yld, '#52bd92'], ['Прибыль к цене (E/P)', ep > 0 ? ep : null, '#a39ae6'], ['Депозит в сумах, ЦБ', DEPO, 'var(--muted)']];
+  if (ctx.dividendsState === 'error') return <div className="tabc"><div className="card box err" role="alert"><b>{t('Не удалось загрузить данные')}</b></div></div>;
+  const P = ctx.dividends, D = P.rows;
+  if (!D.length) return <div className="tabc"><EmptyCard title={t('Компания не объявляла дивиденды')}>{t('В базе нет решений о выплате за последние 10 лет.')}</EmptyCard></div>;
+  const lastO = P.last, unpaid = P.total - P.paid;
+  const bars = [[t('Дивидендная доходность'), P.yield, '#52bd92'], [t('Прибыль к цене (E/P)'), P.ep, '#a39ae6'], [t('Депозит в сумах, ЦБ'), P.deposit, 'var(--muted)']];
   const bmax = Math.max(1e-9, ...bars.map(b => b[1] || 0));
-  const years = {}; D.forEach(d => { const y = +d.d.slice(0, 4); years[y] = (years[y] || 0) + (d.o || 0); });
-  const ys = []; for (let y = +since; y <= new Date().getFullYear(); y++) ys.push(y);
-  const ymax = Math.max(...ys.map(y => years[y] || 0));
+  const ymax = Math.max(0, ...P.years.map(y => y.v));
   return <div className="tabc">
+    {ctx.ccy === 'USD' && <p className="gnote">{t('Дивиденды — в сумах на акцию: так их объявляет компания.')}</p>}
     <div className="dkp">
-      <div className="card kpi"><span>Последний дивиденд</span><b>{lastO ? perShare(lastO.o) : '—'}<small>сум на акцию</small></b><em>{lastO ? 'решение ' + dfmt(lastO.d) : 'по обычным акциям не платили'}</em></div>
-      <div className="card kpi"><span>Дивидендная доходность</span><b>{yld == null ? '—' : nf(yld, 2) + '%'}</b><em>{yldNote}</em></div>
-      <div className="card kpi"><span>Выплат по обычной акции</span><b>{paid} <small>из {D.length}</small></b><em>{D.length - paid ? `решений с ${since} года; в ${D.length - paid} ${plural(D.length - paid, 'случае', 'случаях', 'случаях')} не платили` : `решений с ${since} года, платили каждый раз`}</em></div>
+      <div className="card kpi"><span>{t('Последний дивиденд')}</span><b>{lastO ? perShare(lastO.o) : '—'}<small>{t('сум на акцию')}</small></b><em>{lastO ? t('решение {d}', { d: dfmt(lastO.d) }) : t('по обычным акциям не платили')}</em></div>
+      <div className="card kpi"><span>{t('Дивидендная доходность')}</span><b>{P.yield == null ? '—' : nf(P.yield, 2) + '%'}</b><em>{t(YIELD_NOTE[P.yieldNote])}</em></div>
+      <div className="card kpi"><span>{t('Выплат по обычной акции')}</span><b>{P.paid} <small>{t('из {n}', { n: P.total })}</small></b><em>{unpaid ? t('решений с {y} года; в {n} {w} не платили', { y: P.since, n: unpaid, w: tn(unpaid, 'случае', 'случаях', 'случаях') }) : t('решений с {y} года, платили каждый раз', { y: P.since })}</em></div>
     </div>
-    <div className="card box"><h3>Дивиденды и депозит</h3><p className="sub">{yld == null || DEPO == null ? 'Доходность сейчас не посчитать, поэтому на полосах только то, что есть.' : yld < DEPO ? `Депозит в сумах сейчас даёт на ${nf(DEPO - yld, 1)} п.п. больше, чем дивиденды.` : `Дивиденды дают на ${nf(yld - DEPO, 1)} п.п. больше депозита.`}</p>
+    <div className="card box"><h3>{t('Дивиденды и депозит')}</h3><p className="sub">{P.gap == null ? t('Доходность сейчас не посчитать, поэтому на полосах только то, что есть.') : P.gap < 0 ? t('Депозит в сумах сейчас даёт на {n} п.п. больше, чем дивиденды.', { n: nf(-P.gap, 1) }) : t('Дивиденды дают на {n} п.п. больше депозита.', { n: nf(P.gap, 1) })}</p>
       <div className="cmp">{bars.map(([l, v, c]) => <div key={l}><span>{l}</span><s style={{ '--bc': c, width: `${v == null ? 0 : v / bmax * 100}%` }} /><em>{v == null ? '—' : nf(v, 2) + '%'}</em></div>)}</div>
-      <p className="smallnote" style={{ marginTop: 10 }}>Ставка по депозитам — средняя по данным ЦБ. Доходность посчитана по последней цене без учёта даты закрытия реестра.</p></div>
-    {ymax > 0 && <div className="card box"><h3>Дивиденд на обычную акцию по годам</h3><p className="sub">Сум на акцию, по году решения</p>
-      <div className="dbars">{ys.map(y => { const v = years[y] || 0; return <div key={y} title={`${y}: ${v ? perShare(v) + ' сум' : 'не платили'}`}>{v ? <em>{perShare(v)}</em> : null}<s className={v ? '' : 'z'} style={{ height: `${v / ymax * 100}%` }} /><span>{String(y).slice(2)}</span></div>; })}</div></div>}
-    <div className="card box"><div className="hrow"><h3>История выплат</h3><span className="sp" /><CsvButton name={`${ctx.co.ticker}-dividends`} rows={() => [['Решение', 'Обычная, сум', 'Привилег., сум', 'Реестр', 'Выплата до'], ...D.map(d => [d.d, d.o, d.p, d.s, d.e])]} /></div>
-      <div className="tbl"><table className="dvt" data-own-export><thead><tr><th>Решение</th><th>Обычная акция, сум</th><th>Привилег., сум</th><th>Реестр → выплата до</th></tr></thead><tbody>
-        {D.map(d => <tr key={d.d + d.o} className={d.o > 0 || d.p > 0 ? '' : 'zero'}><td>{dfmt(d.d)}</td><td title={d.op ? nf(d.op, 2) + '% от номинала' : ''}>{d.o > 0 ? perShare(d.o) : <span className="muted">не платили</span>}</td><td title={d.pp ? nf(d.pp, 2) + '% от номинала' : ''}>{d.p > 0 ? perShare(d.p) : <span className="muted">—</span>}</td><td>{d.s ? `${dfmt(d.s)} → ${dfmt(d.e)}` : '—'}</td></tr>)}
-      </tbody></table></div><p className="smallnote" style={{ marginTop: 10 }}>При наведении на сумму видно, сколько это процентов от номинала.</p></div>
+      <p className="smallnote" style={{ marginTop: 10 }}>{t('Ставка по депозитам — средняя по данным ЦБ. Доходность посчитана по последней цене без учёта даты закрытия реестра.')}</p></div>
+    {ymax > 0 && <div className="card box"><h3>{t('Дивиденд на обычную акцию по годам')}</h3><p className="sub">{t('Сум на акцию, по году решения')}</p>
+      <div className="dbars">{P.years.map(({ y, v }) => <div key={y} title={`${y}: ${v ? perShare(v) + ' ' + t('сум') : t('не платили')}`}>{v ? <em>{perShare(v)}</em> : null}<s className={v ? '' : 'z'} style={{ height: `${v / ymax * 100}%` }} /><span>{String(y).slice(2)}</span></div>)}</div></div>}
+    <div className="card box"><div className="hrow"><h3>{t('История выплат')}</h3><span className="sp" /><CsvButton name={`${ctx.co.ticker}-dividends`} rows={() => [[t('Решение'), t('Обычная, сум'), t('Привилег., сум'), t('Реестр'), t('Выплата до')], ...D.map(d => [d.d, d.o, d.p, d.s, d.e])]} /></div>
+      <div className="tbl"><table className="dvt" data-own-export><thead><tr><th>{t('Решение')}</th><th>{t('Обычная акция, сум')}</th><th>{t('Привилег., сум')}</th><th>{t('Реестр → выплата до')}</th></tr></thead><tbody>
+        {D.map(d => <tr key={d.d + d.o} className={d.o > 0 || d.p > 0 ? '' : 'zero'}><td>{dfmt(d.d)}</td><td title={d.op ? t('{n}% от номинала', { n: nf(d.op, 2) }) : ''}>{d.o > 0 ? perShare(d.o) : <span className="muted">{t('не платили')}</span>}</td><td title={d.pp ? t('{n}% от номинала', { n: nf(d.pp, 2) }) : ''}>{d.p > 0 ? perShare(d.p) : <span className="muted">—</span>}</td><td>{d.s ? `${dfmt(d.s)} → ${dfmt(d.e)}` : '—'}</td></tr>)}
+      </tbody></table></div><p className="smallnote" style={{ marginTop: 10 }}>{t('При наведении на сумму видно, сколько это процентов от номинала.')}</p></div>
   </div>;
 }
 
@@ -111,39 +113,40 @@ export function ReportsTab({ ctx }) {
   const cf = ctx.ui.cf;
   if (!ctx.index) return <div className="tabc"><div className="card box skel" aria-busy="true"><span className="sk-line" /><span className="sk-line short" /></div></div>;
   const last = N.filter(r => r.d && r.y).sort((a, b) => (b.y * 10 + (b.q || 5)) - (a.y * 10 + (a.q || 5)))[0];
-  const qn = q => ({ 1: '3 мес.', 2: '6 мес.', 3: '9 мес.', 4: '12 мес.' })[q];
+  const qn = q => t({ 1: '3 мес.', 2: '6 мес.', 3: '9 мес.', 4: '12 мес.' }[q]);
   const ft = r => [r.xls ? 'XLSX' : '', r.pdf ? 'PDF' : ''].filter(Boolean).join(' · ');
-  const chip = r => { const href = r.xls || r.pdf; const body = <><b>{r.d ? dfmt(r.d, false) : 'файл'}</b><small>{ft(r) || 'нет файла'}</small></>;
-    return href ? <a className={`fchip ${r === last ? 'last' : ''}`} href={href} target="_blank" rel="noreferrer" title={`Опубликован ${dfmt(r.d)}${r.guess ? ' · год определён по дате публикации' : ''}`}>{body}</a> : <span className={`fchip ${r === last ? 'last' : ''}`}>{body}</span>; };
+  const chip = r => { const href = r.xls || r.pdf; const body = <><b>{r.d ? dfmt(r.d, false) : t('файл')}</b><small>{ft(r) || t('нет файла')}</small></>;
+    return href ? <a className={`fchip ${r === last ? 'last' : ''}`} href={href} target="_blank" rel="noreferrer" title={`${t('Опубликован {d}', { d: dfmt(r.d) })}${r.guess ? ' · ' + t('год определён по дате публикации') : ''}`}>{body}</a> : <span className={`fchip ${r === last ? 'last' : ''}`}>{body}</span>; };
   let body;
   if (cf === 'NSBU') {
     const ys = [...new Set(N.map(r => r.y).filter(Boolean))].sort((a, b) => b - a);
-    body = <table className="cfg" data-own-export><thead><tr><th>Год</th><th>3 мес.</th><th>6 мес.</th><th>9 мес.</th><th title="Годовой отчёт">12 мес.</th></tr></thead>
+    body = <table className="cfg" data-own-export><thead><tr><th>{t('Год')}</th><th>{t('3 мес.')}</th><th>{t('6 мес.')}</th><th>{t('9 мес.')}</th><th title={t('Годовой отчёт')}>{t('12 мес.')}</th></tr></thead>
       <tbody>{ys.map(y => <tr key={y}><td><b>{y}</b></td>{[1, 2, 3, 0].map(q => { const r = N.find(x => x.y === y && x.q === q); return r ? <td key={q}>{chip(r)}</td> : <td key={q} className="no">—</td>; })}</tr>)}</tbody></table>;
   } else {
     const L = (cf === 'MSFO' ? MS : AU).slice().sort((a, b) => (b.d || '').localeCompare(a.d || ''));
-    body = L.length ? <table className="cfg" data-own-export><thead><tr><th>За год</th><th>Опубликован</th><th>Файл</th></tr></thead><tbody>{L.map(r => <tr key={`${r.y}-${r.q}-${r.d}`}><td><b>{r.y || '—'}</b>{r.guess && <> <span className="muted tip" title="Год в источнике не указан, определён по дате публикации">≈</span></>}</td><td>{dfmt(r.d)}</td><td>{chip(r)}</td></tr>)}</tbody></table> : <p className="placeholder">Отчётов этого типа нет</p>;
+    body = L.length ? <table className="cfg" data-own-export><thead><tr><th>{t('За год')}</th><th>{t('Опубликован')}</th><th>{t('Файл')}</th></tr></thead><tbody>{L.map(r => <tr key={`${r.y}-${r.q}-${r.d}`}><td><b>{r.y || '—'}</b>{r.guess && <> <span className="muted tip" title={t('Год в источнике не указан, определён по дате публикации')}>≈</span></>}</td><td>{dfmt(r.d)}</td><td>{chip(r)}</td></tr>)}</tbody></table> : <p className="placeholder">{t('Отчётов этого типа нет')}</p>;
   }
   return <div className="tabc">
-    <div className="card box cfbar"><div className="lt"><span>Последний отчёт</span><b>НСБУ · {last ? (last.q ? `${qn(last.q)} ${last.y}` : `${last.y} год`) : '—'}</b> <span style={{ display: 'inline' }} className="muted">· опубликован {last ? dfmt(last.d) : '—'}</span></div><span className="sp" />
-      {last?.xls && <a className="btn" href={last.xls} target="_blank" rel="noreferrer">Скачать XLSX</a>}
-      {last && <Menu primary label="Разобрать отчёт" items={AN.map(([k, l]) => [l, () => ctx.onAnalyze?.(last.raw, k)])} />}</div>
-    <div className="card box"><div className="hrow"><h3>Все отчёты</h3><span className="sp" />
-      <Seg label="Тип отчёта" value={cf} onChange={v => ctx.setUi({ cf: v })} options={[['NSBU', 'НСБУ', { count: N.length, disabled: !N.length }], ['MSFO', 'МСФО', { count: MS.length, disabled: !MS.length }], ['Audition', 'Аудит', { count: AU.length, disabled: !AU.length }]]} /></div>
-      <div className="tbl" role="region" aria-label="Финансовые отчёты" tabIndex={0}>{body}</div>
-      <p className="smallnote" style={{ marginTop: 10 }}>Файлы взяты с openinfo.uz. Нажмите на дату, чтобы скачать отчёт. Последний обведён рамкой.</p></div>
+    <div className="card box cfbar"><div className="lt"><span>{t('Последний отчёт')}</span><b>{t('НСБУ')} · {last ? (last.q ? `${qn(last.q)} ${last.y}` : t('{y} год', { y: last.y })) : '—'}</b> <span style={{ display: 'inline' }} className="muted">· {t('опубликован {d}', { d: last ? dfmt(last.d) : '—' })}</span></div><span className="sp" />
+      {last?.xls && <a className="btn" href={last.xls} target="_blank" rel="noreferrer">{t('Скачать XLSX')}</a>}
+      {last && <Menu primary label={t('Разобрать отчёт')} items={AN.map(([k, l]) => [t(l), () => ctx.onAnalyze?.(last.raw, k)])} />}</div>
+    <div className="card box"><div className="hrow"><h3>{t('Все отчёты')}</h3><span className="sp" />
+      <Seg label={t('Тип отчёта')} value={cf} onChange={v => ctx.setUi({ cf: v })} options={[['NSBU', t('НСБУ'), { count: N.length, disabled: !N.length }], ['MSFO', t('МСФО'), { count: MS.length, disabled: !MS.length }], ['Audition', t('Аудит'), { count: AU.length, disabled: !AU.length }]]} /></div>
+      <div className="tbl" role="region" aria-label={t('Финансовые отчёты')} tabIndex={0}>{body}</div>
+      <p className="smallnote" style={{ marginTop: 10 }}>{t('Файлы взяты с openinfo.uz. Нажмите на дату, чтобы скачать отчёт. Последний обведён рамкой.')}</p></div>
     {ctx.reportsExtra}
   </div>;
 }
 
 const TONE = { positive: ['var(--success)', 'позитивная'], neutral: ['var(--muted)', 'нейтральная'], negative: ['var(--danger)', 'негативная'] };
-const srcName = s => String(s || '').replace(' — material facts', ' · существенный факт').replace(/ — .*$/, '');
+const toneName = g => TONE[g.tone] ? t(TONE[g.tone][1]) : '';
+const srcName = s => String(s || '').replace(' — material facts', ' · ' + t('существенный факт')).replace(/ — .*$/, '');
 export function NewsTab({ ctx }) {
   const st = ctx.news;
   if (!st || (!st.data && !st.error)) return <div className="tabc"><div className="card box skel" aria-busy="true"><span className="sk-line" /><span className="sk-line short" /></div></div>;
-  if (st.error) return <div className="tabc"><div className="card box err" role="alert"><b>Не удалось загрузить данные</b></div></div>;
-  const A = (st.data.items || []).map(n => ({ d: String(n.published_at || '').slice(0, 10), src: n.source || '', tone: n.tone, type: n.type, imp: n.impact, title: n.title_ru || n.title || '', url: safe(n.url) }));
-  if (!A.length) return <div className="tabc"><EmptyCard title="За последние 90 дней новостей нет">Здесь будут статьи СМИ о компании и её существенные факты.</EmptyCard></div>;
+  if (st.error) return <div className="tabc"><div className="card box err" role="alert"><b>{t('Не удалось загрузить данные')}</b></div></div>;
+  const A = (st.data.items || []).map(n => ({ d: String(n.published_at || '').slice(0, 10), src: n.source || '', tone: n.tone, type: n.type, imp: n.impact, title: n[`title_${lang()}`] || n.title_ru || n.title || '', url: safe(n.url) }));
+  if (!A.length) return <div className="tabc"><EmptyCard title={t('За последние 90 дней новостей нет')}>{t('Здесь будут статьи СМИ о компании и её существенные факты.')}</EmptyCard></div>;
   const S = { pos: A.filter(n => n.tone === 'positive').length, neu: A.filter(n => n.tone !== 'positive' && n.tone !== 'negative').length, neg: A.filter(n => n.tone === 'negative').length };
   const nCo = A.filter(n => n.type === 'corporate_event').length, nMk = A.length - nCo, cn = ctx.ui.cn;
   const L = A.filter(n => cn === 'all' || (cn === 'co' ? n.type === 'corporate_event' : n.type !== 'corporate_event'));
@@ -152,16 +155,16 @@ export function NewsTab({ ctx }) {
     if (byKey[key]) { byKey[key].dates.push(n.d); return; } byKey[key] = { ...n, clean, fact, dates: [n.d] }; groups.push(byKey[key]); });
   const tot = S.pos + S.neu + S.neg || 1;
   return <div className="tabc">
-    <div className="card box"><div className="hrow"><div><h3>Новости за 90 дней</h3><p className="sub">{A.length} {plural(A.length, 'материал', 'материала', 'материалов')}: {S.pos} {plural(S.pos, 'позитивный', 'позитивных', 'позитивных')}, {S.neu} {plural(S.neu, 'нейтральный', 'нейтральных', 'нейтральных')}, {S.neg} {plural(S.neg, 'негативный', 'негативных', 'негативных')}</p></div><span className="sp" />
-      <Seg label="Тип новостей" value={cn} onChange={v => ctx.setUi({ cn: v })} options={[['all', 'Все', { count: A.length }], ['co', 'О компании', { count: nCo, disabled: !nCo }], ['mk', 'Рынок и отрасль', { count: nMk, disabled: !nMk }]]} /></div>
-      <div className="tone" title="Тональность новостей">{[['pos', 'var(--success)'], ['neu', 'var(--border-hover)'], ['neg', 'var(--danger)']].map(([k, c]) => <i key={k} style={{ width: `${S[k] / tot * 100}%`, background: c }} />)}</div></div>
+    <div className="card box"><div className="hrow"><div><h3>{t('Новости за 90 дней')}</h3><p className="sub">{A.length} {tn(A.length, 'материал', 'материала', 'материалов')}: {S.pos} {tn(S.pos, 'позитивный', 'позитивных', 'позитивных')}, {S.neu} {tn(S.neu, 'нейтральный', 'нейтральных', 'нейтральных')}, {S.neg} {tn(S.neg, 'негативный', 'негативных', 'негативных')}</p></div><span className="sp" />
+      <Seg label={t('Тип новостей')} value={cn} onChange={v => ctx.setUi({ cn: v })} options={[['all', t('Все'), { count: A.length }], ['co', t('О компании'), { count: nCo, disabled: !nCo }], ['mk', t('Рынок и отрасль'), { count: nMk, disabled: !nMk }]]} /></div>
+      <div className="tone" title={t('Тональность новостей')}>{[['pos', 'var(--success)'], ['neu', 'var(--border-hover)'], ['neg', 'var(--danger)']].map(([k, c]) => <i key={k} style={{ width: `${S[k] / tot * 100}%`, background: c }} />)}</div></div>
     <div className="card box"><ul className="nl">{groups.map(g => <li key={g.fact ? g.clean : g.title + g.d} style={{ '--tc': TONE[g.tone] ? TONE[g.tone][0] : 'var(--muted)' }}>
-      <span className="td" title={TONE[g.tone] ? TONE[g.tone][1] : ''} />
+      <span className="td" title={toneName(g)} />
       {g.url ? <a href={g.url} target="_blank" rel="noreferrer">{g.fact ? g.clean : g.title}{g.dates.length > 1 && <span className="cnt">×{g.dates.length}</span>}</a> : <span>{g.fact ? g.clean : g.title}</span>}
-      {g.imp === 'high' ? <span className="imp">важно</span> : <span />}
-      <small>{g.dates.length > 1 ? 'последний ' : ''}{dfmt(g.d)} · {srcName(g.src)}</small>
-      {g.dates.length > 1 && <details><summary>Все даты ↓</summary><div>{g.dates.map(d => <span key={d}>{dfmt(d, false)}</span>)}</div></details>}</li>)}</ul>
-      {groups.some(g => g.dates.length > 1) && <p className="smallnote" style={{ marginTop: 8 }}>Одинаковые раскрытия (например, сделки с аффилированными лицами) собраны в одну строку.</p>}</div>
+      {g.imp === 'high' ? <span className="imp">{t('важно')}</span> : <span />}
+      <small>{g.dates.length > 1 ? t('последний') + ' ' : ''}{dfmt(g.d)} · {srcName(g.src)}</small>
+      {g.dates.length > 1 && <details><summary>{t('Все даты ↓')}</summary><div>{g.dates.map(d => <span key={d}>{dfmt(d, false)}</span>)}</div></details>}</li>)}</ul>
+      {groups.some(g => g.dates.length > 1) && <p className="smallnote" style={{ marginTop: 8 }}>{t('Одинаковые раскрытия (например, сделки с аффилированными лицами) собраны в одну строку.')}</p>}</div>
   </div>;
 }
 
@@ -173,53 +176,58 @@ export const badgeCount = b => b ? (b.blocking || 0) + (b.warnings || 0) : 0;
 
 function DqCell({ hits, have, row }) {
   const [open, setOpen] = React.useState(false);
-  if (row === 'have') return hits.length ? <span className="dqc na" title={hits[0].txt}>—</span> : <span className="dqc" style={{ '--dc': 'var(--success)' }} aria-label="есть">✓</span>;
+  if (row === 'have') return hits.length ? <span className="dqc na" title={hits[0].txt}>—</span> : <span className="dqc" style={{ '--dc': 'var(--success)' }} aria-label={t('есть')}>✓</span>;
   if (have) return <span className="dqc na">·</span>;
-  if (!hits.length) return <span className="dqc" style={{ '--dc': 'var(--success)' }} aria-label="нет расхождений">✓</span>;
+  if (!hits.length) return <span className="dqc" style={{ '--dc': 'var(--success)' }} aria-label={t('нет расхождений')}>✓</span>;
   const top = hits.slice().sort((x, y) => rank[y.lvl] - rank[x.lvl])[0], text = hits.map(x => x.txt).join('\n');
   return <button type="button" className="dqc" style={{ '--dc': DQC[top.lvl] }} title={text} aria-label={text} aria-expanded={open} onClick={() => setOpen(o => !o)}>{top.lvl === 'block' ? '✕' : '!'}{open && <span className="dqpop" role="tooltip">{text}</span>}</button>;
 }
 
 export function QualityTab({ ctx }) {
-  const { co, grid } = ctx, a = ctx.badge, S = dqSummary(co, ctx.unit);
+  const { co, grid } = ctx, a = ctx.badge;
+  const checks = co.dq.map(c => ({ ...c, txt: dqText(c, grid.short, ctx.unit, ctx.UC) }));
   const stTxt = !a ? ['Проверки не было', 'info'] : a.blocking ? ['Есть блокирующие ошибки', 'block'] : a.warnings ? ['Есть предупреждения', 'warn'] : ['Ошибок нет', 'ok'];
   const at = a?.last_run_at ? `${dfmt(a.last_run_at.slice(0, 10))}, ${a.last_run_at.slice(11, 16)}` : '—';
-  const list = S.c.filter(x => x.lvl !== 'info').sort((x, y) => rank[y.lvl] - rank[x.lvl] || x.y - y.y);
+  const list = checks.filter(x => x.lvl !== 'info').sort((x, y) => rank[y.lvl] - rank[x.lvl] || x.y - y.y);
   const withheld = a?.metrics_withheld || [], reasons = a?.reasons || [];
   return <div className="tabc">
-    <div className="card box"><div className="hrow"><div><h3>Аудитор сайта</h3><p className="sub">Автоматическая сверка данных эмитента · последняя проверка {at}</p></div><span className="sp" /><span className="dqs" style={{ '--dc': DQC[stTxt[1]] }}>{stTxt[1] === 'block' ? '✕ ' : stTxt[1] === 'warn' ? '! ' : stTxt[1] === 'ok' ? '✓ ' : ''}{stTxt[0]}</span></div>
+    <div className="card box"><div className="hrow"><div><h3>{t('Аудитор сайта')}</h3><p className="sub">{t('Автоматическая сверка данных эмитента · последняя проверка {at}', { at })}</p></div><span className="sp" /><span className="dqs" style={{ '--dc': DQC[stTxt[1]] }}>{stTxt[1] === 'block' ? '✕ ' : stTxt[1] === 'warn' ? '! ' : stTxt[1] === 'ok' ? '✓ ' : ''}{t(stTxt[0])}</span></div>
       {a ? <><div className="pos" style={{ marginTop: 12 }}>
-        <div className="card"><span>Блокирующих ошибок</span><b style={{ color: a.blocking ? 'var(--danger)' : 'inherit' }}>{a.blocking || 0}</b><p>из-за них показатели скрываются с карточки</p></div>
-        <div className="card"><span>Предупреждений</span><b style={{ color: a.warnings ? '#d6a35e' : 'inherit' }}>{a.warnings || 0}</b><p>показатели видны, но требуют проверки</p></div>
-        <div className="card"><span>Скрыто до исправления</span><b style={{ fontSize: 15, lineHeight: 1.35 }}>{withheld.length ? withheld.map(m => MW[m] || m).join(', ') : 'ничего'}</b></div></div>
-        {reasons.length > 0 && <ul className="dql">{reasons.map(r => <li key={r} style={{ '--dc': 'var(--danger)' }}><b>Причина</b><span>{cap(r)}</span></li>)}</ul>}</>
-        : <p className="smallnote">{ctx.badgeState === 'error' ? 'Не удалось загрузить итог аудитора.' : 'По этому эмитенту аудитор ещё не запускался.'}</p>}
+        <div className="card"><span>{t('Блокирующих ошибок')}</span><b style={{ color: a.blocking ? 'var(--danger)' : 'inherit' }}>{a.blocking || 0}</b><p>{t('из-за них показатели скрываются с карточки')}</p></div>
+        <div className="card"><span>{t('Предупреждений')}</span><b style={{ color: a.warnings ? '#d6a35e' : 'inherit' }}>{a.warnings || 0}</b><p>{t('показатели видны, но требуют проверки')}</p></div>
+        <div className="card"><span>{t('Скрыто до исправления')}</span><b style={{ fontSize: 15, lineHeight: 1.35 }}>{withheld.length ? withheld.map(m => MW[m] ? t(MW[m]) : m).join(', ') : t('ничего')}</b></div></div>
+        {reasons.length > 0 && <ul className="dql">{reasons.map(r => <li key={r} style={{ '--dc': 'var(--danger)' }}><b>{t('Причина')}</b><span>{cap(r)}</span></li>)}</ul>}</>
+        : <p className="smallnote">{ctx.badgeState === 'error' ? t('Не удалось загрузить итог аудитора.') : t('По этому эмитенту аудитор ещё не запускался.')}</p>}
     </div>
-    <div className="card box"><div className="hrow"><div><h3>Где именно расходится</h3><p className="sub">Проверка строк отчётности НСБУ по годам · наведите на значок (на телефоне — нажмите), чтобы увидеть цифры</p></div></div>
-      <div className="tbl" style={{ marginTop: 10 }}><table className="dqg" data-own-export><thead><tr><th>Проверка</th>{grid.all.map(i => <th key={i} className={i === ctx.sel ? 'cur' : ''}>{axisLabel(grid, i)}</th>)}</tr></thead><tbody>
-        {DQROWS.map(([k, l, h]) => <tr key={k}><td>{l}<small>{h}</small></td>{grid.all.map(i => <td key={i}><DqCell row={k} hits={S.c.filter(x => x.row === k && x.y === i)} have={S.c.some(x => x.row === 'have' && x.y === i)} /></td>)}</tr>)}</tbody></table></div>
-      {list.length ? <div className="dqd">{list.slice(0, 12).map((x, j) => <div key={j} style={{ '--dc': DQC[x.lvl] }}><b>{grid.short[x.y]}</b><span>{x.lvl === 'block' ? 'ошибка' : 'предупреждение'}</span><br />{x.txt}</div>)}</div> : <p className="smallnote" style={{ marginTop: 10 }}>По строкам отчётности расхождений не найдено.</p>}
-      <p className="smallnote" style={{ marginTop: 10 }}>Годы с ошибкой в балансе не участвуют в расчёте коэффициентов и графиков — на вкладках они пропускаются или заменяются ближайшим годом.</p>
+    <div className="card box"><div className="hrow"><div><h3>{t('Где именно расходится')}</h3><p className="sub">{t('Проверка строк отчётности НСБУ по годам · наведите на значок (на телефоне — нажмите), чтобы увидеть цифры')}</p></div></div>
+      <div className="tbl" style={{ marginTop: 10 }}><table className="dqg" data-own-export><thead><tr><th>{t('Проверка')}</th>{grid.all.map(i => <th key={i} className={i === ctx.sel ? 'cur' : ''}>{axisLabel(grid, i)}</th>)}</tr></thead><tbody>
+        {DQROWS.map(([k, l, h]) => <tr key={k}><td>{t(l)}<small>{t(h)}</small></td>{grid.all.map(i => <td key={i}><DqCell row={k} hits={checks.filter(x => x.row === k && x.y === i)} have={checks.some(x => x.row === 'have' && x.y === i)} /></td>)}</tr>)}</tbody></table></div>
+      {list.length ? <div className="dqd">{list.slice(0, 12).map((x, j) => <div key={j} style={{ '--dc': DQC[x.lvl] }}><b>{grid.short[x.y]}</b><span>{x.lvl === 'block' ? t('ошибка') : t('предупреждение')}</span><br />{x.txt}</div>)}</div> : <p className="smallnote" style={{ marginTop: 10 }}>{t('По строкам отчётности расхождений не найдено.')}</p>}
+      <p className="smallnote" style={{ marginTop: 10 }}>{t('Годы с ошибкой в балансе не участвуют в расчёте коэффициентов и графиков — на вкладках они пропускаются или заменяются ближайшим годом.')}</p>
     </div>
     <Registry ctx={ctx} />
   </div>;
 }
 
+/** Labels of another issuer's own period keys: '2024', «9 мес. 2026». */
+const shortOf = keys => keys.map(k => k.startsWith('asof:') ? t('{m} мес. {y}', { m: +k.slice(10, 12), y: k.slice(5, 9) }) : k);
+
 function Registry({ ctx }) {
-  if (!ctx.group) return <PeersPending ctx={ctx} />;
+  if (!ctx.registry) return <PeersPending ctx={ctx} />;
   const f = ctx.ui.dqf;
-  const reg = Object.values(ctx.group).map(c => ({ t: c.ticker, au: c.audit || null, q: dqSummary(c, ctx.unit), bank: c.kind === 'bank' }))
-    .filter(r => f === 'all' || (f === 'bank' ? r.bank : !r.bank))
-    .sort((x, y) => ((y.au?.blocking || 0) + y.q.block) - ((x.au?.blocking || 0) + x.q.block) || ((y.au?.warnings || 0) + y.q.warn) - ((x.au?.warnings || 0) + x.q.warn));
-  const top = r => r.au?.reasons?.[0] || (r.q.c.find(x => x.lvl === 'block') || r.q.c.find(x => x.lvl === 'warn') || {}).txt || '—';
-  return <div className="card box"><div className="hrow"><div><h3>Реестр расхождений</h3><p className="sub">Все эмитенты с загруженной отчётностью · сначала с ошибками</p></div><span className="sp" />
-    <Seg label="Тип эмитента" value={f} onChange={v => ctx.setUi({ dqf: v })} options={[['all', 'Все'], ['ent', 'Предприятия'], ['bank', 'Банки']]} />
-    <CsvButton name="registry" rows={() => [['Эмитент', 'Аудитор: ошибки', 'Аудитор: предупреждения', 'Ошибок в строках', 'Предупреждений', 'Главная причина'], ...reg.map(r => [r.t, r.au?.blocking ?? '', r.au?.warnings ?? '', r.q.block, r.q.warn, top(r)])]} /></div>
-    <div className="tbl" style={{ marginTop: 10 }}><table className="rvt dqr" data-own-export><thead><tr><th>Эмитент</th><th>Аудитор сайта</th><th>Ошибок в строках</th><th>Предупр.</th><th>Главная причина</th></tr></thead><tbody>
+  // The registry compares issuers in sums whatever the page's currency.
+  const U = unitText(ctx.unit, 'UZS');
+  const top = r => r.audit?.reasons?.[0] || (r.top ? dqText(r.top, shortOf(r.top.keys), ctx.unit, U) : '—');
+  const reg = ctx.registry.filter(r => f === 'all' || (f === 'bank' ? r.bank : !r.bank))
+    .sort((x, y) => ((y.audit?.blocking || 0) + y.block) - ((x.audit?.blocking || 0) + x.block) || ((y.audit?.warnings || 0) + y.warn) - ((x.audit?.warnings || 0) + x.warn));
+  return <div className="card box"><div className="hrow"><div><h3>{t('Реестр расхождений')}</h3><p className="sub">{t('Все эмитенты с загруженной отчётностью · сначала с ошибками')}</p></div><span className="sp" />
+    <Seg label={t('Тип эмитента')} value={f} onChange={v => ctx.setUi({ dqf: v })} options={[['all', t('Все')], ['ent', t('Предприятия')], ['bank', t('Банки')]]} />
+    <CsvButton name="registry" rows={() => [[t('Эмитент'), t('Аудитор: ошибки'), t('Аудитор: предупреждения'), t('Ошибок в строках'), t('Предупреждений'), t('Главная причина')], ...reg.map(r => [r.t, r.audit?.blocking ?? '', r.audit?.warnings ?? '', r.block, r.warn, top(r)])]} /></div>
+    <div className="tbl" style={{ marginTop: 10 }}><table className="rvt dqr" data-own-export><thead><tr><th>{t('Эмитент')}</th><th>{t('Аудитор сайта')}</th><th>{t('Ошибок в строках')}</th><th>{t('Предупр.')}</th><th>{t('Главная причина')}</th></tr></thead><tbody>
       {reg.map(r => <tr key={r.t} className={r.t === ctx.co.ticker ? 'me' : 'click'} onClick={r.t === ctx.co.ticker ? undefined : () => ctx.openIssuer(r.t)}>
-        <td><b>{ctx.names[r.t] || r.t}</b><small>{r.t} · {r.bank ? 'банк' : ctx.sectorOf(r.t)}</small></td>
-        <td>{r.au ? <span className="dqs" style={{ '--dc': r.au.blocking ? 'var(--danger)' : r.au.warnings ? '#d6a35e' : 'var(--success)' }}>{r.au.blocking || 0} / {r.au.warnings || 0}</span> : <span className="muted">—</span>}</td>
-        <td className={`n ${r.q.block ? 'neg' : ''}`}>{r.q.block}</td><td className="n">{r.q.warn}</td><td>{cap(top(r))}</td></tr>)}
+        <td><b>{ctx.names[r.t] || r.t}</b><small>{r.t} · {r.bank ? t('банк') : ctx.sectorOf(r.t)}</small></td>
+        <td>{r.audit ? <span className="dqs" style={{ '--dc': r.audit.blocking ? 'var(--danger)' : r.audit.warnings ? '#d6a35e' : 'var(--success)' }}>{r.audit.blocking || 0} / {r.audit.warnings || 0}</span> : <span className="muted">—</span>}</td>
+        <td className={`n ${r.block ? 'neg' : ''}`}>{r.block}</td><td className="n">{r.warn}</td><td>{cap(top(r))}</td></tr>)}
     </tbody></table></div>
-    <p className="smallnote" style={{ marginTop: 10 }}>«Аудитор сайта» — ошибки / предупреждения из проверки uzstock.uz. «Ошибок в строках» — проверки отчётности, которые страница делает сама по тем же данным.</p></div>;
+    <p className="smallnote" style={{ marginTop: 10 }}>{t('«Аудитор сайта» — ошибки / предупреждения из проверки uzstock.uz. «Ошибок в строках» — проверки отчётности, которые сервер делает по тем же данным.')}</p></div>;
 }

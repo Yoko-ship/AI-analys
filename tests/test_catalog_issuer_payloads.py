@@ -1,0 +1,65 @@
+"""The issuer page's browser tests read what the server really sends.
+
+tests/fixtures/catalog_issuer_payloads.json holds the /view, /compare and
+/dividends answers for the five real issuers of catalog_issuers.json, built
+by the server code itself. This test fails when the server's answer changes
+and the fixture was not rebuilt:
+
+    PYTHONPATH=. python tests/test_catalog_issuer_payloads.py --write
+"""
+import json
+import sys
+from datetime import date
+from pathlib import Path
+from unittest import mock
+
+FIXTURES = Path(__file__).parent / 'fixtures'
+OUT = FIXTURES / 'catalog_issuer_payloads.json'
+TODAY = date(2026, 12, 19)
+# Companies of e2e/catalog-issuer.spec.js and its screener answer.
+SECTORS = {'ABKZ': 'manufacturing', 'CBSK': 'construction', 'AGMKP': 'mining', 'HMKB': 'finance', 'SQBN': 'finance'}
+SCREENER = {'rows': [{'ticker': t, 'sector': s, 'pe': 7.5, 'pb': 0.9, 'ep': 13.3, 'dy': 4, 'roe': 12, 'price': 1000, 'market_date': '2026-12-18'}
+                     for t, s in SECTORS.items()]}
+DIVIDENDS = [{'decision_date': '2026-06-20', 'ordinary_amount': 120, 'ordinary_start': '2026-07-01', 'ordinary_end': '2026-08-20'},
+             {'decision_date': '2024-06-14', 'ordinary_amount': 95},
+             {'decision_date': '2023-06-10', 'ordinary_amount': 0}]
+
+
+def _rate(day):
+    """A made-up CBU dollar rate that rises over time (the real one needs the network)."""
+    day = date.fromisoformat(str(day))
+    return 8000 + (day.year - 2020) * 900 + day.month * 10
+
+
+def build():
+    from server import http
+    from server.catalog import issuer_service as svc, peer_pack, usd_rates
+    issuers = json.loads((FIXTURES / 'catalog_issuers.json').read_text(encoding='utf-8'))
+    issuers.pop('_source', None)
+
+    def columns(ticker, **kw):
+        f = issuers[ticker]
+        return {'template': f['kind'], 'columns': [{'key': k} for k in f['columns']],
+                'rows': [{'id': line, 'cells': {k: {'value': x} for k, x in zip(f['columns'], values)}} for line, values in f['lines'].items()]}
+
+    pack = {'issuers': {t: {**f, 'name': t, 'sector': SECTORS[t], 'audit': None} for t, f in issuers.items()}}
+    market = svc.market_map(SCREENER)
+    with mock.patch.object(peer_pack, 'load_columns', columns), mock.patch.object(peer_pack, 'build', lambda: pack), \
+            mock.patch.object(peer_pack, 'fingerprint', lambda: 'fixture'), mock.patch.object(usd_rates, 'usd_rate', _rate), \
+            mock.patch.object(usd_rates, 'today', lambda: TODAY):
+        svc.clear()
+        out = {'view': {'UZS': {t: svc.statement(t) for t in issuers}, 'USD': {'ABKZ': svc.statement('ABKZ', 'USD')}},
+               'compare': {'UZS': {t: svc.compare(t, 'UZS', market, 'fixture') for t in issuers}, 'USD': {'ABKZ': svc.compare('ABKZ', 'USD', market, 'fixture')}},
+               'dividends': {'ABKZ': svc.dividends('ABKZ', DIVIDENDS, market['ABKZ'], 17.13, today=TODAY)}}
+        svc.clear()
+    return json.loads(json.dumps(http._json_safe(out)))
+
+
+def test_browser_fixture_is_what_the_server_sends_now():
+    assert OUT.exists(), 'build it: PYTHONPATH=. python tests/test_catalog_issuer_payloads.py --write'
+    assert json.loads(OUT.read_text(encoding='utf-8')) == build(), 'rebuild: PYTHONPATH=. python tests/test_catalog_issuer_payloads.py --write'
+
+
+if __name__ == '__main__' and '--write' in sys.argv:
+    OUT.write_text(json.dumps(build(), ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+    print(OUT, OUT.stat().st_size)

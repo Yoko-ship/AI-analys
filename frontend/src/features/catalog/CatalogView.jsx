@@ -539,6 +539,8 @@ function CatalogScreen({ language, token, addToast, initialStatus, user, theme, 
   const [year, setYear] = useState("");
   const [quarter, setQuarter] = useState(0);
   const [analysisType, setAnalysisType] = useState("financial");
+  // «Разобрать отчёт» on the issuer page picks the report and the analysis and starts it.
+  const [autoRun, setAutoRun] = useState(false);
   const [compareTicker, setCompareTicker] = useState("");
   const [compareYear, setCompareYear] = useState("");
   const [compareQuarter, setCompareQuarter] = useState(0);
@@ -773,6 +775,12 @@ function CatalogScreen({ language, token, addToast, initialStatus, user, theme, 
 
   const needsComparePeriod = ["quarter_compare", "annual_compare"].includes(analysisType);
   const needsCompareTicker = analysisType === "multi_company";
+  useEffect(() => {
+    if (!autoRun || !ticker || !year) return;
+    setAutoRun(false);
+    // A comparison still needs its second report or company: the controls wait for it.
+    if (!needsComparePeriod && !needsCompareTicker) handleRunAnalysis();
+  }, [autoRun, ticker, form, year, quarter, analysisType]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const catalogSectors = React.useMemo(() => orderSectors(new Set(catalogComps.map((c) => c.sector || "other")))
     .sort((a, b) => sectorLabel(lang, a).localeCompare(sectorLabel(lang, b), lang)), [catalogComps, lang]);
@@ -1078,7 +1086,8 @@ function CatalogScreen({ language, token, addToast, initialStatus, user, theme, 
               <IssuerPage ticker={ticker} companies={catalogComps} func={terminal.func} onFunc={code => terminal.go({func:code})}
                 onOpenIssuer={selectIssuer} index={index} user={user} apiFetch={apiFetch} form={terminal.form} onForm={terminal.setForm}
                 onSync={() => handleSync(ticker)} syncing={syncing} theme={theme} onToggleTheme={onToggleTheme}
-                onAnalyze={(report, type) => { setAnalysisType(type); handleSelectReport({form:"NSBU", year:report.year, quarter:Number(report.quarter || 0)}); }}
+                onAnalyze={(report, type) => { setAnalysisType(type); handleSelectReport({form:"NSBU", year:report.year, quarter:Number(report.quarter || 0)}); setAutoRun(true); }}
+                language={lang}
                 reportsExtra={cfAnalysis}>
               {indexLoading && <p className="muted" role="status">{clg(lang, 'loading')}</p>}
               <section className="catalog-company-overview">

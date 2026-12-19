@@ -3,9 +3,11 @@
  * industrial issuers and banks, one «Год / Суммы / Валюта» bar for every
  * tab, and on a phone an app shell with a bottom bar and sheets.
  *
- * Statements are read once per issuer; peers (/api/catalog/peer-pack and
- * the screener) only when a comparing tab first opens. Changing the year
- * or the units recomputes on the client and asks the server nothing.
+ * Every figure is computed by the server (server/catalog/issuer_*.py) for
+ * every period at once: /view for the issuer's own tabs, /compare for its
+ * peers (read when a comparing tab first opens), /dividends for «Дивиденды».
+ * Changing the year or the scale asks the server nothing; changing the
+ * currency reads the dollar version once.
  */
 import React from 'react';
 import { useCatalogRequests } from '../../../shared/CatalogData.jsx';
@@ -13,23 +15,21 @@ import { sectorLabel } from '../../../shared/marketCopy.jsx';
 import { useScreenData } from '../terminal/TerminalPanels.jsx';
 import { BankBS, BankOverview, BankPL, BankPeers } from './BankTabs.jsx';
 import { PeersTab, RatioTab } from './CompareTabs.jsx';
-import { DividendsTab, NewsTab, QualityTab, ReportsTab, ValuationTab, badgeCount, dividendRows } from './ExtraTabs.jsx';
+import { DividendsTab, NewsTab, QualityTab, ReportsTab, ValuationTab, badgeCount } from './ExtraTabs.jsx';
 import { IndustryBS, IndustryOverview, IndustryPL } from './IndustryTabs.jsx';
 import { BottomNav, IssuerSheet, MoreSheet, PeriodSheet, SECTIONS, sectionOf } from './MobileShell.jsx';
-import { UNIT_LABEL, availYears, buildGrid, company, mergeSeries, money, packRows, peerAt, peerYear, plural, selYear, seriesFromRows, tableRows } from './model.js';
+import { lang, setLang, t, tn } from './i18n.js';
+import { UNIT_LABEL, availYears, company, defaultScale, dfmt, money, nf, scaleForCurrency, selYear, unitText } from './model.js';
 import './issuer.css';
 
 export const TABS = [['SUM', 'Обзор'], ['PL', 'Прибыль и убыток'], ['BS', 'Баланс'], ['RAT', 'Коэффициенты'], ['FV', 'Оценка'], ['RV', 'Аналоги'], ['DVD', 'Дивиденды'], ['CF', 'Отчёты'], ['CN', 'Новости']];
 const WITH_YEAR = new Set(['SUM', 'PL', 'BS', 'RAT', 'RV']);
 const NEEDS_PEERS = new Set(['RAT', 'RV', 'DQ']);
-const YEAR_KEY = 'uz_catalog_period', UNIT_KEY = 'uz_catalog_unit';
-const SUPPORTED = new Set(['industry', 'bank']);
+const YEAR_KEY = 'uz_catalog_period', UNIT_KEY = 'uz_catalog_unit', CCY_KEY = 'uz_catalog_ccy';
 const PHONE = '(max-width: 620px)';
-const SCREENER = '/api/terminal/screener?form=NSBU&scope=separate';
-/** Screener rows by every ticker of the issuer. */
-const marketMap = screener => { const m = {}; (screener?.rows || []).forEach(r => { for (const t of [r.ticker, ...(r.tickers || [])]) if (t && !m[t]) m[t] = r; }); return m; };
 
-const columnsUrl = (ticker, view) => `/api/company/${encodeURIComponent(ticker)}/financials/columns?${new URLSearchParams({ form: 'NSBU', scope: 'separate', freq: 'annual', view, from_year: '2020', include_sources: 'false', include_ratios: 'false' })}`;
+const issuerUrl = (ticker, what, params = {}) => `/api/catalog/issuer/${encodeURIComponent(ticker)}/${what}${Object.keys(params).length ? `?${new URLSearchParams(params)}` : ''}`;
+const status = error => Number(/HTTP (\d{3})/.exec(error?.message || '')?.[1]) || 0;
 const urlParam = name => new URL(window.location.href).searchParams.get(name);
 function writeParams(values) {
   const url = new URL(window.location.href);
@@ -42,6 +42,12 @@ const store = (key, value) => { try { localStorage.setItem(key, value); } catch 
 /** URL ?y=2025 | ?y=2026-09-30 ↔ grid key '2025' | 'asof:2026-09-30'. */
 const keyFromParam = v => !v ? null : /^\d{4}$/.test(v) ? v : /^\d{4}-\d{2}-\d{2}$/.test(v) ? `asof:${v}` : null;
 const paramFromKey = k => k ? k.replace(/^asof:/, '') : null;
+const initialCcy = () => (urlParam('c') || stored(CCY_KEY) || '').toUpperCase() === 'USD' ? 'USD' : 'UZS';
+const SCALES = ['bn', 'mn', 'th'];
+// A link names its scale only when it differs from its currency's default; a
+// link that names the currency takes the scale from itself, not from storage.
+const initialUnit = ccy => SCALES.includes(urlParam('u')) ? urlParam('u')
+  : !urlParam('c') && SCALES.includes(stored(UNIT_KEY)) ? stored(UNIT_KEY) : defaultScale(ccy);
 
 export function useMedia(query) {
   const [match, setMatch] = React.useState(() => window.matchMedia(query).matches);
@@ -49,50 +55,39 @@ export function useMedia(query) {
   return match;
 }
 
-/** Both statement views of one issuer; a missing NSBU filing is «no reports», not a failure. */
-function useStatements(ticker) {
+/**
+ * One server payload read through the catalog cache. The previous payload
+ * stays on screen while the next one (another currency) loads.
+ */
+function useServerRead(url) {
   const { read, version } = useCatalogRequests();
   const [attempt, setAttempt] = React.useState(0);
   const [state, setState] = React.useState({});
   React.useEffect(() => {
-    if (!ticker) return undefined;
+    if (!url) return undefined;
     let alive = true;
-    setState(s => ({ key: `${ticker}:${version}:${attempt}`, loading: true, prev: s.data && s.ticker === ticker ? s.data : null }));
-    Promise.all([read(columnsUrl(ticker, 'template')), read(columnsUrl(ticker, 'full'))])
-      .then(([tpl, full]) => { if (alive) setState({ ticker, data: { tpl, full } }); })
-      .catch(error => { if (alive) setState({ ticker, error: /HTTP 4(04|22)/.test(error.message) ? 'missing' : 'network' }); });
+    setState(s => ({ url, loading: true, prev: s.data ? { url: s.url, data: s.data } : s.prev || null }));
+    read(url)
+      .then(data => { if (alive) setState({ url, data }); })
+      .catch(error => { if (alive) setState(s => ({ url, error: status(error) || 'network', prev: s.prev })); });
     return () => { alive = false; };
-  }, [ticker, read, version, attempt]);
-  return { ...state, retry: () => setAttempt(n => n + 1) };
+  }, [url, read, version, attempt]);
+  return { ...(state.url === url ? state : { loading: !!url }), retry: () => setAttempt(n => n + 1) };
 }
 
 /**
- * Peer pack and screener, read on first need and kept for the visit by the
- * catalog cache. The pack (statement lines) is cheap and drives every
- * comparison; the screener only adds market multiples, so it arrives on its
- * own and never holds the comparison back.
+ * The comparison is read twice in parallel: without today's prices (fast,
+ * statements only) and with them; the priced version wins when it arrives,
+ * so the market multiples never hold the comparison back.
  */
-function usePeers(enabled) {
-  const { read, version } = useCatalogRequests();
-  const [attempt, setAttempt] = React.useState(0);
-  const [state, setState] = React.useState({});
-  React.useEffect(() => {
-    if (!enabled) return undefined;
-    let alive = true;
-    setState(s => (s.pack ? s : { loading: true, screener: s.screener }));
-    read('/api/catalog/peer-pack')
-      .then(pack => { if (alive) setState(s => ({ ...s, loading: false, error: false, pack })); })
-      .catch(() => { if (alive) setState(s => ({ ...s, loading: false, error: true })); });
-    read(SCREENER)
-      .then(screener => { if (alive) setState(s => ({ ...s, screener })); })
-      .catch(() => { if (alive) setState(s => ({ ...s, screener: { rows: [] } })); });
-    return () => { alive = false; };
-  }, [enabled, read, version, attempt]);
-  return { ...state, retry: () => setAttempt(n => n + 1) };
+function useCompare(ticker, ccy, enabled) {
+  const plain = useServerRead(enabled ? issuerUrl(ticker, 'compare', { ccy }) : null);
+  const priced = useServerRead(enabled ? issuerUrl(ticker, 'compare', { ccy, market: 'true' }) : null);
+  const data = priced.data || plain.data || null;
+  return { data, error: !data && plain.error ? plain.error : null, retry: () => { plain.retry(); priced.retry(); } };
 }
 
-/** The valuation takes up to ~45 s: read once per issuer through the catalog
- * cache, so returning to «Оценка» is instant and a sync recalculates it. */
+/** The valuation is calculated once per issuer on the server (≈45 s the first time) and kept there. */
 function useValuation(ticker, enabled) {
   const { read, peek, version } = useCatalogRequests();
   const [state, setState] = React.useState(null);
@@ -103,7 +98,9 @@ function useValuation(ticker, enabled) {
     let alive = true;
     const cached = peek(url);
     setState(cached ? { url, data: cached } : { url, loading: true });
-    read(url).then(data => { if (alive) setState({ url, data }); }, () => { if (alive) setState({ url, error: true }); });
+    read(url).then(data => { if (alive) setState({ url, data }); }, error => {
+      if (alive) setState([401, 403].includes(status(error)) ? { url, forbidden: true } : { url, error: true });
+    });
     return () => { alive = false; };
   }, [url, enabled, read, peek, version, attempt]);
   return state && state.url === url ? { ...state, retry: () => setAttempt(n => n + 1) } : (enabled ? { loading: true } : null);
@@ -111,11 +108,22 @@ function useValuation(ticker, enabled) {
 
 const INITIAL_UI = phone => ({ plv: phone ? 'bridge' : 'flow', rv: { sort: 'rev', dir: -1, own: false, more: false, view: 'fin' }, brv: { view: 'fin', sort: 'as', dir: -1 }, mx: { own: true }, ch: 'peers', chSel: null, cf: 'NSBU', cn: 'all', dqf: 'all' });
 
-export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer, index, user, apiFetch, form, onForm, onSync, syncing, theme, onToggleTheme, onAnalyze, reportsExtra, children }) {
+/** «1 $ = 12 650 сум»: the CBU rates the chosen period was converted at. */
+function UsdNote({ co, sel }) {
+  const r = co.rates?.[sel];
+  if (!r) return null;
+  const rate = v => v == null ? '—' : nf(v, 0);
+  return <p className="gnote ccy-note">{t('Суммы в долларах США. Баланс пересчитан по курсу ЦБ на дату баланса ({d}: 1 $ = {s} сум), отчёт о прибылях — по среднему курсу ЦБ за период (1 $ = {f} сум). Коэффициенты считаются в сумах.', { d: dfmt(r.date), s: rate(r.stock), f: rate(r.flow) })}</p>;
+}
+
+export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer, index, user, apiFetch, form, onForm, onSync, syncing, theme, onToggleTheme, onAnalyze, reportsExtra, language = 'ru', children }) {
+  setLang(language);
   const phone = useMedia(PHONE);
   const tab = func;
-  const st = useStatements(form === 'MSFO' || func === 'REC' ? null : ticker);
-  const [unit, setUnitState] = React.useState(() => ['bn', 'mn', 'th'].includes(urlParam('u')) ? urlParam('u') : ['bn', 'mn', 'th'].includes(stored(UNIT_KEY)) ? stored(UNIT_KEY) : 'bn');
+  const [ccy, setCcyState] = React.useState(initialCcy);
+  const [ccyNotice, setCcyNotice] = React.useState(false);
+  const view = useServerRead(form === 'MSFO' || func === 'REC' || !ticker ? null : issuerUrl(ticker, 'view', { ccy }));
+  const [unit, setUnitState] = React.useState(() => initialUnit(ccy));
   const [periodKey, setPeriodKey] = React.useState(() => keyFromParam(urlParam('y')) || keyFromParam(stored(YEAR_KEY)));
   const [ui, setUiState] = React.useState(() => INITIAL_UI(window.matchMedia(PHONE).matches));
   const setUi = React.useCallback(patch => setUiState(s => ({ ...s, ...patch })), []);
@@ -123,133 +131,133 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
   const [sectionTabs, setSectionTabs] = React.useState({ fin: 'PL', cmp: 'RAT', val: 'FV' });
   React.useEffect(() => { setUi({ chSel: null, cf: 'NSBU', cn: 'all' }); }, [ticker, setUi]);
 
-  const data = st.data || st.prev;
-  const kind = data?.tpl?.template;
-  const built = React.useMemo(() => {
-    if (!data || !SUPPORTED.has(data.tpl?.template)) return null;
-    const keys = [...(data.tpl.columns || []), ...(data.full?.columns || [])].map(c => c.key);
-    const grid = buildGrid(keys);
-    if (!grid.n) return null;
-    const k = data.tpl.template;
-    const d = mergeSeries(seriesFromRows(k, grid, tableRows(data.tpl)), seriesFromRows(k, grid, tableRows(data.full)));
-    return { grid, co: company(ticker, k, d, grid) };
-  }, [data, ticker]);
-  const co = built?.co, grid = built?.grid;
+  const writeUnit = React.useCallback((u, c) => { setUnitState(u); store(UNIT_KEY, u); writeParams({ u: u === defaultScale(c) ? null : u }); }, []);
+  const setUnit = u => writeUnit(u, ccy);
+  const setCcy = React.useCallback(c => {
+    if (c === ccy) return;
+    writeUnit(scaleForCurrency(unit, ccy, c), c);
+    setCcyState(c); store(CCY_KEY, c); writeParams({ c: c === 'USD' ? 'usd' : null });
+  }, [ccy, unit, writeUnit]);
+  // Without the CBU dollar rates the page says so and goes back to sums.
+  React.useEffect(() => { if (view.error === 503 && ccy === 'USD') { setCcyNotice(true); setCcy('UZS'); } }, [view.error, ccy, setCcy]);
+  React.useEffect(() => { if (ccy === 'USD') setCcyNotice(false); }, [ccy]);
+
+  // While another currency loads, the same issuer's figures stay on screen.
+  const ownPrefix = ticker ? issuerUrl(ticker, 'view') : '';
+  const shown = view.data || (view.prev?.url.startsWith(`${ownPrefix}?`) ? view.prev.data : null);
+  const co = React.useMemo(() => shown?.supported ? company(ticker, shown) : null, [shown, ticker]);
+  const grid = co?.grid;
   const hasData = co && availYears(co).length > 0;
   const sel = co ? selYear(co, periodKey != null ? grid.index[periodKey] : null) : 0;
+  const shownCcy = shown?.ccy || 'UZS';
 
   const choosePeriod = i => { const key = grid.keys[i]; setPeriodKey(key); store(YEAR_KEY, key); writeParams({ y: paramFromKey(key) }); };
-  const setUnit = u => { setUnitState(u); store(UNIT_KEY, u); writeParams({ u: u === 'bn' ? null : u }); };
-  React.useEffect(() => { if (periodKey) writeParams({ y: paramFromKey(periodKey) }); if (unit !== 'bn') writeParams({ u: unit }); }, [ticker]); // eslint-disable-line react-hooks/exhaustive-deps
+  React.useEffect(() => { if (periodKey) writeParams({ y: paramFromKey(periodKey) }); if (unit !== 'bn') writeParams({ u: unit }); if (ccy === 'USD') writeParams({ c: 'usd' }); }, [ticker]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const needPeers = !!co && (NEEDS_PEERS.has(tab) || (co.kind === 'bank' && tab === 'SUM'));
-  const pk = usePeers(needPeers);
-  const market = React.useMemo(() => marketMap(pk.screener), [pk.screener]);
+  const cmp = useCompare(ticker, shownCcy, needPeers);
+  const compare = cmp.data?.supported ? cmp.data : null;
   const badgeState = useScreenData(co ? `/api/audit/badge/${encodeURIComponent(ticker)}` : null, { ticker, func: 'DQ', form: 'NSBU' });
   const badge = badgeState.data || null;
-  const group = React.useMemo(() => {
-    if (!pk.pack || !grid) return null;
-    const out = {};
-    for (const [t, iss] of Object.entries(pk.pack.issuers || {})) {
-      if (!SUPPORTED.has(iss.kind)) continue;
-      out[t] = company(t, iss.kind, seriesFromRows(iss.kind, grid, packRows(iss)), grid, { audit: iss.audit, sector: iss.sector, name: iss.name });
-    }
-    if (co) out[co.ticker] = { ...co, audit: out[co.ticker]?.audit || badge || null, sector: out[co.ticker]?.sector ?? co.sector, name: out[co.ticker]?.name };
-    return out;
-  }, [pk.pack, grid, co, badge]);
 
   const meta = companies.find(c => c.ticker === ticker || (c.tickers || []).includes(ticker)) || {};
-  const sector = index?.sector || meta.sector || group?.[ticker]?.sector || 'other';
-  const names = React.useMemo(() => { const n = {}; companies.forEach(c => { n[c.ticker] = c.company_name || c.ticker; }); Object.entries(pk.pack?.issuers || {}).forEach(([t, i]) => { n[t] = n[t] || i.name || t; }); return n; }, [companies, pk.pack]);
-  const sectorOf = t => sectorLabel('ru', group?.[t]?.sector || companies.find(c => c.ticker === t)?.sector || 'other');
+  const issuers = React.useMemo(() => compare?.issuers || {}, [compare]);
+  const sector = index?.sector || meta.sector || compare?.sector || 'other';
+  const names = React.useMemo(() => { const n = {}; companies.forEach(c => { n[c.ticker] = c.company_name || c.ticker; }); Object.entries(issuers).forEach(([x, i]) => { n[x] = n[x] || i.name || x; }); return n; }, [companies, issuers]);
+  const sectorOf = x => sectorLabel(lang(), issuers[x]?.sector || companies.find(c => c.ticker === x)?.sector || 'other');
   const peers = React.useMemo(() => {
-    if (!group || !co) return null;
-    const year = peerYear(co, sel), at = peerAt(group, co.kind, year, market);
-    const all = Object.keys(at).filter(t => t !== co.ticker), same = all.filter(t => group[t].sector === sector);
-    return { year, at, all, same, pool: all };
-  }, [group, co, sel, market, sector]);
+    const entry = compare?.sel?.[sel];
+    if (!entry) return null;
+    const year = compare.years[entry.year];
+    return { year: entry.year, at: year.at, all: year.all, same: year.same, entry };
+  }, [compare, sel]);
 
-  const aiReport = useScreenData(co && tab === 'SUM' && co.kind !== 'bank' ? `/api/v1/issuers/${encodeURIComponent(ticker)}/ai-report?standard=nsbu&scope=separate&lang=ru` : null, { ticker, func: 'SUM', form: 'NSBU' });
-  const divState = useScreenData(co && (tab === 'DVD' || tab === 'FV') ? `/api/dividends/${encodeURIComponent(ticker)}` : null, { ticker, func: 'DVD', form: 'NSBU' });
+  const aiReport = useScreenData(co && tab === 'SUM' && co.kind !== 'bank' ? `/api/v1/issuers/${encodeURIComponent(ticker)}/ai-report?standard=nsbu&scope=separate&lang=${lang()}` : null, { ticker, func: 'SUM', form: 'NSBU' });
+  const divState = useScreenData(co && (tab === 'DVD' || tab === 'FV') ? issuerUrl(ticker, 'dividends') : null, { ticker, func: 'DVD', form: 'NSBU' });
   const news = useScreenData(co && tab === 'CN' ? `/api/news/ticker/${encodeURIComponent(ticker)}?limit=30&days=90` : null, { ticker, func: 'CN', form: 'NSBU' });
   // Every read below waits for the page to be known as industrial or bank:
   // the old screens that other templates keep make their own requests.
-  const valuation = useValuation(ticker, !!co && tab === 'FV' && !!user?.is_admin);
-  const mk = useScreenData(co && tab === 'DVD' && !needPeers ? SCREENER : null, { ticker, func: 'DVD', form: 'NSBU' });
-  const screener = pk.screener || mk.data;
-  const marketAll = React.useMemo(() => { if (Object.keys(market).length) return market; return marketMap(mk.data); }, [market, mk.data]);
+  const valuation = useValuation(ticker, !!co && tab === 'FV');
 
-  const go = code => { if (code !== tab) onFunc(code); const s = sectionOf(code); if (SECTIONS[s]?.tabs) setSectionTabs(t => ({ ...t, [s]: code })); };
-  const openIssuer = t => { onOpenIssuer(t); window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); };
+  const go = code => { if (code !== tab) onFunc(code); const s = sectionOf(code); if (SECTIONS[s]?.tabs) setSectionTabs(x => ({ ...x, [s]: code })); };
+  const openIssuer = x => { onOpenIssuer(x); window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); };
 
   // Only industrial issuers and banks have the new page; every other filing
   // template (insurers, leasing, a table without one) keeps the old screens.
-  if (form === 'MSFO' || func === 'REC' || (st.data && !SUPPORTED.has(kind))) return children;
+  if (form === 'MSFO' || func === 'REC' || (view.data && !view.data.supported)) return children;
 
   const name = index?.company_name || meta.company_name || names[ticker] || ticker;
   const tickers = (index?.tickers?.length ? index.tickers : meta.tickers?.length ? meta.tickers : [ticker]);
   const reports = (meta.nsbu_count || 0) + (meta.msfo_count || 0) + (meta.audit_count || 0) || meta.total_count || 0;
   const last = co ? (co.kind === 'bank' ? co.g('NP', grid.n - 1) : co.g('F2010', grid.n - 1)) != null ? grid.short[grid.n - 1] : grid.short[Math.max(0, grid.n - 2)] : '—';
-  const f = v => money(v, unit);
-  const ctx = co && { co, kind: co.kind, grid, sel, unit, U: UNIT_LABEL[unit], f, ui, setUi, peers, peerState: pk, group, market: marketAll, names, sectorOf,
-    sectorName: sectorLabel('ru', sector), name, openIssuer, aiReport: aiReport.data?.status === 'unavailable' ? null : aiReport.data, aiReportError: aiReport.error, user, apiFetch, index, badge, badgeState: badgeState.error ? 'error' : 'ok',
-    dividends: divState.data ? dividendRows(divState.data) : null, dividendsState: divState.error ? 'error' : divState.data ? 'ok' : 'loading', depositRate: screener?.deposit_rate ?? null,
+  const kindName = co?.kind === 'bank' ? t('Банк') : sectorLabel(lang(), sector);
+  const reportsText = `${reports} ${tn(reports, 'отчёт', 'отчёта', 'отчётов')}`;
+  const U = shownCcy === 'USD' ? `${t(UNIT_LABEL[unit])} $` : t(UNIT_LABEL[unit]);
+  const ctx = co && { co, kind: co.kind, grid, sel, unit, ccy: shownCcy, U, UC: unitText(unit, shownCcy), f: v => money(v, unit), ui, setUi, peers,
+    peerState: { error: !!cmp.error, retry: cmp.retry }, registry: compare?.registry || null, names, sectorOf,
+    sectorName: sectorLabel(lang(), sector), name, openIssuer, aiReport: aiReport.data?.status === 'unavailable' ? null : aiReport.data, aiReportError: aiReport.error, user, apiFetch, index, badge, badgeState: badgeState.error ? 'error' : 'ok',
+    dividends: divState.data || null, dividendsState: divState.error ? 'error' : divState.data ? 'ok' : 'loading',
     news, valuation, onAnalyze, reportsExtra };
   const count = badgeCount(badge);
   const dqColor = badge?.blocking ? 'var(--danger)' : '#d6a35e';
-  const tabs = <nav className="tabs" role="tablist" aria-label="Разделы эмитента">
-    {TABS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`tab ${tab === k ? 'on' : ''}`} onClick={() => go(k)}>{l}</button>)}
-    <button type="button" role="tab" aria-selected={tab === 'DQ'} className={`dq ${tab === 'DQ' ? 'on' : ''}`} onClick={() => go('DQ')} title="Качество данных">Качество данных{count > 0 && <i className="dqn" style={{ '--dc': dqColor }} aria-label={`${count} ${plural(count, 'замечание', 'замечания', 'замечаний')}`}>{count}</i>}</button>
+  const tabs = <nav className="tabs" role="tablist" aria-label={t('Разделы эмитента')}>
+    {TABS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`tab ${tab === k ? 'on' : ''}`} onClick={() => go(k)}>{t(l)}</button>)}
+    <button type="button" role="tab" aria-selected={tab === 'DQ'} className={`dq ${tab === 'DQ' ? 'on' : ''}`} onClick={() => go('DQ')} title={t('Качество данных')}>{t('Качество данных')}{count > 0 && <i className="dqn" style={{ '--dc': dqColor }} aria-label={`${count} ${tn(count, 'замечание', 'замечания', 'замечаний')}`}>{count}</i>}</button>
   </nav>;
   const years = co ? availYears(co) : [];
+  const ccySwitch = <span className="seg ccy" role="group" aria-label={t('Валюта')}>{['UZS', 'USD'].map(c => <button key={c} type="button" className={ccy === c ? 'on' : ''} aria-pressed={ccy === c} aria-busy={ccy === c && ccy !== shownCcy ? true : undefined} onClick={() => setCcy(c)}>{c}</button>)}</span>;
   const gbar = co && hasData && WITH_YEAR.has(tab) && <div className="gbar">
-    <span className="gl2">Год</span><span className="seg" role="group" aria-label="Год">{years.map(i => <button key={i} type="button" className={i === sel ? 'on' : ''} aria-pressed={i === sel} onClick={() => choosePeriod(i)}>{grid.short[i]}</button>)}</span><span className="sp" />
-    <span className="gl2">Суммы</span><span className="seg" role="group" aria-label="Суммы">{['bn', 'mn', 'th'].map(u => <button key={u} type="button" className={unit === u ? 'on' : ''} aria-pressed={unit === u} onClick={() => setUnit(u)}>{UNIT_LABEL[u]} сум</button>)}</span>
-    <span className="seg ccy" role="group" aria-label="Валюта"><button type="button" className="on" aria-pressed="true">UZS</button><button type="button" disabled title="Скоро">USD</button></span>
+    <span className="gl2">{t('Год')}</span><span className="seg" role="group" aria-label={t('Год')}>{years.map(i => <button key={i} type="button" className={i === sel ? 'on' : ''} aria-pressed={i === sel} onClick={() => choosePeriod(i)}>{grid.short[i]}</button>)}</span><span className="sp" />
+    <span className="gl2">{t('Суммы')}</span><span className="seg" role="group" aria-label={t('Суммы')}>{['bn', 'mn', 'th'].map(u => <button key={u} type="button" className={unit === u ? 'on' : ''} aria-pressed={unit === u} onClick={() => setUnit(u)}>{unitText(u, shownCcy)}</button>)}</span>
+    {ccySwitch}
   </div>;
+  const notes = co && <>
+    {ccyNotice && <p className="gnote" role="status">{t('Курсы ЦБ сейчас недоступны, поэтому суммы показаны в сумах. Попробуйте доллары позже.')}</p>}
+    {shownCcy === 'USD' && WITH_YEAR.has(tab) && <UsdNote co={co} sel={sel} />}
+  </>;
 
   let body;
-  if (st.error === 'missing' || (st.data && (!built || !hasData))) body = <div className="card placeholder" style={{ marginTop: 14 }}>Отчётность ещё не загружена. Выберите другого эмитента{phone ? ' в списке сверху' : ' в списке слева'}.</div>;
-  else if (st.error) body = <div className="card box err" role="alert" style={{ marginTop: 14 }}><b>Не удалось загрузить данные</b> <button type="button" className="btn" onClick={st.retry}>Повторить</button></div>;
+  if (view.error === 404 || (shown && co && !hasData)) body = <div className="card placeholder" style={{ marginTop: 14 }}>{phone ? t('Отчётность ещё не загружена. Выберите другого эмитента в списке сверху.') : t('Отчётность ещё не загружена. Выберите другого эмитента в списке слева.')}</div>;
+  else if (view.error && !co) body = <div className="card box err" role="alert" style={{ marginTop: 14 }}><b>{t('Не удалось загрузить данные')}</b> <button type="button" className="btn" onClick={view.retry}>{t('Повторить')}</button></div>;
   else if (!co) body = <Skeleton />;
   else {
     const bank = co.kind === 'bank';
     const T = { SUM: bank ? BankOverview : IndustryOverview, PL: bank ? BankPL : IndustryPL, BS: bank ? BankBS : IndustryBS, RAT: RatioTab, FV: ValuationTab, RV: bank ? BankPeers : PeersTab, DVD: DividendsTab, CF: ReportsTab, CN: NewsTab, DQ: QualityTab }[tab] || (bank ? BankOverview : IndustryOverview);
-    body = <div className={`tabc-root${st.loading ? ' stale' : ''}`} aria-busy={!!st.loading}><T ctx={ctx} /></div>;
+    body = <div className={`tabc-root${view.loading ? ' stale' : ''}`} aria-busy={!!view.loading}>{notes}<T ctx={ctx} /></div>;
   }
 
   const section = sectionOf(tab);
   const sub = SECTIONS[section]?.tabs;
-  return <div className={`uzc${phone && built ? ' is-phone' : ''}`} data-testid="issuer-page" data-kind={co?.kind || ''}>
+  return <div className={`uzc${phone && co ? ' is-phone' : ''}`} data-testid="issuer-page" data-kind={co?.kind || ''} data-ccy={shownCcy} lang={lang()}>
     {phone ? <>
       <button type="button" className="card mhead" onClick={() => setSheet('issuers')} aria-haspopup="dialog">
         <span className="mtk mono">{ticker.slice(0, 5)}</span>
-        <span className="mname"><b>{name}</b><small>{co?.kind === 'bank' ? 'Банк' : sectorLabel('ru', sector)} · {reports} {plural(reports, 'отчёт', 'отчёта', 'отчётов')}</small></span>
+        <span className="mname"><b>{name}</b><small>{kindName} · {reportsText}</small></span>
         <span className="mchev" aria-hidden="true">▾</span>
       </button>
       {(co && hasData && WITH_YEAR.has(tab) || sub) && <div className="mbar">
-        {co && hasData && WITH_YEAR.has(tab) && <button type="button" className="btn mper" onClick={() => setSheet('period')} aria-haspopup="dialog">{grid.short[sel]} · {UNIT_LABEL[unit]} сум ▾</button>}
-        {sub && <span className="seg msub" role="tablist" aria-label={SECTIONS[section].label}>{sub.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => go(k)}>{l}</button>)}</span>}
+        {co && hasData && WITH_YEAR.has(tab) && <button type="button" className="btn mper" onClick={() => setSheet('period')} aria-haspopup="dialog">{grid.short[sel]} · {unitText(unit, shownCcy)} ▾</button>}
+        {sub && <span className="seg msub" role="tablist" aria-label={t(SECTIONS[section].label)}>{sub.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => go(k)}>{t(l)}</button>)}</span>}
       </div>}
     </> : <>
-      <div className="card"><div className="chead"><div><h2>{name}</h2><div className="meta">{tickers.slice(0, 3).map(x => <span key={x} className="tkc">{x}</span>)}<span>{co?.kind === 'bank' ? 'Банк' : sectorLabel('ru', sector)}</span><span>последний отчёт: {last}</span><span>{reports} {plural(reports, 'отчёт', 'отчёта', 'отчётов')} в базе</span></div></div><span className="sp" />
-        <span className="seg" role="group" aria-label="Стандарт"><button type="button" className="on" aria-pressed="true">НСБУ</button><button type="button" aria-pressed="false" disabled={!meta.msfo_count} title={meta.msfo_count ? `МСФО — ${meta.msfo_count} ${plural(meta.msfo_count, 'отчёт', 'отчёта', 'отчётов')}` : 'Отчётов МСФО нет'} onClick={() => onForm('MSFO')}>МСФО</button></span>
-        {onSync && <button type="button" className="btn icon" title="Обновить данные компании" aria-label={syncing ? 'Синхронизация...' : 'Обновить данные компании'} disabled={syncing} onClick={onSync}>↻</button>}</div></div>
+      <div className="card"><div className="chead"><div><h2>{name}</h2><div className="meta">{tickers.slice(0, 3).map(x => <span key={x} className="tkc">{x}</span>)}<span>{kindName}</span><span>{t('последний отчёт: {p}', { p: last })}</span><span>{t('{n} в базе', { n: reportsText })}</span></div></div><span className="sp" />
+        <span className="seg" role="group" aria-label={t('Стандарт')}><button type="button" className="on" aria-pressed="true">{t('НСБУ')}</button><button type="button" aria-pressed="false" disabled={!meta.msfo_count} title={meta.msfo_count ? `${t('МСФО')} — ${meta.msfo_count} ${tn(meta.msfo_count, 'отчёт', 'отчёта', 'отчётов')}` : t('Отчётов МСФО нет')} onClick={() => onForm('MSFO')}>{t('МСФО')}</button></span>
+        {onSync && <button type="button" className="btn icon" title={t('Обновить данные компании')} aria-label={syncing ? t('Синхронизация...') : t('Обновить данные компании')} disabled={syncing} onClick={onSync}>↻</button>}</div></div>
       {tabs}
       {gbar}
     </>}
     {body}
     {phone && <>
       <BottomNav tab={tab} sectionTabs={sectionTabs} onGo={code => { go(code); window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }} onMore={() => setSheet('more')} alert={!!badge?.blocking || count > 0} />
-      {sheet === 'period' && co && <PeriodSheet onClose={() => setSheet(null)} grid={grid} years={years} sel={sel} onPeriod={choosePeriod} unit={unit} onUnit={setUnit} msfo={!!meta.msfo_count} onForm={onForm} />}
-      {sheet === 'issuers' && <IssuerSheet onClose={() => setSheet(null)} companies={companies} ticker={ticker} onPick={t => { setSheet(null); openIssuer(t); }} />}
+      {sheet === 'period' && co && <PeriodSheet onClose={() => setSheet(null)} grid={grid} years={years} sel={sel} onPeriod={choosePeriod} unit={unit} onUnit={setUnit} ccy={ccy} shownCcy={shownCcy} onCcy={setCcy} msfo={!!meta.msfo_count} onForm={onForm} />}
+      {sheet === 'issuers' && <IssuerSheet onClose={() => setSheet(null)} companies={companies} ticker={ticker} onPick={x => { setSheet(null); openIssuer(x); }} />}
       {sheet === 'more' && <MoreSheet onClose={() => setSheet(null)} tab={tab} onGo={code => { setSheet(null); go(code); }} count={count} dqColor={dqColor} theme={theme} onToggleTheme={onToggleTheme} />}
     </>}
   </div>;
 }
 
 function Skeleton() {
-  return <div className="skel-wrap" aria-busy="true" aria-label="Загрузка">
+  return <div className="skel-wrap" aria-busy="true" aria-label={t('Загрузка')}>
     <div className="kpis">{Array.from({ length: 6 }, (_, i) => <div key={i} className="card kpi skel"><span className="sk-line short" /><span className="sk-line big" /></div>)}</div>
     <div className="charts"><div className="card chart skel"><span className="sk-block" /></div><div className="card chart skel"><span className="sk-block" /></div></div>
     <div className="card stm skel"><span className="sk-line" /><span className="sk-line" /><span className="sk-line short" /></div>

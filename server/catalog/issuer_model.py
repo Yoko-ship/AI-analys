@@ -1,0 +1,475 @@
+"""The catalogue issuer page's indicators, computed on the server.
+
+ТЗ «каталог эмитентов UZStock — общее» (16.12.2026) describes the formulas;
+the page only formats what this module returns (project rule ТЗ §10.7: a
+component may format and colour, never compute). Every period of the issuer
+is computed at once, so changing the year or the units on the page still
+asks the server nothing.
+
+Money is kept in millions of sum (statement cells are thousands). A period
+grid holds the annual years from FIRST_YEAR and, last, the latest
+year-to-date report when it is later than every annual one.
+
+The arithmetic mirrors the page's former client model line by line, including
+its treatment of an empty value: a missing line is None, never zero, and a
+comparison with a missing value behaves as the original did (see `_ge0`).
+"""
+from __future__ import annotations
+
+import math
+import re
+from typing import Any, Callable
+
+FIRST_YEAR = 2020
+THOUSAND_TO_BASE = 1e-3
+
+BANK_LINES = {
+    'II': 'BANK_PL:1л', 'IL': 'BANK_PL:1з', 'IE': 'BANK_PL:2л', 'PR': 'BANK_PL:3а', 'NI': 'BANK_PL:4е', 'NE': 'BANK_PL:5е',
+    'OPX': 'BANK_PL:7з', 'PBT': 'BANK_PL:9', 'NP': 'BANK_PL:11',
+    'CASH': 'BANK_BS:1', 'CBU': 'BANK_BS:2', 'IB': 'BANK_BS:3', 'TS': 'BANK_BS:4а', 'INVG': 'BANK_BS:5а', 'INV': 'BANK_BS:5в',
+    'REPO': 'BANK_BS:6', 'L7': 'BANK_BS:7', 'L7A': 'BANK_BS:7а', 'L7B': 'BANK_BS:7б', 'RES': 'BANK_BS:7в', 'NL': 'BANK_BS:7г',
+    'BILL': 'BANK_BS:8а', 'A': 'BANK_BS:14', 'DD': 'BANK_BS:15', 'SD': 'BANK_BS:16', 'TD': 'BANK_BS:17',
+    'DEP': 'DERIVED:customer_funds', 'DUE': 'BANK_BS:19', 'BOR': 'BANK_BS:21', 'SUB': 'BANK_BS:22', 'L': 'BANK_BS:25', 'E': 'BANK_BS:30',
+}
+_BANK_CODE = {line: code for code, line in BANK_LINES.items()}
+_FORM_LINE = re.compile(r'^(F[12]):(\d{3})$')
+_DATE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
+
+
+# --------------------------------------------------------------- JS semantics
+def _truthy(v) -> bool:
+    """A JavaScript truth test: null, 0 and NaN are false."""
+    return v is not None and v != 0 and not (isinstance(v, float) and math.isnan(v))
+
+
+def _ge0(v) -> bool:
+    """`v >= 0` where an empty value counts as zero (JavaScript's null >= 0)."""
+    return (v or 0) >= 0
+
+
+def _gt(v, bound) -> bool:
+    """`v > bound` where an empty value counts as zero."""
+    return (v or 0) > bound
+
+
+def _avg(a, b):
+    return None if a is None else (a if b is None else (a + b) / 2)
+
+
+def _q(a, b):
+    return None if a is None or b is None or b == 0 else a / b
+
+
+def _finite(v):
+    return v if v is not None and math.isfinite(v) else None
+
+
+# --------------------------------------------------------------- period grid
+def slot_key(key) -> str | None:
+    """A column key as a grid slot: '2024', 'asof:2026-09-30'; TTM columns are not periods."""
+    k = str(key or '')
+    if re.fullmatch(r'\d{4}', k):
+        return k
+    if k.startswith('ttm:'):
+        return None
+    date = k.removeprefix('asof:')
+    return f'asof:{date}' if _DATE.match(date) else None
+
+
+def build_grid(column_keys) -> dict[str, Any]:
+    """Years FIRST_YEAR…last, then the latest year-to-date report if it is
+    later than every annual one. Columns are matched by label, never by position."""
+    slots = [s for s in map(slot_key, column_keys) if s]
+    years = [int(s) for s in slots if s.isdigit() and int(s) >= FIRST_YEAR]
+    dates = sorted(s[5:] for s in slots if s.startswith('asof:'))
+    last_year = max(years) if years else None
+    later = [d for d in dates if last_year is None or int(d[:4]) > last_year]
+    ytd_date = later[-1] if later else None
+    end = max(last_year if last_year is not None else FIRST_YEAR - 1,
+              int(ytd_date[:4]) - 1 if ytd_date else FIRST_YEAR - 1)
+    keys = [str(y) for y in range(FIRST_YEAR, end + 1)]
+    ytd, months = -1, 12
+    if ytd_date:
+        months = int(ytd_date[5:7])
+        ytd = len(keys)
+        keys.append(f'asof:{ytd_date}')
+    return {'keys': keys, 'ytd': ytd, 'months': months, 'ytdDate': ytd_date, 'n': len(keys),
+            'index': {k: i for i, k in enumerate(keys)}}
+
+
+def annual_k(grid, i) -> float:
+    """Annualising factor: 1 for a year, 12/months for a year-to-date report."""
+    return 12 / grid['months'] if i == grid['ytd'] else 1
+
+
+# ------------------------------------------------------------------- lines
+def line_code(kind, line_id) -> str | None:
+    """'F2:010' → 'F2010'; bank line ids → II, NL, …; anything else is not used."""
+    if kind == 'bank':
+        return _BANK_CODE.get(line_id)
+    m = _FORM_LINE.match(line_id or '')
+    return m.group(1) + m.group(2) if m else None
+
+
+def series(kind, grid, columns, lines) -> dict[str, list]:
+    """{code: [value per period | None]} in millions from {line: [thousands per column]}."""
+    out: dict[str, list] = {}
+    for line_id, values in lines.items():
+        code = line_code(kind, line_id)
+        if not code:
+            continue
+        row = [None] * grid['n']
+        for key, raw in zip(columns, values):
+            slot = grid['index'].get(slot_key(key))
+            if slot is None or raw is None:
+                continue
+            try:
+                number = float(raw)
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(number):
+                row[slot] = number * THOUSAND_TO_BASE
+        if any(v is not None for v in row) or code not in out:
+            out[code] = row
+    return out
+
+
+class Issuer:
+    """One issuer's lines on its grid, with memoised indicator history."""
+
+    def __init__(self, ticker, kind, grid, lines):
+        self.ticker, self.kind, self.grid, self.d = ticker, kind, grid, lines
+        self._hist = self._ok = None
+
+    def g(self, code, i):
+        row = self.d.get(code)
+        return row[i] if row is not None and 0 <= i < len(row) else None
+
+
+def issuer(ticker, kind, columns, lines) -> Issuer:
+    grid = build_grid(columns)
+    return Issuer(ticker, kind, grid, series(kind, grid, columns, lines))
+
+
+# -------------------------------------------------------------- industrials
+def bad_bal(co: Issuer, i) -> bool:
+    """A balance is unusable when it is missing, the assets are not positive,
+    assets − equity − liabilities exceeds 3% of assets, or non-current assets
+    exceed the total (ТЗ «Балансовые показатели за год не считаются…»)."""
+    if i < 0 or i >= co.grid['n']:
+        return True
+    a, e, liab, nc = co.g('F1400', i), co.g('F1480', i), co.g('F1770', i), co.g('F1130', i)
+    if not _truthy(a) or a <= 0 or e is None:
+        return True
+    if nc is not None and nc > a * 1.01:
+        return True
+    return liab is not None and abs(a - e - liab) / a > 0.03
+
+
+def industry_history(co: Issuer) -> list[dict]:
+    if co._hist is not None:
+        return co._hist
+    grid, g, out = co.grid, co.g, []
+
+    def bad(i):
+        return bad_bal(co, i)
+
+    def dp(j):
+        return None if g('F1011', j) is None else g('F1011', j) + (g('F1021', j) or 0)
+
+    for i in range(grid['n']):
+        r, k, bal, annual = g('F2010', i), annual_k(grid, i), not bad(i), i != grid['ytd']
+        e, a = (g('F1480', i), g('F1400', i)) if bal else (None, None)
+        pi = i - 1
+        e0 = g('F1480', pi) if pi >= 0 and not bad(pi) else None
+        a0 = g('F1400', pi) if pi >= 0 and not bad(pi) else None
+        np_, op, ie = g('F2270', i), g('F2100', i), g('F2180', i)
+        liab, ca, cl = (g('F1770', i), g('F1390', i), g('F1600', i)) if bal else (None, None, None)
+        gm = _q(g('F2030', i), r) if _truthy(r) else None
+        prev_r = g('F2010', i - 1) if i >= 1 else None
+        h = {
+            'rg': (r / prev_r - 1) * 100 if annual and i >= 1 and r is not None and _truthy(prev_r) else None,
+            'gm': None if gm is None or not math.isfinite(gm) else gm * 100,
+            'om': op / r * 100 if _truthy(r) and op is not None else None,
+            'nm': np_ / r * 100 if _truthy(r) and np_ is not None else None,
+            'roe': np_ * k / _avg(e, e0) * 100 if np_ is not None and _gt(_avg(e, e0), 0) else None,
+            'roa': np_ * k / _avg(a, a0) * 100 if np_ is not None and _truthy(_avg(a, a0)) else None,
+            'de': _q(liab, e),
+            'er': _q(e, a) * 100 if _q(e, a) is not None else None,
+            'cr': _q(ca, cl),
+            'ic': _q(op, abs(ie)) if _truthy(ie) else None,
+            'at': r * k / _avg(a, a0) if r is not None and _truthy(_avg(a, a0)) else None,
+            'rev': r, 'np': np_, 'eq': e, 'as': a, 'ebitda': None, 'em': None,
+        }
+        # EBITDA (оценка): operating profit + growth of accumulated depreciation and amortisation.
+        if (annual and i >= 1 and op is not None and dp(i) is not None and dp(i - 1) is not None
+                and not bad(i) and not bad(i - 1) and dp(i) - dp(i - 1) >= 0):
+            h['ebitda'] = op + dp(i) - dp(i - 1)
+            h['em'] = h['ebitda'] / r * 100 if _gt(r, 0) else None
+        out.append(h)
+    co._hist = out
+    return out
+
+
+# --------------------------------------------------------------------- banks
+def bank_checked(co: Issuer) -> list[dict]:
+    """Validated balance lines per period (ТЗ «Проверки перед расчётом»)."""
+    if co._ok is not None:
+        return co._ok
+    g, out = co.g, []
+    for i in range(co.grid['n']):
+        a, liab, e = g('A', i), g('L', i), g('E', i)
+        bal = _gt(a, 0) and _gt(e, 0) and _gt(liab, 0) and abs(a - liab - e) / a < 0.08
+        nl = g('NL', i) if bal and _gt(g('NL', i), 0.1 * a) else None
+        ii, ie = g('II', i), g('IE', i)
+        ab = (g('L7A', i) or 0) + (g('L7B', i) or 0)
+        gl = None
+        if bal:
+            if ab > 0.1 * a:
+                gl = ab
+            elif _gt(g('L7', i), 0.1 * a):
+                gl = g('L7', i)
+            elif nl is not None and _ge0(g('RES', i)):
+                gl = nl + (g('RES', i) or 0)
+        iea = None
+        if gl is not None:
+            iea = sum(g(c, i) or 0 for c in ('CBU', 'IB', 'TS', 'INVG', 'REPO')) + gl + (g('BILL', i) or 0)
+        dsum = (g('DD', i) or 0) + (g('SD', i) or 0) + (g('TD', i) or 0)
+        dep = g('DEP', i) if bal and _gt(g('DEP', i), 0) else None
+        res = g('RES', i)
+        out.append({
+            'bal': bal, 'A': a if bal else None, 'L': liab if bal else None, 'E': e if bal else None, 'NL': nl, 'GL': gl,
+            'IEA': iea if iea is not None and iea > 0.3 * a and iea < 1.05 * a else None, 'DEP': dep,
+            'DD': {'d': g('DD', i) or 0, 's': g('SD', i) or 0, 't': g('TD', i) or 0}
+            if _truthy(dep) and abs(dsum - dep) / dep < 0.05 else None,
+            'RES': res if nl is not None and res is not None and res >= 0 else None,
+            'NII': ii - ie if _gt(ii, 0) and ie is not None else None,
+        })
+    co._ok = out
+    return out
+
+
+def bank_pl_ok(co: Issuer, i) -> bool:
+    """A bank's P&L for a period is usable when its interest income is positive
+    and not a units slip: more than 8× below every neighbouring period,
+    annualised (SQBN 2024 was filed as single sums against trillions around it)."""
+    ii = co.g('II', i)
+    if not _gt(ii, 0):
+        return False
+
+    def yearly(j):
+        v = co.g('II', j) if 0 <= j < co.grid['n'] else None
+        return v * annual_k(co.grid, j) if _gt(v, 0) else None
+
+    near = [v for v in (yearly(i - 1), yearly(i + 1)) if v is not None]
+    return not (near and all(ii * annual_k(co.grid, i) < v / 8 for v in near))
+
+
+def bank_history(co: Issuer) -> list[dict]:
+    if co._hist is not None:
+        return co._hist
+    grid, checked, out = co.grid, bank_checked(co), []
+    balance_lines = {'CASH', 'CBU', 'IB'}
+    for i in range(grid['n']):
+        pl = bank_pl_ok(co, i)
+
+        def g(key, j=i, pl=pl):
+            return co.g(key, j) if pl or key in balance_lines else None
+
+        v = {**checked[i], 'NII': checked[i]['NII'] if pl else None}
+        p = checked[i - 1] if i >= 1 else {}
+        k, annual = annual_k(grid, i), i != grid['ytd']
+        a_a, a_e, a_nl, a_l = _avg(v['A'], p.get('A')), _avg(v['E'], p.get('E')), _avg(v['NL'], p.get('NL')), _avg(v['L'], p.get('L'))
+        gl = v['GL'] if v['GL'] is not None else (v['NL'] + v['RES'] if v['NL'] is not None and v['RES'] is not None else None)
+        gl0 = p.get('GL') if p.get('GL') is not None else (
+            p['NL'] + p['RES'] if p.get('NL') is not None and p.get('RES') is not None else None)
+        nii = v['NII']
+        nni = g('NI') - g('NE') if g('NI') is not None and g('NE') is not None else None
+        oi = nii + nni if nii is not None and nni is not None else None
+        np_ = g('NP')
+        cir = g('OPX') / oi * 100 if _gt(oi, 0) and g('OPX') is not None else None
+        if cir is not None and (cir < 5 or cir > 150):
+            cir = None
+        yl = _q(g('IL') * k if _gt(g('IL'), 0) else None, a_nl)
+        cof = _q(g('IE') * k if g('IE') is not None else None, a_l)
+        a_iea = _avg(v['IEA'], p.get('IEA'))
+        dd = v['DD']
+        h = {
+            'lg': (v['NL'] / p['NL'] - 1) * 100 if annual and i >= 1 and _truthy(v['NL']) and _truthy(p.get('NL')) else None,
+            'dg': (v['DEP'] / p['DEP'] - 1) * 100 if annual and i >= 1 and _truthy(v['DEP']) and _truthy(p.get('DEP')) else None,
+            'nim': nii * k / a_iea * 100 if nii is not None and _truthy(a_iea) else None,
+            'yiea': g('II') * k / a_iea * 100 if _gt(g('II'), 0) and _truthy(a_iea) else None,
+            'iea': v['IEA'] / v['A'] * 100 if _truthy(v['IEA']) and _truthy(v['A']) else None,
+            'tdsh': dd['t'] / (dd['d'] + dd['s'] + dd['t']) * 100 if dd else None,
+            'yl': yl * 100 if yl is not None else None,
+            'cof': cof * 100 if cof is not None else None,
+            'cor': g('PR') * k / _avg(gl, gl0) * 100 if g('PR') is not None and _truthy(_avg(gl, gl0)) else None,
+            'cir': cir,
+            'nis': nni / oi * 100 if _gt(oi, 0) and nni is not None else None,
+            'roe': np_ * k / a_e * 100 if np_ is not None and _truthy(a_e) else None,
+            'roa': np_ * k / a_a * 100 if np_ is not None and _truthy(a_a) else None,
+            'ldr': v['NL'] / v['DEP'] * 100 if _truthy(v['NL']) and _truthy(v['DEP']) else None,
+            'dsh': v['DEP'] / v['L'] * 100 if _truthy(v['DEP']) and _truthy(v['L']) else None,
+            'er': v['E'] / v['A'] * 100 if _truthy(v['E']) and _truthy(v['A']) else None,
+            'res': v['RES'] / gl * 100 if v['RES'] is not None and _truthy(gl) else None,
+            'liq': ((g('CASH') or 0) + (g('CBU') or 0) + (g('IB') or 0)) / v['A'] * 100 if _truthy(v['A']) else None,
+            'A': v['A'], 'NL': v['NL'], 'DEP': v['DEP'], 'E': v['E'], 'NP': g('NP'), 'as': v['A'],
+        }
+        h['spr'] = h['yl'] - h['cof'] if h['yl'] is not None and h['cof'] is not None else None
+        if h['yl'] is not None and h['yl'] > 60:
+            h['yl'] = h['spr'] = None
+        out.append(h)
+    co._hist = out
+    return out
+
+
+def history(co: Issuer) -> list[dict]:
+    return bank_history(co) if co.kind == 'bank' else industry_history(co)
+
+
+# ---------------------------------------------------------- period choice
+def avail_years(co: Issuer) -> list[int]:
+    rng = range(co.grid['n'])
+    if co.kind == 'bank':
+        checked = bank_checked(co)
+        return [i for i in rng if checked[i]['bal'] or (co.g('NP', i) is not None and bank_pl_ok(co, i))]
+    return [i for i in rng if co.g('F2010', i) is not None or co.g('F1400', i) is not None]
+
+
+def auto_year(co: Issuer) -> int:
+    """Default: the latest period with a profit and loss statement."""
+    last = co.grid['n'] - 1
+    if co.kind == 'bank':
+        checked = bank_checked(co)
+        for i in range(last, -1, -1):
+            if checked[i]['bal'] and co.g('NP', i) is not None and bank_pl_ok(co, i):
+                return i
+        return max(0, last)
+    for i in range(last, -1, -1):
+        if co.g('F2270', i) is not None:
+            return i
+    return max(0, last)
+
+
+def near_idx(co: Issuer, want: int, ok: Callable[[int], bool]) -> int:
+    """The wanted period if it has the data, else the nearest one (the later on a tie)."""
+    if ok(want):
+        return want
+    best = None
+    for i in range(co.grid['n']):
+        if ok(i) and (best is None or abs(i - want) < abs(best - want)
+                      or (abs(i - want) == abs(best - want) and i > best)):
+            best = i
+    return want if best is None else best
+
+
+def peer_year(co: Issuer, sel: int) -> int:
+    """Industrial peers have no nine-month P&L, so a YTD choice compares on the last annual period."""
+    return sel - 1 if co.kind != 'bank' and sel == co.grid['ytd'] else sel
+
+
+# ------------------------------------------------------------ data quality
+def _pctd(a, b):
+    return abs(a - b) / abs(b) * 100 if _truthy(b) else None
+
+
+def _gap_pct(assets, sides):
+    """How far the two sides of a balance differ, in % of assets. Zero assets
+    beside filed liabilities and equity have no percentage (None): the gap is
+    still a blocking one, and the answer stays a valid JSON number or null."""
+    if assets == 0:
+        return 0.0 if sides == 0 else None
+    return abs(assets - sides) / abs(assets) * 100
+
+
+def dq_checks(co: Issuer) -> list[dict]:
+    """Statement checks per period (ТЗ «Где именно расходится»). Each check is
+    {lvl, row, y, code, args}; the page words it, amounts in `args` are millions."""
+    out, g, grid = [], co.g, co.grid
+
+    def add(lvl, row, y, code, **args):
+        out.append({'lvl': lvl, 'row': row, 'y': y, 'code': code, 'args': args})
+
+    if co.kind == 'bank':
+        checked = bank_checked(co)
+        for i in range(grid['n']):
+            a, liab, e = g('A', i), g('L', i), g('E', i)
+            if a is None and g('NP', i) is None:
+                if i != grid['ytd']:
+                    add('info', 'have', i, 'no_report')
+                continue
+            if a is not None and liab is not None and e is not None:
+                pc = _gap_pct(a, liab + e)
+                if pc is None or pc > 8:
+                    add('block', 'bal', i, 'bank_balance_gap', assets=a, sides=liab + e, pct=pc)
+                elif pc > 0.5:
+                    add('warn', 'bal', i, 'balance_drift', pct=pc)
+            elif a is not None:
+                add('block', 'bal', i, 'bank_balance_total_missing')
+            if checked[i]['bal'] and (g('NL', i) is None or g('NL', i) <= 0.1 * a):
+                add('warn', 'part', i, 'loans_unfilled')
+            ds = (g('DD', i) or 0) + (g('SD', i) or 0) + (g('TD', i) or 0)
+            dep = g('DEP', i)
+            if _gt(dep, 0) and ds > 0 and _gt(_pctd(ds, dep), 5):
+                add('warn', 'part', i, 'deposits_split', parts=ds, total=dep)
+            if checked[i]['bal'] and checked[i]['GL'] is not None and checked[i]['IEA'] is None:
+                add('warn', 'part', i, 'earning_assets_range')
+            ii, np_, pbt = g('II', i), g('NP', i), g('PBT', i)
+            if ii is not None and ii <= 0:
+                add('block', 'pl', i, 'interest_income_nonpositive')
+            elif ii is not None and not bank_pl_ok(co, i):
+                add('block', 'jump', i, 'interest_income_units')
+            if np_ is not None and pbt is not None and np_ > pbt * 1.02 and pbt > 0:
+                add('warn', 'pl', i, 'profit_above_pretax')
+            if ii == 0 or np_ == 0:
+                add('warn', 'zero', i, 'zero_for_empty')
+            a0 = g('A', i - 1) if i > 0 else None
+            if _truthy(a) and _truthy(a0) and (a / a0 > 8 or a / a0 < 1 / 8):
+                add('block', 'jump', i, 'assets_jump', times=max(a / a0, a0 / a))
+        return out
+    for i in range(grid['n']):
+        a, e, liab, r = g('F1400', i), g('F1480', i), g('F1770', i), g('F2010', i)
+        if a is None and r is None:
+            if i != grid['ytd']:
+                add('info', 'have', i, 'no_annual_report')
+            continue
+        if a is not None and e is not None and liab is not None:
+            pc = _gap_pct(a, e + liab)
+            if pc is None or pc > 3:
+                add('block', 'bal', i, 'balance_gap', assets=a, sides=e + liab, pct=pc)
+            elif pc > 0.5:
+                add('warn', 'bal', i, 'balance_drift', pct=pc)
+        elif a is not None:
+            add('block', 'bal', i, 'balance_total_missing')
+        nc, ca = g('F1130', i), g('F1390', i)
+        if _truthy(a) and nc is not None and nc > a * 1.01:
+            add('block', 'bal', i, 'noncurrent_above_total', noncurrent=nc, assets=a)
+        if _truthy(a) and nc is not None and ca is not None and _gt(_pctd(nc + ca, a), 1):
+            add('warn', 'part', i, 'asset_sections', sections=nc + ca, assets=a)
+        cost, gp = g('F2020', i), g('F2030', i)
+        if _truthy(r) and cost is not None and gp is not None and abs(r + cost - gp) > abs(r) * 0.01:
+            add('warn', 'pl', i, 'gross_profit', computed=r + cost, filed=gp)
+        pbt, tax, np_ = g('F2240', i), g('F2250', i), g('F2270', i)
+        if _truthy(r) and pbt is not None and tax is not None and np_ is not None and abs(pbt + tax - np_) > abs(r) * 0.01:
+            add('warn', 'pl', i, 'net_profit', computed=pbt + tax, filed=np_)
+        for code in ('F2010', 'F1400'):
+            v = g(code, i)
+            neighbours = [x for x in (g(code, i - 1) if i > 0 else None, g(code, i + 1)) if _gt(x, 0)]
+            if v == 0 and neighbours:
+                add('warn', 'zero', i, 'revenue_zero' if code == 'F2010' else 'assets_zero')
+        a0 = g('F1400', i - 1) if i > 0 else None
+        if _truthy(a) and _truthy(a0):
+            ratio = a / a0
+            if ratio > 8 or ratio < 1 / 8:
+                add('block', 'jump', i, 'assets_jump', times=max(ratio, 1 / ratio))
+        r0 = g('F2010', i - 1) if i > 0 and i != grid['ytd'] else None
+        if _truthy(r) and _gt(r0, 0):
+            ratio = r / r0
+            if ratio > 8 or ratio < 1 / 8:
+                add('warn', 'jump', i, 'revenue_jump', times=max(ratio, 1 / ratio))
+    return out
+
+
+def dq_summary(co: Issuer) -> dict[str, int]:
+    checks = dq_checks(co)
+    return {'block': sum(c['lvl'] == 'block' for c in checks), 'warn': sum(c['lvl'] == 'warn' for c in checks)}

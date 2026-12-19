@@ -3,9 +3,9 @@
  * width/height equal the viewBox) and redrawn 180 ms after the width changes
  * (ТЗ «Графики»). Values arrive computed; these components only lay them out.
  */
-import { roundedDisplayValue } from '../../../lib/format.js';
 import React from 'react';
-import { money, nf, pct, UNIT_LABEL } from './model.js';
+import { t } from './i18n.js';
+import { money, nf, pct, share, signed } from './model.js';
 
 /** The content width of an element, settled 180 ms after it last changed. */
 export function useWidth(fallback = 600) {
@@ -28,10 +28,10 @@ export function useWidth(fallback = 600) {
   return [ref, Math.max(260, width)];
 }
 
-const tipValue = ([, v, kind], unit) => kind === 'pct' ? pct(v) : `${money(v, unit)} ${UNIT_LABEL[unit]}`;
+const tipValue = ([, v, kind], unit, unitLabel) => kind === 'pct' ? pct(v) : `${money(v, unit)} ${unitLabel}`;
 
 /** A chart card with a hover tip; `draw(width)` returns { svg, height, label }. */
-export function ChartCard({ title, sub, unit, draw, tips, legend, className = '', highlight = false }) {
+export function ChartCard({ title, sub, unit, unitLabel = '', draw, tips, legend, className = '', highlight = false }) {
   const [ref, width] = useWidth();
   const [tip, setTip] = React.useState(null);
   const { svg, height, label, legendBelow } = draw(width);
@@ -48,7 +48,7 @@ export function ChartCard({ title, sub, unit, draw, tips, legend, className = ''
     <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label}>{svg}</svg>
     {(legend || legendBelow) && <div className="lg">{(legend || legendBelow).map(([name, color]) => <span key={name}><i style={{ background: color }} />{name}</span>)}</div>}
     <div className={`ctip ${tip ? 'on' : ''}`} style={tip ? { left: tip.left, top: tip.top } : undefined} aria-hidden="true">
-      {tip && <><b>{tip.o.l}</b>{tip.o.rows.map(row => <span key={row[0]}>{row[0]}<em>{tipValue(row, unit)}</em></span>)}</>}
+      {tip && <><b>{tip.o.l}</b>{tip.o.rows.map(row => <span key={row[0]}>{row[0]}<em>{tipValue(row, unit, unitLabel)}</em></span>)}</>}
     </div>
   </div>;
 }
@@ -148,24 +148,14 @@ export function Spark({ values }) {
 }
 
 /**
- * «Поток»: main nodes chain[k] = [label, value]; steps[k] = {ins, outs} between
- * chain[k] and chain[k+1]. Returns null with a reason when a loss or a one-off
- * income makes the flow unreadable (the caller then offers «Мост»).
+ * «Поток» of the server's flow: chain = [{l, v, share}] main nodes, steps[k] =
+ * {ins, outs} between chain[k] and chain[k+1]; `rest` marks the difference the
+ * statement lines do not explain. Only the drawing is laid out here.
  */
-export function sankeyLayout(chain, rawSteps) {
-  if (chain.some(c => c[1] == null || c[1] <= 0)) return { error: 'loss' };
-  const steps = rawSteps.map((s, k) => {
-    const ins = s.ins.filter(x => x[1] > 0), outs = s.outs.filter(x => x[1] > 0);
-    const d = chain[k][1] + ins.reduce((a, x) => a + x[1], 0) - outs.reduce((a, x) => a + x[1], 0) - chain[k + 1][1];
-    if (Math.abs(d) > chain[0][1] * 0.003) (d > 0 ? outs : ins).push([d > 0 ? 'Прочие расходы' : 'Прочие доходы', Math.abs(d), 1]);
-    return { ins, outs };
-  });
-  if (steps.some((x, k) => chain[k + 1][1] - x.ins.reduce((a, y) => a + y[1], 0) < 0)) return { error: 'oneoff' };
-  return { steps };
-}
-
-export function Sankey({ chain, steps, fmt }) {
+export function Sankey({ flow, fmt }) {
   const [ref, measured] = useWidth(760);
+  const chain = flow.chain.map(c => [t(c.l), c.v, c.share]);
+  const steps = flow.steps.map(st => ({ ins: st.ins.map(x => [t(x.l), x.v, x.rest]), outs: st.outs.map(x => [t(x.l), x.v, x.rest]) }));
   const W = Math.max(760, measured - 4), Hm = 200, yc = 230, s = Hm / chain[0][1], X = k => 70 + k * (W - 210) / (chain.length - 1), nw = 7;
   const top = k => yc - chain[k][1] * s / 2;
   const band = (x1, a1, b1, x2, a2, b2) => { const xm = (x1 + x2) / 2; return `M ${x1} ${a1} C ${xm} ${a1}, ${xm} ${a2}, ${x2} ${a2} L ${x2} ${b2} C ${xm} ${b2}, ${xm} ${b1}, ${x1} ${b1} Z`; };
@@ -188,17 +178,17 @@ export function Sankey({ chain, steps, fmt }) {
     st.ins.forEach(([l, v, rest], j) => {
       const h = Math.max(2, v * s); my -= h;
       shapes.push(<g key={`i${k}${j}`}><path d={band(ix + nw - 2, my, my + h, x2, iy, iy + v * s)} fill="#52bd92" opacity=".26" /><rect x={ix} y={my} width={nw - 2} height={h} rx="2" fill={rest ? '#9aa3b5' : '#52bd92'} /></g>);
-      labels.push(<g key={`il${k}${j}`}><text x={ix - 6} y={my - 16} className="sk-l" textAnchor="end">{l}</text><text x={ix - 6} y={my - 2} className="sk-v pos" textAnchor="end">+{fmt(v)}</text></g>);
+      labels.push(<g key={`il${k}${j}`}><text x={ix - 6} y={my - 16} className="sk-l" textAnchor="end">{l}</text><text x={ix - 6} y={my - 2} className="sk-v pos" textAnchor="end">{signed(v, fmt(v))}</text></g>);
       minY = Math.min(minY, my - 30); iy += v * s; my -= 46;
     });
   });
   chain.forEach(([l, v], k) => {
     const h = v * s, y = top(k);
     shapes.push(<rect key={`n${k}`} x={X(k)} y={y} width={nw} height={Math.max(2, h)} rx="2" fill={k === 0 ? '#a39ae6' : '#52bd92'} />);
-    labels.push(<g key={`nl${k}`}><text x={X(k) + nw / 2} y={y - 24} textAnchor="middle" className="sk-l b">{l}</text><text x={X(k) + nw / 2} y={y - 9} textAnchor="middle" className="sk-v">{fmt(v)} · {roundedDisplayValue(v / chain[0][1] * 100)}%</text></g>);
+    labels.push(<g key={`nl${k}`}><text x={X(k) + nw / 2} y={y - 24} textAnchor="middle" className="sk-l b">{l}</text><text x={X(k) + nw / 2} y={y - 9} textAnchor="middle" className="sk-v">{fmt(v)} · {share(chain[k][2])}</text></g>);
   });
   const y0 = Math.min(0, minY) - 6, height = Math.max(maxY, yc + Hm / 2) - Math.min(0, minY) + 22;
   return <div className="skw" ref={ref}>
-    <svg className="sk" width={W} height={height} viewBox={`0 ${y0} ${W} ${height}`} role="img" aria-label={`Поток: ${chain.map(([l, v]) => `${l} ${fmt(v)}`).join(', ')}`}>{shapes}{labels}</svg>
+    <svg className="sk" width={W} height={height} viewBox={`0 ${y0} ${W} ${height}`} role="img" aria-label={`${t('Поток')}: ${chain.map(([l, v]) => `${l} ${fmt(v)}`).join(', ')}`}>{shapes}{labels}</svg>
   </div>;
 }

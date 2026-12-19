@@ -1,0 +1,186 @@
+"""Read side of the catalogue issuer page: statements, peers, dividends.
+
+Each response is computed once per filing state (the peer pack fingerprint:
+filing versions, audit run, day) and currency, then served from memory.
+"""
+from __future__ import annotations
+
+import logging
+import threading
+from datetime import date
+from typing import Any
+
+from server.catalog import issuer_compare, issuer_model, issuer_view, peer_pack, usd_rates
+
+logger = logging.getLogger(__name__)
+SUPPORTED = frozenset({'industry', 'bank'})
+_lock = threading.Lock()
+_cache: dict[tuple, Any] = {}
+_CACHE_LIMIT = 256
+
+
+class NotFiled(LookupError):
+    """The issuer has no NSBU statements the page can read."""
+
+
+def _cached(key, build):
+    with _lock:
+        if key in _cache:
+            return _cache[key]
+    value = build()
+    with _lock:
+        if len(_cache) >= _CACHE_LIMIT:
+            _cache.clear()
+        _cache[key] = value
+    return value
+
+
+def clear():
+    with _lock:
+        _cache.clear()
+
+
+def _merged_lines(template, full):
+    """Every line of both views on one column list: a filled template cell wins
+    (it carries year-to-date income), the full view adds the lines the template
+    leaves out (F1:011/021, bank 4а…8а)."""
+    every = set()
+    t_values, t_slots = peer_pack._values(template, {r.get('id') for r in template.get('rows') or []})
+    f_values, f_slots = peer_pack._values(full, {r.get('id') for r in full.get('rows') or []})
+    every.update(t_values, f_values)
+    slots = sorted(set(t_slots) | set(f_slots), key=lambda k: (k.removeprefix('asof:')[:4], k.startswith('asof:')))
+    lines = {}
+    for line in every:
+        a, b = t_values.get(line, {}), f_values.get(line, {})
+        lines[line] = [a.get(k) if a.get(k) is not None else b.get(k) for k in slots]
+    return slots, lines
+
+
+def own_issuer(ticker: str) -> tuple[issuer_model.Issuer | None, str | None]:
+    """(issuer, template kind); the issuer is None for a template the page does not draw."""
+    read = dict(form='NSBU', scope='separate', include_sources=False, include_ratios=False, from_year=peer_pack.FROM_YEAR)
+    try:
+        template = peer_pack.load_columns(ticker, view='template', **read)
+        full = peer_pack.load_columns(ticker, view='full', **read)
+    except ValueError as exc:
+        raise NotFiled(str(exc)) from exc
+    kind = template.get('template')
+    if kind not in SUPPORTED:
+        return None, kind
+    columns, lines = _merged_lines(template, full)
+    co = issuer_model.issuer(ticker.upper(), kind, columns, lines)
+    if not co.grid['n'] or not issuer_model.avail_years(co):
+        raise NotFiled('No NSBU statements')
+    return co, kind
+
+
+def _rates(co, ccy):
+    return usd_rates.period_rates(co.grid['keys']) if ccy == 'USD' else None
+
+
+def statement(ticker: str, ccy: str = 'UZS') -> dict[str, Any]:
+    ticker = ticker.upper()
+
+    def build():
+        co, kind = own_issuer(ticker)
+        if co is None:
+            return {'ok': True, 'kind': kind, 'supported': False}
+        view = issuer_view.statement_view(co)
+        rates = _rates(co, ccy)
+        if rates:
+            view = issuer_view.convert_view(view, rates)
+            view['rates'] = rates
+        return {'ok': True, 'supported': True, 'ccy': ccy, 'unit': 'million', **view}
+
+    return _cached(('statement', peer_pack.fingerprint(), ticker, ccy), build)
+
+
+def market_map(screener: dict | None) -> dict[str, dict]:
+    """Screener rows by every ticker of the issuer."""
+    out = {}
+    for row in (screener or {}).get('rows') or []:
+        for t in [row.get('ticker'), *(row.get('tickers') or [])]:
+            if t and t not in out:
+                out[t] = row
+    return out
+
+
+def compare(ticker: str, ccy: str = 'UZS', market: dict | None = None, market_key: str = '') -> dict[str, Any]:
+    ticker = ticker.upper()
+
+    def build():
+        co, kind = own_issuer(ticker)
+        if co is None:
+            return {'ok': True, 'kind': kind, 'supported': False}
+        pack = peer_pack.build()
+        issuers = pack.get('issuers') or {}
+        group, sectors, meta = {}, {}, {}
+        for t, iss in issuers.items():
+            if iss.get('kind') not in SUPPORTED:
+                continue
+            group[t] = issuer_model.Issuer(t, iss['kind'], co.grid, issuer_model.series(iss['kind'], co.grid, iss['columns'], iss['lines']))
+            sectors[t] = iss.get('sector')
+            meta[t] = {'name': iss.get('name'), 'sector': iss.get('sector'), 'kind': iss['kind'], 'audit': iss.get('audit')}
+        group[co.ticker] = co
+        sector = sectors.get(co.ticker)
+        if sector is None:
+            from server.terminal.service import universe
+            sector = next((c.get('sector') for c in universe() if c.get('ticker') == co.ticker), None)
+        view = issuer_compare.compare_view(co, sector, group, sectors, market or {})
+        rates = _rates(co, ccy)
+        if rates:
+            view = issuer_compare.convert_compare(view, rates)
+        view['issuers'] = meta
+        view['sector'] = sector
+        view['registry'] = registry()
+        return {'ok': True, 'supported': True, 'ccy': ccy, 'market': bool(market), **view}
+
+    return _cached(('compare', peer_pack.fingerprint(), ticker, ccy, market_key), build)
+
+
+def registry() -> list[dict]:
+    """Statement checks of every issuer of the pack, each on its own grid."""
+    def build():
+        pack = peer_pack.build()
+        group, meta = {}, {}
+        for t, iss in (pack.get('issuers') or {}).items():
+            if iss.get('kind') in SUPPORTED:
+                group[t] = issuer_model.issuer(t, iss['kind'], iss['columns'], iss['lines'])
+                meta[t] = iss
+        return issuer_compare.registry(group, meta)
+
+    return _cached(('registry', peer_pack.fingerprint()), build)
+
+
+def dividends(ticker: str, items: list[dict], market_row: dict | None, deposit_rate, today: date | None = None) -> dict[str, Any]:
+    """«Дивиденды»: decisions newest first, the last ordinary dividend, its yield
+    on today's price (only when paid within a year), totals by decision year
+    and the gap to the CBU deposit rate."""
+    today = today or date.today()
+
+    def num(v):
+        try:
+            return None if v in (None, '') else float(v)
+        except (TypeError, ValueError):
+            return None
+
+    rows = sorted(({'d': str(d['decision_date'])[:10], 'o': num(d.get('ordinary_amount')), 'op': num(d.get('ordinary_percent')),
+                    'p': num(d.get('preferred_amount')), 'pp': num(d.get('preferred_percent')),
+                    's': d.get('ordinary_start'), 'e': d.get('ordinary_end')} for d in items if d.get('decision_date')),
+                  key=lambda r: r['d'], reverse=True)
+    mk = market_row or {}
+    price, ep = num(mk.get('price')), num(mk.get('ep'))
+    last = next((r for r in rows if (r['o'] or 0) > 0), None)
+    recent = last if last and (today - date.fromisoformat(last['d'])).days <= 366 else None
+    yld = recent['o'] / price * 100 if recent and price else None
+    note = 'no_recent' if not recent else 'no_price' if not price else 'last_to_price'
+    paid = sum((r['o'] or 0) > 0 for r in rows)
+    since = int(rows[-1]['d'][:4]) if rows else None
+    totals = {}
+    for r in rows:
+        y = int(r['d'][:4])
+        totals[y] = totals.get(y, 0) + (r['o'] or 0)
+    years = [{'y': y, 'v': totals.get(y, 0)} for y in range(since, today.year + 1)] if since else []
+    gap = yld - deposit_rate if yld is not None and deposit_rate is not None else None
+    return {'ok': True, 'ticker': ticker, 'rows': rows, 'last': last, 'yield': yld, 'yieldNote': note, 'ep': ep if ep and ep > 0 else None,
+            'deposit': deposit_rate, 'gap': gap, 'paid': paid, 'total': len(rows), 'since': since, 'years': years}

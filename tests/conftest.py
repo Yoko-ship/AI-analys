@@ -88,3 +88,13 @@ def no_market_anchor_from_the_real_store(monkeypatch):
         return None
 
     monkeypatch.setattr(market_history, "_market_as_of", no_anchor)
+
+
+@pytest.fixture(autouse=True)
+def fresh_valuation_store():
+    """A stored fair value must not leak from one test's screener into another's."""
+    import sys
+    yield
+    store = sys.modules.get("server.terminal.valuation_cache")
+    if store is not None:
+        store.clear()

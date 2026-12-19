@@ -244,13 +244,22 @@ async def api_terminal_valuation(ticker: str, form: Literal["NSBU", "MSFO"] = "N
                                  equity_premium: float | None = Query(default=None, ge=0, le=100),
                                  growth: float | None = Query(default=None, ge=-99, le=100)):
     from fastapi import HTTPException
-    from server.terminal import service, valuation, configuration
-    data=await service.screener(form, scope if form == "MSFO" else "separate", peer_ticker=ticker.upper())
-    base=next((r for r in data["rows"] if r["ticker"]==ticker.upper()),None)
-    if base is None:raise HTTPException(404,"Issuer unavailable")
+    from server.terminal import service, valuation, configuration, valuation_cache
+    scope = scope if form == "MSFO" else "separate"
     config=await _run(configuration.parameters)
     overrides={k:v for k,v in dict(key_rate=key_rate,default_spread=default_spread,equity_premium=equity_premium,growth=growth).items() if v is not None}
-    return {**valuation.calculate(base,data["rows"],{**config["values"],**overrides}), "configuration":config, "scenario":bool(overrides)}
+
+    async def calculate():
+        data=await service.screener(form, scope, peer_ticker=ticker.upper())
+        base=next((r for r in data["rows"] if r["ticker"]==ticker.upper()),None)
+        if base is None:raise HTTPException(404,"Issuer unavailable")
+        return {**valuation.calculate(base,data["rows"],{**config["values"],**overrides}), "configuration":config, "scenario":bool(overrides)}
+
+    if overrides:
+        return await calculate()
+    # The reference result is shared by every catalogue user (≈45 s to build).
+    stored_key = await _run(valuation_cache.key, ticker, form, scope, config.get("version", ""))
+    return await valuation_cache.cached(stored_key, calculate)
 
 
 @admin_router.get("/api/admin/terminal/templates")

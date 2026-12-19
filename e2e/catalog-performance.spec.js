@@ -18,8 +18,7 @@ test('company search leaves the loaded HMKB issuer page alone', async ({page}) =
 
 test('sync invalidates displayed financial data and a failed read remains retryable', async ({page}) => {
   let calls = 0, fail = true;
-  await setupCatalogPages(page, {func:'PL', beforeNavigate:() => page.route('**/financials/columns?*', async route => {
-    if (!route.request().url().includes('view=template')) return route.fallback();
+  await setupCatalogPages(page, {func:'PL', beforeNavigate:() => page.route('**/api/catalog/issuer/*/view?*', async route => {
     calls++;
     if (fail) {fail = false; return route.fulfill({status:503, json:{detail:'Unavailable'}});}
     await route.fallback();
@@ -51,19 +50,19 @@ test('a late index response cannot replace the newly selected issuer', async ({p
   } finally {release();}
 });
 
-test('switching tabs reads the statements once and peers only when a comparing tab opens', async ({page}) => {
+test('switching tabs reads the figures once and peers only when a comparing tab opens', async ({page}) => {
   const requests = [];
-  const columns = [];
   page.on('request', r => {
     const url = new URL(r.url());
-    if (url.pathname.includes('/api/')) requests.push(url.pathname);
-    if (url.pathname.endsWith('/financials/columns')) columns.push(url.searchParams.get('view'));
+    if (url.pathname.includes('/api/')) requests.push(url.pathname + (url.searchParams.get('market') ? '?market' : ''));
   });
   await setupCatalogPages(page, {func:'PL'});
   await ready(page);
   for (const name of ['Обзор','Коэффициенты','Обзор','Прибыль и убыток','Аналоги']) {await tab(page, name).click(); await ready(page);}
-  expect(columns.sort(), 'both statement views are read once and reused by every tab').toEqual(['full', 'template']);
-  expect(requests.filter(p => p === '/api/catalog/peer-pack')).toHaveLength(1);
+  expect(requests.filter(p => p === '/api/catalog/issuer/HMKB/view'), 'every period comes in one read reused by every tab').toHaveLength(1);
+  expect(requests.filter(p => p.endsWith('/financials/columns')), 'the page computes nothing from raw statements').toHaveLength(0);
+  // The bank overview already compares, so peers come with the first tab: statements only, then priced.
+  expect(requests.filter(p => p.startsWith('/api/catalog/issuer/HMKB/compare')).sort()).toEqual(['/api/catalog/issuer/HMKB/compare', '/api/catalog/issuer/HMKB/compare?market']);
   expect(requests.filter(p => p.endsWith('/ai-report')).length).toBeLessThanOrEqual(1);
   expect(requests.filter(p => p === '/api/catalog/status')).toHaveLength(1);
 });

@@ -8170,5 +8170,65 @@
     "dependencies": [
       "_require_reader"
     ]
+  },
+  {
+    "path": "/api/catalog/issuer/{ticker}/view",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_catalog_issuer_view",
+    "dependencies": [
+      "_require_reader"
+    ]
+  },
+  {
+    "path": "/api/catalog/issuer/{ticker}/compare",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_catalog_issuer_compare",
+    "dependencies": [
+      "_require_reader"
+    ]
+  },
+  {
+    "path": "/api/catalog/issuer/{ticker}/dividends",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_catalog_issuer_dividends",
+    "dependencies": [
+      "_require_reader"
+    ]
+  },
+  {
+    "path": "/api/v2/catalog/issuer/{ticker}/view",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_catalog_issuer_view__v2",
+    "dependencies": [
+      "_require_reader"
+    ]
+  },
+  {
+    "path": "/api/v2/catalog/issuer/{ticker}/compare",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_catalog_issuer_compare__v2",
+    "dependencies": [
+      "_require_reader"
+    ]
+  },
+  {
+    "path": "/api/v2/catalog/issuer/{ticker}/dividends",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_catalog_issuer_dividends__v2",
+    "dependencies": [
+      "_require_reader"
+    ]
   }
 ]

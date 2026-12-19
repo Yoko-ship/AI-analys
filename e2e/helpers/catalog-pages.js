@@ -4,6 +4,9 @@ const read=path=>JSON.parse(readFileSync(new URL(path,import.meta.url),'utf8'));
 const columns=read('../fixtures/hmkb-recent-reports.json');
 const bank=read('../../tests/fixtures/terminal_hmkb_bank_2025.json');
 const overview=read('../fixtures/hmkb-overview.json');
+// What the server sends for the issuer page (tests/test_catalog_issuer_payloads.py): HMKB and SQBN are banks.
+const payloads=read('../../tests/fixtures/catalog_issuer_payloads.json');
+const bankOf=t=>t==='AGBA'?'SQBN':'HMKB';
 // HMKB is a bank: its issuer tabs are the catalogue issuer page (ТЗ каталога).
 const issuerTab='[data-testid="issuer-page"] .tabc-root';
 export const catalogPages=[
@@ -30,6 +33,8 @@ export async function setupCatalogPages(page,{theme='light',width=1440,lang='ru'
   if(p==='/api/profile/preferences'){preferences=route.request().postDataJSON();return json({ok:true,preferences});}
   if(p==='/api/catalog/companies')return json({ok:true,companies});
   if(p.startsWith('/api/catalog/index/'))return json({ok:true,company_name:companies.find(c=>p.endsWith(c.ticker))?.company_name,availability:{NSBU:{annual:[2025,2024,2023].map(year=>({year,quarter:0,published_at:`${year+1}-04-12`,excel_url:'https://openinfo.uz/reports/fixture.xlsx'})),quarter:[{year:2026,quarter:3,published_at:'2026-10-28',pdf_url:'https://openinfo.uz/reports/fixture.pdf'}]},Audition:{annual:[{year:2025,quarter:0,published_at:'2026-06-01',pdf_url:'https://openinfo.uz/reports/audit.pdf'}]}}});
+  const issuer=/^\/api\/catalog\/issuer\/([^/]+)\/(view|compare|dividends)$/.exec(p);
+  if(issuer)return json(issuer[2]==='dividends'?payloads.dividends.ABKZ:payloads[issuer[2]][url.searchParams.get('ccy')||'UZS'][bankOf(issuer[1])]);
   if(p.endsWith('/financials/columns'))return json({...columns,published_ratios:overview.published_ratios});
   if(p.endsWith('/financials'))return json({ok:true,...bank.financial_series,data_gaps:[{period:'2024Q3',code:'REPORT_UNAVAILABLE'}]});
   if(p.endsWith('/ai-report'))return json({...bank.report,ok:true});

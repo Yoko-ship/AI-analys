@@ -1,12 +1,13 @@
 // The catalogue issuer page of the ТЗ «каталог эмитентов UZStock — общее»:
-// one «Год / Суммы» bar for every tab, peers read once and only when a
-// comparing tab opens, the auditor's count on «Качество данных», and on a
-// phone a bottom bar with sheets. Statement lines are real filings.
+// one «Год / Суммы / Валюта» bar for every tab, peers read once and only when
+// a comparing tab opens, the auditor's count on «Качество данных», the page in
+// Uzbek and English, and on a phone a bottom bar with sheets. The answers are
+// what the server sends for real filings (tests/test_catalog_issuer_payloads.py).
 import {test,expect} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 
-const issuers=JSON.parse(readFileSync(new URL('../tests/fixtures/catalog_issuers.json',import.meta.url),'utf8'));
-delete issuers._source;
+const payloads=JSON.parse(readFileSync(new URL('../tests/fixtures/catalog_issuer_payloads.json',import.meta.url),'utf8'));
+const {DICT}=await import('../frontend/src/features/catalog/issuer/i18n-dict.js');
 const companies=[
   {ticker:'ABKZ',company_name:'Акционерное общество «Алмалыкский керамический завод»',sector:'manufacturing',nsbu_count:24,total_count:24},
   {ticker:'CBSK',company_name:'«Чиланзарский строительный комбинат»',sector:'construction',nsbu_count:18,total_count:18},
@@ -15,18 +16,13 @@ const companies=[
   {ticker:'SQBN',company_name:'Узпромстройбанк',sector:'finance',nsbu_count:44,total_count:44},
 ];
 const sectorOf=t=>companies.find(c=>c.ticker===t).sector;
-const table=(t,view)=>{
-  const iss=issuers[t],template=view==='template'?iss.kind:'full';
-  const rows=Object.entries(iss.lines).map(([id,values])=>({id,label:id,cells:Object.fromEntries(iss.columns.map((k,i)=>[k,{value:values[i]}]))}));
-  return {ok:true,template:iss.kind,view,columns:iss.columns.map(key=>({key})),rows};
-};
 
-async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',badge={status:'warning',blocking:1,warnings:2},calls={}}={}){
+async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language='ru',badge={status:'warning',blocking:1,warnings:2},calls={},rates=true,posts=[]}={}){
   await page.setViewportSize({width,height:width<700?844:1000});
-  await page.addInitScript(()=>{
-    localStorage.setItem('uz_stock_analyzer_theme','dark');localStorage.setItem('uz_stock_analyzer_language','ru');
+  await page.addInitScript(language=>{
+    localStorage.setItem('uz_stock_analyzer_theme','dark');localStorage.setItem('uz_stock_analyzer_language',language);
     localStorage.setItem('uz_stock_analyzer_token','catalog-fixture');localStorage.setItem('uz_track_internal','1');sessionStorage.setItem('uz_sponsor_seen','1');
-  });
+  },language);
   await page.route('**/api/**',route=>{
     const url=new URL(route.request().url()),p=url.pathname,json=body=>route.fulfill({json:body});
     calls[p]=(calls[p]||0)+1;
@@ -34,12 +30,17 @@ async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',badge={s
     if(p==='/api/catalog/companies')return json({ok:true,companies});
     if(p.startsWith('/api/catalog/index/')){const t=p.split('/').at(-1);return json({ok:true,ticker:t,company_name:companies.find(c=>c.ticker===t)?.company_name,sector:sectorOf(t),
       availability:{NSBU:{annual:[2025,2024,2023].map(year=>({year,quarter:0,published_at:`${year+1}-04-12`,excel_url:'https://openinfo.uz/reports/fixture.xlsx'})),quarter:[{year:2026,quarter:3,published_at:'2026-10-28',excel_url:'https://openinfo.uz/reports/q3.xlsx'}]}}});}
-    if(p.endsWith('/financials/columns')){const t=p.split('/')[3];return json(table(t,url.searchParams.get('view')));}
-    if(p==='/api/catalog/peer-pack')return json({ok:true,unit:'thousand',from_year:2020,issuers:Object.fromEntries(Object.entries(issuers).map(([t,i])=>[t,{...i,name:companies.find(c=>c.ticker===t).company_name,sector:sectorOf(t),tickers:[t],audit:null}]))});
-    if(p==='/api/terminal/screener')return json({ok:true,rows:companies.map(c=>({ticker:c.ticker,kind:issuers[c.ticker].kind,sector:c.sector,pe:7.5,pb:0.9,ep:13.3,dy:4,roe:12,price:1000,market_date:'2026-12-18'})),deposit_rate:17.13});
+    const issuer=/^\/api\/catalog\/issuer\/([^/]+)\/(view|compare|dividends)$/.exec(p);
+    if(issuer){
+      const [,t,what]=issuer,ccy=url.searchParams.get('ccy')||'UZS';
+      if(what==='dividends')return json(payloads.dividends[t]||{...payloads.dividends.ABKZ,rows:[],last:null,total:0,paid:0,years:[]});
+      if(ccy==='USD'&&!rates)return route.fulfill({status:503,json:{detail:'CBU dollar rates are unavailable'}});
+      const body=payloads[what][ccy]?.[t];
+      return body?json(body):route.fulfill({status:404,json:{detail:'No NSBU statements'}});
+    }
+    if(p==='/api/catalog/analyze'&&route.request().method()==='POST'){posts.push(route.request().postDataJSON());return json({ok:true,analysis_type:'financial',summary:'ok'});}
     if(p.startsWith('/api/audit/badge/'))return json({ok:true,last_run_at:'2026-12-18T06:00:00',metrics_withheld:[],reasons:[],...badge});
     if(p.endsWith('/ai-report'))return json({ok:true,headline:'Выручка стабильна',verdict_line:'Компания прибыльна',sections:[{id:'key_points',title:'Главное',text:'Рентабельность держится.'}],risks:[{severity:'medium',title:'Долг',consequence:'Растёт'}]});
-    if(p.startsWith('/api/dividends/'))return json({ok:true,items:[{decision_date:'2026-06-20',ordinary_amount:120,ordinary_start:'2026-07-01',ordinary_end:'2026-08-20'}]});
     if(p.startsWith('/api/news/ticker/'))return json({ok:true,items:[]});
     return json({ok:true,items:[],rows:[],companies:[],total_reports:120,companies_synced:5});
   });
@@ -59,7 +60,8 @@ test('an industrial issuer: one period bar for every tab, kept in the address an
   await expect(tabs.getByRole('tab',{name:/Качество данных/})).toContainText('3');
   const years=issuer.getByRole('group',{name:'Год'});
   await expect(years.getByRole('button',{name:'9 мес. 2026'})).toHaveAttribute('aria-pressed','true');
-  expect(calls['/api/catalog/peer-pack']||0,'peers are not read for the overview of an industrial issuer').toBe(0);
+  expect(calls['/api/catalog/issuer/ABKZ/compare']||0,'peers are not read for the overview of an industrial issuer').toBe(0);
+  expect(calls['/api/catalog/issuer/ABKZ/view'],'one read gives every period').toBe(1);
 
   await years.getByRole('button',{name:'2024',exact:true}).click();
   await expect(page).toHaveURL(/[?&]y=2024/);
@@ -71,11 +73,13 @@ test('an industrial issuer: one period bar for every tab, kept in the address an
   await expect(issuer.getByRole('heading',{name:'Из чего состоит баланс'})).toBeVisible();
 
   await tabs.getByRole('tab',{name:'Коэффициенты',exact:true}).click();
-  await expect.poll(()=>calls['/api/catalog/peer-pack']||0).toBe(1);
+  // Statements-only and priced comparison are read side by side.
+  await expect.poll(()=>calls['/api/catalog/issuer/ABKZ/compare']||0).toBe(2);
   await tabs.getByRole('tab',{name:'Аналоги',exact:true}).click();
   await expect(issuer.locator('table').first()).toContainText('Чиланзарский');
   await expect(issuer.locator('table').first(),'an issuer without a 2024 filing is not compared for 2024').not.toContainText('АГМК');
-  expect(calls['/api/catalog/peer-pack'],'peers are read once for the visit').toBe(1);
+  expect(calls['/api/catalog/issuer/ABKZ/compare'],'peers are read once for the visit').toBe(2);
+  expect(calls['/api/catalog/issuer/ABKZ/view'],'changing year, scale and tab asks the server nothing').toBe(1);
 
   await page.reload();
   await expect(page.getByTestId('issuer-page').getByRole('group',{name:'Год'}).getByRole('button',{name:'2024',exact:true})).toHaveAttribute('aria-pressed','true');
@@ -141,4 +145,85 @@ test('on a phone: bottom bar, period sheet and issuer sheet',async({page})=>{
   await expect(more.getByRole('button',{name:/Качество данных/})).toContainText('3');
   await page.keyboard.press('Escape');
   await expect(more).toHaveCount(0);
+});
+
+test('dollars: a shared dollar link opens in millions of dollars, not «0,01 млрд $»',async({page})=>{
+  await setup(page,{query:'&c=usd'});
+  const issuer=page.getByTestId('issuer-page');
+  await expect(issuer).toHaveAttribute('data-ccy','USD');
+  await expect(issuer.getByRole('group',{name:'Суммы'}).getByRole('button',{name:'млн $'})).toHaveAttribute('aria-pressed','true');
+  await expect(issuer.locator('.kpis .kpi').first()).not.toContainText(/^Выручка\s*0[,.]/);
+});
+
+test('dollars: the switch reads the dollar figures once, says how they were converted and is kept in the address',async({page})=>{
+  const calls={};
+  await setup(page,{calls});
+  const issuer=page.getByTestId('issuer-page');
+  const revenue=issuer.locator('.kpis .kpi').first();
+  const sums=await revenue.textContent();
+  await issuer.getByRole('group',{name:'Валюта'}).getByRole('button',{name:'USD'}).click();
+  await expect(issuer).toHaveAttribute('data-ccy','USD');
+  await expect(page).toHaveURL(/[?&]c=usd/);
+  // A dollar is ≈12 000 sum, so the scale steps from billions to millions.
+  await expect(issuer.getByRole('group',{name:'Суммы'}).getByRole('button',{name:'млн $'})).toHaveAttribute('aria-pressed','true');
+  await expect(page,'millions are the dollar default, so the link stays short').not.toHaveURL(/[?&]u=/);
+  await expect(issuer.locator('.ccy-note')).toContainText('по курсу ЦБ на дату баланса');
+  await expect(revenue).not.toHaveText(sums);
+  expect(calls['/api/catalog/issuer/ABKZ/view']).toBe(2);
+  await issuer.getByRole('group',{name:'Год'}).getByRole('button',{name:'2024',exact:true}).click();
+  expect(calls['/api/catalog/issuer/ABKZ/view'],'the dollar figures hold every period too').toBe(2);
+  await page.reload();
+  await expect(page.getByTestId('issuer-page')).toHaveAttribute('data-ccy','USD');
+});
+
+test('dollars without CBU rates: the page says so and stays in sums',async({page})=>{
+  await setup(page,{rates:false});
+  const issuer=page.getByTestId('issuer-page');
+  await issuer.getByRole('group',{name:'Валюта'}).getByRole('button',{name:'USD'}).click();
+  await expect(issuer.getByRole('status')).toContainText('Курсы ЦБ сейчас недоступны');
+  await expect(issuer).toHaveAttribute('data-ccy','UZS');
+  await expect(issuer.getByRole('group',{name:'Валюта'}).getByRole('button',{name:'UZS'})).toHaveAttribute('aria-pressed','true');
+  await expect(issuer.getByRole('group',{name:'Суммы'}).getByRole('button',{name:'млрд сум'}),'the scale comes back with the sums').toHaveAttribute('aria-pressed','true');
+  await expect(issuer.locator('.kpis .kpi').first()).toBeVisible();
+});
+
+for(const [language,i] of [['uz',0],['en',1]])
+  test(`the page speaks ${language}: tabs, period bar, statements and the server's labels`,async({page})=>{
+    await setup(page,{language,func:'PL'});
+    const issuer=page.getByTestId('issuer-page');
+    const tr=ru=>DICT[ru][i];
+    const tabs=issuer.getByRole('tablist',{name:tr('Разделы эмитента')});
+    for(const ru of ['Обзор','Прибыль и убыток','Баланс','Коэффициенты','Дивиденды'])
+      await expect(tabs.getByRole('tab',{name:tr(ru),exact:true})).toBeVisible();
+    await expect(issuer.getByRole('group',{name:tr('Год')}).getByRole('button',{name:tr('{m} мес. {y}').replace('{m}','9').replace('{y}','2026')})).toBeVisible();
+    await issuer.getByRole('button',{name:tr('Мост'),exact:true}).click();
+    await expect(issuer.locator('.wf')).toContainText(tr('Себестоимость'));
+    await expect(issuer).not.toContainText('Выручка');
+  });
+
+for(const ticker of ['ABKZ','HMKB'])
+  test(`no Russian is left on any tab of ${ticker} in English`,async({page})=>{
+    await setup(page,{language:'en',ticker});
+    const issuer=page.getByTestId('issuer-page');
+    const left={};
+    for(const ru of ['Обзор','Прибыль и убыток','Баланс','Коэффициенты','Оценка','Аналоги','Дивиденды','Отчёты','Качество данных']){
+      await issuer.getByRole('tab',{name:new RegExp('^'+DICT[ru][1])}).click();
+      await expect(issuer.locator('.tabc-root .skel')).toHaveCount(0);
+      await expect(issuer.locator('[aria-busy="true"]')).toHaveCount(0);
+      // Issuer names and AI text are the sources' own words: everything else is translated.
+      const lines=await issuer.evaluate(el=>el.innerText.split('\n').map(l=>l.replace(/«[^»]*»|Акционерное общество|АГМК|Узпромстройбанк|Hamkorbank|\S*[А-Яа-яЁё«][^…\n]*…/g,'')).filter(l=>/[А-Яа-яЁё]/.test(l)));
+      const own=lines.filter(l=>!/Выручка стабильна|Компания прибыльна|Рентабельность держится|Долг|Растёт/.test(l));
+      if(own.length)left[ru]=own;
+    }
+    expect(left).toEqual({});
+  });
+
+test('«Разобрать отчёт» picks the latest report and starts the chosen analysis at once',async({page})=>{
+  const posts=[];
+  await setup(page,{func:'CF',posts});
+  const issuer=page.getByTestId('issuer-page');
+  await issuer.getByRole('button',{name:'Разобрать отчёт'}).click();
+  await issuer.getByRole('menuitem',{name:'SWOT-анализ'}).click();
+  await expect.poll(()=>posts.length).toBe(1);
+  expect(posts[0]).toMatchObject({ticker:'ABKZ',year:2026,quarter:3,form:'NSBU',analysis_type:'swot'});
 });

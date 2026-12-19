@@ -1,0 +1,280 @@
+"""One issuer's page as the catalogue shows it: every figure, every period.
+
+`statement_view` turns an issuer's merged statement lines into what the tabs
+draw — indicator history, validated bank balance, the profit «Мост» and
+«Поток», balance structure with share changes and data-quality checks — so
+that the page only formats (ТЗ §10.7). Labels are the page's Russian source
+strings; the page translates them.
+
+Amounts are millions of the requested currency. In dollars a profit and loss
+figure uses the period's average CBU rate and a balance figure the rate on
+its date (`usd_rates.period_rates`); percentages and multiples are always
+computed in sum, before any conversion.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from server.catalog import issuer_model as m
+
+# Industrial lines of the page's statement tables (form 2, then form 1).
+PL_ROWS = ('F2010', 'F2020', 'F2030', 'F2040', 'F2050', 'F2060', 'F2070', 'F2090', 'F2100', 'F2110', 'F2130', 'F2180',
+           'F2240', 'F2250', 'F2270')
+BANK_FLOW_CODES = frozenset({'II', 'IL', 'IE', 'PR', 'NI', 'NE', 'OPX', 'PBT', 'NP'})
+ASSET_PARTS = (('Основные средства', ('F1012',)), ('Нематериальные', ('F1022',)), ('Инвестиции', ('F1030', 'F1370')),
+               ('Капвложения', ('F1100',)), ('Запасы', ('F1140',)), ('Дебиторка', ('F1210',)), ('Деньги', ('F1320',)))
+LIAB_PARTS = (('Собственный капитал', 'F1480'), ('Долгосрочные обязательства', 'F1490'), ('Краткосрочные обязательства', 'F1600'))
+# Money fields of an indicator row: flows use the period rate, stocks the balance-date rate.
+HIST_FLOW = frozenset({'rev', 'np', 'ebitda', 'NP'})
+HIST_STOCK = frozenset({'eq', 'as', 'A', 'NL', 'DEP', 'E'})
+CHECKED_STOCK = frozenset({'A', 'L', 'E', 'NL', 'GL', 'IEA', 'DEP', 'RES'})
+DQ_FLOW_ARGS = {'gross_profit', 'net_profit'}
+
+
+def is_flow(kind, code) -> bool:
+    return code in BANK_FLOW_CODES if kind == 'bank' else code.startswith('F2')
+
+
+# ------------------------------------------------------------------ «Мост»
+def bridge(steps, base) -> dict[str, Any]:
+    """Waterfall rows: totals restart from zero, steps add to the running sum;
+    `share` is the row against `base` (revenue, or a bank's interest income)."""
+    cum, segs = 0.0, []
+    for label, v, kind, *rest in steps:
+        if v is None:
+            continue
+        if kind == 'tot':
+            a, b, cum = 0.0, v, v
+        else:
+            a, b = cum, cum + v
+            cum = b
+        sub = [{'l': n, 'v': x} for n, x in (rest[0] if rest else []) if m._truthy(x)]
+        segs.append({'l': label, 'v': v, 'k': kind, 'sub': sub, 'a': min(a, b), 'b': max(a, b),
+                     'share': v / base * 100 if m._truthy(base) else None})
+    lo = min([0.0, *[s['a'] for s in segs]])
+    hi = max([1e-9, *[s['b'] for s in segs]])
+    return {'segs': segs, 'lo': lo, 'hi': hi}
+
+
+# ------------------------------------------------------------------ «Поток»
+def flow(chain, raw_steps) -> dict[str, Any]:
+    """Sankey nodes and side flows. An unexplained difference above 0.3% of the
+    first node is drawn as «Прочие расходы/доходы» (`rest`); a loss on any node,
+    or one-off income larger than the result, makes the flow unreadable."""
+    if any(v is None or v <= 0 for _, v in chain):
+        return {'error': 'loss'}
+    steps = []
+    for k, step in enumerate(raw_steps):
+        ins = [{'l': n, 'v': v, 'rest': False} for n, v in step['ins'] if m._gt(v, 0)]
+        outs = [{'l': n, 'v': v, 'rest': False} for n, v in step['outs'] if m._gt(v, 0)]
+        d = chain[k][1] + sum(x['v'] for x in ins) - sum(x['v'] for x in outs) - chain[k + 1][1]
+        if abs(d) > chain[0][1] * 0.003:
+            (outs if d > 0 else ins).append({'l': 'Прочие расходы' if d > 0 else 'Прочие доходы', 'v': abs(d), 'rest': True})
+        steps.append({'ins': ins, 'outs': outs})
+    if any(chain[k + 1][1] - sum(x['v'] for x in s['ins']) < 0 for k, s in enumerate(steps)):
+        return {'error': 'oneoff'}
+    first = chain[0][1]
+    return {'chain': [{'l': n, 'v': v, 'share': v / first * 100} for n, v in chain], 'steps': steps}
+
+
+def _abs0(v):
+    return 0 if v is None else abs(v)
+
+
+def _neg(v):
+    return None if v is None else -v
+
+
+def industry_pl(co: m.Issuer, i) -> dict[str, Any]:
+    def g(code):
+        return co.g(code, i)
+
+    r, gp, op, pbt, np_ = g('F2010'), g('F2030'), g('F2100'), g('F2240'), g('F2270')
+    steps = [('Выручка', r, 'tot'), ('Себестоимость', g('F2020'), 'd'), ('Валовая прибыль', gp, 'tot'),
+             ('Расходы периода', g('F2040'), 'd', [('сбыт', g('F2050')), ('управление', g('F2060')), ('прочие', g('F2070'))]),
+             ('Прочие доходы', g('F2090'), 'd'), ('Операционная прибыль', op, 'tot'),
+             ('Финансовые доходы и расходы', pbt - op if pbt is not None and op is not None else None, 'd',
+              [('доходы', g('F2110')), ('проценты к уплате', g('F2180'))]),
+             ('Прибыль до налога', pbt, 'tot'), ('Налог на прибыль', g('F2250'), 'd'), ('Чистая прибыль', np_, 'tot')]
+    chain = [('Выручка', r), ('Валовая прибыль', gp), ('Операционная прибыль', op), ('Прибыль до налога', pbt), ('Чистая прибыль', np_)]
+    raw = [{'ins': [], 'outs': [('Себестоимость', _abs0(g('F2020')))]},
+           {'ins': [('Прочие опер. доходы', g('F2090'))], 'outs': [('Расходы периода', _abs0(g('F2040')))]},
+           {'ins': [('Финансовые доходы', g('F2110'))], 'outs': [('Финансовые расходы', _abs0(g('F2180')))]},
+           {'ins': [], 'outs': [('Налог на прибыль', _abs0(g('F2250')))]}]
+    return {'bridge': bridge(steps, r), 'flow': flow(chain, raw)}
+
+
+def bank_pl(co: m.Issuer, i) -> dict[str, Any]:
+    checked = m.bank_checked(co)[i]
+
+    def g(code):
+        return checked['NII'] if code == 'NII' else co.g(code, i)
+
+    ii, nii, pbt, np_ = g('II'), g('NII'), g('PBT'), g('NP')
+    core = nii - (g('PR') or 0) + (g('NI') or 0) - (g('NE') or 0) - (g('OPX') or 0) if nii is not None else None
+    other = pbt - core if pbt is not None and core is not None and abs(pbt - core) > abs(pbt) * 0.02 else None
+    steps = [('Процентные доходы', ii, 'tot'), ('Процентные расходы', _neg(g('IE')), 'd'), ('Чистый процентный доход', nii, 'tot'),
+             ('Резервы на возможные потери', _neg(g('PR')), 'd'), ('Непроцентные доходы', g('NI'), 'd'),
+             ('Непроцентные расходы', _neg(g('NE')), 'd'), ('Операционные расходы', _neg(g('OPX')), 'd'), ('Прочее', other, 'd'),
+             ('Прибыль до налога', pbt, 'tot'), ('Налог на прибыль', np_ - pbt if pbt is not None and np_ is not None else None, 'd'),
+             ('Чистая прибыль', np_, 'tot')]
+    income = nii + g('NI') if nii is not None and g('NI') is not None else None
+    chain = [('Процентные доходы', ii), ('Чистый процентный доход', nii), ('Все доходы банка', income), ('Прибыль до налога', pbt), ('Чистая прибыль', np_)]
+    raw = [{'ins': [], 'outs': [('Процентные расходы', g('IE'))]}, {'ins': [('Непроцентные доходы', g('NI'))], 'outs': []},
+           {'ins': [], 'outs': [('Непроцентные расходы', g('NE')), ('Резервы', g('PR')), ('Операционные расходы', g('OPX'))]},
+           {'ins': [], 'outs': [('Налог на прибыль', pbt - np_ if pbt is not None and np_ is not None else None)]}]
+    return {'bridge': bridge(steps, ii if m._truthy(ii) else 1), 'flow': flow(chain, raw)}
+
+
+# ------------------------------------------------------- balance structure
+def _shares(total, parts, before=None):
+    """Parts with their share of `total` and the share change since `before`."""
+    out = []
+    for name, v in parts:
+        share = v / total * 100 if m._truthy(total) else None
+        dd = None
+        if before is not None:
+            prior = next((p for p in before['parts'] if p['l'] == name), None)
+            if prior is not None and prior['share'] is not None and share is not None:
+                dd = share - prior['share']
+        out.append({'l': name, 'v': v, 'share': share, 'dd': dd})
+    return {'total': total, 'parts': out}
+
+
+def industry_parts(co: m.Issuer, j):
+    def g(code):
+        return co.g(code, j) or 0
+
+    a = co.g('F1400', j)
+    parts = [(n, sum(g(k) for k in ks)) for n, ks in ASSET_PARTS]
+    parts.append(('Прочее', max(0, (a or 0) - sum(v for _, v in parts))))
+    liab = [(n, g(k)) for n, k in LIAB_PARTS]
+    return (a, parts), (sum(v for _, v in liab), liab)
+
+
+def bank_parts(co: m.Issuer, j):
+    checked = m.bank_checked(co)[j]
+
+    def g(code):
+        return co.g(code, j) or 0
+
+    a = checked['A']
+    parts = [('Кредиты', checked['NL'] or 0), ('Касса', g('CASH')), ('Средства в ЦБ', g('CBU')), ('Другие банки', g('IB')),
+             ('Инвестиции', g('INV'))]
+    parts.append(('Прочее', max(0, (a or 0) - sum(v for _, v in parts))))
+    dd = checked['DD']
+    liab = ([('Депозиты до востребования', dd['d']), ('Сберегательные депозиты', dd['s']), ('Срочные депозиты', dd['t'])] if dd
+            else [('Депозиты клиентов', checked['DEP'] or 0)])
+    liab += [('Привлечённые кредиты', g('BOR')), ('Другие банки', g('DUE')), ('Субординированный долг', g('SUB'))]
+    liab.append(('Прочие обязательства', max(0, (checked['L'] or 0) - sum(v for _, v in liab))))
+    liab.append(('Собственный капитал', checked['E']))
+    return (a, parts), (sum(v or 0 for _, v in liab), liab)
+
+
+def balance_view(co: m.Issuer) -> dict[str, Any]:
+    """Per period: assets and funding structure with share changes since the
+    first sound balance (`from`); None where the balance cannot be used."""
+    n = co.grid['n']
+    if co.kind == 'bank':
+        checked = m.bank_checked(co)
+        ok = [checked[j]['bal'] for j in range(n)]
+        parts_of = bank_parts
+    else:
+        ok = [m._truthy(co.g('F1400', j)) and not m.bad_bal(co, j) for j in range(n)]
+        parts_of = industry_parts
+    first = next((j for j in range(n) if ok[j]), None)
+    base = None
+    if first is not None:
+        (a0, p0), (l0, q0) = parts_of(co, first)
+        base = (_shares(a0, p0), _shares(l0, q0))
+    out = []
+    for j in range(n):
+        if not ok[j]:
+            out.append(None)
+            continue
+        (a, p), (lt, q) = parts_of(co, j)
+        before = base if j != first else (None, None)
+        row = {'assets': _shares(a, p, before[0]), 'funding': _shares(lt, q, before[1])}
+        if co.kind == 'bank':
+            iea, total = m.bank_checked(co)[j]['IEA'], m.bank_checked(co)[j]['A']
+            row['iea'] = iea
+            row['iea_share'] = iea / total * 100 if m._truthy(iea) and m._truthy(total) else None
+        out.append(row)
+    return {'from': first, 'periods': out}
+
+
+# ------------------------------------------------------------ the payload
+def statement_view(co: m.Issuer) -> dict[str, Any]:
+    n = co.grid['n']
+    pl = bank_pl if co.kind == 'bank' else industry_pl
+    view = {
+        'kind': co.kind,
+        'grid': {k: co.grid[k] for k in ('keys', 'ytd', 'months', 'ytdDate')},
+        'lines': co.d,
+        'hist': m.history(co),
+        'badBal': [m.bad_bal(co, i) for i in range(n)],
+        'avail': m.avail_years(co),
+        'auto': m.auto_year(co),
+        'dq': m.dq_checks(co),
+        'pl': [pl(co, i) for i in range(n)],
+        'bs': balance_view(co),
+    }
+    if co.kind == 'bank':
+        view['checked'] = m.bank_checked(co)
+        view['plOk'] = [m.bank_pl_ok(co, i) for i in range(n)]
+    return view
+
+
+# ------------------------------------------------------- currency
+def _scale(v, rate):
+    return None if v is None or rate is None else v / rate
+
+
+def convert_view(view: dict[str, Any], rates: list[dict | None]) -> dict[str, Any]:
+    """The same view in dollars: amounts divided by the period's rate
+    (`{'flow': …, 'stock': …}` sum per dollar), percentages untouched."""
+    kind = view['kind']
+
+    def flow_rate(i):
+        return (rates[i] or {}).get('flow')
+
+    def stock_rate(i):
+        return (rates[i] or {}).get('stock')
+
+    out = dict(view)
+    out['lines'] = {code: [_scale(v, flow_rate(i) if is_flow(kind, code) else stock_rate(i)) for i, v in enumerate(row)]
+                    for code, row in view['lines'].items()}
+    out['hist'] = [{k: _scale(v, flow_rate(i)) if k in HIST_FLOW else _scale(v, stock_rate(i)) if k in HIST_STOCK else v
+                    for k, v in h.items()} for i, h in enumerate(view['hist'])]
+    if 'checked' in view:
+        out['checked'] = [{k: (_scale(v, stock_rate(i)) if k in CHECKED_STOCK else _scale(v, flow_rate(i)) if k == 'NII'
+                              else {p: _scale(x, stock_rate(i)) for p, x in v.items()} if k == 'DD' and v else v)
+                           for k, v in c.items()} for i, c in enumerate(view['checked'])]
+    pls = []
+    for i, p in enumerate(view['pl']):
+        r = flow_rate(i)
+        b = p['bridge']
+        bridge_usd = {'segs': [{**s, 'v': _scale(s['v'], r), 'a': _scale(s['a'], r), 'b': _scale(s['b'], r),
+                                'sub': [{**x, 'v': _scale(x['v'], r)} for x in s['sub']]} for s in b['segs']],
+                      'lo': _scale(b['lo'], r), 'hi': _scale(b['hi'], r)}
+        f = p['flow']
+        if 'error' not in f:
+            f = {'chain': [{**c, 'v': _scale(c['v'], r)} for c in f['chain']],
+                 'steps': [{side: [{**x, 'v': _scale(x['v'], r)} for x in st[side]] for side in ('ins', 'outs')} for st in f['steps']]}
+        pls.append({'bridge': bridge_usd, 'flow': f})
+    out['pl'] = pls
+    periods = []
+    for i, row in enumerate(view['bs']['periods']):
+        if row is None:
+            periods.append(None)
+            continue
+        r = stock_rate(i)
+        conv = {side: {'total': _scale(row[side]['total'], r), 'parts': [{**x, 'v': _scale(x['v'], r)} for x in row[side]['parts']]}
+                for side in ('assets', 'funding')}
+        if 'iea' in row:
+            conv['iea'], conv['iea_share'] = _scale(row['iea'], r), row['iea_share']
+        periods.append(conv)
+    out['bs'] = {'from': view['bs']['from'], 'periods': periods}
+    out['dq'] = [{**c, 'args': {k: (v if k in ('pct', 'times') else _scale(v, flow_rate(c['y']) if c['code'] in DQ_FLOW_ARGS else stock_rate(c['y'])))
+                                for k, v in c['args'].items()}} for c in view['dq']]
+    return out

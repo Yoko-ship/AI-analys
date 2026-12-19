@@ -833,3 +833,74 @@ def api_catalog_peer_pack() -> dict[str, Any]:
     except Exception as exc:
         http.logger.exception("Catalog peer pack failed")
         raise HTTPException(status_code=500, detail="Peer comparison is unavailable") from exc
+
+
+def _issuer_ccy(ccy: str) -> str:
+    if ccy not in ("UZS", "USD"):
+        raise HTTPException(status_code=422, detail="Unsupported currency")
+    return ccy
+
+
+async def _issuer_market():
+    """Today's screener rows by ticker, and a digest of the figures the page uses."""
+    import hashlib
+    import json
+    from server.catalog import issuer_service
+    from server.terminal import service as terminal
+    screener = await terminal.screener("NSBU", "separate")
+    market = issuer_service.market_map(screener)
+    used = {t: [r.get(k) for k in ("pe", "pb", "dy", "ep", "cg5", "price")] for t, r in sorted(market.items())}
+    digest = hashlib.sha256(json.dumps(used, default=str).encode()).hexdigest()
+    return screener, market, digest
+
+
+def _issuer_errors(label: str, ticker: str):
+    from server.catalog import issuer_service, usd_rates
+
+    class _Guard:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, kind, exc, tb):
+            if exc is None or isinstance(exc, HTTPException):
+                return False
+            if isinstance(exc, issuer_service.NotFiled):
+                raise HTTPException(status_code=404, detail="No NSBU statements") from exc
+            if isinstance(exc, usd_rates.RatesUnavailable):
+                raise HTTPException(status_code=503, detail="CBU dollar rates are unavailable") from exc
+            http.logger.exception("Catalog issuer %s failed for %s", label, ticker)
+            raise HTTPException(status_code=500, detail=f"Issuer {label} is unavailable") from exc
+    return _Guard()
+
+
+@router.get("/api/catalog/issuer/{ticker}/view")
+async def api_catalog_issuer_view(ticker: str, ccy: str = "UZS") -> dict[str, Any]:
+    """Every figure of the issuer page's own tabs, for every period (ТЗ каталога эмитентов)."""
+    from server.catalog import issuer_service
+    ccy = _issuer_ccy(ccy)
+    with _issuer_errors("view", ticker):
+        return http._json_safe(await asyncio.to_thread(issuer_service.statement, ticker, ccy))
+
+
+@router.get("/api/catalog/issuer/{ticker}/compare")
+async def api_catalog_issuer_compare(ticker: str, ccy: str = "UZS", market: bool = False) -> dict[str, Any]:
+    """The issuer among its peers for every period; `market` adds today's multiples."""
+    from server.catalog import issuer_service
+    ccy = _issuer_ccy(ccy)
+    with _issuer_errors("compare", ticker):
+        rows, digest = {}, ""
+        if market:
+            _, rows, digest = await _issuer_market()
+        return http._json_safe(await asyncio.to_thread(issuer_service.compare, ticker, ccy, rows, digest))
+
+
+@router.get("/api/catalog/issuer/{ticker}/dividends")
+async def api_catalog_issuer_dividends(ticker: str) -> dict[str, Any]:
+    """«Дивиденды»: decisions, the yield on today's price and the deposit comparison."""
+    import dividends as dividends_store
+    from server.catalog import issuer_service
+    with _issuer_errors("dividends", ticker):
+        stored = await asyncio.to_thread(dividends_store.dividends_for, ticker.upper())
+        screener, market, _ = await _issuer_market()
+        return http._json_safe(issuer_service.dividends(ticker.upper(), stored.get("items") or [],
+                                                        market.get(ticker.upper()), screener.get("deposit_rate")))
