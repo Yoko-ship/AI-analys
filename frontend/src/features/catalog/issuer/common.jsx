@@ -54,28 +54,42 @@ export function EmptyCard({ title, children }) {
   return <div className="card box empty"><b>{title}</b>{children && <p>{children}</p>}</div>;
 }
 
-/** Statement table: rows = [{code,label,total,values}] with values[] per period. */
-export function StatementTable({ ctx, title, unitNote, groups, cols, exportPath, highlight = true, search = true, freq = true }) {
+/**
+ * Statement table: rows = [{code,label,total,values}] with values[] per column of `grid`
+ * (the year grid, or the quarters). `freq` shows the «Годовые / Кварталы» switch, kept in ctx.ui.
+ */
+export function StatementTable({ ctx, title, unitNote, groups, cols, exportPath, highlight = true, search = true, freq = true,
+  grid = ctx.grid, cur = i => highlight && i === ctx.sel, dimTitle = t('Баланс за этот год не сходится — цифры под вопросом'),
+  note = null, status = null, scrollEnd = false, csvName = null }) {
   const [closed, setClosed] = React.useState({});
   const [query, setQuery] = React.useState('');
   const [failed, setFailed] = React.useState(false);
+  const box = React.useRef(null);
   const q = query.trim().toLowerCase();
   const span = cols.length + 2;
   const cell = v => v == null ? <span style={{ color: 'var(--muted)' }}>—</span> : ctx.f(v);
+  // The newest quarters are on the right of a long row: open there.
+  React.useEffect(() => { if (scrollEnd && box.current) box.current.scrollLeft = box.current.scrollWidth; }, [scrollEnd, cols.length]);
   const download = ext => () => {
     setFailed(false);
     downloadFile(`${exportPath}`.replace('{ext}', ext), `${ctx.co.ticker}.${ext}`, ctx.apiFetch).catch(() => setFailed(true));
   };
   return <div className="card stm">
     <div className="stm-h"><h3>{title}</h3>
-      {freq && <span className="seg" role="group" aria-label={t('Периодичность')}><button type="button" className="on" aria-pressed="true">{t('Годовые')}</button><button type="button" disabled title={t('Скоро')}>{t('Кварталы')}</button></span>}
+      {freq && <Seg label={t('Периодичность')} value={ctx.ui.freq || 'y'} onChange={v => ctx.setUi({ freq: v })}
+        options={[['y', t('Годовые')], ['q', t('Кварталы')]]} />}
       <span className="unit">{ctx.UC} · {unitNote}</span><span className="sp" />
       {search && <input className="inp" type="search" placeholder={t('Найти показатель')} aria-label={t('Найти показатель')} value={query} onChange={e => setQuery(e.target.value)} />}
       {exportPath && <Menu label={t('Скачать')} items={[['Excel (XLSX)', download('xlsx')], ['CSV', download('csv')]]} />}
+      {/* Quarters download as shown: the server's quarter export would print the withdrawn quarters. */}
+      {!exportPath && csvName && !status && <Menu label={t('Скачать')} items={[['CSV', () => downloadCsv([[t('Показатель'), ...cols.map(i => grid.short[i])],
+        ...groups.flatMap(g => g.rows.map(r => [r.label, ...cols.map(i => r.values[i] == null ? '' : ctx.f(r.values[i]))]))], csvName)]]} />}
     </div>
     {failed && <p className="gnote" role="alert">{t('Не удалось скачать файл.')}</p>}
-    <div className="tbl"><table data-own-export><thead><tr><th>{t('Показатель')}</th><th className="dyn">{t('Динамика')}</th>
-      {cols.map(i => <th key={i} className={highlight && i === ctx.sel ? 'cur' : ''}>{ctx.grid.short[i]}</th>)}</tr></thead>
+    {note}
+    {status ? <p className="gnote stm-status" role="status">{status}</p>
+      : <div className="tbl" ref={box}><table data-own-export><thead><tr><th>{t('Показатель')}</th><th className="dyn">{t('Динамика')}</th>
+      {cols.map(i => <th key={i} className={cur(i) ? 'cur' : ''}>{grid.short[i]}</th>)}</tr></thead>
       <tbody>{groups.map(g => <React.Fragment key={g.id}>
         {g.title && <tr className="grp" onClick={() => setClosed(c => ({ ...c, [g.id]: !c[g.id] }))}><td colSpan={span}>
           <button type="button" className="grp-btn" aria-expanded={!closed[g.id]}>{closed[g.id] ? '▸' : '▾'} {g.title}</button></td></tr>}
@@ -84,12 +98,12 @@ export function StatementTable({ ctx, title, unitNote, groups, cols, exportPath,
           if (hidden) return null;
           return <tr key={r.code} className={r.total ? 'tot' : ''}>
             <td>{r.label}{r.small && <small>{r.small}</small>}</td>
-            <td className="dyn"><Spark values={r.values.filter((_, i) => i !== ctx.grid.ytd)} /></td>
-            {cols.map(i => <td key={i} className={`${r.values[i] < 0 ? 'neg' : ''}${highlight && i === ctx.sel ? ' cur' : ''}`}
-              style={r.dim?.(i) ? { opacity: .45 } : undefined} title={r.dim?.(i) ? t('Баланс за этот год не сходится — цифры под вопросом') : undefined}>{cell(r.values[i])}</td>)}
+            <td className="dyn"><Spark values={r.values.filter((_, i) => i !== grid.ytd)} /></td>
+            {cols.map(i => <td key={i} className={`${r.values[i] < 0 ? 'neg' : ''}${cur(i) ? ' cur' : ''}`}
+              style={r.dim?.(i) ? { opacity: .45 } : undefined} title={r.dim?.(i) ? dimTitle : undefined}>{cell(r.values[i])}</td>)}
           </tr>;
         })}
-      </React.Fragment>)}</tbody></table></div>
+      </React.Fragment>)}</tbody></table></div>}
   </div>;
 }
 

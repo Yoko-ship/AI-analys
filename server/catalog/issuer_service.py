@@ -11,7 +11,7 @@ import threading
 from datetime import date
 from typing import Any
 
-from server.catalog import issuer_compare, issuer_model, issuer_view, peer_pack, usd_rates
+from server.catalog import issuer_compare, issuer_model, issuer_quarters, issuer_view, peer_pack, usd_rates
 
 logger = logging.getLogger(__name__)
 SUPPORTED = frozenset({'industry', 'bank'})
@@ -94,6 +94,30 @@ def statement(ticker: str, ccy: str = 'UZS') -> dict[str, Any]:
         return {'ok': True, 'supported': True, 'ccy': ccy, 'unit': 'million', **view}
 
     return _cached(('statement', peer_pack.fingerprint(), ticker, ccy), build)
+
+
+def quarters(ticker: str, ccy: str = 'UZS') -> dict[str, Any]:
+    """«Кварталы» of the statement tables: every quarter at once, read only when asked."""
+    ticker = ticker.upper()
+
+    def build():
+        read = dict(form='NSBU', scope='separate', include_sources=False, include_ratios=False, from_year=issuer_model.FIRST_YEAR)
+        try:
+            template = peer_pack.load_columns(ticker, view='template', freq='quarter', **read)
+        except ValueError as exc:
+            raise NotFiled(str(exc)) from exc
+        kind = template.get('template')
+        if kind not in SUPPORTED:
+            return {'ok': True, 'kind': kind, 'supported': False}
+        view = issuer_quarters.quarter_view(
+            kind, template, peer_pack.load_columns(ticker, view='full', freq='quarter', **read),
+            peer_pack.load_columns(ticker, view='template', freq='interim', **read),
+            peer_pack.load_columns(ticker, view='template', freq='annual', **read))
+        if ccy == 'USD' and view['keys']:
+            view = issuer_quarters.convert(view, usd_rates.period_rates([f'q:{k}' for k in view['keys']]))
+        return {'ok': True, 'supported': True, 'ccy': ccy, 'unit': 'million', **view}
+
+    return _cached(('quarters', peer_pack.fingerprint(), ticker, ccy), build)
 
 
 def market_map(screener: dict | None) -> dict[str, dict]:

@@ -2,9 +2,10 @@
 
 A balance sheet is translated at the rate on its date. A profit and loss
 statement covers a span, so it is translated at the average of the month-end
-rates inside it (twelve for a year, nine for «9 мес.»). Observations come
-from the CBU archive (server.currency.history), cached for good once a day
-has passed, so only the first dollar view of a period touches cbu.uz.
+rates inside it (twelve for a year, nine for «9 мес.», three for a quarter
+keyed «q:<date>»). Observations come from the CBU archive
+(server.currency.history), cached for good once a day has passed, so only
+the first dollar view of a period touches cbu.uz.
 """
 from __future__ import annotations
 
@@ -40,11 +41,16 @@ def _month_end(year: int, month: int) -> str:
 def _dates(key: str) -> tuple[str, list[str]]:
     """(balance date, month-ends of the span) of a grid key; days after today become today."""
     now = today()
-    if key.startswith('asof:'):
+    first = 1
+    if key.startswith('q:'):
+        # A quarter: the three months ending at its date.
+        end = date.fromisoformat(key[2:])
+        first = end.month - 2
+    elif key.startswith('asof:'):
         end = date.fromisoformat(key[5:])
     else:
         end = date(int(key), 12, 31)
-    months = [_month_end(end.year, mo) for mo in range(1, end.month + 1)]
+    months = [_month_end(end.year, mo) for mo in range(first, end.month + 1)]
     clamp = lambda d: min(date.fromisoformat(d), now).isoformat()  # noqa: E731
     return clamp(end.isoformat()), sorted({clamp(d) for d in months})
 

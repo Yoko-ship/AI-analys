@@ -57,6 +57,11 @@ export function labelGrid(g) {
   const index = Object.fromEntries(g.keys.map((k, i) => [k, i]));
   return { ...g, short, index, n: g.keys.length, all: g.keys.map((_, i) => i) };
 }
+/** The quarter columns of «Кварталы»: '2025-12-31' → «4 кв. 2025». */
+export function quarterGrid(keys) {
+  const short = keys.map(k => t('{q} кв. {y}', { q: Math.ceil(+k.slice(5, 7) / 3), y: k.slice(0, 4) }));
+  return { keys, short, ytd: -1, n: keys.length, all: keys.map((_, i) => i) };
+}
 /** «9 мес. 2026» → «9м 2026» (axis), «9м» when a year has less than 56 px. */
 export const axisLabel = (grid, i, narrow = false) => i === grid.ytd ? (narrow ? t('{m}м', { m: grid.months }) : t('{m}м {y}', { m: grid.months, y: grid.keys[i].slice(5, 9) })) : grid.short[i];
 

@@ -884,6 +884,15 @@ async def api_catalog_issuer_view(ticker: str, ccy: str = "UZS") -> dict[str, An
         return http._json_safe(await asyncio.to_thread(issuer_service.statement, ticker, ccy))
 
 
+@router.get("/api/catalog/issuer/{ticker}/quarters")
+async def api_catalog_issuer_quarters(ticker: str, ccy: str = "UZS") -> dict[str, Any]:
+    """«Кварталы» of the statement tables: three-month income and quarter-end balances."""
+    from server.catalog import issuer_service
+    ccy = _issuer_ccy(ccy)
+    with _issuer_errors("quarters", ticker):
+        return http._json_safe(await asyncio.to_thread(issuer_service.quarters, ticker, ccy))
+
+
 @router.get("/api/catalog/issuer/{ticker}/compare")
 async def api_catalog_issuer_compare(ticker: str, ccy: str = "UZS", market: bool = False) -> dict[str, Any]:
     """The issuer among its peers for every period; `market` adds today's multiples."""

@@ -1,9 +1,9 @@
 """The issuer page's browser tests read what the server really sends.
 
-tests/fixtures/catalog_issuer_payloads.json holds the /view, /compare and
-/dividends answers for the five real issuers of catalog_issuers.json, built
-by the server code itself. This test fails when the server's answer changes
-and the fixture was not rebuilt:
+tests/fixtures/catalog_issuer_payloads.json holds the /view, /compare,
+/quarters and /dividends answers for the five real issuers of
+catalog_issuers.json, built by the server code itself. This test fails when
+the server's answer changes and the fixture was not rebuilt:
 
     PYTHONPATH=. python tests/test_catalog_issuer_payloads.py --write
 """
@@ -37,8 +37,13 @@ def build():
     issuers = json.loads((FIXTURES / 'catalog_issuers.json').read_text(encoding='utf-8'))
     issuers.pop('_source', None)
 
-    def columns(ticker, **kw):
+    def columns(ticker, freq='annual', view='full', **kw):
         f = issuers[ticker]
+        if freq != 'annual':
+            # «Кварталы» are recorded for one issuer; the others filed none in the fixture.
+            q = f.get('quarters') or {}
+            name = 'interim' if freq == 'interim' else 'quarter_full' if view == 'full' else 'quarter'
+            f = {'kind': f['kind'], **q.get(name, {'columns': [], 'lines': {}})}
         return {'template': f['kind'], 'columns': [{'key': k} for k in f['columns']],
                 'rows': [{'id': line, 'cells': {k: {'value': x} for k, x in zip(f['columns'], values)}} for line, values in f['lines'].items()]}
 
@@ -55,6 +60,8 @@ def build():
         svc.clear()
         out = {'view': {'UZS': {t: svc.statement(t) for t in issuers}, 'USD': {'ABKZ': svc.statement('ABKZ', 'USD')}},
                'compare': {'UZS': {t: svc.compare(t, 'UZS', market, 'fixture') for t in issuers}, 'USD': {'ABKZ': svc.compare('ABKZ', 'USD', market, 'fixture')}},
+               'quarters': {'UZS': {t: svc.quarters(t) for t in issuers if issuers[t].get('quarters')},
+                            'USD': {'CBSK': svc.quarters('CBSK', 'USD')}},
                'dividends': {'ABKZ': svc.dividends('ABKZ', DIVIDENDS, market['ABKZ'], {'value': 17.13, 'period': '2026-10'}, today=TODAY)}}
         svc.clear()
     return json.loads(json.dumps(http._json_safe(out)))

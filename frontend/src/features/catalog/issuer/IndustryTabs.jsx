@@ -3,7 +3,7 @@ import React from 'react';
 import { ChartCard, Sankey, barsDrawing, linesDrawing } from './charts.jsx';
 import { Bridge, FbNote, Kpi, KpiPct, Seg, ShareBar, StatementTable, balanceDate, labelsFor, periodText } from './common.jsx';
 import { lang, t } from './i18n.js';
-import { LABEL, PL_ROWS, BS_ROWS, TOTALS, autoYear, badBal, history, money, perIdx } from './model.js';
+import { LABEL, PL_ROWS, BS_ROWS, TOTALS, autoYear, badBal, history, money, perIdx, quarterGrid } from './model.js';
 
 const SEV = { high: ['высокий', 'var(--danger)'], medium: ['средний', '#d6a35e'], low: ['низкий', 'var(--muted)'] };
 const VC = { negative: 'var(--danger)', mixed: '#d6a35e', attention: '#d6a35e', positive: 'var(--success)' };
@@ -67,17 +67,39 @@ const exportUrl = (co, grid, statement) => `/api/company/${encodeURIComponent(co
 export function Statements({ ctx, which }) {
   const { co, grid } = ctx;
   const codes = which === 'pl' ? PL_ROWS : which === 'bs' ? BS_ROWS : [...PL_ROWS, ...BS_ROWS];
+  const statement = which === 'pl' ? 'income' : which === 'bs' ? 'balance' : 'all';
+  const title = which === 'pl' ? t('Отчёт о прибылях и убытках') : which === 'bs' ? t('Баланс') : t('Отчётность');
+  const build = (period, read, failing) => {
+    // Every line of the form is listed, «—» where the filing has none (prototype statements()).
+    // A period whose balance does not balance keeps its figures, dimmed, as on the bank form.
+    const none = period.keys.map(() => null);
+    const rows = list => list.map(k => ({ code: k, label: t(LABEL[k]), small: k.slice(2), total: TOTALS.has(k), values: read(k) || none, dim: k.startsWith('F1') ? failing : undefined }));
+    const groups = [];
+    if (which !== 'bs') groups.push({ id: 'pl', title: t('Отчёт о прибылях и убытках · форма №2'), rows: rows(PL_ROWS) });
+    if (which !== 'pl') groups.push({ id: 'bs', title: t('Баланс · форма №1'), rows: rows(BS_ROWS) });
+    return groups;
+  };
+  if (ctx.ui.freq === 'q') {
+    const Q = ctx.quarters, qd = Q.data;
+    if (!qd) {
+      const status = Q.error ? <>{t('Не удалось загрузить кварталы.')} <button type="button" className="btn" onClick={Q.retry}>{t('Повторить')}</button></> : t('Загружаем кварталы…');
+      return <StatementTable ctx={ctx} cols={[]} groups={[]} unitNote={t('НСБУ')} title={title} status={status} />;
+    }
+    const qgrid = quarterGrid(qd.keys);
+    // A quarter whose income was withdrawn keeps its column on the income statement, empty, with the reason above.
+    const withdrawn = which !== 'bs' ? new Set(qd.withdrawn) : new Set();
+    const cols = qgrid.all.filter(i => withdrawn.has(qd.keys[i]) || codes.some(k => qd.lines[k]?.[i] != null));
+    // The chosen year («9 мес. 2026» included) is lit in its quarters.
+    const year = grid.keys[ctx.sel].replace(/^asof:/, '').slice(0, 4);
+    const gone = [...withdrawn];
+    const note = gone.length > 0 && <p className="gnote">{t('Доходы и расходы за {q} не показаны: выручка с начала года по отчётам уменьшается, один из отчётов неверен.', { q: gone.map(k => qgrid.short[qd.keys.indexOf(k)]).join(', ') })}</p>;
+    return <StatementTable ctx={ctx} cols={cols} grid={qgrid} groups={build(qgrid, k => qd.lines[k], i => qd.badBal[i] === true)} unitNote={t('НСБУ, за квартал')} title={title}
+      cur={i => qd.keys[i].startsWith(year)} dimTitle={t('Баланс на эту дату не сходится — цифры под вопросом')} note={note} scrollEnd
+      status={cols.length ? null : t('Квартальных отчётов нет.')} csvName={`${co.ticker}-${statement}-quarters`} />;
+  }
   const cols = grid.all.filter(i => codes.some(k => co.g(k, i) != null));
-  // Every line of the form is listed, «—» where the filing has none (prototype statements()).
-  // A year whose balance does not balance keeps its figures, dimmed, as on the bank form.
-  const none = grid.all.map(() => null), failing = i => co.bad[i] === true;
-  const rows = list => list.map(k => ({ code: k, label: t(LABEL[k]), small: k.slice(2), total: TOTALS.has(k), values: co.d[k] || none, dim: k.startsWith('F1') ? failing : undefined }));
-  const groups = [];
-  if (which !== 'bs') groups.push({ id: 'pl', title: t('Отчёт о прибылях и убытках · форма №2'), rows: rows(PL_ROWS) });
-  if (which !== 'pl') groups.push({ id: 'bs', title: t('Баланс · форма №1'), rows: rows(BS_ROWS) });
-  return <StatementTable ctx={ctx} cols={cols} groups={groups} unitNote={t('НСБУ')}
-    title={which === 'pl' ? t('Отчёт о прибылях и убытках') : which === 'bs' ? t('Баланс') : t('Отчётность')}
-    exportPath={exportUrl(co, grid, which === 'pl' ? 'income' : which === 'bs' ? 'balance' : 'all')} />;
+  return <StatementTable ctx={ctx} cols={cols} groups={build(grid, k => co.d[k], i => co.bad[i] === true)} unitNote={t('НСБУ')} title={title}
+    exportPath={exportUrl(co, grid, statement)} />;
 }
 
 export function IndustryOverview({ ctx }) {

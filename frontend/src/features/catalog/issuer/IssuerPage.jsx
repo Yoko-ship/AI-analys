@@ -106,7 +106,7 @@ function useValuation(ticker, enabled) {
   return state && state.url === url ? { ...state, retry: () => setAttempt(n => n + 1) } : (enabled ? { loading: true } : null);
 }
 
-const INITIAL_UI = phone => ({ plv: phone ? 'bridge' : 'flow', rv: { sort: 'rev', dir: -1, own: false, more: false, view: 'fin' }, brv: { view: 'fin', sort: 'as', dir: -1 }, mx: { own: true }, ch: 'peers', chSel: null, cf: 'NSBU', cn: 'all', dqf: 'all' });
+const INITIAL_UI = phone => ({ plv: phone ? 'bridge' : 'flow', rv: { sort: 'rev', dir: -1, own: false, more: false, view: 'fin' }, brv: { view: 'fin', sort: 'as', dir: -1 }, mx: { own: true }, ch: 'peers', chSel: null, cf: 'NSBU', cn: 'all', dqf: 'all', freq: 'y' });
 
 /** «1 $ = 12 650 сум»: the CBU rates the chosen period was converted at. */
 function UsdNote({ co, sel }) {
@@ -158,6 +158,9 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
   const needPeers = !!co && (NEEDS_PEERS.has(tab) || (co.kind === 'bank' && tab === 'SUM'));
   const cmp = useCompare(ticker, shownCcy, needPeers);
   const compare = cmp.data?.supported ? cmp.data : null;
+  // «Кварталы» are read when first asked for, in the currency on screen; every quarter comes at once.
+  const qRead = useServerRead(co?.kind === 'industry' && ui.freq === 'q' ? issuerUrl(ticker, 'quarters', { ccy: shownCcy }) : null);
+  const quarters = { data: qRead.data?.supported ? qRead.data : null, error: qRead.error || (qRead.data && !qRead.data.supported ? 'unsupported' : null), retry: qRead.retry };
   const badgeState = useScreenData(co ? `/api/audit/badge/${encodeURIComponent(ticker)}` : null, { ticker, func: 'DQ', form: 'NSBU' });
   const badge = badgeState.data || null;
 
@@ -198,7 +201,7 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
     peerState: { error: !!cmp.error, retry: cmp.retry }, registry: compare?.registry || null, names, sectorOf,
     sectorName: sectorLabel(lang(), sector), name, openIssuer, aiReport: aiReport.data?.status === 'unavailable' ? null : aiReport.data, aiReportError: aiReport.error, user, apiFetch, index, badge, badgeState: badgeState.error ? 'error' : 'ok',
     dividends: divState.data || null, dividendsState: divState.error ? 'error' : divState.data ? 'ok' : 'loading',
-    news, valuation, onAnalyze, reportsExtra };
+    news, valuation, onAnalyze, reportsExtra, quarters };
   const count = badgeCount(badge);
   const dqColor = badge?.blocking ? 'var(--danger)' : '#d6a35e';
   const tabs = <nav className="tabs" role="tablist" aria-label={t('Разделы эмитента')}>

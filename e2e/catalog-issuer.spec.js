@@ -30,12 +30,13 @@ async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language
     if(p==='/api/catalog/companies')return json({ok:true,companies});
     if(p.startsWith('/api/catalog/index/')){const t=p.split('/').at(-1);return json({ok:true,ticker:t,company_name:companies.find(c=>c.ticker===t)?.company_name,sector:sectorOf(t),
       availability:{NSBU:{annual:[2025,2024,2023].map(year=>({year,quarter:0,published_at:`${year+1}-04-12`,excel_url:'https://openinfo.uz/reports/fixture.xlsx'})),quarter:[{year:2026,quarter:3,published_at:'2026-10-28',excel_url:'https://openinfo.uz/reports/q3.xlsx'}]}}});}
-    const issuer=/^\/api\/catalog\/issuer\/([^/]+)\/(view|compare|dividends)$/.exec(p);
+    const issuer=/^\/api\/catalog\/issuer\/([^/]+)\/(view|compare|quarters|dividends)$/.exec(p);
     if(issuer){
       const [,t,what]=issuer,ccy=url.searchParams.get('ccy')||'UZS';
       if(what==='dividends')return json(payloads.dividends[t]||{...payloads.dividends.ABKZ,rows:[],last:null,total:0,paid:0,years:[]});
       if(ccy==='USD'&&!rates)return route.fulfill({status:503,json:{detail:'CBU dollar rates are unavailable'}});
-      const body=payloads[what][ccy]?.[t];
+      // An issuer recorded without quarterly filings gets what the server sends for one: no quarters.
+      const body=payloads[what][ccy]?.[t]||(what==='quarters'&&payloads.view[ccy]?.[t]?{ok:true,supported:true,ccy,unit:'million',kind:'industry',keys:[],lines:{},withdrawn:[],badBal:[]}:null);
       return body?json(body):route.fulfill({status:404,json:{detail:'No NSBU statements'}});
     }
     if(p==='/api/catalog/analyze'&&route.request().method()==='POST'){posts.push(route.request().postDataJSON());return json({ok:true,analysis_type:'financial',summary:'ok'});}
@@ -102,7 +103,6 @@ test('statements, conclusion and dividends read as in the prototype',async({page
   const issuer=page.getByTestId('issuer-page');
   const freq=issuer.getByRole('group',{name:'Периодичность'});
   await expect(freq.getByRole('button',{name:'Годовые'})).toHaveAttribute('aria-pressed','true');
-  await expect(freq.getByRole('button',{name:'Кварталы'}),'quarterly statements are not offered yet').toBeDisabled();
   await expect(issuer.getByRole('searchbox',{name:'Найти показатель'})).toBeVisible();
   // Every line of the form is listed, also one this filing leaves empty.
   await expect(issuer.locator('table[data-own-export] tbody tr').filter({hasText:'Расходы периода'})).toHaveCount(1);
@@ -112,6 +112,56 @@ test('statements, conclusion and dividends read as in the prototype',async({page
   await expect(issuer.getByText('Контрольные точки')).toBeVisible();
   await tabs.getByRole('tab',{name:'Дивиденды',exact:true}).click();
   await expect(issuer).toContainText('по данным ЦБ за октябрь 2026');
+});
+
+test('«Кварталы»: three-month columns, read once when asked and kept on every statement tab',async({page})=>{
+  const calls={};
+  await setup(page,{ticker:'CBSK',func:'PL',calls});
+  const issuer=page.getByTestId('issuer-page');
+  const freq=()=>issuer.getByRole('group',{name:'Периодичность'});
+  const table=issuer.locator('table[data-own-export]');
+  await expect(table.locator('thead')).toContainText('2025');
+  expect(calls['/api/catalog/issuer/CBSK/quarters']||0,'quarters are read only when asked for').toBe(0);
+  await freq().getByRole('button',{name:'Кварталы'}).click();
+  await expect(freq().getByRole('button',{name:'Кварталы'})).toHaveAttribute('aria-pressed','true');
+  await expect(table.locator('thead')).toContainText('4 кв. 2025');
+  await expect(table.locator('thead th').last()).toHaveText('3 кв. 2026');
+  // CBSK's third quarter of 2026 alone: 23 425 017 thousand sum of revenue.
+  await expect(table.locator('tbody tr').filter({hasText:'Чистая выручка от реализации'}).locator('td').last()).toHaveText('23,4');
+  // The chosen year (9 мес. 2026) is lit in its quarters.
+  await expect(table.locator('thead th.cur')).toHaveText(['1 кв. 2026','2 кв. 2026','3 кв. 2026']);
+  // The download is the table as shown, withdrawn quarters included as blanks.
+  const [file]=await Promise.all([page.waitForEvent('download'),(async()=>{await issuer.getByRole('button',{name:'Скачать ▾'}).click();await issuer.getByRole('menuitem',{name:'CSV'}).click();})()]);
+  expect(file.suggestedFilename()).toBe('CBSK-income-quarters.csv');
+  const csv=readFileSync(await file.path(),'utf8');
+  expect(csv).toContain('3 кв. 2026');
+  expect(csv).toMatch(/Чистая выручка от реализации.*23,4/);
+  await issuer.getByRole('tablist',{name:'Разделы эмитента'}).getByRole('tab',{name:'Баланс',exact:true}).click();
+  await expect(freq().getByRole('button',{name:'Кварталы'})).toHaveAttribute('aria-pressed','true');
+  await expect(table.locator('thead th').last()).toHaveText('3 кв. 2026');
+  expect(calls['/api/catalog/issuer/CBSK/quarters'],'every quarter comes in one read').toBe(1);
+  await freq().getByRole('button',{name:'Годовые'}).click();
+  await expect(table.locator('thead')).not.toContainText('кв.');
+  await expect(table.locator('thead')).toContainText('2025');
+});
+
+test('«Кварталы»: a quarter whose filings contradict each other says why its income is empty',async({page})=>{
+  const q=structuredClone(payloads.quarters.UZS.CBSK),i=q.keys.indexOf('2025-12-31');
+  q.withdrawn=['2025-12-31'];
+  for(const [code,row] of Object.entries(q.lines))if(code.startsWith('F2'))row[i]=null;
+  await setup(page,{ticker:'CBSK',func:'PL'});
+  // Registered after setup's catch-all, so it answers first.
+  await page.route(url=>url.pathname==='/api/catalog/issuer/CBSK/quarters',route=>route.fulfill({json:q}));
+  const issuer=page.getByTestId('issuer-page');
+  await issuer.getByRole('group',{name:'Периодичность'}).getByRole('button',{name:'Кварталы'}).click();
+  await expect(issuer.getByText('Доходы и расходы за 4 кв. 2025 не показаны: выручка с начала года по отчётам уменьшается, один из отчётов неверен.')).toBeVisible();
+});
+
+test('«Кварталы» of an issuer without quarterly reports say so',async({page})=>{
+  await setup(page,{func:'PL'});
+  const issuer=page.getByTestId('issuer-page');
+  await issuer.getByRole('group',{name:'Периодичность'}).getByRole('button',{name:'Кварталы'}).click();
+  await expect(issuer.getByText('Квартальных отчётов нет.')).toBeVisible();
 });
 
 test('the issuer list is alphabetical by the name itself, a leading quote does not lift an issuer to the top',async({page})=>{
