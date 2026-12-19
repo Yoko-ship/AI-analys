@@ -50,3 +50,16 @@ def test_a_real_loss_or_negative_line_is_not_touched():
     _false_zeros(data)
     assert data['series']['net_profit']['values'] == {'2026Q1': -5e9, '2026Q2': 3e9}
     assert data['data_gaps'] == []
+
+
+def test_a_period_whose_every_sum_is_nought_is_an_empty_report():
+    """ТЗ v2 §5 «Пустой отчёт», error 27: DRBK's 2020 bank form is all noughts.
+    The column says the report is empty, not that one line was left blank."""
+    data = {'freq': 'annual', 'periods': ['2021', '2020', '2019'],
+            'series': {'total_assets': money({'2019': 5e12, '2020': 0, '2021': 6e12}),
+                       'net_profit': money({'2019': 1e11, '2020': 0, '2021': 2e11}),
+                       'roe': {'unit': '%', 'money': False, 'values': {'2019': 5.0, '2020': 0, '2021': 6.0}}},
+            'data_gaps': []}
+    _false_zeros(data)
+    assert {'period': '2020', 'code': 'EMPTY_REPORT', 'fields': ['net_profit', 'total_assets']} in data['data_gaps']
+    assert '2020' not in data['series']['roe']['values']

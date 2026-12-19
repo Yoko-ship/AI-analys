@@ -308,6 +308,13 @@ def _false_zeros(data: dict[str, Any]) -> dict[str, Any]:
             blanked.setdefault(period, []).append(field)
     if not blanked:
         return data
+    # Every sum of the period nought or blank: the report itself is empty
+    # (ТЗ v2 §5 «Пустой отчёт»; DRBK 2020). Nothing in it is a figure.
+    empty = {period for period in blanked
+             if not any(period in (entry.get('values') or {}) for entry in series.values() if entry.get('money'))}
+    for period in empty:
+        for entry in series.values():
+            (entry.get('values') or {}).pop(period, None)
     for ratio, inputs in RATIO_INPUTS.items():
         values = (series.get(ratio) or {}).get('values') or {}
         for period, fields in blanked.items():
@@ -316,7 +323,7 @@ def _false_zeros(data: dict[str, Any]) -> dict[str, Any]:
     noted = {gap.get('period') for gap in data.get('data_gaps') or []}
     order = {p: i for i, p in enumerate(data.get('periods') or [])}
     data['data_gaps'] = list(data.get('data_gaps') or []) + [
-        {'period': p, 'code': 'FALSE_ZERO', 'fields': sorted(fields)}
+        {'period': p, 'code': 'EMPTY_REPORT' if p in empty else 'FALSE_ZERO', 'fields': sorted(fields)}
         for p, fields in sorted(blanked.items(), key=lambda item: order.get(item[0], len(order))) if p not in noted]
     return data
 
