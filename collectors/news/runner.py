@@ -84,6 +84,7 @@ def _skip_triage(source: dict[str, Any], item: dict[str, Any]) -> bool:
 
 
 def run(*, only: str | None = None, limit: int = 40, push: bool = True, dry_run: bool = False) -> dict[str, Any]:
+    started = time.monotonic()
     sources = collectors_news_sources.load_sources(only)
     universe = collectors_news_issuers.build_universe()
     collectors_news_settings.logger.info("collecting from %d source(s); issuer universe = %d tickers", len(sources), len(universe))
@@ -314,7 +315,8 @@ def run(*, only: str | None = None, limit: int = 40, push: bool = True, dry_run:
     if push:
         try:
             detailed = collectors_news_backfill.backfill_details(limit=collectors_news_enrichment._DETAIL_CAP, days=30, push=True,
-                                        usage=usage).get("written", 0)
+                                        usage=usage,
+                                        deadline=collectors_news_enrichment.detail_deadline(started)).get("written", 0)
         except Exception:  # noqa: BLE001 — the story page still works without it
             collectors_news_settings.logger.exception("detail pass failed")
     marketing_drafts = None

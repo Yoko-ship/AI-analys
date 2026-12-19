@@ -270,7 +270,9 @@ def backfill_details(*, limit: int | None = None, days: int = 30, push: bool = T
 
                      dry_run: bool = False, usage: Any = None,
 
-                     source_id: str | None = None, replace: bool = False) -> dict[str, Any]:
+                     source_id: str | None = None, replace: bool = False,
+
+                     deadline: float | None = None) -> dict[str, Any]:
 
     """Write the story-page long read for feed items that have none yet.
 
@@ -380,7 +382,9 @@ def backfill_details(*, limit: int | None = None, days: int = 30, push: bool = T
 
     try:
 
-        details = collectors_news_enrichment.enrich_details(items, registry, max_fetch=limit, usage=usage)
+        details = collectors_news_enrichment.enrich_details(items, registry, max_fetch=limit, usage=usage,
+
+                                                            deadline=deadline)
 
     except LLMError as exc:
 

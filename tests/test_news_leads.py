@@ -52,6 +52,12 @@ def test_the_number_of_pages_opened_is_capped(pages):
     assert len(pages[0]) == 2
 
 
+def test_the_lead_pass_keeps_its_own_cap_when_the_detail_ceiling_rises(pages):
+    """The long-read ceiling covers a whole feed; opening pages at classification does not."""
+    enrichment.read_leads([_item(url=f"{URL}{i}") for i in range(60)], SOURCES)
+    assert len(pages[0]) == enrichment._LEAD_CAP == 40
+
+
 def test_the_classifier_reads_the_opening_and_nothing_stored_carries_it(pages, monkeypatch):
     seen = []
 

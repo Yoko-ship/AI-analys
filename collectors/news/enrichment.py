@@ -13,13 +13,34 @@ import requests
 import time
 
 
-_DETAIL_CAP = int(os.getenv("NEWS_DETAIL_CAP", "40"))
+# A ceiling, not the pace. The collector runs once a day, so this must cover every bodyless
+# item the feed can hold (it serves at most 200) — a count sized for hourly runs left a 57-item
+# outage backlog unreached for days (2026-12-19). What actually bounds a run is TIME:
+# ``_RUN_BUDGET_S`` below.
+_DETAIL_CAP = int(os.getenv("NEWS_DETAIL_CAP", "200"))
+
+
+# How long, from the start of a collector run, the detail pass may keep STARTING items. The
+# daily service is killed at 60 minutes (TimeoutStartSec in ci.yml); one item can take a page
+# fetch plus two model attempts of 180 s each, so the pass stops starting work at 45 minutes
+# and whatever is left is the next run's.
+_RUN_BUDGET_S = float(os.getenv("NEWS_RUN_BUDGET_S", str(45 * 60)))
+
+
+def detail_deadline(started: float) -> float:
+    """The ``time.monotonic()`` instant after which the detail pass starts no new item."""
+    return started + _RUN_BUDGET_S
 
 
 _DETAIL_TAIL_SHARE = float(os.getenv("NEWS_DETAIL_TAIL_SHARE", "0.35"))
 
 
 _LEAD_CHARS = 3000
+
+
+# Pages opened at classification time for headline-only stories. Its own number: the
+# long-read ceiling above covers a whole feed, a run's new headlines do not need that.
+_LEAD_CAP = int(os.getenv("NEWS_LEAD_CAP", "40"))
 
 
 def read_leads(items: list[dict[str, Any]], sources: dict[str, dict[str, Any]],
@@ -31,7 +52,7 @@ def read_leads(items: list[dict[str, Any]], sources: dict[str, dict[str, Any]],
     read; it is never stored or pushed.
     """
     if max_fetch is None:
-        max_fetch = _DETAIL_CAP
+        max_fetch = _LEAD_CAP
     todo = [it for it in items if not (it.get("snippet") or "").strip()
             and collectors_news_articles.has_article_page(it, sources)][:max(0, max_fetch)]
     leads: dict[str, str] = {}
@@ -63,7 +84,7 @@ def _wait_for_host(last_hit: dict[str, float], url: str, source: dict[str, Any])
 
 def enrich_details(items: list[dict[str, Any]], sources: dict[str, dict[str, Any]],
                    *, max_fetch: int | None = None,
-                   usage: Any = None) -> dict[str, dict[str, str]]:
+                   usage: Any = None, deadline: float | None = None) -> dict[str, dict[str, str]]:
     """``{url: {"ru":…,"en":…,"uz":…}}`` — our own long read, by whichever route an item has.
 
     Two routes, because "open the source's article page" only exists for some of them:
@@ -93,7 +114,15 @@ def enrich_details(items: list[dict[str, Any]], sources: dict[str, dict[str, Any
     brief = [it for it in brief if it.get("url")]        # the url is the write key
     brief_budget = max_fetch if not todo else max(1, max_fetch // 2)
     thin = 0
+    out_of_time = False
+
+    def _past_deadline() -> bool:
+        return deadline is not None and time.monotonic() >= deadline
+
     for it in brief[:brief_budget]:
+        if _past_deadline():
+            out_of_time = True
+            break
         detail = write_brief_detail(it, usage=usage)
         if detail.get("ru"):
             out[it["url"]] = detail
@@ -104,6 +133,10 @@ def enrich_details(items: list[dict[str, Any]], sources: dict[str, dict[str, Any
                     "material%s", len(brief), len(out),
                     f", {thin} too thin to state anything" if thin else "")
     max_fetch -= min(len(brief), brief_budget)
+    if out_of_time or _past_deadline():
+        collectors_news_settings.logger.info("detail pass: run time budget spent; %d article(s) left for "
+                                             "the next run", len(todo))
+        return out
     if not todo or max_fetch <= 0:
         return out
     if len(todo) > max_fetch:
@@ -111,8 +144,11 @@ def enrich_details(items: list[dict[str, Any]], sources: dict[str, dict[str, Any
                     "(NEWS_DETAIL_CAP), the rest on the next one", len(todo), max_fetch)
     session = requests.Session()
     last_hit: dict[str, float] = {}
-    empty = wrote = fell_back = 0
+    empty = wrote = fell_back = attempted = 0
     for it in todo[:max_fetch]:
+        if _past_deadline():
+            break
+        attempted += 1
         src = sources.get(it.get("source_id")) or {}
         session.headers.update(collectors_news_http._source_headers(src))
         _wait_for_host(last_hit, it["url"], src)
@@ -132,7 +168,10 @@ def enrich_details(items: list[dict[str, Any]], sources: dict[str, dict[str, Any
             empty += 1
     session.close()
     collectors_news_settings.logger.info("detail pass: %d of %d article(s) produced a long read%s%s",
-                wrote, min(len(todo), max_fetch),
+                wrote, attempted,
                 f" ({fell_back} from stored material)" if fell_back else "",
                 f", {empty} yielded nothing" if empty else "")
+    if attempted < min(len(todo), max_fetch):
+        collectors_news_settings.logger.info("detail pass: run time budget spent; %d article(s) left for "
+                                             "the next run", min(len(todo), max_fetch) - attempted)
     return out

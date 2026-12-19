@@ -584,8 +584,13 @@ source: uzdaily 11 paragraphs, spot 11, timesca 11, thediplomat 17, kursiv 8, ku
   paid news on Trend — just $1». Without the flag it would spend the daily cap forever on
   pages that can never yield a body.
 
-**Cost is bounded like the image retry:** `NEWS_DETAIL_CAP` (default 12) articles per run,
-prod-feed order first, only items with no long read yet. The feed itself carries a
+**A run is bounded by time, not by count** (2026-12-19). The collector runs once a day, so
+`NEWS_DETAIL_CAP` (default 200) is only a ceiling that covers every bodyless item the feed can
+hold; the pass stops *starting* items `NEWS_RUN_BUDGET_S` (default 45 min) after the run began,
+inside the service's 60-minute timeout, and leaves the rest to the next run. A count of 40 left
+the 5–16 December outage backlog (57 bodyless stories, ranked below each day's 20–35 new ones)
+unreached for days. Prod-feed order first, only items with no long read yet; each item is
+written once, so steady-state model calls equal the day's inflow. The feed itself carries a
 `has_detail` **flag**, not the text — three languages of prose over 200 items would be a
 megabyte the list never renders.
 

@@ -539,3 +539,80 @@ class TestTheBacklogDrains:
         collectors_news_enrichment.enrich_details(items, {"openinfo_facts": {"type": "openinfo"}}, max_fetch=6)
 
         assert calls["brief"] == 6
+
+
+class TestAnOutageBacklogDrainsInOneRun:
+    """The collector runs once a day; a count cap sized for hourly runs never caught up.
+
+    Measured on the live feed, 2026-12-19: after the 5-16 December sign-in outage, 57 of the
+    200 feed items still had no long read three runs later — among them the uzdaily story on
+    the 65th place in the competitiveness index (/news/11895), whose page reads fine and whose
+    long read the model writes on the first try. It sat at rank 132 while each run took the 40
+    best-ranked bodyless items, and a day brings 20-35 new ones, so the outage block was never
+    reached. The pass now works through every candidate it has and stops on TIME, not count.
+    """
+
+    def _feed(self, n):
+        return [{"url": f"https://www.uzdaily.uz/ru/story-{i}", "source_id": "uzdaily",
+                 "title": f"story {i}", "has_detail": False} for i in range(n)]
+
+    def test_every_bodyless_feed_item_is_attempted_in_one_run(self, monkeypatch, pacing_clock):
+        feed = self._feed(57)
+        monkeypatch.setattr(collectors_news_backfill, "_prod_detail_candidates",
+                            lambda days, **k: [dict(it) for it in feed])
+        monkeypatch.setattr(collectors_news_backfill.news_store, "rows_without_detail",
+                            lambda **k: [])
+        monkeypatch.setattr(collectors_news_backfill, "_source_registry",
+                            lambda: {"uzdaily": _source("uzdaily")})
+        monkeypatch.setattr(collectors_news_articles, "_article_text", lambda *a, **k: "x" * 400)
+        written = []
+        monkeypatch.setattr(collectors_news_enrichment, "write_detail",
+                            lambda it, text, **k: written.append(it["url"]) or {"ru": "p", "en": "p", "uz": "p"})
+        monkeypatch.setattr(collectors_news_backfill.news_store, "set_details", lambda d, **k: len(d))
+        monkeypatch.setattr(collectors_news_delivery, "push_details", lambda d, **k: len(d))
+
+        result = collectors_news_backfill.backfill_details(days=30, push=True)
+
+        assert result["written"] == 57
+        assert set(written) == {it["url"] for it in feed}
+        # Still paced like any crawl of one host: uzdaily asks for 10 s between pages.
+        assert pacing_clock.sleeps == [10.0] * 56
+
+    def test_the_pass_stops_starting_items_at_its_deadline(self, monkeypatch, pacing_clock):
+        """A daily service has a hard timeout; the remainder waits for the next run."""
+        monkeypatch.setattr(collectors_news_articles, "_article_text", lambda *a, **k: "x" * 400)
+
+        def _write(it, text, **k):
+            pacing_clock.now += 30.0          # one model call
+            return {"ru": "p", "en": "p", "uz": "p"}
+
+        monkeypatch.setattr(collectors_news_enrichment, "write_detail", _write)
+        items = [{"url": f"https://uza.uz/{i}", "source_id": "uza"} for i in range(10)]
+
+        out = collectors_news_enrichment.enrich_details(items, {"uza": {"id": "uza"}},
+                                                        max_fetch=10, deadline=100.0)
+
+        # Starts at 0, 32, 64, 96 (2 s pacing + 30 s call); the fifth would start at 128.
+        assert list(out) == [f"https://uza.uz/{i}" for i in range(4)]
+
+    def test_the_brief_route_honours_the_deadline_too(self, monkeypatch, pacing_clock):
+        def _brief(it, **k):
+            pacing_clock.now += 30.0
+            return {"ru": "p", "en": "p", "uz": "p"}
+
+        monkeypatch.setattr(collectors_news_enrichment, "write_brief_detail", _brief)
+        items = [{"url": f"https://openinfo.uz/{i}", "source_id": "openinfo_facts",
+                  "snippet": "s" * 300} for i in range(10)]
+
+        out = collectors_news_enrichment.enrich_details(items, {"openinfo_facts": {"type": "openinfo"}},
+                                                        max_fetch=10, deadline=50.0)
+
+        assert len(out) == 2
+
+    def test_the_daily_run_gives_the_pass_a_deadline_inside_the_service_timeout(self):
+        # uzstock-news-collector.service: TimeoutStartSec=60min. One item can take a page
+        # fetch plus two model attempts of 180 s each, so the pass must stop well before.
+        budget = collectors_news_enrichment._RUN_BUDGET_S
+        worst_item = 20 + 2 * 180
+        assert 30 * 60 <= budget and budget + worst_item <= 55 * 60
+        assert collectors_news_enrichment.detail_deadline(1000.0) == 1000.0 + budget
