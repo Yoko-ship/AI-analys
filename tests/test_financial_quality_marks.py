@@ -47,3 +47,21 @@ def test_the_endpoint_carries_the_marks(monkeypatch):
     monkeypatch.setattr(financials, '_sector_presentation', lambda data, ticker: data)
     result = asyncio.run(financials.financial_series('UZHM', 'annual'))
     assert result['series']['net_revenue']['warnings'] == {'2025': 'REPEATED_VALUE'}
+
+
+def test_two_sibling_lines_with_one_value_are_withheld():
+    """ТЗ v2 §5 «Строки перепутаны»: DRBK's 2021 demand and term deposits are
+    both 619.67 bn — one line copied into the other. Across the 101 local
+    issuers' annual and quarterly tables it is the only such pair; a parent
+    equal to its only child (gross profit = revenue, net = pre-tax profit) is
+    not a sibling pair and stays."""
+    series = {'demand_deposits': money({'2020': 570.1 * bn, '2021': 619.667159 * bn}),
+              'term_deposits': money({'2020': 337.2 * bn, '2021': 619.667159 * bn}),
+              'customer_funds': money({'2021': 619.667159 * bn}),
+              'net_profit': money({'2021': 5 * bn}), 'profit_before_tax': money({'2021': 5 * bn})}
+    data = {'periods': ['2021', '2020'], 'series': series, 'data_gaps': []}
+    quality_marks.apply(data)
+    assert '2021' not in series['demand_deposits']['values'] and '2021' not in series['term_deposits']['values']
+    assert series['customer_funds']['values'] == {'2021': 619.667159 * bn}
+    assert series['net_profit']['values'] == {'2021': 5 * bn}
+    assert {'period': '2021', 'code': 'LINES_COPIED', 'fields': ['demand_deposits', 'term_deposits']} in data['data_gaps']

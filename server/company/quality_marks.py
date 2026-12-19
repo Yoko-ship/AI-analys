@@ -14,6 +14,11 @@ An error withholds a figure («нет данных»); a warning keeps it and ma
 
 The previous period is the year before for an annual, the quarter before for
 a quarter. Sums only: a ratio may legitimately repeat.
+
+One error is decided here too — LINES_COPIED: two sibling lines of one
+period with the same non-nought sum (DRBK 2021 demand = term deposits). Which
+of them is the copy cannot be told, so both are withheld. Only siblings: a
+parent equal to its only child is arithmetic, not a copy.
 """
 from __future__ import annotations
 
@@ -35,6 +40,26 @@ def _previous(period: str) -> str | None:
         return None
     year, quarter = int(match.group(1)), int(match.group(2))
     return f'{year - 1}Q4' if quarter == 1 else f'{year}Q{quarter - 1}'
+
+
+SIBLINGS = (('demand_deposits', 'savings_deposits', 'term_deposits'), ('cost_of_sales', 'operating_expenses'),
+            ('interest_income', 'noninterest_income'), ('total_liabilities', 'total_equity'),
+            ('net_revenue', 'other_operating_income'), ('premiums_written', 'investment_other_income'),
+            ('dividend_income', 'revaluation_other_income'))
+
+
+def copied_lines(series: dict[str, Any]) -> dict[str, list[str]]:
+    """period → sibling fields that carry one another's sum."""
+    out: dict[str, set[str]] = {}
+    for group in SIBLINGS:
+        for i, first in enumerate(group):
+            for second in group[i + 1:]:
+                a = (series.get(first) or {}).get('values') or {}
+                b = (series.get(second) or {}).get('values') or {}
+                for period, value in a.items():
+                    if value and value == b.get(period):
+                        out.setdefault(period, set()).update((first, second))
+    return {period: sorted(fields) for period, fields in out.items()}
 
 
 def marks(series: dict[str, Any]) -> dict[str, dict[str, str]]:
@@ -61,6 +86,13 @@ def marks(series: dict[str, Any]) -> dict[str, dict[str, str]]:
 
 def apply(data: dict[str, Any]) -> dict[str, Any]:
     series = data.get('series') or {}
+    copied = copied_lines(series)
+    for period, fields in copied.items():
+        for field in fields:
+            series[field]['values'].pop(period, None)
+    noted = {gap.get('period') for gap in data.get('data_gaps') or []}
+    data['data_gaps'] = list(data.get('data_gaps') or []) + [
+        {'period': p, 'code': 'LINES_COPIED', 'fields': f} for p, f in copied.items() if p not in noted]
     for field, periods in marks(series).items():
         series[field]['warnings'] = periods
     return data
