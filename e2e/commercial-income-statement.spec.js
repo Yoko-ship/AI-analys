@@ -31,3 +31,34 @@ test('a company income statement carries every step to net profit', async ({page
   expect(rowLabels).toEqual(['Revenue', 'Cost of Sales', 'Gross Profit', 'Operating Expenses', 'Other Operating Income',
     'Operating Income', 'Finance and Other Result', 'Profit Before Tax', 'Income and Other Taxes', 'Net Profit']);
 });
+
+test('on a phone the statement shows a figure beside its label', async ({page}) => {
+  // Review 19.12.2026: «Прочие доходы основной деятельности» kept the label
+  // column ~310px wide at 390px, so no figure was on screen.
+  await page.setViewportSize({width: 390, height: 844});
+  await page.addInitScript(() => {
+    localStorage.setItem('uz_stock_analyzer_token', 'member-documents');
+    localStorage.setItem('uz_stock_analyzer_language', 'ru');
+    sessionStorage.setItem('uz_sponsor_seen', '1');
+  });
+  await page.route('**/api/**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/auth/me') return route.fulfill({json: {user: {id: 7, email: 'reader@example.test'}}});
+    if (url.pathname === '/api/company/QZSM/financials') {
+      // Five years, as on the real page: the table is wider than the phone.
+      const years = ['2025', '2024', '2023', '2022', '2021'];
+      const series = Object.fromEntries(Object.entries(QZSM_2025).map(([field, entry]) => [field,
+        {...entry, values: Object.fromEntries(years.map(year => [year, entry.values[2025]]))}]));
+      return route.fulfill({json: {ok: true, standard: 'NSBU', organization_type: 'industry', income_layout: 'commercial',
+        periods: years, series}});
+    }
+    return route.fulfill({json: {ok: true, items: [], companies: [], securities: {}}});
+  });
+  await page.goto('/company/QZSM?tab=financials');
+  await page.getByRole('button', {name: 'Таблица', exact: true}).click();
+  const row = page.locator('.fin-table tbody tr').filter({has: page.locator('th', {hasText: 'Прочие доходы основной деятельности'})}).first();
+  const figure = await row.locator('td').first().boundingBox();
+  expect(figure.x + figure.width).toBeLessThanOrEqual(390);
+  const label = await row.locator('th').boundingBox();
+  expect(label.width).toBeLessThanOrEqual(195);   // about half the screen
+});

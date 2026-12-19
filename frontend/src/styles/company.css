@@ -453,6 +453,13 @@
 .fin-table td.num, .fin-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .fin-table thead th { font-size: 12px; font-weight: 700; color: var(--text-muted); border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--surface-1); }
 .fin-table tbody th[scope="row"] { font-weight: 600; color: var(--text-primary); }
+/* Phone: a long line name («Прочие доходы основной деятельности») wraps and
+   stays pinned, so each row keeps a figure on screen beside its label. */
+@media (max-width: 640px) {
+  .fin-table tbody th[scope="row"], .fin-table thead th:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface-1); }
+  .fin-table thead th:first-child { z-index: 2; }
+  .fin-table tbody th[scope="row"] { white-space: normal; min-width: 8.5rem; max-width: 10.5rem; padding-left: 8px; padding-right: 8px; }
+}
 /* The ⓘ sits beside the row's label, in the label's own line box — the header
    cell is `white-space: nowrap`, so it never wraps under the term. */
 .fin-table tbody th[scope="row"] .term-info-btn { margin-left: 6px; vertical-align: middle; }
