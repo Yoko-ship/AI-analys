@@ -343,6 +343,16 @@ def _false_zeros(data: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
+# A quarter whose income the cumulative chain refused, and the quarter that
+# would difference against it: no statement row may show for them either.
+HELD_FLOW_CODES = {'INCONSISTENT_CUMULATIVE_INCOME', 'MISSING_COMPARATIVE_INPUT'}
+
+
+def _statement_periods(data: dict[str, Any]) -> list[str]:
+    held = {g.get('period') for g in data.get('data_gaps') or [] if g.get('code') in HELD_FLOW_CODES}
+    return [p for p in data.get('periods') or [] if p not in held]
+
+
 def _sector_presentation(data, ticker):
     """Keep the history feed's labels and ratio applicability tied to its form."""
     from catalogue.organization import organization_kind
@@ -397,7 +407,7 @@ def _leasing_income_statement(data: dict[str, Any], issuer_id: Any) -> None:
     """A lessor's interest under its revenue, and no gross profit (ТЗ v2 §4.4)."""
     from financial_columns import leasing_history
     series = data['series']
-    rows = leasing_history.series(leasing_history.cells(issuer_id, data.get('periods') or []))
+    rows = leasing_history.series(leasing_history.cells(issuer_id, _statement_periods(data)))
     if not rows:
         return
     for field in ('gross_profit', 'gross_margin', 'gross_profit_margin', 'ebit_margin', 'operating_income'):
@@ -409,7 +419,7 @@ def _leasing_income_statement(data: dict[str, Any], issuer_id: Any) -> None:
 def _insurance_income_statement(data: dict[str, Any], issuer_id: Any) -> None:
     """An insurer's underwriting and investment lines from its own form (ТЗ v2 §4.3)."""
     from financial_columns import insurance_history
-    history = insurance_history.cells(issuer_id, data.get('periods') or [])
+    history = insurance_history.cells(issuer_id, _statement_periods(data))
     rows = insurance_history.series(history)
     if not rows:
         return
@@ -468,7 +478,7 @@ def _fund_income_statement(data: dict[str, Any], issuer_id: Any) -> None:
     for field in ('net_revenue', 'gross_profit', 'gross_margin', 'gross_profit_margin', 'operating_income',
                   'operating_expenses', 'total_asset_turnover'):
         series.pop(field, None)
-    series.update(fund_history.series(fund_history.cells(issuer_id, data.get('periods') or [])))
+    series.update(fund_history.series(fund_history.cells(issuer_id, _statement_periods(data))))
     if 'total_equity' in series:
         series['total_equity'].update(label_ru='Стоимость чистых активов', label_uz='Sof aktivlar qiymati',
                                       label_en='Net asset value')
@@ -484,12 +494,23 @@ def _commercial_income_statement(data: dict[str, Any], issuer_id: Any) -> None:
     """Every step of form №2 from revenue to net profit; a subtotal that does
     not come out of its own lines withheld with a note (ТЗ v2 §4.2)."""
     from financial_columns import commercial_history
-    history = commercial_history.cells(issuer_id, data.get('periods') or [])
+    history = commercial_history.cells(issuer_id, _statement_periods(data))
     if not history:
         return
     series = data['series']
     data['income_layout'] = 'commercial'
-    for field, entry in commercial_history.series(history).items():
+    rows = commercial_history.series(history)
+    # Period expenses are line 040 as filed: gross less operating profit nets
+    # other operating income in, which the next row shows again.
+    filed_opex = rows.pop('operating_expenses', {'values': {}})
+    if 'operating_expenses' in series or filed_opex['values']:
+        entry = series.setdefault('operating_expenses', {'unit': 'UZS', 'money': True, 'values': {}})
+        kept = {p: v for p, v in entry['values'].items() if p not in history}
+        entry['values'] = {**kept, **filed_opex['values']}
+        entry['derived'] = bool(kept) and bool(entry.get('derived'))
+        if filed_opex.get('confirmed'):
+            entry['confirmed'] = filed_opex['confirmed']
+    for field, entry in rows.items():
         series.setdefault(field, entry)
     failed = commercial_history.failed_periods(history)
     for period, fields in failed.items():

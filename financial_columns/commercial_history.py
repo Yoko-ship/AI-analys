@@ -3,7 +3,9 @@
     Выручка                               010
     Себестоимость                         020 (shown as a positive cost)
     Валовая прибыль                       030 = 010 + 020
-    Расходы периода                       040
+    Расходы периода                       040 (positive; the filed line, never
+                                          gross less operating profit, which
+                                          nets 090 in)
     Прочие доходы основной деятельности   090
     Прибыль от основной деятельности      100 = 030 + 040 + 090
     Финансовый и прочий результат         240 − 100
@@ -47,12 +49,15 @@ def _lines(doc):
     held = {total for total, (parts, _) in CHECKS.items() if _holds(a, total, parts)}
     # Form №2 files its costs negative (none of the local filings breaks this).
     failed |= {field for code, field in SIGNED_COSTS.items() if a.get(code, 0) > 0}
-    confirmed = ({'cost_of_sales'} if '030' in held else set()) | ({'other_operating_income'} if '100' in held else set()) \
+    confirmed = ({'cost_of_sales'} if '030' in held else set()) \
+        | ({'other_operating_income', 'operating_expenses'} if '100' in held else set()) \
         | ({'profit_before_tax', 'income_tax'} if '270' in held else set()) \
         | ({'finance_other_result'} if {'100', '270'} <= held else set())
     out = {}
     if '020' in a and 'cost_of_sales' not in failed:
         out['cost_of_sales'] = -a['020']
+    if '040' in a and 'operating_expenses' not in failed:
+        out['operating_expenses'] = -a['040']
     if '090' in a:
         out['other_operating_income'] = a['090']
     if 'profit_before_tax' not in failed and {'240', '250', '260'} <= a.keys():

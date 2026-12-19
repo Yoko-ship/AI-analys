@@ -104,3 +104,52 @@ def test_a_cost_filed_as_income_is_withheld(monkeypatch):
     monkeypatch.setattr(source_store, 'read', lambda *a, **k: [doc('2025-12-31', slipped)])
     history = commercial_history.cells('qzsm', ['2025'])
     assert 'operating_expenses' in commercial_history.failed_periods(history)['2025']
+
+
+def _endpoint(monkeypatch, docs, periods, series, gaps=(), freq='annual'):
+    monkeypatch.setattr(source_store, 'read', lambda *a, **k: docs)
+
+    async def raw(*args):
+        return {'ok': True, 'standard': 'NSBU', 'freq': freq, 'periods': periods, 'data_gaps': list(gaps),
+                'series': series}
+    monkeypatch.setattr(financials, '_financial_series', raw)
+    monkeypatch.setattr(financials.catalogue_filings, 'get_company_index',
+                        lambda t: {'org_id': 'x', 'company_name': 'X', 'sector': 'manufacturing'})
+    monkeypatch.setattr(organization, 'organization_kind', lambda *args, **kwargs: 'industry')
+    from financial_columns import service
+    monkeypatch.setattr(service, 'history_gross_margins', lambda *args: {})
+    return asyncio.run(financials.financial_series('X', freq))
+
+
+def test_period_expenses_are_the_filed_line_not_gross_less_operating_profit(monkeypatch):
+    """QZSM 2025 showed «Операционные расходы» 300.85 bn — gross profit less
+    operating profit, which nets other operating income (18.98 bn, line 090)
+    in, while the next row shows that income again. The statement's own line
+    040 is 319.83 bn, so gross − expenses + other income = operating profit."""
+    money = lambda v: {'unit': 'UZS', 'money': True, 'values': {'2025': v}}
+    result = _endpoint(monkeypatch, [doc('2025-12-31', QZSM_2025)], ['2025'], {
+        'net_revenue': money(1421648942000), 'gross_profit': money(425783954000),
+        'operating_expenses': {'unit': 'UZS', 'money': True, 'derived': True, 'values': {'2025': 300851084000}},
+        'operating_income': money(124932870000), 'net_profit': money(1018622000)})
+    opex = result['series']['operating_expenses']
+    assert opex['values']['2025'] == 319828189000
+    assert opex['derived'] is False
+
+
+def test_a_quarter_whose_income_is_held_shows_no_statement_rows(monkeypatch):
+    """UZHM's «Q2 2016» files a cumulative statement larger than the year's,
+    so its income is withheld (INCONSISTENT_CUMULATIVE_INCOME) and Q3 has no
+    comparative. The form №2 rows ignored that hold and showed a 9 trillion
+    profit before tax in Q2 and its mirror in Q3."""
+    q1 = dict(QZSM_2025)
+    q2 = {k: str(int(v) * 300) for k, v in QZSM_2025.items()}
+    q3 = {k: str(int(v) * 2) for k, v in QZSM_2025.items()}
+    money = lambda values: {'unit': 'UZS', 'money': True, 'values': values}
+    result = _endpoint(monkeypatch, [doc('2016-03-31', q1), doc('2016-06-30', q2), doc('2016-09-30', q3)],
+                       ['2016Q3', '2016Q2', '2016Q1'],
+                       {'net_revenue': money({'2016Q1': 1421648942000}), 'net_profit': money({'2016Q1': 1018622000})},
+                       gaps=[{'period': '2016Q2', 'code': 'INCONSISTENT_CUMULATIVE_INCOME', 'fields': ['net_revenue']},
+                             {'period': '2016Q3', 'code': 'MISSING_COMPARATIVE_INPUT', 'field': 'net_revenue',
+                              'required_period': '2016Q2'}], freq='quarterly')
+    for field in ('profit_before_tax', 'income_tax', 'cost_of_sales', 'other_operating_income'):
+        assert set(result['series'][field]['values']) == {'2016Q1'}, field
