@@ -95,3 +95,12 @@ def test_a_nought_the_statement_confirms_is_not_a_gap(monkeypatch):
     data = {'periods': ['2025Q3', '2025Q2'], 'series': series, 'data_gaps': []}
     financials._false_zeros(data)
     assert data['series']['income_tax']['values'] == {'2025Q2': 100000, '2025Q3': 0}
+
+
+def test_a_cost_filed_as_income_is_withheld(monkeypatch):
+    """ТЗ v2 §5 «Знак»: form №2 files costs negative. None of the 1 626 local
+    filings carries a positive 020 or 040; one that does is a sign slip."""
+    slipped = dict(QZSM_2025, **{'040': '319828189'})
+    monkeypatch.setattr(source_store, 'read', lambda *a, **k: [doc('2025-12-31', slipped)])
+    history = commercial_history.cells('qzsm', ['2025'])
+    assert 'operating_expenses' in commercial_history.failed_periods(history)['2025']

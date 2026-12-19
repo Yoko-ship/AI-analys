@@ -24,6 +24,7 @@ from . import form_lines
 CODES = {'010', '020', '030', '040', '090', '100', '240', '250', '260', '270'}
 TOLERANCE = Decimal('0.01')
 # subtotal: (its lines, the page fields it carries when it holds)
+SIGNED_COSTS = {'020': 'cost_of_sales', '040': 'operating_expenses'}
 CHECKS = {
     '030': (('010', '020'), ('gross_profit',)),
     '100': (('030', '040', '090'), ('operating_income',)),
@@ -44,11 +45,13 @@ def _lines(doc):
         return {}
     failed = {field for total, (parts, fields) in CHECKS.items() if _holds(a, total, parts) is False for field in fields}
     held = {total for total, (parts, _) in CHECKS.items() if _holds(a, total, parts)}
+    # Form №2 files its costs negative (none of the local filings breaks this).
+    failed |= {field for code, field in SIGNED_COSTS.items() if a.get(code, 0) > 0}
     confirmed = ({'cost_of_sales'} if '030' in held else set()) | ({'other_operating_income'} if '100' in held else set()) \
         | ({'profit_before_tax', 'income_tax'} if '270' in held else set()) \
         | ({'finance_other_result'} if {'100', '270'} <= held else set())
     out = {}
-    if '020' in a:
+    if '020' in a and 'cost_of_sales' not in failed:
         out['cost_of_sales'] = -a['020']
     if '090' in a:
         out['other_operating_income'] = a['090']
