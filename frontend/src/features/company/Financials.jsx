@@ -617,7 +617,13 @@ function FinancialPassportDialog({ passport, loading, field, rowLabel, period, l
               </section>
             )}
             {passport?.status !== "SOURCED" && passport?.status !== "DERIVED" && (
-              <p className="financial-passport-reason">{passport?.reason || t("Для этого значения нет проверяемой связи с исходным документом.", "Bu qiymat uchun asl hujjat bilan tekshiriladigan bog‘lanish yo‘q.", "This value has no verifiable link to a source document.")}</p>
+              <p className="financial-passport-reason">{
+                passport?.status === "NO_SOURCE_PASSPORT"
+                  ? t("Значение взято из строк формы отчёта; отдельный паспорт источника для этого показателя пока не заведён.", "Qiymat hisobot shakli satrlaridan olingan; bu ko‘rsatkich uchun alohida manba pasporti hali yaratilmagan.", "The value is taken from the filing's form lines; no separate source passport is defined for this indicator yet.")
+                  : passport?.status === "NO_DATA"
+                    ? t("Разобранного значения из отчёта за этот период нет.", "Bu davr uchun hisobotdan ajratilgan qiymat yo‘q.", "No parsed filing value exists for this period.")
+                    : passport?.reason || t("Для этого значения нет проверяемой связи с исходным документом.", "Bu qiymat uchun asl hujjat bilan tekshiriladigan bog‘lanish yo‘q.", "This value has no verifiable link to a source document.")
+              }</p>
             )}
             {passport?.reason && passport?.status === "SOURCED" && <p className="financial-passport-reason">{passport.reason}</p>}
             {passport?.filing_links?.map(({ url, period, code }) => (

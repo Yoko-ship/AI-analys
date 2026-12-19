@@ -62,3 +62,32 @@ test('on a phone the statement shows a figure beside its label', async ({page}) 
   const label = await row.locator('th').boundingBox();
   expect(label.width).toBeLessThanOrEqual(195);   // about half the screen
 });
+
+test('a row without its own source passport explains itself in the reader\'s language', async ({page}) => {
+  // Review 19.12.2026: the new rows' passport read, in English on a Russian
+  // page, «No filing-level passport is defined for this indicator.»
+  await page.addInitScript(() => {
+    localStorage.setItem('uz_stock_analyzer_token', 'member-documents');
+    localStorage.setItem('uz_stock_analyzer_language', 'ru');
+    sessionStorage.setItem('uz_sponsor_seen', '1');
+  });
+  await page.route('**/api/**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/auth/me') return route.fulfill({json: {user: {id: 7, email: 'reader@example.test'}}});
+    if (url.pathname.endsWith('/financials/passport')) return route.fulfill({json: {
+      status: 'NO_SOURCE_PASSPORT', period: '2025', field: 'other_operating_income', standard: 'NSBU',
+      reason: 'No filing-level passport is defined for this indicator.'}});
+    if (url.pathname === '/api/company/QZSM/financials') {
+      return route.fulfill({json: {ok: true, standard: 'NSBU', organization_type: 'industry', income_layout: 'commercial',
+        periods: ['2025'], series: QZSM_2025}});
+    }
+    return route.fulfill({json: {ok: true, items: [], companies: [], securities: {}}});
+  });
+  await page.goto('/company/QZSM?tab=financials');
+  await page.getByRole('button', {name: 'Таблица', exact: true}).click();
+  const row = page.locator('.fin-table tbody tr').filter({has: page.locator('th', {hasText: 'Прочие доходы основной деятельности'})}).first();
+  await row.locator('td button').first().click();
+  const reason = page.locator('.financial-passport-reason');
+  await expect(reason).toContainText('строк формы');
+  await expect(reason).not.toContainText('No filing-level');
+});
