@@ -163,7 +163,7 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
 
   const meta = companies.find(c => c.ticker === ticker || (c.tickers || []).includes(ticker)) || {};
   const issuers = React.useMemo(() => compare?.issuers || {}, [compare]);
-  const sector = index?.sector || meta.sector || compare?.sector || 'other';
+  const sector = index?.display_sector || index?.sector || meta.sector || compare?.sector || 'other';
   const names = React.useMemo(() => { const n = {}; companies.forEach(c => { n[c.ticker] = c.company_name || c.ticker; }); Object.entries(issuers).forEach(([x, i]) => { n[x] = n[x] || i.name || x; }); return n; }, [companies, issuers]);
   const sectorOf = x => sectorLabel(lang(), issuers[x]?.sector || companies.find(c => c.ticker === x)?.sector || 'other');
   const peers = React.useMemo(() => {

@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 import catalogue.filings as filings
 import catalogue.organization as organization
+from company_industries import display_sector
 from company_catalog import COMPANY_SECTORS
 from securities_catalog import get_securities_map
 from server.company.financials import financial_series
@@ -40,9 +41,10 @@ def universe(*, all_filings=False):
             continue
         imported = approved.get(ticker) or {}
         company = {**company, "company_name": imported.get("company_name") or company.get("company_name")}
-        sector = imported.get("sector") or COMPANY_SECTORS.get(ticker, "other")
+        legacy = imported.get("sector") or COMPANY_SECTORS.get(ticker, "other")
+        sector = display_sector(ticker, legacy, company.get("company_name"))
         kind = organization.resolve_kind(org_type=next((kinds[t] for t in tickers if kinds.get(t)), None),
-                                         name=company.get("company_name"), sector=sector)
+                                         name=company.get("company_name"), sector=legacy)
         if not all_filings and kind == "financial" and any("micro" in str(kinds.get(t, "")) for t in tickers):
             continue
         result.append({**company, "name": company.get("company_name") or ticker, "sector": sector, "kind": kind,

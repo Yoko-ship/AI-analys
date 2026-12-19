@@ -24,7 +24,10 @@ const KNOWN_SECTORS = new Set(SECTOR_ORDER);
 /** The reviewed parent section, then catalog / company fallback, then "other". Never undefined: every instrument files somewhere. */
 export function sectorOf(ticker, securitiesMap, companyMap) {
   const key = String(ticker || "").toUpperCase();
-  return industryOf(key)?.sector || securitiesMap?.[key]?.sector || companyMap?.[key]?.sector || "other";
+  // display_sector: the server's same rule, which also files a bank's or a
+  // microfinance lender's bond under finance by its issuer's name.
+  return industryOf(key)?.sector || securitiesMap?.[key]?.display_sector || securitiesMap?.[key]?.sector
+    || companyMap?.[key]?.sector || "other";
 }
 
 /** Sectors in display order. Known ones keep the designed order; anything the

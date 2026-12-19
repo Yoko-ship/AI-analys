@@ -1019,7 +1019,7 @@ function CatalogScreen({ language, token, addToast, initialStatus, user, theme, 
                         <h2>{index?.company_name || ticker}</h2>
                         <div className="catalog-company-facts">
                           <p>{(index?.tickers?.length ? index.tickers : [ticker]).join(" · ")}</p>
-                          <div className="catalog-eyebrow">{index?.sector ? sectorLabel(lang, index.sector) : sectorLabel(lang, selectedCompany?.sector || "other")}</div>
+                          <div className="catalog-eyebrow">{sectorLabel(lang, index?.display_sector || index?.sector || selectedCompany?.sector || "other")}</div>
                         <div className="catalog-report-stats">
                           <span><small>{catalogTerminalText(lang, "tickers")}</small><strong>{(index?.tickers?.length ? index.tickers : [ticker]).join(" · ")}</strong></span>
                           <span><small>{formsObj.NSBU}</small><strong>{selectedCompany?.nsbu_count || 0}</strong></span>

@@ -4,6 +4,7 @@ import os
 import server.catalog.analysis as catalog_analysis
 import server.catalog.service as catalog_service
 
+from company_industries import display_sector
 from company_catalog import COMPANY_CATALOG
 from company_catalog import COMPANY_SECTORS
 from fastapi import APIRouter
@@ -129,7 +130,7 @@ async def api_companies() -> dict[str, Any]:
         ticker.upper(): {
             "company_name": name,
             "ticker": ticker.upper(),
-            "sector": COMPANY_SECTORS.get(ticker.upper(), "other"),
+            "sector": display_sector(ticker, COMPANY_SECTORS.get(ticker.upper(), "other"), name),
             "logo": securities_store.resolve_logo(ticker, settings.COMPANY_LOGOS) or "",
         }
         for name, ticker in COMPANY_CATALOG.items()
@@ -138,7 +139,7 @@ async def api_companies() -> dict[str, Any]:
         companies[ticker] = {
             "company_name": item.get("company_name") or ticker,
             "ticker": ticker,
-            "sector": item.get("sector") or "other",
+            "sector": display_sector(ticker, item.get("sector") or "other", item.get("company_name")),
             "logo": item.get("logo_url") or companies.get(ticker, {}).get("logo", ""),
         }
     return {
@@ -678,7 +679,8 @@ def api_catalog_companies() -> dict[str, Any]:
             imported = approved.get(ticker) or {}
             c["company_name"] = imported.get("company_name") or c.get("company_name")
             c["logo"] = imported.get("logo_url") or securities_store.resolve_logo(ticker, settings.COMPANY_LOGOS) or ""
-            c["sector"] = imported.get("sector") or COMPANY_SECTORS.get(ticker, "other")
+            c["sector"] = display_sector(ticker, imported.get("sector") or COMPANY_SECTORS.get(ticker, "other"),
+                                         c.get("company_name"))
             visible_companies.append(c)
         return {"ok": True, "count": len(visible_companies), "companies": visible_companies}
     except Exception as exc:

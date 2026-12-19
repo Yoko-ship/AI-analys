@@ -1,4 +1,3 @@
-import { sectorOf } from "../lib/sectors.js";
 import { periodCutoff, periodQuery } from "../lib/periods.js";
 
 // ---------------------------------------------------------------------------
@@ -105,42 +104,6 @@ function chartRangeCutoff(key, anchorValue = null) {
 const QC_COLORS = ["#f472b6", "#22d3ee", "#3b82f6", "#94a3b8", "#eab308"];
 
 const QC_MAX = QC_COLORS.length;
-
-// Which securities the strip offers. Pure and module-level for the same reason
-// watchRailLists is: the page fetches a stored series for exactly these
-// tickers, and computing the list twice would let the fetch ask for one set
-// while the strip drew another.
-function quickComparePeers({ ticker, rows, securitiesMap, limit = 8 }) {
-  const up = String(ticker || "").toUpperCase();
-  const priced = (Array.isArray(rows) ? rows : []).filter(
-    (r) => Number.isFinite(r.lastPrice) && r.lastPrice > 0
-      && String(r.ticker || "").toUpperCase() !== up,
-  );
-  const byCap = (a, b) => (b.marketCap || 0) - (a.marketCap || 0);
-  // The issuer's OTHER class first. It is the one comparison whose two lines
-  // are supposed to agree, so the days they part are worth seeing.
-  const sibling = up.endsWith("P") ? up.slice(0, -1) : `${up}P`;
-  // sectorOf answers "other" for a ticker the catalog does not classify — a
-  // bucket, not a sector. Offering its members as peers would put a fund next
-  // to a cement plant and call them comparable; the market's largest names are
-  // the honest fallback, because they are the ones a reader already knows.
-  const mine = sectorOf(up, securitiesMap, null);
-  const sameSector = (!mine || mine === "other") ? [] : priced
-    .filter((r) => sectorOf(r.ticker, securitiesMap, null) === mine).sort(byCap);
-  const ordered = [
-    ...priced.filter((r) => String(r.ticker || "").toUpperCase() === sibling),
-    ...sameSector,
-    ...[...priced].sort(byCap),
-  ];
-  const out = [];
-  for (const row of ordered) {
-    const tk = String(row.ticker || "").toUpperCase();
-    if (out.some((x) => String(x.ticker || "").toUpperCase() === tk)) continue;
-    out.push(row);
-    if (out.length >= limit) break;
-  }
-  return out;
-}
 
 // YYYYMMDD (the stored quote history) → YYYY-MM-DD (the price-history feed).
 // ONE rule, here, because a series half in each form orders by its leading
@@ -275,4 +238,5 @@ function buildCompareAligned(source, compare, windowStart) {
   return { basePct, base0, series, dropped, start: start > from ? start : null, baseIdx };
 }
 
-export { CHART_RANGES, QC_COLORS, QC_MAX, buildCompareAligned, chartRange, chartRangeCutoff, chartRangeMonths, chartRangeSpan, chartRangeWindowQuery, quickComparePeers };
+export { quickComparePeers } from "../lib/quickComparePeers.js";
+export { CHART_RANGES, QC_COLORS, QC_MAX, buildCompareAligned, chartRange, chartRangeCutoff, chartRangeMonths, chartRangeSpan, chartRangeWindowQuery };

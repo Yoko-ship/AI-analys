@@ -47,6 +47,16 @@ def classification_for(ticker):
     return deepcopy(_index().get(str(ticker or "").strip().upper()))
 
 
-def display_sector(ticker, fallback=None):
+def display_sector(ticker, fallback=None, name=None):
+    """The one sector every surface shows (ТЗ v2 §10): the reviewed register;
+    for a bond or a new listing it does not hold, a financial issuer's own
+    name («…bank», «mikromoliya», «sug'urta», «lizing», «investitsiya fondi»)
+    puts it under finance; otherwise the legacy catalogue sector."""
     item = _index().get(str(ticker or "").strip().upper())
-    return item["sector"] if item else fallback
+    if item:
+        return item["sector"]
+    if name and fallback in (None, "", "other"):
+        from catalogue.organization import kind_from_name
+        if kind_from_name(name):
+            return "finance"
+    return fallback

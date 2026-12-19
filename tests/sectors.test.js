@@ -73,3 +73,11 @@ describe("orderSectors", () => {
     assert.deepEqual(orderSectors([]), []);
   });
 });
+
+describe("sectorOf for an issuer the register does not hold", () => {
+  it("files a bank's bond under the server's display sector, not «Прочее»", () => {
+    // ТЗ v2 §10: AAB1B3U, ASAK4B5, ANBK3B sat in «Прочее» beside cement plants.
+    const securities = { AAB1B3U: { sector: "other", display_sector: "finance", type: "bond" } };
+    assert.equal(sectorOf("AAB1B3U", securities, null), "finance");
+  });
+});

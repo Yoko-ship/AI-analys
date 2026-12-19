@@ -5,6 +5,7 @@ from typing import Iterable
 import re
 import sqlite3
 
+from company_industries import display_sector
 from company_catalog import COMPANY_SECTORS
 from entity_resolver import ORG_OVERRIDES
 import catalogue.periods as catalogue_periods
@@ -499,6 +500,9 @@ def get_company_index(ticker: str) -> dict[str, Any]:
                          or (company_row["company_name"] if company_row else catalogue_settings._TICKER_TO_NAME.get(ticker, ticker))),
 
         "sector": imported.get("sector") or COMPANY_SECTORS.get(ticker),
+        # What the page shows; "sector" above still picks financial templates.
+        "display_sector": display_sector(ticker, imported.get("sector") or COMPANY_SECTORS.get(ticker),
+                                         imported.get("company_name") or (company_row["company_name"] if company_row else None)),
 
         "org_id": (company_row["org_id"] if company_row and company_row["org_id"] else None) or issuer_org or None,
 

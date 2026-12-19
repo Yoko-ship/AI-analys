@@ -3,6 +3,7 @@ from __future__ import annotations
 
 
 from backtest import walk_forward_annual
+from company_industries import display_sector
 from company_catalog import COMPANY_CATALOG
 from company_catalog import COMPANY_SECTORS
 from fastapi import APIRouter
@@ -328,6 +329,7 @@ async def api_securities_info(ticker: str, language: str = "ru") -> dict[str, An
             if name:
                 sec = {"ticker": ticker, "company_name": name,
                        "sector": COMPANY_SECTORS.get(ticker, "other"),
+                       "display_sector": display_sector(ticker, COMPANY_SECTORS.get(ticker, "other"), name),
                        "inactive": True}
         if not sec:
             raise HTTPException(status_code=404, detail=f"Ticker {ticker} not found in securities")

@@ -133,13 +133,13 @@ SECTOR_NAMES = {
     "finance": "Финансы", "funds": "Фонды", "energy": "Энергетика",
     "manufacturing": "Промышленность", "mining": "Добыча", "telecom": "Телекоммуникации",
     "transport": "Транспорт", "logistics": "Логистика", "trade": "Торговля",
-    "professional": "Профессиональные услуги",
+    "professional": "Профессиональные услуги", "construction": "Строительство",
 }
 SECTOR_NAMES_UZ = {
     "finance": "Moliya", "funds": "Fondlar", "energy": "Energetika",
     "manufacturing": "Sanoat", "mining": "Qazib olish", "telecom": "Telekommunikatsiyalar",
     "transport": "Transport", "logistics": "Logistika", "trade": "Savdo",
-    "professional": "Professional xizmatlar",
+    "professional": "Professional xizmatlar", "construction": "Qurilish",
 }
 _SECTORS = {"ru": SECTOR_NAMES, "uz": SECTOR_NAMES_UZ}
 
@@ -857,6 +857,7 @@ def _stocks_table(rows: list[dict[str, Any]], lang: str) -> str:
     """Every listed company, linked to its own page: the list a search for
     "акции компаний Узбекистана" expects, and the internal links that tell
     Google the company pages matter."""
+    from company_industries import display_sector
     from company_catalog import COMPANY_SECTORS
 
     tx, sectors = _TX[lang], _SECTORS[lang]
@@ -869,7 +870,7 @@ def _stocks_table(rows: list[dict[str, Any]], lang: str) -> str:
         cap = _num(row.get("market_cap"))
         cells = (
             f"<a href=\"{_esc(localized('/company/' + ticker, lang))}\">{_esc(name)}</a>", _esc(ticker),
-            _esc(sectors.get(COMPANY_SECTORS.get(ticker, ""), "")),
+            _esc(sectors.get(display_sector(ticker, COMPANY_SECTORS.get(ticker, ""), name), "")),
             _fmt_num(price, 2) if price else "—", _esc(_fmt_date(row.get("last_trade_date")) or "—"),
             _esc(_fmt_money(cap, lang)) if cap else "—",
         )

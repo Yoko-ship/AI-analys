@@ -401,7 +401,7 @@ def get_securities_map() -> dict[str, dict]:
     vrows = conn.execute("SELECT ticker, max_volume, max_volume_date, max_quantity FROM volume_records").fetchall()
     conn.close()
     records = {v["ticker"]: v for v in vrows}
-    from company_industries import classification_for
+    from company_industries import classification_for, display_sector
 
     result: dict[str, dict] = {}
     for row in rows:
@@ -439,6 +439,8 @@ def get_securities_map() -> dict[str, dict]:
         # Apply on read, including securities absent from today's exchange feed.
         # Keep the legacy sector for financial-template compatibility.
         d["industry_classification"] = classification_for(d["ticker"])
+        d["display_sector"] = display_sector(d["ticker"], d.get("sector"),
+                                             d.get("company_name") or d.get("name"))
         result[d["ticker"]] = d
     return result
 

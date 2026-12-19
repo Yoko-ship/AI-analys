@@ -50,3 +50,29 @@ def test_catalog_alias_resolves_to_the_exchange_issuer():
     from company_industries import classification_for
     assert classification_for("TNGB") is not None
     assert classification_for("TNGB")["issuer_id"] == "TGBK"
+
+
+def test_one_display_sector_for_every_surface():
+    """ТЗ v2 §10: DORI was «Производство» in the catalog and «Торговля» in «Тот
+    же сектор»; bank bonds and 25+ classified issuers sat in «Прочее». Every
+    surface now asks one rule: the reviewed register, then — for a bond or new
+    listing it does not hold — the issuer's own name, then the legacy sector."""
+    from company_industries import display_sector
+    assert display_sector("DORI", "manufacturing") == "trade"
+    assert display_sector("TGBK", "other") == "finance"
+    assert display_sector("AAB1B3U", "other", name='"Asia Alliance Bank" ATB') == "finance"
+    assert display_sector("ACMT1B2", "other", name='"AGAT CREDIT" AJ mikromoliya tashkiloti') == "finance"
+    assert display_sector("UZUMN2B2", "other", name="<MAKESENSE> MChJ") == "other"
+    assert display_sector("NEW", None) is None
+
+
+def test_served_lists_carry_the_display_sector(monkeypatch):
+    import asyncio
+    import securities_catalog
+    from server.catalog import routes
+    monkeypatch.setattr(routes.company_imports, "approved_metadata_map", lambda: {})
+    companies = {c["ticker"]: c for c in asyncio.run(routes.api_companies())["companies"]}
+    assert companies["DORI"]["sector"] == "trade"
+    securities = securities_catalog.get_securities_map()
+    if "DORI" in securities:
+        assert securities["DORI"]["display_sector"] == "trade"
