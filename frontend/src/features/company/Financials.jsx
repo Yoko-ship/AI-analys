@@ -78,6 +78,16 @@ const FIN_SECTIONS_QUARTER = [
   },
 ];
 
+// A bank's income statement is its own form's lines (BANK_PL): what it earned
+// in interest and outside it, their sum, and the result lines down to the net
+// profit. A bank has no gross or operating profit, so those rows never appear.
+const BANK_INCOME = {
+  rows: ["interest_income", "noninterest_income", "net_revenue", "net_interest_before_ecl",
+         "credit_loss_expense", "income_before_opex", "operating_expenses", "profit_before_tax", "net_profit"],
+  margins: [],
+  chart: ["interest_income", "noninterest_income", "net_profit"],
+};
+
 // "2024Q2" → {y: 2024, q: 2}; anything else → null.
 const parseQPeriod = (p) => {
   const m = /^(\d{4})Q([1-4])$/.exec(String(p));
@@ -493,7 +503,7 @@ function CompanySplitsTable({ items, lang }) {
   );
 }
 
-function FinancialPassportDialog({ passport, loading, field, period, lang, onClose }) {
+function FinancialPassportDialog({ passport, loading, field, rowLabel, period, lang, onClose }) {
   const [downloadError, setDownloadError] = React.useState('');
   const openDocument = (event, open) => {
     const url = new URL(event.currentTarget.href);
@@ -520,7 +530,9 @@ function FinancialPassportDialog({ passport, loading, field, period, lang, onClo
     return () => { document.body.style.overflow = previousOverflow; document.removeEventListener("keydown", onKey); };
   }, [onClose]);
 
-  const label = passport?.filed_label || finLabel(field, lang);
+  // The row this issuer's table names the value by comes first: a bank's
+  // net_revenue row is «Совокупные доходы», never the generic «Выручка».
+  const label = rowLabel || passport?.filed_label || finLabel(field, lang);
   const stateLabel = passport?.status === "SOURCED"
     ? t("Источник подтверждён", "Manba tasdiqlangan", "Source linked")
     : passport?.status === "DERIVED"
@@ -629,6 +641,7 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
       `No filing of its own: figures taken from the prior-year column of the ${gap.source_year} annual.`);
     if (code === "EMPTY_SOURCE_FILING") return t("В источнике опубликован пустой баланс.", "Manbada bo‘sh balans e'lon qilingan.", "The source filing contains an empty balance sheet.");
     if (code === "INCONSISTENT_CUMULATIVE_INCOME") return t("Показатели дохода в отчётах противоречат друг другу.", "Hisobotlardagi daromad ko‘rsatkichlari bir-biriga zid.", "Income figures conflict between source filings.");
+    if (code === "ZERO_GROSS_LINE") return t("В отчёте вместо суммы дохода или расходов указан 0.", "Hisobotda daromad yoki xarajat summasi o‘rniga 0 ko‘rsatilgan.", "The filing states 0 instead of an income or expense amount.");
     if (code === "MISSING_COMPARATIVE_INPUT") return t("Для расчёта квартала не хватает данных предыдущего периода.", "Chorakni hisoblash uchun oldingi davr ma'lumotlari yetishmaydi.", "A required prior-period figure is unavailable for this quarter.");
     if (code === "UNDER_REVIEW") return t("Данные находятся на проверке.", "Ma'lumotlar tekshirilmoqda.", "These figures are under review.");
     if (code === "UNSUPPORTED_DUPLICATE_PERIOD") return t("Дубликат периода не подтверждён отдельным отчётом.", "Takrorlangan davr alohida hisobot bilan tasdiqlanmagan.", "The duplicate period has no supporting filing.");
@@ -696,6 +709,7 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
     } : sec) : (quarterly ? FIN_SECTIONS_QUARTER : FIN_SECTIONS);
   const available = sections
     .map(sec=>organizationType==='fund'&&sec.key==='income'?{...sec,rows:['net_profit'],margins:[],chart:['net_profit']}:sec)
+    .map(sec=>organizationType==='bank'&&standard==='NSBU'&&sec.key==='income'?{...sec,...BANK_INCOME}:sec)
     .map((sec) => {
       const filed = Object.keys(series || {}).filter((field) => series[field]?.statement_section === sec.key);
       return { ...sec, rows: [...(sec.rows || []), ...filed].filter(has), margins: (sec.margins || []).filter(has) };
@@ -1076,7 +1090,8 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
       )}
       {passportTarget && (
         <FinancialPassportDialog passport={passport} loading={passportLoading}
-          field={passportTarget.field} period={passportTarget.period} lang={lang}
+          field={passportTarget.field} rowLabel={series?.[passportTarget.field]?.[`label_${lang}`]}
+          period={passportTarget.period} lang={lang}
           onClose={() => { setPassportTarget(null); setPassport(null); }} />
       )}
     </div>

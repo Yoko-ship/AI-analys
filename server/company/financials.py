@@ -148,16 +148,7 @@ def derive_quarterly_series(cumulative: dict[str, Any],
     # drop the INCOME lines of what falls outside it. The whole statement is
     # suspect, not just its revenue, so every flow goes; the balance snapshot
     # stays — it is a statement of some real date even when mislabelled.
-    def keep_consistent(points: list[tuple[int, float]]) -> set[int]:
-        n = len(points)
-        best: tuple[int, tuple[int, ...]] = (0, ())
-        for mask in range(1 << n):
-            idx = tuple(i for i in range(n) if mask >> i & 1)
-            vals = [points[i][1] for i in idx]
-            if any(b < a for a, b in zip(vals, vals[1:])):
-                continue
-            best = max(best, (len(idx), idx))
-        return {points[i][0] for i in best[1]}
+    from financial_columns.periods import rising_chain as keep_consistent
 
     annual_q4_ok: dict[int, bool] = {}
     for year in {y for y, _ in cum}:
@@ -263,7 +254,7 @@ async def financial_passport(ticker: str, period: str, field: str, form: str='NS
         raise ValueError('scope must be consolidated or separate and requires MSFO')
     loop = asyncio.get_running_loop()
     from financial_columns import bank_history, microfinance
-    if form == 'NSBU' and field in bank_history.FIELDS:
+    if form == 'NSBU' and await asyncio.to_thread(bank_history.handles, ticker.strip().upper(), field):
         result = await asyncio.to_thread(bank_history.passport, ticker.strip().upper(), period, field)
     elif form == 'NSBU' and field.startswith(('mfi_bs_', 'mfi_pl_')):
         result = await asyncio.to_thread(microfinance.passport, ticker.strip().upper(), period, field)
@@ -295,7 +286,8 @@ def _sector_presentation(data, ticker):
         from financial_columns import bank_history
         withheld = {g.get('period') for g in data.get('data_gaps', []) if g.get('code') == 'VALUE_QUARANTINE'}
         periods = [p for p in data.get('periods') or [] if p not in withheld]
-        series.update(bank_history.series(bank_history.cells(ticker, index.get('org_id'), kind, periods)))
+        withheld: dict[str, str] = {}
+        series.update(bank_history.series(bank_history.cells(ticker, index.get('org_id'), kind, periods, withheld)))
         if data.get('freq') == 'quarterly' and kind in {'microfinance', 'financial', 'leasing'}:
             from financial_columns import microfinance
             series.update(microfinance.series(microfinance.quarter_cells(ticker, index.get('org_id'), periods)))
@@ -304,6 +296,8 @@ def _sector_presentation(data, ticker):
         series.pop('gross_margin', None)
         if values:
             series['gross_margin'] = {'unit': '%', 'money': False, 'derived': True, 'values': values}
+        if kind == 'bank':
+            _bank_income_statement(data, withheld)
     if kind in {'bank', 'insurance', 'fund'}:
         for field in ('net_margin', 'net_profit_margin'):
             series.pop(field, None)
@@ -312,6 +306,44 @@ def _sector_presentation(data, ticker):
     if kind in labels and 'net_revenue' in series:
         series['net_revenue'].update(zip(('label_ru', 'label_uz', 'label_en'), labels[kind]))
     return data
+
+
+def _bank_income_statement(data: dict[str, Any], withheld: dict[str, str]) -> None:
+    """A bank's top line is its total income, BANK_PL 1л + 4е, or nothing.
+
+    The filings store calls a bank's interest income (1л) «revenue», its line 6
+    «gross profit» and its line 9 «operating income». Under the page's labels
+    that understated every bank's income by the non-interest part (25–60 %,
+    check of 19.12.2026) and named two bank lines as profits a bank does not
+    have. Lines 6 and 9 come from the bank form under their own names.
+    """
+    series = data['series']
+    total = series.pop('total_income', None)
+    for field in ('net_revenue', 'gross_profit', 'operating_income', 'gross_margin'):
+        series.pop(field, None)
+    if total:
+        series['net_revenue'] = total
+    # The store's gap notes name the lines it held; the table now shows the
+    # bank's own lines, so a note may only speak of those.
+    replaced = {'net_revenue', 'gross_profit', 'operating_income', 'operating_expenses'}
+    gaps = []
+    for gap in data.get('data_gaps') or []:
+        if gap.get('field') in replaced:
+            continue
+        if 'fields' in gap and gap.get('code') != 'EMPTY_SOURCE_FILING':
+            fields = [f for f in gap['fields'] if f not in replaced]
+            if not fields:
+                continue
+            gap = {**gap, 'fields': fields}
+        gaps.append(gap)
+    # A period without a total says why once: the filing was refused
+    # (bank_history.WITHHELD) or it is not there; a period that already has a
+    # note keeps that one.
+    shown = (total or {}).get('values', {})
+    noted = {gap.get('period') for gap in gaps}
+    gaps += [{'period': p, 'code': withheld.get(p, 'MISSING_FINANCIAL_FIELDS'), 'fields': ['net_revenue']}
+             for p in data.get('periods') or [] if p not in shown and p not in noted]
+    data['data_gaps'] = gaps
 
 
 async def _financial_series(ticker: str, freq: str='annual', form: str='NSBU', scope: str | None=None) -> dict[str, Any]:

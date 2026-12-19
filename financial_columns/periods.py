@@ -85,3 +85,24 @@ def calculate(observations, end, mode):
             'quality': 'warn' if any(r['quality'] == 'warn' for r in inputs) else 'valid',
             'basis': mode, 'formula': ' + '.join(f"({r['coefficient']} × {r['period_start']}…{r['period_end']})" for r in inputs),
             'components': inputs}
+
+
+def rising_chain(points, *, strict=False):
+    """The keys of the longest non-decreasing run of ``(key, value)`` points.
+
+    A running total of a gross amount — revenue, a bank's interest or
+    non-interest income — cannot fall within a year, so a filing off that
+    chain misstates its period. On a tie the later filings win: the annual
+    anchors the tail and a later filing is the better-corrected one.
+    ``strict`` also refuses a total that stands still: three months with no
+    income at all is a repeated filing, not a quarter.
+    """
+    n = len(points)
+    best = (0, ())
+    for mask in range(1 << n):
+        idx = tuple(i for i in range(n) if mask >> i & 1)
+        vals = [points[i][1] for i in idx]
+        if any(b < a or (strict and b == a) for a, b in zip(vals, vals[1:])):
+            continue
+        best = max(best, (len(idx), idx))
+    return {points[i][0] for i in best[1]}

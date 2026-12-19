@@ -1,0 +1,277 @@
+"""A bank's Финансы income statement comes from its own BANK_PL lines.
+
+«Совокупные доходы» is interest income (1л) plus non-interest income (4е).
+Showing 1л alone under that name understated every bank's income by 25–60 %
+(data check of 19.12.2026: ALKB 2025 printed 3 231 instead of 5 171 bn).
+"""
+import asyncio
+import json
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from catalogue import organization
+from financial_columns import bank_history, source_store
+from server.company import financials
+
+FIXTURES = Path('tests/fixtures/openinfo')
+
+
+@pytest.fixture
+def isolated_store(monkeypatch, tmp_path):
+    monkeypatch.setenv('CATALOG_DB_PATH', str(tmp_path / 'catalog.db'))
+
+
+def workbook(name, scale=None):
+    book = json.loads((FIXTURES / name).read_text(encoding='utf-8'))
+    if scale is not None:
+        # An earlier cumulative filing of the same bank: every amount smaller.
+        for sheet in book['sheets']:
+            for row in sheet['source_rows']:
+                cells = row['cells']
+                if len(cells) > 1 and isinstance(cells[1], (int, float)) and not isinstance(cells[1], bool):
+                    cells[1] = int(Decimal(cells[1]) * Decimal(scale))
+        book['source_url'] += f'&scaled={scale}'
+    return book
+
+
+def record(book, *, ticker, issuer_id, year, quarter):
+    data = {'ok': True, 'income': book, 'balance': book}
+    source_store.record_nsbu(ticker=ticker, issuer_id=issuer_id, year=year, quarter=quarter, template='bank',
+                             data=data, urls={'excel_url': book['source_url'], 'published_at': '2026-10-20'})
+
+
+def line(book, code):
+    """The filed amount (thousands of UZS) of one BANK_PL line in a fixture workbook."""
+    record(book, ticker='PROBE', issuer_id='probe', year=2000, quarter=0)
+    doc = source_store.read('probe', standard='NSBU', scope='separate')[0]
+    row = next(r for r in doc['rows'] if r['source_form'] == 'BANK_PL' and r['source_code'] == code)
+    return Decimal(row['current']['value'])
+
+
+def test_annual_total_income_is_interest_plus_noninterest_income(isolated_store):
+    record(workbook('alkb_2025_complete_rows.json'), ticker='ALKB', issuer_id='alkb', year=2025, quarter=0)
+    cells = bank_history.cells('ALKB', 'alkb', 'bank', ['2025'])['2025']
+    assert cells['interest_income']['value'] == '3230868672'
+    assert cells['noninterest_income']['value'] == '1939711438'
+    assert cells['total_income']['value'] == '5170580110'   # 5 171 bn, as the check states
+    assert cells['total_income']['formula'] == 'BANK_PL:1л + BANK_PL:4е'
+    # The bank's own result lines, as filed.
+    assert cells['net_interest_before_ecl']['value'] == '456518362'
+    assert cells['credit_loss_expense']['value'] == '175755125'
+    assert cells['income_before_opex']['value'] == '1168823869'
+    assert cells['operating_expenses']['value'] == '824485464'
+    assert cells['profit_before_tax']['value'] == '257238131'
+
+
+def test_income_lines_are_only_read_for_banks(isolated_store):
+    # A microfinance issuer that once filed on the bank form keeps its own
+    # income presentation; only its balance lines come from the bank form.
+    record(workbook('alkb_2025_complete_rows.json'), ticker='ALKB', issuer_id='alkb', year=2025, quarter=0)
+    cells = bank_history.cells('ALKB', 'alkb', 'microfinance', ['2025'])['2025']
+    assert not set(cells) & bank_history.INCOME
+
+
+def test_quarterly_income_is_the_three_months_not_the_running_total(isolated_store):
+    nine = workbook('iptb_2026q3_complete_rows.json')
+    half = workbook('iptb_2026q3_complete_rows.json', scale='0.6')
+    record(half, ticker='IPTB', issuer_id='iptb', year=2026, quarter=2)
+    record(nine, ticker='IPTB', issuer_id='iptb', year=2026, quarter=3)
+    cells = bank_history.cells('IPTB', 'iptb', 'bank', ['2026Q3', '2026Q2', '2026Q1'])
+    nine_total = Decimal('9447836814') + Decimal('2907421266')          # 12 355 bn for nine months
+    half_total = line(half, '1л') + line(half, '4е')
+    assert Decimal(cells['2026Q3']['total_income']['value']) == nine_total - half_total
+    assert Decimal(cells['2026Q3']['interest_income']['value']) == Decimal('9447836814') - line(half, '1л')
+    # No Q1 filing: the half-year must not stand in for the second quarter.
+    assert 'total_income' not in cells.get('2026Q2', {})
+    assert 'interest_income' not in cells.get('2026Q2', {})
+
+
+def test_a_filing_that_breaks_the_running_total_yields_no_quarter(isolated_store):
+    # SQBN's 2024 annual came in empty beside an 8 018 bn nine months: the
+    # subtraction would print a fourth quarter of −8 T. Gross income cannot
+    # shrink through a year, so the filing off the rising chain gives no quarter.
+    for quarter, scale in [(1, '0.3'), (2, '0.6'), (0, '0.5')]:
+        record(workbook('iptb_2026q3_complete_rows.json', scale=scale), ticker='IPTB', issuer_id='iptb',
+               year=2026, quarter=quarter)
+    record(workbook('iptb_2026q3_complete_rows.json'), ticker='IPTB', issuer_id='iptb', year=2026, quarter=3)
+    cells = bank_history.cells('IPTB', 'iptb', 'bank', ['2026Q4', '2026Q3', '2026Q2', '2026Q1'])
+    assert not set(cells.get('2026Q4', {})) & bank_history.INCOME
+    assert Decimal(cells['2026Q3']['total_income']['value']) > 0
+    assert Decimal(cells['2026Q2']['interest_income']['value']) > 0
+    assert 'total_income' in cells['2026Q1']
+
+
+def test_one_line_off_the_chain_withholds_the_whole_statement_of_that_filing(isolated_store):
+    # HMKB 2025: non-interest income fell from 1 129 bn (Q1) to 408 bn (H1)
+    # while interest income kept rising. A quarter of −721 bn is not a figure.
+    record(workbook('iptb_2026q3_complete_rows.json', scale='0.3'), ticker='IPTB', issuer_id='iptb', year=2026, quarter=1)
+    half = workbook('iptb_2026q3_complete_rows.json', scale='0.6')
+    row = next(r for r in half['sheets'][0]['source_rows'] if r['cells'][1] == int(Decimal(2907421266) * Decimal('0.6')))
+    row['cells'][1] = 100
+    record(half, ticker='IPTB', issuer_id='iptb', year=2026, quarter=2)
+    record(workbook('iptb_2026q3_complete_rows.json'), ticker='IPTB', issuer_id='iptb', year=2026, quarter=3)
+    cells = bank_history.cells('IPTB', 'iptb', 'bank', ['2026Q3', '2026Q2', '2026Q1'])
+    for period, fields in cells.items():
+        for field in bank_history.INCOME & set(fields):
+            if field in {'interest_income', 'noninterest_income', 'total_income'}:
+                assert Decimal(fields[field]['value']) >= 0, (period, field)
+    # One filing is off the chain, so the quarters it bounds give no income.
+    assert sum('total_income' in cells.get(p, {}) for p in ('2026Q1', '2026Q2', '2026Q3')) == 1
+
+
+def code_row(book, code):
+    """The fixture row of one BANK_PL line, found through the stored parse."""
+    record(book, ticker='PROBE', issuer_id='probe-rows', year=2000, quarter=0)
+    doc = source_store.read('probe-rows', standard='NSBU', scope='separate')[0]
+    wanted = next(r['row'] for r in doc['rows'] if r['source_form'] == 'BANK_PL' and r['source_code'] == code)
+    return next(r for r in book['sheets'][0]['source_rows'] if r['row'] == wanted)
+
+
+def test_a_repeated_running_total_is_not_a_quarter_of_zero(isolated_store):
+    # IPTB «Q1 2016» repeats the half-year: the difference printed 0 in every
+    # row. A bank's gross income cannot stand still for three months.
+    half = workbook('iptb_2026q3_complete_rows.json', scale='0.6')
+    record(half, ticker='IPTB', issuer_id='iptb', year=2026, quarter=1)
+    record(half, ticker='IPTB', issuer_id='iptb', year=2026, quarter=2)
+    record(workbook('iptb_2026q3_complete_rows.json'), ticker='IPTB', issuer_id='iptb', year=2026, quarter=3)
+    cells = bank_history.cells('IPTB', 'iptb', 'bank', ['2026Q3', '2026Q2', '2026Q1'])
+    for period in ('2026Q1', '2026Q2'):
+        assert 'interest_income' not in cells.get(period, {})
+        assert 'total_income' not in cells.get(period, {})
+    assert Decimal(cells['2026Q3']['total_income']['value']) > 0
+
+
+def test_a_zero_gross_income_line_is_a_gap_not_a_figure(isolated_store):
+    # DRBK 2020 files 0 interest and 0 non-interest income beside a 118 bn
+    # pre-tax profit; HMKB «Q1 2021» files 0 non-interest income, which made
+    # «Совокупные доходы» equal interest income alone.
+    book = workbook('alkb_2025_complete_rows.json')
+    code_row(book, '4е')['cells'][1] = 0
+    record(book, ticker='ALKB', issuer_id='alkb', year=2025, quarter=0)
+    cells = bank_history.cells('ALKB', 'alkb', 'bank', ['2025'])['2025']
+    assert 'noninterest_income' not in cells
+    assert 'total_income' not in cells
+    assert cells['interest_income']['value'] == '3230868672'
+
+
+def test_operating_expenses_cannot_shrink_through_the_year_either(isolated_store):
+    # AGBA «Q4 2023» printed operating expenses of −376 bn.
+    record(workbook('iptb_2026q3_complete_rows.json', scale='0.3'), ticker='IPTB', issuer_id='iptb', year=2026, quarter=1)
+    half = workbook('iptb_2026q3_complete_rows.json', scale='0.6')
+    code_row(half, '7з')['cells'][1] = 1
+    record(half, ticker='IPTB', issuer_id='iptb', year=2026, quarter=2)
+    record(workbook('iptb_2026q3_complete_rows.json'), ticker='IPTB', issuer_id='iptb', year=2026, quarter=3)
+    cells = bank_history.cells('IPTB', 'iptb', 'bank', ['2026Q3', '2026Q2', '2026Q1'])
+    for fields in cells.values():
+        if 'operating_expenses' in fields:
+            assert Decimal(fields['operating_expenses']['value']) > 0
+
+
+def presented(monkeypatch, series, *, ticker, issuer_id, kind='bank', periods=('2025',), freq='annual', gaps=()):
+    async def raw(*args):
+        return {'ok': True, 'standard': 'NSBU', 'freq': freq, 'periods': list(periods), 'series': series,
+                'data_gaps': [dict(g) for g in gaps]}
+    monkeypatch.setattr(financials, '_financial_series', raw)
+    monkeypatch.setattr(financials.catalogue_filings, 'get_company_index',
+                        lambda t: {'org_id': issuer_id, 'company_name': t, 'sector': None})
+    monkeypatch.setattr(organization, 'organization_kind', lambda *args, **kwargs: kind)
+    return asyncio.run(financials.financial_series(ticker, freq))
+
+
+def stored_series(net_revenue):
+    # What the filings store hands the endpoint for a bank: its «revenue» is
+    # line 1л, its «gross profit» line 6 and its «operating income» line 9.
+    return {'net_revenue': {'unit': 'UZS', 'money': True, 'values': {'2025': net_revenue}},
+            'gross_profit': {'unit': 'UZS', 'money': True, 'values': {'2025': 1168823869000}},
+            'operating_income': {'unit': 'UZS', 'money': True, 'values': {'2025': 257238131000}},
+            'operating_expenses': {'unit': 'UZS', 'money': True, 'derived': True, 'values': {'2025': 911585738000}},
+            'net_profit': {'unit': 'UZS', 'money': True, 'values': {'2025': 251453457000}}}
+
+
+def test_finansy_tab_shows_total_income_and_the_bank_result_lines(monkeypatch, isolated_store):
+    record(workbook('alkb_2025_complete_rows.json'), ticker='ALKB', issuer_id='alkb', year=2025, quarter=0)
+    result = presented(monkeypatch, stored_series(3230868672000), ticker='ALKB', issuer_id='alkb')
+    series = result['series']
+    assert series['net_revenue']['values']['2025'] == 5170580110000
+    assert series['net_revenue']['label_ru'] == 'Совокупные доходы'
+    assert series['interest_income']['values']['2025'] == 3230868672000
+    assert series['noninterest_income']['values']['2025'] == 1939711438000
+    assert series['operating_expenses']['values']['2025'] == 824485464000   # line 7з, not 6 − 9
+    assert series['profit_before_tax']['values']['2025'] == 257238131000
+    # Line 6 and line 9 are shown under their bank names, never as a gross or
+    # operating profit.
+    assert 'gross_profit' not in series and 'operating_income' not in series
+    assert series['net_profit']['values']['2025'] == 251453457000
+
+
+def test_a_bank_year_without_its_income_lines_shows_no_total_income(monkeypatch, isolated_store):
+    # Interest income alone must never be printed as «Совокупные доходы».
+    result = presented(monkeypatch, stored_series(3230868672000), ticker='ALKB', issuer_id='alkb')
+    assert 'net_revenue' not in result['series']
+    assert 'gross_profit' not in result['series']
+
+
+def test_bank_gap_notes_describe_the_rows_the_table_shows(monkeypatch, isolated_store):
+    # The store's gaps for «gross profit» and «operating income» describe rows
+    # a bank no longer shows; a year without total income must be named.
+    record(workbook('alkb_2025_complete_rows.json'), ticker='ALKB', issuer_id='alkb', year=2025, quarter=0)
+    gaps = [{'period': '2025', 'code': 'MISSING_FINANCIAL_FIELDS', 'fields': ['gross_profit', 'total_equity']},
+            {'period': '2024', 'code': 'MISSING_FINANCIAL_FIELDS', 'fields': ['operating_income']}]
+    series = stored_series(3230868672000)
+    series['net_profit']['values']['2024'] = 1
+    result = presented(monkeypatch, series, ticker='ALKB', issuer_id='alkb', periods=('2025', '2024'), gaps=gaps)
+    assert result['data_gaps'] == [
+        {'period': '2025', 'code': 'MISSING_FINANCIAL_FIELDS', 'fields': ['total_equity']},
+        {'period': '2024', 'code': 'MISSING_FINANCIAL_FIELDS', 'fields': ['net_revenue']},
+    ]
+
+
+def test_a_withheld_total_names_why_and_each_period_is_noted_once(monkeypatch, isolated_store):
+    # DRBK 2020 was received and refused for its noughts: «not fully collected»
+    # would tell the reader the figures are still on their way.
+    book = workbook('alkb_2025_complete_rows.json')
+    code_row(book, '4е')['cells'][1] = 0
+    record(book, ticker='ALKB', issuer_id='alkb', year=2025, quarter=0)
+    gaps = [{'period': '2024', 'code': 'VALUE_QUARANTINE', 'field': 'total_equity'}]
+    result = presented(monkeypatch, stored_series(3230868672000), ticker='ALKB', issuer_id='alkb',
+                       periods=('2025', '2024'), gaps=gaps)
+    assert result['data_gaps'] == [
+        {'period': '2024', 'code': 'VALUE_QUARANTINE', 'field': 'total_equity'},
+        {'period': '2025', 'code': 'ZERO_GROSS_LINE', 'fields': ['net_revenue']},
+    ]
+
+
+def test_a_quarter_off_the_chain_is_noted_as_conflicting_filings(monkeypatch, isolated_store):
+    for quarter, scale in [(1, '0.3'), (2, '0.6'), (0, '0.5')]:
+        record(workbook('iptb_2026q3_complete_rows.json', scale=scale), ticker='IPTB', issuer_id='iptb',
+               year=2026, quarter=quarter)
+    record(workbook('iptb_2026q3_complete_rows.json'), ticker='IPTB', issuer_id='iptb', year=2026, quarter=3)
+    result = presented(monkeypatch, {'net_profit': {'unit': 'UZS', 'money': True, 'values': {'2026Q4': 1}}},
+                       ticker='IPTB', issuer_id='iptb', periods=('2026Q4', '2026Q3'), freq='quarterly')
+    assert result['data_gaps'] == [{'period': '2026Q4', 'code': 'INCONSISTENT_CUMULATIVE_INCOME',
+                                    'fields': ['net_revenue']}]
+
+
+def test_non_bank_revenue_is_left_as_filed(monkeypatch, isolated_store):
+    series = stored_series(10_000_000)
+    result = presented(monkeypatch, series, ticker='UZTL', issuer_id='uztl', kind='non_financial')
+    assert result['series']['net_revenue']['values']['2025'] == 10_000_000
+    assert 'label_ru' not in result['series']['net_revenue']
+    assert 'gross_profit' in result['series']
+
+
+def test_total_income_passport_names_both_lines(monkeypatch, isolated_store):
+    record(workbook('alkb_2025_complete_rows.json'), ticker='ALKB', issuer_id='alkb', year=2025, quarter=0)
+    monkeypatch.setattr('catalogue.filings.get_company_index',
+                        lambda t: {'org_id': 'alkb', 'company_name': t, 'sector': None})
+    monkeypatch.setattr(organization, 'organization_kind', lambda *args, **kwargs: 'bank')
+    total = asyncio.run(financials.financial_passport('ALKB', '2025', 'net_revenue'))
+    assert total['status'] == 'DERIVED'
+    assert total['formula'] == 'BANK_PL:1л + BANK_PL:4е'
+    assert total['inputs'] == ['interest_income', 'noninterest_income']
+    interest = asyncio.run(financials.financial_passport('ALKB', '2025', 'interest_income'))
+    assert interest['status'] == 'SOURCED'
+    assert interest['source']['title'] == 'BANK_PL'
+    assert interest['source']['normalized_value'] == '3230868672000'
