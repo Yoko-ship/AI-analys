@@ -41,6 +41,16 @@ describe("quickComparePeers", () => {
     assert.deepEqual(peers, ["KSCM", "QZSM", "AGMK"]);
   });
 
+  it("treats an issuer with an unpriced class as of unknown size", () => {
+    // Round 2: AGMK's ordinary class has no market cap here, so the miner was
+    // sized by its preferred class alone and offered as CBSK's size.
+    const map = { CBSK: { display_sector: "trade" }, AGMK: { display_sector: "mining" }, AGMKP: { display_sector: "mining" },
+      KSCM: { display_sector: "manufacturing" }, QZSM: { display_sector: "manufacturing" } };
+    const market = [row("CBSK", 40e9), { ticker: "AGMK", lastPrice: 1000 }, row("AGMKP", 41e9), row("KSCM", 60e9), row("QZSM", 900e9)];
+    const peers = quickComparePeers({ ticker: "CBSK", rows: market, securitiesMap: map, limit: 3 }).map(r => r.ticker);
+    assert.deepEqual(peers, ["KSCM", "QZSM", "AGMK"]);
+  });
+
   it("still offers a bank its fellow banks", () => {
     const map = { DRBK: { display_sector: "finance" }, KASU: { display_sector: "finance" }, KSCM: { display_sector: "manufacturing" } };
     const market = [row("DRBK", 45e9), row("KASU", 38e9), row("KSCM", 44e9)];

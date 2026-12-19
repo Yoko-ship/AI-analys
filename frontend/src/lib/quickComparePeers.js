@@ -28,12 +28,15 @@ export function quickComparePeers({ ticker, rows, securitiesMap, limit = 8 }) {
   // of a 40 bn trading complex.
   const tickers = new Set(all.map((r) => String(r.ticker || "").toUpperCase()));
   const issuerOf = (tk) => (tk.endsWith("P") && tickers.has(tk.slice(0, -1)) ? tk.slice(0, -1) : tk);
+  // A class without a market cap leaves its issuer's size unknown (0), not
+  // the size of its other class: such an issuer goes last.
   const issuerCap = new Map();
   for (const r of all) {
     const key = issuerOf(String(r.ticker || "").toUpperCase());
-    issuerCap.set(key, (issuerCap.get(key) || 0) + (Number(r.marketCap) > 0 ? Number(r.marketCap) : 0));
+    const cap = Number(r.marketCap) > 0 ? Number(r.marketCap) : NaN;
+    issuerCap.set(key, (issuerCap.has(key) ? issuerCap.get(key) : 0) + cap);
   }
-  const capOf = (r) => issuerCap.get(issuerOf(String(r.ticker || "").toUpperCase())) || 0;
+  const capOf = (r) => issuerCap.get(issuerOf(String(r.ticker || "").toUpperCase())) || 0;   // NaN → 0
   const ownCap = own ? capOf(own) : 0;
   const bySize = ownCap > 0
     ? (a, b) => sizeGap(capOf(a), ownCap) - sizeGap(capOf(b), ownCap)

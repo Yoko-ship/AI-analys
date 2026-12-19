@@ -698,6 +698,7 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
     if (code === "INCONSISTENT_CUMULATIVE_INCOME") return t("Показатели дохода в отчётах противоречат друг другу.", "Hisobotlardagi daromad ko‘rsatkichlari bir-biriga zid.", "Income figures conflict between source filings.");
     if (code === "EMPTY_REPORT") return t("Отчёт за этот период опубликован пустым: все строки — нули.", "Bu davr hisoboti bo‘sh e’lon qilingan: barcha satrlar nol.", "The filing for this period was published empty: every line is nought.");
     if (code === "FORM_CHANGED") return t("Эмитент сменил форму отчётности: сравнение с прошлыми периодами приблизительное.", "Emitent hisobot shaklini o‘zgartirdi: oldingi davrlar bilan taqqoslash taxminiy.", "The issuer changed its reporting form: comparison with earlier periods is approximate.");
+    if (code === "SOURCES_DISAGREE") return t("Итог за этот период взят из другого отчёта, чем строки формы, и с ними не сходится; какой из отчётов верен, установить нельзя — значения не показаны.", "Bu davr yakuni shakl satrlaridan boshqa hisobotdan olingan va ularga mos kelmaydi; qaysi hisobot to‘g‘riligini aniqlab bo‘lmaydi — qiymatlar ko‘rsatilmagan.", "This period's total comes from another filing than the form lines and does not agree with them; which is right cannot be told, so neither is shown.");
     if (code === "LINES_COPIED") return t("Две строки отчёта за этот период совпадают до последней цифры — одна скопирована в другую; обе не показаны.", "Bu davr hisobotining ikki satri oxirgi raqamigacha bir xil — biri ikkinchisiga ko‘chirilgan; ikkalasi ham ko‘rsatilmagan.", "Two lines of this period's filing are identical to the last digit — one was copied into the other; neither is shown.");
     if (code === "LINE_CHECK_FAILED") return t("Строка отчёта не сходится с суммой своих составляющих, её значение не показано.", "Hisobot qatori o‘z tarkibiy qismlari yig‘indisiga mos kelmaydi, qiymati ko‘rsatilmagan.", "A filed line does not add up to its own components; its value is not shown.");
     if (code === "FALSE_ZERO") return t("В отчёте стоит 0 там, где в другие периоды есть сумма: строка не заполнена, показано «—».", "Hisobotda boshqa davrlarda summa bo‘lgan qatorda 0 turibdi: qator to‘ldirilmagan, «—» ko‘rsatilgan.", "The filing shows 0 where other periods have an amount: the line was left blank, shown as «—».");
@@ -713,14 +714,27 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
     ? t("Не рассчитывается: за этот период нет одной из строк, из которых он складывается.", "Hisoblanmaydi: bu davr uchun uni tashkil etuvchi satrlardan biri yo‘q.", "Not computed: one of the lines it is built from is missing for this period.")
     : t("В отчёте за этот период этой строки нет.", "Bu davr hisobotida bu satr yo‘q.", "This line is not in the period's filing.");
   // One note per reason and line, its years merged, the line named:
-  // «2018, 2019, 2020: … (Сберегательные депозиты)».
-  const gapRows = [...dataGaps.reduce((groups, gap) => {
-    const fields = gap.fields || (gap.field ? [gap.field] : []);
-    const key = `${gap.code}:${fields.join(",")}:${gap.source_year ?? ""}:${gap.required_period ? "q" : ""}`;
-    const group = groups.get(key) || { ...gap, key, fields, periods: [] };
-    if (!group.periods.includes(gap.period)) group.periods.push(gap.period);
-    return groups.set(key, group);
-  }, new Map()).values()].map((group) => ({ ...group, periods: [...group.periods].sort() }));
+  // «2018, 2019, 2020: … (Сберегательные депозиты)». A field with no label
+  // is an internal figure the page does not show; it is not listed.
+  const labelled = (field) => finLabel(field, lang) !== field || Boolean(series[field]?.[`label_${lang}`]);
+  const byLine = dataGaps.reduce((groups, gap) => {
+    const fields = (gap.fields || (gap.field ? [gap.field] : [])).filter(labelled);
+    for (const field of fields.length ? fields : [""]) {
+      const key = `${gap.code}:${field}:${gap.source_year ?? ""}:${gap.required_period ? "q" : ""}`;
+      const group = groups.get(key) || { ...gap, fields: field ? [field] : [], periods: [] };
+      if (!group.periods.includes(gap.period)) group.periods.push(gap.period);
+      groups.set(key, group);
+    }
+    return groups;
+  }, new Map());
+  // Lines with one reason over the same years share a bullet.
+  const gapRows = [...[...byLine.values()].reduce((merged, group) => {
+    const periods = [...group.periods].sort();
+    const key = `${group.code}:${group.source_year ?? ""}:${group.required_period ? "q" : ""}:${periods.join(",")}`;
+    const row = merged.get(key) || { ...group, key, periods, fields: [] };
+    row.fields = [...row.fields, ...group.fields];
+    return merged.set(key, row);
+  }, new Map()).values()];
   const gapNotice = gapRows.length > 0 ? (
     <details className="panel" style={{ padding: "12px 16px", marginBottom: 12 }}>
       <summary>{t("Некоторые финансовые данные недоступны", "Ayrim moliyaviy ma'lumotlar mavjud emas", "Some financial figures are unavailable")}</summary>
@@ -796,6 +810,8 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
       return { ...sec, rows: [...(sec.rows || []), ...filed].filter(has), margins: (sec.margins || []).filter(has) };
     })
     .filter((sec) => sec.rows.length + sec.margins.length > 0);
+
+  const incomeRows = new Set(available.filter((sec) => sec.key === "income").flatMap((sec) => [...sec.rows, ...sec.margins]));
 
   // 66 of ~110 issuers file quarterlies; for the rest this view is honestly
   // empty. The annual fallback below must not answer for it — a reader who
@@ -985,7 +1001,10 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
             // «Taken from the prior-year column» says where figures came from,
             // not why this one is blank.
             const gap = dataGaps.find((item) => item.period === p && (item.field === f || item.fields?.includes(f)))
-              || dataGaps.find((item) => item.period === p && !item.field && !item.fields && item.code !== "FROM_COMPARATIVE");
+              || dataGaps.find((item) => item.period === p && !item.field && !item.fields && item.code !== "FROM_COMPARATIVE")
+              // A quarter whose income is held holds every statement line.
+              || (incomeRows.has(f) && dataGaps.find((item) => item.period === p
+                && (item.code === "INCONSISTENT_CUMULATIVE_INCOME" || item.code === "MISSING_COMPARATIVE_INPUT")));
             return <td key={p} className="num" title={gap ? gapReason(gap.code, gap) : blankReason(f)}>—</td>;
           }
           return (

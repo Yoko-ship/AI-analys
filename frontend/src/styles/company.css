@@ -460,8 +460,12 @@
 /* Phone: a long line name («Прочие доходы основной деятельности») wraps and
    stays pinned, so each row keeps a figure on screen beside its label. */
 @media (max-width: 640px) {
-  .fin-table tbody th[scope="row"], .fin-table thead th:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface-1); }
-  .fin-table thead th:first-child { z-index: 2; }
+  .fin-table tbody th[scope="row"], .fin-table thead th:first-child {
+    position: sticky; left: 0; z-index: 2;
+    /* Opaque, so figures scrolled under the label stay hidden. */
+    background: linear-gradient(var(--panel-strong), var(--panel-strong)), var(--bg);
+  }
+  .fin-table thead th:first-child { z-index: 3; }
   .fin-table tbody th[scope="row"] { white-space: normal; min-width: 8.5rem; max-width: 10.5rem; padding-left: 8px; padding-right: 8px; }
 }
 /* The ⓘ sits beside the row's label, in the label's own line box — the header

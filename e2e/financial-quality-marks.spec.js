@@ -82,14 +82,17 @@ test('notes name their line, merge repeated years and never print undefined', as
     if (url.pathname === '/api/auth/me') return route.fulfill({json: {user: {id: 7, email: 'reader@example.test'}}});
     if (url.pathname === '/api/company/ALSM/financials') {
       return route.fulfill({json: {ok: true, standard: 'NSBU', organization_type: 'insurance', income_layout: 'insurance',
-        periods: ['2023', '2022', '2021', '2020'],
+        periods: ['2024', '2023', '2022', '2021', '2020'],
         series: {net_revenue: money({2020: 50e9, 2021: 60e9, 2022: 70e9, 2023: 80e9}),
           profit_before_tax: money({2021: 9e9, 2022: 8e9, 2023: 7e9}),
           net_profit: money({2020: 5e9, 2021: 6e9, 2022: 7e9, 2023: 8e9})},
         data_gaps: [{period: '2020', code: 'FROM_COMPARATIVE', source_year: 2021},
                     {period: '2021', code: 'FALSE_ZERO', fields: ['savings_deposits']},
                     {period: '2022', code: 'FALSE_ZERO', fields: ['savings_deposits']},
-                    {period: '2023', code: 'FALSE_ZERO', fields: ['savings_deposits']}]}});
+                    {period: '2023', code: 'FALSE_ZERO', fields: ['savings_deposits']},
+                    // Round 2: an internal estimate has no row and no label, and a
+                    // year whose note names another line too still joins its line.
+                    {period: '2024', code: 'FALSE_ZERO', fields: ['earning_assets_estimate', 'savings_deposits']}]}});
     }
     return route.fulfill({json: {ok: true, items: [], companies: [], securities: {}}});
   });
@@ -100,6 +103,7 @@ test('notes name their line, merge repeated years and never print undefined', as
   await expect(blank).not.toHaveAttribute('title', /undefined|taken from/);
   const notes = page.locator('details.panel li');
   await expect(notes).toHaveCount(2);
-  await expect(notes.filter({hasText: '2021, 2022, 2023'})).toContainText('Savings deposits');
+  await expect(notes.filter({hasText: '2021, 2022, 2023, 2024'})).toContainText('Savings deposits');
+  await expect(page.locator('details.panel')).not.toContainText('earning_assets_estimate');
   await expect(notes.filter({hasText: '2020'})).toContainText('2021 annual');
 });

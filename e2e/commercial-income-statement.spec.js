@@ -61,6 +61,12 @@ test('on a phone the statement shows a figure beside its label', async ({page}) 
   expect(figure.x + figure.width).toBeLessThanOrEqual(390);
   const label = await row.locator('th').boundingBox();
   expect(label.width).toBeLessThanOrEqual(195);   // about half the screen
+  // Round 2: swiped sideways, figures slid under a see-through label.
+  const opaque = await row.locator('th').evaluate(th => {
+    const colour = getComputedStyle(th).backgroundColor;
+    return colour !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(colour);
+  });
+  expect(opaque).toBe(true);
 });
 
 test('a row without its own source passport explains itself in the reader\'s language', async ({page}) => {
