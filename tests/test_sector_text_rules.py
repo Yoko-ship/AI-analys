@@ -149,7 +149,7 @@ def test_urts_never_prints_service_names():
 def test_metq_has_a_verdict_and_no_insufficient_data_beside_comparisons():
     report = _report("METQ")
     assert report["verdict"]["status"] == "attention"
-    assert report["verdict_line"] == "Вердикт: требует внимания — прибыль упала более чем на пятую часть."
+    assert report["verdict_line"] == "Вердикт: требует внимания — прибыль заметно снизилась."
     assert "Недостаточно" not in report["text"]
 
 

@@ -994,11 +994,14 @@ class Writer(FactView):
 
     def risk_values(self, signal):
         share = signal.get("share")
+        subject = FALL_SUBJECTS.get(signal["code"])
+        fall = vocab.scaled_change(signal.get("value_current"), signal.get("value_previous"), subject, self.lang) if subject else None
         source = vocab.pick(self.lang, *PROFIT_SOURCES.get(self.filing.quality.get("driver"), PROFIT_SOURCES["FX-driven"]))
         fx = vocab.decimal_or_none(self.filing.quality.get("net_fx_result_current"))
         return {"share": vocab.share_phrase(share, self.lang, "acc") if share is not None else "",
                 "share_nom": vocab.share_phrase(share, self.lang) if share is not None else "",
                 "amount": self.money(fx) if fx is not None else "", "source": source,
+                "fall": vocab.capital(fall) if fall else "",
                 **{key: self.money(self.value(code)) if self.value(code) is not None else ""
                    for key, code in (("provisions", "credit_loss_provisions"), ("other", "other_noninterest_income"))}}
 
@@ -1066,6 +1069,10 @@ RISK_PRIORITY = ("negative_equity", "loss_consumes_equity", "net_loss", "negativ
                  "profit_quality", "provisions_offset_by_other_income", "revenue_decline", "operating_income_decline", "receivables_outpace_revenue",
                  "inventories_outpace_revenue", "liabilities_outpace_equity", "claims_outpace_premiums")
 
+# The subject a fall is worded about, on the verdict scale (vocab.scaled_change).
+FALL_SUBJECTS = {"net_income_decline": ("чистая прибыль", "sof foyda", "net profit"),
+                 "revenue_decline": ("выручка", "tushum", "revenue")}
+
 RISK_TEXT = {
     "negative_equity": ("Собственный капитал отрицательный: обязательства превышают активы — это красный флаг для кредиторов и акционеров.",
                         "O‘z kapitali manfiy: majburiyatlar aktivlardan ko‘p — bu kreditorlar va aksiyadorlar uchun qizil bayroq.",
@@ -1079,15 +1086,15 @@ RISK_TEXT = {
     "negative_operating_result": ("Основная деятельность убыточна: смотреть, покроет ли маржа расходы в следующем квартале.",
                                   "Asosiy faoliyat zararli: keyingi chorakda marja xarajatlarni qoplashini kuzatish kerak.",
                                   "Core operations are loss-making: watch whether the margin covers costs next quarter."),
-    "net_income_decline": ("Чистая прибыль упала более чем на пятую часть: проверить, повторится ли спад в следующем периоде.",
-                           "Sof foyda beshdan bir qismidan ko‘proq kamaydi: pasayish keyingi davrda takrorlanishini tekshirish kerak.",
-                           "Net profit fell by more than a fifth: check whether the decline repeats next period."),
+    "net_income_decline": ("{fall}: проверить, повторится ли спад в следующем периоде.",
+                           "{fall}: pasayish keyingi davrda takrorlanishini tekshirish kerak.",
+                           "{fall}: check whether the decline repeats next period."),
     "operating_income_decline": ("Операционная прибыль снижается: смотреть на динамику маржи в следующем отчёте.",
                                  "Operatsion foyda kamaymoqda: keyingi hisobotda marja dinamikasini kuzatish kerak.",
                                  "Operating profit is falling: watch the margin in the next filing."),
-    "revenue_decline": ("Выручка упала более чем на пятую часть: смотреть, восстановятся ли продажи.",
-                        "Tushum beshdan bir qismidan ko‘proq kamaydi: savdo tiklanishini kuzatish kerak.",
-                        "Revenue fell by more than a fifth: watch whether sales recover."),
+    "revenue_decline": ("{fall}: смотреть, восстановятся ли продажи.",
+                        "{fall}: savdo tiklanishini kuzatish kerak.",
+                        "{fall}: watch whether sales recover."),
     "profit_quality": ("Прибыль во многом сформирована {source}, а не основной деятельностью: смотреть, повторится ли этот эффект.",
                        "Foyda asosan asosiy faoliyatdan emas, balki {source} hisobidan shakllangan: bu ta’sir takrorlanishini kuzatish kerak.",
                        "Profit comes largely from {source} rather than core operations: watch whether the effect repeats."),

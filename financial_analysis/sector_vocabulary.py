@@ -228,6 +228,47 @@ def times_capped(ratio, lang):
     return times(ratio, lang)
 
 
+# The verdict's scale of a change (ТЗ v2 19.12.2026, section 8): by the
+# absolute percent, «почти не изменилась» under 5, plain verb under 20,
+# «заметно» under 50, «сильно» under 80, beyond that «в N раз».
+VERDICT_SCALE = ((Decimal(5), None), (Decimal(20), ""), (Decimal(50), "noticeably"), (Decimal(80), "sharply"))
+_SCALE_WORDS = {
+    "": {"ru": ("", ""), "uz": ("", ""), "en": ("", "")},
+    "noticeably": {"ru": ("заметно ", "заметно "), "uz": ("sezilarli ", "sezilarli "), "en": (" noticeably", " noticeably")},
+    "sharply": {"ru": ("сильно ", "сильно "), "uz": ("keskin ", "keskin "), "en": (" sharply", " sharply")},
+}
+
+
+def scaled_change(current, previous, subject, lang):
+    """«прибыль заметно снизилась», «прибыль упала в 67 раз»: a change worded
+    on the verdict scale. ``subject`` is (ru, uz, en); the Russian subject is
+    feminine (прибыль, выручка). None where no percent can be taken."""
+    move = classify(current, previous)
+    if move["kind"] not in {"trend", "extreme"}:
+        return None
+    ru, uz, en = subject
+    up = move["direction"] == "up"
+    if move["kind"] == "extreme":
+        return pick(lang, f"{ru} {'выросла' if up else 'упала'} более чем в 100 раз",
+                    f"{uz} 100 baravardan ko‘proq {'oshdi' if up else 'kamaydi'}",
+                    f"{en} {'rose' if up else 'fell'} more than 100 times")
+    pct = abs(move["pct"])
+    for bound, word in VERDICT_SCALE:
+        if pct < bound:
+            break
+    else:
+        ratio = move["current"] / move["previous"] if up else move["previous"] / move["current"]
+        return pick(lang, f"{ru} {'выросла' if up else 'упала'} {times(ratio, 'ru')}",
+                    f"{uz} {times(ratio, 'uz')} {'oshdi' if up else 'kamaydi'}",
+                    f"{en} {'rose' if up else 'fell'} {times(ratio, 'en')}")
+    if word is None:
+        return pick(lang, f"{ru} почти не изменилась", f"{uz} deyarli o‘zgarmadi", f"{en} barely changed")
+    words = _SCALE_WORDS[word]
+    return pick(lang, f"{ru} {words['ru'][up]}{'выросла' if up else 'снизилась'}",
+                f"{uz} {words['uz'][up]}{'oshdi' if up else 'kamaydi'}",
+                f"{en} {'rose' if up else 'fell'}{words['en'][up]}")
+
+
 def signed_change(move, lang):
     """«+9%», «−34%» or «в 2,3 раза» for a trend; None for anything else."""
     if move.get("kind") != "trend":

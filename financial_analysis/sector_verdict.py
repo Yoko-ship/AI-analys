@@ -195,8 +195,18 @@ RISK_REASONS = {
 CAPPING_MATERIALITY = frozenset({"medium", "high"})
 
 
+# A fall worded by its size, not by the threshold that fired it (ALSM fell
+# 67-fold and read «более чем на пятую часть»).
+SCALED_FALLS = {"net_income_decline": ("прибыль", "foyda", "profit"),
+                "revenue_decline": ("выручка", "tushum", "revenue")}
+
+
 def _risk_reason(view, signal):
     code = signal["code"]
+    if code in SCALED_FALLS:
+        scaled = vocab.scaled_change(signal.get("value_current"), signal.get("value_previous"), SCALED_FALLS[code], view.lang)
+        if scaled:
+            return scaled
     if code == "profit_quality" and view.filing.quality.get("driver") == "unrealized_revaluation":
         code = "profit_quality_revaluation"
     if code.endswith("_outpace_revenue") and view.move("revenue").get("direction") == "down":
