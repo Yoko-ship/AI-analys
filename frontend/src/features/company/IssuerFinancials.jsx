@@ -1,6 +1,7 @@
 import { dataFetch as fetch } from "../../session/dataFetch.js";
 import React from "react";
-import { convertSeries, periodEnd } from "../../lib/terminalCurrency.js";
+import { convertSeries, devaluations, periodEnd } from "../../lib/terminalCurrency.js";
+import { formatRatio } from "../../lib/numberFormat.js";
 import { CompanyFinancialsTab } from "./Financials.jsx";
 import { financialsUrl } from '../../lib/financialHistoryRequest.js';
 import { financialDisplaySeries } from '../../lib/financialDisplayScale.js';
@@ -154,6 +155,13 @@ function LegacyIssuerFinancials({ isAdmin = false, ticker, lang, ratios, standar
     {currency === "USD" && !isAdmin && <details className="terminal-fx-rates" open><summary>{t("Курсы ЦБ на конец каждого периода","Har davr oxiridagi MB kursi","CBU rates at each period end")}</summary>
       {fxLoading ? <p role="status">{t("Загрузка курсов…","Kurslar yuklanmoqda…","Loading rates…")}</p> : <ul>{periods.map(p=><li key={p}>{p} · {periodEnd(p)} · {fx[p] ? `1 USD = ${fx[p].per_unit} UZS (${fx[p].effective_date})` : t("Курс отсутствует — суммы скрыты","Kurs yo‘q — summalar yashirildi","Rate missing — amounts unavailable")} · <a href={`https://cbu.uz/ru/arkhiv-kursov-valyut/json/all/${periodEnd(p)}/`} target="_blank" rel="noreferrer">CBU</a></li>)}</ul>}
     </details>}
+    {currency === "USD" && !fxLoading && devaluations(periods, fx).map(d => (
+      <p key={d.period} className="fin-note fin-devaluation" role="note">
+        {t(`${d.period}: курс ЦБ ${d.change > 0 ? "вырос" : "снизился"} на ${formatRatio(Math.abs(d.change), 1, lang)}% (1 USD = ${formatRatio(d.from, 2, lang)} → ${formatRatio(d.to, 2, lang)} UZS). Изменение сумм в долларах за этот период отражает в основном курс; динамику бизнеса видно в UZS.`,
+           `${d.period}: MB kursi ${formatRatio(Math.abs(d.change), 1, lang)}% ga ${d.change > 0 ? "oshdi" : "pasaydi"} (1 USD = ${formatRatio(d.from, 2, lang)} → ${formatRatio(d.to, 2, lang)} UZS). Bu davrda dollardagi o‘zgarish asosan kursni aks ettiradi; biznes dinamikasi UZSda ko‘rinadi.`,
+           `${d.period}: the CBU rate ${d.change > 0 ? "rose" : "fell"} ${formatRatio(Math.abs(d.change), 1, lang)}% (1 USD = ${formatRatio(d.from, 2, lang)} → ${formatRatio(d.to, 2, lang)} UZS). Changes in dollars over this period mostly reflect the exchange rate; the business's own trend shows in UZS.`)}
+      </p>
+    ))}
     <CompanyFinancialsTab ticker={ticker} ratios={ratios ?? ownRatios ?? {}} lang={lang}
       key={`${ticker}:${standard}:${scope}:${freq}`}
       standard={standard}

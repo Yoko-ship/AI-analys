@@ -258,3 +258,31 @@ test('source passport offers rendered PDF and preserved Word original', async ({
   await viewer.close();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
 });
+
+test('HMKB 2017 in USD says the change that year is the exchange rate', async ({page}) => {
+  // Error 48: assets «fell» 45% in dollars while they grew in sums — the sum
+  // lost more than half its value in 2017.
+  await page.addInitScript(() => localStorage.setItem('uz_stock_analyzer_language', 'en'));
+  const rates = {'2016-12-31': 3231.48, '2017-12-31': 8120.07};
+  await page.route('**/api/**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/auth/me') return route.fulfill({json: {user: {id: 7, email: 'reader@example.test'}}});
+    if (url.pathname === '/api/company/HMKB/financials') return route.fulfill({json: {
+      ok: true, periods: ['2017', '2016'], series: {
+        total_assets: {money: true, unit: 'UZS', values: {2016: 2800e9, 2017: 3900e9}},
+      },
+    }});
+    const day = url.searchParams.get('as_of');
+    if (url.pathname === '/api/currency/rates' && rates[day]) {
+      return route.fulfill({json: {as_of: day, rates: [{ccy: 'USD', per_unit: rates[day], effective_date: day}]}});
+    }
+    return route.fulfill({json: {ok: true, items: [], companies: [], securities: {}}});
+  });
+  await page.goto('/company/HMKB?tab=financials');
+  await page.getByRole('combobox', {name: 'Currency', exact: true}).click();
+  await page.getByRole('option', {name: 'US dollar'}).click();
+  const note = page.locator('.fin-devaluation');
+  await expect(note).toContainText('2017');
+  await expect(note).toContainText('151.3%');
+  await expect(note).toContainText('UZS');
+});
