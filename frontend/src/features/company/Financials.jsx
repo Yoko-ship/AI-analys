@@ -105,6 +105,14 @@ const INSURANCE_INCOME = {
   chart: ["net_revenue", "investment_other_income", "net_profit"],
 };
 
+// A fund earns dividends, interest and revaluation, not «revenue» (ТЗ v2 §4.6).
+const FUND_INCOME = {
+  rows: ["fund_income", "dividend_income", "interest_income", "revaluation_other_income", "fund_expenses",
+         "profit_before_tax", "net_profit"],
+  margins: [],
+  chart: ["fund_income", "fund_expenses", "net_profit"],
+};
+
 // "2024Q2" → {y: 2024, q: 2}; anything else → null.
 const parseQPeriod = (p) => {
   const m = /^(\d{4})Q([1-4])$/.exec(String(p));
@@ -727,7 +735,7 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
       margins: [], chart: ["interest_income", "operating_income", "net_profit"],
     } : sec) : (quarterly ? FIN_SECTIONS_QUARTER : FIN_SECTIONS);
   const available = sections
-    .map(sec=>organizationType==='fund'&&sec.key==='income'?{...sec,rows:['net_profit'],margins:[],chart:['net_profit']}:sec)
+    .map(sec=>organizationType==='fund'&&sec.key==='income'?{...sec,...(incomeLayout==='fund'&&standard==='NSBU'?FUND_INCOME:{rows:['net_profit'],margins:[],chart:['net_profit']})}:sec)
     .map(sec=>organizationType==='bank'&&standard==='NSBU'&&sec.key==='income'?{...sec,...BANK_INCOME}:sec)
     .map(sec=>incomeLayout==='leasing'&&standard==='NSBU'&&sec.key==='income'?{...sec,...LEASING_INCOME}:sec)
     .map(sec=>incomeLayout==='insurance'&&standard==='NSBU'&&sec.key==='income'?{...sec,...INSURANCE_INCOME}:sec)

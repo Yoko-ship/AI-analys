@@ -348,6 +348,8 @@ def _sector_presentation(data, ticker):
             _leasing_income_statement(data, index.get('org_id'))
         if kind == 'insurance':
             _insurance_income_statement(data, index.get('org_id'))
+        if kind == 'fund':
+            _fund_income_statement(data, index.get('org_id'))
     if kind in {'bank', 'insurance', 'fund'}:
         for field in ('net_margin', 'net_profit_margin'):
             series.pop(field, None)
@@ -392,6 +394,20 @@ def _insurance_income_statement(data: dict[str, Any], issuer_id: Any) -> None:
         {'period': p, 'code': 'LINE_CHECK_FAILED', 'fields': ['investment_other_income']}
         for p in insurance_history.failed_periods(history) if p not in noted]
     data['income_layout'] = 'insurance'
+
+
+def _fund_income_statement(data: dict[str, Any], issuer_id: Any) -> None:
+    """A fund's gains, costs and net assets from its form №2 and balance (ТЗ v2 §4.6)."""
+    from financial_columns import fund_history
+    series = data['series']
+    for field in ('net_revenue', 'gross_profit', 'gross_margin', 'gross_profit_margin', 'operating_income',
+                  'operating_expenses', 'total_asset_turnover'):
+        series.pop(field, None)
+    series.update(fund_history.series(fund_history.cells(issuer_id, data.get('periods') or [])))
+    if 'total_equity' in series:
+        series['total_equity'].update(label_ru='Стоимость чистых активов', label_uz='Sof aktivlar qiymati',
+                                      label_en='Net asset value')
+    data['income_layout'] = 'fund'
 
 
 def _no_cost_of_sales(series: dict[str, Any]) -> None:
