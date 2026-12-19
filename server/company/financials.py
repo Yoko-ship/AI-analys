@@ -272,7 +272,51 @@ async def financial_series(ticker: str, freq: str='annual', form: str='NSBU', sc
     with read_scope():
         data = await _financial_series(ticker, freq, form, scope)
         data = await asyncio.to_thread(protect, data, ticker.upper(), form.upper())
-        return await asyncio.to_thread(_sector_presentation, data, ticker.upper())
+        data = await asyncio.to_thread(_sector_presentation, data, ticker.upper())
+        return _false_zeros(data)
+
+
+# The lines each ratio is built on: a ratio goes when one of them is a gap.
+RATIO_INPUTS = {
+    'loans_to_deposits': ('loans_gross', 'customer_funds'), 'cost_of_risk': ('loans_gross',),
+    'gross_margin': ('gross_profit', 'net_revenue'), 'net_margin': ('net_profit', 'net_revenue'),
+    'roe': ('net_profit', 'total_equity'), 'roa': ('net_profit', 'total_assets'),
+    'debt_ratio': ('total_liabilities', 'total_assets'), 'debt_to_equity': ('total_liabilities', 'total_equity'),
+    'total_asset_turnover': ('net_revenue', 'total_assets'),
+}
+
+
+def _false_zeros(data: dict[str, Any]) -> dict[str, Any]:
+    """A nought on a money line that is non-zero in another period is a gap.
+
+    The forms print 0 in a line they leave blank (HMKB savings deposits after
+    2018, SQB's 2022 profit before tax); read as a figure it makes «−100%» and
+    a ratio of nought. A line nought in every period is the issuer not using
+    it and stays as filed. The table then shows «—», no growth to or from it,
+    and no ratio built on it; one note per period says why (ТЗ v2 §5, §7).
+    """
+    series = data.get('series') or {}
+    blanked: dict[str, list[str]] = {}
+    for field, entry in series.items():
+        values = entry.get('values') or {}
+        if not entry.get('money') or not any(v for v in values.values() if v is not None):
+            continue
+        for period in [p for p, v in values.items() if v == 0]:
+            del values[period]
+            blanked.setdefault(period, []).append(field)
+    if not blanked:
+        return data
+    for ratio, inputs in RATIO_INPUTS.items():
+        values = (series.get(ratio) or {}).get('values') or {}
+        for period, fields in blanked.items():
+            if period in values and set(inputs) & set(fields):
+                del values[period]
+    noted = {gap.get('period') for gap in data.get('data_gaps') or []}
+    order = {p: i for i, p in enumerate(data.get('periods') or [])}
+    data['data_gaps'] = list(data.get('data_gaps') or []) + [
+        {'period': p, 'code': 'FALSE_ZERO', 'fields': sorted(fields)}
+        for p, fields in sorted(blanked.items(), key=lambda item: order.get(item[0], len(order))) if p not in noted]
+    return data
 
 
 def _sector_presentation(data, ticker):
@@ -287,7 +331,8 @@ def _sector_presentation(data, ticker):
         withheld = {g.get('period') for g in data.get('data_gaps', []) if g.get('code') == 'VALUE_QUARANTINE'}
         periods = [p for p in data.get('periods') or [] if p not in withheld]
         withheld: dict[str, str] = {}
-        series.update(bank_history.series(bank_history.cells(ticker, index.get('org_id'), kind, periods, withheld)))
+        failed: dict[str, list[str]] = {}
+        series.update(bank_history.series(bank_history.cells(ticker, index.get('org_id'), kind, periods, withheld, failed)))
         if data.get('freq') == 'quarterly' and kind in {'microfinance', 'financial', 'leasing'}:
             from financial_columns import microfinance
             series.update(microfinance.series(microfinance.quarter_cells(ticker, index.get('org_id'), periods)))
@@ -297,7 +342,7 @@ def _sector_presentation(data, ticker):
         if values:
             series['gross_margin'] = {'unit': '%', 'money': False, 'derived': True, 'values': values}
         if kind == 'bank':
-            _bank_income_statement(data, withheld)
+            _bank_income_statement(data, withheld, failed)
     if kind in {'bank', 'insurance', 'fund'}:
         for field in ('net_margin', 'net_profit_margin'):
             series.pop(field, None)
@@ -308,7 +353,8 @@ def _sector_presentation(data, ticker):
     return data
 
 
-def _bank_income_statement(data: dict[str, Any], withheld: dict[str, str]) -> None:
+def _bank_income_statement(data: dict[str, Any], withheld: dict[str, str],
+                           failed: dict[str, list[str]] | None = None) -> None:
     """A bank's top line is its total income, BANK_PL 1л + 4е, or nothing.
 
     The filings store calls a bank's interest income (1л) «revenue», its line 6
@@ -343,6 +389,9 @@ def _bank_income_statement(data: dict[str, Any], withheld: dict[str, str]) -> No
     noted = {gap.get('period') for gap in gaps}
     gaps += [{'period': p, 'code': withheld.get(p, 'MISSING_FINANCIAL_FIELDS'), 'fields': ['net_revenue']}
              for p in data.get('periods') or [] if p not in shown and p not in noted]
+    noted = {gap.get('period') for gap in gaps}
+    gaps += [{'period': p, 'code': 'LINE_CHECK_FAILED', 'fields': (failed or {})[p]}
+             for p in data.get('periods') or [] if p in (failed or {}) and p not in noted]
     data['data_gaps'] = gaps
 
 

@@ -275,3 +275,81 @@ def test_total_income_passport_names_both_lines(monkeypatch, isolated_store):
     assert interest['status'] == 'SOURCED'
     assert interest['source']['title'] == 'BANK_PL'
     assert interest['source']['normalized_value'] == '3230868672000'
+
+
+# ── the form's own arithmetic (ТЗ v2 §4.1, §5) ───────────────────────────────
+# 3 = 1л − 2л, 6 = 3б + 4е − 5е, 9 = 6 − 7з − 8. A result line that misses its
+# own sum by more than 1% is not shown as if it were right.
+
+def test_a_result_line_that_misses_its_own_sum_is_withheld(monkeypatch, isolated_store):
+    # SQB 2021 filed 2020's line 9 (1 012 bn) again; 6 − 7з − 8 is 1 228.
+    book = workbook('alkb_2025_complete_rows.json')
+    code_row(book, '9')['cells'][1] = 300000000
+    record(book, ticker='ALKB', issuer_id='alkb', year=2025, quarter=0)
+    failed = {}
+    cells = bank_history.cells('ALKB', 'alkb', 'bank', ['2025'], failed=failed)['2025']
+    assert 'profit_before_tax' not in cells
+    assert cells['income_before_opex']['value'] == '1168823869'
+    assert failed == {'2025': ['profit_before_tax']}
+    result = presented(monkeypatch, stored_series(3230868672000), ticker='ALKB', issuer_id='alkb')
+    assert 'profit_before_tax' not in result['series'] or '2025' not in result['series']['profit_before_tax']['values']
+    assert {'period': '2025', 'code': 'LINE_CHECK_FAILED', 'fields': ['profit_before_tax']} in result['data_gaps']
+
+
+def test_operating_expenses_copied_from_another_line_give_way_not_the_profit(isolated_store):
+    # AGBA 2023: 7з equals 5е (1 207,7 bn), and 6 − 7з no longer gives line 9.
+    book = workbook('alkb_2025_complete_rows.json')
+    code_row(book, '7з')['cells'][1] = code_row(book, '5е')['cells'][1]
+    record(book, ticker='ALKB', issuer_id='alkb', year=2025, quarter=0)
+    failed = {}
+    cells = bank_history.cells('ALKB', 'alkb', 'bank', ['2025'], failed=failed)['2025']
+    assert 'operating_expenses' not in cells
+    assert cells['profit_before_tax']['value'] == '257238131'
+    assert failed == {'2025': ['operating_expenses']}
+
+
+def test_a_provision_filed_with_a_minus_is_the_deduction_it_is(isolated_store):
+    # AGBA 9M 2026 files 3а as −6 348 bn while 3б = 3 + 3а: the form deducts
+    # it, so it is a provision of +6 348, not a release.
+    book = workbook('alkb_2025_complete_rows.json')
+    code_row(book, '3а')['cells'][1] = -175755125
+    record(book, ticker='ALKB', issuer_id='alkb', year=2025, quarter=0)
+    assert bank_history.cells('ALKB', 'alkb', 'bank', ['2025'])['2025']['credit_loss_expense']['value'] == '175755125'
+
+
+def test_a_real_release_of_provisions_keeps_its_minus(isolated_store):
+    # A release adds to the net interest line: 3б = 3 − 3а with 3а < 0.
+    book = workbook('alkb_2025_complete_rows.json')
+    net = code_row(book, '3')['cells'][1]
+    code_row(book, '3а')['cells'][1] = -1000
+    code_row(book, '3б')['cells'][1] = net + 1000
+    record(book, ticker='ALKB', issuer_id='alkb', year=2025, quarter=0)
+    assert bank_history.cells('ALKB', 'alkb', 'bank', ['2025'])['2025']['credit_loss_expense']['value'] == '-1000'
+
+
+def test_a_line_repeating_last_years_filing_is_the_one_to_blame(isolated_store):
+    # SQB 2021 repeats 2020's 5е (285 bn) and line 9 (1 012 bn): line 6 does not
+    # add up because 5е is stale, so 6 stands; line 9 is stale, so it goes.
+    last = workbook('alkb_2025_complete_rows.json', scale='0.8')
+    this = workbook('alkb_2025_complete_rows.json')
+    for code in ('5е', '9'):
+        code_row(this, code)['cells'][1] = code_row(last, code)['cells'][1]
+    record(last, ticker='ALKB', issuer_id='alkb', year=2024, quarter=0)
+    record(this, ticker='ALKB', issuer_id='alkb', year=2025, quarter=0)
+    failed = {}
+    cells = bank_history.cells('ALKB', 'alkb', 'bank', ['2025'], failed=failed)['2025']
+    assert cells['income_before_opex']['value'] == '1168823869'
+    assert 'profit_before_tax' not in cells
+    assert failed == {'2025': ['profit_before_tax']}
+
+
+def test_a_line_the_next_sum_confirms_stands(isolated_store):
+    # Line 6 misses 3б + 4е − 5е, but 6 − 7з − 8 gives the filed line 9: a
+    # component is off, not line 6.
+    book = workbook('alkb_2025_complete_rows.json')
+    code_row(book, '5е')['cells'][1] += 400000000
+    record(book, ticker='ALKB', issuer_id='alkb', year=2025, quarter=0)
+    failed = {}
+    cells = bank_history.cells('ALKB', 'alkb', 'bank', ['2025'], failed=failed)['2025']
+    assert cells['income_before_opex']['value'] == '1168823869'
+    assert failed == {}

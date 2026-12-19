@@ -33,9 +33,10 @@ def _bank_balance_column_issues(rows):
 
 
 def _unreconciled_bank_loan_details(rows):
-    """Identify nonpositive detail lines that contradict the same column's positive loan and lease subtotal."""
+    """Identify nonpositive detail lines that contradict the same column's
+    positive loan and lease subtotal (line 7) or net loans (7г, HMKB 2018)."""
     groups = {}
-    fields = {'loans_and_leases', 'loans_gross', 'leases_gross'}
+    fields = {'loans_and_leases', 'loans_gross', 'leases_gross', 'loans_leases_net'}
     for row in rows:
         field = row.get('metric_id')
         if row.get('source_form') != 'BANK_BS' or field not in fields:
@@ -47,9 +48,10 @@ def _unreconciled_bank_loan_details(rows):
                 groups.setdefault(key, {}).setdefault(field, set()).add(Decimal(source['value']))
     conflicts = set()
     for key, amounts in groups.items():
-        if any(len(amounts.get(field, ())) != 1 for field in fields):
+        if any(len(amounts.get(field, ())) != 1 for field in ('loans_gross', 'leases_gross')):
             continue
-        if (min(amounts['loans_and_leases']) > 0 and max(amounts['loans_gross']) <= 0
+        stated = [max(amounts[field]) for field in ('loans_and_leases', 'loans_leases_net') if len(amounts.get(field, ())) == 1]
+        if (stated and max(stated) > 0 and max(amounts['loans_gross']) <= 0
                 and max(amounts['leases_gross']) <= 0):
             conflicts.add(key)
     return conflicts
@@ -120,12 +122,73 @@ def _single_period_bank_rows(doc):
     return normalized
 
 
+def _single_heading(sheet):
+    """True when the sheet's amount heading names one column: «Категории | (тыс.сум.)»."""
+    for line in sheet.get('source_rows', []):
+        cells = line.get('cells') or []
+        if cells and str(cells[0]).strip().lower() == 'категории':
+            return [str(v).strip().lower() for v in cells if v is not None and str(v).strip()] == ['категории', '(тыс.сум.)']
+    return False
+
+
+def _detail_column_bank_rows(doc, rows):
+    """Merge a one-date bank balance that puts lettered details in the left
+    column and totals in the right one (HMKB Q4 2016–2021): both columns are
+    the same date, so each line takes the column it is filled in.
+
+    Read as «previous | current» such a form loses every detail line: gross
+    loans 0, «Кредиты / депозиты» 0. The merge needs a single amount heading,
+    no line filled in both columns, totals that balance in the right column,
+    and the loan details on the left adding up to the net loans on the right.
+    """
+    from .nsbu import cell
+    if doc.get('template') != 'bank':
+        return rows
+    sheets = {(form.get('source_url'), sheet.get('sheet', sheet.get('name'))): sheet
+              for form in doc.get('source_forms', []) for sheet in form.get('sheets', [])}
+    groups = {}
+    for row in rows:
+        if row.get('source_form') == 'BANK_BS':
+            groups.setdefault((row.get('source_url'), row.get('sheet')), []).append(row)
+    merged = set()
+
+    def amount(row, side):
+        value = row[side].get('value')
+        return Decimal(value) if value is not None and row[side].get('quality') == 'valid' else None
+
+    for key, balance in groups.items():
+        if key not in sheets or not _single_heading(sheets[key]):
+            continue
+        if any((amount(r, 'current') or 0) and (amount(r, 'previous') or 0) for r in balance):
+            continue
+        by_code = {str(r.get('source_code')): r for r in balance}
+        totals = {code: amount(by_code[code], 'current') if code in by_code else None for code in ('14', '25', '30', '31')}
+        if any(v is None or v <= 0 for v in totals.values()) or not totals['14'] == totals['31'] == totals['25'] + totals['30']:
+            continue
+        details = [by_code.get(code) for code in ('7а', '7б', '7в', '7г')]
+        if any(r is None for r in details):
+            continue
+        gross, leases, allowance = (amount(r, 'previous') or 0 for r in details[:3])
+        if not gross or gross + leases - allowance != (amount(details[3], 'current') or 0):
+            continue
+        merged.add(key)
+    if not merged:
+        return rows
+    result = []
+    for r in rows:
+        if r.get('source_form') == 'BANK_BS' and (r.get('source_url'), r.get('sheet')) in merged:
+            side = 'previous' if (amount(r, 'previous') or 0) and not (amount(r, 'current') or 0) else 'current'
+            r = {**r, 'current': r[side], 'previous': cell(None)}
+        result.append(r)
+    return result
+
+
 def nsbu(documents):
     result = []
     for doc in documents:
         end, year = doc['period_end'], int(doc['period_end'][:4])
         scale = Decimal(doc.get('unit_scale') or 1000)
-        rows = _single_period_bank_rows(doc)
+        rows = _detail_column_bank_rows(doc, _single_period_bank_rows(doc))
         bank_issues = _bank_balance_column_issues(rows)
         unreconciled_loan_details = _unreconciled_bank_loan_details(rows)
         for row in rows:

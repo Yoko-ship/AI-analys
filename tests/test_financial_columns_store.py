@@ -106,3 +106,47 @@ def test_inconsistent_gross_loan_components_cannot_produce_a_zero_ratio(isolated
     selected = current()
     assert selected['loans_gross']['value'] == '0'
     assert selected['loans_to_deposits']['value'] == '0'
+
+
+def test_a_single_dated_balance_with_details_beside_totals_keeps_its_loans(isolated_store):
+    # HMKB's 2016–2021 Q4 workbooks have ONE amount heading «Категории |
+    # (тыс.сум.)»: lettered details (7а loans 2 427 bn) in the left column, the
+    # totals (7г net 2 420 bn) in the right one. Read as «previous | current»,
+    # gross loans became 0 and «Кредиты / депозиты» 0 with a −100% growth.
+    from financial_columns import bank_history
+    fixture = json.loads(Path('tests/fixtures/openinfo/hmkb_2016_detail_column_balance.json').read_text(encoding='utf-8'))
+    book = fixture['book']
+    record({'ok': True, 'income': book, 'balance': book}, ticker='HMKB', issuer_id='8', year=2016, quarter=0,
+           urls={'excel_url': book['source_url'], 'published_at': '2017-01-18'})
+    selected = bank_history.cells('HMKB', '8', 'bank', ['2016'])['2016']
+    assert selected['loans_gross']['value'] == '2427401281'
+    assert round(float(selected['loans_to_deposits']['value']), 4) == round(2427401281 / (1872445189 + 107015492 + 816044062), 4)
+    assert selected['customer_funds']['value'] == str(1872445189 + 107015492 + 816044062)
+
+
+def test_details_beside_totals_need_one_heading_and_reconciling_loans(isolated_store):
+    # The same cells under a two-date heading stay two periods: a detail
+    # column is only the same date when the form names one date.
+    from financial_columns import bank_history
+    fixture = json.loads(Path('tests/fixtures/openinfo/hmkb_2016_detail_column_balance.json').read_text(encoding='utf-8'))
+    book = fixture['book']
+    heading = next(r for r in book['sheets'][0]['source_rows'] if str(r['cells'][1]) == '(тыс.сум.)')
+    heading['cells'][1:] = ['01.01.2016', '31.12.2016']
+    record({'ok': True, 'income': book, 'balance': book}, ticker='HMKB', issuer_id='8', year=2016, quarter=0,
+           urls={'excel_url': book['source_url'], 'published_at': '2017-01-18'})
+    assert 'loans_gross' not in (bank_history.cells('HMKB', '8', 'bank', ['2016']).get('2016') or {}) \
+        or bank_history.cells('HMKB', '8', 'bank', ['2016'])['2016']['loans_gross']['value'] != '2427401281'
+
+
+
+def test_net_loans_without_their_gross_lines_leave_gross_loans_unknown(isolated_store):
+    # HMKB's 2018 annual fills only 7г (net loans 4.9 tn) and leaves 7а/7б at
+    # 0: gross loans were not stated, they are not nought.
+    from financial_columns import bank_history
+    fixture = json.loads(Path('tests/fixtures/openinfo/hmkb_2018_net_loans_only.json').read_text(encoding='utf-8'))
+    book = fixture['book']
+    record({'ok': True, 'income': book, 'balance': book}, ticker='HMKB', issuer_id='8', year=2018, quarter=0,
+           urls={'excel_url': book['source_url'], 'published_at': '2019-05-01'})
+    selected = bank_history.cells('HMKB', '8', 'bank', ['2018'])['2018']
+    assert selected['demand_deposits']['value'] == '1087541090'
+    assert 'loans_gross' not in selected and 'loans_to_deposits' not in selected
