@@ -15,7 +15,8 @@ from server.catalog import issuer_model as m
 FIXTURES = Path(__file__).parent / 'fixtures'
 FIXTURE = json.loads((FIXTURES / 'catalog_issuers.json').read_text(encoding='utf-8'))
 EXPECTED = json.loads((FIXTURES / 'catalog_issuers_model.json').read_text(encoding='utf-8'))
-TICKERS = [t for t in FIXTURE if t != '_source']
+# The client model was recorded for the issuers it drew; the insurer came after it.
+TICKERS = [t for t in FIXTURE if t in EXPECTED]
 
 
 def load(ticker):

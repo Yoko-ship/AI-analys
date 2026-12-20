@@ -15,6 +15,8 @@ const companies=[
   // The legal name as the catalogue lists it; the page shows the issuer's own name.
   {ticker:'HMKB',company_name:'Chet el kapitali ishtirokidagi "Hamkorbank" aksiyadorlik tijorat banki',sector:'finance',nsbu_count:45,msfo_count:3,total_count:48},
   {ticker:'SQBN',company_name:'Узпромстройбанк',sector:'finance',nsbu_count:44,total_count:44},
+  // An insurer files its own forms; the page reads them as forms 1 and 2.
+  {ticker:'UZAS',company_name:'"O‘zbekinvest" eksport-import sug‘urta kompaniyasi AJ',sector:'finance',nsbu_count:30,total_count:30},
 ];
 const sectorOf=t=>companies.find(c=>c.ticker===t).sector;
 
@@ -100,6 +102,20 @@ test('a legal name reads as the issuer\'s own name in the list, the header and a
   await page.getByPlaceholder('Название компании или тикер').fill('kapitali');
   await expect(page.locator('.cs-list').getByRole('button')).toHaveCount(1);
   await expect(page.locator('.cs-list').getByRole('button')).toContainText('Hamkorbank');
+});
+
+test('an insurer gets the issuer page, not the old screens: its forms read as forms 1 and 2, reserves among the liabilities',async({page})=>{
+  await setup(page,{ticker:'UZAS',func:'BS',query:'&y=2025'});
+  const issuer=page.getByTestId('issuer-page');
+  await expect(issuer).toHaveAttribute('data-kind','industry');
+  await expect(issuer.getByRole('heading',{level:2})).toHaveText('O‘zbekinvest');
+  // Net insurance reserves are neither long-term nor current liabilities: they keep their place in the funding.
+  await expect(issuer).toContainText('Прочие обязательства');
+  await issuer.getByRole('tablist',{name:'Разделы эмитента'}).getByRole('tab',{name:'Прибыль и убыток',exact:true}).click();
+  const rows=issuer.locator('table[data-own-export] tbody tr');
+  // Net insurance revenue is the revenue, the cost of insurance services the cost of sales.
+  for(const line of ['Выручка','Себестоимость','Валовая прибыль','Чистая прибыль'])
+    await expect(rows.filter({hasText:line}).first()).toContainText(/\d/);
 });
 
 test('a year whose balance does not add up falls back to the nearest good one and says so',async({page})=>{

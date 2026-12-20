@@ -11,10 +11,9 @@ import threading
 from datetime import date
 from typing import Any
 
-from server.catalog import issuer_compare, issuer_model, issuer_quarters, issuer_view, peer_pack, usd_rates
+from server.catalog import issuer_compare, issuer_forms, issuer_model, issuer_quarters, issuer_view, peer_pack, usd_rates
 
 logger = logging.getLogger(__name__)
-SUPPORTED = frozenset({'industry', 'bank'})
 _lock = threading.Lock()
 _cache: dict[tuple, Any] = {}
 _CACHE_LIMIT = 256
@@ -58,7 +57,9 @@ def _merged_lines(template, full):
 
 
 def own_issuer(ticker: str) -> tuple[issuer_model.Issuer | None, str | None]:
-    """(issuer, template kind); the issuer is None for a template the page does not draw."""
+    """(issuer, template). A bank is drawn on the bank page, every other
+    template on the enterprise page (`issuer_forms`); the issuer is None when
+    a template other than those two has no line the enterprise page reads."""
     read = dict(form='NSBU', scope='separate', include_sources=False, include_ratios=False, from_year=peer_pack.FROM_YEAR)
     try:
         template = peer_pack.load_columns(ticker, view='template', **read)
@@ -66,11 +67,13 @@ def own_issuer(ticker: str) -> tuple[issuer_model.Issuer | None, str | None]:
     except ValueError as exc:
         raise NotFiled(str(exc)) from exc
     kind = template.get('template')
-    if kind not in SUPPORTED:
+    if not kind:
         return None, kind
     columns, lines = _merged_lines(template, full)
-    co = issuer_model.issuer(ticker.upper(), kind, columns, lines)
+    co = issuer_model.issuer(ticker.upper(), issuer_forms.drawn_kind(kind), columns, issuer_forms.as_drawn(kind, lines))
     if not co.grid['n'] or not issuer_model.avail_years(co):
+        if kind not in ('industry', 'bank'):
+            return None, kind
         raise NotFiled('No NSBU statements')
     return co, kind
 
@@ -91,7 +94,7 @@ def statement(ticker: str, ccy: str = 'UZS') -> dict[str, Any]:
         if rates:
             view = issuer_view.convert_view(view, rates)
             view['rates'] = rates
-        return {'ok': True, 'supported': True, 'ccy': ccy, 'unit': 'million', **view}
+        return {'ok': True, 'supported': True, 'ccy': ccy, 'unit': 'million', 'template': kind, **view}
 
     return _cached(('statement', peer_pack.fingerprint(), ticker, ccy), build)
 
@@ -107,7 +110,7 @@ def quarters(ticker: str, ccy: str = 'UZS') -> dict[str, Any]:
         except ValueError as exc:
             raise NotFiled(str(exc)) from exc
         kind = template.get('template')
-        if kind not in SUPPORTED:
+        if not kind:
             return {'ok': True, 'kind': kind, 'supported': False}
         view = issuer_quarters.quarter_view(
             kind, template, peer_pack.load_columns(ticker, view='full', freq='quarter', **read),
@@ -141,8 +144,6 @@ def compare(ticker: str, ccy: str = 'UZS', market: dict | None = None, market_ke
         issuers = pack.get('issuers') or {}
         group, sectors, meta = {}, {}, {}
         for t, iss in issuers.items():
-            if iss.get('kind') not in SUPPORTED:
-                continue
             group[t] = issuer_model.Issuer(t, iss['kind'], co.grid, issuer_model.series(iss['kind'], co.grid, iss['columns'], iss['lines']))
             sectors[t] = iss.get('sector')
             meta[t] = {'name': iss.get('name'), 'sector': iss.get('sector'), 'kind': iss['kind'], 'audit': iss.get('audit')}
@@ -169,7 +170,7 @@ def registry() -> list[dict]:
         pack = peer_pack.build()
         group, meta = {}, {}
         for t, iss in (pack.get('issuers') or {}).items():
-            if iss.get('kind') in SUPPORTED:
+            if iss.get('kind'):
                 group[t] = issuer_model.issuer(t, iss['kind'], iss['columns'], iss['lines'])
                 meta[t] = iss
         return issuer_compare.registry(group, meta)

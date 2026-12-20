@@ -22,6 +22,7 @@ from __future__ import annotations
 from typing import Any
 
 from financial_columns.periods import rising_chain
+from server.catalog import issuer_forms
 from server.catalog import issuer_model as m
 from server.catalog import issuer_view
 from server.catalog.peer_pack import _values
@@ -57,9 +58,9 @@ def _merged(template, full) -> tuple[list[str], dict[str, list]]:
     return slots, lines
 
 
-def withdrawn_quarters(kind, quarter, interim, annual) -> list[str]:
+def withdrawn_quarters(template, quarter, interim, annual) -> list[str]:
     """Quarter ends whose income rests on a filing the year's running revenue contradicts."""
-    witness = WITNESS[kind]
+    witness = issuer_forms.source_line(template, WITNESS[issuer_forms.drawn_kind(template)])
     totals: dict[int, list[tuple[int, float]]] = {}
     for key, v in _line(quarter, witness).items():
         if key.endswith('-03-31'):
@@ -82,12 +83,15 @@ def withdrawn_quarters(kind, quarter, interim, annual) -> list[str]:
     return sorted(out)
 
 
-def quarter_view(kind, quarter_template, quarter_full, interim, annual) -> dict[str, Any]:
+def quarter_view(template, quarter_template, quarter_full, interim, annual) -> dict[str, Any]:
+    """Quarters of an issuer of this template, drawn as its page draws it (`issuer_forms`)."""
+    kind = issuer_forms.drawn_kind(template)
     slots, raw = _merged(quarter_template, quarter_full)
+    raw = issuer_forms.as_drawn(template, raw)
     grid = {'keys': slots, 'index': {s: i for i, s in enumerate(slots)}, 'n': len(slots), 'ytd': -1, 'months': 3}
     co = m.Issuer('', kind, grid, m.series(kind, grid, slots, raw))
     keys = [s.removeprefix('asof:') for s in slots]
-    withdrawn = [k for k in withdrawn_quarters(kind, quarter_template, interim, annual) if k in keys]
+    withdrawn = [k for k in withdrawn_quarters(template, quarter_template, interim, annual) if k in keys]
     gone = {keys.index(k) for k in withdrawn}
     lines = {code: [None if i in gone and issuer_view.is_flow(kind, code) else v for i, v in enumerate(row)]
              for code, row in co.d.items()}

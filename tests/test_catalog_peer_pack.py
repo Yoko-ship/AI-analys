@@ -41,6 +41,13 @@ def _install(monkeypatch, fingerprint):
             'BANK_PL:11': {'2024': 0, '2025': 1880100000, 'asof:2026-09-30': 1207000000},
             'DERIVED:customer_funds': {'2025': 31452500000},
         }),
+        'ALSK': _table('insurance', {
+            'INSURANCE_PL:060': {'2024': 194765916.6, '2025': 183599960.8},
+            'INSURANCE_PL:320': {'2024': 21848903.1, '2025': 26783463.7},
+            'INSURANCE_BS:490': {'2024': 540773599.3},
+            'DERIVED:total_liabilities': {'2024': 404749342.8},
+            'INSURANCE_BS:590': {'2024': 167092264.2},  # a line no formula uses
+        }),
         'EMPT': _table('industry', {}),
     }
     loads = []
@@ -58,10 +65,10 @@ def _install(monkeypatch, fingerprint):
     return peer_pack, loads
 
 
-def test_pack_returns_only_comparison_lines_of_industrial_issuers_and_banks(monkeypatch):
+def test_pack_returns_only_comparison_lines_of_every_issuer_with_statements(monkeypatch):
     peer_pack, loads = _install(monkeypatch, ['v1'])
     pack = peer_pack.build()
-    assert set(pack['issuers']) == {'ABKZ', 'SQBN'}, 'insurers and issuers without lines are not peers'
+    assert set(pack['issuers']) == {'ABKZ', 'SQBN', 'ALSK'}, 'issuers without lines are not peers'
     abkz = pack['issuers']['ABKZ']
     assert abkz['kind'] == 'industry' and abkz['sector'] == 'manufacturing'
     assert abkz['columns'] == ['2024', '2025', 'asof:2026-09-30'], 'TTM columns are never a reporting period'
@@ -73,7 +80,11 @@ def test_pack_returns_only_comparison_lines_of_industrial_issuers_and_banks(monk
                              'reasons': ['баланс не сходится'], 'last_run_at': '2026-12-19T04:31:48+00:00'}
     assert pack['unit'] == 'UZS_thousand'
     assert {kwargs['view'] for _, kwargs in loads} == {'full', 'template'}
-    assert ('ALSK', 'template') not in {(t, kwargs['view']) for t, kwargs in loads}, 'no second read for non-peers'
+    assert ('EMPT', 'template') not in {(t, kwargs['view']) for t, kwargs in loads}, 'no second read for non-peers'
+    alsk = pack['issuers']['ALSK']
+    assert alsk['kind'] == 'industry' and alsk['template'] == 'insurance', 'an insurer is compared as an enterprise'
+    assert alsk['lines'] == {'F2:010': [194765916.6, 183599960.8, None], 'F2:270': [21848903.1, 26783463.7, None],
+                             'F1:400': [540773599.3, None, None], 'F1:770': [404749342.8, None, None]}
     assert all(kwargs['form'] == 'NSBU' and kwargs['scope'] == 'separate' for _, kwargs in loads)
 
 
@@ -97,7 +108,7 @@ def test_route_serves_the_pack(monkeypatch):
     response = TestClient(app).get('/api/catalog/peer-pack')
     assert response.status_code == 200
     body = response.json()
-    assert body['ok'] is True and set(body['issuers']) == {'ABKZ', 'SQBN'}
+    assert body['ok'] is True and set(body['issuers']) == {'ABKZ', 'SQBN', 'ALSK'}
 
 
 def test_year_to_date_income_comes_from_the_template_view(monkeypatch):

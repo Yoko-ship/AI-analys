@@ -148,7 +148,19 @@ def industry_parts(co: m.Issuer, j):
     a = co.g('F1400', j)
     parts = [(n, sum(g(k) for k in ks)) for n, ks in ASSET_PARTS]
     parts.append(('Прочее', max(0, (a or 0) - sum(v for _, v in parts))))
-    liab = [(n, g(k)) for n, k in LIAB_PARTS]
+    total = co.g('F1770', j)
+    # Form 1's liabilities are its long-term and current sections. Many
+    # filings leave the long-term line empty (ABKZ 2020–2024): it is then
+    # what the total leaves after the current one.
+    long_term = co.g('F1490', j)
+    if long_term is None and total is not None and co.g('F1600', j) is not None:
+        long_term = max(0, total - g('F1600'))
+    liab = [(n, (long_term or 0) if k == 'F1490' else g(k)) for n, k in LIAB_PARTS]
+    # Liabilities outside both sections (an insurer's net insurance reserves,
+    # or sections that do not add up to the total) stay in the structure.
+    other = (total or 0) - (long_term or 0) - g('F1600')
+    if other > abs(total or 0) * 0.005:
+        liab.append(('Прочие обязательства', other))
     return (a, parts), (sum(v for _, v in liab), liab)
 
 

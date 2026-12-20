@@ -148,6 +148,19 @@ def test_quarters_in_dollars_use_the_quarter_rates():
     assert view['rates'][0]['date'] == '2025-06-30'
 
 
-def test_a_template_the_page_does_not_draw_is_not_supported():
-    view = _quarters('XXXX', _table('insurance', [], {}), _table('insurance', [], {}), _table('insurance', [], {}))
-    assert view == {'ok': True, 'kind': 'insurance', 'supported': False}
+def test_statements_without_a_template_are_not_supported():
+    view = _quarters('XXXX', _table(None, [], {}), _table(None, [], {}), _table(None, [], {}))
+    assert view == {'ok': True, 'kind': None, 'supported': False}
+
+
+def test_an_insurer_has_quarters_checked_on_its_net_insurance_revenue():
+    """An insurer's forms are read as forms 1 and 2; its revenue line is the witness."""
+    cols = _year(2025)
+    view = _quarters('UZAS', _table('insurance', cols, {'INSURANCE_PL:060': [50_000_000, 40_000_000, -60_000_000, 90_000_000],
+                                                        'INSURANCE_BS:490': [9] * 4}),
+                     _table('insurance', ['2025-06-30', '2025-09-30'], {'INSURANCE_PL:060': [90_000_000, 30_000_000]}),
+                     _table('insurance', ['2025'], {'INSURANCE_PL:060': [120_000_000]}))
+    assert view['supported'] and view['kind'] == 'industry'
+    assert view['withdrawn'] == ['2025-09-30', '2025-12-31'], 'nine months below the half-year'
+    assert view['lines']['F2010'][:2] == pytest.approx([50_000.0, 40_000.0])
+    assert view['lines']['F1400'] == pytest.approx([0.009] * 4)

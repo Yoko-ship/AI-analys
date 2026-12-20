@@ -1,8 +1,10 @@
 """The issuer page's browser tests read what the server really sends.
 
 tests/fixtures/catalog_issuer_payloads.json holds the /view, /compare,
-/quarters and /dividends answers for the five real issuers of
-catalog_issuers.json, built by the server code itself. This test fails when
+/quarters and /dividends answers for the real issuers of
+catalog_issuers.json, built by the server code itself. The insurer UZAS is
+drawn on the enterprise page but kept out of the peer pack, so the five
+issuers' peer groups stay as the browser tests count them. This test fails when
 the server's answer changes and the fixture was not rebuilt:
 
     PYTHONPATH=. python tests/test_catalog_issuer_payloads.py --write
@@ -17,7 +19,8 @@ FIXTURES = Path(__file__).parent / 'fixtures'
 OUT = FIXTURES / 'catalog_issuer_payloads.json'
 TODAY = date(2026, 12, 19)
 # Companies of e2e/catalog-issuer.spec.js and its screener answer.
-SECTORS = {'ABKZ': 'manufacturing', 'CBSK': 'construction', 'AGMKP': 'mining', 'HMKB': 'finance', 'SQBN': 'finance'}
+SECTORS = {'ABKZ': 'manufacturing', 'CBSK': 'construction', 'AGMKP': 'mining', 'HMKB': 'finance', 'SQBN': 'finance', 'UZAS': 'finance'}
+PEERS = ('ABKZ', 'CBSK', 'AGMKP', 'HMKB', 'SQBN')
 SCREENER = {'rows': [{'ticker': t, 'sector': s, 'pe': 7.5, 'pb': 0.9, 'ep': 13.3, 'dy': 4, 'roe': 12, 'price': 1000, 'market_date': '2026-12-18'}
                      for t, s in SECTORS.items()]}
 DIVIDENDS = [{'decision_date': '2026-06-20', 'ordinary_amount': 120, 'ordinary_start': '2026-07-01', 'ordinary_end': '2026-08-20'},
@@ -52,7 +55,7 @@ def build():
     pack = {'issuers': {t: {**f, 'name': t, 'sector': SECTORS[t],
                             'audit': {'status': 'blocking' if audits.get(t, (0, 0))[0] else 'warning' if audits.get(t, (0, 0))[1] else 'ok',
                                       'blocking': audits.get(t, (0, 0))[0], 'warnings': audits.get(t, (0, 0))[1]}}
-                        for t, f in issuers.items()}}
+                        for t, f in issuers.items() if t in PEERS}}
     market = svc.market_map(SCREENER)
     with mock.patch.object(peer_pack, 'load_columns', columns), mock.patch.object(peer_pack, 'build', lambda: pack), \
             mock.patch.object(peer_pack, 'fingerprint', lambda: 'fixture'), mock.patch.object(usd_rates, 'usd_rate', _rate), \

@@ -245,3 +245,80 @@ def test_view_route_reports_unavailable_dollar_rates(monkeypatch):
     client = _client(monkeypatch, _columns_of('ABKZ'))
     monkeypatch.setattr(usd_rates, 'usd_rate', lambda day: (_ for _ in ()).throw(OSError('down')))
     assert client.get('/api/catalog/issuer/ABKZ/view?ccy=USD').status_code == 503
+
+
+# ------------------------------------------- other templates, enterprise page
+# UZAS (O'zbekinvest), NSBU insurance forms for 2024 and 2025, local copy 2026-11-07.
+UZAS_COLUMNS = ['2024', '2025']
+UZAS_LINES = {
+    'INSURANCE_PL:060': [194765916.6, 183599960.8], 'INSURANCE_PL:070': [-60713976.4, -54884378.4],
+    'INSURANCE_PL:080': [134051940.2, 128715582.4], 'INSURANCE_PL:090': [-131917953.6, -143604690.2],
+    'INSURANCE_PL:140': [8650673.9, 32079491.2], 'INSURANCE_PL:150': [10784660.5, 17190383.4],
+    'INSURANCE_PL:290': [25343213.2, 31865612.1], 'INSURANCE_PL:300': [-3494310.1, -5082148.4],
+    'INSURANCE_PL:320': [21848903.1, 26783463.7],
+    'INSURANCE_BS:130': [176248508.4, 172706954.8], 'INSURANCE_BS:480': [364525090.9, 190980937.9],
+    'INSURANCE_BS:490': [540773599.3, 363687892.7], 'INSURANCE_BS:570': [136024256.5, 147418608.2],
+    'INSURANCE_BS:720': [179270160.7, 128284176.5], 'INSURANCE_BS:730': [369342.2, 0],
+    'INSURANCE_BS:930': [225109839.9, 87985108], 'DERIVED:total_liabilities': [404749342.8, 216269284.5],
+}
+
+
+def _table_of(template, columns, lines):
+    return lambda t, **kw: {'template': template, 'columns': [{'key': k} for k in columns],
+                            'rows': [{'id': line, 'cells': {k: {'value': x} for k, x in zip(columns, values)}}
+                                     for line, values in lines.items()]}
+
+
+def test_an_insurer_is_drawn_on_the_enterprise_page_by_what_its_lines_mean(monkeypatch):
+    """Only banks have a page of their own; an insurer's forms are read as forms 1 and 2."""
+    client = _client(monkeypatch, _table_of('insurance', UZAS_COLUMNS, UZAS_LINES))
+    body = client.get('/api/catalog/issuer/UZAS/view').json()
+    assert body['supported'] and body['kind'] == 'industry' and body['template'] == 'insurance'
+    i = body['grid']['keys'].index('2024')
+    lines = body['lines']
+    assert lines['F2010'][i] == pytest.approx(194765.9166), 'net insurance revenue is the revenue'
+    assert lines['F2020'][i] == pytest.approx(-60713.9764) and lines['F2270'][i] == pytest.approx(21848.9031)
+    assert lines['F1400'][i] == pytest.approx(540773.5993) and lines['F1480'][i] == pytest.approx(136024.2565)
+    assert lines['F1770'][i] == pytest.approx(404749.3428), 'liabilities include the net insurance reserves'
+    assert body['hist'][i]['nm'] == pytest.approx(21848903.1 / 194765916.6 * 100)
+    assert body['hist'][i]['gm'] == pytest.approx(134051940.2 / 194765916.6 * 100)
+    assert not body['badBal'][i], 'assets = equity + liabilities'
+    assert not [c for c in body['dq'] if c['lvl'] == 'block'], 'the mapped forms reconcile'
+
+
+def test_an_insurers_reserves_stay_in_its_funding_structure(monkeypatch):
+    client = _client(monkeypatch, _table_of('insurance', UZAS_COLUMNS, UZAS_LINES))
+    body = client.get('/api/catalog/issuer/UZAS/view').json()
+    funding = body['bs']['periods'][body['grid']['keys'].index('2024')]['funding']
+    assert funding['total'] == pytest.approx(540773.5993), 'equity and every liability, reserves included'
+    other = next(p for p in funding['parts'] if p['l'] == 'Прочие обязательства')
+    assert other['v'] == pytest.approx(179270.1607)
+    assert sum(p['share'] for p in funding['parts']) == pytest.approx(100)
+
+
+def test_sections_that_add_up_show_no_other_liabilities():
+    # ABKZ 2025 as filed: long-term and current liabilities make up the total.
+    co = m.issuer('ABKZ', 'industry', ['2025'], {'F1:400': [122461662], 'F1:480': [88552998], 'F1:490': [2454390],
+                                                 'F1:600': [31454274], 'F1:770': [33908664]})
+    funding = v.balance_view(co)['periods'][-1]['funding']
+    assert [p['l'] for p in funding['parts']] == [n for n, _ in v.LIAB_PARTS]
+    assert funding['total'] == pytest.approx(122461.662)
+
+
+def test_leasing_funds_and_financial_companies_file_forms_1_and_2_and_get_the_page(monkeypatch):
+    for template in ('leasing', 'fund', 'financial'):
+        client = _client(monkeypatch, _table_of(template, ['2024', '2025'], {
+            'F2:010': [50_000, 60_000], 'F2:270': [5_000, 6_000],
+            'F1:400': [100_000, 120_000], 'F1:480': [40_000, 50_000], 'F1:770': [60_000, 70_000]}))
+        body = client.get('/api/catalog/issuer/UZAL/view').json()
+        assert body['supported'] and body['kind'] == 'industry' and body['template'] == template
+        assert body['lines']['F2270'][-1] == pytest.approx(6.0)
+
+
+def test_an_empty_long_term_line_is_what_the_total_leaves_after_current_liabilities():
+    """ABKZ 2024 files total and current liabilities but no long-term line."""
+    funding = v.balance_view(load('ABKZ'))['periods'][4]['funding']
+    parts = {p['l']: p['v'] for p in funding['parts']}
+    assert parts['Долгосрочные обязательства'] == pytest.approx(24229.473 - 21808.470)
+    assert funding['total'] == pytest.approx(105671.409), 'equity and every liability'
+    assert 'Прочие обязательства' not in parts

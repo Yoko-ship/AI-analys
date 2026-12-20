@@ -1,7 +1,9 @@
-"""Comparison lines of every industrial issuer and bank in one response.
+"""Comparison lines of every issuer of the catalogue in one response.
 
-The catalogue's issuer page ranks a company among all industrial issuers (or
-all banks) and lists every issuer in its data-quality registry. Each of those
+The catalogue's issuer page ranks a company among all issuers drawn on the
+same page — banks among banks, everyone else (insurers, leasing companies and
+funds included, `issuer_forms`) among enterprises — and lists every issuer in
+its data-quality registry. Each of those
 needs a handful of statement lines for 2020 onwards; asking for ~60 statement
 tables would cost ~60 round trips. This module reads them once and keeps the
 result until a filing version or an audit run changes.
@@ -13,6 +15,8 @@ import hashlib
 import logging
 import threading
 from typing import Any
+
+from server.catalog import issuer_forms
 
 logger = logging.getLogger(__name__)
 
@@ -112,13 +116,18 @@ def _issuer(company):
     ticker = company['ticker']
     read = dict(form='NSBU', scope='separate', include_sources=False, include_ratios=False, from_year=FROM_YEAR)
     full = load_columns(ticker, view='full', **read)
-    kind = full.get('template')
-    wanted = LINES.get(kind)
-    if not wanted:
+    own = full.get('template')
+    if not own:
+        return None
+    kind = issuer_forms.drawn_kind(own)
+    wanted = LINES[kind]
+    sources = {issuer_forms.source_line(own, line) for line in wanted}
+    if not any(r.get('id') in sources for r in full.get('rows') or []):
         return None
     template = load_columns(ticker, view='template', **read)
-    full_values, full_slots = _values(full, wanted)
-    template_values, template_slots = _values(template, wanted)
+    full_values, full_slots = _values(full, sources)
+    template_values, template_slots = _values(template, sources)
+    full_values, template_values = issuer_forms.as_drawn(own, full_values), issuer_forms.as_drawn(own, template_values)
     slots = sorted(set(full_slots) | set(template_slots), key=lambda k: (k.removeprefix('asof:')[:4], k.startswith('asof:')))
     lines = {}
     for line in wanted:
@@ -136,7 +145,7 @@ def _issuer(company):
         logger.exception("audit badge unavailable for %s", ticker)
         audit = None
     return {'name': company.get('name') or company.get('company_name') or ticker, 'sector': company.get('sector'),
-            'kind': kind, 'tickers': company.get('tickers') or [ticker], 'columns': keys, 'lines': lines, 'audit': audit}
+            'kind': kind, 'template': own, 'tickers': company.get('tickers') or [ticker], 'columns': keys, 'lines': lines, 'audit': audit}
 
 
 def build() -> dict[str, Any]:
@@ -147,8 +156,6 @@ def build() -> dict[str, Any]:
             return cached
         issuers = {}
         for company in universe():
-            if company.get('kind') not in LINES:
-                continue
             try:
                 issuer = _issuer(company)
             except Exception:  # noqa: BLE001 — one broken filing must not empty the group
