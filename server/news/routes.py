@@ -311,7 +311,7 @@ async def api_news_calendar_meetings(year: int | None = None, month: int | None 
         return {"ok": False, "error": str(exc), "items": []}
 
 
-@router.get("/api/news/calendar/events")
+@router.get("/api/news/calendar/events", dependencies=[Depends(http.fresh_for(60))])
 async def api_news_calendar_events(start: str | None = None, end: str | None = None,
                                    types: str | None = None) -> dict[str, Any]:
     """Every dated corporate event in [start, end] — meetings, their notices,
@@ -330,7 +330,7 @@ async def api_news_calendar_events(start: str | None = None, end: str | None = N
     return http._json_safe(payload)
 
 
-@router.get("/api/news/corporate-events")
+@router.get("/api/news/corporate-events", dependencies=[Depends(http.fresh_for(300))])
 async def api_corporate_events(start: str | None = None, end: str | None = None):
     import corporate_events
     try:
@@ -340,7 +340,7 @@ async def api_corporate_events(start: str | None = None, end: str | None = None)
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-@router.get("/api/news/corporate-events/detail")
+@router.get("/api/news/corporate-events/detail", dependencies=[Depends(http.fresh_for(300))])
 async def api_corporate_event_detail(source: str):
     import corporate_events
     try:
@@ -369,7 +369,7 @@ async def api_news_calendar_announcements(limit: int = 1000) -> dict[str, Any]:
         return {"ok": False, "error": str(exc), "items": []}
 
 
-@router.get("/api/news/calendar/announcements/{announcement_id}")
+@router.get("/api/news/calendar/announcements/{announcement_id}", dependencies=[Depends(http.fresh_for(300))])
 async def api_news_calendar_announcement(
     announcement_id: int,
     language: str = "ru",
@@ -418,7 +418,7 @@ async def api_news_calendar_dividends(limit: int = 300) -> dict[str, Any]:
         return {"ok": False, "error": str(exc), "items": []}
 
 
-@router.get("/api/news/item/{news_id}")
+@router.get("/api/news/item/{news_id}", dependencies=[Depends(http.fresh_for(60))])
 async def api_news_item(news_id: int, related: int = 6) -> dict[str, Any]:
     """One news item + its neighbours — the read path behind the /news/{id} page (§3.11).
 
@@ -476,7 +476,7 @@ async def api_news_reaction(news_id: int, max_tickers: int = 3) -> dict[str, Any
                        "items": out})
 
 
-@router.get("/api/news/ticker/{ticker}")
+@router.get("/api/news/ticker/{ticker}", dependencies=[Depends(http.fresh_for(60))])
 async def api_news_ticker(
     ticker: str,
     limit: int = 30,

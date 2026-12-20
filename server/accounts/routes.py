@@ -530,7 +530,7 @@ async def _portfolio_security(ticker):
         raise HTTPException(status_code=422, detail={"code": "SHARES_ONLY"})
 
 
-@router.get("/api/portfolio")
+@router.get("/api/portfolio", dependencies=[Depends(http.fresh_for(0))])
 async def api_portfolio(response: Response,
                         current_user: identity_users.WebUser = Depends(auth_access._require_user)) -> dict[str, Any]:
     """Read the user's ledger and our existing collector's stored prices only."""

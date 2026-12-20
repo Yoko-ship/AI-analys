@@ -653,7 +653,7 @@ async def api_admin_catalog_watch(
 # Report Catalog endpoints
 # ---------------------------------------------------------------------------
 
-@router.get("/api/catalog/status")
+@router.get("/api/catalog/status", dependencies=[Depends(http.fresh_for(60))])
 def api_catalog_status() -> dict[str, Any]:
     try:
         return {"ok": True, **catalogue_filings.get_catalog_stats()}
@@ -662,7 +662,7 @@ def api_catalog_status() -> dict[str, Any]:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
-@router.get("/api/catalog/companies")
+@router.get("/api/catalog/companies", dependencies=[Depends(http.fresh_for(300))])
 def api_catalog_companies() -> dict[str, Any]:
     try:
         companies = catalogue_filings.list_companies_with_stats()
@@ -688,7 +688,7 @@ def api_catalog_companies() -> dict[str, Any]:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
-@router.get("/api/catalog/index/{ticker}")
+@router.get("/api/catalog/index/{ticker}", dependencies=[Depends(http.fresh_for(300))])
 def api_catalog_index(ticker: str) -> dict[str, Any]:
     try:
         index = catalogue_filings.get_company_index(ticker.upper())
@@ -795,7 +795,7 @@ async def api_catalog_analyze(
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
-@router.get("/api/catalog/peers/{ticker}")
+@router.get("/api/catalog/peers/{ticker}", dependencies=[Depends(http.fresh_for(300))])
 async def api_catalog_peers(ticker: str, year: int, quarter: int | None = 0, form: str = "NSBU",
                             language: str = "ru") -> dict[str, Any]:
     """Issuers a «Сравнение компаний» may be run against for one filing period."""
@@ -875,7 +875,7 @@ def _issuer_errors(label: str, ticker: str):
     return _Guard()
 
 
-@router.get("/api/catalog/issuer/{ticker}/view")
+@router.get("/api/catalog/issuer/{ticker}/view", dependencies=[Depends(http.fresh_for(300))])
 async def api_catalog_issuer_view(ticker: str, ccy: str = "UZS") -> dict[str, Any]:
     """Every figure of the issuer page's own tabs, for every period (ТЗ каталога эмитентов)."""
     from server.catalog import issuer_service
@@ -884,7 +884,7 @@ async def api_catalog_issuer_view(ticker: str, ccy: str = "UZS") -> dict[str, An
         return http._json_safe(await asyncio.to_thread(issuer_service.statement, ticker, ccy))
 
 
-@router.get("/api/catalog/issuer/{ticker}/quarters")
+@router.get("/api/catalog/issuer/{ticker}/quarters", dependencies=[Depends(http.fresh_for(300))])
 async def api_catalog_issuer_quarters(ticker: str, ccy: str = "UZS") -> dict[str, Any]:
     """«Кварталы» of the statement tables: three-month income and quarter-end balances."""
     from server.catalog import issuer_service
@@ -893,7 +893,7 @@ async def api_catalog_issuer_quarters(ticker: str, ccy: str = "UZS") -> dict[str
         return http._json_safe(await asyncio.to_thread(issuer_service.quarters, ticker, ccy))
 
 
-@router.get("/api/catalog/issuer/{ticker}/compare")
+@router.get("/api/catalog/issuer/{ticker}/compare", dependencies=[Depends(http.fresh_for(300))])
 async def api_catalog_issuer_compare(ticker: str, ccy: str = "UZS", market: bool = False) -> dict[str, Any]:
     """The issuer among its peers for every period; `market` adds today's multiples."""
     from server.catalog import issuer_service
@@ -905,7 +905,7 @@ async def api_catalog_issuer_compare(ticker: str, ccy: str = "UZS", market: bool
         return http._json_safe(await asyncio.to_thread(issuer_service.compare, ticker, ccy, rows, digest))
 
 
-@router.get("/api/catalog/issuer/{ticker}/dividends")
+@router.get("/api/catalog/issuer/{ticker}/dividends", dependencies=[Depends(http.fresh_for(300))])
 async def api_catalog_issuer_dividends(ticker: str) -> dict[str, Any]:
     """«Дивиденды»: decisions, the yield on today's price and the deposit comparison."""
     import dividends as dividends_store

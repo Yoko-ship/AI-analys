@@ -170,7 +170,7 @@ def api_audit_export(run_id: str | None = None,
         "Content-Disposition": f'attachment; filename="audit-{run_id or "empty"}.csv"'})
 
 
-@router.get("/api/audit/badge/{ticker}")
+@router.get("/api/audit/badge/{ticker}", dependencies=[Depends(http.fresh_for(300))])
 def api_audit_badge(ticker: str) -> dict[str, Any]:
     """Can this security's numbers be trusted right now? (ТЗ §12.5/§12.6)
 

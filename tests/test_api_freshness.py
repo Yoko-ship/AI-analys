@@ -101,4 +101,59 @@ def test_the_profile_is_kept_briefly_and_the_portfolio_not_at_all():
     # opens; the member's own changes are non-GET requests, which drop every
     # kept answer in the app, so a short freshness only spares the repeat.
     assert 0 < _declared_seconds('/api/profile') <= 60
-    assert _declared_seconds('/api/portfolio') is None
+    assert _declared_seconds('/api/portfolio') == 0
+
+
+# The catalog and the news pages are read again on every visit. Each GET they
+# make must say how long its answer stays fresh, with fresh_for(0) for an
+# answer that must always be read live, so a route added to these pages later
+# cannot fall back to a fresh download each time by being left out.
+PAGE_FOLDERS = ('frontend/src/features/catalog', 'frontend/src/features/news')
+# Built from a helper rather than written out, so the scan below cannot see them.
+BUILT_PATHS = ('/api/catalog/issuer/{ticker}/view', '/api/catalog/issuer/{ticker}/quarters',
+               '/api/catalog/issuer/{ticker}/compare', '/api/catalog/issuer/{ticker}/dividends',
+               '/api/terminal/issuer/{ticker}/analytics', '/api/terminal/issuer/{ticker}/reconciliation')
+# These set their own Cache-Control max-age in the response, which the
+# middleware passes on the same way.
+DECLARED_BY_RESPONSE = {'/api/currency/rates'}
+
+
+def _page_reads():
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    gets = [route for route in api.app.routes
+            if 'GET' in getattr(route, 'methods', ()) and getattr(route, 'path', '').startswith('/api/')]
+    patterns = [(re.compile('^' + re.sub(r'\\\{[^}]+\\\}', '[^/]+', re.escape(route.path)) + '$'), route.path)
+                for route in gets]
+    literal = re.compile(r"""[`'"](/api/[A-Za-z0-9_\-/.${}]*)""")
+    paths = set(BUILT_PATHS)
+    for folder in PAGE_FOLDERS:
+        for source in (root / folder).rglob('*.js*'):
+            for match in literal.finditer(source.read_text(encoding='utf-8')):
+                address = re.sub(r'\$\{[^}]*\}', 'x', match.group(1)).rstrip('/')
+                paths.update(path for pattern, path in patterns if pattern.match(address))
+    return sorted(paths - DECLARED_BY_RESPONSE)
+
+
+def test_the_catalog_and_news_pages_read_nothing_without_a_declared_freshness():
+    reads = _page_reads()
+    assert '/api/catalog/companies' in reads and '/api/news/feed' in reads
+    assert [path for path in reads if _declared_seconds(path) is None] == []
+
+
+def test_admin_valuations_and_the_portfolio_stay_live_on_these_pages():
+    # An administrator edits valuations, and a member their portfolio, on other
+    # pages; what these pages show of them is read again each time.
+    for path in ('/api/admin/terminal/valuations', '/api/admin/terminal/valuation/{ticker}'):
+        assert _declared_seconds(path) == 0
+
+
+def test_the_open_calendar_still_refreshes_on_its_own_timer():
+    # The calendar reads its events again every few minutes while it is open;
+    # an answer kept as long as the timer would make every other tick a no-op.
+    import re
+    from pathlib import Path
+    copy = Path(__file__).resolve().parents[1] / 'frontend/src/features/news/calendarCopy.js'
+    minutes = re.search(r'NEWS_CALENDAR_POLL_MS = (\d+) \* 60 \* 1000', copy.read_text(encoding='utf-8'))
+    assert 0 < _declared_seconds('/api/news/calendar/events') <= int(minutes.group(1)) * 60 / 2

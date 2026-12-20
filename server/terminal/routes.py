@@ -18,9 +18,10 @@ import re
 from typing import Any
 from typing import Literal
 
-from fastapi import APIRouter, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 
 import server.auth.limits as auth_limits
+import server.http as http
 from server.terminal import journal
 from web_auth import web_auth_store
 
@@ -131,7 +132,7 @@ async def api_admin_terminal_catalogue() -> dict[str, Any]:
     return {"events": journal.catalogue()}
 
 
-@public_router.get("/api/terminal/filing-metrics")
+@public_router.get("/api/terminal/filing-metrics", dependencies=[Depends(http.fresh_for(300))])
 def api_filing_metrics(scope: Literal['separate', 'consolidated'] = 'separate',
                        period: str | None = Query(default=None, pattern=r'^\d{4}(?:Q[1-4])?$'),
                        search: str = Query(default='', max_length=80),
@@ -140,7 +141,7 @@ def api_filing_metrics(scope: Literal['separate', 'consolidated'] = 'separate',
     return filing_metrics(scope, period, search, offset, limit)
 
 
-@public_router.get("/api/terminal/screener")
+@public_router.get("/api/terminal/screener", dependencies=[Depends(http.fresh_for(300))])
 async def api_terminal_screener(form: Literal["NSBU", "MSFO"] = "NSBU",
                                scope: Literal["separate", "consolidated"] = "separate",
                                year: int | None = Query(default=None, ge=2015, le=2100),
@@ -153,14 +154,14 @@ async def api_terminal_screener(form: Literal["NSBU", "MSFO"] = "NSBU",
     return await service.screener(form, scope if form == "MSFO" else "separate", year, **selection)
 
 
-@public_router.get("/api/terminal/issuer/{ticker}/analytics")
+@public_router.get("/api/terminal/issuer/{ticker}/analytics", dependencies=[Depends(http.fresh_for(300))])
 async def api_terminal_analytics(ticker: str, form: Literal["NSBU", "MSFO"] = "NSBU",
                                  scope: Literal["separate", "consolidated"] = "separate"):
     from server.terminal import service
     return await service.issuer(ticker.upper(), form, scope)
 
 
-@public_router.get("/api/terminal/issuer/{ticker}/reconciliation")
+@public_router.get("/api/terminal/issuer/{ticker}/reconciliation", dependencies=[Depends(http.fresh_for(300))])
 async def api_terminal_reconciliation(ticker: str, scope: Literal["separate", "consolidated"] = "separate"):
     from server.terminal import service
     return await service.reconciliation(ticker.upper(), scope)
@@ -219,7 +220,7 @@ async def api_terminal_export(level: list[str] = Query(default=[]), event: str |
                              headers={"Content-Disposition": 'attachment; filename="terminal-journal.csv"'})
 
 
-@admin_router.get("/api/admin/terminal/valuations")
+@admin_router.get("/api/admin/terminal/valuations", dependencies=[Depends(http.fresh_for(0))])
 async def api_terminal_valuations(form: Literal["NSBU", "MSFO"] = "NSBU",
                                   scope: Literal["separate", "consolidated"] = "separate"):
     """The screener's model comparison shares FV's calculation and access gate."""
@@ -236,7 +237,7 @@ async def api_terminal_valuations(form: Literal["NSBU", "MSFO"] = "NSBU",
     return {'ok': True, 'rows': rows, 'configuration': config, 'public_enabled': False}
 
 
-@admin_router.get("/api/admin/terminal/valuation/{ticker}")
+@admin_router.get("/api/admin/terminal/valuation/{ticker}", dependencies=[Depends(http.fresh_for(0))])
 async def api_terminal_valuation(ticker: str, form: Literal["NSBU", "MSFO"] = "NSBU",
                                  scope: Literal["separate", "consolidated"] = "separate",
                                  key_rate: float | None = Query(default=None, ge=0, le=100),
