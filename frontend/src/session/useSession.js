@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { createSession } from "./session.js";
+import { sharedReads } from "./sharedReads.js";
 import { isNativeApp } from "../lib/nativeApp.js";
 
 // The mobile app is served from https://localhost, which is the app itself and
@@ -11,7 +12,9 @@ export function useSession(language) {
   const [session] = useState(() => createSession({
     persistentStorage: localStorage,
     temporaryStorage: sessionStorage,
-    fetcher: (...args) => fetch(...args),
+    // Every account read goes through the shared reads, so the shell and a page
+    // asking for the same data at once make one request (sharedReads.js).
+    fetcher: sharedReads.fetch,
   }));
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot);
 

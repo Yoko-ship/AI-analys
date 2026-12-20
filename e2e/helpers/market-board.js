@@ -7,7 +7,7 @@ export const row = (ticker, price, prev, volume) => ({
 });
 export const stocks = [row("AGBA", 1000, 900, 1e6), row("KVTS", 3000, 3100, 3e6)];
 
-export async function openBoard(page, cols, validation = null, refreshedAt = null, boardStocks = stocks, {admin = false, tradeStats = {}} = {}) {
+export async function openBoard(page, cols, validation = null, refreshedAt = null, boardStocks = stocks, {admin = false, tradeStats = {}, fresh = {}} = {}) {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.addInitScript(({saved, admin}) => {
@@ -20,7 +20,9 @@ export async function openBoard(page, cols, validation = null, refreshedAt = nul
   }, {saved:cols, admin});
   await page.route("**/api/**", (route) => {
     const url = new URL(route.request().url());
-    const json = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    // `fresh`: seconds per path, sent as X-Max-Age the way the server declares it.
+    const json = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body),
+      headers: url.pathname in fresh ? { "X-Max-Age": String(fresh[url.pathname]) } : {} });
     if (url.pathname === "/api/companies") return json({ companies: boardStocks.map((r) => ({ ticker: r.ticker, company_name: r.name, sector: r.industry })) });
     if (url.pathname === "/api/securities") return json({ ok: true, securities: Object.fromEntries(boardStocks.map((r) => [r.ticker, { ...r, security_type: "stock" }])) });
     if (url.pathname === "/api/market/stocks") return json({ stocks: boardStocks, updated_at: "2026-11-05T05:00:00Z" });
@@ -29,6 +31,7 @@ export async function openBoard(page, cols, validation = null, refreshedAt = nul
     if (url.pathname === "/api/market/financials") return json({ ok: true, financials: {} });
     if (url.pathname === "/api/market/multiples") return json({ ok: true, items: [] });
     if (url.pathname === "/api/auth/me") return json({user:{id:1,is_admin:admin,email:'market@example.test'}});
+    if (url.pathname === "/api/profile") return json({ ok: true, user: { id: 1 }, preferences: { saved_screeners: [] } });
     return json({ ok: true });
   });
   await page.goto("/market");

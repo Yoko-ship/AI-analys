@@ -96,6 +96,14 @@ export function useMarketData({ toasts: toastsModule, preferences: preferencesMo
   }, [activeView, quoteType, language, canRead, token]);
 
   useEffect(() => {
+    // The board's supplements (change columns, instrument list) re-read when
+    // the load version moves. Opening the board with the previous visit's
+    // version made them read once for it and again for this visit's load, so
+    // leaving the board clears it: the next visit waits for its own load.
+    if (activeView !== "market" && activeView !== "heatmap") setMarketLoadVersion(0);
+  }, [activeView]);
+
+  useEffect(() => {
     if (!needsCatalog) return;
     requestMarketData("/api/securities", apiFetch)
       .then((r) => r.json())

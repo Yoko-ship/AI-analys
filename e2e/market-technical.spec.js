@@ -204,13 +204,19 @@ test('saved Technical columns recover from a stalled request for both Uzbektelec
 test('Technical also times out while reading the response body', async ({page}) => {
   await page.clock.install();
   await page.addInitScript(() => {
+    // The first Technical answer sends its headers, then holds its body open
+    // until the test finishes it: a slow body, however the app reads it.
     const fetchResponse = window.fetch.bind(window);
     window.fetch = async (url, options) => {
       const response = await fetchResponse(url, options);
-      if (url === '/api/market/technical' && !window.finishTechnicalBody) {
-        response.json = () => new Promise(resolve => {
-          window.finishTechnicalBody = resolve;
-        });
+      if (String(url).endsWith('/api/market/technical') && !window.finishTechnicalBody) {
+        const body = new ReadableStream({start(controller) {
+          window.finishTechnicalBody = data => {
+            controller.enqueue(new TextEncoder().encode(JSON.stringify(data)));
+            controller.close();
+          };
+        }});
+        return new Response(body, {status:response.status, headers:response.headers});
       }
       return response;
     };

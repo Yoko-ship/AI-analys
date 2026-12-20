@@ -1,4 +1,5 @@
 import { dataFetch as fetch } from "../session/dataFetch.js";
+import { sharedReads } from "../session/sharedReads.js";
 // Serialized into the built HTML by build/market.js. Keep this function
 // self-contained: it runs before React or any application module downloads.
 export function startMarketStartup(browser, modules, dataNeeds) {
@@ -49,7 +50,8 @@ export async function requestMarketData(path, fetcher = fetch, browser = globalT
     const age = browser.performance.now() - startup.at;
     if (startup.pathname === browser.location.pathname && age >= 0 && age < 30_000) {
       const response = await pending;
-      if (response) return response;
+      // Kept like any other read, so the next visit can reuse what is still fresh.
+      if (response) return sharedReads.adopt(path, { headers: { Authorization: `Bearer ${startup.token}` } }, response);
     }
   }
   return fetcher(path);
