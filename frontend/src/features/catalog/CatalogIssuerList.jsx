@@ -1,5 +1,6 @@
 import React from 'react';
 import {sectorLabel} from '../../shared/marketCopy.jsx';
+import {issuerDisplayName} from '../../lib/issuerDisplayName.js';
 
 // Rows are mounted fifty at a time: the next fifty join when the end of the
 // list scrolls into view, so a long catalogue never mounts every issuer at
@@ -31,7 +32,7 @@ export const CatalogIssuerList = React.memo(function CatalogIssuerList({companie
       const tickers = c.tickers?.length ? c.tickers : [c.ticker];
       return <button key={c.ticker} type="button" className={`it catalog-company-item${on ? ' on' : ''}`}
         onClick={() => onSelect(c.ticker)} aria-pressed={on}>
-        <b>{c.company_name || c.ticker}</b>
+        <b>{issuerDisplayName(c, c.ticker)}</b>
         <small><span className="mono">{tickers.slice(0, 2).join(' · ')}</span> · {sectorLabel(lang, c.sector || 'other')}</small>
       </button>;
     })}

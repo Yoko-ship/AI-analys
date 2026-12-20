@@ -1,4 +1,5 @@
 import { matchesSecurity } from "../../lib/nameSearch.js";
+import { issuerDisplayName } from "../../lib/issuerDisplayName.js";
 import { dataFetch as fetch } from "../../session/dataFetch.js";
 import { safeHref } from "../../lib/safeHref.js";
 import { apiErrorMessage, readApiResponse, unavailableMessage } from "../../lib/httpErrors.js";
@@ -483,7 +484,7 @@ const CatalogFinancials = React.memo(function CatalogFinancials({ticker, lang, f
 });
 
 /** Alphabetical by the name itself: a leading quote or bracket («Чиланзарский…») does not move it to the top. */
-const sortName = c => String(c.company_name || c.ticker || '').replace(/^[^\p{L}\p{N}]+/u, '');
+const sortName = c => issuerDisplayName(c, c.ticker || '').replace(/^[^\p{L}\p{N}]+/u, '');
 
 function CatalogView(props) {
   return <CatalogDataProvider key={props.token} token={props.token}><CatalogScreen {...props}/></CatalogDataProvider>;
@@ -978,7 +979,7 @@ function CatalogScreen({ language, token, addToast, initialStatus, user, theme, 
             <select className="cs-mobsel" aria-label={t("issuer")} value={filteredComps.some(c => c.ticker === ticker) ? ticker : ""}
               onChange={e => e.target.value && selectIssuer(e.target.value)}>
               {!filteredComps.some(c => c.ticker === ticker) && <option value="">—</option>}
-              {filteredComps.map(c => <option key={c.ticker} value={c.ticker}>{c.company_name || c.ticker} · {issuerTickers(c)[0]}</option>)}
+              {filteredComps.map(c => <option key={c.ticker} value={c.ticker}>{issuerDisplayName(c, c.ticker)} · {issuerTickers(c)[0]}</option>)}
             </select>
           )}
           <div className="cs-lhead"><span>{t("issuers")}</span><span>{issuerCount}</span></div>
@@ -1019,7 +1020,7 @@ function CatalogScreen({ language, token, addToast, initialStatus, user, theme, 
                     <div className="catalog-company-identity">
                       <CompanyLogo logo={selectedCompany?.logo} name={index?.company_name || ticker} ticker={ticker} />
                       <div>
-                        <h2>{index?.company_name || ticker}</h2>
+                        <h2>{index?.company_name ? issuerDisplayName(index, ticker) : ticker}</h2>
                         <div className="catalog-company-facts">
                           <p>{(index?.tickers?.length ? index.tickers : [ticker]).join(" · ")}</p>
                           <div className="catalog-eyebrow">{sectorLabel(lang, index?.display_sector || index?.sector || selectedCompany?.sector || "other")}</div>

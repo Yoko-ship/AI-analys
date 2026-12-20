@@ -11,6 +11,7 @@
  */
 import React from 'react';
 import { useCatalogRequests } from '../../../shared/CatalogData.jsx';
+import { issuerDisplayName } from '../../../lib/issuerDisplayName.js';
 import { sectorLabel } from '../../../shared/marketCopy.jsx';
 import { useScreenData } from '../terminal/TerminalPanels.jsx';
 import { BankBS, BankOverview, BankPL, BankPeers } from './BankTabs.jsx';
@@ -167,7 +168,7 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
   const meta = companies.find(c => c.ticker === ticker || (c.tickers || []).includes(ticker)) || {};
   const issuers = React.useMemo(() => compare?.issuers || {}, [compare]);
   const sector = index?.display_sector || index?.sector || meta.sector || compare?.sector || 'other';
-  const names = React.useMemo(() => { const n = {}; companies.forEach(c => { n[c.ticker] = c.company_name || c.ticker; }); Object.entries(issuers).forEach(([x, i]) => { n[x] = n[x] || i.name || x; }); return n; }, [companies, issuers]);
+  const names = React.useMemo(() => { const n = {}; companies.forEach(c => { n[c.ticker] = issuerDisplayName(c, c.ticker); }); Object.entries(issuers).forEach(([x, i]) => { n[x] = n[x] || issuerDisplayName(i, x); }); return n; }, [companies, issuers]);
   const sectorOf = x => sectorLabel(lang(), issuers[x]?.sector || companies.find(c => c.ticker === x)?.sector || 'other');
   const peers = React.useMemo(() => {
     const entry = compare?.sel?.[sel];
@@ -190,7 +191,7 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
   // template (insurers, leasing, a table without one) keeps the old screens.
   if (form === 'MSFO' || func === 'REC' || (view.data && !view.data.supported)) return children;
 
-  const name = index?.company_name || meta.company_name || names[ticker] || ticker;
+  const name = index?.company_name || meta.company_name ? issuerDisplayName(index?.company_name ? index : meta, ticker) : names[ticker] || ticker;
   const tickers = (index?.tickers?.length ? index.tickers : meta.tickers?.length ? meta.tickers : [ticker]);
   const reports = (meta.nsbu_count || 0) + (meta.msfo_count || 0) + (meta.audit_count || 0) || meta.total_count || 0;
   const last = co ? (co.kind === 'bank' ? co.g('NP', grid.n - 1) : co.g('F2010', grid.n - 1)) != null ? grid.short[grid.n - 1] : grid.short[Math.max(0, grid.n - 2)] : '—';

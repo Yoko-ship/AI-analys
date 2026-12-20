@@ -8,6 +8,7 @@ import React from 'react';
 import { unitText } from './model.js';
 import { lang, t } from './i18n.js';
 import { sectorLabel } from '../../../shared/marketCopy.jsx';
+import { issuerDisplayName } from '../../../lib/issuerDisplayName.js';
 
 export const SECTIONS = {
   sum: { label: 'Обзор', first: 'SUM' },
@@ -100,7 +101,7 @@ export function IssuerSheet({ onClose, companies, ticker, onPick }) {
   const sectors = [...new Set(companies.map(c => c.sector || 'other'))];
   const needle = q.trim().toLowerCase();
   const list = companies.filter(c => (!sector || (c.sector || 'other') === sector) && (!needle || `${c.company_name || ''} ${(c.tickers || [c.ticker]).join(' ')}`.toLowerCase().includes(needle)))
-    .sort((a, b) => (Number(!!b.nsbu_count) - Number(!!a.nsbu_count)) || String(a.company_name || a.ticker).localeCompare(String(b.company_name || b.ticker), lang()));
+    .sort((a, b) => (Number(!!b.nsbu_count) - Number(!!a.nsbu_count)) || issuerDisplayName(a, a.ticker).localeCompare(issuerDisplayName(b, b.ticker), lang()));
   // Search and sectors stay above the list, which scrolls to the open issuer.
   const top = <>
     <input className="inp sh-q" type="search" placeholder={t('Название или тикер')} aria-label={t('Поиск эмитента')} value={q} onChange={e => setQ(e.target.value)} />
@@ -109,7 +110,7 @@ export function IssuerSheet({ onClose, companies, ticker, onPick }) {
   </>;
   return <Sheet title={t('Эмитенты')} onClose={onClose} top={top}>
     <div className="list">{list.length ? list.map(c => <button key={c.ticker} ref={c.ticker === ticker ? cur : undefined} type="button" className={`it ${c.ticker === ticker ? 'on' : ''}`} aria-current={c.ticker === ticker ? 'true' : undefined} onClick={() => onPick(c.ticker)}>
-      <b>{c.company_name || c.ticker}</b><small><span className="mono">{(c.tickers || [c.ticker]).slice(0, 2).join(' · ')}</span> · {sectorLabel(lang(), c.sector || 'other')}{c.nsbu_count ? <span className="rep">{t('отчётность')}</span> : null}</small></button>)
+      <b>{issuerDisplayName(c, c.ticker)}</b><small><span className="mono">{(c.tickers || [c.ticker]).slice(0, 2).join(' · ')}</span> · {sectorLabel(lang(), c.sector || 'other')}{c.nsbu_count ? <span className="rep">{t('отчётность')}</span> : null}</small></button>)
       : <p className="empty-l">{t('Никого не нашли. Измените фильтр или поиск.')}</p>}</div>
   </Sheet>;
 }

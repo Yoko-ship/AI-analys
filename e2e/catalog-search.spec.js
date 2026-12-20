@@ -81,7 +81,8 @@ test('the catalogue shell matches the prototype head, tools menu and sidebar', a
   // Issuers with НСБУ statements first, then by name; no logo, no report count.
   const items = side.locator('.catalog-company-item');
   await expect(items).toHaveCount(2);
-  await expect(items.locator('b')).toHaveText(['Узпромстройбанк', 'O‘zbektelekom aksiyadorlik kompaniyasi']);
+  // The issuer's own name, as in the prototype: the legal form is left to the source.
+  await expect(items.locator('b')).toHaveText(['Узпромстройбанк', 'O‘zbektelekom']);
   await expect(items.locator('small')).toHaveText(['SQBN · Финансы', 'UZTL · UZTLP · Телеком']);
   await expect(items.nth(1).locator('small .mono')).toHaveText('UZTL · UZTLP');
   await expect(items.locator('img, .chip-logo, .chip-logo-fallback, .catalog-company-count')).toHaveCount(0);

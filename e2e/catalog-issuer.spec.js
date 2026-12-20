@@ -12,7 +12,8 @@ const companies=[
   {ticker:'ABKZ',company_name:'Акционерное общество «Алмалыкский керамический завод»',sector:'manufacturing',nsbu_count:24,total_count:24},
   {ticker:'CBSK',company_name:'«Чиланзарский строительный комбинат»',sector:'construction',nsbu_count:18,total_count:18},
   {ticker:'AGMKP',company_name:'АГМК',sector:'mining',nsbu_count:20,total_count:20},
-  {ticker:'HMKB',company_name:'Hamkorbank',sector:'finance',nsbu_count:45,msfo_count:3,total_count:48},
+  // The legal name as the catalogue lists it; the page shows the issuer's own name.
+  {ticker:'HMKB',company_name:'Chet el kapitali ishtirokidagi "Hamkorbank" aksiyadorlik tijorat banki',sector:'finance',nsbu_count:45,msfo_count:3,total_count:48},
   {ticker:'SQBN',company_name:'Узпромстройбанк',sector:'finance',nsbu_count:44,total_count:44},
 ];
 const sectorOf=t=>companies.find(c=>c.ticker===t).sector;
@@ -84,6 +85,21 @@ test('an industrial issuer: one period bar for every tab, kept in the address an
 
   await page.reload();
   await expect(page.getByTestId('issuer-page').getByRole('group',{name:'Год'}).getByRole('button',{name:'2024',exact:true})).toHaveAttribute('aria-pressed','true');
+});
+
+test('a legal name reads as the issuer\'s own name in the list, the header and among peers; the full name still finds it',async({page})=>{
+  await setup(page,{ticker:'HMKB',func:'RV'});
+  const issuer=page.getByTestId('issuer-page');
+  await expect(issuer.getByRole('heading',{level:2})).toHaveText('Hamkorbank');
+  await expect(page.locator('.cs-list').getByRole('button',{name:/HMKB/})).toContainText('Hamkorbank');
+  await expect(page.locator('.cs-list')).not.toContainText('aksiyadorlik');
+  const table=issuer.locator('table').first();
+  await expect(table).toContainText('Hamkorbank');
+  await expect(table).not.toContainText('aksiyadorlik');
+  // The reader may type any word of the legal name.
+  await page.getByPlaceholder('Название компании или тикер').fill('kapitali');
+  await expect(page.locator('.cs-list').getByRole('button')).toHaveCount(1);
+  await expect(page.locator('.cs-list').getByRole('button')).toContainText('Hamkorbank');
 });
 
 test('a year whose balance does not add up falls back to the nearest good one and says so',async({page})=>{
@@ -297,7 +313,7 @@ for(const ticker of ['ABKZ','HMKB'])
       await expect(issuer.locator('.tabc-root .skel')).toHaveCount(0);
       await expect(issuer.locator('[aria-busy="true"]')).toHaveCount(0);
       // Issuer names and AI text are the sources' own words: everything else is translated.
-      const lines=await issuer.evaluate(el=>el.innerText.split('\n').map(l=>l.replace(/«[^»]*»|Акционерное общество|АГМК|Узпромстройбанк|Hamkorbank|\S*[А-Яа-яЁё«][^…\n]*…/g,'')).filter(l=>/[А-Яа-яЁё]/.test(l)));
+      const lines=await issuer.evaluate(el=>el.innerText.split('\n').map(l=>l.replace(/«[^»]*»|Акционерное общество|Алмалыкский керамический завод|Чиланзарский строительный комбинат|АГМК|Узпромстройбанк|Hamkorbank|\S*[А-Яа-яЁё«][^…\n]*…/g,'')).filter(l=>/[А-Яа-яЁё]/.test(l)));
       const own=lines.filter(l=>!/Выручка стабильна|Компания прибыльна|Рентабельность держится|Долг|Растёт/.test(l));
       if(own.length)left[ru]=own;
     }
