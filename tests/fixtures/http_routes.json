@@ -294,7 +294,8 @@
     ],
     "name": "issuer_ai_report",
     "dependencies": [
-      "_require_reader"
+      "_require_reader",
+      "declare_freshness"
     ]
   },
   {
@@ -839,7 +840,8 @@
     ],
     "name": "api_companies",
     "dependencies": [
-      "_require_reader"
+      "_require_reader",
+      "declare_freshness"
     ]
   },
   {
@@ -1313,7 +1315,8 @@
     ],
     "name": "api_market_trade_stats",
     "dependencies": [
-      "_require_reader"
+      "_require_reader",
+      "declare_freshness"
     ]
   },
   {
@@ -1351,7 +1354,8 @@
     ],
     "name": "api_news_feed",
     "dependencies": [
-      "_require_reader"
+      "_require_reader",
+      "declare_freshness"
     ]
   },
   {
@@ -1902,7 +1906,8 @@
     ],
     "name": "api_securities",
     "dependencies": [
-      "_require_reader"
+      "_require_reader",
+      "declare_freshness"
     ]
   },
   {
@@ -2035,7 +2040,8 @@
     ],
     "name": "api_company_registry",
     "dependencies": [
-      "_require_reader"
+      "_require_reader",
+      "declare_freshness"
     ]
   },
   {
@@ -2045,7 +2051,8 @@
     ],
     "name": "api_securities_info",
     "dependencies": [
-      "_require_reader"
+      "_require_reader",
+      "declare_freshness"
     ]
   },
   {
@@ -2147,6 +2154,7 @@
     ],
     "name": "api_profile",
     "dependencies": [
+      "declare_freshness",
       "_require_user"
     ]
   },
@@ -2562,7 +2570,8 @@
     ],
     "name": "api_company_metrics",
     "dependencies": [
-      "_require_reader"
+      "_require_reader",
+      "declare_freshness"
     ]
   },
   {
@@ -2572,7 +2581,8 @@
     ],
     "name": "api_price_history",
     "dependencies": [
-      "_require_reader"
+      "_require_reader",
+      "declare_freshness"
     ]
   },
   {
@@ -2592,7 +2602,8 @@
     ],
     "name": "api_dividends",
     "dependencies": [
-      "_require_reader"
+      "_require_reader",
+      "declare_freshness"
     ]
   },
   {
@@ -2702,7 +2713,8 @@
     ],
     "name": "issuer_ai_report__v2",
     "dependencies": [
-      "_require_reader"
+      "_require_reader",
+      "declare_freshness"
     ]
   },
   {
@@ -3101,7 +3113,8 @@
     ],
     "name": "api_companies__v2",
     "dependencies": [
-      "_require_reader"
+      "_require_reader",
+      "declare_freshness"
     ]
   },
   {
@@ -3567,7 +3580,8 @@
     ],
     "name": "api_market_trade_stats__v2",
     "dependencies": [
-      "_require_reader"
+      "_require_reader",
+      "declare_freshness"
     ]
   },
   {
@@ -3605,7 +3619,8 @@
     ],
     "name": "api_news_feed__v2",
     "dependencies": [
-      "_require_reader"
+      "_require_reader",
+      "declare_freshness"
     ]
   },
   {
@@ -4156,7 +4171,8 @@
     ],
     "name": "api_securities__v2",
     "dependencies": [
-      "_require_reader"
+      "_require_reader",
+      "declare_freshness"
     ]
   },
   {
@@ -4289,7 +4305,8 @@
     ],
     "name": "api_company_registry__v2",
     "dependencies": [
-      "_require_reader"
+      "_require_reader",
+      "declare_freshness"
     ]
   },
   {
@@ -4299,7 +4316,8 @@
     ],
     "name": "api_securities_info__v2",
     "dependencies": [
-      "_require_reader"
+      "_require_reader",
+      "declare_freshness"
     ]
   },
   {
@@ -4401,6 +4419,7 @@
     ],
     "name": "api_profile__v2",
     "dependencies": [
+      "declare_freshness",
       "_require_user"
     ]
   },
@@ -4816,7 +4835,8 @@
     ],
     "name": "api_company_metrics__v2",
     "dependencies": [
-      "_require_reader"
+      "_require_reader",
+      "declare_freshness"
     ]
   },
   {
@@ -4826,7 +4846,8 @@
     ],
     "name": "api_price_history__v2",
     "dependencies": [
-      "_require_reader"
+      "_require_reader",
+      "declare_freshness"
     ]
   },
   {
@@ -4846,7 +4867,8 @@
     ],
     "name": "api_dividends__v2",
     "dependencies": [
-      "_require_reader"
+      "_require_reader",
+      "declare_freshness"
     ]
   },
   {
@@ -7868,6 +7890,7 @@
     ],
     "name": "api_news_feed__collector",
     "dependencies": [
+      "declare_freshness",
       "_require_admin"
     ]
   },
@@ -7928,6 +7951,7 @@
     ],
     "name": "api_securities__collector",
     "dependencies": [
+      "declare_freshness",
       "_require_admin"
     ]
   },
@@ -7978,6 +8002,7 @@
     ],
     "name": "api_news_feed__collector__v2",
     "dependencies": [
+      "declare_freshness",
       "_require_admin"
     ]
   },
@@ -8038,6 +8063,7 @@
     ],
     "name": "api_securities__collector__v2",
     "dependencies": [
+      "declare_freshness",
       "_require_admin"
     ]
   },

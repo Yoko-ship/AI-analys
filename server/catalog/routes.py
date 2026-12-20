@@ -118,7 +118,7 @@ class CatalogAnalyzeRequest(BaseModel):
         return _annual_quarter(value)
 
 
-@router.get("/api/companies")
+@router.get("/api/companies", dependencies=[Depends(http.fresh_for(300))])
 async def api_companies() -> dict[str, Any]:
     # Static entries remain the migration fallback; companies approved in the
     # admin import flow override them and append newly discovered tickers.  This

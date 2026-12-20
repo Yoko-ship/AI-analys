@@ -175,7 +175,7 @@ async def api_admin_user_subscription(
     return http._json_safe(result)
 
 
-@router.get("/api/profile")
+@router.get("/api/profile", dependencies=[Depends(http.fresh_for(30))])
 async def api_profile(current_user: identity_users.WebUser = Depends(auth_access._require_user)) -> dict[str, Any]:
     try:
         profile = await asyncio.get_running_loop().run_in_executor(

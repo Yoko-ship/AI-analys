@@ -181,7 +181,7 @@ async def api_news(limit: int = 60, days: int = 180) -> dict[str, Any]:
     return http._json_safe({"ok": True, "count": len(items), "items": items[: max(1, limit)]})
 
 
-@router.get("/api/news/feed")
+@router.get("/api/news/feed", dependencies=[Depends(http.fresh_for(60))])
 async def api_news_feed(limit: int = 60, days: int = 30, type: str | None = None,
                         order: str = "rank", instrument: str | None = None,
                         category: str | None = None, section: str | None = None,
@@ -703,7 +703,7 @@ async def api_admin_news_rejudge(
     return {"ok": True, **result}
 
 
-@router.get("/api/dividends/{ticker}")
+@router.get("/api/dividends/{ticker}", dependencies=[Depends(http.fresh_for(300))])
 async def api_dividends(ticker: str) -> dict[str, Any]:
     """Dividend history for one security, from the stored calendar snapshot.
 

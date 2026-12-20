@@ -595,7 +595,7 @@ async def api_instruments(request: Request, include_inactive: bool = True,
         raise HTTPException(status_code=502, detail="catalog unavailable") from exc
 
 
-@router.get("/api/market/trade-stats")
+@router.get("/api/market/trade-stats", dependencies=[Depends(http.fresh_for(market_board.MARKET_BOARD_BROWSER_TTL_SEC))])
 async def api_market_trade_stats() -> dict[str, Any]:
     """Per-ISIN latest-day trade statistics (turnover, avg price, largest trade)."""
     loop = asyncio.get_running_loop()

@@ -33,6 +33,25 @@ def _json_safe(value):
     return str(value)
 
 
+def fresh_for(seconds: int):
+    """Declare, on a route that returns plain data, how long its answer stays fresh.
+
+    Use as ``dependencies=[Depends(http.fresh_for(300))]``. It is the same
+    declaration ``_etag_json`` makes with ``max_age``; for member data
+    PrivateApiCacheMiddleware turns it into X-Max-Age, which the app's
+    per-account memory reads (the browser's own cache stays off). An error
+    answer (HTTPException) carries none of it, so a failure is never kept.
+    """
+    seconds = max(0, int(seconds))
+
+    def declare_freshness(response: Response) -> None:
+        if seconds:
+            response.headers["Cache-Control"] = f"public, max-age={seconds}"
+
+    declare_freshness.fresh_for_seconds = seconds
+    return declare_freshness
+
+
 # ---------------------------------------------------------------------------
 # ТЗ v1.2 §7–§9, §4, §10.9 — one calc layer, one universe, cached by content.
 # ---------------------------------------------------------------------------

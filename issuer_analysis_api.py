@@ -30,6 +30,7 @@ from fastapi.responses import Response
 from fastapi.routing import APIRoute
 
 import issuer_financials as financials
+import server.http as http
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 import bonds as bond_math
@@ -829,7 +830,7 @@ def issuer_financial_analysis(issuer_id: str, standard: Literal['nsbu', 'ifrs']=
     return {'ok': True, 'api_version': API_VERSION, **financials.financial_snapshot(financials.resolve_issuer(issuer_id), standard, period, scope)}
 
 
-@router.get('/issuers/{issuer_id}/ai-report')
+@router.get('/issuers/{issuer_id}/ai-report', dependencies=[Depends(http.fresh_for(300))])
 def issuer_ai_report(issuer_id: str, standard: Literal['nsbu', 'ifrs']=Query(...), period: str | None=Query(default=None, pattern='^\\d{4}(?:Q[1-4])?$'), scope: Literal['separate', 'consolidated']='separate', lang: Literal['ru', 'uz', 'en']='ru', summary: bool=False, version: str | None=Query(default=None, min_length=1, max_length=200, pattern='^[A-Za-z0-9_-]+$')) -> dict[str, Any]:
     issuer = financials.resolve_issuer(issuer_id)
     if isinstance(version, str):

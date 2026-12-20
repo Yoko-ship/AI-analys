@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import server.market.patterns as market_patterns
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 from functools import partial
 from typing import Any
@@ -18,7 +18,7 @@ import server.market.history as market_history
 router = APIRouter()
 
 
-@router.get("/api/company/{ticker}/metrics")
+@router.get("/api/company/{ticker}/metrics", dependencies=[Depends(http.fresh_for(300))])
 async def api_company_metrics(ticker: str, months: int = 12,
                               days: int | None = None,
                               window: str | None = None) -> dict[str, Any]:
@@ -94,7 +94,7 @@ async def api_company_metrics(ticker: str, months: int = 12,
         trace.close()
 
 
-@router.get("/api/price-history/{ticker}")
+@router.get("/api/price-history/{ticker}", dependencies=[Depends(http.fresh_for(300))])
 async def api_price_history(ticker: str, months: int = 12, include_unknown: bool = False) -> dict[str, Any]:
     """Close price history for a ticker via UZSE ISIN lookup.
 

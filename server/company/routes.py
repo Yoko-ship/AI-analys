@@ -40,7 +40,7 @@ import identity.users as identity_users
 router = APIRouter()
 
 
-@router.get("/api/securities")
+@router.get("/api/securities", dependencies=[Depends(http.fresh_for(300))])
 async def api_securities() -> dict[str, Any]:
     """Return the full securities map {ticker: info}."""
     try:
@@ -258,7 +258,7 @@ async def api_company_chart_event_eps(request: Request, ticker: str, period: str
     return http._etag_json(request, {"ok": True, "ticker": ticker, "period": period, "eps": eps}, max_age=300)
 
 
-@router.get("/api/company/{ticker}/registry")
+@router.get("/api/company/{ticker}/registry", dependencies=[Depends(http.fresh_for(300))])
 async def api_company_registry(ticker: str) -> dict[str, Any]:
     """Resolve the ticker through OpenInfo and fetch its full Soliq record.
 
@@ -281,7 +281,7 @@ async def api_company_registry(ticker: str) -> dict[str, Any]:
     return http._json_safe({"ok": True, **result})
 
 
-@router.get("/api/securities/{ticker}/info")
+@router.get("/api/securities/{ticker}/info", dependencies=[Depends(http.fresh_for(300))])
 async def api_securities_info(ticker: str, language: str = "ru") -> dict[str, Any]:
     """Return company info including Wikipedia extract for a ticker."""
     ticker = ticker.upper()

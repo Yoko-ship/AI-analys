@@ -42,6 +42,17 @@ def include_member_router(app, router):
     app.include_router(mounted)
 
 
+def _declared_max_age(cache_control: bytes) -> int:
+    for directive in cache_control.decode('latin-1').split(','):
+        name, _, value = directive.strip().partition('=')
+        if name.lower() == 'max-age':
+            try:
+                return max(0, int(value.strip().strip('"')))
+            except ValueError:
+                return 0
+    return 0
+
+
 class PrivateApiCacheMiddleware:
     def __init__(self, app):
         self.app = app
@@ -58,8 +69,15 @@ class PrivateApiCacheMiddleware:
                     await send(message)
                     return
                 headers = [(k, v) for k, v in message.get('headers', [])
-                           if k.lower() != b'cache-control']
-                message['headers'] = [*headers, (b'cache-control', b'private, no-store')]
+                           if k.lower() not in (b'cache-control', b'x-max-age')]
+                headers.append((b'cache-control', b'private, no-store'))
+                # The browser's cache is keyed by URL, not by account, so it stays
+                # off; the freshness the route declared goes to the app's own
+                # per-account memory instead (session/sharedReads.js).
+                seconds = _declared_max_age(existing) if 200 <= message.get('status', 0) < 300 else 0
+                if seconds:
+                    headers.append((b'x-max-age', str(seconds).encode()))
+                message['headers'] = headers
             await send(message)
         private = scope['type'] == 'http' and scope.get('path', '').startswith('/api/')
         await self.app(scope, receive, private_send if private else send)
