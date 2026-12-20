@@ -491,3 +491,54 @@ def test_verified_uzas_balance_repair_is_atomic_on_postgres(pg_catalogue, monkey
     monkeypatch.setattr(balance_repair, 'verified_balance', unverified)
     assert balance_repair.rollback_unverified(backup_dir=tmp_path/'backup', apply=True)['restored'] == 1
     assert data_quality.approved_corrections_for('UZAS', 'NSBU', 2026, 2)['total_assets'] == 228022545.4
+
+
+# Every API read checks the member's session. Opening a new PostgreSQL
+# connection for each check (TCP, authentication, then the query) cost more
+# than the query itself, and writing last_seen_at on every read turned page
+# loads into a burst of writes to one row.
+
+def test_session_checks_reuse_connections(pg_store, monkeypatch):
+    import identity.database as identity_database
+    _, token = pg_store.accounts.register_user("pool@example.test", "example-pass-123", "Pool")
+    assert pg_store.sessions.get_user_by_token(token)
+    opened = []
+    real_connect = identity_database.connect
+    monkeypatch.setattr(identity_database, "connect", lambda *a, **k: opened.append(1) or real_connect(*a, **k))
+    for _ in range(20):
+        assert pg_store.sessions.get_user_by_token(token)
+    assert len(opened) <= 1
+
+
+def test_last_seen_is_written_at_most_once_a_minute(pg_store, monkeypatch):
+    import identity.clock as identity_clock
+    start = datetime(2026, 12, 20, 9, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(identity_clock, "_utcnow", lambda: start)
+    _, token = pg_store.accounts.register_user("seen@example.test", "example-pass-123", "Seen")
+
+    def last_seen():
+        with pg_store.database.connect() as conn:
+            return conn.execute("SELECT last_seen_at FROM web_sessions WHERE revoked_at IS NULL ORDER BY id DESC LIMIT 1").fetchone()["last_seen_at"]
+
+    for seconds, expected in ((10, start), (59, start), (61, start + timedelta(seconds=61))):
+        monkeypatch.setattr(identity_clock, "_utcnow", lambda s=seconds: start + timedelta(seconds=s))
+        assert pg_store.sessions.get_user_by_token(token)
+        assert last_seen() == expected, seconds
+
+
+def test_a_revoked_session_is_refused_on_the_next_read_with_pooled_connections(pg_store):
+    _, token = pg_store.accounts.register_user("revoke@example.test", "example-pass-123", "Revoke")
+    assert pg_store.sessions.get_user_by_token(token)
+    assert pg_store.sessions.revoke_token(token)
+    assert pg_store.sessions.get_user_by_token(token) is None
+
+
+def test_a_failed_statement_does_not_poison_the_next_borrower(pg_store):
+    with pytest.raises(psycopg.errors.DivisionByZero):
+        with pg_store.database.connect() as conn:
+            conn.execute("SELECT 1 / 0")
+    for _ in range(3):
+        with pg_store.database.connect() as conn:
+            assert conn.execute("SELECT 1 AS one").fetchone()["one"] == 1
+    _, token = pg_store.accounts.register_user("after@example.test", "example-pass-123", "After")
+    assert pg_store.sessions.get_user_by_token(token)

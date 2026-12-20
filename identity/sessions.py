@@ -10,6 +10,9 @@ import identity.users as identity_users
 import secrets
 
 
+LAST_SEEN_RESOLUTION = timedelta(seconds=60)
+
+
 class Sessions:
     def __init__(self, database):
         self.database = database
@@ -50,7 +53,8 @@ class Sessions:
             row = conn.execute(
                 """
                 SELECT u.id, u.email, u.full_name, u.avatar_data_url, u.created_at,
-                       u.last_login_at, u.is_active, u.email_verified, u.tier, u.subscription_until
+                       u.last_login_at, u.is_active, u.email_verified, u.tier, u.subscription_until,
+                       s.last_seen_at AS session_last_seen_at
                 FROM web_sessions s
                 JOIN web_users u ON u.id = s.user_id
                 WHERE s.token_hash = %s
@@ -60,7 +64,10 @@ class Sessions:
                 """,
                 (token_hash, now),
             ).fetchone()
-            if row:
+            # Every API read checks the session, so a page load is a burst of
+            # checks on one row; «last seen» needs minutes, not each read.
+            seen = row and row.get("session_last_seen_at")
+            if row and (seen is None or now - seen >= LAST_SEEN_RESOLUTION):
                 conn.execute(
                     "UPDATE web_sessions SET last_seen_at = %s WHERE token_hash = %s",
                     (now, token_hash),
