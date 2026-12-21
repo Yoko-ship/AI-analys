@@ -167,11 +167,16 @@ def _withhold_balance(data: dict[str, Any]) -> list[dict[str, Any]]:
     for period, (total, funding) in unbalanced(series).items():
         for field in BALANCE_FIELDS:
             series[field]['values'].pop(period, None)
+        notes.append({'period': period, 'code': 'BALANCE_MISMATCH', 'fields': list(BALANCE_FIELDS),
+                      'assets': total, 'equity_and_liabilities': funding})
+    # A balance withheld here or before (server.company.financials
+    # .filed_balances holds it to the filing's own passive total) takes the
+    # ratios struck on it: CBSK 2021's ROA of 0.15% stood on ×100 assets.
+    for period in {gap['period'] for gap in (data.get('data_gaps') or []) + notes
+                   if gap.get('code') == 'BALANCE_MISMATCH'}:
         for ratio, inputs in RATIO_INPUTS.items():
             if set(inputs) & set(BALANCE_FIELDS):
                 ((series.get(ratio) or {}).get('values') or {}).pop(period, None)
-        notes.append({'period': period, 'code': 'BALANCE_MISMATCH', 'fields': list(BALANCE_FIELDS),
-                      'assets': total, 'equity_and_liabilities': funding})
     return notes
 
 

@@ -135,3 +135,18 @@ def test_a_real_workbook_keeps_its_passive_total():
                         .read_text(encoding="utf-8"))["form"]
     values = parsing.compute_filing_values(stored, stored)["source_values"]
     assert values["balance"]["funding_end"] == pytest.approx(values["total_assets"])
+
+
+def test_a_ratio_struck_on_a_withheld_balance_goes_with_it():
+    # filed_balances withholds the totals; ROA, worked out by the feed from the
+    # ×100 assets (CBSK 2021: 0.15%), must not stay beside the note.
+    from server.company import quality_marks
+    data = {"series": {"roa": {"unit": "%", "money": False, "values": {"2021": 0.15, "2020": 20.82}},
+                       "net_margin": {"unit": "%", "money": False, "values": {"2021": 37.3}}},
+            "data_gaps": [{"period": "2021", "code": "BALANCE_MISMATCH",
+                           "fields": ["total_assets", "total_equity", "total_liabilities"],
+                           "assets": 1.386e16, "equity_and_liabilities": 1.386e14}]}
+    data = quality_marks.apply(data)
+    assert data["series"]["roa"]["values"] == {"2020": 20.82}
+    assert data["series"]["net_margin"]["values"] == {"2021": 37.3}
+    assert [g["code"] for g in data["data_gaps"]] == ["BALANCE_MISMATCH"]
