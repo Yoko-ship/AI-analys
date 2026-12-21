@@ -200,6 +200,24 @@ def test_a_filing_dated_one_way_and_contradicted_through_the_chain_is_withdrawn(
     assert verdicts["3"]["year"] is None
 
 
+def test_a_quarter_label_does_not_overturn_an_annual_chain():
+    # O'zbekneftgaz lists its 2017 quarters under 2016, its 2018 ones under
+    # 2017: the "first quarter of 2017" opens on the closing of the 2017
+    # annual. With 2016-2018 undated, 2814 is dated 2018 by the known 2019,
+    # and 2187 is then put in 2017 by 2814 and in 2016 by the quarter. The
+    # quarter's label must not withdraw 2814 and date 2187 (and 1140 after
+    # it) a year early: 2187 stays unresolved instead.
+    s15, s16, s17, s18, s19 = (series(n) for n in (15, 16, 17, 18, 19))
+    known = statement("3280", s18, s19, year=2019, published="2020-06-30")
+    run = [statement("2814", s17, s18, published="2019-06-30"),
+           statement("2187", s16, s17, published="2018-06-30"),
+           statement("1140", s15, s16, published="2017-06-30")]
+    verdicts = infer(known, *run, quarters=[first_quarter("4993", s17, 2017)])
+    assert verdicts["2814"]["year"] == 2018
+    assert verdicts["2187"]["year"] is None
+    assert verdicts["1140"]["year"] is None
+
+
 def test_describe_names_the_links():
     known = statement("1", Y2019, Y2020, year=2020, published="2021-06-30")
     verdict = infer(known, statement("2", Y2020, Y2021, published="2022-06-30"))["2"]

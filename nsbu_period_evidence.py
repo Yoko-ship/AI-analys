@@ -43,8 +43,15 @@ from typing import Any, Iterable
 # column copied between two filings differs by at most that rounding.
 TOLERANCE = 1.0
 # A link holds when at least MIN_LINES of the lines it can compare agree and
-# they are at least MIN_SHARE of those lines. Calibrated on 68 issuers' annual
-# and quarterly listings (see tests/test_nsbu_period_evidence.py).
+# they are at least MIN_SHARE of those lines. Calibrated on the annual and
+# quarterly listings of the 63 local issuers that have them (2026-12): of
+# 16,327 comparisons between filings of different years, 13 reach a fifth of
+# their lines, and each is a mislabelled annual or quarter, a copy, or a
+# quarter reprinting an old opening balance; of 1,360 between consecutive
+# years, 1,207 pass and 72 more fall between a fifth and a half (restated
+# years). Leaving each of 559 catalogued annuals undated in turn,
+# 394 are dated back to their year, 164 refused, and the one other answer is
+# Mikrokreditbank's mislabelled 334 below.
 MIN_LINES = 5
 MIN_SHARE = 0.5
 
@@ -237,9 +244,14 @@ def infer_years(annuals: list[dict], quarters: Iterable[dict] = (), *, today: da
                 else:
                     failed.update(rivals)
                     failed.add(filing["id"])
-            elif year is None and filing["id"] not in dated and len({l["year"] for l in verdict["evidence"]}) > 1:
+            elif year is None and filing["id"] not in dated and len(
+                    {l["year"] for l in verdict["evidence"] if not l["anchor_quarter"]}) > 1:
                 # A filing dated here that puts another in two years at once
-                # was itself dated on too little: withdraw it, not the known ones.
+                # was itself dated on too little: withdraw it, not the known
+                # ones. Only annuals can outvote it: a quarter's label is a
+                # stamp too, and can be a year off (O'zbekneftgaz lists its
+                # 2017 quarters under 2016), so a clash with a quarter only
+                # leaves the filing it touches unresolved.
                 failed.update(l["anchor"] for l in verdict["evidence"]
                               if l["anchor"] in dated and not l["anchor_quarter"])
             verdicts[filing["id"]] = verdict
