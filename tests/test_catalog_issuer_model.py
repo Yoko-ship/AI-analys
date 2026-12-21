@@ -101,3 +101,65 @@ def test_a_bank_year_with_a_filed_but_unusable_pnl_stays_choosable():
     y2024 = co.grid['keys'].index('2024')
     assert not m.bank_pl_ok(co, y2024)
     assert y2024 in m.avail_years(co)
+
+
+# ------------------------------------------------------------ net loans
+def _bank(**lines):
+    """HMKB's 2025 balance with some loan lines replaced."""
+    co = load('HMKB')
+    j = co.grid['keys'].index('2025')
+    a = co.g('A', j) / 100000  # the tests' numbers are in units of 1/100 000 of total assets
+    for code, value in lines.items():
+        co.d.setdefault(code, [None] * co.grid['n'])[j] = None if value is None else value * a
+    co._ok = None
+    return co, j
+
+
+def test_net_loans_come_from_their_parts_when_line_7g_is_empty():
+    # AGBA 9 мес. 2026, INFB, GRBK 2025: 7г is filed as 0 although 7а and 7в are there.
+    co, j = _bank(NL=0, L7A=30000, L7B=500, RES=1200)
+    assert m.bank_checked(co)[j]['NL'] == pytest.approx(co.g('L7A', j) + co.g('L7B', j) - co.g('RES', j))
+    assert m.bank_checked(co)[j]['RES'] == pytest.approx(co.g('RES', j))
+
+
+def test_a_reserve_filed_with_a_minus_sign_is_still_taken_off():
+    # ORFI 9 мес. 2026, GRBK 9 мес. 2026: 7в = −204 167 and 7г = 7а − 204 167.
+    co, j = _bank(NL=0, L7A=30000, L7B=0, RES=-1200)
+    assert m.bank_checked(co)[j]['NL'] == pytest.approx(co.g('L7A', j) + co.g('RES', j))
+    assert m.bank_checked(co)[j]['RES'] == pytest.approx(-co.g('RES', j))
+
+
+def test_line_7g_that_skipped_the_reserve_gives_way_to_the_sum_line_7_confirms():
+    # AGBA 2024: 7г = 7а = 59 436 048 while line 7 = 7а − 7в = 58 445 900.
+    co, j = _bank(NL=30000, L7A=30000, L7B=0, RES=1200, L7=28800)
+    assert m.bank_checked(co)[j]['NL'] == pytest.approx(co.g('L7', j))
+
+
+def test_a_filed_7g_that_agrees_with_its_parts_is_kept():
+    co = load('HMKB')
+    j = co.grid['keys'].index('2025')
+    filed = co.g('NL', j)
+    assert filed and m.bank_checked(co)[j]['NL'] == pytest.approx(filed)
+
+
+def test_line_7_alone_is_not_taken_as_net_loans():
+    # Line 7 is gross at some banks (TRSB 9 мес. 2026) and net at others (AGBA): alone it decides nothing.
+    co, j = _bank(NL=0, L7A=None, L7B=None, RES=1200, L7=30000)
+    assert m.bank_checked(co)[j]['NL'] is None
+
+
+def test_a_small_loan_book_its_parts_confirm_is_kept():
+    # OCBK 2025: loans are 4% of assets, 7г = 7а − 7в exactly.
+    co, j = _bank(NL=3990, L7A=4000, L7B=0, RES=10, L7=4000)
+    assert m.bank_checked(co)[j]['NL'] == pytest.approx(co.g('NL', j))
+
+
+def test_a_stray_7g_gives_way_to_its_parts():
+    # BRBN 2025: 7г = 74 949 against 7а − 7в = 24 228 071.
+    co, j = _bank(NL=200, L7A=60000, L7B=0, RES=800)
+    assert m.bank_checked(co)[j]['NL'] == pytest.approx(co.g('L7A', j) - co.g('RES', j))
+
+
+def test_a_small_7g_nothing_confirms_is_not_taken():
+    co, j = _bank(NL=3990, L7A=None, L7B=None, RES=None)
+    assert m.bank_checked(co)[j]['NL'] is None

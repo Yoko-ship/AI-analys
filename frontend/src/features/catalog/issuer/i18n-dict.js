@@ -5,6 +5,9 @@
  * fails when a text of the page has no entry here.
  */
 export const DICT = {
+  "Чистые кредиты не определить: строка 7г пустая или мала, а строк 7а и 7в, чтобы её проверить, нет": ["Sof kreditlarni aniqlab bo'lmaydi: 7g satri bo'sh yoki kichik, uni tekshirish uchun 7a va 7v satrlari yo'q", "Net loans cannot be set: line 7g is empty or small, and lines 7a and 7v to check it are missing"],
+  "Ценные бумаги": ["Qimmatli qog'ozlar", "Securities"],
+  "РЕПО": ["REPO", "Repo"],
   "От совокупного дохода к чистой прибыли": ["Jami daromaddan sof foydagacha", "From total income to net profit"],
   "справа доля от совокупного дохода": ["o'ngda jami daromaddagi ulush", "right: share of total income"],
   "Ширина потока пропорциональна сумме. Зелёным — то, что остаётся и приходит, красным — расходы. Проценты — доля от узла «{first}».": ["Oqim kengligi summaga mutanosib. Yashil — qoladigan va keladigan mablag', qizil — xarajatlar. Foizlar — «{first}» tuguniga nisbatan ulush.", "Flow width is proportional to the amount. Green is what remains and comes in, red is expenses. Percentages are shares of «{first}»."],
@@ -339,7 +342,6 @@ export const DICT = {
   "Кредиты и лизинг, брутто (стр. 7)": ["Kreditlar va lizing, brutto (7-qator)","Loans and leases, gross (line 7)"],
   "Кредиты к депозитам": ["Kreditlarning depozitlarga nisbati","Loans to deposits"],
   "Кредиты к депозитам, %": ["Kreditlarning depozitlarga nisbati, %","Loans to deposits, %"],
-  "Кредиты меньше 10% активов — строка, похоже, не заполнена": ["Kreditlar aktivlarning 10% idan kam — qator to'ldirilmaganga o'xshaydi","Loans are under 10% of assets — the line seems not to be filled in"],
   "кредиты на 100 сум депозитов клиентов": ["mijozlar depozitlarining 100 so'miga kreditlar","loans per 100 UZS of customer deposits"],
   "Кредиты, чистые": ["Kreditlar, sof","Loans, net"],
   "Кредиты/депозиты": ["Kreditlar/depozitlar","Loans/deposits"],

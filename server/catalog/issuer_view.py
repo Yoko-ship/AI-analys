@@ -181,7 +181,7 @@ def bank_parts(co: m.Issuer, j):
 
     a = checked['A']
     parts = [('Кредиты', checked['NL'] or 0), ('Касса', g('CASH')), ('Средства в ЦБ', g('CBU')), ('Другие банки', g('IB')),
-             ('Инвестиции', g('INV'))]
+             ('Ценные бумаги', g('TSN') or g('S4')), ('Инвестиции', g('INV')), ('РЕПО', g('REPO'))]
     parts.append(('Прочее', max(0, (a or 0) - sum(v for _, v in parts))))
     dd = checked['DD']
     liab = ([('Депозиты до востребования', dd['d']), ('Сберегательные депозиты', dd['s']), ('Срочные депозиты', dd['t'])] if dd

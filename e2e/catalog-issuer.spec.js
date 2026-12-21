@@ -420,3 +420,10 @@ test('a bank\'s income flow starts from its total income, made of interest and n
   await expect(issuer.locator('.wr').first()).toContainText('Совокупный доход');
   await expect(issuer.locator('.wr').first()).toContainText('100%');
 });
+
+test('a bank\'s balance shows reverse repo as its own part, not inside «Прочее»',async({page})=>{
+  await setup(page,{ticker:'HMKB',func:'BS',query:'&y=2024'});
+  const card=page.getByTestId('issuer-page').locator('.card.box').filter({has:page.getByRole('heading',{name:'Из чего состоит баланс банка'})});
+  await expect(card).toBeVisible();
+  await expect(card.getByText('РЕПО',{exact:true}).first()).toBeVisible();
+});

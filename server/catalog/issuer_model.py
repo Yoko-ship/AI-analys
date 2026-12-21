@@ -26,7 +26,7 @@ THOUSAND_TO_BASE = 1e-3
 BANK_LINES = {
     'II': 'BANK_PL:1л', 'IL': 'BANK_PL:1з', 'IE': 'BANK_PL:2л', 'PR': 'BANK_PL:3а', 'NI': 'BANK_PL:4е', 'NE': 'BANK_PL:5е',
     'OPX': 'BANK_PL:7з', 'PBT': 'BANK_PL:9', 'NP': 'BANK_PL:11',
-    'CASH': 'BANK_BS:1', 'CBU': 'BANK_BS:2', 'IB': 'BANK_BS:3', 'TS': 'BANK_BS:4а', 'INVG': 'BANK_BS:5а', 'INV': 'BANK_BS:5в',
+    'CASH': 'BANK_BS:1', 'CBU': 'BANK_BS:2', 'IB': 'BANK_BS:3', 'S4': 'BANK_BS:4', 'TS': 'BANK_BS:4а', 'TSN': 'BANK_BS:4г', 'INVG': 'BANK_BS:5а', 'INV': 'BANK_BS:5в',
     'REPO': 'BANK_BS:6', 'L7': 'BANK_BS:7', 'L7A': 'BANK_BS:7а', 'L7B': 'BANK_BS:7б', 'RES': 'BANK_BS:7в', 'NL': 'BANK_BS:7г',
     'BILL': 'BANK_BS:8а', 'A': 'BANK_BS:14', 'DD': 'BANK_BS:15', 'SD': 'BANK_BS:16', 'TD': 'BANK_BS:17',
     'DEP': 'DERIVED:customer_funds', 'DUE': 'BANK_BS:19', 'BOR': 'BANK_BS:21', 'SUB': 'BANK_BS:22', 'L': 'BANK_BS:25', 'E': 'BANK_BS:30',
@@ -212,6 +212,33 @@ def industry_history(co: Issuer) -> list[dict]:
 
 
 # --------------------------------------------------------------------- banks
+def _net_loans(g, i, a):
+    """Net loans and leases of a sound balance, or None.
+
+    Line 7г is the filed net amount, but some banks leave it 0 (AGBA, INFB), file
+    a stray figure (BRBN 2025: 75 bn against 24 trn of loans) or copy 7а into it
+    without taking the reserve off (AGBA 2024); some file the reserve 7в with a
+    minus sign (ORFI, GRBK). The parts 7а + 7б − |7в| confirm 7г, replace it when
+    it is missing or stray, and win over it when line 7 sides with them. A 7г that
+    nothing confirms must be a tenth of the assets to count. Line 7 alone decides
+    nothing: banks file it gross or net.
+    """
+    filed = g('NL', i) if _gt(g('NL', i), 0) else None
+    loans, leases, res = g('L7A', i), g('L7B', i), g('RES', i)
+    parts = (loans or 0) + (leases or 0) - abs(res) if _gt(loans, 0) and res is not None else None
+    parts = parts if _gt(parts, 0) else None
+    if parts is None:
+        return filed if _gt(filed, 0.1 * a) else None
+    if filed is None:
+        return parts
+    tol = 0.001 * a
+    if abs(filed - parts) <= tol:
+        return filed
+    line7 = g('L7', i)
+    sides_with_parts = line7 is not None and abs(line7 - parts) <= tol and abs(line7 - filed) > tol
+    return parts if sides_with_parts or filed <= 0.1 * a else filed
+
+
 def bank_checked(co: Issuer) -> list[dict]:
     """Validated balance lines per period (ТЗ «Проверки перед расчётом»)."""
     if co._ok is not None:
@@ -220,7 +247,7 @@ def bank_checked(co: Issuer) -> list[dict]:
     for i in range(co.grid['n']):
         a, liab, e = g('A', i), g('L', i), g('E', i)
         bal = _gt(a, 0) and _gt(e, 0) and _gt(liab, 0) and abs(a - liab - e) / a < 0.08
-        nl = g('NL', i) if bal and _gt(g('NL', i), 0.1 * a) else None
+        nl = _net_loans(g, i, a) if bal else None
         ii, ie = g('II', i), g('IE', i)
         ab = (g('L7A', i) or 0) + (g('L7B', i) or 0)
         gl = None
@@ -229,14 +256,14 @@ def bank_checked(co: Issuer) -> list[dict]:
                 gl = ab
             elif _gt(g('L7', i), 0.1 * a):
                 gl = g('L7', i)
-            elif nl is not None and _ge0(g('RES', i)):
-                gl = nl + (g('RES', i) or 0)
+            elif nl is not None and g('RES', i) is not None:
+                gl = nl + abs(g('RES', i))
         iea = None
         if gl is not None:
             iea = sum(g(c, i) or 0 for c in ('CBU', 'IB', 'TS', 'INVG', 'REPO')) + gl + (g('BILL', i) or 0)
         dsum = (g('DD', i) or 0) + (g('SD', i) or 0) + (g('TD', i) or 0)
         dep = g('DEP', i) if bal and _gt(g('DEP', i), 0) else None
-        res = g('RES', i)
+        res = abs(g('RES', i)) if g('RES', i) is not None else None
         out.append({
             'bal': bal, 'A': a if bal else None, 'L': liab if bal else None, 'E': e if bal else None, 'NL': nl, 'GL': gl,
             'IEA': iea if iea is not None and iea > 0.3 * a and iea < 1.05 * a else None, 'DEP': dep,
@@ -409,7 +436,7 @@ def dq_checks(co: Issuer) -> list[dict]:
                     add('warn', 'bal', i, 'balance_drift', pct=pc)
             elif a is not None:
                 add('block', 'bal', i, 'bank_balance_total_missing')
-            if checked[i]['bal'] and (g('NL', i) is None or g('NL', i) <= 0.1 * a):
+            if checked[i]['bal'] and checked[i]['NL'] is None:
                 add('warn', 'part', i, 'loans_unfilled')
             ds = (g('DD', i) or 0) + (g('SD', i) or 0) + (g('TD', i) or 0)
             dep = g('DEP', i)

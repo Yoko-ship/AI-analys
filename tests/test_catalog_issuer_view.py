@@ -465,3 +465,28 @@ def test_a_bank_without_non_interest_income_has_no_share_base():
     pl = v.bank_pl(co, 5)
     assert all(s['share'] is None for s in pl['bridge']['segs']), 'no total income: no share of something else'
     assert pl['flow'].get('error') == 'loss' or 'src' not in pl['flow']
+
+
+def test_a_bank_balance_shows_securities_and_repo_instead_of_hiding_them_in_other():
+    # TRSB 9 мес. 2026: reverse repo alone is 28% of assets and used to sit in «Прочее».
+    co = load('HMKB')
+    j = co.grid['keys'].index('2025')
+    a = co.g('A', j)
+    for code in ('S4', 'TS', 'TSN'):
+        co.d.setdefault(code, [None] * co.grid['n'])
+    # Line 4а is before reserves; the balance adds up from the net 4г (or line 4 when 4г is not filed).
+    co.d['S4'][j], co.d['TS'][j], co.d['TSN'][j], co.d['REPO'][j] = 0.1 * a, 0.11 * a, 0.1 * a, 0.2 * a
+    (_, parts), _ = v.bank_parts(co, j)
+    got = dict(parts)
+    assert got['Ценные бумаги'] == pytest.approx(0.1 * a) and got['РЕПО'] == pytest.approx(0.2 * a)
+    assert sum(got.values()) == pytest.approx(a) or got['Прочее'] == 0
+
+
+def test_a_bank_balance_takes_line_4_when_net_securities_are_not_filed():
+    co = load('HMKB')
+    j = co.grid['keys'].index('2025')
+    for code in ('S4', 'TS', 'TSN'):
+        co.d.setdefault(code, [None] * co.grid['n'])
+    co.d['S4'][j], co.d['TS'][j], co.d['TSN'][j] = 581.8, 581.1, 0
+    (_, parts), _ = v.bank_parts(co, j)
+    assert dict(parts)['Ценные бумаги'] == pytest.approx(581.8)
