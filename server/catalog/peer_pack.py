@@ -97,15 +97,33 @@ def _slot(key) -> str:
     return f'asof:{key}' if len(key) == 10 and key[4] == '-' else key
 
 
-def _values(table, wanted):
-    """{line: {slot: number}} of the lines the page reads; TTM is never a period."""
+def lines_of(table):
+    """Every line a columns payload carries. The template view shows a chosen
+    few as its statement (`rows`) and keeps the rest, with the same
+    year-to-date cells, in `chart_rows` and `income_flow_rows`; the full view
+    leaves a year-to-date income cell `not_applicable`. Reading `rows` alone
+    lost bank line 5б from «9 мес.» of every bank, so currency dealing stayed
+    gross there (review of 21.12.2026)."""
+    seen, out = set(), []
+    for key in ('rows', 'chart_rows', 'income_flow_rows'):
+        for row in table.get(key) or []:
+            if row.get('id') not in seen:
+                seen.add(row.get('id'))
+                out.append(row)
+    return out
+
+
+def _values(table, wanted=None):
+    """{line: {slot: number}} of the lines the page reads (every line when
+    `wanted` is None); TTM is never a period."""
     keys = [c['key'] for c in table.get('columns') or []
             if c.get('basis') != 'ttm' and not str(c.get('key', '')).startswith('ttm:')]
     out = {}
-    for row in table.get('rows') or []:
-        if row.get('id') in wanted:
-            cells = row.get('cells') or {}
-            out[row['id']] = {_slot(key): _usable(cells.get(key)) for key in keys}
+    for row in lines_of(table):
+        if wanted is not None and row.get('id') not in wanted:
+            continue
+        cells = row.get('cells') or {}
+        out[row['id']] = {_slot(key): _usable(cells.get(key)) for key in keys}
     return out, [_slot(key) for key in keys]
 
 
@@ -132,7 +150,7 @@ def _issuer(company):
     kind = issuer_forms.drawn_kind(own)
     wanted = LINES[kind]
     sources = {issuer_forms.source_line(own, line) for line in wanted}
-    if not any(r.get('id') in sources for r in full.get('rows') or []):
+    if not any(r.get('id') in sources for r in lines_of(full)):
         return None
     template = load_columns(ticker, view='template', **read)
     full_values, full_slots = _values(full, sources)
