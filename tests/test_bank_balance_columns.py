@@ -206,3 +206,24 @@ def test_equal_lines_of_a_section_that_adds_up_stand():
              'current': {'value': value, 'quality': 'valid'}, 'previous': {'value': None, 'quality': 'missing'}}
             for code, value in amounts.items()]
     assert observations._copied_bank_lines(rows) == {}
+
+
+# ── a closing balance the bank's own arithmetic refutes, restated later ─────
+
+def test_a_year_end_balance_restated_in_balance_by_a_later_filing_replaces_the_broken_one(store):
+    # Octobank 2025 (Openinfo annual 431) files «Итого обязательств» as
+    # 169 394 413 beside total assets 12 201 759 061 and equity 1 020 971 144.
+    # Its 9M 2026 filing opens on the same assets, liabilities 11 180 787 917.
+    record('ocbk_2025_bank_form', ticker='OCBK', issuer_id='27', year=2025, quarter=0)
+    company('OCBK', '27')
+    alone = service.load('OCBK', view='full', include_sources=False, include_ratios=False)
+    cell = next(r for r in alone['rows'] if r['id'] == 'BANK_BS:25')['cells']['2025']
+    assert cell['quality'] == 'blocked' and cell['value'] == '169394413'
+    record('ocbk_2026q3_bank_form', ticker='OCBK', issuer_id='27', year=2026, quarter=3)
+    table = service.load('OCBK', view='full', include_sources=False, include_ratios=False)
+    cells = {r['id']: r['cells']['2025'] for r in table['rows'] if '2025' in r['cells']}
+    assert cells['BANK_BS:25']['value'] == '11180787917' and cells['BANK_BS:25']['quality'] == 'valid'
+    assert cells['BANK_BS:25']['role'] == 'COMPARATIVE'
+    assert cells['BANK_BS:14']['value'] == '12201759061'
+    # A line the annual files in balance keeps the annual's own figure.
+    assert cells['BANK_BS:15']['role'] == 'PRIMARY'

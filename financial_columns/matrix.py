@@ -12,8 +12,15 @@ def choose(items):
     if len(items) > 1:
         usable = [r for r in items if r.get('reason') not in {'EMPTY_BANK_BALANCE_COLUMN', 'BANK_BALANCE_DATE_UNRESOLVED', 'BANK_BALANCE_TOTALS_UNRESOLVED'}]
         items = usable or items
-    # A directly filed period takes precedence over a later comparison column.
+    # A directly filed period takes precedence over a later comparison column,
+    # unless the filing's own arithmetic blocks it and a later bank balance
+    # restates the date in balance (OCBK 2025: «Итого обязательств» 169 bn in
+    # the annual, 11 181 bn in the 9M 2026 opening column on the same assets).
     primary = [r for r in items if r.get('role') != 'COMPARATIVE']
+    if primary and all(r.get('quality') == 'blocked' and r.get('source_form') == 'BANK_BS' for r in primary):
+        restated = [r for r in items if r.get('role') == 'COMPARATIVE' and r.get('value') is not None
+                    and r.get('quality') in {'valid', 'warn'}]
+        primary = restated or primary
     items = primary or items
     signatures = {(r.get('value'), r.get('quality'), *(r.get(k) for k in periods.CONTEXT)) for r in items}
     if len(signatures) > 1:
