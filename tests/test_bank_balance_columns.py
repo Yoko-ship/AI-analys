@@ -177,3 +177,32 @@ def test_a_net_line_filed_at_nought_beside_a_positive_gross_is_a_gap(store):
         {'source_form': 'BANK_BS', 'source_code': code, 'source_url': 'u', 'sheet': 's',
          'current': {'value': value, 'quality': 'valid'}, 'previous': {'value': None, 'quality': 'missing'}}
         for code, value in (('8а', '500'), ('8б', '500'), ('8в', '0'))]) == {}
+
+
+# ── one amount filed on two lines of a section that no longer adds up ───────
+
+def test_an_amount_filed_on_two_lines_of_a_broken_section_is_on_neither(store):
+    # Agrobank 2021 (Openinfo annual 256) files 16 737 353 861 on both line 19
+    # «К оплате в другие банки» and line 21 «Кредиты к оплате»; lines 15–24
+    # then add to 45 979 bn against «Итого обязательств» 30 625 bn. Which line
+    # holds the amount the filing does not say, so neither is shown.
+    record('agba_2021_bank_form', ticker='AGBA', issuer_id='19', year=2021, quarter=0)
+    filed = lines('19', '2021-12-31')
+    for code in ('19', '21'):
+        assert filed[code]['value'] is None and filed[code]['reason'] == 'LINES_COPIED', code
+        assert filed[code]['raw_value'] == 16737353861
+    assert filed['25']['value'] == '30625016324' and filed['17']['value'] == '9500775000'
+    # Business Development Bank 2024: lines 2 and 3 both 4 200 764 925.
+    record('brbn_2024_bank_form', ticker='BRBN', issuer_id='23', year=2024, quarter=0)
+    filed = lines('23', '2024-12-31')
+    assert filed['2']['value'] is None and filed['3']['value'] is None
+    assert filed['1']['value'] == '657477014'
+
+
+def test_equal_lines_of_a_section_that_adds_up_stand():
+    url = 'https://new-api.openinfo.uz/api/v2/reports/export-excel/?report_type=annual&org_type=bank&report_id=1&lang=ru'
+    amounts = {'15': '500', '16': '0', '17': '500', '24': '100', '25': '1100'}
+    rows = [{'source_form': 'BANK_BS', 'source_code': code, 'source_url': url, 'sheet': 's',
+             'current': {'value': value, 'quality': 'valid'}, 'previous': {'value': None, 'quality': 'missing'}}
+            for code, value in amounts.items()]
+    assert observations._copied_bank_lines(rows) == {}

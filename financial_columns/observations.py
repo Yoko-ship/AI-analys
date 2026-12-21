@@ -73,6 +73,53 @@ def _unfilled_bank_lines(rows):
     return unfilled
 
 
+# The balance's sections: total and the lines it adds up. An asset net line
+# left unfilled counts at its gross amount for this check only.
+BANK_SECTIONS = (('14', ('1', '2', '3', '4г', '5в', '6', '7г', '8в', '9', '10', '11', '12г', '13')),
+                 ('25', tuple(str(code) for code in range(15, 25))), ('30', ('26', '27', '28', '29')))
+
+
+def _copied_bank_lines(rows):
+    """{(url, sheet, side): codes} of one positive amount filed on two lines of
+    a section that then misses its total by over 1% (AGBA 2021: 19 = 21 =
+    16 737 bn and lines 15–24 add to 45 979 bn against 30 625 bn; BRBN 2024:
+    2 = 3). The filing does not say which line holds it, so neither does.
+    In the local filings of 2020–2026 no section that adds up has two equal
+    lines."""
+    columns = {}
+    for row in rows:
+        if row.get('source_form') != 'BANK_BS':
+            continue
+        for side in ('current', 'previous'):
+            source = row[side]
+            if source.get('quality') == 'valid' and source.get('value') is not None:
+                columns.setdefault((row.get('source_url'), row.get('sheet'), side), {}).setdefault(
+                    row.get('source_code'), Decimal(source['value']))
+    nets = {net: (parent, details) for parent, details, _, net in BANK_SUBTOTALS if net}
+    copied = {}
+    for key, amount in columns.items():
+        for total, lines in BANK_SECTIONS:
+            if not amount.get(total):
+                continue
+            parts = []
+            for code in lines:
+                value = amount.get(code, Decimal(0))
+                if not value and code in nets:
+                    parent, details = nets[code]
+                    value = amount.get(parent) or sum(amount.get(c, Decimal(0)) for c in details)
+                parts.append(value)
+            if abs(sum(parts) - amount[total]) <= Decimal('0.01') * abs(amount[total]) + 1:
+                continue
+            seen = {}
+            for code in lines:
+                value = amount.get(code)
+                if value and value > 0:
+                    if value in seen:
+                        copied.setdefault(key, set()).update((seen[value], code))
+                    seen[value] = code
+    return copied
+
+
 def _single_period_bank_rows(doc):
     """Read a dated bank balance whose asset and funding sections share one amount heading."""
     from .nsbu import cell
@@ -295,6 +342,7 @@ def nsbu(documents):
         elif opening is not None and index in plan and bank_issues.get('previous') == 'BANK_BALANCE_DATE_UNRESOLVED':
             del bank_issues['previous']   # a filed closing balance dates it
         unfilled = _unfilled_bank_lines(rows)
+        copied = _copied_bank_lines(rows)
         for row in rows:
             for side in ('current', 'previous'):
                 source = row[side]
@@ -309,6 +357,9 @@ def nsbu(documents):
                 elif (row['source_form'] == 'BANK_BS' and value is not None
                       and row.get('source_code') in unfilled.get((row.get('source_url'), row.get('sheet'), side), ())):
                     value, quality, reason = None, 'blocked', 'UNFILLED_BANK_LINE'
+                elif (row['source_form'] == 'BANK_BS' and value is not None
+                      and row.get('source_code') in copied.get((row.get('source_url'), row.get('sheet'), side), ())):
+                    value, quality, reason = None, 'blocked', 'LINES_COPIED'
                 result.append({**{k:v for k,v in row.items() if k not in {'current', 'previous'}}, **source, 'value': value, 'quality': quality,
                                'standard': 'NSBU', 'scope': doc['scope'], 'issuer_id': doc['issuer_id'],
                                'period_end': when, 'period_start': when if row['kind'] == 'stock' else when[:4] + '-01-01',
