@@ -1126,54 +1126,41 @@ def _corroborate_annual_assets(conn, annual):
     return annual
 
 
-def _assets_from_passive_total(issuer_id, out: dict[str, dict[str, Any]]) -> None:
+def _assets_from_passive_total(ticker, issuer_id, out: dict[str, dict[str, Any]]) -> None:
     """Settle a bank period whose «14. Итого активов» is blank or nought from
-    the filed form's line 31 (catalogue.fields.passive_asset_total).
+    the filed form's line 31.
 
     The register and the loader copy line 14 as filed, so TNBN's 2017 annual
     reads «assets 0» although its form states 31 = 25 + 30 = 1 564 800 772.
-    The form the collector recorded (financial_columns.source_store) is read
-    for that period end; it must be the same statement — its line 30 is the
-    period's equity — and its sections must add up. A liabilities total left
-    nought beside it is line 25. The row says so in
-    ``assets_from_passive_total``, so the page names the source.
+    The form the collector recorded is read through the bank form's own totals
+    (financial_columns.bank_history.cells(totals=True)), where the line-31
+    rule lives, so the catalogue and the company page settle a period alike.
+    It must be the same statement — its line 30 is the period's equity. A
+    liabilities total left blank or nought beside it is line 25. The row says
+    so in ``assets_from_passive_total``, so the page names the source.
     """
     wanted = {period: fields for period, fields in out.items()
               if (fields.get("total_assets") is None or fields["total_assets"] <= 0)
               and fields.get("total_equity")}
     if not wanted or not issuer_id:
         return
-    from financial_columns import source_store
-    from issuer_financials import period_end
+    from financial_columns import bank_history
 
-    forms = {doc.get("period_end"): doc for doc in source_store.read(str(issuer_id), standard="NSBU", scope="separate")
-             if doc.get("template") == "bank"}
+    found = bank_history.cells(ticker, str(issuer_id), "bank", sorted(wanted), totals=True)
     for period, fields in wanted.items():
-        doc = forms.get(period_end(period))
-        if not doc:
+        cell = (found.get(period) or {}).get("total_assets") or {}
+        passive = cell.get("passive_total")
+        if not passive or abs(float(passive["equity"]) - fields["total_equity"]) > 1:
             continue
-        lines = {}
-        for row in doc.get("rows") or []:
-            value = (row.get("current") or {}).get("value")
-            if (row.get("source_form") == "BANK_BS" and row.get("unit") == "UZS_thousand"
-                    and row.get("source_code") in ("14", "25", "30", "31")):
-                lines.setdefault(row["source_code"], float(value) if value not in (None, "") else None)
-        equity = lines.get("30")
-        if equity is None or abs(equity - fields["total_equity"]) > 1:
-            continue
-        total = catalogue_fields.passive_asset_total(lines.get("14"), lines.get("25"), equity, lines.get("31"))
-        if total is None:
-            continue
-        source = next((row.get("source_url") for row in doc.get("rows") or []
-                       if row.get("source_form") == "BANK_BS" and row.get("source_code") == "31"), None)
-        fields["assets_from_passive_total"] = {"filed": fields.get("total_assets"), "source_url": source}
+        total = float(cell["value"])
+        fields["assets_from_passive_total"] = {"filed": fields.get("total_assets"), "source_url": cell.get("source_url")}
         fields["total_assets"] = total
         balance = dict(fields.get("balance") or {})
         balance["assets_end"] = total
         # Line 25 is part of the sum just checked: a liabilities total left
         # blank or nought beside it is that line.
         if fields.get("total_liabilities") is None or fields["total_liabilities"] <= 0:
-            fields["total_liabilities"] = balance["liabilities_end"] = lines["25"]
+            fields["total_liabilities"] = balance["liabilities_end"] = float(passive["liabilities"])
         fields["balance"] = balance
 
 
@@ -1365,7 +1352,7 @@ def get_financials_series(ticker: str, form: str = "NSBU") -> dict[str, dict[str
         _apply_registered_financial_corrections(t, f"{year}Q4", fields, form=form, quarter=0)
 
     if form == "NSBU":
-        _assets_from_passive_total(issuer_id, out)
+        _assets_from_passive_total(t, issuer_id, out)
 
     return out
 
@@ -1475,7 +1462,7 @@ def get_financials_series_quarterly(ticker: str, form: str = "NSBU") -> dict[str
         _apply_registered_financial_corrections(t, period, fields, form=form, quarter=int(period[-1]))
 
     if form == "NSBU":
-        _assets_from_passive_total(issuer_id, out)
+        _assets_from_passive_total(t, issuer_id, out)
 
     return out
 

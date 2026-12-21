@@ -130,6 +130,37 @@ def _total(parts):
 # Why a bank's total income was refused, as the Финансы gap note names it.
 WITHHELD = ('ZERO_GROSS_LINE', 'INCONSISTENT_CUMULATIVE_INCOME')
 
+_PASSIVE_CODES = ('14', '25', '30', '31')
+
+
+def _passive_totals(rows):
+    """A statement whose «14. Итого активов» is blank or nought takes line 31
+    as its asset total where 31 = 25 + 30 (catalogue.fields.passive_asset_total:
+    TNBN 2017 typed its total a row high; GRBK 2024 shifted its funding side
+    too and is refused). The cell keeps line 31's evidence and says what it
+    stands in for (``passive_total``), so the passport can show the check."""
+    from catalogue.fields import passive_asset_total
+
+    def amount(row):
+        return Decimal(row['value']) if row and row.get('value') is not None else None
+
+    statements = defaultdict(dict)
+    for row in rows:
+        if row['source_form'] == 'BANK_BS' and row.get('source_code') in _PASSIVE_CODES and row.get('unit') == 'UZS_thousand':
+            statements[(row.get('source_version'), row['period_end'])].setdefault(row['source_code'], row)
+    replaced, added = set(), []
+    for lines in statements.values():
+        assets, liabilities, equity, passive = (amount(lines.get(code)) for code in _PASSIVE_CODES)
+        if lines.get('31', {}).get('quality') not in {'valid', 'warn'}:
+            continue
+        if passive_asset_total(*(None if v is None else float(v) for v in (assets, liabilities, equity, passive))) is None:
+            continue
+        if '14' in lines:
+            replaced.add(id(lines['14']))
+        added.append({**lines['31'], 'metric_id': 'total_assets', 'passive_total': {
+            'filed': assets, 'liabilities': liabilities, 'equity': equity}})
+    return [row for row in rows if id(row) not in replaced] + added
+
 
 def cells(ticker, issuer_id, kind, periods, withheld=None, failed=None, totals=False, refused=None):
     """Per period, the bank's usable lines. ``withheld``, when given, receives
@@ -161,7 +192,8 @@ def cells(ticker, issuer_id, kind, periods, withheld=None, failed=None, totals=F
     bank_forms = [{**doc, 'rows': lines} for doc in documents
                   if (lines := [r for r in doc['rows'] if r['source_form'] in {'BANK_BS', 'BANK_PL'}])]
     statement_end = {doc['source_version']: doc['period_end'] for doc in bank_forms}
-    for row in observations.nsbu(bank_forms):
+    filed = observations.nsbu(bank_forms)
+    for row in _passive_totals(filed) if totals else filed:
         end = statement_end[row['source_version']]
         if row['source_form'] == 'BANK_BS' and row['period_end'] in wanted and row['metric_id'] in fields:
             source.append({**row, 'statement_period_end': end})
@@ -272,6 +304,14 @@ def passport(ticker, period, field, totals=False):
               'normalized_value': str(Decimal(original['value']) * 1000),
               'normalization_formula': 'raw × source scale (UZS)',
               'source_version': original['source_version'], 'sheet': original['sheet'], 'row': original['row']}
+    passive = cell.get('passive_total')
+    if passive:
+        # TNBN 2017: line 14 is nought; the total is line 31, which 25 + 30 make.
+        scaled = {k: None if v is None else int(Decimal(v) * 1000) for k, v in passive.items()}
+        return {**base, 'status': 'PASSIVE_TOTAL', 'value': int(Decimal(cell['value']) * 1000),
+                'filed_value': scaled['filed'], 'liabilities': scaled['liabilities'], 'equity': scaled['equity'],
+                'filing_links': [{'url': original['source_url'], 'period': period, 'code': ''}],
+                'reason': 'Line 14 of the filing is blank or nought; line 31, which its sections add up to, is shown.'}
     if (key in LINES or key in INCOME_LINES or key in TOTAL_LINES or key in PROFIT_LINE) and not cell.get('components'):
         return {**base, 'status': 'SOURCED', 'source': source}
     return {**base, 'status': 'DERIVED', 'formula': cell['formula'], 'source': source,

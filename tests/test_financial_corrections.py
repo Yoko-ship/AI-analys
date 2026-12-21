@@ -395,6 +395,19 @@ def test_a_bank_year_whose_asset_total_sits_a_row_high_takes_line_31(monkeypatch
             "severity": "info"} in notes
 
 
+def test_a_form_year_the_catalogue_lacks_names_its_line_31_total(monkeypatch, tmp_path, authenticated_reader):
+    """A year the page adds from the bank form alone (no catalogue row, as
+    GRBK 2021) takes its totals from the form, line 31 included, and says so
+    just as a catalogued year does."""
+    monkeypatch.setenv("CATALOG_DB_PATH", str(tmp_path / "XBNK.db"))
+    _file_bank_form("TNBN_2017", "XBNK", company=False)
+    body = _register_only(monkeypatch, tmp_path, "XBNK", "Xalq Banki")
+    assert "2017" in body["periods"]
+    assert body["series"]["total_assets"]["values"]["2017"] == 1_564_800_772 * 1000
+    notes = [g for g in body["data_gaps"] if g["period"] == "2017"]
+    assert [g["code"] for g in notes if g["code"] == "ASSETS_FROM_PASSIVE_TOTAL"] == ["ASSETS_FROM_PASSIVE_TOTAL"]
+
+
 def test_a_bank_year_whose_funding_side_is_shifted_too_stays_without_a_balance(
         monkeypatch, tmp_path, authenticated_reader):
     """GRBK's 2024 annual (report 382) shifts its liabilities as well: «25.
@@ -410,6 +423,25 @@ def test_a_bank_year_whose_funding_side_is_shifted_too_stays_without_a_balance(
         assert "2024" not in (body["series"].get(field) or {}).get("values", {}), field
     assert any(g["period"] == "2024" and g["code"] == "NO_ASSET_TOTAL" for g in body["data_gaps"])
     assert not any(g["code"] == "ASSETS_FROM_PASSIVE_TOTAL" for g in body["data_gaps"])
+
+
+@pytest.mark.parametrize("name,ticker,assets", [("TNBN_2017", "TNBN", 1_564_800_772), ("GRBK_2024", "GRBK", None)])
+def test_the_bank_form_totals_read_line_31_for_a_nought_asset_total(monkeypatch, tmp_path, name, ticker, assets):
+    """The page reads a bank period's totals from its stored form
+    (bank_history.cells(totals=True)), so the line-31 rule lives there: TNBN
+    2017's nought line 14 is its line 31, with the lines it adds up from;
+    GRBK 2024's 25 + 30 is not its 31, so no asset total is read."""
+    from financial_columns import bank_history
+
+    monkeypatch.setenv("CATALOG_DB_PATH", str(tmp_path / f"{ticker}.db"))
+    _file_bank_form(name, ticker)
+    year = name[-4:]
+    cell = bank_history.cells(ticker, ticker, "bank", [year], totals=True).get(year, {}).get("total_assets")
+    if assets is None:
+        assert cell is None
+        return
+    assert int(cell["value"]) == assets
+    assert cell["passive_total"] == {"filed": 0, "liabilities": 1_195_931_408, "equity": 368_869_364}
 
 
 def test_the_passport_of_a_line_31_total_names_line_31(monkeypatch, tmp_path, authenticated_reader):

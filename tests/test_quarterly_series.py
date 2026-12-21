@@ -473,5 +473,5 @@ class TestTheYearEndIsHeldToTheAnnualRules:
         series = body['series']
         assert series['total_assets']['values']['2017Q4'] == 1_564_800_772 * thousand
         assert series['total_liabilities']['values']['2017Q4'] == 1_195_931_408 * thousand
-        notes = {g['code'] for g in _notes(body, '2017Q4')}
-        assert 'ASSETS_FROM_PASSIVE_TOTAL' in notes and 'NO_ASSET_TOTAL' not in notes
+        codes = [g['code'] for g in _notes(body, '2017Q4')]
+        assert codes.count('ASSETS_FROM_PASSIVE_TOTAL') == 1 and 'NO_ASSET_TOTAL' not in codes

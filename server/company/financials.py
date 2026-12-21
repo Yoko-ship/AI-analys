@@ -378,17 +378,6 @@ def _settled_assets_passport(ticker: str, period: str, field: str, form: str) ->
         return None
     year = catalogue_snapshots.get_financials_series(ticker.strip().upper(), form).get(period) or {}
     scale = catalogue_fields.NSBU_THOUSANDS_UZS
-    passive = year.get('assets_from_passive_total')
-    if passive and year.get('total_assets') is not None:
-        # TNBN 2017: line 14 is nought, the shown total is the form's line 31.
-        return {'status': 'PASSIVE_TOTAL', 'period': period, 'field': field, 'standard': form,
-                'value': year['total_assets'] * scale,
-                'filed_value': passive['filed'] * scale if passive.get('filed') is not None else None,
-                'liabilities': year['total_liabilities'] * scale if year.get('total_liabilities') is not None else None,
-                'equity': year['total_equity'] * scale if year.get('total_equity') is not None else None,
-                'filing_links': [{'url': passive['source_url'], 'period': period, 'code': ''}]
-                if passive.get('source_url') else [],
-                'reason': 'Line 14 of the filing is blank or nought; line 31, which its sections add up to, is shown.'}
     confirmed = year.get('assets_confirmed_by')
     if not confirmed or year.get('total_assets') is None:
         return None
@@ -665,6 +654,13 @@ def _bank_form_years(data: dict[str, Any], ticker: str, issuer_id: Any) -> None:
         gaps.append(gap)
     if not quarterly:
         gaps += [{'period': year, 'code': 'EMPTY_SOURCE_FILING'} for year in sorted(blank, reverse=True)]
+    # An asset total the form's line 31 gave (bank_history._passive_totals) is
+    # named, whether or not the catalogue row already said so.
+    for period in sorted(shown, reverse=True):
+        if ((found.get(period) or {}).get('total_assets') or {}).get('passive_total') and not any(
+                g.get('period') == period and g.get('code') == 'ASSETS_FROM_PASSIVE_TOTAL' for g in gaps):
+            gaps.append({'period': period, 'code': 'ASSETS_FROM_PASSIVE_TOTAL', 'fields': ['total_assets'],
+                         'severity': 'info'})
     for period in sorted(shown - blank, reverse=True):
         # A total the form's own arithmetic refused (GRBK 2021: line 14 of
         # 1 063 bn against line 31 of 604 bn) is named, not left blank, under
