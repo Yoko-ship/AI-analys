@@ -205,6 +205,32 @@ def bank_earning_assets(rows):
             'quality': 'warn' if warn else 'valid', 'reason': reason if warn else None}
 
 
+def bank_total_income(rows):
+    """A bank filing's total income by the one definition (bank_income), for
+    the statement columns' margin chart."""
+    from . import bank_income
+    lines = {metric: choose([r for r in rows if r.get('source_form') == 'BANK_PL' and r.get('metric_id') == metric
+                             and r.get('source_code') == code and r.get('unit') == 'UZS_thousand'])
+             for metric, code in bank_income.LINES.items()}
+    usable = {metric: Decimal(cell['value']) for metric, cell in lines.items()
+              if cell.get('value') is not None and cell.get('quality') in {'valid', 'warn'}}
+    net = bank_income.fx_net(ni=usable.get('noninterest_income'), ne=usable.get('noninterest_expense'),
+                             gain=usable.get('fx_income'), loss=usable.get('fx_expense'))
+    value = bank_income.total_income(interest=usable.get('interest_income'), ni=usable.get('noninterest_income'),
+                                     ne=usable.get('noninterest_expense'), gain=usable.get('fx_income'),
+                                     loss=usable.get('fx_expense'))
+    if value is None:
+        return None
+    netted = net['FX'] is not None
+    parts = [lines[m] for m in (('interest_income', 'noninterest_income', 'fx_income', 'fx_expense', 'noninterest_expense')
+                                if netted else ('interest_income', 'noninterest_income'))]
+    return {**parts[0], 'metric_id': 'total_income', 'raw_label': 'Total income',
+            'source_form': 'DERIVED', 'source_code': None, 'raw_value': None, 'value': str(value),
+            'components': parts, 'formula': bank_income.FORMULA if netted else bank_income.GROSS_FORMULA,
+            'origin': 'UZStock_calculated', 'unit': 'UZS_thousand',
+            'quality': 'warn' if any(p['quality'] == 'warn' for p in parts) else 'valid'}
+
+
 def enrich(observations, *, template=None):
     result = list(observations)
     groups = defaultdict(list)
@@ -285,6 +311,9 @@ def enrich(observations, *, template=None):
                 [('net_interest_before_ecl', 1), ('noninterest_income', 1), ('noninterest_expense', -1)],
                 'net_interest_before_ecl + noninterest_income - noninterest_expense')
             add('operating_costs_positive', 'Operating costs', [('operating_expenses', 1)], 'BANK_PL operating expenses')
+            total = bank_total_income(rows)
+            if total and not any(r.get('metric_id') == 'total_income' for r in rows):
+                result.append(total)
         if standard == 'NSBU' and 'F2' in forms:
             if template in {'industry', 'non_financial', 'enterprise', 'general'}:
                 from . import nsbu

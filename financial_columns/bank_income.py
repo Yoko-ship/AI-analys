@@ -7,7 +7,8 @@ income (4е), the losses in 5б of non-interest expense (5е). HMKB 2024 filed
 4б − 5б is income when it is a gain and an expense when it is a loss (GRBK
 2024), so income less expense, and every figure struck on it, is what the
 form gives. The catalogue (server.catalog.issuer_model), the company page
-(financial_columns.bank_history) and the price chart's report badge
+(financial_columns.bank_history), the statement columns' margin chart
+(financial_columns.derived) and the price chart's report badge
 (server.company.chart_events) all read it from here.
 """
 
@@ -16,6 +17,8 @@ LINES = {'interest_income': '1л', 'noninterest_income': '4е', 'fx_income': '4�
          'noninterest_expense': '5е', 'fx_expense': '5б'}
 FORMULA = 'BANK_PL:1л + BANK_PL:4е − BANK_PL:4б + max(BANK_PL:4б − BANK_PL:5б, 0)'
 NONINTEREST_FORMULA = 'BANK_PL:4е − BANK_PL:4б + max(BANK_PL:4б − BANK_PL:5б, 0)'
+# Without usable currency lines the filed totals stand (fx_net).
+GROSS_FORMULA = 'BANK_PL:1л + BANK_PL:4е'
 
 
 def fx_net(*, ni, ne, gain, loss) -> dict:

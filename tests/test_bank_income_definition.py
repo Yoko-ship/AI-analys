@@ -50,3 +50,26 @@ def test_the_catalogue_reads_the_shared_definition(monkeypatch):
 
     assert issuer_model.bank_nonint(Co(), 0) == {'NI': 1, 'NE': 2, 'FX': 3}
     assert seen == [{'ni': 100, 'ne': 80, 'gain': 10, 'loss': 4}]
+
+
+def test_the_statement_columns_carry_the_shared_total_income_for_the_margin_chart(monkeypatch, tmp_path):
+    # The income dashboard's net margin divided by the gross 1л + 4е; it reads
+    # the total struck here instead, so no page keeps its own formula.
+    import json
+    from pathlib import Path
+    from catalogue.storage import get_catalog_conn
+    from financial_columns import bank_history, service, source_store
+    monkeypatch.setenv('CATALOG_DB_PATH', str(tmp_path / 'catalog.db'))
+    with get_catalog_conn() as conn:
+        conn.execute("INSERT INTO catalog_companies(ticker,company_name,org_id) VALUES ('ALKB','Aloqabank','alkb')")
+    book = json.loads(Path('tests/fixtures/openinfo/alkb_2025_complete_rows.json').read_text(encoding='utf-8'))
+    source_store.record_nsbu(ticker='ALKB', issuer_id='alkb', year=2025, quarter=0, template='bank',
+                             data={'ok': True, 'income': book, 'balance': book},
+                             urls={'excel_url': book['source_url'], 'published_at': '2026-06-26'})
+    payload = service.load('ALKB', view='template', include_sources=False, include_ratios=False, from_year=2025)
+    total = next(r for r in payload['income_flow_rows'] if r['metric_id'] == 'total_income')
+    assert total['source_form'] == 'DERIVED' and total['kind'] == 'flow' and total['unit'] == 'UZS_thousand'
+    assert total['cells']['2025']['value'] == '5023700533'
+    assert total['cells']['2025']['value'] == bank_history.cells('ALKB', 'alkb', 'bank', ['2025'])['2025']['total_income']['value']
+    # A figure for the chart, not another row of the statement.
+    assert not [r for r in payload['rows'] if r['metric_id'] == 'total_income']

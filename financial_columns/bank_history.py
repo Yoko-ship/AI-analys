@@ -123,7 +123,7 @@ def _total(parts):
                                          loss=Decimal(loss['value']))
     else:
         value = lines['interest'] + Decimal(noninterest['value'])
-    return {**_derived('total_income', value, parts, bank_income.FORMULA if netted else 'BANK_PL:1л + BANK_PL:4е'),
+    return {**_derived('total_income', value, parts, bank_income.FORMULA if netted else bank_income.GROSS_FORMULA),
             'raw_label': 'Total income'}
 
 
