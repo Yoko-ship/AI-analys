@@ -218,10 +218,78 @@ class TestStatementWarnings:
             audited = {(x.rule_code, x.input["period"]) for code in ("FIN-05", "FIN-08", "FIN-09")
                        for x in fire(code, ctx) if x.input["period"] in shown}
             listed = {(w["rule"], audit_statements.period_of(co.grid["keys"][w["y"]])[0])
-                      for w in issuer_view.audit_warnings(co, self.TODAY)}
+                      for w in issuer_view.audit_findings(co, issuer_model.dq_checks(co), self.TODAY) if w["lvl"] == "warn"}
             assert listed == audited, ticker
             seen |= listed
         assert seen == {("FIN-08", "2023A"), ("FIN-05", "2024A"), ("FIN-09", "2026Q3")}
+
+
+class TestStatementBlocking:
+    """FIN-03, FIN-04, FIN-07 and FIN-15 read the statement tables too, period
+    by period, as FIN-01, FIN-05, FIN-08 and FIN-09 do.
+
+    On the feed they compared its latest interim report with whichever annual
+    one it held: Biokimyo's nine months of 2026 (181 227 m of revenue) against
+    its 2025 year (147 678 m), so FIN-07 called the year's growth «накопительный
+    период больше годового» and named no period. An interim report is now held
+    to the annual report of its own year.
+    """
+
+    def test_the_indicator_feed_no_longer_decides(self):
+        ctx = AuditContext(financials={
+            "BIOK": {"period_months": 9.0, "revenue": 181_226_961_000.0, "annual": {"revenue": 147_678_236_000.0}},
+            "SANE": {"revenue": 657_935_000.0, "gross_profit": 900_000_000.0},
+            "X": {"revenue": -5.0, "period_months": 6.0, "annual": {"revenue": 1.0}}})
+        for code in ("FIN-03", "FIN-04", "FIN-07", "FIN-15"):
+            assert fire(code, ctx) == [], code
+
+    def test_fin_07_holds_an_interim_report_to_its_own_year(self):
+        """BIOK's real revenue: 2025 147 678 m, nine months of 2026 181 227 m —
+        a different year, no finding. A nine months above its own year fires
+        on that interim period."""
+        biok = pnl("industry", ("2024A", "2024", 238_093.34, 60_592.511, 31_978.705),
+                   ("2025A", "2025", 147_678.236, None, None),
+                   ("2026Q3", "9 мес. 2026", 181_226.961, 26_277.42, 12_628.226))
+        assert fire("FIN-07", AuditContext(statements={"BIOK": biok})) == []
+        laid = pnl("industry", ("2025Q3", "9 мес. 2025", 160_000.0, None, None), ("2025A", "2025", 147_678.236, None, None))
+        found = fire("FIN-07", AuditContext(statements={"X": laid}))
+        assert [(f.input["period"], f.input["revenue"], f.input["annual_revenue"]) for f in found] == [
+            ("2025Q3", 160_000.0, 147_678.236)]
+        assert found[0].severity == rules_mod.BLOCKING and "9 мес. 2025" in found[0].message
+
+    def test_fin_03_scales_an_interim_report_against_its_own_year(self):
+        laid = pnl("industry", ("2025Q2", "6 мес. 2025", 1_000.0, None, None), ("2025A", "2025", 100.0, None, None),
+                   ("2026Q2", "6 мес. 2026", 1_000.0, None, None))
+        found = fire("FIN-03", AuditContext(statements={"X": laid}))
+        assert [(f.input["period"], f.input["months"]) for f in found] == [("2025Q2", 6)]
+        assert found[0].input["scaled"] == 2_000.0 and found[0].input["limit"] == 5
+
+    def test_fin_04_fires_on_gross_profit_above_revenue_not_on_a_gross_loss(self):
+        """MXUS 2023 (revenue 208.3 m, cost 682.6 m, gross loss 474.3 m) and
+        SANE 2024 (657.9 m, 2 845.9 m, −2 188.0 m) file a loss their own form
+        adds up to; the rule read |gross profit| and blocked them."""
+        real = {"MXUS": pnl("industry", ("2023A", "2023", 208.3198, -474.3242, 1.7249)),
+                "SANE": pnl("industry", ("2024A", "2024", 657.935, -2_187.998, 280.388))}
+        assert fire("FIN-04", AuditContext(statements=real)) == []
+        found = fire("FIN-04", AuditContext(statements={"X": pnl("industry", ("2024A", "2024", 657.935, 700.0, 1.0))}))
+        assert [(f.metric, f.input["period"], f.input["gross_profit"]) for f in found] == [("gross_profit:2024A", "2024A", 700.0)]
+
+    def test_fin_15_names_the_period_of_a_negative_revenue(self):
+        found = fire("FIN-15", AuditContext(statements={"X": pnl("industry", ("2024A", "2024", -3.0, None, None),
+                                                                     ("2025A", "2025", 10.0, None, None))}))
+        assert [(f.input["period"], f.input["revenue"]) for f in found] == [("2024A", -3.0)]
+
+    def test_a_bank_has_no_revenue_line_to_judge(self):
+        bank = {"HMKB": pnl("bank", ("2025A", "2025", None, None, 3_168_483), ("2025Q3", "9 мес. 2025", None, None, 2_000_000))}
+        for code in ("FIN-03", "FIN-04", "FIN-07", "FIN-15"):
+            assert fire(code, AuditContext(statements=bank)) == [], code
+
+    def test_the_page_runs_every_statement_rule_with_its_severity(self):
+        from audit.checks import STATEMENT_RULES, statement_findings
+        assert set(STATEMENT_RULES) == {"FIN-03", "FIN-04", "FIN-05", "FIN-07", "FIN-08", "FIN-09", "FIN-15"}
+        stmt = pnl("industry", ("2025Q3", "9 мес. 2025", 160_000.0, 170_000.0, None), ("2025A", "2025", 147_678.236, None, None))
+        found = {(f.rule_code, f.severity) for f in statement_findings("X", stmt, date(2026, 12, 21))}
+        assert found == {("FIN-04", rules_mod.BLOCKING), ("FIN-07", rules_mod.BLOCKING)}
 
 
 class TestFinGroup:
@@ -309,10 +377,6 @@ class TestFinGroup:
         assert {x.metric for x in fire("FIN-01", AuditContext(statements={"TNBN": audit_statements.periods(
             "bank", issuers["TNBN"]["columns"], issuers["TNBN"]["lines"])}))} == {"balance:2026Q3"}
 
-    def test_fin_04_catches_gross_profit_above_revenue(self):
-        ctx = AuditContext(financials={"TGPG": {"revenue": 615_000.0,
-                                                "gross_profit": -1_500_000.0}})
-        assert fire("FIN-04", ctx)[0].ticker == "TGPG"
 
     def test_fin_06_catches_a_thousandfold_unit_error(self):
         """The most frequent and least visible parsing error."""

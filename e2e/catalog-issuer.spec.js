@@ -41,7 +41,7 @@ async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language
       // An issuer recorded without quarterly filings gets what the server sends for one: no quarters.
       const body=payloads[what][ccy]?.[t]||(what==='quarters'&&payloads.view[ccy]?.[t]?{ok:true,supported:true,ccy,unit:'million',kind:'industry',keys:[],lines:{},withdrawn:[],badBal:[]}:null);
       // The auditor's warnings on the page's own lines, where a test lays a case on the real filing.
-      if(body&&what==='view'&&audit)return json({...body,audit});
+      if(body&&what==='view'&&audit)return json({...body,audit:[...(body.audit||[]),...audit]});
       return body?json(body):route.fulfill({status:404,json:{detail:'No NSBU statements'}});
     }
     if(p==='/api/catalog/analyze'&&route.request().method()==='POST'){posts.push(route.request().postDataJSON());return json({ok:true,analysis_type:'financial',summary:'ok'});}
@@ -63,8 +63,9 @@ test('an industrial issuer: one period bar for every tab, kept in the address an
   const tabs=issuer.getByRole('tablist',{name:'Разделы эмитента'});
   for(const name of ['Обзор','Прибыль и убыток','Баланс','Коэффициенты','Оценка','Аналоги','Дивиденды','Отчёты','Новости'])
     await expect(tabs.getByRole('tab',{name,exact:true})).toBeVisible();
-  // One blocking finding; the stored run's two warnings name no period of the table and are not counted.
-  await expect(tabs.getByRole('tab',{name:/Качество данных/})).toContainText('1');
+  // The stored run's blocking finding and two warnings name no period of the table: ABKZ's table
+  // marks no balance, so nothing is counted.
+  await expect(tabs.getByRole('tab',{name:/Качество данных/}).locator('.dqn')).toHaveCount(0);
   const years=issuer.getByRole('group',{name:'Год'});
   await expect(years.getByRole('button',{name:'9 мес. 2026'})).toHaveAttribute('aria-pressed','true');
   expect(calls['/api/catalog/issuer/ABKZ/compare']||0,'peers are not read for the overview of an industrial issuer').toBe(0);
@@ -245,17 +246,16 @@ test('a bank gets its own overview and the auditor tab lists the findings',async
   await expect(hidden).toContainText('BVPS');
   await expect(hidden).toContainText('капитал / активы');
   await expect(hidden).not.toContainText('капитализация');
-  // §4.1: the reason names the period and both sides of the balance.
-  // Review of §4.1: the balance part follows the table, which balances for 9 months —
-  // the stale finding is not counted; 2018, outside the table, still is.
+  // The summary counts only what it can place in a column of the table, which balances for
+  // 9 months: the stale 9-month gap, 2018 (a year the table does not show) and the
+  // capitalisation finding (no period at all) are neither counted nor listed.
   await expect(auditor).not.toContainText('Баланс за 9 мес. 2026');
-  await expect(auditor).toContainText('Баланс за 2018 не сходится: активы 108');
-  await expect(auditor).toContainText('разница 1,8%');
-  await expect(auditor).toContainText('Капитализация не сходится с ценой');
-  await expect(auditor.locator('.card').filter({hasText:'Блокирующих ошибок'}).locator('b')).toHaveText('2');
+  await expect(auditor).not.toContainText('2018');
+  await expect(auditor).not.toContainText('апитализация');
+  await expect(auditor.locator('.card').filter({hasText:'Блокирующих ошибок'}).locator('b')).toHaveText('0');
   await expect(auditor.locator('.card').filter({hasText:'Предупреждений'}).locator('b')).toHaveText('0');
-  await expect(auditor.locator('.dql li').filter({hasText:'Предупреждение'})).toHaveCount(0);
-  await expect(issuer.getByRole('tab',{name:/Качество данных/})).toContainText('2');
+  await expect(auditor.locator('.dql li')).toHaveCount(0);
+  await expect(issuer.getByRole('tab',{name:/Качество данных/}).locator('.dqn')).toHaveCount(0);
   // §6: the issuer's own report, as filed: HMKB's line 3б is not line 3 less 3а.
   const filing=issuer.locator('.dqfiling');
   await expect(filing.getByRole('heading',{name:'Ошибки в отчётах эмитента'})).toBeVisible();
@@ -271,14 +271,19 @@ test('a bank gets its own overview and the auditor tab lists the findings',async
   await expect(issuer.locator('table.dqg tbody tr').filter({hasText:'Отчёт эмитента без ошибок'})).toBeVisible();
   await expect(issuer.getByRole('heading',{name:'Реестр расхождений'})).toBeVisible();
   await expect(issuer.locator('.dqr tbody tr')).toHaveCount(5);
-  // Each issuer's stored auditor verdict: its blocking errors only — its warnings, read
-  // from the run and not from the issuer's periods, would contradict the card above.
-  await expect(issuer.locator('.dqr tbody tr').filter({hasText:'ABKZ'}).locator('td').nth(1)).toHaveText('1');
+  // Each issuer's line reads its own tab: CBSK's auditor counts the 2021 balance its table marks ✕;
+  // the table marks three cells ✕ (the balance, two jumps in assets) and one !.
+  const cbsk=issuer.locator('.dqr tbody tr').filter({hasText:'CBSK'});
+  await expect(cbsk.locator('td').nth(1)).toHaveText('1 / 0');
+  await expect(cbsk.locator('td').nth(2)).toHaveText('3');
+  await expect(cbsk.locator('td').nth(3)).toHaveText('1');
+  await expect(cbsk.locator('td').nth(4)).toContainText('2021');
+  await expect(issuer.locator('.dqr tbody tr').filter({hasText:'ABKZ'}).locator('td').nth(1)).toHaveText('0 / 0');
 });
 
 // CBSK's 2024 and nine-month net income laid above its gross profit: the
 // auditor's rule on the page's own lines, as the server words it.
-const CBSK_AUDIT=[{rule:'FIN-05',y:4,args:{gross_profit:1200.5,net_income:3601.5}},{rule:'FIN-05',y:6,args:{gross_profit:800.25,net_income:950.75}}];
+const CBSK_AUDIT=[{rule:'FIN-05',lvl:'warn',y:4,args:{gross_profit:1200.5,net_income:3601.5}},{rule:'FIN-05',lvl:'warn',y:6,args:{gross_profit:800.25,net_income:950.75}}];
 for(const [language,i] of [['ru',-1],['uz',0],['en',1]])
   test(`the auditor lists every warning it counts, with its period, in ${language}`,async({page})=>{
     await setup(page,{ticker:'CBSK',language,audit:CBSK_AUDIT,badge:{status:'warning',blocking:0,warnings:5}});
@@ -295,7 +300,12 @@ for(const [language,i] of [['ru',-1],['uz',0],['en',1]])
     await expect(items.nth(0)).toContainText('2024 —');
     await expect(items.nth(0)).toContainText(tr('чистая прибыль {n} {u} больше валовой прибыли {g} {u}').split('{n}')[0].trim());
     await expect(items.nth(1)).toContainText(tr('{m} мес. {y}').replace('{m}','9').replace('{y}','2026')+' —');
-    if(i>=0)for(const text of await items.allInnerTexts())expect(text,'no Russian in the list').not.toMatch(/[А-Яа-яЁё]/);
+    // The one counted error: CBSK's 2021 balance, the table's ✕, with its period.
+    const errors=auditor.locator('.dql li').filter({hasText:tr('Причина')});
+    await expect(errors).toHaveCount(1);
+    await expect(errors.first()).toContainText('2021 —');
+    await expect(auditor.locator('.card').filter({hasText:tr('Блокирующих ошибок')}).locator('b')).toHaveText('1');
+    if(i>=0)for(const text of await auditor.locator('.dql li').allInnerTexts())expect(text,'no Russian in the list').not.toMatch(/[А-Яа-яЁё]/);
   });
 
 test('on a phone: bottom bar, period sheet and issuer sheet',async({page})=>{
@@ -331,7 +341,8 @@ test('on a phone: bottom bar, period sheet and issuer sheet',async({page})=>{
 
   await nav.getByRole('button',{name:'Ещё'}).click();
   const more=page.getByRole('dialog',{name:'Ещё'});
-  await expect(more.getByRole('button',{name:/Качество данных/})).toContainText('1');
+  // HMKB's stored findings name no period of its table: nothing to count.
+  await expect(more.getByRole('button',{name:/Качество данных/})).not.toContainText(/\d/);
   await page.keyboard.press('Escape');
   await expect(more).toHaveCount(0);
 });

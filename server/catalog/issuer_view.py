@@ -31,10 +31,14 @@ HIST_STOCK = frozenset({'eq', 'as', 'A', 'NL', 'DEP', 'E'})
 CHECKED_STOCK = frozenset({'A', 'L', 'E', 'NL', 'GL', 'IEA', 'DEP', 'RES'})
 CHECKED_FLOW = frozenset({'NII', 'NI', 'NE', 'FX'})
 DQ_FLOW_ARGS = {'gross_profit', 'net_profit'}
-# Amounts of the auditor's warnings (FIN-05): profit and loss figures.
-AUDIT_FLOW_ARGS = frozenset({'gross_profit', 'net_income'})
-# What the page words of an auditor's warning, beside its period.
-AUDIT_ARGS = ('gross_profit', 'net_income', 'age_months', 'limit', 'first')
+# Amounts of the auditor's findings: profit and loss figures.
+AUDIT_FLOW_ARGS = frozenset({'gross_profit', 'net_income', 'revenue', 'annual_revenue', 'scaled'})
+# What the page words of an auditor's finding, beside its period.
+AUDIT_ARGS = ('gross_profit', 'net_income', 'revenue', 'annual_revenue', 'scaled', 'months', 'age_months', 'limit', 'first')
+# The balance checks whose ✕ is the auditor's FIN-01 on the page: the period's
+# balance does not add up, or has no total to add up.
+BALANCE_ERRORS = frozenset({'bank_balance_gap', 'balance_gap', 'bank_balance_total_missing', 'balance_total_missing',
+                            'balance_refuted', 'noncurrent_above_total'})
 
 
 def is_flow(kind, code) -> bool:
@@ -241,20 +245,26 @@ def _today() -> date:
     return date.today()
 
 
-def audit_warnings(co: m.Issuer, today: date | None = None) -> list[dict[str, Any]]:
-    """The site auditor's warnings, judged on this page's own lines.
+def audit_findings(co: m.Issuer, dq: list[dict[str, Any]], today: date | None = None) -> list[dict[str, Any]]:
+    """What the site auditor finds on this page's own lines, each in a column
+    of the «Качество данных» table: {rule, lvl, y, args}.
 
-    The rules that name a period of the statement tables (FIN-05, FIN-08,
-    FIN-09, audit.checks.statement_findings) run on the very periods the
-    «Качество данных» table judges, at the time the page is built — not read
-    from the last audit run, whose figures can lag the table. Each is
-    {rule, y, args}: the table's column, and what the page words (amounts in
-    millions; `first` a period key of the table)."""
+    FIN-01 is the table's own balance check: a period whose balance it marks
+    ✕. The other rules that judge statement periods (audit.checks.
+    STATEMENT_RULES) run on the very periods the table judges, when the page
+    is built — not read from the last audit run, whose figures can lag the
+    table. A finding of a period the table does not show is left out, and so is
+    every other rule of the run: they read data the table does not (the
+    indicator feed, the board, the registers) and name no column of it. Amounts
+    in millions; `first` a period key of the table."""
     from audit.checks import statement_findings
     from server.audit import periods as statements
 
-    index = {statements.period_of(k)[0]: i for i, k in enumerate(co.grid['keys'])}
     out = []
+    for y in sorted({c['y'] for c in dq if c['row'] == 'bal' and c['lvl'] == 'block' and c['code'] in BALANCE_ERRORS
+                     and 0 <= c['y'] < co.grid['n']}):
+        out.append({'rule': 'FIN-01', 'lvl': 'block', 'y': y, 'args': {}})
+    index = {statements.period_of(k)[0]: i for i, k in enumerate(co.grid['keys'])}
     for f in statement_findings(co.ticker, statements.of_issuer(co), today or _today()):
         y = index.get(f.input.get('period'))
         if y is None:
@@ -262,8 +272,17 @@ def audit_warnings(co: m.Issuer, today: date | None = None) -> list[dict[str, An
         args = {k: f.input[k] for k in AUDIT_ARGS if f.input.get(k) is not None}
         if 'first' in args:
             args['first'] = co.grid['keys'][index[args['first']]] if args['first'] in index else None
-        out.append({'rule': f.rule_code, 'y': y, 'args': args})
+        out.append({'rule': f.rule_code, 'lvl': 'block' if f.severity == 'blocking' else 'warn', 'y': y, 'args': args})
     return out
+
+
+def settled_checks(co: m.Issuer) -> list[dict[str, Any]]:
+    """A year-end whose asset total the company page settled from the next
+    year's opening (issuer_service.settled_assets): shown, and said where it
+    comes from. Amounts in millions."""
+    return [{'lvl': 'info', 'row': 'bal', 'y': s['y'], 'code': 'balance_from_next_opening', 'src': 'site',
+             'args': {'filed': s['filed'], 'assets': s['assets'], 'periods': list(s['periods'])}}
+            for s in getattr(co, 'settled', None) or []]
 
 
 # ------------------------------------------------------------ the payload
@@ -278,11 +297,11 @@ def statement_view(co: m.Issuer) -> dict[str, Any]:
         'badBal': [m.bad_bal(co, i) for i in range(n)],
         'avail': m.avail_years(co),
         'auto': m.auto_year(co),
-        'dq': m.dq_checks(co),
-        'audit': audit_warnings(co),
+        'dq': m.dq_checks(co) + settled_checks(co),
         'pl': [pl(co, i) for i in range(n)],
         'bs': balance_view(co),
     }
+    view['audit'] = audit_findings(co, view['dq'])
     if co.kind == 'bank':
         view['checked'] = m.bank_checked(co)
         view['plOk'] = [m.bank_pl_ok(co, i) for i in range(n)]

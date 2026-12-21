@@ -75,6 +75,88 @@ def _refuted_lines(template, full, slots, field='value'):
     return {line: [by_slot.get(k) for k in slots] for line, by_slot in found.items()}
 
 
+def _company_series(ticker: str) -> dict[str, dict]:
+    """The company page's annual figures (catalogue.snapshots), each year-end as
+    its shared rules settled it."""
+    from catalogue import snapshots
+    return snapshots.get_financials_series(ticker, 'NSBU')
+
+
+def _asset_side(kind: str, line: str, total: str) -> bool:
+    """A line of the balance's asset side, below its total: form 1's 010–390,
+    a bank's lines 1–13."""
+    form, _, code = line.partition(':')
+    if form != total.partition(':')[0] or line == total:
+        return False
+    digits = re.match(r'\d+', code)
+    return bool(digits) and int(digits.group()) < int(re.match(r'\d+', total.partition(':')[2]).group())
+
+
+def settled_assets(ticker: str, kind: str, columns: list, lines: dict, refuted: dict, reasons: dict):
+    """The year-ends whose asset total the company page settled from the next
+    year's opening (catalogue.snapshots._corroborate_annual_assets, its
+    ASSETS_FROM_NEXT_OPENING note), settled the same way here.
+
+    BIOK's 2024 annual report repeats 2023's assets beside its own
+    liabilities and equity; the statement layer refutes all three totals,
+    and the page hid the year's balance while the company page shows
+    137 386 m from the 2025 openings. Here the asset total becomes the
+    settled one, the filed liabilities, equity and passive total stand again
+    (they are what the opening adds up to), and the rest of the asset side,
+    which gave way with its total, is left out. Lines are in thousands.
+
+    Returns (lines, refuted, reasons, [{slot, filed, assets, periods}]).
+    """
+    from server.audit.periods import TOTALS
+
+    kind = 'bank' if kind == 'bank' else 'industry'
+    total, liabilities, equity = TOTALS[kind]
+    notes, lines, refuted, reasons = [], dict(lines), dict(refuted), dict(reasons)
+    try:
+        series = _company_series(ticker)
+    except Exception:  # noqa: BLE001 — the page stands without the company page's settlement
+        logger.exception("settled assets unavailable for %s", ticker)
+        return lines, refuted, reasons, notes
+    for year, row in sorted(series.items()):
+        confirmed = row.get('assets_confirmed_by')
+        if not confirmed or year not in columns or row.get('total_assets') is None:
+            continue
+        i, assets = columns.index(year), row['total_assets']
+
+        def filed(line):
+            values = lines.get(line) or []
+            held = refuted.get(line) or []
+            v = values[i] if i < len(values) else None
+            return v if v is not None else (held[i] if i < len(held) else None)
+        if filed(liabilities) is None or filed(equity) is None or abs(filed(liabilities) + filed(equity) - assets) > 1:
+            continue
+        # The totals, and any other refuted line the settled total proves (a
+        # passive total equal to it: form 1's line 780, a bank's line 31).
+        proved = [line for line, held in refuted.items() if line not in (total, liabilities, equity)
+                  and i < len(held) and held[i] is not None and abs(held[i] - assets) <= 1]
+        for line in (total, liabilities, equity, *proved):
+            value = assets if line == total else filed(line)
+            row_values = list(lines.get(line) or [None] * len(columns))
+            row_values[i] = value
+            lines[line] = row_values
+            for held in (refuted, reasons):
+                if line in held:
+                    held[line] = [None if j == i else v for j, v in enumerate(held[line])]
+        if confirmed.get('filed') not in (None, 0):
+            for line in [x for x in lines if _asset_side(kind, x, total)]:
+                lines[line] = [None if j == i else v for j, v in enumerate(lines[line])]
+        notes.append({'slot': year, 'filed': confirmed.get('filed'), 'assets': assets,
+                      'periods': list(confirmed.get('periods') or [])})
+    return lines, refuted, reasons, notes
+
+
+def settled_on_grid(co: issuer_model.Issuer, notes: list[dict]) -> list[dict]:
+    """The settled year-ends in the page's columns, amounts in millions."""
+    return [{'y': co.grid['index'][n['slot']], 'filed': None if n['filed'] is None else n['filed'] / 1000,
+             'assets': n['assets'] / 1000, 'periods': n['periods']}
+            for n in notes if n['slot'] in co.grid['index']]
+
+
 def own_issuer(ticker: str) -> tuple[issuer_model.Issuer | None, str | None]:
     """(issuer, template). A bank is drawn on the bank page, every other
     template on the enterprise page (`issuer_forms`); the issuer is None when
@@ -89,9 +171,13 @@ def own_issuer(ticker: str) -> tuple[issuer_model.Issuer | None, str | None]:
     if not kind:
         return None, kind
     columns, lines = _merged_lines(template, full)
-    refuted = _refuted_lines(template, full, columns)
-    co = issuer_model.issuer(ticker.upper(), issuer_forms.drawn_kind(kind), columns, issuer_forms.as_drawn(kind, lines),
-                             issuer_forms.as_drawn(kind, refuted), _refuted_lines(template, full, columns, 'reason'))
+    drawn = issuer_forms.drawn_kind(kind)
+    lines, refuted, reasons, settled = settled_assets(
+        ticker.upper(), drawn, columns, issuer_forms.as_drawn(kind, lines),
+        issuer_forms.as_drawn(kind, _refuted_lines(template, full, columns)),
+        issuer_forms.as_drawn(kind, _refuted_lines(template, full, columns, 'reason')))
+    co = issuer_model.issuer(ticker.upper(), drawn, columns, lines, refuted, reasons)
+    co.settled = settled_on_grid(co, settled)
     if not co.grid['n'] or not issuer_model.avail_years(co):
         if kind not in ('industry', 'bank'):
             return None, kind
@@ -213,15 +299,22 @@ def _bank_cbu(co, issuers) -> dict:
 
 
 def registry() -> list[dict]:
-    """Statement checks of every issuer of the pack, each on its own grid."""
+    """Every issuer of the pack, each line read off its own Quality tab's view."""
     def build():
-        pack = peer_pack.build()
-        group, meta = {}, {}
-        for t, iss in (pack.get('issuers') or {}).items():
-            if iss.get('kind'):
-                group[t] = issuer_model.issuer(t, iss['kind'], iss['columns'], iss['lines'])
-                meta[t] = iss
-        return issuer_compare.registry(group, meta)
+        out = []
+        for t, iss in (peer_pack.build().get('issuers') or {}).items():
+            if not iss.get('kind'):
+                continue
+            try:
+                view = statement(t)
+            except NotFiled:
+                continue
+            except Exception:  # noqa: BLE001 — one broken issuer must not empty the registry
+                logger.exception('registry: %s unavailable', t)
+                continue
+            if view.get('supported'):
+                out.append(issuer_compare.registry_row(t, view))
+        return out
 
     return _cached(('registry', peer_pack.fingerprint()), build)
 
