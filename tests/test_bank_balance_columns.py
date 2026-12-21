@@ -127,3 +127,53 @@ def test_a_left_column_equal_to_the_year_end_is_not_moved_to_the_reporting_date(
                              data={'ok': True, 'income': book, 'balance': book},
                              urls={'excel_url': book['source_url'], 'published_at': book['captured_at']})
     assert ('2026-09-30', 'PRIMARY') not in balance('30', '14')
+
+
+# ── lines a bank left at nought under a filled subtotal ─────────────────────
+# Line 4 «Счета купли и продажи» is 4а securities + 4б metals; 4г is 4 less
+# the allowance 4в. Trastbank 2023 (Openinfo annual 313) files line 4 at
+# 1 036 819 478 and 4а, 4б at nought: the details are unfilled, not zero, and
+# a nought in the catalogue's «Ценные бумаги» was a false figure.
+
+def lines(issuer_id, end):
+    rows = observations.nsbu(source_store.read(issuer_id, standard='NSBU', scope='separate', period_end=end))
+    return {r['source_code']: r for r in rows if r['source_form'] == 'BANK_BS' and r['role'] == 'PRIMARY'}
+
+
+def test_details_filed_at_nought_under_a_positive_subtotal_are_gaps(store):
+    record('trsb_2023_bank_form', ticker='TRSB', issuer_id='24', year=2023, quarter=0)
+    filed = lines('24', '2023-12-31')
+    assert filed['4']['value'] == '1036819478' and filed['4г']['value'] == '1022838837'
+    for code in ('4а', '4б', '7а', '7б'):
+        assert filed[code]['value'] is None and filed[code]['raw_value'] == 0, code
+        assert filed[code]['reason'] == 'UNFILLED_BANK_LINE'
+    company('TRSB', '24')
+    table = service.load('TRSB', view='full', include_sources=False, include_ratios=False)
+    cells = {r['id']: r['cells'].get('2023', {}) for r in table['rows']}
+    assert cells['BANK_BS:4а'].get('value') is None
+
+
+def test_a_nought_the_subtotal_agrees_with_stays_a_nought(store):
+    # Invest Finance Bank 2023: no line 4, metals 19 848 in 4б and 4г — the
+    # bank held no trading securities, and 4а = 0 is that fact.
+    record('infb_2023_bank_form', ticker='INFB', issuer_id='25', year=2023, quarter=0)
+    filed = lines('25', '2023-12-31')
+    assert filed['4а']['value'] == '0' and filed['4б']['value'] == '19848'
+    assert filed['4г']['value'] == '19848'
+
+
+def test_a_net_line_filed_at_nought_beside_a_positive_gross_is_a_gap(store):
+    # Agrobank 9M 2026: loans 92 306 365 468 (line 7), allowance 3 580 135 730,
+    # «Кредиты, чистые» 7г at nought. Invest Finance 2023: investments 5а
+    # 3 564 707, no allowance, 5в at nought.
+    record('agba_2026q3_bank_form', ticker='AGBA', issuer_id='19', year=2026, quarter=3)
+    record('infb_2023_bank_form', ticker='INFB', issuer_id='25', year=2023, quarter=0)
+    agba, infb = lines('19', '2026-09-30'), lines('25', '2023-12-31')
+    assert agba['7г']['value'] is None and agba['7г']['reason'] == 'UNFILLED_BANK_LINE'
+    assert agba['7']['value'] == '92306365468'
+    assert infb['5в']['value'] is None and infb['5а']['value'] == '3564707'
+    # Fully reserved: a nought net line is the filed fact.
+    assert observations._unfilled_bank_lines([
+        {'source_form': 'BANK_BS', 'source_code': code, 'source_url': 'u', 'sheet': 's',
+         'current': {'value': value, 'quality': 'valid'}, 'previous': {'value': None, 'quality': 'missing'}}
+        for code, value in (('8а', '500'), ('8б', '500'), ('8в', '0'))]) == {}

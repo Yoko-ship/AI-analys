@@ -32,29 +32,45 @@ def _bank_balance_column_issues(rows):
     return issues
 
 
-def _unreconciled_bank_loan_details(rows):
-    """Identify nonpositive detail lines that contradict the same column's
-    positive loan and lease subtotal (line 7) or net loans (7г, HMKB 2018)."""
-    groups = {}
-    fields = {'loans_and_leases', 'loans_gross', 'leases_gross', 'loans_leases_net'}
+# The bank balance's subtotals: (subtotal, its gross details, allowance, net line).
+BANK_SUBTOTALS = (('4', ('4а', '4б'), '4в', '4г'), ('5а', (), '5б', '5в'), ('7', ('7а', '7б'), '7в', '7г'),
+                  ('8а', (), '8б', '8в'), ('12', ('12а', '12б'), '12в', '12г'),
+                  ('26', ('26а', '26б'), None, None), ('28', ('28а', '28б', '28в'), None, None))
+
+
+def _unfilled_bank_lines(rows):
+    """{(url, sheet, side): codes} of bank balance lines left at nought (or
+    below) that their own subtotal contradicts in the same column.
+
+    Gross details all nonpositive under a positive subtotal or net line
+    (TRSB 2023: line 4 = 1 036 819 478, 4а = 4б = 0; SQBN 2025 loans; HMKB
+    2018 net loans only), and a net line at nought beside a positive gross
+    amount the allowance does not use up (AGBA 9M 2026 7г; INFB 2023 5в).
+    A filed nought the subtotal agrees with (INFB 2023 4а beside metals
+    only) stays a nought.
+    """
+    columns = {}
     for row in rows:
-        field = row.get('metric_id')
-        if row.get('source_form') != 'BANK_BS' or field not in fields:
+        if row.get('source_form') != 'BANK_BS':
             continue
         for side in ('current', 'previous'):
             source = row[side]
             if source.get('quality') == 'valid' and source.get('value') is not None:
                 key = (row.get('source_url'), row.get('sheet'), side)
-                groups.setdefault(key, {}).setdefault(field, set()).add(Decimal(source['value']))
-    conflicts = set()
-    for key, amounts in groups.items():
-        if any(len(amounts.get(field, ())) != 1 for field in ('loans_gross', 'leases_gross')):
-            continue
-        stated = [max(amounts[field]) for field in ('loans_and_leases', 'loans_leases_net') if len(amounts.get(field, ())) == 1]
-        if (stated and max(stated) > 0 and max(amounts['loans_gross']) <= 0
-                and max(amounts['leases_gross']) <= 0):
-            conflicts.add(key)
-    return conflicts
+                columns.setdefault(key, {}).setdefault(row.get('source_code'), set()).add(Decimal(source['value']))
+    unfilled = {}
+    for key, found in columns.items():
+        amount = {code: next(iter(values)) for code, values in found.items() if len(values) == 1}
+        for parent, details, allowance, net in BANK_SUBTOTALS:
+            stated = [amount[code] for code in (parent, net) if code in amount]
+            if details and stated and max(stated) > 0 and all(amount.get(code, 1) <= 0 for code in details):
+                unfilled.setdefault(key, set()).update(details)
+            elif details and amount.get(parent) == 0 and sum(amount.get(code, 0) for code in details) > 0:
+                unfilled.setdefault(key, set()).add(parent)   # BRBN 2020: 26 = 0 under 26а = 1 854 bn
+            gross = max([amount.get(parent, 0), sum(amount.get(code, 0) for code in details)])
+            if net and amount.get(net) == 0 and gross > 0 and abs(amount.get(allowance) or 0) < gross:
+                unfilled.setdefault(key, set()).add(net)
+    return unfilled
 
 
 def _single_period_bank_rows(doc):
@@ -272,7 +288,7 @@ def nsbu(documents):
             bank_issues['previous'] = 'BANK_BALANCE_DATE_UNRESOLVED'
         elif opening is not None and index in plan and bank_issues.get('previous') == 'BANK_BALANCE_DATE_UNRESOLVED':
             del bank_issues['previous']   # a filed closing balance dates it
-        unreconciled_loan_details = _unreconciled_bank_loan_details(rows)
+        unfilled = _unfilled_bank_lines(rows)
         for row in rows:
             for side in ('current', 'previous'):
                 source = row[side]
@@ -284,9 +300,9 @@ def nsbu(documents):
                 reason = 'UNIT_UNRESOLVED' if doc['quality'] == 'blocked' else source.get('reason')
                 if row['source_form'] == 'BANK_BS' and side in bank_issues and value is not None:
                     value, quality, reason = None, 'blocked', bank_issues[side]
-                elif (row['source_form'] == 'BANK_BS' and row.get('metric_id') in {'loans_gross', 'leases_gross'}
-                      and (row.get('source_url'), row.get('sheet'), side) in unreconciled_loan_details):
-                    value, quality, reason = None, 'blocked', 'UNRECONCILED_LOAN_BREAKDOWN'
+                elif (row['source_form'] == 'BANK_BS' and value is not None
+                      and row.get('source_code') in unfilled.get((row.get('source_url'), row.get('sheet'), side), ())):
+                    value, quality, reason = None, 'blocked', 'UNFILLED_BANK_LINE'
                 result.append({**{k:v for k,v in row.items() if k not in {'current', 'previous'}}, **source, 'value': value, 'quality': quality,
                                'standard': 'NSBU', 'scope': doc['scope'], 'issuer_id': doc['issuer_id'],
                                'period_end': when, 'period_start': when if row['kind'] == 'stock' else when[:4] + '-01-01',
