@@ -25,7 +25,7 @@ from financial_columns.periods import rising_chain
 from server.catalog import issuer_forms
 from server.catalog import issuer_model as m
 from server.catalog import issuer_view
-from server.catalog.peer_pack import _values
+from server.catalog.peer_pack import _values, lines_of
 
 WITNESS = {'industry': 'F2:010', 'bank': 'BANK_PL:1л'}
 QUARTER_END = {'03-31': 1, '06-30': 2, '09-30': 3, '12-31': 4}
@@ -41,15 +41,15 @@ def _number(value):
 
 def _line(table, line_id) -> dict[str, float]:
     """{column key: value} of one line, empty cells left out."""
-    row = next((r for r in table.get('rows') or [] if r.get('id') == line_id), None)
+    row = next((r for r in lines_of(table) if r.get('id') == line_id), None)
     cells = (row or {}).get('cells') or {}
     return {k: v for k, c in cells.items() if (v := _number((c or {}).get('value'))) is not None}
 
 
 def _merged(template, full) -> tuple[list[str], dict[str, list]]:
     """Quarter-end dates and every line of both views; a filled template cell wins."""
-    t_values, t_slots = _values(template, {r.get('id') for r in template.get('rows') or []})
-    f_values, f_slots = _values(full, {r.get('id') for r in full.get('rows') or []})
+    t_values, t_slots = _values(template)
+    f_values, f_slots = _values(full)
     slots = sorted(s for s in set(t_slots) | set(f_slots) if s[10:] in QUARTER_END)
     lines = {}
     for line in set(t_values) | set(f_values):

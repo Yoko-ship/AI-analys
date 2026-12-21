@@ -300,11 +300,21 @@ def slot_of(doc) -> str | None:
 # filings. The report's two cases sit inside: Biokimyo's 070 at 65% of its
 # line 040, M K Leasing's 090 at 11% of revenue. Balance-sheet «прочие» lines
 # print their account («(4800)») and are not judged.
+#
+# A bank's income statement prints no formulas: its other non-interest income
+# and expense (4д, 5д) are parts of the form's own sums 4е and 5е (BANK_SUMS)
+# and are judged by the same share. On the same copy the note falls on 4д in
+# 5 of 64 bank filings of 3 banks (SQBN's nine months of 2026: 9 553 of
+# 11 913 bn, 80%; AGBA 2024, 2025 and 2026; IPTB 2025) and never on 5д. The
+# other interest lines are left out: 2и, within 2к (interest on borrowings),
+# is over half of it in 31 of the 64 filings of 12 banks, so a note there
+# would sit on nearly every bank and single none out.
+BANK_CATCH_ALL = {'BANK_PL': {'4д', '5д'}}
 CATCH_ALL_TOTAL_SHARE = 0.5
 CATCH_ALL_REVENUE_SHARE = 0.1
 CATCH_ALL_MATERIAL = 0.01
-INCOME_FORMS = {form: next(_line_of(form, name) for name in ('revenue', 'net_insurance_revenue') if _line_of(form, name))
-                for form in ('F2', 'INSURANCE_PL')}
+INCOME_FORMS = {**{form: next(_line_of(form, name) for name in ('revenue', 'net_insurance_revenue') if _line_of(form, name))
+                   for form in ('F2', 'INSURANCE_PL')}, 'BANK_PL': None}
 
 
 def check_disclosure(doc) -> list[dict[str, Any]]:
@@ -313,7 +323,12 @@ def check_disclosure(doc) -> list[dict[str, Any]]:
     note, not an arithmetic error."""
     tables = _tables(doc)
     balance_form = next((f for f in BALANCE_FORMS if f in tables), None)
-    scale = _value(tables[balance_form], TOTAL_ASSETS.get(balance_form, ''), 'current') if balance_form else None
+    # The filing's total assets, from the column that holds them: SQBN's nine
+    # months of 2026 file the period's balance in the second column and
+    # nought in the first.
+    scale = next((v for column in COLUMNS
+                  if (v := _value(tables[balance_form], TOTAL_ASSETS.get(balance_form, ''), column))),
+                 None) if balance_form else None
     if not scale:
         return []
     out = []
@@ -321,10 +336,10 @@ def check_disclosure(doc) -> list[dict[str, Any]]:
         rows = tables.get(form)
         if not rows:
             continue
-        formulas = _formulas(rows)
+        formulas = {**_formulas(rows), **{total: terms for f, total, terms in BANK_SUMS if f == form}}
         for code in rows:
             metric = NSBU.get(form, {}).get(code) or ''
-            if not metric.startswith('other_') or code in formulas:
+            if not metric.startswith('other_') or code in formulas or code not in BANK_CATCH_ALL.get(form, {code}):
                 continue
             value = _value(rows, code, 'current')
             if not value or abs(value) < CATCH_ALL_MATERIAL * abs(scale):

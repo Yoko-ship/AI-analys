@@ -73,3 +73,44 @@ def test_the_statement_columns_carry_the_shared_total_income_for_the_margin_char
     assert total['cells']['2025']['value'] == bank_history.cells('ALKB', 'alkb', 'bank', ['2025'])['2025']['total_income']['value']
     # A figure for the chart, not another row of the statement.
     assert not [r for r in payload['rows'] if r['metric_id'] == 'total_income']
+
+
+def _record_bank(ticker, issuer_id, name, year, quarter):
+    import json
+    from pathlib import Path
+    from financial_columns import source_store
+    book = json.loads(Path('tests/fixtures/openinfo', name).read_text(encoding='utf-8'))
+    source_store.record_nsbu(ticker=ticker, issuer_id=issuer_id, year=year, quarter=quarter, template='bank',
+                             data={'ok': True, 'income': book, 'balance': book},
+                             urls={'excel_url': book['source_url'], 'published_at': '2026-10-20'})
+
+
+def _filed(issuer_id, end, code):
+    from financial_columns import source_store
+    doc = source_store.read(issuer_id, standard='NSBU', scope='separate', period_end=end)[0]
+    row = next(r for r in doc['rows'] if r['source_form'] == 'BANK_PL' and r['source_code'] == code)
+    return Decimal(row['current']['value']) / 1000  # the catalogue draws millions
+
+
+def test_the_catalogue_nets_currency_dealing_in_the_year_to_date_column(monkeypatch, tmp_path):
+    # Every bank opens on «9 мес.»: HMKB's read 8 963 bn of total income with
+    # currency dealing gross, because the column the catalogue takes it from
+    # (the statement template) left out 5б, the losses (review of 21.12.2026).
+    from catalogue.storage import get_catalog_conn
+    from server.catalog import issuer_model, issuer_service
+    monkeypatch.setenv('CATALOG_DB_PATH', str(tmp_path / 'catalog.db'))
+    with get_catalog_conn() as conn:
+        conn.execute("INSERT INTO catalog_companies(ticker,company_name,org_id) VALUES ('SQBN','Uzsanoatqurilishbank','sqbn')")
+    _record_bank('SQBN', 'sqbn', 'sqbn_2025_bank_form.json', 2025, 0)
+    _record_bank('SQBN', 'sqbn', 'sqbn_2026q3_bank_form.json', 2026, 3)
+    co, kind = issuer_service.own_issuer('SQBN')
+    assert kind == 'bank'
+    for key in ('2025', 'asof:2026-09-30'):
+        i = co.grid['keys'].index(key)
+        end = '2025-12-31' if key == '2025' else '2026-09-30'
+        gain, loss = _filed('sqbn', end, '4б'), _filed('sqbn', end, '5б')
+        assert gain > 0 and loss > 0
+        assert (key, co.g('FXE', i)) == (key, pytest.approx(float(loss)))
+        netted = issuer_model.bank_nonint(co, i)
+        assert netted['FX'] == pytest.approx(float(gain - loss))
+        assert netted['NI'] == pytest.approx(float(_filed('sqbn', end, '4е') - gain + max(gain - loss, 0)))

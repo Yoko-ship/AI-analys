@@ -45,8 +45,8 @@ def _merged_lines(template, full):
     (it carries year-to-date income), the full view adds the lines the template
     leaves out (F1:011/021, bank 4а…8а)."""
     every = set()
-    t_values, t_slots = peer_pack._values(template, {r.get('id') for r in template.get('rows') or []})
-    f_values, f_slots = peer_pack._values(full, {r.get('id') for r in full.get('rows') or []})
+    t_values, t_slots = peer_pack._values(template)
+    f_values, f_slots = peer_pack._values(full)
     every.update(t_values, f_values)
     slots = sorted(set(t_slots) | set(f_slots), key=lambda k: (k.removeprefix('asof:')[:4], k.startswith('asof:')))
     lines = {}
@@ -64,7 +64,7 @@ def _refuted_lines(template, full, slots, field='value'):
     for table in (full, template):  # the template's cell wins, as in _merged_lines
         keys = [c['key'] for c in table.get('columns') or []
                 if c.get('basis') != 'ttm' and not str(c.get('key', '')).startswith('ttm:')]
-        for row in table.get('rows') or []:
+        for row in peer_pack.lines_of(table):
             cells = row.get('cells') or {}
             for key in keys:
                 cell = cells.get(key) or {}
