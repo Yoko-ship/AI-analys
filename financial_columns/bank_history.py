@@ -115,8 +115,10 @@ def cells(ticker, issuer_id, kind, periods, withheld=None, failed=None):
     # Every filing at once: a quarterly opening column is dated by the other
     # filings' closing balances, and an income line is checked against last
     # year's same-date filing (observations.nsbu, bank_form.checked).
-    statement_end = {doc['source_version']: doc['period_end'] for doc in documents}
-    for row in observations.nsbu(documents):
+    bank_forms = [{**doc, 'rows': lines} for doc in documents
+                  if (lines := [r for r in doc['rows'] if r['source_form'] in {'BANK_BS', 'BANK_PL'}])]
+    statement_end = {doc['source_version']: doc['period_end'] for doc in bank_forms}
+    for row in observations.nsbu(bank_forms):
         end = statement_end[row['source_version']]
         if row['source_form'] == 'BANK_BS' and row['period_end'] in wanted and row['metric_id'] in FIELDS:
             source.append({**row, 'statement_period_end': end})
