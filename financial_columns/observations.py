@@ -328,16 +328,29 @@ def _bank_column_plan(documents, prepared):
     return plan
 
 
-def nsbu(documents):
-    from .nsbu import cell
+def _prepared(documents):
     from . import bank_form
-    result = []
     filings = bank_form.prior_filings(documents)
     # The bank income statement is held to the form's arithmetic here, so
     # every reader gets the same lines (prior = last year's same-date filing).
-    prepared = [bank_form.checked(_detail_column_bank_rows(doc, _single_period_bank_rows(doc)),
-                                  filings.get(f"{int(doc['period_end'][:4]) - 1}{doc['period_end'][4:]}"))
-                for doc in documents]
+    return [bank_form.checked(_detail_column_bank_rows(doc, _single_period_bank_rows(doc)),
+                              filings.get(f"{int(doc['period_end'][:4]) - 1}{doc['period_end'][4:]}"))
+            for doc in documents]
+
+
+def closing_in_left_column(documents) -> set[str]:
+    """Period ends of the bank filings whose own balance stands in the form's
+    left («на начало») column, the right one at nought (SQBN's nine months
+    of 2026): `nsbu` reads that column as the period's, and so must every
+    check of the filing."""
+    plan = _bank_column_plan(documents, _prepared(documents))
+    return {documents[index]['period_end'] for index, (_, left) in plan.items() if left}
+
+
+def nsbu(documents):
+    from .nsbu import cell
+    result = []
+    prepared = _prepared(documents)
     plan = _bank_column_plan(documents, prepared)
     for index, (doc, rows) in enumerate(zip(documents, prepared)):
         end, year = doc['period_end'], int(doc['period_end'][:4])

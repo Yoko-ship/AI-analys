@@ -273,3 +273,28 @@ def test_a_disclosure_warning_is_shown_beside_the_issuers_errors_but_is_not_one(
     assert note['args']['filed'] == pytest.approx(-7_706.093) and note['args']['base'] == pytest.approx(-11_938.178)
     assert note['args']['pct'] == pytest.approx(64.55, abs=0.01)
     assert all(e['lvl'] == 'warn' for e in entries if e['code'] != 'filing_catch_all')
+
+
+def test_a_closing_balance_filed_in_the_left_column_is_judged_as_the_periods_own(monkeypatch, tmp_path):
+    """SQBN's nine months of 2026 file the 30.09 balance in the form's left
+    column and nought in the right one; the statement layer reads it as the
+    period's balance (observations._bank_column_plan). Its line 25, 91 220 bn
+    against 79 971 bn of lines 15–24, is the issuer's error at 30.09, not one
+    of the «на начало периода» column (review of 21.12.2026)."""
+    from catalogue.storage import get_catalog_conn
+    from financial_columns import source_store
+    monkeypatch.setenv('CATALOG_DB_PATH', str(tmp_path / 'catalog.db'))
+    with get_catalog_conn() as conn:
+        conn.execute("INSERT INTO catalog_companies(ticker,company_name,org_id) VALUES ('SQBN','Uzsanoatqurilishbank','sqbn')")
+    for name, year, quarter in (('sqbn_2025_bank_form.json', 2025, 0), ('sqbn_2026q3_bank_form.json', 2026, 3)):
+        book = json.loads((Path(__file__).parent / 'fixtures' / 'openinfo' / name).read_text(encoding='utf-8'))
+        source_store.record_nsbu(ticker='SQBN', issuer_id='sqbn', year=year, quarter=quarter, template='bank',
+                                 data={'ok': True, 'income': book, 'balance': book},
+                                 urls={'excel_url': book['source_url'], 'published_at': '2026-10-12'})
+    grid = issuer_model.build_grid(['2025', 'asof:2026-09-30'])
+    nine = [e for e in fc.for_issuer('SQBN', grid) if e['args']['period'] == 'asof:2026-09-30' and e['args'].get('form') == 'BANK_BS']
+    gap = next(e for e in nine if e['code'] == 'filing_sum' and e['args']['line'] == '25')
+    assert (gap['lvl'], gap['src'], gap['y'], gap['args']['col']) == ('warn', 'issuer', grid['index']['asof:2026-09-30'], 'current')
+    assert (gap['args']['filed'], gap['args']['computed']) == (pytest.approx(91_220_068.501), pytest.approx(79_970_999.655))
+    # No finding of this filing is put in a column it did not fill.
+    assert all(e['args']['col'] == 'current' for e in nine), nine

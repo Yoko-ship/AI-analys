@@ -365,6 +365,15 @@ def check_disclosure(doc) -> list[dict[str, Any]]:
 _MONEY = ('filed', 'computed', 'reserve', 'header_value', 'base')
 
 
+def _left_as_closing(doc):
+    """A bank filing whose balance stands in the left column, read as the
+    statement layer reads it: that column is the period's own and there is no
+    opening one (observations.closing_in_left_column)."""
+    rows = [{**{k: v for k, v in r.items() if k != 'previous'}, 'current': r.get('previous')}
+            if r.get('source_form') == 'BANK_BS' else r for r in doc.get('rows') or []]
+    return {**doc, 'rows': rows}
+
+
 def dq_entries(grid, docs: Iterable[dict]) -> list[dict[str, Any]]:
     """The filings' findings as the page's statement checks.
 
@@ -376,10 +385,19 @@ def dq_entries(grid, docs: Iterable[dict]) -> list[dict[str, Any]]:
     are millions.
     """
     out = []
+    docs = list(docs)
+    try:
+        from financial_columns.observations import closing_in_left_column
+        left = closing_in_left_column(docs)
+    except Exception:  # noqa: BLE001 — the checks must survive a filing the reader cannot date
+        logger.exception("filing checks: bank balance columns not dated")
+        left = set()
     for doc in docs:
         slot = slot_of(doc)
         if slot is None:
             continue
+        if doc.get('period_end') in left:
+            doc = _left_as_closing(doc)
         y = grid['index'].get(slot, -1)
         for lvl, found in (('warn', check_filing(doc)), ('info', check_disclosure(doc))):
             for f in found:
