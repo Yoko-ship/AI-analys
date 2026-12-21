@@ -246,6 +246,22 @@ test('a catch-all line of the issuer\'s report is worded as a disclosure note in
   }
 });
 
+test('a bank\'s catch-all line is named as its form names it, in every language', () => {
+  // SQBN, nine months 2026: line 4д is 80% of non-interest income (4е).
+  const c = { lvl: 'info', row: 'filing', y: 6, code: 'filing_catch_all', src: 'issuer', args: { form: 'BANK_PL', col: 'current', line: '4д', total: '4е',
+    filed: 9552876.459, base: 11912927.732, pct: 80.19, metric: 'other_noninterest_income', total_metric: 'noninterest_income', period: 'asof:2026-09-30' } };
+  setLang('ru');
+  assert.equal(dqText(c, labelGrid(GRID).short, 'bn', 'млрд сум').replace(/\u00a0/g, ' '),
+    'Отчёт о прибылях банка, стр. 4д «Другие беспроцентные доходы»: 9 553 млрд сум — 80% строки 4е «Итого беспроцентных доходов», без расшифровки');
+  for (const metric of ['other_interest_income', 'other_interest_expense', 'other_noninterest_expense']) {
+    assert.doesNotMatch(dqText({ ...c, args: { ...c.args, metric } }, labelGrid(GRID).short, 'bn', 'млрд сум'), /other_/, metric);
+  }
+  for (const lang of ['uz', 'en']) {
+    setLang(lang);
+    try { assert.doesNotMatch(dqText(c, labelGrid(GRID).short, 'bn', unitText('bn', 'UZS')), /[А-Яа-яЁё]/, lang); } finally { setLang('ru'); }
+  }
+});
+
 test('a total refuted on other grounds names the reason the report check gave', () => {
   setLang('ru');
   const grid = labelGrid(GRID);

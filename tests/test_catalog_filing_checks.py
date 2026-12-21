@@ -239,7 +239,7 @@ def test_other_operating_income_a_tenth_of_revenue_is_a_disclosure_warning():
     ('ALSM_2026-09-30', 'small shares'),
     # Janubsanoatmontaj 2024: other finance costs are all of line 170, 0.6% of total assets.
     ('JASM_2024-12-31', 'immaterial'),
-    # A bank's forms print no formulas and name no catch-all line by its account.
+    # Trastbank's «другие» lines are small parts of their totals.
     ('TRSB_2026-09-30', 'bank'),
 ])
 def test_a_small_or_immaterial_catch_all_line_is_left_alone(name, why):
@@ -247,6 +247,21 @@ def test_a_small_or_immaterial_catch_all_line_is_left_alone(name, why):
     assert ('F2', '210') not in got and ('INSURANCE_PL', '120') not in got and ('INSURANCE_PL', '140') not in got, why
     if why != 'immaterial':
         assert got == {}, why
+
+
+def test_a_banks_other_noninterest_income_holding_most_of_its_total_is_a_disclosure_warning():
+    """Review of 21.12.2026: SQBN's nine months of 2026 put 9 553 bn of its
+    11 913 bn of non-interest income (line 4е) in line 4д «Другие
+    беспроцентные доходы», 80%, with no breakdown. A bank's form prints no
+    formulas; its sums are the form's own (BANK_SUMS). SQBN files that
+    period's balance in the second column and nought in the first, so the
+    filing's total assets are read from whichever column holds them."""
+    got = disclosed('SQBN_2026-09-30')
+    assert set(got) == {('BANK_PL', '4д')}
+    other = got[('BANK_PL', '4д')]
+    assert (other['code'], other['total'], other['filed'], other['base']) == ('filing_catch_all', '4е', 9_552_876_459, 11_912_927_732)
+    assert (other['metric'], other['total_metric']) == ('other_noninterest_income', 'noninterest_income')
+    assert other['pct'] == pytest.approx(80.19, abs=0.01)
 
 
 def test_a_disclosure_warning_is_shown_beside_the_issuers_errors_but_is_not_one():

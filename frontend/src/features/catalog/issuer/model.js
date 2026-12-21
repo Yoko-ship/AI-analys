@@ -211,6 +211,11 @@ const CATCH_NAME = {
   other_finance_income: 'Прочие доходы от финансовой деятельности', other_finance_cost: 'Прочие расходы по финансовой деятельности',
   other_insurance_income: 'Другие доходы от оказания страховых услуг', operating_expenses: 'Расходы периода',
   revenue: 'Выручка', net_insurance_revenue: 'Выручка', finance_income: 'Доходы от финансовой деятельности', finance_cost: 'Расходы по финансовой деятельности',
+  // The bank form's own names (BANK_PL 4д, 4е, 5д, 5е; 1к, 1л, 2и, 2к).
+  other_noninterest_income: 'Другие беспроцентные доходы', noninterest_income: 'Итого беспроцентных доходов',
+  other_noninterest_expense: 'Другие беспроцентные расходы', noninterest_expense: 'Итого беспроцентных расходов',
+  other_interest_income: 'Другие процентные доходы', interest_income: 'Итого процентных доходов',
+  other_interest_expense: 'Другие процентные расходы', interest_borrowings_total: 'Итого процентных расходов по займам',
 };
 export const FORM_NAME = { BANK_BS: 'Баланс банка', BANK_PL: 'Отчёт о прибылях банка', F1: 'Форма 1 (баланс)', F2: 'Форма 2 (финансовые результаты)', INSURANCE_BS: 'Баланс страховщика', INSURANCE_PL: 'Отчёт о прибылях страховщика' };
 /** A line of the page by its key: a bank's row or an enterprise's form line. */
