@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { auditText, availYears, balanceWhy, BANK_ROWS, bankValue, company, DQROWS, dqText, kpiSize, labelGrid, money, nearIdx, nf, qualitySummary, scaleForCurrency, selYear, signed, unitText } from '../frontend/src/features/catalog/issuer/model.js';
+import { auditText, availYears, issuerText, balanceWhy, BANK_ROWS, bankValue, company, DQROWS, dqText, kpiSize, labelGrid, money, nearIdx, nf, qualitySummary, scaleForCurrency, selYear, signed, unitText } from '../frontend/src/features/catalog/issuer/model.js';
 import { setLang, t, tn } from '../frontend/src/features/catalog/issuer/i18n.js';
 import { DICT } from '../frontend/src/features/catalog/issuer/i18n-dict.js';
 
@@ -203,16 +203,14 @@ test('every rule the summary can count has its period and its words in each lang
     { rule: 'FIN-04', lvl: 'block', y: 4, args: { revenue: 657.935, gross_profit: 700 } },
     { rule: 'FIN-07', lvl: 'block', y: 6, args: { revenue: 160000, annual_revenue: 147678.236, months: 9 } },
     { rule: 'FIN-15', lvl: 'block', y: 3, args: { revenue: -3 } },
-    { rule: 'FIN-05', lvl: 'warn', y: 2, args: { gross_profit: 4.1053, net_income: 12.4585 } },
-    { rule: 'FIN-08', lvl: 'warn', y: 6, args: { age_months: 21, limit: 18 } },
-    { rule: 'FIN-09', lvl: 'warn', y: 6, args: { first: '2020' } }];
+    { rule: 'FIN-05', lvl: 'warn', y: 2, args: { gross_profit: 4.1053, net_income: 12.4585 } }];
   const gap = { lvl: 'block', row: 'bal', y: 5, code: 'balance_gap', args: { assets: 100, sides: 140, pct: 40 } };
   const co = { grid: labelGrid(GRID), dq: [gap], audit, bs: { periods: [] }, g: () => null };
   for (const lang of ['ru', 'uz', 'en']) {
     setLang(lang);
     try {
       const grid = labelGrid(GRID), s = qualitySummary({ blocking: 0, warnings: 0 }, { ...co, grid }, grid);
-      assert.deepEqual([s.blocking, s.warnings], [5, 3]);
+      assert.deepEqual([s.blocking, s.warnings], [5, 1]);
       assert.deepEqual(s.blockList.map(b => b.p), [5, 6, 4, 6, 3].map(y => grid.short[y]));
       for (const w of [...s.blockList, ...s.warnList]) {
         assert.ok(w.text && !w.text.includes('{'), `${lang} ${w.rule}: ${w.text}`);
@@ -265,9 +263,10 @@ test('the Quality summary counts and lists the warnings of the table\'s own peri
     setLang(lang);
     try {
       const s = qualitySummary(badge, co, labelGrid(GRID));
-      assert.equal(s.warnings, 3);
+      // FIN-08 and FIN-09 judge the issuer, not a column: never counted in one.
+      assert.equal(s.warnings, 1);
       assert.equal(s.warnList.length, s.warnings, 'every counted warning is listed');
-      assert.deepEqual(s.warnList.map(w => w.p), [labelGrid(GRID).short[2], labelGrid(GRID).short[6], labelGrid(GRID).short[6]]);
+      assert.deepEqual(s.warnList.map(w => w.p), [labelGrid(GRID).short[2]]);
       for (const w of s.warnList) {
         assert.ok(w.text && !w.text.includes('{'), `${lang}: ${w.text}`);
         if (lang !== 'ru') assert.doesNotMatch(w.p + w.text, /[А-Яа-яЁё]/, `${lang} has no Russian: ${w.p} ${w.text}`);
@@ -278,13 +277,40 @@ test('the Quality summary counts and lists the warnings of the table\'s own peri
   // On a page in billions, amounts that would round to 0 there are said in millions.
   assert.equal(auditText(audit[0], 'bn', 'UZS'), 'чистая прибыль 12,5 млн сум больше валовой прибыли 4,11 млн сум');
   assert.equal(auditText({ rule: 'FIN-05', args: { gross_profit: 1200.5, net_income: 3601.5 } }, 'bn', 'UZS'), 'чистая прибыль 3,6 млрд сум больше валовой прибыли 1,2 млрд сум');
-  assert.equal(auditText(audit[1], 'mn', 'UZS'), 'последний отчёт эмитента: с конца периода прошло 21 мес., допустимо 18 — новее отчёта нет');
-  assert.equal(auditText(audit[2], 'mn', 'UZS'), 'годового отчёта нет ни за один год с 2020 — только промежуточные');
   // A rule the page cannot word or place is neither counted nor listed.
   const odd = qualitySummary(badge, { ...co, audit: [...audit, { rule: 'MUL-11', lvl: 'warn', y: 6, args: {} }, { rule: 'FIN-05', lvl: 'warn', y: 9, args: {} }] }, grid);
-  assert.equal(odd.warnings, 3);
+  assert.equal(odd.warnings, 1);
   // Without the page's statement there is nothing of the table to count.
   assert.equal(qualitySummary(badge, { ...co, audit: undefined }, grid).warnings, 0);
+});
+
+test('a stale report or a filing with no annual one is said of the issuer, outside the counts', () => {
+  // UTGA: the latest report is for three months of 2025, 21 months old. It was
+  // counted as a warning of a column and the registry gave it no reason.
+  const auditIssuer = [{ rule: 'FIN-08', args: { period: '2025Q1', age_months: 21, limit: 18 } },
+    { rule: 'FIN-09', args: { period: '2026Q3', first: '2026Q1' } }];
+  const co = company('UTGA', { kind: 'industry', grid: GRID, audit: [], auditIssuer });
+  assert.deepEqual(co.auditIssuer, auditIssuer);
+  setLang('ru');
+  const grid = labelGrid(GRID), s = qualitySummary({}, co, grid);
+  assert.deepEqual([s.blocking, s.warnings, s.warnList], [0, 0, []]);
+  assert.deepEqual(s.issuer, [
+    'последний отчёт — за 3 мес. 2025: с конца периода прошло 21 мес., допустимо 18; новее отчёта нет',
+    'годового отчёта нет ни за один год с 3 мес. 2026 — только промежуточные']);
+  assert.deepEqual(auditIssuer.map(issuerText), s.issuer);
+  for (const lang of ['uz', 'en']) {
+    setLang(lang);
+    try {
+      const g = labelGrid(GRID), t2 = qualitySummary({}, co, g);
+      for (const x of t2.issuer) {
+        assert.ok(x && !x.includes('{'), `${lang}: ${x}`);
+        assert.doesNotMatch(x, /[А-Яа-яЁё]/, `${lang}: ${x}`);
+      }
+    } finally { setLang('ru'); }
+  }
+  // Sent in a column by an older server, they are still not counted there.
+  const stray = qualitySummary({}, { ...co, audit: [{ rule: 'FIN-08', lvl: 'warn', y: 6, args: { age_months: 21, limit: 18 } }] }, grid);
+  assert.equal(stray.warnings, 0);
 });
 
 test('a catch-all line of the issuer\'s report is worded as a disclosure note in every language', () => {

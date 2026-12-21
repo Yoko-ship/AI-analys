@@ -274,9 +274,10 @@ def registry_row(ticker: str, view: dict[str, Any]) -> dict[str, Any]:
     """One issuer's line of the «Реестр расхождений», read off the very view
     its own Quality tab draws (issuer_service.statement), so the two say the
     same: `blocking` / `warnings` are its auditor's counted findings, `block`
-    / `warn` the table cells it marks ✕ / ! (a cell shows its worst check; a
-    note, a missing report and a report outside the table mark none), `top`
-    the table's first ✕, else its first !."""
+    / `warn` the table's periods with a cell marked ✕ / ! (a cell shows its
+    worst check; a note, a missing report and a report outside the table mark
+    none), `top` the table's first ✕, else its first !, and `issuer` what the
+    auditor says of the issuer as a whole (a stale report), uncounted."""
     n = len((view.get('grid') or {}).get('keys') or [])
     marks: dict[tuple, str] = {}
     first: dict[str, dict] = {}
@@ -291,8 +292,10 @@ def registry_row(ticker: str, view: dict[str, Any]) -> dict[str, Any]:
     top = first.get('block') or first.get('warn')
     return {'t': ticker, 'bank': view.get('kind') == 'bank',
             'blocking': sum(a['lvl'] == 'block' for a in audit), 'warnings': sum(a['lvl'] == 'warn' for a in audit),
-            'block': sum(v == 'block' for v in marks.values()), 'warn': sum(v == 'warn' for v in marks.values()),
-            'top': {**top, 'keys': view['grid']['keys']} if top else None}
+            'block': len({y for (_, y), v in marks.items() if v == 'block'}),
+            'warn': len({y for (_, y), v in marks.items() if v == 'warn'}),
+            'top': {**top, 'keys': view['grid']['keys']} if top else None,
+            'issuer': view.get('auditIssuer') or []}
 
 
 # ------------------------------------------------------------- CBU tables

@@ -356,6 +356,11 @@ def _fin_09(ticker: str, stmt: dict[str, Any]):
 # do not hold (the indicator feed, the board, the registers) and names no
 # period of them.
 STATEMENT_RULES = ("FIN-03", "FIN-04", "FIN-05", "FIN-07", "FIN-08", "FIN-09", "FIN-15")
+# Of them, the rules that judge the issuer's filing as a whole — its latest
+# report is stale, it has no annual report at all. They name a period only to
+# say which report is the latest, so a page says them of the issuer, not as an
+# error of that period's column.
+ISSUER_RULES = ("FIN-08", "FIN-09")
 
 
 def statement_findings(ticker: str, stmt: dict[str, Any], today: date | None = None) -> list[Finding]:

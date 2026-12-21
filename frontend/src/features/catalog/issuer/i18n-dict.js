@@ -5,6 +5,11 @@
  * fails when a text of the page has no entry here.
  */
 export const DICT = {
+  "«Аудитор сайта» — ошибки / предупреждения аудитора по периодам эмитента, как в карточке его страницы. «Периодов с ✕» и «Периодов с !» — столбцы таблицы «Где именно расходится», в которых есть клетка ✕ или !.": ["«Sayt auditori» — emitent davrlari bo'yicha auditor xatolari / ogohlantirishlari, uning sahifasidagi kartochkadagidek. «✕ bor davrlar» va «! bor davrlar» — «Aynan qayerda farq bor» jadvalining ✕ yoki ! bilan belgilangan katagi bor ustunlari.","«Site auditor» — the auditor's errors / warnings on the issuer's periods, as on the card of its page. «Periods with ✕» and «Periods with !» — the columns of the «Where exactly it differs» table that have a cell marked ✕ or !."],
+  "Периодов с ✕": ["✕ bor davrlar","Periods with ✕"],
+  "Периодов с !": ["! bor davrlar","Periods with !"],
+  "Об эмитенте": ["Emitent haqida","About the issuer"],
+  "последний отчёт — за {p}: с конца периода прошло {a} мес., допустимо {m}; новее отчёта нет": ["oxirgi hisobot — {p} uchun: davr oxiridan {a} oy o'tdi, ruxsat etilgani {m}; undan yangi hisobot yo'q","the latest report is for {p}: {a} months since the period ended, {m} allowed; there is no newer report"],
   "{p} — {why}": ["{p} — {why}","{p} — {why}"],
   "Валютные операции, нетто (стр. 4б − 5б)": ["Valyuta operatsiyalari, sof (4b − 5b satrlar)", "Currency operations, net (lines 4b − 5b)"],
   "Валютные операции учтены нетто: прибыль (стр. 4б) минус убытки (стр. 5б) — {v} {u}. Чистая прибыль от них входит в непроцентные доходы, чистый убыток — в непроцентные расходы; операционный доход от этого не меняется.": ["Valyuta operatsiyalari sof hisobda: foyda (4b satr) minus zararlar (5b satr) — {v} {u}. Ulardan sof foyda foizsiz daromadlarga, sof zarar foizsiz xarajatlarga kiradi; operatsion daromad bundan o'zgarmaydi.", "Currency operations are counted net: gains (line 4b) less losses (line 5b) — {v} {u}. A net gain is part of non-interest income, a net loss of non-interest expense; operating income does not change."],
@@ -20,7 +25,6 @@ export const DICT = {
   "выручка отрицательна: {r} {u}": ["tushum manfiy: {r} {u}","revenue is negative: {r} {u}"],
   "баланс за {p} — по входящему остатку отчётов за {q}": ["{p} balansi — {q} hisobotlarining kirish qoldig'i bo'yicha","balance for {p} — from the opening balance of the reports for {q}"],
   "Итог активов за {p} взят из входящего остатка отчётов за {q}: {a} {u} — столько же, сколько обязательства и капитал; в отчёте за {p} записано {f} {u}": ["{p} uchun aktivlar jami {q} hisobotlarining kirish qoldig'idan olingan: {a} {u} — majburiyatlar va kapital qancha bo'lsa, shuncha; {p} hisobotida {f} {u} yozilgan","Total assets for {p} are taken from the opening balance of the reports for {q}: {a} {u}, equal to liabilities plus equity; the report for {p} states {f} {u}"],
-  "«Аудитор сайта» — ошибки / предупреждения аудитора по периодам эмитента, как в карточке его страницы. «Ошибок в строках» и «Предупр.» — клетки таблицы «Где именно расходится», отмеченные ✕ и !.": ["«Sayt auditori» — emitent davrlari bo'yicha auditor xatolari / ogohlantirishlari, uning sahifasidagi kartochkadagidek. «Qatorlardagi xatolar» va «Ogohl.» — «Aynan qayerda farq bor» jadvalining ✕ va ! bilan belgilangan kataklari.","«Site auditor» — the auditor's errors / warnings on the issuer's periods, as on the card of its page. «Line errors» and «Warn.» — the cells of the «Where exactly it differs» table marked ✕ and !."],
   "Аудитор: предупреждения": ["Auditor: ogohlantirishlar","Auditor: warnings"],
   "неполное раскрытие": ["to'liq oshkor qilinmagan","incomplete disclosure"],
   "Арифметика самих отчётов НСБУ, как их подал эмитент, и крупные строки «прочие» без расшифровки · цифры на сайте не исправлены": ["Emitent topshirgan BHMS hisobotlarining o'z arifmetikasi va izohsiz yirik «boshqa» satrlar · saytdagi raqamlar tuzatilmagan","The arithmetic of the NAS reports as the issuer filed them, and large «other» lines with no breakdown · the figures on the site are not corrected"],
@@ -40,7 +44,6 @@ export const DICT = {
   "Другие доходы от оказания страховых услуг": ["Sug'urta xizmatlaridan boshqa daromadlar","Other insurance service income"],
   "Расходы по финансовой деятельности": ["Moliyaviy faoliyat bo'yicha xarajatlar","Financial expenses"],
   "чистая прибыль {n} {u} больше валовой прибыли {g} {u}": ["sof foyda ({n} {u}) yalpi foydadan ({g} {u}) katta","net profit {n} {u} exceeds gross profit {g} {u}"],
-  "последний отчёт эмитента: с конца периода прошло {a} мес., допустимо {m} — новее отчёта нет": ["emitentning oxirgi hisoboti: davr tugaganidan beri {a} oy o'tdi, ruxsat etilgani {m} — yangiroq hisobot yo'q","the issuer's latest report: {a} months since the period ended, {m} allowed — there is no newer report"],
   "годового отчёта нет ни за один год с {y} — только промежуточные": ["{y} yildan beri birorta yil uchun yillik hisobot yo'q — faqat oraliq hisobotlar","no annual report for any year since {y}, interim reports only"],
   "годового отчёта нет ни за один год — только промежуточные": ["birorta yil uchun yillik hisobot yo'q — faqat oraliq hisobotlar","no annual report for any year, interim reports only"],
   "Прочее и непрочитанные строки": ["Boshqa va o'qilmagan satrlar","Other and unread lines"],
@@ -539,7 +542,6 @@ export const DICT = {
   "Оценку сейчас не посчитать": ["Hozircha baholashni hisoblab bo'lmaydi","The valuation cannot be calculated right now"],
   "ошибка": ["xato","error"],
   "ошибка в тысячах / миллионах": ["minglar / millionlarda xato","thousands / millions error"],
-  "Ошибок в строках": ["Qatorlardagi xatolar","Line errors"],
   "Ошибок нет": ["Xatolar yo'q","No errors"],
   "п.п.": ["p.p.","pp"],
   "Первый расчёт по эмитенту занимает до 45 секунд, потом оценка открывается сразу. Другие вкладки можно открывать.": ["Emitent bo'yicha birinchi hisob-kitob 45 soniyagacha davom etadi, keyin baholash darhol ochiladi. Boshqa yorliqlarni ochish mumkin.","The first calculation for an issuer takes up to 45 seconds; after that the valuation opens instantly. You can open other tabs meanwhile."],
@@ -578,7 +580,6 @@ export const DICT = {
   "Поток": ["Oqim","Flow"],
   "предприятий": ["korxonalar","companies"],
   "Предприятия": ["Korxonalar","Companies"],
-  "Предупр.": ["Ogohl.","Warn."],
   "предупреждение": ["ogohlantirish","warning"],
   "Предупреждений": ["Ogohlantirishlar","Warnings"],
   "При наведении на заголовок видно, что значит показатель.": ["Sarlavha ustiga kursorni olib borsangiz, ko'rsatkich nimani anglatishi ko'rinadi.","Hover over a header to see what the metric means."],

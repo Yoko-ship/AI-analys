@@ -257,7 +257,7 @@ def audit_findings(co: m.Issuer, dq: list[dict[str, Any]], today: date | None = 
     every other rule of the run: they read data the table does not (the
     indicator feed, the board, the registers) and name no column of it. Amounts
     in millions; `first` a period key of the table."""
-    from audit.checks import statement_findings
+    from audit.checks import ISSUER_RULES, statement_findings
     from server.audit import periods as statements
 
     out = []
@@ -267,13 +267,30 @@ def audit_findings(co: m.Issuer, dq: list[dict[str, Any]], today: date | None = 
     index = {statements.period_of(k)[0]: i for i, k in enumerate(co.grid['keys'])}
     for f in statement_findings(co.ticker, statements.of_issuer(co), today or _today()):
         y = index.get(f.input.get('period'))
-        if y is None:
+        if y is None or f.rule_code in ISSUER_RULES:
             continue
         args = {k: f.input[k] for k in AUDIT_ARGS if f.input.get(k) is not None}
         if 'first' in args:
             args['first'] = co.grid['keys'][index[args['first']]] if args['first'] in index else None
         out.append({'rule': f.rule_code, 'lvl': 'block' if f.severity == 'blocking' else 'warn', 'y': y, 'args': args})
     return out
+
+
+ISSUER_ARGS = ('period', 'age_months', 'limit', 'first')
+
+
+def issuer_findings(co: m.Issuer, today: date | None = None) -> list[dict[str, Any]]:
+    """What the auditor says of the issuer as a whole (audit.checks.
+    ISSUER_RULES): its latest report is stale, or it filed no annual report.
+    They are not an error of a column, so the Quality tab says them on a line
+    of their own, outside its counts: {rule, args}, `period` / `first` the
+    auditor's period keys ('2025Q1')."""
+    from audit.checks import ISSUER_RULES, statement_findings
+    from server.audit import periods as statements
+
+    return [{'rule': f.rule_code, 'args': {k: f.input[k] for k in ISSUER_ARGS if f.input.get(k) is not None}}
+            for f in statement_findings(co.ticker, statements.of_issuer(co), today or _today())
+            if f.rule_code in ISSUER_RULES]
 
 
 def settled_checks(co: m.Issuer) -> list[dict[str, Any]]:
@@ -302,6 +319,7 @@ def statement_view(co: m.Issuer) -> dict[str, Any]:
         'bs': balance_view(co),
     }
     view['audit'] = audit_findings(co, view['dq'])
+    view['auditIssuer'] = issuer_findings(co)
     if co.kind == 'bank':
         view['checked'] = m.bank_checked(co)
         view['plOk'] = [m.bank_pl_ok(co, i) for i in range(n)]

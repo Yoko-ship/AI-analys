@@ -215,12 +215,16 @@ class TestStatementWarnings:
             ctx = AuditContext(today=self.TODAY, statements={ticker: audit_statements.periods(kind, f["columns"], lines)})
             co = issuer_model.issuer(ticker, kind, f["columns"], lines)
             shown = {audit_statements.period_of(k)[0] for k in co.grid["keys"]}
-            audited = {(x.rule_code, x.input["period"]) for code in ("FIN-05", "FIN-08", "FIN-09")
-                       for x in fire(code, ctx) if x.input["period"] in shown}
+            audited = {(x.rule_code, x.input["period"]) for x in fire("FIN-05", ctx) if x.input["period"] in shown}
             listed = {(w["rule"], audit_statements.period_of(co.grid["keys"][w["y"]])[0])
                       for w in issuer_view.audit_findings(co, issuer_model.dq_checks(co), self.TODAY) if w["lvl"] == "warn"}
             assert listed == audited, ticker
-            seen |= listed
+            # A stale or interim-only filing is said of the issuer, on a line of
+            # its own: it names its latest report, not a column's error.
+            stale = {(x.rule_code, x.input["period"]) for code in ("FIN-08", "FIN-09") for x in fire(code, ctx)}
+            said = {(w["rule"], w["args"]["period"]) for w in issuer_view.issuer_findings(co, self.TODAY)}
+            assert said == stale, ticker
+            seen |= listed | said
         assert seen == {("FIN-08", "2023A"), ("FIN-05", "2024A"), ("FIN-09", "2026Q3")}
 
 
@@ -286,7 +290,11 @@ class TestStatementBlocking:
 
     def test_the_page_runs_every_statement_rule_with_its_severity(self):
         from audit.checks import STATEMENT_RULES, statement_findings
+        from audit.checks import ISSUER_RULES
         assert set(STATEMENT_RULES) == {"FIN-03", "FIN-04", "FIN-05", "FIN-07", "FIN-08", "FIN-09", "FIN-15"}
+        # Of them, a stale report and a filing with no annual one judge the
+        # issuer as a whole: the page says them apart from any column's count.
+        assert set(ISSUER_RULES) == {"FIN-08", "FIN-09"} and set(ISSUER_RULES) <= set(STATEMENT_RULES)
         stmt = pnl("industry", ("2025Q3", "9 мес. 2025", 160_000.0, 170_000.0, None), ("2025A", "2025", 147_678.236, None, None))
         found = {(f.rule_code, f.severity) for f in statement_findings("X", stmt, date(2026, 12, 21))}
         assert found == {("FIN-04", rules_mod.BLOCKING), ("FIN-07", rules_mod.BLOCKING)}

@@ -70,7 +70,7 @@ export const axisLabel = (grid, i, narrow = false) => i === grid.ytd ? (narrow ?
 export function company(ticker, view) {
   const grid = labelGrid(view.grid);
   const co = { ticker, kind: view.kind, grid, d: view.lines || {}, hist: view.hist || [], checked: view.checked || null, plOk: view.plOk || null,
-    bad: view.badBal || [], avail: view.avail || [], auto: view.auto ?? 0, dq: view.dq || [], audit: view.audit || [], pl: view.pl || [], bs: view.bs || { periods: [] }, rates: view.rates || null };
+    bad: view.badBal || [], avail: view.avail || [], auto: view.auto ?? 0, dq: view.dq || [], audit: view.audit || [], auditIssuer: view.auditIssuer || [], pl: view.pl || [], bs: view.bs || { periods: [] }, rates: view.rates || null };
   co.g = (k, i) => (co.d[k] ? co.d[k][i] : null) ?? null;
   return co;
 }
@@ -152,7 +152,7 @@ export function balanceWhy(co, i) {
   if (a.equity_is_profit) return t('баланс не сходится: разница {p}%, в строке капитала — прибыль периода', { p: nf(a.pct, 1) });
   return a.pct == null ? t('баланс не сходится: активы равны нулю') : t('баланс не сходится: разница {p}%', { p: nf(a.pct, 1) });
 }
-/** The auditor's warnings the page can word, each in its own terms (server: issuer_view.audit_warnings). */
+/** The auditor's warnings the page can word, each in its own terms (server: issuer_view.audit_findings). */
 const AUDIT_TEXT = {
   'FIN-03': (a, money) => {
     const [f, u] = money(a.scaled, a.annual_revenue);
@@ -174,10 +174,18 @@ const AUDIT_TEXT = {
     const [f, u] = money(a.net_income, a.gross_profit);
     return t('чистая прибыль {n} {u} больше валовой прибыли {g} {u}', { n: f(a.net_income), g: f(a.gross_profit), u });
   },
-  'FIN-08': a => t('последний отчёт эмитента: с конца периода прошло {a} мес., допустимо {m} — новее отчёта нет', { a: a.age_months, m: a.limit }),
-  'FIN-09': a => a.first ? t('годового отчёта нет ни за один год с {y} — только промежуточные', { y: periodName(a.first) })
+};
+/**
+ * What the auditor says of the issuer as a whole (server issuer_view.
+ * issuer_findings): a stale latest report, no annual report at all. Not an
+ * error of a column, so said on its own line and never counted in one.
+ */
+const ISSUER_TEXT = {
+  'FIN-08': a => t('последний отчёт — за {p}: с конца периода прошло {a} мес., допустимо {m}; новее отчёта нет', { p: auditPeriodName(a.period), a: a.age_months, m: a.limit }),
+  'FIN-09': a => a.first ? t('годового отчёта нет ни за один год с {y} — только промежуточные', { y: auditPeriodName(a.first) })
     : t('годового отчёта нет ни за один год — только промежуточные'),
 };
+export const issuerText = w => ISSUER_TEXT[w.rule]?.(w.args || {}) ?? null;
 /** An auditor's warning in the page's language; the period is the table's column, said beside it. */
 export const auditText = (w, unit = 'mn', ccy = 'UZS') => AUDIT_TEXT[w.rule]?.(w.args || {}, (...v) => {
   // The page's unit, or a finer one where it would show an amount the rule compares as 0
@@ -191,7 +199,8 @@ export const auditText = (w, unit = 'mn', ccy = 'UZS') => AUDIT_TEXT[w.rule]?.(w
  * lines (`co.audit`, server issuer_view.audit_findings), each placed in a
  * column of the table and worded per rule — a balance the table marks ✕
  * (FIN-01, said as the tabs say it), the statement rules run when the page was
- * built. The stored run's findings (SRC-03, MKT-11, FIN-12 …) read data the
+ * built. What it says of the issuer as a whole (`issuer`: a stale report) is
+ * listed apart and not counted. The stored run's findings (SRC-03, MKT-11, FIN-12 …) read data the
  * table does not show and name none of its periods, so they are neither
  * counted nor listed, whatever run the badge comes from.
  */
@@ -211,7 +220,8 @@ export function qualitySummary(badge, co, grid, unit = 'mn', ccy = 'UZS') {
   // A balance shown from the next year's opening, as the company page shows it.
   const settled = co.dq.filter(c => c.code === 'balance_from_next_opening' && c.y >= 0)
     .map(c => t('баланс за {p} — по входящему остатку отчётов за {q}', { p: grid.short[c.y], q: (c.args?.periods || []).map(auditPeriodName).join(', ') }));
-  return { blocking: blockList.length, warnings: warnList.length, blockList, warnList, hiddenBal, settled, fields: badge?.metrics_withheld || [] };
+  const issuer = (co.auditIssuer || []).map(issuerText).filter(Boolean);
+  return { blocking: blockList.length, warnings: warnList.length, blockList, warnList, issuer, hiddenBal, settled, fields: badge?.metrics_withheld || [] };
 }
 /** The income statement lines of a catch-all note: the «прочие» line and the total it is measured on. */
 const CATCH_NAME = {

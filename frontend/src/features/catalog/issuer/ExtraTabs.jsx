@@ -3,7 +3,7 @@ import React from 'react';
 import { CsvButton, EmptyCard, MONTHS, Menu, Seg } from './common.jsx';
 import { PeersPending } from './BankTabs.jsx';
 import { lang, t, tn } from './i18n.js';
-import { DQROWS, qualitySummary, axisLabel, dfmt, dqText, money, nf, periodName, perShare, share, unitText } from './model.js';
+import { DQROWS, qualitySummary, issuerText, axisLabel, dfmt, dqText, money, nf, periodName, perShare, share, unitText } from './model.js';
 
 const MNAME = { peers_pb: ['По аналогам — капитал', 'P/B'], peers_pe: ['По аналогам — прибыль', 'P/E'], gordon: ['По дивидендам', 'модель Гордона'], justified_pb: ['Обоснованный P/B', 'для банков'] };
 const WHY = { MARKET_BASIS_UNAVAILABLE: 'нет проверенной цены или капитализации', NOT_A_BANK: 'метод только для банков', ORDINARY_SHARES_ONLY: 'считается только для обычных акций', RECENT_DIVIDEND_UNAVAILABLE: 'не было дивиденда по обычной акции за последний год' };
@@ -220,8 +220,10 @@ export function QualityTab({ ctx }) {
         <div className="card"><span>{t('Скрыто до исправления')}</span><b style={{ fontSize: 15, lineHeight: 1.35 }}>{hidden.length ? hidden.join(', ') : t('ничего')}</b>
           {!hidden.length && sum.blocking > 0 && <p>{t('ошибки касаются прошлых периодов или данных, которых на карточке нет')}</p>}
           {sum.settled.map((x, j) => <p key={j}>{cap(x)}</p>)}</div></div>
-        {(reasons.length > 0 || sum.warnList.length > 0) && <ul className="dql">{reasons.map((r, j) => <li key={j} style={{ '--dc': 'var(--danger)' }}><b>{t('Причина')}</b><span>{cap(r)}</span></li>)}
-          {sum.warnList.map((w, j) => <li key={`w${j}`} style={{ '--dc': DQC.warn }}><b>{t('Предупреждение')}</b><span>{t('{p} — {why}', { p: w.p, why: w.text })}</span></li>)}</ul>}</>
+        {(reasons.length > 0 || sum.warnList.length > 0 || sum.issuer.length > 0) && <ul className="dql">{reasons.map((r, j) => <li key={j} style={{ '--dc': 'var(--danger)' }}><b>{t('Причина')}</b><span>{cap(r)}</span></li>)}
+          {sum.warnList.map((w, j) => <li key={`w${j}`} style={{ '--dc': DQC.warn }}><b>{t('Предупреждение')}</b><span>{t('{p} — {why}', { p: w.p, why: w.text })}</span></li>)}
+          {/* Said of the issuer as a whole (a stale report), not of a column: outside the counts. */}
+          {sum.issuer.map((x, j) => <li key={`i${j}`} className="dqi" style={{ '--dc': DQC.info }}><b>{t('Об эмитенте')}</b><span>{cap(x)}</span></li>)}</ul>}</>
         : <p className="smallnote">{loading ? t('Загружаем итог аудитора…') : ctx.badgeState === 'error' ? t('Не удалось загрузить итог аудитора.') : t('По этому эмитенту аудитор ещё не запускался.')}</p>}
     </div>
     <div className="card box"><div className="hrow"><div><h3>{t('Где именно расходится')}</h3><p className="sub">{t('Проверка строк отчётности НСБУ по годам · наведите на значок (на телефоне — нажмите), чтобы увидеть цифры')}</p></div></div>
@@ -247,9 +249,10 @@ function Registry({ ctx }) {
   const f = ctx.ui.dqf;
   // The registry compares issuers in sums whatever the page's currency.
   const U = unitText(ctx.unit, 'UZS');
-  // The table's first ✕ (else !), said with its period as the issuer's own table names it.
+  // The table's first ✕ (else !), said with its period as the issuer's own table names it;
+  // else what the auditor says of the issuer as a whole (a stale report), as its tab says it.
   const top = r => {
-    if (!r.top) return '—';
+    if (!r.top) return (r.issuer || []).map(issuerText).filter(Boolean)[0] || '—';
     const short = shortOf(r.top.keys);
     return t('{p} — {why}', { p: short[r.top.y], why: dqText(r.top, short, ctx.unit, U) });
   };
@@ -257,12 +260,12 @@ function Registry({ ctx }) {
     .sort((x, y) => y.blocking - x.blocking || y.block - x.block || y.warnings - x.warnings || y.warn - x.warn);
   return <div className="card box"><div className="hrow"><div><h3>{t('Реестр расхождений')}</h3><p className="sub">{t('Все эмитенты с загруженной отчётностью · сначала с ошибками')}</p></div><span className="sp" />
     <Seg label={t('Тип эмитента')} value={f} onChange={v => ctx.setUi({ dqf: v })} options={[['all', t('Все')], ['ent', t('Предприятия')], ['bank', t('Банки')]]} />
-    <CsvButton name="registry" rows={() => [[t('Эмитент'), t('Аудитор: ошибки'), t('Аудитор: предупреждения'), t('Ошибок в строках'), t('Предупреждений'), t('Главная причина')], ...reg.map(r => [r.t, r.blocking, r.warnings, r.block, r.warn, top(r)])]} /></div>
-    <div className="tbl" style={{ marginTop: 10 }}><table className="rvt dqr" data-own-export><thead><tr><th>{t('Эмитент')}</th><th>{t('Аудитор сайта')}</th><th>{t('Ошибок в строках')}</th><th>{t('Предупр.')}</th><th>{t('Главная причина')}</th></tr></thead><tbody>
+    <CsvButton name="registry" rows={() => [[t('Эмитент'), t('Аудитор: ошибки'), t('Аудитор: предупреждения'), t('Периодов с ✕'), t('Периодов с !'), t('Главная причина')], ...reg.map(r => [r.t, r.blocking, r.warnings, r.block, r.warn, top(r)])]} /></div>
+    <div className="tbl" style={{ marginTop: 10 }}><table className="rvt dqr" data-own-export><thead><tr><th>{t('Эмитент')}</th><th>{t('Аудитор сайта')}</th><th>{t('Периодов с ✕')}</th><th>{t('Периодов с !')}</th><th>{t('Главная причина')}</th></tr></thead><tbody>
       {reg.map(r => <tr key={r.t} className={r.t === ctx.co.ticker ? 'me' : 'click'} onClick={r.t === ctx.co.ticker ? undefined : () => ctx.openIssuer(r.t)}>
         <td><b>{ctx.names[r.t] || r.t}</b><small>{r.t} · {r.bank ? t('банк') : ctx.sectorOf(r.t)}</small></td>
         <td><span className="dqs" style={{ '--dc': r.blocking ? 'var(--danger)' : r.warnings ? DQC.warn : 'var(--success)' }}>{r.blocking} / {r.warnings}</span></td>
         <td className={`n ${r.block ? 'neg' : ''}`}>{r.block}</td><td className="n">{r.warn}</td><td>{cap(top(r))}</td></tr>)}
     </tbody></table></div>
-    <p className="smallnote" style={{ marginTop: 10 }}>{t('«Аудитор сайта» — ошибки / предупреждения аудитора по периодам эмитента, как в карточке его страницы. «Ошибок в строках» и «Предупр.» — клетки таблицы «Где именно расходится», отмеченные ✕ и !.')}</p></div>;
+    <p className="smallnote" style={{ marginTop: 10 }}>{t('«Аудитор сайта» — ошибки / предупреждения аудитора по периодам эмитента, как в карточке его страницы. «Периодов с ✕» и «Периодов с !» — столбцы таблицы «Где именно расходится», в которых есть клетка ✕ или !.')}</p></div>;
 }

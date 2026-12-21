@@ -20,7 +20,7 @@ const companies=[
 ];
 const sectorOf=t=>companies.find(c=>c.ticker===t).sector;
 
-async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language='ru',badge={status:'warning',blocking:1,warnings:2},badgeWait=null,calls={},rates=true,posts=[],audit=null}={}){
+async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language='ru',badge={status:'warning',blocking:1,warnings:2},badgeWait=null,calls={},rates=true,posts=[],audit=null,auditIssuer=null}={}){
   await page.setViewportSize({width,height:width<700?844:1000});
   await page.addInitScript(language=>{
     localStorage.setItem('uz_stock_analyzer_theme','dark');localStorage.setItem('uz_stock_analyzer_language',language);
@@ -41,7 +41,7 @@ async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language
       // An issuer recorded without quarterly filings gets what the server sends for one: no quarters.
       const body=payloads[what][ccy]?.[t]||(what==='quarters'&&payloads.view[ccy]?.[t]?{ok:true,supported:true,ccy,unit:'million',kind:'industry',keys:[],lines:{},withdrawn:[],badBal:[]}:null);
       // The auditor's warnings on the page's own lines, where a test lays a case on the real filing.
-      if(body&&what==='view'&&audit)return json({...body,audit:[...(body.audit||[]),...audit]});
+      if(body&&what==='view'&&(audit||auditIssuer))return json({...body,audit:[...(body.audit||[]),...(audit||[])],auditIssuer:auditIssuer||body.auditIssuer||[]});
       return body?json(body):route.fulfill({status:404,json:{detail:'No NSBU statements'}});
     }
     if(p==='/api/catalog/analyze'&&route.request().method()==='POST'){posts.push(route.request().postDataJSON());return json({ok:true,analysis_type:'financial',summary:'ok'});}
@@ -271,15 +271,39 @@ test('a bank gets its own overview and the auditor tab lists the findings',async
   await expect(issuer.locator('table.dqg tbody tr').filter({hasText:'Отчёт эмитента без ошибок'})).toBeVisible();
   await expect(issuer.getByRole('heading',{name:'Реестр расхождений'})).toBeVisible();
   await expect(issuer.locator('.dqr tbody tr')).toHaveCount(5);
+  // The columns say what they count: periods of the issuer's table, not the auditor's warnings.
+  await expect(issuer.locator('.dqr thead th')).toHaveText(['Эмитент','Аудитор сайта','Периодов с ✕','Периодов с !','Главная причина']);
   // Each issuer's line reads its own tab: CBSK's auditor counts the 2021 balance its table marks ✕;
-  // the table marks three cells ✕ (the balance, two jumps in assets) and one !.
+  // the table marks ✕ in 2021 (the balance, a jump in assets) and 2022 (a jump), and ! in 2020.
   const cbsk=issuer.locator('.dqr tbody tr').filter({hasText:'CBSK'});
   await expect(cbsk.locator('td').nth(1)).toHaveText('1 / 0');
-  await expect(cbsk.locator('td').nth(2)).toHaveText('3');
+  await expect(cbsk.locator('td').nth(2)).toHaveText('2');
   await expect(cbsk.locator('td').nth(3)).toHaveText('1');
   await expect(cbsk.locator('td').nth(4)).toContainText('2021');
   await expect(issuer.locator('.dqr tbody tr').filter({hasText:'ABKZ'}).locator('td').nth(1)).toHaveText('0 / 0');
 });
+
+// UTGA's case laid on ABKZ: the latest report is for three months of 2025,
+// 21 months old. That is said of the issuer, on its own line, and counted in
+// no column; the stored run's FIN-08 is not counted either.
+for(const [language,i] of [['ru',-1],['en',1]])
+  test(`a stale report is said of the issuer, outside the counts, in ${language}`,async({page})=>{
+    await setup(page,{language,badge:{status:'warning',blocking:0,warnings:1},auditIssuer:[{rule:'FIN-08',args:{period:'2025Q1',age_months:21,limit:18}}]});
+    const issuer=page.getByTestId('issuer-page');
+    const tr=ru=>i<0?ru:DICT[ru][i];
+    const tab=issuer.getByRole('tab',{name:new RegExp('^'+tr('Качество данных'))});
+    await tab.click();
+    await expect(tab.locator('.dqn')).toHaveCount(0);
+    const auditor=issuer.locator('.card.box').filter({has:page.getByRole('heading',{name:tr('Аудитор сайта')})});
+    await expect(auditor.locator('.card').filter({hasText:tr('Предупреждений')}).locator('b')).toHaveText('0');
+    await expect(auditor.locator('.card').filter({hasText:tr('Блокирующих ошибок')}).locator('b')).toHaveText('0');
+    const line=auditor.locator('.dql li');
+    await expect(line).toHaveCount(1);
+    await expect(line).toContainText(tr('Об эмитенте'));
+    await expect(line).toContainText(tr('{m} мес. {y}').replace('{m}','3').replace('{y}','2025'));
+    await expect(line).toContainText('21');
+    if(i>=0)expect(await line.innerText()).not.toMatch(/[А-Яа-яЁё]/);
+  });
 
 // CBSK's 2024 and nine-month net income laid above its gross profit: the
 // auditor's rule on the page's own lines, as the server words it.
