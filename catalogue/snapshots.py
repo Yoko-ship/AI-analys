@@ -1066,6 +1066,10 @@ def _fin_row_fields(row: Any) -> dict[str, Any]:
     return fields
 
 
+# The asset-side lines a catalogue row carries besides the total.
+ASSET_SIDE_LINES = ('cash', 'current_assets', 'inventories')
+
+
 def _corroborate_annual_assets(conn, annual):
     """Settle an annual asset total from the next year's opening balance.
 
@@ -1081,7 +1085,10 @@ def _corroborate_annual_assets(conn, annual):
 
     The row then says so — ``assets_confirmed_by`` names the filed amount and
     the periods whose opening replaced it — so the page notes the source
-    rather than correcting the filing silently.
+    rather than correcting the filing silently. Where a filed total gave way,
+    the rest of that asset side goes with it: BIOK 2024's cash, current
+    assets and inventories are 2023's to the thousand. Its lines are listed
+    in ``assets_confirmed_by['withheld']``.
     """
     from data_quality import held_public_periods
 
@@ -1111,8 +1118,11 @@ def _corroborate_annual_assets(conn, annual):
     if len(openings) == 1:
         assets, capital = openings.pop()
         if capital == equity and abs(assets - equity - liabilities) <= 1:
-            return {**dict(annual), 'total_assets': assets,
-                    'assets_confirmed_by': {'filed': filed, 'periods': periods}}
+            withheld = [] if filed in (None, 0) else [
+                key for key in ASSET_SIDE_LINES if key in annual.keys() and annual[key] is not None]
+            confirmed = {'filed': filed, 'periods': periods, **({'withheld': withheld} if withheld else {})}
+            return {**dict(annual), 'total_assets': assets, **{key: None for key in withheld},
+                    'assets_confirmed_by': confirmed}
     return annual
 
 

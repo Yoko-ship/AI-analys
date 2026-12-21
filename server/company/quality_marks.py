@@ -30,6 +30,16 @@ Two errors are decided here too:
                       totals and the ratios struck on them are withheld. The
                       lines are rounded one by one, so a bank's −28 million on
                       4.36 trillion (GRBK 2025) is not a mismatch.
+    BALANCE_REPEATED  total assets and equity both exactly the previous
+                      period's, in a period that earned or lost something.
+                      IPKY's 2021 annual states its 2020 balance to the
+                      thousand beside a different income statement: the later
+                      filing repeats the earlier one's balance, so its totals,
+                      the ratios on them and a cash line that repeats too are
+                      withheld. One line holding still (equity with nothing
+                      retained) is not a copied balance and keeps its «?»;
+                      a period whose net profit is stated as nought may close
+                      on its opening balance and is left alone.
 """
 from __future__ import annotations
 
@@ -151,9 +161,64 @@ def _withhold_ratios_on_replaced_assets(data: dict[str, Any]) -> list[dict[str, 
     return notes
 
 
+def repeated_balances(series: dict[str, Any]) -> dict[str, str]:
+    """period → the previous period whose whole balance it repeats."""
+    assets, equity = (((series.get(f) or {}).get('values') or {}) for f in ('total_assets', 'total_equity'))
+    profit = (series.get('net_profit') or {}).get('values') or {}
+    out = {}
+    for period, total in assets.items():
+        before = _previous(period)
+        if (before and total and total == assets.get(before) and equity.get(period)
+                and equity[period] == equity.get(before) and profit.get(period) != 0):
+            out[period] = before
+    return out
+
+
+def _withhold_repeated_balance(data: dict[str, Any]) -> list[dict[str, Any]]:
+    series = data.get('series') or {}
+    notes = []
+    for period, before in repeated_balances(series).items():
+        held = [field for field in BALANCE_FIELDS
+                if ((series.get(field) or {}).get('values') or {}).pop(period, None) is not None]
+        cash = (series.get('cash') or {}).get('values') or {}
+        if cash.get(period) and cash[period] == cash.get(before):
+            del cash[period]
+            held.append('cash')
+        for ratio, inputs in RATIO_INPUTS.items():
+            if set(inputs) & set(BALANCE_FIELDS):
+                ((series.get(ratio) or {}).get('values') or {}).pop(period, None)
+        notes.append({'period': period, 'code': 'BALANCE_REPEATED', 'source_period': before, 'fields': held})
+    return notes
+
+
+# Every line a balance form fills, besides its three totals, and the ratios
+# struck on them: what goes with a balance whose asset total is not filled.
+BALANCE_LINES = ('cash', 'loans_gross', 'customer_funds', 'demand_deposits', 'savings_deposits', 'term_deposits',
+                 'earning_assets_estimate')
+BALANCE_RATIOS = ('loans_to_deposits', 'roa', 'debt_ratio', 'debt_to_equity', 'total_asset_turnover')
+
+
+def _withhold_unfilled_balance(data: dict[str, Any]) -> None:
+    """A year whose filing leaves «Итого активов» blank or nought (NO_ASSET_TOTAL,
+    server.company.financials) shows no line of that balance. GRBK's 2024
+    annual types each figure a row too high, so its deposit rows read the row
+    above them; the bank lines, drawn from the form after the totals were
+    withheld, were still shown beside the note saying the balance is not."""
+    series = data.get('series') or {}
+    for gap in data.get('data_gaps') or []:
+        if gap.get('code') != 'NO_ASSET_TOTAL':
+            continue
+        period = gap['period']
+        held = [name for name in BALANCE_LINES + BALANCE_RATIOS
+                if ((series.get(name) or {}).get('values') or {}).pop(period, None) is not None]
+        gap['fields'] = list(gap.get('fields') or []) + [name for name in held if name not in (gap.get('fields') or [])]
+
+
 def apply(data: dict[str, Any]) -> dict[str, Any]:
     series = data.get('series') or {}
-    mismatched = _withhold_balance(data) + _withhold_ratios_on_replaced_assets(data)
+    _withhold_unfilled_balance(data)
+    mismatched = (_withhold_balance(data) + _withhold_ratios_on_replaced_assets(data)
+                  + _withhold_repeated_balance(data))
     copied = copied_lines(series)
     for period, fields in copied.items():
         for field in fields:

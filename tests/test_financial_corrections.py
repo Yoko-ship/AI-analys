@@ -194,6 +194,15 @@ def test_every_correction_reaches_the_public_api_in_full_uzs(monkeypatch, tmp_pa
             assert (correction.ticker, correction.period) in UNBALANCED_AS_REGISTERED
             assert period not in body["series"][public_field]["values"]
             continue
+        withheld = {gap["code"] for gap in body["data_gaps"] if gap.get("period") == period
+                    and gap.get("code") in WITHHELD_AS_REGISTERED and public_field in gap.get("fields", ())}
+        if withheld:
+            # A registered nought asset total (GRBK 2024, TNBN 2017) leaves no
+            # balance; a registered balance that repeats the year before's
+            # (IPKY 2021) is the filing's copy. Blank, with the note.
+            assert period not in body["series"].get(public_field, {}).get("values", {})
+            assert (correction.ticker, correction.period) in WITHHELD_AS_REGISTERED[withheld.pop()]
+            continue
         if not expected and any(body["series"][public_field]["values"].values()):
             # A nought where the line is filled in other periods (GRBK 2024
             # total assets 0 beside 1.94 tn of liabilities) is shown blank
@@ -235,6 +244,32 @@ UNBALANCED_AS_REGISTERED = {
 }
 
 
+# Registered periods the company page withholds, by the note that says why.
+WITHHELD_AS_REGISTERED = {
+    # «14. Итого активов» 0 or blank, the totals typed one line too high
+    # (to_pdf25104, to_pdf7696): a nought asset total is no balance.
+    'NO_ASSET_TOTAL': {('GRBK', '2024Q4'), ('TNBN', '2017Q4')},
+    # IPKY's 2021 annual (to_pdf18100) states its 2020 balance (to_pdf15587)
+    # to the thousand beside a different income statement.
+    'BALANCE_REPEATED': {('IPKY', '2021Q4')},
+}
+
+
+def test_no_registered_year_repeats_the_balance_of_the_year_before():
+    """A reviewed year typed in from the wrong filing would show the year
+    before's balance as its own. The only such pair in the register is the
+    issuer's: IPKY files its 2020 balance again for 2021 (Openinfo
+    to_pdf15587 and to_pdf18100 both state 6 956 685 328 / 1 191 171 477
+    thousand), and the page withholds the later year."""
+    years = {}
+    for row in fc.financial_corrections():
+        if row.period.endswith('Q4') and row.field in ('total_assets', 'total_equity'):
+            years.setdefault((row.ticker, int(row.period[:4])), {})[row.field] = row.value_thousands_uzs
+    repeated = {(ticker, f'{year}Q4') for (ticker, year), fields in years.items()
+                if len(fields) == 2 and fields['total_assets'] and fields == years.get((ticker, year - 1))}
+    assert repeated == WITHHELD_AS_REGISTERED['BALANCE_REPEATED']
+
+
 def test_every_registered_balance_adds_up():
     """An insurer's liabilities are its net reserves (section II, стр.580−670)
     plus section III (стр.730+930). ALSM 2015, TMYS 2021 and UZINP 2019 were
@@ -254,3 +289,50 @@ def test_every_registered_balance_adds_up():
             broken[key] = gap
     assert broken.keys() == UNBALANCED_AS_REGISTERED.keys()
     assert fc.corrections_for('ALSM', '2015Q4')['total_liabilities'].value_thousands_uzs == 25_647_022.3
+
+
+def _register_only(monkeypatch, tmp_path, ticker):
+    """The company page's annual answer for an issuer known only by the register."""
+    monkeypatch.setenv("CATALOG_DB_PATH", str(tmp_path / f"{ticker}.db"))
+    monkeypatch.setattr(catalogue_filings, 'get_company_index', lambda t: {"org_id": t})
+    monkeypatch.setattr(catalogue_facts, 'get_facts', lambda org_id, dataset=None: [])
+    monkeypatch.setattr(catalogue_filings, 'get_company_reports', lambda t: [])
+    return TestClient(api.app).get(f"/api/company/{ticker}/financials").json()
+
+
+BALANCE = ("total_assets", "total_equity", "total_liabilities")
+
+
+@pytest.mark.parametrize("ticker,year", [("GRBK", "2024"), ("TNBN", "2017")])
+def test_a_registered_nought_asset_total_leaves_no_balance(monkeypatch, tmp_path, authenticated_reader, ticker, year):
+    """GRBK's 2024 annual (Openinfo to_pdf25104) and TNBN's 2017 (to_pdf7696)
+    put each total one line too high: «13. Другие активы» holds the asset
+    total and «14. Итого активов» is 0 or blank; GRBK's «24. Другие
+    обязательства» holds its liabilities and «25. Итого обязательств» is 0.
+    The register copies the filed lines — assets 0, GRBK's liabilities 0 —
+    and a reviewed year skipped the rule every filing is read by, so the page
+    printed GRBK's liabilities as 0 beside 546.9 bn of equity. A nought asset
+    total is no balance (catalogue.fields.usable_filing): the year stays a
+    column, its balance lines are blank, and the note says the filing's
+    asset total is empty instead of «not collected yet»."""
+    body = _register_only(monkeypatch, tmp_path, ticker)
+    assert year in body["periods"]
+    for field in BALANCE:
+        assert year not in (body["series"].get(field) or {}).get("values", {}), field
+    notes = [g for g in body["data_gaps"] if g["period"] == year]
+    assert {"period": year, "code": "NO_ASSET_TOTAL", "fields": list(BALANCE)} in notes
+    assert not any(set(g.get("fields") or ()) & set(BALANCE) for g in notes if g["code"] != "NO_ASSET_TOTAL")
+
+
+def test_a_registered_year_with_assets_and_equity_states_its_liabilities(monkeypatch, tmp_path, authenticated_reader):
+    """The register adds GRBK's 2016–2022 «14. Итого активов» and «30. Итого
+    собственного капитала» and nothing else, so the page showed those years
+    with «Обязательства» blank. Line 25 is line 14 less line 30 on every bank
+    balance (31 = 25 + 30 = 14): GRBK 2016 states 604 333 488 and 86 734 309
+    thousand, so 517 599 179 — the same identity that already closes a blank
+    equity."""
+    body = _register_only(monkeypatch, tmp_path, "GRBK")
+    liabilities = body["series"]["total_liabilities"]["values"]
+    assert liabilities["2016"] == (604_333_488 - 86_734_309) * catalogue_fields.NSBU_THOUSANDS_UZS
+    assert not any(g["code"] == "MISSING_FINANCIAL_FIELDS" and "total_liabilities" in g.get("fields", ())
+                   for g in body["data_gaps"] if g["period"] == "2016")

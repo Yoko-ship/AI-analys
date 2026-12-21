@@ -752,6 +752,24 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
         `Yillik hisobotda aktiv jami to‘ldirilmagan; keyingi yil boshidagi jami ${openingFilings(gap.source_periods, lang)} olingan.`,
         `The annual leaves total assets blank; shown is the next year's opening balance from ${openingFilings(gap.source_periods, lang)}.`);
     }
+    if (code === "ASSET_SIDE_REJECTED") {
+      const filed = Number.isFinite(gap.filed_value) && gap.filed_value > 0 ? ` (${billions(gap.filed_value, lang)})` : "";
+      return t(
+        `Не показано: актив годового отчёта отклонён — его итог${filed} не сходится с капиталом и обязательствами.`,
+        `Ko‘rsatilmagan: yillik hisobot aktivi rad etilgan — uning jami${filed} kapital va majburiyatlarga mos kelmaydi.`,
+        `Not shown: the annual's asset side is rejected — its total${filed} does not match equity and liabilities.`);
+    }
+    if (code === "BALANCE_REPEATED") {
+      const source = reportPeriodLabel(gap.source_period, lang);
+      return t(
+        `Баланс совпадает с балансом за ${source} до последней цифры: в отчёте повторён прошлый баланс — значения не показаны.`,
+        `Balans ${source} balansi bilan oxirgi raqamigacha bir xil: hisobotda oldingi balans takrorlangan — qiymatlar ko‘rsatilmagan.`,
+        `The balance sheet is identical to the ${source} balance sheet to the last digit: the filing repeats the earlier balance, so its figures are not shown.`);
+    }
+    if (code === "NO_ASSET_TOTAL") return t(
+      "В отчёте строка «Итого активов» пустая или 0 — баланс за этот период не показан.",
+      "Hisobotda «Aktivlar jami» satri bo‘sh yoki 0 — bu davr balansi ko‘rsatilmagan.",
+      "The filing's total assets line is blank or zero, so this period's balance sheet is not shown.");
     if (code === "RATIO_ON_REPLACED_ASSETS") return t(
       "Источник рассчитал коэффициент по итогу актива из годового отчёта, который здесь заменён итогом на начало следующего года; коэффициент не показан.",
       "Manba koeffitsiyentni yillik hisobotdagi aktiv jamidan hisoblagan, u bu yerda keyingi yil boshidagi jami bilan almashtirilgan; koeffitsiyent ko‘rsatilmagan.",
@@ -783,7 +801,7 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
   const byLine = dataGaps.reduce((groups, gap) => {
     const fields = (gap.fields || (gap.field ? [gap.field] : [])).filter(labelled);
     for (const field of fields.length ? fields : [""]) {
-      const key = `${gap.code}:${field}:${gap.source_year ?? ""}:${(gap.source_periods || []).join("+")}:${gap.assets ?? gap.filed_value ?? ""}:${gap.required_period ? "q" : ""}`;
+      const key = `${gap.code}:${field}:${gap.source_year ?? ""}:${gap.source_period ?? ""}:${(gap.source_periods || []).join("+")}:${gap.assets ?? gap.filed_value ?? ""}:${gap.required_period ? "q" : ""}`;
       const group = groups.get(key) || { ...gap, fields: field ? [field] : [], periods: [] };
       if (!group.periods.includes(gap.period)) group.periods.push(gap.period);
       groups.set(key, group);
@@ -793,7 +811,7 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
   // Lines with one reason over the same years share a bullet.
   const gapRows = [...[...byLine.values()].reduce((merged, group) => {
     const periods = [...group.periods].sort();
-    const key = `${group.code}:${group.source_year ?? ""}:${(group.source_periods || []).join("+")}:${group.assets ?? group.filed_value ?? ""}:${group.required_period ? "q" : ""}:${periods.join(",")}`;
+    const key = `${group.code}:${group.source_year ?? ""}:${group.source_period ?? ""}:${(group.source_periods || []).join("+")}:${group.assets ?? group.filed_value ?? ""}:${group.required_period ? "q" : ""}:${periods.join(",")}`;
     const row = merged.get(key) || { ...group, key, periods, fields: [] };
     row.fields = [...row.fields, ...group.fields];
     return merged.set(key, row);

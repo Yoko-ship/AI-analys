@@ -121,9 +121,9 @@ class TestStocksPassThrough:
         assert series["total_equity"] == {"2024Q3": 400.0, "2024Q4": 450.0}
 
 
-class TestEquityByIdentity:
+class TestBalanceByIdentity:
     """assets = liabilities + equity on every published balance, so a period
-    that states the first two states the third — the dash was a presentation
+    that states two of them states the third — the dash was a presentation
     gap, not a missing fact."""
 
     def _series(self, equity_values=None, with_equity=True):
@@ -138,20 +138,41 @@ class TestEquityByIdentity:
 
     def test_a_missing_period_is_closed_by_the_identity(self):
         s = self._series(equity_values={"2016": 480.0})
-        subject_server_company_financials._fill_equity_by_identity(s)
+        subject_server_company_financials._close_balance_by_identity(s)
         assert s["total_equity"]["values"]["2015"] == 400.0
         # ... and a figure the source carries always wins over the derivation.
         assert s["total_equity"]["values"]["2016"] == 480.0
 
     def test_an_absent_series_is_created_and_marked_derived(self):
         s = self._series(with_equity=False)
-        subject_server_company_financials._fill_equity_by_identity(s)
+        subject_server_company_financials._close_balance_by_identity(s)
         assert s["total_equity"]["derived"] is True
         assert s["total_equity"]["values"] == {"2015": 400.0, "2016": 500.0}
 
+    def test_missing_liabilities_are_assets_less_equity(self):
+        """The register gives banks' and insurers' earlier years «Итого
+        активов» and «Итого капитала» only (GRBK 2016: 604 333 488 and
+        86 734 309 thousand); «Итого обязательств» is the rest."""
+        s = {"total_assets": {"unit": "UZS", "money": True, "values": {"2016": 604_333_488.0, "2017": 716_667_680.0}},
+             "total_equity": {"unit": "UZS", "money": True, "values": {"2016": 86_734_309.0, "2017": 168_087_177.0}},
+             "total_liabilities": {"unit": "UZS", "money": True, "filed": True, "values": {"2017": 548_580_000.0}}}
+        subject_server_company_financials._close_balance_by_identity(s)
+        assert s["total_liabilities"]["values"]["2016"] == 517_599_179.0
+        # A filed figure wins, even one the identity would contradict.
+        assert s["total_liabilities"]["values"]["2017"] == 548_580_000.0
+
+    def test_the_asset_total_is_never_derived(self):
+        """Total assets are what each side is checked against; derived, a
+        wrong liabilities line (ALSM 2015 registered section III alone) would
+        make a balance that always adds up."""
+        s = {"total_liabilities": {"unit": "UZS", "money": True, "values": {"2015": 1_582_186.2}},
+             "total_equity": {"unit": "UZS", "money": True, "values": {"2015": 17_380_099.9}}}
+        subject_server_company_financials._close_balance_by_identity(s)
+        assert "total_assets" not in s
+
     def test_one_side_missing_derives_nothing(self):
         s = {"total_assets": {"unit": "UZS", "money": True, "values": {"2015": 1000.0}}}
-        subject_server_company_financials._fill_equity_by_identity(s)
+        subject_server_company_financials._close_balance_by_identity(s)
         assert "total_equity" not in s
 
 

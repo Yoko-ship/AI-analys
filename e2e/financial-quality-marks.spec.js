@@ -170,3 +170,64 @@ test('a balance whose sides disagree is blank with its reason; a settled year-en
   await expect(dialog.getByRole('link')).toContainText('3 months 2025');
   await expect(dialog).not.toContainText('2025Q1');
 });
+
+test('a repeated balance, a nought asset total and the lines of a replaced asset side say why they are blank', async ({page}) => {
+  // IPKY's 2021 annual repeats its 2020 balance to the thousand; GRBK's 2024
+  // annual states «Итого активов» 0; BIOK's 2024 cash belongs to the asset
+  // side its next opening replaced.
+  await page.addInitScript(() => {
+    localStorage.setItem('uz_stock_analyzer_token', 'member-documents');
+    localStorage.setItem('uz_stock_analyzer_language', 'en');
+    sessionStorage.setItem('uz_sponsor_seen', '1');
+  });
+  const money = values => ({money: true, unit: 'UZS', values});
+  const fields = ['total_assets', 'total_equity', 'total_liabilities'];
+  await page.route('**/api/**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/auth/me') return route.fulfill({json: {user: {id: 7, email: 'reader@example.test'}}});
+    if (url.pathname === '/api/company/IPKY/financials') {
+      return route.fulfill({json: {ok: true, standard: 'NSBU', organization_type: 'bank', periods: ['2021', '2020'],
+        series: {total_assets: money({2020: 6956.69e9}), total_equity: money({2020: 1191.17e9}),
+          total_liabilities: money({2020: 5765.51e9}), net_profit: money({2020: 251.19e9, 2021: 366.27e9})},
+        data_gaps: [{period: '2021', code: 'BALANCE_REPEATED', source_period: '2020', fields}]}});
+    }
+    if (url.pathname === '/api/company/GRBK/financials') {
+      return route.fulfill({json: {ok: true, standard: 'NSBU', organization_type: 'bank', periods: ['2024', '2022'],
+        series: {total_assets: money({2022: 1583.66e9}), total_equity: money({2022: 285.21e9}),
+          total_liabilities: money({2022: 1298.45e9}), net_profit: money({2022: 20e9, 2024: -64.34e9})},
+        data_gaps: [{period: '2024', code: 'NO_ASSET_TOTAL', fields}]}});
+    }
+    if (url.pathname === '/api/company/BIOK/financials') {
+      return route.fulfill({json: {ok: true, standard: 'NSBU', organization_type: 'industry', periods: ['2024', '2023'],
+        series: {total_assets: money({2023: 94.8e9, 2024: 137.39e9}), total_equity: money({2023: 93.73e9, 2024: 111.18e9}),
+          total_liabilities: money({2023: 1.07e9, 2024: 26.21e9}), cash: money({2023: 17.44e9})},
+        data_gaps: [{period: '2024', code: 'ASSETS_FROM_NEXT_OPENING', fields: ['total_assets'], severity: 'info',
+          filed_value: 94.8e9, source_periods: ['2025Q1', '2025Q3']},
+          {period: '2024', code: 'ASSET_SIDE_REJECTED', fields: ['cash'], filed_value: 94.8e9}]}});
+    }
+    return route.fulfill({json: {ok: true, items: [], companies: [], securities: {}}});
+  });
+  const row = label => page.locator('.fin-table tbody tr').filter({has: page.locator('th', {hasText: label})}).first();
+  const open = async ticker => {
+    await page.goto(`/company/${ticker}?tab=financials`);
+    await page.getByRole('button', {name: 'Table', exact: true}).click();
+    await page.getByRole('button', {name: 'Balance Sheet', exact: true}).click();
+  };
+
+  await open('IPKY');
+  const assets2021 = row('Total Assets').locator('td').last();
+  await expect(assets2021).toHaveText('—');
+  await expect(assets2021).toHaveAttribute('title', /identical to the 2020 balance sheet/);
+  await expect(page.locator('details.panel')).not.toContainText('not been fully collected');
+
+  await open('GRBK');
+  const assets2024 = row('Total Assets').locator('td').last();
+  await expect(assets2024).toHaveText('—');
+  await expect(assets2024).toHaveAttribute('title', /total assets line is blank or zero/);
+
+  await open('BIOK');
+  const cash = page.locator('details.panel li').filter({hasText: 'Cash'});
+  await expect(cash).toContainText('asset side is rejected');
+  await expect(cash).toContainText('(94.8 bn)');
+  await expect(page.locator('details.panel')).not.toContainText('undefined');
+});
