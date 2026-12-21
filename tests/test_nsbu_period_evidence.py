@@ -12,11 +12,18 @@ import nsbu_period_evidence as evidence
 TODAY = date(2026, 12, 21)
 
 
-def balance(rid, opening, closing, label=None):
-    """A form 1 listing record; ``opening``/``closing`` are per-line amounts."""
-    return {"id": rid, "reporting_year": label, "accounting_report": [
-        {"title_id": n, "tnum": f"{n:03d}", "value1": o, "value2": c}
-        for n, (o, c) in enumerate(zip(opening, closing), start=10)]}
+def balance(rid, opening, closing, label=None, funding=None):
+    """A form 1 listing record; ``opening``/``closing`` are per-line amounts.
+
+    Its two totals are the sums of the lines unless ``funding`` states the
+    passive side's (opening, closing) otherwise.
+    """
+    lines = [{"title_id": n, "tnum": f"{n:03d}", "value1": o, "value2": c}
+             for n, (o, c) in enumerate(zip(opening, closing), start=10)]
+    sides = (sum(opening), sum(closing))
+    lines += [{"title_id": 74, "tnum": "400", "value1": sides[0], "value2": sides[1]},
+              {"title_id": 119, "tnum": "780", "value1": (funding or sides)[0], "value2": (funding or sides)[1]}]
+    return {"id": rid, "reporting_year": label, "accounting_report": lines}
 
 
 def income(rid, prior, current):
@@ -26,12 +33,15 @@ def income(rid, prior, current):
 
 
 def bank(rid, closing):
-    return {"id": rid, "accounting_report": [{"title_id": n, "value": v} for n, v in enumerate(closing, start=10)]}
+    lines = [{"title_id": n, "value": v} for n, v in enumerate(closing, start=10)]
+    return {"id": rid, "accounting_report": lines + [{"title_id": 208, "value": sum(closing)},
+                                                     {"title_id": 234, "value": sum(closing)}]}
 
 
 def bank_quarter(rid, opening, closing):
-    return {"id": rid, "accounting_report": [
-        {"title_id": n, "value1": o, "value2": c} for n, (o, c) in enumerate(zip(opening, closing), start=10)]}
+    lines = [{"title_id": n, "value1": o, "value2": c} for n, (o, c) in enumerate(zip(opening, closing), start=10)]
+    return {"id": rid, "accounting_report": lines + [
+        {"title_id": t, "value1": sum(opening), "value2": sum(closing)} for t in (208, 234)]}
 
 
 def series(seed, n=8):
@@ -41,9 +51,10 @@ def series(seed, n=8):
 Y2019, Y2020, Y2021, Y2022 = series(19), series(20), series(21), series(22)
 
 
-def statement(rid, opening, closing, year=None, published="2022-06-30", prior=None, current=None):
+def statement(rid, opening, closing, year=None, published="2022-06-30", prior=None, current=None, funding=None):
     inc = income(rid, prior, current) if prior is not None else None
-    return evidence.statement(balance(rid, opening, closing), income=inc, year=year, published_at=published)
+    return evidence.statement(balance(rid, opening, closing, funding=funding), income=inc, year=year,
+                              published_at=published)
 
 
 def infer(*annuals, quarters=()):
@@ -218,10 +229,57 @@ def test_a_quarter_label_does_not_overturn_an_annual_chain():
     assert verdicts["1140"]["year"] is None
 
 
+# CBSK's 2021 annual (3871) files its closing assets and equity a hundred
+# times over: «Всего по активу» 13 860 612 300 against «Всего по пассиву»
+# 138 606 123. A column whose two totals do not add up is no evidence.
+def hundredfold(values):
+    return [v * 100 for v in values]
+
+
+def test_a_closing_whose_totals_do_not_add_up_dates_nothing():
+    # 2022 opens on the bad closing as filed (a copy of the error): without
+    # the rule the copy would date it 2022.
+    bad = statement("3871", Y2020, hundredfold(Y2021), year=2021, published="2022-04-08",
+                    funding=(sum(Y2020), sum(Y2021)))
+    copy = statement("4448", hundredfold(Y2021), Y2022, published="2023-06-30")
+    assert infer(bad, copy)["4448"]["year"] is None
+
+
+def test_an_opening_whose_totals_do_not_add_up_dates_nothing():
+    bad = statement("4448", hundredfold(Y2021), Y2022, year=2022, published="2023-06-30",
+                    funding=(sum(Y2021), sum(Y2022)))
+    copy = statement("3871", Y2020, hundredfold(Y2021), published="2022-04-08")
+    assert infer(bad, copy)["3871"]["year"] is None
+
+
+def test_an_undated_filings_own_column_that_does_not_add_up_is_not_compared():
+    known = statement("4448", Y2021, Y2022, year=2022, published="2023-06-30")
+    # Its closing states the known opening line for line, but its passive
+    # total is a tenth of its asset total: one side was typed in other units.
+    undated = statement("3871", Y2020, Y2021, published="2022-04-08",
+                        funding=(sum(Y2020), sum(Y2021) / 10))
+    assert infer(known, undated)["3871"]["year"] is None
+
+
+def test_a_column_without_its_totals_is_no_evidence():
+    known = statement("1", Y2019, Y2020, year=2020, published="2021-06-30")
+    record = balance("2", Y2020, Y2021)
+    record["accounting_report"] = [l for l in record["accounting_report"] if l["title_id"] not in (74, 119)]
+    undated = evidence.statement(record, published_at="2022-06-30")
+    assert infer(known, undated)["2"]["year"] is None
+
+
+def test_totals_that_add_up_to_the_rounding_keep_the_column():
+    known = statement("1", Y2019, Y2020, year=2020, published="2021-06-30")
+    undated = statement("2", Y2020, Y2021, published="2022-06-30",
+                        funding=(sum(Y2020) + 1.0, sum(Y2021)))
+    assert infer(known, undated)["2"]["year"] == 2021
+
+
 def test_describe_names_the_links():
     known = statement("1", Y2019, Y2020, year=2020, published="2021-06-30")
     verdict = infer(known, statement("2", Y2020, Y2021, published="2022-06-30"))["2"]
-    assert evidence.describe(verdict) == "dated 2021 by its figures: opening 1 (2020) 8/8"
+    assert evidence.describe(verdict) == "dated 2021 by its figures: opening 1 (2020) 10/10"
 
 
 def bank_statement(rid, closing, year=None, published="2025-07-10", basis=None):
@@ -417,5 +475,7 @@ def test_thresholds_on_cbsks_own_filings():
                     wrong += link["year"] != target["year"]
                 elif abs(target["year"] - anchor["year"]) > 1:
                     assert link["lines"] < evidence.MIN_LINES or link["lines"] < 0.2 * link["compared"]
-    # 28 of the 36 links between neighbours hold; the rest are restatements.
-    assert wrong == 0 and held == 28
+    # 26 of the 36 links between neighbours hold. Of the rest, two are 2016's
+    # (1197), whose «Всего по активу» is left at nought in both columns so
+    # neither column adds up, and the others are restatements.
+    assert wrong == 0 and held == 26

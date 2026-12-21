@@ -55,6 +55,16 @@ TOLERANCE = 1.0
 MIN_LINES = 5
 MIN_SHARE = 0.5
 
+# A balance column's two totals: «Всего по активу» and «Всего по пассиву»
+# (form 1, lines 400 and 780), an insurer's 490 and 1200, a bank's «14. Итого
+# активов» and «31. Итого обязательств и собственного капитала», by the
+# listing's title ids. A column is evidence only when both are stated and add
+# up: CBSK's 2021 annual (3871) types its closing assets and equity a hundred
+# times over, 13 860 612 300 against a passive total of 138 606 123, and a
+# figure in units nobody can name cannot place another filing in a year. In
+# the local listings 2% of columns fail this (2026-12).
+BALANCE_TOTALS = ((74, 119), (351, 429), (208, 234))
+
 FORWARD = {"opening": 1, "prior_year": 1, "closing": -1, "next_prior": -1,
            "quarter_opening": -1, "same_year": 0}
 
@@ -102,10 +112,23 @@ def statement(record: dict, *, income: dict | None = None, year: int | None = No
                 prior[(key, side)], current[(key, side)] = _number(line.get(a)), _number(line.get(b))
         else:
             current[(key, "v")] = _number(line.get("value"))
+    opening, closing = (column if _adds_up(column) else {} for column in (opening, closing))
     return {"id": str((record or income or {}).get("id") or ""), "year": year, "quarter": quarter,
             "published": _published(published_at), "basis": basis,
             "opening": opening or None, "closing": closing or None,
             "prior": prior or None, "current": current or None}
+
+
+def _adds_up(column: dict) -> bool:
+    """Whether a balance column states both its totals and they agree, to the
+    tolerance the page holds a balance to (catalogue.fields.balance_mismatch)."""
+    from catalogue.fields import balance_mismatch
+
+    for assets, funding in BALANCE_TOTALS:
+        if assets in column or funding in column:
+            stated = column.get(assets), column.get(funding)
+            return all(stated) and not balance_mismatch(stated[0], stated[1], 0.0)
+    return False
 
 
 def agreement(values: dict | None, anchor: dict | None, moved: dict | None = None) -> tuple[int, int]:
