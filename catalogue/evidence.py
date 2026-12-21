@@ -104,7 +104,19 @@ _STORED_STATES = {"valid": "validated", "warn": "parsed", "blocked": "rejected"}
 _STORED_LINES = {"cash": ("bank_accounts", "cash")}
 
 
-def _stored_passport(ticker: str, period: str, field: str, source_field: str) -> dict[str, Any] | None:
+def _corrected(ticker: str, year: int, quarter: int, source_field: str) -> bool:
+    """Whether a registered or approved correction states this figure."""
+    from financial_corrections import corrections_for
+    try:
+        import data_quality
+        approved = data_quality.approved_corrections_for(ticker, "NSBU", year, quarter)
+    except Exception:  # the overlay is optional to a read, as in catalogue.snapshots
+        approved = {}
+    return source_field in approved or source_field in corrections_for(ticker, f"{year}Q{quarter or 4}")
+
+
+def _stored_passport(ticker: str, period: str, field: str, source_field: str,
+                     valid_only: bool = False) -> dict[str, Any] | None:
     """The passport of a quarter or a year the page built from the form store.
 
     The page reads a period the cache lacks from its stored form
@@ -118,7 +130,7 @@ def _stored_passport(ticker: str, period: str, field: str, source_field: str) ->
     finally:
         conn.close()
     held = snapshots.stored_forms(org).get(period) if org else None
-    if not held or held[1].get(source_field) is None:
+    if not held or held[1].get(source_field) is None or (valid_only and held[0].get("quality") != "valid"):
         return None
     doc, values = held
     value = float(values[source_field])
@@ -343,11 +355,13 @@ def get_financial_value_passport(ticker: str, period: str, field: str,
 
 
 
-    # A period the cache lacks is read from its stored form, and so is a
-    # year whose only cached row is the Q4 fallback: a stored annual stands
-    # over it on the page (catalogue.snapshots.get_financials_series).
-    if form == "NSBU" and (not rows or fallback_q4):
-        stored = _stored_passport(ticker, period, field, source_field)
+    # The page reads a period from its stored form where the cache lacks it,
+    # where the cache holds only the Q4 fallback, and wherever the form passed
+    # its checks (catalogue.snapshots._settle_with_form), so the passport
+    # names that form's line. A registered correction keeps its own passport.
+    if form == "NSBU" and not _corrected(ticker, year, quarter, source_field):
+        stored = _stored_passport(ticker, period, field, source_field,
+                                  valid_only=bool(rows) and not fallback_q4)
         if stored:
             return stored
 
