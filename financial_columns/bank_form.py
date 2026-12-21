@@ -3,7 +3,9 @@
 Every reader of the bank form — the catalogue table (financial_columns.service)
 and the company page (bank_history) — gets the lines this leaves standing,
 through observations.nsbu. A line the arithmetic blames is blocked with its
-filed amount kept as raw evidence; nothing is recomputed in its place.
+filed amount kept as raw evidence; nothing is recomputed in its place. The
+one exception is a total the issuer left at nought over its own filled lines,
+when the form's next filed sum confirms their sum (`_built_totals`).
 """
 from decimal import Decimal
 
@@ -26,6 +28,49 @@ TOTALS = (('1л', ('1а', '1б', '1в', '1г', '1д', '1е', '1ж', '1з', '1и'
           ('4е', ('4а', '4б', '4в', '4г', '4д')), ('5е', ('5а', '5б', '5в', '5г', '5д')),
           ('7з', ('7а', '7б', '7в', '7г', '7д', '7е', '7ж')))
 CHECKED_CODES = {code for line, plus, minus in CHECKS for code in (line, *plus, *minus)} | {'3а'}
+# The form's results of its totals: when the totals they are struck from were
+# left at nought, so were they (DRBK 2020 files 3, 3б and 6 at nought too).
+RESULTS = (('3', ('1л',), ('2л',)), ('3б', ('3',), ('3а',)), ('6', ('3б', '4е'), ('5е',)))
+
+
+def _holds(get, line, plus, minus):
+    """Whether a filed line equals its sum within CHECK_TOLERANCE; None when a line is missing."""
+    got, parts = get(line), [get(c) for c in plus + minus]
+    if got is None or None in parts:
+        return None
+    expected = sum(parts[:len(plus)]) - sum(parts[len(plus):])
+    return abs(got - expected) <= CHECK_TOLERANCE * max(abs(got), abs(expected)) + 1
+
+
+def _built_totals(amount, codes):
+    """Totals filed at nought over filled lines, as the sums of those lines.
+
+    Davr Bank's 2020 annual (Openinfo 228) leaves every total of the income
+    statement at nought — 1л, 2е, 2л, 3, 3б, 4е, 5е, 6 — and files the lines
+    beneath them; read as filed it had no income at all beside a 118 bn
+    profit. The lines' sums stand for the totals, and the results struck from
+    them, only when they bring a filed sum of the form that the noughts break
+    back within CHECK_TOLERANCE (there: line 9, 117.1 bn from the lines
+    against 118.0 bn filed). Lines that do not reach the filed result are not
+    the whole statement, and the noughts stay gaps. Of the 61 bank income
+    statements of the local copy (2026-12-21) only DRBK 2020 is built.
+    """
+    built = {}
+    for total, lines in TOTALS:
+        parts = [amount(c) for c in lines if c in codes]
+        if amount(total) == 0 and parts and None not in parts and min(parts) >= 0 and sum(parts) > 0:
+            built[total] = sum(parts)
+    if not built:
+        return {}
+    value = lambda c: built.get(c, amount(c))  # noqa: E731
+    for line, plus, minus in RESULTS:
+        parts = [value(c) for c in plus + minus]
+        if amount(line) == 0 and None not in parts and any(c in built for c in plus + minus):
+            built[line] = sum(parts[:len(plus)]) - sum(parts[len(plus):])
+    evidence = [check for check in CHECKS if check[0] not in built and any(c in built for c in check[1] + check[2])]
+    if evidence and all(_holds(value, *check) for check in evidence) and not all(_holds(amount, *check) for check in evidence):
+        return built
+    return {}
 
 
 def filed(rows):
@@ -46,7 +91,8 @@ def checked(rows, prior=None):
     3 − 3а with 3а < 0) keeps its minus.
 
     A total filed at nought over filled lines (DRBK 2020: 1л = 0 beside
-    1з = 251 bn) is unfilled. A total below the sum of its own nonnegative
+    1з = 251 bn) is their sum when the form's next filed sum confirms it
+    (`_built_totals`), else unfilled. A total below the sum of its own nonnegative
     lines is wrong unless the next sum confirms it (TRSB 2025: 7з = 18 bn
     against 740 bn of 7а…7ж and a line 9 that does not follow; TNBN 2021
     files 7з 10% under its lines and line 9 follows it to the unit). A total
@@ -81,11 +127,7 @@ def checked(rows, prior=None):
         changed[code] = {**row, side: {**row[side], **cell}}
 
     def holds(line, plus, minus):
-        got, parts = amount(line), [amount(c) for c in plus + minus]
-        if got is None or None in parts:
-            return None
-        expected = sum(parts[:len(plus)]) - sum(parts[len(plus):])
-        return abs(got - expected) <= CHECK_TOLERANCE * max(abs(got), abs(expected)) + 1
+        return _holds(amount, line, plus, minus)
 
     def confirmed(line, after=0):
         return any(line in (*p, *m) and holds(l, p, m) for l, p, m in (*CHECKS[after:], *CONFIRMING))
@@ -93,6 +135,8 @@ def checked(rows, prior=None):
     provision, before, after = amount('3а'), amount('3'), amount('3б')
     if provision is not None and provision < 0 and None not in (before, after) and before + provision == after:
         mark('3а', value=str(-provision))
+    for code, total in _built_totals(amount, by_code).items():
+        mark(code, value=str(total), quality='warn', reason='TOTAL_FROM_LINES')
     verdicts = [holds(line, plus, minus) for line, plus, minus in CHECKS]
     for total, lines in TOTALS:
         got, parts = amount(total), [amount(code) for code in lines if code in by_code]

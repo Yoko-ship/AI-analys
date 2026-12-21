@@ -148,7 +148,8 @@ def test_a_zero_gross_income_line_is_a_gap_not_a_figure(isolated_store):
     # pre-tax profit; HMKB «Q1 2021» files 0 non-interest income, which made
     # «Совокупные доходы» equal interest income alone.
     book = workbook('alkb_2025_complete_rows.json')
-    code_row(book, '4е')['cells'][1] = 0
+    for code in ('4а', '4б', '4в', '4г', '4д', '4е'):
+        code_row(book, code)['cells'][1] = 0
     record(book, ticker='ALKB', issuer_id='alkb', year=2025, quarter=0)
     cells = bank_history.cells('ALKB', 'alkb', 'bank', ['2025'])['2025']
     assert 'noninterest_income' not in cells
@@ -232,7 +233,8 @@ def test_a_withheld_total_names_why_and_each_period_is_noted_once(monkeypatch, i
     # DRBK 2020 was received and refused for its noughts: «not fully collected»
     # would tell the reader the figures are still on their way.
     book = workbook('alkb_2025_complete_rows.json')
-    code_row(book, '4е')['cells'][1] = 0
+    for code in ('4а', '4б', '4в', '4г', '4д', '4е'):
+        code_row(book, code)['cells'][1] = 0
     record(book, ticker='ALKB', issuer_id='alkb', year=2025, quarter=0)
     gaps = [{'period': '2024', 'code': 'VALUE_QUARANTINE', 'field': 'total_equity'}]
     result = presented(monkeypatch, stored_series(3230868672000), ticker='ALKB', issuer_id='alkb',
@@ -395,19 +397,48 @@ def test_operating_expenses_the_profit_confirms_stand_below_their_lines(isolated
     assert catalogue_cells('TNBN', '22', '2021')['BANK_PL:7з']['value'] == '286929791'
 
 
-def test_a_total_filed_at_nought_over_filled_lines_is_a_gap(isolated_store):
-    # Davr Bank 2020 (Openinfo annual 228) leaves 1л, 2л, 4е, 5е at nought
-    # beside 1з = 251 752 954, 2в = 99 271 099, 4а = 50 342 873.
+def test_totals_filed_at_nought_over_filled_lines_are_their_lines_when_line_9_confirms(isolated_store):
+    # Davr Bank 2020 (Openinfo annual 228, filed 2023-07-28) leaves every
+    # total of its income statement at nought — 1л, 2е, 2л, 3, 3б, 4е, 5е,
+    # 6 — and files the lines: 1з = 251 752 954, 2в = 99 271 099, 4а + 4б +
+    # 4г = 53 644 252, 5а = 12 410 679. The form's own sums from those lines
+    # give line 9 as 117 131 304 against 117 996 580 filed (0.7%, inside the
+    # form's 1% check), so the totals are the lines' sums, marked as built.
     record(workbook('drbk_2020_bank_form.json'), ticker='DRBK', issuer_id='26', year=2020, quarter=0)
+    table = catalogue_cells('DRBK', '26', '2020')
+    built = {'1л': '251752954', '2е': '99271099', '2л': '99271099', '3': '152481855', '3б': '142830274',
+             '4е': '53644252', '5е': '12410679', '6': '184063847'}
+    for code, value in built.items():
+        assert table[f'BANK_PL:{code}']['value'] == value, code
+        assert (table[f'BANK_PL:{code}']['quality'], table[f'BANK_PL:{code}']['reason']) == ('warn', 'TOTAL_FROM_LINES'), code
+    assert table['BANK_PL:9']['value'] == '117996580' and table['BANK_PL:11']['value'] == '93133461'
+    cells = bank_history.cells('DRBK', '26', 'bank', ['2020'])['2020']
+    assert cells['interest_income']['value'] == '251752954'
+    assert cells['total_income']['value'] == '305397206'
+
+
+def test_a_nought_total_the_next_sum_confirms_from_its_lines_is_their_sum(isolated_store):
+    # Aloqabank 2025 with 4е left at nought and its lines filed: line 6 =
+    # 3б + 4е − 5е, filed, holds with the lines' sum and not with the nought.
+    book = workbook('alkb_2025_complete_rows.json')
+    code_row(book, '4е')['cells'][1] = 0
+    record(book, ticker='ALKB', issuer_id='alkb', year=2025, quarter=0)
+    cells = bank_history.cells('ALKB', 'alkb', 'bank', ['2025'])['2025']
+    assert cells['noninterest_income']['value'] == '1939711438'
+    assert cells['noninterest_income']['quality'] == 'warn'
+
+
+def test_totals_filed_at_nought_stay_a_gap_when_their_lines_miss_line_9(isolated_store):
+    # The same filing with a line 9 its lines do not reach (5% above): the
+    # lines are not the whole statement, so the noughts are gaps, not sums.
+    book = workbook('drbk_2020_bank_form.json')
+    code_row(book, '9')['cells'][1] = 123_896_409
+    record(book, ticker='DRBK', issuer_id='26', year=2020, quarter=0)
     table = catalogue_cells('DRBK', '26', '2020')
     for code in ('1л', '2л', '4е', '5е'):
         assert table[f'BANK_PL:{code}'].get('value') is None, code
         assert table[f'BANK_PL:{code}']['reason'] == 'ZERO_GROSS_LINE'
     assert table['BANK_PL:1з']['value'] == '251752954'
-    assert table['BANK_PL:11']['value'] == '93133461'
-    # Line 6 is left at nought too, so 6 − 7з − 8 misses line 9; the tax line
-    # confirms 9 (10 = 9 − 9а = 93 133 461), so 9 stands.
-    assert table['BANK_PL:9']['value'] == '117996580'
 
 
 def test_a_subtotal_its_own_total_confirms_stands_below_its_lines(isolated_store):
