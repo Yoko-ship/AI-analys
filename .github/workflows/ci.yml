@@ -1253,6 +1253,8 @@ jobs:
                      data_volume: bool = False, extra_env: tuple[str, ...] = (), resources: str = "", cpus: str = "0.50",
                      env_file: str = "") -> str:
               volume = " -v uzstock_data:/app/data" if data_volume else ""
+              uzse = ("-e UZSE_ENABLED=1 -e UZSE_MAX_PER_MINUTE=25" if data_volume
+                      else "-e UZSE_ENABLED=0")
               env = (f" --env-file {env_file}" if env_file else "") + "".join(f" -e {value}" for value in extra_env)
               return f"""[Unit]
           Description={description}
@@ -1272,10 +1274,13 @@ jobs:
           # The journald log driver: an attached `docker run` under systemd left
           # the jobs' own lines out of the journal, so a failed run showed only
           # "status=1". Read a run with `journalctl -t {name}`.
-          # uzse.uz blocked this host after ~30 crawls a day (2026-09-24). Pinned
-          # off here, after the env file, so no .env on the server can turn a
-          # collector back onto it; only openinfo is read (see uzse_access.py).
-          ExecStart=/snap/bin/docker run --rm --cpus {cpus} {resources} --name {name} --log-driver journald --log-opt tag={name} --network uzstock-internal --env-file /root/uzstock/worker.env -e UZSE_ENABLED=0 -e FINANCIALS_PUSH_URL=http://uzstock-web:8000{volume}{env} uzstock-web:latest {command}
+          # uzse.uz blocked this host after ~30 crawls a day (2026-09-24) and
+          # lifted the block in December on 25 requests a minute. Pinned here,
+          # after the env file, so no .env on the server can change either: on,
+          # at 25 a minute, only for a worker that mounts the data volume,
+          # because the queue every process shares is a file there
+          # (see uzse_access.py). Any other worker leaves uzse.uz alone.
+          ExecStart=/snap/bin/docker run --rm --cpus {cpus} {resources} --name {name} --log-driver journald --log-opt tag={name} --network uzstock-internal --env-file /root/uzstock/worker.env {uzse} -e FINANCIALS_PUSH_URL=http://uzstock-web:8000{volume}{env} uzstock-web:latest {command}
           """
 
           def timer(description: str, *calendars: str) -> str:
@@ -1343,9 +1348,12 @@ jobs:
                   "Check monthly CBU tables for late publication daily", "*-*-* 06:30:00 Asia/Tashkent"),
               # The schedules below preserve Railway's currently active UTC cron
               # expressions.  The system clock on this VPS is UTC.
+              # uzse.uz at 25 requests a minute: the trade feed (~114 pages) and two
+              # pages per board security make one market pass ~17 minutes of
+              # waiting, and the full run walks the listings' share counts too.
               "/etc/systemd/system/uzstock-collector.service": worker(
                   "uzstock-collector", "UZStock full financial data collector",
-                  "python collector_financials.py", timeout="90min",
+                  "python collector_financials.py", timeout="120min",
                   data_volume=True, extra_env=("BANK_HISTORY_BATCH=0",)),
               "/etc/systemd/system/uzstock-collector.timer": timer(
                   "Run UZStock full data collector on weekdays", "Mon..Fri *-*-* 03:00:00"),
@@ -1425,7 +1433,7 @@ jobs:
               # Sunday included, so a lost Friday no longer waits for Monday.
               "/etc/systemd/system/uzstock-quotes-catchup.service": worker(
                   "uzstock-quotes-catchup", "UZStock closing quotes and recovery",
-                  "python collector_financials.py --trades-only", data_volume=True),
+                  "python collector_financials.py --trades-only", timeout="60min", data_volume=True),
               "/etc/systemd/system/uzstock-quotes-catchup.timer": timer(
                   "Collect closing quotes and recover missing sessions",
                   "*-*-* 04:30:00", "Mon..Sat *-*-* 11:10:00", "Mon..Sat *-*-* 13:00:00",

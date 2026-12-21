@@ -50,10 +50,27 @@ def test_intraday_bars_remain_an_independent_small_collection():
     assert "--intraday-only" in units["/etc/systemd/system/uzstock-hourly-bars.service"]
 
 
-def test_every_server_worker_has_uzse_pinned_off():
-    # uzse.uz blocked the host after ~30 crawls a day; a server .env must not
-    # be able to switch a collector back onto it (docker's -e beats --env-file).
+def test_every_server_worker_pins_uzse_to_the_shared_rate():
+    # uzse.uz blocked the host after ~30 crawls a day and lifted the block on
+    # 25 requests a minute. The queue every process shares is a file in the
+    # data volume, so only a worker that mounts it may ask uzse.uz at all, and a
+    # server .env can neither switch that nor raise the rate (docker's -e beats
+    # --env-file).
     _, units = _units()
-    for name, unit in units.items():
-        if "docker run" in unit and "--env-file /root/uzstock/app/.env" in unit:
-            assert "--env-file /root/uzstock/app/.env -e UZSE_ENABLED=0" in unit, name
+    workers = {name: unit for name, unit in units.items()
+               if "docker run" in unit and "--env-file /root/uzstock/worker.env" in unit}
+    assert workers
+    for name, unit in workers.items():
+        run = next(line for line in unit.splitlines() if line.startswith("ExecStart=/snap/bin/docker run"))
+        tail = run.split("--env-file /root/uzstock/worker.env", 1)[1]
+        if "-v uzstock_data:/app/data" in run:
+            assert " -e UZSE_ENABLED=1 -e UZSE_MAX_PER_MINUTE=25 " in tail, name
+        else:
+            assert " -e UZSE_ENABLED=0 " in tail and "UZSE_ENABLED=1" not in run, name
+
+
+def test_market_passes_have_time_for_uzse_at_25_a_minute():
+    # ~114 feed pages plus two pages per board security: ~17 minutes of waiting.
+    _, units = _units()
+    assert "TimeoutStartSec=60min" in units["/etc/systemd/system/uzstock-quotes-catchup.service"]
+    assert "TimeoutStartSec=120min" in units["/etc/systemd/system/uzstock-collector.service"]
