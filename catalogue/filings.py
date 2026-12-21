@@ -525,7 +525,7 @@ def get_report_urls(ticker: str, form: str, year: int, quarter: int) -> dict[str
     conn = catalogue_storage.get_catalog_conn()
     row = conn.execute(
         """
-        SELECT pdf_url, excel_url, excel_url_form1, title, published_at, period_type
+        SELECT pdf_url, excel_url, excel_url_form1, title, published_at, period_type, period_source
         FROM catalog_reports
         WHERE ticker = ? AND report_form = ? AND year = ? AND quarter = ?
         """,
@@ -540,7 +540,7 @@ def get_report_urls(ticker: str, form: str, year: int, quarter: int) -> dict[str
             placeholders = ",".join("?" * len(siblings))
             row = conn.execute(
                 f"""
-                SELECT pdf_url, excel_url, excel_url_form1, title, published_at, period_type
+                SELECT pdf_url, excel_url, excel_url_form1, title, published_at, period_type, period_source
                 FROM catalog_reports
                 WHERE ticker IN ({placeholders})
                   AND report_form = ? AND year = ? AND quarter = ?
@@ -559,6 +559,9 @@ def get_report_urls(ticker: str, form: str, year: int, quarter: int) -> dict[str
         "title": row["title"],
         "published_at": row["published_at"],
         "period_type": row["period_type"],
+        # How the year was found: a header check must know when the filing's
+        # stamp was already overruled by its figures (catalogue.periods).
+        "period_source": row["period_source"],
     }
 
 

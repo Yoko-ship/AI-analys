@@ -266,6 +266,59 @@ def test_two_stated_filings_that_only_contradict_each_other_stand():
     assert infer(one, two) == {}
 
 
+# ---- the workbook header of a filing dated by its figures ---------------------
+
+# Openinfo prints the filing's own stamp as the workbook's «Дата отчетности».
+# Bunyodkor's 3300, KSCM's 3240 and ORGS's 3223 are stamped with the day they
+# were uploaded, 303-392 days after the year their figures date them to, and
+# the header check then refused the very figures that dated them.
+@pytest.mark.parametrize("stated, published", [
+    ("2021-01-26", "2021-01-26T10:00:00"),   # BNGP 3300, FY2019
+    ("2020-11-13", "2020-11-13T09:00:00"),   # KSCM 3240, FY2019
+    ("2020-11-23", "2020-11-26T12:00:00"),   # UTHK 3247, FY2019, stamped three days before
+])
+def test_an_upload_day_header_does_not_refuse_a_filing_dated_by_its_figures(stated, published):
+    from catalogue.periods import header_period_conflict
+    parsed = {"reporting_date": stated}
+    assert header_period_conflict(parsed, 2019, 0, published, period_source="content") is None
+    # The same header still refuses a year taken from the label.
+    assert header_period_conflict(parsed, 2019, 0, published)
+    assert header_period_conflict(parsed, 2019, 0, published, period_source="reported")
+
+
+@pytest.mark.parametrize("stated, published", [
+    ("2020-12-31", "2021-01-26T10:00:00"),   # a year-end: it names a period, the next one
+    ("2019-06-30", "2021-01-26T10:00:00"),   # a half-year date, not the upload day
+])
+def test_a_header_that_is_not_the_upload_day_still_refuses_a_filing_dated_by_its_figures(stated, published):
+    from catalogue.periods import header_period_conflict
+    assert header_period_conflict({"reporting_date": stated}, 2019, 0, published, period_source="content")
+
+
+@pytest.mark.parametrize("period_source, parsed_ok", [("content", True), ("reported", False)])
+def test_a_catalogued_filing_dated_by_its_figures_is_parsed_despite_its_upload_day_header(
+        tmp_path, monkeypatch, period_source, parsed_ok):
+    import catalogue.history as catalogue_history
+    import catalogue.parsing as catalogue_parsing
+    import catalogue.storage as catalogue_storage
+    from catalogue.filings import _upsert_report
+
+    monkeypatch.setenv("CATALOG_DB_PATH", str(tmp_path / "catalog.db"))
+    url = "https://new-api.openinfo.uz/api/v2/reports/export-excel/?report_type=annual&org_type=jsc&report_id=3300"
+    conn = catalogue_storage.get_catalog_conn()
+    _upsert_report(conn, "BNGP", report_form="NSBU", period_type="annual", year=2019, quarter=0,
+                   title="Годовой отчёт", published_at="2021-01-26T10:00:00", pdf_url=None, excel_url=url,
+                   excel_url_form1=url, openinfo_report_id="3300", object_id=None, period_source=period_source)
+    conn.commit()
+    conn.close()
+    monkeypatch.setattr(catalogue_history, "_parse_workbook_uncached",
+                        lambda session, link: {"ok": True, "reporting_date": "2021-01-26"})
+    monkeypatch.setattr(catalogue_parsing, "compute_filing_values",
+                        lambda income, balance: {"source_values": {"total_assets": 1.0}})
+    values = catalogue_history.parse_catalogued_report("BNGP", "NSBU", 2019, 0, session=object())
+    assert bool(values) is parsed_ok
+
+
 # ---- the catalogue sync, on Openinfo's own listings --------------------------
 
 import json

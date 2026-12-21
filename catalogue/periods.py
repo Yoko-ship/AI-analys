@@ -258,13 +258,22 @@ def _stated_reporting_date(parsed: dict[str, Any] | None) -> date | None:
 _HEADER_WINDOW_DAYS = {"annual": (-45, 300), "quarter": (-31, 75)}
 
 
+# A filing dated by its own figures (period_source "content") is one whose
+# Openinfo stamp could not date it, and Openinfo prints that stamp as the
+# header. When it is the upload day (BNGP 3300: 2021-01-26, published that day,
+# FY2019) it names no period. Stamps run up to three days before publication.
+_UPLOAD_DAY_DAYS = 7
+
+
 def header_period_conflict(parsed: dict[str, Any] | None, year: int, quarter: int,
-                           published_at: Any = None, source_url: str | None = None) -> str | None:
+                           published_at: Any = None, source_url: str | None = None,
+                           period_source: str | None = None) -> str | None:
     """Why a workbook's own header contradicts the period it is filed under.
 
     None when the header agrees, states no date, or states one that cannot be
     trusted (a date after the filing was published — BIOK's FY2025 workbook,
-    published 2026-07-07, states 2026-12-31). Otherwise a sentence naming both
+    published 2026-07-07, states 2026-12-31), or, for an annual dated by its
+    own figures, the day it was uploaded. Otherwise a sentence naming both
     periods, so the figures are refused instead of stored under the wrong
     year.
     """
@@ -287,6 +296,10 @@ def header_period_conflict(parsed: dict[str, Any] | None, year: int, quarter: in
     except ValueError:
         published = None
     if published is not None and stated > published + timedelta(days=1):
+        return None
+    if (period_source == "content" and not quarter and published is not None
+            and published - timedelta(days=_UPLOAD_DAY_DAYS) <= stated
+            and stated.year > int(year)):
         return None
     if quarter:
         month = quarter * 3
