@@ -588,14 +588,6 @@ class TestBlockingSuppression:
         assert badge["metrics_withheld"] == ["pe"]
         assert badge["reasons"]
 
-    def test_the_badge_lists_the_warnings_it_counts(self, clean_store):
-        """AGBA's tab said «Предупреждений 3» and listed none of them."""
-        store, marker = clean_store
-        run = store.start_run("pytest")
-        store.record(run, [Finding("MUL-09", "P/E вне диапазона", marker, "pe")])
-        badge = store.ticker_badge(marker)
-        assert badge["warnings"] == 1 and badge["warning_reasons"] == ["P/E вне диапазона"]
-
     BALANCE_FIELDS = ["bvps", "equity_assets", "pb", "roa", "roe"]
 
     def _board(self, marker, balance_period):

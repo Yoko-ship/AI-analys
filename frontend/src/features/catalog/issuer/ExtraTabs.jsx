@@ -222,7 +222,6 @@ export function QualityTab({ ctx }) {
     ...sum.balance.map(b => t('{p} — {why}', { p: b.p, why: b.why })),
     ...sum.outside.map(r => reasonText(r, ctx)),
     ...(a.blocking_findings ? sum.others.map(r => reasonText(r, ctx)) : a.reasons || [])].slice(0, 8);
-  const warnReasons = (sum && a?.warning_reasons) || [];
   const balanceErrors = checks.some(x => x.y >= 0 && x.row === 'bal' && x.lvl === 'block');
   return <div className="tabc">
     <div className="card box" aria-busy={loading || undefined}><div className="hrow"><div><h3>{t('Аудитор сайта')}</h3><p className="sub">{loading ? t('Автоматическая сверка данных эмитента · загружаем итог последней проверки…') : at ? t('Автоматическая сверка данных эмитента · последняя проверка {at}', { at }) : t('Автоматическая сверка данных эмитента')}</p></div><span className="sp" /><span className="dqs" style={{ '--dc': DQC[stTxt[1]] }}>{t(stTxt[0])}</span></div>
@@ -231,8 +230,7 @@ export function QualityTab({ ctx }) {
         <div className="card"><span>{t('Предупреждений')}</span><b style={{ color: sum.warnings ? '#d6a35e' : 'inherit' }}>{sum.warnings}</b><p>{t('показатели видны, но требуют проверки')}</p></div>
         <div className="card"><span>{t('Скрыто до исправления')}</span><b style={{ fontSize: 15, lineHeight: 1.35 }}>{hidden.length ? hidden.join(', ') : t('ничего')}</b>
           {!hidden.length && sum.blocking > 0 && <p>{t('ошибки касаются прошлых периодов или данных, которых на карточке нет')}</p>}</div></div>
-        {(reasons.length > 0 || warnReasons.length > 0) && <ul className="dql">{reasons.map((r, j) => <li key={j} style={{ '--dc': 'var(--danger)' }}><b>{t('Причина')}</b><span>{cap(r)}</span></li>)}
-          {warnReasons.map((r, j) => <li key={`w${j}`} style={{ '--dc': '#d6a35e' }}><b>{t('Предупреждение')}</b><span>{cap(r)}</span></li>)}</ul>}</>
+        {reasons.length > 0 && <ul className="dql">{reasons.map((r, j) => <li key={j} style={{ '--dc': 'var(--danger)' }}><b>{t('Причина')}</b><span>{cap(r)}</span></li>)}</ul>}</>
         : <p className="smallnote">{loading ? t('Загружаем итог аудитора…') : ctx.badgeState === 'error' ? t('Не удалось загрузить итог аудитора.') : t('По этому эмитенту аудитор ещё не запускался.')}</p>}
     </div>
     <div className="card box"><div className="hrow"><div><h3>{t('Где именно расходится')}</h3><p className="sub">{t('Проверка строк отчётности НСБУ по годам · наведите на значок (на телефоне — нажмите), чтобы увидеть цифры')}</p></div></div>

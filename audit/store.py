@@ -321,8 +321,6 @@ def ticker_badge(ticker: str) -> dict[str, Any]:
         # company page — nothing else is «скрыто».
         "metrics_withheld": sorted({f for r in blocking for f in withhold.fields_of(r)[0]}),
         "reasons": [r["message"] for r in blocking[:5]],
-        # The warnings the count stands for, so the tab can list what it counts.
-        "warning_reasons": [r["message"] for r in warnings],
         # What the page words in its own language (period, lines, amounts).
         "blocking_findings": [{k: r.get(k) for k in ("rule_code", "metric", "message", "expected", "actual",
                                                       "deviation", "input")} for r in blocking],

@@ -219,7 +219,7 @@ test('a bank gets its own overview and the auditor tab lists the findings',async
   const fin01=(period,label,assets,sides,pct)=>({rule_code:'FIN-01',metric:`balance:${period}`,message:`баланс за ${label} не сходится`,
     input:{period,label,assets,sides,gap_pct:pct,withholds:{fields:['bvps','equity_assets','pb','roa','roe']}}});
   let release;
-  await setup(page,{ticker:'HMKB',badgeWait:new Promise(r=>{release=r;}),badge:{status:'blocking',blocking:3,warnings:1,warning_reasons:['P/E вне диапазона'],
+  await setup(page,{ticker:'HMKB',badgeWait:new Promise(r=>{release=r;}),badge:{status:'blocking',blocking:3,warnings:0,
     metrics_withheld:['bvps','equity_assets','pb','roa','roe'],reasons:['баланс за 9 мес. 2026 не сходится','капитализация не сходится с ценой'],
     blocking_findings:[fin01('2026Q3','9 мес. 2026',14620711,13589285,7.05),fin01('2018A','2018',107889,109854,1.8),
       {rule_code:'MUL-03',metric:'market_cap',message:'капитализация не сходится с ценой',input:{}}]}});
@@ -235,8 +235,6 @@ test('a bank gets its own overview and the auditor tab lists the findings',async
   await expect(auditor).not.toContainText('не запускался');
   release();
   await expect(auditor).toContainText('последняя проверка 18 дек. 2026, 06:00');
-  // The warnings the count stands for are listed, not just counted.
-  await expect(auditor.locator('.dql li').filter({hasText:'P/E вне диапазона'})).toContainText('Предупреждение');
   // §4.2: «Скрыто» names exactly the figures the board withholds; a capitalisation finding hides nothing.
   const hidden=auditor.locator('.card').filter({hasText:'Скрыто до исправления'});
   await expect(hidden).toContainText('P/B');
@@ -251,8 +249,7 @@ test('a bank gets its own overview and the auditor tab lists the findings',async
   await expect(auditor).toContainText('разница 1,8%');
   await expect(auditor).toContainText('Капитализация не сходится с ценой');
   await expect(auditor.locator('.card').filter({hasText:'Блокирующих ошибок'}).locator('b')).toHaveText('2');
-  // The tab counts errors and warnings: two blocking plus the one listed warning.
-  await expect(issuer.getByRole('tab',{name:/Качество данных/})).toContainText('3');
+  await expect(issuer.getByRole('tab',{name:/Качество данных/})).toContainText('2');
   // §6: the issuer's own report, as filed: HMKB's line 3б is not line 3 less 3а.
   const filing=issuer.locator('.dqfiling');
   await expect(filing.getByRole('heading',{name:'Ошибки в отчётах эмитента'})).toBeVisible();

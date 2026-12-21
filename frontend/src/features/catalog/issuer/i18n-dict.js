@@ -5,7 +5,6 @@
  * fails when a text of the page has no entry here.
  */
 export const DICT = {
-  "Предупреждение": ["Ogohlantirish","Warning"],
   "{p} — {why}": ["{p} — {why}","{p} — {why}"],
   "Прочее и непрочитанные строки": ["Boshqa va o'qilmagan satrlar","Other and unread lines"],
   "Чистые кредиты не определить: строка 7г пустая или мала, а строк 7а и 7в, чтобы её проверить, нет": ["Sof kreditlarni aniqlab bo'lmaydi: 7g satri bo'sh yoki kichik, uni tekshirish uchun 7a va 7v satrlari yo'q", "Net loans cannot be set: line 7g is empty or small, and lines 7a and 7v to check it are missing"],
