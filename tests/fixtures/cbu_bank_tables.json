@@ -1,0 +1,141 @@
+{
+ "_source": "cbu.uz tables as stored by server/terminal/cbu.py, rows of HMKB and SQBN only",
+ "tables": [
+  {
+   "kind": "npl",
+   "period": "2025-01-01",
+   "payload": {
+    "kind": "npl",
+    "date": "2025-01-01",
+    "unit": "billion UZS",
+    "source_url": "https://cbu.uz/upload/medialibrary/3d0/96116gc5ucw5phjf83ko7jtls8ad85mk/Informatsiya-o-problemnykh-kreditakh-kommercheskikh-bankov-_NPL_.xlsx",
+    "rows": [
+     {
+      "name": "Узпромстройбанк",
+      "ticker": "SQBN",
+      "date": "2025-01-01",
+      "source_url": "https://cbu.uz/upload/medialibrary/3d0/96116gc5ucw5phjf83ko7jtls8ad85mk/Informatsiya-o-problemnykh-kreditakh-kommercheskikh-bankov-_NPL_.xlsx",
+      "loans_bn": 65498.403864202795,
+      "npl_bn": 1844.4423617331813,
+      "npl_pct": 2.8160111589241863,
+      "npl_flag": false
+     },
+     {
+      "name": "Хамкор банк",
+      "ticker": "HMKB",
+      "date": "2025-01-01",
+      "source_url": "https://cbu.uz/upload/medialibrary/3d0/96116gc5ucw5phjf83ko7jtls8ad85mk/Informatsiya-o-problemnykh-kreditakh-kommercheskikh-bankov-_NPL_.xlsx",
+      "loans_bn": 19178.06285684049,
+      "npl_bn": 318.5849594213812,
+      "npl_pct": 1.661194677478843,
+      "npl_flag": false
+     }
+    ]
+   }
+  },
+  {
+   "kind": "npl",
+   "period": "2026-01-01",
+   "payload": {
+    "kind": "npl",
+    "date": "2026-01-01",
+    "unit": "billion UZS",
+    "source_url": "https://cbu.uz/upload/medialibrary/116/afmldre240a0v5oijqmmjlzprdpsv8jq/Informatsiya-o-problemnykh-kreditakh-kommercheskikh-bankov-_NPL_.xlsx",
+    "rows": [
+     {
+      "name": "Узпромстройбанк",
+      "ticker": "SQBN",
+      "date": "2026-01-01",
+      "source_url": "https://cbu.uz/upload/medialibrary/116/afmldre240a0v5oijqmmjlzprdpsv8jq/Informatsiya-o-problemnykh-kreditakh-kommercheskikh-bankov-_NPL_.xlsx",
+      "loans_bn": 64935.56983261581,
+      "npl_bn": 1642.39739,
+      "npl_pct": 2.5292723144396856,
+      "npl_flag": false
+     },
+     {
+      "name": "Хамкор банк",
+      "ticker": "HMKB",
+      "date": "2026-01-01",
+      "source_url": "https://cbu.uz/upload/medialibrary/116/afmldre240a0v5oijqmmjlzprdpsv8jq/Informatsiya-o-problemnykh-kreditakh-kommercheskikh-bankov-_NPL_.xlsx",
+      "loans_bn": 23965.121245747083,
+      "npl_bn": 192.400459,
+      "npl_pct": 0.8028353248333511,
+      "npl_flag": false
+     }
+    ]
+   }
+  },
+  {
+   "kind": "structure",
+   "period": "2025-01-01",
+   "payload": {
+    "kind": "structure",
+    "date": "2025-01-01",
+    "unit": "billion UZS",
+    "source_url": "https://cbu.uz/upload/medialibrary/db5/tn5zyorgv31ug1b37b663u8go6gl0bn7/Svedeniya-o-kreditakh-i-depozitakh-kommercheskikh-bankov.xlsx",
+    "rows": [
+     {
+      "name": "Узпромстройбанк",
+      "ticker": "SQBN",
+      "date": "2025-01-01",
+      "source_url": "https://cbu.uz/upload/medialibrary/db5/tn5zyorgv31ug1b37b663u8go6gl0bn7/Svedeniya-o-kreditakh-i-depozitakh-kommercheskikh-bankov.xlsx",
+      "loans_bn": 65498.403864202795,
+      "deposits_bn": 20745.150868922072,
+      "household_loans_bn": 9863.737329915817,
+      "company_loans_bn": 55634.66653428698,
+      "household_deposits_bn": 7093.33055687102,
+      "company_deposits_bn": 13651.820312051052
+     },
+     {
+      "name": "Хамкор банк",
+      "ticker": "HMKB",
+      "date": "2025-01-01",
+      "source_url": "https://cbu.uz/upload/medialibrary/db5/tn5zyorgv31ug1b37b663u8go6gl0bn7/Svedeniya-o-kreditakh-i-depozitakh-kommercheskikh-bankov.xlsx",
+      "loans_bn": 19178.06285684049,
+      "deposits_bn": 11633.74850905394,
+      "household_loans_bn": 7550.253937590208,
+      "company_loans_bn": 11627.808919250281,
+      "household_deposits_bn": 6521.37819548279,
+      "company_deposits_bn": 5112.370313571149
+     }
+    ]
+   }
+  },
+  {
+   "kind": "structure",
+   "period": "2026-01-01",
+   "payload": {
+    "kind": "structure",
+    "date": "2026-01-01",
+    "unit": "billion UZS",
+    "source_url": "https://cbu.uz/upload/medialibrary/9aa/u5af4zrku662ymmov9r99jkje90603b8/Svedeniya-o-kreditakh-i-depozitakh-kommercheskikh-bankov.xlsx",
+    "rows": [
+     {
+      "name": "Узпромстройбанк",
+      "ticker": "SQBN",
+      "date": "2026-01-01",
+      "source_url": "https://cbu.uz/upload/medialibrary/9aa/u5af4zrku662ymmov9r99jkje90603b8/Svedeniya-o-kreditakh-i-depozitakh-kommercheskikh-bankov.xlsx",
+      "loans_bn": 64935.56983261581,
+      "deposits_bn": 31452.54568453539,
+      "household_loans_bn": 9706.748229260122,
+      "company_loans_bn": 55228.82160335569,
+      "household_deposits_bn": 10448.16973127239,
+      "company_deposits_bn": 21004.375953263
+     },
+     {
+      "name": "Хамкор банк",
+      "ticker": "HMKB",
+      "date": "2026-01-01",
+      "source_url": "https://cbu.uz/upload/medialibrary/9aa/u5af4zrku662ymmov9r99jkje90603b8/Svedeniya-o-kreditakh-i-depozitakh-kommercheskikh-bankov.xlsx",
+      "loans_bn": 23965.121245747083,
+      "deposits_bn": 15115.801871980138,
+      "household_loans_bn": 8621.25285258921,
+      "company_loans_bn": 15343.868393157873,
+      "household_deposits_bn": 8713.09519109523,
+      "company_deposits_bn": 6402.706680884909
+     }
+    ]
+   }
+  }
+ ]
+}

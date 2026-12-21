@@ -1,7 +1,7 @@
 /** «Коэффициенты» (both kinds) and «Аналоги» of an industrial issuer: the server's ranks, drawn. */
 import React from 'react';
 import { useWidth } from './charts.jsx';
-import { CsvButton, EmptyCard, Seg } from './common.jsx';
+import { CsvButton, EmptyCard, PastMarket, Seg } from './common.jsx';
 import { PeersPending } from './BankTabs.jsx';
 import { t, tn } from './i18n.js';
 import { BMX, MX, RVSETS, axisLabel, fmtRatio, metricName, metricUnit, nf, nfMax, share, whole } from './model.js';
@@ -37,14 +37,15 @@ export function RatioTab({ ctx }) {
             return <tr key={k}><td>{t(l)}<small>{t(hint)}</small></td>
               {market ? (k === 'pe' && <td className="sep muted" rowSpan={3} colSpan={ys.length + 1} style={{ font: '400 12.5px Inter,sans-serif' }}>{t('Рыночные показатели считаются по сегодняшней цене, поэтому истории по годам нет')}</td>) : <>
                 {ys.map((i, j) => { const v = me.hv[j]; if (v == null) return <td key={i} className={`c na${j === 0 ? ' sep' : ''}`}><div>—</div></td>;
+                  // No heat: growth of part of a year, not set against whole years.
                   const z = me.heat[j], c = z >= 0 ? 'var(--success)' : 'var(--danger)';
-                  return <td key={i} className={`c${j === 0 ? ' sep' : ''}${i === sel ? ' last' : ''}`} title={`${grid.short[i]}: ${fmtRatio(v, u)}${u === '%' ? '%' : ''} · ${t('обычно')} ${fmtRatio(me.med, u)}`}><div style={{ '--hb': `color-mix(in srgb,${c} ${whole(Math.abs(z) * 42)}%,transparent)` }}>{fmtRatio(v, u)}</div></td>; })}
+                  return <td key={i} className={`c${j === 0 ? ' sep' : ''}${i === sel ? ' last' : ''}`} title={`${grid.short[i]}: ${fmtRatio(v, u)}${u === '%' ? '%' : ''} · ${z == null ? t('с начала года, с целыми годами не сравнивается') : `${t('обычно')} ${fmtRatio(me.med, u)}`}`}><div style={z == null ? undefined : { '--hb': `color-mix(in srgb,${c} ${whole(Math.abs(z) * 42)}%,transparent)` }}>{fmtRatio(v, u)}</div></td>; })}
                 <td className="tr">{me.trend === 'up' ? <span style={{ color: 'var(--success)' }} title={t('лучше среднего за прошлые 3 года')}>▲</span> : me.trend === 'dn' ? <span style={{ color: 'var(--danger)' }} title={t('хуже среднего за прошлые 3 года')}>▼</span> : me.trend === 'eq' ? <span className="muted" title={t('примерно как обычно')}>●</span> : null}</td></>}
               <td className="md sep">{pr.pmed == null ? '—' : fmtRatio(pr.pmed, u, k)}</td>
               {pr.pp ? <td className="pp" style={{ '--pc': pr.pp.gd >= 65 ? 'var(--success)' : pr.pp.gd <= 35 ? 'var(--danger)' : 'var(--text-secondary)' }}><div className="pt"><span>{fmtRatio(pr.mv, u, k)}{u === '%' ? '%' : u}</span><b>{t('{w}, чем у {n}', { w: t(WORD[pr.pp.word]), n: share(pr.pp.n) })}</b></div><div className="pb"><u /><i style={{ left: `${Math.max(3, Math.min(97, pr.pp.gd))}%` }} /></div></td>
                 : <td className="pp muted">{market && pr.mv == null && (k === 'pe' || k === 'pb') ? t('нет свежей цены') : t('нет данных')}</td>}
             </tr>; })}</React.Fragment>)}</tbody></table></div>
-      <div className="mxleg"><span><i style={{ background: 'linear-gradient(90deg,color-mix(in srgb,var(--danger) 42%,transparent),transparent,color-mix(in srgb,var(--success) 42%,transparent))' }} />{t('по годам: хуже / лучше обычного для самой компании')}</span><span>{t('▲▼ последнее значение против среднего за 3 года')}</span>{grid.ytd >= 0 && <span>{axisLabel(grid, grid.ytd)}: {bank ? t('доходности, стоимость риска, ROE и ROA пересчитаны на год') : t('ROE, ROA и оборачиваемость пересчитаны на год')}</span>}</div>
+      <div className="mxleg"><span><i style={{ background: 'linear-gradient(90deg,color-mix(in srgb,var(--danger) 42%,transparent),transparent,color-mix(in srgb,var(--success) 42%,transparent))' }} />{t('по годам: хуже / лучше обычного для самой компании')}</span><span>{t('▲▼ последнее значение против среднего за 3 года')}</span>{grid.ytd >= 0 && <span>{axisLabel(grid, grid.ytd)}: {bank ? t('доходности, стоимость риска, ROE и ROA пересчитаны на год; рост кредитов и депозитов — с начала года, с целыми годами не сравнивается') : t('ROE, ROA и оборачиваемость пересчитаны на год')}</span>}</div>
     </div>
   </div>;
 }
@@ -149,7 +150,7 @@ export function PeersTab({ ctx }) {
   const own = ui.own && peers.same.length >= 3, stats = peers.entry.peers[own ? 'same' : 'all'];
   const me = rowOf(co.ticker), others = (own ? peers.same : peers.all).map(rowOf);
   const card = ([k, l, txt, u]) => { const c = stats.cards[k];
-    if (!c) return <div key={k} className="card na"><span>{l}</span><b>—</b><p>{t('Нет данных:')} {k === 'pe' || k === 'pb' ? t('у акции нет свежей цены') : t('не хватает отчётности')}</p></div>;
+    if (!c) return <div key={k} className="card na"><span>{l}</span><b>—</b><p>{t('Нет данных:')} {k === 'pe' || k === 'pb' ? (peers.live != null && PI !== peers.live ? t('цена есть только за {p}', { p: grid.short[peers.live] }) : t('у акции нет свежей цены')) : t('не хватает отчётности')}</p></div>;
     if (c.p == null) return <div key={k} className="card na"><span>{l}</span><b>{rvs(c.v, k)}{u}</b><p>{t('Не с кем сравнить')}</p></div>;
     return <div key={k} className="card"><span>{l}</span><b>{rvs(c.v, k)}{u}<small>{t('медиана')} {rvs(c.med, k)}</small></b><div className="pbar"><u /><i style={{ left: `${Math.max(2, Math.min(98, c.p))}%` }} /></div><p>{t(txt, { n: share(c.p) })}</p></div>; };
   const cols = RVSETS[ui.view], s = ui.sort;
@@ -162,9 +163,9 @@ export function PeersTab({ ctx }) {
     <div className="card box"><div className="hrow"><div><h3>{t('Сравнение с аналогами')}</h3><p className="sub">{others.length} {tn(others.length, 'компания', 'компании', 'компаний')} · {own ? ctx.sectorName : t('все предприятия')} · {t('НСБУ')} · {grid.short[PI]}{PI !== ctx.sel ? ` (${t('за {p} у аналогов нет отчёта о прибылях', { p: grid.short[ctx.sel] })})` : ''}{ui.view === 'fin' ? ` · ${t('суммы в {u}', { u: ctx.UC })}` : ''}</p></div><span className="sp" />
       <Seg label={t('Группа')} value={own} onChange={v => ctx.setUi({ rv: { ...ui, own: v } })} options={[[false, t('Все предприятия')], [true, `${ctx.sectorName} · ${peers.same.length}`, { disabled: peers.same.length < 3, title: peers.same.length < 3 ? t('В отрасли «{s}» меньше трёх компаний', { s: ctx.sectorName }) : undefined }]]} />
       <Seg label={t('Набор показателей')} value={ui.view} onChange={view => ctx.setUi({ rv: { ...ui, view, sort: RVSETS[view][0][0], dir: -1 } })} options={[['fin', t('Финансы')], ['qual', t('Доходность и долг')], ['mkt', t('Рынок')]]} />
-      <CsvButton name={`${co.ticker}-peers`} rows={() => [[t('Компания'), ...cols.map(c => t(c[1]))], ...[me, ...rows].map(r => [r.t, ...cols.map(([k]) => cellV(k, r[k]))])]} /></div>
-      <div className="tbl"><table className="rvt" data-own-export><thead><tr><th>{t('Компания')}</th>{cols.map(([k, l, h]) => <th key={k} className={s === k ? 'on' : ''} title={t(h)} aria-sort={s === k ? (ui.dir < 0 ? 'descending' : 'ascending') : undefined}><button type="button" className="thb" onClick={() => sort(k)}>{t(l)}{s === k && <span className="ar">{ui.dir < 0 ? '↓' : '↑'}</span>}</button></th>)}</tr></thead>
+      {!(ui.view === 'mkt' && peers.live != null && PI !== peers.live) && <CsvButton name={`${co.ticker}-peers`} rows={() => [[t('Компания'), ...cols.map(c => t(c[1]))], ...[me, ...rows].map(r => [r.t, ...cols.map(([k]) => cellV(k, r[k]))])]} />}</div>
+      {ui.view === 'mkt' && peers.live != null && PI !== peers.live ? <PastMarket ctx={ctx} /> : <><div className="tbl"><table className="rvt" data-own-export><thead><tr><th>{t('Компания')}</th>{cols.map(([k, l, h]) => <th key={k} className={s === k ? 'on' : ''} title={t(h)} aria-sort={s === k ? (ui.dir < 0 ? 'descending' : 'ascending') : undefined}><button type="button" className="thb" onClick={() => sort(k)}>{t(l)}{s === k && <span className="ar">{ui.dir < 0 ? '↓' : '↑'}</span>}</button></th>)}</tr></thead>
         <tbody>{tr(me, 'me')}<tr className="med"><td>{t('Медиана группы')}</td>{cols.map(([k]) => <td key={k}>{cellV(k, stats.med[k])}</td>)}</tr>{shown.map(r => tr(r, ''))}</tbody></table></div>
       {rows.length > 12 && <button type="button" className="btn" style={{ marginTop: 10 }} onClick={() => ctx.setUi({ rv: { ...ui, more: !ui.more } })}>{ui.more ? t('Свернуть') : t('Показать все {n}', { n: rows.length })}</button>}
-      <p className="smallnote" style={{ marginTop: 10 }}>{ui.view === 'fin' ? t('EBITDA посчитана как операционная прибыль плюс прирост накопленного износа и амортизации в балансе, то есть это оценка. Если износ за год посчитать нельзя (например, были списания), стоит «—».') + ' ' : t('«—» значит, что нет свежей цены или данных, «>100» — что прибыль очень мала относительно цены.') + ' '}{t('При наведении на заголовок видно, что значит показатель.')}</p></div></div>;
+      <p className="smallnote" style={{ marginTop: 10 }}>{ui.view === 'fin' ? t('EBITDA посчитана как операционная прибыль плюс прирост накопленного износа и амортизации в балансе, то есть это оценка. Если износ за год посчитать нельзя (например, были списания), стоит «—».') + ' ' : t('«—» значит, что нет свежей цены или данных, «>100» — что прибыль очень мала относительно цены.') + ' '}{t('При наведении на заголовок видно, что значит показатель.')}</p></>}</div></div>;
 }

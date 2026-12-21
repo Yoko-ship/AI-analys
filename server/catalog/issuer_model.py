@@ -278,7 +278,7 @@ def bank_history(co: Issuer) -> list[dict]:
 
         v = {**checked[i], 'NII': checked[i]['NII'] if pl else None}
         p = checked[i - 1] if i >= 1 else {}
-        k, annual = annual_k(grid, i), i != grid['ytd']
+        k = annual_k(grid, i)
         a_a, a_e, a_nl, a_l = _avg(v['A'], p.get('A')), _avg(v['E'], p.get('E')), _avg(v['NL'], p.get('NL')), _avg(v['L'], p.get('L'))
         gl = v['GL'] if v['GL'] is not None else (v['NL'] + v['RES'] if v['NL'] is not None and v['RES'] is not None else None)
         gl0 = p.get('GL') if p.get('GL') is not None else (
@@ -295,8 +295,11 @@ def bank_history(co: Issuer) -> list[dict]:
         a_iea = _avg(v['IEA'], p.get('IEA'))
         dd = v['DD']
         h = {
-            'lg': (v['NL'] / p['NL'] - 1) * 100 if annual and i >= 1 and _truthy(v['NL']) and _truthy(p.get('NL')) else None,
-            'dg': (v['DEP'] / p['DEP'] - 1) * 100 if annual and i >= 1 and _truthy(v['DEP']) and _truthy(p.get('DEP')) else None,
+            # Growth runs from the previous year end: a year against the year
+            # before, nine months against 31 December (build_grid puts the
+            # year-to-date column right after the last year), not annualised.
+            'lg': (v['NL'] / p['NL'] - 1) * 100 if i >= 1 and _truthy(v['NL']) and _truthy(p.get('NL')) else None,
+            'dg': (v['DEP'] / p['DEP'] - 1) * 100 if i >= 1 and _truthy(v['DEP']) and _truthy(p.get('DEP')) else None,
             'nim': nii * k / a_iea * 100 if nii is not None and _truthy(a_iea) else None,
             'yiea': g('II') * k / a_iea * 100 if _gt(g('II'), 0) and _truthy(a_iea) else None,
             'iea': v['IEA'] / v['A'] * 100 if _truthy(v['IEA']) and _truthy(v['A']) else None,

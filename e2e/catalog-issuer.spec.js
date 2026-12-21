@@ -360,3 +360,44 @@ test('«Сравнение компаний» compares with the closest peer wit
   await expect.poll(()=>posts.length).toBe(1);
   expect(posts[0]).toMatchObject({ticker:'ABKZ',year:2026,quarter:3,analysis_type:'multi_company',compare_ticker:'CBSK'});
 });
+
+test('bank peers: growth of the nine months, households and companies from the CBU, market multiples only beside the latest period',async({page})=>{
+  await setup(page,{ticker:'HMKB',func:'RV'});
+  const issuer=page.getByTestId('issuer-page');
+  const box=issuer.locator('.card.box').filter({has:page.getByRole('heading',{name:'Сравнение с банками'})});
+  const cell=async(header)=>{
+    const heads=await box.locator('thead th').allInnerTexts();
+    const at=heads.findIndex(h=>h.replace(/[↓↑]/g,'').trim()===header);
+    expect(at,`a «${header}» column`).toBeGreaterThan(0);
+    return box.locator('tbody tr.me td').nth(at);
+  };
+  // Nine months of 2026: loan growth runs from 31 December, not annualised.
+  await expect(issuer.locator('.gbar [aria-label="Год"] button[aria-pressed="true"]')).toHaveText('9 мес. 2026');
+  await expect(await cell('Рост кредитов, %')).not.toHaveText('—');
+  await expect(box).toContainText('Рост кредитов — к 31 декабря 2025, то есть за январь–сентябрь 2026, без пересчёта на год');
+  // The CBU table of 1 October is not stored: the page says so, it borrows no other month.
+  await box.getByRole('button',{name:'Физлица и юрлица',exact:true}).click();
+  await expect(box).toContainText('ЦБ ещё не опубликовал данные на 1 октября 2026');
+  await expect(box.locator('table')).toHaveCount(0);
+  // 2025 ends where the CBU table «на 1 января 2026» starts.
+  await issuer.locator('.gbar [aria-label="Год"]').getByRole('button',{name:'2025',exact:true}).click();
+  await expect(box.locator('.sub')).toContainText('ЦБ на 1 января 2026');
+  await expect(await cell('Кредиты физлиц')).toHaveText('8 621');
+  await expect(await cell('Физлица в кредитах, %')).toHaveText('36,0');
+  await expect(box.getByRole('link',{name:'cbu.uz'})).toHaveAttribute('href',/^https:\/\/cbu\.uz\//);
+  await box.getByRole('button',{name:'Риск и фондирование',exact:true}).click();
+  await expect(await cell('NPL (ЦБ), %')).toHaveText('0,8');
+  await expect(box).toContainText('резервы бывают и выше, и ниже NPL');
+  // Today's price says nothing of 2025.
+  await box.getByRole('button',{name:'Рынок',exact:true}).click();
+  await expect(box).toContainText('Рыночные показатели есть только за 9 мес. 2026');
+  await box.getByRole('button',{name:'Показать 9 мес. 2026'}).click();
+  await expect(issuer.locator('.gbar [aria-label="Год"] button[aria-pressed="true"]')).toHaveText('9 мес. 2026');
+  await expect(issuer.locator('.gbar [aria-label="Год"] button[aria-pressed="true"]'),'focus follows the button that went away').toBeFocused();
+  await expect(await cell('P/E')).toHaveText('7,50');
+  // «Коэффициенты»: nine months of growth are shown, not coloured against whole years.
+  await issuer.getByRole('tab',{name:'Коэффициенты',exact:true}).click();
+  const growth=issuer.locator('tbody tr').filter({hasText:'кредитный портфель к концу прошлого года'}).locator('td.c.last div');
+  await expect(growth).not.toHaveText('—');
+  expect(await growth.getAttribute('style'),'no heat on a part-year growth').toBeNull();
+});

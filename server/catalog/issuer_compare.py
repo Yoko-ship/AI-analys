@@ -9,12 +9,19 @@ comparison groups (the issuer's sector, and everyone), so switching the group
 or the year on the page asks the server nothing.
 
 Market multiples (P/E, P/B, dividend yield, E/P, five-year growth) come from
-the terminal screener and are today's, whatever the period.
+the terminal screener and are today's: they stand beside the issuer's latest
+period only (`live`), because today's price says nothing of an earlier year and
+the share count of that date is not kept.
+
+A bank's loans and deposits of households and companies, and its NPL share,
+come from the CBU tables published for the first day after the period ends.
 """
 from __future__ import annotations
 
 import math
 from typing import Any
+
+from datetime import date, timedelta
 
 from server.catalog import issuer_model as m
 
@@ -28,13 +35,17 @@ BMX = (('lg', '%', 1), ('dg', '%', 1), ('nim', '%', 1), ('yiea', '%', 1), ('yl',
 BSM = (('lg', 1), ('dg', 1), ('nim', 1), ('iea', 1), ('spr', 1), ('nis', 1), ('cir', -1), ('roe', 1), ('roa', 1), ('cor', -1),
        ('res', -1), ('ldr', -1), ('er', 1), ('liq', 1))
 MARKET = frozenset({'pe', 'pb', 'dy'})
+# Growth since the previous year end: a year-to-date figure covers fewer months
+# than a year and is not annualised, so it is shown but never judged against
+# whole years (heat, usual level, trend, own percentile).
+PART_YEAR = frozenset({'lg', 'dg'})
 # Amounts that are not ratios: never part of a ratio heat map row.
 AMOUNTS = frozenset({'A', 'NL', 'DEP', 'E', 'NP', 'as', 'rev', 'np', 'eq'})
-MONEY = frozenset({'rev', 'np', 'eq', 'as', 'ebitda', 'A', 'NL', 'DEP', 'E', 'NP'})
+MONEY = frozenset({'rev', 'np', 'eq', 'as', 'ebitda', 'A', 'NL', 'DEP', 'E', 'NP', 'HL', 'CL', 'HD', 'CD'})
 FLOW_MONEY = frozenset({'rev', 'np', 'ebitda', 'NP'})
 RV_COLUMNS = ('rev', 'ebitda', 'np', 'gm', 'om', 'em', 'nm', 'rg', 'eq', 'as', 'roe', 'roa', 'de', 'cr', 'pe', 'pb', 'ep', 'dy', 'cagr')
 BANK_RV_COLUMNS = ('as', 'NL', 'DEP', 'E', 'NP', 'lg', 'roe', 'roa', 'nim', 'yiea', 'spr', 'cir', 'nis', 'cor', 'res', 'ldr', 'dsh',
-                   'tdsh', 'iea', 'er', 'liq', 'pe', 'pb', 'dy')
+                   'tdsh', 'iea', 'er', 'liq', 'pe', 'pb', 'dy', 'npl', 'HL', 'CL', 'hls', 'HD', 'CD', 'hds')
 RV_CARDS = ('roe', 'pe', 'pb', 'de')
 BANK_CARDS = (('roe', 1), ('nim', 1), ('cir', -1), ('cor', -1))
 
@@ -52,8 +63,10 @@ def _share_below(v, others):
 
 
 # ------------------------------------------------------------------ peers
-def peer_at(group: dict[str, m.Issuer], kind, i, market) -> dict[str, dict]:
-    """Every issuer of the kind whose indicators exist at period i, with today's multiples."""
+def peer_at(group: dict[str, m.Issuer], kind, i, market, cbu=None) -> dict[str, dict]:
+    """Every issuer of the kind whose indicators exist at period i, with the
+    multiples given (today's for the latest period, none for an earlier one)
+    and the bank's CBU figures of that period end."""
     out = {}
     for t, co in group.items():
         if co.kind != kind:
@@ -65,7 +78,7 @@ def peer_at(group: dict[str, m.Issuer], kind, i, market) -> dict[str, dict]:
         if (h.get('roe') is None and h.get('nim') is None) if kind == 'bank' else (h.get('nm') is None and h.get('roe') is None):
             continue
         mk = market.get(t) or {}
-        out[t] = {**h, 'y': i, 'pe': mk.get('pe'), 'pb': mk.get('pb'), 'dy': mk.get('dy')}
+        out[t] = {**h, **((cbu or {}).get(t) or {}), 'y': i, 'pe': mk.get('pe'), 'pb': mk.get('pb'), 'dy': mk.get('dy')}
     return out
 
 
@@ -80,7 +93,7 @@ def scores(co: m.Issuer, sel, at, pool, metrics) -> list[dict]:
         lv = hist[last][k]
         prev = [hist[i][k] for i in ys if i != last and i != co.grid['ytd']]
         self_pct = None
-        if len(prev) >= 2:
+        if len(prev) >= 2 and not (k in PART_YEAR and last == co.grid['ytd']):
             self_pct = (sum((v - lv) * direction < 0 for v in prev) + sum(v == lv for v in prev) / 2) / len(prev) * 100
         mv = me.get(k)
         pv = [at[x][k] for x in pool if x in at and at[x].get(k) is not None]
@@ -99,7 +112,8 @@ def _self_rows(co: m.Issuer, sel, metrics):
     for k, unit, direction in metrics:
         market = k in MARKET
         hv = [None if market else hist[i].get(k) for i in ys]
-        vals = [v for v in hv if v is not None]
+        part = k in PART_YEAR
+        vals = [v for i, v in zip(ys, hv) if v is not None and not (part and i == grid['ytd'])]
         med = median(vals)
         span = ((max(vals) - min(vals)) or 1) if vals else 1
         last_i = next((i for i, v in zip(reversed(ys), reversed(hv)) if i <= sel and v is not None), None)
@@ -107,11 +121,12 @@ def _self_rows(co: m.Issuer, sel, metrics):
         prev = [hist[i][k] for i in ys if last_i is not None and i < last_i and i != grid['ytd']][-3:]
         prev = [v for v in prev if v is not None]
         trend = None
-        if not market and last_v is not None and prev:
+        if not market and last_v is not None and prev and not (part and last_i == grid['ytd']):
             a = sum(prev) / len(prev)
             dlt, th = (last_v - a) * direction, abs(a) * .1 + (1 if unit == '%' else .05)
             trend = 'up' if dlt > th else 'dn' if dlt < -th else 'eq'
-        heat = [None if v is None else max(-1.0, min(1.0, (v - med) / span * 2 * direction)) for v in hv]
+        heat = [None if v is None or (part and i == grid['ytd']) else max(-1.0, min(1.0, (v - med) / span * 2 * direction))
+                for i, v in zip(ys, hv)]
         rows[k] = {'hv': hv, 'med': med, 'heat': heat, 'trend': trend}
     return ys, rows
 
@@ -268,10 +283,77 @@ def registry(group_own_grids: dict[str, m.Issuer], meta: dict[str, dict]) -> lis
     return out
 
 
+# ------------------------------------------------------------- CBU tables
+CBU_KINDS = ('structure', 'npl')
+
+
+def cbu_day(grid, i) -> str:
+    """The CBU table that holds period i's end: «на 1 января» of the next year,
+    or the day after a year-to-date report."""
+    key = grid['keys'][i]
+    if key.isdigit():
+        return f'{int(key) + 1:04d}-01-01'
+    return (date.fromisoformat(key.removeprefix('asof:')) + timedelta(days=1)).isoformat()
+
+
+def _mn(v):
+    return None if v is None else v * 1000
+
+
+def _share(part, other):
+    return part / (part + other) * 100 if part is not None and other is not None and part + other > 0 else None
+
+
+def cbu_at(grid, tables: dict[tuple[str, str], dict], aliases: dict[str, list[str]]) -> dict[int, dict]:
+    """{period: {date, src, rows: {page ticker: figures}}} from the CBU tables
+    keyed by (kind, date). Only the table of the period end's own date is
+    used: a later or earlier month is a different balance. Amounts are
+    millions of sum; a component the CBU withheld stays None."""
+    owner = {}
+    for t, names in aliases.items():
+        for x in {t, *(names or ())}:
+            owner.setdefault(x, set()).add(t)
+    out = {}
+    for i in range(grid['n']):
+        day = cbu_day(grid, i)
+        rows, src = {}, {}
+        for kind in CBU_KINDS:
+            table = tables.get((kind, day))
+            if not table:
+                continue
+            src[kind] = table.get('source_url')
+            for r in table.get('rows') or []:
+                ts = owner.get(r.get('ticker')) or set()
+                if len(ts) != 1:
+                    continue
+                row = rows.setdefault(next(iter(ts)), {})
+                if kind == 'npl':
+                    row['npl'] = r.get('npl_pct')
+                    continue
+                hl, cl = r.get('household_loans_bn'), r.get('company_loans_bn')
+                hd, cd = r.get('household_deposits_bn'), r.get('company_deposits_bn')
+                row.update(HL=_mn(hl), CL=_mn(cl), HD=_mn(hd), CD=_mn(cd), hls=_share(hl, cl), hds=_share(hd, cd))
+        if rows:
+            out[i] = {'date': day, 'src': src, 'rows': rows}
+    return out
+
+
 # ------------------------------------------------------------- payload
-def compare_view(co: m.Issuer, sector, group: dict[str, m.Issuer], sectors: dict[str, str], market) -> dict[str, Any]:
-    """`group` holds every peer on the issuer's grid (the issuer itself with its full lines)."""
+def live_period(co: m.Issuer) -> int | None:
+    """The period today's market multiples stand beside: the latest one the page offers."""
+    years = m.avail_years(co)
+    return m.peer_year(co, max(years)) if years else None
+
+
+def compare_view(co: m.Issuer, sector, group: dict[str, m.Issuer], sectors: dict[str, str], market, cbu=None) -> dict[str, Any]:
+    """`group` holds every peer on the issuer's grid (the issuer itself with its full lines);
+    `cbu` is `cbu_at` of the bank group."""
     bank = co.kind == 'bank'
+    live = live_period(co)
+    cbu = cbu or {}
+
+    def mk(year):
+        return market if year == live else {}
     ratio_metrics = BMX if bank else MX
     score_metrics = BSM if bank else SM
     chord_metrics = tuple(x for x in score_metrics if x[0] != 'er')
@@ -280,10 +362,13 @@ def compare_view(co: m.Issuer, sector, group: dict[str, m.Issuer], sectors: dict
     for sel in m.avail_years(co):
         year = m.peer_year(co, sel)
         if year not in years:
-            at = peer_at(group, co.kind, year, market)
+            at = peer_at(group, co.kind, year, mk(year), (cbu.get(year) or {}).get('rows') if bank else None)
             every = [t for t in at if t != co.ticker]
             same = [t for t in every if sectors.get(t) == sector]
             years[year] = {'at': at, 'all': every, 'same': same}
+            if bank:
+                c = cbu.get(year)
+                years[year]['cbu'] = {'date': c['date'], 'src': c['src']} if c else None
         y = years[year]
         at = y['at']
         ys, self_rows = _self_rows(co, sel, ratio_metrics)
@@ -302,11 +387,11 @@ def compare_view(co: m.Issuer, sector, group: dict[str, m.Issuer], sectors: dict
                                        key=lambda s: -s['peer'])
             entry['peers'] = bank_peers(co, at)
         else:
-            entry['peers'] = industry_peers(co, at, y['same'], y['all'], market)
+            entry['peers'] = industry_peers(co, at, y['same'], y['all'], mk(year))
         sels[sel] = entry
-    for y in years.values():
-        y['at'] = {t: (_row(y['at'], t, market) if not bank else {**y['at'][t], 'as': y['at'][t].get('A')}) for t in y['at']}
-    return {'kind': co.kind, 'years': years, 'sel': sels}
+    for year, y in years.items():
+        y['at'] = {t: (_row(y['at'], t, mk(year)) if not bank else {**y['at'][t], 'as': y['at'][t].get('A')}) for t in y['at']}
+    return {'kind': co.kind, 'years': years, 'sel': sels, 'live': live}
 
 
 def convert_compare(view: dict[str, Any], rates: list[dict | None]) -> dict[str, Any]:

@@ -278,6 +278,30 @@ def latest(kind, year=None):
     finally:c.close()
 
 
+def tables(kinds, days):
+    """Stored tables of exactly these kinds and observation dates, by (kind, date)."""
+    kinds, days = list(kinds), sorted(set(days))
+    if not kinds or not days:
+        return {}
+    c=connect()
+    try:
+        rows=c.execute(f"SELECT kind,period,payload FROM terminal_cbu WHERE kind IN ({','.join('?'*len(kinds))})"
+                       f" AND period IN ({','.join('?'*len(days))})",(*kinds,*days)).fetchall()
+        return {(row['kind'],row['period']):json.loads(row['payload']) for row in rows}
+    finally:c.close()
+
+
+def stamp(kinds):
+    """Changes whenever a table of these kinds is stored or replaced."""
+    kinds=list(kinds)
+    c=connect()
+    try:
+        return tuple((row['kind'],row['last'],row['n'],row['size']) for row in c.execute(
+            "SELECT kind,MAX(period) AS last,COUNT(*) AS n,SUM(LENGTH(payload)) AS size FROM terminal_cbu"
+            f" WHERE kind IN ({','.join('?'*len(kinds))}) GROUP BY kind ORDER BY kind",kinds).fetchall())
+    finally:c.close()
+
+
 def ranked_banks(dataset, kind='main'):
     """Competition ranks within one dated table, including unlisted banks.
 

@@ -148,11 +148,12 @@ def compare(ticker: str, ccy: str = 'UZS', market: dict | None = None, market_ke
             sectors[t] = iss.get('sector')
             meta[t] = {'name': iss.get('name'), 'sector': iss.get('sector'), 'kind': iss['kind'], 'audit': iss.get('audit')}
         group[co.ticker] = co
+        cbu = _bank_cbu(co, issuers) if co.kind == 'bank' else None
         sector = sectors.get(co.ticker)
         if sector is None:
             from server.terminal.service import universe
             sector = next((c.get('sector') for c in universe() if c.get('ticker') == co.ticker), None)
-        view = issuer_compare.compare_view(co, sector, group, sectors, market or {})
+        view = issuer_compare.compare_view(co, sector, group, sectors, market or {}, cbu)
         rates = _rates(co, ccy)
         if rates:
             view = issuer_compare.convert_compare(view, rates)
@@ -161,7 +162,30 @@ def compare(ticker: str, ccy: str = 'UZS', market: dict | None = None, market_ke
         view['registry'] = registry()
         return {'ok': True, 'supported': True, 'ccy': ccy, 'market': bool(market), **view}
 
-    return _cached(('compare', peer_pack.fingerprint(), ticker, ccy, market_key), build)
+    return _cached(('compare', peer_pack.fingerprint(), ticker, ccy, market_key, _cbu_stamp()), build)
+
+
+def _cbu_stamp():
+    from server.terminal import cbu
+    try:
+        return cbu.stamp(issuer_compare.CBU_KINDS)
+    except Exception:
+        logger.exception('CBU tables unavailable for the issuer page')
+        return None
+
+
+def _bank_cbu(co, issuers) -> dict:
+    """Every bank's CBU figures at each period end of the issuer's grid."""
+    from server.terminal import cbu
+    days = {issuer_compare.cbu_day(co.grid, i) for i in range(co.grid['n'])}
+    aliases = {t: iss.get('tickers') or [t] for t, iss in issuers.items() if iss.get('kind') == 'bank'}
+    aliases.setdefault(co.ticker, [co.ticker])
+    try:
+        stored = cbu.tables(issuer_compare.CBU_KINDS, days)
+    except Exception:
+        logger.exception('CBU tables unavailable for %s', co.ticker)
+        return {}
+    return issuer_compare.cbu_at(co.grid, stored, aliases)
 
 
 def registry() -> list[dict]:

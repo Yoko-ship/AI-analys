@@ -2,7 +2,9 @@
 
 tests/fixtures/catalog_issuer_payloads.json holds the /view, /compare,
 /quarters and /dividends answers for the real issuers of
-catalog_issuers.json, built by the server code itself. The insurer UZAS is
+catalog_issuers.json, built by the server code itself; the banks' CBU tables
+are the real ones of cbu_bank_tables.json (1 January 2025 and 2026 only, so a
+nine-month period has none yet). The insurer UZAS is
 drawn on the enterprise page but kept out of the peer pack, so the five
 issuers' peer groups stay as the browser tests count them. This test fails when
 the server's answer changes and the fixture was not rebuilt:
@@ -37,6 +39,9 @@ def _rate(day):
 def build():
     from server import http
     from server.catalog import issuer_service as svc, peer_pack, usd_rates
+    from server.terminal import cbu
+    stored = json.loads((FIXTURES / 'cbu_bank_tables.json').read_text(encoding='utf-8'))['tables']
+    tables = {(x['kind'], x['period']): x['payload'] for x in stored}
     issuers = json.loads((FIXTURES / 'catalog_issuers.json').read_text(encoding='utf-8'))
     issuers.pop('_source', None)
 
@@ -59,7 +64,9 @@ def build():
     market = svc.market_map(SCREENER)
     with mock.patch.object(peer_pack, 'load_columns', columns), mock.patch.object(peer_pack, 'build', lambda: pack), \
             mock.patch.object(peer_pack, 'fingerprint', lambda: 'fixture'), mock.patch.object(usd_rates, 'usd_rate', _rate), \
-            mock.patch.object(usd_rates, 'today', lambda: TODAY):
+            mock.patch.object(usd_rates, 'today', lambda: TODAY), \
+            mock.patch.object(cbu, 'tables', lambda kinds, days: {k: v for k, v in tables.items() if k[0] in kinds and k[1] in days}), \
+            mock.patch.object(cbu, 'stamp', lambda kinds: 'fixture'):
         svc.clear()
         out = {'view': {'UZS': {t: svc.statement(t) for t in issuers}, 'USD': {'ABKZ': svc.statement('ABKZ', 'USD')}},
                'compare': {'UZS': {t: svc.compare(t, 'UZS', market, 'fixture') for t in issuers}, 'USD': {'ABKZ': svc.compare('ABKZ', 'USD', market, 'fixture')}},

@@ -174,7 +174,7 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
     const entry = compare?.sel?.[sel];
     if (!entry) return null;
     const year = compare.years[entry.year];
-    return { year: entry.year, at: year.at, all: year.all, same: year.same, entry };
+    return { year: entry.year, at: year.at, all: year.all, same: year.same, cbu: year.cbu || null, live: compare.live ?? null, entry };
   }, [compare, sel]);
 
   const aiReport = useScreenData(co && tab === 'SUM' && co.kind !== 'bank' ? `/api/v1/issuers/${encodeURIComponent(ticker)}/ai-report?standard=nsbu&scope=separate&lang=${lang()}` : null, { ticker, func: 'SUM', form: 'NSBU' });
@@ -198,7 +198,8 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
   const kindName = co?.kind === 'bank' ? t('Банк') : sectorLabel(lang(), sector);
   const reportsText = `${reports} ${tn(reports, 'отчёт', 'отчёта', 'отчётов')}`;
   const U = shownCcy === 'USD' ? `${t(UNIT_LABEL[unit])} $` : t(UNIT_LABEL[unit]);
-  const ctx = co && { co, kind: co.kind, grid, sel, unit, ccy: shownCcy, U, UC: unitText(unit, shownCcy), f: v => money(v, unit), ui, setUi, peers,
+  const years = co ? availYears(co) : [];
+  const ctx = co && { co, kind: co.kind, grid, sel, years, choosePeriod, unit, ccy: shownCcy, U, UC: unitText(unit, shownCcy), f: v => money(v, unit), ui, setUi, peers,
     peerState: { error: !!cmp.error, retry: cmp.retry }, registry: compare?.registry || null, names, sectorOf,
     sectorName: sectorLabel(lang(), sector), name, openIssuer, aiReport: aiReport.data?.status === 'unavailable' ? null : aiReport.data, aiReportError: aiReport.error, user, apiFetch, index, badge, badgeState: badgeState.error ? 'error' : 'ok',
     dividends: divState.data || null, dividendsState: divState.error ? 'error' : divState.data ? 'ok' : 'loading',
@@ -209,7 +210,6 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
     {TABS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`tab ${tab === k ? 'on' : ''}`} onClick={() => go(k)}>{t(l)}</button>)}
     <button type="button" role="tab" aria-selected={tab === 'DQ'} className={`dq ${tab === 'DQ' ? 'on' : ''}`} onClick={() => go('DQ')} title={t('Качество данных')}>{t('Качество данных')}{count > 0 && <i className="dqn" style={{ '--dc': dqColor }} aria-label={`${count} ${tn(count, 'замечание', 'замечания', 'замечаний')}`}>{count}</i>}</button>
   </nav>;
-  const years = co ? availYears(co) : [];
   const ccySwitch = <span className="seg ccy" role="group" aria-label={t('Валюта')}>{['UZS', 'USD'].map(c => <button key={c} type="button" className={ccy === c ? 'on' : ''} aria-pressed={ccy === c} aria-busy={ccy === c && ccy !== shownCcy ? true : undefined} onClick={() => setCcy(c)}>{c}</button>)}</span>;
   const gbar = co && hasData && WITH_YEAR.has(tab) && <div className="gbar">
     <span className="gl2">{t('Год')}</span><span className="seg" role="group" aria-label={t('Год')}>{years.map(i => <button key={i} type="button" className={i === sel ? 'on' : ''} aria-pressed={i === sel} onClick={() => choosePeriod(i)}>{grid.short[i]}</button>)}</span><span className="sp" />

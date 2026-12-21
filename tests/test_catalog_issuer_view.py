@@ -322,3 +322,122 @@ def test_an_empty_long_term_line_is_what_the_total_leaves_after_current_liabilit
     assert parts['Долгосрочные обязательства'] == pytest.approx(24229.473 - 21808.470)
     assert funding['total'] == pytest.approx(105671.409), 'equity and every liability'
     assert 'Прочие обязательства' not in parts
+
+
+# ---------------------------------------------- «Аналоги» of a bank, by period
+# Real CBU tables «на 1 января 2026» (cbu.uz), billions of sum.
+CBU_STRUCTURE = {'kind': 'structure', 'date': '2026-01-01', 'unit': 'billion UZS',
+                 'source_url': 'https://cbu.uz/upload/medialibrary/9aa/u5af4zrku662ymmov9r99jkje90603b8/Svedeniya-o-kreditakh-i-depozitakh-kommercheskikh-bankov.xlsx',
+                 'rows': [{'name': 'Хамкор банк', 'ticker': 'HMKB', 'loans_bn': 23965.121245747083, 'deposits_bn': 15115.801871980138,
+                           'household_loans_bn': 8621.25285258921, 'company_loans_bn': 15343.868393157873,
+                           'household_deposits_bn': 8713.09519109523, 'company_deposits_bn': 6402.706680884909},
+                          {'name': 'Узпромстройбанк', 'ticker': 'SQBN', 'loans_bn': 64935.56983261581, 'deposits_bn': 31452.54568453539,
+                           'household_loans_bn': None, 'company_loans_bn': 55228.82160335569,
+                           'household_deposits_bn': 10448.16973127239, 'company_deposits_bn': 21004.375953263},
+                          {'name': 'Асака банк', 'ticker': None, 'household_loans_bn': 1.0, 'company_loans_bn': 1.0,
+                           'household_deposits_bn': 1.0, 'company_deposits_bn': 1.0}]}
+CBU_NPL = {'kind': 'npl', 'date': '2026-01-01', 'unit': 'billion UZS',
+           'source_url': 'https://cbu.uz/upload/medialibrary/116/afmldre240a0v5oijqmmjlzprdpsv8jq/Informatsiya-o-problemnykh-kreditakh-kommercheskikh-bankov-_NPL_.xlsx',
+           'rows': [{'name': 'Хамкор банк', 'ticker': 'HMKB', 'loans_bn': 23965.121245747083, 'npl_bn': 192.400459, 'npl_pct': 0.8028353248333511},
+                    {'name': 'Узпромстройбанк', 'ticker': 'SQBN', 'loans_bn': 64935.56983261581, 'npl_bn': 1642.39739, 'npl_pct': 2.5292723144396856}]}
+
+
+def test_nine_month_loan_and_deposit_growth_run_from_the_last_year_end():
+    grid = m.build_grid(GRID_KEYS)
+    h = m.history(load('HMKB', grid))
+    assert h[6]['lg'] == pytest.approx((h[6]['NL'] / h[5]['NL'] - 1) * 100), 'nine months of 2026 against 31.12.2025, not annualised'
+    assert h[6]['dg'] == pytest.approx((h[6]['DEP'] / h[5]['DEP'] - 1) * 100)
+    assert h[5]['lg'] == pytest.approx((h[5]['NL'] / h[4]['NL'] - 1) * 100), 'a year against the year before'
+    assert h[0]['lg'] is None, 'the first year has nothing to grow from'
+
+
+def test_market_multiples_stand_only_beside_the_latest_period():
+    grid = m.build_grid(GRID_KEYS)
+    banks = {t: load(t, grid) for t in ('SQBN', 'HMKB')}
+    market = {'HMKB': {'pe': 8.24, 'pb': 2.1, 'dy': 0.7}, 'SQBN': {'pe': 5.0, 'pb': 0.9, 'dy': 3.0}}
+    view = cmp.compare_view(banks['HMKB'], 'bank', banks, {'SQBN': 'bank', 'HMKB': 'bank'}, market)
+    assert view['live'] == 6, "a bank's latest period is its nine months"
+    assert view['years'][6]['at']['HMKB']['pe'] == 8.24 and view['years'][6]['at']['HMKB']['dy'] == 0.7
+    past = view['years'][5]['at']['HMKB']
+    assert past['pe'] is None and past['pb'] is None and past['dy'] is None, "today's price says nothing of 2025"
+    assert view['sel'][5]['peers']['med']['pe'] is None
+    assert view['sel'][5]['pools']['all']['rows']['pe']['mv'] is None
+
+    group = _group(grid)
+    market = {'ABKZ': {'pe': 12.0, 'pb': 1.1, 'dy': 2.0, 'ep': 8.3, 'cg5': 14.0}, 'CBSK': {'pe': 8.3, 'pb': 1.88, 'dy': 7.36, 'ep': 12.0, 'cg5': 3.0}}
+    view = cmp.compare_view(group['ABKZ'], 'chem', group, {'ABKZ': 'chem', 'CBSK': 'build', 'CBS2': 'build'}, market)
+    assert view['live'] == 5, 'industrial peers compare nine months on the last year'
+    assert view['years'][5]['at']['ABKZ']['pe'] == 12.0 and view['years'][5]['at']['ABKZ']['cagr'] == 14.0
+    old = view['years'][4]['at']['ABKZ']
+    assert old['pe'] is None and old['ep'] is None and old['cagr'] is None
+    assert view['sel'][4]['peers']['all']['cards']['pe'] is None
+
+
+def test_cbu_household_and_corporate_split_is_read_at_each_period_end():
+    grid = m.build_grid(GRID_KEYS)
+    assert cmp.cbu_day(grid, 5) == '2026-01-01', 'a year ends where the CBU table «на 1 января» of the next starts'
+    assert cmp.cbu_day(grid, 6) == '2026-10-01'
+    tables = {('structure', '2026-01-01'): CBU_STRUCTURE, ('npl', '2026-01-01'): CBU_NPL}
+    cbu = cmp.cbu_at(grid, tables, {'HMKB': ['HMKB'], 'XSQB': ['XSQB', 'SQBN']})
+    assert 6 not in cbu, 'no table on 1 October yet: nothing borrowed from another date'
+    assert cbu[5]['date'] == '2026-01-01' and cbu[5]['src']['structure'] == CBU_STRUCTURE['source_url']
+    h = cbu[5]['rows']['HMKB']
+    assert h['HL'] == pytest.approx(8621252.85285258921) and h['CD'] == pytest.approx(6402706.680884909), 'millions of sum'
+    assert h['hls'] == pytest.approx(8621.25285258921 / (8621.25285258921 + 15343.868393157873) * 100)
+    assert h['hds'] == pytest.approx(8713.09519109523 / (8713.09519109523 + 6402.706680884909) * 100)
+    assert h['npl'] == pytest.approx(0.8028353248333511)
+    s = cbu[5]['rows']['XSQB']
+    assert s['HL'] is None and s['hls'] is None and s['CL'] == pytest.approx(55228821.60335569), 'a withheld component stays withheld'
+    assert set(cbu[5]['rows']) == {'HMKB', 'XSQB'}, 'a bank without a ticker is nobody on the page'
+
+    banks = {t: load(t, grid) for t in ('SQBN', 'HMKB')}
+    view = cmp.compare_view(banks['HMKB'], 'bank', banks, {}, {}, cmp.cbu_at(grid, tables, {'HMKB': ['HMKB'], 'SQBN': ['SQBN']}))
+    row = view['years'][5]['at']['HMKB']
+    assert row['HL'] == pytest.approx(8621252.85285258921) and row['npl'] == pytest.approx(0.8028353248333511)
+    assert view['years'][5]['cbu'] == {'date': '2026-01-01', 'src': {'structure': CBU_STRUCTURE['source_url'], 'npl': CBU_NPL['source_url']}}
+    assert view['years'][6]['cbu'] is None and view['years'][6]['at']['HMKB'].get('HL') is None
+    assert view['sel'][5]['peers']['med']['hls'] is not None
+    usd = cmp.convert_compare(view, [{'flow': 10000.0, 'stock': 12500.0}] * grid['n'])
+    assert usd['years'][5]['at']['HMKB']['HL'] == pytest.approx(row['HL'] / 12500) and usd['years'][5]['at']['HMKB']['hls'] == row['hls']
+
+
+def test_bank_compare_reads_the_cbu_tables_of_its_period_ends(tmp_path, monkeypatch):
+    from server.terminal import cbu
+    monkeypatch.setenv('CBU_DATA_DB', str(tmp_path / 'cbu.sqlite3'))
+    grid = m.build_grid(GRID_KEYS)
+    pack = {'issuers': {t: {'kind': 'bank', 'sector': 'bank', 'name': t, 'tickers': [t], 'columns': FIXTURE[t]['columns'], 'lines': FIXTURE[t]['lines']}
+                        for t in ('SQBN', 'HMKB')}}
+    monkeypatch.setattr(svc, 'own_issuer', lambda ticker: (load('HMKB', grid), 'bank'))
+    monkeypatch.setattr(svc.peer_pack, 'build', lambda: pack)
+    monkeypatch.setattr(svc.peer_pack, 'fingerprint', lambda: 'f')
+    monkeypatch.setattr(svc, 'registry', lambda: [])
+    svc.clear()
+    before = svc.compare('HMKB')
+    assert before['years'][5]['cbu'] is None
+    cbu.save('structure', '2026-01-01', CBU_STRUCTURE)
+    cbu.save('npl', '2026-01-01', CBU_NPL)
+    cbu.save('structure', '2026-09-01', {**CBU_STRUCTURE, 'date': '2026-09-01'})
+    after = svc.compare('HMKB')
+    assert after['years'][5]['cbu']['date'] == '2026-01-01', 'a newly stored CBU table is not hidden by the cache'
+    assert after['years'][5]['at']['HMKB']['npl'] == pytest.approx(0.8028353248333511)
+    assert after['years'][6]['cbu'] is None, 'the table of 1 September is not the balance of 30 September'
+    # The monthly sync stores the next table from another process while the page's answer is cached.
+    stamp = cbu.stamp(cmp.CBU_KINDS)
+    assert stamp == (('npl', '2026-01-01', 1, stamp[0][3]), ('structure', '2026-09-01', 2, stamp[1][3]))
+    cbu.save('structure', '2026-10-01', {**CBU_STRUCTURE, 'date': '2026-10-01'})
+    assert svc.compare('HMKB')['years'][6]['cbu']['date'] == '2026-10-01', 'one more table, one more answer'
+
+
+def test_nine_month_growth_is_shown_but_not_judged_against_whole_years():
+    grid = m.build_grid(GRID_KEYS)
+    banks = {t: load(t, grid) for t in ('SQBN', 'HMKB')}
+    view = cmp.compare_view(banks['HMKB'], 'bank', banks, {}, {})
+    entry = view['sel'][6]
+    row = entry['self']['lg']
+    at = entry['ys'].index(6)
+    assert row['hv'][at] == pytest.approx(m.history(banks['HMKB'])[6]['lg']), 'the nine months still show their growth'
+    assert row['heat'][at] is None and row['trend'] is None, 'nine months of growth are not a slowdown against a year'
+    years = [v for i, v in zip(entry['ys'], row['hv']) if i != 6 and v is not None]
+    assert row['med'] == pytest.approx(cmp.median(years)), 'the usual level is of whole years'
+    assert entry['self']['roe']['heat'][at] is not None, 'an annualised ratio is still judged'
+    assert all(s['self'] is None for s in entry['overview'] if s['k'] in ('lg', 'dg') and s['last'] == 6)

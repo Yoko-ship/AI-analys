@@ -50,6 +50,15 @@ export function CsvButton({ rows, name }) {
   return <button type="button" className="btn" onClick={() => downloadCsv(rows(), name)}>{t('Скачать CSV')}</button>;
 }
 
+/** «Рынок» of a past year: today's price says nothing of it, so the table gives way to this. */
+export function PastMarket({ ctx }) {
+  const { grid, peers } = ctx, go = ctx.years.includes(peers.live) ? peers.live : ctx.years[ctx.years.length - 1];
+  return <div className="empty"><b>{t('Рыночные показатели есть только за {p}', { p: grid.short[peers.live] })}</b>
+    <p>{ctx.kind === 'bank' ? t('P/E, P/B и дивидендная доходность — по сегодняшней цене акции.') : t('P/E, P/B, дивидендная доходность и другие рыночные показатели считаются по сегодняшней цене акции.')} {t('Цены и числа акций на конец {y} года у нас нет, поэтому за этот год их не показываем.', { y: grid.short[peers.year] })}</p>
+    {/* The button goes away with the year: focus follows to the year now chosen. */}
+    <button type="button" className="btn" style={{ marginTop: 12 }} onClick={() => { ctx.choosePeriod(go); setTimeout(() => document.querySelector('.gbar [aria-label] button[aria-pressed="true"]')?.focus()); }}>{t('Показать {p}', { p: grid.short[go] })}</button></div>;
+}
+
 export function EmptyCard({ title, children }) {
   return <div className="card box empty"><b>{title}</b>{children && <p>{children}</p>}</div>;
 }
@@ -137,5 +146,7 @@ export function ShareBar({ ctx, title, side, fromLabel }) {
 export const MONTHS = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
 export const periodText = (grid, i) => i === grid.ytd ? t('январь–{m} {y}', { m: t(MONTHS[grid.months - 1]), y: grid.keys[i].slice(5, 9) }) : t('{y} год', { y: grid.short[i] });
 const MONTHS_GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+/** «1 января 2026» from a CBU table's ISO date. */
+export const cbuDate = iso => t('{d} {m} {y}', { d: +iso.slice(8, 10), m: t(MONTHS_GEN[+iso.slice(5, 7) - 1]), y: iso.slice(0, 4) });
 export const balanceDate = (grid, i) => i === grid.ytd ? `${+grid.ytdDate.slice(8, 10)} ${t(MONTHS_GEN[+grid.ytdDate.slice(5, 7) - 1])} ${grid.ytdDate.slice(0, 4)}` : t('31 декабря {y}', { y: grid.short[i] });
 export const labelsFor = (grid, idx) => idx.map(i => ({ label: axisLabel(grid, i), short: axisLabel(grid, i, true) }));
