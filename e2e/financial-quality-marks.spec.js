@@ -83,7 +83,8 @@ test('notes name their line, merge repeated years and never print undefined', as
     if (url.pathname === '/api/company/ALSM/financials') {
       return route.fulfill({json: {ok: true, standard: 'NSBU', organization_type: 'insurance', income_layout: 'insurance',
         periods: ['2024', '2023', '2022', '2021', '2020'],
-        series: {net_revenue: money({2020: 50e9, 2021: 60e9, 2022: 70e9, 2023: 80e9}),
+        // A row on screen: the notes name only lines the table shows.
+        series: {savings_deposits: money({2020: 3e9}), net_revenue: money({2020: 50e9, 2021: 60e9, 2022: 70e9, 2023: 80e9}),
           profit_before_tax: money({2021: 9e9, 2022: 8e9, 2023: 7e9}),
           net_profit: money({2020: 5e9, 2021: 6e9, 2022: 7e9, 2023: 8e9})},
         data_gaps: [{period: '2020', code: 'FROM_COMPARATIVE', source_year: 2021},
@@ -226,8 +227,115 @@ test('a repeated balance, a nought asset total and the lines of a replaced asset
   await expect(assets2024).toHaveAttribute('title', /total assets line is blank or zero/);
 
   await open('BIOK');
-  const cash = page.locator('details.panel li').filter({hasText: 'Cash'});
-  await expect(cash).toContainText('asset side is rejected');
-  await expect(cash).toContainText('(94.8 bn)');
+  const opening = page.locator('details.panel li').filter({hasText: "next year's opening balance"});
+  await expect(opening).toContainText('(94.8 bn)');
+  // Cash is no row of this table: the note on its withheld figure names a
+  // line the reader cannot see, so it is not listed.
+  await expect(page.locator('details.panel')).not.toContainText('asset side is rejected');
   await expect(page.locator('details.panel')).not.toContainText('undefined');
+});
+
+test('a note names only the rows on screen and stays short on a phone, in every language', async ({page}) => {
+  // GRBK 2024 (Openinfo 382) leaves «Итого активов» at 0, so its balance and
+  // the bank lines read off the same shifted form are withheld. Savings
+  // deposits had a figure in 2024 alone and the earning-asset estimate is no
+  // row at all: the note named both, sending the reader after rows that are
+  // not on the page. TNBN 2017 (to_pdf7696) shows line 31 for the same blank.
+  await page.setViewportSize({width: 390, height: 844});
+  const money = values => ({money: true, unit: 'UZS', values});
+  await page.route('**/api/**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/auth/me') return route.fulfill({json: {user: {id: 7, email: 'reader@example.test'}}});
+    if (url.pathname === '/api/company/GRBK/financials') {
+      return route.fulfill({json: {ok: true, standard: 'NSBU', organization_type: 'bank', periods: ['2025', '2024', '2022'],
+        series: {total_assets: money({2022: 1583.66e9, 2025: 4358.52e9}), total_equity: money({2022: 285.21e9, 2025: 552.06e9}),
+          total_liabilities: money({2022: 1298.45e9, 2025: 3806.49e9}), loans_gross: money({2025: 2900e9}),
+          customer_funds: money({2025: 2100e9}), term_deposits: money({2025: 1500e9}),
+          loans_to_deposits: {unit: 'x', money: false, values: {2025: 1.38}}, net_profit: money({2022: 20e9, 2025: 30e9})},
+        data_gaps: [{period: '2024', code: 'NO_ASSET_TOTAL', fields: ['total_assets', 'total_equity', 'total_liabilities',
+          'loans_gross', 'customer_funds', 'savings_deposits', 'term_deposits', 'earning_assets_estimate', 'loans_to_deposits']},
+          {period: '2024', code: 'FALSE_ZERO', fields: ['earning_assets_estimate']}]}});
+    }
+    if (url.pathname === '/api/company/TNBN/financials') {
+      return route.fulfill({json: {ok: true, standard: 'NSBU', organization_type: 'bank', periods: ['2018', '2017'],
+        series: {total_assets: money({2017: 1564.8e9, 2018: 2100e9}), total_equity: money({2017: 368.87e9, 2018: 400e9}),
+          total_liabilities: money({2017: 1195.93e9, 2018: 1700e9})},
+        data_gaps: [{period: '2017', code: 'ASSETS_FROM_PASSIVE_TOTAL', fields: ['total_assets'], severity: 'info'}]}});
+    }
+    return route.fulfill({json: {ok: true, items: [], companies: [], securities: {}}});
+  });
+  const cases = [
+    {lang: 'ru', table: 'Таблица', named: ['Активы', 'Кредиты брутто', 'Срочные депозиты', 'Кредиты / депозиты'],
+      absent: ['Сберегательные депозиты', 'earning_assets_estimate', 'Доходные'], line31: 'строка 31',
+      order: ['Активы', 'Обязательства', 'Капитал']},
+    {lang: 'uz', table: 'Jadval', named: ['Aktivlar', 'Yalpi kreditlar', 'Muddatli depozitlar', 'Kreditlar / depozitlar'],
+      absent: ['Jamg‘arma depozitlari', 'earning_assets_estimate'], line31: '31-satr',
+      order: ['Aktivlar', 'Majburiyatlar', 'Kapital']},
+    {lang: 'en', table: 'Table', named: ['Total Assets', 'Gross loans', 'Term deposits', 'Loans / deposits'],
+      absent: ['Savings deposits', 'earning_assets_estimate', 'Earning'], line31: 'line 31',
+      order: ['Total Assets', 'Total Liabilities', 'Total Equity']},
+  ];
+  for (const {lang, table, named, absent, line31, order} of cases) {
+    await page.addInitScript(language => {
+      localStorage.setItem('uz_stock_analyzer_token', 'member-documents');
+      localStorage.setItem('uz_stock_analyzer_language', language);
+      sessionStorage.setItem('uz_sponsor_seen', '1');
+    }, lang);
+    await page.goto('/company/GRBK?tab=financials');
+    await page.getByRole('button', {name: table, exact: true}).click();
+    const panel = page.locator('details.panel');
+    await panel.locator('summary').click();
+    const notes = panel.locator('li');
+    // The false nought of a line with no row is no bullet of its own.
+    await expect(notes).toHaveCount(1);
+    for (const label of named) await expect(notes.first()).toContainText(label);
+    // Named in the table's row order: assets, liabilities, equity.
+    const text = await notes.first().innerText();
+    const [assets, liabilities, equity] = order.map(label => text.indexOf(label));
+    expect(assets).toBeLessThan(liabilities);
+    expect(liabilities).toBeLessThan(equity);
+    for (const label of absent) await expect(panel).not.toContainText(label);
+    // Short on a phone: the bullet fits in a few lines and nothing overflows.
+    const box = await notes.first().boundingBox();
+    const lineHeight = await notes.first().evaluate(el => parseFloat(getComputedStyle(el).lineHeight) || 20);
+    expect(box.height / lineHeight).toBeLessThanOrEqual(7);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+    await page.goto('/company/TNBN?tab=financials');
+    await page.getByRole('button', {name: table, exact: true}).click();
+    await page.locator('details.panel summary').click();
+    await expect(page.locator('details.panel li')).toContainText(line31);
+  }
+});
+
+test('a note on a headline line keeps naming it when that line has no figure anywhere', async ({page}) => {
+  // UZMK files 2025 alone, and only its liabilities survive: assets, equity,
+  // revenue and profit are withheld. Those lines have no row then, yet they
+  // are what the statement is read for — the note must still name them, or
+  // the table loses half the statement without a word. An internal figure
+  // (earning_assets_estimate) is still left out.
+  const money = values => ({money: true, unit: 'UZS', values});
+  await page.route('**/api/**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/auth/me') return route.fulfill({json: {user: {id: 7, email: 'reader@example.test'}}});
+    if (url.pathname === '/api/company/UZMK/financials') {
+      return route.fulfill({json: {ok: true, standard: 'NSBU', periods: ['2025'],
+        series: {total_liabilities: money({2025: 38.08e9})},
+        data_gaps: [{period: '2025', code: 'MISSING_FINANCIAL_FIELDS', fields: ['total_assets', 'total_equity', 'earning_assets_estimate']},
+          {period: '2025', code: 'SOURCES_DISAGREE', fields: ['net_revenue', 'net_profit']}]}});
+    }
+    return route.fulfill({json: {ok: true, items: [], companies: [], securities: {}}});
+  });
+  await page.addInitScript(() => {
+    localStorage.setItem('uz_stock_analyzer_token', 'member-documents');
+    localStorage.setItem('uz_stock_analyzer_language', 'en');
+    sessionStorage.setItem('uz_sponsor_seen', '1');
+  });
+  await page.goto('/company/UZMK?tab=financials');
+  await page.getByRole('button', {name: 'Table', exact: true}).click();
+  const panel = page.locator('details.panel');
+  await panel.locator('summary').click();
+  for (const label of ['Total Assets', 'Total Equity', 'Net Profit']) await expect(panel).toContainText(label);
+  await expect(panel.locator('li').filter({hasText: 'does not agree'})).toContainText('Net Profit');
+  await expect(panel).not.toContainText('earning_assets_estimate');
 });

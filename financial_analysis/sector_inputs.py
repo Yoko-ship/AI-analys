@@ -38,8 +38,8 @@ def statement_rows(sheet, form):
     return [row for row in rows if not re.search(r"^(мфо|кфс|оконх|окпо|соато|период квартала|номер расчетного|присвоенные)", str(row.get("label") or ""), re.I)]
 
 
-def bank_income_is_placeholder(income, balance):
-    """Detect a zero income form attached to an incomplete bank balance."""
+def bank_closing_totals(balance):
+    """The bank form's totals at the period end: lines 14, 25, 30 and 31."""
     closing = {}
     for sheet in (balance or {}).get("sheets") or []:
         for row in statement_rows(sheet, "form1"):
@@ -49,6 +49,12 @@ def bank_income_is_placeholder(income, balance):
                 cells = row.get("numeric_values") or (row.get("source_cells") or [])[1:]
                 if cells:
                     closing[match[1]] = financial_analysis_sector_numbers.decimal(cells[-1])
+    return closing
+
+
+def bank_income_is_placeholder(income, balance):
+    """Detect a zero income form attached to an incomplete bank balance."""
+    closing = bank_closing_totals(balance)
     if not (closing.get("14") and closing["14"] > 0
             and closing.get("25") == closing.get("30") == closing.get("31") == 0):
         return False

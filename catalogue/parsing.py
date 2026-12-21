@@ -680,6 +680,27 @@ def _passive_total(table, column):
     return float(total)
 
 
+def _bank_passive_total(table):
+    """The bank form's «31. Итого обязательств и собственного капитала» where
+    «14. Итого активов» is blank or nought and 25 + 30 confirm it
+    (catalogue.fields.passive_asset_total; TNBN 2017). Journalled like 780."""
+    from financial_analysis.sector_inputs import bank_closing_totals
+
+    closing = bank_closing_totals(table)
+    total = catalogue_fields.passive_asset_total(
+        *(float(closing[line]) if closing.get(line) is not None else None for line in ("14", "25", "30", "31")))
+    if total is None:
+        return None
+    from server.terminal import journal
+    import hashlib
+    source_url = (table or {}).get("source_url")
+    details = {"line": "14", "filed": str(closing.get("14")), "value": str(total), "witness": "31 = 25 + 30"}
+    journal.emit("value_quarantine", source_url=source_url,
+                 message="Bank form asset total left blank; the passive total its sections confirm is used",
+                 details=details, dedupe_key=hashlib.sha256(str((source_url, details)).encode()).hexdigest())
+    return total
+
+
 def compute_financial_ratios(income_data: dict | None, balance_data: dict | None) -> dict[str, Any]:
 
     income_rows = _gather_rows(income_data)
@@ -727,6 +748,12 @@ def compute_financial_ratios(income_data: dict | None, balance_data: dict | None
         operating_income = _extract_metric(income_rows or all_rows, "operating_income_bank")
 
     total_assets = _extract_metric(balance_rows or all_rows, "total_assets")
+    if total_assets is None or total_assets <= 0:
+        # Before equity is struck as assets less liabilities: on a nought
+        # line 14 that difference is minus the liabilities (TNBN 2017).
+        passive = _bank_passive_total(balance_data or income_data)
+        if passive is not None:
+            total_assets = passive
 
     equity = _extract_metric(balance_rows or all_rows, "equity")
 

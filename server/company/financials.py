@@ -246,6 +246,96 @@ def _close_balance_by_identity(series: dict[str, dict[str, Any]]) -> None:
         entry["values"].update(gap)
 
 
+# A catalogue row's figures, by the page's line names.
+FILED_FIELDS = {'revenue': 'net_revenue', 'net_income': 'net_profit', 'interest_income': 'interest_income',
+                'interest_expense': 'interest_expense', 'gross_profit': 'gross_profit',
+                'operating_income': 'operating_income', 'operating_expenses': 'operating_expenses',
+                'total_liabilities': 'total_liabilities', 'cash': 'cash', 'total_assets': 'total_assets',
+                'total_equity': 'total_equity', 'roe': 'roe', 'roa': 'roa', 'debt_ratio': 'debt_ratio',
+                'debt_to_equity': 'debt_to_equity'}
+NO_ASSET_TOTAL_FIELDS = ['total_assets', 'total_equity', 'total_liabilities']
+
+
+def filed_balances(rows: dict[str, dict[str, Any]], reviewed: Any = ()) -> tuple[
+        dict[str, dict[str, Any]], set[str], list[dict[str, Any]]]:
+    """The figures each filed row may show, by the rules every view shares.
+
+    The annual table's years and the quarterly table's Q4 — the same
+    year-end — and its quarters all pass here, so a balance the annual view
+    withholds is never shown in a quarter column: a filing with no usable
+    statement gives nothing (catalogue.fields.filing_problem), unless a
+    reviewed correction states it; a nought or blank asset total leaves no
+    balance (NO_ASSET_TOTAL; GRBK 2024); an asset total taken from line 31
+    (ASSETS_FROM_PASSIVE_TOTAL; TNBN 2017) or from the next year's opening
+    (ASSETS_FROM_NEXT_OPENING; BIOK 2024) is named, and the asset lines of a
+    replaced side go with it (ASSET_SIDE_REJECTED). Rows are in thousands.
+
+    Returns (the usable rows, the periods with no usable filing, the notes).
+    """
+    kept: dict[str, dict[str, Any]] = {}
+    unusable: set[str] = set()
+    notes: list[dict[str, Any]] = []
+    for period, fields in rows.items():
+        checked, problem = catalogue_fields.usable_filing(fields)
+        if problem is not None and problem['code'] == 'no_balance':
+            # A nought asset total is no balance, reviewed or not: the
+            # register copies the filed lines (GRBK 2024 «14. Итого активов»
+            # 0, «25. Итого обязательств» 0, the totals typed a line too
+            # high), and the year's other balance figures stand on that same
+            # broken form.
+            fields = checked
+            notes.append({'period': period, 'code': 'NO_ASSET_TOTAL', 'fields': list(NO_ASSET_TOTAL_FIELDS)})
+        elif problem is not None and period not in reviewed:
+            unusable.add(period)
+            continue
+        if fields.get('assets_from_passive_total'):
+            notes.append({'period': period, 'code': 'ASSETS_FROM_PASSIVE_TOTAL', 'fields': ['total_assets'],
+                          'severity': 'info'})
+        confirmed = fields.get('assets_confirmed_by')
+        if confirmed:
+            # The filing's own asset total is replaced by the next year's
+            # opening (catalogue.snapshots._corroborate_annual_assets); the
+            # page says which filing the figure comes from.
+            filed = (confirmed['filed'] * catalogue_fields.NSBU_THOUSANDS_UZS
+                     if confirmed.get('filed') is not None else None)
+            notes.append({'period': period, 'code': 'ASSETS_FROM_NEXT_OPENING', 'fields': ['total_assets'],
+                          'severity': 'info', 'filed_value': filed,
+                          'source_periods': list(confirmed.get('periods') or [])})
+            rejected = [name for name in confirmed.get('withheld') or () if name in FILED_FIELDS.values()]
+            if rejected:
+                fields = {**fields, **{name: None for name in rejected}}
+                notes.append({'period': period, 'code': 'ASSET_SIDE_REJECTED', 'fields': rejected,
+                              'filed_value': filed})
+        kept[period] = fields
+    return kept, unusable, notes
+
+
+def _withheld_by(note: dict[str, Any]) -> tuple[str, ...]:
+    """The lines a year-end note withholds whatever source fills them."""
+    if note['code'] == 'NO_ASSET_TOTAL':
+        return catalogue_fields.UNFILLED_BALANCE_KEYS
+    if note['code'] == 'ASSET_SIDE_REJECTED':
+        return tuple(note['fields'])
+    return ()
+
+
+def _repeated_year_ends(rows: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """Year-ends that repeat the year before's balance, by the rule the annual
+    table holds its years to (quality_marks.withhold_repeated_balance). Q4
+    sits beside Q3, not beside last year's Q4, so the quarterly table's own
+    pass cannot see IPKY's 2021 annual repeating its 2020 balance."""
+    from server.company import quality_marks
+
+    names = {'total_assets': 'total_assets', 'total_equity': 'total_equity',
+             'total_liabilities': 'total_liabilities', 'cash': 'cash', 'net_income': 'net_profit'}
+    series = {name: {'values': {p: f[src] for p, f in rows.items() if f.get(src) is not None}}
+              for src, name in names.items()}
+    notes = quality_marks.withhold_repeated_balance({'series': series})
+    for note in notes:
+        rows[note['period']] = {**rows[note['period']], **{field: None for field in note['fields']}}
+    return notes
+
+
 async def financial_passport(ticker: str, period: str, field: str, form: str='NSBU', scope: str | None=None) -> dict[str, Any]:
     """Evidence passport for a value shown in the issuer financial table.
 
@@ -287,10 +377,21 @@ def _settled_assets_passport(ticker: str, period: str, field: str, form: str) ->
     if form != 'NSBU' or field != 'total_assets' or not re.fullmatch(r'\d{4}', str(period or '')):
         return None
     year = catalogue_snapshots.get_financials_series(ticker.strip().upper(), form).get(period) or {}
+    scale = catalogue_fields.NSBU_THOUSANDS_UZS
+    passive = year.get('assets_from_passive_total')
+    if passive and year.get('total_assets') is not None:
+        # TNBN 2017: line 14 is nought, the shown total is the form's line 31.
+        return {'status': 'PASSIVE_TOTAL', 'period': period, 'field': field, 'standard': form,
+                'value': year['total_assets'] * scale,
+                'filed_value': passive['filed'] * scale if passive.get('filed') is not None else None,
+                'liabilities': year['total_liabilities'] * scale if year.get('total_liabilities') is not None else None,
+                'equity': year['total_equity'] * scale if year.get('total_equity') is not None else None,
+                'filing_links': [{'url': passive['source_url'], 'period': period, 'code': ''}]
+                if passive.get('source_url') else [],
+                'reason': 'Line 14 of the filing is blank or nought; line 31, which its sections add up to, is shown.'}
     confirmed = year.get('assets_confirmed_by')
     if not confirmed or year.get('total_assets') is None:
         return None
-    scale = catalogue_fields.NSBU_THOUSANDS_UZS
     links = []
     for source in confirmed.get('periods') or []:
         source_year, quarter = int(source[:4]), int(source[-1])
@@ -873,7 +974,27 @@ async def _financial_series(ticker: str, freq: str='annual', form: str='NSBU', s
                     merged.update(annual.get(period) or {})
                     annual[period] = merged
             data_gaps: list[dict[str, Any]] = []
+            # The quarters and the year-ends Q4 takes go by the annual view's
+            # rules (filed_balances): Q4 shows no balance the annual withholds.
+            reviewed = {period for alias in {ticker, sibling} - {''}
+                        for period in correction_periods_for(alias)}
+            cumulative, unusable, quarter_notes = filed_balances(cumulative, reviewed)
+            annual, unusable_years, year_end_notes = filed_balances(
+                annual, {period[:4] for period in reviewed if period.endswith('Q4')})
+            year_end_notes += _repeated_year_ends(annual)
+            quarters_filed = {period[:4] for period in cumulative}
+            data_gaps.extend({'period': period, 'code': 'EMPTY_SOURCE_FILING'} for period in sorted(
+                unusable | {f'{year}Q4' for year in unusable_years if year in quarters_filed}, reverse=True))
             q_periods, raw = derive_quarterly_series(cumulative, annual, issues=data_gaps)
+            # A year-end with no balance stays a column, as its year does in
+            # the annual view (GRBK 2024Q4, known from the register alone):
+            # the quarter's income from the bank form still has a place.
+            refused = {g['period'] for g in data_gaps if g['code'] == 'INCONSISTENT_CUMULATIVE_INCOME'}
+            q_periods = sorted(set(q_periods) | {
+                f"{note['period']}Q4" for note in year_end_notes if note['code'] == 'NO_ASSET_TOTAL'
+                and note['period'] in quarters_filed and f"{note['period']}Q4" not in refused}, reverse=True)
+            data_gaps.extend(note for note in quarter_notes + [
+                {**note, 'period': f"{note['period']}Q4"} for note in year_end_notes] if note['period'] in q_periods)
             import data_quality
             held_periods = await asyncio.to_thread(partial(data_quality.held_public_periods, ticker, standard))
             if held_periods:
@@ -895,7 +1016,8 @@ async def _financial_series(ticker: str, freq: str='annual', form: str='NSBU', s
                 series['net_margin'] = {'unit': '%', 'money': False, 'derived': True, 'values': margin}
             _close_balance_by_identity(series)
             for p in q_periods:
-                missing = [field for field in ('net_revenue', 'net_profit', 'total_assets', 'total_equity', 'total_liabilities') if (series.get(field) or {}).get('values', {}).get(p) is None]
+                explained = {f for gap in data_gaps if gap['period'] == p for f in gap.get('fields') or ()}
+                missing = [field for field in ('net_revenue', 'net_profit', 'total_assets', 'total_equity', 'total_liabilities') if (series.get(field) or {}).get('values', {}).get(p) is None and field not in explained]
                 if missing:
                     data_gaps.append({'period': p, 'code': 'MISSING_FINANCIAL_FIELDS', 'fields': missing})
             comparative_sources = {p: fields['comparative_sources'] for p, fields in cumulative.items() if fields.get('comparative_sources')}
@@ -963,7 +1085,7 @@ async def _financial_series(ticker: str, freq: str='annual', form: str='NSBU', s
                 for name in ('total_assets', 'total_equity', 'total_liabilities', 'cash'):
                     (series.get(name) or {}).get('values', {}).pop(period, None)
         series = {f: e for f, e in series.items() if e['values']}
-        FILED = {'revenue': 'net_revenue', 'net_income': 'net_profit', 'interest_income': 'interest_income', 'interest_expense': 'interest_expense', 'gross_profit': 'gross_profit', 'operating_income': 'operating_income', 'operating_expenses': 'operating_expenses', 'total_liabilities': 'total_liabilities', 'cash': 'cash', 'total_assets': 'total_assets', 'total_equity': 'total_equity', 'roe': 'roe', 'roa': 'roa', 'debt_ratio': 'debt_ratio', 'debt_to_equity': 'debt_to_equity'}
+        FILED = FILED_FIELDS
         filed = await asyncio.to_thread(partial(catalogue_snapshots.get_financials_series, ticker, standard))
         if sibling and sibling != ticker:
             filed_sib = await asyncio.to_thread(partial(catalogue_snapshots.get_financials_series, sibling, standard))
@@ -983,47 +1105,22 @@ async def _financial_series(ticker: str, freq: str='annual', form: str='NSBU', s
             correction_tickers.add(sibling)
         reviewed_annuals = {period[:4] for correction_ticker in correction_tickers for period in (correction_periods_for(correction_ticker) if standard == 'NSBU' else {}) if period.endswith('Q4')}
         usable_filed: set[str] = set()
-        settled_assets: dict[str, dict[str, Any]] = {}
-        no_asset_total: set[str] = set()
         feed_periods = set(periods)
-        for period, fields in (filed or {}).items():
-            if len(period) != 4 or not period.isdigit() or int(period) > last_fy:
-                continue
-            checked, problem = catalogue_fields.usable_filing(fields)
-            if problem is not None and problem["code"] == "no_balance":
-                # A nought asset total is no balance, reviewed or not: the
-                # register copies the filed lines (GRBK 2024 «14. Итого
-                # активов» 0, «25. Итого обязательств» 0, the totals typed a
-                # line too high), and the year's other balance figures —
-                # the feed's among them — stand on that same broken form.
-                fields = checked
-                no_asset_total.add(period)
-                periods.add(period)
-                for name in catalogue_fields.UNFILLED_BALANCE_KEYS:
-                    (series.get(name) or {}).get('values', {}).pop(period, None)
-            elif problem is not None and period not in reviewed_annuals:
-                if period not in feed_periods:
-                    purged_empty.add(period)
-                continue
+        annual_rows = {period: fields for period, fields in (filed or {}).items()
+                       if len(period) == 4 and period.isdigit() and int(period) <= last_fy}
+        annual_rows, unusable_filed, year_end_notes = filed_balances(annual_rows, reviewed_annuals)
+        for period in unusable_filed:
+            if period not in feed_periods:
+                purged_empty.add(period)
+        for note in year_end_notes:
+            # A withheld line goes whatever source filled it — the feed's
+            # figures for that year stand on the same broken form.
+            for name in _withheld_by(note):
+                (series.get(name) or {}).get('values', {}).pop(note['period'], None)
+            if note['code'] == 'NO_ASSET_TOTAL':
+                periods.add(note['period'])
+        for period, fields in annual_rows.items():
             usable_filed.add(period)
-            confirmed = fields.get('assets_confirmed_by')
-            if confirmed:
-                # The filing's own asset total is replaced by the next year's
-                # opening (catalogue.snapshots._corroborate_annual_assets);
-                # the page says which filing the figure comes from.
-                settled_assets[period] = {
-                    'period': period, 'code': 'ASSETS_FROM_NEXT_OPENING', 'fields': ['total_assets'],
-                    'severity': 'info',
-                    'filed_value': (confirmed['filed'] * catalogue_fields.NSBU_THOUSANDS_UZS
-                                    if confirmed.get('filed') is not None else None),
-                    'source_periods': list(confirmed.get('periods') or [])}
-                rejected = [name for name in confirmed.get('withheld') or () if name in FILED.values()]
-                for name in rejected:
-                    (series.get(name) or {}).get('values', {}).pop(period, None)
-                if rejected:
-                    settled_assets[f'{period}:lines'] = {
-                        'period': period, 'code': 'ASSET_SIDE_REJECTED', 'fields': rejected,
-                        'filed_value': settled_assets[period]['filed_value']}
             for src, name in FILED.items():
                 if fields.get(src) is None:
                     continue
@@ -1097,9 +1194,10 @@ async def _financial_series(ticker: str, freq: str='annual', form: str='NSBU', s
             reviewed_annual.add_history_ratios(audits, ticker, kind, series)
         for p, source in sorted(period_sources.items(), reverse=True):
             data_gaps.append({'period': p, 'code': 'FROM_COMPARATIVE', 'severity': 'info', **source})
-        data_gaps.extend({'period': p, 'code': 'NO_ASSET_TOTAL', 'fields': ['total_assets', 'total_equity', 'total_liabilities']}
-                         for p in sorted(no_asset_total - set(period_sources), reverse=True) if p in periods)
-        data_gaps.extend(note for note in sorted(settled_assets.values(), key=lambda n: n['period'], reverse=True)
+        no_total = [n for n in year_end_notes if n['code'] == 'NO_ASSET_TOTAL']
+        sourced = [n for n in year_end_notes if n['code'] != 'NO_ASSET_TOTAL']
+        data_gaps.extend(note for note in sorted(no_total, key=lambda n: n['period'], reverse=True)
+                         + sorted(sourced, key=lambda n: n['period'], reverse=True)
                          if note['period'] in periods and note['period'] not in period_sources)
         for p in sorted(annual_years - periods, reverse=True):
             if int(p) <= last_fy and (not any((gap['period'] == p for gap in data_gaps))):

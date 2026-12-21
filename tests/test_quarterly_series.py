@@ -356,3 +356,122 @@ class TestHygiene:
         periods, _ = subject_server_company_financials.derive_quarterly_series({"2023Q3": {"revenue": 1.0}}, {})
 
         assert periods == []
+
+
+thousand = 1000
+
+
+def _quarterly(monkeypatch, tmp_path, ticker, name, rows, form=None):
+    """The company page's quarterly answer from catalogue rows (thousands),
+    with a bank form of tests/fixtures/bank_forms_line_31.json recorded."""
+    import asyncio
+    from catalogue import financial_store
+    from catalogue.storage import get_catalog_conn
+
+    monkeypatch.setenv('CATALOG_DB_PATH', str(tmp_path / f'{ticker}.db'))
+    c = get_catalog_conn()
+    with c:
+        c.execute("INSERT INTO catalog_companies(ticker,company_name,org_id) VALUES (?,?,?)", (ticker, name, ticker))
+    c.close()
+    for (year, quarter), fields in rows.items():
+        financial_store.upsert_financials_cache(ticker, 'NSBU', year, quarter, fields)
+    if form:
+        from tests.test_financial_corrections import _file_bank_form
+        _file_bank_form(form, ticker, company=False)
+    return asyncio.run(subject_server_company_financials.financial_series(ticker, 'quarterly'))
+
+
+def _notes(body, period):
+    return [g for g in body['data_gaps'] if g['period'] == period]
+
+
+class TestTheYearEndIsHeldToTheAnnualRules:
+    """Q4's balance is the annual's year-end. The annual view withholds a
+    year-end whose asset total is nought, one that repeats the year before
+    to the thousand, and the asset lines of a side the next opening replaced;
+    the quarterly view took the same year-end as filed and showed it."""
+
+    def test_a_year_end_with_no_asset_total_shows_no_balance_in_q4(self, monkeypatch, tmp_path):
+        # GRBK's 2024 annual (to_pdf25104): «14. Итого активов» 0, «25. Итого
+        # обязательств» 0, «30. Итого собственного капитала» 546 908 188 — the
+        # register copies those lines. Its quarters are illustrative.
+        body = _quarterly(monkeypatch, tmp_path, 'GRBK', 'Garant Bank', {
+            (2024, 3): {'revenue': 190_000_000, 'net_income': 9_000_000, 'total_assets': 1_850_000_000,
+                        'total_equity': 520_000_000, 'total_liabilities': 1_330_000_000, 'cash': 300_000_000},
+            (2024, 0): {'revenue': 258_410_269, 'net_income': 21_000_000, 'cash': 327_357_317}})
+        series = body['series']
+        assert '2024Q4' in body['periods']
+        for field in ('total_assets', 'total_equity', 'total_liabilities', 'cash'):
+            assert '2024Q4' not in (series.get(field) or {}).get('values', {}), field
+            assert series[field]['values']['2024Q3'] > 0, field
+        assert series['net_profit']['values']['2024Q4'] == (21_000_000 - 9_000_000) * thousand
+        notes = _notes(body, '2024Q4')
+        assert any(g['code'] == 'NO_ASSET_TOTAL' for g in notes)
+        assert not any(g['code'] in ('FALSE_ZERO', 'MISSING_FINANCIAL_FIELDS')
+                       and {'total_assets', 'total_equity', 'total_liabilities'} & set(g.get('fields') or ())
+                       for g in notes)
+
+    def test_a_year_end_with_no_balance_and_no_income_row_keeps_its_q4_column(self, monkeypatch, tmp_path):
+        # GRBK's 2024 annual reaches the catalogue through the register alone
+        # (assets 0, equity, liabilities 0) — no income line. Its Q4 stays a
+        # column, as the year stays one in the annual view, so the income
+        # the bank form gives that quarter still has a place; only the
+        # balance is blank. Quarter figures: GRBK's 2024Q3 (Openinfo 1035).
+        body = _quarterly(monkeypatch, tmp_path, 'GRBK', 'Garant Bank', {
+            (2024, 3): {'revenue': 195_083_765, 'net_income': 1_477_605, 'total_assets': 2_141_048_311,
+                        'total_equity': 286_689_853, 'total_liabilities': 1_854_358_458, 'cash': 160_884_379}})
+        assert body['periods'][:2] == ['2024Q4', '2024Q3']
+        for field in ('total_assets', 'total_equity', 'total_liabilities'):
+            assert '2024Q4' not in (body['series'].get(field) or {}).get('values', {}), field
+        assert any(g['code'] == 'NO_ASSET_TOTAL' for g in _notes(body, '2024Q4'))
+
+    def test_a_year_end_repeating_the_year_before_is_withheld_in_q4(self, monkeypatch, tmp_path):
+        # IPKY's 2021 annual (to_pdf18100) states its 2020 balance (to_pdf15587)
+        # to the thousand beside a different profit. The quarters repeat
+        # nothing: Q4 against Q3 is no copy, the year-end against 2020's is.
+        balance = {'total_assets': 6_956_685_328, 'total_equity': 1_191_171_477,
+                   'total_liabilities': 5_765_513_851}
+        body = _quarterly(monkeypatch, tmp_path, 'IPKY', 'Ipoteka bank', {
+            (2020, 0): {'revenue': 700_000_000, 'net_income': 251_187_495, **balance},
+            (2021, 3): {'revenue': 600_000_000, 'net_income': 250_000_000, 'total_assets': 8_900_000_000,
+                        'total_equity': 1_500_000_000, 'total_liabilities': 7_400_000_000},
+            (2021, 0): {'revenue': 900_000_000, 'net_income': 366_265_428, **balance}})
+        series = body['series']
+        for field in ('total_assets', 'total_equity', 'total_liabilities'):
+            assert '2021Q4' not in (series.get(field) or {}).get('values', {}), field
+        assert series['net_profit']['values']['2021Q4'] == (366_265_428 - 250_000_000) * thousand
+        note = next(g for g in _notes(body, '2021Q4') if g['code'] == 'BALANCE_REPEATED')
+        assert note['source_period'] == '2020'
+        assert note['fields'] == ['total_assets', 'total_equity', 'total_liabilities']
+
+    def test_a_settled_year_end_names_its_source_and_drops_the_rejected_side_in_q4(self, monkeypatch, tmp_path):
+        # BIOK's 2024 annual (5494) repeats 2023's assets, 94 799 303, and
+        # 2023's cash; 2025's opening settles the year-end at 137 385 868.
+        body = _quarterly(monkeypatch, tmp_path, 'BIOK', 'Biokimyo', {
+            (2024, 3): {'revenue': 170_000_000, 'net_income': 22_000_000, 'total_assets': 130_000_000,
+                        'total_equity': 105_000_000, 'total_liabilities': 25_000_000, 'cash': 15_000_000},
+            (2024, 0): {'revenue': 238_093_340, 'net_income': 31_978_705, 'total_assets': 94_799_303,
+                        'total_equity': 111_178_602, 'total_liabilities': 26_207_266, 'cash': 17_443_960,
+                        'balance': {'assets_end': 94_799_303, 'equity_end': 111_178_602}},
+            (2025, 1): {'total_assets': 138_999_125, 'total_equity': 114_650_987, 'total_liabilities': 24_348_138,
+                        'balance': {'assets_start': 137_385_868, 'equity_start': 111_178_602}}})
+        series = body['series']
+        assert series['total_assets']['values']['2024Q4'] == 137_385_868 * thousand
+        assert '2024Q4' not in series['cash']['values']
+        notes = {g['code']: g for g in _notes(body, '2024Q4')}
+        assert notes['ASSETS_FROM_NEXT_OPENING']['source_periods'] == ['2025Q1']
+        assert notes['ASSETS_FROM_NEXT_OPENING']['filed_value'] == 94_799_303 * thousand
+        assert notes['ASSET_SIDE_REJECTED']['fields'] == ['cash']
+
+    def test_a_year_end_whose_asset_total_sits_a_row_high_takes_line_31_in_q4(self, monkeypatch, tmp_path):
+        # TNBN's 2017 annual (to_pdf7696): 14 = 0, 25 + 30 = 31 = 1 564 800 772.
+        # The register copies 14 and 30; the year-end is the form's line 31.
+        body = _quarterly(monkeypatch, tmp_path, 'TNBN', 'Turonbank', {
+            (2017, 3): {'revenue': 150_000_000, 'net_income': 20_000_000, 'total_assets': 1_400_000_000,
+                        'total_equity': 350_000_000, 'total_liabilities': 1_050_000_000},
+            (2017, 0): {'revenue': 210_000_000, 'net_income': 25_000_000}}, form='TNBN_2017')
+        series = body['series']
+        assert series['total_assets']['values']['2017Q4'] == 1_564_800_772 * thousand
+        assert series['total_liabilities']['values']['2017Q4'] == 1_195_931_408 * thousand
+        notes = {g['code'] for g in _notes(body, '2017Q4')}
+        assert 'ASSETS_FROM_PASSIVE_TOTAL' in notes and 'NO_ASSET_TOTAL' not in notes

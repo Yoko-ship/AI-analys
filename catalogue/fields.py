@@ -87,6 +87,31 @@ def balance_mismatch(assets, equity, liabilities) -> bool:
     return abs(assets - funding) > float(RECONCILIATION_RELATIVE_LIMIT) * max(abs(assets), abs(funding))
 
 
+def passive_asset_total(assets, liabilities, equity, passive):
+    """A bank balance's asset total where «14. Итого активов» is blank or nought.
+
+    The bank form ties its two sides: «31. Итого обязательств и собственного
+    капитала» = «25. Итого обязательств» + «30. Итого собственного капитала»,
+    and line 14 states the same amount. TNBN's 2017 annual (to_pdf7696) types
+    its asset total a row too high, into «13. Другие активы», and leaves 14 at
+    0 while 25 + 30 = 1 195 931 408 + 368 869 364 = 31 = 1 564 800 772: the
+    balance is stated, one cell is misplaced. Line 31 stands in only where
+    both sections are filled and add up to it within line rounding
+    (balance_mismatch). GRBK's 2024 annual (to_pdf25104) moves its
+    liabilities total a row up as well — 25 is 0, so 25 + 30 = 546 908 188 is
+    not 31 = 1 941 579 982 — and settles nothing. A stated line 14 is never
+    replaced: one that disagrees is a contradiction, not a blank. The same
+    rule as form №1's 780 for a nought line 400 (catalogue.parsing).
+    """
+    if assets is not None and assets > 0:
+        return None
+    if passive is None or passive <= 0 or liabilities is None or liabilities <= 0 or not equity:
+        return None
+    if balance_mismatch(passive, equity, liabilities):
+        return None
+    return passive
+
+
 # The balance lines a filing's «Итого активов 0» leaves without a figure.
 UNFILLED_BALANCE_KEYS = ("total_assets", "total_equity", "equity", "total_liabilities", "cash",
                       "current_assets", "current_liabilities", "inventories")

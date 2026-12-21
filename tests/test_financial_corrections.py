@@ -291,10 +291,11 @@ def test_every_registered_balance_adds_up():
     assert fc.corrections_for('ALSM', '2015Q4')['total_liabilities'].value_thousands_uzs == 25_647_022.3
 
 
-def _register_only(monkeypatch, tmp_path, ticker):
+def _register_only(monkeypatch, tmp_path, ticker, name=None):
     """The company page's annual answer for an issuer known only by the register."""
     monkeypatch.setenv("CATALOG_DB_PATH", str(tmp_path / f"{ticker}.db"))
-    monkeypatch.setattr(catalogue_filings, 'get_company_index', lambda t: {"org_id": t})
+    monkeypatch.setattr(catalogue_filings, 'get_company_index',
+                        lambda t: {"org_id": t, **({"company_name": name} if name else {})})
     monkeypatch.setattr(catalogue_facts, 'get_facts', lambda org_id, dataset=None: [])
     monkeypatch.setattr(catalogue_filings, 'get_company_reports', lambda t: [])
     return TestClient(api.app).get(f"/api/company/{ticker}/financials").json()
@@ -331,8 +332,103 @@ def test_a_registered_year_with_assets_and_equity_states_its_liabilities(monkeyp
     balance (31 = 25 + 30 = 14): GRBK 2016 states 604 333 488 and 86 734 309
     thousand, so 517 599 179 — the same identity that already closes a blank
     equity."""
-    body = _register_only(monkeypatch, tmp_path, "GRBK")
+    body = _register_only(monkeypatch, tmp_path, "GRBK", "Garant Bank")
     liabilities = body["series"]["total_liabilities"]["values"]
     assert liabilities["2016"] == (604_333_488 - 86_734_309) * catalogue_fields.NSBU_THOUSANDS_UZS
     assert not any(g["code"] == "MISSING_FINANCIAL_FIELDS" and "total_liabilities" in g.get("fields", ())
                    for g in body["data_gaps"] if g["period"] == "2016")
+
+
+def _file_bank_form(name, issuer_id, company=True):
+    """Record a real bank balance (tests/fixtures/bank_forms_line_31.json) in
+    the statement store, as the collector records the workbook it parsed."""
+    import json
+    from pathlib import Path
+    from catalogue.storage import get_catalog_conn
+    from financial_columns import nsbu, source_store
+
+    filing = json.loads((Path(__file__).parent / "fixtures" / "bank_forms_line_31.json").read_text())[name]
+    end = filing["period_end"]
+    # TNBN's export leaves its reporting date blank; the store dates it.
+    rows = [[number, ["Дата отчетности:", end] if cells[0].startswith("Дата отчетности") else cells]
+            for number, cells in filing["rows"]]
+    form = {"source_url": filing["source"], "source_coverage": {"complete": True},
+            "sheets": [{"sheet": filing["sheet"], "source_rows": [{"row": n, "cells": c} for n, c in rows]}]}
+    version = f"{name}-v1"
+    payload = {"issuer_id": str(issuer_id), "standard": "NSBU", "scope": "separate", "period_end": end,
+               "template": "bank", "currency": "UZS", "unit_scale": 1000, "quality": "valid",
+               "source_forms": [form], "rows": nsbu.rows(form, template="bank"), "source_version": version,
+               "source_coverage": {"complete": True, "issues": []}}
+    c = get_catalog_conn()
+    try:
+        source_store._schema(c)
+        with c:
+            if company:
+                c.execute("INSERT INTO catalog_companies(ticker,company_name,org_id) VALUES (?,?,?)",
+                          (name.split("_")[0], name.split("_")[0], str(issuer_id)))
+            c.execute("INSERT INTO financial_form_heads VALUES (?,?,?,?,?)",
+                      (str(issuer_id), "NSBU", "separate", end, version))
+            c.execute("INSERT INTO financial_form_versions VALUES (?,?,?,?,?,?,?)",
+                      (version, str(issuer_id), "NSBU", "separate", end, json.dumps(payload), "2026-12-21"))
+    finally:
+        c.close()
+
+
+def test_a_bank_year_whose_asset_total_sits_a_row_high_takes_line_31(monkeypatch, tmp_path, authenticated_reader):
+    """TNBN's 2017 annual (Openinfo to_pdf7696) leaves «14. Итого активов» 0
+    and types the total into «13. Другие активы», while its funding side is in
+    place: 25 + 30 = 1 195 931 408 + 368 869 364 = «31. Итого обязательств и
+    собственного капитала» = 1 564 800 772 thousand. Line 31 is the asset
+    total by the form's construction, as form №1's 780 is for line 400 (CBSK
+    2016), so the year has a balance, and the page says where its total is
+    from. The register's nought «Итого активов» is the filed line 14."""
+    monkeypatch.setenv("CATALOG_DB_PATH", str(tmp_path / "TNBN.db"))
+    _file_bank_form("TNBN_2017", "TNBN")
+    body = _register_only(monkeypatch, tmp_path, "TNBN", "Turonbank")
+    series = body["series"]
+    assert series["total_assets"]["values"]["2017"] == 1_564_800_772 * 1000
+    assert series["total_equity"]["values"]["2017"] == 368_869_364 * 1000
+    assert series["total_liabilities"]["values"]["2017"] == 1_195_931_408 * 1000
+    notes = [g for g in body["data_gaps"] if g["period"] == "2017"]
+    assert not any(g["code"] == "NO_ASSET_TOTAL" for g in notes)
+    assert {"period": "2017", "code": "ASSETS_FROM_PASSIVE_TOTAL", "fields": ["total_assets"],
+            "severity": "info"} in notes
+
+
+def test_a_bank_year_whose_funding_side_is_shifted_too_stays_without_a_balance(
+        monkeypatch, tmp_path, authenticated_reader):
+    """GRBK's 2024 annual (report 382) shifts its liabilities as well: «25.
+    Итого обязательств» 0 and the total in «24. Другие обязательства», so 25
+    + 30 = 546 908 188 is not line 31 = 1 941 579 982 and nothing confirms an
+    asset total. The year keeps no balance, and the bank lines read off the
+    same shifted rows — gross loans 797.0 bn, deposits 680.6 bn — stay
+    withheld with it."""
+    monkeypatch.setenv("CATALOG_DB_PATH", str(tmp_path / "GRBK.db"))
+    _file_bank_form("GRBK_2024", "GRBK")
+    body = _register_only(monkeypatch, tmp_path, "GRBK", "Garant Bank")
+    for field in BALANCE + ("loans_gross", "customer_funds", "savings_deposits", "loans_to_deposits"):
+        assert "2024" not in (body["series"].get(field) or {}).get("values", {}), field
+    assert any(g["period"] == "2024" and g["code"] == "NO_ASSET_TOTAL" for g in body["data_gaps"])
+    assert not any(g["code"] == "ASSETS_FROM_PASSIVE_TOTAL" for g in body["data_gaps"])
+
+
+def test_the_passport_of_a_line_31_total_names_line_31(monkeypatch, tmp_path, authenticated_reader):
+    """The value passport of TNBN 2017's total assets said «no parsed filing
+    value» beside a shown 1 564.8 bn: it names the line and filing it is from,
+    and the nought line 14 it stands in for."""
+    import asyncio
+    from server.company import financials
+
+    monkeypatch.setenv("CATALOG_DB_PATH", str(tmp_path / "TNBN.db"))
+    _file_bank_form("TNBN_2017", "TNBN")
+    _register_only(monkeypatch, tmp_path, "TNBN", "Turonbank")
+    passport = asyncio.run(financials.financial_passport("TNBN", "2017", "total_assets"))
+    assert passport["status"] == "PASSIVE_TOTAL"
+    assert passport["value"] == 1_564_800_772 * 1000
+    assert passport["filed_value"] == 0
+    # The reason shows its own check, 25 + 30 = 31, so it can be read off
+    # without opening the filing; the link is to the filing, as elsewhere.
+    assert passport["liabilities"] == 1_195_931_408 * 1000
+    assert passport["equity"] == 368_869_364 * 1000
+    assert passport["filing_links"] == [{"url": "https://openinfo.uz/ru/reports/to_pdf7696/", "period": "2017",
+                                         "code": ""}]
