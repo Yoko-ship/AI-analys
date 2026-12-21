@@ -435,6 +435,11 @@ test('ABKZ overview shows only the income breakdown in chart mode', async ({page
   await period.getByRole('button', {name: '2024', exact: true}).click();
   await statementRows.locator('[data-statement-row="F2:200"] td button').click();
   await expect(page.getByRole('dialog', {name: 'Source passport'})).toBeVisible();
+  // Review 21.12.2026, round 2: a passport says its source in the reader's
+  // words, its period as the table's column names it.
+  const passport = page.getByRole('dialog', {name: 'Source passport'});
+  await expect(passport).toContainText('2024');
+  await expect(passport).not.toContainText(/\bseparate\b|raw ×|unit_scale|Source version|T\d\d:\d\d/);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', {name: 'Source passport'})).toHaveCount(0);
   await expect(search).toHaveValue('валютных курсовых');

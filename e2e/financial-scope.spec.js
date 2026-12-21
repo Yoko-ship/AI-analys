@@ -65,10 +65,10 @@ test('scope switch isolates tables and embedded source passports and remains usa
   await expect(profit).toContainText('12.92');
   await expect(profit).not.toContainText('64.6');
   await profit.getByRole('button').last().click();
-  await expect(page.getByRole('dialog')).toContainText('separate');
+  await expect(page.getByRole('dialog')).toContainText('Company financial statements');
   await expect(page.getByRole('dialog')).toContainText('USD');
   await expect(page.getByRole('dialog')).toContainText('12920.48');
-  await expect(page.getByRole('dialog')).toContainText('2025-12-31');
+  await expect(page.getByRole('dialog')).toContainText('December 31, 2025');
   await page.keyboard.press('Escape');
   await ui.getByRole('button',{name:'Quarters',exact:true}).click();
   await expect(ui.getByText('No approved source rows for this scope.')).toBeVisible();

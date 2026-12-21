@@ -36,8 +36,9 @@ test('UZTL financial tables and charts use billions while source passports keep 
   await expect(view.locator('.fin-table')).toContainText('5.62%');
   await expect(view.locator('.fin-table')).toContainText('+17.27%');
   await view.getByRole('button', { name: '590.91', exact: true }).click();
-  await expect(page.getByRole('dialog')).toContainText('590906080000');
-  await expect(page.getByRole('dialog')).toContainText('×1000');
+  // The amount as the filing states it, in its own unit (review 21.12.2026:
+  // the panel's normalised figure and its formula were internal).
+  await expect(page.getByRole('dialog')).toContainText('590,906,080 thousand UZS');
   await page.getByRole('button', { name: 'Close source passport' }).click();
   await page.screenshot({ path: testInfo.outputPath('uztl-thousands.png'), fullPage: true });
   await view.getByRole('button', { name: 'Bars', exact: true }).click();

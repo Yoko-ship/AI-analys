@@ -23,10 +23,10 @@ const PASSPORT = {ok: true, status: 'SOURCED', period: '2026Q3', field: 'net_rev
     unit_scale: 1000, currency: 'UZS', normalized_value: 519401371400, normalization_formula: 'raw_value × unit_scale',
     sign: 'positive'}};
 
-for (const [lang, oneLine, received, table] of [
-  ['ru', 'Линейный график появится', 'Получен платформой', 'Таблица'],
-  ['uz', 'Chiziqli grafik kamida ikki', 'Platforma olgan vaqt', 'Jadval'],
-  ['en', 'A line chart needs at least two', 'Received by platform', 'Table']]) {
+for (const [lang, oneLine, received, table, checked] of [
+  ['ru', 'Линейный график появится', 'Получен платформой', 'Таблица', 'Проверен'],
+  ['uz', 'Chiziqli grafik kamida ikki', 'Platforma olgan sana', 'Jadval', 'Tekshirilgan'],
+  ['en', 'A line chart needs at least two', 'Received by platform', 'Table', 'Checked']]) {
   test(`a quarterly tab with one quarter of income says so, and its passport names the quarter (${lang})`, async ({page}) => {
     await page.addInitScript(language => {
       localStorage.setItem('uz_stock_analyzer_token', 'member-documents');
@@ -56,5 +56,10 @@ for (const [lang, oneLine, received, table] of [
     await expect(dialog.locator('header p')).toHaveText('Q3 2026');
     await expect(dialog.locator('dt', {hasText: received})).toHaveCount(0);
     await expect(dialog.locator('dd', {hasText: /^—$/})).toHaveCount(0);
+    // Review 21.12.2026, round 2: «validated», «positive», «raw_value ×
+    // unit_scale» and «2026 Q3» beside the «Q3 2026» subtitle.
+    await expect(dialog.locator('dd', {hasText: checked})).toHaveCount(1);
+    await expect(dialog.locator('dd', {hasText: /^Q3\s2026$/})).toHaveCount(1);
+    await expect(dialog).not.toContainText(/validated|positive|raw_value|unit_scale|separate|2026 Q3/);
   });
 }
