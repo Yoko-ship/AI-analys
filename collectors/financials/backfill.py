@@ -125,8 +125,7 @@ def backfill_financials(min_year: int = 2015, tickers: set[str] | None = None) -
                 if not any(vals.get(k) is not None for k in catalogue_fields.FIN_MONEY_FIELDS):
                     failed += 1
                     continue
-                rows.append({"ticker": ticker, "year": year, "quarter": 0,
-                             **{k: vals.get(k) for k in catalogue_fields.FIN_MONEY_FIELDS}})
+                rows.append(collectors_financials_settings.push_row(ticker, year, 0, vals))
                 # ТЗ Дополнение 1 §Б.2: the filing this parse consumed is
                 # registered and the figures recorded against it, exactly as the
                 # latest-annual pass does. Writing the rows WITHOUT this left
@@ -230,8 +229,7 @@ def backfill_quarterly_financials(min_year: int = 2022,
                 if not any(vals.get(k) is not None for k in catalogue_fields.FIN_MONEY_FIELDS):
                     failed += 1
                     continue
-                rows.append({"ticker": ticker, "year": year, "quarter": quarter,
-                             **{k: vals.get(k) for k in catalogue_fields.FIN_MONEY_FIELDS}})
+                rows.append(collectors_financials_settings.push_row(ticker, year, quarter, vals))
                 # Provenance first, mirror second — the same order the annual
                 # backfill settled on, for the same reasons.
                 report_id = catalogue_refresh._register_parse(ticker, "NSBU", year, quarter, data, vals)
@@ -312,8 +310,7 @@ def backfill_current_section(periods_per_ticker: int = 2) -> int:
                 continue
             if values.get("current_assets") is not None:
                 filled += 1
-            rows.append({"ticker": ticker, "year": year, "quarter": quarter,
-                         **{k: values.get(k) for k in catalogue_fields.FIN_MONEY_FIELDS}})
+            rows.append(collectors_financials_settings.push_row(ticker, year, quarter, values))
             report_id = catalogue_refresh._register_parse(ticker, "NSBU", year, quarter,
                                            {"ok": True}, values)
             catalogue_financial_store.upsert_financials_cache(ticker, "NSBU", year, quarter, values, report_id)

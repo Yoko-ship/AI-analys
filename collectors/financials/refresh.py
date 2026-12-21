@@ -41,9 +41,7 @@ def collect_rows() -> list[dict]:
             if not period:
                 continue
             rows.append({
-                "ticker": ticker,
-                "year": period.get("year"),
-                "quarter": period.get("quarter"),
+                **collectors_financials_settings.push_row(ticker, period.get("year"), period.get("quarter"), period),
                 # Which period each field actually describes, when it is not the row's
                 # own — prod serves what we push verbatim, so the provenance has to
                 # travel with the figures or the row lies about its own period.
@@ -52,7 +50,6 @@ def collect_rows() -> list[dict]:
                 # ticker the structured reconciliation cannot resolve does not
                 # lose the one it already had.
                 "prior": period.get("prior"),
-                **{k: period.get(k) for k in collectors_financials_settings.KEYS},
             })
     return rows
 

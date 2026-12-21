@@ -320,9 +320,7 @@ def harvest_historical_quarters(ticker: str, *, limit: int = 40,
 
             catalogue_financial_store.upsert_financials_cache(t, "NSBU", year, quarter, values, report_id)
 
-        rows.append({"ticker": t, "year": year, "quarter": quarter,
-
-                     **{k: values.get(k) for k in catalogue_fields.FIN_MONEY_FIELDS}})
+        rows.append(catalogue_fields.push_row(t, year, quarter, values))
 
         if pace:
 

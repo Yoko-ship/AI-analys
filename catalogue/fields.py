@@ -34,6 +34,19 @@ FIN_MONEY_FIELDS = (_FIN_FIELDS + ("noninterest_income",) + _FIN_CURRENT_FIELDS 
                     + _FIN_INCOME_FIELDS)
 
 
+# What every financials push sends for a period (the admin push contract,
+# /api/admin/financials): the money fields, the organisation's form and the
+# filed-balance block, which carries the stated passive total the balance is
+# held to. The latest-filing push and every backfill build the row here, so
+# no push can leave a key out.
+PUSH_KEYS = (*FIN_MONEY_FIELDS, "org_type", "balance")
+
+
+def push_row(ticker, year, quarter, values):
+    """One period's row for the financials push, from a parse's values."""
+    return {"ticker": ticker, "year": year, "quarter": quarter, **{k: values.get(k) for k in PUSH_KEYS}}
+
+
 RATIO_MONEY_FIELDS = ("total_equity", "total_assets")
 
 
