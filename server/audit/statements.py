@@ -46,8 +46,9 @@ def _number(value):
     return number if number == number else None
 
 
-def periods(kind, columns, lines) -> dict[str, Any]:
-    """{kind, periods: [{period, label, assets, liabilities, equity}]} in millions."""
+def periods(kind, columns, lines, refuted=None) -> dict[str, Any]:
+    """{kind, periods: [{period, label, assets, liabilities, equity, refuted}]} in
+    millions; `refuted` lists the totals' form lines the statement layer refuted."""
     names = TOTALS['bank' if kind == 'bank' else 'industry']
     out = []
     for n, key in enumerate(columns):
@@ -63,29 +64,44 @@ def periods(kind, columns, lines) -> dict[str, Any]:
             values.append(None if raw is None else raw * THOUSAND_TO_MILLION)
         if all(v is None for v in values):
             continue
-        out.append({'period': period, 'label': label, 'assets': values[0], 'liabilities': values[1], 'equity': values[2]})
+        held = [line.split(':', 1)[1] for line in names
+                if n < len((refuted or {}).get(line) or []) and _number(refuted[line][n]) is not None]
+        out.append({'period': period, 'label': label, 'assets': values[0], 'liabilities': values[1], 'equity': values[2],
+                    'refuted': held})
     return {'kind': 'bank' if kind == 'bank' else 'industry', 'periods': out}
 
 
+def filed(lines, refuted, n) -> dict[str, list]:
+    """Each line's amount as filed: the figure the tables use, or where the
+    statement layer refuted it, the refuted amount — what the data check
+    quotes for that period (issuer_model._refuted_balance_checks)."""
+    out = {}
+    for line in set(lines) | set(refuted):
+        live, held = lines.get(line) or [None] * n, refuted.get(line) or [None] * n
+        out[line] = [x if x is not None else y for x, y in zip(live, held)]
+    return out
+
+
 def _issuer(ticker):
+    """The same merge of the same cells as the catalogue's statement view, so
+    FIN-01 and the «Качество данных» table judge identical amounts."""
+    from server.catalog import issuer_service
+
     read = dict(form='NSBU', scope='separate', include_sources=False, include_ratios=False, from_year=FROM_YEAR)
     full = peer_pack.load_columns(ticker, view='full', **read)
     own = full.get('template')
     if not own:
         return None
     kind = issuer_forms.drawn_kind(own)
-    wanted = TOTALS[kind]
-    sources = {issuer_forms.source_line(own, line) for line in wanted}
     template = peer_pack.load_columns(ticker, view='template', **read)
-    full_values, full_slots = peer_pack._values(full, sources)
-    template_values, template_slots = peer_pack._values(template, sources)
-    full_values, template_values = issuer_forms.as_drawn(own, full_values), issuer_forms.as_drawn(own, template_values)
-    slots = sorted(set(full_slots) | set(template_slots), key=lambda k: (k.removeprefix('asof:')[:4], k.startswith('asof:')))
-    lines = {}
-    for line in wanted:
-        a, b = template_values.get(line, {}), full_values.get(line, {})
-        lines[line] = [a.get(k) if a.get(k) is not None else b.get(k) for k in slots]
-    return periods(kind, slots, lines)
+    columns, lines = issuer_service._merged_lines(template, full)
+    refuted = issuer_service._refuted_lines(template, full, columns)
+    lines, refuted = issuer_forms.as_drawn(own, lines), issuer_forms.as_drawn(own, refuted)
+    n = len(columns)
+    # A refuted cell counts only where no usable figure stands, as in the model.
+    held = {line: [r if x is None else None for x, r in zip(lines.get(line) or [None] * n, values)]
+            for line, values in refuted.items()}
+    return periods(kind, columns, filed(lines, held, n), held)
 
 
 def collect() -> dict[str, dict[str, Any]]:

@@ -16,7 +16,7 @@ import { sectorLabel } from '../../../shared/marketCopy.jsx';
 import { useScreenData } from '../terminal/TerminalPanels.jsx';
 import { BankBS, BankOverview, BankPL, BankPeers } from './BankTabs.jsx';
 import { PeersTab, RatioTab } from './CompareTabs.jsx';
-import { DividendsTab, NewsTab, QualityTab, ReportsTab, ValuationTab, badgeCount } from './ExtraTabs.jsx';
+import { DividendsTab, NewsTab, QualityTab, ReportsTab, ValuationTab, badgeBlocking, badgeCount } from './ExtraTabs.jsx';
 import { IndustryBS, IndustryOverview, IndustryPL } from './IndustryTabs.jsx';
 import { BottomNav, IssuerSheet, MoreSheet, PeriodSheet, SECTIONS, sectionOf } from './MobileShell.jsx';
 import { lang, setLang, t, tn } from './i18n.js';
@@ -204,8 +204,8 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
     sectorName: sectorLabel(lang(), sector), name, openIssuer, aiReport: aiReport.data?.status === 'unavailable' ? null : aiReport.data, aiReportError: aiReport.error, user, apiFetch, index, badge, badgeState: badgeState.error ? 'error' : badgeState.data ? 'ok' : 'loading',
     dividends: divState.data || null, dividendsState: divState.error ? 'error' : divState.data ? 'ok' : 'loading',
     news, valuation, onAnalyze, reportsExtra, quarters };
-  const count = badgeCount(badge);
-  const dqColor = badge?.blocking ? 'var(--danger)' : '#d6a35e';
+  const count = badgeCount(badge, co, co && grid);
+  const dqColor = badgeBlocking(badge, co, co && grid) ? 'var(--danger)' : '#d6a35e';
   const tabs = <nav className="tabs" role="tablist" aria-label={t('Разделы эмитента')}>
     {TABS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`tab ${tab === k ? 'on' : ''}`} onClick={() => go(k)}>{t(l)}</button>)}
     <button type="button" role="tab" aria-selected={tab === 'DQ'} className={`dq ${tab === 'DQ' ? 'on' : ''}`} onClick={() => go('DQ')} title={t('Качество данных')}>{t('Качество данных')}{count > 0 && <i className="dqn" style={{ '--dc': dqColor }} aria-label={`${count} ${tn(count, 'замечание', 'замечания', 'замечаний')}`}>{count}</i>}</button>

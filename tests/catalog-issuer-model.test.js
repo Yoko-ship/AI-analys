@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { DQROWS, availYears, company, dqText, kpiSize, labelGrid, money, nearIdx, nf, scaleForCurrency, selYear, signed, unitText } from '../frontend/src/features/catalog/issuer/model.js';
+import { DQROWS, availYears, balanceWhy, company, dqText, qualitySummary, kpiSize, labelGrid, money, nearIdx, nf, scaleForCurrency, selYear, signed, unitText } from '../frontend/src/features/catalog/issuer/model.js';
 import { setLang, t, tn } from '../frontend/src/features/catalog/issuer/i18n.js';
 import { DICT } from '../frontend/src/features/catalog/issuer/i18n-dict.js';
 
@@ -164,4 +164,43 @@ test('a change that rounds to zero prints no sign (HMKB cash share moved −0.3 
   assert.equal(signed(-5.2, '5'), '−5');
   assert.equal(signed(-5.2, '−5,2'), '−5,2', 'an already signed amount is not doubled');
   assert.equal(signed(0, '0'), '0');
+});
+
+test('the Quality summary takes the balance from the table, so a stale audit run cannot contradict it', () => {
+  setLang('ru');
+  const grid = labelGrid(GRID);
+  // OCBK as the review found it: the stored run still says 2025 is 90% apart
+  // (since restated and balanced) and 9 months 7.1%; the table reads the
+  // nine-month totals as refuted, line 30 holding the period's profit.
+  const refuted = { lvl: 'block', row: 'bal', y: 6, code: 'balance_refuted', args: { assets: 14620710.9, liabilities: 13322924.7, equity: 266359.7, sides: 13589284.5, pct: 7.05, lines: ['14', '25', '30'], refuted: ['14', '25', '30'], equity_is_profit: true } };
+  const co = { grid, dq: [0, 1, 2, 3].map(y => ({ lvl: 'info', row: 'have', y, code: 'no_report', args: {} })).concat([refuted]),
+    bs: { periods: [null, null, null, null, { a: 1 }, { a: 1 }, null] }, g: () => null };
+  const fin01 = (period, label, pct) => ({ rule_code: 'FIN-01', metric: `balance:${period}`, message: '', input: { period, label, gap_pct: pct } });
+  const badge = { blocking: 3, warnings: 1, metrics_withheld: ['pb', 'bvps'],
+    blocking_findings: [fin01('2025A', '2025', 90.2), fin01('2026Q3', '9 мес. 2026', 7.1), { rule_code: 'SRC-03', metric: 'report_id', message: 'у показателей за 6 мес. 2022 (выручка) нет ссылки на исходный отчёт', input: {} }] };
+  const s = qualitySummary(badge, co, grid);
+  // One balance error (the table's 9 months) plus the auditor's other finding; the stale 2025 is gone.
+  assert.equal(s.blocking, 2);
+  assert.deepEqual(s.balance.map(b => [b.p, b.why]), [['9 мес. 2026', 'баланс не сходится: разница 7,1%, в строке капитала — прибыль периода']]);
+  assert.deepEqual(s.others.map(r => r.rule_code), ['SRC-03']);
+  // What the page withholds, by period, and the board's fields.
+  assert.deepEqual(s.hiddenBal, ['баланс за 9 мес. 2026 (показан 2025)']);
+  assert.deepEqual(s.fields, ['pb', 'bvps']);
+  // A FIN-01 for a year the table does not cover still counts (BNGP 2018).
+  assert.equal(qualitySummary({ ...badge, blocking: 4, blocking_findings: [...badge.blocking_findings, fin01('2018A', '2018', 1.8)] }, co, grid).outside.length, 1);
+  // The tabs' «показан …» line says which case it is.
+  assert.equal(balanceWhy(co, 6), 'баланс не сходится: разница 7,1%, в строке капитала — прибыль периода');
+  assert.equal(balanceWhy(co, 2), 'отчёта нет');
+  assert.equal(dqText(refuted, grid.short, 'bn', 'млрд сум'),
+    'Баланс не показан: в отчёте активы 14\u00a0621 (стр. 14), обязательства 13\u00a0323 (стр. 25) + капитал 266 (стр. 30) = 13\u00a0589 млрд сум — разница 7,1%. В строке капитала записана чистая прибыль периода.');
+});
+
+test('a total refuted on other grounds names the reason the report check gave', () => {
+  setLang('ru');
+  const grid = labelGrid(GRID);
+  const c = { lvl: 'block', row: 'bal', y: 5, code: 'balance_refuted', args: { assets: 7500582.8, liabilities: 4300000, equity: 3200000, sides: 7500000, pct: 0.01, lines: ['400', '770', '480'], refuted: ['400'], reasons: { 400: 'SOURCE_ASSET_SUBTOTAL_MISMATCH' }, equity_is_profit: false } };
+  assert.equal(dqText(c, grid.short, 'bn', 'млрд сум'),
+    'Баланс не показан: итог стр. 400 снят: итог активов не равен сумме разделов — в отчёте активы 7 501 (стр. 400), обязательства 4 300 (стр. 770) + капитал 3 200 (стр. 480) млрд сум');
+  const co = { grid, dq: [c], bs: { periods: [] } };
+  assert.equal(balanceWhy(co, 5), 'итог стр. 400 снят: итог активов не равен сумме разделов');
 });

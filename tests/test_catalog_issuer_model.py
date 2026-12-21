@@ -293,3 +293,62 @@ def test_securities_and_investments_fall_back_to_the_lines_a_bank_filed():
     co, j = _bank(TSN=900, S4=950, TS=1000, INV=700, INVG=800)
     assert m.bank_securities(co, j) == pytest.approx(co.g('TSN', j))
     assert m.bank_investments(co, j) == pytest.approx(co.g('INV', j))
+
+
+def refuted_bank(live, refuted, profit=None):
+    """A bank whose 2025 balance stands and whose nine-month totals the statement
+    layer refuted (quality `blocked`): absent from the lines, held as filed."""
+    cols = ['2025', '2026-09-30']
+    lines = {'BANK_BS:14': [12_201_759_000, live[0]], 'BANK_BS:25': [11_180_788_000, live[1]],
+             'BANK_BS:30': [1_020_971_000, live[2]], 'BANK_PL:11': [200_000_000, profit]}
+    return m.issuer('X', 'bank', cols, lines, {k: [None, v] for k, v in zip(('BANK_BS:14', 'BANK_BS:25', 'BANK_BS:30'), refuted)})
+
+
+def test_refuted_totals_are_named_with_their_filed_amounts_not_called_unread():
+    """OCBK, nine months of 2026 (review of §4.1): the three totals were refuted
+    (14 620 711 against 13 322 925 + 266 360, line 30 being the period's net
+    income). The table said «баланс не прочитан» while the auditor said
+    «не сходится на 7,1%»: both now read the filed amounts by the same rule."""
+    co = refuted_bank((None, None, None), (14_620_710_893, 13_322_924_733, 266_359_743), profit=266_359_743)
+    i = co.grid['index']['asof:2026-09-30']
+    found = [c for c in m.dq_checks(co) if c['y'] == i and c['row'] == 'bal']
+    assert [(c['lvl'], c['code']) for c in found] == [('block', 'balance_refuted')]
+    a = found[0]['args']
+    assert a['pct'] == pytest.approx(7.05, abs=0.01) and a['equity_is_profit'] and a['refuted'] == ['14', '25', '30']
+    assert a['assets'] == pytest.approx(14_620_710.893) and a['sides'] == pytest.approx(13_589_284.476)
+    # The period stays off the tabs; 2025 stands.
+    assert not m.bank_checked(co)[i]['bal'] and m.bank_checked(co)[co.grid['index']['2025']]['bal']
+
+
+@pytest.mark.parametrize('refuted, pct', [
+    ((0, 0, 546_908_188), None),                                   # GRBK 2024: assets filed as 0
+    ((1_000_000_000, 900_000_000, 98_000_000), 0.2),               # refuted on other grounds, closes within 1%
+])
+def test_a_refuted_balance_is_an_error_whatever_its_gap(refuted, pct):
+    co = refuted_bank((None, None, None), refuted)
+    found = [c for c in m.dq_checks(co) if c['y'] == co.grid['index']['asof:2026-09-30'] and c['row'] == 'bal']
+    assert [(c['lvl'], c['code']) for c in found] == [('block', 'balance_refuted')]
+    assert found[0]['args']['pct'] == (None if pct is None else pytest.approx(pct, abs=0.01))
+    assert not found[0]['args']['equity_is_profit']
+
+
+def test_only_the_refuted_total_is_named_when_the_others_stand():
+    co = refuted_bank((14_620_710_893, 13_322_924_733, None), (None, None, 266_359_743))
+    found = [c for c in m.dq_checks(co) if c['y'] == co.grid['index']['asof:2026-09-30'] and c['row'] == 'bal']
+    assert [(c['code'], c['args']['refuted']) for c in found] == [('balance_refuted', ['30'])]
+
+
+def test_a_refuted_asset_total_names_its_reason_and_the_period_keeps_its_report():
+    """UZAL 2025: line 400 filed equal to the current assets (390), section I
+    left out; the statement layer refuted it. The table said «нет отчёта» for
+    the year beside an error for it; now it is one error, with the reason."""
+    cols = ['2024', '2025']
+    lines = {'F1:400': [7_000_000_000, None], 'F1:480': [3_000_000_000, 3_200_000_000], 'F1:770': [4_000_000_000, 4_300_000_000]}
+    co = m.issuer('X', 'industry', cols, lines, {'F1:400': [None, 7_500_582_824]},
+                  {'F1:400': [None, 'SOURCE_ASSET_SUBTOTAL_MISMATCH']})
+    y = co.grid['index']['2025']
+    found = [(c['row'], c['code']) for c in m.dq_checks(co) if c['y'] == y]
+    assert found == [('bal', 'balance_refuted')]
+    args = next(c['args'] for c in m.dq_checks(co) if c['y'] == y)
+    assert args['refuted'] == ['400'] and args['reasons'] == {'400': 'SOURCE_ASSET_SUBTOTAL_MISMATCH'}
+    assert args['pct'] == pytest.approx(0.0, abs=0.01)

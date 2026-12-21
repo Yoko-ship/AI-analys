@@ -3,7 +3,7 @@ import React from 'react';
 import { ChartCard, Sankey, barsDrawing, linesDrawing } from './charts.jsx';
 import { Bridge, FbNote, Kpi, KpiPct, Seg, ShareBar, StatementTable, balanceDate, labelsFor, periodText } from './common.jsx';
 import { lang, t } from './i18n.js';
-import { LABEL, PL_ROWS, BS_ROWS, TOTALS, autoYear, badBal, history, money, perIdx, quarterGrid } from './model.js';
+import { LABEL, PL_ROWS, BS_ROWS, TOTALS, autoYear, balanceWhy, badBal, history, money, perIdx, quarterGrid } from './model.js';
 
 const SEV = { high: ['высокий', 'var(--danger)'], medium: ['средний', '#d6a35e'], low: ['низкий', 'var(--muted)'] };
 const VC = { negative: 'var(--danger)', mixed: '#d6a35e', attention: '#d6a35e', positive: 'var(--success)' };
@@ -161,7 +161,7 @@ export function IndustryBS({ ctx }) {
   const { co, grid } = ctx, i = perIdx(co, ctx.sel, ['F1400', 'F1480']), bs = co.bs.periods[i], from = co.bs.from;
   if (!bs) return <div className="tabc"><div className="card box empty"><b>{t('Баланса нет или он не сходится ни в одном году')}</b><p>{t('Подробности — во вкладке «Качество данных».')}</p></div><Statements ctx={ctx} which="bs" /></div>;
   return <div className="tabc">
-    <FbNote ctx={ctx} got={i} what="баланса нет или он не сходится" />
+    <FbNote ctx={ctx} got={i} what={balanceWhy(ctx.co, ctx.sel)} />
     <div className="card box"><h3>{t('Из чего состоит баланс')}</h3><p className="sub">{grid.short[i]} · {ctx.UC} · {t('справа изменение доли с {y}', { y: grid.short[from] })}</p>
       <ShareBar ctx={ctx} title={t('Активы')} side={bs.assets} fromLabel={grid.short[from]} />
       <ShareBar ctx={ctx} title={t('Капитал и обязательства')} side={bs.funding} fromLabel={grid.short[from]} />

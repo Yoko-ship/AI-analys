@@ -523,3 +523,35 @@ def test_a_bank_line_that_could_not_be_read_is_not_drawn_as_nought():
     (_, parts), _ = v.bank_parts(co, j)
     labels = [label for label, _ in parts]
     assert 'Прочее и непрочитанные строки' in labels and 'Прочее' not in labels
+
+
+def test_the_view_names_a_refuted_balance_with_its_filed_totals(monkeypatch):
+    """Review of §4.1 (OCBK, 9 months 2026): the statement layer refutes the
+    three totals (`blocked`). The page leaves the period out and the data check
+    says why, with the amounts as filed, instead of «баланс не прочитан»."""
+    keys = ['2025', '2026-09-30']
+    filed = {'BANK_BS:14': (12_201_759_000, 14_620_710_893), 'BANK_BS:25': (11_180_788_000, 13_322_924_733),
+             'BANK_BS:30': (1_020_971_000, 266_359_743), 'BANK_PL:11': (150_000_000, 266_359_743),
+             'BANK_PL:1л': (1_500_000_000, 1_200_000_000)}
+
+    def cell(line, k, v):
+        blocked = k == '2026-09-30' and line.startswith('BANK_BS')
+        return {'value': v, 'quality': 'blocked' if blocked else 'valid', 'reason': 'SOURCE_BALANCE_MISMATCH' if blocked else None}
+
+    def columns(t, **kw):
+        return {'template': 'bank', 'columns': [{'key': k} for k in keys],
+                'rows': [{'id': line, 'cells': {k: cell(line, k, v) for k, v in zip(keys, vs)}} for line, vs in filed.items()]}
+
+    client = _client(monkeypatch, columns)
+    body = client.get('/api/catalog/issuer/OCBK/view').json()
+    y = body['grid']['keys'].index('asof:2026-09-30')
+    bal = [c for c in body['dq'] if c['y'] == y and c['row'] == 'bal']
+    assert [(c['lvl'], c['code']) for c in bal] == [('block', 'balance_refuted')]
+    assert bal[0]['args']['equity_is_profit'] and bal[0]['args']['pct'] == pytest.approx(7.05, abs=0.01)
+    assert bal[0]['args']['reasons'] == {'14': 'SOURCE_BALANCE_MISMATCH', '25': 'SOURCE_BALANCE_MISMATCH', '30': 'SOURCE_BALANCE_MISMATCH'}
+    # The refuted totals stay out of the figures.
+    assert body['bs']['periods'][y] is None and body['lines']['A'][y] is None
+    monkeypatch.setattr(usd_rates, 'usd_rate', lambda day: 12_000.0)
+    usd = next(c for c in client.get('/api/catalog/issuer/OCBK/view?ccy=USD').json()['dq'] if c['code'] == 'balance_refuted')
+    assert usd['args']['assets'] == pytest.approx(14_620_710.893 / 12_000) and usd['args']['refuted'] == ['14', '25', '30']
+    assert usd['args']['equity_is_profit'] is True and usd['args']['pct'] == pytest.approx(7.05, abs=0.01)

@@ -169,16 +169,29 @@ class TestFinGroup:
         issuers["TNBN"] = {"kind": "bank", "columns": ["2025", "asof:2026-09-30"], "lines": {
             "BANK_BS:14": [21_767_899_109, 9_165_004_164], "BANK_BS:25": [19_675_758_850, 8_899_075_879],
             "BANK_BS:30": [2_092_140_259, 0]}}
-        identity = {"bank_balance_gap", "balance_gap", "bank_balance_total_missing", "balance_total_missing"}
+        # OCBK's nine months as the statement layer now hands them over: all three
+        # totals refuted (blocked), held at their filed amounts.
+        issuers["OCBK"]["refuted"] = {k: [None, v[1]] for k, v in issuers["OCBK"]["lines"].items()}
+        issuers["OCBK"]["lines"] = {k: [v[0], None] for k, v in issuers["OCBK"]["lines"].items()}
+        identity = {"bank_balance_gap", "balance_gap", "bank_balance_total_missing", "balance_total_missing", "balance_refuted"}
         for ticker, f in issuers.items():
             kind = "bank" if f["kind"] == "bank" else "industry"
-            ctx = AuditContext(statements={ticker: audit_statements.periods(kind, f["columns"], f["lines"])})
+            refuted = f.get("refuted") or {}
+            ctx = AuditContext(statements={ticker: audit_statements.periods(
+                kind, f["columns"], audit_statements.filed(f["lines"], refuted, len(f["columns"])), refuted)})
             audited = {x.metric.split(":", 1)[1] for x in fire("FIN-01", ctx)}
-            co = issuer_model.issuer(ticker, kind, f["columns"], f["lines"])
+            co = issuer_model.issuer(ticker, kind, f["columns"], f["lines"], refuted)
             table = {audit_statements.period_of(co.grid["keys"][c["y"]])[0] for c in issuer_model.dq_checks(co)
                      if c["lvl"] == "block" and c["code"] in identity}
             shown = {audit_statements.period_of(k)[0] for k in co.grid["keys"]}
             assert audited & shown == table, ticker
+        # A total refuted on other grounds, closing within 1%: withheld by the page, reported by both.
+        closes = {"kind": "bank", "columns": ["2025"], "lines": {k: [None] for k in ("BANK_BS:14", "BANK_BS:25", "BANK_BS:30")},
+                  "refuted": {"BANK_BS:14": [1_000_000_000], "BANK_BS:25": [900_000_000], "BANK_BS:30": [98_000_000]}}
+        stmt = audit_statements.periods("bank", closes["columns"], audit_statements.filed(closes["lines"], closes["refuted"], 1), closes["refuted"])
+        assert [x.metric for x in fire("FIN-01", AuditContext(statements={"X": stmt}))] == ["balance:2025A"]
+        co = issuer_model.issuer("X", "bank", closes["columns"], closes["lines"], closes["refuted"])
+        assert [c["code"] for c in issuer_model.dq_checks(co) if c["row"] == "bal" and c["lvl"] == "block"] == ["balance_refuted"]
         assert {x.metric for x in fire("FIN-01", AuditContext(statements={"TNBN": audit_statements.periods(
             "bank", issuers["TNBN"]["columns"], issuers["TNBN"]["lines"])}))} == {"balance:2026Q3"}
 
@@ -686,3 +699,18 @@ def test_the_audit_reads_every_filed_period_from_2015(monkeypatch):
     assert got["periods"][0]["assets"] == pytest.approx(107_890)
     # 2015 is 1.8% apart (the BNGP 2018 shape); the later periods close.
     assert [f.metric for f in fire("FIN-01", AuditContext(statements={"ALSM": got}))] == ["balance:2015A"]
+
+
+def test_src_03_names_the_period_and_the_figures_without_a_report():
+    """Review: GRBK's reason «У публикуемого числа нет ссылки на отчёт» named
+    neither the figure nor its period."""
+    ctx = AuditContext(financials={"GRBK": {"year": 2022, "quarter": 2, "report_id": None, "revenue": 2_691_184_300.0,
+                                            "net_income": 6_358_220_900.0, "total_liabilities": 2_748_366_110.0,
+                                            "cash": None}})
+    found = fire("SRC-03", ctx)
+    assert len(found) == 1
+    message = found[0].message
+    assert "6 мес. 2022" in message and "выручка" in message and "чистая прибыль" in message and "обязательства" in message
+    assert found[0].input["figures"] == ["revenue", "net_income", "total_liabilities"]
+    assert fire("SRC-03", AuditContext(financials={"X": {"year": 2025, "report_id": None, "revenue": 1.0}}))[0].message \
+        == "у показателей за 2025 (выручка) нет ссылки на исходный отчёт"

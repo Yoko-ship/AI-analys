@@ -56,6 +56,25 @@ def _merged_lines(template, full):
     return slots, lines
 
 
+def _refuted_lines(template, full, slots, field='value'):
+    """{line: [filed amount | None per slot]} of the cells the statement layer
+    refuted (`blocked`): left out of every figure, quoted by the data check.
+    With field='reason', the layer's reason code instead of the amount."""
+    found: dict[str, dict[str, Any]] = {}
+    for table in (full, template):  # the template's cell wins, as in _merged_lines
+        keys = [c['key'] for c in table.get('columns') or []
+                if c.get('basis') != 'ttm' and not str(c.get('key', '')).startswith('ttm:')]
+        for row in table.get('rows') or []:
+            cells = row.get('cells') or {}
+            for key in keys:
+                cell = cells.get(key) or {}
+                if cell.get('quality') != 'blocked' or peer_pack._number(cell.get('value')) is None:
+                    continue
+                value = peer_pack._number(cell.get('value')) if field == 'value' else cell.get(field)
+                found.setdefault(row.get('id'), {})[peer_pack._slot(key)] = value
+    return {line: [by_slot.get(k) for k in slots] for line, by_slot in found.items()}
+
+
 def own_issuer(ticker: str) -> tuple[issuer_model.Issuer | None, str | None]:
     """(issuer, template). A bank is drawn on the bank page, every other
     template on the enterprise page (`issuer_forms`); the issuer is None when
@@ -70,7 +89,9 @@ def own_issuer(ticker: str) -> tuple[issuer_model.Issuer | None, str | None]:
     if not kind:
         return None, kind
     columns, lines = _merged_lines(template, full)
-    co = issuer_model.issuer(ticker.upper(), issuer_forms.drawn_kind(kind), columns, issuer_forms.as_drawn(kind, lines))
+    refuted = _refuted_lines(template, full, columns)
+    co = issuer_model.issuer(ticker.upper(), issuer_forms.drawn_kind(kind), columns, issuer_forms.as_drawn(kind, lines),
+                             issuer_forms.as_drawn(kind, refuted), _refuted_lines(template, full, columns, 'reason'))
     if not co.grid['n'] or not issuer_model.avail_years(co):
         if kind not in ('industry', 'bank'):
             return None, kind

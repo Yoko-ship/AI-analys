@@ -142,8 +142,13 @@ def series(kind, grid, columns, lines) -> dict[str, list]:
 class Issuer:
     """One issuer's lines on its grid, with memoised indicator history."""
 
-    def __init__(self, ticker, kind, grid, lines):
+    def __init__(self, ticker, kind, grid, lines, refuted=None, reasons=None):
         self.ticker, self.kind, self.grid, self.d = ticker, kind, grid, lines
+        # Lines the statement layer refuted (a total its own lines or the other
+        # side contradict), at their filed amounts, and the layer's reason code:
+        # never drawn or used, only quoted by the data check so it can say what
+        # was withheld and why.
+        self.w, self.wr = refuted or {}, reasons or {}
         self._hist = self._ok = None
 
     def g(self, code, i):
@@ -151,9 +156,18 @@ class Issuer:
         return row[i] if row is not None and 0 <= i < len(row) else None
 
 
-def issuer(ticker, kind, columns, lines) -> Issuer:
+def issuer(ticker, kind, columns, lines, refuted=None, reasons=None) -> Issuer:
     grid = build_grid(columns)
-    return Issuer(ticker, kind, grid, series(kind, grid, columns, lines))
+    why: dict[str, list] = {}
+    for line_id, codes in (reasons or {}).items():
+        code = line_code(kind, line_id)
+        if code:
+            row = why.setdefault(code, [None] * grid['n'])
+            for key, reason in zip(columns, codes):
+                slot = grid['index'].get(slot_key(key))
+                if slot is not None and reason:
+                    row[slot] = reason
+    return Issuer(ticker, kind, grid, series(kind, grid, columns, lines), series(kind, grid, columns, refuted or {}), why)
 
 
 # -------------------------------------------------------------- industrials
@@ -602,6 +616,7 @@ def _series_checks(co: Issuer, out: list[dict]) -> list[dict]:
                         before=value(code, left) if left is not None else None,
                         after=value(code, right) if right is not None else None)
             k = end
+    _refuted_balance_checks(co, out)
     explained = {c['y'] for c in out if c['row'] == 'bal' or (c['row'] == 'have' and c['code'] in ('no_report', 'no_annual_report'))}
     for i in range(n):
         if i in explained or _balance_shown(co, i):
@@ -609,6 +624,44 @@ def _series_checks(co: Issuer, out: list[dict]) -> list[dict]:
         if any(row[i] is not None for row in co.d.values() if i < len(row)):
             add('warn', 'bal', i, 'balance_not_shown')
     return out
+
+
+# The balance totals per page and the form lines they are filed in.
+BALANCE_TOTALS = {'bank': (('A', '14'), ('L', '25'), ('E', '30')),
+                  'industry': (('F1400', '400'), ('F1770', '770'), ('F1480', '480'))}
+
+
+def _refuted_balance_checks(co: Issuer, out: list[dict]) -> None:
+    """A period whose balance totals the statement layer refuted, said with the
+    amounts as filed (problem report 20.12.2026, review of §4.1).
+
+    The tabs leave such a period out, as they must; without this the table
+    could only say «баланс не прочитан» while the auditor, reading the same
+    filing, said «не сходится на 7,1%». The filed totals are held to the same
+    1% rule; a total refuted on other grounds is named with its amount.
+    """
+    if not co.w:
+        return
+    lines = BALANCE_TOTALS['bank' if co.kind == 'bank' else 'industry']
+    for i in range(co.grid['n']):
+        refuted = [line for code, line in lines if co.g(code, i) is None and co.w.get(code) and co.w[code][i] is not None]
+        if not refuted:
+            continue
+        a, liab, e = (co.g(code, i) if co.g(code, i) is not None else (co.w.get(code) or [None] * (i + 1))[i]
+                      for code, _ in lines)
+        sides = liab + e if liab is not None and e is not None else None
+        pct = _gap_pct(a, sides) if a is not None and sides is not None else None
+        profit = co.g('NP' if co.kind == 'bank' else 'F2270', i)
+        # OCBK, 9 months 2026: line 30 holds the period's net income, not the equity.
+        equity_is_profit = bool(e and profit and abs(e - profit) <= 0.005 * abs(e))
+        # The plain-total checks have nothing to compare for this period: this one replaces them.
+        out[:] = [c for c in out if not (c['y'] == i and c['code'] in ('bank_balance_total_missing', 'balance_total_missing'))]
+        out.append({'lvl': 'block', 'row': 'bal', 'y': i, 'code': 'balance_refuted', 'args': {
+            'assets': a, 'liabilities': liab, 'equity': e, 'sides': sides, 'pct': pct,
+            'lines': [line for _, line in lines], 'refuted': refuted, 'equity_is_profit': equity_is_profit,
+            'reasons': {line: (co.wr.get(code) or [None] * co.grid['n'])[i] for code, line in lines if line in refuted}}})
+        # A period with a refuted total has a report: it is not «нет отчёта».
+        out[:] = [c for c in out if not (c['y'] == i and c['row'] == 'have' and c['code'] in ('no_report', 'no_annual_report'))]
 
 
 def dq_summary(co: Issuer) -> dict[str, int]:

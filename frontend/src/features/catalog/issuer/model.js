@@ -119,7 +119,7 @@ export const metricName = (bank, k) => (bank ? BSM : SM).find(m => m[0] === k)?.
 export const metricUnit = (bank, k) => (bank ? BMX : MX).flatMap(g => g[1]).find(m => m[0] === k)?.[2] || '%';
 
 // ------------------------------------------------------------ data quality
-export const DQROWS = [['have', 'Отчёт есть', 'годовой или за 9 месяцев'], ['bal', 'Баланс сходится', 'активы = капитал + обязательства'], ['part', 'Итоги = сумма частей', 'строки внутри разделов'], ['pl', 'Арифметика ОПУ', 'выручка → прибыль'], ['zero', 'Нет нулей вместо пропусков', 'пустое значение записано как 0'], ['jump', 'Нет скачков в разы', 'ошибка в тысячах / миллионах'], ['filing', 'Отчёт эмитента без ошибок', 'итоги = сумма строк в самом отчёте']];
+export const DQROWS = [['have', 'Отчёт есть', 'годовой или за 9 месяцев'], ['bal', 'Баланс сходится', 'активы = капитал + обязательства'], ['part', 'Цифры сайта: итоги = сумма частей', 'строки разделов, как их показывает сайт'], ['pl', 'Арифметика ОПУ', 'выручка → прибыль'], ['zero', 'Нет нулей вместо пропусков', 'пустое значение записано как 0'], ['jump', 'Нет скачков в разы', 'ошибка в тысячах / миллионах'], ['filing', 'Отчёт эмитента без ошибок', 'итоги = сумма строк в самом отчёте']];
 /** A report's period key as the page names it: '2018', «6 мес. 2025». */
 export const periodName = k => /^(asof:)?\d{4}-\d{2}-\d{2}$/.test(k || '') ? t('{m} мес. {y}', { m: +k.slice(-5, -3), y: k.slice(-10, -6) }) : (k || '');
 /** The auditor's balance period: '2025A' → 2025, '2026Q3' → «9 мес. 2026». */
@@ -127,6 +127,59 @@ export const auditPeriodName = p => {
   const m = /^(\d{4})(?:Q([1-4])|A)?$/.exec(p || '');
   return !m ? (p || '') : m[2] && m[2] !== '4' ? t('{m} мес. {y}', { m: m[2] * 3, y: m[1] }) : m[1];
 };
+/** The grid key a balance period of the auditor names: '2025A' ↔ '2025', '2026Q3' ↔ 'asof:2026-09-30'. */
+const auditKey = k => /^\d{4}$/.test(k) ? `${k}A` : /^asof:(\d{4})-(\d{2})/.test(k) ? `${k.slice(5, 9)}Q${Math.ceil(+k.slice(10, 12) / 3)}` : k;
+const BAL_ERR = new Set(['bank_balance_gap', 'balance_gap', 'bank_balance_total_missing', 'balance_total_missing', 'balance_refuted', 'noncurrent_above_total']);
+/** The statement layer's reason for refuting a balance total, in words. */
+const REFUTED = {
+  SOURCE_BALANCE_MISMATCH: 'активы не равны обязательствам и капиталу', SOURCE_ASSET_SUBTOTAL_MISMATCH: 'итог активов не равен сумме разделов',
+  SOURCE_PASSIVE_TOTAL_MISMATCH: 'итог пассива не равен сумме разделов', EMPTY_BANK_BALANCE_COLUMN: 'графа баланса в отчёте пуста',
+};
+/** «итог стр. 400 снят: итог активов не равен сумме разделов» for the refuted lines of a check. */
+const refutedText = a => {
+  const why = [...new Set((a.refuted || []).map(l => a.reasons?.[l]).filter(r => REFUTED[r]).map(r => t(REFUTED[r])))];
+  const r = (a.refuted || []).join(', ');
+  return why.length ? t('итог стр. {r} снят: {why}', { r, why: why.join('; ') }) : t('итог стр. {r} снят проверкой отчёта', { r });
+};
+/** Why a period's balance is not on the page, in a few words (the tabs' «показан …» line). */
+export function balanceWhy(co, i) {
+  const c = co.dq.find(x => x.y === i && x.row === 'bal' && (x.lvl === 'block' || x.code === 'balance_not_shown')), a = c?.args || {};
+  if (!c) return co.dq.some(x => x.y === i && x.row === 'have') ? t('отчёта нет')
+    : co.bs?.periods?.[i] ? t('отчёт о прибылях за период не используется') : t('баланса нет или он не сходится');
+  if (c.code === 'balance_not_shown') return t('баланс из отчёта не прочитан');
+  if (c.code.endsWith('total_missing')) return t('в балансе нет итога обязательств или капитала');
+  if (c.code === 'noncurrent_above_total') return t('внеоборотные активы больше итога баланса');
+  if (c.code === 'balance_refuted' && a.pct != null && a.pct <= 1) return refutedText(a);
+  if (a.equity_is_profit) return t('баланс не сходится: разница {p}%, в строке капитала — прибыль периода', { p: nf(a.pct, 1) });
+  return a.pct == null ? t('баланс не сходится: активы равны нулю') : t('баланс не сходится: разница {p}%', { p: nf(a.pct, 1) });
+}
+/**
+ * The Quality tab's summary. Its balance part is the table's own per-period
+ * result — the same checks the tabs use to leave a period out — so the summary
+ * and the table cannot disagree, whatever audit run the badge comes from. The
+ * auditor's FIN-01 counts only for periods the table does not cover.
+ */
+export function qualitySummary(badge, co, grid) {
+  const keys = co.grid.keys, inGrid = new Set(keys.map(auditKey));
+  const found = badge?.blocking_findings || [];
+  const fin01 = found.filter(r => r.rule_code === 'FIN-01');
+  const outside = fin01.filter(r => !inGrid.has(r.input?.period));
+  const others = found.filter(r => r.rule_code !== 'FIN-01');
+  const balY = [...new Set(co.dq.filter(c => c.y >= 0 && c.row === 'bal' && c.lvl === 'block' && BAL_ERR.has(c.code)).map(c => c.y))].sort((x, y) => x - y);
+  const balance = balY.map(y => ({ y, p: grid.short[y], why: balanceWhy(co, y) }));
+  const otherCount = found.length ? (badge.blocking || 0) - fin01.length : (badge?.blocking || 0);
+  // What the page withholds: every reported period the «Баланс» tab leaves out, and the board's fields.
+  const reported = grid.all.filter(j => !co.dq.some(x => x.y === j && x.row === 'have'));
+  const last = reported[reported.length - 1];
+  const hiddenBal = reported.filter(j => !co.bs.periods[j]).map(j => {
+    const shown = nearIdx(co, j, k => !!co.bs.periods[k]);
+    return j === last && co.bs.periods[shown] && shown !== j ? t('баланс за {p} (показан {q})', { p: grid.short[j], q: grid.short[shown] }) : t('баланс за {p}', { p: grid.short[j] });
+  });
+  return {
+    blocking: Math.max(otherCount, 0) + balance.length + outside.length, warnings: badge?.warnings || 0,
+    balance, outside, others, hiddenBal, fields: badge?.metrics_withheld || [],
+  };
+}
 export const FORM_NAME = { BANK_BS: 'Баланс банка', BANK_PL: 'Отчёт о прибылях банка', F1: 'Форма 1 (баланс)', F2: 'Форма 2 (финансовые результаты)', INSURANCE_BS: 'Баланс страховщика', INSURANCE_PL: 'Отчёт о прибылях страховщика' };
 /** A line of the page by its key: a bank's row or an enterprise's form line. */
 const lineName = k => t(BANK_ROWS.bs.find(r => r[0] === k)?.[1] || LABEL[k] || k);
@@ -149,6 +202,14 @@ export function dqText(c, short, unit, U) {
     balance_gap: () => a.pct == null ? t('Активы {a}, капитал + обязательства {s} {u}', { a: f(a.assets), s: f(a.sides), u: U })
       : t('Активы {a}, капитал + обязательства {s} {u} — разница {p}%', { a: f(a.assets), s: f(a.sides), u: U, p: nf(a.pct, 1) }),
     balance_drift: () => t('Активы и пассивы расходятся на {p}%', { p: nf(a.pct, 1) }),
+    // Totals the statement layer refuted, quoted as filed (the tabs leave the period out).
+    balance_refuted: () => {
+      const [la, ll, le] = a.lines || [], s = { a: f(a.assets), la, l: f(a.liabilities), ll, e: f(a.equity), le, sum: f(a.sides), u: U };
+      const base = a.pct != null && a.pct > 1 ? t('Баланс не показан: в отчёте активы {a} (стр. {la}), обязательства {l} (стр. {ll}) + капитал {e} (стр. {le}) = {sum} {u} — разница {p}%', { ...s, p: nf(a.pct, 1) })
+        : a.pct == null ? t('Баланс не показан: в отчёте активы {a} (стр. {la}), обязательства {l} (стр. {ll}) + капитал {e} (стр. {le}) = {sum} {u}', s)
+          : t('Баланс не показан: {why} — в отчёте активы {a} (стр. {la}), обязательства {l} (стр. {ll}) + капитал {e} (стр. {le}) {u}', { ...s, why: refutedText(a) });
+      return a.equity_is_profit ? `${base}. ${t('В строке капитала записана чистая прибыль периода.')}` : base;
+    },
     bank_balance_total_missing: () => t('В балансе нет итога обязательств или капитала'),
     balance_total_missing: () => t('В балансе нет итога капитала или обязательств'),
     loans_unfilled: () => t('Чистые кредиты не определить: строка 7г пустая или мала, а строк 7а и 7в, чтобы её проверить, нет'),

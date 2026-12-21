@@ -144,7 +144,15 @@ def fin_01(ctx: AuditContext):
                 gap = None if sides else 0.0
             else:
                 gap = abs(assets - sides) / abs(assets) * 100
+            refuted = list(p.get("refuted") or [])
+            if gap is not None and gap <= tol and not refuted:
+                continue
+            base = {**base, "refuted": refuted}
             if gap is not None and gap <= tol:
+                # The statement layer refuted a total on other grounds: the page
+                # withholds the period, so the auditor reports it too.
+                yield Finding("FIN-01", f"баланс за {label}: итог стр. {', '.join(refuted)} снят проверкой отчёта",
+                              ticker, metric, assets, sides, gap, {**base, "sides": sides, "gap_pct": gap})
                 continue
             how = f", разница {gap:.1f}% активов".replace(".", ",") if gap is not None else ""
             yield Finding("FIN-01", f"баланс за {label} не сходится: активы ({a_line}) {_mln(assets)} ≠ "
@@ -1298,6 +1306,12 @@ def src_02(ctx: AuditContext):
                       "reports_total", per_issuer, header, abs(header - per_issuer), {})
 
 
+# The published figures of a financials row, as a reader names them.
+_SRC03_FIGURES = {"revenue": "выручка", "gross_profit": "валовая прибыль", "operating_income": "операционная прибыль",
+                  "net_income": "чистая прибыль", "total_assets": "активы", "total_equity": "капитал",
+                  "total_liabilities": "обязательства", "cash": "денежные средства"}
+
+
 @check("SRC-03")
 def src_03(ctx: AuditContext):
     """Every published figure must name the report it came from.
@@ -1307,9 +1321,13 @@ def src_03(ctx: AuditContext):
     """
     for ticker, fin in ctx.financials.items():
         if fin and not fin.get("report_id"):
-            yield Finding("SRC-03", "у публикуемого числа нет ссылки на отчёт", ticker,
+            figures = [k for k in _SRC03_FIGURES if ind.num(fin.get(k)) is not None]
+            year, quarter = fin.get("year"), ind.num(fin.get("quarter"))
+            period = f"{int(quarter) * 3} мес. {year}" if quarter and int(quarter) < 4 else str(year or "?")
+            names = ", ".join(_SRC03_FIGURES[k] for k in figures) or "без показателей"
+            yield Finding("SRC-03", f"у показателей за {period} ({names}) нет ссылки на исходный отчёт", ticker,
                           "report_id", None, None, None,
-                          {"year": fin.get("year"), "quarter": fin.get("quarter")})
+                          {"year": year, "quarter": fin.get("quarter"), "period": period, "figures": figures})
 
 
 @check("SRC-04")

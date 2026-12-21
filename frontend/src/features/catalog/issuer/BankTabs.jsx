@@ -5,7 +5,7 @@ import { Bridge, CsvButton, FbNote, Kpi, PastMarket, Seg, ShareBar, StatementTab
 import { safeHref } from '../../../lib/safeHref.js';
 import { FlowCard, FlowSwitch } from './IndustryTabs.jsx';
 import { lang, t, tn } from './i18n.js';
-import { BANK_ROWS, BANK_RVSETS, MONEY_KEYS, bankChecked, bankPlOk, bankValue, history, metricName, nearIdx, nf, share } from './model.js';
+import { BANK_ROWS, BANK_RVSETS, MONEY_KEYS, balanceWhy, bankChecked, bankPlOk, bankValue, history, metricName, nearIdx, nf, share } from './model.js';
 
 export function BankOverview({ ctx }) {
   const { co, grid } = ctx, V = bankChecked(co), H = history(co);
@@ -15,7 +15,7 @@ export function BankOverview({ ctx }) {
   const S = peers?.entry.overview || [];
   return <>
     <div className="ctx"><span className="per">{t('Данные за')} <b>{periodText(grid, i)}</b> · {t('ROE и NIM в пересчёте на год · NIM — ЧПД к средним процентным активам')}</span></div>
-    <FbNote ctx={ctx} got={i} what="баланса нет или он не сходится" />
+    <FbNote ctx={ctx} got={i} what={balanceWhy(ctx.co, ctx.sel)} />
     <div className="kpis">
       <Kpi label={t('Активы')} value={ctx.f(V[i].A)} unit={ctx.U} />
       <Kpi label={t('Кредиты')} value={ctx.f(V[i].NL)} unit={ctx.U} />
@@ -77,7 +77,7 @@ export function BankBS({ ctx }) {
   const { co, grid } = ctx, V = bankChecked(co), i = nearIdx(co, ctx.sel, j => V[j].bal), bs = co.bs.periods[i], from = co.bs.from;
   if (!bs) return <div className="tabc"><div className="card box empty"><b>{t('Баланс банка не сходится ни в одном году')}</b><p>{t('Подробности — во вкладке «Качество данных».')}</p></div><BankTable ctx={ctx} which="bs" /></div>;
   return <div className="tabc">
-    <FbNote ctx={ctx} got={i} what="баланса нет или он не сходится" />
+    <FbNote ctx={ctx} got={i} what={balanceWhy(ctx.co, ctx.sel)} />
     <div className="card box"><h3>{t('Из чего состоит баланс банка')}</h3><p className="sub">{grid.short[i]} · {ctx.UC} · {t('справа изменение доли с {y}', { y: grid.short[from] })}</p>
       <ShareBar ctx={ctx} title={t('Активы')} side={bs.assets} fromLabel={grid.short[from]} />
       {bs.iea != null && <p className="smallnote" style={{ marginTop: 8 }}>{t('Процентные активы (оценка, стр. 2+3+4а+5а+6+7+8а):')} <b style={{ color: 'var(--text)' }}>{ctx.f(bs.iea)} {ctx.U}</b> — {t('{p}% активов.', { p: nf(bs.iea_share, 1) })}</p>}

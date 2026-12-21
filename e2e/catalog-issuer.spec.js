@@ -120,7 +120,7 @@ test('an insurer gets the issuer page, not the old screens: its forms read as fo
 
 test('a year whose balance does not add up falls back to the nearest good one and says so',async({page})=>{
   await setup(page,{ticker:'CBSK',func:'BS',query:'&y=2021'});
-  await expect(page.getByTestId('issuer-page').locator('.gnote')).toHaveText('За 2021 баланса нет или он не сходится — показан 2022.');
+  await expect(page.getByTestId('issuer-page').locator('.gnote')).toHaveText('За 2021 баланс не сходится: разница 27,7% — показан 2022.');
 });
 
 test('an issuer without a full year for the peer comparison says so instead of scoring 0:0',async({page})=>{
@@ -214,13 +214,15 @@ test('a bank table is the filed form: no search, no frequency switch, every file
 });
 
 test('a bank gets its own overview and the auditor tab lists the findings',async({page})=>{
-  // What /api/audit/badge sends for a balance that does not close in the period the multiples stand on.
-  const fin01={rule_code:'FIN-01',metric:'balance:2026Q3',message:'баланс за 9 мес. 2026 не сходится',
-    input:{period:'2026Q3',label:'9 мес. 2026',assets:14620711,sides:13589285,gap_pct:7.05,withholds:{fields:['bvps','equity_assets','pb','roa','roe']}}};
+  // A stale audit run: it still holds a 9-month balance gap the statement table no
+  // longer shows (HMKB's table balances), and a 2018 gap, a year the table does not cover.
+  const fin01=(period,label,assets,sides,pct)=>({rule_code:'FIN-01',metric:`balance:${period}`,message:`баланс за ${label} не сходится`,
+    input:{period,label,assets,sides,gap_pct:pct,withholds:{fields:['bvps','equity_assets','pb','roa','roe']}}});
   let release;
-  await setup(page,{ticker:'HMKB',badgeWait:new Promise(r=>{release=r;}),badge:{status:'blocking',blocking:2,warnings:0,
+  await setup(page,{ticker:'HMKB',badgeWait:new Promise(r=>{release=r;}),badge:{status:'blocking',blocking:3,warnings:0,
     metrics_withheld:['bvps','equity_assets','pb','roa','roe'],reasons:['баланс за 9 мес. 2026 не сходится','капитализация не сходится с ценой'],
-    blocking_findings:[fin01,{rule_code:'MUL-03',metric:'market_cap',message:'капитализация не сходится с ценой',input:{}}]}});
+    blocking_findings:[fin01('2026Q3','9 мес. 2026',14620711,13589285,7.05),fin01('2018A','2018',107889,109854,1.8),
+      {rule_code:'MUL-03',metric:'market_cap',message:'капитализация не сходится с ценой',input:{}}]}});
   const issuer=page.getByTestId('issuer-page');
   await expect(issuer).toHaveAttribute('data-kind','bank');
   await expect(issuer.locator('.kpis .kpi').first()).toBeVisible();
@@ -240,9 +242,14 @@ test('a bank gets its own overview and the auditor tab lists the findings',async
   await expect(hidden).toContainText('капитал / активы');
   await expect(hidden).not.toContainText('капитализация');
   // §4.1: the reason names the period and both sides of the balance.
-  await expect(auditor).toContainText('Баланс за 9 мес. 2026 не сходится: активы 14');
-  await expect(auditor).toContainText('разница 7,1%');
+  // Review of §4.1: the balance part follows the table, which balances for 9 months —
+  // the stale finding is not counted; 2018, outside the table, still is.
+  await expect(auditor).not.toContainText('Баланс за 9 мес. 2026');
+  await expect(auditor).toContainText('Баланс за 2018 не сходится: активы 108');
+  await expect(auditor).toContainText('разница 1,8%');
   await expect(auditor).toContainText('Капитализация не сходится с ценой');
+  await expect(auditor.locator('.card').filter({hasText:'Блокирующих ошибок'}).locator('b')).toHaveText('2');
+  await expect(issuer.getByRole('tab',{name:/Качество данных/})).toContainText('2');
   // §6: the issuer's own report, as filed: HMKB's line 3б is not line 3 less 3а.
   const filing=issuer.locator('.dqfiling');
   await expect(filing.getByRole('heading',{name:'Ошибки в отчётах эмитента'})).toBeVisible();

@@ -323,6 +323,6 @@ def ticker_badge(ticker: str) -> dict[str, Any]:
         "reasons": [r["message"] for r in blocking[:5]],
         # What the page words in its own language (period, lines, amounts).
         "blocking_findings": [{k: r.get(k) for k in ("rule_code", "metric", "message", "expected", "actual",
-                                                      "deviation", "input")} for r in blocking[:20]],
+                                                      "deviation", "input")} for r in blocking],
         "last_run_at": (run or {}).get("finished_at"),
     }
