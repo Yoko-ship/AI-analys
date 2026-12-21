@@ -263,8 +263,39 @@ async def financial_passport(ticker: str, period: str, field: str, form: str='NS
         from financial_ingestion.publication import passport
         result = await loop.run_in_executor(None, partial(passport, ticker, period, field, scope=scope))
     else:
-        result = await loop.run_in_executor(None, partial(catalogue_evidence.get_financial_value_passport, ticker, period, field, form))
+        result = (await asyncio.to_thread(_settled_assets_passport, ticker, period, field, form)
+                  or await loop.run_in_executor(None, partial(catalogue_evidence.get_financial_value_passport, ticker, period, field, form)))
     return {'ok': True, 'ticker': ticker.strip().upper(), 'contract_version': 'financial-passport-v1', **result}
+
+
+def _settled_assets_passport(ticker: str, period: str, field: str, form: str) -> dict[str, Any] | None:
+    """The passport of an annual asset total the next year's opening settled.
+
+    The table shows the opening (BIOK 2024: 137 385 868 thousand from the 2025
+    quarterlies); the filed cell, 94 799 303, is the figure that was rejected,
+    so it must not be presented as the confirmed source of the shown value.
+    """
+    if form != 'NSBU' or field != 'total_assets' or not re.fullmatch(r'\d{4}', str(period or '')):
+        return None
+    year = catalogue_snapshots.get_financials_series(ticker.strip().upper(), form).get(period) or {}
+    confirmed = year.get('assets_confirmed_by')
+    if not confirmed or year.get('total_assets') is None:
+        return None
+    scale = catalogue_fields.NSBU_THOUSANDS_UZS
+    links = []
+    for source in confirmed.get('periods') or []:
+        source_year, quarter = int(source[:4]), int(source[-1])
+        report = next((r for r in catalogue_filings.get_company_reports(ticker.strip().upper())
+                       if r.get('report_form') == 'NSBU' and r.get('year') == source_year
+                       and (r.get('quarter') or 0) == (0 if quarter == 4 else quarter)), None)
+        url = report and (report.get('excel_url_form1') or report.get('excel_url') or report.get('pdf_url'))
+        if url:
+            links.append({'url': url, 'period': source, 'code': ''})
+    return {'status': 'NEXT_OPENING', 'period': period, 'field': field, 'standard': form,
+            'value': year['total_assets'] * scale,
+            'filed_value': confirmed['filed'] * scale if confirmed.get('filed') is not None else None,
+            'source_periods': list(confirmed.get('periods') or []), 'filing_links': links,
+            'reason': 'The annual total is replaced by the opening balance of the following filings.'}
 
 
 async def financial_series(ticker: str, freq: str='annual', form: str='NSBU', scope: str | None=None) -> dict[str, Any]:

@@ -129,9 +129,31 @@ def _withhold_balance(data: dict[str, Any]) -> list[dict[str, Any]]:
     return notes
 
 
+def _withhold_ratios_on_replaced_assets(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """Ratios the source worked out from an asset total the page replaced.
+
+    The indicator feed computes ROA and debt ratio from the filed total; where
+    that total gave way to the next year's opening (BIOK 2024: 94 799 303 filed,
+    137 385 868 settled) they describe a balance the page no longer shows —
+    ROA 33.73% beside assets on which it would be 23.28%. They are withheld,
+    with their own note, rather than recomputed under another definition.
+    """
+    series = data.get('series') or {}
+    notes = []
+    for gap in data.get('data_gaps') or []:
+        if gap.get('code') != 'ASSETS_FROM_NEXT_OPENING':
+            continue
+        period = gap.get('period')
+        held = [ratio for ratio, inputs in RATIO_INPUTS.items() if 'total_assets' in inputs
+                and ((series.get(ratio) or {}).get('values') or {}).pop(period, None) is not None]
+        if held:
+            notes.append({'period': period, 'code': 'RATIO_ON_REPLACED_ASSETS', 'fields': held})
+    return notes
+
+
 def apply(data: dict[str, Any]) -> dict[str, Any]:
     series = data.get('series') or {}
-    mismatched = _withhold_balance(data)
+    mismatched = _withhold_balance(data) + _withhold_ratios_on_replaced_assets(data)
     copied = copied_lines(series)
     for period, fields in copied.items():
         for field in fields:

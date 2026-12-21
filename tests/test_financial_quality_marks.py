@@ -167,3 +167,44 @@ def test_the_finance_table_withholds_a_balance_no_later_filing_settles(monkeypat
     assert '2024' not in result['series'].get('roa', {}).get('values', {})
     assert result['series']['net_profit']['values']['2024'] == 31978705 * thousand
     assert any(g['code'] == 'BALANCE_MISMATCH' and g['period'] == '2024' for g in result['data_gaps'])
+
+
+def test_ratios_the_source_built_on_the_replaced_assets_are_withheld():
+    # BIOK 2024: the feed's ROA 33.73% and debt ratio 27.64% divide by the
+    # filed 94 799 303; on the settled 137 385 868 they would be 23.28% and
+    # 19.08%. ROE does not use assets and stays.
+    data = balance(137_385_868, 111_178_602, 26_207_266)
+    data['series'].update({name: {'unit': '%', 'values': {'2024': value}} for name, value in
+                           (('roa', 33.73), ('debt_ratio', 27.64), ('roe', 46.62))})
+    data['data_gaps'] = [{'period': '2024', 'code': 'ASSETS_FROM_NEXT_OPENING', 'fields': ['total_assets'],
+                          'filed_value': 94_799_303 * thousand, 'source_periods': ['2025Q1', '2025Q3']}]
+    quality_marks.apply(data)
+    assert data['series']['roa']['values'] == {}
+    assert data['series']['debt_ratio']['values'] == {}
+    assert data['series']['roe']['values'] == {'2024': 46.62}
+    assert data['series']['total_assets']['values'] == {'2024': 137_385_868 * thousand}
+    note = next(g for g in data['data_gaps'] if g['code'] == 'RATIO_ON_REPLACED_ASSETS')
+    assert note == {'period': '2024', 'code': 'RATIO_ON_REPLACED_ASSETS', 'fields': ['roa', 'debt_ratio']}
+
+
+def test_a_balance_without_a_replaced_total_keeps_its_ratios():
+    data = balance(137_385_868, 111_178_602, 26_207_266)
+    data['series']['roa'] = {'unit': '%', 'values': {'2024': 23.28}}
+    quality_marks.apply(data)
+    assert data['series']['roa']['values'] == {'2024': 23.28}
+    assert not data['data_gaps']
+
+
+def test_the_passport_of_a_settled_total_names_the_opening_not_the_filed_cell(monkeypatch, tmp_path):
+    import asyncio
+    from server.company import financials
+
+    _biok(monkeypatch, tmp_path, 111178602)
+    passport = asyncio.run(financials.financial_passport('BIOK', '2024', 'total_assets'))
+    assert passport['status'] == 'NEXT_OPENING'
+    assert passport['value'] == 137385868 * thousand
+    assert passport['filed_value'] == 94799303 * thousand
+    assert passport['source_periods'] == ['2025Q1']
+    # A total the filing settles itself keeps its ordinary passport.
+    other = asyncio.run(financials.financial_passport('BIOK', '2024', 'total_equity'))
+    assert other['status'] != 'NEXT_OPENING'

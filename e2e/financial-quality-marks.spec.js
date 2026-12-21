@@ -135,6 +135,11 @@ test('a balance whose sides disagree is blank with its reason; a settled year-en
         data_gaps: [{period: '2024', code: 'ASSETS_FROM_NEXT_OPENING', fields: ['total_assets'], severity: 'info',
           filed_value: 94.8e9, source_periods: ['2025Q1', '2025Q3']}]}});
     }
+    if (url.pathname === '/api/company/BIOK/financials/passport') {
+      return route.fulfill({json: {ok: true, status: 'NEXT_OPENING', period: '2024', field: 'total_assets',
+        value: 137.39e9, filed_value: 94.8e9, source_periods: ['2025Q1', '2025Q3'],
+        filing_links: [{url: 'https://new-api.openinfo.uz/api/v2/reports/export-excel/?report_id=16816', period: '2025Q1', code: ''}]}});
+    }
     return route.fulfill({json: {ok: true, items: [], companies: [], securities: {}}});
   });
   const row = label => page.locator('.fin-table tbody tr').filter({has: page.locator('th', {hasText: label})}).first();
@@ -144,7 +149,7 @@ test('a balance whose sides disagree is blank with its reason; a settled year-en
   await page.getByRole('button', {name: 'Balance Sheet', exact: true}).click();
   const assets2018 = row('Total Assets').locator('td').last();
   await expect(assets2018).toHaveText('—');
-  await expect(assets2018).toHaveAttribute('title', /do not equal equity plus liabilities/);
+  await expect(assets2018).toHaveAttribute('title', /Total assets \(107\.89 bn\) do not equal equity plus liabilities \(109\.85 bn\)/);
   await expect(page.locator('details.panel')).toContainText('2018');
   await expect(page.locator('details.panel')).not.toContainText('undefined');
 
@@ -153,6 +158,15 @@ test('a balance whose sides disagree is blank with its reason; a settled year-en
   await page.getByRole('button', {name: 'Balance Sheet', exact: true}).click();
   await expect(row('Total Assets').locator('td').last()).not.toHaveText('—');
   const note = page.locator('details.panel li').filter({hasText: 'opening balance'});
-  await expect(note).toContainText('3 months 2025, 9 months 2025');
+  await expect(note).toContainText('(94.8 bn)');
+  await expect(note).toContainText('the 3-month and 9-month 2025 filings');
   await expect(note).not.toContainText('undefined');
+  // The value's passport names the opening, not the rejected filed cell.
+  await row('Total Assets').locator('td').last().getByRole('button').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText("Next year's opening balance");
+  await expect(dialog).toContainText('total assets of 94.8 bn');
+  await expect(dialog).toContainText('Shown is 137.39 bn');
+  await expect(dialog.getByRole('link')).toContainText('3 months 2025');
+  await expect(dialog).not.toContainText('2025Q1');
 });
