@@ -161,14 +161,22 @@ def unbalanced(series: dict[str, Any]) -> dict[str, tuple[float, float]]:
             if balance_mismatch(total, equity.get(period), liabilities.get(period))}
 
 
+def balance_mismatch_note(period: str, assets: float, funding: float) -> dict[str, Any]:
+    """The one note of a balance whose two sides disagree, wherever that is
+    found: a published series here, a filing's own passive total
+    (server.company.financials.filed_balances), a bank form's checks
+    (bank_history.refusal). Sides in UZS."""
+    return {'period': period, 'code': 'BALANCE_MISMATCH', 'fields': list(BALANCE_FIELDS),
+            'assets': assets, 'equity_and_liabilities': funding}
+
+
 def _withhold_balance(data: dict[str, Any]) -> list[dict[str, Any]]:
     series = data.get('series') or {}
     notes = []
     for period, (total, funding) in unbalanced(series).items():
         for field in BALANCE_FIELDS:
             series[field]['values'].pop(period, None)
-        notes.append({'period': period, 'code': 'BALANCE_MISMATCH', 'fields': list(BALANCE_FIELDS),
-                      'assets': total, 'equity_and_liabilities': funding})
+        notes.append(balance_mismatch_note(period, total, funding))
     # A balance withheld here or before (server.company.financials
     # .filed_balances holds it to the filing's own passive total) takes the
     # ratios struck on it: CBSK 2021's ROA of 0.15% stood on ×100 assets.
@@ -273,6 +281,35 @@ def _withhold_unfilled_balance(data: dict[str, Any]) -> None:
     data['data_gaps'] = [g for g in gaps if not any(g is e for e in emptied)]
 
 
+def _named_once(data: dict[str, Any]) -> None:
+    """A line is named once per period and reason. Two passes can each find
+    the same gap — the quarterly chain and the bank form both said AGBA
+    2026Q3's net profit lacks the prior quarter — and the page listed the
+    sentence twice. The first note keeps the line; a note left naming
+    nothing goes. «Not fully collected» (MISSING_FINANCIAL_FIELDS) is the
+    reason of last resort: a line another note explains is not named under
+    it too (QZSM 2026Q3: its revenue lacked the prior quarter and was also
+    «not fully collected»)."""
+    generic = 'MISSING_FINANCIAL_FIELDS'
+    seen: set[tuple[Any, Any, str]] = {
+        (gap.get('period'), generic, field)
+        for gap in data.get('data_gaps') or [] if gap.get('code') != generic
+        for field in (gap.get('fields') or ([gap['field']] if gap.get('field') else []))}
+    kept = []
+    for gap in data.get('data_gaps') or []:
+        if 'fields' not in gap:
+            if gap.get('field'):
+                seen.add((gap.get('period'), gap.get('code'), gap['field']))
+            kept.append(gap)
+            continue
+        fields = [f for f in gap['fields'] if (gap.get('period'), gap.get('code'), f) not in seen]
+        seen.update((gap.get('period'), gap.get('code'), f) for f in fields)
+        if gap['fields'] and not fields:
+            continue
+        kept.append({**gap, 'fields': fields} if fields != gap['fields'] else gap)
+    data['data_gaps'] = kept
+
+
 def apply(data: dict[str, Any]) -> dict[str, Any]:
     series = data.get('series') or {}
     _withhold_unfilled_balance(data)
@@ -287,4 +324,5 @@ def apply(data: dict[str, Any]) -> dict[str, Any]:
         {'period': p, 'code': 'LINES_COPIED', 'fields': f} for p, f in copied.items()]
     for field, periods in marks(series).items():
         series[field]['warnings'] = periods
+    _named_once(data)
     return data

@@ -276,6 +276,7 @@ def filed_balances(rows: dict[str, dict[str, Any]], reviewed: Any = ()) -> tuple
 
     Returns (the usable rows, the periods with no usable filing, the notes).
     """
+    from server.company import quality_marks
     kept: dict[str, dict[str, Any]] = {}
     unusable: set[str] = set()
     notes: list[dict[str, Any]] = []
@@ -318,9 +319,8 @@ def filed_balances(rows: dict[str, dict[str, Any]], reviewed: Any = ()) -> tuple
         # nought total is a blank cell (KVTS 2026Q3) and settles nothing.
         if stated and assets is not None and catalogue_fields.balance_mismatch(assets, stated, 0.0):
             fields = {**fields, **{name: None for name in BALANCE_SIDE_FIELDS}}
-            notes.append({'period': period, 'code': 'BALANCE_MISMATCH', 'fields': list(BALANCE_SIDE_FIELDS),
-                          'assets': assets * catalogue_fields.NSBU_THOUSANDS_UZS,
-                          'equity_and_liabilities': stated * catalogue_fields.NSBU_THOUSANDS_UZS})
+            notes.append(quality_marks.balance_mismatch_note(period, assets * catalogue_fields.NSBU_THOUSANDS_UZS,
+                                                             stated * catalogue_fields.NSBU_THOUSANDS_UZS))
         kept[period] = fields
     return kept, unusable, notes
 
@@ -636,12 +636,15 @@ def _bank_form_years(data: dict[str, Any], ticker: str, issuer_id: Any) -> None:
              if quarterly or int(period) <= last_fy}
     if not filed:
         return
-    refused: dict[str, dict[str, str]] = {}
+    refused: dict[str, dict[str, dict[str, Any]]] = {}
     found = bank_history.cells(ticker, issuer_id, 'bank', sorted(filed), totals=True, refused=refused)
     blank = {period for period, forms in filed.items() if all(_blank_balance(doc) for doc in forms)}
-    # A quarter the listing lacks is left to the quarterly feed.
-    added = [] if quarterly else [period for period in sorted(filed) if period not in have and any(
-        metric in found.get(period, {}) for metric in ('total_assets', 'net_income', 'interest_income'))]
+    # A quarter the listing lacks is left to the quarterly feed. A year whose
+    # balance the form states and its checks refuse is a year all the same
+    # (GRBK 2021): its column carries the reason.
+    added = [] if quarterly else [period for period in sorted(filed) if period not in have and (any(
+        metric in found.get(period, {}) for metric in ('total_assets', 'net_income', 'interest_income'))
+        or ('total_assets' in refused.get(period, {}) and not all(_blank_balance(doc) for doc in filed[period])))]
     shown = (have & set(filed)) | set(added)
     series = data.setdefault('series', {})
     for period in shown:
@@ -676,25 +679,34 @@ def _bank_form_years(data: dict[str, Any], ticker: str, issuer_id: Any) -> None:
                 g.get('period') == period and g.get('code') == 'ASSETS_FROM_PASSIVE_TOTAL' for g in gaps):
             gaps.append({'period': period, 'code': 'ASSETS_FROM_PASSIVE_TOTAL', 'fields': ['total_assets'],
                          'severity': 'info'})
+    from server.company import quality_marks
     for period in sorted(shown - blank, reverse=True):
-        # A total the form's own arithmetic refused (GRBK 2021: line 14 of
-        # 1 063 bn against line 31 of 604 bn) is named, not left blank, under
-        # the check's own reason where the page can tell it.
+        # A total the form's own arithmetic refused is named under the
+        # check's own reason (bank_history.refusal), never «not collected».
+        # Two sides that disagree (GRBK 2021: line 14 of 1 063 bn against
+        # 25 + 30 of 604 bn) are one note with both sides, as a commercial
+        # balance's; a nought asset total among them is a blank one
+        # (NO_ASSET_TOTAL; GRBK 2024), not one of two disagreeing totals.
         for metric, name in BANK_FORM_TOTALS.items():
             if metric == 'cash' or metric in found.get(period, {}):
                 continue
-            reason = refused.get(period, {}).get(metric)
-            code = reason if reason in BANK_TOTAL_REASONS else 'MISSING_FINANCIAL_FIELDS'
-            noted = next((g for g in gaps if g.get('period') == period and g.get('code') == code and 'fields' in g), None)
+            why = refused.get(period, {}).get(metric) or {'code': 'MISSING_FINANCIAL_FIELDS'}
+            note = {'period': period, 'code': why['code'], 'fields': [name]}
+            if why['code'] == 'BALANCE_MISMATCH' and why.get('assets') is not None:
+                note = (quality_marks.balance_mismatch_note(
+                    period, float(why['assets']) * catalogue_fields.NSBU_THOUSANDS_UZS,
+                    float(why['equity_and_liabilities']) * catalogue_fields.NSBU_THOUSANDS_UZS)
+                    if why['assets'] > 0 else {'period': period, 'code': 'NO_ASSET_TOTAL',
+                                               'fields': list(NO_ASSET_TOTAL_FIELDS)})
+            noted = next((g for g in gaps if g.get('period') == period and g.get('code') == note['code']), None)
             if noted is None:
-                gaps.append({'period': period, 'code': code, 'fields': [name]})
-            elif name not in noted['fields']:
-                noted['fields'] = [*noted['fields'], name]
+                gaps.append(note)
+            elif name not in (noted.get('fields') or [noted.get('field')]):
+                if 'fields' in noted:
+                    noted['fields'] = [*noted['fields'], name]
+                else:
+                    gaps.append(note)
     data['data_gaps'] = gaps
-
-
-# Reasons a refused bank total is noted under (Financials.jsx gapReason).
-BANK_TOTAL_REASONS = {'INCONSISTENT_CUMULATIVE_INCOME', 'LINE_CHECK_FAILED', 'LINES_COPIED'}
 
 
 def _blank_balance(doc: dict[str, Any]) -> bool:
@@ -887,20 +899,23 @@ def _bank_income_statement(data: dict[str, Any], withheld: dict[str, str],
             gap = {**gap, 'fields': fields}
         gaps.append(gap)
     # A period without a total says why once: the filing was refused
-    # (bank_history.WITHHELD) or it is not there; a period that already has a
-    # note keeps that one.
+    # (bank_history.total_refusal) or it is not there. A note that already
+    # names the total, or one about the whole period (no line named), keeps
+    # it; a note about another line does not explain this one (OCBK 2025Q3:
+    # its net profit's note left the blank total income without a reason).
     shown = (total or {}).get('values', {})
-    noted = {gap.get('period') for gap in gaps}
+    explained = {gap.get('period') for gap in gaps
+                 if 'net_revenue' in (gap.get('fields') or [gap.get('field')]) or not (gap.get('fields') or gap.get('field'))}
     for p in data.get('periods') or []:
-        if p in shown:
+        if p in shown or p in explained:
             continue
         code = withheld.get(p, 'MISSING_FINANCIAL_FIELDS')
         # A note of the same reason (its net profit, _bank_form_years) names
-        # the total too; another note of the period stands for it.
+        # the total too.
         same = next((g for g in gaps if g.get('period') == p and g.get('code') == code and 'fields' in g), None)
         if same is not None:
-            same['fields'] = [*same['fields'], *(['net_revenue'] if 'net_revenue' not in same['fields'] else [])]
-        elif p not in noted:
+            same['fields'] = [*same['fields'], 'net_revenue']
+        else:
             gaps.append({'period': p, 'code': code, 'fields': ['net_revenue']})
     data['data_gaps'] = gaps
     _note_lines(data, [{'period': p, 'code': 'LINE_CHECK_FAILED', 'fields': (failed or {})[p]}

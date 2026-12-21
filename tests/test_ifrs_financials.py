@@ -172,7 +172,8 @@ def test_import_converts_millions_once_keeps_losses_and_source_pages(review):
 
 def test_api_uses_bank_lines_without_fabricating_revenue_or_nsbu_ratios(review, monkeypatch, authenticated_reader):
     run(review)
-    catalogue_financial_store.upsert_financials_cache("BRBN", "NSBU", 2024, 0, {"revenue": 99})
+    # A parsed row, read from its filing (report 1).
+    catalogue_financial_store.upsert_financials_cache("BRBN", "NSBU", 2024, 0, {"revenue": 99}, 1)
     monkeypatch.setattr(catalogue_facts, 'get_facts', lambda *a, **kw: [
         {"field": "roe", "period": "2024", "value_num": 99, "dataset": "financial_indicators"}])
     got = TestClient(api.app).get("/api/company/BRBN/financials?form=MSFO").json()

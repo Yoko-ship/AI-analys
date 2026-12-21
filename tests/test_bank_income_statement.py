@@ -257,9 +257,12 @@ def test_a_withheld_total_names_why_and_each_period_is_noted_once(monkeypatch, i
     gaps = [{'period': '2024', 'code': 'VALUE_QUARANTINE', 'field': 'total_equity'}]
     result = presented(monkeypatch, stored_series(3230868672000), ticker='ALKB', issuer_id='alkb',
                        periods=('2025', '2024'), gaps=gaps)
+    # 2024's note on its equity does not explain its blank total income
+    # (OCBK 2025Q3), which keeps a note of its own.
     assert result['data_gaps'] == [
         {'period': '2024', 'code': 'VALUE_QUARANTINE', 'field': 'total_equity'},
         {'period': '2025', 'code': 'ZERO_GROSS_LINE', 'fields': ['net_revenue']},
+        {'period': '2024', 'code': 'MISSING_FINANCIAL_FIELDS', 'fields': ['net_revenue']},
     ]
 
 
@@ -549,7 +552,8 @@ def test_a_blank_bank_filing_adds_no_year(monkeypatch, isolated_store):
 def test_a_bank_form_year_whose_balance_does_not_add_up_shows_its_income_and_names_the_gap(monkeypatch, isolated_store):
     # GRBK's 2021 annual files total assets (line 14) of 1 063 bn against
     # liabilities and equity (line 31) of 604 bn: the totals are withheld, the
-    # income statement still stands, and the missing totals are named.
+    # income statement still stands, and the totals are named under the
+    # reason any balance gets whose sides disagree, with both sides.
     book = workbook('tnbn_2021_bank_form.json')
     code_row(book, '14', 'BANK_BS')['cells'][1] = bank_line(book, 'BANK_BS', '14') * 2
     record(book, ticker='TNBN', issuer_id='22', year=2021, quarter=0)
@@ -557,8 +561,11 @@ def test_a_bank_form_year_whose_balance_does_not_add_up_shows_its_income_and_nam
     assert result['periods'] == ['2025', '2021']
     assert '2021' not in result['series'].get('total_assets', {}).get('values', {})
     assert result['series']['net_profit']['values']['2021'] == bank_line(book, 'BANK_PL', '11') * 1000
-    missing = [g for g in result['data_gaps'] if g['period'] == '2021' and g['code'] == 'MISSING_FINANCIAL_FIELDS']
-    assert missing and 'total_assets' in missing[0]['fields']
+    mismatch = [g for g in result['data_gaps'] if g['period'] == '2021' and g['code'] == 'BALANCE_MISMATCH']
+    assert mismatch and mismatch[0]['assets'] == bank_line(book, 'BANK_BS', '14') * 1000
+    assert mismatch[0]['equity_and_liabilities'] == bank_line(book, 'BANK_BS', '31') * 1000
+    assert not [g for g in result['data_gaps'] if g['period'] == '2021' and g['code'] == 'MISSING_FINANCIAL_FIELDS'
+                and 'total_assets' in (g.get('fields') or [])]
 
 
 def test_a_bank_form_year_total_cites_its_filing(monkeypatch, isolated_store):

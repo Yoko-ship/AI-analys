@@ -173,7 +173,7 @@ def refresh_financials_from_pdf(tickers: list[str] | None = None, limit: int = 8
         params = list(tickers)
     rows = conn.execute(
         f"""
-        SELECT r.ticker, c.company_name, c.org_id, r.period_type, r.year, r.quarter
+        SELECT r.ticker, c.company_name, c.org_id, r.period_type, r.year, r.quarter, r.pdf_url
         FROM catalog_reports r
         JOIN catalog_companies c ON c.ticker = r.ticker
         LEFT JOIN catalog_financials f ON f.ticker = r.ticker AND f.form = 'NSBU'
@@ -185,6 +185,9 @@ def refresh_financials_from_pdf(tickers: list[str] | None = None, limit: int = 8
 
     best: dict[str, tuple] = {}  # newest report per ticker (annual beats quarter)
     for r in rows:
+        # A period that has not ended is no report, as every writer holds.
+        if catalogue_periods._is_future_period(r["year"], r["quarter"] or 0):
+            continue
         rank = (1 if r["period_type"] == "annual" else 0, r["year"], r["quarter"] or 0)
         if r["ticker"] not in best or rank > best[r["ticker"]][0]:
             best[r["ticker"]] = (rank, r)
@@ -212,30 +215,39 @@ def refresh_financials_from_pdf(tickers: list[str] | None = None, limit: int = 8
             nsbu = [d for d in docs["items"]
                     if d.get("report_form") == "NSBU" and d.get("pdf_url")
                     and str(d.get("organization_id")) == str(org_id)]
-            if not nsbu:
+            # The figures are stored under the catalogued report's period, so
+            # they are read from that report's own document: the issuer's
+            # newest document is another period (a seeded «2026 annual» of
+            # OCBK was a 2025 filing's line 25 under the running year).
+            own = [d for d in nsbu if r["pdf_url"] and d.get("pdf_url") == r["pdf_url"]]
+            if not own:
                 continue
-            nsbu.sort(key=lambda d: (d.get("period_type") == "annual", str(d.get("published_at") or "")), reverse=True)
-            fin = parse_nsbu_pdf_financials(session, nsbu[0]["pdf_url"])
+            fin = parse_nsbu_pdf_financials(session, own[0]["pdf_url"])
         except Exception as exc:  # noqa: BLE001
             errors.append({"ticker": ticker, "error": str(exc)})
             continue
         if fin.get("net_income") is None and fin.get("revenue") is None:
             continue
+        import provenance
+        quarter = r["quarter"] or 0
+        report_id = provenance.report_id_for(ticker, "NSBU", "quarter" if quarter else "annual", r["year"],
+                                             quarter or None)
         c = catalogue_storage.get_catalog_conn()
         with c:
             c.execute(
                 """
                 INSERT INTO catalog_financials
                     (ticker, form, year, quarter, revenue, gross_profit, cash,
-                     total_liabilities, net_income, operating_income)
-                VALUES (?, 'NSBU', ?, ?, ?, NULL, ?, ?, ?, NULL)
+                     total_liabilities, net_income, operating_income, report_id)
+                VALUES (?, 'NSBU', ?, ?, ?, NULL, ?, ?, ?, NULL, ?)
                 ON CONFLICT(ticker, form, year, quarter) DO UPDATE SET
                     revenue = excluded.revenue, cash = excluded.cash,
                     total_liabilities = excluded.total_liabilities,
-                    net_income = excluded.net_income, updated_at = datetime('now')
+                    net_income = excluded.net_income, report_id = excluded.report_id,
+                    updated_at = datetime('now')
                 """,
-                (ticker, r["year"], r["quarter"] or 0, fin.get("revenue"),
-                 fin.get("cash"), fin.get("total_liabilities"), fin.get("net_income")),
+                (ticker, r["year"], quarter, fin.get("revenue"),
+                 fin.get("cash"), fin.get("total_liabilities"), fin.get("net_income"), report_id),
             )
         c.close()
         updated += 1

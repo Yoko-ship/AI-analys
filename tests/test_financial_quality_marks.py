@@ -397,3 +397,36 @@ def test_a_balance_line_of_a_year_with_no_asset_total_has_that_one_reason():
     assert [g['fields'] for g in gaps if g['code'] == 'FALSE_ZERO' and g['period'] == '2024'] == [['interest_expense']]
     assert {'period': '2024', 'code': 'MISSING_FINANCIAL_FIELDS', 'fields': ['net_profit']} in gaps
     assert {'period': '2022', 'code': 'FALSE_ZERO', 'fields': ['demand_deposits']} in gaps
+
+
+def test_a_line_is_named_once_per_reason_and_period():
+    """AGBA 2026Q3: the quarterly chain and the bank form each said its net
+    profit lacks the prior quarter, and the page listed the sentence twice."""
+    data = _years(net_profit={'2025': 1})
+    data['data_gaps'] = [
+        {'period': '2026Q3', 'code': 'MISSING_COMPARATIVE_INPUT', 'field': 'net_profit', 'required_period': '2026Q2'},
+        {'period': '2026Q3', 'code': 'MISSING_COMPARATIVE_INPUT', 'fields': ['net_profit', 'net_revenue']},
+        {'period': '2026Q2', 'code': 'MISSING_COMPARATIVE_INPUT', 'fields': ['net_profit']}]
+    quality_marks.apply(data)
+    assert data['data_gaps'] == [
+        {'period': '2026Q3', 'code': 'MISSING_COMPARATIVE_INPUT', 'field': 'net_profit', 'required_period': '2026Q2'},
+        {'period': '2026Q3', 'code': 'MISSING_COMPARATIVE_INPUT', 'fields': ['net_revenue']},
+        {'period': '2026Q2', 'code': 'MISSING_COMPARATIVE_INPUT', 'fields': ['net_profit']}]
+
+
+def test_a_line_with_its_own_reason_is_not_also_called_not_collected():
+    """QZSM 2026Q3: its revenue and net profit lack the prior quarter, and a
+    second note called the same lines «not fully collected». The generic
+    reason speaks only for lines no other note explains."""
+    data = _years(net_profit={'2025': 1})
+    data['data_gaps'] = [
+        {'period': '2026Q3', 'code': 'MISSING_FINANCIAL_FIELDS', 'fields': ['net_revenue', 'net_profit', 'cash']},
+        {'period': '2026Q3', 'code': 'MISSING_COMPARATIVE_INPUT', 'field': 'net_revenue', 'required_period': '2026Q2'},
+        {'period': '2026Q3', 'code': 'MISSING_COMPARATIVE_INPUT', 'field': 'net_profit', 'required_period': '2026Q2'},
+        {'period': '2026Q2', 'code': 'MISSING_FINANCIAL_FIELDS', 'fields': ['net_profit']}]
+    quality_marks.apply(data)
+    assert data['data_gaps'] == [
+        {'period': '2026Q3', 'code': 'MISSING_FINANCIAL_FIELDS', 'fields': ['cash']},
+        {'period': '2026Q3', 'code': 'MISSING_COMPARATIVE_INPUT', 'field': 'net_revenue', 'required_period': '2026Q2'},
+        {'period': '2026Q3', 'code': 'MISSING_COMPARATIVE_INPUT', 'field': 'net_profit', 'required_period': '2026Q2'},
+        {'period': '2026Q2', 'code': 'MISSING_FINANCIAL_FIELDS', 'fields': ['net_profit']}]

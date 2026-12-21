@@ -127,10 +127,43 @@ def _total(parts):
             'raw_label': 'Total income'}
 
 
-# Why a bank's total income was refused, as the Финансы gap note names it.
-WITHHELD = ('ZERO_GROSS_LINE', 'INCONSISTENT_CUMULATIVE_INCOME')
-
 _PASSIVE_CODES = ('14', '25', '30', '31')
+
+# What refused a form's figure, by the reason the page names it under
+# (Financials.jsx gapReason). A figure the form states and its checks refuse
+# is never «not collected» (MISSING_FINANCIAL_FIELDS): GRBK's 2021 annual
+# states both sides of its balance, 43% apart, and said «данные ещё не
+# получены». The sides disagreeing is BALANCE_MISMATCH wherever it is found
+# (server.company.quality_marks for a commercial balance).
+REFUSALS = {'SOURCE_BALANCE_MISMATCH': 'BALANCE_MISMATCH', 'STATEMENT_CHECKS_FAILED': 'LINE_CHECK_FAILED',
+            'LINE_CHECK_FAILED': 'LINE_CHECK_FAILED', 'LINES_COPIED': 'LINES_COPIED',
+            'INCONSISTENT_CUMULATIVE_INCOME': 'INCONSISTENT_CUMULATIVE_INCOME', 'ZERO_GROSS_LINE': 'ZERO_GROSS_LINE'}
+
+
+def refusal(cell):
+    """The page's reason for a refused cell. A quarter is its running total
+    less the one before (periods.calculate): with its own running total read
+    and the earlier one missing, what is lacking is the prior period."""
+    reason = cell.get('reason')
+    if reason == 'PERIOD_COVERAGE_MISSING':
+        return 'MISSING_COMPARATIVE_INPUT' if cell.get('components') else 'MISSING_FINANCIAL_FIELDS'
+    return REFUSALS.get(reason, 'MISSING_FINANCIAL_FIELDS')
+
+
+def total_refusal(parts):
+    """Why total income (interest + non-interest) is refused: the first
+    part's own reason (refusal), or None where neither part was refused."""
+    return next((code for p in parts if p.get('reason') and (code := refusal(p)) != 'MISSING_FINANCIAL_FIELDS'), None)
+
+
+def _refused(cell):
+    """A refused total's note: its reason, and for two sides that disagree
+    both of them (thousands), as a commercial balance's note states them."""
+    note = {'code': refusal(cell)}
+    issue = next((i for i in cell.get('reconciliation_issues') or () if i.get('code') == 'SOURCE_BALANCE_MISMATCH'), None)
+    if note['code'] == 'BALANCE_MISMATCH' and issue:
+        note.update(assets=Decimal(issue['reported_total']), equity_and_liabilities=Decimal(issue['reconciled_total']))
+    return note
 
 
 def _passive_totals(rows):
@@ -164,11 +197,12 @@ def _passive_totals(rows):
 
 def cells(ticker, issuer_id, kind, periods, withheld=None, failed=None, totals=False, refused=None):
     """Per period, the bank's usable lines. ``withheld``, when given, receives
-    the reason a period's total income was refused (one of WITHHELD);
+    the reason a period's total income was refused (total_refusal);
     ``failed`` the income lines held back by the form's arithmetic. With
     ``totals`` the balance totals and net profit (TOTAL_LINES, PROFIT_LINE)
-    are read as well, and ``refused`` receives the reason of each one the
-    checks held back."""
+    are read as well, and ``refused`` receives, for each one the checks held
+    back, its note (``_refused``: the page's reason, and the two sides of a
+    balance that disagree)."""
     fields = FIELDS | TOTAL_LINES if totals else FIELDS
     income_lines = {**INCOME_LINES, **PROFIT_LINE} if totals else INCOME_LINES
     import data_quality
@@ -232,13 +266,13 @@ def cells(ticker, issuer_id, kind, periods, withheld=None, failed=None, totals=F
             if total:
                 selected['total_income'] = total
             elif withheld is not None:
-                reason = next((p['reason'] for p in parts if p.get('reason') in WITHHELD), None)
+                reason = total_refusal(parts)
                 if reason:
                     withheld[period] = reason
         kept = {key: c for key, c in selected.items()
                 if c.get('quality') in {'valid', 'warn'} and c.get('value') is not None}
         if totals and refused is not None:
-            held_back = {metric: selected[metric]['reason'] for metric in TOTAL_LINES | set(PROFIT_LINE)
+            held_back = {metric: _refused(selected[metric]) for metric in TOTAL_LINES | set(PROFIT_LINE)
                          if metric in selected and metric not in kept and selected[metric].get('reason')}
             if held_back:
                 refused[period] = held_back

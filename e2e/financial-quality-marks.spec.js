@@ -103,6 +103,8 @@ test('notes name their line, merge repeated years and never print undefined', as
   await expect(blank).toHaveText('—');
   await expect(blank).not.toHaveAttribute('title', /undefined|taken from/);
   const notes = page.locator('details.panel li');
+  // Savings deposits are a balance line: their note is on the balance tab.
+  await page.getByRole('button', {name: 'Balance Sheet', exact: true}).click();
   await expect(notes).toHaveCount(2);
   await expect(notes.filter({hasText: '2021, 2022, 2023, 2024'})).toContainText('Savings deposits');
   await expect(page.locator('details.panel')).not.toContainText('earning_assets_estimate');
@@ -265,17 +267,17 @@ test('a note names only the rows on screen and stays short on a phone, in every 
     return route.fulfill({json: {ok: true, items: [], companies: [], securities: {}}});
   });
   const cases = [
-    {lang: 'ru', table: 'Таблица', named: ['Активы', 'Кредиты брутто', 'Срочные депозиты', 'Кредиты / депозиты'],
+    {lang: 'ru', table: 'Таблица', balance: 'Баланс', named: ['Активы', 'Кредиты брутто', 'Срочные депозиты', 'Кредиты / депозиты'],
       absent: ['Сберегательные депозиты', 'earning_assets_estimate', 'Доходные'], line31: 'строка 31',
       order: ['Активы', 'Обязательства', 'Капитал']},
-    {lang: 'uz', table: 'Jadval', named: ['Aktivlar', 'Yalpi kreditlar', 'Muddatli depozitlar', 'Kreditlar / depozitlar'],
+    {lang: 'uz', table: 'Jadval', balance: 'Balans', named: ['Aktivlar', 'Yalpi kreditlar', 'Muddatli depozitlar', 'Kreditlar / depozitlar'],
       absent: ['Jamg‘arma depozitlari', 'earning_assets_estimate'], line31: '31-satr',
       order: ['Aktivlar', 'Majburiyatlar', 'Kapital']},
-    {lang: 'en', table: 'Table', named: ['Total Assets', 'Gross loans', 'Term deposits', 'Loans / deposits'],
+    {lang: 'en', table: 'Table', balance: 'Balance Sheet', named: ['Total Assets', 'Gross loans', 'Term deposits', 'Loans / deposits'],
       absent: ['Savings deposits', 'earning_assets_estimate', 'Earning'], line31: 'line 31',
       order: ['Total Assets', 'Total Liabilities', 'Total Equity']},
   ];
-  for (const {lang, table, named, absent, line31, order} of cases) {
+  for (const {lang, table, balance, named, absent, line31, order} of cases) {
     await page.addInitScript(language => {
       localStorage.setItem('uz_stock_analyzer_token', 'member-documents');
       localStorage.setItem('uz_stock_analyzer_language', language);
@@ -283,6 +285,7 @@ test('a note names only the rows on screen and stays short on a phone, in every 
     }, lang);
     await page.goto('/company/GRBK?tab=financials');
     await page.getByRole('button', {name: table, exact: true}).click();
+    await page.getByRole('button', {name: balance, exact: true}).click();
     const panel = page.locator('details.panel');
     await panel.locator('summary').click();
     const notes = panel.locator('li');
@@ -303,6 +306,7 @@ test('a note names only the rows on screen and stays short on a phone, in every 
 
     await page.goto('/company/TNBN?tab=financials');
     await page.getByRole('button', {name: table, exact: true}).click();
+    await page.getByRole('button', {name: balance, exact: true}).click();
     await page.locator('details.panel summary').click();
     await expect(page.locator('details.panel li')).toContainText(line31);
   }
@@ -338,4 +342,57 @@ test('a note on a headline line keeps naming it when that line has no figure any
   for (const label of ['Total Assets', 'Total Equity', 'Net Profit']) await expect(panel).toContainText(label);
   await expect(panel.locator('li').filter({hasText: 'does not agree'})).toContainText('Net Profit');
   await expect(panel).not.toContainText('earning_assets_estimate');
+});
+
+test('each tab lists only the notes on its own rows and columns, under the columns\' labels', async ({page}) => {
+  // Review 21.12.2026: DRBK's Баланс tab listed «(Совокупные доходы, Чистая
+  // прибыль)», every tab listed years with no column, and quarterly notes
+  // said «2026Q3» under a header «Q3 2026».
+  const money = values => ({money: true, unit: 'UZS', values});
+  await page.route('**/api/**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/auth/me') return route.fulfill({json: {user: {id: 7, email: 'reader@example.test'}}});
+    if (url.pathname === '/api/company/DRBK/financials') {
+      return route.fulfill({json: {ok: true, standard: 'NSBU', freq: 'quarterly', organization_type: 'bank',
+        periods: ['2026Q3', '2026Q2'],
+        series: {interest_income: money({'2026Q2': 90e9}), net_profit: money({'2026Q2': 10e9}),
+          total_assets: money({'2026Q2': 4000e9}), total_liabilities: money({'2026Q2': 3500e9}),
+          total_equity: money({'2026Q2': 500e9})},
+        data_gaps: [{period: '2026Q3', code: 'MISSING_COMPARATIVE_INPUT', fields: ['net_revenue', 'net_profit']},
+          // OCBK: the same reason, one note with the quarter it needs and one
+          // without, read as one sentence and are one bullet.
+          {period: '2026Q2', code: 'FALSE_ZERO', fields: ['interest_income']},
+          {period: '2026Q2', code: 'MISSING_COMPARATIVE_INPUT', field: 'net_profit', required_period: '2026Q1'},
+          {period: '2026Q3', code: 'BALANCE_MISMATCH', fields: ['total_assets', 'total_equity', 'total_liabilities'],
+            assets: 4620e9, equity_and_liabilities: 4300e9},
+          {period: '2025Q4', code: 'MISSING_FINANCIAL_FIELDS', fields: ['net_profit']}]}});
+    }
+    return route.fulfill({json: {ok: true, items: [], companies: [], securities: {}}});
+  });
+  for (const [lang, table, balance, income] of [['ru', 'Таблица', 'Баланс', 'Прибыли и убытки'],
+    ['uz', 'Jadval', 'Balans', 'Foyda va zarar'], ['en', 'Table', 'Balance Sheet', 'Income Statement']]) {
+    await page.addInitScript(language => {
+      localStorage.setItem('uz_stock_analyzer_token', 'member-documents');
+      localStorage.setItem('uz_stock_analyzer_language', language);
+      sessionStorage.setItem('uz_sponsor_seen', '1');
+    }, lang);
+    await page.goto('/company/DRBK?tab=financials');
+    await page.getByRole('button', {name: table, exact: true}).click();
+    const panel = page.locator('details.panel');
+    await page.getByRole('button', {name: balance, exact: true}).click();
+    await panel.locator('summary').click();
+    // One note, the balance one, under the column's own label.
+    await expect(panel.locator('li')).toHaveCount(1);
+    await expect(panel.locator('li')).toContainText('Q3\u00a02026');
+    await expect(panel).not.toContainText('2026Q3');
+    await expect(panel).not.toContainText('2025');
+    await page.getByRole('button', {name: income, exact: true}).click();
+    // One bullet a reason, its periods in order, a quarter kept on one line
+    // with its year; the bullet of the newest period comes first.
+    await expect(panel.locator('li')).toHaveCount(2);
+    await expect(panel.locator('li').first()).toContainText('Q2\u00a02026, Q3\u00a02026');
+    await expect(panel.locator('li').last()).toContainText('Q2\u00a02026:');
+    await expect(panel).not.toContainText('4.62');
+    await expect(panel).not.toContainText('4,62');
+  }
 });

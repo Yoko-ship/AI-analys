@@ -144,3 +144,34 @@ def test_the_seed_stores_no_period_that_has_not_ended(tmp_path, monkeypatch):
         assert [r['ticker'] for r in conn.execute('SELECT ticker FROM catalog_financials')] == ['DONE']
     finally:
         conn.close()
+
+
+def test_a_seeded_row_stands_only_on_a_filing_of_its_period(tmp_path, monkeypatch):
+    # OCBK, QZSM and TKDMP carry a seeded «2026 annual», a year that has not
+    # ended, and BNGP 2022 a seeded annual no filing in the catalogue covers.
+    # Seeded rows are the July extractor's reading of some filing; with no
+    # filing of their period they say nothing the page can stand behind
+    # (problem report 21.12.2026: OCBK's «Q4 2026» net profit 417.18 bn).
+    import catalogue.snapshots as snapshots
+    last = catalogue_periods._latest_complete_fiscal_year()
+    seed = {'form': 'NSBU', 'generated_at': '2026-07-03', 'rows': [
+        {'ticker': 'HELD', 'form': 'NSBU', 'year': last, 'quarter': 0, 'net_income': 7.0},
+        {'ticker': 'LOST', 'form': 'NSBU', 'year': last, 'quarter': 0, 'net_income': 8.0},
+        {'ticker': 'OPEN', 'form': 'NSBU', 'year': last + 1, 'quarter': 0, 'net_income': 9.0}]}
+    seeded_database(tmp_path, monkeypatch, seed=seed, reports=[('HELD', last, 0, 'annual'), ('OPEN', last + 1, 3, 'quarter')])
+    assert snapshots.get_financials_series('HELD')[str(last)]['net_income'] == 7.0
+    assert str(last) not in snapshots.get_financials_series('LOST')
+    assert str(last + 1) not in snapshots.get_financials_series('OPEN')
+
+
+def test_no_row_makes_a_year_that_has_not_ended(tmp_path, monkeypatch):
+    # Whatever wrote it, an annual row of the current year is not a year.
+    import catalogue.snapshots as snapshots
+    monkeypatch.setenv('CATALOG_DB_PATH', str(tmp_path / 'catalog.db'))
+    last = catalogue_periods._latest_complete_fiscal_year()
+    conn = catalogue_storage.get_catalog_conn()
+    with conn:
+        conn.execute("INSERT INTO catalog_financials (ticker, form, year, quarter, net_income, total_assets, report_id) "
+                     "VALUES ('OPEN', 'NSBU', ?, 0, 9.0, 10.0, 77)", (last + 1,))
+    conn.close()
+    assert str(last + 1) not in snapshots.get_financials_series('OPEN')

@@ -54,8 +54,12 @@ def test_a_total_the_form_refuses_is_a_gap_not_the_feed_row(monkeypatch, isolate
     for field in ('total_assets', 'total_liabilities', 'total_equity'):
         assert '2025' not in series.get(field, {}).get('values', {}), field
     assert series['net_profit']['values']['2025'] == bank_line(book, 'BANK_PL', '11') * 1000
-    missing = [g for g in result['data_gaps'] if g['period'] == '2025' and g['code'] == 'MISSING_FINANCIAL_FIELDS']
-    assert missing and {'total_assets', 'total_liabilities', 'total_equity'} <= set(missing[0]['fields'])
+    # The reason is the one any balance gets whose sides disagree, with both
+    # sides — not «not collected» (MISSING_FINANCIAL_FIELDS).
+    notes = [g for g in result['data_gaps'] if g['period'] == '2025']
+    assert {'period': '2025', 'code': 'BALANCE_MISMATCH', 'fields': ['total_assets', 'total_equity', 'total_liabilities'],
+            'assets': 63_055_080_154_000, 'equity_and_liabilities': 31_527_540_077_000} in notes
+    assert not [g for g in notes if g['code'] == 'MISSING_FINANCIAL_FIELDS']
 
 
 def test_a_year_without_a_bank_form_keeps_the_feed_row(monkeypatch, isolated_store, isolated_terminal_journal):
@@ -122,3 +126,40 @@ def test_a_bank_form_year_passport_cites_the_form_even_where_the_feed_has_a_row(
         assert Decimal(result['source']['normalized_value']) == bank_line(book, form, code) * 1000, field
     # A year without a form keeps the feed's passport.
     assert asyncio.run(financials.financial_passport('ALKB', '2019', 'net_profit'))['source'] == {'title': 'feed'}
+
+
+def test_a_refused_bank_total_is_named_by_what_refused_it():
+    """bank_history.cells(totals=True) refuses a total for a reason of the
+    form's checks; the page names each by its own note, never «not collected»
+    (MISSING_FINANCIAL_FIELDS) for a figure that was read and refused."""
+    from financial_columns.bank_history import refusal
+    assert refusal({'reason': 'SOURCE_BALANCE_MISMATCH'}) == 'BALANCE_MISMATCH'
+    assert refusal({'reason': 'STATEMENT_CHECKS_FAILED'}) == 'LINE_CHECK_FAILED'
+    for same in ('LINE_CHECK_FAILED', 'LINES_COPIED', 'INCONSISTENT_CUMULATIVE_INCOME', 'ZERO_GROSS_LINE'):
+        assert refusal({'reason': same}) == same
+    # A quarter is its running total less the last one: with the last one
+    # missing, it is the prior period that is lacking (DRBK 2024Q4) ...
+    assert refusal({'reason': 'PERIOD_COVERAGE_MISSING', 'components': [{'value': '1'}]}) == 'MISSING_COMPARATIVE_INPUT'
+    # ... with its own running total missing, the figure was not read.
+    assert refusal({'reason': 'PERIOD_COVERAGE_MISSING', 'components': []}) == 'MISSING_FINANCIAL_FIELDS'
+
+
+def test_a_total_income_refused_for_a_missing_prior_quarter_says_so():
+    """A bank quarter's total income is interest plus non-interest income;
+    with the prior quarter's running totals missing both parts are refused,
+    and the total is named by that reason, not «not collected»."""
+    from financial_columns import bank_history
+    part = {'reason': 'PERIOD_COVERAGE_MISSING', 'components': [{'value': '1'}], 'value': None, 'quality': 'missing'}
+    assert bank_history.total_refusal([part, part]) == 'MISSING_COMPARATIVE_INPUT'
+    assert bank_history.total_refusal([{'reason': 'ZERO_GROSS_LINE'}, {}]) == 'ZERO_GROSS_LINE'
+    assert bank_history.total_refusal([{}, {}]) is None
+
+
+def test_a_blank_total_income_keeps_its_reason_beside_another_lines_note():
+    """OCBK 2025Q3: its net profit had a note, and the blank total income
+    beside it was left without one."""
+    from server.company import financials
+    data = {'periods': ['2025Q3'], 'series': {'interest_income': {'values': {}}},
+            'data_gaps': [{'period': '2025Q3', 'code': 'MISSING_FINANCIAL_FIELDS', 'fields': ['net_profit']}]}
+    financials._bank_income_statement(data, {'2025Q3': 'MISSING_COMPARATIVE_INPUT'})
+    assert {'period': '2025Q3', 'code': 'MISSING_COMPARATIVE_INPUT', 'fields': ['net_revenue']} in data['data_gaps']
