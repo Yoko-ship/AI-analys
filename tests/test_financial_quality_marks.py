@@ -143,7 +143,7 @@ def _biok(monkeypatch, tmp_path, opening_equity):
     c.close()
     financial_store.upsert_financials_cache('BIOK', 'NSBU', 2024, 0, {
         'revenue': 238093340, 'net_income': 31978705, 'total_assets': 94799303,
-        'total_equity': 111178602, 'total_liabilities': 26207266,
+        'total_equity': 111178602, 'total_liabilities': 26207266, 'cash': 17443960,
         'balance': {'assets_end': 94799303, 'equity_end': 111178602}})
     financial_store.upsert_financials_cache('BIOK', 'NSBU', 2025, 1, {
         'total_assets': 138999125, 'total_equity': 114650987, 'total_liabilities': 24348138,
@@ -159,6 +159,25 @@ def test_the_finance_table_names_the_filing_whose_opening_settled_the_assets(mon
     assert note == {'period': '2024', 'code': 'ASSETS_FROM_NEXT_OPENING', 'fields': ['total_assets'],
                     'severity': 'info', 'filed_value': 94799303 * thousand, 'source_periods': ['2025Q1']}
     assert not any(g['code'] == 'BALANCE_MISMATCH' for g in result['data_gaps'])
+
+
+def test_the_lines_of_a_replaced_asset_side_go_with_its_total(monkeypatch, tmp_path):
+    """BIOK's 2024 annual repeats 2023's whole asset side, not just line
+    400: its cash, 17 443 960 thousand, is 2023's to the thousand. Once the
+    opening of 2025 shows that side was not 2024's, a line from it is not a
+    2024 figure either — the page left it marked «?» as a possible copy."""
+    result = _biok(monkeypatch, tmp_path, 111178602)
+    assert '2024' not in result['series'].get('cash', {}).get('values', {})
+    note = next(g for g in result['data_gaps'] if g['code'] == 'ASSET_SIDE_REJECTED')
+    assert note == {'period': '2024', 'code': 'ASSET_SIDE_REJECTED', 'fields': ['cash'],
+                    'filed_value': 94799303 * thousand}
+
+
+def test_a_balance_no_later_filing_settles_keeps_its_cash(monkeypatch, tmp_path):
+    """Unsettled, which side is wrong cannot be told: the totals go, an asset
+    line stays as filed."""
+    result = _biok(monkeypatch, tmp_path, 111178000)
+    assert result['series']['cash']['values']['2024'] == 17443960 * thousand
 
 
 def test_the_finance_table_withholds_a_balance_no_later_filing_settles(monkeypatch, tmp_path):
@@ -254,3 +273,104 @@ def test_an_income_line_that_jumps_while_the_bank_holds_still_is_marked():
     for field in ('total_assets', 'total_liabilities', 'total_equity'):
         series[field]['values']['2021'] = series[field]['values']['2020']
     assert '2021' in quality_marks.marks(series)['interest_income']
+
+
+def _years(**lines):
+    """period → value per line, in thousands, as the page's series holds them."""
+    series = {name: money({p: v * thousand for p, v in values.items()}) for name, values in lines.items()}
+    periods = sorted({p for values in lines.values() for p in values}, reverse=True)
+    return {'periods': periods, 'series': series, 'data_gaps': []}
+
+
+def test_a_balance_repeating_the_year_before_is_withheld():
+    """IPKY's 2021 annual (Openinfo report 18100, approved 30.06.2022) states
+    «14. Итого активов» 6 956 685 328, «25. Итого обязательств» 5 765 513 851
+    and «30. Итого собственного капитала» 1 191 171 477 thousand — to the
+    thousand the balance of its 2020 annual (report 15587), while the two
+    income statements differ (net profit 251.2 bn against 366.3 bn). A balance
+    cannot stand still through a year of profit: the later filing repeats the
+    earlier one's, so its totals, the ratios struck on them and a cash line
+    that repeats too are withheld, and the note names the year repeated. A
+    single «?» on each line said only that the filing «may be a copy»."""
+    data = _years(total_assets={'2019': 5_327_477_102, '2020': 6_956_685_328, '2021': 6_956_685_328,
+                                '2022': 12_972_823_879},
+                  total_equity={'2019': 727_936_782, '2020': 1_191_171_477, '2021': 1_191_171_477,
+                                '2022': 2_059_156_086},
+                  total_liabilities={'2020': 5_765_513_851, '2021': 5_765_513_851},
+                  cash={'2020': 410_000_000, '2021': 410_000_000},
+                  net_profit={'2020': 251_187_495, '2021': 366_265_428})
+    data['series']['roe'] = {'unit': '%', 'money': False, 'values': {'2020': 21.1, '2021': 30.7}}
+    quality_marks.apply(data)
+    series = data['series']
+    for field in ('total_assets', 'total_equity', 'total_liabilities', 'cash', 'roe'):
+        assert '2021' not in series[field]['values'], field
+        assert '2020' in series[field]['values'], field
+    assert series['net_profit']['values']['2021'] == 366_265_428 * thousand
+    assert series['total_assets']['values']['2022'] == 12_972_823_879 * thousand
+    note = next(g for g in data['data_gaps'] if g['code'] == 'BALANCE_REPEATED')
+    assert note == {'period': '2021', 'code': 'BALANCE_REPEATED', 'source_period': '2020',
+                    'fields': ['total_assets', 'total_equity', 'total_liabilities', 'cash']}
+    # Nothing withheld is left marked «?».
+    assert '2021' not in (series['total_assets'].get('warnings') or {})
+
+
+def test_one_total_held_still_is_not_a_repeated_balance():
+    """Equity can hold still for a year (no profit kept, no new capital) while
+    assets move — MXUS's equity went 14 751 092 → 14 758 295 over 2021–22 —
+    and assets can hold still while equity moves: neither is a copied
+    balance. One line repeating keeps its «?» mark and stays."""
+    data = _years(total_assets={'2021': 18_758_352, '2022': 18_766_100},
+                  total_equity={'2021': 14_751_092, '2022': 14_751_092},
+                  total_liabilities={'2021': 4_007_260, '2022': 4_015_008})
+    quality_marks.apply(data)
+    assert data['series']['total_equity']['values']['2022'] == 14_751_092 * thousand
+    assert data['series']['total_equity']['warnings'] == {'2022': 'REPEATED_VALUE'}
+    assert not any(g['code'] == 'BALANCE_REPEATED' for g in data['data_gaps'])
+
+
+def test_a_dormant_year_that_earned_nothing_keeps_its_balance():
+    """A company that did nothing all year — net profit stated as nought —
+    closes on its opening balance; that is what it filed, not a copy."""
+    data = _years(total_assets={'2023': 900_000, '2024': 900_000},
+                  total_equity={'2023': 850_000, '2024': 850_000},
+                  net_profit={'2023': 0, '2024': 0})
+    quality_marks.apply(data)
+    assert data['series']['total_assets']['values']['2024'] == 900_000 * thousand
+    assert not any(g['code'] == 'BALANCE_REPEATED' for g in data['data_gaps'])
+
+
+def test_a_quarter_repeating_the_quarter_before_is_withheld():
+    data = _years(total_assets={'2025Q2': 50_000, '2025Q3': 50_000},
+                  total_equity={'2025Q2': 20_000, '2025Q3': 20_000},
+                  net_profit={'2025Q2': 300, '2025Q3': 450})
+    quality_marks.apply(data)
+    assert data['series']['total_assets']['values'] == {'2025Q2': 50_000 * thousand}
+    assert [(g['period'], g['source_period']) for g in data['data_gaps']] == [('2025Q3', '2025Q2')]
+
+
+def test_a_year_with_no_asset_total_shows_no_line_of_its_balance():
+    """GRBK's 2024 annual types each figure one row too high: «25. Итого
+    обязательств» is 0 and its liabilities, 1 394 671 794 thousand, sit in
+    «24. Другие обязательства», so the deposit rows read the row above them.
+    The balance totals were withheld, yet the bank lines drawn from the same
+    form — gross loans 797.0 bn, customer deposits 680.6 bn and their ratio —
+    stayed in the column under the note «баланс … не показан». Every balance
+    line of such a year goes, and the note names them; the income statement
+    and a well-formed year stay."""
+    lines = {'loans_gross': 797_002_929, 'customer_funds': 680_635_533, 'demand_deposits': 0,
+             'savings_deposits': 680_388_972, 'term_deposits': 246_561, 'earning_assets_estimate': 797_002_929}
+    data = _years(**{name: {'2024': value, '2022': value // 2} for name, value in lines.items()},
+                  interest_income={'2024': 258_410_269}, total_assets={'2022': 1_583_659_707})
+    data['series']['loans_to_deposits'] = {'unit': 'x', 'money': False, 'values': {'2024': 1.17, '2022': 1.17}}
+    data['data_gaps'] = [{'period': '2024', 'code': 'NO_ASSET_TOTAL',
+                          'fields': ['total_assets', 'total_equity', 'total_liabilities']}]
+    quality_marks.apply(data)
+    series = data['series']
+    for field in list(lines) + ['loans_to_deposits']:
+        assert '2024' not in series[field]['values'], field
+        assert '2022' in series[field]['values'], field
+    assert series['interest_income']['values'] == {'2024': 258_410_269 * thousand}
+    note = next(g for g in data['data_gaps'] if g['code'] == 'NO_ASSET_TOTAL')
+    assert note['fields'] == ['total_assets', 'total_equity', 'total_liabilities', 'loans_gross', 'customer_funds',
+                              'demand_deposits', 'savings_deposits', 'term_deposits', 'earning_assets_estimate',
+                              'loans_to_deposits']

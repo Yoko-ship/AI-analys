@@ -219,26 +219,31 @@ def derive_quarterly_series(cumulative: dict[str, Any],
     return sorted(periods, reverse=True), series
 
 
-def _fill_equity_by_identity(series: dict[str, dict[str, Any]]) -> None:
-    """Close the Капитал holes the sources leave, by the balance identity.
+def _close_balance_by_identity(series: dict[str, dict[str, Any]]) -> None:
+    """Close the Капитал and Обязательства holes the sources leave, by the
+    balance identity.
 
-    On every published balance assets = liabilities + equity, so a period that
-    states the first two states the third — the 2015-style «—» beside two
+    On every published balance assets = liabilities + equity, so a period
+    that states two of them states the third — the 2015-style «—» beside two
     filled lines is a presentation gap, not a missing fact (customer,
-    2026-08-16). Only periods with no equity of their own are filled: a figure
-    the feed or a filing carries always wins, including a filed zero.
+    2026-08-16). The register gives banks' and insurers' earlier years assets
+    and equity only (GRBK 2016–2022), leaving liabilities blank the same way.
+    Only periods with no figure of their own are filled: one the feed or a
+    filing carries always wins, including a filed zero. The asset total is
+    never derived: it is what each side is checked against, and derived from
+    a wrong liabilities line it would make a balance that always adds up.
     """
     assets = (series.get("total_assets") or {}).get("values", {})
-    liab = (series.get("total_liabilities") or {}).get("values", {})
-    entry = series.get("total_equity")
-    have = (entry or {}).get("values", {})
-    gap = {p: assets[p] - liab[p] for p in assets if p in liab and p not in have}
-    if not gap:
-        return
-    if entry is None:
-        entry = series["total_equity"] = {"unit": "UZS", "money": True,
-                                          "derived": True, "values": {}}
-    entry["values"].update(gap)
+    for name, other in (("total_equity", "total_liabilities"), ("total_liabilities", "total_equity")):
+        known = (series.get(other) or {}).get("values", {})
+        entry = series.get(name)
+        have = (entry or {}).get("values", {})
+        gap = {p: assets[p] - known[p] for p in assets if p in known and p not in have}
+        if not gap:
+            continue
+        if entry is None:
+            entry = series[name] = {"unit": "UZS", "money": True, "derived": True, "values": {}}
+        entry["values"].update(gap)
 
 
 async def financial_passport(ticker: str, period: str, field: str, form: str='NSBU', scope: str | None=None) -> dict[str, Any]:
@@ -809,7 +814,7 @@ async def _financial_series(ticker: str, freq: str='annual', form: str='NSBU', s
             margin = {p: round(prof[p] / rev[p] * 100.0, 4) for p in rev if rev.get(p) and p in prof}
             if margin:
                 series['net_margin'] = {'unit': '%', 'money': False, 'derived': True, 'values': margin}
-            _fill_equity_by_identity(series)
+            _close_balance_by_identity(series)
             for p in q_periods:
                 missing = [field for field in ('net_revenue', 'net_profit', 'total_assets', 'total_equity', 'total_liabilities') if (series.get(field) or {}).get('values', {}).get(p) is None]
                 if missing:
@@ -900,16 +905,27 @@ async def _financial_series(ticker: str, freq: str='annual', form: str='NSBU', s
         reviewed_annuals = {period[:4] for correction_ticker in correction_tickers for period in (correction_periods_for(correction_ticker) if standard == 'NSBU' else {}) if period.endswith('Q4')}
         usable_filed: set[str] = set()
         settled_assets: dict[str, dict[str, Any]] = {}
+        no_asset_total: set[str] = set()
         feed_periods = set(periods)
         for period, fields in (filed or {}).items():
             if len(period) != 4 or not period.isdigit() or int(period) > last_fy:
                 continue
-            if period not in reviewed_annuals:
-                fields, problem = catalogue_fields.usable_filing(fields)
-                if problem is not None and problem["code"] != "no_balance":
-                    if period not in feed_periods:
-                        purged_empty.add(period)
-                    continue
+            checked, problem = catalogue_fields.usable_filing(fields)
+            if problem is not None and problem["code"] == "no_balance":
+                # A nought asset total is no balance, reviewed or not: the
+                # register copies the filed lines (GRBK 2024 «14. Итого
+                # активов» 0, «25. Итого обязательств» 0, the totals typed a
+                # line too high), and the year's other balance figures —
+                # the feed's among them — stand on that same broken form.
+                fields = checked
+                no_asset_total.add(period)
+                periods.add(period)
+                for name in catalogue_fields.UNFILLED_BALANCE_KEYS:
+                    (series.get(name) or {}).get('values', {}).pop(period, None)
+            elif problem is not None and period not in reviewed_annuals:
+                if period not in feed_periods:
+                    purged_empty.add(period)
+                continue
             usable_filed.add(period)
             confirmed = fields.get('assets_confirmed_by')
             if confirmed:
@@ -922,6 +938,13 @@ async def _financial_series(ticker: str, freq: str='annual', form: str='NSBU', s
                     'filed_value': (confirmed['filed'] * catalogue_fields.NSBU_THOUSANDS_UZS
                                     if confirmed.get('filed') is not None else None),
                     'source_periods': list(confirmed.get('periods') or [])}
+                rejected = [name for name in confirmed.get('withheld') or () if name in FILED.values()]
+                for name in rejected:
+                    (series.get(name) or {}).get('values', {}).pop(period, None)
+                if rejected:
+                    settled_assets[f'{period}:lines'] = {
+                        'period': period, 'code': 'ASSET_SIDE_REJECTED', 'fields': rejected,
+                        'filed_value': settled_assets[period]['filed_value']}
             for src, name in FILED.items():
                 if fields.get(src) is None:
                     continue
@@ -988,15 +1011,17 @@ async def _financial_series(ticker: str, freq: str='annual', form: str='NSBU', s
         derived = {p: round(prof[p] / rev[p] * 100.0, 4) for p in rev if rev.get(p) and p in prof}
         if derived:
             series['net_margin'] = {'unit': '%', 'money': False, 'derived': True, 'values': derived}
-        _fill_equity_by_identity(series)
+        _close_balance_by_identity(series)
         if audits:
             from catalogue.organization import organization_kind
             kind = organization_kind(ticker, name=(index or {}).get('company_name'), sector=(index or {}).get('sector'))
             reviewed_annual.add_history_ratios(audits, ticker, kind, series)
         for p, source in sorted(period_sources.items(), reverse=True):
             data_gaps.append({'period': p, 'code': 'FROM_COMPARATIVE', 'severity': 'info', **source})
-        data_gaps.extend(note for p, note in sorted(settled_assets.items(), reverse=True)
-                         if p in periods and p not in period_sources)
+        data_gaps.extend({'period': p, 'code': 'NO_ASSET_TOTAL', 'fields': ['total_assets', 'total_equity', 'total_liabilities']}
+                         for p in sorted(no_asset_total - set(period_sources), reverse=True) if p in periods)
+        data_gaps.extend(note for note in sorted(settled_assets.values(), key=lambda n: n['period'], reverse=True)
+                         if note['period'] in periods and note['period'] not in period_sources)
         for p in sorted(annual_years - periods, reverse=True):
             if int(p) <= last_fy and (not any((gap['period'] == p for gap in data_gaps))):
                 data_gaps.append({'period': p, 'code': 'REPORT_NOT_PARSED'})
@@ -1004,7 +1029,9 @@ async def _financial_series(ticker: str, freq: str='annual', form: str='NSBU', s
             bank_reports = ((index or {}).get('availability') or {}).get('NSBU') or {}
             bank_ifrs = standard == 'MSFO' and ('interest_income' in series or any(('org_type=bank' in str(report.get(link) or '') for reports in bank_reports.values() for report in reports for link in ('excel_url', 'excel_url_form1'))))
             top_line = 'interest_income' if bank_ifrs else 'net_revenue'
-            missing = [field for field in (top_line, 'net_profit', 'total_assets', 'total_equity', 'total_liabilities') if (series.get(field) or {}).get('values', {}).get(p) is None]
+            # A line another note already explains is not «not collected yet».
+            explained = {f for gap in data_gaps if gap['period'] == p for f in gap.get('fields') or ()}
+            missing = [field for field in (top_line, 'net_profit', 'total_assets', 'total_equity', 'total_liabilities') if (series.get(field) or {}).get('values', {}).get(p) is None and field not in explained]
             if missing:
                 data_gaps.append({'period': p, 'code': 'MISSING_FINANCIAL_FIELDS', 'fields': missing})
         ingestion = None
