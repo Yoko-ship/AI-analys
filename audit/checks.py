@@ -175,30 +175,58 @@ def fin_02(ctx: AuditContext):
 
 @check("FIN-03")
 def fin_03(ctx: AuditContext):
+    """An interim report's revenue, scaled to a year, against its own year's."""
+    for ticker, stmt in ctx.statements.items():
+        yield from _fin_03(ticker, stmt)
+
+
+def _year_end(stmt: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {str(p["period"])[:4]: p for p in stmt.get("periods") or [] if str(p.get("period") or "").endswith("A")}
+
+
+def _interims(stmt: dict[str, Any]):
+    """(interim period, its months, its own year's annual period) of each interim
+    report with an annual report of the same year beside it."""
+    annual = _year_end(stmt)
+    for p in stmt.get("periods") or []:
+        text = str(p.get("period") or "")
+        if text[4:5] == "Q" and text[:4] in annual:
+            yield p, int(text[5]) * 3, annual[text[:4]]
+
+
+def _fin_03(ticker: str, stmt: dict[str, Any]):
     limit = ind.threshold("financials.half_year_vs_annual_max", 5)
-    for ticker, fin in ctx.financials.items():
-        annual = fin.get("annual") or {}
-        rev, annual_rev = ind.num(fin.get("revenue")), ind.num(annual.get("revenue"))
-        months = ind.num(fin.get("period_months")) or 12
-        if rev is None or annual_rev is None or annual_rev <= 0 or months >= 12:
+    for p, months, year in _interims(stmt):
+        rev, annual_rev = ind.num(p.get("revenue")), ind.num(year.get("revenue"))
+        if rev is None or annual_rev is None or annual_rev <= 0 or rev <= 0:
             continue
         scaled = rev * 12.0 / months
         ratio = scaled / annual_rev
         if ratio > limit or ratio < 1.0 / limit:
-            yield Finding("FIN-03", "выручка периода не согласуется с годовой",
-                          ticker, "revenue", annual_rev, scaled, ratio,
-                          {"revenue": rev, "months": months, "annual_revenue": annual_rev})
+            label = p.get("label") or p.get("period")
+            yield Finding("FIN-03", f"выручка за {label} не согласуется с годовой", ticker, f"revenue:{p['period']}",
+                          annual_rev, scaled, ratio,
+                          {"period": p["period"], "label": label, "revenue": rev, "months": months, "scaled": scaled,
+                           "annual_revenue": annual_rev, "limit": limit})
 
 
 @check("FIN-04")
 def fin_04(ctx: AuditContext):
-    for ticker, fin in ctx.financials.items():
-        rev, gross = ind.num(fin.get("revenue")), ind.num(fin.get("gross_profit"))
-        if rev is None or gross is None or rev <= 0:
+    """Gross profit above revenue, period by period. A gross loss larger than
+    revenue is a loss the filing adds up to (MXUS 2023, SANE 2024), not this."""
+    for ticker, stmt in ctx.statements.items():
+        yield from _fin_04(ticker, stmt)
+
+
+def _fin_04(ticker: str, stmt: dict[str, Any]):
+    for p in stmt.get("periods") or []:
+        rev, gross = ind.num(p.get("revenue")), ind.num(p.get("gross_profit"))
+        if rev is None or gross is None or rev <= 0 or gross <= rev:
             continue
-        if abs(gross) > rev:
-            yield Finding("FIN-04", "валовая прибыль больше выручки", ticker, "gross_profit",
-                          rev, gross, abs(gross) / rev, {"revenue": rev, "gross_profit": gross})
+        label = p.get("label") or p.get("period")
+        yield Finding("FIN-04", f"валовая прибыль за {label} больше выручки", ticker, f"gross_profit:{p['period']}",
+                      rev, gross, gross / rev,
+                      {"period": p["period"], "label": label, "revenue": rev, "gross_profit": gross})
 
 
 @check("FIN-05")
@@ -253,16 +281,21 @@ def fin_06(ctx: AuditContext):
 
 @check("FIN-07")
 def fin_07(ctx: AuditContext):
-    for ticker, fin in ctx.financials.items():
-        months = ind.num(fin.get("period_months"))
-        rev = ind.num(fin.get("revenue"))
-        annual_rev = ind.num((fin.get("annual") or {}).get("revenue"))
-        if months is None or rev is None or annual_rev is None or months >= 12:
+    """Year-to-date revenue above the year's own, by interim report."""
+    for ticker, stmt in ctx.statements.items():
+        yield from _fin_07(ticker, stmt)
+
+
+def _fin_07(ticker: str, stmt: dict[str, Any]):
+    for p, months, year in _interims(stmt):
+        rev, annual_rev = ind.num(p.get("revenue")), ind.num(year.get("revenue"))
+        if rev is None or annual_rev is None or annual_rev <= 0 or rev <= annual_rev:
             continue
-        if rev > annual_rev:
-            yield Finding("FIN-07", "накопительный период больше годового", ticker, "revenue",
-                          annual_rev, rev, rev / annual_rev if annual_rev else None,
-                          {"months": months, "revenue": rev, "annual_revenue": annual_rev})
+        label = p.get("label") or p.get("period")
+        yield Finding("FIN-07", f"выручка за {label} больше годовой", ticker, f"revenue:{p['period']}",
+                      annual_rev, rev, rev / annual_rev,
+                      {"period": p["period"], "label": label, "months": months, "revenue": rev,
+                       "annual_revenue": annual_rev})
 
 
 def _order(period: Any) -> tuple[int, int]:
@@ -317,14 +350,18 @@ def _fin_09(ticker: str, stmt: dict[str, Any]):
 
 
 # The warnings that name a period of the statement tables, judged per issuer.
-STATEMENT_WARNINGS = ("FIN-05", "FIN-08", "FIN-09")
+# The rules that judge one issuer's statement periods: what the audit run finds
+# for it, which a page can run on the very lines it draws. FIN-01 is the
+# page's own balance check. Every other rule reads data the statement tables
+# do not hold (the indicator feed, the board, the registers) and names no
+# period of them.
+STATEMENT_RULES = ("FIN-03", "FIN-04", "FIN-05", "FIN-07", "FIN-08", "FIN-09", "FIN-15")
 
 
 def statement_findings(ticker: str, stmt: dict[str, Any], today: date | None = None) -> list[Finding]:
-    """FIN-05, FIN-08 and FIN-09 of one issuer's statement (server/audit/statements):
-    what the audit run finds for it, so a page can show the same verdicts on
-    the very lines it draws."""
-    return [*_fin_05(ticker, stmt), *_fin_08(ticker, stmt, today), *_fin_09(ticker, stmt)]
+    """The STATEMENT_RULES of one issuer's statement (server/audit/periods)."""
+    return [*_fin_03(ticker, stmt), *_fin_04(ticker, stmt), *_fin_05(ticker, stmt), *_fin_07(ticker, stmt),
+            *_fin_08(ticker, stmt, today), *_fin_09(ticker, stmt), *_fin_15(ticker, stmt)]
 
 
 @check("FIN-10")
@@ -387,11 +424,17 @@ def fin_14(ctx: AuditContext):
 
 @check("FIN-15")
 def fin_15(ctx: AuditContext):
-    for ticker, fin in ctx.financials.items():
-        rev = ind.num(fin.get("revenue"))
+    for ticker, stmt in ctx.statements.items():
+        yield from _fin_15(ticker, stmt)
+
+
+def _fin_15(ticker: str, stmt: dict[str, Any]):
+    for p in stmt.get("periods") or []:
+        rev = ind.num(p.get("revenue"))
         if rev is not None and rev < 0:
-            yield Finding("FIN-15", "выручка отрицательна", ticker, "revenue", None, rev,
-                          None, {"revenue": rev})
+            label = p.get("label") or p.get("period")
+            yield Finding("FIN-15", f"выручка за {label} отрицательна", ticker, f"revenue:{p['period']}", None, rev,
+                          None, {"period": p["period"], "label": label, "revenue": rev})
 
 
 # ===========================================================================

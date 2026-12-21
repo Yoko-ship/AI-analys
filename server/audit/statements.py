@@ -40,6 +40,8 @@ def _issuer(ticker):
     columns, lines = issuer_service._merged_lines(template, full)
     refuted = issuer_service._refuted_lines(template, full, columns)
     lines, refuted = issuer_forms.as_drawn(own, lines), issuer_forms.as_drawn(own, refuted)
+    # A year-end the company page settled from the next opening, settled alike.
+    lines, refuted, _, _ = issuer_service.settled_assets(ticker, kind, columns, lines, refuted, {})
     n = len(columns)
     # A refuted cell counts only where no usable figure stands, as in the model.
     held = {line: [r if x is None else None for x, r in zip(lines.get(line) or [None] * n, values)]

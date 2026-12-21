@@ -270,17 +270,29 @@ def bank_peers(co, at):
 
 
 # ------------------------------------------------------------ registry
-def registry(group_own_grids: dict[str, m.Issuer], meta: dict[str, dict]) -> list[dict]:
-    """Every issuer's statement checks (on its own grid) beside the site auditor's verdict."""
-    out = []
-    for t, co in group_own_grids.items():
-        checks = m.dq_checks(co)
-        top = next((c for c in checks if c['lvl'] == 'block'), None) or next((c for c in checks if c['lvl'] == 'warn'), None)
-        info = meta.get(t) or {}
-        out.append({'t': t, 'bank': co.kind == 'bank', 'audit': info.get('audit'),
-                    'block': sum(c['lvl'] == 'block' for c in checks), 'warn': sum(c['lvl'] == 'warn' for c in checks),
-                    'top': {**top, 'keys': co.grid['keys']} if top else None})
-    return out
+def registry_row(ticker: str, view: dict[str, Any]) -> dict[str, Any]:
+    """One issuer's line of the «Реестр расхождений», read off the very view
+    its own Quality tab draws (issuer_service.statement), so the two say the
+    same: `blocking` / `warnings` are its auditor's counted findings, `block`
+    / `warn` the table cells it marks ✕ / ! (a cell shows its worst check; a
+    note, a missing report and a report outside the table mark none), `top`
+    the table's first ✕, else its first !."""
+    n = len((view.get('grid') or {}).get('keys') or [])
+    marks: dict[tuple, str] = {}
+    first: dict[str, dict] = {}
+    for c in view.get('dq') or []:
+        if c.get('row') == 'have' or c.get('lvl') not in ('block', 'warn') or not 0 <= c.get('y', -1) < n:
+            continue
+        cell = (c['row'], c['y'])
+        if marks.get(cell) != 'block':
+            marks[cell] = c['lvl']
+        first.setdefault(c['lvl'], c)
+    audit = view.get('audit') or []
+    top = first.get('block') or first.get('warn')
+    return {'t': ticker, 'bank': view.get('kind') == 'bank',
+            'blocking': sum(a['lvl'] == 'block' for a in audit), 'warnings': sum(a['lvl'] == 'warn' for a in audit),
+            'block': sum(v == 'block' for v in marks.values()), 'warn': sum(v == 'warn' for v in marks.values()),
+            'top': {**top, 'keys': view['grid']['keys']} if top else None}
 
 
 # ------------------------------------------------------------- CBU tables
