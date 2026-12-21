@@ -50,6 +50,12 @@ class TestFormulaLabels:
         # The form's own typo, a doubled plus, is still one formula.
         ("Текущие обязательства,всего (стр.610+630+640+650+660+670+680+690+700+710+720+ +730+740+750+760)",
          tuple((1, f"c{n}") for n in (610, 630, 640, 650, 660, 670, 680, 690, 700, 710, 720, 730, 740, 750, 760))),
+        # Form 2: a line filed with its own sign is added as filed («+/-»).
+        ("Прибыль (убыток) до уплаты налога на прибыль (стр.220+/-230)", ((1, "c220"), (1, "c230"))),
+        # The insurer's forms number past 999: «1190» is one line, not «119» and a stray 0.
+        ("Всего по пассиву баланса (стр. 570+720+1190)", ((1, "c570"), (1, "c720"), (1, "c1190"))),
+        ("Доходы от оказания страховых услуг, (стр. 011-012+013+/-014+/-015+019), в том числе:",
+         ((1, "c011"), (-1, "c012"), (1, "c013"), (1, "c014"), (1, "c015"), (1, "c019"))),
     ])
     def test_a_printed_formula_is_read_with_its_signs(self, label, terms):
         assert balance_subtotals.label_formula(label) == terms

@@ -41,6 +41,7 @@ import re
 from typing import Any, Iterable
 
 from financial_analysis.balance_subtotals import label_formula
+from financial_columns.registry import NSBU
 
 logger = logging.getLogger(__name__)
 
@@ -49,8 +50,17 @@ ROUNDING = 1.0        # thousand sum per line of a sum
 MATERIAL = 1e-6       # of the filing's total assets
 BALANCE_FORMS = ('BANK_BS', 'F1', 'INSURANCE_BS')
 COLUMNS = ('current', 'previous')
-# The total-assets line of each balance form, the scale every gap is measured on.
-TOTAL_ASSETS = {'BANK_BS': '14', 'F1': '400', 'INSURANCE_BS': '400'}
+
+
+def _line_of(form, metric):
+    return next((code for code, name in NSBU.get(form, {}).items() if name == metric), None)
+
+
+# The total-assets line of each balance form, the scale every gap is measured
+# on, as the form registry names it. A hand-written table said 400 for the
+# insurer's balance, whose total is line 490: line 400 is a part of its
+# receivables, mostly nought, so no insurer's arithmetic was ever judged.
+TOTAL_ASSETS = {form: _line_of(form, 'total_assets') for form in BALANCE_FORMS}
 
 
 def _terms(*codes, sign=1):
@@ -275,16 +285,80 @@ def slot_of(doc) -> str | None:
     return end[:4] if end.endswith('-12-31') else f'asof:{end}'
 
 
-_MONEY = ('filed', 'computed', 'reserve', 'header_value')
+# A catch-all line of an income statement — «прочие …», the registry's
+# other_* lines — names no account and has no breakdown on the form: what it
+# holds is not disclosed. It is worth a note when it is a large share of its
+# total: more than half of the printed sum it is a part of (it is then larger
+# than every named line together), or, for other income that is no part of a
+# sum (form 2's line 090), a tenth of revenue. Below 1% of the filing's total
+# assets the line is too small to matter.
+#
+# Measured on the 111 non-bank filings of the local catalogue copy
+# (2026-12-21; current column, 50 issuers): the note falls on 81 lines in 67
+# filings of 31 issuers — 53 of them form 2's line 070 «Прочие операционные
+# расходы», which holds more than half of the period's expenses in most
+# filings. The report's two cases sit inside: Biokimyo's 070 at 65% of its
+# line 040, M K Leasing's 090 at 11% of revenue. Balance-sheet «прочие» lines
+# print their account («(4800)») and are not judged.
+CATCH_ALL_TOTAL_SHARE = 0.5
+CATCH_ALL_REVENUE_SHARE = 0.1
+CATCH_ALL_MATERIAL = 0.01
+INCOME_FORMS = {form: next(_line_of(form, name) for name in ('revenue', 'net_insurance_revenue') if _line_of(form, name))
+                for form in ('F2', 'INSURANCE_PL')}
+
+
+def check_disclosure(doc) -> list[dict[str, Any]]:
+    """Catch-all lines of the filing's income statement that hold a large share
+    of their total (amounts in thousands, `pct` a percentage). A disclosure
+    note, not an arithmetic error."""
+    tables = _tables(doc)
+    balance_form = next((f for f in BALANCE_FORMS if f in tables), None)
+    scale = _value(tables[balance_form], TOTAL_ASSETS.get(balance_form, ''), 'current') if balance_form else None
+    if not scale:
+        return []
+    out = []
+    for form, revenue_line in INCOME_FORMS.items():
+        rows = tables.get(form)
+        if not rows:
+            continue
+        formulas = _formulas(rows)
+        for code in rows:
+            metric = NSBU.get(form, {}).get(code) or ''
+            if not metric.startswith('other_') or code in formulas:
+                continue
+            value = _value(rows, code, 'current')
+            if not value or abs(value) < CATCH_ALL_MATERIAL * abs(scale):
+                continue
+            # The printed sum the line is a part of, every term added.
+            parent = next((total for total, terms in formulas.items()
+                           if (1, code) in terms and all(sign > 0 for sign, _ in terms)), None)
+            if parent:
+                total, bound = parent, CATCH_ALL_TOTAL_SHARE
+            elif metric.endswith('_income') and revenue_line:
+                total, bound = revenue_line, CATCH_ALL_REVENUE_SHARE
+            else:
+                continue
+            base = _value(rows, total, 'current')
+            if not base or abs(value) < bound * abs(base):
+                continue
+            out.append(_finding('filing_catch_all', form, 'current', code, total=total, filed=value, base=base,
+                                pct=abs(value) / abs(base) * 100, metric=metric,
+                                total_metric=NSBU.get(form, {}).get(total)))
+    return out
+
+
+_MONEY = ('filed', 'computed', 'reserve', 'header_value', 'base')
 
 
 def dq_entries(grid, docs: Iterable[dict]) -> list[dict[str, Any]]:
     """The filings' findings as the page's statement checks.
 
-    Row «filing», attributed to the issuer (`src`), always a warning: the
-    figures are published as filed. `y` is the period's column on the page, or
-    -1 for a report outside it (a year before the grid, an earlier interim);
-    `args.period` names the report either way. Amounts are millions.
+    Row «filing», attributed to the issuer (`src`): an arithmetic error is a
+    warning, the figures being published as filed; a catch-all line that hides
+    most of its total is a note («info»), not an error. `y` is the period's
+    column on the page, or -1 for a report outside it (a year before the grid,
+    an earlier interim); `args.period` names the report either way. Amounts
+    are millions.
     """
     out = []
     for doc in docs:
@@ -292,15 +366,16 @@ def dq_entries(grid, docs: Iterable[dict]) -> list[dict[str, Any]]:
         if slot is None:
             continue
         y = grid['index'].get(slot, -1)
-        for f in check_filing(doc):
-            args = {k: v for k, v in f.items() if k != 'code'}
-            for key in _MONEY:
-                if isinstance(args.get(key), (int, float)):
-                    args[key] = args[key] * THOUSAND_TO_MILLION
-            if args.get('filed') is not None and args.get('computed') is not None:
-                args['diff'] = args['filed'] - args['computed']
-            args['period'] = slot
-            out.append({'lvl': 'warn', 'row': 'filing', 'y': y, 'code': f['code'], 'src': 'issuer', 'args': args})
+        for lvl, found in (('warn', check_filing(doc)), ('info', check_disclosure(doc))):
+            for f in found:
+                args = {k: v for k, v in f.items() if k != 'code'}
+                for key in _MONEY:
+                    if isinstance(args.get(key), (int, float)):
+                        args[key] = args[key] * THOUSAND_TO_MILLION
+                if args.get('filed') is not None and args.get('computed') is not None:
+                    args['diff'] = args['filed'] - args['computed']
+                args['period'] = slot
+                out.append({'lvl': lvl, 'row': 'filing', 'y': y, 'code': f['code'], 'src': 'issuer', 'args': args})
     return out
 
 
