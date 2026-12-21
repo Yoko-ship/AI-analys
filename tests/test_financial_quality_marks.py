@@ -374,3 +374,26 @@ def test_a_year_with_no_asset_total_shows_no_line_of_its_balance():
     assert note['fields'] == ['total_assets', 'total_equity', 'total_liabilities', 'loans_gross', 'customer_funds',
                               'demand_deposits', 'savings_deposits', 'term_deposits', 'earning_assets_estimate',
                               'loans_to_deposits']
+
+
+def test_a_balance_line_of_a_year_with_no_asset_total_has_that_one_reason():
+    """GRBK 2024's «Депозиты до востребования» was already withheld as a
+    false nought when the year's balance was refused, so its cell carried
+    two reasons, the second hiding that it is one of the shifted lines. A
+    balance line of such a year is named by the balance note alone; another
+    note keeps its other lines, and the income lines keep their notes."""
+    data = _years(loans_gross={'2024': 797_002_929, '2022': 400_000_000},
+                  interest_income={'2024': 258_410_269})
+    data['data_gaps'] = [
+        {'period': '2024', 'code': 'NO_ASSET_TOTAL', 'fields': ['total_assets', 'total_equity', 'total_liabilities']},
+        {'period': '2024', 'code': 'FALSE_ZERO', 'fields': ['demand_deposits']},
+        {'period': '2024', 'code': 'FALSE_ZERO', 'fields': ['savings_deposits', 'interest_expense']},
+        {'period': '2024', 'code': 'MISSING_FINANCIAL_FIELDS', 'fields': ['net_profit']},
+        {'period': '2022', 'code': 'FALSE_ZERO', 'fields': ['demand_deposits']}]
+    quality_marks.apply(data)
+    gaps = data['data_gaps']
+    note = next(g for g in gaps if g['code'] == 'NO_ASSET_TOTAL')
+    assert {'demand_deposits', 'savings_deposits', 'loans_gross'} <= set(note['fields'])
+    assert [g['fields'] for g in gaps if g['code'] == 'FALSE_ZERO' and g['period'] == '2024'] == [['interest_expense']]
+    assert {'period': '2024', 'code': 'MISSING_FINANCIAL_FIELDS', 'fields': ['net_profit']} in gaps
+    assert {'period': '2022', 'code': 'FALSE_ZERO', 'fields': ['demand_deposits']} in gaps

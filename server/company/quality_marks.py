@@ -210,7 +210,10 @@ def repeated_balances(series: dict[str, Any]) -> dict[str, str]:
     return out
 
 
-def _withhold_repeated_balance(data: dict[str, Any]) -> list[dict[str, Any]]:
+def withhold_repeated_balance(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """Withhold every balance that repeats the period before's (repeated_balances);
+    the quarterly view runs it on the year-ends its Q4 takes (server.company.
+    financials.filed_balances)."""
     series = data.get('series') or {}
     notes = []
     for period, before in repeated_balances(series).items():
@@ -241,20 +244,35 @@ def _withhold_unfilled_balance(data: dict[str, Any]) -> None:
     above them; the bank lines, drawn from the form after the totals were
     withheld, were still shown beside the note saying the balance is not."""
     series = data.get('series') or {}
-    for gap in data.get('data_gaps') or []:
+    gaps = data.get('data_gaps') or []
+    emptied = []
+    for gap in gaps:
         if gap.get('code') != 'NO_ASSET_TOTAL':
             continue
         period = gap['period']
         held = [name for name in BALANCE_LINES + BALANCE_RATIOS
                 if ((series.get(name) or {}).get('values') or {}).pop(period, None) is not None]
-        gap['fields'] = list(gap.get('fields') or []) + [name for name in held if name not in (gap.get('fields') or [])]
+        # A line another note already withheld for this year (GRBK 2024's
+        # demand deposits, a false nought) is one of the same refused lines:
+        # it is named here, so its cell has this one reason.
+        balance = set(BALANCE_LINES + BALANCE_RATIOS) | set(gap.get('fields') or [])
+        for other in gaps:
+            if other is gap or other.get('period') != period or not other.get('fields'):
+                continue
+            held += [name for name in other['fields'] if name in balance]
+            other['fields'] = [name for name in other['fields'] if name not in balance]
+            if not other['fields']:
+                emptied.append(other)
+        gap['fields'] = list(gap.get('fields') or [])
+        gap['fields'] += [name for name in dict.fromkeys(held) if name not in gap['fields']]
+    data['data_gaps'] = [g for g in gaps if not any(g is e for e in emptied)]
 
 
 def apply(data: dict[str, Any]) -> dict[str, Any]:
     series = data.get('series') or {}
     _withhold_unfilled_balance(data)
     mismatched = (_withhold_balance(data) + _withhold_ratios_on_replaced_assets(data)
-                  + _withhold_repeated_balance(data))
+                  + withhold_repeated_balance(data))
     copied = copied_lines(series)
     for period, fields in copied.items():
         for field in fields:

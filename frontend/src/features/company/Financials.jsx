@@ -606,7 +606,14 @@ function FinancialPassportDialog({ passport, loading, field, rowLabel, period, l
       ? t("Рассчитано платформой", "Platforma hisoblagan", "Calculated by the platform")
       : passport?.status === "NEXT_OPENING"
         ? t("Итог на начало следующего года", "Keyingi yil boshidagi jami", "Next year's opening balance")
-        : t("Паспорт источника недоступен", "Manba pasporti mavjud emas", "Source passport unavailable");
+        : passport?.status === "PASSIVE_TOTAL"
+          ? t("Строка 31 отчёта", "Hisobotning 31-satri", "Line 31 of the filing")
+          : t("Паспорт источника недоступен", "Manba pasporti mavjud emas", "Source passport unavailable");
+  const explained = ["SOURCED", "DERIVED", "NEXT_OPENING", "PASSIVE_TOTAL"].includes(passport?.status);
+  // The check line 31 passed, in the filing's own figures: 25 + 30 = 31.
+  const passive = passport?.status === "PASSIVE_TOTAL" && Number.isFinite(passport.liabilities) && Number.isFinite(passport.equity)
+    ? `: ${t("обязательства", "majburiyatlar", "liabilities")} ${billions(passport.liabilities, lang)} + ${t("капитал", "kapital", "equity")} ${billions(passport.equity, lang)} = ${billions(passport.value, lang)}`
+    : "";
 
   return createPortal((
     <div className="company-insight-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
@@ -659,7 +666,13 @@ function FinancialPassportDialog({ passport, loading, field, rowLabel, period, l
                 `Yillik hisobotda aktiv jami ${billions(passport.filed_value, lang)}, u shu hisobotdagi kapital va majburiyatlarga mos kelmaydi. ${billions(passport.value, lang)} ko‘rsatilgan — keyingi yil boshidagi jami, ${openingFilings(passport.source_periods, lang)} olingan.`,
                 `The annual states total assets of ${billions(passport.filed_value, lang)}, which does not match its own equity and liabilities. Shown is ${billions(passport.value, lang)}, the next year's opening balance from ${openingFilings(passport.source_periods, lang)}.`)}</p>
             )}
-            {passport?.status !== "SOURCED" && passport?.status !== "DERIVED" && passport?.status !== "NEXT_OPENING" && (
+            {passport?.status === "PASSIVE_TOTAL" && (
+              <p className="financial-passport-reason">{t(
+                `В отчёте строка «14. Итого активов» пустая или 0. Вместо неё показана строка «31. Итого обязательств и собственного капитала»${passive}.`,
+                `Hisobotda «14. Aktivlar jami» satri bo‘sh yoki 0. Uning o‘rniga «31. Majburiyatlar va xususiy kapital jami» satri ko‘rsatilgan${passive}.`,
+                `The filing leaves line 14, total assets, blank or zero. Shown instead is line 31, total liabilities and equity${passive}.`)}</p>
+            )}
+            {!explained && (
               <p className="financial-passport-reason">{
                 passport?.status === "NO_SOURCE_PASSPORT"
                   ? t("Значение взято из строк формы отчёта; отдельный паспорт источника для этого показателя пока не заведён.", "Qiymat hisobot shakli satrlaridan olingan; bu ko‘rsatkich uchun alohida manba pasporti hali yaratilmagan.", "The value is taken from the filing's form lines; no separate source passport is defined for this indicator yet.")
@@ -754,6 +767,10 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
         `Yillik hisobotda aktiv jami to‘ldirilmagan; keyingi yil boshidagi jami ${openingFilings(gap.source_periods, lang)} olingan.`,
         `The annual leaves total assets blank; shown is the next year's opening balance from ${openingFilings(gap.source_periods, lang)}.`);
     }
+    if (code === "ASSETS_FROM_PASSIVE_TOTAL") return t(
+      "В отчёте строка «Итого активов» пустая или 0; показана строка 31 — сумма обязательств и капитала.",
+      "Hisobotda «Aktivlar jami» satri bo‘sh yoki 0; 31-satr — majburiyatlar va kapital yig‘indisi ko‘rsatilgan.",
+      "The filing's total assets line is blank or zero; shown is line 31, the sum of liabilities and equity.");
     if (code === "ASSET_SIDE_REJECTED") {
       const filed = Number.isFinite(gap.filed_value) && gap.filed_value > 0 ? ` (${billions(gap.filed_value, lang)})` : "";
       return t(
@@ -796,39 +813,6 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
   const blankReason = (field) => series[field]?.derived
     ? t("Не рассчитывается: за этот период нет одной из строк, из которых он складывается.", "Hisoblanmaydi: bu davr uchun uni tashkil etuvchi satrlardan biri yo‘q.", "Not computed: one of the lines it is built from is missing for this period.")
     : t("В отчёте за этот период этой строки нет.", "Bu davr hisobotida bu satr yo‘q.", "This line is not in the period's filing.");
-  // One note per reason and line, its years merged, the line named:
-  // «2018, 2019, 2020: … (Сберегательные депозиты)». A field with no label
-  // is an internal figure the page does not show; it is not listed.
-  const labelled = (field) => finLabel(field, lang) !== field || Boolean(series[field]?.[`label_${lang}`]);
-  const byLine = dataGaps.reduce((groups, gap) => {
-    const fields = (gap.fields || (gap.field ? [gap.field] : [])).filter(labelled);
-    for (const field of fields.length ? fields : [""]) {
-      const key = `${gap.code}:${field}:${gap.source_year ?? ""}:${gap.source_period ?? ""}:${(gap.source_periods || []).join("+")}:${gap.assets ?? gap.filed_value ?? ""}:${gap.required_period ? "q" : ""}`;
-      const group = groups.get(key) || { ...gap, fields: field ? [field] : [], periods: [] };
-      if (!group.periods.includes(gap.period)) group.periods.push(gap.period);
-      groups.set(key, group);
-    }
-    return groups;
-  }, new Map());
-  // Lines with one reason over the same years share a bullet.
-  const gapRows = [...[...byLine.values()].reduce((merged, group) => {
-    const periods = [...group.periods].sort();
-    const key = `${group.code}:${group.source_year ?? ""}:${group.source_period ?? ""}:${(group.source_periods || []).join("+")}:${group.assets ?? group.filed_value ?? ""}:${group.required_period ? "q" : ""}:${periods.join(",")}`;
-    const row = merged.get(key) || { ...group, key, periods, fields: [] };
-    row.fields = [...row.fields, ...group.fields];
-    return merged.set(key, row);
-  }, new Map()).values()];
-  const gapNotice = gapRows.length > 0 ? (
-    <details className="panel" style={{ padding: "12px 16px", marginBottom: 12 }}>
-      <summary>{t("Некоторые финансовые данные недоступны", "Ayrim moliyaviy ma'lumotlar mavjud emas", "Some financial figures are unavailable")}</summary>
-      <ul>{gapRows.map((gap) => (
-        <li key={gap.key}>
-          {gap.periods.join(", ")}: {gapReason(gap.code, gap)}
-          {gap.fields.length > 0 && ` (${gap.fields.map((field) => seriesLabel(field, series, lang)).join(", ")})`}
-        </li>
-      ))}</ul>
-    </details>
-  ) : null;
 
   const openPassport = React.useCallback((field, period) => {
     if (!ticker) return;
@@ -882,12 +866,13 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
       rows: ["interest_income", "interest_expense", "operating_income", "operating_expenses", "net_profit"],
       margins: [], chart: ["interest_income", "operating_income", "net_profit"],
     } : sec) : (quarterly ? FIN_SECTIONS_QUARTER : FIN_SECTIONS);
-  const available = sections
+  const layout = sections
     .map(sec=>organizationType==='fund'&&sec.key==='income'?{...sec,...(incomeLayout==='fund'&&standard==='NSBU'?FUND_INCOME:{rows:['net_profit'],margins:[],chart:['net_profit']})}:sec)
     .map(sec=>organizationType==='bank'&&standard==='NSBU'&&sec.key==='income'?{...sec,...BANK_INCOME}:sec)
     .map(sec=>incomeLayout==='leasing'&&standard==='NSBU'&&sec.key==='income'?{...sec,...LEASING_INCOME}:sec)
     .map(sec=>incomeLayout==='insurance'&&standard==='NSBU'&&sec.key==='income'?{...sec,...INSURANCE_INCOME}:sec)
-    .map(sec=>incomeLayout==='commercial'&&standard==='NSBU'&&sec.key==='income'?{...sec,...COMMERCIAL_INCOME}:sec)
+    .map(sec=>incomeLayout==='commercial'&&standard==='NSBU'&&sec.key==='income'?{...sec,...COMMERCIAL_INCOME}:sec);
+  const available = layout
     .map((sec) => {
       const filed = Object.keys(series || {}).filter((field) => series[field]?.statement_section === sec.key);
       return { ...sec, rows: [...(sec.rows || []), ...filed].filter(has), margins: (sec.margins || []).filter(has) };
@@ -895,6 +880,56 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
     .filter((sec) => sec.rows.length + sec.margins.length > 0);
 
   const incomeRows = new Set(available.filter((sec) => sec.key === "income").flatMap((sec) => [...sec.rows, ...sec.margins]));
+
+  // One note per reason and line, its years merged, the line named:
+  // «2018, 2019, 2020: … (Сберегательные депозиты)». A line is named when the
+  // table shows it, or when it is a headline of its statement — the lines a
+  // section charts, and the net profit — which the reader looks for even
+  // when no column has a figure (UZMK 2025: only liabilities survive). A
+  // sub-line with no figure anywhere has no row, and an internal figure has
+  // none at all, so naming those sent the reader after rows that are not
+  // there (GRBK 2024: savings deposits, earning assets); a note about such
+  // lines alone is not listed. With no table on screen, every line with a
+  // label is named, as the panel's only account of the gaps.
+  const labelled = (field) => finLabel(field, lang) !== field || Boolean(series[field]?.[`label_${lang}`]);
+  const onScreen = new Set([...available.flatMap((sec) => [...sec.rows, ...sec.margins]),
+    ...layout.flatMap((sec) => sec.chart || []), "net_profit"]);
+  const named = available.length > 0 ? (field) => onScreen.has(field) : labelled;
+  const byLine = dataGaps.reduce((groups, gap) => {
+    const listed = gap.fields || (gap.field ? [gap.field] : []);
+    const fields = listed.filter(named);
+    if (available.length > 0 && listed.length > 0 && fields.length === 0) return groups;
+    for (const field of fields.length ? fields : [""]) {
+      const key = `${gap.code}:${field}:${gap.source_year ?? ""}:${gap.source_period ?? ""}:${(gap.source_periods || []).join("+")}:${gap.assets ?? gap.filed_value ?? ""}:${gap.required_period ? "q" : ""}`;
+      const group = groups.get(key) || { ...gap, fields: field ? [field] : [], periods: [] };
+      if (!group.periods.includes(gap.period)) group.periods.push(gap.period);
+      groups.set(key, group);
+    }
+    return groups;
+  }, new Map());
+  // Lines with one reason over the same years share a bullet.
+  // Named in the table's row order (Активы, Обязательства, Капитал).
+  const rowOrder = [...new Set(layout.flatMap((sec) => [...(sec.rows || []), ...(sec.margins || [])]))];
+  const rank = (field) => (rowOrder.includes(field) ? rowOrder.indexOf(field) : rowOrder.length);
+  const byRow = (a, b) => rank(a) - rank(b);
+  const gapRows = [...[...byLine.values()].reduce((merged, group) => {
+    const periods = [...group.periods].sort();
+    const key = `${group.code}:${group.source_year ?? ""}:${group.source_period ?? ""}:${(group.source_periods || []).join("+")}:${group.assets ?? group.filed_value ?? ""}:${group.required_period ? "q" : ""}:${periods.join(",")}`;
+    const row = merged.get(key) || { ...group, key, periods, fields: [] };
+    row.fields = [...row.fields, ...group.fields].sort(byRow);
+    return merged.set(key, row);
+  }, new Map()).values()];
+  const gapNotice = gapRows.length > 0 ? (
+    <details className="panel" style={{ padding: "12px 16px", marginBottom: 12 }}>
+      <summary>{t("Некоторые финансовые данные недоступны", "Ayrim moliyaviy ma'lumotlar mavjud emas", "Some financial figures are unavailable")}</summary>
+      <ul>{gapRows.map((gap) => (
+        <li key={gap.key}>
+          {gap.periods.join(", ")}: {gapReason(gap.code, gap)}
+          {gap.fields.length > 0 && ` (${gap.fields.map((field) => seriesLabel(field, series, lang)).join(", ")})`}
+        </li>
+      ))}</ul>
+    </details>
+  ) : null;
 
   // 66 of ~110 issuers file quarterlies; for the rest this view is honestly
   // empty. The annual fallback below must not answer for it — a reader who

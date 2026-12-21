@@ -394,3 +394,69 @@ def test_a_nought_asset_total_takes_the_passive_total_the_form_ties_it_to(case):
     else:
         assert values["total_assets"] is None
     assert values["net_income"] == pytest.approx(5951780.25)
+
+
+# The bank form ties its two sides the same way: «31. Итого обязательств и
+# собственного капитала» = 25 + 30, and «14. Итого активов» states the same
+# amount. TNBN's 2017 annual (Openinfo to_pdf7696) types the asset total one
+# row too high: «13. Другие активы» 1 564 800 772, «14. Итого активов» 0,
+# while 25 + 30 = 1 195 931 408 + 368 869 364 = 31 = 1 564 800 772 thousand.
+# GRBK's 2024 annual (to_pdf25104) shifts its liabilities as well: «25. Итого
+# обязательств» 0 with the total in «24. Другие обязательства», so 25 + 30 =
+# 546 908 188 is not 31 = 1 941 579 982 and the funding side confirms nothing.
+TNBN_2017 = {"14": 0.0, "25": 1_195_931_408.0, "30": 368_869_364.0, "31": 1_564_800_772.0}
+GRBK_2024 = {"14": 0.0, "25": 0.0, "30": 546_908_188.0, "31": 1_941_579_982.0}
+# GRBK's 2025 annual (report 450): 25 + 30 = 3 806 485 953 + 552 060 543 is
+# 27 000 thousand above 31 = 4 358 519 496 — the line rounding of a balance
+# that agrees with itself (catalogue.fields.balance_mismatch).
+GRBK_2025_ROUNDED = {"14": None, "25": 3_806_485_953.0, "30": 552_060_543.0, "31": 4_358_519_496.0}
+
+
+@pytest.mark.parametrize("lines,expected", [
+    pytest.param(TNBN_2017, 1_564_800_772.0, id="tnbn_2017"),
+    pytest.param({**TNBN_2017, "14": None}, 1_564_800_772.0, id="asset_total_blank"),
+    pytest.param(GRBK_2025_ROUNDED, 4_358_519_496.0, id="sections_rounded"),
+    pytest.param(GRBK_2024, None, id="grbk_2024_liabilities_shifted"),
+    pytest.param({**TNBN_2017, "31": 1_600_000_000.0}, None, id="sections_disagree"),
+    pytest.param({"14": 0.0, "25": 0.0, "30": 0.0, "31": 0.0}, None, id="blank_balance"),
+    pytest.param({**TNBN_2017, "31": None}, None, id="passive_blank"),
+    pytest.param({**TNBN_2017, "25": None}, None, id="liabilities_blank"),
+    pytest.param({**TNBN_2017, "30": None}, None, id="equity_blank"),
+    pytest.param({**TNBN_2017, "14": 1_000_000_000.0}, None, id="asset_total_stated"),
+])
+def test_a_bank_asset_total_left_nought_is_line_31_when_its_sections_add_up(lines, expected):
+    from catalogue import fields
+
+    assert fields.passive_asset_total(lines["14"], lines["25"], lines["30"], lines["31"]) == expected
+
+
+def bank_balance(lines):
+    """An annual bank workbook: one value column, the totals by their titles."""
+    rows = [("1. Кассовая наличность и другие платежные документы\t", 151_274_080.0),
+            ("13. Другие активы\t", lines["31"]),
+            ("14. Итого активов", lines["14"]),
+            ("25. Итого обязательств\t", lines["25"]),
+            ("30. Итого собственного капитала\t", lines["30"]),
+            ("31. Итого обязательств и собственного капитала\t", lines["31"]),
+            ("л. Итого процентных доходов", 210_000_000.0),
+            ("11. ЧИСТАЯ ПРИБЫЛЬ (УБЫТКИ)", 21_000_000.0)]
+    return {"sheets": [{"table_rows": [{"label": label, "numeric_values": [value]} for label, value in rows]}]}
+
+
+@pytest.mark.parametrize("case", ["tnbn_2017", "grbk_2024"])
+def test_the_bank_loader_reads_line_31_for_an_asset_total_left_nought(case):
+    """The loader reads the bank form by the same rule as form №1's 780: a
+    nought «14. Итого активов» beside a funding side that adds up to line 31
+    is a cell typed a row too high, not an empty balance."""
+    form = bank_balance(TNBN_2017 if case == "tnbn_2017" else GRBK_2024)
+    values = catalogue_parsing.compute_filing_values(form, form)["source_values"]
+    if case == "tnbn_2017":
+        assert values["total_assets"] == pytest.approx(1_564_800_772.0)
+        assert values["balance"]["assets_end"] == pytest.approx(1_564_800_772.0)
+        assert values["total_liabilities"] == pytest.approx(1_195_931_408.0)
+        # Equity is the filed line 30, not a difference struck on the nought.
+        assert values["total_equity"] == pytest.approx(368_869_364.0)
+        assert values["balance"]["equity_end"] == pytest.approx(368_869_364.0)
+    else:
+        assert not values["total_assets"]
+        assert not values["balance"].get("assets_end")
