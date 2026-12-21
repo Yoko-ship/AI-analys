@@ -72,8 +72,27 @@ def test_a_stored_quarter_reads_as_the_cache_would_hold_it(catalogue):
     assert quarters()["2026Q3"] == cached
 
 
-def test_a_cached_quarter_the_stored_form_contradicts_is_withheld_and_named(catalogue):
+def with_quality(monkeypatch, quality):
+    """The store's forms, as a check of the given outcome left them."""
+    from financial_columns import source_store
+    real = source_store.read
+    monkeypatch.setattr(source_store, "read", lambda *a, **k: [{**d, "quality": quality} for d in real(*a, **k)])
+
+
+def test_a_valid_stored_quarter_replaces_a_cached_figure_it_contradicts(catalogue):
+    # Review 21.12.2026, round 3: a wrong cache row beat a valid stored form.
     store()
+    cache({**FILED, "total_assets": FILED["total_assets"] * 100})
+    period = quarters()["2026Q3"]
+    assert {k: period.get(k) for k in FILED} == FILED
+    assert "source_conflicts" not in period
+
+
+def test_an_unchecked_stored_quarter_withholds_a_cached_figure_it_contradicts(catalogue, monkeypatch):
+    # A form whose checks did not pass is no authority: which reading is
+    # right cannot be told, so the figure is withheld and named.
+    store()
+    with_quality(monkeypatch, "warn")
     cache({**FILED, "total_assets": FILED["total_assets"] * 100})
     period = quarters()["2026Q3"]
     assert period.get("total_assets") is None
@@ -81,12 +100,12 @@ def test_a_cached_quarter_the_stored_form_contradicts_is_withheld_and_named(cata
     assert period["net_income"] == FILED["net_income"]
 
 
-def test_a_cached_quarter_the_stored_form_agrees_with_carries_no_conflict(catalogue):
+def test_a_valid_stored_quarter_states_the_figures_a_cached_row_rounds(catalogue):
     store()
     cache({**FILED, "total_assets": FILED["total_assets"] + 1.0})   # rounding
     period = quarters()["2026Q3"]
     assert "source_conflicts" not in period
-    assert period["total_assets"] == FILED["total_assets"] + 1.0
+    assert period["total_assets"] == FILED["total_assets"]
 
 
 def test_a_year_end_form_is_not_read_as_a_quarter(catalogue):
@@ -105,10 +124,11 @@ def test_the_quarterly_tab_shows_a_stored_quarter(catalogue, monkeypatch):
     assert data["series"]["total_assets"]["values"]["2026Q3"] == FILED["total_assets"] * 1000
 
 
-def test_a_conflict_is_noted_on_the_quarterly_tab(catalogue):
+def test_a_conflict_with_an_unchecked_form_is_noted_on_the_quarterly_tab(catalogue, monkeypatch):
     import asyncio
     from server.company import financials
     store()
+    with_quality(monkeypatch, "warn")
     cache({**FILED, "total_assets": FILED["total_assets"] * 100})
     data = asyncio.run(financials._financial_series("CBSK", "quarterly", "NSBU"))
     assert {"period": "2026Q3", "code": "SOURCES_DISAGREE", "fields": ["total_assets"]} in data["data_gaps"]
@@ -225,12 +245,103 @@ def test_an_annual_only_the_form_store_holds_is_read_from_it(catalogue):
     assert {k: year.get(k) for k in FILED} == FILED
 
 
-def test_a_cached_annual_stands_over_its_stored_form(catalogue):
-    # Where both hold the year, the cache row and the commercial-history rule
-    # that already judges it against its form (SOURCES_DISAGREE) decide.
+def cache_annual(values, year=2025):
+    """A cached annual row with its filing catalogued, as the collector leaves
+    one (a row with no filing of its period is a seed's, _standing_rows)."""
+    from catalogue import storage
+    conn = storage.get_catalog_conn()
+    with conn:
+        conn.execute("INSERT INTO catalog_reports (ticker, report_form, period_type, year, quarter, title) "
+                     "VALUES ('CBSK', 'NSBU', 'annual', ?, 0, 'annual')", (year,))
+    conn.close()
+    cache(values, year=year, quarter=0)
+
+
+def test_a_valid_stored_annual_replaces_a_cache_row_it_contradicts(catalogue):
+    # Review 21.12.2026, round 3: KVTS 2024 showed the cache's liabilities of
+    # 35.86 bn beside a valid stored annual of 487.17 bn, and UZMK 2025 the
+    # cache's 38.08 bn beside 7 641 bn. The form wins field by field, and a
+    # row that contradicts it is another reading: its other figures go too.
     store_annual()
-    cache({**FILED, "revenue": 1.0}, year=2025, quarter=0)
+    cache_annual({"revenue": 1.0, "total_liabilities": 2.0, "interest_income": 3.0})
+    year = years()["2025"]
+    assert {k: year.get(k) for k in FILED} == FILED
+    assert year.get("interest_income") is None
+    assert "source_conflicts" not in year
+
+
+def test_a_cache_row_that_agrees_with_its_valid_form_keeps_what_the_form_lacks(catalogue, monkeypatch):
+    from catalogue import snapshots
+    store_annual()
+    real = snapshots.stored_forms
+    monkeypatch.setattr(snapshots, "stored_forms", lambda org: {
+        period: (doc, {**row, "operating_income": None}) for period, (doc, row) in real(org).items()})
+    cache_annual({**FILED, "operating_income": 3.0})
+    year = years()["2025"]
+    assert {k: year.get(k) for k in FILED} == FILED
+    assert year["operating_income"] == 3.0
+
+
+def test_a_replaced_year_takes_its_ratios_from_the_form(catalogue):
+    # The cached ratios were worked out from the cached row.
+    from catalogue import financial_store
+    store_annual()
+    cache_annual({"revenue": 1.0, "total_liabilities": 2.0})
+    financial_store.upsert_ratio_cache("CBSK", "NSBU", 2025, 0, {"ROA": 99.0, "ROE": 99.0})
+    year = years()["2025"]
+    assert (year["roa"], year["roe"]) == (14.85, 18.06)
+
+
+def test_an_unchecked_stored_annual_leaves_the_cache_row(catalogue, monkeypatch):
+    store_annual()
+    with_quality(monkeypatch, "warn")
+    cache_annual({**FILED, "revenue": 1.0})
     assert years()["2025"]["revenue"] == 1.0
+
+
+def test_a_registered_correction_still_wins_over_the_form(catalogue, monkeypatch):
+    from catalogue import snapshots
+    from financial_corrections import FinancialCorrection
+    fix = FinancialCorrection("CBSK", "2025Q4", "total_assets", 5.0, "approved", "", "")
+    monkeypatch.setattr(snapshots, "corrections_for",
+                        lambda ticker, period: {"total_assets": fix} if period == "2025Q4" else {})
+    store_annual()
+    cache_annual({**FILED, "revenue": 1.0})
+    assert years()["2025"]["total_assets"] == 5.0
+
+
+def test_an_asset_total_settled_from_the_next_opening_stands(catalogue, monkeypatch):
+    # BIOK 2024: the filed total contradicts its own funding side and the
+    # next year's opening settles it (_corroborate_annual_assets). The form
+    # states the filed total; the settled one stands, as filed_balances names it.
+    from catalogue import snapshots
+    store_annual()
+    cache_annual(FILED)
+    settled = FILED["total_assets"] + 1_000_000
+
+    def corroborate(conn, row):
+        return {**dict(row), "total_assets": settled, "inventories": None,
+                "assets_confirmed_by": {"filed": FILED["total_assets"], "periods": ["2026Q1"],
+                                        "withheld": ["inventories"]}}
+    monkeypatch.setattr(snapshots, "_corroborate_annual_assets", corroborate)
+    year = years()["2025"]
+    assert year["total_assets"] == settled
+    assert year["assets_confirmed_by"]["filed"] == FILED["total_assets"]
+    assert year.get("inventories") is None
+    assert year["revenue"] == FILED["revenue"]
+
+
+def test_the_annual_page_shows_the_form_over_a_contradicting_cache_row(catalogue):
+    import asyncio
+    from server.company import financials
+    store_annual()
+    cache_annual({"revenue": 1.0, "total_liabilities": 2.0})
+    data = asyncio.run(financials._financial_series("CBSK", "annual", "NSBU"))
+    assert data["series"]["total_liabilities"]["values"]["2025"] == FILED["total_liabilities"] * 1000
+    assert data["series"]["net_revenue"]["values"]["2025"] == FILED["revenue"] * 1000
+    assert not [g for g in data.get("data_gaps") or [] if g.get("period") == "2025"
+                and g.get("code") in ("SOURCES_DISAGREE", "MISSING_FINANCIAL_FIELDS")]
+    assert passport("2025", "total_liabilities")["source"]["raw_value"] == FILED["total_liabilities"]
 
 
 def test_a_fourth_quarter_filing_is_no_annual(catalogue):

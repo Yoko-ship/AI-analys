@@ -1317,11 +1317,8 @@ def get_financials_series(ticker: str, form: str = "NSBU") -> dict[str, dict[str
     # annual like a cached one, so a cumulative Q4 does not stand in for it.
     # Where the cache holds the year its row stands, and the commercial-history
     # rule judges it against its form (SOURCES_DISAGREE, server.company.financials).
-    cached_years = {r["year"] for r in fin if not r["quarter"]}
-    stored_years = {period: fields for period, fields in
-                    (_stored_periods(issuer_id, annual=True) if issuer_id else {}).items()
-                    if int(period) not in cached_years}
-    annual_years = cached_years | {int(period) for period in stored_years}
+    stored = _stored_periods(issuer_id, annual=True) if issuer_id else {}
+    annual_years = {r["year"] for r in fin if not r["quarter"]} | {int(period) for period in stored}
 
     held_q4 = set()
 
@@ -1346,7 +1343,22 @@ def get_financials_series(ticker: str, form: str = "NSBU") -> dict[str, dict[str
         out.setdefault(str(row["year"]), {}).update(_fin_row_fields(row))
         if "assets_confirmed_by" in row.keys():
             out[str(row["year"])]["assets_confirmed_by"] = row["assets_confirmed_by"]
-    out.update(stored_years)
+    # Each year the form store holds is read from its stored form by the cache
+    # writer's own mapping (stored_forms): a year the cache lacks is added,
+    # and a cached year is settled against its form (_settle_with_form). A
+    # stored annual is a filed annual, so a cumulative Q4 does not stand in
+    # for it. A cached ratio fills only what the form leaves, and none of a
+    # row the form replaced.
+    form_ratios, replaced = set(), set()
+    for period, (fields, valid) in stored.items():
+        if period in out:
+            if _settle_with_form(out[period], fields, valid, withhold=False):
+                replaced.add(period)
+            if valid:
+                form_ratios.add(period)
+        else:
+            out[period] = dict(fields)
+            form_ratios.add(period)
 
     if december:
         from financial_ingestion import quarterly_comparative
@@ -1373,12 +1385,12 @@ def get_financials_series(ticker: str, form: str = "NSBU") -> dict[str, dict[str
                     target[field] = value
             target["source_quarter"] = period
     for row in sorted(rat, key=lambda r: r["ticker"] == t):
-
-        out.setdefault(str(row["year"]), {}).update(
-
-            {k: row[k] for k in ("roa", "roe", "debt_ratio", "debt_to_equity")
-
-             if row[k] is not None})
+        period = str(row["year"])
+        if period in replaced:
+            continue
+        target = out.setdefault(period, {})
+        target.update({k: row[k] for k in _RATIO_METRICS
+                       if row[k] is not None and not (period in form_ratios and target.get(k) is not None)})
 
     if issuer_id:
         from financial_columns import reviewed_annual
@@ -1445,15 +1457,23 @@ def stored_forms(org: str) -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
             continue
         # The store keeps form 1's workbook first and form 2's after it, once
         # when one workbook carries both (financial_columns.source_store).
-        values = (parsing.compute_filing_values(forms[-1], forms[0]) or {}).get("source_values") or {}
+        computed = parsing.compute_filing_values(forms[-1], forms[0]) or {}
+        metrics = computed.get("metrics") or {}
         period = f"{year}Q{quarter}" if quarter else str(year)
-        out[period] = (doc, catalogue_financial_store.cache_row(values))
+        out[period] = (doc, {**catalogue_financial_store.cache_row(computed.get("source_values") or {}),
+                             **{field: metrics.get(key) for field, key in _RATIO_METRICS.items()}})
     return out
 
 
-def _stored_periods(org: str, annual: bool) -> dict[str, dict[str, Any]]:
-    """period → the fields of each stored quarter, or each stored annual (stored_forms)."""
-    out: dict[str, dict[str, Any]] = {}
+# The ratios the collector writes beside a filing's row (catalog_ratios), by
+# its metric names (catalogue.financial_store.upsert_ratio_cache).
+_RATIO_METRICS = {"roa": "ROA", "roe": "ROE", "debt_ratio": "debt_ratio", "debt_to_equity": "debt_to_equity"}
+
+
+def _stored_periods(org: str, annual: bool) -> dict[str, tuple[dict[str, Any], bool]]:
+    """period → (the fields of each stored quarter, or each stored annual,
+    and whether its form passed its checks) (stored_forms)."""
+    out: dict[str, tuple[dict[str, Any], bool]] = {}
     for period, (doc, row) in stored_forms(org).items():
         if annual != period.isdigit():
             continue
@@ -1462,11 +1482,13 @@ def _stored_periods(org: str, annual: bool) -> dict[str, dict[str, Any]]:
         # the listing lacks and leaves a blank filing (SQBN 2024) a named gap.
         if annual and doc.get("template") == "bank":
             continue
-        row = {"year": int(period[:4]), "quarter": 0 if annual else int(period[-1]),
-               **{k: row.get(k) for k in (*_QUARTER_FIELDS, "balance_period")}, "field_periods": None}
-        fields = _fin_row_fields(row)
+        fields = _fin_row_fields({"year": int(period[:4]), "quarter": 0 if annual else int(period[-1]),
+                                  **{k: row.get(k) for k in (*_QUARTER_FIELDS, "balance_period")},
+                                  "field_periods": None})
+        if annual:
+            fields.update({k: row[k] for k in _RATIO_METRICS if row.get(k) is not None})
         if fields:
-            out[period] = fields
+            out[period] = (fields, doc.get("quality") == "valid")
     return out
 
 
@@ -1479,22 +1501,67 @@ def _disagrees(cached: Any, stored: Any) -> bool:
     return abs(cached - stored) > TOLERANCE * abs(stored) + 2
 
 
-def _add_stored_quarters(out: dict[str, dict[str, Any]], org: str) -> None:
-    """Fill the quarters the cache lacks from the form store; where both hold
-    a quarter and a figure disagrees, withhold it and name it, as the annual
-    view does with a headline its form №2 contradicts (SOURCES_DISAGREE)."""
-    for period, stored in _stored_periods(org, annual=False).items():
-        cached = out.get(period)
-        if not cached:
-            out[period] = stored
-            continue
-        conflicts = sorted(field for field in _QUARTER_FIELDS
-                           if cached.get(field) is not None and stored.get(field) is not None
-                           and _disagrees(cached[field], stored[field]))
+# Every figure a row reads from its filing (_fin_row_fields), and the ratios
+# worked out from them.
+_ROW_FIGURES = (*catalogue_fields._FIN_FIELDS, *catalogue_fields._IFRS_BANK_FIELDS,
+                *catalogue_fields._FIN_INCOME_FIELDS, "stated_funding", *_RATIO_METRICS)
+
+
+def _settle_with_form(cached: dict[str, Any], stored: dict[str, Any], valid: bool, *,
+                      withhold: bool = True) -> bool:
+    """Settle a cached period against the stored form of the same period;
+    whether the cached row was replaced.
+
+    A form that passed its checks is the filing as the platform read it, and
+    its figures win field by field, as a bank's form does over its cached row
+    (server.company.financials._bank_form_years). The cache holds whatever
+    the collector last pushed: KVTS 2024 showed liabilities of 35.86 bn
+    beside its valid annual's 487.17 bn, UZMK 2025 38.08 bn beside 7 641 bn.
+    A row that contradicts the form on any figure is another reading, so its
+    other figures go with it, its ratios too. A row that agrees keeps what
+    the form does not state. An asset total settled from the next year's
+    opening (assets_confirmed_by; BIOK 2024) is judged by the filed total
+    it replaced, and stands with the lines it withheld.
+
+    A form whose checks did not pass is no authority. In a quarter, where it
+    contradicts the cache neither can be trusted, and the figure is withheld
+    and named (SOURCES_DISAGREE); a year leaves its cached row to the
+    commercial-history check of form №2 (withhold=False), as before.
+    Registered corrections apply after this.
+    """
+    confirmed = cached.get("assets_confirmed_by") or {}
+    settled = {"total_assets", *(confirmed.get("withheld") or ())} if confirmed else set()
+
+    def served(field: str) -> Any:
+        return confirmed.get("filed") if field == "total_assets" and confirmed else cached.get(field)
+
+    conflicts = sorted(field for field in _QUARTER_FIELDS
+                       if served(field) is not None and stored.get(field) is not None
+                       and _disagrees(served(field), stored[field]))
+    if not valid:
+        if not withhold:
+            return False
         for field in conflicts:
             cached[field] = None
         if conflicts:
             cached["source_conflicts"] = conflicts
+        return False
+    if conflicts:
+        for field in (*_ROW_FIGURES, "assets_confirmed_by"):
+            cached.pop(field, None)
+        settled = set()
+    cached.update({field: value for field, value in stored.items() if field not in settled})
+    return bool(conflicts)
+
+
+def _add_stored_quarters(out: dict[str, dict[str, Any]], org: str) -> None:
+    """Fill the quarters the cache lacks from the form store, and settle the
+    quarters both hold against the form (_settle_with_form)."""
+    for period, (stored, valid) in _stored_periods(org, annual=False).items():
+        if period in out:
+            _settle_with_form(out[period], stored, valid)
+        else:
+            out[period] = dict(stored)
 
 
 def get_financials_series_quarterly(ticker: str, form: str = "NSBU") -> dict[str, dict[str, Any]]:
