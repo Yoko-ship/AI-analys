@@ -5,8 +5,12 @@ Thursday's session all weekend. The single idempotent --trades-only worker
 keeps both closing runs, evening recovery and the daily morning check.
 """
 import ast
+import shutil
+import subprocess
 import textwrap
 from pathlib import Path
+
+import pytest
 
 
 def _units():
@@ -50,10 +54,55 @@ def test_intraday_bars_remain_an_independent_small_collection():
     assert "--intraday-only" in units["/etc/systemd/system/uzstock-hourly-bars.service"]
 
 
-def test_every_server_worker_has_uzse_pinned_off():
-    # uzse.uz blocked the host after ~30 crawls a day; a server .env must not
-    # be able to switch a collector back onto it (docker's -e beats --env-file).
+def test_live_board_reads_uzse_every_five_minutes_of_the_session():
+    workflow, units = _units()
+    service = units["/etc/systemd/system/uzstock-live-board.service"]
+    assert "python collector_financials.py --live-board" in service
+    # One request a run, in the queue every uzse reader shares.
+    assert "-v uzstock_data:/app/data" in service and "-e UZSE_ENABLED=1" in service
+    assert "TimeoutStartSec=5min" in service
+    timer = units["/etc/systemd/system/uzstock-live-board.timer"]
+    assert [line for line in timer.splitlines() if line.startswith("OnCalendar=")] == [
+        "OnCalendar=Mon..Sat *-*-* 05..10:00/5:00", "OnCalendar=Mon..Sat *-*-* 11:00,05:00"]
+    # Stopped before the image changes, started again after it.
+    assert workflow.count("uzstock-live-board.timer") >= 2
+    assert "uzstock-live-board.service" in workflow[:workflow.index("def worker(")]
+
+
+def test_every_server_worker_pins_uzse_to_the_shared_rate():
+    # uzse.uz blocked the host after ~30 crawls a day and lifted the block on
+    # 25 requests a minute. The queue every process shares is a file in the
+    # data volume, so only a worker that mounts it may ask uzse.uz at all, and a
+    # server .env can neither switch that nor raise the rate (docker's -e beats
+    # --env-file).
     _, units = _units()
-    for name, unit in units.items():
-        if "docker run" in unit and "--env-file /root/uzstock/app/.env" in unit:
-            assert "--env-file /root/uzstock/app/.env -e UZSE_ENABLED=0" in unit, name
+    workers = {name: unit for name, unit in units.items()
+               if "docker run" in unit and "--env-file /root/uzstock/worker.env" in unit}
+    assert workers
+    for name, unit in workers.items():
+        run = next(line for line in unit.splitlines() if line.startswith("ExecStart=/snap/bin/docker run"))
+        tail = run.split("--env-file /root/uzstock/worker.env", 1)[1]
+        if "-v uzstock_data:/app/data" in run:
+            assert " -e UZSE_ENABLED=1 -e UZSE_MAX_PER_MINUTE=25 " in tail, name
+        else:
+            assert " -e UZSE_ENABLED=0 " in tail and "UZSE_ENABLED=1" not in run, name
+
+
+def test_market_passes_have_time_for_uzse_at_25_a_minute():
+    # ~114 feed pages plus two pages per board security: ~17 minutes of waiting.
+    _, units = _units()
+    assert "TimeoutStartSec=60min" in units["/etc/systemd/system/uzstock-quotes-catchup.service"]
+    assert "TimeoutStartSec=120min" in units["/etc/systemd/system/uzstock-collector.service"]
+
+
+@pytest.mark.skipif(not shutil.which("systemd-analyze"), reason="systemd is on the CI runner, not every laptop")
+def test_every_timer_calendar_is_one_systemd_accepts():
+    # A calendar systemd refuses leaves the timer unloaded, and the release
+    # fails at `systemctl is-active` after the site has already been replaced.
+    _, units = _units()
+    calendars = {line.split("=", 1)[1] for unit in units.values()
+                 for line in unit.splitlines() if line.startswith("OnCalendar=")}
+    assert "Mon..Sat *-*-* 05..10:00/5:00" in calendars
+    for calendar in sorted(calendars):
+        result = subprocess.run(["systemd-analyze", "calendar", calendar], capture_output=True, text=True)
+        assert result.returncode == 0, (calendar, result.stderr)

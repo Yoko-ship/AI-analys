@@ -3,7 +3,7 @@ from __future__ import annotations
 
 
 from company_catalog import COMPANY_SECTORS
-from datetime import date
+from datetime import date, datetime, timezone
 from fastapi import APIRouter, Depends
 from fastapi import HTTPException
 from fastapi import Request
@@ -608,6 +608,15 @@ async def api_instruments(request: Request, include_inactive: bool = True,
         raise HTTPException(status_code=502, detail="catalog unavailable") from exc
 
 
+def _moment(stamp: str) -> datetime:
+    """A collector stamp as a comparable instant; an unreadable one is the oldest."""
+    try:
+        moment = datetime.fromisoformat(str(market_dates._as_utc_iso(stamp)).replace("Z", "+00:00"))
+    except ValueError:
+        return datetime.min.replace(tzinfo=timezone.utc)
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
 @router.get("/api/market/trade-stats", dependencies=[Depends(http.fresh_for(market_board.MARKET_BOARD_BROWSER_TTL_SEC))])
 async def api_market_trade_stats() -> dict[str, Any]:
     """Per-ISIN latest-day trade statistics (turnover, avg price, largest trade)."""
@@ -628,7 +637,11 @@ async def api_market_trade_stats() -> dict[str, Any]:
     dates = [s.get("trade_date") for s in stats.values() if s.get("trade_date")]
     if (validation or {}).get("trade_date"):
         dates.append(validation["trade_date"])
-    quote_stamp = next((f.get("value_text") for f in facts if f.get("field") == "quotes_last_run"), None)
+    # Prices were last read by whichever succeeded later: the quote pass, or
+    # during the session the live board's read of uzse.uz's ticker strip.
+    quote_stamp = max((f.get("value_text") for f in facts
+                       if f.get("field") in ("quotes_last_run", "live_prints_last_run") and f.get("value_text")),
+                      key=_moment, default=None)
     return http._json_safe({
         "ok": True,
         "count": len(stats),

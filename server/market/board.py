@@ -352,6 +352,10 @@ def _quote_to_stock(quote: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+SESSION_QUOTE_FIELDS = ("last_price", "last_trade_date", "close_price", "close_date", "volume", "quantity",
+                        "trade_count", "open", "high", "low", "market_cap")
+
+
 async def _build_board(security_type: str = "") -> dict[str, Any]:
     """The market board: the live feed, the listing registry and the exchange's
     own quotes merged into one set of rows.
@@ -561,6 +565,12 @@ async def _build_board(security_type: str = "") -> dict[str, Any]:
         http.logger.exception("market/stocks: last trade read failed")
         last_trades = {}
     rows_by_isin = {r.get("isin"): r for r in merged}
+    # One row per security, by the rule the quotes above follow: a print for an
+    # ISIN the board does not carry joins only under a ticker it does not show
+    # either. Aloqabank's card files the bond UZ60447611B9 under ALKB, and the
+    # exchange's print for the share UZ7044760005 made ALKB a second row.
+    board_tickers = {str(r.get("ticker") or "").upper() for r in merged}
+    unplaced: list[str] = []
     for isin, trade in last_trades.items():
         is_bond = trade["market"] == "BND"
         if security_type and is_bond != want_bonds:
@@ -568,8 +578,13 @@ async def _build_board(security_type: str = "") -> dict[str, Any]:
         day = trade["traded_at"][:10]
         row = rows_by_isin.get(isin)
         if row is None:
+            if str(trade.get("ticker") or "").upper() in board_tickers:
+                unplaced.append(f"{trade.get('ticker')} {isin}")
+                continue
             row = _quote_to_stock(trade)
             merged.append(row)
+            rows_by_isin[isin] = row
+            board_tickers.add(str(trade.get("ticker") or "").upper())
         previous_day = market_dates._iso_trade_date(row.get("last_trade_date"))
         if previous_day and previous_day >= day:
             continue
@@ -578,12 +593,21 @@ async def _build_board(security_type: str = "") -> dict[str, Any]:
         previous_quote = quotes.get(isin) or {}
         if not _same_price(previous_quote.get("close_price"), trade.get("reference_price")):
             previous_quote = {}
+        if not row.get("last_trade_only"):
+            # The official quote the print covers: the home page summarises the
+            # last closed session from it until the print's day has statistics.
+            row["session_quote"] = {key: row.get(key) for key in SESSION_QUOTE_FIELDS}
         row.update(last_price=trade["price"], last_trade_date=day, last_trade_only=True,
                    close_price=previous_quote.get("close_price"),
                    close_date=market_dates._iso_trade_date(previous_quote.get("trade_date")),
                    volume=None, quantity=None, trade_count=None, open=None, high=None, low=None, inactive=None)
         shares = row.get("shares_outstanding")
         row["market_cap"] = shares * trade["price"] if shares else None
+
+    if unplaced:
+        # The board shows these tickers under another ISIN: a stale listing to fix.
+        http.logger.warning("market/stocks: last prints left off, their ticker is on the board under "
+                            "another ISIN: %s", ", ".join(sorted(unplaced)))
 
     misdated = [str(r.get("isin") or "").upper() for r in merged
                 if r.get("isin") and r.get("close_date") and r.get("last_trade_date")

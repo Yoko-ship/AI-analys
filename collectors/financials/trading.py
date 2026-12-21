@@ -8,6 +8,8 @@ import collectors.financials.retry as collectors_financials_retry
 import collectors.financials.settings as collectors_financials_settings
 import os
 import time
+
+import requests
 import trade_stats as ts
 import uzse_access
 from collectors.openinfo import market_fallback as archive_market
@@ -224,6 +226,37 @@ def push_trade_stats() -> int:
         tickers = sorted(r.get("ticker") or r["isin"] for r in data["validation"]["withheld"])
         receipt("openinfo/executions", ok=False,
                 reason=f"Execution statistics withheld for {len(tickers)} securities: {', '.join(tickers)}.")
+    return status
+
+
+def push_uzse_live_prints() -> int:
+    """Move the board during the session: one read of uzse.uz's ticker strip.
+
+    Each share that traded today gets its last price as a last print, nothing
+    more (see uzse_live). With uzse.uz switched off there is nothing to read and
+    nothing is wrong; a page that cannot be read or parsed fails the run, so
+    the collection monitor shows it.
+    """
+    import uzse_live
+
+    if not uzse_access.enabled():
+        collectors_financials_settings.log.info("live board: uzse.uz is switched off — nothing read")
+        return 0
+    try:
+        prints = uzse_live.fetch_live_prints()
+    except (requests.RequestException, uzse_live.StripMissing) as exc:
+        collectors_financials_settings.log.error("live board: uzse.uz ticker strip unreadable: %s", exc)
+        return 1
+    if not prints:
+        collectors_financials_settings.log.info("live board: nothing traded today yet")
+        return 0
+    status = collectors_financials_delivery._post("/api/admin/quotes", {"last_trades": prints})
+    if status:
+        collectors_financials_settings.log.error("live board: push of %d last prints failed", len(prints))
+        return status
+    collectors_financials_settings.log.info("live board: %d last prints pushed", len(prints))
+    # The header's quote time and /api/coverage read this: prices were read now.
+    collectors_financials_delivery._stamp_step("live_prints", prints[0]["traded_at"][:10].replace("-", ""))
     return status
 
 

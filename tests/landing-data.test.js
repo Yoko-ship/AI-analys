@@ -35,6 +35,24 @@ test('a session newer than every row has no leaders rather than old ones', () =>
   assert.equal(summaryMarket(null), null);
 });
 
+test('during the next session the page keeps the last closed one, at its own prices', () => {
+  // 21.12.2026, 15:35: uzse.uz's ticker strip overlaid a live price on every
+  // share that traded, keeping the official quote. Today has no turnover yet, so
+  // the page goes on summarising the session that has one — the reader's own
+  // board takes this path too, not only the public summary.
+  const keep = ['last_price', 'last_trade_date', 'close_price', 'close_date', 'volume', 'quantity', 'trade_count'];
+  const live = board.stocks.map(row => (row.last_trade_date === '2026-12-15' ? {
+    ...row, last_price: row.last_price * 1.01, last_trade_date: '2026-12-16', last_trade_only: true,
+    close_price: row.last_price, close_date: row.last_trade_date, volume: null, quantity: null, trade_count: null,
+    session_quote: Object.fromEntries(keep.map(key => [key, row[key] ?? null])),
+  } : row));
+  const before = sessionShares(market);
+  const during = sessionShares({ ...market, marketRows: live });
+  assert.deepEqual(during.map(share => share.ticker), before.map(share => share.ticker));
+  assert.deepEqual(during.map(share => share.row.last_price), before.map(share => share.row.last_price));
+  assert.equal(during.some(share => share.row.last_trade_only), false);
+});
+
 test('figures and dates read as each language writes them', () => {
   assert.equal(changeText(-0.1553, 'ru'), '−0,16%');
   assert.equal(changeText(1.2, 'uz'), '+1,20%');

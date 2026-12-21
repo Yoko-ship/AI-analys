@@ -72,13 +72,29 @@ def _turnover(row: dict[str, Any], stat: dict[str, Any], session: str) -> float:
     return _number(row.get("volume")) if _day(row.get("last_trade_date")) == session else 0.0
 
 
+def _settled(row: dict[str, Any], stat: dict[str, Any]) -> dict[str, Any] | None:
+    """The row as of its last closed session. A last print (uzse.uz's ticker strip
+    during the session) dates a price, not a session: until its day has statistics
+    the row stands as the official quote it covers, or not at all. The same rule is
+    frontend/src/features/landing/landingData.js `settledRow`."""
+    if not row.get("last_trade_only"):
+        return row
+    if _day(stat.get("trade_date")) == _day(row.get("last_trade_date")) and (
+            _number(stat.get("trade_count")) or _number(stat.get("total_qty"))):
+        return row
+    quote = row.get("session_quote")
+    if not quote:
+        return None
+    return {key: value for key, value in {**row, **quote}.items() if key not in ("last_trade_only", "session_quote")}
+
+
 def pick_session(board: dict[str, Any], stats: dict[str, dict[str, Any]], trade_date: Any,
                  bonds: frozenset[str] = frozenset()) -> dict[str, Any]:
-    rows = [row for row in board.get("stocks") or []
-            if row.get("ticker") and row.get("type") != "bond" and row["ticker"] not in bonds]
-
     def stat(row):
         return stats.get(row.get("isin") or "") or {}
+    rows = [settled for row in board.get("stocks") or []
+            if row.get("ticker") and row.get("type") != "bond" and row["ticker"] not in bonds
+            and (settled := _settled(row, stat(row))) is not None]
     session = max([_day(trade_date), *(_day(r.get("last_trade_date")) for r in rows),
                    *(_day(s.get("trade_date")) for s in stats.values())], default="")
     traded = [(_turnover(row, stat(row), session), row) for row in rows] if session else []

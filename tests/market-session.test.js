@@ -40,6 +40,22 @@ describe("the session above the market board", () => {
     assert.deepEqual(tickers(marketSession(rows).securities), ["UZTL"]);
   });
 
+  it("does not add up totals it was not told during the session", () => {
+    // 21.12.2026, 15:35: uzse.uz's ticker strip gives each share's last price and
+    // nothing else, so a session of last prints has no turnover or trade count —
+    // which is not the same as none.
+    const print = (ticker, last, close) => quote(ticker, last, close, null,
+      { quantity: null, trade_count: null, last_trade_only: true, last_trade_date: "2026-12-21", close_date: "2026-12-18" });
+    const live = marketSession(prepareMarketRows([print("ALKB", 2.41, 2.49), print("AGMKP", 29995.73, 29899)]));
+    assert.equal(live.day, "20261221");
+    assert.deepEqual([live.turnover, live.trades, live.advancers, live.decliners, live.securities.length], [null, null, 1, 1, 2]);
+    // Each thread too: its tooltip must not say «Оборот 0 сум».
+    assert.deepEqual(live.securities.map((s) => [s.turnover, s.trades]), [[null, null], [null, null]]);
+    const mixed = marketSession(prepareMarketRows([print("ALKB", 2.41, 2.49),
+      quote("UZMK", 8250, 8300, 1e9, { last_trade_date: "2026-12-21", close_date: "2026-12-18" })]));
+    assert.deepEqual([mixed.turnover, mixed.trades], [null, null]);
+  });
+
   it("has nothing to state before quotes arrive", () => {
     assert.deepEqual(marketSession([]), { day: null, securities: [], turnover: 0, trades: 0, advancers: 0, decliners: 0 });
   });

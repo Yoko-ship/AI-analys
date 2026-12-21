@@ -23,8 +23,9 @@ export const SessionCloth = React.memo(function SessionCloth({lang, securities, 
   }, [tip]);
   const threads = React.useMemo(() => securities.map(({ticker, change, turnover}) => {
     const color = threadColor(change);
-    return {ticker, label: `${ticker}, ${change === null ? copy.unknown : formatChangePercent(change, lang)}, ${copy.turnover} ${formatCompactNumber(turnover, lang)} ${copy.sum}`,
-      style: {flexGrow: Math.max(1, Math.sqrt(turnover)), backgroundColor: rgb(color), color: rgb(threadInk(color))}};
+    const move = change === null ? copy.unknown : formatChangePercent(change, lang);
+    return {ticker, label: turnover === null ? `${ticker}, ${move}` : `${ticker}, ${move}, ${copy.turnover} ${formatCompactNumber(turnover, lang)} ${copy.sum}`,
+      style: {flexGrow: Math.max(1, Math.sqrt(turnover ?? 0)), backgroundColor: rgb(color), color: rgb(threadInk(color))}};
   }), [securities, lang, copy]);
   // One Tab stop for the whole cloth; the arrows walk along it.
   const stop = securities.some(({ticker}) => ticker === current) ? current : securities[0]?.ticker;
@@ -51,7 +52,7 @@ export const SessionCloth = React.memo(function SessionCloth({lang, securities, 
   const told = tip && securities.find(({ticker}) => ticker === tip.ticker);
 
   return <div className="market-session-cloth">
-    <div className="market-session-cloth-head"><h2>{copy.cloth}</h2><p>{copy.legend}</p></div>
+    <div className="market-session-cloth-head"><h2>{copy.cloth}</h2><p>{securities.some(({turnover}) => turnover === null) ? copy.legendLive : copy.legend}</p></div>
     <div ref={weave} className="market-session-weave" role="group" aria-label={copy.threads} onKeyDown={onKeyDown}
       onPointerDown={point} onPointerMove={point} onPointerLeave={hide} onPointerCancel={hide} onBlur={hide}>
       {threads.map(({ticker, label, style}) => <button key={ticker} type="button" className="market-session-thread" data-ticker={ticker} style={style}
@@ -66,7 +67,7 @@ export const SessionCloth = React.memo(function SessionCloth({lang, securities, 
       <dl>
         <div><dt>{copy.change}</dt><dd className={`tone-${told.tone}`}>{told.change === null ? copy.unknown : formatChangePercent(told.change, lang)}</dd></div>
         <div><dt>{copy.price}</dt><dd>{formatMarketNumber(marketDisplayPrice(told.row), lang)}</dd></div>
-        <div><dt>{copy.turnover}</dt><dd>{formatCompactNumber(told.turnover, lang)} {copy.sum}</dd></div>
+        {told.turnover !== null && <div><dt>{copy.turnover}</dt><dd>{formatCompactNumber(told.turnover, lang)} {copy.sum}</dd></div>}
       </dl>
     </div>, document.body)}
   </div>;
