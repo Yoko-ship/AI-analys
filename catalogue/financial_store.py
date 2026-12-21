@@ -196,7 +196,13 @@ def _maybe_seed_financials(conn: sqlite3.Connection, form: str = "NSBU") -> None
 
     Only fills when no rows exist for the form — never overwrites values produced
 
-    by a live sync. Guarded so it runs at most once per process.
+    by a live sync. Guarded so it runs at most once per process. A seeded row
+
+    is dated by the seed, not by the moment of seeding: it holds what an old
+
+    extractor read (a bank's line 6 as net profit before 40c72105), so the
+
+    refresh must take it for stale and parse its filing again.
 
     """
 
@@ -220,7 +226,11 @@ def _maybe_seed_financials(conn: sqlite3.Connection, form: str = "NSBU") -> None
 
                 with open(_FINANCIALS_SEED_PATH, encoding="utf-8") as f:
 
-                    rows = (json.load(f) or {}).get("rows") or []
+                    seed = json.load(f) or {}
+
+                rows = seed.get("rows") or []
+
+                taken = str(seed.get("generated_at") or "1970-01-01")
 
                 with conn:
 
@@ -236,7 +246,7 @@ def _maybe_seed_financials(conn: sqlite3.Connection, form: str = "NSBU") -> None
 
                                  total_liabilities, net_income, operating_income, updated_at)
 
-                            VALUES (?,?,?,?,?,?,?,?,?,?,datetime('now'))
+                            VALUES (?,?,?,?,?,?,?,?,?,?,?)
 
                             ON CONFLICT DO NOTHING
 
@@ -248,7 +258,7 @@ def _maybe_seed_financials(conn: sqlite3.Connection, form: str = "NSBU") -> None
 
                              r.get("cash"), r.get("total_liabilities"), r.get("net_income"),
 
-                             r.get("operating_income")),
+                             r.get("operating_income"), taken),
 
                         )
 

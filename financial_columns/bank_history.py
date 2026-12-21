@@ -123,7 +123,7 @@ def _total(parts):
                                          loss=Decimal(loss['value']))
     else:
         value = lines['interest'] + Decimal(noninterest['value'])
-    return {**_derived('total_income', value, parts, bank_income.FORMULA if netted else 'BANK_PL:1л + BANK_PL:4е'),
+    return {**_derived('total_income', value, parts, bank_income.FORMULA if netted else bank_income.GROSS_FORMULA),
             'raw_label': 'Total income'}
 
 
@@ -131,12 +131,13 @@ def _total(parts):
 WITHHELD = ('ZERO_GROSS_LINE', 'INCONSISTENT_CUMULATIVE_INCOME')
 
 
-def cells(ticker, issuer_id, kind, periods, withheld=None, failed=None, totals=False):
+def cells(ticker, issuer_id, kind, periods, withheld=None, failed=None, totals=False, refused=None):
     """Per period, the bank's usable lines. ``withheld``, when given, receives
     the reason a period's total income was refused (one of WITHHELD);
     ``failed`` the income lines held back by the form's arithmetic. With
     ``totals`` the balance totals and net profit (TOTAL_LINES, PROFIT_LINE)
-    are read as well."""
+    are read as well, and ``refused`` receives the reason of each one the
+    checks held back."""
     fields = FIELDS | TOTAL_LINES if totals else FIELDS
     income_lines = {**INCOME_LINES, **PROFIT_LINE} if totals else INCOME_LINES
     import data_quality
@@ -204,6 +205,11 @@ def cells(ticker, issuer_id, kind, periods, withheld=None, failed=None, totals=F
                     withheld[period] = reason
         kept = {key: c for key, c in selected.items()
                 if c.get('quality') in {'valid', 'warn'} and c.get('value') is not None}
+        if totals and refused is not None:
+            held_back = {metric: selected[metric]['reason'] for metric in TOTAL_LINES | set(PROFIT_LINE)
+                         if metric in selected and metric not in kept and selected[metric].get('reason')}
+            if held_back:
+                refused[period] = held_back
         if kept:
             result[period] = kept
     return result

@@ -3172,7 +3172,44 @@
     }
    }
   ],
-  "income_flow_rows": []
+  "income_flow_rows": [
+   {
+    "id": "DERIVED:total_income",
+    "source_form": "DERIVED",
+    "metric_id": "total_income",
+    "kind": "flow",
+    "unit": "UZS_thousand",
+    "label": "Total income",
+    "cells": {
+     "2023": {
+      "value": null,
+      "quality": "missing",
+      "reason": "SOURCE_VALUE_MISSING"
+     },
+     "2024": {
+      "quality": "valid",
+      "value": "19283563052",
+      "period_end": "2024-12-31",
+      "period_start": "2024-01-01",
+      "reason": null
+     },
+     "2025": {
+      "quality": "valid",
+      "value": "24211839747",
+      "period_end": "2025-12-31",
+      "period_start": "2025-01-01",
+      "reason": null
+     },
+     "2026-09-30": {
+      "quality": "valid",
+      "value": "26521751282",
+      "period_end": "2026-09-30",
+      "period_start": "2026-01-01",
+      "reason": null
+     }
+    }
+   }
+  ]
  },
  "interim": {
   "ok": true,
@@ -4842,6 +4879,29 @@
     }
    }
   ],
-  "income_flow_rows": []
+  "income_flow_rows": [
+   {
+    "id": "DERIVED:total_income",
+    "source_form": "DERIVED",
+    "metric_id": "total_income",
+    "kind": "flow",
+    "unit": "UZS_thousand",
+    "label": "Total income",
+    "cells": {
+     "2025-09-30": {
+      "value": null,
+      "quality": "missing",
+      "reason": "SOURCE_VALUE_MISSING"
+     },
+     "2026-09-30": {
+      "quality": "valid",
+      "value": "26521751282",
+      "period_end": "2026-09-30",
+      "period_start": "2026-01-01",
+      "reason": null
+     }
+    }
+   }
+  ]
  }
 }

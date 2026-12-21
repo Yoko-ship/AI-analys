@@ -240,8 +240,9 @@ def test_bank_gap_notes_describe_the_rows_the_table_shows(monkeypatch, isolated_
     series = stored_series(3230868672000)
     series['net_profit']['values']['2024'] = 1
     result = presented(monkeypatch, series, ticker='ALKB', issuer_id='alkb', periods=('2025', '2024'), gaps=gaps)
+    # 2025 is read from its form, whose line 30 answers for the equity the
+    # feed lacked: no note is left for it.
     assert result['data_gaps'] == [
-        {'period': '2025', 'code': 'MISSING_FINANCIAL_FIELDS', 'fields': ['total_equity']},
         {'period': '2024', 'code': 'MISSING_FINANCIAL_FIELDS', 'fields': ['net_revenue']},
     ]
 
@@ -269,8 +270,11 @@ def test_a_quarter_off_the_chain_is_noted_as_conflicting_filings(monkeypatch, is
     record(workbook('iptb_2026q3_complete_rows.json'), ticker='IPTB', issuer_id='iptb', year=2026, quarter=3)
     result = presented(monkeypatch, {'net_profit': {'unit': 'UZS', 'money': True, 'values': {'2026Q4': 1}}},
                        ticker='IPTB', issuer_id='iptb', periods=('2026Q4', '2026Q3'), freq='quarterly')
+    # The quarter's net profit is the form's, refused with its total income;
+    # the feed's figure does not stand in for it.
     assert result['data_gaps'] == [{'period': '2026Q4', 'code': 'INCONSISTENT_CUMULATIVE_INCOME',
-                                    'fields': ['net_revenue']}]
+                                    'fields': ['net_profit', 'net_revenue']}]
+    assert '2026Q4' not in result['series']['net_profit']['values']
 
 
 def test_non_bank_revenue_is_left_as_filed(monkeypatch, isolated_store):

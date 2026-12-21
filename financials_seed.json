@@ -3,18 +3,6 @@
  "generated_at": "2026-07-03",
  "rows": [
   {
-   "ticker": "AGBA",
-   "form": "NSBU",
-   "year": 2024,
-   "quarter": 0,
-   "revenue": null,
-   "gross_profit": null,
-   "cash": 2151091904.0,
-   "total_liabilities": 66977013467.0,
-   "net_income": 2908154985.0,
-   "operating_income": null
-  },
-  {
    "ticker": "AGMKP",
    "form": "NSBU",
    "year": 2023,
@@ -25,18 +13,6 @@
    "total_liabilities": 30712072019.0,
    "net_income": 6711128306.0,
    "operating_income": 12781884622.0
-  },
-  {
-   "ticker": "ALKB",
-   "form": "NSBU",
-   "year": 2025,
-   "quarter": 0,
-   "revenue": null,
-   "gross_profit": null,
-   "cash": 47699052700.0,
-   "total_liabilities": 2768066179500.0,
-   "net_income": 116882386900.0,
-   "operating_income": null
   },
   {
    "ticker": "ALSM",
@@ -87,18 +63,6 @@
    "operating_income": 3196638.0
   },
   {
-   "ticker": "BRBN",
-   "form": "NSBU",
-   "year": 2024,
-   "quarter": 0,
-   "revenue": null,
-   "gross_profit": null,
-   "cash": 657477014.0,
-   "total_liabilities": 27837946498.0,
-   "net_income": -2231102237.0,
-   "operating_income": null
-  },
-  {
    "ticker": "BTRL",
    "form": "NSBU",
    "year": 2024,
@@ -145,54 +109,6 @@
    "total_liabilities": 452641439.0,
    "net_income": 76246272.0,
    "operating_income": 124406448.0
-  },
-  {
-   "ticker": "GRBK",
-   "form": "NSBU",
-   "year": 2022,
-   "quarter": 2,
-   "revenue": 2691184.3,
-   "gross_profit": 1001540.4,
-   "cash": 136326.0,
-   "total_liabilities": 2748366.11,
-   "net_income": 6358220.9,
-   "operating_income": 6819110.6
-  },
-  {
-   "ticker": "HMKB",
-   "form": "NSBU",
-   "year": 2024,
-   "quarter": 0,
-   "revenue": null,
-   "gross_profit": null,
-   "cash": 1380750813.0,
-   "total_liabilities": 23546823681.0,
-   "net_income": 3168483582.0,
-   "operating_income": null
-  },
-  {
-   "ticker": "IPKY",
-   "form": "NSBU",
-   "year": 2024,
-   "quarter": 0,
-   "revenue": null,
-   "gross_profit": null,
-   "cash": 1889524588.0,
-   "total_liabilities": 19562108681.0,
-   "net_income": 2306693899.0,
-   "operating_income": null
-  },
-  {
-   "ticker": "IPTB",
-   "form": "NSBU",
-   "year": 2025,
-   "quarter": 0,
-   "revenue": null,
-   "gross_profit": null,
-   "cash": 720408544.0,
-   "total_liabilities": 46993806963.0,
-   "net_income": 2358224935.0,
-   "operating_income": null
   },
   {
    "ticker": "JASM",
@@ -255,18 +171,6 @@
    "operating_income": 6808272.0
   },
   {
-   "ticker": "MCBA",
-   "form": "NSBU",
-   "year": 2025,
-   "quarter": 0,
-   "revenue": null,
-   "gross_profit": null,
-   "cash": 874095566.0,
-   "total_liabilities": 19991913200.0,
-   "net_income": -690064751.0,
-   "operating_income": null
-  },
-  {
    "ticker": "METQ",
    "form": "NSBU",
    "year": 2025,
@@ -325,18 +229,6 @@
    "total_liabilities": 11953864.0,
    "net_income": 275563.0,
    "operating_income": 286945.0
-  },
-  {
-   "ticker": "OCBK",
-   "form": "NSBU",
-   "year": 2026,
-   "quarter": 0,
-   "revenue": null,
-   "gross_profit": null,
-   "cash": 344560855.0,
-   "total_liabilities": 169394413.0,
-   "net_income": 683541981.0,
-   "operating_income": null
   },
   {
    "ticker": "OHDN",
@@ -411,18 +303,6 @@
    "operating_income": 703503.0
   },
   {
-   "ticker": "SQBN",
-   "form": "NSBU",
-   "year": 2025,
-   "quarter": 0,
-   "revenue": null,
-   "gross_profit": null,
-   "cash": 2006706908.0,
-   "total_liabilities": 90563493903.0,
-   "net_income": 4265635819.0,
-   "operating_income": null
-  },
-  {
    "ticker": "TGPG",
    "form": "NSBU",
    "year": 2024,
@@ -457,54 +337,6 @@
    "total_liabilities": 100290921.92,
    "net_income": 11971587.01,
    "operating_income": 10016522.77
-  },
-  {
-   "ticker": "TNBN",
-   "form": "NSBU",
-   "year": 2025,
-   "quarter": 0,
-   "revenue": null,
-   "gross_profit": null,
-   "cash": 649546203.0,
-   "total_liabilities": 19675758850.0,
-   "net_income": 523054504.0,
-   "operating_income": null
-  },
-  {
-   "ticker": "TNGB",
-   "form": "NSBU",
-   "year": 2025,
-   "quarter": 0,
-   "revenue": null,
-   "gross_profit": null,
-   "cash": 313047216.0,
-   "total_liabilities": 5742054450.0,
-   "net_income": 475322060.0,
-   "operating_income": null
-  },
-  {
-   "ticker": "TRSB",
-   "form": "NSBU",
-   "year": 2025,
-   "quarter": 0,
-   "revenue": null,
-   "gross_profit": null,
-   "cash": 1190174334.99,
-   "total_liabilities": 10667291209.0,
-   "net_income": 1758898697.0,
-   "operating_income": null
-  },
-  {
-   "ticker": "UNVB",
-   "form": "NSBU",
-   "year": 2025,
-   "quarter": 0,
-   "revenue": null,
-   "gross_profit": null,
-   "cash": 344506111.0,
-   "total_liabilities": 4025616980.0,
-   "net_income": 617318021.0,
-   "operating_income": null
   },
   {
    "ticker": "UPOS",

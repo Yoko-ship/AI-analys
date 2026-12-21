@@ -106,10 +106,12 @@ export function comparisonRows(payload, period, previousPayload, previousPeriod)
   return result;
 }
 
+// A bank's net margin is struck on its total income, which the server reads
+// by the one definition (financial_columns/bank_income.py) into a DERIVED row.
 const MARGINS = {
   BANK_PL: {
     net_interest_before_ecl: value => [value('net_interest_before_ecl'), value('interest_income')],
-    net_income: value => [value('net_income'), add(value('interest_income'), value('noninterest_income'))],
+    net_income: (value, sales, struck) => [value('net_income'), struck('total_income')],
   },
   default: {
     // Without a separate cost of sales a gross margin would read as 100%.
@@ -118,7 +120,13 @@ const MARGINS = {
     net_income: (value, sales) => [value('net_income'), sales],
   },
 };
-const add = (a, b) => a == null || b == null ? null : a + b;
+const usable = cell => cell && ['valid', 'warn'].includes(cell.quality) && cell.value != null && cell.value !== '';
+
+/** A server-struck total (source_form DERIVED) of one period. */
+const struckValue = (rows, metric, period) => {
+  const cell = rows.find(row => row.source_form === 'DERIVED' && row.metric_id === metric)?.cells?.[period];
+  return usable(cell) && Number.isFinite(Number(cell.value)) ? Number(cell.value) : null;
+};
 
 export function marginSeries(payload) {
   const rows = incomeRows(payload), slots = [];
@@ -135,13 +143,14 @@ export function marginSeries(payload) {
   });
   const form = filed.findLast(Boolean)?.form;
   const formulas = MARGINS[form] || MARGINS.default;
-  const lines = Object.entries(formulas).map(([id, formula]) => ({id, values: filed.map(item => {
+  const lines = Object.entries(formulas).map(([id, formula]) => ({id, values: filed.map((item, index) => {
     if (!item || item.form !== form) return null;
     const value = key => {
       const line = item.amounts.get(key);
       return line && ['valid', 'warn'].includes(line.quality) ? line.value : null;
     };
-    const [part, whole] = formula(value, value(item.definition[0][0]));
+    const struck = key => struckValue(rows, key, slots[index].key);
+    const [part, whole] = formula(value, value(item.definition[0][0]), struck);
     return part != null && whole > 0 ? part / whole * 100 : null;
   })})).filter(line => line.values.some(value => value != null));
   return {form, slots, lines};
