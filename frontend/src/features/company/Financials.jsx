@@ -3,6 +3,7 @@ import { downloadFile } from "../../session/download.js";
 import { safeHref } from "../../lib/safeHref.js";
 import { formatBillionAmount } from "../../lib/numberFormat.js";
 import { reportPeriodLabel } from "../../lib/reportingLabels.js";
+import { finPeriodLabel, parseQPeriod, periodsWithData } from "./financialPeriods.js";
 import { roundedDisplayValue } from "../../lib/format.js";
 import { nearestPointIndex } from "../../lib/geometry.js";
 import { continuousPoints } from "../../lib/financialHistory.js";
@@ -123,16 +124,6 @@ const COMMERCIAL_INCOME = {
          "operating_income", "finance_other_result", "profit_before_tax", "income_tax", "net_profit"],
 };
 
-// "2024Q2" → {y: 2024, q: 2}; anything else → null.
-const parseQPeriod = (p) => {
-  const m = /^(\d{4})Q([1-4])$/.exec(String(p));
-  return m ? { y: +m[1], q: +m[2] } : null;
-};
-
-const finPeriodLabel = (p, compact) => {
-  const pq = parseQPeriod(p);
-  return pq ? (compact ? `Q${pq.q}'${String(pq.y).slice(2)}` : `Q${pq.q} ${pq.y}`) : String(p);
-};
 
 // Which glossary entry explains a row of the Финансы table (lib/glossary.js is
 // the one definition store; `id` matches the market board's column key, so most
@@ -207,7 +198,9 @@ function FinancialsChart({ fields, series, periods, lang, colorOf, onToggle }) {
   const drawn = fields
     .map((f, i) => ({ f, color: colorOf ? colorOf(f) : FIN_CHART_COLORS[i % FIN_CHART_COLORS.length], s: series[f] }))
     .filter((d) => d.s && cols.some((c) => Number.isFinite(d.s.values[c])));
-  if (drawn.length === 0 || cols.length < 2) return null;
+  // Two periods with figures, not two on the axis: a quarter with no income
+  // (KVTS 2026Q2) leaves a line of one point, drawn as loose dots.
+  if (drawn.length === 0 || periodsWithData(fields, series, cols).length < 2) return null;
 
   const all = drawn.flatMap((d) => cols.map((c) => d.s.values[c]).filter(Number.isFinite));
   // Zero-based, as on the reference: an axis that starts at its own minimum
@@ -624,7 +617,7 @@ function FinancialPassportDialog({ passport, loading, field, rowLabel, period, l
           <div>
             <div className="company-insight-eyebrow">{t("Паспорт значения", "Qiymat pasporti", "Value passport")}</div>
             <h2 id={titleId}>{label}</h2>
-            <p>{period}</p>
+            <p>{finPeriodLabel(period)}</p>
           </div>
         </header>
         {loading ? <div className="chart-loading muted" style={{ padding: "28px 0" }}>{t("Загрузка…", "Yuklanmoqda…", "Loading…")}</div> : (
@@ -648,9 +641,9 @@ function FinancialPassportDialog({ passport, loading, field, rowLabel, period, l
                 <div><dt>{t("Единица / масштаб", "Birlik / masshtab", "Unit / scale")}</dt><dd>{source.currency || "UZS"} {source.unit_scale ? `×${source.unit_scale}` : "—"}</dd></div>
                 {source.fx && <div><dt>{t("Пересчёт в UZS на конец периода", "Davr oxirida UZS ga aylantirish", "Period-end translation to UZS")}</dt><dd>{source.fx.rate} UZS / {source.fx.currency || source.currency} · {source.fx.as_of} · {t("действует с", "amal qiladi", "effective")} {source.fx.effective_date} · <a href={source.fx.source_url} target="_blank" rel="noreferrer">CBU</a></dd></div>}
                 <div><dt>{t("Дата публикации источника", "Manba e’lon qilingan sana", "Source publication date")}</dt><dd>{source.source_published_at || "—"}</dd></div>
-                <div><dt>{t("Получен платформой", "Platforma olgan vaqt", "Received by platform")}</dt><dd>{source.received_at || "—"}</dd></div>
-                <div><dt>{t("Версия извлечения", "Ajratib olish versiyasi", "Extraction version")}</dt><dd>{source.extraction_version || "—"}</dd></div>
-                <div><dt>{t("Хеш файла", "Fayl xeshi", "File hash")}</dt><dd className="financial-passport-hash">{source.file_hash || "—"}</dd></div>
+                {source.received_at && <div><dt>{t("Получен платформой", "Platforma olgan vaqt", "Received by platform")}</dt><dd>{source.received_at}</dd></div>}
+                {source.extraction_version && <div><dt>{t("Версия извлечения", "Ajratib olish versiyasi", "Extraction version")}</dt><dd>{source.extraction_version}</dd></div>}
+                {source.file_hash && <div><dt>{t("Хеш файла", "Fayl xeshi", "File hash")}</dt><dd className="financial-passport-hash">{source.file_hash}</dd></div>}
               </dl>
             )}
             {passport?.status === "DERIVED" && (
@@ -1257,7 +1250,7 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
                   colorOf={colorOf} onToggle={toggleChartField} />
               : <FinancialsChart fields={chartFields} series={series} periods={cols} lang={lang}
                   colorOf={colorOf} onToggle={toggleChartField} />}
-            {dashboard === "line" && cols.length === 1 && chartFields.length > 0 && (
+            {dashboard === "line" && chartFields.length > 0 && periodsWithData(chartFields, series, cols).length === 1 && (
               <p className="fin-note muted" style={{ textAlign: "center" }}>
                 {t("Линейный график появится, когда будет как минимум два отчётных периода. Сейчас доступен 1 период — его можно посмотреть в таблице или на столбчатом графике.",
                    "Chiziqli grafik kamida ikki hisobot davri bo'lganda paydo bo'ladi. Hozir 1 davr mavjud — uni jadvalda yoki ustunli grafikda ko'ring.",
