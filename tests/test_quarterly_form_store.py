@@ -163,3 +163,34 @@ def test_every_quarter_the_series_serves_has_a_passport(catalogue):
 def test_a_quarter_neither_source_holds_has_no_passport(catalogue):
     store()
     assert passport("2026Q2")["status"] == "NO_DATA"
+
+
+def test_a_stored_quarter_passport_speaks_as_a_cached_one(catalogue):
+    # Review 21.12.2026: it read «valid» where a cached passport reads
+    # «validated», named the issuer id as its perimeter, and sent empty
+    # provenance keys the panel drew as rows of dashes.
+    store()
+    source = passport()["source"]
+    assert source["state"] == "validated"
+    assert source["perimeter"] == "separate"
+    assert not [key for key, value in source.items() if value is None]
+
+
+def test_a_stored_quarter_passport_names_when_the_platform_received_its_filing(catalogue):
+    # The register knows the workbook (it lists the filing before any parse);
+    # its receipt time and PDF are the same filing's, its state is not taken.
+    import provenance
+    provenance.init()
+    conn = provenance._conn()
+    with conn:
+        conn.execute("INSERT INTO source_reports (org_id, report_form, period_type, period_year, period_quarter, "
+                     "pdf_url, excel_url, state, discovered_at) VALUES ('633','NSBU','quarter',2026,3,?,?, "
+                     "'discovered','2026-10-25T08:00:00+00:00')",
+                     ("https://openinfo.uz/ru/reports/to_pdf18989/", FIXTURE["form"]["source_url"]))
+    conn.close()
+    store()
+    source = passport()["source"]
+    assert source["received_at"] == "2026-10-25T08:00:00+00:00"
+    assert source["pdf_url"].endswith("to_pdf18989/")
+    assert source["state"] == "validated"
+    assert "file_hash" not in source

@@ -91,6 +91,12 @@ _FINANCIAL_PASSPORT_DERIVED = {
 }
 
 
+# The store's quality of a read form, in the provenance register's words the
+# cached passports use (provenance.STATES): a valid form is a validated one, a
+# form read with warnings is parsed but not yet believed, a blocked one refused.
+_STORED_STATES = {"valid": "validated", "warn": "parsed", "blocked": "rejected"}
+
+
 # The stored form's lines a cached field may be read from, in the parse's
 # order: cash is the settlement account (стр.340) and, where that account is
 # not filled in, the «Денежные средства, всего» roll-up (catalogue.parsing
@@ -128,17 +134,48 @@ def _stored_quarter_passport(ticker: str, period: str, field: str, source_field:
                 "reason": "The value is read from this filing, but no single line of it states this figure.",
                 "filing_links": [{"url": url, "period": period}] if url else []}
     scale = int(doc.get("unit_scale") or 1)
-    return {**base, "status": "SOURCED", "source": {
+    source = {
         "title": f"НСБУ, {period[:4]} Q{period[-1]}", "report_form": "NSBU", "standard": "NSBU",
-        "perimeter": doc.get("issuer_id"), "source_ticker": ticker, "scope": doc.get("scope"),
+        # The perimeter is the statement's scope, as the store's bank passports
+        # give it (financial_columns.bank_history.passport), not the issuer id.
+        "perimeter": doc.get("scope"), "source_ticker": ticker, "scope": doc.get("scope"),
         "period_type": "quarter", "period_year": int(period[:4]), "period_quarter": int(period[-1]),
-        "stated_period": period, "state": doc.get("quality"), "excel_url": url,
+        "stated_period": period, "state": _STORED_STATES.get(doc.get("quality")), "excel_url": url,
         "source_published_at": doc.get("published_at"), "source_version": doc.get("source_version"),
         "sheet": line.get("sheet"), "row": line.get("row"), "line": line.get("source_code"),
         "raw_label": line.get("raw_label"), "raw_value": value, "unit_scale": scale,
         "currency": doc.get("currency") or "UZS", "normalized_value": value * scale,
         "normalization_formula": "raw_value × unit_scale",
-        "sign": "negative" if value < 0 else "positive" if value > 0 else "zero"}}
+        "sign": "negative" if value < 0 else "positive" if value > 0 else "zero",
+        **_registered(url)}
+    # A key the store does not know is left out, not sent empty: the panel
+    # names only what the passport states.
+    return {**base, "status": "SOURCED", "source": {k: v for k, v in source.items() if v is not None}}
+
+
+def _registered(url: str | None) -> dict[str, Any]:
+    """What the provenance register knows of the same workbook: when the
+    platform received it, its PDF, hash and extractor (the cached passport's
+    fields). The register's state is not taken: it may still say
+    «discovered» of a filing the store has read and checked."""
+    if not url:
+        return {}
+    try:
+        import provenance
+        provenance.init()
+        conn = provenance._conn()
+        try:
+            row = conn.execute("SELECT id, pdf_url, file_hash, extraction_version, discovered_at "
+                               "FROM source_reports WHERE excel_url=? ORDER BY id DESC LIMIT 1", (url,)).fetchone()
+        finally:
+            conn.close()
+    except Exception:  # provenance must never make the company page fail
+        catalogue_settings.logger.exception("financial passport: provenance lookup failed for %s", url)
+        return {}
+    if not row:
+        return {}
+    return {"report_id": row["id"], "pdf_url": row["pdf_url"], "file_hash": row["file_hash"],
+            "extraction_version": row["extraction_version"], "received_at": row["discovered_at"]}
 
 
 def get_financial_value_passport(ticker: str, period: str, field: str,
