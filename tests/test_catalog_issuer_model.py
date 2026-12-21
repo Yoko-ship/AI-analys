@@ -237,9 +237,10 @@ def test_a_zero_at_either_end_of_the_series_counts_when_the_other_side_is_filled
         'BANK_BS:7г': [None, 6_418_511, 7_000_000, 0, 0],
         # Interbank placements at nought beside 0.5% of the assets: a business without them.
         'BANK_BS:3': [None, 0, 41_000, 50_000, 60_000]})
-    assert zero_runs(co) == [('2022', 'TS'), ('2023', 'TS'), ('2024', 'NL'), ('2025', 'NL')]
-    after = next(c for c in m.dq_checks(co) if c['code'] == 'line_zero_gap' and c['args']['line'] == 'NL')
-    assert after['args']['after'] is None and after['args']['before'] == pytest.approx(7_000_000)
+    # Net loans are judged as the card shows them: an unreadable balance leaves them unknown, not 0.
+    assert zero_runs(co) == [('2022', 'TS'), ('2023', 'TS')]
+    after = next(c for c in m.dq_checks(co) if c['code'] == 'line_zero_gap')
+    assert after['args']['before'] is None and after['args']['after'] == pytest.approx(1_610_148)
 
 
 def test_a_line_never_filled_is_not_a_zero_gap():
@@ -270,3 +271,25 @@ def test_a_bank_balance_off_by_more_than_the_error_bound_is_not_used():
     co.d['L'][j] = a - co.g('E', j) - 0.029 * a
     co._ok = None
     assert m.bank_checked(co)[j]['bal'] is False
+
+
+def test_net_loans_the_card_fills_from_their_parts_are_not_a_zero_gap():
+    # INFB 2024–2026: 7г filed as 0, 7а − 7в = 7.9 / 9.4 / 12.8 trillion shown on «Баланс».
+    co, j = _bank(NL=0, L7A=60000, L7B=0, RES=800)
+    assert not [c for c in m.dq_checks(co) if c['code'] == 'line_zero_gap' and c['args']['line'] == 'NL']
+
+
+def test_net_investments_filed_while_the_gross_line_is_nought_are_not_a_zero_gap():
+    # HMKB 2020–2021: 5а = 0, 5в = 42.7 / 50.8 bn.
+    co = load('HMKB')
+    assert not [c for c in m.dq_checks(co) if c['code'] == 'line_zero_gap' and c['args']['line'] == 'INVG']
+
+
+def test_securities_and_investments_fall_back_to_the_lines_a_bank_filed():
+    # BRBN, OCBK 2024, GRBK 2025 leave 4 and 4г blank and file 4а; AGBA and SQBN leave 5в blank.
+    co, j = _bank(TSN=None, S4=None, TS=2000, INV=None, INVG=1554, INVR=-3)
+    assert m.bank_securities(co, j) == pytest.approx(co.g('TS', j))
+    assert m.bank_investments(co, j) == pytest.approx(co.g('INVG', j) - abs(co.g('INVR', j)))
+    co, j = _bank(TSN=900, S4=950, TS=1000, INV=700, INVG=800)
+    assert m.bank_securities(co, j) == pytest.approx(co.g('TSN', j))
+    assert m.bank_investments(co, j) == pytest.approx(co.g('INV', j))

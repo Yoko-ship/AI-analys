@@ -512,3 +512,14 @@ def test_the_view_shows_the_issuers_own_filing_errors_in_both_currencies(monkeyp
     usd = [c for c in client.get('/api/catalog/issuer/HMKB/view?ccy=USD').json()['dq'] if c['row'] == 'filing']
     assert usd[0]['args']['line'] == '25' and usd[0]['args']['parts'][0] == '15'
     assert usd[0]['args']['filed'] == pytest.approx(700_000 / 12_000)
+
+
+def test_a_bank_line_that_could_not_be_read_is_not_drawn_as_nought():
+    # BRBN 2024: lines 2 and 3 carry one amount, the statement layer leaves both out.
+    co = load('HMKB')
+    j = co.grid['keys'].index('2025')
+    co.d['CBU'][j] = co.d['IB'][j] = None
+    co._ok = None
+    (_, parts), _ = v.bank_parts(co, j)
+    labels = [label for label, _ in parts]
+    assert 'Прочее и непрочитанные строки' in labels and 'Прочее' not in labels

@@ -181,8 +181,12 @@ def bank_parts(co: m.Issuer, j):
 
     a = checked['A']
     parts = [('Кредиты', checked['NL'] or 0), ('Касса', g('CASH')), ('Средства в ЦБ', g('CBU')), ('Другие банки', g('IB')),
-             ('Ценные бумаги', g('TSN') or g('S4')), ('Инвестиции', g('INV')), ('РЕПО', g('REPO'))]
-    parts.append(('Прочее', max(0, (a or 0) - sum(v for _, v in parts))))
+             ('Ценные бумаги', m.bank_securities(co, j) or 0), ('Инвестиции', m.bank_investments(co, j) or 0), ('РЕПО', g('REPO'))]
+    # Every bank files cash, the CBU and other banks; one the statement layer could
+    # not read (BRBN 2024 filed one amount on lines 2 and 3) is not a nought, and
+    # the remainder says it holds it.
+    unread = any(co.g(code, j) is None for code in ('CASH', 'CBU', 'IB')) or checked['NL'] is None
+    parts.append(('Прочее и непрочитанные строки' if unread else 'Прочее', max(0, (a or 0) - sum(v for _, v in parts))))
     dd = checked['DD']
     liab = ([('Депозиты до востребования', dd['d']), ('Сберегательные депозиты', dd['s']), ('Срочные депозиты', dd['t'])] if dd
             else [('Депозиты клиентов', checked['DEP'] or 0)])

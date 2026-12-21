@@ -31,7 +31,7 @@ BALANCE_ERROR_PCT = 1.0
 BANK_LINES = {
     'II': 'BANK_PL:1л', 'IL': 'BANK_PL:1з', 'IE': 'BANK_PL:2л', 'PR': 'BANK_PL:3а', 'NI': 'BANK_PL:4е', 'NE': 'BANK_PL:5е',
     'OPX': 'BANK_PL:7з', 'PBT': 'BANK_PL:9', 'NP': 'BANK_PL:11',
-    'CASH': 'BANK_BS:1', 'CBU': 'BANK_BS:2', 'IB': 'BANK_BS:3', 'S4': 'BANK_BS:4', 'TS': 'BANK_BS:4а', 'TSN': 'BANK_BS:4г', 'INVG': 'BANK_BS:5а', 'INV': 'BANK_BS:5в',
+    'CASH': 'BANK_BS:1', 'CBU': 'BANK_BS:2', 'IB': 'BANK_BS:3', 'S4': 'BANK_BS:4', 'TS': 'BANK_BS:4а', 'TSN': 'BANK_BS:4г', 'INVG': 'BANK_BS:5а', 'INVR': 'BANK_BS:5б', 'INV': 'BANK_BS:5в',
     'REPO': 'BANK_BS:6', 'L7': 'BANK_BS:7', 'L7A': 'BANK_BS:7а', 'L7B': 'BANK_BS:7б', 'RES': 'BANK_BS:7в', 'NL': 'BANK_BS:7г',
     'BILL': 'BANK_BS:8а', 'A': 'BANK_BS:14', 'DD': 'BANK_BS:15', 'SD': 'BANK_BS:16', 'TD': 'BANK_BS:17',
     'DEP': 'DERIVED:customer_funds', 'DUE': 'BANK_BS:19', 'BOR': 'BANK_BS:21', 'SUB': 'BANK_BS:22', 'L': 'BANK_BS:25', 'E': 'BANK_BS:30',
@@ -243,6 +243,35 @@ def _net_loans(g, i, a):
     line7 = g('L7', i)
     sides_with_parts = line7 is not None and abs(line7 - parts) <= tol and abs(line7 - filed) > tol
     return parts if sides_with_parts or filed <= 0.1 * a else filed
+
+
+def bank_securities(co: Issuer, i):
+    """Securities net of reserves as the balance adds them up: 4г, else the
+    subtotal 4, else 4а (banks leave the total lines blank: BRBN, OCBK, GRBK).
+    None when none of the lines could be read."""
+    vals = [co.g(c, i) for c in ('TSN', 'S4', 'TS')]
+    return next((v for v in vals if _gt(v, 0)), 0 if any(v is not None for v in vals) else None)
+
+
+def bank_investments(co: Issuer, i):
+    """Investments net of reserves: 5в, else 5а − |5б| (AGBA, SQBN leave 5в blank)."""
+    net, gross, res = co.g('INV', i), co.g('INVG', i), co.g('INVR', i)
+    if _gt(net, 0):
+        return net
+    if _gt(gross, 0):
+        return gross - abs(res or 0)
+    return 0 if net is not None or gross is not None else None
+
+
+def bank_shown(co: Issuer, code, i):
+    """A bank line as the balance card draws it."""
+    if code == 'NL':
+        return bank_checked(co)[i]['NL']
+    if code == 'TS':
+        return bank_securities(co, i)
+    if code == 'INVG':
+        return bank_investments(co, i)
+    return co.g(code, i)
 
 
 def bank_checked(co: Issuer) -> list[dict]:
@@ -545,18 +574,22 @@ def _series_checks(co: Issuer, out: list[dict]) -> list[dict]:
     # not a neighbour at nought.
     reported = [i for i in range(n) if _truthy(_assets(co, i))]
 
+    def value(code, i):
+        return bank_shown(co, code, i) if co.kind == 'bank' else co.g(code, i)
+
     def filled(code, i):
-        v = co.g(code, i)
+        v = value(code, i)
         return v is not None and v >= ZERO_GAP_MIN_SHARE * _assets(co, i)
 
     for code in ZERO_GAP_LINES[co.kind]:
         k = 0
         while k < len(reported):
-            if co.g(code, reported[k]):
+            # Only a filed nought: a line that could not be read is unknown, not zero.
+            if value(code, reported[k]) != 0:
                 k += 1
                 continue
             end = k
-            while end < len(reported) and not co.g(code, reported[end]):
+            while end < len(reported) and value(code, reported[end]) == 0:
                 end += 1
             left = reported[k - 1] if k > 0 else None
             right = reported[end] if end < len(reported) else None
@@ -566,8 +599,8 @@ def _series_checks(co: Issuer, out: list[dict]) -> list[dict]:
             if sides and all(filled(code, s) for s in sides):
                 for i in reported[k:end]:
                     add('warn', 'zero', i, 'line_zero_gap', line=code,
-                        before=co.g(code, left) if left is not None else None,
-                        after=co.g(code, right) if right is not None else None)
+                        before=value(code, left) if left is not None else None,
+                        after=value(code, right) if right is not None else None)
             k = end
     explained = {c['y'] for c in out if c['row'] == 'bal' or (c['row'] == 'have' and c['code'] in ('no_report', 'no_annual_report'))}
     for i in range(n):
