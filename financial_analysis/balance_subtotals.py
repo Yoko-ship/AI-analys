@@ -52,8 +52,11 @@ PART_ROUNDING = Decimal("1")
 # opening stocks: 769 007 516 filed, 769 004 516 and 769 005 516 implied).
 IMMATERIAL = Decimal("0.001")
 
-_FORMULA = re.compile(r"\(\s*стр\.?\s*([0-9\s+\-−–стр.]+?)\)", re.I)
-_TERM = re.compile(r"([+\-−–]?)\s*(?:стр\.?\s*)?(\d{3})")
+# «+/-» (or «±») adds a line filed with its own sign, a profit or a loss
+# (form 2's line 240 is 220 +/- 230). The insurer's forms number lines past
+# 999, so a line number is three or four digits.
+_FORMULA = re.compile(r"\(\s*стр\.?\s*([0-9\s+\-−–±/стр.]+?)\)", re.I)
+_TERM = re.compile(r"(\+\s*/\s*[\-−–]|±|[+\-−–]?)\s*(?:стр\.?\s*)?(\d{3,4})(?!\d)")
 # Every line number a form can print, for reading the parts beside the totals.
 ALL_CODES = frozenset(f"c{n:03d}" for n in range(1, 1000))
 
@@ -63,7 +66,7 @@ def label_formula(label):
     match = _FORMULA.search(str(label or ""))
     if not match:
         return None
-    terms = tuple((-1 if sign in "-−–" and sign else 1, f"c{code}") for sign, code in _TERM.findall(match.group(1)))
+    terms = tuple((-1 if sign and sign in "-−–" else 1, f"c{code}") for sign, code in _TERM.findall(match.group(1)))
     return terms if len(terms) >= 2 else None
 
 

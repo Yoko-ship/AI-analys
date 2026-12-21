@@ -110,6 +110,120 @@ def statement(kind, *periods):
         for p, label, a, l, e in periods]}
 
 
+def pnl(kind, *periods):
+    """A filed statement with its profit and loss lines: per period revenue,
+    gross profit and net income, millions of sum."""
+    return {"kind": kind, "periods": [
+        {"period": p, "label": label, "assets": None, "liabilities": None, "equity": None,
+         "revenue": r, "gross_profit": g, "net_income": n} for p, label, r, g, n in periods]}
+
+
+class TestStatementWarnings:
+    """FIN-05, FIN-08 and FIN-09 read the statement tables, as FIN-01 does.
+
+    They read `catalog_financials`, which lags the filings: on 2026-12-21 it
+    still held HMKB's 2024 annual report, so FIN-08 called HMKB's reporting
+    «старше 18 месяцев» beside its filed nine months of 2026, and ABKZ's nine
+    months with no annual one, so FIN-09 said ABKZ has no annual report at all.
+    Each finding now names the period of the table it was judged on.
+    """
+    TODAY = date(2026, 12, 21)
+    STALE = {"HMKB": {"year": 2024, "quarter": 0, "period_months": 12, "gross_profit": 1.0, "net_income": 9.0},
+             "ABKZ": {"year": 2026, "quarter": 3, "period_months": 9, "annual": None,
+                      "gross_profit": 7_450_975_440.0, "net_income": 14_065_147_400.0}}
+
+    def test_the_indicator_feed_no_longer_decides(self):
+        ctx = AuditContext(today=self.TODAY, financials=self.STALE, statements={
+            "HMKB": pnl("bank", ("2025A", "2025", None, None, 3_168_483), ("2026Q3", "9 мес. 2026", None, None, 2_900_000)),
+            "ABKZ": pnl("industry", ("2025A", "2025", 112_000, 30_000, 9_000),
+                        ("2026Q3", "9 мес. 2026", 112_957, 28_000, 8_000))})
+        for code in ("FIN-05", "FIN-08", "FIN-09"):
+            assert fire(code, ctx) == [], code
+
+    def test_fin_08_names_the_latest_filed_period_and_its_age(self):
+        """UTGA: the latest filing the local tables hold is the first quarter of 2025."""
+        ctx = AuditContext(today=self.TODAY, statements={"UTGA": pnl(
+            "industry", ("2024A", "2024", None, None, None), ("2025Q1", "3 мес. 2025", 10_520_000, 3_337_942, 2_639_067))})
+        found = fire("FIN-08", ctx)
+        assert [(f.ticker, f.input["period"], f.input["age_months"]) for f in found] == [("UTGA", "2025Q1", 21)]
+        assert found[0].severity == rules_mod.WARNING and "3 мес. 2025" in found[0].message
+
+    def test_fin_08_leaves_a_report_inside_the_bound_alone(self):
+        ctx = AuditContext(today=self.TODAY, statements={"X": pnl("industry", ("2025Q2", "6 мес. 2025", 1, 1, 1))})
+        assert fire("FIN-08", ctx) == []  # 18 months
+
+    def test_fin_09_names_the_latest_report_of_an_issuer_without_an_annual_one(self):
+        ctx = AuditContext(statements={"KSCM": pnl(
+            "industry", ("2026Q1", "3 мес. 2026", 10_000, 2_000, 500), ("2026Q3", "9 мес. 2026", 31_000, 6_000, 1_500))})
+        found = fire("FIN-09", ctx)
+        assert [(f.ticker, f.input["period"]) for f in found] == [("KSCM", "2026Q3")]
+        assert found[0].input["first"] == "2026Q1"
+
+    def test_fin_05_judges_each_period_on_its_own_lines(self):
+        """PLST: the feed held 0.60 bn of gross profit beside 1.46 bn of net
+        income, and FIN-05 fired; the 2024 filing reports a loss of 1.46 bn.
+        MXUS 2022 (12.5 m of net income on 4.1 m of gross profit) is the one
+        period of the table that fires; 5% is allowed."""
+        ctx = AuditContext(financials={"PLST": {"gross_profit": 600_548_030.0, "net_income": 1_458_423_410.0}},
+                           statements={"PLST": pnl("industry", ("2024A", "2024", 1_281.003, 600.548, -1_458.423),
+                                                   ("2025A", "2025", 1_686.199, 777.929, -3_829.433),
+                                                   ("2026Q3", "9 мес. 2026", 46_172.724, 18_492.325, 14_823.489))})
+        assert fire("FIN-05", ctx) == []
+        ctx = AuditContext(statements={"MXUS": pnl("industry", ("2021A", "2021", 854.967, 117.06, 7.008),
+                                                   ("2022A", "2022", 14.0568, 4.1053, 12.4585),
+                                                   ("2023A", "2023", 208.3198, -474.3242, 1.7249))})
+        found = fire("FIN-05", ctx)
+        assert [(f.metric, f.input["period"]) for f in found] == [("net_income:2022A", "2022A")]
+        assert (found[0].input["gross_profit"], found[0].input["net_income"]) == (4.1053, 12.4585)
+        assert "2022" in found[0].message
+        # Inside the 5% allowance.
+        assert fire("FIN-05", AuditContext(statements={"X": pnl("industry", ("2025A", "2025", 100, 100, 104.9))})) == []
+
+    def test_a_bank_has_no_gross_profit_to_judge(self):
+        ctx = AuditContext(statements={"HMKB": pnl("bank", ("2025A", "2025", None, None, 3_168_483))})
+        assert fire("FIN-05", ctx) == []
+
+    def test_the_quality_tab_lists_what_the_audit_finds_on_the_same_lines(self):
+        """The Quality tab's warnings are these rules run on the page's own
+        table (issuer_view.audit_warnings): on the real filings of the fixture,
+        period for period, the same findings as the audit run on the raw lines."""
+        import json
+        from server.audit import statements as audit_statements
+        from server.catalog import issuer_forms, issuer_model, issuer_view
+
+        issuers = json.loads((pathlib.Path(__file__).parent / "fixtures" / "catalog_issuers.json").read_text("utf-8"))
+        issuers.pop("_source", None)
+        # The real filings fire none of the three, so each rule's case is laid
+        # on top of one: ABKZ cut off after 2023, CBSK's 2024 net income above
+        # its gross profit, and ABKZ's two interim reports of 2026 alone.
+        abkz, cbsk = issuers["ABKZ"], issuers["CBSK"]
+        cut = abkz["columns"].index("2023") + 1
+        issuers["ABKZ_2023"] = {**abkz, "columns": abkz["columns"][:cut],
+                                "lines": {k: v[:cut] for k, v in abkz["lines"].items()}}
+        at = cbsk["columns"].index("2024")
+        net = list(cbsk["lines"]["F2:270"])
+        net[at] = cbsk["lines"]["F2:030"][at] * 3
+        issuers["CBSK_2024"] = {**cbsk, "lines": {**cbsk["lines"], "F2:270": net}}
+        last = abkz["columns"].index("asof:2026-09-30")
+        issuers["ABKZ_INTERIM"] = {**abkz, "columns": ["asof:2026-03-31", "asof:2026-09-30"],
+                                   "lines": {k: [v[last] * 0.3 if v[last] is not None else None, v[last]]
+                                             for k, v in abkz["lines"].items()}}
+        seen = set()
+        for ticker, f in issuers.items():
+            kind = issuer_forms.drawn_kind(f["kind"])
+            lines = issuer_forms.as_drawn(f["kind"], f["lines"])
+            ctx = AuditContext(today=self.TODAY, statements={ticker: audit_statements.periods(kind, f["columns"], lines)})
+            co = issuer_model.issuer(ticker, kind, f["columns"], lines)
+            shown = {audit_statements.period_of(k)[0] for k in co.grid["keys"]}
+            audited = {(x.rule_code, x.input["period"]) for code in ("FIN-05", "FIN-08", "FIN-09")
+                       for x in fire(code, ctx) if x.input["period"] in shown}
+            listed = {(w["rule"], audit_statements.period_of(co.grid["keys"][w["y"]])[0])
+                      for w in issuer_view.audit_warnings(co, self.TODAY)}
+            assert listed == audited, ticker
+            seen |= listed
+        assert seen == {("FIN-08", "2023A"), ("FIN-05", "2024A"), ("FIN-09", "2026Q3")}
+
+
 class TestFinGroup:
     def test_fin_01_does_not_mix_the_indicator_feed_with_the_filing(self):
         """Problem report 20.12.2026 §4.1: «Баланс не сходится» for 16 banks whose

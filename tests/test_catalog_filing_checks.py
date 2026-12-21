@@ -159,3 +159,102 @@ def test_the_net_loans_bound_is_a_millionth_of_assets():
     bound = ASSETS * fc.MATERIAL
     assert ('filing_net', '7г') not in with_loans(GROSS - 990_148_691 + int(bound * 0.9))
     assert ('filing_net', '7г') in with_loans(GROSS - 990_148_691 + int(bound * 1.1))
+
+
+def test_m_k_leasing_nine_months_2026_cash_is_five_million_above_its_lines():
+    """§6, the real filing: M K Leasing (Openinfo organisation 944, bonds
+    MKLS3B2; not in the local catalogue, report 19091 read from Openinfo).
+    Form 1 line 320 is 42 616 185 thousand, lines 330–360 add up to 42 611 185;
+    the 2 thousand its opening liabilities miss line 780 by is rounding."""
+    got = found('MKLS_2026-09-30')
+    cash = got[('filing_sum', 'F1', 'current', '320')]
+    assert (cash['filed'], cash['computed'], cash['parts']) == (42_616_185, 42_611_185, ['330', '340', '350', '360'])
+    assert ('filing_sum', 'F1', 'previous', '780') not in got
+
+
+def test_form_2_profit_before_tax_is_held_to_its_signed_formula():
+    """Form 2 prints line 240 as «стр.220+/-230»; the «+/-» kept the formula
+    from being read, so line 240 was never checked. Biokimyo 2024 files 240
+    at 38 215 481 thousand beside 220 at 53 585 360 and nothing in 230 — its
+    220 repeats the previous year's figure to the thousand."""
+    pretax = found('BIOK_2024-12-31')[('filing_sum', 'F2', 'current', '240')]
+    assert (pretax['filed'], pretax['computed'], pretax['parts']) == (38_215_481, 53_585_360, ['220', '230'])
+
+
+def test_an_insurers_arithmetic_is_judged_against_its_total_assets():
+    """The insurer's total assets are line 490; the scale was read from line
+    400, which an insurer leaves at nought, so no insurer's filing was judged.
+    Kafolat 2025, opening column: insurance income (line 010) 360 552 914
+    thousand where its lines 011–019 add up to 460 552 934."""
+    got = found('KFSK_2025-12-31')
+    income = got[('filing_sum', 'INSURANCE_PL', 'previous', '010')]
+    assert income['filed'] == pytest.approx(360_552_913.6) and income['computed'] == pytest.approx(460_552_933.6)
+    assert fc.TOTAL_ASSETS == {'BANK_BS': '14', 'F1': '400', 'INSURANCE_BS': '490'}
+
+
+def test_alskom_reserve_changes_are_revenue_by_the_insurers_form_and_agree_with_its_balance():
+    """§6, Alskom's nine months of 2026: +32 124 m of reserve changes in its
+    revenue. The insurer's form defines line 010 as 011 − 012 + 013 ± 014 … ± 018
+    + 019: premiums earned, the reserve changes included; the site's revenue
+    is line 060 (010 + 020 … 050), as the form has it. The changes match the
+    balance: net reserves (line 720) fell from 169 295 201 to 137 171 019
+    thousand, 32 124 183 released. Nothing in the filing contradicts itself."""
+    rows = {(r['source_form'], r['source_code']): r for r in doc('ALSM_2026-09-30')['rows']}
+
+    def v(form, code, column='current'):
+        return float(rows[(form, code)][column]['value'])
+    changes = sum(v('INSURANCE_PL', c) for c in ('014', '015', '016', '017', '018'))
+    assert changes == pytest.approx(32_124_182.64, abs=0.01)
+    assert changes == pytest.approx(v('INSURANCE_BS', '720', 'previous') - v('INSURANCE_BS', '720'), abs=0.01)
+    assert changes / v('INSURANCE_PL', '060') == pytest.approx(0.148, abs=0.001)
+    assert [f for f in fc.check_filing(doc('ALSM_2026-09-30')) if f['form'] == 'INSURANCE_PL'] == []
+
+
+def disclosed(name):
+    return {(f['form'], f['line']): f for f in fc.check_disclosure(doc(name))}
+
+
+def test_a_catch_all_line_holding_most_of_its_total_is_a_disclosure_warning():
+    """§6: Biokimyo's «Прочие операционные расходы» (form 2 line 070) are
+    7 706 m of 11 938 m of period expenses (line 040), 65%, with no breakdown."""
+    got = disclosed('BIOK_2026-09-30')
+    assert set(got) == {('F2', '070')}
+    other = got[('F2', '070')]
+    assert (other['code'], other['total'], other['filed'], other['base']) == ('filing_catch_all', '040', -7_706_093, -11_938_178)
+    assert other['pct'] == pytest.approx(64.55, abs=0.01)
+
+
+def test_other_operating_income_a_tenth_of_revenue_is_a_disclosure_warning():
+    """§6: M K Leasing's «Прочие доходы от основной деятельности» (line 090),
+    19 970 m beside 181 780 m of revenue (line 010), 11%, in one line. Line 090
+    is no part of a sum: it is measured against revenue."""
+    got = disclosed('MKLS_2026-09-30')
+    other = got[('F2', '090')]
+    assert (other['total'], other['filed'], other['base']) == ('010', 19_970_244, 181_780_147)
+    assert other['pct'] == pytest.approx(10.99, abs=0.01)
+
+
+@pytest.mark.parametrize('name, why', [
+    # Alskom: other operating expenses 6% of its operating expenses, other income 7% of revenue.
+    ('ALSM_2026-09-30', 'small shares'),
+    # Janubsanoatmontaj 2024: other finance costs are all of line 170, 0.6% of total assets.
+    ('JASM_2024-12-31', 'immaterial'),
+    # A bank's forms print no formulas and name no catch-all line by its account.
+    ('TRSB_2026-09-30', 'bank'),
+])
+def test_a_small_or_immaterial_catch_all_line_is_left_alone(name, why):
+    got = disclosed(name)
+    assert ('F2', '210') not in got and ('INSURANCE_PL', '120') not in got and ('INSURANCE_PL', '140') not in got, why
+    if why != 'immaterial':
+        assert got == {}, why
+
+
+def test_a_disclosure_warning_is_shown_beside_the_issuers_errors_but_is_not_one():
+    grid = issuer_model.build_grid(['2024', '2025', 'asof:2026-09-30'])
+    entries = fc.dq_entries(grid, [doc('BIOK_2026-09-30')])
+    note = next(e for e in entries if e['code'] == 'filing_catch_all')
+    assert (note['row'], note['lvl'], note['src'], note['y']) == ('filing', 'info', 'issuer', grid['index']['asof:2026-09-30'])
+    # Amounts in millions, as every amount of the page's checks; the share stays a percentage.
+    assert note['args']['filed'] == pytest.approx(-7_706.093) and note['args']['base'] == pytest.approx(-11_938.178)
+    assert note['args']['pct'] == pytest.approx(64.55, abs=0.01)
+    assert all(e['lvl'] == 'warn' for e in entries if e['code'] != 'filing_catch_all')

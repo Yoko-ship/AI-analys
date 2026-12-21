@@ -38,7 +38,7 @@ def _rate(day):
 
 def build():
     from server import http
-    from server.catalog import filing_checks, issuer_service as svc, peer_pack, usd_rates
+    from server.catalog import filing_checks, issuer_service as svc, issuer_view, peer_pack, usd_rates
     from server.terminal import cbu
     stored = json.loads((FIXTURES / 'cbu_bank_tables.json').read_text(encoding='utf-8'))['tables']
     tables = {(x['kind'], x['period']): x['payload'] for x in stored}
@@ -74,7 +74,7 @@ def build():
     market = svc.market_map(SCREENER)
     with mock.patch.object(peer_pack, 'load_columns', columns), mock.patch.object(peer_pack, 'build', lambda: pack), \
             mock.patch.object(peer_pack, 'fingerprint', lambda: 'fixture'), mock.patch.object(usd_rates, 'usd_rate', _rate), \
-            mock.patch.object(usd_rates, 'today', lambda: TODAY), \
+            mock.patch.object(usd_rates, 'today', lambda: TODAY), mock.patch.object(issuer_view, '_today', lambda: TODAY), \
             mock.patch.object(cbu, 'tables', lambda kinds, days: {k: v for k, v in tables.items() if k[0] in kinds and k[1] in days}), \
             mock.patch.object(cbu, 'stamp', lambda kinds: 'fixture'), mock.patch.object(filing_checks, 'issuer_docs', docs):
         svc.clear()

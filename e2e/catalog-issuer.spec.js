@@ -20,7 +20,7 @@ const companies=[
 ];
 const sectorOf=t=>companies.find(c=>c.ticker===t).sector;
 
-async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language='ru',badge={status:'warning',blocking:1,warnings:2},badgeWait=null,calls={},rates=true,posts=[]}={}){
+async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language='ru',badge={status:'warning',blocking:1,warnings:2},badgeWait=null,calls={},rates=true,posts=[],audit=null}={}){
   await page.setViewportSize({width,height:width<700?844:1000});
   await page.addInitScript(language=>{
     localStorage.setItem('uz_stock_analyzer_theme','dark');localStorage.setItem('uz_stock_analyzer_language',language);
@@ -40,6 +40,8 @@ async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language
       if(ccy==='USD'&&!rates)return route.fulfill({status:503,json:{detail:'CBU dollar rates are unavailable'}});
       // An issuer recorded without quarterly filings gets what the server sends for one: no quarters.
       const body=payloads[what][ccy]?.[t]||(what==='quarters'&&payloads.view[ccy]?.[t]?{ok:true,supported:true,ccy,unit:'million',kind:'industry',keys:[],lines:{},withdrawn:[],badBal:[]}:null);
+      // The auditor's warnings on the page's own lines, where a test lays a case on the real filing.
+      if(body&&what==='view'&&audit)return json({...body,audit});
       return body?json(body):route.fulfill({status:404,json:{detail:'No NSBU statements'}});
     }
     if(p==='/api/catalog/analyze'&&route.request().method()==='POST'){posts.push(route.request().postDataJSON());return json({ok:true,analysis_type:'financial',summary:'ok'});}
@@ -61,7 +63,8 @@ test('an industrial issuer: one period bar for every tab, kept in the address an
   const tabs=issuer.getByRole('tablist',{name:'Разделы эмитента'});
   for(const name of ['Обзор','Прибыль и убыток','Баланс','Коэффициенты','Оценка','Аналоги','Дивиденды','Отчёты','Новости'])
     await expect(tabs.getByRole('tab',{name,exact:true})).toBeVisible();
-  await expect(tabs.getByRole('tab',{name:/Качество данных/})).toContainText('3');
+  // One blocking finding; the stored run's two warnings name no period of the table and are not counted.
+  await expect(tabs.getByRole('tab',{name:/Качество данных/})).toContainText('1');
   const years=issuer.getByRole('group',{name:'Год'});
   await expect(years.getByRole('button',{name:'9 мес. 2026'})).toHaveAttribute('aria-pressed','true');
   expect(calls['/api/catalog/issuer/ABKZ/compare']||0,'peers are not read for the overview of an industrial issuer').toBe(0);
@@ -219,7 +222,8 @@ test('a bank gets its own overview and the auditor tab lists the findings',async
   const fin01=(period,label,assets,sides,pct)=>({rule_code:'FIN-01',metric:`balance:${period}`,message:`баланс за ${label} не сходится`,
     input:{period,label,assets,sides,gap_pct:pct,withholds:{fields:['bvps','equity_assets','pb','roa','roe']}}});
   let release;
-  await setup(page,{ticker:'HMKB',badgeWait:new Promise(r=>{release=r;}),badge:{status:'blocking',blocking:3,warnings:0,
+  // Its three stored warnings (FIN-08 on the feed's 2024 report, FIN-13, MUL-11) name no period of the table.
+  await setup(page,{ticker:'HMKB',badgeWait:new Promise(r=>{release=r;}),badge:{status:'blocking',blocking:3,warnings:3,
     metrics_withheld:['bvps','equity_assets','pb','roa','roe'],reasons:['баланс за 9 мес. 2026 не сходится','капитализация не сходится с ценой'],
     blocking_findings:[fin01('2026Q3','9 мес. 2026',14620711,13589285,7.05),fin01('2018A','2018',107889,109854,1.8),
       {rule_code:'MUL-03',metric:'market_cap',message:'капитализация не сходится с ценой',input:{}}]}});
@@ -249,6 +253,8 @@ test('a bank gets its own overview and the auditor tab lists the findings',async
   await expect(auditor).toContainText('разница 1,8%');
   await expect(auditor).toContainText('Капитализация не сходится с ценой');
   await expect(auditor.locator('.card').filter({hasText:'Блокирующих ошибок'}).locator('b')).toHaveText('2');
+  await expect(auditor.locator('.card').filter({hasText:'Предупреждений'}).locator('b')).toHaveText('0');
+  await expect(auditor.locator('.dql li').filter({hasText:'Предупреждение'})).toHaveCount(0);
   await expect(issuer.getByRole('tab',{name:/Качество данных/})).toContainText('2');
   // §6: the issuer's own report, as filed: HMKB's line 3б is not line 3 less 3а.
   const filing=issuer.locator('.dqfiling');
@@ -256,12 +262,41 @@ test('a bank gets its own overview and the auditor tab lists the findings',async
   await expect(filing).toContainText('Отчёт о прибылях банка, стр. 3б: в отчёте 1');
   await expect(filing).toContainText('а сумма строк 3 − 3а');
   await expect(filing.locator('.dqd > div')).toHaveCount(2);
+  // The label stays a word beside the period, not a block of the page's own .err / .note styles.
+  const label=filing.locator('.dqd > div').first().locator('span');
+  await expect(label).toHaveClass('dq-err');
+  await expect(label).toHaveCSS('display','inline');
+  const [b,l]=await Promise.all([filing.locator('.dqd > div').first().locator('b').boundingBox(),label.boundingBox()]);
+  expect(Math.abs(b.y-l.y)).toBeLessThan(6);
   await expect(issuer.locator('table.dqg tbody tr').filter({hasText:'Отчёт эмитента без ошибок'})).toBeVisible();
   await expect(issuer.getByRole('heading',{name:'Реестр расхождений'})).toBeVisible();
   await expect(issuer.locator('.dqr tbody tr')).toHaveCount(5);
-  // Each issuer's own auditor verdict, blocking / warnings.
-  await expect(issuer.locator('.dqr tbody tr').filter({hasText:'ABKZ'})).toContainText('1 / 2');
+  // Each issuer's stored auditor verdict: its blocking errors only — its warnings, read
+  // from the run and not from the issuer's periods, would contradict the card above.
+  await expect(issuer.locator('.dqr tbody tr').filter({hasText:'ABKZ'}).locator('td').nth(1)).toHaveText('1');
 });
+
+// CBSK's 2024 and nine-month net income laid above its gross profit: the
+// auditor's rule on the page's own lines, as the server words it.
+const CBSK_AUDIT=[{rule:'FIN-05',y:4,args:{gross_profit:1200.5,net_income:3601.5}},{rule:'FIN-05',y:6,args:{gross_profit:800.25,net_income:950.75}}];
+for(const [language,i] of [['ru',-1],['uz',0],['en',1]])
+  test(`the auditor lists every warning it counts, with its period, in ${language}`,async({page})=>{
+    await setup(page,{ticker:'CBSK',language,audit:CBSK_AUDIT,badge:{status:'warning',blocking:0,warnings:5}});
+    const issuer=page.getByTestId('issuer-page');
+    const tr=ru=>i<0?ru:DICT[ru][i];
+    await issuer.getByRole('tab',{name:new RegExp('^'+tr('Качество данных'))}).click();
+    const auditor=issuer.locator('.card.box').filter({has:page.getByRole('heading',{name:tr('Аудитор сайта')})});
+    // Counted from the page's own lines: two, not the stored run's five.
+    await expect(auditor.locator('.card').filter({hasText:tr('Предупреждений')}).locator('b')).toHaveText('2');
+    // The tab counts CBSK's 2021 balance error, which the table shows, and the two warnings.
+    await expect(issuer.getByRole('tab',{name:new RegExp('^'+tr('Качество данных'))})).toContainText('3');
+    const items=auditor.locator('.dql li').filter({hasText:tr('Предупреждение')});
+    await expect(items).toHaveCount(2);
+    await expect(items.nth(0)).toContainText('2024 —');
+    await expect(items.nth(0)).toContainText(tr('чистая прибыль {n} {u} больше валовой прибыли {g} {u}').split('{n}')[0].trim());
+    await expect(items.nth(1)).toContainText(tr('{m} мес. {y}').replace('{m}','9').replace('{y}','2026')+' —');
+    if(i>=0)for(const text of await items.allInnerTexts())expect(text,'no Russian in the list').not.toMatch(/[А-Яа-яЁё]/);
+  });
 
 test('on a phone: bottom bar, period sheet and issuer sheet',async({page})=>{
   await setup(page,{width:390});
@@ -296,7 +331,7 @@ test('on a phone: bottom bar, period sheet and issuer sheet',async({page})=>{
 
   await nav.getByRole('button',{name:'Ещё'}).click();
   const more=page.getByRole('dialog',{name:'Ещё'});
-  await expect(more.getByRole('button',{name:/Качество данных/})).toContainText('3');
+  await expect(more.getByRole('button',{name:/Качество данных/})).toContainText('1');
   await page.keyboard.press('Escape');
   await expect(more).toHaveCount(0);
 });

@@ -13,6 +13,7 @@ computed in sum, before any conversion.
 """
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 from server.catalog import issuer_model as m
@@ -30,6 +31,10 @@ HIST_STOCK = frozenset({'eq', 'as', 'A', 'NL', 'DEP', 'E'})
 CHECKED_STOCK = frozenset({'A', 'L', 'E', 'NL', 'GL', 'IEA', 'DEP', 'RES'})
 CHECKED_FLOW = frozenset({'NII', 'NI', 'NE', 'FX'})
 DQ_FLOW_ARGS = {'gross_profit', 'net_profit'}
+# Amounts of the auditor's warnings (FIN-05): profit and loss figures.
+AUDIT_FLOW_ARGS = frozenset({'gross_profit', 'net_income'})
+# What the page words of an auditor's warning, beside its period.
+AUDIT_ARGS = ('gross_profit', 'net_income', 'age_months', 'limit', 'first')
 
 
 def is_flow(kind, code) -> bool:
@@ -231,6 +236,36 @@ def balance_view(co: m.Issuer) -> dict[str, Any]:
     return {'from': first, 'periods': out}
 
 
+# ------------------------------------------------------- the auditor's warnings
+def _today() -> date:
+    return date.today()
+
+
+def audit_warnings(co: m.Issuer, today: date | None = None) -> list[dict[str, Any]]:
+    """The site auditor's warnings, judged on this page's own lines.
+
+    The rules that name a period of the statement tables (FIN-05, FIN-08,
+    FIN-09, audit.checks.statement_findings) run on the very periods the
+    «Качество данных» table judges, at the time the page is built — not read
+    from the last audit run, whose figures can lag the table. Each is
+    {rule, y, args}: the table's column, and what the page words (amounts in
+    millions; `first` a period key of the table)."""
+    from audit.checks import statement_findings
+    from server.audit import periods as statements
+
+    index = {statements.period_of(k)[0]: i for i, k in enumerate(co.grid['keys'])}
+    out = []
+    for f in statement_findings(co.ticker, statements.of_issuer(co), today or _today()):
+        y = index.get(f.input.get('period'))
+        if y is None:
+            continue
+        args = {k: f.input[k] for k in AUDIT_ARGS if f.input.get(k) is not None}
+        if 'first' in args:
+            args['first'] = co.grid['keys'][index[args['first']]] if args['first'] in index else None
+        out.append({'rule': f.rule_code, 'y': y, 'args': args})
+    return out
+
+
 # ------------------------------------------------------------ the payload
 def statement_view(co: m.Issuer) -> dict[str, Any]:
     n = co.grid['n']
@@ -244,6 +279,7 @@ def statement_view(co: m.Issuer) -> dict[str, Any]:
         'avail': m.avail_years(co),
         'auto': m.auto_year(co),
         'dq': m.dq_checks(co),
+        'audit': audit_warnings(co),
         'pl': [pl(co, i) for i in range(n)],
         'bs': balance_view(co),
     }
@@ -319,4 +355,6 @@ def convert_view(view: dict[str, Any], rates: list[dict | None]) -> dict[str, An
         periods.append(conv)
     out['bs'] = {'from': view['bs']['from'], 'periods': periods}
     out['dq'] = [{**c, 'args': {k: _dq_arg(c, k, v, flow_rate, stock_rate) for k, v in c['args'].items()}} for c in view['dq']]
+    out['audit'] = [{**w, 'args': {k: _scale(v, flow_rate(w['y'])) if k in AUDIT_FLOW_ARGS else v for k, v in w['args'].items()}}
+                    for w in view.get('audit') or []]
     return out
