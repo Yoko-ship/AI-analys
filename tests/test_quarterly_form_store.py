@@ -113,3 +113,53 @@ def test_a_conflict_is_noted_on_the_quarterly_tab(catalogue):
     data = asyncio.run(financials._financial_series("CBSK", "quarterly", "NSBU"))
     assert {"period": "2026Q3", "code": "SOURCES_DISAGREE", "fields": ["total_assets"]} in data["data_gaps"]
     assert "2026Q3" not in (data["series"].get("total_assets") or {}).get("values", {})
+
+
+def passport(period="2026Q3", field="total_assets"):
+    from catalogue import evidence
+    return evidence.get_financial_value_passport("CBSK", period, field, "NSBU")
+
+
+@pytest.mark.parametrize(("field", "line", "value"), [
+    ("total_assets", "400", 225240792.0), ("total_equity", "480", 185183885.97),
+    ("total_liabilities", "770", 40056906.0), ("net_revenue", "010", 74357988.0),
+    ("net_profit", "270", 33451374.0),
+    # Cash is the settlement account (стр.340, nought here) where the
+    # breakdown is filled in, not the «всего» roll-up (catalogue.parsing._extract_cash).
+    ("cash", "340", 0.0)])
+def test_a_stored_quarter_names_the_filing_line_it_was_read_from(catalogue, field, line, value):
+    # The quarter is shown from the stored form, so its passport is that form's
+    # line, not «no parsed filing value».
+    store()
+    result = passport(field=field)
+    assert result["status"] == "SOURCED"
+    source = result["source"]
+    assert source["raw_value"] == pytest.approx(value)
+    assert source["excel_url"] == FIXTURE["form"]["source_url"]
+    assert source["sheet"] and source["row"] and source["raw_label"]
+    assert source["line"] == line
+    assert (source["period_year"], source["period_quarter"], source["stated_period"]) == (2026, 3, "2026Q3")
+    assert source["normalized_value"] == pytest.approx(value * 1000)
+
+
+def test_a_value_no_single_line_states_names_its_filing(catalogue, monkeypatch):
+    from catalogue import financial_store
+    real = financial_store.cache_row
+    monkeypatch.setattr(financial_store, "cache_row", lambda values: {**real(values), "total_liabilities": 1.0})
+    store()
+    result = passport(field="total_liabilities")
+    assert result["status"] == "NO_SOURCE_PASSPORT"
+    assert result["filing_links"] == [{"url": FIXTURE["form"]["source_url"], "period": "2026Q3"}]
+    assert "several lines" not in result["reason"]
+
+
+def test_every_quarter_the_series_serves_has_a_passport(catalogue):
+    store()
+    for period, fields in quarters().items():
+        for field in ("total_assets", "total_equity", "total_liabilities", "net_revenue", "net_profit"):
+            assert passport(period, field)["status"] != "NO_DATA", (period, field)
+
+
+def test_a_quarter_neither_source_holds_has_no_passport(catalogue):
+    store()
+    assert passport("2026Q2")["status"] == "NO_DATA"

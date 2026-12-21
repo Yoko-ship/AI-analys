@@ -1367,20 +1367,22 @@ def get_financials_series(ticker: str, form: str = "NSBU") -> dict[str, dict[str
 _QUARTER_FIELDS = tuple(catalogue_fields._FIN_FIELDS + catalogue_fields._FIN_INCOME_FIELDS)
 
 
-def _stored_quarters(org: str) -> dict[str, dict[str, Any]]:
-    """period → the fields of each quarter the form store holds for an issuer.
+def stored_quarter_forms(org: str) -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
+    """period → (stored form, its cache row) for each quarter the form store
+    holds for an issuer.
 
     Each stored form is read through the mapping that fills catalog_financials
     (catalogue.parsing.compute_filing_values, then financial_store.cache_row),
     so it reads exactly as its cached row would. Only the collector's push
     fills the cache's quarters, and 58 of the 65 local issuers with a parsed
     quarterly form had none: their quarterly tab was empty. 31 December is
-    left to the annual reader, which makes Q4, as for cached rows.
+    left to the annual reader, which makes Q4, as for cached rows. The value
+    passport reads the same forms (catalogue.evidence).
     """
     from catalogue import parsing
     from financial_columns import source_store
 
-    out: dict[str, dict[str, Any]] = {}
+    out: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
     for doc in source_store.read(org, standard="NSBU", scope="separate"):
         match = re.fullmatch(r"(\d{4})-(03|06|09)-\d\d", str(doc.get("period_end") or ""))
         forms = doc.get("source_forms") or []
@@ -1392,12 +1394,19 @@ def _stored_quarters(org: str) -> dict[str, dict[str, Any]]:
         # The store keeps form 1's workbook first and form 2's after it, once
         # when one workbook carries both (financial_columns.source_store).
         values = (parsing.compute_filing_values(forms[-1], forms[0]) or {}).get("source_values") or {}
-        row = catalogue_financial_store.cache_row(values)
-        row = {"year": year, "quarter": quarter, **{k: row.get(k) for k in (*_QUARTER_FIELDS, "balance_period")},
-               "field_periods": None}
+        out[f"{year}Q{quarter}"] = (doc, catalogue_financial_store.cache_row(values))
+    return out
+
+
+def _stored_quarters(org: str) -> dict[str, dict[str, Any]]:
+    """period → the fields of each quarter the form store holds (stored_quarter_forms)."""
+    out: dict[str, dict[str, Any]] = {}
+    for period, (_, row) in stored_quarter_forms(org).items():
+        row = {"year": int(period[:4]), "quarter": int(period[-1]),
+               **{k: row.get(k) for k in (*_QUARTER_FIELDS, "balance_period")}, "field_periods": None}
         fields = _fin_row_fields(row)
         if fields:
-            out[f"{year}Q{quarter}"] = fields
+            out[period] = fields
     return out
 
 

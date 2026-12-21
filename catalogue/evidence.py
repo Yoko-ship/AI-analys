@@ -91,6 +91,56 @@ _FINANCIAL_PASSPORT_DERIVED = {
 }
 
 
+# The stored form's lines a cached field may be read from, in the parse's
+# order: cash is the settlement account (стр.340) and, where that account is
+# not filled in, the «Денежные средства, всего» roll-up (catalogue.parsing
+# ._extract_cash). Every other field is its own line.
+_STORED_LINES = {"cash": ("bank_accounts", "cash")}
+
+
+def _stored_quarter_passport(ticker: str, period: str, field: str, source_field: str) -> dict[str, Any] | None:
+    """The passport of a quarter the page built from the form store.
+
+    The quarterly view reads a quarter the cache lacks from its stored form
+    (catalogue.snapshots.stored_quarter_forms); its value is then the stored
+    form's line, and the passport names that line, sheet and row.
+    """
+    from catalogue import snapshots
+    conn = catalogue_storage.get_catalog_conn()
+    try:
+        org = catalogue_filings._issuer_org(conn, ticker)
+    finally:
+        conn.close()
+    held = snapshots.stored_quarter_forms(org).get(period) if org else None
+    if not held or held[1].get(source_field) is None:
+        return None
+    doc, values = held
+    value = float(values[source_field])
+    base = {"period": period, "field": field, "standard": "NSBU", "source_field": source_field, "value": value}
+    rows = doc.get("rows") or []
+    line = next((row for metric in _STORED_LINES.get(source_field, (source_field,)) for row in rows
+                 if row.get("metric_id") == metric
+                 and abs(float((row.get("current") or {}).get("value") or "nan") - value) < 0.5), None)
+    url = line["source_url"] if line else next((f.get("source_url") for f in doc.get("source_forms") or []), None)
+    if not line:
+        # Read from this filing by the parse's own arithmetic, not one line.
+        return {**base, "status": "NO_SOURCE_PASSPORT",
+                "reason": "The value is read from this filing, but no single line of it states this figure.",
+                "filing_links": [{"url": url, "period": period}] if url else []}
+    scale = int(doc.get("unit_scale") or 1)
+    return {**base, "status": "SOURCED", "source": {
+        "title": f"НСБУ, {period[:4]} Q{period[-1]}", "report_form": "NSBU", "standard": "NSBU",
+        "perimeter": doc.get("issuer_id"), "source_ticker": ticker, "scope": doc.get("scope"),
+        "period_type": "quarter", "period_year": int(period[:4]), "period_quarter": int(period[-1]),
+        "stated_period": period, "state": doc.get("quality"), "excel_url": url,
+        "source_published_at": doc.get("published_at"), "source_version": doc.get("source_version"),
+        "sheet": line.get("sheet"), "row": line.get("row"), "line": line.get("source_code"),
+        "raw_label": line.get("raw_label"), "raw_value": value, "unit_scale": scale,
+        "currency": doc.get("currency") or "UZS", "normalized_value": value * scale,
+        "normalization_formula": "raw_value × unit_scale",
+        "sign": "negative" if value < 0 else "positive" if value > 0 else "zero"}}
+
+
 def get_financial_value_passport(ticker: str, period: str, field: str,
 
                                  form: str = "NSBU") -> dict[str, Any]:
@@ -254,6 +304,11 @@ def get_financial_value_passport(ticker: str, period: str, field: str,
         conn.close()
 
 
+
+    if not rows and form == "NSBU" and quarter:
+        stored = _stored_quarter_passport(ticker, period, field, source_field)
+        if stored:
+            return stored
 
     if not rows:
 
