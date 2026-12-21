@@ -132,7 +132,7 @@ export function FlowCard({ ctx, title, sub, flow }) {
   if (flow.error) return <div className="card box">{head}<p className="placeholder">{flow.error === 'loss' ? t('В этом периоде есть убыток на одном из шагов — поток не строится.') : t('В этом периоде разовые доходы больше итоговой прибыли — поток читается плохо.')} <button type="button" className="btn" onClick={() => ctx.setUi({ plv: 'bridge' })}>{t('Посмотреть «Мост»')}</button></p></div>;
   const rest = flow.steps.some(x => [...x.ins, ...x.outs].some(y => y.rest));
   return <div className="card box">{head}<Sankey flow={flow} fmt={ctx.f} />
-    <p className="smallnote">{t('Ширина потока пропорциональна сумме. Зелёным — то, что остаётся и приходит, красным — расходы. Процент у узла — доля от первой суммы ({first}).', { first: t(flow.chain[0].l).toLowerCase() })}{rest ? ' ' + t('Серым — разница, которую строки отчёта не объясняют.') : ''}</p></div>;
+    <p className="smallnote">{flow.src?.length ? t('Ширина потока пропорциональна сумме. Зелёным — то, что остаётся и приходит, красным — расходы. Проценты — доля от узла «{first}».', { first: t(flow.chain[0].l) }) : t('Ширина потока пропорциональна сумме. Зелёным — то, что остаётся и приходит, красным — расходы. Процент у узла — доля от первой суммы ({first}).', { first: t(flow.chain[0].l).toLowerCase() })}{rest ? ' ' + t('Серым — разница, которую строки отчёта не объясняют.') : ''}</p></div>;
 }
 
 function MarginChart({ ctx }) {

@@ -38,7 +38,7 @@ def is_flow(kind, code) -> bool:
 # ------------------------------------------------------------------ «Мост»
 def bridge(steps, base) -> dict[str, Any]:
     """Waterfall rows: totals restart from zero, steps add to the running sum;
-    `share` is the row against `base` (revenue, or a bank's interest income)."""
+    `share` is the row against `base` (revenue, or a bank's total income)."""
     cum, segs = 0.0, []
     for label, v, kind, *rest in steps:
         if v is None:
@@ -105,25 +105,34 @@ def industry_pl(co: m.Issuer, i) -> dict[str, Any]:
 
 
 def bank_pl(co: m.Issuer, i) -> dict[str, Any]:
+    """A bank's year from its total income (interest plus non-interest income),
+    the base of every share, down to net profit."""
     checked = m.bank_checked(co)[i]
 
     def g(code):
         return checked['NII'] if code == 'NII' else co.g(code, i)
 
-    ii, nii, pbt, np_ = g('II'), g('NII'), g('PBT'), g('NP')
-    core = nii - (g('PR') or 0) + (g('NI') or 0) - (g('NE') or 0) - (g('OPX') or 0) if nii is not None else None
+    ii, ni, nii, pbt, np_ = g('II'), g('NI'), g('NII'), g('PBT'), g('NP')
+    total = ii + ni if ii is not None and ni is not None else None
+    noi = nii + ni - (g('NE') or 0) if nii is not None and ni is not None else None
+    core = noi - (g('PR') or 0) - (g('OPX') or 0) if noi is not None else None
     other = pbt - core if pbt is not None and core is not None and abs(pbt - core) > abs(pbt) * 0.02 else None
-    steps = [('Процентные доходы', ii, 'tot'), ('Процентные расходы', _neg(g('IE')), 'd'), ('Чистый процентный доход', nii, 'tot'),
-             ('Резервы на возможные потери', _neg(g('PR')), 'd'), ('Непроцентные доходы', g('NI'), 'd'),
-             ('Непроцентные расходы', _neg(g('NE')), 'd'), ('Операционные расходы', _neg(g('OPX')), 'd'), ('Прочее', other, 'd'),
-             ('Прибыль до налога', pbt, 'tot'), ('Налог на прибыль', np_ - pbt if pbt is not None and np_ is not None else None, 'd'),
-             ('Чистая прибыль', np_, 'tot')]
-    income = nii + g('NI') if nii is not None and g('NI') is not None else None
-    chain = [('Процентные доходы', ii), ('Чистый процентный доход', nii), ('Все доходы банка', income), ('Прибыль до налога', pbt), ('Чистая прибыль', np_)]
-    raw = [{'ins': [], 'outs': [('Процентные расходы', g('IE'))]}, {'ins': [('Непроцентные доходы', g('NI'))], 'outs': []},
-           {'ins': [], 'outs': [('Непроцентные расходы', g('NE')), ('Резервы', g('PR')), ('Операционные расходы', g('OPX'))]},
-           {'ins': [], 'outs': [('Налог на прибыль', pbt - np_ if pbt is not None and np_ is not None else None)]}]
-    return {'bridge': bridge(steps, ii if m._truthy(ii) else 1), 'flow': flow(chain, raw)}
+    tax = np_ - pbt if pbt is not None and np_ is not None else None
+    steps = [('Совокупный доход', total, 'tot', [('процентные', ii), ('непроцентные', ni)]),
+             ('Процентные расходы', _neg(g('IE')), 'd'), ('Непроцентные расходы', _neg(g('NE')), 'd'),
+             ('Чистый операционный доход', noi, 'tot'),
+             ('Резервы на возможные потери', _neg(g('PR')), 'd'), ('Операционные расходы', _neg(g('OPX')), 'd'), ('Прочее', other, 'd'),
+             ('Прибыль до налога', pbt, 'tot'), ('Налог на прибыль', tax, 'd'), ('Чистая прибыль', np_, 'tot')]
+    chain = [('Совокупный доход', total), ('Чистый операционный доход', noi), ('Прибыль до налога', pbt), ('Чистая прибыль', np_)]
+    raw = [{'ins': [], 'outs': [('Процентные расходы', g('IE')), ('Непроцентные расходы', g('NE'))]},
+           {'ins': [], 'outs': [('Резервы', g('PR')), ('Операционные расходы', g('OPX'))]},
+           {'ins': [], 'outs': [('Налог на прибыль', _neg(tax))]}]
+    f = flow(chain, raw)
+    if 'error' not in f:
+        # What the total income is made of, drawn left of its node.
+        f['src'] = [{'l': n, 'v': v, 'share': v / total * 100} for n, v in (('Процентные доходы', ii), ('Непроцентные доходы', ni)) if m._gt(v, 0)]
+    # Without total income there is no base: the shares stay empty rather than measured against something else.
+    return {'bridge': bridge(steps, total), 'flow': f}
 
 
 # ------------------------------------------------------- balance structure
@@ -271,8 +280,10 @@ def convert_view(view: dict[str, Any], rates: list[dict | None]) -> dict[str, An
                       'lo': _scale(b['lo'], r), 'hi': _scale(b['hi'], r)}
         f = p['flow']
         if 'error' not in f:
-            f = {'chain': [{**c, 'v': _scale(c['v'], r)} for c in f['chain']],
+            f = {**f, 'chain': [{**c, 'v': _scale(c['v'], r)} for c in f['chain']],
                  'steps': [{side: [{**x, 'v': _scale(x['v'], r)} for x in st[side]] for side in ('ins', 'outs')} for st in f['steps']]}
+            if 'src' in f:
+                f['src'] = [{**x, 'v': _scale(x['v'], r)} for x in f['src']]
         pls.append({'bridge': bridge_usd, 'flow': f})
     out['pl'] = pls
     periods = []

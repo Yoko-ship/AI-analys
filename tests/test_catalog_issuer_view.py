@@ -70,10 +70,25 @@ def test_hmkb_bank_bridge_and_earning_assets_share():
     pl = v.bank_pl(co, 5)
     segs = {s['l']: s for s in pl['bridge']['segs']}
     nii = m.bank_checked(co)[5]['NII']
-    assert segs['Чистый процентный доход']['v'] == pytest.approx(nii)
-    assert segs['Процентные доходы']['share'] == pytest.approx(100)
+    ii, ni, ne = co.g('II', 5), co.g('NI', 5), co.g('NE', 5)
+    # The owner: a bank's income statement starts from its total income, not from interest income.
+    assert pl['bridge']['segs'][0]['l'] == 'Совокупный доход'
+    assert segs['Совокупный доход']['v'] == pytest.approx(ii + ni) and segs['Совокупный доход']['share'] == pytest.approx(100)
+    assert {x['l'] for x in segs['Совокупный доход']['sub']} == {'процентные', 'непроцентные'}
+    assert segs['Чистый операционный доход']['v'] == pytest.approx(nii + ni - (ne or 0))
+    flow = pl['flow']
+    assert [c['l'] for c in flow['chain']] == ['Совокупный доход', 'Чистый операционный доход', 'Прибыль до налога', 'Чистая прибыль']
+    assert flow['chain'][0]['v'] == pytest.approx(ii + ni) and flow['chain'][0]['share'] == pytest.approx(100)
+    assert [(x['l'], x['v']) for x in flow['src']] == [('Процентные доходы', ii), ('Непроцентные доходы', ni)]
+    assert flow['src'][0]['share'] == pytest.approx(ii / (ii + ni) * 100)
+    assert [x['l'] for x in flow['steps'][0]['outs'] if not x['rest']] == ['Процентные расходы', 'Непроцентные расходы']
+    assert all(c['share'] <= 100 for c in flow['chain']), 'no node is more than the whole'
     bs = v.balance_view(co)['periods'][5]
     assert bs['iea_share'] == pytest.approx(m.bank_checked(co)[5]['IEA'] / m.bank_checked(co)[5]['A'] * 100)
+    view = v.statement_view(co)
+    usd = v.convert_view(view, [{'flow': 10000.0, 'stock': 12500.0}] * co.grid['n'])['pl'][5]['flow']
+    assert usd['src'][0]['v'] == pytest.approx(view['pl'][5]['flow']['src'][0]['v'] / 10000), 'its make-up in dollars too'
+    assert usd['src'][0]['share'] == pytest.approx(view['pl'][5]['flow']['src'][0]['share'])
 
 
 def test_dollar_view_divides_flows_by_the_average_and_balances_by_the_date_rate():
@@ -441,3 +456,12 @@ def test_nine_month_growth_is_shown_but_not_judged_against_whole_years():
     assert row['med'] == pytest.approx(cmp.median(years)), 'the usual level is of whole years'
     assert entry['self']['roe']['heat'][at] is not None, 'an annualised ratio is still judged'
     assert all(s['self'] is None for s in entry['overview'] if s['k'] in ('lg', 'dg') and s['last'] == 6)
+
+
+def test_a_bank_without_non_interest_income_has_no_share_base():
+    co = load('HMKB')
+    co.d['NI'] = [None] * len(co.d['NI'])
+    co.__dict__.pop('_checked', None)
+    pl = v.bank_pl(co, 5)
+    assert all(s['share'] is None for s in pl['bridge']['segs']), 'no total income: no share of something else'
+    assert pl['flow'].get('error') == 'loss' or 'src' not in pl['flow']

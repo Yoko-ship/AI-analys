@@ -156,7 +156,10 @@ export function Sankey({ flow, fmt }) {
   const [ref, measured] = useWidth(760);
   const chain = flow.chain.map(c => [t(c.l), c.v, c.share]);
   const steps = flow.steps.map(st => ({ ins: st.ins.map(x => [t(x.l), x.v, x.rest]), outs: st.outs.map(x => [t(x.l), x.v, x.rest]) }));
-  const W = Math.max(760, measured - 4), Hm = 200, yc = 230, s = Hm / chain[0][1], X = k => 70 + k * (W - 210) / (chain.length - 1), nw = 7;
+  // `src`: what the first node is made of (a bank's interest and non-interest income), drawn as a column before it.
+  const src = flow.src || [], cols = chain.length + (src.length ? 1 : 0);
+  const W = Math.max(760, measured - 4), Hm = 200, yc = 230, s = Hm / chain[0][1], nw = 7;
+  const X = k => 70 + (k + (src.length ? 1 : 0)) * (W - 210) / (cols - 1);
   const top = k => yc - chain[k][1] * s / 2;
   const band = (x1, a1, b1, x2, a2, b2) => { const xm = (x1 + x2) / 2; return `M ${x1} ${a1} C ${xm} ${a1}, ${xm} ${a2}, ${x2} ${a2} L ${x2} ${b2} C ${xm} ${b2}, ${xm} ${b1}, ${x1} ${b1} Z`; };
   const shapes = [], labels = [];
@@ -182,6 +185,16 @@ export function Sankey({ flow, fmt }) {
       minY = Math.min(minY, my - 30); iy += v * s; my -= 46;
     });
   });
+  if (src.length) {
+    const gap = 44, x0 = 70, total = src.reduce((a, x) => a + x.v, 0) * s + gap * (src.length - 1);
+    let sy = yc - total / 2, ny = top(0);
+    src.forEach((x, j) => {
+      const h = Math.max(2, x.v * s);
+      shapes.push(<g key={`s${j}`}><path d={band(x0 + nw, sy, sy + x.v * s, X(0), ny, ny + x.v * s)} fill="#8e86d6" opacity=".3" /><rect x={x0} y={sy} width={nw} height={h} rx="2" fill="#a39ae6" /></g>);
+      labels.push(<g key={`sl${j}`}><text x={x0} y={sy - 24} className="sk-l">{t(x.l)}</text><text x={x0} y={sy - 9} className="sk-v">{fmt(x.v)} · {share(x.share)}</text></g>);
+      minY = Math.min(minY, sy - 40); maxY = Math.max(maxY, sy + h); sy += h + gap; ny += x.v * s;
+    });
+  }
   chain.forEach(([l, v], k) => {
     const h = v * s, y = top(k);
     shapes.push(<rect key={`n${k}`} x={X(k)} y={y} width={nw} height={Math.max(2, h)} rx="2" fill={k === 0 ? '#a39ae6' : '#52bd92'} />);

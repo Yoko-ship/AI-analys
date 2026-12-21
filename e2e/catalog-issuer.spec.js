@@ -401,3 +401,22 @@ test('bank peers: growth of the nine months, households and companies from the C
   await expect(growth).not.toHaveText('—');
   expect(await growth.getAttribute('style'),'no heat on a part-year growth').toBeNull();
 });
+
+test('a bank\'s income flow starts from its total income, made of interest and non-interest income',async({page})=>{
+  await setup(page,{ticker:'HMKB',func:'PL',query:'&y=2025'});
+  const issuer=page.getByTestId('issuer-page');
+  const card=issuer.locator('.card.box').filter({has:page.getByRole('heading',{name:'Доходы и расходы банка'})});
+  const flow=card.locator('svg.sk');
+  await expect(flow).toBeVisible();
+  const label=await flow.getAttribute('aria-label');
+  expect(label.startsWith('Поток: Совокупный доход'),label).toBe(true);
+  for(const part of ['Процентные доходы','Непроцентные доходы','Совокупный доход','Чистый операционный доход','Процентные расходы','Непроцентные расходы'])
+    await expect(flow.getByText(part,{exact:true})).toBeVisible();
+  await expect(flow).not.toContainText('103%');
+  await expect(card).toContainText('Проценты — доля от узла «Совокупный доход»');
+  await card.getByRole('button',{name:'Мост',exact:true}).click();
+  await expect(issuer.getByRole('heading',{name:'От совокупного дохода к чистой прибыли'})).toBeVisible();
+  await expect(issuer.locator('.card.box').filter({has:page.getByRole('heading',{name:'От совокупного дохода к чистой прибыли'})})).toContainText('справа доля от совокупного дохода');
+  await expect(issuer.locator('.wr').first()).toContainText('Совокупный доход');
+  await expect(issuer.locator('.wr').first()).toContainText('100%');
+});

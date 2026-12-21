@@ -64,8 +64,8 @@ export function BankPL({ ctx }) {
     <FbNote ctx={ctx} got={i} what="нет отчёта о прибылях" />
     {ctx.ui.plv === 'flow'
       ? <FlowCard ctx={ctx} title={t('Доходы и расходы банка')} sub={`${grid.short[i]} · ${ctx.UC}`} flow={pl.flow} />
-      : <div className="card box"><div className="hrow"><div><h3>{t('От процентных доходов к чистой прибыли')}</h3><p className="sub">{grid.short[i]} · {ctx.UC} · {t('справа доля от процентных доходов')}</p></div><span className="sp" /><FlowSwitch ctx={ctx} /></div>
-        <Bridge ctx={ctx} bridge={pl.bridge} baseLabel={t('% п.д.')} /></div>}
+      : <div className="card box"><div className="hrow"><div><h3>{t('От совокупного дохода к чистой прибыли')}</h3><p className="sub">{grid.short[i]} · {ctx.UC} · {t('справа доля от совокупного дохода')}</p></div><span className="sp" /><FlowSwitch ctx={ctx} /></div>
+        <Bridge ctx={ctx} bridge={pl.bridge} baseLabel={t('% сов. д.')} /></div>}
     {ys.length > 0 && <ChartCard title={t('Сколько банк зарабатывает на деньгах')} sub={t('в процентах годовых') + (grid.ytd >= 0 ? ` · ${t('{p} пересчитаны на год', { p: grid.short[grid.ytd] })}` : '')} unit={ctx.unit} unitLabel={ctx.U}
       tips={ys.map(j => ({ l: grid.short[j], rows: L.map(([k, n]) => [t(n), H[j][k], 'pct']) }))}
       draw={linesDrawing({ labels: labelsFor(grid, ys), cur: ys.indexOf(ctx.sel), coarse: 5, wideRight: 230, height: 230, series: L.map(([k, n, c]) => [t(n), c, ys.map(j => H[j][k])]), describe: t('Доходность процентных активов, кредитов, стоимость фондирования и NIM по годам') })} />}
