@@ -294,6 +294,32 @@ export function dqText(c, short, unit, U) {
   return (T[c.code] || (() => c.code))();
 }
 
+// ------------------------------------------------------- withheld P&L base
+/** The total a period's «Мост» and «Поток» start from, by the line that is missing (server: issuer_view._withheld). */
+const WITHHELD_NAME = {
+  NI: 'Непроцентные доходы (стр. {l}) не показаны', II: 'Процентные доходы (стр. {l}) не показаны', F2010: 'Выручка (стр. {l}) не показана',
+};
+/** Why the statement layer refuted a profit and loss line, in words. */
+const WITHHELD_WHY = {
+  LINE_CHECK_FAILED: 'строка не равна сумме своих строк', LINES_COPIED: 'строки скопированы из другой графы',
+  INCONSISTENT_CUMULATIVE_INCOME: 'не сходится с отчётами за другие кварталы года',
+  SOURCE_GROSS_PROFIT_MISMATCH: 'выручка минус себестоимость не равна валовой прибыли',
+};
+/** One sentence per line a period's bridge lacks: «Непроцентные доходы (стр. 4е) не показаны: в отчёте эмитента 226, по его строкам 843 млрд сум». */
+export function withheldText(co, i, unit, U) {
+  const f = v => money(v, unit);
+  return (co.pl?.[i]?.withheld || []).map(x => {
+    const name = t(WITHHELD_NAME[x.code] || '{l}', { l: lineNo(x.line) });
+    const sum = (co.dq || []).find(c => c.y === i && c.code === 'filing_sum' && c.args?.form === x.form && c.args?.line === x.line && c.args?.col === 'current');
+    if (sum) return t('{name}: в отчёте эмитента {g}, по его строкам {c} {u}', { name, g: f(sum.args.filed), c: f(sum.args.computed), u: U });
+    const why = WITHHELD_WHY[x.reason] ? t(WITHHELD_WHY[x.reason]) : x.reason ? t('строка снята проверкой отчёта') : null;
+    if (x.filed != null) return why ? t('{name}: в отчёте эмитента {g} {u} — {why}', { name, g: f(x.filed), u: U, why }) : t('{name}: в отчёте эмитента {g} {u}', { name, g: f(x.filed), u: U });
+    return why ? t('{name}: {why}', { name, why }) : t('{name}: в отчёте эмитента строки нет', { name });
+  });
+}
+/** What the withheld line means for the two views. */
+export const withheldNote = () => t('«Мост» и «Поток» начинаются с этой суммы: без неё они не сходятся и не строятся.');
+
 // ------------------------------------------------------------ statement rows
 export const LABEL = {
   F2010: 'Чистая выручка от реализации', F2020: 'Себестоимость реализованной продукции', F2030: 'Валовая прибыль', F2040: 'Расходы периода',

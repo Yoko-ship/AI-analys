@@ -68,7 +68,9 @@ def _refuted_lines(template, full, slots, field='value'):
             cells = row.get('cells') or {}
             for key in keys:
                 cell = cells.get(key) or {}
-                if cell.get('quality') != 'blocked' or peer_pack._number(cell.get('value')) is None:
+                # A refuted cell's reason stands without an amount (MCBA's 4е,
+                # 9 мес. 2026); its amount is quoted only when there is one.
+                if cell.get('quality') != 'blocked' or (field == 'value' and peer_pack._number(cell.get('value')) is None):
                     continue
                 value = peer_pack._number(cell.get('value')) if field == 'value' else cell.get(field)
                 found.setdefault(row.get('id'), {})[peer_pack._slot(key)] = value

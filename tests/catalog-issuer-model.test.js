@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { auditText, availYears, balanceWhy, BANK_ROWS, bankValue, company, DQROWS, dqText, kpiSize, labelGrid, money, nearIdx, nf, qualitySummary, scaleForCurrency, selYear, signed, unitText } from '../frontend/src/features/catalog/issuer/model.js';
+import { auditText, availYears, balanceWhy, BANK_ROWS, bankValue, company, DQROWS, dqText, kpiSize, labelGrid, money, nearIdx, nf, qualitySummary, scaleForCurrency, selYear, signed, unitText, withheldNote, withheldText } from '../frontend/src/features/catalog/issuer/model.js';
 import { setLang, t, tn } from '../frontend/src/features/catalog/issuer/i18n.js';
 import { DICT } from '../frontend/src/features/catalog/issuer/i18n-dict.js';
 
@@ -355,3 +355,33 @@ test('other income measured on revenue is said as a share or a multiple of reven
     } finally { setLang('ru'); }
   }
 });
+
+test('a period without the total its bridge starts from names the withheld line, in every language', () => {
+  // MCBA, nine months 2026 (server: issuer_view._withheld): line 4е refuted,
+  // filed 226 bn against 843 bn of its own lines (filing_checks: filing_sum).
+  const sum = { lvl: 'warn', row: 'filing', y: 6, code: 'filing_sum', src: 'issuer', args: { form: 'BANK_PL', col: 'current', line: '4е',
+    parts: ['4а', '4б', '4в', '4г', '4д'], filed: 226232.737, computed: 843196.704, diff: -616963.967, period: 'asof:2026-09-30' } };
+  const co = { dq: [sum], pl: [] };
+  co.pl[6] = { bridge: null, flow: { error: 'withheld' }, withheld: [{ code: 'NI', form: 'BANK_PL', line: '4е', filed: null, reason: 'LINE_CHECK_FAILED' }] };
+  setLang('ru');
+  assert.deepEqual(withheldText(co, 6, 'bn', 'млрд сум').map(s => s.replace(/\u00a0/g, ' ')),
+    ['Непроцентные доходы (стр. 4е) не показаны: в отчёте эмитента 226, по его строкам 843 млрд сум']);
+  // Without the issuer's arithmetic: the refuted amount and the reason, or that the line is absent.
+  const jasm = { dq: [], pl: [] };
+  jasm.pl[3] = { withheld: [{ code: 'F2010', form: 'F2', line: '010', filed: 27742.719, reason: 'SOURCE_GROSS_PROFIT_MISMATCH' }] };
+  assert.equal(withheldText(jasm, 3, 'mn', 'млн сум')[0].replace(/\u00a0/g, ' '),
+    'Выручка (стр. 010) не показана: в отчёте эмитента 27 743 млн сум — выручка минус себестоимость не равна валовой прибыли');
+  const blank = { dq: [], pl: [] };
+  blank.pl[0] = { withheld: [{ code: 'II', form: 'BANK_PL', line: '1л', filed: null, reason: null }] };
+  assert.equal(withheldText(blank, 0, 'bn', 'млрд сум')[0], 'Процентные доходы (стр. 1л) не показаны: в отчёте эмитента строки нет');
+  assert.deepEqual(withheldText({ dq: [], pl: [{ bridge: { segs: [] }, flow: {} }] }, 0, 'bn', 'млрд сум'), []);
+  for (const lang of ['uz', 'en']) {
+    setLang(lang);
+    try {
+      for (const [c, i] of [[co, 6], [jasm, 3], [blank, 0]]) {
+        for (const line of [...withheldText(c, i, 'bn', unitText('bn', 'UZS')), withheldNote()]) assert.doesNotMatch(line, /[А-Яа-яЁё]/, lang);
+      }
+    } finally { setLang('ru'); }
+  }
+});
+

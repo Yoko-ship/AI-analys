@@ -20,7 +20,7 @@ const companies=[
 ];
 const sectorOf=t=>companies.find(c=>c.ticker===t).sector;
 
-async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language='ru',badge={status:'warning',blocking:1,warnings:2},badgeWait=null,calls={},rates=true,posts=[],audit=null}={}){
+async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language='ru',badge={status:'warning',blocking:1,warnings:2},badgeWait=null,calls={},rates=true,posts=[],audit=null,view=null}={}){
   await page.setViewportSize({width,height:width<700?844:1000});
   await page.addInitScript(language=>{
     localStorage.setItem('uz_stock_analyzer_theme','dark');localStorage.setItem('uz_stock_analyzer_language',language);
@@ -42,6 +42,8 @@ async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language
       const body=payloads[what][ccy]?.[t]||(what==='quarters'&&payloads.view[ccy]?.[t]?{ok:true,supported:true,ccy,unit:'million',kind:'industry',keys:[],lines:{},withdrawn:[],badBal:[]}:null);
       // The auditor's warnings on the page's own lines, where a test lays a case on the real filing.
       if(body&&what==='view'&&audit)return json({...body,audit:[...(body.audit||[]),...audit]});
+      // A case the fixture's filings do not hold, laid on the real answer in the server's own shape.
+      if(body&&what==='view'&&view)return json(view(structuredClone(body)));
       return body?json(body):route.fulfill({status:404,json:{detail:'No NSBU statements'}});
     }
     if(p==='/api/catalog/analyze'&&route.request().method()==='POST'){posts.push(route.request().postDataJSON());return json({ok:true,analysis_type:'financial',summary:'ok'});}
@@ -508,4 +510,34 @@ test('a bank\'s balance shows reverse repo as its own part, not inside «Про�
   const card=page.getByTestId('issuer-page').locator('.card.box').filter({has:page.getByRole('heading',{name:'Из чего состоит баланс банка'})});
   await expect(card).toBeVisible();
   await expect(card.getByText('РЕПО',{exact:true}).first()).toBeVisible();
+});
+
+test('a period whose total income was refuted names the withheld line instead of drawing a bridge that does not add up',async({page})=>{
+  // MCBA, 9 мес. 2026: line 4е filed 226 bn against 843 bn of its own lines, so
+  // total income is unknown (server: issuer_view._withheld, filing_checks).
+  const view=body=>{
+    body.pl[6]={bridge:null,flow:{error:'withheld'},withheld:[{code:'NI',form:'BANK_PL',line:'4е',filed:null,reason:'LINE_CHECK_FAILED'}]};
+    body.dq.push({lvl:'warn',row:'filing',y:6,code:'filing_sum',src:'issuer',args:{form:'BANK_PL',col:'current',line:'4е',parts:['4а','4б','4в','4г','4д'],filed:226232.737,computed:843196.704,diff:-616963.967,period:'asof:2026-09-30'}});
+    return body;
+  };
+  for(const [width,language] of [[1440,'ru'],[390,'en']]){
+    await setup(page,{ticker:'HMKB',func:'PL',width,language,view});
+    const issuer=page.getByTestId('issuer-page');
+    const card=issuer.getByTestId('pl-withheld');
+    await expect(card).toBeVisible();
+    if(language==='ru'){
+      await expect(card).toContainText('Непроцентные доходы (стр. 4е) не показаны: в отчёте эмитента 226, по его строкам 843 млрд сум');
+      await expect(card).toContainText('«Мост» и «Поток» начинаются с этой суммы');
+    }else{
+      expect(await card.innerText(),'no Russian').not.toMatch(/[А-Яа-яЁё]/);
+      await expect(card).toContainText('Non-interest income (line 4e) is not shown');
+    }
+    await expect(issuer.locator('svg.sk')).toHaveCount(0);
+    await expect(issuer.locator('.wr')).toHaveCount(0);
+    // Both views say the same.
+    await card.getByRole('button',{name:language==='ru'?'Мост':'Bridge',exact:true}).click();
+    await expect(issuer.getByTestId('pl-withheld')).toBeVisible();
+    await expect(issuer.locator('.wr')).toHaveCount(0);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'nothing scrolls sideways').toBe(true);
+  }
 });
