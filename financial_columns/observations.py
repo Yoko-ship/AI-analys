@@ -273,8 +273,14 @@ def _bank_column_plan(documents, prepared):
 
 def nsbu(documents):
     from .nsbu import cell
+    from . import bank_form
     result = []
-    prepared = [_detail_column_bank_rows(doc, _single_period_bank_rows(doc)) for doc in documents]
+    filings = bank_form.prior_filings(documents)
+    # The bank income statement is held to the form's arithmetic here, so
+    # every reader gets the same lines (prior = last year's same-date filing).
+    prepared = [bank_form.checked(_detail_column_bank_rows(doc, _single_period_bank_rows(doc)),
+                                  filings.get(f"{int(doc['period_end'][:4]) - 1}{doc['period_end'][4:]}"))
+                for doc in documents]
     plan = _bank_column_plan(documents, prepared)
     for index, (doc, rows) in enumerate(zip(documents, prepared)):
         end, year = doc['period_end'], int(doc['period_end'][:4])

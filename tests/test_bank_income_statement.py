@@ -353,3 +353,89 @@ def test_a_line_the_next_sum_confirms_stands(isolated_store):
     cells = bank_history.cells('ALKB', 'alkb', 'bank', ['2025'], failed=failed)['2025']
     assert cells['income_before_opex']['value'] == '1168823869'
     assert failed == {}
+
+
+# ── the same arithmetic in every view, and the sub-line totals ───────────────
+# The catalogue reads BANK_PL through financial_columns.service, the company
+# page through bank_history; both now get the lines the form's arithmetic
+# leaves standing.
+
+def catalogue_cells(ticker, issuer_id, column):
+    from catalogue.storage import get_catalog_conn
+    from financial_columns import service
+    c = get_catalog_conn()
+    with c:
+        c.execute('INSERT INTO catalog_companies(ticker,company_name,org_id) VALUES (?,?,?) ON CONFLICT DO NOTHING',
+                  (ticker, 'bank', issuer_id))
+    c.close()
+    table = service.load(ticker, view='full', include_sources=False, include_ratios=False)
+    return {r['id']: r['cells'].get(column, {}) for r in table['rows']}
+
+
+def test_operating_expenses_below_their_own_lines_give_way_not_the_profit(isolated_store):
+    # Trastbank 2025 (Openinfo annual 421): 7а…7ж add to 740 667 456, yet
+    # 7з «Итого операционных расходов» is 18 375 081 and line 8 holds
+    # 759 042 537 = 740 667 456 + 18 375 081; line 9 = 6 − 759 042 537.
+    # The filing put its totals a line out: 7з is not shown, 9 stands.
+    record(workbook('trsb_2025_bank_form.json'), ticker='TRSB', issuer_id='24', year=2025, quarter=0)
+    failed = {}
+    cells = bank_history.cells('TRSB', '24', 'bank', ['2025'], failed=failed)['2025']
+    assert 'operating_expenses' not in cells
+    assert cells['profit_before_tax']['value'] == '999856160'
+    assert failed == {'2025': ['operating_expenses']}
+    table = catalogue_cells('TRSB', '24', '2025')
+    assert table['BANK_PL:7з'].get('value') is None and table['BANK_PL:7з']['reason'] == 'LINE_CHECK_FAILED'
+    assert table['BANK_PL:9']['value'] == '999856160'
+
+
+def test_operating_expenses_the_profit_confirms_stand_below_their_lines(isolated_store):
+    # Turonbank 2021: 7а…7ж add to 318 988 967 against 7з = 286 929 791, but
+    # 6 − 7з − 8 gives the filed line 9 to the unit: the total is right.
+    record(workbook('tnbn_2021_bank_form.json'), ticker='TNBN', issuer_id='22', year=2021, quarter=0)
+    assert catalogue_cells('TNBN', '22', '2021')['BANK_PL:7з']['value'] == '286929791'
+
+
+def test_a_total_filed_at_nought_over_filled_lines_is_a_gap(isolated_store):
+    # Davr Bank 2020 (Openinfo annual 228) leaves 1л, 2л, 4е, 5е at nought
+    # beside 1з = 251 752 954, 2в = 99 271 099, 4а = 50 342 873.
+    record(workbook('drbk_2020_bank_form.json'), ticker='DRBK', issuer_id='26', year=2020, quarter=0)
+    table = catalogue_cells('DRBK', '26', '2020')
+    for code in ('1л', '2л', '4е', '5е'):
+        assert table[f'BANK_PL:{code}'].get('value') is None, code
+        assert table[f'BANK_PL:{code}']['reason'] == 'ZERO_GROSS_LINE'
+    assert table['BANK_PL:1з']['value'] == '251752954'
+    assert table['BANK_PL:11']['value'] == '93133461'
+    # Line 6 is left at nought too, so 6 − 7з − 8 misses line 9; the tax line
+    # confirms 9 (10 = 9 − 9а = 93 133 461), so 9 stands.
+    assert table['BANK_PL:9']['value'] == '117996580'
+
+
+def test_a_subtotal_its_own_total_confirms_stands_below_its_lines(isolated_store):
+    # Aloqabank 2025: 2б = 6 774 bn puts 2а…2д far above 2е = 2 274 bn, but
+    # 2л = 2е + 2к and 3 = 1л − 2л hold: a line under 2е is off, not 2е.
+    record(workbook('alkb_2025_complete_rows.json'), ticker='ALKB', issuer_id='alkb', year=2025, quarter=0)
+    table = catalogue_cells('ALKB', 'alkb', '2025')
+    assert table['BANK_PL:2е']['value'] == '2274245653'
+    assert table['BANK_PL:2л']['value'] == '2774350310'
+
+
+def test_non_interest_income_below_its_own_lines_gives_way(isolated_store):
+    # Mikrokreditbank 9M 2026: 4е repeats 4д (226 bn) while 4а + 4б + 4д is
+    # 843 bn, and only 843 bn gives the filed line 6 (3б + 4е − 5е = 970 bn).
+    book = workbook('alkb_2025_complete_rows.json')
+    code_row(book, '4е')['cells'][1] = code_row(book, '4д')['cells'][1]
+    record(book, ticker='ALKB', issuer_id='alkb', year=2025, quarter=0)
+    cells = bank_history.cells('ALKB', 'alkb', 'bank', ['2025'])['2025']
+    assert 'noninterest_income' not in cells and 'total_income' not in cells
+    assert cells['income_before_opex']['value'] == '1168823869'
+
+
+def test_a_statement_none_of_whose_sums_holds_is_not_shown(isolated_store):
+    # SQB 2024 (Openinfo annual 362) filed the row numbers 1…21 as amounts:
+    # 1л = 1, 2л = 13, 3 = 14, 9 = 8. The catalogue printed interest income 0.
+    record(workbook('sqbn_2024_bank_form.json'), ticker='SQBN', issuer_id='30', year=2024, quarter=0)
+    table = catalogue_cells('SQBN', '30', '2024')
+    filed = {key: cell for key, cell in table.items() if key.startswith('BANK_PL:') and cell}
+    assert filed and all(cell.get('value') is None for cell in filed.values())
+    assert table['BANK_PL:1л']['reason'] == 'STATEMENT_CHECKS_FAILED'
+    # A statement with one sum holding is read line by line (BRBN 2024).

@@ -1,0 +1,130 @@
+"""A bank's income statement (BANK_PL) held to the form's own arithmetic.
+
+Every reader of the bank form — the catalogue table (financial_columns.service)
+and the company page (bank_history) — gets the lines this leaves standing,
+through observations.nsbu. A line the arithmetic blames is blocked with its
+filed amount kept as raw evidence; nothing is recomputed in its place.
+"""
+from decimal import Decimal
+
+# The form's sums: (line, added lines, subtracted lines). A line that misses
+# its sum by more than CHECK_TOLERANCE is not shown (ТЗ v2 §5).
+CHECKS = (('3', ('1л',), ('2л',)), ('6', ('3б', '4е'), ('5е',)), ('9', ('6',), ('7з', '8')))
+CHECK_TOLERANCE = Decimal('0.01')
+# Sums that only confirm a line, never blame one: tax (10 = 9 − 9а, DRBK
+# 2020 files line 6 at nought and a line 9 its own tax follows) and the
+# interest-expense subtotals (ALKB 2025: 2е sits under its lines because 2б
+# is off, and 2л = 2е + 2к confirms it).
+CONFIRMING = (('10', ('9',), ('9а',)), ('2л', ('2е', '2к'), ()))
+# Operating expenses that repeat another expense line of the same filing are
+# that line copied into 7з (AGBA 2023: 7з = 5е): 7з gives way, not line 9.
+COPIED_INTO = {'7з': ('5е',)}
+# Totals and the lines they add up, leaf lines only.
+TOTALS = (('1л', ('1а', '1б', '1в', '1г', '1д', '1е', '1ж', '1з', '1и', '1к')),
+          ('2е', ('2а', '2б', '2в', '2г', '2д')), ('2к', ('2ж', '2з', '2и')),
+          ('2л', ('2а', '2б', '2в', '2г', '2д', '2ж', '2з', '2и')),
+          ('4е', ('4а', '4б', '4в', '4г', '4д')), ('5е', ('5а', '5б', '5в', '5г', '5д')),
+          ('7з', ('7а', '7б', '7в', '7г', '7д', '7е', '7ж')))
+CHECKED_CODES = {code for line, plus, minus in CHECKS for code in (line, *plus, *minus)} | {'3а'}
+
+
+def filed(rows):
+    """The amounts of one filing's checked BANK_PL lines, by code."""
+    amounts = {}
+    for row in rows:
+        cell = row.get('current') or {}
+        if row.get('source_form') == 'BANK_PL' and row.get('source_code') in CHECKED_CODES and row['source_code'] not in amounts:
+            amounts[row['source_code']] = Decimal(cell['value']) if cell.get('value') is not None else None
+    return amounts
+
+
+def checked(rows, prior=None):
+    """One filing's BANK_PL lines held to the form's arithmetic.
+
+    A provision (3а) filed with a minus that the form itself deducts (3б = 3 +
+    3а, AGBA 9M 2026) is turned to the deduction it is; a real release (3б =
+    3 − 3а with 3а < 0) keeps its minus.
+
+    A total filed at nought over filled lines (DRBK 2020: 1л = 0 beside
+    1з = 251 bn) is unfilled. A total below the sum of its own nonnegative
+    lines is wrong unless the next sum confirms it (TRSB 2025: 7з = 18 bn
+    against 740 bn of 7а…7ж and a line 9 that does not follow; TNBN 2021
+    files 7з 10% under its lines and line 9 follows it to the unit). A total
+    above its lines is not judged: the parse lacks sub-lines of several form
+    versions (AGBA's 7з runs 2–5% above its parsed parts every year).
+
+    When a line misses its sum, the line to blame is, in order: one that
+    repeats last year's filing of the same date to the unit (SQB 2021 repeats
+    2020's 5е and 9); 7з repeating 5е (AGBA 2023); none, when the next sum
+    confirms the line (6 that gives 9); else the line itself. When no sum
+    holds at all the statement is not one (SQB 2024 filed the row numbers
+    1…21): every line gives way. ``prior`` is last year's same-date filing
+    (``filed``).
+    """
+    by_code = {}
+    for row in rows:
+        if row.get('source_form') == 'BANK_PL' and row.get('source_code'):
+            by_code.setdefault(row['source_code'], row)
+    if not by_code:
+        return rows
+    changed = {}
+    prior = prior or {}
+    side = 'current'
+
+    def amount(code):
+        row = changed.get(code) or by_code.get(code)
+        cell = row[side] if row else {}
+        return Decimal(cell['value']) if cell.get('value') is not None and cell.get('quality') == 'valid' else None
+
+    def mark(code, **cell):
+        row = changed.get(code) or by_code[code]
+        changed[code] = {**row, side: {**row[side], **cell}}
+
+    def holds(line, plus, minus):
+        got, parts = amount(line), [amount(c) for c in plus + minus]
+        if got is None or None in parts:
+            return None
+        expected = sum(parts[:len(plus)]) - sum(parts[len(plus):])
+        return abs(got - expected) <= CHECK_TOLERANCE * max(abs(got), abs(expected)) + 1
+
+    def confirmed(line, after=0):
+        return any(line in (*p, *m) and holds(l, p, m) for l, p, m in (*CHECKS[after:], *CONFIRMING))
+
+    provision, before, after = amount('3а'), amount('3'), amount('3б')
+    if provision is not None and provision < 0 and None not in (before, after) and before + provision == after:
+        mark('3а', value=str(-provision))
+    verdicts = [holds(line, plus, minus) for line, plus, minus in CHECKS]
+    for total, lines in TOTALS:
+        got, parts = amount(total), [amount(code) for code in lines if code in by_code]
+        if got is None or not parts or None in parts or min(parts) < 0 or not sum(parts):
+            continue
+        if got == 0:
+            mark(total, value=None, quality='blocked', reason='ZERO_GROSS_LINE')
+        elif got < sum(parts) * (1 - CHECK_TOLERANCE) - 1 and not confirmed(total):
+            mark(total, value=None, quality='blocked', reason='LINE_CHECK_FAILED')
+    # A line equal to the line it was copied from is that copy, sums or not:
+    # once it is blocked the sum it sits in cannot be checked any more.
+    for code, sources in COPIED_INTO.items():
+        if amount(code) and any(amount(code) == amount(o) for o in sources):
+            mark(code, value=None, quality='blocked', reason='LINES_COPIED')
+    if verdicts.count(False) >= 2 and True not in verdicts:
+        for code, row in by_code.items():
+            if row[side].get('value') is not None:
+                mark(code, value=None, quality='blocked', reason='STATEMENT_CHECKS_FAILED')
+    else:
+        for index, (line, plus, minus) in enumerate(CHECKS):
+            if holds(line, plus, minus) is not False:
+                continue
+            stale = [code for code in (line, *plus, *minus) if amount(code) and prior.get(code) == amount(code)]
+            if stale:
+                for code in stale:
+                    mark(code, value=None, quality='blocked', reason='LINES_COPIED')
+            elif not confirmed(line, index + 1):
+                mark(line, value=None, quality='blocked', reason='LINE_CHECK_FAILED')
+    return [changed.get(r.get('source_code'), r) if r.get('source_form') == 'BANK_PL' and r.get('source_code') in changed
+            and by_code.get(r['source_code']) is r else r for r in rows]
+
+
+def prior_filings(documents):
+    """{period_end: filed(...)} of the documents, for ``checked``'s ``prior``."""
+    return {doc['period_end']: filed(doc['rows']) for doc in documents}
