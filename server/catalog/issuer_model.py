@@ -252,7 +252,7 @@ def bank_checked(co: Issuer) -> list[dict]:
     g, out = co.g, []
     for i in range(co.grid['n']):
         a, liab, e = g('A', i), g('L', i), g('E', i)
-        bal = _gt(a, 0) and _gt(e, 0) and _gt(liab, 0) and abs(a - liab - e) / a < 0.08
+        bal = _gt(a, 0) and _gt(e, 0) and _gt(liab, 0) and abs(a - liab - e) / a * 100 <= BALANCE_ERROR_PCT
         nl = _net_loans(g, i, a) if bal else None
         ii, ie = g('II', i), g('IE', i)
         ab = (g('L7A', i) or 0) + (g('L7B', i) or 0)

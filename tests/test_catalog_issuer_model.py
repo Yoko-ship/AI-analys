@@ -261,3 +261,12 @@ def test_a_filed_period_missing_from_the_balance_tab_is_flagged():
     flagged = {keys[c['y']]: (c['lvl'], c['code']) for c in m.dq_checks(co) if c['row'] == 'bal'}
     # Years with no report at all stay «нет отчёта», not «не показан».
     assert flagged == {'2024': ('warn', 'balance_not_shown'), 'asof:2026-09-30': ('warn', 'balance_not_shown')}
+
+
+def test_a_bank_balance_off_by_more_than_the_error_bound_is_not_used():
+    # TNBN 9 мес. 2026: 2.9% apart is an error on the quality tab, so ratios must not stand on it.
+    co, j = _bank()
+    a = co.g('A', j)
+    co.d['L'][j] = a - co.g('E', j) - 0.029 * a
+    co._ok = None
+    assert m.bank_checked(co)[j]['bal'] is False
