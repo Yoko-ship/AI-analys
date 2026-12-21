@@ -30,86 +30,6 @@ def _income_row(row):
             and row.get('unit') == 'UZS_thousand')
 
 
-# The form's own arithmetic: (line, added lines, subtracted lines). A line that
-# misses its sum by more than CHECK_TOLERANCE is not shown (ТЗ v2 §5).
-CHECKS = (('3', ('1л',), ('2л',)), ('6', ('3б', '4е'), ('5е',)), ('9', ('6',), ('7з', '8')))
-CHECK_TOLERANCE = Decimal('0.01')
-# Operating expenses that repeat another expense line of the same filing are
-# that line copied into 7з (AGBA 2023: 7з = 5е): 7з gives way, not line 9.
-COPIED_INTO = {'7з': ('5е',)}
-_CHECKED_CODES = {code for line, plus, minus in CHECKS for code in (line, *plus, *minus)} | {'3а'}
-
-
-def _filed(rows):
-    """The amounts of one filing's checked BANK_PL lines, by code."""
-    amounts = {}
-    for row in rows:
-        cell = row.get('current') or {}
-        if row.get('source_form') == 'BANK_PL' and row.get('source_code') in _CHECKED_CODES and row['source_code'] not in amounts:
-            amounts[row['source_code']] = Decimal(cell['value']) if cell.get('value') is not None else None
-    return amounts
-
-
-def _checked(rows, prior=None):
-    """One filing's BANK_PL lines held to the form's arithmetic.
-
-    A provision (3а) filed with a minus that the form itself deducts (3б = 3 +
-    3а, AGBA 9M 2026) is turned to the deduction it is; a real release (3б =
-    3 − 3а with 3а < 0) keeps its minus. When a line misses its sum, the line
-    to blame is, in order: one that repeats last year's filing of the same
-    date to the unit (SQB 2021 repeats 2020's 5е and 9); 7з repeating 5е
-    (AGBA 2023); none, when the next sum confirms the line (6 that gives 9);
-    else the line itself. A blamed line is blocked, the others stand. Sub-line
-    sums (7з = 7а…7ж) are NOT checked: the parse lacks sub-lines of several
-    form versions (AGBA's 7з runs 2–5% above its parsed parts every year).
-    ``prior`` is last year's same-date filing (_filed).
-    """
-    by_code = {}
-    for row in rows:
-        if row.get('source_form') == 'BANK_PL' and row.get('source_code') in _CHECKED_CODES:
-            by_code.setdefault(row['source_code'], row)
-    changed = {}
-    prior = prior or {}
-    side = 'current'
-
-    def amount(code):
-        row = changed.get(code) or by_code.get(code)
-        cell = row[side] if row else {}
-        return Decimal(cell['value']) if cell.get('value') is not None and cell.get('quality') == 'valid' else None
-
-    def mark(code, **cell):
-        row = changed.get(code) or by_code[code]
-        changed[code] = {**row, side: {**row[side], **cell}}
-
-    def holds(line, plus, minus):
-        got, parts = amount(line), [amount(c) for c in plus + minus]
-        if got is None or None in parts:
-            return None
-        expected = sum(parts[:len(plus)]) - sum(parts[len(plus):])
-        return abs(got - expected) <= CHECK_TOLERANCE * max(abs(got), abs(expected)) + 1
-
-    provision, before, after = amount('3а'), amount('3'), amount('3б')
-    if provision is not None and provision < 0 and None not in (before, after) and before + provision == after:
-        mark('3а', value=str(-provision))
-    # A line equal to the line it was copied from is that copy, sums or not:
-    # once it is blocked the sum it sits in cannot be checked any more.
-    for code, sources in COPIED_INTO.items():
-        if amount(code) and any(amount(code) == amount(o) for o in sources):
-            mark(code, value=None, quality='blocked', reason='LINES_COPIED')
-    for index, (line, plus, minus) in enumerate(CHECKS):
-        if holds(line, plus, minus) is not False:
-            continue
-        stale = [code for code in (line, *plus, *minus) if amount(code) and prior.get(code) == amount(code)]
-        confirmed = any(line in (*p, *m) and holds(l, p, m) for l, p, m in CHECKS[index + 1:])
-        if stale:
-            for code in stale:
-                mark(code, value=None, quality='blocked', reason='LINES_COPIED')
-        elif not confirmed:
-            mark(line, value=None, quality='blocked', reason='LINE_CHECK_FAILED')
-    return [changed.get(r.get('source_code'), r) if r.get('source_form') == 'BANK_PL' and r.get('source_code') in changed
-            and by_code.get(r['source_code']) is r else r for r in rows]
-
-
 def _earlier_quarter_end(period):
     year, quarter = int(period[:4]), int(period[-1])
     return period_end(f'{year}Q{quarter - 1}') if quarter > 1 else None
@@ -192,18 +112,18 @@ def cells(ticker, issuer_id, kind, periods, withheld=None, failed=None):
     income_wanted = (wanted | {period_end(f'{y}Q{q}') for y in quarter_years for q in range(1, 5)}
                      if kind == 'bank' else set())
     source, income = [], defaultdict(list)
-    filed = {doc['period_end']: _filed(doc['rows']) for doc in documents}
-    for doc in documents:
-        balance = [r for r in doc['rows'] if r['source_form'] == 'BANK_BS']
-        for row in observations.nsbu([{**doc, 'rows': balance}]):
-            if row['period_end'] in wanted and row['metric_id'] in FIELDS:
-                source.append({**row, 'statement_period_end': doc['period_end']})
-        if doc['period_end'] not in income_wanted:
-            continue
-        prior = filed.get(f"{int(doc['period_end'][:4]) - 1}{doc['period_end'][4:]}")
-        lines = [r for r in _checked(doc['rows'], prior) if _income_row(r)]
-        for row in observations.nsbu([{**doc, 'rows': lines}]):
-            income[row['metric_id']].append({**row, 'statement_period_end': doc['period_end']})
+    # Every filing at once: a quarterly opening column is dated by the other
+    # filings' closing balances, and an income line is checked against last
+    # year's same-date filing (observations.nsbu, bank_form.checked).
+    bank_forms = [{**doc, 'rows': lines} for doc in documents
+                  if (lines := [r for r in doc['rows'] if r['source_form'] in {'BANK_BS', 'BANK_PL'}])]
+    statement_end = {doc['source_version']: doc['period_end'] for doc in bank_forms}
+    for row in observations.nsbu(bank_forms):
+        end = statement_end[row['source_version']]
+        if row['source_form'] == 'BANK_BS' and row['period_end'] in wanted and row['metric_id'] in FIELDS:
+            source.append({**row, 'statement_period_end': end})
+        elif end in income_wanted and _income_row(row):
+            income[row['metric_id']].append({**row, 'statement_period_end': end})
     observations.check(source)
     suspect = _off_the_chain(income, quarter_years)
     dated = defaultdict(list)

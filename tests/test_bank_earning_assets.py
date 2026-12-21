@@ -60,8 +60,8 @@ def test_gross_loans_are_tied_to_the_form_whichever_way_line_7_is_filed(bank, lo
 def test_blocked_loan_breakdown_falls_back_to_net_plus_allowance_when_line_7_states_it():
     # SQBN: 7а/7б are blocked as an unreconciled breakdown; 7г + |7в| = line 7.
     rows = form({'7': 64935569833, '7в': 2435622410, '7г': 62499947423})
-    rows += [line('7а', 0, quality='blocked', reason='UNRECONCILED_LOAN_BREAKDOWN'),
-             line('7б', Decimal('-0.03'), quality='blocked', reason='UNRECONCILED_LOAN_BREAKDOWN')]
+    rows += [line('7а', 0, quality='blocked', reason='UNFILLED_BANK_LINE'),
+             line('7б', Decimal('-0.03'), quality='blocked', reason='UNFILLED_BANK_LINE')]
     value, quality, _, formula = estimate(rows)
     assert value == 1500 + 64935569833 and quality == 'valid' and '(7г + |7в|)' in formula
 

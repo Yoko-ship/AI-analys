@@ -207,26 +207,35 @@ def _bank_balance_from_split_columns(report, docs, rows):
     the opening column no longer describes the opening date, and the other
     lines hold only part of their amount in either column.
     """
+    from financial_columns.nsbu import numeric
     end, facts = report.get('financial_as_of'), _facts(report)
     expected = {key: decimal(facts.get(key, {}).get('value'))
                 for key in ('total_assets', 'total_liabilities', 'total_equity')}
     if not end or None in expected.values():
         return rows
     for doc in docs:
-        version = doc.get('source_version')
-        if doc.get('template') != 'bank' or doc.get('quality') == 'blocked' or doc.get('period_end') != end:
+        version, scale = doc.get('source_version'), decimal(doc.get('unit_scale') or 1000)
+        if doc.get('template') != 'bank' or doc.get('quality') == 'blocked' or doc.get('period_end') != end or not scale:
             continue
         bank = [r for r in rows if r.get('source_form') == 'BANK_BS' and r.get('source_version') == version]
         cells = {}
         for row in bank:
             if row.get('source_code') in BANK_SPLIT_LINES and row.get('role') in {'PRIMARY', 'COMPARATIVE'}:
                 cells.setdefault((row['role'], row['source_code']), []).append(row)
+
+        # The opening column of a split balance repeats no other filing's
+        # closing, so the source layer leaves it undated: its filed amount is
+        # read here, where the verified totals date it.
+        def filed(row):
+            if (row.get('role') == 'COMPARATIVE' and row.get('reason') == 'BANK_BALANCE_DATE_UNRESOLVED'
+                    and row.get('raw_value') is not None):
+                return decimal(numeric(str(row['raw_value']))) * scale / 1000
+            return decimal(row.get('value')) if row.get('quality') in {'valid', 'warn'} else None
         if (len(cells) != 2 * len(BANK_SPLIT_LINES) or any(len(found) != 1 for found in cells.values())
-                or any(found[0].get('unit') != 'UZS_thousand' or found[0].get('quality') not in {'valid', 'warn'}
-                       or decimal(found[0].get('value')) is None for found in cells.values())
+                or any(found[0].get('unit') != 'UZS_thousand' or filed(found[0]) is None for found in cells.values())
                 or any(found[0].get('period_end') != end for (role, _), found in cells.items() if role == 'PRIMARY')):
             continue
-        amount = {key: decimal(found[0]['value']) for key, found in cells.items()}
+        amount = {key: filed(found[0]) for key, found in cells.items()}
         column = lambda role: {code: amount[(role, code)] for code in BANK_SPLIT_LINES}
         current, opening = column('PRIMARY'), column('COMPARATIVE')
         balances = lambda c: abs(c['14'] - c['31']) <= 1 and abs(c['31'] - c['25'] - c['30']) <= 1

@@ -32,29 +32,102 @@ def _bank_balance_column_issues(rows):
     return issues
 
 
-def _unreconciled_bank_loan_details(rows):
-    """Identify nonpositive detail lines that contradict the same column's
-    positive loan and lease subtotal (line 7) or net loans (7г, HMKB 2018)."""
-    groups = {}
-    fields = {'loans_and_leases', 'loans_gross', 'leases_gross', 'loans_leases_net'}
+# The bank balance's subtotals: (subtotal, its gross details, allowance, net line).
+BANK_SUBTOTALS = (('4', ('4а', '4б'), '4в', '4г'), ('5а', (), '5б', '5в'), ('7', ('7а', '7б'), '7в', '7г'),
+                  ('8а', (), '8б', '8в'), ('12', ('12а', '12б'), '12в', '12г'),
+                  ('26', ('26а', '26б'), None, None), ('28', ('28а', '28б', '28в'), None, None))
+# Subtotals the form's lettered lines exhaust (4 = 4а + 4б). Lines 12 and 28
+# hold more than their lettered lines in most filings (ALKB 2024: 12 = 349 bn
+# beside 12б = 159 bn and 12а = 0), so a shortfall there proves nothing.
+EXHAUSTED = {'4', '7', '26'}
+
+
+def _unfilled_bank_lines(rows):
+    """{(url, sheet, side): codes} of bank balance lines left at nought (or
+    below) that their own subtotal contradicts in the same column.
+
+    Gross details all nonpositive under a positive subtotal or net line
+    (TRSB 2023: line 4 = 1 036 819 478, 4а = 4б = 0; SQBN 2025 loans; HMKB
+    2018 net loans only), and a net line at nought beside a positive gross
+    amount the allowance does not use up (AGBA 9M 2026 7г; INFB 2023 5в).
+    A nought detail of a subtotal its details fill to under half (TRSB 2022
+    4а beside 43 thousand of metals) is unfilled too.
+    A filed nought the subtotal agrees with (INFB 2023 4а beside metals
+    only) stays a nought.
+    """
+    columns = {}
     for row in rows:
-        field = row.get('metric_id')
-        if row.get('source_form') != 'BANK_BS' or field not in fields:
+        if row.get('source_form') != 'BANK_BS':
             continue
         for side in ('current', 'previous'):
             source = row[side]
             if source.get('quality') == 'valid' and source.get('value') is not None:
                 key = (row.get('source_url'), row.get('sheet'), side)
-                groups.setdefault(key, {}).setdefault(field, set()).add(Decimal(source['value']))
-    conflicts = set()
-    for key, amounts in groups.items():
-        if any(len(amounts.get(field, ())) != 1 for field in ('loans_gross', 'leases_gross')):
+                columns.setdefault(key, {}).setdefault(row.get('source_code'), set()).add(Decimal(source['value']))
+    unfilled = {}
+    for key, found in columns.items():
+        amount = {code: next(iter(values)) for code, values in found.items() if len(values) == 1}
+        for parent, details, allowance, net in BANK_SUBTOTALS:
+            stated = [amount[code] for code in (parent, net) if code in amount]
+            if details and stated and max(stated) > 0 and all(amount.get(code, 1) <= 0 for code in details):
+                unfilled.setdefault(key, set()).update(details)
+            elif details and amount.get(parent) == 0 and sum(amount.get(code, 0) for code in details) > 0:
+                unfilled.setdefault(key, set()).add(parent)   # BRBN 2020: 26 = 0 under 26а = 1 854 bn
+            elif (parent in EXHAUSTED and amount.get(parent, 0) > 0 and all(code in amount for code in details)
+                  and sum(amount[code] for code in details) < amount[parent] / 2):
+                # TRSB 2022: 4 = 1 476 bn, 4б = 43 thousand, 4а = 0.
+                unfilled.setdefault(key, set()).update(code for code in details if amount[code] == 0)
+            gross = max([amount.get(parent, 0), sum(amount.get(code, 0) for code in details)])
+            if net and amount.get(net) == 0 and gross > 0 and abs(amount.get(allowance) or 0) < gross:
+                unfilled.setdefault(key, set()).add(net)
+    return unfilled
+
+
+# The balance's sections: total and the lines it adds up. An asset net line
+# left unfilled counts at its gross amount for this check only.
+BANK_SECTIONS = (('14', ('1', '2', '3', '4г', '5в', '6', '7г', '8в', '9', '10', '11', '12г', '13')),
+                 ('25', tuple(str(code) for code in range(15, 25))), ('30', ('26', '27', '28', '29')))
+
+
+def _copied_bank_lines(rows):
+    """{(url, sheet, side): codes} of one positive amount filed on two lines of
+    a section that then misses its total by over 1% (AGBA 2021: 19 = 21 =
+    16 737 bn and lines 15–24 add to 45 979 bn against 30 625 bn; BRBN 2024:
+    2 = 3). The filing does not say which line holds it, so neither does.
+    In the local filings of 2020–2026 no section that adds up has two equal
+    lines."""
+    columns = {}
+    for row in rows:
+        if row.get('source_form') != 'BANK_BS':
             continue
-        stated = [max(amounts[field]) for field in ('loans_and_leases', 'loans_leases_net') if len(amounts.get(field, ())) == 1]
-        if (stated and max(stated) > 0 and max(amounts['loans_gross']) <= 0
-                and max(amounts['leases_gross']) <= 0):
-            conflicts.add(key)
-    return conflicts
+        for side in ('current', 'previous'):
+            source = row[side]
+            if source.get('quality') == 'valid' and source.get('value') is not None:
+                columns.setdefault((row.get('source_url'), row.get('sheet'), side), {}).setdefault(
+                    row.get('source_code'), Decimal(source['value']))
+    nets = {net: (parent, details) for parent, details, _, net in BANK_SUBTOTALS if net}
+    copied = {}
+    for key, amount in columns.items():
+        for total, lines in BANK_SECTIONS:
+            if not amount.get(total):
+                continue
+            parts = []
+            for code in lines:
+                value = amount.get(code, Decimal(0))
+                if not value and code in nets:
+                    parent, details = nets[code]
+                    value = amount.get(parent) or sum(amount.get(c, Decimal(0)) for c in details)
+                parts.append(value)
+            if abs(sum(parts) - amount[total]) <= Decimal('0.01') * abs(amount[total]) + 1:
+                continue
+            seen = {}
+            for code in lines:
+                value = amount.get(code)
+                if value and value > 0:
+                    if value in seen:
+                        copied.setdefault(key, set()).update((seen[value], code))
+                    seen[value] = code
+    return copied
 
 
 def _single_period_bank_rows(doc):
@@ -183,26 +256,120 @@ def _detail_column_bank_rows(doc, rows):
     return result
 
 
+def _quarter_start(end):
+    """The closing date of the quarter before the one ending on ``end``."""
+    year, month = int(end[:4]), int(end[5:7])
+    if month <= 3:
+        return f'{year - 1}-12-31'
+    month -= 3
+    return f'{year}-{month:02d}-{30 if month in (6, 9) else 31}'
+
+
+def _bank_column_plan(documents, prepared):
+    """Date the left (opening) column of every quarterly bank balance.
+
+    The form's two amount columns carry no heading. The right one is the
+    reporting date; the left one is the opening balance, which banks read as
+    the start of the quarter (AGBA 9M 2026 left = its Q2 closing, Openinfo
+    reports 1296/1317) or as the start of the year (ORFI). Before the
+    second quarter both are the same date. Later, the left column is dated
+    only by a filed closing balance it equals, to the unit, in total assets;
+    otherwise it is left undated.
+
+    A balance filed wholly in the left column (SQBN, BRBN Q2/Q3 2026) is the
+    reporting date when its totals balance and it is not any known opening
+    balance (at least one of them filed). Its equity then moves from the year
+    end by the period's profit (SQBN: +1 077 bn in H1 against 1 105 bn net
+    profit); an opening column with an empty closing one would not.
+
+    Returns {document index: (opening date or None, left column is the reporting date)}.
+    """
+    from .share_disclosures import filing_key
+
+    def total(rows, side, code='14'):
+        row = next((r for r in rows if r.get('source_form') == 'BANK_BS' and r.get('source_code') == code), None)
+        cell = (row or {}).get(side) or {}
+        return Decimal(cell['value']) if cell.get('value') is not None and cell.get('quality') == 'valid' else None
+
+    closings = {}
+    candidates = []
+    for index, (doc, rows) in enumerate(zip(documents, prepared)):
+        if doc.get('template') != 'bank' or doc.get('quality') == 'blocked':
+            continue
+        balance = [r for r in rows if r.get('source_form') == 'BANK_BS']
+        if not balance:
+            continue
+        closing = total(balance, 'current')
+        if closing and closing > 0:
+            closings.setdefault(doc['period_end'], set()).add(closing)
+        keys = {filing_key(r.get('source_url')) for r in balance}
+        if len(keys) == 1 and (key := keys.pop()) and key[:2] == ('bank', 'quarter'):
+            candidates.append(index)
+    plan = {}
+    for index in sorted(candidates, key=lambda i: documents[i]['period_end']):
+        doc, balance = documents[index], [r for r in prepared[index] if r.get('source_form') == 'BANK_BS']
+        end = doc['period_end']
+        openings = list(dict.fromkeys((f'{int(end[:4]) - 1}-12-31', _quarter_start(end))))
+        left = total(balance, 'previous')
+        current = [Decimal(r['current']['value']) for r in balance if r['current'].get('value') is not None]
+        previous = [Decimal(r['previous']['value']) for r in balance if r['previous'].get('value') is not None]
+        dated = next((day for day in openings if left is not None and left in closings.get(day, ())), None)
+        if dated or (len(openings) == 1 and (not current or any(current))):
+            plan[index] = (dated or openings[0], False)
+        elif current and not any(current) and previous and any(previous):
+            totals = [total(balance, 'previous', code) for code in ('14', '25', '30', '31')]
+            known = any(day in closings for day in openings)
+            balanced = None not in totals and totals[0] > 0 and totals[0] == totals[3] == totals[1] + totals[2]
+            plan[index] = (None, bool(known and balanced))
+            if plan[index][1]:
+                closings.setdefault(end, set()).add(left)
+        else:
+            plan[index] = (None, False)
+    return plan
+
+
 def nsbu(documents):
+    from .nsbu import cell
+    from . import bank_form
     result = []
-    for doc in documents:
+    filings = bank_form.prior_filings(documents)
+    # The bank income statement is held to the form's arithmetic here, so
+    # every reader gets the same lines (prior = last year's same-date filing).
+    prepared = [bank_form.checked(_detail_column_bank_rows(doc, _single_period_bank_rows(doc)),
+                                  filings.get(f"{int(doc['period_end'][:4]) - 1}{doc['period_end'][4:]}"))
+                for doc in documents]
+    plan = _bank_column_plan(documents, prepared)
+    for index, (doc, rows) in enumerate(zip(documents, prepared)):
         end, year = doc['period_end'], int(doc['period_end'][:4])
         scale = Decimal(doc.get('unit_scale') or 1000)
-        rows = _detail_column_bank_rows(doc, _single_period_bank_rows(doc))
+        opening, left_is_current = plan.get(index, (f'{year-1}-12-31', False))
+        if left_is_current:
+            rows = [{**r, 'current': r['previous'], 'previous': cell(None)} if r.get('source_form') == 'BANK_BS' else r
+                    for r in rows]
         bank_issues = _bank_balance_column_issues(rows)
-        unreconciled_loan_details = _unreconciled_bank_loan_details(rows)
+        if opening is None and 'previous' not in bank_issues:
+            bank_issues['previous'] = 'BANK_BALANCE_DATE_UNRESOLVED'
+        elif opening is not None and index in plan and bank_issues.get('previous') == 'BANK_BALANCE_DATE_UNRESOLVED':
+            del bank_issues['previous']   # a filed closing balance dates it
+        unfilled = _unfilled_bank_lines(rows)
+        copied = _copied_bank_lines(rows)
         for row in rows:
             for side in ('current', 'previous'):
                 source = row[side]
-                when = end if side == 'current' else f'{year-1}-12-31' if row['kind'] == 'stock' else f'{year-1}{end[4:]}'
+                when = (end if side == 'current' else
+                        (opening or f'{year-1}-12-31') if row['kind'] == 'stock' and row['source_form'] == 'BANK_BS' else
+                        f'{year-1}-12-31' if row['kind'] == 'stock' else f'{year-1}{end[4:]}')
                 value = str(Decimal(source['value']) * scale / 1000) if source.get('value') is not None and doc['quality'] != 'blocked' else None
                 quality = 'blocked' if doc['quality'] == 'blocked' else source['quality']
                 reason = 'UNIT_UNRESOLVED' if doc['quality'] == 'blocked' else source.get('reason')
                 if row['source_form'] == 'BANK_BS' and side in bank_issues and value is not None:
                     value, quality, reason = None, 'blocked', bank_issues[side]
-                elif (row['source_form'] == 'BANK_BS' and row.get('metric_id') in {'loans_gross', 'leases_gross'}
-                      and (row.get('source_url'), row.get('sheet'), side) in unreconciled_loan_details):
-                    value, quality, reason = None, 'blocked', 'UNRECONCILED_LOAN_BREAKDOWN'
+                elif (row['source_form'] == 'BANK_BS' and value is not None
+                      and row.get('source_code') in unfilled.get((row.get('source_url'), row.get('sheet'), side), ())):
+                    value, quality, reason = None, 'blocked', 'UNFILLED_BANK_LINE'
+                elif (row['source_form'] == 'BANK_BS' and value is not None
+                      and row.get('source_code') in copied.get((row.get('source_url'), row.get('sheet'), side), ())):
+                    value, quality, reason = None, 'blocked', 'LINES_COPIED'
                 result.append({**{k:v for k,v in row.items() if k not in {'current', 'previous'}}, **source, 'value': value, 'quality': quality,
                                'standard': 'NSBU', 'scope': doc['scope'], 'issuer_id': doc['issuer_id'],
                                'period_end': when, 'period_start': when if row['kind'] == 'stock' else when[:4] + '-01-01',
