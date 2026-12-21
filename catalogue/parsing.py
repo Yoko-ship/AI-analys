@@ -640,6 +640,46 @@ def _filed_return_balance(table, insurance=False):
     return result
 
 
+def _passive_total(table, column):
+    """Form №1's «Всего по пассиву» (780) where its own formula confirms it.
+
+    The form ties the two sides: 780 = 480 + 770 is the balance total, and
+    «Всего по активу» (400) states the same amount. A filer who leaves 400 at
+    nought has skipped a cell, not filed an empty balance (CBSK 2016, report
+    1197: 390 and 400 at 0, 480 + 770 = 43 002 178.2 + 5 518 911.0 = 780 =
+    48 521 089.0) — dropping the balance for it also dropped the equity and
+    liabilities the filing does state. Only the commercial form, recognised by
+    the printed formula, and only a positive 780 its parts confirm to the
+    rounding of the two parts; anything else settles nothing. The substitution
+    is journalled as a quarantined value, like the other repairs of form
+    arithmetic, so the filing's own error stays on record.
+    """
+    from financial_analysis import balance_subtotals, sector_inputs
+    from financial_analysis.sector_numbers import decimal
+
+    lines = sector_inputs.source_line_pairs(table or {}, "form1", balance_subtotals.ALL_CODES)
+    row = lines.get("c780") or {}
+    if balance_subtotals.label_formula(row.get("label")) != ((1, "c480"), (1, "c770")):
+        return None
+    filed = decimal((lines.get("c400") or {}).get(f"raw_{column}"))
+    total = decimal(row.get(f"raw_{column}"))
+    parts = [decimal((lines.get(code) or {}).get(f"raw_{column}")) for code in ("c480", "c770")]
+    # A stated asset total that disagrees is a contradiction, not a blank.
+    if filed or total is None or total <= 0 or any(part is None for part in parts):
+        return None
+    if abs(total - sum(parts)) > balance_subtotals.PART_ROUNDING * 2:
+        return None
+    from server.terminal import journal
+    import hashlib
+    source_url = (table or {}).get("source_url")
+    details = {"line": "c400", "column": column, "filed": str(filed), "value": str(total),
+               "witness": "c780 = c480 + c770"}
+    journal.emit("value_quarantine", source_url=source_url,
+                 message="NSBU form 1 asset total left blank; the passive total its formula confirms is used",
+                 details=details, dedupe_key=hashlib.sha256(str((source_url, details)).encode()).hexdigest())
+    return float(total)
+
+
 def compute_financial_ratios(income_data: dict | None, balance_data: dict | None) -> dict[str, Any]:
 
     income_rows = _gather_rows(income_data)
@@ -818,6 +858,13 @@ def compute_financial_ratios(income_data: dict | None, balance_data: dict | None
 
     balance_block.update(_filed_return_balance(
         balance_data or income_data, insurance_balance.get("gross_insurance_reserves") is not None))
+
+    if not insurance_balance.get("gross_insurance_reserves"):
+        for column, key in (("current", "assets_end"), ("previous", "assets_start")):
+            if not balance_block.get(key) or balance_block[key] <= 0:
+                passive = _passive_total(balance_data or income_data, column)
+                if passive is not None:
+                    balance_block[key] = passive
 
     # The explicitly filed closing cell and the public total are one fact.
     # Keep them identical even when a derived balance identity rounded equity.
