@@ -153,6 +153,23 @@ def test_details_filed_at_nought_under_a_positive_subtotal_are_gaps(store):
     assert cells['BANK_BS:4а'].get('value') is None
 
 
+def test_a_nought_beside_details_far_short_of_their_subtotal_is_a_gap(store):
+    # Trastbank 2022 (Openinfo annual 272, stamped 2023-01-01): line 4 is
+    # 1 476 235 657, 4б metals 43, 4а securities 0. The form's line 4 is
+    # 4а + 4б, so the nought is the unfilled line. Only lines the form
+    # exhausts (4, 7, 26) are read so: line 12 and 28 hold more than their
+    # lettered lines in most filings (ALKB 2024: 12 = 349 bn, 12б = 159 bn).
+    record('trsb_2022_bank_form', ticker='TRSB', issuer_id='24', year=2022, quarter=0)
+    filed = lines('24', '2022-12-31')
+    assert filed['4а']['value'] is None and filed['4а']['reason'] == 'UNFILLED_BANK_LINE'
+    assert filed['4б']['value'] == '43'
+    rows = [{'source_form': 'BANK_BS', 'source_code': code, 'source_url': 'u', 'sheet': 's',
+             'current': {'value': value, 'quality': 'valid'}, 'previous': {'value': None, 'quality': 'missing'}}
+            for code, value in (('12', '348511262'), ('12а', '0'), ('12б', '159319537'), ('12г', '348511262'),
+                                ('4', '133439325'), ('4а', '130677735'), ('4б', '0'))]
+    assert observations._unfilled_bank_lines(rows) == {}
+
+
 def test_a_nought_the_subtotal_agrees_with_stays_a_nought(store):
     # Invest Finance Bank 2023: no line 4, metals 19 848 in 4б and 4г — the
     # bank held no trading securities, and 4а = 0 is that fact.

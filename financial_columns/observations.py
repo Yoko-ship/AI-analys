@@ -36,6 +36,10 @@ def _bank_balance_column_issues(rows):
 BANK_SUBTOTALS = (('4', ('4а', '4б'), '4в', '4г'), ('5а', (), '5б', '5в'), ('7', ('7а', '7б'), '7в', '7г'),
                   ('8а', (), '8б', '8в'), ('12', ('12а', '12б'), '12в', '12г'),
                   ('26', ('26а', '26б'), None, None), ('28', ('28а', '28б', '28в'), None, None))
+# Subtotals the form's lettered lines exhaust (4 = 4а + 4б). Lines 12 and 28
+# hold more than their lettered lines in most filings (ALKB 2024: 12 = 349 bn
+# beside 12б = 159 bn and 12а = 0), so a shortfall there proves nothing.
+EXHAUSTED = {'4', '7', '26'}
 
 
 def _unfilled_bank_lines(rows):
@@ -46,6 +50,8 @@ def _unfilled_bank_lines(rows):
     (TRSB 2023: line 4 = 1 036 819 478, 4а = 4б = 0; SQBN 2025 loans; HMKB
     2018 net loans only), and a net line at nought beside a positive gross
     amount the allowance does not use up (AGBA 9M 2026 7г; INFB 2023 5в).
+    A nought detail of a subtotal its details fill to under half (TRSB 2022
+    4а beside 43 thousand of metals) is unfilled too.
     A filed nought the subtotal agrees with (INFB 2023 4а beside metals
     only) stays a nought.
     """
@@ -67,6 +73,10 @@ def _unfilled_bank_lines(rows):
                 unfilled.setdefault(key, set()).update(details)
             elif details and amount.get(parent) == 0 and sum(amount.get(code, 0) for code in details) > 0:
                 unfilled.setdefault(key, set()).add(parent)   # BRBN 2020: 26 = 0 under 26а = 1 854 bn
+            elif (parent in EXHAUSTED and amount.get(parent, 0) > 0 and all(code in amount for code in details)
+                  and sum(amount[code] for code in details) < amount[parent] / 2):
+                # TRSB 2022: 4 = 1 476 bn, 4б = 43 thousand, 4а = 0.
+                unfilled.setdefault(key, set()).update(code for code in details if amount[code] == 0)
             gross = max([amount.get(parent, 0), sum(amount.get(code, 0) for code in details)])
             if net and amount.get(net) == 0 and gross > 0 and abs(amount.get(allowance) or 0) < gross:
                 unfilled.setdefault(key, set()).add(net)
