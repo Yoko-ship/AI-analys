@@ -129,7 +129,6 @@ export const auditPeriodName = p => {
 };
 /** The grid key a balance period of the auditor names: '2025A' ↔ '2025', '2026Q3' ↔ 'asof:2026-09-30'. */
 const auditKey = k => /^\d{4}$/.test(k) ? `${k}A` : /^asof:(\d{4})-(\d{2})/.test(k) ? `${k.slice(5, 9)}Q${Math.ceil(+k.slice(10, 12) / 3)}` : k;
-const BAL_ERR = new Set(['bank_balance_gap', 'balance_gap', 'bank_balance_total_missing', 'balance_total_missing', 'balance_refuted', 'noncurrent_above_total']);
 /** The statement layer's reason for refuting a balance total, in words. */
 const REFUTED = {
   SOURCE_BALANCE_MISMATCH: 'активы не равны обязательствам и капиталу', SOURCE_ASSET_SUBTOTAL_MISMATCH: 'итог активов не равен сумме разделов',
@@ -155,6 +154,22 @@ export function balanceWhy(co, i) {
 }
 /** The auditor's warnings the page can word, each in its own terms (server: issuer_view.audit_warnings). */
 const AUDIT_TEXT = {
+  'FIN-03': (a, money) => {
+    const [f, u] = money(a.scaled, a.annual_revenue);
+    return t('выручка за {m} мес. в пересчёте на год {s} {u} расходится с годовой {a} {u} больше чем в {x} раз', { m: a.months, s: f(a.scaled), a: f(a.annual_revenue), u, x: a.limit });
+  },
+  'FIN-04': (a, money) => {
+    const [f, u] = money(a.gross_profit, a.revenue);
+    return t('валовая прибыль {g} {u} больше выручки {r} {u}', { g: f(a.gross_profit), r: f(a.revenue), u });
+  },
+  'FIN-07': (a, money) => {
+    const [f, u] = money(a.revenue, a.annual_revenue);
+    return t('выручка с начала года {r} {u} больше годовой {a} {u}', { r: f(a.revenue), a: f(a.annual_revenue), u });
+  },
+  'FIN-15': (a, money) => {
+    const [f, u] = money(a.revenue);
+    return t('выручка отрицательна: {r} {u}', { r: f(a.revenue), u });
+  },
   'FIN-05': (a, money) => {
     const [f, u] = money(a.net_income, a.gross_profit);
     return t('чистая прибыль {n} {u} больше валовой прибыли {g} {u}', { n: f(a.net_income), g: f(a.gross_profit), u });
@@ -172,25 +187,20 @@ export const auditText = (w, unit = 'mn', ccy = 'UZS') => AUDIT_TEXT[w.rule]?.(w
   return [x => money(x, fine), unitText(fine, ccy)];
 }) ?? null;
 /**
- * The Quality tab's summary. Its balance part is the table's own per-period
- * result — the same checks the tabs use to leave a period out — so the summary
- * and the table cannot disagree, whatever audit run the badge comes from. The
- * auditor's FIN-01 counts only for periods the table does not cover.
- *
- * The warnings are the auditor's rules run on the table's own lines when the
- * page was built (`co.audit`), each placed in a column of the table and worded
- * per rule; the stored run's warnings (FIN-13, MUL-11 …) name no period of the
- * table and read data the table does not, so they are neither counted nor listed.
+ * The Quality tab's summary: what the site auditor finds on the page's own
+ * lines (`co.audit`, server issuer_view.audit_findings), each placed in a
+ * column of the table and worded per rule — a balance the table marks ✕
+ * (FIN-01, said as the tabs say it), the statement rules run when the page was
+ * built. The stored run's findings (SRC-03, MKT-11, FIN-12 …) read data the
+ * table does not show and name none of its periods, so they are neither
+ * counted nor listed, whatever run the badge comes from.
  */
 export function qualitySummary(badge, co, grid, unit = 'mn', ccy = 'UZS') {
-  const keys = co.grid.keys, inGrid = new Set(keys.map(auditKey));
-  const found = badge?.blocking_findings || [];
-  const fin01 = found.filter(r => r.rule_code === 'FIN-01');
-  const outside = fin01.filter(r => !inGrid.has(r.input?.period));
-  const others = found.filter(r => r.rule_code !== 'FIN-01');
-  const balY = [...new Set(co.dq.filter(c => c.y >= 0 && c.row === 'bal' && c.lvl === 'block' && BAL_ERR.has(c.code)).map(c => c.y))].sort((x, y) => x - y);
-  const balance = balY.map(y => ({ y, p: grid.short[y], why: balanceWhy(co, y) }));
-  const otherCount = found.length ? (badge.blocking || 0) - fin01.length : (badge?.blocking || 0);
+  const keys = co.grid.keys;
+  const placed = (co.audit || []).filter(w => w.y >= 0 && w.y < keys.length && (w.rule === 'FIN-01' || AUDIT_TEXT[w.rule]));
+  const item = w => ({ rule: w.rule, y: w.y, p: grid.short[w.y], text: w.rule === 'FIN-01' ? balanceWhy(co, w.y) : auditText(w, unit, ccy) });
+  const blockList = placed.filter(w => w.lvl === 'block').map(item);
+  const warnList = placed.filter(w => w.lvl === 'warn').map(item);
   // What the page withholds: every reported period the «Баланс» tab leaves out, and the board's fields.
   const reported = grid.all.filter(j => !co.dq.some(x => x.y === j && x.row === 'have'));
   const last = reported[reported.length - 1];
@@ -198,12 +208,10 @@ export function qualitySummary(badge, co, grid, unit = 'mn', ccy = 'UZS') {
     const shown = nearIdx(co, j, k => !!co.bs.periods[k]);
     return j === last && co.bs.periods[shown] && shown !== j ? t('баланс за {p} (показан {q})', { p: grid.short[j], q: grid.short[shown] }) : t('баланс за {p}', { p: grid.short[j] });
   });
-  const warnList = (co.audit || []).filter(w => AUDIT_TEXT[w.rule] && w.y >= 0 && w.y < keys.length)
-    .map(w => ({ rule: w.rule, y: w.y, p: grid.short[w.y], text: auditText(w, unit, ccy) }));
-  return {
-    blocking: Math.max(otherCount, 0) + balance.length + outside.length, warnings: warnList.length, warnList,
-    balance, outside, others, hiddenBal, fields: badge?.metrics_withheld || [],
-  };
+  // A balance shown from the next year's opening, as the company page shows it.
+  const settled = co.dq.filter(c => c.code === 'balance_from_next_opening' && c.y >= 0)
+    .map(c => t('баланс за {p} — по входящему остатку отчётов за {q}', { p: grid.short[c.y], q: (c.args?.periods || []).map(auditPeriodName).join(', ') }));
+  return { blocking: blockList.length, warnings: warnList.length, blockList, warnList, hiddenBal, settled, fields: badge?.metrics_withheld || [] };
 }
 /** The income statement lines of a catch-all note: the «прочие» line and the total it is measured on. */
 const CATCH_NAME = {
@@ -262,6 +270,8 @@ export function dqText(c, short, unit, U) {
     line_zero_gap: () => a.before == null || a.after == null
       ? t('{line}: 0, а в соседнем отчёте {v} {u} — сумма, похоже, записана в другую строку', { line: lineName(a.line), v: f(a.before ?? a.after), u: U })
       : t('{line}: 0 между {b} и {a} {u} в соседних периодах — сумма, похоже, записана в другую строку', { line: lineName(a.line), b: f(a.before), a: f(a.after), u: U }),
+    balance_from_next_opening: () => t('Итог активов за {p} взят из входящего остатка отчётов за {q}: {a} {u} — столько же, сколько обязательства и капитал; в отчёте за {p} записано {f} {u}',
+      { p: y, q: (a.periods || []).map(auditPeriodName).join(', '), a: f(a.assets), f: f(a.filed), u: U }),
     balance_not_shown: () => t('Отчёт за период загружен, но баланс из него не прочитан — на вкладке «Баланс» этого периода нет'),
     // Errors in the issuer's own report, shown as filed (src: 'issuer').
     filing_sum: () => opening(t('{form}, стр. {l}: в отчёте {g}, а сумма строк {parts} — {c} {u} (разница {d})', { form, l: lineNo(a.line), g: f(a.filed), parts: formula(a.parts), c: f(a.computed), u: U, d: f(a.diff) })),

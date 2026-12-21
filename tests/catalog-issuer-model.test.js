@@ -166,33 +166,88 @@ test('a change that rounds to zero prints no sign (HMKB cash share moved −0.3 
   assert.equal(signed(0, '0'), '0');
 });
 
-test('the Quality summary takes the balance from the table, so a stale audit run cannot contradict it', () => {
+test('the Quality summary counts only what it can place in a column of the table, so a stale audit run cannot contradict it', () => {
   setLang('ru');
   const grid = labelGrid(GRID);
   // OCBK as the review found it: the stored run still says 2025 is 90% apart
   // (since restated and balanced) and 9 months 7.1%; the table reads the
-  // nine-month totals as refuted, line 30 holding the period's profit.
+  // nine-month totals as refuted, line 30 holding the period's profit. GRBK's
+  // stored SRC-03 («у показателей за 6 мес. 2022 …») and BIOK's FIN-07 name no
+  // column of the table: they are neither counted nor listed.
   const refuted = { lvl: 'block', row: 'bal', y: 6, code: 'balance_refuted', args: { assets: 14620710.9, liabilities: 13322924.7, equity: 266359.7, sides: 13589284.5, pct: 7.05, lines: ['14', '25', '30'], refuted: ['14', '25', '30'], equity_is_profit: true } };
   const co = { grid, dq: [0, 1, 2, 3].map(y => ({ lvl: 'info', row: 'have', y, code: 'no_report', args: {} })).concat([refuted]),
+    audit: [{ rule: 'FIN-01', lvl: 'block', y: 6, args: {} }],
     bs: { periods: [null, null, null, null, { a: 1 }, { a: 1 }, null] }, g: () => null };
   const fin01 = (period, label, pct) => ({ rule_code: 'FIN-01', metric: `balance:${period}`, message: '', input: { period, label, gap_pct: pct } });
-  const badge = { blocking: 3, warnings: 1, metrics_withheld: ['pb', 'bvps'],
-    blocking_findings: [fin01('2025A', '2025', 90.2), fin01('2026Q3', '9 мес. 2026', 7.1), { rule_code: 'SRC-03', metric: 'report_id', message: 'у показателей за 6 мес. 2022 (выручка) нет ссылки на исходный отчёт', input: {} }] };
+  const badge = { blocking: 5, warnings: 1, metrics_withheld: ['pb', 'bvps'], reasons: ['у показателей за 6 мес. 2022 (выручка) нет ссылки на исходный отчёт'],
+    blocking_findings: [fin01('2025A', '2025', 90.2), fin01('2026Q3', '9 мес. 2026', 7.1), fin01('2018A', '2018', 1.8),
+      { rule_code: 'SRC-03', metric: 'report_id', message: 'у показателей за 6 мес. 2022 (выручка) нет ссылки на исходный отчёт', input: {} },
+      { rule_code: 'FIN-07', metric: 'revenue', message: 'накопительный период больше годового', input: { months: 9 } }] };
   const s = qualitySummary(badge, co, grid);
-  // One balance error (the table's 9 months) plus the auditor's other finding; the stale 2025 is gone.
-  assert.equal(s.blocking, 2);
-  assert.deepEqual(s.balance.map(b => [b.p, b.why]), [['9 мес. 2026', 'баланс не сходится: разница 7,1%, в строке капитала — прибыль периода']]);
-  assert.deepEqual(s.others.map(r => r.rule_code), ['SRC-03']);
+  assert.equal(s.blocking, 1);
+  assert.equal(s.blockList.length, s.blocking, 'every counted error is listed');
+  assert.deepEqual(s.blockList.map(b => [b.rule, b.p, b.text]), [['FIN-01', '9 мес. 2026', 'баланс не сходится: разница 7,1%, в строке капитала — прибыль периода']]);
   // What the page withholds, by period, and the board's fields.
   assert.deepEqual(s.hiddenBal, ['баланс за 9 мес. 2026 (показан 2025)']);
   assert.deepEqual(s.fields, ['pb', 'bvps']);
-  // A FIN-01 for a year the table does not cover still counts (BNGP 2018).
-  assert.equal(qualitySummary({ ...badge, blocking: 4, blocking_findings: [...badge.blocking_findings, fin01('2018A', '2018', 1.8)] }, co, grid).outside.length, 1);
   // The tabs' «показан …» line says which case it is.
   assert.equal(balanceWhy(co, 6), 'баланс не сходится: разница 7,1%, в строке капитала — прибыль периода');
   assert.equal(balanceWhy(co, 2), 'отчёта нет');
   assert.equal(dqText(refuted, grid.short, 'bn', 'млрд сум'),
     'Баланс не показан: в отчёте активы 14\u00a0621 (стр. 14), обязательства 13\u00a0323 (стр. 25) + капитал 266 (стр. 30) = 13\u00a0589 млрд сум — разница 7,1%. В строке капитала записана чистая прибыль периода.');
+});
+
+test('every rule the summary can count has its period and its words in each language', () => {
+  const audit = [{ rule: 'FIN-01', lvl: 'block', y: 5, args: {} },
+    { rule: 'FIN-03', lvl: 'block', y: 6, args: { revenue: 1000, months: 9, scaled: 1333.3, annual_revenue: 100, limit: 5 } },
+    { rule: 'FIN-04', lvl: 'block', y: 4, args: { revenue: 657.935, gross_profit: 700 } },
+    { rule: 'FIN-07', lvl: 'block', y: 6, args: { revenue: 160000, annual_revenue: 147678.236, months: 9 } },
+    { rule: 'FIN-15', lvl: 'block', y: 3, args: { revenue: -3 } },
+    { rule: 'FIN-05', lvl: 'warn', y: 2, args: { gross_profit: 4.1053, net_income: 12.4585 } },
+    { rule: 'FIN-08', lvl: 'warn', y: 6, args: { age_months: 21, limit: 18 } },
+    { rule: 'FIN-09', lvl: 'warn', y: 6, args: { first: '2020' } }];
+  const gap = { lvl: 'block', row: 'bal', y: 5, code: 'balance_gap', args: { assets: 100, sides: 140, pct: 40 } };
+  const co = { grid: labelGrid(GRID), dq: [gap], audit, bs: { periods: [] }, g: () => null };
+  for (const lang of ['ru', 'uz', 'en']) {
+    setLang(lang);
+    try {
+      const grid = labelGrid(GRID), s = qualitySummary({ blocking: 0, warnings: 0 }, { ...co, grid }, grid);
+      assert.deepEqual([s.blocking, s.warnings], [5, 3]);
+      assert.deepEqual(s.blockList.map(b => b.p), [5, 6, 4, 6, 3].map(y => grid.short[y]));
+      for (const w of [...s.blockList, ...s.warnList]) {
+        assert.ok(w.text && !w.text.includes('{'), `${lang} ${w.rule}: ${w.text}`);
+        if (lang !== 'ru') assert.doesNotMatch(w.p + w.text, /[А-Яа-яЁё]/, `${lang} ${w.rule}: ${w.p} ${w.text}`);
+      }
+    } finally { setLang('ru'); }
+  }
+  setLang('ru');
+  const s = qualitySummary({}, co, labelGrid(GRID));
+  assert.deepEqual(s.blockList.slice(1).map(b => b.text), [
+    'выручка за 9 мес. в пересчёте на год 1\u00a0333 млн сум расходится с годовой 100 млн сум больше чем в 5 раз',
+    'валовая прибыль 700 млн сум больше выручки 658 млн сум',
+    'выручка с начала года 160\u00a0000 млн сум больше годовой 147\u00a0678 млн сум',
+    'выручка отрицательна: −3 млн сум']);
+});
+
+test('a balance the company page settled from the next opening is shown and said so, not hidden', () => {
+  // BIOK 2024: the annual report repeats 2023's assets (94 799 m); the 2025
+  // reports open with 137 386 m, which the company page takes.
+  const note = { lvl: 'info', row: 'bal', y: 4, code: 'balance_from_next_opening', src: 'site', args: { filed: 94799.303, assets: 137385.868, periods: ['2025Q1', '2025Q3'] } };
+  const co = { grid: labelGrid(GRID), dq: [0, 1, 2, 3].map(y => ({ lvl: 'info', row: 'have', y, code: 'no_report', args: {} })).concat([note]),
+    audit: [], bs: { periods: [null, null, null, null, { a: 1 }, { a: 1 }, { a: 1 }] }, g: () => null };
+  setLang('ru');
+  const grid = labelGrid(GRID), s = qualitySummary({}, co, grid);
+  assert.deepEqual([s.blocking, s.hiddenBal], [0, []]);
+  assert.deepEqual(s.settled, ['баланс за 2024 — по входящему остатку отчётов за 3 мес. 2025, 9 мес. 2025']);
+  assert.equal(dqText(note, grid.short, 'mn', 'млн сум'),
+    'Итог активов за 2024 взят из входящего остатка отчётов за 3 мес. 2025, 9 мес. 2025: 137\u00a0386 млн сум — столько же, сколько обязательства и капитал; в отчёте за 2024 записано 94\u00a0799 млн сум');
+  for (const lang of ['uz', 'en']) {
+    setLang(lang);
+    try {
+      const g = labelGrid(GRID), t2 = qualitySummary({}, { ...co, grid: g }, g);
+      assert.doesNotMatch(t2.settled.join(' ') + dqText(note, g.short, 'mn', unitText('mn', 'UZS')), /[А-Яа-яЁё]/, lang);
+    } finally { setLang('ru'); }
+  }
 });
 
 test('the Quality summary counts and lists the warnings of the table\'s own periods, not the stored run\'s', () => {
@@ -201,9 +256,9 @@ test('the Quality summary counts and lists the warnings of the table\'s own peri
   // summary now counts what the auditor's rules find on the page's own lines,
   // each with its period as the table names it, in the page's language.
   const grid = labelGrid(GRID);
-  const audit = [{ rule: 'FIN-05', y: 2, args: { gross_profit: 4.1053, net_income: 12.4585 } },
-    { rule: 'FIN-08', y: 6, args: { age_months: 21, limit: 18 } },
-    { rule: 'FIN-09', y: 6, args: { first: '2020' } }];
+  const audit = [{ rule: 'FIN-05', lvl: 'warn', y: 2, args: { gross_profit: 4.1053, net_income: 12.4585 } },
+    { rule: 'FIN-08', lvl: 'warn', y: 6, args: { age_months: 21, limit: 18 } },
+    { rule: 'FIN-09', lvl: 'warn', y: 6, args: { first: '2020' } }];
   const co = { grid, dq: [], audit, bs: { periods: [] }, g: () => null };
   const badge = { blocking: 0, warnings: 3, blocking_findings: [], metrics_withheld: [] };
   for (const lang of ['ru', 'uz', 'en']) {
@@ -226,7 +281,7 @@ test('the Quality summary counts and lists the warnings of the table\'s own peri
   assert.equal(auditText(audit[1], 'mn', 'UZS'), 'последний отчёт эмитента: с конца периода прошло 21 мес., допустимо 18 — новее отчёта нет');
   assert.equal(auditText(audit[2], 'mn', 'UZS'), 'годового отчёта нет ни за один год с 2020 — только промежуточные');
   // A rule the page cannot word or place is neither counted nor listed.
-  const odd = qualitySummary(badge, { ...co, audit: [...audit, { rule: 'MUL-11', y: 6, args: {} }, { rule: 'FIN-05', y: 9, args: {} }] }, grid);
+  const odd = qualitySummary(badge, { ...co, audit: [...audit, { rule: 'MUL-11', lvl: 'warn', y: 6, args: {} }, { rule: 'FIN-05', lvl: 'warn', y: 9, args: {} }] }, grid);
   assert.equal(odd.warnings, 3);
   // Without the page's statement there is nothing of the table to count.
   assert.equal(qualitySummary(badge, { ...co, audit: undefined }, grid).warnings, 0);

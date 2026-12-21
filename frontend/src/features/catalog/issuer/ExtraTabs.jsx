@@ -3,7 +3,7 @@ import React from 'react';
 import { CsvButton, EmptyCard, MONTHS, Menu, Seg } from './common.jsx';
 import { PeersPending } from './BankTabs.jsx';
 import { lang, t, tn } from './i18n.js';
-import { DQROWS, auditPeriodName, qualitySummary, axisLabel, dfmt, dqText, money, nf, periodName, perShare, share, unitText } from './model.js';
+import { DQROWS, qualitySummary, axisLabel, dfmt, dqText, money, nf, periodName, perShare, share, unitText } from './model.js';
 
 const MNAME = { peers_pb: ['По аналогам — капитал', 'P/B'], peers_pe: ['По аналогам — прибыль', 'P/E'], gordon: ['По дивидендам', 'модель Гордона'], justified_pb: ['Обоснованный P/B', 'для банков'] };
 const WHY = { MARKET_BASIS_UNAVAILABLE: 'нет проверенной цены или капитализации', NOT_A_BANK: 'метод только для банков', ORDINARY_SHARES_ONLY: 'считается только для обычных акций', RECENT_DIVIDEND_UNAVAILABLE: 'не было дивиденда по обычной акции за последний год' };
@@ -171,17 +171,6 @@ export function NewsTab({ ctx }) {
 /** The published figures the auditor can withhold (audit/withhold.py). */
 const MW = { pe: 'P/E', pb: 'P/B', ps: 'P/S', bvps: 'BVPS', roe: 'ROE', roa: 'ROA', net_margin: 'чистая маржа', equity_assets: 'капитал / активы' };
 const mwName = m => m === 'net_margin' ? t('чистая маржа') : m === 'equity_assets' ? t('капитал / активы') : MW[m] || m;
-/** A blocking finding in the page's language where the auditor gave its parts. */
-function reasonText(r, ctx) {
-  const i = r.input || {};
-  if (r.rule_code === 'FIN-01' && i.period) {
-    const p = auditPeriodName(i.period), u = unitText(ctx.unit, 'UZS'), f = v => money(v, ctx.unit);
-    if (i.sides == null) return t('Баланс за {p}: в отчёте нет итога обязательств или капитала', { p });
-    return i.gap_pct == null ? t('Баланс за {p} не сходится: активы {a}, обязательства + капитал {s} {u}', { p, a: f(i.assets), s: f(i.sides), u })
-      : t('Баланс за {p} не сходится: активы {a}, обязательства + капитал {s} {u} — разница {g}%', { p, a: f(i.assets), s: f(i.sides), u, g: nf(i.gap_pct, 1) });
-  }
-  return r.message;
-}
 const DQC = { block: 'var(--danger)', warn: '#d6a35e', ok: 'var(--success)', info: 'var(--muted)' };
 const rank = { block: 3, warn: 2, info: 1 };
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
@@ -199,11 +188,12 @@ function DqCell({ hits, have, row }) {
   const [open, setOpen] = React.useState(false);
   if (row === 'have') return hits.length ? <span className="dqc na" title={hits[0].txt}>—</span> : <span className="dqc" style={{ '--dc': 'var(--success)' }} aria-label={t('есть')}>✓</span>;
   if (have) return <span className="dqc na">·</span>;
-  // A note (the issuer's catch-all line) is listed below the table, not marked in it.
-  hits = hits.filter(x => x.lvl !== 'info');
+  // A note on the issuer's report (a catch-all line) is listed below the table, not marked in it;
+  // a note of the site's own (a balance taken from the next opening) is marked «i».
+  hits = hits.filter(x => x.lvl !== 'info' || row !== 'filing');
   if (!hits.length) return <span className="dqc" style={{ '--dc': 'var(--success)' }} aria-label={t('нет расхождений')}>✓</span>;
   const top = hits.slice().sort((x, y) => rank[y.lvl] - rank[x.lvl])[0], text = hits.map(x => x.txt).join('\n');
-  return <button type="button" className="dqc" style={{ '--dc': DQC[top.lvl] }} title={text} aria-label={text} aria-expanded={open} onClick={() => setOpen(o => !o)}>{top.lvl === 'block' ? '✕' : '!'}{open && <span className="dqpop" role="tooltip">{text}</span>}</button>;
+  return <button type="button" className="dqc" style={{ '--dc': DQC[top.lvl] }} title={text} aria-label={text} aria-expanded={open} onClick={() => setOpen(o => !o)}>{top.lvl === 'block' ? '✕' : top.lvl === 'warn' ? '!' : 'i'}{open && <span className="dqpop" role="tooltip">{text}</span>}</button>;
 }
 
 export function QualityTab({ ctx }) {
@@ -211,7 +201,7 @@ export function QualityTab({ ctx }) {
   const [allFiling, setAllFiling] = React.useState(false);
   const checks = co.dq.map(c => ({ ...c, txt: dqText(c, grid.short, ctx.unit, ctx.UC) }));
   const loading = !a && ctx.badgeState === 'loading';
-  // The balance part comes from the table below, the rest from the auditor's run.
+  // Counted from the auditor's findings on the table's own lines, each in a column of it.
   const sum = a ? qualitySummary(a, co, grid, ctx.unit, ctx.ccy) : null;
   const stTxt = loading ? ['Загрузка…', 'info'] : !a ? ['Нет данных', 'info'] : sum.blocking ? ['Есть блокирующие ошибки', 'block'] : sum.warnings ? ['Есть предупреждения', 'warn'] : ['Ошибок нет', 'ok'];
   const at = a?.last_run_at ? `${dfmt(a.last_run_at.slice(0, 10))}, ${a.last_run_at.slice(11, 16)}` : null;
@@ -220,10 +210,7 @@ export function QualityTab({ ctx }) {
   const filing = checks.filter(x => x.row === 'filing').map(x => ({ ...x, p: x.y >= 0 ? grid.short[x.y] : periodName(x.args?.period) }))
     .sort((x, y) => String(y.args?.period).localeCompare(String(x.args?.period)));
   const hidden = sum ? [...sum.hiddenBal, ...sum.fields.map(mwName)] : [];
-  const reasons = !sum ? [] : [
-    ...sum.balance.map(b => t('{p} — {why}', { p: b.p, why: b.why })),
-    ...sum.outside.map(r => reasonText(r, ctx)),
-    ...(a.blocking_findings ? sum.others.map(r => reasonText(r, ctx)) : a.reasons || [])].slice(0, 8);
+  const reasons = !sum ? [] : sum.blockList.map(b => t('{p} — {why}', { p: b.p, why: b.text }));
   const balanceErrors = checks.some(x => x.y >= 0 && x.row === 'bal' && x.lvl === 'block');
   return <div className="tabc">
     <div className="card box" aria-busy={loading || undefined}><div className="hrow"><div><h3>{t('Аудитор сайта')}</h3><p className="sub">{loading ? t('Автоматическая сверка данных эмитента · загружаем итог последней проверки…') : at ? t('Автоматическая сверка данных эмитента · последняя проверка {at}', { at }) : t('Автоматическая сверка данных эмитента')}</p></div><span className="sp" /><span className="dqs" style={{ '--dc': DQC[stTxt[1]] }}>{t(stTxt[0])}</span></div>
@@ -231,7 +218,8 @@ export function QualityTab({ ctx }) {
         <div className="card"><span>{t('Блокирующих ошибок')}</span><b style={{ color: sum.blocking ? 'var(--danger)' : 'inherit' }}>{sum.blocking}</b><p>{t('показатели, построенные на ошибочных данных, скрываются с карточки')}</p></div>
         <div className="card"><span>{t('Предупреждений')}</span><b style={{ color: sum.warnings ? '#d6a35e' : 'inherit' }}>{sum.warnings}</b><p>{t('показатели видны, но требуют проверки')}</p></div>
         <div className="card"><span>{t('Скрыто до исправления')}</span><b style={{ fontSize: 15, lineHeight: 1.35 }}>{hidden.length ? hidden.join(', ') : t('ничего')}</b>
-          {!hidden.length && sum.blocking > 0 && <p>{t('ошибки касаются прошлых периодов или данных, которых на карточке нет')}</p>}</div></div>
+          {!hidden.length && sum.blocking > 0 && <p>{t('ошибки касаются прошлых периодов или данных, которых на карточке нет')}</p>}
+          {sum.settled.map((x, j) => <p key={j}>{cap(x)}</p>)}</div></div>
         {(reasons.length > 0 || sum.warnList.length > 0) && <ul className="dql">{reasons.map((r, j) => <li key={j} style={{ '--dc': 'var(--danger)' }}><b>{t('Причина')}</b><span>{cap(r)}</span></li>)}
           {sum.warnList.map((w, j) => <li key={`w${j}`} style={{ '--dc': DQC.warn }}><b>{t('Предупреждение')}</b><span>{t('{p} — {why}', { p: w.p, why: w.text })}</span></li>)}</ul>}</>
         : <p className="smallnote">{loading ? t('Загружаем итог аудитора…') : ctx.badgeState === 'error' ? t('Не удалось загрузить итог аудитора.') : t('По этому эмитенту аудитор ещё не запускался.')}</p>}
@@ -259,17 +247,22 @@ function Registry({ ctx }) {
   const f = ctx.ui.dqf;
   // The registry compares issuers in sums whatever the page's currency.
   const U = unitText(ctx.unit, 'UZS');
-  const top = r => r.audit?.reasons?.[0] || (r.top ? dqText(r.top, shortOf(r.top.keys), ctx.unit, U) : '—');
+  // The table's first ✕ (else !), said with its period as the issuer's own table names it.
+  const top = r => {
+    if (!r.top) return '—';
+    const short = shortOf(r.top.keys);
+    return t('{p} — {why}', { p: short[r.top.y], why: dqText(r.top, short, ctx.unit, U) });
+  };
   const reg = ctx.registry.filter(r => f === 'all' || (f === 'bank' ? r.bank : !r.bank))
-    .sort((x, y) => ((y.audit?.blocking || 0) + y.block) - ((x.audit?.blocking || 0) + x.block) || y.warn - x.warn);
+    .sort((x, y) => y.blocking - x.blocking || y.block - x.block || y.warnings - x.warnings || y.warn - x.warn);
   return <div className="card box"><div className="hrow"><div><h3>{t('Реестр расхождений')}</h3><p className="sub">{t('Все эмитенты с загруженной отчётностью · сначала с ошибками')}</p></div><span className="sp" />
     <Seg label={t('Тип эмитента')} value={f} onChange={v => ctx.setUi({ dqf: v })} options={[['all', t('Все')], ['ent', t('Предприятия')], ['bank', t('Банки')]]} />
-    <CsvButton name="registry" rows={() => [[t('Эмитент'), t('Аудитор: ошибки'), t('Ошибок в строках'), t('Предупреждений'), t('Главная причина')], ...reg.map(r => [r.t, r.audit?.blocking ?? '', r.block, r.warn, top(r)])]} /></div>
+    <CsvButton name="registry" rows={() => [[t('Эмитент'), t('Аудитор: ошибки'), t('Аудитор: предупреждения'), t('Ошибок в строках'), t('Предупреждений'), t('Главная причина')], ...reg.map(r => [r.t, r.blocking, r.warnings, r.block, r.warn, top(r)])]} /></div>
     <div className="tbl" style={{ marginTop: 10 }}><table className="rvt dqr" data-own-export><thead><tr><th>{t('Эмитент')}</th><th>{t('Аудитор сайта')}</th><th>{t('Ошибок в строках')}</th><th>{t('Предупр.')}</th><th>{t('Главная причина')}</th></tr></thead><tbody>
       {reg.map(r => <tr key={r.t} className={r.t === ctx.co.ticker ? 'me' : 'click'} onClick={r.t === ctx.co.ticker ? undefined : () => ctx.openIssuer(r.t)}>
         <td><b>{ctx.names[r.t] || r.t}</b><small>{r.t} · {r.bank ? t('банк') : ctx.sectorOf(r.t)}</small></td>
-        <td>{r.audit ? <span className="dqs" style={{ '--dc': r.audit.blocking ? 'var(--danger)' : 'var(--success)' }}>{r.audit.blocking || 0}</span> : <span className="muted">—</span>}</td>
+        <td><span className="dqs" style={{ '--dc': r.blocking ? 'var(--danger)' : r.warnings ? DQC.warn : 'var(--success)' }}>{r.blocking} / {r.warnings}</span></td>
         <td className={`n ${r.block ? 'neg' : ''}`}>{r.block}</td><td className="n">{r.warn}</td><td>{cap(top(r))}</td></tr>)}
     </tbody></table></div>
-    <p className="smallnote" style={{ marginTop: 10 }}>{t('«Аудитор сайта» — блокирующие ошибки из проверки uzstock.uz; её предупреждения по периодам эмитента — в карточке аудитора его страницы. «Ошибок в строках» — проверки отчётности, которые сервер делает по тем же данным.')}</p></div>;
+    <p className="smallnote" style={{ marginTop: 10 }}>{t('«Аудитор сайта» — ошибки / предупреждения аудитора по периодам эмитента, как в карточке его страницы. «Ошибок в строках» и «Предупр.» — клетки таблицы «Где именно расходится», отмеченные ✕ и !.')}</p></div>;
 }
