@@ -70,6 +70,16 @@ class TestJscBalance:
         assert got["balance"] == {"equity_start": 300.0, "equity_end": 500.0,
                                   "assets_start": 900.0, "assets_end": 1100.0}
 
+    def test_the_stated_passive_total_rides_beside_the_asset_total(self):
+        """780 is what 400 must equal; CBSK 2021 (report 3871) types 400 a
+        hundred times over 780, and only this line can say so."""
+        detail = _jsc_detail()
+        detail["quarter_balance_sheet_report"].append(
+            {"tnum": "780", "title": "ВСЕГО по пассиву баланса", "value1": "900.0", "value2": "11.0"})
+        got = orc.extract_metrics(detail)["balance"]
+        assert (got["funding_start"], got["funding_end"]) == (900.0, 11.0)
+        assert got["assets_end"] == 1100.0
+
     def test_line_490_never_enters_the_block(self):
         """490 is долгосрочные обязательства here — the exact line the old
         Долг/Капитал numerator confused; it has no place in equity or assets."""
@@ -86,6 +96,12 @@ class TestInsuranceBalance:
         got = orc.extract_metrics(_insurance_detail())
         assert got["balance"]["assets_end"] == 1100.0
         assert got["balance"]["assets_start"] == 900.0
+
+    def test_the_stated_passive_total_is_line_1200(self):
+        detail = _insurance_detail()
+        detail["quarter_balance_sheet_report"].append(
+            {"tnum": "1200", "title": "ИТОГО ПАССИВ БАЛАНСА", "value1": "900.0", "value2": "1100.0"})
+        assert orc.extract_metrics(detail)["balance"]["funding_end"] == 1100.0
 
 
 class TestBankBalance:

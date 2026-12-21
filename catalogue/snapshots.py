@@ -1063,6 +1063,13 @@ def _fin_row_fields(row: Any) -> dict[str, Any]:
 
                 fields[field] = balance[key]
 
+    # The passive total the filing states (form 1's «Всего по пассиву»), which
+    # its asset total must equal (server.company.financials.filed_balances).
+    if "balance_period" in available:
+        stated = (catalogue_codecs._decode_balance_period(row["balance_period"]) or {}).get("funding_end")
+        if stated is not None:
+            fields["stated_funding"] = stated
+
     return fields
 
 

@@ -434,6 +434,8 @@ class TestUnitScale:
             "equity_start", "equity_end", "assets_start", "assets_end",
             "gross_insurance_reserves", "reinsurer_share_in_reserves",
             "net_insurance_reserves", "other_liabilities",
+            # The passive total the form states, the balance's own witness.
+            "funding_start", "funding_end",
         }
 
     def test_absolute_ratio_sums_are_scaled_but_coefficients_are_not(self) -> None:

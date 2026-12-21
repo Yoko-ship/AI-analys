@@ -105,7 +105,12 @@ _BALANCE_INSURANCE_KEYS = (
 )
 
 
-_BALANCE_KEYS = _BALANCE_BASE_KEYS + _BALANCE_INSURANCE_KEYS
+# The stated passive total, kept only where a form states it (catalogue.parsing
+# ._filed_return_balance), so a block without it encodes as before.
+_BALANCE_FUNDING_KEYS = ("funding_start", "funding_end")
+
+
+_BALANCE_KEYS = _BALANCE_BASE_KEYS + _BALANCE_INSURANCE_KEYS + _BALANCE_FUNDING_KEYS
 
 
 def _decode_balance_period(raw: Any) -> dict[str, Any] | None:
@@ -121,7 +126,7 @@ def _decode_balance_period(raw: Any) -> dict[str, Any] | None:
     if not isinstance(parsed, dict):
         return None
     out = {key: _financials_num(parsed.get(key)) for key in _BALANCE_BASE_KEYS}
-    for key in _BALANCE_INSURANCE_KEYS:
+    for key in _BALANCE_INSURANCE_KEYS + _BALANCE_FUNDING_KEYS:
         value = _financials_num(parsed.get(key))
         if value is not None:
             out[key] = value
@@ -133,7 +138,7 @@ def _encode_balance_period(value: Any) -> str | None:
     if not isinstance(value, dict):
         return None
     payload = {key: _financials_num(value.get(key)) for key in _BALANCE_BASE_KEYS}
-    for key in _BALANCE_INSURANCE_KEYS:
+    for key in _BALANCE_INSURANCE_KEYS + _BALANCE_FUNDING_KEYS:
         field_value = _financials_num(value.get(key))
         if field_value is not None:
             payload[key] = field_value

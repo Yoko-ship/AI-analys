@@ -615,7 +615,12 @@ def _filed_return_balance(table, insurance=False):
     from financial_analysis.sector_inputs import source_line_pairs, prior_column_unbalanced
     from financial_analysis.sector_numbers import number
 
-    codes = {"assets": "c490", "equity": "c570"} if insurance else {"assets": "c400", "equity": "c480"}
+    # «Всего по пассиву» is kept beside the asset total it must equal: a side
+    # typed in other units (CBSK 2021: 13 860 612 300 against 138 606 123)
+    # leaves assets, equity and liabilities agreeing with each other, and this
+    # total is the form's only witness against them (quality_marks.unbalanced).
+    codes = ({"assets": "c490", "equity": "c570", "funding": "c1200"} if insurance
+             else {"assets": "c400", "equity": "c480", "funding": "c780"})
     pairs = source_line_pairs(table or {}, "form1")
     if not insurance:
         # An equity total with a dropped digit is read as the analysis reads
@@ -631,12 +636,20 @@ def _filed_return_balance(table, insurance=False):
                     row[f"raw_{column}"] = str(resolution["value"])
             pairs = {**pairs, "c480": row}
     unbalanced = not insurance and prior_column_unbalanced({f"form1:{k}": v for k, v in pairs.items()})
+    # The passive total is not one of the lines the page reads, so the
+    # positional reader is asked for it by code.
+    totals = source_line_pairs(table or {}, "form1", {codes["funding"]})
     result = {}
     for name, code in codes.items():
-        row = pairs.get(code)
+        row = totals.get(code) if name == "funding" else pairs.get(code)
         if row is not None:
             result[name + "_end"] = number(row.get("raw_current"))
             result[name + "_start"] = None if unbalanced else number(row.get("raw_previous"))
+    # Kept only where stated, as the filed-balance block stores it, so a form
+    # without the line reads back as it was written (catalogue.codecs).
+    for key in ("funding_end", "funding_start"):
+        if result.get(key) is None:
+            result.pop(key, None)
     return result
 
 

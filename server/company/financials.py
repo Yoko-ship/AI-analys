@@ -256,6 +256,10 @@ FILED_FIELDS = {'revenue': 'net_revenue', 'net_income': 'net_profit', 'interest_
 NO_ASSET_TOTAL_FIELDS = ['total_assets', 'total_equity', 'total_liabilities']
 
 
+# The balance totals a filing's own passive total contradicts are withheld.
+BALANCE_SIDE_FIELDS = ('total_assets', 'total_equity', 'total_liabilities')
+
+
 def filed_balances(rows: dict[str, dict[str, Any]], reviewed: Any = ()) -> tuple[
         dict[str, dict[str, Any]], set[str], list[dict[str, Any]]]:
     """The figures each filed row may show, by the rules every view shares.
@@ -306,6 +310,17 @@ def filed_balances(rows: dict[str, dict[str, Any]], reviewed: Any = ()) -> tuple
                 fields = {**fields, **{name: None for name in rejected}}
                 notes.append({'period': period, 'code': 'ASSET_SIDE_REJECTED', 'fields': rejected,
                               'filed_value': filed})
+        stated, assets = fields.get('stated_funding'), fields.get('total_assets')
+        # The filing's own «Всего по пассиву» is the witness its asset total
+        # must equal. Assets, equity and liabilities typed in the same wrong
+        # units agree with one another (CBSK 2021: 13 860 612 300 beside a
+        # stated 138 606 123), so only this total shows the side is off. A
+        # nought total is a blank cell (KVTS 2026Q3) and settles nothing.
+        if stated and assets is not None and catalogue_fields.balance_mismatch(assets, stated, 0.0):
+            fields = {**fields, **{name: None for name in BALANCE_SIDE_FIELDS}}
+            notes.append({'period': period, 'code': 'BALANCE_MISMATCH', 'fields': list(BALANCE_SIDE_FIELDS),
+                          'assets': assets * catalogue_fields.NSBU_THOUSANDS_UZS,
+                          'equity_and_liabilities': stated * catalogue_fields.NSBU_THOUSANDS_UZS})
         kept[period] = fields
     return kept, unusable, notes
 
@@ -314,7 +329,7 @@ def _withheld_by(note: dict[str, Any]) -> tuple[str, ...]:
     """The lines a year-end note withholds whatever source fills them."""
     if note['code'] == 'NO_ASSET_TOTAL':
         return catalogue_fields.UNFILLED_BALANCE_KEYS
-    if note['code'] == 'ASSET_SIDE_REJECTED':
+    if note['code'] in {'ASSET_SIDE_REJECTED', 'BALANCE_MISMATCH'}:
         return tuple(note['fields'])
     return ()
 

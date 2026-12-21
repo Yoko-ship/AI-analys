@@ -613,6 +613,12 @@ def extract_metrics(detail):
                               "assets_start": as_start, "assets_end": as_end}
             if org == "insurance":
                 out["balance"].update(out["insurance"], other_liabilities=out["other_liabilities"])
+            # The stated passive total the asset total must equal: the
+            # filing's own witness against a side typed in other units
+            # (server.company.quality_marks.unbalanced). Kept only where stated.
+            fund_start, fund_end = _balance_pair(_by_tnum(bal, "1200" if org == "insurance" else "780"), key)
+            out["balance"].update({k: v for k, v in (("funding_start", fund_start), ("funding_end", fund_end))
+                                   if v is not None})
     return out
 
 
