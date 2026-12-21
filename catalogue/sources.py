@@ -260,7 +260,8 @@ def cached_report_excel_data(ticker: str, form: str, year: int, quarter: int) ->
     for url in {urls.get('excel_url'), urls.get('excel_url_form1')} - {None, ''}:
         parsed = cache._get_excel_cache(url) or cache.retained_filing_workbook(url)
         if (parsed and parsed.get('ok') and parsed.get('parser_version') == settings.EXCEL_PARSER_VERSION
-                and not catalogue_periods.header_period_conflict(parsed, year, quarter, urls.get('published_at'), url)):
+                and not catalogue_periods.header_period_conflict(parsed, year, quarter, urls.get('published_at'), url,
+                                                                period_source=urls.get('period_source'))):
             if parsed.get('financial_revision') == revision:
                 documents[url] = {**parsed, 'source_url': url}
             else:
@@ -315,7 +316,8 @@ def fetch_report_excel_data(ticker: str, form: str, year: int, quarter: int, *,
 
                       else catalogue_history._parse_workbook_uncached(session, doc["excel_url"]))
 
-            conflict = (catalogue_periods.header_period_conflict(parsed, year, quarter, urls.get("published_at"), doc["excel_url"])
+            conflict = (catalogue_periods.header_period_conflict(parsed, year, quarter, urls.get("published_at"), doc["excel_url"],
+                                                                period_source=urls.get("period_source"))
 
                         if parsed.get("ok") else None)
 
@@ -370,7 +372,8 @@ def fetch_report_excel_data(ticker: str, form: str, year: int, quarter: int, *,
 
                            else catalogue_history._parse_workbook_uncached(session, doc1["excel_url"]))
 
-                conflict1 = (catalogue_periods.header_period_conflict(parsed1, year, quarter, urls.get("published_at"), doc1["excel_url"])
+                conflict1 = (catalogue_periods.header_period_conflict(parsed1, year, quarter, urls.get("published_at"), doc1["excel_url"],
+                                                                  period_source=urls.get("period_source"))
 
                              if parsed1.get("ok") else None)
 

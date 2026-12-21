@@ -79,7 +79,7 @@ def test_unverified_sources_never_change_the_stored_data(source, monkeypatch, fa
             'total_assets': 100, 'total_equity': 50, 'total_liabilities': 60}})
     else:
         from catalogue import periods
-        monkeypatch.setattr(periods, 'header_period_conflict', lambda *_: 'wrong period')
+        monkeypatch.setattr(periods, 'header_period_conflict', lambda *_, **__: 'wrong period')
     result = balance_repair.repair(tickers=['UZAS'], apply=True, backup_dir=source / 'backup')
     assert result['changed'] == 0
     assert result['skipped']

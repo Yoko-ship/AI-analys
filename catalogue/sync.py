@@ -265,6 +265,16 @@ def sync_company(
 
 
 
+    # Read before the annuals: a dated first quarter's opening balance is the
+    # closing of the year before, the one link that dates a bank's annual.
+    try:
+        form1_quarter = catalogue_sources._json_get(session, base, {"accounting_type": "form1", "report_type": "quarter"})
+        if not isinstance(form1_quarter, list):
+            form1_quarter = []
+    except Exception as exc:
+        form1_quarter = []
+        errors.append(f"NSBU quarter form1: {exc}")
+
     # The /reports/main/ search couldn't resolve org_type for this issuer, so the
 
     # NSBU Excel URLs below would all come out empty (→ no financials). Recover it
@@ -301,13 +311,81 @@ def sync_company(
                     session, org_id=org_id, org_type=org_type, period_type=period_type,
                     record_id=record_id, published_at=published_at)
             except Exception as exc:
-                errors.append(f"NSBU {period_type} {record_id}: period unresolved: {exc}")
-                statement_periods[key] = {"year": None, "quarter": None, "period_source": None}
+                statement_periods[key] = {"year": None, "quarter": None, "period_source": None,
+                                          "unresolved": f"NSBU {period_type} {record_id}: period unresolved: {exc}"}
+                if period_type != "annual":
+                    errors.append(statement_periods[key]["unresolved"])
         result = statement_periods[key]
         return result["year"], result["quarter"]
 
+    # Annual record id -> the year its figures date it to (None: refused).
+    content_years: dict[str, int | None] = {}
+    contradicted_years: set[int] = set()
+
     def period_source(record_id, period_type):
+        if period_type == "annual" and content_years.get(str(record_id)) is not None:
+            return "content"
         return statement_periods.get((period_type, str(record_id)), {}).get("period_source") or "reported"
+
+    def annual_publication(rec):
+        rid = str(rec.get("id") or "")
+        return rec.get("pub_date") if rec.get("combined_form") else (pdf_ids.get(rid) or {}).get("pub_date")
+
+    def stated_annual_year(rec):
+        """The reviewed year, else the listing's label, else the statement's own date."""
+        from nsbu_periods import resolve_annual_year
+        rid, labeled, pub = str(rec.get("id") or ""), rec.get("reporting_year"), annual_publication(rec)
+        reviewed_year = resolve_annual_year(org_id, rid, labeled)
+        yr = reviewed_year if reviewed_year is not None else catalogue_periods._effective_annual_year(labeled, pub)
+        if yr is None:
+            yr, _ = original_period(rid, "annual", pub)
+        return yr
+
+    def annual_year(rec):
+        rid = str(rec.get("id") or "")
+        return content_years[rid] if rid in content_years else stated_annual_year(rec)
+
+    def date_annuals_by_content():
+        """Date annuals by the figures they share with filings of known year.
+
+        Covers the annuals no stamp dates and those whose stated year their
+        own figures contradict (see nsbu_period_evidence). The reviewed
+        ledger is never overruled. A filing still without a year stays out of
+        the catalogue and is reported with what its figures do or do not show.
+        """
+        import nsbu_period_evidence
+        from nsbu_periods import resolve_annual_year, stated_period
+        form1_by_id = {str(r.get("id") or ""): r for r in form1_annual}
+        form2_by_id = {str(r.get("id") or ""): r for r in form2_annual}
+        statements = []
+        for rid in {*form1_by_id, *form2_by_id} - {""}:
+            if (str(org_id), rid) in catalogue_sources._ANNUAL_RECORD_EXCLUSIONS:
+                continue
+            rec = form2_by_id.get(rid) or form1_by_id[rid]
+            reviewed = resolve_annual_year(org_id, rid, rec.get("reporting_year")) is not None
+            statements.append(nsbu_period_evidence.statement(
+                form1_by_id.get(rid), income=form2_by_id.get(rid), year=stated_annual_year(rec),
+                published_at=annual_publication(rec), basis="reviewed" if reviewed else None))
+        quarters = []
+        for rec in form1_quarter:
+            pub = (pdf_ids.get(str(rec.get("id") or "")) or {}).get("pub_date")
+            quarter = catalogue_periods._extract_quarter(str(rec.get("period") or ""))
+            yr, q = stated_period(rec.get("reporting_year"), "quarter", quarter=quarter, published_at=pub)
+            if yr is not None:
+                quarters.append(nsbu_period_evidence.statement(rec, year=yr, quarter=q, published_at=pub))
+        for rid, verdict in nsbu_period_evidence.infer_years(statements, quarters).items():
+            entry = statement_periods.get(("annual", rid)) or {}
+            note = nsbu_period_evidence.describe(verdict)
+            if verdict["year"] is not None:
+                content_years[rid] = verdict["year"]
+                entry.pop("unresolved", None)
+                catalogue_settings.logger.info("%s: NSBU annual %s %s", ticker, rid, note)
+            elif verdict.get("contradicts") is not None:
+                content_years[rid] = None
+                contradicted_years.add(verdict["contradicts"])
+                errors.append(f"NSBU annual {rid}: period unresolved: {note}")
+            elif entry.get("unresolved"):
+                entry["unresolved"] += "; " + note
 
     def _corrected_annuals(records: list[dict]) -> list[tuple[int, str, dict]]:
 
@@ -329,23 +407,14 @@ def sync_company(
 
         for rec in records:
 
-            labeled = rec.get("reporting_year")
-
             rid = str(rec.get("id") or "")
 
             if (str(org_id), rid) in catalogue_sources._ANNUAL_RECORD_EXCLUSIONS:
 
                 continue
 
-            pub = rec.get("pub_date") if rec.get("combined_form") else (pdf_ids.get(rid) or {}).get("pub_date")
-
-            from nsbu_periods import resolve_annual_year
-
-            reviewed_year = resolve_annual_year(org_id, rid, labeled)
-
-            yr = reviewed_year if reviewed_year is not None else catalogue_periods._effective_annual_year(labeled, pub)
-            if yr is None:
-                yr, _ = original_period(rid, "annual", pub)
+            pub = annual_publication(rec)
+            yr = annual_year(rec)
             if yr is None:
                 continue
 
@@ -377,6 +446,10 @@ def sync_company(
 
     form2_annual = [*form2_annual, *catalogue_sources.additional_annual_forms(
         session, org_id, main_results, form2_annual, errors)]
+    try:
+        date_annuals_by_content()
+    except Exception as exc:
+        errors.append(f"NSBU annual content dating: {exc}")
 
     form1_annual_by_year: dict[int, dict] = {}
 
@@ -464,7 +537,8 @@ def sync_company(
 
         # partial fetch can never sweep unrelated history.
 
-        stale_years = sorted(moved_labels - annual_years)
+        # A stated year the filing's own figures contradict is a mislabel too.
+        stale_years = sorted((moved_labels | contradicted_years) - annual_years)
 
         if stale_years and form2_annual:
 
@@ -500,6 +574,10 @@ def sync_company(
 
 
 
+    # An annual no stamp or figure dates stays out of the catalogue, but in view.
+    errors.extend(entry["unresolved"] for (kind, _rid), entry in statement_periods.items()
+                  if kind == "annual" and entry.get("unresolved"))
+
     # ---- NSBU quarterly ----------------------------------------------------
 
     try:
@@ -518,19 +596,6 @@ def sync_company(
 
 
 
-    try:
-
-        form1_quarter = catalogue_sources._json_get(session, base, {"accounting_type": "form1", "report_type": "quarter"})
-
-        if not isinstance(form1_quarter, list):
-
-            form1_quarter = []
-
-    except Exception as exc:
-
-        form1_quarter = []
-
-        errors.append(f"NSBU quarter form1: {exc}")
 
 
 
