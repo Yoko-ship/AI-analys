@@ -359,6 +359,10 @@ test('each tab lists only the notes on its own rows and columns, under the colum
           total_assets: money({'2026Q2': 4000e9}), total_liabilities: money({'2026Q2': 3500e9}),
           total_equity: money({'2026Q2': 500e9})},
         data_gaps: [{period: '2026Q3', code: 'MISSING_COMPARATIVE_INPUT', fields: ['net_revenue', 'net_profit']},
+          // OCBK: the same reason, one note with the quarter it needs and one
+          // without, read as one sentence and are one bullet.
+          {period: '2026Q2', code: 'FALSE_ZERO', fields: ['interest_income']},
+          {period: '2026Q2', code: 'MISSING_COMPARATIVE_INPUT', field: 'net_profit', required_period: '2026Q1'},
           {period: '2026Q3', code: 'BALANCE_MISMATCH', fields: ['total_assets', 'total_equity', 'total_liabilities'],
             assets: 4620e9, equity_and_liabilities: 4300e9},
           {period: '2025Q4', code: 'MISSING_FINANCIAL_FIELDS', fields: ['net_profit']}]}});
@@ -379,12 +383,15 @@ test('each tab lists only the notes on its own rows and columns, under the colum
     await panel.locator('summary').click();
     // One note, the balance one, under the column's own label.
     await expect(panel.locator('li')).toHaveCount(1);
-    await expect(panel.locator('li')).toContainText('Q3 2026');
+    await expect(panel.locator('li')).toContainText('Q3\u00a02026');
     await expect(panel).not.toContainText('2026Q3');
     await expect(panel).not.toContainText('2025');
     await page.getByRole('button', {name: income, exact: true}).click();
-    await expect(panel.locator('li')).toHaveCount(1);
-    await expect(panel.locator('li')).toContainText('Q3 2026');
+    // One bullet a reason, its periods in order, a quarter kept on one line
+    // with its year; the bullet of the newest period comes first.
+    await expect(panel.locator('li')).toHaveCount(2);
+    await expect(panel.locator('li').first()).toContainText('Q2\u00a02026, Q3\u00a02026');
+    await expect(panel.locator('li').last()).toContainText('Q2\u00a02026:');
     await expect(panel).not.toContainText('4.62');
     await expect(panel).not.toContainText('4,62');
   }

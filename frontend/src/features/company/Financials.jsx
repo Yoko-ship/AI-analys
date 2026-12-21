@@ -129,9 +129,10 @@ const parseQPeriod = (p) => {
   return m ? { y: +m[1], q: +m[2] } : null;
 };
 
+// A quarter keeps its year on its line (a note on a phone broke «Q1 / 2024»).
 const finPeriodLabel = (p, compact) => {
   const pq = parseQPeriod(p);
-  return pq ? (compact ? `Q${pq.q}'${String(pq.y).slice(2)}` : `Q${pq.q} ${pq.y}`) : String(p);
+  return pq ? (compact ? `Q${pq.q}'${String(pq.y).slice(2)}` : `Q${pq.q}\u00a0${pq.y}`) : String(p);
 };
 
 // Which glossary entry explains a row of the Финансы table (lib/glossary.js is
@@ -916,7 +917,10 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
       const fields = listed.filter(named);
       if (sec && listed.length > 0 && fields.length === 0) return groups;
       for (const field of fields.length ? fields : [""]) {
-        const key = `${gap.code}:${field}:${gap.source_year ?? ""}:${gap.source_period ?? ""}:${(gap.source_periods || []).join("+")}:${gap.assets ?? gap.filed_value ?? ""}:${gap.required_period ? "q" : ""}`;
+        // Notes are told apart by what they say: two whose reason reads the
+        // same are one (OCBK: the same «prior period» sentence, sent once with
+        // the quarter it needs and once without, made two bullets).
+        const key = `${gapReason(gap.code, gap)}\n${field}`;
         const group = groups.get(key) || { ...gap, fields: field ? [field] : [], periods: [] };
         if (!group.periods.includes(gap.period)) group.periods.push(gap.period);
         groups.set(key, group);
@@ -926,11 +930,15 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
     // Lines with one reason over the same years share a bullet.
     const gapRows = [...[...byLine.values()].reduce((merged, group) => {
       const periods = [...group.periods].sort();
-      const key = `${group.code}:${group.source_year ?? ""}:${group.source_period ?? ""}:${(group.source_periods || []).join("+")}:${group.assets ?? group.filed_value ?? ""}:${group.required_period ? "q" : ""}:${periods.join(",")}`;
+      const key = `${gapReason(group.code, group)}\n${periods.join(",")}`;
       const row = merged.get(key) || { ...group, key, periods, fields: [] };
       row.fields = [...row.fields, ...group.fields].sort(byRow);
       return merged.set(key, row);
     }, new Map()).values()];
+    // The bullet of the newest period first, as the table's newest column.
+    // Period keys («2025», «2025Q3») sort as strings.
+    const latest = (row) => row.periods[row.periods.length - 1];
+    gapRows.sort((a, b) => (latest(a) < latest(b) ? 1 : latest(a) > latest(b) ? -1 : 0));
     return gapRows.length > 0 ? (
       <details className="panel" style={{ padding: "12px 16px", marginBottom: 12 }}>
         <summary>{t("Некоторые финансовые данные недоступны", "Ayrim moliyaviy ma'lumotlar mavjud emas", "Some financial figures are unavailable")}</summary>
