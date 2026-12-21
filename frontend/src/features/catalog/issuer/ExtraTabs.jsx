@@ -199,6 +199,8 @@ function DqCell({ hits, have, row }) {
   const [open, setOpen] = React.useState(false);
   if (row === 'have') return hits.length ? <span className="dqc na" title={hits[0].txt}>—</span> : <span className="dqc" style={{ '--dc': 'var(--success)' }} aria-label={t('есть')}>✓</span>;
   if (have) return <span className="dqc na">·</span>;
+  // A note (the issuer's catch-all line) is listed below the table, not marked in it.
+  hits = hits.filter(x => x.lvl !== 'info');
   if (!hits.length) return <span className="dqc" style={{ '--dc': 'var(--success)' }} aria-label={t('нет расхождений')}>✓</span>;
   const top = hits.slice().sort((x, y) => rank[y.lvl] - rank[x.lvl])[0], text = hits.map(x => x.txt).join('\n');
   return <button type="button" className="dqc" style={{ '--dc': DQC[top.lvl] }} title={text} aria-label={text} aria-expanded={open} onClick={() => setOpen(o => !o)}>{top.lvl === 'block' ? '✕' : '!'}{open && <span className="dqpop" role="tooltip">{text}</span>}</button>;
@@ -210,7 +212,7 @@ export function QualityTab({ ctx }) {
   const checks = co.dq.map(c => ({ ...c, txt: dqText(c, grid.short, ctx.unit, ctx.UC) }));
   const loading = !a && ctx.badgeState === 'loading';
   // The balance part comes from the table below, the rest from the auditor's run.
-  const sum = a ? qualitySummary(a, co, grid) : null;
+  const sum = a ? qualitySummary(a, co, grid, ctx.unit, ctx.ccy) : null;
   const stTxt = loading ? ['Загрузка…', 'info'] : !a ? ['Нет данных', 'info'] : sum.blocking ? ['Есть блокирующие ошибки', 'block'] : sum.warnings ? ['Есть предупреждения', 'warn'] : ['Ошибок нет', 'ok'];
   const at = a?.last_run_at ? `${dfmt(a.last_run_at.slice(0, 10))}, ${a.last_run_at.slice(11, 16)}` : null;
   // The issuer's own report errors get their own list below the table.
@@ -230,7 +232,8 @@ export function QualityTab({ ctx }) {
         <div className="card"><span>{t('Предупреждений')}</span><b style={{ color: sum.warnings ? '#d6a35e' : 'inherit' }}>{sum.warnings}</b><p>{t('показатели видны, но требуют проверки')}</p></div>
         <div className="card"><span>{t('Скрыто до исправления')}</span><b style={{ fontSize: 15, lineHeight: 1.35 }}>{hidden.length ? hidden.join(', ') : t('ничего')}</b>
           {!hidden.length && sum.blocking > 0 && <p>{t('ошибки касаются прошлых периодов или данных, которых на карточке нет')}</p>}</div></div>
-        {reasons.length > 0 && <ul className="dql">{reasons.map((r, j) => <li key={j} style={{ '--dc': 'var(--danger)' }}><b>{t('Причина')}</b><span>{cap(r)}</span></li>)}</ul>}</>
+        {(reasons.length > 0 || sum.warnList.length > 0) && <ul className="dql">{reasons.map((r, j) => <li key={j} style={{ '--dc': 'var(--danger)' }}><b>{t('Причина')}</b><span>{cap(r)}</span></li>)}
+          {sum.warnList.map((w, j) => <li key={`w${j}`} style={{ '--dc': DQC.warn }}><b>{t('Предупреждение')}</b><span>{t('{p} — {why}', { p: w.p, why: w.text })}</span></li>)}</ul>}</>
         : <p className="smallnote">{loading ? t('Загружаем итог аудитора…') : ctx.badgeState === 'error' ? t('Не удалось загрузить итог аудитора.') : t('По этому эмитенту аудитор ещё не запускался.')}</p>}
     </div>
     <div className="card box"><div className="hrow"><div><h3>{t('Где именно расходится')}</h3><p className="sub">{t('Проверка строк отчётности НСБУ по годам · наведите на значок (на телефоне — нажмите), чтобы увидеть цифры')}</p></div></div>
@@ -239,8 +242,8 @@ export function QualityTab({ ctx }) {
       {list.length ? <div className="dqd">{list.slice(0, 12).map((x, j) => <div key={j} style={{ '--dc': DQC[x.lvl] }}><b>{grid.short[x.y]}</b><span>{x.lvl === 'block' ? t('ошибка') : t('предупреждение')}</span><br />{x.txt}</div>)}</div> : <p className="smallnote" style={{ marginTop: 10 }}>{t('По строкам отчётности расхождений не найдено.')}</p>}
       {balanceErrors && <p className="smallnote" style={{ marginTop: 10 }}>{t('Годы с ошибкой в балансе не участвуют в расчёте коэффициентов и графиков — на вкладках они пропускаются или заменяются ближайшим годом.')}</p>}
     </div>
-    <div className="card box dqfiling"><div className="hrow"><div><h3>{t('Ошибки в отчётах эмитента')}</h3><p className="sub">{t('Арифметика самих отчётов НСБУ, как их подал эмитент · цифры на сайте не исправлены')}</p></div></div>
-      {filing.length ? <div className="dqd">{(allFiling ? filing : filing.slice(0, 12)).map((x, j) => <div key={j} style={{ '--dc': DQC.warn }}><b>{x.p}</b><span>{t('ошибка эмитента')}</span><br />{x.txt}</div>)}</div>
+    <div className="card box dqfiling"><div className="hrow"><div><h3>{t('Ошибки в отчётах эмитента')}</h3><p className="sub">{t('Арифметика самих отчётов НСБУ, как их подал эмитент, и крупные строки «прочие» без расшифровки · цифры на сайте не исправлены')}</p></div></div>
+      {filing.length ? <div className="dqd">{(allFiling ? filing : filing.slice(0, 12)).map((x, j) => <div key={j} style={{ '--dc': x.lvl === 'info' ? DQC.info : DQC.warn }}><b>{x.p}</b><span className={x.lvl === 'info' ? 'dq-note' : 'dq-err'}>{x.lvl === 'info' ? t('неполное раскрытие') : t('ошибка эмитента')}</span><br />{x.txt}</div>)}</div>
         : <p className="smallnote" style={{ marginTop: 10 }}>{t('В загруженных отчётах эмитента итоги совпадают с суммой своих строк.')}</p>}
       {filing.length > 12 && <button type="button" className="btn" style={{ marginTop: 10 }} aria-expanded={allFiling} onClick={() => setAllFiling(v => !v)}>{allFiling ? t('Свернуть') : t('Показать все {n}', { n: filing.length })}</button>}
     </div>
@@ -258,15 +261,15 @@ function Registry({ ctx }) {
   const U = unitText(ctx.unit, 'UZS');
   const top = r => r.audit?.reasons?.[0] || (r.top ? dqText(r.top, shortOf(r.top.keys), ctx.unit, U) : '—');
   const reg = ctx.registry.filter(r => f === 'all' || (f === 'bank' ? r.bank : !r.bank))
-    .sort((x, y) => ((y.audit?.blocking || 0) + y.block) - ((x.audit?.blocking || 0) + x.block) || ((y.audit?.warnings || 0) + y.warn) - ((x.audit?.warnings || 0) + x.warn));
+    .sort((x, y) => ((y.audit?.blocking || 0) + y.block) - ((x.audit?.blocking || 0) + x.block) || y.warn - x.warn);
   return <div className="card box"><div className="hrow"><div><h3>{t('Реестр расхождений')}</h3><p className="sub">{t('Все эмитенты с загруженной отчётностью · сначала с ошибками')}</p></div><span className="sp" />
     <Seg label={t('Тип эмитента')} value={f} onChange={v => ctx.setUi({ dqf: v })} options={[['all', t('Все')], ['ent', t('Предприятия')], ['bank', t('Банки')]]} />
-    <CsvButton name="registry" rows={() => [[t('Эмитент'), t('Аудитор: ошибки'), t('Аудитор: предупреждения'), t('Ошибок в строках'), t('Предупреждений'), t('Главная причина')], ...reg.map(r => [r.t, r.audit?.blocking ?? '', r.audit?.warnings ?? '', r.block, r.warn, top(r)])]} /></div>
+    <CsvButton name="registry" rows={() => [[t('Эмитент'), t('Аудитор: ошибки'), t('Ошибок в строках'), t('Предупреждений'), t('Главная причина')], ...reg.map(r => [r.t, r.audit?.blocking ?? '', r.block, r.warn, top(r)])]} /></div>
     <div className="tbl" style={{ marginTop: 10 }}><table className="rvt dqr" data-own-export><thead><tr><th>{t('Эмитент')}</th><th>{t('Аудитор сайта')}</th><th>{t('Ошибок в строках')}</th><th>{t('Предупр.')}</th><th>{t('Главная причина')}</th></tr></thead><tbody>
       {reg.map(r => <tr key={r.t} className={r.t === ctx.co.ticker ? 'me' : 'click'} onClick={r.t === ctx.co.ticker ? undefined : () => ctx.openIssuer(r.t)}>
         <td><b>{ctx.names[r.t] || r.t}</b><small>{r.t} · {r.bank ? t('банк') : ctx.sectorOf(r.t)}</small></td>
-        <td>{r.audit ? <span className="dqs" style={{ '--dc': r.audit.blocking ? 'var(--danger)' : r.audit.warnings ? '#d6a35e' : 'var(--success)' }}>{r.audit.blocking || 0} / {r.audit.warnings || 0}</span> : <span className="muted">—</span>}</td>
+        <td>{r.audit ? <span className="dqs" style={{ '--dc': r.audit.blocking ? 'var(--danger)' : 'var(--success)' }}>{r.audit.blocking || 0}</span> : <span className="muted">—</span>}</td>
         <td className={`n ${r.block ? 'neg' : ''}`}>{r.block}</td><td className="n">{r.warn}</td><td>{cap(top(r))}</td></tr>)}
     </tbody></table></div>
-    <p className="smallnote" style={{ marginTop: 10 }}>{t('«Аудитор сайта» — ошибки / предупреждения из проверки uzstock.uz. «Ошибок в строках» — проверки отчётности, которые сервер делает по тем же данным.')}</p></div>;
+    <p className="smallnote" style={{ marginTop: 10 }}>{t('«Аудитор сайта» — блокирующие ошибки из проверки uzstock.uz; её предупреждения по периодам эмитента — в карточке аудитора его страницы. «Ошибок в строках» — проверки отчётности, которые сервер делает по тем же данным.')}</p></div>;
 }

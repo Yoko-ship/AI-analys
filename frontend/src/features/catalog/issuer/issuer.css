@@ -453,6 +453,10 @@ html[data-theme="light"] .uzc .seg button.on{box-shadow:0 1px 2px rgba(29,36,51,
 .uzc p,.uzc .concl,.uzc .risks{line-height:1.55}
 .uzc .vline{border-left:0;border-radius:8px;padding:9px 12px}
 .uzc .dqd div{border-left:0;border-radius:8px}
+.uzc .dqfiling .dqd span.dq-err{color:var(--dc);font-weight:600}
+.uzc .dqfiling .dqd div:has(span.dq-note){color:var(--muted)}
+.uzc .dql li b{min-width:9.5em}
+@media (max-width:620px){.uzc .dql li b{min-width:0}}
 .uzc .qsum div{border-left:0;border-radius:10px}
 .uzc .it.on{box-shadow:none}
 .uzc .it.on b{color:var(--text)}

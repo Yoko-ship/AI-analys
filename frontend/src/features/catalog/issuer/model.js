@@ -8,7 +8,7 @@
  * Pure functions only: no React, no fetch.
  */
 import { localeOf, roundedDisplayValue } from '../../../lib/format.js';
-import { lang, t } from './i18n.js';
+import { lang, t, tn } from './i18n.js';
 
 // ---------------------------------------------------------------- formatting
 const NBSP = '\u00a0';
@@ -70,7 +70,7 @@ export const axisLabel = (grid, i, narrow = false) => i === grid.ytd ? (narrow ?
 export function company(ticker, view) {
   const grid = labelGrid(view.grid);
   const co = { ticker, kind: view.kind, grid, d: view.lines || {}, hist: view.hist || [], checked: view.checked || null, plOk: view.plOk || null,
-    bad: view.badBal || [], avail: view.avail || [], auto: view.auto ?? 0, dq: view.dq || [], pl: view.pl || [], bs: view.bs || { periods: [] }, rates: view.rates || null };
+    bad: view.badBal || [], avail: view.avail || [], auto: view.auto ?? 0, dq: view.dq || [], audit: view.audit || [], pl: view.pl || [], bs: view.bs || { periods: [] }, rates: view.rates || null };
   co.g = (k, i) => (co.d[k] ? co.d[k][i] : null) ?? null;
   return co;
 }
@@ -153,13 +153,36 @@ export function balanceWhy(co, i) {
   if (a.equity_is_profit) return t('баланс не сходится: разница {p}%, в строке капитала — прибыль периода', { p: nf(a.pct, 1) });
   return a.pct == null ? t('баланс не сходится: активы равны нулю') : t('баланс не сходится: разница {p}%', { p: nf(a.pct, 1) });
 }
+/** The auditor's warnings the page can word, each in its own terms (server: issuer_view.audit_warnings). */
+const AUDIT_TEXT = {
+  'FIN-05': (a, money) => {
+    const [f, u] = money(a.net_income, a.gross_profit);
+    return t('чистая прибыль {n} {u} больше валовой прибыли {g} {u}', { n: f(a.net_income), g: f(a.gross_profit), u });
+  },
+  'FIN-08': a => t('последний отчёт эмитента: с конца периода прошло {a} мес., допустимо {m} — новее отчёта нет', { a: a.age_months, m: a.limit }),
+  'FIN-09': a => a.first ? t('годового отчёта нет ни за один год с {y} — только промежуточные', { y: periodName(a.first) })
+    : t('годового отчёта нет ни за один год — только промежуточные'),
+};
+/** An auditor's warning in the page's language; the period is the table's column, said beside it. */
+export const auditText = (w, unit = 'mn', ccy = 'UZS') => AUDIT_TEXT[w.rule]?.(w.args || {}, (...v) => {
+  // The page's unit, or a finer one where it would show an amount the rule compares as 0
+  // (a 4 mn gross profit on a page in billions).
+  const fine = ['bn', 'mn', 'th'].slice(Math.max(['bn', 'mn', 'th'].indexOf(unit), 0))
+    .find(u => v.every(x => x == null || !x || Math.abs(x * UNIT_FACTOR[u]) >= 0.1)) || 'th';
+  return [x => money(x, fine), unitText(fine, ccy)];
+}) ?? null;
 /**
  * The Quality tab's summary. Its balance part is the table's own per-period
  * result — the same checks the tabs use to leave a period out — so the summary
  * and the table cannot disagree, whatever audit run the badge comes from. The
  * auditor's FIN-01 counts only for periods the table does not cover.
+ *
+ * The warnings are the auditor's rules run on the table's own lines when the
+ * page was built (`co.audit`), each placed in a column of the table and worded
+ * per rule; the stored run's warnings (FIN-13, MUL-11 …) name no period of the
+ * table and read data the table does not, so they are neither counted nor listed.
  */
-export function qualitySummary(badge, co, grid) {
+export function qualitySummary(badge, co, grid, unit = 'mn', ccy = 'UZS') {
   const keys = co.grid.keys, inGrid = new Set(keys.map(auditKey));
   const found = badge?.blocking_findings || [];
   const fin01 = found.filter(r => r.rule_code === 'FIN-01');
@@ -175,11 +198,20 @@ export function qualitySummary(badge, co, grid) {
     const shown = nearIdx(co, j, k => !!co.bs.periods[k]);
     return j === last && co.bs.periods[shown] && shown !== j ? t('баланс за {p} (показан {q})', { p: grid.short[j], q: grid.short[shown] }) : t('баланс за {p}', { p: grid.short[j] });
   });
+  const warnList = (co.audit || []).filter(w => AUDIT_TEXT[w.rule] && w.y >= 0 && w.y < keys.length)
+    .map(w => ({ rule: w.rule, y: w.y, p: grid.short[w.y], text: auditText(w, unit, ccy) }));
   return {
-    blocking: Math.max(otherCount, 0) + balance.length + outside.length, warnings: badge?.warnings || 0,
+    blocking: Math.max(otherCount, 0) + balance.length + outside.length, warnings: warnList.length, warnList,
     balance, outside, others, hiddenBal, fields: badge?.metrics_withheld || [],
   };
 }
+/** The income statement lines of a catch-all note: the «прочие» line and the total it is measured on. */
+const CATCH_NAME = {
+  other_operating_expense: 'Прочие операционные расходы', other_operating_income: 'Прочие доходы от основной деятельности',
+  other_finance_income: 'Прочие доходы от финансовой деятельности', other_finance_cost: 'Прочие расходы по финансовой деятельности',
+  other_insurance_income: 'Другие доходы от оказания страховых услуг', operating_expenses: 'Расходы периода',
+  revenue: 'Выручка', net_insurance_revenue: 'Выручка', finance_income: 'Доходы от финансовой деятельности', finance_cost: 'Расходы по финансовой деятельности',
+};
 export const FORM_NAME = { BANK_BS: 'Баланс банка', BANK_PL: 'Отчёт о прибылях банка', F1: 'Форма 1 (баланс)', F2: 'Форма 2 (финансовые результаты)', INSURANCE_BS: 'Баланс страховщика', INSURANCE_PL: 'Отчёт о прибылях страховщика' };
 /** A line of the page by its key: a bank's row or an enterprise's form line. */
 const lineName = k => t(BANK_ROWS.bs.find(r => r[0] === k)?.[1] || LABEL[k] || k);
@@ -237,6 +269,12 @@ export function dqText(c, short, unit, U) {
     filing_reserve_added: () => opening(t('{form}, стр. {l}: резерв {r} прибавлен к брутто, а не вычтен — в отчёте {g}, должно быть {c} {u}', { form, l: lineNo(a.line), r: f(a.reserve), g: f(a.filed), c: f(a.computed), u: U })),
     filing_gross_in_header: () => opening(t('{form}, стр. {l} (брутто) = 0, а сумма {h} {u} записана в заголовочную стр. {hl}', { form, l: lineNo(a.line), h: f(a.header_value), u: U, hl: lineNo(a.header) })),
     filing_opening_empty: () => t('{form}: графа «на начало периода» заполнена нулями во всех строках', { form }),
+    // A catch-all line of the issuer's income statement that holds most of its total (a note, not an error).
+    filing_catch_all: () => /revenue$/.test(a.total_metric || '') ? (a.pct >= 200
+      ? t('{form}, стр. {l} «{name}»: {v} {u} — в {n} {x} больше выручки (стр. {tl}), без расшифровки', { form, l: lineNo(a.line), name: t(CATCH_NAME[a.metric] || a.metric || ''), v: f(a.filed == null ? null : Math.abs(a.filed)), u: U, n: nf(a.pct / 100, 0), x: tn(Math.round(a.pct / 100), 'раз', 'раза', 'раз'), tl: lineNo(a.total) })
+      : t('{form}, стр. {l} «{name}»: {v} {u} — {p}% выручки (стр. {tl}), без расшифровки', { form, l: lineNo(a.line), name: t(CATCH_NAME[a.metric] || a.metric || ''), v: f(a.filed == null ? null : Math.abs(a.filed)), u: U, p: nf(a.pct, 0), tl: lineNo(a.total) }))
+      : t('{form}, стр. {l} «{name}»: {v} {u} — {p}% строки {tl} «{total}», без расшифровки',
+      { form, l: lineNo(a.line), name: t(CATCH_NAME[a.metric] || a.metric || ''), v: f(a.filed == null ? null : Math.abs(a.filed)), u: U, p: nf(a.pct, 0), tl: lineNo(a.total), total: t(CATCH_NAME[a.total_metric] || a.total_metric || '') }),
   };
   return (T[c.code] || (() => c.code))();
 }

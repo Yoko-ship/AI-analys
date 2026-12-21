@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { DQROWS, availYears, balanceWhy, company, dqText, qualitySummary, kpiSize, labelGrid, money, nearIdx, nf, scaleForCurrency, selYear, signed, unitText } from '../frontend/src/features/catalog/issuer/model.js';
+import { DQROWS, auditText, availYears, balanceWhy, company, dqText, qualitySummary, kpiSize, labelGrid, money, nearIdx, nf, scaleForCurrency, selYear, signed, unitText } from '../frontend/src/features/catalog/issuer/model.js';
 import { setLang, t, tn } from '../frontend/src/features/catalog/issuer/i18n.js';
 import { DICT } from '../frontend/src/features/catalog/issuer/i18n-dict.js';
 
@@ -195,6 +195,57 @@ test('the Quality summary takes the balance from the table, so a stale audit run
     'Баланс не показан: в отчёте активы 14\u00a0621 (стр. 14), обязательства 13\u00a0323 (стр. 25) + капитал 266 (стр. 30) = 13\u00a0589 млрд сум — разница 7,1%. В строке капитала записана чистая прибыль периода.');
 });
 
+test('the Quality summary counts and lists the warnings of the table\'s own periods, not the stored run\'s', () => {
+  // HMKB as the review found it: the stored run counted three warnings (FIN-08
+  // on a 2024 report the feed still held, FIN-13, MUL-11) and listed none. The
+  // summary now counts what the auditor's rules find on the page's own lines,
+  // each with its period as the table names it, in the page's language.
+  const grid = labelGrid(GRID);
+  const audit = [{ rule: 'FIN-05', y: 2, args: { gross_profit: 4.1053, net_income: 12.4585 } },
+    { rule: 'FIN-08', y: 6, args: { age_months: 21, limit: 18 } },
+    { rule: 'FIN-09', y: 6, args: { first: '2020' } }];
+  const co = { grid, dq: [], audit, bs: { periods: [] }, g: () => null };
+  const badge = { blocking: 0, warnings: 3, blocking_findings: [], metrics_withheld: [] };
+  for (const lang of ['ru', 'uz', 'en']) {
+    setLang(lang);
+    try {
+      const s = qualitySummary(badge, co, labelGrid(GRID));
+      assert.equal(s.warnings, 3);
+      assert.equal(s.warnList.length, s.warnings, 'every counted warning is listed');
+      assert.deepEqual(s.warnList.map(w => w.p), [labelGrid(GRID).short[2], labelGrid(GRID).short[6], labelGrid(GRID).short[6]]);
+      for (const w of s.warnList) {
+        assert.ok(w.text && !w.text.includes('{'), `${lang}: ${w.text}`);
+        if (lang !== 'ru') assert.doesNotMatch(w.p + w.text, /[А-Яа-яЁё]/, `${lang} has no Russian: ${w.p} ${w.text}`);
+      }
+    } finally { setLang('ru'); }
+  }
+  assert.equal(auditText(audit[0], 'mn', 'UZS'), 'чистая прибыль 12,5 млн сум больше валовой прибыли 4,11 млн сум');
+  // On a page in billions, amounts that would round to 0 there are said in millions.
+  assert.equal(auditText(audit[0], 'bn', 'UZS'), 'чистая прибыль 12,5 млн сум больше валовой прибыли 4,11 млн сум');
+  assert.equal(auditText({ rule: 'FIN-05', args: { gross_profit: 1200.5, net_income: 3601.5 } }, 'bn', 'UZS'), 'чистая прибыль 3,6 млрд сум больше валовой прибыли 1,2 млрд сум');
+  assert.equal(auditText(audit[1], 'mn', 'UZS'), 'последний отчёт эмитента: с конца периода прошло 21 мес., допустимо 18 — новее отчёта нет');
+  assert.equal(auditText(audit[2], 'mn', 'UZS'), 'годового отчёта нет ни за один год с 2020 — только промежуточные');
+  // A rule the page cannot word or place is neither counted nor listed.
+  const odd = qualitySummary(badge, { ...co, audit: [...audit, { rule: 'MUL-11', y: 6, args: {} }, { rule: 'FIN-05', y: 9, args: {} }] }, grid);
+  assert.equal(odd.warnings, 3);
+  // Without the page's statement there is nothing of the table to count.
+  assert.equal(qualitySummary(badge, { ...co, audit: undefined }, grid).warnings, 0);
+});
+
+test('a catch-all line of the issuer\'s report is worded as a disclosure note in every language', () => {
+  // Biokimyo, nine months 2026 (server: filing_checks.check_disclosure).
+  const c = { lvl: 'info', row: 'filing', y: 6, code: 'filing_catch_all', src: 'issuer', args: { form: 'F2', col: 'current', line: '070', total: '040',
+    filed: -7706.093, base: -11938.178, pct: 64.55, metric: 'other_operating_expense', total_metric: 'operating_expenses', period: 'asof:2026-09-30' } };
+  setLang('ru');
+  const grid = labelGrid(GRID);
+  assert.equal(dqText(c, grid.short, 'mn', 'млн сум'),
+    'Форма 2 (финансовые результаты), стр. 070 «Прочие операционные расходы»: 7\u00a0706 млн сум — 65% строки 040 «Расходы периода», без расшифровки');
+  for (const lang of ['uz', 'en']) {
+    setLang(lang);
+    try { assert.doesNotMatch(dqText(c, labelGrid(GRID).short, 'mn', unitText('mn', 'UZS')), /[А-Яа-яЁё]/, lang); } finally { setLang('ru'); }
+  }
+});
+
 test('a total refuted on other grounds names the reason the report check gave', () => {
   setLang('ru');
   const grid = labelGrid(GRID);
@@ -203,4 +254,21 @@ test('a total refuted on other grounds names the reason the report check gave', 
     'Баланс не показан: итог стр. 400 снят: итог активов не равен сумме разделов — в отчёте активы 7 501 (стр. 400), обязательства 4 300 (стр. 770) + капитал 3 200 (стр. 480) млрд сум');
   const co = { grid, dq: [c], bs: { periods: [] } };
   assert.equal(balanceWhy(co, 5), 'итог стр. 400 снят: итог активов не равен сумме разделов');
+});
+
+test('other income measured on revenue is said as a share or a multiple of revenue, not of a total it is part of', () => {
+  // MXUS 2022: other operating income (line 090) 97 times revenue; M K Leasing 9 mo. 2026: 11% of revenue.
+  const note = (pct, filed) => ({ lvl: 'info', row: 'filing', y: 2, code: 'filing_catch_all', src: 'issuer', args: { form: 'F2', col: 'current', line: '090', total: '010',
+    filed, base: filed / pct * 100, pct, metric: 'other_operating_income', total_metric: 'revenue', period: '2022' } });
+  setLang('ru');
+  const short = labelGrid(GRID).short;
+  assert.match(dqText(note(9721, 1000), short, 'mn', 'млн сум'), /стр\. 090 «Прочие доходы от основной деятельности»: 1 000 млн сум — в 97 раз больше выручки \(стр\. 010\), без расшифровки$/);
+  assert.match(dqText(note(10.99, 19970.244), short, 'mn', 'млн сум'), /— 11% выручки \(стр\. 010\), без расшифровки$/);
+  assert.match(dqText(note(310, 1000), short, 'mn', 'млн сум'), /— в 3 раза больше выручки/);
+  for (const lang of ['uz', 'en']) {
+    setLang(lang);
+    try {
+      for (const pct of [9721, 10.99]) assert.doesNotMatch(dqText(note(pct, 1000), labelGrid(GRID).short, 'mn', unitText('mn', 'UZS')), /[А-Яа-яЁё]/, lang);
+    } finally { setLang('ru'); }
+  }
 });
