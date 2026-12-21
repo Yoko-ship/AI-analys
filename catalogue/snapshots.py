@@ -1312,7 +1312,16 @@ def get_financials_series(ticker: str, form: str = "NSBU") -> dict[str, dict[str
 
     # or merge an unaudited Q4 over a separately filed annual of that year.
 
-    annual_years = {r["year"] for r in fin if not r["quarter"]}
+    # A year the cache lacks and the form store holds is read from its stored
+    # form by the cache writer's own mapping (stored_forms). It is a filed
+    # annual like a cached one, so a cumulative Q4 does not stand in for it.
+    # Where the cache holds the year its row stands, and the commercial-history
+    # rule judges it against its form (SOURCES_DISAGREE, server.company.financials).
+    cached_years = {r["year"] for r in fin if not r["quarter"]}
+    stored_years = {period: fields for period, fields in
+                    (_stored_periods(issuer_id, annual=True) if issuer_id else {}).items()
+                    if int(period) not in cached_years}
+    annual_years = cached_years | {int(period) for period in stored_years}
 
     held_q4 = set()
 
@@ -1337,6 +1346,7 @@ def get_financials_series(ticker: str, form: str = "NSBU") -> dict[str, dict[str
         out.setdefault(str(row["year"]), {}).update(_fin_row_fields(row))
         if "assets_confirmed_by" in row.keys():
             out[str(row["year"])]["assets_confirmed_by"] = row["assets_confirmed_by"]
+    out.update(stored_years)
 
     if december:
         from financial_ingestion import quarterly_comparative
@@ -1401,42 +1411,58 @@ def get_financials_series(ticker: str, form: str = "NSBU") -> dict[str, dict[str
 _QUARTER_FIELDS = tuple(catalogue_fields._FIN_FIELDS + catalogue_fields._FIN_INCOME_FIELDS)
 
 
-def stored_quarter_forms(org: str) -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
-    """period → (stored form, its cache row) for each quarter the form store
-    holds for an issuer.
+def stored_forms(org: str) -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
+    """period → (stored form, its cache row) for each quarter ("2026Q3") and
+    each annual ("2025") the form store holds for an issuer.
 
     Each stored form is read through the mapping that fills catalog_financials
     (catalogue.parsing.compute_filing_values, then financial_store.cache_row),
-    so it reads exactly as its cached row would. Only the collector's push
-    fills the cache's quarters, and 58 of the 65 local issuers with a parsed
-    quarterly form had none: their quarterly tab was empty. 31 December is
-    left to the annual reader, which makes Q4, as for cached rows. The value
-    passport reads the same forms (catalogue.evidence).
+    so it reads exactly as its cached row would. The cache is filled by the
+    collector's pushes alone, and a parsed form it never received left a
+    company page without that period: 58 of 65 local issuers had no cached
+    quarter, and YGSY, UZHM and QZSM lost annual years whose forms were stored.
+    A 31 December form is an annual only when its filing is one (a quarterly
+    Q4 is the annual reader's own fallback). A period not yet ended is no
+    report. The value passport reads the same forms (catalogue.evidence).
     """
     from catalogue import parsing
     from financial_columns import source_store
+    from financial_columns.share_disclosures import filing_key
 
     out: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
     for doc in source_store.read(org, standard="NSBU", scope="separate"):
-        match = re.fullmatch(r"(\d{4})-(03|06|09)-\d\d", str(doc.get("period_end") or ""))
+        match = re.fullmatch(r"(\d{4})-(03|06|09|12)-\d\d", str(doc.get("period_end") or ""))
         forms = doc.get("source_forms") or []
         if not match or not forms:
             continue
         year, quarter = int(match.group(1)), int(match.group(2)) // 3
+        if quarter == 4:
+            kinds = {(filing_key(form.get("source_url")) or (None, None))[1] for form in forms}
+            if kinds != {"annual"}:
+                continue
+            quarter = 0
         if catalogue_periods._is_future_period(year, quarter):
             continue
         # The store keeps form 1's workbook first and form 2's after it, once
         # when one workbook carries both (financial_columns.source_store).
         values = (parsing.compute_filing_values(forms[-1], forms[0]) or {}).get("source_values") or {}
-        out[f"{year}Q{quarter}"] = (doc, catalogue_financial_store.cache_row(values))
+        period = f"{year}Q{quarter}" if quarter else str(year)
+        out[period] = (doc, catalogue_financial_store.cache_row(values))
     return out
 
 
-def _stored_quarters(org: str) -> dict[str, dict[str, Any]]:
-    """period → the fields of each quarter the form store holds (stored_quarter_forms)."""
+def _stored_periods(org: str, annual: bool) -> dict[str, dict[str, Any]]:
+    """period → the fields of each stored quarter, or each stored annual (stored_forms)."""
     out: dict[str, dict[str, Any]] = {}
-    for period, (_, row) in stored_quarter_forms(org).items():
-        row = {"year": int(period[:4]), "quarter": int(period[-1]),
+    for period, (doc, row) in stored_forms(org).items():
+        if annual != period.isdigit():
+            continue
+        # A bank's year is read from its form by the bank history
+        # (server.company.financials._bank_form_years), which adds the years
+        # the listing lacks and leaves a blank filing (SQBN 2024) a named gap.
+        if annual and doc.get("template") == "bank":
+            continue
+        row = {"year": int(period[:4]), "quarter": 0 if annual else int(period[-1]),
                **{k: row.get(k) for k in (*_QUARTER_FIELDS, "balance_period")}, "field_periods": None}
         fields = _fin_row_fields(row)
         if fields:
@@ -1457,7 +1483,7 @@ def _add_stored_quarters(out: dict[str, dict[str, Any]], org: str) -> None:
     """Fill the quarters the cache lacks from the form store; where both hold
     a quarter and a figure disagrees, withhold it and name it, as the annual
     view does with a headline its form №2 contradicts (SOURCES_DISAGREE)."""
-    for period, stored in _stored_quarters(org).items():
+    for period, stored in _stored_periods(org, annual=False).items():
         cached = out.get(period)
         if not cached:
             out[period] = stored

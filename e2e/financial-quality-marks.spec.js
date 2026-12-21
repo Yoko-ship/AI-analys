@@ -170,7 +170,8 @@ test('a balance whose sides disagree is blank with its reason; a settled year-en
   await expect(dialog).toContainText("Next year's opening balance");
   await expect(dialog).toContainText('total assets of 94.8 bn');
   await expect(dialog).toContainText('Shown is 137.39 bn');
-  await expect(dialog.getByRole('link')).toContainText('3 months 2025');
+  // The link names its filing's period as the table does.
+  await expect(dialog.getByRole('link')).toContainText('Q1\u00a02025');
   await expect(dialog).not.toContainText('2025Q1');
 });
 

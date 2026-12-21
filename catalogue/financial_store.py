@@ -68,7 +68,7 @@ def cache_row(values: dict[str, Any]) -> dict[str, Any]:
 
     The writer below stores exactly this, and the quarterly reader builds a
     quarter the cache lacks from a stored form through it, so a cached and a
-    stored quarter read the same (catalogue.snapshots._stored_quarters).
+    stored quarter read the same (catalogue.snapshots.stored_forms).
     """
     row = {column: values.get(column) for column in _CACHE_COLUMNS[:13]}
     row["total_equity"] = values.get("total_equity", values.get("equity"))

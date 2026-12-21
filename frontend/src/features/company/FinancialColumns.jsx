@@ -7,6 +7,7 @@ import { words } from '../../shared/TerminalTables.jsx';
 import { safeHref } from '../../lib/safeHref.js';
 import { qualityReason, reconciliationIssues } from './financialColumnQuality.js';
 import { financialGroup } from './financialColumnGroups.js';
+import { columnPassportRows } from './passportRows.js';
 import { FinancialHistoryChart } from './FinancialHistoryChart.jsx';
 import { BalancePieCharts } from './BalancePieCharts.jsx';
 import { IncomeSankey } from './IncomeSankey.jsx';
@@ -68,24 +69,12 @@ export function SourcePassport({ item, close, t, format }) {
   React.useEffect(() => { dialog.current?.showModal(); }, []);
   const cell = item.cell;
   const reconciliations = reconciliationIssues(cell);
-  const details = [
-    [t('Стандарт / периметр', 'Standart / qamrov', 'Standard / scope'), `${cell.standard || item.standard} · ${cell.scope || item.scope}`],
-    [t('Период', 'Davr', 'Period'), `${cell.period_start || item.end} — ${cell.period_end || item.end}`],
-    [t('Форма / код', 'Shakl / kod', 'Form / code'), `${cell.source_form || item.row.source_form} · ${cell.source_code || item.row.source_code || '—'}`],
-    [t('Исходное название', 'Asl nomi', 'Original label'), cell.raw_label || item.row.source_label || item.row.label],
-    [t('Исходное значение', 'Asl qiymat', 'Original amount'), cell.raw_value == null ? '—' : String(cell.raw_value)],
-    [t('Валюта / масштаб', 'Valyuta / miqyos', 'Currency / source scale'), `${cell.currency || '—'} · ${cell.unit_scale || '—'}`],
-    ...(cell.fx ? [[t('Курс / дата', 'Kurs / sana', 'Exchange rate / date'), `${cell.fx.rate ?? '—'} · ${cell.fx.as_of || '—'} · ${cell.fx.effective_date || '—'}`]] : []),
-    [t('Страница / лист / строка', 'Sahifa / varaq / qator', 'Page / sheet / row'), [cell.page, cell.sheet, cell.row].filter(v => v != null).join(' · ') || '—'],
-    [t('Публикация', 'E’lon qilingan', 'Published'), cell.published_at || '—'],
-    [t('Версия источника', 'Manba versiyasi', 'Source version'), cell.source_version || '—'],
-  ];
+  const lang = t('ru', 'uz', 'en');
   return <dialog className="fc-passport" ref={dialog} onCancel={close} onClose={close} aria-label={t('Паспорт источника', 'Manba pasporti', 'Source passport')}>
     <header><h3>{t('Паспорт источника', 'Manba pasporti', 'Source passport')}</h3><button type="button" onClick={close}>{t('Закрыть', 'Yopish', 'Close')}</button></header>
     <h4>{item.row.label}</h4><Status value={cell.quality} t={t}/>
-    <dl>{details.map(([name, value]) => <React.Fragment key={name}><dt>{name}</dt><dd>{value}</dd></React.Fragment>)}</dl>
+    <dl>{columnPassportRows(cell, item, lang).map(({ key, label, value }) => <React.Fragment key={key}><dt>{label}</dt><dd>{value}</dd></React.Fragment>)}</dl>
     {cell.formula && <p><strong>{t('Формула', 'Formula', 'Formula')}:</strong> {cell.formula}</p>}
-    {cell.normalization && <p>{cell.normalization}</p>}
     {cell.reason && <p className="fc-notice">{qualityReason(cell.reason, t)}</p>}
     {reconciliations.map((issue, i) => <section className="fc-reconciliation" key={i}>
       <h4>{t('Сверка исходных сумм', 'Manba summalarini tekshirish', 'Source reconciliation')}</h4>
@@ -241,7 +230,7 @@ export function FinancialColumns({ ticker, lang = 'ru', standard = 'NSBU', scope
           statementContext={statementContext} renderStatementValue={renderStatementValue} reportContext={
           data.ticker === ticker && data.scope === scope && data.standard === standard ? {ticker, issuerId: data.issuer_id, scope, standard} : null
         } format={format} t={t}/> :
-        <FinancialHistoryChart rows={rows} columns={columns} view={view} groupLabel={group => t(...(GROUPS[group] || [group,group,group]))} format={format} lang={lang} t={t}/>}</>) : <div className="fc-scroll"><table className="fc-table" data-own-export><thead><tr><th>{t('Показатель', 'Ko‘rsatkich', 'Metric')}</th>{columns.map(column => <th key={column.key}>{column.label}<small>{column.basis === 'as_of' ? t('на дату', 'sana bo‘yicha', 'as of') : column.basis === 'ytd' ? 'YTD' : column.basis === 'quarter' ? t('отдельный квартал', 'alohida chorak', 'standalone quarter') : ''}</small></th>)}</tr></thead><tbody>{groups.map(group => <React.Fragment key={group}><tr className="fc-group"><th colSpan={columns.length+1}><button type="button" aria-expanded={!collapsed[group]} onClick={() => setCollapsed({...collapsed,[group]:!collapsed[group]})}>{collapsed[group] ? '▸' : '▾'} {t(...(GROUPS[group] || [group,group,group]))}</button></th></tr>{!collapsed[group] && rows.filter(r => financialGroup(r, view) === group).map(row => <tr key={row.id} data-metric={row.metric_id || ''}><th scope="row">{row.label}{view === 'ratios' && <RatioInfo metric={row.metric_id} label={row.label} lang={lang} meaning={row[`meaning_${lang}`] || row.meaning_ru} formula={[...new Set(Object.values(row.cells).map(cell => cell.formula).filter(Boolean))].join('\n')}/>}<small>{view === 'summary' && row.display_ref ? row.display_ref : `${row.source_form} ${row.source_code || ''}`}{row.unit === 'UZS_thousand' ? t(' · тыс.', ' · ming', ' · thous.') : row.unit === 'percent' ? ' · %' : row.unit === 'ratio' ? ' · ×' : row.unit === 'UZS_per_share' ? ' · UZS / share' : ''}</small></th>{columns.map(column => {const cell = row.cells[column.key] || {quality:'missing'};return <td key={column.key}><FinancialValue cell={cell} explainQuality={view === 'ratios'} open={part => setPassport({cell:part,row,end:column.end,standard,scope})} format={format} t={t}/></td>;})}</tr>)}</React.Fragment>)}</tbody></table></div>}
+        <FinancialHistoryChart rows={rows} columns={columns} view={view} groupLabel={group => t(...(GROUPS[group] || [group,group,group]))} format={format} lang={lang} t={t}/>}</>) : <div className="fc-scroll"><table className="fc-table" data-own-export><thead><tr><th>{t('Показатель', 'Ko‘rsatkich', 'Metric')}</th>{columns.map(column => <th key={column.key}>{column.label}<small>{column.basis === 'as_of' ? t('на дату', 'sana bo‘yicha', 'as of') : column.basis === 'ytd' ? 'YTD' : column.basis === 'quarter' ? t('отдельный квартал', 'alohida chorak', 'standalone quarter') : ''}</small></th>)}</tr></thead><tbody>{groups.map(group => <React.Fragment key={group}><tr className="fc-group"><th colSpan={columns.length+1}><button type="button" aria-expanded={!collapsed[group]} onClick={() => setCollapsed({...collapsed,[group]:!collapsed[group]})}>{collapsed[group] ? '▸' : '▾'} {t(...(GROUPS[group] || [group,group,group]))}</button></th></tr>{!collapsed[group] && rows.filter(r => financialGroup(r, view) === group).map(row => <tr key={row.id} data-metric={row.metric_id || ''}><th scope="row">{row.label}{view === 'ratios' && <RatioInfo metric={row.metric_id} label={row.label} lang={lang} meaning={row[`meaning_${lang}`] || row.meaning_ru} formula={[...new Set(Object.values(row.cells).map(cell => cell.formula).filter(Boolean))].join('\n')}/>}<small>{view === 'summary' && row.display_ref ? row.display_ref : `${row.source_form} ${row.source_code || ''}`}{row.unit === 'UZS_thousand' ? t(' · тыс.', ' · ming', ' · thous.') : row.unit === 'percent' ? ' · %' : row.unit === 'ratio' ? ' · ×' : row.unit === 'UZS_per_share' ? ' · UZS / share' : ''}</small></th>{columns.map(column => {const cell = row.cells[column.key] || {quality:'missing'};return <td key={column.key}><FinancialValue cell={cell} explainQuality={view === 'ratios'} open={part => setPassport({cell:part,row,end:column.end,label:column.label,standard,scope})} format={format} t={t}/></td>;})}</tr>)}</React.Fragment>)}</tbody></table></div>}
       {view === 'ratios' && data.published_ratios?.length > 0 && <PublishedRatios ratios={data.published_ratios} lang={lang} format={format} query={query} onClearSearch={() => setQuery('')}/>}
       {!data.rows?.length && data.presentation !== 'template' && fallback && <details className="fc-legacy"><summary>{t('Ранее опубликованные показатели', 'Oldin e’lon qilingan ko‘rsatkichlar', 'Previously published indicators')}</summary>{fallback}</details>}
     </>}

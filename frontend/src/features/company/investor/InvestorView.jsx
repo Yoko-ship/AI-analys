@@ -49,7 +49,7 @@ export function InvestorView({ticker,lang='ru',scope='',onScopeChange,onStandard
   const current=loaded?.url===url?loaded:null,data=current?.data;
   const format=value=>value==null?'—':new Intl.NumberFormat(lang==='en'?'en-US':lang==='uz'?'uz-UZ':'ru-RU',{maximumFractionDigits:2}).format(value);
   const trigger=React.useRef(null);
-  const open=(row,cell,column)=>{trigger.current=document.activeElement;setPassport({row,cell:cell||{value:null,quality:'missing',reason:'SOURCE_VALUE_MISSING'},end:column?.end,standard:'MSFO',scope:data.scope});};
+  const open=(row,cell,column)=>{trigger.current=document.activeElement;setPassport({row,cell:cell||{value:null,quality:'missing',reason:'SOURCE_VALUE_MISSING'},end:column?.end,label:column?.label,standard:'MSFO',scope:data.scope});};
   const close=()=>{setPassport(null);requestAnimationFrame(()=>trigger.current?.focus());};
   const hasRows=!!data?.rows?.length;
   const passportFormat=value=>value==null?'—':new Intl.NumberFormat(lang==='en'?'en-US':'ru-RU',{maximumFractionDigits:2}).format(Number(value));

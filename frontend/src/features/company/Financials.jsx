@@ -4,6 +4,7 @@ import { safeHref } from "../../lib/safeHref.js";
 import { formatBillionAmount } from "../../lib/numberFormat.js";
 import { reportPeriodLabel } from "../../lib/reportingLabels.js";
 import { finPeriodLabel, parseQPeriod, periodsWithData } from "./financialPeriods.js";
+import { passportRows } from "./passportRows.js";
 import { roundedDisplayValue } from "../../lib/format.js";
 import { nearestPointIndex } from "../../lib/geometry.js";
 import { continuousPoints } from "../../lib/financialHistory.js";
@@ -625,25 +626,9 @@ function FinancialPassportDialog({ passport, loading, field, rowLabel, period, l
             <div className={`financial-passport-status ${passport?.status || "unknown"}`}>{stateLabel}</div>
             {passport?.status === "SOURCED" && source && (
               <dl className="financial-passport-grid">
-                <div><dt>{t("Отчёт", "Hisobot", "Report")}</dt><dd>{source.title || `${source.report_form || "—"} ${source.period_year || ""}`}</dd></div>
-                <div><dt>{t("Период отчёта", "Hisobot davri", "Report period")}</dt><dd>{source.period_quarter ? `${source.period_year} Q${source.period_quarter}` : source.period_year || "—"}</dd></div>
-                {source.role && <div><dt>{t("Колонка / роль", "Ustun / rol", "Column / role")}</dt><dd>{source.stated_period} · {source.role}</dd></div>}
-                <div><dt>{t("Стандарт", "Standart", "Standard")}</dt><dd>{source.standard || passport.standard || "—"}</dd></div>
-                <div><dt>{t("Периметр", "Qamrov", "Perimeter")}</dt><dd>{source.perimeter || source.source_ticker || "—"}</dd></div>
-                <div><dt>{t("Статус проверки", "Tekshiruv holati", "Review status")}</dt><dd>{source.state || "—"}{source.state_reason ? ` — ${source.state_reason}` : ""}</dd></div>
-                <div><dt>{t("Строка источника", "Manba satri", "Source line")}</dt><dd>{source.raw_label || "—"}</dd></div>
-                {source.components?.length > 0 && <div><dt>{t("Расчёт из строк отчёта", "Hisobot satrlaridan hisob", "Calculated from report lines")}</dt><dd>{source.components.map((c) => `${c.coefficient === -1 ? "−1 × " : ""}${c.raw_label}: (${c.raw_value}) (p. ${c.page})`).join(" + ")}</dd></div>}
-                <div><dt>{t("Исходная сумма", "Asl summa", "Raw value")}</dt><dd>{source.raw_value ?? "—"}</dd></div>
-                <div><dt>{t("Нормализованное значение", "Normallashtirilgan qiymat", "Normalized value")}</dt><dd>{source.normalized_value ?? "—"}{source.normalization_formula ? ` (${source.normalization_formula})` : ""}</dd></div>
-                <div><dt>{t("Знак", "Belgi", "Sign")}</dt><dd>{source.sign || "—"}</dd></div>
-                {source.sheet && source.row ? <div><dt>{t("Лист и строка", "Varaq va satr", "Sheet and row")}</dt><dd>{source.sheet} · {source.row}</dd></div>
-                  : <div><dt>{t("Страница", "Sahifa", "Page")}</dt><dd>{source.page || "—"}</dd></div>}
-                <div><dt>{t("Единица / масштаб", "Birlik / masshtab", "Unit / scale")}</dt><dd>{source.currency || "UZS"} {source.unit_scale ? `×${source.unit_scale}` : "—"}</dd></div>
-                {source.fx && <div><dt>{t("Пересчёт в UZS на конец периода", "Davr oxirida UZS ga aylantirish", "Period-end translation to UZS")}</dt><dd>{source.fx.rate} UZS / {source.fx.currency || source.currency} · {source.fx.as_of} · {t("действует с", "amal qiladi", "effective")} {source.fx.effective_date} · <a href={source.fx.source_url} target="_blank" rel="noreferrer">CBU</a></dd></div>}
-                <div><dt>{t("Дата публикации источника", "Manba e’lon qilingan sana", "Source publication date")}</dt><dd>{source.source_published_at || "—"}</dd></div>
-                {source.received_at && <div><dt>{t("Получен платформой", "Platforma olgan vaqt", "Received by platform")}</dt><dd>{source.received_at}</dd></div>}
-                {source.extraction_version && <div><dt>{t("Версия извлечения", "Ajratib olish versiyasi", "Extraction version")}</dt><dd>{source.extraction_version}</dd></div>}
-                {source.file_hash && <div><dt>{t("Хеш файла", "Fayl xeshi", "File hash")}</dt><dd className="financial-passport-hash">{source.file_hash}</dd></div>}
+                {passportRows(source, passport, lang).map(({ key, label: name, value, href }) => (
+                  <div key={key}><dt>{name}</dt><dd>{value}{href && <> · <a href={safeHref(href)} target="_blank" rel="noreferrer">CBU</a></>}</dd></div>
+                ))}
               </dl>
             )}
             {passport?.status === "DERIVED" && (
@@ -677,7 +662,7 @@ function FinancialPassportDialog({ passport, loading, field, rowLabel, period, l
             {passport?.reason && passport?.status === "SOURCED" && <p className="financial-passport-reason">{passport.reason}</p>}
             {passport?.filing_links?.map(({ url, period, code }) => (
               <a key={url} className="company-insight-action" href={safeHref(url)} target="_blank" rel="noreferrer">
-                {t("Открыть отчёт", "Hisobotni ochish", "Open filing")} · {/^\d{4}Q[1-4]$/.test(String(period)) ? reportPeriodLabel(period, lang, true) : period}{code ? ` · ${code}` : ""} ↗
+                {t("Открыть отчёт", "Hisobotni ochish", "Open filing")} · {finPeriodLabel(period)}{code ? ` · ${t("строка", "satr", "line")} ${code}` : ""} ↗
               </a>
             ))}
             {source?.excel_url && <a className="company-insight-action" href={safeHref(source.excel_url)} target="_blank" rel="noreferrer">{t("Открыть Excel-отчёт ↗", "Excel hisobotni ochish ↗", "Open Excel report ↗")}</a>}

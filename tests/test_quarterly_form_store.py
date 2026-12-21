@@ -194,3 +194,89 @@ def test_a_stored_quarter_passport_names_when_the_platform_received_its_filing(c
     assert source["pdf_url"].endswith("to_pdf18989/")
     assert source["state"] == "validated"
     assert "file_hash" not in source
+
+
+# An annual form of the same shape: the store keys a filing by its own Excel
+# address, and a year-end is an annual only when the filing says so.
+ANNUAL_URL = FIXTURE["form"]["source_url"].replace("report_type=quarter", "report_type=annual")
+
+
+def store_annual(year=2025, url=ANNUAL_URL):
+    from copy import deepcopy
+    from financial_columns import source_store
+    form = {**deepcopy(FIXTURE["form"]), "source_url": url}
+    return source_store.record_nsbu(
+        ticker="CBSK", issuer_id="633", year=year, quarter=0, template=FIXTURE["template"],
+        data={"ok": True, "income": form, "balance": form},
+        urls={"excel_url": url, "published_at": FIXTURE["published_at"]})
+
+
+def years():
+    from catalogue import snapshots
+    return snapshots.get_financials_series("CBSK", "NSBU")
+
+
+def test_an_annual_only_the_form_store_holds_is_read_from_it(catalogue):
+    # Review 21.12.2026: YGSY, UZHM and QZSM said «no financial figures yet»
+    # beside parsed and stored annual forms the cache never received.
+    assert "2025" not in years()
+    store_annual()
+    year = years()["2025"]
+    assert {k: year.get(k) for k in FILED} == FILED
+
+
+def test_a_cached_annual_stands_over_its_stored_form(catalogue):
+    # Where both hold the year, the cache row and the commercial-history rule
+    # that already judges it against its form (SOURCES_DISAGREE) decide.
+    store_annual()
+    cache({**FILED, "revenue": 1.0}, year=2025, quarter=0)
+    assert years()["2025"]["revenue"] == 1.0
+
+
+def test_a_fourth_quarter_filing_is_no_annual(catalogue):
+    store_annual(url=FIXTURE["form"]["source_url"])   # report_type=quarter at 31 December
+    assert "2025" not in years()
+
+
+def test_a_year_not_ended_is_not_read_from_the_store(catalogue):
+    store_annual(year=2026)
+    assert "2026" not in years()
+
+
+def test_the_annual_page_shows_a_stored_year_and_its_passport(catalogue):
+    import asyncio
+    from server.company import financials
+    store_annual()
+    data = asyncio.run(financials._financial_series("CBSK", "annual", "NSBU"))
+    assert data["series"]["total_assets"]["values"]["2025"] == FILED["total_assets"] * 1000
+    assert passport("2025")["status"] == "SOURCED"
+    assert passport("2025")["source"]["period_type"] == "annual"
+
+
+def test_a_bank_year_is_left_to_the_bank_history(catalogue, monkeypatch):
+    # _bank_form_years reads a bank's year from its form, and a blank one
+    # (SQBN 2024) is a named gap there, not a year.
+    from financial_columns import source_store
+    real = source_store.read
+    monkeypatch.setattr(source_store, "read", lambda *a, **k: [{**d, "template": "bank"} for d in real(*a, **k)])
+    store_annual()
+    assert "2025" not in years()
+
+
+def test_a_stored_annual_stands_over_a_cached_fourth_quarter(catalogue):
+    # A cumulative Q4 stands in for a year only where no annual of it was
+    # filed (get_financials_series); a stored annual is such a filing.
+    from catalogue import storage
+    conn = storage.get_catalog_conn()
+    with conn:
+        conn.execute("INSERT INTO catalog_reports (ticker, report_form, period_type, year, quarter, title) "
+                     "VALUES ('CBSK', 'NSBU', 'quarter', 2025, 4, 'Q4')")
+    conn.close()
+    cache({**FILED, "revenue": 1.0}, year=2025, quarter=4)
+    assert years()["2025"]["revenue"] == 1.0
+    store_annual()
+    year = years()["2025"]
+    assert {k: year.get(k) for k in FILED} == FILED
+    assert "source_quarter" not in year
+    # Its passport names the annual's line, not the fourth quarter's figure.
+    assert passport("2025")["source"]["period_type"] == "annual"

@@ -104,11 +104,11 @@ _STORED_STATES = {"valid": "validated", "warn": "parsed", "blocked": "rejected"}
 _STORED_LINES = {"cash": ("bank_accounts", "cash")}
 
 
-def _stored_quarter_passport(ticker: str, period: str, field: str, source_field: str) -> dict[str, Any] | None:
-    """The passport of a quarter the page built from the form store.
+def _stored_passport(ticker: str, period: str, field: str, source_field: str) -> dict[str, Any] | None:
+    """The passport of a quarter or a year the page built from the form store.
 
-    The quarterly view reads a quarter the cache lacks from its stored form
-    (catalogue.snapshots.stored_quarter_forms); its value is then the stored
+    The page reads a period the cache lacks from its stored form
+    (catalogue.snapshots.stored_forms); its value is then the stored
     form's line, and the passport names that line, sheet and row.
     """
     from catalogue import snapshots
@@ -117,7 +117,7 @@ def _stored_quarter_passport(ticker: str, period: str, field: str, source_field:
         org = catalogue_filings._issuer_org(conn, ticker)
     finally:
         conn.close()
-    held = snapshots.stored_quarter_forms(org).get(period) if org else None
+    held = snapshots.stored_forms(org).get(period) if org else None
     if not held or held[1].get(source_field) is None:
         return None
     doc, values = held
@@ -134,12 +134,13 @@ def _stored_quarter_passport(ticker: str, period: str, field: str, source_field:
                 "reason": "The value is read from this filing, but no single line of it states this figure.",
                 "filing_links": [{"url": url, "period": period}] if url else []}
     scale = int(doc.get("unit_scale") or 1)
+    quarter = int(period[-1]) if "Q" in period else None
     source = {
-        "title": f"НСБУ, {period[:4]} Q{period[-1]}", "report_form": "NSBU", "standard": "NSBU",
+        "title": f"НСБУ, {period[:4]}" + (f" Q{period[-1]}" if quarter else ""), "report_form": "NSBU", "standard": "NSBU",
         # The perimeter is the statement's scope, as the store's bank passports
         # give it (financial_columns.bank_history.passport), not the issuer id.
         "perimeter": doc.get("scope"), "source_ticker": ticker, "scope": doc.get("scope"),
-        "period_type": "quarter", "period_year": int(period[:4]), "period_quarter": int(period[-1]),
+        "period_type": "quarter" if quarter else "annual", "period_year": int(period[:4]), "period_quarter": quarter,
         "stated_period": period, "state": _STORED_STATES.get(doc.get("quality")), "excel_url": url,
         "source_published_at": doc.get("published_at"), "source_version": doc.get("source_version"),
         "sheet": line.get("sheet"), "row": line.get("row"), "line": line.get("source_code"),
@@ -342,8 +343,11 @@ def get_financial_value_passport(ticker: str, period: str, field: str,
 
 
 
-    if not rows and form == "NSBU" and quarter:
-        stored = _stored_quarter_passport(ticker, period, field, source_field)
+    # A period the cache lacks is read from its stored form, and so is a
+    # year whose only cached row is the Q4 fallback: a stored annual stands
+    # over it on the page (catalogue.snapshots.get_financials_series).
+    if form == "NSBU" and (not rows or fallback_q4):
+        stored = _stored_passport(ticker, period, field, source_field)
         if stored:
             return stored
 
