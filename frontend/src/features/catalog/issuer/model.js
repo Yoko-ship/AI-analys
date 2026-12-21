@@ -119,10 +119,27 @@ export const metricName = (bank, k) => (bank ? BSM : SM).find(m => m[0] === k)?.
 export const metricUnit = (bank, k) => (bank ? BMX : MX).flatMap(g => g[1]).find(m => m[0] === k)?.[2] || '%';
 
 // ------------------------------------------------------------ data quality
-export const DQROWS = [['have', 'Отчёт есть', 'годовой или за 9 месяцев'], ['bal', 'Баланс сходится', 'активы = капитал + обязательства'], ['part', 'Итоги = сумма частей', 'строки внутри разделов'], ['pl', 'Арифметика ОПУ', 'выручка → прибыль'], ['zero', 'Нет нулей вместо пропусков', 'пустое значение записано как 0'], ['jump', 'Нет скачков в разы', 'ошибка в тысячах / миллионах']];
+export const DQROWS = [['have', 'Отчёт есть', 'годовой или за 9 месяцев'], ['bal', 'Баланс сходится', 'активы = капитал + обязательства'], ['part', 'Итоги = сумма частей', 'строки внутри разделов'], ['pl', 'Арифметика ОПУ', 'выручка → прибыль'], ['zero', 'Нет нулей вместо пропусков', 'пустое значение записано как 0'], ['jump', 'Нет скачков в разы', 'ошибка в тысячах / миллионах'], ['filing', 'Отчёт эмитента без ошибок', 'итоги = сумма строк в самом отчёте']];
+/** A report's period key as the page names it: '2018', «6 мес. 2025». */
+export const periodName = k => /^(asof:)?\d{4}-\d{2}-\d{2}$/.test(k || '') ? t('{m} мес. {y}', { m: +k.slice(-5, -3), y: k.slice(-10, -6) }) : (k || '');
+/** The auditor's balance period: '2025A' → 2025, '2026Q3' → «9 мес. 2026». */
+export const auditPeriodName = p => {
+  const m = /^(\d{4})(?:Q([1-4])|A)?$/.exec(p || '');
+  return !m ? (p || '') : m[2] && m[2] !== '4' ? t('{m} мес. {y}', { m: m[2] * 3, y: m[1] }) : m[1];
+};
+export const FORM_NAME = { BANK_BS: 'Баланс банка', BANK_PL: 'Отчёт о прибылях банка', F1: 'Форма 1 (баланс)', F2: 'Форма 2 (финансовые результаты)', INSURANCE_BS: 'Баланс страховщика', INSURANCE_PL: 'Отчёт о прибылях страховщика' };
+/** A line of the page by its key: a bank's row or an enterprise's form line. */
+const lineName = k => t(BANK_ROWS.bs.find(r => r[0] === k)?.[1] || LABEL[k] || k);
+/** A bank form's line number in the page's script: 4а in Russian, 4a in Uzbek and English. */
+const LAT = 'abvgdejziykl'; // U+0430 … U+043B
+const lineNo = n => lang() === 'ru' ? String(n ?? '') : String(n ?? '').replace(/[\u0430-\u043b]/g, ch => LAT[ch.charCodeAt(0) - 0x430]);
+/** Lines of a total, a leading minus for one taken off: 1 + 2 − 3а. */
+const formula = parts => (Array.isArray(parts) ? parts : []).map((p, i) => p.startsWith('-') ? `− ${lineNo(p.slice(1))}` : i ? `+ ${lineNo(p)}` : lineNo(p)).join(' ');
 /** The server's structured check in words; amounts in the chosen unit. */
 export function dqText(c, short, unit, U) {
   const f = v => money(v, unit), a = c.args || {}, y = short[c.y];
+  const form = t(FORM_NAME[a.form] || a.form || '');
+  const opening = s => a.col === 'previous' ? t('{s} (графа «на начало периода»)', { s }) : s;
   const T = {
     no_report: () => t('Нет отчёта за {y}', { y }),
     no_annual_report: () => t('Нет годового отчёта за {y}', { y }),
@@ -149,6 +166,16 @@ export function dqText(c, short, unit, U) {
     revenue_zero: () => t('Выручка = 0 при ненулевых соседних годах — вероятно, ноль вместо пропуска'),
     assets_zero: () => t('Активы = 0 при ненулевых соседних годах — вероятно, ноль вместо пропуска'),
     revenue_jump: () => t('Выручка изменилась в {n} раз за год', { n: nf(a.times, 0) }),
+    line_zero_gap: () => a.before == null || a.after == null
+      ? t('{line}: 0, а в соседнем отчёте {v} {u} — сумма, похоже, записана в другую строку', { line: lineName(a.line), v: f(a.before ?? a.after), u: U })
+      : t('{line}: 0 между {b} и {a} {u} в соседних периодах — сумма, похоже, записана в другую строку', { line: lineName(a.line), b: f(a.before), a: f(a.after), u: U }),
+    balance_not_shown: () => t('Отчёт за период загружен, но баланс из него не прочитан — на вкладке «Баланс» этого периода нет'),
+    // Errors in the issuer's own report, shown as filed (src: 'issuer').
+    filing_sum: () => opening(t('{form}, стр. {l}: в отчёте {g}, а сумма строк {parts} — {c} {u} (разница {d})', { form, l: lineNo(a.line), g: f(a.filed), parts: formula(a.parts), c: f(a.computed), u: U, d: f(a.diff) })),
+    filing_net: () => opening(t('{form}, стр. {l}: в отчёте {g}, а брутто (стр. {gross}) минус резерв (стр. {r}) — {c} {u} (разница {d})', { d: f(a.diff), form, l: lineNo(a.line), g: f(a.filed), gross: (a.gross_lines || []).map(lineNo).join(' + '), r: lineNo(a.reserve_line), c: f(a.computed), u: U })),
+    filing_reserve_added: () => opening(t('{form}, стр. {l}: резерв {r} прибавлен к брутто, а не вычтен — в отчёте {g}, должно быть {c} {u}', { form, l: lineNo(a.line), r: f(a.reserve), g: f(a.filed), c: f(a.computed), u: U })),
+    filing_gross_in_header: () => opening(t('{form}, стр. {l} (брутто) = 0, а сумма {h} {u} записана в заголовочную стр. {hl}', { form, l: lineNo(a.line), h: f(a.header_value), u: U, hl: lineNo(a.header) })),
+    filing_opening_empty: () => t('{form}: графа «на начало периода» заполнена нулями во всех строках', { form }),
   };
   return (T[c.code] || (() => c.code))();
 }

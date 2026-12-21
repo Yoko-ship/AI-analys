@@ -57,13 +57,17 @@ test('selected year persists only when the issuer has it; else the nearest perio
 test('every check the server can raise has words, with its amounts in the chosen unit', () => {
   setLang('ru');
   const py = readFileSync('server/catalog/issuer_model.py', 'utf8');
-  const codes = new Set([...py.matchAll(/add\('\w+', '(\w+)', i, '(\w+)'/g)].map(m => m[2]));
+  const codes = new Set([...py.matchAll(/add\('\w+', '(\w+)', \w+, '(\w+)'/g)].map(m => m[2]));
   codes.add('assets_zero');
-  for (const m of py.matchAll(/add\('\w+', '(\w+)', i,/g)) assert.ok(DQROWS.some(r => r[0] === m[1]), `row ${m[1]} is a table row`);
+  for (const m of py.matchAll(/add\('\w+', '(\w+)', \w+,/g)) assert.ok(DQROWS.some(r => r[0] === m[1]), `row ${m[1]} is a table row`);
+  // The issuer's own report errors (server/catalog/filing_checks.py), row «filing».
+  const filing = readFileSync('server/catalog/filing_checks.py', 'utf8');
+  for (const m of filing.matchAll(/_finding\('(\w+)'/g)) codes.add(m[1]);
+  assert.ok(DQROWS.some(r => r[0] === 'filing') && codes.has('filing_sum') && codes.has('line_zero_gap'), 'new checks are scanned');
   assert.ok(codes.size >= 20, `the scan found the server's checks (${codes.size})`);
   const short = labelGrid(GRID).short;
   for (const code of codes) {
-    const text = dqText({ code, y: 5, args: { assets: 1000, sides: 990, pct: 1.01, times: 12, parts: 5, total: 7, noncurrent: 1200, sections: 900, computed: 10, filed: 12 } }, short, 'bn', 'млрд сум');
+    const text = dqText({ code, y: 5, args: { assets: 1000, sides: 990, pct: 1.01, times: 12, parts: code.startsWith('filing') ? ['1', '-2'] : 5, total: 7, noncurrent: 1200, sections: 900, computed: 10, filed: 12, diff: 2, form: 'F1', col: 'current', line: code === 'line_zero_gap' ? 'TS' : '400', header: '7', header_value: 9, reserve: 1, reserve_line: '7в', gross_lines: ['7а'], before: 3, after: 4 } }, short, 'bn', 'млрд сум');
     assert.notEqual(text, code, `${code} has a sentence`);
     assert.doesNotMatch(text, /\{\w+\}|undefined|NaN/, `${code}: ${text}`);
   }
@@ -71,6 +75,23 @@ test('every check the server can raise has words, with its amounts in the chosen
     'Активы 142, капитал + обязательства 12,6 млрд сум — разница 1,5%');
   assert.equal(dqText({ code: 'bank_balance_gap', y: 5, args: { assets: 0, sides: 12615.4, pct: null } }, short, 'bn', 'млрд сум'),
     'Активы 0, обязательства + капитал 12,6 млрд сум', 'zero assets: no made-up percentage');
+});
+
+test('an error in the issuer\'s own report names the form, the line and both amounts', () => {
+  setLang('ru');
+  const short = labelGrid(GRID).short;
+  // Trastbank, 9 months 2026 (problem report §6).
+  const sum = { code: 'filing_sum', y: 5, args: { form: 'BANK_BS', col: 'current', line: '14', parts: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13'], filed: 22965179.655, computed: 23126945.341, diff: -161765.686 } };
+  assert.equal(dqText(sum, short, 'bn', 'млрд сум'),
+    'Баланс банка, стр. 14: в отчёте 22\u00a0965, а сумма строк 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10 + 11 + 12 + 13 — 23\u00a0127 млрд сум (разница −162)');
+  assert.equal(dqText({ code: 'filing_sum', y: 5, args: { form: 'F2', col: 'previous', line: '030', parts: ['010', '-020'], filed: -12.05, computed: 12.05, diff: -24.1 } }, short, 'mn', 'млн сум'),
+    'Форма 2 (финансовые результаты), стр. 030: в отчёте −12,1, а сумма строк 010 − 020 — 12,1 млн сум (разница −24,1) (графа «на начало периода»)');
+  assert.equal(dqText({ code: 'filing_reserve_added', y: 5, args: { form: 'BANK_BS', col: 'current', line: '5в', reserve: 663.408, filed: 619088.408, computed: 617761.592 } }, short, 'bn', 'млрд сум'),
+    'Баланс банка, стр. 5в: резерв 0,66 прибавлен к брутто, а не вычтен — в отчёте 619, должно быть 618 млрд сум');
+  assert.equal(dqText({ code: 'line_zero_gap', y: 5, args: { line: 'TS', before: 1159794, after: 1610148 } }, short, 'bn', 'млрд сум'),
+    'Ценные бумаги (стр. 4а): 0 между 1\u00a0160 и 1\u00a0610 млрд сум в соседних периодах — сумма, похоже, записана в другую строку');
+  assert.equal(dqText({ code: 'line_zero_gap', y: 5, args: { line: 'NL', before: 6418511, after: null } }, short, 'bn', 'млрд сум'),
+    'Кредиты, чистые: 0, а в соседнем отчёте 6\u00a0419 млрд сум — сумма, похоже, записана в другую строку');
 });
 
 /** Every Russian text the page passes through t(). */

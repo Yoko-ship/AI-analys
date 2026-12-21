@@ -20,13 +20,13 @@ const companies=[
 ];
 const sectorOf=t=>companies.find(c=>c.ticker===t).sector;
 
-async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language='ru',badge={status:'warning',blocking:1,warnings:2},calls={},rates=true,posts=[]}={}){
+async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language='ru',badge={status:'warning',blocking:1,warnings:2},badgeWait=null,calls={},rates=true,posts=[]}={}){
   await page.setViewportSize({width,height:width<700?844:1000});
   await page.addInitScript(language=>{
     localStorage.setItem('uz_stock_analyzer_theme','dark');localStorage.setItem('uz_stock_analyzer_language',language);
     localStorage.setItem('uz_stock_analyzer_token','catalog-fixture');localStorage.setItem('uz_track_internal','1');sessionStorage.setItem('uz_sponsor_seen','1');
   },language);
-  await page.route('**/api/**',route=>{
+  await page.route('**/api/**',async route=>{
     const url=new URL(route.request().url()),p=url.pathname,json=body=>route.fulfill({json:body});
     calls[p]=(calls[p]||0)+1;
     if(p==='/api/auth/me')return json({user:{id:1,is_admin:true,email:'admin@example.test'}});
@@ -43,7 +43,7 @@ async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language
       return body?json(body):route.fulfill({status:404,json:{detail:'No NSBU statements'}});
     }
     if(p==='/api/catalog/analyze'&&route.request().method()==='POST'){posts.push(route.request().postDataJSON());return json({ok:true,analysis_type:'financial',summary:'ok'});}
-    if(p.startsWith('/api/audit/badge/'))return json({ok:true,last_run_at:'2026-12-18T06:00:00',metrics_withheld:[],reasons:[],...badge});
+    if(p.startsWith('/api/audit/badge/')){if(badgeWait)await badgeWait;return json({ok:true,last_run_at:'2026-12-18T06:00:00',metrics_withheld:[],reasons:[],...badge});}
     if(p.endsWith('/ai-report'))return json({ok:true,headline:'Выручка стабильна',verdict_line:'Компания прибыльна',sections:[{id:'key_points',title:'Главное',text:'Рентабельность держится.'}],risks:[{severity:'medium',title:'Долг',consequence:'Растёт'}]});
     if(p.startsWith('/api/news/ticker/'))return json({ok:true,items:[]});
     return json({ok:true,items:[],rows:[],companies:[],total_reports:120,companies_synced:5});
@@ -214,13 +214,42 @@ test('a bank table is the filed form: no search, no frequency switch, every file
 });
 
 test('a bank gets its own overview and the auditor tab lists the findings',async({page})=>{
-  await setup(page,{ticker:'HMKB',badge:{status:'blocking',blocking:2,warnings:0,metrics_withheld:['market_cap'],reasons:['капитализация не сходится с ценой']}});
+  // What /api/audit/badge sends for a balance that does not close in the period the multiples stand on.
+  const fin01={rule_code:'FIN-01',metric:'balance:2026Q3',message:'баланс за 9 мес. 2026 не сходится',
+    input:{period:'2026Q3',label:'9 мес. 2026',assets:14620711,sides:13589285,gap_pct:7.05,withholds:{fields:['bvps','equity_assets','pb','roa','roe']}}};
+  let release;
+  await setup(page,{ticker:'HMKB',badgeWait:new Promise(r=>{release=r;}),badge:{status:'blocking',blocking:2,warnings:0,
+    metrics_withheld:['bvps','equity_assets','pb','roa','roe'],reasons:['баланс за 9 мес. 2026 не сходится','капитализация не сходится с ценой'],
+    blocking_findings:[fin01,{rule_code:'MUL-03',metric:'market_cap',message:'капитализация не сходится с ценой',input:{}}]}});
   const issuer=page.getByTestId('issuer-page');
   await expect(issuer).toHaveAttribute('data-kind','bank');
   await expect(issuer.locator('.kpis .kpi').first()).toBeVisible();
   await issuer.getByRole('tab',{name:/Качество данных/}).click();
   await expect(issuer.getByRole('heading',{name:'Аудитор сайта'})).toBeVisible();
-  await expect(issuer).toContainText('капитализация');
+  // §4.5: while the auditor's summary loads the page says so — not «—» and «not run yet».
+  const auditor=issuer.locator('.card.box').filter({has:page.getByRole('heading',{name:'Аудитор сайта'})});
+  await expect(auditor).toContainText('загружаем итог последней проверки');
+  await expect(auditor).toContainText('Загрузка…');
+  await expect(auditor).not.toContainText('не запускался');
+  release();
+  await expect(auditor).toContainText('последняя проверка 18 дек. 2026, 06:00');
+  // §4.2: «Скрыто» names exactly the figures the board withholds; a capitalisation finding hides nothing.
+  const hidden=auditor.locator('.card').filter({hasText:'Скрыто до исправления'});
+  await expect(hidden).toContainText('P/B');
+  await expect(hidden).toContainText('BVPS');
+  await expect(hidden).toContainText('капитал / активы');
+  await expect(hidden).not.toContainText('капитализация');
+  // §4.1: the reason names the period and both sides of the balance.
+  await expect(auditor).toContainText('Баланс за 9 мес. 2026 не сходится: активы 14');
+  await expect(auditor).toContainText('разница 7,1%');
+  await expect(auditor).toContainText('Капитализация не сходится с ценой');
+  // §6: the issuer's own report, as filed: HMKB's line 3б is not line 3 less 3а.
+  const filing=issuer.locator('.dqfiling');
+  await expect(filing.getByRole('heading',{name:'Ошибки в отчётах эмитента'})).toBeVisible();
+  await expect(filing).toContainText('Отчёт о прибылях банка, стр. 3б: в отчёте 1');
+  await expect(filing).toContainText('а сумма строк 3 − 3а');
+  await expect(filing.locator('.dqd > div')).toHaveCount(2);
+  await expect(issuer.locator('table.dqg tbody tr').filter({hasText:'Отчёт эмитента без ошибок'})).toBeVisible();
   await expect(issuer.getByRole('heading',{name:'Реестр расхождений'})).toBeVisible();
   await expect(issuer.locator('.dqr tbody tr')).toHaveCount(5);
   // Each issuer's own auditor verdict, blocking / warnings.

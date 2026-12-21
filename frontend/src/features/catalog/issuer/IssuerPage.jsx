@@ -201,7 +201,7 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
   const years = co ? availYears(co) : [];
   const ctx = co && { co, kind: co.kind, grid, sel, years, choosePeriod, unit, ccy: shownCcy, U, UC: unitText(unit, shownCcy), f: v => money(v, unit), ui, setUi, peers,
     peerState: { error: !!cmp.error, retry: cmp.retry }, registry: compare?.registry || null, names, sectorOf,
-    sectorName: sectorLabel(lang(), sector), name, openIssuer, aiReport: aiReport.data?.status === 'unavailable' ? null : aiReport.data, aiReportError: aiReport.error, user, apiFetch, index, badge, badgeState: badgeState.error ? 'error' : 'ok',
+    sectorName: sectorLabel(lang(), sector), name, openIssuer, aiReport: aiReport.data?.status === 'unavailable' ? null : aiReport.data, aiReportError: aiReport.error, user, apiFetch, index, badge, badgeState: badgeState.error ? 'error' : badgeState.data ? 'ok' : 'loading',
     dividends: divState.data || null, dividendsState: divState.error ? 'error' : divState.data ? 'ok' : 'loading',
     news, valuation, onAnalyze, reportsExtra, quarters };
   const count = badgeCount(badge);

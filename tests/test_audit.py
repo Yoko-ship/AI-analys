@@ -102,14 +102,85 @@ def fire(code: str, ctx: AuditContext) -> list[Finding]:
     return list(registry()[code](ctx) or [])
 
 
+def statement(kind, *periods):
+    """A filed statement as the audit context carries it: per period the three
+    totals, millions of sum."""
+    return {"kind": kind, "periods": [
+        {"period": p, "label": label, "assets": a, "liabilities": l, "equity": e}
+        for p, label, a, l, e in periods]}
+
+
 class TestFinGroup:
-    def test_fin_01_catches_a_balance_that_does_not_close(self):
+    def test_fin_01_does_not_mix_the_indicator_feed_with_the_filing(self):
+        """Problem report 20.12.2026 §4.1: «Баланс не сходится» for 16 banks whose
+        every period balances. FIN-01 took assets and equity from the indicator
+        feed (each field at its own latest period) and liabilities from the
+        latest filing: HMKB's nine months of 2026 against its 2025 liabilities."""
         ctx = AuditContext(
-            financials={"X": {"total_liabilities": 900.0, "year": 2025}},
-            ratios={"X": {"total_assets": 1000.0, "total_equity": 50.0, "period": "2025"}})
+            financials={"HMKB": {"total_liabilities": 30_000_000.0, "year": 2025}},
+            ratios={"HMKB": {"total_assets": 44_000_000.0, "total_equity": 7_000_000.0, "period": "2026Q3"}},
+            statements={"HMKB": statement("bank", ("2025A", "2025", 36_500_000, 30_000_000, 6_500_000),
+                                          ("2026Q3", "9 мес. 2026", 44_000_000, 37_000_000, 7_000_000))})
+        assert fire("FIN-01", ctx) == []
+
+    def test_fin_01_names_the_period_and_the_lines_that_do_not_balance(self):
+        """OCBK, nine months of 2026: 14 620 711 of assets, 13 589 285 of liabilities
+        and equity — 7.1% apart."""
+        ctx = AuditContext(statements={"OCBK": statement(
+            "bank", ("2025A", "2025", 12_201_759, 11_000_000, 1_201_759),
+            ("2026Q3", "9 мес. 2026", 14_620_711, 12_000_000, 1_589_285))})
         found = fire("FIN-01", ctx)
-        assert [f.ticker for f in found] == ["X"]
+        assert [(f.ticker, f.metric) for f in found] == [("OCBK", "balance:2026Q3")]
         assert found[0].severity == rules_mod.BLOCKING
+        assert "9 мес. 2026" in found[0].message and "стр. 14" in found[0].message
+        assert found[0].input["gap_pct"] == pytest.approx(7.05, abs=0.01)
+        assert (found[0].input["assets"], found[0].input["sides"]) == (14_620_711, 13_589_285)
+
+    @pytest.mark.parametrize("assets, liabilities, equity, fires", [
+        (107_890, 23_440, 86_420, True),        # BNGP 2018: 1.8% apart, a year the site shows
+        (1_000_000, 900_000, 89_000, True),     # 1.1%: an error
+        (1_000_000, 900_000, 91_000, False),    # 0.9%: inside the bound
+        (6_130_029, 5_000_000, 1_130_513, False),  # DRBK 2023: 484 of 6.1 trillion
+        (0, 500_000, 46_908, True),             # GRBK 2024: assets not filed beside the rest
+    ])
+    def test_fin_01_holds_every_year_from_2015_to_one_percent(self, assets, liabilities, equity, fires):
+        ctx = AuditContext(statements={"X": statement(
+            "industry", ("2018A", "2018", assets, liabilities, equity))})
+        assert [f.metric for f in fire("FIN-01", ctx)] == (["balance:2018A"] if fires else [])
+
+    def test_fin_01_flags_a_balance_without_its_liabilities_or_equity(self):
+        ctx = AuditContext(statements={"X": statement("bank", ("2025A", "2025", 1_000_000, None, 90_000))})
+        found = fire("FIN-01", ctx)
+        assert [f.metric for f in found] == ["balance:2025A"] and "стр. 25" in found[0].message
+
+    def test_fin_01_and_the_quality_table_agree_period_for_period(self):
+        """The summary above the table and the table are two readings of the same
+        filed lines with the same bound, so they flag the same periods."""
+        import json
+        from server.audit import statements as audit_statements
+        from server.catalog import issuer_model
+
+        issuers = json.loads((pathlib.Path(__file__).parent / "fixtures" / "catalog_issuers.json").read_text("utf-8"))
+        issuers.pop("_source", None)
+        # Two of the report's cases on top of the real filings.
+        issuers["OCBK"] = {"kind": "bank", "columns": ["2025", "asof:2026-09-30"], "lines": {
+            "BANK_BS:14": [12_201_759_000, 14_620_711_000], "BANK_BS:25": [11_000_000_000, 12_000_000_000],
+            "BANK_BS:30": [1_201_759_000, 1_589_285_000]}}
+        issuers["TNBN"] = {"kind": "bank", "columns": ["2025", "asof:2026-09-30"], "lines": {
+            "BANK_BS:14": [21_767_899_109, 9_165_004_164], "BANK_BS:25": [19_675_758_850, 8_899_075_879],
+            "BANK_BS:30": [2_092_140_259, 0]}}
+        identity = {"bank_balance_gap", "balance_gap", "bank_balance_total_missing", "balance_total_missing"}
+        for ticker, f in issuers.items():
+            kind = "bank" if f["kind"] == "bank" else "industry"
+            ctx = AuditContext(statements={ticker: audit_statements.periods(kind, f["columns"], f["lines"])})
+            audited = {x.metric.split(":", 1)[1] for x in fire("FIN-01", ctx)}
+            co = issuer_model.issuer(ticker, kind, f["columns"], f["lines"])
+            table = {audit_statements.period_of(co.grid["keys"][c["y"]])[0] for c in issuer_model.dq_checks(co)
+                     if c["lvl"] == "block" and c["code"] in identity}
+            shown = {audit_statements.period_of(k)[0] for k in co.grid["keys"]}
+            assert audited & shown == table, ticker
+        assert {x.metric for x in fire("FIN-01", AuditContext(statements={"TNBN": audit_statements.periods(
+            "bank", issuers["TNBN"]["columns"], issuers["TNBN"]["lines"])}))} == {"balance:2026Q3"}
 
     def test_fin_04_catches_gross_profit_above_revenue(self):
         ctx = AuditContext(financials={"TGPG": {"revenue": 615_000.0,
@@ -504,6 +575,65 @@ class TestBlockingSuppression:
         assert badge["metrics_withheld"] == ["pe"]
         assert badge["reasons"]
 
+    BALANCE_FIELDS = ["bvps", "equity_assets", "pb", "roa", "roe"]
+
+    def _board(self, marker, balance_period):
+        """Both classes of one issuer, as /api/market/multiples publishes them."""
+        metric = {"value": 1.7, "status": "ok"}
+        return [{"ticker": t, "issuer_classes": [marker, f"{marker}P"], "balance_period": balance_period,
+                 **{k: dict(metric) for k in ("pe", "pb", "ps", "bvps", "roe", "roa", "net_margin", "equity_assets")}}
+                for t in (marker, f"{marker}P")]
+
+    @pytest.mark.parametrize("balance_period, withheld", [
+        # The board's P/B, BVPS, ROE, ROA and equity/assets stand on the
+        # 9-month balance that does not close: all five are withheld, for both classes.
+        ("2026Q3", BALANCE_FIELDS),
+        # They stand on another balance: a gap in an older period withholds nothing.
+        ("2025A", []),
+    ])
+    def test_a_balance_that_does_not_close_withholds_what_is_built_on_it(self, clean_store, balance_period, withheld):
+        """Problem report 20.12.2026 §4.2: HMKB's summary said «Скрыто до
+        исправления: баланс и всё, что из него считается, капитализация» while
+        the company page showed P/B 1.73, BVPS 63.29 and equity/assets 18.44 —
+        the withholding matched the metric «balance» against no published field."""
+        store, marker = clean_store
+        board = self._board(marker, balance_period)
+        ctx = AuditContext(published_multiples=board, statements={marker: {"kind": "bank", "periods": [
+            {"period": "2026Q3", "label": "9 мес. 2026", "assets": 14_620_711, "liabilities": 12_000_000, "equity": 1_589_285}]}})
+        run_audit(ctx, trigger="pytest", codes=["FIN-01"], ticker=marker)
+        rows = self._board(marker, balance_period)
+        subject_server_market_valuations._apply_audit_blocks(rows)
+        for row in rows:
+            assert sorted(k for k, v in row.items() if isinstance(v, dict) and v.get("status") == "audit_blocked") == withheld
+            assert all(row[k]["value"] is None for k in withheld)
+        badge = store.ticker_badge(marker)
+        # The summary says exactly what the board and the company page withhold.
+        assert badge["blocking"] == 1 and badge["metrics_withheld"] == withheld
+        finding = badge["blocking_findings"][0]
+        assert finding["rule_code"] == "FIN-01" and finding["input"]["label"] == "9 мес. 2026"
+
+    @pytest.mark.parametrize("board_period, finding, withheld", [
+        # The board writes a year-end balance period as «2016» as well as «2016A» (CBSK).
+        ("2016", "balance:2016A", True), ("2016A", "balance:2016A", True), ("2025Q4", "balance:2025A", True),
+        ("2016", "balance:2017A", False), ("2026Q3", "balance:2026Q2", False), (None, "balance:2025A", False),
+    ])
+    def test_the_balance_period_is_read_however_the_board_writes_it(self, board_period, finding, withheld):
+        from audit import withhold
+        board = [{"ticker": "CBSK", "issuer_classes": ["CBSK"], "balance_period": board_period}]
+        assert bool(withhold.decide(finding, "CBSK", board)["fields"]) is withheld
+
+    def test_a_finding_with_no_published_figure_behind_it_withholds_nothing(self, clean_store):
+        """A capitalisation mismatch (MUL-03) concerns the board's class cap, which
+        no audit control can take off the page: it is a reason, not «скрыто»."""
+        store, marker = clean_store
+        run = store.start_run("pytest")
+        store.record(run, [Finding("MUL-03", "капитализация не равна цене, умноженной на число бумаг",
+                                   marker, "market_cap", 1.0, 2.0)])
+        rows = self._board(marker, "2026Q3")
+        assert subject_server_market_valuations._apply_audit_blocks(rows) == 0
+        badge = store.ticker_badge(marker)
+        assert badge["blocking"] == 1 and badge["metrics_withheld"] == []
+
     def test_publication_survives_an_audit_outage(self, monkeypatch):
         """An auditor that cannot answer must not blank the board."""
         import api
@@ -516,3 +646,43 @@ class TestBlockingSuppression:
         rows = [{"ticker": "A", "pe": {"value": 8.0, "status": "ok"}}]
         assert subject_server_market_valuations._apply_audit_blocks(rows) == 0
         assert rows[0]["pe"]["value"] == pytest.approx(8.0)
+
+
+def test_a_finished_audit_run_changes_the_multiples_cache_key(clean_store):
+    """The multiples payload carries the auditor's withholding; a run must not
+    be hidden behind a cached board until the next trade."""
+    from server.market import routes
+
+    store, _ = clean_store
+    before = routes._audit_version()
+    run = store.start_run("pytest")
+    store.finish_run(run, status="ok", instruments=0, rules_run=0, counts={}, duration_ms=0)
+    assert routes._audit_version() != before
+
+
+def test_the_audit_reads_every_filed_period_from_2015(monkeypatch):
+    """FIN-01 is fed the statement tables from 2015 (ALSM 2015, BNGP 2018 are
+    years the site shows), keyed like the board's balance periods."""
+    from server.audit import statements
+    from server.catalog import peer_pack
+
+    asked = []
+
+    def columns(ticker, **kw):
+        asked.append(kw.get("from_year"))
+        keys = ["2015", "2025", "2026-09-30"]
+        lines = {"400": [107_890_000, 200_000, 210_000], "770": [23_440_000, 50_000, 60_000],
+                 "480": [86_420_000, 150_000, 150_000]}
+        return {"template": "industry", "columns": [{"key": k} for k in keys],
+                "rows": [{"id": f"F1:{c}", "source_form": "F1", "source_code": c,
+                          "cells": {k: {"value": v} for k, v in zip(keys, vs)}} for c, vs in lines.items()]}
+
+    monkeypatch.setattr(peer_pack, "load_columns", columns)
+    monkeypatch.setattr(peer_pack, "universe", lambda: [{"ticker": "ALSM"}])
+    got = statements.collect()["ALSM"]
+    assert set(asked) == {2015}
+    assert [(p["period"], p["label"]) for p in got["periods"]] == [("2015A", "2015"), ("2025A", "2025"),
+                                                                    ("2026Q3", "9 мес. 2026")]
+    assert got["periods"][0]["assets"] == pytest.approx(107_890)
+    # 2015 is 1.8% apart (the BNGP 2018 shape); the later periods close.
+    assert [f.metric for f in fire("FIN-01", AuditContext(statements={"ALSM": got}))] == ["balance:2015A"]

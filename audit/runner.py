@@ -16,7 +16,7 @@ import time
 from datetime import date
 from typing import Any, Sequence
 
-from audit import store
+from audit import store, withhold
 from audit.checks import AuditContext, Finding, registry
 from audit.independent import threshold
 from audit.rules import ALL_RULES, BLOCKING, INFO, RULES_BY_CODE, WARNING
@@ -60,6 +60,13 @@ def run_audit(ctx: AuditContext, *, trigger: str = "manual",
             wanted = ticker.upper()
             produced = [f for f in produced if (f.ticker or "").upper().find(wanted) >= 0]
         findings.extend(produced)
+
+    # What each blocking finding takes off the screen, decided against the board
+    # this run audited and stored with the finding (audit/withhold.py).
+    for finding in findings:
+        if finding.severity == BLOCKING:
+            finding.input = {**(finding.input or {}),
+                             "withholds": withhold.decide(finding.metric, finding.ticker, ctx.published_multiples)}
 
     duration_ms = int((time.time() - started) * 1000)
     counts = {BLOCKING: 0, WARNING: 0, INFO: 0}

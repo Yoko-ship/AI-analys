@@ -3,7 +3,7 @@ import React from 'react';
 import { CsvButton, EmptyCard, MONTHS, Menu, Seg } from './common.jsx';
 import { PeersPending } from './BankTabs.jsx';
 import { lang, t, tn } from './i18n.js';
-import { DQROWS, axisLabel, dfmt, dqText, nf, perShare, share, unitText } from './model.js';
+import { DQROWS, auditPeriodName, axisLabel, dfmt, dqText, money, nf, periodName, perShare, share, unitText } from './model.js';
 
 const MNAME = { peers_pb: ['По аналогам — капитал', 'P/B'], peers_pe: ['По аналогам — прибыль', 'P/E'], gordon: ['По дивидендам', 'модель Гордона'], justified_pb: ['Обоснованный P/B', 'для банков'] };
 const WHY = { MARKET_BASIS_UNAVAILABLE: 'нет проверенной цены или капитализации', NOT_A_BANK: 'метод только для банков', ORDINARY_SHARES_ONLY: 'считается только для обычных акций', RECENT_DIVIDEND_UNAVAILABLE: 'не было дивиденда по обычной акции за последний год' };
@@ -168,7 +168,20 @@ export function NewsTab({ ctx }) {
   </div>;
 }
 
-const MW = { balance: 'баланс и всё, что из него считается', market_cap: 'капитализация', report_id: 'ссылка на исходный отчёт', revenue: 'выручка', total_assets: 'активы', share_class: 'класс бумаги', day_count_basis: 'базис расчёта дней', change_pct: 'дневное изменение цены', sector: 'сектор' };
+/** The published figures the auditor can withhold (audit/withhold.py). */
+const MW = { pe: 'P/E', pb: 'P/B', ps: 'P/S', bvps: 'BVPS', roe: 'ROE', roa: 'ROA', net_margin: 'чистая маржа', equity_assets: 'капитал / активы' };
+const mwName = m => m === 'net_margin' ? t('чистая маржа') : m === 'equity_assets' ? t('капитал / активы') : MW[m] || m;
+/** A blocking finding in the page's language where the auditor gave its parts. */
+function reasonText(r, ctx) {
+  const i = r.input || {};
+  if (r.rule_code === 'FIN-01' && i.period) {
+    const p = auditPeriodName(i.period), u = unitText(ctx.unit, 'UZS'), f = v => money(v, ctx.unit);
+    if (i.sides == null) return t('Баланс за {p}: в отчёте нет итога обязательств или капитала', { p });
+    return i.gap_pct == null ? t('Баланс за {p} не сходится: активы {a}, обязательства + капитал {s} {u}', { p, a: f(i.assets), s: f(i.sides), u })
+      : t('Баланс за {p} не сходится: активы {a}, обязательства + капитал {s} {u} — разница {g}%', { p, a: f(i.assets), s: f(i.sides), u, g: nf(i.gap_pct, 1) });
+  }
+  return r.message;
+}
 const DQC = { block: 'var(--danger)', warn: '#d6a35e', ok: 'var(--success)', info: 'var(--muted)' };
 const rank = { block: 3, warn: 2, info: 1 };
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
@@ -185,25 +198,37 @@ function DqCell({ hits, have, row }) {
 
 export function QualityTab({ ctx }) {
   const { co, grid } = ctx, a = ctx.badge;
+  const [allFiling, setAllFiling] = React.useState(false);
   const checks = co.dq.map(c => ({ ...c, txt: dqText(c, grid.short, ctx.unit, ctx.UC) }));
-  const stTxt = !a ? ['Проверки не было', 'info'] : a.blocking ? ['Есть блокирующие ошибки', 'block'] : a.warnings ? ['Есть предупреждения', 'warn'] : ['Ошибок нет', 'ok'];
-  const at = a?.last_run_at ? `${dfmt(a.last_run_at.slice(0, 10))}, ${a.last_run_at.slice(11, 16)}` : '—';
-  const list = checks.filter(x => x.lvl !== 'info').sort((x, y) => rank[y.lvl] - rank[x.lvl] || x.y - y.y);
-  const withheld = a?.metrics_withheld || [], reasons = a?.reasons || [];
+  const loading = !a && ctx.badgeState === 'loading';
+  const stTxt = loading ? ['Загрузка…', 'info'] : !a ? ['Нет данных', 'info'] : a.blocking ? ['Есть блокирующие ошибки', 'block'] : a.warnings ? ['Есть предупреждения', 'warn'] : ['Ошибок нет', 'ok'];
+  const at = a?.last_run_at ? `${dfmt(a.last_run_at.slice(0, 10))}, ${a.last_run_at.slice(11, 16)}` : null;
+  // The issuer's own report errors get their own list below the table.
+  const list = checks.filter(x => x.lvl !== 'info' && x.row !== 'filing').sort((x, y) => rank[y.lvl] - rank[x.lvl] || x.y - y.y);
+  const filing = checks.filter(x => x.row === 'filing').map(x => ({ ...x, p: x.y >= 0 ? grid.short[x.y] : periodName(x.args?.period) }))
+    .sort((x, y) => String(y.args?.period).localeCompare(String(x.args?.period)));
+  const withheld = a?.metrics_withheld || [];
+  const reasons = a?.blocking_findings ? a.blocking_findings.slice(0, 5).map(r => reasonText(r, ctx)) : a?.reasons || [];
   return <div className="tabc">
-    <div className="card box"><div className="hrow"><div><h3>{t('Аудитор сайта')}</h3><p className="sub">{t('Автоматическая сверка данных эмитента · последняя проверка {at}', { at })}</p></div><span className="sp" /><span className="dqs" style={{ '--dc': DQC[stTxt[1]] }}>{t(stTxt[0])}</span></div>
+    <div className="card box" aria-busy={loading || undefined}><div className="hrow"><div><h3>{t('Аудитор сайта')}</h3><p className="sub">{loading ? t('Автоматическая сверка данных эмитента · загружаем итог последней проверки…') : at ? t('Автоматическая сверка данных эмитента · последняя проверка {at}', { at }) : t('Автоматическая сверка данных эмитента')}</p></div><span className="sp" /><span className="dqs" style={{ '--dc': DQC[stTxt[1]] }}>{t(stTxt[0])}</span></div>
       {a ? <><div className="pos" style={{ marginTop: 12 }}>
-        <div className="card"><span>{t('Блокирующих ошибок')}</span><b style={{ color: a.blocking ? 'var(--danger)' : 'inherit' }}>{a.blocking || 0}</b><p>{t('из-за них показатели скрываются с карточки')}</p></div>
+        <div className="card"><span>{t('Блокирующих ошибок')}</span><b style={{ color: a.blocking ? 'var(--danger)' : 'inherit' }}>{a.blocking || 0}</b><p>{t('показатели, построенные на ошибочных данных, скрываются с карточки')}</p></div>
         <div className="card"><span>{t('Предупреждений')}</span><b style={{ color: a.warnings ? '#d6a35e' : 'inherit' }}>{a.warnings || 0}</b><p>{t('показатели видны, но требуют проверки')}</p></div>
-        <div className="card"><span>{t('Скрыто до исправления')}</span><b style={{ fontSize: 15, lineHeight: 1.35 }}>{withheld.length ? withheld.map(m => MW[m] ? t(MW[m]) : m).join(', ') : t('ничего')}</b></div></div>
-        {reasons.length > 0 && <ul className="dql">{reasons.map(r => <li key={r} style={{ '--dc': 'var(--danger)' }}><b>{t('Причина')}</b><span>{cap(r)}</span></li>)}</ul>}</>
-        : <p className="smallnote">{ctx.badgeState === 'error' ? t('Не удалось загрузить итог аудитора.') : t('По этому эмитенту аудитор ещё не запускался.')}</p>}
+        <div className="card"><span>{t('Скрыто до исправления')}</span><b style={{ fontSize: 15, lineHeight: 1.35 }}>{withheld.length ? withheld.map(mwName).join(', ') : t('ничего')}</b>
+          {!withheld.length && a.blocking > 0 && <p>{t('ошибки касаются прошлых периодов или данных, которых на карточке нет')}</p>}</div></div>
+        {reasons.length > 0 && <ul className="dql">{reasons.map((r, j) => <li key={j} style={{ '--dc': 'var(--danger)' }}><b>{t('Причина')}</b><span>{cap(r)}</span></li>)}</ul>}</>
+        : <p className="smallnote">{loading ? t('Загружаем итог аудитора…') : ctx.badgeState === 'error' ? t('Не удалось загрузить итог аудитора.') : t('По этому эмитенту аудитор ещё не запускался.')}</p>}
     </div>
     <div className="card box"><div className="hrow"><div><h3>{t('Где именно расходится')}</h3><p className="sub">{t('Проверка строк отчётности НСБУ по годам · наведите на значок (на телефоне — нажмите), чтобы увидеть цифры')}</p></div></div>
       <div className="tbl" style={{ marginTop: 10 }}><table className="dqg" data-own-export><thead><tr><th>{t('Проверка')}</th>{grid.all.map(i => <th key={i} className={i === ctx.sel ? 'cur' : ''}>{axisLabel(grid, i)}</th>)}</tr></thead><tbody>
         {DQROWS.map(([k, l, h]) => <tr key={k}><td>{t(l)}<small>{t(h)}</small></td>{grid.all.map(i => <td key={i}><DqCell row={k} hits={checks.filter(x => x.row === k && x.y === i)} have={checks.some(x => x.row === 'have' && x.y === i)} /></td>)}</tr>)}</tbody></table></div>
       {list.length ? <div className="dqd">{list.slice(0, 12).map((x, j) => <div key={j} style={{ '--dc': DQC[x.lvl] }}><b>{grid.short[x.y]}</b><span>{x.lvl === 'block' ? t('ошибка') : t('предупреждение')}</span><br />{x.txt}</div>)}</div> : <p className="smallnote" style={{ marginTop: 10 }}>{t('По строкам отчётности расхождений не найдено.')}</p>}
       <p className="smallnote" style={{ marginTop: 10 }}>{t('Годы с ошибкой в балансе не участвуют в расчёте коэффициентов и графиков — на вкладках они пропускаются или заменяются ближайшим годом.')}</p>
+    </div>
+    <div className="card box dqfiling"><div className="hrow"><div><h3>{t('Ошибки в отчётах эмитента')}</h3><p className="sub">{t('Арифметика самих отчётов НСБУ, как их подал эмитент · цифры на сайте не исправлены')}</p></div></div>
+      {filing.length ? <div className="dqd">{(allFiling ? filing : filing.slice(0, 12)).map((x, j) => <div key={j} style={{ '--dc': DQC.warn }}><b>{x.p}</b><span>{t('ошибка эмитента')}</span><br />{x.txt}</div>)}</div>
+        : <p className="smallnote" style={{ marginTop: 10 }}>{t('В загруженных отчётах эмитента итоги совпадают с суммой своих строк.')}</p>}
+      {filing.length > 12 && <button type="button" className="btn" style={{ marginTop: 10 }} aria-expanded={allFiling} onClick={() => setAllFiling(v => !v)}>{allFiling ? t('Свернуть') : t('Показать все {n}', { n: filing.length })}</button>}
     </div>
     <Registry ctx={ctx} />
   </div>;

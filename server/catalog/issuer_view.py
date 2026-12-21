@@ -251,6 +251,19 @@ def _scale(v, rate):
     return None if v is None or rate is None else v / rate
 
 
+def _dq_arg(c, k, v, flow_rate, stock_rate):
+    """One argument of a check in dollars: amounts at the period's rate;
+    shares, multiples, line numbers and period labels as they are. A report
+    outside the page's periods (y = -1) has no rate there: its amounts are
+    left out in dollars rather than shown in sum."""
+    if k in ('pct', 'times', 'lines') or not isinstance(v, (int, float)) or isinstance(v, bool):
+        return v
+    if c['y'] < 0:
+        return None
+    flow = c['code'] in DQ_FLOW_ARGS or (c.get('row') == 'filing' and str(c['args'].get('form', '')).endswith(('PL', 'F2')))
+    return _scale(v, flow_rate(c['y']) if flow else stock_rate(c['y']))
+
+
 def convert_view(view: dict[str, Any], rates: list[dict | None]) -> dict[str, Any]:
     """The same view in dollars: amounts divided by the period's rate
     (`{'flow': …, 'stock': …}` sum per dollar), percentages untouched."""
@@ -298,6 +311,5 @@ def convert_view(view: dict[str, Any], rates: list[dict | None]) -> dict[str, An
             conv['iea'], conv['iea_share'] = _scale(row['iea'], r), row['iea_share']
         periods.append(conv)
     out['bs'] = {'from': view['bs']['from'], 'periods': periods}
-    out['dq'] = [{**c, 'args': {k: (v if k in ('pct', 'times') else _scale(v, flow_rate(c['y']) if c['code'] in DQ_FLOW_ARGS else stock_rate(c['y'])))
-                                for k, v in c['args'].items()}} for c in view['dq']]
+    out['dq'] = [{**c, 'args': {k: _dq_arg(c, k, v, flow_rate, stock_rate) for k, v in c['args'].items()}} for c in view['dq']]
     return out

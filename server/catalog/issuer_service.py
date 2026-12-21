@@ -11,7 +11,7 @@ import threading
 from datetime import date
 from typing import Any
 
-from server.catalog import issuer_compare, issuer_forms, issuer_model, issuer_quarters, issuer_view, peer_pack, usd_rates
+from server.catalog import filing_checks, issuer_compare, issuer_forms, issuer_model, issuer_quarters, issuer_view, peer_pack, usd_rates
 
 logger = logging.getLogger(__name__)
 _lock = threading.Lock()
@@ -90,6 +90,9 @@ def statement(ticker: str, ccy: str = 'UZS') -> dict[str, Any]:
         if co is None:
             return {'ok': True, 'kind': kind, 'supported': False}
         view = issuer_view.statement_view(co)
+        # The issuer's own arithmetic, from its filings as stored (§6 of the
+        # problem report): shown beside the figures, never applied to them.
+        view['dq'] = view['dq'] + filing_checks.for_issuer(ticker, co.grid)
         rates = _rates(co, ccy)
         if rates:
             view = issuer_view.convert_view(view, rates)
