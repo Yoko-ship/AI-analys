@@ -583,3 +583,30 @@ test('on a phone the yields chart keeps its last period label inside the chart',
   expect(fits.some(x=>x.text==='9м 2026'),JSON.stringify(fits)).toBe(true);
 });
 
+
+test('a period whose revenue is withheld keeps its own income statement and names the line, with no fallback year',async({page})=>{
+  // UZMK 9 мес. 2026 and JASM 2023: form 2 filed, only line 010 refuted. The
+  // page said «нет отчёта о прибылях — показан 2024»; laid here on ABKZ's
+  // nine months in the server's own shape (issuer_view._withheld, plFiled).
+  const view=body=>{
+    body.lines.F2010[6]=null;
+    body.pl[6]={bridge:null,flow:{error:'withheld'},withheld:[{code:'F2010',form:'F2',line:'010',filed:5430335.106,reason:'SOURCE_GROSS_PROFIT_MISMATCH'}]};
+    body.plFiled[6]=true;
+    return body;
+  };
+  for(const width of [1440,390]){
+    await setup(page,{func:'PL',query:'&y=2026-09-30',width,view});
+    const issuer=page.getByTestId('issuer-page');
+    await expect(issuer.getByTestId('pl-withheld')).toBeVisible();
+    await expect(issuer.getByTestId('pl-withheld')).toContainText('Выручка (стр. 010) не показана: в отчёте эмитента 5 430 млрд сум — выручка минус себестоимость не равна валовой прибыли');
+    await expect(issuer.getByTestId('pl-withheld')).toContainText('9 мес. 2026');
+    await expect(issuer.getByText(/нет отчёта о прибылях/)).toHaveCount(0);
+    await expect(issuer.locator('.gnote')).toHaveCount(0);
+  }
+  // «Обзор» shows the same period, says which line is missing and falls back to nothing.
+  await setup(page,{func:'SUM',query:'&y=2026-09-30',view});
+  const issuer=page.getByTestId('issuer-page');
+  await expect(issuer.locator('.ctx .per')).toContainText('январь–сентябрь 2026');
+  await expect(issuer.getByText(/нет отчёта о прибылях/)).toHaveCount(0);
+  await expect(issuer.getByTestId('kpi-withheld')).toContainText('Выручка (стр. 010) не показана');
+});

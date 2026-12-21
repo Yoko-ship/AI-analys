@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { auditText, availYears, issuerText, balanceWhy, BANK_ROWS, bankValue, company, DQROWS, dqText, kpiSize, labelGrid, money, nearIdx, nf, qualitySummary, scaleForCurrency, selYear, signed, unitText, withheldNote, withheldText } from '../frontend/src/features/catalog/issuer/model.js';
+import { auditText, availYears, issuerText, balanceWhy, BANK_ROWS, bankValue, company, DQROWS, dqText, kpiSize, labelGrid, money, nearIdx, nf, qualitySummary, scaleForCurrency, selYear, signed, unitText, plIdx, withheldNote, withheldText } from '../frontend/src/features/catalog/issuer/model.js';
 import { setLang, t, tn } from '../frontend/src/features/catalog/issuer/i18n.js';
 import { DICT } from '../frontend/src/features/catalog/issuer/i18n-dict.js';
 
@@ -409,5 +409,21 @@ test('a period without the total its bridge starts from names the withheld line,
       }
     } finally { setLang('ru'); }
   }
+});
+
+test('a period whose starting total is withheld is its own income statement, not a reason to show another year', () => {
+  // UZMK 9 мес. 2026: form 2 filed, line 010 refuted (server: plFiled, issuer_view._withheld).
+  const view = { kind: 'industry', grid: { keys: ['2023', '2024', 'asof:2026-09-30'], ytd: 2, months: 9, ytdDate: '2026-09-30' },
+    lines: { F2010: [100, 120, null], F2040: [-10, -12, -353], F2270: [5, 6, 4] }, plFiled: [true, true, true],
+    pl: [{}, {}, { bridge: null, flow: { error: 'withheld' }, withheld: [{ code: 'F2010', form: 'F2', line: '010', filed: 5430335.106, reason: 'SOURCE_GROSS_PROFIT_MISMATCH' }] }] };
+  const co = company('UZMK', view);
+  assert.equal(plIdx(co, 2), 2, 'the period itself, not 2024');
+  // A period with no income statement at all falls back to the nearest one that has it.
+  const none = company('UZMK', { ...view, plFiled: [true, true, false] });
+  assert.equal(plIdx(none, 2), 1);
+  // A bank: the same rule, and a P&L the server found unusable (a units slip) is not shown.
+  const bank = company('MCBA', { ...view, kind: 'bank', plFiled: [true, true, true], plOk: [true, false, true] });
+  assert.equal(plIdx(bank, 2), 2);
+  assert.equal(plIdx(bank, 1), 2, 'the later of two equally near periods');
 });
 

@@ -334,6 +334,19 @@ def settled_checks(co: m.Issuer) -> list[dict[str, Any]]:
 
 
 # ------------------------------------------------------------ the payload
+def pl_filed(co: m.Issuer, i) -> bool:
+    """Whether the period has an income statement: any of its profit and loss
+    lines was filed, drawn or refuted. A period whose starting total is
+    withheld (UZMK 9 мес. 2026: line 010 refuted) has one and is shown with
+    the withheld line named, not replaced by another year; every tab picks
+    its period by this one rule (`plFiled`)."""
+    def at(rows, code):
+        row = rows.get(code)
+        return row[i] if row is not None and 0 <= i < len(row) else None
+    return any(is_flow(co.kind, code) and (at(co.d, code) is not None or at(co.w, code) is not None or at(co.wr, code))
+               for code in {*co.d, *co.w, *co.wr})
+
+
 def statement_view(co: m.Issuer) -> dict[str, Any]:
     n = co.grid['n']
     pl = bank_pl if co.kind == 'bank' else industry_pl
@@ -347,6 +360,7 @@ def statement_view(co: m.Issuer) -> dict[str, Any]:
         'auto': m.auto_year(co),
         'dq': m.dq_checks(co) + settled_checks(co),
         'pl': [pl(co, i) for i in range(n)],
+        'plFiled': [pl_filed(co, i) for i in range(n)],
         'bs': balance_view(co),
     }
     view['audit'] = audit_findings(co, view['dq'])

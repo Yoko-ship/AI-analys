@@ -69,7 +69,7 @@ export const axisLabel = (grid, i, narrow = false) => i === grid.ytd ? (narrow ?
 /** One issuer as the tabs read it, from /api/catalog/issuer/{T}/view. */
 export function company(ticker, view) {
   const grid = labelGrid(view.grid);
-  const co = { ticker, kind: view.kind, grid, d: view.lines || {}, hist: view.hist || [], checked: view.checked || null, plOk: view.plOk || null,
+  const co = { ticker, kind: view.kind, grid, d: view.lines || {}, hist: view.hist || [], checked: view.checked || null, plOk: view.plOk || null, plFiled: view.plFiled || null,
     bad: view.badBal || [], avail: view.avail || [], auto: view.auto ?? 0, dq: view.dq || [], audit: view.audit || [], auditIssuer: view.auditIssuer || [], pl: view.pl || [], bs: view.bs || { periods: [] }, rates: view.rates || null };
   co.g = (k, i) => (co.d[k] ? co.d[k][i] : null) ?? null;
   return co;
@@ -90,6 +90,13 @@ export function nearIdx(co, want, ok) {
   for (let i = 0; i < co.grid.n; i++) if (ok(i) && (best == null || Math.abs(i - want) < Math.abs(best - want) || (Math.abs(i - want) === Math.abs(best - want) && i > best))) best = i;
   return best == null ? want : best;
 }
+/** Whether the period has an income statement the page shows (server: issuer_view.pl_filed): a
+ * period whose starting total is withheld has one, and says which line is missing. */
+export const plShown = (co, i) => i >= 0 && i < co.grid.n
+  && (co.plFiled ? !!co.plFiled[i] : Object.keys(co.d).some(k => (co.kind === 'bank' ? k === 'NP' : k.startsWith('F2')) && co.g(k, i) != null))
+  && (co.kind !== 'bank' || bankPlOk(co, i));
+/** The period every profit and loss view shows: the wanted one if it has an income statement, else the nearest. */
+export const plIdx = (co, want) => nearIdx(co, want, i => plShown(co, i));
 export function perIdx(co, want, need) {
   return nearIdx(co, want, i => need.every(k => co.g(k, i) != null) && !(need.includes('F1400') && badBal(co, i)));
 }

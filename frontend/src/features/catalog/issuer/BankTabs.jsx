@@ -5,11 +5,11 @@ import { Bridge, CsvButton, FbNote, Kpi, PastMarket, Seg, ShareBar, StatementTab
 import { safeHref } from '../../../lib/safeHref.js';
 import { FlowCard, FlowSwitch, WithheldCard } from './IndustryTabs.jsx';
 import { lang, t, tn } from './i18n.js';
-import { BANK_ROWS, BANK_RVSETS, MONEY_KEYS, balanceWhy, bankChecked, bankPlOk, bankValue, history, metricName, nearIdx, nf, share } from './model.js';
+import { BANK_ROWS, BANK_RVSETS, MONEY_KEYS, balanceWhy, bankChecked, bankPlOk, bankValue, history, metricName, nearIdx, nf, plIdx, plShown, share } from './model.js';
 
 export function BankOverview({ ctx }) {
   const { co, grid } = ctx, V = bankChecked(co), H = history(co);
-  const i = nearIdx(co, ctx.sel, j => V[j].bal && co.g('NP', j) != null && bankPlOk(co, j)), h = H[i];
+  const i = nearIdx(co, ctx.sel, j => V[j].bal && plShown(co, j)), h = H[i];
   const ys = grid.all.filter(j => V[j].bal), np = grid.all.filter(j => co.g('NP', j) != null && bankPlOk(co, j));
   const peers = ctx.peers;
   const S = peers?.entry.overview || [];
@@ -57,7 +57,7 @@ export function BankTable({ ctx, which }) {
 }
 
 export function BankPL({ ctx }) {
-  const { co, grid } = ctx, i = nearIdx(co, ctx.sel, j => co.g('NP', j) != null && bankPlOk(co, j)), pl = co.pl[i];
+  const { co, grid } = ctx, i = plIdx(co, ctx.sel), pl = co.pl[i];
   const H = history(co), ys = grid.all.filter(j => H[j].nim != null || H[j].yl != null);
   const fx = bankChecked(co)[i]?.FX ?? null;
   const L = [['yiea', 'Доходность проц. активов', '#70b2de'], ['yl', 'Доходность кредитов', '#a39ae6'], ['cof', 'Стоимость фондирования', '#e2807a'], ['nim', 'NIM', '#52bd92']];

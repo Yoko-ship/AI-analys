@@ -643,3 +643,35 @@ def test_a_banks_total_income_counts_currency_dealing_net():
     assert view['checked'][j]['NI'] == pytest.approx(ni)
     usd = v.convert_view(view, [{'flow': 10000.0, 'stock': 12500.0}] * co.grid['n'])
     assert usd['checked'][j]['NI'] == pytest.approx(ni / 10000) and usd['checked'][j]['FX'] == pytest.approx(658_496.848 / 10000)
+
+
+def test_a_period_whose_revenue_is_withheld_still_has_its_income_statement():
+    # Review of 21.12.2026: UZMK 9 мес. 2026 and JASM 2023 have form 2 filed
+    # with only line 010 refuted; the page said «нет отчёта о прибылях» and
+    # showed another year. A period has an income statement when any of its
+    # lines was filed, drawn or refuted; one rule for every tab (plFiled).
+    co = load('ABKZ')
+    j = 5
+    filed = co.d['F2010'][j]
+    co.d['F2010'][j] = None
+    co.w = {'F2010': [None] * co.grid['n']}
+    co.w['F2010'][j] = filed
+    view = v.statement_view(co)
+    assert view['plFiled'][j] is True and view['pl'][j]['withheld']
+    # Every line refuted is still a filed report.
+    for code in [c for c in co.d if c.startswith('F2')]:
+        co.d[code][j] = None
+    assert v.statement_view(co)['plFiled'][j] is True
+    # No line at all, filed or refuted: no income statement.
+    co.w = {}
+    assert v.statement_view(co)['plFiled'][j] is False
+    rates = [{'flow': 12_000.0, 'stock': 12_000.0}] * co.grid['n']
+    assert v.convert_view(v.statement_view(co), rates)['plFiled'] == v.statement_view(co)['plFiled']
+
+
+def test_a_bank_period_with_its_total_income_withheld_has_its_income_statement():
+    co = load('HMKB')
+    j = co.grid['keys'].index('asof:2026-09-30')
+    co.d['NI'][j] = None
+    co._ok = co._hist = None
+    assert v.statement_view(co)['plFiled'][j] is True

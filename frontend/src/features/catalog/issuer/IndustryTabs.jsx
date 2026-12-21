@@ -3,7 +3,7 @@ import React from 'react';
 import { ChartCard, Sankey, barsDrawing, linesDrawing } from './charts.jsx';
 import { Bridge, FbNote, Kpi, KpiPct, Seg, ShareBar, StatementTable, balanceDate, labelsFor, periodText } from './common.jsx';
 import { lang, t } from './i18n.js';
-import { LABEL, PL_ROWS, BS_ROWS, TOTALS, autoYear, balanceWhy, badBal, history, money, perIdx, quarterGrid, withheldNote, withheldText } from './model.js';
+import { LABEL, PL_ROWS, BS_ROWS, TOTALS, autoYear, balanceWhy, badBal, history, money, perIdx, plIdx, quarterGrid, withheldNote, withheldText } from './model.js';
 
 const SEV = { high: ['высокий', 'var(--danger)'], medium: ['средний', '#d6a35e'], low: ['низкий', 'var(--muted)'] };
 const VC = { negative: 'var(--danger)', mixed: '#d6a35e', attention: '#d6a35e', positive: 'var(--success)' };
@@ -43,7 +43,7 @@ export function Conclusion({ ctx, shown }) {
 
 function RevenueChart({ ctx }) {
   const { co, grid } = ctx, H = history(co), idx = grid.all.filter(i => co.g('F2010', i) != null);
-  const cur = perIdx(co, ctx.sel, ['F2010', 'F2270']), R = idx.map(i => co.g('F2010', i)), NP = idx.map(i => co.g('F2270', i));
+  const cur = plIdx(co, ctx.sel), R = idx.map(i => co.g('F2010', i)), NP = idx.map(i => co.g('F2270', i));
   const peak = idx.length ? idx.reduce((a, i) => (co.g('F2010', i) > co.g('F2010', a) ? i : a), idx[0]) : null;
   return <ChartCard highlight title={t('Выручка и прибыль по годам')} sub={ctx.UC} unit={ctx.unit} unitLabel={ctx.U}
     legend={[[t('Выручка'), '#a39ae6'], [t('Чистая прибыль'), '#52bd92']]}
@@ -103,7 +103,7 @@ export function Statements({ ctx, which }) {
 }
 
 export function IndustryOverview({ ctx }) {
-  const { co, grid } = ctx, H = history(co), p = perIdx(co, ctx.sel, ['F2010', 'F2270']), pB = perIdx(co, ctx.sel, ['F1400', 'F1480']);
+  const { co, grid } = ctx, H = history(co), p = plIdx(co, ctx.sel), pB = perIdx(co, ctx.sel, ['F1400', 'F1480']);
   const R = co.g('F2010', p), NP = co.g('F2270', p);
   return <>
     <div className="ctx"><span className="per">{t('Данные за')} <b>{periodText(grid, p)}</b> · {t('баланс на {d}', { d: balanceDate(grid, pB) })}</span></div>
@@ -116,6 +116,7 @@ export function IndustryOverview({ ctx }) {
       <KpiPct label={t('ROE, годовая')} value={H[p]?.roe} />
       <KpiPct label={t('Капитал / активы')} value={badBal(co, pB) ? null : H[pB]?.er} />
     </div>
+    {co.pl[p]?.withheld && <p className="smallnote" data-testid="kpi-withheld">{withheldText(co, p, ctx.unit, ctx.UC).join(' ')}</p>}
     <div className="charts carousel"><RevenueChart ctx={ctx} /><BalanceChart ctx={ctx} /></div>
     <Conclusion ctx={ctx} shown={p} />
     <Statements ctx={ctx} which="all" />
@@ -144,14 +145,14 @@ export function FlowCard({ ctx, title, sub, flow }) {
 function MarginChart({ ctx }) {
   const { co, grid } = ctx, H = history(co), idx = grid.all.filter(i => H[i].nm != null);
   const S = [['gm', 'Валовая', '#a39ae6'], ['om', 'Операционная', '#d6a35e'], ['nm', 'Чистая', '#52bd92']];
-  const cur = perIdx(co, ctx.sel, ['F2010', 'F2270']);
+  const cur = plIdx(co, ctx.sel);
   return <ChartCard title={t('Маржа по годам')} sub={t('доля выручки, которая остаётся на каждом шаге') + (grid.ytd >= 0 ? ` · ${t('{p} не пересчитаны на год', { p: grid.short[grid.ytd] })}` : '')} unit={ctx.unit} unitLabel={ctx.U}
     tips={idx.map(i => ({ l: grid.short[i], rows: S.map(([k, n]) => [t('{n} маржа', { n: t(n) }), H[i][k], 'pct']) }))}
     draw={linesDrawing({ labels: labelsFor(grid, idx), cur: idx.indexOf(cur), series: S.map(([k, n, c]) => [t(n), c, idx.map(i => H[i][k])]), describe: t('Валовая, операционная и чистая маржа по годам') })} />;
 }
 
 export function IndustryPL({ ctx }) {
-  const { co, grid } = ctx, i = perIdx(co, ctx.sel, ['F2010', 'F2270']), pl = co.pl[i];
+  const { co, grid } = ctx, i = plIdx(co, ctx.sel), pl = co.pl[i];
   return <div className="tabc">
     <FbNote ctx={ctx} got={i} what="нет отчёта о прибылях" />
     {pl.withheld ? <WithheldCard ctx={ctx} i={i} title={ctx.ui.plv === 'flow' ? t('Выручка и расходы') : t('От выручки к чистой прибыли')} sub={`${grid.short[i]} · ${ctx.UC}`} />
