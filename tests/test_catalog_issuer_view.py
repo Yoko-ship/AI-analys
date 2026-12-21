@@ -523,6 +523,7 @@ def test_a_bank_line_that_could_not_be_read_is_not_drawn_as_nought():
     (_, parts), _ = v.bank_parts(co, j)
     labels = [label for label, _ in parts]
     assert 'Прочее и непрочитанные строки' in labels and 'Прочее' not in labels
+    assert 'Средства в ЦБ' not in labels and 'Другие банки' not in labels
 
 
 def test_the_view_names_a_refuted_balance_with_its_filed_totals(monkeypatch):

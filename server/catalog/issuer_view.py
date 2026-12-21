@@ -180,7 +180,8 @@ def bank_parts(co: m.Issuer, j):
         return co.g(code, j) or 0
 
     a = checked['A']
-    parts = [('Кредиты', checked['NL'] or 0), ('Касса', g('CASH')), ('Средства в ЦБ', g('CBU')), ('Другие банки', g('IB')),
+    parts = [('Кредиты', checked['NL'] or 0)] + [(label, g(code)) for label, code in (('Касса', 'CASH'), ('Средства в ЦБ', 'CBU'), ('Другие банки', 'IB'))
+                                                if co.g(code, j) is not None] + [
              ('Ценные бумаги', m.bank_securities(co, j) or 0), ('Инвестиции', m.bank_investments(co, j) or 0), ('РЕПО', g('REPO'))]
     # Every bank files cash, the CBU and other banks; one the statement layer could
     # not read (BRBN 2024 filed one amount on lines 2 and 3) is not a nought, and

@@ -5,6 +5,8 @@
  * fails when a text of the page has no entry here.
  */
 export const DICT = {
+  "Предупреждение": ["Ogohlantirish","Warning"],
+  "{p} — {why}": ["{p} — {why}","{p} — {why}"],
   "Прочее и непрочитанные строки": ["Boshqa va o'qilmagan satrlar","Other and unread lines"],
   "Чистые кредиты не определить: строка 7г пустая или мала, а строк 7а и 7в, чтобы её проверить, нет": ["Sof kreditlarni aniqlab bo'lmaydi: 7g satri bo'sh yoki kichik, uni tekshirish uchun 7a va 7v satrlari yo'q", "Net loans cannot be set: line 7g is empty or small, and lines 7a and 7v to check it are missing"],
   "Ценные бумаги": ["Qimmatli qog'ozlar", "Securities"],
@@ -278,7 +280,7 @@ export const DICT = {
   "Есть блокирующие ошибки": ["Bloklovchi xatolar bor","Has blocking errors"],
   "Есть предупреждения": ["Ogohlantirishlar bor","Has warnings"],
   "Ещё": ["Yana","More"],
-  "За {a} {what} — показан {b}.": ["{a} uchun {what} — {b} ko'rsatilgan.","{what} for {a} — showing {b}."],
+  "За {a} {what} — показан {b}.": ["{a} uchun {what} — {b} ko'rsatilgan.","{a}: {what} — showing {b}."],
   "За {p} не хватает данных для сравнения": ["{p} uchun taqqoslashga ma'lumot yetarli emas","Not enough data to compare for {p}"],
   "За {p} по банку не хватает данных для сравнения": ["{p} uchun bank bo'yicha taqqoslashga ma'lumot yetarli emas","Not enough bank data to compare for {p}"],
   "за {p} у аналогов нет отчёта о прибылях": ["{p} uchun analoglarda foyda va zararlar to'g'risidagi hisobot yo'q","peers have no income statement for {p}"],
@@ -838,7 +840,6 @@ export const DICT = {
   "Баланс страховщика": ["Sug'urtachi balansi", "Insurer's balance sheet"],
   "Отчёт о прибылях страховщика": ["Sug'urtachining foyda hisoboti", "Insurer's income statement"],
   "{line}: 0, а в соседнем отчёте {v} {u} — сумма, похоже, записана в другую строку": ["{line}: 0, qo'shni hisobotda esa {v} {u} — summa boshqa satrga yozilganga o'xshaydi", "{line}: 0, while the neighbouring report holds {v} {u} — the amount seems to be filed in another line"],
-  "Баланс за {p}: {why}": ["{p} uchun balans: {why}", "Balance for {p}: {why}"],
   "отчёта нет": ["hisobot yo'q", "no report"],
   "отчёт о прибылях за период не используется": ["davr uchun foyda hisoboti ishlatilmaydi", "the period's income statement is not used"],
   "баланса нет или он не сходится": ["balans yo'q yoki mos kelmaydi", "there is no balance or it does not add up"],
