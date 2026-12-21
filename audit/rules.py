@@ -47,8 +47,9 @@ class Rule:
 
 ALL_RULES: tuple[Rule, ...] = (
     # -- FIN: does the statement parse into something that can be true? -------
-    Rule("FIN-01", "FIN", "баланс сходится: активы = обязательства + капитал", BLOCKING,
-         "audit.balance_tolerance_pct"),
+    Rule("FIN-01", "FIN", "баланс каждого отчётного периода с 2015 года сходится: активы = обязательства + капитал",
+         BLOCKING, "audit.balance_tolerance_pct",
+         "все три итога из одного отчёта; прежняя проверка брала активы из показателей, а обязательства из отчёта"),
     Rule("FIN-02", "FIN", "активы в отчётности и в коэффициентах совпадают", BLOCKING,
          "audit.balance_tolerance_pct", "UQEQ: 162 млрд против 143 млрд"),
     Rule("FIN-03", "FIN", "выручка за 6 месяцев не больше годовой с разумным запасом", BLOCKING,

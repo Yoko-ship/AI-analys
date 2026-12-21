@@ -220,12 +220,13 @@ def test_the_deposit_rate_names_the_month_it_is_for():
 
 
 # ------------------------------------------------------------- routes
-def _client(monkeypatch, columns):
-    from server.catalog import peer_pack
+def _client(monkeypatch, columns, filings=()):
+    from server.catalog import filing_checks, peer_pack
     from server.catalog.routes import router
     svc.clear()
     monkeypatch.setattr(peer_pack, 'load_columns', columns)
     monkeypatch.setattr(peer_pack, 'fingerprint', lambda: 'fp')
+    monkeypatch.setattr(filing_checks, 'issuer_docs', lambda ticker: list(filings))
     app = FastAPI()
     app.include_router(router)
     return TestClient(app)
@@ -490,3 +491,24 @@ def test_a_bank_balance_takes_line_4_when_net_securities_are_not_filed():
     co.d['S4'][j], co.d['TS'][j], co.d['TSN'][j] = 581.8, 581.1, 0
     (_, parts), _ = v.bank_parts(co, j)
     assert dict(parts)['Ценные бумаги'] == pytest.approx(581.8)
+
+
+def test_the_view_shows_the_issuers_own_filing_errors_in_both_currencies(monkeypatch):
+    """Problem report 20.12.2026 §6: errors in the issuer's own report are shown
+    in the data check, in the report's column, without changing a figure."""
+    filing = {'period_end': '2025-12-31', 'rows': [
+        {'source_form': 'BANK_BS', 'source_code': code, 'current': {'value': value, 'quality': 'valid'}}
+        for code, value in (('14', 1_000_000_000), ('15', 600_000_000), ('16', 0), ('17', 0), ('18', 0), ('19', 0),
+                            ('20', 0), ('21', 0), ('22', 0), ('23', 0), ('24', 0), ('25', 700_000_000))]}
+    client = _client(monkeypatch, _columns_of('HMKB'), [filing])
+    body = client.get('/api/catalog/issuer/HMKB/view').json()
+    y = body['grid']['keys'].index('2025')
+    found = [c for c in body['dq'] if c['row'] == 'filing']
+    assert [(c['y'], c['code'], c['src'], c['args']['line']) for c in found] == [(y, 'filing_sum', 'issuer', '25')]
+    assert found[0]['args']['filed'] == pytest.approx(700_000) and found[0]['args']['computed'] == pytest.approx(600_000)
+    # The figures are those of the filing as stored, untouched by the check.
+    assert body['lines']['L'][y] == pytest.approx(m.issuer('HMKB', 'bank', FIXTURE['HMKB']['columns'], FIXTURE['HMKB']['lines']).g('L', y))
+    monkeypatch.setattr(usd_rates, 'usd_rate', lambda day: 12_000.0)
+    usd = [c for c in client.get('/api/catalog/issuer/HMKB/view?ccy=USD').json()['dq'] if c['row'] == 'filing']
+    assert usd[0]['args']['line'] == '25' and usd[0]['args']['parts'][0] == '15'
+    assert usd[0]['args']['filed'] == pytest.approx(700_000 / 12_000)

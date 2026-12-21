@@ -27,6 +27,10 @@ class AuditContext:
     securities: dict[str, dict[str, Any]] = field(default_factory=dict)
     financials: dict[str, dict[str, Any]] = field(default_factory=dict)
     ratios: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # Every filed period's balance totals, as the statement tables read them:
+    # {ticker: {"kind", "periods": [{"period": "2025A" | "2026Q3", "label",
+    # "assets", "liabilities", "equity"}]}}, millions of sum, from 2015.
+    statements: dict[str, dict[str, Any]] = field(default_factory=dict)
     listings: dict[str, dict[str, Any]] = field(default_factory=dict)
     stats: dict[str, dict[str, Any]] = field(default_factory=dict)
     history: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
@@ -100,21 +104,52 @@ def _board_by_ticker(ctx: AuditContext) -> dict[str, dict[str, Any]]:
 # FIN — does the statement parse into something that can be true?
 # ===========================================================================
 
+# The total lines of each kind of balance, as the form numbers them.
+_BALANCE_LINES = {"bank": ("стр. 14", "стр. 25", "стр. 30"), "industry": ("стр. 400", "стр. 770", "стр. 480")}
+
+
+def _mln(value: float) -> str:
+    return f"{value:,.0f}".replace(",", " ")
+
+
 @check("FIN-01")
 def fin_01(ctx: AuditContext):
+    """Every filed period's balance closes: assets = liabilities + equity.
+
+    One period at a time, all three totals from the same filed statement — the
+    lines the «Качество данных» table reads, from 2015 on. The former check
+    took assets and equity from the indicator feed (each field at its own
+    latest period) and liabilities from the latest filing, and called sixteen
+    banks unbalanced whose every period balances (problem report 20.12.2026
+    §4.1). A period is named in the metric, so each one is its own finding.
+    """
     tol = ind.threshold("audit.balance_tolerance_pct", 1.0)
-    for ticker, fin in ctx.financials.items():
-        rat = ctx.ratios.get(ticker) or {}
-        assets = ind.num(rat.get("total_assets"))
-        equity = ind.num(rat.get("total_equity"))
-        liabilities = ind.num(fin.get("total_liabilities"))
-        if None in (assets, equity, liabilities) or assets <= 0:
-            continue
-        gap = ind.relative_gap(assets, liabilities + equity)
-        if gap is not None and gap > tol:
-            yield Finding("FIN-01", "баланс не сходится: активы ≠ обязательства + капитал",
-                          ticker, "balance", assets, liabilities + equity, gap,
-                          {"assets": assets, "liabilities": liabilities, "equity": equity})
+    for ticker, stmt in ctx.statements.items():
+        a_line, l_line, e_line = _BALANCE_LINES.get(stmt.get("kind"), _BALANCE_LINES["industry"])
+        for p in stmt.get("periods") or []:
+            assets, liabilities, equity = (ind.num(p.get(k)) for k in ("assets", "liabilities", "equity"))
+            label, metric = p.get("label") or p.get("period"), f"balance:{p.get('period')}"
+            base = {"period": p.get("period"), "label": label, "lines": [a_line, l_line, e_line],
+                    "assets": assets, "liabilities": liabilities, "equity": equity}
+            if assets is None:
+                continue
+            if liabilities is None or equity is None:
+                missing = " и ".join(n for n, v in ((f"обязательств ({l_line})", liabilities),
+                                                     (f"капитала ({e_line})", equity)) if v is None)
+                yield Finding("FIN-01", f"баланс за {label}: в отчёте нет итога {missing}",
+                              ticker, metric, assets, None, None, {**base, "sides": None, "gap_pct": None})
+                continue
+            sides = liabilities + equity
+            if assets == 0:
+                gap = None if sides else 0.0
+            else:
+                gap = abs(assets - sides) / abs(assets) * 100
+            if gap is not None and gap <= tol:
+                continue
+            how = f", разница {gap:.1f}% активов".replace(".", ",") if gap is not None else ""
+            yield Finding("FIN-01", f"баланс за {label} не сходится: активы ({a_line}) {_mln(assets)} ≠ "
+                                    f"обязательства ({l_line}) + капитал ({e_line}) {_mln(sides)} млн сум{how}",
+                          ticker, metric, assets, sides, gap, {**base, "sides": sides, "gap_pct": gap})
 
 
 @check("FIN-02")

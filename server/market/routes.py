@@ -331,6 +331,16 @@ async def api_market_ratios() -> dict[str, Any]:
     }
     return http._json_safe({"ok": True, "count": len(ratios), "ratios": ratios})
 
+def _audit_version() -> str:
+    """The latest audit run, as a cache-key part; an audit outage is a constant."""
+    try:
+        from audit import latest_run
+
+        run = latest_run() or {}
+        return str(run.get("id") or run.get("run_id") or "") + str(run.get("finished_at") or "")
+    except Exception:  # noqa: BLE001 — publication must survive an audit outage
+        return "none"
+
 
 @router.get("/api/market/multiples")
 async def api_market_multiples(request: Request, view: Literal["full", "board"] = "full",
@@ -351,8 +361,11 @@ async def api_market_multiples(request: Request, view: Literal["full", "board"] 
         # share count can arrive before the next trade.  The dependency hash
         # makes that correction miss the old cache immediately.
         input_version = public_contract.market_inputs_version(inputs)
+        # The payload carries the auditor's withholding, so a finished audit run
+        # must miss the cache too: otherwise a figure the auditor took off stays
+        # published (or a fixed one stays withheld) until the next trade.
         cache_key = cache_layer.key(f"market:multiples:{requested or 'all'}", inputs["trade_date"] or "none",
-                                    input_version)
+                                    input_version, _audit_version())
         payload = cache_layer.cached(cache_key, lambda: market_valuations._multiples_payload(inputs))
         if requested:
             selected = [row for row in payload["items"]

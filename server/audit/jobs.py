@@ -88,7 +88,20 @@ async def _audit_context(with_history: int = 0):
         published_catalog_reports=catalog_reports,
         source_reports=source_reports,
         parse_queue=provenance.queue(1000),
+        statements=_statements(),
     )
+
+
+def _statements():
+    """Every filed period's balance totals for FIN-01; an unreadable statement
+    store leaves the rule nothing to check rather than failing the run."""
+    try:
+        from server.audit import statements
+
+        return statements.collect()
+    except Exception:  # noqa: BLE001
+        http.logger.exception("audit statements unavailable")
+        return {}
 
 
 _audit_lock = threading.Lock()

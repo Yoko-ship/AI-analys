@@ -22,6 +22,11 @@ from typing import Any, Callable
 
 FIRST_YEAR = 2020
 THOUSAND_TO_BASE = 1e-3
+# Assets and liabilities + equity further apart than this share of the assets
+# make a period's balance an error (problem report 20.12.2026 §4.3: OCBK's 7%
+# and TNBN's 3% gaps were warnings). The site auditor's FIN-01 holds every
+# period to the same bound (config/thresholds.json audit.balance_tolerance_pct).
+BALANCE_ERROR_PCT = 1.0
 
 BANK_LINES = {
     'II': 'BANK_PL:1л', 'IL': 'BANK_PL:1з', 'IE': 'BANK_PL:2л', 'PR': 'BANK_PL:3а', 'NI': 'BANK_PL:4е', 'NE': 'BANK_PL:5е',
@@ -154,8 +159,9 @@ def issuer(ticker, kind, columns, lines) -> Issuer:
 # -------------------------------------------------------------- industrials
 def bad_bal(co: Issuer, i) -> bool:
     """A balance is unusable when it is missing, the assets are not positive,
-    assets − equity − liabilities exceeds 3% of assets, or non-current assets
-    exceed the total (ТЗ «Балансовые показатели за год не считаются…»)."""
+    assets − equity − liabilities exceeds BALANCE_ERROR_PCT of assets, or
+    non-current assets exceed the total (ТЗ «Балансовые показатели за год не
+    считаются…»): the year the data check calls an error is the year left out."""
     if i < 0 or i >= co.grid['n']:
         return True
     a, e, liab, nc = co.g('F1400', i), co.g('F1480', i), co.g('F1770', i), co.g('F1130', i)
@@ -163,7 +169,7 @@ def bad_bal(co: Issuer, i) -> bool:
         return True
     if nc is not None and nc > a * 1.01:
         return True
-    return liab is not None and abs(a - e - liab) / a > 0.03
+    return liab is not None and abs(a - e - liab) / a * 100 > BALANCE_ERROR_PCT
 
 
 def industry_history(co: Issuer) -> list[dict]:
@@ -430,7 +436,7 @@ def dq_checks(co: Issuer) -> list[dict]:
                 continue
             if a is not None and liab is not None and e is not None:
                 pc = _gap_pct(a, liab + e)
-                if pc is None or pc > 8:
+                if pc is None or pc > BALANCE_ERROR_PCT:
                     add('block', 'bal', i, 'bank_balance_gap', assets=a, sides=liab + e, pct=pc)
                 elif pc > 0.5:
                     add('warn', 'bal', i, 'balance_drift', pct=pc)
@@ -456,7 +462,7 @@ def dq_checks(co: Issuer) -> list[dict]:
             a0 = g('A', i - 1) if i > 0 else None
             if _truthy(a) and _truthy(a0) and (a / a0 > 8 or a / a0 < 1 / 8):
                 add('block', 'jump', i, 'assets_jump', times=max(a / a0, a0 / a))
-        return out
+        return _series_checks(co, out)
     for i in range(grid['n']):
         a, e, liab, r = g('F1400', i), g('F1480', i), g('F1770', i), g('F2010', i)
         if a is None and r is None:
@@ -465,7 +471,7 @@ def dq_checks(co: Issuer) -> list[dict]:
             continue
         if a is not None and e is not None and liab is not None:
             pc = _gap_pct(a, e + liab)
-            if pc is None or pc > 3:
+            if pc is None or pc > BALANCE_ERROR_PCT:
                 add('block', 'bal', i, 'balance_gap', assets=a, sides=e + liab, pct=pc)
             elif pc > 0.5:
                 add('warn', 'bal', i, 'balance_drift', pct=pc)
@@ -497,6 +503,78 @@ def dq_checks(co: Issuer) -> list[dict]:
             ratio = r / r0
             if ratio > 8 or ratio < 1 / 8:
                 add('warn', 'jump', i, 'revenue_jump', times=max(ratio, 1 / ratio))
+    return _series_checks(co, out)
+
+
+# Lines a going concern of the kind does not hold at nought while the same
+# line is filled in its other reports: a nought there is an amount filed in
+# another line (TRSB's and UNVB's securities 2022–2023 sat in the header
+# line 4; INFB's loans from 2024). Measured on the 66 issuers of the local
+# catalogue copy (2026-12-21): 17 such runs, every one a misfiled or unread
+# line (AGBA, MCBA, TNBN loans at 0 beside 66–77% of assets a year away).
+ZERO_GAP_LINES = {
+    'bank': ('CASH', 'CBU', 'IB', 'TS', 'INVG', 'NL', 'DEP'),
+    'industry': ('F1012', 'F1140', 'F1210', 'F1320'),
+}
+# A neighbour counts as filled from this share of its period's assets.
+ZERO_GAP_MIN_SHARE = 0.01
+
+
+def _assets(co, i):
+    return co.g('A' if co.kind == 'bank' else 'F1400', i)
+
+
+def _balance_shown(co, i) -> bool:
+    """Whether the «Баланс» tab draws period i (issuer_view.balance_view)."""
+    if co.kind == 'bank':
+        return bank_checked(co)[i]['bal']
+    return _truthy(co.g('F1400', i)) and not bad_bal(co, i)
+
+
+def _series_checks(co: Issuer, out: list[dict]) -> list[dict]:
+    """Checks across periods and against what the tabs draw (problem report
+    20.12.2026 §4.4): a line at nought where the neighbouring reports fill it,
+    and a period whose report was read but whose balance the «Баланс» tab
+    leaves out."""
+    n = co.grid['n']
+
+    def add(lvl, row, y, code, **args):
+        out.append({'lvl': lvl, 'row': row, 'y': y, 'code': code, 'args': args})
+
+    # Periods with a balance, in order: a year without a report is skipped,
+    # not a neighbour at nought.
+    reported = [i for i in range(n) if _truthy(_assets(co, i))]
+
+    def filled(code, i):
+        v = co.g(code, i)
+        return v is not None and v >= ZERO_GAP_MIN_SHARE * _assets(co, i)
+
+    for code in ZERO_GAP_LINES[co.kind]:
+        k = 0
+        while k < len(reported):
+            if co.g(code, reported[k]):
+                k += 1
+                continue
+            end = k
+            while end < len(reported) and not co.g(code, reported[end]):
+                end += 1
+            left = reported[k - 1] if k > 0 else None
+            right = reported[end] if end < len(reported) else None
+            # Filled on one side at least, and nowhere a small amount: the
+            # series edge counts as no evidence either way.
+            sides = [s for s in (left, right) if s is not None]
+            if sides and all(filled(code, s) for s in sides):
+                for i in reported[k:end]:
+                    add('warn', 'zero', i, 'line_zero_gap', line=code,
+                        before=co.g(code, left) if left is not None else None,
+                        after=co.g(code, right) if right is not None else None)
+            k = end
+    explained = {c['y'] for c in out if c['row'] == 'bal' or (c['row'] == 'have' and c['code'] in ('no_report', 'no_annual_report'))}
+    for i in range(n):
+        if i in explained or _balance_shown(co, i):
+            continue
+        if any(row[i] is not None for row in co.d.values() if i < len(row)):
+            add('warn', 'bal', i, 'balance_not_shown')
     return out
 
 

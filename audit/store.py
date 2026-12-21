@@ -21,6 +21,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Iterable, Sequence
 
+from audit import withhold
 from audit.rules import ALL_RULES, BLOCKING, WARNING
 
 logger = logging.getLogger(__name__)
@@ -285,20 +286,21 @@ def update_finding(finding_id: int, *, status: str, note: str | None = None) -> 
 
 
 def blocking_index() -> dict[str, set[str]]:
-    """{TICKER: {metric, ...}} for open blocking findings.
+    """{TICKER: {field, ...}}: the published fields open blocking findings withhold.
 
     This is what makes the auditor more than a report: §12.2 says a blocking
     finding means the metric is NOT published. The serving layer reads this and
-    replaces the number with a dash and the reason.
+    replaces the number with a dash and the reason. The fields are those the
+    finding was recorded to withhold (audit/withhold.py), so the board and the
+    badge name the same ones.
     """
     out: dict[str, set[str]] = {}
     try:
         for row in find_findings(severity=BLOCKING, limit=5000):
-            ticker = str(row.get("ticker") or "").upper()
-            metric = row.get("metric")
-            if not ticker or not metric:
-                continue
-            out.setdefault(ticker, set()).add(metric)
+            fields, tickers = withhold.fields_of(row)
+            for ticker in tickers:
+                if ticker and fields:
+                    out.setdefault(ticker, set()).update(fields)
     except Exception:  # noqa: BLE001 — publication must survive an audit outage
         logger.exception("blocking index unavailable")
     return out
@@ -315,7 +317,12 @@ def ticker_badge(ticker: str) -> dict[str, Any]:
         "status": "blocking" if blocking else ("warning" if warnings else "ok"),
         "blocking": len(blocking),
         "warnings": len(warnings),
-        "metrics_withheld": sorted({r["metric"] for r in blocking if r["metric"]}),
+        # The published figures these findings take off the board and the
+        # company page — nothing else is «скрыто».
+        "metrics_withheld": sorted({f for r in blocking for f in withhold.fields_of(r)[0]}),
         "reasons": [r["message"] for r in blocking[:5]],
+        # What the page words in its own language (period, lines, amounts).
+        "blocking_findings": [{k: r.get(k) for k in ("rule_code", "metric", "message", "expected", "actual",
+                                                      "deviation", "input")} for r in blocking[:20]],
         "last_run_at": (run or {}).get("finished_at"),
     }

@@ -163,3 +163,101 @@ def test_a_stray_7g_gives_way_to_its_parts():
 def test_a_small_7g_nothing_confirms_is_not_taken():
     co, j = _bank(NL=3990, L7A=None, L7B=None, RES=None)
     assert m.bank_checked(co)[j]['NL'] is None
+
+
+# ------------------------------------------------- the data check (problem report 20.12.2026, §4)
+BANK_TOTALS = ('BANK_BS:14', 'BANK_BS:25', 'BANK_BS:30')
+
+
+def bank(columns, **lines):
+    """A bank of the given lines, amounts in millions as the report quotes them
+    (the statement store holds thousands)."""
+    return m.issuer('X', 'bank', columns, {k: [None if v is None else v * 1000 for v in vs] for k, vs in lines.items()})
+
+
+def balance_checks(co, i):
+    return [(c['lvl'], c['code']) for c in m.dq_checks(co) if c['y'] == i and c['row'] == 'bal']
+
+
+@pytest.mark.parametrize('assets, liabilities, equity, want', [
+    # OCBK, 9 months 2026: 1.03 trillion (7% of assets) apart — an error, not a «!».
+    (14_620_711, 12_000_000, 1_589_285, [('block', 'bank_balance_gap')]),
+    # TNBN, 9 months 2026: 266 bn (2.9%) apart, its equity line filed as 0.
+    (9_165_004, 8_899_076, 0, [('block', 'bank_balance_gap')]),
+    # Just over 1% is an error; between 0.5% and 1% a warning stays a warning.
+    (1_000_000, 900_000, 89_000, [('block', 'bank_balance_gap')]),
+    (1_000_000, 900_000, 93_000, [('warn', 'balance_drift')]),
+    # DRBK 2023: 484 m of 6.1 trillion is rounding, nothing to show.
+    (6_130_029, 5_000_000, 1_130_513, []),
+])
+def test_a_bank_balance_more_than_one_percent_apart_is_an_error(assets, liabilities, equity, want):
+    co = bank(['2025', '2026-09-30'], **{'BANK_BS:14': [assets, assets], 'BANK_BS:25': [liabilities, liabilities],
+                                        'BANK_BS:30': [equity, equity]})
+    i = co.grid['index']['asof:2026-09-30']
+    assert balance_checks(co, i) == want
+
+
+def test_an_enterprise_balance_more_than_one_percent_apart_is_an_error_and_leaves_the_ratios():
+    """BNGP 2018: 107.89 bn of assets against 109.86 bn of liabilities and equity
+    (1.8%) passed the former 3% bound. It is an error now, and like every year
+    whose balance is an error it is kept out of the ratios."""
+    lines = {'F1:400': [107_890_000, 107_890_000], 'F1:770': [23_440_000, 23_440_000], 'F1:480': [86_420_000, 84_450_000]}
+    co = m.issuer('X', 'industry', ['2024', '2025'], lines)
+    y2024, y2025 = co.grid['index']['2024'], co.grid['index']['2025']
+    assert balance_checks(co, y2024) == [('block', 'balance_gap')]
+    assert m.bad_bal(co, y2024) and not m.bad_bal(co, y2025)
+    assert balance_checks(co, y2025) == []
+
+
+def zero_runs(co):
+    return [(co.grid['keys'][c['y']], c['args']['line']) for c in m.dq_checks(co) if c['code'] == 'line_zero_gap']
+
+
+def test_a_zero_between_filled_years_is_flagged_on_every_zero_year():
+    """TRSB's securities (line 4а) were 0 in 2022 and 2023 between 1 160 bn in
+    2021 and 1 610 bn in 2024 — the amount sat in another line."""
+    years = ['2021', '2022', '2023', '2024']
+    co = bank(years, **{'BANK_BS:14': [9_000_000, 9_500_000, 10_000_000, 10_867_595], 'BANK_BS:4а': [1_159_794, 0, 0, 1_610_148],
+                        # A line outside the checked ones may start or end at nought (REPO).
+                        'BANK_BS:6': [0, 0, 0, 6_417_110],
+                        # Under 1% of the assets on a side, a zero is unremarkable.
+                        'BANK_BS:1': [50_000, 0, 60_000, 70_000]})
+    assert zero_runs(co) == [('2022', 'TS'), ('2023', 'TS')]
+    gap = next(c for c in m.dq_checks(co) if c['code'] == 'line_zero_gap')
+    assert gap['lvl'] == 'warn' and gap['args']['before'] == pytest.approx(1_159_794) and gap['args']['after'] == pytest.approx(1_610_148)
+
+
+def test_a_zero_at_either_end_of_the_series_counts_when_the_other_side_is_filled():
+    """In the catalogue's years TRSB's and UNVB's securities open the series at 0
+    (2022–2023), and INFB's loans close it at 0 from 2024 after 6.4 trillion
+    (67% of assets). A year with no report in between is skipped, not a zero."""
+    co = bank(['2021', '2022', '2023', '2024', '2025'], **{
+        'BANK_BS:14': [None, 8_231_824, 9_449_984, 10_867_595, 14_332_294],
+        'BANK_BS:4а': [None, 0, 0, 1_610_148, 2_517_085],
+        'BANK_BS:7г': [None, 6_418_511, 7_000_000, 0, 0],
+        # Interbank placements at nought beside 0.5% of the assets: a business without them.
+        'BANK_BS:3': [None, 0, 41_000, 50_000, 60_000]})
+    assert zero_runs(co) == [('2022', 'TS'), ('2023', 'TS'), ('2024', 'NL'), ('2025', 'NL')]
+    after = next(c for c in m.dq_checks(co) if c['code'] == 'line_zero_gap' and c['args']['line'] == 'NL')
+    assert after['args']['after'] is None and after['args']['before'] == pytest.approx(7_000_000)
+
+
+def test_a_line_never_filled_is_not_a_zero_gap():
+    co = bank(['2024', '2025'], **{'BANK_BS:14': [1_000_000, 1_100_000], 'BANK_BS:4а': [0, 0]})
+    assert zero_runs(co) == []
+
+
+def test_a_filed_period_missing_from_the_balance_tab_is_flagged():
+    """SQBN 2024 and its nine months of 2026: the income statement was read, the
+    bank balance was not, so the period vanished from «Баланс» while the check
+    showed «Баланс сходится ✓»."""
+    from server.catalog import issuer_view as v
+    co = bank(['2024', '2025', '2026-09-30'], **{
+        'BANK_BS:14': [None, 102_438_660, None], 'BANK_BS:25': [None, 90_563_494, None], 'BANK_BS:30': [None, 11_875_166, None],
+        'BANK_PL:1л': [10, 10_798_148, 8_093_862], 'BANK_PL:11': [13, 1_880_069, 1_207_043]})
+    keys = co.grid['keys']
+    shown = {k for k, p in zip(keys, v.balance_view(co)['periods']) if p is not None}
+    assert shown == {'2025'}
+    flagged = {keys[c['y']]: (c['lvl'], c['code']) for c in m.dq_checks(co) if c['row'] == 'bal'}
+    # Years with no report at all stay «нет отчёта», not «не показан».
+    assert flagged == {'2024': ('warn', 'balance_not_shown'), 'asof:2026-09-30': ('warn', 'balance_not_shown')}
