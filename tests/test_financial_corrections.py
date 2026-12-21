@@ -187,6 +187,13 @@ def test_every_correction_reaches_the_public_api_in_full_uzs(monkeypatch, tmp_pa
                 correction.ticker, f"{correction.period[:4]}Q{int(correction.period[-1]) - 1}")
             expected -= prior["operating_expenses"].value_thousands_uzs
         public_field = "net_revenue" if correction.field == "revenue" else correction.field
+        if any(gap.get("period") == period and gap.get("code") == "BALANCE_MISMATCH"
+               and public_field in gap.get("fields", ()) for gap in body["data_gaps"]):
+            # A registered balance whose sides disagree — as filed (TNGB
+            # 2025Q3) — is withheld with its note, never shown as a figure.
+            assert (correction.ticker, correction.period) in UNBALANCED_AS_REGISTERED
+            assert period not in body["series"][public_field]["values"]
+            continue
         if not expected and any(body["series"][public_field]["values"].values()):
             # A nought where the line is filled in other periods (GRBK 2024
             # total assets 0 beside 1.94 tn of liabilities) is shown blank
@@ -213,3 +220,37 @@ def test_reviewed_insurer_year_end_overlay_matches_current_source_column():
         assert registered[field].value_thousands_uzs==pytest.approx(filed[field])
     # Closing amounts must reconcile with the explicitly filed assets.
     assert sum(registered[f].value_thousands_uzs for f in ['total_equity','total_liabilities'])==pytest.approx(filed['total_assets'])
+
+
+# Registered periods whose balance does not add up, and why each stays so.
+UNBALANCED_AS_REGISTERED = {
+    # The filing's own error, copied faithfully: Openinfo report 1169
+    # (to_pdf25777) states line 14 «Итого активов» 6 459 914 352 while 25 + 30
+    # = line 31 = 5 238 374 535 + 1 311 539 817 = 6 549 914 352 thousand.
+    ('TNGB', '2025Q3'): 'filing',
+    # A bank row left to the bank-form review: line 25 «Итого обязательств»
+    # 169 394 413 beside 12 201 759 061 of assets and 1 020 971 144 of equity.
+    # The annual (to_pdf30536) is not in this catalogue to check it against.
+    ('OCBK', '2025Q4'): 'unverified',
+}
+
+
+def test_every_registered_balance_adds_up():
+    """An insurer's liabilities are its net reserves (section II, стр.580−670)
+    plus section III (стр.730+930). ALSM 2015, TMYS 2021 and UZINP 2019 were
+    registered with section III alone — 1 582 186 200 beside 43 027 122 200 of
+    assets and 17 380 099 900 of equity — and the company page printed a
+    balance 56% short. Their filings (Openinfo to_pdf1996, to_pdf17800,
+    to_pdf14467) add up with both sections."""
+    periods = {}
+    for row in fc.financial_corrections():
+        periods.setdefault((row.ticker, row.period), {})[row.field] = row.value_thousands_uzs
+    broken = {}
+    for key, fields in periods.items():
+        if not {'total_assets', 'total_equity', 'total_liabilities'} <= fields.keys() or not fields['total_assets']:
+            continue
+        gap = fields['total_assets'] - fields['total_equity'] - fields['total_liabilities']
+        if abs(gap) > 0.001 * abs(fields['total_assets']):
+            broken[key] = gap
+    assert broken.keys() == UNBALANCED_AS_REGISTERED.keys()
+    assert fc.corrections_for('ALSM', '2015Q4')['total_liabilities'].value_thousands_uzs == 25_647_022.3

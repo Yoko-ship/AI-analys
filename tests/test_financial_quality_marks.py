@@ -66,3 +66,145 @@ def test_two_sibling_lines_with_one_value_are_withheld():
     assert series['customer_funds']['values'] == {'2021': 619.667159 * bn}
     assert series['net_profit']['values'] == {'2021': 5 * bn}
     assert {'period': '2021', 'code': 'LINES_COPIED', 'fields': ['demand_deposits', 'term_deposits']} in data['data_gaps']
+
+
+thousand = 1_000
+
+
+def balance(assets, equity, liabilities, period='2024', **ratios):
+    series = {'total_assets': money({period: assets * thousand}),
+              'total_equity': money({period: equity * thousand}),
+              'total_liabilities': money({period: liabilities * thousand})}
+    for name, value in ratios.items():
+        series[name] = {'unit': '%', 'money': False, 'values': {period: value}}
+    return {'periods': [period], 'series': series, 'data_gaps': []}
+
+
+def test_a_filed_balance_whose_sides_disagree_is_withheld_with_its_ratios():
+    """BIOK's 2024 annual (Openinfo report 5494) states «Всего по активу» 400 =
+    94 799 303 thousand — 2023's figure — and «Всего по пассиву» 780 = 480 +
+    770 = 111 178 602 + 26 207 266 = 137 385 868. Which side is right the
+    filing cannot say, so none of the three totals is shown as a figure, nor
+    a ratio struck on them; the note names the lines."""
+    data = balance(94_799_303, 111_178_602, 26_207_266, roa=33.7, debt_ratio=27.6, net_margin=13.4)
+    quality_marks.apply(data)
+    series = data['series']
+    for field in ('total_assets', 'total_equity', 'total_liabilities', 'roa', 'debt_ratio'):
+        assert '2024' not in series[field]['values'], field
+    assert series['net_margin']['values'] == {'2024': 13.4}
+    gap = next(g for g in data['data_gaps'] if g['code'] == 'BALANCE_MISMATCH')
+    assert gap['period'] == '2024'
+    assert gap['fields'] == ['total_assets', 'total_equity', 'total_liabilities']
+    assert gap['assets'] == 94_799_303 * thousand
+    assert gap['equity_and_liabilities'] == 137_385_868 * thousand
+
+
+def test_a_two_billion_gap_is_a_mismatch_too():
+    """BNGP 2018 (report 2708): 400 = 780 = 107 889 274 thousand, while 480 +
+    770 = 86 417 229 + 23 437 056 = 109 854 285 — 1.8% of the balance."""
+    data = balance(107_889_274, 86_417_229, 23_437_056, period='2018')
+    quality_marks.apply(data)
+    assert not data['series']['total_assets']['values']
+    assert [g['code'] for g in data['data_gaps']] == ['BALANCE_MISMATCH']
+
+
+def test_rounding_of_a_bank_balance_is_not_a_mismatch():
+    """GRBK 2025: assets 4 358 519 496 against 4 358 547 thousand-odd on the
+    other side (−28 million UZS, 0.0006%), DRBK 2023: −484 million on 6.13
+    trillion. Lines rounded one by one, not a broken balance; MXUS 2023 adds
+    up to the thousand."""
+    for assets, equity, liabilities in [(4_358_519_496, 552_060_543, 3_806_486_953),
+                                        (6_130_029_000, 820_000_000, 5_310_513_000),
+                                        (15_120_055.9, 12_369_498.6, 2_750_557.3)]:
+        data = balance(assets, equity, liabilities)
+        quality_marks.apply(data)
+        assert data['series']['total_assets']['values'] == {'2024': assets * thousand}
+        assert not data['data_gaps']
+
+
+def test_a_balance_missing_a_side_is_not_judged():
+    data = balance(94_799_303, 111_178_602, 26_207_266)
+    del data['series']['total_liabilities']
+    quality_marks.apply(data)
+    assert data['series']['total_assets']['values'] == {'2024': 94_799_303 * thousand}
+    assert not data['data_gaps']
+
+
+def _biok(monkeypatch, tmp_path, opening_equity):
+    import asyncio
+    from catalogue import financial_store
+    from catalogue.storage import get_catalog_conn
+    from server.company import financials
+
+    monkeypatch.setenv('CATALOG_DB_PATH', str(tmp_path / 'biok.db'))
+    c = get_catalog_conn()
+    with c:
+        c.execute("INSERT INTO catalog_companies(ticker,company_name,org_id) VALUES ('BIOK','Biokimyo','396')")
+    c.close()
+    financial_store.upsert_financials_cache('BIOK', 'NSBU', 2024, 0, {
+        'revenue': 238093340, 'net_income': 31978705, 'total_assets': 94799303,
+        'total_equity': 111178602, 'total_liabilities': 26207266,
+        'balance': {'assets_end': 94799303, 'equity_end': 111178602}})
+    financial_store.upsert_financials_cache('BIOK', 'NSBU', 2025, 1, {
+        'total_assets': 138999125, 'total_equity': 114650987, 'total_liabilities': 24348138,
+        'balance': {'assets_start': 137385868, 'equity_start': opening_equity}})
+    return asyncio.run(financials.financial_series('BIOK'))
+
+
+def test_the_finance_table_names_the_filing_whose_opening_settled_the_assets(monkeypatch, tmp_path):
+    result = _biok(monkeypatch, tmp_path, 111178602)
+    assert result['series']['total_assets']['values']['2024'] == 137385868 * thousand
+    assert result['series']['total_equity']['values']['2024'] == 111178602 * thousand
+    note = next(g for g in result['data_gaps'] if g['code'] == 'ASSETS_FROM_NEXT_OPENING')
+    assert note == {'period': '2024', 'code': 'ASSETS_FROM_NEXT_OPENING', 'fields': ['total_assets'],
+                    'severity': 'info', 'filed_value': 94799303 * thousand, 'source_periods': ['2025Q1']}
+    assert not any(g['code'] == 'BALANCE_MISMATCH' for g in result['data_gaps'])
+
+
+def test_the_finance_table_withholds_a_balance_no_later_filing_settles(monkeypatch, tmp_path):
+    result = _biok(monkeypatch, tmp_path, 111178000)
+    assert '2024' not in result['series']['total_assets']['values']
+    assert '2024' not in result['series'].get('roa', {}).get('values', {})
+    assert result['series']['net_profit']['values']['2024'] == 31978705 * thousand
+    assert any(g['code'] == 'BALANCE_MISMATCH' and g['period'] == '2024' for g in result['data_gaps'])
+
+
+def test_ratios_the_source_built_on_the_replaced_assets_are_withheld():
+    # BIOK 2024: the feed's ROA 33.73% and debt ratio 27.64% divide by the
+    # filed 94 799 303; on the settled 137 385 868 they would be 23.28% and
+    # 19.08%. ROE does not use assets and stays.
+    data = balance(137_385_868, 111_178_602, 26_207_266)
+    data['series'].update({name: {'unit': '%', 'values': {'2024': value}} for name, value in
+                           (('roa', 33.73), ('debt_ratio', 27.64), ('roe', 46.62))})
+    data['data_gaps'] = [{'period': '2024', 'code': 'ASSETS_FROM_NEXT_OPENING', 'fields': ['total_assets'],
+                          'filed_value': 94_799_303 * thousand, 'source_periods': ['2025Q1', '2025Q3']}]
+    quality_marks.apply(data)
+    assert data['series']['roa']['values'] == {}
+    assert data['series']['debt_ratio']['values'] == {}
+    assert data['series']['roe']['values'] == {'2024': 46.62}
+    assert data['series']['total_assets']['values'] == {'2024': 137_385_868 * thousand}
+    note = next(g for g in data['data_gaps'] if g['code'] == 'RATIO_ON_REPLACED_ASSETS')
+    assert note == {'period': '2024', 'code': 'RATIO_ON_REPLACED_ASSETS', 'fields': ['roa', 'debt_ratio']}
+
+
+def test_a_balance_without_a_replaced_total_keeps_its_ratios():
+    data = balance(137_385_868, 111_178_602, 26_207_266)
+    data['series']['roa'] = {'unit': '%', 'values': {'2024': 23.28}}
+    quality_marks.apply(data)
+    assert data['series']['roa']['values'] == {'2024': 23.28}
+    assert not data['data_gaps']
+
+
+def test_the_passport_of_a_settled_total_names_the_opening_not_the_filed_cell(monkeypatch, tmp_path):
+    import asyncio
+    from server.company import financials
+
+    _biok(monkeypatch, tmp_path, 111178602)
+    passport = asyncio.run(financials.financial_passport('BIOK', '2024', 'total_assets'))
+    assert passport['status'] == 'NEXT_OPENING'
+    assert passport['value'] == 137385868 * thousand
+    assert passport['filed_value'] == 94799303 * thousand
+    assert passport['source_periods'] == ['2025Q1']
+    # A total the filing settles itself keeps its ordinary passport.
+    other = asyncio.run(financials.financial_passport('BIOK', '2024', 'total_equity'))
+    assert other['status'] != 'NEXT_OPENING'

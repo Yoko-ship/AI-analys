@@ -1067,32 +1067,52 @@ def _fin_row_fields(row: Any) -> dict[str, Any]:
 
 
 def _corroborate_annual_assets(conn, annual):
-    """Recover an omitted asset total from a matching next-year opening balance."""
+    """Settle an annual asset total from the next year's opening balance.
+
+    Two shapes, one witness. The total is omitted (ORGS 2025 leaves line 400
+    at nought beside lines 480 and 770), or it contradicts the filing's own
+    funding side (BIOK's 2024 annual 5494 repeats 2023's assets, 94 799 303,
+    beside 480 + 770 = 137 385 868). Every filing of the following year opens
+    with this year-end — its Q1–Q3 quarterlies and its annual — and where they
+    state one opening whose equity is the filed equity and whose assets are
+    the filed equity + liabilities, that is the year-end the filing meant.
+    Otherwise the total stays as filed, and the Финансы table withholds a
+    balance whose sides disagree (server.company.quality_marks).
+
+    The row then says so — ``assets_confirmed_by`` names the filed amount and
+    the periods whose opening replaced it — so the page notes the source
+    rather than correcting the filing silently.
+    """
     from data_quality import held_public_periods
 
-    if annual['quarter'] or annual['total_assets'] not in (None, 0):
+    if annual['quarter']:
         return annual
-    equity, liabilities = annual['total_equity'], annual['total_liabilities']
+    equity, liabilities, filed = annual['total_equity'], annual['total_liabilities'], annual['total_assets']
     if equity is None or liabilities is None or liabilities < 0 or equity + liabilities <= 0:
+        return annual
+    if filed not in (None, 0) and not catalogue_fields.balance_mismatch(filed, equity, liabilities):
         return annual
     ticker, following = annual['ticker'], annual['year'] + 1
     held = held_public_periods(ticker, 'NSBU')
     balances = conn.execute(
         "SELECT quarter,balance_period FROM catalog_financials WHERE ticker=? AND form='NSBU' "
-        "AND year=? AND quarter BETWEEN 1 AND 3 AND balance_period IS NOT NULL",
+        "AND year=? AND quarter BETWEEN 0 AND 3 AND balance_period IS NOT NULL ORDER BY quarter",
         (ticker, following))
-    openings = set()
+    openings, periods = set(), []
     for row in balances:
-        if f"{following}Q{row['quarter']}" in held:
+        period = f"{following}Q{row['quarter'] or 4}"
+        if period in held:
             continue
         balance = catalogue_codecs._decode_balance_period(row['balance_period']) or {}
         assets, capital = balance.get('assets_start'), balance.get('equity_start')
         if assets is not None and assets > 0 and capital is not None:
             openings.add((assets, capital))
+            periods.append(period)
     if len(openings) == 1:
         assets, capital = openings.pop()
         if capital == equity and abs(assets - equity - liabilities) <= 1:
-            return {**dict(annual), 'total_assets': assets}
+            return {**dict(annual), 'total_assets': assets,
+                    'assets_confirmed_by': {'filed': filed, 'periods': periods}}
     return annual
 
 
@@ -1226,6 +1246,8 @@ def get_financials_series(ticker: str, form: str = "NSBU") -> dict[str, dict[str
     for row in sorted(fin, key=lambda r: r["ticker"] == t):
 
         out.setdefault(str(row["year"]), {}).update(_fin_row_fields(row))
+        if "assets_confirmed_by" in row.keys():
+            out[str(row["year"])]["assets_confirmed_by"] = row["assets_confirmed_by"]
 
     if december:
         from financial_ingestion import quarterly_comparative

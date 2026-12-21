@@ -160,6 +160,25 @@ def _board_says_preferred(row: dict[str, Any]) -> bool:
     return str(row.get("share_type") or "").strip().lower() == "preferred"
 
 
+def _traded_since_listing(row: dict[str, Any], listing: dict[str, Any]) -> bool:
+    """The board prices the class at a trade the listing's cap predates.
+
+    The listing's cap is shares × the price of the collector's last run; the
+    board values the same shares at the live price, and the company card
+    prints the board's figure. Valuing the issuer at the older price put two
+    caps of one class on the card (GRBK 2026-12: 18 322,3 млрд beside
+    «капитализация эмитента» 17 989,7 млрд) and struck P/E and P/B on the
+    figure the reader could not see. Without a dated listing price there is
+    nothing to compare, and the listing's cap stands.
+    """
+    price = row.get("last_price")
+    row_day = catalogue_market_store._parse_day(row.get("last_trade_date"))
+    listing_day = catalogue_market_store._parse_day(listing.get("last_trade_date"))
+    if not price or row_day is None or listing_day is None:
+        return False
+    return row_day > listing_day or (row_day == listing_day and price != listing.get("last_price"))
+
+
 def _multiples_payload(inputs: dict[str, Any]) -> dict[str, Any]:
     """Issuer-level multiples for every listed share class (ТЗ §8)."""
     securities, financials, ratios = (inputs["securities"], inputs["financials"],
@@ -180,7 +199,7 @@ def _multiples_payload(inputs: dict[str, Any]) -> dict[str, Any]:
     # classes that actually traded or is honestly incomplete.
     def _market_input(ticker: str, row: dict[str, Any], shares: Any) -> dict[str, Any]:
         listing = listings.get(ticker) or {}
-        if listing.get("market_cap"):
+        if listing.get("market_cap") and not _traded_since_listing(row, listing):
             shares = listing.get("shares_outstanding") or shares
             row = {
                 **listing,

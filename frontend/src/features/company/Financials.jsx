@@ -2,6 +2,7 @@ import { dataFetch as fetch } from "../../session/dataFetch.js";
 import { downloadFile } from "../../session/download.js";
 import { safeHref } from "../../lib/safeHref.js";
 import { formatBillionAmount } from "../../lib/numberFormat.js";
+import { reportPeriodLabel } from "../../lib/reportingLabels.js";
 import { roundedDisplayValue } from "../../lib/format.js";
 import { nearestPointIndex } from "../../lib/geometry.js";
 import { continuousPoints } from "../../lib/financialHistory.js";
@@ -535,6 +536,38 @@ function CompanySplitsTable({ items, lang }) {
   );
 }
 
+// «отчётов за 3 и 9 мес. 2025» — the filings whose opening balance settled a
+// year-end, named the way a reader says them, never as 2025Q1.
+function openingFilings(periods = [], lang = "ru") {
+  const language = lang === "uz" || lang === "en" ? lang : "ru";
+  const byYear = new Map();
+  for (const period of periods) {
+    const match = /^(\d{4})Q([1-4])$/.exec(String(period));
+    if (!match) continue;
+    const entry = byYear.get(match[1]) || { months: [], annual: false };
+    if (match[2] === "4") entry.annual = true; else entry.months.push(Number(match[2]) * 3);
+    byYear.set(match[1], entry);
+  }
+  const and = { ru: " и ", uz: " va ", en: " and " }[language];
+  const parts = [];
+  let count = 0;
+  for (const [year, { months, annual }] of byYear) {
+    count += months.length + (annual ? 1 : 0);
+    if (months.length) parts.push({
+      ru: `${months.join(and)} мес. ${year}`,
+      uz: `${year} yil ${months.join(and)} oylik`,
+      en: `${months.map((m) => `${m}-month`).join(and)} ${year}`,
+    }[language]);
+    if (annual) parts.push({ ru: `${year} год`, uz: `${year} yillik`, en: `${year} annual` }[language]);
+  }
+  const list = parts.join(and);
+  if (language === "ru") return `${count > 1 ? "отчётов" : "отчёта"} за ${list}`;
+  if (language === "uz") return `${list} ${count > 1 ? "hisobotlaridan" : "hisobotidan"}`;
+  return `the ${list} ${count > 1 ? "filings" : "filing"}`;
+}
+
+const billions = (value, lang) => `${formatBillionAmount(value / 1e9, lang)} ${{ ru: "млрд", uz: "mlrd", en: "bn" }[lang === "uz" || lang === "en" ? lang : "ru"]}`;
+
 function FinancialPassportDialog({ passport, loading, field, rowLabel, period, lang, onClose }) {
   const [downloadError, setDownloadError] = React.useState('');
   const openDocument = (event, open) => {
@@ -569,7 +602,9 @@ function FinancialPassportDialog({ passport, loading, field, rowLabel, period, l
     ? t("Источник подтверждён", "Manba tasdiqlangan", "Source linked")
     : passport?.status === "DERIVED"
       ? t("Рассчитано платформой", "Platforma hisoblagan", "Calculated by the platform")
-      : t("Паспорт источника недоступен", "Manba pasporti mavjud emas", "Source passport unavailable");
+      : passport?.status === "NEXT_OPENING"
+        ? t("Итог на начало следующего года", "Keyingi yil boshidagi jami", "Next year's opening balance")
+        : t("Паспорт источника недоступен", "Manba pasporti mavjud emas", "Source passport unavailable");
 
   return createPortal((
     <div className="company-insight-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
@@ -616,7 +651,13 @@ function FinancialPassportDialog({ passport, loading, field, rowLabel, period, l
                 <p>{t("Это расчёт платформы. Откройте входные значения в таблице, чтобы увидеть их источники.", "Bu platforma hisobi. Manbalarni ko‘rish uchun jadvaldagi kirish qiymatlarini oching.", "This is a platform calculation. Open its input values in the table to inspect their filing sources.")}</p>
               </section>
             )}
-            {passport?.status !== "SOURCED" && passport?.status !== "DERIVED" && (
+            {passport?.status === "NEXT_OPENING" && (
+              <p className="financial-passport-reason">{t(
+                `Годовой отчёт указывает итог актива ${billions(passport.filed_value, lang)}, и он не сходится с капиталом и обязательствами того же отчёта. Показано ${billions(passport.value, lang)} — итог на начало следующего года из ${openingFilings(passport.source_periods, lang)}.`,
+                `Yillik hisobotda aktiv jami ${billions(passport.filed_value, lang)}, u shu hisobotdagi kapital va majburiyatlarga mos kelmaydi. ${billions(passport.value, lang)} ko‘rsatilgan — keyingi yil boshidagi jami, ${openingFilings(passport.source_periods, lang)} olingan.`,
+                `The annual states total assets of ${billions(passport.filed_value, lang)}, which does not match its own equity and liabilities. Shown is ${billions(passport.value, lang)}, the next year's opening balance from ${openingFilings(passport.source_periods, lang)}.`)}</p>
+            )}
+            {passport?.status !== "SOURCED" && passport?.status !== "DERIVED" && passport?.status !== "NEXT_OPENING" && (
               <p className="financial-passport-reason">{
                 passport?.status === "NO_SOURCE_PASSPORT"
                   ? t("Значение взято из строк формы отчёта; отдельный паспорт источника для этого показателя пока не заведён.", "Qiymat hisobot shakli satrlaridan olingan; bu ko‘rsatkich uchun alohida manba pasporti hali yaratilmagan.", "The value is taken from the filing's form lines; no separate source passport is defined for this indicator yet.")
@@ -628,7 +669,7 @@ function FinancialPassportDialog({ passport, loading, field, rowLabel, period, l
             {passport?.reason && passport?.status === "SOURCED" && <p className="financial-passport-reason">{passport.reason}</p>}
             {passport?.filing_links?.map(({ url, period, code }) => (
               <a key={url} className="company-insight-action" href={safeHref(url)} target="_blank" rel="noreferrer">
-                {t("Открыть отчёт", "Hisobotni ochish", "Open filing")} · {period} · {code} ↗
+                {t("Открыть отчёт", "Hisobotni ochish", "Open filing")} · {/^\d{4}Q[1-4]$/.test(String(period)) ? reportPeriodLabel(period, lang, true) : period}{code ? ` · ${code}` : ""} ↗
               </a>
             ))}
             {source?.excel_url && <a className="company-insight-action" href={safeHref(source.excel_url)} target="_blank" rel="noreferrer">{t("Открыть Excel-отчёт ↗", "Excel hisobotni ochish ↗", "Open Excel report ↗")}</a>}
@@ -694,6 +735,27 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
       `Отдельного отчёта за год нет: цифры взяты из колонки «прошлый год» годового отчёта за ${gap.source_year}.`,
       `Yil uchun alohida hisobot yo‘q: raqamlar ${gap.source_year} yillik hisobotining «o‘tgan yil» ustunidan olingan.`,
       `No filing of its own: figures taken from the prior-year column of the ${gap.source_year} annual.`);
+    if (code === "BALANCE_MISMATCH") {
+      const sides = Number.isFinite(gap.assets) && Number.isFinite(gap.equity_and_liabilities);
+      return t(
+        `Итог актива${sides ? ` (${billions(gap.assets, lang)})` : ""} не равен сумме капитала и обязательств${sides ? ` (${billions(gap.equity_and_liabilities, lang)})` : ""}; какой из итогов верен, установить нельзя — значения не показаны.`,
+        `Aktiv jami${sides ? ` (${billions(gap.assets, lang)})` : ""} kapital va majburiyatlar yig‘indisiga${sides ? ` (${billions(gap.equity_and_liabilities, lang)})` : ""} teng emas; qaysi jami to‘g‘riligini aniqlab bo‘lmaydi — qiymatlar ko‘rsatilmagan.`,
+        `Total assets${sides ? ` (${billions(gap.assets, lang)})` : ""} do not equal equity plus liabilities${sides ? ` (${billions(gap.equity_and_liabilities, lang)})` : ""}; which is right cannot be told, so none of them is shown.`);
+    }
+    if (code === "ASSETS_FROM_NEXT_OPENING") {
+      const filed = Number.isFinite(gap.filed_value) && gap.filed_value > 0;
+      return filed ? t(
+        `Итог актива в годовом отчёте (${billions(gap.filed_value, lang)}) не сходится с капиталом и обязательствами; показан итог на начало следующего года из ${openingFilings(gap.source_periods, lang)}.`,
+        `Yillik hisobotdagi aktiv jami (${billions(gap.filed_value, lang)}) kapital va majburiyatlarga mos kelmaydi; keyingi yil boshidagi jami ${openingFilings(gap.source_periods, lang)} olingan.`,
+        `The annual's total assets (${billions(gap.filed_value, lang)}) do not match its equity and liabilities; shown is the next year's opening balance from ${openingFilings(gap.source_periods, lang)}.`) : t(
+        `Итог актива в годовом отчёте не заполнен; показан итог на начало следующего года из ${openingFilings(gap.source_periods, lang)}.`,
+        `Yillik hisobotda aktiv jami to‘ldirilmagan; keyingi yil boshidagi jami ${openingFilings(gap.source_periods, lang)} olingan.`,
+        `The annual leaves total assets blank; shown is the next year's opening balance from ${openingFilings(gap.source_periods, lang)}.`);
+    }
+    if (code === "RATIO_ON_REPLACED_ASSETS") return t(
+      "Источник рассчитал коэффициент по итогу актива из годового отчёта, который здесь заменён итогом на начало следующего года; коэффициент не показан.",
+      "Manba koeffitsiyentni yillik hisobotdagi aktiv jamidan hisoblagan, u bu yerda keyingi yil boshidagi jami bilan almashtirilgan; koeffitsiyent ko‘rsatilmagan.",
+      "The source computed this ratio from the annual's total assets, which is replaced here by the next year's opening balance; the ratio is not shown.");
     if (code === "EMPTY_SOURCE_FILING") return t("В источнике опубликован пустой баланс.", "Manbada bo‘sh balans e'lon qilingan.", "The source filing contains an empty balance sheet.");
     if (code === "INCONSISTENT_CUMULATIVE_INCOME") return t("Показатели дохода в отчётах противоречат друг другу.", "Hisobotlardagi daromad ko‘rsatkichlari bir-biriga zid.", "Income figures conflict between source filings.");
     if (code === "EMPTY_REPORT") return t("Отчёт за этот период опубликован пустым: все строки — нули.", "Bu davr hisoboti bo‘sh e’lon qilingan: barcha satrlar nol.", "The filing for this period was published empty: every line is nought.");
@@ -721,7 +783,7 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
   const byLine = dataGaps.reduce((groups, gap) => {
     const fields = (gap.fields || (gap.field ? [gap.field] : [])).filter(labelled);
     for (const field of fields.length ? fields : [""]) {
-      const key = `${gap.code}:${field}:${gap.source_year ?? ""}:${gap.required_period ? "q" : ""}`;
+      const key = `${gap.code}:${field}:${gap.source_year ?? ""}:${(gap.source_periods || []).join("+")}:${gap.assets ?? gap.filed_value ?? ""}:${gap.required_period ? "q" : ""}`;
       const group = groups.get(key) || { ...gap, fields: field ? [field] : [], periods: [] };
       if (!group.periods.includes(gap.period)) group.periods.push(gap.period);
       groups.set(key, group);
@@ -731,7 +793,7 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
   // Lines with one reason over the same years share a bullet.
   const gapRows = [...[...byLine.values()].reduce((merged, group) => {
     const periods = [...group.periods].sort();
-    const key = `${group.code}:${group.source_year ?? ""}:${group.required_period ? "q" : ""}:${periods.join(",")}`;
+    const key = `${group.code}:${group.source_year ?? ""}:${(group.source_periods || []).join("+")}:${group.assets ?? group.filed_value ?? ""}:${group.required_period ? "q" : ""}:${periods.join(",")}`;
     const row = merged.get(key) || { ...group, key, periods, fields: [] };
     row.fields = [...row.fields, ...group.fields];
     return merged.set(key, row);

@@ -107,3 +107,66 @@ test('notes name their line, merge repeated years and never print undefined', as
   await expect(page.locator('details.panel')).not.toContainText('earning_assets_estimate');
   await expect(notes.filter({hasText: '2020'})).toContainText('2021 annual');
 });
+
+test('a balance whose sides disagree is blank with its reason; a settled year-end names its source', async ({page}) => {
+  // BNGP 2018 (report 2708): «Всего по активу» 107.9 bn against 480 + 770 =
+  // 109.9 bn. BIOK 2024 (report 5494) repeats 2023's assets; the year-end is
+  // the opening of its 2025 quarterlies.
+  await page.addInitScript(() => {
+    localStorage.setItem('uz_stock_analyzer_token', 'member-documents');
+    localStorage.setItem('uz_stock_analyzer_language', 'en');
+    sessionStorage.setItem('uz_sponsor_seen', '1');
+  });
+  const money = values => ({money: true, unit: 'UZS', values});
+  const fields = ['total_assets', 'total_equity', 'total_liabilities'];
+  await page.route('**/api/**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/auth/me') return route.fulfill({json: {user: {id: 7, email: 'reader@example.test'}}});
+    if (url.pathname === '/api/company/BNGP/financials') {
+      return route.fulfill({json: {ok: true, standard: 'NSBU', organization_type: 'industry', periods: ['2018', '2017'],
+        series: {net_revenue: money({2017: 90e9, 2018: 95e9}), total_assets: money({2017: 190.14e9}),
+          total_equity: money({2017: 117.04e9}), total_liabilities: money({2017: 73.1e9})},
+        data_gaps: [{period: '2018', code: 'BALANCE_MISMATCH', fields, assets: 107.889e9, equity_and_liabilities: 109.854e9}]}});
+    }
+    if (url.pathname === '/api/company/BIOK/financials') {
+      return route.fulfill({json: {ok: true, standard: 'NSBU', organization_type: 'industry', periods: ['2024', '2023'],
+        series: {total_assets: money({2023: 94.8e9, 2024: 137.39e9}), total_equity: money({2023: 93.73e9, 2024: 111.18e9}),
+          total_liabilities: money({2023: 1.07e9, 2024: 26.21e9})},
+        data_gaps: [{period: '2024', code: 'ASSETS_FROM_NEXT_OPENING', fields: ['total_assets'], severity: 'info',
+          filed_value: 94.8e9, source_periods: ['2025Q1', '2025Q3']}]}});
+    }
+    if (url.pathname === '/api/company/BIOK/financials/passport') {
+      return route.fulfill({json: {ok: true, status: 'NEXT_OPENING', period: '2024', field: 'total_assets',
+        value: 137.39e9, filed_value: 94.8e9, source_periods: ['2025Q1', '2025Q3'],
+        filing_links: [{url: 'https://new-api.openinfo.uz/api/v2/reports/export-excel/?report_id=16816', period: '2025Q1', code: ''}]}});
+    }
+    return route.fulfill({json: {ok: true, items: [], companies: [], securities: {}}});
+  });
+  const row = label => page.locator('.fin-table tbody tr').filter({has: page.locator('th', {hasText: label})}).first();
+
+  await page.goto('/company/BNGP?tab=financials');
+  await page.getByRole('button', {name: 'Table', exact: true}).click();
+  await page.getByRole('button', {name: 'Balance Sheet', exact: true}).click();
+  const assets2018 = row('Total Assets').locator('td').last();
+  await expect(assets2018).toHaveText('—');
+  await expect(assets2018).toHaveAttribute('title', /Total assets \(107\.89 bn\) do not equal equity plus liabilities \(109\.85 bn\)/);
+  await expect(page.locator('details.panel')).toContainText('2018');
+  await expect(page.locator('details.panel')).not.toContainText('undefined');
+
+  await page.goto('/company/BIOK?tab=financials');
+  await page.getByRole('button', {name: 'Table', exact: true}).click();
+  await page.getByRole('button', {name: 'Balance Sheet', exact: true}).click();
+  await expect(row('Total Assets').locator('td').last()).not.toHaveText('—');
+  const note = page.locator('details.panel li').filter({hasText: 'opening balance'});
+  await expect(note).toContainText('(94.8 bn)');
+  await expect(note).toContainText('the 3-month and 9-month 2025 filings');
+  await expect(note).not.toContainText('undefined');
+  // The value's passport names the opening, not the rejected filed cell.
+  await row('Total Assets').locator('td').last().getByRole('button').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText("Next year's opening balance");
+  await expect(dialog).toContainText('total assets of 94.8 bn');
+  await expect(dialog).toContainText('Shown is 137.39 bn');
+  await expect(dialog.getByRole('link')).toContainText('3 months 2025');
+  await expect(dialog).not.toContainText('2025Q1');
+});

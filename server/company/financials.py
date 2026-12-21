@@ -15,6 +15,7 @@ import catalogue.fields as catalogue_fields
 import catalogue.filings as catalogue_filings
 import catalogue.periods as catalogue_periods
 import catalogue.snapshots as catalogue_snapshots
+from server.company.quality_marks import RATIO_INPUTS
 import catalogue.evidence as catalogue_evidence
 import catalogue.facts as catalogue_facts
 import catalogue.fields as catalogue_fields
@@ -262,8 +263,39 @@ async def financial_passport(ticker: str, period: str, field: str, form: str='NS
         from financial_ingestion.publication import passport
         result = await loop.run_in_executor(None, partial(passport, ticker, period, field, scope=scope))
     else:
-        result = await loop.run_in_executor(None, partial(catalogue_evidence.get_financial_value_passport, ticker, period, field, form))
+        result = (await asyncio.to_thread(_settled_assets_passport, ticker, period, field, form)
+                  or await loop.run_in_executor(None, partial(catalogue_evidence.get_financial_value_passport, ticker, period, field, form)))
     return {'ok': True, 'ticker': ticker.strip().upper(), 'contract_version': 'financial-passport-v1', **result}
+
+
+def _settled_assets_passport(ticker: str, period: str, field: str, form: str) -> dict[str, Any] | None:
+    """The passport of an annual asset total the next year's opening settled.
+
+    The table shows the opening (BIOK 2024: 137 385 868 thousand from the 2025
+    quarterlies); the filed cell, 94 799 303, is the figure that was rejected,
+    so it must not be presented as the confirmed source of the shown value.
+    """
+    if form != 'NSBU' or field != 'total_assets' or not re.fullmatch(r'\d{4}', str(period or '')):
+        return None
+    year = catalogue_snapshots.get_financials_series(ticker.strip().upper(), form).get(period) or {}
+    confirmed = year.get('assets_confirmed_by')
+    if not confirmed or year.get('total_assets') is None:
+        return None
+    scale = catalogue_fields.NSBU_THOUSANDS_UZS
+    links = []
+    for source in confirmed.get('periods') or []:
+        source_year, quarter = int(source[:4]), int(source[-1])
+        report = next((r for r in catalogue_filings.get_company_reports(ticker.strip().upper())
+                       if r.get('report_form') == 'NSBU' and r.get('year') == source_year
+                       and (r.get('quarter') or 0) == (0 if quarter == 4 else quarter)), None)
+        url = report and (report.get('excel_url_form1') or report.get('excel_url') or report.get('pdf_url'))
+        if url:
+            links.append({'url': url, 'period': source, 'code': ''})
+    return {'status': 'NEXT_OPENING', 'period': period, 'field': field, 'standard': form,
+            'value': year['total_assets'] * scale,
+            'filed_value': confirmed['filed'] * scale if confirmed.get('filed') is not None else None,
+            'source_periods': list(confirmed.get('periods') or []), 'filing_links': links,
+            'reason': 'The annual total is replaced by the opening balance of the following filings.'}
 
 
 async def financial_series(ticker: str, freq: str='annual', form: str='NSBU', scope: str | None=None) -> dict[str, Any]:
@@ -278,13 +310,6 @@ async def financial_series(ticker: str, freq: str='annual', form: str='NSBU', sc
 
 
 # The lines each ratio is built on: a ratio goes when one of them is a gap.
-RATIO_INPUTS = {
-    'loans_to_deposits': ('loans_gross', 'customer_funds'), 'cost_of_risk': ('loans_gross',),
-    'gross_margin': ('gross_profit', 'net_revenue'), 'net_margin': ('net_profit', 'net_revenue'),
-    'roe': ('net_profit', 'total_equity'), 'roa': ('net_profit', 'total_assets'),
-    'debt_ratio': ('total_liabilities', 'total_assets'), 'debt_to_equity': ('total_liabilities', 'total_equity'),
-    'total_asset_turnover': ('net_revenue', 'total_assets'),
-}
 
 
 def _note_lines(data: dict[str, Any], notes: list[dict[str, Any]]) -> None:
@@ -785,6 +810,7 @@ async def _financial_series(ticker: str, freq: str='annual', form: str='NSBU', s
             correction_tickers.add(sibling)
         reviewed_annuals = {period[:4] for correction_ticker in correction_tickers for period in (correction_periods_for(correction_ticker) if standard == 'NSBU' else {}) if period.endswith('Q4')}
         usable_filed: set[str] = set()
+        settled_assets: dict[str, dict[str, Any]] = {}
         feed_periods = set(periods)
         for period, fields in (filed or {}).items():
             if len(period) != 4 or not period.isdigit() or int(period) > last_fy:
@@ -796,6 +822,17 @@ async def _financial_series(ticker: str, freq: str='annual', form: str='NSBU', s
                         purged_empty.add(period)
                     continue
             usable_filed.add(period)
+            confirmed = fields.get('assets_confirmed_by')
+            if confirmed:
+                # The filing's own asset total is replaced by the next year's
+                # opening (catalogue.snapshots._corroborate_annual_assets);
+                # the page says which filing the figure comes from.
+                settled_assets[period] = {
+                    'period': period, 'code': 'ASSETS_FROM_NEXT_OPENING', 'fields': ['total_assets'],
+                    'severity': 'info',
+                    'filed_value': (confirmed['filed'] * catalogue_fields.NSBU_THOUSANDS_UZS
+                                    if confirmed.get('filed') is not None else None),
+                    'source_periods': list(confirmed.get('periods') or [])}
             for src, name in FILED.items():
                 if fields.get(src) is None:
                     continue
@@ -869,6 +906,8 @@ async def _financial_series(ticker: str, freq: str='annual', form: str='NSBU', s
             reviewed_annual.add_history_ratios(audits, ticker, kind, series)
         for p, source in sorted(period_sources.items(), reverse=True):
             data_gaps.append({'period': p, 'code': 'FROM_COMPARATIVE', 'severity': 'info', **source})
+        data_gaps.extend(note for p, note in sorted(settled_assets.items(), reverse=True)
+                         if p in periods and p not in period_sources)
         for p in sorted(annual_years - periods, reverse=True):
             if int(p) <= last_fy and (not any((gap['period'] == p for gap in data_gaps))):
                 data_gaps.append({'period': p, 'code': 'REPORT_NOT_PARSED'})

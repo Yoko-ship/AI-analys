@@ -15,10 +15,21 @@ An error withholds a figure («нет данных»); a warning keeps it and ma
 The previous period is the year before for an annual, the quarter before for
 a quarter. Sums only: a ratio may legitimately repeat.
 
-One error is decided here too — LINES_COPIED: two sibling lines of one
-period with the same non-nought sum (DRBK 2021 demand = term deposits). Which
-of them is the copy cannot be told, so both are withheld. Only siblings: a
-parent equal to its only child is arithmetic, not a copy.
+Two errors are decided here too:
+
+    LINES_COPIED      two sibling lines of one period with the same non-nought
+                      sum (DRBK 2021 demand = term deposits). Which of them is
+                      the copy cannot be told, so both are withheld. Only
+                      siblings: a parent equal to its only child is
+                      arithmetic, not a copy.
+    BALANCE_MISMATCH  total assets differ from equity + liabilities by more
+                      than the statement table tolerates
+                      (financial_columns.observations: 0.1%). BIOK's 2024
+                      annual states 2023's asset side beside 2024's funding
+                      side; which is right the filing cannot say, so the three
+                      totals and the ratios struck on them are withheld. The
+                      lines are rounded one by one, so a bank's −28 million on
+                      4.36 trillion (GRBK 2025) is not a mismatch.
 """
 from __future__ import annotations
 
@@ -84,14 +95,71 @@ def marks(series: dict[str, Any]) -> dict[str, dict[str, str]]:
     return out
 
 
+BALANCE_FIELDS = ('total_assets', 'total_equity', 'total_liabilities')
+# The lines each published ratio is computed from: a ratio goes with any of them.
+RATIO_INPUTS = {
+    'loans_to_deposits': ('loans_gross', 'customer_funds'), 'cost_of_risk': ('loans_gross',),
+    'gross_margin': ('gross_profit', 'net_revenue'), 'net_margin': ('net_profit', 'net_revenue'),
+    'roe': ('net_profit', 'total_equity'), 'roa': ('net_profit', 'total_assets'),
+    'debt_ratio': ('total_liabilities', 'total_assets'), 'debt_to_equity': ('total_liabilities', 'total_equity'),
+    'total_asset_turnover': ('net_revenue', 'total_assets'),
+}
+
+
+def unbalanced(series: dict[str, Any]) -> dict[str, tuple[float, float]]:
+    """period → (assets, equity + liabilities) where the two sides disagree."""
+    from catalogue.fields import balance_mismatch
+
+    assets, equity, liabilities = (((series.get(f) or {}).get('values') or {}) for f in BALANCE_FIELDS)
+    return {period: (total, equity[period] + liabilities[period]) for period, total in assets.items()
+            if balance_mismatch(total, equity.get(period), liabilities.get(period))}
+
+
+def _withhold_balance(data: dict[str, Any]) -> list[dict[str, Any]]:
+    series = data.get('series') or {}
+    notes = []
+    for period, (total, funding) in unbalanced(series).items():
+        for field in BALANCE_FIELDS:
+            series[field]['values'].pop(period, None)
+        for ratio, inputs in RATIO_INPUTS.items():
+            if set(inputs) & set(BALANCE_FIELDS):
+                ((series.get(ratio) or {}).get('values') or {}).pop(period, None)
+        notes.append({'period': period, 'code': 'BALANCE_MISMATCH', 'fields': list(BALANCE_FIELDS),
+                      'assets': total, 'equity_and_liabilities': funding})
+    return notes
+
+
+def _withhold_ratios_on_replaced_assets(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """Ratios the source worked out from an asset total the page replaced.
+
+    The indicator feed computes ROA and debt ratio from the filed total; where
+    that total gave way to the next year's opening (BIOK 2024: 94 799 303 filed,
+    137 385 868 settled) they describe a balance the page no longer shows —
+    ROA 33.73% beside assets on which it would be 23.28%. They are withheld,
+    with their own note, rather than recomputed under another definition.
+    """
+    series = data.get('series') or {}
+    notes = []
+    for gap in data.get('data_gaps') or []:
+        if gap.get('code') != 'ASSETS_FROM_NEXT_OPENING':
+            continue
+        period = gap.get('period')
+        held = [ratio for ratio, inputs in RATIO_INPUTS.items() if 'total_assets' in inputs
+                and ((series.get(ratio) or {}).get('values') or {}).pop(period, None) is not None]
+        if held:
+            notes.append({'period': period, 'code': 'RATIO_ON_REPLACED_ASSETS', 'fields': held})
+    return notes
+
+
 def apply(data: dict[str, Any]) -> dict[str, Any]:
     series = data.get('series') or {}
+    mismatched = _withhold_balance(data) + _withhold_ratios_on_replaced_assets(data)
     copied = copied_lines(series)
     for period, fields in copied.items():
         for field in fields:
             series[field]['values'].pop(period, None)
     # Its own note even beside another for the period: the blank cells say why.
-    data['data_gaps'] = list(data.get('data_gaps') or []) + [
+    data['data_gaps'] = list(data.get('data_gaps') or []) + mismatched + [
         {'period': p, 'code': 'LINES_COPIED', 'fields': f} for p, f in copied.items()]
     for field, periods in marks(series).items():
         series[field]['warnings'] = periods

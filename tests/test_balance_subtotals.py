@@ -345,3 +345,52 @@ def test_kvts_2020_glued_opening_cell_cannot_replace_closing_liabilities():
     assert values['total_equity']==354518181
     assert values['total_liabilities']==559840271
     assert values['total_assets']==values['total_equity']+values['total_liabilities']
+
+
+# CBSK's 2016 annual (Openinfo report 1197, to_pdf5018): стр.390 and стр.400
+# left at nought, while the funding side is filled and adds up — 480 + 770 =
+# 43 002 178.2 + 5 518 911.0 = 780 = 48 521 089.0 thousand UZS.
+CBSK_2016 = [
+    (130, "Итого по разделу I (стр. 012+022+030+090+100+110+120)", 35387152.6, 44283766.9),
+    (390, "Итого по разделу II (стр. 140+190+200+210+320+370+380)", 0.0, 0.0),
+    (400, "Всего по активу баланса (стр.130+стр.390)", 0.0, 0.0),
+    (410, "Уставный капитал (8300)", 23278217.8, 23666141.0),
+    (480, "Итого по разделу I (стр.410+420+430-440+450+460+470)", 36828166.7, 43002178.2),
+    (490, "Долгосрочные обязательства, всего (стр.500+520+530+540+550+560+570+580+590)", 0.0, 0.0),
+    (600, "Текущие обязательства,всего (стр.610+630+640+650+660+670+680+690+700+710+720+730+740+750+760)",
+     2250147.6, 5518911.0),
+    (770, "Итого по разделу II (стр.490+600)", 2250147.6, 5518911.0),
+    (780, "Всего по пассиву баланса (стр.480+770)", 39078314.0, 48521089.0),
+    (10, "Чистая выручка от реализации продукции (товаров, работ и услуг)", 15992358.5, 16882974.8),
+    (270, "Чистая прибыль (убыток) отчетного периода (стр.240-250-260)", 1672820.7, 5951780.25),
+]
+
+
+@pytest.mark.parametrize("case", ["cbsk_2016", "passive_does_not_add_up", "passive_blank", "assets_stated"])
+def test_a_nought_asset_total_takes_the_passive_total_the_form_ties_it_to(case):
+    """«Всего по пассиву» is «Всего по активу» by the form's own construction.
+    Where line 400 is nought but 780 is filled and equals 480 + 770, the
+    balance is stated — a gap in the asset column, not an empty balance — so
+    equity and liabilities are kept, not dropped with it. A 780 its own
+    formula does not confirm, or a blank one, settles nothing."""
+    cells = list(CBSK_2016)
+    if case == "passive_does_not_add_up":
+        cells = [(c, l, b, 48000000.0 if c == 780 else e) for c, l, b, e in cells]
+    if case == "passive_blank":
+        cells = [(c, l, b, 0.0 if c == 780 else e) for c, l, b, e in cells]
+    if case == "assets_stated":
+        # BIOK 2024 (report 5494): 400 states 94 799 303 against 780's
+        # 137 385 868. A stated total that disagrees is not a blank cell.
+        cells = [(c, l, b, 40000000.0 if c == 400 else e) for c, l, b, e in cells]
+    form = synthetic(cells)
+    values = catalogue_parsing.compute_filing_values(form, form)["source_values"]
+    if case == "cbsk_2016":
+        assert values["total_assets"] == pytest.approx(48521089.0)
+        assert values["total_equity"] == pytest.approx(43002178.2)
+        assert values["total_liabilities"] == pytest.approx(5518911.0)
+        assert values["balance"]["assets_end"] == pytest.approx(48521089.0)
+    elif case == "assets_stated":
+        assert values["total_assets"] == pytest.approx(40000000.0)
+    else:
+        assert values["total_assets"] is None
+    assert values["net_income"] == pytest.approx(5951780.25)
