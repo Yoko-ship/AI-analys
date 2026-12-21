@@ -16,6 +16,22 @@ import catalogue.storage as catalogue_storage
 import catalogue.sync as catalogue_sync
 
 
+def _seeded_candidates(conn: sqlite3.Connection, form: str,
+                       tickers: list[str] | None) -> list[dict[str, Any]]:
+    """The seed's rows no parse has replaced, each with a filing to read it from."""
+    wanted = {str(t).upper() for t in tickers or ()}
+    found = []
+    for ticker, year, quarter in catalogue_financial_store.seeded_periods(conn, form):
+        if (wanted and ticker not in wanted) or catalogue_periods._is_future_period(year, quarter):
+            continue
+        report = conn.execute(
+            "SELECT 1 FROM catalog_reports WHERE ticker=? AND report_form=? AND year=? "
+            "AND COALESCE(quarter, 0)=? AND excel_url IS NOT NULL", (ticker, form, year, quarter)).fetchone()
+        if report:
+            found.append({"ticker": ticker, "year": year, "quarter": quarter, "seeded": True})
+    return found
+
+
 def _fin_candidates(conn: sqlite3.Connection, form: str, ttl_days: int,
                     tickers: list[str] | None) -> list[dict[str, Any]]:
     """Best parseable report per ticker lacking a fresh cache.
@@ -552,7 +568,14 @@ def refresh_financials_cache(tickers: list[str] | None = None, *,
         except Exception:  # noqa: BLE001 — never block a collection on bookkeeping
             catalogue_settings.logger.exception("provenance: catalog sync failed")
         conn = catalogue_storage.get_catalog_conn()
+        # A row the bundled seed put in is read again from its own filing: the
+        # newest-report rule never reaches an older seeded period (HMKB 2024
+        # beside its 2025 annual), whatever its date. It queues behind the
+        # newest reports, so an explicit one-report re-parse stays that.
         candidates = _fin_candidates(conn, form, ttl_days, tickers)
+        taken = {(cand["ticker"], cand["year"], cand["quarter"]) for cand in candidates}
+        candidates += [cand for cand in _seeded_candidates(conn, form, tickers)
+                       if (cand["ticker"], cand["year"], cand["quarter"]) not in taken]
         conn.close()
         reused = 0
         if reuse_verified and form == "NSBU" and candidates:
@@ -570,7 +593,7 @@ def refresh_financials_cache(tickers: list[str] | None = None, *,
                 data = catalogue_sources.fetch_report_excel_data(ticker, form, year, quarter)
                 ratios = catalogue_parsing.compute_filing_values(data.get("income"), data.get("balance")) if data.get("ok") else {}
                 vals = (ratios.get("source_values") or {}) if ratios else {}
-                if not any(vals.get(k) is not None for k in catalogue_financial_store._FINANCIAL_KEYS):
+                if not cand.get("seeded") and not any(vals.get(k) is not None for k in catalogue_financial_store._FINANCIAL_KEYS):
                     # Preferred (annual) report had no usable data — e.g. an old
                     # empty filing. Fall back to the ticker's most recent report.
                     alt = _latest_excel_report(ticker, form, exclude=(year, quarter or 0))

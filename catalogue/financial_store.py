@@ -228,7 +228,10 @@ def _maybe_seed_financials(conn: sqlite3.Connection, form: str = "NSBU") -> None
 
                     seed = json.load(f) or {}
 
-                rows = seed.get("rows") or []
+                # A period that has not ended is refused here as by every
+                # other writer (upsert_financials_cache).
+                rows = [r for r in seed.get("rows") or []
+                        if not catalogue_periods._is_future_period(r.get("year") or 0, r.get("quarter") or 0)]
 
                 taken = str(seed.get("generated_at") or "1970-01-01")
 
@@ -271,6 +274,32 @@ def _maybe_seed_financials(conn: sqlite3.Connection, form: str = "NSBU") -> None
         finally:
 
             _seeded = True
+
+
+# Columns no seed row ever held and every parse of a filing writes: a row
+# with all of them blank is still the seed's.
+_SEED_ABSENT_COLUMNS = ("total_assets", "total_equity", "balance_period", "operating_expenses")
+
+
+def seeded_periods(conn: sqlite3.Connection, form: str = "NSBU") -> list[tuple[str, int, int]]:
+    """(ticker, year, quarter) of the rows the bundled seed put in that no parse
+    has replaced since, including the periods the seed no longer carries
+    (its ``withdrawn`` list), which a database seeded earlier still holds."""
+    if not os.path.exists(_FINANCIALS_SEED_PATH):
+        return []
+    with open(_FINANCIALS_SEED_PATH, encoding="utf-8") as f:
+        seed = json.load(f) or {}
+    keys = {(str(r["ticker"]).upper(), int(r.get("year") or 0), int(r.get("quarter") or 0))
+            for r in (seed.get("rows") or []) + (seed.get("withdrawn") or [])
+            if (r.get("form") or seed.get("form") or "NSBU") == form}
+    found = []
+    for row in conn.execute(
+            f"SELECT ticker, year, quarter, {', '.join(_SEED_ABSENT_COLUMNS)} FROM catalog_financials WHERE form=?",
+            (form,)):
+        key = (str(row["ticker"]).upper(), int(row["year"] or 0), int(row["quarter"] or 0))
+        if key in keys and all(row[column] is None for column in _SEED_ABSENT_COLUMNS):
+            found.append(key)
+    return sorted(found)
 
 
 def bulk_upsert_financials(rows: list[dict], form: str = "NSBU") -> int:
