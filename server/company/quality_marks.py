@@ -10,6 +10,13 @@ An error withholds a figure («нет данных»); a warning keeps it and ma
                      previous period — check the units. Profit and cash lines
                      swing through nought and are left out: measured on the
                      local copy, they made nine in ten of the jumps.
+                     Not marked in a period the issuer visibly grew in
+                     (`grew`): assets beyond 8× on new funding, with equity
+                     within 8× and both balances adding up. Anor Bank's
+                     first full year, 2021, grew its assets 10.6× on deposits
+                     (liabilities 158×, equity 1.9×); a units slip rescales
+                     equity with the rest, and a single misread line leaves
+                     the assets where they were.
     OTHER_ABOVE_REVENUE  other operating income (090) above revenue (010)
 
 The previous period is the year before for an annual, the quarter before for
@@ -73,9 +80,35 @@ def copied_lines(series: dict[str, Any]) -> dict[str, list[str]]:
     return {period: sorted(fields) for period, fields in out.items()}
 
 
+def _jumped(value: float | None, before: float | None) -> bool:
+    return bool(value and before) and (value > 0) == (before > 0) and not 1 / JUMP_FACTOR <= value / before <= JUMP_FACTOR
+
+
+def grew(series: dict[str, Any], period: str) -> bool:
+    """Whether the issuer's balance grew past the jump bound on new funding.
+
+    Both periods' balances must be stated and add up, total assets must jump
+    upward and equity must not: a statement read in the wrong unit moves
+    equity with everything else, and a single misread line leaves total
+    assets where they were.
+    """
+    from catalogue.fields import balance_mismatch
+
+    before = _previous(period)
+    assets, equity, liabilities = (((series.get(f) or {}).get('values') or {}) for f in BALANCE_FIELDS)
+    for p in (period, before):
+        if any(side.get(p) is None for side in (assets, equity, liabilities)):
+            return False
+        if balance_mismatch(assets[p], equity[p], liabilities[p]):
+            return False
+    return (assets[period] > assets[before] > 0 and _jumped(assets[period], assets[before])
+            and equity[before] > 0 and not _jumped(equity[period], equity[before]))
+
+
 def marks(series: dict[str, Any]) -> dict[str, dict[str, str]]:
     """field → period → warning code."""
     out: dict[str, dict[str, str]] = {}
+    growth: dict[str, bool] = {}
     for field, entry in series.items():
         if not entry.get('money') or field in STEADY_FIELDS:
             continue
@@ -86,8 +119,11 @@ def marks(series: dict[str, Any]) -> dict[str, dict[str, str]]:
                 continue
             if value == before:
                 out.setdefault(field, {})[period] = 'REPEATED_VALUE'
-            elif field in SIZE_FIELDS and (value > 0) == (before > 0) and not 1 / JUMP_FACTOR <= value / before <= JUMP_FACTOR:
-                out.setdefault(field, {})[period] = 'JUMP'
+            elif field in SIZE_FIELDS and _jumped(value, before):
+                if period not in growth:
+                    growth[period] = grew(series, period)
+                if not growth[period]:
+                    out.setdefault(field, {})[period] = 'JUMP'
     revenue = (series.get('net_revenue') or {}).get('values') or {}
     for period, other in ((series.get('other_operating_income') or {}).get('values') or {}).items():
         if other and revenue.get(period) is not None and other > max(revenue[period], 0):

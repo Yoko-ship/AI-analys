@@ -208,3 +208,49 @@ def test_the_passport_of_a_settled_total_names_the_opening_not_the_filed_cell(mo
     # A total the filing settles itself keeps its ordinary passport.
     other = asyncio.run(financials.financial_passport('BIOK', '2024', 'total_equity'))
     assert other['status'] != 'NEXT_OPENING'
+
+
+def anor_bank(scale_2021=1):
+    # Anor Bank's NSBU annuals on Openinfo (thousands of UZS): 2020 (report
+    # 200) is its opening year, 2021 (report 254) its first full one.
+    k = 1000
+    year_2021 = {'total_assets': 1124935038, 'total_liabilities': 937857956, 'total_equity': 187077082,
+                 'interest_income': 88707841, 'net_revenue': 132125115, 'operating_expenses': 66660638}
+    year_2020 = {'total_assets': 106061691, 'total_liabilities': 5939967, 'total_equity': 100121724,
+                 'interest_income': 3470014, 'net_revenue': 5242815, 'operating_expenses': 4708299}
+    return {field: money({'2020': year_2020[field] * k, '2021': year_2021[field] * k * scale_2021})
+            for field in year_2021}
+
+
+def test_a_bank_that_grew_on_new_funding_is_not_a_units_suspicion():
+    # Anor Bank's assets grew 10.6× in 2021 on deposits (liabilities 158×),
+    # its equity 1.9×, and both years balance: growth, not a misread unit.
+    assert quality_marks.marks(anor_bank()) == {}
+
+
+def test_a_statement_rescaled_whole_is_still_marked():
+    # The same year read in units instead of thousands moves equity with
+    # everything else: every size line stays marked.
+    marked = quality_marks.marks(anor_bank(scale_2021=1000))
+    assert set(marked) == {'total_assets', 'total_liabilities', 'total_equity', 'interest_income',
+                           'net_revenue', 'operating_expenses'}
+
+
+def test_a_jump_without_a_balance_to_confirm_growth_is_still_marked():
+    # ALKB's 2025 liabilities of 2 768 066 bn beside 2024's 20 169 bn, with
+    # no 2025 asset total to weigh them against.
+    series = anor_bank()
+    del series['total_assets']['values']['2021']
+    assert '2021' in quality_marks.marks(series)['interest_income']
+    # Nor when a side of the balance does not add up (BIOK 2024).
+    series = anor_bank()
+    series['total_liabilities']['values']['2021'] *= 1.3
+    assert '2021' in quality_marks.marks(series)['interest_income']
+
+
+def test_an_income_line_that_jumps_while_the_bank_holds_still_is_marked():
+    # A single misread line in a year whose balance did not grow.
+    series = anor_bank()
+    for field in ('total_assets', 'total_liabilities', 'total_equity'):
+        series[field]['values']['2021'] = series[field]['values']['2020']
+    assert '2021' in quality_marks.marks(series)['interest_income']
