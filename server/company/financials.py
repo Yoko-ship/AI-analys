@@ -1011,6 +1011,12 @@ async def _financial_series(ticker: str, freq: str='annual', form: str='NSBU', s
             if margin:
                 series['net_margin'] = {'unit': '%', 'money': False, 'derived': True, 'values': margin}
             _close_balance_by_identity(series)
+            # A cached quarter its stored form contradicts (catalogue.snapshots
+            # ._add_stored_quarters): the figure is withheld and named.
+            names = {**QUARTER_FLOW_FIELDS, **QUARTER_STOCK_FIELDS}
+            disputed = {p: sorted(names.get(f, f) for f in fields['source_conflicts'])
+                        for p, fields in cumulative.items() if fields.get('source_conflicts')}
+            data_gaps.extend({'period': p, 'code': 'SOURCES_DISAGREE', 'fields': fields} for p, fields in disputed.items())
             for p in q_periods:
                 explained = {f for gap in data_gaps if gap['period'] == p for f in gap.get('fields') or ()}
                 missing = [field for field in ('net_revenue', 'net_profit', 'total_assets', 'total_equity', 'total_liabilities') if (series.get(field) or {}).get('values', {}).get(p) is None and field not in explained]

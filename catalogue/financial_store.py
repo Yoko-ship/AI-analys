@@ -57,6 +57,27 @@ _FINANCIAL_KEYS = ("revenue", "gross_profit", "cash", "total_liabilities",
                    "net_income", "operating_income", "operating_expenses")
 
 
+_CACHE_COLUMNS = ("revenue", "gross_profit", "cash", "total_liabilities", "net_income",
+                  "operating_income", "operating_expenses", "total_assets", "total_equity",
+                  "current_assets", "current_liabilities", "inventories", "total_income",
+                  "field_periods", "balance_period")
+
+
+def cache_row(values: dict[str, Any]) -> dict[str, Any]:
+    """The catalog_financials columns one parse's ``source_values`` fill.
+
+    The writer below stores exactly this, and the quarterly reader builds a
+    quarter the cache lacks from a stored form through it, so a cached and a
+    stored quarter read the same (catalogue.snapshots._stored_quarters).
+    """
+    row = {column: values.get(column) for column in _CACHE_COLUMNS[:13]}
+    row["total_equity"] = values.get("total_equity", values.get("equity"))
+    row["field_periods"] = catalogue_codecs._encode_field_periods(values.get("field_periods"))
+    row["balance_period"] = catalogue_codecs._encode_balance_period(values.get("balance"))
+    return row
+
+
+
 def upsert_financials_cache(ticker: str, form: str, year: int, quarter: int,
 
                             values: dict[str, Any], report_id: int | None = None) -> None:
@@ -87,6 +108,7 @@ def upsert_financials_cache(ticker: str, form: str, year: int, quarter: int,
 
         return
 
+    row = cache_row(values)
     conn = catalogue_storage.get_catalog_conn()
 
     with conn:
@@ -155,24 +177,8 @@ def upsert_financials_cache(ticker: str, form: str, year: int, quarter: int,
 
             """,
 
-            (ticker, form, year, quarter,
-
-             values.get("revenue"), values.get("gross_profit"), values.get("cash"),
-
-             values.get("total_liabilities"), values.get("net_income"),
-
-             values.get("operating_income"), values.get("operating_expenses"),
-
-             values.get("total_assets"),
-
-             values.get("total_equity", values.get("equity")),
-
-             values.get("current_assets"), values.get("current_liabilities"),
-
-             values.get("inventories"), values.get("total_income"),
-
-             catalogue_codecs._encode_field_periods(values.get("field_periods")), report_id,
-             catalogue_codecs._encode_balance_period(values.get("balance"))),
+            (ticker, form, year, quarter, *(row[column] for column in _CACHE_COLUMNS[:13]),
+             row["field_periods"], report_id, row["balance_period"]),
 
         )
 

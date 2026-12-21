@@ -1357,6 +1357,70 @@ def get_financials_series(ticker: str, form: str = "NSBU") -> dict[str, dict[str
     return out
 
 
+_QUARTER_FIELDS = tuple(catalogue_fields._FIN_FIELDS + catalogue_fields._FIN_INCOME_FIELDS)
+
+
+def _stored_quarters(org: str) -> dict[str, dict[str, Any]]:
+    """period → the fields of each quarter the form store holds for an issuer.
+
+    Each stored form is read through the mapping that fills catalog_financials
+    (catalogue.parsing.compute_filing_values, then financial_store.cache_row),
+    so it reads exactly as its cached row would. Only the collector's push
+    fills the cache's quarters, and 58 of the 65 local issuers with a parsed
+    quarterly form had none: their quarterly tab was empty. 31 December is
+    left to the annual reader, which makes Q4, as for cached rows.
+    """
+    from catalogue import parsing
+    from financial_columns import source_store
+
+    out: dict[str, dict[str, Any]] = {}
+    for doc in source_store.read(org, standard="NSBU", scope="separate"):
+        match = re.fullmatch(r"(\d{4})-(03|06|09)-\d\d", str(doc.get("period_end") or ""))
+        forms = doc.get("source_forms") or []
+        if not match or not forms:
+            continue
+        year, quarter = int(match.group(1)), int(match.group(2)) // 3
+        if catalogue_periods._is_future_period(year, quarter):
+            continue
+        # The store keeps form 1's workbook first and form 2's after it, once
+        # when one workbook carries both (financial_columns.source_store).
+        values = (parsing.compute_filing_values(forms[-1], forms[0]) or {}).get("source_values") or {}
+        row = catalogue_financial_store.cache_row(values)
+        row = {"year": year, "quarter": quarter, **{k: row.get(k) for k in (*_QUARTER_FIELDS, "balance_period")},
+               "field_periods": None}
+        fields = _fin_row_fields(row)
+        if fields:
+            out[f"{year}Q{quarter}"] = fields
+    return out
+
+
+def _disagrees(cached: Any, stored: Any) -> bool:
+    """The rule the annual view holds a served figure to its form by
+    (financial_columns.commercial_history.disagreeing), in thousand UZS."""
+    from decimal import Decimal
+    from financial_columns.commercial_history import TOLERANCE
+    cached, stored = Decimal(str(cached)), Decimal(str(stored))
+    return abs(cached - stored) > TOLERANCE * abs(stored) + 2
+
+
+def _add_stored_quarters(out: dict[str, dict[str, Any]], org: str) -> None:
+    """Fill the quarters the cache lacks from the form store; where both hold
+    a quarter and a figure disagrees, withhold it and name it, as the annual
+    view does with a headline its form №2 contradicts (SOURCES_DISAGREE)."""
+    for period, stored in _stored_quarters(org).items():
+        cached = out.get(period)
+        if not cached:
+            out[period] = stored
+            continue
+        conflicts = sorted(field for field in _QUARTER_FIELDS
+                           if cached.get(field) is not None and stored.get(field) is not None
+                           and _disagrees(cached[field], stored[field]))
+        for field in conflicts:
+            cached[field] = None
+        if conflicts:
+            cached["source_conflicts"] = conflicts
+
+
 def get_financials_series_quarterly(ticker: str, form: str = "NSBU") -> dict[str, dict[str, Any]]:
 
     """Every QUARTERLY period parsed for one issuer, keyed "YYYYQn".
@@ -1405,11 +1469,13 @@ def get_financials_series_quarterly(ticker: str, form: str = "NSBU") -> dict[str
 
         siblings = catalogue_filings._org_siblings(conn, t) or [t]
 
+        org = catalogue_filings._issuer_org(conn, t)
+
         placeholders = ",".join("?" * len(siblings))
 
         fin = conn.execute(
 
-            f"SELECT ticker, year, quarter, balance_period, field_periods, {', '.join(catalogue_fields._FIN_FIELDS + catalogue_fields._FIN_INCOME_FIELDS)} "
+            f"SELECT ticker, year, quarter, balance_period, field_periods, {', '.join(_QUARTER_FIELDS)} "
 
             f"FROM catalog_financials "
 
@@ -1429,6 +1495,8 @@ def get_financials_series_quarterly(ticker: str, form: str = "NSBU") -> dict[str
     for row in sorted(fin, key=lambda r: r["ticker"] == t):
 
         out.setdefault(f"{row['year']}Q{row['quarter']}", {}).update(_fin_row_fields(_same_period_row(row)))
+    if form == "NSBU" and org:
+        _add_stored_quarters(out, org)
 
     if form == "NSBU":
         from financial_ingestion import quarterly_comparative
