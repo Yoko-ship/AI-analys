@@ -290,21 +290,10 @@ def bank_shown(co: Issuer, code, i):
 
 
 def bank_nonint(co: Issuer, i) -> dict:
-    """Non-interest income and expense with currency dealing net.
-
-    Banks file currency operations gross: the gains in line 4б of 4е, the
-    losses in 5б of 5е (HMKB 2024: 6 155 bn of gains against 5 497 bn of
-    losses, so 4е read 7 587 bn beside 4 354 bn of interest income; problem
-    report 20.12.2026 §5). The net result 4б − 5б is income when it is a gain
-    and an expense when it is a loss (GRBK 2024), so income minus expense, and
-    every figure struck on it, is what the form gives. Without both lines, or
-    with one above its own total, the totals stand as filed.
-    """
-    ni, ne, gain, loss = co.g('NI', i), co.g('NE', i), co.g('FXI', i), co.g('FXE', i)
-    if gain is None or loss is None or ni is None or ne is None or not 0 <= gain <= ni or not 0 <= loss <= ne:
-        return {'NI': ni, 'NE': ne, 'FX': None}
-    fx = gain - loss
-    return {'NI': ni - gain + max(fx, 0), 'NE': ne - loss + max(-fx, 0), 'FX': fx}
+    """Non-interest income and expense with currency dealing net, by the one
+    definition every page reads (`financial_columns.bank_income.fx_net`)."""
+    from financial_columns import bank_income
+    return bank_income.fx_net(ni=co.g('NI', i), ne=co.g('NE', i), gain=co.g('FXI', i), loss=co.g('FXE', i))
 
 
 def bank_checked(co: Issuer) -> list[dict]:

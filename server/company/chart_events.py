@@ -13,10 +13,10 @@ logger = logging.getLogger(__name__)
 # The top line differs by kind of issuer, so the card names the one it shows.
 INCOME_LINES = ('revenue', 'net_insurance_revenue')
 # A lender's income is every income line its form states, not its first one:
-# the bank form's line 1 (interest) and line 4 (non-interest), and the
-# commercial form №2's стр.010, 090 and 110 for a leasing company.
+# the commercial form №2's стр.010, 090 and 110 for a leasing company. A
+# bank's is interest plus non-interest income with currency dealing net, by
+# the definition every page reads (financial_columns.bank_income).
 TOTAL_INCOME_LINES = {
-    'bank': ('interest_income', 'noninterest_income'),
     'leasing': ('revenue', 'other_operating_income', 'finance_income'),
 }
 FIRST_YEAR = 2015
@@ -74,7 +74,19 @@ def _total_income(rows, lines):
     return {'kind': 'total_income', 'value': sum(parts)} if None not in parts else None
 
 
+def _bank_total_income(rows):
+    """1л + 4е with currency dealing net; nothing without both income lines."""
+    from financial_columns import bank_income
+    lines = {metric: _amount([r for r in rows if r.get('source_code') in (None, code)], metric)
+             for metric, code in bank_income.LINES.items()}
+    value = bank_income.total_income(interest=lines['interest_income'], ni=lines['noninterest_income'],
+                                      ne=lines['noninterest_expense'], gain=lines['fx_income'], loss=lines['fx_expense'])
+    return {'kind': 'total_income', 'value': value} if value is not None else None
+
+
 def _income(rows, lender=None):
+    if lender == 'bank':
+        return _bank_total_income(rows)
     if lender:
         return _total_income(rows, TOTAL_INCOME_LINES[lender])
     filed = {r['metric_id'] for r in rows}

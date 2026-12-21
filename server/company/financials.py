@@ -432,7 +432,24 @@ def _sector_presentation(data, ticker):
               'insurance': ('Заработанные премии', 'Ishlab topilgan mukofotlar', 'Earned premiums')}
     if kind in labels and 'net_revenue' in series:
         series['net_revenue'].update(zip(('label_ru', 'label_uz', 'label_en'), labels[kind]))
+    if kind == 'bank':
+        for field, names in BANK_LINE_LABELS.items():
+            if field in series:
+                series[field].update(zip(('label_ru', 'label_uz', 'label_en'), names))
     return data
+
+
+# A bank's non-interest income nets currency dealing (financial_columns.
+# bank_income), as the catalogue does; the gross lines stay beside it.
+BANK_LINE_LABELS = {
+    'noninterest_income': ('Непроцентные доходы (валютные операции — нетто)',
+                           'Foizsiz daromadlar (valyuta operatsiyalari — sof)',
+                           'Non-interest income (currency dealing net)'),
+    'fx_income': ('Валютные операции: прибыль, брутто (стр. 4б)', 'Valyuta operatsiyalari: foyda, brutto (4b satr)',
+                  'Currency dealing: gains, gross (line 4b)'),
+    'fx_expense': ('Валютные операции: убытки, брутто (стр. 5б)', 'Valyuta operatsiyalari: zararlar, brutto (5b satr)',
+                   'Currency dealing: losses, gross (line 5b)'),
+}
 
 
 # A bank form year's totals, by the bank history's names and the page's.
@@ -450,8 +467,10 @@ def _bank_form_years(data: dict[str, Any], ticker: str, issuer_id: Any) -> None:
     (Openinfo 261) is not in its listing, and MCBA's FY2023 annual (334, its
     equity of 3 934 bn is the opening of the nine months of 2024) is listed as
     2024. Such a year is added with its balance totals and net profit from the
-    form; a filing with nothing usable in it (SQBN 2024: blank balance, line
-    numbers for income) adds nothing.
+    form. A filing whose balance is nought on every line (SQBN 2024, Openinfo
+    362: blank balance, the form's line numbers for income) adds no year, and
+    its year says the issuer filed it blank (EMPTY_SOURCE_FILING) rather than
+    that the report was not read.
     """
     from financial_columns import bank_history, source_store
     if not issuer_id:
@@ -475,11 +494,12 @@ def _bank_form_years(data: dict[str, Any], ticker: str, issuer_id: Any) -> None:
             if metric in cells:
                 entry = series.setdefault(name, {'unit': 'UZS', 'money': True, 'values': {}})
                 entry['values'][year] = bank_history.series({year: {metric: cells[metric]}})[metric]['values'][year]
-    if not added:
-        return
+    blank = {doc['period_end'][:4] for doc in docs
+             if doc['period_end'][:4] in years and doc['period_end'][:4] not in added and _blank_balance(doc)}
     data['periods'] = sorted(have | set(added), reverse=True)
     gaps = [g for g in data.get('data_gaps') or []
-            if not (g.get('period') in added and g.get('code') in ('REPORT_NOT_PARSED', 'EMPTY_SOURCE_FILING'))]
+            if not (g.get('period') in set(added) | blank and g.get('code') in ('REPORT_NOT_PARSED', 'EMPTY_SOURCE_FILING'))]
+    gaps += [{'period': year, 'code': 'EMPTY_SOURCE_FILING'} for year in sorted(blank, reverse=True)]
     for year in added:
         # A total the form's own arithmetic refused (GRBK 2021: line 14 of
         # 1 063 bn against line 31 of 604 bn) is named, not left blank.
@@ -488,6 +508,13 @@ def _bank_form_years(data: dict[str, Any], ticker: str, issuer_id: Any) -> None:
         if missing:
             gaps.append({'period': year, 'code': 'MISSING_FINANCIAL_FIELDS', 'fields': missing})
     data['data_gaps'] = gaps
+
+
+def _blank_balance(doc: dict[str, Any]) -> bool:
+    """A bank form whose balance was read and is nought on every line."""
+    cells = [row.get('current') or {} for row in doc.get('rows') or [] if row.get('source_form') == 'BANK_BS']
+    read = [cell for cell in cells if cell.get('raw_value') is not None or cell.get('value') is not None]
+    return bool(read) and all(not float(cell.get('raw_value') or cell.get('value') or 0) for cell in read)
 
 
 def _leasing_income_statement(data: dict[str, Any], issuer_id: Any) -> None:

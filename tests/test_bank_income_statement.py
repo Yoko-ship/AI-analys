@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from catalogue import organization
-from financial_columns import bank_history, source_store
+from financial_columns import bank_history, bank_income, source_store
 from server.company import financials
 
 FIXTURES = Path('tests/fixtures/openinfo')
@@ -50,13 +50,21 @@ def line(book, code):
     return Decimal(row['current']['value'])
 
 
-def test_annual_total_income_is_interest_plus_noninterest_income(isolated_store):
+def test_annual_total_income_is_interest_plus_noninterest_income_with_currency_dealing_net(isolated_store):
+    # Aloqabank 2025: 4е 1 939 711 438 holds 260 127 599 of currency gains
+    # (4б) against 146 879 577 of losses in 5е (5б); the net gain of
+    # 113 248 022 stays, so non-interest income is 4е − 5б (bank_income).
     record(workbook('alkb_2025_complete_rows.json'), ticker='ALKB', issuer_id='alkb', year=2025, quarter=0)
     cells = bank_history.cells('ALKB', 'alkb', 'bank', ['2025'])['2025']
     assert cells['interest_income']['value'] == '3230868672'
-    assert cells['noninterest_income']['value'] == '1939711438'
-    assert cells['total_income']['value'] == '5170580110'   # 5 171 bn, as the check states
-    assert cells['total_income']['formula'] == 'BANK_PL:1л + BANK_PL:4е'
+    assert cells['noninterest_income']['value'] == '1792831861'
+    assert cells['noninterest_income']['formula'] == bank_income.NONINTEREST_FORMULA
+    assert cells['total_income']['value'] == '5023700533'
+    assert cells['total_income']['formula'] == bank_income.FORMULA
+    # The gross currency lines stay itemised.
+    assert cells['fx_income']['value'] == '260127599'
+    assert cells['fx_expense']['value'] == '146879577'
+    assert 'noninterest_expense' not in cells
     # The bank's own result lines, as filed.
     assert cells['net_interest_before_ecl']['value'] == '456518362'
     assert cells['credit_loss_expense']['value'] == '175755125'
@@ -79,9 +87,12 @@ def test_quarterly_income_is_the_three_months_not_the_running_total(isolated_sto
     record(half, ticker='IPTB', issuer_id='iptb', year=2026, quarter=2)
     record(nine, ticker='IPTB', issuer_id='iptb', year=2026, quarter=3)
     cells = bank_history.cells('IPTB', 'iptb', 'bank', ['2026Q3', '2026Q2', '2026Q1'])
-    nine_total = Decimal('9447836814') + Decimal('2907421266')          # 12 355 bn for nine months
-    half_total = line(half, '1л') + line(half, '4е')
-    assert Decimal(cells['2026Q3']['total_income']['value']) == nine_total - half_total
+    # The quarter's lines are the differences of the running totals, and its
+    # total income is struck from them by the one definition (bank_income).
+    quarter = {code: line(nine, code) - line(half, code) for code in ('1л', '4е', '5е', '4б', '5б')}
+    expected = bank_income.total_income(interest=quarter['1л'], ni=quarter['4е'], ne=quarter['5е'],
+                                        gain=quarter['4б'], loss=quarter['5б'])
+    assert Decimal(cells['2026Q3']['total_income']['value']) == expected
     assert Decimal(cells['2026Q3']['interest_income']['value']) == Decimal('9447836814') - line(half, '1л')
     # No Q1 filing: the half-year must not stand in for the second quarter.
     assert 'total_income' not in cells.get('2026Q2', {})
@@ -195,10 +206,16 @@ def test_finansy_tab_shows_total_income_and_the_bank_result_lines(monkeypatch, i
     record(workbook('alkb_2025_complete_rows.json'), ticker='ALKB', issuer_id='alkb', year=2025, quarter=0)
     result = presented(monkeypatch, stored_series(3230868672000), ticker='ALKB', issuer_id='alkb')
     series = result['series']
-    assert series['net_revenue']['values']['2025'] == 5170580110000
+    assert series['net_revenue']['values']['2025'] == 5023700533000
     assert series['net_revenue']['label_ru'] == 'Совокупные доходы'
     assert series['interest_income']['values']['2025'] == 3230868672000
-    assert series['noninterest_income']['values']['2025'] == 1939711438000
+    assert series['noninterest_income']['values']['2025'] == 1792831861000
+    assert series['fx_income']['values']['2025'] == 260127599000
+    assert series['fx_expense']['values']['2025'] == 146879577000
+    # The netting is named on the row, and the gross lines say they are gross.
+    assert series['noninterest_income']['label_ru'] == 'Непроцентные доходы (валютные операции — нетто)'
+    assert series['fx_income']['label_ru'] == 'Валютные операции: прибыль, брутто (стр. 4б)'
+    assert series['fx_expense']['label_ru'] == 'Валютные операции: убытки, брутто (стр. 5б)'
     assert series['operating_expenses']['values']['2025'] == 824485464000   # line 7з, not 6 − 9
     assert series['profit_before_tax']['values']['2025'] == 257238131000
     # Line 6 and line 9 are shown under their bank names, never as a gross or
@@ -271,8 +288,14 @@ def test_total_income_passport_names_both_lines(monkeypatch, isolated_store):
     monkeypatch.setattr(organization, 'organization_kind', lambda *args, **kwargs: 'bank')
     total = asyncio.run(financials.financial_passport('ALKB', '2025', 'net_revenue'))
     assert total['status'] == 'DERIVED'
-    assert total['formula'] == 'BANK_PL:1л + BANK_PL:4е'
+    assert total['formula'] == bank_income.FORMULA
     assert total['inputs'] == ['interest_income', 'noninterest_income']
+    noninterest = asyncio.run(financials.financial_passport('ALKB', '2025', 'noninterest_income'))
+    assert noninterest['status'] == 'DERIVED'
+    assert noninterest['formula'] == bank_income.NONINTEREST_FORMULA
+    assert noninterest['inputs'] == ['noninterest_income', 'fx_income', 'fx_expense', 'noninterest_expense']
+    gains = asyncio.run(financials.financial_passport('ALKB', '2025', 'fx_income'))
+    assert (gains['status'], gains['source']['normalized_value']) == ('SOURCED', '260127599000')
     interest = asyncio.run(financials.financial_passport('ALKB', '2025', 'interest_income'))
     assert interest['status'] == 'SOURCED'
     assert interest['source']['title'] == 'BANK_PL'
@@ -424,7 +447,7 @@ def test_a_nought_total_the_next_sum_confirms_from_its_lines_is_their_sum(isolat
     code_row(book, '4е')['cells'][1] = 0
     record(book, ticker='ALKB', issuer_id='alkb', year=2025, quarter=0)
     cells = bank_history.cells('ALKB', 'alkb', 'bank', ['2025'])['2025']
-    assert cells['noninterest_income']['value'] == '1939711438'
+    assert cells['noninterest_income']['value'] == '1792831861'   # 1 939 711 438 built, then netted
     assert cells['noninterest_income']['quality'] == 'warn'
 
 
@@ -504,8 +527,15 @@ def test_a_blank_bank_filing_adds_no_year(monkeypatch, isolated_store):
     # SQBN's 2024 annual (Openinfo 362) files every balance line at 0 and the
     # form's line numbers as its income: nothing in it is a figure.
     record(workbook('sqbn_2024_bank_form.json'), ticker='SQBN', issuer_id='30', year=2024, quarter=0)
-    result = presented(monkeypatch, stored_series(3230868672000), ticker='SQBN', issuer_id='30', periods=('2025',))
+    gaps = [{'period': '2024', 'code': 'REPORT_NOT_PARSED'}, {'period': '2023', 'code': 'REPORT_NOT_PARSED'}]
+    result = presented(monkeypatch, stored_series(3230868672000), ticker='SQBN', issuer_id='30', periods=('2025',),
+                       gaps=gaps)
     assert result['periods'] == ['2025']
+    # The reader is told the issuer filed zeros, not that the report was not
+    # read; a year with no filing in the store keeps its own note.
+    assert {'period': '2024', 'code': 'EMPTY_SOURCE_FILING'} in result['data_gaps']
+    assert not [g for g in result['data_gaps'] if g['period'] == '2024' and g['code'] == 'REPORT_NOT_PARSED']
+    assert {'period': '2023', 'code': 'REPORT_NOT_PARSED'} in result['data_gaps']
 
 
 def test_a_bank_form_year_whose_balance_does_not_add_up_shows_its_income_and_names_the_gap(monkeypatch, isolated_store):
@@ -543,3 +573,18 @@ def test_a_bank_form_year_total_cites_its_filing(monkeypatch, isolated_store):
 def bank_history_filings():
     from catalogue import filings
     return filings
+
+
+def test_a_net_loss_on_currency_dealing_leaves_noninterest_income_without_its_gains(isolated_store):
+    # Losses above gains (GRBK 2024): Aloqabank 2025 with 160 m of its 4б
+    # gains moved to other income (4д), so 4е and every total stay as filed.
+    # 4б comes out of 4е and the net loss stays in 5е: total income is
+    # 1л + 4е − 4б.
+    book = workbook('alkb_2025_complete_rows.json')
+    other = bank_line(book, 'BANK_PL', '4д')
+    code_row(book, '4б')['cells'][1] = 100_000_000
+    code_row(book, '4д')['cells'][1] = other + 160_127_599
+    record(book, ticker='ALKB', issuer_id='alkb', year=2025, quarter=0)
+    cells = bank_history.cells('ALKB', 'alkb', 'bank', ['2025'])['2025']
+    assert cells['noninterest_income']['value'] == str(1_939_711_438 - 100_000_000)
+    assert cells['total_income']['value'] == str(3_230_868_672 + 1_939_711_438 - 100_000_000)

@@ -82,7 +82,13 @@ def test_insurer_income_is_named_for_what_it_is():
 # line 1 alone, 10,80 trillion of «Процентные доходы», as the bank's income.
 SQBN_2025 = [row('interest_income', '10798148130', end='2025-12-31'),
              row('noninterest_income', '7030153839', end='2025-12-31'),
+             row('fx_income', '3084670386', end='2025-12-31'),
+             row('noninterest_expense', '2222984073', end='2025-12-31'),
+             row('fx_expense', '1606744795', end='2025-12-31'),
              row('net_income', '1880069362', end='2025-12-31')]
+# Its total income with currency dealing net (financial_columns.bank_income):
+# 1л + 4е − 5б, since its 4б gains exceed its 5б losses.
+SQBN_2025_TOTAL = (10798148130 + 7030153839 - 1606744795) * 1000.0
 # UZAL's 2025 annual on the commercial form №2: стр.010, 090, 110 and the
 # interest line inside 110.
 UZAL_2025 = [row('revenue', '694333485.1', end='2025-12-31'),
@@ -95,8 +101,14 @@ ANNUAL_2025 = report(year=2025, quarter=0, published_at='2026-07-02T10:00:00')
 
 def test_a_bank_card_shows_total_income_interest_plus_noninterest():
     event, = chart_events.report_events([ANNUAL_2025], {'2025-12-31': SQBN_2025}, today=TODAY, lender='bank')
-    assert event['income'] == {'kind': 'total_income', 'value': (10798148130 + 7030153839) * 1000.0}
+    assert event['income'] == {'kind': 'total_income', 'value': SQBN_2025_TOTAL}
     assert event['net_income'] == 1880069362000.0
+
+
+def test_a_bank_card_without_its_currency_lines_shows_the_filed_total():
+    rows = [r for r in SQBN_2025 if r['metric_id'] not in ('fx_income', 'fx_expense')]
+    event, = chart_events.report_events([ANNUAL_2025], {'2025-12-31': rows}, today=TODAY, lender='bank')
+    assert event['income'] == {'kind': 'total_income', 'value': (10798148130 + 7030153839) * 1000.0}
 
 
 def test_a_leasing_card_shows_every_income_line_of_form_2():
@@ -218,7 +230,7 @@ def test_a_bank_chart_reads_its_total_income(uztl, monkeypatch):
     monkeypatch.setattr(catalogue.organization, 'filing_org_type', lambda _ticker: 'bank')
     monkeypatch.setattr(chart_events, '_filed_rows', lambda *_: {'2025-12-31': SQBN_2025})
     report_event, = [e for e in chart_events.load('UZTL', today=TODAY) if e['type'] == 'report']
-    assert report_event['income'] == {'kind': 'total_income', 'value': 17828301969000.0}
+    assert report_event['income'] == {'kind': 'total_income', 'value': SQBN_2025_TOTAL}
 
 
 def test_route_answers_ok_empty_for_an_unknown_security(authenticated_reader):

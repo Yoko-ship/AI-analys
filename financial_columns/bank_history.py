@@ -4,7 +4,7 @@ from decimal import Decimal
 from urllib.parse import parse_qs, urlsplit
 
 from issuer_financials import period_end
-from . import derived, matrix, observations, periods as period_algebra, ratios, source_store
+from . import bank_income, derived, matrix, observations, periods as period_algebra, ratios, source_store
 
 LINES = {'demand_deposits', 'savings_deposits', 'term_deposits', 'loans_gross'}
 # A bank's income statement, line by line as BANK_PL files it. The code is part
@@ -12,8 +12,10 @@ LINES = {'demand_deposits', 'savings_deposits', 'term_deposits', 'loans_gross'}
 # are both «interest income», only 1л carries the total).
 INCOME_LINES = {'interest_income': '1л', 'noninterest_income': '4е', 'net_interest_before_ecl': '3',
                 'credit_loss_expense': '3а', 'income_before_opex': '6', 'operating_expenses': '7з',
-                'profit_before_tax': '9'}
+                'profit_before_tax': '9', 'fx_income': '4б', 'fx_expense': '5б', 'noninterest_expense': '5е'}
 TOTAL_INCOME = ('interest_income', 'noninterest_income')
+# Read only to net currency dealing (bank_income.fx_net); not a row of the page.
+INPUT_ONLY = {'noninterest_expense'}
 # Gross amounts: a bank always earns interest and fees and always spends on
 # running itself, so none of these is ever nought, and their running totals
 # only grow through a year. The net lines (3, 6, 9) can legitimately fall.
@@ -83,14 +85,46 @@ def _income_cell(rows, period, suspect=None):
     return period_algebra.calculate(resolved, end, 'quarter')
 
 
-def _total(parts):
-    usable = all(p.get('value') is not None and p.get('quality') in {'valid', 'warn'} for p in parts)
-    if not usable:
+def _usable(cell):
+    return bool(cell) and cell.get('value') is not None and cell.get('quality') in {'valid', 'warn'}
+
+
+def _derived(metric, value, components, formula):
+    return {**components[0], 'metric_id': metric, 'raw_label': metric.replace('_', ' ').capitalize(),
+            'source_form': 'DERIVED', 'source_code': None, 'raw_value': None, 'value': str(value),
+            'components': list(components), 'formula': formula, 'origin': 'UZStock_calculated',
+            'quality': 'warn' if any(p['quality'] == 'warn' for p in components) else 'valid'}
+
+
+def _noninterest_net(selected):
+    """Non-interest income with currency dealing net (bank_income.fx_net), or
+    None where the currency lines leave the filed 4е standing."""
+    cells = [selected.get(m) for m in ('noninterest_income', 'noninterest_expense', 'fx_income', 'fx_expense')]
+    if not all(_usable(c) for c in cells):
         return None
-    return {**parts[0], 'metric_id': 'total_income', 'raw_label': 'Total income', 'source_form': 'DERIVED',
-            'source_code': None, 'raw_value': None, 'value': str(sum(Decimal(p['value']) for p in parts)),
-            'components': list(parts), 'formula': 'BANK_PL:1л + BANK_PL:4е', 'origin': 'UZStock_calculated',
-            'quality': 'warn' if any(p['quality'] == 'warn' for p in parts) else 'valid'}
+    ni, ne, gain, loss = (Decimal(c['value']) for c in cells)
+    net = bank_income.fx_net(ni=ni, ne=ne, gain=gain, loss=loss)
+    if net['FX'] is None:
+        return None
+    return _derived('noninterest_income', net['NI'], [cells[0], cells[2], cells[3], cells[1]],
+                    bank_income.NONINTEREST_FORMULA)
+
+
+def _total(parts):
+    if not all(_usable(p) for p in parts):
+        return None
+    interest, noninterest = parts
+    netted = bool(noninterest.get('components'))
+    lines = {'interest': Decimal(interest['value'])}
+    if netted:
+        filed, gain, loss, expense = noninterest['components']
+        value = bank_income.total_income(interest=lines['interest'], ni=Decimal(filed['value']),
+                                         ne=Decimal(expense['value']), gain=Decimal(gain['value']),
+                                         loss=Decimal(loss['value']))
+    else:
+        value = lines['interest'] + Decimal(noninterest['value'])
+    return {**_derived('total_income', value, parts, bank_income.FORMULA if netted else 'BANK_PL:1л + BANK_PL:4е'),
+            'raw_label': 'Total income'}
 
 
 # Why a bank's total income was refused, as the Финансы gap note names it.
@@ -151,9 +185,15 @@ def cells(ticker, issuer_id, kind, periods, withheld=None, failed=None, totals=F
         if kind == 'bank':
             for metric, items in income.items():
                 selected[metric] = _income_cell(items, period, suspect)
-            broken = sorted(m for m in income if selected[m].get('reason') in {'LINE_CHECK_FAILED', 'LINES_COPIED'})
+            broken = sorted(m for m in income if m not in INPUT_ONLY
+                            and selected[m].get('reason') in {'LINE_CHECK_FAILED', 'LINES_COPIED'})
             if broken and failed is not None:
                 failed[period] = broken
+            netted = _noninterest_net(selected)
+            if netted:
+                selected['noninterest_income'] = netted
+            for metric in INPUT_ONLY:
+                selected.pop(metric, None)
             parts = [selected.get(m) or {} for m in TOTAL_INCOME]
             total = _total(parts)
             if total:
@@ -176,6 +216,8 @@ def series(history):
             money = key != 'loans_to_deposits'
             entry = result.setdefault(key, {'money': money, 'unit': 'UZS' if money else 'ratio',
                                             'derived': key not in LINES and key not in INCOME_LINES, 'values': {}})
+            if cell.get('components'):
+                entry['derived'] = True
             value = Decimal(cell['value']) * (1000 if money else 1)
             entry['values'][period] = int(value) if value == value.to_integral_value() else float(value)
     return result

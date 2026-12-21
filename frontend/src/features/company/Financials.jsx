@@ -80,10 +80,12 @@ const FIN_SECTIONS_QUARTER = [
 ];
 
 // A bank's income statement is its own form's lines (BANK_PL): what it earned
-// in interest and outside it, their sum, and the result lines down to the net
-// profit. A bank has no gross or operating profit, so those rows never appear.
+// in interest and outside it (currency dealing net, as in the catalogue), their
+// sum, the gross currency lines 4б and 5б the netting is struck from, and the
+// result lines down to the net profit. A bank has no gross or operating
+// profit, so those rows never appear.
 const BANK_INCOME = {
-  rows: ["interest_income", "noninterest_income", "net_revenue", "net_interest_before_ecl",
+  rows: ["interest_income", "noninterest_income", "net_revenue", "fx_income", "fx_expense", "net_interest_before_ecl",
          "credit_loss_expense", "income_before_opex", "operating_expenses", "profit_before_tax", "net_profit"],
   margins: [],
   chart: ["interest_income", "noninterest_income", "net_profit"],
@@ -977,11 +979,15 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
 
   // Years the issuer filed nothing for, between the oldest and newest it did.
   const yearNums = cols.map((p) => Number(p)).filter((n) => Number.isFinite(n));
-  const missingYears = yearNums.length > 1
+  const absentYears = yearNums.length > 1
     ? Array.from({ length: Math.max(...yearNums) - Math.min(...yearNums) + 1 },
                  (_, i) => Math.min(...yearNums) + i)
         .filter((y) => !yearNums.includes(y))
     : [];
+  // A year whose filing the issuer published blank (SQBN 2024: every balance
+  // line nought) says so, not that the figures are unavailable.
+  const blankYears = absentYears.filter((y) => dataGaps.some((gap) => gap.code === "EMPTY_SOURCE_FILING" && String(gap.period) === String(y)));
+  const missingYears = absentYears.filter((y) => !blankYears.includes(y));
 
   // «Рост г/г» has to be year OVER YEAR, and on this market the column to the
   // left is often not last year. 53 of 100 issuers have a hole in their annual
@@ -1262,6 +1268,10 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
             <> {t(`За ${missingYears.join(", ")} годовые данные недоступны — рост к этим годам не рассчитывается.`,
                   `${missingYears.join(", ")} uchun yillik ma'lumotlar mavjud emas; bu yillarga nisbatan o‘sish hisoblanmaydi.`,
                   `Annual figures are unavailable for ${missingYears.join(", ")} — growth against those years is not calculated.`)}</>
+          )}
+          {!quarterly && blankYears.length > 0 && (
+            <> {blankYears.join(", ")}: {gapReason("EMPTY_SOURCE_FILING")} {t("Рост к этим годам не рассчитывается.",
+                  "Bu yillarga nisbatan o‘sish hisoblanmaydi.", "Growth against those years is not calculated.")}</>
           )}
         </p>
       </div>
