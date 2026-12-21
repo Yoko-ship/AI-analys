@@ -952,6 +952,90 @@
           "description": "The following annual filing independently reports the same closing assets, equity and net income in its prior-year columns, within one thousand UZS of the submitted amounts."
         }
       ]
+    },
+    {
+      "org_id": "24",
+      "record_id": "272",
+      "labeled_year": 2023,
+      "fiscal_year": 2022,
+      "reviewed_by": "UZStock filing review",
+      "reviewed_at": "2026-12-21",
+      "evidence": [
+        {
+          "url": "https://new-api.openinfo.uz/api/v2/reports/bank/annual/272/",
+          "description": "Approved annual filing 20329 for \"Trastbank\" XAB, approved by the shareholders on 2023-05-19 and published 2023-05-23. OpenInfo lists it as 2023 and its workbook states «Дата отчетности» 2023-01-01; the issuer's FY2023 annual is the separate record 313."
+        },
+        {
+          "url": "https://openinfo.uz/media/audit_conclusion/Консолдир_фин_отчетность_за_2022_год.pdf",
+          "page": 1,
+          "sha256": "f005e22d132e76a8a66ff99507b92992593f4aedb5d5fd09d7666cca8ce4d6e8",
+          "description": "The cover of the attached audited statements names ЧАБ «Трастбанк» and the year ended 31 December 2022; visually verified against the downloaded document."
+        }
+      ]
+    },
+    {
+      "org_id": "27",
+      "record_id": "372",
+      "labeled_year": 2025,
+      "fiscal_year": 2024,
+      "reviewed_by": "UZStock filing review",
+      "reviewed_at": "2026-12-21",
+      "evidence": [
+        {
+          "url": "https://new-api.openinfo.uz/api/v2/reports/bank/annual/372/",
+          "description": "Approved annual filing 24969 for «Octobank» AJ, approved by the shareholders on 2025-06-23 and published 2025-06-27. OpenInfo lists it as 2025 and its workbook states «Дата отчетности» 2025-07-07, after publication."
+        },
+        {
+          "url": "https://openinfo.uz/media/audit_conclusion/7b40ee00-a88c-414e-b89f-240d23854ba0.pdf",
+          "page": 1,
+          "sha256": "a46c2604381367d14a61b3ceda3c0fed3abb77e7e67cc35db9f06397f197cf0c",
+          "description": "Grant Thornton's opinion, dated 2025-05-27, on AO «Octobank» names the statement of financial position at 31 December 2024 and the year then ended; visually verified against the downloaded document."
+        }
+      ]
+    },
+    {
+      "org_id": "27",
+      "record_id": "431",
+      "labeled_year": 2026,
+      "fiscal_year": 2025,
+      "reviewed_by": "UZStock filing review",
+      "reviewed_at": "2026-12-21",
+      "evidence": [
+        {
+          "url": "https://new-api.openinfo.uz/api/v2/reports/bank/annual/431/",
+          "description": "Approved annual filing 30536 for «Octobank» AJ, approved by the shareholders on 2026-06-23 and published 2026-07-03. OpenInfo lists it as 2026 and its workbook states «Дата отчетности» 2026-12-31, after publication."
+        },
+        {
+          "url": "https://openinfo.uz/media/audit_conclusion/545b4703-e05b-44d6-ac1e-a53d7b504523.pdf",
+          "page": 1,
+          "sha256": "e68a3b08643485bc2c4ef22319dd8fd985f9b2a16df029a6e22398be908118a8",
+          "description": "Grant Thornton's opinion, dated 2026-05-01, on AO «Octobank» names the statement of financial position at 31 December 2025 and the year then ended; visually verified against the downloaded document."
+        },
+        {
+          "url": "https://new-api.openinfo.uz/api/v2/reports/bank/annual/372/",
+          "description": "The FY2024 filing's equity of 754 980 578 thousand UZS plus this filing's net income of 266 391 398 is 1 021 371 976, within 0.04% of this filing's equity of 1 020 971 144."
+        }
+      ]
+    },
+    {
+      "org_id": "20",
+      "record_id": "436",
+      "labeled_year": 2026,
+      "fiscal_year": 2025,
+      "reviewed_by": "UZStock filing review",
+      "reviewed_at": "2026-12-21",
+      "evidence": [
+        {
+          "url": "https://new-api.openinfo.uz/api/v2/reports/bank/annual/436/",
+          "description": "Approved annual filing 30667 for \"Mikrokreditbank\" ATB, approved by the shareholders on 2026-06-29 and published 2026-07-09. OpenInfo lists it as 2026 and states the reporting date 2026-12-31, after publication."
+        },
+        {
+          "url": "https://openinfo.uz/media/audit_conclusion/d7e51e2a-a115-49cd-8702-8043da8e8d18.pdf",
+          "page": 1,
+          "sha256": "e8b58050494dfb030ea700f70d2b168c23f0761a5d6c9190029989819a44027b",
+          "description": "The cover of the attached audited statements (PKF MAK ALYANS) names АКБ «Микрокредитбанк» and the year ended 31 December 2025; visually verified against the downloaded document."
+        }
+      ]
     }
   ]
 }
