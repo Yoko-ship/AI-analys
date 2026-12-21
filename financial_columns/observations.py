@@ -183,18 +183,102 @@ def _detail_column_bank_rows(doc, rows):
     return result
 
 
+def _quarter_start(end):
+    """The closing date of the quarter before the one ending on ``end``."""
+    year, month = int(end[:4]), int(end[5:7])
+    if month <= 3:
+        return f'{year - 1}-12-31'
+    month -= 3
+    return f'{year}-{month:02d}-{30 if month in (6, 9) else 31}'
+
+
+def _bank_column_plan(documents, prepared):
+    """Date the left (opening) column of every quarterly bank balance.
+
+    The form's two amount columns carry no heading. The right one is the
+    reporting date; the left one is the opening balance, which banks read as
+    the start of the quarter (AGBA 9M 2026 left = its Q2 closing, Openinfo
+    reports 1296/1317) or as the start of the year (ORFI). Before the
+    second quarter both are the same date. Later, the left column is dated
+    only by a filed closing balance it equals, to the unit, in total assets;
+    otherwise it is left undated.
+
+    A balance filed wholly in the left column (SQBN, BRBN Q2/Q3 2026) is the
+    reporting date when its totals balance and it is not any known opening
+    balance (at least one of them filed). Its equity then moves from the year
+    end by the period's profit (SQBN: +1 077 bn in H1 against 1 105 bn net
+    profit); an opening column with an empty closing one would not.
+
+    Returns {document index: (opening date or None, left column is the reporting date)}.
+    """
+    from .share_disclosures import filing_key
+
+    def total(rows, side, code='14'):
+        row = next((r for r in rows if r.get('source_form') == 'BANK_BS' and r.get('source_code') == code), None)
+        cell = (row or {}).get(side) or {}
+        return Decimal(cell['value']) if cell.get('value') is not None and cell.get('quality') == 'valid' else None
+
+    closings = {}
+    candidates = []
+    for index, (doc, rows) in enumerate(zip(documents, prepared)):
+        if doc.get('template') != 'bank' or doc.get('quality') == 'blocked':
+            continue
+        balance = [r for r in rows if r.get('source_form') == 'BANK_BS']
+        if not balance:
+            continue
+        closing = total(balance, 'current')
+        if closing and closing > 0:
+            closings.setdefault(doc['period_end'], set()).add(closing)
+        keys = {filing_key(r.get('source_url')) for r in balance}
+        if len(keys) == 1 and (key := keys.pop()) and key[:2] == ('bank', 'quarter'):
+            candidates.append(index)
+    plan = {}
+    for index in sorted(candidates, key=lambda i: documents[i]['period_end']):
+        doc, balance = documents[index], [r for r in prepared[index] if r.get('source_form') == 'BANK_BS']
+        end = doc['period_end']
+        openings = list(dict.fromkeys((f'{int(end[:4]) - 1}-12-31', _quarter_start(end))))
+        left = total(balance, 'previous')
+        current = [Decimal(r['current']['value']) for r in balance if r['current'].get('value') is not None]
+        previous = [Decimal(r['previous']['value']) for r in balance if r['previous'].get('value') is not None]
+        dated = next((day for day in openings if left is not None and left in closings.get(day, ())), None)
+        if dated or (len(openings) == 1 and (not current or any(current))):
+            plan[index] = (dated or openings[0], False)
+        elif current and not any(current) and previous and any(previous):
+            totals = [total(balance, 'previous', code) for code in ('14', '25', '30', '31')]
+            known = any(day in closings for day in openings)
+            balanced = None not in totals and totals[0] > 0 and totals[0] == totals[3] == totals[1] + totals[2]
+            plan[index] = (None, bool(known and balanced))
+            if plan[index][1]:
+                closings.setdefault(end, set()).add(left)
+        else:
+            plan[index] = (None, False)
+    return plan
+
+
 def nsbu(documents):
+    from .nsbu import cell
     result = []
-    for doc in documents:
+    prepared = [_detail_column_bank_rows(doc, _single_period_bank_rows(doc)) for doc in documents]
+    plan = _bank_column_plan(documents, prepared)
+    for index, (doc, rows) in enumerate(zip(documents, prepared)):
         end, year = doc['period_end'], int(doc['period_end'][:4])
         scale = Decimal(doc.get('unit_scale') or 1000)
-        rows = _detail_column_bank_rows(doc, _single_period_bank_rows(doc))
+        opening, left_is_current = plan.get(index, (f'{year-1}-12-31', False))
+        if left_is_current:
+            rows = [{**r, 'current': r['previous'], 'previous': cell(None)} if r.get('source_form') == 'BANK_BS' else r
+                    for r in rows]
         bank_issues = _bank_balance_column_issues(rows)
+        if opening is None and 'previous' not in bank_issues:
+            bank_issues['previous'] = 'BANK_BALANCE_DATE_UNRESOLVED'
+        elif opening is not None and index in plan and bank_issues.get('previous') == 'BANK_BALANCE_DATE_UNRESOLVED':
+            del bank_issues['previous']   # a filed closing balance dates it
         unreconciled_loan_details = _unreconciled_bank_loan_details(rows)
         for row in rows:
             for side in ('current', 'previous'):
                 source = row[side]
-                when = end if side == 'current' else f'{year-1}-12-31' if row['kind'] == 'stock' else f'{year-1}{end[4:]}'
+                when = (end if side == 'current' else
+                        (opening or f'{year-1}-12-31') if row['kind'] == 'stock' and row['source_form'] == 'BANK_BS' else
+                        f'{year-1}-12-31' if row['kind'] == 'stock' else f'{year-1}{end[4:]}')
                 value = str(Decimal(source['value']) * scale / 1000) if source.get('value') is not None and doc['quality'] != 'blocked' else None
                 quality = 'blocked' if doc['quality'] == 'blocked' else source['quality']
                 reason = 'UNIT_UNRESOLVED' if doc['quality'] == 'blocked' else source.get('reason')

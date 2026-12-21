@@ -193,11 +193,14 @@ def cells(ticker, issuer_id, kind, periods, withheld=None, failed=None):
                      if kind == 'bank' else set())
     source, income = [], defaultdict(list)
     filed = {doc['period_end']: _filed(doc['rows']) for doc in documents}
+    # Every balance at once: a quarterly opening column is dated by the
+    # closing balances of the other filings (observations._bank_column_plan).
+    balances = [{**doc, 'rows': [r for r in doc['rows'] if r['source_form'] == 'BANK_BS']} for doc in documents]
+    statement_end = {doc['source_version']: doc['period_end'] for doc in documents}
+    for row in observations.nsbu(balances):
+        if row['period_end'] in wanted and row['metric_id'] in FIELDS:
+            source.append({**row, 'statement_period_end': statement_end[row['source_version']]})
     for doc in documents:
-        balance = [r for r in doc['rows'] if r['source_form'] == 'BANK_BS']
-        for row in observations.nsbu([{**doc, 'rows': balance}]):
-            if row['period_end'] in wanted and row['metric_id'] in FIELDS:
-                source.append({**row, 'statement_period_end': doc['period_end']})
         if doc['period_end'] not in income_wanted:
             continue
         prior = filed.get(f"{int(doc['period_end'][:4]) - 1}{doc['period_end'][4:]}")
