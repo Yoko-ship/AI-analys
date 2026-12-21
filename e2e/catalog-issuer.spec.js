@@ -541,3 +541,21 @@ test('a period whose total income was refuted names the withheld line instead of
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'nothing scrolls sideways').toBe(true);
   }
 });
+
+test('on a phone the yields chart keeps its last period label inside the chart',async({page})=>{
+  // HMKB on the site: yields from 2022 only, so the periods are wide enough
+  // for «9м 2026», which was cut to «9м 202» at the right edge.
+  const view=body=>{for(const j of [0,1])for(const k of ['nim','yl','yiea','cof'])body.hist[j][k]=null;return body;};
+  await setup(page,{ticker:'HMKB',func:'PL',width:390,view});
+  const chart=page.getByTestId('issuer-page').locator('.card.chart').filter({has:page.getByRole('heading',{name:'Сколько банк зарабатывает на деньгах'})});
+  await expect(chart).toBeVisible();
+  const fits=await chart.evaluate(card=>{
+    // What is visible: the chart's own box, inside the card and the window.
+    const svg=card.querySelector('svg').getBoundingClientRect(),c=card.getBoundingClientRect();
+    const right=Math.min(svg.right,c.right,window.innerWidth),left=Math.max(svg.left,c.left,0);
+    return [...card.querySelectorAll('svg text.ax')].map(t=>{const r=t.getBoundingClientRect();return {text:t.textContent,in:r.left>=left-0.5&&r.right<=right+0.5};});
+  });
+  expect(fits.filter(x=>!x.in),'labels cut by the chart edge').toEqual([]);
+  expect(fits.some(x=>x.text==='9м 2026'),JSON.stringify(fits)).toBe(true);
+});
+

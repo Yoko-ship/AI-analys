@@ -125,7 +125,14 @@ export function linesDrawing({ labels, series, cur, describe, wideRight = 170, c
       svg: <>
         {cur >= 0 && <line x1={x(cur)} x2={x(cur)} y1={T} y2={H - B} stroke="var(--accent)" strokeOpacity=".35" strokeDasharray="2 3" />}
         {grid}
-        {labels.map((l, k) => <text key={l.label} className="ax" x={x(k)} y={H - 6} textAnchor="middle" style={k === cur ? { fill: 'var(--text)' } : undefined}>{step < 56 ? l.short : l.label}</text>)}
+        {labels.map((l, k) => {
+          // A point sits on the plot's edge; on a narrow chart the margin past the
+          // last one is a few pixels, so its label ends at the chart's edge rather
+          // than centring on the point and running out of it («9м 202»), as the
+          // bars keep every label inside its own column.
+          const edge = !wide && k === labels.length - 1 && labels.length > 1;
+          return <text key={l.label} className="ax" x={edge ? width - 2 : x(k)} y={H - 6} textAnchor={edge ? 'end' : 'middle'} style={k === cur ? { fill: 'var(--text)' } : undefined}>{step < 56 ? l.short : l.label}</text>;
+        })}
         {lines}
         {wide && ends.map(([yy, t, c]) => <text key={t} x={width - Rr + 16} y={yy + 4} style={{ font: '500 11.5px Inter,sans-serif', fill: c }}>{t}</text>)}
         {labels.map((l, k) => <g key={'h' + k} className="col" data-i={k}><rect className="hit" x={x(k) - step / 2} y="0" width={step} height={H} /></g>)}
