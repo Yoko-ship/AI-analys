@@ -281,6 +281,35 @@ def _withhold_unfilled_balance(data: dict[str, Any]) -> None:
     data['data_gaps'] = [g for g in gaps if not any(g is e for e in emptied)]
 
 
+def _named_once(data: dict[str, Any]) -> None:
+    """A line is named once per period and reason. Two passes can each find
+    the same gap — the quarterly chain and the bank form both said AGBA
+    2026Q3's net profit lacks the prior quarter — and the page listed the
+    sentence twice. The first note keeps the line; a note left naming
+    nothing goes. «Not fully collected» (MISSING_FINANCIAL_FIELDS) is the
+    reason of last resort: a line another note explains is not named under
+    it too (QZSM 2026Q3: its revenue lacked the prior quarter and was also
+    «not fully collected»)."""
+    generic = 'MISSING_FINANCIAL_FIELDS'
+    seen: set[tuple[Any, Any, str]] = {
+        (gap.get('period'), generic, field)
+        for gap in data.get('data_gaps') or [] if gap.get('code') != generic
+        for field in (gap.get('fields') or ([gap['field']] if gap.get('field') else []))}
+    kept = []
+    for gap in data.get('data_gaps') or []:
+        if 'fields' not in gap:
+            if gap.get('field'):
+                seen.add((gap.get('period'), gap.get('code'), gap['field']))
+            kept.append(gap)
+            continue
+        fields = [f for f in gap['fields'] if (gap.get('period'), gap.get('code'), f) not in seen]
+        seen.update((gap.get('period'), gap.get('code'), f) for f in fields)
+        if gap['fields'] and not fields:
+            continue
+        kept.append({**gap, 'fields': fields} if fields != gap['fields'] else gap)
+    data['data_gaps'] = kept
+
+
 def apply(data: dict[str, Any]) -> dict[str, Any]:
     series = data.get('series') or {}
     _withhold_unfilled_balance(data)
@@ -295,4 +324,5 @@ def apply(data: dict[str, Any]) -> dict[str, Any]:
         {'period': p, 'code': 'LINES_COPIED', 'fields': f} for p, f in copied.items()]
     for field, periods in marks(series).items():
         series[field]['warnings'] = periods
+    _named_once(data)
     return data

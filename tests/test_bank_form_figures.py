@@ -142,3 +142,24 @@ def test_a_refused_bank_total_is_named_by_what_refused_it():
     assert refusal({'reason': 'PERIOD_COVERAGE_MISSING', 'components': [{'value': '1'}]}) == 'MISSING_COMPARATIVE_INPUT'
     # ... with its own running total missing, the figure was not read.
     assert refusal({'reason': 'PERIOD_COVERAGE_MISSING', 'components': []}) == 'MISSING_FINANCIAL_FIELDS'
+
+
+def test_a_total_income_refused_for_a_missing_prior_quarter_says_so():
+    """A bank quarter's total income is interest plus non-interest income;
+    with the prior quarter's running totals missing both parts are refused,
+    and the total is named by that reason, not «not collected»."""
+    from financial_columns import bank_history
+    part = {'reason': 'PERIOD_COVERAGE_MISSING', 'components': [{'value': '1'}], 'value': None, 'quality': 'missing'}
+    assert bank_history.total_refusal([part, part]) == 'MISSING_COMPARATIVE_INPUT'
+    assert bank_history.total_refusal([{'reason': 'ZERO_GROSS_LINE'}, {}]) == 'ZERO_GROSS_LINE'
+    assert bank_history.total_refusal([{}, {}]) is None
+
+
+def test_a_blank_total_income_keeps_its_reason_beside_another_lines_note():
+    """OCBK 2025Q3: its net profit had a note, and the blank total income
+    beside it was left without one."""
+    from server.company import financials
+    data = {'periods': ['2025Q3'], 'series': {'interest_income': {'values': {}}},
+            'data_gaps': [{'period': '2025Q3', 'code': 'MISSING_FINANCIAL_FIELDS', 'fields': ['net_profit']}]}
+    financials._bank_income_statement(data, {'2025Q3': 'MISSING_COMPARATIVE_INPUT'})
+    assert {'period': '2025Q3', 'code': 'MISSING_COMPARATIVE_INPUT', 'fields': ['net_revenue']} in data['data_gaps']

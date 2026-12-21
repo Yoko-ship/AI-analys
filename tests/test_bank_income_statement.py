@@ -257,9 +257,12 @@ def test_a_withheld_total_names_why_and_each_period_is_noted_once(monkeypatch, i
     gaps = [{'period': '2024', 'code': 'VALUE_QUARANTINE', 'field': 'total_equity'}]
     result = presented(monkeypatch, stored_series(3230868672000), ticker='ALKB', issuer_id='alkb',
                        periods=('2025', '2024'), gaps=gaps)
+    # 2024's note on its equity does not explain its blank total income
+    # (OCBK 2025Q3), which keeps a note of its own.
     assert result['data_gaps'] == [
         {'period': '2024', 'code': 'VALUE_QUARANTINE', 'field': 'total_equity'},
         {'period': '2025', 'code': 'ZERO_GROSS_LINE', 'fields': ['net_revenue']},
+        {'period': '2024', 'code': 'MISSING_FINANCIAL_FIELDS', 'fields': ['net_revenue']},
     ]
 
 

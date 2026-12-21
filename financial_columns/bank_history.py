@@ -127,9 +127,6 @@ def _total(parts):
             'raw_label': 'Total income'}
 
 
-# Why a bank's total income was refused, as the Финансы gap note names it.
-WITHHELD = ('ZERO_GROSS_LINE', 'INCONSISTENT_CUMULATIVE_INCOME')
-
 _PASSIVE_CODES = ('14', '25', '30', '31')
 
 # What refused a form's figure, by the reason the page names it under
@@ -151,6 +148,12 @@ def refusal(cell):
     if reason == 'PERIOD_COVERAGE_MISSING':
         return 'MISSING_COMPARATIVE_INPUT' if cell.get('components') else 'MISSING_FINANCIAL_FIELDS'
     return REFUSALS.get(reason, 'MISSING_FINANCIAL_FIELDS')
+
+
+def total_refusal(parts):
+    """Why total income (interest + non-interest) is refused: the first
+    part's own reason (refusal), or None where neither part was refused."""
+    return next((code for p in parts if p.get('reason') and (code := refusal(p)) != 'MISSING_FINANCIAL_FIELDS'), None)
 
 
 def _refused(cell):
@@ -194,7 +197,7 @@ def _passive_totals(rows):
 
 def cells(ticker, issuer_id, kind, periods, withheld=None, failed=None, totals=False, refused=None):
     """Per period, the bank's usable lines. ``withheld``, when given, receives
-    the reason a period's total income was refused (one of WITHHELD);
+    the reason a period's total income was refused (total_refusal);
     ``failed`` the income lines held back by the form's arithmetic. With
     ``totals`` the balance totals and net profit (TOTAL_LINES, PROFIT_LINE)
     are read as well, and ``refused`` receives, for each one the checks held
@@ -263,7 +266,7 @@ def cells(ticker, issuer_id, kind, periods, withheld=None, failed=None, totals=F
             if total:
                 selected['total_income'] = total
             elif withheld is not None:
-                reason = next((p['reason'] for p in parts if p.get('reason') in WITHHELD), None)
+                reason = total_refusal(parts)
                 if reason:
                     withheld[period] = reason
         kept = {key: c for key, c in selected.items()

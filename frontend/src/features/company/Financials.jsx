@@ -882,54 +882,68 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
   const incomeRows = new Set(available.filter((sec) => sec.key === "income").flatMap((sec) => [...sec.rows, ...sec.margins]));
 
   // One note per reason and line, its years merged, the line named:
-  // «2018, 2019, 2020: … (Сберегательные депозиты)». A line is named when the
-  // table shows it, or when it is a headline of its statement — the lines a
-  // section charts, and the net profit — which the reader looks for even
-  // when no column has a figure (UZMK 2025: only liabilities survive). A
+  // «2018, 2019, 2020: … (Сберегательные депозиты)». Each sub-tab lists the
+  // notes on its own rows and its own columns (DRBK's Баланс listed
+  // «(Совокупные доходы, Чистая прибыль)», and every tab years with no
+  // column), its periods under the columns' own labels («Q3 2026», not
+  // «2026Q3»). A line is named when the tab shows it, or when it is a
+  // headline of the tab's statement — the lines it charts, and the net
+  // profit of the income statement — which the reader looks for even when
+  // no column has a figure (UZMK 2025: only liabilities survive). A
   // sub-line with no figure anywhere has no row, and an internal figure has
   // none at all, so naming those sent the reader after rows that are not
   // there (GRBK 2024: savings deposits, earning assets); a note about such
-  // lines alone is not listed. With no table on screen, every line with a
-  // label is named, as the panel's only account of the gaps.
+  // lines alone is not listed, nor one about another tab's lines. A note
+  // naming no line is about its whole period. With no table on screen,
+  // every line with a label is named, as the panel's only account of the gaps.
   const labelled = (field) => finLabel(field, lang) !== field || Boolean(series[field]?.[`label_${lang}`]);
-  const onScreen = new Set([...available.flatMap((sec) => [...sec.rows, ...sec.margins]),
-    ...layout.flatMap((sec) => sec.chart || []), "net_profit"]);
-  const named = available.length > 0 ? (field) => onScreen.has(field) : labelled;
-  const byLine = dataGaps.reduce((groups, gap) => {
-    const listed = gap.fields || (gap.field ? [gap.field] : []);
-    const fields = listed.filter(named);
-    if (available.length > 0 && listed.length > 0 && fields.length === 0) return groups;
-    for (const field of fields.length ? fields : [""]) {
-      const key = `${gap.code}:${field}:${gap.source_year ?? ""}:${gap.source_period ?? ""}:${(gap.source_periods || []).join("+")}:${gap.assets ?? gap.filed_value ?? ""}:${gap.required_period ? "q" : ""}`;
-      const group = groups.get(key) || { ...gap, fields: field ? [field] : [], periods: [] };
-      if (!group.periods.includes(gap.period)) group.periods.push(gap.period);
-      groups.set(key, group);
-    }
-    return groups;
-  }, new Map());
-  // Lines with one reason over the same years share a bullet.
   // Named in the table's row order (Активы, Обязательства, Капитал).
   const rowOrder = [...new Set(layout.flatMap((sec) => [...(sec.rows || []), ...(sec.margins || [])]))];
   const rank = (field) => (rowOrder.includes(field) ? rowOrder.indexOf(field) : rowOrder.length);
   const byRow = (a, b) => rank(a) - rank(b);
-  const gapRows = [...[...byLine.values()].reduce((merged, group) => {
-    const periods = [...group.periods].sort();
-    const key = `${group.code}:${group.source_year ?? ""}:${group.source_period ?? ""}:${(group.source_periods || []).join("+")}:${group.assets ?? group.filed_value ?? ""}:${group.required_period ? "q" : ""}:${periods.join(",")}`;
-    const row = merged.get(key) || { ...group, key, periods, fields: [] };
-    row.fields = [...row.fields, ...group.fields].sort(byRow);
-    return merged.set(key, row);
-  }, new Map()).values()];
-  const gapNotice = gapRows.length > 0 ? (
-    <details className="panel" style={{ padding: "12px 16px", marginBottom: 12 }}>
-      <summary>{t("Некоторые финансовые данные недоступны", "Ayrim moliyaviy ma'lumotlar mavjud emas", "Some financial figures are unavailable")}</summary>
-      <ul>{gapRows.map((gap) => (
-        <li key={gap.key}>
-          {gap.periods.join(", ")}: {gapReason(gap.code, gap)}
-          {gap.fields.length > 0 && ` (${gap.fields.map((field) => seriesLabel(field, series, lang)).join(", ")})`}
-        </li>
-      ))}</ul>
-    </details>
-  ) : null;
+  const headlines = (sec) => [...(sec.chart || []), ...(sec.key === "income" ? ["net_profit"] : [])];
+  // A statement with no figure at all has no tab (UZTL's quarterly income,
+  // UZMK's 2025): its headline notes are read on the tab that is shown.
+  const tabless = layout.filter((l) => l.key !== "ratios" && !available.some((sec) => sec.key === l.key)).flatMap(headlines);
+  const notice = (sec) => {
+    const own = sec && new Set([...sec.rows, ...sec.margins,
+      ...headlines(layout.find((l) => l.key === sec.key) || {}), ...tabless]);
+    const named = sec ? (field) => own.has(field) : labelled;
+    const columns = new Set(cols);
+    const byLine = dataGaps.reduce((groups, gap) => {
+      if (sec && !columns.has(gap.period)) return groups;
+      const listed = gap.fields || (gap.field ? [gap.field] : []);
+      const fields = listed.filter(named);
+      if (sec && listed.length > 0 && fields.length === 0) return groups;
+      for (const field of fields.length ? fields : [""]) {
+        const key = `${gap.code}:${field}:${gap.source_year ?? ""}:${gap.source_period ?? ""}:${(gap.source_periods || []).join("+")}:${gap.assets ?? gap.filed_value ?? ""}:${gap.required_period ? "q" : ""}`;
+        const group = groups.get(key) || { ...gap, fields: field ? [field] : [], periods: [] };
+        if (!group.periods.includes(gap.period)) group.periods.push(gap.period);
+        groups.set(key, group);
+      }
+      return groups;
+    }, new Map());
+    // Lines with one reason over the same years share a bullet.
+    const gapRows = [...[...byLine.values()].reduce((merged, group) => {
+      const periods = [...group.periods].sort();
+      const key = `${group.code}:${group.source_year ?? ""}:${group.source_period ?? ""}:${(group.source_periods || []).join("+")}:${group.assets ?? group.filed_value ?? ""}:${group.required_period ? "q" : ""}:${periods.join(",")}`;
+      const row = merged.get(key) || { ...group, key, periods, fields: [] };
+      row.fields = [...row.fields, ...group.fields].sort(byRow);
+      return merged.set(key, row);
+    }, new Map()).values()];
+    return gapRows.length > 0 ? (
+      <details className="panel" style={{ padding: "12px 16px", marginBottom: 12 }}>
+        <summary>{t("Некоторые финансовые данные недоступны", "Ayrim moliyaviy ma'lumotlar mavjud emas", "Some financial figures are unavailable")}</summary>
+        <ul>{gapRows.map((gap) => (
+          <li key={gap.key}>
+            {gap.periods.map((p) => finPeriodLabel(p)).join(", ")}: {gapReason(gap.code, gap)}
+            {gap.fields.length > 0 && ` (${gap.fields.map((field) => seriesLabel(field, series, lang)).join(", ")})`}
+          </li>
+        ))}</ul>
+      </details>
+    ) : null;
+  };
+  const gapNotice = notice(null);
 
   // 66 of ~110 issuers file quarterlies; for the rest this view is honestly
   // empty. The annual fallback below must not answer for it — a reader who
@@ -1229,7 +1243,7 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
         )}
       </div>
 
-      {section !== "splits" && gapNotice}
+      {section !== "splits" && notice(active)}
       {section === "splits" ? (
         <CompanySplitsTable items={splits === undefined ? null : splits} lang={lang} />
       ) : (

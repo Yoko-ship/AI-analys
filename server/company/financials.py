@@ -899,20 +899,23 @@ def _bank_income_statement(data: dict[str, Any], withheld: dict[str, str],
             gap = {**gap, 'fields': fields}
         gaps.append(gap)
     # A period without a total says why once: the filing was refused
-    # (bank_history.WITHHELD) or it is not there; a period that already has a
-    # note keeps that one.
+    # (bank_history.total_refusal) or it is not there. A note that already
+    # names the total, or one about the whole period (no line named), keeps
+    # it; a note about another line does not explain this one (OCBK 2025Q3:
+    # its net profit's note left the blank total income without a reason).
     shown = (total or {}).get('values', {})
-    noted = {gap.get('period') for gap in gaps}
+    explained = {gap.get('period') for gap in gaps
+                 if 'net_revenue' in (gap.get('fields') or [gap.get('field')]) or not (gap.get('fields') or gap.get('field'))}
     for p in data.get('periods') or []:
-        if p in shown:
+        if p in shown or p in explained:
             continue
         code = withheld.get(p, 'MISSING_FINANCIAL_FIELDS')
         # A note of the same reason (its net profit, _bank_form_years) names
-        # the total too; another note of the period stands for it.
+        # the total too.
         same = next((g for g in gaps if g.get('period') == p and g.get('code') == code and 'fields' in g), None)
         if same is not None:
-            same['fields'] = [*same['fields'], *(['net_revenue'] if 'net_revenue' not in same['fields'] else [])]
-        elif p not in noted:
+            same['fields'] = [*same['fields'], 'net_revenue']
+        else:
             gaps.append({'period': p, 'code': code, 'fields': ['net_revenue']})
     data['data_gaps'] = gaps
     _note_lines(data, [{'period': p, 'code': 'LINE_CHECK_FAILED', 'fields': (failed or {})[p]}
