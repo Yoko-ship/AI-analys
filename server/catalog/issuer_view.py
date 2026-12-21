@@ -20,7 +20,7 @@ from server.catalog import issuer_model as m
 # Industrial lines of the page's statement tables (form 2, then form 1).
 PL_ROWS = ('F2010', 'F2020', 'F2030', 'F2040', 'F2050', 'F2060', 'F2070', 'F2090', 'F2100', 'F2110', 'F2130', 'F2180',
            'F2240', 'F2250', 'F2270')
-BANK_FLOW_CODES = frozenset({'II', 'IL', 'IE', 'PR', 'NI', 'NE', 'OPX', 'PBT', 'NP'})
+BANK_FLOW_CODES = frozenset({'II', 'IL', 'IE', 'PR', 'NI', 'NE', 'FXI', 'FXE', 'OPX', 'PBT', 'NP'})
 ASSET_PARTS = (('Основные средства', ('F1012',)), ('Нематериальные', ('F1022',)), ('Инвестиции', ('F1030', 'F1370')),
                ('Капвложения', ('F1100',)), ('Запасы', ('F1140',)), ('Дебиторка', ('F1210',)), ('Деньги', ('F1320',)))
 LIAB_PARTS = (('Собственный капитал', 'F1480'), ('Долгосрочные обязательства', 'F1490'), ('Краткосрочные обязательства', 'F1600'))
@@ -28,6 +28,7 @@ LIAB_PARTS = (('Собственный капитал', 'F1480'), ('Долгос
 HIST_FLOW = frozenset({'rev', 'np', 'ebitda', 'NP'})
 HIST_STOCK = frozenset({'eq', 'as', 'A', 'NL', 'DEP', 'E'})
 CHECKED_STOCK = frozenset({'A', 'L', 'E', 'NL', 'GL', 'IEA', 'DEP', 'RES'})
+CHECKED_FLOW = frozenset({'NII', 'NI', 'NE', 'FX'})
 DQ_FLOW_ARGS = {'gross_profit', 'net_profit'}
 
 
@@ -106,11 +107,12 @@ def industry_pl(co: m.Issuer, i) -> dict[str, Any]:
 
 def bank_pl(co: m.Issuer, i) -> dict[str, Any]:
     """A bank's year from its total income (interest plus non-interest income),
-    the base of every share, down to net profit."""
+    the base of every share, down to net profit. Non-interest income and
+    expense hold currency dealing net (`issuer_model.bank_nonint`)."""
     checked = m.bank_checked(co)[i]
 
     def g(code):
-        return checked['NII'] if code == 'NII' else co.g(code, i)
+        return checked[code] if code in ('NII', 'NI', 'NE') else co.g(code, i)
 
     ii, ni, nii, pbt, np_ = g('II'), g('NI'), g('NII'), g('PBT'), g('NP')
     total = ii + ni if ii is not None and ni is not None else None
@@ -286,7 +288,7 @@ def convert_view(view: dict[str, Any], rates: list[dict | None]) -> dict[str, An
     out['hist'] = [{k: _scale(v, flow_rate(i)) if k in HIST_FLOW else _scale(v, stock_rate(i)) if k in HIST_STOCK else v
                     for k, v in h.items()} for i, h in enumerate(view['hist'])]
     if 'checked' in view:
-        out['checked'] = [{k: (_scale(v, stock_rate(i)) if k in CHECKED_STOCK else _scale(v, flow_rate(i)) if k == 'NII'
+        out['checked'] = [{k: (_scale(v, stock_rate(i)) if k in CHECKED_STOCK else _scale(v, flow_rate(i)) if k in CHECKED_FLOW
                               else {p: _scale(x, stock_rate(i)) for p, x in v.items()} if k == 'DD' and v else v)
                            for k, v in c.items()} for i, c in enumerate(view['checked'])]
     pls = []

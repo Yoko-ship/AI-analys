@@ -352,3 +352,67 @@ def test_a_refuted_asset_total_names_its_reason_and_the_period_keeps_its_report(
     args = next(c['args'] for c in m.dq_checks(co) if c['y'] == y)
     assert args['refuted'] == ['400'] and args['reasons'] == {'400': 'SOURCE_ASSET_SUBTOTAL_MISMATCH'}
     assert args['pct'] == pytest.approx(0.0, abs=0.01)
+
+
+# ------------------------------------------------- non-interest income: currency operations net
+# Banks file currency dealing gross: the gains in line 4б, the losses in 5б
+# (problem report 20.12.2026 §5). HMKB 2024 on Openinfo (report 360):
+# 4б 6 155 438 451 and 5б 5 496 941 603 thousand sum, 4е 7 587 296 069,
+# 5е 5 826 948 504. Read gross, non-interest income was 7 587 bn against
+# 4 354 bn of interest income.
+HMKB_2024_FX = (6_155_438.451, 5_496_941.603)
+
+
+def fx_bank(fx_income, fx_loss, ticker='HMKB', key='2024', ni=None, ne=None):
+    """The fixture bank with lines 4б and 5б (millions) filed for one year."""
+    co = load(ticker)
+    j = co.grid['keys'].index(key)
+    for code, value in (('FXI', fx_income), ('FXE', fx_loss), ('NI', ni), ('NE', ne)):
+        if value is not None or code in ('FXI', 'FXE'):
+            co.d.setdefault(code, [None] * co.grid['n'])[j] = value
+    co._ok = co._hist = None
+    return co, j
+
+
+def test_currency_gains_are_non_interest_income_net_of_the_losses():
+    co, j = fx_bank(*HMKB_2024_FX)
+    row = m.bank_checked(co)[j]
+    assert row['FX'] == pytest.approx(6_155_438.451 - 5_496_941.603)
+    assert row['NI'] == pytest.approx(7_587_296.069 - 5_496_941.603)
+    assert row['NE'] == pytest.approx(5_826_948.504 - 5_496_941.603)
+    # Operating income is the same however the currency result is presented.
+    assert row['NI'] - row['NE'] == pytest.approx(co.g('NI', j) - co.g('NE', j))
+
+
+def test_a_net_currency_loss_is_a_non_interest_expense():
+    """GRBK 2024 lost on currency: 4б 118 402 m against 5б 140 727 m."""
+    co, j = fx_bank(118_402.0, 140_727.0, ni=273_326.0, ne=165_317.0)
+    row = m.bank_checked(co)[j]
+    assert row['FX'] == pytest.approx(-22_325.0)
+    assert row['NI'] == pytest.approx(273_326.0 - 118_402.0), 'no currency gain left in the income'
+    assert row['NE'] == pytest.approx(165_317.0 - 140_727.0 + 22_325.0), 'the net loss is an expense'
+    assert row['NI'] - row['NE'] == pytest.approx(273_326.0 - 165_317.0)
+
+
+def test_without_both_currency_lines_non_interest_income_stays_as_filed():
+    co = load('HMKB')
+    j = co.grid['keys'].index('2024')
+    row = m.bank_checked(co)[j]
+    assert (row['NI'], row['NE'], row['FX']) == (co.g('NI', j), co.g('NE', j), None)
+    co, j = fx_bank(6_155_438.451, None)
+    assert m.bank_checked(co)[j]['NI'] == co.g('NI', j)
+
+
+def test_currency_lines_above_their_totals_are_not_netted():
+    # A 4б above 4е is not part of it: the lines do not belong together.
+    co, j = fx_bank(9_000_000.0, 5_496_941.603)
+    row = m.bank_checked(co)[j]
+    assert (row['NI'], row['NE'], row['FX']) == (co.g('NI', j), co.g('NE', j), None)
+
+
+def test_the_non_interest_share_and_cost_income_do_not_move_with_the_presentation():
+    before = m.history(load('HMKB'))
+    co, j = fx_bank(*HMKB_2024_FX)
+    after = m.history(co)
+    for key in ('nis', 'cir', 'nim', 'roe'):
+        assert after[j][key] == pytest.approx(before[j][key]), key

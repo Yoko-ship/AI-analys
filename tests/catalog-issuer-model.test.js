@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { DQROWS, availYears, balanceWhy, company, dqText, qualitySummary, kpiSize, labelGrid, money, nearIdx, nf, scaleForCurrency, selYear, signed, unitText } from '../frontend/src/features/catalog/issuer/model.js';
+import { BANK_ROWS, DQROWS, availYears, balanceWhy, bankValue, company, dqText, qualitySummary, kpiSize, labelGrid, money, nearIdx, nf, scaleForCurrency, selYear, signed, unitText } from '../frontend/src/features/catalog/issuer/model.js';
 import { setLang, t, tn } from '../frontend/src/features/catalog/issuer/i18n.js';
 import { DICT } from '../frontend/src/features/catalog/issuer/i18n-dict.js';
 
@@ -203,4 +203,16 @@ test('a total refuted on other grounds names the reason the report check gave', 
     'Баланс не показан: итог стр. 400 снят: итог активов не равен сумме разделов — в отчёте активы 7 501 (стр. 400), обязательства 4 300 (стр. 770) + капитал 3 200 (стр. 480) млрд сум');
   const co = { grid, dq: [c], bs: { periods: [] } };
   assert.equal(balanceWhy(co, 5), 'итог стр. 400 снят: итог активов не равен сумме разделов');
+});
+
+test('the bank P&L table shows non-interest income and expense with currency dealing net, as the server counts them', () => {
+  // HMKB 2024: 4е 7 587 bn and 5е 5 827 bn filed gross; 4б − 5б = 658 bn.
+  const checked = Array.from({ length: 7 }, () => ({}));
+  checked[4] = { NI: 2090.354, NE: 330.007, FX: 658.497 };
+  const co = company('HMKB', { kind: 'bank', grid: GRID, lines: { NI: [null, null, null, null, 7587.296], NE: [null, null, null, null, 5826.949] }, checked });
+  assert.equal(bankValue(co, 'NI', 4), 2090.354);
+  assert.equal(bankValue(co, 'NE', 4), 330.007);
+  assert.equal(bankValue(co, 'FX', 4), 658.497);
+  const rows = BANK_ROWS.pl.map(r => r[0]);
+  assert.ok(rows.indexOf('FX') > rows.indexOf('NE') && rows.indexOf('FX') < rows.indexOf('OPX'), 'the net currency result is its own row');
 });

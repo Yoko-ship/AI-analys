@@ -59,6 +59,7 @@ export function BankTable({ ctx, which }) {
 export function BankPL({ ctx }) {
   const { co, grid } = ctx, i = nearIdx(co, ctx.sel, j => co.g('NP', j) != null && bankPlOk(co, j)), pl = co.pl[i];
   const H = history(co), ys = grid.all.filter(j => H[j].nim != null || H[j].yl != null);
+  const fx = bankChecked(co)[i]?.FX ?? null;
   const L = [['yiea', 'Доходность проц. активов', '#70b2de'], ['yl', 'Доходность кредитов', '#a39ae6'], ['cof', 'Стоимость фондирования', '#e2807a'], ['nim', 'NIM', '#52bd92']];
   return <div className="tabc">
     <FbNote ctx={ctx} got={i} what="нет отчёта о прибылях" />
@@ -66,6 +67,7 @@ export function BankPL({ ctx }) {
       ? <FlowCard ctx={ctx} title={t('Доходы и расходы банка')} sub={`${grid.short[i]} · ${ctx.UC}`} flow={pl.flow} />
       : <div className="card box"><div className="hrow"><div><h3>{t('От совокупного дохода к чистой прибыли')}</h3><p className="sub">{grid.short[i]} · {ctx.UC} · {t('справа доля от совокупного дохода')}</p></div><span className="sp" /><FlowSwitch ctx={ctx} /></div>
         <Bridge ctx={ctx} bridge={pl.bridge} baseLabel={t('% сов. д.')} /></div>}
+    {fx != null && <p className="smallnote" style={{ marginTop: 8 }}>{t('Валютные операции учтены нетто: прибыль (стр. 4б) минус убытки (стр. 5б) — {v} {u}. Чистая прибыль от них входит в непроцентные доходы, чистый убыток — в непроцентные расходы; операционный доход от этого не меняется.', { v: ctx.f(fx), u: ctx.U })}</p>}
     {ys.length > 0 && <ChartCard title={t('Сколько банк зарабатывает на деньгах')} sub={t('в процентах годовых') + (grid.ytd >= 0 ? ` · ${t('{p} пересчитаны на год', { p: grid.short[grid.ytd] })}` : '')} unit={ctx.unit} unitLabel={ctx.U}
       tips={ys.map(j => ({ l: grid.short[j], rows: L.map(([k, n]) => [t(n), H[j][k], 'pct']) }))}
       draw={linesDrawing({ labels: labelsFor(grid, ys), cur: ys.indexOf(ctx.sel), coarse: 5, wideRight: 230, height: 230, series: L.map(([k, n, c]) => [t(n), c, ys.map(j => H[j][k])]), describe: t('Доходность процентных активов, кредитов, стоимость фондирования и NIM по годам') })} />}

@@ -556,3 +556,34 @@ def test_the_view_names_a_refuted_balance_with_its_filed_totals(monkeypatch):
     usd = next(c for c in client.get('/api/catalog/issuer/OCBK/view?ccy=USD').json()['dq'] if c['code'] == 'balance_refuted')
     assert usd['args']['assets'] == pytest.approx(14_620_710.893 / 12_000) and usd['args']['refuted'] == ['14', '25', '30']
     assert usd['args']['equity_is_profit'] is True and usd['args']['pct'] == pytest.approx(7.05, abs=0.01)
+
+
+def test_a_banks_total_income_counts_currency_dealing_net():
+    """HMKB 2024 (Openinfo report 360): non-interest income 7 587 bn read
+    gross was 64% of total income; net of the 5 497 bn of currency losses it
+    is 2 090 bn, and operating income stays 3 746 bn."""
+    co = load('HMKB')
+    j = co.grid['keys'].index('2024')
+    gross = v.bank_pl(co, j)
+    for code, value in (('FXI', 6_155_438.451), ('FXE', 5_496_941.603)):
+        co.d.setdefault(code, [None] * co.grid['n'])[j] = value
+    co._ok = co._hist = None
+    pl = v.bank_pl(co, j)
+    segs = {s['l']: s for s in pl['bridge']['segs']}
+    ii, ni, ne = co.g('II', j), 7_587_296.069 - 5_496_941.603, 5_826_948.504 - 5_496_941.603
+    assert segs['Совокупный доход']['v'] == pytest.approx(ii + ni)
+    assert {x['l']: x['v'] for x in segs['Совокупный доход']['sub']}['непроцентные'] == pytest.approx(ni)
+    assert segs['Непроцентные расходы']['v'] == pytest.approx(-ne)
+    old = {s['l']: s for s in gross['bridge']['segs']}
+    assert segs['Чистый операционный доход']['v'] == pytest.approx(old['Чистый операционный доход']['v'])
+    assert segs['Чистая прибыль']['v'] == pytest.approx(old['Чистая прибыль']['v'])
+    flow = pl['flow']
+    assert flow['chain'][0]['v'] == pytest.approx(ii + ni)
+    assert dict((x['l'], round(x['share'], 1)) for x in flow['src']) == {'Процентные доходы': 67.6, 'Непроцентные доходы': 32.4}
+    assert [x['v'] for x in flow['steps'][0]['outs'] if x['l'] == 'Непроцентные расходы'] == [pytest.approx(ne)]
+    assert flow['chain'][1]['v'] == pytest.approx(gross['flow']['chain'][1]['v'])
+    # The table reads the same lines, in dollars too.
+    view = v.statement_view(co)
+    assert view['checked'][j]['NI'] == pytest.approx(ni)
+    usd = v.convert_view(view, [{'flow': 10000.0, 'stock': 12500.0}] * co.grid['n'])
+    assert usd['checked'][j]['NI'] == pytest.approx(ni / 10000) and usd['checked'][j]['FX'] == pytest.approx(658_496.848 / 10000)

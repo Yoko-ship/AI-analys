@@ -6,6 +6,8 @@
  */
 export const DICT = {
   "{p} — {why}": ["{p} — {why}","{p} — {why}"],
+  "Валютные операции, нетто (стр. 4б − 5б)": ["Valyuta operatsiyalari, sof (4b − 5b satrlar)", "Currency operations, net (lines 4b − 5b)"],
+  "Валютные операции учтены нетто: прибыль (стр. 4б) минус убытки (стр. 5б) — {v} {u}. Чистая прибыль от них входит в непроцентные доходы, чистый убыток — в непроцентные расходы; операционный доход от этого не меняется.": ["Valyuta operatsiyalari sof hisobda: foyda (4b satr) minus zararlar (5b satr) — {v} {u}. Ulardan sof foyda foizsiz daromadlarga, sof zarar foizsiz xarajatlarga kiradi; operatsion daromad bundan o'zgarmaydi.", "Currency operations are counted net: gains (line 4b) less losses (line 5b) — {v} {u}. A net gain is part of non-interest income, a net loss of non-interest expense; operating income does not change."],
   "Прочее и непрочитанные строки": ["Boshqa va o'qilmagan satrlar","Other and unread lines"],
   "Чистые кредиты не определить: строка 7г пустая или мала, а строк 7а и 7в, чтобы её проверить, нет": ["Sof kreditlarni aniqlab bo'lmaydi: 7g satri bo'sh yoki kichik, uni tekshirish uchun 7a va 7v satrlari yo'q", "Net loans cannot be set: line 7g is empty or small, and lines 7a and 7v to check it are missing"],
   "Ценные бумаги": ["Qimmatli qog'ozlar", "Securities"],

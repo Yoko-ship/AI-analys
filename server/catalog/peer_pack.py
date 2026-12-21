@@ -28,7 +28,7 @@ INDUSTRY_LINES = (
     'F1:011', 'F1:021', 'F1:130', 'F1:390', 'F1:400', 'F1:480', 'F1:600', 'F1:770',
 )
 BANK_LINES = (
-    'BANK_PL:1л', 'BANK_PL:1з', 'BANK_PL:2л', 'BANK_PL:3а', 'BANK_PL:4е', 'BANK_PL:5е', 'BANK_PL:7з',
+    'BANK_PL:1л', 'BANK_PL:1з', 'BANK_PL:2л', 'BANK_PL:3а', 'BANK_PL:4б', 'BANK_PL:4е', 'BANK_PL:5б', 'BANK_PL:5е', 'BANK_PL:7з',
     'BANK_PL:9', 'BANK_PL:11',
     'BANK_BS:1', 'BANK_BS:2', 'BANK_BS:3', 'BANK_BS:4а', 'BANK_BS:5а', 'BANK_BS:6', 'BANK_BS:7',
     'BANK_BS:7а', 'BANK_BS:7б', 'BANK_BS:7в', 'BANK_BS:7г', 'BANK_BS:8а', 'BANK_BS:14',

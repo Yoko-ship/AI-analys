@@ -30,6 +30,7 @@ BALANCE_ERROR_PCT = 1.0
 
 BANK_LINES = {
     'II': 'BANK_PL:1л', 'IL': 'BANK_PL:1з', 'IE': 'BANK_PL:2л', 'PR': 'BANK_PL:3а', 'NI': 'BANK_PL:4е', 'NE': 'BANK_PL:5е',
+    'FXI': 'BANK_PL:4б', 'FXE': 'BANK_PL:5б',
     'OPX': 'BANK_PL:7з', 'PBT': 'BANK_PL:9', 'NP': 'BANK_PL:11',
     'CASH': 'BANK_BS:1', 'CBU': 'BANK_BS:2', 'IB': 'BANK_BS:3', 'S4': 'BANK_BS:4', 'TS': 'BANK_BS:4а', 'TSN': 'BANK_BS:4г', 'INVG': 'BANK_BS:5а', 'INVR': 'BANK_BS:5б', 'INV': 'BANK_BS:5в',
     'REPO': 'BANK_BS:6', 'L7': 'BANK_BS:7', 'L7A': 'BANK_BS:7а', 'L7B': 'BANK_BS:7б', 'RES': 'BANK_BS:7в', 'NL': 'BANK_BS:7г',
@@ -288,6 +289,24 @@ def bank_shown(co: Issuer, code, i):
     return co.g(code, i)
 
 
+def bank_nonint(co: Issuer, i) -> dict:
+    """Non-interest income and expense with currency dealing net.
+
+    Banks file currency operations gross: the gains in line 4б of 4е, the
+    losses in 5б of 5е (HMKB 2024: 6 155 bn of gains against 5 497 bn of
+    losses, so 4е read 7 587 bn beside 4 354 bn of interest income; problem
+    report 20.12.2026 §5). The net result 4б − 5б is income when it is a gain
+    and an expense when it is a loss (GRBK 2024), so income minus expense, and
+    every figure struck on it, is what the form gives. Without both lines, or
+    with one above its own total, the totals stand as filed.
+    """
+    ni, ne, gain, loss = co.g('NI', i), co.g('NE', i), co.g('FXI', i), co.g('FXE', i)
+    if gain is None or loss is None or ni is None or ne is None or not 0 <= gain <= ni or not 0 <= loss <= ne:
+        return {'NI': ni, 'NE': ne, 'FX': None}
+    fx = gain - loss
+    return {'NI': ni - gain + max(fx, 0), 'NE': ne - loss + max(-fx, 0), 'FX': fx}
+
+
 def bank_checked(co: Issuer) -> list[dict]:
     """Validated balance lines per period (ТЗ «Проверки перед расчётом»)."""
     if co._ok is not None:
@@ -320,6 +339,7 @@ def bank_checked(co: Issuer) -> list[dict]:
             if _truthy(dep) and abs(dsum - dep) / dep < 0.05 else None,
             'RES': res if nl is not None and res is not None and res >= 0 else None,
             'NII': ii - ie if _gt(ii, 0) and ie is not None else None,
+            **bank_nonint(co, i),
         })
     co._ok = out
     return out
@@ -352,7 +372,7 @@ def bank_history(co: Issuer) -> list[dict]:
         def g(key, j=i, pl=pl):
             return co.g(key, j) if pl or key in balance_lines else None
 
-        v = {**checked[i], 'NII': checked[i]['NII'] if pl else None}
+        v = {**checked[i], **({} if pl else {'NII': None, 'NI': None, 'NE': None})}
         p = checked[i - 1] if i >= 1 else {}
         k = annual_k(grid, i)
         a_a, a_e, a_nl, a_l = _avg(v['A'], p.get('A')), _avg(v['E'], p.get('E')), _avg(v['NL'], p.get('NL')), _avg(v['L'], p.get('L'))
@@ -360,7 +380,7 @@ def bank_history(co: Issuer) -> list[dict]:
         gl0 = p.get('GL') if p.get('GL') is not None else (
             p['NL'] + p['RES'] if p.get('NL') is not None and p.get('RES') is not None else None)
         nii = v['NII']
-        nni = g('NI') - g('NE') if g('NI') is not None and g('NE') is not None else None
+        nni = v['NI'] - v['NE'] if v['NI'] is not None and v['NE'] is not None else None
         oi = nii + nni if nii is not None and nni is not None else None
         np_ = g('NP')
         cir = g('OPX') / oi * 100 if _gt(oi, 0) and g('OPX') is not None else None
