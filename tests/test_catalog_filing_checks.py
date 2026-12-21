@@ -125,3 +125,37 @@ def test_findings_land_in_the_report_column_attributed_to_the_issuer():
     assert total['args']['diff'] == pytest.approx(-161_765.686)
     # A report outside the grid (an earlier interim) keeps its own period label.
     assert {e['y'] for e in entries if e['args']['period'] == 'asof:2025-06-30'} == {-1}
+
+
+def with_loans(net, reserve='990148691'):
+    """AGBA 2024 with its net loans (7г) and reserve (7в) replaced."""
+    filing = doc('AGBA_2024-12-31')
+    for row in filing['rows']:
+        if row['source_form'] == 'BANK_BS' and row['source_code'] == '7г':
+            row['current'] = {'value': str(net), 'quality': 'valid'}
+        if row['source_form'] == 'BANK_BS' and row['source_code'] == '7в':
+            row['current'] = {'value': str(reserve), 'quality': 'valid'}
+    return {(f['code'], f['line']) for f in fc.check_filing(filing)}
+
+
+GROSS, ASSETS = 59_436_048_199, 79_403_828_637
+
+
+@pytest.mark.parametrize('reserve', ['990148691', '-990148691'])
+def test_net_loans_equal_to_gross_minus_reserve_pass_whatever_the_reserve_sign(reserve):
+    # ORFI 9M 2026, GRBK 9M 2026 and DRBK 2025 file 7в with a minus sign; read
+    # literally, the report's 408 334, 40 648 and 160 070 m gaps are that sign.
+    assert ('filing_net', '7г') not in with_loans(GROSS - 990_148_691, reserve)
+
+
+def test_a_stray_net_loans_figure_is_found():
+    # BRBN 2025: 7г of 74 949 m beside gross minus reserve of 24 228 071 m.
+    assert ('filing_net', '7г') in with_loans(74_949_000)
+
+
+def test_the_net_loans_bound_is_a_millionth_of_assets():
+    # A gap below a millionth of total assets (79 m here) is rounding; above it
+    # is the issuer's. Every other local bank period agrees to the thousand.
+    bound = ASSETS * fc.MATERIAL
+    assert ('filing_net', '7г') not in with_loans(GROSS - 990_148_691 + int(bound * 0.9))
+    assert ('filing_net', '7г') in with_loans(GROSS - 990_148_691 + int(bound * 1.1))
