@@ -20,13 +20,17 @@ TOTAL_INCOME = ('interest_income', 'noninterest_income')
 GROSS = TOTAL_INCOME + ('operating_expenses',)
 INCOME = set(INCOME_LINES) | {'total_income'}
 FIELDS = LINES | {'customer_funds', 'loans_to_deposits'} | INCOME
+# A year's own totals, for a year the page has no other row for
+# (`cells(..., totals=True)`): balance lines 14, 25, 30 and 1, and line 11.
+TOTAL_LINES = {'total_assets', 'total_liabilities', 'total_equity', 'cash'}
+PROFIT_LINE = {'net_income': '11'}
 # The page's generic name for a bank's top line («Совокупные доходы»).
 ALIASES = {'net_revenue': 'total_income'}
 _QUARTER = 'Q'
 
 
-def _income_row(row):
-    return (row['source_form'] == 'BANK_PL' and INCOME_LINES.get(row.get('metric_id')) == row.get('source_code')
+def _income_row(row, lines=INCOME_LINES):
+    return (row['source_form'] == 'BANK_PL' and lines.get(row.get('metric_id')) == row.get('source_code')
             and row.get('unit') == 'UZS_thousand')
 
 
@@ -93,10 +97,14 @@ def _total(parts):
 WITHHELD = ('ZERO_GROSS_LINE', 'INCONSISTENT_CUMULATIVE_INCOME')
 
 
-def cells(ticker, issuer_id, kind, periods, withheld=None, failed=None):
+def cells(ticker, issuer_id, kind, periods, withheld=None, failed=None, totals=False):
     """Per period, the bank's usable lines. ``withheld``, when given, receives
     the reason a period's total income was refused (one of WITHHELD);
-    ``failed`` the income lines held back by the form's arithmetic."""
+    ``failed`` the income lines held back by the form's arithmetic. With
+    ``totals`` the balance totals and net profit (TOTAL_LINES, PROFIT_LINE)
+    are read as well."""
+    fields = FIELDS | TOTAL_LINES if totals else FIELDS
+    income_lines = {**INCOME_LINES, **PROFIT_LINE} if totals else INCOME_LINES
     import data_quality
     if not issuer_id or not periods or kind not in {'bank', 'microfinance', 'financial'}:
         return {}
@@ -120,9 +128,9 @@ def cells(ticker, issuer_id, kind, periods, withheld=None, failed=None):
     statement_end = {doc['source_version']: doc['period_end'] for doc in bank_forms}
     for row in observations.nsbu(bank_forms):
         end = statement_end[row['source_version']]
-        if row['source_form'] == 'BANK_BS' and row['period_end'] in wanted and row['metric_id'] in FIELDS:
+        if row['source_form'] == 'BANK_BS' and row['period_end'] in wanted and row['metric_id'] in fields:
             source.append({**row, 'statement_period_end': end})
-        elif end in income_wanted and _income_row(row):
+        elif end in income_wanted and _income_row(row, income_lines):
             income[row['metric_id']].append({**row, 'statement_period_end': end})
     observations.check(source)
     suspect = _off_the_chain(income, quarter_years)
@@ -185,13 +193,18 @@ def handles(ticker, field):
     return organization_kind(ticker, name=issuer.get('company_name'), sector=issuer.get('sector')) == 'bank'
 
 
-def passport(ticker, period, field):
+def passport(ticker, period, field, totals=False):
+    """The value passport of a bank line; with ``totals`` also of a balance
+    total or net profit (`cells(..., totals=True)`), for a year the page took
+    from the bank form alone."""
     from catalogue import filings
     from catalogue.organization import organization_kind
     issuer = filings.get_company_index(ticker) or {}
     kind = organization_kind(ticker, name=issuer.get('company_name'), sector=issuer.get('sector'))
     key = ALIASES.get(field, field) if kind == 'bank' else field
-    cell = cells(ticker, issuer.get('org_id'), kind, [period]).get(period, {}).get(key)
+    if totals and key == 'net_profit':
+        key = 'net_income'
+    cell = cells(ticker, issuer.get('org_id'), kind, [period], totals=totals).get(period, {}).get(key)
     base = {'period': period, 'field': field, 'standard': 'NSBU'}
     if not cell:
         return {**base, 'status': 'NO_DATA'}
@@ -211,7 +224,7 @@ def passport(ticker, period, field):
               'normalized_value': str(Decimal(original['value']) * 1000),
               'normalization_formula': 'raw × source scale (UZS)',
               'source_version': original['source_version'], 'sheet': original['sheet'], 'row': original['row']}
-    if (key in LINES or key in INCOME_LINES) and not cell.get('components'):
+    if (key in LINES or key in INCOME_LINES or key in TOTAL_LINES or key in PROFIT_LINE) and not cell.get('components'):
         return {**base, 'status': 'SOURCED', 'source': source}
     return {**base, 'status': 'DERIVED', 'formula': cell['formula'], 'source': source,
             'inputs': [part['metric_id'] for part in parts]}

@@ -121,11 +121,11 @@ def test_one_line_off_the_chain_withholds_the_whole_statement_of_that_filing(iso
     assert sum('total_income' in cells.get(p, {}) for p in ('2026Q1', '2026Q2', '2026Q3')) == 1
 
 
-def code_row(book, code):
-    """The fixture row of one BANK_PL line, found through the stored parse."""
+def code_row(book, code, form='BANK_PL'):
+    """The fixture row of one bank form line, found through the stored parse."""
     record(book, ticker='PROBE', issuer_id='probe-rows', year=2000, quarter=0)
     doc = source_store.read('probe-rows', standard='NSBU', scope='separate')[0]
-    wanted = next(r['row'] for r in doc['rows'] if r['source_form'] == 'BANK_PL' and r['source_code'] == code)
+    wanted = next(r['row'] for r in doc['rows'] if r['source_form'] == form and r['source_code'] == code)
     return next(r for r in book['sheets'][0]['source_rows'] if r['row'] == wanted)
 
 
@@ -470,3 +470,76 @@ def test_a_statement_none_of_whose_sums_holds_is_not_shown(isolated_store):
     assert filed and all(cell.get('value') is None for cell in filed.values())
     assert table['BANK_PL:1л']['reason'] == 'STATEMENT_CHECKS_FAILED'
     # A statement with one sum holding is read line by line (BRBN 2024).
+
+
+def bank_line(book, form, code):
+    """The filed amount (thousands of UZS) of one bank form line in a fixture workbook."""
+    record(book, ticker='PROBE', issuer_id='probe-lines', year=2000, quarter=0)
+    doc = source_store.read('probe-lines', standard='NSBU', scope='separate')[0]
+    row = next(r for r in doc['rows'] if r['source_form'] == form and r['source_code'] == code)
+    return int(Decimal(row['current']['value']))
+
+
+def test_a_year_filed_on_the_bank_form_is_a_year_of_the_page_without_a_feed_row(monkeypatch, isolated_store):
+    # GRBK's 2021 annual (Openinfo 261) is not in the issuer's listing, and
+    # MCBA's FY2023 annual (334) is listed as 2024; the statement store dates
+    # both by the year their form states, but the Финансы years came only from
+    # the listing's rows, so 2021 and 2023 were missing from the company page
+    # while the catalogue drew them (problem report 20.12.2026 §5).
+    book = workbook('tnbn_2021_bank_form.json')
+    record(book, ticker='TNBN', issuer_id='22', year=2021, quarter=0)
+    result = presented(monkeypatch, stored_series(3230868672000), ticker='TNBN', issuer_id='22', periods=('2025',))
+    assert result['periods'] == ['2025', '2021']
+    series = result['series']
+    for field, form, code in (('total_assets', 'BANK_BS', '14'), ('total_liabilities', 'BANK_BS', '25'),
+                              ('total_equity', 'BANK_BS', '30'), ('net_profit', 'BANK_PL', '11'),
+                              ('interest_income', 'BANK_PL', '1л')):
+        assert series[field]['values']['2021'] == bank_line(book, form, code) * 1000, field
+    assert series['net_revenue']['values']['2021'] > series['interest_income']['values']['2021']
+    assert series['net_profit']['values']['2025'] == 251453457000, 'a year the feed has keeps its figures'
+    assert not [g for g in result['data_gaps'] if g['period'] == '2021' and g['code'] != 'LINES_COPIED']
+
+
+def test_a_blank_bank_filing_adds_no_year(monkeypatch, isolated_store):
+    # SQBN's 2024 annual (Openinfo 362) files every balance line at 0 and the
+    # form's line numbers as its income: nothing in it is a figure.
+    record(workbook('sqbn_2024_bank_form.json'), ticker='SQBN', issuer_id='30', year=2024, quarter=0)
+    result = presented(monkeypatch, stored_series(3230868672000), ticker='SQBN', issuer_id='30', periods=('2025',))
+    assert result['periods'] == ['2025']
+
+
+def test_a_bank_form_year_whose_balance_does_not_add_up_shows_its_income_and_names_the_gap(monkeypatch, isolated_store):
+    # GRBK's 2021 annual files total assets (line 14) of 1 063 bn against
+    # liabilities and equity (line 31) of 604 bn: the totals are withheld, the
+    # income statement still stands, and the missing totals are named.
+    book = workbook('tnbn_2021_bank_form.json')
+    code_row(book, '14', 'BANK_BS')['cells'][1] = bank_line(book, 'BANK_BS', '14') * 2
+    record(book, ticker='TNBN', issuer_id='22', year=2021, quarter=0)
+    result = presented(monkeypatch, stored_series(3230868672000), ticker='TNBN', issuer_id='22', periods=('2025',))
+    assert result['periods'] == ['2025', '2021']
+    assert '2021' not in result['series'].get('total_assets', {}).get('values', {})
+    assert result['series']['net_profit']['values']['2021'] == bank_line(book, 'BANK_PL', '11') * 1000
+    missing = [g for g in result['data_gaps'] if g['period'] == '2021' and g['code'] == 'MISSING_FINANCIAL_FIELDS']
+    assert missing and 'total_assets' in missing[0]['fields']
+
+
+def test_a_bank_form_year_total_cites_its_filing(monkeypatch, isolated_store):
+    # A total the page took from the bank form names the form's line, not
+    # «no parsed filing value».
+    book = workbook('tnbn_2021_bank_form.json')
+    record(book, ticker='TNBN', issuer_id='22', year=2021, quarter=0)
+    monkeypatch.setattr(bank_history_filings(), 'get_company_index',
+                        lambda t: {'org_id': '22', 'company_name': t, 'sector': None})
+    monkeypatch.setattr(organization, 'organization_kind', lambda *args, **kwargs: 'bank')
+    monkeypatch.setattr(financials.catalogue_evidence, 'get_financial_value_passport',
+                        lambda *args, **kwargs: {'status': 'NO_DATA'})
+    for field, form, code in (('total_assets', 'BANK_BS', '14'), ('net_profit', 'BANK_PL', '11')):
+        result = asyncio.run(financials.financial_passport('TNBN', '2021', field))
+        assert result['status'] == 'SOURCED', field
+        assert result['source']['title'] == form
+        assert Decimal(result['source']['normalized_value']) == bank_line(book, form, code) * 1000
+
+
+def bank_history_filings():
+    from catalogue import filings
+    return filings
