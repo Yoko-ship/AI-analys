@@ -475,3 +475,18 @@ class TestTheYearEndIsHeldToTheAnnualRules:
         assert series['total_liabilities']['values']['2017Q4'] == 1_195_931_408 * thousand
         codes = [g['code'] for g in _notes(body, '2017Q4')]
         assert codes.count('ASSETS_FROM_PASSIVE_TOTAL') == 1 and 'NO_ASSET_TOTAL' not in codes
+
+
+def test_a_bank_quarter_whose_sides_disagree_says_so(monkeypatch, tmp_path):
+    # OCBK's 2026 Q3 (Openinfo 1308): «14.» = «31.» = 14 620 710 893, while
+    # 25 + 30 = 13 322 924 733 + 266 359 743 = 13 589 284 476, 7.1% short.
+    body = _quarterly(monkeypatch, tmp_path, 'OCBK', 'Orient Finans Bank', {
+        (2026, 3): {'revenue': 900_000_000, 'net_income': 40_000_000, 'total_assets': 14_620_710_893,
+                    'total_equity': 266_359_743, 'total_liabilities': 13_322_924_733}}, form='OCBK_2026Q3')
+    totals = ['total_assets', 'total_equity', 'total_liabilities']
+    for field in totals:
+        assert '2026Q3' not in (body['series'].get(field) or {}).get('values', {}), field
+    notes = _notes(body, '2026Q3')
+    assert {'period': '2026Q3', 'code': 'BALANCE_MISMATCH', 'fields': totals, 'assets': 14_620_710_893 * thousand,
+            'equity_and_liabilities': 13_589_284_476 * thousand} in notes
+    assert not any(set(g.get('fields') or ()) & set(totals) for g in notes if g['code'] != 'BALANCE_MISMATCH')

@@ -161,14 +161,22 @@ def unbalanced(series: dict[str, Any]) -> dict[str, tuple[float, float]]:
             if balance_mismatch(total, equity.get(period), liabilities.get(period))}
 
 
+def balance_mismatch_note(period: str, assets: float, funding: float) -> dict[str, Any]:
+    """The one note of a balance whose two sides disagree, wherever that is
+    found: a published series here, a filing's own passive total
+    (server.company.financials.filed_balances), a bank form's checks
+    (bank_history.refusal). Sides in UZS."""
+    return {'period': period, 'code': 'BALANCE_MISMATCH', 'fields': list(BALANCE_FIELDS),
+            'assets': assets, 'equity_and_liabilities': funding}
+
+
 def _withhold_balance(data: dict[str, Any]) -> list[dict[str, Any]]:
     series = data.get('series') or {}
     notes = []
     for period, (total, funding) in unbalanced(series).items():
         for field in BALANCE_FIELDS:
             series[field]['values'].pop(period, None)
-        notes.append({'period': period, 'code': 'BALANCE_MISMATCH', 'fields': list(BALANCE_FIELDS),
-                      'assets': total, 'equity_and_liabilities': funding})
+        notes.append(balance_mismatch_note(period, total, funding))
     # A balance withheld here or before (server.company.financials
     # .filed_balances holds it to the filing's own passive total) takes the
     # ratios struck on it: CBSK 2021's ROA of 0.15% stood on ×100 assets.

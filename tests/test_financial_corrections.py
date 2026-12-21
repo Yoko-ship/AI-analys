@@ -464,3 +464,35 @@ def test_the_passport_of_a_line_31_total_names_line_31(monkeypatch, tmp_path, au
     assert passport["equity"] == 368_869_364 * 1000
     assert passport["filing_links"] == [{"url": "https://openinfo.uz/ru/reports/to_pdf7696/", "period": "2017",
                                          "code": ""}]
+
+
+TOTALS = ["total_assets", "total_equity", "total_liabilities"]
+
+
+def test_a_bank_year_whose_sides_disagree_says_so(monkeypatch, tmp_path, authenticated_reader):
+    """GRBK's 2021 annual (Openinfo 261) states «14. Итого активов» 1 063 422 788
+    thousand against «31.» = 25 + 30 = 604 333 488: its sides are 43% apart.
+    The bank form refuses the three totals, and the page said «данные ещё не
+    получены» (MISSING_FINANCIAL_FIELDS) as if the year had not been read.
+    It is the reason a commercial balance gets (BNGP 2018): the sides do not
+    agree, with both of them."""
+    monkeypatch.setenv("CATALOG_DB_PATH", str(tmp_path / "GRBK.db"))
+    _file_bank_form("GRBK_2021", "GRBK")
+    body = _register_only(monkeypatch, tmp_path, "GRBK", "Garant Bank")
+    assert "2021" in body["periods"]
+    for field in TOTALS:
+        assert "2021" not in (body["series"].get(field) or {}).get("values", {}), field
+    notes = [g for g in body["data_gaps"] if g["period"] == "2021"]
+    assert {"period": "2021", "code": "BALANCE_MISMATCH", "fields": TOTALS,
+            "assets": 1_063_422_788 * 1000, "equity_and_liabilities": 604_333_488 * 1000} in notes
+    assert not any(set(g.get("fields") or ()) & set(TOTALS) for g in notes if g["code"] != "BALANCE_MISMATCH")
+
+
+def test_a_bank_year_with_no_asset_total_is_not_called_a_mismatch(monkeypatch, tmp_path, authenticated_reader):
+    """GRBK 2024's sides disagree only because line 14 is nought: that is a
+    blank total (NO_ASSET_TOTAL), not two totals of which one is wrong."""
+    monkeypatch.setenv("CATALOG_DB_PATH", str(tmp_path / "GRBK.db"))
+    _file_bank_form("GRBK_2024", "GRBK")
+    body = _register_only(monkeypatch, tmp_path, "GRBK", "Garant Bank")
+    codes = [g["code"] for g in body["data_gaps"] if g["period"] == "2024"]
+    assert "NO_ASSET_TOTAL" in codes and "BALANCE_MISMATCH" not in codes
