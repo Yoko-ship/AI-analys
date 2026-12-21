@@ -2,6 +2,7 @@ import { dataFetch as fetch } from "../../session/dataFetch.js";
 import { downloadFile } from "../../session/download.js";
 import { safeHref } from "../../lib/safeHref.js";
 import { formatBillionAmount } from "../../lib/numberFormat.js";
+import { reportPeriodLabel } from "../../lib/reportingLabels.js";
 import { roundedDisplayValue } from "../../lib/format.js";
 import { nearestPointIndex } from "../../lib/geometry.js";
 import { continuousPoints } from "../../lib/financialHistory.js";
@@ -689,11 +690,21 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
     return code ? t("Значение под вопросом.", "Qiymat shubhali.", "This figure is in doubt.") : "";
   };
   const doubtful = (f, p) => Boolean(series[f]?.warnings?.[p]);
+  // «отчёта за 3 мес. 2025, 2025» — the filings whose opening column settled a year-end.
+  const openingSources = (gap) => (gap.source_periods || []).map((p) => reportPeriodLabel(p, lang, true)).join(", ");
   const gapReason = (code, gap = {}) => {
     if (code === "FROM_COMPARATIVE") return t(
       `Отдельного отчёта за год нет: цифры взяты из колонки «прошлый год» годового отчёта за ${gap.source_year}.`,
       `Yil uchun alohida hisobot yo‘q: raqamlar ${gap.source_year} yillik hisobotining «o‘tgan yil» ustunidan olingan.`,
       `No filing of its own: figures taken from the prior-year column of the ${gap.source_year} annual.`);
+    if (code === "BALANCE_MISMATCH") return t(
+      "В отчёте итог актива не равен сумме капитала и обязательств; какой из итогов верен, по отчёту установить нельзя — значения не показаны.",
+      "Hisobotda aktiv jami kapital va majburiyatlar yig‘indisiga teng emas; qaysi jami to‘g‘riligini hisobotdan aniqlab bo‘lmaydi — qiymatlar ko‘rsatilmagan.",
+      "The filing's total assets do not equal equity plus liabilities; which total is right cannot be told from the filing, so neither is shown.");
+    if (code === "ASSETS_FROM_NEXT_OPENING") return t(
+      `Итог актива в годовом отчёте не заполнен или не сходится с пассивом; показан итог на начало следующего года из отчёта за ${openingSources(gap)}.`,
+      `Yillik hisobotdagi aktiv jami to‘ldirilmagan yoki passivga mos kelmaydi; keyingi yil boshidagi jami ${openingSources(gap)} hisobotidan ko‘rsatilgan.`,
+      `The annual's total assets are blank or do not match its liabilities and equity; the total shown is the next year's opening balance from the ${openingSources(gap)} filing.`);
     if (code === "EMPTY_SOURCE_FILING") return t("В источнике опубликован пустой баланс.", "Manbada bo‘sh balans e'lon qilingan.", "The source filing contains an empty balance sheet.");
     if (code === "INCONSISTENT_CUMULATIVE_INCOME") return t("Показатели дохода в отчётах противоречат друг другу.", "Hisobotlardagi daromad ko‘rsatkichlari bir-biriga zid.", "Income figures conflict between source filings.");
     if (code === "EMPTY_REPORT") return t("Отчёт за этот период опубликован пустым: все строки — нули.", "Bu davr hisoboti bo‘sh e’lon qilingan: barcha satrlar nol.", "The filing for this period was published empty: every line is nought.");
@@ -721,7 +732,7 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
   const byLine = dataGaps.reduce((groups, gap) => {
     const fields = (gap.fields || (gap.field ? [gap.field] : [])).filter(labelled);
     for (const field of fields.length ? fields : [""]) {
-      const key = `${gap.code}:${field}:${gap.source_year ?? ""}:${gap.required_period ? "q" : ""}`;
+      const key = `${gap.code}:${field}:${gap.source_year ?? ""}:${(gap.source_periods || []).join("+")}:${gap.required_period ? "q" : ""}`;
       const group = groups.get(key) || { ...gap, fields: field ? [field] : [], periods: [] };
       if (!group.periods.includes(gap.period)) group.periods.push(gap.period);
       groups.set(key, group);
@@ -731,7 +742,7 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
   // Lines with one reason over the same years share a bullet.
   const gapRows = [...[...byLine.values()].reduce((merged, group) => {
     const periods = [...group.periods].sort();
-    const key = `${group.code}:${group.source_year ?? ""}:${group.required_period ? "q" : ""}:${periods.join(",")}`;
+    const key = `${group.code}:${group.source_year ?? ""}:${(group.source_periods || []).join("+")}:${group.required_period ? "q" : ""}:${periods.join(",")}`;
     const row = merged.get(key) || { ...group, key, periods, fields: [] };
     row.fields = [...row.fields, ...group.fields];
     return merged.set(key, row);

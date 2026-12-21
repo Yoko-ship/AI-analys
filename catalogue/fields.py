@@ -70,6 +70,23 @@ def filing_problem(values: dict | None) -> dict | None:
     return None
 
 
+def balance_mismatch(assets, equity, liabilities) -> bool:
+    """Total assets disagree with equity + liabilities beyond line rounding.
+
+    The tolerance is the statement table's (financial_columns.observations,
+    0.1% of the larger side): lines are rounded one by one, so a bank's −28
+    million UZS on 4.36 trillion (GRBK 2025) is rounding, while BIOK's 2024
+    annual — 2023's assets beside 2024's funding, 31% apart — is not. A side
+    that is not stated is not judged.
+    """
+    from financial_columns.observations import RECONCILIATION_RELATIVE_LIMIT
+
+    if assets is None or equity is None or liabilities is None:
+        return False
+    funding = equity + liabilities
+    return abs(assets - funding) > float(RECONCILIATION_RELATIVE_LIMIT) * max(abs(assets), abs(funding))
+
+
 # The balance lines a filing's «Итого активов 0» leaves without a figure.
 UNFILLED_BALANCE_KEYS = ("total_assets", "total_equity", "equity", "total_liabilities", "cash",
                       "current_assets", "current_liabilities", "inventories")

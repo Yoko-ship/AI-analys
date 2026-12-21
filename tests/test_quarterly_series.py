@@ -214,6 +214,40 @@ class TestBalancePeriodFallback:
         assert year['total_assets'] == expected
         assert year['total_equity'] == 4568663
 
+    @pytest.mark.parametrize('case', ['quarter', 'next_annual', 'equity_differs', 'openings_disagree', 'balanced'])
+    def test_biok_2024_assets_copied_from_2023_give_way_to_the_next_opening(self, tmp_path, monkeypatch, case):
+        """Openinfo annual 5494 states BIOK's 2024 assets at 2023's 94 799 303
+        thousand beside 480 + 770 = 111 178 602 + 26 207 266 = 137 385 868.
+        The opening column of 2025's filings — Q1 16816, Q3 17697, the annual
+        5983 — prints 137 385 868 with the same equity. A year that balances
+        is never touched, and a year the openings do not settle stays as filed
+        (the Финансы table then withholds it)."""
+        from catalogue import financial_store
+
+        monkeypatch.setenv('CATALOG_DB_PATH', str(tmp_path / 'biok.db'))
+        filed_assets = 137385868 if case == 'balanced' else 94799303
+        financial_store.upsert_financials_cache('BIOK', 'NSBU', 2024, 0, {
+            'total_assets': filed_assets, 'total_equity': 111178602, 'total_liabilities': 26207266,
+            'balance': {'assets_end': filed_assets, 'equity_end': 111178602}})
+        opening = {'assets_start': 137385868, 'equity_start': 111178602}
+        quarter = 0 if case == 'next_annual' else 1
+        if case == 'equity_differs':
+            opening = {'assets_start': 137385868, 'equity_start': 111178000}
+        if case == 'balanced':
+            opening = {'assets_start': 137000000, 'equity_start': 111178602}
+        financial_store.upsert_financials_cache('BIOK', 'NSBU', 2025, quarter, {
+            'total_assets': 128528451, 'balance': opening})
+        if case == 'openings_disagree':
+            financial_store.upsert_financials_cache('BIOK', 'NSBU', 2025, 3, {
+                'total_assets': 134639045, 'balance': {'assets_start': 137385900, 'equity_start': 111178602}})
+        year = catalogue_snapshots.get_financials_series('BIOK')['2024']
+        if case in {'quarter', 'next_annual'}:
+            assert year['total_assets'] == 137385868
+            assert year['assets_confirmed_by'] == {'filed': 94799303, 'periods': [f'2025Q{quarter or 4}']}
+        else:
+            assert year['total_assets'] == filed_assets
+            assert 'assets_confirmed_by' not in year
+
     def test_the_columns_win_over_the_balance_block(self):
         import reports_catalog as rc
         import catalogue.snapshots as catalogue_snapshots
