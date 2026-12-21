@@ -257,9 +257,9 @@ export const TERMS = {
 
   // ── Мультипликаторы ───────────────────────────────────────────────────────
   mktCap: {
-    ru: { term: "Капитализация", def: "Для каждого класса акций используется капитализация, опубликованная OpenInfo; когда её нет — рыночная цена одной акции, умноженная на число выпущенных акций. У эмитента с обычными и привилегированными акциями значения классов суммируются." },
-    en: { term: "Market capitalisation", def: "For each share class, the capitalisation published by OpenInfo is used; when it is unavailable, market price is multiplied by issued shares. Ordinary and preferred class values are summed for the issuer." },
-    uz: { term: "Kapitalizatsiya", def: "Har bir aksiya sinfi uchun OpenInfo e’lon qilgan kapitalizatsiya olinadi; u bo‘lmasa, bozor narxi chiqarilgan aksiyalar soniga ko‘paytiriladi. Emitentning oddiy va imtiyozli sinflari qiymatlari qo‘shiladi." },
+    ru: { term: "Капитализация", def: "Для каждого класса акций используется капитализация, опубликованная OpenInfo; когда её нет или класс торговался позже — рыночная цена одной акции, умноженная на число выпущенных акций. У эмитента с обычными и привилегированными акциями значения классов суммируются." },
+    en: { term: "Market capitalisation", def: "For each share class, the capitalisation published by OpenInfo is used; when it is unavailable or the class has traded since, market price is multiplied by issued shares. Ordinary and preferred class values are summed for the issuer." },
+    uz: { term: "Kapitalizatsiya", def: "Har bir aksiya sinfi uchun OpenInfo e’lon qilgan kapitalizatsiya olinadi; u bo‘lmasa yoki sinf undan keyin savdoda bo‘lgan bo‘lsa, bozor narxi chiqarilgan aksiyalar soniga ko‘paytiriladi. Emitentning oddiy va imtiyozli sinflari qiymatlari qo‘shiladi." },
   },
   pe: {
     ru: { term: "P/E (Price to Earnings)", def: "Капитализация, делённая на чистую прибыль за последние 12 месяцев: за сколько лет прибыли окупается текущая цена. Если после годового отчёта вышел квартальный или полугодовой, база — скользящий год: годовая прибыль + прибыль отчётных месяцев текущего года − прибыль тех же месяцев прошлого года. Подпись вида «2025A + 6М2026 − 6М2025» — эта формула и есть: в базе всегда ровно 12 месяцев, а не 18. Если сопоставимого прошлогоднего периода в отчётности нет, берётся последний полный год; период подписан на самой ячейке." },

@@ -368,6 +368,60 @@ def test_api_uses_openinfo_cap_for_all_issuer_classes(monkeypatch):
             for item in ordinary["market_cap_issuer"]["class_inputs"]} == {"source_reported"}
 
 
+def _grbk_payload(monkeypatch, board_price, board_date, listing_price, listing_date):
+    """GRBK, 2026-12: one traded class (GRBK, 4 997 000 000 shares) and an
+    inactive preferred (GRBKP, 3 000 000). The listing's cap is shares x the
+    price of the collector's last run; the board values the class at the live
+    price. The card printed 18 322,3 млрд and «капитализация эмитента без
+    GRBKP» 17 989,7 млрд — one class, two prices."""
+    from functools import partial
+
+    today = date(2026, 12, 21)
+    monkeypatch.setattr(contract, 'market_class_input', partial(contract.market_class_input, reference_date=today))
+    monkeypatch.setattr(fundamentals, 'issuer_multiples', partial(fundamentals.issuer_multiples, today=today))
+    monkeypatch.setattr(subject_server_market_valuations, '_apply_audit_blocks', lambda rows: 0)
+    shares = 4_997_000_000.0
+    return subject_server_market_valuations._multiples_payload({
+        "securities": {
+            "GRBK": {"name": "Garant bank AJ", "type": "stock"},
+            "GRBKP": {"name": "Garant bank AJ", "type": "stock", "is_preferred": True},
+        },
+        "board": [
+            {"ticker": "GRBK", "last_price": board_price, "last_trade_date": board_date,
+             "shares_outstanding": shares, "market_cap": shares * board_price},
+            {"ticker": "GRBKP", "last_price": 100.0, "last_trade_date": None, "share_type": "preferred",
+             "inactive": True},
+        ],
+        "listings": {
+            "GRBK": {"shares_outstanding": shares, "last_price": listing_price,
+                     "last_trade_date": listing_date, "market_cap": shares * listing_price,
+                     "updated_at": f"{listing_date} 06:22:27"},
+            "GRBKP": {"shares_outstanding": 3_000_000.0, "last_price": 100.0, "market_cap": None,
+                      "updated_at": f"{listing_date} 06:22:27"},
+        },
+        "financials": {"GRBK": _statement()},
+        "ratios": {"GRBK": _ratio()},
+        "trade_date": board_date, "stats": {},
+    })
+
+
+def test_a_class_is_valued_at_the_board_price_when_it_traded_after_the_listing_cap(monkeypatch):
+    payload = _grbk_payload(monkeypatch, 3_666.66, "2026-12-19", 3_600.0, "2026-12-07")
+    grbk = next(row for row in payload["items"] if row["ticker"] == "GRBK")
+    board_cap = 4_997_000_000.0 * 3_666.66
+    assert grbk["market_cap_class"] == pytest.approx(board_cap)
+    # The issuer is the one traded class: its cap is the card's cap.
+    assert grbk["market_cap_issuer"]["value"] == pytest.approx(board_cap)
+    assert grbk["market_cap_issuer"]["excluded_classes"] == ["GRBKP"]
+
+
+def test_the_listing_cap_stands_when_the_board_has_no_newer_trade(monkeypatch):
+    payload = _grbk_payload(monkeypatch, 3_750.0, "2026-12-07", 3_750.0, "2026-12-07")
+    grbk = next(row for row in payload["items"] if row["ticker"] == "GRBK")
+    assert grbk["market_cap_issuer"]["value"] == pytest.approx(4_997_000_000.0 * 3_750.0)
+    assert grbk["market_input"]["market_cap_method"] == "source_reported"
+
+
 def test_cache_input_version_changes_when_preferred_activity_is_confirmed():
     base = {"board": [{"ticker": "ACMEP", "share_type": "preferred", "inactive": None}]}
     confirmed = {"board": [{**base["board"][0], "inactive": True}]}
