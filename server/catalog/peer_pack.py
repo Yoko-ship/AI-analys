@@ -105,8 +105,18 @@ def _values(table, wanted):
     for row in table.get('rows') or []:
         if row.get('id') in wanted:
             cells = row.get('cells') or {}
-            out[row['id']] = {_slot(key): _number((cells.get(key) or {}).get('value')) for key in keys}
+            out[row['id']] = {_slot(key): _usable(cells.get(key)) for key in keys}
     return out, [_slot(key) for key in keys]
+
+
+# Cells the statement layer refuted (a filed total its own lines contradict, a
+# line filed twice) are gaps, as on the company page; a warning still shows.
+UNUSABLE = frozenset({'blocked', 'missing', 'not_applicable'})
+
+
+def _usable(cell):
+    cell = cell or {}
+    return None if cell.get('quality') in UNUSABLE else _number(cell.get('value'))
 
 
 def _issuer(company):

@@ -139,3 +139,19 @@ def test_year_to_date_income_comes_from_the_template_view(monkeypatch):
     assert hmkb['lines']['BANK_PL:11'] == [1704969118, 1480422343], 'January–September income is kept'
     assert hmkb['lines']['BANK_BS:1'] == [100, 120], 'an empty template cell does not hide the full view value'
     assert hmkb['lines']['BANK_BS:4а'] == [7, 9], 'lines only the full view has are kept'
+
+
+def test_a_cell_the_statement_layer_blocked_is_not_a_value():
+    # OCBK 9 мес. 2026: line 30 carries the period's net income; the data layer
+    # blocks it, and the catalogue must not draw it as equity.
+    table = {'columns': [{'key': '2025', 'basis': 'annual'}, {'key': 'asof:2026-09-30', 'basis': 'asof'}],
+             'rows': [{'id': 'BANK_BS:30', 'cells': {
+                 '2025': {'value': '1020971144', 'quality': 'valid'},
+                 'asof:2026-09-30': {'value': '266359743', 'quality': 'blocked'}}},
+                 {'id': 'BANK_BS:14', 'cells': {
+                     '2025': {'value': '12201759000', 'quality': 'warn'},
+                     'asof:2026-09-30': {'value': '14620711000'}}}]}
+    from server.catalog import peer_pack
+    values, _ = peer_pack._values(table, {'BANK_BS:30', 'BANK_BS:14'})
+    assert values['BANK_BS:30'] == {'2025': 1020971144.0, 'asof:2026-09-30': None}
+    assert values['BANK_BS:14'] == {'2025': 12201759000.0, 'asof:2026-09-30': 14620711000.0}
