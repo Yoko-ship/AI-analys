@@ -9,10 +9,26 @@ import { marketRowDay, normalizeMarketDay } from '../../lib/valuation.js';
 export const LANDING_SECTORS = ['finance', 'manufacturing', 'telecom'];
 
 /** The latest session's shares, the largest turnover first. */
+/**
+ * The row as of its last closed session. A last print (uzse.uz's ticker strip
+ * during the session) dates a price, not a session: until its day has statistics
+ * the row stands as the official quote it covers, or not at all. The server holds
+ * the public summary to the same rule (server/landing/routes.py `_settled`).
+ */
+export function settledRow(row, stat) {
+  if (!row?.last_trade_only) return row;
+  if (normalizeMarketDay(stat?.trade_date) === normalizeMarketDay(row.last_trade_date)
+    && (stat.trade_count > 0 || stat.total_qty > 0)) return row;
+  if (!row.session_quote) return null;
+  const { last_trade_only: _print, session_quote: _quote, ...settled } = { ...row, ...row.session_quote };
+  return settled;
+}
+
 export function sessionShares(market) {
   const { marketRows, marketTradeStats, securitiesMap, companies = [], marketMeta } = market || {};
   const companyMap = Object.fromEntries(companies.map(company => [company.ticker, company]));
-  const shares = prepareMarketRows(marketRows, marketTradeStats)
+  const settled = (marketRows || []).map(row => settledRow(row, marketTradeStats?.[row?.isin])).filter(Boolean);
+  const shares = prepareMarketRows(settled, marketTradeStats)
     .filter(row => row.ticker && row.type !== 'bond' && securitiesMap?.[row.ticker]?.type !== 'bond')
     .map(row => ({
       ticker: row.ticker, row,

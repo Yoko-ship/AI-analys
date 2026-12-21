@@ -122,3 +122,38 @@ def test_a_session_without_trades_names_no_leader():
     market = landing.pick_session({"stocks": CASE["stocks"]}, CASE["stats"], "20261216")
     assert market["stocks"] == []
     assert landing.pick_session({"stocks": []}, {}, None)["stocks"] == []
+
+
+def _during_the_next_session(rows):
+    """The board at 15:35 the next day: uzse.uz's ticker strip has overlaid a live
+    price on every share that traded in the session, keeping the official quote."""
+    keep = ("last_price", "last_trade_date", "close_price", "close_date", "volume", "quantity", "trade_count")
+    return [{**row, "last_price": row["last_price"] * 1.01, "last_trade_date": "2026-12-16", "last_trade_only": True,
+             "close_price": row["last_price"], "close_date": row["last_trade_date"],
+             "volume": None, "quantity": None, "trade_count": None,
+             "session_quote": {k: row.get(k) for k in keep}}
+            if row["last_trade_date"] == "2026-12-15" else row for row in rows]
+
+
+def test_live_prints_during_the_session_keep_the_last_closed_session():
+    # 21.12.2026, 15:35: 67 shares moved to today's last price. A print carries no
+    # turnover, so today cannot be ranked yet: the home page keeps summarising the
+    # last closed session, with that session's own prices — not today's price
+    # beside Friday's turnover, and not an empty block.
+    before = landing.pick_session({"stocks": CASE["stocks"]}, CASE["stats"], CASE["session"])
+    live = _during_the_next_session(CASE["stocks"])
+    assert sum(bool(row.get("last_trade_only")) for row in live) >= 6
+    during = landing.pick_session({"stocks": live}, CASE["stats"], CASE["session"])
+    assert during["trade_date"] == CASE["session"]
+    assert during["stocks"] == before["stocks"]
+
+
+def test_a_print_that_has_its_own_day_statistics_is_that_session():
+    # After the close openinfo's prints arrive with the day's statistics: then
+    # the print is the session and is ranked as one.
+    live = _during_the_next_session(CASE["stocks"])
+    stats = {isin: {**stat, "trade_date": "20261216"} for isin, stat in CASE["stats"].items()}
+    during = landing.pick_session({"stocks": live}, stats, "20261216")
+    assert during["trade_date"] == "20261216"
+    uznf = next(row for row in during["stocks"] if row["ticker"] == "UZNF")
+    assert (uznf["last_trade_date"], uznf["last_trade_only"]) == ("2026-12-16", True)

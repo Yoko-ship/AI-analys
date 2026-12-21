@@ -171,6 +171,11 @@ def test_one_price_per_share_on_the_board_whichever_source_spoke(page, monkeypat
     post([live])
     [row] = rows()
     assert (row["last_trade_date"], row["last_price"], row["close_price"]) == ("2026-12-21", 2.41, 2.49)
+    # The official quote the print overlaid stays with the row: the home page
+    # summarises the last closed session from it until today has statistics.
+    friday_row = row["session_quote"]
+    assert (friday_row["last_trade_date"], friday_row["quantity"]) == ("2026-12-18", 10)
+    assert friday_row["last_price"] != 2.41
     # openinfo's confirmed print of an earlier trade arrives after the live read:
     # the share keeps one row and the newer price.
     post([{**live, "price": 2.45, "traded_at": "2026-12-21T15:59:58+05:00"}])
@@ -183,10 +188,11 @@ def test_one_price_per_share_on_the_board_whichever_source_spoke(page, monkeypat
                                       "prev_close": 2.49, "quantity": 900, "turnover": 2178}])
     [row] = rows()
     assert (row["last_trade_date"], row["last_price"], row["quantity"]) == ("2026-12-21", 2.42, 900)
+    assert not row.get("last_trade_only") and "session_quote" not in row
     assert len(market_store.get_last_trades()) == 1
 
 
-def test_a_print_never_adds_a_second_row_for_a_ticker_already_on_the_board(page, monkeypatch, tmp_path):
+def test_a_print_never_adds_a_second_row_for_a_ticker_already_on_the_board(page, monkeypatch, tmp_path, caplog):
     # Aloqabank's issuer card files the bond UZ60447611B9 under ALKB, while the
     # exchange trades the share as UZ7044760005. Quotes already refuse to add a
     # row for a ticker the board shows; a last print must follow the same rule.
@@ -200,3 +206,5 @@ def test_a_print_never_adds_a_second_row_for_a_ticker_already_on_the_board(page,
     asyncio.run(api_admin_quotes(AdminQuotesRequest(last_trades=[_prints(page)[ALKB]])))
     stocks = asyncio.run(board._build_board("stock"))["stocks"]
     assert [r["isin"] for r in stocks if r.get("ticker") == "ALKB"] == ["UZ60447611B9"]
+    # Left off, but said: the stale listing behind it is something to fix.
+    assert "ALKB UZ7044760005" in caplog.text

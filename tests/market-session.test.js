@@ -49,6 +49,8 @@ describe("the session above the market board", () => {
     const live = marketSession(prepareMarketRows([print("ALKB", 2.41, 2.49), print("AGMKP", 29995.73, 29899)]));
     assert.equal(live.day, "20261221");
     assert.deepEqual([live.turnover, live.trades, live.advancers, live.decliners, live.securities.length], [null, null, 1, 1, 2]);
+    // Each thread too: its tooltip must not say «Оборот 0 сум».
+    assert.deepEqual(live.securities.map((s) => [s.turnover, s.trades]), [[null, null], [null, null]]);
     const mixed = marketSession(prepareMarketRows([print("ALKB", 2.41, 2.49),
       quote("UZMK", 8250, 8300, 1e9, { last_trade_date: "2026-12-21", close_date: "2026-12-18" })]));
     assert.deepEqual([mixed.turnover, mixed.trades], [null, null]);
