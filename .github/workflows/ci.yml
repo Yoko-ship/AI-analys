@@ -980,7 +980,7 @@ jobs:
             uzstock-terminal-alerts.timer uzstock-terminal-cbu.timer \
             uzstock-financial-backup.timer uzstock-postgres-backup.timer uzstock-financial-monitor.timer \
             uzstock-collector.timer uzstock-quotes-1610.timer \
-            uzstock-quotes-2130.timer uzstock-quotes-catchup.timer uzstock-reports-watch.timer uzstock-hourly-bars.timer \
+            uzstock-quotes-2130.timer uzstock-quotes-catchup.timer uzstock-reports-watch.timer uzstock-hourly-bars.timer uzstock-live-board.timer \
             uzstock-bank-fx.timer uzstock-bank-history.timer uzstock-financial-ingestion.timer uzstock-news-collector.timer uzstock-event-evidence.timer; do
             systemctl stop "$timer" >/dev/null 2>&1 || true
           done
@@ -994,7 +994,7 @@ jobs:
             uzstock-terminal-alerts.service uzstock-terminal-cbu.service \
             uzstock-financial-backup.service uzstock-postgres-backup.service uzstock-financial-monitor.service \
             uzstock-collector.service uzstock-quotes-1610.service \
-            uzstock-quotes-2130.service uzstock-quotes-catchup.service uzstock-reports-watch.service uzstock-hourly-bars.service \
+            uzstock-quotes-2130.service uzstock-quotes-catchup.service uzstock-reports-watch.service uzstock-hourly-bars.service uzstock-live-board.service \
             uzstock-bank-fx.service uzstock-bank-history.service uzstock-financial-ingestion.service uzstock-news-collector.service; do
             systemctl stop "$service" >/dev/null 2>&1 || true
           done
@@ -1445,6 +1445,15 @@ jobs:
                   "python collector_financials.py --intraday-only", timeout="10min", data_volume=True),
               "/etc/systemd/system/uzstock-hourly-bars.timer": timer(
                   "Refresh hourly bars 11:05-16:05 Tashkent", "Mon..Sat *-*-* 06..11:05:00"),
+              # The board during the session: each share's last price from uzse.uz's
+              # ticker strip, one request every five minutes from the 10:00 open to
+              # 16:05 Tashkent. Last prints only; the evening pass owns the session.
+              "/etc/systemd/system/uzstock-live-board.service": worker(
+                  "uzstock-live-board", "UZStock live board from uzse.uz's ticker strip",
+                  "python collector_financials.py --live-board", timeout="5min", data_volume=True),
+              "/etc/systemd/system/uzstock-live-board.timer": timer(
+                  "Refresh the board's last prices 10:00-16:05 Tashkent",
+                  "Mon..Sat *-*-* 05..10:00/5:00", "Mon..Sat *-*-* 11:00,05:00"),
               "/etc/systemd/system/uzstock-reports-watch.service": worker(
                   "uzstock-reports-watch", "UZStock newly filed reports watcher",
                   "python collector_financials.py --watch-filings", data_volume=True),
@@ -1499,7 +1508,7 @@ jobs:
             uzstock-collection-monitor.timer \
             uzstock-terminal-alerts.timer uzstock-terminal-cbu.timer \
             uzstock-financial-backup.timer uzstock-postgres-backup.timer uzstock-financial-monitor.timer \
-            uzstock-collector.timer uzstock-quotes-catchup.timer uzstock-reports-watch.timer uzstock-hourly-bars.timer \
+            uzstock-collector.timer uzstock-quotes-catchup.timer uzstock-reports-watch.timer uzstock-hourly-bars.timer uzstock-live-board.timer \
             uzstock-bank-fx.timer uzstock-bank-history.timer uzstock-financial-ingestion.timer uzstock-news-collector.timer uzstock-event-evidence.timer; do
             systemctl enable --now "$timer"
             systemctl is-active --quiet "$timer"

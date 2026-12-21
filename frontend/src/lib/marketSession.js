@@ -22,7 +22,10 @@ export function marketSession(rows) {
     turnover: row.stockVolume > 0 ? row.stockVolume : 0,
     trades: row.stockTradeCount > 0 ? row.stockTradeCount : 0,
   })).sort((a, b) => (a.change ?? 0) - (b.change ?? 0) || b.turnover - a.turnover);
-  const total = (key) => securities.reduce((sum, security) => sum + security[key], 0);
+  // A last print (uzse.uz's ticker strip during the session) states a price and
+  // nothing else: with one in the session its totals are unknown, not smaller.
+  const told = securities.every(({ row }) => !row.last_trade_only);
+  const total = (key) => (told ? securities.reduce((sum, security) => sum + security[key], 0) : null);
   const having = (tone) => securities.filter((security) => security.tone === tone).length;
   return {
     day, securities, turnover: total("turnover"), trades: total("trades"),

@@ -59,6 +59,22 @@ def test_reader_quote_timestamp_comes_from_successful_quotes_not_stats_or_failed
     assert response["refreshed_at"] == "2026-11-04T16:30:00Z"
 
 
+@pytest.mark.parametrize("live_stamp, expected", [
+    ("2026-12-21T10:35:00+00:00", "2026-12-21T10:35:00+00:00"),   # a live read after the morning pass
+    ("2026-12-20T11:05:00+00:00", "2026-12-21T04:30:00+00:00"),   # yesterday's live read is older
+])
+def test_reader_quote_timestamp_is_the_newest_successful_price_read(monkeypatch, live_stamp, expected):
+    # During the session the board moves on uzse.uz's live prints; the header
+    # must not keep saying the prices are from the morning's quote pass.
+    from server.market import routes
+
+    facts = [{"field": "quotes_last_run", "value_text": "2026-12-21T04:30:00+00:00"},
+             {"field": "live_prints_last_run", "value_text": live_stamp}]
+    monkeypatch.setattr(routes.catalogue_facts, "get_facts", lambda *args: facts)
+    monkeypatch.setattr(catalogue_market_store, "get_all_trade_stats", lambda: {})
+    assert asyncio.run(routes.api_market_trade_stats())["quotes_refreshed_at"] == expected
+
+
 class TestTradeStatsAreMonotonic:
     def test_a_newer_session_replaces_the_stored_one(self, catalog_db) -> None:
         catalogue_market_store.bulk_upsert_trade_stats([_row("20260716", 251245.59, 6)])

@@ -17,6 +17,7 @@ export function MarketSession({lang, meta, rows, isDormant, securities, loading,
   const waiting = !session.day && loading;
   const typed = query.trim().toUpperCase();
   const figure = value => waiting ? '—' : value;
+  const known = (value, write) => (value == null ? '—' : write(value));
   return <section className="market-session" aria-labelledby="market-session-title">
     <div className="market-session-photo" aria-hidden="true" />
     <div className="market-session-bar">
@@ -36,8 +37,8 @@ export function MarketSession({lang, meta, rows, isDormant, securities, loading,
       </div>
       {/* No quotes, no totals: zeros would describe a session that was never read. */}
       {(session.day || waiting) && <dl className="market-session-stats">
-        <div><dt>{copy.turnover}</dt><dd>{figure(formatRatio(session.turnover / 1e9, 2, lang))}<small>{copy.billions}</small></dd></div>
-        <div><dt>{copy.trades}</dt><dd>{figure(formatRatio(session.trades, 0, lang))}</dd></div>
+        <div><dt>{copy.turnover}</dt><dd>{figure(known(session.turnover, value => formatRatio(value / 1e9, 2, lang)))}{session.turnover != null && <small>{copy.billions}</small>}</dd></div>
+        <div><dt>{copy.trades}</dt><dd>{figure(known(session.trades, value => formatRatio(value, 0, lang)))}</dd></div>
         <div><dt>{copy.breadth}</dt><dd>{waiting ? '—' : <><span className="tone-good">{session.advancers}</span><i>/</i><span className="tone-danger">{session.decliners}</span>
           <small>{copy.of} {session.securities.length}</small></>}</dd></div>
       </dl>}

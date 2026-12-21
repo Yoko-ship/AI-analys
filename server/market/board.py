@@ -561,6 +561,11 @@ async def _build_board(security_type: str = "") -> dict[str, Any]:
         http.logger.exception("market/stocks: last trade read failed")
         last_trades = {}
     rows_by_isin = {r.get("isin"): r for r in merged}
+    # One row per security, by the rule the quotes above follow: a print for an
+    # ISIN the board does not carry joins only under a ticker it does not show
+    # either. Aloqabank's card files the bond UZ60447611B9 under ALKB, and the
+    # exchange's print for the share UZ7044760005 made ALKB a second row.
+    board_tickers = {str(r.get("ticker") or "").upper() for r in merged}
     for isin, trade in last_trades.items():
         is_bond = trade["market"] == "BND"
         if security_type and is_bond != want_bonds:
@@ -568,8 +573,12 @@ async def _build_board(security_type: str = "") -> dict[str, Any]:
         day = trade["traded_at"][:10]
         row = rows_by_isin.get(isin)
         if row is None:
+            if str(trade.get("ticker") or "").upper() in board_tickers:
+                continue
             row = _quote_to_stock(trade)
             merged.append(row)
+            rows_by_isin[isin] = row
+            board_tickers.add(str(trade.get("ticker") or "").upper())
         previous_day = market_dates._iso_trade_date(row.get("last_trade_date"))
         if previous_day and previous_day >= day:
             continue
