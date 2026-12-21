@@ -27,9 +27,10 @@ class AuditContext:
     securities: dict[str, dict[str, Any]] = field(default_factory=dict)
     financials: dict[str, dict[str, Any]] = field(default_factory=dict)
     ratios: dict[str, dict[str, Any]] = field(default_factory=dict)
-    # Every filed period's balance totals, as the statement tables read them:
+    # Every filed period's totals, as the statement tables read them:
     # {ticker: {"kind", "periods": [{"period": "2025A" | "2026Q3", "label",
-    # "assets", "liabilities", "equity"}]}}, millions of sum, from 2015.
+    # "assets", "liabilities", "equity", "revenue", "gross_profit",
+    # "net_income"}]}}, millions of sum, from 2015.
     statements: dict[str, dict[str, Any]] = field(default_factory=dict)
     listings: dict[str, dict[str, Any]] = field(default_factory=dict)
     stats: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -202,14 +203,21 @@ def fin_04(ctx: AuditContext):
 
 @check("FIN-05")
 def fin_05(ctx: AuditContext):
+    """Net income above gross profit, period by period of the filed statements."""
+    for ticker, stmt in ctx.statements.items():
+        yield from _fin_05(ticker, stmt)
+
+
+def _fin_05(ticker: str, stmt: dict[str, Any]):
     tol = ind.threshold("audit.net_vs_gross_tolerance_pct", 5.0) / 100.0
-    for ticker, fin in ctx.financials.items():
-        gross, net = ind.num(fin.get("gross_profit")), ind.num(fin.get("net_income"))
-        if gross is None or net is None or gross <= 0 or net <= 0:
+    for p in stmt.get("periods") or []:
+        gross, net = ind.num(p.get("gross_profit")), ind.num(p.get("net_income"))
+        if gross is None or net is None or gross <= 0 or net <= 0 or net <= gross * (1 + tol):
             continue
-        if net > gross * (1 + tol):
-            yield Finding("FIN-05", "чистая прибыль больше валовой", ticker, "net_income",
-                          gross, net, net / gross, {"gross_profit": gross, "net_income": net})
+        label = p.get("label") or p.get("period")
+        yield Finding("FIN-05", f"чистая прибыль за {label} {_mln(net)} млн сум больше валовой прибыли "
+                                f"{_mln(gross)}", ticker, f"net_income:{p.get('period')}", gross, net, net / gross,
+                      {"period": p.get("period"), "label": label, "gross_profit": gross, "net_income": net})
 
 
 @check("FIN-06")
@@ -257,25 +265,66 @@ def fin_07(ctx: AuditContext):
                           {"months": months, "revenue": rev, "annual_revenue": annual_rev})
 
 
+def _order(period: Any) -> tuple[int, int]:
+    """'2025A' → (2025, 4), '2026Q3' → (2026, 3): periods in the order they end."""
+    text = str(period or "")
+    year = int(text[:4]) if text[:4].isdigit() else 0
+    return year, (int(text[5]) if text[4:5] == "Q" and text[5:6].isdigit() else 4)
+
+
+def _filed(stmt: dict[str, Any]) -> list[dict[str, Any]]:
+    return sorted((p for p in stmt.get("periods") or [] if p.get("period")), key=lambda p: _order(p["period"]))
+
+
 @check("FIN-08")
 def fin_08(ctx: AuditContext):
+    """The latest period the statement tables hold is older than the bound."""
+    for ticker, stmt in ctx.statements.items():
+        yield from _fin_08(ticker, stmt, ctx.today)
+
+
+def _fin_08(ticker: str, stmt: dict[str, Any], today: date | None):
     limit = ind.threshold("audit.stale_report_months", 18)
-    for ticker, fin in ctx.financials.items():
-        year, quarter = fin.get("year"), fin.get("quarter") or 0
-        label = f"{year}Q{quarter}" if quarter else str(year or "")
-        age = ind.months_between(label, ctx.today)
-        if age is not None and age > limit:
-            yield Finding("FIN-08", f"отчётность старше {limit} месяцев", ticker, "period",
-                          limit, age, age - limit, {"period": label, "age_months": age})
+    filed = _filed(stmt)
+    if not filed:
+        return
+    latest = filed[-1]
+    age = ind.months_between(latest["period"], today)
+    if age is not None and age > limit:
+        label = latest.get("label") or latest["period"]
+        yield Finding("FIN-08", f"последний отчёт — за {label}: с конца периода прошло {age} мес., "
+                                f"допустимо {limit}", ticker, "period", limit, age, age - limit,
+                      {"period": latest["period"], "label": label, "age_months": age, "limit": limit})
 
 
 @check("FIN-09")
 def fin_09(ctx: AuditContext):
-    for ticker, fin in ctx.financials.items():
-        months = ind.num(fin.get("period_months"))
-        if not fin.get("annual") and months is not None and months < 12:
-            yield Finding("FIN-09", "нет ни одного годового отчёта", ticker, "annual",
-                          None, None, None, {"period_months": months})
+    """No annual report among the filed periods (a year-end column is one)."""
+    for ticker, stmt in ctx.statements.items():
+        yield from _fin_09(ticker, stmt)
+
+
+def _fin_09(ticker: str, stmt: dict[str, Any]):
+    filed = _filed(stmt)
+    if not filed or any(str(p["period"]).endswith("A") for p in filed):
+        return
+    first, latest = filed[0], filed[-1]
+    label = latest.get("label") or latest["period"]
+    yield Finding("FIN-09", f"годового отчёта нет ни за один год с {first.get('label') or first['period']}: "
+                            f"последний отчёт — за {label}", ticker, "annual", None, None, None,
+                  {"period": latest["period"], "label": label, "first": first["period"],
+                   "first_label": first.get("label") or first["period"]})
+
+
+# The warnings that name a period of the statement tables, judged per issuer.
+STATEMENT_WARNINGS = ("FIN-05", "FIN-08", "FIN-09")
+
+
+def statement_findings(ticker: str, stmt: dict[str, Any], today: date | None = None) -> list[Finding]:
+    """FIN-05, FIN-08 and FIN-09 of one issuer's statement (server/audit/statements):
+    what the audit run finds for it, so a page can show the same verdicts on
+    the very lines it draws."""
+    return [*_fin_05(ticker, stmt), *_fin_08(ticker, stmt, today), *_fin_09(ticker, stmt)]
 
 
 @check("FIN-10")
