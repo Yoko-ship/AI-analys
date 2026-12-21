@@ -262,14 +262,13 @@ async def financial_passport(ticker: str, period: str, field: str, form: str='NS
     elif scope is not None:
         from financial_ingestion.publication import passport
         result = await loop.run_in_executor(None, partial(passport, ticker, period, field, scope=scope))
+    elif form == 'NSBU' and field in BANK_FORM_TOTALS.values() and await asyncio.to_thread(
+            _bank_form_period, ticker.strip().upper(), period):
+        # The page reads this bank period's totals from its form (_bank_form_years).
+        result = await asyncio.to_thread(bank_history.passport, ticker.strip().upper(), period, field, True)
     else:
         result = (await asyncio.to_thread(_settled_assets_passport, ticker, period, field, form)
                   or await loop.run_in_executor(None, partial(catalogue_evidence.get_financial_value_passport, ticker, period, field, form)))
-        if form == 'NSBU' and result.get('status') == 'NO_DATA' and field in BANK_FORM_TOTALS.values():
-            # A bank year the page took from the bank form alone (_bank_form_years).
-            banked = await asyncio.to_thread(bank_history.passport, ticker.strip().upper(), period, field, True)
-            if banked.get('status') != 'NO_DATA':
-                result = banked
     return {'ok': True, 'ticker': ticker.strip().upper(), 'contract_version': 'financial-passport-v1', **result}
 
 
@@ -308,6 +307,7 @@ async def financial_series(ticker: str, freq: str='annual', form: str='NSBU', sc
     from server.terminal.quarantine import protect
     with read_scope():
         data = await _financial_series(ticker, freq, form, scope)
+        data = await asyncio.to_thread(_bank_form_figures, data, ticker.upper())
         data = await asyncio.to_thread(protect, data, ticker.upper(), form.upper())
         data = await asyncio.to_thread(_sector_presentation, data, ticker.upper())
         from server.company import quality_marks
@@ -392,8 +392,6 @@ def _sector_presentation(data, ticker):
     series = data.setdefault('series', {})
     if data.get('standard') == 'NSBU':
         from financial_columns import bank_history
-        if kind == 'bank' and data.get('freq') in (None, 'annual'):
-            _bank_form_years(data, ticker, index.get('org_id'))
         withheld = {g.get('period') for g in data.get('data_gaps', []) if g.get('code') == 'VALUE_QUARANTINE'}
         periods = [p for p in data.get('periods') or [] if p not in withheld]
         withheld: dict[str, str] = {}
@@ -452,62 +450,134 @@ BANK_LINE_LABELS = {
 }
 
 
-# A bank form year's totals, by the bank history's names and the page's.
+# A bank form period's totals, by the bank history's names and the page's.
 BANK_FORM_TOTALS = {'total_assets': 'total_assets', 'total_liabilities': 'total_liabilities',
                     'total_equity': 'total_equity', 'cash': 'cash', 'net_income': 'net_profit'}
 
 
-def _bank_form_years(data: dict[str, Any], ticker: str, issuer_id: Any) -> None:
-    """A bank's annual statement in the statement store is a year of the page.
+def _bank_form_figures(data: dict[str, Any], ticker: str) -> dict[str, Any]:
+    """A bank's totals where the statement store holds its form, before the
+    value quarantine judges them (financial_series)."""
+    if data.get('standard') != 'NSBU' or data.get('freq') not in (None, 'annual', 'quarterly'):
+        return data
+    from catalogue.organization import organization_kind
+    index = catalogue_filings.get_company_index(ticker) or {}
+    if organization_kind(ticker, name=index.get('company_name'), sector=index.get('sector')) != 'bank':
+        return data
+    _bank_form_years(data, ticker, index.get('org_id'))
+    return data
 
-    The page's years come from the issuer's Openinfo listing and the rows read
-    from it, but the statement store dates a filing by the year its own form
-    states. Where the two disagree the year was missing here while the
-    catalogue drew it (problem report 20.12.2026 §5): GRBK's 2021 annual
-    (Openinfo 261) is not in its listing, and MCBA's FY2023 annual (334, its
-    equity of 3 934 bn is the opening of the nine months of 2024) is listed as
-    2024. Such a year is added with its balance totals and net profit from the
-    form. A filing whose balance is nought on every line (SQBN 2024, Openinfo
-    362: blank balance, the form's line numbers for income) adds no year, and
-    its year says the issuer filed it blank (EMPTY_SOURCE_FILING) rather than
-    that the report was not read.
+
+def _bank_form_periods(docs: list[dict[str, Any]], freq: str | None) -> dict[str, list[dict[str, Any]]]:
+    """The page periods («2025», «2025Q4») a bank's stored forms state."""
+    found: dict[str, list[dict[str, Any]]] = {}
+    for doc in docs:
+        end = str(doc.get('period_end') or '')
+        if doc.get('template') != 'bank' or end[5:] not in ('03-31', '06-30', '09-30', '12-31'):
+            continue
+        if freq == 'quarterly':
+            found.setdefault(f"{end[:4]}Q{int(end[5:7]) // 3}", []).append(doc)
+        elif end.endswith('-12-31'):
+            found.setdefault(end[:4], []).append(doc)
+    return found
+
+
+def _bank_form_period(ticker: str, period: str) -> bool:
+    """Whether the page reads a bank's totals for this period from its form."""
+    from catalogue.organization import organization_kind
+    from financial_columns import source_store
+    index = catalogue_filings.get_company_index(ticker) or {}
+    if not index.get('org_id') or organization_kind(
+            ticker, name=index.get('company_name'), sector=index.get('sector')) != 'bank':
+        return False
+    docs = source_store.read(str(index['org_id']), standard='NSBU', scope='separate')
+    return str(period) in _bank_form_periods(docs, 'quarterly' if 'Q' in str(period) else 'annual')
+
+
+def _bank_form_years(data: dict[str, Any], ticker: str, issuer_id: Any) -> None:
+    """A bank period the statement store holds a form for is read from it.
+
+    Its totals and net profit come from the form's lines (BANK_FORM_TOTALS,
+    bank_history.cells(totals=True)) and from nothing else: the filings feed
+    carried line 6, «чистый доход до операционных расходов», as the net profit
+    of every bank row the bundled seed held (SQBN 2025: 4 265.64 bn against
+    1 880 bn of line 11), and Aloqabank's 2025 row a hundred times its form
+    (problem report 21.12.2026). A total the form's arithmetic refuses is a
+    named gap, never the feed's figure; the feed only fills a period with no
+    form.
+
+    The page's years come from the issuer's Openinfo listing, but the store
+    dates a filing by the year its own form states. Where the two disagree
+    the year was missing here while the catalogue drew it (problem report
+    20.12.2026 §5): GRBK's 2021 annual (Openinfo 261) is not in its listing,
+    and MCBA's FY2023 annual (334) is listed as 2024. Such a year is added. A
+    filing whose balance is nought on every line (SQBN 2024, Openinfo 362)
+    adds no year, and its year says the issuer filed it blank
+    (EMPTY_SOURCE_FILING) rather than that the report was not read.
     """
     from financial_columns import bank_history, source_store
     if not issuer_id:
         return
     have = set(data.get('periods') or [])
+    quarterly = data.get('freq') == 'quarterly'
     last_fy = catalogue_periods._latest_complete_fiscal_year()
     docs = source_store.read(str(issuer_id), standard='NSBU', scope='separate')
-    years = sorted({doc['period_end'][:4] for doc in docs if doc.get('template') == 'bank'
-                    and str(doc.get('period_end') or '').endswith('-12-31')} - have)
-    years = [year for year in years if int(year) <= last_fy]
-    if not years:
+    filed = {period: forms for period, forms in _bank_form_periods(docs, data.get('freq')).items()
+             if quarterly or int(period) <= last_fy}
+    if not filed:
         return
-    found = bank_history.cells(ticker, issuer_id, 'bank', years, totals=True)
+    refused: dict[str, dict[str, str]] = {}
+    found = bank_history.cells(ticker, issuer_id, 'bank', sorted(filed), totals=True, refused=refused)
+    blank = {period for period, forms in filed.items() if all(_blank_balance(doc) for doc in forms)}
+    # A quarter the listing lacks is left to the quarterly feed.
+    added = [] if quarterly else [period for period in sorted(filed) if period not in have and any(
+        metric in found.get(period, {}) for metric in ('total_assets', 'net_income', 'interest_income'))]
+    shown = (have & set(filed)) | set(added)
     series = data.setdefault('series', {})
-    added = []
-    for year, cells in sorted(found.items()):
-        if not any(metric in cells for metric in ('total_assets', 'net_income', 'interest_income')):
-            continue
-        added.append(year)
+    for period in shown:
+        cells = found.get(period, {})
         for metric, name in BANK_FORM_TOTALS.items():
+            entry = series.get(name)
             if metric in cells:
                 entry = series.setdefault(name, {'unit': 'UZS', 'money': True, 'values': {}})
-                entry['values'][year] = bank_history.series({year: {metric: cells[metric]}})[metric]['values'][year]
-    blank = {doc['period_end'][:4] for doc in docs
-             if doc['period_end'][:4] in years and doc['period_end'][:4] not in added and _blank_balance(doc)}
+                entry['values'][period] = bank_history.series({period: {metric: cells[metric]}})[metric]['values'][period]
+            elif entry:
+                entry.get('values', {}).pop(period, None)
+    blank -= set(added)
     data['periods'] = sorted(have | set(added), reverse=True)
-    gaps = [g for g in data.get('data_gaps') or []
-            if not (g.get('period') in set(added) | blank and g.get('code') in ('REPORT_NOT_PARSED', 'EMPTY_SOURCE_FILING'))]
-    gaps += [{'period': year, 'code': 'EMPTY_SOURCE_FILING'} for year in sorted(blank, reverse=True)]
-    for year in added:
+    gaps = []
+    for gap in data.get('data_gaps') or []:
+        period = gap.get('period')
+        if period in set(added) | blank and gap.get('code') in ('REPORT_NOT_PARSED', 'EMPTY_SOURCE_FILING'):
+            continue
+        if period in shown and gap.get('code') == 'MISSING_FINANCIAL_FIELDS':
+            # The form now answers for its totals; the note keeps the rest.
+            fields = [f for f in gap.get('fields') or [] if f not in BANK_FORM_TOTALS.values()]
+            if not fields:
+                continue
+            gap = {**gap, 'fields': fields}
+        gaps.append(gap)
+    if not quarterly:
+        gaps += [{'period': year, 'code': 'EMPTY_SOURCE_FILING'} for year in sorted(blank, reverse=True)]
+    for period in sorted(shown - blank, reverse=True):
         # A total the form's own arithmetic refused (GRBK 2021: line 14 of
-        # 1 063 bn against line 31 of 604 bn) is named, not left blank.
-        missing = [name for metric, name in BANK_FORM_TOTALS.items()
-                   if metric != 'cash' and metric not in found[year]]
-        if missing:
-            gaps.append({'period': year, 'code': 'MISSING_FINANCIAL_FIELDS', 'fields': missing})
+        # 1 063 bn against line 31 of 604 bn) is named, not left blank, under
+        # the check's own reason where the page can tell it.
+        for metric, name in BANK_FORM_TOTALS.items():
+            if metric == 'cash' or metric in found.get(period, {}):
+                continue
+            reason = refused.get(period, {}).get(metric)
+            code = reason if reason in BANK_TOTAL_REASONS else 'MISSING_FINANCIAL_FIELDS'
+            noted = next((g for g in gaps if g.get('period') == period and g.get('code') == code and 'fields' in g), None)
+            if noted is None:
+                gaps.append({'period': period, 'code': code, 'fields': [name]})
+            elif name not in noted['fields']:
+                noted['fields'] = [*noted['fields'], name]
     data['data_gaps'] = gaps
+
+
+# Reasons a refused bank total is noted under (Financials.jsx gapReason).
+BANK_TOTAL_REASONS = {'INCONSISTENT_CUMULATIVE_INCOME', 'LINE_CHECK_FAILED', 'LINES_COPIED'}
 
 
 def _blank_balance(doc: dict[str, Any]) -> bool:
@@ -704,8 +774,17 @@ def _bank_income_statement(data: dict[str, Any], withheld: dict[str, str],
     # note keeps that one.
     shown = (total or {}).get('values', {})
     noted = {gap.get('period') for gap in gaps}
-    gaps += [{'period': p, 'code': withheld.get(p, 'MISSING_FINANCIAL_FIELDS'), 'fields': ['net_revenue']}
-             for p in data.get('periods') or [] if p not in shown and p not in noted]
+    for p in data.get('periods') or []:
+        if p in shown:
+            continue
+        code = withheld.get(p, 'MISSING_FINANCIAL_FIELDS')
+        # A note of the same reason (its net profit, _bank_form_years) names
+        # the total too; another note of the period stands for it.
+        same = next((g for g in gaps if g.get('period') == p and g.get('code') == code and 'fields' in g), None)
+        if same is not None:
+            same['fields'] = [*same['fields'], *(['net_revenue'] if 'net_revenue' not in same['fields'] else [])]
+        elif p not in noted:
+            gaps.append({'period': p, 'code': code, 'fields': ['net_revenue']})
     data['data_gaps'] = gaps
     _note_lines(data, [{'period': p, 'code': 'LINE_CHECK_FAILED', 'fields': (failed or {})[p]}
                        for p in data.get('periods') or [] if p in (failed or {})])
