@@ -10,6 +10,8 @@ the predecessor filing is missing.
 """
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 import catalogue.snapshots as catalogue_snapshots
@@ -490,3 +492,26 @@ def test_a_bank_quarter_whose_sides_disagree_says_so(monkeypatch, tmp_path):
     assert {'period': '2026Q3', 'code': 'BALANCE_MISMATCH', 'fields': totals, 'assets': 14_620_710_893 * thousand,
             'equity_and_liabilities': 13_589_284_476 * thousand} in notes
     assert not any(set(g.get('fields') or ()) & set(totals) for g in notes if g['code'] != 'BALANCE_MISMATCH')
+
+
+def test_a_year_that_has_not_ended_has_no_q4(monkeypatch, tmp_path):
+    # OCBK and QZSM showed «Q4 2026» in December 2026: a stray annual row of
+    # the running year (seeded, no report) less its Q3 made a fourth quarter
+    # (OCBK: net profit 417.18 bn, the liabilities of its 2025 line 25).
+    from catalogue import periods as catalogue_periods
+    from catalogue.storage import get_catalog_conn
+    year = catalogue_periods._latest_complete_fiscal_year() + 1
+    monkeypatch.setattr(catalogue_periods, '_is_future_period',
+                        lambda y, q, today=None: int(y) > year or (int(y) == year and int(q or 0) in (0, 4)))
+    body = _quarterly(monkeypatch, tmp_path, 'QZSM', 'Qizilqumsement', {
+        (year, 3): {'revenue': 900_000_000, 'net_income': 90_000_000, 'total_assets': 3_000_000_000,
+                    'total_equity': 2_000_000_000, 'total_liabilities': 1_000_000_000}})
+    c = get_catalog_conn()
+    with c:
+        c.execute("INSERT INTO catalog_financials (ticker, form, year, quarter, revenue, net_income, total_liabilities) "
+                  "VALUES ('QZSM', 'NSBU', ?, 0, 1421648942, 1018622, 169390000)", (year,))
+    c.close()
+    body = asyncio.run(subject_server_company_financials.financial_series('QZSM', 'quarterly'))
+    assert f'{year}Q4' not in body['periods']
+    assert all(f'{year}Q4' not in (entry.get('values') or {}) for entry in body['series'].values())
+    assert not _notes(body, f'{year}Q4')

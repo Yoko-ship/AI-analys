@@ -1171,6 +1171,40 @@ def _assets_from_passive_total(ticker, issuer_id, out: dict[str, dict[str, Any]]
         fields["balance"] = balance
 
 
+def _standing_rows(conn, siblings: list[str], form: str, rows: list) -> list:
+    """The cached rows a period may be built from, for every reader alike.
+
+    A row of a period that has not ended is no report, whoever wrote it:
+    OCBK, QZSM and TKDMP held a «2026 annual» in December 2026, and the
+    quarterly view struck a «Q4 2026» off it (OCBK net profit 417.18 bn).
+    A row the bundled seed put in stands only where a filing of its period
+    is known (its report_id, or a catalogued report of that period): the
+    seed is the July extractor's reading of some filing, and with none of
+    its period it is a figure nothing backs (BNGP 2022, MCBA 2025). A
+    registered correction is applied after this, from the register, so it
+    stands on its own. Parsed and pushed rows were read from their filing.
+    """
+    from catalogue import financial_store
+
+    rows = [row for row in rows if not catalogue_periods._is_future_period(row["year"], row["quarter"] or 0)]
+    seeded = set(financial_store.seeded_periods(conn, form))
+    if not seeded:
+        return rows
+    marks = ",".join("?" * len(siblings))
+    kept = []
+    for row in rows:
+        key = (str(row["ticker"]).upper(), int(row["year"]), int(row["quarter"] or 0))
+        if key in seeded and not conn.execute(
+                f"SELECT 1 FROM catalog_financials f WHERE f.ticker=? AND f.form=? AND f.year=? AND f.quarter=? "
+                f"AND f.report_id IS NOT NULL UNION ALL SELECT 1 FROM catalog_reports r WHERE r.ticker IN ({marks}) "
+                f"AND r.report_form=? AND r.year=? AND COALESCE(r.quarter, 0)=?",
+                (row["ticker"], form, row["year"], row["quarter"] or 0, *siblings, form, row["year"],
+                 row["quarter"] or 0)).fetchone():
+            continue
+        kept.append(row)
+    return kept
+
+
 def get_financials_series(ticker: str, form: str = "NSBU") -> dict[str, dict[str, Any]]:
 
     """Every ANNUAL period this platform has parsed for one issuer, by year.
@@ -1252,7 +1286,7 @@ def get_financials_series(ticker: str, form: str = "NSBU") -> dict[str, dict[str
 
             (*siblings, form)).fetchall()
 
-        fin = [_same_period_row(row) for row in fin]
+        fin = [_same_period_row(row) for row in _standing_rows(conn, siblings, form, fin)]
         if form == 'NSBU':
             fin = [_corroborate_annual_assets(conn, row) for row in fin]
 
@@ -1500,6 +1534,7 @@ def get_financials_series_quarterly(ticker: str, form: str = "NSBU") -> dict[str
             f"ORDER BY year, quarter",
 
             (*siblings, form)).fetchall()
+        fin = _standing_rows(conn, siblings, form, fin)
         issuer_id = catalogue_filings._issuer_org(conn, t) if form == "NSBU" else None
 
     finally:

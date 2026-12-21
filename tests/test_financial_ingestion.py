@@ -73,7 +73,8 @@ def test_shadow_never_publishes_and_marks_approved_unpublished(setup):
 
 def test_atomic_publication_reader_units_passport_and_issuer_binding(setup):
     stage(setup)
-    catalogue_financial_store.upsert_financials_cache("BRBN", "NSBU", 2024, 0, {"revenue": 99})
+    # A parsed row, read from its filing (report 1).
+    catalogue_financial_store.upsert_financials_cache("BRBN", "NSBU", 2024, 0, {"revenue": 99}, 1)
     result = publication.publish("brbn", actor="test-reviewer")
     assert result["published"] == 1
     assert catalogue_snapshots.get_financials_series("BRBNP", "MSFO")["2024"]["total_assets"] == 31_596_795_000

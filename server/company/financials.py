@@ -644,7 +644,7 @@ def _bank_form_years(data: dict[str, Any], ticker: str, issuer_id: Any) -> None:
     # (GRBK 2021): its column carries the reason.
     added = [] if quarterly else [period for period in sorted(filed) if period not in have and (any(
         metric in found.get(period, {}) for metric in ('total_assets', 'net_income', 'interest_income'))
-        or 'total_assets' in refused.get(period, {}))]
+        or ('total_assets' in refused.get(period, {}) and not all(_blank_balance(doc) for doc in filed[period])))]
     shown = (have & set(filed)) | set(added)
     series = data.setdefault('series', {})
     for period in shown:
