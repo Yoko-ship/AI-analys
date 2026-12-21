@@ -271,9 +271,13 @@ def test_a_quarter_off_the_chain_is_noted_as_conflicting_filings(monkeypatch, is
     result = presented(monkeypatch, {'net_profit': {'unit': 'UZS', 'money': True, 'values': {'2026Q4': 1}}},
                        ticker='IPTB', issuer_id='iptb', periods=('2026Q4', '2026Q3'), freq='quarterly')
     # The quarter's net profit is the form's, refused with its total income;
-    # the feed's figure does not stand in for it.
-    assert result['data_gaps'] == [{'period': '2026Q4', 'code': 'INCONSISTENT_CUMULATIVE_INCOME',
-                                    'fields': ['net_profit', 'net_revenue']}]
+    # the feed's figure does not stand in for it. The annual here repeats the
+    # third quarter's balance to the sum, which is withheld as a copy.
+    assert result['data_gaps'] == [
+        {'period': '2026Q4', 'code': 'INCONSISTENT_CUMULATIVE_INCOME', 'fields': ['net_profit', 'net_revenue']},
+        {'period': '2026Q4', 'code': 'BALANCE_REPEATED', 'fields': ['total_assets', 'total_equity', 'total_liabilities', 'cash'],
+         'source_period': '2026Q3'},
+    ]
     assert '2026Q4' not in result['series']['net_profit']['values']
 
 
