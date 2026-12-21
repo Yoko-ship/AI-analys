@@ -3,7 +3,7 @@ import React from 'react';
 import { ChartCard, barsDrawing, linesDrawing } from './charts.jsx';
 import { Bridge, CsvButton, FbNote, Kpi, PastMarket, Seg, ShareBar, StatementTable, balanceDate, cbuDate, labelsFor, periodText } from './common.jsx';
 import { safeHref } from '../../../lib/safeHref.js';
-import { FlowCard, FlowSwitch } from './IndustryTabs.jsx';
+import { FlowCard, FlowSwitch, WithheldCard } from './IndustryTabs.jsx';
 import { lang, t, tn } from './i18n.js';
 import { BANK_ROWS, BANK_RVSETS, MONEY_KEYS, balanceWhy, bankChecked, bankPlOk, bankValue, history, metricName, nearIdx, nf, share } from './model.js';
 
@@ -63,7 +63,8 @@ export function BankPL({ ctx }) {
   const L = [['yiea', 'Доходность проц. активов', '#70b2de'], ['yl', 'Доходность кредитов', '#a39ae6'], ['cof', 'Стоимость фондирования', '#e2807a'], ['nim', 'NIM', '#52bd92']];
   return <div className="tabc">
     <FbNote ctx={ctx} got={i} what="нет отчёта о прибылях" />
-    {ctx.ui.plv === 'flow'
+    {pl.withheld ? <WithheldCard ctx={ctx} i={i} title={ctx.ui.plv === 'flow' ? t('Доходы и расходы банка') : t('От совокупного дохода к чистой прибыли')} sub={`${grid.short[i]} · ${ctx.UC}`} />
+      : ctx.ui.plv === 'flow'
       ? <FlowCard ctx={ctx} title={t('Доходы и расходы банка')} sub={`${grid.short[i]} · ${ctx.UC}`} flow={pl.flow} />
       : <div className="card box"><div className="hrow"><div><h3>{t('От совокупного дохода к чистой прибыли')}</h3><p className="sub">{grid.short[i]} · {ctx.UC} · {t('справа доля от совокупного дохода')}</p></div><span className="sp" /><FlowSwitch ctx={ctx} /></div>
         <Bridge ctx={ctx} bridge={pl.bridge} baseLabel={t('% сов. д.')} /></div>}

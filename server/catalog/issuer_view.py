@@ -95,11 +95,40 @@ def _neg(v):
     return None if v is None else -v
 
 
+def _line_of(co: m.Issuer, code) -> tuple[str, str]:
+    """(form, line) of a page code: BANK_PL 4е for NI, F2 010 for F2010."""
+    if co.kind == 'bank':
+        form, _, line = m.BANK_LINES[code].partition(':')
+        return form, line
+    return code[:2], code[2:]
+
+
+def _withheld(co: m.Issuer, i, base, parts) -> dict[str, Any] | None:
+    """«Мост» and «Поток» both start from one total (revenue, a bank's total
+    income); without it neither adds up, so neither is drawn. The lines it is
+    made of that the period lacks are named instead, with the amount the
+    statement layer refuted and its reason (`co.w`, `co.wr`) when it refuted
+    one (MCBA 9 мес. 2026: line 4е filed 226 against 843 of its own lines)."""
+    if base is not None:
+        return None
+    lines = []
+    for code, value in parts:
+        if value is None:
+            form, line = _line_of(co, code)
+            lines.append({'code': code, 'form': form, 'line': line,
+                          'filed': (co.w.get(code) or [None] * co.grid['n'])[i],
+                          'reason': (co.wr.get(code) or [None] * co.grid['n'])[i]})
+    return {'bridge': None, 'flow': {'error': 'withheld'}, 'withheld': lines}
+
+
 def industry_pl(co: m.Issuer, i) -> dict[str, Any]:
     def g(code):
         return co.g(code, i)
 
     r, gp, op, pbt, np_ = g('F2010'), g('F2030'), g('F2100'), g('F2240'), g('F2270')
+    withheld = _withheld(co, i, r, [('F2010', r)])
+    if withheld:
+        return withheld
     steps = [('Выручка', r, 'tot'), ('Себестоимость', g('F2020'), 'd'), ('Валовая прибыль', gp, 'tot'),
              ('Расходы периода', g('F2040'), 'd', [('сбыт', g('F2050')), ('управление', g('F2060')), ('прочие', g('F2070'))]),
              ('Прочие доходы', g('F2090'), 'd'), ('Операционная прибыль', op, 'tot'),
@@ -125,6 +154,9 @@ def bank_pl(co: m.Issuer, i) -> dict[str, Any]:
 
     ii, ni, nii, pbt, np_ = g('II'), g('NI'), g('NII'), g('PBT'), g('NP')
     total = ii + ni if ii is not None and ni is not None else None
+    withheld = _withheld(co, i, total, [('II', ii), ('NI', ni)])
+    if withheld:
+        return withheld
     noi = nii + ni - (g('NE') or 0) if nii is not None and ni is not None else None
     core = noi - (g('PR') or 0) - (g('OPX') or 0) if noi is not None else None
     other = pbt - core if pbt is not None and core is not None and abs(pbt - core) > abs(pbt) * 0.02 else None
@@ -142,7 +174,6 @@ def bank_pl(co: m.Issuer, i) -> dict[str, Any]:
     if 'error' not in f:
         # What the total income is made of, drawn left of its node.
         f['src'] = [{'l': n, 'v': v, 'share': v / total * 100} for n, v in (('Процентные доходы', ii), ('Непроцентные доходы', ni)) if m._gt(v, 0)]
-    # Without total income there is no base: the shares stay empty rather than measured against something else.
     return {'bridge': bridge(steps, total), 'flow': f}
 
 
@@ -367,6 +398,9 @@ def convert_view(view: dict[str, Any], rates: list[dict | None]) -> dict[str, An
     pls = []
     for i, p in enumerate(view['pl']):
         r = flow_rate(i)
+        if 'withheld' in p:
+            pls.append({**p, 'withheld': [{**x, 'filed': _scale(x['filed'], r)} for x in p['withheld']]})
+            continue
         b = p['bridge']
         bridge_usd = {'segs': [{**s, 'v': _scale(s['v'], r), 'a': _scale(s['a'], r), 'b': _scale(s['b'], r),
                                 'sub': [{**x, 'v': _scale(x['v'], r)} for x in s['sub']]} for s in b['segs']],

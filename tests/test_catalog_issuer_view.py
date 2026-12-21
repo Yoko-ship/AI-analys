@@ -459,13 +459,69 @@ def test_nine_month_growth_is_shown_but_not_judged_against_whole_years():
     assert all(s['self'] is None for s in entry['overview'] if s['k'] in ('lg', 'dg') and s['last'] == 6)
 
 
-def test_a_bank_without_non_interest_income_has_no_share_base():
+def test_a_bank_without_non_interest_income_draws_no_bridge_that_does_not_add_up():
+    # Review of 21.12.2026: MCBA's nine months of 2026 started «Мост» at
+    # «Процентные расходы −4 023» and landed on a loss, with no total income
+    # and nothing to say why. Without the total the views start from, neither
+    # is drawn; the line that is missing is named instead.
     co = load('HMKB')
     co.d['NI'] = [None] * len(co.d['NI'])
-    co.__dict__.pop('_checked', None)
+    co._ok = co._hist = None
     pl = v.bank_pl(co, 5)
-    assert all(s['share'] is None for s in pl['bridge']['segs']), 'no total income: no share of something else'
-    assert pl['flow'].get('error') == 'loss' or 'src' not in pl['flow']
+    assert pl['bridge'] is None and pl['flow'] == {'error': 'withheld'}
+    assert pl['withheld'] == [{'code': 'NI', 'form': 'BANK_PL', 'line': '4е', 'filed': None, 'reason': None}]
+
+
+def test_a_refuted_line_under_the_base_total_is_named_with_the_reason_the_statement_layer_gave():
+    co = load('HMKB')
+    j = co.grid['keys'].index('asof:2026-09-30')
+    co.d['NI'][j] = None
+    co.wr = {'NI': [None] * co.grid['n']}
+    co.wr['NI'][j] = 'LINE_CHECK_FAILED'
+    co._ok = co._hist = None
+    pl = v.bank_pl(co, j)
+    assert pl['bridge'] is None and pl['flow'] == {'error': 'withheld'}
+    assert pl['withheld'] == [{'code': 'NI', 'form': 'BANK_PL', 'line': '4е', 'filed': None, 'reason': 'LINE_CHECK_FAILED'}]
+    # A period whose total is known is drawn as before.
+    assert v.bank_pl(co, 5)['bridge']['segs'][0]['l'] == 'Совокупный доход'
+
+
+def test_an_enterprise_whose_revenue_is_refuted_draws_no_bridge():
+    # JASM 2023, QATT and UZMK 9 мес. 2026: form 2 line 010 refuted (revenue
+    # less cost of sales is not the filed gross profit).
+    co = load('ABKZ')
+    j = 5
+    filed = co.d['F2010'][j]
+    co.d['F2010'][j] = None
+    co.w = {'F2010': [None] * co.grid['n']}
+    co.wr = {'F2010': [None] * co.grid['n']}
+    co.w['F2010'][j], co.wr['F2010'][j] = filed, 'SOURCE_GROSS_PROFIT_MISMATCH'
+    pl = v.industry_pl(co, j)
+    assert pl['bridge'] is None and pl['flow'] == {'error': 'withheld'}
+    assert pl['withheld'] == [{'code': 'F2010', 'form': 'F2', 'line': '010', 'filed': filed, 'reason': 'SOURCE_GROSS_PROFIT_MISMATCH'}]
+
+
+def test_the_reason_of_a_refuted_cell_is_kept_when_the_cell_holds_no_amount():
+    # MCBA 9 мес. 2026: line 4е is `blocked` (LINE_CHECK_FAILED) with no value.
+    template = {'columns': [{'key': '2026-09-30'}],
+                'rows': [{'id': 'BANK_PL:4е', 'cells': {'2026-09-30': {'value': None, 'quality': 'blocked', 'reason': 'LINE_CHECK_FAILED'}}}]}
+    full = {'columns': [], 'rows': []}
+    slots = ['asof:2026-09-30']
+    assert svc._refuted_lines(template, full, slots, 'reason') == {'BANK_PL:4е': ['LINE_CHECK_FAILED']}
+    assert svc._refuted_lines(template, full, slots) == {}
+
+
+def test_a_withheld_period_converts_to_dollars():
+    co = load('ABKZ')
+    j = 5
+    co.d['F2010'][j] = None
+    co.w = {'F2010': [None] * co.grid['n']}
+    co.w['F2010'][j] = 12_000.0
+    view = v.statement_view(co)
+    rates = [{'flow': 12_000.0, 'stock': 12_000.0}] * co.grid['n']
+    usd = v.convert_view(view, rates)['pl'][j]
+    assert usd['bridge'] is None and usd['flow'] == {'error': 'withheld'}
+    assert usd['withheld'][0]['filed'] == pytest.approx(1.0)
 
 
 def test_a_bank_balance_shows_securities_and_repo_instead_of_hiding_them_in_other():

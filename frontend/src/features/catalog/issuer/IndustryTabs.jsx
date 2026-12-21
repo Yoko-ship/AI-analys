@@ -3,7 +3,7 @@ import React from 'react';
 import { ChartCard, Sankey, barsDrawing, linesDrawing } from './charts.jsx';
 import { Bridge, FbNote, Kpi, KpiPct, Seg, ShareBar, StatementTable, balanceDate, labelsFor, periodText } from './common.jsx';
 import { lang, t } from './i18n.js';
-import { LABEL, PL_ROWS, BS_ROWS, TOTALS, autoYear, balanceWhy, badBal, history, money, perIdx, quarterGrid } from './model.js';
+import { LABEL, PL_ROWS, BS_ROWS, TOTALS, autoYear, balanceWhy, badBal, history, money, perIdx, quarterGrid, withheldNote, withheldText } from './model.js';
 
 const SEV = { high: ['высокий', 'var(--danger)'], medium: ['средний', '#d6a35e'], low: ['низкий', 'var(--muted)'] };
 const VC = { negative: 'var(--danger)', mixed: '#d6a35e', attention: '#d6a35e', positive: 'var(--success)' };
@@ -126,6 +126,12 @@ export function FlowSwitch({ ctx }) {
   return <Seg label={t('Вид')} value={ctx.ui.plv} onChange={plv => ctx.setUi({ plv })} options={[['flow', t('Поток')], ['bridge', t('Мост')]]} />;
 }
 
+/** A period without the total «Мост» and «Поток» start from: the line that is withheld and why, instead of a chart that does not add up. */
+export function WithheldCard({ ctx, title, sub, i }) {
+  return <div className="card box" data-testid="pl-withheld"><div className="hrow"><div><h3>{title}</h3><p className="sub">{sub}</p></div><span className="sp" /><FlowSwitch ctx={ctx} /></div>
+    <div className="placeholder" role="status">{withheldText(ctx.co, i, ctx.unit, ctx.UC).map((line, k) => <p key={k}><b>{line}</b></p>)}<p>{withheldNote()}</p></div></div>;
+}
+
 /** «Поток» card of the server's flow, or the reason it cannot be drawn and a way to «Мост». */
 export function FlowCard({ ctx, title, sub, flow }) {
   const head = <div className="hrow"><div><h3>{title}</h3><p className="sub">{sub}</p></div><span className="sp" /><FlowSwitch ctx={ctx} /></div>;
@@ -148,7 +154,8 @@ export function IndustryPL({ ctx }) {
   const { co, grid } = ctx, i = perIdx(co, ctx.sel, ['F2010', 'F2270']), pl = co.pl[i];
   return <div className="tabc">
     <FbNote ctx={ctx} got={i} what="нет отчёта о прибылях" />
-    {ctx.ui.plv === 'flow'
+    {pl.withheld ? <WithheldCard ctx={ctx} i={i} title={ctx.ui.plv === 'flow' ? t('Выручка и расходы') : t('От выручки к чистой прибыли')} sub={`${grid.short[i]} · ${ctx.UC}`} />
+      : ctx.ui.plv === 'flow'
       ? <FlowCard ctx={ctx} title={t('Выручка и расходы')} sub={`${grid.short[i]} · ${ctx.UC}`} flow={pl.flow} />
       : <div className="card box"><div className="hrow"><div><h3>{t('От выручки к чистой прибыли')}</h3><p className="sub">{grid.short[i]} · {ctx.UC} · {t('справа доля от выручки')}</p></div><span className="sp" /><FlowSwitch ctx={ctx} /></div>
         <Bridge ctx={ctx} bridge={pl.bridge} baseLabel={t('% выр.')} /></div>}
