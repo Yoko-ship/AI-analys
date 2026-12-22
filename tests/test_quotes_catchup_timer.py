@@ -102,7 +102,7 @@ def test_every_timer_calendar_is_one_systemd_accepts():
     _, units = _units()
     calendars = {line.split("=", 1)[1] for unit in units.values()
                  for line in unit.splitlines() if line.startswith("OnCalendar=")}
-    assert "Mon..Sat *-*-* 05..10:00/5:00" in calendars
+    assert {"Mon..Sat *-*-* 05..10:00/2:00", "Mon..Sat *-*-* 11:00,02,04:00"} <= calendars
     for calendar in sorted(calendars):
         result = subprocess.run(["systemd-analyze", "calendar", calendar], capture_output=True, text=True)
         assert result.returncode == 0, (calendar, result.stderr)
