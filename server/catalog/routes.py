@@ -827,11 +827,11 @@ async def api_admin_companies_search(
 
 
 @router.get("/api/catalog/peer-pack")
-def api_catalog_peer_pack() -> dict[str, Any]:
+async def api_catalog_peer_pack() -> dict[str, Any]:
     """Comparison lines of every industrial issuer and bank (issuer page ratios, peers, data quality)."""
     from server.catalog import peer_pack
     try:
-        return http._json_safe(peer_pack.with_audit(peer_pack.build()))
+        return http._json_safe(await asyncio.to_thread(peer_pack.with_audit, await peer_pack.abuild()))
     except Exception as exc:
         http.logger.exception("Catalog peer pack failed")
         raise HTTPException(status_code=500, detail="Peer comparison is unavailable") from exc
@@ -849,7 +849,7 @@ async def _issuer_market():
     import json
     from server.catalog import issuer_service
     from server.terminal import market_table
-    market = issuer_service.market_map(await asyncio.to_thread(market_table.read))
+    market = issuer_service.market_map(await market_table.aread())
     used = {t: [r.get(k) for k in ("pe", "pb", "dy", "ep", "cg5", "price")] for t, r in sorted(market.items())}
     digest = hashlib.sha256(json.dumps(used, default=str).encode()).hexdigest()
     return market, digest
@@ -895,12 +895,13 @@ async def api_catalog_issuer_quarters(ticker: str, ccy: str = "UZS") -> dict[str
 @router.get("/api/catalog/issuer/{ticker}/compare", dependencies=[Depends(http.fresh_for(300))])
 async def api_catalog_issuer_compare(ticker: str, ccy: str = "UZS", market: bool = False) -> dict[str, Any]:
     """The issuer among its peers for every period; `market` adds today's multiples."""
-    from server.catalog import issuer_service
+    from server.catalog import issuer_service, peer_pack
     ccy = _issuer_ccy(ccy)
     with _issuer_errors("compare", ticker):
         rows, digest = {}, ""
         if market:
             rows, digest = await _issuer_market()
+        await peer_pack.abuild()  # waited for here, where waiting holds no thread
         return http._json_safe(await asyncio.to_thread(issuer_service.compare, ticker, ccy, rows, digest))
 
 
@@ -909,7 +910,7 @@ async def api_catalog_issuer_registry() -> dict[str, Any]:
     """«Реестр расхождений»: every issuer's data check, for the «Качество данных» tab."""
     from server.catalog import issuer_service
     try:
-        return http._json_safe({"ok": True, "rows": await asyncio.to_thread(issuer_service.registry)})
+        return http._json_safe({"ok": True, "rows": await issuer_service.aregistry()})
     except Exception as exc:
         http.logger.exception("Catalog issuer registry failed")
         raise HTTPException(status_code=500, detail="Issuer registry is unavailable") from exc
@@ -925,6 +926,6 @@ async def api_catalog_issuer_dividends(ticker: str) -> dict[str, Any]:
         stored = await asyncio.to_thread(dividends_store.dividends_for, ticker.upper())
         # One row is needed: while the market table is still being built after a
         # start, this company's alone is calculated.
-        screener = market_table.peek() or await terminal.own_row(ticker)
+        screener = await asyncio.to_thread(market_table.peek) or await terminal.own_row(ticker)
         return http._json_safe(issuer_service.dividends(ticker.upper(), stored.get("items") or [],
                                                         issuer_service.market_map(screener).get(ticker.upper()), screener.get("deposit") or screener.get("deposit_rate")))

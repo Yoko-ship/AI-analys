@@ -14,15 +14,23 @@ from catalogue.storage import get_catalog_conn
 import dbx
 
 # The collectors save rows again for two hours a day with nothing changed, so a
-# table's rows count, not when they were saved. Reading the rows of all three
-# takes 0.35 s (2026-12-22): done when the time of the last save has moved, and
+# table's rows count, not when they were saved. Reading the rows of them
+# all takes about half a second (2026-12-22): done when the time of the last save has moved, and
 # every CONTENT_AGE_S because the repair jobs correct rows without moving it.
 CONTENT_AGE_S = 5 * 60
-_FIGURE_TABLES = (('catalog_financials', 'updated_at'), ('catalog_ratios', 'updated_at'), ('catalog_reports', 'synced_at'))
+_FIGURE_TABLES = (  # name, the column saves move, which rows
+    ('catalog_financials', 'updated_at', ''), ('catalog_ratios', 'updated_at', ''), ('catalog_reports', 'synced_at', ''),
+    ('facts', 'fetched_at', " WHERE dataset='financial_indicators'"),
+)
 _SMALL_TABLES = (
     ('catalog_company_imports', 'ticker, company_name, org_id, sector, status, catalog_visible'),
+    ('catalog_companies', 'ticker, company_name, org_id'),
+    ('catalog_comparative_years', '*'),
     ('catalog_structured_quarters', 'ticker, year, quarter, values_json'),
     ('catalog_microfinance_forms', 'version'),
+)
+# An administrator's decisions on published figures.
+_REVIEW_TABLES = (
     ('data_publication_holds', 'ticker, form, year, quarter, status'),
     ('data_corrections', 'id, status, value_thousands_uzs'),
 )
@@ -41,19 +49,35 @@ def _digest(rows, skip='') -> str:
         str([str(value) for name, value in dict(row).items() if name != skip]) for row in rows)).encode()).hexdigest()
 
 
-def _content(conn, table, stamp) -> str:
-    mark = dict(conn.execute(f'SELECT COUNT(*) AS n, MAX({stamp}) AS at FROM {table}').fetchone())
+def _content(conn, table, stamp, where) -> str:
+    mark = dict(conn.execute(f'SELECT COUNT(*) AS n, MAX({stamp}) AS at FROM {table}{where}').fetchone())
     at = (mark['n'], str(mark['at']))
     kept = _contents.get(table)
     if kept and kept[0] == at and now() - kept[2] <= CONTENT_AGE_S:
         return kept[1]
-    content = _digest(conn.execute(f'SELECT * FROM {table}'), skip=stamp)
+    content = _digest(conn.execute(f'SELECT * FROM {table}{where}'), skip=stamp)
     # The stamp counts whole seconds and a long write can land after a later
     # one, so the rows are read each time until a minute has passed since it.
     settled = datetime.now(timezone.utc) - timedelta(minutes=1)
     if at[1] < settled.strftime('%Y-%m-%d %H:%M:%S'):
         _contents[table] = (at, content, now())
     return content
+
+
+def _rows_of(conn, present, tables) -> str:
+    return ''.join(f"{table}:{_digest(conn.execute(f'SELECT {columns} FROM {table}'))};"
+                   for table, columns in tables if table in present)
+
+
+def reviews() -> str:
+    """Changes when an administrator holds or releases a period or decides on a
+    correction. A figure withdrawn by hand must not be served even for the
+    minute its replacement takes to build."""
+    c = get_catalog_conn()
+    try:
+        return _rows_of(c, set(dbx.tables(c)), _REVIEW_TABLES)
+    finally:
+        c.close()
 
 
 def fingerprint() -> str:
@@ -70,12 +94,10 @@ def fingerprint() -> str:
     c = get_catalog_conn()
     try:
         present = set(dbx.tables(c))
-        for table, stamp in _FIGURE_TABLES:
+        for table, stamp, where in _FIGURE_TABLES:
             if table in present:
-                digest.update(f'{table}:{_content(c, table, stamp)};'.encode())
-        for table, columns in _SMALL_TABLES:
-            if table in present:
-                digest.update(f"{table}:{_digest(c.execute(f'SELECT {columns} FROM {table}'))};".encode())
+                digest.update(f'{table}:{_content(c, table, stamp, where)};'.encode())
+        digest.update(_rows_of(c, present, _SMALL_TABLES + _REVIEW_TABLES).encode())
         if 'financial_form_heads' in present:
             for row in c.execute("SELECT issuer_id,period_end,version_id FROM financial_form_heads "
                                  "WHERE standard='NSBU' AND scope='separate' ORDER BY issuer_id,period_end"):

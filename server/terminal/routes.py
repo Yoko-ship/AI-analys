@@ -149,7 +149,7 @@ async def api_terminal_screener(form: Literal["NSBU", "MSFO"] = "NSBU",
                                rv: bool = False):
     from server.terminal import market_table, service
     if year is None and not rv:
-        table = await _run(market_table.read, form, scope)
+        table = await market_table.aread(form, scope)
         return market_table.peers(table, peer_ticker) if peer_ticker else table
     selection = {'peer_ticker': peer_ticker.upper()} if peer_ticker else {}
     if rv and peer_ticker and year is None:
@@ -229,7 +229,7 @@ async def api_terminal_valuations(form: Literal["NSBU", "MSFO"] = "NSBU",
     """The screener's model comparison shares FV's calculation and access gate."""
     from server.terminal import market_table, valuation, configuration
     scope = scope if form == "MSFO" else "separate"
-    data = await _run(market_table.read, form, scope)
+    data = await market_table.aread(form, scope)
     config = await _run(configuration.parameters)
     rows = []
     for base in data['rows']:
@@ -254,7 +254,7 @@ async def api_terminal_valuation(ticker: str, form: Literal["NSBU", "MSFO"] = "N
     overrides={k:v for k,v in dict(key_rate=key_rate,default_spread=default_spread,equity_premium=equity_premium,growth=growth).items() if v is not None}
 
     # The models are arithmetic on rows the market table already holds.
-    data=await _run(market_table.read, form, scope)
+    data=await market_table.aread(form, scope)
     base=next((r for r in data["rows"] if r["ticker"]==ticker.upper()),None)
     if base is None:raise HTTPException(404,"Issuer unavailable")
     return {**valuation.calculate(base,data["rows"],{**config["values"],**overrides}), "configuration":config, "scenario":bool(overrides)}

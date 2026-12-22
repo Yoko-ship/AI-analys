@@ -632,7 +632,7 @@ test('a quality list that failed says so and is asked for again',async({page})=>
   await page.route('**/api/catalog/issuer-registry',route=>failing?route.fulfill({status:500,json:{detail:'x'}}):route.fallback());
   const issuer=page.getByTestId('issuer-page');
   await issuer.getByRole('tab',{name:/^Качество данных/}).click();
-  const alert=issuer.getByRole('alert').filter({hasText:'Не удалось загрузить данные'});
+  const alert=issuer.getByRole('alert').filter({hasText:'Не удалось загрузить реестр расхождений'});
   await expect(alert).toBeVisible();
   failing=false;
   await alert.getByRole('button',{name:'Повторить'}).click();
@@ -644,19 +644,22 @@ test('a slow valuation reaches the slow-screen journal, a quick one does not',as
   await setup(page);
   const events=[];
   await page.route('**/api/terminal/events',route=>{events.push(...route.request().postDataJSON().events);return route.fulfill({status:204,body:''});});
-  let wait=3300;
+  let wait=6500;
   await page.route('**/api/admin/terminal/valuation/**',async route=>{
     await new Promise(r=>setTimeout(r,wait));
     return route.fulfill({json:{ok:true,summary:{},models:{},current_price:null}});
   });
   const issuer=page.getByTestId('issuer-page');
   await issuer.getByRole('tab',{name:'Оценка',exact:true}).click();
-  await expect(issuer.getByText('Обычно оценка открывается сразу.')).toBeVisible();
+  await expect(issuer.getByText('Считаем оценку…')).toBeVisible();
+  await page.waitForTimeout(3000);
+  await expect(issuer.getByText('Дольше обычного'),'a late answer is not blamed on the server at once').toHaveCount(0);
+  await expect(issuer.getByText('Дольше обычного')).toBeVisible();
   await expect.poll(()=>events.filter(e=>e.event==='screen_slow'&&e.function==='FV').length,{timeout:9000}).toBe(1);
   expect(events.find(e=>e.event==='screen_slow')).toMatchObject({ticker:'ABKZ',standard:'NSBU'});
   wait=0;
   await setup(page,{ticker:'CBSK',func:'FV'});
-  await expect(issuer.getByText('Обычно оценка открывается сразу.')).toHaveCount(0);
+  await expect(issuer.getByText('Считаем оценку…')).toHaveCount(0);
   await page.waitForTimeout(2300);
   expect(events.filter(e=>e.event==='screen_slow'&&e.function==='FV')).toHaveLength(1);
 });

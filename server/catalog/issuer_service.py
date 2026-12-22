@@ -9,17 +9,20 @@ from __future__ import annotations
 import logging
 import re
 import threading
+import time
 from datetime import date
 from typing import Any
 
 from server.catalog import filing_checks, issuer_compare, issuer_forms, issuer_model, issuer_quarters, issuer_view, peer_pack, usd_rates
 
-from server.last_good import LastGood
+from server.last_good import LastGood, Partial
 
 logger = logging.getLogger(__name__)
 _lock = threading.Lock()
 _cache: dict[tuple, Any] = {}
 _CACHE_LIMIT = 256
+# A page drawn while one of its checks could not be read is drawn again.
+_CACHE_AGE_S = 15 * 60
 
 
 class NotFiled(LookupError):
@@ -28,13 +31,15 @@ class NotFiled(LookupError):
 
 def _cached(key, build):
     with _lock:
-        if key in _cache:
-            return _cache[key]
+        built, value = _cache.get(key, (None, None))
+    if built is not None and time.monotonic() - built <= _CACHE_AGE_S:
+        return value
     value = build()
     with _lock:
         if key not in _cache and len(_cache) >= _CACHE_LIMIT:
             _cache.pop(next(iter(_cache)))  # the oldest: an earlier filing state's first
-        _cache[key] = value
+        _cache.pop(key, None)
+        _cache[key] = (time.monotonic(), value)
     return value
 
 
@@ -303,8 +308,8 @@ def _bank_cbu(co, issuers) -> dict:
     return issuer_compare.cbu_at(co.grid, stored, aliases)
 
 
-def _registry_rows() -> list[dict]:
-    out = []
+def _registry_rows() -> list[dict] | Partial:
+    out, failed = [], None
     for t, iss in (peer_pack.build().get('issuers') or {}).items():
         if not iss.get('kind'):
             continue
@@ -312,12 +317,15 @@ def _registry_rows() -> list[dict]:
             view = statement(t)
         except NotFiled:
             continue
-        except Exception:  # noqa: BLE001 — one broken issuer must not empty the registry
+        except Exception as exc:  # noqa: BLE001 — one broken issuer must not empty the registry
             logger.exception('registry: %s unavailable', t)
+            failed = exc
             continue
         if view.get('supported'):
             out.append(issuer_compare.registry_row(t, view))
-    return out
+    if failed and not out:
+        raise RuntimeError('no issuer could be read') from failed
+    return Partial(out) if failed else out
 
 
 _registry = LastGood(_registry_rows)
@@ -326,7 +334,18 @@ _registry = LastGood(_registry_rows)
 def registry() -> list[dict]:
     """Every issuer of the pack, each line read off its own Quality tab's view.
     It draws every issuer's page, so only that tab asks for it."""
-    return _registry.get(peer_pack.fingerprint())
+    return _registry.get(_of(peer_pack.build()))
+
+
+async def aregistry() -> list[dict]:
+    """`registry` for a request: waits without holding a thread."""
+    return await _registry.aget(_of(await peer_pack.abuild()))
+
+
+def _of(pack):
+    """The list names the issuers of one pack, so it follows the pack and not the
+    fingerprint, which moves a minute before the pack does."""
+    return pack.get('version'), tuple(pack.get('issuers') or ())
 
 
 def dividends(ticker: str, items: list[dict], market_row: dict | None, deposit, today: date | None = None) -> dict[str, Any]:

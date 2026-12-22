@@ -10,12 +10,13 @@ result until a filing or a reviewed figure changes (`fingerprint`).
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
-from catalogue.version import fingerprint
+from catalogue.version import fingerprint, reviews
 from server.catalog import issuer_forms
-from server.last_good import LastGood
+from server.last_good import LastGood, Partial
 
 logger = logging.getLogger(__name__)
 
@@ -142,17 +143,21 @@ def _issuer(company):
             'kind': kind, 'template': own, 'tickers': company.get('tickers') or [ticker], 'columns': slots, 'lines': lines}
 
 
-def _read_all() -> dict[str, Any]:
-    key, issuers = fingerprint(), {}
+def _read_all() -> dict[str, Any] | Partial:
+    key, issuers, failed = fingerprint(), {}, None
     for company in universe():
         try:
             issuer = _issuer(company)
-        except Exception:  # noqa: BLE001 — one broken filing must not empty the group
+        except Exception as exc:  # noqa: BLE001 — one broken filing must not empty the group
             logger.exception("peer pack: %s unavailable", company.get('ticker'))
+            failed = exc
             continue
         if issuer:
             issuers[company['ticker']] = issuer
-    return {'ok': True, 'unit': 'UZS_thousand', 'from_year': FROM_YEAR, 'version': key, 'issuers': issuers}
+    if failed and not issuers:
+        raise RuntimeError('no issuer could be read') from failed
+    pack = {'ok': True, 'unit': 'UZS_thousand', 'from_year': FROM_YEAR, 'version': key, 'issuers': issuers}
+    return Partial(pack) if failed else pack
 
 
 _pack = LastGood(_read_all)
@@ -161,7 +166,16 @@ _pack = LastGood(_read_all)
 def build() -> dict[str, Any]:
     """The pack; `version` names the filing state it was read at, which can be
     the one before while a new filing is being read in."""
-    return _pack.get(fingerprint())
+    return _pack.get(*_state())
+
+
+def _state():
+    return fingerprint(), reviews()
+
+
+async def abuild() -> dict[str, Any]:
+    """`build` for a request: waits without holding a thread."""
+    return await _pack.aget(*await asyncio.to_thread(_state))
 
 
 def with_audit(pack: dict[str, Any]) -> dict[str, Any]:

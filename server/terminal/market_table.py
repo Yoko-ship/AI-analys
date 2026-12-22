@@ -28,6 +28,11 @@ def version() -> str:
     return catalogue_version.fingerprint()
 
 
+def _state() -> tuple[str, str]:
+    """(what the table is current for, what it must never be served without)."""
+    return version(), catalogue_version.reviews()
+
+
 def _build(form: str, scope: str) -> dict[str, Any]:
     from server.terminal import service
     return asyncio.run(service.screener(form, scope))
@@ -39,14 +44,19 @@ def _table(form: str, scope: str) -> LastGood:
 
 
 def read(form: str = "NSBU", scope: str = "separate") -> dict[str, Any]:
-    """The screener's answer for the latest year. Blocking: call it in a
-    thread. Shared by every reader, never edit it."""
-    return _table(form, scope if form == "MSFO" else "separate").get(version())
+    """The screener's answer for the latest year. Shared by every reader,
+    never edit it. Blocking: a request uses `aread`."""
+    return _table(form, scope if form == "MSFO" else "separate").get(*_state())
+
+
+async def aread(form: str = "NSBU", scope: str = "separate") -> dict[str, Any]:
+    state = await asyncio.to_thread(_state)
+    return await _table(form, scope if form == "MSFO" else "separate").aget(*state)
 
 
 def peek(form: str = "NSBU", scope: str = "separate") -> dict[str, Any] | None:
     """The table when one is at hand, None while the first is being built."""
-    return _table(form, scope if form == "MSFO" else "separate").peek()
+    return _table(form, scope if form == "MSFO" else "separate").peek(catalogue_version.reviews())
 
 
 def peers(table: dict[str, Any], ticker: str) -> dict[str, Any]:

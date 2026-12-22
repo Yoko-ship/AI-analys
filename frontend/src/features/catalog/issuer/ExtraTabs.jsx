@@ -28,10 +28,19 @@ export function valuationModel(data, lastDividend) {
 const verdictOf = p2v => p2v == null ? t('не сравнить с оценкой') : p2v >= 150 ? t('выше оценки в {n} раза', { n: nf(p2v / 100, 1) })
   : p2v >= 100 ? t('выше оценки на {n}%', { n: share(p2v - 100).replace('%', '') }) : t('ниже оценки на {n}%', { n: share(100 - p2v).replace('%', '') });
 
+/** The page cannot see why an answer is late, so it explains only one that is: a slow line takes a second or two. */
+const EXPLAIN_AFTER_MS = 5000;
+function Calculating() {
+  const [late, setLate] = React.useState(false);
+  React.useEffect(() => { const timer = setTimeout(() => setLate(true), EXPLAIN_AFTER_MS); return () => clearTimeout(timer); }, []);
+  return <div className="tabc"><div className="card box"><b>{t('Считаем оценку…')}</b><div className="progress" role="progressbar" aria-label={t('Считаем оценку')}><i /></div>
+    {late && <p className="smallnote" role="status">{t('Дольше обычного: скорее всего, сервер заново читает отчёты эмитентов. Это займёт до пары минут, другие вкладки можно открывать.')}</p>}</div></div>;
+}
+
 export function ValuationTab({ ctx }) {
   const st = ctx.valuation;
   if (st?.forbidden) return <div className="tabc"><EmptyCard title={t('Оценка доступна пользователям каталога')}>{t('Войдите под учётной записью с доступом к каталогу.')}</EmptyCard></div>;
-  if (!st || st.loading) return <div className="tabc"><div className="card box"><b>{t('Считаем оценку…')}</b><div className="progress" role="progressbar" aria-label={t('Считаем оценку')}><i /></div><p className="smallnote">{t('Обычно оценка открывается сразу. Сейчас сервер заново читает отчёты эмитентов, это займёт до пары минут. Другие вкладки можно открывать.')}</p></div></div>;
+  if (!st || st.loading) return <Calculating />;
   if (st.error) return <div className="tabc"><div className="card box err" role="alert"><b>{t('Не удалось загрузить данные')}</b> <button type="button" className="btn" onClick={st.retry}>{t('Повторить')}</button></div></div>;
   const V = valuationModel(st.data, ctx.dividends?.last), M = V.models;
   const ok = M.filter(m => m.v != null), off = M.filter(m => m.v == null);
@@ -245,7 +254,7 @@ export function QualityTab({ ctx }) {
 const shortOf = keys => keys.map(k => k.startsWith('asof:') ? t('{m} мес. {y}', { m: +k.slice(10, 12), y: k.slice(5, 9) }) : k);
 
 function Registry({ ctx }) {
-  if (!ctx.registry) return <PeersPending ctx={ctx} state={ctx.registryState} failed="Не удалось загрузить данные" />;
+  if (!ctx.registry) return <PeersPending ctx={ctx} state={ctx.registryState} failed="Не удалось загрузить реестр расхождений" />;
   const f = ctx.ui.dqf;
   // The registry compares issuers in sums whatever the page's currency.
   const U = unitText(ctx.unit, 'UZS');

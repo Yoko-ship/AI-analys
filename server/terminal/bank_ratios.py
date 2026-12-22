@@ -48,9 +48,13 @@ def _annual_report(ticker, period, scope):
     from catalogue.sources import cached_report_excel_data
     from issuer_financials import resolve_issuer
     from sector_report_service import sector_report
+    from admin_control.rules import runtime_rules
+    from catalogue import read_batch
     from server.terminal import histories
 
-    key, state = ('bank_annual', ticker, period, scope), histories.version()
+    # The administrators' formulas are applied inside the report.
+    rules = read_batch.get('runtime_rules', lambda: tuple(str(rule['id']) for rule in runtime_rules()))
+    key, state = ('bank_annual', ticker, period, scope), f'{histories.version()}:{rules}'
     report = histories.get(key, state)
     if report is None:
         report = sector_report(resolve_issuer(ticker), 'nsbu', period, scope, 'ru',

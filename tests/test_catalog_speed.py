@@ -236,7 +236,9 @@ def test_the_table_is_what_the_screener_builds_and_every_reader_shares_it(market
 # ------------------------------------------------------------- the quality list
 def test_the_quality_list_is_its_own_answer(monkeypatch, authenticated_reader):
     from server.catalog import issuer_service
-    monkeypatch.setattr(issuer_service, "registry", lambda: [{"t": "ABKZ", "blocking": 1}])
+    async def rows():
+        return [{"t": "ABKZ", "blocking": 1}]
+    monkeypatch.setattr(issuer_service, "aregistry", rows)
     assert TestClient(api.app).get("/api/catalog/issuer-registry").json() == {"ok": True, "rows": [{"t": "ABKZ", "blocking": 1}]}
 
 
@@ -244,10 +246,19 @@ def test_the_server_warms_what_the_tabs_read(monkeypatch):
     from server.catalog import issuer_service, jobs, peer_pack
     from server.terminal import market_table
     done = []
-    monkeypatch.setattr(market_table, "read", lambda: done.append("table"))
-    monkeypatch.setattr(peer_pack, "build", lambda: 1 / 0)
-    monkeypatch.setattr(issuer_service, "registry", lambda: done.append("registry"))
-    jobs._catalog_warm_once()
+
+    async def table():
+        done.append("table")
+
+    async def pack():
+        raise ValueError("source unavailable")
+
+    async def registry():
+        done.append("registry")
+    monkeypatch.setattr(market_table, "aread", table)
+    monkeypatch.setattr(peer_pack, "abuild", pack)
+    monkeypatch.setattr(issuer_service, "aregistry", registry)
+    asyncio.run(jobs._catalog_warm_once())
     assert done == ["table", "registry"], "one that fails does not stop the others"
 
 
@@ -326,3 +337,119 @@ def test_new_prices_do_not_read_the_reports_again(monkeypatch):
     clock[0] += histories.MAX_AGE_S + 1
     up()
     assert reads.count("UP") == 3
+
+
+# ------------------------------------------------ findings of the review of 22.12.2026
+def test_an_incomplete_result_is_replaced_soon_and_not_kept_for_its_key(monkeypatch):
+    from server import last_good
+    clock, full = [1000.0], [False]
+    monkeypatch.setattr(last_good, "now", lambda: clock[0])
+    kept = last_good.LastGood(lambda: "full" if full[0] else last_good.Partial("part"))
+    assert kept.get("a") == "part"
+    full[0] = True
+    assert kept.get("a") == "part", "a source that stays broken is not asked at every read"
+    clock[0] += last_good.RETRY_S + 1
+    kept.get("a")
+    assert _until(lambda: kept.get("a") == "full")
+
+
+def test_a_pack_or_list_that_lost_an_issuer_is_partial(monkeypatch):
+    from server import last_good
+    from server.catalog import issuer_service, peer_pack
+
+    def issuer(company):
+        if company["ticker"] in down:
+            raise RuntimeError("database")
+        return {"kind": "industry"}
+    down = {"B"}
+    monkeypatch.setattr(peer_pack, "universe", lambda: [{"ticker": "A"}, {"ticker": "B"}])
+    monkeypatch.setattr(peer_pack, "_issuer", issuer)
+    monkeypatch.setattr(peer_pack, "fingerprint", lambda: "v")
+    part = peer_pack._read_all()
+    assert isinstance(part, last_good.Partial) and list(part.value["issuers"]) == ["A"]
+    down.add("A")
+    with pytest.raises(RuntimeError):
+        peer_pack._read_all()  # nothing was read: the last good pack stands
+    down.clear()
+    assert list(peer_pack._read_all()["issuers"]) == ["A", "B"]
+
+    monkeypatch.setattr(peer_pack, "build", lambda: {"version": "v", "issuers": {"A": {"kind": "industry"}, "B": {"kind": "industry"}}})
+    monkeypatch.setattr(issuer_service, "statement", lambda t: {"supported": True} if t == "A" else 1 / 0)
+    monkeypatch.setattr(issuer_service.issuer_compare, "registry_row", lambda t, view: {"t": t})
+    rows = issuer_service._registry_rows()
+    assert isinstance(rows, last_good.Partial) and rows.value == [{"t": "A"}]
+
+
+def test_what_an_admin_withdraws_is_never_served_from_the_last_good_result():
+    from server.last_good import LastGood
+    shown, started, gate = ["held figure"], threading.Event(), threading.Event()
+
+    def build():
+        value = shown[0]
+        if started.is_set():
+            assert gate.wait(5)
+        return value
+    kept = LastGood(build)
+    assert kept.get("a", "no holds") == "held figure"
+    started.set()
+    assert kept.get("b", "no holds") == "held figure"  # a rebuild that read the figure is under way
+    shown[0] = "withdrawn"
+    assert kept.peek("one hold") is None
+    threading.Timer(.05, gate.set).start()
+    assert kept.get("c", "one hold") == "withdrawn"
+
+
+def test_a_hold_moves_the_review_key_and_a_filing_does_not(catalogue):
+    import catalogue.version as version
+    import data_quality
+    store()
+    before = version.reviews()
+    cache({"revenue": 5.0}, year=2025, quarter=0)
+    assert version.reviews() == before
+    data_quality.set_publication_hold("CBSK", "NSBU", 2026, 3, True, "review", "admin")
+    assert version.reviews() != before
+
+
+def test_waiting_for_the_first_table_holds_no_thread():
+    from concurrent.futures import ThreadPoolExecutor
+    from server.last_good import LastGood
+    gate = threading.Event()
+    kept = LastGood(lambda: gate.wait(5) and "table")
+
+    async def scenario():
+        asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(1))
+        readers = [asyncio.create_task(kept.aget("a")) for _ in range(20)]
+        await asyncio.sleep(0)
+        assert await asyncio.wait_for(asyncio.to_thread(lambda: "other page"), 1) == "other page"
+        readers.pop().cancel()  # a visitor who left does not stop the build
+        gate.set()
+        assert set(await asyncio.gather(*readers)) == {"table"}
+    asyncio.run(scenario())
+
+
+def test_the_quality_list_follows_the_pack_it_was_read_from(monkeypatch):
+    from server.catalog import issuer_service, peer_pack
+    pack = [{"version": "k1", "issuers": {"A": {"kind": "industry"}}}]
+    monkeypatch.setattr(peer_pack, "build", lambda: pack[0])
+    monkeypatch.setattr(peer_pack, "fingerprint", lambda: "k2")
+    monkeypatch.setattr(issuer_service, "statement", lambda t: {"supported": True})
+    monkeypatch.setattr(issuer_service.issuer_compare, "registry_row", lambda t, view: {"t": t})
+    assert issuer_service.registry() == [{"t": "A"}]
+    pack[0] = {"version": "k2", "issuers": {"A": {"kind": "industry"}, "NEW": {"kind": "industry"}}}
+    assert _until(lambda: [r["t"] for r in issuer_service.registry()] == ["A", "NEW"])
+
+
+@pytest.mark.parametrize("sql", [
+    "INSERT INTO facts (entity_id, dataset, field, period, value_num, source) VALUES ('9','financial_indicators','revenue','2025',1,'t')",
+    "INSERT INTO catalog_companies (ticker, company_name, org_id) VALUES ('NEW1','New','77')",
+])
+def test_every_input_of_a_history_moves_the_key(catalogue, sql):
+    import catalogue.version as version
+    from catalogue.storage import get_catalog_conn
+    store()
+    before = version.fingerprint()
+    conn = get_catalog_conn()
+    with conn:
+        conn.execute(sql)
+    conn.close()
+    assert version.fingerprint() != before

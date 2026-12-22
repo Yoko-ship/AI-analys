@@ -99,24 +99,23 @@ async def _catalog_watch_loop() -> None:
 CATALOG_WARM_INTERVAL_S = 60
 
 
-def _catalog_warm_once() -> None:
+async def _catalog_warm_once() -> None:
     """Have the market table, the peer pack and the quality list ready before
-    anyone opens a tab that reads them, and rebuild whichever fell behind.
-    Blocking — always called in an executor."""
+    anyone opens a tab that reads them, and rebuild whichever fell behind."""
     from server.catalog import issuer_service, peer_pack
     from server.terminal import market_table
 
-    for name, read in (("market table", market_table.read), ("peer pack", peer_pack.build),
-                       ("quality list", issuer_service.registry)):
+    for name, read in (("market table", market_table.aread), ("peer pack", peer_pack.abuild),
+                       ("quality list", issuer_service.aregistry)):
         try:
-            read()
+            await read()
         except Exception:  # noqa: BLE001 — the next pass, or the first reader, tries again
             http.logger.exception("catalog warm-up: %s failed", name)
 
 
 async def _catalog_warm_loop() -> None:
     while True:
-        await asyncio.get_running_loop().run_in_executor(None, _catalog_warm_once)
+        await _catalog_warm_once()
         await asyncio.sleep(CATALOG_WARM_INTERVAL_S)
 
 
