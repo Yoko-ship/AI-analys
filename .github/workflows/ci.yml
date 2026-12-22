@@ -32,6 +32,11 @@ on:
         required: false
         type: string
         default: ""
+      backfill_financial_history:
+        description: Re-read and publish every issuer's annual (from 2015) and quarterly (from 2022) financials, paced
+        required: false
+        type: boolean
+        default: false
       backfill_column_sources:
         description: Populate recent NSBU source tables for all catalogued issuers
         required: false
@@ -2167,6 +2172,54 @@ jobs:
               ),
           }, ensure_ascii=False))
           PY
+          REMOTE
+
+  backfill-financial-history:
+    # Production secrets live in this environment, which only the API
+    # branch may use: a pushed branch editing this file cannot reach them.
+    environment: uzstock-production
+    name: Backfill every company's financial history
+    needs: deploy-production
+    # Opt-in: one pass re-reads every issuer's annual filing since 2015 and
+    # every quarterly one since 2022 from openinfo, several thousand requests.
+    # Needed once after a change to what a backfilled period publishes (the
+    # balance block, for example), never as part of an ordinary deployment.
+    if: (github.event_name == 'workflow_dispatch' && inputs.backfill_financial_history) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[backfill-financial-history]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - name: Configure deployment SSH key
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.PROD_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.PROD_SSH_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Parse and publish every issuer's history
+        env:
+          PROD_HOST: ${{ secrets.PROD_HOST }}
+          PROD_PORT: ${{ secrets.PROD_PORT }}
+          PROD_USER: ${{ secrets.PROD_USER }}
+        run: |
+          ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o ServerAliveInterval=30 -o ServerAliveCountMax=60 \
+            -p "$PROD_PORT" "$PROD_USER@$PROD_HOST" "bash -s -- '$GITHUB_SHA'" <<'REMOTE'
+          set -euo pipefail
+          cd /root/uzstock/app
+          test "$(git rev-parse HEAD)" = "$1"
+          test "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' uzstock-web)" = "$1"
+          # 1.5 s between openinfo requests instead of 0.35 s: the site's own
+          # reads share the 403/429 pause this run would otherwise trip.
+          status=0
+          docker exec -e FINANCIALS_PUSH_URL=http://uzstock-web:8000 -e OPENINFO_MIN_INTERVAL_MS=1500 uzstock-web \
+            python -u collector_financials.py --backfill-financials || status=1
+          docker exec -e FINANCIALS_PUSH_URL=http://uzstock-web:8000 -e OPENINFO_MIN_INTERVAL_MS=1500 uzstock-web \
+            python -u collector_financials.py --backfill-quarters || status=1
+          exit "$status"
           REMOTE
 
   refresh-market:

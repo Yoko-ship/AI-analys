@@ -70,3 +70,23 @@ def test_collector_recovery_starts_existing_units_only_on_the_tested_release():
     for name in ('terminal-cbu', 'bank-history', 'event-evidence', 'financial-ingestion'):
         assert f'uzstock-{name}.service' in job
     assert 'docker build' not in job
+
+
+def test_full_financial_history_backfill_runs_paced_only_when_asked_on_the_tested_release():
+    _, workflow = units()
+    assert "      backfill_financial_history:" in workflow.split("jobs:", 1)[0]
+    job = workflow.split('  backfill-financial-history:', 1)[1].split('  refresh-market:', 1)[0]
+    assert "inputs.backfill_financial_history" in job and "'[backfill-financial-history]'" in job
+    assert 'needs: deploy-production' in job and 'docker build' not in job
+    annual = job.index('collector_financials.py --backfill-financials')
+    quarterly = job.index('collector_financials.py --backfill-quarters')
+    for run in (annual, quarterly):
+        assert job.index('test "$(git rev-parse HEAD)"') < run
+        assert job.index('org.opencontainers.image.revision') < run
+    # Several thousand openinfo reads: slower than the 350 ms default, so the
+    # site's own reads never trip the shared 403/429 pause.
+    pace = re.findall(r"OPENINFO_MIN_INTERVAL_MS=(\d+)", job)
+    assert len(pace) == 2 and all(int(ms) >= 1000 for ms in pace)
+    # One failed filing must not cost the quarterly pass.
+    assert "|| status=1" in job[annual:quarterly]
+    assert int(re.search(r"timeout-minutes: (\d+)", job).group(1)) >= 180
