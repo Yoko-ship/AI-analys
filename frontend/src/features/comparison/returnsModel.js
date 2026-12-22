@@ -2,6 +2,7 @@ import {MAX_COMPANIES} from './model.js';
 
 const MONTH = /^20\d{2}-(0[1-9]|1[0-2])$/;
 export const RETURN_LIMIT = MAX_COMPANIES;
+export const FREQUENCIES = ['monthly','quarterly','annual'];
 
 export function readReturns(search) {
   const p = new URLSearchParams(search);
@@ -9,7 +10,7 @@ export function readReturns(search) {
     tickers: [...new Set((p.get('companies') ?? 'HMKB,IPKY,SQBN').split(',').map(t => t.trim().toUpperCase()).filter(t => /^[A-Z0-9]{2,16}$/.test(t)))].slice(0, RETURN_LIMIT),
     from: MONTH.test(p.get('from')) ? p.get('from') : '',
     to: MONTH.test(p.get('to')) ? p.get('to') : '',
-    frequency: p.get('frequency') === 'annual' ? 'annual' : 'monthly',
+    frequency: FREQUENCIES.includes(p.get('frequency')) ? p.get('frequency') : 'monthly',
     layout: p.get('layout') === 'relative' ? 'relative' : 'heatmap',
   };
 }
@@ -68,10 +69,19 @@ export function periodReturn(points, from, to, asOf) {
 
 export function buildReturns(points, from, to, asOf) {
   const history = normalizeHistory(points,asOf);
-  const months = {}, years = {};
-  if (!MONTH.test(from) || !MONTH.test(to) || from > to) return {months,years,total:null};
+  const months = {}, quarters = {}, years = {};
+  if (!MONTH.test(from) || !MONTH.test(to) || from > to) return {months,quarters,years,total:null};
   for (let month = from, count = 0; month <= to && count < 240; month = shiftMonth(month,1), count++) {
     months[month] = calculate(history,month,month,asOf);
+  }
+  // A quarter is measured like a year: its last close against the close before
+  // it, cut to the chosen months and marked partial when cut or still running.
+  for (const quarter of [...new Set(Object.keys(months).map(quarterOf))]) {
+    const [first, last] = quarterMonths(quarter);
+    const start = from > first ? from : first;
+    const end = to < last ? to : last;
+    quarters[quarter] = calculate(history,start,end,asOf);
+    quarters[quarter].partial ||= start !== first || end !== last;
   }
   for (const year of [...new Set(Object.keys(months).map(m => m.slice(0,4)))]) {
     const start = from > year+'-01' ? from : year+'-01';
@@ -82,7 +92,18 @@ export function buildReturns(points, from, to, asOf) {
   const total = calculate(history,from,to,asOf);
   // The selected interval and a one-year row have identical semantics.
   if (from.slice(0,4) === to.slice(0,4)) total.partial = years[from.slice(0,4)]?.partial || total.partial;
-  return {months,years,total};
+  return {months,quarters,years,total};
+}
+
+/** «2026-05» → «2026-Q2». */
+export function quarterOf(month) {
+  return `${month.slice(0,4)}-Q${Math.ceil(Number(month.slice(5,7))/3)}`;
+}
+
+/** «2026-Q2» → ['2026-04','2026-06']. */
+export function quarterMonths(quarter) {
+  const year = quarter.slice(0,4), q = Number(quarter.slice(-1));
+  return [`${year}-${String(q*3-2).padStart(2,'0')}`, `${year}-${String(q*3).padStart(2,'0')}`];
 }
 
 export function rankReturns(rows) {

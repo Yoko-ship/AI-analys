@@ -106,6 +106,27 @@ test('returns heatmap calculates calendar returns and preserves dates in annual 
   await expect(page.getByRole('button',{name:'Annual',exact:true})).toHaveAttribute('aria-pressed','true');
   await page.screenshot({path:info.outputPath('returns-annual.png'),fullPage:true,animations:'disabled'});
 });
+test('quarters sit between months and years: each measured from the close before it',async({page},info)=>{
+  await page.goto(url);
+  await page.getByRole('button',{name:'Quarterly',exact:true}).click();
+  const table=page.getByRole('table',{name:'2026',exact:true});
+  await expect(table.getByRole('columnheader')).toHaveText(['Year','Q1','Q2','Q3','Q4','Selected period']);
+  // 100 (30.12) → 90 (27.02): the quarter's last close against the one before it.
+  await expect(page.getByTestId('return-HMKB-2026-Q1')).toContainText('-10%');
+  // The range ends in May and the data on 12.05: a partial quarter on an older base.
+  await expect(page.getByTestId('return-HMKB-2026-Q2').locator('strong')).toHaveText('+21%*†');
+  await expect(page.getByTestId('returns-period-2026-Q3')).toContainText('—');
+  await page.getByTestId('return-IPKY-2026-Q1').click();
+  await expect(page.getByTestId('return-detail')).toContainText('2025-12-30');
+  await expect(page.getByTestId('return-detail').getByRole('heading')).toContainText('IPKY · Q1 2026');
+  await expectContinuousGrid(table);
+  await page.reload();
+  await expect(page.getByRole('button',{name:'Quarterly',exact:true})).toHaveAttribute('aria-pressed','true');
+  await page.screenshot({path:info.outputPath('returns-quarterly.png'),fullPage:true,animations:'disabled'});
+  await page.setViewportSize({width:390,height:844});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+  await page.screenshot({path:info.outputPath('returns-quarterly-phone.png'),fullPage:true,animations:'disabled'});
+});
 test('selection, empty histories, date validation, keyboard details and phone layout',async({page},info)=>{
   await page.setViewportSize({width:390,height:844}); await page.goto(url);
   await page.getByRole('button',{name:'Add company',exact:true}).click();

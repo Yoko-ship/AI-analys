@@ -120,3 +120,31 @@ test('unresolvable trade dates reject the series rather than substitute clean en
       '2026-02','2026-02','2026-05-12'),/date/i);
   }
 });
+
+test('quarters compound their months, clip to the chosen range and say when they are partial',()=>{
+  const rows=[{date:'2025-12-30',close:100},{date:'2026-02-27',close:120},{date:'2026-03-31',close:90},
+    {date:'2026-05-29',close:99},{date:'2026-06-30',close:108},{date:'2026-08-14',close:117}];
+  const result=buildReturns(rows,'2026-01','2026-08','2026-08-14');
+  assert.deepEqual(Object.keys(result.quarters),['2026-Q1','2026-Q2','2026-Q3']);
+  // Q1: 100 → 90 (31.03), not the sum of its months' percents.
+  assert.ok(Math.abs(result.quarters['2026-Q1'].value + 10) < 1e-9);
+  assert.equal(result.quarters['2026-Q1'].base.date,'2025-12-30');
+  assert.ok(Math.abs(result.quarters['2026-Q2'].value - 20) < 1e-9);
+  assert.equal(result.quarters['2026-Q2'].partial,false);
+  // Q3 is still running on 14.08, and the range stops in August anyway.
+  assert.equal(result.quarters['2026-Q3'].partial,true);
+  assert.equal(result.quarters['2026-Q3'].to,'2026-08');
+  // A range starting mid-quarter measures only its own months, and says so.
+  const clipped=buildReturns(rows,'2026-02','2026-06','2026-08-14');
+  assert.equal(clipped.quarters['2026-Q1'].from,'2026-02');
+  assert.equal(clipped.quarters['2026-Q1'].partial,true);
+  assert.equal(clipped.quarters['2026-Q1'].base.date,'2025-12-30');
+  assert.equal(clipped.quarters['2026-Q2'].partial,false);
+});
+
+test('the quarterly view round trips through the URL',()=>{
+  const state=readReturns('?companies=IPTB,UZAL&from=2026-01&to=2026-12&frequency=quarterly');
+  assert.equal(state.frequency,'quarterly');
+  assert.deepEqual(readReturns(returnsQuery(state)),state);
+  assert.equal(readReturns('?frequency=weekly').frequency,'monthly');
+});

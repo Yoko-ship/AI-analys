@@ -1,8 +1,8 @@
 import {useEffect, useMemo, useState} from 'react';
 import {num} from '../../lib/format.js';
 import {formatChangePercent} from '../../lib/numberFormat.js';
-import {buildReturns, rankReturns, readReturns, returnsQuery, shiftMonth, RETURN_LIMIT} from './returnsModel.js';
-import {returnsText} from './returnsCopy.js';
+import {buildReturns, quarterMonths, rankReturns, readReturns, returnsQuery, shiftMonth, FREQUENCIES, RETURN_LIMIT} from './returnsModel.js';
+import {periodName, quarterLabel, returnsText} from './returnsCopy.js';
 import {useReturnsData} from './useReturnsData.js';
 import './returns.css';
 
@@ -30,12 +30,18 @@ export function ReturnsComparison({language='ru',apiFetch=fetch,Picker}) {
     window.addEventListener('popstate',restore);
     return () => window.removeEventListener('popstate',restore);
   },[]);
-  const results = useMemo(()=>Object.fromEntries(state.tickers.map(t=>[t,asOf && !invalid && !tooLong ? buildReturns(histories[t]?.points,from,to,asOf) : {months:{},years:{},total:null}])),[state.tickers,histories,from,to,asOf,invalid,tooLong]);
+  const results = useMemo(()=>Object.fromEntries(state.tickers.map(t=>[t,asOf && !invalid && !tooLong ? buildReturns(histories[t]?.points,from,to,asOf) : {months:{},quarters:{},years:{},total:null}])),[state.tickers,histories,from,to,asOf,invalid,tooLong]);
   useEffect(()=>setDetail(null),[results]);
   const years = Object.keys(results[state.tickers[0]]?.years || {});
   const percent = value => formatChangePercent(value,language,2);
   const monthFormatter = useMemo(()=>new Intl.DateTimeFormat(language==='en'?'en':language==='uz'?'uz-Latn':'ru',{month:'short',timeZone:'UTC'}),[language]);
   const label = month => monthFormatter.format(new Date(month+'-01T00:00:00Z'));
+  // One row per year either way: its months, or its quarters, then the year itself.
+  const quarterly = state.frequency==='quarterly';
+  const kind = quarterly ? 'quarters' : 'months';
+  const columnsOf = year => quarterly
+    ? [1,2,3,4].map(n => {const key=`${year}-Q${n}`, [first,last]=quarterMonths(key); return {key,label:quarterLabel(language,n),selected:last>=from && first<=to};})
+    : calendarMonths(year).map(month => ({key:month,label:label(month),selected:month>=from && month<=to}));
   function cells(period,kind) {
     const rows = state.tickers.map((ticker,index)=>({ticker,index,...(kind==='total'?results[ticker].total:results[ticker][kind]?.[period])}));
     return (state.layout==='relative'?rankReturns(rows):rows).map(row=> {
@@ -71,7 +77,7 @@ export function ReturnsComparison({language='ru',apiFetch=fetch,Picker}) {
       <div className="rc-dates">{[['from',from],['to',to]].map(([key,value])=><label key={key}>{tx(key)}
         <input type="month" value={value} aria-label={tx(key)} aria-invalid={Boolean(invalid || tooLong)} aria-describedby={invalid || tooLong?'rc-range-error':undefined}
           onChange={e=>update({[key]:e.target.value})} /></label>)}</div>
-      <div className="rc-modes">{[['layout',['heatmap','relative']],['frequency',['monthly','annual']]].map(([key,choices])=><div className="cc-categories" key={key}>
+      <div className="rc-modes">{[['layout',['heatmap','relative']],['frequency',FREQUENCIES]].map(([key,choices])=><div className="cc-categories" key={key}>
         {choices.map(choice=><button type="button" key={choice} aria-pressed={state[key]===choice} onClick={()=>update({[key]:choice})}>{tx(choice)}</button>)}
       </div>)}</div>
     </div>
@@ -83,14 +89,14 @@ export function ReturnsComparison({language='ru',apiFetch=fetch,Picker}) {
     {showGrid && <>
       <p className="rc-help">{state.layout==='relative'?tx('ranking'):tx('scroll')}</p>
       <div className="rc-scroll" role="region" aria-label={tx('returns')} tabIndex={0}>
-        {state.frequency==='monthly' ? years.map(year=> {
-          const months = calendarMonths(year).map(month=>({month,selected:month>=from && month<=to}));
-          return <table className="rc-table" key={year} style={{'--rc-months':months.filter(item=>item.selected).length}}>
+        {state.frequency!=='annual' ? years.map(year=> {
+          const columns = columnsOf(year);
+          return <table className={`rc-table${quarterly?' rc-quarterly':''}`} key={year} style={{'--rc-months':columns.filter(item=>item.selected).length}}>
           <caption>{year}</caption><thead><tr><th scope="col">{tx('year')}</th>
-            {months.map(({month,selected})=><th scope="col" key={month} className={selected?undefined:'rc-unselected'}>{label(month)}</th>)}
+            {columns.map(({key,label:heading,selected})=><th scope="col" key={key} className={selected?undefined:'rc-unselected'}>{heading}</th>)}
             <th scope="col">{tx('total')}</th></tr></thead>
-          <tbody><tr><th scope="row">{year}</th>{months.map(({month,selected})=><td key={month} className={selected?undefined:'rc-unselected'} data-testid={`returns-period-${month}`}>
-            {selected ? cells(month,'months'):state.tickers.map((ticker,index)=><span key={ticker} className="rc-outside" aria-hidden={index>0}>—</span>)}</td>)}
+          <tbody><tr><th scope="row">{year}</th>{columns.map(({key,selected})=><td key={key} className={selected?undefined:'rc-unselected'} data-testid={`returns-period-${key}`}>
+            {selected ? cells(key,kind):state.tickers.map((ticker,index)=><span key={ticker} className="rc-outside" aria-hidden={index>0}>—</span>)}</td>)}
             <td data-testid={`returns-period-${year}`}>{cells(year,'years')}</td></tr></tbody>
         </table>;
         }) : <table className="rc-table rc-annual"><caption>{tx('annual')}</caption><thead><tr>{years.map(year=><th scope="col" key={year}>{year}</th>)}</tr></thead>
@@ -99,7 +105,7 @@ export function ReturnsComparison({language='ru',apiFetch=fetch,Picker}) {
       <div className="rc-total"><div><h2>{tx('total')}</h2><small>{from} — {to}</small></div><div className="rc-total-cells">{cells('total','total')}</div></div>
       <p className="rc-help">{tx('note')}</p>
       <section className="rc-detail" data-testid="return-detail" aria-live="polite" aria-atomic="true">
-        <h2>{detail?`${detail.ticker} · ${detail.period} · ${percent(detail.value)}`:tx('detail')}</h2>
+        <h2>{detail?`${detail.ticker} · ${periodName(language,detail.period)} · ${percent(detail.value)}`:tx('detail')}</h2>
         {!detail ? <p>{tx('select')}</p> : <>
           {detail.status!=='available' && <p>{tx(detail.status)}</p>}
           {detail.base && <p>{tx('base')}: <strong>{num(detail.base.close,language,2)} UZS</strong> · {detail.base.date}</p>}
