@@ -1,0 +1,307 @@
+"""The catalogue must not recompute the market to show one company.
+
+Measured on production on 2026-12-22: «Оценка» took 43 s for a bank and 61 s
+for an industrial issuer, «Дивиденды» 119 s, and the first comparing tab some
+150 s. Every opening re-parsed each peer's stored filings, and each audit run
+(one per quote load, every five minutes) dropped whatever had been kept.
+"""
+import asyncio
+import threading
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+import api
+from test_quarterly_form_store import FILED, cache, catalogue, quarters, store  # noqa: F401 — fixtures
+
+
+def _until(condition, seconds=5):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if condition():
+            return True
+        time.sleep(.005)
+    return False
+
+
+# ------------------------------------------------------------ parsed filings
+def test_a_stored_filing_is_parsed_once_however_often_it_is_read(catalogue, monkeypatch):
+    from catalogue import parsing, snapshots
+    parsed, real = [], parsing.compute_filing_values
+    monkeypatch.setattr(parsing, "compute_filing_values", lambda *a: parsed.append(1) or real(*a))
+    store()
+    first = quarters()["2026Q3"]
+    assert {k: first.get(k) for k in FILED} == FILED
+    once = len(parsed)
+    assert once == 1
+    snapshots.stored_forms("633")["2026Q3"][1]["revenue"] = -1  # a reader's own edit
+    assert quarters()["2026Q3"] == first
+    assert len(parsed) == once, "a stored version never changes, so it is not parsed again"
+    store(quarter=2)
+    assert "2026Q2" in quarters()
+    assert len(parsed) == once + 1, "only the new filing is parsed"
+
+
+# ------------------------------------------------------------- what a cache key holds
+def test_the_catalogue_key_follows_its_inputs_and_not_the_audit_runs(catalogue, monkeypatch):
+    import audit.store as audit_store
+    import data_quality
+    from server.catalog import peer_pack
+    monkeypatch.setenv("AUDIT_DB_PATH", str(catalogue / "audit.db"))
+    store()
+    # The seed's rows were written a moment ago; pushes come later than that.
+    from catalogue.storage import get_catalog_conn
+    conn = get_catalog_conn()
+    with conn:
+        conn.execute("UPDATE catalog_financials SET updated_at='2026-12-21 00:00:00'")
+    conn.close()
+    seen = [peer_pack.fingerprint()]
+    run = audit_store.start_run("ingest:quotes")
+    audit_store.finish_run(run, status="failed", instruments=1, rules_run=1, counts={}, duration_ms=1)
+    assert audit_store.latest_run()["id"] == run
+    assert peer_pack.fingerprint() == seen[0], "an audit run changes no figure of the catalogue"
+
+    def changed(what):
+        key = peer_pack.fingerprint()
+        assert key not in seen, f"{what} must show at once"
+        seen.append(key)
+
+    store(quarter=2)
+    changed("a new filing")
+    cache({"revenue": 5.0}, year=2025, quarter=0)
+    changed("figures the collector pushed")
+    data_quality.set_publication_hold("CBSK", "NSBU", 2026, 3, True, "review", "admin")
+    changed("a period put on hold")
+    data_quality.set_publication_hold("CBSK", "NSBU", 2026, 3, False, "review", "admin")
+    changed("a period released")
+    conn = get_catalog_conn()
+    with conn:
+        conn.execute("INSERT INTO data_corrections (id, ticker, dataset, form, year, quarter, field, value_thousands_uzs, "
+                     "source_url, source_reference, reason, status, created_by, created_at) VALUES "
+                     "('c1','CBSK','financials','NSBU',2026,3,'revenue',7,'u','r','x','draft','a','2026-12-22')")
+    conn.close()
+    changed("a drafted correction")
+    conn = get_catalog_conn()
+    with conn:
+        conn.execute("UPDATE data_corrections SET status='approved' WHERE id='c1'")
+    conn.close()
+    changed("an approved correction")
+    assert peer_pack.fingerprint() == seen[-1], "and stands still otherwise"
+
+
+# ------------------------------------------------------------- the last good result
+def test_the_last_good_result_is_served_while_the_next_one_is_built():
+    from server.last_good import LastGood
+    gate, builds = threading.Event(), []
+
+    def build():
+        builds.append(1)
+        if len(builds) > 1:
+            assert gate.wait(5)
+        return len(builds)
+    kept = LastGood(build)
+    assert kept.peek() is None
+    assert kept.get("a") == 1 and kept.get("a") == 1
+    assert kept.get("b") == 1, "a reader does not wait for the rebuild"
+    assert kept.get("b") == 1
+    gate.set()
+    assert _until(lambda: kept.get("b") == 2)
+    assert len(builds) == 2, "one rebuild however many readers ask"
+
+
+def test_a_failed_rebuild_keeps_the_last_good_result_and_is_tried_again():
+    from server.last_good import LastGood
+    state = {"fail": False, "n": 0}
+
+    def build():
+        state["n"] += 1
+        if state["fail"]:
+            raise ValueError("source unavailable")
+        return state["n"]
+    kept = LastGood(build)
+    assert kept.get("a") == 1
+    state["fail"] = True
+    assert kept.get("b") == 1
+    assert _until(lambda: state["n"] == 2 and not kept.refreshing)
+    state["fail"] = False
+    assert kept.get("b") == 1
+    assert _until(lambda: kept.get("b") == 3)
+
+
+def test_a_result_older_than_its_limits_is_refreshed_then_refused(monkeypatch):
+    from server import last_good
+    clock = [1000.0]
+    monkeypatch.setattr(last_good, "now", lambda: clock[0])
+    n = []
+    kept = last_good.LastGood(lambda: n.append(1) or len(n), max_age=300, max_stale=900)
+    assert kept.get("a") == 1
+    clock[0] += 299
+    assert kept.get("a") == 1 and len(n) == 1
+    clock[0] += 2
+    assert kept.get("a") == 1, "due: served as it is, rebuilt behind"
+    assert _until(lambda: len(n) == 2 and not kept.refreshing)
+    clock[0] += 300 + 901
+    assert kept.peek() is None
+    assert kept.get("a") == 3, "nobody kept it current: the reader waits for a true one"
+
+
+def test_a_long_unchanged_result_is_still_served_when_its_key_changes(monkeypatch):
+    # The peer pack may stand for days; the first filing after that must not
+    # make its reader wait, because the pack was current a moment ago.
+    from server import last_good
+    clock = [1000.0]
+    monkeypatch.setattr(last_good, "now", lambda: clock[0])
+    n = []
+    kept = last_good.LastGood(lambda: n.append(1) or len(n), max_stale=900)
+    kept.get("a")
+    clock[0] += 86_400
+    assert kept.get("a") == 1
+    clock[0] += 60
+    assert kept.get("b") == 1
+
+
+def test_readers_of_an_empty_store_share_one_build():
+    from concurrent.futures import ThreadPoolExecutor
+    from server.last_good import LastGood
+    n = []
+
+    def build():
+        n.append(1)
+        time.sleep(.05)
+        return "table"
+    kept = LastGood(build)
+    with ThreadPoolExecutor(6) as pool:
+        assert set(pool.map(lambda _: kept.get("a"), range(6))) == {"table"}
+    assert len(n) == 1
+
+
+# ------------------------------------------------------------- «Дивиденды»
+@pytest.fixture
+def market(monkeypatch):
+    """71 issuers of whom one is asked for; counts the histories read."""
+    from server.terminal import market_table, service
+    companies = [{"ticker": f"T{i}", "tickers": [f"T{i}", f"T{i}P"], "kind": "bank" if i % 4 == 0 else "industry"} for i in range(71)]
+    reads = []
+
+    async def series(ticker, *args):
+        reads.append(ticker)
+        return {"periods": ["2025"], "series": {k: {"values": {"2025": v}} for k, v in
+                {"net_profit": 1000, "total_assets": 10000, "total_equity": 5000, "net_revenue": 15000}.items()}}
+    monkeypatch.setattr(service, "universe", lambda: companies)
+    monkeypatch.setattr(service, "market_context", lambda: {c["ticker"]: {"price": 100.0, "market_cap": 9000} for c in companies})
+    monkeypatch.setattr(service.cbu, "context", lambda year=None: {"banks": {}, "deposit": {"value": 17.1, "period": "2026-10"}})
+    monkeypatch.setattr(service.bank_ratios, "enrich", lambda ticker, row, *args: row)
+    monkeypatch.setattr(service.dividends, "read_snapshot", lambda ticker: [])
+    monkeypatch.setattr(service, "financial_series", series)
+    monkeypatch.setattr(market_table, "version", lambda: "v1")
+    market_table.clear()
+    yield reads
+    market_table.clear()
+
+
+def test_one_company_s_dividends_do_not_read_the_whole_market(market, monkeypatch, authenticated_reader):
+    import dividends as store_of_dividends
+    monkeypatch.setattr(store_of_dividends, "dividends_for", lambda ticker: {"items": [
+        {"decision_date": "2026-11-20", "ordinary_amount": 12}]})
+    body = TestClient(api.app).get("/api/catalog/issuer/T7P/dividends").json()
+    assert market == ["T7"], "a cold server reads this company alone"
+    assert body["deposit"] == 17.1 and body["ep"] == pytest.approx(1000 / 9000 * 100)
+    from server.terminal import market_table
+    market_table.read()
+    market.clear()
+    warm = TestClient(api.app).get("/api/catalog/issuer/T7P/dividends").json()
+    assert market == [] and warm == body, "the market table gives the same answer"
+
+
+def test_the_table_is_what_the_screener_builds_and_every_reader_shares_it(market, authenticated_reader):
+    from server.terminal import histories, market_table, service
+    table = market_table.read()
+    assert len(market) == 71
+    histories.clear()
+    fresh = asyncio.run(service.screener())
+    assert table["rows"] == fresh["rows"]
+    market.clear()
+    client = TestClient(api.app)
+    assert len(client.get("/api/terminal/screener").json()["rows"]) == 71
+    banks = client.get("/api/terminal/screener?peer_ticker=T4").json()["rows"]
+    assert market == []
+    assert [r["ticker"] for r in banks] == [f"T{i}" for i in range(0, 71, 4)]
+    assert client.get("/api/terminal/screener?peer_ticker=NONE").json()["rows"] == []
+    histories.clear()
+    assert client.get("/api/terminal/screener?year=2025&peer_ticker=T4").json()["rows"][0]["period"] == "2025"
+    assert market, "a past year is still calculated for the request"
+
+
+# ------------------------------------------------------------- the quality list
+def test_the_quality_list_is_its_own_answer(monkeypatch, authenticated_reader):
+    from server.catalog import issuer_service
+    monkeypatch.setattr(issuer_service, "registry", lambda: [{"t": "ABKZ", "blocking": 1}])
+    assert TestClient(api.app).get("/api/catalog/issuer-registry").json() == {"ok": True, "rows": [{"t": "ABKZ", "blocking": 1}]}
+
+
+def test_the_server_warms_what_the_tabs_read(monkeypatch):
+    from server.catalog import issuer_service, jobs, peer_pack
+    from server.terminal import market_table
+    done = []
+    monkeypatch.setattr(market_table, "read", lambda: done.append("table"))
+    monkeypatch.setattr(peer_pack, "build", lambda: 1 / 0)
+    monkeypatch.setattr(issuer_service, "registry", lambda: done.append("registry"))
+    jobs._catalog_warm_once()
+    assert done == ["table", "registry"], "one that fails does not stop the others"
+
+
+def test_saving_the_same_figures_again_is_not_a_change(catalogue):
+    """The collector re-saves every row for two hours a day (05:00-07:00 UTC on
+    2026-12-22 touched rows in 109 of 120 minutes): only a changed value counts."""
+    from catalogue.storage import get_catalog_conn
+    from server.catalog import peer_pack
+    store()
+    cache({"revenue": 5.0}, year=2025, quarter=0)
+
+    def write(sql):
+        conn = get_catalog_conn()
+        with conn:
+            conn.execute(sql)
+        conn.close()
+    before = peer_pack.fingerprint()
+    write("UPDATE catalog_financials SET updated_at='2027-01-01 00:00:00'")
+    write("UPDATE catalog_reports SET synced_at='2027-01-01 00:00:00'")
+    assert peer_pack.fingerprint() == before
+    write("UPDATE catalog_financials SET revenue=6, updated_at='2027-01-01 00:01:00' WHERE year=2025")
+    assert peer_pack.fingerprint() != before
+
+
+def test_new_prices_do_not_read_the_reports_again(monkeypatch):
+    """Rebuilding the table for today's prices re-read every history: 40 s of
+    CPU every five minutes on production. Only a changed figure, or an hour, does."""
+    import catalogue.version as catalogue_version
+    from server.terminal import histories, service
+    reads, clock, version, cap = [], [1000.0], ["v1"], [100.0]
+
+    async def series(ticker, *_):
+        reads.append(ticker)
+        if ticker == "DOWN":
+            raise RuntimeError("source")
+        return {"periods": ["2025"], "series": {"net_profit": {"2025": 10.0}}}
+    monkeypatch.setattr(service, "universe", lambda: [{"ticker": t, "kind": "industry", "tickers": [t]} for t in ("UP", "DOWN")])
+    monkeypatch.setattr(service, "market_context", lambda: {"UP": {"market_cap": cap[0]}})
+    monkeypatch.setattr(service.cbu, "context", lambda **_: {"banks": {}})
+    monkeypatch.setattr(service.dividends, "read_snapshot", lambda _t: {})
+    monkeypatch.setattr(service, "financial_series", series)
+    monkeypatch.setattr(catalogue_version, "fingerprint", lambda: version[0])
+    monkeypatch.setattr(histories, "now", lambda: clock[0])
+
+    def up():
+        return next(r for r in asyncio.run(service.screener("NSBU", "separate"))["rows"] if r["ticker"] == "UP")
+    assert up()["market_cap"] == 100
+    cap[0] = 120.0
+    assert up()["market_cap"] == 120, "the price is today's"
+    assert reads.count("UP") == 1
+    assert reads.count("DOWN") == 2, "a failed read is not kept"
+    version[0] = "v2"
+    up()
+    assert reads.count("UP") == 2
+    clock[0] += histories.MAX_AGE_S + 1
+    up()
+    assert reads.count("UP") == 3

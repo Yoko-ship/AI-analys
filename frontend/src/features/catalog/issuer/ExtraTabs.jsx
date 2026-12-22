@@ -31,7 +31,7 @@ const verdictOf = p2v => p2v == null ? t('не сравнить с оценко�
 export function ValuationTab({ ctx }) {
   const st = ctx.valuation;
   if (st?.forbidden) return <div className="tabc"><EmptyCard title={t('Оценка доступна пользователям каталога')}>{t('Войдите под учётной записью с доступом к каталогу.')}</EmptyCard></div>;
-  if (!st || st.loading) return <div className="tabc"><div className="card box"><b>{t('Считаем оценку…')}</b><div className="progress" role="progressbar" aria-label={t('Считаем оценку')}><i /></div><p className="smallnote">{t('Первый расчёт по эмитенту занимает до 45 секунд, потом оценка открывается сразу. Другие вкладки можно открывать.')}</p></div></div>;
+  if (!st || st.loading) return <div className="tabc"><div className="card box"><b>{t('Считаем оценку…')}</b><div className="progress" role="progressbar" aria-label={t('Считаем оценку')}><i /></div><p className="smallnote">{t('Обычно оценка открывается сразу. Сейчас сервер заново читает отчёты эмитентов, это займёт до пары минут. Другие вкладки можно открывать.')}</p></div></div>;
   if (st.error) return <div className="tabc"><div className="card box err" role="alert"><b>{t('Не удалось загрузить данные')}</b> <button type="button" className="btn" onClick={st.retry}>{t('Повторить')}</button></div></div>;
   const V = valuationModel(st.data, ctx.dividends?.last), M = V.models;
   const ok = M.filter(m => m.v != null), off = M.filter(m => m.v == null);
@@ -245,7 +245,7 @@ export function QualityTab({ ctx }) {
 const shortOf = keys => keys.map(k => k.startsWith('asof:') ? t('{m} мес. {y}', { m: +k.slice(10, 12), y: k.slice(5, 9) }) : k);
 
 function Registry({ ctx }) {
-  if (!ctx.registry) return <PeersPending ctx={ctx} />;
+  if (!ctx.registry) return <PeersPending ctx={ctx} state={ctx.registryState} failed="Не удалось загрузить данные" />;
   const f = ctx.ui.dqf;
   // The registry compares issuers in sums whatever the page's currency.
   const U = unitText(ctx.unit, 'UZS');

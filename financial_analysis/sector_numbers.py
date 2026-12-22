@@ -4,6 +4,7 @@ from __future__ import annotations
 from decimal import Decimal
 from decimal import InvalidOperation
 from decimal import localcontext
+from functools import lru_cache
 import hashlib
 import json
 
@@ -15,7 +16,14 @@ def digest(value):
 def decimal(value):
     if value is None or isinstance(value, bool):
         return None
-    text = str(value).strip().replace("\u00a0", "").replace("\u202f", "").replace(" ", "")
+    return _amount(str(value))
+
+
+# One filing's cells are read by half a dozen passes, and a history is mostly
+# the same noughts and line numbers.
+@lru_cache(maxsize=65_536)
+def _amount(text):
+    text = text.strip().replace("\u00a0", "").replace("\u202f", "").replace(" ", "")
     if not text or "#" in text or text in {"-", "—", "–"}:
         return None
     if text.startswith("(") and text.endswith(")"):

@@ -43,6 +43,7 @@ export async function setupCatalogPages(page,{theme='light',width=1440,lang='ru'
   if(p.endsWith('/reconciliation'))return json({ok:true,same_scope:false,nsbu_scope:'separate',ifrs_scope:'consolidated',rows:[{field:'net_profit',period:'2025',nsbu:1704e9,ifrs:1820e9,difference:116e9}]});
   if(p.startsWith('/api/audit/badge/'))return json({ok:true,status:'warning',blocking:0,warnings:1,last_run_at:'2026-11-03T12:00:00',metrics_withheld:[],reasons:['Отчёт за третий квартал 2024 года не найден в реестре']});
   if(p.startsWith('/api/news/ticker/'))return json({ok:true,items:[{id:501,title:'Hamkorbank опубликовал отчёт за девять месяцев 2026 года',title_ru:'Hamkorbank опубликовал отчёт за девять месяцев 2026 года',published_at:'2026-10-28T08:00:00',source_name:'openinfo.uz',url:'https://openinfo.uz'},{id:502,title:'Решения общего собрания акционеров Hamkorbank',title_ru:'Решения общего собрания акционеров Hamkorbank',published_at:'2026-05-12T08:00:00',source_name:'openinfo.uz',url:'https://openinfo.uz'}]});
+  if(p==='/api/catalog/issuer-registry')return json(payloads.registry);
   if(p.startsWith('/api/dividends/'))return json({ok:true,items:[]});
   if(p.startsWith('/api/admin/terminal/valuation/')){
    const band=(value,low,high)=>({value,low,high,unit:'UZS/share'});

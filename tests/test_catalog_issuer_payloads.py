@@ -1,7 +1,7 @@
 """The issuer page's browser tests read what the server really sends.
 
 tests/fixtures/catalog_issuer_payloads.json holds the /view, /compare,
-/quarters and /dividends answers for the real issuers of
+/quarters, /dividends and issuer-registry answers for the real issuers of
 catalog_issuers.json, built by the server code itself; the banks' CBU tables
 are the real ones of cbu_bank_tables.json (1 January 2025 and 2026 only, so a
 nine-month period has none yet). The insurer UZAS is
@@ -55,11 +55,7 @@ def build():
         return {'template': f['kind'], 'columns': [{'key': k} for k in f['columns']],
                 'rows': [{'id': line, 'cells': {k: {'value': x} for k, x in zip(f['columns'], values)}} for line, values in f['lines'].items()]}
 
-    # The site auditor's verdict rides in the pack: the registry's «Аудитор сайта» column shows it.
-    audits = {'ABKZ': (1, 2), 'CBSK': (0, 3)}
-    pack = {'issuers': {t: {**f, 'name': t, 'sector': SECTORS[t],
-                            'audit': {'status': 'blocking' if audits.get(t, (0, 0))[0] else 'warning' if audits.get(t, (0, 0))[1] else 'ok',
-                                      'blocking': audits.get(t, (0, 0))[0], 'warnings': audits.get(t, (0, 0))[1]}}
+    pack = {'version': 'fixture', 'issuers': {t: {**f, 'name': t, 'sector': SECTORS[t]}
                         for t, f in issuers.items() if t in PEERS}}
     # The issuers' own filings as stored, for the errors the page shows (§6);
     # recorded for HMKB, the others' are not in the fixture.
@@ -83,6 +79,7 @@ def build():
                'compare': {'UZS': {t: svc.compare(t, 'UZS', market, 'fixture') for t in issuers}, 'USD': {'ABKZ': svc.compare('ABKZ', 'USD', market, 'fixture')}},
                'quarters': {'UZS': {t: svc.quarters(t) for t in issuers if issuers[t].get('quarters')},
                             'USD': {'CBSK': svc.quarters('CBSK', 'USD')}},
+               'registry': {'ok': True, 'rows': svc.registry()},
                'dividends': {'ABKZ': svc.dividends('ABKZ', DIVIDENDS, market['ABKZ'], {'value': 17.13, 'period': '2026-10'}, today=TODAY)}}
         svc.clear()
     return json.loads(json.dumps(http._json_safe(out)))

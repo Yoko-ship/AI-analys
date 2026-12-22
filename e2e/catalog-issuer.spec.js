@@ -47,6 +47,7 @@ async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language
       return body?json(body):route.fulfill({status:404,json:{detail:'No NSBU statements'}});
     }
     if(p==='/api/catalog/analyze'&&route.request().method()==='POST'){posts.push(route.request().postDataJSON());return json({ok:true,analysis_type:'financial',summary:'ok'});}
+    if(p==='/api/catalog/issuer-registry')return json(payloads.registry);
     if(p.startsWith('/api/audit/badge/')){if(badgeWait)await badgeWait;return json({ok:true,last_run_at:'2026-12-18T06:00:00',metrics_withheld:[],reasons:[],...badge});}
     if(p.endsWith('/ai-report'))return json({ok:true,headline:'Выручка стабильна',verdict_line:'Компания прибыльна',sections:[{id:'key_points',title:'Главное',text:'Рентабельность держится.'}],risks:[{severity:'medium',title:'Долг',consequence:'Растёт'}]});
     if(p.startsWith('/api/news/ticker/'))return json({ok:true,items:[]});
@@ -609,4 +610,53 @@ test('a period whose revenue is withheld keeps its own income statement and name
   await expect(issuer.locator('.ctx .per')).toContainText('январь–сентябрь 2026');
   await expect(issuer.getByText(/нет отчёта о прибылях/)).toHaveCount(0);
   await expect(issuer.getByTestId('kpi-withheld')).toContainText('Выручка (стр. 010) не показана');
+});
+
+test('the list of every issuer is read by its own tab only, and that tab reads no peers',async({page})=>{
+  const calls={},list='/api/catalog/issuer-registry',compare='/api/catalog/issuer/ABKZ/compare';
+  await setup(page,{calls});
+  const issuer=page.getByTestId('issuer-page');
+  await issuer.getByRole('tab',{name:/^Качество данных/}).click();
+  await expect(issuer.locator('.dqr tbody tr')).toHaveCount(5);
+  await expect(issuer.locator('.dqr tbody tr').filter({hasText:'CBSK'})).toContainText('строительство',{ignoreCase:true});
+  expect(calls[list]).toBe(1);
+  expect(calls[compare]||0,'the data check compares nobody').toBe(0);
+  await issuer.getByRole('tab',{name:'Коэффициенты'}).click();
+  await expect.poll(()=>calls[compare]||0).toBe(2);
+  expect(calls[list]).toBe(1);
+});
+
+test('a quality list that failed says so and is asked for again',async({page})=>{
+  await setup(page);
+  let failing=true;
+  await page.route('**/api/catalog/issuer-registry',route=>failing?route.fulfill({status:500,json:{detail:'x'}}):route.fallback());
+  const issuer=page.getByTestId('issuer-page');
+  await issuer.getByRole('tab',{name:/^Качество данных/}).click();
+  const alert=issuer.getByRole('alert').filter({hasText:'Не удалось загрузить данные'});
+  await expect(alert).toBeVisible();
+  failing=false;
+  await alert.getByRole('button',{name:'Повторить'}).click();
+  await expect(issuer.locator('.dqr tbody tr')).toHaveCount(5);
+});
+
+test('a slow valuation reaches the slow-screen journal, a quick one does not',async({page})=>{
+  // From 19 to 22 December «Оценка» took up to a minute and the journal had no line of it.
+  await setup(page);
+  const events=[];
+  await page.route('**/api/terminal/events',route=>{events.push(...route.request().postDataJSON().events);return route.fulfill({status:204,body:''});});
+  let wait=3300;
+  await page.route('**/api/admin/terminal/valuation/**',async route=>{
+    await new Promise(r=>setTimeout(r,wait));
+    return route.fulfill({json:{ok:true,summary:{},models:{},current_price:null}});
+  });
+  const issuer=page.getByTestId('issuer-page');
+  await issuer.getByRole('tab',{name:'Оценка',exact:true}).click();
+  await expect(issuer.getByText('Обычно оценка открывается сразу.')).toBeVisible();
+  await expect.poll(()=>events.filter(e=>e.event==='screen_slow'&&e.function==='FV').length,{timeout:9000}).toBe(1);
+  expect(events.find(e=>e.event==='screen_slow')).toMatchObject({ticker:'ABKZ',standard:'NSBU'});
+  wait=0;
+  await setup(page,{ticker:'CBSK',func:'FV'});
+  await expect(issuer.getByText('Обычно оценка открывается сразу.')).toHaveCount(0);
+  await page.waitForTimeout(2300);
+  expect(events.filter(e=>e.event==='screen_slow'&&e.function==='FV')).toHaveLength(1);
 });

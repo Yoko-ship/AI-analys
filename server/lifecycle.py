@@ -120,6 +120,8 @@ async def _on_startup(app) -> None:
     _start_task(app, _populate_securities_on_startup(), "market-warmup")
     if catalog_jobs.CATALOG_WATCH:
         _start_task(app, catalog_jobs._catalog_watch_loop(), "catalog-watch")
+    if os.getenv("CATALOG_WARM", "1") == "1":
+        _start_task(app, catalog_jobs._catalog_warm_loop(), "catalog-warm")
     if news_jobs.NEWS_CALENDAR_WATCH:
         _start_task(app, news_jobs._news_calendar_watch_loop(), "news-calendar-watch")
     if os.getenv("SECTOR_ANALYSIS_WORKER", "1") == "1":

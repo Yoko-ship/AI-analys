@@ -111,7 +111,7 @@ def test_the_profile_is_kept_briefly_and_the_portfolio_not_at_all():
 PAGE_FOLDERS = ('frontend/src/features/catalog', 'frontend/src/features/news')
 # Built from a helper rather than written out, so the scan below cannot see them.
 BUILT_PATHS = ('/api/catalog/issuer/{ticker}/view', '/api/catalog/issuer/{ticker}/quarters',
-               '/api/catalog/issuer/{ticker}/compare', '/api/catalog/issuer/{ticker}/dividends',
+               '/api/catalog/issuer/{ticker}/compare', '/api/catalog/issuer-registry', '/api/catalog/issuer/{ticker}/dividends',
                '/api/terminal/issuer/{ticker}/analytics', '/api/terminal/issuer/{ticker}/reconciliation')
 # These set their own Cache-Control max-age in the response, which the
 # middleware passes on the same way.

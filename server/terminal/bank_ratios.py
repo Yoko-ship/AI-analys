@@ -44,6 +44,23 @@ def enrich_interim(company, row, published, held, end):
         logger.warning('Bank interim detail unavailable for %s %s', ticker, end, exc_info=True)
 
 
+def _annual_report(ticker, period, scope):
+    from catalogue.sources import cached_report_excel_data
+    from issuer_financials import resolve_issuer
+    from sector_report_service import sector_report
+    from server.terminal import histories
+
+    key, state = ('bank_annual', ticker, period, scope), histories.version()
+    report = histories.get(key, state)
+    if report is None:
+        report = sector_report(resolve_issuer(ticker), 'nsbu', period, scope, 'ru',
+                               persist=False, source_reader=cached_report_excel_data)
+        # A report still waiting for its source is asked for again next time.
+        if not report.get('source_refresh_failed') and report.get('status') == 'available':
+            histories.keep(key, state, report)
+    return report
+
+
 def _statutory(ticker, row, form, scope):
     if row.get('kind') != 'bank' or form != 'NSBU' or scope != 'separate' or not row.get('period'):
         return row
@@ -59,11 +76,7 @@ def _statutory(ticker, row, form, scope):
     if any(issue.get('code') in {'VALUE_QUARANTINE', 'SOURCE_UNAVAILABLE', 'UNDER_REVIEW'} for issue in row.get('issues', [])):
         return unavailable('UNDER_REVIEW')
     try:
-        from catalogue.sources import cached_report_excel_data
-        from issuer_financials import resolve_issuer
-        from sector_report_service import sector_report
-        report = sector_report(resolve_issuer(ticker), 'nsbu', row['period'], scope, 'ru',
-                               persist=False, source_reader=cached_report_excel_data)
+        report = _annual_report(ticker, row['period'], scope)
     except Exception:
         logger.warning('Bank annual detail unavailable for %s %s', ticker, row['period'], exc_info=True)
         return unavailable('SOURCE_UNAVAILABLE')

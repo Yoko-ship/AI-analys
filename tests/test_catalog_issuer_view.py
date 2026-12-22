@@ -426,7 +426,6 @@ def test_bank_compare_reads_the_cbu_tables_of_its_period_ends(tmp_path, monkeypa
     monkeypatch.setattr(svc, 'own_issuer', lambda ticker: (load('HMKB', grid), 'bank'))
     monkeypatch.setattr(svc.peer_pack, 'build', lambda: pack)
     monkeypatch.setattr(svc.peer_pack, 'fingerprint', lambda: 'f')
-    monkeypatch.setattr(svc, 'registry', lambda: [])
     svc.clear()
     before = svc.compare('HMKB')
     assert before['years'][5]['cbu'] is None

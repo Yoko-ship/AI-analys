@@ -1,0 +1,82 @@
+"""One key for the state of the figures the catalogue is built from.
+
+Everything calculated from issuers' reports and kept in memory (the peer pack,
+the market table's readings, the issuer pages, the quality list) is kept under
+this key.
+"""
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta, timezone
+import hashlib
+
+from catalogue.storage import get_catalog_conn
+import dbx
+
+# The collectors save rows again for two hours a day with nothing changed, so a
+# table's rows count, not when they were saved. Reading the rows of all three
+# takes 0.35 s (2026-12-22): done only when the column that every write moves has.
+_FIGURE_TABLES = (('catalog_financials', 'updated_at'), ('catalog_ratios', 'updated_at'), ('catalog_reports', 'synced_at'))
+_SMALL_TABLES = (
+    ('catalog_company_imports', 'ticker, company_name, org_id, sector, status, catalog_visible'),
+    ('catalog_structured_quarters', 'ticker, year, quarter, values_json'),
+    ('catalog_microfinance_forms', 'version'),
+    ('data_publication_holds', 'ticker, form, year, quarter, status'),
+    ('data_corrections', 'id, status, value_thousands_uzs'),
+)
+
+
+_contents: dict[str, tuple[tuple, str]] = {}  # table → (when it was last written, digest of its rows)
+
+
+def _digest(rows, skip='') -> str:
+    # A dbx.Row iterates its column names, hence dict().
+    return hashlib.sha256('\n'.join(sorted(
+        str([str(value) for name, value in dict(row).items() if name != skip]) for row in rows)).encode()).hexdigest()
+
+
+def _content(conn, table, stamp) -> str:
+    mark = dict(conn.execute(f'SELECT COUNT(*) AS n, MAX({stamp}) AS at FROM {table}').fetchone())
+    at = (mark['n'], str(mark['at']))
+    kept = _contents.get(table)
+    if kept and kept[0] == at:
+        return kept[1]
+    content = _digest(conn.execute(f'SELECT * FROM {table}'), skip=stamp)
+    # The stamp counts whole seconds and a long write can land after a later
+    # one, so the rows are read each time until a minute has passed since it.
+    settled = datetime.now(timezone.utc) - timedelta(minutes=1)
+    if at[1] < settled.strftime('%Y-%m-%d %H:%M:%S'):
+        _contents[table] = (at, content)
+    return content
+
+
+def fingerprint() -> str:
+    """Changes when anything the catalogue's figures are read from changes: a
+    filing version, the figures and report list the collectors push, a reviewed
+    correction, a publication hold, an issuer's approval, or the day.
+
+    Nothing else belongs here. The audit run once did: an audit follows every
+    quote load, so all that is kept under this key was dropped every five
+    minutes of a session (53 runs by noon on 2026-12-22) with no figure changed.
+    A new source of the figures must be added: a page shows it only when this
+    key moves."""
+    digest = hashlib.sha256(date.today().isoformat().encode())
+    c = get_catalog_conn()
+    try:
+        present = set(dbx.tables(c))
+        for table, stamp in _FIGURE_TABLES:
+            if table in present:
+                digest.update(f'{table}:{_content(c, table, stamp)};'.encode())
+        for table, columns in _SMALL_TABLES:
+            if table in present:
+                digest.update(f"{table}:{_digest(c.execute(f'SELECT {columns} FROM {table}'))};".encode())
+        if 'financial_form_heads' in present:
+            for row in c.execute("SELECT issuer_id,period_end,version_id FROM financial_form_heads "
+                                 "WHERE standard='NSBU' AND scope='separate' ORDER BY issuer_id,period_end"):
+                digest.update(f"{row['issuer_id']}|{row['period_end']}|{row['version_id']};".encode())
+    finally:
+        c.close()
+    return digest.hexdigest()
+
+
+def clear() -> None:
+    _contents.clear()

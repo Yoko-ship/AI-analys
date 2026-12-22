@@ -15,7 +15,7 @@ from company_industries import display_sector
 from company_catalog import COMPANY_SECTORS
 from securities_catalog import get_securities_map
 from server.company.financials import financial_series
-from server.terminal import analytics, bank_ratios, cbu
+from server.terminal import analytics, bank_ratios, cbu, histories
 import dividends
 import company_imports
 
@@ -199,7 +199,28 @@ async def _screener_batch(form, scope, year, **selection):
         return await _screener(form, scope, year, **selection)
 
 
-async def _screener(form="NSBU", scope="separate", year=None, *, peer_ticker=None, rv=False):
+async def _history(ticker, form, scope):
+    """An issuer's annual series. Kept for NSBU only: the version that says a
+    kept one is still current covers no IFRS filing."""
+    if form != "NSBU":
+        return await financial_series(ticker, "annual", form, scope)
+    key, state = ("series", ticker), await asyncio.to_thread(histories.version)
+    data = histories.get(key, state)
+    if data is None:
+        data = await financial_series(ticker, "annual", form, None)
+        histories.keep(key, state, data)
+    return data
+
+
+async def own_row(ticker, form="NSBU", scope="separate"):
+    """The screener's answer with one issuer's row, for a reader of that row
+    alone. It reads one history, so it does not queue behind a whole screener."""
+    from catalogue.read_batch import scope as read_scope
+    with read_scope():
+        return await _screener(form, scope, only=ticker.upper())
+
+
+async def _screener(form="NSBU", scope="separate", year=None, *, peer_ticker=None, rv=False, only=None):
     central_read = partial(cbu.context,year=year) if year is not None else cbu.context
     if peer_ticker:
         companies = await asyncio.to_thread(universe)
@@ -217,6 +238,8 @@ async def _screener(form="NSBU", scope="separate", year=None, *, peer_ticker=Non
                 market = await asyncio.to_thread(market_context)
     else:
         companies, market, central = await asyncio.gather(asyncio.to_thread(universe), asyncio.to_thread(market_context), asyncio.to_thread(central_read))
+        if only:
+            companies = [c for c in companies if only in {c['ticker'], *(c.get('tickers') or [])}]
     # SQLite issuer reads contend across executor threads: the 65-issuer
     # production probe took 1.33s serialized versus 4.19s with six readers.
     semaphore = asyncio.Semaphore(1)
@@ -225,7 +248,7 @@ async def _screener(form="NSBU", scope="separate", year=None, *, peer_ticker=Non
         ticker = company["ticker"]
         async with semaphore:
             try:
-                data = await financial_series(ticker, "annual", form, scope if form == "MSFO" else None)
+                data = await _history(ticker, form, scope)
             except Exception:
                 logger.exception("Terminal history unavailable for %s", ticker)
                 return {**company, **analytics.snapshot({}, kind=company["kind"], year=year),

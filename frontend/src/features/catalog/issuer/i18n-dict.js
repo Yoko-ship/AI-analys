@@ -558,7 +558,7 @@ export const DICT = {
   "ошибка в тысячах / миллионах": ["minglar / millionlarda xato","thousands / millions error"],
   "Ошибок нет": ["Xatolar yo'q","No errors"],
   "п.п.": ["p.p.","pp"],
-  "Первый расчёт по эмитенту занимает до 45 секунд, потом оценка открывается сразу. Другие вкладки можно открывать.": ["Emitent bo'yicha birinchi hisob-kitob 45 soniyagacha davom etadi, keyin baholash darhol ochiladi. Boshqa yorliqlarni ochish mumkin.","The first calculation for an issuer takes up to 45 seconds; after that the valuation opens instantly. You can open other tabs meanwhile."],
+  "Обычно оценка открывается сразу. Сейчас сервер заново читает отчёты эмитентов, это займёт до пары минут. Другие вкладки можно открывать.": ["Odatda baholash darhol ochiladi. Hozir server emitentlar hisobotlarini qayta o'qimoqda, bu bir-ikki daqiqagacha davom etadi. Boshqa yorliqlarni ochish mumkin.","The valuation usually opens at once. The server is re-reading the issuers' reports now, which takes up to a couple of minutes. You can open other tabs."],
   "Период и суммы": ["Davr va summalar","Period and amounts"],
   "По аналогам — капитал": ["Analoglar bo'yicha — kapital","Peers — equity"],
   "По аналогам — прибыль": ["Analoglar bo'yicha — foyda","Peers — earnings"],

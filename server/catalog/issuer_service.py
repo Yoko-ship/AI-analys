@@ -1,7 +1,8 @@
 """Read side of the catalogue issuer page: statements, peers, dividends.
 
 Each response is computed once per filing state (the peer pack fingerprint:
-filing versions, audit run, day) and currency, then served from memory.
+filing versions, pushed and reviewed figures, day) and currency, then served
+from memory.
 """
 from __future__ import annotations
 
@@ -12,6 +13,8 @@ from datetime import date
 from typing import Any
 
 from server.catalog import filing_checks, issuer_compare, issuer_forms, issuer_model, issuer_quarters, issuer_view, peer_pack, usd_rates
+
+from server.last_good import LastGood
 
 logger = logging.getLogger(__name__)
 _lock = threading.Lock()
@@ -29,8 +32,8 @@ def _cached(key, build):
             return _cache[key]
     value = build()
     with _lock:
-        if len(_cache) >= _CACHE_LIMIT:
-            _cache.clear()
+        if key not in _cache and len(_cache) >= _CACHE_LIMIT:
+            _cache.pop(next(iter(_cache)))  # the oldest: an earlier filing state's first
         _cache[key] = value
     return value
 
@@ -38,6 +41,7 @@ def _cached(key, build):
 def clear():
     with _lock:
         _cache.clear()
+    _registry.clear()
 
 
 def _merged_lines(template, full):
@@ -247,18 +251,18 @@ def market_map(screener: dict | None) -> dict[str, dict]:
 
 def compare(ticker: str, ccy: str = 'UZS', market: dict | None = None, market_key: str = '') -> dict[str, Any]:
     ticker = ticker.upper()
+    pack = peer_pack.build()
 
     def build():
         co, kind = own_issuer(ticker)
         if co is None:
             return {'ok': True, 'kind': kind, 'supported': False}
-        pack = peer_pack.build()
         issuers = pack.get('issuers') or {}
         group, sectors, meta = {}, {}, {}
         for t, iss in issuers.items():
             group[t] = issuer_model.Issuer(t, iss['kind'], co.grid, issuer_model.series(iss['kind'], co.grid, iss['columns'], iss['lines']))
             sectors[t] = iss.get('sector')
-            meta[t] = {'name': iss.get('name'), 'sector': iss.get('sector'), 'kind': iss['kind'], 'audit': iss.get('audit')}
+            meta[t] = {'name': iss.get('name'), 'sector': iss.get('sector'), 'kind': iss['kind']}
         group[co.ticker] = co
         cbu = _bank_cbu(co, issuers) if co.kind == 'bank' else None
         sector = sectors.get(co.ticker)
@@ -271,10 +275,9 @@ def compare(ticker: str, ccy: str = 'UZS', market: dict | None = None, market_ke
             view = issuer_compare.convert_compare(view, rates)
         view['issuers'] = meta
         view['sector'] = sector
-        view['registry'] = registry()
         return {'ok': True, 'supported': True, 'ccy': ccy, 'market': bool(market), **view}
 
-    return _cached(('compare', peer_pack.fingerprint(), ticker, ccy, market_key, _cbu_stamp()), build)
+    return _cached(('compare', peer_pack.fingerprint(), pack.get('version'), ticker, ccy, market_key, _cbu_stamp()), build)
 
 
 def _cbu_stamp():
@@ -300,25 +303,30 @@ def _bank_cbu(co, issuers) -> dict:
     return issuer_compare.cbu_at(co.grid, stored, aliases)
 
 
-def registry() -> list[dict]:
-    """Every issuer of the pack, each line read off its own Quality tab's view."""
-    def build():
-        out = []
-        for t, iss in (peer_pack.build().get('issuers') or {}).items():
-            if not iss.get('kind'):
-                continue
-            try:
-                view = statement(t)
-            except NotFiled:
-                continue
-            except Exception:  # noqa: BLE001 — one broken issuer must not empty the registry
-                logger.exception('registry: %s unavailable', t)
-                continue
-            if view.get('supported'):
-                out.append(issuer_compare.registry_row(t, view))
-        return out
+def _registry_rows() -> list[dict]:
+    out = []
+    for t, iss in (peer_pack.build().get('issuers') or {}).items():
+        if not iss.get('kind'):
+            continue
+        try:
+            view = statement(t)
+        except NotFiled:
+            continue
+        except Exception:  # noqa: BLE001 — one broken issuer must not empty the registry
+            logger.exception('registry: %s unavailable', t)
+            continue
+        if view.get('supported'):
+            out.append(issuer_compare.registry_row(t, view))
+    return out
 
-    return _cached(('registry', peer_pack.fingerprint()), build)
+
+_registry = LastGood(_registry_rows)
+
+
+def registry() -> list[dict]:
+    """Every issuer of the pack, each line read off its own Quality tab's view.
+    It draws every issuer's page, so only that tab asks for it."""
+    return _registry.get(peer_pack.fingerprint())
 
 
 def dividends(ticker: str, items: list[dict], market_row: dict | None, deposit, today: date | None = None) -> dict[str, Any]:

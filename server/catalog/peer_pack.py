@@ -6,17 +6,16 @@ funds included, `issuer_forms`) among enterprises — and lists every issuer in
 its data-quality registry. Each of those
 needs a handful of statement lines for 2020 onwards; asking for ~60 statement
 tables would cost ~60 round trips. This module reads them once and keeps the
-result until a filing version or an audit run changes.
+result until a filing or a reviewed figure changes (`fingerprint`).
 """
 from __future__ import annotations
 
-from datetime import date
-import hashlib
 import logging
-import threading
 from typing import Any
 
+from catalogue.version import fingerprint
 from server.catalog import issuer_forms
+from server.last_good import LastGood
 
 logger = logging.getLogger(__name__)
 
@@ -37,10 +36,6 @@ BANK_LINES = (
 LINES = {'industry': INDUSTRY_LINES, 'bank': BANK_LINES}
 AUDIT_FIELDS = ('status', 'blocking', 'warnings', 'metrics_withheld', 'reasons', 'last_run_at')
 
-_lock = threading.Lock()
-_cache: dict[str, Any] = {}
-
-
 def universe():
     from server.terminal.service import universe as listed
     return listed()
@@ -56,28 +51,6 @@ def load_columns(ticker, **kwargs):
 def audit_badge(ticker):
     from audit.store import ticker_badge
     return ticker_badge(ticker)
-
-
-def fingerprint() -> str:
-    """Changes when any NSBU filing version, the audit run or the day changes."""
-    from catalogue.storage import get_catalog_conn
-    import dbx
-    digest = hashlib.sha256(date.today().isoformat().encode())
-    c = get_catalog_conn()
-    try:
-        if 'financial_form_heads' in dbx.tables(c):
-            for row in c.execute("SELECT issuer_id,period_end,version_id FROM financial_form_heads "
-                                 "WHERE standard='NSBU' AND scope='separate' ORDER BY issuer_id,period_end"):
-                digest.update(f"{row['issuer_id']}|{row['period_end']}|{row['version_id']};".encode())
-    finally:
-        c.close()
-    try:
-        from audit.store import latest_run
-        run = latest_run() or {}
-        digest.update(str(run.get('id') or run.get('finished_at') or '').encode())
-    except Exception:  # noqa: BLE001 — the pack must survive an audit outage
-        logger.exception("audit run unavailable for the peer pack fingerprint")
-    return digest.hexdigest()
 
 
 def _number(value):
@@ -165,38 +138,43 @@ def _issuer(company):
             lines[line] = values
     if not lines:
         return None
-    keys = slots
-    try:
-        badge = audit_badge(ticker) or {}
-        audit = {field: badge.get(field) for field in AUDIT_FIELDS}
-    except Exception:  # noqa: BLE001
-        logger.exception("audit badge unavailable for %s", ticker)
-        audit = None
     return {'name': company.get('name') or company.get('company_name') or ticker, 'sector': company.get('sector'),
-            'kind': kind, 'template': own, 'tickers': company.get('tickers') or [ticker], 'columns': keys, 'lines': lines, 'audit': audit}
+            'kind': kind, 'template': own, 'tickers': company.get('tickers') or [ticker], 'columns': slots, 'lines': lines}
+
+
+def _read_all() -> dict[str, Any]:
+    key, issuers = fingerprint(), {}
+    for company in universe():
+        try:
+            issuer = _issuer(company)
+        except Exception:  # noqa: BLE001 — one broken filing must not empty the group
+            logger.exception("peer pack: %s unavailable", company.get('ticker'))
+            continue
+        if issuer:
+            issuers[company['ticker']] = issuer
+    return {'ok': True, 'unit': 'UZS_thousand', 'from_year': FROM_YEAR, 'version': key, 'issuers': issuers}
+
+
+_pack = LastGood(_read_all)
 
 
 def build() -> dict[str, Any]:
-    key = fingerprint()
-    with _lock:
-        cached = _cache.get(key)
-        if cached is not None:
-            return cached
-        issuers = {}
-        for company in universe():
-            try:
-                issuer = _issuer(company)
-            except Exception:  # noqa: BLE001 — one broken filing must not empty the group
-                logger.exception("peer pack: %s unavailable", company.get('ticker'))
-                continue
-            if issuer:
-                issuers[company['ticker']] = issuer
-        pack = {'ok': True, 'unit': 'UZS_thousand', 'from_year': FROM_YEAR, 'issuers': issuers}
-        _cache.clear()
-        _cache[key] = pack
-        return pack
+    """The pack; `version` names the filing state it was read at, which can be
+    the one before while a new filing is being read in."""
+    return _pack.get(fingerprint())
+
+
+def with_audit(pack: dict[str, Any]) -> dict[str, Any]:
+    """The pack with each issuer's audit badge as of now."""
+    def audit(ticker):
+        try:
+            badge = audit_badge(ticker) or {}
+            return {field: badge.get(field) for field in AUDIT_FIELDS}
+        except Exception:  # noqa: BLE001 — the pack must survive an audit outage
+            logger.exception("audit badge unavailable for %s", ticker)
+            return None
+    return {**pack, 'issuers': {t: {**issuer, 'audit': audit(t)} for t, issuer in pack['issuers'].items()}}
 
 
 def clear():
-    with _lock:
-        _cache.clear()
+    _pack.clear()

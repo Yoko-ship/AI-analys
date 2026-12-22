@@ -94,6 +94,32 @@ async def _catalog_watch_loop() -> None:
         await asyncio.sleep(max(60, CATALOG_WATCH_INTERVAL_MIN * 60))
 
 
+# How often the tables the catalogue's tabs share are checked. A check that
+# finds nothing new costs a few queries.
+CATALOG_WARM_INTERVAL_S = 60
+
+
+def _catalog_warm_once() -> None:
+    """Have the market table, the peer pack and the quality list ready before
+    anyone opens a tab that reads them, and rebuild whichever fell behind.
+    Blocking — always called in an executor."""
+    from server.catalog import issuer_service, peer_pack
+    from server.terminal import market_table
+
+    for name, read in (("market table", market_table.read), ("peer pack", peer_pack.build),
+                       ("quality list", issuer_service.registry)):
+        try:
+            read()
+        except Exception:  # noqa: BLE001 — the next pass, or the first reader, tries again
+            http.logger.exception("catalog warm-up: %s failed", name)
+
+
+async def _catalog_warm_loop() -> None:
+    while True:
+        await asyncio.get_running_loop().run_in_executor(None, _catalog_warm_once)
+        await asyncio.sleep(CATALOG_WARM_INTERVAL_S)
+
+
 _admin_company_syncs: set[str] = set()
 
 

@@ -5,7 +5,8 @@
  *
  * Every figure is computed by the server (server/catalog/issuer_*.py) for
  * every period at once: /view for the issuer's own tabs, /compare for its
- * peers (read when a comparing tab first opens), /dividends for «Дивиденды».
+ * peers (read when a comparing tab first opens), /dividends for «Дивиденды»,
+ * issuer-registry for the list under «Качество данных».
  * Changing the year or the scale asks the server nothing; changing the
  * currency reads the dollar version once.
  */
@@ -14,6 +15,7 @@ import { useCatalogRequests } from '../../../shared/CatalogData.jsx';
 import { issuerDisplayName } from '../../../lib/issuerDisplayName.js';
 import { sectorLabel } from '../../../shared/marketCopy.jsx';
 import { useScreenData } from '../terminal/TerminalPanels.jsx';
+import { reportScreenLoad } from '../../../lib/terminalJournal.js';
 import { BankBS, BankOverview, BankPL, BankPeers } from './BankTabs.jsx';
 import { PeersTab, RatioTab } from './CompareTabs.jsx';
 import { DividendsTab, NewsTab, QualityTab, ReportsTab, ValuationTab, badgeBlocking, badgeCount } from './ExtraTabs.jsx';
@@ -25,7 +27,7 @@ import './issuer.css';
 
 export const TABS = [['SUM', 'Обзор'], ['PL', 'Прибыль и убыток'], ['BS', 'Баланс'], ['RAT', 'Коэффициенты'], ['FV', 'Оценка'], ['RV', 'Аналоги'], ['DVD', 'Дивиденды'], ['CF', 'Отчёты'], ['CN', 'Новости']];
 const WITH_YEAR = new Set(['SUM', 'PL', 'BS', 'RAT', 'RV']);
-const NEEDS_PEERS = new Set(['RAT', 'RV', 'DQ']);
+const NEEDS_PEERS = new Set(['RAT', 'RV']);
 const YEAR_KEY = 'uz_catalog_period', UNIT_KEY = 'uz_catalog_unit', CCY_KEY = 'uz_catalog_ccy';
 const PHONE = '(max-width: 620px)';
 
@@ -58,21 +60,30 @@ export function useMedia(query) {
 
 /**
  * One server payload read through the catalog cache. The previous payload
- * stays on screen while the next one (another currency) loads.
+ * stays on screen while the next one (another currency) loads. `ticker` and
+ * `func` name the tab that waits for it: a slow or failed read is reported
+ * under them, as every read of this page must be.
  */
-function useServerRead(url) {
+function useServerRead(url, { ticker, func }) {
   const { read, version } = useCatalogRequests();
   const [attempt, setAttempt] = React.useState(0);
   const [state, setState] = React.useState({});
   React.useEffect(() => {
     if (!url) return undefined;
     let alive = true;
+    const startedAt = performance.now();
+    const report = failure => reportScreenLoad({ ticker, func, form: 'NSBU', startedAt, ...failure });
     setState(s => ({ url, loading: true, prev: s.data ? { url: s.url, data: s.data } : s.prev || null }));
     read(url)
-      .then(data => { if (alive) setState({ url, data }); })
-      .catch(error => { if (alive) setState(s => ({ url, error: status(error) || 'network', prev: s.prev })); });
+      .then(data => { if (alive) { setState({ url, data }); report(); } })
+      .catch(error => {
+        if (!alive) return;
+        setState(s => ({ url, error: status(error) || 'network', prev: s.prev }));
+        // 404 is an issuer without NSBU statements, which the page says itself.
+        if (![401, 403, 404].includes(status(error))) report({ error: error.message, errorId: error.errorId });
+      });
     return () => { alive = false; };
-  }, [url, read, version, attempt]);
+  }, [url, read, version, attempt, ticker, func]);
   return { ...(state.url === url ? state : { loading: !!url }), retry: () => setAttempt(n => n + 1) };
 }
 
@@ -82,13 +93,13 @@ function useServerRead(url) {
  * so the market multiples never hold the comparison back.
  */
 function useCompare(ticker, ccy, enabled) {
-  const plain = useServerRead(enabled ? issuerUrl(ticker, 'compare', { ccy }) : null);
-  const priced = useServerRead(enabled ? issuerUrl(ticker, 'compare', { ccy, market: 'true' }) : null);
+  const plain = useServerRead(enabled ? issuerUrl(ticker, 'compare', { ccy }) : null, { ticker, func: 'RV' });
+  const priced = useServerRead(enabled ? issuerUrl(ticker, 'compare', { ccy, market: 'true' }) : null, { ticker, func: 'RV' });
   const data = priced.data || plain.data || null;
   return { data, error: !data && plain.error ? plain.error : null, retry: () => { plain.retry(); priced.retry(); } };
 }
 
-/** The valuation is calculated once per issuer on the server (≈45 s the first time) and kept there. */
+/** The valuation, calculated by the server from the market table it keeps ready for every issuer. */
 function useValuation(ticker, enabled) {
   const { read, peek, version } = useCatalogRequests();
   const [state, setState] = React.useState(null);
@@ -97,13 +108,18 @@ function useValuation(ticker, enabled) {
   React.useEffect(() => {
     if (!enabled || !url) return undefined;
     let alive = true;
+    const startedAt = performance.now();
+    const report = failure => reportScreenLoad({ ticker, func: 'FV', form: 'NSBU', startedAt, ...failure });
     const cached = peek(url);
     setState(cached ? { url, data: cached } : { url, loading: true });
-    read(url).then(data => { if (alive) setState({ url, data }); }, error => {
-      if (alive) setState([401, 403].includes(status(error)) ? { url, forbidden: true } : { url, error: true });
+    read(url).then(data => { if (alive) { setState({ url, data }); report(); } }, error => {
+      if (!alive) return;
+      const forbidden = [401, 403].includes(status(error));
+      setState(forbidden ? { url, forbidden } : { url, error: true });
+      if (!forbidden) report({ error: error.message, errorId: error.errorId });
     });
     return () => { alive = false; };
-  }, [url, enabled, read, peek, version, attempt]);
+  }, [url, ticker, enabled, read, peek, version, attempt]);
   return state && state.url === url ? { ...state, retry: () => setAttempt(n => n + 1) } : (enabled ? { loading: true } : null);
 }
 
@@ -123,7 +139,7 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
   const tab = func;
   const [ccy, setCcyState] = React.useState(initialCcy);
   const [ccyNotice, setCcyNotice] = React.useState(false);
-  const view = useServerRead(form === 'MSFO' || func === 'REC' || !ticker ? null : issuerUrl(ticker, 'view', { ccy }));
+  const view = useServerRead(form === 'MSFO' || func === 'REC' || !ticker ? null : issuerUrl(ticker, 'view', { ccy }), { ticker, func: 'SUM' });
   const [unit, setUnitState] = React.useState(() => initialUnit(ccy));
   const [periodKey, setPeriodKey] = React.useState(() => keyFromParam(urlParam('y')) || keyFromParam(stored(YEAR_KEY)));
   const [ui, setUiState] = React.useState(() => INITIAL_UI(window.matchMedia(PHONE).matches));
@@ -160,7 +176,8 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
   const cmp = useCompare(ticker, shownCcy, needPeers);
   const compare = cmp.data?.supported ? cmp.data : null;
   // «Кварталы» are read when first asked for, in the currency on screen; every quarter comes at once.
-  const qRead = useServerRead(co?.kind === 'industry' && ui.freq === 'q' ? issuerUrl(ticker, 'quarters', { ccy: shownCcy }) : null);
+  const qRead = useServerRead(co?.kind === 'industry' && ui.freq === 'q' ? issuerUrl(ticker, 'quarters', { ccy: shownCcy }) : null, { ticker, func: 'PL' });
+  const registry = useServerRead(co && tab === 'DQ' ? '/api/catalog/issuer-registry' : null, { ticker, func: 'DQ' });
   const quarters = { data: qRead.data?.supported ? qRead.data : null, error: qRead.error || (qRead.data && !qRead.data.supported ? 'unsupported' : null), retry: qRead.retry };
   const badgeState = useScreenData(co ? `/api/audit/badge/${encodeURIComponent(ticker)}` : null, { ticker, func: 'DQ', form: 'NSBU' });
   const badge = badgeState.data || null;
@@ -200,7 +217,7 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
   const U = shownCcy === 'USD' ? `${t(UNIT_LABEL[unit])} $` : t(UNIT_LABEL[unit]);
   const years = co ? availYears(co) : [];
   const ctx = co && { co, kind: co.kind, grid, sel, years, choosePeriod, unit, ccy: shownCcy, U, UC: unitText(unit, shownCcy), f: v => money(v, unit), ui, setUi, peers,
-    peerState: { error: !!cmp.error, retry: cmp.retry }, registry: compare?.registry || null, names, sectorOf,
+    peerState: { error: !!cmp.error, retry: cmp.retry }, registry: registry.data?.rows || null, registryState: { error: !!registry.error, retry: registry.retry }, names, sectorOf,
     sectorName: sectorLabel(lang(), sector), name, openIssuer, aiReport: aiReport.data?.status === 'unavailable' ? null : aiReport.data, aiReportError: aiReport.error, user, apiFetch, index, badge, badgeState: badgeState.error ? 'error' : badgeState.data ? 'ok' : 'loading',
     dividends: divState.data || null, dividendsState: divState.error ? 'error' : divState.data ? 'ok' : 'loading',
     news, valuation, onAnalyze, reportsExtra, quarters };

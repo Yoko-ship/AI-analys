@@ -11,7 +11,7 @@ import pytest
     ('BIOK', 'industry', 2025, 'MSFO', 'consolidated'),
 ])
 def test_peer_screen_reads_only_comparable_issuer_types_without_changing_values(monkeypatch, ticker, kind, year, form, scope):
-    from server.terminal import service, valuation
+    from server.terminal import histories, service, valuation
     companies = [{'ticker': t, 'kind': k} for t, k in [
         ('BIOK', 'industry'), ('BECM', 'industry'), ('QZSM', 'industry'), ('UZTL', 'industry'),
         ('HMKB', 'bank'), ('AGBA', 'bank'), ('ALSK', 'insurance'), ('UZAL', 'financial')]]
@@ -33,7 +33,7 @@ def test_peer_screen_reads_only_comparable_issuer_types_without_changing_values(
                                                 ('total_equity', 5000), ('net_revenue', 15000)]}}
     monkeypatch.setattr(service, 'financial_series', financials)
     full = asyncio.run(service.screener(form, scope, year))
-    reads.clear(); macro_reads.clear()
+    reads.clear(); macro_reads.clear(); histories.clear()
     selected = asyncio.run(service.screener(form, scope, year, peer_ticker=ticker.lower()))
     expected = [row for row in full['rows'] if row['kind'] == kind]
     assert selected['rows'] == expected

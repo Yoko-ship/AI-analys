@@ -2,8 +2,10 @@
 
 The issuer page compares a company with all industrial issuers or all banks.
 Before this endpoint it had to ask for ~60 statement tables; now one read
-returns the lines its formulas use, cached until a filing or an audit changes.
+returns the lines its formulas use, kept until a filing or a reviewed figure changes.
 """
+import time
+
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -76,7 +78,8 @@ def test_pack_returns_only_comparison_lines_of_every_issuer_with_statements(monk
     sqbn = pack['issuers']['SQBN']
     assert sqbn['lines']['BANK_PL:11'] == [0, 1880100000, 1207000000], 'a filed zero stays a zero for the auditor'
     assert sqbn['lines']['DERIVED:customer_funds'] == [None, 31452500000, None]
-    assert abkz['audit'] == {'status': 'blocking', 'blocking': 1, 'warnings': 2, 'metrics_withheld': ['balance'],
+    assert 'audit' not in abkz, 'the badge changes with every audit, so it is not kept with the lines'
+    assert peer_pack.with_audit(pack)['issuers']['ABKZ']['audit'] == {'status': 'blocking', 'blocking': 1, 'warnings': 2, 'metrics_withheld': ['balance'],
                              'reasons': ['баланс не сходится'], 'last_run_at': '2026-12-19T04:31:48+00:00'}
     assert pack['unit'] == 'UZS_thousand'
     assert {kwargs['view'] for _, kwargs in loads} == {'full', 'template'}
@@ -88,7 +91,7 @@ def test_pack_returns_only_comparison_lines_of_every_issuer_with_statements(monk
     assert all(kwargs['form'] == 'NSBU' and kwargs['scope'] == 'separate' for _, kwargs in loads)
 
 
-def test_pack_is_rebuilt_only_when_a_filing_or_audit_changes(monkeypatch):
+def test_pack_is_rebuilt_only_when_its_fingerprint_changes(monkeypatch):
     state = ['v1']
     peer_pack, loads = _install(monkeypatch, state)
     first = peer_pack.build()
@@ -96,8 +99,11 @@ def test_pack_is_rebuilt_only_when_a_filing_or_audit_changes(monkeypatch):
     assert peer_pack.build() == first
     assert len(loads) == count, 'an unchanged catalogue is served from the cache'
     state[0] = 'v2'
-    peer_pack.build()
-    assert len(loads) == 2 * count, 'a new filing version rebuilds the pack'
+    assert peer_pack.build() == first, 'nobody waits for the rebuild'
+    end = time.monotonic() + 5
+    while time.monotonic() < end and peer_pack.build()['version'] != 'v2':
+        time.sleep(.005)
+    assert peer_pack.build()['version'] == 'v2' and len(loads) == 2 * count, 'a new filing version rebuilds the pack'
 
 
 def test_route_serves_the_pack(monkeypatch):

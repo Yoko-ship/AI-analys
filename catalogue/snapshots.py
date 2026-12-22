@@ -1187,7 +1187,8 @@ def _standing_rows(conn, siblings: list[str], form: str, rows: list) -> list:
     from catalogue import financial_store
 
     rows = [row for row in rows if not catalogue_periods._is_future_period(row["year"], row["quarter"] or 0)]
-    seeded = set(financial_store.seeded_periods(conn, form))
+    from catalogue import read_batch
+    seeded = read_batch.get(("seeded_periods", form), lambda: set(financial_store.seeded_periods(conn, form)))
     if not seeded:
         return rows
     marks = ",".join("?" * len(siblings))
@@ -1437,7 +1438,6 @@ def stored_forms(org: str) -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
     Q4 is the annual reader's own fallback). A period not yet ended is no
     report. The value passport reads the same forms (catalogue.evidence).
     """
-    from catalogue import parsing
     from financial_columns import source_store
     from financial_columns.share_disclosures import filing_key
 
@@ -1457,12 +1457,38 @@ def stored_forms(org: str) -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
             continue
         # The store keeps form 1's workbook first and form 2's after it, once
         # when one workbook carries both (financial_columns.source_store).
+        period = f"{year}Q{quarter}" if quarter else str(year)
+        out[period] = (doc, _parsed_form(doc.get("source_version"), forms))
+    return out
+
+
+# version → the row its filing parses to. A stored version is content-addressed
+# and never updated, and the parse reads nothing else, so it is done once per
+# process: re-parsing some 84 forms per company was four fifths of a company's
+# history read, and «Оценка» reads the histories of every peer.
+# ponytail: emptied whole at the limit (3 059 current versions on 2026-12-22);
+# keep the recent ones if the store ever outgrows it.
+_PARSED_LIMIT = 20_000
+_parsed_forms: dict[str, dict[str, Any]] = {}
+
+
+def _parsed_form(version: str | None, forms: list[dict[str, Any]]) -> dict[str, Any]:
+    from catalogue import parsing
+    row = _parsed_forms.get(version) if version else None
+    if row is None:
         computed = parsing.compute_filing_values(forms[-1], forms[0]) or {}
         metrics = computed.get("metrics") or {}
-        period = f"{year}Q{quarter}" if quarter else str(year)
-        out[period] = (doc, {**catalogue_financial_store.cache_row(computed.get("source_values") or {}),
-                             **{field: metrics.get(key) for field, key in _RATIO_METRICS.items()}})
-    return out
+        row = {**catalogue_financial_store.cache_row(computed.get("source_values") or {}),
+               **{field: metrics.get(key) for field, key in _RATIO_METRICS.items()}}
+        if version:
+            if len(_parsed_forms) >= _PARSED_LIMIT:
+                _parsed_forms.clear()
+            _parsed_forms[version] = row
+    return dict(row)  # every value is a number, a string or None
+
+
+def clear_parsed_forms() -> None:
+    _parsed_forms.clear()
 
 
 # The ratios the collector writes beside a filing's row (catalog_ratios), by

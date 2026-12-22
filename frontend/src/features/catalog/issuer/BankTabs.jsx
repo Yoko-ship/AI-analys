@@ -42,8 +42,8 @@ export function BankOverview({ ctx }) {
   </>;
 }
 
-export function PeersPending({ ctx }) {
-  if (ctx.peerState?.error) return <div className="card box err" role="alert"><b>{t('Не удалось загрузить данные аналогов')}</b> <button type="button" className="btn" onClick={ctx.peerState.retry}>{t('Повторить')}</button></div>;
+export function PeersPending({ ctx, state = ctx.peerState, failed = 'Не удалось загрузить данные аналогов' }) {
+  if (state?.error) return <div className="card box err" role="alert"><b>{t(failed)}</b> <button type="button" className="btn" onClick={state.retry}>{t('Повторить')}</button></div>;
   return <div className="card box skel" aria-busy="true"><span className="sk-line" /><span className="sk-line short" /></div>;
 }
 

@@ -147,7 +147,10 @@ async def api_terminal_screener(form: Literal["NSBU", "MSFO"] = "NSBU",
                                year: int | None = Query(default=None, ge=2015, le=2100),
                                peer_ticker: str | None = Query(default=None, pattern=r'^[A-Za-z0-9]{1,12}$'),
                                rv: bool = False):
-    from server.terminal import service
+    from server.terminal import market_table, service
+    if year is None and not rv:
+        table = await _run(market_table.read, form, scope)
+        return market_table.peers(table, peer_ticker) if peer_ticker else table
     selection = {'peer_ticker': peer_ticker.upper()} if peer_ticker else {}
     if rv and peer_ticker and year is None:
         selection['rv'] = True
@@ -224,9 +227,9 @@ async def api_terminal_export(level: list[str] = Query(default=[]), event: str |
 async def api_terminal_valuations(form: Literal["NSBU", "MSFO"] = "NSBU",
                                   scope: Literal["separate", "consolidated"] = "separate"):
     """The screener's model comparison shares FV's calculation and access gate."""
-    from server.terminal import service, valuation, configuration
+    from server.terminal import market_table, valuation, configuration
     scope = scope if form == "MSFO" else "separate"
-    data = await service.screener(form, scope)
+    data = await _run(market_table.read, form, scope)
     config = await _run(configuration.parameters)
     rows = []
     for base in data['rows']:
@@ -245,22 +248,16 @@ async def api_terminal_valuation(ticker: str, form: Literal["NSBU", "MSFO"] = "N
                                  equity_premium: float | None = Query(default=None, ge=0, le=100),
                                  growth: float | None = Query(default=None, ge=-99, le=100)):
     from fastapi import HTTPException
-    from server.terminal import service, valuation, configuration, valuation_cache
+    from server.terminal import market_table, valuation, configuration
     scope = scope if form == "MSFO" else "separate"
     config=await _run(configuration.parameters)
     overrides={k:v for k,v in dict(key_rate=key_rate,default_spread=default_spread,equity_premium=equity_premium,growth=growth).items() if v is not None}
 
-    async def calculate():
-        data=await service.screener(form, scope, peer_ticker=ticker.upper())
-        base=next((r for r in data["rows"] if r["ticker"]==ticker.upper()),None)
-        if base is None:raise HTTPException(404,"Issuer unavailable")
-        return {**valuation.calculate(base,data["rows"],{**config["values"],**overrides}), "configuration":config, "scenario":bool(overrides)}
-
-    if overrides:
-        return await calculate()
-    # The reference result is shared by every catalogue user (≈45 s to build).
-    stored_key = await _run(valuation_cache.key, ticker, form, scope, config.get("version", ""))
-    return await valuation_cache.cached(stored_key, calculate)
+    # The models are arithmetic on rows the market table already holds.
+    data=await _run(market_table.read, form, scope)
+    base=next((r for r in data["rows"] if r["ticker"]==ticker.upper()),None)
+    if base is None:raise HTTPException(404,"Issuer unavailable")
+    return {**valuation.calculate(base,data["rows"],{**config["values"],**overrides}), "configuration":config, "scenario":bool(overrides)}
 
 
 @admin_router.get("/api/admin/terminal/templates")

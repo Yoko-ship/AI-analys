@@ -91,10 +91,16 @@ def no_market_anchor_from_the_real_store(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def fresh_valuation_store():
-    """A stored fair value must not leak from one test's screener into another's."""
+def fresh_catalogue_tables(monkeypatch):
+    """The tables every catalogue reader shares must not leak from one test's
+    data into another's, nor be built behind a test's app."""
     import sys
+    monkeypatch.setenv("CATALOG_WARM", "0")
     yield
-    store = sys.modules.get("server.terminal.valuation_cache")
-    if store is not None:
-        store.clear()
+    for name in ("catalogue.version", "server.terminal.market_table", "server.terminal.histories", "server.catalog.peer_pack", "server.catalog.issuer_service"):
+        store = sys.modules.get(name)
+        if store is not None:
+            store.clear()
+    snapshots = sys.modules.get("catalogue.snapshots")
+    if snapshots is not None:
+        snapshots.clear_parsed_forms()

@@ -8271,6 +8271,17 @@
     ]
   },
   {
+    "path": "/api/catalog/issuer-registry",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_catalog_issuer_registry",
+    "dependencies": [
+      "_require_reader",
+      "declare_freshness"
+    ]
+  },
+  {
     "path": "/api/catalog/issuer/{ticker}/dividends",
     "methods": [
       "GET"
@@ -8309,6 +8320,17 @@
       "GET"
     ],
     "name": "api_catalog_issuer_compare__v2",
+    "dependencies": [
+      "_require_reader",
+      "declare_freshness"
+    ]
+  },
+  {
+    "path": "/api/v2/catalog/issuer-registry",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_catalog_issuer_registry__v2",
     "dependencies": [
       "_require_reader",
       "declare_freshness"
