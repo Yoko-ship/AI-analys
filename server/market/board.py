@@ -578,7 +578,8 @@ async def _build_board(security_type: str = "") -> dict[str, Any]:
             loop.run_in_executor(None, partial(securities_store.sync_securities, quoted_rows, settings._load_logos()))
 
     # A corroborated last print advances the board until an equally recent
-    # session quote arrives. A print alone supplies no daily totals or range.
+    # session quote arrives. A print brings at most the session's running
+    # turnover and quantity: no count of trades and no range.
     try:
         last_trades = await loop.run_in_executor(None, catalogue_market_store.get_last_trades)
     except Exception:
@@ -617,9 +618,12 @@ async def _build_board(security_type: str = "") -> dict[str, Any]:
             # The official quote the print covers: the home page summarises the
             # last closed session from it until the print's day has statistics.
             row["session_quote"] = {key: row.get(key) for key in SESSION_QUOTE_FIELDS}
+        # The session so far, when the print brought it; a count of trades and
+        # the day's range wait for the evening statistics.
         row.update(last_price=trade["price"], last_trade_date=day, last_trade_only=True,
                    close_price=previous_close, close_date=previous_day,
-                   volume=None, quantity=None, trade_count=None, open=None, high=None, low=None, inactive=None)
+                   volume=trade.get("turnover"), quantity=trade.get("quantity"),
+                   trade_count=None, open=None, high=None, low=None, inactive=None)
         shares = row.get("shares_outstanding")
         row["market_cap"] = shares * trade["price"] if shares else None
 

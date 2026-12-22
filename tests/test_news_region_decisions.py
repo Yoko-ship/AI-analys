@@ -102,8 +102,9 @@ class TestStoring:
         import sqlite3
         conn = sqlite3.connect(tmp_path / "old.db")
         conn.execute("CREATE TABLE news_nlp (news_id INTEGER PRIMARY KEY)")
-        MIGRATIONS[-1].apply(conn)
-        MIGRATIONS[-1].apply(conn)
+        regions = next(m for m in MIGRATIONS if m.version == 17)  # the region columns' own
+        regions.apply(conn)
+        regions.apply(conn)
         assert NLP_COLUMNS <= {row[1] for row in conn.execute("PRAGMA table_info(news_nlp)")}
 
     def test_a_missing_answer_does_not_erase_a_stored_one(self, store) -> None:

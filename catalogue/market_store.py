@@ -160,17 +160,30 @@ _QUOTE_COLS = (
 
 
 def upsert_last_trades(rows: list[dict]) -> int:
-    """Keep corroborated last prints separate from quotes and settled history."""
+    """Keep corroborated last prints separate from quotes and settled history.
+
+    A print without the session's totals (openinfo's screener unreadable on
+    that run, or openinfo's own confirmed print) keeps the totals an earlier
+    print of the SAME day brought; another day's totals are never carried.
+    """
     conn = catalogue_storage.get_catalog_conn()
     try:
         with conn:
             conn.executemany("""
-                INSERT INTO catalog_last_trades (isin, ticker, market, traded_at, price, reference_price)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO catalog_last_trades
+                    (isin, ticker, market, traded_at, price, reference_price, quantity, turnover)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(isin) DO UPDATE SET ticker=excluded.ticker, market=excluded.market,
-                    traded_at=excluded.traded_at, price=excluded.price, reference_price=excluded.reference_price
+                    traded_at=excluded.traded_at, price=excluded.price, reference_price=excluded.reference_price,
+                    quantity=CASE WHEN excluded.quantity IS NULL AND excluded.turnover IS NULL
+                                   AND substr(excluded.traded_at, 1, 10) = substr(catalog_last_trades.traded_at, 1, 10)
+                              THEN catalog_last_trades.quantity ELSE excluded.quantity END,
+                    turnover=CASE WHEN excluded.quantity IS NULL AND excluded.turnover IS NULL
+                                   AND substr(excluded.traded_at, 1, 10) = substr(catalog_last_trades.traded_at, 1, 10)
+                              THEN catalog_last_trades.turnover ELSE excluded.turnover END
                 WHERE excluded.traded_at >= catalog_last_trades.traded_at
-            """, [(r["isin"], r["ticker"], r["market"], r["traded_at"], r["price"], r.get("reference_price"))
+            """, [(r["isin"], r["ticker"], r["market"], r["traded_at"], r["price"], r.get("reference_price"),
+                   r.get("quantity"), r.get("turnover"))
                   for r in rows])
         return len(rows)
     finally:

@@ -1456,14 +1456,15 @@ jobs:
               "/etc/systemd/system/uzstock-hourly-bars.timer": timer(
                   "Refresh hourly bars 11:05-16:05 Tashkent", "Mon..Sat *-*-* 06..11:05:00"),
               # The board during the session: each share's last price from uzse.uz's
-              # ticker strip, one request every five minutes from the 10:00 open to
-              # 16:05 Tashkent. Last prints only; the evening pass owns the session.
+              # ticker strip, one request every two minutes from the 10:00 open to
+              # 16:04 Tashkent, with the day's running turnover from openinfo's
+              # screener. Last prints only; the evening pass owns the session.
               "/etc/systemd/system/uzstock-live-board.service": worker(
                   "uzstock-live-board", "UZStock live board from uzse.uz's ticker strip",
                   "python collector_financials.py --live-board", timeout="5min", data_volume=True),
               "/etc/systemd/system/uzstock-live-board.timer": timer(
-                  "Refresh the board's last prices 10:00-16:05 Tashkent",
-                  "Mon..Sat *-*-* 05..10:00/5:00", "Mon..Sat *-*-* 11:00,05:00"),
+                  "Refresh the board's last prices 10:00-16:04 Tashkent",
+                  "Mon..Sat *-*-* 05..10:00/2:00", "Mon..Sat *-*-* 11:00,02,04:00"),
               "/etc/systemd/system/uzstock-reports-watch.service": worker(
                   "uzstock-reports-watch", "UZStock newly filed reports watcher",
                   "python collector_financials.py --watch-filings", data_volume=True),

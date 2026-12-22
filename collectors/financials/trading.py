@@ -232,8 +232,8 @@ def push_trade_stats() -> int:
 def push_uzse_live_prints() -> int:
     """Move the board during the session: one read of uzse.uz's ticker strip.
 
-    Each share that traded today gets its last price as a last print, nothing
-    more (see uzse_live). With uzse.uz switched off there is nothing to read and
+    Each share that traded today gets its last price as a last print, with the
+    shares and сумы traded so far (see uzse_live and _add_session_totals). With uzse.uz switched off there is nothing to read and
     nothing is wrong; a page that cannot be read or parsed fails the run, so
     the collection monitor shows it.
     """
@@ -250,6 +250,7 @@ def push_uzse_live_prints() -> int:
     if not prints:
         collectors_financials_settings.log.info("live board: nothing traded today yet")
         return 0
+    _add_session_totals(prints)
     status = collectors_financials_delivery._post("/api/admin/quotes", {"last_trades": prints})
     if status:
         collectors_financials_settings.log.error("live board: push of %d last prints failed", len(prints))
@@ -258,6 +259,28 @@ def push_uzse_live_prints() -> int:
     # The header's quote time and /api/coverage read this: prices were read now.
     collectors_financials_delivery._stamp_step("live_prints", prints[0]["traded_at"][:10].replace("-", ""))
     return status
+
+
+def _add_session_totals(prints: list[dict]) -> None:
+    """Give each print the shares and сумы its security has traded so far today.
+
+    The strip states prices only. openinfo's screener keeps the day's running
+    totals, so one more request (to openinfo, not uzse.uz) fills the board's
+    turnover and quantity during the session. Without it the prices still go
+    out: a turnover that waits is better than prices that wait for it.
+    """
+    day = prints[0]["traded_at"][:10]
+    markets = tuple(sorted({p["market"] for p in prints}))
+    try:
+        totals = archive_market.session_totals(day, markets)
+    except Exception as exc:  # noqa: BLE001 — the prices do not depend on it
+        collectors_financials_settings.log.warning("live board: openinfo session totals unreadable: %s", exc)
+        return
+    for item in prints:
+        item.update(totals.get(item["isin"], {}))
+    missing = [p["ticker"] for p in prints if p["isin"] not in totals]
+    if missing:
+        collectors_financials_settings.log.warning("live board: no session totals for %s", ", ".join(missing))
 
 
 def push_live_bars() -> int:

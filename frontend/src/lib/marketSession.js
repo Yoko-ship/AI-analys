@@ -9,6 +9,8 @@ import { marketRowDay } from "./valuation.js";
 
 /** Only securities with auction trades count: a row can also carry a newer day
  * because of a negotiated deal, and its turnover then belongs to another session. */
+const sofar = (value) => (Number.isFinite(value) && value >= 0 ? value : null);
+
 export function marketSession(rows) {
   const traded = rows.filter((row) => row.tradedToday && marketRowDay(row));
   const day = traded.reduce((latest, row) => {
@@ -19,14 +21,15 @@ export function marketSession(rows) {
     ticker: row.ticker, name: row.name || "", row,
     change: Number.isFinite(row.changePercent) ? row.changePercent : null,
     tone: marketTone(row.changePercent),
-    // A last print (uzse.uz's ticker strip during the session) states a price and
-    // nothing else: its turnover and trade count are unknown, not zero.
-    turnover: row.last_trade_only ? null : row.stockVolume > 0 ? row.stockVolume : 0,
-    trades: row.last_trade_only ? null : row.stockTradeCount > 0 ? row.stockTradeCount : 0,
+    // A last print (during the session) brings the day's turnover so far when
+    // openinfo told it, and never a count of trades: what it lacks is unknown,
+    // not zero.
+    turnover: row.last_trade_only ? sofar(row.stockVolume) : row.stockVolume > 0 ? row.stockVolume : 0,
+    trades: row.last_trade_only ? sofar(row.stockTradeCount) : row.stockTradeCount > 0 ? row.stockTradeCount : 0,
   })).sort((a, b) => (a.change ?? 0) - (b.change ?? 0) || (b.turnover ?? 0) - (a.turnover ?? 0));
-  // With one such security in the session its totals are unknown, not smaller.
-  const told = securities.every(({ turnover }) => turnover !== null);
-  const total = (key) => (told ? securities.reduce((sum, security) => sum + security[key], 0) : null);
+  // With one such security in the session a total is unknown, not smaller.
+  const total = (key) => (securities.every((security) => security[key] !== null)
+    ? securities.reduce((sum, security) => sum + security[key], 0) : null);
   const having = (tone) => securities.filter((security) => security.tone === tone).length;
   return {
     day, securities, turnover: total("turnover"), trades: total("trades"),

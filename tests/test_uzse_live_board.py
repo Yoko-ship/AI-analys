@@ -88,6 +88,14 @@ class _Response:
         pass
 
 
+@pytest.fixture(autouse=True)
+def _no_openinfo(monkeypatch):
+    """No test reaches openinfo; one that wants session totals states them."""
+    def offline(*args, **kwargs):
+        raise requests.ConnectionError("openinfo is not part of this test")
+    monkeypatch.setattr(trading.archive_market, "_json_get", offline)
+
+
 def test_live_board_reads_one_page_and_pushes_last_prints_only(page, monkeypatch):
     asked, posted = [], []
 
@@ -243,3 +251,91 @@ def test_the_previous_close_is_the_session_the_board_shows(monkeypatch, tmp_path
     [row] = [r for r in asyncio.run(board._build_board("stock"))["stocks"] if r["isin"] == uztl]
     assert (row["last_price"], row["last_trade_date"], row["last_trade_only"]) == (20400.0, "2026-12-22", True)
     assert (row["close_price"], row["close_date"]) == close
+
+
+AGMKP_BOARDS = [
+    # 21.12: the screener's running totals per board. T1 is a negotiated deal,
+    # which the exchange's bulletin and the evening statistics leave out.
+    {"isin_code": AGMKP, "market_id": "STK", "board_id": "G1", "trade_datetime": "2026-12-21T15:29:40.1",
+     "trade_price": 29995.73, "trade_quantity": 120, "trade_volume": 3598000.5},
+    {"isin_code": AGMKP, "market_id": "STK", "board_id": "T1", "trade_datetime": "2026-12-21T11:02:00",
+     "trade_price": 25000, "trade_quantity": 100000, "trade_volume": 2500000000},
+    # Friday's totals of a share that has not traded today belong to no print.
+    {"isin_code": ALKB, "market_id": "STK", "board_id": "G1", "trade_datetime": "2026-12-18T15:20:00",
+     "trade_price": 2.49, "trade_quantity": 10, "trade_volume": 24.9},
+]
+
+
+def _screener(rows, asked):
+    def get(client, path, params):
+        asked.append((path, params["mkt_id"]))
+        return {"results": [r for r in rows if r["market_id"] == params["mkt_id"]], "has_next": False}
+    return get
+
+
+def _run_live_board(page, monkeypatch):
+    posted = []
+
+    class Session:
+        def get(self, url, **kwargs):
+            return _Response(page)
+
+    monkeypatch.setenv("UZSE_ENABLED", "1")
+    monkeypatch.setattr(uzse_live, "_session", Session)
+    monkeypatch.setattr(uzse_live, "_now", lambda: SEEN_AT)
+    monkeypatch.setattr(delivery, "_post", lambda path, body: posted.append((path, body)) or 0)
+    status = trading.push_uzse_live_prints()
+    return status, {p["isin"]: p for p in posted[0][1]["last_trades"]}
+
+
+def test_a_live_print_carries_the_session_so_far_from_openinfo(page, monkeypatch):
+    asked = []
+    monkeypatch.setattr(trading.archive_market, "_json_get", _screener(AGMKP_BOARDS, asked))
+    status, prints = _run_live_board(page, monkeypatch)
+    assert status == 0
+    # The auction's own totals, without the negotiated deal.
+    assert (prints[AGMKP]["quantity"], prints[AGMKP]["turnover"]) == (120, 3598000.5)
+    # Another day's totals, or none at all, are not this session's.
+    assert "quantity" not in prints[ALKB] and "turnover" not in prints[ALKB]
+    # The strip lists shares only: one screener page, and not uzse.uz's.
+    assert asked == [("/iuzse/stock-screener/", "STK")]
+
+
+def test_prices_go_out_when_openinfo_cannot_be_read(page, monkeypatch, caplog):
+    status, prints = _run_live_board(page, monkeypatch)
+    assert status == 0 and len(prints) == 68
+    assert all("turnover" not in p for p in prints.values())
+    assert "session totals unreadable" in caplog.text
+
+
+def test_the_board_shows_the_session_so_far_and_keeps_it_through_a_read_without_it(page, monkeypatch, tmp_path):
+    from catalogue import market_store
+    from server.ingestion.routes import AdminQuotesRequest, api_admin_quotes
+    from server.market import board
+    monkeypatch.setenv("CATALOG_DB_PATH", str(tmp_path / "market.db"))
+    monkeypatch.setattr(board.settings, "UZSE_STOCK_API_BASE", "")
+    market_store.bulk_upsert_quotes([{"isin": ALKB, "ticker": "ALKB", "market": "STK", "trade_date": "20261218",
+                                      "close_price": 2.49, "prev_close": 2.5, "quantity": 10, "turnover": 24.9}])
+
+    def post(prints):
+        asyncio.run(api_admin_quotes(AdminQuotesRequest(last_trades=prints)))
+
+    def row():
+        [found] = [r for r in asyncio.run(board._build_board("stock"))["stocks"] if r["isin"] == ALKB]
+        return found
+
+    live = _prints(page)[ALKB]
+    post([{**live, "quantity": 5000, "turnover": 12050}])
+    shown = row()
+    assert (shown["last_price"], shown["volume"], shown["quantity"]) == (2.41, 12050, 5000)
+    # No count of trades and no range until the evening statistics.
+    assert (shown["trade_count"], shown["high"], shown["low"]) == (None, None, None)
+    # A later read whose openinfo request failed keeps the day's last totals …
+    post([{**live, "price": 2.40, "traded_at": "2026-12-21T16:12:00+05:00"}])
+    assert (row()["last_price"], row()["volume"]) == (2.40, 12050)
+    # … and a newer read brings newer ones.
+    post([{**live, "price": 2.39, "traded_at": "2026-12-21T16:14:00+05:00", "quantity": 6000, "turnover": 14390}])
+    assert (row()["volume"], row()["quantity"]) == (14390, 6000)
+    # The next day never inherits them.
+    post([{**live, "traded_at": "2026-12-22T10:02:00+05:00"}])
+    assert (row()["last_trade_date"], row()["volume"], row()["quantity"]) == ("2026-12-22", None, None)

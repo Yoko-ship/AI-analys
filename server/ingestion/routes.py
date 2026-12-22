@@ -54,6 +54,9 @@ class LastTrade(BaseModel):
     traded_at: AwareDatetime
     reference_price: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     price: float = Field(gt=0, allow_inf_nan=False)
+    # The session so far, on the print's day: shares and сумы traded.
+    quantity: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    turnover: float | None = Field(default=None, ge=0, allow_inf_nan=False)
 
 
 class AdminQuotesRequest(BaseModel):

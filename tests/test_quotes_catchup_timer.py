@@ -54,7 +54,7 @@ def test_intraday_bars_remain_an_independent_small_collection():
     assert "--intraday-only" in units["/etc/systemd/system/uzstock-hourly-bars.service"]
 
 
-def test_live_board_reads_uzse_every_five_minutes_of_the_session():
+def test_live_board_reads_uzse_every_two_minutes_of_the_session():
     workflow, units = _units()
     service = units["/etc/systemd/system/uzstock-live-board.service"]
     assert "python collector_financials.py --live-board" in service
@@ -63,7 +63,7 @@ def test_live_board_reads_uzse_every_five_minutes_of_the_session():
     assert "TimeoutStartSec=5min" in service
     timer = units["/etc/systemd/system/uzstock-live-board.timer"]
     assert [line for line in timer.splitlines() if line.startswith("OnCalendar=")] == [
-        "OnCalendar=Mon..Sat *-*-* 05..10:00/5:00", "OnCalendar=Mon..Sat *-*-* 11:00,05:00"]
+        "OnCalendar=Mon..Sat *-*-* 05..10:00/2:00", "OnCalendar=Mon..Sat *-*-* 11:00,02,04:00"]
     # Stopped before the image changes, started again after it.
     assert workflow.count("uzstock-live-board.timer") >= 2
     assert "uzstock-live-board.service" in workflow[:workflow.index("def worker(")]

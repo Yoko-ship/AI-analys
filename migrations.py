@@ -255,6 +255,13 @@ MIGRATIONS: tuple[Migration, ...] = (
                       ("regions_editor_json", "TEXT"),
                       ("regions_edited_by", "TEXT"),
                       ("regions_edited_at", "TEXT"))),
+    # The board during the session showed «—» for turnover: the uzse.uz strip
+    # states prices only. openinfo's screener keeps the day's running totals,
+    # and the live print now carries them until the evening statistics.
+    Migration(18, "live prints: the session's shares and сумы so far",
+              columns("catalog_last_trades",
+                      ("quantity", "REAL"),
+                      ("turnover", "REAL"))),
 )
 
 

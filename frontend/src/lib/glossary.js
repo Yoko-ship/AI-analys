@@ -59,9 +59,9 @@ export const TERMS = {
     uz: { term: "Bitim sanasi", def: "Qatordagi narx tegishli bo‘lgan sessiya. Sana ostidagi «yop.» — o‘zgarish hisoblanadigan baza sessiya yopilishi. Eski sana xato emas: bu qog‘oz bo‘yicha shundan beri bitim bo‘lmagan." },
   },
   volume: {
-    ru: { term: "Объём", def: "Оборот по бумаге за сессию в сумах — сумма всех сделок, а не количество бумаг. Считается по протоколу сделок биржи; под числом указано, из скольких сделок он сложился." },
-    en: { term: "Turnover", def: "The session's turnover in soum — the value of all trades, not the number of shares. Computed from the exchange's own trade log; the line beneath says how many trades make it up." },
-    uz: { term: "Aylanma", def: "Sessiya davomida qog‘oz bo‘yicha so‘mdagi aylanma — barcha bitimlar summasi, qog‘ozlar soni emas. Birjaning bitimlar bayonnomasi bo‘yicha hisoblanadi; ostida nechta bitimdan tashkil topgani ko‘rsatilgan." },
+    ru: { term: "Объём", def: "Оборот по бумаге за сессию в сумах — сумма всех сделок, а не количество бумаг. Считается по протоколу сделок биржи; под числом указано, из скольких сделок он сложился. Во время торгов это оборот на текущий момент, без числа сделок: оно появляется после закрытия." },
+    en: { term: "Turnover", def: "The session's turnover in soum — the value of all trades, not the number of shares. Computed from the exchange's own trade log; the line beneath says how many trades make it up. During trading it is the turnover so far, without a trade count: that comes after the close." },
+    uz: { term: "Aylanma", def: "Sessiya davomida qog‘oz bo‘yicha so‘mdagi aylanma — barcha bitimlar summasi, qog‘ozlar soni emas. Birjaning bitimlar bayonnomasi bo‘yicha hisoblanadi; ostida nechta bitimdan tashkil topgani ko‘rsatilgan. Savdo davomida bu hozirgacha bo‘lgan aylanma, bitimlar sonisiz: u yopilgandan keyin chiqadi." },
   },
   volQty: {
     ru: { term: "Объём (шт)", def: "Сколько бумаг перешло из рук в руки за сессию. В паре с оборотом в сумах показывает, крупными или мелкими лотами шла торговля." },

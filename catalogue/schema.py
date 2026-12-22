@@ -319,7 +319,8 @@ def _init_schema(conn: sqlite3.Connection) -> None:
 
         CREATE TABLE IF NOT EXISTS catalog_last_trades (
             isin TEXT PRIMARY KEY, ticker TEXT NOT NULL, market TEXT NOT NULL,
-            traded_at TEXT NOT NULL, price REAL NOT NULL, reference_price REAL
+            traded_at TEXT NOT NULL, price REAL NOT NULL, reference_price REAL,
+            quantity REAL, turnover REAL
         );
 
         CREATE TABLE IF NOT EXISTS catalog_quotes (
@@ -936,6 +937,12 @@ def _init_schema(conn: sqlite3.Connection) -> None:
             "ADD COLUMN catalog_visible INTEGER NOT NULL DEFAULT 1"
 
         )
+
+    # A live print's session so far: shares and сумы traded on its day.
+    have_prints = set(dbx.columns(conn, "catalog_last_trades"))
+    for col in ("quantity", "turnover"):
+        if col not in have_prints:
+            conn.execute(f"ALTER TABLE catalog_last_trades ADD COLUMN {col} REAL")
 
     have_hist = set(dbx.columns(conn, "catalog_quote_history"))
 

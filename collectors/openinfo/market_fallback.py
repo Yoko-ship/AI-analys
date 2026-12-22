@@ -197,10 +197,10 @@ def _verified_securities(grouped, iso_day, read_security):
     return verified, withheld
 
 
-def _session_boards(client, iso_day):
+def _session_boards(client, iso_day, markets=("STK", "BND")):
     """Group the screener's stock and bond board totals for this session by ISIN."""
     expected = defaultdict(dict)
-    for market in ("STK", "BND"):
+    for market in markets:
         for page in range(1, MAX_SESSION_PAGES + 1):
             payload = _json_get(client, "/iuzse/stock-screener/",
                                 {"mkt_id": market, "page_size": 100, "page": page})
@@ -218,6 +218,24 @@ def _session_boards(client, iso_day):
         else:
             raise ValueError("Market screener exceeds page budget")
     return expected
+
+
+def session_totals(iso_day: str, markets=("STK", "BND"), *, session: Any = None) -> dict[str, dict]:
+    """Each security's shares and сумы traded so far in the session, by ISIN.
+
+    The screener keeps a running total per board through the day (22.12.2026,
+    15:42: all 63 shares the uzse.uz strip printed, at the strip's own last
+    prices). Negotiated boards (T1, NC) are left out, as the exchange's own
+    bulletin and the evening statistics leave them out, so the evening's figure
+    only completes this one. It carries no count of trades.
+    """
+    totals: dict[str, dict] = {}
+    for isin, boards in _session_boards(session or _make_session(), iso_day, markets).items():
+        regular = [item for (_, board), item in boards.items() if board not in ts.NEGO_BOARD_IDS]
+        if regular:
+            totals[isin] = {"quantity": math.fsum(_number(i["trade_quantity"]) for i in regular),
+                            "turnover": round(math.fsum(_number(i["trade_volume"]) for i in regular), 2)}
+    return totals
 
 
 def _matches_board_turnover(rows, boards):

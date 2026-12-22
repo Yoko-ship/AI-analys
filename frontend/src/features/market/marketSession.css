@@ -149,6 +149,9 @@
   .market-session-stats dd { margin-top: 4px; font-size: 18px; }
   .market-session-stats small { margin-left: 4px; font-size: 12px; }
   .market-session-stats i { margin: 0 3px; }
+  /* «после закрытия» on its own line, so the three stats keep one row in every language. */
+  .market-session-stats:has(.market-session-later) { align-items: flex-start; }
+  .market-session-stats .market-session-later { display: block; max-width: 7.8em; margin: 4px 0 0; line-height: 1.2; white-space: normal; }
   .market-session-cloth { margin-top: 14px; }
   .market-session-cloth-head { margin-bottom: 8px; }
   .market-session-cloth-head p { font-size: 12px; }

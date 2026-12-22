@@ -56,6 +56,20 @@ describe("the session above the market board", () => {
     assert.deepEqual([mixed.turnover, mixed.trades], [null, null]);
   });
 
+  it("adds up the turnover the session has told so far, and not the trades it has not", () => {
+    // 22.12.2026, 15:42: openinfo's screener gave every last print the day's
+    // running turnover; a count of trades comes only with the evening statistics.
+    const print = (ticker, last, close, volume) => quote(ticker, last, close, volume,
+      { quantity: 10, trade_count: null, last_trade_only: true, last_trade_date: "2026-12-22", close_date: "2026-12-21" });
+    const live = marketSession(prepareMarketRows([print("BRBN", 82.02, 86.22, 1613063.6), print("SQBN", 13200, 13000, 121546262.38)]));
+    assert.deepEqual([live.turnover, live.trades], [1613063.6 + 121546262.38, null]);
+    assert.deepEqual(live.securities.map((s) => [s.ticker, s.turnover, s.trades]),
+      [["BRBN", 1613063.6, null], ["SQBN", 121546262.38, null]]);
+    // One print without its turnover still leaves the total unknown, not smaller.
+    const short = marketSession(prepareMarketRows([print("BRBN", 82.02, 86.22, 1613063.6), print("SQBN", 13200, 13000, null)]));
+    assert.deepEqual([short.turnover, short.securities[1].turnover], [null, null]);
+  });
+
   it("has nothing to state before quotes arrive", () => {
     assert.deepEqual(marketSession([]), { day: null, securities: [], turnover: 0, trades: 0, advancers: 0, decliners: 0 });
   });
