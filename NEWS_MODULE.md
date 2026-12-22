@@ -700,6 +700,21 @@ keep their region. The pictures are the listing's 450px ones: the article pages 
 1.0–2.4 MB each, too heavy for a feed. The site asks for a link back to it wherever its material
 is used; every card has one.
 
+**akm.ru** (2026-12-22, customer: «all news») is a Russian economic agency, read from its `/news/`
+listing: the RSS answers 403 and the sitemap's files 404. It is the first source with
+**`publish_all`**. By the rules for our market almost all of it would be dropped, so its stories
+pass the prefilter, the triage gate, the classifier's verdict and the noise floor. A story the
+classifier calls irrelevant is stored with `relevance_score` 0, a neutral tone and no tickers or
+regions; the news page lists such stories for 7 days, below ours in rank. The landing page, site
+search, sitemap, Telegram drafts, related stories and long reads leave them out
+(`news_store._only_our_market`): an agency with ~66 stories a weekday would push our market off
+every «newest few» list. `max_items` is 100, the listing's length, because the default of 40 a run
+would lose a third of a busy day.
+
+The site's footer forbids redistribution without a contract or AK&M's written permission. We keep
+the headline, our own summary and the link; `store_snippet: false` drops the publisher's teaser
+after classification, and no picture or article page is read.
+
 ### The second rating agency, the regional desk, and two that stay shut (2026-07-28)
 
 **`fitch`** joins `moodys` on the same `sitemap` adapter. Its `/rss/*` paths are dead — both

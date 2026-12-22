@@ -46,7 +46,7 @@ def require_claude_login() -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description="Collect, classify, and push Uzbek market news.")
     ap.add_argument("--source", help="only this source id")
-    ap.add_argument("--limit", type=int, default=40, help="max items per source")
+    ap.add_argument("--limit", type=int, help="max items per source (default: the source's own max_items, else 40)")
     ap.add_argument("--no-push", action="store_true", help="store locally, do not push to prod")
     ap.add_argument("--dry-run", action="store_true", help="fetch+classify, print, do not store/push")
     ap.add_argument("--backfill-images", action="store_true",
@@ -88,26 +88,27 @@ def main() -> None:
     run_id = uuid4().hex
     started_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     claude_client.reset_observed_rate_limits()
+    limit = args.limit or 40  # for the backfills; a collection run asks each source
     if args.rejudge:
         result = collectors_news_backfill.rejudge_source(args.rejudge, push=not args.no_push)
     elif args.purge_failed:
         result = collectors_news_backfill.purge_failed(push=not args.no_push)
     elif args.backfill_images:
-        result = collectors_news_backfill.backfill_images(limit=args.limit, push=not args.no_push)
+        result = collectors_news_backfill.backfill_images(limit=limit, push=not args.no_push)
     elif args.upgrade_images:
         result = collectors_news_backfill.upgrade_stored_images(push=not args.no_push)
     elif args.refresh_details:
-        result = collectors_news_backfill.backfill_details(limit=args.limit, push=not args.no_push,
+        result = collectors_news_backfill.backfill_details(limit=limit, push=not args.no_push,
                                   dry_run=args.dry_run, source_id=args.refresh_details,
                                   replace=True)
     elif args.backfill_details:
-        result = collectors_news_backfill.backfill_details(limit=args.limit, push=not args.no_push,
+        result = collectors_news_backfill.backfill_details(limit=limit, push=not args.no_push,
                                   dry_run=args.dry_run)
     elif args.backfill_translations:
-        result = collectors_news_backfill.backfill_translations(limit=max(args.limit, 60), push=not args.no_push,
+        result = collectors_news_backfill.backfill_translations(limit=max(limit, 60), push=not args.no_push,
                                        dry_run=args.dry_run)
     elif args.backfill_facts:
-        result = collectors_news_backfill.backfill_facts(limit=max(args.limit, 60), push=not args.no_push,
+        result = collectors_news_backfill.backfill_facts(limit=max(limit, 60), push=not args.no_push,
                                 dry_run=args.dry_run)
     else:
         require_claude_login()

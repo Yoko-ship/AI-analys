@@ -534,6 +534,9 @@ def rows_without_detail(*, limit: int = 20, days: int = 30,
         q.append("AND COALESCE(n.detail_ru, '') = ''")
     q.append("AND (n.published_at IS NULL OR n.published_at >= datetime('now', ?))")
     params: list[Any] = [f"-{int(days)} days"]
+    ours, ids = _only_our_market()
+    q.append(ours)
+    params.extend(ids)
     if source_ids:
         q.append(f"AND n.source_id IN ({','.join('?' * len(source_ids))})")
         params.extend(source_ids)
@@ -847,7 +850,7 @@ def _drop_noise(items: list[dict[str, Any]], min_relevance: float) -> list[dict[
         return items
     kept = []
     for it in items:
-        if it.get("source_id") in _AUTHORITATIVE_SOURCES:
+        if it.get("source_id") in _AUTHORITATIVE_SOURCES or _off_market(it):
             kept.append(it)
             continue
         if float(it.get("relevance_score") or 0.0) >= min_relevance:
@@ -908,6 +911,10 @@ def _same_story(a: tuple[Any, ...], b: tuple[Any, ...], threshold: float) -> boo
     a_t, a_s, a_nums, a_figs, a_when, a_rating, (a_source, a_title) = a
     b_t, b_s, b_nums, b_figs, b_when, b_rating, (b_source, b_title) = b
     if a_when and b_when and abs((a_when - b_when).total_seconds()) / 3600.0 > _DEDUP_WINDOW_H:
+        return False
+    # An agency published whole files the dollar, the euro and the yuan in one sentence each:
+    # of its own stories only the same headline is the same story.
+    if a_source == b_source and a_title != b_title and a_source in publish_all_source_ids():
         return False
     if a_rating and b_rating and a_rating[:2] == b_rating[:2] and a_rating[2] & b_rating[2]:
         return True
@@ -1066,6 +1073,7 @@ _ORIGINS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "news_s
 _international_ids: set[str] | None = None
 _hidden_ids: set[str] | None = None
 _disclosure_ids: set[str] | None = None
+_publish_all_ids: set[str] | None = None
 
 # A story classified as regulation is publishable only when it comes from the
 # regulator itself, from the statutory OpenInfo disclosure feed or from the
@@ -1118,6 +1126,45 @@ def international_source_ids() -> set[str]:
                            _ORIGINS_FILE)
             _international_ids = set()
     return _international_ids
+
+
+def publish_all_source_ids() -> set[str]:
+    """Sources whose every story is on the news page (``publish_all`` in the registry; cached, fail-soft)."""
+    global _publish_all_ids
+    if _publish_all_ids is None:
+        try:
+            with open(_ORIGINS_FILE, encoding="utf-8") as fh:
+                _publish_all_ids = {s["id"] for s in json.load(fh).get("sources", []) if s.get("publish_all") is True}
+        except (OSError, ValueError, KeyError):
+            logger.warning("could not read sources published whole from %s", _ORIGINS_FILE)
+            _publish_all_ids = set()
+    return _publish_all_ids
+
+
+def _off_market(item: dict[str, Any]) -> bool:
+    """A story shown only because its source is published whole: the collector scored it 0."""
+    return not float(item.get("relevance_score") or 0.0) and str(item.get("source_id") or "") in publish_all_source_ids()
+
+
+# How many days the news page lists such stories. Seventy a day for a whole period would pass
+# PERIOD_LIMIT within a month, so the page would lose stories it counts, and would make the
+# 90-day feed three times slower (measured 2026-12-22 on 6,200 rows: 3.7 s).
+_OFF_MARKET_DAYS = 7
+
+
+def _only_our_market(*, but_since: str | None = None) -> tuple[str, list[str]]:
+    """SQL (over ``n`` and ``p``) that leaves the stories of :func:`_off_market` out, or only
+    those older than ``but_since``.
+
+    The news page lists the latest of them by day among the rest. Everywhere else takes the
+    newest few stories, and an agency with seventy a day would leave no room there for our market.
+    """
+    ids = sorted(publish_all_source_ids())
+    if not ids:
+        return "", []
+    recent = " OR COALESCE(n.published_at, n.collected_at) >= ?" if but_since else ""
+    return (f" AND (COALESCE(p.relevance_score, 0) > 0 OR COALESCE(n.source_id, '') NOT IN ({','.join('?' * len(ids))}){recent})",
+            [*ids, *([but_since] if but_since else [])])
 
 
 def drop_hidden(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1524,6 +1571,9 @@ def get_news_feed(
     if hidden:
         q.append(f"AND COALESCE(n.source_id, '') NOT IN ({','.join('?' * len(hidden))})")
         params.extend(hidden)
+    ours, ours_params = _only_our_market(but_since=region_period(_OFF_MARKET_DAYS)["start"] if by_region else None)
+    q.append(ours)
+    params.extend(ours_params)
     # Regulatory news is primary-source only (customer, 2026-09-01). Apply the
     # rule even when no type is requested, so «Все» cannot reintroduce a press
     # retelling that the dedicated «Регулятор» tab correctly omits. Market and
@@ -1563,10 +1613,15 @@ def get_news_feed(
             source_params = list(params)
             threshold = _MIN_RELEVANCE if min_relevance is None else min_relevance
             if order == "rank" and threshold > 0:
-                exempt = sorted(_AUTHORITATIVE_SOURCES)
+                exempt, whole = sorted(_AUTHORITATIVE_SOURCES), sorted(publish_all_source_ids())
+                # The same stories _drop_noise keeps.
                 source_query.append(f"AND (COALESCE(p.relevance_score, 0) >= ? OR n.source_id IN "
-                                    f"({','.join('?' * len(exempt))}))")
+                                    f"({','.join('?' * len(exempt))})")
                 source_params.extend([threshold, *exempt])
+                if whole:
+                    source_query.append(f"OR COALESCE(p.relevance_score, 0) = 0 AND n.source_id IN ({','.join('?' * len(whole))})")
+                    source_params.extend(whole)
+                source_query.append(")")
             source_query.append(f"GROUP BY {byline}")
             rows = conn.execute(" ".join(source_query), source_params).fetchall()
             found = {r["publisher"]: r["stories"] for r in rows}
@@ -1744,7 +1799,7 @@ def get_related_news(news_id: int, *, limit: int = 6, days: int = 180) -> list[d
     conn = catalogue_storage.get_catalog_conn()
     base = conn.execute(
         """
-        SELECT n.id, n.source_id, n.title, n.summary_ru, n.published_at, p.type,
+        SELECT n.id, n.source_id, n.title, n.summary_ru, n.published_at, p.type, p.relevance_score,
                (SELECT GROUP_CONCAT(e.ticker) FROM news_entities e
                          WHERE e.news_id = n.id) AS tickers_csv
         FROM news n JOIN news_nlp p ON p.news_id = n.id WHERE n.id = ?
@@ -1783,10 +1838,13 @@ def get_related_news(news_id: int, *, limit: int = 6, days: int = 180) -> list[d
     # Always add a same-class reserve after the issuer-first rows. Raw row count is not a
     # useful stopping signal here: the first 24 rows can all be copies of one syndicated
     # event and collapse to a single story below.
-    if base["type"]:
+    # A story off our market has no such reserve: a Moscow flight and a Tashkent bank are both
+    # «market», and that is all they share.
+    if base["type"] and not _off_market(dict(base)):
+        ours, ids = _only_our_market()
         rows = conn.execute(
-            f"{select} WHERE p.type = ? AND n.id <> ? AND p.relevant = 1 {recent}",
-            (base["type"], news_id, window, fetch_cap),
+            f"{select} WHERE p.type = ? AND n.id <> ? AND p.relevant = 1{ours} {recent}",
+            (base["type"], news_id, *ids, window, fetch_cap),
         ).fetchall()
         for r in rows:
             if len(picked) >= fetch_cap * 2:

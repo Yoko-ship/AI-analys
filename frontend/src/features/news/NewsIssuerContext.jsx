@@ -64,7 +64,7 @@ export function NewsIssuerContext({
             }}>
                       <span className={`led-dot ${_TONE_CLS[n.tone] || "neu"}`} />
                       <span className="led-lt-t">{edHeadlineCached(n, language).text}</span>
-                      <span className="led-lt-s">{n.source}{n.published_at ? ` · ${newsRelTime(n.published_at, language)}` : ""}</span>
+                      <span className="led-lt-s">{n.source}{[newsRelTime(n.published_at, language)].map(age => age && ` · ${age}`)}</span>
                     </a>)}
                 </div>}
             </article>;

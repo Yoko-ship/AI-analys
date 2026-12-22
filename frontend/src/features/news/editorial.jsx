@@ -1,6 +1,7 @@
 
 
 import { localizedPath } from "../../lib/languagePath.js";
+import { clockTime } from "./newsFront.js";
 
 // A story's own page in the reader's language (/uz/news/{id} for Uzbek); an item
 // with no page of ours links to its source.
@@ -112,6 +113,8 @@ function newsRelTime(dateStr, language) {
   if (isNaN(d.getTime())) return String(dateStr);
   const diff = (Date.now() - d.getTime()) / 1000;
   const loc = language === "en" ? "en-US" : "ru-RU";
+  // Of a source that gives only the day, the hours since midnight are nobody's age.
+  if (diff < 86400 && !clockTime(dateStr)) return "";
   if (diff < 3600) { const m = Math.max(1, Math.floor(diff / 60)); return language === "en" ? `${m}m ago` : language === "uz" ? `${m} daq oldin` : `${m} мин назад`; }
   if (diff < 86400) { const h = Math.floor(diff / 3600); return language === "en" ? `${h}h ago` : language === "uz" ? `${h} soat oldin` : `${h} ч назад`; }
   if (diff < 86400 * 7) { const dd = Math.floor(diff / 86400); return language === "en" ? `${dd}d ago` : language === "uz" ? `${dd} kun oldin` : `${dd} дн назад`; }

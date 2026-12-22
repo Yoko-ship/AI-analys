@@ -15,6 +15,7 @@ const FILES = {
   "Moody's Ratings": "moodys.png",
   "Fitch Ratings": "fitch.png",
   "President.uz": "president.png",
+  "AK&M (Россия)": "akm.png",
   "NAPP (capital-market regulator)": "napp.png",
   "The Diplomat — Central Asia": "thediplomat.png",
   "IMF News": "imf.png",

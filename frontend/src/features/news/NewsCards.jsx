@@ -78,7 +78,7 @@ export function EdNewsCard({
             <span className="led-lang">{head.lang}</span>{head.original}
             {head.machine && <span className="led-mt">{etx.machine}</span>}
           </p>}
-        <div className="led-byline">{item.source && <b>{item.source}</b>}{item.published_at ? ` · ${newsRelTime(item.published_at, language)}` : ""}</div>
+        <div className="led-byline">{item.source && <b>{item.source}</b>}{[newsRelTime(item.published_at, language)].map(age => age && ` · ${age}`)}</div>
       </div>
     </a>;
 }

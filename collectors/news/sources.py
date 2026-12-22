@@ -326,7 +326,8 @@ def fetch_html_list(source: dict[str, Any], limit: int) -> list[dict[str, Any]]:
                 image = candidate
         url = urljoin(source["url"], href)
         items.append({
-            "url": _canonical_url(url),
+            # akm.ru answers 404 to its own address without the closing slash.
+            "url": _canonical_url(url) + ("/" if source.get("trailing_slash") else ""),
             "raw_url": url,
             "title": title,
             # Listings publish a blurb only sometimes (cbu.uz renders an empty node), and

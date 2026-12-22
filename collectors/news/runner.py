@@ -74,7 +74,7 @@ def _skip_triage(source: dict[str, Any], item: dict[str, Any]) -> bool:
     gate reads a 130-character teaser, has rejected 'Uzbekistan's Nuclear Power Plant Project
     Advances' at 0.2, and a triage rejection is stored for good.
     """
-    if source.get("skip_triage"):
+    if source.get("skip_triage") or source.get("publish_all"):
         return True
     pattern = source.get("skip_triage_filter")
     if not pattern:
@@ -83,7 +83,27 @@ def _skip_triage(source: dict[str, Any], item: dict[str, Any]) -> bool:
     return bool(re.search(pattern, text, re.I))
 
 
-def run(*, only: str | None = None, limit: int = 40, push: bool = True, dry_run: bool = False) -> dict[str, Any]:
+def _publish_anyway(record: dict[str, Any]) -> dict[str, Any]:
+    """The verdict on a story from a ``publish_all`` source, made fit to publish.
+
+    Such a source is on the page whole, whatever the classifier thinks of a story. One it
+    calls irrelevant keeps its summary and topic and says nothing about our issuers: score 0
+    is how ``news_store`` knows to show it on the news page only. «regulatory» is reserved for
+    the regulators' own sites on the read side, which would hide the story, so it becomes
+    «market».
+    """
+    record = {**record, "type": "market" if record.get("type") == "regulatory" else record.get("type")}
+    if record.get("relevant"):
+        return {**record, "relevance_score": max(float(record.get("relevance_score") or 0.0), news_store._MIN_RELEVANCE)}
+    return {**record, "relevant": True, "relevance_score": 0.0, "tone": "neutral", "tone_score": 0.0,
+            "impact": "none", "direction": "unclear", "tickers": [], "regions": []}
+
+
+# Items read from one source in a run, unless the source or --limit says otherwise.
+_DEFAULT_LIMIT = 40
+
+
+def run(*, only: str | None = None, limit: int | None = None, push: bool = True, dry_run: bool = False) -> dict[str, Any]:
     started = time.monotonic()
     sources = collectors_news_sources.load_sources(only)
     universe = collectors_news_issuers.build_universe()
@@ -93,9 +113,11 @@ def run(*, only: str | None = None, limit: int = 40, push: bool = True, dry_run:
     raw: list[dict[str, Any]] = []
     for src in sources:
         fetcher = _FETCHERS.get(src["type"], fetch_pending)
-        # A source may cap itself tighter than the CLI --limit (whole-site feeds whose
-        # extra volume is mostly non-market news); --limit stays the ceiling.
-        src_limit = min(limit, int(src.get("max_items") or limit))
+        # A source sets its own cap: lower for a whole-site feed that is mostly non-market
+        # news, higher for one published whole. A --limit given by hand is the ceiling.
+        src_limit = int(src.get("max_items") or limit or _DEFAULT_LIMIT)
+        if limit is not None:
+            src_limit = min(limit, src_limit)
         try:
             fetched = fetcher(src, src_limit)
         except Exception:  # noqa: BLE001 — one source must not kill the run
@@ -106,6 +128,7 @@ def run(*, only: str | None = None, limit: int = 40, push: bool = True, dry_run:
             it["source_id"] = src["id"]
             it["coverage_weight"] = src.get("coverage_weight", 0.5)
             it["skip_triage"] = _skip_triage(src, it)
+            it["publish_all"] = bool(src.get("publish_all"))
             # A source read through a url/title filter has had its relevance established
             # before any model saw it — see the gate-2 override below.
             it["filtered_to_our_market"] = bool(
@@ -167,7 +190,7 @@ def run(*, only: str | None = None, limit: int = 40, push: bool = True, dry_run:
     dropped: dict[str, int] = {}
     for it in fresh:
         # An issuer's own filing is market news by definition — never gate it.
-        junk = None if it.get("always_relevant") else prefilter_reject(it, universe)
+        junk = None if it.get("always_relevant") or it.get("publish_all") else prefilter_reject(it, universe)
         if junk:
             dropped[junk] = dropped.get(junk, 0) + 1
         else:
@@ -194,7 +217,7 @@ def run(*, only: str | None = None, limit: int = 40, push: bool = True, dry_run:
     # gate 1, batched: many items per call sharing one prompt.
     survivors: list[dict[str, Any]] = list(pre_gated)
     if pre_gated:
-        collectors_news_settings.logger.info("triage bypassed for %d item(s) from url-filtered source(s): %s",
+        collectors_news_settings.logger.info("triage bypassed for %d item(s) from source(s): %s",
                     len(pre_gated),
                     ", ".join(sorted({str(it.get("source_id")) for it in pre_gated})))
     for it, (passed, score) in zip(to_screen, screen_items(to_screen, usage=usage)):
@@ -233,6 +256,10 @@ def run(*, only: str | None = None, limit: int = 40, push: bool = True, dry_run:
             record["reason"] = (f"{cls.reason or 'model said not relevant'} — kept: the source "
                                 f"filter already matched an issuer")
             kept_by_filter += 1
+        if it.get("publish_all"):
+            record = _publish_anyway(record)
+        if by_id.get(it.get("source_id"), {}).get("store_snippet") is False:
+            record["snippet"] = ""
         records.append(record)
 
     for it, cls in zip(filings, classify_filings(filings, usage=usage)):

@@ -23,6 +23,9 @@
     "item_filter": "rss only: regex over title, summary, link and tags, applied before max_items, so a whole-site feed spends neither its cap nor a model call on other countries' news.",
     "tag_filter": "rss only: regex one of the entry's own tags must match.",
     "url_year": "sitemap only: regex whose group 1 is the year in the URL. An entry is kept only when <lastmod> falls in that year. For an archive sitemap with no publication dates.",
+    "trailing_slash": "html_list only: true = keep the closing slash of a story's address, for a site that answers 404 without it.",
+    "publish_all": "true = every story of the source goes on the news page: no prefilter, no triage, and the classifier's «not relevant» only marks it (relevance_score 0). Marked stories are listed for 7 days, get no long read and stay out of the landing page, search engines, Telegram drafts and related stories, which show our market only.",
+    "store_snippet": "false = the publisher's teaser is read by the classifier and not stored, for a source whose terms bar redistribution.",
     "page_meta": "sitemap only: true = read og:title and og:description from the head of each recent, filtered article, where the slug is cut short or loses signs ('us--25-million')."
   },
   "sources": [
@@ -453,6 +456,34 @@
         "image": ".img_box img"
       },
       "notes": "Asked for by the customer 2026-12-17. No RSS and an empty sitemap.xml, so the Russian listing is the only route; robots.txt allows everything. It shows the last 15 items, about 2.5 days at ~6 a day, so a daily run misses nothing. Mostly protocol (meetings, congratulations, condolences), so it faces the full relevance gate. The listing picture is 450px, about 20 KB. Do not swap it for the article page's photo: those are 1900px and 1.0-2.4 MB each (13 measured), too heavy for the feed. Article pages are readable."
+    },
+    {
+      "id": "akm",
+      "name": "AK&M (Россия)",
+      "type": "html_list",
+      "url": "https://www.akm.ru/news/",
+      "lang": [
+        "ru"
+      ],
+      "content": "snippet",
+      "coverage_weight": 0.3,
+      "legal": "avoid_fulltext",
+      "attribution": "AK&M (akm.ru)",
+      "enabled": true,
+      "crawl_delay_s": 10,
+      "max_items": 100,
+      "publish_all": true,
+      "store_snippet": false,
+      "trailing_slash": true,
+      "feed_image": false,
+      "article_body": false,
+      "list_selectors": {
+        "item": ".b-section-item--bighalf",
+        "title": ".b-section-item__title a",
+        "date": ".fa-clock-o + span",
+        "text": ".b-section-item__desc"
+      },
+      "notes": "Russian economic news agency; all of its news asked for by the customer 2026-12-22. TERMS: the site's footer allows personal use only and forbids free or commercial redistribution without a contract or AK&M's written permission (postmail@akm.ru), so we keep the headline, our own summary and the link: no teaser, no picture, no article read. Measured 2026-12-22: /rss/ answers 403 and the sitemap's files 404, so the listing is the only way in; it holds the latest 100 stories against 66 on a Monday, hence max_items 100 for a daily run. /press/ (companies' press releases) is a separate stream and is not read. robots.txt bars query and paging URLs only. Uzbekistan is rare here: 2 headlines in eight sections. Not marked international: that half of the feed is for English-language wires."
     },
     {
       "id": "napp",

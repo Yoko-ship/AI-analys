@@ -268,6 +268,9 @@ export function NewsArticleView({
   const host = newsHost(item.url);
   const tickers = Array.isArray(item.tickers) ? item.tickers : [];
   const sectors = Array.isArray(item.sectors) ? item.sectors : [];
+  // Score 0: the story is here because its agency is published whole (news_store._off_market).
+  const offMarket = item.relevance_score === 0;
+  const age = item.published_at ? newsRelTime(item.published_at, language) : "";
   const relevancePct = typeof item.relevance_score === "number" ? `${roundedDisplayValue(Math.max(0, Math.min(item.relevance_score, 1)) * 100)}%` : null;
   const toneScore = typeof item.tone_score === "number" ? `${item.tone_score >= 0 ? "+" : ""}${item.tone_score.toFixed(2)}` : "";
   return <div ref={contentRef} className="news-view led">
@@ -284,7 +287,7 @@ export function NewsArticleView({
             <div className="led-art-byline">
               {item.source && <b>{item.source}</b>}
               {item.published_at && <span>{newsAbsTime(item.published_at, language)}</span>}
-              {item.published_at && <span className="led-art-rel">{newsRelTime(item.published_at, language)}</span>}
+              {age && <span className="led-art-rel">{age}</span>}
             </div>
 
             {item.image_url && imgOk && <div className={`led-figure led-art-figure${imgSmall ? " is-small" : ""}`}>
@@ -356,7 +359,7 @@ export function NewsArticleView({
         </main>
 
         <aside className="led-rail">
-          <div className="led-panel">
+          {!offMarket && <div className="led-panel">
             <h4 className="led-panel-h">{tx.signal}</h4>
             <dl className="led-sig">
               <div><dt>{tx.tone}</dt><dd className={toneCls}>{etx.tone[item.tone] || item.tone} {toneScore}</dd></div>
@@ -366,7 +369,7 @@ export function NewsArticleView({
               {item.source && <div><dt>{tx.source}</dt><dd>{item.source}</dd></div>}
             </dl>
             {disclaimer && <p className="led-sig-note">{disclaimer}</p>}
-          </div>
+          </div>}
           <div className="led-panel">
             <h4 className="led-panel-h">{tx.about}</h4>
             <dl className="led-sig led-sig--rows">
