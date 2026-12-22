@@ -7,6 +7,7 @@ import migrations
 import os
 import reports_catalog as catalog_store
 import catalogue.market_store as catalogue_market_store
+from server import parallel
 import server.catalog.jobs as catalog_jobs
 import server.http as http
 import server.market.board as market_board
@@ -23,6 +24,7 @@ async def lifespan(app):
         await _on_startup(app)
         yield
     finally:
+        parallel.stop()
         await _stop_sector_analysis_worker(app)
         await asyncio.get_running_loop().run_in_executor(None, terminal_journal.flush)
 

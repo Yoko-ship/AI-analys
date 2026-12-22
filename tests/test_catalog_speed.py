@@ -81,7 +81,7 @@ def test_the_catalogue_key_follows_its_inputs_and_not_the_audit_runs(catalogue, 
                      "source_url, source_reference, reason, status, created_by, created_at) VALUES "
                      "('c1','CBSK','financials','NSBU',2026,3,'revenue',7,'u','r','x','draft','a','2026-12-22')")
     conn.close()
-    changed("a drafted correction")
+    assert peer_pack.fingerprint() == seen[-1], "a draft is not a decision and moves nothing"
     conn = get_catalog_conn()
     with conn:
         conn.execute("UPDATE data_corrections SET status='approved' WHERE id='c1'")
@@ -528,3 +528,80 @@ def test_a_bank_report_is_kept_whatever_its_age_but_not_while_its_source_is_awai
     for _ in range(2):
         bank_ratios._annual_report("HMKB", "2025", "separate")
     assert len(calls) == 3
+
+
+# ------------------------------------------------------------- the second review
+def test_readers_from_before_a_decision_do_not_undo_the_result_after_it():
+    from server.last_good import LastGood
+    builds, first = [], threading.Event()
+
+    def build():
+        builds.append(1)
+        if len(builds) == 1:
+            assert first.wait(5)
+        time.sleep(.02)
+        return len(builds)
+    kept, got = LastGood(build), []
+    readers = []
+    for floor in ("F0", "F1", "F2", "F3", "F4"):
+        readers.append(threading.Thread(target=lambda f=floor: got.append(kept.get("k", f))))
+        readers[-1].start()
+        time.sleep(.02)
+    first.set()
+    for reader in readers:
+        reader.join(5)
+    assert len(got) == 5 and len(builds) == 2, "one build begun after them all serves them all"
+
+
+def test_a_thread_that_cannot_start_does_not_leave_readers_waiting(monkeypatch):
+    from server import last_good
+    kept, real = last_good.LastGood(lambda: "table"), threading.Thread.start
+
+    def full(_self):
+        raise RuntimeError("can't start new thread")
+    monkeypatch.setattr(threading.Thread, "start", full)
+    with pytest.raises(RuntimeError):
+        kept.get("a")
+    monkeypatch.setattr(threading.Thread, "start", real)
+    assert kept.get("a") == "table"
+
+
+def test_the_nightly_sweep_moves_no_key(catalogue):
+    import catalogue.version as version
+    from catalogue.storage import get_catalog_conn
+    conn = get_catalog_conn()
+    with conn:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS catalog_comparative_years (ticker TEXT, form TEXT, year INTEGER, values_json TEXT, "
+            "source_year INTEGER, source_object_id TEXT, source_org_type TEXT, source_pub_date TEXT, updated_at TEXT)")
+        conn.execute("INSERT INTO catalog_comparative_years (ticker, form, year, values_json, source_year, source_object_id, updated_at) "
+                     "VALUES ('CBSK','NSBU',2020,'{}',2021,'1','2026-12-21 00:00:00')")
+    before = version.fingerprint()
+    with conn:
+        conn.execute("UPDATE catalog_comparative_years SET updated_at='2026-12-22 00:00:00'")
+    assert version.fingerprint() == before
+    with conn:
+        conn.execute("UPDATE catalog_comparative_years SET values_json='{\"revenue\": 1}'")
+    conn.close()
+    assert version.fingerprint() != before
+
+
+def test_batches_take_turns_and_a_stopping_server_drops_what_is_queued(monkeypatch):
+    from server import parallel
+    monkeypatch.setenv("CATALOG_PROCESSES", "2")
+    done = []
+    batch = threading.Thread(target=lambda: done.append(_error(parallel.each, time.sleep, [.4] * 40)))
+    batch.start()
+    assert _until(lambda: parallel._active is not None)
+    assert parallel._turn.locked(), "a second batch waits for this one"
+    started = time.monotonic()
+    parallel.stop()
+    batch.join(10)
+    assert time.monotonic() - started < 5 and done and done[0] is not None
+
+
+def _error(call, *args):
+    try:
+        call(*args)
+    except Exception as exc:  # noqa: BLE001
+        return exc

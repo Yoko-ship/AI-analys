@@ -43,6 +43,7 @@ class LastGood:
         self._build, self._max_age, self._max_stale = build, max_age, max_stale
         self._lock = threading.Lock()
         self._pending: Future | None = None
+        self._started = 0  # builds begun so far
         self.clear()
 
     def clear(self) -> None:
@@ -50,6 +51,7 @@ class LastGood:
             self._value: Any = _EMPTY
             self._key = self._floor = self._limit = None
             self._built = self._current = 0.0  # when it was built, when it was last known current
+            self._number = 0  # which build made it
 
     @property
     def refreshing(self) -> bool:
@@ -58,19 +60,25 @@ class LastGood:
     def _usable(self, floor: Any) -> bool:
         return self._value is not _EMPTY and self._floor == floor and now() - self._current <= self._max_stale
 
-    def _read(self, key: Any, floor: Any) -> tuple[Any, Future | None]:
+    def _read(self, key: Any, floor: Any, arrived: int) -> tuple[Any, Future | None]:
         """(what can be served now or _EMPTY, the build to wait for if nothing can)."""
         with self._lock:
             at = now()
+            if self._number > arrived:
+                # Begun after this reader asked, so it saw all the reader knew of. A
+                # reader from before a decision must not start a build over it.
+                return self._value, None
             if (self._value is not _EMPTY and (self._key, self._floor) == (key, floor)
                     and (self._limit is None or at - self._built <= self._limit)):
                 self._current = at
                 return self._value, None
             if self._pending is None:
-                self._pending = Future()
-                self._pending.set_running_or_notify_cancel()  # a reader who leaves cannot cancel it
+                build = Future()
+                build.set_running_or_notify_cancel()  # a reader who leaves cannot cancel it
                 # A thread of its own: readers wait without one, and a stopping server does not wait for it.
-                threading.Thread(target=self._run, args=(self._pending, key, floor), name="last-good", daemon=True).start()
+                threading.Thread(target=self._run, args=(build, self._started + 1, key, floor), name="last-good", daemon=True).start()
+                self._started += 1
+                self._pending = build
             return (self._value, None) if self._usable(floor) else (_EMPTY, self._pending)
 
     def peek(self, floor: Any = None) -> Any | None:
@@ -79,8 +87,9 @@ class LastGood:
             return self._value if self._usable(floor) else None
 
     def get(self, key: Any = None, floor: Any = None) -> Any:
+        arrived = self._started
         while True:
-            value, build = self._read(key, floor)
+            value, build = self._read(key, floor, arrived)
             if build is None:
                 return value
             # Round again: the build under way may have begun before `floor` changed.
@@ -88,13 +97,14 @@ class LastGood:
 
     async def aget(self, key: Any = None, floor: Any = None) -> Any:
         """`get` for a request: any number may wait without holding a thread."""
+        arrived = self._started
         while True:
-            value, build = self._read(key, floor)
+            value, build = self._read(key, floor, arrived)
             if build is None:
                 return value
             await asyncio.wrap_future(build)
 
-    def _run(self, build: Future, key: Any, floor: Any) -> None:
+    def _run(self, build: Future, number: int, key: Any, floor: Any) -> None:
         try:
             value, limit = self._build(), self._max_age
             if isinstance(value, Partial):
@@ -108,5 +118,6 @@ class LastGood:
         with self._lock:
             self._value, self._key, self._floor, self._limit = value, key, floor, limit
             self._built = self._current = now()
+            self._number = number
             self._pending = None
         build.set_result(None)

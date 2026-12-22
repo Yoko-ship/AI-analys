@@ -12,9 +12,12 @@ from concurrent.futures.process import BrokenProcessPool
 import logging
 import multiprocessing
 import os
+import threading
 from typing import Any, Callable, Iterable
 
 logger = logging.getLogger(__name__)
+_turn = threading.Lock()  # batches take turns: the limit is the server's, not each batch's
+_active: ProcessPoolExecutor | None = None
 # Starting a process takes about as long as reading two issuers.
 MIN_JOBS_EACH = 4
 
@@ -46,14 +49,25 @@ def _yield_to_requests() -> None:
 def each(task: Callable, jobs: Iterable) -> list[tuple[Any, str | None]]:
     """(result, None) or (None, error) for every job, in order. `task` is a
     module's own function: another process finds it by name."""
+    global _active
     jobs = list(jobs)
     count = workers(len(jobs))
     if count:
         try:
             # spawn: a copy of a process with running threads can deadlock.
-            with ProcessPoolExecutor(count, mp_context=multiprocessing.get_context("spawn"),
-                                     initializer=_yield_to_requests) as pool:
-                return [f.result() for f in [pool.submit(_tried, task, job) for job in jobs]]
+            with _turn, ProcessPoolExecutor(count, mp_context=multiprocessing.get_context("spawn"),
+                                            initializer=_yield_to_requests) as pool:
+                _active = pool
+                try:
+                    return [f.result() for f in [pool.submit(_tried, task, job) for job in jobs]]
+                finally:
+                    _active = None
         except (BrokenProcessPool, OSError):
             logger.exception("reading in several processes failed; reading in this one")
     return [_tried(task, job) for job in jobs]
+
+
+def stop() -> None:
+    """Drop the queued jobs of a running batch: a stopping server would wait for them all."""
+    if (pool := _active) is not None:
+        pool.shutdown(wait=False, cancel_futures=True)

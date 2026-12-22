@@ -25,14 +25,14 @@ _FIGURE_TABLES = (  # name, the column saves move, which rows
 _SMALL_TABLES = (
     ('catalog_company_imports', 'ticker, company_name, org_id, sector, status, catalog_visible'),
     ('catalog_companies', 'ticker, company_name, org_id'),
-    ('catalog_comparative_years', '*'),
+    ('catalog_comparative_years', 'ticker, form, year, values_json, source_year, source_object_id, source_org_type, source_pub_date'),
     ('catalog_structured_quarters', 'ticker, year, quarter, values_json'),
     ('catalog_microfinance_forms', 'version'),
 )
-# An administrator's decisions on published figures.
+# An administrator's decisions in force; a draft or a rejection changes no figure.
 _REVIEW_TABLES = (
-    ('data_publication_holds', 'ticker, form, year, quarter, status'),
-    ('data_corrections', 'id, status, value_thousands_uzs'),
+    ('data_publication_holds', 'ticker, form, year, quarter', " WHERE status='active'"),
+    ('data_corrections', 'id, value_thousands_uzs', " WHERE status='approved'"),
 )
 
 # table → (row count and last save, digest of its rows, when they were read)
@@ -65,8 +65,8 @@ def _content(conn, table, stamp, where) -> str:
 
 
 def _rows_of(conn, present, tables) -> str:
-    return ''.join(f"{table}:{_digest(conn.execute(f'SELECT {columns} FROM {table}'))};"
-                   for table, columns in tables if table in present)
+    return ''.join(f"{table}:{_digest(conn.execute(f'SELECT {columns} FROM {table}{where}'))};"
+                   for table, columns, where in tables if table in present)
 
 
 def reviews() -> str:
@@ -97,7 +97,7 @@ def fingerprint() -> str:
         for table, stamp, where in _FIGURE_TABLES:
             if table in present:
                 digest.update(f'{table}:{_content(c, table, stamp, where)};'.encode())
-        digest.update(_rows_of(c, present, _SMALL_TABLES + _REVIEW_TABLES).encode())
+        digest.update(_rows_of(c, present, (*((*table, '') for table in _SMALL_TABLES), *_REVIEW_TABLES)).encode())
         if 'financial_form_heads' in present:
             for row in c.execute("SELECT issuer_id,period_end,version_id FROM financial_form_heads "
                                  "WHERE standard='NSBU' AND scope='separate' ORDER BY issuer_id,period_end"):
