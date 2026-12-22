@@ -15,6 +15,7 @@ from typing import Any
 
 from server.catalog import filing_checks, issuer_compare, issuer_forms, issuer_model, issuer_quarters, issuer_view, peer_pack, usd_rates
 
+from server import parallel
 from server.last_good import LastGood, Partial
 
 logger = logging.getLogger(__name__)
@@ -308,23 +309,25 @@ def _bank_cbu(co, issuers) -> dict:
     return issuer_compare.cbu_at(co.grid, stored, aliases)
 
 
+def _registry_row(ticker: str) -> dict | None:
+    try:
+        view = statement(ticker)
+    except NotFiled:
+        return None
+    return issuer_compare.registry_row(ticker, view) if view.get('supported') else None
+
+
 def _registry_rows() -> list[dict] | Partial:
+    tickers = [t for t, iss in (peer_pack.build().get('issuers') or {}).items() if iss.get('kind')]
     out, failed = [], None
-    for t, iss in (peer_pack.build().get('issuers') or {}).items():
-        if not iss.get('kind'):
-            continue
-        try:
-            view = statement(t)
-        except NotFiled:
-            continue
-        except Exception as exc:  # noqa: BLE001 — one broken issuer must not empty the registry
-            logger.exception('registry: %s unavailable', t)
-            failed = exc
-            continue
-        if view.get('supported'):
-            out.append(issuer_compare.registry_row(t, view))
+    for ticker, (row, error) in zip(tickers, parallel.each(_registry_row, tickers)):
+        if error:  # one broken issuer must not empty the registry
+            logger.error('registry: %s unavailable: %s', ticker, error)
+            failed = error
+        elif row:
+            out.append(row)
     if failed and not out:
-        raise RuntimeError('no issuer could be read') from failed
+        raise RuntimeError(f'no issuer could be read: {failed}')
     return Partial(out) if failed else out
 
 

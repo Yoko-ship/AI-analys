@@ -96,6 +96,7 @@ def fresh_catalogue_tables(monkeypatch):
     data into another's, nor be built behind a test's app."""
     import sys
     monkeypatch.setenv("CATALOG_WARM", "0")
+    monkeypatch.setenv("CATALOG_PROCESSES", "0")  # a test's stand-ins do not reach another process
     yield
     for name in ("catalogue.version", "server.terminal.market_table", "server.terminal.histories", "server.catalog.peer_pack", "server.catalog.issuer_service"):
         store = sys.modules.get(name)

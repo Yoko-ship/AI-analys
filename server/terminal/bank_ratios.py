@@ -60,7 +60,7 @@ def _annual_report(ticker, period, scope):
         report = sector_report(resolve_issuer(ticker), 'nsbu', period, scope, 'ru',
                                persist=False, source_reader=cached_report_excel_data)
         # A report still waiting for its source is asked for again next time.
-        if not report.get('source_refresh_failed') and report.get('status') == 'available':
+        if not report.get('source_refresh_failed') and report.get('status') in {'available', 'stale'}:
             histories.keep(key, state, report)
     return report
 

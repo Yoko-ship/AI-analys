@@ -15,6 +15,7 @@ import logging
 from typing import Any
 
 from catalogue.version import fingerprint, reviews
+from server import parallel
 from server.catalog import issuer_forms
 from server.last_good import LastGood, Partial
 
@@ -145,17 +146,15 @@ def _issuer(company):
 
 def _read_all() -> dict[str, Any] | Partial:
     key, issuers, failed = fingerprint(), {}, None
-    for company in universe():
-        try:
-            issuer = _issuer(company)
-        except Exception as exc:  # noqa: BLE001 — one broken filing must not empty the group
-            logger.exception("peer pack: %s unavailable", company.get('ticker'))
-            failed = exc
-            continue
-        if issuer:
+    companies = universe()
+    for company, (issuer, error) in zip(companies, parallel.each(_issuer, companies)):
+        if error:  # one broken filing must not empty the group
+            logger.error("peer pack: %s unavailable: %s", company.get('ticker'), error)
+            failed = error
+        elif issuer:
             issuers[company['ticker']] = issuer
     if failed and not issuers:
-        raise RuntimeError('no issuer could be read') from failed
+        raise RuntimeError(f'no issuer could be read: {failed}')
     pack = {'ok': True, 'unit': 'UZS_thousand', 'from_year': FROM_YEAR, 'version': key, 'issuers': issuers}
     return Partial(pack) if failed else pack
 

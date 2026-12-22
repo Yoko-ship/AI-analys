@@ -4,20 +4,25 @@
 all read the same rows: each issuer's latest annual figures beside today's
 price. Reading every issuer's reports takes tens of seconds of CPU, so no
 request does it for itself: the table is rebuilt in the background when a
-filing or a reviewed figure changes, and every MAX_AGE_S for the prices, which
-reuses the reports already read (`histories`). server.catalog.jobs keeps the
+filing, a reviewed figure or a price changes. A price reuses the reports
+already read (`histories`). server.catalog.jobs keeps the
 NSBU one warm.
 """
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import threading
 from typing import Any
 
+from catalogue import read_batch
+import catalogue.market_store as market_store
 import catalogue.version as catalogue_version
+from server import parallel
 from server.last_good import LastGood
+from server.terminal import histories
 
-# Quotes load every five minutes while the exchange is open.
+# For what `_state` does not cover: dividends, central bank rates.
 MAX_AGE_S = 5 * 60
 
 _tables: dict[tuple[str, str], LastGood] = {}
@@ -28,14 +33,36 @@ def version() -> str:
     return catalogue_version.fingerprint()
 
 
-def _state() -> tuple[str, str]:
+def _state() -> tuple[tuple[str, str], str]:
     """(what the table is current for, what it must never be served without)."""
-    return version(), catalogue_version.reviews()
+    return (version(), prices()), catalogue_version.reviews()
 
 
 def _build(form: str, scope: str) -> dict[str, Any]:
     from server.terminal import service
-    return asyncio.run(service.screener(form, scope))
+    with read_batch.scope():  # one filing state for the reports and the rows
+        if form == "NSBU":
+            _read_reports()
+        return asyncio.run(service.screener(form, scope))
+
+
+def _read_reports() -> None:
+    """Read the issuers not kept yet on several processors. One that fails is
+    left to the screener, which reads it itself and names the reason."""
+    from server.terminal import service
+    state = histories.version()
+    jobs = [(c["ticker"], c["kind"], state) for c in service.universe() if histories.get(("series", c["ticker"]), state) is None]
+    if parallel.workers(len(jobs)):
+        for entries, _ in parallel.each(service.read_reports, jobs):
+            for entry in entries or ():
+                histories.keep(*entry)
+
+
+def prices() -> str:
+    """Changes when a price, a market value or a share count does."""
+    rows = [{k: v for k, v in row.items() if k != "updated_at"}
+            for stored in (market_store.get_all_quotes(), market_store.get_all_listings()) for row in stored.values()]
+    return hashlib.sha256("\n".join(sorted(map(str, rows))).encode()).hexdigest()
 
 
 def _table(form: str, scope: str) -> LastGood:

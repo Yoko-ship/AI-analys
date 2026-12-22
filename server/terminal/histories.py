@@ -43,6 +43,12 @@ def keep(key: tuple, state: str, value: Any) -> None:
         _kept[key] = (state, now(), value)
 
 
+def of(ticker: str) -> list[tuple[tuple, str, Any]]:
+    """What is kept for one issuer, as `keep` takes it."""
+    with _lock:
+        return [(key, state, value) for key, (state, _, value) in _kept.items() if key[1] == ticker]
+
+
 def clear() -> None:
     with _lock:
         _kept.clear()

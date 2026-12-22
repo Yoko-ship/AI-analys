@@ -34,7 +34,7 @@ function Calculating() {
   const [late, setLate] = React.useState(false);
   React.useEffect(() => { const timer = setTimeout(() => setLate(true), EXPLAIN_AFTER_MS); return () => clearTimeout(timer); }, []);
   return <div className="tabc"><div className="card box"><b>{t('Считаем оценку…')}</b><div className="progress" role="progressbar" aria-label={t('Считаем оценку')}><i /></div>
-    {late && <p className="smallnote" role="status">{t('Дольше обычного: скорее всего, сервер заново читает отчёты эмитентов. Это займёт до пары минут, другие вкладки можно открывать.')}</p>}</div></div>;
+    {late && <p className="smallnote" role="status">{t('Дольше обычного: скорее всего, сервер заново читает отчёты эмитентов. Обычно это меньше минуты, другие вкладки можно открывать.')}</p>}</div></div>;
 }
 
 export function ValuationTab({ ctx }) {

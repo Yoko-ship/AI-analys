@@ -212,6 +212,22 @@ async def _history(ticker, form, scope):
     return data
 
 
+def read_reports(job):
+    """Everything the market table reads from one issuer's reports, for
+    `histories.keep`. Runs in a process of its own (server.parallel)."""
+    from catalogue import read_batch
+    ticker, kind, state = job
+    with read_batch.scope():
+        read_batch.get("catalogue_version", lambda: state)  # the state the caller read before any report
+        row = analytics.snapshot(asyncio.run(_history(ticker, "NSBU", "separate")), kind=kind)
+        if kind == "bank" and row.get("period") and row.get("assets") is not None and row.get("net_profit") is not None:
+            try:
+                bank_ratios._annual_report(ticker, row["period"], "separate")
+            except Exception:  # noqa: BLE001 — the table asks again and says what is missing
+                logger.warning("Bank annual report unavailable for %s", ticker, exc_info=True)
+    return histories.of(ticker)
+
+
 async def own_row(ticker, form="NSBU", scope="separate"):
     """The screener's answer with one issuer's row, for a reader of that row
     alone. It reads one history, so it does not queue behind a whole screener."""

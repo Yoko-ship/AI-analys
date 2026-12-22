@@ -453,3 +453,78 @@ def test_every_input_of_a_history_moves_the_key(catalogue, sql):
         conn.execute(sql)
     conn.close()
     assert version.fingerprint() != before
+
+
+# ------------------------------------------------ many issuers, several processors
+def test_issuers_are_read_on_several_processors(monkeypatch):
+    from server import parallel
+    monkeypatch.setenv("CATALOG_PROCESSES", "2")
+    jobs = ["1", "2", "x", "4", "5", "6", "7", "8"]
+    answers = parallel.each(int, jobs)
+    assert [value for value, _ in answers] == [1, 2, None, 4, 5, 6, 7, 8]
+    assert [error is not None for _, error in answers] == [job == "x" for job in jobs], "one failure is its own"
+    monkeypatch.setenv("CATALOG_PROCESSES", "0")
+    assert [value for value, _ in parallel.each(int, jobs)] == [1, 2, None, 4, 5, 6, 7, 8]
+
+
+def test_processes_that_cannot_start_leave_the_work_to_this_one(monkeypatch):
+    from concurrent.futures.process import BrokenProcessPool
+    from server import parallel
+
+    def broken(*_, **__):
+        raise BrokenProcessPool("no memory")
+    monkeypatch.setenv("CATALOG_PROCESSES", "4")
+    monkeypatch.setattr(parallel, "ProcessPoolExecutor", broken)
+    assert [value for value, _ in parallel.each(int, "12345678")] == [1, 2, 3, 4, 5, 6, 7, 8]
+
+
+def test_the_table_takes_what_other_processes_read(market, monkeypatch):
+    from server import parallel
+    from server.terminal import market_table, service
+    fresh = asyncio.run(service.screener())["rows"]
+    from server.terminal import histories
+    histories.clear()
+    market.clear()
+    sent = []
+
+    def each(task, jobs):
+        sent.extend(jobs)
+        answers = [(task(job), None) for job in jobs]
+        histories.clear()  # what another process keeps stays there
+        market.clear()
+        return answers
+    monkeypatch.setattr(parallel, "workers", lambda n: 8 if n else 0)
+    monkeypatch.setattr(parallel, "each", each)
+    assert market_table.read()["rows"] == fresh
+    assert len(sent) == 71 and market == [], "nothing is read a second time"
+
+
+def test_new_prices_rebuild_the_table_at_once(market, monkeypatch):
+    from server.terminal import market_table, service
+    price = [100.0]
+    monkeypatch.setattr(market_table, "prices", lambda: str(price[0]))
+    monkeypatch.setattr(service, "market_context", lambda: {"T1": {"price": price[0], "market_cap": 9000}})
+
+    def shown():
+        return next(r for r in market_table.read()["rows"] if r["ticker"] == "T1")["price"]
+    assert shown() == 100
+    price[0] = 101.0
+    assert _until(lambda: shown() == 101)
+
+
+def test_a_bank_report_is_kept_whatever_its_age_but_not_while_its_source_is_awaited(monkeypatch):
+    # Production marks every bank's report «stale» (17 of 17 on 2026-12-22).
+    import issuer_financials
+    import sector_report_service
+    from server.terminal import bank_ratios, histories
+    calls, answer = [], [{"status": "stale"}]
+    monkeypatch.setattr(histories, "version", lambda: "v")
+    monkeypatch.setattr(issuer_financials, "resolve_issuer", lambda t: {"id": 1, "ticker": t})
+    monkeypatch.setattr(sector_report_service, "sector_report", lambda *a, **k: calls.append(1) or answer[0])
+    for _ in range(2):
+        bank_ratios._annual_report("AGBA", "2025", "separate")
+    assert len(calls) == 1
+    answer[0] = {"status": "stale", "source_refresh_failed": True}
+    for _ in range(2):
+        bank_ratios._annual_report("HMKB", "2025", "separate")
+    assert len(calls) == 3

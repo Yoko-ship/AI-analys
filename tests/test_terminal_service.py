@@ -73,7 +73,7 @@ def test_hmkb_annual_bank_ratios_reach_screener_and_issuer(monkeypatch):
     assert 'nim' not in row['metric_reasons']
     snap=asyncio.run(service.issuer('HMKB'))['snapshot']
     assert snap['nim']==row['nim'] and snap['cost_of_risk']==row['cost_of_risk']
-    assert calls==[('nsbu','2025','separate')]*2
+    assert calls==[('nsbu','2025','separate')], 'both screens read one report'
 
 
 @pytest.mark.parametrize('case',['period','scope','standard','blocked','amount','quarantine'])

@@ -559,7 +559,7 @@ export const DICT = {
   "ошибка в тысячах / миллионах": ["minglar / millionlarda xato","thousands / millions error"],
   "Ошибок нет": ["Xatolar yo'q","No errors"],
   "п.п.": ["p.p.","pp"],
-  "Дольше обычного: скорее всего, сервер заново читает отчёты эмитентов. Это займёт до пары минут, другие вкладки можно открывать.": ["Odatdagidan uzoqroq: ehtimol, server emitentlar hisobotlarini qayta o'qimoqda. Bu bir-ikki daqiqagacha davom etadi, boshqa yorliqlarni ochish mumkin.","Longer than usual: the server is probably re-reading the issuers' reports. This takes up to a couple of minutes; you can open other tabs."],
+  "Дольше обычного: скорее всего, сервер заново читает отчёты эмитентов. Обычно это меньше минуты, другие вкладки можно открывать.": ["Odatdagidan uzoqroq: ehtimol, server emitentlar hisobotlarini qayta o'qimoqda. Odatda bu bir daqiqadan kam davom etadi, boshqa yorliqlarni ochish mumkin.","Longer than usual: the server is probably re-reading the issuers' reports. It usually takes less than a minute; you can open other tabs."],
   "Период и суммы": ["Davr va summalar","Period and amounts"],
   "По аналогам — капитал": ["Analoglar bo'yicha — kapital","Peers — equity"],
   "По аналогам — прибыль": ["Analoglar bo'yicha — foyda","Peers — earnings"],
