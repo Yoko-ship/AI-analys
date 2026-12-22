@@ -340,7 +340,8 @@ def test_a_parser_change_reopens_the_stored_periods(tmp_path, monkeypatch):
     import types
     import catalogue.parsing as catalogue_parsing
     import financial_analysis.balance_subtotals as balance_subtotals
-    assert {catalogue_parsing, balance_subtotals} <= set(history._PARSE_MODULES)
+    import nsbu_cash
+    assert {catalogue_parsing, balance_subtotals, nsbu_cash} <= set(history._PARSE_MODULES)
     parser = tmp_path / "parser.py"
     parser.write_text("v1")
     monkeypatch.setattr(history, "_PARSE_MODULES", (types.SimpleNamespace(__file__=str(parser)),))

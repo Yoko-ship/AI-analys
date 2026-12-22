@@ -97,11 +97,12 @@ _FINANCIAL_PASSPORT_DERIVED = {
 _STORED_STATES = {"valid": "validated", "warn": "parsed", "blocked": "rejected"}
 
 
-# The stored form's lines a cached field may be read from, in the parse's
-# order: cash is the settlement account (стр.340) and, where that account is
-# not filled in, the «Денежные средства, всего» roll-up (catalogue.parsing
-# ._extract_cash). Every other field is its own line.
-_STORED_LINES = {"cash": ("bank_accounts", "cash")}
+# The stored form's lines a cached field may be read from, where that is not
+# the field's own line. Cash is its own line now — the «Денежные средства,
+# всего» roll-up (nsbu_cash) — so a settlement account holding the same sum
+# must never be named in its place; a cash figure rebuilt from the accounts is
+# no single line and gets no line passport.
+_STORED_LINES: dict[str, tuple[str, ...]] = {}
 
 
 def _corrected(ticker: str, year: int, quarter: int, source_field: str) -> bool:

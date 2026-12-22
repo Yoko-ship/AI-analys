@@ -191,39 +191,66 @@ def _jsc_balance(rows: list[dict]) -> dict:
 
 
 class TestWhichLineTheBoardServes:
-    """«Наличность в кассе» is стр.5100 and «Общие обязательства» the published
-    subtotal — the two lines the issuer's own xlsx prints under those headings."""
+    """«Наличность в кассе» is the «Денежные средства, всего» roll-up and «Общие
+    обязательства» the published subtotal — both found by their wording, never by
+    the line number, so the jsc form (стр.320) and the insurance one (стр.410)
+    read alike."""
 
-    def test_cash_is_the_settlement_account_not_the_roll_up(self) -> None:
-        # O'zMK 2026 Q2: 1 181 472 863 in cash altogether, of which 48 214 510
-        # actually sits on the settlement account — the rest is FX and equivalents.
+    def test_cash_is_the_roll_up_not_the_settlement_account(self) -> None:
+        # CBSK 2026 Q3: 5 159 180 in cash altogether, nearly all of it in the till
+        # (5000), with the settlement account (5100) at nought. The board served
+        # that nought as the company's cash.
         m = orc.extract_metrics(_jsc_balance([
             _bal("320", "Денежные средства, всего (стр.330+340+350+360), в том числе:",
-                 "1181472863.00"),
-            _bal("330", "Денежные средства в кассе (5000)", "2210190.00"),
-            _bal("340", "Денежные средства на расчетном счете (5100)", "48214510.00"),
-            _bal("350", "Денежные средства в иностранной валюте (5200)", "608537783.00"),
-        ]))
-        assert m["cash"] == 48_214_510.0
-
-    def test_an_emptied_settlement_account_stays_zero(self) -> None:
-        # Uzum Sarmoya 2026 Q2. The trap: стр.340 ends the period at nought and
-        # carries its opening balance beside it, so "first non-zero" would serve
-        # a sum the issuer had in January as the money it holds today.
-        m = orc.extract_metrics(_jsc_balance([
-            _bal("320", "Денежные средства, всего (стр.330+340+350+360)",
-                 "39087745.19", "27377071.98"),
-            _bal("330", "Денежные средства в кассе (5000)", "0.00"),
-            _bal("340", "Денежные средства на расчетном счете (5100)", "0.00", "27377071.98"),
+                 "5159180.00", "190894.00"),
+            _bal("330", "Денежные средства в кассе (5000)", "5154302.00", "185325.00"),
+            _bal("340", "Денежные средства на расчетном счете (5100)", "0.00"),
+            _bal("350", "Денежные средства а иностранной валюте (5200)", "0.00"),
             _bal("360", "Денежные средства и эквиваленты (5500, 5800, 5700)",
-                 "39087745.19", "27377071.98"),
+                 "4878.00", "5569.00"),
         ]))
-        assert m["cash"] == 0.0
+        assert m["cash"] == 5_159_180.0
 
-    def test_a_roll_up_with_no_breakdown_at_all_stands_in(self) -> None:
-        # AGMK 2026 Q2: 688 238 787 in cash and not one of the accounts under it
-        # filled in — the filing states no settlement-account figure to serve, so
-        # a 0 there would be ours, not the issuer's.
+    def test_fx_and_equivalents_count_as_cash(self) -> None:
+        # MIQE 2026 Q3: every sum of it in equivalents, the settlement account empty.
+        m = orc.extract_metrics(_jsc_balance([
+            _bal("320", "Денежные средства, всего (стр.330+340+350+360), в том числе:",
+                 "225385.00", "2962020.00"),
+            _bal("330", "Денежные средства в кассе (5000)", "0.00"),
+            _bal("340", "Денежные средства на расчетном счете (5100)", "0.00", "18300.00"),
+            _bal("350", "Денежные средства а иностранной валюте (5200)", "0.00"),
+            _bal("360", "Денежные средства и эквиваленты (5500, 5800, 5700)",
+                 "225385.00", "2943720.00"),
+        ]))
+        assert m["cash"] == 225_385.0
+
+    def test_the_insurance_roll_up_is_read_by_its_wording(self) -> None:
+        # Same line on the insurance form under another number (стр.410).
+        detail = _jsc_balance([
+            _bal("410", "Денежные средства, всего (стр. 420+430+440+450), в том числе:",
+                 "51775633.00"),
+            _bal("430", "Денежные средства на расчетном счете (5100)", "34405159.00"),
+        ])
+        detail["org_type"] = "insurance"
+        assert orc.extract_metrics(detail)["cash"] == 51_775_633.0
+
+    def test_an_unfilled_roll_up_is_rebuilt_from_its_accounts(self) -> None:
+        # Openinfo jsc report 19239 (2026 Q3): the issuer filled every account and
+        # left «Денежные средства, всего» at nought for the period end. The
+        # opening 1 370 014 beside it is a sum the company no longer reports.
+        m = orc.extract_metrics(_jsc_balance([
+            _bal("320", "Денежные средства, всего (стр.330+340+350+360), в том числе:",
+                 "0.00", "1370014.00"),
+            _bal("330", "Денежные средства в кассе (5000)", "43.00", "7.00"),
+            _bal("340", "Денежные средства на расчетном счете (5100)", "598064.00", "45707.00"),
+            _bal("350", "Денежные средства в иностранной валюте (5200)", "139147.00"),
+            _bal("360", "Прочие денежные средства и эквиваленты (5500, 5600, 5700)",
+                 "1059431.00", "1324300.00"),
+        ]))
+        assert m["cash"] == 1_796_685.0
+
+    def test_a_roll_up_with_no_breakdown_at_all_stands(self) -> None:
+        # AGMK 2026 Q2: 688 238 787 in cash and not one account under it filled in.
         m = orc.extract_metrics(_jsc_balance([
             _bal("320", "Денежные средства, всего (стр.330+340+350+360), в том числе:",
                  "688238787.00"),
@@ -234,22 +261,15 @@ class TestWhichLineTheBoardServes:
         ]))
         assert m["cash"] == 688_238_787.0
 
-    def test_a_zero_account_beside_a_filled_breakdown_stays_zero(self) -> None:
-        # SANE 2026 Q2: the operating account is empty and the money sits in
-        # equivalents. The breakdown IS published, so the zero is the position.
+    def test_a_company_with_no_cash_at_all_reads_zero(self) -> None:
+        # A roll-up and every account at nought for the period end is a real
+        # position; the opening balance beside it must not stand in.
         m = orc.extract_metrics(_jsc_balance([
-            _bal("320", "Денежные средства, всего (стр.330+340+350+360)", "490000.00"),
-            _bal("330", "Денежные средства в кассе (5000)", "0.00"),
-            _bal("340", "Денежные средства на расчетном счете (5100)", "0.00", "103006.00"),
-            _bal("360", "Денежные средства и эквиваленты (5500, 5800, 5700)", "490000.00"),
+            _bal("320", "Денежные средства, всего (стр.330+340+350+360)", "0.00", "27377071.98"),
+            _bal("340", "Денежные средства на расчетном счете (5100)", "0.00", "27377071.98"),
+            _bal("600", "Текущие обязательства, всего (стр.610+630)", "1.00", "1.00"),
         ]))
         assert m["cash"] == 0.0
-
-    def test_a_form_without_a_5100_line_keeps_the_roll_up(self) -> None:
-        m = orc.extract_metrics(_jsc_balance([
-            _bal("320", "Денежные средства, всего (стр.330+340+350+360)", "144768.24"),
-        ]))
-        assert m["cash"] == 144_768.24
 
     def test_liabilities_come_from_the_published_subtotal(self) -> None:
         # BIOK 2026 Q2: стр.490 ends at 0 after a 9 000 000 repayment, so re-adding
@@ -315,6 +335,7 @@ class TestWhichLineTheBoardServes:
         # period end in value1. The column is chosen once for the statement, so
         # this still reads — what it must not do is choose per row.
         m = orc.extract_metrics(_jsc_balance([
+            _bal("320", "Денежные средства, всего (стр.330+340+350+360)", "0.00", "123.00"),
             _bal("340", "Денежные средства на расчетном счете (5100)", "0.00", "123.00"),
             _bal("490", "Долгосрочные обязательства, всего (стр.500)", "0.00", "400.00"),
             _bal("600", "Текущие обязательства, всего (стр.610)", "0.00", "600.00"),
@@ -333,8 +354,8 @@ def _jsc_detail(reporting_year: str, revenue: float, net: float,
     The balance sheet keeps the shape the form actually has: cash split into the
     roll-up (стр.320) and the settlement account under it (стр.340), obligations
     split into the two parts and the subtotal that sums them (стр.770). `cash` is
-    the settlement account and `liabilities` the subtotal — the two figures the
-    board serves.
+    the settlement account, with 7 more in FX under the roll-up when it is not
+    nought; `liabilities` is the subtotal the board serves.
     """
     def pair(value: float) -> dict:
         # value3/value4 is the reporting period; value1/value2 the comparative.

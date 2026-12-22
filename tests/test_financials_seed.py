@@ -117,9 +117,9 @@ def test_a_seeded_period_takes_no_other_filing_in_its_place(tmp_path, monkeypatc
 
 
 def test_the_bundled_seed_holds_no_figure_the_old_extractor_misread():
-    # The July extractor read «Денежные средства, всего» (line 320) where today's
-    # parser reads the settlement account (5100): 19 of the 27 rows a cached
-    # workbook could check (audit of 21.12.2026). No seed row carries cash.
+    # The seed's July cash disagreed with the parser of 21.12.2026 on 19 of the
+    # 27 rows a cached workbook could check, so it was withdrawn. No seed row
+    # carries cash: the parse states it, by today's rule (nsbu_cash).
     seed = json.loads(Path('financials_seed.json').read_text(encoding='utf-8'))
     assert seed['rows'] and not [r['ticker'] for r in seed['rows'] if r.get('cash') is not None]
     withdrawn = {(r['ticker'], r['year'], r['quarter']) for r in seed['withdrawn']}

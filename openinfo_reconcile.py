@@ -44,8 +44,8 @@ Row map:
   jsc+ins   liabilities = the published obligations subtotal — "ИТОГО ПО II
             РАЗДЕЛУ (стр. 490+600)" on the jsc form, "Итого по разделу III
             (стр. 730+930)" on the insurance one — re-adding the two parts only
-            when a filing omits it; cash = "Денежные средства на расчетном счете
-            (5100)", not the "Денежные средства, всего" roll-up.
+            when a filing omits it; cash = the "Денежные средства, всего"
+            roll-up, found by its wording (nsbu_cash).
   microfin  same shape as bank (single-column P&L) except cash, which the
             microfinance form calls "Денежные средства в кассе…".
 
@@ -61,6 +61,7 @@ import re
 import openinfo_http as _http
 from openinfo_id_cache import IdCache
 from numeric_parse import parse_decimal
+import nsbu_cash
 
 log = logging.getLogger(__name__)
 
@@ -351,34 +352,6 @@ def _by_tnum(rows, tnum):
     return None
 
 
-_FORMULA_RE = re.compile(r"стр\.?\s*([\d\s+]+)")
-
-
-def _formula_tnums(title):
-    """The line numbers a form's «(стр.330+340+350+360)» formula names."""
-    m = _FORMULA_RE.search(_norm(title))
-    return re.findall(r"\d+", m.group(1)) if m else []
-
-
-def _breakdown_is_blank(rows, total_row, key):
-    """True when a roll-up carries a figure but every line it sums reads nought.
-
-    Then the issuer filed the total and skipped the breakdown, so there is no
-    per-account figure in the filing to serve — as opposed to an account that
-    really is empty, which shows up as a zero beside non-zero siblings. AGMK's
-    2026 Q2 balance is the case that needs telling apart: «Денежные средства,
-    всего» 688 238 787 with 5000, 5100, 5200 and 5500 all at nought.
-    """
-    if total_row is None:
-        return False
-    if not end_value(total_row, key):
-        return False
-    parts = _formula_tnums(total_row.get("title"))
-    if not parts:
-        return False
-    return not any(end_value(_by_tnum(rows, t), key) for t in parts)
-
-
 def _section_total(rows, part_rows, key):
     """The published «Итого по разделу …» line that sums exactly ``part_rows``.
 
@@ -578,20 +551,14 @@ def extract_metrics(detail):
             net = out["insurance"]["net_insurance_reserves"]
             total = total + net if total is not None and net is not None else None
         out["total_liabilities"] = total
-        # Cash: the settlement account, «Денежные средства на расчетном счете
-        # (5100)» — the operating balance, not the «Денежные средства, всего»
-        # roll-up that also carries the till (5000), the FX accounts (5200) and
-        # the equivalents (5500/5600/5700). A settlement account that ends the
-        # period empty reads 0: that is the issuer's own figure, not a gap. The
-        # roll-up serves only where the filing has no such line, or none of the
-        # accounts under it was filled in at all.
-        cash_row = (_by_title(bal, ["денежные средства", "расчетном счете"])
-                    or _by_title(bal, ["денежные средства", "(5100)"]))
-        cash_total_row = _by_title(bal, ["денежные средства", "всего"])
-        if cash_row is not None and not _breakdown_is_blank(bal, cash_total_row, key):
-            out["cash"] = end_value(cash_row, key)
-        else:
-            out["cash"] = bal_value(cash_total_row)
+        # Cash: the «Денежные средства, всего» roll-up — the till, the settlement
+        # account, the FX accounts and the equivalents together — found by its
+        # wording (стр.320 on the jsc form, 410 on the insurance one). Read from
+        # the statement's period-end column, so a roll-up that ends at nought
+        # never hands back its opening balance. See nsbu_cash.
+        cash_total_row = next((r for r in bal if nsbu_cash.is_cash_total(r.get("title"))), None)
+        cash_accounts = [end_value(r, key) for r in bal if nsbu_cash.is_cash_account(r.get("title"))]
+        out["cash"] = nsbu_cash.cash_position(end_value(cash_total_row, key), cash_accounts)
         # Equity and assets, by the line numbers of the RIGHT form. The two
         # forms reuse the same tnums for different things — 490 is «итого актив
         # баланса» on the insurance form and «долгосрочные обязательства» on the

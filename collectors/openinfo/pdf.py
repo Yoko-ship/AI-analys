@@ -51,6 +51,12 @@ def parse_nsbu_pdf_financials(session: requests.Session, pdf_url: str) -> dict[s
                 hit = r["value"]
         return hit
 
+    def cash_total() -> float | None:
+        """«Денежные средства, всего», found by its wording."""
+        import nsbu_cash
+        return next((r["value"] for r in rows
+                     if r["value"] is not None and nsbu_cash.is_cash_total(r["label"])), None)
+
     def by_formula(*formulas: str) -> float | None:
         """A subtotal identified by the line numbers it sums, spacing ignored."""
         for r in rows:
@@ -71,9 +77,9 @@ def parse_nsbu_pdf_financials(session: requests.Session, pdf_url: str) -> dict[s
         or by_label(("итого обязательства",), exclude=("капитал",)),
         "revenue": by_code("180") or by_label(("всего процентных доходов",))
         or by_label(("чистая выручка", "выручка от реализац")),
-        # Наличность = расчетный счет (5100), не свод «Денежные средства, всего».
-        "cash": by_label(("расчетном счете", "расчетном счёте", "(5100)"))
-        or by_code("010") or by_label(("денежные средства",)),
+        # Наличность = свод «Денежные средства, всего» (см. nsbu_cash); формы
+        # без свода (банк, микрофинансы) — их собственная строка денег.
+        "cash": cash_total() or by_code("010") or by_label(("денежные средства",)),
     }
 
 

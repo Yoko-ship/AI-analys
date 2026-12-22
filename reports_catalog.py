@@ -114,7 +114,6 @@ from catalogue.market_store import (
 )
 
 from catalogue.parsing import (
-    _CASH_ACCOUNT_CODES,
     _CURRENT_ASSETS_SECTION_FORMULAS,
     _INSURANCE_EQUITY_FORMULAS,
     _INSURANCE_GROSS_RESERVE_FORMULAS,

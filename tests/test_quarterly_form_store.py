@@ -144,9 +144,9 @@ def passport(period="2026Q3", field="total_assets"):
     ("total_assets", "400", 225240792.0), ("total_equity", "480", 185183885.97),
     ("total_liabilities", "770", 40056906.0), ("net_revenue", "010", 74357988.0),
     ("net_profit", "270", 33451374.0),
-    # Cash is the settlement account (стр.340, nought here) where the
-    # breakdown is filled in, not the «всего» roll-up (catalogue.parsing._extract_cash).
-    ("cash", "340", 0.0)])
+    # Cash is the «Денежные средства, всего» roll-up (nsbu_cash), not the
+    # settlement account under it, which CBSK's 2026 Q3 form leaves at nought.
+    ("cash", "320", 5159180.0)])
 def test_a_stored_quarter_names_the_filing_line_it_was_read_from(catalogue, field, line, value):
     # The quarter is shown from the stored form, so its passport is that form's
     # line, not «no parsed filing value».
@@ -160,6 +160,31 @@ def test_a_stored_quarter_names_the_filing_line_it_was_read_from(catalogue, fiel
     assert source["line"] == line
     assert (source["period_year"], source["period_quarter"], source["stated_period"]) == (2026, 3, "2026Q3")
     assert source["normalized_value"] == pytest.approx(value * 1000)
+
+
+def test_cash_held_on_one_account_still_names_the_roll_up_line(catalogue, monkeypatch):
+    # The passport finds the line by its value. When every sum sits on the
+    # settlement account, стр.340 carries the same figure as стр.320, and the
+    # figure served is the roll-up: the passport must name 320, not 340.
+    import copy
+    form = copy.deepcopy(FIXTURE["form"])
+    accounts = {"(5000)": 0.0, "(5100)": 5159180.0, "(5500": 0.0}
+    for sheet in form["sheets"]:
+        # The parse reads table_rows, the store source_rows: both must carry it.
+        for row in sheet["table_rows"]:
+            code = next((c for c in accounts if c in str(row.get("label"))), None)
+            if code is not None:
+                row["numeric_values"][-1] = row["numeric_cells"][-1]["value"] = accounts[code]
+                row["source_cells"][3] = row["values"][3] = accounts[code]
+        for row in sheet.get("source_rows") or []:
+            code = next((c for c in accounts if c in str(row["cells"][0])), None)
+            if code is not None:
+                row["cells"][3] = accounts[code]
+    monkeypatch.setitem(FIXTURE, "form", form)
+    store()
+    result = passport(field="cash")
+    assert result["status"] == "SOURCED"
+    assert (result["source"]["line"], result["source"]["raw_value"]) == ("320", 5159180.0)
 
 
 def test_a_value_no_single_line_states_names_its_filing(catalogue, monkeypatch):

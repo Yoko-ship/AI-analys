@@ -4,8 +4,8 @@ The board's figures come from the structured-JSON reconciler, but this parse is
 not a dead second opinion: prod re-derives a stale row from the report Excel in
 the background on every market load, so a disagreement here surfaces later as a
 figure that changes on its own. Both selectors must name the same two lines —
-«Денежные средства на расчетном счете (5100)» and the published obligations
-subtotal — and the cases below are the ones where a naive read picks another.
+the «Денежные средства, всего» roll-up and the published obligations subtotal —
+and the cases below are the ones where a naive read picks another.
 """
 from __future__ import annotations
 
@@ -54,38 +54,60 @@ def test_ocbk_q3_2026_partial_workbook_keeps_assets_without_an_invented_profit()
 
 
 class TestCashLine:
-    def test_the_settlement_account_wins_over_the_roll_up(self) -> None:
+    def test_the_roll_up_wins_over_the_settlement_account(self) -> None:
+        # CBSK 2026 Q3: the money is in the till (5000); 5100 is at nought.
         balance = _sheet([
             _row("320", "Денежные средства, всего (стр.330+340+350+360), в том числе:",
-                 1_181_472_863.0),
-            _row("330", "Денежные средства в кассе (5000)", 2_210_190.0),
-            _row("340", "Денежные средства на расчетном счете (5100)", 48_214_510.0),
-            _row("350", "Денежные средства в иностранной валюте (5200)", 608_537_783.0),
+                 5_159_180.0, 190_894.0),
+            _row("330", "Денежные средства в кассе (5000)", 5_154_302.0, 185_325.0),
+            _row("340", "Денежные средства на расчетном счете (5100)", 0.0),
+            _row("350", "Денежные средства в иностранной валюте (5200)", 0.0),
+            _row("360", "Прочие денежные средства и эквиваленты (5500, 5600, 5700)",
+                 4_878.0, 5_569.0),
         ])
         out = catalogue_parsing.compute_financial_ratios(None, balance)
-        assert out["source_values"]["cash"] == 48_214_510.0
+        assert out["source_values"]["cash"] == 5_159_180.0
 
-    def test_an_account_emptied_by_the_reporting_date_reads_zero(self) -> None:
+    def test_the_insurance_roll_up_is_read_by_its_wording(self) -> None:
+        balance = _sheet([
+            _row("410", "Денежные средства, всего (стр. 420+430+440+450), в том числе:",
+                 51_775_633.0),
+            _row("430", "Денежные средства на расчетном счете (5100)", 34_405_159.0),
+        ])
+        assert catalogue_parsing.compute_financial_ratios(None, balance)["source_values"]["cash"] == 51_775_633.0
+
+    def test_a_bilingual_roll_up_is_read_too(self) -> None:
+        balance = _sheet([
+            _row("320", "Пул маблаглари, жами (сатр.330+340+350+360), шу жумладан: "
+                        "Денежные средства, всего (стр.330+340+350+360), в том числе:", 900.0),
+            _row("340", "хисоблашиш счётидаги пул маблаглари (5100) "
+                        "Денежные средства на расчетном счете (5100)", 100.0),
+        ])
+        assert catalogue_parsing.compute_financial_ratios(None, balance)["source_values"]["cash"] == 900.0
+
+    def test_an_unfilled_roll_up_is_rebuilt_from_its_accounts(self) -> None:
+        # Openinfo jsc report 19239 (2026 Q3): accounts filled, total left at 0.
+        balance = _sheet([
+            _row("320", "Денежные средства, всего (стр.330+340+350+360), в том числе:",
+                 0.0, 1_370_014.0),
+            _row("330", "Денежные средства в кассе (5000)", 43.0, 7.0),
+            _row("340", "Денежные средства на расчетном счете (5100)", 598_064.0, 45_707.0),
+            _row("350", "Денежные средства в иностранной валюте (5200)", 139_147.0),
+            _row("360", "Прочие денежные средства и эквиваленты (5500, 5600, 5700)",
+                 1_059_431.0, 1_324_300.0),
+        ])
+        assert catalogue_parsing.compute_financial_ratios(None, balance)["source_values"]["cash"] == 1_796_685.0
+
+    def test_no_cash_at_the_reporting_date_reads_zero(self) -> None:
         # Not the opening balance beside it: that is a sum the issuer no longer has.
         balance = _sheet([
+            _row("320", "Денежные средства, всего (стр.330+340+350+360)", 0.0, 27_377_071.98),
             _row("340", "Денежные средства на расчетном счете (5100)", 0.0, 27_377_071.98),
         ])
         assert catalogue_parsing.compute_financial_ratios(None, balance)["source_values"]["cash"] == 0.0
 
-    def test_a_zero_account_beside_a_filled_breakdown_stays_zero(self) -> None:
-        # SANE 2026 Q2: the operating account is empty and the money sits in
-        # equivalents — a real position, not a gap in the filing.
-        balance = _sheet([
-            _row("320", "Денежные средства, всего (стр.330+340+350+360)", 490_000.0),
-            _row("330", "Денежные средства в кассе (5000)", 0.0),
-            _row("340", "Денежные средства на расчетном счете (5100)", 0.0, 103_006.0),
-            _row("360", "Денежные средства и эквиваленты (5500, 5800, 5700)", 490_000.0),
-        ])
-        assert catalogue_parsing.compute_financial_ratios(None, balance)["source_values"]["cash"] == 0.0
-
-    def test_a_roll_up_with_no_breakdown_at_all_stands_in(self) -> None:
-        # AGMK 2026 Q2: 688 238 787 in cash and not one of the accounts under it
-        # filled in. Serving 0 there would say the company banks nothing.
+    def test_a_roll_up_with_no_breakdown_at_all_stands(self) -> None:
+        # AGMK 2026 Q2: 688 238 787 in cash and not one account under it filled in.
         balance = _sheet([
             _row("320", "Денежные средства, всего (стр.330+340+350+360)", 688_238_787.0),
             _row("330", "Денежные средства в кассе (5000)", 0.0),
@@ -240,3 +262,32 @@ def test_legacy_current_zero_expenses_do_not_borrow_the_prior_year():
 def test_incomplete_legacy_expense_columns_remain_missing():
     parsed = _sheet([("Расходы периода, всего", [40, 0, 999])])
     assert catalogue_parsing.compute_financial_ratios(parsed, None)["source_values"]["operating_expenses"] is None
+
+
+class TestPdfCashLine:
+    """The last-resort PDF reader names the same cash line as the other two."""
+
+    @staticmethod
+    def _parse(monkeypatch, table: list[list[str]]) -> dict:
+        import contextlib
+        import sys
+        import types
+
+        import collectors.openinfo.pdf as pdf_reader
+
+        page = types.SimpleNamespace(extract_tables=lambda: [table])
+        fake = types.SimpleNamespace(
+            open=lambda _buf: contextlib.nullcontext(types.SimpleNamespace(pages=[page])))
+        monkeypatch.setitem(sys.modules, "pdfplumber", fake)
+        response = types.SimpleNamespace(content=b"%PDF", raise_for_status=lambda: None)
+        session = types.SimpleNamespace(get=lambda *_a, **_k: response)
+        return pdf_reader.parse_nsbu_pdf_financials(session, "https://openinfo.uz/x.pdf")
+
+    def test_the_roll_up_wins_over_the_settlement_account(self, monkeypatch) -> None:
+        out = self._parse(monkeypatch, [
+            ["Денежные средства, всего (стр.330+340+350+360), в том числе:", "320",
+             "190 894", "5 159 180"],
+            ["Денежные средства в кассе (5000)", "330", "185 325", "5 154 302"],
+            ["Денежные средства на расчетном счете (5100)", "340", "94 987", "12 000"],
+        ])
+        assert out["cash"] == 5_159_180.0

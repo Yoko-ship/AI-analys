@@ -61,23 +61,10 @@ _LABEL_PATTERNS: dict[str, list[str]] = {
 
                      "gross profit", "yalpi foyda"],
 
-    # Наличность в кассе (форма №1, баланс) = «Денежные средства на расчетном
-
-    # счете (5100)», стр. 340 в форме АО / 430 в страховой форме — операционный
-
-    # остаток на банковском счете, а НЕ свод «Денежные средства, всего», куда
-
-    # входят касса (5000), валютные счета (5200) и эквиваленты (5500/5600/5700).
-
-    "cash_account": ["расчетном счете", "расчётном счёте", "расчетном счёте",
-
-                     "расчетный счет", "расчётный счёт", "(5100)",
-
-                     "hisob-kitob schyot", "settlement account"],
-
-    # Свод — запасной вариант для форм без строки 5100 (банковская форма её не
-
-    # публикует: там «Кассовая наличность и другие платежные документы»).
+    # Наличность в кассе (форма №1, баланс) = свод «Денежные средства, всего» —
+    # его читает nsbu_cash по формулировке. Эти слова остаются для форм без
+    # такого свода: банковская форма публикует «Кассовая наличность и другие
+    # платежные документы», микрофинансовая — «Денежные средства в кассе…».
 
     "cash": ["денежные средства", "денежных средств", "наличность", "касса",
 
@@ -474,36 +461,22 @@ def _extract_liabilities_total(rows: list[dict], strict_period: bool = False) ->
     return None
 
 
-_CASH_ACCOUNT_CODES = ("(5000)", "(5100)", "(5200)", "(5500")
-
-
 def _extract_cash(rows: list[dict]) -> float | None:
-    """«Наличность в кассе» — the settlement account (5100), where it is filled in.
+    """«Наличность в кассе» — the «Денежные средства, всего» roll-up.
 
-    A zero on стр.5100 beside a non-zero sibling account is a real balance: the
-    company ended the period with its operating account empty and its money in
-    foreign currency or in equivalents. A zero beside siblings that are ALL zero,
-    under a non-zero roll-up, is an issuer who filed only the total (AGMK 2026 Q2:
-    «Денежные средства, всего» 688 238 787, every account under it at nought) —
-    there is no 5100 figure in that filing, so the roll-up stands in. The bank
-    form, which has no settlement-account line at all, always takes that path.
+    Read at the reporting date only: a roll-up that ends the period at nought
+    must not hand back its opening balance. See :mod:`nsbu_cash` for the line
+    and for the one filing shape where its accounts stand in for it. A form
+    without the roll-up (bank, microfinance) keeps its own cash line.
     """
-    account = _extract_metric(rows, "cash_account", strict_period=True)
-    if account:
-        return account
-    patterns = _LABEL_PATTERNS["cash_account"]
-    others = [r for r in rows
-              if not any(p in str(r.get("label") or "").lower() for p in patterns)]
-    if account is not None:
-        siblings = [_row_value(r.get("numeric_values") or [], strict_period=True)
-                    for r in others
-                    if any(c in str(r.get("label") or "") for c in _CASH_ACCOUNT_CODES)]
-        if any(siblings):
-            return account  # the breakdown is filled in; the account is simply empty
-    # The roll-up (or, on the bank form, its own cash line) — never the settlement
-    # account's own opening balance, which is why it is looked up without that row.
-    roll_up = _extract_metric(others, "cash")
-    return roll_up if roll_up is not None else account
+    import nsbu_cash
+    total_row = next((r for r in rows if nsbu_cash.is_cash_total(r.get("label"))), None)
+    accounts = [_strict_balance_row_value(r) for r in rows
+                if nsbu_cash.is_cash_account(r.get("label"))]
+    if total_row is not None or accounts:
+        total = _strict_balance_row_value(total_row) if total_row is not None else None
+        return nsbu_cash.cash_position(total, accounts)
+    return _extract_metric(rows, "cash")
 
 
 def _gather_rows(excel_data: dict | None) -> list[dict]:
