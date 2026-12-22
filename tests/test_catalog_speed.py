@@ -272,6 +272,27 @@ def test_saving_the_same_figures_again_is_not_a_change(catalogue):
     assert peer_pack.fingerprint() != before
 
 
+def test_a_write_that_leaves_no_time_is_seen_within_minutes(catalogue, monkeypatch):
+    """The repair jobs correct rows without moving updated_at / synced_at."""
+    import catalogue.version as version
+    from catalogue.storage import get_catalog_conn
+    clock = [1000.0]
+    monkeypatch.setattr(version, "now", lambda: clock[0])
+    store()
+    cache({"revenue": 5.0}, year=2025, quarter=0)
+
+    def write(sql):
+        conn = get_catalog_conn()
+        with conn:
+            conn.execute(sql)
+        conn.close()
+    write("UPDATE catalog_financials SET updated_at='2026-12-21 00:00:00'")
+    before = version.fingerprint()
+    write("UPDATE catalog_financials SET revenue=6 WHERE year=2025")
+    clock[0] += version.CONTENT_AGE_S + 1
+    assert version.fingerprint() != before
+
+
 def test_new_prices_do_not_read_the_reports_again(monkeypatch):
     """Rebuilding the table for today's prices re-read every history: 40 s of
     CPU every five minutes on production. Only a changed figure, or an hour, does."""

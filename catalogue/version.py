@@ -8,13 +8,16 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 import hashlib
+import time
 
 from catalogue.storage import get_catalog_conn
 import dbx
 
 # The collectors save rows again for two hours a day with nothing changed, so a
 # table's rows count, not when they were saved. Reading the rows of all three
-# takes 0.35 s (2026-12-22): done only when the column that every write moves has.
+# takes 0.35 s (2026-12-22): done when the time of the last save has moved, and
+# every CONTENT_AGE_S because the repair jobs correct rows without moving it.
+CONTENT_AGE_S = 5 * 60
 _FIGURE_TABLES = (('catalog_financials', 'updated_at'), ('catalog_ratios', 'updated_at'), ('catalog_reports', 'synced_at'))
 _SMALL_TABLES = (
     ('catalog_company_imports', 'ticker, company_name, org_id, sector, status, catalog_visible'),
@@ -24,8 +27,12 @@ _SMALL_TABLES = (
     ('data_corrections', 'id, status, value_thousands_uzs'),
 )
 
+# table → (row count and last save, digest of its rows, when they were read)
+_contents: dict[str, tuple[tuple, str, float]] = {}
 
-_contents: dict[str, tuple[tuple, str]] = {}  # table → (when it was last written, digest of its rows)
+
+def now() -> float:
+    return time.monotonic()
 
 
 def _digest(rows, skip='') -> str:
@@ -38,14 +45,14 @@ def _content(conn, table, stamp) -> str:
     mark = dict(conn.execute(f'SELECT COUNT(*) AS n, MAX({stamp}) AS at FROM {table}').fetchone())
     at = (mark['n'], str(mark['at']))
     kept = _contents.get(table)
-    if kept and kept[0] == at:
+    if kept and kept[0] == at and now() - kept[2] <= CONTENT_AGE_S:
         return kept[1]
     content = _digest(conn.execute(f'SELECT * FROM {table}'), skip=stamp)
     # The stamp counts whole seconds and a long write can land after a later
     # one, so the rows are read each time until a minute has passed since it.
     settled = datetime.now(timezone.utc) - timedelta(minutes=1)
     if at[1] < settled.strftime('%Y-%m-%d %H:%M:%S'):
-        _contents[table] = (at, content)
+        _contents[table] = (at, content, now())
     return content
 
 
