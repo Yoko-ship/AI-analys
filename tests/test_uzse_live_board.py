@@ -208,3 +208,38 @@ def test_a_print_never_adds_a_second_row_for_a_ticker_already_on_the_board(page,
     assert [r["isin"] for r in stocks if r.get("ticker") == "ALKB"] == ["UZ60447611B9"]
     # Left off, but said: the stale listing behind it is something to fix.
     assert "ALKB UZ7044760005" in caplog.text
+
+
+@pytest.mark.parametrize("reference, close", [(20350.0, (20350.0, "2026-12-21")), (19999.0, (None, None))])
+def test_the_previous_close_is_the_session_the_board_shows(monkeypatch, tmp_path, reference, close):
+    # 22.12.2026, 10:20: 44 of 47 live prints showed no change. UZTL's row came
+    # from the uzse mirror at its 21.12 close of 20 350 — the strip's reference —
+    # while the stored quote still held 18.12's 20 696, and only the stored quote
+    # was asked. The base of the day's move is whichever session the board shows
+    # that closed at the reference; a reference matching none is still refused.
+    from catalogue import market_store
+    from server.ingestion.routes import AdminQuotesRequest, api_admin_quotes
+    from server.market import board
+    monkeypatch.setenv("CATALOG_DB_PATH", str(tmp_path / "market.db"))
+    uztl = "UZ7041160007"
+    market_store.bulk_upsert_quotes([{"isin": uztl, "ticker": "UZTL", "market": "STK", "trade_date": "20261218",
+                                      "close_price": 20696, "prev_close": 21090, "quantity": 10, "turnover": 206960}])
+    mirror = {"stocks": [{"isin": uztl, "ticker": "UZTL", "type": "stock", "share_type": "ordinary",
+                          "last_price": 20350.0, "last_trade_date": "2026-12-21",
+                          "close_price": 20350.0, "close_date": "2026-12-21", "volume": 88792728.01}]}
+
+    class Mirror:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return mirror
+
+    monkeypatch.setattr(board.settings, "UZSE_STOCK_API_BASE", "http://mirror.test")
+    monkeypatch.setattr(board.requests, "get", lambda *args, **kwargs: Mirror())
+    asyncio.run(api_admin_quotes(AdminQuotesRequest(last_trades=[{
+        "isin": uztl, "ticker": "UZTL", "market": "STK", "price": 20400.0, "reference_price": reference,
+        "traded_at": "2026-12-22T10:20:07+05:00"}])))
+    [row] = [r for r in asyncio.run(board._build_board("stock"))["stocks"] if r["isin"] == uztl]
+    assert (row["last_price"], row["last_trade_date"], row["last_trade_only"]) == (20400.0, "2026-12-22", True)
+    assert (row["close_price"], row["close_date"]) == close

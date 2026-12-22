@@ -352,6 +352,26 @@ def _quote_to_stock(quote: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _previous_close(row: dict[str, Any], quote: dict[str, Any], reference: Any) -> tuple[Any, str | None]:
+    """The close a print's move is measured from, and the session it closed.
+
+    The print names its reference — the previous close uzse.uz measures against.
+    That is the base only if a session we show closed there: the board row's own
+    price, the close it carries, or the stored quote. The mirror is often a
+    session ahead of the stored quote (UZTL showed 21.12's 20 350 while the quote
+    still held 18.12's 20 696), so asking the quote alone left 44 of 47 live
+    prints of 22.12 without a change. A reference no session matches stays
+    unexplained: no base, rather than a base from some other day.
+    """
+    for price, day in ((row.get("last_price"), row.get("last_trade_date")),
+                       (row.get("close_price"), row.get("close_date")),
+                       (quote.get("close_price"), quote.get("trade_date"))):
+        iso = market_dates._iso_trade_date(day)
+        if iso and _same_price(price, reference):
+            return price, iso
+    return None, None
+
+
 SESSION_QUOTE_FIELDS = ("last_price", "last_trade_date", "close_price", "close_date", "volume", "quantity",
                         "trade_count", "open", "high", "low", "market_cap")
 
@@ -577,6 +597,7 @@ async def _build_board(security_type: str = "") -> dict[str, Any]:
             continue
         day = trade["traded_at"][:10]
         row = rows_by_isin.get(isin)
+        shown = row is not None
         if row is None:
             if str(trade.get("ticker") or "").upper() in board_tickers:
                 unplaced.append(f"{trade.get('ticker')} {isin}")
@@ -590,16 +611,14 @@ async def _build_board(security_type: str = "") -> dict[str, Any]:
             continue
         if (market_dates._iso_trade_date(row.get("close_date")) or "") > day:
             continue
-        previous_quote = quotes.get(isin) or {}
-        if not _same_price(previous_quote.get("close_price"), trade.get("reference_price")):
-            previous_quote = {}
+        previous_close, previous_day = _previous_close(row if shown else {}, quotes.get(isin) or {},
+                                                       trade.get("reference_price"))
         if not row.get("last_trade_only"):
             # The official quote the print covers: the home page summarises the
             # last closed session from it until the print's day has statistics.
             row["session_quote"] = {key: row.get(key) for key in SESSION_QUOTE_FIELDS}
         row.update(last_price=trade["price"], last_trade_date=day, last_trade_only=True,
-                   close_price=previous_quote.get("close_price"),
-                   close_date=market_dates._iso_trade_date(previous_quote.get("trade_date")),
+                   close_price=previous_close, close_date=previous_day,
                    volume=None, quantity=None, trade_count=None, open=None, high=None, low=None, inactive=None)
         shares = row.get("shares_outstanding")
         row["market_cap"] = shares * trade["price"] if shares else None
