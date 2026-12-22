@@ -14,7 +14,8 @@ const LABELS={revenue:['Выручка','Tushum','Revenue'],interest_income:['П
   gross_margin:['Валовая маржа','Yalpi marja','Gross margin'],net_margin:['Чистая маржа','Sof marja','Net margin'],
   earned_premiums:['Заработанные премии','Ishlab topilgan mukofotlar','Earned premiums'],combined_ratio:['Комбинированный коэффициент','Kombinatsiyalangan koeffitsient','Combined ratio'],loss_ratio:['Убыточность','Zararlilik','Loss ratio'],
   roe:['ROE · годовая','ROE · yillik','ROE · annualised'],roa:['ROA · годовая','ROA · yillik','ROA · annualised'],
-  equity_to_assets:['Капитал / активы','Kapital / aktivlar','Equity / assets'],loans_to_deposits:['Кредиты / депозиты','Kreditlar / depozitlar','Loans / deposits']};
+  equity_to_assets:['Капитал / активы','Kapital / aktivlar','Equity / assets'],loans_to_deposits:['Кредиты / депозиты','Kreditlar / depozitlar','Loans / deposits'],
+  cost_to_income:['Операционные расходы / чистый доход','Operatsion xarajatlar / sof daromad','Operating costs / net income before costs']};
 
 export function SummaryScreen({ticker,form,scope,lang,snapshot={},fromYear=2020,bankData,bankHistory}) {
   const {data:report,error}=useScreenData(`/api/v1/issuers/${encodeURIComponent(ticker)}/ai-report?standard=${form==='MSFO'?'ifrs':'nsbu'}&scope=${scope}&lang=${lang}`,{ticker,form,func:'SUM'});

@@ -5,7 +5,17 @@ const divide=(a,b,scale=100)=>a!=null&&b!=null&&b>0?a/b*scale:null;
 
 export function reportKind(report,fallback) {
   const raw=report?.issuer?.organization_type||report?.sector_template_code||fallback;
-  return ['investment_fund','investment_fund_ifrs_annual'].includes(raw)?'fund':raw==='non_financial'?'industry':raw;
+  return ['investment_fund','investment_fund_ifrs_annual'].includes(raw)?'fund':raw==='non_financial'?'industry':raw==='microfinance_bank'?'bank':raw;
+}
+
+// Lenders file interest income and no revenue or cost of sales.
+export const isLender=kind=>kind==='bank'||kind==='microfinance';
+
+// The history feed marks a top line that is interest income. The chart joins
+// the annual and quarterly feeds, so every feed it draws from must agree.
+export function topLineIsInterest(...feeds) {
+  const lines=feeds.map(feed=>feed?.series?.net_revenue).filter(line=>Object.values(line?.values||{}).some(value=>value!=null));
+  return lines.length>0&&lines.every(line=>line.basis==='interest_income');
 }
 
 export function factUzs(fact,period) {
@@ -30,12 +40,13 @@ export function summaryKpis(report,snapshot={}) {
     combined_ratio:ratios.combined_ratio??null,loss_ratio:ratios.loss_ratio??null,
     equity_to_assets:divide(facts.total_equity,facts.total_assets),
     gross_margin:Object.hasOwn(ratios,'P5')?ratios.P5:divide(facts.gross_profit,facts.revenue),net_margin:divide(facts.net_income,facts.revenue),
-    loans_to_deposits:ratios.loans_to_deposits??null,
+    loans_to_deposits:ratios.loans_to_deposits??null,cost_to_income:ratios.cost_to_income??null,
     nav:finite(report.nav?.value_mln_uzs)==null?facts.total_equity:finite(report.nav.value_mln_uzs)*1e6,
     nav_per_share:finite(report.nav?.per_exchange_share_uzs),price_to_nav:finite(report.valuation?.price_to_nav),
     premium_to_nav:finite(report.valuation?.premium_to_nav_pct),portfolio_to_assets:finite(report.portfolio?.portfolio_to_assets_pct)}:
     {...snapshot,nav:snapshot.equity,earned_premiums:snapshot.revenue,equity_to_assets:divide(snapshot.equity,snapshot.assets),net_margin:divide(snapshot.net_profit,snapshot.revenue)};
   const keys=kind==='bank'?['interest_income','net_profit','assets','equity_to_assets','roe','loans_to_deposits']:
+    kind==='microfinance'?['interest_income','net_profit','assets','equity_to_assets','roe','cost_to_income']:
     kind==='insurance'?['earned_premiums','net_profit','combined_ratio','loss_ratio','roe','equity_to_assets']:
     kind==='fund'?['nav','nav_per_share','price_to_nav','premium_to_nav','net_profit','portfolio_to_assets']:
     ['revenue','net_profit','gross_margin','net_margin','roe','equity_to_assets'];

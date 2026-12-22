@@ -61,3 +61,21 @@ test('asset composition includes an explicit residual but never a negative other
   assert.equal(assetComposition(bad,'industry').reason,'COMPONENTS_EXCEED_ASSETS');
   assert.equal(assetComposition(bad,'industry').rows.some(row=>row.key==='other'),false);
 });
+
+test('microfinance bridge runs from interest income to net profit and its loans lead the assets',()=>{
+  const lenders=JSON.parse(readFileSync(new URL('./fixtures/microfinance_reports.json',import.meta.url),'utf8'));
+  for(const lender of Object.values(lenders)){
+    const steps=profitBridge(lender,'microfinance');
+    assert.equal(steps[0].key,'interest_income');
+    let running=0;
+    for(const step of steps){
+      assert.notEqual(step.value,null,step.key);
+      if(step.total&&step.key!=='net_interest_income_before_provisions'&&running!==0)assert.ok(Math.abs(running-step.value)<=2000);
+      running=step.total?step.value:running+step.value;
+    }
+    const assets=assetComposition(lender,'microfinance');
+    assert.equal(assets.rows[0].key,'loan_portfolio');
+    assert.ok(assets.rows.some(row=>row.key==='fixed_assets'));
+    assert.equal(assets.reason,null);
+  }
+});

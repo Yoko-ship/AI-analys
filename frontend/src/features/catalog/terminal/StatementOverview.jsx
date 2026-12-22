@@ -1,7 +1,7 @@
 import React from 'react';
 import {words} from '../../../shared/TerminalTables.jsx';
 import {profitBridge,assetComposition,statementFacts} from '../../../lib/terminalStatements.js';
-import {reportKind} from '../../../lib/terminalSummary.js';
+import {reportKind,isLender,topLineIsInterest} from '../../../lib/terminalSummary.js';
 import {useScreenData} from './TerminalPanels.jsx';
 import {financialsUrl} from '../../../lib/financialHistoryRequest.js';
 import './summaryScreen.css';
@@ -49,8 +49,8 @@ function Margins({history,kind,form,lang,fromYear}) {
   const t=(ru,uz,en)=>words(lang,ru,uz,en);
   const periods=(history?.periods||[]).map(String).filter(p=>/^\d{4}$/.test(p)&&Number(p)>=fromYear).sort();
   const title=t('Маржинальность по годам','Yillar bo‘yicha marja','Annual margins');
-  const bankIncomeLabel=form==='MSFO'?t('Чистая прибыль / процентные доходы','Sof foyda / foiz daromadi','Net profit / interest income'):t('Чистая прибыль / совокупные доходы','Sof foyda / jami daromad','Net profit / total income');
-  const fields=kind==='bank'?[['net_profit',bankIncomeLabel,'var(--positive,#3fbf6a)']]:[['gross_profit',t('Валовая','Yalpi','Gross'),'var(--accent)'],['operating_income',t('Операционная','Operatsion','Operating'),'var(--terminal-chart,#4bb8e8)'],['net_profit',t('Чистая','Sof','Net'),'var(--positive,#3fbf6a)']];
+  const bankIncomeLabel=form==='MSFO'||topLineIsInterest(history)?t('Чистая прибыль / процентные доходы','Sof foyda / foiz daromadi','Net profit / interest income'):t('Чистая прибыль / совокупные доходы','Sof foyda / jami daromad','Net profit / total income');
+  const fields=kind==='bank'||topLineIsInterest(history)?[['net_profit',bankIncomeLabel,'var(--positive,#3fbf6a)']]:[['gross_profit',t('Валовая','Yalpi','Gross'),'var(--accent)'],['operating_income',t('Операционная','Operatsion','Operating'),'var(--terminal-chart,#4bb8e8)'],['net_profit',t('Чистая','Sof','Net'),'var(--positive,#3fbf6a)']];
   const denominator=kind==='bank'&&form==='MSFO'?'interest_income':'net_revenue';
   const years=periods.length?Array.from({length:Number(periods.at(-1))-Number(periods[0])+1},(_,i)=>String(Number(periods[0])+i)):[];
   const lines=fields.map(([field,name,color])=>({name,color,values:years.map(year=>{

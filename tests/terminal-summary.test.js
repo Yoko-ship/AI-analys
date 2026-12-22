@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {summaryKpis, historyRows} from '../frontend/src/lib/terminalSummary.js';
+import {summaryKpis, historyRows, topLineIsInterest} from '../frontend/src/lib/terminalSummary.js';
 
 test('HMKB history adds current YTD flows and latest balance beside completed years', () => {
   const annual = {standard:'NSBU',periods:['2025'],series:{net_profit:{values:{2025:1704969118000}}}};
@@ -107,4 +107,31 @@ test('a period that has not ended yet is never shown as the latest figures',()=>
   assert.equal(rows.at(-1).total_equity,7);
   // The same filings count from the day their period closes.
   assert.deepEqual(historyRows(annual,2020,quarterly,'2026-12-31').map(row=>row.period),['2025','2026']);
+});
+
+// Openinfo microfinance/quarter/66 and /57: the form has interest income (180), no revenue line.
+const lenders=JSON.parse(readFileSync(new URL('./fixtures/microfinance_reports.json',import.meta.url),'utf8'));
+for(const [ticker,interest,profit] of [['ACMT1B2',88917943000,5544203000],['CTFB3',6366575000,382147000]])
+  test(`${ticker} overview shows a lender's figures instead of industrial margins`,()=>{
+    const result=summaryKpis(lenders[ticker],{kind:'financial',period:'2025'});
+    const values=Object.fromEntries(result.cards.map(card=>[card.key,card.value]));
+    assert.deepEqual(Object.keys(values),['interest_income','net_profit','assets','equity_to_assets','roe','cost_to_income']);
+    assert.equal(values.interest_income,interest);
+    assert.equal(values.net_profit,profit);
+    assert.ok(result.cards.every(card=>card.value!=null));
+  });
+
+test('a microfinance bank follows the bank template, and a missing lender figure stays missing',()=>{
+  const report={...lenders.CTFB3,issuer:{organization_type:'microfinance_bank'}};
+  assert.equal(summaryKpis(report,{}).kind,'bank');
+  const partial={...lenders.CTFB3,verified_facts:lenders.CTFB3.verified_facts.filter(f=>f.metric_code!=='interest_income')};
+  assert.equal(summaryKpis(partial,{}).cards[0].value,null);
+});
+
+test('the chart is named interest income only while every charted feed says so',()=>{
+  const feed=(basis,values={2025:1})=>({series:{net_revenue:{...(basis&&{basis}),values}}});
+  assert.equal(topLineIsInterest(feed('interest_income'),feed('interest_income')),true);
+  assert.equal(topLineIsInterest(feed('interest_income',{}),feed('interest_income')),true);
+  assert.equal(topLineIsInterest(feed(null),feed('interest_income')),false);
+  assert.equal(topLineIsInterest(feed(null,{}),null),false);
 });

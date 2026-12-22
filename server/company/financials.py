@@ -531,6 +531,8 @@ def _sector_presentation(data, ticker):
             _fund_income_statement(data, index.get('org_id'))
         if mfi_series:
             _microfinance_common_rows(data, mfi_series, index.get('org_id'))
+        if kind == 'financial':
+            _name_interest_top_line(data, ticker, index.get('org_id'))
     if kind in {'bank', 'insurance', 'fund'}:
         for field in ('net_margin', 'net_profit_margin'):
             series.pop(field, None)
@@ -782,6 +784,33 @@ def _microfinance_common_rows(data: dict[str, Any], mfi_series: dict[str, Any], 
         if family and previous and family != previous:
             data.setdefault('data_gaps', []).append({'period': period, 'code': 'FORM_CHANGED', 'from': previous, 'to': family})
         previous = family or previous
+
+
+def _name_interest_top_line(data: dict[str, Any], ticker: str, issuer_id: Any) -> None:
+    """Call a microfinance filer's stored «revenue» what it is: interest income.
+
+    The microfinance and bank forms have no revenue line, so the filings store
+    keeps their interest income (180, 1л) under that name. The row keeps the
+    name «revenue» when any shown amount is something else: form №2 sales, or
+    total income continued from the microfinance form."""
+    from catalogue import organization
+    from financial_columns import source_store
+    series = data['series']
+    entry = series.get('net_revenue') or {}
+    shown = {p: v for p, v in (entry.get('values') or {}).items() if v is not None}
+    if not shown or organization.filing_org_type(ticker) != 'microfinance':
+        return
+    for field in ('mfi_pl_180', 'interest_income'):
+        filed = (series.get(field) or {}).get('values') or {}
+        if any(filed.get(p) is not None and abs(filed[p] - v) > 1000 for p, v in shown.items()):
+            return
+    from issuer_financials import period_end as end_of
+    ends = {end_of(p) for p in shown}
+    for doc in source_store.read(issuer_id, standard='NSBU', scope='separate'):
+        if doc['period_end'] in ends and {r.get('source_form') for r in doc.get('rows', [])} & {'F1', 'F2'}:
+            return
+    entry.update(basis='interest_income', label_ru='Процентные доходы', label_uz='Foiz daromadi',
+                 label_en='Interest income')
 
 
 def _fund_income_statement(data: dict[str, Any], issuer_id: Any) -> None:

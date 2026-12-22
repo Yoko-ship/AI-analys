@@ -1,0 +1,623 @@
+{
+ "ACMT1B2": {
+  "status": "available",
+  "standard": "nsbu",
+  "scope": "separate",
+  "period": "2026Q3",
+  "sector_template_code": "microfinance",
+  "headline": "За 9 месяцев 2026 года: чистая прибыль — 5,54 млрд сум, процентные доходы — 88,9 млрд сум.",
+  "verdict_line": "Вердикт: без динамики — нет сопоставимого периода.",
+  "issuer": {
+   "id": "1058",
+   "ticker": "ACMT1B2",
+   "name": "AGAT CREDIT mikromoliya",
+   "organization_type": "microfinance",
+   "sector": "microfinance"
+  },
+  "verified_facts": [
+   {
+    "metric_code": "borrowings",
+    "current": 218579784.0,
+    "value": 218579784.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "opening"
+   },
+   {
+    "metric_code": "cash",
+    "current": 281076.0,
+    "value": 281076.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "opening"
+   },
+   {
+    "metric_code": "credit_loss_provisions",
+    "current": 23788293.0,
+    "value": 23788293.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "previous"
+   },
+   {
+    "metric_code": "due_from_banks",
+    "current": 16981968.0,
+    "value": 16981968.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "opening"
+   },
+   {
+    "metric_code": "fixed_assets",
+    "current": 23569984.0,
+    "value": 23569984.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "opening"
+   },
+   {
+    "metric_code": "interest_expenses",
+    "current": 46479942.0,
+    "value": 46479942.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "previous"
+   },
+   {
+    "metric_code": "interest_income",
+    "current": 88917943.0,
+    "value": 88917943.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "previous"
+   },
+   {
+    "metric_code": "loan_portfolio",
+    "current": 354604294.0,
+    "value": 354604294.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "opening"
+   },
+   {
+    "metric_code": "loan_reserves",
+    "current": 11583419.0,
+    "value": 11583419.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "opening"
+   },
+   {
+    "metric_code": "net_income",
+    "current": 5544203.0,
+    "value": 5544203.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "previous"
+   },
+   {
+    "metric_code": "net_interest_income_after_provisions",
+    "current": 18649708.0,
+    "value": 18649708.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "previous"
+   },
+   {
+    "metric_code": "net_interest_income_before_provisions",
+    "current": 42438001.0,
+    "value": 42438001.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "previous"
+   },
+   {
+    "metric_code": "net_revenue_before_operating_expenses",
+    "current": 38892178.0,
+    "value": 38892178.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "previous"
+   },
+   {
+    "metric_code": "noninterest_expenses",
+    "current": 4345620.0,
+    "value": 4345620.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "previous"
+   },
+   {
+    "metric_code": "noninterest_income",
+    "current": 24588090.0,
+    "value": 24588090.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "previous"
+   },
+   {
+    "metric_code": "operating_expenses",
+    "current": 32722024.0,
+    "value": 32722024.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "previous"
+   },
+   {
+    "metric_code": "profit_before_tax",
+    "current": 6154554.0,
+    "value": 6154554.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "previous"
+   },
+   {
+    "metric_code": "tax",
+    "current": 610352.0,
+    "value": 610352.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "previous"
+   },
+   {
+    "metric_code": "total_assets",
+    "current": 482682178.0,
+    "value": 482682178.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "opening"
+   },
+   {
+    "metric_code": "total_equity",
+    "current": 79270557.0,
+    "value": 79270557.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "opening"
+   },
+   {
+    "metric_code": "total_liabilities",
+    "current": 403411621.0,
+    "value": 403411621.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "opening"
+   }
+  ],
+  "ratios": [
+   {
+    "metric_code": "roa",
+    "value": 1.5314985726833001,
+    "unit": "percent"
+   },
+   {
+    "metric_code": "roe",
+    "value": 9.325367382831265,
+    "unit": "percent"
+   },
+   {
+    "metric_code": "equity_to_assets",
+    "value": 16.422930162546834,
+    "unit": "percent"
+   },
+   {
+    "metric_code": "loan_reserve_coverage",
+    "value": 3.266576066898953,
+    "unit": "percent"
+   },
+   {
+    "metric_code": "cost_to_income",
+    "value": 84.1352315110766,
+    "unit": "percent"
+   },
+   {
+    "metric_code": "provisions_to_net_interest_income",
+    "value": 56.054226022568784,
+    "unit": "percent"
+   }
+  ],
+  "sections": [
+   {
+    "id": "key_points",
+    "title": "Главное",
+    "text": "Крупнейшая статья активов — кредитный портфель: три четверти активов. Собственный капитал составляет около 16% активов."
+   },
+   {
+    "id": "results",
+    "title": "Результаты",
+    "text": "Процентные расходы за период — 46,5 млрд сум. Чистый процентный доход за период — 42,4 млрд сум. Непроцентные доходы за период — 24,6 млрд сум. Операционные расходы за период — 32,7 млрд сум. Отчисления в резервы за период — 23,8 млрд сум. Процентные расходы забирают чуть больше половины процентных доходов. Отчисления в резервы забирают более половины чистого процентного дохода. Операционные расходы поглощают большую часть чистого дохода банка."
+   },
+   {
+    "id": "strength",
+    "title": "Устойчивость",
+    "text": "Резервы по кредитам равны 3,3% кредитного портфеля."
+   }
+  ],
+  "risks": [],
+  "monitoring_points": [],
+  "sources": [
+   {
+    "url": "https://openinfo.uz/reports/microfinance/quarter/66"
+   }
+  ]
+ },
+ "CTFB3": {
+  "status": "available",
+  "standard": "nsbu",
+  "scope": "separate",
+  "period": "2026Q3",
+  "sector_template_code": "microfinance",
+  "headline": "За 9 месяцев 2026 года: чистая прибыль — 382 млн сум, процентные доходы — 6,37 млрд сум.",
+  "verdict_line": "Вердикт: без динамики — нет сопоставимого периода.",
+  "issuer": {
+   "id": "1067",
+   "ticker": "CTFB3",
+   "name": "CONTACT FINANCE mikromoliya",
+   "organization_type": "microfinance",
+   "sector": "microfinance"
+  },
+  "verified_facts": [
+   {
+    "metric_code": "borrowings",
+    "current": 10300000.0,
+    "value": 10300000.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "opening"
+   },
+   {
+    "metric_code": "cash",
+    "current": 423266.0,
+    "value": 423266.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "opening"
+   },
+   {
+    "metric_code": "credit_loss_provisions",
+    "current": 781305.0,
+    "value": 781305.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "previous"
+   },
+   {
+    "metric_code": "due_from_banks",
+    "current": 177142.0,
+    "value": 177142.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "opening"
+   },
+   {
+    "metric_code": "fixed_assets",
+    "current": 395618.0,
+    "value": 395618.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "opening"
+   },
+   {
+    "metric_code": "interest_expenses",
+    "current": 2801235.0,
+    "value": 2801235.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "previous"
+   },
+   {
+    "metric_code": "interest_income",
+    "current": 6366575.0,
+    "value": 6366575.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "previous"
+   },
+   {
+    "metric_code": "loan_portfolio",
+    "current": 24014211.0,
+    "value": 24014211.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "opening"
+   },
+   {
+    "metric_code": "loan_reserves",
+    "current": 644450.0,
+    "value": 644450.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "opening"
+   },
+   {
+    "metric_code": "net_income",
+    "current": 382147.0,
+    "value": 382147.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "previous"
+   },
+   {
+    "metric_code": "net_interest_income_after_provisions",
+    "current": 2784035.0,
+    "value": 2784035.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "previous"
+   },
+   {
+    "metric_code": "net_interest_income_before_provisions",
+    "current": 3565340.0,
+    "value": 3565340.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "previous"
+   },
+   {
+    "metric_code": "net_revenue_before_operating_expenses",
+    "current": 2796812.0,
+    "value": 2796812.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "previous"
+   },
+   {
+    "metric_code": "noninterest_expenses",
+    "current": 99655.0,
+    "value": 99655.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "previous"
+   },
+   {
+    "metric_code": "noninterest_income",
+    "current": 112432.0,
+    "value": 112432.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "previous"
+   },
+   {
+    "metric_code": "operating_expenses",
+    "current": 1688404.0,
+    "value": 1688404.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "previous"
+   },
+   {
+    "metric_code": "other_noninterest_income",
+    "current": 112432.0,
+    "value": 112432.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "previous"
+   },
+   {
+    "metric_code": "profit_before_tax",
+    "current": 1108408.0,
+    "value": 1108408.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "previous"
+   },
+   {
+    "metric_code": "tax",
+    "current": 166262.0,
+    "value": 166262.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "previous"
+   },
+   {
+    "metric_code": "total_assets",
+    "current": 27272611.0,
+    "value": 27272611.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "opening"
+   },
+   {
+    "metric_code": "total_equity",
+    "current": 3771834.0,
+    "value": 3771834.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "opening"
+   },
+   {
+    "metric_code": "total_liabilities",
+    "current": 23500776.0,
+    "value": 23500776.0,
+    "previous": null,
+    "unit": "thousand UZS",
+    "unit_normalized": "thousand UZS",
+    "period": "2026Q3",
+    "verification_status": "verified",
+    "comparison_basis": "opening"
+   }
+  ],
+  "ratios": [
+   {
+    "metric_code": "roa",
+    "value": 1.8682821873319475,
+    "unit": "percent"
+   },
+   {
+    "metric_code": "roe",
+    "value": 13.508795279254954,
+    "unit": "percent"
+   },
+   {
+    "metric_code": "equity_to_assets",
+    "value": 13.83011696239865,
+    "unit": "percent"
+   },
+   {
+    "metric_code": "loan_reserve_coverage",
+    "value": 2.683619295258129,
+    "unit": "percent"
+   },
+   {
+    "metric_code": "cost_to_income",
+    "value": 60.36887713582465,
+    "unit": "percent"
+   },
+   {
+    "metric_code": "provisions_to_net_interest_income",
+    "value": 21.913898814699298,
+    "unit": "percent"
+   }
+  ],
+  "sections": [
+   {
+    "id": "key_points",
+    "title": "Главное",
+    "text": "Крупнейшая статья активов — кредитный портфель: большая часть активов. Собственный капитал составляет небольшую долю (14%) активов."
+   },
+   {
+    "id": "results",
+    "title": "Результаты",
+    "text": "Процентные расходы за период — 2,8 млрд сум. Чистый процентный доход за период — 3,57 млрд сум. Непроцентные доходы за период — 112 млн сум. Операционные расходы за период — 1,69 млрд сум. Отчисления в резервы за период — 781 млн сум. Процентные расходы забирают более трети процентных доходов. Отчисления в резервы забирают около пятой части чистого процентного дохода. Операционные расходы поглощают более половины чистого дохода банка."
+   },
+   {
+    "id": "strength",
+    "title": "Устойчивость",
+    "text": "Резервы по кредитам равны 2,7% кредитного портфеля."
+   }
+  ],
+  "risks": [],
+  "monitoring_points": [],
+  "sources": [
+   {
+    "url": "https://openinfo.uz/reports/microfinance/quarter/57"
+   }
+  ]
+ }
+}

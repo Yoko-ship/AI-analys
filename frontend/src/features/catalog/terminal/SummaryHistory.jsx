@@ -1,7 +1,7 @@
 import { dataFetch as fetch } from "../../../session/dataFetch.js";
 import React from 'react';
 import {words} from '../../../shared/TerminalTables.jsx';
-import {historyRows,HISTORY_FIELDS} from '../../../lib/terminalSummary.js';
+import {historyRows,HISTORY_FIELDS,topLineIsInterest} from '../../../lib/terminalSummary.js';
 import {formatBillionAmount,formatRatio} from '../../../lib/numberFormat.js';
 import {periodEnd} from '../../../lib/terminalCurrency.js';
 import {useScreenData} from './TerminalPanels.jsx';
@@ -116,10 +116,11 @@ export function SummaryHistory({ticker,form,scope,lang,kind,fromYear}) {
   const formatAmount = value => formatBillionAmount(value == null ? null : value / 1e9, lang);
   const unit=currency==='UZS'?t('млрд сумов','mlrd so‘m','billion som'):t('млрд долларов','mlrd dollar','billion US dollars');
   const incomeKey=kind==='bank'&&form==='MSFO'?'interest_income':'net_revenue';
-  const incomeLabel=kind==='bank'?t(form==='MSFO'?'Процентные доходы':'Совокупные доходы',form==='MSFO'?'Foiz daromadi':'Jami daromad',form==='MSFO'?'Interest income':'Total income'):kind==='insurance'?t('Заработанные премии','Ishlab topilgan mukofotlar','Earned premiums'):t('Выручка','Tushum','Revenue');
+  const interestTopLine=kind!=='bank'&&topLineIsInterest(data,quarterly);
+  const incomeLabel=interestTopLine?t('Процентные доходы','Foiz daromadi','Interest income'):kind==='bank'?t(form==='MSFO'?'Процентные доходы':'Совокупные доходы',form==='MSFO'?'Foiz daromadi':'Jami daromad',form==='MSFO'?'Interest income':'Total income'):kind==='insurance'?t('Заработанные премии','Ishlab topilgan mukofotlar','Earned premiums'):t('Выручка','Tushum','Revenue');
   const incomeFields=[...(kind==='fund'?[]:[{key:incomeKey,label:incomeLabel,color:'var(--terminal-chart,#4bb8e8)'}]),{key:'net_profit',label:t('Чистая прибыль','Sof foyda','Net profit'),color:'var(--positive,#3fbf6a)'}];
   const balanceFields=[{key:'total_liabilities',label:t('Обязательства','Majburiyatlar','Liabilities'),color:'var(--accent)'},{key:'total_equity',label:t('Капитал','Kapital','Equity'),color:'var(--positive,#3fbf6a)'}];
-  const title=kind==='fund'?t('Чистая прибыль по годам','Yillar bo‘yicha sof foyda','Annual net profit'):kind==='bank'?t('Доходы и прибыль по годам','Yillar bo‘yicha daromad va foyda','Annual income and profit'):kind==='insurance'?t('Премии и прибыль по годам','Yillar bo‘yicha mukofot va foyda','Annual premiums and profit'):t('Выручка и прибыль по годам','Yillar bo‘yicha tushum va foyda','Annual revenue and profit');
+  const title=kind==='fund'?t('Чистая прибыль по годам','Yillar bo‘yicha sof foyda','Annual net profit'):kind==='bank'?t('Доходы и прибыль по годам','Yillar bo‘yicha daromad va foyda','Annual income and profit'):kind==='insurance'?t('Премии и прибыль по годам','Yillar bo‘yicha mukofot va foyda','Annual premiums and profit'):interestTopLine?t('Процентные доходы и прибыль по годам','Yillar bo‘yicha foiz daromadi va foyda','Annual interest income and profit'):t('Выручка и прибыль по годам','Yillar bo‘yicha tushum va foyda','Annual revenue and profit');
   const balanceTitle=t('Структура баланса по годам','Yillar bo‘yicha balans tarkibi','Annual balance structure');
   const gaps=rows.filter(row=>!row.published).map(row=>row.period);
   return <section className="terminal-summary-history" data-currency={currency}>
