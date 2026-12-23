@@ -739,6 +739,23 @@ def first_minute_date(isin: str) -> str | None:
     return row["day"] if row else None
 
 
+def minute_history_loaded() -> tuple[str | None, bool]:
+    """(the oldest day any security has minutes for, whether every session is in).
+
+    Past sessions are read back a few at a time, so a security without minutes
+    may only be waiting for them. The hourly bars are kept for the same days and
+    were there first: a day they have and the minutes lack is one still to come.
+    Without hourly bars there is nothing to tell that by, and the answer is no.
+    """
+    conn = catalogue_storage.get_catalog_conn()
+    try:
+        minutes = {r["trade_date"] for r in conn.execute("SELECT DISTINCT trade_date FROM catalog_minute_history")}
+        hours = {r["trade_date"] for r in conn.execute("SELECT DISTINCT trade_date FROM catalog_intraday_history")}
+    finally:
+        conn.close()
+    return min(minutes, default=None), bool(hours) and hours <= minutes
+
+
 # The minute sizes the chart offers; each divides the hour, so buckets sit on the clock.
 CHART_MINUTES = (1, 3, 5, 10, 15, 30, 60)
 

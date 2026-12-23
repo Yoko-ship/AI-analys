@@ -34,7 +34,8 @@ history of older sessions is filled, uzse.uz first and openinfo for a day it doe
 not return whole: at most two sessions and 20 minutes, so ~500 requests a run,
 until 60 days are stored (collectors/financials/trading.py). The days already in
 are listed in ``minute-history.json`` in the data directory; without that file
-the following evenings read them again.
+the following evenings read them again. Sessions still waiting for their turn are
+shown from openinfo.uz meanwhile, which costs uzse.uz nothing.
 Count the requests a schedule adds before adding one.
 """
 from __future__ import annotations

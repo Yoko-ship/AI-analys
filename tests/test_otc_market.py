@@ -328,6 +328,7 @@ def test_trades_only_run_includes_the_otc_step_unless_switched_off(monkeypatch):
     monkeypatch.setattr(cli.collectors_financials_otc, "push_otc", lambda: calls.append("otc") or 0)
     monkeypatch.setattr(cli.collectors_financials_delivery, "push_heartbeat", lambda status: None, raising=False)
     monkeypatch.setattr(cli.collectors_financials_trading, "fill_minute_history", lambda *run: 0)
+    monkeypatch.setattr(cli.collectors_financials_trading, "borrow_recent_minutes", lambda *run: 0)
     monkeypatch.setattr(sys, "argv", ["collector_financials.py", "--trades-only"])
     cli.main()
     assert calls[:2] == ["trades", "otc"]

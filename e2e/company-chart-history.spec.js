@@ -289,7 +289,7 @@ const SESSIONS = weekdays("2026-12-23", 60);
 const TODAY = SESSIONS.at(-1);
 const NOON = new Date("2026-12-23T07:20:00Z");
 
-async function openUrts(page, { theme = "dark", width = 1440, trades, since = "2026-10-01", answer = null, clock = "fixed", sessions = SESSIONS } = {}) {
+async function openUrts(page, { theme = "dark", width = 1440, trades, since = "2026-10-01", market, answer = null, clock = "fixed", sessions = SESSIONS } = {}) {
   await page.setViewportSize({ width, height: 1000 });
   if (clock === "fixed") await page.clock.setFixedTime(NOON);
   else await page.clock.install({ time: NOON });
@@ -319,7 +319,8 @@ async function openUrts(page, { theme = "dark", width = 1440, trades, since = "2
       asked.push({ interval, days });
       if (answer) await answer({ interval, days });
       const from = new Date(NOON.getTime() - (days - 1) * 864e5).toISOString().slice(0, 10);
-      return json({ ok: true, interval, minutes_from: since, points: rolled(trades().filter((t) => t.day >= from), interval) });
+      const points = rolled(trades().filter((t) => t.day >= from), interval);
+      return json({ ok: true, interval, minutes_from: since, ...(points.length ? {} : { market_minutes: market }), points });
     }
     return json({ ok: true, points: [], items: [], rows: [] });
   });
@@ -429,6 +430,31 @@ test("a share without minute data says so and keeps the way back", async ({ page
   await expect(button("M5")).toHaveAttribute("aria-pressed", "true");
   await pick("1ч");
   await expect.poll(bars).toBe(3);
+});
+
+// 23.12.2026: the minutes of past sessions were still being read back, and M5 said
+// the share had none for 60 days.
+for (const { name, market, says, period: range = "3М" } of [
+  { name: "no minutes are loaded yet", market: { from: null, complete: false }, says: "Минутные данные ещё загружаются" },
+  { name: "only the latest sessions are loaded", market: { from: "2026-12-21", complete: false }, says: "Минутные данные пока загружены с 21 дек. 2026" },
+  { name: "the same on a short period", market: { from: "2026-12-21", complete: false }, says: "Минутные данные пока загружены с 21 дек. 2026", period: "1Н" },
+  { name: "the short period itself is loaded", market: { from: "2026-12-01", complete: false }, says: "За последние сессии минутных данных", period: "1Н" },
+  { name: "every kept session is loaded", market: { from: "2026-10-26", complete: true }, says: "нет минутных данных за последние 60 дней" },
+  { name: "the answer does not say", market: undefined, says: "нет минутных данных за последние 60 дней" },
+]) test(`an empty minute chart tells what is known: ${name}`, async ({ page }, testInfo) => {
+  let interval = 60;
+  const hours = minuteTrades(TODAY, every(60, 600, 780));
+  const { row, pick, period, bars } = await openUrts(page, { since: null, market,
+    trades: () => (interval === 60 ? hours : []), answer: (asked) => { interval = asked.interval; } });
+  await period(range);
+  await pick("M5");
+  const empty = page.locator(".cpc-empty");
+  await expect(empty).toContainText(says);
+  if (!says.includes("60 дней")) await expect(empty).not.toContainText("60 дней");
+  await expect(row).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("empty-minutes.png") });
+  await pick("1ч");
+  await expect.poll(bars).toBeGreaterThanOrEqual(3);
 });
 
 test("a slow answer for the interval left behind never replaces the one on screen", async ({ page }) => {

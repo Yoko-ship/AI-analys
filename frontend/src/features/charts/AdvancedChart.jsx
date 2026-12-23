@@ -1075,7 +1075,7 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
                       </button>
                     </>
                 : barMinutes && n === 0
-                  ? noBars(barMinutes, range, lang)
+                  ? noBars(barMinutes, range, lang, intraday.market)
                 : barMinutes && sessionRange
                   ? t("В последней сессии сделки были только в одном интервале — линию не построить",
                       "Oxirgi sessiyada bitimlar faqat bitta intervalda bo'lgan — chiziq chizib bo'lmaydi",

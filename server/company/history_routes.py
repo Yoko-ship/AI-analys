@@ -178,8 +178,10 @@ async def api_intraday(ticker: str, days: int = 8, interval: int | None = None) 
 
     ``interval`` asks for bars of 1, 3, 5, 10, 15, 30 or 60 minutes instead,
     rolled up from ``catalog_minute_history``, and adds ``minutes_from``: the
-    first day the security has minutes for. Without it the answer is the hourly
-    one it always was.
+    first day the security has minutes for. An answer without bars also has
+    ``market_minutes``: the first day any security has them for, and whether
+    every kept session is in, so "none" is not said of days not yet loaded.
+    Without ``interval`` the answer is the hourly one it always was.
     """
     if interval is not None and interval not in catalogue_market_store.CHART_MINUTES:
         raise HTTPException(status_code=422, detail="interval must be one of "
@@ -187,6 +189,10 @@ async def api_intraday(ticker: str, days: int = 8, interval: int | None = None) 
     ticker = ticker.upper()
     days = max(1, min(days, 60))
     loop = asyncio.get_running_loop()
+
+    def iso(day: str | None) -> str | None:
+        return f"{day[:4]}-{day[4:6]}-{day[6:]}" if day else None
+
     try:
         isin = await market_history._resolve_isin(ticker)
         if not isin:
@@ -199,8 +205,10 @@ async def api_intraday(ticker: str, days: int = 8, interval: int | None = None) 
             rows = await loop.run_in_executor(
                 None, partial(catalogue_market_store.get_interval_history, isin, days, interval))
             first = await loop.run_in_executor(None, partial(catalogue_market_store.first_minute_date, isin))
-            stated = {"interval": interval,
-                      "minutes_from": f"{first[:4]}-{first[4:6]}-{first[6:]}" if first else None}
+            stated = {"interval": interval, "minutes_from": iso(first)}
+            if not rows:
+                since, complete = await loop.run_in_executor(None, catalogue_market_store.minute_history_loaded)
+                stated["market_minutes"] = {"from": iso(since), "complete": complete}
         points = [
             {
                 "date": f"{d[:4]}-{d[4:6]}-{d[6:8]}T" + (

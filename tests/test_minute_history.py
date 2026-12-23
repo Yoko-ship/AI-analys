@@ -5,13 +5,20 @@ at night, after the evening run: uzse.uz's trade feed answers for a past date, a
 openinfo.uz stands in for a day it cannot return whole. A past session costs
 60-217 of the 25 requests a minute uzse.uz allows, and ~30 full walks a day got the
 server blocked in September 2026, so what a night may read is limited.
+
+At two sessions a run that takes about two weeks, and on 23.12.2026 a reader was
+already asking where the minutes were. So every run also borrows recent sessions
+from openinfo.uz; uzse.uz still reads each of them at night and replaces them.
 """
 from __future__ import annotations
 
+import json
+import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
+import openinfo_http
 import trade_stats as ts
 from collectors.financials import delivery, trading
 from collectors.openinfo import market_fallback as archive
@@ -40,6 +47,8 @@ class Night:
         monkeypatch.setattr(ts, "fetch_day_trades", self._day_trades)
         monkeypatch.setattr(archive, "fetch_session_bars", self._session_bars)
         monkeypatch.setattr(delivery, "_post", self._post)
+        self.read_seconds, self.paused, self.pause_at = 60.0, False, None
+        monkeypatch.setattr(openinfo_http, "paused_until", lambda: time.time() + 60 if self.paused else 0.0)
 
     def _day_trades(self, day, **_):
         self.asked.append(("uzse.uz", day))
@@ -49,6 +58,10 @@ class Night:
     def _session_bars(self, iso):
         day = iso.replace("-", "")
         self.asked.append(("openinfo.uz", day))
+        self.time += self.read_seconds
+        if day == self.pause_at:
+            self.paused = True
+            return None
         return self.openinfo.get(day, {"bars": [], "minutes": ts.minute_bars([_trade(day)])})
 
     def _post(self, path, body):
@@ -60,6 +73,11 @@ class Night:
     def run(self, started=EVENING, took=1000.0):
         self.asked, self.pushed, self.time = [], [], took
         trading.fill_minute_history(started, 0.0)
+        return self.pushed
+
+    def borrow(self, started=EVENING.replace(hour=16, minute=10), took=1000.0):
+        self.asked, self.pushed, self.time = [], [], took
+        trading.borrow_recent_minutes(started, 0.0)
         return self.pushed
 
 
@@ -161,10 +179,104 @@ def test_the_manual_backfill_writes_hours_and_minutes(night, monkeypatch):
     assert [b["source"] for body in posted for b in body.get("minute_bars", [])] == ["openinfo.uz", "uzse.uz"]
 
 
+# ── Recent sessions borrowed from openinfo.uz ─────────────────────────────────
+
+def _weekdays_back(count, before=EVENING):
+    days = (before.date() - timedelta(days=n) for n in range(1, 100))
+    return [d.strftime("%Y%m%d") for d in days if d.weekday() != 6][:count]
+
+
+@pytest.mark.parametrize("hour, minute", [(9, 30), (16, 10), (18, 0), (21, 30), (23, 30)])
+def test_every_run_borrows_the_newest_missing_sessions_from_openinfo_alone(night, hour, minute):
+    first = _weekdays_back(trading.BORROW_SESSIONS)
+    at = EVENING.replace(hour=hour, minute=minute)
+    assert night.borrow(at) == [(day, "openinfo.uz") for day in first]
+    assert night.asked == [("openinfo.uz", day) for day in first]          # nothing for uzse.uz to answer
+    both = _weekdays_back(2 * trading.BORROW_SESSIONS)
+    assert [day for day, _ in night.borrow(at)] == both[len(first):]        # goes on, repeats nothing
+
+
+def test_the_kept_window_is_in_within_a_few_runs_and_then_costs_nothing(night):
+    runs = 0
+    while night.borrow():
+        runs += 1
+    assert runs <= 9 and night.asked == []          # five runs a day: under two days, not two weeks
+    assert len(trading._days_to_fill(EVENING)) > 45
+
+
+def test_a_borrowed_day_is_still_read_from_uzse_at_night_and_a_settled_one_is_not_borrowed(night):
+    night.borrow()
+    assert night.run() == [("20261222", "uzse.uz"), ("20261221", "uzse.uz")]
+    assert ("openinfo.uz", "20261222") not in night.asked
+    trading._history_path().unlink()
+    trading._settle("20261222")
+    assert "20261222" not in [day for day, _ in night.borrow()]
+
+
+def test_a_day_openinfo_cannot_read_goes_last_and_leaves_uzse_its_tries(night):
+    night.openinfo["20261222"] = None
+    pushed = [day for day, _ in night.borrow()]
+    # It costs a place in the run: a site that answers nothing is not asked for 50 days.
+    assert pushed == _weekdays_back(trading.BORROW_SESSIONS)[1:]
+    night.borrow()
+    assert ("openinfo.uz", "20261222") not in night.asked
+    asked = 1
+    for _ in range(40):
+        night.borrow()
+        asked += ("openinfo.uz", "20261222") in night.asked
+    assert asked == trading.FILL_TRIES
+    assert trading._history_state()[1] == {}
+    assert night.run()[0] == ("20261222", "uzse.uz")
+
+
+def test_a_day_without_trades_costs_no_place(night):
+    night.openinfo["20261222"] = {"bars": [], "minutes": []}
+    assert [day for day, _ in night.borrow()] == _weekdays_back(trading.BORROW_SESSIONS + 1)[1:]
+    night.borrow()
+    assert ("openinfo.uz", "20261222") not in night.asked
+    assert "20261222" in trading._days_to_fill(EVENING)      # uzse.uz has not been asked
+
+
+def test_a_pause_stops_the_run_and_counts_against_no_day(night):
+    night.paused = True
+    assert night.borrow() == [] and night.asked == []
+    night.paused, night.pause_at = False, "20261221"          # refused in the middle of a day
+    assert night.borrow() == [("20261222", "openinfo.uz")]
+    assert night.asked[-1] == ("openinfo.uz", "20261221")
+    night.paused, night.pause_at = False, None
+    assert night.borrow()[0] == ("20261221", "openinfo.uz")
+
+
+def test_borrowed_minutes_the_site_did_not_take_are_asked_for_again(night):
+    night.refuse = True
+    assert night.borrow() == [] and night.asked == [("openinfo.uz", "20261222")]
+    night.refuse = False
+    assert night.borrow()[0] == ("20261222", "openinfo.uz")
+
+
+def test_no_session_is_started_that_the_service_has_no_time_for(night, monkeypatch):
+    assert night.borrow(took=trading.BORROW_START_BY + 1.0) == [] and night.asked == []
+    night.read_seconds = 400.0                                # a slow site: 15 minutes, not six days
+    assert len(night.borrow(took=60.0)) == 3
+    assert len(night.borrow(took=trading.BORROW_START_BY - 100.0)) == 1
+    monkeypatch.setattr(trading, "SESSION_DATE", "2026-12-01")
+    assert night.borrow() == [] and night.asked == []
+
+
+def test_the_record_written_before_borrowing_keeps_its_days(night):
+    path = trading._history_path()
+    path.write_text(json.dumps({"done": ["20261222"], "tries": {"20261221": 2}}), encoding="utf-8")
+    assert "20261222" not in [day for day, _ in night.borrow()]
+    assert trading._history_state() == ({"20261222"}, {"20261221": 2})
+    borrowed = set(json.loads(path.read_text(encoding="utf-8"))["borrowed"])
+    trading._settle("20261219")                               # what the night writes keeps the borrowed days
+    assert set(json.loads(path.read_text(encoding="utf-8"))["borrowed"]) == borrowed - {"20261219"}
+
+
 # ── One past session from uzse.uz ─────────────────────────────────────────────
 
 @pytest.mark.parametrize("trades, expected", [
-    (0, ["trades", "heartbeat", "fill"]),
+    (0, ["trades", "heartbeat", "fill", "borrow"]),
     (1, ["trades", "heartbeat"]),                          # a failed run reads nothing more
 ])
 def test_the_history_is_read_after_the_run_has_reported(monkeypatch, trades, expected):
@@ -173,6 +285,7 @@ def test_the_history_is_read_after_the_run_has_reported(monkeypatch, trades, exp
     monkeypatch.setattr(trading, "push_trade_stats", lambda: calls.append("trades") or trades)
     monkeypatch.setattr(delivery, "push_heartbeat", lambda status: calls.append("heartbeat"))
     monkeypatch.setattr(trading, "fill_minute_history", lambda started, begun: calls.append("fill"))
+    monkeypatch.setattr(trading, "borrow_recent_minutes", lambda started, begun: calls.append("borrow"))
     monkeypatch.setattr("sys.argv", ["collector_financials.py", "--trades-only", "--no-otc"])
     assert cli.main() == trades
     assert calls == expected

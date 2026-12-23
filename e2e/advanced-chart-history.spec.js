@@ -426,6 +426,32 @@ test("the advanced chart offers the same minute candles and keeps them in the li
   await expect(page.getByTestId("ac-compare-daily")).toContainText("дневным ценам");
 });
 
+for (const [market, says] of [
+  [{ from: null, complete: false }, "Минутные данные ещё загружаются"],
+  [{ from: "2026-10-13", complete: false }, "Минутные данные пока загружены с 13 окт. 2026"],
+  [{ from: "2026-08-17", complete: true }, "нет минутных данных за последние 60 дней"],
+]) test(`the advanced chart tells an unloaded minute history from an empty one: ${says}`, async ({ page }) => {
+  const history = priceHistory();
+  const hours = minuteTrades(history.at(-1).date, every(60), 8000);
+  await page.route("**/api/**", (route) => {
+    const url = new URL(route.request().url());
+    const json = (body) => route.fulfill({ json: body });
+    if (url.pathname === "/api/auth/me") return json({ user: MEMBER });
+    if (url.pathname === "/api/securities") return json({ ok: true, securities: { [TICKER]: SECURITY } });
+    if (url.pathname === `/api/price-history/${TICKER}`) return json({ ok: true, points: history, adjustments: [] });
+    if (url.pathname === `/api/intraday/${TICKER}`) return json(url.searchParams.get("interval") === "60"
+      ? { ok: true, minutes_from: null, points: rolled(hours, 60) }
+      : { ok: true, minutes_from: null, market_minutes: market, points: [] });
+    if (url.pathname === `/api/company/${TICKER}/metrics`) return json({ ok: true, quality: { candles_enabled: true } });
+    return json({ ok: true });
+  });
+  await page.goto(`/chart/${TICKER}?type=candle&range=3m&iv=m5`);
+  await expect(page.locator(".ac-state")).toContainText(says);
+  await page.getByTestId("advanced-chart-interval").click();
+  await page.locator(".ac-company-tools .ac-menu-item", { hasText: "Час" }).click();
+  await expect(page.locator(".ac-canvas")).toHaveAttribute("data-visible-bars", String(hours.length));
+});
+
 test("expanding the company chart carries its interval over", async ({ page }) => {
   const history = priceHistory();
   const trades = minuteTrades(history.at(-1).date, every(4), 8000);

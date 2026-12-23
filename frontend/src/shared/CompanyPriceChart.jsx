@@ -461,7 +461,7 @@ function CompanyPriceChart({ history, loading, range, onRangeChange, adjustments
     return intraday.failed
       ? emptyNote(barsFailed(lang), <button className="primary-btn" type="button" onClick={intraday.retry}>
           {t("Повторить", "Qayta urinish", "Retry")}</button>)
-      : emptyNote(noBars(barMinutes, range, lang));
+      : emptyNote(noBars(barMinutes, range, lang, intraday.market));
   }
   if (cutoff && (!barMinutes || range === "1w") && windowed.length === 0 && daily.length >= 2) {
     return emptyNote(chartRange(range).ytd

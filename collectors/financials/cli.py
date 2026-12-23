@@ -729,5 +729,9 @@ def main() -> int:
             collectors_financials_trading.fill_minute_history(started, begun)
         except Exception:
             collectors_financials_settings.log.exception("minute history step failed")
+        try:
+            collectors_financials_trading.borrow_recent_minutes(started, begun)
+        except Exception:
+            collectors_financials_settings.log.exception("recent minutes step failed")
 
     return rc_status

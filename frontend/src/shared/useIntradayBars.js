@@ -4,7 +4,7 @@ import { uniqueByTime } from "../charts/lwCore.js";
 import { sessionIsOpen, tashkentDay, withLatest } from "../lib/chartIntervals.js";
 
 const REFRESH_MS = 120_000;
-const PENDING = { bars: null, since: null, failed: false };
+const PENDING = { bars: null, since: null, market: null, failed: false };
 
 const number = (value) => (value != null ? Number(value) : null);
 
@@ -18,7 +18,7 @@ const readBars = async (ticker, minutes, days) => {
     turnover: Number(point.value ?? 0) || 0, change: null,
   })).filter((bar) => bar.close > 0 && bar.date)
     .sort((a, b) => String(a.date).localeCompare(String(b.date)));
-  return { bars: uniqueByTime(bars), since: answer.minutes_from || null, failed: false };
+  return { bars: uniqueByTime(bars), since: answer.minutes_from || null, market: answer.market_minutes || null, failed: false };
 };
 
 /**
@@ -43,7 +43,7 @@ export function useIntradayBars(ticker, minutes, days) {
       wholeOn = day;
       setHeld({ key, ...answer });
     };
-    readWhole().catch(() => { if (alive) setHeld({ key, bars: [], since: null, failed: true }); });
+    readWhole().catch(() => { if (alive) setHeld({ key, ...PENDING, bars: [], failed: true }); });
     const refresh = async () => {
       if (document.visibilityState !== "visible" || !sessionIsOpen(new Date())) return;
       if (wholeOn !== tashkentDay(new Date())) { await readWhole(); return; }

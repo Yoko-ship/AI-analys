@@ -1,4 +1,6 @@
 // What both price charts say about bars within the day.
+import { intradayDays, tashkentDay } from "../lib/chartIntervals.js";
+
 const pick = (lang) => (ru, uz, en) => (lang === "uz" ? uz : lang === "en" ? en : ru);
 
 const dayName = (day, lang) => new Date(`${day}T00:00:00Z`).toLocaleDateString(
@@ -37,11 +39,24 @@ export const loadingBars = (lang) => pick(lang)("Загрузка баров…"
 export const barsFailed = (lang) => pick(lang)(
   "Не удалось загрузить бары.", "Barlarni yuklab bo‘lmadi.", "Failed to load the bars.");
 
-/** Why there is nothing to draw at an interval within the day. */
-export function noBars(minutes, range, lang) {
+/** Why there is nothing to draw at an interval within the day. `market` is how
+ * much of the whole market's minutes the site holds: { from, complete }. */
+export function noBars(minutes, range, lang, market = null) {
   const t = pick(lang);
   const recent = range === "1d" || range === "1w";
   if (minutes < 60) {
+    if (market && !market.from) {
+      return t("Минутные данные ещё загружаются. Пока выберите 1ч.",
+        "Daqiqalik ma’lumotlar hali yuklanmoqda. Hozircha 1s ni tanlang.",
+        "Minute data is still being loaded. Pick 1h meanwhile.");
+    }
+    const asked = tashkentDay(new Date(Date.now() - (intradayDays(range) - 1) * 864e5));
+    if (market && !market.complete && !(recent && market.from <= asked)) {
+      const day = dayName(market.from, lang);
+      return t(`Минутные данные пока загружены с ${day}, за эти дни по этой бумаге их нет. Остальные сессии добавляются; пока выберите 1ч.`,
+        `Daqiqalik ma’lumotlar hozircha ${day} dan yuklangan, shu kunlar uchun bu qog‘oz bo‘yicha ma’lumot yo‘q. Qolgan sessiyalar qo‘shilmoqda; hozircha 1s ni tanlang.`,
+        `Minute data is loaded from ${day} so far, and there is none for this security over those days. The other sessions are being added; pick 1h meanwhile.`);
+    }
     return recent
       ? t("За последние сессии минутных данных по этой бумаге нет. Выберите 1ч или другой период.",
           "So‘nggi sessiyalar uchun bu qog‘oz bo‘yicha daqiqalik ma’lumotlar yo‘q. 1s yoki boshqa davrni tanlang.",

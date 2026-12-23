@@ -313,6 +313,31 @@ class TestTheIntervals:
         body = client.get("/api/intraday/URTS?interval=5").json()
         assert (body["ok"], body["points"], body["minutes_from"]) == (True, [], None)
 
+    @pytest.mark.parametrize("minute_days, hourly_days, stated", [
+        ([], [0, 3, 40], {"from": None, "complete": False}),           # 23.12.2026: nothing read back yet
+        ([0, 3], [0, 3, 40], {"from": 3, "complete": False}),
+        ([0, 3, 40], [0, 3, 40], {"from": 40, "complete": True}),
+        ([0, 40], [0, 3, 40], {"from": 40, "complete": False}),        # a session in between is missing
+        ([3], [], {"from": 3, "complete": False}),                     # nothing to compare it with
+    ])
+    def test_no_minutes_for_a_share_is_told_from_none_loaded(self, client, minute_days, hourly_days, stated):
+        """An empty answer says how much of the market's minutes is in: a share
+        cannot be said to have none for 60 days while two of them are stored."""
+        other = "UZ7043200003"
+        catalogue_market_store.bulk_upsert_minute_history(
+            [{**_minute(601, 100, day=_day(n)), "isin": other} for n in minute_days])
+        catalogue_market_store.bulk_upsert_intraday_history(
+            [{"isin": other, "date": _day(n), "hour": 10, "close": 1, "quantity": 1} for n in hourly_days])
+        iso = stated["from"] is not None and _day(stated["from"])
+        body = client.get("/api/intraday/URTS?interval=5&days=60").json()
+        assert (body["points"], body["minutes_from"]) == ([], None)
+        assert body["market_minutes"] == {
+            **stated, "from": f"{iso[:4]}-{iso[4:6]}-{iso[6:]}" if iso else None}
+
+    def test_an_answer_with_bars_does_not_describe_the_market(self, client):
+        catalogue_market_store.bulk_upsert_minute_history([_minute(601, 100)])
+        assert "market_minutes" not in client.get("/api/intraday/URTS?interval=5").json()
+
     @pytest.mark.parametrize("interval", ["2", "0", "61", "x"])
     def test_an_interval_the_chart_does_not_offer_is_refused(self, client, interval):
         assert client.get(f"/api/intraday/URTS?interval={interval}").status_code == 422

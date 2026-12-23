@@ -12,6 +12,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
+import openinfo_http
 import requests
 import trade_stats as ts
 import uzse_access
@@ -395,42 +396,63 @@ FILL_AFTER_AT_MOST = 30 * 60
 FILL_ONE_SESSION = 9 * 60
 # A day neither source returns is not asked for every night for ever.
 FILL_TRIES = 5
+# Until uzse.uz's turn comes, a recent session is borrowed from openinfo.uz, after
+# every run. A session is 30-150 pages there, three a second at most.
+BORROW_SESSIONS = 6
+BORROW_SECONDS = 15 * 60
+BORROW_START_BY = 45 * 60
 
 
 def _history_path():
     return uzse_access._state_dir() / "minute-history.json"
 
 
-def _history_state() -> tuple[set[str], dict[str, int]]:
-    """(days the site holds whole, how often each other day was tried in vain).
+def _read_record() -> dict:
+    """The days settled (``done``) and how often each other one was ``tries``-d in
+    vain; the same two for the days borrowed from openinfo.uz (``borrowed``,
+    ``borrow_tries``), which uzse.uz has still to be asked for.
 
     Deleting the file costs reading the kept sessions again.
     """
     try:
         state = json.loads(_history_path().read_text(encoding="utf-8"))
-        return set(state["done"]), {str(day): int(n) for day, n in state["tries"].items()}
+        # A record written before days were borrowed has the first two only.
+        return {"done": set(state["done"]), "borrowed": set(state.get("borrowed", [])),
+                **{key: {str(day): int(n) for day, n in found.items()}
+                   for key, found in (("tries", state["tries"]), ("borrow_tries", state.get("borrow_tries", {})))}}
     except FileNotFoundError:
         pass
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         collectors_financials_settings.log.warning("minute history: the record is unreadable, starting it again: %s", exc)
-    return set(), {}
+    return {"done": set(), "tries": {}, "borrowed": set(), "borrow_tries": {}}
 
 
-def _remember(day: str, *, done: bool) -> None:
-    held, tries = _history_state()
+def _history_state() -> tuple[set[str], dict[str, int]]:
+    """(days the site holds whole, how often each other day was tried in vain)."""
+    record = _read_record()
+    return record["done"], record["tries"]
+
+
+def _remember(day: str, *, done: bool, borrowed: bool = False) -> None:
+    record = _read_record()
+    held, tries = ((record["borrowed"], record["borrow_tries"]) if borrowed
+                   else (record["done"], record["tries"]))
     if done:
         held.add(day)
         tries.pop(day, None)
     elif day not in held:
         tries[day] = tries.get(day, 0) + 1
+    if day in record["done"]:                # settled: nothing is left to borrow
+        record["borrowed"].discard(day)
+        record["borrow_tries"].pop(day, None)
     oldest = (_now().date() - timedelta(days=400)).strftime("%Y%m%d")
     path = _history_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     try:
-        tmp.write_text(json.dumps({"done": sorted(d for d in held if d > oldest),
-                                   "tries": {d: n for d, n in sorted(tries.items()) if d > oldest}}),
-                       encoding="utf-8")
+        tmp.write_text(json.dumps({
+            key: {d: n for d, n in sorted(days.items()) if d > oldest} if isinstance(days, dict)
+            else sorted(d for d in days if d > oldest) for key, days in record.items()}), encoding="utf-8")
         os.replace(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)
@@ -442,9 +464,12 @@ def _settle(day: str) -> None:
 
 def _days_to_fill(now: datetime) -> list[str]:
     """Kept days not in yet: the least tried first, the newest of those first."""
+    return _missing_days(now, *_history_state())
+
+
+def _missing_days(now: datetime, held: set[str], tries: dict[str, int]) -> list[str]:
     from catalogue.market_store import INTRADAY_KEEP_DAYS
 
-    held, tries = _history_state()
     days = [now.date() - timedelta(days=back) for back in range(1, INTRADAY_KEEP_DAYS)]
     wanted = [day.strftime("%Y%m%d") for day in days if day.weekday() != 6]
     return sorted((day for day in wanted if day not in held and tries.get(day, 0) < FILL_TRIES),
@@ -500,6 +525,40 @@ def fill_minute_history(started: datetime, begun: float) -> None:
         _settle(day)
         filled += bool(read["minutes"])
         log.info("minute history: %s is in, %d bars from %s", day, len(read["minutes"]), read["source"])
+
+
+def borrow_recent_minutes(started: datetime, begun: float) -> None:
+    """Put openinfo.uz's minutes in for the newest sessions the chart still lacks.
+
+    uzse.uz fills two sessions a run in the evenings only, so on its own the
+    chart would stay almost empty for about two weeks. These days are not
+    settled: ``fill_minute_history`` still reads each from uzse.uz, whose bars
+    replace the borrowed ones (see bulk_upsert_minute_history). Not one request
+    here goes to uzse.uz, and openinfo's own pacing and pause hold as they do
+    for every reader.
+    """
+    log = collectors_financials_settings.log
+    if SESSION_DATE:
+        return
+    record = _read_record()
+    pass_start, asked = _clock(), 0
+    for day in _missing_days(started, record["done"] | record["borrowed"], record["borrow_tries"]):
+        now = _clock()
+        if (asked >= BORROW_SESSIONS or now - pass_start >= BORROW_SECONDS or now - begun >= BORROW_START_BY
+                or openinfo_http.paused_until()):
+            break
+        read = archive_market.fetch_session_bars(f"{day[:4]}-{day[4:6]}-{day[6:]}")
+        if openinfo_http.paused_until():
+            break                        # refused on the way: that says nothing about the day
+        if read is None:
+            asked += 1
+            log.warning("minute history: %s could not be borrowed from openinfo.uz", day)
+            _remember(day, done=False, borrowed=True)
+            continue
+        if _post_minutes(read["minutes"], "openinfo.uz"):
+            break                        # the site did not take it: ask again next run
+        _remember(day, done=True, borrowed=True)
+        asked += bool(read["minutes"])   # a day without trades is one request
 
 
 def backfill_intraday(days: int = 30) -> int:
