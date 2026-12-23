@@ -95,6 +95,14 @@ const LEVEL = { color: FLAT, wickColor: FLAT, borderColor: FLAT };
 
 /** A bar the candle series can draw: a day without a range becomes a flat tick.
  * One that closed where it opened went neither up nor down and is grey. */
+/** The price a session stands at, under its candles: where nobody moved it a candle
+ * is one pixel high, and a day of them cannot be told from an empty chart. */
+export const levelLine = (points, times, priceFormat) => ({
+  key: "level", kind: "line", data: points.map((p, i) => ({ time: times[i], value: p.close })),
+  options: { color: "rgba(138,148,166,0.7)", lineType: 1 /* the library's WithSteps */, lineWidth: 2, priceFormat,
+    priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false },
+});
+
 export function ohlcBar(p, time) {
   if (!ohlcOk(p)) return { time, open: p.close, high: p.close, low: p.close, close: p.close, ...LEVEL };
   return { time, open: p.open, high: p.high, low: p.low, close: p.close, ...(p.open === p.close ? LEVEL : {}) };

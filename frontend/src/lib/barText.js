@@ -89,6 +89,8 @@ export function volumeText(bar, lang) {
 const priceText = (value, lang) => value.toLocaleString(localeOf(lang), {
   minimumFractionDigits: value < 1000 ? 2 : 0, maximumFractionDigits: priceDecimals(value) });
 
+export const noTrades = (lang) => pick(lang)("Сделок не было", "Bitim bo‘lmagan", "No trades");
+
 /** The move of a candle: its close against the close of the one before it. */
 export const barChange = (bar, previous) => (previous > 0 ? (bar.close / previous - 1) * 100 : null);
 
@@ -109,13 +111,14 @@ export function candleParts({ ticker, interval, bar, previous, lang }) {
     { key: "ticker", text: ticker },
     { key: "interval", text: chartInterval(interval).label[li] },
     { key: "time", text: barLabel(bar, interval, lang) },
-    whole && price("open", t("О", "Och", "O"), bar.open),
-    whole && price("high", t("Макс", "Maks", "H"), bar.high),
-    whole && price("low", t("Мин", "Min", "L"), bar.low),
+    whole && !bar.quiet && price("open", t("О", "Och", "O"), bar.open),
+    whole && !bar.quiet && price("high", t("Макс", "Maks", "H"), bar.high),
+    whole && !bar.quiet && price("low", t("Мин", "Min", "L"), bar.low),
     price("close", t("Закр", "Yop", "C"), bar.close),
-    change != null && { key: "change", text: signedPercent(change, lang), tone: change > 0 ? "up" : change < 0 ? "down" : "flat" },
+    change != null && !bar.quiet && { key: "change", text: signedPercent(change, lang), tone: change > 0 ? "up" : change < 0 ? "down" : "flat" },
     volume && { key: "volume", text: `${t("Объём", "Hajm", "Vol")} ${volume}` },
     bar.trades > 0 && { key: "trades", text: tradesText(bar.trades, lang) },
+    bar.quiet && { key: "quiet", text: noTrades(lang) },
   ].filter(Boolean);
 }
 

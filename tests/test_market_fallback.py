@@ -564,10 +564,33 @@ def test_a_day_that_was_not_read_whole_is_still_refused(past_session, problem):
 
 
 def test_withheld_securities_are_read_again_alone(past_session):
-    past_session["own"][BECMP] = (1, past_session["rows"][BECMP])     # still listed twice
+    past_session["own"][BECMP] = (2, past_session["rows"][BECMP] + [execution(isin_code=BECMP, ticker="BECMP")])   # one too many still
     read = past_session["read"](only=[BECMP, SHARE])
     assert quantities(read) == {SHARE: 4} and read["withheld"] == [BECMP]
     assert set(past_session["calls"]) == {BECMP, SHARE}
+
+
+def test_a_list_served_whole_twice_is_read_once(past_session):
+    """BECMP, 03.11.2026: the archive counted 4 trades and listed each of them twice, as on
+    every other day it traded, and its chart had one session of minutes out of 22."""
+    prices = ("37158.92", 1), ("37158.92", 2), ("46000", 1), ("46000", 1)      # two genuine identical fills
+    trades = [execution(isin_code=BECMP, ticker="BECMP", trade_price=price, trade_quantity=quantity,
+                        trading_value=float(price) * quantity) for price, quantity in prices]
+    past_session["rows"][BECMP] = trades
+    past_session["count"] = 7
+    past_session["own"][BECMP] = (4, [row for row in trades for _ in range(2)])
+    read = past_session["read"](only=[BECMP])
+    assert quantities(read) == {BECMP: 5} and read["withheld"] == []
+    assert sum(b["turnover"] for b in read["minutes"]) == pytest.approx(203476.76)
+
+
+@pytest.mark.parametrize("listed", [(0, 0, 0, 1), (0, 0, 1), (0, 0, 0, 0, 1, 1, 1, 1)])
+def test_repeats_that_do_not_match_the_count_are_not_guessed_at(past_session, listed):
+    """Double the count but not each trade twice; one row too many; eight rows for a count of three."""
+    kinds = [execution(isin_code=BECMP, trade_quantity=1), execution(isin_code=BECMP, trade_quantity=3)]
+    past_session["own"][BECMP] = (3 if len(listed) == 8 else 2, [kinds[i] for i in listed])
+    read = past_session["read"](only=[BECMP])
+    assert quantities(read) == {} and read["withheld"] == [BECMP]
 
 
 def test_a_pause_in_the_middle_withholds_nobody(past_session):

@@ -446,7 +446,8 @@ def _read_record() -> dict:
     ``borrow_tries``), which uzse.uz has still to be asked for. ``withheld`` is, of
     the days that are in, the securities openinfo.uz could not give whole and how
     often each was asked for: day -> {ISIN: times}. ``counted`` are the days read
-    since a minute states its number of trades.
+    since a minute states its number of trades. ``doubled``, always empty, marks a
+    record written since a list served twice can be read.
 
     Deleting the file costs reading the kept sessions again.
     """
@@ -455,7 +456,9 @@ def _read_record() -> dict:
         # A record written before days were borrowed has the first two only.
         record = {"done": set(state["done"]), "borrowed": set(state.get("borrowed", [])),
                   "counted": set(state.get("counted", [])),
-                  "withheld": {str(day): {str(isin): int(n) for isin, n in found.items()}
+                  "doubled": set(),
+                  # Before that such a security used up its tries: it gets them back once.
+                  "withheld": {str(day): {str(isin): int(n) if "doubled" in state else 0 for isin, n in found.items()}
                                for day, found in state.get("withheld", {}).items()}}
         for key, found in (("tries", state["tries"]), ("borrow_tries", state.get("borrow_tries", {}))):
             # Before single securities were withheld, one bad record used up a
@@ -467,7 +470,8 @@ def _read_record() -> dict:
         pass
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         collectors_financials_settings.log.warning("minute history: the record is unreadable, starting it again: %s", exc)
-    return {"done": set(), "tries": {}, "borrowed": set(), "borrow_tries": {}, "withheld": {}, "counted": set()}
+    return {"done": set(), "tries": {}, "borrowed": set(), "borrow_tries": {}, "withheld": {}, "counted": set(),
+            "doubled": set()}
 
 
 def _history_state() -> tuple[set[str], dict[str, int]]:

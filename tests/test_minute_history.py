@@ -625,6 +625,20 @@ def test_the_loader_starts_and_ends_with_the_app(site, monkeypatch):
     assert ended.wait(5)
 
 
+def test_a_security_given_up_on_before_doubled_lists_were_read_is_asked_for_once_more(night):
+    """BECMP's lists came whole twice and used up every try; the site must not wait
+    for ever for a day that can be read now."""
+    day = trading._kept_days(EVENING)[0]
+    trading._write_record({"done": {day}, "borrowed": set(), "tries": {}, "borrow_tries": {},
+                           "withheld": {day: {BECMP: trading.FILL_TRIES}}, "counted": {day}})
+    record = trading._read_record()
+    assert record["withheld"] == {day: {BECMP: 0}}
+    assert trading._withheld_to_retry(EVENING, record["withheld"]) == [(day, [BECMP])]
+    record["withheld"][day][BECMP] = trading.FILL_TRIES
+    trading._write_record(record)
+    assert trading._read_record()["withheld"] == {day: {BECMP: trading.FILL_TRIES}}      # and only once
+
+
 def test_a_day_stored_before_trades_were_counted_is_read_once_more(night):
     """23.12.2026: the chart's line states how many trades a candle is made of. The
     days already stored have no such number, and openinfo.uz gives it without a

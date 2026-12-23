@@ -2,7 +2,7 @@ import {aggregateCompanyPricePoints} from "../charts/aggregatePricePoints.js";
 import { trackFeature } from "../lib/track.js";
 import React from "react";
 import { CHART_RANGES, QC_MAX, buildCompareAligned, chartRange } from "./priceChartModel.jsx";
-import { DOWN as LW_DOWN, DOWN_FILL as LW_DOWN_FILL, DOWN_FILL_FAINT as LW_DOWN_FILL_FAINT, UP as LW_UP, UP_FILL as LW_UP_FILL, UP_FILL_FAINT as LW_UP_FILL_FAINT, calendarMA, customFormat as lwCustomFormat, heikinAshi as lwHeikinAshi, ohlcBar as lwOhlcBar, ohlcOk as lwOhlcOk, percentFormat as lwPercentFormat, priceFormatFor as lwPriceFormatFor, syntheticSeries as lwSyntheticSeries, toTime as lwTime, uniqueByTime as lwUniqueByTime } from "../charts/lwCore.js";
+import { levelLine, DOWN as LW_DOWN, DOWN_FILL as LW_DOWN_FILL, DOWN_FILL_FAINT as LW_DOWN_FILL_FAINT, UP as LW_UP, UP_FILL as LW_UP_FILL, UP_FILL_FAINT as LW_UP_FILL_FAINT, calendarMA, customFormat as lwCustomFormat, heikinAshi as lwHeikinAshi, ohlcBar as lwOhlcBar, ohlcOk as lwOhlcOk, percentFormat as lwPercentFormat, priceFormatFor as lwPriceFormatFor, syntheticSeries as lwSyntheticSeries, toTime as lwTime, uniqueByTime as lwUniqueByTime } from "../charts/lwCore.js";
 import { PatternList, PatternMenuItems, applyPatternOverlay, patternKey, patternOverlay, usePatterns } from "./Patterns.jsx";
 import { threshold as cfgThreshold } from "../lib/flags.js";
 import { LineType as LwLineType } from "lightweight-charts";
@@ -14,8 +14,8 @@ import { ChartEventBadges, useChartEvents } from "./ChartEvents.jsx";
 import { placeEvents } from "../lib/chartEvents.js";
 import { useProductObserver } from '../lib/useProductObservation.js';
 import { patternName } from "../lib/patterns.js";
-import { CHART_INTERVALS, intervalMinutes } from "../lib/chartIntervals.js";
-import { barLabel, tradesText, volumeText } from "../lib/barText.js";
+import { joinedCandles, CHART_INTERVALS, intervalMinutes } from "../lib/chartIntervals.js";
+import { noTrades, barLabel, tradesText, volumeText } from "../lib/barText.js";
 import { shownType } from "../lib/chartView.js";
 import { barsFailed, compareDailyNote, hourlyNote, loadingBars, minuteNote, noBars } from "./intervalCopy.js";
 import { CandleLine, ChartEdges } from "./ChartReadout.jsx";
@@ -193,7 +193,7 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
   const synthetic = CPC_SYNTHETIC_TYPES.has(effectiveChartType);
   // A synthetic figure is built from the range's closes and has no calendar;
   // everything else draws the whole loaded archive and opens on the range.
-  const points = synthetic ? rangeWindow : source;
+  const points = synthetic ? price.tradedWindow : source;
   const baseVals = React.useMemo(() => (cmpOn ? cmp.basePct : points.map((p) => p.close)), [cmpOn, cmp, points]);
 
   // Patterns are read off daily sessions in сумы: not a percent comparison, a
@@ -284,7 +284,8 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
         glyphs: syn.glyphs ? { columns: syn.glyphs, box: syn.box } : null,
       });
     } else if (["candle", "heikin_ashi", "bars"].includes(effectiveChartType)) {
-      const src = effectiveChartType === "heikin_ashi" ? lwHeikinAshi(points) : points;
+      if (barMinutes) series.push(levelLine(points, times, priceFormat));
+      const src = effectiveChartType === "heikin_ashi" ? lwHeikinAshi(points) : barMinutes ? joinedCandles(points) : points;
       series.push({
         key: "price", kind: effectiveChartType === "bars" ? "bar" : "candle",
         data: src.map((p, i) => lwOhlcBar(p, times[i])),
@@ -366,7 +367,7 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
         key: "volume", kind: "histogram",
         // Within the day a column has the colour of its candle.
         data: points.map((p, i) => {
-          const before = barMinutes ? p.open : points[i - 1]?.close;
+          const before = points[i - 1]?.close ?? (barMinutes ? p.open : undefined);
           return { time: times[i], value: p.turnover || 0, color: barMinutes && p.close === before ? "rgba(138,148,166,0.45)"
             : p.close < before ? "rgba(238,106,96,0.45)" : "rgba(47,197,132,0.45)" };
         }),
@@ -706,7 +707,7 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
             ...(ttRight ? { right: `calc(100% - ${hover.point.x - 12}px)` } : { left: `${hover.point.x + 14}px` }),
           }}>
             <div className="cpc-tt-date">{synthetic ? fmtDate(hp.date, true) : barLabel(hp, chartInterval, lang)}</div>
-            {lwOhlcOk(hp) && !synthetic && (
+            {lwOhlcOk(hp) && !synthetic && !hp.quiet && (
               <>
                 <div className="cpc-tt-row"><span>{t("Откр.", "Ochil.", "Open")}</span><b>{fmtFull(hp.open)}</b></div>
                 <div className="cpc-tt-row"><span>{t("Макс.", "Maks.", "High")}</span><b>{fmtFull(hp.high)}</b></div>
@@ -716,7 +717,7 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
             <div className="cpc-tt-row"><span>{synthetic ? t("Уровень", "Daraja", "Level") : t("Закрытие", "Yopilish", "Close")}</span><b>{fmtFull(hp.close)}</b></div>
             {!synthetic && (
               <div className="cpc-tt-row"><span>{t("Объём", "Hajm", "Volume")}</span>
-                <b>{volumeText(hp, lang) || "—"}</b>
+                <b>{hp.quiet ? noTrades(lang) : volumeText(hp, lang) || "—"}</b>
               </div>
             )}
             {!synthetic && hp.trades > 0 && (

@@ -56,7 +56,7 @@ export function usePriceModel({ ticker, view, daily, asOf, lang, comparing = fal
 
   const { interval, bars } = shown;
   const model = React.useMemo(() => {
-    if (bars) return intradayView({ bars, interval, period: shown.opened, asOf, anchor: shown.anchor });
+    if (bars) return intradayView({ bars, daily, interval, period: shown.opened, asOf, anchor: shown.anchor });
     if (custom) {
       const source = aggregateCompanyPricePoints(daily.filter((p) => String(p.date) >= custom.from && String(p.date) <= custom.to), interval);
       return { source, from: 0, to: source.length - 1, empty: !source.length };
@@ -66,6 +66,8 @@ export function usePriceModel({ ticker, view, daily, asOf, lang, comparing = fal
   const { source } = model;
   const within = Boolean(bars);
   const rangeWindow = React.useMemo(() => source.slice(model.from, model.to + 1), [source, model]);
+  // Kagi and the like are built from moves of the price alone.
+  const tradedWindow = React.useMemo(() => rangeWindow.filter((bar) => !bar.quiet), [rangeWindow]);
 
   const viewKey = `${ticker}|${interval}|${shown.token}|${custom ? `${custom.from}|${custom.to}` : ""}`;
   const viewKeyRef = React.useRef(viewKey);
@@ -113,7 +115,7 @@ export function usePriceModel({ ticker, view, daily, asOf, lang, comparing = fal
 
   const lastDay = within && source.length ? dayOf(source.at(-1)) : null;
   return {
-    picked, interval, minutes: intervalMinutes(interval), within, model, source, rangeWindow, fits,
+    picked, interval, minutes: intervalMinutes(interval), within, model, source, rangeWindow, tradedWindow, fits,
     active: !custom && view.period && fits(view.period) ? view.period : null,
     waiting, blank: waiting && !kept, intraday, since: shown.since, market: shown.market,
     viewKey, visible, onRange, explore, axis, hint, showHint,

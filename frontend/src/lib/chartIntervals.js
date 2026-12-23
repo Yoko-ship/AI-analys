@@ -79,15 +79,74 @@ function aroundDay(source, anchor, half) {
   return from > to ? { from, to: from } : { from, to };
 }
 
+const minuteOf = (bar) => Number(bar.date.slice(11, 13)) * 60 + Number(bar.date.slice(14, 16));
+const standsIn = (day) => Boolean(day[0].hourly);
+const pad = (n) => String(n).padStart(2, "0");
+
+// Trading hours in Tashkent; the closing auction prints a few minutes after 16:00.
+const OPENS = 600;
+const CLOSES = 960;
+
 /**
- * What a chart draws at an interval within the day: `source` is every bar loaded
+ * Minute or hourly `bars` with a flat candle at the last price for every slot of a session in
+ * which nobody traded, marked `quiet`. Without them the axis closes up over the
+ * pauses and candles hang apart. Only days the share traded are filled. A day
+ * starts at 10:00 when the price before it is known (the day before among
+ * `bars`, or in `daily`), else at its first trade. `openDay` is a session still
+ * on: it ends at its latest trade, because newer ones may not have arrived. Hours
+ * standing in for a day without minutes are left as they are.
+ */
+export function withQuietBars(bars, minutes, daily = [], openDay = null) {
+  const days = new Map();
+  for (const bar of bars) {
+    const day = dayOf(bar);
+    if (!days.has(day)) days.set(day, []);
+    days.get(day).push(bar);
+  }
+  const filled = [];
+  let last = null;                             // the bar the next slot follows
+  let next = 0;
+  for (const [day, traded] of days) {
+    let close = last;
+    for (; next < daily.length && dayOf(daily[next]) < day; next += 1) {
+      if (!last || dayOf(daily[next]) > dayOf(last)) close = daily[next];
+    }
+    if (standsIn(traded)) { filled.push(...traded); last = traded.at(-1); continue; }
+    const first = minuteOf(traded[0]);
+    const end = day === openDay ? minuteOf(traded.at(-1)) : CLOSES;
+    const slots = new Map(traded.map((bar) => [minuteOf(bar), bar]));
+    for (let at = close ? OPENS : first; at < end; at += minutes) if (!slots.has(at)) slots.set(at, null);
+    for (const [at, bar] of [...slots].sort((a, b) => a[0] - b[0])) {
+      last = bar || { date: `${day}T${pad(Math.floor(at / 60))}:${pad(at % 60)}`, open: close.close, high: close.close,
+        low: close.close, close: close.close, volume: 0, turnover: 0, change: null, quiet: true };
+      close = last;
+      filled.push(last);
+    }
+  }
+  return filled;
+}
+
+/** The candles as drawn: each opens where the one before it closed, so the
+ * price reads as one line. What traded stays on the bars themselves. */
+export function joinedCandles(bars) {
+  return bars.map((bar, i) => {
+    if (!i) return bar;
+    const open = bars[i - 1].close;
+    return { ...bar, open, high: Math.max(bar.high ?? bar.close, open, bar.close), low: Math.min(bar.low ?? bar.close, open, bar.close) };
+  });
+}
+
+/**
+ * What a chart draws at an interval within the day: `source` is every bar loaded,
+ * quiet ones added,
  * and `from`…`to` those in view at first. A bar marked `hourly` stands in for a
  * day that has no minutes. Such a day is never shown as the one day asked for:
  * 1Д, M1 and M3 are the latest session that has minutes of its own.
  * A period nobody traded in opens as the interval does by itself.
  */
-export function intradayView({ bars, interval, period, asOf, anchor = null }) {
+export function intradayView({ bars: traded, daily = [], interval, period, asOf, anchor = null, now = new Date() }) {
   const rule = RULES[interval];
+  const bars = withQuietBars(traded, intervalMinutes(interval), daily, sessionIsOpen(now) ? tashkentDay(now) : null);
   const own = bars.filter((bar) => !bar.hourly);
   const oneDay = !anchor && (period === "1d" || (!period && rule.sessions === 1));
   if (period === "1d" && !own.length) return { source: [], from: 0, to: -1 };

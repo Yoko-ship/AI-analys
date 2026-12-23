@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { every, minuteTrades, page as feedPage, rolled, withHours } from "./intraday-feed.js";
+import { drawn, every, minuteTrades, page as feedPage, rolled, withHours } from "./intraday-feed.js";
 import { MEMBER, signIn } from "./member.js";
 
 // The website shows a chart to a signed-in reader only.
@@ -398,15 +398,15 @@ test("the advanced chart offers the same minute candles and keeps them in the li
   await item("5 минут").first().click();
   await expect(interval).toHaveText("M5");
   await expect(page).toHaveURL(/iv=m5/);
-  await expect.poll(bars).toBe(rolled(today, 5).length);
+  await expect.poll(bars).toBe(drawn(today, 5, [last]));
   await expect(page.getByTestId("ac-minute-note")).toContainText("8 окт. 2026");
 
   await page.reload();
   await expect(interval).toHaveText("M5");
-  await expect.poll(bars).toBe(rolled(today, 5).length);
+  await expect.poll(bars).toBe(drawn(today, 5, [last]));
   await page.getByRole("button", { name: "1Н", exact: true }).click();
   await expect(chart).toHaveAttribute("data-chart-interval", "m5");
-  await expect.poll(bars).toBeGreaterThan(rolled(today, 5).length);
+  await expect.poll(bars).toBeGreaterThan(drawn(today, 5, [last]));
 
   // A period M5 cannot show says what can, and changes nothing.
   const quarter = page.getByRole("button", { name: "3М", exact: true });
@@ -471,24 +471,26 @@ test("the advanced chart draws a share with one or two trades at every interval"
     return json({ ok: true });
   });
   const chart = page.locator(".ac-canvas");
-  for (const [range, counts] of [["1d", /^[12]$/], ["1w", /^[123]$/]]) {        // one candle alone keeps its neighbour in sight
+  const days = [history.at(-9).date, history.at(-3).date];
+  for (const range of ["1d", "1w"]) {
     await page.goto(`/chart/BECMP?type=candle&range=${range}&iv=m1`);
-    await expect(chart).toHaveAttribute("data-visible-bars", counts);
-    for (const [name, key] of [["3 минуты", "m3"], ["5 минут", "m5"], ["10 минут", "m10"], ["15 минут", "m15"], ["30 минут", "m30"], ["Час", "H"], ["1 минута", "m1"]]) {
+    await expect(chart).toHaveAttribute("data-visible-bars", String(drawn(trades, 1, days.slice(-1))));
+    for (const [name, key, size] of [["3 минуты", "m3", 3], ["5 минут", "m5", 5], ["10 минут", "m10", 10], ["15 минут", "m15", 15], ["30 минут", "m30", 30], ["Час", "H", 60], ["1 минута", "m1", 1]]) {
       await page.getByTestId("advanced-chart-interval").click();
       const items = page.locator(".ac-company-tools .ac-menu-item");
       await expect(items).toHaveCount(10);
       await items.filter({ hasText: new RegExp(`(^|\\D)${name}`) }).click();
       await expect(chart).toHaveAttribute("data-chart-interval", key);
-      await expect(chart).toHaveAttribute("data-visible-bars", counts);
+      await expect(chart).toHaveAttribute("data-visible-bars", String(drawn(trades, size, days.slice(-1))));
     }
   }
-  // One trade in all the stored days: a candle, and no line — but never «no price history».
+  // One trade in all the stored days still draws, as candles and as a line.
   trades = trades.slice(-1);
   await page.goto("/chart/BECMP?type=candle&range=1m&iv=m5");
-  await expect(chart).toHaveAttribute("data-visible-bars", "1");
+  const alone = String(drawn(trades, 5, days.slice(-1), { firstDay: days[1] }));
+  await expect(chart).toHaveAttribute("data-visible-bars", alone);
   await page.goto("/chart/BECMP?type=line&range=1m&iv=m5");
-  await expect(page.locator(".ac-state")).toContainText("делки были только в одном интервале");
+  await expect(chart).toHaveAttribute("data-visible-bars", alone);
   expect(errors).toEqual([]);
 });
 
@@ -510,12 +512,12 @@ test("the advanced chart fills a month with hours where minutes are not loaded",
   });
   await page.goto(`/chart/${TICKER}?type=candle&range=1m&iv=m5`);
   const bars = async () => Number(await page.locator(".ac-canvas").getAttribute("data-visible-bars"));
-  await expect.poll(bars).toBeGreaterThan(rolled(today, 5).length + 15 * 7);
+  await expect.poll(bars).toBeGreaterThan(drawn(today, 5, [last]) + 15 * 7);
   const note = page.getByTestId("ac-minute-note");
   await expect(note).toContainText("Дни без минутных данных показаны часовыми свечами.");
   await expect(note).not.toContainText("загружаются");
   await page.getByRole("button", { name: "1Д", exact: true }).click();
-  await expect.poll(bars).toBe(rolled(today, 5).length);
+  await expect.poll(bars).toBe(drawn(today, 5, [last]));
 });
 
 // 23.12.2026, UZTLP on 1Г at M1: only that day was drawn, the rest of the year was blank.

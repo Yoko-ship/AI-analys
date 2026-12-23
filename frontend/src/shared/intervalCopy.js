@@ -6,7 +6,7 @@ const pick = (lang) => (ru, uz, en) => (lang === "uz" ? uz : lang === "en" ? en 
 
 const dayName = (day, lang) => new Date(`${day}T00:00:00Z`).toLocaleDateString(
   lang === "en" ? "en-US" : lang === "uz" ? "uz-UZ" : "ru-RU",
-  { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).replace(/ г\.$/, "");
 
 const LIMITS = {
   m1: ["до 1 недели", "1 haftagacha", "up to 1 week"], H: ["до 3 месяцев", "3 oygacha", "up to 3 months"],
@@ -49,12 +49,12 @@ function minutesNote(since, lang) {
   const t = pick(lang);
   const day = since && dayName(since, lang);
   return day
-    ? t(`Свечи собраны из отдельных сделок биржи; минутные данные по этой бумаге — с ${day}, минуты без сделок не рисуются.`,
-        `Shamlar birjadagi alohida bitimlardan yig‘ilgan; bu qog‘oz bo‘yicha daqiqalik ma’lumotlar ${day} dan boshlanadi, bitimsiz daqiqalar chizilmaydi.`,
-        `Candles are built from single trades on the exchange; minute data for this security starts on ${day}, and minutes without trades are not drawn.`)
-    : t("Свечи собраны из отдельных сделок биржи; минуты без сделок не рисуются.",
-        "Shamlar birjadagi alohida bitimlardan yig‘ilgan; bitimsiz daqiqalar chizilmaydi.",
-        "Candles are built from single trades on the exchange; minutes without trades are not drawn.");
+    ? t(`Свечи собраны из отдельных сделок биржи; минутные данные по этой бумаге — с ${day}. Если сделок не было, свеча плоская — по последней цене.`,
+        `Shamlar birjadagi alohida bitimlardan yig‘ilgan; bu qog‘oz bo‘yicha daqiqalik ma’lumotlar ${day} dan boshlanadi. Bitim bo‘lmagan bo‘lsa, sham tekis — oxirgi narx bo‘yicha.`,
+        `Candles are built from single trades on the exchange; minute data for this security starts on ${day}. Where nobody traded the candle is flat, at the last price.`)
+    : t("Свечи собраны из отдельных сделок биржи. Если сделок не было, свеча плоская — по последней цене.",
+        "Shamlar birjadagi alohida bitimlardan yig‘ilgan. Bitim bo‘lmagan bo‘lsa, sham tekis — oxirgi narx bo‘yicha.",
+        "Candles are built from single trades on the exchange. Where nobody traded the candle is flat, at the last price.");
 }
 
 export const hourlyNote = (bars, lang) => {

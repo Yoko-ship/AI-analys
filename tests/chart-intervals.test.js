@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CHART_INTERVALS, dailyView, intradayView, linkedInterval, loadNeed, parseInterval, periodAllowed, sessionIsOpen, withLatest } from "../frontend/src/lib/chartIntervals.js";
+import { CHART_INTERVALS, dailyView, intradayView, joinedCandles, linkedInterval, loadNeed, parseInterval, periodAllowed, sessionIsOpen, withLatest, withQuietBars } from "../frontend/src/lib/chartIntervals.js";
+import { candleParts } from "../frontend/src/lib/barText.js";
 import { minuteNote, periodHint } from "../frontend/src/shared/intervalCopy.js";
 
 const PERIODS = ["1d", "1w", "1m", "3m", "6m", "ytd", "1y", "3y", "5y", "max"];
@@ -74,13 +75,14 @@ const workdays = (last, count) => {
 const days = workdays("2026-12-23", 90);
 const bars = days.flatMap((day) => session(day, 20));
 const daysIn = (view) => [...new Set(view.source.slice(view.from, view.to + 1).map((bar) => bar.date.slice(0, 10)))];
+const tradedIn = (view) => view.source.filter((b) => !b.quiet);
 const open = (interval, more = {}) => intradayView({ bars, interval, period: null, asOf: "2026-12-23", ...more });
 
 test("an interval opens on its own number of trading days, whatever is stored before them", () => {
   for (const [interval, count] of [["m1", 1], ["m3", 1], ["m5", 2], ["m10", 3], ["m15", 5], ["m30", 10]]) {
     const view = open(interval);
     assert.deepEqual(daysIn(view), days.slice(-count), interval);
-    assert.equal(view.source, bars, "the rest is a drag away");
+    assert.deepEqual(tradedIn(view), bars, "the rest is a drag away");
   }
   assert.deepEqual(daysIn(open("H")), days.filter((day) => day > "2026-11-23"));
 });
@@ -103,15 +105,78 @@ test("one day is never drawn from the hours that stand in for minutes", () => {
   const month = [...hours(days.slice(-20, -1)), ...today];
   assert.equal(daysIn(open("m5", { bars: month })).length, 2);
   assert.deepEqual(daysIn(open("m1", { bars: month })), ["2026-12-23"]);
-  assert.equal(open("m1", { bars: month }).source.length, month.length);
+  assert.deepEqual(tradedIn(open("m1", { bars: month })), month);
   // Today's minutes are not in yet: the last session that has them ends the chart.
   const late = [...session("2026-12-22", 5), ...hours(["2026-12-23"])];
-  assert.deepEqual(open("m1", { bars: late }).source, late.slice(0, 5));
-  assert.equal(open("m5", { bars: late }).source, late);
+  assert.deepEqual(tradedIn(open("m1", { bars: late })), late.slice(0, 5));
+  assert.deepEqual(tradedIn(open("m5", { bars: late })), late);
   assert.equal(open("m5", { bars: hours(days.slice(-3)), period: "1d" }).source.length, 0);
   // No minutes at all: the hours as they are, never a day's price as a minute candle.
   assert.equal(daysIn(open("m1", { bars: hours(days.slice(-20)) })).length, 10);
   assert.equal(open("m1", { bars: [] }).source.length, 0);
+});
+
+const clock = (minute) => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+const bar = (day, minute, close, extra = {}) => ({ date: `${day}T${clock(minute)}`, open: close, high: close, low: close, close, volume: 5, turnover: 5 * close, ...extra });
+
+// URTS, 23.12.2026, 14:49 to 15:06: ten of the eighteen minutes had no trade and were left out.
+test("a minute nobody traded in is a flat candle at the last price", () => {
+  const traded = [[889, 13250], [900, 13270], [901, 13285], [902, 13299], [903, 13299.1], [904, 13300], [906, 13350], [962, 13376]]
+    .map(([m, close]) => bar("2026-12-23", m, close));
+  const filled = withQuietBars(traded, 1);
+  assert.equal(filled.length, 960 - 889 + 1);               // every minute to 16:00, and the auction at 16:02
+  assert.equal(filled.at(-1).date, "2026-12-23T16:02");
+  assert.deepEqual(filled.filter((b) => !b.quiet), traded); // what traded is untouched
+  const quiet = filled.find((b) => b.date.endsWith("T15:05"));
+  assert.deepEqual([quiet.open, quiet.high, quiet.low, quiet.close, quiet.volume, quiet.quiet], [13300, 13300, 13300, 13300, 0, true]);
+  const total = (list) => list.reduce((sum, b) => sum + b.volume, 0);
+  assert.equal(total(filled), total(traded));
+  assert.deepEqual(filled.map((b) => b.date), filled.map((b) => b.date).sort());
+});
+
+test("a session is filled from 10:00 only when the price before it is known", () => {
+  const day = [bar("2026-12-23", 667, 50)];
+  assert.equal(withQuietBars(day, 1)[0].date, "2026-12-23T11:07");
+  const known = withQuietBars(day, 1, [{ date: "2026-12-21", close: 40 }, { date: "2026-12-22", close: 45 }, { date: "2026-12-23", close: 50 }]);
+  assert.equal(known[0].date, "2026-12-23T10:00");
+  assert.equal(known[0].close, 45);
+  assert.equal(known.length, 360);
+  // The day before among the bars; a day between them whose bars are missing counts too.
+  const two = [bar("2026-12-21", 700, 40), ...day];
+  assert.equal(withQuietBars(two, 5).find((b) => b.date === "2026-12-23T10:00").close, 40);
+  assert.equal(withQuietBars(two, 5, [{ date: "2026-12-22", close: 45 }]).find((b) => b.date === "2026-12-23T10:00").close, 45);
+  // A day the share did not trade is not invented.
+  assert.deepEqual([...new Set(withQuietBars(two, 5).map((b) => b.date.slice(0, 10)))], ["2026-12-21", "2026-12-23"]);
+});
+
+test("each candle is drawn from the close before it and keeps its own prices", () => {
+  const bars = [bar("2026-12-23", 600, 10), bar("2026-12-23", 601, 12), { ...bar("2026-12-23", 602, 11), open: 13, high: 14 }];
+  const drawn = joinedCandles(bars);
+  assert.deepEqual(drawn.map((b) => [b.open, b.high, b.low, b.close]), [[10, 10, 10, 10], [10, 12, 10, 12], [12, 14, 11, 11]]);
+  assert.equal(bars[2].open, 13);
+});
+
+test("the view is made of filled sessions, and the hours standing in for a day are left as they are", () => {
+  const traded = [bar("2026-12-22", 700, 1), bar("2026-12-23", 600, 2), bar("2026-12-23", 700, 3)];
+  const stood = [600, 720].map((m) => bar("2026-12-21", m, 1, { hourly: true }));
+  const at = (iso, interval = "m1") => intradayView({ bars: [...stood, ...traded], interval, period: null, asOf: "2026-12-23", now: new Date(iso) });
+  const evening = at("2026-12-23T13:00:00Z");
+  assert.equal(evening.to - evening.from + 1, 360);
+  assert.deepEqual(evening.source.filter((b) => b.hourly), stood);
+  assert.equal(evening.source.filter((b) => b.date.startsWith("2026-12-22")).length, 360);
+  // Still trading: nothing is claimed after the latest trade there is.
+  const during = at("2026-12-23T07:20:00Z");
+  assert.equal(during.source[during.to].date, "2026-12-23T11:40");
+  assert.equal(during.to - during.from + 1, 101);
+});
+
+test("the line above the chart says that nobody traded instead of repeating a price", () => {
+  const quiet = { ...bar("2026-12-23", 610, 13200), volume: 0, turnover: 0, quiet: true };
+  for (const [lang, says] of [["ru", "Сделок не было"], ["uz", "Bitim bo‘lmagan"], ["en", "No trades"]]) {
+    const parts = candleParts({ ticker: "URTS", interval: "m1", bar: quiet, previous: 13200, lang });
+    assert.deepEqual(parts.map((p) => p.key), ["ticker", "interval", "time", "close", "quiet"]);
+    assert.equal(parts.at(-1).text, says);
+  }
 });
 
 test("a changed interval stays on the date that was viewed", () => {
@@ -158,8 +223,10 @@ test("the note names where minutes start and what stands in for them", () => {
   const market = { from: "2026-12-23", complete: false };
   const all = minuteNote("2026-12-23", "ru", [...hours, ...minutes], market);
   assert.match(all, /с 23 дек\. 2026/);
+  for (const lang of ["ru", "uz", "en"]) assert.doesNotMatch(minuteNote("2026-12-23", lang, minutes, null), /\.\./);
   assert.match(all, /часовыми свечами; минуты за прошлые сессии ещё загружаются/);
-  assert.doesNotMatch(all, /дневными/);
+  assert.doesNotMatch(all, /дневными|не рисуются/);
+  assert.match(all, /свеча плоская/);
   assert.doesNotMatch(minuteNote("2026-12-23", "ru", minutes, null), /часовыми/);
   for (const lang of ["uz", "en"]) assert.notEqual(minuteNote("2026-12-23", lang, [...hours, ...minutes], market), all);
 });

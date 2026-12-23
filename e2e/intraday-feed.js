@@ -22,6 +22,20 @@ export function rolled(trades, size, days = null) {
   return [...bars.values()];
 }
 
+/** How many candles a chart draws for `days`: the ones traded in and the quiet ones
+ * between them, from 10:00 to 16:00. `openDay` is still trading and ends at its
+ * latest trade; `firstDay` has no price before it and starts at its first one. */
+export function drawn(trades, size, days, { openDay = null, firstDay = null } = {}) {
+  const slots = new Set();
+  for (const day of days) {
+    const traded = trades.filter(t => t.day === day).map(t => Math.floor(t.minute / size) * size);
+    const to = day === openDay ? Math.max(...traded) : 959;
+    for (let at = day === firstDay ? Math.min(...traded) : 600; at <= to; at += size) slots.add(`${day}|${at}`);
+    for (const at of traded) slots.add(`${day}|${at}`);
+  }
+  return slots.size;
+}
+
 /** The answer where only some days have minutes: the rest come as marked hours. */
 export function withHours(minutes, hours, size) {
   const own = new Set(minutes.map(t => t.day));

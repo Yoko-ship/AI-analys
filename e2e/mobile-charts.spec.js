@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { every, minuteTrades, page as feedPage, rolled, weekdays } from './intraday-feed.js';
+import { drawn, every, minuteTrades, page as feedPage, rolled, weekdays } from './intraday-feed.js';
 import { MEMBER, signIn } from './member.js';
 
 // The website shows a chart to a signed-in reader only.
@@ -228,7 +228,7 @@ for (const colorScheme of ['dark', 'light']) test(`390px: the interval menu fits
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(390);
   await menu.getByRole('button', { name: '15 минут' }).click();
-  await expect(chart).toHaveAttribute('data-visible-bars', String(rolled(trades, 15).length));
+  await expect(chart).toHaveAttribute('data-visible-bars', String(drawn(trades, 15, [...new Set(trades.map(t => t.day))])));
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath(`urts-m15-${colorScheme}.png`) });
 });

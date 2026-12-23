@@ -1,8 +1,9 @@
 """Validated UZSE market data from OpenInfo when the exchange is unreachable."""
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
+import json
 import logging
 import math
 import statistics
@@ -112,10 +113,21 @@ class SurplusRows(ValueError):
         self.surplus = surplus
 
 
+def _served_twice(records: list[dict], count: int) -> bool:
+    """Whether one security's list came whole twice.
+
+    03.11.2026: BECMP's count is 4 and its rows 8, each of the four trades listed
+    twice, and so on every day it trades. The count and an even number of every
+    row leave one reading; anything less regular stays SurplusRows.
+    """
+    rows = Counter(json.dumps(record, sort_keys=True, default=str) for record in records)
+    return len(records) == 2 * count and all(n % 2 == 0 for n in rows.values())
+
+
 def _read_executions(client: Any, iso_day: str, *, still_newest: bool,
                      max_pages: int = MAX_SESSION_PAGES, isin: str | None = None,
                      recheck_single_page: bool = True,
-                     broken: set[str] | None = None) -> list[dict]:
+                     broken: set[str] | None = None, halve: bool = False) -> list[dict]:
     """Every board execution of one session, or ValueError — never a short read.
 
     Pin the session before pagination; require the advertised count on every
@@ -130,12 +142,16 @@ def _read_executions(client: Any, iso_day: str, *, still_newest: bool,
     trades are returned, because the fault is that security's and the read is
     whole. A trade of another day, or a record that names no security, is a
     fault of the read itself and always refuses it.
+
+    ``halve`` takes a list served whole twice (``_served_twice``) once; the
+    evening's statistics do not ask for it and keep refusing such a security.
     """
     day = iso_day.replace("-", "")
     params = {"start_date": iso_day, "end_date": iso_day, "page_size": 1000}
     if isin:
         params["isu_cd"] = isin
     trades: list[dict] = []
+    records: list[dict] = []
     read = 0
     other_markets: dict[str, int] = defaultdict(int)
     expected = pages = page_size = None
@@ -168,6 +184,7 @@ def _read_executions(client: Any, iso_day: str, *, still_newest: bool,
                 or len(batch) < min(page_size, expected - read)):
             raise ValueError("archive session changed or a page is incomplete")
         read += len(batch)
+        records += batch
         if read > MAX_SESSION_RECORDS:
             raise ValueError(f"archive session exceeds record budget: {read} > {MAX_SESSION_RECORDS}")
         for record in batch:
@@ -200,6 +217,14 @@ def _read_executions(client: Any, iso_day: str, *, still_newest: bool,
     if other_markets:
         log.info("OpenInfo fallback: skipped executions off the board: %s",
                  ", ".join(f"{k} {v}" for k, v in sorted(other_markets.items())))
+    if halve and _served_twice(records, expected):
+        half: Counter = Counter()
+        kept = []
+        for trade in trades:
+            half[key := json.dumps(trade, sort_keys=True, default=str)] += 1
+            if half[key] % 2:
+                kept.append(trade)
+        return kept
     if read > expected:
         raise SurplusRows(trades, read - expected)
     return trades
@@ -672,7 +697,7 @@ def _past_executions(client: Any, iso_day: str, only: list[str] | None) -> tuple
     def read_security(isin):
         if openinfo_http.paused_until():
             raise openinfo_http.OpeninfoPaused("openinfo is paused")
-        return _read_executions(client, iso_day, still_newest=False, isin=isin)
+        return _read_executions(client, iso_day, still_newest=False, isin=isin, halve=True)
 
     grouped = {isin: [t for t in trades if t["issue_code"] == isin] for isin in doubtful}
     checked, withheld = _verified_securities(grouped, iso_day, read_security)
