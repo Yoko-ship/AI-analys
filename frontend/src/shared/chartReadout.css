@@ -8,6 +8,8 @@ body[data-theme="light"] .candle-line .is-up { color: #12805a; }
 body[data-theme="light"] .candle-line .is-down { color: #c23b31; }
 .candle-line-running { color: var(--accent); font-weight: 600; }
 .lw-explore { outline: none; }
+/* The wheel zooms this chart until the mouse leaves it. */
+.lw-explore[data-wheel="zoom"] { outline: 1px solid color-mix(in srgb, var(--accent) 65%, transparent); outline-offset: 2px; border-radius: 6px; }
 .lw-explore:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 .lw-explore .lw-canvas-surface tr:last-child { cursor: ew-resize; }
 .chart-edge-start, .chart-edge-last, .chart-edge-hint { position: absolute; z-index: 4; padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: color-mix(in srgb, var(--panel) 92%, transparent); color: var(--text-secondary, var(--text-muted)); font: inherit; font-size: 11.5px; line-height: 1.4; }

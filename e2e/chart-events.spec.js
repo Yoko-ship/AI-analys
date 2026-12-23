@@ -77,6 +77,31 @@ for (const [name, path] of [["company", `/company/${TICKER}`], ["advanced", `/ch
   });
 }
 
+test("a badge the zoom slides under the cursor does not turn the wheel back into a page scroll", async ({ page }) => {
+  await mock(page, [REPORT]);
+  await page.goto(`/company/${TICKER}`);
+  const chart = page.locator(".company-price-chart"), badge = page.locator(".chart-event-badge");
+  const bars = async () => Number(await chart.getAttribute("data-visible-bars"));
+  await expect(badge).toHaveCount(1);
+  await badge.click();                                                 // a badge opens its card and nothing more
+  await expect(chart).not.toHaveAttribute("data-wheel", /.*/);
+  // The whole chart in view: from here only the mouse moves. A page that scrolls
+  // under a still mouse takes the chart from under it, and that gives the wheel back.
+  await chart.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  const box = await chart.boundingBox();
+  await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.3);
+  await expect(chart).toHaveAttribute("data-wheel", "zoom");
+  const y = await page.evaluate(() => window.scrollY), wide = await bars();
+  await expect(page.getByTestId("chart-event-card")).toHaveCount(0);
+  const spot = await badge.boundingBox();
+  await page.mouse.move(spot.x + spot.width / 2, spot.y + spot.height / 2);
+  await expect(page.getByTestId("chart-event-card")).toBeVisible();    // the mouse is on the badge
+  await expect(chart).toHaveAttribute("data-wheel", "zoom");
+  await page.mouse.wheel(0, -120);
+  await expect.poll(bars).toBeLessThan(wide);
+  expect(await page.evaluate(() => window.scrollY)).toBe(y);
+});
+
 test("badges and the card do not wait for EPS, which is asked once and only for the opened report", async ({ page }) => {
   const asked = [];
   let answer;

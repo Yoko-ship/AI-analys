@@ -56,12 +56,15 @@ const TO_LAST_MS = 600;
  *
  * `explore` is the behaviour of the price charts, which share one set of
  * gestures (chartZoom.js): { wheel: "ctrl" | "plain", floor, onZoom, onLimit,
- * onPlainWheel, onDefault, controls }. With it `initialView` is a pair of bar
- * indices, a view the reader moved stays on its candles when older ones arrive
- * before them, and `onRange` also says `atEnd` and `atStart`. `floor(right)` is
- * the first bar a zoom may reach with `right` on the edge; `controls` is a ref
- * that receives { toLast }. `axis` = { tick(time), title(time) } names the bars
- * under the chart and at the crosshair.
+ * onPlainWheel, onDefault, controls }. With "plain" the wheel alone zooms. With
+ * "ctrl" it is the page's until the reader clicks the plot, then it zooms
+ * (`data-wheel="zoom"`) until the mouse leaves, Esc, or another window.
+ * With `explore`, `initialView` is a pair of bar indices, a view the reader
+ * moved stays on its candles when older ones arrive before them, and `onRange`
+ * also says `atEnd` and `atStart`. `floor(right)` is the first bar a zoom may
+ * reach with `right` on the edge; `controls` is a ref that receives { toLast }.
+ * `axis` = { tick(time), title(time) } names the bars under the chart and at the
+ * crosshair.
  */
 export default function LwCanvas({
   spec, height, lang, grid = true, crosshair = true, pan = true, viewKey, initialView = null,
@@ -93,12 +96,14 @@ export default function LwCanvas({
   const openedRef = React.useRef(0);
   const [themeTick, setThemeTick] = React.useState(0);
   const [layout, setLayout] = React.useState(null);
+  // A click on the plot has given the plain wheel to the chart.
+  const [wheelZooms, setWheelZooms] = React.useState(false);
   const frameRef = React.useRef(0);
   const hasOverlay = Boolean(overlay);
   const locale = lang === "en" ? "en-US" : "ru-RU";
 
   const exploring = Boolean(explore);
-  cbRef.current = { onHover, onClick, onRange, onReady, explore, pan, crosshair };
+  cbRef.current = { onHover, onClick, onRange, onReady, explore, pan, crosshair, wheelZooms };
   specRef.current = spec;
   const paneTitlesRef = React.useRef(paneTitles);
   paneTitlesRef.current = paneTitles;
@@ -291,6 +296,7 @@ export default function LwCanvas({
         homeRef.current = true;
       },
       toLast,
+      wheel: (event) => onWheel(event),
     };
 
     const onWheel = (event) => {
@@ -300,7 +306,7 @@ export default function LwCanvas({
           : Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : 0;
         const range = chart.timeScale().getVisibleLogicalRange();
         if (!range || (!aside && !event.deltaY)) return;
-        if (!event.ctrlKey && !aside && live?.wheel !== "plain") { live?.onPlainWheel?.(); return; }
+        if (!event.ctrlKey && !aside && live?.wheel !== "plain" && !cbRef.current.wheelZooms) { live?.onPlainWheel?.(); return; }
         event.preventDefault();
         event.stopPropagation();
         if (!event.ctrlKey && aside) {
@@ -441,6 +447,8 @@ export default function LwCanvas({
       const moved = Math.abs(e.clientX - down.x) + Math.abs(e.clientY - down.y);
       down = null;
       if (moved > 4) return;
+      if (e.pointerType === "mouse" && cbRef.current.explore?.wheel === "ctrl" && cbRef.current.pan
+        && inPlot(pointIn(e.clientX, e.clientY))) setWheelZooms(true);
       const s = specRef.current;
       const main = s?.series.find((x) => x.key === s.main);
       if (!main) return;
@@ -488,6 +496,27 @@ export default function LwCanvas({
       liveRef.current = { series: new Map(), detach: [] };
     };
   }, [reportRange, exploring]);
+
+  React.useEffect(() => {
+    if (!wheelZooms) return undefined;
+    const wrapper = boxRef.current.parentElement;
+    const release = () => setWheelZooms(false);
+    const onEscape = (event) => { if (event.key === "Escape") release(); };
+    // A zoom can slide a badge of the overlay under the cursor.
+    const onBadgeWheel = (event) => { if (!boxRef.current.contains(event.target) && event.target.closest("button")) actRef.current.wheel(event); };
+    wrapper.addEventListener("pointerleave", release);
+    wrapper.addEventListener("wheel", onBadgeWheel, { passive: false });
+    window.addEventListener("keydown", onEscape);
+    window.addEventListener("blur", release);
+    return () => {
+      wrapper.removeEventListener("pointerleave", release);
+      wrapper.removeEventListener("wheel", onBadgeWheel);
+      window.removeEventListener("keydown", onEscape);
+      window.removeEventListener("blur", release);
+    };
+  }, [wheelZooms]);
+  // Drawing a line uses the clicks for itself.
+  React.useEffect(() => { if (!pan) setWheelZooms(false); }, [pan]);
 
   React.useEffect(() => {
     const ts = chartRef.current?.timeScale();
@@ -707,7 +736,7 @@ export default function LwCanvas({
 
   return (
     <div className={`lw-canvas ${exploring ? "lw-explore" : ""} ${className}`} style={{ position: "relative", height, ...style }}
-      {...(exploring ? { tabIndex: 0, role: "group", onKeyDown } : null)} {...rest}>
+      {...(exploring ? { tabIndex: 0, role: "group", onKeyDown, "data-wheel": wheelZooms ? "zoom" : undefined } : null)} {...rest}>
       <div ref={boxRef} className="lw-canvas-surface" style={{ position: "absolute", inset: 0 }} />
       {overlay && layout && overlay(layout)}
     </div>

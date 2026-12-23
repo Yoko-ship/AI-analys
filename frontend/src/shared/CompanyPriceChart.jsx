@@ -694,9 +694,9 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
           data-visible-bars={visible ? visible.to - visible.from + 1 : spec.series[0].data.length}
           data-patterns={shownPatterns.length}
           data-at-end={visible ? String(visible.atEnd) : undefined}
-          aria-label={t("График истории цены. Ctrl и колесо меняют масштаб, перетаскивание и стрелки показывают историю.",
-            "Narx tarixi grafigi. Ctrl va g'ildirak masshtabni o'zgartiradi, sudrash va strelkalar tarixni ko'rsatadi.",
-            "Price history chart. Ctrl and the wheel zoom; drag or use the arrow keys to browse history.")} />
+          aria-label={t("График истории цены. После щелчка колесо меняет масштаб, Esc возвращает его странице; Ctrl и колесо меняют масштаб всегда. Перетаскивание и стрелки показывают историю.",
+            "Narx tarixi grafigi. Bosilgandan keyin g'ildirak masshtabni o'zgartiradi, Esc uni sahifaga qaytaradi; Ctrl va g'ildirak masshtabni doim o'zgartiradi. Sudrash va strelkalar tarixni ko'rsatadi.",
+            "Price history chart. After a click the wheel zooms and Esc gives it back to the page; Ctrl and the wheel always zoom. Drag or use the arrow keys to browse history.")} />
         <ChartEdges {...price.edges} start={synthetic ? null : price.edges.start} away={!synthetic && price.edges.away} />
 
         {hp && (

@@ -26,7 +26,8 @@ export function periodHint(interval, period, lang) {
     `${name(interval)}: ${limit}. Pick ${others.join(" or ")}`);
 }
 
-export const wheelHint = (lang) => pick(lang)("Ctrl + колесо — масштаб", "Ctrl + g‘ildirak — masshtab", "Ctrl + wheel to zoom");
+export const wheelHint = (lang) => pick(lang)("Нажмите на график, чтобы менять масштаб колесом",
+  "Masshtabni g‘ildirak bilan o‘zgartirish uchun grafikni bosing", "Click the chart to zoom with the wheel");
 export const toLastCandle = (lang) => pick(lang)("к последней свече", "oxirgi shamga", "to the last candle");
 export const inProgressMark = (lang) => pick(lang)("идёт", "davom etmoqda", "in progress");
 export const lastTrades = (day, lang) => pick(lang)(`Последние сделки — ${dottedDay(day)}`,

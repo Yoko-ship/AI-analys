@@ -308,6 +308,18 @@ test.describe('touch', () => {
     expect(errors).toEqual([]);
   });
 
+  test('a tap does not take the page\'s scrolling away from the finger', async ({ page }) => {
+    const { errors, chart, from, bars, opened, send, swipe, scrolled } = await openTouch(page, 'card');
+    const y = await scrolled(), start = await from();
+    await Promise.all([send('touchStart', [[160, 110]]), send('touchEnd', [])]);
+    await page.waitForTimeout(400);
+    await expect(chart).not.toHaveAttribute('data-wheel', /.*/);
+    await swipe(4, -160);
+    await expect.poll(scrolled).toBeGreaterThan(y + 60);
+    expect([await from(), await bars()]).toEqual([start, opened]);
+    expect(errors).toEqual([]);
+  });
+
   // The library took the first of two fingers for a long press of its own: the
   // crosshair stayed on that candle, and the next press or swipe moved only it.
   for (const place of ['card', 'extended']) test(`two resting fingers are no long press, and a long press ends with the touch (${place})`, async ({ page }) => {

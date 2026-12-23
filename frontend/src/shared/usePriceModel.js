@@ -7,7 +7,7 @@ import { usePassingHint } from "./ChartReadout.jsx";
 import { lastTrades, loadingBars, periodHint, wheelHint } from "./intervalCopy.js";
 import { useIntradayBars } from "./useIntradayBars.js";
 
-const WHEEL_HINT_KEY = "uz_chart_wheel_hint";
+const WHEEL_HINT_KEY = "uz_chart_wheel_click_hint";
 // Older bars are read before the reader runs out of the ones here.
 const PRELOAD_BARS = 50;
 
