@@ -1,6 +1,10 @@
 """Keep release checks while feature browser tests run during implementation."""
 from pathlib import Path
+
+import pytest
 import yaml
+
+from tests import parts
 
 
 def test_governance_backfill_runs_only_after_the_verified_production_release():
@@ -35,7 +39,7 @@ def test_ci_exercises_postgres_and_both_supported_python_versions():
     backend = workflow["jobs"]["backend"]
     assert {"3.12", "3.14"} <= set(backend["strategy"]["matrix"]["python-version"])
     assert backend["services"]["postgres"]["image"].startswith("postgres:16")
-    suite = next(step for step in backend["steps"] if step.get("run") == "python -m pytest tests -q")
+    suite = next(step for step in backend["steps"] if "python -m pytest" in step.get("run", ""))
     assert suite["env"]["TEST_POSTGRES_URL"].startswith("postgresql://")
     assert suite["env"]["TEST_DATABASE_URL"] == suite["env"]["TEST_POSTGRES_URL"]
     assert suite["env"]["DATABASE_URL"] == ""
@@ -45,7 +49,40 @@ def test_ci_runs_backend_tests_once_per_python_version():
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
     commands = [step.get("run", "") for step in workflow["jobs"]["backend"]["steps"]]
     pytest_commands = [command for command in commands if "python -m pytest" in command]
-    assert pytest_commands == ["python -m pytest tests -q"]
+    assert len(pytest_commands) == 1
+    matrix = workflow["jobs"]["backend"]["strategy"]["matrix"]
+    parts = matrix["part"]
+    assert parts == list(range(1, len(parts) + 1))                       # none left out
+    assert f"tests/parts.py ${{{{ matrix.part }}}} {len(parts)}" in pytest_commands[0]
+    assert "set -euo pipefail" in pytest_commands[0]                     # a failed listing is not an empty run
+
+
+@pytest.mark.parametrize("count", [1, 5, 7])
+def test_the_parts_hold_every_test_file_once(count):
+    listed = [path for part in range(1, count + 1) for path in parts.files(part, count)]
+    everything = [path for pattern in ("test_*.py", "*_test.py") for path in (ROOT / "tests").rglob(pattern)]
+    assert sorted(listed) == sorted({path.relative_to(ROOT).as_posix() for path in everything})
+    assert all(parts.files(part, count) for part in range(1, count + 1))
+
+
+@pytest.mark.parametrize("part,count", [(0, 5), (6, 5)])
+def test_a_part_that_does_not_exist_is_refused(part, count):
+    with pytest.raises(ValueError):
+        parts.files(part, count)
+
+
+def test_the_browser_review_covers_the_assets_of_the_released_image():
+    """It runs beside the tests on the frontend job's build, so the image has to
+    prove that it carries the same files before it is published."""
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
+    artifact = lambda job, action: next(step["with"]["name"] for step in jobs[job]["steps"]
+                                        if step.get("uses", "").startswith(f"actions/{action}-artifact@"))
+    assert artifact("frontend", "upload") == artifact("ui-browser", "download") == artifact("docker", "download")
+    assert "docker" not in jobs["ui-browser"]["needs"] and "frontend" in jobs["ui-browser"]["needs"]
+    assert {"ui-browser", "docker", "backend"} <= set(jobs["deploy-production"]["needs"])
+    steps = jobs["docker"]["steps"]
+    compared = next(i for i, step in enumerate(steps) if "diff -r" in step.get("run", ""))
+    assert compared < next(i for i, step in enumerate(steps) if step.get("id") == "publish")
 
 
 def test_push_ci_builds_and_checks_frontend_without_browser_install_or_suite():
