@@ -494,8 +494,9 @@ test('bank peers download as an Excel workbook: a column per metric, numbers as 
   expect(risk.values[at]).toEqual(['Банк','Тикер','Стоимость риска, %','Резервы к кредитам, %','NPL (ЦБ), %','Кредиты к депозитам, %','Депозиты в фондировании, %','Срочные депозиты, %','Процентные активы, %','Капитал к активам, %','Ликвидные активы, %']);
   // Every figure is the one on the page, as a number.
   const shown=await box.locator('tbody tr').evaluateAll(rows=>rows.map(r=>[...r.cells].slice(1).map(c=>c.innerText==='—'?null:Number(c.innerText.replace(/\s/g,'').replace('−','-').replace(',','.')))));
-  expect(risk.values.slice(at+1).map(r=>r.slice(2))).toEqual(shown);
-  expect(risk.values.slice(at+1).map(r=>r[1])).toEqual(['HMKB',null,'SQBN']);
+  const body=risk.values.slice(at+1,at+1+shown.length);
+  expect(body.map(r=>r.slice(2))).toEqual(shown);
+  expect(body.map(r=>r[1])).toEqual(['HMKB',null,'SQBN']);
   expect(risk.rows[at+1][0].fill).not.toBe(risk.rows[at+3][0].fill);
   // NPL is the CBU's, not the filing's: the file says so and dates it, as the page does.
   expect(risk.values.flat().join('\n')).toMatch(/NPL — доля проблемных кредитов по данным ЦБ на 1 января 2026 \(cbu\.uz\)/);
@@ -516,7 +517,7 @@ test('the nine-month file says what is and is not annualised, in the words of th
     await box.getByRole('button',{name:view,exact:true}).click();
     const {name,values}=await downloaded(page,()=>box.getByRole('button',{name:'Скачать Excel'}).click());
     expect(name).toContain('2026-09-30');
-    const notes=values.slice(2,headAt(values,'Банк')).flat().filter(x=>x&&!/^(Нет данных|Скачано|«>100»)/.test(x)),shown=await box.locator('.smallnote').innerText();
+    const notes=values.slice(headAt(values,'Банк')+1).filter(r=>r.length===1).flat().filter(x=>!/^(Нет данных|Скачано|«>100»)/.test(x)),shown=await box.locator('.smallnote').innerText();
     expect(notes.length,view).toBeGreaterThan(0);
     for(const note of notes)expect(shown,view).toContain(note);
     // Loan growth, balances and the nine months' profit are as filed.

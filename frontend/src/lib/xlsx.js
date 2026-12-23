@@ -2,7 +2,8 @@
  * A table as a styled Excel workbook, made in the browser.
  *
  * It looks like the workbooks the server makes (financial_columns/table_export.py):
- * a title, the table's context, a dark heading that stays in view, striped rows.
+ * a title, the table's context, a dark heading that stays in view, striped rows;
+ * the notes go under the table.
  * An .xlsx is a ZIP of XML parts; the parts here are small, so they are stored
  * uncompressed and no library is needed.
  */
@@ -89,15 +90,14 @@ export function workbook({ title, tab = title, subtitle = "", notes = [], column
   };
   const row = (at, height, cells) => out.push(`<row r="${at}" ht="${height}" customHeight="1">${cells.join("")}</row>`);
 
-  let at = 0;
-  for (const [i, text] of [title, subtitle, ...notes].entries()) {
-    if (!text) continue;
-    at += 1;
-    const size = i ? TEXT_SIZE : TITLE_SIZE;
-    row(at, lines(text, total * TEXT_SIZE / size) * (i ? LINE_HEIGHT : 21) + 4, [cell(at, 0, text, look({ size, bold: !i, wrap: true }))]);
+  // A line of text across the whole table.
+  const across = (at, text, size, height) => {
+    row(at, lines(text, total * TEXT_SIZE / size) * height + 4, [cell(at, 0, text, look({ size, bold: size > TEXT_SIZE, wrap: true }))]);
     if (cols.length > 1) merged.push(`A${at}:${last}${at}`);
-  }
-  const head = at + 2;
+  };
+  across(1, title, TITLE_SIZE, 21);
+  if (subtitle) across(2, subtitle, TEXT_SIZE, LINE_HEIGHT);
+  const head = subtitle ? 4 : 3;
   row(head, Math.max(...cols.map(c => lines(c.title, c.width - 3))) * LINE_HEIGHT + 10,
     cols.map((c, i) => cell(head, i, c.title, look({ bold: true, color: "FFFFFF", fill: INK, line: true, align: c.type === "text" ? "left" : "center", wrap: true }))));
   rows.forEach(({ cells, tone }, index) => {
@@ -109,8 +109,10 @@ export function workbook({ title, tab = title, subtitle = "", notes = [], column
           align: { text: "left", date: "center" }[c.type] || "right", format: typeof shown !== "number" ? null : c.type === "number" && vanishes(shown, c.digits) ? "0;0;0" : c.format }));
       }));
   });
-  const end = head + rows.length;
-  const sheet = `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${last}${end}"/>`
+  const end = head + rows.length, foot = notes.length ? end + 1 + notes.length : end;
+  // The notes go under the table, as on the page: above it they would take the frozen part of the window.
+  notes.forEach((text, i) => across(end + 2 + i, text, TEXT_SIZE, LINE_HEIGHT));
+  const sheet = `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${last}${foot}"/>`
     + `<sheetViews><sheetView showGridLines="0" workbookViewId="0"><pane xSplit="1" ySplit="${head}" topLeftCell="B${head + 1}" activePane="bottomRight" state="frozen"/><selection pane="bottomRight" activeCell="B${head + 1}" sqref="B${head + 1}"/></sheetView></sheetViews>`
     + `<sheetFormatPr defaultRowHeight="15"/><cols>${cols.map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c.width}" customWidth="1"/>`).join("")}</cols>`
     + `<sheetData>${out.join("")}</sheetData><autoFilter ref="A${head}:${last}${end}"/>`

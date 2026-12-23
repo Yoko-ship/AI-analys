@@ -15,7 +15,8 @@ const table = {
 
 test("numbers are numbers, dates are dates, missing cells are empty and a formula is text", () => {
   const { values, rows, files } = readWorkbook(workbook(table));
-  assert.deepEqual(values.slice(0, 3).map(r => r[0]), [table.title, "НСБУ · 2025", "Нет данных — пустая ячейка."]);
+  assert.deepEqual(values.slice(0, 2).map(r => r[0]), [table.title, "НСБУ · 2025"]);
+  assert.deepEqual(values.at(-1), ["Нет данных — пустая ячейка."], "notes stay out of the frozen rows");
   const head = values.findIndex(r => r[0] === "Банк");
   assert.deepEqual(values[head], ["Банк", "Стоимость риска, %", "Активы", "Решение"]);
   // 20 June 2026 is day 46193 of Excel's calendar.
