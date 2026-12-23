@@ -23,4 +23,7 @@ export function csvText(rows, lang = pageLanguage()) {
   return "\uFEFF" + rows.map(row => row.map(cell).join(separator)).join("\r\n");
 }
 
+/** A cell's text that opens with a raw figure («6.42 (2025)»), with the reader's decimal mark; a date like 18.12.2026 is left alone. */
+export const withDecimalMark = (text, lang = pageLanguage()) => lang === "en" ? text : text.replace(/^(-?\d+)\.(\d+)(?![\d.])/, "$1,$2");
+
 export const saveCsv = (name, text) => saveFile(`${name}.csv`, "text/csv;charset=utf-8", text);

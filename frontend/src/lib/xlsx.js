@@ -12,6 +12,8 @@ import { saveFile } from "./saveFile.js";
 const INK = "172A46", STRIPE = "F1F4F8", LINE = "DDE3EC", OWN = "D6E6F8", BAND = "E1E7F0", FLAG = "FFF0C2";
 const TITLE_SIZE = 16, TEXT_SIZE = 11;
 const NARROW = 10, WIDE = 48, ROW_HEIGHT = 20, LINE_HEIGHT = 15;
+// A table this short prints on one page with its notes and stays readable; a longer one takes the pages it needs.
+const ONE_PAGE_ROWS = 25;
 
 // XML 1.0 has no way to write the control characters removed here.
 const xml = value => String(value)
@@ -117,7 +119,7 @@ export function workbook({ title, tab = title, subtitle = "", notes = [], column
     + `<sheetFormatPr defaultRowHeight="15"/><cols>${cols.map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c.width}" customWidth="1"/>`).join("")}</cols>`
     + `<sheetData>${out.join("")}</sheetData><autoFilter ref="A${head}:${last}${end}"/>`
     + (merged.length ? `<mergeCells count="${merged.length}">${merged.map(ref => `<mergeCell ref="${ref}"/>`).join("")}</mergeCells>` : "")
-    + `<pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`;
+    + `<pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="${rows.length <= ONE_PAGE_ROWS ? 1 : 0}"/></worksheet>`;
   const tabName = sheetName(tab), inFormula = xml(`'${tabName.replaceAll("'", "''")}'`);
   const office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships", pack = "http://schemas.openxmlformats.org/package/2006";
   const spreadsheet = "application/vnd.openxmlformats-officedocument.spreadsheetml";

@@ -1,10 +1,9 @@
 import React from "react";
-import { csvText, saveCsv } from "../lib/csv.js";
+import { csvText, saveCsv, withDecimalMark } from "../lib/csv.js";
 import { logTerminalEvent } from "../lib/terminalJournal.js";
 export const words = (lang, ru, uz, en) => ({ru,uz,en}[lang] || ru);
 function cellText(cell) {
-  // A bare figure goes out as a number, so the file writes it with the reader's decimal mark.
-  if (cell.hasAttribute('data-export-value')) { const value = cell.dataset.exportValue; return /^-?\d+\.\d+$/.test(value) ? Number(value) : value; }
+  if (cell.hasAttribute('data-export-value')) return withDecimalMark(cell.dataset.exportValue);
   if (!cell.querySelector('.term-info-btn')) return cell.innerText.trim();
   const read = node => {
     if (node.nodeType === Node.TEXT_NODE) return node.textContent;

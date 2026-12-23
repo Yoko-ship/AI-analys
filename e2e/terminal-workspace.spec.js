@@ -1147,10 +1147,10 @@ test('filing screener exposes verified EBIT and separate estimate columns for CS
   expect(csv).toContain('9,194');
   await expect(table.getByRole('columnheader',{name:'P/E TTM эмитента · ×'})).toBeVisible();
   await expect(table.getByRole('row').filter({hasText:'ABKZ'})).toContainText('4,75');
-  expect(csv).toMatch(/4.75.*2026-11-20/);
+  expect(csv).toMatch(/4,75.*2026-11-20/);
   await expect(table.getByRole('columnheader',{name:'P/B эмитента · ×'})).toBeVisible();
   await expect(table.getByRole('row').filter({hasText:'HMKB'})).toContainText('1,82');
-  expect(csv).toMatch(/1.820788.*2026-11-20/);
+  expect(csv).toMatch(/1,820788.*2026-11-20/);
   const published=table.getByRole('row').filter({hasText:'HMKB'}).getByRole('link',{name:/МСФО.*2025.*14,22/});
   await expect(published).toHaveAttribute('href',/ba173c49.*#page=48$/);
   expect(csv).toMatch(/МСФО.*2025.*14[,.]22/);
@@ -1161,7 +1161,7 @@ test('filing screener exposes verified EBIT and separate estimate columns for CS
   const priorBook = table.getByRole('row').filter({hasText:'KSCM'});
   await expect(priorBook).toContainText('2026-06-30');
   await expect(priorBook).toContainText('2026-10-06 – 2026-11-20');
-  expect(csv).toMatch(/0.1412974055.*2026-06-30.*2026-10-06.*2026-11-20/);
+  expect(csv).toMatch(/0,1412974055.*2026-06-30.*2026-10-06.*2026-11-20/);
   const fundRow = table.getByRole('row').filter({hasText:'UZNF'});
   const fund = fundRow.getByRole('link',{name:/МСФО.*0,1021/});
   await expect(fund).toContainText('0,1021');

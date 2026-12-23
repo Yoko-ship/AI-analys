@@ -36,7 +36,9 @@ test("the heading stays in view, the table filters and prints on one page's widt
   const headRow = +/<autoFilter ref="A(\d+):D(\d+)"\/>/.exec(sheet)[1];
   assert.ok(headRow >= head);
   assert.match(sheet, new RegExp(`<pane [^>]*topLeftCell="B${headRow + 1}"[^>]*state="frozen"`));
-  assert.match(sheet, /fitToHeight="0"/);
+  assert.match(sheet, /fitToWidth="1" fitToHeight="1"/, "a short table keeps its notes on its page");
+  const long = readWorkbook(workbook({ ...table, rows: Array(60).fill(table.rows[0]) }));
+  assert.match(long.sheet, /fitToWidth="1" fitToHeight="0"/);
   assert.match(files["xl/workbook.xml"], new RegExp(`Print_Titles[^>]*>[^<]*\\$${headRow}:\\$${headRow}<`));
 });
 test("a column gets the decimals of its smallest amount; zero decides nothing", () => {
