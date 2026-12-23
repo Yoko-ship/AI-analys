@@ -76,11 +76,21 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
 
   React.useEffect(() => {
     if (!menu || typeof document === "undefined") return undefined;
-    const closeMenu = (event) => {
+    const closeEscape = (event) => {
       if (event.key === "Escape") setMenu(null);
     };
-    document.addEventListener("keydown", closeMenu);
-    return () => document.removeEventListener("keydown", closeMenu);
+    // A press outside closes it, as on the company chart. The pointer leaving
+    // does not: the page scrolling or settling under a still pointer reads the
+    // same. The buttons that open menus switch them in their own click.
+    const closeOutside = (event) => {
+      if (!event.target.closest?.(".ac-menu, .ac-menu-btn, .ac-range-custom, .ac-company-tools")) setMenu(null);
+    };
+    document.addEventListener("keydown", closeEscape);
+    document.addEventListener("pointerdown", closeOutside, true);
+    return () => {
+      document.removeEventListener("keydown", closeEscape);
+      document.removeEventListener("pointerdown", closeOutside, true);
+    };
   }, [menu]);
 
   // Full-screen here means the chart workspace fills the browser viewport,
@@ -342,6 +352,8 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
   // A synthetic figure is built from the period's closes and has no calendar.
   const points = synthetic ? (withinDay?.period || rangeWindow) : source;
   const n = points.length;
+  // A thinly traded share may have one bar within the day: that is a candle, not a line.
+  const enoughBars = n >= (barMinutes && !cmpOn && AC_OHLC_TYPES.has(drawType) ? 1 : 2);
   const dates = React.useMemo(() => points.map((p) => String(p.date)), [points]);
   const baseVals = React.useMemo(() => (cmpOn ? cmp.basePct : points.map((p) => p.close)), [cmpOn, cmp, points]);
   const toScale = React.useCallback((price) => (cmpOn ? (price / cmp.base0 - 1) * 100 : price), [cmpOn, cmp]);
@@ -522,8 +534,7 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
   );
 
   const li = lang === "uz" ? 1 : lang === "en" ? 2 : 0;
-  const menuPanel = (key, children) => (menu === key
-    ? <div className="ac-menu" onMouseLeave={() => setMenu(null)}>{children}</div> : null);
+  const menuPanel = (key, children) => (menu === key ? <div className="ac-menu">{children}</div> : null);
 
   // ── The canvas ───────────────────────────────────────────────────────────
   const GAP = 12;
@@ -599,7 +610,7 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
   [chartEvents, eventsOn, points, synthetic]);
 
   const spec = React.useMemo(() => {
-    if (n < 2) return null;
+    if (!enoughBars) return null;
     const tt = (ru, uz, en) => (lang === "uz" ? uz : lang === "en" ? en : ru);
     const times = points.map((p) => lwTime(p.date));
     const priceFormat = cmpOn ? lwPercentFormat(lang) : lwPriceFormatFor(points.at(-1).close, lang);
@@ -772,7 +783,7 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
       });
     }
     return { series, main: "price", panes, hourly: hasHourly, labels };
-  }, [n, points, baseVals, cmpOn, cmp, drawType, synthetic, stepLine, priceColor, isUp, rangeWindow, adjustments,
+  }, [enoughBars, points, baseVals, cmpOn, cmp, drawType, synthetic, stepLine, priceColor, isUp, rangeWindow, adjustments,
       drawPoints, ind, toScale, subPanes, hasHourly, lang, shownPatterns, patternLabels, selectedPattern, VOL_H]);
 
   const initialView = React.useMemo(() => {
@@ -812,7 +823,7 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
       off: () => { setPatternsOn({ chart: false, candle: false, cycle: false }); setSelectedPattern(null); } }] : []),
   ];
 
-  const emptyState = !busy && n < 2;
+  const emptyState = !busy && !enoughBars;
 
   return (
     <div ref={chartShellRef} className={`advanced-chart ${railOpen ? "rail-open" : ""} ${isFullscreen ? "is-fullscreen" : ""}`}>
@@ -1080,11 +1091,15 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
                   ? t("В последней сессии сделки были только в одном интервале — линию не построить",
                       "Oxirgi sessiyada bitimlar faqat bitta intervalda bo'lgan — chiziq chizib bo'lmaydi",
                       "The last session traded in a single interval — too little for a line")
+                : barMinutes
+                  ? t("За выбранный период сделки были только в одном интервале — линию не построить",
+                      "Tanlangan davrda bitimlar faqat bitta intervalda bo'lgan — chiziq chizib bo'lmaydi",
+                      "The selected period traded in a single interval — too little for a line")
                   : t("История цен недоступна", "Narxlar tarixi mavjud emas", "Price history unavailable")}
             </div>
           )}
 
-          {!busy && !failed && n >= 2 && spec && (
+          {!busy && !failed && enoughBars && spec && (
             <>
               {legendChips.length > 0 && (
                 <div className="ac-legend">

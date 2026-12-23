@@ -289,7 +289,7 @@ const SESSIONS = weekdays("2026-12-23", 60);
 const TODAY = SESSIONS.at(-1);
 const NOON = new Date("2026-12-23T07:20:00Z");
 
-async function openUrts(page, { theme = "dark", width = 1440, trades, since = "2026-10-01", market, answer = null, clock = "fixed", sessions = SESSIONS } = {}) {
+async function openUrts(page, { ticker = "URTS", theme = "dark", width = 1440, trades, since = "2026-10-01", market, answer = null, clock = "fixed", sessions = SESSIONS } = {}) {
   await page.setViewportSize({ width, height: 1000 });
   if (clock === "fixed") await page.clock.setFixedTime(NOON);
   else await page.clock.install({ time: NOON });
@@ -300,20 +300,20 @@ async function openUrts(page, { theme = "dark", width = 1440, trades, since = "2
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const asked = [];
-  const security = { ticker: "URTS", name: "O'zRTXB", isin: "UZ7043200003", type: "stock", last_price: 13150, industry: "Finance" };
+  const security = { ticker, name: "O'zRTXB", isin: "UZ7043200003", type: "stock", last_price: 13150, industry: "Finance" };
   const peer = { ...security, ticker: "ALKB", name: "Aloqabank", isin: "UZ7044760005", last_price: 2.3 };
   const history = sessions.map((date, i) => ({ date, open: 13000 + i, high: 13100 + i, low: 12900 + i, close: 13050 + i, volume: 100, value: 1305000 }));
   await page.route("**/api/**", async (route) => {
     const url = new URL(route.request().url());
     const json = (body) => route.fulfill({ json: body });
     if (url.pathname === "/api/auth/me") return json({ user: { id: 1, email: "member@example.test" } });
-    if (url.pathname === "/api/securities") return json({ ok: true, securities: { URTS: security, ALKB: peer } });
+    if (url.pathname === "/api/securities") return json({ ok: true, securities: { [ticker]: security, ALKB: peer } });
     if (url.pathname === "/api/market/stocks") return json({ stocks: [security, peer] });
-    if (url.pathname === "/api/securities/URTS/info") return json({ ok: true, security });
-    if (url.pathname === "/api/price-history/URTS") return json({ ok: true, as_of: TODAY, points: history });
-    if (url.pathname === "/api/company/URTS/metrics") return json({ ok: true, quality: { candles_enabled: true } });
+    if (url.pathname === `/api/securities/${ticker}/info`) return json({ ok: true, security });
+    if (url.pathname === `/api/price-history/${ticker}`) return json({ ok: true, as_of: TODAY, points: history });
+    if (url.pathname === `/api/company/${ticker}/metrics`) return json({ ok: true, quality: { candles_enabled: true } });
     if (url.pathname === "/api/quotes/series") return json({ ok: true, series: { ALKB: history.map((p) => [p.date, p.close / 5000, p.value]) } });
-    if (url.pathname === "/api/intraday/URTS") {
+    if (url.pathname === `/api/intraday/${ticker}`) {
       const interval = Number(url.searchParams.get("interval"));
       const days = Number(url.searchParams.get("days"));
       asked.push({ interval, days });
@@ -324,7 +324,7 @@ async function openUrts(page, { theme = "dark", width = 1440, trades, since = "2
     }
     return json({ ok: true, points: [], items: [], rows: [] });
   });
-  await page.goto("/company/URTS");
+  await page.goto(`/company/${ticker}`);
   const chart = page.locator(".company-price-chart");
   await expect(chart).toBeVisible();
   const row = page.getByTestId("company-chart-intervals");
@@ -409,6 +409,27 @@ test("a long period opens on its latest minute candles and drags back to the old
   // An average of days is not an average of minutes.
   await page.getByTestId("company-chart-indicators").click();
   await expect(page.getByRole("menuitemcheckbox", { name: /MA20/ })).toBeDisabled();
+});
+
+// Every issuer has the same intervals, not only the ones that trade all day.
+test("a share with one or two trades has every interval and period", async ({ page }) => {
+  const trades = [...minuteTrades(SESSIONS.at(-9), [615, 911]), ...minuteTrades(SESSIONS.at(-3), [703])];
+  const { chart, row, errors, pick, button, period, bars } = await openUrts(page, { ticker: "BECMP", trades: () => trades });
+  await expect(row.getByRole("button")).toHaveText(["M1", "M3", "M5", "M10", "M15", "M30", "1ч", "D", "W", "M"]);
+  // 1Д is its latest session: a single trade. 1Н holds the same one, 3М all three.
+  for (const [label, count] of [["1Д", 1], ["1Н", 1], ["3М", 3]]) {
+    await period(label);
+    for (const [name, size] of [["M1", 1], ["M3", 3], ["M5", 5], ["M10", 10], ["M15", 15], ["M30", 30]]) {
+      await pick(name);
+      await expect(button(name)).toHaveAttribute("aria-pressed", "true");
+      await expect(chart).toHaveAttribute("data-chart-interval", `m${size}`);
+      await expect.poll(bars).toBe(count);
+    }
+    await pick("1ч");
+    await expect(chart).toHaveAttribute("data-chart-interval", "H");
+    await expect.poll(bars).toBeGreaterThanOrEqual(count);
+  }
+  expect(errors).toEqual([]);
 });
 
 test("a share without minute data says so and keeps the way back", async ({ page }) => {

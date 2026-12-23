@@ -357,6 +357,73 @@ class TestTheIntervals:
         assert len(catalogue_market_store.get_minute_history(ISIN, 1)) == 7
 
 
+class TestShareActions:
+    """The daily chart is in today's shares; minutes before a split must be too."""
+
+    @pytest.fixture()
+    def at(self, store, monkeypatch, authenticated_reader):
+        async def _isin(ticker):
+            return {"ALSM": "UZ7045320007", "URTS": ISIN}[ticker]
+        monkeypatch.setattr(subject_server_market_history, "_resolve_isin", _isin)
+
+        def answer(ticker, day, interval):
+            class Clock(dt.date):
+                @classmethod
+                def today(cls):
+                    return cls.fromisoformat(day)
+            monkeypatch.setattr(catalogue_market_store, "date", Clock)
+            isin, stamp = ("UZ7045320007" if ticker == "ALSM" else ISIN), day.replace("-", "")
+            bar = {"isin": isin, "date": stamp, "open": 1500, "high": 1510, "low": 1490, "close": 1495,
+                   "quantity": 4, "turnover": 5980}
+            catalogue_market_store.bulk_upsert_minute_history([{**bar, "minute": 601, "source": "uzse.uz"}])
+            catalogue_market_store.bulk_upsert_intraday_history([{**bar, "hour": 10}])
+            query = f"&interval={interval}" if interval else ""
+            [point] = TestClient(api.app).get(f"/api/intraday/{ticker}?days=8{query}").json()["points"]
+            [raw] = catalogue_market_store.get_minute_history(isin, 8)
+            assert (raw["close_price"], raw["quantity"]) == (1495, 4)      # stored as printed
+            return point
+        return answer
+
+    @pytest.mark.parametrize("interval", [None, 5, 60])
+    @pytest.mark.parametrize("day, ratio", [("2025-04-03", 3), ("2025-06-02", 1.5), ("2025-10-07", 1)])
+    def test_alsm_is_in_todays_shares_on_both_sides_of_each_event(self, at, day, ratio, interval):
+        point = at("ALSM", day, interval)
+        assert [point[k] for k in ("open", "high", "low", "close")] == pytest.approx(
+            [v / ratio for v in (1500, 1510, 1490, 1495)])
+        assert (point["volume"], point["value"]) == (4, 5980)              # what changed hands that day
+        if ratio == 3:
+            assert round(point["close"], 2) == 498.33
+
+    @pytest.mark.parametrize("interval", [None, 5, 60])
+    def test_a_share_without_events_is_left_alone(self, at, interval):
+        assert at("URTS", "2025-04-03", interval)["close"] == 1495
+
+
+def test_one_market_session_gives_every_kind_of_security_its_minutes(store, monkeypatch, authenticated_reader):
+    """No issuer list anywhere: an ordinary and a preferred share and a bond come
+    from the same day's trades, each with its own."""
+    from collectors.openinfo import market_fallback as archive
+    isins = {"URTS": ("UZ7043200003", "STK", 13200), "BECMP": ("UZ701204K014", "STK", 900),
+             "ACMT2B5": ("UZ6058118AE8", "BND", 107800)}
+    day = dt.date.today().isoformat()
+    rows = [{"isin_code": isin, "trade_datetime": f"{day}T10:0{n}:01.000000", "market_id": market, "board_id": "G1",
+             "trade_price": price, "trade_quantity": 1, "trading_value": price}
+            for isin, market, price in isins.values() for n in (1, 7)]
+    monkeypatch.setattr(archive, "_json_get", lambda client, path, params: {
+        "count": 6, "total_pages": 1, "page_size": 1000, "current_page": 1, "has_next": False, "results": rows})
+    read = archive.fetch_session_bars(day, session=object())
+    catalogue_market_store.bulk_upsert_minute_history([{**b, "source": "openinfo.uz"} for b in read["minutes"]])
+
+    async def _isin(ticker):
+        return isins[ticker][0]
+    monkeypatch.setattr(subject_server_market_history, "_resolve_isin", _isin)
+    client = TestClient(api.app)
+    for ticker, (_, _, price) in isins.items():
+        for interval, times in [(1, ["10:01", "10:07"]), (5, ["10:00", "10:05"]), (30, ["10:00"])]:
+            points = client.get(f"/api/intraday/{ticker}?interval={interval}").json()["points"]
+            assert [(p["date"], p["close"]) for p in points] == [(f"{day}T{t}", price) for t in times]
+
+
 class TestTheEndpoint:
     @pytest.fixture()
     def client(self, monkeypatch):

@@ -9,6 +9,7 @@ import pytest
 
 from collectors.openinfo import market_fallback as archive
 from collectors.financials import trading, market, delivery, retry
+import openinfo_http
 import trade_stats as ts
 import uzse_quotes as uq
 
@@ -458,7 +459,144 @@ def test_session_bars_backfill_reads_conclusions_only_for_tied_day_edges(source)
 def test_session_bars_backfill_takes_a_day_without_trades_as_empty(source):
     source["mutate"] = lambda payload, params: {**payload, "count": 0, "total_pages": 0,
                                                 "has_next": False, "results": []}
-    assert archive.fetch_session_bars("2026-09-27", session=object()) == {"bars": [], "minutes": []}
+    assert archive.fetch_session_bars("2026-09-27", session=object()) == {"bars": [], "minutes": [], "withheld": []}
+
+
+# ── One security's bad record must not cost the others their day ──────────────
+BECMP, SHARE, BOND = "UZ701204K014", "UZ7011340005", "UZ6058118AE8"
+
+
+@pytest.fixture
+def past_session(monkeypatch):
+    """09.10.2026 in small: three securities, each also served by its own ISIN."""
+    rows = {BECMP: [execution(isin_code=BECMP, ticker="BECMP"), execution(isin_code=BECMP, ticker="BECMP")],
+            SHARE: [execution(isin_code=SHARE), execution(isin_code=SHARE)],     # two genuine identical fills
+            BOND: [execution(isin_code=BOND, market_id="BND")]}
+    state = {"rows": rows, "own": {}, "count": None, "calls": [], "paused": False, "pause_at": None,
+             "mutate": lambda payload, params: payload}
+
+    def get(client, path, params):
+        state["calls"].append(params.get("isu_cd"))
+        if path.endswith("conclusions/"):
+            return {"results": []}
+        isin = params.get("isu_cd")
+        if isin and isin == state["pause_at"]:
+            state["paused"] = True
+        if state["paused"]:
+            raise ConnectionError("paused")
+        if isin:
+            own = state["own"].get(isin, (len(rows[isin]), rows[isin]))
+            count, found = own
+        else:
+            found = [row for listed in rows.values() for row in listed]
+            count = state["count"] or len(found)
+        return state["mutate"]({"count": count, "total_pages": 1, "page_size": 1000, "current_page": 1,
+                                "has_next": False, "results": deepcopy(found)}, params)
+
+    monkeypatch.setattr(archive, "_json_get", get)
+    monkeypatch.setattr(openinfo_http, "paused_until", lambda: 9e9 if state["paused"] else 0.0)
+    state["read"] = lambda **kw: archive.fetch_session_bars("2026-09-25", session=object(), **kw)
+    return state
+
+
+def quantities(read, key="minutes"):
+    return {b["isin"]: b["quantity"] for b in read[key]}
+
+
+@pytest.mark.parametrize("own_is_whole", [True, False])
+def test_a_repeated_row_costs_only_its_own_security(past_session, own_is_whole):
+    """09.10.2026: BECMP's execution was listed once more than the count, and a
+    past day with such a row gave no minutes to any issuer."""
+    good = past_session["rows"][BECMP][:]
+    past_session["rows"][BECMP].append(execution(isin_code=BECMP, ticker="BECMP"))
+    past_session["count"] = 5
+    past_session["own"][BECMP] = (2, good if own_is_whole else past_session["rows"][BECMP])
+    read = past_session["read"]()
+    whole = {SHARE: 4, BOND: 2, **({BECMP: 4} if own_is_whole else {})}
+    assert quantities(read) == quantities(read, "bars") == whole
+    assert read["withheld"] == ([] if own_is_whole else [BECMP])
+
+
+@pytest.mark.parametrize("broken", [{"trade_price": 0}, {"trade_quantity": "NaN"}, {"trading_value": None},
+                                    {"board_id": None}, {"market_id": None}])
+def test_a_broken_record_costs_only_its_own_security(past_session, broken):
+    past_session["rows"][BECMP][1].update(broken)
+    read = past_session["read"]()
+    # Never the half of its day that could be read.
+    assert quantities(read) == {SHARE: 4, BOND: 2} and read["withheld"] == [BECMP]
+    assert set(past_session["calls"]) == {None, BECMP}             # the others are not read twice
+    past_session["own"][BECMP] = (2, [execution(isin_code=BECMP)] * 2)   # its own list is in order
+    read = past_session["read"]()
+    assert quantities(read) == {SHARE: 4, BOND: 2, BECMP: 4} and read["withheld"] == []
+
+
+def test_a_repeated_row_and_a_broken_record_on_one_day(past_session):
+    past_session["rows"][BECMP] = [execution(isin_code=BECMP, trade_price=0)]
+    past_session["rows"][SHARE].append(execution(isin_code=SHARE))
+    past_session["count"] = 4
+    past_session["own"][SHARE] = (2, past_session["rows"][SHARE][:2])
+    read = past_session["read"]()
+    assert quantities(read) == {SHARE: 4, BOND: 2} and read["withheld"] == [BECMP]
+
+
+@pytest.mark.parametrize("problem", ["short", "changed_count", "changed_page", "other_day", "nameless"])
+def test_a_day_that_was_not_read_whole_is_still_refused(past_session, problem):
+    """A bad record belongs to one security; a bad read could have lost any."""
+    past_session["rows"][BECMP][1]["trade_price"] = 0
+    reads = []
+
+    def mutate(payload, params):
+        reads.append(1)
+        if problem == "short":
+            payload["results"].pop()
+        elif problem == "changed_count" and len(reads) == 2:
+            payload["count"] += 1
+        elif problem == "changed_page" and len(reads) == 2:
+            payload["results"][0]["trade_quantity"] = 7
+        elif problem == "other_day":                                  # the date filter was not honoured
+            payload["results"][-1]["trade_datetime"] = "2026-09-24T10:00:00"
+        elif problem == "nameless":                                   # nobody to withhold
+            payload["results"][1]["isin_code"] = ""
+        return payload
+
+    past_session["mutate"] = mutate
+    assert past_session["read"]() is None
+
+
+def test_withheld_securities_are_read_again_alone(past_session):
+    past_session["own"][BECMP] = (1, past_session["rows"][BECMP])     # still listed twice
+    read = past_session["read"](only=[BECMP, SHARE])
+    assert quantities(read) == {SHARE: 4} and read["withheld"] == [BECMP]
+    assert set(past_session["calls"]) == {BECMP, SHARE}
+
+
+def test_a_pause_in_the_middle_withholds_nobody(past_session):
+    past_session["rows"][BECMP][1]["trade_price"] = 0
+    past_session["pause_at"] = BECMP
+    assert past_session["read"]() is None
+    past_session["paused"], past_session["calls"][:] = False, []
+    assert past_session["read"](only=[BECMP, "UZ7999999999"]) is None
+    assert past_session["calls"] == [BECMP]                           # and nothing more is asked for
+
+
+def test_a_day_nobody_could_be_verified_on_is_not_in(past_session):
+    """The site went down between the day and its securities: ask for the day again."""
+    past_session["rows"][BECMP].append(execution(isin_code=BECMP))
+    past_session["count"] = 5
+
+    def mutate(payload, params):
+        if params.get("isu_cd"):
+            raise ConnectionError("upstream unavailable")
+        return payload
+
+    past_session["mutate"] = mutate
+    assert past_session["read"]() is None
+
+
+def test_the_published_day_still_refuses_a_broken_record(past_session):
+    """The evening's statistics keep their own, stricter rule."""
+    past_session["rows"][BECMP][1]["trade_price"] = 0
+    assert not archive.fetch_latest_trade_stats(session=object())["complete"]
 
 
 def live(monkeypatch, payload):

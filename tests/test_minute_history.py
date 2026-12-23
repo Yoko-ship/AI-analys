@@ -41,6 +41,7 @@ class Night:
         self.time, self.walk_seconds = 0.0, 300.0
         self.uzse, self.openinfo = {}, {}
         self.asked, self.pushed, self.refuse = [], [], False
+        self.again, self.mended, self.isins = [], set(), []   # openinfo asked for single securities
         monkeypatch.setenv("UZSE_ENABLED", "1")
         monkeypatch.setattr(trading, "_clock", lambda: self.time)
         monkeypatch.setattr(trading, "SESSION_DATE", None)
@@ -55,28 +56,38 @@ class Night:
         self.time += self.walk_seconds
         return self.uzse.get(day, [_trade(day)])
 
-    def _session_bars(self, iso):
+    def _session_bars(self, iso, only=None):
         day = iso.replace("-", "")
+        if only:
+            self.again.append((day, sorted(only)))
+            if day == self.pause_at:
+                self.paused = True
+                return None
+            still = [isin for isin in sorted(only) if isin not in self.mended]
+            return {"bars": [], "withheld": still, "minutes": ts.minute_bars(
+                [_trade(day, issue_code=isin) for isin in only if isin in self.mended])}
         self.asked.append(("openinfo.uz", day))
         self.time += self.read_seconds
         if day == self.pause_at:
             self.paused = True
             return None
-        return self.openinfo.get(day, {"bars": [], "minutes": ts.minute_bars([_trade(day)])})
+        return {"withheld": [], **found} if (found := self.openinfo.get(
+            day, {"bars": [], "minutes": ts.minute_bars([_trade(day)])})) else None
 
     def _post(self, path, body):
         if self.refuse:
             return 1
         self.pushed += [(b["date"], b["source"]) for b in body.get("minute_bars", [])]
+        self.isins += [b["isin"] for b in body.get("minute_bars", [])]
         return 0
 
     def run(self, started=EVENING, took=1000.0):
-        self.asked, self.pushed, self.time = [], [], took
+        self.asked, self.pushed, self.again, self.isins, self.time = [], [], [], [], took
         trading.fill_minute_history(started, 0.0)
         return self.pushed
 
     def borrow(self, started=EVENING.replace(hour=16, minute=10), took=1000.0):
-        self.asked, self.pushed, self.time = [], [], took
+        self.asked, self.pushed, self.again, self.isins, self.time = [], [], [], [], took
         trading.borrow_recent_minutes(started, 0.0)
         return self.pushed
 
@@ -271,6 +282,119 @@ def test_the_record_written_before_borrowing_keeps_its_days(night):
     borrowed = set(json.loads(path.read_text(encoding="utf-8"))["borrowed"])
     trading._settle("20261219")                               # what the night writes keeps the borrowed days
     assert set(json.loads(path.read_text(encoding="utf-8"))["borrowed"]) == borrowed - {"20261219"}
+
+
+# ── A day read whole but for some securities ──────────────────────────────────
+BECMP, SQBNP = "UZ701204K014", "UZ701095K018"
+
+
+def _but_for(day, *withheld):
+    return {"bars": [], "minutes": ts.minute_bars([_trade(day)]), "withheld": list(withheld)}
+
+
+def _withheld():
+    return trading._read_record()["withheld"]
+
+
+def _fill_the_window(night):
+    while night.borrow():
+        pass
+
+
+@pytest.mark.parametrize("step", ["borrow", "run"])
+def test_a_withheld_security_costs_the_day_nothing_and_is_asked_for_alone(night, step):
+    """09.10.2026: one BECMP row too many, and no issuer had that day."""
+    night.uzse["20261222"], night.openinfo["20261222"] = None, _but_for("20261222", BECMP, SQBNP)
+    assert ("20261222", "openinfo.uz") in getattr(night, step)()
+    assert night.again == []                       # not twice in one run
+    assert _withheld() == {"20261222": {BECMP: 1, SQBNP: 1}}
+    night.uzse["20261222"] = [_trade("20261222")]
+    _fill_the_window(night)
+    night.mended = {SQBNP}
+    trading._remember("20261222", done=step == "run", borrowed=step == "borrow", withheld=[BECMP, SQBNP])
+    night.borrow()
+    assert ("openinfo.uz", "20261222") not in night.asked        # the day is not read in full again
+    assert night.again == [("20261222", sorted([BECMP, SQBNP]))] and night.isins == [SQBNP]
+    assert list(_withheld()["20261222"]) == [BECMP]
+
+
+def test_a_security_is_given_up_on_after_its_tries_and_named(night, caplog):
+    night.openinfo["20261222"] = _but_for("20261222", BECMP)
+    asked = 0
+    for _ in range(30):
+        night.borrow()
+        asked += len(night.again)
+    assert asked == trading.FILL_TRIES - 1                        # the first was the day itself
+    assert [r for r in caplog.records if BECMP in r.getMessage() and "given up" in r.getMessage()]
+    assert night.asked == night.again == []
+
+
+def test_the_whole_day_from_uzse_settles_the_withheld_too(night):
+    night.openinfo["20261222"] = _but_for("20261222", BECMP)
+    night.borrow()
+    assert "20261222" in _withheld()
+    assert ("20261222", "uzse.uz") in night.run()
+    assert _withheld() == {}
+
+
+def test_a_refused_push_records_no_withheld_security(night):
+    night.openinfo["20261222"], night.refuse = _but_for("20261222", BECMP), True
+    night.borrow()
+    assert _withheld() == {}
+    night.refuse = False
+    _fill_the_window(night)
+    night.refuse, night.mended = True, {BECMP}
+    trading._remember("20261222", done=True, borrowed=True, withheld=[BECMP])
+    before = _withheld()
+    night.borrow()
+    assert night.again and _withheld() == before                 # got it, the site did not take it: again next run
+
+
+def test_a_pause_counts_against_no_security_and_no_day(night):
+    night.openinfo["20261222"] = _but_for("20261222", BECMP)
+    _fill_the_window(night)
+    trading._remember("20261222", done=True, borrowed=True, withheld=[BECMP])
+    before = _withheld()
+    night.pause_at = "20261222"
+    night.borrow()
+    assert night.again == [("20261222", [BECMP])] and _withheld() == before
+    # Nor in the evening, when it is asked for a day uzse.uz did not return.
+    night.uzse["20261222"], night.paused = None, False
+    night.run()
+    assert ("openinfo.uz", "20261222") in night.asked and trading._history_state()[1] == {}
+
+
+def test_retries_share_the_time_and_places_of_a_run(night, monkeypatch):
+    _fill_the_window(night)
+    for day in _weekdays_back(trading.BORROW_SESSIONS + 3):
+        trading._remember(day, done=True, borrowed=True, withheld=[BECMP])
+    night.borrow()
+    assert len(night.again) == trading.BORROW_SESSIONS
+    assert night.borrow(took=trading.BORROW_START_BY + 1.0) == [] and night.again == []
+
+
+def test_the_older_record_keeps_its_days_and_gets_its_lost_ones_back_once(night):
+    """Days given up on before single securities could be set aside may have
+    fallen to one bad record."""
+    path = trading._history_path()
+    path.write_text(json.dumps({"done": ["20261221"], "borrowed": ["20261219"],
+                                "tries": {"20261222": trading.FILL_TRIES, "20261218": 2},
+                                "borrow_tries": {"20261222": trading.FILL_TRIES}}), encoding="utf-8")
+    record = trading._read_record()
+    assert (record["done"], record["borrowed"]) == ({"20261221"}, {"20261219"})
+    assert (record["tries"], record["borrow_tries"], record["withheld"]) == ({"20261218": 2}, {}, {})
+    night.openinfo["20261222"] = None
+    for _ in range(40):
+        night.borrow()
+    assert trading._read_record()["borrow_tries"] == {"20261222": trading.FILL_TRIES}    # and only once
+
+
+def test_the_manual_backfill_keeps_the_good_securities_and_names_the_rest(night, monkeypatch):
+    monkeypatch.setattr(trading, "_now", lambda: EVENING)
+    night.uzse["20261222"], night.openinfo["20261222"] = None, _but_for("20261222", BECMP)
+    assert trading.backfill_intraday(1) == 1                     # not all of it is in, and it says so
+    assert ("20261222", "openinfo.uz") in night.pushed
+    assert _withheld() == {"20261222": {BECMP: 1}}
 
 
 # ── One past session from uzse.uz ─────────────────────────────────────────────

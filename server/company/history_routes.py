@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from functools import partial
 from typing import Any
 import asyncio
+import corporate_actions
 import formulas
 import obs
 import reports_catalog as catalog_store
@@ -182,6 +183,10 @@ async def api_intraday(ticker: str, days: int = 8, interval: int | None = None) 
     ``market_minutes``: the first day any security has them for, and whether
     every kept session is in, so "none" is not said of days not yet loaded.
     Without ``interval`` the answer is the hourly one it always was.
+
+    The bars are stored as traded. Prices from before a split or a bonus issue
+    are restated in today's shares here, as the daily chart's are; volume and
+    turnover stay what changed hands.
     """
     if interval is not None and interval not in catalogue_market_store.CHART_MINUTES:
         raise HTTPException(status_code=422, detail="interval must be one of "
@@ -209,6 +214,9 @@ async def api_intraday(ticker: str, days: int = 8, interval: int | None = None) 
             if not rows:
                 since, complete = await loop.run_in_executor(None, catalogue_market_store.minute_history_loaded)
                 stated["market_minutes"] = {"from": iso(since), "complete": complete}
+        rows, _applied = corporate_actions.adjust_history(
+            rows, ticker, isin, date_key="trade_date",
+            price_fields=("open_price", "high_price", "low_price", "close_price"))
         points = [
             {
                 "date": f"{d[:4]}-{d[4:6]}-{d[6:8]}T" + (

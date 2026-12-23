@@ -10,7 +10,7 @@ import json
 import os
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Callable
+from typing import Callable, Sequence
 
 import openinfo_http
 import requests
@@ -410,21 +410,29 @@ def _history_path():
 def _read_record() -> dict:
     """The days settled (``done``) and how often each other one was ``tries``-d in
     vain; the same two for the days borrowed from openinfo.uz (``borrowed``,
-    ``borrow_tries``), which uzse.uz has still to be asked for.
+    ``borrow_tries``), which uzse.uz has still to be asked for. ``withheld`` is, of
+    the days that are in, the securities openinfo.uz could not give whole and how
+    often each was asked for: day -> {ISIN: times}.
 
     Deleting the file costs reading the kept sessions again.
     """
     try:
         state = json.loads(_history_path().read_text(encoding="utf-8"))
         # A record written before days were borrowed has the first two only.
-        return {"done": set(state["done"]), "borrowed": set(state.get("borrowed", [])),
-                **{key: {str(day): int(n) for day, n in found.items()}
-                   for key, found in (("tries", state["tries"]), ("borrow_tries", state.get("borrow_tries", {})))}}
+        record = {"done": set(state["done"]), "borrowed": set(state.get("borrowed", [])),
+                  "withheld": {str(day): {str(isin): int(n) for isin, n in found.items()}
+                               for day, found in state.get("withheld", {}).items()}}
+        for key, found in (("tries", state["tries"]), ("borrow_tries", state.get("borrow_tries", {}))):
+            # Before single securities were withheld, one bad record used up a
+            # day's tries for the whole market: such a day is asked for again.
+            record[key] = {str(day): int(n) for day, n in found.items()
+                           if "withheld" in state or int(n) < FILL_TRIES}
+        return record
     except FileNotFoundError:
         pass
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         collectors_financials_settings.log.warning("minute history: the record is unreadable, starting it again: %s", exc)
-    return {"done": set(), "tries": {}, "borrowed": set(), "borrow_tries": {}}
+    return {"done": set(), "tries": {}, "borrowed": set(), "borrow_tries": {}, "withheld": {}}
 
 
 def _history_state() -> tuple[set[str], dict[str, int]]:
@@ -433,18 +441,36 @@ def _history_state() -> tuple[set[str], dict[str, int]]:
     return record["done"], record["tries"]
 
 
-def _remember(day: str, *, done: bool, borrowed: bool = False) -> None:
+def _remember(day: str, *, done: bool, borrowed: bool = False, withheld: Sequence[str] = ()) -> None:
+    """Record how reading ``day`` went; ``withheld`` are the ISINs it is in without."""
     record = _read_record()
     held, tries = ((record["borrowed"], record["borrow_tries"]) if borrowed
                    else (record["done"], record["tries"]))
     if done:
         held.add(day)
         tries.pop(day, None)
+        _set_withheld(record, day, withheld)
     elif day not in held:
         tries[day] = tries.get(day, 0) + 1
     if day in record["done"]:                # settled: nothing is left to borrow
         record["borrowed"].discard(day)
         record["borrow_tries"].pop(day, None)
+    _write_record(record)
+
+
+def _set_withheld(record: dict, day: str, isins: Sequence[str]) -> None:
+    asked = record["withheld"].pop(day, {})
+    if not isins:
+        return
+    counted = record["withheld"][day] = {isin: asked.get(isin, 0) + 1 for isin in sorted(isins)}
+    log = collectors_financials_settings.log
+    log.warning("minute history: %s is in without %s", day, ", ".join(counted))
+    if spent := [isin for isin, n in counted.items() if n == FILL_TRIES]:
+        log.warning("minute history: %s of %s given up on after %d reads of openinfo.uz",
+                    ", ".join(spent), day, FILL_TRIES)
+
+
+def _write_record(record: dict) -> None:
     oldest = (_now().date() - timedelta(days=400)).strftime("%Y%m%d")
     path = _history_path()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -458,8 +484,8 @@ def _remember(day: str, *, done: bool, borrowed: bool = False) -> None:
         tmp.unlink(missing_ok=True)
 
 
-def _settle(day: str) -> None:
-    _remember(day, done=True)
+def _settle(day: str, withheld: Sequence[str] = ()) -> None:
+    _remember(day, done=True, withheld=withheld)
 
 
 def _days_to_fill(now: datetime) -> list[str]:
@@ -467,17 +493,29 @@ def _days_to_fill(now: datetime) -> list[str]:
     return _missing_days(now, *_history_state())
 
 
-def _missing_days(now: datetime, held: set[str], tries: dict[str, int]) -> list[str]:
+def _kept_days(now: datetime) -> list[str]:
+    """The past days the chart keeps, newest first, Sundays left out."""
     from catalogue.market_store import INTRADAY_KEEP_DAYS
 
     days = [now.date() - timedelta(days=back) for back in range(1, INTRADAY_KEEP_DAYS)]
-    wanted = [day.strftime("%Y%m%d") for day in days if day.weekday() != 6]
-    return sorted((day for day in wanted if day not in held and tries.get(day, 0) < FILL_TRIES),
+    return [day.strftime("%Y%m%d") for day in days if day.weekday() != 6]
+
+
+def _withheld_to_retry(now: datetime, withheld: dict[str, dict[str, int]]) -> list[tuple[str, list[str]]]:
+    """(day, ISINs) still worth asking openinfo.uz for: the least tried first, then the newest."""
+    left = {day: {isin: n for isin, n in withheld.get(day, {}).items() if n < FILL_TRIES} for day in _kept_days(now)}
+    return [(day, list(isins)) for day, isins in sorted(
+        ((day, isins) for day, isins in left.items() if isins), key=lambda item: min(item[1].values()))]
+
+
+def _missing_days(now: datetime, held: set[str], tries: dict[str, int]) -> list[str]:
+    return sorted((day for day in _kept_days(now) if day not in held and tries.get(day, 0) < FILL_TRIES),
                   key=lambda day: tries.get(day, 0))
 
 
 def _past_session(day: str, expired: Callable[[], bool] = lambda: False) -> dict | None:
-    """One past session's ``bars``, ``minutes`` and ``source``; None if not read whole.
+    """One past session's ``bars``, ``minutes``, ``source`` and the ISINs it is
+    ``withheld`` for; None if not read whole.
 
     uzse.uz first. openinfo.uz stands in for a day uzse.uz did not return, and
     for one it left empty: a date filter that stopped working looks the same as
@@ -486,7 +524,8 @@ def _past_session(day: str, expired: Callable[[], bool] = lambda: False) -> dict
     if uzse_access.enabled():
         trades = ts.fetch_day_trades(day, expired=expired)
         if trades:
-            return {"bars": ts.hourly_bars(trades), "minutes": ts.minute_bars(trades), "source": "uzse.uz"}
+            return {"bars": ts.hourly_bars(trades), "minutes": ts.minute_bars(trades), "source": "uzse.uz",
+                    "withheld": []}
         if expired():
             return None
         collectors_financials_settings.log.warning(
@@ -518,11 +557,12 @@ def fill_minute_history(started: datetime, begun: float) -> None:
         read = _past_session(day, expired)
         if read is None:
             log.warning("minute history: %s could not be read whole, left for another night", day)
-            _remember(day, done=False)
+            if not openinfo_http.paused_until():      # else openinfo.uz was not really asked
+                _remember(day, done=False)
             continue
         if _post_minutes(read["minutes"], read["source"]):
             break                        # the site did not take it: ask again next run
-        _settle(day)
+        _settle(day, read["withheld"])
         filled += bool(read["minutes"])
         log.info("minute history: %s is in, %d bars from %s", day, len(read["minutes"]), read["source"])
 
@@ -535,30 +575,52 @@ def borrow_recent_minutes(started: datetime, begun: float) -> None:
     settled: ``fill_minute_history`` still reads each from uzse.uz, whose bars
     replace the borrowed ones (see bulk_upsert_minute_history). Not one request
     here goes to uzse.uz, and openinfo's own pacing and pause hold as they do
-    for every reader.
+    for every reader. What time and places are left go to the securities a day
+    is in without, each asked for alone.
     """
     log = collectors_financials_settings.log
     if SESSION_DATE:
         return
     record = _read_record()
     pass_start, asked = _clock(), 0
-    for day in _missing_days(started, record["done"] | record["borrowed"], record["borrow_tries"]):
+
+    def spent() -> bool:
         now = _clock()
-        if (asked >= BORROW_SESSIONS or now - pass_start >= BORROW_SECONDS or now - begun >= BORROW_START_BY
-                or openinfo_http.paused_until()):
+        return bool(asked >= BORROW_SESSIONS or now - pass_start >= BORROW_SECONDS
+                    or now - begun >= BORROW_START_BY or openinfo_http.paused_until())
+
+    # None for a whole day; the days come first, so the market never waits for one security.
+    work = [(day, None) for day in _missing_days(started, record["done"] | record["borrowed"], record["borrow_tries"])]
+    for day, isins in [*work, *_withheld_to_retry(started, record["withheld"])]:
+        if spent():
             break
-        read = archive_market.fetch_session_bars(f"{day[:4]}-{day[4:6]}-{day[6:]}")
+        read = archive_market.fetch_session_bars(f"{day[:4]}-{day[4:6]}-{day[6:]}", only=isins)
         if openinfo_http.paused_until():
             break                        # refused on the way: that says nothing about the day
         if read is None:
             asked += 1
             log.warning("minute history: %s could not be borrowed from openinfo.uz", day)
-            _remember(day, done=False, borrowed=True)
+            if isins is None:
+                _remember(day, done=False, borrowed=True)
             continue
         if _post_minutes(read["minutes"], "openinfo.uz"):
             break                        # the site did not take it: ask again next run
-        _remember(day, done=True, borrowed=True)
-        asked += bool(read["minutes"])   # a day without trades is one request
+        if isins is None:
+            _remember(day, done=True, borrowed=True, withheld=read["withheld"])
+        else:
+            _retried(day, isins, read["withheld"])
+        # a day without trades is one request
+        asked += bool(read["minutes"] or read["withheld"])
+
+
+def _retried(day: str, asked: Sequence[str], withheld: Sequence[str]) -> None:
+    """Record a read of single securities; those not ``asked`` for keep their count."""
+    record = _read_record()
+    others = {isin: n for isin, n in record["withheld"].get(day, {}).items() if isin not in asked}
+    _set_withheld(record, day, withheld)
+    if others:
+        record["withheld"].setdefault(day, {}).update(others)
+    _write_record(record)
 
 
 def backfill_intraday(days: int = 30) -> int:
@@ -569,7 +631,8 @@ def backfill_intraday(days: int = 30) -> int:
     series does not have to start the day the collector first ran. Idempotent:
     every bar upserts on (isin, day, hour), and a day that cannot be walked
     COMPLETELY is skipped rather than pushed short — understated volumes over
-    correct ones would be the worse outcome.
+    correct ones would be the worse outcome. The same goes for one security of a
+    day; the runs after this one ask for it again.
     """
     log = collectors_financials_settings.log
     today = _now().date()
@@ -593,7 +656,10 @@ def backfill_intraday(days: int = 30) -> int:
         if failed:
             status = failed
         elif offset:
-            _settle(day)
+            _settle(day, read["withheld"])
+        if read["withheld"]:
+            log.error("intraday backfill: %s pushed without %s", day, ", ".join(read["withheld"]))
+            status = status or 1
         total += len(bars)
     log.info("intraday backfill: %d hourly bars pushed across %d days", total, days + 1)
     return status

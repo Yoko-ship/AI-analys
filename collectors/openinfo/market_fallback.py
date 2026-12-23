@@ -8,6 +8,7 @@ import math
 import statistics
 from typing import Any
 
+import openinfo_http
 from collectors.openinfo.transport import _json_get, _make_session
 import trade_stats as ts
 
@@ -85,6 +86,13 @@ def _board_execution(record: dict, day: str) -> dict | None:
     return item
 
 
+def _on_another_day(record: dict, iso_day: str) -> bool:
+    try:
+        return _local_timestamp(record["trade_datetime"]).date().isoformat() != iso_day
+    except (KeyError, TypeError, ValueError):
+        return False                     # it states no day at all
+
+
 class NoSession(ValueError):
     """The archive holds no executions on that day: a holiday or a day off."""
 
@@ -106,7 +114,8 @@ class SurplusRows(ValueError):
 
 def _read_executions(client: Any, iso_day: str, *, still_newest: bool,
                      max_pages: int = MAX_SESSION_PAGES, isin: str | None = None,
-                     recheck_single_page: bool = True) -> list[dict]:
+                     recheck_single_page: bool = True,
+                     broken: set[str] | None = None) -> list[dict]:
     """Every board execution of one session, or ValueError — never a short read.
 
     Pin the session before pagination; require the advertised count on every
@@ -115,6 +124,12 @@ def _read_executions(client: Any, iso_day: str, *, still_newest: bool,
     field. Deduplicating those would understate actual volume. ``still_newest``
     also requires the session to still be the archive's newest when the read
     ends — a pinned older one cannot be the session still being written.
+
+    A record that states no usable trade refuses the read, unless the caller
+    passes ``broken``: the record's security is then named there and none of its
+    trades are returned, because the fault is that security's and the read is
+    whole. A trade of another day, or a record that names no security, is a
+    fault of the read itself and always refuses it.
     """
     day = iso_day.replace("-", "")
     params = {"start_date": iso_day, "end_date": iso_day, "page_size": 1000}
@@ -158,7 +173,14 @@ def _read_executions(client: Any, iso_day: str, *, still_newest: bool,
         for record in batch:
             if isin and str(record.get("isin_code") or "").strip().upper() != isin:
                 raise ValueError("filtered archive returned another security")
-            item = _board_execution(record, day)
+            try:
+                item = _board_execution(record, day)
+            except (KeyError, TypeError, ValueError):
+                owner = str(record.get("isin_code") or "").strip().upper()
+                if broken is None or not owner or _on_another_day(record, iso_day):
+                    raise
+                broken.add(owner)
+                continue
             if item is None:
                 other_markets[str(record.get("market_id"))] += 1
             else:
@@ -171,7 +193,9 @@ def _read_executions(client: Any, iso_day: str, *, still_newest: bool,
             raise ValueError("archive session changed while being read")
     if read < expected or (still_newest and _latest_day(client) != iso_day):
         raise ValueError("archive session changed while being read")
-    if not trades:
+    if broken:
+        trades = [trade for trade in trades if trade["issue_code"] not in broken]
+    if not trades and not broken:
         raise ValueError("archive session has no board executions")
     if other_markets:
         log.info("OpenInfo fallback: skipped executions off the board: %s",
@@ -189,7 +213,7 @@ def _verified_securities(grouped, iso_day, read_security):
             checked = read_security(isin)
         except Exception as error:
             log.warning('OpenInfo %s %s withheld: %s', iso_day, isin, type(error).__name__)
-            withheld.append({'isin': isin, 'ticker': rows[0].get('ticker') or isin})
+            withheld.append({'isin': isin, 'ticker': (rows[0].get('ticker') if rows else None) or isin})
         else:
             # The market-wide read may skip or repeat trades at page boundaries.
             # The complete filtered read supplies this security's whole session.
@@ -623,9 +647,52 @@ def session_bars(trades: list[dict], anchors: dict[tuple[str, str], tuple],
     return ts.as_hourly(bars) if minutes == 60 else bars
 
 
-def fetch_session_bars(iso_day: str, *, session: Any = None) -> dict[str, list[dict]] | None:
+def _past_executions(client: Any, iso_day: str, only: list[str] | None) -> tuple[list[dict], list[str]]:
+    """(one past session's executions, the securities left out of them).
+
+    Reads the whole market, or the securities ``only`` one by one. Those the
+    market-wide read cannot vouch for are read again by their own ISIN: the ones
+    with a broken record, or all of them when the archive served more rows than
+    its count, since nothing there says whose the extra one is.
+    """
+    broken: set[str] = set()
+    if only is None:
+        try:
+            trades = _read_executions(client, iso_day, still_newest=False, broken=broken)
+            doubtful = broken
+        except SurplusRows as extra:
+            trades, doubtful = extra.trades, {t["issue_code"] for t in extra.trades} | broken
+        except NoSession:
+            return [], []
+    else:
+        trades, doubtful = [], set(only)
+    if not doubtful:
+        return trades, []
+
+    def read_security(isin):
+        if openinfo_http.paused_until():
+            raise openinfo_http.OpeninfoPaused("openinfo is paused")
+        return _read_executions(client, iso_day, still_newest=False, isin=isin)
+
+    grouped = {isin: [t for t in trades if t["issue_code"] == isin] for isin in doubtful}
+    checked, withheld = _verified_securities(grouped, iso_day, read_security)
+    if openinfo_http.paused_until():
+        # Refused on the way: that says nothing about the securities not reached.
+        raise openinfo_http.OpeninfoPaused("openinfo paused in the middle of a session")
+    trades = [t for t in trades if t["issue_code"] not in doubtful] + checked
+    if only is None and not trades:
+        raise ValueError("no security could be independently verified")
+    return trades, [item["isin"] for item in withheld]
+
+
+def fetch_session_bars(iso_day: str, *, only: list[str] | None = None,
+                       session: Any = None) -> dict[str, list] | None:
     """One finished session's hourly ``bars`` and one-minute ``minutes`` (the
     intraday backfill), or None. Both are empty for a day without trades.
+
+    ``withheld`` names the ISINs whose own trades could not be read whole, and
+    no bar of theirs is given: on 09.10.2026 one BECMP execution listed twice
+    cost every other issuer the day. ``only`` reads just those securities again.
 
     One conclusions read per security traded that day supplies the day's open
     and close for the tied edges. None when the day cannot be read completely
@@ -634,9 +701,7 @@ def fetch_session_bars(iso_day: str, *, session: Any = None) -> dict[str, list[d
     client = session or _make_session()
     day = iso_day.replace("-", "")
     try:
-        trades = _read_executions(client, iso_day, still_newest=False)
-    except NoSession:
-        return {"bars": [], "minutes": []}
+        trades, withheld = _past_executions(client, iso_day, only)
     except Exception:
         log.exception("OpenInfo bars: session %s unreadable", iso_day)
         return None
@@ -652,7 +717,8 @@ def fetch_session_bars(iso_day: str, *, session: Any = None) -> dict[str, list[d
     for quote in fetch_quotes([(isin, "") for isin in tied], session=client, as_of=iso_day):
         if quote.get("trade_date") == day:
             anchors[(quote["isin"], day)] = (quote.get("open_price"), quote.get("close_price"))
-    return {"bars": session_bars(trades, anchors), "minutes": session_bars(trades, anchors, minutes=1)}
+    return {"bars": session_bars(trades, anchors), "minutes": session_bars(trades, anchors, minutes=1),
+            "withheld": withheld}
 
 
 # Small sessions and servers that honour this size need only one request.

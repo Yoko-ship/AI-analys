@@ -154,6 +154,48 @@ test("a thin security gets no patterns and is told why", async ({ page }) => {
   await expect(page.locator(".company-price-chart")).toHaveAttribute("data-patterns", "0");
 });
 
+// The page scrolling under a still pointer used to count as leaving the menu,
+// which closed it between two picks.
+test("the advanced chart's menu stays open while the page scrolls under it", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await mock(page, "AVAILABLE", [], "UZTL");
+  await page.goto("/chart/UZTL");
+  const chart = page.locator(".ac-canvas");
+  await expect(chart).toBeVisible();
+  const open = page.getByTestId("ac-patterns");
+  const menu = page.locator(".ac-menus .ac-menu");
+  await open.click();
+  await page.getByRole("button", { name: "Фигуры", exact: true }).click();
+  await expect(chart).toHaveAttribute("data-patterns", "1");
+  const before = await menu.boundingBox();
+  // Far enough that the menu is wholly above the pointer.
+  await page.evaluate(() => window.scrollBy(0, 240));
+  await expect.poll(async () => (await menu.boundingBox())?.y ?? null).toBe(before.y - 240);
+  // The browser reports the pointer's new target a moment after the scroll.
+  await page.waitForTimeout(300);
+  await expect(menu).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.getByRole("button", { name: "Свечные модели", exact: true }).click();
+  await expect(chart).toHaveAttribute("data-patterns", "2");
+
+  // A press elsewhere, another menu's button, its own button and Escape close it.
+  await page.locator(".ac-title h1").click();
+  await expect(menu).toHaveCount(0);
+  await open.click();
+  await expect(menu).toBeVisible();
+  await open.click();
+  await expect(menu).toHaveCount(0);
+  await open.click();
+  await page.locator(".ac-ranges").getByRole("button", { name: "3М", exact: true }).click();
+  await expect(menu).toHaveCount(0);
+  await open.click();
+  await page.locator(".ac-menus").getByRole("button", { name: "Индикаторы", exact: true }).click();
+  await expect(menu).toHaveCount(1);
+  await expect(menu).toContainText("RSI");
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+});
+
 const FULLSCREEN_ENTRY_POINTS = [
   { ticker: "UZTL", entry: "direct" },
   { ticker: "UNVB", entry: "company overview" },

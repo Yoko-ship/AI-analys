@@ -452,6 +452,43 @@ for (const [market, says] of [
   await expect(page.locator(".ac-canvas")).toHaveAttribute("data-visible-bars", String(hours.length));
 });
 
+test("the advanced chart draws a share with one or two trades at every interval", async ({ page }) => {
+  const history = priceHistory();
+  let trades = [...minuteTrades(history.at(-9).date, [615, 911], 900), ...minuteTrades(history.at(-3).date, [703], 900)];
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.route("**/api/**", (route) => {
+    const url = new URL(route.request().url());
+    const json = (body) => route.fulfill({ json: body });
+    if (url.pathname === "/api/auth/me") return json({ user: MEMBER });
+    if (url.pathname === "/api/securities") return json({ ok: true, securities: { [TICKER]: SECURITY, BECMP: { ...SECURITY, name: "Bekobodsement" } } });
+    if (url.pathname === "/api/price-history/BECMP") return json({ ok: true, points: history, adjustments: [] });
+    if (url.pathname === "/api/intraday/BECMP") return json({ ok: true, minutes_from: history.at(-9).date, points: rolled(trades, Number(url.searchParams.get("interval"))) });
+    if (url.pathname === "/api/company/BECMP/metrics") return json({ ok: true, quality: { candles_enabled: true } });
+    return json({ ok: true });
+  });
+  const chart = page.locator(".ac-canvas");
+  for (const [range, count] of [["1d", 1], ["3m", 3]]) {
+    await page.goto(`/chart/BECMP?type=candle&range=${range}&iv=m1`);
+    await expect(chart).toHaveAttribute("data-visible-bars", String(count));
+    for (const [name, key] of [["3 минуты", "m3"], ["5 минут", "m5"], ["10 минут", "m10"], ["15 минут", "m15"], ["30 минут", "m30"], ["Час", "H"], ["1 минута", "m1"]]) {
+      await page.getByTestId("advanced-chart-interval").click();
+      const items = page.locator(".ac-company-tools .ac-menu-item");
+      await expect(items).toHaveCount(10);
+      await items.filter({ hasText: new RegExp(`(^|\\D)${name}`) }).click();
+      await expect(chart).toHaveAttribute("data-chart-interval", key);
+      await expect(chart).toHaveAttribute("data-visible-bars", String(count));
+    }
+  }
+  // One trade in all the stored days: a candle, and no line — but never «no price history».
+  trades = trades.slice(-1);
+  await page.goto("/chart/BECMP?type=candle&range=3m&iv=m5");
+  await expect(chart).toHaveAttribute("data-visible-bars", "1");
+  await page.goto("/chart/BECMP?type=line&range=3m&iv=m5");
+  await expect(page.locator(".ac-state")).toContainText("За выбранный период сделки были только в одном интервале");
+  expect(errors).toEqual([]);
+});
+
 test("expanding the company chart carries its interval over", async ({ page }) => {
   const history = priceHistory();
   const trades = minuteTrades(history.at(-1).date, every(4), 8000);
