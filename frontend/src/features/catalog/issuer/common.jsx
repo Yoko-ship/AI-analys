@@ -7,13 +7,23 @@ import { downloadFile } from '../../../session/download.js';
 import { Spark } from './charts.jsx';
 import { t } from './i18n.js';
 import { dated, statementSheet } from './sheets.js';
-import { PART_COLOR, amountIn, axisLabel, bridgeX, kpiSize, nf, share, signed, whole } from './model.js';
+import { PART_COLOR, amountIn, axisLabel, bridgeX, kpiSize, nf, perShare, share, signed, whole } from './model.js';
 
 export function Kpi({ label, value, unit, negative = false }) {
   return <div className="card kpi"><span>{label}</span><b className={`${negative ? 'neg' : ''} ${kpiSize(value)}`}>{value}{unit && value !== '—' && <small>{unit}</small>}</b></div>;
 }
 export function KpiPct({ label, value, digits = 2 }) {
   return <div className="card kpi"><span>{label}</span><b className={value < 0 ? 'neg' : ''}>{value == null || !Number.isFinite(value) ? '—' : nf(value, digits) + '%'}</b></div>;
+}
+/** EPS of the shown income statement and D/E of the shown balance, as the server computed them. */
+export function ShareAndDebtKpis({ ctx, pl, balance }) {
+  const { co, ccy } = ctx, eps = co.eps[pl] ?? null, de = co.de[balance] ?? null;
+  return <>
+    <div className="card kpi" data-testid="kpi-eps" title={t('Чистая прибыль за период, без пересчёта на год, на текущее число акций всех типов')}>
+      <span>{t('Прибыль на акцию · EPS')}</span><b className={eps < 0 ? 'neg' : ''}>{perShare(eps)}{eps != null && <small>{ccy === 'USD' ? '$' : t('сум')}</small>}</b></div>
+    <div className="card kpi" data-testid="kpi-de" title={t('Все обязательства на собственный капитал; у банков в обязательства входят депозиты')}>
+      <span>{t('Долг / капитал · D/E')}</span><b>{de == null ? '—' : nf(de, 2) + '×'}</b></div>
+  </>;
 }
 
 /** The yellow «За X … — показан Y.» line when the chosen period lacks the data. */

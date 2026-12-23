@@ -1,7 +1,7 @@
 /** «Обзор», «Прибыль и убыток» and «Баланс» of an industrial issuer. */
 import React from 'react';
 import { ChartCard, Sankey, barsDrawing, linesDrawing } from './charts.jsx';
-import { Bridge, FbNote, Kpi, KpiPct, Seg, ShareBar, StatementTable, balanceDate, labelsFor, periodText } from './common.jsx';
+import { Bridge, FbNote, Kpi, KpiPct, Seg, ShareAndDebtKpis, ShareBar, StatementTable, balanceDate, labelsFor, periodText } from './common.jsx';
 import { lang, t } from './i18n.js';
 import { LABEL, PL_ROWS, BS_ROWS, TOTALS, autoYear, balanceWhy, badBal, history, money, perIdx, plIdx, quarterGrid, withheldNote, withheldText } from './model.js';
 
@@ -108,13 +108,14 @@ export function IndustryOverview({ ctx }) {
   return <>
     <div className="ctx"><span className="per">{t('Данные за')} <b>{periodText(grid, p)}</b> · {t('баланс на {d}', { d: balanceDate(grid, pB) })}</span></div>
     <FbNote ctx={ctx} got={p} what="нет отчёта о прибылях" />
-    <div className="kpis">
+    <div className="kpis kpis-8">
       <Kpi label={t('Выручка')} value={ctx.f(R)} unit={ctx.U} />
       <Kpi label={t('Чистая прибыль')} value={ctx.f(NP)} unit={ctx.U} negative={NP < 0} />
       <KpiPct label={t('Валовая маржа')} value={H[p]?.gm} />
       <KpiPct label={t('Чистая маржа')} value={H[p]?.nm} />
       <KpiPct label={t('ROE, годовая')} value={H[p]?.roe} />
       <KpiPct label={t('Капитал / активы')} value={badBal(co, pB) ? null : H[pB]?.er} />
+      <ShareAndDebtKpis ctx={ctx} pl={p} balance={pB} />
     </div>
     {co.pl[p]?.withheld && <p className="smallnote" data-testid="kpi-withheld">{withheldText(co, p, ctx.unit, ctx.UC).join(' ')}</p>}
     <div className="charts carousel"><RevenueChart ctx={ctx} /><BalanceChart ctx={ctx} /></div>

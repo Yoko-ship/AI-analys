@@ -203,6 +203,41 @@ test('bank comparison expands CBU deposits and loans and compares market, techni
   await expect(row('Declared dividends per share')).toContainText('0');
 });
 
+for (const locale of [
+  {language:'ru', path:'/compare', cells:['Обязательства всего','Кредитный портфель','Процентные активы','Инвестиции, нетто'], eps:'Прибыль на акцию · EPS', de:'Долг / капитал · D/E', shown:['91 220,069','4,95','6,99×']},
+  {language:'uz', path:'/uz/compare', cells:['Jami majburiyatlar','Kredit portfeli','Foiz keltiruvchi aktivlar','Sof investitsiyalar'], eps:'Aksiyaga foyda · EPS', de:'Qarz / kapital · D/E', shown:['91 220,069','4,95','6,99×']},
+  {language:'en', path:'/compare', cells:['Total liabilities','Loan portfolio','Interest-earning assets','Net investments'], eps:'Earnings per share · EPS', de:'Debt / equity · D/E', shown:['91,220.069','4.95','6.99×']},
+]) {
+  test(`SQB's balance lines are filled and EPS and D/E stand beside them (${locale.language})`, async ({page}, testInfo) => {
+    await page.addInitScript(language => localStorage.setItem('uz_stock_analyzer_language', language), locale.language);
+    // SQB 9M 2026, Openinfo report 1303, as the server reads it.
+    await page.route('**/api/company-comparison?**', route => {
+      const data = responseFor(new URL(route.request().url()));
+      const sqb = data.companies.find(company => company.ticker === 'SQBN') || data.companies[0];
+      Object.assign(sqb.metrics, {
+        total_liabilities:{value:91220068501000}, loan_book:{value:56606599872000,status:'derived'},
+        earning_assets:{value:88523884562000,status:'derived'}, investments_net:{value:1545016990000},
+        eps:{value:4.9545,status:'derived',estimate:true}, debt_to_equity:{value:6.9887,status:'derived'},
+      });
+      return route.fulfill({json:data});
+    });
+    await page.goto(locale.path + '?companies=SQBN,UZTL&period=2026Q3');
+    const row = name => page.getByRole('row').filter({has:page.getByRole('rowheader',{name,exact:true})});
+    for (const name of locale.cells) await expect(row(name).getByRole('cell').first().locator('.cc-value')).toBeVisible();
+    const text = async name => (await row(name).getByRole('cell').first().locator('.cc-value').innerText()).replace(/\s/g, ' ');
+    expect(await text(locale.cells[0])).toBe(locale.shown[0]);
+    expect(await text(locale.eps)).toBe(locale.shown[1]);
+    expect(await text(locale.de)).toBe(locale.shown[2]);
+    // An issuer without the inputs keeps a dash, in a row that is there for industry too.
+    for (const name of [locale.eps, locale.de]) {
+      await expect(row(name).getByRole('cell').nth(1).locator('.cc-missing')).toHaveText('—');
+      await expect(page.getByRole('rowheader',{name,exact:true})).toHaveAttribute('title', /./);
+    }
+    await row(locale.eps).scrollIntoViewIfNeeded();
+    await page.screenshot({path:testInfo.outputPath(`comparison-eps-${locale.language}.png`)});
+  });
+}
+
 test('backend failure shows retry and never falls back to sample figures', async ({ page }) => {
   const requests = [];
   page.on('request', request => { if (request.url().includes('/api/')) requests.push(new URL(request.url()).pathname); });
@@ -307,7 +342,7 @@ async function accountSaves(page, account) {
 
 const reader = {id: 17, full_name: 'Research analyst', email: 'analyst@example.test', tier: 'free', pro_access: false};
 
-test('update badges remain unread until the saved comparison is opened', async ({page}) => {
+test('update badges remain unread until the saved comparison is opened', async ({page}, testInfo) => {
   const account={user:reader,entries:[{id:'7',name:'Bank updates',has_baseline:true,selection:{tickers:['HMKB','IPKY'],period:'2025',standard:'NSBU',scope:'separate',unit:'billion'}}],
     changes:[{ticker:'HMKB',kind:'market_change',metric:'price',before:100,after:110,percent_change:10,before_date:'2026-10-21',after_date:'2026-10-22',source:{url:'https://uzse.uz'}}]};
   await accountSaves(page,account);await page.goto('/compare');
@@ -318,7 +353,7 @@ test('update badges remain unread until the saved comparison is opened', async (
   const panel=page.getByRole('region',{name:'What changed since your last visit'});
   await expect(panel).toContainText('100');await expect(panel).toContainText('110');
   await expect(panel).toContainText('+10%');
-  await page.screenshot({path:'/tmp/uzstock-updates-desktop.png',fullPage:true});
+  await page.screenshot({path:testInfo.outputPath('uzstock-updates-desktop.png'),fullPage:true});
   await expect.poll(()=>account.seenCalls||0).toBe(1);
   await page.getByText('Saved comparisons',{exact:true}).click();
   await expect(page.locator('.cc-update-badge')).toHaveCount(0);
@@ -334,7 +369,7 @@ test('legacy saves establish tracking without inventing past activity', async ({
   await expect(panel).not.toContainText('No changes since');
 });
 
-test('new reporting periods have no misleading profit growth and update cards fit a phone', async ({page}) => {
+test('new reporting periods have no misleading profit growth and update cards fit a phone', async ({page}, testInfo) => {
   await page.setViewportSize({width:360,height:780});
   const account={user:reader,entries:[{id:'7',name:'New filing',has_baseline:true,selection:{tickers:['HMKB','IPKY'],period:'2025',standard:'NSBU',scope:'separate',unit:'billion'}}],
     failSeen:true,changes:[{ticker:'HMKB',kind:'new_period',before_period:'2025',after_period:'2026Q3',source:{url:'https://openinfo.uz/filing.pdf'}}]};
@@ -347,7 +382,7 @@ test('new reporting periods have no misleading profit growth and update cards fi
   await expect(panel).not.toContainText('%');
   await expect(panel.getByRole('alert')).toContainText('Refresh');
   const box=await panel.boundingBox();expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(360);
-  await page.screenshot({path:'/tmp/uzstock-updates-mobile.png',fullPage:true});
+  await page.screenshot({path:testInfo.outputPath('uzstock-updates-mobile.png'),fullPage:true});
 });
 test('account import actions fit the saved menu on narrow Uzbek screens', async ({page}) => {
   await page.setViewportSize({width: 360, height: 780});

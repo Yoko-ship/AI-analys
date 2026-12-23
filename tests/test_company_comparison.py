@@ -177,6 +177,7 @@ def test_published_ifrs_scope_keeps_its_own_units_sources_and_bank_fields(source
     assert col['source']['publication_date'] == '2026-05-15'
     assert col['metrics']['loan_book']['value'] == 20000000000000
     assert col['metrics']['customer_funds']['value'] == 17000000000000
+    assert col['metrics']['debt_to_equity']['value'] == pytest.approx(29206939823 / 6704709904)
     assert service.compare(['HMKB'], '2025', 'IFRS', 'separate')['companies'][0]['metrics']['net_profit']['value'] is None
 
 
@@ -354,6 +355,8 @@ def test_industry_comparison_uses_exact_form_rows_and_security_history(source, m
     assert cells['net_margin']['value'] == pytest.approx(450859 / 137152797 * 100)
     assert cells['current_ratio']['value'] == pytest.approx(514797382.6 / 304876645.4)
     assert cells['ps']['value'] == pytest.approx(100_000_000_000 / (137152797000 * 12 / 9))
+    assert cells['debt_to_equity']['value'] == pytest.approx(304876645.4 / 475423899.6)
+    assert cells['eps']['value'] == pytest.approx(0.450859)
     assert cells['ps']['estimate'] and 'annualized' in cells['ps']['formula']
     assert cells['rsi14']['value'] == 100 and cells['rsi14']['as_of'] == '2026-09-30'
     assert cells['sma200']['value'] is None
@@ -389,3 +392,178 @@ def test_industry_ifrs_uses_selected_scope_and_keeps_combined_borrowings_separat
     assert cells['other_borrowings_short']['value'] is None
     separate = service.compare(['UZTL'], '2025', 'IFRS', 'separate')['companies'][0]['metrics']
     assert separate['share_capital']['value'] is None
+
+
+# ── a bank balance filed in the form's left column (SQBN, BRBN 9M 2026) ─────
+# The contact's screenshot: SQBN showed «—» for liabilities, loans, earning
+# assets and investments although its filing (Openinfo report 1303) has them.
+
+def record_bank(name, ticker, year, quarter, edit=None):
+    import json
+    from pathlib import Path
+    from financial_columns import source_store
+    book = json.loads((Path(__file__).parent / f'fixtures/openinfo/{name}.json').read_text(encoding='utf-8'))
+    if edit:
+        edit(book)
+    return source_store.record_nsbu(ticker=ticker, issuer_id=ticker, year=year, quarter=quarter, template='bank',
+                                    data={'ok': True, 'income': book, 'balance': book},
+                                    urls={'excel_url': book['source_url'], 'published_at': book['captured_at']})
+
+
+@pytest.fixture
+def filed(source, monkeypatch, tmp_path):
+    service, annual, quarters = source
+    monkeypatch.setenv('CATALOG_DB_PATH', str(tmp_path / 'catalog.db'))
+    records = service.get_securities_map()
+    for ticker in ('BRBN', 'AGBA', 'OCBK'):
+        records[ticker] = {'ticker': ticker, 'name': ticker, 'type': 'stock', 'isin': 'UZ' + ticker, 'sector': 'finance'}
+    monkeypatch.setattr(service, 'get_securities_map', lambda: deepcopy(records))
+    # The statement cache as it stands for these banks: totals, no detail lines.
+    quarters['SQBN'] = {'2026Q3': dict(revenue=12_000_000_000, net_income=1_700_000_000, total_assets=104_272_548_442, total_equity=13_052_479_941)}
+    quarters['BRBN'] = {'2026Q3': dict(revenue=4_000_000_000, net_income=100_000_000, total_assets=40_981_055_277, total_equity=5_541_146_264)}
+    quarters['AGBA'] = {'2026Q3': dict(revenue=9_000_000_000, net_income=900_000_000, total_assets=126_508_899_705, total_equity=19_000_000_000)}
+    quarters['OCBK'] = {'2026Q3': dict(revenue=1_000_000_000, net_income=100_000_000, total_assets=14_620_711_000, total_equity=1_300_000_000)}
+    return service, annual, quarters
+
+
+@pytest.mark.parametrize('ticker, liabilities, investments, loans', [
+    ('SQBN', 91_220_068_501, 1_545_016_990, 56_606_599_872),
+    ('BRBN', 35_439_909_013, None, None),
+])
+def test_a_balance_filed_in_the_left_column_reaches_the_comparison(filed, ticker, liabilities, investments, loans):
+    service, _, _ = filed
+    record_bank(f'{ticker.lower()}_2025_bank_form', ticker, 2025, 0)
+    record_bank(f'{ticker.lower()}_2026q3_bank_form', ticker, 2026, 3)
+    cells = service.compare([ticker], '2026Q3')['companies'][0]['metrics']
+    assert cells['total_liabilities']['value'] == liabilities * 1000
+    assert 'report_id' in cells['total_liabilities']['source']['url']
+    assert cells['earning_assets']['value'] > 0 and cells['earning_assets']['status'] == 'derived'
+    assert cells['investments_net']['value'] > 0
+    assert cells['loan_book']['value'] > 0
+    if investments:
+        assert cells['investments_net']['value'] == investments * 1000
+        assert cells['investments_net']['status'] == 'reported'
+        assert cells['loan_book']['value'] == loans * 1000
+        assert cells['loan_book']['source']['url'] == cells['total_liabilities']['source']['url']
+        assert cells['earning_assets']['value'] == pytest.approx(88_523_900_000_000, rel=1e-5)
+
+
+def test_a_left_column_nothing_dates_or_equal_to_the_year_end_stays_a_gap(filed):
+    service, _, _ = filed
+    keys = ('total_liabilities', 'earning_assets', 'investments_net', 'loan_book', 'debt_to_equity')
+    record_bank('sqbn_2026q3_bank_form', 'SQBN', 2026, 3)
+    alone = service.compare(['SQBN'], '2026Q3')['companies'][0]['metrics']
+    assert [alone[key]['value'] for key in keys] == [None] * 5
+    # The year-end amounts repeated in the left column are an opening balance.
+    from financial_columns import source_store
+    record_bank('sqbn_2025_bank_form', 'SQBN', 2025, 0)
+    annual = source_store.read('SQBN', standard='NSBU', scope='separate', period_end='2025-12-31')[0]
+    closing = {r['raw_label']: r['current']['raw_value'] for r in annual['rows'] if r['source_form'] == 'BANK_BS'}
+
+    def opening(book):
+        for sheet in book['sheets']:
+            for row in sheet['source_rows']:
+                if row['cells'][0] in closing:
+                    row['cells'][1] = closing[row['cells'][0]]
+        book['source_url'] += '&opening'
+    record_bank('sqbn_2026q3_bank_form', 'SQBN', 2026, 3, opening)
+    repeated = service.compare(['SQBN'], '2026Q3')['companies'][0]['metrics']
+    assert [repeated[key]['value'] for key in keys] == [None] * 5
+
+
+def test_figures_the_filing_contradicts_stay_blank_and_unfilled_net_lines_come_from_their_parts(filed):
+    service, _, _ = filed
+    # Octobank 9M 2026: liabilities + equity miss the assets by 7%.
+    record_bank('ocbk_2025_bank_form', 'OCBK', 2025, 0)
+    record_bank('ocbk_2026q3_bank_form', 'OCBK', 2026, 3)
+    # Agrobank 9M 2026: 5в and 7г at nought beside filled 5а and 7а.
+    record_bank('agba_2025_bank_form', 'AGBA', 2025, 0)
+    record_bank('agba_2026q3_bank_form', 'AGBA', 2026, 3)
+    octo, agro = (c['metrics'] for c in service.compare(['OCBK', 'AGBA'], '2026Q3')['companies'])
+    for key in ('total_liabilities', 'debt_to_equity', 'loan_book'):
+        assert octo[key]['value'] is None, key
+    from financial_columns import observations, source_store
+    rows = observations.nsbu(source_store.read('AGBA', standard='NSBU', scope='separate', period_end='2026-09-30'))
+    line = {r['source_code']: r['value'] for r in rows if r['source_form'] == 'BANK_BS' and r['role'] == 'PRIMARY'}
+    assert line['5в'] is None and line['7г'] is None
+    expected = float(line['5а']) - abs(float(line['5б'] or 0))
+    assert agro['investments_net']['value'] == pytest.approx(expected * 1000)
+    assert agro['investments_net']['status'] == 'derived' and '5а' in agro['investments_net']['formula']
+    loans = float(line['7а']) + float(line['7б'] or 0) - abs(float(line['7в']))
+    assert agro['loan_book']['value'] == pytest.approx(loans * 1000)
+    assert agro['loan_book']['status'] == 'derived' and '7а' in agro['loan_book']['formula']
+
+
+def test_annual_and_fourth_quarter_selections_keep_their_own_filing(filed, monkeypatch):
+    service, annual, quarters = filed
+    urls = {}
+
+    def fourth(book):
+        book['source_url'] = book['source_url'].replace('annual', 'quarter') + '&q4'
+        urls[4] = {'excel_url': book['source_url'], 'published_at': book['captured_at']}
+    record_bank('sqbn_2024_bank_form', 'SQBN', 2024, 0)
+    record_bank('sqbn_2025_bank_form', 'SQBN', 2025, 0, lambda book: urls.update(
+        {0: {'excel_url': book['source_url'], 'published_at': book['captured_at']}}))
+    record_bank('sqbn_2025_bank_form', 'SQBN', 2025, 4, fourth)
+    assert urls[0]['excel_url'] != urls[4]['excel_url']
+    annual['SQBN'] = {'2025': deepcopy(HMKB_2025)}
+    quarters['SQBN']['2025Q4'] = deepcopy(HMKB_2025)
+    monkeypatch.setattr(service.filings, 'get_report_urls', lambda t, form, year, quarter: urls.get(quarter))
+    for period, quarter in (('2025', 0), ('2025Q4', 4)):
+        cell = service.compare(['SQBN'], period)['companies'][0]['metrics']['total_liabilities']
+        assert cell['value'] and cell['source']['url'] == urls[quarter]['excel_url'], period
+
+
+# ── EPS and D/E ─────────────────────────────────────────────────────────────
+
+def test_eps_and_debt_to_equity_for_banks_on_every_share_class(filed, monkeypatch):
+    service, _, _ = filed
+    left, right = (c['metrics'] for c in service.compare(['HMKB', 'HMKBP'], '2026Q3')['companies'])
+    assert left['eps']['value'] == pytest.approx(1_480_422_343_000 / 1_010_000_000)
+    assert left['eps']['value'] == right['eps']['value']
+    assert left['eps']['unit'] == 'UZS/share' and left['eps']['period'] == '2026Q3' and left['eps']['formula']
+    assert left['debt_to_equity']['value'] == pytest.approx(36_204_146_303 / 8_185_132_247)
+    record_bank('sqbn_2025_bank_form', 'SQBN', 2025, 0)
+    record_bank('sqbn_2026q3_bank_form', 'SQBN', 2026, 3)
+    sqb = service.compare(['SQBN'], '2026Q3')['companies'][0]['metrics']
+    assert sqb['debt_to_equity']['value'] == pytest.approx(91_220_068_501 / 13_052_479_941)
+    assert sqb['eps']['value'] is None   # no class of it is in the registry here
+    rows = service.market_rows({})
+    monkeypatch.setattr(service, 'market_rows', lambda securities: {**rows, 'HMKBP': {**rows['HMKBP'], 'shares_outstanding': None}})
+    assert service.compare(['HMKB'], '2026Q3')['companies'][0]['metrics']['eps']['value'] is None
+
+
+def test_a_loss_gives_a_negative_eps_and_negative_equity_no_debt_to_equity(source):
+    service, _, quarters = source
+    quarters['HMKB']['2026Q3'] = {**HMKB_Q3, 'net_income': -101_000, 'total_equity': -1_000_000, 'total_liabilities': 45_389_278_550}
+    cells = service.compare(['HMKB'], '2026Q3')['companies'][0]['metrics']
+    assert cells['eps']['value'] == pytest.approx(-0.1)
+    assert cells['debt_to_equity']['value'] is None
+    # Liabilities that do not add up with the shown assets and equity give no ratio.
+    quarters['HMKB']['2026Q3'] = {**HMKB_Q3, 'total_liabilities': 26_204_146_303}
+    assert service.compare(['HMKB'], '2026Q3')['companies'][0]['metrics']['debt_to_equity']['value'] is None
+
+
+def test_exports_carry_eps_and_debt_to_equity(source, authenticated_reader):
+    import api
+    from io import BytesIO
+    from openpyxl import load_workbook
+    response = TestClient(api.app).get('/api/company-comparison/export.xlsx?tickers=HMKB&period=2026Q3')
+    rows = {row[0]: row[1] for row in load_workbook(BytesIO(response.content))['Comparison'].values}
+    assert rows['eps'] == pytest.approx(1_480_422_343_000 / 1_010_000_000)
+    assert rows['debt_to_equity'] == pytest.approx(36_204_146_303 / 8_185_132_247)
+
+
+def test_new_rows_raise_no_alert_on_saved_comparisons():
+    from server.comparison import updates
+    assert not {'eps', 'debt_to_equity', 'total_liabilities'} & set(updates.TRACKED)
+
+
+def test_a_year_before_the_issuer_pages_grid_reads_its_own_balance():
+    # HMKB's comparison goes back to 2016; the issuer page's grid starts in 2020.
+    from server.comparison import banks
+    end = date(2018, 12, 31)
+    rows = [{'source_form': 'BANK_BS', 'role': 'PRIMARY', 'period_end': end.isoformat(), 'quality': 'valid',
+             'source_code': code, 'value': value, 'source_url': 'https://openinfo.uz/2018'}
+            for code, value in {'14': '1000', '25': '800', '30': '200', '7а': '600', '7в': '50', '5а': '90', '5б': '-10'}.items()]
+    assert banks.filing_balance('HMKB', end, rows) == (550_000, 80_000, 'https://openinfo.uz/2018')

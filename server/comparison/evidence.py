@@ -13,6 +13,20 @@ def cell(value, unit, *, source=None, as_of=None, period=None, derived=False, **
             'derived' if derived else 'reported', 'source': source, 'as_of': as_of, 'period': period, **extra}
 
 
+def _dating_filings(issuer, end):
+    """The issuer's filings from a year before ``end`` up to it.
+
+    A bank's balance columns carry no dates. The statement layer dates them by
+    the closing balances filed earlier (year end, previous quarter), so a
+    filing read alone loses a balance that stands in the form's left column
+    (SQBN, BRBN 9M 2026).
+    """
+    since = end.replace(year=end.year - 1).isoformat()
+    dates = source_store.prior_dates(issuer, standard='NSBU', scope='separate', end=end.isoformat())
+    return [doc for day in sorted(dates) if day >= since
+            for doc in source_store.read(issuer, standard='NSBU', scope='separate', period_end=day)]
+
+
 def filing_rows(ticker, period, end):
     index = filings.get_company_index(ticker) or {}
     issuer = index.get('org_id')
@@ -22,7 +36,11 @@ def filing_rows(ticker, period, end):
         docs = source_store.read_filing_version(issuer, 'separate', end.isoformat(), urls or {})
     elif issuer:
         docs = source_store.read(issuer, standard='NSBU', scope='separate', period_end=end.isoformat())
-    rows = observations.nsbu(docs)
+    context = _dating_filings(issuer, end) if any(doc.get('template') == 'bank' for doc in docs) else []
+    rows = observations.nsbu([*context, *docs])
+    if context:
+        selected = {doc['source_version'] for doc in docs}
+        rows = [row for row in rows if row['source_version'] in selected]
     _check_filing_rows(rows, ticker, 'NSBU', period)
     return issuer, rows
 

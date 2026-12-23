@@ -279,7 +279,7 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
 
 function Skeleton() {
   return <div className="skel-wrap" aria-busy="true" aria-label={t('Загрузка')}>
-    <div className="kpis">{Array.from({ length: 6 }, (_, i) => <div key={i} className="card kpi skel"><span className="sk-line short" /><span className="sk-line big" /></div>)}</div>
+    <div className="kpis kpis-8">{Array.from({ length: 8 }, (_, i) => <div key={i} className="card kpi skel"><span className="sk-line short" /><span className="sk-line big" /></div>)}</div>
     <div className="charts"><div className="card chart skel"><span className="sk-block" /></div><div className="card chart skel"><span className="sk-block" /></div></div>
     <div className="card stm skel"><span className="sk-line" /><span className="sk-line" /><span className="sk-line short" /></div>
   </div>;

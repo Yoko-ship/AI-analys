@@ -164,7 +164,7 @@ function MetricTable({ state, companies, metrics, changes, language, onAdd, onRe
           {metrics.filter(metric => metric.group === group && (detailsOpen || searching || !depositDetails.includes(metric.key))).map(metric => {
             const label = translatedLabel(metric.label, language);
             return <tr key={metric.key} className={metric.key === 'net_profit' ? 'cc-key-row' : undefined}>
-              <th scope="row" aria-label={label}>{label}
+              <th scope="row" aria-label={label} title={metric.hint && translatedLabel(metric.hint, language)}>{label}
                 <small>{metric.type === 'amount' ? tx(state.unit) : metric.type === 'price' ? tx('uzs') : metric.type === 'percent' ? '%' : metric.type === 'points' ? tx('points') : metric.type === 'shares' ? tx('sharesUnit') : '×'}</small>
                 {metric.key === 'cbu_deposits' && !searching && <button type="button" className="cc-bank-details"
                   aria-label={tx('bankDetails')} aria-expanded={detailsOpen} onClick={() => setDetailsOpen(open => !open)}>{tx('bankDetails')}</button>}

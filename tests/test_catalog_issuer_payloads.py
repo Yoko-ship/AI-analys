@@ -25,6 +25,9 @@ SECTORS = {'ABKZ': 'manufacturing', 'CBSK': 'construction', 'AGMKP': 'mining', '
 PEERS = ('ABKZ', 'CBSK', 'AGMKP', 'HMKB', 'SQBN')
 SCREENER = {'rows': [{'ticker': t, 'sector': s, 'pe': 7.5, 'pb': 0.9, 'ep': 13.3, 'dy': 4, 'roe': 12, 'price': 1000, 'market_date': '2026-12-18'}
                      for t, s in SECTORS.items()]}
+# Registered shares by class (config/share_registry.json, uzse.uz); the other issuers have
+# no count here, so their page shows no EPS.
+SHARES = {'HMKB': (125_289_246_000, 4_040_550_000), 'SQBN': (243_258_522_516, 370_000_000), 'AGMKP': (708_620_381, 8_998_232)}
 DIVIDENDS = [{'decision_date': '2026-06-20', 'ordinary_amount': 120, 'ordinary_start': '2026-07-01', 'ordinary_end': '2026-08-20'},
              {'decision_date': '2024-06-14', 'ordinary_amount': 95},
              {'decision_date': '2023-06-10', 'ordinary_amount': 0}]
@@ -73,7 +76,8 @@ def build():
             mock.patch.object(usd_rates, 'today', lambda: TODAY), mock.patch.object(issuer_view, '_today', lambda: TODAY), \
             mock.patch.object(cbu, 'tables', lambda kinds, days: {k: v for k, v in tables.items() if k[0] in kinds and k[1] in days}), \
             mock.patch.object(cbu, 'stamp', lambda kinds: 'fixture'), mock.patch.object(filing_checks, 'issuer_docs', docs), \
-            mock.patch.object(svc, '_company_series', lambda ticker: {}):
+            mock.patch.object(svc, '_company_series', lambda ticker: {}), \
+            mock.patch.object(svc, 'share_classes', lambda ticker: [{'ticker': ticker, 'shares_outstanding': n} for n in SHARES.get(ticker, ())]):
         svc.clear()
         out = {'view': {'UZS': {t: svc.statement(t) for t in issuers}, 'USD': {'ABKZ': svc.statement('ABKZ', 'USD')}},
                'compare': {'UZS': {t: svc.compare(t, 'UZS', market, 'fixture') for t in issuers}, 'USD': {'ABKZ': svc.compare('ABKZ', 'USD', market, 'fixture')}},

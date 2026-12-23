@@ -401,6 +401,7 @@ html[data-theme="light"] .uzc{--bg:#ffffff;--bg-2:#f7f7f7;--panel:#ffffff;--surf
 .uzc .sk .sk-v.neg{fill:#de9a96}
 .uzc .sk .sk-v.pos{fill:#66c4a0}
 @media (max-width:1280px){.uzc .kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (min-width:621px){.uzc .kpis.kpis-8{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media (max-width:1100px){.uzc .two,.uzc .charts{grid-template-columns:minmax(0,1fr)}
 .uzc .phead{grid-template-columns:minmax(0,1fr) auto}
 .uzc .gsearch{grid-column:1 / -1;grid-row:2;max-width:none}}

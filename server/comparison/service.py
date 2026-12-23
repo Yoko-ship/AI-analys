@@ -24,6 +24,7 @@ import fundamentals
 import public_contract
 from company_industries import display_sector
 from issuer_financials import period_end
+from server.catalog import issuer_model
 from server.comparison import banks, evidence, industry
 
 logger = logging.getLogger(__name__)
@@ -34,7 +35,7 @@ FIELDS = {
     'customer_funds': 'customer_funds',
 }
 METRICS = [*FIELDS, 'roe', 'roa', 'cost_income', 'pe', 'pb', 'price', 'market_cap', 'turnover', *banks.METRICS,
-           *(key for key in industry.FIELDS if key not in banks.METRICS), *industry.RATIOS, 'ps']
+           *(key for key in industry.FIELDS if key not in banks.METRICS), *industry.RATIOS, 'ps', 'eps', 'debt_to_equity']
 PERIOD_RE = re.compile(r'^(20\d{2})(?:Q([1-4]))?$')
 TICKER_RE = re.compile(r'^[A-Z0-9]{2,16}$')
 
@@ -194,6 +195,28 @@ def _extra_facts(ticker, period, standard, scope):
             and fact.get('unit') in {'thousand UZS', 'UZS'} and fact.get('source_url')}
 
 
+def per_share_and_leverage(cells, current, classes, period, source):
+    """EPS and D/E of the figures the column itself shows.
+
+    D/E takes the liabilities cell where the profile has one, so a line the
+    filing contradicts is not replaced by the cached total.
+    """
+    shown = cells.get('total_liabilities')
+    liabilities = shown['value'] if shown else money(current.get('total_liabilities'))
+    assets, equity = cells['assets']['value'], cells['equity']['value']
+    usable = (None not in (liabilities, assets, equity) and equity > 0 and assets > 0
+              and abs(assets - liabilities - equity) / assets * 100 <= issuer_model.BALANCE_ERROR_PCT)
+    earnings = fundamentals.eps_issuer(classes, cells['net_profit']['value'])
+    return {
+        'eps': evidence.cell(earnings['value'], 'UZS/share', period=period, derived=True, estimate=earnings['value'] is not None,
+                             source=cells['net_profit']['source'],
+                             formula='period net profit / current shares of all issuer classes; not annualised'),
+        'debt_to_equity': evidence.cell(liabilities / equity if usable else None, 'x', period=period, derived=True,
+                                        source=(shown or {}).get('source') or source,
+                                        formula='total_liabilities / total_equity'),
+    }
+
+
 def compare(tickers, period='latest', standard='NSBU', scope='separate'):
     wanted = normalize(tickers, period, standard, scope)
     if not wanted:
@@ -318,8 +341,13 @@ def compare(tickers, period='latest', standard='NSBU', scope='separate'):
             if company['industry_comparison']:
                 cells.update({key: trading_cells[key] for key in evidence.TECH})
             else:
-                cells.update(banks.metrics(company, period, current, source, extra, class_groups.get(ticker, []),
-                                           multiples, cells['roe'], market_source, bank_inputs, trading_cells, adjusted))
+                filed = banks.metrics(company, period, current, source, extra, class_groups.get(ticker, []),
+                                      multiples, cells['roe'], market_source, bank_inputs, trading_cells, adjusted)
+                loans = filed.pop('loan_book')
+                if cells['loan_book']['value'] is None and loans['value'] is not None:
+                    cells['loan_book'] = loans
+                cells.update(filed)
+        cells.update(per_share_and_leverage(cells, current, class_groups.get(ticker, []), period, source))
         columns.append({**company, 'status': 'available' if current else 'unavailable', 'reason': problem,
                         'period': period, 'metrics': cells, 'source': source, 'market_as_of': row.get('last_trade_date'),
                         'market_inputs': [c.get('market_input') for c in class_groups.get(ticker, [])]})

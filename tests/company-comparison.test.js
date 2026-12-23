@@ -28,6 +28,24 @@ test('only a matching backend response supplies figures; fixtures never fill a g
  assert.equal(comparisonValue('HMKB','net_profit',{...state,standard:'IFRS'},data).value,null);
  assert.equal(comparisonValue('HMKB','net_profit',{...state,scope:'consolidated'},data).value,null);
 });
+test('EPS and D/E are rows for every kind of company, in three languages and in the CSV',async()=>{
+ const {METRICS,profileMatches,comparisonCsv,formatComparisonValue}=await model();
+ const names={eps:['Прибыль на акцию · EPS','Aksiyaga foyda · EPS','Earnings per share · EPS'],
+  debt_to_equity:['Долг / капитал · D/E','Qarz / kapital · D/E','Debt / equity · D/E']};
+ const filled=structuredClone(data);
+ Object.assign(filled.companies[0].metrics,{eps:{value:13.1831},debt_to_equity:{value:4.3562}});
+ for(const [key,label] of Object.entries(names)){
+  const metric=METRICS.find(m=>m.key===key);
+  assert.deepEqual(metric.label,label);assert.equal(metric.group,'ratios');assert.equal(metric.hint.length,3);
+  for(const company of [{family:'bank'},{family:'corporate',industry_comparison:true},{family:'corporate'}])
+   for(const standard of ['NSBU','IFRS'])assert.ok(profileMatches(metric,company,{...state,standard}),key);
+  assert.ok(comparisonCsv(state,'ru',filled).includes(label[0]));
+ }
+ assert.match(comparisonCsv(state,'en',filled),/EPS,13\.18\r\n/);assert.match(comparisonCsv(state,'en',filled),/D\/E,4\.36×/);
+ const eps=METRICS.find(m=>m.key==='eps');
+ // A share of a few sum earns fractions of one: it must not print as nought.
+ assert.equal(formatComparisonValue(0.0042,eps,state,'en'),'0.0042');assert.equal(formatComparisonValue(0,eps,state,'en'),'0');
+});
 test('export uses backend values and source evidence, with one display-unit conversion',async()=>{
  const {comparisonCsv,formatComparisonValue,METRICS}=await model();
  assert.equal(formatComparisonValue(1704969118000,METRICS.find(m=>m.key==='net_profit'),state,'en'),'1,704.969');

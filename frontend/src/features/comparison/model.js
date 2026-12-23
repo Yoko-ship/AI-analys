@@ -75,6 +75,10 @@ export const METRICS = [
   { key: 'cost_income', group: 'ratios', type: 'percent', family: 'bank', label: ['Расходы / доходы · CIR', 'Xarajatlar / daromadlar · CIR', 'Cost / income · CIR'] },
   { key: 'pe', group: 'ratios', type: 'multiple', label: ['Цена / прибыль · P/E', 'Narx / foyda · P/E', 'Price / earnings · P/E'] },
   { key: 'pb', group: 'ratios', type: 'multiple', label: ['Цена / капитал · P/B', 'Narx / kapital · P/B', 'Price / book · P/B'] },
+  { key: 'eps', group: 'ratios', type: 'price', label: ['Прибыль на акцию · EPS', 'Aksiyaga foyda · EPS', 'Earnings per share · EPS'],
+    hint: ['Чистая прибыль за выбранный период, без пересчёта на год / текущее число акций всех типов', 'Tanlangan davr sof foydasi, yillik hisobga keltirilmagan / barcha turdagi aksiyalarning hozirgi soni', 'Net profit of the selected period, not annualised / current number of shares of all classes'] },
+  { key: 'debt_to_equity', group: 'ratios', type: 'multiple', label: ['Долг / капитал · D/E', 'Qarz / kapital · D/E', 'Debt / equity · D/E'],
+    hint: ['Все обязательства / собственный капитал. У банков в обязательства входят депозиты', 'Barcha majburiyatlar / o‘z kapitali. Banklarda majburiyatlarga depozitlar ham kiradi', 'All liabilities / total equity. For banks, liabilities include deposits'] },
   { key: 'ps', group: 'multiples', type: 'multiple', profile: 'industry', label: ['Цена / выручка · P/S', 'Narx / tushum · P/S', 'Price / sales · P/S'] },
   { key: 'net_margin', group: 'ratios', type: 'percent', profile: 'industry', label: ['Рентабельность чистой прибыли', 'Sof foyda marjasi', 'Net profit margin'] },
   { key: 'current_ratio', group: 'ratios', type: 'multiple', profile: 'industry', label: ['Текущая ликвидность', 'Joriy likvidlik', 'Current ratio'] },
@@ -136,7 +140,9 @@ export function comparisonValue(ticker,key,state,data) {
 export function formatComparisonValue(value,metric,state,language) {
   if (!Number.isFinite(value)) return '—';
   const display=metric.type==='shares'?value/1e9:metric.type==='amount'?value/(state.unit==='million'?1e6:1e9):value;
-  return num(display,language,['shares','amount'].includes(metric.type)?3:2)+(metric.type==='percent'?'%':metric.type==='multiple'?'×':'');
+  // A share of a few sum earns fractions of one: two decimals would print nought.
+  const digits=['shares','amount'].includes(metric.type)?3:metric.type==='price'&&Math.abs(value)<0.1?5:2;
+  return num(display,language,digits)+(metric.type==='percent'?'%':metric.type==='multiple'?'×':'');
 }
 
 export function comparisonCsv(state,language,data) {

@@ -11,6 +11,7 @@ import dividends
 from financial_columns import matrix, share_disclosures
 from financial_columns.derived import bank_earning_assets
 from .evidence import TECH, cell, filing_rows
+from server.catalog import issuer_model
 from server.terminal import cbu
 from technical_screener import normalize
 
@@ -44,6 +45,34 @@ def inputs(end):
     finally:
         conn.close()
     return end, closing.isoformat(), base.isoformat(), tables
+
+
+NET_LOANS_FORMULA = 'BANK_BS:7г, checked against 7а + 7б − |7в|'
+INVESTMENTS_FORMULA = 'BANK_BS:5а − |5б|'
+
+
+def filing_balance(ticker, end, rows):
+    """Net loans and investments (UZS) by the issuer page's rules, from one filing's balance.
+
+    Banks leave the net lines 7г and 5в at nought or file them wrongly, so
+    both pages settle them from the gross lines the same way. Net loans need a
+    balance that adds up; a line the statement layer blocked is absent here.
+    """
+    lines, url = {}, None
+    for row in rows:
+        if (row['source_form'] == 'BANK_BS' and row['role'] == 'PRIMARY' and row['period_end'] == end.isoformat()
+                and row.get('value') is not None and row.get('quality') in {'valid', 'warn'}):
+            lines.setdefault(f"BANK_BS:{row['source_code']}", [row['value']])
+            url = url or row.get('source_url')
+    if not lines:
+        return None, None, None
+    # A dated slot, not a year: the issuer page's grid holds no year before 2020.
+    slot = f'asof:{end.isoformat()}'
+    bank = issuer_model.issuer(ticker, 'bank', [slot], lines)
+    period = bank.grid['index'][slot]
+    in_sum = lambda millions: None if millions is None else float(round(millions * 1e6))
+    return (in_sum(issuer_model.bank_checked(bank)[period]['NL']),
+            in_sum(issuer_model.bank_investments(bank, period)), url)
 
 
 def statutory_lines(ticker, period, end, statement, source, extra):
@@ -81,6 +110,13 @@ def statutory_lines(ticker, period, end, statement, source, extra):
         result[key] = cell(float(value)*1000 if value is not None else None, 'UZS', period=period,
                            source={'url':url, 'period':period} if url else source, derived=key in estimated,
                            **({'formula': record.get('formula')} if key in estimated else {}))
+    loans, investments, url = filing_balance(ticker, end, rows)
+    evidence = {'url': url, 'period': period} if url else source
+    result['loan_book'] = cell(loans, 'UZS', period=period, source=evidence, derived=True, formula=NET_LOANS_FORMULA)
+    unfilled = not candidates['investments_net'] or matrix.choose(candidates['investments_net']).get('reason') == 'UNFILLED_BANK_LINE'
+    if result['investments_net']['value'] is None and unfilled and investments is not None:
+        result['investments_net'] = cell(investments, 'UZS', period=period, source=evidence, derived=True,
+                                         formula=INVESTMENTS_FORMULA)
     return result, issuer
 
 

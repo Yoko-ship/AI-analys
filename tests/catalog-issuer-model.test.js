@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { auditText, availYears, issuerText, balanceWhy, BANK_ROWS, bankValue, company, DQROWS, dqText, kpiSize, labelGrid, money, nearIdx, nf, qualitySummary, scaleForCurrency, selYear, signed, unitText, plIdx, withheldNote, withheldText } from '../frontend/src/features/catalog/issuer/model.js';
+import { perShare, auditText, availYears, issuerText, balanceWhy, BANK_ROWS, bankValue, company, DQROWS, dqText, kpiSize, labelGrid, money, nearIdx, nf, qualitySummary, scaleForCurrency, selYear, signed, unitText, plIdx, withheldNote, withheldText } from '../frontend/src/features/catalog/issuer/model.js';
 import { setLang, t, tn } from '../frontend/src/features/catalog/issuer/i18n.js';
 import { DICT } from '../frontend/src/features/catalog/issuer/i18n-dict.js';
 
@@ -24,6 +24,14 @@ test('amounts: ≥100 whole, ≥10 one decimal, <10 two decimals, NBSP thousands
   assert.equal(kpiSize('142\u00a0434\u00a0170'), 'lng');
   assert.equal(kpiSize('1\u00a0142\u00a0434\u00a0170'), 'xl');
   assert.equal(kpiSize('142\u00a0434'), '');
+});
+
+test('a per-share amount below a tenth keeps its first digits instead of printing nought', () => {
+  assert.equal(perShare(11.44688), '11,45');
+  assert.equal(perShare(0.00095391), '0,00095');
+  assert.equal(perShare(-0.0123), '−0,012');
+  assert.equal(perShare(0), '0');
+  assert.equal(perShare(null), '—');
 });
 
 test('English numbers use the English separators; the unit names the currency', () => {

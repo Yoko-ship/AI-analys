@@ -48,7 +48,9 @@ export function money(v, unit = 'bn') {
 export const kpiSize = text => text.length > 12 ? 'xl' : text.length > 8 ? 'lng' : '';
 const MON = ['янв.', 'февр.', 'мар.', 'апр.', 'мая', 'июн.', 'июл.', 'авг.', 'сент.', 'окт.', 'нояб.', 'дек.'];
 export const dfmt = (s, y = true) => { if (!s) return '—'; const [Y, M, D] = String(s).slice(0, 10).split('-'); return `${+D} ${t(MON[+M - 1])}${y ? ' ' + Y : ''}`; };
-export const perShare = v => v == null ? '—' : Math.abs(v) >= 1000 ? whole(v) : minus(v.toLocaleString(loc(), { maximumFractionDigits: 2 }));
+/** An amount per share: whole from 1000, two decimals, and below a tenth its first two digits rather than «0». */
+export const perShare = v => v == null ? '—' : Math.abs(v) >= 1000 ? whole(v)
+  : minus(v.toLocaleString(loc(), Math.abs(v) < 0.1 ? { maximumSignificantDigits: 2 } : { maximumFractionDigits: 2 }));
 /** A ratio: «>100» for a tiny-profit P/E or P/B, whole from 100, else one or two decimals. */
 export const fmtRatio = (v, u, k) => v == null ? '—' : (k === 'pe' || k === 'pb') && v >= 100 ? '>100' : Math.abs(v) >= 100 ? whole(v) : nf(v, u === '×' ? 2 : 1);
 /** A percentile as the page says it: «70%». */
@@ -73,7 +75,7 @@ export const axisLabel = (grid, i, narrow = false) => i === grid.ytd ? (narrow ?
 /** One issuer as the tabs read it, from /api/catalog/issuer/{T}/view. */
 export function company(ticker, view) {
   const grid = labelGrid(view.grid);
-  const co = { ticker, kind: view.kind, grid, d: view.lines || {}, hist: view.hist || [], checked: view.checked || null, plOk: view.plOk || null, plFiled: view.plFiled || null,
+  const co = { ticker, kind: view.kind, grid, d: view.lines || {}, hist: view.hist || [], checked: view.checked || null, plOk: view.plOk || null, eps: view.eps || [], de: view.de || [], plFiled: view.plFiled || null,
     bad: view.badBal || [], avail: view.avail || [], auto: view.auto ?? 0, dq: view.dq || [], audit: view.audit || [], auditIssuer: view.auditIssuer || [], pl: view.pl || [], bs: view.bs || { periods: [] }, rates: view.rates || null };
   co.g = (k, i) => (co.d[k] ? co.d[k][i] : null) ?? null;
   return co;

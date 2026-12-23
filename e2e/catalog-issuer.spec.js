@@ -381,6 +381,34 @@ test('on a phone: bottom bar, period sheet and issuer sheet',async({page})=>{
   await expect(more).toHaveCount(0);
 });
 
+for(const [ticker,language,width,eps,de] of [
+  ['HMKB','ru',1440,'11,45сум','4,42×'],['HMKB','uz',390,"11,45so'm",'4,42×'],['AGMKP','en',1440,'19,101UZS','1.18×'],['AGMKP','ru',390,'19 101сум','1,18×'],['ABKZ','ru',1440,'—','0,44×']])
+  test(`the overview shows EPS and D/E: ${ticker} (${language}, ${width}px)`,async({page},testInfo)=>{
+    await setup(page,{ticker,language,width});
+    const issuer=page.getByTestId('issuer-page'),kpis=issuer.locator('.kpis .kpi');
+    await expect(kpis).toHaveCount(8);
+    const value=key=>issuer.getByTestId(key).locator('b').innerText().then(s=>s.replace(/\s+/g,' ').replace(/ ?(сум|so'm|UZS)$/,'$1').trim());
+    expect(await value('kpi-eps')).toBe(eps);
+    expect(await value('kpi-de')).toBe(de);
+    // Four in a row on a desktop, two on a phone, nothing cut or pushed out.
+    const tops=await kpis.evaluateAll(cards=>cards.map(card=>Math.round(card.getBoundingClientRect().top)));
+    expect(tops.filter(top=>top===tops[0])).toHaveLength(width<700?2:4);
+    expect(await kpis.evaluateAll(cards=>cards.every(card=>card.querySelector('b').scrollWidth<=card.clientWidth))).toBe(true);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+    await page.screenshot({path:testInfo.outputPath(`overview-${ticker}-${language}-${width}.png`)});
+  });
+
+test('EPS and D/E follow the chosen year and currency',async({page})=>{
+  await setup(page,{query:'&y=2024'});
+  const issuer=page.getByTestId('issuer-page'),de=issuer.getByTestId('kpi-de').locator('b');
+  await expect(de).toHaveText('0,30×');
+  await issuer.getByRole('group',{name:'Год'}).getByRole('button',{name:'2025',exact:true}).click();
+  await expect(de).toHaveText('0,38×');
+  await issuer.getByRole('group',{name:'Валюта'}).getByRole('button',{name:'USD'}).click();
+  await expect(issuer).toHaveAttribute('data-ccy','USD');
+  await expect(de,'a ratio is the same in dollars').toHaveText('0,38×');
+});
+
 test('dollars: a shared dollar link opens in millions of dollars, not «0,01 млрд $»',async({page})=>{
   await setup(page,{query:'&c=usd'});
   const issuer=page.getByTestId('issuer-page');

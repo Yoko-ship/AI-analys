@@ -415,6 +415,18 @@ def history(co: Issuer) -> list[dict]:
     return bank_history(co) if co.kind == 'bank' else industry_history(co)
 
 
+def debt_to_equity(co: Issuer, i) -> float | None:
+    """All liabilities on equity, from a balance that adds up and has positive
+    equity. For a bank these are mostly deposits, so the overview shows the
+    figure while the bank ratio tables and rankings still leave it out."""
+    if co.kind == 'bank':
+        row = bank_checked(co)[i]
+        liabilities, equity = row['L'], row['E']
+    else:
+        liabilities, equity = (None, None) if bad_bal(co, i) else (co.g('F1770', i), co.g('F1480', i))
+    return liabilities / equity if liabilities is not None and _gt(equity, 0) else None
+
+
 # ---------------------------------------------------------- period choice
 def avail_years(co: Issuer) -> list[int]:
     rng = range(co.grid['n'])

@@ -13,6 +13,7 @@ import time
 from datetime import date
 from typing import Any
 
+import fundamentals
 from server.catalog import filing_checks, issuer_compare, issuer_forms, issuer_model, issuer_quarters, issuer_view, peer_pack, usd_rates
 
 from server import parallel
@@ -201,6 +202,34 @@ def _rates(co, ccy):
     return usd_rates.period_rates(co.grid['keys']) if ccy == 'USD' else None
 
 
+def _issuer_classes() -> dict[str, list[dict]]:
+    """Every share class of each ticker's issuer, with its registered share count."""
+    from catalogue import market_store
+    from securities_catalog import get_securities_map
+    listings = market_store.get_all_listings()
+    rows = [{**security, **(listings.get(t) or {}), 'ticker': t} for t, security in get_securities_map().items()]
+    return {row['ticker']: members for members in fundamentals.group_by_issuer(rows).values() for row in members}
+
+
+def share_classes(ticker: str) -> list[dict]:
+    try:
+        return _cached(('shares',), _issuer_classes).get(ticker.upper()) or []
+    except Exception:  # noqa: BLE001 — without the registry the page only lacks EPS
+        logger.exception('share counts unavailable for %s', ticker)
+        return []
+
+
+def with_eps(view: dict[str, Any], classes: list[dict]) -> dict[str, Any]:
+    """The view with EPS per period, in its own currency: the period's net
+    profit on today's count of every share class. A bank's period whose income
+    statement the page does not show has none."""
+    bank = view['kind'] == 'bank'
+    profit = view['lines'].get('NP' if bank else 'F2270') or [None] * len(view['grid']['keys'])
+    shown = view['plOk'] if bank else [True] * len(profit)
+    return {**view, 'eps': [fundamentals.eps_issuer(classes, v * 1e6 if v is not None and ok else None)['value']
+                            for v, ok in zip(profit, shown)]}
+
+
 def statement(ticker: str, ccy: str = 'UZS') -> dict[str, Any]:
     ticker = ticker.upper()
 
@@ -218,7 +247,9 @@ def statement(ticker: str, ccy: str = 'UZS') -> dict[str, Any]:
             view['rates'] = rates
         return {'ok': True, 'supported': True, 'ccy': ccy, 'unit': 'million', 'template': kind, **view}
 
-    return _cached(('statement', peer_pack.fingerprint(), ticker, ccy), build)
+    view = _cached(('statement', peer_pack.fingerprint(), ticker, ccy), build)
+    # The share count changes without a new filing, so EPS stays out of that cache.
+    return with_eps(view, share_classes(ticker)) if view['supported'] else view
 
 
 def quarters(ticker: str, ccy: str = 'UZS') -> dict[str, Any]:

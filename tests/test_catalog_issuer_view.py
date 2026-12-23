@@ -674,3 +674,55 @@ def test_a_bank_period_with_its_total_income_withheld_has_its_income_statement()
     co.d['NI'][j] = None
     co._ok = co._hist = None
     assert v.statement_view(co)['plFiled'][j] is True
+
+
+# ── EPS and D/E of the overview ─────────────────────────────────────────────
+
+def test_debt_to_equity_is_all_liabilities_on_equity_and_blank_without_sound_equity():
+    industry, bank = load('ABKZ'), load('HMKB')
+    i = industry.grid['ytd']
+    got = v.statement_view(industry)['de'][i]
+    assert got == pytest.approx(industry.g('F1770', i) / industry.g('F1480', i))
+    k = bank.grid['ytd']
+    assert v.statement_view(bank)['de'][k] == pytest.approx(36_204_146.303 / 8_185_132.247)
+    bank = load('HMKB')
+    bank.d['L'] = [x * 1.5 if x else x for x in bank.d['L']]   # no longer adds up
+    assert v.statement_view(bank)['de'][k] is None
+    industry = load('ABKZ')
+    industry.d['F1480'] = [None if x is None else -abs(x) for x in industry.d['F1480']]
+    assert set(v.statement_view(industry)['de']) == {None}
+
+
+def test_eps_divides_the_shown_periods_profit_by_every_share_class():
+    co = load('HMKB')
+    view = {**v.statement_view(co), 'supported': True}
+    classes = [{'ticker': 'HMKB', 'shares_outstanding': 125_289_246_000}, {'ticker': 'HMKBP', 'shares_outstanding': 4_040_550_000}]
+    k = co.grid['ytd']
+    shown = svc.with_eps(view, classes)
+    assert shown['eps'][k] == pytest.approx(1_480_422_343_000 / 129_329_796_000)
+    # Dollars follow the converted profit; the share count is never converted.
+    dollars = v.convert_view(view, [{'flow': 12000, 'stock': 12100}] * co.grid['n'])
+    assert svc.with_eps(dollars, classes)['eps'][k] == pytest.approx(shown['eps'][k] / 12000)
+    # A class without a count, or no count at all, gives no figure.
+    assert set(svc.with_eps(view, [classes[0], {'ticker': 'HMKBP', 'shares_outstanding': None}])['eps']) == {None}
+    assert set(svc.with_eps(view, [])['eps']) == {None}
+    # SQBN 2024 was filed in single sums: that profit is not shown, nor its EPS.
+    sqb = load('SQBN')
+    bad = sqb.grid['index']['2024']
+    assert svc.with_eps(v.statement_view(sqb), classes)['eps'][bad] is None
+
+
+def test_share_classes_are_grouped_by_issuer_and_an_unread_registry_leaves_a_dash(monkeypatch):
+    import catalogue.market_store as market_store
+    import securities_catalog
+    monkeypatch.setattr(securities_catalog, 'get_securities_map', lambda: {
+        'HMKB': {'name': 'Hamkorbank', 'type': 'stock'}, 'HMKBP': {'name': 'Hamkorbank', 'type': 'stock', 'is_preferred': True},
+        'HMKB1': {'name': 'Hamkorbank', 'type': 'bond'}})
+    monkeypatch.setattr(market_store, 'get_all_listings', lambda: {'HMKB': {'shares_outstanding': 100}, 'HMKBP': {'shares_outstanding': 5},
+                                                                    'HMKB1': {'shares_outstanding': 7}})
+    svc.clear()
+    assert sorted(c['shares_outstanding'] for c in svc.share_classes('HMKBP')) == [5, 100]
+    svc.clear()
+    monkeypatch.setattr(market_store, 'get_all_listings', lambda: 1 / 0)
+    assert svc.share_classes('HMKB') == []
+    svc.clear()

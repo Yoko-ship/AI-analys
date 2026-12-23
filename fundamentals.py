@@ -693,6 +693,33 @@ def market_cap_issuer(classes: Sequence[dict[str, Any]]) -> dict[str, Any]:
     return _metric(total, STATUS_OK, classes=[str(c.get("ticker")) for c in included], **scope)
 
 
+def issuer_shares(classes: Sequence[dict[str, Any]]) -> tuple[float, list[str]]:
+    """(shares of every class, tickers of the classes without a count)."""
+    total = 0.0
+    missing: list[str] = []
+    for cls in classes:
+        shares = _num(cls.get("shares_outstanding"))
+        if shares and shares > 0:
+            total += shares
+        else:
+            missing.append(str(cls.get("ticker") or "?"))
+    return total, missing
+
+
+def eps_issuer(classes: Sequence[dict[str, Any]], net_income: float | None) -> dict[str, Any]:
+    """Net profit of the period per issued share, over every class like BVPS.
+
+    The profit is the period's own, not scaled to a year, and the share count
+    is today's. It is therefore not the filed basic EPS, which divides the
+    ordinary holders' profit by the weighted average of ordinary shares.
+    """
+    total, missing = issuer_shares(classes)
+    if missing or total <= 0 or net_income is None:
+        return _metric(None, "no_share_count" if missing or total <= 0 else STATUS_NO_FINANCIALS,
+                       missing_classes=missing or None)
+    return _metric(net_income / total, STATUS_OK, shares_outstanding=total)
+
+
 def bvps_issuer(classes: Sequence[dict[str, Any]], equity: float | None) -> dict[str, Any]:
     """Book value per share — ONE figure per issuer, over every class's shares.
 
@@ -705,14 +732,7 @@ def bvps_issuer(classes: Sequence[dict[str, Any]], equity: float | None) -> dict
     denominator is every share. That is also the only form the ratio is
     comparable across issuers in.
     """
-    total = 0.0
-    missing: list[str] = []
-    for cls in classes:
-        shares = _num(cls.get("shares_outstanding"))
-        if shares and shares > 0:
-            total += shares
-        else:
-            missing.append(str(cls.get("ticker") or "?"))
+    total, missing = issuer_shares(classes)
     if missing or total <= 0 or not equity or equity <= 0:
         return _metric(None, "no_share_count" if missing else STATUS_NO_FINANCIALS,
                        missing_classes=missing or None)

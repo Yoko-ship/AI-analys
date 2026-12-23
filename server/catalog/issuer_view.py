@@ -355,6 +355,7 @@ def statement_view(co: m.Issuer) -> dict[str, Any]:
         'grid': {k: co.grid[k] for k in ('keys', 'ytd', 'months', 'ytdDate')},
         'lines': co.d,
         'hist': m.history(co),
+        'de': [m.debt_to_equity(co, i) for i in range(n)],
         'badBal': [m.bad_bal(co, i) for i in range(n)],
         'avail': m.avail_years(co),
         'auto': m.auto_year(co),
