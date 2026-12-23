@@ -544,6 +544,9 @@ def _init_schema(conn: sqlite3.Connection) -> None:
             turnover    REAL NOT NULL,
             source      TEXT NOT NULL,
             updated_at  TEXT NOT NULL DEFAULT (datetime('now')),
+            -- How many trades the minute is made of; NULL for one stored before
+            -- they were counted, which is not the same as none.
+            trades      INTEGER,
             PRIMARY KEY (isin, trade_date, minute)
         );
         CREATE INDEX IF NOT EXISTS idx_minute_history_day
@@ -969,6 +972,9 @@ def _init_schema(conn: sqlite3.Connection) -> None:
                       ("largest_value", "REAL"), ("largest_qty", "REAL"), ("deals_source", "TEXT")):
         if col not in have_prints:
             conn.execute(f"ALTER TABLE catalog_last_trades ADD COLUMN {col} {kind}")
+
+    if "trades" not in dbx.columns(conn, "catalog_minute_history"):
+        conn.execute("ALTER TABLE catalog_minute_history ADD COLUMN trades INTEGER")
 
     have_hist = set(dbx.columns(conn, "catalog_quote_history"))
 

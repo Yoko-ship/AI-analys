@@ -16,6 +16,7 @@ import {localizedPath} from '../../lib/languagePath.js';
 import { CompanyInsightCard, CompanyInsightDialog } from "./Insights.jsx";
 import { CompanyOverviewTab, CompanyReportsTab } from "./Overview.jsx";
 import { CompanyPriceChart } from "../../shared/CompanyPriceChart.jsx";
+import { useChartView } from "../../shared/useChartView.js";
 import { QuickCompareStrip } from "../../shared/QuickCompareStrip.jsx";
 import { CompanyDividendsTab } from "./Financials.jsx";
 import { IssuerFinancials } from "./IssuerFinancials.jsx";
@@ -55,10 +56,12 @@ function CompanyPage({ ticker, securitiesMap, language, onBack, onOpenCompany, o
   // The market's latest session: the chart's preset periods end on it, as the
   // board's do (lib/periods.js).
   const [priceAsOf, setPriceAsOf] = React.useState(null);
-  // The button's identity, not a month count: 1Н and 1М both fetch one month,
-  // and YTD's month count moves through the year. `chartRangeMonths` turns it
-  // into what the endpoint understands.
-  const [priceRange, setPriceRange] = React.useState("1y");
+  // The chart's interval, period and look, kept for each security and shared by
+  // «Обзор», «История цен» and the extended chart. The figures beside the chart
+  // cover the last period picked. It is the button's identity, not a month count:
+  // 1Н and 1М both fetch one month, and YTD's count moves through the year.
+  const chartView = useChartView(ticker);
+  const priceRange = chartView.lastPeriod;
   const priceMonths = chartRangeMonths(priceRange);
   // The chart initially shows `priceRange`, but Ctrl+wheel and dragging can
   // reveal the archive behind it. Fetch the same depth as «Макс» once per
@@ -550,11 +553,10 @@ function CompanyPage({ ticker, securitiesMap, language, onBack, onOpenCompany, o
               series: compareLines, loading: compareLoading,
             }}
             onExpandChart={onOpenChart
-              ? (interval) => onOpenChart(ticker, { range: priceRange, interval,
-                                            type: "line", compare: compareTickers,
-                                            indicators: [], fin: [], from: "", to: "" })
+              ? () => onOpenChart(ticker, { range: chartView.period || "auto", interval: chartView.interval, types: chartView.types,
+                                            compare: compareTickers, indicators: [], fin: [], from: "", to: "" })
               : null}
-            priceRange={priceRange} onRangeChange={setPriceRange}
+            priceRange={priceRange} chartView={chartView}
             securityType={securityType} isPreferred={isPreferred} industry={industry}
             marketRow={marketRow} lang={lang} infoLoading={infoLoading}
             registryData={registryData} registryLoading={registryLoading} registryError={registryError}
@@ -570,16 +572,15 @@ function CompanyPage({ ticker, securitiesMap, language, onBack, onOpenCompany, o
         {tab === "chart" && (
           <div className="panel" style={{ padding: 24 }}>
             <h3 className="section-heading" style={{ marginBottom: 16 }}>{lang === "ru" ? `История цен — ${ticker}` : `Price History — ${ticker}`}</h3>
-            <CompanyPriceChart history={priceHistory} loading={priceLoading} range={priceRange} onRangeChange={setPriceRange} lang={lang}
+            <CompanyPriceChart history={priceHistory} loading={priceLoading} view={chartView} lang={lang}
               asOf={priceAsOf}
               quality={metrics?.quality} metricsWindows={metrics?.ma_windows}
               ticker={ticker} compare={compareLines} compareLoading={compareLoading}
               compareTools={{ peers: comparePeers, securitiesMap, selected: compareTickers,
                               onToggle: toggleCompare, onClear: clearCompare }}
               onExpand={onOpenChart
-                ? (interval) => onOpenChart(ticker, { range: priceRange, interval,
-                                              type: "line", compare: compareTickers,
-                                              indicators: [], fin: [], from: "", to: "" })
+                ? () => onOpenChart(ticker, { range: chartView.period || "auto", interval: chartView.interval, types: chartView.types,
+                                              compare: compareTickers, indicators: [], fin: [], from: "", to: "" })
                 : null} />
             <QuickCompareStrip peers={comparePeers} securitiesMap={securitiesMap}
               selected={compareTickers} colors={QC_COLORS} onToggle={toggleCompare}

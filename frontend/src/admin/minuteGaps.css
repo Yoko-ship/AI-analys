@@ -1,0 +1,14 @@
+.minute-gap-list { margin: 0; padding: 0; list-style: none; }
+.minute-gap-list li { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 4px 16px; padding: 12px 0; border-top: 1px solid var(--border); }
+.minute-gap-list li:first-child { border-top: 0; }
+.minute-gap-list time { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.minute-gap-tickers { margin: 0; line-height: 1.6; overflow-wrap: anywhere; }
+.minute-gap-tickers p { margin: 0; }
+.minute-gap-tickers summary { cursor: pointer; }
+.minute-gap-tickers summary span { color: var(--accent); white-space: nowrap; }
+.minute-gap-tickers summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.minute-gap-unsure { color: var(--text-muted); font-size: 0.92rem; }
+.minute-gap-tickers + .minute-gap-unsure { margin-top: 6px; }
+.minute-gap-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding-top: 14px; border-top: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+.minute-gap-pages .admin-btn { min-height: 44px; }
+@media (max-width: 600px) { .minute-gap-list li { grid-template-columns: minmax(0, 1fr); } }

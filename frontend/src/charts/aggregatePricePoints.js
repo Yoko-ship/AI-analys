@@ -16,7 +16,8 @@ export function aggregateCompanyPricePoints(points, interval) {
     if (!current || current.key !== key) {
       current = {
         key,
-        date: point.date,
+        date: point.date,                 // the last day traded in it
+        start: point.date,
         open: point.open > 0 ? point.open : point.close,
         high: point.high > 0 ? point.high : point.close,
         low: point.low > 0 ? point.low : point.close,
@@ -24,6 +25,7 @@ export function aggregateCompanyPricePoints(points, interval) {
         volume: point.volume || 0,
         turnover: point.turnover || 0,
         change: point.change,
+        trades: point.trades ?? null,
       };
       buckets.push(current);
     } else {
@@ -34,6 +36,8 @@ export function aggregateCompanyPricePoints(points, interval) {
       current.volume += point.volume || 0;
       current.turnover += point.turnover || 0;
       current.change = point.change;
+      // Known for the whole bucket or not at all.
+      current.trades = current.trades != null && point.trades != null ? current.trades + point.trades : null;
     }
   }
   return buckets.map(({ key, ...point }) => point);

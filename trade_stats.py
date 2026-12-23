@@ -148,7 +148,7 @@ def rolled_bars(trades: list[dict], minutes: int) -> list[dict[str, Any]]:
             bars[key] = b = {
                 "isin": isin, "date": day, "minute": key[2],
                 "open": price, "high": price, "low": price, "close": price,
-                "quantity": 0.0, "turnover": 0.0, "_first": stamp, "_last": stamp,
+                "quantity": 0.0, "turnover": 0.0, "trades": 0, "_first": stamp, "_last": stamp,
             }
         # The feed lists newest first and pages interleave — order by the stamp,
         # never by input position (the same rule _aggregate's close follows).
@@ -160,6 +160,7 @@ def rolled_bars(trades: list[dict], minutes: int) -> list[dict[str, Any]]:
         b["low"] = min(b["low"], price)
         b["quantity"] += _f(x.get("trade_quantity"))
         b["turnover"] += _f(x.get("trading_value"))
+        b["trades"] += 1
     if unstamped:
         logger.warning("%d-minute bars: %d executions carried no readable moment "
                        "in their header — dropped, not guessed", minutes, unstamped)

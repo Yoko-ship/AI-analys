@@ -434,6 +434,21 @@ class TestTheCardReadsTheBoardsHistory:
         ]
         assert got["store_from"] == "2026-04-20"
 
+    def test_a_daily_candle_states_its_trades_when_the_store_knows_them(self, monkeypatch) -> None:
+        import asyncio
+        import server.company.history_routes as routes
+
+        merged = self._merge(monkeypatch, [{**self.STORED[0], "trade_count": 41}, self.STORED[1]])
+
+        async def answer(value):
+            return value
+        monkeypatch.setattr(market_history, "_resolve_isin", lambda ticker: answer(GRBK))
+        monkeypatch.setattr(market_history, "_market_as_of", lambda: answer(None))
+        monkeypatch.setattr(market_history, "_full_history", lambda isin, months: answer(merged))
+        points = asyncio.run(routes.api_price_history("GRBK"))["points"]
+        assert {p["date"]: p["trades"] for p in points if "trades" in p} == {"2026-04-20": 41}
+        assert len(points) > 2
+
     def test_the_card_window_counts_the_boards_sessions(self, monkeypatch) -> None:
         got = self._merge(monkeypatch, self.STORED)
         card = formulas.window_stats(formulas.normalize_points(got["points"]), 1,

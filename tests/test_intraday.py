@@ -137,6 +137,12 @@ class TestTheMinuteRollUp:
         [tied] = ts.minute_bars(same_second)
         assert (tied["open"], tied["close"]) == (102, 103)
 
+    def test_a_bar_counts_its_trades(self):
+        rows = [_trade("100105", 103, 1, 103), _trade("100130", 101, 9, 909), _trade("100200", 100, 1, 100),
+                {**_trade("100110", 55, 9, 495), "board_id": "T1"}, _trade("100120", 0, 1, 0)]
+        assert [(b["minute"], b["trades"]) for b in ts.minute_bars(rows)] == [(601, 2), (602, 1)]
+        assert [(b["hour"], b["trades"]) for b in ts.hourly_bars(rows)] == [(10, 3)]
+
     @pytest.mark.parametrize("off", [{"board_id": "T1"}, {"board_id": "NC"}, {"market_id": "RPO"}])
     def test_deals_off_the_board_print_no_bar_at_any_interval(self, off):
         rows = [_trade("100100", 98, 10, 980), {**_trade("100200", 55, 9, 495), **off}]
@@ -185,13 +191,16 @@ class TestTheStore:
         catalogue_market_store.bulk_upsert_intraday_history(_bars())
         assert len(catalogue_market_store.get_intraday_history(ISIN, days=7)) == 3
 
-    def test_bars_older_than_the_keep_window_are_pruned(self, store):
+    def test_bars_older_than_the_window_are_kept_but_not_in_it(self, store):
         old = (dt.date.today() - dt.timedelta(days=catalogue_market_store.INTRADAY_KEEP_DAYS + 5)).strftime("%Y%m%d")
         catalogue_market_store.bulk_upsert_intraday_history(
             [{"isin": ISIN, "trade_date": old, "hour": 12, "close": 1}])
         catalogue_market_store.bulk_upsert_intraday_history(_bars())
         days = {r["trade_date"] for r in catalogue_market_store.get_intraday_history(ISIN, days=catalogue_market_store.INTRADAY_KEEP_DAYS)}
         assert old not in days
+        conn = catalogue_storage.get_catalog_conn()
+        assert conn.execute("SELECT COUNT(*) AS n FROM catalog_intraday_history WHERE trade_date = ?", (old,)).fetchone()["n"] == 1
+        conn.close()
 
     def test_a_row_with_no_key_is_dropped_not_stored(self, store):
         assert catalogue_market_store.bulk_upsert_intraday_history([
@@ -239,13 +248,49 @@ class TestTheMinuteStore:
             [_minute(601, 100, 5), _minute(601, 90, 3)]) == 1
         assert self.stored()[0][2:4] == (100, 5)
 
-    def test_old_minutes_are_pruned(self, store):
+    def test_old_minutes_are_kept(self, store):
+        """Specification of 23.12.2026, part 8: minutes are collected and never deleted."""
         old = _day(catalogue_market_store.INTRADAY_KEEP_DAYS + 5)
         catalogue_market_store.bulk_upsert_minute_history([_minute(601, 100, day=old)])
         catalogue_market_store.bulk_upsert_minute_history([_minute(601, 100)])
         conn = catalogue_storage.get_catalog_conn()
-        assert [r["trade_date"] for r in conn.execute("SELECT trade_date FROM catalog_minute_history")] == [_day()]
+        assert [r["trade_date"] for r in conn.execute(
+            "SELECT trade_date FROM catalog_minute_history ORDER BY trade_date")] == [old, _day()]
         conn.close()
+
+    def test_a_count_is_filled_in_and_never_lost(self, store):
+        """Minutes stored before trades were counted get their number from a second
+        read of the same trades, and a read without one does not wipe it."""
+        save = catalogue_market_store.bulk_upsert_minute_history
+        kept = lambda: [(r["close_price"], r["quantity"], r["source"], r["trades"])  # noqa: E731
+                        for r in catalogue_market_store.get_minute_history(ISIN, 7)]
+        save([_minute(601, 101, 5)])
+        assert kept() == [(101, 5, "uzse.uz", None)]
+        save([_minute(601, 99, 5, source="openinfo.uz", trades=3)])      # uzse.uz's own prices stay
+        assert kept() == [(101, 5, "uzse.uz", 3)]
+        save([_minute(601, 101, 5)])
+        assert kept() == [(101, 5, "uzse.uz", 3)]
+        save([_minute(601, 99, 4, source="openinfo.uz", trades=2)])      # fewer shares: not all of its trades
+        assert kept() == [(101, 5, "uzse.uz", 3)]
+        save([_minute(601, 102, 6, trades=4)])
+        assert kept() == [(102, 6, "uzse.uz", 4)]
+        save([_minute(601, 103, 7)])                                     # more trades, their number not stated
+        assert kept() == [(103, 7, "uzse.uz", None)]
+
+    @pytest.mark.parametrize("wrong", [0, -1, "x", 1.5, True])
+    def test_a_count_that_is_no_count_is_left_out(self, store, wrong):
+        catalogue_market_store.bulk_upsert_minute_history([_minute(601, 100, trades=wrong)])
+        assert catalogue_market_store.get_minute_history(ISIN, 7)[0]["trades"] is None
+
+    def test_a_table_from_before_the_counts_gets_the_column(self, store):
+        from catalogue import schema
+        catalogue_market_store.bulk_upsert_minute_history([_minute(601, 100)])
+        conn = catalogue_storage.get_catalog_conn()
+        with conn:
+            conn.execute("ALTER TABLE catalog_minute_history DROP COLUMN trades")
+        schema._init_schema(conn)
+        conn.close()
+        assert catalogue_market_store.get_minute_history(ISIN, 7)[0]["trades"] is None
 
     @pytest.mark.parametrize("wrong", [{"isin": ""}, {"date": "x"}, {"minute": 1440}, {"minute": None},
                                        {"close": 0}, {"quantity": 0}, {"open": None}, {"source": "example.com"}])
@@ -295,6 +340,41 @@ class TestTheIntervals:
         catalogue_market_store.bulk_upsert_minute_history(self.DAY)
         first = client.get("/api/intraday/URTS?interval=5").json()["points"][0]
         assert (first["open"], first["high"], first["low"], first["close"], first["volume"]) == (100, 110, 90, 90, 8)
+
+    def test_a_bar_adds_up_its_minutes_trades(self, client):
+        """One minute whose trades were not counted leaves the bar's number unknown:
+        a sum without it would be a wrong number, and 0 would be a lie."""
+        catalogue_market_store.bulk_upsert_minute_history(
+            [_minute(601, 100, 5, trades=2), _minute(604, 110, 1, trades=1), _minute(606, 90, 2)])
+        points = client.get("/api/intraday/URTS?interval=5").json()["points"]
+        assert [p.get("trades") for p in points] == [3, None]
+        assert [p.get("trades") for p in client.get("/api/intraday/URTS?interval=30").json()["points"]] == [None]
+        assert "trades" not in client.get("/api/intraday/URTS").json()
+
+    def test_older_bars_come_a_page_at_a_time(self, client):
+        """Nothing is deleted any more, so the chart reads the past in parts. A share
+        that did not trade for months does not cost a request for each empty part."""
+        save = catalogue_market_store.bulk_upsert_minute_history
+        save([_minute(601, 100, day=_day(n)) for n in (0, 59, 60, 119, 300)])
+        catalogue_market_store.bulk_upsert_intraday_history(
+            [{"isin": ISIN, "date": _day(n), "hour": 10, "close": 99, "quantity": 1, "turnover": 99} for n in (61, 400)])
+        iso = lambda n: f"{_day(n)[:4]}-{_day(n)[4:6]}-{_day(n)[6:]}"  # noqa: E731
+        first = client.get("/api/intraday/URTS?interval=5&days=60").json()
+        seen, answer = [first], first
+        while answer["older"]:
+            answer = client.get(f"/api/intraday/URTS?interval=5&days=60&before={answer['from']}").json()
+            seen.append(answer)
+        assert [[p["date"][:10] for p in page["points"]] for page in seen] == [
+            [iso(59), iso(0)], [iso(119), iso(61), iso(60)], [iso(300)], [iso(400)]]
+        assert seen[1]["points"][1]["hourly"] is True
+        assert first["from"] == iso(59)
+        # Nothing before the first bar: an empty page that says so.
+        end = client.get(f"/api/intraday/URTS?interval=5&days=60&before={iso(400)}").json()
+        assert (end["points"], end["older"]) == ([], False)
+
+    def test_the_page_boundary_is_a_real_date(self, client):
+        assert client.get("/api/intraday/URTS?interval=5&before=yesterday").status_code == 422
+        assert client.get("/api/intraday/URTS?interval=5&before=2026-02-30").status_code == 422
 
     @pytest.mark.parametrize("hour_quantity, shown", [(13, 14), (14, 14), (20, 20)])
     def test_the_hour_takes_the_fuller_record_of_the_day(self, client, hour_quantity, shown):
@@ -367,6 +447,13 @@ class TestTheIntervals:
     def test_an_answer_with_bars_does_not_describe_the_market(self, client):
         catalogue_market_store.bulk_upsert_minute_history([_minute(601, 100)])
         assert "market_minutes" not in client.get("/api/intraday/URTS?interval=5").json()
+
+    def test_old_hours_do_not_leave_the_loading_open_for_ever(self, client):
+        """Hours are kept for ever too, and minutes are only read back 60 days."""
+        catalogue_market_store.bulk_upsert_minute_history([_minute(601, 100, day=_day(3))])
+        catalogue_market_store.bulk_upsert_intraday_history(
+            [{"isin": ISIN, "date": _day(n), "hour": 10, "close": 1, "quantity": 1} for n in (3, 90)])
+        assert catalogue_market_store.minute_history_loaded() == (_day(3), True)
 
     @pytest.mark.parametrize("interval", ["2", "0", "61", "x"])
     def test_an_interval_the_chart_does_not_offer_is_refused(self, client, interval):
@@ -483,3 +570,52 @@ class TestTheEndpoint:
 
         monkeypatch.setattr(subject_server_market_history, '_resolve_isin', _no_isin)
         assert TestClient(api.app).get("/api/intraday/NOPE").status_code == 404
+
+
+class TestWhereMinutesAreMissing:
+    """The owner sees the date and the security whose minutes were not saved."""
+    OTHER = "UZ7045320007"
+
+    def _hour(self, day, isin=ISIN):
+        return {"isin": isin, "trade_date": day, "hour": 11, "open": 1, "high": 1, "low": 1, "close": 1,
+                "quantity": 1, "turnover": 1}
+
+    def _fill(self):
+        minute = {**self._hour("20260817"), "date": "20260817", "minute": 660, "source": "uzse.uz"}
+        catalogue_market_store.bulk_upsert_minute_history([minute])
+        catalogue_market_store.bulk_upsert_intraday_history(
+            [self._hour(d) for d in ("20260814", "20260817", dt.date.today().strftime("%Y%m%d"))])
+        catalogue_market_store.bulk_upsert_quote_history([
+            {"isin": self.OTHER, "trade_date": d, "close_price": 5, "quantity": q, "turnover": q * 5}
+            for d, q in (("20260810", 4), ("20260814", 4), ("20260817", 4), ("20260818", 0))])
+
+    def test_past_days_newest_first_and_what_is_only_likely_is_kept_apart(self, store):
+        assert catalogue_market_store.missing_minutes(10) == {"days": 0, "items": []}
+        self._fill()
+        # Not today, not 10.08 (nothing was collected yet), not 18.08 (nobody traded).
+        first = {"date": "20260817", "isins": [], "unconfirmed": [self.OTHER]}
+        second = {"date": "20260814", "isins": [ISIN], "unconfirmed": [self.OTHER]}
+        assert catalogue_market_store.missing_minutes(10) == {"days": 2, "items": [first, second]}
+        assert catalogue_market_store.missing_minutes(1, 1) == {"days": 2, "items": [second]}
+
+    def test_only_an_administrator_reads_it_with_tickers(self, store, monkeypatch):
+        import securities_catalog
+        import server.auth.access as access
+        from types import SimpleNamespace
+
+        self._fill()
+        monkeypatch.setattr(securities_catalog, "get_securities_map",
+                            lambda: {"HMKB": {"isin": ISIN}})
+        client, path = TestClient(api.app), "/api/admin/minutes/missing"
+        assert client.get(path).status_code == 401
+        monkeypatch.setitem(api.app.dependency_overrides, access._require_user,
+                            lambda: SimpleNamespace(id=7, email="reader@example.test"))
+        monkeypatch.setattr(access, "_admin_role", lambda user: None)
+        assert client.get(path).status_code == 403
+        monkeypatch.setattr(access, "_admin_role", lambda user: "administrator")
+        # A security without a ticker on the site is still named.
+        assert client.get(path).json() == {"ok": True, "days": 2, "offset": 0, "limit": 30, "items": [
+            {"date": "2026-08-17", "tickers": [], "unconfirmed": [self.OTHER]},
+            {"date": "2026-08-14", "tickers": ["HMKB"], "unconfirmed": [self.OTHER]}]}
+        assert [i["date"] for i in client.get(path + "?offset=1").json()["items"]] == ["2026-08-14"]
+        assert client.get(path + "?offset=-1").status_code == 422

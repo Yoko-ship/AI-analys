@@ -230,7 +230,10 @@ test("company page defers the full analysis until the reader opens it", async ({
   expect(fullCalls).toBe(1);
   await page.keyboard.press("Escape");
 
+  // A period keeps the daily candles; hours are read when their interval is picked.
   await page.getByRole("button", { name: "1Н", exact: true }).click();
+  expect(requested.some((path) => path.startsWith("/api/intraday/UZMK"))).toBe(false);
+  await page.getByTestId("company-chart-intervals").getByRole("button", { name: /^1ч,/ }).click();
   await expect.poll(() => requested.some((path) => path.startsWith("/api/intraday/UZMK"))).toBe(true);
   await page.getByRole("button", { name: "Отчёты", exact: true }).click();
   await expect.poll(() => requested.some((path) => path.startsWith("/api/catalog/company/UZMK/reports"))).toBe(true);

@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import server.market.patterns as market_patterns
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
+from datetime import date, timedelta
 from functools import partial
 from typing import Any
 import asyncio
@@ -12,6 +13,8 @@ import formulas
 import obs
 import reports_catalog as catalog_store
 import catalogue.market_store as catalogue_market_store
+import securities_catalog as securities_store
+import server.auth.access as auth_access
 import server.http as http
 import server.market.history as market_history
 
@@ -140,6 +143,7 @@ async def api_price_history(ticker: str, months: int = 12, include_unknown: bool
                 "change": p.get("change"),
                 "volume": p.get("trading_volume"),
                 "value": p.get("trading_value"),
+                **({"trades": p["trade_count"]} if p.get("trade_count") else {}),
             }
             for p in [*(data.get("points") or []), *(data.get("unknown_points") or [] if include_unknown else [])]
             # A dated unknown close must reach consumers as unknown. Removing
@@ -165,7 +169,8 @@ async def api_price_history(ticker: str, months: int = 12, include_unknown: bool
 
 
 @router.get("/api/intraday/{ticker}")
-async def api_intraday(ticker: str, days: int = 8, interval: int | None = None) -> dict[str, Any]:
+async def api_intraday(ticker: str, days: int = 8, interval: int | None = None,
+                       before: date | None = None) -> dict[str, Any]:
     """Bars within the day for the price charts; hourly ones from ``catalog_intraday_history``.
 
     The bars are rolled up from the exchange's own trade feed (per-trade moments
@@ -183,7 +188,13 @@ async def api_intraday(ticker: str, days: int = 8, interval: int | None = None) 
     as its stored hourly bars, each with ``"hourly": true``. An answer with such
     days, or without bars, also has ``market_minutes``: the first day any
     security has minutes for, and whether every kept session is in, so "none"
-    is not said of days not yet loaded.
+    is not said of days not yet loaded. ``trades`` is on the bars whose every
+    minute had its trades counted.
+
+    The past is read a page at a time: ``from`` is the first day an answer covers
+    and ``older`` whether anything is stored before it. ``before`` asks for the
+    ``days`` up to the last stored one ahead of that day, so a security that sat
+    out half a year costs one request and not one for every empty page.
     Without ``interval`` the answer is the hourly one it always was.
 
     The bars are stored as traded. Prices from before a split or a bonus issue
@@ -206,13 +217,18 @@ async def api_intraday(ticker: str, days: int = 8, interval: int | None = None) 
             return JSONResponse({"ok": False, "ticker": ticker, "error": "ISIN not found",
                                  "points": []}, status_code=404)
         stated: dict[str, Any] = {}
+        store = catalogue_market_store
         if interval is None:
             rows = await loop.run_in_executor(None, partial(catalogue_market_store.get_intraday_history, isin, days))
         else:
-            rows = await loop.run_in_executor(
-                None, partial(catalogue_market_store.get_interval_history, isin, days, interval))
-            first = await loop.run_in_executor(None, partial(catalogue_market_store.first_minute_date, isin))
-            stated = {"interval": interval, "minutes_from": iso(first)}
+            end = before and await loop.run_in_executor(None, partial(store.newest_bar_before, isin, before))
+            rows = [] if before and end is None else await loop.run_in_executor(
+                None, partial(store.get_interval_history, isin, days, interval, end))
+            opens = before if before and end is None else (end or store.date.today()) - timedelta(days=days - 1)
+            first = await loop.run_in_executor(None, partial(store.first_minute_date, isin))
+            older = await loop.run_in_executor(None, partial(store.newest_bar_before, isin, opens))
+            stated = {"interval": interval, "minutes_from": iso(first),
+                      "from": opens.isoformat(), "older": older is not None}
             if not rows or any(r.get("hourly") for r in rows):
                 since, complete = await loop.run_in_executor(None, catalogue_market_store.minute_history_loaded)
                 stated["market_minutes"] = {"from": iso(since), "complete": complete}
@@ -230,6 +246,7 @@ async def api_intraday(ticker: str, days: int = 8, interval: int | None = None) 
                 "volume": r.get("quantity"),
                 "value": r.get("turnover"),
                 **({"hourly": True} if r.get("hourly") else {}),
+                **({"trades": r["trades"]} if r.get("trades") else {}),
             }
             for r in rows
             if (d := str(r.get("trade_date") or "")) and r.get("close_price") is not None
@@ -290,3 +307,22 @@ async def api_company_patterns(ticker: str, sensitivity: str = "medium") -> Any:
                      "horizon": result["parameters"]["horizon"]},
         "cycle": result["cycle"],
     })
+
+
+@router.get("/api/admin/minutes/missing", dependencies=[Depends(auth_access._require_admin_user)])
+async def api_admin_missing_minutes(limit: int = Query(default=30, ge=1, le=100),
+                                    offset: int = Query(default=0, ge=0)) -> dict[str, Any]:
+    """Sessions whose minute bars were not saved, newest first, with the securities.
+
+    ``limit`` and ``offset`` count sessions, ``days`` is how many there are.
+    ``unconfirmed`` holds securities whose day may have been negotiated deals alone.
+    """
+    loop = asyncio.get_running_loop()
+    found = await loop.run_in_executor(None, partial(catalogue_market_store.missing_minutes, limit, offset))
+    listed = await loop.run_in_executor(None, securities_store.get_securities_map)
+    tickers = {str(item.get("isin") or "").upper(): ticker for ticker, item in listed.items()}
+    names = lambda isins: sorted(tickers.get(isin, isin) for isin in isins)
+    return {"ok": True, "days": found["days"], "offset": offset, "limit": limit, "items": [
+        {"date": f"{day[:4]}-{day[4:6]}-{day[6:]}", "tickers": names(item["isins"]),
+         "unconfirmed": names(item["unconfirmed"])}
+        for item in found["items"] for day in [item["date"]]]}

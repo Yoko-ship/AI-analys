@@ -4,6 +4,7 @@ from typing import Any
 from typing import Sequence
 
 from datetime import date
+from datetime import datetime
 from datetime import timedelta
 from delisted import DELISTED_ISINS
 from delisted import DELISTED_TICKERS
@@ -598,6 +599,8 @@ _INTRADAY_COLS = ("open_price", "high_price", "low_price", "close_price",
                   "quantity", "turnover")
 
 
+# How far back past sessions are read from the exchange and openinfo.uz, and the most
+# days one answer carries. What is stored stays: nothing here is deleted by age.
 INTRADAY_KEEP_DAYS = int(os.getenv("INTRADAY_KEEP_DAYS", "60"))
 
 
@@ -609,10 +612,6 @@ def bulk_upsert_intraday_history(rows: list[dict]) -> int:
     full key first (PG refuses one statement touching a key twice), last write
     wins (a later read of the same session is strictly more settled — the log
     grows through the day and is immutable after it).
-
-    Also prunes bars older than ``INTRADAY_KEEP_DAYS``: the log feeds a day and
-    a week view, and unlike daily closes this table gains hundreds of rows per
-    session fleet-wide with no reader for the old ones.
     """
     def _num(v: Any) -> float | None:
         try:
@@ -639,7 +638,6 @@ def bulk_upsert_intraday_history(rows: list[dict]) -> int:
     if not seen:
         return 0
     assignments = ", ".join(f"{c}=excluded.{c}" for c in _INTRADAY_COLS)
-    cutoff = (date.today() - timedelta(days=INTRADAY_KEEP_DAYS)).strftime("%Y%m%d")
     conn = catalogue_storage.get_catalog_conn()
     try:
         with conn:
@@ -653,8 +651,6 @@ def bulk_upsert_intraday_history(rows: list[dict]) -> int:
                 """,
                 list(seen.values()),
             )
-            conn.execute("DELETE FROM catalog_intraday_history WHERE trade_date < ?",
-                         (cutoff,))
     finally:
         conn.close()
     return len(seen)
@@ -669,8 +665,11 @@ def bulk_upsert_minute_history(rows: list[dict]) -> int:
     Two sites report the same trades, either may be behind, and a minute read
     while it was in progress is short. So the read that knows more shares of a
     minute wins; of two equal ones uzse.uz's, whose trade numbers say which
-    trade came first. Rows that state nothing are dropped. Prunes past
-    ``INTRADAY_KEEP_DAYS`` like the hourly bars.
+    trade came first. Rows that state nothing are dropped.
+
+    ``trades`` is how many trades the minute is made of. Minutes stored before
+    they were counted have none; a second read of the same shares states it for
+    them, whichever site it is from, and leaves their prices alone.
     """
     seen: dict[tuple[str, str, int], tuple] = {}
     for r in rows or []:
@@ -686,43 +685,55 @@ def bulk_upsert_minute_history(rows: list[dict]) -> int:
                 or not all(math.isfinite(v) and v > 0 for v in figures)):
             continue
         key = (isin, day, minute)
+        count = r.get("trades")
         if key not in seen or figures[4] >= seen[key][7]:
-            seen[key] = (*key, *figures, r["source"])
+            seen[key] = (*key, *figures, r["source"], count if type(count) is int and count > 0 else None)
     if not seen:
         return 0
     columns = (*_INTRADAY_COLS, "source")
-    cutoff = (date.today() - timedelta(days=INTRADAY_KEEP_DAYS)).strftime("%Y%m%d")
+    held = "catalog_minute_history"
+    better = f"(excluded.quantity > {held}.quantity OR excluded.source = 'uzse.uz')"
     conn = catalogue_storage.get_catalog_conn()
     try:
         with conn:
             conn.executemany(
                 f"""
                 INSERT INTO catalog_minute_history
-                    (isin, trade_date, minute, {', '.join(columns)}, updated_at)
-                VALUES ({','.join('?' * (len(columns) + 3))}, datetime('now'))
+                    (isin, trade_date, minute, {', '.join(columns)}, trades, updated_at)
+                VALUES ({','.join('?' * (len(columns) + 4))}, datetime('now'))
                 ON CONFLICT(isin, trade_date, minute) DO UPDATE SET
-                    {', '.join(f"{c}=excluded.{c}" for c in columns)}, updated_at=datetime('now')
-                WHERE excluded.quantity > catalog_minute_history.quantity
-                   OR (excluded.quantity = catalog_minute_history.quantity AND excluded.source = 'uzse.uz')
+                    {', '.join(f"{c}=CASE WHEN {better} THEN excluded.{c} ELSE {held}.{c} END" for c in columns)},
+                    trades=CASE WHEN excluded.quantity > {held}.quantity THEN excluded.trades
+                                ELSE COALESCE(excluded.trades, {held}.trades) END,
+                    updated_at=datetime('now')
+                WHERE excluded.quantity > {held}.quantity
+                   OR (excluded.quantity = {held}.quantity AND (excluded.source = 'uzse.uz'
+                       OR ({held}.trades IS NULL AND excluded.trades IS NOT NULL)))
                 """,
                 list(seen.values()),
             )
-            conn.execute("DELETE FROM catalog_minute_history WHERE trade_date < ?", (cutoff,))
     finally:
         conn.close()
     return len(seen)
 
 
-def get_minute_history(isin: str, days: int) -> list[dict[str, Any]]:
-    """One security's minute bars over the last ``days`` calendar days, oldest first."""
+def _window(days: int, end: date | None) -> tuple[date, date]:
+    """The first and last of ``days`` calendar days, at most ``INTRADAY_KEEP_DAYS`` of them."""
+    last = end or date.today()
     days = max(1, min(int(days), INTRADAY_KEEP_DAYS))
-    since = (date.today() - timedelta(days=days - 1)).strftime("%Y%m%d")
+    return date.fromordinal(max(last.toordinal() - days + 1, 1)), last
+
+
+def get_minute_history(isin: str, days: int, end: date | None = None) -> list[dict[str, Any]]:
+    """One security's minute bars over ``days`` calendar days up to ``end`` (today), oldest first."""
+    first, last = _window(days, end)
     conn = catalogue_storage.get_catalog_conn()
     try:
         rows = conn.execute(
-            f"""SELECT trade_date, minute, {', '.join(_INTRADAY_COLS)}, source
-                FROM catalog_minute_history WHERE isin = ? AND trade_date >= ?
-                ORDER BY trade_date, minute""", (str(isin or "").strip().upper(), since)).fetchall()
+            f"""SELECT trade_date, minute, {', '.join(_INTRADAY_COLS)}, trades, source
+                FROM catalog_minute_history WHERE isin = ? AND trade_date BETWEEN ? AND ?
+                ORDER BY trade_date, minute""",
+            (str(isin or "").strip().upper(), first.strftime("%Y%m%d"), last.strftime("%Y%m%d"))).fetchall()
     finally:
         conn.close()
     return [dict(row) for row in rows]
@@ -743,24 +754,81 @@ def minute_history_loaded() -> tuple[str | None, bool]:
     """(the oldest day any security has minutes for, whether every session is in).
 
     Past sessions are read back a few at a time, so a security without minutes
-    may only be waiting for them. The hourly bars are kept for the same days and
-    were there first: a day they have and the minutes lack is one still to come.
-    Without hourly bars there is nothing to tell that by, and the answer is no.
+    may only be waiting for them. The hourly bars were there first: a day they
+    have and the minutes lack is one still to come, within the days that are read
+    back at all. Without hourly bars there is nothing to tell that by, and the
+    answer is no.
     """
+    since = (_window(INTRADAY_KEEP_DAYS, None)[0].strftime("%Y%m%d"),)
     conn = catalogue_storage.get_catalog_conn()
     try:
-        minutes = {r["trade_date"] for r in conn.execute("SELECT DISTINCT trade_date FROM catalog_minute_history")}
-        hours = {r["trade_date"] for r in conn.execute("SELECT DISTINCT trade_date FROM catalog_intraday_history")}
+        oldest = conn.execute("SELECT MIN(trade_date) AS day FROM catalog_minute_history").fetchone()["day"]
+        minutes, hours = ({r["trade_date"] for r in conn.execute(
+            f"SELECT DISTINCT trade_date FROM {table} WHERE trade_date >= ?", since)}
+            for table in ("catalog_minute_history", "catalog_intraday_history"))
     finally:
         conn.close()
-    return min(minutes, default=None), bool(hours) and hours <= minutes
+    return oldest, bool(hours) and hours <= minutes
+
+
+def newest_bar_before(isin: str, day: date) -> date | None:
+    """The last day before ``day`` a security has bars within the day for, of either kind."""
+    code, before = str(isin or "").strip().upper(), day.strftime("%Y%m%d")
+    conn = catalogue_storage.get_catalog_conn()
+    try:
+        row = conn.execute("""SELECT MAX(d) AS day FROM (
+            SELECT MAX(trade_date) AS d FROM catalog_minute_history WHERE isin = ? AND trade_date < ?
+            UNION ALL
+            SELECT MAX(trade_date) AS d FROM catalog_intraday_history WHERE isin = ? AND trade_date < ?
+        ) stored""", (code, before, code, before)).fetchone()
+    finally:
+        conn.close()
+    return datetime.strptime(row["day"], "%Y%m%d").date() if row and row["day"] else None
+
+
+def missing_minutes(limit: int, offset: int = 0) -> dict[str, Any]:
+    """Past sessions with securities that traded and have no minute bars, newest first.
+
+    Hourly bars are made of the same trades, so a security with hours and no
+    minutes is certainly missing them. A day known only from its daily figures may
+    have been negotiated deals alone, which never print a bar: ``unconfirmed``.
+    Days before the first stored hour or minute were never collected and are not
+    listed. ``days`` is how many sessions there are in all.
+    """
+    today = date.today().strftime("%Y%m%d")
+    lacks = "NOT EXISTS (SELECT 1 FROM {0} m WHERE m.isin = t.isin AND m.trade_date = t.trade_date)"
+    minutes, hours = (lacks.format(table) for table in ("catalog_minute_history", "catalog_intraday_history"))
+    conn = catalogue_storage.get_catalog_conn()
+    try:
+        first = conn.execute("""SELECT MIN(d) AS day FROM (
+            SELECT MIN(trade_date) AS d FROM catalog_minute_history
+            UNION ALL
+            SELECT MIN(trade_date) AS d FROM catalog_intraday_history
+        ) stored""").fetchone()["day"]
+        if not first:
+            return {"days": 0, "items": []}
+        found = {"isins": conn.execute(f"""SELECT DISTINCT t.trade_date AS day, t.isin AS isin
+                FROM catalog_intraday_history t WHERE t.trade_date < ? AND {minutes}""", (today,)).fetchall(),
+                 "unconfirmed": conn.execute(f"""SELECT DISTINCT t.trade_date AS day, t.isin AS isin
+                FROM catalog_quote_history t WHERE t.trade_date >= ? AND t.trade_date < ?
+                  AND t.quantity > 0 AND {minutes} AND {hours}""", (first, today)).fetchall()}
+    finally:
+        conn.close()
+    by_day: dict[str, dict[str, Any]] = {}
+    for kind, rows in found.items():
+        for row in rows:
+            by_day.setdefault(row["day"], {"date": row["day"], "isins": [], "unconfirmed": []})[kind].append(row["isin"])
+    newest = sorted(by_day, reverse=True)
+    return {"days": len(newest), "items": [
+        {**by_day[day], "isins": sorted(by_day[day]["isins"]), "unconfirmed": sorted(by_day[day]["unconfirmed"])}
+        for day in newest[offset:offset + limit]]}
 
 
 # The minute sizes the chart offers; each divides the hour, so buckets sit on the clock.
 CHART_MINUTES = (1, 3, 5, 10, 15, 30, 60)
 
 
-def get_interval_history(isin: str, days: int, minutes: int) -> list[dict[str, Any]]:
+def get_interval_history(isin: str, days: int, minutes: int, end: date | None = None) -> list[dict[str, Any]]:
     """Bars of ``minutes`` for one security, keyed by the minute each starts on.
 
     Rolled up from the stored minutes, so a day's volume is the same at every
@@ -769,9 +837,10 @@ def get_interval_history(isin: str, days: int, minutes: int) -> list[dict[str, A
     two holds more of its shares, the minutes on a tie. Below that a day
     without any minutes shows its hours, each marked ``hourly``: left out, it
     would read as a day without trades. One day never mixes the two.
+    ``trades`` is known for a bar only when it is for each of its minutes.
     """
     bars: dict[tuple[str, int], dict[str, Any]] = {}
-    for row in get_minute_history(isin, days):
+    for row in get_minute_history(isin, days, end):
         key = (row["trade_date"], row["minute"] // minutes * minutes)
         bar = bars.get(key)
         if bar is None:
@@ -782,11 +851,12 @@ def get_interval_history(isin: str, days: int, minutes: int) -> list[dict[str, A
         bar["close_price"] = row["close_price"]
         bar["quantity"] += row["quantity"]
         bar["turnover"] += row["turnover"]
+        bar["trades"] = bar["trades"] + row["trades"] if bar["trades"] and row["trades"] else None
     by_day: dict[str, list[dict[str, Any]]] = {}
     for (day, _), bar in bars.items():
         by_day.setdefault(day, []).append(bar)
     hourly: dict[str, list[dict[str, Any]]] = {}
-    for row in get_intraday_history(isin, days):
+    for row in get_intraday_history(isin, days, end):
         hourly.setdefault(row["trade_date"], []).append({**row, "minute": row["hour"] * 60})
     for day, rows in hourly.items():
         if day not in by_day:
@@ -796,8 +866,8 @@ def get_interval_history(isin: str, days: int, minutes: int) -> list[dict[str, A
     return [bar for day in sorted(by_day) for bar in by_day[day]]
 
 
-def get_intraday_history(isin: str, days: int = 7) -> list[dict[str, Any]]:
-    """Hourly bars for one security over the last ``days`` CALENDAR days, oldest first.
+def get_intraday_history(isin: str, days: int = 7, end: date | None = None) -> list[dict[str, Any]]:
+    """Hourly bars for one security over the last ``days`` CALENDAR days (to ``end``), oldest first.
 
     Calendar days, not sessions, unlike ``get_quote_history``: the hourly view
     answers "what happened this week", and stretching a quiet security's last
@@ -805,7 +875,7 @@ def get_intraday_history(isin: str, days: int = 7) -> list[dict[str, Any]]:
     back to daily closes for the days this table has nothing for.
     """
     code = str(isin or "").strip().upper()
-    return get_intraday_histories([code], days, date.today()).get(code, [])
+    return get_intraday_histories([code], days, end or date.today()).get(code, [])
 
 
 def get_intraday_histories(isins: Sequence[str], days: int, as_of: date) -> dict[str, list[dict[str, Any]]]:

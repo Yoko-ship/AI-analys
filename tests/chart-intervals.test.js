@@ -1,31 +1,44 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CHART_INTERVALS, carriedInterval, defaultInterval, intervalAllowed, intradayView, parseInterval, sessionIsOpen, withLatest } from "../frontend/src/lib/chartIntervals.js";
-import { hourlyNote, minuteNote } from "../frontend/src/shared/intervalCopy.js";
+import { CHART_INTERVALS, dailyView, intradayView, linkedInterval, loadNeed, parseInterval, periodAllowed, sessionIsOpen, withLatest } from "../frontend/src/lib/chartIntervals.js";
+import { minuteNote, periodHint } from "../frontend/src/shared/intervalCopy.js";
 
-const allowed = (range, custom) => CHART_INTERVALS.map((i) => i.key).filter((key) => intervalAllowed(key, range, custom));
+const PERIODS = ["1d", "1w", "1m", "3m", "6m", "ytd", "1y", "3y", "5y", "max"];
+const fits = (interval, day = "2026-12-23") => PERIODS.filter((period) => periodAllowed(interval, period, day)).join(" ");
 
-test("each period offers the intervals it can hold", () => {
-  assert.deepEqual(allowed("1d"), ["m1", "m3", "m5", "m10", "m15", "m30", "H"]);
-  assert.deepEqual(allowed("1w"), ["m1", "m3", "m5", "m10", "m15", "m30", "H", "D"]);
-  assert.equal(allowed("1y").length, 10);
-  assert.deepEqual(allowed("1y", true), ["D", "W", "M"]);   // dates the reader typed
-  assert.deepEqual(["1d", "1w", "1m", "max"].map((r) => defaultInterval(r)), ["H", "H", "D", "D"]);
+test("each interval takes the periods that are readable at it, and D takes all", () => {
+  assert.equal(fits("m1"), "1d 1w");
+  for (const key of ["m3", "m5", "m10", "m15", "m30"]) assert.equal(fits(key), "1d 1w 1m");
+  assert.equal(fits("H"), "1d 1w 1m 3m");
+  assert.equal(fits("D"), PERIODS.join(" "));
+  assert.equal(fits("W"), "3m 6m ytd 1y 3y 5y max");
+  assert.equal(fits("M"), "6m ytd 1y 3y 5y max");
+  assert.equal(CHART_INTERVALS.length, 10);
 });
 
-test("a link names an interval by its key, and M is still the month", () => {
+test("since the start of the year is as long as the year is old", () => {
+  assert.equal(periodAllowed("m1", "ytd", "2027-01-05"), true);
+  assert.equal(periodAllowed("m5", "ytd", "2027-01-29"), true);
+  assert.equal(periodAllowed("m5", "ytd", "2027-03-01"), false);
+  assert.equal(periodAllowed("W", "ytd", "2027-01-29"), false);
+  assert.equal(periodAllowed("D", "nonsense"), false);
+});
+
+test("the hint names the limit and an interval that can show the period", () => {
+  assert.equal(periodHint("m1", "1m", "ru"), "Для M1 — до 1 недели. Выберите 1ч или D");
+  assert.equal(periodHint("m5", "1y", "ru"), "Для M5 — до 1 месяца. Выберите D");
+  assert.equal(periodHint("H", "1y", "ru"), "Для 1ч — до 3 месяцев. Выберите D");
+  assert.equal(periodHint("W", "1w", "ru"), "Для W — от 3 месяцев. Выберите 1ч или D");
+  assert.equal(periodHint("M", "3m", "ru"), "Для M — от 6 месяцев. Выберите 1ч или D");
+  assert.equal(periodHint("m1", null, "ru"), "Для M1 — до 1 недели. Выберите 1ч или D");   // zoomed out to the limit
+  for (const lang of ["uz", "en"]) assert.match(periodHint("m1", "1m", lang), /M1.*D/);
+});
+
+test("a link names an interval by its key, and an old one without it opens as it did", () => {
   assert.equal(parseInterval("m5"), "m5");
   assert.equal(parseInterval("M"), "M");
   for (const wrong of ["M5", "m2", "", null, undefined, "toString"]) assert.equal(parseInterval(wrong), null);
-});
-
-test("the company chart keeps a minute interval between 1Д and 1Н and starts other periods on the day", () => {
-  assert.equal(carriedInterval("m5", "1w"), "m5");
-  assert.equal(carriedInterval("m5", "1d"), "m5");
-  assert.equal(carriedInterval("m5", "1m"), "D");
-  assert.equal(carriedInterval("D", "1d"), "H");
-  assert.equal(carriedInterval("W", "1w"), "H");
-  assert.equal(carriedInterval("W", "3m"), "D");
+  assert.deepEqual(["1d", "1w", "1m", "max", undefined].map((range) => linkedInterval(range)), ["H", "H", "D", "D", "D"]);
 });
 
 test("new bars are looked for in Tashkent's trading hours only", () => {
@@ -43,93 +56,110 @@ test("a refresh replaces the day it read and nothing before it", () => {
   assert.equal(withLatest(held, held.slice(1).map((b) => ({ ...b }))), held);   // nothing new: nothing redrawn
   const fresh = [bar("2026-12-23T10:00"), bar("2026-12-23T10:05", 2), bar("2026-12-23T10:10")];
   assert.deepEqual(withLatest(held, fresh), [held[0], ...fresh]);
+  // The hour's stand-in, or a bar whose trades were not counted yet, is replaced at equal figures.
+  const hour = [{ date: "2026-12-23T10:00", close: 1, hourly: true }];
+  assert.deepEqual(withLatest(hour, [{ ...hour[0], hourly: false }])[0].hourly, false);
+  assert.equal(withLatest(hour, [{ ...hour[0], trades: 4 }])[0].trades, 4);
 });
 
-// 23.12.2026, URTS: minutes for the last session only, hours for the month before it.
 const session = (day, count, extra = {}) => Array.from({ length: count }, (_, i) => ({
   date: `${day}T${String(10 + Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}`, close: 1, ...extra }));
-const month = Array.from({ length: 22 }, (_, i) => `2026-12-${String(i + 2).padStart(2, "0")}`);
-const view = (bars, range, minutes = 5) => intradayView({ bars, daily: [], range, minutes, cutoff: "2026-12-01" });
-
-test("a month opens whole at a minute interval, a longer period on its latest bars", () => {
-  const bars = month.flatMap((day) => session(day, 100));
-  assert.equal(view(bars, "1m", 1).opened.length, 2200);
-  assert.equal(view(bars, "1m", 1).browse, true);
-  for (const range of ["3m", "6m", "1y", "max"]) assert.equal(view(bars, range, 1).opened.length, 320);
-});
-
-test("hours standing in for a day without minutes fill the month and never pass for 1Д's minutes", () => {
-  const hours = month.slice(0, -1).flatMap((day) => session(day, 7, { hourly: true }));
-  const bars = [...hours, ...session(month.at(-1), 30)];
-  assert.equal(view(bars, "1m").opened.length, bars.length);
-  assert.equal(view(bars, "1w").opened.length, bars.length);
-  assert.deepEqual(view(bars, "1d").opened, bars.slice(-30));
-  assert.deepEqual(view(hours, "1d").opened, []);
-  // Today's minutes not in yet: the last session that has them, not today's hours.
-  assert.deepEqual(view([...session("2026-12-22", 5), ...session("2026-12-23", 2, { hourly: true })], "1d").opened,
-    session("2026-12-22", 5));
-});
-
-test("minutes replace the hour that stood in for them even at the same figures", () => {
-  const held = [{ date: "2026-12-23T10:00", close: 1, hourly: true }];
-  const fresh = [{ date: "2026-12-23T10:00", close: 1, hourly: false }];
-  assert.deepEqual(withLatest(held, fresh), fresh);
-});
-
-// 23.12.2026, UZTLP on 1Г at M1: minutes for that day alone, and nothing drawn before it.
-test("days before the stored bars come as daily candles, one source a day", () => {
-  const minutes = session("2026-12-23", 32);
-  const hours = month.slice(8, -1).flatMap((day) => session(day, 7, { hourly: true }));
-  const old = Array.from({ length: 400 }, (_, i) => new Date(Date.UTC(2026, 11, 23) - (399 - i) * 864e5).toISOString().slice(0, 10));
-  const daily = old.map((date) => ({ date, close: 2, volume: date === "2026-12-05" ? 0 : 10, turnover: 0 }));
-  const at = (range, size, bars, cutoff) => intradayView({ bars, daily, range, minutes: size, cutoff });
-  for (const size of [1, 30, 60]) {
-    const year = at("1y", size, [...hours, ...minutes], "2025-12-23");
-    assert.equal(year.source[0].date, old[0]);              // the whole archive is a drag away
-    assert.equal(year.period[0].date, "2025-12-24");
-    assert.equal(year.opened.length, 320);
-    assert.ok(year.opened[0].date < "2026-12-10");
-    assert.deepEqual(year.source.slice(-32), minutes);
-    const kinds = new Map();
-    for (const bar of year.source) {
-      const day = bar.date.slice(0, 10);
-      kinds.set(day, (kinds.get(day) || new Set()).add(bar.date.includes("T") ? (bar.hourly ? "hour" : "minute") : "day"));
-    }
-    assert.ok([...kinds.values()].every((kind) => kind.size === 1));
-    assert.equal(kinds.has("2026-12-05"), false);           // nobody traded: no candle
-    assert.deepEqual(year.source.map((b) => b.date), year.source.map((b) => b.date).sort());
+const workdays = (last, count) => {
+  const out = [];
+  for (let t = Date.parse(`${last}T00:00:00Z`); out.length < count; t -= 864e5) {
+    if (![0, 6].includes(new Date(t).getUTCDay())) out.unshift(new Date(t).toISOString().slice(0, 10));
   }
-  const week = at("1w", 1, minutes, "2026-12-16");
-  assert.deepEqual(week.opened.map((b) => b.date).slice(0, 7), old.slice(-7, -1).concat("2026-12-23T10:00"));
-  assert.deepEqual(at("1d", 1, minutes, null).opened, minutes);
-  assert.deepEqual(at("1d", 1, [], null).opened, []);        // a day's close is not a minute chart
-  // A security with no bars at all is drawn by its days.
-  assert.equal(at("1y", 1, [], "2025-12-23").opened.length, 320);
-  assert.equal(at("1m", 1, [], "2026-11-23").opened[0].date, "2026-11-24");
+  return out;
+};
+const days = workdays("2026-12-23", 90);
+const bars = days.flatMap((day) => session(day, 20));
+const daysIn = (view) => [...new Set(view.source.slice(view.from, view.to + 1).map((bar) => bar.date.slice(0, 10)))];
+const open = (interval, more = {}) => intradayView({ bars, interval, period: null, asOf: "2026-12-23", ...more });
+
+test("an interval opens on its own number of trading days, whatever is stored before them", () => {
+  for (const [interval, count] of [["m1", 1], ["m3", 1], ["m5", 2], ["m10", 3], ["m15", 5], ["m30", 10]]) {
+    const view = open(interval);
+    assert.deepEqual(daysIn(view), days.slice(-count), interval);
+    assert.equal(view.source, bars, "the rest is a drag away");
+  }
+  assert.deepEqual(daysIn(open("H")), days.filter((day) => day > "2026-11-23"));
 });
 
-test("a period nobody traded in opens on the latest bars, not on the whole archive", () => {
-  const daily = Array.from({ length: 900 }, (_, i) => ({ date: new Date(Date.UTC(2024, 0, 1) + i * 864e5).toISOString().slice(0, 10), close: 2, volume: 1 }));
-  assert.equal(intradayView({ bars: [], daily, range: "1m", minutes: 1, cutoff: "2026-11-23" }).opened.length, 320);
+test("a period moves the edges of the view, and one without trades opens the interval's own", () => {
+  assert.deepEqual(daysIn(open("m5", { period: "1w" })), days.filter((day) => day > "2026-12-16"));
+  assert.deepEqual(daysIn(open("m5", { period: "1d" })), ["2026-12-23"]);
+  assert.deepEqual(daysIn(open("H", { period: "3m" })), days.filter((day) => day > "2026-09-23"));
+  const old = bars.filter((bar) => bar.date < "2026-10-01");
+  assert.deepEqual(daysIn(open("m5", { bars: old, period: "1w" })), days.filter((day) => day < "2026-10-01").slice(-2));
+  // Nobody traded today: 1Д and M1 are the last day somebody did.
+  const friday = bars.filter((bar) => bar.date < "2026-12-19");
+  assert.deepEqual(daysIn(open("m1", { bars: friday, asOf: "2026-12-21" })), ["2026-12-18"]);
+  assert.deepEqual(daysIn(open("m1", { bars: friday, asOf: "2026-12-21", period: "1d" })), ["2026-12-18"]);
 });
 
-test("the notes name where minutes start and what is drawn before them", () => {
+test("one day is never drawn from the hours that stand in for minutes", () => {
+  const hours = (list) => list.flatMap((day) => session(day, 7, { hourly: true }));
+  const today = session("2026-12-23", 30);
+  const month = [...hours(days.slice(-20, -1)), ...today];
+  assert.equal(daysIn(open("m5", { bars: month })).length, 2);
+  assert.deepEqual(daysIn(open("m1", { bars: month })), ["2026-12-23"]);
+  assert.equal(open("m1", { bars: month }).source.length, month.length);
+  // Today's minutes are not in yet: the last session that has them ends the chart.
+  const late = [...session("2026-12-22", 5), ...hours(["2026-12-23"])];
+  assert.deepEqual(open("m1", { bars: late }).source, late.slice(0, 5));
+  assert.equal(open("m5", { bars: late }).source, late);
+  assert.equal(open("m5", { bars: hours(days.slice(-3)), period: "1d" }).source.length, 0);
+  // No minutes at all: the hours as they are, never a day's price as a minute candle.
+  assert.equal(daysIn(open("m1", { bars: hours(days.slice(-20)) })).length, 10);
+  assert.equal(open("m1", { bars: [] }).source.length, 0);
+});
+
+test("a changed interval stays on the date that was viewed", () => {
+  const view = open("m5", { anchor: "2026-11-04" });
+  assert.deepEqual(daysIn(view), ["2026-11-03", "2026-11-04"]);
+  assert.ok(daysIn(open("m15", { anchor: "2026-11-04T10:07" })).includes("2026-11-04"));
+  assert.deepEqual(daysIn(open("m1", { anchor: "2020-01-01" })), [days[0]]);   // before the first candle: the nearest
+  const hour = daysIn(open("H", { anchor: "2026-10-28" }));
+  assert.ok(hour[0] >= "2026-10-12" && hour[0] < "2026-10-15" && hour.at(-1) > "2026-11-10" && hour.at(-1) < "2026-11-14");
+});
+
+test("what has to be loaded before a view can open", () => {
+  assert.deepEqual(loadNeed({ interval: "m30", period: null, asOf: "2026-12-23" }), { sessions: 10, from: null });
+  assert.deepEqual(loadNeed({ interval: "H", period: null, asOf: "2026-12-23" }), { sessions: 1, from: "2026-11-23" });
+  assert.deepEqual(loadNeed({ interval: "H", period: "3m", asOf: "2026-12-23" }), { sessions: 1, from: "2026-09-23" });
+  assert.equal(loadNeed({ interval: "m5", period: null, asOf: "2026-12-23", anchor: "2026-08-03T11:00" }).from < "2026-08-01", true);
+});
+
+const daily = workdays("2026-12-23", 900).map((date, i) => ({ date, open: 1, high: 2, low: 1, close: 1 + (i % 2), volume: 10, turnover: 20 }));
+const openDaily = (interval, more = {}) => dailyView({ daily, interval, period: null, asOf: "2026-12-23", ...more });
+
+test("D opens on the last year, weeks and months on the whole history", () => {
+  assert.equal(daysIn(openDaily("D"))[0], "2025-12-24");
+  for (const key of ["W", "M"]) assert.equal(openDaily(key).from, 0);
+  assert.equal(daysIn(openDaily("D", { period: "1m" }))[0], "2026-11-24");
+  assert.equal(daysIn(openDaily("D", { period: "1d" })).length, 1);
+  assert.equal(openDaily("D", { period: "max" }).from, 0);
+  assert.equal(openDaily("W", { period: "3m" }).source.length, openDaily("W").source.length);
+  const year = daysIn(openDaily("D", { anchor: "2025-03-14" }));
+  assert.ok(year[0] < "2024-09-20" && year.at(-1) > "2025-09-05" && year.at(-1) < "2025-09-20");
+});
+
+test("a chosen period without prices is empty, an interval's own opening is not", () => {
+  const old = daily.filter((point) => point.date < "2025-06-01");
+  assert.equal(openDaily("D", { daily: old, period: "1m" }).empty, true);
+  assert.equal(openDaily("D", { daily: old }).empty, false);
+  assert.ok(daysIn(openDaily("D", { daily: old })).length > 200);
+  assert.deepEqual(daysIn(openDaily("D", { daily: old, period: "1d" })), ["2025-05-30"]);
+});
+
+test("the note names where minutes start and what stands in for them", () => {
   const minutes = session("2026-12-23", 3);
   const hours = session("2026-12-22", 3, { hourly: true });
-  const days = [{ date: "2026-10-01", close: 1 }];
   const market = { from: "2026-12-23", complete: false };
-  const all = minuteNote("2026-12-23", "ru", [...days, ...hours, ...minutes], market, 1, "1y");
+  const all = minuteNote("2026-12-23", "ru", [...hours, ...minutes], market);
   assert.match(all, /с 23 дек\. 2026/);
   assert.match(all, /часовыми свечами; минуты за прошлые сессии ещё загружаются/);
-  assert.match(all, /дневными свечами/);
-  assert.doesNotMatch(minuteNote("2026-12-23", "ru", minutes, null, 1, "1d"), /часовыми|дневными/);
-  // No minutes and no hours: why, and what the candles are.
-  const none = minuteNote(null, "ru", days, { from: "2026-10-26", complete: true }, 1, "1y");
-  assert.match(none, /нет минутных данных за последние 60 дней/);
-  assert.match(none, /дневными свечами/);
-  for (const lang of ["uz", "en"]) assert.notEqual(minuteNote("2026-12-23", lang, [...days, ...minutes], market, 1, "1y"), all);
-  // The first hourly day, not the first daily candle before it.
-  assert.match(hourlyNote([...days, ...hours], "ru", "1y"), /с 22 дек\. 2026/);
-  assert.match(hourlyNote([...days, ...hours], "ru", "1y"), /дневными свечами/);
-  assert.match(hourlyNote(days, "ru", "1y"), /нет часовых данных/);
+  assert.doesNotMatch(all, /дневными/);
+  assert.doesNotMatch(minuteNote("2026-12-23", "ru", minutes, null), /часовыми/);
+  for (const lang of ["uz", "en"]) assert.notEqual(minuteNote("2026-12-23", lang, [...hours, ...minutes], market), all);
 });

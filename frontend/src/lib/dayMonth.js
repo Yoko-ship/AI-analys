@@ -1,6 +1,6 @@
 // Chrome has no Uzbek month or weekday names and prints «M11 16», so Uzbek is written out here.
-const UZ_MONTHS = ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"];
-const UZ_WEEKDAYS = ["yakshanba", "dushanba", "seshanba", "chorshanba", "payshanba", "juma", "shanba"];
+export const UZ_MONTHS = ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"];
+export const UZ_WEEKDAYS = ["yakshanba", "dushanba", "seshanba", "chorshanba", "payshanba", "juma", "shanba"];
 
 /** An Uzbek date with the parts an Intl options object asks for: «chorshanba, 2026-yil 16-dekabr». */
 export function uzbekDay(day, { weekday, day: number, month, year } = {}) {

@@ -5,6 +5,7 @@
 
 export const UP = "#2fc584";
 export const DOWN = "#ee6a60";
+export const FLAT = "#8a94a6";
 export const UP_FILL = "rgba(47,197,132,0.22)";
 export const UP_FILL_FAINT = "rgba(47,197,132,0.02)";
 export const DOWN_FILL = "rgba(238,106,96,0.22)";
@@ -90,11 +91,13 @@ export const customFormat = (formatter, minMove = 0.01) => ({ type: "custom", mi
 export const ohlcOk = (p) => p.open > 0 && p.high > 0 && p.low > 0 && p.close > 0
   && p.low <= Math.min(p.open, p.close) && Math.max(p.open, p.close) <= p.high;
 
-/** A bar the candle series can draw: a day without a range becomes a flat tick. */
+const LEVEL = { color: FLAT, wickColor: FLAT, borderColor: FLAT };
+
+/** A bar the candle series can draw: a day without a range becomes a flat tick.
+ * One that closed where it opened went neither up nor down and is grey. */
 export function ohlcBar(p, time) {
-  return ohlcOk(p)
-    ? { time, open: p.open, high: p.high, low: p.low, close: p.close }
-    : { time, open: p.close, high: p.close, low: p.close, close: p.close };
+  if (!ohlcOk(p)) return { time, open: p.close, high: p.close, low: p.close, close: p.close, ...LEVEL };
+  return { time, open: p.open, high: p.high, low: p.low, close: p.close, ...(p.open === p.close ? LEVEL : {}) };
 }
 
 // ── Synthetic chart types ───────────────────────────────────────────────────

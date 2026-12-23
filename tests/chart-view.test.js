@@ -1,0 +1,92 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { clearPeriod, openView, pickInterval, pickPeriod, pickType, readSavedView, reopenView, restoreView, saveView, shownType } from "../frontend/src/lib/chartView.js";
+
+const NOW = "2026-12-23";
+const memory = (initial = {}) => {
+  const held = new Map(Object.entries(initial));
+  return { getItem: (key) => held.get(key) ?? null, setItem: (key, value) => held.set(key, value), held };
+};
+const start = (link, storage = memory()) => openView("UZNF", link, storage, NOW);
+
+test("a first visit is a year of days, and what was chosen returns for that security only", () => {
+  const storage = memory();
+  const first = start(null, storage);
+  assert.deepEqual([first.interval, first.period, first.lastPeriod], ["D", "1y", "1y"]);
+  assert.equal(storage.held.size, 0);                       // looking is not choosing
+  saveView("UZNF", pickPeriod(pickInterval(first, "m5", null, NOW), "1w", NOW), storage);
+  assert.deepEqual([start(null, storage).interval, start(null, storage).period], ["m5", "1w"]);
+  assert.equal(openView("HMKB", null, storage, NOW).interval, "D");
+  assert.equal(readSavedView("HMKB", storage), null);
+});
+
+test("a period never changes the interval, and one that does not fit is let go with the old interval", () => {
+  let view = pickInterval(start(null), "m5", null, NOW);
+  assert.deepEqual([view.interval, view.period, view.opened], ["m5", null, null]);   // a year does not fit M5
+  view = pickPeriod(view, "1m", NOW);
+  assert.deepEqual([view.interval, view.period], ["m5", "1m"]);
+  assert.equal(pickInterval(view, "m15", null, NOW).period, "1m");
+  assert.equal(pickInterval(view, "m1", null, NOW).period, null);
+  assert.equal(pickPeriod(view, "1y", NOW), view);           // greyed out: nothing happens
+});
+
+test("the active period pressed again gives the interval's own view", () => {
+  const month = pickPeriod(pickInterval(start(null), "m5", null, NOW), "1m", NOW);
+  const own = pickPeriod(month, "1m", NOW);
+  assert.deepEqual([own.period, own.opened, own.interval], [null, null, "m5"]);
+  assert.ok(own.token > month.token);
+  assert.equal(own.lastPeriod, "1m");                        // the figures beside the chart keep it
+});
+
+test("zooming lets the period go without opening anything again", () => {
+  const month = pickPeriod(start(null), "1m", NOW);
+  const zoomed = clearPeriod(month);
+  assert.deepEqual([zoomed.period, zoomed.opened, zoomed.token], [null, "1m", month.token]);
+  assert.equal(clearPeriod(zoomed), zoomed);
+  const back = reopenView(zoomed);
+  assert.deepEqual([back.period, back.token > month.token], ["1m", true]);
+  assert.deepEqual([restoreView(zoomed).period, restoreView(zoomed).opened], [null, null]);
+});
+
+test("a changed interval keeps the date the reader was on", () => {
+  const month = pickPeriod(start(null), "1m", NOW);
+  const moved = pickInterval(month, "m5", "2026-11-04", NOW);
+  assert.deepEqual([moved.anchor, moved.period, moved.opened], ["2026-11-04", null, null]);
+  assert.equal(pickPeriod(moved, "1w", NOW).anchor, null);
+  assert.equal(reopenView(moved).anchor, "2026-11-04");
+  assert.equal(pickInterval(month, "D", null, NOW), month);
+});
+
+test("minutes and days remember their own look", () => {
+  let view = start(null);
+  assert.equal(shownType(view, "m5", "area"), "candle");
+  assert.equal(shownType(view, "D", "area"), "area");
+  view = pickType(view, "bars", "D");
+  assert.deepEqual([shownType(view, "H", "area"), shownType(view, "W", "area")], ["candle", "bars"]);
+  const storage = memory();
+  saveView("UZNF", view, storage);
+  assert.equal(shownType(start(null, storage), "D", "area"), "bars");
+});
+
+test("a link wins over what was saved, and an old one still opens", () => {
+  const storage = memory();
+  saveView("UZNF", pickInterval(start(null), "m15", null, NOW), storage);
+  const at = (link) => { const v = start(link, storage); return [v.interval, v.period]; };
+  assert.deepEqual(at({}), ["m15", null]);
+  assert.deepEqual(at({ range: "3m" }), ["D", "3m"]);
+  assert.deepEqual(at({ range: "1d" }), ["H", "1d"]);
+  assert.deepEqual(at({ range: "1y", interval: "m1" }), ["m1", null]);
+  assert.deepEqual(at({ range: "auto", interval: "m5" }), ["m5", null]);
+  assert.deepEqual(at({ interval: "W" }), ["W", "1y"]);
+  assert.equal(shownType(start({ range: "1y", type: "candle" }, storage), "D", "line"), "candle");
+});
+
+test("spoilt or blocked storage is a first visit", () => {
+  for (const spoilt of ["{", "null", "[]", '{"interval":"m2","period":"9z","types":{"daily":"x"}}']) {
+    const view = start(null, memory({ "uz_chart_view:UZNF": spoilt }));
+    assert.deepEqual([view.interval, view.types.daily], ["D", null], spoilt);
+  }
+  const blocked = { getItem() { throw new Error("blocked"); }, setItem() { throw new Error("blocked"); } };
+  assert.equal(start(null, blocked).interval, "D");
+  assert.doesNotThrow(() => saveView("UZNF", start(null), blocked));
+});

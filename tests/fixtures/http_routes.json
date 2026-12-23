@@ -1534,6 +1534,16 @@
     ]
   },
   {
+    "path": "/api/admin/minutes/missing",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_admin_missing_minutes",
+    "dependencies": [
+      "_require_admin_user"
+    ]
+  },
+  {
     "path": "/api/admin/news/regions",
     "methods": [
       "GET"
@@ -3806,6 +3816,16 @@
     "name": "api_admin_news_purge_failed__v2",
     "dependencies": [
       "_require_admin"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/minutes/missing",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_admin_missing_minutes__v2",
+    "dependencies": [
+      "_require_admin_user"
     ]
   },
   {

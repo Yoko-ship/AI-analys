@@ -180,9 +180,8 @@ test("after a drag a badge still stands on its own session", async ({ page }) =>
   await page.waitForTimeout(300);
   const box = await badge.boundingBox();
   await page.mouse.move(box.x + box.width / 2, chart.y + 120);
-  const shown = await page.evaluate((date) => new Date(date).toLocaleDateString("ru-RU",
-    { year: "2-digit", month: "short", day: "numeric" }), DIVIDEND.date);
-  await expect(page.locator(".cpc-tt-date")).toHaveText(shown);
+  const shown = DIVIDEND.date.split("-").reverse().join(".");
+  await expect(page.locator(".cpc-tt-date")).toContainText(shown);
 });
 
 test("no payouts, no reports or a failed request leave a plain chart", async ({ page }) => {

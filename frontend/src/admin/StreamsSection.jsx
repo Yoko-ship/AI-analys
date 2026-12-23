@@ -1,5 +1,6 @@
 import { fmtInt, fmtStamp, fmtAge } from "./adminModel.js";
 import { CollectionRuns } from "./CollectionRuns.jsx";
+import { MinuteGaps } from "./MinuteGaps.jsx";
 import { mt } from "../shared/marketCopy.jsx";
 export function StreamsSection({
   t,
@@ -63,5 +64,6 @@ export function StreamsSection({
           </table>
         </div>
       </div>
+      <MinuteGaps apiFetch={apiFetch} t={t} />
     </div>;
 }

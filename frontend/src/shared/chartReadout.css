@@ -1,0 +1,34 @@
+.candle-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 0; min-height: 38px; margin: 0 0 6px; color: var(--text-secondary, var(--text-muted)); font-size: 12.5px; line-height: 19px; font-variant-numeric: tabular-nums; align-content: flex-start; }
+.candle-line > span { white-space: nowrap; }
+.candle-line > span:not(:last-child)::after { content: "·"; margin: 0 6px; color: var(--text-muted); font-weight: 400; }
+.candle-line-ticker, .candle-line-interval, .candle-line-close { color: var(--text-primary); font-weight: 600; }
+.candle-line .is-up { color: #2fc584; font-weight: 600; }
+.candle-line .is-down { color: #ee6a60; font-weight: 600; }
+body[data-theme="light"] .candle-line .is-up { color: #12805a; }
+body[data-theme="light"] .candle-line .is-down { color: #c23b31; }
+.candle-line-running { color: var(--accent); font-weight: 600; }
+.lw-explore { outline: none; }
+.lw-explore:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.lw-explore .lw-canvas-surface tr:last-child { cursor: ew-resize; }
+.chart-edge-start, .chart-edge-last, .chart-edge-hint { position: absolute; z-index: 4; padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: color-mix(in srgb, var(--panel) 92%, transparent); color: var(--text-secondary, var(--text-muted)); font: inherit; font-size: 11.5px; line-height: 1.4; }
+.chart-edge-start { left: 10px; bottom: 38px; max-width: calc(100% - 90px); border-radius: 10px; pointer-events: none; }
+.chart-edge-last { right: 78px; bottom: 38px; min-height: 30px; color: var(--text-primary); font-weight: 600; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,.18); }
+.chart-edge-last:hover { border-color: var(--accent); }
+.chart-edge-last:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chart-edge-hint { left: 50%; top: 14px; transform: translateX(-50%); max-width: calc(100% - 32px); border-radius: 10px; color: var(--text-primary); text-align: center; pointer-events: none; }
+/* A period the interval cannot show: greyed, but it still says why when pressed. */
+.range-btn[aria-disabled="true"], .ac-range-btn[aria-disabled="true"], .ac-return[aria-disabled="true"] { opacity: .38; cursor: not-allowed; }
+.range-btn[aria-disabled="true"]:hover, .ac-range-btn[aria-disabled="true"]:hover { border-color: var(--border); color: var(--text-secondary, var(--text-muted)); }
+@media (max-width: 760px) {
+  .candle-line { min-height: 34px; margin-bottom: 4px; font-size: 11px; line-height: 17px; }
+  .candle-line > span:not(:last-child)::after { margin: 0 4px; }
+  .chart-edge-start { left: 6px; bottom: 34px; font-size: 11px; }
+  .chart-edge-last { right: 62px; bottom: 34px; min-height: 40px; border-radius: 20px; }
+}
+/* The rows the longest line takes are kept free, so the chart does not move under the cursor. */
+@media (max-width: 480px) { .candle-line { min-height: 48px; line-height: 16px; } }
+@media (min-width: 1200px) { .advanced-chart .candle-line { min-height: 19px; } }
+/* A phone held sideways has no height to spare: one row, moved with a finger if it is longer. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .candle-line { flex-wrap: nowrap; min-height: 17px; margin-bottom: 0; overflow-x: auto; scrollbar-width: none; font-size: 11px; line-height: 17px; }
+}

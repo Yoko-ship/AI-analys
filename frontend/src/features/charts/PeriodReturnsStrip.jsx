@@ -5,7 +5,7 @@ import { RETURN_PERIODS } from "./periodReturns.js";
 // period, by the board's rule (periodReturns.js). A cell is also the period
 // button — picking it shows that period on the chart.
 
-function PeriodReturnsStrip({ returns, lang, activeKey, onPick }) {
+function PeriodReturnsStrip({ returns, lang, activeKey, onPick, hintFor }) {
   const li = lang === "uz" ? 1 : lang === "en" ? 2 : 0;
   const locale = lang === "en" ? "en-US" : lang === "uz" ? "uz-Latn-UZ" : "ru-RU";
   // Two decimals for an ordinary move, one once it reaches three digits —
@@ -26,12 +26,15 @@ function PeriodReturnsStrip({ returns, lang, activeKey, onPick }) {
         const shown = has ? Number(v.toFixed(Math.abs(v) >= 100 ? 1 : 2)) : null;
         const dir = !has || shown === 0 ? "flat" : v > 0 ? "up" : "down";
         const label = p.label[li];
+        // Greyed when the chart's interval cannot show it; its return is still a fact.
+        const hint = hintFor?.(p.key);
         return (
           <button key={p.key} type="button" data-period={p.key} data-value={has ? v : ""}
             className={`ac-return ${activeKey === p.key ? "is-active" : ""}`}
             aria-pressed={activeKey === p.key}
             aria-label={`${label}: ${has ? `${v > 0 && dir !== "flat" ? "+" : dir === "down" ? "−" : ""}${fmt(v)}` : "—"}`}
-            title={has ? undefined : ["Бумага торгуется меньше этого срока", "Qog'oz bu muddatdan kamroq savdolanmoqda", "Traded for less than this period"][li]}
+            aria-disabled={hint ? true : undefined}
+            title={hint || (has ? undefined : ["Бумага торгуется меньше этого срока", "Qog'oz bu muddatdan kamroq savdolanmoqda", "Traded for less than this period"][li])}
             onClick={() => onPick?.(p.key)}>
             <span className="ac-return-label">{label}</span>
             <span className={`ac-return-pill ${dir}`}>

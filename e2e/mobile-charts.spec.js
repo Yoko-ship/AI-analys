@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { every, minuteTrades, rolled } from './intraday-feed.js';
+import { every, minuteTrades, page as feedPage, rolled, weekdays } from './intraday-feed.js';
 import { MEMBER, signIn } from './member.js';
 
 // The website shows a chart to a signed-in reader only.
@@ -47,9 +47,7 @@ for (const [type, width, height] of [['candle', 780, 360], ['bars', 780, 360], [
     await page.route('**/api/intraday/UNVB?*', route => route.fulfill({ json: {
       ok: true, points: unvb.intraday,
     } }));
-    await page.goto(`/chart/UNVB?type=${type}&range=3m`);
-    await page.getByTestId('advanced-chart-interval').click();
-    await page.locator('.ac-menu').getByRole('button', { name: 'Час H', exact: true }).click();
+    await page.goto(`/chart/UNVB?type=${type}&range=3m&iv=H`);
     const chart = page.locator('.ac-canvas');
     await expect(chart).toHaveAttribute('data-panes', '2');
     await expect(chart).toHaveAttribute('data-chart-type', type);
@@ -233,4 +231,129 @@ for (const colorScheme of ['dark', 'light']) test(`390px: the interval menu fits
   await expect(chart).toHaveAttribute('data-visible-bars', String(rolled(trades, 15).length));
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath(`urts-m15-${colorScheme}.png`) });
+});
+
+// Fingers on the glass: the chart takes a sideways swipe, the page an upright one.
+test.describe('touch', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  async function openTouch(page, place) {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.clock.setFixedTime(new Date('2026-12-23T12:00:00Z'));
+    await mockChartApi(page, 'URTS', 13200);
+    const days = weekdays('2026-12-23', 20), trades = days.flatMap(day => minuteTrades(day, every(3)));
+    await page.route('**/api/intraday/URTS?*', route => route.fulfill({ json: { ...feedPage(route.request().url(), '2026-12-23', trades), minutes_from: days[0] } }));
+    if (place === 'card') {
+      await page.goto('/company/URTS');
+      await page.getByTestId('company-chart-intervals').getByRole('button', { name: /^M5,/ }).tap();
+    } else await page.goto('/chart/URTS?type=candle&iv=m5');
+    const chart = page.locator(place === 'card' ? '.company-price-chart' : '.ac-canvas');
+    const range = page.getByTestId(place === 'card' ? 'company-visible-range' : 'ac-visible-range');
+    const from = async () => String(await range.getAttribute('data-from'));
+    const bars = async () => Number(await chart.getAttribute('data-visible-bars'));
+    await expect.poll(from).toBe(`${days.at(-2)}T10:00`);
+    const opened = await bars();
+    await chart.evaluate(el => window.scrollTo(0, window.scrollY + el.getBoundingClientRect().top - 260));
+    await page.waitForTimeout(200);
+    const box = await chart.boundingBox();
+    const cdp = await page.context().newCDPSession(page);
+    const send = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y, id], i) => ({ x: box.x + x, y: box.y + y, id: id ?? i })) });
+    const swipe = async (dx, dy) => {
+      const x = 180 - dx / 2, y = 120 - dy / 2;
+      // The first move leaves with the touch: a late one would make it a long press.
+      await Promise.all([send('touchStart', [[x, y]]), send('touchMove', [[x + dx / 10, y + dy / 10]])]);
+      for (let i = 2; i <= 10; i += 1) { await send('touchMove', [[x + dx * i / 10, y + dy * i / 10]]); await page.waitForTimeout(16); }
+      await send('touchEnd', []);
+    };
+    const scrolled = () => page.evaluate(() => window.scrollY);
+    const line = page.getByTestId('candle-line');
+    await expect(line).toHaveAttribute('data-date', `${days.at(-1)}T16:00`);      // nothing pointed at: the last candle
+    return { errors, days, chart, page, from, bars, opened, send, swipe, scrolled, line, last: `${days.at(-1)}T16:00` };
+  }
+
+  for (const place of ['card', 'extended']) test(`swipe, pinch, long press and double tap on the ${place} chart`, async ({ page }, testInfo) => {
+    const { errors, from, bars, opened, send, swipe, scrolled, line, last } = await openTouch(page, place);
+
+    // Sideways: older candles, and the page stays.
+    const y = await scrolled(), start = await from();
+    await swipe(180, 4);
+    await expect.poll(async () => (await from()) < start).toBe(true);
+    expect(await scrolled()).toBe(y);
+    await page.waitForTimeout(900);                                     // the glide after it ends
+    // Two fingers apart: fewer candles.
+    const wide = await bars();
+    await send('touchStart', [[150, 120], [200, 120]]);
+    for (let i = 1; i <= 10; i += 1) { await send('touchMove', [[150 - i * 8, 120], [200 + i * 8, 120]]); await page.waitForTimeout(16); }
+    await send('touchEnd', []);
+    await expect.poll(bars).toBeLessThan(wide);
+    expect(await scrolled()).toBe(y);
+    // A finger held still names the candle under it.
+    await expect(line).toHaveAttribute('data-date', last);              // neither gesture left the crosshair behind
+    await send('touchStart', [[120, 110]]);
+    await page.waitForTimeout(700);
+    await expect(line).not.toHaveAttribute('data-date', last);
+    await page.screenshot({ path: testInfo.outputPath(`touch-${place}.png`) });
+    await send('touchEnd', []);
+    // Two taps: the interval's own view again.
+    await page.waitForTimeout(500);
+    // Sent at once: a busy machine must not stretch them into two single taps.
+    await Promise.all([1, 2].flatMap(() => [send('touchStart', [[160, 110]]), send('touchEnd', [])]));
+    await expect.poll(from).toBe(start);
+    await expect.poll(bars).toBe(opened);
+    // Upright: the page moves, the candles do not.
+    await swipe(4, -160);
+    await expect.poll(scrolled).toBeGreaterThan(y + 60);
+    expect(await from()).toBe(start);
+    expect(errors).toEqual([]);
+  });
+
+  // The library took the first of two fingers for a long press of its own: the
+  // crosshair stayed on that candle, and the next press or swipe moved only it.
+  for (const place of ['card', 'extended']) test(`two resting fingers are no long press, and a long press ends with the touch (${place})`, async ({ page }) => {
+    const { errors, from, bars, opened, send, swipe, line, last } = await openTouch(page, place);
+    const spreadOut = async () => {
+      for (let i = 1; i <= 8; i += 1) { await send('touchMove', [[150 - i * 8, 120], [200 + i * 8, 120]]); await page.waitForTimeout(16); }
+    };
+    await swipe(120, 4);
+    await page.waitForTimeout(900);
+    // Both fingers down at once, held before they part.
+    await send('touchStart', [[150, 120], [200, 120]]);
+    await page.waitForTimeout(500);
+    await expect(line).toHaveAttribute('data-date', last);
+    await spreadOut();
+    await expect.poll(bars).toBeLessThan(opened);
+    await send('touchEnd', []);
+    await expect(line).toHaveAttribute('data-date', last);
+    // The second finger a moment after the first.
+    const closer = await bars();
+    await Promise.all([send('touchStart', [[150, 120]]), send('touchStart', [[150, 120], [200, 120]])]);
+    await page.waitForTimeout(500);
+    await expect(line).toHaveAttribute('data-date', last);
+    await spreadOut();
+    await expect.poll(bars).toBeLessThan(closer);
+    // One finger lifted first: the one still down does not drag the chart away.
+    await page.waitForTimeout(200);
+    const place1 = await from();
+    await send('touchEnd', [[264, 120, 1]]);
+    for (let i = 1; i <= 6; i += 1) { await send('touchMove', [[86 + i * 20, 120]]); await page.waitForTimeout(16); }
+    expect(await from()).toBe(place1);
+    await send('touchEnd', []);
+    await expect(line).toHaveAttribute('data-date', last);
+
+    // A long press names the candle under it, follows the finger, and leaves with it.
+    await send('touchStart', [[90, 110]]);
+    await expect(line).not.toHaveAttribute('data-date', last);
+    const first = await line.getAttribute('data-date');
+    for (let i = 1; i <= 6; i += 1) { await send('touchMove', [[90 + i * 20, 110]]); await page.waitForTimeout(16); }
+    await expect.poll(async () => (await line.getAttribute('data-date')) > first).toBe(true);
+    expect(await from()).toBe(place1);
+    await send('touchEnd', []);
+    await expect(line).toHaveAttribute('data-date', last);
+    // So the next swipe moves the chart, not the crosshair.
+    await swipe(160, 4);
+    await expect.poll(async () => (await from()) < place1).toBe(true);
+    await expect(line).toHaveAttribute('data-date', last);
+    expect(errors).toEqual([]);
+  });
 });

@@ -52,10 +52,11 @@ export function useNavigation({ language } = {}) {
     const q = new URLSearchParams(window.location.search);
     const list = (k) => (q.get(k) || "").split(",").map((s) => s.trim()).filter(Boolean);
     return {
-      range: q.get("range") || "1y",
+      // Left out when the address does: the chart then opens as it was last set up.
+      range: q.get("range") || "",
       from: q.get("from") || "",
       to: q.get("to") || "",
-      type: q.get("type") || "line",
+      type: q.get("type") || "",
       interval: parseInterval(q.get("iv")),
       indicators: list("ind"),
       fin: list("fin"),

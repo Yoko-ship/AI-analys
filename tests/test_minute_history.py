@@ -623,3 +623,33 @@ def test_the_loader_starts_and_ends_with_the_app(site, monkeypatch):
             assert not ended.is_set()
     asyncio.run(live())
     assert ended.wait(5)
+
+
+def test_a_day_stored_before_trades_were_counted_is_read_once_more(night):
+    """23.12.2026: the chart's line states how many trades a candle is made of. The
+    days already stored have no such number, and openinfo.uz gives it without a
+    single request to uzse.uz. Days not stored at all still come first."""
+    kept = trading._kept_days(EVENING)
+    trading._write_record({"done": {kept[0]}, "borrowed": set(kept[1:3]), "tries": {}, "borrow_tries": {},
+                           "withheld": {}, "counted": set()})
+    old = json.loads(trading._history_path().read_text(encoding="utf-8"))
+    del old["counted"]                                    # a record from before
+    trading._history_path().write_text(json.dumps(old), encoding="utf-8")
+    seen = []
+    for _ in range(15):
+        night.borrow()
+        seen += [day for _, day in night.asked]
+    assert {site for site, _ in night.asked} <= {"openinfo.uz"}
+    assert sorted(seen) == sorted(kept)                   # each of them once
+    assert set(seen[-3:]) == set(kept[:3])
+    assert trading._history_state()[0] == {kept[0]}       # settled stays settled
+
+
+def test_a_day_that_cannot_be_counted_is_given_up_on(night):
+    kept = trading._kept_days(EVENING)
+    trading._write_record({"done": set(kept), "borrowed": set(), "tries": {}, "borrow_tries": {},
+                           "withheld": {}, "counted": set(kept[1:])})
+    night.openinfo[kept[0]] = None
+    asked = sum(len(night.asked) for _ in range(20) if night.borrow() is not None)
+    assert asked == trading.FILL_TRIES
+    assert trading._history_state()[0] == set(kept)

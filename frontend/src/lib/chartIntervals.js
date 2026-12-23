@@ -1,6 +1,7 @@
 // The candle intervals both price charts offer, and what a chart shows at one.
 // Keys go into links: the minute ones are lower case, so M is still the month.
-import { inPeriod } from "./periods.js";
+import { aggregateCompanyPricePoints } from "../charts/aggregatePricePoints.js";
+import { isoDay, periodCutoff } from "./periods.js";
 
 const minute = (n, ru) => ({ key: `m${n}`, minutes: n, label: Array(3).fill(`M${n}`),
   name: [`${n} ${ru}`, `${n} daqiqa`, n === 1 ? "1 minute" : `${n} minutes`] });
@@ -14,7 +15,6 @@ export const CHART_INTERVALS = [
 ];
 
 const BY_KEY = new Map(CHART_INTERVALS.map((interval) => [interval.key, interval]));
-const HOURLY_RANGES = new Set(["1d", "1w"]);
 
 export const chartInterval = (key) => BY_KEY.get(key) || null;
 
@@ -24,62 +24,121 @@ export const parseInterval = (value) => (BY_KEY.has(value) ? value : null);
 /** Minutes in one bar; null for a day, a week or a month. */
 export const intervalMinutes = (key) => BY_KEY.get(key)?.minutes ?? null;
 
-/** Whether a period can hold the interval. Dates the reader typed can lie
- * anywhere in the archive, and bars within a day exist for the last 60 only. */
-export function intervalAllowed(key, range, custom = false) {
-  const interval = BY_KEY.get(key);
-  if (!interval) return false;
-  if (custom) return !interval.minutes;
-  if (interval.minutes) return true;
-  return range === "1d" ? false : range === "1w" ? key === "D" : true;
+/**
+ * The one table of what an interval shows (the owner's specification of 23.12.2026).
+ * It opens on `sessions` days somebody traded on, or on the `opens` period; with
+ * neither, on everything there is. A period is offered from `min` to `max` days
+ * long, and a wheel cannot zoom out past `ceiling`. `page` is how many days of
+ * bars are asked for at a time.
+ */
+const RULES = {
+  m1: { sessions: 1, max: 7, ceiling: "1w", page: 14 },
+  m3: { sessions: 1, max: 31, ceiling: "1m", page: 31 },
+  m5: { sessions: 2, max: 31, ceiling: "1m", page: 31 },
+  m10: { sessions: 3, max: 31, ceiling: "1m", page: 60 },
+  m15: { sessions: 5, max: 31, ceiling: "1m", page: 60 },
+  m30: { sessions: 10, max: 31, ceiling: "1m", page: 60 },
+  H: { opens: "1m", max: 92, ceiling: "3m", page: 60 },
+  D: { opens: "1y" },
+  W: { min: 89 },
+  M: { min: 181 },
+};
+
+// The longest each period can be; the shortest is a day or two less.
+const PERIOD_DAYS = { "1d": 1, "1w": 7, "1m": 31, "3m": 92, "6m": 183, "1y": 366, "3y": 1096, "5y": 1827, max: Infinity };
+
+const daysBetween = (from, to) => (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 864e5;
+
+const shifted = (day, days) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 864e5).toISOString().slice(0, 10);
+
+/** Whether a period can be read at an interval. `day` is today: YTD grows with the year. */
+export function periodAllowed(key, period, day = tashkentDay(new Date())) {
+  const rule = RULES[key];
+  const length = period === "ytd" ? daysBetween(periodCutoff("ytd", day), day) : PERIOD_DAYS[period];
+  return Boolean(rule && length) && length >= (rule.min || 0) && length <= (rule.max || Infinity);
 }
 
-export const defaultInterval = (range, custom = false) => (!custom && HOURLY_RANGES.has(range) ? "H" : "D");
+/** The interval of a link made before links always named one. */
+export const linkedInterval = (range) => (range === "1d" || range === "1w" ? "H" : "D");
 
-/** What the company chart keeps when the period changes: an interval within the
- * day between 1Д and 1Н, and the new period's own one everywhere else. */
-export const carriedInterval = (key, range) => (HOURLY_RANGES.has(range) && intervalMinutes(key) ? key : defaultInterval(range));
+/** The first day a wheel may reach with `day` on the right edge; null: no limit. */
+export const zoomFloor = (key, day) => (RULES[key]?.ceiling ? periodCutoff(RULES[key].ceiling, day) : null);
 
-/** Days of bars to ask for: 1Н is five sessions, a longer period all that is stored. */
-export const intradayDays = (range) => (HOURLY_RANGES.has(range) ? 8 : 60);
-
-/** A period past 1М opens on this many of its latest bars; the rest are a drag away. */
-const OPEN_BARS = 320;
+export const barsPage = (key) => RULES[key].page;
 
 const dayOf = (bar) => String(bar.date).slice(0, 10);
 
-/** `bars` with the daily candle of every traded day they have nothing for. One
- * day is never drawn from both, so its volume is not counted twice.
- * "2026-08-17" < "2026-08-17T10:00" as strings, so one sort holds. */
-function withDays(bars, daily) {
-  const covered = new Set(bars.map(dayOf));
-  return [...daily.filter((day) => (day.volume > 0 || day.turnover > 0) && !covered.has(dayOf(day))), ...bars]
-    .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+const firstAfter = (source, day) => source.findIndex((bar) => dayOf(bar) > day);
+
+/** The bars in the `half` days to either side of the anchor; the nearest one if there are none. */
+function aroundDay(source, anchor, half) {
+  const from = firstAfter(source, shifted(anchor, -half - 1));
+  const after = firstAfter(source, shifted(anchor, half));
+  const to = after < 0 ? source.length - 1 : after - 1;
+  if (from < 0) return { from: source.length - 1, to: source.length - 1 };
+  return from > to ? { from, to: from } : { from, to };
 }
 
 /**
- * What a chart draws at an interval within the day. `source` is every bar on
- * the canvas, `period` those of the chosen period, `opened` the ones in view at
- * first, and `browse` whether there is anything to drag to. A bar marked
- * `hourly` stands in for a day that has no minutes, and one dated without a
- * time is the candle of a day that has neither: bars within the day are kept
- * for 60 days, and the periods are longer than that.
+ * What a chart draws at an interval within the day: `source` is every bar loaded
+ * and `from`…`to` those in view at first. A bar marked `hourly` stands in for a
+ * day that has no minutes. Such a day is never shown as the one day asked for:
+ * 1Д, M1 and M3 are the latest session that has minutes of its own.
+ * A period nobody traded in opens as the interval does by itself.
  */
-export function intradayView({ bars, daily, range, minutes, cutoff }) {
-  const whole = (list) => ({ source: list, period: list, opened: list, browse: false });
-  if (range === "1d") {
-    // The newest stored session, not the last 24 hours: on a Sunday 1Д is Friday.
-    // One day of hours is not a minute chart, so the hours standing in are left out.
-    const own = bars.filter((bar) => !bar.hourly);
-    const last = dayOf(own.at(-1) || { date: "" });
-    return whole(last ? own.filter((bar) => dayOf(bar) === last) : []);
+export function intradayView({ bars, interval, period, asOf, anchor = null }) {
+  const rule = RULES[interval];
+  const own = bars.filter((bar) => !bar.hourly);
+  const oneDay = !anchor && (period === "1d" || (!period && rule.sessions === 1));
+  if (period === "1d" && !own.length) return { source: [], from: 0, to: -1 };
+  const lastOwn = own.length ? dayOf(own.at(-1)) : null;
+  const source = oneDay && lastOwn && lastOwn < dayOf(bars.at(-1)) ? bars.filter((bar) => dayOf(bar) <= lastOwn) : bars;
+  const to = source.length - 1;
+  if (to < 0) return { source, from: 0, to };
+  const last = dayOf(source[to]);
+  if (anchor && rule.opens) return { source, ...aroundDay(source, dayOf({ date: anchor }), 15) };
+  if (period && !anchor) {
+    const day = isoDay(asOf);
+    const from = firstAfter(source, period === "1d" ? shifted(last, -1) : periodCutoff(period, day > last ? day : last));
+    if (from >= 0) return { source, from, to };
   }
-  const source = withDays(bars, daily);
-  if (range === "1w") return whole(inPeriod(source, cutoff));
-  const inside = inPeriod(source, cutoff);
-  // Nobody traded in the period: the latest bars there are, not the whole archive.
-  const period = inside.length ? inside : source.slice(-OPEN_BARS);
-  return { source, period, opened: range === "1m" ? period : period.slice(-OPEN_BARS), browse: source.length > 0 };
+  if (rule.opens) return { source, from: firstAfter(source, periodCutoff(rule.opens, last)), to };
+  const days = [...new Set(source.map(dayOf))];
+  // Hours alone are a few candles a day, whatever the interval is called.
+  const count = Math.min(days.length, own.length ? rule.sessions : 10);
+  let first = days.length - count;
+  if (anchor) {
+    const viewed = days.findIndex((day) => day >= dayOf({ date: anchor }));
+    first = Math.max(0, Math.min(first, (viewed < 0 ? days.length - 1 : viewed) - Math.floor(count / 2)));
+  }
+  const after = firstAfter(source, days[first + count - 1]);
+  return { source, from: source.findIndex((bar) => dayOf(bar) === days[first]), to: after < 0 ? to : after - 1 };
+}
+
+/** The same for days, weeks and months, whose whole history is always loaded.
+ * `empty`: the period that was chosen has no prices. */
+export function dailyView({ daily, interval, period, asOf, anchor = null }) {
+  const source = aggregateCompanyPricePoints(daily, interval);
+  const to = source.length - 1;
+  if (to < 0) return { source, from: 0, to, empty: true };
+  const rule = RULES[interval];
+  if (anchor && rule.opens) return { source, ...aroundDay(source, dayOf({ date: anchor }), 183), empty: false };
+  const last = dayOf(source[to]);
+  if (period === "1d") return { source, from: to, to, empty: false };
+  const code = anchor ? null : period || rule.opens;
+  if (!code || code === "max") return { source, from: 0, to, empty: false };
+  const from = firstAfter(source, periodCutoff(code, (period && isoDay(asOf)) || last));
+  return { source, from: Math.max(0, from), to, empty: from < 0 };
+}
+
+/** The bars a view within the day cannot open without: `sessions` traded days,
+ * and every day after `from`. */
+export function loadNeed({ interval, period, asOf, anchor = null }) {
+  const rule = RULES[interval];
+  if (anchor) return { sessions: 1, from: shifted(dayOf({ date: anchor }), -(rule.sessions ? rule.sessions * 2 + 7 : 16)) };
+  const code = period || rule.opens;
+  if (!code || code === "1d") return { sessions: period ? 1 : rule.sessions, from: null };
+  return { sessions: 1, from: periodCutoff(code, asOf || tashkentDay(new Date())) };
 }
 
 const tashkent = (date) => new Date(date.getTime() + 5 * 3_600_000);
@@ -96,7 +155,7 @@ export function sessionIsOpen(date) {
 
 const sameBar = (a, b) => a.date === b.date && a.open === b.open && a.high === b.high
   && a.low === b.low && a.close === b.close && a.volume === b.volume && a.turnover === b.turnover
-  && Boolean(a.hourly) === Boolean(b.hourly);
+  && a.trades === b.trades && Boolean(a.hourly) === Boolean(b.hourly);
 
 /** `held` with the days a refresh read put in place of its own. The same array
  * comes back when nothing is new, so nothing is redrawn. */

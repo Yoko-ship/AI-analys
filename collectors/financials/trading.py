@@ -445,7 +445,8 @@ def _read_record() -> dict:
     vain; the same two for the days borrowed from openinfo.uz (``borrowed``,
     ``borrow_tries``), which uzse.uz has still to be asked for. ``withheld`` is, of
     the days that are in, the securities openinfo.uz could not give whole and how
-    often each was asked for: day -> {ISIN: times}.
+    often each was asked for: day -> {ISIN: times}. ``counted`` are the days read
+    since a minute states its number of trades.
 
     Deleting the file costs reading the kept sessions again.
     """
@@ -453,6 +454,7 @@ def _read_record() -> dict:
         state = json.loads(_history_path().read_text(encoding="utf-8"))
         # A record written before days were borrowed has the first two only.
         record = {"done": set(state["done"]), "borrowed": set(state.get("borrowed", [])),
+                  "counted": set(state.get("counted", [])),
                   "withheld": {str(day): {str(isin): int(n) for isin, n in found.items()}
                                for day, found in state.get("withheld", {}).items()}}
         for key, found in (("tries", state["tries"]), ("borrow_tries", state.get("borrow_tries", {}))):
@@ -465,7 +467,7 @@ def _read_record() -> dict:
         pass
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         collectors_financials_settings.log.warning("minute history: the record is unreadable, starting it again: %s", exc)
-    return {"done": set(), "tries": {}, "borrowed": set(), "borrow_tries": {}, "withheld": {}}
+    return {"done": set(), "tries": {}, "borrowed": set(), "borrow_tries": {}, "withheld": {}, "counted": set()}
 
 
 def _history_state() -> tuple[set[str], dict[str, int]]:
@@ -483,12 +485,14 @@ def _remember(day: str, *, done: bool, borrowed: bool = False, withheld: Sequenc
         if done:
             held.add(day)
             tries.pop(day, None)
+            record["counted"].add(day)
             _set_withheld(record, day, withheld)
-        elif day not in held:
+        elif day not in held or day not in record["counted"]:
             tries[day] = tries.get(day, 0) + 1
         if day in record["done"]:                # settled: nothing is left to borrow
             record["borrowed"].discard(day)
-            record["borrow_tries"].pop(day, None)
+            if day in record["counted"]:
+                record["borrow_tries"].pop(day, None)
         _write_record(record)
 
 
@@ -639,7 +643,10 @@ def _borrow(started: datetime, begun: float, deliver: Callable[[list[dict], str]
                     or now - begun >= BORROW_START_BY or openinfo_http.paused_until() or halt())
 
     # None for a whole day; the days come first, so the market never waits for one security.
-    work = [(day, None) for day in _missing_days(started, record["done"] | record["borrowed"], record["borrow_tries"])]
+    # A day stored before trades were counted is read once more, after those not stored at all.
+    held, tries = record["done"] | record["borrowed"], record["borrow_tries"]
+    work = [(day, None) for day in [*_missing_days(started, held, tries),
+                                    *_missing_days(started, record["counted"] | set(_kept_days(started)) - held, tries)]]
     for day, isins in [*work, *_withheld_to_retry(started, record["withheld"])]:
         if spent():
             break

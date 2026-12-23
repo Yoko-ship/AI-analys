@@ -2,10 +2,10 @@ import { dataFetch as fetch } from "../../session/dataFetch.js";
 import { trackFeature } from "../../lib/track.js";
 import { prepareMarketRows } from "../../lib/marketData.js";
 import React from "react";
-import { CHART_RANGES, QC_COLORS, QC_MAX, buildCompareAligned, chartRange, chartRangeCutoff, chartRangeMonths, quickComparePeers } from "../../shared/priceChartModel.jsx";
-import { inPeriod, spanChange } from "../../lib/periods.js";
+import { CHART_RANGES, QC_COLORS, QC_MAX, buildCompareAligned, quickComparePeers } from "../../shared/priceChartModel.jsx";
+import { spanChange } from "../../lib/periods.js";
 import { DOWN as LW_DOWN, DOWN_FILL as LW_DOWN_FILL, DOWN_FILL_FAINT as LW_DOWN_FILL_FAINT, UP as LW_UP, UP_FILL as LW_UP_FILL, UP_FILL_FAINT as LW_UP_FILL_FAINT, customFormat as lwCustomFormat, heikinAshi as lwHeikinAshi, ohlcBar as lwOhlcBar, ohlcOk as lwOhlcOk, percentFormat as lwPercentFormat, priceFormatFor as lwPriceFormatFor, syntheticSeries as lwSyntheticSeries, toTime as lwTime, uniqueByTime as lwUniqueByTime } from "../../charts/lwCore.js";
-import { CompanyChartToolIcon, aggregateCompanyPricePoints } from "../../shared/CompanyPriceChart.jsx";
+import { CompanyChartToolIcon } from "../../shared/CompanyPriceChart.jsx";
 import { AC_COMPARISON_TYPES, AC_FIN_COLORS, AC_FIN_FIELDS, AC_FIN_MAX, AC_INDICATORS, AC_OHLC_TYPES, AC_SYNTHETIC_TYPES, AC_TYPES, AC_TYPE_ICONS, acFinIsRate, acFinancialAtDates } from "../../shared/advancedChartModel.jsx";
 import { PatternList, PatternMenuItems, applyPatternOverlay, patternKey, patternOverlay, usePatterns } from "../../shared/Patterns.jsx";
 import { alignToDates as indAlign, bollinger as indBollinger, calendarSeries as indCalendar, ema as indEma, macd as indMacd, rsi as indRsi, sma as indSma, stochastic as indStochastic } from "../../lib/indicators.js";
@@ -28,9 +28,13 @@ import { patternName } from "../../lib/patterns.js";
 import { TechnicalBacktestCard } from "./TechnicalBacktest.jsx";
 import { PeriodReturnsStrip } from "./PeriodReturnsStrip.jsx";
 import { periodReturns } from "./periodReturns.js";
-import { CHART_INTERVALS, chartInterval, defaultInterval, intervalAllowed, intervalMinutes, intradayDays, intradayView } from "../../lib/chartIntervals.js";
-import { barsFailed, compareDailyNote, hourlyNote, intervalUnavailable, loadingBars, minuteNote, noBars } from "../../shared/intervalCopy.js";
-import { useIntradayBars } from "../../shared/useIntradayBars.js";
+import { CHART_INTERVALS, chartInterval, intervalMinutes } from "../../lib/chartIntervals.js";
+import { barLabel, tradesText, volumeText } from "../../lib/barText.js";
+import { readSavedView, shownType } from "../../lib/chartView.js";
+import { barsFailed, compareDailyNote, customDailyNote, hourlyNote, loadingBars, minuteNote, noBars } from "../../shared/intervalCopy.js";
+import { CandleLine, ChartEdges } from "../../shared/ChartReadout.jsx";
+import { useChartView } from "../../shared/useChartView.js";
+import { usePriceModel } from "../../shared/usePriceModel.js";
 
 // The volume pane's heading is the turnover of the bars in view — the same
 // span «за период» measures — so a drag or a zoom restates it as the range
@@ -52,15 +56,9 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
   const observeChart = useProductObserver({ kind: 'chart_open', ticker: up, language: lang });
 
   // ── State the URL carries, so an advanced chart can be linked to ──────────
-  const [range, setRange] = React.useState(initial?.range || "1y");
+  // The interval, the period and the look are shared with the company page.
+  const view = useChartView(up, initial);
   const [span, setSpan] = React.useState({ from: initial?.from || "", to: initial?.to || "" });
-  const [type, setType] = React.useState(initial?.type || "line");
-  // The bar each point stands for: some minutes, an hour, a session, or a week
-  // / month rolled up from the sessions. `null` is the period's own interval;
-  // a pick the period cannot hold waits there until one that can is chosen.
-  const [barInterval, setBarInterval] = React.useState(() => (
-    initial?.interval && initial.interval !== defaultInterval(initial.range || "1y", Boolean(initial.from && initial.to))
-      ? initial.interval : null));
   const [indicators, setIndicators] = React.useState(() => new Set(initial?.indicators || []));
   const [finFields, setFinFields] = React.useState(initial?.fin || []);
   const [compareTickers, setCompareTickers] = React.useState(initial?.compare || []);
@@ -178,20 +176,17 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
   const [cmpLoading, setCmpLoading] = React.useState(false);
 
   const custom = Boolean(span.from && span.to);
-  // How much history to ask for. A custom span asks back to its own start; the
-  // buttons ask for what they show. Either way the fetch is a MONTH count,
-  // which is the only unit /api/price-history understands. Every chart type
-  // keeps the archive behind the selected window so dragging can browse older
-  // sessions instead of stopping at an artificial fetch edge.
+  // How much history to ask for. A custom span asks back to its own start. The
+  // fetch is a MONTH count, the only unit /api/price-history understands. Every
+  // chart type keeps the archive behind the selected window so dragging can
+  // browse older sessions instead of stopping at an artificial fetch edge.
   const months = React.useMemo(() => {
-    if (!custom) return 360;
-    if (!custom) return chartRangeMonths(range);
-    const d = new Date(span.from);
+    const d = custom ? new Date(span.from) : null;
     const now = new Date();
-    if (Number.isNaN(d.getTime())) return chartRangeMonths(range);
+    if (!d || Number.isNaN(d.getTime())) return 360;
     return Math.max(1, Math.min(360,
       (now.getFullYear() - d.getFullYear()) * 12 + (now.getMonth() - d.getMonth()) + 2));
-  }, [custom, span.from, range]);
+  }, [custom, span.from]);
 
   React.useEffect(() => {
     if (!up) return undefined;
@@ -210,20 +205,7 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
     return () => { alive = false; };
   }, [up, months, retry]);
 
-  const ownInterval = defaultInterval(range, custom);
-  const wantedInterval = intervalAllowed(barInterval, range, custom) ? barInterval : ownInterval;
-  // Peers arrive as daily closes, so a comparison is daily; 1Д has no dates a
-  // peer could be sampled on and leaves them out.
-  const sessionRange = !custom && range === "1d";
-  const comparing = compareTickers.length > 0 && !sessionRange;
-  const effInterval = comparing ? "D" : wantedInterval;
-  // Bars within the day come from the feed the company chart draws, so both
-  // surfaces show the same thing for the same buttons.
-  const barMinutes = intervalMinutes(effInterval);
-  const intraday = useIntradayBars(up, barMinutes, intradayDays(range));
-  const barsPending = Boolean(barMinutes) && intraday.bars === null;
-  const busy = loading || barsPending;
-
+  const comparing = compareTickers.length > 0;
   // Only `quality` is read here: whether this security trades often enough for
   // a candle to describe a day rather than invent one (ТЗ §6). The rest of the
   // metrics envelope belongs to the company page.
@@ -274,18 +256,21 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
   }, [cmpKey]);
 
   // ── The URL mirrors the toolbar, so this view can be sent to somebody ─────
+  const { period } = view;
+  const linkedInterval = custom && intervalMinutes(view.interval) ? "D" : view.interval;
+  const linkedType = shownType(view, linkedInterval, "line");
   React.useEffect(() => {
     if (typeof window === "undefined") return;
     const p = new URLSearchParams();
-    if (custom) { p.set("from", span.from); p.set("to", span.to); } else if (range !== "1y") p.set("range", range);
-    if (type !== "line") p.set("type", type);
-    if (wantedInterval !== ownInterval) p.set("iv", wantedInterval);
+    if (custom) { p.set("from", span.from); p.set("to", span.to); } else p.set("range", period || "auto");
+    p.set("type", linkedType);
+    p.set("iv", linkedInterval);
     if (indicators.size) p.set("ind", [...indicators].join(","));
     if (finFields.length) p.set("fin", finFields.join(","));
     if (compareTickers.length) p.set("cmp", compareTickers.join(","));
     const q = p.toString();
     window.history.replaceState(null, "", localizedPath(`/chart/${encodeURIComponent(up)}${q ? `?${q}` : ""}`, locationLanguage()));
-  }, [up, range, span, type, wantedInterval, ownInterval, indicators, finFields, compareTickers, custom]);
+  }, [up, period, span, linkedType, linkedInterval, indicators, finFields, compareTickers, custom]);
 
   // ── Data preparation ─────────────────────────────────────────────────────
   const daily = React.useMemo(() => (history || []).map((h) => (Array.isArray(h)
@@ -301,59 +286,42 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
         // normalizer. The pane, its scale label and the readout all use it.
         turnover: Number(h.value ?? h.trading_value ?? 0) || 0,
         change: h.change != null ? Number(h.change) : null,
+        trades: h.trades != null ? Number(h.trades) : null,
       }))
     .filter((p) => p.close > 0 && p.date)
     .sort((a, b) => String(a.date).localeCompare(String(b.date))), [history]);
-
-  const windowed = React.useMemo(() => {
-    if (custom) return daily.filter((p) => String(p.date) >= span.from && String(p.date) <= span.to);
-    // The preset's period, cut by the rule the board uses (lib/periods.js): the
-    // sessions strictly after the cutoff, ending on the market's latest session.
-    // The whole archive is fetched for panning, so the preset boundary is applied
-    // here for every range but «Макс».
-    return inPeriod(daily, chartRangeCutoff(range, asOf || daily.at(-1)?.date));
-  }, [daily, custom, span.from, span.to, range, asOf]);
-  const withinDay = React.useMemo(() => (barMinutes
-    // A failed read is said, not covered with daily candles; 1Н by the hour
-    // always had its closes to fall back on.
-    ? intradayView({ bars: intraday.bars || [], range, minutes: barMinutes,
-                     daily: intraday.failed && !(range === "1w" && barMinutes === 60) ? [] : lwUniqueByTime(daily),
-                     cutoff: chartRangeCutoff(range, asOf || daily.at(-1)?.date) })
-    : null), [barMinutes, intraday.bars, intraday.failed, daily, range, asOf]);
+  const sessions = React.useMemo(() => lwUniqueByTime(daily), [daily]);
 
   // A preset defines the view we open with, not a wall around the data: the
   // whole fetched archive stays on the canvas, so a zoomed view can be dragged
   // into earlier history. A custom range remains a hard boundary because the
   // dates were an explicit request rather than a convenient zoom preset.
-  const candlesAllowed = quality ? quality.candles_enabled !== false : true;
-  const historyNavigation = withinDay ? withinDay.browse : !custom && !chartRange(range).hourly;
+  const price = usePriceModel({ ticker: up, view, daily: sessions, asOf, lang, comparing, custom: custom ? span : null, wheel: "plain" });
+  const { interval: effInterval, minutes: barMinutes, model, source, rangeWindow, intraday, visible } = price;
+  const type = shownType(view, effInterval, "line");
+  const busy = loading || price.blank;
+  // Every candle within the day is made of trades, however few there are; a
+  // thinly traded DAY has no body worth drawing (ТЗ §6).
+  const candlesAllowed = barMinutes || !quality ? true : quality.candles_enabled !== false;
   const cmpLines = React.useMemo(() => compareTickers.map((tk, i) => ({
     ticker: tk,
     color: QC_COLORS[i % QC_COLORS.length],
     points: cmpSeries[tk] || null,
   })), [compareTickers, cmpSeries]);
-  const source = React.useMemo(() => withinDay?.source
-    || lwUniqueByTime(aggregateCompanyPricePoints(historyNavigation ? daily : windowed, effInterval)),
-  [withinDay, historyNavigation, daily, windowed, effInterval]);
-  // The bars the period opens on.
-  const rangeWindow = React.useMemo(() => withinDay?.opened
-    || (historyNavigation ? aggregateCompanyPricePoints(windowed, effInterval) : source),
-  [withinDay, historyNavigation, windowed, effInterval, source]);
-  const cmp = React.useMemo(() => (withinDay ? null
-    : buildCompareAligned(source, cmpLines, rangeWindow[0]?.date)), [withinDay, source, cmpLines, rangeWindow]);
+  const cmp = React.useMemo(() => (barMinutes ? null
+    : buildCompareAligned(source, cmpLines, rangeWindow[0]?.date)), [barMinutes, source, cmpLines, rangeWindow]);
   const cmpOn = Boolean(cmp && cmp.series.length);
-  const hasHourly = Boolean(barMinutes);
 
   // A comparison is a percent question, so the price pane answers in percent —
   // and a candle has no meaning on a rebased axis. The type control says so
   // rather than silently drawing something else.
   const effType = cmpOn && !AC_COMPARISON_TYPES.has(type) ? "line" : type;
   // ТЗ §6: candles are only drawn where a day HAS a body worth drawing.
-  const stepLine = quality ? quality.candles_enabled === false : false;
+  const stepLine = !candlesAllowed;
   const drawType = (AC_OHLC_TYPES.has(effType) && !candlesAllowed) ? "line" : effType;
   const synthetic = ["kagi", "point_figure", "renko"].includes(drawType);
   // A synthetic figure is built from the period's closes and has no calendar.
-  const points = synthetic ? (withinDay?.period || rangeWindow) : source;
+  const points = synthetic ? rangeWindow : source;
   const n = points.length;
   // A thinly traded share may have one bar within the day: that is a candle, not a line.
   const enoughBars = n >= (barMinutes && !cmpOn && AC_OHLC_TYPES.has(drawType) ? 1 : 2);
@@ -361,8 +329,6 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
   const baseVals = React.useMemo(() => (cmpOn ? cmp.basePct : points.map((p) => p.close)), [cmpOn, cmp, points]);
   const toScale = React.useCallback((price) => (cmpOn ? (price / cmp.base0 - 1) * 100 : price), [cmpOn, cmp]);
 
-  const [visible, setVisible] = React.useState(null);
-  const [resetToken, setResetToken] = React.useState(0);
   const [focus, setFocus] = React.useState(null);
 
   // Patterns: daily sessions in сумы only, as on the company chart.
@@ -371,13 +337,13 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
   const [selectedPattern, setSelectedPattern] = React.useState(null);
   React.useEffect(() => { setSelectedPattern(null); }, [up, sensitivity]);
   const patternsWanted = patternsOn.chart || patternsOn.candle || patternsOn.cycle;
-  const patternsAvailable = !synthetic && !cmpOn && effInterval === "D" && (custom || !chartRange(range).hourly);
+  const patternsAvailable = !synthetic && !cmpOn && effInterval === "D";
   const patternData = usePatterns(up, patternsWanted, sensitivity);
   const shownPatterns = React.useMemo(() => (patternsAvailable && patternData?.signals
     ? patternData.signals.filter((s) => (s.family === "chart" ? patternsOn.chart : patternsOn.candle)) : []),
   [patternsAvailable, patternData, patternsOn]);
   const patternLabels = Boolean(visible) && visible.to - visible.from <= 300;
-  React.useEffect(() => { setDrawPoints([]); }, [up, range, span.from, span.to, type, effInterval, cmpKey]);
+  React.useEffect(() => { setDrawPoints([]); }, [up, view.opened, span.from, span.to, type, effInterval, cmpKey]);
 
   // Indicators run on the WHOLE fetched series, not on the visible window: a
   // 200-day average at the left edge of a one-month view is a real average of
@@ -456,12 +422,13 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
    */
   const openPeerChart = (tk) => {
     if (!onOpenChart) return;
+    // What the reader set up for that security before wins over the view here.
+    const own = readSavedView(tk);
     onOpenChart(tk, {
-      range,
+      ...(own ? { range: own.period || "auto", interval: own.interval, types: own.types }
+        : { range: view.period || "auto", interval: view.interval, types: view.types }),
       from: span.from,
       to: span.to,
-      type,
-      interval: wantedInterval,
       indicators: [...indicators],
       fin: finFields,
       compare: [],
@@ -505,7 +472,7 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
   const changeBase = visible && !synthetic ? points.slice(visible.from, visible.to + 1) : rangeWindow;
   const windowChange = changeBase.length
     ? spanChange(daily, changeBase[0].date, changeBase[changeBase.length - 1].date,
-      { fromFirst: !custom && range === "max" })?.pct ?? null
+      { fromFirst: !custom && view.lastPeriod === "max" })?.pct ?? null
     : null;
   // 1 день … 5 лет under the chart. «1 день» is the session move the header
   // prints (the exchange's own figure) wherever the board has one, so the page
@@ -513,17 +480,23 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
   const historyReturns = React.useMemo(() => periodReturns(daily, asOf), [daily, asOf]);
   const returns = dayChange ? { ...historyReturns, "1d": dayChange.p } : historyReturns;
   const pickRange = (key) => {
-    if (range !== key || span.from || span.to) trackFeature("chart", ticker);
-    setSpan({ from: "", to: "" });
-    setRange(key);
+    if (custom) {
+      trackFeature("chart", ticker);
+      setSpan({ from: "", to: "" });
+      view.showPeriod(price.picked, key);
+      return;
+    }
+    if (price.fits(key) && price.active !== key) trackFeature("chart", ticker);
+    price.pressPeriod(key);
   };
 
   const rangeBar = (
     <div className="ac-ranges">
       {CHART_RANGES.map((r) => (
         <button key={r.key} type="button"
-          className={`ac-range-btn ${!custom && range === r.key ? "active" : ""}`}
-          data-track-control="chart_range" data-track-value={r.key} data-track-ticker={ticker}
+          className={`ac-range-btn ${price.active === r.key ? "active" : ""}`} aria-pressed={price.active === r.key}
+          aria-disabled={!price.fits(r.key) || undefined} title={price.periodHint(r.key)}
+          {...(price.fits(r.key) ? { "data-track-control": "chart_range", "data-track-value": r.key, "data-track-ticker": ticker } : null)}
           onClick={() => pickRange(r.key)}>
           {r.label[lang === "uz" ? 1 : lang === "en" ? 2 : 0]}
         </button>
@@ -719,9 +692,10 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
         data: points.map((p, i) => {
           const v = p.turnover || 0;
           if (!v) return { time: times[i], value: 8, color: "rgba(127,127,127,0.35)" };
-          const upDay = i > 0 ? p.close >= points[i - 1].close : true;
+          // Within the day a column has the colour of its candle.
+          const before = barMinutes ? p.open : points[i - 1]?.close;
           return { time: times[i], value: Math.max(20, Math.pow(Math.min(1, v / volumeScale), 0.25) * 100),
-            color: upDay ? "rgba(47,197,132,0.9)" : "rgba(238,106,96,0.9)" };
+            color: barMinutes && p.close === before ? "rgba(138,148,166,0.8)" : p.close < before ? "rgba(238,106,96,0.9)" : "rgba(47,197,132,0.9)" };
         }),
         options: { priceLineVisible: false, lastValueVisible: false, priceFormat: lwCustomFormat(() => "") },
         // The axis stays (it prints nothing): hiding a pane's only price axis
@@ -785,16 +759,13 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
         }
       });
     }
-    return { series, main: "price", panes, hourly: hasHourly, labels };
+    return { series, main: "price", panes, hourly: Boolean(barMinutes), labels };
   }, [enoughBars, points, baseVals, cmpOn, cmp, drawType, synthetic, stepLine, priceColor, isUp, rangeWindow, adjustments,
-      drawPoints, ind, toScale, subPanes, hasHourly, lang, shownPatterns, patternLabels, selectedPattern, VOL_H]);
+      drawPoints, ind, toScale, subPanes, barMinutes, lang, shownPatterns, patternLabels, selectedPattern, VOL_H]);
 
-  const initialView = React.useMemo(() => {
-    if (synthetic || !historyNavigation || (range === "max" && !barMinutes) || n < 2) return null;
-    const first = cmpOn ? points[cmp.baseIdx]?.date : rangeWindow[0]?.date;
-    return first ? { from: lwTime(first), to: lwTime(points.at(-1).date) } : null;
-  }, [synthetic, historyNavigation, range, barMinutes, n, cmpOn, cmp, points, rangeWindow]);
-  const viewKey = `${up}|${range}|${span.from}|${span.to}|${effInterval}|${synthetic ? drawType : "t"}|${cmpOn ? cmp.baseIdx : "-"}`;
+  const initialView = React.useMemo(() => (synthetic || !n ? null
+    : { from: cmpOn ? cmp.baseIdx : model.from, to: model.to }), [synthetic, n, cmpOn, cmp, model]);
+  const viewKey = `${price.viewKey}|${synthetic ? drawType : "t"}|${cmpOn ? cmp.baseIdx : "-"}`;
 
   const [hover, setHover] = React.useState(null);
   const onChartClick = ({ index, pane }) => {
@@ -808,7 +779,7 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
     : synthetic
       ? (synthBar ? { date: spec.labels?.get(synthBar.time), close: synthBar.close ?? synthBar.value } : null)
       : points[hover.index] || null;
-  const relVol = hp && !synthetic && effInterval === "D" && !isHourly(hp.date) ? relativeVolume(daily, hp.date, hp.turnover) : null;
+  const relVol = hp && !synthetic && effInterval === "D" ? relativeVolume(daily, hp.date, hp.turnover) : null;
   const visFrom = visible && !synthetic ? points[visible.from]?.date : null;
   const visTo = visible && !synthetic ? points[visible.to]?.date : null;
 
@@ -868,16 +839,17 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
           <div className="cpc-tool-slot">
             <button type="button" className={`cpc-tool-btn ${menu === "interval" ? "active" : ""}`}
               data-testid="advanced-chart-interval" aria-haspopup="menu" aria-expanded={menu === "interval"}
-              aria-label={`${t("Интервал", "Interval", "Interval")}: ${chartInterval(effInterval).name[li]}`}
+              aria-label={`${t("Интервал", "Interval", "Interval")}: ${chartInterval(price.picked).name[li]}`}
               title={comparing ? compareDailyNote(lang) : t("Интервал", "Interval", "Interval")}
               disabled={comparing}
-              onClick={() => setMenu(menu === "interval" ? null : "interval")}>{chartInterval(effInterval).label[li]}</button>
+              onClick={() => setMenu(menu === "interval" ? null : "interval")}>{chartInterval(price.picked).label[li]}</button>
             {menuPanel("interval", CHART_INTERVALS.map((item) => {
-              const allowed = intervalAllowed(item.key, range, custom);
+              // Dates the reader typed can lie anywhere in the archive, before any stored minute.
+              const allowed = !(custom && item.minutes);
               return (
-                <button key={item.key} type="button" className={`ac-menu-item ${effInterval === item.key ? "on" : ""}`}
-                  disabled={!allowed} title={allowed ? undefined : intervalUnavailable(lang)}
-                  onClick={() => { setBarInterval(item.key === ownInterval ? null : item.key); setMenu(null); }}>
+                <button key={item.key} type="button" className={`ac-menu-item ${price.picked === item.key ? "on" : ""}`}
+                  disabled={!allowed} title={allowed ? undefined : customDailyNote(lang)}
+                  onClick={() => { view.pickInterval(item.key, synthetic || custom ? null : price.place()); setMenu(null); }}>
                   {item.name[li]} <span>{item.minutes < 60 && item.minutes ? item.label[li] : item.key}</span></button>
               );
             }))}
@@ -897,7 +869,7 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
               const name = tp.label[lang === "uz" ? 1 : lang === "en" ? 2 : 0];
               return <button key={tp.key} type="button" className={`ac-menu-item ${effType === tp.key ? "on" : ""}`}
                 disabled={(cmpOn && !AC_COMPARISON_TYPES.has(tp.key)) || (AC_OHLC_TYPES.has(tp.key) && !candlesAllowed)}
-                onClick={() => { setType(tp.key); setMenu(null); }}>{name}</button>;
+                onClick={() => { view.pickType(tp.key, effInterval); setMenu(null); }}>{name}</button>;
             }))}
           </div>
           <div className="cpc-tool-slot">
@@ -951,7 +923,7 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
                 aria-pressed={effType === tp.key}
                 aria-label={name}
                 title={why ? `${name} — ${why}` : name}
-                onClick={() => setType(tp.key)}>
+                onClick={() => view.pickType(tp.key, effInterval)}>
                 <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor"
                   strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   {AC_TYPE_ICONS[tp.key]}
@@ -1055,6 +1027,11 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
         selected={compareTickers} colors={QC_COLORS} onToggle={toggleCompare}
         lang={lang} max={QC_MAX} />
 
+      {!busy && !failed && enoughBars && !synthetic && (
+        <CandleLine ticker={up} interval={effInterval} bars={points} lang={lang} note={price.note}
+          index={cursorOn && !drawMode && hover && points[hover.index] ? hover.index : null} />
+      )}
+
       <div className="ac-body">
         <div className="ac-rail-wrap">
           <AdvancedChartRail rows={preparedRows} securitiesMap={securitiesMap} ticker={up}
@@ -1089,15 +1066,11 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
                       </button>
                     </>
                 : barMinutes && n === 0
-                  ? noBars(barMinutes, range, lang, intraday.market)
-                : barMinutes && sessionRange
-                  ? t("В последней сессии сделки были только в одном интервале — линию не построить",
-                      "Oxirgi sessiyada bitimlar faqat bitta intervalda bo'lgan — chiziq chizib bo'lmaydi",
-                      "The last session traded in a single interval — too little for a line")
+                  ? noBars(effInterval, lang, price.market)
                 : barMinutes
-                  ? t("За выбранный период сделки были только в одном интервале — линию не построить",
-                      "Tanlangan davrda bitimlar faqat bitta intervalda bo'lgan — chiziq chizib bo'lmaydi",
-                      "The selected period traded in a single interval — too little for a line")
+                  ? t("Сделки были только в одном интервале — линию не построить",
+                      "Bitimlar faqat bitta intervalda bo'lgan — chiziq chizib bo'lmaydi",
+                      "All trades fell in a single interval — too little for a line")
                   : t("История цен недоступна", "Narxlar tarixi mavjud emas", "Price history unavailable")}
             </div>
           )}
@@ -1116,11 +1089,11 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
               )}
 
               <LwCanvas spec={spec} height={canvasH} lang={lang} crosshair={cursorOn} pan={!drawMode} followNewBars onReady={observeChart}
-                viewKey={viewKey} initialView={initialView} resetToken={resetToken} focus={focus}
+                viewKey={viewKey} initialView={initialView} focus={focus} explore={price.explore} axis={synthetic ? null : price.axis}
                 paneTitles={synthetic ? null : [volumeTitle(changeBase, lang)]}
                 onHover={setHover} onClick={onChartClick}
                 overlay={eventBadges.length ? (layout) => <ChartEventBadges ticker={up} layout={layout} items={eventBadges} lang={lang} /> : null}
-                onRange={(r) => setVisible((cur) => (cur && cur.from === r.from && cur.to === r.to && cur.changed === r.changed ? cur : r))}
+                onRange={price.onRange}
                 className={`ac-canvas ${drawMode ? "is-drawing" : ""}`}
                 data-chart-type={drawType} data-chart-interval={effInterval}
                 data-series={spec.series.map((s) => s.key).join(",")}
@@ -1128,16 +1101,18 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
                 data-visible-bars={visible ? visible.to - visible.from + 1 : spec.series[0].data.length}
                 data-volume-title={synthetic ? undefined : volumeTitle(changeBase, lang)}
                 data-patterns={shownPatterns.length}
-                aria-label={t("График. Ctrl и колесо меняют масштаб, перетаскивание показывает историю.",
-                  "Grafik. Ctrl va g'ildirak masshtabni o'zgartiradi, sudrash tarixni ko'rsatadi.",
-                  "Chart. Ctrl and the wheel zoom; drag to browse history.")} />
+                data-at-end={visible ? String(visible.atEnd) : undefined}
+                aria-label={t("График. Колесо меняет масштаб, перетаскивание и стрелки показывают историю.",
+                  "Grafik. G'ildirak masshtabni o'zgartiradi, sudrash va strelkalar tarixni ko'rsatadi.",
+                  "Chart. The wheel zooms; drag or use the arrow keys to browse history.")} />
+              <ChartEdges {...price.edges} start={synthetic ? null : price.edges.start} away={!synthetic && price.edges.away} />
 
               {hp && (
                 <div className="ac-tooltip" style={{
                   left: Math.min(Math.max(12, hover.point.x + 16), Math.max(12, (hover.width || 900) - 210)),
                   top: Math.min(Math.max(8, hover.point.y - 30), Math.max(8, canvasH - 200)),
                 }}>
-                  <div className="ac-tt-date">{fmtDate(hp.date, true)}</div>
+                  <div className="ac-tt-date">{synthetic ? fmtDate(hp.date, true) : barLabel(hp, effInterval, lang)}</div>
                   {!synthetic && lwOhlcOk(hp) && (
                     <>
                       <div className="ac-tt-row"><span>{t("Откр.", "Ochil.", "Open")}</span><b>{fmtFull(hp.open)}</b></div>
@@ -1148,8 +1123,11 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
                   <div className="ac-tt-row"><span>{synthetic ? t("Уровень", "Daraja", "Level") : t("Закрытие", "Yopilish", "Close")}</span><b>{fmtFull(hp.close)}</b></div>
                   {!synthetic && (
                     <div className="ac-tt-row"><span>{t("Объём", "Hajm", "Volume")}</span>
-                      <b>{hp.turnover ? `${fmtCompact(hp.turnover, lang)} ${t("сум", "so'm", "UZS")}` : "—"}</b>
+                      <b>{volumeText(hp, lang) || "—"}</b>
                     </div>
+                  )}
+                  {!synthetic && hp.trades > 0 && (
+                    <div className="ac-tt-row"><span>{t("Сделки", "Bitimlar", "Trades")}</span><b>{tradesText(hp.trades, lang)}</b></div>
                   )}
                   {relVol != null && (
                     <div className="ac-tt-row"><span>{t("Объём к среднему", "O'rtacha hajmga", "Vol vs avg")}</span>
@@ -1217,17 +1195,18 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
       </div>
 
       {!loading && !failed && daily.length > 1 && (
-        <PeriodReturnsStrip returns={returns} lang={lang} activeKey={custom ? null : range} onPick={pickRange} />
+        <PeriodReturnsStrip returns={returns} lang={lang} activeKey={price.active} onPick={pickRange}
+          hintFor={price.periodHint} />
       )}
 
       <div className="ac-details">
         <div className="ac-notes">
           {comparing && <p className="muted" data-testid="ac-compare-daily">{compareDailyNote(lang)}</p>}
-          {barMinutes === 60 && !busy && historyNavigation && (
-            <p className="muted" data-testid="ac-hourly-note">{hourlyNote(source, lang, range)}</p>
+          {barMinutes === 60 && !busy && n > 0 && (
+            <p className="muted" data-testid="ac-hourly-note">{hourlyNote(source, lang)}</p>
           )}
-          {barMinutes && barMinutes < 60 && !busy && (
-            <p className="muted" data-testid="ac-minute-note">{minuteNote(intraday.since, lang, source, intraday.market, barMinutes, range)}</p>
+          {barMinutes && barMinutes < 60 && !busy && n > 0 && (
+            <p className="muted" data-testid="ac-minute-note">{minuteNote(price.since, lang, source, price.market)}</p>
           )}
           {patternsWanted && (patternsAvailable || patternsOn.cycle ? (
             <PatternList data={patternData} signals={shownPatterns} lang={lang} visibleFrom={visFrom} visibleTo={visTo}
@@ -1248,9 +1227,9 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
           {visFrom && (
             <p className="ac-history-help" data-testid="ac-visible-range" data-from={visFrom} data-to={visTo}>
               <span className="ac-history-desktop">
-                {t("Ctrl + колесо: вверх — приблизить, вниз — отдалить; потяните график — перейти по истории.",
-                   "Ctrl + g'ildirak: yuqoriga — yaqinlashtirish, pastga — uzoqlashtirish; tarix uchun grafikni suring.",
-                   "Ctrl + wheel: up zooms in, down zooms out; drag the chart to browse history.")}
+                {t("Колесо: вверх — приблизить, вниз — отдалить; потяните график — перейти по истории.",
+                   "G'ildirak: yuqoriga — yaqinlashtirish, pastga — uzoqlashtirish; tarix uchun grafikni suring.",
+                   "Wheel: up zooms in, down zooms out; drag the chart to browse history.")}
               </span>
               <span className="ac-history-touch">
                 {t("Сведите или разведите пальцы для масштаба; смахните для просмотра истории.",
@@ -1259,7 +1238,7 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
               </span>
               <span className="ac-history-dates">{fmtDate(visFrom, true)} — {fmtDate(visTo, true)}</span>
               {visible?.changed && (
-                <button type="button" className="ac-history-reset" onClick={() => setResetToken((v) => v + 1)}>
+                <button type="button" className="ac-history-reset" onClick={view.reopen}>
                   {t("Сбросить", "Tiklash", "Reset")}
                 </button>
               )}
