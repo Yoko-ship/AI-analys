@@ -22,6 +22,13 @@ export function rolled(trades, size, days = null) {
   return [...bars.values()];
 }
 
+/** The answer where only some days have minutes: the rest come as marked hours. */
+export function withHours(minutes, hours, size) {
+  const own = new Set(minutes.map(t => t.day));
+  return [...rolled(hours.filter(t => !own.has(t.day)), 60).map(bar => (size < 60 ? { ...bar, hourly: true } : bar)),
+    ...rolled(minutes, size)].sort((a, b) => a.date.localeCompare(b.date));
+}
+
 export const every = (step, from = 600, to = 962) => Array.from({ length: Math.ceil((to - from) / step) }, (_, i) => from + i * step);
 
 /** Weekdays up to `last`, oldest first. */

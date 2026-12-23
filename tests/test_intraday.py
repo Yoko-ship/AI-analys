@@ -309,6 +309,36 @@ class TestTheIntervals:
         assert [p["date"][-5:] for p in points] == ["15:00", "10:00"]
         assert (points[1]["volume"], points[1]["close"]) == (shown, 1 if hour_quantity > 14 else 100)
 
+    @pytest.mark.parametrize("interval, today", [(1, 3), (3, 3), (5, 2), (10, 1), (15, 1), (30, 1)])
+    def test_a_day_without_minutes_shows_its_hours(self, client, interval, today):
+        """23.12.2026, URTS: 1ч filled the month and M5 drew one day, because the
+        minutes of past sessions were not read back yet and those days vanished."""
+        catalogue_market_store.bulk_upsert_minute_history(
+            [_minute(601, 100, 5), _minute(604, 110, 1), _minute(606, 90, 2)])
+        hour = {"isin": ISIN, "open": 98, "high": 99, "low": 97, "close": 98, "quantity": 7, "turnover": 686}
+        catalogue_market_store.bulk_upsert_intraday_history(
+            [{**hour, "date": _day(n), "hour": h, "quantity": 7 if n else 500} for n in (0, 1, 5, 25) for h in (10, 15)])
+        body = client.get(f"/api/intraday/URTS?interval={interval}&days=60").json()
+        iso = lambda n: f"{_day(n)[:4]}-{_day(n)[4:6]}-{_day(n)[6:]}"  # noqa: E731
+        earlier = [p for p in body["points"] if p["date"] < iso(0)]
+        assert [p["date"] for p in earlier] == [f"{iso(n)}T{h}:00" for n in (25, 5, 1) for h in (10, 15)]
+        assert all(p["hourly"] is True and p["volume"] == 7 for p in earlier)
+        # A day that has minutes shows them alone, even where the hours hold more shares.
+        now = [p for p in body["points"] if p["date"] >= iso(0)]
+        assert len(now) == today and sum(p["volume"] for p in now) == 8
+        assert not any("hourly" in p for p in now)
+        assert body["minutes_from"] == iso(0)
+        assert body["market_minutes"] == {"from": iso(0), "complete": False}
+
+    def test_a_share_with_hours_alone_shows_them(self, client):
+        catalogue_market_store.bulk_upsert_intraday_history(
+            [{"isin": ISIN, "date": _day(2), "hour": 11, "close": 99, "quantity": 1, "turnover": 99}])
+        body = client.get("/api/intraday/URTS?interval=5&days=60").json()
+        assert [(p["date"][-5:], p["hourly"]) for p in body["points"]] == [("11:00", True)]
+        assert (body["minutes_from"], body["market_minutes"]) == (None, {"from": None, "complete": False})
+        # At an hour these are the interval asked for, not a substitute.
+        assert "hourly" not in client.get("/api/intraday/URTS?interval=60&days=60").json()["points"][0]
+
     def test_a_security_without_minutes_says_so(self, client):
         body = client.get("/api/intraday/URTS?interval=5").json()
         assert (body["ok"], body["points"], body["minutes_from"]) == (True, [], None)

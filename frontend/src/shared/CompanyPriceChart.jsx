@@ -686,7 +686,7 @@ function CompanyPriceChart({ history, loading, range, onRangeChange, adjustments
         <p className="cpc-tier-note cpc-interval-note muted" data-testid="cpc-hourly-note">{hourlyNote(model.source[0].date, lang)}</p>
       )}
       {barMinutes && barMinutes < 60 && (
-        <p className="cpc-tier-note cpc-interval-note muted" data-testid="cpc-minute-note">{minuteNote(intraday.since, lang)}</p>
+        <p className="cpc-tier-note cpc-interval-note muted" data-testid="cpc-minute-note">{minuteNote(intraday.since, lang, model.source, intraday.market)}</p>
       )}
 
       {historyStatus}

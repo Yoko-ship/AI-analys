@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from 'node:fs';
-import { every, minuteTrades, rolled, weekdays } from './intraday-feed.js';
+import { every, minuteTrades, rolled, weekdays, withHours } from './intraday-feed.js';
 
 const MIQE_HISTORY=JSON.parse(readFileSync(new URL('../tests/fixtures/miqe_price_history.json',import.meta.url),'utf8')).results;
 
@@ -289,7 +289,7 @@ const SESSIONS = weekdays("2026-12-23", 60);
 const TODAY = SESSIONS.at(-1);
 const NOON = new Date("2026-12-23T07:20:00Z");
 
-async function openUrts(page, { ticker = "URTS", theme = "dark", width = 1440, trades, since = "2026-10-01", market, answer = null, clock = "fixed", sessions = SESSIONS } = {}) {
+async function openUrts(page, { ticker = "URTS", theme = "dark", width = 1440, trades, hours = [], since = "2026-10-01", market, answer = null, clock = "fixed", sessions = SESSIONS } = {}) {
   await page.setViewportSize({ width, height: 1000 });
   if (clock === "fixed") await page.clock.setFixedTime(NOON);
   else await page.clock.install({ time: NOON });
@@ -319,8 +319,10 @@ async function openUrts(page, { ticker = "URTS", theme = "dark", width = 1440, t
       asked.push({ interval, days });
       if (answer) await answer({ interval, days });
       const from = new Date(NOON.getTime() - (days - 1) * 864e5).toISOString().slice(0, 10);
-      const points = rolled(trades().filter((t) => t.day >= from), interval);
-      return json({ ok: true, interval, minutes_from: since, ...(points.length ? {} : { market_minutes: market }), points });
+      const kept = (list) => list.filter((t) => t.day >= from);
+      const points = withHours(kept(trades()), kept(hours), interval);
+      const whole = points.length && !points.some((point) => point.hourly);
+      return json({ ok: true, interval, minutes_from: since, ...(whole ? {} : { market_minutes: market }), points });
     }
     return json({ ok: true, points: [], items: [], rows: [] });
   });
@@ -430,6 +432,45 @@ test("a share with one or two trades has every interval and period", async ({ pa
     await expect.poll(bars).toBeGreaterThanOrEqual(count);
   }
   expect(errors).toEqual([]);
+});
+
+// 23.12.2026: 1ч filled 1М and every minute interval drew one day, the only one
+// whose minutes had been read back.
+for (const [theme, width] of [["dark", 1440], ["light", 390]])
+  test(`a month at a minute interval shows the whole month (${theme}, ${width}px)`, async ({ page }, testInfo) => {
+    const today = minuteTrades(TODAY, every(2, 600, 738));
+    const hours = SESSIONS.slice(-40).flatMap((day) => minuteTrades(day, every(60)));
+    const { chart, pick, period, bars, errors } = await openUrts(page, { theme, width, since: TODAY, hours,
+      trades: () => today, market: { from: TODAY, complete: false } });
+    const inMonth = SESSIONS.filter((day) => day > "2026-11-23" && day < TODAY);
+    const range = page.getByTestId("company-visible-range");
+    const note = page.getByTestId("cpc-minute-note");
+    await period("1М");
+    for (const [label, size] of [["M1", 1], ["M5", 5], ["M30", 30]]) {
+      await pick(label);
+      await expect(chart).toHaveAttribute("data-chart-interval", `m${size}`);
+      await expect.poll(bars).toBe(inMonth.length * 7 + rolled(today, size).length);
+      await expect.poll(async () => String(await range.getAttribute("data-from")).slice(0, 10)).toBe(inMonth[0]);
+      await expect(note).toContainText("показаны часовыми свечами; минуты за прошлые сессии ещё загружаются");
+    }
+    await page.locator(".company-chart-wrap").screenshot({ path: testInfo.outputPath(`urts-month-${theme}-${width}.png`) });
+    // One day of hours is never passed off as M5.
+    await period("1Д");
+    await pick("M5");
+    await expect.poll(bars).toBe(rolled(today, 5).length);
+    await expect(note).not.toContainText("часовыми");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
+test("a month of loaded minutes opens whole too", async ({ page }) => {
+  const trades = SESSIONS.slice(-30).flatMap((day) => minuteTrades(day, every(3)));
+  const { pick, period, bars } = await openUrts(page, { trades: () => trades });
+  await period("1М");
+  await pick("M1");
+  await expect.poll(bars).toBeGreaterThan(2000);
+  await expect(page.getByTestId("company-visible-range")).toHaveAttribute("data-from", /^2026-11-24/);
+  await expect(page.getByTestId("cpc-minute-note")).not.toContainText("часовыми");
 });
 
 test("a share without minute data says so and keeps the way back", async ({ page }) => {

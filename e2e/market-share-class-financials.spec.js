@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { pythonJson } from './helpers/python.js';
 import { readFileSync } from 'node:fs';
+import { readDownload } from './helpers/download.js';
 
 async function openBoard(page, columns, theme = 'light', fixturePath = 'tests/fixtures/uztl_share_classes.json', mirror = false) {
   const fixture = JSON.parse(readFileSync(fixturePath, 'utf8'));
@@ -76,7 +77,7 @@ test('Q3 ROCE uses insurer filings and explains TGPG non-positive capital withou
   const [download] = await Promise.all([
     page.waitForEvent('download'), page.getByRole('button', { name: /Экспорт CSV/ }).click(),
   ]);
-  const csv = readFileSync(await download.path(), 'utf8');
+  const csv = await readDownload(download);
   expect(csv).toContain('Капитал ≤ 0');
   expect(csv).not.toContain('2026Q2');
   const tgpgExport = csv.split(/\r?\n/).find(line => line.startsWith('TGPG;'));
@@ -105,7 +106,7 @@ test('EQQU ROCE and liquidity keep Q3 after daily collector delivery, including 
   const [download] = await Promise.all([
     page.waitForEvent('download'), page.getByRole('button', { name: /Экспорт CSV/ }).click(),
   ]);
-  const csv = readFileSync(await download.path(), 'utf8');
+  const csv = await readDownload(download);
   const line = csv.split(/\r?\n/).find(line => line.startsWith('EQQU;'));
   expect(line).toContain('0,25');
   const calculations = csv.split(/\r?\n/).filter(line => line.startsWith('EQQU ·'));
@@ -140,7 +141,7 @@ for (const theme of ['light', 'dark']) test(`issuer coefficients have no help ma
   const [download] = await Promise.all([
     page.waitForEvent('download'), page.getByRole('button', { name: /Экспорт CSV/ }).click(),
   ]);
-  const csv = readFileSync(await download.path(), 'utf8');
+  const csv = await readDownload(download);
   expect(csv).toContain('2026Q3');
   expect(csv).toContain('× 12 / 9');
   expect(csv).toContain('Операционная прибыль / (Активы - Текущие обязательства)');

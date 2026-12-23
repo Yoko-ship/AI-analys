@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import {test,expect} from '@playwright/test';
 import {readFileSync} from 'node:fs';
+import {readDownload} from './helpers/download.js';
 const report=JSON.parse(readFileSync('e2e/fixtures/ifrs-investor.json','utf8'));
 
 async function setup(page,theme='dark') {
@@ -37,12 +38,12 @@ for(const theme of ['light','dark'])test(`shared IFRS investor has all sections,
   await expect(assets).toBeVisible();
   await expect(ui.locator('tr[data-field="interestRevenue"]')).toHaveCount(0);
   await assets.getByRole('button').last().click();
-  await expect(page.getByRole('dialog')).toContainText('consolidated');
+  await expect(page.getByRole('dialog')).toContainText('IFRS · Group financial statements');
   await expect(page.getByRole('dialog').getByRole('link',{name:'Open source',exact:true})).toHaveAttribute('href',/^https:/);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const [download]=await Promise.all([page.waitForEvent('download'),ui.getByRole('button',{name:'CSV',exact:true}).click()]);
-  const csv=readFileSync(await download.path(),'utf8');
+  const csv=await readDownload(download);
   expect(csv).toContain('млрд UZS');expect(csv).not.toContain('Процентные доходы');
   for(const name of ['CF Cash flows','EQ Equity','RAT Ratios','Dashboards','Notes','Quality']) {
     await ui.getByRole('tab',{name,exact:true}).click();

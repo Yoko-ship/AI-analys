@@ -1224,7 +1224,7 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
             <p className="muted" data-testid="ac-hourly-note">{hourlyNote(source[0].date, lang)}</p>
           )}
           {barMinutes && barMinutes < 60 && !busy && (
-            <p className="muted" data-testid="ac-minute-note">{minuteNote(intraday.since, lang)}</p>
+            <p className="muted" data-testid="ac-minute-note">{minuteNote(intraday.since, lang, source, intraday.market)}</p>
           )}
           {patternsWanted && (patternsAvailable || patternsOn.cycle ? (
             <PatternList data={patternData} signals={shownPatterns} lang={lang} visibleFrom={visFrom} visibleTo={visTo}

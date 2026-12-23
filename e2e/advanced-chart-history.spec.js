@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { every, minuteTrades, rolled } from "./intraday-feed.js";
+import { every, minuteTrades, rolled, withHours } from "./intraday-feed.js";
 import { MEMBER, signIn } from "./member.js";
 
 // The website shows a chart to a signed-in reader only.
@@ -487,6 +487,33 @@ test("the advanced chart draws a share with one or two trades at every interval"
   await page.goto("/chart/BECMP?type=line&range=3m&iv=m5");
   await expect(page.locator(".ac-state")).toContainText("За выбранный период сделки были только в одном интервале");
   expect(errors).toEqual([]);
+});
+
+test("the advanced chart fills a month with hours where minutes are not loaded", async ({ page }) => {
+  const history = priceHistory();
+  const last = history.at(-1).date;
+  const today = minuteTrades(last, every(4), 8000);
+  const hours = history.slice(-30).flatMap((p) => minuteTrades(p.date, every(60), 8000));
+  await page.route("**/api/**", (route) => {
+    const url = new URL(route.request().url());
+    const json = (body) => route.fulfill({ json: body });
+    if (url.pathname === "/api/auth/me") return json({ user: MEMBER });
+    if (url.pathname === "/api/securities") return json({ ok: true, securities: { [TICKER]: SECURITY } });
+    if (url.pathname === `/api/price-history/${TICKER}`) return json({ ok: true, points: history, adjustments: [] });
+    if (url.pathname === `/api/intraday/${TICKER}`) return json({ ok: true, minutes_from: last,
+      market_minutes: { from: last, complete: true }, points: withHours(today, hours, Number(url.searchParams.get("interval"))) });
+    if (url.pathname === `/api/company/${TICKER}/metrics`) return json({ ok: true, quality: { candles_enabled: true } });
+    return json({ ok: true });
+  });
+  await page.goto(`/chart/${TICKER}?type=candle&range=1m&iv=m5`);
+  const bars = async () => Number(await page.locator(".ac-canvas").getAttribute("data-visible-bars"));
+  await expect.poll(bars).toBeGreaterThan(rolled(today, 5).length + 15 * 7);
+  const note = page.getByTestId("ac-minute-note");
+  await expect(note).toContainText("Дни без минутных данных показаны часовыми свечами.");
+  await expect(note).not.toContainText("загружаются");
+  await page.getByRole("button", { name: "1Д", exact: true }).click();
+  await expect.poll(bars).toBe(rolled(today, 5).length);
+  await expect(note).not.toContainText("часовыми");
 });
 
 test("expanding the company chart carries its interval over", async ({ page }) => {

@@ -765,8 +765,10 @@ def get_interval_history(isin: str, days: int, minutes: int) -> list[dict[str, A
 
     Rolled up from the stored minutes, so a day's volume is the same at every
     interval; a bucket nobody traded in has no bar. The hour also has its own
-    store, which reaches back further: each day shows whichever of the two
-    holds more of its shares, the minutes on a tie.
+    store, which reaches back further. At 60 each day shows whichever of the
+    two holds more of its shares, the minutes on a tie. Below that a day
+    without any minutes shows its hours, each marked ``hourly``: left out, it
+    would read as a day without trades. One day never mixes the two.
     """
     bars: dict[tuple[str, int], dict[str, Any]] = {}
     for row in get_minute_history(isin, days):
@@ -783,14 +785,14 @@ def get_interval_history(isin: str, days: int, minutes: int) -> list[dict[str, A
     by_day: dict[str, list[dict[str, Any]]] = {}
     for (day, _), bar in bars.items():
         by_day.setdefault(day, []).append(bar)
-    if minutes == 60:
-        hourly: dict[str, list[dict[str, Any]]] = {}
-        for row in get_intraday_history(isin, days):
-            hourly.setdefault(row["trade_date"], []).append({**row, "minute": row["hour"] * 60})
-        for day, rows in hourly.items():
-            if sum(r["quantity"] or 0 for r in rows) > sum(r["quantity"] for r in by_day.get(day, [])) \
-                    or day not in by_day:
-                by_day[day] = rows
+    hourly: dict[str, list[dict[str, Any]]] = {}
+    for row in get_intraday_history(isin, days):
+        hourly.setdefault(row["trade_date"], []).append({**row, "minute": row["hour"] * 60})
+    for day, rows in hourly.items():
+        if day not in by_day:
+            by_day[day] = rows if minutes == 60 else [{**row, "hourly": True} for row in rows]
+        elif minutes == 60 and sum(r["quantity"] or 0 for r in rows) > sum(r["quantity"] for r in by_day[day]):
+            by_day[day] = rows
     return [bar for day in sorted(by_day) for bar in by_day[day]]
 
 

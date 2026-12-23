@@ -43,20 +43,23 @@ export const carriedInterval = (key, range) => (HOURLY_RANGES.has(range) && inte
 /** Days of bars to ask for: 1Н is five sessions, a longer period all that is stored. */
 export const intradayDays = (range) => (HOURLY_RANGES.has(range) ? 8 : 60);
 
-/** A long period opens on this many of its latest bars; the rest are a drag away. */
+/** A period past 1М opens on this many of its latest bars; the rest are a drag away. */
 const OPEN_BARS = 320;
 
 /**
  * What a chart draws at an interval within the day. `source` is every bar on
  * the canvas, `period` those of the chosen period, `opened` the ones in view at
- * first, and `browse` whether there is anything to drag to.
+ * first, and `browse` whether there is anything to drag to. A bar marked
+ * `hourly` stands in for a day that has no minutes.
  */
 export function intradayView({ bars, daily, range, minutes, cutoff }) {
   const whole = (list) => ({ source: list, period: list, opened: list, browse: false });
   if (range === "1d") {
     // The newest stored session, not the last 24 hours: on a Sunday 1Д is Friday.
-    const last = String(bars.at(-1)?.date || "").slice(0, 10);
-    return whole(last ? bars.filter((bar) => String(bar.date).startsWith(last)) : []);
+    // One day of hours is not a minute chart, so the hours standing in are left out.
+    const own = bars.filter((bar) => !bar.hourly);
+    const last = String(own.at(-1)?.date || "").slice(0, 10);
+    return whole(last ? own.filter((bar) => String(bar.date).startsWith(last)) : []);
   }
   if (range === "1w") {
     if (minutes < 60) return whole(inPeriod(bars, cutoff));
@@ -68,7 +71,7 @@ export function intradayView({ bars, daily, range, minutes, cutoff }) {
   }
   const inside = inPeriod(bars, cutoff);
   const period = inside.length ? inside : bars;
-  return { source: bars, period, opened: period.slice(-OPEN_BARS), browse: bars.length > 0 };
+  return { source: bars, period, opened: range === "1m" ? period : period.slice(-OPEN_BARS), browse: bars.length > 0 };
 }
 
 const tashkent = (date) => new Date(date.getTime() + 5 * 3_600_000);
@@ -84,7 +87,8 @@ export function sessionIsOpen(date) {
 }
 
 const sameBar = (a, b) => a.date === b.date && a.open === b.open && a.high === b.high
-  && a.low === b.low && a.close === b.close && a.volume === b.volume && a.turnover === b.turnover;
+  && a.low === b.low && a.close === b.close && a.volume === b.volume && a.turnover === b.turnover
+  && Boolean(a.hourly) === Boolean(b.hourly);
 
 /** `held` with the days a refresh read put in place of its own. The same array
  * comes back when nothing is new, so nothing is redrawn. */

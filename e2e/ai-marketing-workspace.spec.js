@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { workspace } from './helpers/marketing-workspace.js';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
+import { readDownloadBytes } from './helpers/download.js';
 
 test.afterEach(async ({}, info) => {
   if (!existsSync(info.outputPath('marketing.website-fixture.json'))) return;
@@ -748,6 +749,7 @@ for (const width of [1440, 390]) test(`owner calculates freezes and compares rep
   await page.getByRole('button', { name: 'Настроить расчёты' }).click();
   await page.getByLabel('Среда данных').selectOption('test');
   await page.getByRole('button', { name: 'Сохранить правила расчёта' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);   // the page behind an open dialog takes no typing
   await page.getByLabel('Начало отчёта').fill('2025-01-06');
   await page.getByLabel('Конец отчёта, не включая').fill('2025-01-13');
   await page.getByRole('button', { name: 'Рассчитать период' }).click();
@@ -764,6 +766,7 @@ for (const width of [1440, 390]) test(`owner calculates freezes and compares rep
   await page.getByRole('button', { name: 'Импортировать события' }).click();
   await page.getByLabel('Подтверждённая выгрузка JSON').fill(JSON.stringify({ events, coverage }));
   await page.getByRole('button', { name: 'Сохранить выгрузку' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);   // the page behind an open dialog takes no typing
   await page.getByRole('button', { name: 'Рассчитать период' }).click();
   await expect(registrations.locator('strong').first()).toHaveText('1');
   const post = page.getByRole('table', { name: 'Наблюдения по материалам' }).getByRole('row').filter({ hasText: 'post-1' });
@@ -796,6 +799,7 @@ for (const width of [1440, 390]) test(`owner calculates freezes and compares rep
   await page.getByRole('button', { name: 'Импортировать события' }).click();
   await page.getByLabel('Подтверждённая выгрузка JSON').fill(JSON.stringify({ corrections: [{ event_id: 'expense', dataset: 'test', replacement: { ...events[2], amount: 300000 }, expected_version: 0, reason: 'Уточнён счёт за рекламу' }] }));
   await page.getByRole('button', { name: 'Сохранить выгрузку' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);   // the page behind an open dialog takes no typing
   await page.getByLabel('Причина пересчёта').fill('Исправлены исходные расходы');
   await page.getByRole('button', { name: 'Создать пересчитанный снимок' }).click();
   await expect(page.getByRole('article', { name: 'Стоимость регистрации', exact: true }).locator('strong').first()).toHaveText(/150\s000/);
@@ -803,6 +807,7 @@ for (const width of [1440, 390]) test(`owner calculates freezes and compares rep
   await page.getByRole('button', { name: 'Настроить расчёты' }).click();
   await page.getByLabel('Окно атрибуции, дней').fill('30');
   await page.getByRole('button', { name: 'Сохранить правила расчёта' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);   // the page behind an open dialog takes no typing
   await page.getByRole('button', { name: 'Рассчитать период' }).click();
   await page.getByRole('button', { name: 'Сравнить отчёты' }).click();
   await expect(page.getByRole('region', { name: 'Сравнение отчётов' })).toContainText('Расчёты несопоставимы');
@@ -906,6 +911,7 @@ for (const width of [1440, 390]) test(`unknown acquisition stays unavailable unt
     { ...common, id: 'late-source', kind: 'visit', subject_id: 'customer', channel: 'telegram', at: '2025-01-06T22:00:00Z', source: 'verified-landing' },
   ] }));
   await page.getByRole('button', { name: 'Сохранить выгрузку' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);   // the page behind an open dialog takes no typing
   await page.getByLabel('Причина пересчёта').fill('Восстановлена связь регистрации с источником');
   await page.getByRole('button', { name: 'Создать пересчитанный снимок' }).click();
   await expect(roas.locator('strong').first()).toHaveText('5 ×');
@@ -978,6 +984,7 @@ for (const width of [1440, 390]) test(`metric completeness follows its own obser
   await page.getByLabel('Подтверждённая выгрузка JSON').fill(JSON.stringify({ coverage: [{ ...coverage, categories: ['payments', 'activity'],
     ends_on: '2025-01-15', through: '2025-01-14T00:00:00Z', reference: 'Окна когорты сверены до последнего дня' }] }));
   await page.getByRole('button', { name: 'Сохранить выгрузку' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);   // the page behind an open dialog takes no typing
   await page.getByLabel('Причина пересчёта').fill('Подтверждено полное окно когорты');
   await page.getByRole('button', { name: 'Создать пересчитанный снимок' }).click();
   await expect(conversion.locator('strong').first()).toHaveText('100 %');
@@ -1039,6 +1046,7 @@ for (const width of [1440, 390]) test(`financial reconciliation preserves eviden
   await page.getByLabel('Подтверждённая выгрузка JSON').fill(JSON.stringify({ corrections: [{ event_id: 'refund', dataset: 'test',
     replacement: { ...refund, amount: 20000 }, reason: 'Проверена исходная транзакция возврата', expected_version: 0 }] }));
   await page.getByRole('button', { name: 'Сохранить выгрузку' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);   // the page behind an open dialog takes no typing
   await page.getByLabel('Причина пересчёта').fill('Сверен возврат');
   await page.getByRole('button', { name: 'Создать пересчитанный снимок' }).click();
   await expect(revenue.locator('strong').first()).toHaveText(/100\s000 UZS/);
@@ -1099,6 +1107,8 @@ for (const width of [1440, 390]) test(`marketing overview and account settings f
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: info.outputPath(`marketing-settings-${width}.png`), fullPage: true });
   await page.reload();
+  await expect(page.getByRole('heading', { name: 'Настройки', exact: true })).toBeVisible();
+  await page.keyboard.press('Home');   // a reload keeps the reader's place, which is below the tabs
   // Scroll offsets round to device pixels; a hidden selected tab had ratio 0.
   await expect(page.getByRole('navigation', { name: 'Разделы маркетинга' }).getByRole('button', { name: 'Настройки', exact: true })).toBeInViewport({ ratio: 0.99 });
   expect(errors).toEqual([]);
@@ -1556,7 +1566,7 @@ for (const chart of [false, true]) test(`owner renders and downloads real ${char
   await dialog.getByRole('link', { name: 'Скачать файл', exact: true }).click();
   const imageFile = await imageDownload;
   expect(imageFile.suggestedFilename()).toMatch(/\.jpg$/);
-  const jpeg = readFileSync(await imageFile.path());
+  const jpeg = await readDownloadBytes(imageFile);
   expect([jpeg[0], jpeg[1], jpeg[2]]).toEqual([0xff, 0xd8, 0xff]);
   await expect(dialog).toContainText('UZS/share');
   if (chart) {
@@ -1572,9 +1582,11 @@ for (const chart of [false, true]) test(`owner renders and downloads real ${char
   await card.getByRole('button', { name: 'Скачать черновик ZIP', exact: true }).click();
   const archiveFile = await download;
   expect(archiveFile.suggestedFilename()).toMatch(/\.zip$/);
+  const archivePath = info.outputPath('draft.zip');
+  await archiveFile.saveAs(archivePath);
   const python = process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python';
   const exported = JSON.parse(execFileSync(python, ['-X', 'utf8', '-c',
-    "import json,sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); print(json.dumps({'text':z.read('draft.txt').decode(),'package':json.loads(z.read('material.json'))}))", await archiveFile.path()], { encoding: 'utf8' }));
+    "import json,sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); print(json.dumps({'text':z.read('draft.txt').decode(),'package':json.loads(z.read('material.json'))}))", archivePath], { encoding: 'utf8' }));
   const preview = callApi({ method: 'GET', path: `/api/admin/ai-marketing/candidates/${material.id}/publication-preview` }).body;
   expect(exported.text).toBe(preview.text);
   expect(exported.text).toContain(preview.tracked_destination);

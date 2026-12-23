@@ -1,5 +1,6 @@
 // Both news feeds and the calendar share the page's navigation row.
 import { readFileSync } from "node:fs";
+import { readDownload } from "./helpers/download.js";
 import { execFileSync } from "node:child_process";
 import { test, expect } from "@playwright/test";
 
@@ -484,7 +485,7 @@ for (const width of [390,1440]) test(`an event opens beside the page and can be 
   await card.getByRole('button',{name:'Добавить в мой календарь',exact:true}).click();
   const file = await saved;
   expect(file.suggestedFilename()).toBe('uzstock-2026-11-18.ics');
-  expect(readFileSync(await file.path(),'utf8')).toContain('DTSTART;VALUE=DATE:20261118');
+  expect(await readDownload(file)).toContain('DTSTART;VALUE=DATE:20261118');
   await page.keyboard.press('Escape');
   await expect(card).toHaveCount(0);
   await expect(opened).toBeFocused();

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CHART_INTERVALS, carriedInterval, defaultInterval, intervalAllowed, parseInterval, sessionIsOpen, withLatest } from "../frontend/src/lib/chartIntervals.js";
+import { CHART_INTERVALS, carriedInterval, defaultInterval, intervalAllowed, intradayView, parseInterval, sessionIsOpen, withLatest } from "../frontend/src/lib/chartIntervals.js";
 
 const allowed = (range, custom) => CHART_INTERVALS.map((i) => i.key).filter((key) => intervalAllowed(key, range, custom));
 
@@ -42,4 +42,35 @@ test("a refresh replaces the day it read and nothing before it", () => {
   assert.equal(withLatest(held, held.slice(1).map((b) => ({ ...b }))), held);   // nothing new: nothing redrawn
   const fresh = [bar("2026-12-23T10:00"), bar("2026-12-23T10:05", 2), bar("2026-12-23T10:10")];
   assert.deepEqual(withLatest(held, fresh), [held[0], ...fresh]);
+});
+
+// 23.12.2026, URTS: minutes for the last session only, hours for the month before it.
+const session = (day, count, extra = {}) => Array.from({ length: count }, (_, i) => ({
+  date: `${day}T${String(10 + Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}`, close: 1, ...extra }));
+const month = Array.from({ length: 22 }, (_, i) => `2026-12-${String(i + 2).padStart(2, "0")}`);
+const view = (bars, range, minutes = 5) => intradayView({ bars, daily: [], range, minutes, cutoff: "2026-12-01" });
+
+test("a month opens whole at a minute interval, a longer period on its latest bars", () => {
+  const bars = month.flatMap((day) => session(day, 100));
+  assert.equal(view(bars, "1m", 1).opened.length, 2200);
+  assert.equal(view(bars, "1m", 1).browse, true);
+  for (const range of ["3m", "6m", "1y", "max"]) assert.equal(view(bars, range, 1).opened.length, 320);
+});
+
+test("hours standing in for a day without minutes fill the month and never pass for 1Д's minutes", () => {
+  const hours = month.slice(0, -1).flatMap((day) => session(day, 7, { hourly: true }));
+  const bars = [...hours, ...session(month.at(-1), 30)];
+  assert.equal(view(bars, "1m").opened.length, bars.length);
+  assert.equal(view(bars, "1w").opened.length, bars.length);
+  assert.deepEqual(view(bars, "1d").opened, bars.slice(-30));
+  assert.deepEqual(view(hours, "1d").opened, []);
+  // Today's minutes not in yet: the last session that has them, not today's hours.
+  assert.deepEqual(view([...session("2026-12-22", 5), ...session("2026-12-23", 2, { hourly: true })], "1d").opened,
+    session("2026-12-22", 5));
+});
+
+test("minutes replace the hour that stood in for them even at the same figures", () => {
+  const held = [{ date: "2026-12-23T10:00", close: 1, hourly: true }];
+  const fresh = [{ date: "2026-12-23T10:00", close: 1, hourly: false }];
+  assert.deepEqual(withLatest(held, fresh), fresh);
 });

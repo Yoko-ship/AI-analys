@@ -584,54 +584,56 @@ def _upper_first(text: str) -> str:
     return text[:1].upper() + text[1:] if text else text
 
 
+# The statement lines each kind files, as (stored field, its name in that form).
+# One stored field is a different line of a different form: a bank's
+# ``gross_profit`` is its net income before operating expenses.
+_REVENUE = ("revenue", ("Выручка", "Tushum", "Revenue"))
+_NET_INCOME = ("net_income", ("Чистая прибыль", "Sof foyda", "Net income"))
+_OPERATING_INCOME = ("operating_income", ("Операционная прибыль", "Operatsion foyda", "Operating income"))
+RESULT_LINES: dict[str, tuple] = {
+    BANK: (("revenue", ("Процентные доходы", "Foizli daromadlar", "Interest income")),
+           ("gross_profit", ("Чистый доход до операционных расходов", "Operatsion xarajatlargacha sof daromad",
+                             "Net income before operating expenses")),
+           ("operating_expenses", ("Операционные расходы", "Operatsion xarajatlar", "Operating expenses")),
+           _NET_INCOME),
+    INSURANCE: (("revenue", ("Доходы от страховой деятельности", "Sug‘urta faoliyati daromadlari", "Insurance revenue")),
+                ("operating_income", ("Операционный результат", "Operatsion natija", "Operating result")),
+                _NET_INCOME),
+    FUND: (("net_income", ("Результат периода (изменение NAV от операций)", "Davr natijasi (NAV o‘zgarishi)",
+                           "Result for the period (change in NAV from operations)")),
+           ("operating_expenses", ("Расходы фонда", "Fond xarajatlari", "Fund expenses"))),
+    FINANCIAL: (("revenue", ("Доходы", "Daromadlar", "Income")), _OPERATING_INCOME, _NET_INCOME),
+    INDUSTRY: (_REVENUE, ("gross_profit", ("Валовая прибыль", "Yalpi foyda", "Gross profit")),
+               _OPERATING_INCOME, _NET_INCOME),
+}
+
+_ASSETS = ("total_assets", ("Активы", "Aktivlar", "Assets"))
+_LIABILITIES = ("total_liabilities", ("Обязательства", "Majburiyatlar", "Liabilities"))
+_EQUITY = ("total_equity", ("Собственный капитал", "Xususiy kapital", "Equity"))
+_CASH = ("cash", ("Денежные средства", "Pul mablag‘lari", "Cash"))
+_COMMON_BALANCE = (_ASSETS, _LIABILITIES, _EQUITY, _CASH)
+BALANCE_LINES: dict[str, tuple] = {
+    BANK: _COMMON_BALANCE, FINANCIAL: _COMMON_BALANCE, INDUSTRY: _COMMON_BALANCE,
+    INSURANCE: (_ASSETS, ("total_liabilities", ("Обязательства, включая страховые резервы",
+                                                "Majburiyatlar (sug‘urta zaxiralari bilan)",
+                                                "Liabilities incl. insurance reserves")), _EQUITY, _CASH),
+    FUND: (("total_equity", ("Чистые активы (NAV)", "Sof aktivlar (NAV)", "Net assets (NAV)")),
+           _ASSETS, _CASH, _LIABILITIES),
+}
+
+
+def _line_amount(values: dict[str, Any], key: str) -> float | None:
+    """A line's amount; an expense line is filed with either sign and stated as an amount."""
+    value = _num(values.get(key))
+    return abs(value) if value is not None and key == "operating_expenses" else value
+
+
 def _amount_parts(subject: Subject, lang: str) -> tuple[list[str], list[str]]:
-    v = subject.values
-    kind = subject.kind
+    def parts(lines: tuple) -> list[str]:
+        amounts = ((names, _line_amount(subject.values, key)) for key, names in lines)
+        return [f"{tr(lang, *names)}: {fmt_money(amount, lang)}" for names, amount in amounts if amount is not None]
 
-    def item(ru: str, uz: str, en: str, key: str) -> str | None:
-        value = _num(v.get(key))
-        if value is None:
-            return None
-        # An expense line is filed with either sign; it is stated as an amount.
-        return f"{tr(lang, ru, uz, en)}: {fmt_money(abs(value) if key == 'operating_expenses' else value, lang)}"
-
-    if kind == BANK:
-        flows = [item("Процентные доходы", "Foizli daromadlar", "Interest income", "revenue"),
-                 item("Чистый доход до операционных расходов", "Operatsion xarajatlargacha sof daromad",
-                      "Net income before operating expenses", "gross_profit"),
-                 item("Операционные расходы", "Operatsion xarajatlar", "Operating expenses", "operating_expenses"),
-                 item("Чистая прибыль", "Sof foyda", "Net income", "net_income")]
-    elif kind == INSURANCE:
-        flows = [item("Доходы от страховой деятельности", "Sug‘urta faoliyati daromadlari", "Insurance revenue", "revenue"),
-                 item("Операционный результат", "Operatsion natija", "Operating result", "operating_income"),
-                 item("Чистая прибыль", "Sof foyda", "Net income", "net_income")]
-    elif kind == FUND:
-        flows = [item("Результат периода (изменение NAV от операций)", "Davr natijasi (NAV o‘zgarishi)",
-                      "Result for the period (change in NAV from operations)", "net_income"),
-                 item("Расходы фонда", "Fond xarajatlari", "Fund expenses", "operating_expenses")]
-    elif kind == FINANCIAL:
-        flows = [item("Доходы", "Daromadlar", "Income", "revenue"),
-                 item("Операционная прибыль", "Operatsion foyda", "Operating income", "operating_income"),
-                 item("Чистая прибыль", "Sof foyda", "Net income", "net_income")]
-    else:
-        flows = [item("Выручка", "Tushum", "Revenue", "revenue"),
-                 item("Валовая прибыль", "Yalpi foyda", "Gross profit", "gross_profit"),
-                 item("Операционная прибыль", "Operatsion foyda", "Operating income", "operating_income"),
-                 item("Чистая прибыль", "Sof foyda", "Net income", "net_income")]
-    if kind == FUND:
-        balance = [item("Чистые активы (NAV)", "Sof aktivlar (NAV)", "Net assets (NAV)", "total_equity"),
-                   item("Активы", "Aktivlar", "Assets", "total_assets"),
-                   item("Денежные средства", "Pul mablag‘lari", "Cash", "cash"),
-                   item("Обязательства", "Majburiyatlar", "Liabilities", "total_liabilities")]
-    else:
-        balance = [item("Активы", "Aktivlar", "Assets", "total_assets"),
-                   item("Обязательства" if kind != INSURANCE else "Обязательства, включая страховые резервы",
-                        "Majburiyatlar" if kind != INSURANCE else "Majburiyatlar (sug‘urta zaxiralari bilan)",
-                        "Liabilities" if kind != INSURANCE else "Liabilities incl. insurance reserves",
-                        "total_liabilities"),
-                   item("Собственный капитал", "Xususiy kapital", "Equity", "total_equity"),
-                   item("Денежные средства", "Pul mablag‘lari", "Cash", "cash")]
-    return [p for p in flows if p], [p for p in balance if p]
+    return parts(RESULT_LINES[subject.kind]), parts(BALANCE_LINES[subject.kind])
 
 
 def _revenue_names(kind: str) -> tuple[str, str, str]:
@@ -1024,16 +1026,77 @@ def recommendation_sections(subject: Subject, lang: str) -> dict[str, str]:
     }
 
 
-def comparison_rows(left: Subject, right: Subject) -> list[dict[str, Any]]:
-    rows = []
-    for key in dict.fromkeys((*left.metrics, *right.metrics)):
-        rows.append({"metric": key, "left": _num(left.metrics.get(key)), "right": _num(right.metrics.get(key)),
-                     "annualized": key in ANNUALIZED_METRICS and left.annualized})
-    for key in ("total_assets", "total_equity", "net_income", "revenue"):
-        if left.kind == FUND and key == "revenue":
-            continue
-        rows.append({"metric": key, "left": _num(left.values.get(key)), "right": _num(right.values.get(key)),
-                     "money": True})
+COMPARISON_GROUPS = {
+    "result": ("Финансовый результат", "Moliyaviy natija", "Financial result"),
+    "balance": ("Баланс", "Balans", "Balance sheet"),
+    "returns": ("Рентабельность и расходы", "Rentabellik va xarajatlar", "Profitability and costs"),
+    "stability": ("Устойчивость и риск", "Barqarorlik va risk", "Stability and risk"),
+    "growth": ("К тому же периоду прошлого года", "O‘tgan yilning shu davriga nisbatan",
+               "Against the same period a year earlier"),
+}
+_RETURN_METRICS = frozenset({"ROA", "ROE", "net_margin", "gross_margin", "operating_margin",
+                             "nav_return", "cost_to_income", "expense_ratio"})
+_COMPARISON_RATIOS = {
+    "gross_margin": ("Валовая маржа", "Yalpi marja", "Gross margin"),
+    "operating_margin": ("Операционная маржа", "Operatsion marja", "Operating margin"),
+    "current_ratio": ("Текущая ликвидность", "Joriy likvidlik", "Current ratio"),
+}
+
+
+def _commercial_ratios(values: dict[str, Any]) -> dict[str, float | None]:
+    """The ratios only the commercial form's lines give, unknown without a positive base."""
+    def over(top: Any, bottom: Any, factor: float) -> float | None:
+        top, bottom = _num(top), _num(bottom)
+        return round(top / bottom * factor, 2) if top is not None and bottom is not None and bottom > 0 else None
+
+    return {"gross_margin": over(values.get("gross_profit"), values.get("revenue"), 100),
+            "operating_margin": over(values.get("operating_income"), values.get("revenue"), 100),
+            "current_ratio": over(values.get("current_assets"), values.get("current_liabilities"), 1)}
+
+
+def _growth(current: Any, previous: Any) -> float | None:
+    """Growth in percent, where the base makes one: positive, and not a sliver of the new value."""
+    cur, prev = _num(current), _num(previous)
+    if cur is None or prev is None or prev <= 0 or abs(cur) / prev >= TIMES_THRESHOLD:
+        return None
+    return round(change_pct(cur, prev), 2)
+
+
+def comparison_rows(left: Subject, right: Subject, lang: str) -> list[dict[str, Any]]:
+    """Every indicator two organizations of one kind can be compared on.
+
+    Amounts are in thousand UZS. A figure one side does not state is null; a
+    line neither states is left out.
+    """
+    kind = left.kind
+    rows: list[dict[str, Any]] = []
+
+    def add(metric: str, names: tuple[str, str, str], group: str, unit: str, a: Any, b: Any) -> None:
+        a, b = _num(a), _num(b)
+        if a is None and b is None:
+            return
+        rows.append({"metric": metric, "label": tr(lang, *names), "group": group,
+                     "group_label": tr(lang, *COMPARISON_GROUPS[group]), "unit": unit, "money": unit == "money",
+                     "annualized": metric in ANNUALIZED_METRICS and left.annualized, "left": a, "right": b})
+
+    for group, lines in (("result", RESULT_LINES[kind]), ("balance", BALANCE_LINES[kind])):
+        for key, names in lines:
+            add(key, names, group, "money", _line_amount(left.values, key), _line_amount(right.values, key))
+
+    ratios = [(key, METRIC_LABELS[key], left.metrics.get(key), right.metrics.get(key)) for key in METRIC_KEYS[kind]]
+    if kind == INDUSTRY:
+        a, b = _commercial_ratios(left.values), _commercial_ratios(right.values)
+        ratios += [(key, names, a[key], b[key]) for key, names in _COMPARISON_RATIOS.items()]
+    for group in ("returns", "stability"):
+        for key, names, a, b in ratios:
+            if (key in _RETURN_METRICS) == (group == "returns"):
+                add(key, names, group, "multiple" if key in MULTIPLE_METRICS or key == "current_ratio" else "percent", a, b)
+
+    for key, (ru, uz, en) in RESULT_LINES[kind]:
+        if key in ("revenue", "net_income"):
+            add(f"{key}_growth", (f"{ru}, г/г", f"{uz}, yillik o‘zgarish", f"{en}, YoY"), "growth", "percent",
+                _growth(left.values.get(key), left.prev_values.get(key)),
+                _growth(right.values.get(key), right.prev_values.get(key)))
     return rows
 
 

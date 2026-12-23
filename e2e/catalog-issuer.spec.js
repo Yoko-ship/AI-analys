@@ -5,6 +5,7 @@
 // what the server sends for real filings (tests/test_catalog_issuer_payloads.py).
 import {test,expect} from '@playwright/test';
 import {readFileSync} from 'node:fs';
+import {readDownload,readDownloadBytes} from './helpers/download.js';
 import {readWorkbook} from './helpers/xlsx.js';
 
 const payloads=JSON.parse(readFileSync(new URL('../tests/fixtures/catalog_issuer_payloads.json',import.meta.url),'utf8'));
@@ -173,12 +174,12 @@ test('«Кварталы»: three-month columns, read once when asked and kept o
   // The download is the table as shown, withdrawn quarters included as blanks.
   const [file]=await Promise.all([page.waitForEvent('download'),(async()=>{await issuer.getByRole('button',{name:'Скачать ▾'}).click();await issuer.getByRole('menuitem',{name:'CSV'}).click();})()]);
   expect(file.suggestedFilename()).toBe('CBSK-income-quarters.csv');
-  const csv=readFileSync(await file.path(),'utf8');
+  const csv=await readDownload(file);
   expect(csv).toContain('3 кв. 2026');
   expect(csv).toMatch(/Чистая выручка от реализации.*23,4/);
   const [book]=await Promise.all([page.waitForEvent('download'),(async()=>{await issuer.getByRole('button',{name:'Скачать ▾'}).click();await issuer.getByRole('menuitem',{name:'Excel (XLSX)'}).click();})()]);
   expect(book.suggestedFilename()).toBe('CBSK-income-quarters.xlsx');
-  const {values}=readWorkbook(readFileSync(await book.path()));
+  const {values}=readWorkbook(await readDownloadBytes(book));
   expect(values.find(r=>r[0]==='Показатель').at(-1)).toBe('3 кв. 2026');
   expect(values.find(r=>/^Чистая выручка от реализации/.test(r[0])).at(-1)).toBeCloseTo(23.425017,6);
   await issuer.getByRole('tablist',{name:'Разделы эмитента'}).getByRole('tab',{name:'Баланс',exact:true}).click();
@@ -465,19 +466,70 @@ test('«Разобрать отчёт» picks the latest report and starts the c
     await expect(page.getByText(old,{exact:true})).toHaveCount(0);
 });
 
-test('«Сравнение компаний» compares with the closest peer without asking for one',async({page})=>{
-  const posts=[];
-  await setup(page,{func:'CF',posts});
-  await page.route('**/api/catalog/peers/ABKZ?**',route=>route.fulfill({json:{ok:true,peers:[{ticker:'CBSK',company_name:'«Чиланзарский строительный комбинат»'}]}}));
-  const issuer=page.getByTestId('issuer-page');
-  await issuer.getByRole('button',{name:'Разобрать отчёт'}).click();
-  await issuer.getByRole('menuitem',{name:'Сравнение компаний'}).click();
-  await expect.poll(()=>posts.length).toBe(1);
-  expect(posts[0]).toMatchObject({ticker:'ABKZ',year:2026,quarter:3,analysis_type:'multi_company',compare_ticker:'CBSK'});
-});
+// The server's answer in its own shape (server/catalog/analysis.py comparison_rows): ABKZ's nine months of 2026.
+const compared=(body,i)=>{
+  const pick=(...names)=>names[i],row=(metric,names,group,unit,left,right,annualized=false)=>({metric,label:pick(...names),group,
+    group_label:pick(...{result:['Финансовый результат','Moliyaviy natija','Financial result'],balance:['Баланс','Balans','Balance sheet'],
+      returns:['Рентабельность и расходы','Rentabellik va xarajatlar','Profitability and costs'],stability:['Устойчивость и риск','Barqarorlik va risk','Stability and risk'],
+      growth:['К тому же периоду прошлого года','O‘tgan yilning shu davriga nisbatan','Against the same period a year earlier']}[group]),
+    unit,money:unit==='money',annualized,left,right});
+  return {ok:true,analysis_type:'multi_company',ticker:'ABKZ',company_name:'Andijon biokimyo zavodi',year:2026,quarter:3,compare_ticker:body.compare_ticker,
+    compare_company_name:body.compare_ticker==='CBSK'?'Chilonzor buyum savdo':'AGMK',
+    sections:{'СРАВНЕНИЕ':'ROA: 6,2% против 9,1%.','СКОРИНГ':'Andijon biokimyo zavodi — 53/100; второй — 70/100.'},
+    comparison:{scores:{ABKZ:{value:53},[body.compare_ticker]:{value:70}},rows:[
+      row('revenue',['Выручка','Tushum','Revenue'],'result','money',112957111,58200000),
+      row('gross_profit',['Валовая прибыль','Yalpi foyda','Gross profit'],'result','money',17826767,null),
+      row('net_income',['Чистая прибыль','Sof foyda','Net income'],'result','money',6317281,-812000),
+      row('total_assets',['Активы','Aktivlar','Assets'],'balance','money',136766523,1450000000),
+      row('ROE',['ROE','ROE','ROE'],'returns','percent',8.89,-1.5,true),
+      row('current_ratio',['Текущая ликвидность','Joriy likvidlik','Current ratio'],'stability','multiple',2.52,1.1),
+      row('revenue_growth',['Выручка, г/г','Tushum, yillik o‘zgarish','Revenue, YoY'],'growth','percent',16.09,null)]}};
+};
+
+for(const [i,language,width] of [[0,'ru',1440],[0,'ru',390],[1,'uz',390],[2,'en',1440]])
+  test(`«Сравнение компаний» lists every indicator beside the closest peer's (${language}, ${width}px)`,async({page},testInfo)=>{
+    const posts=[];
+    await setup(page,{func:'CF',language,width});
+    await page.route('**/api/catalog/peers/ABKZ?**',route=>route.fulfill({json:{ok:true,peers:[{ticker:'CBSK',company_name:'Chilonzor buyum savdo'},{ticker:'AGMKP',company_name:'AGMK'}]}}));
+    await page.route('**/api/catalog/analyze',route=>{const body=route.request().postDataJSON();posts.push(body);return route.fulfill({json:compared(body,i)});});
+    const issuer=page.getByTestId('issuer-page');
+    await issuer.getByRole('button',{name:i?DICT['Разобрать отчёт'][i-1]:'Разобрать отчёт'}).click();
+    await issuer.getByRole('menuitem',{name:i?DICT['Сравнение компаний'][i-1]:'Сравнение компаний'}).click();
+    await expect.poll(()=>posts.length).toBe(1);
+    expect(posts[0]).toMatchObject({ticker:'ABKZ',year:2026,quarter:3,analysis_type:'multi_company',compare_ticker:'CBSK'});
+
+    const result=page.locator('#catalog-analysis'),table=result.getByRole('table');
+    await expect(table.getByRole('columnheader',{name:'Andijon biokimyo zavodi'})).toBeVisible();
+    await expect(table.getByRole('columnheader',{name:'Chilonzor buyum savdo'})).toBeVisible();
+    const cells=await table.locator('tbody tr[data-metric]').evaluateAll(rows=>Object.fromEntries(rows.map(r=>[r.dataset.metric,[...r.cells].map(c=>c.innerText.replace(/\s+/g,' ').trim())])));
+    const bn=['млрд сум','mlrd so‘m','bn UZS'][i],mn=['млн сум','mln so‘m','mn UZS'][i],n=s=>i===2?s.replace(/ /g,',').replace(/,(\d{1,2})$/,'.$1'):s;
+    expect(cells.revenue).toEqual([`${['Выручка','Tushum','Revenue'][i]}, ${bn}`,n('113'),n('58,2')]);
+    expect(cells.gross_profit.slice(1)).toEqual([n('17,8'),'—']);
+    // The smaller of the two names the unit, so neither rounds away to nought.
+    expect(cells.net_income[0]).toContain(mn);
+    expect(cells.net_income.slice(1)).toEqual([i===2?'6,317.3':'6 317,3','−812']);
+    expect(cells.total_assets.slice(1)).toEqual([n('136,8'),i===2?'1,450':'1 450']);
+    expect(cells.ROE).toEqual([`ROE, ${['в годовом выражении','yillik hisobda','annualised'][i]}`,n('8,89%'.replace('%',''))+'%',n('-1,5'.replace('-','−'))+'%']);
+    expect(cells.current_ratio.slice(1)).toEqual([n('2,52')+'×',n('1,1')+'×']);
+    expect(cells.revenue_growth.slice(1)).toEqual(['+'+n('16,09')+'%','—']);
+    for(const group of [['Финансовый результат','Moliyaviy natija','Financial result'],['Баланс','Balans','Balance sheet'],['Устойчивость и риск','Barqarorlik va risk','Stability and risk']])
+      await expect(table.locator('.catalog-peer-group').getByText(group[i],{exact:true})).toBeVisible();
+    // Both companies are in view without a sideways scroll, on a phone too.
+    expect(await table.evaluate(t=>t.getBoundingClientRect().right<=t.parentElement.getBoundingClientRect().right+1)).toBe(true);
+    // The scores stay; the sentence listing the same ratios does not repeat the table.
+    await expect(result).toContainText('53/100');
+    await expect(result).toContainText('70/100');
+    await expect(result).not.toContainText('6,2% против 9,1%');
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await result.screenshot({path:testInfo.outputPath(`comparison-${language}-${width}.png`)});
+
+    await result.getByLabel(['Сравнить с:','Bilan solishtiring:','Compare with:'][i]).selectOption('AGMKP');
+    await expect(table.getByRole('columnheader',{name:'AGMK'})).toBeVisible();
+    expect(posts.map(post=>post.compare_ticker)).toEqual(['CBSK','AGMKP']);
+  });
 
 const downloaded=async(page,click)=>{const [file]=await Promise.all([page.waitForEvent('download'),click()]);
-  return {name:file.suggestedFilename(),...readWorkbook(readFileSync(await file.path()))};};
+  return {name:file.suggestedFilename(),...readWorkbook(await readDownloadBytes(file))};};
 const headAt=(values,first)=>values.findIndex(r=>r[0]===first);
 
 test('bank peers download as an Excel workbook: a column per metric, numbers as numbers, the bank itself marked',async({page})=>{

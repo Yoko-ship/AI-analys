@@ -224,7 +224,11 @@ def _scale_ratio(a: Any, b: Any) -> float | None:
 
 def comparable_peers(ticker: str, kind: str, form: str, year: int, quarter: int,
                      own_assets: Any, sectors: dict[str, Any]) -> list[dict[str, Any]]:
-    """Peers a comparison may be run against: same kind, same period, similar scale."""
+    """Peers a comparison may be run against: same kind, same period, similar scale.
+
+    The nearest in assets comes first (the page compares with it unasked); one
+    whose scale is unknown comes last.
+    """
     own = set(_siblings(ticker)) | {ticker}
     out = []
     for peer in peer_periods(kind, form, year, quarter, sectors):
@@ -233,9 +237,10 @@ def comparable_peers(ticker: str, kind: str, form: str, year: int, quarter: int,
         ratio = _scale_ratio(own_assets, peer.get("total_assets"))
         if ratio is not None and ratio > PEER_SCALE_LIMIT:
             continue
-        out.append({"ticker": peer["ticker"], "company_name": peer["company_name"],
-                    "total_assets": peer.get("total_assets")})
-    return sorted(out, key=lambda p: p["company_name"])
+        out.append((ratio is None, ratio or 0, peer["company_name"],
+                    {"ticker": peer["ticker"], "company_name": peer["company_name"],
+                     "total_assets": peer.get("total_assets")}))
+    return [peer for *_, peer in sorted(out, key=lambda item: item[:3])]
 
 
 # ---------------------------------------------------------------------------
@@ -422,7 +427,7 @@ def analyze(payload: Any, approved: dict[str, Any], sectors: dict[str, Any]) -> 
         result.update({
             "compare_ticker": compare_ticker, "compare_company_name": other_name,
             "sections": catalog_analysis.multi_company_sections(subject, other, lang),
-            "comparison": {"rows": catalog_analysis.comparison_rows(subject, other),
+            "comparison": {"rows": catalog_analysis.comparison_rows(subject, other, lang),
                            "scores": {ticker: subject.score, compare_ticker: other.score}},
             "metrics": subject.metrics,
         })

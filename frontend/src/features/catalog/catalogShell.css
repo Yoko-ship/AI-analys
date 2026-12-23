@@ -81,6 +81,16 @@ html[data-theme="light"] body:has(.catalog-shell),html[data-theme="light"] body:
 #root .catalog-shell .catalog-analysis{margin-top:14px}
 #root .catalog-shell .catalog-analysis-status,#root .catalog-shell .catalog-analysis-error{margin:0;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--panel);font-size:13px}
 #root .catalog-shell .catalog-analysis-error{color:var(--danger)}
+#root .catalog-shell .catalog-peer-pick{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px;font-size:13px;color:var(--muted)}
+#root .catalog-shell .catalog-peer-pick select{max-width:100%;min-height:36px;padding:6px 10px;border:1px solid var(--border);border-radius:8px;background:var(--panel);color:var(--text)}
+#root .catalog-shell .catalog-peer-table{width:100%;min-width:0;margin-bottom:12px;table-layout:fixed}
+#root .catalog-shell .catalog-peer-table thead th:first-child{width:44%}
+#root .catalog-shell .catalog-peer-table :is(th,td){white-space:normal;overflow-wrap:anywhere}
+#root .catalog-shell .catalog-peer-table td.num{white-space:nowrap}
+#root .catalog-shell .catalog-peer-table td small{margin:0;color:var(--muted)}
+#root .catalog-shell .catalog-peer-table :is(th,td){min-width:0;max-width:none}
+@media (max-width:700px){#root .catalog-shell .catalog-peer-table :is(th,td){padding-inline:6px;font-size:12px}}
+#root .catalog-shell .catalog-peer-group th{padding-top:14px;text-align:left;font-weight:600;color:var(--text)}
 
 @media (max-width:1100px){
   #root .catalog-shell .cs-head{grid-template-columns:minmax(0,1fr) auto}

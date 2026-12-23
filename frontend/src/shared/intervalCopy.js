@@ -7,7 +7,23 @@ const dayName = (day, lang) => new Date(`${day}T00:00:00Z`).toLocaleDateString(
   lang === "en" ? "en-US" : lang === "uz" ? "uz-UZ" : "ru-RU",
   { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
-export function minuteNote(since, lang) {
+/** What the bars at a minute interval are made of. `bars` are the ones drawn,
+ * `market` how much of the whole market's minutes the site holds. */
+export function minuteNote(since, lang, bars = [], market = null) {
+  const hours = bars.some((bar) => bar.hourly) ? hourlyDaysNote(market, lang) : "";
+  if (hours && bars.every((bar) => bar.hourly)) return hours;
+  return [minutesNote(since, lang), hours].filter(Boolean).join(" ");
+}
+
+function hourlyDaysNote(market, lang) {
+  const t = pick(lang);
+  const loading = market && !market.complete;
+  return t(`Дни без минутных данных показаны часовыми свечами${loading ? "; минуты за прошлые сессии ещё загружаются" : ""}.`,
+    `Daqiqalik ma’lumotlar bo‘lmagan kunlar soatlik shamlar bilan ko‘rsatilgan${loading ? "; o‘tgan sessiyalarning daqiqalari hali yuklanmoqda" : ""}.`,
+    `Days without minute data are shown as hourly candles${loading ? "; minutes for past sessions are still being loaded" : ""}.`);
+}
+
+function minutesNote(since, lang) {
   const t = pick(lang);
   const day = since && dayName(since, lang);
   return day

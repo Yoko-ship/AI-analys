@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { readFile } from "node:fs/promises";
+import { readDownloadBytes } from "./helpers/download.js";
 import { createRequire } from "node:module";
 
 for (const width of [390, 1440]) test(`create, share and measure a feature campaign at ${width}px`, async ({page, context}, info) => {
@@ -59,7 +59,7 @@ for (const width of [390, 1440]) test(`create, share and measure a feature campa
   const downloaded = page.waitForEvent("download");
   await studio.getByRole("button",{name:"Download image"}).click();
   const file = await downloaded;
-  const bytes = await readFile(await file.path());
+  const bytes = await readDownloadBytes(file);
   expect([bytes.readUInt32BE(16),bytes.readUInt32BE(20)]).toEqual([1200,630]);
   await page.addScriptTag({path:createRequire(import.meta.url).resolve("jsqr")});
   const scanned = await page.evaluate(async encoded=>{

@@ -16,6 +16,7 @@ const readBars = async (ticker, minutes, days) => {
     date: point.date, open: number(point.open), high: number(point.high), low: number(point.low),
     close: Number(point.close ?? 0), volume: Number(point.volume ?? 0) || 0,
     turnover: Number(point.value ?? 0) || 0, change: null,
+    hourly: point.hourly === true,            // an hour standing in for a day without minutes
   })).filter((bar) => bar.close > 0 && bar.date)
     .sort((a, b) => String(a.date).localeCompare(String(b.date)));
   return { bars: uniqueByTime(bars), since: answer.minutes_from || null, market: answer.market_minutes || null, failed: false };

@@ -358,6 +358,99 @@ def test_comparison_refuses_another_kind_or_scale(monkeypatch):
     assert other_kind.value.status_code == 400 and "того же типа" in other_kind.value.detail
 
 
+# ---------------------------------------------------------------------------
+# The comparison of two companies states every line their kind files
+# ---------------------------------------------------------------------------
+
+# ABKZ's nine months of 2026 as filed; the comparison reported on 23.12.2026 named four or
+# five ratios of it. The 2025 base is rounded to give the page's own «+16%» and «−19%».
+ABKZ_2026Q3 = {"revenue": 112_957_111.0, "gross_profit": 17_826_767.0, "operating_income": 8_607_795.0,
+               "net_income": 6_317_281.0, "total_assets": 136_766_523.0, "total_equity": 94_790_492.0,
+               "total_liabilities": 41_976_031.0, "current_assets": 102_015_766.0, "current_liabilities": 40_522_638.0}
+ABKZ_2025Q3 = {"revenue": 97_300_000.0, "net_income": 7_800_000.0, "total_assets": 110_000_000.0,
+               "total_equity": 88_000_000.0, "total_liabilities": 22_000_000.0}
+PEER_2026Q3 = {**ABKZ_2026Q3, "revenue": 200_000_000.0, "gross_profit": None, "net_income": -4_000_000.0}
+
+
+def rows_of(left, right, lang="ru"):
+    return {row["metric"]: row for row in analysis.comparison_rows(left, right, lang)}
+
+
+def test_an_industrial_pair_is_compared_on_every_filed_line():
+    left = subject(org.INDUSTRY, ABKZ_2026Q3, ABKZ_2025Q3, quarter=3)
+    right = subject(org.INDUSTRY, PEER_2026Q3, {**ABKZ_2025Q3, "net_income": -1_000_000.0, "revenue": 0.0}, quarter=3)
+    rows = rows_of(left, right)
+    assert list(rows) == ["revenue", "gross_profit", "operating_income", "net_income",
+                          "total_assets", "total_liabilities", "total_equity",
+                          "ROA", "ROE", "net_margin", "gross_margin", "operating_margin",
+                          "debt_ratio", "debt_to_equity", "current_ratio",
+                          "revenue_growth", "net_income_growth"]          # cash: neither files it
+    assert rows["revenue"] == {"metric": "revenue", "label": "Выручка", "group": "result",
+                               "group_label": "Финансовый результат", "unit": "money", "money": True,
+                               "annualized": False, "left": 112_957_111.0, "right": 200_000_000.0}
+    assert rows["gross_margin"]["left"] == pytest.approx(15.78, abs=0.01)    # the page's own 15,78%
+    assert rows["operating_margin"]["left"] == pytest.approx(7.62, abs=0.01)
+    assert rows["current_ratio"]["left"] == pytest.approx(2.52, abs=0.01)
+    assert (rows["current_ratio"]["unit"], rows["gross_margin"]["unit"]) == ("multiple", "percent")
+    assert rows["ROE"]["annualized"] is True and rows["net_margin"]["annualized"] is False
+    assert rows["revenue_growth"]["left"] == pytest.approx(16.09, abs=0.01)
+    assert rows["net_income_growth"]["left"] == pytest.approx(-19.01, abs=0.01)
+    # One side does not state it: unknown, not nought. No percentage of a zero or a loss.
+    for key in ("gross_profit", "gross_margin", "revenue_growth", "net_income_growth"):
+        assert rows[key]["right"] is None
+
+
+def test_growth_from_a_tiny_base_is_not_a_percentage():
+    tiny = subject(org.INDUSTRY, ABKZ_2026Q3, {**ABKZ_2025Q3, "net_income": 13.0}, quarter=3)
+    rows = rows_of(tiny, tiny)
+    assert "net_income_growth" not in rows and rows["revenue_growth"]["left"] is not None
+
+
+@pytest.mark.parametrize("kind, values, revenue, absent", [
+    (org.BANK, HMKB_2025, "Процентные доходы", {"gross_margin", "operating_margin", "current_ratio", "net_margin", "debt_ratio"}),
+    (org.INSURANCE, {**HMKB_2025, "current_assets": 5.0e8, "current_liabilities": 1.0e8},
+     "Доходы от страховой деятельности", {"gross_profit", "gross_margin", "current_ratio"}),
+    (org.FINANCIAL, HMKB_2025, "Доходы", {"gross_profit", "gross_margin", "current_ratio"}),
+    (org.FUND, UZNF_2025, None, {"revenue", "revenue_growth", "gross_profit", "net_margin", "ROE", "current_ratio"}),
+])
+def test_other_kinds_get_only_the_lines_they_file(kind, values, revenue, absent):
+    one = subject(kind, values, values)
+    rows = rows_of(one, one)
+    assert not absent & set(rows)
+    labels = {row["label"] for row in rows.values()}
+    assert not labels & {"Выручка", "Валовая прибыль"}
+    assert (rows["revenue"]["label"] if revenue else None) == revenue
+    if kind == org.BANK:
+        assert rows["gross_profit"]["label"] == "Чистый доход до операционных расходов"
+    if kind == org.FUND:
+        assert rows["total_equity"]["label"] == "Чистые активы (NAV)"
+        assert rows["operating_expenses"]["left"] == 203_250_000.0       # filed with a minus, stated as an amount
+    for lang in ("uz", "en"):
+        for row in rows_of(one, one, lang).values():
+            assert row["label"] and not any("а" <= ch <= "я" for ch in (row["label"] + row["group_label"]).lower())
+
+
+def test_the_answer_carries_the_rows_in_the_readers_language(monkeypatch):
+    _wire(monkeypatch, {"HMKB": {"2024": HMKB_2024, "2025": HMKB_2025}, "SQBN": {"2023": SQBN_2023, "2025": SQBN_2025}})
+    result = service.analyze(_request(year=2025, quarter=0, analysis_type="multi_company", compare_ticker="SQBN",
+                                      language="en"), {}, {"HMKB": "finance", "SQBN": "finance"})
+    rows = {row["metric"]: row for row in result["comparison"]["rows"]}
+    assert rows["revenue"]["label"] == "Interest income"
+    assert rows["revenue_growth"]["left"] == pytest.approx(18.85, abs=0.01)
+    assert rows["revenue_growth"]["right"] is None          # no usable 2024 for SQBN
+    assert set(result["comparison"]["scores"]) == {"HMKB", "SQBN"}
+
+
+def test_the_nearest_peer_in_assets_comes_first(monkeypatch):
+    monkeypatch.setattr(service, "_siblings", lambda t: [t])
+    monkeypatch.setattr(service, "peer_periods", lambda *a: [
+        {"ticker": t, "members": [t], "company_name": name, "total_assets": assets}
+        for t, name, assets in (("AAA", "A", 900.0), ("BBB", "B", None), ("CCC", "C", 60.0), ("DDD", "D", 130.0),
+                                ("OWN", "Own", 100.0))])
+    peers = service.comparable_peers("OWN", org.INDUSTRY, "NSBU", 2026, 3, 100.0, {})
+    assert [p["ticker"] for p in peers] == ["DDD", "CCC", "AAA", "BBB"]
+
+
 def test_a_slow_analysis_returns_a_json_timeout(monkeypatch):
     import time
 

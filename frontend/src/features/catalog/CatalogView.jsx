@@ -464,6 +464,62 @@ function CatalogCompareTable({ result, language }) {
   );
 }
 
+const MONEY_SCALES = [[1e12, ["трлн сум", "trln so‘m", "trn UZS"]], [1e9, ["млрд сум", "mlrd so‘m", "bn UZS"]], [1e6, ["млн сум", "mln so‘m", "mn UZS"]]];
+
+/** Two companies of one kind side by side, on every line the server found for them. */
+function CatalogPeerTable({ result, language }) {
+  const say = (names) => words(language, ...names);
+  const groups = [];
+  for (const row of result.comparison.rows) {
+    if (groups.at(-1)?.key !== row.group) groups.push({ key: row.group, label: row.group_label, rows: [] });
+    groups.at(-1).rows.push(row);
+  }
+  const number = (value, digits) => new Intl.NumberFormat(language === "en" ? "en-US" : "ru-RU", { maximumFractionDigits: digits })
+    .format(value).replace("-", "−");
+  // Amounts come in thousand UZS. Both cells of a row share one unit, the one
+  // that suits the smaller amount, so neither is rounded away to nought.
+  const scaleOf = (row) => {
+    const amounts = [row.left, row.right].filter(Boolean).map((value) => Math.abs(value) * 1000);
+    const least = amounts.length ? Math.min(...amounts) : 0;
+    return MONEY_SCALES.find(([size]) => least >= size) || MONEY_SCALES.at(-1);
+  };
+  const cell = (row, value) => {
+    if (value === null || value === undefined) return "—";
+    if (row.unit === "money") {
+      const scaled = value * 1000 / scaleOf(row)[0];
+      return number(scaled, Math.abs(scaled) < 10 ? 2 : 1);
+    }
+    const sign = row.group === "growth" && value > 0 ? "+" : "";
+    return `${sign}${number(value, 2)}${row.unit === "multiple" ? "×" : "%"}`;
+  };
+  const note = (row) => (row.unit === "money" ? say(scaleOf(row)[1]) : row.annualized ? clg(language, "annualized") : "");
+  return (
+    <div className="catalog-table-wrap">
+      <table className="market-table catalog-peer-table">
+        <thead>
+          <tr>
+            <th scope="col">{words(language, "Показатель", "Ko‘rsatkich", "Metric")}</th>
+            <th scope="col" className="num">{result.company_name || result.ticker}</th>
+            <th scope="col" className="num">{result.compare_company_name || result.compare_ticker}</th>
+          </tr>
+        </thead>
+        {groups.map((group) => (
+          <tbody key={group.key}>
+            <tr className="catalog-peer-group"><th scope="rowgroup" colSpan={3}>{group.label}</th></tr>
+            {group.rows.map((row) => (
+              <tr key={row.metric} data-metric={row.metric}>
+                <td>{row.label}{note(row) && <small>, {note(row)}</small>}</td>
+                <td className="num">{cell(row, row.left)}</td>
+                <td className="num">{cell(row, row.right)}</td>
+              </tr>
+            ))}
+          </tbody>
+        ))}
+      </table>
+    </div>
+  );
+}
+
 const CatalogFinancials = React.memo(function CatalogFinancials({ticker, lang, form, scope, func, fromYear, onForm, onScope, go, user, apiFetch}) {
   return <React.Suspense fallback={<div className="catalog-loading">{clg(lang, 'loading')}</div>}>
     <section className="terminal-screen" aria-label={functionLabel(func, lang)}>
@@ -522,6 +578,8 @@ function CatalogScreen({ language, token, addToast, initialStatus, user, theme, 
   const [valuationAttempt, setValuationAttempt] = useState(0);
   const [reportPage, setReportPage] = useState(0);
   const [peerLoad, setPeerLoad] = useState(null);
+  const [comparedWith, setComparedWith] = useState("");
+  const analysisRequest = React.useRef(0);
   const terminal = useTerminal({
     companies: catalogComps, ticker, setTicker, lang,
   });
@@ -639,6 +697,9 @@ function CatalogScreen({ language, token, addToast, initialStatus, user, theme, 
   const handleRunAnalysis = async ({ compareTicker = "" } = {}) => {
     if (!token) { addToast(lang === "ru" ? "Войдите для анализа" : "Sign in to analyze", "error"); return; }
     if (!ticker || !year) return;
+    // Another peer can be picked before the last answer is in: only the newest shows.
+    const request = ++analysisRequest.current;
+    setComparedWith(compareTicker);
     setResultLoading(true);
     setResult(null);
     setResultError("");
@@ -650,11 +711,11 @@ function CatalogScreen({ language, token, addToast, initialStatus, user, theme, 
       const res = await apiFetch("/api/catalog/analyze", { method: "POST", body: JSON.stringify(body) });
       const { data } = await readApiResponse(res);
       if (!res.ok || !data) throw new Error(apiErrorMessage(res, data, lang));
-      setResult(data);
+      if (analysisRequest.current === request) setResult(data);
     } catch (err) {
-      setResultError(err instanceof TypeError ? unavailableMessage(0, lang) : err.message);
+      if (analysisRequest.current === request) setResultError(err instanceof TypeError ? unavailableMessage(0, lang) : err.message);
     }
-    finally { setResultLoading(false); }
+    finally { if (analysisRequest.current === request) setResultLoading(false); }
   };
 
   // Peers belong to one issuer and period: a list read for another is not used.
@@ -819,6 +880,16 @@ function CatalogScreen({ language, token, addToast, initialStatus, user, theme, 
     if (type === "dynamics") return <CatalogDynamicsTable result={result} language={lang} />;
     if (type === "quarter_compare" || type === "annual_compare") return <CatalogCompareTable result={result} language={lang} />;
 
+    if (type === "multi_company" && result.comparison?.rows?.length) {
+      const scoring = result.sections?.["СКОРИНГ"];
+      return (
+        <div className="catalog-result-body">
+          <CatalogPeerTable result={result} language={lang} />
+          {scoring && <p className="catalog-section-text">{scoring}</p>}
+        </div>
+      );
+    }
+
     // AI analysis — three distinct lenses on one computed report:
     //   financial      → полный финансовый разбор (статья с таблицами)
     //   swot           → сильные/слабые стороны и катализаторы
@@ -875,6 +946,14 @@ function CatalogScreen({ language, token, addToast, initialStatus, user, theme, 
   // report and the kind of analysis.
   const cfAnalysis = terminal.func === "CF" && (resultLoading || resultError || result) ? (
     <section className="catalog-analysis" id="catalog-analysis" aria-live="polite">
+      {analysisType === "multi_company" && comparedWith && peers?.length > 1 && (
+        <label className="catalog-peer-pick no-print">
+          <span>{clg(lang, "compareWith")}</span>
+          <select value={comparedWith} onChange={(event) => handleRunAnalysis({ compareTicker: event.target.value })}>
+            {peers.map((peer) => <option key={peer.ticker} value={peer.ticker}>{peer.company_name || peer.ticker} · {peer.ticker}</option>)}
+          </select>
+        </label>
+      )}
       {resultLoading && <p className="catalog-analysis-status muted" role="status">{clg(lang, "analysisLoading")}</p>}
       {!resultLoading && resultError && <p className="catalog-analysis-error" role="alert">{resultError}</p>}
       {!resultLoading && result && (
