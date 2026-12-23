@@ -41,6 +41,16 @@ for(const [theme,width] of [['light',1440],['dark',390]])for(const [code,selecto
  });
 }
 
+test('LAST is opened from the phone page after its report arrives, not from a search field about to go',async({page})=>{
+ let slow=false,early=null;
+ await setupCatalogPages(page,{width:390,beforeNavigate:()=>page.route('**/api/catalog/issuer/*/view?*',async route=>{
+  if(slow&&early===null){await new Promise(done=>setTimeout(done,700));early=await page.locator('.terminal-last').count();}
+  await route.fallback();
+ })});
+ slow=true;await openCatalogPage(page,'LAST');
+ expect(early,'nothing is typed while the phone page still waits for its report').toBe(0);
+});
+
 test('nested catalog admin tables have one export with the selected scope after tab changes',async({page})=>{
  await setupCatalogPages(page);await openCatalogPage(page,'ADM-coverage');
  const screen=page.locator('.terminal-market-screen');

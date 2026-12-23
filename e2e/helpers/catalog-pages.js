@@ -69,7 +69,11 @@ async function commandLine(page){
  return search;
 }
 export async function openCatalogPage(page,code){
- if(code==='LAST'){const search=await commandLine(page);await search.fill('HMKB BS');await search.press('Enter');await expect(page).toHaveURL(/f=BS/);}
+ if(code==='LAST'){
+  const search=await commandLine(page);await search.fill('HMKB BS');await search.press('Enter');await expect(page).toHaveURL(/f=BS/);
+  // The address changes before the report arrives, and on a phone the search field goes only with the report.
+  await expect(page.locator(issuerTab)).toBeVisible();
+ }
  const command=code.startsWith('ADM-')?'ADM':(['EQS','MON','PNL','HELP','LAST'].includes(code)?code:`HMKB ${code}`);
  const search=await commandLine(page);
  await search.fill(command);await search.press('Enter');
