@@ -46,11 +46,24 @@ export const intradayDays = (range) => (HOURLY_RANGES.has(range) ? 8 : 60);
 /** A period past 1М opens on this many of its latest bars; the rest are a drag away. */
 const OPEN_BARS = 320;
 
+const dayOf = (bar) => String(bar.date).slice(0, 10);
+
+/** `bars` with the daily candle of every traded day they have nothing for. One
+ * day is never drawn from both, so its volume is not counted twice.
+ * "2026-08-17" < "2026-08-17T10:00" as strings, so one sort holds. */
+function withDays(bars, daily) {
+  const covered = new Set(bars.map(dayOf));
+  return [...daily.filter((day) => (day.volume > 0 || day.turnover > 0) && !covered.has(dayOf(day))), ...bars]
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+}
+
 /**
  * What a chart draws at an interval within the day. `source` is every bar on
  * the canvas, `period` those of the chosen period, `opened` the ones in view at
  * first, and `browse` whether there is anything to drag to. A bar marked
- * `hourly` stands in for a day that has no minutes.
+ * `hourly` stands in for a day that has no minutes, and one dated without a
+ * time is the candle of a day that has neither: bars within the day are kept
+ * for 60 days, and the periods are longer than that.
  */
 export function intradayView({ bars, daily, range, minutes, cutoff }) {
   const whole = (list) => ({ source: list, period: list, opened: list, browse: false });
@@ -58,20 +71,15 @@ export function intradayView({ bars, daily, range, minutes, cutoff }) {
     // The newest stored session, not the last 24 hours: on a Sunday 1Д is Friday.
     // One day of hours is not a minute chart, so the hours standing in are left out.
     const own = bars.filter((bar) => !bar.hourly);
-    const last = String(own.at(-1)?.date || "").slice(0, 10);
-    return whole(last ? own.filter((bar) => String(bar.date).startsWith(last)) : []);
+    const last = dayOf(own.at(-1) || { date: "" });
+    return whole(last ? own.filter((bar) => dayOf(bar) === last) : []);
   }
-  if (range === "1w") {
-    if (minutes < 60) return whole(inPeriod(bars, cutoff));
-    // Hourly bars where they are stored, the day's close where they are not.
-    // "2026-08-17" < "2026-08-17T10:00" as strings, so one sort holds.
-    const covered = new Set(bars.map((bar) => String(bar.date).slice(0, 10)));
-    return whole(inPeriod([...daily.filter((day) => !covered.has(String(day.date).slice(0, 10))), ...bars]
-      .sort((a, b) => String(a.date).localeCompare(String(b.date))), cutoff));
-  }
-  const inside = inPeriod(bars, cutoff);
-  const period = inside.length ? inside : bars;
-  return { source: bars, period, opened: range === "1m" ? period : period.slice(-OPEN_BARS), browse: bars.length > 0 };
+  const source = withDays(bars, daily);
+  if (range === "1w") return whole(inPeriod(source, cutoff));
+  const inside = inPeriod(source, cutoff);
+  // Nobody traded in the period: the latest bars there are, not the whole archive.
+  const period = inside.length ? inside : source.slice(-OPEN_BARS);
+  return { source, period, opened: range === "1m" ? period : period.slice(-OPEN_BARS), browse: source.length > 0 };
 }
 
 const tashkent = (date) => new Date(date.getTime() + 5 * 3_600_000);

@@ -198,7 +198,10 @@ function CompanyPriceChart({ history, loading, range, onRangeChange, adjustments
     // (`asOf`, from the price-history response) rather than the reader's clock.
     const cutoff = chartRangeCutoff(range, asOf || daily.at(-1)?.date);
     if (barMinutes) {
-      const view = intradayView({ bars: intraday.bars || [], daily, range, minutes: barMinutes, cutoff });
+      // A failed read is said, not covered with daily candles; 1Н by the hour
+      // always had its closes to fall back on.
+      const fill = intraday.failed && !(range === "1w" && barMinutes === 60) ? [] : daily;
+      const view = intradayView({ bars: intraday.bars || [], daily: fill, range, minutes: barMinutes, cutoff });
       return { daily, cutoff, windowed: view.period, historyNavigation: view.browse, source: view.source,
                rangeWindow: view.opened };
     }
@@ -209,7 +212,7 @@ function CompanyPriceChart({ history, loading, range, onRangeChange, adjustments
     const source = historyNavigation ? aggregateCompanyPricePoints(daily, chartInterval) : windowed;
     const rangeWindow = historyNavigation ? aggregateCompanyPricePoints(windowed, chartInterval) : windowed;
     return { daily, cutoff, windowed, historyNavigation, source, rangeWindow };
-  }, [history, intraday.bars, range, barMinutes, chartInterval, asOf]);
+  }, [history, intraday.bars, intraday.failed, range, barMinutes, chartInterval, asOf]);
 
   const { daily, cutoff, windowed, historyNavigation } = model;
   const stepLine = quality ? quality.candles_enabled === false : false;
@@ -683,10 +686,10 @@ function CompanyPriceChart({ history, loading, range, onRangeChange, adjustments
         <p className="cpc-tier-note cpc-interval-note muted" data-testid="cpc-compare-daily">{compareDailyNote(lang)}</p>
       )}
       {barMinutes === 60 && historyNavigation && (
-        <p className="cpc-tier-note cpc-interval-note muted" data-testid="cpc-hourly-note">{hourlyNote(model.source[0].date, lang)}</p>
+        <p className="cpc-tier-note cpc-interval-note muted" data-testid="cpc-hourly-note">{hourlyNote(model.source, lang, range)}</p>
       )}
       {barMinutes && barMinutes < 60 && (
-        <p className="cpc-tier-note cpc-interval-note muted" data-testid="cpc-minute-note">{minuteNote(intraday.since, lang, model.source, intraday.market)}</p>
+        <p className="cpc-tier-note cpc-interval-note muted" data-testid="cpc-minute-note">{minuteNote(intraday.since, lang, model.source, intraday.market, barMinutes, range)}</p>
       )}
 
       {historyStatus}

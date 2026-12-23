@@ -289,7 +289,7 @@ const SESSIONS = weekdays("2026-12-23", 60);
 const TODAY = SESSIONS.at(-1);
 const NOON = new Date("2026-12-23T07:20:00Z");
 
-async function openUrts(page, { ticker = "URTS", theme = "dark", width = 1440, trades, hours = [], since = "2026-10-01", market, answer = null, clock = "fixed", sessions = SESSIONS } = {}) {
+async function openUrts(page, { ticker = "URTS", theme = "dark", width = 1440, trades, hours = [], since = "2026-10-01", market, answer = null, clock = "fixed", sessions = SESSIONS, broken = () => false } = {}) {
   await page.setViewportSize({ width, height: 1000 });
   if (clock === "fixed") await page.clock.setFixedTime(NOON);
   else await page.clock.install({ time: NOON });
@@ -320,6 +320,7 @@ async function openUrts(page, { ticker = "URTS", theme = "dark", width = 1440, t
       if (answer) await answer({ interval, days });
       const from = new Date(NOON.getTime() - (days - 1) * 864e5).toISOString().slice(0, 10);
       const kept = (list) => list.filter((t) => t.day >= from);
+      if (broken()) return json({ ok: false, error: "x", points: [] });
       const points = withHours(kept(trades()), kept(hours), interval);
       const whole = points.length && !points.some((point) => point.hourly);
       return json({ ok: true, interval, minutes_from: since, ...(whole ? {} : { market_minutes: market }), points });
@@ -416,7 +417,8 @@ test("a long period opens on its latest minute candles and drags back to the old
 // Every issuer has the same intervals, not only the ones that trade all day.
 test("a share with one or two trades has every interval and period", async ({ page }) => {
   const trades = [...minuteTrades(SESSIONS.at(-9), [615, 911]), ...minuteTrades(SESSIONS.at(-3), [703])];
-  const { chart, row, errors, pick, button, period, bars } = await openUrts(page, { ticker: "BECMP", trades: () => trades });
+  const { chart, row, errors, pick, button, period, bars } = await openUrts(page, { ticker: "BECMP", trades: () => trades,
+    sessions: SESSIONS.filter((day) => trades.some((t) => t.day === day)) });
   await expect(row.getByRole("button")).toHaveText(["M1", "M3", "M5", "M10", "M15", "M30", "1ч", "D", "W", "M"]);
   // 1Д is its latest session: a single trade. 1Н holds the same one, 3М all three.
   for (const [label, count] of [["1Д", 1], ["1Н", 1], ["3М", 3]]) {
@@ -463,6 +465,65 @@ for (const [theme, width] of [["dark", 1440], ["light", 390]])
     expect(errors).toEqual([]);
   });
 
+// 23.12.2026, UZTLP on 1Г at M1: that day alone was drawn, though the share trades daily.
+for (const [theme, width] of [["dark", 1440], ["light", 390]])
+  test(`minute candles go back past the stored days on every period (${theme}, ${width}px)`, async ({ page }, testInfo) => {
+    const today = minuteTrades(TODAY, every(10, 600, 738), 11900);
+    const hours = SESSIONS.slice(-15).flatMap((day) => minuteTrades(day, every(60), 11900));
+    let down = false;
+    const { chart, pick, period, bars, errors } = await openUrts(page, { ticker: "UZTLP", theme, width, since: TODAY, hours,
+      trades: () => today, market: { from: TODAY, complete: false }, sessions: weekdays("2026-12-23", 700), broken: () => down });
+    const range = page.getByTestId("company-visible-range");
+    const from = async () => String(await range.getAttribute("data-from"));
+    const note = page.getByTestId("cpc-minute-note");
+    for (const label of ["3М", "1Г", "Макс"]) {
+      await period(label);
+      await pick("M1");
+      await expect(chart).toHaveAttribute("data-chart-interval", "m1");
+      await expect.poll(from).toMatch(/^2026-(0\d|1[01])-\d\d$/);         // a day before the hours, without a made-up time
+      await expect(note).toContainText("с 23 дек. 2026");
+      await expect(note).toContainText("Остальные дни показаны дневными свечами");
+    }
+    await page.locator(".company-chart-wrap").screenshot({ path: testInfo.outputPath(`uztlp-m1-${theme}-${width}.png`) });
+    await chart.scrollIntoViewIfNeeded();
+    const opened = await from();
+    const box = await chart.boundingBox();
+    await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.4);
+    await expect(page.locator(".cpc-tt-date")).not.toContainText(":");
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.8, box.y + box.height * 0.4, { steps: 8 });
+    await page.mouse.up();
+    await expect.poll(async () => (await from()) < opened).toBe(true);
+    await period("1Г");
+    await pick("1ч");
+    await expect(page.getByTestId("cpc-hourly-note")).toContainText("с 3 дек. 2026");
+    await expect.poll(from).toMatch(/^2026-(0\d|1[01])-/);
+    await period("1Д");
+    await pick("M1");
+    await expect.poll(bars).toBe(rolled(today, 1).length);
+    await expect(note).not.toContainText("дневными");
+    // A read that failed is not passed off as days without minutes.
+    down = true;
+    await period("1Г");
+    await pick("M5");
+    await expect(page.locator(".cpc-empty")).toContainText("Не удалось загрузить бары");
+    down = false;
+    await page.locator(".cpc-empty").getByRole("button", { name: "Повторить" }).click();
+    await expect(chart).toHaveAttribute("data-chart-interval", "m5");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
+test("a week at a minute interval shows the days the minutes lack", async ({ page }) => {
+  const today = minuteTrades(TODAY, every(10, 600, 738), 11900);
+  const { pick, period, bars } = await openUrts(page, { ticker: "UZTLP", since: TODAY, trades: () => today,
+    market: { from: TODAY, complete: false } });
+  await period("1Н");
+  await pick("M1");
+  await expect.poll(bars).toBe(4 + rolled(today, 1).length);
+  await expect(page.getByTestId("cpc-minute-note")).toContainText("дневными свечами");
+});
+
 test("a month of loaded minutes opens whole too", async ({ page }) => {
   const trades = SESSIONS.slice(-30).flatMap((day) => minuteTrades(day, every(3)));
   const { pick, period, bars } = await openUrts(page, { trades: () => trades });
@@ -506,13 +567,17 @@ for (const { name, market, says, period: range = "3М" } of [
 ]) test(`an empty minute chart tells what is known: ${name}`, async ({ page }, testInfo) => {
   let interval = 60;
   const hours = minuteTrades(TODAY, every(60, 600, 780));
-  const { row, pick, period, bars } = await openUrts(page, { since: null, market,
+  const { row, chart, pick, period, bars } = await openUrts(page, { since: null, market,
     trades: () => (interval === 60 ? hours : []), answer: (asked) => { interval = asked.interval; } });
   await period(range);
   await pick("M5");
-  const empty = page.locator(".cpc-empty");
-  await expect(empty).toContainText(says);
-  if (!says.includes("60 дней")) await expect(empty).not.toContainText("60 дней");
+  // The days themselves are known: they are drawn, and the note says why by the day.
+  await expect(chart).toHaveAttribute("data-chart-interval", "m5");
+  await expect.poll(bars).toBeGreaterThanOrEqual(5);
+  const note = page.getByTestId("cpc-minute-note");
+  await expect(note).toContainText(says);
+  await expect(note).toContainText("График построен дневными свечами");
+  if (!says.includes("60 дней")) await expect(note).not.toContainText("60 дней");
   await expect(row).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("empty-minutes.png") });
   await pick("1ч");

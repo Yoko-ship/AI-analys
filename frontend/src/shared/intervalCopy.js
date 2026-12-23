@@ -7,12 +7,22 @@ const dayName = (day, lang) => new Date(`${day}T00:00:00Z`).toLocaleDateString(
   lang === "en" ? "en-US" : lang === "uz" ? "uz-UZ" : "ru-RU",
   { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
+// A daily candle is dated without a time.
+const withinDay = (bar) => String(bar.date).includes("T");
+
+const otherDaysNote = (lang) => pick(lang)("Остальные дни показаны дневными свечами.",
+  "Qolgan kunlar kunlik shamlar bilan ko‘rsatilgan.", "The other days are shown as daily candles.");
+
+const onlyDaysNote = (lang) => pick(lang)("График построен дневными свечами.",
+  "Grafik kunlik shamlar bilan chizilgan.", "The chart is drawn with daily candles.");
+
 /** What the bars at a minute interval are made of. `bars` are the ones drawn,
  * `market` how much of the whole market's minutes the site holds. */
-export function minuteNote(since, lang, bars = [], market = null) {
-  const hours = bars.some((bar) => bar.hourly) ? hourlyDaysNote(market, lang) : "";
-  if (hours && bars.every((bar) => bar.hourly)) return hours;
-  return [minutesNote(since, lang), hours].filter(Boolean).join(" ");
+export function minuteNote(since, lang, bars, market, minutes, range) {
+  if (bars.length && !bars.some(withinDay)) return `${noBars(minutes, range, lang, market)} ${onlyDaysNote(lang)}`;
+  return [(!bars.length || bars.some((bar) => withinDay(bar) && !bar.hourly)) && minutesNote(since, lang),
+    bars.some((bar) => bar.hourly) && hourlyDaysNote(market, lang),
+    bars.some((bar) => !withinDay(bar)) && otherDaysNote(lang)].filter(Boolean).join(" ");
 }
 
 function hourlyDaysNote(market, lang) {
@@ -35,11 +45,15 @@ function minutesNote(since, lang) {
         "Candles are built from single trades on the exchange; minutes without trades are not drawn.");
 }
 
-export const hourlyNote = (first, lang) => {
-  const day = dayName(String(first).slice(0, 10), lang);
-  return pick(lang)(`Часовые бары — из ленты сделок биржи; хранятся с ${day}, раньше почасовых данных нет.`,
+/** The same for hourly bars, where a day without them is a daily candle. */
+export const hourlyNote = (bars, lang, range) => {
+  const first = bars.find(withinDay);
+  if (!first) return `${noBars(60, range, lang)} ${onlyDaysNote(lang)}`;
+  const day = dayName(String(first.date).slice(0, 10), lang);
+  const stored = pick(lang)(`Часовые бары — из ленты сделок биржи; хранятся с ${day}, раньше почасовых данных нет.`,
     `Soatlik barlar — birja bitimlar lentasidan; ${day} dan saqlanadi.`,
     `Hourly bars come from the exchange's trade feed, stored from ${day}; nothing hourly exists before that.`);
+  return bars.every(withinDay) ? stored : `${stored} ${otherDaysNote(lang)}`;
 };
 
 export const compareDailyNote = (lang) => pick(lang)(

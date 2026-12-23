@@ -325,6 +325,8 @@ test("«Час» draws the stored hourly bars on a longer range, on both charts"
     date: `${p.date}T${String(h).padStart(2, "0")}:00`,
     open: 8000 + i, high: 8010 + i, low: 7990 + i, close: 8005 + i, volume: 100, value: 800_000,
   })));
+  // 3М ends on 15.10.2026: the sessions before the bank come as their daily candles.
+  const days = history.slice(0, -10).filter((p) => p.date > "2026-07-15" && p.value > 0).length;
   const asked = [];
   await page.route("**/api/**", (route) => {
     const url = new URL(route.request().url());
@@ -347,21 +349,22 @@ test("«Час» draws the stored hourly bars on a longer range, on both charts"
   await expect(chart).toHaveAttribute("data-chart-interval", "H");
   await expect(interval).toHaveText("1ч");
   await expect(page).toHaveURL(/iv=H/);
-  await expect(chart).toHaveAttribute("data-visible-bars", "70");
+  await expect(chart).toHaveAttribute("data-visible-bars", String(70 + days));
   await expect(page.getByTestId("ac-hourly-note")).toContainText("Часовые бары");
+  await expect(page.getByTestId("ac-hourly-note")).toContainText("Остальные дни показаны дневными свечами");
   expect(asked).toContain("60");
 
   // The URL must reopen the same hourly candles, including on another device.
   await page.reload();
   await expect(chart).toHaveAttribute("data-chart-interval", "H");
   await expect(chart).toHaveAttribute("data-chart-type", "candle");
-  await expect(chart).toHaveAttribute("data-visible-bars", "70");
+  await expect(chart).toHaveAttribute("data-visible-bars", String(70 + days));
 
   await page.goto(`/company/${TICKER}`);
   await page.getByTestId("company-chart-intervals").getByRole("button", { name: /Час/ }).click();
   const company = page.locator(".company-price-chart");
   await expect(company).toHaveAttribute("data-chart-interval", "H");
-  await expect(company).toHaveAttribute("data-visible-bars", "70");
+  await expect.poll(async () => Number(await company.getAttribute("data-visible-bars"))).toBeGreaterThan(70 + days);   // 1Г
   await expect(page.getByTestId("cpc-hourly-note")).toContainText("Часовые бары");
 });
 
@@ -446,10 +449,13 @@ for (const [market, says] of [
     return json({ ok: true });
   });
   await page.goto(`/chart/${TICKER}?type=candle&range=3m&iv=m5`);
-  await expect(page.locator(".ac-state")).toContainText(says);
+  const days = history.filter((p) => p.date > "2026-07-15" && p.value > 0).length;
+  await expect(page.locator(".ac-canvas")).toHaveAttribute("data-visible-bars", String(days));
+  await expect(page.getByTestId("ac-minute-note")).toContainText(says);
+  await expect(page.getByTestId("ac-minute-note")).toContainText("График построен дневными свечами");
   await page.getByTestId("advanced-chart-interval").click();
   await page.locator(".ac-company-tools .ac-menu-item", { hasText: "Час" }).click();
-  await expect(page.locator(".ac-canvas")).toHaveAttribute("data-visible-bars", String(hours.length));
+  await expect(page.locator(".ac-canvas")).toHaveAttribute("data-visible-bars", String(days + hours.length));   // the last day has no turnover of its own
 });
 
 test("the advanced chart draws a share with one or two trades at every interval", async ({ page }) => {
@@ -462,7 +468,8 @@ test("the advanced chart draws a share with one or two trades at every interval"
     const json = (body) => route.fulfill({ json: body });
     if (url.pathname === "/api/auth/me") return json({ user: MEMBER });
     if (url.pathname === "/api/securities") return json({ ok: true, securities: { [TICKER]: SECURITY, BECMP: { ...SECURITY, name: "Bekobodsement" } } });
-    if (url.pathname === "/api/price-history/BECMP") return json({ ok: true, points: history, adjustments: [] });
+    if (url.pathname === "/api/price-history/BECMP") return json({ ok: true, adjustments: [],
+      points: history.filter((p) => trades.some((t) => t.day === p.date)).map((p) => ({ ...p, value: 900 })) });
     if (url.pathname === "/api/intraday/BECMP") return json({ ok: true, minutes_from: history.at(-9).date, points: rolled(trades, Number(url.searchParams.get("interval"))) });
     if (url.pathname === "/api/company/BECMP/metrics") return json({ ok: true, quality: { candles_enabled: true } });
     return json({ ok: true });
@@ -514,6 +521,55 @@ test("the advanced chart fills a month with hours where minutes are not loaded",
   await page.getByRole("button", { name: "1Д", exact: true }).click();
   await expect.poll(bars).toBe(rolled(today, 5).length);
   await expect(note).not.toContainText("часовыми");
+});
+
+// 23.12.2026, UZTLP on 1Г at M1: only that day was drawn, the rest of the year was blank.
+test("a year at a minute interval goes back past the stored minutes", async ({ page }, testInfo) => {
+  const history = priceHistory();
+  const last = history.at(-1).date;
+  const today = minuteTrades(last, every(10), 11900);
+  let hours = history.slice(-15).flatMap((p) => minuteTrades(p.date, every(60), 11900));
+  let down = false;
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.route("**/api/**", (route) => {
+    const url = new URL(route.request().url());
+    const json = (body) => route.fulfill({ json: body });
+    if (url.pathname === "/api/auth/me") return json({ user: MEMBER });
+    if (url.pathname === "/api/securities") return json({ ok: true, securities: { UZTLP: { ...SECURITY, name: "O'zbektelekom" } } });
+    if (url.pathname === "/api/price-history/UZTLP") return json({ ok: true, points: history, adjustments: [] });
+    if (url.pathname === "/api/intraday/UZTLP") return json(down ? { ok: false, points: [] } : { ok: true, minutes_from: last,
+      market_minutes: { from: last, complete: false }, points: withHours(today, hours, Number(url.searchParams.get("interval"))) });
+    if (url.pathname === "/api/company/UZTLP/metrics") return json({ ok: true, quality: { candles_enabled: true } });
+    return json({ ok: true });
+  });
+  await page.goto("/chart/UZTLP?type=line&range=1y&iv=m1");
+  const chart = page.locator(".ac-canvas");
+  const range = page.getByTestId("ac-visible-range");
+  const from = async () => String(await range.getAttribute("data-from"));
+  await expect.poll(from).toMatch(/^202[56]-\d\d-\d\d$/);
+  const opened = await from();
+  expect(opened < history.at(-15).date).toBe(true);
+  const note = page.getByTestId("ac-minute-note");
+  await expect(note).toContainText("с 15 окт. 2026");
+  await expect(note).toContainText("Остальные дни показаны дневными свечами");
+  const box = await chart.boundingBox();
+  await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.3);
+  await expect(page.locator(".ac-tt-date")).not.toContainText(":");
+  await page.screenshot({ path: testInfo.outputPath("uztlp-year-m1.png") });
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.8, box.y + box.height * 0.3, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(async () => (await from()) < opened).toBe(true);
+  // No hours stored either: the days still are.
+  hours = [];
+  await page.reload();
+  await expect.poll(async () => (await from()) < opened).toBe(true);
+  // A read that failed is said, not covered with daily candles.
+  down = true;
+  await page.reload();
+  await expect(page.locator(".ac-state")).toContainText("Не удалось загрузить бары");
+  expect(errors).toEqual([]);
 });
 
 test("expanding the company chart carries its interval over", async ({ page }) => {

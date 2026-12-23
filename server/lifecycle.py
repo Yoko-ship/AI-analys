@@ -12,6 +12,7 @@ import server.catalog.jobs as catalog_jobs
 import server.http as http
 import server.market.board as market_board
 import server.market.history as market_history
+import server.market.minute_history as minute_history
 import server.market.patterns as market_patterns
 import server.news.jobs as news_jobs
 import server.bonds.quality as bond_quality
@@ -25,6 +26,8 @@ async def lifespan(app):
         yield
     finally:
         parallel.stop()
+        if loader := getattr(app.state, "minute_history_stop", None):
+            loader.set()
         await _stop_sector_analysis_worker(app)
         await asyncio.get_running_loop().run_in_executor(None, terminal_journal.flush)
 
@@ -133,6 +136,7 @@ async def _on_startup(app) -> None:
     if os.getenv("MARKETING_WORKER", "1") == "1":
         from marketing.worker import run_loop
         _start_task(app, run_loop(), "marketing-worker")
+    app.state.minute_history_stop = minute_history.start()
 
 
 def _start_task(app, coroutine, name):

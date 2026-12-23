@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { CHART_INTERVALS, carriedInterval, defaultInterval, intervalAllowed, intradayView, parseInterval, sessionIsOpen, withLatest } from "../frontend/src/lib/chartIntervals.js";
+import { hourlyNote, minuteNote } from "../frontend/src/shared/intervalCopy.js";
 
 const allowed = (range, custom) => CHART_INTERVALS.map((i) => i.key).filter((key) => intervalAllowed(key, range, custom));
 
@@ -73,4 +74,62 @@ test("minutes replace the hour that stood in for them even at the same figures",
   const held = [{ date: "2026-12-23T10:00", close: 1, hourly: true }];
   const fresh = [{ date: "2026-12-23T10:00", close: 1, hourly: false }];
   assert.deepEqual(withLatest(held, fresh), fresh);
+});
+
+// 23.12.2026, UZTLP on 1Г at M1: minutes for that day alone, and nothing drawn before it.
+test("days before the stored bars come as daily candles, one source a day", () => {
+  const minutes = session("2026-12-23", 32);
+  const hours = month.slice(8, -1).flatMap((day) => session(day, 7, { hourly: true }));
+  const old = Array.from({ length: 400 }, (_, i) => new Date(Date.UTC(2026, 11, 23) - (399 - i) * 864e5).toISOString().slice(0, 10));
+  const daily = old.map((date) => ({ date, close: 2, volume: date === "2026-12-05" ? 0 : 10, turnover: 0 }));
+  const at = (range, size, bars, cutoff) => intradayView({ bars, daily, range, minutes: size, cutoff });
+  for (const size of [1, 30, 60]) {
+    const year = at("1y", size, [...hours, ...minutes], "2025-12-23");
+    assert.equal(year.source[0].date, old[0]);              // the whole archive is a drag away
+    assert.equal(year.period[0].date, "2025-12-24");
+    assert.equal(year.opened.length, 320);
+    assert.ok(year.opened[0].date < "2026-12-10");
+    assert.deepEqual(year.source.slice(-32), minutes);
+    const kinds = new Map();
+    for (const bar of year.source) {
+      const day = bar.date.slice(0, 10);
+      kinds.set(day, (kinds.get(day) || new Set()).add(bar.date.includes("T") ? (bar.hourly ? "hour" : "minute") : "day"));
+    }
+    assert.ok([...kinds.values()].every((kind) => kind.size === 1));
+    assert.equal(kinds.has("2026-12-05"), false);           // nobody traded: no candle
+    assert.deepEqual(year.source.map((b) => b.date), year.source.map((b) => b.date).sort());
+  }
+  const week = at("1w", 1, minutes, "2026-12-16");
+  assert.deepEqual(week.opened.map((b) => b.date).slice(0, 7), old.slice(-7, -1).concat("2026-12-23T10:00"));
+  assert.deepEqual(at("1d", 1, minutes, null).opened, minutes);
+  assert.deepEqual(at("1d", 1, [], null).opened, []);        // a day's close is not a minute chart
+  // A security with no bars at all is drawn by its days.
+  assert.equal(at("1y", 1, [], "2025-12-23").opened.length, 320);
+  assert.equal(at("1m", 1, [], "2026-11-23").opened[0].date, "2026-11-24");
+});
+
+test("a period nobody traded in opens on the latest bars, not on the whole archive", () => {
+  const daily = Array.from({ length: 900 }, (_, i) => ({ date: new Date(Date.UTC(2024, 0, 1) + i * 864e5).toISOString().slice(0, 10), close: 2, volume: 1 }));
+  assert.equal(intradayView({ bars: [], daily, range: "1m", minutes: 1, cutoff: "2026-11-23" }).opened.length, 320);
+});
+
+test("the notes name where minutes start and what is drawn before them", () => {
+  const minutes = session("2026-12-23", 3);
+  const hours = session("2026-12-22", 3, { hourly: true });
+  const days = [{ date: "2026-10-01", close: 1 }];
+  const market = { from: "2026-12-23", complete: false };
+  const all = minuteNote("2026-12-23", "ru", [...days, ...hours, ...minutes], market, 1, "1y");
+  assert.match(all, /с 23 дек\. 2026/);
+  assert.match(all, /часовыми свечами; минуты за прошлые сессии ещё загружаются/);
+  assert.match(all, /дневными свечами/);
+  assert.doesNotMatch(minuteNote("2026-12-23", "ru", minutes, null, 1, "1d"), /часовыми|дневными/);
+  // No minutes and no hours: why, and what the candles are.
+  const none = minuteNote(null, "ru", days, { from: "2026-10-26", complete: true }, 1, "1y");
+  assert.match(none, /нет минутных данных за последние 60 дней/);
+  assert.match(none, /дневными свечами/);
+  for (const lang of ["uz", "en"]) assert.notEqual(minuteNote("2026-12-23", lang, [...days, ...minutes], market, 1, "1y"), all);
+  // The first hourly day, not the first daily candle before it.
+  assert.match(hourlyNote([...days, ...hours], "ru", "1y"), /с 22 дек\. 2026/);
+  assert.match(hourlyNote([...days, ...hours], "ru", "1y"), /дневными свечами/);
+  assert.match(hourlyNote(days, "ru", "1y"), /нет часовых данных/);
 });

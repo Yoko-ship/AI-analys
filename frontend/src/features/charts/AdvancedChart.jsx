@@ -314,9 +314,12 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
     return inPeriod(daily, chartRangeCutoff(range, asOf || daily.at(-1)?.date));
   }, [daily, custom, span.from, span.to, range, asOf]);
   const withinDay = React.useMemo(() => (barMinutes
-    ? intradayView({ bars: intraday.bars || [], daily, range, minutes: barMinutes,
+    // A failed read is said, not covered with daily candles; 1Н by the hour
+    // always had its closes to fall back on.
+    ? intradayView({ bars: intraday.bars || [], range, minutes: barMinutes,
+                     daily: intraday.failed && !(range === "1w" && barMinutes === 60) ? [] : lwUniqueByTime(daily),
                      cutoff: chartRangeCutoff(range, asOf || daily.at(-1)?.date) })
-    : null), [barMinutes, intraday.bars, daily, range, asOf]);
+    : null), [barMinutes, intraday.bars, intraday.failed, daily, range, asOf]);
 
   // A preset defines the view we open with, not a wall around the data: the
   // whole fetched archive stays on the canvas, so a zoomed view can be dragged
@@ -1221,10 +1224,10 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
         <div className="ac-notes">
           {comparing && <p className="muted" data-testid="ac-compare-daily">{compareDailyNote(lang)}</p>}
           {barMinutes === 60 && !busy && historyNavigation && (
-            <p className="muted" data-testid="ac-hourly-note">{hourlyNote(source[0].date, lang)}</p>
+            <p className="muted" data-testid="ac-hourly-note">{hourlyNote(source, lang, range)}</p>
           )}
           {barMinutes && barMinutes < 60 && !busy && (
-            <p className="muted" data-testid="ac-minute-note">{minuteNote(intraday.since, lang, source, intraday.market)}</p>
+            <p className="muted" data-testid="ac-minute-note">{minuteNote(intraday.since, lang, source, intraday.market, barMinutes, range)}</p>
           )}
           {patternsWanted && (patternsAvailable || patternsOn.cycle ? (
             <PatternList data={patternData} signals={shownPatterns} lang={lang} visibleFrom={visFrom} visibleTo={visTo}

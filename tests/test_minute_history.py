@@ -469,3 +469,157 @@ def test_a_past_day_is_dropped_at_the_page_limit_and_at_the_deadline(no_waiting)
     feed = _Feed(pages)
     assert ts.fetch_day_trades("20261222", session=feed, expired=lambda: next(ticks)) is None
     assert feed.calls == 2
+
+
+# ── The site loads the missing days itself ────────────────────────────────────
+# 23.12.2026: every release stopped the quotes run the days were loaded after, and
+# UZTLP at M1 showed that day alone.
+
+class Site:
+    """The web app's own loader against the stand-in sources and a store in memory."""
+
+    def __init__(self, night, monkeypatch):
+        from server.market import minute_history as job
+        self.job, self.night, self.stored, self.down = job, night, [], False
+        monkeypatch.setattr(job.market_store, "bulk_upsert_minute_history", self._store)
+        monkeypatch.setattr(trading, "_now", lambda: self.now)
+        self.now = EVENING.replace(hour=19)
+
+    def _store(self, rows):
+        if self.down:
+            raise OSError("database is locked")
+        self.stored += [(row["date"], row["source"]) for row in rows]
+        return len(rows)
+
+    def run(self):
+        self.night.asked, self.stored = [], []
+        return self.job.run_pass(), self.stored
+
+
+@pytest.fixture
+def site(night, monkeypatch):
+    return Site(night, monkeypatch)
+
+
+def test_the_site_loads_the_missing_days_without_a_quotes_run(site, night):
+    first = _weekdays_back(trading.BORROW_SESSIONS)
+    wait, stored = site.run()
+    assert stored == [(day, "openinfo.uz") for day in first] and wait == site.job.NEXT_PASS
+    assert night.asked == [("openinfo.uz", day) for day in first]            # nothing goes to uzse.uz
+    assert night.pushed == []                                                # nor through its own HTTP door
+    # A restart goes on from the record; once all is in, it looks once an hour.
+    second = _weekdays_back(2 * trading.BORROW_SESSIONS)[len(first):]
+    assert [day for day, _ in site.run()[1]] == second
+    while site.run()[1]:
+        pass
+    assert site.run()[0] == site.job.IDLE and night.asked == []
+
+
+@pytest.mark.parametrize("day, hour, minute, quiet", [
+    (23, 9, 59, True), (23, 10, 0, False), (23, 16, 29, False), (23, 16, 30, True), (20, 12, 0, True)])
+def test_the_site_leaves_openinfo_alone_while_the_exchange_trades(site, night, day, hour, minute, quiet):
+    site.now = EVENING.replace(day=day, hour=hour, minute=minute)
+    assert bool(site.run()[1]) is quiet and bool(night.asked) is quiet
+
+
+def test_a_pass_under_way_stops_when_trading_starts_or_the_site_does(site, night, monkeypatch):
+    read = night._session_bars
+
+    def slow(iso, only=None):
+        site.now = EVENING.replace(hour=10)
+        return read(iso, only)
+    site.now = EVENING.replace(hour=9, minute=58)
+    monkeypatch.setattr(archive, "fetch_session_bars", slow)
+    assert [day for day, _ in site.run()[1]] == ["20261222"]
+    site.now = EVENING
+    monkeypatch.setattr(archive, "fetch_session_bars", read)
+    night.asked = []
+    site.job.run_pass(lambda: True)
+    assert night.asked == []
+
+
+def test_the_site_stops_at_a_pause_and_keeps_a_day_it_could_not_store(site, night):
+    night.paused = True
+    assert site.run() == (site.job.IDLE, []) and night.asked == []
+    night.paused, site.down = False, True
+    assert site.run() == (site.job.IDLE, [])                  # not the same day read again every few minutes
+    assert night.asked == [("openinfo.uz", "20261222")]
+    site.down = False
+    assert site.run()[1][0] == ("20261222", "openinfo.uz")
+
+
+def test_an_openinfo_that_answers_nothing_is_asked_once_an_hour(site, night):
+    """Five tries a day at five-minute steps would give up on every day in one evening."""
+    night.openinfo = dict.fromkeys(_weekdays_back(60))
+    assert site.run() == (site.job.IDLE, []) and len(night.asked) == trading.BORROW_SESSIONS
+
+
+def test_two_passes_never_run_at_once(site, night, monkeypatch):
+    inner = []
+    read = night._session_bars
+
+    def while_reading(iso, only=None):
+        if not inner:
+            inner.append(trading.borrow_recent_minutes(EVENING, night.time))   # the collector starts meanwhile
+        return read(iso, only)
+    monkeypatch.setattr(archive, "fetch_session_bars", while_reading)
+    _, stored = site.run()
+    assert inner == [0] and night.pushed == []
+    assert [day for day, _ in stored] == _weekdays_back(trading.BORROW_SESSIONS)
+    assert night.borrow()                                     # and the next one is free to
+
+
+def test_two_writers_lose_nothing_of_the_record(monkeypatch):
+    """The evening reader and the site's write the same file."""
+    import threading
+    write = trading._write_record
+    monkeypatch.setattr(trading, "_write_record", lambda record: (time.sleep(0.002), write(record)))
+    days = _weekdays_back(24)
+    writers = [threading.Thread(target=lambda part=days[i::4], own=i % 2: [
+        trading._remember(day, done=True, borrowed=bool(own)) for day in part]) for i in range(4)]
+    [w.start() for w in writers]
+    [w.join() for w in writers]
+    record = trading._read_record()
+    assert record["done"] | record["borrowed"] == set(days)
+
+
+def test_the_loader_runs_behind_its_switch_and_outlives_an_error(site, monkeypatch):
+    import threading
+    monkeypatch.setenv("MINUTE_HISTORY_WORKER", "0")
+    assert site.job.start() is None
+    waits, stop = [], threading.Event()
+
+    class Stop:
+        def wait(self, seconds):
+            waits.append(seconds)
+            return len(waits) > 2
+
+        is_set = stop.is_set
+    monkeypatch.setattr(site.job, "run_pass", lambda halt: 1 / 0)
+    site.job._loop(Stop())
+    assert waits == [site.job.FIRST_WAIT, site.job.IDLE, site.job.IDLE]
+
+
+def test_the_loader_starts_and_ends_with_the_app(site, monkeypatch):
+    import asyncio
+    import threading
+    from types import SimpleNamespace
+    from server import lifecycle
+    monkeypatch.setenv("MINUTE_HISTORY_WORKER", "1")
+    ended = threading.Event()
+    monkeypatch.setattr(site.job, "_loop", lambda stop: stop.wait(10) and ended.set())
+
+    async def startup(app):
+        app.state.minute_history_stop = lifecycle.minute_history.start()
+
+    async def nothing(app):
+        pass
+    monkeypatch.setattr(lifecycle, "_on_startup", startup)
+    monkeypatch.setattr(lifecycle, "_stop_sector_analysis_worker", nothing)
+    monkeypatch.setattr(lifecycle.parallel, "stop", lambda: None)
+
+    async def live():
+        async with lifecycle.lifespan(SimpleNamespace(state=SimpleNamespace())):
+            assert not ended.is_set()
+    asyncio.run(live())
+    assert ended.wait(5)

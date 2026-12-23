@@ -32,6 +32,7 @@ def isolated_minute_history(monkeypatch, tmp_path):
     """A collector run in a test must not mark sessions as read in the data directory."""
     from collectors.financials import trading
     monkeypatch.setattr(trading, "_history_path", lambda: tmp_path / "minute-history.json")
+    monkeypatch.setenv("MINUTE_HISTORY_WORKER", "0")    # nor an app started in one read openinfo.uz
 
 
 @pytest.fixture(autouse=True)

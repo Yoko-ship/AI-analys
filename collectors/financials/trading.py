@@ -9,8 +9,9 @@ import collectors.financials.settings as collectors_financials_settings
 import json
 import os
 import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
-from typing import Callable, Sequence
+from typing import Callable, Iterator, Sequence
 
 import openinfo_http
 import requests
@@ -18,6 +19,11 @@ import trade_stats as ts
 import uzse_access
 from collectors.openinfo import market_fallback as archive_market
 from collection_ops.model import receipt
+
+try:  # the server and macOS; elsewhere one process at a time keeps the record
+    import fcntl
+except ImportError:  # pragma: no cover
+    fcntl = None
 
 # --session-date / MARKET_SESSION_DATE: publish this finished openinfo session
 # (YYYY-MM-DD) instead of the newest one.
@@ -397,7 +403,8 @@ FILL_ONE_SESSION = 9 * 60
 # A day neither source returns is not asked for every night for ever.
 FILL_TRIES = 5
 # Until uzse.uz's turn comes, a recent session is borrowed from openinfo.uz, after
-# every run. A session is 30-150 pages there, three a second at most.
+# every run and by the web app between them (server/market/minute_history.py).
+# A session is 30-150 pages there, three a second at most.
 BORROW_SESSIONS = 6
 BORROW_SECONDS = 15 * 60
 BORROW_START_BY = 45 * 60
@@ -405,6 +412,32 @@ BORROW_START_BY = 45 * 60
 
 def _history_path():
     return uzse_access._state_dir() / "minute-history.json"
+
+
+@contextmanager
+def _file_lock(name: str, *, wait: bool = True) -> Iterator[bool]:
+    """Hold ``name`` beside the record, against other processes and threads alike.
+
+    The collector and the web app (server/market/minute_history.py) both load
+    sessions. Yields False when ``wait`` is off and somebody else holds it.
+    """
+    if fcntl is None:  # pragma: no cover
+        yield True
+        return
+    path = _history_path().with_name(name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a", encoding="utf-8") as fh:      # closing it lets the lock go
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        except BlockingIOError:
+            yield False
+            return
+        yield True
+
+
+def _record_lock():
+    """For reading the record, changing it and writing it back as one step."""
+    return _file_lock("minute-history.lock")
 
 
 def _read_record() -> dict:
@@ -443,19 +476,20 @@ def _history_state() -> tuple[set[str], dict[str, int]]:
 
 def _remember(day: str, *, done: bool, borrowed: bool = False, withheld: Sequence[str] = ()) -> None:
     """Record how reading ``day`` went; ``withheld`` are the ISINs it is in without."""
-    record = _read_record()
-    held, tries = ((record["borrowed"], record["borrow_tries"]) if borrowed
-                   else (record["done"], record["tries"]))
-    if done:
-        held.add(day)
-        tries.pop(day, None)
-        _set_withheld(record, day, withheld)
-    elif day not in held:
-        tries[day] = tries.get(day, 0) + 1
-    if day in record["done"]:                # settled: nothing is left to borrow
-        record["borrowed"].discard(day)
-        record["borrow_tries"].pop(day, None)
-    _write_record(record)
+    with _record_lock():
+        record = _read_record()
+        held, tries = ((record["borrowed"], record["borrow_tries"]) if borrowed
+                       else (record["done"], record["tries"]))
+        if done:
+            held.add(day)
+            tries.pop(day, None)
+            _set_withheld(record, day, withheld)
+        elif day not in held:
+            tries[day] = tries.get(day, 0) + 1
+        if day in record["done"]:                # settled: nothing is left to borrow
+            record["borrowed"].discard(day)
+            record["borrow_tries"].pop(day, None)
+        _write_record(record)
 
 
 def _set_withheld(record: dict, day: str, isins: Sequence[str]) -> None:
@@ -567,7 +601,9 @@ def fill_minute_history(started: datetime, begun: float) -> None:
         log.info("minute history: %s is in, %d bars from %s", day, len(read["minutes"]), read["source"])
 
 
-def borrow_recent_minutes(started: datetime, begun: float) -> None:
+def borrow_recent_minutes(started: datetime, begun: float, *,
+                          deliver: Callable[[list[dict], str], int] | None = None,
+                          halt: Callable[[], bool] = lambda: False) -> int:
     """Put openinfo.uz's minutes in for the newest sessions the chart still lacks.
 
     uzse.uz fills two sessions a run in the evenings only, so on its own the
@@ -577,17 +613,30 @@ def borrow_recent_minutes(started: datetime, begun: float) -> None:
     here goes to uzse.uz, and openinfo's own pacing and pause hold as they do
     for every reader. What time and places are left go to the securities a day
     is in without, each asked for alone.
+
+    ``deliver`` stores one read's bars and answers 0 when they are in (by
+    default they are posted to the site); ``halt`` ends the pass before its next
+    read. Returns how many reads landed, 0 also when another pass is under way.
     """
-    log = collectors_financials_settings.log
     if SESSION_DATE:
-        return
+        return 0
+    with _file_lock("minute-history-borrow.lock", wait=False) as free:
+        if free:
+            return _borrow(started, begun, deliver or _post_minutes, halt)
+    collectors_financials_settings.log.info("minute history: another pass is reading openinfo.uz, skipped")
+    return 0
+
+
+def _borrow(started: datetime, begun: float, deliver: Callable[[list[dict], str], int],
+            halt: Callable[[], bool]) -> int:
+    log = collectors_financials_settings.log
     record = _read_record()
-    pass_start, asked = _clock(), 0
+    pass_start, asked, landed = _clock(), 0, 0
 
     def spent() -> bool:
         now = _clock()
         return bool(asked >= BORROW_SESSIONS or now - pass_start >= BORROW_SECONDS
-                    or now - begun >= BORROW_START_BY or openinfo_http.paused_until())
+                    or now - begun >= BORROW_START_BY or openinfo_http.paused_until() or halt())
 
     # None for a whole day; the days come first, so the market never waits for one security.
     work = [(day, None) for day in _missing_days(started, record["done"] | record["borrowed"], record["borrow_tries"])]
@@ -603,7 +652,7 @@ def borrow_recent_minutes(started: datetime, begun: float) -> None:
             if isins is None:
                 _remember(day, done=False, borrowed=True)
             continue
-        if _post_minutes(read["minutes"], "openinfo.uz"):
+        if deliver(read["minutes"], "openinfo.uz"):
             break                        # the site did not take it: ask again next run
         if isins is None:
             _remember(day, done=True, borrowed=True, withheld=read["withheld"])
@@ -611,16 +660,19 @@ def borrow_recent_minutes(started: datetime, begun: float) -> None:
             _retried(day, isins, read["withheld"])
         # a day without trades is one request
         asked += bool(read["minutes"] or read["withheld"])
+        landed += isins is None or bool(read["minutes"])
+    return landed
 
 
 def _retried(day: str, asked: Sequence[str], withheld: Sequence[str]) -> None:
     """Record a read of single securities; those not ``asked`` for keep their count."""
-    record = _read_record()
-    others = {isin: n for isin, n in record["withheld"].get(day, {}).items() if isin not in asked}
-    _set_withheld(record, day, withheld)
-    if others:
-        record["withheld"].setdefault(day, {}).update(others)
-    _write_record(record)
+    with _record_lock():
+        record = _read_record()
+        others = {isin: n for isin, n in record["withheld"].get(day, {}).items() if isin not in asked}
+        _set_withheld(record, day, withheld)
+        if others:
+            record["withheld"].setdefault(day, {}).update(others)
+        _write_record(record)
 
 
 def backfill_intraday(days: int = 30) -> int:
