@@ -14,18 +14,21 @@ const windowOf = (points, close, turnover, volume, day) => ({
   first_date: day, last_date: day,
 });
 
-async function openCard(page, ticker, window) {
+async function openCard(page, ticker, window, { quote = {}, tradeStats = {} } = {}) {
   await page.setViewportSize({ width: 1280, height: 900 });
+  // A company's page is open to members only.
+  await page.addInitScript(() => localStorage.setItem("uz_stock_analyzer_token", "member"));
   await page.route("**/api/**", (route) => {
     const p = new URL(route.request().url()).pathname;
     const json = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
     const security = { name: ticker, company_name: ticker, security_type: "stock", last_price: 1000, close_price: 1000 };
     if (p === "/api/securities") return json({ ok: true, securities: { [ticker]: security } });
     if (p === "/api/market/stocks") return json({ stocks: [{ ticker, isin: "UZ0000000009", name: ticker,
-      last_price: 1000, close_price: 1000, last_trade_date: "2026-09-11" }] });
+      last_price: 1000, close_price: 1000, last_trade_date: "2026-09-11", ...quote }] });
+    if (p === "/api/market/trade-stats") return json({ ok: true, stats: tradeStats });
     if (p === `/api/company/${ticker}/metrics`) return json({ ok: true, window, absolute: {}, quality: { candles_enabled: false } });
     if (p === `/api/securities/${ticker}/info`) return json({ ok: true, security });
-    if (p === "/api/auth/me") return json({ user: null }, 401);
+    if (p === "/api/auth/me") return json({ user: { id: 1, email: "member@example.com" } });
     return json({});
   });
   await page.goto(`/company/${ticker}`);
@@ -46,6 +49,20 @@ test("a year with no session says so instead of vanishing", async ({ page }) => 
   const block = await openCard(page, "DRBK", windowOf(0, null, null, null, null));
   await expect(block).toBeVisible();
   await expect(block).toContainText("Сделок за период не было");
+});
+
+// 23.12.2026: UZPN's last print stood without the day's range beside 67 counted trades.
+for (const [name, extra, open, range] of [
+  ["the deals read so far", { quote: { session_deals: { as_of: "2026-12-23T11:05:00.000000+05:00", trade_count: 20, turnover: 2e6,
+    largest_value: 5e5, largest_qty: 50, open: 10000, high: 10000, low: 8000, source: "uzse.uz" }, last_price: 8500 } }, /10\s*000/, /8\s*000.*10\s*000/],
+  ["the day's statistics", { tradeStats: { UZ7005950009: { trade_date: "20261223", total_value: 8176459, total_qty: 1094, trade_count: 67,
+    vwap: 7473.91, open_price: 10000, high_price: 10000, low_price: 7360, close_price: 7360 } } }, /10\s*000/, /7\s*360.*10\s*000/],
+]) test(`the day's range on the page comes from ${name} until the official quote`, async ({ page }) => {
+  await openCard(page, "UZPN", windowOf(1, 7360, 8176459, 1094, "2026-12-23"), { ...extra, quote: { isin: "UZ7005950009", last_price: 7360,
+    close_price: 9200, last_trade_date: "2026-12-23", close_date: "2026-12-22", open: null, high: null, low: null, last_trade_only: true, ...extra.quote } });
+  const stat = (label) => page.locator(".company-metric-row").filter({ hasText: label }).first();
+  await expect(stat("Открытие")).toContainText(open);
+  await expect(stat("Диапазон дня")).toContainText(range);
 });
 
 test('audit: HMKB net margin stays on one line with its full reporting basis', async ({page},info) => {

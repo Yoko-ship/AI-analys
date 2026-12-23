@@ -181,6 +181,33 @@ function applyTradeStats(r, tmap) {
   return out;
 }
 
+// The day's open, high and low where the quote states none. A last print has no
+// range of its own, and it stands until the official quote of its day arrives:
+// UZPN showed «—» for the low on 23.12.2026 beside 67 counted trades. The day's
+// statistics hold the whole range; before them, the deals read so far do. Only the
+// row's own session counts, and the last price alone never passes for a low.
+function fillSessionRange(row) {
+  const day = normalizeMarketDay(row.last_trade_date);
+  if (!day) return row;
+  const out = { ...row };
+  const fill = (range) => Object.entries(range).reduce((filled, [key, value]) => {
+    if (out[key] !== null || !(Number.isFinite(value) && value > 0)) return filled;
+    out[key] = value;
+    return true;
+  }, false);
+  if (hasRegularTrades(row.ts) && normalizeMarketDay(row.ts.trade_date) === day) {
+    fill({ openPrice: row.ts.open_price, highPrice: row.ts.high_price, lowPrice: row.ts.low_price });
+  }
+  const deals = row.last_trade_only === true ? row.session_deals : null;
+  if (deals && normalizeMarketDay(String(deals.as_of || "").slice(0, 10)) === day) {
+    // The two-minute print can be newer than the deals, and it is a trade too.
+    const widened = (value, pick) => Number.isFinite(value) && row.lastPrice > 0 ? pick(value, row.lastPrice) : value;
+    // Marks the range as counted up to a moment (see rangeTime in marketVolume.js).
+    out.rangeSoFar = fill({ openPrice: deals.open, highPrice: widened(deals.high, Math.max), lowPrice: widened(deals.low, Math.min) });
+  }
+  return out;
+}
+
 // Preserve the dated close-to-close move for the table before scoping daily
 // leaderboards, heatmaps and market breadth to a single exchange session.
 function datedTradeChange(row) {
@@ -207,7 +234,7 @@ export function prepareMarketRows(rows, tradeStats = {}) {
   const prepared = (Array.isArray(rows) ? rows : [])
     .map(enrichMarketStock)
     .map(quote => {
-      const row = applyTradeStats(quote, stats);
+      const row = fillSessionRange(applyTradeStats(quote, stats));
       return { ...row, latestTradeChange: datedTradeChange(row) ?? datedTradeChange(quote) };
     });
   const marketDay = prepared.reduce((m, r) => {

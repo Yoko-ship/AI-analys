@@ -9,7 +9,7 @@ const EMPTY_SECURITY = {};
 import { MarketColMenu, MarketFloatScroll, MarketStickyHead } from "./TableOverlays.jsx";
 import { BondsView } from "../bonds/index.js";
 import { blocksMarketContent } from "../../lib/marketLoading.js";
-import { MarketHeatmap, HeatmapLayout } from "./Heatmap.jsx";
+import { MarketHeatmap } from "./Heatmap.jsx";
 export function MarketTable({
   heatmapFilters,
   heatmapViewControl,
@@ -68,7 +68,13 @@ export function MarketTable({
   // Every filter, sort, count and export works on all rows; only the drawing is
   // spread over the reader's scroll.
   const { count: drawn, more, sentinel } = useProgressiveCount(visibleRows.length, { name: "market", initial: 40, step: 40 });
-  return <CompanyPreviewProvider enabled={isAdmin} lang={lang} changePeriod={changePeriod} onOpenCompany={onOpenCompany || onAnalyze}>{viewMode === "table" && type === "bond" ? <BondsView language={lang} onOpenBond={onOpenBond || onAnalyze} embedded /> : loadFailed ? viewMode === "heatmap" ? <HeatmapLayout lang={lang} filters={heatmapFilters} viewControl={heatmapViewControl}><MarketLoadError lang={lang} onRetry={onRetry} /></HeatmapLayout> : <MarketLoadError lang={lang} onRetry={onRetry} /> : viewMode === "heatmap" ? blocksMarketContent(loading, rows.length) ? <HeatmapLayout lang={lang} filters={heatmapFilters} viewControl={heatmapViewControl}><p className="market-empty-cell">{mt(lang, "loading")}</p></HeatmapLayout> : <MarketHeatmap
+  const waiting = blocksMarketContent(loading, rows.length);
+  // One map through loading, failure and data: a second component in its place would
+  // be mounted anew and shut the filters a phone reader has already opened.
+  const heatmapNotice = loadFailed ? <MarketLoadError lang={lang} onRetry={onRetry} />
+    : waiting ? <p className="market-empty-cell">{mt(lang, "loading")}</p> : null;
+  return <CompanyPreviewProvider enabled={isAdmin} lang={lang} changePeriod={changePeriod} onOpenCompany={onOpenCompany || onAnalyze}>{viewMode === "table" && type === "bond" ? <BondsView language={lang} onOpenBond={onOpenBond || onAnalyze} embedded /> : loadFailed && viewMode !== "heatmap" ? <MarketLoadError lang={lang} onRetry={onRetry} /> : viewMode === "heatmap" ? <MarketHeatmap
+    notice={heatmapNotice}
     filters={heatmapFilters}
     viewControl={heatmapViewControl}
     presentation={mapPresentation}
@@ -96,7 +102,7 @@ export function MarketTable({
                 <tr>{headCells}</tr>
               </thead>
               <tbody>
-                {blocksMarketContent(loading, rows.length) ? null : visibleRows.slice(0, drawn).map(row => (
+                {waiting ? null : visibleRows.slice(0, drawn).map(row => (
                   <MarketRow key={`${row.ticker}-${row.isin}`} row={row} sec={smap[row.ticker] || EMPTY_SECURITY}
                     lang={lang} isFav={hasFav(row.ticker)} pinCls={pinCls} pinTicker={pinTicker} pinCompany={pinCompany}
                     visibleOrder={visibleOrder} CELL_OF={CELL_OF} pinAt={pinAt} actions={rowActions}/>
@@ -105,10 +111,10 @@ export function MarketTable({
             </table>
           </div>
           {more && <div ref={sentinel} aria-hidden="true" />}
-          {(blocksMarketContent(loading, rows.length) || !visibleRows.length) && <div className="market-empty-cell" role="status">
-            <p>{blocksMarketContent(loading, rows.length) ? mt(lang,'loading') : favOnly ? lang === "en" ? "No favorites yet — tap ☆ next to a company to track it." : lang === "uz" ? "Hali tanlanganlar yo'q — kuzatish uchun kompaniya yonidagi ☆ ni bosing." : "Пока нет избранного — нажмите ☆ рядом с компанией, чтобы следить за ней." : inactiveOnly ? lang === "en" ? "No dormant listing matches the current filters." : lang === "uz" ? "Joriy filtrlarga mos keladigan faol bo'lmagan qog'oz yo'q." : "Под текущие фильтры не попала ни одна неактивная бумага." : mt(lang,'empty')}</p>
-            {blocksMarketContent(loading, rows.length) && <RowSkeleton />}
-            {!blocksMarketContent(loading,rows.length) && filtered && <button type="button" className="ghost-btn" onClick={onResetFilters}>{lang === 'en' ? 'Reset filters' : lang === 'uz' ? 'Filtrlarni tozalash' : 'Сбросить фильтры'}</button>}
+          {(waiting || !visibleRows.length) && <div className="market-empty-cell" role="status">
+            <p>{waiting ? mt(lang,'loading') : favOnly ? lang === "en" ? "No favorites yet — tap ☆ next to a company to track it." : lang === "uz" ? "Hali tanlanganlar yo'q — kuzatish uchun kompaniya yonidagi ☆ ni bosing." : "Пока нет избранного — нажмите ☆ рядом с компанией, чтобы следить за ней." : inactiveOnly ? lang === "en" ? "No dormant listing matches the current filters." : lang === "uz" ? "Joriy filtrlarga mos keladigan faol bo'lmagan qog'oz yo'q." : "Под текущие фильтры не попала ни одна неактивная бумага." : mt(lang,'empty')}</p>
+            {waiting && <RowSkeleton />}
+            {!waiting && filtered && <button type="button" className="ghost-btn" onClick={onResetFilters}>{lang === 'en' ? 'Reset filters' : lang === 'uz' ? 'Filtrlarni tozalash' : 'Сбросить фильтры'}</button>}
           </div>}
           <MarketStickyHead wrapRef={wrapRef} cells={headCells} colSignature={visibleOrder.join("|")} rowCount={drawn} loading={loading} />
           <MarketFloatScroll wrapRef={wrapRef} colSignature={visibleOrder.join("|")} rowCount={drawn} loading={loading} />

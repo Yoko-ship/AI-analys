@@ -99,6 +99,35 @@ test('a period never shows the deals of the session still trading', async ({ pag
   expect(errors).toEqual([]);
 });
 
+// 23.12.2026: «Мин.» was «—» in every row of the session. The deals read so far state
+// the range with its time; the day's statistics state it whole, even before the quote.
+const ranged = [{ ...live[0], session_deals: { ...deals, open: 13150, high: 13400, low: 13000 } }, live[1],
+  print('UZPN', 'UZ7005950009', 7360, 9200, 8176459, 1094, null)];
+const uzpnStats = { UZ7005950009: { trade_date: '20261223', total_value: 8176459, total_qty: 1094, trade_count: 67, vwap: 7473.91,
+  open_price: 10000, high_price: 10000, low_price: 7360, close_price: 7360, largest_value: 1000000, largest_qty: 100 } };
+for (const [lang, asOf, pending] of [['ru', 'на 11:05', 'ожидается'], ['en', 'as of 11:05', 'pending'], ['uz', '11:05 holatiga', 'kutilmoqda']]) {
+  test(`the day's open, high and low are filled during the session and after it (${lang})`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript(language => localStorage.setItem('uz_stock_analyzer_language', language), lang);
+    const errors = await openBoard(page, ['open', 'high', 'low', 'volume'], null, '2026-12-23T11:00:00Z', ranged, { tradeStats: uzpnStats });
+    for (const [key, sofar, whole] of [['open', '13[\\s,]*150', '10[\\s,]*000'], ['high', '13[\\s,]*400', '10[\\s,]*000'], ['low', '13[\\s,]*000', '7[\\s,]*360']]) {
+      const cell = await cellOf(page, 'URTS', key);
+      await expect(cell).toHaveText(new RegExp(`^${sofar}${asOf}$`));
+      await expect(cell).toHaveAttribute('title', /uzse\.uz.*11:05|11:05.*uzse\.uz/);
+      await expect(await cellOf(page, 'UZTL', key)).toHaveText(pending);
+      await expect(await cellOf(page, 'UZPN', key)).toHaveText(new RegExp(`^${whole}$`));
+    }
+    await page.screenshot({ path: testInfo.outputPath('live-range.png') });
+    if (lang === 'ru') {
+      await page.getByRole('button', { name: '1М', exact: true }).first().click();
+      for (const ticker of ['URTS', 'UZTL', 'UZPN']) for (const key of ['open', 'high', 'low']) {
+        await expect(await cellOf(page, ticker, key)).toHaveText('—');
+      }
+    }
+    expect(errors).toEqual([]);
+  });
+}
+
 test('the map states the hour of the same deals', async ({ page }) => {
   await openBoard(page, ['volume'], null, '2026-12-23T06:55:00Z', live);
   await page.goto('/heatmap');

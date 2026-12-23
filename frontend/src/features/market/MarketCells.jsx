@@ -7,7 +7,7 @@ import { mt } from "../../shared/marketCopy.jsx";
 import { RangeHelpIcon, incompleteIssuerCapAvailability, lossLabel, lossTitle, multipleStatusText, notApplicableTitle, outlierLabel, outlierTitle } from "../../shared/valuationLabels.jsx";
 import { formatMarketNumber, formatRatio } from "../../shared/format.jsx";
 import { finFieldCoverage, finFieldPeriod, finPeriodCoverage, marketRowDay } from "../../lib/valuation.js";
-import { dealsTime, fromEarlierSession, largestTrade, marketVolumeShare } from "../../lib/marketVolume.js";
+import { dealsTime, fromEarlierSession, largestTrade, marketVolumeShare, rangeTime } from "../../lib/marketVolume.js";
 import { MarketChangeBadge } from "../../shared/MarketChangeBadge.jsx";
 import { ratioCalculationDescription, ratioUnavailableLabel } from './ratioCalculation.js';
 export function createMarketCells({
@@ -235,14 +235,21 @@ export function createMarketCells({
     return [label, sessions, span, bound, partial].filter(Boolean).join(" · ");
   };
   // Deals of a session still trading are counted up to a moment the cell states.
-  const dealsNote = row => dealsTime(row)
-    ? <small className="fin-cell-period">{mt(lang, "dealsAsOf").replace("{time}", dealsTime(row))}</small> : earlierDay(row);
-  const dealsHint = row => dealsTime(row)
-    ? mt(lang, "dealsHint").replace("{source}", row.session_deals.source || "openinfo.uz").replace("{time}", dealsTime(row))
-    : periodHint(row, { detail: true });
+  const asOfNote = time => time
+    ? <small className="fin-cell-period">{mt(lang, "dealsAsOf").replace("{time}", time)}</small> : null;
+  const asOfHint = (row, time) => mt(lang, "dealsHint").replace("{source}", row.session_deals.source || "openinfo.uz").replace("{time}", time);
+  const dealsNote = row => asOfNote(dealsTime(row)) ?? earlierDay(row);
+  const dealsHint = row => dealsTime(row) ? asOfHint(row, dealsTime(row)) : periodHint(row, { detail: true });
   // Until the first read the dash would say the share has no deals, beside its turnover.
   const noDeals = row => row.last_trade_only && !windowed && !fromEarlierSession(row, stats.boardDay)
     ? <span className="cell-status" title={mt(lang, "dealsPendingHint")}>{mt(lang, "dealsPending")}</span> : neverTraded(row);
+  const rangeCell = (row, field, hint) => {
+    const value = marketRangePrice(row, field), time = rangeTime(row);
+    return <td className="num" title={time && value != null ? asOfHint(row, time) : periodHint(row, hint)}>
+      {value != null ? <>{formatMarketNumber(value, lang)}{asOfNote(time)}</>
+        : row.last_trade_only && !windowed ? noDeals(row) : "—"}
+    </td>;
+  };
   const CELL_OF = {
     ...Object.fromEntries(TECHNICAL_KEYS.map(key => [key, row => technicalCell(row, key, technical, lang)])),
     last: row => <td className="num">{(() => {
@@ -271,24 +278,11 @@ export function createMarketCells({
     },
     // Over a window `openPrice` is the period's own opening price and is
     // `undefined` when no stored session can say — which is why the fallback
-    // below tests for `null` exactly: a window with no open must print a dash,
+    // in marketRangePrice tests for `null` exactly: a window with no open must print a dash,
     // never today's quote under a heading that says a year.
-    open: row => <td className="num" title={periodHint(row)}>{(() => {
-        const v = marketRangePrice(row, "openPrice");
-        return v == null ? "—" : formatMarketNumber(v, lang);
-      })()}</td>,
-    high: row => <td className="num" title={periodHint(row, {
-      extremes: true
-    })}>{(() => {
-        const v = marketRangePrice(row, "highPrice");
-        return v == null ? "—" : formatMarketNumber(v, lang);
-      })()}</td>,
-    low: row => <td className="num" title={periodHint(row, {
-      extremes: true
-    })}>{(() => {
-        const v = marketRangePrice(row, "lowPrice");
-        return v == null ? "—" : formatMarketNumber(v, lang);
-      })()}</td>,
+    open: row => rangeCell(row, "openPrice"),
+    high: row => rangeCell(row, "highPrice", { extremes: true }),
+    low: row => rangeCell(row, "lowPrice", { extremes: true }),
     volume: row => <td className="num" title={periodHint(row)}>
         {row.stockVolume !== null ? formatRatio(row.stockVolume, 0, lang) : "—"}
         {negoMark(row)}

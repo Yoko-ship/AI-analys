@@ -40,6 +40,11 @@ export function dealsTime(row) {
   return Number.isFinite(row?.ts?.largest_value) ? null : String(sessionDeals(row)?.as_of || "").slice(11, 16) || null;
 }
 
+/** The same moment for the row's open, high and low; null when the quote or the day's statistics state them. */
+export function rangeTime(row) {
+  return row?.rangeSoFar ? String(sessionDeals(row)?.as_of || "").slice(11, 16) || null : null;
+}
+
 export function marketVolumeShare(row, stats) {
   if (stats?.boardDay && marketRowDay(row) !== stats.boardDay) return 0;
   return Number.isFinite(row?.stockVolume) && stats?.totalVolume > 0

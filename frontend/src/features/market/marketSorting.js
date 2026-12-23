@@ -1,5 +1,5 @@
 import {TECHNICAL_KEYS, technicalValue} from './technicalColumns.js';
-import { avgSharePrice, avgTradeValue, compareSortValues, marketDisplayPrice } from "../../shared/marketModel.jsx";
+import { avgSharePrice, avgTradeValue, compareSortValues, marketDisplayPrice, marketRangePrice } from "../../shared/marketModel.jsx";
 import { marketRowDay } from "../../lib/valuation.js";
 import { listingMatcher } from "../../lib/listingSearch.js";
 import { SESSION_ACTIVITY, compareSessionActivity, largestTrade } from "../../lib/marketVolume.js";
@@ -36,9 +36,10 @@ export function sortMarketRows({
     change1m: r => changeOver(r.ticker, "1m")?.pct ?? null,
     nominal: r => parOf(r),
     priceToPar: r => priceToPar(r),
-    open: r => r.openPrice,
-    high: r => r.highPrice,
-    low: r => r.lowPrice,
+    // As the cells show them, the price standing in for a quote without a range included.
+    open: r => marketRangePrice(r, "openPrice"),
+    high: r => marketRangePrice(r, "highPrice"),
+    low: r => marketRangePrice(r, "lowPrice"),
     volume: r => r.stockVolume,
     volQty: r => r.stockQuantity,
     avgShare: r => Number.isFinite(r.avgPrice) ? r.avgPrice : avgSharePrice(r),

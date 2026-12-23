@@ -174,6 +174,33 @@ test("BECMP confirmed last trade does not fill unverified session fields", async
   await expect(cells.filter({hasText: /35\s*200/})).toHaveCount(1);
 });
 
+test("the file and the order follow the session's range as the cells show it", async ({ page }) => {
+  // 23.12.2026: UZPN traded between 7 360 and 10 000 while «Мин.» was blank.
+  const live = (ticker, price, hour, prices) => ({ ...row(ticker, price, 900, 9e6), trade_count: null, last_trade_only: true,
+    last_trade_date: "2026-12-23", close_date: "2026-12-22", session_deals: hour && { as_of: `2026-12-23T${hour}:00.000000+05:00`,
+      trade_count: 4, turnover: 2e6, largest_value: 7e5, largest_qty: 10, ...prices } });
+  // DDDD has an official quote without a range: its cell shows the last price.
+  const errors = await openBoard(page, ["open", "high", "low"], null, null, [
+    live("AAAA", 1000, "11:05", { open: 950, high: 1100, low: 940 }), live("UZPN", 7360, null), live("CCCC", 500, "10:05", { open: null, high: 520, low: 510 }),
+    live("BBBB", 700, null), { ...row("DDDD", 800, 790, 1e6), last_trade_date: "2026-12-23", close_date: "2026-12-22" }],
+  { tradeStats: { UZUZPN: { trade_date: "20261223", total_value: 8176459, total_qty: 1094, trade_count: 67, vwap: 7473.91,
+    open_price: 10000, high_price: 10000, low_price: 7360, close_price: 7360, largest_value: 1e6, largest_qty: 100 } } });
+  await page.locator('th[data-sort-key="low"]').getByText("Мин.").click();
+  await expect(page.locator(".market-table .market-ticker-btn")).toHaveText(["UZPN", "AAAA", "DDDD", "CCCC", "BBBB"]);
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: /Экспорт CSV/ }).click()]);
+  const text = (await (await download.createReadStream()).toArray()).join("");
+  const lines = text.split("\r\n").map((l) => l.split(";"));
+  const header = lines.find((l) => l[0] === "Тикер");
+  const labels = header.slice(3);
+  expect(labels).toHaveLength(3);
+  const note = lines.find((l) => l[1]?.includes("за текущую сессию по сделкам на 10:05–11:05"));
+  expect(note[0]).toBe(labels.join(", "));
+  const values = Object.fromEntries(lines.filter((l) => /^[A-Z]{4}$/.test(l[0])).map((l) => [l[0], l.slice(3)]));
+  expect(values).toEqual({ AAAA: ["950", "1100", "940"], UZPN: ["10000", "10000", "7360"], CCCC: ["", "520", "500"],
+    BBBB: ["", "", ""], DDDD: ["800", "800", "800"] });
+  expect(errors).toEqual([]);
+});
+
 test("the file carries the session's deals as the cells show them and says when they were read", async ({ page }) => {
   // 23.12.2026: during the session both columns were blank on screen and in the file.
   const live = (ticker, hour, trade_count, turnover, largest_value) => ({ ...row(ticker, 1000, 900, 9e6), trade_count: null, last_trade_only: true,

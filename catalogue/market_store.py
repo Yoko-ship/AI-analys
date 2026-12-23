@@ -162,7 +162,7 @@ _QUOTE_COLS = (
 
 
 _SESSION_DEAL_COLS = ("deals_at", "deals_count", "deals_turnover", "largest_value", "largest_qty",
-                      "deals_source")
+                      "deals_source", "deals_open", "deals_high", "deals_low")
 
 
 def upsert_last_trades(rows: list[dict]) -> int:
@@ -216,10 +216,11 @@ def update_session_deals(rows: list[dict]) -> int:
                 cur = conn.execute("""
                     UPDATE catalog_last_trades
                     SET deals_at=?, deals_count=?, deals_turnover=?, largest_value=?, largest_qty=?,
-                        deals_source=?
+                        deals_source=?, deals_open=?, deals_high=?, deals_low=?
                     WHERE isin=? AND substr(traded_at, 1, 10)=? AND (deals_at IS NULL OR deals_at <= ?)
                 """, (r["as_of"], r["trade_count"], r["turnover"], r["largest_value"], r["largest_qty"],
-                      r.get("source"), r["isin"], r["as_of"][:10], r["as_of"]))
+                      r.get("source"), r.get("open_price"), r.get("high_price"), r.get("low_price"),
+                      r["isin"], r["as_of"][:10], r["as_of"]))
                 n += max(cur.rowcount or 0, 0)
         return n
     finally:

@@ -131,7 +131,7 @@ function squarifyTreemap(items, x, y, width, height) {
   return output;
 }
 
-function MarketHeatmap({ filters, viewControl, presentation = 'map', isAdmin = false, rows, listed = rows, companies, securitiesMap, language, onAnalyze, onOpenCompany, type, mapData, stats, period = "1d", initialArea = "movement", emptyFiltered = false, onResetFilters }) {
+function MarketHeatmap({ notice = null, filters, viewControl, presentation = 'map', isAdmin = false, rows, listed = rows, companies, securitiesMap, language, onAnalyze, onOpenCompany, type, mapData, stats, period = "1d", initialArea = "movement", emptyFiltered = false, onResetFilters }) {
   // Which question the map is drawing. Over a window every cell's colour is the
   // change over it and its bottom meter is the turnover over it — the caller
   // has already restated the rows (see `mapRows`), so the board arithmetic
@@ -255,6 +255,9 @@ function MarketHeatmap({ filters, viewControl, presentation = 'map', isAdmin = f
   };
   const filtersActive = minTurnover > 0 || minCapitalization > 0 || changeFilter !== "all";
   const resetFilters = () => { setMinTurnover(0); setMinCapitalization(0); setChangeFilter("all"); };
+
+  // The caller's word on a board still loading or not loaded, in place of the tiles.
+  if (notice) return <HeatmapLayout lang={lang} filters={filters} viewControl={viewControl}>{notice}</HeatmapLayout>;
 
   // A request failure used to leave this panel as a featureless dark rectangle.
   // Say plainly when the market-board request has not produced any rows instead
@@ -741,7 +744,7 @@ function MarketHeatmap({ filters, viewControl, presentation = 'map', isAdmin = f
   );
 }
 
-export function HeatmapLayout({lang, viewControl, sizeControl, filters, controls, children}) {
+function HeatmapLayout({lang, viewControl, sizeControl, filters, controls, children}) {
   const title = lang === 'ru' ? 'Фильтры карты' : lang === 'uz' ? 'Xarita filtrlari' : 'Map filters';
   const closePanel = element => {
     const panel = element.closest('.heatmap-sidebar-panel');

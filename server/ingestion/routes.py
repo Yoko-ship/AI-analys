@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from pydantic import AwareDatetime
 from pydantic import BaseModel
 from pydantic import Field
+from pydantic import model_validator
 from typing import Any
 from typing import Literal
 import asyncio
@@ -67,7 +68,17 @@ class SessionDeal(BaseModel):
     turnover: float = Field(gt=0, allow_inf_nan=False)
     largest_value: float = Field(gt=0, allow_inf_nan=False)
     largest_qty: float = Field(gt=0, allow_inf_nan=False)
+    # The range of those deals; the open is unsaid when the source cannot order them.
+    open_price: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    high_price: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    low_price: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     source: Literal["uzse.uz", "openinfo.uz"] = "openinfo.uz"
+
+    @model_validator(mode="after")
+    def _range_in_order(self) -> "SessionDeal":
+        if self.low_price is not None and self.high_price is not None and self.low_price > self.high_price:
+            raise ValueError("low_price is above high_price")
+        return self
 
 
 def _tashkent(moment: datetime) -> str:

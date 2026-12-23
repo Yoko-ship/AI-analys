@@ -337,7 +337,7 @@ def test_the_board_shows_the_session_so_far_and_keeps_it_through_a_read_without_
     post([{**live, "quantity": 5000, "turnover": 12050}])
     shown = row()
     assert (shown["last_price"], shown["volume"], shown["quantity"]) == (2.41, 12050, 5000)
-    # No count of trades and no range until the evening statistics.
+    # The print itself brings no count of trades and no range.
     assert (shown["trade_count"], shown["high"], shown["low"]) == (None, None, None)
     # A later read whose openinfo request failed keeps the day's last totals …
     post([{**live, "price": 2.40, "traded_at": "2026-12-21T16:12:00+05:00"}])
@@ -371,20 +371,23 @@ def test_the_board_shows_the_deals_counted_so_far_until_the_evening_statistics(p
         [found] = [r for r in asyncio.run(board._build_board("stock"))["stocks"] if r["isin"] == ALKB]
         return found
 
-    def deal(at, count, turnover, largest, isin=ALKB):
+    def deal(at, count, turnover, largest, isin=ALKB, **prices):
         return {"isin": isin, "as_of": at, "trade_count": count, "turnover": turnover,
-                "largest_value": largest, "largest_qty": 1000}
+                "largest_value": largest, "largest_qty": 1000, **prices}
 
     live = {**_prints(page)[ALKB], "traded_at": "2026-12-21T11:04:00+05:00", "quantity": 5000, "turnover": 12050}
     # Deals of a day the stored print is not from belong to no row on the board.
     post([live], [deal("2026-12-18T15:05:00+05:00", 9, 24.9, 5)])
     assert row()["session_deals"] is None
     # The archive's time may arrive in UTC; the board states Tashkent's.
-    post(deals=[deal("2026-12-21T06:05:00Z", 4, 12000, 6000), deal("2026-12-21T06:05:00Z", 1, 5, 5, "UZ7000000000")])
+    post(deals=[deal("2026-12-21T06:05:00Z", 4, 12000, 6000, open_price=2.45, high_price=2.5, low_price=2.4), deal("2026-12-21T06:05:00Z", 1, 5, 5, "UZ7000000000")])
     at_11 = {"as_of": "2026-12-21T11:05:00.000000+05:00", "trade_count": 4, "turnover": 12000,
-             "largest_value": 6000, "largest_qty": 1000, "source": "openinfo.uz"}
+             "largest_value": 6000, "largest_qty": 1000, "open": 2.45, "high": 2.5, "low": 2.4, "source": "openinfo.uz"}
     shown = row()
     assert shown["session_deals"] == at_11
+    # 23.12.2026: «Мин.» was blank all session. The range of the deals stands with
+    # them: the row's own waits for the official quote.
+    assert (shown["open"], shown["high"], shown["low"]) == (None, None, None)
     # An hourly count is not the count behind the two-minute turnover.
     assert (shown["trade_count"], shown["volume"], shown["last_price"]) == (None, 12050, 2.41)
     assert list(market_store.get_last_trades()) == [ALKB]  # deals alone make no row
@@ -392,8 +395,9 @@ def test_the_board_shows_the_deals_counted_so_far_until_the_evening_statistics(p
     post([{**live, "traded_at": "2026-12-21T11:06:00+05:00", "turnover": 13000}],
          [deal("2026-12-21T10:05:00+05:00", 1, 100, 100)])
     assert (row()["session_deals"], row()["volume"]) == (at_11, 13000)
-    post(deals=[deal("2026-12-21T12:05:00+05:00", 7, 20000, 6500)])
-    assert row()["session_deals"]["trade_count"] == 7
+    post(deals=[deal("2026-12-21T12:05:00+05:00", 7, 20000, 6500, high_price=2.6, low_price=2.3)])
+    # A later read replaces the whole of it: an open it cannot state is not kept.
+    assert [row()["session_deals"][key] for key in ("trade_count", "open", "high", "low")] == [7, None, 2.6, 2.3]
     # Two sources, one row: the read that knows the later trades wins, and the row
     # says whose it is. uzse.uz has been hours late (07.08.2026), so a deal count
     # of its own that ends earlier never replaces openinfo's …
@@ -412,13 +416,17 @@ def test_the_board_shows_the_deals_counted_so_far_until_the_evening_statistics(p
 
 
 @pytest.mark.parametrize("wrong", [{"trade_count": 0}, {"turnover": float("nan")}, {"largest_value": 0},
-                                   {"as_of": "2026-12-21T11:05:00"}, {"source": "example.com"}])
+                                   {"as_of": "2026-12-21T11:05:00"}, {"source": "example.com"},
+                                   {"low_price": 0}, {"high_price": float("nan")}, {"open_price": -1},
+                                   {"low_price": 3, "high_price": 2}])
 def test_deals_that_state_nothing_are_refused(wrong):
     from pydantic import ValidationError
     from server.ingestion.routes import AdminQuotesRequest
     good = {"isin": ALKB, "as_of": "2026-12-21T11:05:00+05:00", "trade_count": 1, "turnover": 5,
             "largest_value": 5, "largest_qty": 2}
-    assert AdminQuotesRequest(session_deals=[good]).session_deals[0].trade_count == 1
+    # A collector of the previous release sends no range.
+    assert AdminQuotesRequest(session_deals=[good]).session_deals[0].low_price is None
+    assert AdminQuotesRequest(session_deals=[{**good, "low_price": 2, "high_price": 2}]).session_deals[0].low_price == 2
     with pytest.raises(ValidationError):
         AdminQuotesRequest(session_deals=[{**good, **wrong}])
 
@@ -485,7 +493,8 @@ def test_the_deals_of_a_real_feed_page():
     assert deals[UZNF] == {"isin": UZNF, "as_of": "2026-09-25T16:02:13+05:00", "trade_count": 40,
                            "turnover": pytest.approx(sum(float(t["trading_value"]) for t in rows)),
                            "largest_value": float(largest["trading_value"]),
-                           "largest_qty": largest["trade_quantity"], "source": "uzse.uz"}
+                           "largest_qty": largest["trade_quantity"],
+                           "open_price": 6.55, "high_price": 6.55, "low_price": 6.55, "source": "uzse.uz"}
 
 
 def test_the_next_read_asks_only_for_the_new_trades():
@@ -542,6 +551,17 @@ def test_a_backlog_longer_than_one_run_leaves_no_hidden_hole(monkeypatch):
     assert reads[0] == {}
     shown = [r[ALKB]["trade_count"] for r in reads if r]
     assert shown and set(shown) == {240}
+
+
+@pytest.mark.parametrize("numbers, opened", [((1, 2, 3), 2.0), ((3, 1, 2), 2.2)])
+def test_the_range_of_the_session_so_far(numbers, opened):
+    # Two trades in the first second: the exchange's own number says which was first.
+    first, second, later = numbers
+    deals = _deals(_Feed([_trade(first, at="100001"), _trade(second, at="100001", trade_price="2.20"),
+                          _trade(later, at="110000", trade_price="1.90") if later == 3 else
+                          _trade(later, at="100001", trade_price="1.90"),
+                          _trade(4, board_id="T1", trade_price="0.50")]))
+    assert [deals[ALKB][key] for key in ("open_price", "high_price", "low_price")] == [opened, 2.2, 1.9]
 
 
 def test_a_hole_in_a_securitys_trade_numbers_withholds_that_security_only(caplog):

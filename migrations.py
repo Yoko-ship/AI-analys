@@ -275,6 +275,13 @@ MIGRATIONS: tuple[Migration, ...] = (
     # board names which of the two a row's deals are from.
     Migration(20, "live prints: the source of the deals counted so far",
               columns("catalog_last_trades", ("deals_source", "TEXT"))),
+    # «Открытие», «Макс.» and «Мин.» stayed empty until the official quote: the
+    # same deals state the range so far.
+    Migration(21, "live prints: the range of the deals counted so far",
+              columns("catalog_last_trades",
+                      ("deals_open", "REAL"),
+                      ("deals_high", "REAL"),
+                      ("deals_low", "REAL"))),
 )
 
 

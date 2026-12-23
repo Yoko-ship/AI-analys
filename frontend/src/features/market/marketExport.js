@@ -5,7 +5,7 @@ import { changePeriodLabel } from "../../shared/marketPeriods.jsx";
 import { avgSharePrice, avgTradeValue, marketDisplayPrice, marketRangePrice } from "../../shared/marketModel.jsx";
 import { mt } from "../../shared/marketCopy.jsx";
 import { marketRowDay } from "../../lib/valuation.js";
-import { dealsTime, largestTrade, marketVolumeShare } from "../../lib/marketVolume.js";
+import { dealsTime, largestTrade, marketVolumeShare, rangeTime } from "../../lib/marketVolume.js";
 import { ratioCalculationDescription, ratioCalculationLabel } from "./ratioCalculation.js";
 export function createMarketExport({
   lang,
@@ -139,8 +139,9 @@ export function createMarketExport({
     }
     const label = k => LABEL_OF[k] || k;
     // During the session these columns may stand behind the turnover beside them.
-    const dealCols = cols.filter(k => k === "avgTrade" || k === "bigTrade");
-    const read = dealCols.length ? [...new Set(visibleRows.map(dealsTime).filter(Boolean))].sort() : [];
+    const READ_AT = { open: rangeTime, high: rangeTime, low: rangeTime, avgTrade: dealsTime, bigTrade: dealsTime };
+    const dealCols = cols.filter(k => READ_AT[k] && visibleRows.some(READ_AT[k]));
+    const read = [...new Set(dealCols.flatMap(k => visibleRows.map(READ_AT[k])).filter(Boolean))].sort();
     if (read.length) lines.push([dealCols.map(label).join(", "),
       mt(lang, "csvDealsNote").replace("{time}", read.length > 1 ? `${read[0]}–${read.at(-1)}` : read[0])]);
     const header = [mt(lang, "ticker"), mt(lang, "company"), ...cols.map(k => PCT_COLS.has(k) && !label(k).includes("%") ? `${label(k)}, %` : label(k))];

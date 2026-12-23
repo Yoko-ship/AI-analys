@@ -17,6 +17,15 @@ def client(monkeypatch):
     return TestClient(api.app)
 
 
+def _plan_clock(monkeypatch, moment):
+    """The server's time for approved work. The fixture goal ends on 23.12.2026,
+    so read by the real clock its plans are refused from the next day on."""
+    from types import SimpleNamespace
+    from marketing import api as marketing_api, execution, scheduling
+    for module in (marketing_api, execution, scheduling):
+        monkeypatch.setattr(module, "datetime", SimpleNamespace(now=lambda zone: moment))
+
+
 def test_standalone_video_http_handoff_and_private_download(client, monkeypatch, tmp_path):
     from marketing import store, video_studio, video_files
     from test_marketing_video_studio import Director
@@ -523,8 +532,21 @@ def test_owner_renders_previews_and_exports_real_media_and_receives_corruption_e
     assert client.get(path + "/export").status_code == 409
 
 
-def test_approved_plan_http_links_exact_tasks_and_rejects_injected_authority(client):
+@pytest.mark.parametrize("moment, status", [("2026-12-23T23:59:59+05:00", 200), ("2026-12-24T00:00:00+05:00", 409)])
+def test_approved_plan_http_starts_until_the_goal_deadline_ends_in_tashkent(client, monkeypatch, moment, status):
+    from datetime import datetime
     from test_marketing_execution import approved_plan
+    plan = approved_plan()
+    _plan_clock(monkeypatch, datetime.fromisoformat(moment))
+    response = client.post(f"/api/admin/ai-marketing/strategies/{plan['id']}/work", json={"expected_version": plan["version"]})
+    assert response.status_code == status
+    assert status == 200 or "goal period ended" in response.text
+
+
+def test_approved_plan_http_links_exact_tasks_and_rejects_injected_authority(client, monkeypatch):
+    from test_marketing_core import NOW
+    from test_marketing_execution import approved_plan
+    _plan_clock(monkeypatch, NOW)
     plan = approved_plan()
     base = "/api/admin/ai-marketing"
     activated = client.post(f"{base}/strategies/{plan['id']}/work", json={"expected_version": plan["version"]})
@@ -544,8 +566,10 @@ def test_approved_plan_http_links_exact_tasks_and_rejects_injected_authority(cli
     assert not client.get(base + "/workspace").json()["deliveries"]
 
 
-def test_prepared_step_http_pins_inputs_and_can_be_cancelled_before_its_start(client):
+def test_prepared_step_http_pins_inputs_and_can_be_cancelled_before_its_start(client, monkeypatch):
+    from test_marketing_core import NOW
     from test_marketing_execution import approved_plan, activate
+    _plan_clock(monkeypatch, NOW)
     run = activate(approved_plan())
     base = "/api/admin/ai-marketing"
     data = client.get(base + "/workspace").json()

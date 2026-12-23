@@ -393,6 +393,39 @@ test('market map draws its tiles when market data arrives after mounting', async
   await page.mouse.wheel(0, -180);
   await expect(page.locator('.heatmap-zoom output')).not.toHaveText('100%');
 });
+// The board used to replace the whole filter panel when its data arrived, so
+// filters opened on a phone during the load snapped shut under the finger.
+for (const failsFirst of [false, true]) test(`filters opened before the market data stay open when it arrives${failsFirst ? ' after a failed load' : ''}`, async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  const errors = await openMap(page, 'stock', '/heatmap', false, {id: 1, admin_role: 'administrator'});
+  let release, failing = failsFirst;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/market/stocks**', async route => {
+    if (failing) return route.fulfill({status: 503, contentType: 'application/json', body: '{}'});
+    await held;
+    return route.fallback();
+  });
+  await page.reload();
+  const panel = page.locator('.heatmap-sidebar-panel');
+  const retry = page.getByRole('button', {name: 'Повторить', exact: true});
+  if (failsFirst) await expect(retry).toBeVisible();
+  await expect(page.locator('.heatmap-tree-tile')).toHaveCount(0);
+  await expect(panel).not.toHaveAttribute('open', '');
+  await openMapFilters(page);
+  await expect(panel).toHaveAttribute('open', '');
+  failing = false;
+  if (failsFirst) await retry.click();
+  release();
+  await expect(page.locator('.heatmap-tree-tile[data-ticker="AGBA"]')).toBeAttached();
+  await expect(panel).toHaveAttribute('open', '');
+  await page.locator('.heatmap-performance-trigger').click();
+  await expect(page.locator('.heatmap-performance-menu')).toBeVisible();
+  // Closing it stays the reader's own action.
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', {name: 'Показать карту', exact: true}).click();
+  await expect(panel).not.toHaveAttribute('open', '');
+  expect(errors).toEqual([]);
+});
 for (const width of [1920, 1280, 1024, 390, 320]) {
   test(`heatmap opens with compact controls and the map before details at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 844 });
@@ -816,6 +849,16 @@ test.describe('mobile heatmap gestures', () => {
     }
     await cdp.send('Input.dispatchTouchEvent', {type:'touchEnd',touchPoints:[]});
     await expect.poll(() => page.evaluate(() => scrollY)).toBeLessThan(pageTop);
+    // A tap while the page still glides only stops it, as on any phone.
+    await page.evaluate(() => new Promise(resolve => {
+      let last = scrollY, still = 0;
+      const check = () => {
+        still = scrollY === last ? still + 1 : 0;
+        last = scrollY;
+        if (still >= 10) resolve(); else requestAnimationFrame(check);
+      };
+      requestAnimationFrame(check);
+    }));
     const tile = page.locator('.heatmap-tree-tile').first();
     const ticker = await tile.getAttribute('data-ticker');
     await tile.tap();

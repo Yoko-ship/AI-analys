@@ -755,9 +755,23 @@ def _local_timestamp(value):
     return stamp.astimezone(TASHKENT) if stamp.tzinfo else stamp.replace(tzinfo=TASHKENT)
 
 
+def _first_price(trades: list[dict]) -> float | None:
+    """The price of the first trade in the order book, or None when it is not known.
+
+    uzse.uz numbers its trades. The archive does not, and several of its
+    executions in the first millisecond at different prices have no first one.
+    """
+    moments = [(ts.trade_moment(trade), ts._f(trade["trade_price"])) for trade in trades if not ts._is_block(trade)]
+    if not moments or any(moment is None for moment, _ in moments):
+        return None
+    first = min(moment[2][:2] for moment, _ in moments)
+    prices = {price for moment, price in moments if moment[2][:2] == first}
+    return prices.pop() if len(prices) == 1 else None
+
+
 def _session_deal(isin: str, trades: list[dict], as_of: datetime,
                   source: str = "openinfo.uz") -> dict | None:
-    """How many deals a security has made today and the largest of them, or None.
+    """How many deals a security has made today, the largest and their range, or None.
 
     Counted as the evening statistics count them, negotiated deals left out.
     The turnover is that of these same deals: the board's own is read apart
@@ -768,7 +782,8 @@ def _session_deal(isin: str, trades: list[dict], as_of: datetime,
         return None
     return {"isin": isin, "as_of": as_of.isoformat(timespec="seconds"), "trade_count": row["trade_count"],
             "turnover": row["total_value"], "largest_value": row["largest_value"],
-            "largest_qty": row["largest_qty"], "source": source}
+            "largest_qty": row["largest_qty"], "open_price": _first_price(trades),
+            "high_price": row["high_price"], "low_price": row["low_price"], "source": source}
 
 
 def _paged_live_session(client, iso_day, as_of):

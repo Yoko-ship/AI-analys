@@ -382,6 +382,7 @@ def _session_deals(trade: dict[str, Any], day: str) -> dict[str, Any] | None:
         return None
     return {"as_of": trade["deals_at"], "trade_count": trade["deals_count"], "turnover": trade["deals_turnover"],
             "largest_value": trade["largest_value"], "largest_qty": trade["largest_qty"],
+            "open": trade.get("deals_open"), "high": trade.get("deals_high"), "low": trade.get("deals_low"),
             "source": trade.get("deals_source") or "openinfo.uz"}
 
 
@@ -588,8 +589,8 @@ async def _build_board(security_type: str = "") -> dict[str, Any]:
 
     # A corroborated last print advances the board until an equally recent
     # session quote arrives. A print brings at most the session's running
-    # turnover and quantity: no count of trades and no range. The deals counted
-    # by the last read of the executions stand apart, with their own time and turnover.
+    # turnover and quantity: no count of trades and no range. The deals counted by
+    # the last read of the executions stand apart, with their own time, turnover and range.
     try:
         last_trades = await loop.run_in_executor(None, catalogue_market_store.get_last_trades)
     except Exception:
@@ -629,7 +630,7 @@ async def _build_board(security_type: str = "") -> dict[str, Any]:
             # last closed session from it until the print's day has statistics.
             row["session_quote"] = {key: row.get(key) for key in SESSION_QUOTE_FIELDS}
         # The session so far, when the print brought it; a count of trades and
-        # the day's range wait for the evening statistics.
+        # the day's whole range wait for the evening statistics.
         row.update(last_price=trade["price"], last_trade_date=day, last_trade_only=True,
                    close_price=previous_close, close_date=previous_day,
                    volume=trade.get("turnover"), quantity=trade.get("quantity"),

@@ -203,3 +203,46 @@ describe("audit of 12.10.2026", () => {
     assert.equal(row.changePercent, null);
   });
 });
+
+describe("the day's range while a row is a last print", () => {
+  // UZPN, 23.12.2026: «Мин.» read «—» beside 67 trades and a turnover of 8 176 459.
+  const print = (overrides = {}) => quote({ isin: "UZ7005950009", ticker: "UZPN", last_price: 7360, close_price: 9200,
+    last_trade_date: "2026-12-23", close_date: "2026-12-22", volume: 8176459, quantity: 1094, trade_count: null,
+    open: null, high: null, low: null, last_trade_only: true, ...overrides });
+  const day = (overrides = {}) => trades({ trade_date: "20261223", total_value: 8176459, total_qty: 1094, trade_count: 67,
+    avg_price: 7600, vwap: 7473.91, open_price: 10000, high_price: 10000, low_price: 7360, close_price: 7360, ...overrides });
+  const deals = (overrides = {}) => ({ as_of: "2026-12-23T11:05:00.000000+05:00", trade_count: 20, turnover: 2e6,
+    largest_value: 5e5, largest_qty: 50, open: 10000, high: 10000, low: 8000, source: "uzse.uz", ...overrides });
+  const one = (row, stats) => prepareMarketRows([row], stats ? { [row.isin]: stats } : {})[0];
+  const range = (row) => [row.openPrice, row.highPrice, row.lowPrice];
+
+  it("comes from the day's statistics although the official quote is late", () => {
+    const row = one(print(), day());
+    assert.deepEqual(range(row), [10000, 10000, 7360]);
+    assert.deepEqual([row.lastPrice, row.closePrice, row.changeValue, row.changePercent], [7360, 9200, -1840, -20]);
+  });
+
+  it("is not taken from another day or from negotiated deals", () => {
+    assert.deepEqual(range(one(print(), day({ trade_date: "20261222" }))), [null, null, null]);
+    assert.deepEqual(range(one(print(), day({ total_value: 0, total_qty: 0, trade_count: 0, block_value: 5e6 }))), [null, null, null]);
+    assert.deepEqual(range(one(print({ session_deals: deals({ as_of: "2026-12-22T15:05:00.000000+05:00" }) }))), [null, null, null]);
+  });
+
+  it("completes an official quote and never overwrites it", () => {
+    const official = print({ last_trade_only: undefined, open: 9900, high: null, low: 7400 });
+    assert.deepEqual(range(one(official, day())), [9900, 10000, 7400]);
+  });
+
+  it("comes from the deals counted so far, widened by a newer print", () => {
+    assert.deepEqual(range(one(print({ last_price: 8500, session_deals: deals() }))), [10000, 10000, 8000]);
+    assert.deepEqual(range(one(print({ session_deals: deals() }))), [10000, 10000, 7360]);
+    assert.deepEqual(range(one(print({ last_price: 10500, session_deals: deals({ open: null }) }))), [null, 10500, 8000]);
+    // The statistics of the whole day outrank them.
+    assert.deepEqual(range(one(print({ session_deals: deals({ low: 7000 }) }), day())), [10000, 10000, 7360]);
+  });
+
+  it("stays empty when neither states it", () => {
+    assert.deepEqual(range(one(print())), [null, null, null]);
+    assert.deepEqual(range(one(print({ session_deals: deals({ open: null, high: null, low: null }) }))), [null, null, null]);
+  });
+});
