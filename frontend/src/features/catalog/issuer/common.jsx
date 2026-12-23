@@ -6,7 +6,7 @@ import { logTerminalEvent } from '../../../lib/terminalJournal.js';
 import { downloadFile } from '../../../session/download.js';
 import { Spark } from './charts.jsx';
 import { t } from './i18n.js';
-import { statementSheet, withNotes } from './sheets.js';
+import { dated, statementSheet } from './sheets.js';
 import { PART_COLOR, amountIn, axisLabel, bridgeX, kpiSize, nf, share, signed, whole } from './model.js';
 
 export function Kpi({ label, value, unit, negative = false }) {
@@ -49,7 +49,7 @@ export function Menu({ label, items, primary = false }) {
   </span>;
 }
 
-const download = (name, sheet) => { saveWorkbook(name, withNotes(sheet)); logTerminalEvent('export', {}); };
+const download = (name, sheet) => { saveWorkbook(name, dated(sheet)); logTerminalEvent('export', {}); };
 
 /** Downloads the table as an Excel workbook; `sheet()` is one of sheets.js, built on the click. */
 export function ExcelButton({ sheet, name }) {

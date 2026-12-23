@@ -33,12 +33,9 @@ export function perShareColumn(title, values) {
 /** Rounded as the page prints a sum per share: whole from a thousand, else two decimals. */
 export const perShareIn = v => v == null || !Number.isFinite(v) ? null : Number(v.toFixed(Math.abs(v) >= 1000 ? 0 : 2));
 
-/** Says what the sheet's own signs mean and when it was taken. */
-export function withNotes(sheet, today = new Date()) {
-  const cells = sheet.rows.filter(r => r.tone !== 'group').flatMap(r => r.cells.map((c, i) => [c !== null && typeof c === 'object' ? c.value : c, sheet.columns[i].type]));
+/** The day the file was taken, beside its period: a price or a filing may change the next day. */
+export function dated(sheet, today = new Date()) {
   const pad = n => String(n).padStart(2, '0');
-  return { ...sheet, notes: [...(sheet.notes || []),
-    ...(cells.some(([v]) => v === '>100') ? [t('«>100» — прибыль или капитал очень малы относительно цены.')] : []),
-    ...(cells.some(([v, type]) => v == null && type && type !== 'text') ? [t('Нет данных — пустая ячейка.')] : []),
-    t('Скачано с uzstock.uz {d}', { d: dfmt(`${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`) })] };
+  const taken = t('скачано {d}', { d: dfmt(`${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`) });
+  return { ...sheet, subtitle: sheet.subtitle ? `${sheet.subtitle} · ${taken}` : taken[0].toUpperCase() + taken.slice(1) };
 }
