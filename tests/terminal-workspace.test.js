@@ -1,11 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { tableCsv, filterRows, normalizeLayout, screenUrl, screenFromUrl } from "../frontend/src/lib/terminalWorkspace.js";
+import { filterRows, normalizeLayout, screenUrl, screenFromUrl } from "../frontend/src/lib/terminalWorkspace.js";
 
-test("Excel export preserves Cyrillic, quotes, zero and missing values without formulas", () => {
-  assert.equal(tableCsv([["Эмитент", "Прибыль"], ['Кварц, "АО"', 0], ["=HYPERLINK(1)", null]]),
-    '\uFEFFЭмитент,Прибыль\r\n"Кварц, ""АО""",0\r\n\'=HYPERLINK(1),\r\n');
-});
 test("numeric screening excludes missing values and compares dividends with the supplied rate", () => {
   const rows = [{ticker:"SQBN", roe:20, dy:19, de:null}, {ticker:"QZSM", roe:9, dy:10, de:2}, {ticker:"UZMT", roe:null, dy:null}];
   assert.deepEqual(filterRows(rows, {roe_min:"10"}).map(r=>r.ticker), ["SQBN"]);

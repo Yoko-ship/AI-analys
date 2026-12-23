@@ -15,15 +15,6 @@ export function catalogContext(form, scope) {
   return {form: standard, scope: standard === "MSFO" && scope === "consolidated" ? "consolidated" : "separate"};
 }
 
-export function tableCsv(rows) {
-  const cell = value => {
-    let text = value == null ? "" : String(value);
-    if (typeof value === "string" && /^[\s]*[=+@-]/.test(text)) text = `'${text}`;
-    return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
-  };
-  return "\uFEFF" + rows.map(row => row.map(cell).join(",")).join("\r\n") + "\r\n";
-}
-
 export function filterRows(rows, filters, depositRate = null) {
   return rows.filter(row => {
     if (!matchesSecurity(filters.query, [row.ticker], [row.name])) return false;

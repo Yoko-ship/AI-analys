@@ -1,10 +1,13 @@
 /** Small pieces every tab of the issuer page shares. */
 import React from 'react';
 import { downloadCsv } from '../../../shared/TerminalTables.jsx';
+import { saveWorkbook } from '../../../lib/xlsx.js';
+import { logTerminalEvent } from '../../../lib/terminalJournal.js';
 import { downloadFile } from '../../../session/download.js';
 import { Spark } from './charts.jsx';
 import { t } from './i18n.js';
-import { PART_COLOR, axisLabel, bridgeX, kpiSize, nf, share, signed, whole } from './model.js';
+import { statementSheet, withNotes } from './sheets.js';
+import { PART_COLOR, amountIn, axisLabel, bridgeX, kpiSize, nf, share, signed, whole } from './model.js';
 
 export function Kpi({ label, value, unit, negative = false }) {
   return <div className="card kpi"><span>{label}</span><b className={`${negative ? 'neg' : ''} ${kpiSize(value)}`}>{value}{unit && value !== '—' && <small>{unit}</small>}</b></div>;
@@ -46,8 +49,11 @@ export function Menu({ label, items, primary = false }) {
   </span>;
 }
 
-export function CsvButton({ rows, name }) {
-  return <button type="button" className="btn" onClick={() => downloadCsv(rows(), name)}>{t('Скачать CSV')}</button>;
+const download = (name, sheet) => { saveWorkbook(name, withNotes(sheet)); logTerminalEvent('export', {}); };
+
+/** Downloads the table as an Excel workbook; `sheet()` is one of sheets.js, built on the click. */
+export function ExcelButton({ sheet, name }) {
+  return <button type="button" className="btn" onClick={() => download(name, sheet())}>{t('Скачать Excel')}</button>;
 }
 
 /** «Рынок» of a past year: today's price says nothing of it, so the table gives way to this. */
@@ -69,7 +75,7 @@ export function EmptyCard({ title, children }) {
  */
 export function StatementTable({ ctx, title, unitNote, groups, cols, exportPath, highlight = true, search = true, freq = true,
   grid = ctx.grid, cur = i => highlight && i === ctx.sel, dimTitle = t('Баланс за этот год не сходится — цифры под вопросом'),
-  note = null, status = null, scrollEnd = false, csvName = null }) {
+  note = null, status = null, scrollEnd = false, fileName = null }) {
   const [closed, setClosed] = React.useState({});
   const [query, setQuery] = React.useState('');
   const [failed, setFailed] = React.useState(false);
@@ -79,7 +85,7 @@ export function StatementTable({ ctx, title, unitNote, groups, cols, exportPath,
   const cell = v => v == null ? <span style={{ color: 'var(--muted)' }}>—</span> : ctx.f(v);
   // The newest quarters are on the right of a long row: open there.
   React.useEffect(() => { if (scrollEnd && box.current) box.current.scrollLeft = box.current.scrollWidth; }, [scrollEnd, cols.length]);
-  const download = ext => () => {
+  const fetchFile = ext => () => {
     setFailed(false);
     downloadFile(`${exportPath}`.replace('{ext}', ext), `${ctx.co.ticker}.${ext}`, ctx.apiFetch).catch(() => setFailed(true));
   };
@@ -89,10 +95,12 @@ export function StatementTable({ ctx, title, unitNote, groups, cols, exportPath,
         options={[['y', t('Годовые')], ['q', t('Кварталы')]]} />}
       <span className="unit">{ctx.UC} · {unitNote}</span><span className="sp" />
       {search && <input className="inp" type="search" placeholder={t('Найти показатель')} aria-label={t('Найти показатель')} value={query} onChange={e => setQuery(e.target.value)} />}
-      {exportPath && <Menu label={t('Скачать')} items={[['Excel (XLSX)', download('xlsx')], ['CSV', download('csv')]]} />}
+      {exportPath && <Menu label={t('Скачать')} items={[['Excel (XLSX)', fetchFile('xlsx')], ['CSV', fetchFile('csv')]]} />}
       {/* Quarters download as shown: the server's quarter export would print the withdrawn quarters. */}
-      {!exportPath && csvName && !status && <Menu label={t('Скачать')} items={[['CSV', () => downloadCsv([[t('Показатель'), ...cols.map(i => grid.short[i])],
-        ...groups.flatMap(g => g.rows.map(r => [r.label, ...cols.map(i => r.values[i] == null ? '' : ctx.f(r.values[i]))]))], csvName)]]} />}
+      {!exportPath && fileName && !status && <Menu label={t('Скачать')} items={[
+        ['Excel (XLSX)', () => download(fileName, statementSheet({ ctx, title, unitNote, groups, cols, grid, dimTitle }))],
+        ['CSV', () => downloadCsv([[t('Показатель'), ...cols.map(i => grid.short[i])],
+          ...groups.flatMap(g => g.rows.map(r => [r.label, ...cols.map(i => amountIn(r.values[i], ctx.unit))]))], fileName)]]} />}
     </div>
     {failed && <p className="gnote" role="alert">{t('Не удалось скачать файл.')}</p>}
     {note}

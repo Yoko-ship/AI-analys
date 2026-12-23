@@ -1,3 +1,4 @@
+import {csvText,saveCsv} from '../../../lib/csv.js';
 // Presentation only: financial values and period calculations come from the
 // approved source matrix. Never substitute the HTML reference's demo values.
 export function amount(cell,unit='UZS_thousand') {
@@ -40,10 +41,6 @@ export function growth(data,field) {
   const a=amount(row?.cells[last.key],row?.unit),b=amount(row?.cells[previous?.key],row?.unit);
   return a!=null&&b>0?(a/b-1)*100:null;
 }
-function literal(value) {
-  const text=String(value??'');
-  return '"'+(/^[=+@\t\r\n]/.test(text)?"'"+text:text).replaceAll('"','""')+'"';
-}
 export function statementCsv(data,statement,detail=true) {
   const columns=columnsFor(data,statement);
   const lines=[['Показатель','Единицы',...columns.map(c=>c.label)]];
@@ -51,12 +48,10 @@ export function statementCsv(data,statement,detail=true) {
     lines.push([group.label]);
     for(const row of group.rows.filter(r=>detail||!r.detail))lines.push([row.label,'млрд UZS',...columns.map(c=>amount(row.cells[c.key],row.unit)??'')]);
   }
-  return '\ufeff'+lines.map(line=>line.map(literal).join(';')).join('\r\n');
+  return csvText(lines);
 }
 export function downloadStatement(data,statement,detail) {
-  const url=URL.createObjectURL(new Blob([statementCsv(data,statement,detail)],{type:'text/csv;charset=utf-8'}));
-  const link=document.createElement('a');link.href=url;link.download=`${data.ticker}_IFRS_${data.scope}_${statement}.csv`;
-  document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  saveCsv(`${data.ticker}_IFRS_${data.scope}_${statement}`,statementCsv(data,statement,detail));
 }
 export function notesPages(data) {
   const forms=data?.source_forms||[],end=selectedColumn(data,'stock')?.end;

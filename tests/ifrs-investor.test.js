@@ -32,5 +32,6 @@ test('CSV follows the displayed detail selection and does not export another sta
   assert.ok(!csv.includes('Прибыль собственников материнской компании'));
   assert.ok(!csv.includes('ВСЕГО АКТИВЫ'));
   assert.ok(csv.includes('млрд UZS'));
+  assert.match(csv,/;\d+,\d+/);assert.doesNotMatch(csv,/;\d+\.\d+/);
   assert.equal(metricRow(report,'assets').metric_id,'total_assets');
 });

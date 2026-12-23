@@ -5,6 +5,7 @@
 // what the server sends for real filings (tests/test_catalog_issuer_payloads.py).
 import {test,expect} from '@playwright/test';
 import {readFileSync} from 'node:fs';
+import {readWorkbook} from './helpers/xlsx.js';
 
 const payloads=JSON.parse(readFileSync(new URL('../tests/fixtures/catalog_issuer_payloads.json',import.meta.url),'utf8'));
 const {DICT}=await import('../frontend/src/features/catalog/issuer/i18n-dict.js');
@@ -175,6 +176,11 @@ test('«Кварталы»: three-month columns, read once when asked and kept o
   const csv=readFileSync(await file.path(),'utf8');
   expect(csv).toContain('3 кв. 2026');
   expect(csv).toMatch(/Чистая выручка от реализации.*23,4/);
+  const [book]=await Promise.all([page.waitForEvent('download'),(async()=>{await issuer.getByRole('button',{name:'Скачать ▾'}).click();await issuer.getByRole('menuitem',{name:'Excel (XLSX)'}).click();})()]);
+  expect(book.suggestedFilename()).toBe('CBSK-income-quarters.xlsx');
+  const {values}=readWorkbook(readFileSync(await book.path()));
+  expect(values.find(r=>r[0]==='Показатель').at(-1)).toBe('3 кв. 2026');
+  expect(values.find(r=>/^Чистая выручка от реализации/.test(r[0])).at(-1)).toBeCloseTo(23.425017,6);
   await issuer.getByRole('tablist',{name:'Разделы эмитента'}).getByRole('tab',{name:'Баланс',exact:true}).click();
   await expect(freq().getByRole('button',{name:'Кварталы'})).toHaveAttribute('aria-pressed','true');
   await expect(table.locator('thead th').last()).toHaveText('3 кв. 2026');
@@ -468,6 +474,53 @@ test('«Сравнение компаний» compares with the closest peer wit
   await issuer.getByRole('menuitem',{name:'Сравнение компаний'}).click();
   await expect.poll(()=>posts.length).toBe(1);
   expect(posts[0]).toMatchObject({ticker:'ABKZ',year:2026,quarter:3,analysis_type:'multi_company',compare_ticker:'CBSK'});
+});
+
+const downloaded=async(page,click)=>{const [file]=await Promise.all([page.waitForEvent('download'),click()]);
+  return {name:file.suggestedFilename(),...readWorkbook(readFileSync(await file.path()))};};
+const headAt=(values,first)=>values.findIndex(r=>r[0]===first);
+
+test('bank peers download as an Excel workbook: a column per metric, numbers as numbers, the bank itself marked',async({page})=>{
+  await setup(page,{ticker:'HMKB',func:'RV',query:'&y=2025'});
+  const issuer=page.getByTestId('issuer-page');
+  const box=issuer.locator('.card.box').filter({has:page.getByRole('heading',{name:'Сравнение с банками'})});
+  await box.getByRole('button',{name:'Риск и фондирование',exact:true}).click();
+  const risk=await downloaded(page,()=>box.getByRole('button',{name:'Скачать Excel'}).click());
+  expect(risk.name).toBe('HMKB-banks.xlsx');
+  expect(risk.values[0][0]).toMatch(/Hamkorbank.* · Сравнение с банками/);
+  expect(risk.values[1][0]).toBe(await box.locator('.sub').innerText());
+  const at=headAt(risk.values,'Банк');
+  // The reported file: all ten columns had landed in column A as text.
+  expect(risk.values[at]).toEqual(['Банк','Тикер','Стоимость риска, %','Резервы к кредитам, %','NPL (ЦБ), %','Кредиты к депозитам, %','Депозиты в фондировании, %','Срочные депозиты, %','Процентные активы, %','Капитал к активам, %','Ликвидные активы, %']);
+  // Every figure is the one on the page, as a number.
+  const shown=await box.locator('tbody tr').evaluateAll(rows=>rows.map(r=>[...r.cells].slice(1).map(c=>c.innerText==='—'?null:Number(c.innerText.replace(/\s/g,'').replace('−','-').replace(',','.')))));
+  expect(risk.values.slice(at+1).map(r=>r.slice(2))).toEqual(shown);
+  expect(risk.values.slice(at+1).map(r=>r[1])).toEqual(['HMKB',null,'SQBN']);
+  expect(risk.rows[at+1][0].fill).not.toBe(risk.rows[at+3][0].fill);
+  // Amounts keep the page's unit, and the sheet names it.
+  await box.getByRole('button',{name:'Масштаб',exact:true}).click();
+  const scale=await downloaded(page,()=>box.getByRole('button',{name:'Скачать Excel'}).click());
+  expect(scale.values[1][0]).toContain('суммы в млрд сум');
+  const own=scale.values[headAt(scale.values,'Банк')+1],peer=payloads.compare.UZS.HMKB.years;
+  const year=Object.values(peer).find(y=>Math.abs(y.at.HMKB.as/1000-own[2])<1e-6);
+  expect(year,'assets in billions, to the filed thousand').toBeTruthy();
+});
+
+test('every table of the issuer page downloads as a workbook with its headings',async({page})=>{
+  await setup(page,{ticker:'ABKZ',func:'RV'});
+  const issuer=page.getByTestId('issuer-page');
+  const excel=()=>downloaded(page,()=>issuer.getByRole('button',{name:'Скачать Excel'}).click());
+  const peers=await excel(),at=headAt(peers.values,'Компания');
+  expect(peers.name).toBe('ABKZ-peers.xlsx');
+  expect(peers.values[at].slice(0,3)).toEqual(['Компания','Тикер','Выручка']);
+  expect(peers.values[at+1][1]).toBe('ABKZ');
+  expect(typeof peers.values[at+1][2]).toBe('number');
+  await issuer.getByRole('tab',{name:'Дивиденды',exact:true}).click();
+  const paid=await excel(),row=headAt(paid.values,'Решение')+1;
+  // 20 June, 1 July and 20 August 2026 as Excel's own dates, so the reader's Excel shows and sorts them.
+  expect(paid.values[row]).toEqual([46193,120,null,46204,46254]);
+  expect(paid.rows[row][0].format).toBe('dd.mm.yyyy');
+  expect(paid.values.some(r=>r[0]==='Нет данных — пустая ячейка.')).toBe(true);
 });
 
 test('bank peers: growth of the nine months, households and companies from the CBU, market multiples only beside the latest period',async({page})=>{

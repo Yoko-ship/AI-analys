@@ -7,6 +7,7 @@
 import { matchesSecurity } from "../../lib/nameSearch.js";
 import { localizedCalendarTitle } from "../../lib/calendarTitle.js";
 import { uzbekDay } from "../../lib/dayMonth.js";
+import { csvText } from "../../lib/csv.js";
 
 const pad = (n) => String(n).padStart(2, "0");
 
@@ -172,11 +173,9 @@ export function eventTitle(ev, lang, tx, locale, forms = {}) {
   }
 }
 
-/** The filtered events as a spreadsheet: semicolons and a BOM, as Excel in RU reads it. */
+/** The filtered events as a spreadsheet. */
 export function eventsToCsv(items, lang, tx, locale, forms) {
-  const esc = (v) => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
-  const head = [tx.d.date, tx.d.type, tx.d.company, tx.d.ticker, tx.d.what, tx.d.amount, tx.d.window, tx.d.link];
-  const lines = [head.map(esc).join(";")];
+  const lines = [[tx.d.date, tx.d.type, tx.d.company, tx.d.ticker, tx.d.what, tx.d.amount, tx.d.window, tx.d.link]];
   for (const ev of items) {
     const cls = (ev.details?.classes || []).filter((c) => (ev.classes || []).includes(c.class));
     lines.push([
@@ -185,10 +184,11 @@ export function eventsToCsv(items, lang, tx, locale, forms) {
       ev.organization,
       [ev.ticker, ...(ev.tickers || [])].filter((t, i, all) => t && all.indexOf(t) === i).join(", "),
       eventTitle(ev, lang, tx, locale, forms),
-      cls.map((c) => c.amount).join(" / "),
+      // One amount is a number to sum up; several share the cell as text.
+      cls.length === 1 ? cls[0].amount && Number(cls[0].amount) : cls.map((c) => formatAmount(c.amount, locale)).join(" / "),
       cls.map((c) => [c.start, c.end].filter(Boolean).join(" – ")).join(" / "),
       ev.details?.link || ev.details?.pdf_url || "",
-    ].map(esc).join(";"));
+    ]);
   }
-  return "﻿" + lines.join("\r\n");
+  return csvText(lines, lang);
 }

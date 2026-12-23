@@ -1,4 +1,5 @@
 import { num } from '../../lib/format.js';
+import { csvText } from '../../lib/csv.js';
 import { comparisonText, translatedLabel } from './copy.js';
 
 export const MAX_COMPANIES = 4;
@@ -156,9 +157,7 @@ export function comparisonCsv(state,language,data) {
       c.ticker,key,cell.status||'',cell.source?.url||'',cell.period||'',cell.as_of||c.market_as_of||'',cell.base_period||'',
     ])),
   ];
-  return '\uFEFF'+rows.map(row=>row.map(value=>{
-    const text=String(value);return /[",\r\n]/.test(text)?'"'+text.replaceAll('"','""')+'"':text;
-  }).join(',')).join('\r\n');
+  return csvText(rows,language);
 }
 
 export function readSavedComparisons() {

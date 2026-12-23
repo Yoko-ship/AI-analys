@@ -322,7 +322,7 @@ for(const theme of ['light','dark']) test(`RV comparison stays readable with sti
   expect(await csv.evaluate(el=>getComputedStyle(el).outlineStyle)).not.toBe('none');
   const download=page.waitForEvent('download');await csv.press('Enter');
   const content=await readDownload(download);
-  expect(content).toContain('BIOK,"13,24","11,31","6,21","16,09","0,69","0,08",—,"10,43"');
+  expect(content).toContain('BIOK;13,24;11,31;6,21;16,09;0,69;0,08;—;10,43');
   expect(content).not.toMatch(/NPL|NIM|CoR|что это значит/);
   await table.getByRole('button',{name:'BTRL',exact:true}).click();
   await expect(page).toHaveURL(url=>url.searchParams.get('t')==='BTRL'&&(url.searchParams.get('f')||'SUM')==='SUM');
@@ -474,7 +474,7 @@ test("RV compares the selected reporting year and handles missing peers", async(
   const pendingDownload=page.waitForEvent('download');
   await screen.getByRole('button',{name:'CSV',exact:true}).first().click();
   const csv=await readDownload(pendingDownload);
-  expect(csv.split(/\r?\n/).filter(line=>/^(AGBA|ALKB|WRONG),/.test(line)).map(line=>line.split(',')[0])).toEqual(['AGBA','ALKB']);
+  expect(csv.split(/\r?\n/).filter(line=>/^(AGBA|ALKB|WRONG);/.test(line)).map(line=>line.split(';')[0])).toEqual(['AGBA','ALKB']);
   await year.selectOption('2024');
   await expect(peers).toContainText('14');
   await expect(peers.locator('tbody tr').first().getByRole('cell').first()).toHaveText('18');
@@ -536,7 +536,7 @@ for (const [theme, width] of [['light', 1440], ['dark', 390]]) {
     const download=page.waitForEvent('download');
     await screen.getByRole('button',{name:'CSV',exact:true}).click();
     const csv=await readDownload(download);
-    expect(csv.split(/\r?\n/).filter(line=>/^(UZAL|URTS|UZML),/.test(line)).map(line=>line.split(',')[0])).toEqual(['UZAL','URTS','UZML']);
+    expect(csv.split(/\r?\n/).filter(line=>/^(UZAL|URTS|UZML);/.test(line)).map(line=>line.split(';')[0])).toEqual(['UZAL','URTS','UZML']);
     await screen.screenshot({path:testInfo.outputPath('rv-selected-issuer.png')});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
     await table.getByRole('button',{name:'URTS',exact:true}).click();
@@ -621,7 +621,7 @@ test("PL converts each year at its own CBU closing rate with a brief summary and
   const pendingDownload=page.waitForEvent('download');
   await page.locator('[data-currency=USD]').getByRole('button',{name:'CSV',exact:true}).click();
   const downloaded=await pendingDownload;
-  expect(await readDownload(downloaded)).toContain('Currency,USD');
+  expect(await readDownload(downloaded)).toContain('Currency;USD');
   await page.evaluate(()=>window.scrollTo(0,0));
   await page.screenshot({path:testInfo.outputPath('fx-summary-desktop.png'),fullPage:true});
   await page.setViewportSize({width:390,height:844});
@@ -738,10 +738,10 @@ for(const [theme,width] of [['light',2260],['dark',1440],['light',390],['dark',3
   await expect(growthCard).not.toContainText('Капитал / NAV');
   const growthDownload=page.waitForEvent('download');
   await growthCard.getByRole('button',{name:'CSV',exact:true}).click();
-  expect(await readDownload(growthDownload)).toContain('Чистая выручка,2022–2025,"11,43"');
+  expect(await readDownload(growthDownload)).toContain('Чистая выручка;2022–2025;11,43');
   const annualDownload=page.waitForEvent('download');
   await annualCard.getByRole('button',{name:'CSV',exact:true}).click();
-  expect(await readDownload(annualDownload)).toContain('"ROE, %","13,24"');
+  expect(await readDownload(annualDownload)).toContain('ROE, %;13,24');
   await page.locator('.terminal-ratio-overview').screenshot({path:testInfo.outputPath('annual-ratios-layout.png'),style:'.topbar {visibility:hidden}'});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
 });
@@ -802,8 +802,8 @@ for(const theme of ['light','dark']) test(`quarterly profit and LTM stay readabl
   const pendingDownload = page.waitForEvent('download');
   await wrapper.getByRole('button', {name: 'CSV', exact: true}).click();
   const csv = await readDownload(pendingDownload);
-  expect(csv).toContain('Квартал,млрд UZS,"YoY, %","LTM, млрд UZS"');
-  expect(csv).toMatch(/2026Q3,"510,46","10,73","1\s917,59",—,"10,75"/);
+  expect(csv).toContain('Квартал;млрд UZS;YoY, %;LTM, млрд UZS');
+  expect(csv).toMatch(/2026Q3;510,46;10,73;1\s917,59;—;10,75/);
   const overview=page.locator('.terminal-quarterly-overview');
   await heatmap.locator('..').locator('..').screenshot({path:testInfo.outputPath('quarterly-heatmap-desktop.png')});
   await card.screenshot({path:testInfo.outputPath('quarterly-table-desktop.png')});
@@ -922,7 +922,7 @@ for(const [theme,width] of [['light',1440],['dark',390]]) test(`EQS and RV keep 
   await comparison.getByRole('button',{name:'CSV',exact:true}).click();
   const csv=await readDownload(pendingDownload);
   expect(csv).not.toMatch(/дата \/ источник|2026-09-01/);
-  expect(csv).toContain('AGBA,"12,5",0,—,"8,91",200,300,90,150');
+  expect(csv).toContain('AGBA;12,5;0;—;8,91;200;300;90;150');
   await page.getByLabel('Доля активов ЦБ ≥').fill('10');
   await expect(comparison.locator('tbody tr')).toHaveCount(1);
   await run(page,'AGBA RV');
@@ -1144,7 +1144,7 @@ test('filing screener exposes verified EBIT and separate estimate columns for CS
   for await (const chunk of await file.createReadStream()) chunks.push(chunk);
   const csv = Buffer.concat(chunks).toString('utf8');
   expect(csv).toContain('ROCE');
-  expect(csv).toContain('9.194');
+  expect(csv).toContain('9,194');
   await expect(table.getByRole('columnheader',{name:'P/E TTM эмитента · ×'})).toBeVisible();
   await expect(table.getByRole('row').filter({hasText:'ABKZ'})).toContainText('4,75');
   expect(csv).toMatch(/4.75.*2026-11-20/);

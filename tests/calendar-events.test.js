@@ -61,10 +61,11 @@ test("the CSV has a BOM and one line per event", () => {
   const csv = eventsToCsv(events, "ru", tx, "ru-RU", {});
   assert.ok(csv.startsWith("﻿"));
   assert.equal(csv.split("\r\n").length, events.length + 1);
-  assert.match(csv, /"BNGP, BNGPP"/);
-  assert.ok(!csv.split("\r\n")[0].includes('""'), "every column has a heading");
-  const bond = { type: "dividend", kind: "payment_start", date: "2026-12-01", classes: ["bond"], details: { classes: [{ class: "bond", amount: 5 }] } };
-  assert.match(eventsToCsv([bond], "ru", tx, "ru-RU", {}), /"Купон"/);
+  assert.match(csv, /;BNGP, BNGPP;/);
+  assert.ok(csv.split("\r\n")[0].slice(1).split(";").every(Boolean), "every column has a heading");
+  const bond = { type: "dividend", kind: "payment_start", date: "2026-12-01", classes: ["bond"], details: { classes: [{ class: "bond", amount: 12.5 }] } };
+  // Not 12.5: a Russian Excel reads that as the twelfth of May.
+  assert.match(eventsToCsv([bond], "ru", tx, "ru-RU", {}), /;Купон;.*;12,5;/);
 });
 
 test("a bond line of the dividend feed is named as bond income", () => {

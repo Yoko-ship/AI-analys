@@ -1,4 +1,5 @@
 import { matchesSecurity } from "../../lib/nameSearch.js";
+import { csvText, saveCsv } from "../../lib/csv.js";
 import { Suspense, useEffect, useState } from "react";
 import { t } from "../../shared/i18n.jsx";
 import { ProfileAvatar, readFileAsDataUrl } from "./avatar.jsx";
@@ -110,14 +111,11 @@ export function useProfile({ session: sessionModule, toasts: toastsModule, prefe
   const exportWatchLabel = language === "en" ? "Export watchlist CSV" : language === "uz" ? "Tanlanganlarni CSV eksport qilish" : "Экспорт избранного CSV";
   const shownFavorites = profileFavorites.filter(item => matchesSecurity(watchSearch, [item.ticker], [item.company_name]));
   const exportWatchlist = () => {
-    const cell = value => `"${String(value ?? "").replace(/^[=+@-]/, "'$&").replace(/"/g, '""')}"`;
     const rows = [["Ticker", "Company", "Price UZS", "Change %"], ...shownFavorites.map(item => {
       const quote = profileMarketQuote(item.ticker, marketRows, securitiesMap);
       return [item.ticker, item.company_name || "", quote.price, quote.change];
     })];
-    const url = URL.createObjectURL(new Blob(["\ufeff" + rows.map(row => row.map(cell).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
-    const a = document.createElement("a"); a.href = url; a.download = "uzstock-watchlist.csv"; a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    saveCsv("uzstock-watchlist", csvText(rows, language));
   };
 
   const profileNotes = Array.isArray(profile?.notes) ? profile.notes : [];

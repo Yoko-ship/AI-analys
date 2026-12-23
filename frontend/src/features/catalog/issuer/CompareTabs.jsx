@@ -1,9 +1,10 @@
 /** «Коэффициенты» (both kinds) and «Аналоги» of an industrial issuer: the server's ranks, drawn. */
 import React from 'react';
 import { useWidth } from './charts.jsx';
-import { CsvButton, EmptyCard, PastMarket, Seg } from './common.jsx';
+import { ExcelButton, EmptyCard, PastMarket, Seg } from './common.jsx';
 import { PeersPending } from './BankTabs.jsx';
 import { t, tn } from './i18n.js';
+import { peerSheet } from './sheets.js';
 import { BMX, MX, RVSETS, axisLabel, fmtRatio, metricName, metricUnit, nf, nfMax, share, whole } from './model.js';
 
 const kindCfg = bank => bank ? { MX: BMX, sizeWord: 'активам' } : { MX, sizeWord: 'выручке' };
@@ -159,11 +160,13 @@ export function PeersTab({ ctx }) {
   const tr = (r, cls) => <tr key={r.t} className={cls || 'click'} onClick={cls ? undefined : () => ctx.openIssuer(r.t)}><td><b>{ctx.names[r.t] || r.t}</b><small>{r.t} · {ctx.sectorOf(r.t)}</small></td>{cols.map(([k]) => <td key={k} className={r[k] == null ? 'na' : r[k] < 0 ? 'neg' : ''}>{cellV(k, r[k])}</td>)}</tr>;
   const sort = k => ctx.setUi({ rv: { ...ui, sort: k, dir: ui.sort === k ? -ui.dir : -1 } });
   const shown = ui.more ? rows : rows.slice(0, 12);
+  const subtitle = `${others.length} ${tn(others.length, 'компания', 'компании', 'компаний')} · ${own ? ctx.sectorName : t('все предприятия')} · ${t('НСБУ')} · ${grid.short[PI]}${PI !== ctx.sel ? ` (${t('за {p} у аналогов нет отчёта о прибылях', { p: grid.short[ctx.sel] })})` : ''}${ui.view === 'fin' ? ` · ${t('суммы в {u}', { u: ctx.UC })}` : ''}`;
   return <div className="tabc"><div className="pos">{[['roe', 'ROE', 'рентабельность выше, чем у {n} аналогов', '%'], ['pe', 'P/E', 'дороже по прибыли, чем {n} аналогов', ''], ['pb', 'P/B', 'дороже по капиталу, чем {n} аналогов', ''], ['de', t('Долг / капитал'), 'больше долга, чем у {n} аналогов', '']].map(card)}</div>
-    <div className="card box"><div className="hrow"><div><h3>{t('Сравнение с аналогами')}</h3><p className="sub">{others.length} {tn(others.length, 'компания', 'компании', 'компаний')} · {own ? ctx.sectorName : t('все предприятия')} · {t('НСБУ')} · {grid.short[PI]}{PI !== ctx.sel ? ` (${t('за {p} у аналогов нет отчёта о прибылях', { p: grid.short[ctx.sel] })})` : ''}{ui.view === 'fin' ? ` · ${t('суммы в {u}', { u: ctx.UC })}` : ''}</p></div><span className="sp" />
+    <div className="card box"><div className="hrow"><div><h3>{t('Сравнение с аналогами')}</h3><p className="sub">{subtitle}</p></div><span className="sp" />
       <Seg label={t('Группа')} value={own} onChange={v => ctx.setUi({ rv: { ...ui, own: v } })} options={[[false, t('Все предприятия')], [true, `${ctx.sectorName} · ${peers.same.length}`, { disabled: peers.same.length < 3, title: peers.same.length < 3 ? t('В отрасли «{s}» меньше трёх компаний', { s: ctx.sectorName }) : undefined }]]} />
       <Seg label={t('Набор показателей')} value={ui.view} onChange={view => ctx.setUi({ rv: { ...ui, view, sort: RVSETS[view][0][0], dir: -1 } })} options={[['fin', t('Финансы')], ['qual', t('Доходность и долг')], ['mkt', t('Рынок')]]} />
-      {!(ui.view === 'mkt' && peers.live != null && PI !== peers.live) && <CsvButton name={`${co.ticker}-peers`} rows={() => [[t('Компания'), ...cols.map(c => t(c[1]))], ...[me, ...rows].map(r => [r.t, ...cols.map(([k]) => cellV(k, r[k]))])]} />}</div>
+      {!(ui.view === 'mkt' && peers.live != null && PI !== peers.live) && <ExcelButton name={`${co.ticker}-peers`} sheet={() => peerSheet({ ctx, title: t('Сравнение с аналогами'), subtitle, first: t('Компания'), cols, me, others: rows, median: [t('Медиана группы'), stats.med],
+        digits: () => 2, notes: ui.view === 'fin' ? [t('EBITDA — оценка: операционная прибыль плюс прирост накопленного износа и амортизации в балансе.')] : [] })} />}</div>
       {ui.view === 'mkt' && peers.live != null && PI !== peers.live ? <PastMarket ctx={ctx} /> : <><div className="tbl"><table className="rvt" data-own-export><thead><tr><th>{t('Компания')}</th>{cols.map(([k, l, h]) => <th key={k} className={s === k ? 'on' : ''} title={t(h)} aria-sort={s === k ? (ui.dir < 0 ? 'descending' : 'ascending') : undefined}><button type="button" className="thb" onClick={() => sort(k)}>{t(l)}{s === k && <span className="ar">{ui.dir < 0 ? '↓' : '↑'}</span>}</button></th>)}</tr></thead>
         <tbody>{tr(me, 'me')}<tr className="med"><td>{t('Медиана группы')}</td>{cols.map(([k]) => <td key={k}>{cellV(k, stats.med[k])}</td>)}</tr>{shown.map(r => tr(r, ''))}</tbody></table></div>
       {rows.length > 12 && <button type="button" className="btn" style={{ marginTop: 10 }} onClick={() => ctx.setUi({ rv: { ...ui, more: !ui.more } })}>{ui.more ? t('Свернуть') : t('Показать все {n}', { n: rows.length })}</button>}

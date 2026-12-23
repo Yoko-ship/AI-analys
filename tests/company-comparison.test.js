@@ -35,4 +35,6 @@ test('export uses backend values and source evidence, with one display-unit conv
  assert.match(csv,/HMKB/);assert.match(csv,/openinfo\.uz/);assert.match(csv,/2025/);
  assert.doesNotMatch(csv,/Sample|undefined|NaN|Infinity/);
  assert.equal(comparisonCsv(state,'en',null),'');
+ // In Russian the file has the separators a Russian Excel splits by.
+ assert.match(comparisonCsv(state,'ru',data),/Показатель;HMKB\r\n/);
 });

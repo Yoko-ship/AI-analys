@@ -7,7 +7,7 @@ import { calendarFile } from "./calendarFile.js";
 import { daysBetween, dividendKind, eventTitle, formatAmount, formatDay, paymentText } from "./calendarEvents.js";
 import { EventMark, longDay } from "./CalendarEvent.jsx";
 import { fromToday } from "./CorporateCard.jsx";
-import { saveFile } from "./saveFile.js";
+import { saveFile } from "../../lib/saveFile.js";
 
 /** What is known about an event beyond its name, as [label, value] lines. */
 function factsOf(event, ctx) {

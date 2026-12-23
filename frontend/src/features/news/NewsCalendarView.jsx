@@ -14,7 +14,7 @@ import { CalendarTiles } from "./CalendarTiles.jsx";
 import { CalendarMonth } from "./CalendarMonth.jsx";
 import { CalendarList, CalendarWeek } from "./CalendarDays.jsx";
 import { CalendarCard } from "./CalendarCard.jsx";
-import { saveFile } from "./saveFile.js";
+import { saveCsv } from "../../lib/csv.js";
 
 const VIEWS = { tiles: CalendarTiles, month: CalendarMonth, week: CalendarWeek, list: CalendarList };
 
@@ -48,7 +48,7 @@ export function NewsCalendarView({ language, date, card, onReport, securitiesMap
           <h2 className="newscal-month" aria-live="polite">{title}{byWeek && <small>{place.week === thisWeek ? tx.thisWeek : place.week < thisWeek ? tx.weekGone : tx.weekAhead}</small>}</h2>
           {view === "list" && <div className="newscal-tools">
               <button type="button" className="filter-more" aria-expanded={period} aria-controls="newscal-period" onClick={() => setPeriod(!period)}>{tx.period}</button>
-              {visible.length > 0 && <button type="button" className="filter-more" onClick={() => saveFile(`calendar_${win.start}_${win.end}.csv`, "text/csv;charset=utf-8", eventsToCsv(visible, lang, tx, locale, forms))}>{tx.download}</button>}
+              {visible.length > 0 && <button type="button" className="filter-more" onClick={() => saveCsv(`calendar_${win.start}_${win.end}`, eventsToCsv(visible, lang, tx, locale, forms))}>{tx.download}</button>}
             </div>}
           <FilterChoice className="newscal-views" label={tx.viewLabel} control="news_calendar_view" value={view} onChange={cal.setView} options={Object.entries(tx.views)} />
         </div>

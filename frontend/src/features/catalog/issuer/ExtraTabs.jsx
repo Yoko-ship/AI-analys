@@ -1,8 +1,9 @@
 /** «Оценка», «Дивиденды», «Отчёты», «Новости» and «Качество данных». */
 import React from 'react';
-import { CsvButton, EmptyCard, MONTHS, Menu, Seg } from './common.jsx';
+import { ExcelButton, EmptyCard, MONTHS, Menu, Seg } from './common.jsx';
 import { PeersPending } from './BankTabs.jsx';
 import { lang, t, tn } from './i18n.js';
+import { headed, perShareColumn, perShareIn } from './sheets.js';
 import { DQROWS, qualitySummary, issuerText, axisLabel, dfmt, dqText, money, nf, periodName, perShare, share, unitText } from './model.js';
 
 const MNAME = { peers_pb: ['По аналогам — капитал', 'P/B'], peers_pe: ['По аналогам — прибыль', 'P/E'], gordon: ['По дивидендам', 'модель Гордона'], justified_pb: ['Обоснованный P/B', 'для банков'] };
@@ -54,7 +55,10 @@ export function ValuationTab({ ctx }) {
   const basis = m => m.k === 'gordon'
     ? t('Последний дивиденд {d} сум, рост {g}% в год, требуемая доходность {r}%', { d: perShare(V.lastDiv?.o), g: V.g == null ? '—' : nf(V.g, 1), r: V.r == null ? '—' : nf(V.r, 2) })
     : t('{what} на акцию × {how} ({m})', { what: m.k === 'peers_pb' || m.k === 'justified_pb' ? t('Капитал') : t('Прибыль'), how: m.k === 'justified_pb' ? t('обоснованный P/B') : t('медиана {x} у {n} аналогов', { x: MNAME[m.k][1], n: m.peers ?? '—' }), m: m.mult == null ? '—' : nf(m.mult, 2) });
-  const csv = () => [[t('Метод'), t('Оценка, сум'), t('От'), t('До')], ...ok.map(m => [mname(m.k, 0), m.v, m.lo, m.hi])];
+  const sheet = () => ({ ...headed(ctx, t('Оценка')), subtitle: V.price > 0 ? `${t('Цена акции')}: ${perShare(V.price)} ${t('сум')} ${t('на {d}', { d: dfmt(V.date) })}` : '',
+    notes: [t('Посчитано по отчётности за {p} год. Оценка не прогнозирует цену акции.', { p: V.per })],
+    columns: [{ title: t('Метод') }, ...[['v', t('Оценка, сум')], ['lo', t('От')], ['hi', t('До')]].map(([k, l]) => perShareColumn(l, ok.map(m => perShareIn(m[k])))), { title: t('Как считали') }],
+    rows: ok.map(m => ({ cells: [`${mname(m.k, 0)} · ${mname(m.k, 1)}`, perShareIn(m.v), perShareIn(m.lo), perShareIn(m.hi), basis(m)] })) });
   return <div className="tabc">
     {ctx.ccy === 'USD' && <p className="gnote">{t('Цена и оценка — в сумах на акцию: так их считает биржа.')}</p>}
     <div className="fvtop">
@@ -63,7 +67,7 @@ export function ValuationTab({ ctx }) {
       <div className="card kpi fvv"><span className="pill" style={{ '--pc': above ? 'var(--danger)' : 'var(--success)' }}>{t('Цена {v}', { v: verdictOf(V.p2v) })}</span><p>{t('Посчитано по отчётности за {p} год. Оценка не прогнозирует цену акции.', { p: V.per })}</p></div>
     </div>
     {V.wide && <div className="warn">{t('Методы расходятся больше чем в 3 раза, поэтому одной итоговой цифре верить трудно. Ниже каждый метод отдельно.')}</div>}
-    <div className="card box"><div className="hrow"><div><h3>{t('Как считали')}</h3><p className="sub">{t('Сум на одну акцию · шкала логарифмическая')}</p></div><span className="sp" /><CsvButton name={`${ctx.co.ticker}-valuation`} rows={csv} /></div>
+    <div className="card box"><div className="hrow"><div><h3>{t('Как считали')}</h3><p className="sub">{t('Сум на одну акцию · шкала логарифмическая')}</p></div><span className="sp" /><ExcelButton name={`${ctx.co.ticker}-valuation`} sheet={sheet} /></div>
       <div className="meth">{ok.map((m, i) => <div key={m.k} className="mrow"><div className="ml"><b>{mname(m.k, 0)} <span className="muted">· {mname(m.k, 1)}</span></b><small>{basis(m)}</small></div>
         <div className="trk">{m.lo > 0 && m.hi > 0 && <s className="rg" style={{ left: `${X(m.lo)}%`, width: `${X(m.hi) - X(m.lo)}%` }} title={t('Разброс: {a} – {b} сум', { a: perShare(m.lo), b: perShare(m.hi) })} />}
           {V.v > 0 && <span className="md" style={{ left: `${X(V.v)}%` }} />}{V.price > 0 && <span className="pl" style={{ left: `${X(V.price)}%` }} />}{i === 0 && V.price > 0 && <span className="lab" style={{ left: `${X(V.price)}%` }}>{t('цена')}</span>}
@@ -100,7 +104,9 @@ export function DividendsTab({ ctx }) {
       <p className="smallnote" style={{ marginTop: 10 }}>{P.depositPeriod ? t('Ставка по депозитам средняя, по данным ЦБ за {m} {y}.', { m: t(MONTHS[+P.depositPeriod.slice(5, 7) - 1]), y: P.depositPeriod.slice(0, 4) }) : t('Ставка по депозитам — средняя по данным ЦБ.')} {t('Доходность посчитана по последней цене без учёта даты закрытия реестра.')}</p></div>
     {ymax > 0 && <div className="card box"><h3>{t('Дивиденд на обычную акцию по годам')}</h3><p className="sub">{t('Сум на акцию, по году решения')}</p>
       <div className="dbars">{P.years.map(({ y, v }) => <div key={y} title={`${y}: ${v ? perShare(v) + ' ' + t('сум') : t('не платили')}`}>{v ? <em>{perShare(v)}</em> : null}<s className={v ? '' : 'z'} style={{ height: `${v / ymax * 100}%` }} /><span>{String(y).slice(2)}</span></div>)}</div></div>}
-    <div className="card box"><div className="hrow"><h3>{t('История выплат')}</h3><span className="sp" /><CsvButton name={`${ctx.co.ticker}-dividends`} rows={() => [[t('Решение'), t('Обычная, сум'), t('Привилег., сум'), t('Реестр'), t('Выплата до')], ...D.map(d => [d.d, d.o, d.p, d.s, d.e])]} /></div>
+    <div className="card box"><div className="hrow"><h3>{t('История выплат')}</h3><span className="sp" /><ExcelButton name={`${ctx.co.ticker}-dividends`} sheet={() => ({ ...headed(ctx, t('История выплат')),
+      columns: [{ title: t('Решение'), type: 'date' }, perShareColumn(t('Обычная, сум'), D.map(d => d.o)), perShareColumn(t('Привилег., сум'), D.map(d => d.p)), { title: t('Реестр'), type: 'date' }, { title: t('Выплата до'), type: 'date' }],
+      rows: D.map(d => ({ cells: [d.d, d.o, d.p, d.s, d.e] })) })} /></div>
       <div className="tbl"><table className="dvt" data-own-export><thead><tr><th>{t('Решение')}</th><th>{t('Обычная акция, сум')}</th><th>{t('Привилег., сум')}</th><th>{t('Реестр → выплата до')}</th></tr></thead><tbody>
         {D.map(d => <tr key={d.d + d.o} className={d.o > 0 || d.p > 0 ? '' : 'zero'}><td>{dfmt(d.d)}</td><td title={d.op ? t('{n}% от номинала', { n: nf(d.op, 2) }) : ''}>{d.o > 0 ? perShare(d.o) : <span className="muted">{t('не платили')}</span>}</td><td title={d.pp ? t('{n}% от номинала', { n: nf(d.pp, 2) }) : ''}>{d.p > 0 ? perShare(d.p) : <span className="muted">—</span>}</td><td>{d.s ? `${dfmt(d.s)} → ${dfmt(d.e)}` : '—'}</td></tr>)}
       </tbody></table></div><p className="smallnote" style={{ marginTop: 10 }}>{t('При наведении на сумму видно, сколько это процентов от номинала.')}</p></div>
@@ -269,7 +275,9 @@ function Registry({ ctx }) {
     .sort((x, y) => y.blocking - x.blocking || y.block - x.block || y.warnings - x.warnings || y.warn - x.warn);
   return <div className="card box"><div className="hrow"><div><h3>{t('Реестр расхождений')}</h3><p className="sub">{t('Все эмитенты с загруженной отчётностью · сначала с ошибками')}</p></div><span className="sp" />
     <Seg label={t('Тип эмитента')} value={f} onChange={v => ctx.setUi({ dqf: v })} options={[['all', t('Все')], ['ent', t('Предприятия')], ['bank', t('Банки')]]} />
-    <CsvButton name="registry" rows={() => [[t('Эмитент'), t('Аудитор: ошибки'), t('Аудитор: предупреждения'), t('Периодов с ✕'), t('Периодов с !'), t('Главная причина')], ...reg.map(r => [r.t, r.blocking, r.warnings, r.block, r.warn, top(r)])]} /></div>
+    <ExcelButton name="registry" sheet={() => ({ title: t('Реестр расхождений'), subtitle: t('Все эмитенты с загруженной отчётностью · сначала с ошибками'),
+      columns: [{ title: t('Эмитент') }, { title: t('Тикер') }, ...[t('Аудитор: ошибки'), t('Аудитор: предупреждения'), t('Периодов с ✕'), t('Периодов с !')].map(title => ({ title, type: 'number', digits: 0 })), { title: t('Главная причина') }],
+      rows: reg.map(r => ({ cells: [ctx.names[r.t] || r.t, r.t, r.blocking, r.warnings, r.block, r.warn, top(r) === '—' ? null : cap(top(r))], tone: r.t === ctx.co.ticker ? 'own' : null })) })} /></div>
     <div className="tbl" style={{ marginTop: 10 }}><table className="rvt dqr" data-own-export><thead><tr><th>{t('Эмитент')}</th><th>{t('Аудитор сайта')}</th><th>{t('Периодов с ✕')}</th><th>{t('Периодов с !')}</th><th>{t('Главная причина')}</th></tr></thead><tbody>
       {reg.map(r => <tr key={r.t} className={r.t === ctx.co.ticker ? 'me' : 'click'} onClick={r.t === ctx.co.ticker ? undefined : () => ctx.openIssuer(r.t)}>
         <td><b>{ctx.names[r.t] || r.t}</b><small>{r.t} · {r.bank ? t('банк') : ctx.sectorOf(r.t)}</small></td>

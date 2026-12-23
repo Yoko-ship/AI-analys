@@ -7,6 +7,7 @@ import {ResponsiveDisclosure} from '../../shared/ResponsiveDisclosure.jsx';
 import {industrySections, industryLabel} from '../../lib/companyIndustries.js';
 import {issuerDisplayName} from '../../lib/issuerDisplayName.js';
 import { num } from '../../lib/format.js';
+import { saveCsv } from '../../lib/csv.js';
 import { comparisonText, translatedLabel } from './copy.js';
 import { safeHref } from '../../lib/safeHref.js';
 import { useComparisonData } from './useComparisonData.js';
@@ -252,16 +253,7 @@ function FinancialComparison({ language = 'ru', apiFetch = fetch, user, onSignIn
   const save = async name => {
     if (await saves.save(name, state)) { setSaveOpen(false); setMessage(tx(user ? 'accountSaved' : 'savedMessage')); }
   };
-  const exportCsv = () => {
-    const url = URL.createObjectURL(new Blob([comparisonCsv(state, language, data)], { type: 'text/csv;charset=utf-8' }));
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = 'uzstock-comparison-' + (data?.period || state.period) + '.csv';
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
+  const exportCsv = () => saveCsv('uzstock-comparison-' + (data?.period || state.period), comparisonCsv(state, language, data));
 
   return <section className="cc-page" data-testid="company-comparison" aria-labelledby="cc-title">
     <header className="cc-page-head">

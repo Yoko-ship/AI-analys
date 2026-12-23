@@ -31,6 +31,8 @@ export const scaleForCurrency = (unit, from, to) => from === to ? unit
   : SCALES[Math.max(0, Math.min(2, SCALES.indexOf(unit) + (to === 'USD' ? 1 : -1)))];
 /** «млрд сум», «млн $»: the amount unit of the chosen scale and currency. */
 export const unitText = (unit, ccy) => `${t(UNIT_LABEL[unit])} ${ccy === 'USD' ? '$' : t('сум')}`;
+/** An amount (in millions) as a number of the chosen scale, for a file; the figures are filed to the thousand. */
+export const amountIn = (v, unit) => v == null || !Number.isFinite(v) ? null : Number((v * UNIT_FACTOR[unit]).toFixed(6));
 /** ТЗ: от 100 — целое, от 10 — один знак, меньше 10 — до двух знаков; «−» минус. */
 export function money(v, unit = 'bn') {
   if (v == null || !Number.isFinite(v)) return '—';
