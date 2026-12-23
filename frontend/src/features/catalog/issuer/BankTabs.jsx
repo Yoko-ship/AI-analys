@@ -123,7 +123,6 @@ export function BankPeers({ ctx }) {
   const fileNotes = [
     ui.view === 'fin' && y > 0 && t('Рост кредитов — к {d}', { d: balanceDate(grid, y - 1) }) + (ytd ? t(', то есть за {p}, без пересчёта на год', { p: periodText(grid, y) }) : ''),
     ytd && ['prof', 'risk', 'mkt'].includes(ui.view) && t('За 9 месяцев — в пересчёте на год'),
-    ui.view === 'risk' && t('NPL — данные ЦБ на {d}', { d: cbuDate(cbuDay) }) + (peers.cbu?.src?.npl ? '' : t(' — ЦБ эту таблицу ещё не опубликовал')),
     ui.view === 'mkt' && t('P/E, P/B и дивидендная доходность — по сегодняшней цене акции.'),
   ].filter(Boolean);
   const views = [['fin', t('Масштаб')], ['prof', t('Доходность')], ['risk', t('Риск и фондирование')], ['cbu', t('Физлица и юрлица')], ['mkt', t('Рынок')]];

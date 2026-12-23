@@ -488,7 +488,7 @@ test('bank peers download as an Excel workbook: a column per metric, numbers as 
   const risk=await downloaded(page,()=>box.getByRole('button',{name:'Скачать Excel'}).click());
   expect(risk.name).toBe('HMKB-banks-risk-2025.xlsx');
   expect(risk.values[0][0]).toMatch(/Hamkorbank.* · Сравнение с банками · Риск и фондирование$/);
-  expect(risk.values[1][0].replace(/ · скачано \d+ \S+ \d{4}$/,'')).toBe(await box.locator('.sub').innerText());
+  expect(risk.values[1][0].replace(/ · скачано с uzstock\.uz \d+ \S+ \d{4}$/,'')).toBe(await box.locator('.sub').innerText());
   const at=headAt(risk.values,'Банк');
   // The reported file: all ten columns had landed in column A as text.
   expect(risk.values[at]).toEqual(['Банк','Тикер','Стоимость риска, %','Резервы к кредитам, %','NPL (ЦБ), %','Кредиты к депозитам, %','Депозиты в фондировании, %','Срочные депозиты, %','Процентные активы, %','Капитал к активам, %','Ликвидные активы, %']);
@@ -498,8 +498,7 @@ test('bank peers download as an Excel workbook: a column per metric, numbers as 
   expect(body.map(r=>r.slice(2))).toEqual(shown);
   expect(body.map(r=>r[1])).toEqual(['HMKB',null,'SQBN']);
   expect(risk.rows[at+1][0].fill).not.toBe(risk.rows[at+3][0].fill);
-  // Under the table only what changes how a figure is read: NPL is the CBU's, not the filing's.
-  expect(risk.values.slice(at+1+shown.length)).toEqual([['NPL — данные ЦБ на 1 января 2026']]);
+  expect(risk.values.slice(at+1+shown.length)).toEqual([]);
   // Amounts keep the page's unit, and the sheet names it.
   await box.getByRole('button',{name:'Масштаб',exact:true}).click();
   const scale=await downloaded(page,()=>box.getByRole('button',{name:'Скачать Excel'}).click());
@@ -516,7 +515,7 @@ test('the nine-month file says what is and is not annualised, and nothing the pa
   const NOTES={
     'Масштаб':['Рост кредитов — к 31 декабря 2025, то есть за январь–сентябрь 2026, без пересчёта на год'],
     'Доходность':['За 9 месяцев — в пересчёте на год'],
-    'Риск и фондирование':['За 9 месяцев — в пересчёте на год','NPL — данные ЦБ на 1 октября 2026 — ЦБ эту таблицу ещё не опубликовал'],
+    'Риск и фондирование':['За 9 месяцев — в пересчёте на год'],
     'Рынок':['За 9 месяцев — в пересчёте на год','P/E, P/B и дивидендная доходность — по сегодняшней цене акции.'],
   };
   for(const [view,notes] of Object.entries(NOTES)){
@@ -550,7 +549,7 @@ test('every table of the issuer page downloads as a workbook with its headings',
   // 20 June, 1 July and 20 August 2026 as Excel's own dates, so the reader's Excel shows and sorts them.
   expect(paid.values[row]).toEqual([46193,120,null,46204,46254]);
   expect(paid.rows[row][0].format).toBe('dd.mm.yyyy');
-  expect(paid.values[1][0]).toMatch(/^Скачано \d+ \S+ \d{4}$/);
+  expect(paid.values[1][0]).toMatch(/^Скачано с uzstock\.uz \d+ \S+ \d{4}$/);
   expect(paid.values.at(-1).length,'no notes under the table').toBe(5);
 });
 

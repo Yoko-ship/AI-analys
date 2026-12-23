@@ -33,9 +33,9 @@ export function perShareColumn(title, values) {
 /** Rounded as the page prints a sum per share: whole from a thousand, else two decimals. */
 export const perShareIn = v => v == null || !Number.isFinite(v) ? null : Number(v.toFixed(Math.abs(v) >= 1000 ? 0 : 2));
 
-/** The day the file was taken, beside its period: a price or a filing may change the next day. */
+/** Where and when the file was taken, beside its period: a price or a filing may change the next day. */
 export function dated(sheet, today = new Date()) {
   const pad = n => String(n).padStart(2, '0');
-  const taken = t('скачано {d}', { d: dfmt(`${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`) });
+  const taken = t('скачано с uzstock.uz {d}', { d: dfmt(`${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`) });
   return { ...sheet, subtitle: sheet.subtitle ? `${sheet.subtitle} · ${taken}` : taken[0].toUpperCase() + taken.slice(1) };
 }
