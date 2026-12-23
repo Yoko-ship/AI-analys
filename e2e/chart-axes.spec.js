@@ -3,6 +3,10 @@
 // window it OPENS on — and «Макс» has to fit every session, not stop at the
 // canvas's default bar spacing.
 import { test, expect } from "@playwright/test";
+import { MEMBER, signIn } from "./member.js";
+
+// The website shows a chart to a signed-in reader only.
+test.beforeEach(({ page }) => signIn(page));
 
 const SECURITIES = { ok: true, securities: {
   UNVB: { name: "Universal Bank", security_type: "stock", last_price: 8200, close_price: 8500, industry: "Banks" },
@@ -48,7 +52,7 @@ test("each range button opens the chart on its own window", async ({ page }) => 
     const j = (b, s = 200) => route.fulfill({ status: s, contentType: "application/json", body: JSON.stringify(b) });
     if (p === "/api/securities") return j(SECURITIES);
     if (p.startsWith("/api/price-history/")) return j({ ok: true, points: history, adjustments: [] });
-    if (p === "/api/auth/me") return j({ user: null }, 401);
+    if (p === "/api/auth/me") return j({ user: MEMBER });
     return j({});
   });
 

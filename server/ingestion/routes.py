@@ -85,6 +85,8 @@ class AdminQuotesRequest(BaseModel):
     # Hourly bars from the executions log on the same pages — at most ~7 trading
     # hours per session per security, so the quotes cap times ten holds it.
     intraday: list[dict[str, Any]] = Field(default_factory=list, max_length=20000)
+    # One-minute bars; the collector sends them in batches of 5 000.
+    minute_bars: list[dict[str, Any]] = Field(default_factory=list, max_length=20000)
 
 
 class AdminOtcRequest(BaseModel):
@@ -238,8 +240,19 @@ async def api_admin_quotes(
         except Exception as exc:
             http.logger.exception("admin intraday-history upsert failed")
             errors.append({"stage": "intraday_history", "reason": scrub(f"{type(exc).__name__}: {exc}")[:1000]})
+    minutes = 0
+    if payload.minute_bars:
+        try:
+            minutes = await loop.run_in_executor(
+                None, partial(catalogue_market_store.bulk_upsert_minute_history, payload.minute_bars))
+        except Exception as exc:
+            http.logger.exception("admin minute-history upsert failed")
+            errors.append({"stage": "minute_history", "reason": scrub(f"{type(exc).__name__}: {exc}")[:1000]})
     audit_jobs._schedule_audit("ingest:quotes")
-    return {"ok": True, "upserted": n, "history": days, "intraday": bars, **({"errors": errors} if errors else {})}
+    return {"ok": True, "upserted": n, "history": days, "intraday": bars,
+            # The minute bars, under a name the collection report counts as a write.
+            "written": minutes,
+            **({"errors": errors} if errors else {})}
 
 
 @router.post("/api/admin/otc")

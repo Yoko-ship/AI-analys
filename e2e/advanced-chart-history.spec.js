@@ -1,4 +1,9 @@
 import { test, expect } from "@playwright/test";
+import { every, minuteTrades, rolled } from "./intraday-feed.js";
+import { MEMBER, signIn } from "./member.js";
+
+// The website shows a chart to a signed-in reader only.
+test.beforeEach(({ page }) => signIn(page));
 
 const TICKER = "UNVB";
 const SECURITY = {
@@ -63,7 +68,7 @@ test("candle history zooms with Ctrl+wheel, pans by mouse, and resets", async ({
     if (p === `/api/price-history/${TICKER}`) return json({ ok: true, points: history, adjustments: [] });
     if (p === `/api/company/${TICKER}/metrics`) return json({ ok: true, quality: { candles_enabled: true } });
     if (p === `/api/securities/${TICKER}/info`) return json({ ok: true, security: SECURITY });
-    if (p === "/api/auth/me") return json({ user: null }, 401);
+    if (p === "/api/auth/me") return json({ user: MEMBER });
     return json({});
   });
 
@@ -177,7 +182,7 @@ test("candle history zooms with Ctrl+wheel, pans by mouse, and resets", async ({
   await page.waitForTimeout(50);
   await page.mouse.click(lineBox.x + lineBox.width * 0.68, lineBox.y + lineBox.height * 0.55);
   await expect(chart).toHaveAttribute("data-trend-points", "2");
-  await page.getByRole("button", { name: "Аккаунт и настройки", exact: true }).click();
+  await page.getByRole("button", { name: /^Аккаунт и настройки/ }).click();
   await page.locator('.account-menu .theme-chips [data-theme-option="light"]').click();
   await page.keyboard.press("Escape");
   await expect(page.locator("body")).toHaveAttribute("data-theme", "light");
@@ -209,7 +214,7 @@ test("advanced chart menu renders every extended chart type", async ({ page }) =
     if (path === `/api/price-history/${TICKER}`) return json({ ok: true, points: history, adjustments: [] });
     if (path === `/api/company/${TICKER}/metrics`) return json({ ok: true, quality: { candles_enabled: true } });
     if (path === `/api/securities/${TICKER}/info`) return json({ ok: true, security: SECURITY });
-    if (path === "/api/auth/me") return json({ user: null }, 401);
+    if (path === "/api/auth/me") return json({ user: MEMBER });
     return json({});
   });
   await page.goto(`/chart/${TICKER}?type=line&range=1y`);
@@ -240,7 +245,7 @@ test("advanced chart interval rolls sessions up into weeks and months", async ({
     if (p === `/api/price-history/${TICKER}`) return json({ ok: true, points: history, adjustments: [] });
     if (p === `/api/company/${TICKER}/metrics`) return json({ ok: true, quality: { candles_enabled: true } });
     if (p === `/api/securities/${TICKER}/info`) return json({ ok: true, security: SECURITY });
-    if (p === "/api/auth/me") return json({ user: null }, 401);
+    if (p === "/api/auth/me") return json({ user: MEMBER });
     return json({});
   });
 
@@ -292,7 +297,7 @@ test("advanced chart draws the same hourly 1Д and 1Н bars as the company chart
     if (p === `/api/intraday/${TICKER}`) return json({ ok: true, points: bars });
     if (p === `/api/company/${TICKER}/metrics`) return json({ ok: true, quality: { candles_enabled: true } });
     if (p === `/api/securities/${TICKER}/info`) return json({ ok: true, security: SECURITY });
-    if (p === "/api/auth/me") return json({ user: null }, 401);
+    if (p === "/api/auth/me") return json({ user: MEMBER });
     return json({});
   });
 
@@ -301,7 +306,7 @@ test("advanced chart draws the same hourly 1Д and 1Н bars as the company chart
   const chart = page.locator(".ac-canvas");
   await expect(chart).toHaveAttribute("data-visible-bars", "7");
   await expect(page.getByTestId("advanced-chart-interval")).toHaveText("1ч");
-  await expect(page.getByTestId("advanced-chart-interval")).toBeDisabled();
+  await expect(page.getByTestId("advanced-chart-interval")).toBeEnabled();
   await expect(page.getByTestId("ac-visible-range")).toHaveAttribute("data-from", `${sessions[1]}T10:00`);
   expect(requested).toContain(`/api/intraday/${TICKER}`);
 
@@ -330,7 +335,7 @@ test("«Час» draws the stored hourly bars on a longer range, on both charts"
     if (p === `/api/intraday/${TICKER}`) { asked.push(url.searchParams.get("days")); return json({ ok: true, points: bars }); }
     if (p === `/api/company/${TICKER}/metrics`) return json({ ok: true, quality: { candles_enabled: true } });
     if (p === `/api/securities/${TICKER}/info`) return json({ ok: true, security: SECURITY });
-    if (p === "/api/auth/me") return json({ user: null }, 401);
+    if (p === "/api/auth/me") return json({ user: MEMBER });
     return json({});
   });
 
@@ -353,10 +358,93 @@ test("«Час» draws the stored hourly bars on a longer range, on both charts"
   await expect(chart).toHaveAttribute("data-visible-bars", "70");
 
   await page.goto(`/company/${TICKER}`);
-  await page.getByTestId("company-chart-interval").click();
-  await page.getByRole("menuitemradio", { name: /Час/ }).click();
+  await page.getByTestId("company-chart-intervals").getByRole("button", { name: /Час/ }).click();
   const company = page.locator(".company-price-chart");
   await expect(company).toHaveAttribute("data-chart-interval", "H");
   await expect(company).toHaveAttribute("data-visible-bars", "70");
   await expect(page.getByTestId("cpc-hourly-note")).toContainText("Часовые бары");
+});
+
+test("the advanced chart offers the same minute candles and keeps them in the link", async ({ page }) => {
+  const history = priceHistory();
+  const trades = history.slice(-6).flatMap((p) => minuteTrades(p.date, every(4), 8000));
+  const last = history.at(-1).date;
+  const asked = [];
+  await page.route("**/api/**", (route) => {
+    const url = new URL(route.request().url());
+    const p = url.pathname;
+    const json = (body, status = 200) => route.fulfill({ status, json: body });
+    if (p === "/api/securities") return json({ ok: true, securities: { [TICKER]: SECURITY, ALKB: { ...SECURITY, name: "Aloqabank" } } });
+    if (p === "/api/market/stocks") return json({ stocks: [{ ticker: TICKER, ...SECURITY }, { ticker: "ALKB", ...SECURITY, name: "Aloqabank" }] });
+    if (p === `/api/price-history/${TICKER}`) return json({ ok: true, points: history, adjustments: [] });
+    if (p === "/api/quotes/series") return json({ ok: true, series: { ALKB: history.map((x) => [x.date, x.close, x.value]) } });
+    if (p === `/api/intraday/${TICKER}`) {
+      const interval = Number(url.searchParams.get("interval"));
+      asked.push([interval, Number(url.searchParams.get("days"))]);
+      return json({ ok: true, interval, minutes_from: "2026-10-08", points: rolled(trades, interval) });
+    }
+    if (p === `/api/company/${TICKER}/metrics`) return json({ ok: true, quality: { candles_enabled: true } });
+    if (p === `/api/securities/${TICKER}/info`) return json({ ok: true, security: SECURITY });
+    if (p === "/api/auth/me") return json({ user: MEMBER });
+    return json({});
+  });
+  await page.goto(`/chart/${TICKER}?type=candle&range=1d`);
+  const chart = page.locator(".ac-canvas");
+  const interval = page.getByTestId("advanced-chart-interval");
+  const item = (name) => page.locator(".ac-company-tools .ac-menu-item", { hasText: name });
+  const bars = async () => Number(await chart.getAttribute("data-visible-bars"));
+  const today = trades.filter((t) => t.day === last);
+  await expect.poll(bars).toBe(7);
+  await interval.click();
+  await expect(page.locator(".ac-company-tools .ac-menu-item")).toHaveCount(10);
+  for (const name of ["День", "Неделя", "Месяц"]) await expect(item(name)).toBeDisabled();
+  await item("5 минут").first().click();
+  await expect(interval).toHaveText("M5");
+  await expect(page).toHaveURL(/iv=m5/);
+  await expect.poll(bars).toBe(rolled(today, 5).length);
+  await expect(page.getByTestId("ac-minute-note")).toContainText("8 окт. 2026");
+
+  await page.reload();
+  await expect(interval).toHaveText("M5");
+  await expect.poll(bars).toBe(rolled(today, 5).length);
+  await page.getByRole("button", { name: "1Н", exact: true }).click();
+  await expect(chart).toHaveAttribute("data-chart-interval", "m5");
+  await expect.poll(bars).toBeGreaterThan(rolled(today, 5).length);
+  expect(asked.every(([, days]) => days === 8)).toBe(true);
+
+  // A longer period opens on the latest of them; a comparison is daily.
+  await page.getByRole("button", { name: "3М", exact: true }).click();
+  await interval.click();
+  await item("1 минута").click();
+  await expect(chart).toHaveAttribute("data-chart-interval", "m1");
+  await expect.poll(bars).toBeLessThanOrEqual(325);
+  expect(await bars()).toBeGreaterThan(250);
+  await page.getByTestId("advanced-chart-tool-strip").getByRole("button", { name: "Сравнить" }).click();
+  await item("Aloqabank").click();
+  await expect(chart).toHaveAttribute("data-chart-interval", "D");
+  await expect(interval).toBeDisabled();
+  await expect(page.getByTestId("ac-compare-daily")).toContainText("дневным ценам");
+});
+
+test("expanding the company chart carries its interval over", async ({ page }) => {
+  const history = priceHistory();
+  const trades = minuteTrades(history.at(-1).date, every(4), 8000);
+  await page.addInitScript(() => localStorage.setItem("uz_stock_analyzer_token", "member"));
+  await page.route("**/api/**", (route) => {
+    const url = new URL(route.request().url());
+    const json = (body) => route.fulfill({ json: body });
+    if (url.pathname === "/api/auth/me") return json({ user: { id: 1, email: "member@example.test" } });
+    if (url.pathname === "/api/securities") return json({ ok: true, securities: { [TICKER]: SECURITY } });
+    if (url.pathname === `/api/price-history/${TICKER}`) return json({ ok: true, points: history, adjustments: [] });
+    if (url.pathname === `/api/intraday/${TICKER}`) return json({ ok: true, minutes_from: "2026-10-08", points: rolled(trades, Number(url.searchParams.get("interval"))) });
+    if (url.pathname === `/api/company/${TICKER}/metrics`) return json({ ok: true, quality: { candles_enabled: true } });
+    return json({ ok: true });
+  });
+  await page.goto(`/company/${TICKER}`);
+  await page.locator(".company-chart-ranges").getByRole("button", { name: "1Д", exact: true }).click();
+  await page.getByTestId("company-chart-intervals").getByRole("button", { name: /^M10,/ }).click();
+  await expect(page.locator(".company-price-chart")).toHaveAttribute("data-chart-interval", "m10");
+  await page.locator(".chart-expand-btn").click();
+  await expect(page.locator(".ac-canvas")).toHaveAttribute("data-chart-interval", "m10");
+  await expect(page).toHaveURL(/range=1d.*iv=m10/);
 });

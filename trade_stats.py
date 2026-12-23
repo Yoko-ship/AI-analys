@@ -13,7 +13,7 @@ import re
 import time
 from datetime import datetime, timedelta, timezone
 from collections import defaultdict
-from typing import Any
+from typing import Any, Callable
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -106,20 +106,32 @@ def trade_moment(trade: dict) -> tuple[str, int, tuple] | None:
     return None
 
 
-def hourly_bars(trades: list[dict]) -> list[dict[str, Any]]:
-    """Executions rolled up to hourly OHLC bars per security, oldest first.
+# The board's markets. REPO deals (``RPO``) are financing, not board trades.
+BOARD_MARKETS = ("STK", "BND")
 
-    This is what the 1Д/1Н chart draws (catalog_intraday_history). Same
-    eligibility as the day statistics above: negotiated (T1) deals are
+
+def bucket_start(moment: tuple[str, int, tuple], minutes: int) -> int:
+    """The minute of the day a ``trade_moment``'s bucket starts on, by the clock."""
+    stamp = moment[2][0]  # YYYYMMDDHHMMSS…, validated by trade_moment
+    return (int(stamp[8:10]) * 60 + int(stamp[10:12])) // minutes * minutes
+
+
+def rolled_bars(trades: list[dict], minutes: int) -> list[dict[str, Any]]:
+    """Executions rolled up to OHLC bars of ``minutes`` per security, oldest first.
+
+    This is what the 1Д/1Н chart and the minute intervals draw. Same
+    eligibility as the day statistics below: negotiated (T1) deals are
     excluded — a block at a bilaterally agreed price never stood in the order
     book, and one of them prints an hour's high or low the session never saw
-    (HMKB 14.08: a lone T1 at 55,00 under a 98-сум session). An execution whose
-    header carries no readable moment is skipped and counted, never guessed.
+    (HMKB 14.08: a lone T1 at 55,00 under a 98-сум session). So is a deal on a
+    named market off the board. An execution whose header carries no readable
+    moment is skipped and counted, never guessed; a bucket without executions
+    has no bar.
     """
     bars: dict[tuple[str, str, int], dict[str, Any]] = {}
     unstamped = 0
     for x in trades:
-        if _is_block(x):
+        if _is_block(x) or str(x.get("market_id") or "STK") not in BOARD_MARKETS:
             continue
         price = _f(x.get("trade_price"))
         isin = str(x.get("issue_code") or "").upper()
@@ -129,11 +141,12 @@ def hourly_bars(trades: list[dict]) -> list[dict[str, Any]]:
         if moment is None:
             unstamped += 1
             continue
-        day, hour, stamp = moment
-        b = bars.get((isin, day, hour))
+        day, _, stamp = moment
+        key = (isin, day, bucket_start(moment, minutes))
+        b = bars.get(key)
         if b is None:
-            bars[(isin, day, hour)] = b = {
-                "isin": isin, "date": day, "hour": hour,
+            bars[key] = b = {
+                "isin": isin, "date": day, "minute": key[2],
                 "open": price, "high": price, "low": price, "close": price,
                 "quantity": 0.0, "turnover": 0.0, "_first": stamp, "_last": stamp,
             }
@@ -148,8 +161,8 @@ def hourly_bars(trades: list[dict]) -> list[dict[str, Any]]:
         b["quantity"] += _f(x.get("trade_quantity"))
         b["turnover"] += _f(x.get("trading_value"))
     if unstamped:
-        logger.warning("hourly bars: %d executions carried no readable moment "
-                       "in their header — dropped, not guessed", unstamped)
+        logger.warning("%d-minute bars: %d executions carried no readable moment "
+                       "in their header — dropped, not guessed", minutes, unstamped)
     out = []
     for key in sorted(bars):
         b = dict(bars[key])
@@ -158,17 +171,36 @@ def hourly_bars(trades: list[dict]) -> list[dict[str, Any]]:
     return out
 
 
+def as_hourly(bars: list[dict]) -> list[dict[str, Any]]:
+    """60-minute bars as catalog_intraday_history keys them: by hour."""
+    return [{"hour": b["minute"] // 60, **{k: v for k, v in b.items() if k != "minute"}} for b in bars]
+
+
+def hourly_bars(trades: list[dict]) -> list[dict[str, Any]]:
+    """Hourly bars (catalog_intraday_history); see :func:`rolled_bars`."""
+    return as_hourly(rolled_bars(trades, 60))
+
+
+def minute_bars(trades: list[dict]) -> list[dict[str, Any]]:
+    """One-minute bars (catalog_minute_history); see :func:`rolled_bars`."""
+    return rolled_bars(trades, 1)
+
+
 def fetch_day_trades(day: str, session: requests.Session | None = None,
-                     max_pages: int = 400) -> list[dict] | None:
+                     max_pages: int = 400,
+                     expired: Callable[[], bool] = lambda: False) -> list[dict] | None:
     """Every execution of ONE past session, from the feed's date-filtered view.
 
     uzse.uz/trade_results honours begin/end months back (measured: a February
     day answers in August) — the rolling two-day window is only what the
     UNFILTERED view shows. This is the intraday backfill's source.
 
-    Returns None when any page could not be read: a partially walked day would
+    Returns None unless the day was read whole: a partially walked day would
     upsert bars with understated volumes over correct ones, which is worse than
-    leaving the day for the next run.
+    leaving the day for the next run. Not whole is a page that could not be
+    read, one that does not say how many there are, an empty one among several,
+    a trade of another day (the date filter was not honoured), the page
+    limit, and ``expired()`` turning true between two pages.
     """
     day = str(day).replace("-", "")
     if len(day) != 8 or not day.isdigit():
@@ -177,10 +209,15 @@ def fetch_day_trades(day: str, session: requests.Session | None = None,
     s = session or _feed_session()
     headers = {"User-Agent": _UA, "Accept": "application/json",
                "X-Requested-With": "XMLHttpRequest"}
-    trades: list[dict] = []
-    seen: set = set()
+    trades: dict[Any, dict] = {}
+
+    def abandoned(page: int, why: str) -> None:
+        logger.error("day trades %s: page %d %s — day abandoned", day, page, why)
+
     for page in range(1, max_pages + 1):
-        payload = None
+        if expired():
+            return abandoned(page, "not read, out of time")
+        rows = pages = None
         # The feed rate-limits with non-JSON bodies that _feed_session's
         # HTTP-status retries never see — so decode failures retry here.
         for attempt in range(3):
@@ -189,24 +226,22 @@ def fetch_day_trades(day: str, session: requests.Session | None = None,
                              params={"mkt_id": "ALL", "begin": stated,
                                      "end": stated, "page": page})
                 payload = resp.json()
+                pages = int(payload["meta"]["total_pages"])
+                rows = {x["id"]: x for x in payload["results"]}
                 break
             except Exception:  # noqa: BLE001 — one bad page must not end the day
                 time.sleep(3 * (attempt + 1))
-        if not isinstance(payload, dict):
-            logger.error("day trades %s: page %d unreadable — day abandoned", day, page)
-            return None
-        res = payload.get("results") or []
-        for x in res:
-            tid = x.get("id")
-            if tid in seen:
-                continue
-            seen.add(tid)
-            trades.append(x)
-        meta = payload.get("meta") or {}
-        if not res or page >= int(meta.get("total_pages") or 1):
-            break
+        if rows is None:
+            return abandoned(page, "unreadable")
+        if any(str(x.get("trade_date")) != day for x in rows.values()):
+            return abandoned(page, "holds another day's trades")
+        if not rows and max(page, pages) > 1:
+            return abandoned(page, "is empty, though the day has several")
+        trades.update(rows)
+        if page >= pages:
+            return list(trades.values())
         time.sleep(0.2)
-    return trades
+    return abandoned(max_pages, "is the page limit")
 
 
 def _aggregate(isin: str, lst: list[dict], trade_date: str) -> dict[str, Any]:
@@ -505,12 +540,12 @@ def fetch_trade_stats(max_pages: int = 400, session: requests.Session | None = N
         if not isin:
             continue
         stats[isin] = _aggregate(isin, lst, latest_day)
-    # The same walked executions, rolled up hourly for the 1Д/1Н chart — the
-    # walk is already paid for, a second one for the bars would be the waste.
-    intraday = hourly_bars([x for lst in by.values() for x in lst]) if complete else []
+    # The same walked executions, rolled up for the 1Д/1Н chart and the minute
+    # intervals — the walk is already paid for, a second one would be the waste.
+    walked = [x for lst in by.values() for x in lst] if complete else []
     return {"trade_date": latest_day, "count": len(stats),
             "reachable": reachable, "complete": complete, "stats": stats,
-            "intraday": intraday}
+            "intraday": hourly_bars(walked), "minutes": minute_bars(walked)}
 
 
 if __name__ == "__main__":

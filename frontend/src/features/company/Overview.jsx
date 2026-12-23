@@ -10,7 +10,7 @@ import React from "react";
 import { reportFormLabel } from "../../lib/reportPresentation.js";
 import { reportGrid } from "../../lib/reportGrid.js";
 
-function CompanyOverviewTab({ isAdmin = false, sec, ticker, priceHistory, priceLoading, priceAdjustments, priceAsOf, intraday, priceRange, onRangeChange, lang, infoLoading, registryData, registryLoading, registryError, onRegistryRetry, securityType, isPreferred, industry, marketRow, priceMetrics, metrics12, mult, dividends, lastPrice, watchRail, compare, onExpandChart }) {
+function CompanyOverviewTab({ isAdmin = false, sec, ticker, priceHistory, priceLoading, priceAdjustments, priceAsOf, priceRange, onRangeChange, lang, infoLoading, registryData, registryLoading, registryError, onRegistryRetry, securityType, isPreferred, industry, marketRow, priceMetrics, metrics12, mult, dividends, lastPrice, watchRail, compare, onExpandChart }) {
   const nominalVal = safeNumber(marketRow?.nominal) || null;
 
   return (
@@ -29,7 +29,7 @@ function CompanyOverviewTab({ isAdmin = false, sec, ticker, priceHistory, priceL
                 only its numbers stopped being printed. */}
             <CompanyPriceChart history={priceHistory} loading={priceLoading} range={priceRange} onRangeChange={onRangeChange} adjustments={priceAdjustments} lang={lang}
               asOf={priceAsOf}
-              intraday={intraday} quality={priceMetrics?.quality} metricsWindows={priceMetrics?.ma_windows}
+              quality={priceMetrics?.quality} metricsWindows={priceMetrics?.ma_windows}
               ticker={ticker} compare={compare?.series} compareLoading={compare?.loading} compareTools={compare}
               onExpand={onExpandChart} />
             {/* Inside the chart panel, as on the reference page: the strip is a

@@ -1,0 +1,98 @@
+// The candle intervals both price charts offer, and what a chart shows at one.
+// Keys go into links: the minute ones are lower case, so M is still the month.
+import { inPeriod } from "./periods.js";
+
+const minute = (n, ru) => ({ key: `m${n}`, minutes: n, label: Array(3).fill(`M${n}`),
+  name: [`${n} ${ru}`, `${n} daqiqa`, n === 1 ? "1 minute" : `${n} minutes`] });
+
+export const CHART_INTERVALS = [
+  minute(1, "минута"), minute(3, "минуты"), minute(5, "минут"), minute(10, "минут"), minute(15, "минут"), minute(30, "минут"),
+  { key: "H", minutes: 60, label: ["1ч", "1s", "1h"], name: ["Час", "Soat", "Hour"] },
+  { key: "D", minutes: null, label: ["D", "D", "D"], name: ["День", "Kun", "Day"] },
+  { key: "W", minutes: null, label: ["W", "W", "W"], name: ["Неделя", "Hafta", "Week"] },
+  { key: "M", minutes: null, label: ["M", "M", "M"], name: ["Месяц", "Oy", "Month"] },
+];
+
+const BY_KEY = new Map(CHART_INTERVALS.map((interval) => [interval.key, interval]));
+const HOURLY_RANGES = new Set(["1d", "1w"]);
+
+export const chartInterval = (key) => BY_KEY.get(key) || null;
+
+/** The key a link carries, or null for anything the charts do not offer. */
+export const parseInterval = (value) => (BY_KEY.has(value) ? value : null);
+
+/** Minutes in one bar; null for a day, a week or a month. */
+export const intervalMinutes = (key) => BY_KEY.get(key)?.minutes ?? null;
+
+/** Whether a period can hold the interval. Dates the reader typed can lie
+ * anywhere in the archive, and bars within a day exist for the last 60 only. */
+export function intervalAllowed(key, range, custom = false) {
+  const interval = BY_KEY.get(key);
+  if (!interval) return false;
+  if (custom) return !interval.minutes;
+  if (interval.minutes) return true;
+  return range === "1d" ? false : range === "1w" ? key === "D" : true;
+}
+
+export const defaultInterval = (range, custom = false) => (!custom && HOURLY_RANGES.has(range) ? "H" : "D");
+
+/** What the company chart keeps when the period changes: an interval within the
+ * day between 1Д and 1Н, and the new period's own one everywhere else. */
+export const carriedInterval = (key, range) => (HOURLY_RANGES.has(range) && intervalMinutes(key) ? key : defaultInterval(range));
+
+/** Days of bars to ask for: 1Н is five sessions, a longer period all that is stored. */
+export const intradayDays = (range) => (HOURLY_RANGES.has(range) ? 8 : 60);
+
+/** A long period opens on this many of its latest bars; the rest are a drag away. */
+const OPEN_BARS = 320;
+
+/**
+ * What a chart draws at an interval within the day. `source` is every bar on
+ * the canvas, `period` those of the chosen period, `opened` the ones in view at
+ * first, and `browse` whether there is anything to drag to.
+ */
+export function intradayView({ bars, daily, range, minutes, cutoff }) {
+  const whole = (list) => ({ source: list, period: list, opened: list, browse: false });
+  if (range === "1d") {
+    // The newest stored session, not the last 24 hours: on a Sunday 1Д is Friday.
+    const last = String(bars.at(-1)?.date || "").slice(0, 10);
+    return whole(last ? bars.filter((bar) => String(bar.date).startsWith(last)) : []);
+  }
+  if (range === "1w") {
+    if (minutes < 60) return whole(inPeriod(bars, cutoff));
+    // Hourly bars where they are stored, the day's close where they are not.
+    // "2026-08-17" < "2026-08-17T10:00" as strings, so one sort holds.
+    const covered = new Set(bars.map((bar) => String(bar.date).slice(0, 10)));
+    return whole(inPeriod([...daily.filter((day) => !covered.has(String(day.date).slice(0, 10))), ...bars]
+      .sort((a, b) => String(a.date).localeCompare(String(b.date))), cutoff));
+  }
+  const inside = inPeriod(bars, cutoff);
+  const period = inside.length ? inside : bars;
+  return { source: bars, period, opened: period.slice(-OPEN_BARS), browse: bars.length > 0 };
+}
+
+const tashkent = (date) => new Date(date.getTime() + 5 * 3_600_000);
+
+export const tashkentDay = (date) => tashkent(date).toISOString().slice(0, 10);
+
+/** Whether the exchange can be printing new trades: 10:00 to 16:30 in Tashkent
+ * (the last ones settle after the 16:00 close), any day but Sunday. */
+export function sessionIsOpen(date) {
+  const local = tashkent(date);
+  const minutes = local.getUTCHours() * 60 + local.getUTCMinutes();
+  return local.getUTCDay() !== 0 && minutes >= 600 && minutes < 990;
+}
+
+const sameBar = (a, b) => a.date === b.date && a.open === b.open && a.high === b.high
+  && a.low === b.low && a.close === b.close && a.volume === b.volume && a.turnover === b.turnover;
+
+/** `held` with the days a refresh read put in place of its own. The same array
+ * comes back when nothing is new, so nothing is redrawn. */
+export function withLatest(held, fresh) {
+  if (!fresh.length) return held;
+  const from = String(fresh[0].date).slice(0, 10);
+  const kept = held.filter((bar) => String(bar.date) < from);
+  const replaced = held.slice(kept.length);
+  if (replaced.length === fresh.length && replaced.every((bar, i) => sameBar(bar, fresh[i]))) return held;
+  return [...kept, ...fresh];
+}

@@ -357,7 +357,7 @@ def fetch_latest_trade_stats(*, min_day: str | None = None, session: Any = None,
     Independently valid daily quotes survive disputed execution totals.
     """
     failure = {"source": "openinfo", "reachable": False, "complete": False,
-               "trade_date": None, "count": 0, "stats": {}, "intraday": []}
+               "trade_date": None, "count": 0, "stats": {}, "intraday": [], "minutes": []}
     client = session or _make_session()
     try:
         latest = _latest_day(client)
@@ -442,12 +442,12 @@ def fetch_latest_trade_stats(*, min_day: str | None = None, session: Any = None,
                 for isin in traded]
             log.info("OpenInfo fallback: %s provisional from %d executions, %d securities "
                      "(conclusions not posted yet)", day, len(trades), len(stats))
+            edges = {(isin, day): (stats[isin]["open_price"], stats[isin]["close_price"]) for isin in traded}
             return {"source": "openinfo", "reachable": True, "complete": not validation["partial"],
                     "partial": validation["partial"], "validation": validation, "provisional": True, "trade_date": day, "count": len(stats),
                     "stats": stats, "quotes": quotes, "last_trades": last_trades,
-                    "intraday": session_bars(trades, {
-                        (isin, day): (stats[isin]["open_price"], stats[isin]["close_price"])
-                        for isin in traded})}
+                    "intraday": session_bars(trades, edges),
+                    "minutes": session_bars(trades, edges, minutes=1)}
         disagree: list[str] = []
         for isin, row in stats.items():
             if not row["trade_count"]:
@@ -509,12 +509,12 @@ def fetch_latest_trade_stats(*, min_day: str | None = None, session: Any = None,
         trades = [trade for rows in grouped.values() for trade in rows]
         log.info("OpenInfo fallback: %s %s, %d executions, %d securities",
                  day, "partial" if validation["partial"] else "complete", len(trades), len(stats))
+        edges = {(isin, day): (row.get("open_price"), row.get("close_price")) for isin, row in stats.items()}
         return {"source": "openinfo", "reachable": True, "complete": not validation["partial"],
                 "partial": validation["partial"], "validation": validation,
                 "trade_date": day, "count": len(stats), "stats": stats,
-                "intraday": session_bars(trades, {
-                    (isin, day): (row.get("open_price"), row.get("close_price"))
-                    for isin, row in stats.items()}),
+                "intraday": session_bars(trades, edges),
+                "minutes": session_bars(trades, edges, minutes=1),
                 "quotes": quotes}
     except Exception:
         log.exception("OpenInfo market session unavailable or incomplete; nothing published")
@@ -579,35 +579,37 @@ def _nearest(prices: list[float], anchor: float | None) -> float:
     return min(prices, key=lambda p: (abs(p - anchor), p))
 
 
-def session_bars(trades: list[dict], anchors: dict[tuple[str, str], tuple]) -> list[dict]:
-    """Hourly bars for the 1Д/1Н chart from the archive's executions.
+def session_bars(trades: list[dict], anchors: dict[tuple[str, str], tuple],
+                 minutes: int = 60) -> list[dict]:
+    """The chart's bars from the archive's executions: hourly, or of ``minutes``.
 
-    ``trade_stats.hourly_bars`` builds them exactly as it does from uzse.uz's
-    feed. The one thing the archive lacks is uzse's trade number: an hour that
+    ``trade_stats.rolled_bars`` builds them exactly as it does from uzse.uz's
+    feed. The one thing the archive lacks is uzse's trade number: a bar that
     opens or closes with several executions in the same millisecond at
-    different prices does not say which came first (7–8 % of bars on 29–30.09;
-    the tied prices sit a median 0,2 % apart, 3,6 % at the 90th percentile).
-    Such an edge takes one of its own tied prices — a real execution, never an
-    average: the day's first open and last close come from the official
-    conclusion (``anchors``: (isin, YYYYMMDD) -> (open, close)); an hour in
-    between opens nearest the previous hour's close and closes nearest the
-    next hour's opening executions. High, low, quantity and turnover are exact.
+    different prices does not say which came first (7–8 % of the hourly bars on
+    29–30.09; the tied prices sit a median 0,2 % apart, 3,6 % at the 90th
+    percentile). Such an edge takes one of its own tied prices — a real
+    execution, never an average: the day's first open and last close come from
+    the official conclusion (``anchors``: (isin, YYYYMMDD) -> (open, close)); a
+    bar in between opens nearest the previous bar's close and closes nearest the
+    next bar's opening executions. High, low, quantity and turnover are exact.
     """
-    bars = ts.hourly_bars(trades)
+    bars = ts.rolled_bars(trades, minutes)
     edges: dict[tuple, dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
     for trade in trades:
         if ts._is_block(trade):
             continue
-        day, hour, stamp = ts.trade_moment(trade)
-        edges[(trade["issue_code"], day, hour)][stamp[0]].append(trade["trade_price"])
+        moment = ts.trade_moment(trade)
+        edges[(trade["issue_code"], moment[0], ts.bucket_start(moment, minutes))][moment[2][0]].append(
+            trade["trade_price"])
     series: dict[tuple[str, str], list[dict]] = defaultdict(list)
     for bar in bars:
         series[(bar["isin"], bar["date"])].append(bar)
     for key, day_bars in series.items():
-        day_bars.sort(key=lambda b: b["hour"])
+        day_bars.sort(key=lambda b: b["minute"])
         day_open, day_close = anchors.get(key) or (None, None)
         for i, bar in enumerate(day_bars):
-            stamps = edges[(bar["isin"], bar["date"], bar["hour"])]
+            stamps = edges[(bar["isin"], bar["date"], bar["minute"])]
             opening, closing = stamps[min(stamps)], stamps[max(stamps)]
             if len(set(opening)) > 1:
                 bar["open"] = _nearest(opening, day_open if i == 0 else day_bars[i - 1]["close"])
@@ -615,14 +617,15 @@ def session_bars(trades: list[dict], anchors: dict[tuple[str, str], tuple]) -> l
                 if i == len(day_bars) - 1:
                     anchor = day_close
                 else:
-                    later = edges[(bar["isin"], bar["date"], day_bars[i + 1]["hour"])]
+                    later = edges[(bar["isin"], bar["date"], day_bars[i + 1]["minute"])]
                     anchor = statistics.median(later[min(later)])
                 bar["close"] = _nearest(closing, anchor)
-    return bars
+    return ts.as_hourly(bars) if minutes == 60 else bars
 
 
-def fetch_session_bars(iso_day: str, *, session: Any = None) -> list[dict] | None:
-    """Hourly bars of one finished session (the intraday backfill), or None.
+def fetch_session_bars(iso_day: str, *, session: Any = None) -> dict[str, list[dict]] | None:
+    """One finished session's hourly ``bars`` and one-minute ``minutes`` (the
+    intraday backfill), or None. Both are empty for a day without trades.
 
     One conclusions read per security traded that day supplies the day's open
     and close for the tied edges. None when the day cannot be read completely
@@ -633,7 +636,7 @@ def fetch_session_bars(iso_day: str, *, session: Any = None) -> list[dict] | Non
     try:
         trades = _read_executions(client, iso_day, still_newest=False)
     except NoSession:
-        return []
+        return {"bars": [], "minutes": []}
     except Exception:
         log.exception("OpenInfo bars: session %s unreadable", iso_day)
         return None
@@ -649,7 +652,7 @@ def fetch_session_bars(iso_day: str, *, session: Any = None) -> list[dict] | Non
     for quote in fetch_quotes([(isin, "") for isin in tied], session=client, as_of=iso_day):
         if quote.get("trade_date") == day:
             anchors[(quote["isin"], day)] = (quote.get("open_price"), quote.get("close_price"))
-    return session_bars(trades, anchors)
+    return {"bars": session_bars(trades, anchors), "minutes": session_bars(trades, anchors, minutes=1)}
 
 
 # Small sessions and servers that honour this size need only one request.
@@ -680,7 +683,7 @@ def _session_deal(isin: str, trades: list[dict], as_of: datetime,
 def _paged_live_session(client, iso_day, as_of):
     # New fills move the whole market's offset pages. Pin each board to its
     # screener snapshot and verify one ISIN at a time so other stocks can trade.
-    bars, deals = [], []
+    bars, minutes, deals = [], [], []
     for isin, boards in _session_boards(client, iso_day).items():
         try:
             rows = _read_executions(client, iso_day, still_newest=False, isin=isin,
@@ -699,19 +702,22 @@ def _paged_live_session(client, iso_day, as_of):
             if not _matches_board_turnover(snapshot, boards):
                 raise ValueError("execution totals differ from the board snapshot")
             security_bars, deal = session_bars(snapshot, {}), _session_deal(isin, snapshot, as_of)
+            security_minutes = session_bars(snapshot, {}, minutes=1)
             bars.extend(security_bars)
+            minutes.extend(security_minutes)
             if deal:
                 deals.append(deal)
         except Exception as error:
             log.warning("OpenInfo live bars %s %s withheld: %s", iso_day, isin, error)
     if not bars:
         raise ValueError("no price-eligible bars verified from the paginated live session")
-    return {"bars": bars, "deals": deals}
+    return {"bars": bars, "minutes": minutes, "deals": deals}
 
 
 def fetch_live_session(*, session: Any = None) -> dict[str, list[dict]] | None:
     """Today's session so far, from complete execution snapshots: its hourly
-    ``bars`` and, from the same executions, each security's ``deals``.
+    ``bars`` and, from the same executions, its one-minute bars (``minutes``)
+    and each security's ``deals``.
 
     The archive receives executions within seconds of the trade (02.10:
     10:39:33 visible at 10:39:30 + 3 s), while the day's conclusions come only
@@ -719,7 +725,7 @@ def fetch_live_session(*, session: Any = None) -> dict[str, list[dict]] | None:
     tied first open or last close takes the lower-median of its tied prices.
     The evening run rebuilds the whole day with the conclusions over them.
     The hour still in progress is partial and is upserted again next run.
-    Both lists are empty when nothing has traded today; None when the read is
+    The lists are empty when nothing has traded today; None when the read is
     not usable. A security withheld from the bars has no deals either.
     """
     client = session or _make_session()
@@ -746,7 +752,8 @@ def fetch_live_session(*, session: Any = None) -> dict[str, list[dict]] | None:
     for trade in trades:
         grouped[trade["issue_code"]].append(trade)
     deals = [_session_deal(isin, rows, as_of) for isin, rows in sorted(grouped.items())]
-    return {"bars": session_bars(trades, {}), "deals": [deal for deal in deals if deal]}
+    return {"bars": session_bars(trades, {}), "minutes": session_bars(trades, {}, minutes=1),
+            "deals": [deal for deal in deals if deal]}
 
 
 # A year of closes is what the board needs from almost every security; ten years

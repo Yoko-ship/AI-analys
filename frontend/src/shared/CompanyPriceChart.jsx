@@ -1,5 +1,4 @@
 import {aggregateCompanyPricePoints} from "../charts/aggregatePricePoints.js";
-import { dataFetch as fetch } from "../session/dataFetch.js";
 import { trackFeature } from "../lib/track.js";
 import React from "react";
 import { CHART_RANGES, QC_MAX, buildCompareAligned, chartRange, chartRangeCutoff } from "./priceChartModel.jsx";
@@ -16,6 +15,9 @@ import { ChartEventBadges, useChartEvents } from "./ChartEvents.jsx";
 import { placeEvents } from "../lib/chartEvents.js";
 import { useProductObserver } from '../lib/useProductObservation.js';
 import { patternName } from "../lib/patterns.js";
+import { CHART_INTERVALS, carriedInterval, defaultInterval, intervalAllowed, intervalMinutes, intradayDays, intradayView } from "../lib/chartIntervals.js";
+import { barsFailed, compareDailyNote, hourlyNote, intervalUnavailable, loadingBars, minuteNote, noBars } from "./intervalCopy.js";
+import { useIntradayBars } from "./useIntradayBars.js";
 
 function CompanyChartToolIcon({ kind }) {
   let content = null;
@@ -71,17 +73,43 @@ function CompanyChartToolIcon({ kind }) {
   );
 }
 
+/** M1 … M above the chart: one pressed, those the period cannot hold disabled. */
+function IntervalRow({ value, lang, isAllowed, disabledReason, onPick }) {
+  const li = lang === "uz" ? 1 : lang === "en" ? 2 : 0;
+  const rowRef = React.useRef(null);
+  // On a phone the row scrolls; the pressed button must not start out of sight.
+  React.useEffect(() => {
+    const row = rowRef.current;
+    const on = row?.querySelector('[aria-pressed="true"]');
+    if (!on || row.scrollWidth <= row.clientWidth) return;
+    row.scrollLeft = on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2;
+  }, [value]);
+  return (
+    <div className="cpc-intervals" data-testid="company-chart-intervals" role="group" ref={rowRef}
+      aria-label={["Интервал свечей", "Shamlar intervali", "Candle interval"][li]}>
+      {CHART_INTERVALS.map((interval) => {
+        const allowed = isAllowed(interval.key);
+        return (
+          <button key={interval.key} type="button" className={`cpc-interval ${value === interval.key ? "active" : ""}`}
+            aria-pressed={value === interval.key} aria-label={`${interval.label[li]}, ${interval.name[li]}`}
+            title={allowed ? interval.name[li] : disabledReason} disabled={!allowed}
+            onClick={() => onPick(interval.key)}>{interval.label[li]}</button>
+        );
+      })}
+    </div>
+  );
+}
+
 const CPC_COMPARISON_TYPES = new Set(["line", "area", "baseline", "columns"]);
 
 const CPC_SYNTHETIC_TYPES = new Set(["kagi", "point_figure", "renko"]);
 
 function CompanyPriceChart({ history, loading, range, onRangeChange, adjustments, lang, quality, metricsWindows,
-                             ticker, compare, compareLoading, compareTools, onExpand, intraday, asOf }) {
+                             ticker, compare, compareLoading, compareTools, onExpand, asOf }) {
   const t = (ru, uz, en) => (lang === "uz" ? uz : lang === "en" ? en : ru);
   const observeChart = useProductObserver({ kind: 'chart_open', ticker, language: lang });
   const [hover, setHover] = React.useState(null);
   const [maOn, setMaOn] = React.useState({ ma20: false, ma50: false });
-  const [chartInterval, setChartInterval] = React.useState("D");
   const [chartType, setChartType] = React.useState("area");
   const [cursorOn, setCursorOn] = React.useState(true);
   const [toolMenu, setToolMenu] = React.useState(null);
@@ -94,20 +122,20 @@ function CompanyPriceChart({ history, loading, range, onRangeChange, adjustments
   const [sensitivity, setSensitivity] = React.useState("medium");
   const [selectedPattern, setSelectedPattern] = React.useState(null);
   const [focus, setFocus] = React.useState(null);
-  // «Час» on a range longer than a week: every hourly bar the bank holds (60
-  // days, from the day the collector first stored them). 1Д/1Н already get
-  // their own hourly bars through `intraday`.
-  const hourMode = chartInterval === "H" && !chartRange(range).hourly;
-  const [longIntraday, setLongIntraday] = React.useState(null);
-  React.useEffect(() => {
-    if (!hourMode || !ticker) { setLongIntraday(null); return undefined; }
-    let alive = true;
-    fetch(`/api/intraday/${encodeURIComponent(ticker)}?days=60`)
-      .then((r) => r.json())
-      .then((d) => { if (alive) setLongIntraday(d.ok ? (d.points || []) : []); })
-      .catch(() => { if (alive) setLongIntraday([]); });
-    return () => { alive = false; };
-  }, [hourMode, ticker]);
+  // The interval belongs to the security and period it was picked on; another
+  // period starts on its own, except that 1Д and 1Н share one within the day.
+  const [picked, setPicked] = React.useState({ ticker, range, key: defaultInterval(range) });
+  let pickedInterval = picked.key;
+  if (picked.ticker !== ticker || picked.range !== range) {
+    pickedInterval = picked.ticker === ticker ? carriedInterval(picked.key, range) : defaultInterval(range);
+    setPicked({ ticker, range, key: pickedInterval });
+  }
+  // Peers arrive as daily closes, so a comparison is daily; 1Д has no dates a
+  // peer could be sampled on and leaves them out. The pick returns afterwards.
+  const comparing = range !== "1d" && ((compareTools?.selected || []).length > 0 || (compare || []).length > 0);
+  const chartInterval = comparing && intervalMinutes(pickedInterval) ? "D" : pickedInterval;
+  const barMinutes = intervalMinutes(chartInterval);
+  const intraday = useIntradayBars(ticker, barMinutes, intradayDays(range));
   React.useEffect(() => { setSelectedPattern(null); }, [ticker, sensitivity]);
   const toolStripRef = React.useRef(null);
   const selectedCompareKey = (compareTools?.selected || []).join(",");
@@ -123,7 +151,6 @@ function CompanyPriceChart({ history, loading, range, onRangeChange, adjustments
   }, []);
 
   React.useEffect(() => {
-    setChartInterval("D");
     setToolMenu(null);
     setDrawMode(false);
     setDrawingPoints([]);
@@ -170,81 +197,36 @@ function CompanyPriceChart({ history, loading, range, onRangeChange, adjustments
     // sessions strictly after the cutoff, ending on the market's latest session
     // (`asOf`, from the price-history response) rather than the reader's clock.
     const cutoff = chartRangeCutoff(range, asOf || daily.at(-1)?.date);
-    // Peer compare stays on daily closes: the peers arrive as daily series.
-    // On 1Д the peers are dropped instead — a session of hourly bars has no
-    // dates a daily peer series could be sampled on.
-    const peersOn = Boolean((compare || []).some((s) => s.points && s.points.length));
-    const hourlyRange = Boolean(chartRange(range).hourly);
-    const hourlyRaw = hourlyRange && (range === "1d" || !peersOn)
-      ? (intraday || []).map((h) => ({
-          date: h.date,
-          open: h.open != null ? Number(h.open) : null,
-          high: h.high != null ? Number(h.high) : null,
-          low: h.low != null ? Number(h.low) : null,
-          close: Number(h.close ?? 0),
-          volume: Number(h.volume ?? 0) || 0,
-          turnover: Number(h.value ?? 0) || 0,
-          change: null,
-        })).filter((p) => p.close > 0 && p.date)
-          .sort((a, b) => String(a.date).localeCompare(String(b.date)))
-      : [];
-    const hourly = lwUniqueByTime(hourlyRaw);
-    let windowed;
-    if (range === "1d") {
-      // The newest banked SESSION, not the last 24 hours: on a Sunday «1Д» is Friday.
-      const lastDay = hourly.length ? String(hourly.at(-1).date).slice(0, 10) : null;
-      windowed = lastDay ? hourly.filter((p) => String(p.date).startsWith(lastDay)) : [];
-    } else if (hourly.length) {
-      // 1Н: hourly bars where the bank has them, the settled daily close where
-      // it does not. "2026-08-17" < "2026-08-17T10:00" as strings, so one sort holds.
-      const covered = new Set(hourly.map((p) => String(p.date).slice(0, 10)));
-      const merged = [...daily.filter((p) => !covered.has(String(p.date).slice(0, 10))), ...hourly]
-        .sort((a, b) => String(a.date).localeCompare(String(b.date)));
-      windowed = inPeriod(merged, cutoff);
-    } else {
-      windowed = inPeriod(daily, cutoff);
+    if (barMinutes) {
+      const view = intradayView({ bars: intraday.bars || [], daily, range, minutes: barMinutes, cutoff });
+      return { daily, cutoff, windowed: view.period, historyNavigation: view.browse, source: view.source,
+               rangeWindow: view.opened };
     }
+    const windowed = inPeriod(daily, cutoff);
     // Period buttons choose the first view; they do not discard the rest of
     // the daily archive, which stays reachable by dragging.
-    const historyNavigation = !hourlyRange && daily.length >= 2;
-    if (chartInterval === "H" && !hourlyRange) {
-      const bars = lwUniqueByTime((longIntraday || []).map((h) => ({
-        date: h.date,
-        open: h.open != null ? Number(h.open) : null,
-        high: h.high != null ? Number(h.high) : null,
-        low: h.low != null ? Number(h.low) : null,
-        close: Number(h.close ?? 0),
-        volume: Number(h.volume ?? 0) || 0,
-        turnover: Number(h.value ?? 0) || 0,
-        change: null,
-      })).filter((p) => p.close > 0 && p.date).sort((a, b) => String(a.date).localeCompare(String(b.date))));
-      // The range's window, cut to where hourly bars exist at all.
-      const from = String(windowed[0]?.date || "");
-      const inRange = bars.filter((p) => String(p.date) >= from);
-      return { daily, cutoff, hourlyRange, windowed, historyNavigation: bars.length > 0, hourBars: true,
-               source: bars, rangeWindow: inRange.length ? inRange : bars };
-    }
+    const historyNavigation = !chartRange(range).hourly && daily.length >= 2;
     const source = historyNavigation ? aggregateCompanyPricePoints(daily, chartInterval) : windowed;
     const rangeWindow = historyNavigation ? aggregateCompanyPricePoints(windowed, chartInterval) : windowed;
-    return { daily, cutoff, hourlyRange, windowed, historyNavigation, source, rangeWindow };
-  }, [history, intraday, range, compare, chartInterval, longIntraday, asOf]);
+    return { daily, cutoff, windowed, historyNavigation, source, rangeWindow };
+  }, [history, intraday.bars, range, barMinutes, chartInterval, asOf]);
 
   const { daily, cutoff, windowed, historyNavigation } = model;
   const stepLine = quality ? quality.candles_enabled === false : false;
-  const cmp = React.useMemo(() => (range === "1d" || model.hourBars ? null
-    : buildCompareAligned(model.source, compare, model.rangeWindow[0]?.date)), [range, model, compare]);
+  const cmp = React.useMemo(() => (barMinutes ? null
+    : buildCompareAligned(model.source, compare, model.rangeWindow[0]?.date)), [barMinutes, model, compare]);
   const cmpOn = Boolean(cmp && cmp.series.length);
   const effectiveChartType = cmpOn && !CPC_COMPARISON_TYPES.has(chartType) ? "line" : chartType;
   const synthetic = CPC_SYNTHETIC_TYPES.has(effectiveChartType);
   // A synthetic figure is built from the range's closes and has no calendar;
   // everything else draws the whole loaded archive and opens on the range.
-  const points = synthetic ? model.rangeWindow : model.source;
+  const points = synthetic ? (barMinutes ? model.windowed : model.rangeWindow) : model.source;
   const baseVals = React.useMemo(() => (cmpOn ? cmp.basePct : points.map((p) => p.close)), [cmpOn, cmp, points]);
 
   // Patterns are read off daily sessions in сумы: not a percent comparison, a
-  // weekly bucket, an hourly bar or a synthetic figure.
+  // weekly bucket, a bar within the day or a synthetic figure.
   const patternsWanted = patternsOn.chart || patternsOn.candle || patternsOn.cycle;
-  const patternsAvailable = !synthetic && !cmpOn && chartInterval === "D" && !model.hourlyRange;
+  const patternsAvailable = !synthetic && !cmpOn && chartInterval === "D" && !chartRange(range).hourly;
   const patternData = usePatterns(ticker, patternsWanted, sensitivity);
   const shownPatterns = React.useMemo(() => (patternsAvailable && patternData?.signals
     ? patternData.signals.filter((s) => (s.family === "chart" ? patternsOn.chart : patternsOn.candle)) : []),
@@ -385,7 +367,7 @@ function CompanyPriceChart({ history, loading, range, onRangeChange, adjustments
 
     // ТЗ §6: moving averages on the RAW DAILY series over a calendar window,
     // read off at each drawn point's date (a weekly bucket carries its last day).
-    if (!synthetic && !model.hourlyRange) {
+    if (!synthetic && !barMinutes) {
       const byDate = new Map(daily.map((p, i) => [p.date, i]));
       [["ma20", "#f59e0b"], ["ma50", "#a855f7"]].forEach(([k, maColor]) => {
         if (!maOn[k]) return;
@@ -415,17 +397,17 @@ function CompanyPriceChart({ history, loading, range, onRangeChange, adjustments
         scale: { scaleMargins: { top: 0.82, bottom: 0 } },
       });
     }
-    return { series, main: "price", percent: cmpOn, hourly: model.hourlyRange || Boolean(model.hourBars), labels };
+    return { series, main: "price", percent: cmpOn, hourly: Boolean(barMinutes), labels };
   }, [points, baseVals, cmpOn, cmp, effectiveChartType, synthetic, stepLine, chartPrefs, maOn, maSeries, daily,
-      eventMarks, drawingPoints, color, up, model, lang, shownPatterns, patternLabels, selectedPattern]);
+      eventMarks, drawingPoints, color, up, model, barMinutes, lang, shownPatterns, patternLabels, selectedPattern]);
 
   // The range button's window is the first view; synthetic and hourly views
   // are the whole of what they drew. A comparison opens on its shared start.
   const initialView = React.useMemo(() => {
-    if (synthetic || !historyNavigation || range === "max" || !points.length) return null;
+    if (synthetic || !historyNavigation || (range === "max" && !barMinutes) || !points.length) return null;
     const first = cmpOn ? points[cmp.baseIdx]?.date : model.rangeWindow[0]?.date;
     return first ? { from: lwTime(first), to: lwTime(points.at(-1).date) } : null;
-  }, [synthetic, historyNavigation, range, points, cmpOn, cmp, model.rangeWindow]);
+  }, [synthetic, historyNavigation, range, barMinutes, points, cmpOn, cmp, model.rangeWindow]);
   const viewKey = `${ticker}|${range}|${chartInterval}|${synthetic ? effectiveChartType : "t"}|${cmpOn ? cmp.baseIdx : "-"}`;
 
   const rangeBar = (
@@ -439,6 +421,13 @@ function CompanyPriceChart({ history, loading, range, onRangeChange, adjustments
         </button>
       ))}
     </div>
+  );
+
+  const intervalRow = (
+    <IntervalRow value={chartInterval} lang={lang}
+      isAllowed={(key) => intervalAllowed(key, range) && !(comparing && intervalMinutes(key))}
+      disabledReason={comparing ? compareDailyNote(lang) : intervalUnavailable(lang)}
+      onPick={(key) => setPicked({ ticker, range, key })} />
   );
 
   if (loading) return <div className="chart-loading muted">{t("Загрузка...", "Yuklanmoqda...", "Loading...")}</div>;
@@ -459,32 +448,27 @@ function CompanyPriceChart({ history, loading, range, onRangeChange, adjustments
 
   // An empty source window does not establish that no trades occurred. Keep
   // the last recorded date visible even when the chosen period has no prices.
-  const emptyNote = (msg) => (
+  const emptyNote = (msg, action = null) => (
     <div className="company-chart-wrap">
+      {intervalRow}
       <div className="company-chart-toolbar">{rangeBar}</div>
       {historyStatus}
-      <div className="muted" style={{ padding: "48px 0", textAlign: "center", fontSize: 14 }}>{msg}</div>
+      <div className="cpc-empty muted" style={{ minHeight: chartPx }}>{msg}{action}</div>
     </div>
   );
-  if (range === "1d" && windowed.length === 0) {
-    return emptyNote(t("За последние сессии нет данных для часового графика",
-      "So‘nggi sessiyalar uchun soatlik grafik ma’lumotlari yo‘q",
-      "No hourly price data is available for the recent sessions"));
+  if (barMinutes && intraday.bars === null) return emptyNote(loadingBars(lang));
+  if (barMinutes && !model.source.length && (intraday.failed || range !== "1w" || barMinutes < 60)) {
+    return intraday.failed
+      ? emptyNote(barsFailed(lang), <button className="primary-btn" type="button" onClick={intraday.retry}>
+          {t("Повторить", "Qayta urinish", "Retry")}</button>)
+      : emptyNote(noBars(barMinutes, range, lang));
   }
-  if (cutoff && !model.hourlyRange && windowed.length === 0 && daily.length >= 2) {
+  if (cutoff && (!barMinutes || range === "1w") && windowed.length === 0 && daily.length >= 2) {
     return emptyNote(chartRange(range).ytd
       ? t("В источниках нет цен с начала года", "Manbalarda yil boshidan narxlar yo‘q", "No prices are available from the sources since the start of the year")
       : chartRange(range).days
         ? t("В источниках нет цен за выбранные дни", "Manbalarda tanlangan kunlar uchun narxlar yo‘q", "No prices are available from the sources for the selected days")
         : t("В источниках нет цен за выбранный период", "Manbalarda tanlangan davr uchun narxlar yo‘q", "No prices are available from the sources for the selected period"));
-  }
-  if (model.hourBars && !spec) {
-    // Picking another period resets the interval to «День».
-    return emptyNote(longIntraday === null
-      ? t("Загрузка часовых баров…", "Soatlik barlar yuklanmoqda…", "Loading hourly bars…")
-      : t("По этой бумаге нет часовых данных за последние 60 дней. Выберите другой период, чтобы вернуться к дневным свечам.",
-          "Bu qog‘oz bo‘yicha so‘nggi 60 kun uchun soatlik ma’lumotlar yo‘q. Kunlik shamlarga qaytish uchun boshqa davrni tanlang.",
-          "No hourly data is available for this security over the last 60 days. Pick another period to return to daily bars."));
   }
   if ((daily.length < 2 && windowed.length === 0) || !spec) {
     return emptyNote(t("История цен недоступна", "Narxlar tarixi mavjud emas", "Price history unavailable"));
@@ -530,6 +514,9 @@ function CompanyPriceChart({ history, loading, range, onRangeChange, adjustments
     setToolMenu(null);
     setHover(null);
   };
+  const dailyAverages = t("Среднее считается по дням — на часовых и минутных свечах не строится",
+    "O‘rtacha kunlar bo‘yicha hisoblanadi — soatlik va daqiqalik shamlarda chizilmaydi",
+    "The average is over days — it is not drawn on hourly or minute candles");
   const kindLabel = (kind) => kind === "bonus"
     ? t("бонусная эмиссия", "bonus emissiya", "bonus issue")
     : t("дробление", "aksiyalarni maydalash", "split");
@@ -539,28 +526,11 @@ function CompanyPriceChart({ history, loading, range, onRangeChange, adjustments
 
   return (
     <div className="company-chart-wrap">
+      {intervalRow}
       <div className="company-chart-toolbar">
         {rangeBar}
         <div className="company-chart-opts">
           <div className="cpc-tool-strip" ref={toolStripRef}>
-            <div className="cpc-tool-slot">
-              <button type="button" className={`cpc-tool-btn ${toolMenu === "interval" ? "active" : ""}`}
-                data-testid="company-chart-interval" aria-haspopup="menu" aria-expanded={toolMenu === "interval"}
-                aria-label={t(`Интервал: ${chartInterval}`, `Interval: ${chartInterval}`, `Interval: ${chartInterval}`)}
-                title={t("Интервал свечей", "Grafik intervali", "Chart interval")}
-                disabled={!historyNavigation}
-                onClick={() => setToolMenu((m) => m === "interval" ? null : "interval")}>{chartInterval === "H" ? t("1ч", "1s", "1h") : chartInterval}</button>
-              {toolMenu === "interval" && (
-                <div className="cpc-tool-menu" role="menu">
-                  {[["H", "Час", "Soat", "Hour"], ["D", "День", "Kun", "Day"], ["W", "Неделя", "Hafta", "Week"], ["M", "Месяц", "Oy", "Month"]].map(([key, ru, uz, en]) => (
-                    <button key={key} type="button" role="menuitemradio" aria-checked={chartInterval === key}
-                      className={chartInterval === key ? "active" : ""}
-                      onClick={() => { setChartInterval(key); setToolMenu(null); }}>{t(ru, uz, en)} <span>{key}</span></button>
-                  ))}
-                </div>
-              )}
-            </div>
-
             <button type="button" className={`cpc-tool-btn ${cursorOn ? "active" : ""}`}
               data-testid="company-chart-cursor" aria-pressed={cursorOn}
               aria-label={t("Перекрестие и подсказки", "Kursor va ko'rsatmalar", "Crosshair and tooltips")}
@@ -645,10 +615,12 @@ function CompanyPriceChart({ history, loading, range, onRangeChange, adjustments
               </button>
               {toolMenu === "indicators" && (
                 <div className="cpc-tool-menu cpc-tool-menu-right" role="menu">
-                  <button type="button" role="menuitemcheckbox" aria-checked={maOn.ma20} disabled={!ma20Available}
+                  <button type="button" role="menuitemcheckbox" aria-checked={maOn.ma20} disabled={!ma20Available || Boolean(barMinutes)}
+                    title={barMinutes ? dailyAverages : undefined}
                     className={maOn.ma20 ? "active" : ""}
                     onClick={() => setMaOn((s) => ({ ...s, ma20: !s.ma20 }))}>MA20 <span>{MA_DAYS.ma20} {t("дн.", "kun", "days")}</span></button>
-                  <button type="button" role="menuitemcheckbox" aria-checked={maOn.ma50} disabled={!ma50Available}
+                  <button type="button" role="menuitemcheckbox" aria-checked={maOn.ma50} disabled={!ma50Available || Boolean(barMinutes)}
+                    title={barMinutes ? dailyAverages : undefined}
                     className={maOn.ma50 ? "active" : ""}
                     onClick={() => setMaOn((s) => ({ ...s, ma50: !s.ma50 }))}>MA50 <span>{MA_DAYS.ma50} {t("дн.", "kun", "days")}</span></button>
                 </div>
@@ -695,7 +667,7 @@ function CompanyPriceChart({ history, loading, range, onRangeChange, adjustments
             </div>
           </div>
           {onExpand && (
-            <button type="button" className="chart-expand-btn" onClick={onExpand}
+            <button type="button" className="chart-expand-btn" onClick={() => onExpand(pickedInterval)}
               title={t("Развернуть в расширенный график", "Kengaytirilgan grafikka", "Expand to the advanced chart")}
               aria-label={t("Развернуть в расширенный график", "Kengaytirilgan grafikka", "Expand to the advanced chart")}>
               <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
@@ -707,18 +679,14 @@ function CompanyPriceChart({ history, loading, range, onRangeChange, adjustments
         </div>
       </div>
 
-      {model.hourBars && (
-        <p className="cpc-tier-note muted" data-testid="cpc-hourly-note">
-          {longIntraday === null
-            ? t("Загрузка часовых баров…", "Soatlik barlar yuklanmoqda…", "Loading hourly bars…")
-            : model.source.length
-              ? t(`Часовые бары — из ленты сделок биржи; хранятся с ${new Date(model.source[0].date.slice(0, 10)).toLocaleDateString("ru-RU", { day: "numeric", month: "short", year: "2-digit" })}, раньше почасовых данных нет.`,
-                  `Soatlik barlar — birja bitimlar lentasidan; ${model.source[0].date.slice(0, 10)} dan saqlanadi.`,
-                  `Hourly bars come from the exchange's trade feed, stored from ${model.source[0].date.slice(0, 10)}; nothing hourly exists before that.`)
-              : t("По этой бумаге часовых баров нет — сделок за последние 60 дней не было.",
-                  "Bu qog'oz bo'yicha soatlik barlar yo'q — so'nggi 60 kunda bitim bo'lmagan.",
-                  "No hourly bars for this security — it has not traded in the last 60 days.")}
-        </p>
+      {comparing && (
+        <p className="cpc-tier-note cpc-interval-note muted" data-testid="cpc-compare-daily">{compareDailyNote(lang)}</p>
+      )}
+      {barMinutes === 60 && historyNavigation && (
+        <p className="cpc-tier-note cpc-interval-note muted" data-testid="cpc-hourly-note">{hourlyNote(model.source[0].date, lang)}</p>
+      )}
+      {barMinutes && barMinutes < 60 && (
+        <p className="cpc-tier-note cpc-interval-note muted" data-testid="cpc-minute-note">{minuteNote(intraday.since, lang)}</p>
       )}
 
       {historyStatus}
@@ -735,7 +703,7 @@ function CompanyPriceChart({ history, loading, range, onRangeChange, adjustments
 
       <div className="cpc-plot">
         <LwCanvas spec={spec} height={chartPx} lang={lang} grid={chartPrefs.grid} crosshair={cursorOn} onReady={observeChart}
-          pan={!drawMode} viewKey={viewKey} initialView={initialView} resetToken={resetToken} focus={focus}
+          pan={!drawMode} followNewBars viewKey={viewKey} initialView={initialView} resetToken={resetToken} focus={focus}
           overlay={eventBadges.length ? (layout) => <ChartEventBadges ticker={ticker} layout={layout} items={eventBadges} lang={lang} /> : null}
           onHover={setHover}
           onClick={onChartClick}
@@ -881,9 +849,9 @@ function CompanyPriceChart({ history, loading, range, onRangeChange, adjustments
           }} />
       ) : (
         <p className="pattern-note muted" data-testid="pattern-list">
-          {t("Паттерны строятся по дневным свечам в сумах — без сравнения, недельных баров и синтетических видов.",
-             "Patternlar kunlik shamlarda quriladi — taqqoslash, haftalik barlar va sintetik turlarsiz.",
-             "Patterns are read off daily bars in сум — not while comparing, on weekly bars or synthetic types.")}
+          {t("Паттерны строятся по дневным свечам в сумах — без сравнения, других интервалов и синтетических видов.",
+             "Patternlar kunlik shamlarda quriladi — taqqoslash, boshqa intervallar va sintetik turlarsiz.",
+             "Patterns are read off daily bars in сум — not while comparing, on other intervals or synthetic types.")}
         </p>
       ))}
 

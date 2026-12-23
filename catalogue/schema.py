@@ -528,6 +528,27 @@ def _init_schema(conn: sqlite3.Connection) -> None:
 
         );
 
+        -- One row per security per MINUTE that traded, counted from midnight
+        -- Tashkent. The chart's 1 to 30 minute intervals are rolled up from
+        -- these on read. `source` is the site the minute's trades were read
+        -- from; see bulk_upsert_minute_history for which read wins.
+        CREATE TABLE IF NOT EXISTS catalog_minute_history (
+            isin        TEXT NOT NULL,
+            trade_date  TEXT NOT NULL,
+            minute      INTEGER NOT NULL,
+            open_price  REAL NOT NULL,
+            high_price  REAL NOT NULL,
+            low_price   REAL NOT NULL,
+            close_price REAL NOT NULL,
+            quantity    REAL NOT NULL,
+            turnover    REAL NOT NULL,
+            source      TEXT NOT NULL,
+            updated_at  TEXT NOT NULL DEFAULT (datetime('now')),
+            PRIMARY KEY (isin, trade_date, minute)
+        );
+        CREATE INDEX IF NOT EXISTS idx_minute_history_day
+            ON catalog_minute_history (trade_date);
+
 
 
         -- Exchange-listing registry for issuers that are listed on RFB Tashkent

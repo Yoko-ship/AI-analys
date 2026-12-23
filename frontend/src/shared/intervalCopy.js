@@ -1,0 +1,60 @@
+// What both price charts say about bars within the day.
+const pick = (lang) => (ru, uz, en) => (lang === "uz" ? uz : lang === "en" ? en : ru);
+
+const dayName = (day, lang) => new Date(`${day}T00:00:00Z`).toLocaleDateString(
+  lang === "en" ? "en-US" : lang === "uz" ? "uz-UZ" : "ru-RU",
+  { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+export function minuteNote(since, lang) {
+  const t = pick(lang);
+  const day = since && dayName(since, lang);
+  return day
+    ? t(`Свечи собраны из отдельных сделок биржи; минутные данные по этой бумаге — с ${day}, минуты без сделок не рисуются.`,
+        `Shamlar birjadagi alohida bitimlardan yig‘ilgan; bu qog‘oz bo‘yicha daqiqalik ma’lumotlar ${day} dan boshlanadi, bitimsiz daqiqalar chizilmaydi.`,
+        `Candles are built from single trades on the exchange; minute data for this security starts on ${day}, and minutes without trades are not drawn.`)
+    : t("Свечи собраны из отдельных сделок биржи; минуты без сделок не рисуются.",
+        "Shamlar birjadagi alohida bitimlardan yig‘ilgan; bitimsiz daqiqalar chizilmaydi.",
+        "Candles are built from single trades on the exchange; minutes without trades are not drawn.");
+}
+
+export const hourlyNote = (first, lang) => {
+  const day = dayName(String(first).slice(0, 10), lang);
+  return pick(lang)(`Часовые бары — из ленты сделок биржи; хранятся с ${day}, раньше почасовых данных нет.`,
+    `Soatlik barlar — birja bitimlar lentasidan; ${day} dan saqlanadi.`,
+    `Hourly bars come from the exchange's trade feed, stored from ${day}; nothing hourly exists before that.`);
+};
+
+export const compareDailyNote = (lang) => pick(lang)(
+  "Сравнение строится по дневным ценам, поэтому часовые и минутные интервалы сейчас недоступны.",
+  "Taqqoslash kunlik narxlar bo‘yicha quriladi, shuning uchun soatlik va daqiqalik intervallar hozir mavjud emas.",
+  "A comparison is drawn on daily prices, so hourly and minute intervals are unavailable meanwhile.");
+
+export const intervalUnavailable = (lang) => pick(lang)(
+  "Недоступно для выбранного периода", "Tanlangan davr uchun mavjud emas", "Not available for the selected period");
+
+export const loadingBars = (lang) => pick(lang)("Загрузка баров…", "Barlar yuklanmoqda…", "Loading bars…");
+
+export const barsFailed = (lang) => pick(lang)(
+  "Не удалось загрузить бары.", "Barlarni yuklab bo‘lmadi.", "Failed to load the bars.");
+
+/** Why there is nothing to draw at an interval within the day. */
+export function noBars(minutes, range, lang) {
+  const t = pick(lang);
+  const recent = range === "1d" || range === "1w";
+  if (minutes < 60) {
+    return recent
+      ? t("За последние сессии минутных данных по этой бумаге нет. Выберите 1ч или другой период.",
+          "So‘nggi sessiyalar uchun bu qog‘oz bo‘yicha daqiqalik ma’lumotlar yo‘q. 1s yoki boshqa davrni tanlang.",
+          "No minute data is available for this security over the recent sessions. Pick 1h or another period.")
+      : t("По этой бумаге нет минутных данных за последние 60 дней. Выберите 1ч или D.",
+          "Bu qog‘oz bo‘yicha so‘nggi 60 kun uchun daqiqalik ma’lumotlar yo‘q. 1s yoki D ni tanlang.",
+          "No minute data is available for this security over the last 60 days. Pick 1h or D.");
+  }
+  return recent
+    ? t("За последние сессии нет данных для часового графика",
+        "So‘nggi sessiyalar uchun soatlik grafik ma’lumotlari yo‘q",
+        "No hourly price data is available for the recent sessions")
+    : t("По этой бумаге нет часовых данных за последние 60 дней. Выберите D, чтобы вернуться к дневным свечам.",
+        "Bu qog‘oz bo‘yicha so‘nggi 60 kun uchun soatlik ma’lumotlar yo‘q. Kunlik shamlarga qaytish uchun D ni tanlang.",
+        "No hourly data is available for this security over the last 60 days. Pick D to return to daily bars.");
+}

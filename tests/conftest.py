@@ -28,6 +28,13 @@ def no_openinfo_cache(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def isolated_minute_history(monkeypatch, tmp_path):
+    """A collector run in a test must not mark sessions as read in the data directory."""
+    from collectors.financials import trading
+    monkeypatch.setattr(trading, "_history_path", lambda: tmp_path / "minute-history.json")
+
+
+@pytest.fixture(autouse=True)
 def no_geoip_download(monkeypatch):
     """An app started in a test must not fetch the visitor-geography database."""
     monkeypatch.setenv("GEOIP_REFRESH", "0")

@@ -61,6 +61,8 @@ def test_complete_fallback_preserves_identical_executions_and_official_closes(so
     assert data["quotes"][0]["history"][0]["quantity"] == 4
     bar, = data["intraday"]  # identical tied executions: one bar, both counted
     assert (bar["hour"], bar["open"], bar["close"], bar["quantity"]) == (10, 10, 10, 4)
+    bar, = data["minutes"]       # and the minute of the same executions
+    assert (bar["minute"], bar["open"], bar["close"], bar["quantity"]) == (600, 10, 10, 4)
 
 
 @pytest.mark.parametrize("problem", ["short", "wrong_count", "wrong_page", "broken_page",
@@ -353,10 +355,12 @@ def test_scheduled_collector_publishes_only_a_complete_fallback(monkeypatch, sou
     assert trading.push_trade_stats() == (0 if available else 1)
     if available:
         assert [p for p, _ in pushed] == ["/api/admin/trade-stats", "/api/admin/quotes",
-                                          "/api/admin/quotes", "/api/admin/facts"]
+                                          "/api/admin/quotes", "/api/admin/quotes", "/api/admin/facts"]
         assert pushed[1][1]["intraday"][0]["quantity"] == 4  # the hourly bars
         assert pushed[2][1]["rows"][0]["close_price"] == 10
         assert pushed[2][1]["history"][0]["trade_date"] == DAY
+        [minute] = pushed[3][1]["minute_bars"]
+        assert (minute["minute"], minute["quantity"], minute["source"]) == (600, 4, "openinfo.uz")
     else:
         assert pushed == []
 
@@ -429,6 +433,11 @@ def test_hourly_bars_resolve_tied_edges_to_real_neighbouring_prices():
     assert (ten["open"], ten["close"], ten["high"], ten["low"]) == (12, 14, 14, 9)
     assert (eleven["open"], eleven["close"]) == (13.5, 16)
     assert ten["quantity"] == 8 and eleven["turnover"] == 2 * (15 + 13.5 + 16 + 17)
+    # The minutes settle their ties the same way, against the minute beside them.
+    minutes = archive.session_bars(trades, {(ISIN, DAY): (12, 16)}, minutes=1)
+    assert [(b["minute"], b["open"], b["close"]) for b in minutes] == [
+        (600, 12, 12), (659, 11, 14), (660, 13.5, 15), (690, 16, 16)]
+    assert sum(b["quantity"] for b in minutes) == ten["quantity"] + eleven["quantity"]
 
 
 def test_session_bars_backfill_reads_conclusions_only_for_tied_day_edges(source):
@@ -438,7 +447,9 @@ def test_session_bars_backfill_reads_conclusions_only_for_tied_day_edges(source)
     source["mutate"] = lambda payload, params: {
         **payload, "count": 3, "total_pages": 3, "has_next": params["page"] < 3}
     source["conclusions"] = [conclusion(open=11, close=10, high=11, low=10)]
-    bars = archive.fetch_session_bars("2026-09-25", session=object())
+    read = archive.fetch_session_bars("2026-09-25", session=object())
+    bars = read["bars"]
+    assert [(b["isin"], b["minute"], b["quantity"]) for b in read["minutes"]] == [(ISIN, 600, 4), (other, 600, 2)]
     asked = [p["isu_cd"] for path, p in source["calls"] if path.endswith("conclusions/")]
     assert asked == [ISIN]  # the other security's day has no tie to resolve
     assert {b["isin"]: b["open"] for b in bars}[ISIN] == 11
@@ -447,7 +458,7 @@ def test_session_bars_backfill_reads_conclusions_only_for_tied_day_edges(source)
 def test_session_bars_backfill_takes_a_day_without_trades_as_empty(source):
     source["mutate"] = lambda payload, params: {**payload, "count": 0, "total_pages": 0,
                                                 "has_next": False, "results": []}
-    assert archive.fetch_session_bars("2026-09-27", session=object()) == []
+    assert archive.fetch_session_bars("2026-09-27", session=object()) == {"bars": [], "minutes": []}
 
 
 def live(monkeypatch, payload):
@@ -473,6 +484,7 @@ def test_live_bars_read_the_session_so_far_in_one_request(monkeypatch):
     assert len(calls) == 1 and calls[0]["page_size"] == archive._LIVE_PAGE
     assert (ten["hour"], ten["open"], ten["low"], ten["quantity"]) == (10, 9, 9, 4)  # no conclusion yet
     assert (eleven["hour"], eleven["close"], eleven["quantity"]) == (11, 10, 3)      # REPO left out
+    assert [(b["minute"], b["quantity"]) for b in read["minutes"]] == [(600, 4), (675, 3)]
     # The same executions say how many deals there were and which was the largest;
     # a security with no auction trade has neither.
     [deal] = read["deals"]
@@ -483,7 +495,7 @@ def test_live_bars_read_the_session_so_far_in_one_request(monkeypatch):
 
 
 @pytest.mark.parametrize("payload, expected", [
-    ({"count": 0, "has_next": False, "results": []}, {"bars": [], "deals": []}),
+    ({"count": 0, "has_next": False, "results": []}, {"bars": [], "minutes": [], "deals": []}),
     ({"count": 3, "has_next": False, "results": [execution()]}, None),   # short read
     ({"count": 1, "has_next": True, "results": [execution()]}, None),    # not one page
 ])
@@ -497,14 +509,16 @@ def test_live_bars_step_pushes_the_bars_and_the_deals_behind_them(monkeypatch):
            "close": 1, "quantity": 1, "turnover": 1}
     deal = {"isin": ISIN, "as_of": "2026-09-25T11:05:00+05:00", "trade_count": 1,
             "turnover": 1, "largest_value": 1, "largest_qty": 1}
-    monkeypatch.setattr(archive, "fetch_live_session", lambda: {"bars": [bar], "deals": [deal]})
+    minute = {**bar, "minute": 600}
+    monkeypatch.setattr(archive, "fetch_live_session", lambda: {"bars": [bar], "minutes": [minute], "deals": [deal]})
     pushed = []
     monkeypatch.setattr(delivery, "_post", lambda path, body: pushed.append((path, body)) or 0)
     assert trading.push_live_bars() == 0
-    # One post, and never /api/admin/trade-stats: day statistics would make a
+    # The bars, their minutes, and never /api/admin/trade-stats: day statistics would make a
     # session still trading look closed to the home page and the evening run.
     assert pushed == [("/api/admin/quotes", {"rows": [], "history": [], "intraday": [bar],
-                                             "session_deals": [deal]})]
+                                             "session_deals": [deal]}),
+                      ("/api/admin/quotes", {"minute_bars": [{**minute, "source": "openinfo.uz"}]})]
     monkeypatch.setattr(archive, "fetch_live_session", lambda: None)
     assert trading.push_live_bars() == 1
 
@@ -579,6 +593,8 @@ def test_nov26_live_bars_with_a_100_row_archive_cap(monkeypatch, change):
             (10, 2184), (11, 2354), (12, 1047), (13, 90), (14, 435), (15, 462), (16, 4031)]
         assert uztl_bars[-1]["close"] == 21900
         assert sum(b["turnover"] for b in uztl_bars) == pytest.approx(230357437.21, abs=.005, rel=0)
+        minutes = [b for b in read["minutes"] if b["isin"] == uztl]
+        assert sum(b["quantity"] for b in minutes) == sum(b["quantity"] for b in uztl_bars) and len(minutes) > 7
 
 
 def coverage(monkeypatch, stats_day, quotes_day=None, official=None):

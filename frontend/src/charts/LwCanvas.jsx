@@ -45,12 +45,16 @@ const MIN_VISIBLE_BARS = 12;
  * tap. `layout` is { width, height, x(time) } of the price pane, renewed on
  * every pan, zoom, resize and rebuild.
  *
+ * `followNewBars`: when a rebuild brings a later last bar and the reader has not
+ * moved the view, it opens again on `initialView`, so a running session stays
+ * in sight; a view the reader chose is left where it is.
+ *
  * Scroll-wheel over the chart scrolls the PAGE — this sits in the middle of a
  * long company page — and Ctrl + wheel zooms, as the charts here always have.
  */
 export default function LwCanvas({
   spec, height, lang, grid = true, crosshair = true, pan = true, viewKey, initialView = null,
-  resetToken = 0, focus = null, paneTitles = null, preserveTimeOnPrepend = false, onHover, onClick, onRange, onReady, overlay = null, className = "", style, ...rest
+  resetToken = 0, focus = null, paneTitles = null, preserveTimeOnPrepend = false, followNewBars = false, onHover, onClick, onRange, onReady, overlay = null, className = "", style, ...rest
 }) {
   const boxRef = React.useRef(null);
   const chartRef = React.useRef(null);
@@ -62,7 +66,13 @@ export default function LwCanvas({
   // The view as it stood when the previous series were taken down.
   const lastRangeRef = React.useRef(null);
   const lastFirstTimeRef = React.useRef(null);
+  const lastTimeRef = React.useRef(null);
+  const movedRef = React.useRef(false);
   const rebuildingRef = React.useRef(false);
+  // The view being opened, by number, until the library has drawn it; 0 after.
+  // The range it gives before that is the previous one, or a guess.
+  const openingRef = React.useRef(0);
+  const openedRef = React.useRef(0);
   const [themeTick, setThemeTick] = React.useState(0);
   const [layout, setLayout] = React.useState(null);
   const frameRef = React.useRef(0);
@@ -83,9 +93,6 @@ export default function LwCanvas({
     const lr = chart?.timeScale().getVisibleLogicalRange();
     if (rebuildingRef.current || !chart || !main || !lr || !main.data.length) return;
     const last = main.data.length - 1;
-    // A bar is in view when its centre is: logical i spans i − ½ … i + ½.
-    const from = Math.max(0, Math.min(last, Math.ceil(lr.from - 0.5)));
-    const to = Math.max(0, Math.min(last, Math.floor(lr.to + 0.5)));
     // "Changed" means the reader moved away from the view the chart opened on:
     // the bars that view shows, not whatever range an interim frame reported.
     const view = initialViewRef.current;
@@ -94,7 +101,16 @@ export default function LwCanvas({
       const i = main.data.findIndex((d) => d.time >= view.from);
       expFrom = i < 0 ? 0 : i;
     }
+    if (openingRef.current) {
+      movedRef.current = false;
+      cbRef.current.onRange?.({ from: expFrom, to: last, changed: false, logicalFrom: expFrom });
+      return;
+    }
+    // A bar is in view when its centre is: logical i spans i − ½ … i + ½.
+    const from = Math.max(0, Math.min(last, Math.ceil(lr.from - 0.5)));
+    const to = Math.max(0, Math.min(last, Math.floor(lr.to + 0.5)));
     const changed = Math.abs(from - expFrom) > 1 || Math.abs(to - last) > 1;
+    movedRef.current = changed;
     cbRef.current.onRange?.({ from, to, changed, logicalFrom: lr.from });
   }, []);
 
@@ -128,9 +144,19 @@ export default function LwCanvas({
     // On a fresh canvas the width arrives a frame later (autoSize observes the
     // box), and a range set against a zero-width scale lands on the wrong bars.
     if (typeof requestAnimationFrame !== "undefined") {
-      requestAnimationFrame(() => requestAnimationFrame(apply));
+      const opening = ++openedRef.current;
+      openingRef.current = opening;
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        apply();
+        // The library takes a new range over with its next drawing.
+        requestAnimationFrame(() => {
+          if (openingRef.current !== opening) return;
+          openingRef.current = 0;
+          reportRange();
+        });
+      }));
     }
-  }, []);
+  }, [reportRange]);
 
   // One chart for the component's life.
   React.useEffect(() => {
@@ -300,12 +326,14 @@ export default function LwCanvas({
     const chart = chartRef.current;
     if (!chart || !spec) return undefined;
     const ts = chart.timeScale();
-    const sameView = viewKeyRef.current === viewKey;
+    const sameView = viewKeyRef.current === viewKey && !openingRef.current;
     let keep = sameView ? lastRangeRef.current : null;
     if (keep && preserveTimeOnPrepend && lastFirstTimeRef.current != null) {
       const offset = spec.series.find(item => item.key === spec.main)?.data.findIndex(point => point.time === lastFirstTimeRef.current) ?? -1;
       if (offset > 0) keep = {from: keep.from + offset, to: keep.to + offset};
     }
+    const lastTime = spec.series.find((item) => item.key === spec.main)?.data.at(-1)?.time;
+    if (keep && followNewBars && !movedRef.current && lastTime > lastTimeRef.current) keep = null;
     rebuildingRef.current = true;
     const th = readChartTheme();
 
@@ -385,11 +413,12 @@ export default function LwCanvas({
       // indicator toggle or window resize.
       lastRangeRef.current = ts.getVisibleLogicalRange();
       lastFirstTimeRef.current = spec.series.find(item => item.key === spec.main)?.data[0]?.time;
+      lastTimeRef.current = lastTime;
       rebuildingRef.current = true;
       live.detach.forEach((fn) => { try { fn(); } catch { /* already gone with its series */ } });
       live.series.forEach((api) => chart.removeSeries(api));
     };
-  }, [spec, viewKey, height, preserveTimeOnPrepend, applyInitialView, reportRange]);
+  }, [spec, viewKey, height, preserveTimeOnPrepend, followNewBars, applyInitialView, reportRange]);
 
   // A title that follows the view is rewritten on the watermark it already has.
   const paneTitlesKey = (paneTitles || []).join("\u0000");

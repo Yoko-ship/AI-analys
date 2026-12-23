@@ -28,6 +28,9 @@ import { patternName } from "../../lib/patterns.js";
 import { TechnicalBacktestCard } from "./TechnicalBacktest.jsx";
 import { PeriodReturnsStrip } from "./PeriodReturnsStrip.jsx";
 import { periodReturns } from "./periodReturns.js";
+import { CHART_INTERVALS, chartInterval, defaultInterval, intervalAllowed, intervalMinutes, intradayDays, intradayView } from "../../lib/chartIntervals.js";
+import { barsFailed, compareDailyNote, hourlyNote, intervalUnavailable, loadingBars, minuteNote, noBars } from "../../shared/intervalCopy.js";
+import { useIntradayBars } from "../../shared/useIntradayBars.js";
 
 // The volume pane's heading is the turnover of the bars in view — the same
 // span «за период» measures — so a drag or a zoom restates it as the range
@@ -52,9 +55,12 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
   const [range, setRange] = React.useState(initial?.range || "1y");
   const [span, setSpan] = React.useState({ from: initial?.from || "", to: initial?.to || "" });
   const [type, setType] = React.useState(initial?.type || "line");
-  // The bar each point stands for: a session, or a week / month rolled up
-  // from the sessions (last close, high/low envelope, summed turnover).
-  const [barInterval, setBarInterval] = React.useState(["H", "W", "M"].includes(initial?.interval) ? initial.interval : "D");
+  // The bar each point stands for: some minutes, an hour, a session, or a week
+  // / month rolled up from the sessions. `null` is the period's own interval;
+  // a pick the period cannot hold waits there until one that can is chosen.
+  const [barInterval, setBarInterval] = React.useState(() => (
+    initial?.interval && initial.interval !== defaultInterval(initial.range || "1y", Boolean(initial.from && initial.to))
+      ? initial.interval : null));
   const [indicators, setIndicators] = React.useState(() => new Set(initial?.indicators || []));
   const [finFields, setFinFields] = React.useState(initial?.fin || []);
   const [compareTickers, setCompareTickers] = React.useState(initial?.compare || []);
@@ -84,12 +90,18 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
   // adds hiding its chrome where it is offered. Leaving the native one (Esc,
   // Android back) leaves the workspace too, but only once it was entered.
   const nativeFullscreenRef = React.useRef(false);
+  const fullscreenWantedRef = React.useRef(false);
+  fullscreenWantedRef.current = isFullscreen;
   React.useEffect(() => {
     if (typeof document === "undefined") return undefined;
     const onFullscreenChange = () => {
       if (document.fullscreenElement === chartShellRef.current) {
+        // The browser can take a moment; a reader who has left by then stays out.
+        if (!fullscreenWantedRef.current) {
+          document.exitFullscreen?.().catch(() => {});
+          return;
+        }
         nativeFullscreenRef.current = true;
-        setIsFullscreen(true);
       } else if (nativeFullscreenRef.current) {
         nativeFullscreenRef.current = false;
         setIsFullscreen(false);
@@ -188,25 +200,19 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
     return () => { alive = false; };
   }, [up, months, retry]);
 
-  // 1Д and 1Н draw the same hourly bars as the company chart (/api/intraday),
-  // so both surfaces show the same thing for the same button.
-  const hourlyRange = !custom && Boolean(chartRange(range).hourly);
-  // «Час» on a longer range: every hourly bar the bank holds (it keeps 60
-  // days, and starts the day the collector first stored them), opened on the
-  // range the button asked for.
-  const hourBars = !custom && !hourlyRange && barInterval === "H";
-  const [intraday, setIntraday] = React.useState(null);
-  React.useEffect(() => {
-    if (!up || !(hourlyRange || hourBars)) return undefined;
-    let alive = true;
-    setIntraday(null);
-    fetch(`/api/intraday/${encodeURIComponent(up)}?days=${hourBars ? 60 : 8}`)
-      .then((r) => r.json())
-      .then((d) => { if (alive) setIntraday(d.ok ? (d.points || []) : []); })
-      .catch(() => { if (alive) setIntraday([]); });
-    return () => { alive = false; };
-  }, [up, hourlyRange, hourBars]);
-  const busy = loading || ((hourlyRange || hourBars) && intraday === null);
+  const ownInterval = defaultInterval(range, custom);
+  const wantedInterval = intervalAllowed(barInterval, range, custom) ? barInterval : ownInterval;
+  // Peers arrive as daily closes, so a comparison is daily; 1Д has no dates a
+  // peer could be sampled on and leaves them out.
+  const sessionRange = !custom && range === "1d";
+  const comparing = compareTickers.length > 0 && !sessionRange;
+  const effInterval = comparing ? "D" : wantedInterval;
+  // Bars within the day come from the feed the company chart draws, so both
+  // surfaces show the same thing for the same buttons.
+  const barMinutes = intervalMinutes(effInterval);
+  const intraday = useIntradayBars(up, barMinutes, intradayDays(range));
+  const barsPending = Boolean(barMinutes) && intraday.bars === null;
+  const busy = loading || barsPending;
 
   // Only `quality` is read here: whether this security trades often enough for
   // a candle to describe a day rather than invent one (ТЗ §6). The rest of the
@@ -263,13 +269,13 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
     const p = new URLSearchParams();
     if (custom) { p.set("from", span.from); p.set("to", span.to); } else if (range !== "1y") p.set("range", range);
     if (type !== "line") p.set("type", type);
-    if (barInterval !== "D") p.set("iv", barInterval);
+    if (wantedInterval !== ownInterval) p.set("iv", wantedInterval);
     if (indicators.size) p.set("ind", [...indicators].join(","));
     if (finFields.length) p.set("fin", finFields.join(","));
     if (compareTickers.length) p.set("cmp", compareTickers.join(","));
     const q = p.toString();
     window.history.replaceState(null, "", localizedPath(`/chart/${encodeURIComponent(up)}${q ? `?${q}` : ""}`, locationLanguage()));
-  }, [up, range, span, type, barInterval, indicators, finFields, compareTickers, custom]);
+  }, [up, range, span, type, wantedInterval, ownInterval, indicators, finFields, compareTickers, custom]);
 
   // ── Data preparation ─────────────────────────────────────────────────────
   const daily = React.useMemo(() => (history || []).map((h) => (Array.isArray(h)
@@ -289,79 +295,41 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
     .filter((p) => p.close > 0 && p.date)
     .sort((a, b) => String(a.date).localeCompare(String(b.date))), [history]);
 
-  const hourlyBars = React.useMemo(() => (intraday || []).map((h) => ({
-    date: h.date,
-    open: h.open != null ? Number(h.open) : null,
-    high: h.high != null ? Number(h.high) : null,
-    low: h.low != null ? Number(h.low) : null,
-    close: Number(h.close ?? 0),
-    volume: Number(h.volume ?? 0) || 0,
-    turnover: Number(h.value ?? 0) || 0,
-    change: null,
-  })).filter((p) => p.close > 0 && p.date)
-    .sort((a, b) => String(a.date).localeCompare(String(b.date))), [intraday]);
-  // Peers arrive as daily series, so 1Н with a comparison stays on daily
-  // closes; 1Д has no dates a peer could be sampled on and drops them.
-  const peersWanted = compareTickers.length > 0;
-  const sessionRange = hourlyRange && range === "1d";
-
   const windowed = React.useMemo(() => {
     if (custom) return daily.filter((p) => String(p.date) >= span.from && String(p.date) <= span.to);
-    if (sessionRange) {
-      // The newest banked session, not the last 24 hours: on a Sunday 1Д is Friday.
-      const lastDay = hourlyBars.length ? String(hourlyBars.at(-1).date).slice(0, 10) : null;
-      return lastDay ? hourlyBars.filter((p) => String(p.date).startsWith(lastDay)) : [];
-    }
     // The preset's period, cut by the rule the board uses (lib/periods.js): the
     // sessions strictly after the cutoff, ending on the market's latest session.
     // The whole archive is fetched for panning, so the preset boundary is applied
     // here for every range but «Макс».
-    const cutoff = chartRangeCutoff(range, asOf || daily.at(-1)?.date);
-    if (hourlyRange && hourlyBars.length && !peersWanted) {
-      // Hourly bars where the bank has them, the settled daily close where it
-      // does not. "2026-08-17" < "2026-08-17T10:00" as strings, so one sort holds.
-      const covered = new Set(hourlyBars.map((p) => String(p.date).slice(0, 10)));
-      const merged = [...daily.filter((p) => !covered.has(String(p.date).slice(0, 10))), ...hourlyBars]
-        .sort((a, b) => String(a.date).localeCompare(String(b.date)));
-      return inPeriod(merged, cutoff);
-    }
-    return inPeriod(daily, cutoff);
-  }, [daily, custom, span.from, span.to, range, hourlyRange, sessionRange, hourlyBars, peersWanted, asOf]);
+    return inPeriod(daily, chartRangeCutoff(range, asOf || daily.at(-1)?.date));
+  }, [daily, custom, span.from, span.to, range, asOf]);
+  const withinDay = React.useMemo(() => (barMinutes
+    ? intradayView({ bars: intraday.bars || [], daily, range, minutes: barMinutes,
+                     cutoff: chartRangeCutoff(range, asOf || daily.at(-1)?.date) })
+    : null), [barMinutes, intraday.bars, daily, range, asOf]);
 
   // A preset defines the view we open with, not a wall around the data: the
   // whole fetched archive stays on the canvas, so a zoomed view can be dragged
   // into earlier history. A custom range remains a hard boundary because the
   // dates were an explicit request rather than a convenient zoom preset.
   const candlesAllowed = quality ? quality.candles_enabled !== false : true;
-  const historyNavigation = !custom && !hourlyRange;
+  const historyNavigation = withinDay ? withinDay.browse : !custom && !chartRange(range).hourly;
   const cmpLines = React.useMemo(() => compareTickers.map((tk, i) => ({
     ticker: tk,
     color: QC_COLORS[i % QC_COLORS.length],
     points: cmpSeries[tk] || null,
   })), [compareTickers, cmpSeries]);
-  // A comparison is aligned session by session, so it stays daily; the hourly
-  // ranges already have their own bar.
-  const peersLoaded = !sessionRange && cmpLines.some((c) => c.points && c.points.length);
-  const effInterval = peersLoaded || hourlyRange ? "D" : barInterval;
-  const source = React.useMemo(() => {
-    if (effInterval === "H") return lwUniqueByTime(hourlyBars);
-    return lwUniqueByTime(historyNavigation
-      ? aggregateCompanyPricePoints(daily, effInterval)
-      : aggregateCompanyPricePoints(windowed, effInterval));
-  }, [historyNavigation, daily, windowed, effInterval, hourlyBars]);
-  const rangeWindow = React.useMemo(() => {
-    if (effInterval === "H") {
-      // The range's window, cut to where hourly bars exist at all.
-      const from = String(windowed[0]?.date || "");
-      const inRange = source.filter((p) => String(p.date) >= from);
-      return inRange.length ? inRange : source;
-    }
-    return historyNavigation ? aggregateCompanyPricePoints(windowed, effInterval) : source;
-  }, [historyNavigation, windowed, effInterval, source]);
-  const cmp = React.useMemo(() => (sessionRange || effInterval === "H" ? null
-    : buildCompareAligned(source, cmpLines, rangeWindow[0]?.date)), [sessionRange, effInterval, source, cmpLines, rangeWindow]);
+  const source = React.useMemo(() => withinDay?.source
+    || lwUniqueByTime(aggregateCompanyPricePoints(historyNavigation ? daily : windowed, effInterval)),
+  [withinDay, historyNavigation, daily, windowed, effInterval]);
+  // The bars the period opens on.
+  const rangeWindow = React.useMemo(() => withinDay?.opened
+    || (historyNavigation ? aggregateCompanyPricePoints(windowed, effInterval) : source),
+  [withinDay, historyNavigation, windowed, effInterval, source]);
+  const cmp = React.useMemo(() => (withinDay ? null
+    : buildCompareAligned(source, cmpLines, rangeWindow[0]?.date)), [withinDay, source, cmpLines, rangeWindow]);
   const cmpOn = Boolean(cmp && cmp.series.length);
-  const hasHourly = source.some((p) => String(p.date).includes("T"));
+  const hasHourly = Boolean(barMinutes);
 
   // A comparison is a percent question, so the price pane answers in percent —
   // and a candle has no meaning on a rebased axis. The type control says so
@@ -372,7 +340,7 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
   const drawType = (AC_OHLC_TYPES.has(effType) && !candlesAllowed) ? "line" : effType;
   const synthetic = ["kagi", "point_figure", "renko"].includes(drawType);
   // A synthetic figure is built from the period's closes and has no calendar.
-  const points = synthetic ? rangeWindow : source;
+  const points = synthetic ? (withinDay?.period || rangeWindow) : source;
   const n = points.length;
   const dates = React.useMemo(() => points.map((p) => String(p.date)), [points]);
   const baseVals = React.useMemo(() => (cmpOn ? cmp.basePct : points.map((p) => p.close)), [cmpOn, cmp, points]);
@@ -388,7 +356,7 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
   const [selectedPattern, setSelectedPattern] = React.useState(null);
   React.useEffect(() => { setSelectedPattern(null); }, [up, sensitivity]);
   const patternsWanted = patternsOn.chart || patternsOn.candle || patternsOn.cycle;
-  const patternsAvailable = !synthetic && !cmpOn && effInterval === "D" && !hourlyRange;
+  const patternsAvailable = !synthetic && !cmpOn && effInterval === "D" && (custom || !chartRange(range).hourly);
   const patternData = usePatterns(up, patternsWanted, sensitivity);
   const shownPatterns = React.useMemo(() => (patternsAvailable && patternData?.signals
     ? patternData.signals.filter((s) => (s.family === "chart" ? patternsOn.chart : patternsOn.candle)) : []),
@@ -478,7 +446,7 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
       from: span.from,
       to: span.to,
       type,
-      interval: barInterval,
+      interval: wantedInterval,
       indicators: [...indicators],
       fin: finFields,
       compare: [],
@@ -553,6 +521,7 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
     </div>
   );
 
+  const li = lang === "uz" ? 1 : lang === "en" ? 2 : 0;
   const menuPanel = (key, children) => (menu === key
     ? <div className="ac-menu" onMouseLeave={() => setMenu(null)}>{children}</div> : null);
 
@@ -807,10 +776,10 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
       drawPoints, ind, toScale, subPanes, hasHourly, lang, shownPatterns, patternLabels, selectedPattern, VOL_H]);
 
   const initialView = React.useMemo(() => {
-    if (synthetic || !historyNavigation || range === "max" || n < 2) return null;
+    if (synthetic || !historyNavigation || (range === "max" && !barMinutes) || n < 2) return null;
     const first = cmpOn ? points[cmp.baseIdx]?.date : rangeWindow[0]?.date;
     return first ? { from: lwTime(first), to: lwTime(points.at(-1).date) } : null;
-  }, [synthetic, historyNavigation, range, n, cmpOn, cmp, points, rangeWindow]);
+  }, [synthetic, historyNavigation, range, barMinutes, n, cmpOn, cmp, points, rangeWindow]);
   const viewKey = `${up}|${range}|${span.from}|${span.to}|${effInterval}|${synthetic ? drawType : "t"}|${cmpOn ? cmp.baseIdx : "-"}`;
 
   const [hover, setHover] = React.useState(null);
@@ -885,18 +854,19 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
           <div className="cpc-tool-slot">
             <button type="button" className={`cpc-tool-btn ${menu === "interval" ? "active" : ""}`}
               data-testid="advanced-chart-interval" aria-haspopup="menu" aria-expanded={menu === "interval"}
-              aria-label={t(`Интервал: ${effInterval}`, `Interval: ${effInterval}`, `Interval: ${effInterval}`)}
-              title={hourlyRange
-                ? t("На 1Д и 1Н — часовые бары", "1K va 1H da — soatlik barlar", "1D and 1W use hourly bars")
-                : cmpOn
-                  ? t("При сравнении — только дневной интервал", "Taqqoslashda faqat kunlik interval", "Comparison is daily only")
-                  : t("Интервал", "Interval", "Interval")}
-              disabled={cmpOn || hourlyRange}
-              onClick={() => setMenu(menu === "interval" ? null : "interval")}>{hasHourly ? t("1ч", "1s", "1h") : effInterval}</button>
-            {menuPanel("interval", [["H", "Час", "Soat", "Hour"], ["D", "День", "Kun", "Day"], ["W", "Неделя", "Hafta", "Week"], ["M", "Месяц", "Oy", "Month"]].map(([key, ru, uz, en]) => (
-              <button key={key} type="button" className={`ac-menu-item ${barInterval === key ? "on" : ""}`}
-                onClick={() => { setBarInterval(key); setMenu(null); }}>{t(ru, uz, en)} <span>{key}</span></button>
-            )))}
+              aria-label={`${t("Интервал", "Interval", "Interval")}: ${chartInterval(effInterval).name[li]}`}
+              title={comparing ? compareDailyNote(lang) : t("Интервал", "Interval", "Interval")}
+              disabled={comparing}
+              onClick={() => setMenu(menu === "interval" ? null : "interval")}>{chartInterval(effInterval).label[li]}</button>
+            {menuPanel("interval", CHART_INTERVALS.map((item) => {
+              const allowed = intervalAllowed(item.key, range, custom);
+              return (
+                <button key={item.key} type="button" className={`ac-menu-item ${effInterval === item.key ? "on" : ""}`}
+                  disabled={!allowed} title={allowed ? undefined : intervalUnavailable(lang)}
+                  onClick={() => { setBarInterval(item.key === ownInterval ? null : item.key); setMenu(null); }}>
+                  {item.name[li]} <span>{item.minutes < 60 && item.minutes ? item.label[li] : item.key}</span></button>
+              );
+            }))}
           </div>
           <button type="button" className={`cpc-tool-btn ${cursorOn ? "active" : ""}`}
             aria-pressed={cursorOn} aria-label={t("Перекрестие и подсказки", "Kursor va ko'rsatmalar", "Crosshair and tooltips")}
@@ -1084,7 +1054,7 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
         </button>
 
         <div ref={plotRef} className="ac-plot" style={{ height: plotH }}>
-          {busy && <div className="ac-state muted">{t("Загрузка…", "Yuklanmoqda…", "Loading…")}</div>}
+          {busy && <div className="ac-state muted">{loading ? t("Загрузка…", "Yuklanmoqda…", "Loading…") : loadingBars(lang)}</div>}
           {failed && (
             <div className="ac-state">
               <p>{t("Не удалось загрузить историю цен.", "Narxlar tarixini yuklab bo'lmadi.", "Failed to load the price history.")}</p>
@@ -1097,14 +1067,19 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
             <div className="ac-state muted">
               {custom
                 ? t("За выбранный период сделок не было", "Tanlangan davrda bitim bo'lmagan", "No trades in the selected period")
-                : sessionRange
-                  ? (n === 0
-                    ? t("В последних сессиях сделок не было — часовой график недоступен",
-                        "So'nggi sessiyalarda bitim bo'lmagan — soatlik grafik mavjud emas",
-                        "No trades in the recent sessions — no hourly view to draw")
-                    : t("В последней сессии сделки были только в одном часе — линию не построить",
-                        "Oxirgi sessiyada bitimlar faqat bir soatda bo'lgan — chiziq chizib bo'lmaydi",
-                        "The last session traded in a single hour — too little for a line"))
+                : intraday.failed && barMinutes
+                  ? <>
+                      <p>{barsFailed(lang)}</p>
+                      <button className="primary-btn" type="button" onClick={intraday.retry}>
+                        {t("Повторить", "Qayta urinish", "Retry")}
+                      </button>
+                    </>
+                : barMinutes && n === 0
+                  ? noBars(barMinutes, range, lang)
+                : barMinutes && sessionRange
+                  ? t("В последней сессии сделки были только в одном интервале — линию не построить",
+                      "Oxirgi sessiyada bitimlar faqat bitta intervalda bo'lgan — chiziq chizib bo'lmaydi",
+                      "The last session traded in a single interval — too little for a line")
                   : t("История цен недоступна", "Narxlar tarixi mavjud emas", "Price history unavailable")}
             </div>
           )}
@@ -1122,7 +1097,7 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
                 </div>
               )}
 
-              <LwCanvas spec={spec} height={canvasH} lang={lang} crosshair={cursorOn} pan={!drawMode} onReady={observeChart}
+              <LwCanvas spec={spec} height={canvasH} lang={lang} crosshair={cursorOn} pan={!drawMode} followNewBars onReady={observeChart}
                 viewKey={viewKey} initialView={initialView} resetToken={resetToken} focus={focus}
                 paneTitles={synthetic ? null : [volumeTitle(changeBase, lang)]}
                 onHover={setHover} onClick={onChartClick}
@@ -1229,16 +1204,12 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
 
       <div className="ac-details">
         <div className="ac-notes">
-          {effInterval === "H" && !busy && (
-            <p className="muted" data-testid="ac-hourly-note">
-              {source.length
-                ? t(`Часовые бары — из ленты сделок биржи; хранятся с ${fmtDate(String(source[0].date).slice(0, 10), true)}, раньше почасовых данных нет.`,
-                    `Soatlik barlar — birja bitimlar lentasidan; ${fmtDate(String(source[0].date).slice(0, 10), true)} dan saqlanadi.`,
-                    `Hourly bars come from the exchange's trade feed, stored from ${fmtDate(String(source[0].date).slice(0, 10), true)}; nothing hourly exists before that.`)
-                : t("По этой бумаге часовых баров нет — сделок за последние 60 дней не было.",
-                    "Bu qog'oz bo'yicha soatlik barlar yo'q — so'nggi 60 kunda bitim bo'lmagan.",
-                    "No hourly bars for this security — it has not traded in the last 60 days.")}
-            </p>
+          {comparing && <p className="muted" data-testid="ac-compare-daily">{compareDailyNote(lang)}</p>}
+          {barMinutes === 60 && !busy && historyNavigation && (
+            <p className="muted" data-testid="ac-hourly-note">{hourlyNote(source[0].date, lang)}</p>
+          )}
+          {barMinutes && barMinutes < 60 && !busy && (
+            <p className="muted" data-testid="ac-minute-note">{minuteNote(intraday.since, lang)}</p>
           )}
           {patternsWanted && (patternsAvailable || patternsOn.cycle ? (
             <PatternList data={patternData} signals={shownPatterns} lang={lang} visibleFrom={visFrom} visibleTo={visTo}
@@ -1251,9 +1222,9 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
               }} />
           ) : (
             <p className="pattern-note muted" data-testid="pattern-list">
-              {t("Паттерны строятся по дневным свечам в сумах — без сравнения, недельных баров и синтетических видов.",
-                 "Patternlar kunlik shamlarda quriladi — taqqoslash, haftalik barlar va sintetik turlarsiz.",
-                 "Patterns are read off daily bars in сум — not while comparing, on weekly bars or synthetic types.")}
+              {t("Паттерны строятся по дневным свечам в сумах — без сравнения, других интервалов и синтетических видов.",
+                 "Patternlar kunlik shamlarda quriladi — taqqoslash, boshqa intervallar va sintetik turlarsiz.",
+                 "Patterns are read off daily bars in сум — not while comparing, on other intervals or synthetic types.")}
             </p>
           ))}
           {visFrom && (

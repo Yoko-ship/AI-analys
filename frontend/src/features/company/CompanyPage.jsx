@@ -55,10 +55,6 @@ function CompanyPage({ ticker, securitiesMap, language, onBack, onOpenCompany, o
   // The market's latest session: the chart's preset periods end on it, as the
   // board's do (lib/periods.js).
   const [priceAsOf, setPriceAsOf] = React.useState(null);
-  // Hourly bars from the exchange's executions log (/api/intraday) — what 1Д
-  // draws and what 1Н mixes with daily closes. They stay lazy until one of
-  // those ranges is selected; the default annual chart cannot use them.
-  const [intraday, setIntraday] = React.useState(null);
   // The button's identity, not a month count: 1Н and 1М both fetch one month,
   // and YTD's month count moves through the year. `chartRangeMonths` turns it
   // into what the endpoint understands.
@@ -229,19 +225,6 @@ function CompanyPage({ ticker, securitiesMap, language, onBack, onOpenCompany, o
       .finally(() => { if (alive) setPriceLoading(false); });
     return () => { alive = false; };
   }, [ticker, priceArchiveMonths, priceRetry]);
-
-  React.useEffect(() => {
-    if (!ticker || !["1d", "1w"].includes(priceRange)) return undefined;
-    let alive = true;
-    setIntraday(null);
-    // Failure degrades, never blocks: with no bars the 1Н button draws daily
-    // closes exactly as before, and 1Д says the bank is still empty.
-    fetch(`/api/intraday/${encodeURIComponent(ticker)}?days=8`)
-      .then((r) => r.json())
-      .then((d) => { if (alive) setIntraday(d.ok ? (d.points || []) : []); })
-      .catch(() => { if (alive) setIntraday([]); });
-    return () => { alive = false; };
-  }, [ticker, priceRange]);
 
   // Metrics are the server's job (ТЗ §3, second principle: one calc layer, and
   // the screen is not one of its implementations). The page reads `quality`
@@ -560,14 +543,14 @@ function CompanyPage({ ticker, securitiesMap, language, onBack, onOpenCompany, o
         )}
         {tab === "overview" && (
           <CompanyOverviewTab isAdmin={isAdmin} sec={sec} ticker={ticker} priceHistory={priceHistory} priceLoading={priceLoading}
-            priceAdjustments={priceAdjustments} priceAsOf={priceAsOf} intraday={intraday}
+            priceAdjustments={priceAdjustments} priceAsOf={priceAsOf}
             compare={{
               peers: comparePeers, securitiesMap, selected: compareTickers,
               onToggle: toggleCompare, onClear: clearCompare,
               series: compareLines, loading: compareLoading,
             }}
             onExpandChart={onOpenChart
-              ? () => onOpenChart(ticker, { range: priceRange,
+              ? (interval) => onOpenChart(ticker, { range: priceRange, interval,
                                             type: "line", compare: compareTickers,
                                             indicators: [], fin: [], from: "", to: "" })
               : null}
@@ -589,12 +572,12 @@ function CompanyPage({ ticker, securitiesMap, language, onBack, onOpenCompany, o
             <h3 className="section-heading" style={{ marginBottom: 16 }}>{lang === "ru" ? `История цен — ${ticker}` : `Price History — ${ticker}`}</h3>
             <CompanyPriceChart history={priceHistory} loading={priceLoading} range={priceRange} onRangeChange={setPriceRange} lang={lang}
               asOf={priceAsOf}
-              intraday={intraday} quality={metrics?.quality} metricsWindows={metrics?.ma_windows}
+              quality={metrics?.quality} metricsWindows={metrics?.ma_windows}
               ticker={ticker} compare={compareLines} compareLoading={compareLoading}
               compareTools={{ peers: comparePeers, securitiesMap, selected: compareTickers,
                               onToggle: toggleCompare, onClear: clearCompare }}
               onExpand={onOpenChart
-                ? () => onOpenChart(ticker, { range: priceRange,
+                ? (interval) => onOpenChart(ticker, { range: priceRange, interval,
                                               type: "line", compare: compareTickers,
                                               indicators: [], fin: [], from: "", to: "" })
                 : null} />

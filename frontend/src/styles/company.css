@@ -516,6 +516,17 @@
 /* Interactive price chart */
 .company-chart-wrap { position: relative; }
 .company-chart-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+/* Candle intervals, one row above the periods. On a phone it scrolls sideways
+   instead of wrapping, so the chart does not move down. */
+.cpc-intervals { display: flex; gap: 2px; max-width: 100%; margin-bottom: 8px; overflow-x: auto; scrollbar-width: none; position: relative; }
+.cpc-intervals::-webkit-scrollbar { display: none; }
+.cpc-interval { flex: 0 0 auto; min-width: 38px; height: 30px; padding: 0 9px; border: 1px solid transparent; border-radius: 7px; background: none; color: var(--text-secondary, var(--text-muted)); font: inherit; font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; }
+.cpc-interval:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-2, rgba(127,127,127,.09)); }
+.cpc-interval.active { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); background: var(--accent-light); }
+.cpc-interval:disabled { opacity: .38; cursor: not-allowed; }
+.cpc-interval:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.cpc-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px 12px; text-align: center; font-size: 14px; }
+.cpc-tier-note.cpc-interval-note { margin: 0 0 10px; }
 .cpc-history-status { display:flex; flex-direction:column; gap:4px; margin:0 0 12px; padding:10px 12px; border:1px solid var(--border); border-radius:8px; color:var(--text-secondary); font-size:12px; line-height:1.6; overflow-wrap:anywhere; }
 .cpc-history-status strong { color:var(--text); font-variant-numeric:tabular-nums; }
 .cpc-history-gap { color:var(--text-secondary); }

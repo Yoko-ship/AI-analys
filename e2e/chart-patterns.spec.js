@@ -3,6 +3,10 @@
 // difference from chance when there is one — and absent, with the reason, on
 // a security that trades too rarely to have shapes.
 import { test, expect } from "@playwright/test";
+import { MEMBER, signIn } from "./member.js";
+
+// The website shows a chart to a signed-in reader only.
+test.beforeEach(({ page }) => signIn(page));
 
 const TICKER = "UNVB";
 const SECURITY = { name: "Universal Bank", company_name: "Universal Bank", security_type: "stock",
@@ -77,7 +81,7 @@ async function mock(page, status, asked = [], ticker = TICKER) {
     }
     if (p === `/api/company/${ticker}/metrics`) return json({ ok: true, quality: { candles_enabled: true } });
     if (p === `/api/securities/${ticker}/info`) return json({ ok: true, security });
-    if (p === "/api/auth/me") return json({ user: null }, 401);
+    if (p === "/api/auth/me") return json({ user: MEMBER });
     return json({});
   });
 }

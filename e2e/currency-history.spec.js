@@ -1,4 +1,9 @@
 import { test, expect } from '@playwright/test';
+import { MEMBER, signIn } from './member.js';
+
+// The website shows the rates to a signed-in reader only.
+test.beforeEach(({ page }) => signIn(page));
+
 const month = Array.from({length:31}, (_,i) => ({date:new Date(Date.UTC(2026,8,29+i)).toISOString().slice(0,10),value:11806.97+i*197.05/30,effective_date:new Date(Date.UTC(2026,8,29+i)).toISOString().slice(0,10)}));
 const history = (ccy='USD', days=30) => ({ok:true,ccy,days,start:'2026-09-29',end:'2026-10-29',source:'cbu.uz',source_url:'https://cbu.uz/ru/arkhiv-kursov-valyut/',missing_days:0,points:days===30?month:month.slice(-8),summary:{latest:12004.02,latest_date:'2026-10-29',latest_effective_date:'2026-10-29',change:197.05,change_pct:1.66893,min:11806.97,max:12004.02}});
 async function setup(page, {language='en',theme='light',mode='normal'}={}) {
@@ -31,7 +36,7 @@ async function setup(page, {language='en',theme='light',mode='normal'}={}) {
   }
   if(path==='/api/currency/rates') return route.fulfill({json:{ok:true,date:'29.10.2026',rates:[{ccy:'USD',rate:12004.02,nominal:1},{ccy:'EUR',rate:13361.67,nominal:1},{ccy:'RUB',rate:148.8,nominal:1}]}});
   if(path==='/api/bank-fx') return route.fulfill({json:{ok:true,banks:[{bank_code:'asia',bank_name:'Asia Alliance Bank',rates:{USD:{BANK:{buy:11920,sell:12010}},EUR:{BANK:{buy:13000,sell:13400}}}}]}});
-  if(path==='/api/auth/me') return route.fulfill({status:401,json:{}});
+  if(path==='/api/auth/me') return route.fulfill({json:{user:MEMBER}});
   return route.fulfill({json:{ok:true,items:[]}});
  });
  await page.goto('/currency');

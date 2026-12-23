@@ -1,0 +1,234 @@
+"""Past sessions fill the minute chart, uzse.uz asked first.
+
+The store holds minutes from the day it is released. Older sessions are read back
+at night, after the evening run: uzse.uz's trade feed answers for a past date, and
+openinfo.uz stands in for a day it cannot return whole. A past session costs
+60-217 of the 25 requests a minute uzse.uz allows, and ~30 full walks a day got the
+server blocked in September 2026, so what a night may read is limited.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+import trade_stats as ts
+from collectors.financials import delivery, trading
+from collectors.openinfo import market_fallback as archive
+
+TASHKENT = timezone(timedelta(hours=5))
+EVENING = datetime(2026, 12, 23, 21, 30, tzinfo=TASHKENT)   # a Wednesday
+ISIN = "UZ7043200003"
+
+
+def _trade(day, n=1, **over):
+    return {"id": int(day) * 100 + n, "header": f"0910DATS{n:010d}0901009010120{day}100100000G 0000",
+            "trade_date": day, "trade_number": n, "issue_code": ISIN, "market_id": "STK", "board_id": "G1",
+            "trade_price": "13200", "trade_quantity": 2, "trading_value": "26400", **over}
+
+
+class Night:
+    """One evening: what each source answers, what it cost, what was pushed."""
+
+    def __init__(self, monkeypatch):
+        self.time, self.walk_seconds = 0.0, 300.0
+        self.uzse, self.openinfo = {}, {}
+        self.asked, self.pushed, self.refuse = [], [], False
+        monkeypatch.setenv("UZSE_ENABLED", "1")
+        monkeypatch.setattr(trading, "_clock", lambda: self.time)
+        monkeypatch.setattr(trading, "SESSION_DATE", None)
+        monkeypatch.setattr(ts, "fetch_day_trades", self._day_trades)
+        monkeypatch.setattr(archive, "fetch_session_bars", self._session_bars)
+        monkeypatch.setattr(delivery, "_post", self._post)
+
+    def _day_trades(self, day, **_):
+        self.asked.append(("uzse.uz", day))
+        self.time += self.walk_seconds
+        return self.uzse.get(day, [_trade(day)])
+
+    def _session_bars(self, iso):
+        day = iso.replace("-", "")
+        self.asked.append(("openinfo.uz", day))
+        return self.openinfo.get(day, {"bars": [], "minutes": ts.minute_bars([_trade(day)])})
+
+    def _post(self, path, body):
+        if self.refuse:
+            return 1
+        self.pushed += [(b["date"], b["source"]) for b in body.get("minute_bars", [])]
+        return 0
+
+    def run(self, started=EVENING, took=1000.0):
+        self.asked, self.pushed, self.time = [], [], took
+        trading.fill_minute_history(started, 0.0)
+        return self.pushed
+
+
+@pytest.fixture
+def night(monkeypatch):
+    return Night(monkeypatch)
+
+
+def test_uzse_is_asked_first_and_two_sessions_a_run(night):
+    assert night.run() == [("20261222", "uzse.uz"), ("20261221", "uzse.uz")]
+    assert night.asked == [("uzse.uz", "20261222"), ("uzse.uz", "20261221")]
+    # What landed is not asked for again; Sunday the 20th never is.
+    assert night.run() == [("20261219", "uzse.uz"), ("20261218", "uzse.uz")]
+
+
+@pytest.mark.parametrize("answer", [None, []])
+def test_openinfo_stands_in_for_a_day_uzse_did_not_return(night, answer):
+    """An empty answer is no proof of a day without trades: a filter that stopped
+    working looks the same."""
+    night.uzse["20261222"] = answer
+    assert night.run() == [("20261222", "openinfo.uz"), ("20261221", "uzse.uz")]
+    assert night.asked[:2] == [("uzse.uz", "20261222"), ("openinfo.uz", "20261222")]
+
+
+def test_a_day_both_sources_leave_empty_is_settled_and_costs_no_place(night):
+    night.uzse["20261222"], night.openinfo["20261222"] = [], {"bars": [], "minutes": []}
+    assert [day for day, _ in night.run()] == ["20261221", "20261219"]
+    night.run()
+    assert ("uzse.uz", "20261222") not in night.asked
+
+
+def test_a_day_neither_source_returns_is_never_stored_and_never_blocks_the_rest(night):
+    night.uzse["20261222"], night.openinfo["20261222"] = None, None
+    assert [day for day, _ in night.run()] == ["20261221", "20261219"]
+    # It goes to the back of the queue, and is not asked for every night for ever.
+    assert [day for day, _ in night.run()] == ["20261218", "20261217"]
+    tried = 0
+    for _ in range(60):
+        night.run()
+        tried += ("uzse.uz", "20261222") in night.asked
+    assert 1 <= tried < trading.FILL_TRIES
+    night.run()
+    assert night.asked == []             # everything else is in: a night costs nothing
+
+
+def test_minutes_the_site_did_not_take_are_asked_for_again(night):
+    night.refuse = True
+    assert night.run() == [] and night.asked == [("uzse.uz", "20261222")]   # the site is down: stop
+    night.refuse = False
+    assert ("20261222", "uzse.uz") in night.run()
+
+
+@pytest.mark.parametrize("started, took", [
+    (EVENING.replace(hour=16, minute=10), 60.0),   # uzse.uz is still publishing the day
+    (EVENING.replace(hour=9), 60.0),
+    (EVENING, 1801.0),                             # the service is stopped at 60 minutes
+])
+def test_the_history_waits_for_a_quiet_evening(night, started, took):
+    assert night.run(started, took) == [] and night.asked == []
+
+
+def test_a_slow_exchange_gets_no_second_session(night):
+    night.walk_seconds = 700.0
+    assert night.run() == [("20261222", "uzse.uz")]
+
+
+def test_a_walk_cut_short_by_the_clock_is_not_a_day(night):
+    night.walk_seconds, night.uzse["20261222"] = 1300.0, None
+    assert night.run() == [] and night.asked == [("uzse.uz", "20261222")]
+
+
+def test_the_evening_run_settles_its_own_day(night, monkeypatch):
+    """The 21:30 walk has read the whole session: reading it again tomorrow would
+    be 60-217 requests for nothing. The 16:10 one has not (uzse.uz is hours late)."""
+    from collectors.financials import market
+    monkeypatch.setattr(market, "SKIP_QUOTES", True)
+    monkeypatch.setattr(market, "board_securities", list)
+    monkeypatch.setattr(ts, "fetch_trade_stats", lambda: {
+        "reachable": True, "complete": True, "trade_date": "20261223", "stats": {ISIN: {"isin": ISIN}},
+        "intraday": [], "minutes": ts.minute_bars([_trade("20261223")])})
+    tomorrow = EVENING + timedelta(days=1)
+    monkeypatch.setattr(trading, "_now", lambda: EVENING.replace(hour=16, minute=27))
+    assert trading.push_trade_stats() == 0
+    assert night.pushed == [("20261223", "uzse.uz")]
+    assert "20261223" in trading._days_to_fill(tomorrow)
+    monkeypatch.setattr(trading, "_now", lambda: EVENING.replace(minute=47))
+    assert trading.push_trade_stats() == 0
+    assert "20261223" not in trading._days_to_fill(tomorrow)
+
+
+def test_the_manual_backfill_writes_hours_and_minutes(night, monkeypatch):
+    posted = []
+    monkeypatch.setattr(trading, "_now", lambda: EVENING)
+    monkeypatch.setattr(delivery, "_post", lambda path, body: posted.append(body) or 0)
+    night.uzse["20261222"] = None
+    assert trading.backfill_intraday(1) == 0
+    # The stand-in for the 22nd holds minutes only; the 23rd has both.
+    assert [sorted(body) for body in posted] == [["minute_bars"], ["history", "intraday", "rows"], ["minute_bars"]]
+    assert [b["source"] for body in posted for b in body.get("minute_bars", [])] == ["openinfo.uz", "uzse.uz"]
+
+
+# ── One past session from uzse.uz ─────────────────────────────────────────────
+
+@pytest.mark.parametrize("trades, expected", [
+    (0, ["trades", "heartbeat", "fill"]),
+    (1, ["trades", "heartbeat"]),                          # a failed run reads nothing more
+])
+def test_the_history_is_read_after_the_run_has_reported(monkeypatch, trades, expected):
+    import collectors.financials.cli as cli
+    calls = []
+    monkeypatch.setattr(trading, "push_trade_stats", lambda: calls.append("trades") or trades)
+    monkeypatch.setattr(delivery, "push_heartbeat", lambda status: calls.append("heartbeat"))
+    monkeypatch.setattr(trading, "fill_minute_history", lambda started, begun: calls.append("fill"))
+    monkeypatch.setattr("sys.argv", ["collector_financials.py", "--trades-only", "--no-otc"])
+    assert cli.main() == trades
+    assert calls == expected
+
+
+class _Feed:
+    def __init__(self, pages):
+        self.pages, self.calls = pages, 0
+
+    def get(self, url, *, params, **kwargs):
+        self.calls += 1
+        body = self.pages[min(params["page"], len(self.pages)) - 1]
+
+        class Answer:
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                if isinstance(body, Exception):
+                    raise body
+                return body
+        return Answer()
+
+
+def _page(rows, pages=2):
+    return {"results": rows, "meta": {"total_pages": pages}}
+
+
+@pytest.fixture
+def no_waiting(monkeypatch):
+    slept = []
+    monkeypatch.setattr(ts.time, "sleep", slept.append)
+    return slept
+
+
+def test_a_past_day_is_read_to_its_last_page(no_waiting):
+    feed = _Feed([_page([_trade("20261222", 2)]), _page([_trade("20261222", 1), _trade("20261222", 2)])])
+    assert [t["trade_number"] for t in ts.fetch_day_trades("20261222", session=feed)] == [2, 1]
+    assert ts.fetch_day_trades("20261220", session=_Feed([_page([], 1)])) == []
+
+
+@pytest.mark.parametrize("pages", [
+    [_page([_trade("20261222")]), ValueError("an HTML throttle page")],
+    [_page([_trade("20261222")]), {"error": "busy"}],
+    [_page([_trade("20261222")]), _page([])],                    # a page that must hold trades
+    [{"results": [_trade("20261222")]}],                          # does not say how many pages there are
+    [_page([_trade("20261222")]), _page([_trade("20261223", 9)])],  # the date filter was not honoured
+])
+def test_a_past_day_is_whole_or_nothing(no_waiting, pages):
+    assert ts.fetch_day_trades("20261222", session=_Feed(pages)) is None
+
+
+def test_a_past_day_is_dropped_at_the_page_limit_and_at_the_deadline(no_waiting):
+    pages = [_page([_trade("20261222", n)], 3) for n in (3, 2, 1)]
+    assert ts.fetch_day_trades("20261222", session=_Feed(pages), max_pages=2) is None
+    ticks = iter([False, False, True])
+    feed = _Feed(pages)
+    assert ts.fetch_day_trades("20261222", session=feed, expired=lambda: next(ticks)) is None
+    assert feed.calls == 2

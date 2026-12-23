@@ -114,6 +114,36 @@ class TestTheFeedRollUp:
         ]) == []
 
 
+class TestTheMinuteRollUp:
+    def test_a_real_feed_page_gives_its_minute(self):
+        """uzse.uz states no ready candles, but every execution carries its second:
+        the recorded page is the closing auction of 25.09.2026, 16:02:11-13."""
+        import json
+        from pathlib import Path
+        rows = json.loads((Path(__file__).parent / "fixtures" / "uzse_executions_20260925.json")
+                          .read_text(encoding="utf-8"))
+        bars = ts.minute_bars(rows)
+        assert {(b["date"], b["minute"]) for b in bars} == {("20260925", 16 * 60 + 2)}
+        assert sum(b["quantity"] for b in bars) == sum(r["trade_quantity"] for r in rows)
+        assert sum(b["turnover"] for b in bars) == pytest.approx(sum(float(r["trading_value"]) for r in rows))
+
+    def test_the_minute_is_the_clocks_and_its_edges_follow_the_trades(self):
+        same_second = [{**_trade("100105", 103, 1, 103), "trade_number": 8},
+                       {**_trade("100105", 102, 1, 102), "trade_number": 7}]
+        bars = ts.minute_bars([_trade("100130", 101, 1, 101), *same_second,
+                               _trade("100100", 104, 2, 208), _trade("100059", 100, 3, 300)])
+        assert [b["minute"] for b in bars] == [600, 601]
+        assert (bars[1]["open"], bars[1]["high"], bars[1]["low"], bars[1]["close"]) == (104, 104, 101, 101)
+        [tied] = ts.minute_bars(same_second)
+        assert (tied["open"], tied["close"]) == (102, 103)
+
+    @pytest.mark.parametrize("off", [{"board_id": "T1"}, {"board_id": "NC"}, {"market_id": "RPO"}])
+    def test_deals_off_the_board_print_no_bar_at_any_interval(self, off):
+        rows = [_trade("100100", 98, 10, 980), {**_trade("100200", 55, 9, 495), **off}]
+        assert [(b["minute"], b["quantity"]) for b in ts.minute_bars(rows)] == [(601, 10)]
+        assert [(b["hour"], b["quantity"]) for b in ts.hourly_bars(rows)] == [(10, 10)]
+
+
 @pytest.fixture()
 def store(tmp_path, monkeypatch):
     """A scratch catalog DB, so the suite never writes the real one."""
@@ -179,6 +209,129 @@ class TestTheStore:
         assert len(catalogue_market_store.get_intraday_history(ISIN, days=1)) == 2
 
 
+def _minute(minute, close, quantity=1.0, *, source="uzse.uz", day=None, **over):
+    return {"isin": ISIN, "date": day or _day(), "minute": minute, "open": close, "high": close, "low": close,
+            "close": close, "quantity": quantity, "turnover": close * quantity, "source": source, **over}
+
+
+class TestTheMinuteStore:
+    def stored(self, days=7):
+        return [(r["trade_date"], r["minute"], r["close_price"], r["quantity"], r["source"])
+                for r in catalogue_market_store.get_minute_history(ISIN, days)]
+
+    def test_a_minute_only_grows(self, store):
+        """uzse.uz has published hours late (07.08.2026): a read that knows fewer
+        trades of a minute than the stored one must not replace it."""
+        save = catalogue_market_store.bulk_upsert_minute_history
+        save([_minute(601, 100, 5, source="openinfo.uz")])
+        save([_minute(601, 90, 3)])
+        assert self.stored() == [(_day(), 601, 100, 5, "openinfo.uz")]
+        save([_minute(601, 101, 5)])                          # the same trades: uzse.uz orders them
+        save([_minute(601, 99, 5, source="openinfo.uz")])
+        assert self.stored() == [(_day(), 601, 101, 5, "uzse.uz")]
+        save([_minute(601, 102, 6, source="openinfo.uz")])    # a trade more
+        assert self.stored() == [(_day(), 601, 102, 6, "openinfo.uz")]
+        save([_minute(601, 102, 6, source="openinfo.uz")])
+        assert len(self.stored()) == 1
+
+    def test_one_batch_may_name_a_minute_twice(self, store):
+        assert catalogue_market_store.bulk_upsert_minute_history(
+            [_minute(601, 100, 5), _minute(601, 90, 3)]) == 1
+        assert self.stored()[0][2:4] == (100, 5)
+
+    def test_old_minutes_are_pruned(self, store):
+        old = _day(catalogue_market_store.INTRADAY_KEEP_DAYS + 5)
+        catalogue_market_store.bulk_upsert_minute_history([_minute(601, 100, day=old)])
+        catalogue_market_store.bulk_upsert_minute_history([_minute(601, 100)])
+        conn = catalogue_storage.get_catalog_conn()
+        assert [r["trade_date"] for r in conn.execute("SELECT trade_date FROM catalog_minute_history")] == [_day()]
+        conn.close()
+
+    @pytest.mark.parametrize("wrong", [{"isin": ""}, {"date": "x"}, {"minute": 1440}, {"minute": None},
+                                       {"close": 0}, {"quantity": 0}, {"open": None}, {"source": "example.com"}])
+    def test_a_row_that_states_nothing_is_not_stored(self, store, wrong):
+        assert catalogue_market_store.bulk_upsert_minute_history([{**_minute(601, 100), **wrong}]) == 0
+
+    def test_an_off_session_day_loses_its_minutes_too(self, store):
+        catalogue_market_store.bulk_upsert_minute_history([_minute(601, 100)])
+        assert catalogue_market_store.purge_off_session_days(
+            frozenset({(ISIN, _day())})) == {"catalog_minute_history": 1}
+
+
+class TestTheIntervals:
+    DAY = [_minute(m, c, q) for m, c, q in
+           [(601, 100, 5), (603, 110, 1), (604, 90, 2), (605, 95, 1), (629, 97, 1), (630, 99, 4), (960, 120, 3)]]
+
+    @pytest.fixture()
+    def client(self, store, monkeypatch, authenticated_reader):
+        async def _isin(_ticker):
+            return ISIN
+        monkeypatch.setattr(subject_server_market_history, '_resolve_isin', _isin)
+        return TestClient(api.app)
+
+    @pytest.mark.parametrize("interval, buckets", [
+        (1, ["10:01", "10:03", "10:04", "10:05", "10:29", "10:30", "16:00"]),
+        (3, ["10:00", "10:03", "10:27", "10:30", "16:00"]),
+        (5, ["10:00", "10:05", "10:25", "10:30", "16:00"]),
+        (10, ["10:00", "10:20", "10:30", "16:00"]),
+        (15, ["10:00", "10:15", "10:30", "16:00"]),
+        (30, ["10:00", "10:30", "16:00"]),
+        (60, ["10:00", "16:00"]),
+    ])
+    def test_every_interval_is_the_same_trades(self, client, interval, buckets):
+        """Buckets sit on the clock, a quiet one has no bar, and a day's volume
+        is one number at every interval."""
+        yesterday = [{**bar, "date": _day(1)} for bar in self.DAY]
+        catalogue_market_store.bulk_upsert_minute_history(self.DAY + yesterday)
+        body = client.get(f"/api/intraday/URTS?days=8&interval={interval}").json()
+        iso = [f"{d[:4]}-{d[4:6]}-{d[6:]}" for d in (_day(1), _day())]
+        assert [p["date"] for p in body["points"]] == [f"{d}T{b}" for d in iso for b in buckets]
+        assert (body["interval"], body["minutes_from"]) == (interval, iso[0])
+        today = [p for p in body["points"] if p["date"] > iso[1]]
+        assert sum(p["volume"] for p in today) == 17
+        assert sum(p["value"] for p in today) == pytest.approx(sum(b["turnover"] for b in self.DAY))
+
+    def test_a_bucket_opens_on_its_first_minute_and_closes_on_its_last(self, client):
+        catalogue_market_store.bulk_upsert_minute_history(self.DAY)
+        first = client.get("/api/intraday/URTS?interval=5").json()["points"][0]
+        assert (first["open"], first["high"], first["low"], first["close"], first["volume"]) == (100, 110, 90, 90, 8)
+
+    @pytest.mark.parametrize("hour_quantity, shown", [(13, 14), (14, 14), (20, 20)])
+    def test_the_hour_takes_the_fuller_record_of_the_day(self, client, hour_quantity, shown):
+        """The stored hourly bars reach further back than the minutes do. A tie goes
+        to the minutes, so 1ч agrees with M30."""
+        catalogue_market_store.bulk_upsert_minute_history([_minute(601, 100, 14)])
+        catalogue_market_store.bulk_upsert_intraday_history([
+            {"isin": ISIN, "date": _day(), "hour": 10, "open": 1, "high": 1, "low": 1, "close": 1,
+             "quantity": hour_quantity, "turnover": hour_quantity},
+            {"isin": ISIN, "date": _day(1), "hour": 15, "close": 99, "quantity": 1, "turnover": 99}])
+        points = client.get("/api/intraday/URTS?interval=60").json()["points"]
+        assert [p["date"][-5:] for p in points] == ["15:00", "10:00"]
+        assert (points[1]["volume"], points[1]["close"]) == (shown, 1 if hour_quantity > 14 else 100)
+
+    def test_a_security_without_minutes_says_so(self, client):
+        body = client.get("/api/intraday/URTS?interval=5").json()
+        assert (body["ok"], body["points"], body["minutes_from"]) == (True, [], None)
+
+    @pytest.mark.parametrize("interval", ["2", "0", "61", "x"])
+    def test_an_interval_the_chart_does_not_offer_is_refused(self, client, interval):
+        assert client.get(f"/api/intraday/URTS?interval={interval}").status_code == 422
+
+    def test_the_push_stores_minutes_beside_the_rest(self, store):
+        import asyncio
+        from server.ingestion.routes import AdminQuotesRequest, api_admin_quotes
+        from collection_ops.model import outcome
+        answer = asyncio.run(api_admin_quotes(AdminQuotesRequest(minute_bars=self.DAY)))
+        assert "errors" not in answer
+        # A push of minutes alone is a write the collection report counts.
+        run = {"invocation": "x", "result": "success", "exit_code": 0, "receipts": [
+            {"stage": "/api/admin/quotes", "ok": True, "phase": "publication",
+             "counts": {k: n for k, n in answer.items() if type(n) is int}}]}
+        assert outcome(run)["publication"] == "acknowledged"
+        assert sum(n for n in answer.values() if type(n) is int) == 7
+        assert len(catalogue_market_store.get_minute_history(ISIN, 1)) == 7
+
+
 class TestTheEndpoint:
     @pytest.fixture()
     def client(self, monkeypatch):
@@ -200,6 +353,7 @@ class TestTheEndpoint:
         assert point["date"] == "2026-08-17T10:00"
         assert point["close"] == pytest.approx(101.0)
         assert point["value"] == pytest.approx(1518.0)
+        assert set(body) == {"ok", "ticker", "isin", "points"}   # as before the intervals
 
     def test_an_unknown_ticker_is_a_404(self, monkeypatch, authenticated_reader):
         async def _no_isin(_ticker):

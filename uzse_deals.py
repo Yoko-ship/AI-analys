@@ -26,6 +26,10 @@ matched (DEPLOY.md). ``as_of`` is therefore the newest execution in the feed, no
 the clock, and openinfo's hourly read (collectors/financials/trading.py) stays
 beside this one: the store keeps whichever knows the later trades. A security
 whose trade numbers have a hole is left to that read as well.
+
+The same kept trades are the chart's minute bars, at no further request. What the
+site has acknowledged is remembered per security (``uzse-session-minutes.json``)
+and sent again from that minute on, inclusive: it may have been still in progress.
 """
 from __future__ import annotations
 
@@ -65,6 +69,20 @@ def _state_path() -> Path:
     return uzse_access._state_dir() / "uzse-session-deals.json"
 
 
+def _sent_path() -> Path:
+    return _state_path().with_name("uzse-session-minutes.json")
+
+
+def _write(path: Path, state: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(json.dumps(state, separators=(",", ":")), encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def _load(day: str) -> tuple[dict[int, dict], bool]:
     """(the day's trades by id, whether they reach the start of the session)."""
     try:
@@ -79,15 +97,7 @@ def _load(day: str) -> tuple[dict[int, dict], bool]:
 
 
 def _save(day: str, trades: dict[int, dict], complete: bool) -> None:
-    path = _state_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    try:
-        tmp.write_text(json.dumps({"day": day, "complete": complete, "trades": list(trades.values())},
-                                  separators=(",", ":")), encoding="utf-8")
-        os.replace(tmp, path)
-    finally:
-        tmp.unlink(missing_ok=True)
+    _write(_state_path(), {"day": day, "complete": complete, "trades": list(trades.values())})
 
 
 def _read_page(session, day: str, page: int) -> tuple[dict[int, dict], bool]:
@@ -205,8 +215,41 @@ def _newest_moment(trades, now: datetime) -> datetime | None:
     return min(datetime.strptime(max(moments), "%Y%m%d%H%M%S").replace(tzinfo=TASHKENT), now)
 
 
-def read_session_deals(now: datetime, session: Any = None) -> list[dict]:
-    """Each security's deals today as far as uzse.uz has published them.
+def _sent_minutes(day: str) -> dict[str, int]:
+    """The last minute of each security the site has acknowledged that day."""
+    try:
+        state = json.loads(_sent_path().read_text(encoding="utf-8"))
+        if state["day"] == day:
+            return {str(isin): int(minute) for isin, minute in state["sent"].items()}
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        log.warning("uzse deals: the record of sent minutes is unreadable, sending the day again: %s", exc)
+    return {}
+
+
+def unsent_minutes(bars: list[dict]) -> list[dict]:
+    """The bars of one day the site may not hold yet.
+
+    Kept per security: one withheld for a hole in its trades has older minutes
+    to send once it is whole.
+    """
+    if not bars:
+        return []
+    sent = _sent_minutes(bars[0]["date"])
+    return [bar for bar in bars if bar["minute"] >= sent.get(bar["isin"], 0)]
+
+
+def minutes_landed(bars: list[dict]) -> None:
+    """Record that the site took these bars, listed oldest first per security."""
+    day = bars[0]["date"]
+    _write(_sent_path(), {"day": day, "sent": {**_sent_minutes(day),
+                                               **{bar["isin"]: bar["minute"] for bar in bars}}})
+
+
+def read_session(now: datetime, session: Any = None) -> dict[str, list[dict]]:
+    """Today's session as far as uzse.uz has published it: each security's
+    ``deals`` and, from the same trades, its one-minute bars (``minutes``).
 
     Empty when that is not known in full: the start of the session is not
     reached yet, or the feed could not be read on this run.
@@ -218,20 +261,21 @@ def read_session_deals(now: datetime, session: Any = None) -> list[dict]:
              "" if complete else ", the start of the session not reached yet",
              f", the newest is {(now - as_of).total_seconds() / 60:.0f} min old" if as_of else "")
     if walk.failed or not complete or as_of is None:
-        return []
+        return {"deals": [], "minutes": []}
     grouped: dict[str, list[dict]] = defaultdict(list)
     for trade in trades.values():
         grouped[str(trade["issue_code"] or "").upper()].append(trade)
-    deals, broken = [], []
+    deals, whole, broken = [], [], []
     for isin, rows in sorted(grouped.items()):
         if not isin or not _whole(rows):
             broken.append(isin or "?")
             continue
+        whole += rows
         deal = archive_market._session_deal(
-            isin, [row for row in rows if row["market_id"] in ("STK", "BND")], as_of, SOURCE)
+            isin, [row for row in rows if row["market_id"] in ts.BOARD_MARKETS], as_of, SOURCE)
         if deal:
             deals.append(deal)
     if broken:
         log.warning("uzse deals: %d securities left to openinfo, their trades are not whole: %s",
                     len(broken), ", ".join(broken))
-    return deals
+    return {"deals": deals, "minutes": ts.minute_bars(whole)}

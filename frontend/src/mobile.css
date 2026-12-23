@@ -1552,6 +1552,7 @@ iframe {
    switches its own copy above). */
 @media (max-width: 760px), (hover: none) and (pointer: coarse) {
   .cpc-history-desktop { display: none; }
+  .cpc-interval { min-width: 44px; height: 40px; }
   .cpc-history-touch { display: inline; }
 }
 

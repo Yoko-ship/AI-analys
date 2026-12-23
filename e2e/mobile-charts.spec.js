@@ -1,5 +1,10 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { every, minuteTrades, rolled } from './intraday-feed.js';
+import { MEMBER, signIn } from './member.js';
+
+// The website shows a chart to a signed-in reader only.
+test.beforeEach(({ page }) => signIn(page));
 
 const unvb = JSON.parse(readFileSync(new URL('./fixtures/unvb-chart-november.json', import.meta.url)));
 
@@ -21,7 +26,7 @@ async function mockChartApi(page, ticker, price, sector = 'finance') {
     if (p === `/api/price-history/${ticker}`) return json({ ok: true, points: history, adjustments: [] });
     if (p === `/api/company/${ticker}/metrics`) return json({ ok: true, quality: { candles_enabled: true } });
     if (p === `/api/securities/${ticker}/info`) return json({ ok: true, security });
-    if (p === '/api/auth/me') return json({ user: null }, 401);
+    if (p === '/api/auth/me') return json({ user: MEMBER });
     return json({});
   });
 }
@@ -99,8 +104,8 @@ for (const [ticker, width, price, sector] of [['UZMK', 320, 6800, 'manufacturing
     // A long collapsed watchlist must not leave a blank area below the plot.
     await expect.poll(() => page.locator('.ac-rail-row').count()).toBeGreaterThan(8);
     const plotBox = await page.locator('.ac-plot').boundingBox();
-    const detailsBox = await page.locator('.ac-details').boundingBox();
-    expect(detailsBox.y - plotBox.y - plotBox.height).toBeLessThanOrEqual(12);
+    const returnsBox = await page.getByTestId('period-returns').boundingBox();
+    expect(returnsBox.y - plotBox.y - plotBox.height).toBeLessThanOrEqual(12);
     await page.locator('.ac-rail-toggle').click();
     await expect(page.locator('.ac-rail-search')).toBeVisible();
     await page.locator('.ac-rail-toggle').click();
@@ -184,4 +189,48 @@ test('portrait phone full screen gives the plot the screen even if the native re
   await page.getByRole('button', { name: 'Выйти из полноэкранного режима' }).click();
   await expect(page.locator('.advanced-chart')).not.toHaveClass(/is-fullscreen/);
   await expect(page.locator('.ac-compare')).toBeVisible();
+});
+
+test('a native full screen that arrives after Escape does not bring the chart back', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    const enter = Element.prototype.requestFullscreen;
+    Element.prototype.requestFullscreen = function () {
+      return new Promise(resolve => { window.enterNow = () => { enter.call(this).then(resolve); }; });
+    };
+    document.addEventListener('fullscreenchange', () => { window.entered ||= Boolean(document.fullscreenElement); });
+  });
+  await mockChartApi(page, 'UNVB', 8200);
+  await page.goto('/chart/UNVB?type=line&range=1y');
+  await expect(page.locator('.ac-canvas')).toBeVisible();
+  await page.getByRole('button', { name: 'Развернуть график на весь экран' }).click();
+  await expect(page.locator('.advanced-chart')).toHaveClass(/is-fullscreen/);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.advanced-chart')).not.toHaveClass(/is-fullscreen/);
+  await page.evaluate(() => window.enterNow());
+  await expect.poll(() => page.evaluate(() => window.entered)).toBe(true);
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true);
+  await expect(page.locator('.advanced-chart')).not.toHaveClass(/is-fullscreen/);
+});
+
+for (const colorScheme of ['dark', 'light']) test(`390px: the interval menu fits and minute candles draw (${colorScheme})`, async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(theme => localStorage.setItem('uz_stock_analyzer_theme', theme), colorScheme);
+  await page.clock.setFixedTime(new Date('2026-12-23T12:00:00Z'));
+  await mockChartApi(page, 'URTS', 13200);
+  const trades = minuteTrades('2026-12-23', every(3));
+  await page.route('**/api/intraday/URTS?*', route => route.fulfill({ json: { ok: true, minutes_from: '2026-12-23',
+    points: rolled(trades, Number(new URL(route.request().url()).searchParams.get('interval'))) } }));
+  await page.goto('/chart/URTS?type=candle&range=1d');
+  const chart = page.locator('.ac-canvas');
+  await expect(chart).toHaveAttribute('data-visible-bars', '7');
+  await page.getByTestId('advanced-chart-interval').click();
+  const menu = page.locator('.ac-toolbar .ac-menu');
+  const box = await menu.boundingBox();
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  await menu.getByRole('button', { name: '15 минут' }).click();
+  await expect(chart).toHaveAttribute('data-visible-bars', String(rolled(trades, 15).length));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath(`urts-m15-${colorScheme}.png`) });
 });

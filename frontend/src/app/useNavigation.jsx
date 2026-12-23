@@ -1,3 +1,4 @@
+import { parseInterval } from "../lib/chartIntervals.js";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { HIDDEN_VIEWS, localizedPath, pathToView, splitLanguagePath, viewToPath } from "./routing.jsx";
 import { endPageview, trackPageview } from "../lib/track.js";
@@ -55,7 +56,7 @@ export function useNavigation({ language } = {}) {
       from: q.get("from") || "",
       to: q.get("to") || "",
       type: q.get("type") || "line",
-      interval: ["H", "W", "M"].includes(q.get("iv")) ? q.get("iv") : "D",
+      interval: parseInterval(q.get("iv")),
       indicators: list("ind"),
       fin: list("fin"),
       compare: list("cmp").map((s) => s.toUpperCase()),

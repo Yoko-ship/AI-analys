@@ -470,7 +470,7 @@ class _Feed:
 
 
 def _deals(feed, now=SEEN_AT):
-    return {d["isin"]: d for d in uzse_deals.read_session_deals(now, session=feed)}
+    return {d["isin"]: d for d in uzse_deals.read_session(now, session=feed)["deals"]}
 
 
 def test_the_deals_of_a_real_feed_page():
@@ -664,7 +664,7 @@ def _run_with_feed(page, monkeypatch, feed, answer=lambda body: 0):
 def test_the_live_board_sends_prices_first_and_then_uzses_deals(page, monkeypatch):
     status, posted = _run_with_feed(page, monkeypatch, _Feed([_trade(1), _trade(2)]))
     assert status == 0
-    assert [set(body) for _, body in posted] == [{"last_trades"}, {"rows"}, {"session_deals"}]
+    assert [set(body) for _, body in posted] == [{"last_trades"}, {"rows"}, {"session_deals"}, {"minute_bars"}]
     [deal] = posted[2][1]["session_deals"]
     assert (posted[2][0], deal["isin"], deal["trade_count"], deal["source"]) == (
         "/api/admin/quotes", ALKB, 2, "uzse.uz")
@@ -679,7 +679,76 @@ def test_prices_do_not_depend_on_the_deals(page, monkeypatch):
             raise requests.ConnectionError("the web app restarted")
         return 0
     status, posted = _run_with_feed(page, monkeypatch, _Feed([_trade(1)]), refuse)
-    assert status == 0 and "session_deals" in posted[-1][1]
+    # Nor do the minute bars depend on the deals, or anything on the minute bars.
+    assert status == 0 and [set(body) for _, body in posted[2:]] == [{"session_deals"}, {"minute_bars"}]
+
+
+# ── The same trades as minute bars ────────────────────────────────────────────
+
+def _minutes(posted):
+    return [(b["isin"], b["minute"], b["quantity"]) for _, body in posted for b in body.get("minute_bars", [])]
+
+
+def test_minute_bars_come_from_the_trades_already_read(page, monkeypatch):
+    feed = _Feed([_trade(1, at="100005"), _trade(2, at="100055"), _trade(3, at="100100"),
+                  _trade(4, at="100200", board_id="T1", trading_value="9e9"),
+                  _trade(5, AGMKP, at="100130")])
+    _, posted = _run_with_feed(page, monkeypatch, feed)
+    assert feed.pages == [1]             # what the deals cost, and not a request more
+    assert _minutes(posted) == [(AGMKP, 601, 10), (ALKB, 600, 20), (ALKB, 601, 10)]
+    assert {b["source"] for b in posted[-1][1]["minute_bars"]} == {"uzse.uz"}
+    # The next run sends from the last acknowledged minute on, which may have grown.
+    feed.trades += [_trade(6, at="100159", trade_number=5), _trade(7, at="100300", trade_number=6)]
+    _, posted = _run_with_feed(page, monkeypatch, feed)
+    assert _minutes(posted) == [(AGMKP, 601, 10), (ALKB, 601, 20), (ALKB, 603, 10)]
+    assert feed.pages == [1, 1]
+
+
+def test_no_minute_bars_until_the_start_of_the_session_is_reached(page, monkeypatch):
+    monkeypatch.setattr(uzse_deals, "MAX_PAGES", 2)
+    feed = _Feed([_trade(n, at="100000") for n in range(1, 131)])
+    assert _minutes(_run_with_feed(page, monkeypatch, feed)[1]) == []
+    assert _minutes(_run_with_feed(page, monkeypatch, feed)[1]) == [(ALKB, 600, 1300)]
+
+
+def test_a_withheld_security_sends_its_older_minutes_once_it_is_whole(page, monkeypatch):
+    other = [_trade(n, AGMKP, at=f"10{n - 100}000", trade_number=n - 100) for n in range(101, 104)]
+    feed = _Feed([_trade(1, at="100000"), _trade(3, at="103000"), *other])
+    assert {isin for isin, *_ in _minutes(_run_with_feed(page, monkeypatch, feed)[1])} == {AGMKP}
+    feed.trades.append({**_trade(2, at="101500"), "id": 9_000_200})
+    sent = _minutes(_run_with_feed(page, monkeypatch, feed)[1])
+    assert [row for row in sent if row[0] == ALKB] == [(ALKB, 600, 10), (ALKB, 615, 10), (ALKB, 630, 10)]
+    assert [row for row in sent if row[0] == AGMKP] == [(AGMKP, 630, 10)]
+
+
+@pytest.mark.parametrize("fails", ["status", "exception"])
+def test_minutes_that_did_not_arrive_are_sent_again(page, monkeypatch, fails):
+    monkeypatch.setattr(trading, "MINUTE_BATCH", 2)
+    feed = _Feed([_trade(n, at=f"10{n:02d}00") for n in range(1, 6)])
+    seen = []
+
+    def second_batch_fails(body):
+        if "minute_bars" not in body:
+            return 0
+        seen.append(body)
+        if len(seen) < 2:
+            return 0
+        if fails == "exception":
+            raise requests.ConnectionError("the web app restarted")
+        return 1
+    status, posted = _run_with_feed(page, monkeypatch, feed, second_batch_fails)
+    assert status == 0 and _minutes(posted) == [(ALKB, m, 10) for m in (601, 602, 603, 604)]
+    assert [set(body) for _, body in posted[:3]] == [{"last_trades"}, {"rows"}, {"session_deals"}]
+    # The first two landed; the last of them is repeated because it may have grown.
+    assert _minutes(_run_with_feed(page, monkeypatch, feed)[1]) == [(ALKB, m, 10) for m in (602, 603, 604, 605)]
+
+
+def test_a_new_day_starts_its_minutes_from_the_open(page, monkeypatch):
+    _run_with_feed(page, monkeypatch, _Feed([_trade(1, at="153000")]))
+    monkeypatch.setattr(uzse_live, "_now", lambda: SEEN_AT)
+    bars = uzse_deals.read_session(SEEN_AT + timedelta(days=1), session=_Feed(
+        [_trade(2, day="20261222", at="100100", trade_number=1)]))["minutes"]
+    assert [b["minute"] for b in uzse_deals.unsent_minutes(bars)] == [601]
 
 
 def test_the_trade_feed_goes_through_the_shared_queue_and_switch(monkeypatch):

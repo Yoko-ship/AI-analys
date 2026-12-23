@@ -6,8 +6,11 @@ import collectors.financials.history as collectors_financials_history
 import collectors.financials.market as collectors_financials_market
 import collectors.financials.retry as collectors_financials_retry
 import collectors.financials.settings as collectors_financials_settings
+import json
 import os
 import time
+from datetime import datetime, timedelta, timezone
+from typing import Callable
 
 import requests
 import trade_stats as ts
@@ -18,6 +21,32 @@ from collection_ops.model import receipt
 # --session-date / MARKET_SESSION_DATE: publish this finished openinfo session
 # (YYYY-MM-DD) instead of the newest one.
 SESSION_DATE: str | None = os.getenv("MARKET_SESSION_DATE") or None
+
+_clock = time.monotonic
+
+
+def _now() -> datetime:
+    return datetime.now(timezone(timedelta(hours=5)))
+
+
+# One post's minute bars; the site takes at most 20 000.
+MINUTE_BATCH = 5000
+
+
+def _post_minutes(bars: list[dict], source: str,
+                  landed: Callable[[list[dict]], None] = lambda batch: None) -> int:
+    """Send one-minute bars in batches; ``landed`` is told of each the site took."""
+    for start in range(0, len(bars), MINUTE_BATCH):
+        batch = bars[start:start + MINUTE_BATCH]
+        status = collectors_financials_delivery._post(
+            "/api/admin/quotes", {"minute_bars": [{**bar, "source": source} for bar in batch]})
+        if status:
+            collectors_financials_settings.log.error("minute bars: push of %d from %s failed", len(batch), source)
+            return status
+        landed(batch)
+    if bars:
+        collectors_financials_settings.log.info("minute bars: %d from %s pushed", len(bars), source)
+    return 0
 
 
 def _published_session() -> tuple[str | None, str | None]:
@@ -95,6 +124,7 @@ def push_trade_stats() -> int:
     behind, not minutes, and re-walking it every five minutes only multiplies
     the requests — the next scheduled run is the retry.
     """
+    started = _now()
     exchange = uzse_access.enabled() and not SESSION_DATE
     if not exchange and not SESSION_DATE:
         ready = _session_to_publish()
@@ -212,8 +242,17 @@ def push_trade_stats() -> int:
         except Exception:
             collectors_financials_settings.log.exception("quotes step failed")
             status = status or 1
+    minutes = data.get("minutes") or []
+    if minutes:
+        openinfo = data.get("source") == "openinfo"
+        try:
+            sent = _post_minutes(minutes, "openinfo.uz" if openinfo else "uzse.uz") == 0
+            # openinfo holds the whole session at the close, uzse.uz only by the evening.
+            if sent and data.get("complete") and (openinfo or started.hour >= FILL_FROM_HOUR):
+                _settle(str(data.get("trade_date")))
+        except Exception:
+            collectors_financials_settings.log.exception("minute bars push failed")
     if status == 0 and data.get("source") == "openinfo":
-        import json
         validation = data.get("validation") or {"trade_date": data.get("trade_date"), "partial": False, "withheld": []}
         status = collectors_financials_delivery._post("/api/admin/facts", {"rows": [{
             "entity_id": "_collector", "dataset": "meta", "field": "market_validation",
@@ -264,7 +303,8 @@ def push_uzse_live_prints() -> int:
 
 
 def _push_uzse_deals() -> None:
-    """The average and largest deal of the session so far, from uzse.uz's trade feed.
+    """The average and largest deal of the session so far and its new minute bars,
+    both from one read of uzse.uz's trade feed.
 
     Never fails the run: the prices are out already, and openinfo's hourly read
     (push_live_bars) fills whatever this one could not.
@@ -274,15 +314,24 @@ def _push_uzse_deals() -> None:
 
     log = collectors_financials_settings.log
     try:
-        deals = uzse_deals.read_session_deals(uzse_live._now())
+        read = uzse_deals.read_session(uzse_live._now())
+    except Exception:  # noqa: BLE001 — the prices do not depend on it
+        log.exception("live board: uzse.uz trades step failed")
+        return
+    deals = read["deals"]
+    try:
         if not deals:
-            return
-        if collectors_financials_delivery._post("/api/admin/quotes", {"session_deals": deals}):
+            pass
+        elif collectors_financials_delivery._post("/api/admin/quotes", {"session_deals": deals}):
             log.error("live board: push of the deals of %d securities failed", len(deals))
         else:
             log.info("live board: deals of %d securities pushed", len(deals))
-    except Exception:  # noqa: BLE001 — the prices do not depend on it
+    except Exception:  # noqa: BLE001 — nor do the minute bars
         log.exception("live board: uzse.uz deals step failed")
+    try:
+        _post_minutes(uzse_deals.unsent_minutes(read["minutes"]), uzse_deals.SOURCE, uzse_deals.minutes_landed)
+    except Exception:  # noqa: BLE001 — what did not land is sent again by the next run
+        log.exception("live board: minute bars step failed")
 
 
 def _add_session_totals(prints: list[dict]) -> None:
@@ -308,7 +357,7 @@ def _add_session_totals(prints: list[dict]) -> None:
 
 
 def push_live_bars() -> int:
-    """Refresh the 1Д/1Н chart's hourly bars from today's session so far.
+    """Refresh the chart's hourly and minute bars from today's session so far.
 
     The same executions back up the board's average and largest deal when
     uzse.uz's own feed is late or down (_push_uzse_deals). They ride with the bars, not as day statistics:
@@ -332,10 +381,129 @@ def push_live_bars() -> int:
     else:
         collectors_financials_settings.log.info("live bars: %d hourly bars for %s pushed, deals of %d securities",
                                                 len(bars), bars[0]["date"], len(deals))
-    return status
+    return _post_minutes(live["minutes"], "openinfo.uz") or status
+
+
+# ── The minute chart's past sessions ─────────────────────────────────────────
+# A past session is 60-217 pages of uzse.uz's feed at 25 a minute. Two a run, in
+# the two evening runs only, inside the 60 minutes the service has.
+FILL_FROM_HOUR = 21
+FILL_SESSIONS = 2
+FILL_SECONDS = 20 * 60
+FILL_AFTER_AT_MOST = 30 * 60
+# A new session is started only with the time a busy one takes (217 pages).
+FILL_ONE_SESSION = 9 * 60
+# A day neither source returns is not asked for every night for ever.
+FILL_TRIES = 5
+
+
+def _history_path():
+    return uzse_access._state_dir() / "minute-history.json"
+
+
+def _history_state() -> tuple[set[str], dict[str, int]]:
+    """(days the site holds whole, how often each other day was tried in vain).
+
+    Deleting the file costs reading the kept sessions again.
+    """
+    try:
+        state = json.loads(_history_path().read_text(encoding="utf-8"))
+        return set(state["done"]), {str(day): int(n) for day, n in state["tries"].items()}
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        collectors_financials_settings.log.warning("minute history: the record is unreadable, starting it again: %s", exc)
+    return set(), {}
+
+
+def _remember(day: str, *, done: bool) -> None:
+    held, tries = _history_state()
+    if done:
+        held.add(day)
+        tries.pop(day, None)
+    elif day not in held:
+        tries[day] = tries.get(day, 0) + 1
+    oldest = (_now().date() - timedelta(days=400)).strftime("%Y%m%d")
+    path = _history_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(json.dumps({"done": sorted(d for d in held if d > oldest),
+                                   "tries": {d: n for d, n in sorted(tries.items()) if d > oldest}}),
+                       encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _settle(day: str) -> None:
+    _remember(day, done=True)
+
+
+def _days_to_fill(now: datetime) -> list[str]:
+    """Kept days not in yet: the least tried first, the newest of those first."""
+    from catalogue.market_store import INTRADAY_KEEP_DAYS
+
+    held, tries = _history_state()
+    days = [now.date() - timedelta(days=back) for back in range(1, INTRADAY_KEEP_DAYS)]
+    wanted = [day.strftime("%Y%m%d") for day in days if day.weekday() != 6]
+    return sorted((day for day in wanted if day not in held and tries.get(day, 0) < FILL_TRIES),
+                  key=lambda day: tries.get(day, 0))
+
+
+def _past_session(day: str, expired: Callable[[], bool] = lambda: False) -> dict | None:
+    """One past session's ``bars``, ``minutes`` and ``source``; None if not read whole.
+
+    uzse.uz first. openinfo.uz stands in for a day uzse.uz did not return, and
+    for one it left empty: a date filter that stopped working looks the same as
+    a day off, so an empty day is one both sources call empty.
+    """
+    if uzse_access.enabled():
+        trades = ts.fetch_day_trades(day, expired=expired)
+        if trades:
+            return {"bars": ts.hourly_bars(trades), "minutes": ts.minute_bars(trades), "source": "uzse.uz"}
+        if expired():
+            return None
+        collectors_financials_settings.log.warning(
+            "past session %s: uzse.uz %s, asking openinfo.uz", day,
+            "could not be read whole" if trades is None else "returned no trades")
+    read = archive_market.fetch_session_bars(f"{day[:4]}-{day[4:6]}-{day[6:]}")
+    return read and {**read, "source": "openinfo.uz"}
+
+
+def fill_minute_history(started: datetime, begun: float) -> None:
+    """Read back sessions the minute chart lacks, after an evening run.
+
+    ``started`` / ``begun`` are that run's wall clock and ``_clock``. Waits for
+    21:00, when uzse.uz has published the day and nobody is reading it live,
+    and for a run that left the service time to spare.
+    """
+    log = collectors_financials_settings.log
+    fill_start = _clock()
+    if SESSION_DATE or started.hour < FILL_FROM_HOUR or fill_start - begun > FILL_AFTER_AT_MOST:
+        return
+
+    def expired() -> bool:
+        return _clock() - fill_start >= FILL_SECONDS
+
+    filled = 0
+    for day in _days_to_fill(started):
+        if filled >= FILL_SESSIONS or _clock() - fill_start > FILL_SECONDS - FILL_ONE_SESSION:
+            break
+        read = _past_session(day, expired)
+        if read is None:
+            log.warning("minute history: %s could not be read whole, left for another night", day)
+            _remember(day, done=False)
+            continue
+        if _post_minutes(read["minutes"], read["source"]):
+            break                        # the site did not take it: ask again next run
+        _settle(day)
+        filled += bool(read["minutes"])
+        log.info("minute history: %s is in, %d bars from %s", day, len(read["minutes"]), read["source"])
+
 
 def backfill_intraday(days: int = 30) -> int:
-    """One-off: bank hourly bars for the last ``days`` calendar days.
+    """One-off: bank hourly and minute bars for the last ``days`` calendar days.
 
     The exchange's trade feed honours begin/end months back when date-filtered
     (the two-day window is only what the unfiltered view shows), so the hourly
@@ -344,39 +512,31 @@ def backfill_intraday(days: int = 30) -> int:
     COMPLETELY is skipped rather than pushed short — understated volumes over
     correct ones would be the worse outcome.
     """
-    from datetime import date, timedelta
-
-    session = None
-    status = 0
-    total = 0
+    log = collectors_financials_settings.log
+    today = _now().date()
+    status = total = 0
     for offset in range(days, -1, -1):
-        when = date.today() - timedelta(days=offset)
+        when = today - timedelta(days=offset)
+        if when.weekday() == 6:
+            continue                     # known to be empty without asking
         day = when.strftime("%Y%m%d")
-        if not uzse_access.enabled():
-            # openinfo's archive instead of uzse.uz's feed; a Sunday is known
-            # to be empty without asking.
-            if when.weekday() == 6:
-                continue
-            bars = archive_market.fetch_session_bars(when.isoformat())
-            if bars is None:
-                collectors_financials_settings.log.error("intraday backfill: %s could not be read completely — skipped", day)
-                status = 1
-                continue
-        else:
-            trades = ts.fetch_day_trades(day, session=session)
-            if trades is None:
-                collectors_financials_settings.log.error("intraday backfill: %s could not be walked completely — skipped", day)
-                status = 1
-                continue
-            if not trades:
-                continue  # a weekend or holiday, not a failure
-            bars = ts.hourly_bars(trades)
-        collectors_financials_settings.log.info("intraday backfill %s: %d hourly bars", day, len(bars))
-        if bars:
-            status = collectors_financials_delivery._post("/api/admin/quotes",
-                           {"rows": [], "history": [], "intraday": bars}) or status
-            total += len(bars)
-    collectors_financials_settings.log.info("intraday backfill: %d bars pushed across %d days", total, days + 1)
+        read = _past_session(day)
+        if read is None:
+            log.error("intraday backfill: %s could not be read completely — skipped", day)
+            status = 1
+            continue
+        bars, minutes = read["bars"], read["minutes"]
+        log.info("intraday backfill %s: %d hourly and %d minute bars from %s",
+                 day, len(bars), len(minutes), read["source"])
+        failed = bars and collectors_financials_delivery._post(
+            "/api/admin/quotes", {"rows": [], "history": [], "intraday": bars})
+        failed = _post_minutes(minutes, read["source"]) or failed
+        if failed:
+            status = failed
+        elif offset:
+            _settle(day)
+        total += len(bars)
+    log.info("intraday backfill: %d hourly bars pushed across %d days", total, days + 1)
     return status
 
 

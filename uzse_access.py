@@ -28,7 +28,13 @@ What the limit costs: the trade feed's two-day window is ~114 pages of 50
 trades (measured 2026-12-21), and the quote pass reads two pages per board
 security, so one --trades-only run is ~415 requests — about 17 minutes at 25
 a minute. During the session the live board adds 2-4 a run, every two minutes,
-and at most 41 while it catches up on a session already under way (uzse_deals.py).
+and at most 41 while it catches up on a session already under way (uzse_deals.py);
+the minute bars come out of the same pages. After an evening run the minute
+history of older sessions is filled, uzse.uz first and openinfo for a day it does
+not return whole: at most two sessions and 20 minutes, so ~500 requests a run,
+until 60 days are stored (collectors/financials/trading.py). The days already in
+are listed in ``minute-history.json`` in the data directory; without that file
+the following evenings read them again.
 Count the requests a schedule adds before adding one.
 """
 from __future__ import annotations

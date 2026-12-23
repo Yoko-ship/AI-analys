@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import server.market.patterns as market_patterns
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from functools import partial
 from typing import Any
@@ -164,8 +164,8 @@ async def api_price_history(ticker: str, months: int = 12, include_unknown: bool
 
 
 @router.get("/api/intraday/{ticker}")
-async def api_intraday(ticker: str, days: int = 8) -> dict[str, Any]:
-    """Hourly bars for the 1Д/1Н chart, from ``catalog_intraday_history``.
+async def api_intraday(ticker: str, days: int = 8, interval: int | None = None) -> dict[str, Any]:
+    """Bars within the day for the price charts; hourly ones from ``catalog_intraday_history``.
 
     The bars are rolled up from the exchange's own trade feed (per-trade moments
     live in each record's header; negotiated T1 deals are excluded — see
@@ -175,7 +175,15 @@ async def api_intraday(ticker: str, days: int = 8) -> dict[str, Any]:
     for honestly have no bars, and the chart mixes in daily closes for them.
     Dates are ISO with an hour ("2026-08-17T14:00") so a series shared with the
     daily feed still sorts as strings.
+
+    ``interval`` asks for bars of 1, 3, 5, 10, 15, 30 or 60 minutes instead,
+    rolled up from ``catalog_minute_history``, and adds ``minutes_from``: the
+    first day the security has minutes for. Without it the answer is the hourly
+    one it always was.
     """
+    if interval is not None and interval not in catalogue_market_store.CHART_MINUTES:
+        raise HTTPException(status_code=422, detail="interval must be one of "
+                            + ", ".join(map(str, catalogue_market_store.CHART_MINUTES)))
     ticker = ticker.upper()
     days = max(1, min(days, 60))
     loop = asyncio.get_running_loop()
@@ -184,10 +192,19 @@ async def api_intraday(ticker: str, days: int = 8) -> dict[str, Any]:
         if not isin:
             return JSONResponse({"ok": False, "ticker": ticker, "error": "ISIN not found",
                                  "points": []}, status_code=404)
-        rows = await loop.run_in_executor(None, partial(catalogue_market_store.get_intraday_history, isin, days))
+        stated: dict[str, Any] = {}
+        if interval is None:
+            rows = await loop.run_in_executor(None, partial(catalogue_market_store.get_intraday_history, isin, days))
+        else:
+            rows = await loop.run_in_executor(
+                None, partial(catalogue_market_store.get_interval_history, isin, days, interval))
+            first = await loop.run_in_executor(None, partial(catalogue_market_store.first_minute_date, isin))
+            stated = {"interval": interval,
+                      "minutes_from": f"{first[:4]}-{first[4:6]}-{first[6:]}" if first else None}
         points = [
             {
-                "date": f"{d[:4]}-{d[4:6]}-{d[6:8]}T{int(r['hour']):02d}:00",
+                "date": f"{d[:4]}-{d[4:6]}-{d[6:8]}T" + (
+                    f"{int(r['hour']):02d}:00" if interval is None else f"{r['minute'] // 60:02d}:{r['minute'] % 60:02d}"),
                 "open": r.get("open_price"),
                 "high": r.get("high_price"),
                 "low": r.get("low_price"),
@@ -198,7 +215,7 @@ async def api_intraday(ticker: str, days: int = 8) -> dict[str, Any]:
             for r in rows
             if (d := str(r.get("trade_date") or "")) and r.get("close_price") is not None
         ]
-        return {"ok": True, "ticker": ticker, "isin": isin, "points": points}
+        return {"ok": True, "ticker": ticker, "isin": isin, **stated, "points": points}
     except Exception as exc:
         http.logger.exception("intraday failed for %s", ticker)
         return {"ok": False, "ticker": ticker, "error": str(exc), "points": []}

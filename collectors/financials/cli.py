@@ -151,9 +151,9 @@ def main() -> int:
 
                     metavar="DAYS",
 
-                    help="one-off: bank hourly bars for the last N calendar days from "
+                    help="one-off: bank hourly and minute bars for the last N calendar days "
 
-                         "the exchange's date-filtered trade feed (default 30)")
+                         "from the exchange's date-filtered trade feed (default 30)")
 
     ap.add_argument("--backfill-day-stats", type=int, nargs="?", const=365, default=None,
 
@@ -168,6 +168,7 @@ def main() -> int:
     ap.add_argument("--metric-coverage-only", action="store_true", help="verify public metric coverage against the source registry")
 
     args = ap.parse_args()
+    started, begun = collectors_financials_trading._now(), collectors_financials_trading._clock()
 
     if args.metric_coverage_only:
         from collectors.financials.coverage import run
@@ -721,6 +722,12 @@ def main() -> int:
 
         collectors_financials_delivery.push_heartbeat(rc_status)
 
-
+    # Last, with the run already reported: it reads old sessions for as long as
+    # the clock allows, and none of the day's figures depend on it.
+    if args.trades_only and not (args.no_push or args.no_trades) and rc_status == 0:
+        try:
+            collectors_financials_trading.fill_minute_history(started, begun)
+        except Exception:
+            collectors_financials_settings.log.exception("minute history step failed")
 
     return rc_status
