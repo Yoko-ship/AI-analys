@@ -262,6 +262,15 @@ MIGRATIONS: tuple[Migration, ...] = (
               columns("catalog_last_trades",
                       ("quantity", "REAL"),
                       ("turnover", "REAL"))),
+    # «Ср. сумма сделки» and «Крупнейшая сделка» stayed empty until the evening:
+    # the screener counts no deals. The hourly read of the executions does.
+    Migration(19, "live prints: the deals counted so far and the largest of them",
+              columns("catalog_last_trades",
+                      ("deals_at", "TEXT"),
+                      ("deals_count", "INTEGER"),
+                      ("deals_turnover", "REAL"),
+                      ("largest_value", "REAL"),
+                      ("largest_qty", "REAL"))),
 )
 
 

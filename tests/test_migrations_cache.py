@@ -49,6 +49,17 @@ class TestMigrations:
         cols = {r[1] for r in conn.execute("PRAGMA table_info(catalog_financials)")}
         assert "report_id" in cols
 
+    def test_a_stored_live_print_gains_the_deals_columns(self):
+        # The table as it stood before the hourly deals were kept beside a print.
+        conn = _db()
+        conn.execute("CREATE TABLE catalog_last_trades (isin TEXT PRIMARY KEY, traded_at TEXT, quantity REAL, turnover REAL)")
+        conn.execute("INSERT INTO catalog_last_trades VALUES ('UZ7043200003', '2026-12-23T11:54:00+05:00', 6049, 80052765)")
+        [step] = [m for m in migrations.MIGRATIONS if m.version == 19]
+        assert migrations.upgrade(conn, [step])["ok"] is True
+        step.apply(conn)                             # must not raise
+        assert conn.execute("SELECT turnover, deals_at, deals_count, deals_turnover, largest_value, largest_qty "
+                            "FROM catalog_last_trades").fetchall() == [(80052765, None, None, None, None, None)]
+
     def test_a_failure_stops_the_run_and_keeps_what_applied(self):
         """Applying the rest out of order would leave a shape nobody can name."""
         def boom(_conn):

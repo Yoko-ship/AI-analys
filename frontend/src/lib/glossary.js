@@ -74,14 +74,14 @@ export const TERMS = {
     uz: { term: "O‘rtacha aksiya narxi", def: "Aylanmaning qog‘ozlar soniga nisbati: sessiyaning hajm bo‘yicha o‘rtacha og‘irlangan narxi (VWAP). Yopilish narxidan farq qiladi va qog‘ozlarning asosiy qismi qaysi narxda o‘tganini ko‘rsatadi." },
   },
   avgTrade: {
-    ru: { term: "Средняя сумма сделки", def: "Оборот, делённый на число сделок, — средний чек одной сделки в сумах. Большое значение говорит о присутствии крупных участников, малое — о рознице." },
-    en: { term: "Average trade size", def: "Turnover divided by the number of trades — the average ticket in soum. A large figure points to institutional participants, a small one to retail." },
-    uz: { term: "O‘rtacha bitim summasi", def: "Aylanmaning bitimlar soniga nisbati — bitta bitimning so‘mdagi o‘rtacha summasi. Katta qiymat yirik ishtirokchilar borligini, kichigi chakana savdoni bildiradi." },
+    ru: { term: "Средняя сумма сделки", def: "Оборот, делённый на число сделок, — средний чек одной сделки в сумах. Большое значение говорит о присутствии крупных участников, малое — о рознице. Во время торгов считается раз в час по сделкам на указанное время." },
+    en: { term: "Average trade size", def: "Turnover divided by the number of trades — the average ticket in soum. A large figure points to institutional participants, a small one to retail. During trading it is worked out hourly, from the trades as of the time shown." },
+    uz: { term: "O‘rtacha bitim summasi", def: "Aylanmaning bitimlar soniga nisbati — bitta bitimning so‘mdagi o‘rtacha summasi. Katta qiymat yirik ishtirokchilar borligini, kichigi chakana savdoni bildiradi. Savdo davomida har soatda, ko‘rsatilgan vaqtgacha bo‘lgan bitimlar bo‘yicha hisoblanadi." },
   },
   bigTrade: {
-    ru: { term: "Крупнейшая сделка", def: "Самая большая по сумме сделка сессии. Если она сопоставима со всем оборотом дня, весь «объём» — это одна сделка, а не активный рынок." },
-    en: { term: "Largest trade", def: "The session's single biggest trade by value. When it is close to the whole day's turnover, that turnover is one deal rather than an active market." },
-    uz: { term: "Eng yirik bitim", def: "Sessiyaning summasi bo‘yicha eng katta bitimi. Agar u kunlik aylanmaga yaqin bo‘lsa, bu «hajm» faol bozor emas, bitta bitimdir." },
+    ru: { term: "Крупнейшая сделка", def: "Самая большая по сумме сделка сессии. Если она сопоставима со всем оборотом дня, весь «объём» — это одна сделка, а не активный рынок. Во время торгов обновляется раз в час; доля считается от оборота на то же время." },
+    en: { term: "Largest trade", def: "The session's single biggest trade by value. When it is close to the whole day's turnover, that turnover is one deal rather than an active market. During trading it is refreshed hourly, and its share is of the turnover at the same time." },
+    uz: { term: "Eng yirik bitim", def: "Sessiyaning summasi bo‘yicha eng katta bitimi. Agar u kunlik aylanmaga yaqin bo‘lsa, bu «hajm» faol bozor emas, bitta bitimdir. Savdo davomida har soatda yangilanadi; ulushi o‘sha vaqtdagi aylanmadan olinadi." },
   },
   volShare: {
     ru: { term: "% объёма", def: "Доля бумаги в обороте всей биржи за эту сессию. Считается только по последней сессии: бумага, торговавшаяся в другой день, получает 0." },

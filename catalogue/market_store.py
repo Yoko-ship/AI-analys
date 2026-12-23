@@ -159,33 +159,65 @@ _QUOTE_COLS = (
 )
 
 
+_SESSION_DEAL_COLS = ("deals_at", "deals_count", "deals_turnover", "largest_value", "largest_qty")
+
+
 def upsert_last_trades(rows: list[dict]) -> int:
     """Keep corroborated last prints separate from quotes and settled history.
 
     A print without the session's totals (openinfo's screener unreadable on
     that run, or openinfo's own confirmed print) keeps the totals an earlier
-    print of the SAME day brought; another day's totals are never carried.
+    print of the SAME day brought; another day's totals are never carried. The
+    day's deals (``update_session_deals``) follow the same rule.
     """
+    same_day = "substr(excluded.traded_at, 1, 10) = substr(catalog_last_trades.traded_at, 1, 10)"
+    deals = ", ".join(f"{col}=CASE WHEN {same_day} THEN catalog_last_trades.{col} END" for col in _SESSION_DEAL_COLS)
     conn = catalogue_storage.get_catalog_conn()
     try:
         with conn:
-            conn.executemany("""
+            conn.executemany(f"""
                 INSERT INTO catalog_last_trades
                     (isin, ticker, market, traded_at, price, reference_price, quantity, turnover)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(isin) DO UPDATE SET ticker=excluded.ticker, market=excluded.market,
                     traded_at=excluded.traded_at, price=excluded.price, reference_price=excluded.reference_price,
                     quantity=CASE WHEN excluded.quantity IS NULL AND excluded.turnover IS NULL
-                                   AND substr(excluded.traded_at, 1, 10) = substr(catalog_last_trades.traded_at, 1, 10)
+                                   AND {same_day}
                               THEN catalog_last_trades.quantity ELSE excluded.quantity END,
                     turnover=CASE WHEN excluded.quantity IS NULL AND excluded.turnover IS NULL
-                                   AND substr(excluded.traded_at, 1, 10) = substr(catalog_last_trades.traded_at, 1, 10)
-                              THEN catalog_last_trades.turnover ELSE excluded.turnover END
+                                   AND {same_day}
+                              THEN catalog_last_trades.turnover ELSE excluded.turnover END,
+                    {deals}
                 WHERE excluded.traded_at >= catalog_last_trades.traded_at
             """, [(r["isin"], r["ticker"], r["market"], r["traded_at"], r["price"], r.get("reference_price"),
                    r.get("quantity"), r.get("turnover"))
                   for r in rows])
         return len(rows)
+    finally:
+        conn.close()
+
+
+def update_session_deals(rows: list[dict]) -> int:
+    """Set the deals counted so far beside the last print of the same day.
+
+    Read hourly, apart from the two-minute prints, so by the time they arrive a
+    newer print is usually stored: they never touch its price or its time. A
+    security without a print that day gets no row, and an older read never
+    replaces a newer one.
+    """
+    conn = catalogue_storage.get_catalog_conn()
+    n = 0
+    try:
+        with conn:
+            for r in rows:
+                cur = conn.execute("""
+                    UPDATE catalog_last_trades
+                    SET deals_at=?, deals_count=?, deals_turnover=?, largest_value=?, largest_qty=?
+                    WHERE isin=? AND substr(traded_at, 1, 10)=? AND (deals_at IS NULL OR deals_at <= ?)
+                """, (r["as_of"], r["trade_count"], r["turnover"], r["largest_value"], r["largest_qty"],
+                      r["isin"], r["as_of"][:10], r["as_of"]))
+                n += max(cur.rowcount or 0, 0)
+        return n
     finally:
         conn.close()
 

@@ -35,3 +35,66 @@ print(json.dumps({'stock': evidence['stock'], 'stats': stats}))
   expect(errors).toEqual([]);
   await page.screenshot({ path: testInfo.outputPath('uztl-recovered.png'), fullPage: true });
 });
+
+// 23.12.2026, 11:55: during the session every row showed «—» for the average and
+// the largest deal, because the two-minute prints count no deals.
+const deals = { as_of: '2026-12-23T11:05:00.000000+05:00', trade_count: 64, turnover: 58000000, largest_value: 17899881, largest_qty: 1349 };
+const print = (ticker, isin, price, close, volume, quantity, session_deals) => ({ ticker, isin, type: 'stock', name: `${ticker} issuer`,
+  last_price: price, close_price: close, volume, quantity, trade_count: null, last_trade_only: true, last_trade_date: '2026-12-23',
+  close_date: '2026-12-22', industry: 'finance', session_deals });
+const live = [print('URTS', 'UZ7043200003', 13180, 13150, 80052765, 6049, deals),
+  print('UZTL', 'UZ7011340005', 20649, 20350, 53015228, 2594, null),
+  // A quiet share: its last session is over, so nothing is on its way.
+  { ...print('OLDS', 'UZOLDS', 100, 99, 1e6, 10, undefined), last_trade_only: undefined, last_trade_date: '2026-12-10', close_date: '2026-12-09' }];
+const cellOf = async (page, ticker, key) => {
+  const headers = await page.locator('.market-table th').evaluateAll(nodes => nodes.map(node => node.dataset.sortKey));
+  return page.locator('.market-table tbody tr').filter({ has: page.getByRole('button', { name: ticker, exact: true }) })
+    .locator('td').nth(headers.indexOf(key));
+};
+
+for (const [lang, asOf, pending, hint] of [['ru', 'на 11:05', 'ожидается', /раз в час/], ['en', 'as of 11:05', 'pending', /every hour/],
+  ['uz', '11:05 holatiga', 'kutilmoqda', /har soatda/]]) {
+  test(`the session's average and largest deal state their hour, and a missing one says why (${lang})`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript(language => localStorage.setItem('uz_stock_analyzer_language', language), lang);
+    const errors = await openBoard(page, ['volume', 'volQty', 'avgTrade', 'bigTrade'], null, '2026-12-23T06:55:00Z', live);
+    // The hourly turnover over the hourly count, not the board's 80 052 765.
+    await expect(await cellOf(page, 'URTS', 'avgTrade')).toHaveText(new RegExp(`^906[\\s,]*250${asOf}$`));
+    const big = await cellOf(page, 'URTS', 'bigTrade');
+    await expect(big).toContainText(/17[\s,]*899[\s,]*881/);
+    await expect(big).toContainText(/1[\s,]*349/);
+    await expect(big).toContainText(/30[.,]9%/);
+    await expect(big).toContainText(asOf);
+    await expect(big).toHaveAttribute('title', hint);
+    await expect(await cellOf(page, 'URTS', 'volume')).toHaveText(/^80[\s,]*052[\s,]*765$/);
+    for (const key of ['avgTrade', 'bigTrade']) {
+      await expect(await cellOf(page, 'UZTL', key)).toHaveText(pending);
+      await expect((await cellOf(page, 'UZTL', key)).locator('.cell-status')).toHaveAttribute('title', hint);
+      await expect(await cellOf(page, 'OLDS', key)).toHaveText('—');
+    }
+    await page.screenshot({ path: testInfo.outputPath('live-deals.png') });
+    expect(errors).toEqual([]);
+  });
+}
+
+test('a period never shows the deals of the session still trading', async ({ page }) => {
+  const errors = await openBoard(page, ['volume', 'avgTrade', 'bigTrade'], null, '2026-12-23T06:55:00Z', live);
+  await expect(await cellOf(page, 'URTS', 'bigTrade')).toContainText('на 11:05');
+  await page.getByRole('button', { name: '1М', exact: true }).first().click();
+  for (const ticker of ['URTS', 'UZTL']) for (const key of ['avgTrade', 'bigTrade']) {
+    await expect(await cellOf(page, ticker, key)).toHaveText('—');
+  }
+  expect(errors).toEqual([]);
+});
+
+test('the map states the hour of the same deals', async ({ page }) => {
+  await openBoard(page, ['volume'], null, '2026-12-23T06:55:00Z', live);
+  await page.goto('/heatmap');
+  await page.locator('.heatmap-tree-tile[data-ticker="URTS"]').hover();
+  for (const [key, value] of [['avgTrade', /906\s*250 UZS/], ['bigTrade', /17\s*899\s*881 UZS/]]) {
+    const metric = page.locator(`.heatmap-metric-details [data-metric="${key}"]`);
+    await expect(metric).toContainText(value);
+    await expect(metric).toContainText('на 11:05');
+  }
+  await expect(page.locator('.heatmap-metric-details [data-metric="volume"]')).not.toContainText('на 11:05');
+});

@@ -661,10 +661,25 @@ def _local_timestamp(value):
     return stamp.astimezone(TASHKENT) if stamp.tzinfo else stamp.replace(tzinfo=TASHKENT)
 
 
-def _paged_live_bars(client, iso_day):
+def _session_deal(isin: str, trades: list[dict], as_of: datetime) -> dict | None:
+    """How many deals a security has made today and the largest of them, or None.
+
+    Counted as the evening statistics count them, negotiated deals left out.
+    The turnover is that of these same deals: the board's own moves every two
+    minutes, and dividing it by an hourly count would overstate the average.
+    """
+    row = ts._aggregate(isin, trades, as_of.strftime("%Y%m%d"))
+    if not row["trade_count"]:
+        return None
+    return {"isin": isin, "as_of": as_of.isoformat(timespec="seconds"), "trade_count": row["trade_count"],
+            "turnover": row["total_value"], "largest_value": row["largest_value"],
+            "largest_qty": row["largest_qty"]}
+
+
+def _paged_live_session(client, iso_day, as_of):
     # New fills move the whole market's offset pages. Pin each board to its
     # screener snapshot and verify one ISIN at a time so other stocks can trade.
-    bars = []
+    bars, deals = [], []
     for isin, boards in _session_boards(client, iso_day).items():
         try:
             rows = _read_executions(client, iso_day, still_newest=False, isin=isin,
@@ -682,16 +697,20 @@ def _paged_live_bars(client, iso_day):
                     snapshot.append(row)
             if not _matches_board_turnover(snapshot, boards):
                 raise ValueError("execution totals differ from the board snapshot")
-            bars.extend(session_bars(snapshot, {}))
+            security_bars, deal = session_bars(snapshot, {}), _session_deal(isin, snapshot, as_of)
+            bars.extend(security_bars)
+            if deal:
+                deals.append(deal)
         except Exception as error:
             log.warning("OpenInfo live bars %s %s withheld: %s", iso_day, isin, error)
     if not bars:
         raise ValueError("no price-eligible bars verified from the paginated live session")
-    return bars
+    return {"bars": bars, "deals": deals}
 
 
-def fetch_live_bars(*, session: Any = None) -> list[dict] | None:
-    """Hourly bars of today's session so far, from complete execution snapshots.
+def fetch_live_session(*, session: Any = None) -> dict[str, list[dict]] | None:
+    """Today's session so far, from complete execution snapshots: its hourly
+    ``bars`` and, from the same executions, each security's ``deals``.
 
     The archive receives executions within seconds of the trade (02.10:
     10:39:33 visible at 10:39:30 + 3 s), while the day's conclusions come only
@@ -699,10 +718,13 @@ def fetch_live_bars(*, session: Any = None) -> list[dict] | None:
     tied first open or last close takes the lower-median of its tied prices.
     The evening run rebuilds the whole day with the conclusions over them.
     The hour still in progress is partial and is upserted again next run.
-    [] when nothing has traded today; None when the read is not usable.
+    Both lists are empty when nothing has traded today; None when the read is
+    not usable. A security withheld from the bars has no deals either.
     """
     client = session or _make_session()
-    today = datetime.now(TASHKENT).date().isoformat()
+    # Before the first request, so the time shown is never later than the read.
+    as_of = datetime.now(TASHKENT)
+    today = as_of.date().isoformat()
     day = today.replace("-", "")
     try:
         payload = _json_get(client, "/iuzse/trade-results/", {
@@ -712,14 +734,18 @@ def fetch_live_bars(*, session: Any = None) -> list[dict] | None:
         if (payload.get("has_next") is True and 0 < len(records) < count <= MAX_SESSION_RECORDS
                 and payload["current_page"] == 1 and len(records) == payload["page_size"]
                 and payload["total_pages"] == math.ceil(count / len(records))):
-            return _paged_live_bars(client, today)
+            return _paged_live_session(client, today, as_of)
         if count != len(records) or payload.get("has_next") is not False:
             raise ValueError(f"live read is not the whole session ({len(records)} of {payload['count']})")
         trades = [t for t in (_board_execution(r, day) for r in records) if t is not None]
     except Exception:
         log.exception("OpenInfo live bars: today's executions unusable; bars left as they are")
         return None
-    return session_bars(trades, {})
+    grouped: dict[str, list] = defaultdict(list)
+    for trade in trades:
+        grouped[trade["issue_code"]].append(trade)
+    deals = [_session_deal(isin, rows, as_of) for isin, rows in sorted(grouped.items())]
+    return {"bars": session_bars(trades, {}), "deals": [deal for deal in deals if deal]}
 
 
 # A year of closes is what the board needs from almost every security; ten years

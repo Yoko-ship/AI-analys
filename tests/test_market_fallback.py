@@ -461,33 +461,50 @@ def test_live_bars_read_the_session_so_far_in_one_request(monkeypatch):
     trades = [execution(trade_datetime=f"{today}T10:00:01.000000", trade_price=12),
               execution(trade_datetime=f"{today}T10:00:01.000000", trade_price=9),
               execution(trade_datetime=f"{today}T11:15:00.000000", trade_price=10),
-              execution(trade_datetime=f"{today}T11:20:00.000000", market_id="RPO")]
-    calls = live(monkeypatch, {"count": 4, "has_next": False, "results": trades})
-    ten, eleven = archive.fetch_live_bars(session=object())
+              execution(trade_datetime=f"{today}T11:20:00.000000", market_id="RPO"),
+              # A negotiated deal and a placement stand in no session figure.
+              execution(trade_datetime=f"{today}T11:25:00.000000", board_id="T1", trading_value=9e9),
+              execution(isin_code="UZ7000000NC1", trade_datetime=f"{today}T11:26:00.000000", board_id="NC")]
+    trades[2].update(trade_quantity=3, trading_value=30)
+    calls = live(monkeypatch, {"count": 6, "has_next": False, "results": trades})
+    before = archive.datetime.now(archive.TASHKENT)
+    read = archive.fetch_live_session(session=object())
+    ten, eleven = read["bars"]
     assert len(calls) == 1 and calls[0]["page_size"] == archive._LIVE_PAGE
     assert (ten["hour"], ten["open"], ten["low"], ten["quantity"]) == (10, 9, 9, 4)  # no conclusion yet
-    assert (eleven["hour"], eleven["close"], eleven["quantity"]) == (11, 10, 2)      # REPO left out
+    assert (eleven["hour"], eleven["close"], eleven["quantity"]) == (11, 10, 3)      # REPO left out
+    # The same executions say how many deals there were and which was the largest;
+    # a security with no auction trade has neither.
+    [deal] = read["deals"]
+    as_of = archive.datetime.fromisoformat(deal.pop("as_of"))
+    assert before.replace(microsecond=0) <= as_of <= archive.datetime.now(archive.TASHKENT)
+    assert deal == {"isin": ISIN, "trade_count": 3, "turnover": 70, "largest_value": 30, "largest_qty": 3}
 
 
 @pytest.mark.parametrize("payload, expected", [
-    ({"count": 0, "has_next": False, "results": []}, []),
+    ({"count": 0, "has_next": False, "results": []}, {"bars": [], "deals": []}),
     ({"count": 3, "has_next": False, "results": [execution()]}, None),   # short read
     ({"count": 1, "has_next": True, "results": [execution()]}, None),    # not one page
 ])
 def test_live_bars_never_push_a_partial_read(monkeypatch, payload, expected):
     live(monkeypatch, payload)
-    assert archive.fetch_live_bars(session=object()) == expected
+    assert archive.fetch_live_session(session=object()) == expected
 
 
-def test_live_bars_step_pushes_bars_only(monkeypatch):
+def test_live_bars_step_pushes_the_bars_and_the_deals_behind_them(monkeypatch):
     bar = {"isin": ISIN, "date": DAY, "hour": 10, "open": 1, "high": 1, "low": 1,
            "close": 1, "quantity": 1, "turnover": 1}
-    monkeypatch.setattr(archive, "fetch_live_bars", lambda: [bar])
+    deal = {"isin": ISIN, "as_of": "2026-09-25T11:05:00+05:00", "trade_count": 1,
+            "turnover": 1, "largest_value": 1, "largest_qty": 1}
+    monkeypatch.setattr(archive, "fetch_live_session", lambda: {"bars": [bar], "deals": [deal]})
     pushed = []
     monkeypatch.setattr(delivery, "_post", lambda path, body: pushed.append((path, body)) or 0)
     assert trading.push_live_bars() == 0
-    assert pushed == [("/api/admin/quotes", {"rows": [], "history": [], "intraday": [bar]})]
-    monkeypatch.setattr(archive, "fetch_live_bars", lambda: None)
+    # One post, and never /api/admin/trade-stats: day statistics would make a
+    # session still trading look closed to the home page and the evening run.
+    assert pushed == [("/api/admin/quotes", {"rows": [], "history": [], "intraday": [bar],
+                                             "session_deals": [deal]})]
+    monkeypatch.setattr(archive, "fetch_live_session", lambda: None)
     assert trading.push_live_bars() == 1
 
 
@@ -539,15 +556,22 @@ def test_nov26_live_bars_with_a_100_row_archive_cap(monkeypatch, change):
     filtered_calls = []
     monkeypatch.setattr(archive, "datetime", SessionClock)
     monkeypatch.setattr(archive, "_json_get", get)
-    bars = archive.fetch_live_bars(session=object())
-    assert bars is not None
+    read = archive.fetch_live_session(session=object())
+    assert read is not None
+    bars, deals = read["bars"], {d["isin"]: d for d in read["deals"]}
+    as_of = "2026-11-26T16:05:00+05:00"  # when the read began, never later than its trades
+    assert deals["UZ7043380003"] == {"isin": "UZ7043380003", "as_of": as_of, "trade_count": 3,
+                                     "turnover": 2240000, "largest_value": 750000, "largest_qty": 1}
     assert filtered_calls.count(("UZ7043380003", 1)) == 1  # whole ISIN snapshot in one response
     assert [(b["hour"], b["quantity"]) for b in bars if b["isin"] == "UZ7043380003"] == [
         (10, 2), (16, 1)]
     uztl_bars = [b for b in bars if b["isin"] == uztl]
     if change in ("page_shift", "wrong_turnover", "other_board"):
-        assert not uztl_bars
+        assert not uztl_bars and uztl not in deals
     else:
+        # `newer_fill`: the trade after the snapshot is in neither.
+        assert deals[uztl] == {"isin": uztl, "as_of": as_of, "trade_count": 293, "turnover": 230357437.21,
+                               "largest_value": 15260000, "largest_qty": 700}
         assert [(b["hour"], b["quantity"]) for b in uztl_bars] == [
             (10, 2184), (11, 2354), (12, 1047), (13, 90), (14, 435), (15, 462), (16, 4031)]
         assert uztl_bars[-1]["close"] == 21900

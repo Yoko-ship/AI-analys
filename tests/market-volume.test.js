@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { compareSessionActivity, fromEarlierSession, marketVolumeMetrics, marketVolumeShare } from "../frontend/src/lib/marketVolume.js";
+import { compareSessionActivity, dealsTime, fromEarlierSession, largestTrade, marketVolumeMetrics, marketVolumeShare } from "../frontend/src/lib/marketVolume.js";
 
 test("map and table volume metrics use the prepared period and current market total", () => {
   const row = { stockVolume: 1000000, stockQuantity: 1000, stockTradeCount: 4,
@@ -62,4 +62,33 @@ test("activity sorts by the board's session first, then earlier sessions, then e
   assert.deepEqual(order("20261106", 1), ["URTS", "HMKB", "ORFI", "INFB", "NONE", "NEVER"]);
   // Over a period there is no single session to prefer.
   assert.deepEqual(order(null, -1), ["INFB", "ORFI", "HMKB", "URTS", "NONE", "NEVER"]);
+});
+
+test("during the session the average and largest deal come from one hourly read of the deals", () => {
+  // URTS, 23.12.2026: 96 deals for 80 105 765.03 сум by 12:02, the largest 1 349 shares.
+  const session_deals = { as_of: "2026-12-23T12:05:00.000000+05:00", trade_count: 96, turnover: 80105765.03,
+    largest_value: 17899881, largest_qty: 1349 };
+  // The board's turnover has moved on since; it is never divided by the hourly count.
+  const row = { last_trade_only: true, last_trade_date: "2026-12-23", stockVolume: 95000000, stockQuantity: 7100,
+    stockTradeCount: null, session_deals };
+  const metrics = marketVolumeMetrics(row, {});
+  assert.equal(metrics.avgTrade, 80105765.03 / 96);
+  assert.equal(metrics.bigTrade, 17899881);
+  assert.equal(metrics.volume, 95000000);
+  assert.deepEqual(largestTrade(row), { value: 17899881, qty: 1349, percent: 17899881 / 80105765.03 * 100 });
+  assert.equal(dealsTime(row), "12:05");
+
+  // The evening statistics of the same day take over, and carry no hour.
+  const closed = { ...row, stockVolume: 100e6, stockTradeCount: 200, ts: { largest_value: 2e7, largest_qty: 1500, largest_pct_value: 20 } };
+  assert.equal(marketVolumeMetrics(closed, {}).avgTrade, 500000);
+  assert.deepEqual(largestTrade(closed), { value: 2e7, qty: 1500, percent: 20 });
+  assert.equal(dealsTime(closed), null);
+
+  // Before the first read, and on a row that is no longer a live print, nothing is known.
+  for (const other of [{ ...row, session_deals: null }, { ...row, last_trade_only: undefined }]) {
+    assert.equal(marketVolumeMetrics(other, {}).avgTrade, null);
+    assert.equal(marketVolumeMetrics(other, {}).bigTrade, null);
+    assert.equal(largestTrade(other), null);
+    assert.equal(dealsTime(other), null);
+  }
 });

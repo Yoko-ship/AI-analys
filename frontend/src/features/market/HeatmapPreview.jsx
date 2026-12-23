@@ -141,7 +141,7 @@ export function HeatmapPreview({ interaction, row, peers, industry, name, capita
         {peers.length > shown.length && <p className="heatmap-preview-count">{t('Показано', 'Ko‘rsatilgan', 'Showing')} {shown.length} / {peers.length}</p>}
         {metrics.length > 0 && <dl className="heatmap-preview-metrics">{metrics.map(({key, label}) => <div key={key}>
           <dt>{label}</dt><dd>{formatMapMetric(key, values[key], lang)}</dd>
-          {period !== '1d' && mapMetricCoverage(row, key, lang) && <small>{mapMetricCoverage(row, key, lang)}</small>}
+          {mapMetricCoverage(row, key, lang) && <small>{mapMetricCoverage(row, key, lang)}</small>}
         </div>)}</dl>}
         <footer><button type="button" onClick={() => onOpen(row.ticker)}>{type === 'bond'
           ? t('Открыть выпуск', 'Chiqarilishni ochish', 'Open bond')

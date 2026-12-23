@@ -173,3 +173,28 @@ test("BECMP confirmed last trade does not fill unverified session fields", async
   await expect(cells.filter({hasText: "2026-11-30"})).toHaveCount(1);
   await expect(cells.filter({hasText: /35\s*200/})).toHaveCount(1);
 });
+
+test("the file carries the session's deals as the cells show them and says when they were read", async ({ page }) => {
+  // 23.12.2026: during the session both columns were blank on screen and in the file.
+  const live = (ticker, hour, trade_count, turnover, largest_value) => ({ ...row(ticker, 1000, 900, 9e6), trade_count: null, last_trade_only: true,
+    last_trade_date: "2026-12-23", close_date: "2026-12-22", session_deals: hour && { as_of: `2026-12-23T${hour}:00.000000+05:00`, trade_count, turnover, largest_value, largest_qty: 10 } });
+  const errors = await openBoard(page, ["volume", "avgTrade", "bigTrade"], null, null,
+    [live("AAAA", "11:05", 4, 2e6, 7e5), live("BBBB", "10:05", 2, 6e6, 5e6), live("CCCC", null)]);
+  await page.locator('th[data-sort-key="bigTrade"]').getByText("Крупнейшая").click();
+  await expect(page.locator(".market-table .market-ticker-btn")).toHaveText(["BBBB", "AAAA", "CCCC"]);
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: /Экспорт CSV/ }).click()]);
+  const text = (await (await download.createReadStream()).toArray()).join("");
+  expect(text).toContain("за текущую сессию по сделкам на 10:05–11:05");
+  const lines = text.split("\r\n").map((l) => l.split(";"));
+  const header = lines.find((l) => l[0] === "Тикер");
+  const values = (ticker) => ["Ср. сумма сделки", "Крупнейшая сделка"].map((label) => lines.find((l) => l[0] === ticker)[header.indexOf(label)]);
+  expect([values("AAAA"), values("BBBB"), values("CCCC")]).toEqual([["500000", "700000"], ["3000000", "5000000"], ["", ""]]);
+  expect(errors).toEqual([]);
+
+  // Without the two columns the file has nothing for the note to explain.
+  await page.getByRole("button", { name: /Колонки/ }).click();
+  for (const label of [/^Ср\. сумма сделки/, /^Крупнейшая сделка/]) await page.getByRole("checkbox", { name: label }).uncheck();
+  await page.keyboard.press("Escape");
+  const [plain] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: /Экспорт CSV/ }).click()]);
+  expect((await (await plain.createReadStream()).toArray()).join("")).not.toContain("по сделкам на");
+});

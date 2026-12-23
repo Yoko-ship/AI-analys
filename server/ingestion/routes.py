@@ -6,7 +6,7 @@ from fastapi import APIRouter
 from fastapi import Depends
 from fastapi import HTTPException
 from functools import partial
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from pydantic import AwareDatetime
 from pydantic import BaseModel
 from pydantic import Field
@@ -59,8 +59,24 @@ class LastTrade(BaseModel):
     turnover: float | None = Field(default=None, ge=0, allow_inf_nan=False)
 
 
+class SessionDeal(BaseModel):
+    """One security's deals so far today, read hourly from the executions."""
+    isin: str = Field(min_length=1, max_length=32)
+    as_of: AwareDatetime
+    trade_count: int = Field(gt=0)
+    turnover: float = Field(gt=0, allow_inf_nan=False)
+    largest_value: float = Field(gt=0, allow_inf_nan=False)
+    largest_qty: float = Field(gt=0, allow_inf_nan=False)
+
+
+def _tashkent(moment: datetime) -> str:
+    """The one form stored moments are compared in."""
+    return moment.astimezone(timezone(timedelta(hours=5))).isoformat(timespec="microseconds")
+
+
 class AdminQuotesRequest(BaseModel):
     last_trades: list[LastTrade] = Field(default_factory=list, max_length=2000)
+    session_deals: list[SessionDeal] = Field(default_factory=list, max_length=2000)
     rows: list[dict[str, Any]] = Field(default_factory=list, max_length=2000)
     # Settled daily closes riding along with the session quotes: ~21 sessions
     # for each security the run read, so the cap is an order above `rows`.
@@ -195,12 +211,17 @@ async def api_admin_quotes(
         http.logger.exception("admin quotes upsert failed")
         raise HTTPException(status_code=500, detail=str(exc)) from exc
     if payload.last_trades:
-        zone = timezone(timedelta(hours=5))
-        trades = [{**t.model_dump(), "traded_at": t.traded_at.astimezone(zone).isoformat(timespec="microseconds")}
-                  for t in payload.last_trades]
+        trades = [{**t.model_dump(), "traded_at": _tashkent(t.traded_at)} for t in payload.last_trades]
         n += await loop.run_in_executor(None, catalogue_market_store.upsert_last_trades, trades)
     days = 0
     errors = []
+    if payload.session_deals:
+        deals = [{**d.model_dump(), "as_of": _tashkent(d.as_of)} for d in payload.session_deals]
+        try:
+            await loop.run_in_executor(None, catalogue_market_store.update_session_deals, deals)
+        except Exception as exc:  # The hourly bars beside them do not depend on it.
+            http.logger.exception("admin session-deals update failed")
+            errors.append({"stage": "session_deals", "reason": scrub(f"{type(exc).__name__}: {exc}")[:1000]})
     if payload.history:
         try:
             days = await loop.run_in_executor(

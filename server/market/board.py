@@ -376,6 +376,14 @@ SESSION_QUOTE_FIELDS = ("last_price", "last_trade_date", "close_price", "close_d
                         "trade_count", "open", "high", "low", "market_cap")
 
 
+def _session_deals(trade: dict[str, Any], day: str) -> dict[str, Any] | None:
+    """The deals counted so far on the print's own day, or None before the first read."""
+    if str(trade.get("deals_at") or "")[:10] != day:
+        return None
+    return {"as_of": trade["deals_at"], "trade_count": trade["deals_count"], "turnover": trade["deals_turnover"],
+            "largest_value": trade["largest_value"], "largest_qty": trade["largest_qty"]}
+
+
 async def _build_board(security_type: str = "") -> dict[str, Any]:
     """The market board: the live feed, the listing registry and the exchange's
     own quotes merged into one set of rows.
@@ -579,7 +587,8 @@ async def _build_board(security_type: str = "") -> dict[str, Any]:
 
     # A corroborated last print advances the board until an equally recent
     # session quote arrives. A print brings at most the session's running
-    # turnover and quantity: no count of trades and no range.
+    # turnover and quantity: no count of trades and no range. The deals counted
+    # by the last hourly read stand apart, with their own time and turnover.
     try:
         last_trades = await loop.run_in_executor(None, catalogue_market_store.get_last_trades)
     except Exception:
@@ -623,7 +632,8 @@ async def _build_board(security_type: str = "") -> dict[str, Any]:
         row.update(last_price=trade["price"], last_trade_date=day, last_trade_only=True,
                    close_price=previous_close, close_date=previous_day,
                    volume=trade.get("turnover"), quantity=trade.get("quantity"),
-                   trade_count=None, open=None, high=None, low=None, inactive=None)
+                   trade_count=None, open=None, high=None, low=None, inactive=None,
+                   session_deals=_session_deals(trade, day))
         shares = row.get("shares_outstanding")
         row["market_cap"] = shares * trade["price"] if shares else None
 

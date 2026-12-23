@@ -1,6 +1,7 @@
 import React from "react";
 import { mt } from "../../shared/marketCopy.jsx";
 import { formatMarketNumber, formatRatio } from "../../shared/format.jsx";
+import { dealsTime } from "../../lib/marketVolume.js";
 import { formatCompactVolume } from "../../shared/marketModel.jsx";
 import { MarketColsPopover } from "./TableOverlays.jsx";
 import { TermInfo } from "../../shared/TermInfo.jsx";
@@ -39,7 +40,9 @@ export function formatMapMetric(key, value, lang, compact = false) {
 export function mapMetricCoverage(row, key, lang) {
   const count = row?.periodDetailSessions;
   const total = row?.periodSessions;
-  if (!["avgTrade", "bigTrade"].includes(key) || !Number.isFinite(count) || !(count < total)) return "";
+  if (!["avgTrade", "bigTrade"].includes(key)) return "";
+  if (dealsTime(row)) return mt(lang, "dealsAsOf").replace("{time}", dealsTime(row));
+  if (!Number.isFinite(count) || !(count < total)) return "";
   return lang === "ru" ? `Детали по ${count} из ${total} сессий`
     : lang === "uz" ? `${total} sessiyadan ${count} tasi bo'yicha tafsilotlar` : `Details for ${count} of ${total} sessions`;
 }

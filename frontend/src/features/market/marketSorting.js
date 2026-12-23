@@ -2,7 +2,7 @@ import {TECHNICAL_KEYS, technicalValue} from './technicalColumns.js';
 import { avgSharePrice, avgTradeValue, compareSortValues, marketDisplayPrice } from "../../shared/marketModel.jsx";
 import { marketRowDay } from "../../lib/valuation.js";
 import { listingMatcher } from "../../lib/listingSearch.js";
-import { SESSION_ACTIVITY, compareSessionActivity } from "../../lib/marketVolume.js";
+import { SESSION_ACTIVITY, compareSessionActivity, largestTrade } from "../../lib/marketVolume.js";
 export function sortMarketRows({
   changePeriod,
   changeOver,
@@ -43,7 +43,7 @@ export function sortMarketRows({
     volQty: r => r.stockQuantity,
     avgShare: r => Number.isFinite(r.avgPrice) ? r.avgPrice : avgSharePrice(r),
     avgTrade: r => avgTradeValue(r),
-    bigTrade: r => r.ts?.largest_value,
+    bigTrade: r => largestTrade(r)?.value,
     volShare: r => r.stockVolume,
     // ТЗ §7: a column that mixes reporting periods may not be ordered by its
     // raw values. The cached rows span twelve different (year, months)

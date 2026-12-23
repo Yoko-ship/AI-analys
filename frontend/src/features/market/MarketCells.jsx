@@ -7,7 +7,7 @@ import { mt } from "../../shared/marketCopy.jsx";
 import { RangeHelpIcon, incompleteIssuerCapAvailability, lossLabel, lossTitle, multipleStatusText, notApplicableTitle, outlierLabel, outlierTitle } from "../../shared/valuationLabels.jsx";
 import { formatMarketNumber, formatRatio } from "../../shared/format.jsx";
 import { finFieldCoverage, finFieldPeriod, finPeriodCoverage, marketRowDay } from "../../lib/valuation.js";
-import { fromEarlierSession, marketVolumeShare } from "../../lib/marketVolume.js";
+import { dealsTime, fromEarlierSession, largestTrade, marketVolumeShare } from "../../lib/marketVolume.js";
 import { MarketChangeBadge } from "../../shared/MarketChangeBadge.jsx";
 import { ratioCalculationDescription, ratioUnavailableLabel } from './ratioCalculation.js';
 export function createMarketCells({
@@ -234,6 +234,13 @@ export function createMarketCells({
     const partial = detail && row.periodDetailSessions ? lang === "en" ? `by ${formatRatio(row.periodDetailSessions, 0, lang)} of ${formatRatio(row.periodSessions, 0, lang)} sessions` : lang === "uz" ? `${formatRatio(row.periodSessions, 0, lang)} sessiyadan ${formatRatio(row.periodDetailSessions, 0, lang)} tasi bo'yicha` : `по ${formatRatio(row.periodDetailSessions, 0, lang)} из ${formatRatio(row.periodSessions, 0, lang)} сессий` : "";
     return [label, sessions, span, bound, partial].filter(Boolean).join(" · ");
   };
+  // Deals of a session still trading are read hourly; the cell states the hour.
+  const dealsNote = row => dealsTime(row)
+    ? <small className="fin-cell-period">{mt(lang, "dealsAsOf").replace("{time}", dealsTime(row))}</small> : earlierDay(row);
+  const dealsHint = row => dealsTime(row) ? mt(lang, "dealsHint") : periodHint(row, { detail: true });
+  // Until the first read the dash would say the share has no deals, beside its turnover.
+  const noDeals = row => row.last_trade_only && !windowed && !fromEarlierSession(row, stats.boardDay)
+    ? <span className="cell-status" title={mt(lang, "dealsHint")}>{mt(lang, "dealsPending")}</span> : neverTraded(row);
   const CELL_OF = {
     ...Object.fromEntries(TECHNICAL_KEYS.map(key => [key, row => technicalCell(row, key, technical, lang)])),
     last: row => <td className="num">{(() => {
@@ -293,24 +300,25 @@ export function createMarketCells({
       const v = Number.isFinite(row.avgPrice) ? row.avgPrice : avgSharePrice(row);
       return <td className="num" title={periodHint(row)}>{v === null || v === undefined ? neverTraded(row) : <>{formatMarketNumber(v, lang)}{earlierDay(row)}</>}</td>;
     },
-    avgTrade: row => <td className="num" title={periodHint(row, {
-      detail: true
-    })}>{avgTradeValue(row) !== null ? <>{formatRatio(avgTradeValue(row), 0, lang)}{earlierDay(row)}</> : neverTraded(row)}</td>,
+    avgTrade: row => <td className="num" title={dealsHint(row)}>
+        {avgTradeValue(row) !== null ? <>{formatRatio(avgTradeValue(row), 0, lang)}{dealsNote(row)}</> : noDeals(row)}
+      </td>,
     // Over a window this is the biggest deal of the whole period, and the
     // tooltip names the session it was struck in — «крупнейшая сделка за год»
     // is a fact about one day inside the year.
-    bigTrade: row => <td className="num" title={periodHint(row, {
-      detail: true
-    })}>
-        {row.ts && Number.isFinite(row.ts.largest_value) ? <>
-            {formatRatio(row.ts.largest_value, 0, lang)}
+    bigTrade: row => {
+      const deal = largestTrade(row);
+      return <td className="num" title={dealsHint(row)}>
+        {deal ? <>
+            {formatRatio(deal.value, 0, lang)}
             <span>
-              {Number.isFinite(row.ts.largest_qty) ? `${formatRatio(row.ts.largest_qty, 0, lang)} ${mt(lang, "tradeQtyUnit")}` : ""}
-              {Number.isFinite(row.ts.largest_pct_value) ? ` · ${formatRatio(row.ts.largest_pct_value, 1, lang)}%` : ""}
+              {deal.qty !== null ? `${formatRatio(deal.qty, 0, lang)} ${mt(lang, "tradeQtyUnit")}` : ""}
+              {deal.percent !== null ? ` · ${formatRatio(deal.percent, 1, lang)}%` : ""}
             </span>
-            {earlierDay(row)}
-          </> : neverTraded(row)}
-      </td>,
+            {dealsNote(row)}
+          </> : noDeals(row)}
+      </td>;
+    },
     volShare: row => <td className="num" title={periodHint(row)}>{(() => {
         // Share of the LATEST session's turnover: an untraded security's
         // backfilled old-day volume contributes 0% of today, by definition.

@@ -286,23 +286,28 @@ def _add_session_totals(prints: list[dict]) -> None:
 def push_live_bars() -> int:
     """Refresh the 1Д/1Н chart's hourly bars from today's session so far.
 
-    The hourly timer publishes bars during trading. The 16:10 collector
+    The same executions fill the board's average and largest deal, which the
+    two-minute prints cannot. They ride with the bars, not as day statistics:
+    those would make a session still trading look closed to the home page and
+    to ``_published_session``. The hourly timer publishes bars during trading. The 16:10 collector
     publishes provisional daily statistics after the close. A later run
     replaces them when OpenInfo posts its conclusions.
     """
-    bars = archive_market.fetch_live_bars()
-    if bars is None:
+    live = archive_market.fetch_live_session()
+    if live is None:
         return 1
+    bars, deals = live["bars"], live["deals"]
     if not bars:
         collectors_financials_settings.log.info("live bars: nothing traded today yet")
         return 0
     status = collectors_financials_delivery._post("/api/admin/quotes",
-                                                  {"rows": [], "history": [], "intraday": bars})
+                                                  {"rows": [], "history": [], "intraday": bars,
+                                                   "session_deals": deals})
     if status:
         collectors_financials_settings.log.error("live bars: push of %d hourly bars failed", len(bars))
     else:
-        collectors_financials_settings.log.info("live bars: %d hourly bars for %s pushed",
-                                                len(bars), bars[0]["date"])
+        collectors_financials_settings.log.info("live bars: %d hourly bars for %s pushed, deals of %d securities",
+                                                len(bars), bars[0]["date"], len(deals))
     return status
 
 def backfill_intraday(days: int = 30) -> int:

@@ -105,6 +105,8 @@ export function useMarketRows({
           largest_qty: null,
           largest_pct_value: null
         } : r.ts,
+        // Today's deals so far are no answer for a window.
+        session_deals: null,
         periodFrom: st?.from || hit?.from || null,
         periodTo: st?.to || null,
         periodSessions: orNull(st?.sessions),

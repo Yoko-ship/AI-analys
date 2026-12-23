@@ -339,3 +339,66 @@ def test_the_board_shows_the_session_so_far_and_keeps_it_through_a_read_without_
     # The next day never inherits them.
     post([{**live, "traded_at": "2026-12-22T10:02:00+05:00"}])
     assert (row()["last_trade_date"], row()["volume"], row()["quantity"]) == ("2026-12-22", None, None)
+
+
+def test_the_board_shows_the_deals_counted_so_far_until_the_evening_statistics(page, monkeypatch, tmp_path):
+    # 23.12.2026, 11:55: «Ср. сумма сделки» and «Крупнейшая сделка» were empty in
+    # every row of the session. The screener behind the two-minute print gives no
+    # deals; the hourly read of the executions does.
+    from catalogue import market_store
+    from server.ingestion.routes import AdminQuotesRequest, api_admin_quotes
+    from server.market import board
+    monkeypatch.setenv("CATALOG_DB_PATH", str(tmp_path / "market.db"))
+    monkeypatch.setattr(board.settings, "UZSE_STOCK_API_BASE", "")
+    friday = {"isin": ALKB, "ticker": "ALKB", "market": "STK", "trade_date": "20261218",
+              "close_price": 2.49, "prev_close": 2.5, "quantity": 10, "turnover": 24.9}
+    market_store.bulk_upsert_quotes([friday])
+
+    def post(prints=(), deals=()):
+        answer = asyncio.run(api_admin_quotes(AdminQuotesRequest(last_trades=prints, session_deals=deals)))
+        assert "errors" not in answer
+
+    def row():
+        [found] = [r for r in asyncio.run(board._build_board("stock"))["stocks"] if r["isin"] == ALKB]
+        return found
+
+    def deal(at, count, turnover, largest, isin=ALKB):
+        return {"isin": isin, "as_of": at, "trade_count": count, "turnover": turnover,
+                "largest_value": largest, "largest_qty": 1000}
+
+    live = {**_prints(page)[ALKB], "traded_at": "2026-12-21T11:04:00+05:00", "quantity": 5000, "turnover": 12050}
+    # Deals of a day the stored print is not from belong to no row on the board.
+    post([live], [deal("2026-12-18T15:05:00+05:00", 9, 24.9, 5)])
+    assert row()["session_deals"] is None
+    # The archive's time may arrive in UTC; the board states Tashkent's.
+    post(deals=[deal("2026-12-21T06:05:00Z", 4, 12000, 6000), deal("2026-12-21T06:05:00Z", 1, 5, 5, "UZ7000000000")])
+    at_11 = {"as_of": "2026-12-21T11:05:00.000000+05:00", "trade_count": 4, "turnover": 12000,
+             "largest_value": 6000, "largest_qty": 1000}
+    shown = row()
+    assert shown["session_deals"] == at_11
+    # An hourly count is not the count behind the two-minute turnover.
+    assert (shown["trade_count"], shown["volume"], shown["last_price"]) == (None, 12050, 2.41)
+    assert list(market_store.get_last_trades()) == [ALKB]  # deals alone make no row
+    # The next prints of the day keep them, and an older read never replaces them.
+    post([{**live, "traded_at": "2026-12-21T11:06:00+05:00", "turnover": 13000}],
+         [deal("2026-12-21T10:05:00+05:00", 1, 100, 100)])
+    assert (row()["session_deals"], row()["volume"]) == (at_11, 13000)
+    post(deals=[deal("2026-12-21T12:05:00+05:00", 7, 20000, 6500)])
+    assert row()["session_deals"]["trade_count"] == 7
+    # The official quote takes the day over; the next day's print starts empty.
+    market_store.bulk_upsert_quotes([{**friday, "trade_date": "20261221", "close_price": 2.42, "prev_close": 2.49}])
+    assert not row().get("session_deals")
+    post([{**live, "traded_at": "2026-12-22T10:02:00+05:00"}])
+    assert (row()["last_trade_date"], row()["session_deals"]) == ("2026-12-22", None)
+
+
+@pytest.mark.parametrize("wrong", [{"trade_count": 0}, {"turnover": float("nan")}, {"largest_value": 0},
+                                   {"as_of": "2026-12-21T11:05:00"}])
+def test_deals_that_state_nothing_are_refused(wrong):
+    from pydantic import ValidationError
+    from server.ingestion.routes import AdminQuotesRequest
+    good = {"isin": ALKB, "as_of": "2026-12-21T11:05:00+05:00", "trade_count": 1, "turnover": 5,
+            "largest_value": 5, "largest_qty": 2}
+    assert AdminQuotesRequest(session_deals=[good]).session_deals[0].trade_count == 1
+    with pytest.raises(ValidationError):
+        AdminQuotesRequest(session_deals=[{**good, **wrong}])

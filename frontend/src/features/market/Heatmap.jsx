@@ -588,7 +588,7 @@ function MarketHeatmap({ filters, viewControl, presentation = 'map', isAdmin = f
                       capitalization && `${capitalization.label}: ${capitalization.of(row)}`,
                       ...selectedMetrics.map(({key, label}) => [
                         `${label}: ${formatMapMetric(key, values[key], lang)}`,
-                        windowed ? mapMetricCoverage(row, key, lang) : '',
+                        mapMetricCoverage(row, key, lang),
                       ].filter(Boolean).join(' · ')),
                     ].filter(Boolean).join('\n')}
                     aria-haspopup={isAdmin ? 'dialog' : undefined}
@@ -672,7 +672,7 @@ function MarketHeatmap({ filters, viewControl, presentation = 'map', isAdmin = f
       {focusRow && selectedMetrics.length > 0 && <div className="heatmap-metric-details" aria-live="polite" data-ticker={focusRow.ticker}>
         {selectedMetrics.map(({ key, label }) => <div key={key} data-metric={key}>
           <small>{label}</small><strong>{formatMapMetric(key, focusMetrics[key], lang)}</strong>
-          {windowed && mapMetricCoverage(focusRow, key, lang) && <small className="heatmap-metric-note">{mapMetricCoverage(focusRow, key, lang)}</small>}
+          {mapMetricCoverage(focusRow, key, lang) && <small className="heatmap-metric-note">{mapMetricCoverage(focusRow, key, lang)}</small>}
         </div>)}
       </div>}
 

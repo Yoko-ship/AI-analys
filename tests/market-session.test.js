@@ -65,6 +65,10 @@ describe("the session above the market board", () => {
     assert.deepEqual([live.turnover, live.trades], [1613063.6 + 121546262.38, null]);
     assert.deepEqual(live.securities.map((s) => [s.ticker, s.turnover, s.trades]),
       [["BRBN", 1613063.6, null], ["SQBN", 121546262.38, null]]);
+    // The deals of the last hourly read are not the count behind this turnover.
+    const counted = marketSession(prepareMarketRows([{ ...print("BRBN", 82.02, 86.22, 1613063.6), session_deals: {
+      as_of: "2026-12-22T15:05:00+05:00", trade_count: 7, turnover: 1500000, largest_value: 900000, largest_qty: 11000 } }]));
+    assert.deepEqual([counted.turnover, counted.trades], [1613063.6, null]);
     // One print without its turnover still leaves the total unknown, not smaller.
     const short = marketSession(prepareMarketRows([print("BRBN", 82.02, 86.22, 1613063.6), print("SQBN", 13200, 13000, null)]));
     assert.deepEqual([short.turnover, short.securities[1].turnover], [null, null]);
