@@ -60,13 +60,14 @@ class LastTrade(BaseModel):
 
 
 class SessionDeal(BaseModel):
-    """One security's deals so far today, read hourly from the executions."""
+    """One security's deals so far today, counted from the executions."""
     isin: str = Field(min_length=1, max_length=32)
     as_of: AwareDatetime
     trade_count: int = Field(gt=0)
     turnover: float = Field(gt=0, allow_inf_nan=False)
     largest_value: float = Field(gt=0, allow_inf_nan=False)
     largest_qty: float = Field(gt=0, allow_inf_nan=False)
+    source: Literal["uzse.uz", "openinfo.uz"] = "openinfo.uz"
 
 
 def _tashkent(moment: datetime) -> str:

@@ -478,7 +478,8 @@ def test_live_bars_read_the_session_so_far_in_one_request(monkeypatch):
     [deal] = read["deals"]
     as_of = archive.datetime.fromisoformat(deal.pop("as_of"))
     assert before.replace(microsecond=0) <= as_of <= archive.datetime.now(archive.TASHKENT)
-    assert deal == {"isin": ISIN, "trade_count": 3, "turnover": 70, "largest_value": 30, "largest_qty": 3}
+    assert deal == {"isin": ISIN, "trade_count": 3, "turnover": 70, "largest_value": 30, "largest_qty": 3,
+                    "source": "openinfo.uz"}
 
 
 @pytest.mark.parametrize("payload, expected", [
@@ -561,7 +562,8 @@ def test_nov26_live_bars_with_a_100_row_archive_cap(monkeypatch, change):
     bars, deals = read["bars"], {d["isin"]: d for d in read["deals"]}
     as_of = "2026-11-26T16:05:00+05:00"  # when the read began, never later than its trades
     assert deals["UZ7043380003"] == {"isin": "UZ7043380003", "as_of": as_of, "trade_count": 3,
-                                     "turnover": 2240000, "largest_value": 750000, "largest_qty": 1}
+                                     "turnover": 2240000, "largest_value": 750000, "largest_qty": 1,
+                                     "source": "openinfo.uz"}
     assert filtered_calls.count(("UZ7043380003", 1)) == 1  # whole ISIN snapshot in one response
     assert [(b["hour"], b["quantity"]) for b in bars if b["isin"] == "UZ7043380003"] == [
         (10, 2), (16, 1)]
@@ -571,7 +573,8 @@ def test_nov26_live_bars_with_a_100_row_archive_cap(monkeypatch, change):
     else:
         # `newer_fill`: the trade after the snapshot is in neither.
         assert deals[uztl] == {"isin": uztl, "as_of": as_of, "trade_count": 293, "turnover": 230357437.21,
-                               "largest_value": 15260000, "largest_qty": 700}
+                               "largest_value": 15260000, "largest_qty": 700,
+                               "source": "openinfo.uz"}
         assert [(b["hour"], b["quantity"]) for b in uztl_bars] == [
             (10, 2184), (11, 2354), (12, 1047), (13, 90), (14, 435), (15, 462), (16, 4031)]
         assert uztl_bars[-1]["close"] == 21900

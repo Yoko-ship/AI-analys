@@ -38,12 +38,14 @@ print(json.dumps({'stock': evidence['stock'], 'stats': stats}))
 
 // 23.12.2026, 11:55: during the session every row showed «—» for the average and
 // the largest deal, because the two-minute prints count no deals.
-const deals = { as_of: '2026-12-23T11:05:00.000000+05:00', trade_count: 64, turnover: 58000000, largest_value: 17899881, largest_qty: 1349 };
+const deals = { as_of: '2026-12-23T11:05:00.000000+05:00', trade_count: 64, turnover: 58000000, largest_value: 17899881, largest_qty: 1349, source: 'uzse.uz' };
 const print = (ticker, isin, price, close, volume, quantity, session_deals) => ({ ticker, isin, type: 'stock', name: `${ticker} issuer`,
   last_price: price, close_price: close, volume, quantity, trade_count: null, last_trade_only: true, last_trade_date: '2026-12-23',
   close_date: '2026-12-22', industry: 'finance', session_deals });
 const live = [print('URTS', 'UZ7043200003', 13180, 13150, 80052765, 6049, deals),
   print('UZTL', 'UZ7011340005', 20649, 20350, 53015228, 2594, null),
+  // uzse.uz was late for this one: the hourly openinfo.uz read stands in.
+  print('SQBN', 'UZ7037560008', 59.39, 59, 17156469, 290250, { ...deals, source: 'openinfo.uz' }),
   // A quiet share: its last session is over, so nothing is on its way.
   { ...print('OLDS', 'UZOLDS', 100, 99, 1e6, 10, undefined), last_trade_only: undefined, last_trade_date: '2026-12-10', close_date: '2026-12-09' }];
 const cellOf = async (page, ticker, key) => {
@@ -52,24 +54,34 @@ const cellOf = async (page, ticker, key) => {
     .locator('td').nth(headers.indexOf(key));
 };
 
-for (const [lang, asOf, pending, hint] of [['ru', 'на 11:05', 'ожидается', /раз в час/], ['en', 'as of 11:05', 'pending', /every hour/],
+// 23.12.2026: the contact asked why these are taken from openinfo. The exchange's
+// own feed comes first, and each row names the source its deals are from.
+for (const [lang, asOf, pending, hourly] of [['ru', 'на 11:05', 'ожидается', /раз в час/], ['en', 'as of 11:05', 'pending', /every hour|hourly/],
   ['uz', '11:05 holatiga', 'kutilmoqda', /har soatda/]]) {
-  test(`the session's average and largest deal state their hour, and a missing one says why (${lang})`, async ({ page }, testInfo) => {
+  test(`the session's average and largest deal state their time and source, and a missing one says why (${lang})`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.addInitScript(language => localStorage.setItem('uz_stock_analyzer_language', language), lang);
     const errors = await openBoard(page, ['volume', 'volQty', 'avgTrade', 'bigTrade'], null, '2026-12-23T06:55:00Z', live);
-    // The hourly turnover over the hourly count, not the board's 80 052 765.
+    // The deals' own turnover over their own count, not the board's 80 052 765.
     await expect(await cellOf(page, 'URTS', 'avgTrade')).toHaveText(new RegExp(`^906[\\s,]*250${asOf}$`));
     const big = await cellOf(page, 'URTS', 'bigTrade');
     await expect(big).toContainText(/17[\s,]*899[\s,]*881/);
     await expect(big).toContainText(/1[\s,]*349/);
     await expect(big).toContainText(/30[.,]9%/);
     await expect(big).toContainText(asOf);
-    await expect(big).toHaveAttribute('title', hint);
+    for (const key of ['avgTrade', 'bigTrade']) {
+      const [own, backup] = [await cellOf(page, 'URTS', key), await cellOf(page, 'SQBN', key)];
+      await expect(own).toHaveAttribute('title', /uzse\.uz/);
+      await expect(own).not.toHaveAttribute('title', /openinfo|\{/);
+      await expect(backup).toHaveAttribute('title', /openinfo\.uz/);
+      await expect(backup).not.toHaveAttribute('title', /uzse|\{/);
+    }
     await expect(await cellOf(page, 'URTS', 'volume')).toHaveText(/^80[\s,]*052[\s,]*765$/);
     for (const key of ['avgTrade', 'bigTrade']) {
       await expect(await cellOf(page, 'UZTL', key)).toHaveText(pending);
-      await expect((await cellOf(page, 'UZTL', key)).locator('.cell-status')).toHaveAttribute('title', hint);
+      const status = (await cellOf(page, 'UZTL', key)).locator('.cell-status');
+      await expect(status).toHaveAttribute('title', /uzse\.uz.*openinfo\.uz/);
+      await expect(status).not.toHaveAttribute('title', hourly);
       await expect(await cellOf(page, 'OLDS', key)).toHaveText('—');
     }
     await page.screenshot({ path: testInfo.outputPath('live-deals.png') });

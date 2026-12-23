@@ -381,7 +381,8 @@ def _session_deals(trade: dict[str, Any], day: str) -> dict[str, Any] | None:
     if str(trade.get("deals_at") or "")[:10] != day:
         return None
     return {"as_of": trade["deals_at"], "trade_count": trade["deals_count"], "turnover": trade["deals_turnover"],
-            "largest_value": trade["largest_value"], "largest_qty": trade["largest_qty"]}
+            "largest_value": trade["largest_value"], "largest_qty": trade["largest_qty"],
+            "source": trade.get("deals_source") or "openinfo.uz"}
 
 
 async def _build_board(security_type: str = "") -> dict[str, Any]:
@@ -588,7 +589,7 @@ async def _build_board(security_type: str = "") -> dict[str, Any]:
     # A corroborated last print advances the board until an equally recent
     # session quote arrives. A print brings at most the session's running
     # turnover and quantity: no count of trades and no range. The deals counted
-    # by the last hourly read stand apart, with their own time and turnover.
+    # by the last read of the executions stand apart, with their own time and turnover.
     try:
         last_trades = await loop.run_in_executor(None, catalogue_market_store.get_last_trades)
     except Exception:

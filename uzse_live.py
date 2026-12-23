@@ -10,7 +10,8 @@ What a strip entry becomes is a last print, the one row ``catalog_last_trades``
 keeps per security, and nothing else: no session quote, no daily history, no
 hourly bars. The collector adds the day's running shares and сумы from
 openinfo's screener to it (collectors/financials/trading.py), never a count of
-trades or a range. Those stay with the evening pass, and the day's official quote
+trades or a range; the deals come apart from it, from uzse.uz's trade feed
+(uzse_deals.py). Those stay with the evening pass, and the day's official quote
 replaces a print of the same day on the board (server/market/board.py). So a
 share never carries two prices for one day from two parsers, and the print
 written here and openinfo's confirmed print land in the same row, newest wins.

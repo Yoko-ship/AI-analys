@@ -6,9 +6,9 @@ export function avgSharePrice(row) {
 }
 
 // While its session is still trading a row is a last print, which counts no deals.
-// The deals of the last hourly read stand beside it with their own turnover:
-// the board's moves every two minutes, and over an hourly count it would
-// overstate the average.
+// The deals counted so far stand beside it with their own turnover: the board's
+// is read apart from them, and over an earlier count it would overstate the
+// average.
 function sessionDeals(row) {
   return row?.last_trade_only === true && row.session_deals?.trade_count > 0 ? row.session_deals : null;
 }
@@ -35,7 +35,7 @@ export function largestTrade(row) {
   return deals ? { value: deals.largest_value, qty: finite(deals.largest_qty), percent: deals.largest_value / deals.turnover * 100 } : null;
 }
 
-/** The hour (HH:MM, Tashkent) the row's deals were read at; null once the day's statistics state them. */
+/** The moment (HH:MM, Tashkent) the row's deals are counted up to; null once the day's statistics state them. */
 export function dealsTime(row) {
   return Number.isFinite(row?.ts?.largest_value) ? null : String(sessionDeals(row)?.as_of || "").slice(11, 16) || null;
 }

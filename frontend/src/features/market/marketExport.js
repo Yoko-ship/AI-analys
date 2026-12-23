@@ -138,7 +138,7 @@ export function createMarketExport({
       }
     }
     const label = k => LABEL_OF[k] || k;
-    // During the session these columns stand an hourly read behind the turnover beside them.
+    // During the session these columns may stand behind the turnover beside them.
     const dealCols = cols.filter(k => k === "avgTrade" || k === "bigTrade");
     const read = dealCols.length ? [...new Set(visibleRows.map(dealsTime).filter(Boolean))].sort() : [];
     if (read.length) lines.push([dealCols.map(label).join(", "),

@@ -27,7 +27,9 @@ retry reaches uzse.uz too, and each one waits for its own slot.
 What the limit costs: the trade feed's two-day window is ~114 pages of 50
 trades (measured 2026-12-21), and the quote pass reads two pages per board
 security, so one --trades-only run is ~415 requests — about 17 minutes at 25
-a minute. Count the requests a schedule adds before adding one.
+a minute. During the session the live board adds 2-4 a run, every two minutes,
+and at most 41 while it catches up on a session already under way (uzse_deals.py).
+Count the requests a schedule adds before adding one.
 """
 from __future__ import annotations
 

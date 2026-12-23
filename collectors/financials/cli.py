@@ -48,7 +48,7 @@ def main() -> int:
     ap.add_argument("--intraday-only", action="store_true",
                     help="only refresh today's hourly bars from openinfo")
     ap.add_argument("--live-board", action="store_true",
-                    help="only move the board to today's last prices from uzse.uz's ticker strip")
+                    help="only move the board to today's last prices and deals from uzse.uz")
 
     ap.add_argument("--session-date", metavar="YYYY-MM-DD",
                     help="with --trades-only: publish this finished openinfo session, not the newest")

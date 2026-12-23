@@ -230,12 +230,13 @@ def push_trade_stats() -> int:
 
 
 def push_uzse_live_prints() -> int:
-    """Move the board during the session: one read of uzse.uz's ticker strip.
+    """Move the board during the session from uzse.uz: its ticker strip, then its deals.
 
     Each share that traded today gets its last price as a last print, with the
-    shares and сумы traded so far (see uzse_live and _add_session_totals). With uzse.uz switched off there is nothing to read and
-    nothing is wrong; a page that cannot be read or parsed fails the run, so
-    the collection monitor shows it.
+    shares and сумы traded so far (see uzse_live and _add_session_totals). With
+    uzse.uz switched off there is nothing to read and nothing is wrong; a page
+    that cannot be read or parsed fails the run, so the collection monitor
+    shows it. The deals follow once the prices are out.
     """
     import uzse_live
 
@@ -258,7 +259,30 @@ def push_uzse_live_prints() -> int:
     collectors_financials_settings.log.info("live board: %d last prints pushed", len(prints))
     # The header's quote time and /api/coverage read this: prices were read now.
     collectors_financials_delivery._stamp_step("live_prints", prints[0]["traded_at"][:10].replace("-", ""))
+    _push_uzse_deals()
     return status
+
+
+def _push_uzse_deals() -> None:
+    """The average and largest deal of the session so far, from uzse.uz's trade feed.
+
+    Never fails the run: the prices are out already, and openinfo's hourly read
+    (push_live_bars) fills whatever this one could not.
+    """
+    import uzse_deals
+    import uzse_live
+
+    log = collectors_financials_settings.log
+    try:
+        deals = uzse_deals.read_session_deals(uzse_live._now())
+        if not deals:
+            return
+        if collectors_financials_delivery._post("/api/admin/quotes", {"session_deals": deals}):
+            log.error("live board: push of the deals of %d securities failed", len(deals))
+        else:
+            log.info("live board: deals of %d securities pushed", len(deals))
+    except Exception:  # noqa: BLE001 — the prices do not depend on it
+        log.exception("live board: uzse.uz deals step failed")
 
 
 def _add_session_totals(prints: list[dict]) -> None:
@@ -286,8 +310,8 @@ def _add_session_totals(prints: list[dict]) -> None:
 def push_live_bars() -> int:
     """Refresh the 1Д/1Н chart's hourly bars from today's session so far.
 
-    The same executions fill the board's average and largest deal, which the
-    two-minute prints cannot. They ride with the bars, not as day statistics:
+    The same executions back up the board's average and largest deal when
+    uzse.uz's own feed is late or down (_push_uzse_deals). They ride with the bars, not as day statistics:
     those would make a session still trading look closed to the home page and
     to ``_published_session``. The hourly timer publishes bars during trading. The 16:10 collector
     publishes provisional daily statistics after the close. A later run

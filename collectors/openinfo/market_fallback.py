@@ -661,19 +661,20 @@ def _local_timestamp(value):
     return stamp.astimezone(TASHKENT) if stamp.tzinfo else stamp.replace(tzinfo=TASHKENT)
 
 
-def _session_deal(isin: str, trades: list[dict], as_of: datetime) -> dict | None:
+def _session_deal(isin: str, trades: list[dict], as_of: datetime,
+                  source: str = "openinfo.uz") -> dict | None:
     """How many deals a security has made today and the largest of them, or None.
 
     Counted as the evening statistics count them, negotiated deals left out.
-    The turnover is that of these same deals: the board's own moves every two
-    minutes, and dividing it by an hourly count would overstate the average.
+    The turnover is that of these same deals: the board's own is read apart
+    from them, and over an earlier count it would overstate the average.
     """
     row = ts._aggregate(isin, trades, as_of.strftime("%Y%m%d"))
     if not row["trade_count"]:
         return None
     return {"isin": isin, "as_of": as_of.isoformat(timespec="seconds"), "trade_count": row["trade_count"],
             "turnover": row["total_value"], "largest_value": row["largest_value"],
-            "largest_qty": row["largest_qty"]}
+            "largest_qty": row["largest_qty"], "source": source}
 
 
 def _paged_live_session(client, iso_day, as_of):

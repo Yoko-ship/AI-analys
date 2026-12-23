@@ -159,7 +159,8 @@ _QUOTE_COLS = (
 )
 
 
-_SESSION_DEAL_COLS = ("deals_at", "deals_count", "deals_turnover", "largest_value", "largest_qty")
+_SESSION_DEAL_COLS = ("deals_at", "deals_count", "deals_turnover", "largest_value", "largest_qty",
+                      "deals_source")
 
 
 def upsert_last_trades(rows: list[dict]) -> int:
@@ -200,10 +201,10 @@ def upsert_last_trades(rows: list[dict]) -> int:
 def update_session_deals(rows: list[dict]) -> int:
     """Set the deals counted so far beside the last print of the same day.
 
-    Read hourly, apart from the two-minute prints, so by the time they arrive a
-    newer print is usually stored: they never touch its price or its time. A
-    security without a print that day gets no row, and an older read never
-    replaces a newer one.
+    Read apart from the prints, so by the time they arrive a newer print is
+    usually stored: they never touch its price or its time. A security without a
+    print that day gets no row. Two sources write here, uzse.uz's feed and
+    openinfo's hourly read, and the one that knows the later trades wins.
     """
     conn = catalogue_storage.get_catalog_conn()
     n = 0
@@ -212,10 +213,11 @@ def update_session_deals(rows: list[dict]) -> int:
             for r in rows:
                 cur = conn.execute("""
                     UPDATE catalog_last_trades
-                    SET deals_at=?, deals_count=?, deals_turnover=?, largest_value=?, largest_qty=?
+                    SET deals_at=?, deals_count=?, deals_turnover=?, largest_value=?, largest_qty=?,
+                        deals_source=?
                     WHERE isin=? AND substr(traded_at, 1, 10)=? AND (deals_at IS NULL OR deals_at <= ?)
                 """, (r["as_of"], r["trade_count"], r["turnover"], r["largest_value"], r["largest_qty"],
-                      r["isin"], r["as_of"][:10], r["as_of"]))
+                      r.get("source"), r["isin"], r["as_of"][:10], r["as_of"]))
                 n += max(cur.rowcount or 0, 0)
         return n
     finally:

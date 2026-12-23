@@ -234,13 +234,15 @@ export function createMarketCells({
     const partial = detail && row.periodDetailSessions ? lang === "en" ? `by ${formatRatio(row.periodDetailSessions, 0, lang)} of ${formatRatio(row.periodSessions, 0, lang)} sessions` : lang === "uz" ? `${formatRatio(row.periodSessions, 0, lang)} sessiyadan ${formatRatio(row.periodDetailSessions, 0, lang)} tasi bo'yicha` : `по ${formatRatio(row.periodDetailSessions, 0, lang)} из ${formatRatio(row.periodSessions, 0, lang)} сессий` : "";
     return [label, sessions, span, bound, partial].filter(Boolean).join(" · ");
   };
-  // Deals of a session still trading are read hourly; the cell states the hour.
+  // Deals of a session still trading are counted up to a moment the cell states.
   const dealsNote = row => dealsTime(row)
     ? <small className="fin-cell-period">{mt(lang, "dealsAsOf").replace("{time}", dealsTime(row))}</small> : earlierDay(row);
-  const dealsHint = row => dealsTime(row) ? mt(lang, "dealsHint") : periodHint(row, { detail: true });
+  const dealsHint = row => dealsTime(row)
+    ? mt(lang, "dealsHint").replace("{source}", row.session_deals.source || "openinfo.uz").replace("{time}", dealsTime(row))
+    : periodHint(row, { detail: true });
   // Until the first read the dash would say the share has no deals, beside its turnover.
   const noDeals = row => row.last_trade_only && !windowed && !fromEarlierSession(row, stats.boardDay)
-    ? <span className="cell-status" title={mt(lang, "dealsHint")}>{mt(lang, "dealsPending")}</span> : neverTraded(row);
+    ? <span className="cell-status" title={mt(lang, "dealsPendingHint")}>{mt(lang, "dealsPending")}</span> : neverTraded(row);
   const CELL_OF = {
     ...Object.fromEntries(TECHNICAL_KEYS.map(key => [key, row => technicalCell(row, key, technical, lang)])),
     last: row => <td className="num">{(() => {

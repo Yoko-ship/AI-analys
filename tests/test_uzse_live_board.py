@@ -14,6 +14,7 @@ share never shows two prices from two parsers.
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -21,6 +22,7 @@ import pytest
 import requests
 
 import uzse_access
+import uzse_deals
 import uzse_live
 from collectors.financials import delivery, trading
 
@@ -88,12 +90,19 @@ class _Response:
         pass
 
 
+class _Offline:
+    def get(self, url, **kwargs):
+        raise requests.ConnectionError("not part of this test")
+
+
 @pytest.fixture(autouse=True)
-def _no_openinfo(monkeypatch):
-    """No test reaches openinfo; one that wants session totals states them."""
-    def offline(*args, **kwargs):
-        raise requests.ConnectionError("openinfo is not part of this test")
-    monkeypatch.setattr(trading.archive_market, "_json_get", offline)
+def _no_network(monkeypatch, tmp_path):
+    """No test reaches openinfo or uzse.uz's trade feed; one that wants the
+    session's totals or its deals states them. The day's deals are kept in a
+    directory of the test's own."""
+    monkeypatch.setattr(trading.archive_market, "_json_get", lambda *a, **k: _Offline().get(""))
+    monkeypatch.setattr(uzse_deals, "_session", _Offline)
+    monkeypatch.setattr(uzse_deals, "_state_path", lambda: tmp_path / "uzse-session-deals.json")
 
 
 def test_live_board_reads_one_page_and_pushes_last_prints_only(page, monkeypatch):
@@ -344,7 +353,7 @@ def test_the_board_shows_the_session_so_far_and_keeps_it_through_a_read_without_
 def test_the_board_shows_the_deals_counted_so_far_until_the_evening_statistics(page, monkeypatch, tmp_path):
     # 23.12.2026, 11:55: «Ср. сумма сделки» and «Крупнейшая сделка» were empty in
     # every row of the session. The screener behind the two-minute print gives no
-    # deals; the hourly read of the executions does.
+    # deals; the executions do.
     from catalogue import market_store
     from server.ingestion.routes import AdminQuotesRequest, api_admin_quotes
     from server.market import board
@@ -373,7 +382,7 @@ def test_the_board_shows_the_deals_counted_so_far_until_the_evening_statistics(p
     # The archive's time may arrive in UTC; the board states Tashkent's.
     post(deals=[deal("2026-12-21T06:05:00Z", 4, 12000, 6000), deal("2026-12-21T06:05:00Z", 1, 5, 5, "UZ7000000000")])
     at_11 = {"as_of": "2026-12-21T11:05:00.000000+05:00", "trade_count": 4, "turnover": 12000,
-             "largest_value": 6000, "largest_qty": 1000}
+             "largest_value": 6000, "largest_qty": 1000, "source": "openinfo.uz"}
     shown = row()
     assert shown["session_deals"] == at_11
     # An hourly count is not the count behind the two-minute turnover.
@@ -385,6 +394,16 @@ def test_the_board_shows_the_deals_counted_so_far_until_the_evening_statistics(p
     assert (row()["session_deals"], row()["volume"]) == (at_11, 13000)
     post(deals=[deal("2026-12-21T12:05:00+05:00", 7, 20000, 6500)])
     assert row()["session_deals"]["trade_count"] == 7
+    # Two sources, one row: the read that knows the later trades wins, and the row
+    # says whose it is. uzse.uz has been hours late (07.08.2026), so a deal count
+    # of its own that ends earlier never replaces openinfo's …
+    post(deals=[{**deal("2026-12-21T12:04:59+05:00", 6, 19000, 6500), "source": "uzse.uz"}])
+    assert (row()["session_deals"]["trade_count"], row()["session_deals"]["source"]) == (7, "openinfo.uz")
+    # … and one that ends later does, until openinfo's next read.
+    post(deals=[{**deal("2026-12-21T12:07:10+05:00", 8, 21000, 6500), "source": "uzse.uz"}])
+    assert (row()["session_deals"]["trade_count"], row()["session_deals"]["source"]) == (8, "uzse.uz")
+    post(deals=[deal("2026-12-21T13:05:00+05:00", 9, 22000, 6500)])
+    assert (row()["session_deals"]["trade_count"], row()["session_deals"]["source"]) == (9, "openinfo.uz")
     # The official quote takes the day over; the next day's print starts empty.
     market_store.bulk_upsert_quotes([{**friday, "trade_date": "20261221", "close_price": 2.42, "prev_close": 2.49}])
     assert not row().get("session_deals")
@@ -393,7 +412,7 @@ def test_the_board_shows_the_deals_counted_so_far_until_the_evening_statistics(p
 
 
 @pytest.mark.parametrize("wrong", [{"trade_count": 0}, {"turnover": float("nan")}, {"largest_value": 0},
-                                   {"as_of": "2026-12-21T11:05:00"}])
+                                   {"as_of": "2026-12-21T11:05:00"}, {"source": "example.com"}])
 def test_deals_that_state_nothing_are_refused(wrong):
     from pydantic import ValidationError
     from server.ingestion.routes import AdminQuotesRequest
@@ -402,3 +421,269 @@ def test_deals_that_state_nothing_are_refused(wrong):
     assert AdminQuotesRequest(session_deals=[good]).session_deals[0].trade_count == 1
     with pytest.raises(ValidationError):
         AdminQuotesRequest(session_deals=[{**good, **wrong}])
+
+
+# ── The session's deals from uzse.uz's own trade feed ─────────────────────────
+
+FEED = json.loads((Path(__file__).parent / "fixtures" / "uzse_executions_20260925.json").read_text(encoding="utf-8"))
+UZNF = "UZ7058980010"
+FEED_NOW = datetime(2026, 9, 25, 16, 4, tzinfo=TASHKENT)
+
+
+def _trade(number, isin=ALKB, *, at="110000", day="20261221", **fields):
+    """An execution in the feed's own form; ``number`` orders the whole market."""
+    return {"id": 9_000_000 + number, "header": f"0910DATS{number:010d}0901009010120{day}{at}000G 0000",
+            "trade_date": day, "trade_number": number, "issue_code": isin, "market_id": "STK", "board_id": "G1",
+            "trade_price": "2.00", "trade_quantity": 10, "trading_value": "20.0", **fields}
+
+
+class _Feed:
+    """uzse.uz/trade_results for one day: newest first, fifty to a page.
+
+    ``arrive`` maps a request's number to the trades published just before it is
+    answered; ``broken`` names the requests that get the HTML throttle page.
+    """
+
+    def __init__(self, trades, *, arrive=None, broken=()):
+        self.trades, self.arrive, self.broken = list(trades), dict(arrive or {}), set(broken)
+        self.pages, self.asked = [], []
+
+    def get(self, url, *, params, **kwargs):
+        self.pages.append(params["page"])
+        self.asked.append((url, params["mkt_id"], params["begin"], params["end"]))
+        self.trades += self.arrive.pop(len(self.pages), [])
+        if len(self.pages) in self.broken:
+            raise ValueError("Expecting value: line 1 column 1")
+        rows = sorted(self.trades, key=lambda t: -t["id"])
+        start = (params["page"] - 1) * 50
+        body = {"results": rows[start:start + 50], "meta": {"total_pages": max(1, -(-len(rows) // 50))}}
+
+        class Answer:
+            status_code = 200
+
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return json.loads(json.dumps(body))
+        return Answer()
+
+
+def _deals(feed, now=SEEN_AT):
+    return {d["isin"]: d for d in uzse_deals.read_session_deals(now, session=feed)}
+
+
+def test_the_deals_of_a_real_feed_page():
+    # 25.09.2026, 16:02: fifty records exactly as the feed served them.
+    feed = _Feed(FEED)
+    deals = _deals(feed, FEED_NOW)
+    assert feed.asked == [("https://uzse.uz/trade_results/", "ALL", "25.09.2026", "25.09.2026")]
+    rows = [t for t in FEED if t["issue_code"] == UZNF]
+    largest = max(rows, key=lambda t: float(t["trading_value"]))
+    assert len(deals) == 3 and len(rows) == 40
+    # The moment is the feed's newest trade, not the clock that read it.
+    assert deals[UZNF] == {"isin": UZNF, "as_of": "2026-09-25T16:02:13+05:00", "trade_count": 40,
+                           "turnover": pytest.approx(sum(float(t["trading_value"]) for t in rows)),
+                           "largest_value": float(largest["trading_value"]),
+                           "largest_qty": largest["trade_quantity"], "source": "uzse.uz"}
+
+
+def test_the_next_read_asks_only_for_the_new_trades():
+    feed = _Feed([_trade(n) for n in range(1, 231)])
+    assert _deals(feed)[ALKB]["trade_count"] == 230
+    assert feed.pages == [1, 2, 3, 4, 5]
+    feed.pages.clear()
+    feed.trades += [_trade(n, at="110130") for n in range(231, 241)]
+    deal = _deals(feed)[ALKB]
+    assert (deal["trade_count"], deal["as_of"]) == (240, "2026-12-21T11:01:30+05:00")
+    assert feed.pages == [1]
+    # Nothing new is still one page and the same answer.
+    assert _deals(feed)[ALKB] == deal and feed.pages == [1, 1]
+
+
+def test_trades_published_between_two_pages_are_neither_lost_nor_counted_twice():
+    feed = _Feed([_trade(n) for n in range(1, 171)], arrive={3: [_trade(n) for n in range(171, 178)]})
+    # The seven are above the page being read: this read ends without them …
+    assert _deals(feed)[ALKB]["trade_count"] == 170
+    # … and the next one brings them.
+    assert _deals(feed)[ALKB]["trade_count"] == 177
+
+
+def test_a_long_session_is_picked_up_where_the_last_run_stopped(monkeypatch):
+    # First run mid-session: ~172 pages on a busy day do not fit in one run.
+    monkeypatch.setattr(uzse_deals, "MAX_PAGES", 3)
+    feed = _Feed([_trade(n) for n in range(1, 321)])
+    assert _deals(feed) == {}            # the start is not reached: a part is no answer
+    assert feed.pages == [1, 2, 3]
+    feed.trades += [_trade(n) for n in range(321, 331)]
+    assert _deals(feed) == {}
+    assert feed.pages[3:] == [1, 4, 5]   # the new ones, then on from the depth held
+    assert _deals(feed)[ALKB]["trade_count"] == 330
+    assert len(feed.pages) <= 9
+
+
+def test_a_slow_feed_stops_at_the_time_limit_and_goes_on_next_run(monkeypatch):
+    ticks = iter(range(0, 10_000, 40))
+    monkeypatch.setattr(uzse_deals, "_clock", lambda: next(ticks))
+    feed = _Feed([_trade(n) for n in range(1, 171)])
+    assert _deals(feed) == {}
+    assert 1 <= len(feed.pages) < 4      # a five-minute worker must not be killed mid-read
+    assert _deals(feed) or _deals(feed) or _deals(feed)
+
+
+def test_a_backlog_longer_than_one_run_leaves_no_hidden_hole(monkeypatch):
+    # 07.08.2026: 1 839 trades appeared in one batch. If the run ends before it
+    # meets a trade it holds, what lies between is unknown.
+    monkeypatch.setattr(uzse_deals, "MAX_PAGES", 2)
+    feed = _Feed([_trade(n) for n in range(1, 41)])
+    assert _deals(feed)[ALKB]["trade_count"] == 40
+    feed.trades += [_trade(n) for n in range(41, 241)]
+    reads = [_deals(feed) for _ in range(5)]
+    assert reads[0] == {}
+    shown = [r[ALKB]["trade_count"] for r in reads if r]
+    assert shown and set(shown) == {240}
+
+
+def test_a_hole_in_a_securitys_trade_numbers_withholds_that_security_only(caplog):
+    other = [_trade(n, AGMKP, trade_number=n - 100) for n in range(101, 104)]
+    feed = _Feed([_trade(1), _trade(2), _trade(4), *other])
+    assert set(_deals(feed)) == {AGMKP}
+    assert ALKB in caplog.text
+    # The late record arrives: the security is whole again. It is listed by its
+    # id, so it may be a new one or an old one published late.
+    feed.trades.append({**_trade(3), "id": 9_000_200})
+    assert _deals(feed)[ALKB]["trade_count"] == 4
+
+
+@pytest.mark.parametrize("shared", [True, False])
+def test_negotiated_deals_placements_and_repo_are_not_counted(shared):
+    # Whether one security's boards share a numbering is not documented, so both
+    # readings are whole.
+    number = (lambda n, own: n) if shared else (lambda n, own: own)
+    feed = _Feed([_trade(1), _trade(2, trade_quantity=30, trading_value="60.0"),
+                  _trade(3, board_id="T1", trading_value="9e9", trade_number=number(3, 1)),
+                  _trade(4, board_id="NC", trading_value="9e9", trade_number=number(4, 1)),
+                  _trade(5, market_id="RPO", trading_value="9e9", trade_number=number(5, 1)),
+                  _trade(6, AGMKP, board_id="T1", trading_value="9e9")])
+    deals = _deals(feed)
+    assert set(deals) == {ALKB}
+    assert (deals[ALKB]["trade_count"], deals[ALKB]["turnover"], deals[ALKB]["largest_value"],
+            deals[ALKB]["largest_qty"]) == (2, 80, 60, 30)
+
+
+@pytest.mark.parametrize("wrong", [{"trading_value": "0"}, {"trade_quantity": None}, {"trade_price": "nan"},
+                                   {"board_id": None}, {"trade_number": None}])
+def test_one_unusable_record_costs_its_own_security_not_the_board(wrong):
+    # The server refuses a whole push for one bad figure.
+    deals = _deals(_Feed([_trade(1), _trade(2, **wrong), _trade(3, AGMKP, trade_number=1)]))
+    assert set(deals) == {AGMKP}
+
+
+def test_an_unreadable_page_publishes_nothing_and_the_next_run_recovers():
+    feed = _Feed([_trade(n) for n in range(1, 171)], broken={3})
+    assert _deals(feed) == {}
+    assert feed.pages == [1, 2, 3]       # no retry loop of its own
+    assert _deals(feed)[ALKB]["trade_count"] == 170
+    # A page that fails above what is held keeps what is held, without a hole.
+    feed.trades += [_trade(n) for n in range(171, 271)]
+    feed.broken = {len(feed.pages) + 2}
+    assert _deals(feed) == {}
+    assert _deals(feed)[ALKB]["trade_count"] == 270
+
+
+@pytest.mark.parametrize("body", [[], {"results": None}, {"error": "busy"},
+                                  # A full page that does not say how many there are is not the last one.
+                                  {"results": [_trade(n) for n in range(50, 0, -1)]}])
+def test_an_answer_that_is_not_the_feed_is_not_an_empty_session(body):
+    class Answer(_Response):
+        def json(self):
+            return body
+
+    class Feed:
+        def get(self, url, **kwargs):
+            return Answer("")
+    assert _deals(Feed()) == {}
+    # And it did not pass for the start of the session.
+    assert _deals(_Feed([_trade(1)], broken={1})) == {}
+
+
+def test_an_empty_answer_does_not_make_a_part_of_the_day_whole(monkeypatch):
+    # Trades are held but the start is not reached: an empty first page is the
+    # feed failing, not the session starting with the newest trades.
+    monkeypatch.setattr(uzse_deals, "MAX_PAGES", 2)
+    feed = _Feed([_trade(n) for n in range(1, 171)])
+    assert _deals(feed) == {}
+    assert _deals(_Feed([])) == {}
+    monkeypatch.setattr(uzse_deals, "MAX_PAGES", 40)
+    assert _deals(feed)[ALKB]["trade_count"] == 170
+    # Before the first trade of the day it is a true answer, and costs one page.
+    quiet = _Feed([])
+    assert _deals(quiet, SEEN_AT + timedelta(days=1)) == {} and quiet.pages == [1]
+
+
+def test_a_new_day_and_a_damaged_file_start_empty():
+    assert _deals(_Feed([_trade(1), _trade(2)]))[ALKB]["trade_count"] == 2
+    tomorrow = _Feed([_trade(3, day="20261222", at="100100", trade_number=1)])
+    deal = _deals(tomorrow, SEEN_AT + timedelta(days=1))[ALKB]
+    assert (deal["trade_count"], deal["as_of"]) == (1, "2026-12-22T10:01:00+05:00")
+    for damaged in ("{", "[]", '{"day": "20261222", "complete": true, "trades": [1]}'):
+        uzse_deals._state_path().write_text(damaged, encoding="utf-8")
+        assert _deals(tomorrow, SEEN_AT + timedelta(days=1))[ALKB]["trade_count"] == 1
+
+
+def test_a_late_feed_states_the_time_it_has_reached(caplog):
+    # 07.08.2026: UZTL's 16:02 trade reached the feed at 20:57.
+    caplog.set_level("INFO")
+    deal = _deals(_Feed([_trade(1, at="102500"), _trade(2, at="113000"), _trade(3, at="112000")]))[ALKB]
+    assert deal["as_of"] == "2026-12-21T11:30:00+05:00"
+    assert "281 min" in caplog.text      # read at 16:10:56
+    # A feed whose clock runs ahead must not outrank every later read.
+    ahead = _deals(_Feed([_trade(4, at="235900", trade_number=4)]))[ALKB]
+    assert ahead["as_of"] == SEEN_AT.isoformat(timespec="seconds")
+
+
+def _run_with_feed(page, monkeypatch, feed, answer=lambda body: 0):
+    posted = []
+
+    class Session:
+        def get(self, url, **kwargs):
+            return _Response(page)
+
+    def post(path, body):
+        posted.append((path, body))
+        return answer(body)
+
+    monkeypatch.setenv("UZSE_ENABLED", "1")
+    monkeypatch.setattr(uzse_live, "_session", Session)
+    monkeypatch.setattr(uzse_live, "_now", lambda: SEEN_AT)
+    monkeypatch.setattr(uzse_deals, "_session", lambda: feed)
+    monkeypatch.setattr(delivery, "_post", post)
+    return trading.push_uzse_live_prints(), posted
+
+
+def test_the_live_board_sends_prices_first_and_then_uzses_deals(page, monkeypatch):
+    status, posted = _run_with_feed(page, monkeypatch, _Feed([_trade(1), _trade(2)]))
+    assert status == 0
+    assert [set(body) for _, body in posted] == [{"last_trades"}, {"rows"}, {"session_deals"}]
+    [deal] = posted[2][1]["session_deals"]
+    assert (posted[2][0], deal["isin"], deal["trade_count"], deal["source"]) == (
+        "/api/admin/quotes", ALKB, 2, "uzse.uz")
+
+
+def test_prices_do_not_depend_on_the_deals(page, monkeypatch):
+    status, posted = _run_with_feed(page, monkeypatch, _Feed([_trade(1)], broken={1}))
+    assert status == 0 and [set(body) for _, body in posted] == [{"last_trades"}, {"rows"}]
+
+    def refuse(body):
+        if "session_deals" in body:
+            raise requests.ConnectionError("the web app restarted")
+        return 0
+    status, posted = _run_with_feed(page, monkeypatch, _Feed([_trade(1)]), refuse)
+    assert status == 0 and "session_deals" in posted[-1][1]
+
+
+def test_the_trade_feed_goes_through_the_shared_queue_and_switch(monkeypatch):
+    monkeypatch.undo()                   # the real session, with uzse.uz switched off
+    monkeypatch.setenv("UZSE_ENABLED", "0")
+    with pytest.raises(uzse_access.UzseDisabled):
+        uzse_deals._session().get("https://uzse.uz/trade_results/", timeout=1)

@@ -60,6 +60,15 @@ class TestMigrations:
         assert conn.execute("SELECT turnover, deals_at, deals_count, deals_turnover, largest_value, largest_qty "
                             "FROM catalog_last_trades").fetchall() == [(80052765, None, None, None, None, None)]
 
+    def test_deals_stored_before_their_source_was_kept_gain_the_column(self):
+        conn = _db()
+        conn.execute("CREATE TABLE catalog_last_trades (isin TEXT PRIMARY KEY, traded_at TEXT, deals_at TEXT, deals_count INTEGER)")
+        conn.execute("INSERT INTO catalog_last_trades VALUES ('UZ7043200003', '2026-12-23T12:04:00+05:00', '2026-12-23T12:05:00+05:00', 96)")
+        [step] = [m for m in migrations.MIGRATIONS if m.version == 20]
+        assert migrations.upgrade(conn, [step])["ok"] is True
+        step.apply(conn)                             # must not raise
+        assert conn.execute("SELECT deals_count, deals_source FROM catalog_last_trades").fetchall() == [(96, None)]
+
     def test_a_failure_stops_the_run_and_keeps_what_applied(self):
         """Applying the rest out of order would leave a shape nobody can name."""
         def boom(_conn):

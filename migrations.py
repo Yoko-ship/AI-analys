@@ -271,6 +271,10 @@ MIGRATIONS: tuple[Migration, ...] = (
                       ("deals_turnover", "REAL"),
                       ("largest_value", "REAL"),
                       ("largest_qty", "REAL"))),
+    # They now come from uzse.uz's own feed first and openinfo as the backup; the
+    # board names which of the two a row's deals are from.
+    Migration(20, "live prints: the source of the deals counted so far",
+              columns("catalog_last_trades", ("deals_source", "TEXT"))),
 )
 
 
