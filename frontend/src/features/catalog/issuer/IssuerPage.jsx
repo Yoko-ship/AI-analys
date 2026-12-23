@@ -22,7 +22,7 @@ import { DividendsTab, NewsTab, QualityTab, ReportsTab, ValuationTab, badgeBlock
 import { IndustryBS, IndustryOverview, IndustryPL } from './IndustryTabs.jsx';
 import { BottomNav, IssuerSheet, MoreSheet, PeriodSheet, SECTIONS, sectionOf } from './MobileShell.jsx';
 import { lang, setLang, t, tn } from './i18n.js';
-import { UNIT_LABEL, availYears, company, defaultScale, dfmt, money, nf, scaleForCurrency, selYear, unitText } from './model.js';
+import { UNIT_LABEL, availYears, company, defaultScale, dfmt, money, nf, paramFromKey, scaleForCurrency, selYear, unitText } from './model.js';
 import './issuer.css';
 
 export const TABS = [['SUM', 'Обзор'], ['PL', 'Прибыль и убыток'], ['BS', 'Баланс'], ['RAT', 'Коэффициенты'], ['FV', 'Оценка'], ['RV', 'Аналоги'], ['DVD', 'Дивиденды'], ['CF', 'Отчёты'], ['CN', 'Новости']];
@@ -44,7 +44,6 @@ const stored = key => { try { return localStorage.getItem(key); } catch { return
 const store = (key, value) => { try { localStorage.setItem(key, value); } catch { /* private mode */ } };
 /** URL ?y=2025 | ?y=2026-09-30 ↔ grid key '2025' | 'asof:2026-09-30'. */
 const keyFromParam = v => !v ? null : /^\d{4}$/.test(v) ? v : /^\d{4}-\d{2}-\d{2}$/.test(v) ? `asof:${v}` : null;
-const paramFromKey = k => k ? k.replace(/^asof:/, '') : null;
 const initialCcy = () => (urlParam('c') || stored(CCY_KEY) || '').toUpperCase() === 'USD' ? 'USD' : 'UZS';
 const SCALES = ['bn', 'mn', 'th'];
 // A link names its scale only when it differs from its currency's default; a

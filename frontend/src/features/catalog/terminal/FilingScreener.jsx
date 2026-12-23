@@ -44,7 +44,7 @@ export function FilingScreener({lang, onClose}) {
           ? k === 'roce' ? financialColumnQualityReason(r.reason_code,(...labels)=>words(lang,...labels)) : reportRatioReason(r,lang) : '';
           const quoteDates = [r?.first_quote_date, r?.market_as_of].filter(Boolean);
           const quoteLabel = r?.quoteLabel || (quoteDates.length ? words(lang,'Котировка','Kotirovka','Quote') + ' ' + [...new Set(quoteDates)].join(' – ') : '');
-          const exportValue = r?.datedExport ?? (r?.value != null ? [r.raw_result ?? r.value, quoteLabel].filter(v=>v !== '').join(' ') : undefined);
+          const exportValue = r?.datedExport ?? (r?.value != null ? [String(r.raw_result ?? r.value).replace('.', lang === 'en' ? '.' : ','), quoteLabel].filter(v=>v !== '').join(' ') : undefined);
           const valueUnit = k === 'eps_basic' && r?.value != null ? reportRatioUnit(r.unit,lang) : '';
           return <td key={k} title={reason || r?.market_as_of} data-export-value={r?.value == null ? r?.other_filing ? undefined : reason || '—' : exportValue+valueUnit}>
             {r?.other_filing && r.value == null ? <OtherFilingValue filing={r.other_filing} lang={lang}/> : r?.value == null ? '—' : format.format(r.value)+valueUnit}{r?.quality === 'warn' && <span aria-label={reason}> ⚠</span>}

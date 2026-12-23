@@ -7,12 +7,12 @@ const nameOf = ctx => ctx.names[ctx.co.ticker] || ctx.co.ticker;
 export const headed = (ctx, title) => ({ title: `${nameOf(ctx)} · ${title}`, tab: title });
 
 /** «Сравнение с банками» and «Сравнение с аналогами»: the issuer, the group's median, the others in the order shown. */
-export function peerSheet({ ctx, title, subtitle, first, cols, me, median: [medianName, med], others, digits, notes = [] }) {
+export function peerSheet({ ctx, title, view, subtitle, first, cols, me, median: [medianName, med], others, digits, notes = [] }) {
   const isMoney = k => MONEY_KEYS.includes(k);
   const cell = (k, v) => v == null || !Number.isFinite(v) ? null : isMoney(k) ? amountIn(v, ctx.unit)
     : (k === 'pe' || k === 'pb') && v >= 100 ? '>100' : Number(v.toFixed(digits(k)));
   const row = (name, ticker, r, tone) => ({ cells: [name, ticker, ...cols.map(([k]) => cell(k, r[k]))], tone });
-  return { ...headed(ctx, title), subtitle, notes,
+  return { ...headed(ctx, `${title} · ${view}`), tab: view, subtitle, notes,
     columns: [{ title: first }, { title: t('Тикер') }, ...cols.map(([k, l]) => ({ title: t(l), type: 'number', digits: isMoney(k) ? undefined : digits(k) }))],
     rows: [row(ctx.names[me.t] || me.t, me.t, me, 'own'), row(medianName, null, med, 'median'), ...others.map(r => row(ctx.names[r.t] || r.t, r.t, r))] };
 }

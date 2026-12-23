@@ -6,7 +6,7 @@ import { safeHref } from '../../../lib/safeHref.js';
 import { FlowCard, FlowSwitch, WithheldCard } from './IndustryTabs.jsx';
 import { lang, t, tn } from './i18n.js';
 import { peerSheet } from './sheets.js';
-import { BANK_ROWS, BANK_RVSETS, MONEY_KEYS, balanceWhy, bankChecked, bankPlOk, bankValue, history, metricName, nearIdx, nf, plIdx, plShown, share } from './model.js';
+import { BANK_ROWS, BANK_RVSETS, MONEY_KEYS, balanceWhy, bankChecked, bankPlOk, bankValue, history, metricName, nearIdx, nf, paramFromKey, plIdx, plShown, share } from './model.js';
 
 export function BankOverview({ ctx }) {
   const { co, grid } = ctx, V = bankChecked(co), H = history(co);
@@ -111,25 +111,30 @@ export function BankPeers({ ctx }) {
   const y = peers.year, ytd = y === grid.ytd, pastMarket = ui.view === 'mkt' && peers.live != null && y !== peers.live;
   // The CBU table of a period's end is «на 1 января» of the next year, or the day after the nine months.
   const cbuDay = peers.cbu?.date || (ytd ? new Date(Date.parse(grid.ytdDate) + 864e5).toISOString().slice(0, 10) : `${+grid.keys[y] + 1}-01-01`);
-  const cbuLink = kind => peers.cbu?.src?.[kind] ? <a href={safeHref(peers.cbu.src[kind])} target="_blank" rel="noreferrer">cbu.uz</a> : 'cbu.uz';
+  const cbuLink = ({ cbu: kind }) => peers.cbu?.src?.[kind] ? <a href={safeHref(peers.cbu.src[kind])} target="_blank" rel="noreferrer">cbu.uz</a> : 'cbu.uz';
   const noCbu = ui.view === 'cbu' && !peers.cbu;
+  // The notes under the table, one per line of the Excel file; {cbu} is where the page links the CBU's table.
   const notes = {
-    fin: y > 0 ? <>{t('Рост кредитов — к {d}', { d: balanceDate(grid, y - 1) })}{ytd ? t(', то есть за {p}, без пересчёта на год', { p: periodText(grid, y) }) : ''}. </> : null,
-    risk: <>{t('Резервы к кредитам — накопленные резервы банка к кредитам до вычета резервов, из его отчёта НСБУ. NPL — доля проблемных кредитов по данным ЦБ на {d}', { d: cbuDate(cbuDay) })} ({cbuLink('npl')}){peers.cbu?.src?.npl ? '' : t(' — ЦБ эту таблицу ещё не опубликовал')}. {t('Это разные показатели: резервы банк создаёт сам по правилам НСБУ, в том числе под кредиты, которые ещё не стали проблемными, а NPL считает ЦБ, поэтому резервы бывают и выше, и ниже NPL.')} {t('Ликвидные активы — касса, средства в ЦБ и в других банках (стр. 1 + 2 + 3 формы №1) к итогу активов. В средствах в ЦБ сидят и обязательные резервы, которые банк свободно не тратит, поэтому показатель немного завышает свободную ликвидность.')} </>,
-    cbu: <>{t('Кредиты и депозиты физических и юридических лиц — из таблицы ЦБ «Сведения о кредитах и депозитах коммерческих банков» на {d}', { d: cbuDate(cbuDay) })} ({cbuLink('structure')}). {t('ЦБ показывает кредиты до вычета резервов, поэтому они больше кредитов из отчёта НСБУ.')} </>,
-    mkt: <>{t('P/E, P/B и дивидендная доходность — по сегодняшней цене акции.')} </>,
-  };
+    fin: y > 0 ? [[t('Рост кредитов — к {d}', { d: balanceDate(grid, y - 1) }), ytd ? t(', то есть за {p}, без пересчёта на год', { p: periodText(grid, y) }) : '', '.']] : [],
+    risk: [[t('Резервы к кредитам — накопленные резервы банка к кредитам до вычета резервов, из его отчёта НСБУ. NPL — доля проблемных кредитов по данным ЦБ на {d}', { d: cbuDate(cbuDay) }), ' (', { cbu: 'npl' }, ')', peers.cbu?.src?.npl ? '' : t(' — ЦБ эту таблицу ещё не опубликовал'), '. ', t('Это разные показатели: резервы банк создаёт сам по правилам НСБУ, в том числе под кредиты, которые ещё не стали проблемными, а NPL считает ЦБ, поэтому резервы бывают и выше, и ниже NPL.')], [t('Ликвидные активы — касса, средства в ЦБ и в других банках (стр. 1 + 2 + 3 формы №1) к итогу активов. В средствах в ЦБ сидят и обязательные резервы, которые банк свободно не тратит, поэтому показатель немного завышает свободную ликвидность.')]],
+    cbu: [[t('Кредиты и депозиты физических и юридических лиц — из таблицы ЦБ «Сведения о кредитах и депозитах коммерческих банков» на {d}', { d: cbuDate(cbuDay) }), ' (', { cbu: 'structure' }, '). ', t('ЦБ показывает кредиты до вычета резервов, поэтому они больше кредитов из отчёта НСБУ.')]],
+    mkt: [[t('P/E, P/B и дивидендная доходность — по сегодняшней цене акции.')]],
+  }[ui.view] || [];
+  const noteOnPage = notes.map((parts, i) => <React.Fragment key={i}>{parts.map((x, j) => <React.Fragment key={j}>{x.cbu ? cbuLink(x) : x}</React.Fragment>)} </React.Fragment>);
+  const noteInFile = notes.map(parts => parts.map(x => x.cbu ? 'cbu.uz' : x).join(''));
+  const views = [['fin', t('Масштаб')], ['prof', t('Доходность')], ['risk', t('Риск и фондирование')], ['cbu', t('Физлица и юрлица')], ['mkt', t('Рынок')]];
   const subtitle = `${others.length} ${tn(others.length, 'банк', 'банка', 'банков')} · ${ui.view === 'cbu' ? t('ЦБ на {d}', { d: cbuDate(cbuDay) }) : `${t('НСБУ')} · ${grid.short[y]}`}${(ui.view === 'fin' || ui.view === 'cbu') && !noCbu ? ` · ${t('суммы в {u}', { u: ctx.UC })}` : ''}`;
-  const basis = t('Показатели посчитаны по отчётности НСБУ одинаково для всех банков') + (ytd ? t(', за 9 месяцев — в пересчёте на год') : '');
+  // «Масштаб» holds balances, the nine months' own profit and growth: nothing there is annualised.
+  const basis = t('Показатели посчитаны по отчётности НСБУ одинаково для всех банков') + (ytd && ui.view !== 'fin' ? t(', за 9 месяцев — в пересчёте на год') : '');
   return <div className="tabc"><div className="pos">{P.map(card)}</div>
     <div className="card box"><div className="hrow"><div><h3>{t('Сравнение с банками')}</h3><p className="sub">{subtitle}</p></div><span className="sp" />
-      <Seg label={t('Набор показателей')} value={ui.view} onChange={view => ctx.setUi({ brv: { view, sort: BANK_RVSETS[view][0][0], dir: -1 } })} options={[['fin', t('Масштаб')], ['prof', t('Доходность')], ['risk', t('Риск и фондирование')], ['cbu', t('Физлица и юрлица')], ['mkt', t('Рынок')]]} />
-      {!pastMarket && !noCbu && <ExcelButton name={`${co.ticker}-banks`} sheet={() => peerSheet({ ctx, title: t('Сравнение с банками'), subtitle, first: t('Банк'), cols, me, others, median: [t('Медиана банков'), stats.med],
-        digits: k => k === 'pb' || k === 'pe' ? 2 : 1, notes: ui.view === 'cbu' ? [] : [`${basis}.`] })} />}</div>
+      <Seg label={t('Набор показателей')} value={ui.view} onChange={view => ctx.setUi({ brv: { view, sort: BANK_RVSETS[view][0][0], dir: -1 } })} options={views} />
+      {!pastMarket && !noCbu && <ExcelButton name={`${co.ticker}-banks-${ui.view}-${paramFromKey(grid.keys[y])}`} sheet={() => peerSheet({ ctx, title: t('Сравнение с банками'), view: views.find(([v]) => v === ui.view)[1], subtitle, first: t('Банк'), cols, me, others, median: [t('Медиана банков'), stats.med],
+        digits: k => k === 'pb' || k === 'pe' ? 2 : 1, notes: ui.view === 'cbu' ? noteInFile : [`${basis}.`, ...noteInFile] })} />}</div>
       {pastMarket ? <PastMarket ctx={ctx} /> : noCbu ? <div className="empty"><b>{t('ЦБ ещё не опубликовал данные на {d}', { d: cbuDate(cbuDay) })}</b><p>{t('Таблица ЦБ о кредитах и депозитах физических и юридических лиц выходит раз в месяц. Выберите другой год.')}</p></div>
         : <div className="tbl"><table className="rvt" data-own-export><thead><tr><th>{t('Банк')}</th>{cols.map(([k, l]) => <th key={k} className={s === k ? 'on' : ''} aria-sort={s === k ? (ui.dir < 0 ? 'descending' : 'ascending') : undefined}><button type="button" className="thb" onClick={() => sort(k)}>{t(l)}{s === k && <span className="ar">{ui.dir < 0 ? '↓' : '↑'}</span>}</button></th>)}</tr></thead>
         <tbody>{tr(me, 'me')}<tr className="med"><td>{t('Медиана банков')}</td>{cols.map(([k]) => <td key={k}>{f(k, stats.med[k])}</td>)}</tr>{others.map(r => tr(r, ''))}</tbody></table></div>}
-      {!pastMarket && !noCbu && <p className="smallnote" style={{ marginTop: 10 }}>{ui.view === 'cbu' ? notes.cbu : <>{basis}. {notes[ui.view]}{t('NIM — чистый процентный доход к средним процентным активам (стр. 2+3+4а+5а+6+7+8а формы №1). «—» значит, что в отчёте нет нужных строк или баланс за год не сходится.')}</>}</p>}</div></div>;
+      {!pastMarket && !noCbu && <p className="smallnote" style={{ marginTop: 10 }}>{ui.view === 'cbu' ? noteOnPage : <>{basis}. {noteOnPage}{t('NIM — чистый процентный доход к средним процентным активам (стр. 2+3+4а+5а+6+7+8а формы №1). «—» значит, что в отчёте нет нужных строк или баланс за год не сходится.')}</>}</p>}</div></div>;
 }
 
 function EmptyBox({ title, children }) { return <div className="card box empty"><b>{title}</b><p>{children}</p></div>; }

@@ -486,8 +486,8 @@ test('bank peers download as an Excel workbook: a column per metric, numbers as 
   const box=issuer.locator('.card.box').filter({has:page.getByRole('heading',{name:'Сравнение с банками'})});
   await box.getByRole('button',{name:'Риск и фондирование',exact:true}).click();
   const risk=await downloaded(page,()=>box.getByRole('button',{name:'Скачать Excel'}).click());
-  expect(risk.name).toBe('HMKB-banks.xlsx');
-  expect(risk.values[0][0]).toMatch(/Hamkorbank.* · Сравнение с банками/);
+  expect(risk.name).toBe('HMKB-banks-risk-2025.xlsx');
+  expect(risk.values[0][0]).toMatch(/Hamkorbank.* · Сравнение с банками · Риск и фондирование$/);
   expect(risk.values[1][0]).toBe(await box.locator('.sub').innerText());
   const at=headAt(risk.values,'Банк');
   // The reported file: all ten columns had landed in column A as text.
@@ -497,6 +497,8 @@ test('bank peers download as an Excel workbook: a column per metric, numbers as 
   expect(risk.values.slice(at+1).map(r=>r.slice(2))).toEqual(shown);
   expect(risk.values.slice(at+1).map(r=>r[1])).toEqual(['HMKB',null,'SQBN']);
   expect(risk.rows[at+1][0].fill).not.toBe(risk.rows[at+3][0].fill);
+  // NPL is the CBU's, not the filing's: the file says so and dates it, as the page does.
+  expect(risk.values.flat().join('\n')).toMatch(/NPL — доля проблемных кредитов по данным ЦБ на 1 января 2026 \(cbu\.uz\)/);
   // Amounts keep the page's unit, and the sheet names it.
   await box.getByRole('button',{name:'Масштаб',exact:true}).click();
   const scale=await downloaded(page,()=>box.getByRole('button',{name:'Скачать Excel'}).click());
@@ -506,12 +508,40 @@ test('bank peers download as an Excel workbook: a column per metric, numbers as 
   expect(year,'assets in billions, to the filed thousand').toBeTruthy();
 });
 
+test('the nine-month file says what is and is not annualised, in the words of the page',async({page})=>{
+  await setup(page,{ticker:'HMKB',func:'RV'});
+  const issuer=page.getByTestId('issuer-page');
+  const box=issuer.locator('.card.box').filter({has:page.getByRole('heading',{name:'Сравнение с банками'})});
+  for(const view of ['Масштаб','Доходность','Риск и фондирование','Рынок']){
+    await box.getByRole('button',{name:view,exact:true}).click();
+    const {name,values}=await downloaded(page,()=>box.getByRole('button',{name:'Скачать Excel'}).click());
+    expect(name).toContain('2026-09-30');
+    const notes=values.slice(2,headAt(values,'Банк')).flat().filter(x=>x&&!/^(Нет данных|Скачано|«>100»)/.test(x)),shown=await box.locator('.smallnote').innerText();
+    expect(notes.length,view).toBeGreaterThan(0);
+    for(const note of notes)expect(shown,view).toContain(note);
+    // Loan growth, balances and the nine months' profit are as filed.
+    const text=notes.join(' ');
+    if(view==='Масштаб'){expect(text).toContain('без пересчёта на год');expect(text).not.toContain('в пересчёте на год');}
+    else expect(text).toContain('в пересчёте на год');
+    if(view==='Риск и фондирование')expect(text).toContain('ЦБ эту таблицу ещё не опубликовал');
+  }
+});
+
+test('the registry file names the group it holds',async({page})=>{
+  await setup(page,{ticker:'ABKZ',func:'SUM'});
+  const issuer=page.getByTestId('issuer-page');
+  await issuer.getByText('Качество данных',{exact:true}).first().click();
+  await issuer.getByRole('group',{name:'Тип эмитента'}).getByRole('button',{name:'Банки',exact:true}).click();
+  const {values}=await downloaded(page,()=>issuer.getByRole('button',{name:'Скачать Excel'}).click());
+  expect(values[1][0]).toBe('Банки · сначала с ошибками');
+});
+
 test('every table of the issuer page downloads as a workbook with its headings',async({page})=>{
   await setup(page,{ticker:'ABKZ',func:'RV'});
   const issuer=page.getByTestId('issuer-page');
   const excel=()=>downloaded(page,()=>issuer.getByRole('button',{name:'Скачать Excel'}).click());
   const peers=await excel(),at=headAt(peers.values,'Компания');
-  expect(peers.name).toBe('ABKZ-peers.xlsx');
+  expect(peers.name).toMatch(/^ABKZ-peers-fin-\d{4}\.xlsx$/);
   expect(peers.values[at].slice(0,3)).toEqual(['Компания','Тикер','Выручка']);
   expect(peers.values[at+1][1]).toBe('ABKZ');
   expect(typeof peers.values[at+1][2]).toBe('number');

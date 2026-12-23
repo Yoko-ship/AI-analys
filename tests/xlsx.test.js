@@ -51,8 +51,19 @@ test("characters XML cannot hold do not break the file", () => {
 test("the tab carries the table's own name, without what Excel forbids there", () => {
   const { files } = readWorkbook(workbook({ ...table, tab: "Доход: 2025/2026 [НСБУ] и ещё много слов в названии" }));
   const name = /<sheet name="([^"]*)"/.exec(files["xl/workbook.xml"])[1];
-  assert.equal(name, "Доход 2025 2026 НСБУ и ещё мног");
+  assert.equal(name, "Доход 2025 2026 НСБУ и ещё");
   assert.ok(name.length <= 31);
+});
+test("an Uzbek tab keeps its apostrophe and the names that point at it stay valid", () => {
+  const { files } = readWorkbook(workbook({ ...table, tab: "'To'lovlar tarixi'" }));
+  assert.match(files["xl/workbook.xml"], /<sheet name="To'lovlar tarixi"/);
+  assert.match(files["xl/workbook.xml"], /'To''lovlar tarixi'!\$A\$/);
+});
+test("an amount too small for its column reads 0, not -0,00", () => {
+  const { rows } = readWorkbook(workbook({ title: "T", columns: [{ title: "A" }, { title: "B", type: "number" }], rows: [{ cells: ["x", -0.002419] }, { cells: ["y", -0.02] }] }));
+  assert.deepEqual(rows.slice(-2).map(r => r[1].value), [-0.002419, -0.02]);
+  assert.equal(rows.at(-2)[1].format, "0;0;0");
+  assert.match(rows.at(-1)[1].format, /^#,##0\.00;/);
 });
 test("an empty table is still a workbook with its headings", () => {
   const { values } = readWorkbook(workbook({ title: "T", columns: [{ title: "A" }, { title: "B", type: "number" }], rows: [] }));

@@ -432,6 +432,7 @@ export const DICT = {
   "Нет данных — пустая ячейка.": ["Ma'lumot yo'q bo'lsa, katak bo'sh.","An empty cell means no data."],
   "«>100» — прибыль или капитал очень малы относительно цены.": ["«>100» — foyda yoki kapital narxga nisbatan juda kichik.","“>100” means earnings or equity are very small relative to the price."],
   "EBITDA — оценка: операционная прибыль плюс прирост накопленного износа и амортизации в балансе.": ["EBITDA — taxminiy: operatsion foyda va balansdagi jamlangan eskirish hamda amortizatsiya o'sishi yig'indisi.","EBITDA is an estimate: operating profit plus the increase in accumulated depreciation and amortisation on the balance sheet."],
+  "сначала с ошибками": ["avval xatolari borlar","those with errors first"],
   "Метод": ["Usul","Method"],
   "метод только для банков": ["usul faqat banklar uchun","method for banks only"],
   "метода|методов|методов": ["usul","method|methods"],

@@ -275,7 +275,7 @@ function Registry({ ctx }) {
     .sort((x, y) => y.blocking - x.blocking || y.block - x.block || y.warnings - x.warnings || y.warn - x.warn);
   return <div className="card box"><div className="hrow"><div><h3>{t('Реестр расхождений')}</h3><p className="sub">{t('Все эмитенты с загруженной отчётностью · сначала с ошибками')}</p></div><span className="sp" />
     <Seg label={t('Тип эмитента')} value={f} onChange={v => ctx.setUi({ dqf: v })} options={[['all', t('Все')], ['ent', t('Предприятия')], ['bank', t('Банки')]]} />
-    <ExcelButton name="registry" sheet={() => ({ title: t('Реестр расхождений'), subtitle: t('Все эмитенты с загруженной отчётностью · сначала с ошибками'),
+    <ExcelButton name={f === 'all' ? 'registry' : f === 'bank' ? 'registry-banks' : 'registry-companies'} sheet={() => ({ title: t('Реестр расхождений'), subtitle: f === 'all' ? t('Все эмитенты с загруженной отчётностью · сначала с ошибками') : `${f === 'bank' ? t('Банки') : t('Предприятия')} · ${t('сначала с ошибками')}`,
       columns: [{ title: t('Эмитент') }, { title: t('Тикер') }, ...[t('Аудитор: ошибки'), t('Аудитор: предупреждения'), t('Периодов с ✕'), t('Периодов с !')].map(title => ({ title, type: 'number', digits: 0 })), { title: t('Главная причина') }],
       rows: reg.map(r => ({ cells: [ctx.names[r.t] || r.t, r.t, r.blocking, r.warnings, r.block, r.warn, top(r) === '—' ? null : cap(top(r))], tone: r.t === ctx.co.ticker ? 'own' : null })) })} /></div>
     <div className="tbl" style={{ marginTop: 10 }}><table className="rvt dqr" data-own-export><thead><tr><th>{t('Эмитент')}</th><th>{t('Аудитор сайта')}</th><th>{t('Периодов с ✕')}</th><th>{t('Периодов с !')}</th><th>{t('Главная причина')}</th></tr></thead><tbody>

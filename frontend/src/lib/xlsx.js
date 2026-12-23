@@ -27,6 +27,13 @@ export function amountDigits(values) {
   return !sizes.length || least >= 100 ? 0 : least >= 10 ? 1 : 2;
 }
 
+/** A tab's name without what Excel forbids there, cut after a whole word to its 31 characters. */
+function sheetName(text) {
+  const name = text.replace(/[[\]:*?/\\]/g, " ").replace(/\s+/g, " ").trim();
+  const cut = name.length <= 31 ? name : name.slice(0, 32).replace(/\s+\S*$/, "").slice(0, 31);
+  return cut.replace(/^[\s']+|[\s'·,-]+$/g, "") || "UZStock";
+}
+
 /** Collects the distinct cell looks; Excel keeps them in one list and cells point into it. */
 function styleBook() {
   const fonts = [], fills = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>'], formats = [], looks = [];
@@ -50,6 +57,8 @@ function styleBook() {
 }
 
 const numberFormat = digits => { const p = "#,##0" + (digits ? "." + "0".repeat(digits) : ""); return `${p};[Red]-${p};0`; };
+/** An amount too small for its column reads «0», as on the page, never «-0,00». */
+const vanishes = (value, digits) => value !== 0 && Number(value.toFixed(digits)) === 0;
 const valueOf = cell => cell !== null && typeof cell === "object" ? cell.value : cell;
 const lines = (text, width) => String(text).split("\n").reduce((n, line) => n + Math.max(1, Math.ceil(line.length / width)), 0);
 
@@ -69,7 +78,7 @@ export function workbook({ title, tab = title, subtitle = "", notes = [], column
     // The heading wraps between words; the filter's arrow needs room beside them.
     const word = Math.max(...column.title.split(/\s+/).map(w => w.length)) + 4;
     const width = Math.ceil(Math.min(WIDE, Math.max(NARROW, longest + 4, word)));
-    return { ...column, type, width, format: type === "number" ? numberFormat(digits) : type === "date" ? "dd.mm.yyyy" : null };
+    return { ...column, type, digits, width, format: type === "number" ? numberFormat(digits) : type === "date" ? "dd.mm.yyyy" : null };
   });
   const total = cols.reduce((sum, c) => sum + c.width, 0), last = letter(cols.length - 1);
   const out = [], merged = [];
@@ -97,7 +106,7 @@ export function workbook({ title, tab = title, subtitle = "", notes = [], column
       cols.map((c, i) => {
         const value = valueOf(cells[i]), shown = c.type === "date" && value ? dayNumber(value) : value;
         return cell(y, i, shown, look({ bold: !!tone, fill: cells[i]?.flag ? FLAG : paint, line: true, wrap: c.type === "text",
-          align: { text: "left", date: "center" }[c.type] || "right", format: typeof shown === "number" ? c.format : null }));
+          align: { text: "left", date: "center" }[c.type] || "right", format: typeof shown !== "number" ? null : c.type === "number" && vanishes(shown, c.digits) ? "0;0;0" : c.format }));
       }));
   });
   const end = head + rows.length;
@@ -107,8 +116,7 @@ export function workbook({ title, tab = title, subtitle = "", notes = [], column
     + `<sheetData>${out.join("")}</sheetData><autoFilter ref="A${head}:${last}${end}"/>`
     + (merged.length ? `<mergeCells count="${merged.length}">${merged.map(ref => `<mergeCell ref="${ref}"/>`).join("")}</mergeCells>` : "")
     + `<pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`;
-  // The tab is named without the characters Excel forbids there, within its 31.
-  const tabName = tab.replace(/[[\]:*?/\\']/g, " ").replace(/\s+/g, " ").trim().slice(0, 31).trim() || "UZStock";
+  const tabName = sheetName(tab), inFormula = xml(`'${tabName.replaceAll("'", "''")}'`);
   const office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships", pack = "http://schemas.openxmlformats.org/package/2006";
   const spreadsheet = "application/vnd.openxmlformats-officedocument.spreadsheetml";
   const relations = items => `<Relationships xmlns="${pack}/relationships">${items.map(([kind, target], i) => `<Relationship Id="rId${i + 1}" Type="${office}/${kind}" Target="${target}"/>`).join("")}</Relationships>`;
@@ -116,7 +124,7 @@ export function workbook({ title, tab = title, subtitle = "", notes = [], column
     "[Content_Types].xml": `<Types xmlns="${pack}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${
       [["workbook", "sheet.main"], ["worksheets/sheet1", "worksheet"], ["styles", "styles"], ["sharedStrings", "sharedStrings"]].map(([name, kind]) => `<Override PartName="/xl/${name}.xml" ContentType="${spreadsheet}.${kind}+xml"/>`).join("")}</Types>`,
     "_rels/.rels": relations([["officeDocument", "xl/workbook.xml"]]),
-    "xl/workbook.xml": `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${office}"><bookViews><workbookView/></bookViews><sheets><sheet name="${xml(tabName)}" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'${xml(tabName)}'!$A$${head}:$${last}$${end}</definedName><definedName name="_xlnm.Print_Titles" localSheetId="0">'${xml(tabName)}'!$${head}:$${head}</definedName></definedNames></workbook>`,
+    "xl/workbook.xml": `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${office}"><bookViews><workbookView/></bookViews><sheets><sheet name="${xml(tabName)}" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">${inFormula}!$A$${head}:$${last}$${end}</definedName><definedName name="_xlnm.Print_Titles" localSheetId="0">${inFormula}!$${head}:$${head}</definedName></definedNames></workbook>`,
     "xl/_rels/workbook.xml.rels": relations([["worksheet", "worksheets/sheet1.xml"], ["styles", "styles.xml"], ["sharedStrings", "sharedStrings.xml"]]),
     "xl/styles.xml": stylePart(),
     "xl/sharedStrings.xml": `<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" uniqueCount="${strings.length}">${strings.map(s => `<si><t xml:space="preserve">${xml(s)}</t></si>`).join("")}</sst>`,
