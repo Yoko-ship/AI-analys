@@ -208,7 +208,7 @@ async def api_login(payload: LoginRequest, request: Request) -> dict[str, Any]:
 
 
 @router.get("/api/auth/me")
-async def api_me(current_user: identity_users.WebUser = Depends(auth_access._require_user)) -> dict[str, Any]:
+def api_me(current_user: identity_users.WebUser = Depends(auth_access._require_user)) -> dict[str, Any]:
     return {"ok": True, "user": current_user.to_public_dict()}
 
 

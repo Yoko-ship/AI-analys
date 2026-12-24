@@ -342,6 +342,21 @@ def _audit_version() -> str:
         return "none"
 
 
+def _multiples_answer(inputs: dict[str, Any], requested: str | None) -> dict[str, Any]:
+    """The multiples of these inputs, kept until one of them changes. Blocking:
+    reads the audit's run and the findings that withhold a figure."""
+    # The session date alone is insufficient: a corrected statement or
+    # share count can arrive before the next trade.  The dependency hash
+    # makes that correction miss the old cache immediately.
+    input_version = public_contract.market_inputs_version(inputs)
+    # The payload carries the auditor's withholding, so a finished audit run
+    # must miss the cache too: otherwise a figure the auditor took off stays
+    # published (or a fixed one stays withheld) until the next trade.
+    cache_key = cache_layer.key(f"market:multiples:{requested or 'all'}", inputs["trade_date"] or "none",
+                                input_version, _audit_version())
+    return cache_layer.cached(cache_key, lambda: market_valuations._multiples_payload(inputs))
+
+
 @router.get("/api/market/multiples")
 async def api_market_multiples(request: Request, view: Literal["full", "board"] = "full",
                                ticker: str | None = None) -> Response:
@@ -357,16 +372,7 @@ async def api_market_multiples(request: Request, view: Literal["full", "board"] 
         inputs = await market_valuations._market_inputs(requested)
         trace.step("inputs", instruments=len(inputs["board"]),
                    financials=len(inputs["financials"]), ratios=len(inputs["ratios"]))
-        # The session date alone is insufficient: a corrected statement or
-        # share count can arrive before the next trade.  The dependency hash
-        # makes that correction miss the old cache immediately.
-        input_version = public_contract.market_inputs_version(inputs)
-        # The payload carries the auditor's withholding, so a finished audit run
-        # must miss the cache too: otherwise a figure the auditor took off stays
-        # published (or a fixed one stays withheld) until the next trade.
-        cache_key = cache_layer.key(f"market:multiples:{requested or 'all'}", inputs["trade_date"] or "none",
-                                    input_version, _audit_version())
-        payload = cache_layer.cached(cache_key, lambda: market_valuations._multiples_payload(inputs))
+        payload = await asyncio.to_thread(_multiples_answer, inputs, requested)
         if requested:
             selected = [row for row in payload["items"]
                         if str(row.get("ticker") or "").upper() == requested]

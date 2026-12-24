@@ -129,8 +129,8 @@ class AdminBankFxRequest(BaseModel):
 
 
 @router.post("/api/admin/bonds/reference")
-async def api_admin_bond_reference(payload: dict[str, Any],
-                                   _: None = Depends(auth_access._require_admin)) -> dict[str, Any]:
+def api_admin_bond_reference(payload: dict[str, Any],
+                             _: None = Depends(auth_access._require_admin)) -> dict[str, Any]:
     """Load the issue reference — the second half of the contour (§А.4).
 
     Three switches, not one: the par (from the exchange) turns on the price as a
@@ -145,8 +145,8 @@ async def api_admin_bond_reference(payload: dict[str, Any],
 
 
 @router.post("/api/admin/gov-auctions")
-async def api_admin_gov_auctions(payload: AdminGovAuctionsRequest,
-                                 _: None = Depends(auth_access._require_admin)) -> dict[str, Any]:
+def api_admin_gov_auctions(payload: AdminGovAuctionsRequest,
+                           _: None = Depends(auth_access._require_admin)) -> dict[str, Any]:
     """ГЦБ auction results + the key rate, pushed by the collector.
 
     Each row is a published placement protocol — final the day it appears, so
@@ -159,8 +159,8 @@ async def api_admin_gov_auctions(payload: AdminGovAuctionsRequest,
 
 
 @router.post("/api/admin/bank-fx")
-async def api_admin_bank_fx(payload: AdminBankFxRequest,
-                            _: None = Depends(auth_access._require_admin)) -> dict[str, Any]:
+def api_admin_bank_fx(payload: AdminBankFxRequest,
+                      _: None = Depends(auth_access._require_admin)) -> dict[str, Any]:
     """Commercial-bank exchange rates from bankxizmatlari.uz, pushed hourly.
 
     Keyed on each bank's own stated update time, so a quiet poll — nobody

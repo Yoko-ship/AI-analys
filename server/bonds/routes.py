@@ -19,6 +19,12 @@ import server.market.valuations as market_valuations
 router = APIRouter()
 
 
+def _stored() -> tuple[Any, ...]:
+    """References, coupons, the base curve's points and the key rate. Blocking."""
+    return (provenance.bond_references(), provenance.bond_coupons(),
+            bonds.gov_curve_points(provenance.gov_auctions()), provenance.key_rate())
+
+
 @router.get("/api/bonds")
 async def api_bonds(request: Request) -> Response:
     """The bond contour (Дополнение 1 §А.6).
@@ -31,13 +37,11 @@ async def api_bonds(request: Request) -> Response:
     """
     try:
         inputs = await market_valuations._market_inputs()
-        references, coupons = provenance.bond_references(), provenance.bond_coupons()
-        quality = await bonds_quality._bond_history_quality(inputs)
         # The base curve and the key rate ride in from their own store: the
         # spread columns were shipped with no key rate ever passed, so every
         # row answered `no_bond_reference` about a number nobody had given it.
-        gov_points = bonds.gov_curve_points(provenance.gov_auctions())
-        key_rate = provenance.key_rate()
+        references, coupons, gov_points, key_rate = await asyncio.to_thread(_stored)
+        quality = await bonds_quality._bond_history_quality(inputs)
         # The day statistics go in with the board: the quote feed lags for a thin
         # issue (IQMK5B8 carried its 3 April print while the protocol held today's)
         # and it carries no trade count for a bond at all.
@@ -111,10 +115,8 @@ def api_bonds_calendar(request: Request, months: int = 14) -> Response:
 async def api_bond_detail(ticker: str) -> dict[str, Any]:
     ticker = ticker.upper()
     inputs = await market_valuations._market_inputs()
-    references, coupons = provenance.bond_references(), provenance.bond_coupons()
+    references, coupons, gov_points, key_rate = await asyncio.to_thread(_stored)
     quality = await bonds_quality._bond_history_quality(inputs)
-    gov_points = bonds.gov_curve_points(provenance.gov_auctions())
-    key_rate = provenance.key_rate()
     payload = bonds.build_bond_board(inputs["board"], inputs["securities"],
                                      references, coupons, quality,
                                      key_rate=(key_rate or {}).get("rate"),

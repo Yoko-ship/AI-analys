@@ -26,17 +26,12 @@ router = APIRouter()
 async def api_audit_run(payload: dict[str, Any] | None = None,
                         _: None = Depends(auth_access._admin_gate)) -> dict[str, Any]:
     """Run the auditor (ТЗ §12.5). Scope: all, one group, one rule, one ticker."""
-    from audit import run_audit
-
     payload = payload or {}
     trace = obs.Trace(endpoint="audit/run")
     try:
-        ctx = await audit_jobs._audit_context(with_history=int(payload.get("with_history") or 0))
-        trace.step("context", instruments=len(ctx.board),
-                   published=len(ctx.published_multiples), history=len(ctx.history))
-        report = run_audit(
-            ctx, trigger=str(payload.get("trigger") or "manual"),
-            codes=payload.get("codes"), group=payload.get("group"),
+        report = await audit_jobs.run(
+            str(payload.get("trigger") or "manual"), with_history=int(payload.get("with_history") or 0),
+            trace=trace, codes=payload.get("codes"), group=payload.get("group"),
             ticker=payload.get("ticker"), trace_id=trace.trace_id)
         trace.step("audit", decision=report["status"], **report["summary"])
         return http._json_safe(report)
@@ -72,8 +67,8 @@ def api_audit_findings(severity: str | None = None, group: str | None = None,
 
 
 @router.patch("/api/audit/findings/{finding_id}")
-async def api_audit_update_finding(finding_id: int, payload: dict[str, Any],
-                                   _: None = Depends(auth_access._admin_gate)) -> dict[str, Any]:
+def api_audit_update_finding(finding_id: int, payload: dict[str, Any],
+                             _: None = Depends(auth_access._admin_gate)) -> dict[str, Any]:
     """Move a finding to `accepted` (a known exception) or `confirmed`/`fixed`.
 
     §12.2: no finding disappears silently — a decision about one is recorded on
@@ -306,7 +301,7 @@ async def api_admin_issuer(ticker: str,
 
     ticker = ticker.upper()
     inputs = await market_valuations._market_inputs()
-    payload = market_valuations._multiples_payload(inputs)
+    payload = await asyncio.to_thread(market_valuations._multiples_payload, inputs)
     row = next((r for r in payload["items"] if r["ticker"] == ticker), None)
     if not row:
         raise HTTPException(status_code=404, detail="issuer not found")

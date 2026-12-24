@@ -887,6 +887,33 @@ def test_the_audit_reads_every_filed_period_from_2015(monkeypatch):
     assert [f.metric for f in fire("FIN-01", AuditContext(statements={"ALSM": got}))] == ["balance:2015A"]
 
 
+def test_statements_are_read_again_only_after_a_filing_or_a_failure(monkeypatch):
+    """An audit follows every quote load, 53 of them by noon on 22.12.2026."""
+    from server.audit import statements
+    from server.catalog import peer_pack
+
+    state, asked, broken = ["f1"], [], []
+
+    def issuer(ticker):
+        asked.append(ticker)
+        if ticker in broken:
+            raise OSError("unreadable filing")
+        return {"kind": "industry", "periods": [{"period": "2025A"}]}
+
+    monkeypatch.setattr(statements, "fingerprint", lambda: state[0], raising=False)
+    monkeypatch.setattr(statements, "reviews", lambda: "", raising=False)
+    monkeypatch.setattr(statements, "_issuer", issuer)
+    monkeypatch.setattr(peer_pack, "universe", lambda: [{"ticker": "UZTL"}, {"ticker": "ALSM"}])
+    assert list(statements.collect()) == list(statements.collect()) == ["UZTL", "ALSM"]
+    assert asked == ["UZTL", "ALSM"]
+    state[0] = "f2"
+    broken.append("ALSM")
+    assert list(statements.collect()) == ["UZTL"]
+    broken.clear()  # one unreadable issuer is asked again by the next audit
+    assert list(statements.collect()) == ["UZTL", "ALSM"]
+    assert len(asked) == 6
+
+
 def test_src_03_names_the_period_and_the_figures_without_a_report():
     """Review: GRBK's reason «У публикуемого числа нет ссылки на отчёт» named
     neither the figure nor its period."""

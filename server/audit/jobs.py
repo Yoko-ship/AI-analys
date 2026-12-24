@@ -24,15 +24,35 @@ async def _audit_context(with_history: int = 0):
     Raw sources AND what the API currently publishes — the auditor's whole
     method is to recompute the first and compare against the second.
     """
+    inputs = await market_valuations._market_inputs()
+    catalog = await asyncio.to_thread(_catalog, inputs)
+
+    # XSC-03 needs the same security's absolute block under every period button.
+    # History is expensive, so it is sampled unless explicitly asked for.
+    history: dict[str, list] = {}
+    active = [i for i in catalog["items"] if i["is_active"] and i["isin"]][:int(with_history)] if with_history else []
+    for item in active:
+        try:
+            data = await market_history._full_history(item["isin"])
+        except Exception:  # noqa: BLE001 — one unreachable series is a finding, not a crash
+            continue
+        history[item["ticker"]] = data.get("points") or []
+    return await asyncio.to_thread(_assemble, inputs, catalog, history)
+
+
+def _catalog(inputs: dict[str, Any]) -> dict[str, Any]:
+    return instruments.build_catalog(
+        securities=inputs["securities"], board=inputs["board"], listings=inputs["listings"],
+        financials=inputs["financials"], ratios=inputs["ratios"], sectors=COMPANY_SECTORS)
+
+
+def _assemble(inputs: dict[str, Any], catalog: dict[str, Any], history: dict[str, list]):
+    """What is calculated and read from storage. Blocking: hundreds of reads."""
     from audit.checks import AuditContext
 
-    inputs = await market_valuations._market_inputs()
     multiples = market_valuations._multiples_payload(inputs)
     map_payload = heatmap.build_heatmap(inputs["board"], inputs["securities"],
                                         inputs["stats"], inputs["trade_date"])
-    catalog = instruments.build_catalog(
-        securities=inputs["securities"], board=inputs["board"], listings=inputs["listings"],
-        financials=inputs["financials"], ratios=inputs["ratios"], sectors=COMPANY_SECTORS)
     cap = fundamentals.market_capitalisation(inputs["board"], inputs["securities"])
     board = inputs["board"]
     traded = [r for r in board if (formulas.to_number(r.get("trade_count")) or 0) > 0
@@ -51,23 +71,11 @@ async def _audit_context(with_history: int = 0):
                "turnover_today": sum((formulas.to_number(r.get("volume")) or 0) for r in traded),
                "trades_today": sum((formulas.to_number(r.get("trade_count")) or 0) for r in traded)}
 
-    # XSC-03 needs the same security's absolute block under every period button.
-    # History is expensive, so it is sampled unless explicitly asked for.
-    history: dict[str, list] = {}
-    metrics_by_period: dict[str, dict[int, Any]] = {}
-    if with_history:
-        active = [i for i in catalog["items"] if i["is_active"] and i["isin"]][:int(with_history)]
-        for item in active:
-            try:
-                data = await market_history._full_history(item["isin"])
-            except Exception:  # noqa: BLE001 — one unreachable series is a finding, not a crash
-                continue
-            points = data.get("points") or []
-            history[item["ticker"]] = points
-            metrics_by_period[item["ticker"]] = {
-                months: formulas.company_metrics(points, months=months)["absolute"]
-                for months in (1, 3, 6, 12, 36, 60)
-            }
+    metrics_by_period = {
+        ticker: {months: formulas.company_metrics(points, months=months)["absolute"]
+                 for months in (1, 3, 6, 12, 36, 60)}
+        for ticker, points in history.items()
+    }
 
     references, coupons = provenance.bond_references(), provenance.bond_coupons()
     bond_board = bonds.build_bond_board(board, inputs["securities"], references, coupons)
@@ -113,28 +121,51 @@ _audit_last_started = 0.0
 _AUDIT_MIN_INTERVAL = 120.0
 
 
+# One audit at a time: two at once would both insert the same new finding.
+_audit_turn = asyncio.Lock()
+
+
+# The scheduled audits not finished yet: the running one and the one after it.
+_audit_tasks: set[asyncio.Task] = set()
+
+
+async def run(trigger: str, *, with_history: int = 0, trace: Any = None, **scope: Any) -> dict[str, Any]:
+    """Audit what is stored and published now; `scope` narrows the rules.
+
+    Only the waiting happens on the event loop. That loop serves every page of
+    the site, and an audit reads every issuer's statements and writes its findings.
+    """
+    from audit import run_audit
+
+    async with _audit_turn:
+        ctx = await _audit_context(with_history)
+        if trace:
+            trace.step("context", instruments=len(ctx.board),
+                       published=len(ctx.published_multiples), history=len(ctx.history))
+        return await asyncio.to_thread(run_audit, ctx, trigger=trigger, **scope)
+
+
 def _schedule_audit(trigger: str) -> bool:
     """Run the auditor after a data load, in the background (ТЗ v1.3 §12.7).
 
     The check is worth having precisely because data changes without anyone
     looking, so it fires on the load rather than on a person remembering. It
     never blocks the ingest that triggered it and never raises into it: a failed
-    audit is a failed audit, not a failed collection.
+    audit is a failed audit, not a failed collection. A load during an audit is
+    audited next; more of them share that one, since it reads what is stored then.
     """
     global _audit_last_started
     if not settings.FEATURE_FLAGS.get("audit_v1", True):
         return False
     now = time.time()
     with _audit_lock:
-        if now - _audit_last_started < _AUDIT_MIN_INTERVAL:
+        if now - _audit_last_started < _AUDIT_MIN_INTERVAL or len(_audit_tasks) > 1:
             return False
         _audit_last_started = now
 
     async def _go() -> None:
-        from audit import run_audit
         try:
-            ctx = await _audit_context()
-            report = run_audit(ctx, trigger=trigger)
+            report = await run(trigger)
             http.logger.info("audit after %s: %s, blocking=%d", trigger, report["status"],
                         report["summary"]["blocking"])
         except Exception:  # noqa: BLE001 — never propagate into the ingest path
@@ -151,22 +182,25 @@ def _schedule_audit(trigger: str) -> bool:
             http.logger.exception("scheduled invariants after %s failed", trigger)
 
     try:
-        asyncio.get_running_loop().create_task(_go())
-        return True
+        loop = asyncio.get_running_loop()
     except RuntimeError:
         return False
+    task = loop.create_task(_go())
+    _audit_tasks.add(task)
+    task.add_done_callback(_audit_tasks.discard)
+    return True
 
 
 async def _run_invariants() -> dict[str, Any]:
     """The fourth level of testing (ТЗ §11.5), on this morning's data."""
-    inputs = await market_valuations._market_inputs()
+    return await asyncio.to_thread(_invariants, await market_valuations._market_inputs())
+
+
+def _invariants(inputs: dict[str, Any]) -> dict[str, Any]:
     payload = market_valuations._multiples_payload(inputs)
     map_payload = heatmap.build_heatmap(inputs["board"], inputs["securities"],
                                         inputs["stats"], inputs["trade_date"])
-    catalog = instruments.build_catalog(
-        securities=inputs["securities"], board=inputs["board"],
-        listings=inputs["listings"], financials=inputs["financials"],
-        ratios=inputs["ratios"], sectors=COMPANY_SECTORS)
+    catalog = _catalog(inputs)
     cap = fundamentals.market_capitalisation(inputs["board"], inputs["securities"])
     return invariants.run([
         ("multiples_agree", lambda: invariants.check_multiples_agree_across_classes(

@@ -559,7 +559,7 @@ async def api_admin_company_sync(
     ticker: str,
     _: identity_users.WebUser = Depends(auth_access._require_admin_user),
 ) -> dict[str, Any]:
-    metadata = company_imports.approved_metadata_map().get(ticker.upper())
+    metadata = (await asyncio.to_thread(company_imports.approved_metadata_map)).get(ticker.upper())
     if not metadata:
         raise HTTPException(status_code=409, detail="Approve the company before syncing it")
     started = catalog_jobs._schedule_company_sync(ticker)
@@ -717,7 +717,7 @@ async def api_catalog_sync(
     if not payload.ticker:
         auth_access._require_admin(x_admin_secret)
     force = payload.force
-    if payload.ticker and auth_access._admin_role(current_user) != "administrator":
+    if payload.ticker and await asyncio.to_thread(auth_access._admin_role, current_user) != "administrator":
         force = False
         bucket = f"catalog-sync:{current_user.id}"
         if not auth_limits._rate_limiter.allow(bucket, CATALOG_SYNC_PER_USER_PER_HOUR, 3600.0):
@@ -727,7 +727,7 @@ async def api_catalog_sync(
     try:
         if payload.ticker:
             ticker = payload.ticker.upper()
-            imported = company_imports.approved_metadata_map().get(ticker) or {}
+            imported = (await asyncio.to_thread(company_imports.approved_metadata_map)).get(ticker) or {}
             company_name = (catalogue_settings._TICKER_TO_NAME.get(ticker)
                             or imported.get("company_name"))
             if not company_name:

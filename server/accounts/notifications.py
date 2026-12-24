@@ -32,8 +32,8 @@ async def api_notifications(current_user: identity_users.WebUser = Depends(auth_
         # Keep investment notifications a paid feature, while allowing an
         # administrator to use the same bell for operational feedback even if
         # their account's consumer subscription has expired.
-        has_pro_access = bool(getattr(current_user, "has_pro_access", False))
-        is_human_admin = auth_access._admin_role(current_user) == "administrator"
+        has_pro_access = await loop.run_in_executor(None, lambda: bool(getattr(current_user, "has_pro_access", False)))
+        is_human_admin = await loop.run_in_executor(None, auth_access._admin_role, current_user) == "administrator"
         favorites = await loop.run_in_executor(
             None, partial(identity.web_auth_store.favorites.list_favorites, current_user.id)) if has_pro_access else []
         preferences = await loop.run_in_executor(

@@ -17,6 +17,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from catalogue.version import fingerprint, reviews
+from server import parallel
 from server.audit.periods import FLOWS, THOUSAND_TO_MILLION, TOTALS, filed, of_issuer, period_of, periods  # noqa: F401
 from server.catalog import issuer_forms, peer_pack
 
@@ -49,17 +51,30 @@ def _issuer(ticker):
     return periods(kind, columns, filed(lines, held, n), held)
 
 
+_kept: tuple[tuple[str, str], dict[str, dict[str, Any]]] | None = None
+
+
 def collect() -> dict[str, dict[str, Any]]:
     """{ticker: periods(…)} for every issuer of the catalogue; one unreadable
-    issuer is left out, not the run."""
-    out = {}
-    for company in peer_pack.universe():
-        ticker = company.get('ticker')
-        try:
-            found = _issuer(ticker)
-        except Exception:  # noqa: BLE001
-            logger.exception("audit statements: %s unavailable", ticker)
-            continue
-        if found and found['periods']:
+    issuer is left out, not the run. Shared between runs, never edit it: an
+    audit follows every quote load, and statements change only with a filing or
+    a review, so they are read again only then. Blocking."""
+    global _kept
+    state = fingerprint(), reviews()
+    if (kept := _kept) and kept[0] == state:
+        return kept[1]
+    tickers = [company.get('ticker') for company in peer_pack.universe()]
+    out, failed = {}, False
+    for ticker, (found, error) in zip(tickers, parallel.each(_issuer, tickers)):
+        if error:
+            logger.error("audit statements: %s unavailable: %s", ticker, error)
+            failed = True
+        elif found and found['periods']:
             out[str(ticker).upper()] = found
+    _kept = None if failed else (state, out)
     return out
+
+
+def clear() -> None:
+    global _kept
+    _kept = None

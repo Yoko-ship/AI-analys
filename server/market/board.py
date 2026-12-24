@@ -130,7 +130,7 @@ def _registered_bond_isins() -> frozenset[str]:
     return isins
 
 
-def _retype_registered_bonds(rows: list[dict[str, Any]]) -> int:
+def _retype_registered_bonds(rows: list[dict[str, Any]], bond_isins: frozenset[str]) -> int:
     """Say `bond` about every row the exchange's bond register claims. In place.
 
     A REGISTERED BOND is never a share. IPYB2B6 — «Ipak Yo'li» AITB's 20% issue,
@@ -149,7 +149,6 @@ def _retype_registered_bonds(rows: list[dict[str, Any]]) -> int:
     wherever the row travels — the securities catalog is synced from these rows,
     and a filter is something every future consumer has to remember to apply.
     """
-    bond_isins = _registered_bond_isins()
     if not bond_isins:
         return 0
     fixed = 0
@@ -368,16 +367,17 @@ async def _build_board(security_type: str = "") -> dict[str, Any]:
     # Name the rows the feed leaves unnamed BEFORE the catalog sync below, so the
     # securities table (and everything reading it — company pages, search, logos)
     # stores the name too instead of the feed's null.
-    # Both reads are memoised; warming them off-thread is what keeps the single
-    # worker's event loop free — the two callers below then hit the cache.
-    issuer_names, _ = await asyncio.gather(
+    # Read once, off-thread, and handed on: asking for the register again below
+    # read it on the single worker's event loop whenever its ten minutes had
+    # passed meanwhile or it was empty.
+    issuer_names, bond_isins = await asyncio.gather(
         loop.run_in_executor(None, _issuer_names),
         loop.run_in_executor(None, _registered_bond_isins),
     )
     _fill_names(stocks_list, issuer_names)
     # Before the sync below: the securities catalog is written from these rows,
     # so a bond the mirror called a share would be catalogued as one.
-    _retype_registered_bonds(stocks_list)
+    _retype_registered_bonds(stocks_list, bond_isins)
     _fill_source_urls(stocks_list)
 
     # Background sync into securities DB (fire-and-forget). Copy the list so the
@@ -488,7 +488,7 @@ async def _build_board(security_type: str = "") -> dict[str, Any]:
     # exists. Catalogue it from the registry, typed by the bond register first
     # so a bond the registry mixes in is never stored as a share.
     if uncatalogued:
-        _retype_registered_bonds(uncatalogued)
+        _retype_registered_bonds(uncatalogued, bond_isins)
         loop.run_in_executor(None, partial(securities_store.sync_securities, list(uncatalogued), settings._load_logos()))
 
     # Lay the exchange's own session quotes over the board. This is what makes a
@@ -621,13 +621,11 @@ async def _build_board(security_type: str = "") -> dict[str, Any]:
     # their own after the sync above, and the market-cap join runs over all of
     # them. The equities view then loses them; the «all» view keeps them, because
     # it is the everything board and they now say on it what they are.
-    _retype_registered_bonds(merged)
-    if security_type == "stock":
-        bond_isins = await loop.run_in_executor(None, _registered_bond_isins)
-        if bond_isins:
-            merged = [r for r in merged
-                      if str(r.get("isin") or "").upper() not in bond_isins]
-            added_inactive = sum(1 for r in merged if r.get("inactive"))
+    _retype_registered_bonds(merged, bond_isins)
+    if security_type == "stock" and bond_isins:
+        merged = [r for r in merged
+                  if str(r.get("isin") or "").upper() not in bond_isins]
+        added_inactive = sum(1 for r in merged if r.get("inactive"))
 
     # Registry and quote-cache rows joined the board after the first pass; name
     # them too, so no row reaches the company column as a bare ISIN.
