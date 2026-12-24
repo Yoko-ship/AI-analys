@@ -20,6 +20,7 @@ import catalogue.market_store as catalogue_market_store
 import requests as subject_requests
 import securities_catalog as subject_securities_catalog
 import server.market.board as subject_server_market_board
+import server.market.previous_close as previous_close
 import server.settings as subject_server_settings
 
 import reports_catalog as subject_reports_catalog
@@ -547,7 +548,7 @@ class TestThePreviousCloseIsDatedToItsOwnSession:
             {"trade_date": "20260925", "close_price": 28620.0},
             {"trade_date": "20261009", "close_price": 28000.0},
         ]}
-        subject_server_market_board._date_previous_closes([row], history)
+        previous_close.date_previous_closes([row], history)
         assert row["close_date"] == "2026-09-25"
 
     def test_without_a_session_that_printed_it_the_date_is_left_empty(self) -> None:
@@ -555,14 +556,89 @@ class TestThePreviousCloseIsDatedToItsOwnSession:
         row = {"isin": "UZ7004510002", "last_price": 5000.0, "last_trade_date": "2019-10-31",
                "close_price": 5000.0, "close_date": "2019-10-31"}
         history = {"UZ7004510002": [{"trade_date": "20191031", "close_price": 5000.0}]}
-        subject_server_market_board._date_previous_closes([row], history)
+        previous_close.date_previous_closes([row], history)
         assert row["close_date"] is None
 
     def test_a_correctly_dated_previous_close_is_left_alone(self) -> None:
         row = {"isin": "UZ0001", "last_price": 120.0, "last_trade_date": "2026-10-12",
                "close_price": 100.0, "close_date": "2026-10-09"}
-        subject_server_market_board._date_previous_closes([row], {})
+        previous_close.date_previous_closes([row], {})
         assert row["close_date"] == "2026-10-09"
+
+
+class TestAClosesOwnSessionIsNotItsPreviousClose:
+    """23.12.2026, evening: all 69 shares of the session read 0 %. The feed stated the
+    day's own close as the previous one, and only the date of it was ever questioned."""
+
+    ISIN = "UZ7041160007"
+
+    def _base(self, *, quote=None, trade=None, history=(), last=20800.0, day="2026-12-23", ticker="UZTL", carried=None):
+        row = {"isin": self.ISIN, "ticker": ticker, "last_price": last, "last_trade_date": day,
+               "close_price": last if carried is None else carried, "close_date": day}
+        stored = {self.ISIN: [dict(zip(("trade_date", "close_price", "change_value"), h)) for h in history]}
+        previous_close.repair_own_closes([row], {self.ISIN: quote or {}}, {self.ISIN: trade or {}}, stored)
+        previous_close.date_previous_closes([row], stored)
+        return row["close_price"], row["close_date"]
+
+    def test_the_newest_earlier_session_wins_over_an_older_one_at_the_same_price(self) -> None:
+        # 18.12 closed at the very price of 23.12: matching by price alone would say «no move».
+        history = [("20261218", 20800.0, None), ("20261222", 20350.0, None), ("20261223", 20800.0, None)]
+        assert self._base(history=history) == (20350.0, "2026-12-22")
+
+    def test_a_stored_quote_is_a_session_too(self) -> None:
+        quote = {"trade_date": "20261222", "close_price": 20350.0, "prev_close": 20100.0}
+        assert self._base(quote=quote, history=[("20261218", 20696.0, None)]) == (20350.0, "2026-12-22")
+
+    def test_without_evidence_the_base_is_unknown(self) -> None:
+        assert self._base() == (None, None)
+        assert self._base(history=[("20261223", 20800.0, None)]) == (None, None)
+
+    def test_an_official_flat_day_stays_flat_even_with_gaps_in_the_history(self) -> None:
+        quote = {"trade_date": "20261223", "close_price": 20800.0, "prev_close": 20800.0}
+        assert self._base(quote=quote, history=[("20261216", 19000.0, None)]) == (20800.0, None)
+
+    def test_the_reference_of_the_days_print_comes_before_a_gapped_history(self) -> None:
+        trade = {"traded_at": "2026-12-23T16:04:00+05:00", "reference_price": 20350.0}
+        assert self._base(trade=trade, history=[("20261216", 19000.0, None)]) == (20350.0, None)
+        assert self._base(trade=trade, history=[("20261222", 20350.0, None)]) == (20350.0, "2026-12-22")
+        # Another day's print names another day's previous close.
+        old = {**trade, "traded_at": "2026-12-22T16:04:00+05:00"}
+        assert self._base(trade=old, history=[("20261222", 20400.0, None)]) == (20400.0, "2026-12-22")
+
+    def test_the_change_of_the_official_history_row_names_the_base(self) -> None:
+        history = [("20261222", 6.42, None), ("20261223", 6.43, 0.01)]
+        assert self._base(last=6.43, history=history) == (6.42, "2026-12-22")
+        assert self._base(last=6.43, history=history[1:]) == (6.42, None)
+
+    def test_a_split_between_the_sessions_is_not_a_move(self) -> None:
+        # CBSK, par 10 -> 1: 10.00 on 06.05.2021, 1.05 on 17.05.2021.
+        history = [("20210506", 10.0, None)]
+        assert self._base(ticker="CBSK", last=1.05, day="2021-05-17", history=history) == (None, None)
+        assert self._base(ticker="CBSK", last=1.10, day="2021-05-18",
+                          history=[*history, ("20210517", 1.05, None)]) == (1.05, "2021-05-17")
+
+    def test_a_close_that_differs_from_the_last_price_is_only_dated(self) -> None:
+        assert self._base(carried=20350.0, history=[("20261218", 20350.0, None), ("20261222", 20500.0, None)]) \
+            == (20350.0, "2026-12-18")
+
+    def test_a_print_against_a_close_stamped_with_its_own_day_takes_the_real_date(self, monkeypatch) -> None:
+        import asyncio
+        monkeypatch.setattr(subject_server_settings, 'UZSE_STOCK_API_BASE', "")
+        quiet = {"isin": self.ISIN, "ticker": "UZTL", "type": "stock", "last_price": None, "last_trade_date": None,
+                 "close_price": 20350.0, "close_date": "2026-12-23"}
+        monkeypatch.setattr(subject_server_market_board, "_listing_to_stock", lambda lst: dict(quiet))
+        monkeypatch.setattr(catalogue_market_store, "get_all_listings", lambda: {"UZTL": quiet})
+        monkeypatch.setattr(catalogue_market_store, "get_all_quotes", dict)
+        monkeypatch.setattr(subject_securities_catalog, "get_securities_map", dict)
+        monkeypatch.setattr(subject_securities_catalog, "sync_securities", lambda *a, **kw: 0)
+        monkeypatch.setattr(catalogue_market_store, "get_last_trades", lambda: {self.ISIN: {
+            "isin": self.ISIN, "ticker": "UZTL", "market": "STK", "price": 20800.0, "reference_price": 20350.0,
+            "traded_at": "2026-12-23T10:20:00+05:00"}})
+        monkeypatch.setattr(catalogue_market_store, "get_quote_history", lambda isins, days: {
+            i: [{"trade_date": "20261222", "close_price": 20350.0}] for i in isins})
+        [row] = asyncio.run(subject_server_market_board._build_board("stock"))["stocks"]
+        assert (row["last_price"], row["close_price"], row["close_date"]) == (20800.0, 20350.0, "2026-12-22")
+
 
 def test_market_quote_name_matches_verified_security_identity():
     rows = [

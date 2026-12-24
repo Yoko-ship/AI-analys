@@ -40,7 +40,7 @@ export function MarketSession({lang, meta, rows, isDormant, securities, loading,
         <div><dt>{copy.turnover}</dt><dd>{figure(known(session.turnover, value => formatRatio(value / 1e9, 2, lang)))}{session.turnover != null && <small>{copy.billions}</small>}</dd></div>
         {/* During trading the count is not told yet, only after the close: say when, so the dash does not read as a fault. */}
         <div><dt>{copy.trades}</dt><dd>{figure(known(session.trades, value => formatRatio(value, 0, lang)))}{!waiting && session.trades == null && <small className="market-session-later">{copy.tradesLater}</small>}</dd></div>
-        <div><dt>{copy.breadth}</dt><dd>{waiting ? '—' : <><span className="tone-good">{session.advancers}</span><i>/</i><span className="tone-danger">{session.decliners}</span>
+        <div><dt>{copy.breadth}</dt><dd>{waiting ? '—' : <>{session.advancers == null ? '—' : <><span className="tone-good">{session.advancers}</span><i>/</i><span className="tone-danger">{session.decliners}</span></>}
           <small>{copy.of} {session.securities.length}</small></>}</dd></div>
       </dl>}
     </div>

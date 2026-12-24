@@ -19,7 +19,7 @@ the frontend. Neither owns business calculations.
 | Shared presentation and financial vocabulary | `frontend/src/shared/`; existing pure libraries remain in `frontend/src/lib/` |
 | Authentication and access rules | `server/auth/access.py`, `limits.py`, `oauth.py`, `routes.py` |
 | Accounts and notifications | `server/accounts/` |
-| Market board, history, valuations and chart patterns | `server/market/`; existing formula engines remain independent modules |
+| Market board, history, valuations and chart patterns | `server/market/`; the base of a session's move has one owner, `previous_close.py`; existing formula engines remain independent modules |
 | Company statements | `server/company/financials.py`: `financial_series`, `financial_passport`; HTTP translation in `financial_routes.py` |
 | News, catalog, bonds, currency, research, audit, ingestion and system routes | Respective packages under `server/` |
 | Process lifetime and background task shutdown | `server/lifecycle.py` |

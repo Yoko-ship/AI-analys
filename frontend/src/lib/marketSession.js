@@ -30,7 +30,9 @@ export function marketSession(rows) {
   // With one such security in the session a total is unknown, not smaller.
   const total = (key) => (securities.every((security) => security[key] !== null)
     ? securities.reduce((sum, security) => sum + security[key], 0) : null);
-  const having = (tone) => securities.filter((security) => security.tone === tone).length;
+  // Not one known move among traded securities: the count is unknown, not «0 / 0».
+  const unknown = securities.length > 0 && securities.every((security) => security.change === null);
+  const having = (tone) => (unknown ? null : securities.filter((security) => security.tone === tone).length);
   return {
     day, securities, turnover: total("turnover"), trades: total("trades"),
     advancers: having("good"), decliners: having("danger"),

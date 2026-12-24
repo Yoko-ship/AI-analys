@@ -53,6 +53,30 @@ test('the session block heads the shares table with one title, one search and th
   expect(violations).toEqual([]);
 });
 
+test('the counter and the threads tell moves, and say so when no move is known', async ({page}) => {
+  await page.setViewportSize({width:1440, height:900});
+  await openMany(page);
+  const breadth = hero(page).locator('.market-session-stats > div').last();
+  // 23.12.2026: every thread was violet beside «0 / 0 из 69».
+  const [up, down] = [board, board].map((rows, i) => rows.filter(s => s !== quiet && s !== stale)
+    .filter(s => (i ? -1 : 1) * (s.last_price / s.close_price - 1) > 0.0005).length);
+  await expect(breadth.locator('.tone-good')).toHaveText(String(up));
+  await expect(breadth.locator('.tone-danger')).toHaveText(String(down));
+  const colour = ticker => thread(page, ticker).evaluate(el => getComputedStyle(el).backgroundColor);
+  expect(await colour('GRBK')).toBe('rgb(224, 128, 111)');
+  expect(await colour('HMKB')).toBe('rgb(74, 64, 98)');
+  expect(new Set([await colour('GRBK'), await colour('HMKB'), await colour('UZTLP')]).size).toBe(3);
+
+  const unknown = named.map(s => ({...s, close_price:null, close_date:null}));
+  await page.route('**/api/market/stocks**', route => route.fulfill({json:{stocks:unknown, updated_at:refreshed}}));
+  await page.reload();
+  await expect(breadth).toContainText('из 4');
+  await expect(breadth.locator('dd')).toHaveText(/^—\s*из 4$/);
+  expect(await colour('GRBK')).toBe('rgb(78, 76, 84)');
+  await thread(page, 'GRBK').hover();
+  await expect(page.getByRole('tooltip')).toContainText('нет данных');
+});
+
 test('typing filters the table, and Escape first closes the suggestions, then clears both', async ({page}) => {
   await openMany(page);
   await page.keyboard.press('/');

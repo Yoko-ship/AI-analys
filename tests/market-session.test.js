@@ -33,6 +33,17 @@ describe("the session above the market board", () => {
     assert.deepEqual([session.advancers, session.decliners], [1, 1]);
   });
 
+  it("does not count «0 / 0» when no security's move is known", () => {
+    // 23.12.2026, evening: 69 shares traded and the block read «0 / 0 из 69».
+    const session = marketSession(prepareMarketRows([quote("URTS", 110, null, 1e9), quote("UZNF", 6.3, null, 1e6)]));
+    assert.deepEqual([session.advancers, session.decliners, session.securities.length], [null, null, 2]);
+    // One known move is a count again, and a session of real flat moves is a real zero.
+    const partly = marketSession(prepareMarketRows([quote("URTS", 110, 100, 1e9), quote("UZNF", 6.3, null, 1e6)]));
+    assert.deepEqual([partly.advancers, partly.decliners], [1, 0]);
+    const flat = marketSession(prepareMarketRows([quote("URTS", 100, 100, 1e9), quote("UZNF", 6.3, 6.3, 1e6)]));
+    assert.deepEqual([flat.advancers, flat.decliners], [0, 0]);
+  });
+
   it("does not take a negotiated deal for a session of the security", () => {
     // INFB: a deal of 12.12.2026 beside a last auction session of 28.08.2026.
     const rows = prepareMarketRows([quote("UZTL", 110, 100, 1e6), quote("INFB", 1, 1, 146063100000, { last_trade_date: "2026-08-28", close_date: null })],

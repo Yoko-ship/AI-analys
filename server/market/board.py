@@ -18,6 +18,7 @@ import requests
 import securities_catalog as securities_store
 import server.http as http
 import server.market.dates as market_dates
+import server.market.previous_close as previous_closes
 import server.settings as settings
 import time
 
@@ -260,44 +261,6 @@ def _apply_quote(row: dict[str, Any], quote: dict[str, Any]) -> None:
     row["inactive"] = None
 
 
-def _same_price(a: Any, b: Any) -> bool:
-    try:
-        x, y = float(a), float(b)
-    except (TypeError, ValueError):
-        return False
-    scale = max(abs(x), abs(y))
-    return scale == 0 or abs(x - y) / scale <= 1e-9
-
-
-def _date_previous_closes(rows: list[dict[str, Any]],
-                          history: dict[str, list[dict[str, Any]]]) -> int:
-    """Date every previous close to the session that printed it, in place.
-
-    The mirror stamps ``close_date`` with the session it QUOTES, but its
-    ``close_price`` is the close BEFORE that session — the base of the day's move.
-    Left as it came, BECMP read «28 000 · закр. 09.10» against 28 620, a close the
-    exchange last printed on 25.09; the audit of 12.10.2026 found 15 such rows. A
-    base cannot share its date with the trade it is the base of, so wherever it
-    does, the date is taken from the stored session before the trade that closed at
-    that price — and where no stored session did, it is left empty rather than
-    wrong. Returns rows changed.
-    """
-    changed = 0
-    for row in rows:
-        trade_day = market_dates._iso_trade_date(row.get("last_trade_date"))
-        close_day = market_dates._iso_trade_date(row.get("close_date"))
-        if not trade_day or not close_day or close_day < trade_day:
-            continue
-        stamp = trade_day.replace("-", "")
-        earlier = [r for r in history.get(str(row.get("isin") or "").upper()) or []
-                   if str(r.get("trade_date") or "") < stamp]
-        source = next((r for r in reversed(earlier)
-                       if _same_price(row.get("close_price"), r.get("close_price"))), None)
-        row["close_date"] = market_dates._iso_trade_date(source["trade_date"]) if source else None
-        changed += 1
-    return changed
-
-
 def _exchange_url(isin: Any, is_bond: bool) -> str | None:
     """The exchange's own page for a security — the board's «источник» link.
 
@@ -350,26 +313,6 @@ def _quote_to_stock(quote: dict[str, Any]) -> dict[str, Any]:
         "market_cap": (shares * close) if (shares and close) else quote.get("market_cap"),
         "url": _exchange_url(isin, is_bond),
     }
-
-
-def _previous_close(row: dict[str, Any], quote: dict[str, Any], reference: Any) -> tuple[Any, str | None]:
-    """The close a print's move is measured from, and the session it closed.
-
-    The print names its reference — the previous close uzse.uz measures against.
-    That is the base only if a session we show closed there: the board row's own
-    price, the close it carries, or the stored quote. The mirror is often a
-    session ahead of the stored quote (UZTL showed 21.12's 20 350 while the quote
-    still held 18.12's 20 696), so asking the quote alone left 44 of 47 live
-    prints of 22.12 without a change. A reference no session matches stays
-    unexplained: no base, rather than a base from some other day.
-    """
-    for price, day in ((row.get("last_price"), row.get("last_trade_date")),
-                       (row.get("close_price"), row.get("close_date")),
-                       (quote.get("close_price"), quote.get("trade_date"))):
-        iso = market_dates._iso_trade_date(day)
-        if iso and _same_price(price, reference):
-            return price, iso
-    return None, None
 
 
 SESSION_QUOTE_FIELDS = ("last_price", "last_trade_date", "close_price", "close_date", "volume", "quantity",
@@ -587,15 +530,30 @@ async def _build_board(security_type: str = "") -> dict[str, Any]:
         if quoted_rows:
             loop.run_in_executor(None, partial(securities_store.sync_securities, quoted_rows, settings._load_logos()))
 
-    # A corroborated last print advances the board until an equally recent
-    # session quote arrives. A print brings at most the session's running
-    # turnover and quantity: no count of trades and no range. The deals counted by
-    # the last read of the executions stand apart, with their own time, turnover and range.
     try:
         last_trades = await loop.run_in_executor(None, catalogue_market_store.get_last_trades)
     except Exception:
         http.logger.exception("market/stocks: last trade read failed")
         last_trades = {}
+
+    # The registry and the mirror reach a finished day before its official quote
+    # does, and then state the day's own close as the previous one. Settled before
+    # the prints below, so the quote a print covers (session_quote) is right too.
+    history: dict[str, list[dict[str, Any]]] = {}
+    undated = previous_closes.undated_isins(merged)
+    if undated:
+        try:
+            history = await loop.run_in_executor(
+                None, partial(catalogue_market_store.get_quote_history, undated, 60))
+        except Exception:
+            http.logger.exception("market/stocks: quote history read failed")
+        previous_closes.repair_own_closes(merged, quotes, last_trades, history)
+        previous_closes.date_previous_closes(merged, history)
+
+    # A corroborated last print advances the board until an equally recent
+    # session quote arrives. A print brings at most the session's running
+    # turnover and quantity: no count of trades and no range. The deals counted by
+    # the last read of the executions stand apart, with their own time, turnover and range.
     rows_by_isin = {r.get("isin"): r for r in merged}
     # One row per security, by the rule the quotes above follow: a print for an
     # ISIN the board does not carry joins only under a ticker it does not show
@@ -623,8 +581,8 @@ async def _build_board(security_type: str = "") -> dict[str, Any]:
             continue
         if (market_dates._iso_trade_date(row.get("close_date")) or "") > day:
             continue
-        previous_close, previous_day = _previous_close(row if shown else {}, quotes.get(isin) or {},
-                                                       trade.get("reference_price"))
+        previous_close, previous_day = previous_closes.of_print(row if shown else {}, quotes.get(isin) or {},
+                                                                trade.get("reference_price"))
         if not row.get("last_trade_only"):
             # The official quote the print covers: the home page summarises the
             # last closed session from it until the print's day has statistics.
@@ -644,18 +602,8 @@ async def _build_board(security_type: str = "") -> dict[str, Any]:
         http.logger.warning("market/stocks: last prints left off, their ticker is on the board under "
                             "another ISIN: %s", ", ".join(sorted(unplaced)))
 
-    misdated = [str(r.get("isin") or "").upper() for r in merged
-                if r.get("isin") and r.get("close_date") and r.get("last_trade_date")
-                and market_dates._iso_trade_date(r["close_date"])
-                >= market_dates._iso_trade_date(r["last_trade_date"])]
-    if misdated:
-        try:
-            history = await loop.run_in_executor(
-                None, partial(catalogue_market_store.get_quote_history, misdated, 60))
-        except Exception:
-            http.logger.exception("market/stocks: quote history read failed")
-            history = {}
-        _date_previous_closes(merged, history)
+    # A print measured against a close the row carries takes over its date as well.
+    previous_closes.date_previous_closes(merged, history)
 
     # Drop board-suppressed tickers (dormant registry lines) from the view. Applied
     # to the fully merged list so it holds regardless of source (live feed, the

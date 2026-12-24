@@ -262,6 +262,104 @@ def test_the_previous_close_is_the_session_the_board_shows(monkeypatch, tmp_path
     assert (row["close_price"], row["close_date"]) == close
 
 
+UZTL, UZNF, HMKB = "UZ7041160007", "UZ7047110000", "UZ7001100005"
+# ticker, 22.12's previous close, 22.12's close, 23.12's last price: a riser, a faller and a share that did not move.
+DAY = {UZTL: ("UZTL", 20100, 20350, 20800), UZNF: ("UZNF", 6.5, 6.43, 6.3), HMKB: ("HMKB", 95, 95.5, 95.5)}
+
+
+@pytest.mark.parametrize("feed", ["mirror", "registry"])
+@pytest.mark.parametrize("closes_stored", [True, False])
+def test_the_move_of_the_day_survives_every_stage_of_the_day(monkeypatch, tmp_path, feed, closes_stored):
+    # 23.12.2026, evening: every thread of the market fabric was violet and
+    # «Рост / падение» read 0 / 0 of 69. The feed had moved on to the finished day
+    # and stated its own close as the previous one, while the stored quote was still
+    # 22.12's. Each stage was right alone; the move was lost between two of them.
+    from catalogue import market_store
+    from server.ingestion.routes import AdminQuotesRequest, api_admin_quotes
+    from server.landing.routes import pick_session
+    from server.market import board
+    monkeypatch.setenv("CATALOG_DB_PATH", str(tmp_path / "market.db"))
+    feed_rows, stats = [], {}
+
+    class Mirror:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"stocks": [dict(r) for r in feed_rows] if feed == "mirror" else []}
+
+    monkeypatch.setattr(board.settings, "UZSE_STOCK_API_BASE", "http://mirror.test")
+    monkeypatch.setattr(board.requests, "get", lambda *args, **kwargs: Mirror())
+    monkeypatch.setattr(board.catalogue_market_store, "get_all_listings",
+                        lambda: {r["ticker"]: dict(r) for r in feed_rows} if feed == "registry" else {})
+
+    def stage(day, base_day, last, base):
+        """Every share's price, base and base date, and the move a reader sees."""
+        rows = {r["isin"]: r for r in asyncio.run(board._build_board("stock"))["stocks"]}
+        for isin, prices in DAY.items():
+            row = rows[isin]
+            assert (row["last_price"], row["last_trade_date"]) == (prices[last], day), row["ticker"]
+            assert (row["close_price"], row["close_date"]) == (prices[base], base_day), row["ticker"]
+        return rows
+
+    def quotes(day, base_day, close, prev):
+        market_store.bulk_upsert_quotes([{
+            "isin": isin, "ticker": p[0], "market": "STK", "trade_date": day, "close_price": p[close],
+            "prev_close": p[prev], "prev_close_date": base_day, "quantity": 10, "turnover": 1000} for isin, p in DAY.items()])
+
+    def prints(at, price, reference):
+        asyncio.run(api_admin_quotes(AdminQuotesRequest(last_trades=[{
+            "isin": isin, "ticker": p[0], "market": "STK", "price": p[price], "reference_price": p[reference],
+            "traded_at": at, "quantity": 10, "turnover": 1000} for isin, p in DAY.items()])))
+
+    # The evening before, and the session itself.
+    quotes("20261222", "20261221", 2, 1)
+    if closes_stored:
+        market_store.bulk_upsert_quote_history([{"isin": isin, "trade_date": "20261222", "close_price": p[2],
+                                                 "quantity": 10, "turnover": 1000} for isin, p in DAY.items()])
+    stage("2026-12-22", "2026-12-21", 2, 1)
+    prints("2026-12-23T16:04:00+05:00", 3, 2)
+    stage("2026-12-23", "2026-12-22", 3, 2)
+    # The day statistics are stored: the day's own close joins the history, rebuilt from executions.
+    market_store.bulk_upsert_quote_history([{"isin": isin, "trade_date": "20261223", "close_price": p[3], "total_qty": 10,
+                                             "total_value": 1000, "source": "executions"} for isin, p in DAY.items()])
+    stage("2026-12-23", "2026-12-22", 3, 2)
+    # The feed rolls to the finished day before the official quote does.
+    feed_rows[:] = [{"isin": isin, "ticker": p[0], "type": "stock", "share_type": "ordinary", "last_price": p[3],
+                     "last_trade_date": "2026-12-23", "close_price": p[3], "close_date": "2026-12-23", "volume": 1000}
+                    for isin, p in DAY.items()]
+    stage("2026-12-23", "2026-12-22", 3, 2)
+    # The next morning's print covers that row; the home page still tells the closed session.
+    if closes_stored:
+        prints("2026-12-24T10:05:00+05:00", 1, 3)
+        rows = stage("2026-12-24", "2026-12-23", 1, 3)
+        closed = {r["isin"]: r for r in pick_session({"stocks": list(rows.values())}, stats, "20261223")["stocks"]}
+        assert {isin: (r["last_price"], r["close_price"], r["close_date"]) for isin, r in closed.items()} == {
+            isin: (p[3], p[2], "2026-12-22") for isin, p in DAY.items()}
+        quotes("20261223", "20261222", 3, 2)
+        stage("2026-12-24", "2026-12-23", 1, 3)
+    else:
+        quotes("20261223", "20261222", 3, 2)
+        stage("2026-12-23", "2026-12-22", 3, 2)
+
+
+@pytest.mark.parametrize("broken", ["get_quote_history", "get_last_trades"])
+def test_an_unreadable_store_never_turns_a_days_move_into_zero(monkeypatch, tmp_path, broken):
+    from catalogue import market_store
+    from server.market import board
+    monkeypatch.setenv("CATALOG_DB_PATH", str(tmp_path / "market.db"))
+    monkeypatch.setattr(board.settings, "UZSE_STOCK_API_BASE", "")
+    monkeypatch.setattr(market_store, "get_all_listings", lambda: {"UZTL": {
+        "isin": UZTL, "ticker": "UZTL", "last_price": 20800, "last_trade_date": "2026-12-23"}})
+
+    def unreadable(*args, **kwargs):
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(market_store, broken, unreadable)
+    [row] = asyncio.run(board._build_board("stock"))["stocks"]
+    assert (row["last_price"], row["close_price"], row["close_date"]) == (20800, None, None)
+
+
 AGMKP_BOARDS = [
     # 21.12: the screener's running totals per board. T1 is a negotiated deal,
     # which the exchange's bulletin and the evening statistics leave out.
