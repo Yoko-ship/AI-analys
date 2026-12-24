@@ -1385,16 +1385,9 @@ jobs:
                   + "\nExecStopPost=-/snap/bin/docker stop -t 20 uzstock-financial-ingestion\n",
               "/etc/systemd/system/uzstock-financial-ingestion.timer": timer(
                   "Collect financial history nightly at 02:00 Tashkent", "*-*-* 02:00:00 Asia/Tashkent"),
-              "/etc/systemd/system/uzstock-financial-backup.service": worker(
-                  "uzstock-financial-backup", "Verified financial database and original-document backup",
-                  "python -m financial_ingestion.worker backup", data_volume=True,
-                  resources="--memory 768m --memory-swap 768m")
-                  + "\nExecStopPost=-/snap/bin/docker stop -t 20 uzstock-financial-backup\n",
-              "/etc/systemd/system/uzstock-financial-backup.timer": timer(
-                  "Back up financial evidence daily", "*-*-* 01:00:00"),
-              # Accounts, sessions and analytics live in PostgreSQL, which the
-              # financial backup above does not cover. Runs on the host from the
-              # deployed checkout; see scripts/backup_postgres.sh.
+              # Accounts, sessions and analytics live in PostgreSQL. Runs on the
+              # host from the deployed checkout; see scripts/backup_postgres.sh.
+              # The off-site backup uploads these dumps.
               "/etc/systemd/system/uzstock-postgres-backup.service": """[Unit]
           Description=Verified nightly PostgreSQL backup (accounts, sessions, analytics)
           After=snap.docker.dockerd.service
@@ -1500,9 +1493,13 @@ jobs:
           # this host's IP. Hourly bars come from each execution's own
           # timestamp. The former closing/final quote services are also retired:
           # their schedules now belong to the single quotes-catchup timer.
-          for retired in uzstock-intraday uzstock-quotes-1300 uzstock-quotes-1610 uzstock-quotes-2130; do
+          # The nightly financial backup went on 2026-12-24: it copied the catalog
+          # beside itself on this disk, had failed since 2026-11-01 and left every
+          # copy behind. The off-site backup snapshots that database itself.
+          for retired in uzstock-intraday uzstock-quotes-1300 uzstock-quotes-1610 uzstock-quotes-2130 uzstock-financial-backup; do
             systemctl disable --now "$retired.timer" >/dev/null 2>&1 || true
             systemctl stop "$retired.service" >/dev/null 2>&1 || true
+            systemctl reset-failed "$retired.service" >/dev/null 2>&1 || true
             docker rm -f "$retired" >/dev/null 2>&1 || true
             rm -f "/etc/systemd/system/$retired.timer" "/etc/systemd/system/$retired.service"
           done
@@ -1518,7 +1515,7 @@ jobs:
           for timer in \
             uzstock-collection-monitor.timer \
             uzstock-terminal-alerts.timer uzstock-terminal-cbu.timer \
-            uzstock-financial-backup.timer uzstock-postgres-backup.timer uzstock-financial-monitor.timer \
+            uzstock-postgres-backup.timer uzstock-financial-monitor.timer \
             uzstock-collector.timer uzstock-quotes-catchup.timer uzstock-reports-watch.timer uzstock-hourly-bars.timer uzstock-live-board.timer \
             uzstock-bank-fx.timer uzstock-bank-history.timer uzstock-financial-ingestion.timer uzstock-news-collector.timer uzstock-event-evidence.timer; do
             systemctl enable --now "$timer"

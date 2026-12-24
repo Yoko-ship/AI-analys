@@ -208,12 +208,11 @@ def test_dashboard_incidents_deduplicate_resolve_and_reopen(setup, monkeypatch):
     monkeypatch.setattr(store, "now", lambda: "2026-09-18T00:00:00+00:00")
     monkeypatch.setattr(maintenance.time, "time", lambda: 1789689600)
     first = maintenance.monitor()
-    assert {"WORKER_STALE", "BACKUP_STALE"} <= first["incidents"].keys()
+    assert first["incidents"].keys() == {"WORKER_STALE"}
     maintenance.monitor()
-    assert len(maintenance.incidents()) == 2
+    assert len(maintenance.incidents()) == 1
     with store.transaction() as c:
         store.event(c, "test", "worker.completed")
-        store.event(c, "test", "backup.verified")
     assert maintenance.monitor()["ok"]
     assert maintenance.incidents() == []
     assert not maintenance.dashboard()["monitor_stale"]
@@ -222,6 +221,15 @@ def test_dashboard_incidents_deduplicate_resolve_and_reopen(setup, monkeypatch):
     assert maintenance.dashboard()["monitor_stale"]
     maintenance.monitor()
     assert {i["first_seen"] for i in maintenance.incidents()} == {"2026-09-20T00:00:00+00:00"}
+
+
+def test_an_open_stale_backup_incident_closes_now_that_no_nightly_backup_is_due(setup):
+    maintenance.monitor()
+    with store.transaction() as c:
+        c.execute("INSERT INTO ingest_incidents VALUES ('BACKUP_STALE','No recent verified backup',?,?,NULL)",
+                  (store.now(), store.now()))
+    maintenance.monitor()
+    assert "BACKUP_STALE" not in {i["code"] for i in maintenance.incidents()}
 
 
 def test_dashboard_unavailable_is_not_healthy(monkeypatch):

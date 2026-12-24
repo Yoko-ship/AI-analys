@@ -178,12 +178,13 @@ failures. Annual MSFO responses include a public `ingestion` summary and report
 its overview shows incidents, review backlog and publication counts; admin users
 also see incidents in the notification bell. No external messages are sent.
 `uzstock-financial-monitor.timer` checks every fifteen minutes for failed jobs,
-changed published sources, disk pressure, worker silence (>2 hours), and missing
-verified backups (>26 hours). Incidents deduplicate, resolve after recovery, and
+changed published sources, disk pressure and worker silence (>2 hours). Incidents deduplicate, resolve after recovery, and
 reopen as a new occurrence. The dashboard separately warns if the monitor itself
 has not completed for an hour. Review backlog is not successful coverage.
 
-`uzstock-financial-backup.timer` runs daily at 01:00 UTC. It takes an online SQLite
+No financial backup runs on a schedule on the server: the off-site backup
+(DEPLOY.md, "Off-site backups") snapshots this database itself. Run the command
+below by hand before a risky repair. It takes an online SQLite
 snapshot and independent copies of every referenced original, verifies hashes,
 restores the database in a temporary directory and checks integrity/foreign keys.
 Backups default to `/app/data/financial_backups`; shared immutable backup objects

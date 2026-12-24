@@ -126,11 +126,10 @@ def monitor():
     if status["stale_publications"]:
         problems["SOURCE_REPLACED"] = f"{status['stale_publications']} published source versions changed"
     with store.transaction() as c:
-        for action, code, max_age in (("worker.completed", "WORKER_STALE", 7200), ("backup.verified", "BACKUP_STALE", 93600)):
-            row = c.execute("SELECT MAX(created_at) FROM ingest_events WHERE action=?", (action,)).fetchone()
-            age = time.time() - datetime.fromisoformat(row[0]).timestamp() if row and row[0] else float("inf")
-            if age > max_age:
-                problems[code] = "No recent verified backup" if code == "BACKUP_STALE" else "No recent completed ingestion worker cycle"
+        row = c.execute("SELECT MAX(created_at) FROM ingest_events WHERE action='worker.completed'").fetchone()
+        age = time.time() - datetime.fromisoformat(row[0]).timestamp() if row and row[0] else float("inf")
+        if age > 7200:
+            problems["WORKER_STALE"] = "No recent completed ingestion worker cycle"
         if shutil.disk_usage(documents.artifact_root()).free < 2 * 1024 ** 3:
             problems["DISK_LOW"] = "Less than 2 GiB free for catalog and original documents"
         c.execute("CREATE TABLE IF NOT EXISTS ingest_incidents (code TEXT PRIMARY KEY, detail TEXT NOT NULL, first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, resolved_at TEXT)")

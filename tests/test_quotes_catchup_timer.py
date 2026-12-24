@@ -43,7 +43,8 @@ def test_one_quotes_worker_keeps_close_final_and_recovery_schedules():
     for old in ("quotes-1610", "quotes-2130"):
         assert f"/etc/systemd/system/uzstock-{old}.service" not in units
         assert f"/etc/systemd/system/uzstock-{old}.timer" not in units
-    assert "for retired in uzstock-intraday uzstock-quotes-1300 uzstock-quotes-1610 uzstock-quotes-2130; do" in workflow
+    retired = workflow.split("for retired in uzstock-intraday ", 1)[1].split("; do", 1)[0].split()
+    assert {"uzstock-quotes-1300", "uzstock-quotes-1610", "uzstock-quotes-2130"} <= set(retired)
 
 
 def test_intraday_bars_remain_an_independent_small_collection():

@@ -90,3 +90,18 @@ def test_full_financial_history_backfill_runs_paced_only_when_asked_on_the_teste
     # One failed filing must not cost the quarterly pass.
     assert "|| status=1" in job[annual:quarterly]
     assert int(re.search(r"timeout-minutes: (\d+)", job).group(1)) >= 180
+
+
+def test_release_retires_the_nightly_financial_backup_and_keeps_the_postgres_one():
+    """It copied the 1.3 GB catalog beside itself and failed every night from 01.11.2026,
+    leaving each copy behind. The off-site job takes its own snapshot of that database."""
+    import re
+    from pathlib import Path
+    workflow = (Path(__file__).parents[1] / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert "/etc/systemd/system/uzstock-financial-backup." not in workflow
+    retired = re.search(r"for retired in (uzstock-intraday [^;]+); do", workflow).group(1).split()
+    assert "uzstock-financial-backup" in retired
+    enabled = re.search(r"for timer in ((?:(?!; do).)+); do\s+systemctl enable --now", workflow, re.S).group(1)
+    enabled = enabled.rsplit("for timer in", 1)[-1]
+    assert "uzstock-financial-backup.timer" not in enabled
+    assert "uzstock-postgres-backup.timer" in enabled
