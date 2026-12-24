@@ -53,11 +53,17 @@ def _pick_security(
     return securities[0]
 
 
-def fetch_price_history(
+def fetch_conclusions(
     isin_code: str,
     session: requests.Session | None = None,
     months: int = 6,
 ) -> dict[str, Any]:
+    """The exchange's daily conclusions exactly as printed, never restated for splits.
+
+    This is what a store must keep: every reader of `catalog_quote_history`
+    applies `corporate_actions.adjust_history` itself. Anything shown directly
+    wants `fetch_price_history`.
+    """
     client = session or collectors_openinfo_transport._make_session()
     end_date = date.today()
     start_date = formulas.months_before(end_date, max(1, months))
@@ -67,18 +73,26 @@ def fetch_price_history(
         "end_date": end_date.isoformat(),
     }
     payload = collectors_openinfo_transport._json_get(client, "/iuzse/conclusions/", params)
-    ticker = payload.get("ticker")
-    # The feed never restates a price after a split or a bonus issue, so a series that
-    # spans one is quoted in two different units. Put the older half on today's share
-    # before anything reads it — the chart, the period change below, the analyst prompt.
-    points, adjustments = adjust_history(payload.get("results") or [], ticker, isin_code)
     return {
         "source_url": f"{collectors_openinfo_settings.OPENINFO_API_BASE}/iuzse/conclusions/?{urlencode(params)}",
         "name": payload.get("name"),
-        "ticker": ticker,
-        "points": points,
-        "adjustments": adjustments,
+        "ticker": payload.get("ticker"),
+        "points": payload.get("results") or [],
     }
+
+
+def fetch_price_history(
+    isin_code: str,
+    session: requests.Session | None = None,
+    months: int = 6,
+) -> dict[str, Any]:
+    """The conclusions restated onto today's share — for display, never for storage."""
+    printed = fetch_conclusions(isin_code, session, months)
+    # The feed never restates a price after a split or a bonus issue, so a series that
+    # spans one is quoted in two different units. Put the older half on today's share
+    # before anything reads it — the chart, the period change below, the analyst prompt.
+    points, adjustments = adjust_history(printed["points"], printed["ticker"], isin_code)
+    return {**printed, "points": points, "adjustments": adjustments}
 
 
 def _market_summary(

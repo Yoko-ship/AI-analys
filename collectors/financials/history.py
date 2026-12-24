@@ -106,7 +106,7 @@ def backfill_quote_history(months: int = 12) -> int:
     last HISTORY_RECONCILE_MONTHS; ``--backfill-history 13`` repairs a year.
     """
     from collectors.openinfo.transport import _make_session
-    from collectors.openinfo.market import fetch_price_history
+    from collectors.openinfo.market import fetch_conclusions
 
     session = _make_session()
     codes = sorted(_history_universe())
@@ -115,7 +115,7 @@ def backfill_quote_history(months: int = 12) -> int:
     failed = 0
     for index, isin in enumerate(codes, 1):
         try:
-            data = fetch_price_history(isin, session, months)
+            data = fetch_conclusions(isin, session, months)
         except Exception:  # noqa: BLE001 — one unreadable code is not the run
             collectors_financials_settings.log.exception("history backfill: %s unreadable", isin)
             failed += 1
@@ -129,8 +129,9 @@ def backfill_quote_history(months: int = 12) -> int:
                              "turnover": p.get("trading_value"),
                              # The archive carries the session's OHLC too, and it
                              # is the only source that has it for sessions older
-                             # than the collector. Split-restated with the close
-                             # by adjust_history (corporate_actions._PRICE_FIELDS).
+                             # than the collector. Stored as printed, like the
+                             # close: readers restate for splits, and a price
+                             # restated here too would be divided twice.
                              "open_price": p.get("open"),
                              "high_price": p.get("high"),
                              "low_price": p.get("low")})
