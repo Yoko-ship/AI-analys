@@ -378,7 +378,7 @@ for (const [theme, width] of [["dark", 1440], ["light", 1440], ["dark", 390], ["
       await expect(chart).toHaveAttribute("data-series", "level,price,volume");
       const shown = SESSIONS.slice(-days);
       await expect.poll(bars).toBe(drawn(trades, size, shown, { openDay: TODAY }));
-      expect((await from()).slice(0, 10)).toBe(shown[0]);
+      await expect.poll(async () => (await from()).slice(0, 10)).toBe(shown[0]);
       await expect(ranges(page).locator('[aria-pressed="true"]')).toHaveCount(0);
       if (label === "M5") await page.locator(".company-chart-wrap").screenshot({ path: testInfo.outputPath(`urts-m5-${theme}-${width}.png`) });
     }
@@ -841,6 +841,127 @@ test("a slow answer for the interval left behind never replaces the one on scree
   await late;
   await expect(chart).toHaveAttribute("data-chart-interval", "m15");
   expect(await bars()).toBe(wanted);
+});
+
+// 24.12.2026, UZNF: M5 pressed over M1 candles, and only «Загрузка баров…» came of it.
+const NEVER = new Promise(() => {});
+const loading = (page) => page.getByTestId("chart-loading-older");
+const uznf = () => [...traded(12), ...minuteTrades(TODAY, [741, 743, 748], 642)];
+// Notes every loading label, however briefly it was on screen.
+const watchLoading = (page) => page.evaluate(() => {
+  window.sawLoading = false;
+  new MutationObserver(() => { if (document.querySelector('[data-testid="chart-loading-older"]')) window.sawLoading = true; })
+    .observe(document, { subtree: true, childList: true });
+});
+
+test("minutes on screen are drawn at any minute interval without waiting for the server", async ({ page }) => {
+  const trades = uznf();
+  const { chart, pick, bars, errors } = await openUrts(page, { ticker: "UZNF", trades: () => trades, answer: ({ interval }) => (interval === 1 ? null : NEVER) });
+  await pick("M1");
+  const first = drawn(trades, 1, [TODAY], { openDay: TODAY });
+  await expect.poll(bars).toBe(first);
+  await expect(loading(page)).toHaveCount(0);
+  await watchLoading(page);
+  for (const [label, days, size] of [["M5", 2, 5], ["M3", 1, 3], ["M10", 3, 10], ["M15", 5, 15], ["M30", 10, 30]]) {
+    await pick(label);
+    await expect(chart).toHaveAttribute("data-chart-interval", `m${size}`);
+    await expect.poll(bars).toBe(drawn(trades, size, SESSIONS.slice(-days), { openDay: TODAY }));
+    // Ten days fill M30, so the page before them is read ahead, under the finished chart.
+    if (label !== "M30") expect(await page.evaluate(() => window.sawLoading)).toBe(false);
+  }
+  await pick("M1");                                        // and back, from the same minutes
+  await expect(chart).toHaveAttribute("data-chart-interval", "m1");
+  await expect.poll(bars).toBe(first);
+  expect(errors).toEqual([]);
+});
+
+test("bars made of minutes on screen are brought up to date at once", async ({ page }) => {
+  let trades = traded(12);
+  const { chart, pick, bars, to, asked } = await openUrts(page, { trades: () => trades });
+  await pick("M1");
+  await expect.poll(bars).toBe(drawn(trades, 1, [TODAY], { openDay: TODAY }));
+  trades = [...trades, ...minuteTrades(TODAY, [741, 752])];
+  await pick("M5");
+  await expect(chart).toHaveAttribute("data-chart-interval", "m5");
+  await expect.poll(to).toBe(`${TODAY}T12:30`);
+  expect(asked).toEqual([{ interval: 1, days: 14, before: null }, { interval: 5, days: 1, before: null }]);
+  await pick("M1");
+  await expect.poll(to).toBe(`${TODAY}T12:32`);
+});
+
+test("a period longer than the minutes on screen is read further back, and only that", async ({ page }) => {
+  const trades = traded(40);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  const { chart, asked, pick, period, bars, from } = await openUrts(page, { trades: () => trades, answer: ({ before }) => (before ? held : null) });
+  await pick("M5");
+  await period("1М");
+  release();
+  await expect.poll(async () => (await from()).slice(0, 10)).toBe("2026-11-24");
+  const month = await bars();
+  await period("1М");
+  await pick("M1");
+  await expect(chart).toHaveAttribute("data-chart-interval", "m1");
+  asked.length = 0;
+  await pick("M5");
+  await period("1М");
+  await expect.poll(async () => (await from()).slice(0, 10)).toBe("2026-11-24");
+  expect(await bars()).toBe(month);
+  expect(asked.filter((a) => !a.before)).toEqual([{ interval: 5, days: 1, before: null }]);
+  expect(asked.some((a) => a.interval === 5 && a.before === "2026-12-10")).toBe(true);
+});
+
+test("bars that never come are asked for once more, then said to have failed", async ({ page }) => {
+  const trades = uznf();
+  let stuck = true;
+  const { chart, asked, pick, bars, errors } = await openUrts(page, { ticker: "UZNF", trades: () => trades, clock: "running", answer: () => (stuck ? NEVER : null) });
+  await pick("M5");
+  await expect.poll(() => asked.length).toBe(1);
+  await expect(loading(page)).toBeVisible();
+  await page.clock.runFor(10_100);
+  await expect.poll(() => asked.length).toBe(2);
+  await expect(page.getByText("Не удалось загрузить бары.")).toHaveCount(0);
+  await page.clock.runFor(10_100);
+  const again = page.locator(".cpc-empty").getByRole("button", { name: "Повторить", exact: true });
+  await expect(page.locator(".cpc-empty")).toContainText("Не удалось загрузить бары.");
+  expect(asked.length).toBe(2);
+  // Trying again says that it is loading, and works once the server does.
+  await again.click();
+  await expect(page.locator(".cpc-empty")).toContainText("Загрузка");
+  await expect.poll(() => asked.length).toBe(3);
+  stuck = false;
+  await page.clock.runFor(10_100);
+  await expect(chart).toHaveAttribute("data-chart-interval", "m5");
+  await expect.poll(bars).toBe(drawn(trades, 5, SESSIONS.slice(-2), { openDay: TODAY }));
+  expect(errors).toEqual([]);
+});
+
+test("one stuck answer costs a second request, not the chart", async ({ page }) => {
+  const trades = uznf();
+  let calls = 0;
+  const { chart, asked, pick, bars } = await openUrts(page, { ticker: "UZNF", trades: () => trades, clock: "running", answer: () => ((calls += 1) === 1 ? NEVER : null) });
+  await pick("M5");
+  await expect.poll(() => asked.length).toBe(1);
+  await page.clock.runFor(10_100);
+  await expect(chart).toHaveAttribute("data-chart-interval", "m5");
+  await expect.poll(bars).toBe(drawn(trades, 5, SESSIONS.slice(-2), { openDay: TODAY }));
+  expect(asked.length).toBe(2);
+});
+
+test("a page further back that never comes opens the chart on what is loaded", async ({ page }) => {
+  const trades = traded(40);
+  const { chart, asked, pick, period, bars, errors } = await openUrts(page, { trades: () => trades, clock: "running", answer: ({ before }) => (before ? NEVER : null) });
+  await pick("M1");
+  await expect(chart).toHaveAttribute("data-chart-interval", "m1");
+  await pick("M5");
+  await period("1М");
+  await expect.poll(() => asked.filter((a) => a.before).length).toBeGreaterThan(0);
+  await expect(loading(page)).toBeVisible();
+  await page.clock.runFor(10_100);
+  await page.clock.runFor(10_100);
+  await expect(chart).toHaveAttribute("data-chart-interval", "m5");
+  await expect.poll(bars).toBe(drawn(trades, 5, SESSIONS.slice(-10), { openDay: TODAY }));
+  expect(errors).toEqual([]);
 });
 
 test("new minutes appear while the session is on, without moving the reader", async ({ page }) => {

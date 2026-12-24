@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CHART_INTERVALS, dailyView, intradayView, joinedCandles, linkedInterval, loadNeed, parseInterval, periodAllowed, sessionIsOpen, withLatest, withQuietBars } from "../frontend/src/lib/chartIntervals.js";
+import { CHART_INTERVALS, dailyView, intradayView, joinedCandles, linkedInterval, loadNeed, parseInterval, periodAllowed, rollUp, sessionIsOpen, withLatest, withQuietBars } from "../frontend/src/lib/chartIntervals.js";
 import { candleParts } from "../frontend/src/lib/barText.js";
 import { minuteNote, periodHint } from "../frontend/src/shared/intervalCopy.js";
+import { every, minuteTrades, rolled, withHours } from "../e2e/intraday-feed.js";
 
 const PERIODS = ["1d", "1w", "1m", "3m", "6m", "ytd", "1y", "3y", "5y", "max"];
 const fits = (interval, day = "2026-12-23") => PERIODS.filter((period) => periodAllowed(interval, period, day)).join(" ");
@@ -147,6 +148,28 @@ test("a session is filled from 10:00 only when the price before it is known", ()
   assert.equal(withQuietBars(two, 5, [{ date: "2026-12-22", close: 45 }]).find((b) => b.date === "2026-12-23T10:00").close, 45);
   // A day the share did not trade is not invented.
   assert.deepEqual([...new Set(withQuietBars(two, 5).map((b) => b.date.slice(0, 10)))], ["2026-12-21", "2026-12-23"]);
+});
+
+// UZNF, 24.12.2026: M5 waited for the server with every minute it is made of on screen.
+test("minutes on screen roll up into the bars the server would send", () => {
+  const read = (points) => points.map(({ value, trades, hourly, ...point }) => ({ ...point, turnover: value, trades: trades ?? null, hourly: hourly === true }));
+  const minutes = [...minuteTrades("2026-12-23", [...every(7, 600, 940), 947, 962, 962], 643), ...minuteTrades("2026-12-24", [600, 601, 601, 604, 605, 619], 642)];
+  const hours = minuteTrades("2026-12-22", [610, 640, 700], 640);
+  for (const size of [1, 3, 5, 10, 15, 30]) {
+    assert.deepEqual(rollUp(read(withHours(minutes, hours, 1)), size), read(withHours(minutes, hours, size)), `M${size}`);
+  }
+  assert.equal(rolled(minutes, 5).filter((b) => b.date > "2026-12-24").length, 3);   // 10:00, 10:05, 10:15: none for a quiet one
+});
+
+test("a rolled up bar keeps the first open, the extremes and the last close, and counts trades only when all are known", () => {
+  const minutes = [bar("2026-12-23", 604, 10, { open: 9, high: 12, trades: 2 }), bar("2026-12-23", 605, 11, { trades: 1 }),
+    bar("2026-12-23", 607, 8, { low: 6, trades: 4 }), bar("2026-12-23", 610, 7, { trades: 3 }), bar("2026-12-23", 611, 7, { trades: null })];
+  const before = structuredClone(minutes);
+  assert.deepEqual(rollUp(minutes, 5), [
+    { ...minutes[0], date: "2026-12-23T10:00" },
+    { ...minutes[1], open: 11, high: 11, low: 6, close: 8, volume: 10, turnover: 95, trades: 5 },
+    { ...minutes[3], volume: 10, turnover: 70, trades: null }]);
+  assert.deepEqual(minutes, before);
 });
 
 test("each candle is drawn from the close before it and keeps its own prices", () => {

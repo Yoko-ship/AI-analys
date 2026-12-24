@@ -82,10 +82,35 @@ function aroundDay(source, anchor, half) {
 const minuteOf = (bar) => Number(bar.date.slice(11, 13)) * 60 + Number(bar.date.slice(14, 16));
 const standsIn = (day) => Boolean(day[0].hourly);
 const pad = (n) => String(n).padStart(2, "0");
+const barTime = (day, at) => `${day}T${pad(Math.floor(at / 60))}:${pad(at % 60)}`;
 
 // Trading hours in Tashkent; the closing auction prints a few minutes after 16:00.
 const OPENS = 600;
 const CLOSES = 960;
+
+/**
+ * One-minute `bars` rolled up to `minutes`, the bars the server answers with at
+ * that interval (get_interval_history): buckets on the clock, none for a quiet
+ * one, `trades` only when every minute's are known. Hours standing in for a day
+ * without minutes stay as they are.
+ */
+export function rollUp(bars, minutes) {
+  const rolled = [];
+  for (const bar of bars) {
+    if (bar.hourly) { rolled.push(bar); continue; }
+    const at = minuteOf(bar);
+    const date = barTime(dayOf(bar), at - (at % minutes));
+    const into = rolled.at(-1);
+    if (into?.date !== date) { rolled.push({ ...bar, date }); continue; }
+    into.high = Math.max(into.high ?? into.close, bar.high ?? bar.close);
+    into.low = Math.min(into.low ?? into.close, bar.low ?? bar.close);
+    into.close = bar.close;
+    into.volume += bar.volume;
+    into.turnover += bar.turnover;
+    into.trades = into.trades && bar.trades ? into.trades + bar.trades : null;
+  }
+  return rolled;
+}
 
 /**
  * Minute or hourly `bars` with a flat candle at the last price for every slot of a session in
@@ -117,7 +142,7 @@ export function withQuietBars(bars, minutes, daily = [], openDay = null) {
     const slots = new Map(traded.map((bar) => [minuteOf(bar), bar]));
     for (let at = close ? OPENS : first; at < end; at += minutes) if (!slots.has(at)) slots.set(at, null);
     for (const [at, bar] of [...slots].sort((a, b) => a[0] - b[0])) {
-      last = bar || { date: `${day}T${pad(Math.floor(at / 60))}:${pad(at % 60)}`, open: close.close, high: close.close,
+      last = bar || { date: barTime(day, at), open: close.close, high: close.close,
         low: close.close, close: close.close, volume: 0, turnover: 0, change: null, quiet: true };
       close = last;
       filled.push(last);

@@ -50,7 +50,8 @@ export function usePriceModel({ ticker, view, daily, asOf, lang, comparing = fal
   const shownRef = React.useRef(null);
   const wanted = { ticker, interval: picked, opened, anchor: view.anchor, token: view.token,
     bars: minutes ? intraday.bars : null, since: intraday.since, market: intraday.market };
-  const kept = waiting && shownRef.current?.ticker === ticker && shownRef.current;
+  // Without a bar in it there is nothing worth keeping, as after a read that failed.
+  const kept = waiting && shownRef.current?.ticker === ticker && shownRef.current.bars?.length !== 0 && shownRef.current;
   const shown = kept || wanted;
   React.useEffect(() => { if (!waiting) shownRef.current = wanted; });
 

@@ -569,6 +569,64 @@ test("a year asked of a minute interval opens on its last day and goes back by h
   expect(errors).toEqual([]);
 });
 
+// 24.12.2026, UZNF: M5 pressed over M1 candles, and only «Загрузка баров…» came of it.
+async function openStuck(page, stuck) {
+  const history = priceHistory();
+  const trades = history.slice(-12).flatMap((p) => minuteTrades(p.date, every(4), 642));
+  const asked = [];
+  await page.route("**/api/**", async (route) => {
+    const url = new URL(route.request().url());
+    const json = (body) => route.fulfill({ json: body });
+    if (url.pathname === "/api/auth/me") return json({ user: MEMBER });
+    if (url.pathname === "/api/securities") return json({ ok: true, securities: { UZNF: SECURITY } });
+    if (url.pathname === "/api/price-history/UZNF") return json({ ok: true, points: history, adjustments: [] });
+    if (url.pathname === "/api/company/UZNF/metrics") return json({ ok: true, quality: { candles_enabled: true } });
+    if (url.pathname !== "/api/intraday/UZNF") return json({ ok: true });
+    asked.push(Number(url.searchParams.get("interval")));
+    if (stuck(asked)) return undefined;                    // never answered
+    return json({ ...feedPage(url, history.at(-1).date, trades), minutes_from: trades[0].day });
+  });
+  const chart = page.locator(".ac-canvas");
+  return { chart, trades, asked, days: history.slice(-12).map((p) => p.date),
+    bars: async () => Number(await chart.getAttribute("data-visible-bars")),
+    pick: async (name) => {
+      await page.getByTestId("advanced-chart-interval").click();
+      await page.locator(".ac-company-tools .ac-menu-item").filter({ hasText: new RegExp(`(^|\\D)${name}`) }).click();
+    } };
+}
+
+test("the extended chart draws minutes on screen at any minute interval without waiting", async ({ page }) => {
+  const { chart, trades, days, bars, pick } = await openStuck(page, (asked) => asked.at(-1) !== 1);
+  await page.goto("/chart/UZNF?type=candle&range=auto&iv=m1");
+  await expect.poll(bars).toBe(drawn(trades, 1, days.slice(-1)));
+  for (const [name, size, count] of [["5 минут", 5, 2], ["3 минуты", 3, 1], ["10 минут", 10, 3], ["15 минут", 15, 5], ["30 минут", 30, 10], ["1 минута", 1, 1]]) {
+    await pick(name);
+    await expect(chart).toHaveAttribute("data-chart-interval", `m${size}`);
+    await expect.poll(bars).toBe(drawn(trades, size, days.slice(-count)));
+    // Ten days fill M30, so the page before them is read ahead, under the finished chart.
+    if (size !== 30) await expect(page.getByTestId("chart-loading-older")).toHaveCount(0);
+  }
+});
+
+test("the extended chart asks once more for bars that never come, then offers to retry", async ({ page }) => {
+  await page.clock.install({ time: NOW });
+  let down = true;
+  const { chart, trades, days, asked, bars } = await openStuck(page, () => down);
+  await page.goto("/chart/UZNF?type=candle&range=auto&iv=m5");
+  await expect.poll(() => asked.length).toBe(1);
+  const state = page.locator(".ac-state");
+  await expect(state).toContainText("Загрузка");
+  await page.clock.runFor(10_100);
+  await expect.poll(() => asked.length).toBe(2);
+  await page.clock.runFor(10_100);
+  await expect(state).toContainText("Не удалось загрузить бары.");
+  down = false;
+  await state.getByRole("button", { name: "Повторить", exact: true }).click();
+  await expect(chart).toHaveAttribute("data-chart-interval", "m5");
+  await expect.poll(bars).toBe(drawn(trades, 5, days.slice(-2)));
+  expect(asked.length).toBe(3);
+});
+
 test("expanding the company chart carries its interval over", async ({ page }) => {
   const history = priceHistory();
   const trades = minuteTrades(history.at(-1).date, every(4), 8000);
