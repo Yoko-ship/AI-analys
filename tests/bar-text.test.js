@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { axisLabels, barLabel, candleParts, historyStart, inProgress } from "../frontend/src/lib/barText.js";
 import { aggregateCompanyPricePoints } from "../frontend/src/charts/aggregatePricePoints.js";
-import { ohlcBar } from "../frontend/src/charts/lwCore.js";
+import { DOWN, FLAT, UP, moveTones, ohlcBar } from "../frontend/src/charts/lwCore.js";
+import { joinedCandles, rollUp, withQuietBars } from "../frontend/src/lib/chartIntervals.js";
+import { qzsmTrades, rolled } from "../e2e/intraday-feed.js";
 
 const plain = (value) => String(value).replace(/[\u00a0\u202f]/g, " ");
 
@@ -97,8 +99,33 @@ test("weeks and months add up their trades and remember where they began", () =>
   assert.equal(second.trades, null);          // one day's count is unknown: so is the week's
 });
 
-test("a candle that closed where it opened is neither green nor red", () => {
-  const grey = ohlcBar({ open: 5, high: 6, low: 4, close: 5 }, 1);
-  assert.ok(grey.color && grey.wickColor === grey.color);
-  assert.equal(ohlcBar({ open: 5, high: 6, low: 4, close: 6 }, 1).color, undefined);
+const toneOf = (drawn) => ({ [UP]: "up", [DOWN]: "down", [FLAT]: "flat" })[drawn.color] || (drawn.close > drawn.open ? "up" : "down");
+const coloured = (bars) => { const tones = moveTones(bars); return bars.map((bar, i) => ohlcBar(bar, i, tones[i])); };
+
+// QZSM, 24.12.2026: from 12:25 to 14:10 the candles between a fall and a rise were grey.
+test("a candle whose price did not move has the colour of the last move", () => {
+  const minutes = rolled(qzsmTrades("2026-12-24"), 1).map((bar) => ({ ...bar, turnover: bar.value }));
+  const bars = joinedCandles(withQuietBars(rollUp(minutes, 5), 5));
+  const runs = [];
+  coloured(bars).forEach((drawn, i) => {
+    const time = bars[i].date.slice(11), tone = toneOf(drawn);
+    if (runs.at(-1)?.[0] === tone) runs.at(-1)[2] = time;
+    else runs.push([tone, time, time]);
+  });
+  // Nothing is known before the first trade, so it alone is grey.
+  assert.deepEqual(runs, [["flat", "12:20", "12:20"], ["down", "12:25", "14:05"], ["up", "14:10", "14:15"],
+    ["down", "14:20", "14:25"], ["up", "14:30", "15:10"], ["down", "15:15", "15:55"]]);
+});
+
+test("the last move is carried through wicks, missing ranges and daily candles", () => {
+  const flat = (close, more = {}) => ({ open: close, high: close, low: close, close, ...more });
+  assert.deepEqual(moveTones([flat(5), flat(5), flat(6), flat(6), flat(4), flat(4)]), [0, 0, 1, 1, -1, -1]);
+  assert.deepEqual(moveTones([flat(5, { open: 6, high: 6 }), flat(5)]), [-1, -1]);       // the first one by its own open
+  assert.deepEqual(moveTones([{ close: 5, open: null }, { close: 5 }, { close: 4 }]), [0, 0, -1]);
+  assert.deepEqual(moveTones([]), []);
+  const [, wick, bare, day, own] = coloured([flat(6), flat(5, { high: 6, low: 4 }), { close: 5 }, flat(7), { open: 9, high: 9, low: 8, close: 8 }]);
+  assert.deepEqual([wick.color, wick.wickColor, wick.borderColor, wick.high, wick.low], [DOWN, DOWN, DOWN, 6, 4]);
+  assert.deepEqual([bare.color, bare.open], [DOWN, 5]);
+  assert.equal(day.color, UP);                            // opened where it closed, above the day before
+  assert.equal(own.color, undefined);                     // red by its own open, though the close rose
 });

@@ -66,3 +66,35 @@ export function weekdays(last, count) {
   }
   return out;
 }
+
+/** QZSM on 24.12.2026 (Openinfo.uz), from 12:22: a fall, trades that left the price where
+ * it was, pauses, a rise. On the days before it the price moves from the first minutes on. */
+export function qzsmTrades(day, before = []) {
+  const at = (date, list) => list.map(([time, price]) => {
+    const [hour, minute] = time.split(':').map(Number);
+    return { day: date, minute: hour * 60 + minute, price, quantity: 5 };
+  });
+  return [...before.flatMap(date => at(date, [['10:00', 1280], ['10:01', 1287], ['15:59', 1288.5]])),
+    ...at(day, [['12:22', 1287], ['12:29', 1223.76], ['12:45', 1223.76], ['12:48', 1223.76], ['12:49', 1223.76],
+      ['12:54', 1223.76], ['12:57', 1223.76], ['13:00', 1223.76], ['13:01', 1223.76], ['13:05', 1223.76], ['13:45', 1223.02],
+      ['14:11', 1284.24], ['14:23', 1223], ['14:30', 1284.24], ['15:17', 1283.44]])];
+}
+
+/** How many pixels of the plot (not of its axes) are grey, red and green. */
+export const plotColours = chart => chart.evaluate((root) => {
+  const near = (r, g, b, to) => Math.abs(r - to[0]) <= 4 && Math.abs(g - to[1]) <= 4 && Math.abs(b - to[2]) <= 4;
+  const count = { grey: 0, red: 0, green: 0 };
+  for (const canvas of root.querySelectorAll('canvas')) {
+    const box = canvas.getBoundingClientRect();
+    if (box.width < root.getBoundingClientRect().width / 2 || box.height < 40) continue;
+    const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 60) continue;
+      const rgb = [data[i], data[i + 1], data[i + 2]];
+      if (near(...rgb, [138, 148, 166])) count.grey += 1;
+      else if (near(...rgb, [238, 106, 96])) count.red += 1;
+      else if (near(...rgb, [47, 197, 132])) count.green += 1;
+    }
+  }
+  return count;
+});

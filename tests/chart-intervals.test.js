@@ -298,7 +298,7 @@ test("the note names where minutes start and what stands in for them", () => {
   for (const lang of ["ru", "uz", "en"]) assert.doesNotMatch(minuteNote("2026-12-23", lang, minutes, null), /\.\./);
   assert.match(all, /часовыми свечами; минуты за прошлые сессии ещё загружаются/);
   assert.doesNotMatch(all, /дневными|не рисуются/);
-  assert.match(all, /свеча плоская/);
+  assert.match(all, /свеча плоская — по последней цене, а её цвет — по последнему изменению цены/);
   assert.doesNotMatch(minuteNote("2026-12-23", "ru", minutes, null), /часовыми/);
   for (const lang of ["uz", "en"]) assert.notEqual(minuteNote("2026-12-23", lang, [...hours, ...minutes], market), all);
 });

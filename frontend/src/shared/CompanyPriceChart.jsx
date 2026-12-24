@@ -2,7 +2,7 @@ import {aggregateCompanyPricePoints} from "../charts/aggregatePricePoints.js";
 import { trackFeature } from "../lib/track.js";
 import React from "react";
 import { CHART_RANGES, QC_MAX, buildCompareAligned, chartRange } from "./priceChartModel.jsx";
-import { levelLine, DOWN as LW_DOWN, DOWN_FILL as LW_DOWN_FILL, DOWN_FILL_FAINT as LW_DOWN_FILL_FAINT, UP as LW_UP, UP_FILL as LW_UP_FILL, UP_FILL_FAINT as LW_UP_FILL_FAINT, calendarMA, customFormat as lwCustomFormat, heikinAshi as lwHeikinAshi, ohlcBar as lwOhlcBar, ohlcOk as lwOhlcOk, percentFormat as lwPercentFormat, priceFormatFor as lwPriceFormatFor, syntheticSeries as lwSyntheticSeries, toTime as lwTime, uniqueByTime as lwUniqueByTime } from "../charts/lwCore.js";
+import { levelLine, moveTones, toneFill, DOWN as LW_DOWN, DOWN_FILL as LW_DOWN_FILL, DOWN_FILL_FAINT as LW_DOWN_FILL_FAINT, UP as LW_UP, UP_FILL as LW_UP_FILL, UP_FILL_FAINT as LW_UP_FILL_FAINT, calendarMA, customFormat as lwCustomFormat, heikinAshi as lwHeikinAshi, ohlcBar as lwOhlcBar, ohlcOk as lwOhlcOk, percentFormat as lwPercentFormat, priceFormatFor as lwPriceFormatFor, syntheticSeries as lwSyntheticSeries, toTime as lwTime, uniqueByTime as lwUniqueByTime } from "../charts/lwCore.js";
 import { PatternList, PatternMenuItems, applyPatternOverlay, patternKey, patternOverlay, usePatterns } from "./Patterns.jsx";
 import { threshold as cfgThreshold } from "../lib/flags.js";
 import { LineType as LwLineType } from "lightweight-charts";
@@ -242,6 +242,7 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
   const spec = React.useMemo(() => {
     if (points.length < 1) return null;
     const times = points.map((p) => lwTime(p.date));
+    const tones = moveTones(points);
     const lastPriceOpts = { lastValueVisible: chartPrefs.lastPrice, priceLineVisible: chartPrefs.lastPrice };
     const priceFormat = cmpOn ? lwPercentFormat(lang) : lwPriceFormatFor(points.at(-1).close, lang);
     const series = [];
@@ -284,11 +285,12 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
         glyphs: syn.glyphs ? { columns: syn.glyphs, box: syn.box } : null,
       });
     } else if (["candle", "heikin_ashi", "bars"].includes(effectiveChartType)) {
-      if (barMinutes) series.push(levelLine(points, times, priceFormat));
+      if (barMinutes) series.push(levelLine(points, times, priceFormat, tones));
       const src = effectiveChartType === "heikin_ashi" ? lwHeikinAshi(points) : barMinutes ? joinedCandles(points) : points;
+      const srcTones = effectiveChartType === "heikin_ashi" ? moveTones(src) : tones;
       series.push({
         key: "price", kind: effectiveChartType === "bars" ? "bar" : "candle",
-        data: src.map((p, i) => lwOhlcBar(p, times[i])),
+        data: src.map((p, i) => lwOhlcBar(p, times[i], srcTones[i])),
         options: effectiveChartType === "bars"
           ? { ...lastPriceOpts, priceFormat, upColor: LW_UP, downColor: LW_DOWN, thinBars: false }
           : { ...lastPriceOpts, priceFormat, upColor: LW_UP, downColor: LW_DOWN, borderVisible: false, wickUpColor: LW_UP, wickDownColor: LW_DOWN },
@@ -365,12 +367,8 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
     if ((barMinutes ? chartPrefs.minuteVolume : chartPrefs.volume) && !cmpOn && !synthetic) {
       series.push({
         key: "volume", kind: "histogram",
-        // Within the day a column has the colour of its candle.
-        data: points.map((p, i) => {
-          const before = points[i - 1]?.close ?? (barMinutes ? p.open : undefined);
-          return { time: times[i], value: p.turnover || 0, color: barMinutes && p.close === before ? "rgba(138,148,166,0.45)"
-            : p.close < before ? "rgba(238,106,96,0.45)" : "rgba(47,197,132,0.45)" };
-        }),
+        // A column has the colour of the last price move, as its candle does.
+        data: points.map((p, i) => ({ time: times[i], value: p.turnover || 0, color: toneFill(tones[i], 0.45) })),
         options: { priceScaleId: "vol", priceFormat: lwCustomFormat((v) => fmtCompact(v, lang), 1), lastValueVisible: false, priceLineVisible: false },
         scale: { scaleMargins: { top: 0.82, bottom: 0 } },
       });

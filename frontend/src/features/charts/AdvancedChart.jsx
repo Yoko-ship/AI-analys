@@ -4,7 +4,7 @@ import { prepareMarketRows } from "../../lib/marketData.js";
 import React from "react";
 import { CHART_RANGES, QC_COLORS, QC_MAX, buildCompareAligned, quickComparePeers } from "../../shared/priceChartModel.jsx";
 import { spanChange } from "../../lib/periods.js";
-import { levelLine, DOWN as LW_DOWN, DOWN_FILL as LW_DOWN_FILL, DOWN_FILL_FAINT as LW_DOWN_FILL_FAINT, UP as LW_UP, UP_FILL as LW_UP_FILL, UP_FILL_FAINT as LW_UP_FILL_FAINT, customFormat as lwCustomFormat, heikinAshi as lwHeikinAshi, ohlcBar as lwOhlcBar, ohlcOk as lwOhlcOk, percentFormat as lwPercentFormat, priceFormatFor as lwPriceFormatFor, syntheticSeries as lwSyntheticSeries, toTime as lwTime, uniqueByTime as lwUniqueByTime } from "../../charts/lwCore.js";
+import { levelLine, moveTones, toneFill, DOWN as LW_DOWN, DOWN_FILL as LW_DOWN_FILL, DOWN_FILL_FAINT as LW_DOWN_FILL_FAINT, UP as LW_UP, UP_FILL as LW_UP_FILL, UP_FILL_FAINT as LW_UP_FILL_FAINT, customFormat as lwCustomFormat, heikinAshi as lwHeikinAshi, ohlcBar as lwOhlcBar, ohlcOk as lwOhlcOk, percentFormat as lwPercentFormat, priceFormatFor as lwPriceFormatFor, syntheticSeries as lwSyntheticSeries, toTime as lwTime, uniqueByTime as lwUniqueByTime } from "../../charts/lwCore.js";
 import { CompanyChartToolIcon } from "../../shared/CompanyPriceChart.jsx";
 import { AC_COMPARISON_TYPES, AC_FIN_COLORS, AC_FIN_FIELDS, AC_FIN_MAX, AC_INDICATORS, AC_OHLC_TYPES, AC_SYNTHETIC_TYPES, AC_TYPES, AC_TYPE_ICONS, acFinIsRate, acFinancialAtDates } from "../../shared/advancedChartModel.jsx";
 import { PatternList, PatternMenuItems, applyPatternOverlay, patternKey, patternOverlay, usePatterns } from "../../shared/Patterns.jsx";
@@ -589,6 +589,7 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
     if (!enoughBars) return null;
     const tt = (ru, uz, en) => (lang === "uz" ? uz : lang === "en" ? en : ru);
     const times = points.map((p) => lwTime(p.date));
+    const tones = moveTones(points);
     const priceFormat = cmpOn ? lwPercentFormat(lang) : lwPriceFormatFor(points.at(-1).close, lang);
     const lineType = stepLine ? LwLineType.WithSteps : LwLineType.Simple;
     const valueData = points.map((p, i) => ({ time: times[i], value: baseVals[i] }));
@@ -615,11 +616,12 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
         glyphs: syn.glyphs ? { columns: syn.glyphs, box: syn.box } : null,
       });
     } else if (["candle", "heikin_ashi", "bars"].includes(drawType)) {
-      if (barMinutes) series.push(levelLine(points, times, priceFormat));
+      if (barMinutes) series.push(levelLine(points, times, priceFormat, tones));
       const src = drawType === "heikin_ashi" ? lwHeikinAshi(points) : barMinutes ? joinedCandles(points) : points;
+      const srcTones = drawType === "heikin_ashi" ? moveTones(src) : tones;
       series.push({
         key: "price", kind: drawType === "bars" ? "bar" : "candle",
-        data: src.map((p, i) => lwOhlcBar(p, times[i])),
+        data: src.map((p, i) => lwOhlcBar(p, times[i], srcTones[i])),
         options: drawType === "bars"
           ? { priceFormat, upColor: LW_UP, downColor: LW_DOWN, thinBars: false }
           : { priceFormat, upColor: LW_UP, downColor: LW_DOWN, borderVisible: false, wickUpColor: LW_UP, wickDownColor: LW_DOWN },
@@ -694,10 +696,9 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
           const v = p.turnover || 0;
           if (p.quiet) return { time: times[i] };
           if (!v) return { time: times[i], value: 8, color: "rgba(127,127,127,0.35)" };
-          // Within the day a column has the colour of its candle.
-          const before = points[i - 1]?.close ?? (barMinutes ? p.open : undefined);
+          // A column has the colour of the last price move, as its candle does.
           return { time: times[i], value: Math.max(20, Math.pow(Math.min(1, v / volumeScale), 0.25) * 100),
-            color: barMinutes && p.close === before ? "rgba(138,148,166,0.8)" : p.close < before ? "rgba(238,106,96,0.9)" : "rgba(47,197,132,0.9)" };
+            color: toneFill(tones[i], tones[i] ? 0.9 : 0.8) };
         }),
         options: { priceLineVisible: false, lastValueVisible: false, priceFormat: lwCustomFormat(() => "") },
         // The axis stays (it prints nothing): hiding a pane's only price axis

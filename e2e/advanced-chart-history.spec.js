@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { drawn, every, minuteTrades, page as feedPage, rolled, weekdays, withHours } from "./intraday-feed.js";
+import { drawn, every, minuteTrades, page as feedPage, plotColours, qzsmTrades, rolled, weekdays, withHours } from "./intraday-feed.js";
 import { MEMBER, signIn } from "./member.js";
 
 // The website shows a chart to a signed-in reader only.
@@ -622,6 +622,24 @@ test("the extended chart opens a short morning with the traded day before it", a
   }
   await page.getByRole("button", { name: "1Д", exact: true }).click();
   await expect.poll(from).toBe("2026-12-24T10:00");
+});
+
+// QZSM, 24.12.2026 on M5: every candle that traded at an unchanged price was grey, its volume too.
+test("the extended chart keeps the colour of the last move between two of them", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.clock.setFixedTime(new Date("2026-12-24T12:00:00Z"));
+  const history = weekdays("2026-12-24", 60).map((date) => ({ date, open: 1280, high: 1290, low: 1220, close: 1283.44, value: 1000 }));
+  const days = history.slice(-4).map((p) => p.date);
+  const trades = qzsmTrades("2026-12-24", days.slice(0, -1));
+  const { chart, bars } = await openStuck(page, () => false, { history, trades });
+  for (const type of ["candle", "bars", "heikin_ashi"]) {
+    await page.goto(`/chart/UZNF?type=${type}&iv=m5&range=auto`);
+    await expect.poll(bars).toBe(drawn(trades, 5, days.slice(-2)));
+    await page.mouse.move(0, 0);
+    await expect.poll(async () => { const { red, green } = await plotColours(chart); return red > 50 && green > 50; }).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath(`qzsm-m5-${type}.png`) });
+    expect((await plotColours(chart)).grey, type).toBe(0);
+  }
 });
 
 test("the extended chart asks once more for bars that never come, then offers to retry", async ({ page }) => {

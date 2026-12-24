@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from 'node:fs';
-import { drawn, every, minuteTrades, page as feedPage, rolled, weekdays } from './intraday-feed.js';
+import { drawn, every, minuteTrades, page as feedPage, plotColours, qzsmTrades, rolled, weekdays } from './intraday-feed.js';
 
 const MIQE_HISTORY=JSON.parse(readFileSync(new URL('../tests/fixtures/miqe_price_history.json',import.meta.url),'utf8')).results;
 
@@ -871,6 +871,28 @@ for (const [theme, width] of [["dark", 1440], ["light", 390]])
     await expect(page.locator(".cpc-tooltip")).toContainText("Сделок не было");
     await expect(page.locator(".cpc-tooltip")).not.toContainText("Откр.");
     await page.locator(".company-chart-wrap").screenshot({ path: testInfo.outputPath(`urts-m1-${theme}-${width}.png`) });
+    expect(errors).toEqual([]);
+  });
+
+// QZSM, 24.12.2026: between the red and green candles of M5 the rest were grey, though the price stood where a fall had left it.
+for (const [theme, width] of [["dark", 1440], ["light", 390]])
+  test(`candles between two moves keep the colour of the last one (${theme}, ${width}px)`, async ({ page }, testInfo) => {
+    const sessions = weekdays("2026-12-24", 60);
+    const trades = qzsmTrades("2026-12-24", sessions.slice(-4, -1));
+    const { chart, pick, bars, line, at, errors } = await openUrts(page, { ticker: "QZSM", theme, width, sessions,
+      trades: () => trades, today: "2026-12-24", now: new Date("2026-12-24T12:00:00Z") });
+    for (const [name, size] of [["M5", 5], ["M1", 1]]) {
+      await pick(name);
+      await expect(chart).toHaveAttribute("data-chart-interval", `m${size}`);
+      await expect.poll(bars).toBe(drawn(trades, size, sessions.slice(size === 5 ? -2 : -1)));
+      await page.mouse.move(0, 0);
+      await expect.poll(async () => { const { red, green } = await plotColours(chart); return red > 50 && green > 50; }).toBe(true);
+      await page.locator(".company-chart-wrap").screenshot({ path: testInfo.outputPath(`qzsm-${name}-${theme}-${width}.png`) });
+      expect((await plotColours(chart)).grey, name).toBe(0);
+    }
+    await expect(page.getByTestId("cpc-minute-note")).toContainText("цвет — по последнему изменению цены");
+    await page.mouse.move(...await at(0.02, 0.4));
+    await expect(line).toContainText("Сделок не было");
     expect(errors).toEqual([]);
   });
 

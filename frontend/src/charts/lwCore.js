@@ -91,21 +91,41 @@ export const customFormat = (formatter, minMove = 0.01) => ({ type: "custom", mi
 export const ohlcOk = (p) => p.open > 0 && p.high > 0 && p.low > 0 && p.close > 0
   && p.low <= Math.min(p.open, p.close) && Math.max(p.open, p.close) <= p.high;
 
-const LEVEL = { color: FLAT, wickColor: FLAT, borderColor: FLAT };
+/** Which way the price last moved at each bar: 1 up, -1 down, 0 while no move is
+ * known yet. A bar that closed where the one before it did keeps the direction
+ * that brought the price there. */
+export function moveTones(points) {
+  let tone = 0;
+  return points.map((p, i) => {
+    const before = i ? points[i - 1].close : p.open > 0 ? p.open : p.close;
+    tone = Math.sign(p.close - before) || tone;
+    return tone;
+  });
+}
 
-/** A bar the candle series can draw: a day without a range becomes a flat tick.
- * One that closed where it opened went neither up nor down and is grey. */
+const RGB = { 1: "47,197,132", "-1": "238,106,96", 0: "138,148,166" };
+/** The colour of a move, see-through, for what is drawn under or below the candles. */
+export const toneFill = (tone, opacity) => `rgba(${RGB[tone]},${opacity})`;
+
 /** The price a session stands at, under its candles: where nobody moved it a candle
  * is one pixel high, and a day of them cannot be told from an empty chart. */
-export const levelLine = (points, times, priceFormat) => ({
-  key: "level", kind: "line", data: points.map((p, i) => ({ time: times[i], value: p.close })),
-  options: { color: "rgba(138,148,166,0.7)", lineType: 1 /* the library's WithSteps */, lineWidth: 2, priceFormat,
+export const levelLine = (points, times, priceFormat, tones) => ({
+  key: "level", kind: "line",
+  data: points.map((p, i) => ({ time: times[i], value: p.close, color: toneFill(tones[i], 0.7) })),
+  options: { lineType: 1 /* the library's WithSteps */, lineWidth: 2, priceFormat,
     priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false },
 });
 
-export function ohlcBar(p, time) {
-  if (!ohlcOk(p)) return { time, open: p.close, high: p.close, low: p.close, close: p.close, ...LEVEL };
-  return { time, open: p.open, high: p.high, low: p.low, close: p.close, ...(p.open === p.close ? LEVEL : {}) };
+/** A bar the candle series can draw: a day without a range becomes a flat tick.
+ * One that closed where it opened has no direction of its own and takes `tone`,
+ * the last move before it (moveTones). */
+export function ohlcBar(p, time, tone = 0) {
+  const ok = ohlcOk(p);
+  const bar = ok ? { time, open: p.open, high: p.high, low: p.low, close: p.close }
+    : { time, open: p.close, high: p.close, low: p.close, close: p.close };
+  if (ok && p.open !== p.close) return bar;
+  const color = tone > 0 ? UP : tone < 0 ? DOWN : FLAT;
+  return { ...bar, color, wickColor: color, borderColor: color };
 }
 
 // ── Synthetic chart types ───────────────────────────────────────────────────

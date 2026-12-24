@@ -50,12 +50,12 @@ function minutesNote(since, lang) {
   const t = pick(lang);
   const day = since && dayName(since, lang);
   return day
-    ? t(`Свечи собраны из отдельных сделок биржи; минутные данные по этой бумаге — с ${day}. Если сделок не было, свеча плоская — по последней цене.`,
-        `Shamlar birjadagi alohida bitimlardan yig‘ilgan; bu qog‘oz bo‘yicha daqiqalik ma’lumotlar ${day} dan boshlanadi. Bitim bo‘lmagan bo‘lsa, sham tekis — oxirgi narx bo‘yicha.`,
-        `Candles are built from single trades on the exchange; minute data for this security starts on ${day}. Where nobody traded the candle is flat, at the last price.`)
-    : t("Свечи собраны из отдельных сделок биржи. Если сделок не было, свеча плоская — по последней цене.",
-        "Shamlar birjadagi alohida bitimlardan yig‘ilgan. Bitim bo‘lmagan bo‘lsa, sham tekis — oxirgi narx bo‘yicha.",
-        "Candles are built from single trades on the exchange. Where nobody traded the candle is flat, at the last price.");
+    ? t(`Свечи собраны из отдельных сделок биржи; минутные данные по этой бумаге — с ${day}. Если сделок не было, свеча плоская — по последней цене, а её цвет — по последнему изменению цены.`,
+        `Shamlar birjadagi alohida bitimlardan yig‘ilgan; bu qog‘oz bo‘yicha daqiqalik ma’lumotlar ${day} dan boshlanadi. Bitim bo‘lmagan bo‘lsa, sham tekis — oxirgi narx bo‘yicha, rangi esa narxning oxirgi o‘zgarishi bo‘yicha.`,
+        `Candles are built from single trades on the exchange; minute data for this security starts on ${day}. Where nobody traded the candle is flat, at the last price, in the colour of the last price change.`)
+    : t("Свечи собраны из отдельных сделок биржи. Если сделок не было, свеча плоская — по последней цене, а её цвет — по последнему изменению цены.",
+        "Shamlar birjadagi alohida bitimlardan yig‘ilgan. Bitim bo‘lmagan bo‘lsa, sham tekis — oxirgi narx bo‘yicha, rangi esa narxning oxirgi o‘zgarishi bo‘yicha.",
+        "Candles are built from single trades on the exchange. Where nobody traded the candle is flat, at the last price, in the colour of the last price change.");
 }
 
 export const hourlyNote = (bars, lang) => {
