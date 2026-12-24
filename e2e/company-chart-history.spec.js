@@ -450,21 +450,26 @@ test("a quiet day opens on the last one somebody traded on", async ({ page }) =>
   await expect(page.getByTestId("last-trades")).toHaveText("Последние сделки — 21.12.2026");
 });
 
-test("the wheel scrolls the page, and with Ctrl zooms at the cursor down to ten candles", async ({ page }) => {
+test("the wheel zooms at the cursor down to ten candles, with Ctrl as without, and says once how to scroll", async ({ page }) => {
+  test.slow();                                             // some twenty notches, each a drawing
   const trades = traded(45);
   const { chart, pick, period, periodButton, bars, from, to, wheel, at, drag } = await openUrts(page, { trades: () => trades });
   await pick("M5");
   await period("1Н");
   await expect.poll(bars).toBe(drawn(trades, 5, SESSIONS.slice(-5), { openDay: TODAY }));
-  const scrolled = await page.evaluate(() => window.scrollY);
-  await wheel(120);
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(scrolled);
-  await expect(page.getByTestId("chart-hint")).toHaveText("Нажмите на график, чтобы менять масштаб колесом");
+  await page.mouse.move(...await at(0.5, 0.4));            // brings the chart into view first
+  const scrolled = await page.evaluate(() => window.scrollY), fiveDays = await bars();
+  await wheel(-60);
+  await expect.poll(bars).toBeLessThan(fiveDays);
+  await expect(page.getByTestId("chart-hint")).toHaveText("Колесо меняет масштаб. Esc — прокрутка страницы");
   await expect(page.getByTestId("chart-hint")).toHaveCount(0);
   await wheel(-60);
   await page.waitForTimeout(150);
   await expect(page.getByTestId("chart-hint")).toHaveCount(0);        // once is enough
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
+  await period("1Н");
   await expect(periodButton("1Н")).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(bars).toBe(fiveDays);
 
   const week = await bars();
   await wheel(-100, { ctrl: true });
@@ -486,108 +491,210 @@ test("the wheel scrolls the page, and with Ctrl zooms at the cursor down to ten 
   expect(await pointed()).toBe(before);
 });
 
-// Task 102786: a click hands the wheel to the chart, leaving it or Esc hands it back.
+// Task 102860: the wheel is the chart's from the first move of the mouse over the
+// plot; leaving it or Esc hands it back, and a page being scrolled keeps it.
 const scrollTop = (page) => page.evaluate(() => window.scrollY);
+const HELD = ["data-wheel", "zoom"], PAGES = ["data-wheel", /.*/];
+/** The page wheeled down under a mouse that stays put, until `chart` is under it. */
+async function scrollOnto(page, chart) {
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  await page.setViewportSize({ width: 1440, height: 420 });
+  const start = await chart.boundingBox();
+  const spot = [start.x + start.width * 0.4, 330];
+  expect(start.y).toBeGreaterThan(spot[1]);                            // it is not there yet
+  await page.mouse.move(spot[0] - 40, spot[1]);
+  await page.mouse.move(...spot);
+  const under = async () => { const box = await chart.boundingBox(); return box.y + 60 < spot[1] && box.y + box.height - 60 > spot[1]; };
+  for (let i = 0; i < 40 && !await under(); i += 1) { await page.mouse.wheel(0, 60); await page.waitForTimeout(40); }
+  expect(await under()).toBe(true);
+  return spot;
+}
 
 for (const [tab, theme] of [["Обзор", "dark"], ["История цен", "light"]]) {
-  test(`after a click the wheel alone zooms until the mouse leaves (${tab}, ${theme})`, async ({ page }, testInfo) => {
+  // One interval to a test: each has the whole time limit to itself.
+  for (const [label, size, days] of [["M1", 1, 1], ["M5", 5, 2]])
+    test(`the wheel zooms as soon as the mouse is over the chart, without a click (${tab}, ${label}, ${theme})`, async ({ page }, testInfo) => {
+      const trades = traded(45);
+      const { chart, pick, bars, from, to, wheel, at, errors } = await openUrts(page, { ticker: "UZTL", theme, trades: () => trades });
+      if (tab !== "Обзор") await page.getByRole("button", { name: tab, exact: true }).click();
+      await pick(label);
+      const opened = drawn(trades, size, SESSIONS.slice(-days), { openDay: TODAY });
+      await expect(chart).toHaveAttribute("data-chart-interval", `m${size}`);
+      await expect.poll(bars).toBe(opened);                // not the count of the interval before
+      await expect(chart).not.toHaveAttribute(...PAGES);
+      const view = [await from(), await to()];
+      const look = () => chart.evaluate((el) => { const css = getComputedStyle(el); return [css.outlineStyle, el.clientWidth, el.clientHeight]; });
+      const before = await look();
+      await page.mouse.move(...await at(0.31, 0.4));
+      await expect(chart).toHaveAttribute(...HELD);
+      expect([await from(), await to()]).toEqual(view);                // a pass of the mouse moves and frames nothing
+      expect(await look()).toEqual(before);
+      if (size === 1) await page.locator(".company-chart-wrap").screenshot({ path: testInfo.outputPath(`wheel-hover-${theme}.png`) });
+
+      const y = await scrollTop(page);
+      await wheel(-120, { x: 0.31 });
+      await expect.poll(bars).toBeLessThan(opened);
+      const closer = await bars();
+      await wheel(120, { x: 0.31 });
+      await expect.poll(bars).toBeGreaterThan(closer);
+      expect(await scrollTop(page)).toBe(y);
+
+      // Out and back, still without a click.
+      const left = await chart.boundingBox();
+      await page.mouse.move(left.x + left.width / 2, left.y - 40);
+      await expect(chart).not.toHaveAttribute(...PAGES);
+      const wide = await bars();
+      await wheel(-120);
+      await expect.poll(bars).toBeLessThan(wide);
+      expect(await scrollTop(page)).toBe(y);
+      expect(errors).toEqual([]);
+    });
+
+  test(`at either limit of a zoom the page stays where it is, and the candle under the cursor too (${tab}, ${theme})`, async ({ page }) => {
+    test.slow();                                           // some thirty notches, each a drawing
     const trades = traded(45);
-    const { chart, pick, bars, from, to, wheel, at, errors } = await openUrts(page, { theme, trades: () => trades });
+    const { chart, pick, bars, wheel, at, drag, errors } = await openUrts(page, { ticker: "UZTL", theme, trades: () => trades });
     if (tab !== "Обзор") await page.getByRole("button", { name: tab, exact: true }).click();
     await pick("M5");
-    await expect.poll(bars).toBe(drawn(trades, 5, SESSIONS.slice(-2), { openDay: TODAY }));
-    const opened = await bars(), view = [await from(), await to()];
-    // The browser reports the same height as 580 or 580.00006.
-    const size = async () => { const box = await chart.boundingBox(); return [Math.round(box.width), Math.round(box.height)]; };
-    const before = await size();
-    await page.mouse.click(...await at(0.31, 0.4));
-    await expect(chart).toHaveAttribute("data-wheel", "zoom");
-    expect([await from(), await to()]).toEqual(view);                  // the click itself moves nothing
-    expect(await size()).toEqual(before);
-    await page.locator(".company-chart-wrap").screenshot({ path: testInfo.outputPath(`wheel-zoom-${theme}.png`) });
-
+    const opened = drawn(trades, 5, SESSIONS.slice(-2), { openDay: TODAY });
+    await expect.poll(bars).toBe(opened);
+    await page.mouse.move(...await at(0.5, 0.4));
     const y = await scrollTop(page);
-    await wheel(-120, { x: 0.31 });
-    await expect.poll(bars).toBeLessThan(opened);
-    const closer = await bars();
-    await wheel(120, { x: 0.31 });
-    await expect.poll(bars).toBeGreaterThan(closer);
-    // At either limit the page still stays where it is.
-    for (let i = 0; i < 18; i += 1) await page.mouse.wheel(0, -120);
-    await expect.poll(bars).toBe(10);
-    await wheel(-120);
-    for (let i = 0; i < 24; i += 1) await page.mouse.wheel(0, 120);
-    await expect(page.getByTestId("chart-hint")).toHaveText("Для M5 — до 1 месяца. Выберите 1ч или D");
+    // The hint stays for a moment only: a slow machine must not wheel past it.
+    const limit = page.getByTestId("chart-hint").filter({ hasText: "Для M5 — до 1 месяца. Выберите 1ч или D" });
+    await expect.poll(async () => { await page.mouse.wheel(0, 120); return limit.count(); }, { timeout: 40_000, intervals: [20] }).toBe(1);
     await wheel(120);
     await page.waitForTimeout(150);
     expect(await scrollTop(page)).toBe(y);
 
-    // Out and back without a click: the page again.
-    const left = await chart.boundingBox();
-    await page.mouse.move(left.x + left.width / 2, left.y - 40);
-    await expect(chart).not.toHaveAttribute("data-wheel", /.*/);
-    const month = await bars();
-    await wheel(120);
-    await expect.poll(() => scrollTop(page)).toBeGreaterThan(y);
-    expect(await bars()).toBe(month);
+    await page.mouse.dblclick(...await at(0.5, 0.4));
+    await expect.poll(bars).toBe(opened);
+    for (let i = 0; i < 12; i += 1) await page.mouse.wheel(0, -120);
+    await expect.poll(bars).toBe(10);
+    await wheel(-120);
+    await page.waitForTimeout(150);
+    expect(await scrollTop(page)).toBe(y);
+    // Away from the end the candle under the cursor stays under it.
+    await drag(500);
+    await drag(500);                                       // «История цен» draws ten candles wider than that
+    await expect(chart).toHaveAttribute("data-at-end", "false");
+    const pointed = async () => { await page.mouse.move(...await at(0.31, 0.4)); await page.mouse.move(...await at(0.31, 0.41)); return page.locator(".cpc-tt-date").textContent(); };
+    const candle = await pointed();
+    await wheel(120, { x: 0.31 });
+    await expect.poll(bars).toBeGreaterThan(10);
+    expect(await pointed()).toBe(candle);
+    expect(await scrollTop(page)).toBe(y);
     expect(errors).toEqual([]);
   });
 }
 
-test("a zoom after a click keeps the candle under the cursor, and Esc gives the wheel back", async ({ page }) => {
+test("a page scroll passes over the chart; after a pause and a real move the wheel is the chart's", async ({ page }) => {
+  const trades = traded(45);
+  const { chart, pick, bars, errors } = await openUrts(page, { ticker: "UZTL", trades: () => trades });
+  await pick("M5");
+  const opened = drawn(trades, 5, SESSIONS.slice(-2), { openDay: TODAY });
+  await expect.poll(bars).toBe(opened);
+  const [x, y] = await scrollOnto(page, chart);
+  await expect(chart).not.toHaveAttribute(...PAGES);
+  const arrived = await scrollTop(page);
+  // A hand that moves while it scrolls. The page sends the move itself, right
+  // after the wheel, so that a slow machine puts no pause between the two.
+  await page.evaluate(([clientX, clientY]) => window.addEventListener("wheel", (event) => event.target.dispatchEvent(
+    new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse", isPrimary: true, clientX, clientY })), { once: true }), [x + 30, y]);
+  await page.mouse.wheel(0, 60);
+  await expect.poll(() => scrollTop(page)).toBeGreaterThan(arrived);
+  await expect(chart).not.toHaveAttribute(...PAGES);
+  await page.waitForTimeout(400);
+  const rested = await scrollTop(page);
+  await page.mouse.move(x + 32, y + 1);                    // a hand that trembles after it
+  await page.mouse.wheel(0, 30);
+  await expect.poll(() => scrollTop(page)).toBeGreaterThan(rested);
+  await expect(chart).not.toHaveAttribute(...PAGES);
+  expect(await bars()).toBe(opened);
+
+  await page.waitForTimeout(400);
+  const stopped = await scrollTop(page);
+  await page.mouse.move(x + 60, y, { steps: 4 });
+  await page.mouse.wheel(0, -120);
+  await expect.poll(bars).toBeLessThan(opened);
+  expect(await scrollTop(page)).toBe(stopped);
+  expect(errors).toEqual([]);
+});
+
+test("a click takes the wheel at once from a page just scrolled", async ({ page }) => {
+  const trades = traded(45);
+  const { chart, pick, bars } = await openUrts(page, { trades: () => trades });
+  await pick("M5");
+  const opened = drawn(trades, 5, SESSIONS.slice(-2), { openDay: TODAY });
+  await expect.poll(bars).toBe(opened);
+  await scrollOnto(page, chart);
+  await expect(chart).not.toHaveAttribute(...PAGES);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(chart).toHaveAttribute(...HELD);
+  await page.mouse.wheel(0, -120);
+  await expect.poll(bars).toBeLessThan(opened);
+});
+
+test("Esc gives the wheel back to the page until the mouse leaves or clicks", async ({ page }) => {
   const trades = traded(45);
   const { chart, pick, period, bars, wheel, at, drag } = await openUrts(page, { trades: () => trades });
   await pick("M5");
   await period("1Н");
   await expect.poll(bars).toBe(drawn(trades, 5, SESSIONS.slice(-5), { openDay: TODAY }));
-  await drag(500);
-  await expect(chart).toHaveAttribute("data-at-end", "false");
-  await expect(chart).not.toHaveAttribute("data-wheel", /.*/);         // a drag is not a click
-  await page.mouse.click(...await at(0.31, 0.4));
-  const pointed = async () => { await page.mouse.move(...await at(0.31, 0.4)); await page.mouse.move(...await at(0.31, 0.41)); return page.locator(".cpc-tt-date").textContent(); };
-  const before = await pointed(), open = await bars();
-  await wheel(-120, { x: 0.31 });
-  await expect.poll(bars).toBeLessThan(open);
-  expect(await pointed()).toBe(before);
-  await drag(60);                                          // moving the chart does not end it
-  await expect(chart).toHaveAttribute("data-wheel", "zoom");
-
+  await drag(60);
+  await expect(chart).toHaveAttribute(...HELD);            // moving the chart does not end it
   await page.keyboard.press("Escape");
-  await expect(chart).not.toHaveAttribute("data-wheel", /.*/);
-  const y = await scrollTop(page), closer = await bars();
+  await expect(chart).not.toHaveAttribute(...PAGES);
+  const y = await scrollTop(page), open = await bars();
+  await page.waitForTimeout(400);
+  await page.mouse.move(...await at(0.3, 0.3), { steps: 4 });
   await wheel(120);                                        // the mouse has not left the chart
   await expect.poll(() => scrollTop(page)).toBeGreaterThan(y);
-  expect(await bars()).toBe(closer);
+  expect(await bars()).toBe(open);
+  await expect(chart).not.toHaveAttribute(...PAGES);
+
+  await page.mouse.click(...await at(0.5, 0.4));
+  await expect(chart).toHaveAttribute(...HELD);
+  await page.keyboard.press("Escape");
+  await expect(chart).not.toHaveAttribute(...PAGES);
+  const box = await chart.boundingBox();
+  await page.mouse.move(box.x - 60, box.y + box.height * 0.4);
+  await page.mouse.move(...await at(0.5, 0.4), { steps: 4 });
+  await expect(chart).toHaveAttribute(...HELD);
 });
 
-test("only a click on the plot hands the wheel over: not the axes, a trend line or another button", async ({ page }) => {
+test("the axes and a trend line being drawn leave the wheel to the page", async ({ page }) => {
   const trades = traded(45);
   const { chart, pick, bars, at } = await openUrts(page, { trades: () => trades });
   await pick("M5");
   const opened = drawn(trades, 5, SESSIONS.slice(-2), { openDay: TODAY });
   await expect.poll(bars).toBe(opened);
   const box = await chart.boundingBox();
-  const spot = { price: [0.99, 0.4], time: [0.5, 1 - 8 / box.height] };
-  for (const place of Object.values(spot)) {
-    await page.mouse.click(...await at(...place));
+  for (const [x, y] of [[0.99, 0.4], [0.5, 1 - 8 / box.height]]) {
+    const [left, top] = await at(x, y);
+    await page.mouse.move(5, 5);
+    await page.mouse.move(left, top);
+    await page.mouse.move(left - 2, top + 2);
+    await page.mouse.down();
+    await page.mouse.up();
     await page.waitForTimeout(100);
-    await expect(chart).not.toHaveAttribute("data-wheel", /.*/);
+    await expect(chart).not.toHaveAttribute(...PAGES);
   }
-  await page.mouse.click(...await at(0.5, 0.4), { button: "right" });
-  await expect(chart).not.toHaveAttribute("data-wheel", /.*/);
-  await page.keyboard.press("Escape");
 
+  await page.mouse.move(...await at(0.5, 0.4));
+  await expect(chart).toHaveAttribute(...HELD);
   await page.getByTestId("company-chart-draw").click();
   await page.mouse.click(...await at(0.3, 0.4));
   await expect(chart).toHaveAttribute("data-trend-points", "1");
-  await expect(chart).not.toHaveAttribute("data-wheel", /.*/);
+  await expect(chart).not.toHaveAttribute(...PAGES);
   await page.mouse.click(...await at(0.6, 0.5));
   await expect(chart).toHaveAttribute("data-trend-points", "2");
-  await expect(chart).not.toHaveAttribute("data-wheel", /.*/);
 
   // A double click is still the interval's own view.
+  await page.mouse.move(...await at(0.5, 0.4));
   await page.mouse.click(...await at(0.5, 0.4));
-  await expect(chart).toHaveAttribute("data-wheel", "zoom");
+  await expect(chart).toHaveAttribute(...HELD);
   await page.mouse.wheel(0, -240);
   await expect.poll(bars).toBeLessThan(opened);
   await page.waitForTimeout(600);

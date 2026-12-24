@@ -63,7 +63,7 @@ function CompanyPage({ ticker, securitiesMap, language, onBack, onOpenCompany, o
   const chartView = useChartView(ticker);
   const priceRange = chartView.lastPeriod;
   const priceMonths = chartRangeMonths(priceRange);
-  // The chart initially shows `priceRange`, but Ctrl+wheel and dragging can
+  // The chart initially shows `priceRange`, but the wheel and dragging can
   // reveal the archive behind it. Fetch the same depth as «Макс» once per
   // issuer; metrics remain pinned to the selected range below.
   const priceArchiveMonths = chartRangeMonths("max");

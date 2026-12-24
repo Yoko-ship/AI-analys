@@ -143,7 +143,7 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
     }).filter((p) => p.close > 0 && p.date).sort((a, b) => String(a.date).localeCompare(String(b.date)));
     return lwUniqueByTime(rawDaily);
   }, [history]);
-  const price = usePriceModel({ ticker, view, daily, asOf, lang, comparing, wheel: "ctrl" });
+  const price = usePriceModel({ ticker, view, daily, asOf, lang, comparing, wheel: "hover" });
   const { interval: chartInterval, minutes: barMinutes, model, source, rangeWindow, intraday, visible } = price;
   const chartType = shownType(view, chartInterval, "area");
   React.useEffect(() => { setSelectedPattern(null); }, [ticker, sensitivity]);
@@ -694,9 +694,9 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
           data-visible-bars={visible ? visible.to - visible.from + 1 : spec.series[0].data.length}
           data-patterns={shownPatterns.length}
           data-at-end={visible ? String(visible.atEnd) : undefined}
-          aria-label={t("График истории цены. После щелчка колесо меняет масштаб, Esc возвращает его странице; Ctrl и колесо меняют масштаб всегда. Перетаскивание и стрелки показывают историю.",
-            "Narx tarixi grafigi. Bosilgandan keyin g'ildirak masshtabni o'zgartiradi, Esc uni sahifaga qaytaradi; Ctrl va g'ildirak masshtabni doim o'zgartiradi. Sudrash va strelkalar tarixni ko'rsatadi.",
-            "Price history chart. After a click the wheel zooms and Esc gives it back to the page; Ctrl and the wheel always zoom. Drag or use the arrow keys to browse history.")} />
+          aria-label={t("График истории цены. Колесо над графиком меняет масштаб, Esc возвращает его странице; Ctrl и колесо меняют масштаб всегда. Перетаскивание и стрелки показывают историю.",
+            "Narx tarixi grafigi. Grafik ustida g'ildirak masshtabni o'zgartiradi, Esc uni sahifaga qaytaradi; Ctrl va g'ildirak masshtabni doim o'zgartiradi. Sudrash va strelkalar tarixni ko'rsatadi.",
+            "Price history chart. Over the chart the wheel zooms and Esc gives it back to the page; Ctrl and the wheel always zoom. Drag or use the arrow keys to browse history.")} />
         <ChartEdges {...price.edges} start={synthetic ? null : price.edges.start} away={!synthetic && price.edges.away} />
 
         {hp && (

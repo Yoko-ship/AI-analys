@@ -55,3 +55,25 @@ export function wheelFactor({ deltaY, deltaMode, ctrlKey }) {
   const step = Math.max(-120, Math.min(120, pixels));
   return Math.exp(step * (ctrlKey && Math.abs(step) < 40 ? 0.01 : 0.002));
 }
+
+// A page counts as being scrolled this long after a wheel event of its own, and
+// a hand resting on the mouse moves it no further than this.
+const SCROLL_REST_MS = 250;
+const TREMBLE_PX = 4;
+
+/** `paged`, moved along with a hand that drifts while the page's scroll ends. */
+export const restingPlace = (paged, at) => (paged && at.time - paged.time < SCROLL_REST_MS ? { ...at, time: paged.time } : paged);
+
+/**
+ * Whether a pointer move hands the plain wheel to a chart in the middle of a
+ * page: a mouse really moved over the plot does, a chart that a page scroll
+ * brought under the mouse does not. `at` { x, y, time } is this move, `seen` the
+ * pointer's place before it, `paged` { x, y, time } the last wheel event the
+ * page kept (restingPlace); `pan` is off while a line is drawn, `refused` is on after Esc.
+ */
+export function takesWheel({ type, pan, inPlot, refused, at, seen, paged }) {
+  if (type !== "mouse" || !pan || !inPlot || refused) return false;
+  // After a scroll the browser reports a move of its own, to the same place.
+  if (!seen || (seen.x === at.x && seen.y === at.y)) return false;
+  return !paged || (at.time - paged.time >= SCROLL_REST_MS && Math.hypot(at.x - paged.x, at.y - paged.y) > TREMBLE_PX);
+}

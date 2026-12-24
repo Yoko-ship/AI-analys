@@ -10,7 +10,7 @@ import {
 import {
   readChartTheme, nearestInt, TrendLinePrimitive, PointFigurePrimitive, SegmentsPrimitive, BoxesPrimitive,
 } from "./lwCore.js";
-import { RIGHT_GAP, isAtEnd, panRange, wheelFactor, zoomRange } from "./chartZoom.js";
+import { RIGHT_GAP, isAtEnd, panRange, restingPlace, takesWheel, wheelFactor, zoomRange } from "./chartZoom.js";
 
 const KINDS = {
   line: LineSeries, area: AreaSeries, baseline: BaselineSeries,
@@ -51,14 +51,17 @@ const TO_LAST_MS = 600;
  * moved the view, it opens again on `initialView`, so a running session stays
  * in sight; a view the reader chose is left where it is.
  *
- * Scroll-wheel over the chart scrolls the PAGE — this sits in the middle of a
- * long company page — and Ctrl + wheel zooms, as the charts here always have.
+ * Without `explore` the scroll-wheel over the chart scrolls the PAGE and
+ * Ctrl + wheel zooms.
  *
  * `explore` is the behaviour of the price charts, which share one set of
- * gestures (chartZoom.js): { wheel: "ctrl" | "plain", floor, onZoom, onLimit,
- * onPlainWheel, onDefault, controls }. With "plain" the wheel alone zooms. With
- * "ctrl" it is the page's until the reader clicks the plot, then it zooms
- * (`data-wheel="zoom"`) until the mouse leaves, Esc, or another window.
+ * gestures (chartZoom.js): { wheel: "hover" | "plain", floor, onZoom, onLimit,
+ * onWheelZoom, onDefault, controls }. With "plain" the wheel always zooms. With
+ * "hover", for a chart in the middle of a long page, it zooms once the mouse has
+ * been moved over the plot or clicked it (`data-wheel="zoom"`), until the mouse
+ * leaves, Esc, or another window; a page scroll that brings the chart under a
+ * still mouse goes on (takesWheel). After Esc the wheel is the page's until the
+ * mouse comes back or clicks. `onWheelZoom` is told of each such zoom.
  * With `explore`, `initialView` is a pair of bar indices, a view the reader
  * moved stays on its candles when older ones arrive before them, and `onRange`
  * also says `atEnd` and `atStart`. `floor(right)` is the first bar a zoom may
@@ -96,14 +99,20 @@ export default function LwCanvas({
   const openedRef = React.useRef(0);
   const [themeTick, setThemeTick] = React.useState(0);
   const [layout, setLayout] = React.useState(null);
-  // A click on the plot has given the plain wheel to the chart.
+  // Whether the plain wheel is the chart's, and whether Esc has given it back. The
+  // ref decides: a wheel can follow the first move before React draws again.
+  const wheelRef = React.useRef({ held: false, refused: false });
   const [wheelZooms, setWheelZooms] = React.useState(false);
+  const holdWheel = React.useCallback((held, refused = false) => {
+    wheelRef.current = { held, refused };
+    setWheelZooms(held);
+  }, []);
   const frameRef = React.useRef(0);
   const hasOverlay = Boolean(overlay);
   const locale = lang === "en" ? "en-US" : "ru-RU";
 
   const exploring = Boolean(explore);
-  cbRef.current = { onHover, onClick, onRange, onReady, explore, pan, crosshair, wheelZooms };
+  cbRef.current = { onHover, onClick, onRange, onReady, explore, pan, crosshair };
   specRef.current = spec;
   const paneTitlesRef = React.useRef(paneTitles);
   paneTitlesRef.current = paneTitles;
@@ -297,6 +306,7 @@ export default function LwCanvas({
       },
       toLast,
       wheel: (event) => onWheel(event),
+      inPlot: (event) => inPlot(pointIn(event.clientX, event.clientY)),
     };
 
     const onWheel = (event) => {
@@ -306,13 +316,14 @@ export default function LwCanvas({
           : Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : 0;
         const range = chart.timeScale().getVisibleLogicalRange();
         if (!range || (!aside && !event.deltaY)) return;
-        if (!event.ctrlKey && !aside && live?.wheel !== "plain" && !cbRef.current.wheelZooms) { live?.onPlainWheel?.(); return; }
+        if (!event.ctrlKey && !aside && live?.wheel !== "plain" && !wheelRef.current.held) return;
         event.preventDefault();
         event.stopPropagation();
         if (!event.ctrlKey && aside) {
           const pixels = aside * (event.deltaMode === 1 ? 16 : 1);
           setPan(pixels * (range.to - range.from + 1) / (chart.timeScale().width() || 1));
         } else if (event.deltaY) {
+          if (!event.ctrlKey && live?.wheel === "hover") live.onWheelZoom?.();
           setZoom(range, logicalAt(range, pointIn(event.clientX, event.clientY).x), wheelFactor(event));
         }
         return;
@@ -447,8 +458,8 @@ export default function LwCanvas({
       const moved = Math.abs(e.clientX - down.x) + Math.abs(e.clientY - down.y);
       down = null;
       if (moved > 4) return;
-      if (e.pointerType === "mouse" && cbRef.current.explore?.wheel === "ctrl" && cbRef.current.pan
-        && inPlot(pointIn(e.clientX, e.clientY))) setWheelZooms(true);
+      if (e.pointerType === "mouse" && cbRef.current.explore?.wheel === "hover" && cbRef.current.pan
+        && inPlot(pointIn(e.clientX, e.clientY))) holdWheel(true);
       const s = specRef.current;
       const main = s?.series.find((x) => x.key === s.main);
       if (!main) return;
@@ -495,28 +506,48 @@ export default function LwCanvas({
       chartRef.current = null;
       liveRef.current = { series: new Map(), detach: [] };
     };
-  }, [reportRange, exploring]);
+  }, [reportRange, exploring, holdWheel]);
 
+  // Who has the plain wheel, on a chart that shares it with the page.
+  const hovering = explore?.wheel === "hover";
   React.useEffect(() => {
-    if (!wheelZooms) return undefined;
+    if (!hovering) return undefined;
     const wrapper = boxRef.current.parentElement;
-    const release = () => setWheelZooms(false);
-    const onEscape = (event) => { if (event.key === "Escape") release(); };
-    // A zoom can slide a badge of the overlay under the cursor.
-    const onBadgeWheel = (event) => { if (!boxRef.current.contains(event.target) && event.target.closest("button")) actRef.current.wheel(event); };
+    let seen = null, paged = null;
+    const placeOf = (event) => ({ x: event.clientX, y: event.clientY, time: event.timeStamp });
+    const onPointerMove = (event) => {
+      const at = placeOf(event), before = seen;
+      seen = at;
+      paged = restingPlace(paged, at);
+      const { held, refused } = wheelRef.current;
+      if (held || !wrapper.contains(event.target)) return;
+      if (takesWheel({ type: event.pointerType, pan: cbRef.current.pan, inPlot: actRef.current.inPlot(event), refused, at, seen: before, paged })) holdWheel(true);
+    };
+    // The chart stops the wheel events it takes, so what gets here is the page's.
+    const onPageWheel = (event) => { paged = placeOf(event); };
+    const release = () => holdWheel(false);
+    const onEscape = (event) => { if (event.key === "Escape" && wheelRef.current.held) holdWheel(false, true); };
+    // The badges of the overlay lie over the canvas, not in it.
+    const onBadgeWheel = (event) => {
+      if (wheelRef.current.held && !boxRef.current.contains(event.target) && event.target.closest("button")) actRef.current.wheel(event);
+    };
     wrapper.addEventListener("pointerleave", release);
     wrapper.addEventListener("wheel", onBadgeWheel, { passive: false });
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("wheel", onPageWheel, { passive: true });
     window.addEventListener("keydown", onEscape);
     window.addEventListener("blur", release);
     return () => {
       wrapper.removeEventListener("pointerleave", release);
       wrapper.removeEventListener("wheel", onBadgeWheel);
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("wheel", onPageWheel);
       window.removeEventListener("keydown", onEscape);
       window.removeEventListener("blur", release);
     };
-  }, [wheelZooms]);
+  }, [hovering, holdWheel]);
   // Drawing a line uses the clicks for itself.
-  React.useEffect(() => { if (!pan) setWheelZooms(false); }, [pan]);
+  React.useEffect(() => { if (!pan) holdWheel(false); }, [pan, holdWheel]);
 
   React.useEffect(() => {
     const ts = chartRef.current?.timeScale();

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { RIGHT_GAP, isAtEnd, panRange, wheelFactor, zoomRange } from "../frontend/src/charts/chartZoom.js";
+import { RIGHT_GAP, isAtEnd, panRange, restingPlace, takesWheel, wheelFactor, zoomRange } from "../frontend/src/charts/chartZoom.js";
 
 const near = (a, b, what) => assert.ok(Math.abs(a - b) < 1e-6, `${what || ""} ${a} ≈ ${b}`);
 // Where a bar stands across the plot, 0…1, as the library places it.
@@ -70,4 +70,42 @@ test("a notch of a wheel and a slow pinch are both a step, and up is nearer", ()
   assert.equal(wheelFactor({ deltaY: 2000, deltaMode: 0 }), wheelFactor({ deltaY: 120, deltaMode: 0 }));
   assert.ok(wheelFactor({ deltaY: 3, deltaMode: 1 }) > wheelFactor({ deltaY: 3, deltaMode: 0 }));
   assert.ok(wheelFactor({ deltaY: -4, deltaMode: 0, ctrlKey: true }) < wheelFactor({ deltaY: -4, deltaMode: 0 }));
+});
+
+// Task 102860: the wheel is the chart's from the first move of the mouse over the plot.
+const move = (over = {}) => ({ type: "mouse", pan: true, inPlot: true, refused: false, at: { x: 500, y: 400, time: 5000 },
+  seen: { x: 480, y: 400 }, paged: null, ...over });
+
+test("a mouse moved over the plot takes the wheel, without a click", () => {
+  assert.equal(takesWheel(move()), true);
+  assert.equal(takesWheel(move({ seen: { x: 499, y: 400 } })), true);   // slowly is still moved
+});
+
+test("a chart that arrives under a still mouse does not take the wheel", () => {
+  // The browser reports a move of its own after the page scrolls: same place.
+  assert.equal(takesWheel(move({ seen: { x: 500, y: 400 } })), false);
+  assert.equal(takesWheel(move({ seen: null })), false);                // nothing to tell a move by
+});
+
+test("while the page is being wheeled, and for a hand's tremble after it, the wheel stays the page's", () => {
+  const paged = (x, time) => ({ x, y: 400, time });
+  assert.equal(takesWheel(move({ paged: paged(300, 4900) })), false);   // moved, but in the middle of a scroll
+  assert.equal(takesWheel(move({ paged: paged(497, 1000) })), false);   // long after, but only trembled
+  assert.equal(takesWheel(move({ paged: paged(480, 4000) })), true);    // a pause and a real move
+});
+
+test("a hand that drifts while the scroll ends trembles where it came to rest", () => {
+  const wheeled = { x: 500, y: 400, time: 1000 };
+  const paged = restingPlace(wheeled, { x: 530, y: 400, time: 1100 });
+  assert.deepEqual(paged, { x: 530, y: 400, time: 1000 });
+  const later = (x) => takesWheel(move({ at: { x, y: 401, time: 1600 }, seen: { x: 530, y: 400 }, paged }));
+  assert.deepEqual([later(532), later(560)], [false, true]);
+  assert.equal(restingPlace(wheeled, { x: 530, y: 400, time: 1400 }), wheeled);   // the scroll is over
+  assert.equal(restingPlace(null, { x: 530, y: 400, time: 1400 }), null);
+});
+
+test("an axis, a line being drawn, a finger and Esc leave the wheel to the page", () => {
+  for (const over of [{ inPlot: false }, { pan: false }, { type: "touch" }, { type: "pen" }, { refused: true }]) {
+    assert.equal(takesWheel(move(over)), false, JSON.stringify(over));
+  }
 });

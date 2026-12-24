@@ -7,7 +7,7 @@ import { usePassingHint } from "./ChartReadout.jsx";
 import { lastTrades, loadingBars, periodHint, wheelHint } from "./intervalCopy.js";
 import { useIntradayBars } from "./useIntradayBars.js";
 
-const WHEEL_HINT_KEY = "uz_chart_wheel_click_hint";
+const WHEEL_HINT_KEY = "uz_chart_wheel_page_hint";
 // Older bars are read before the reader runs out of the ones here.
 const PRELOAD_BARS = 50;
 
@@ -102,7 +102,7 @@ export function usePriceModel({ ticker, view, daily, asOf, lang, comparing = fal
       limitShown.current = key;
       showHint(periodHint(interval, null, lang));
     },
-    onPlainWheel: () => {
+    onWheelZoom: () => {
       try {
         if (localStorage.getItem(WHEEL_HINT_KEY)) return;
         localStorage.setItem(WHEEL_HINT_KEY, "1");
