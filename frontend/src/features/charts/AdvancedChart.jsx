@@ -6,9 +6,9 @@ import { CHART_RANGES, QC_COLORS, QC_MAX, buildCompareAligned, quickComparePeers
 import { spanChange } from "../../lib/periods.js";
 import { levelLine, moveTones, toneFill, DOWN as LW_DOWN, DOWN_FILL as LW_DOWN_FILL, DOWN_FILL_FAINT as LW_DOWN_FILL_FAINT, UP as LW_UP, UP_FILL as LW_UP_FILL, UP_FILL_FAINT as LW_UP_FILL_FAINT, customFormat as lwCustomFormat, heikinAshi as lwHeikinAshi, ohlcBar as lwOhlcBar, ohlcOk as lwOhlcOk, percentFormat as lwPercentFormat, priceFormatFor as lwPriceFormatFor, syntheticSeries as lwSyntheticSeries, toTime as lwTime, uniqueByTime as lwUniqueByTime } from "../../charts/lwCore.js";
 import { CompanyChartToolIcon } from "../../shared/CompanyPriceChart.jsx";
-import { AC_COMPARISON_TYPES, AC_FIN_COLORS, AC_FIN_FIELDS, AC_FIN_MAX, AC_INDICATORS, AC_OHLC_TYPES, AC_SYNTHETIC_TYPES, AC_TYPES, AC_TYPE_ICONS, acFinIsRate, acFinancialAtDates } from "../../shared/advancedChartModel.jsx";
+import { AC_COMPARISON_TYPES, AC_FIN_COLORS, AC_FIN_FIELDS, AC_FIN_MAX, AC_INDICATORS, AC_OHLC_TYPES, AC_SYNTHETIC_TYPES, AC_TYPES, AC_TYPE_ICONS, acFinIsRate, acFinancialAtDates, acIndicatorLabel } from "../../shared/advancedChartModel.jsx";
 import { PatternList, PatternMenuItems, applyPatternOverlay, patternKey, patternOverlay, usePatterns } from "../../shared/Patterns.jsx";
-import { alignToDates as indAlign, bollinger as indBollinger, calendarSeries as indCalendar, ema as indEma, macd as indMacd, rsi as indRsi, sma as indSma, stochastic as indStochastic } from "../../lib/indicators.js";
+import { barIndicators, calendarSeries as indCalendar, dailyIndicators } from "../../lib/indicators.js";
 
 import { fmtRelVol, peerVolumeAt, relativeVolume } from "../../shared/volume.js";
 import { formatChangePercent } from "../../shared/format.jsx";
@@ -345,45 +345,19 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
   const patternLabels = Boolean(visible) && visible.to - visible.from <= 300;
   React.useEffect(() => { setDrawPoints([]); }, [up, view.opened, span.from, span.to, type, effInterval, cmpKey]);
 
+  // A comparison has to go first; anything else gives way to the days patterns are read off.
+  const patternsOnDaily = comparing ? null : () => view.openDaily(synthetic || custom ? null : price.place());
+
   // Indicators run on the WHOLE fetched series, not on the visible window: a
   // 200-day average at the left edge of a one-month view is a real average of
   // the two hundred days before it, not a truncated one.
+  // Within the day they run on the candles themselves.
   const cal = React.useMemo(() => indCalendar(daily), [daily]);
+  const indicatorLabel = (d) => acIndicatorLabel(d, lang, Boolean(barMinutes));
 
-  const ind = React.useMemo(() => {
-    if (!cal.days.length) return {};
-    const out = {};
-    const put = (key, daily2) => { out[key] = indAlign(daily2, cal.indexByDate, dates); };
-    if (indicators.has("sma50")) put("sma50", indSma(cal.close, 50));
-    if (indicators.has("sma200")) put("sma200", indSma(cal.close, 200));
-    if (indicators.has("ema50")) put("ema50", indEma(cal.close, 50));
-    if (indicators.has("ema200")) put("ema200", indEma(cal.close, 200));
-    if (indicators.has("bb")) {
-      const b = indBollinger(cal.close, 20, 2);
-      out.bb = {
-        mid: indAlign(b.mid, cal.indexByDate, dates),
-        upper: indAlign(b.upper, cal.indexByDate, dates),
-        lower: indAlign(b.lower, cal.indexByDate, dates),
-      };
-    }
-    if (indicators.has("rsi")) put("rsi", indRsi(cal.close, 14));
-    if (indicators.has("macd")) {
-      const m = indMacd(cal.close, 12, 26, 9);
-      out.macd = {
-        line: indAlign(m.line, cal.indexByDate, dates),
-        signal: indAlign(m.signal, cal.indexByDate, dates),
-        hist: indAlign(m.hist, cal.indexByDate, dates),
-      };
-    }
-    if (indicators.has("stoch")) {
-      const s = indStochastic(cal.high, cal.low, cal.close, 14, 3);
-      out.stoch = {
-        k: indAlign(s.k, cal.indexByDate, dates),
-        d: indAlign(s.d, cal.indexByDate, dates),
-      };
-    }
-    return out;
-  }, [cal, indicators, dates]);
+  const ind = React.useMemo(() => (synthetic ? {}
+    : barMinutes ? barIndicators(indicators, points) : dailyIndicators(indicators, cal, dates)),
+  [synthetic, barMinutes, indicators, points, cal, dates]);
 
   const finPanes = React.useMemo(() => finFields.map((field, i) => {
     const series = fin?.series?.[field];
@@ -790,7 +764,7 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
     ...(cmpOn ? cmp.series.map((s) => ({ key: `c:${s.ticker}`, color: s.color, text: s.ticker, off: () => toggleCompare(s.ticker) })) : []),
     ...AC_INDICATORS.filter((d) => indicators.has(d.key)).map((d) => ({
       key: `i:${d.key}`, color: d.color, off: () => toggleIndicator(d.key),
-      text: d.label[lang === "uz" ? 1 : lang === "en" ? 2 : 0],
+      text: indicatorLabel(d),
     })),
     ...finPanes.map((f) => ({
       key: `f:${f.field}`, color: f.color, off: () => toggleFin(f.field),
@@ -946,18 +920,18 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
                 className={`ac-menu-item ${indicators.has(d.key) ? "on" : ""}`}
                 onClick={() => toggleIndicator(d.key)}>
                 <span className="ac-menu-dot" style={{ background: d.color }} />
-                {d.label[lang === "uz" ? 1 : lang === "en" ? 2 : 0]}
+                {indicatorLabel(d)}
               </button>
             )))}
           </div>
           <div className="ac-menu-wrap">
             <button type="button" className={`ac-menu-btn ${patternsWanted ? "on" : ""}`} data-testid="ac-patterns"
               onClick={() => setMenu(menu === "pat" ? null : "pat")}>
-              {t("Паттерны", "Patternlar", "Patterns")}{patternsWanted && patternData?.signals ? ` · ${shownPatterns.length}` : ""}
+              {t("Паттерны", "Patternlar", "Patterns")}{patternsAvailable && (patternsOn.chart || patternsOn.candle) && patternData?.signals ? ` · ${shownPatterns.length}` : ""}
             </button>
             {menuPanel("pat", (
               <PatternMenuItems patternsOn={patternsOn} setPatternsOn={setPatternsOn} sensitivity={sensitivity}
-                setSensitivity={setSensitivity} available={patternsAvailable} lang={lang} variant="ac" />
+                setSensitivity={setSensitivity} available={patternsAvailable} onDaily={patternsOnDaily} lang={lang} variant="ac" />
             ))}
           </div>
           <div className="ac-menu-wrap">
@@ -1176,7 +1150,7 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
                           : ind[d.key]?.[hIdx];
                         return (
                           <div className="ac-tt-row" key={`tti${d.key}`}>
-                            <span style={{ color: d.color }}>{d.label[lang === "uz" ? 1 : lang === "en" ? 2 : 0]}</span>
+                            <span style={{ color: d.color }}>{indicatorLabel(d)}</span>
                             <b>{fmtFull(v)}</b>
                           </div>
                         );

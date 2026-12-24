@@ -1,9 +1,11 @@
 /**
  * Chart indicators for the advanced price chart.
  *
- * Everything here is pure and works on a CALENDAR-daily series, never on the
- * raw list of sessions — which is the one decision in this file that is not
- * textbook.
+ * Everything here is pure. Days, weeks and months are calculated on a
+ * CALENDAR-daily series, never on the raw list of sessions — which is the one
+ * decision in this file that is not textbook. Within the day the candles on
+ * screen are the series (barIndicators): the chart already holds a flat one for
+ * every slot nobody traded in, so counting candles is counting time there too.
  *
  * ТЗ §6 already settles it for moving averages: an average is taken over a
  * calendar window, not over N observations, because most securities on this
@@ -158,7 +160,8 @@ export function rsi(values, n = 14) {
   gain /= n; loss /= n;
   // A window with no losses at all is not "infinitely strong" — it is 100 by
   // definition, and dividing by zero would put a hole in the line instead.
-  out[n] = loss === 0 ? 100 : 100 - 100 / (1 + gain / loss);
+  // One with no moves at all is neither strong nor weak.
+  out[n] = loss === 0 ? (gain === 0 ? 50 : 100) : 100 - 100 / (1 + gain / loss);
   for (let i = n + 1; i < values.length; i++) {
     const d = values[i] - values[i - 1];
     gain = (gain * (n - 1) + (d > 0 ? d : 0)) / n;
@@ -208,4 +211,55 @@ export function stochastic(high, low, close, n = 14, d = 3) {
     sma(k.slice(start).map((v) => v ?? 0), d).forEach((v, i) => { dLine[start + i] = v; });
   }
   return { k, d: dLine };
+}
+
+// What the extended chart offers, by the key its menu and links use.
+const FORMULAS = {
+  sma50: (s) => sma(s.close, 50),
+  sma200: (s) => sma(s.close, 200),
+  ema50: (s) => ema(s.close, 50),
+  ema200: (s) => ema(s.close, 200),
+  bb: (s) => bollinger(s.close, 20, 2),
+  rsi: (s) => rsi(s.close, 14),
+  macd: (s) => macd(s.close, 12, 26, 9),
+  stoch: (s) => stochastic(s.high, s.low, s.close, 14, 3),
+};
+
+/** `each` over a result's line, or over every line of one that has several. */
+const mapLines = (result, each) => (Array.isArray(result) ? each(result)
+  : Object.fromEntries(Object.entries(result).map(([name, line]) => [name, each(line, name)])));
+
+const calculated = (keys, calculate) => Object.fromEntries([...keys].filter((key) => Object.hasOwn(FORMULAS, key))
+  .map((key) => [key, calculate(FORMULAS[key])]));
+
+/** Indicators over calendar days (`cal` is a calendarSeries), read at the dates drawn. */
+export function dailyIndicators(keys, cal, dates) {
+  if (!cal.days.length) return {};
+  return calculated(keys, (formula) => mapLines(formula(cal), (line) => alignToDates(line, cal.indexByDate, dates)));
+}
+
+/**
+ * Indicators over the candles themselves, one value for each. Hours standing in
+ * for a day without minutes (`hourly`) are candles of another length: every
+ * unbroken run of one kind is calculated by itself, and starts with an empty window.
+ */
+export function barIndicators(keys, bars) {
+  const runs = [];
+  let kind = null;
+  for (const bar of bars) {
+    if (!runs.length || Boolean(bar.hourly) !== kind) {
+      kind = Boolean(bar.hourly);
+      runs.push({ close: [], high: [], low: [] });
+    }
+    const run = runs.at(-1);
+    const close = Number(bar.close);
+    run.close.push(close);
+    run.high.push(Number(bar.high) > 0 ? Number(bar.high) : close);
+    run.low.push(Number(bar.low) > 0 ? Number(bar.low) : close);
+  }
+  if (!runs.length) runs.push({ close: [], high: [], low: [] });
+  return calculated(keys, (formula) => {
+    const parts = runs.map(formula);
+    return mapLines(parts[0], (_, name) => parts.flatMap((part) => (name ? part[name] : part)));
+  });
 }

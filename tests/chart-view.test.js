@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { clearPeriod, openView, pickInterval, pickPeriod, pickType, readSavedView, reopenView, restoreView, saveView, shownType } from "../frontend/src/lib/chartView.js";
+import { clearPeriod, openDaily, openView, pickInterval, pickPeriod, pickType, readSavedView, reopenView, restoreView, saveView, shownType } from "../frontend/src/lib/chartView.js";
 
 const NOW = "2026-12-23";
 const memory = (initial = {}) => {
@@ -66,6 +66,34 @@ test("minutes and days remember their own look", () => {
   const storage = memory();
   saveView("UZNF", view, storage);
   assert.equal(shownType(start(null, storage), "D", "area"), "bars");
+});
+
+// 24.12.2026, QZSM on M5: figures and candle models are read off days, so asking for them opens the days.
+test("what is read off daily candles opens them from any interval", () => {
+  const seen = (view) => [view.interval, view.period, view.opened, shownType(view, "D", "area")];
+  const minutes = pickPeriod(pickInterval(start(null), "m5", null, NOW), "1m", NOW);
+  const opened = openDaily(minutes, null, NOW);
+  assert.deepEqual(seen(opened), ["D", "1y", "1y", "candle"]);
+  assert.ok(opened.token > minutes.token);
+  assert.equal(shownType(opened, "m5", "area"), "candle");
+  // A figure without a calendar cannot carry them; a look that can is the reader's own.
+  for (const type of ["kagi", "point_figure", "renko"]) {
+    assert.deepEqual(seen(openDaily(pickType(minutes, type, "D"), null, NOW)), ["D", "1y", "1y", "candle"], type);
+  }
+  for (const type of ["line", "area", "candle", "heikin_ashi"]) {
+    assert.equal(shownType(openDaily(pickType(minutes, type, "D"), null, NOW), "D", "area"), type);
+  }
+  // Weeks and months go to days as the D button does, and keep the look they had.
+  const weeks = pickInterval(start(null), "W", null, NOW);
+  assert.deepEqual(seen(openDaily(weeks, null, NOW)), ["D", "1y", "1y", "area"]);
+  const moved = openDaily(pickInterval(start(null), "M", null, NOW), "2025-03-04", NOW);
+  assert.deepEqual([moved.interval, moved.period, moved.anchor], ["D", null, "2025-03-04"]);
+  assert.equal(shownType(openDaily(pickType(weeks, "renko", "W"), null, NOW), "D", "area"), "candle");
+  // Already on days, only the look is in the way.
+  const month = pickPeriod(start(null), "1m", NOW);
+  const bricks = pickType(month, "renko", "D");
+  assert.deepEqual(openDaily(bricks, null, NOW), pickType(month, "candle", "D"));
+  assert.equal(openDaily(month, null, NOW), month);
 });
 
 test("a link wins over what was saved, and an old one still opens", () => {

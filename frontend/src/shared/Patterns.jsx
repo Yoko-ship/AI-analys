@@ -100,8 +100,11 @@ function applyPatternOverlay(series, overlay) {
 /**
  * The switches behind the «Паттерны» button, for either toolbar. `variant`
  * picks the company chart's menu roles or the full-screen chart's menu items.
+ * Figures and candle models are read off daily candles. Where the chart shows
+ * something else (`available` is false) picking one switches it on and opens those
+ * with `onDaily`; it is null while a comparison is on, which has to go first.
  */
-function PatternMenuItems({ patternsOn, setPatternsOn, sensitivity, setSensitivity, available, lang, variant }) {
+function PatternMenuItems({ patternsOn, setPatternsOn, sensitivity, setSensitivity, available, onDaily = null, lang, variant }) {
   const t = (ru, uz, en) => (lang === "uz" ? uz : lang === "en" ? en : ru);
   const cpc = variant === "cpc";
   // Two kinds of control in one menu, and they have to look different: three
@@ -117,13 +120,15 @@ function PatternMenuItems({ patternsOn, setPatternsOn, sensitivity, setSensitivi
     </button>
   );
   const figuresOn = available && patternsOn.chart;
+  const family = (key, label) => item(key, label, available ? patternsOn[key] : Boolean(!onDaily && patternsOn[key]), () => {
+    setPatternsOn((c) => ({ ...c, [key]: !available || !c[key] }));
+    if (!available) onDaily();
+  }, !available && !onDaily);
   return (
     <div className="pattern-menu">
       <span className="pattern-menu-head">{t("Показать", "Ko'rsatish", "Show")}</span>
-      {item("chart", t("Фигуры", "Shakllar", "Chart figures"), patternsOn.chart,
-        () => setPatternsOn((c) => ({ ...c, chart: !c.chart })), !available)}
-      {item("candle", t("Свечные модели", "Sham modellari", "Candle models"), patternsOn.candle,
-        () => setPatternsOn((c) => ({ ...c, candle: !c.candle })), !available)}
+      {family("chart", t("Фигуры", "Shakllar", "Chart figures"))}
+      {family("candle", t("Свечные модели", "Sham modellari", "Candle models"))}
       {item("cycle", t("Цикличность", "Tsikllilik", "Cycles"), patternsOn.cycle,
         () => setPatternsOn((c) => ({ ...c, cycle: !c.cycle })))}
       <span className="pattern-menu-sep" aria-hidden="true" />
@@ -138,9 +143,13 @@ function PatternMenuItems({ patternsOn, setPatternsOn, sensitivity, setSensitivi
       )}
       {!available && (
         <span className="pattern-menu-hint">
-          {t("Фигуры и свечи — только на дневных свечах в сумах, без сравнения",
-             "Shakllar va shamlar — faqat kunlik shamlarda, taqqoslashsiz",
-             "Figures and candles: daily bars in сум only, no comparison")}
+          {onDaily
+            ? t("Фигуры и свечные модели считаются по дневным свечам — при выборе откроется график D",
+                "Shakllar va sham modellari kunlik shamlar bo'yicha hisoblanadi — tanlasangiz, D grafigi ochiladi",
+                "Figures and candle models are read off daily candles — picking one opens the D chart")
+            : t("Уберите сравнение, чтобы включить фигуры и свечные модели",
+                "Shakllar va sham modellarini yoqish uchun taqqoslashni olib tashlang",
+                "Remove the comparison to switch on figures and candle models")}
         </span>
       )}
     </div>

@@ -733,3 +733,40 @@ test("the extended chart zooms with the wheel alone, moves by keys, and goes bac
     await expect.poll(bars).toBe(opened);
   }
 });
+
+// 24.12.2026, QZSM on M5: the indicators were counted as on, and nothing was drawn.
+test("indicators are drawn from the candles on screen at an interval within the day", async ({ page }, testInfo) => {
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const { chart, pick } = await openStuck(page, () => false);
+  await page.goto("/chart/UZNF?type=candle&range=auto&iv=m5");
+  await expect(chart).toHaveAttribute("data-chart-interval", "m5");
+  const menu = page.locator(".ac-menus .ac-menu");
+  const open = page.locator(".ac-menus").getByRole("button", { name: /^Индикаторы/ });
+  await open.click();
+  await expect(menu).not.toContainText("дн.");
+  const names = ["SMA 50", "SMA 200", "EMA 50", "EMA 200", "Полосы Боллинджера 20", "RSI 14", "MACD 12/26/9", "Стохастик 14/3"];
+  for (const name of names) await menu.getByRole("button", { name, exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".ac-legend")).toContainText("SMA 50✕");
+  const row = (name) => page.locator(".ac-tooltip .ac-tt-row").filter({ has: page.getByText(name, { exact: true }) }).locator("b");
+  const hover = async () => {
+    const box = await chart.boundingBox();
+    await page.mouse.move(box.x + box.width * 0.5, box.y + 60);
+    await page.mouse.move(box.x + box.width * 0.8, box.y + 70);
+  };
+  for (const interval of [null, "Час", "1 минута"]) {
+    if (interval) await pick(interval);
+    if (interval) await expect(chart).toHaveAttribute("data-chart-interval", interval === "Час" ? "H" : "m1");
+    await hover();
+    // Twelve days of hours are 84 candles: too few for the averages of 200.
+    for (const name of names.filter((n) => interval !== "Час" || !n.includes("200"))) await expect(row(name)).toHaveText(/^-?\d/);
+    if (!interval) await page.screenshot({ path: testInfo.outputPath("indicators-m5.png"), fullPage: true });
+  }
+  await pick("День");
+  await expect(chart).toHaveAttribute("data-chart-interval", "D");
+  await hover();
+  for (const name of ["SMA 50 дн.", "RSI 14 дн.", "Полосы Боллинджера 20 дн."]) await expect(row(name)).toHaveText(/^\d/);
+  await expect(page.locator(".ac-legend")).toContainText("SMA 50 дн.");
+  expect(errors).toEqual([]);
+});

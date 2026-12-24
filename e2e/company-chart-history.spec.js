@@ -664,6 +664,45 @@ test("Esc gives the wheel back to the page until the mouse leaves or clicks", as
   await expect(chart).toHaveAttribute(...HELD);
 });
 
+// All of it within the quarter of a second a page counts as being scrolled: every
+// event carries the same time, and each state is waited for until it is drawn, so
+// that the speed of the machine decides nothing.
+test("a click ends the page's scroll: right after Esc, out and back takes the wheel again", async ({ page }) => {
+  const trades = traded(45);
+  const { chart, pick, bars, at } = await openUrts(page, { trades: () => trades });
+  await pick("M5");
+  await expect.poll(bars).toBe(drawn(trades, 5, SESSIONS.slice(-2), { openDay: TODAY }));
+  const [x, y] = await at(0.5, 0.4);
+  await page.mouse.move(5, 5);
+  const states = await page.evaluate(async ([clientX, clientY]) => {
+    const canvas = document.elementFromPoint(clientX, clientY), host = document.querySelector(".company-price-chart");
+    const start = performance.now();
+    const send = (target, event) => target.dispatchEvent(Object.defineProperty(event, "timeStamp", { value: start }));
+    const pointer = (type, left = clientX, target = canvas, bubbles = true) => send(target, new PointerEvent(type,
+      { bubbles, pointerType: "mouse", isPrimary: true, button: 0, clientX: left, clientY }));
+    const drawnState = async (expected) => {
+      const state = () => host.getAttribute("data-wheel"), until = performance.now() + 5000;
+      do await new Promise((resolve) => { setTimeout(resolve, 100); }); while (state() !== expected && performance.now() < until);
+      return state();
+    };
+    const seen = [];
+    send(canvas, new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 60, clientX, clientY }));
+    pointer("pointermove", clientX + 40);
+    seen.push(await drawnState(null));                     // the page is still being scrolled
+    pointer("pointerdown"); pointer("pointerup");
+    seen.push(await drawnState("zoom"));
+    send(window, new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    pointer("pointermove", clientX + 40);
+    seen.push(await drawnState(null));                     // Esc holds while the mouse stays
+    pointer("pointerleave", clientX, host, false);
+    pointer("pointermove", 5, document.body);
+    pointer("pointermove");
+    seen.push(await drawnState("zoom"));
+    return seen;
+  }, [x, y]);
+  expect(states).toEqual([null, "zoom", null, "zoom"]);
+});
+
 test("the axes and a trend line being drawn leave the wheel to the page", async ({ page }) => {
   const trades = traded(45);
   const { chart, pick, bars, at } = await openUrts(page, { trades: () => trades });

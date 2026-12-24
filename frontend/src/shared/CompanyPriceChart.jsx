@@ -160,11 +160,14 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
+  // A period picked closes the open menu; one the patterns menu opened itself does not.
+  const keepMenuRef = React.useRef(false);
   React.useEffect(() => {
-    setToolMenu(null);
+    if (!keepMenuRef.current) setToolMenu(null);
     setDrawMode(false);
     setDrawingPoints([]);
   }, [ticker, view.opened]);
+  React.useEffect(() => { keepMenuRef.current = false; });
   React.useEffect(() => {
     setDrawingPoints([]);
     setDrawMode(false);
@@ -200,6 +203,11 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
   // weekly bucket, a bar within the day or a synthetic figure.
   const patternsWanted = patternsOn.chart || patternsOn.candle || patternsOn.cycle;
   const patternsAvailable = !synthetic && !cmpOn && chartInterval === "D";
+  // A comparison has to go first; anything else gives way to the days patterns are read off.
+  const patternsOnDaily = comparing ? null : () => {
+    keepMenuRef.current = true;
+    view.openDaily(synthetic ? null : price.place());
+  };
   const patternData = usePatterns(ticker, patternsWanted, sensitivity);
   const shownPatterns = React.useMemo(() => (patternsAvailable && patternData?.signals
     ? patternData.signals.filter((s) => (s.family === "chart" ? patternsOn.chart : patternsOn.candle)) : []),
@@ -611,7 +619,7 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
               {toolMenu === "patterns" && (
                 <div className="cpc-tool-menu cpc-tool-menu-right" role="menu">
                   <PatternMenuItems patternsOn={patternsOn} setPatternsOn={setPatternsOn} sensitivity={sensitivity}
-                    setSensitivity={setSensitivity} available={patternsAvailable} lang={lang} variant="cpc" />
+                    setSensitivity={setSensitivity} available={patternsAvailable} onDaily={patternsOnDaily} lang={lang} variant="cpc" />
                 </div>
               )}
             </div>

@@ -65,6 +65,21 @@ export function pickPeriod(view, period, day, interval = view.interval) {
 /** Both at once, for a period pressed while the chart shows dates typed by hand. */
 export const showPeriod = (view, interval, period) => opening(view, { interval, period, opened: period, lastPeriod: period });
 
+// Built from moves of the price alone: no day to hang anything on.
+const WITHOUT_CALENDAR = new Set(["kagi", "point_figure", "renko"]);
+
+/**
+ * Daily candles, for what is read off them alone (chart patterns). From within the
+ * day a year of them: a shorter period seldom holds a finished figure. Weeks and
+ * months go to days as the D button does. A look that can carry a date is kept.
+ */
+export function openDaily(view, anchor = null, day) {
+  const within = Boolean(intervalMinutes(view.interval));
+  const next = within ? showPeriod(view, "D", FIRST_PERIOD) : pickInterval(view, "D", anchor, day);
+  const type = next.types.daily;
+  return WITHOUT_CALENDAR.has(type) || (within && !type) ? pickType(next, "candle", "D") : next;
+}
+
 /** The interval's own view. */
 export const restoreView = (view) => opening(view, { period: null, opened: null });
 

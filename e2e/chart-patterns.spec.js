@@ -3,6 +3,7 @@
 // difference from chance when there is one — and absent, with the reason, on
 // a security that trades too rarely to have shapes.
 import { test, expect } from "@playwright/test";
+import { every, minuteTrades, page as feedPage } from "./intraday-feed.js";
 import { MEMBER, signIn } from "./member.js";
 
 // The website shows a chart to a signed-in reader only.
@@ -17,7 +18,11 @@ const CHART_SECURITIES = {
     last_price: 17207, close_price: 17207, industry: "Telecommunications" },
   SQBN: { name: "SQB", company_name: "SQB", security_type: "stock",
     last_price: 40.95, close_price: 40.95, industry: "Banks" },
+  QZSM: { name: "Qizilqumsement", company_name: "Qizilqumsement", security_type: "stock",
+    last_price: 1283.44, close_price: 1283.44, industry: "Construction" },
 };
+
+const PEER = { ...SECURITY, name: "Aloqabank", company_name: "Aloqabank" };
 
 function priceHistory(startPrice = 6100) {
   const out = [];
@@ -69,10 +74,16 @@ function patternsBody(history, status = "AVAILABLE", sensitivity = "medium", tic
 async function mock(page, status, asked = [], ticker = TICKER) {
   const security = CHART_SECURITIES[ticker];
   const history = priceHistory(security.last_price * 6100 / SECURITY.last_price);
+  const trades = history.slice(-12).flatMap((x) => minuteTrades(x.date, every(4), security.last_price));
   await page.route("**/api/**", (route) => {
     const p = new URL(route.request().url()).pathname;
     const json = (body, code = 200) => route.fulfill({ status: code, contentType: "application/json", body: JSON.stringify(body) });
-    if (p === "/api/securities") return json({ ok: true, securities: { [ticker]: security } });
+    if (p === "/api/securities") return json({ ok: true, securities: { [ticker]: security, ALKB: PEER } });
+    if (p === "/api/market/stocks") return json({ stocks: [{ ticker, ...security }, { ticker: "ALKB", ...PEER }] });
+    if (p === "/api/quotes/series") return json({ ok: true, series: { ALKB: history.map((x) => [x.date, x.close, x.value]) } });
+    if (p === `/api/intraday/${ticker}`) {
+      return json({ ...feedPage(route.request().url(), history.at(-1).date, trades), minutes_from: trades[0].day });
+    }
     if (p === `/api/price-history/${ticker}`) return json({ ok: true, points: history, adjustments: [] });
     if (p === `/api/company/${ticker}/patterns`) {
       const level = new URL(route.request().url()).searchParams.get("sensitivity") || "medium";
@@ -152,6 +163,112 @@ test("a thin security gets no patterns and is told why", async ({ page }) => {
   await expect(list).toContainText("Паттерны не строятся");
   await expect(list).toContainText("59% свечей без внутридневного диапазона");
   await expect(page.locator(".company-price-chart")).toHaveAttribute("data-patterns", "0");
+});
+
+// 24.12.2026, QZSM on M5: the figures were greyed out and the button said «· 0», as if none were found.
+const FROM_MINUTES = [
+  { on: "extended", open: async (page) => { await page.goto("/chart/QZSM?type=candle&range=1m&iv=m5"); },
+    chart: ".ac-canvas", button: "ac-patterns", role: "button", pressed: "aria-pressed",
+    pick: async (page, name) => {
+      await page.getByTestId("advanced-chart-interval").click();
+      await page.locator(".ac-company-tools .ac-menu-item").filter({ hasText: new RegExp(`(^|\\D)${name}`) }).click();
+    } },
+  { on: "company", open: async (page) => {
+    await page.goto("/company/QZSM");
+    await page.getByTestId("company-chart-intervals").getByRole("button", { name: /^M5,/ }).click();
+  }, chart: ".company-price-chart", button: "company-chart-patterns", role: "menuitemcheckbox", pressed: "aria-checked",
+    pick: async (page, name) => {
+      await page.getByTestId("company-chart-intervals").getByRole("button", { name: new RegExp(`, ${name}$`) }).click();
+    } },
+];
+for (const { on, open, chart: canvas, button, role, pressed, pick } of FROM_MINUTES) {
+  for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 }]) {
+    test(`patterns asked for on minutes open the daily ${on} chart at ${viewport.width}px`, async ({ page }, testInfo) => {
+      await page.setViewportSize(viewport);
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await mock(page, "AVAILABLE", [], "QZSM");
+      await open(page);
+      const chart = page.locator(canvas);
+      await expect(chart).toHaveAttribute("data-chart-interval", "m5");
+      const patterns = page.getByTestId(button);
+      const item = (name) => page.locator(".pattern-menu").getByRole(role, { name, exact: true });
+      const figures = item("Фигуры"), candles = item("Свечные модели");
+      const list = page.getByTestId("pattern-list");
+      await patterns.click();
+      await item("Цикличность").click();
+      await expect(page.getByTestId("pattern-cycle")).toContainText("63");
+      await expect(patterns).not.toContainText("0");
+      await item("Цикличность").click();
+      await expect(page.locator(".pattern-menu-hint")).toHaveText(
+        "Фигуры и свечные модели считаются по дневным свечам — при выборе откроется график D");
+      await expect(page.locator(".pattern-menu").getByText("Высокая")).toBeVisible();
+
+      await figures.click();
+      await expect(chart).toHaveAttribute("data-chart-interval", "D");
+      await expect(chart).toHaveAttribute("data-chart-type", "candle");
+      await expect(chart).toHaveAttribute("data-patterns", "1");
+      await expect(list).toContainText("Двойная вершина");
+      await expect(page.getByRole("button", { name: "1Г", exact: true })).toHaveAttribute("aria-pressed", "true");
+      if (on === "extended") {
+        await expect(page).toHaveURL(/range=1y.*iv=D/);
+        await expect(patterns).toContainText("· 1");
+      }
+      // The menu is still open for the next pick.
+      await expect(figures).toHaveAttribute(pressed, "true");
+      await candles.click();
+      await expect(chart).toHaveAttribute("data-patterns", "2");
+      await page.screenshot({ path: testInfo.outputPath("patterns-from-minutes.png") });
+      await patterns.click();
+      await expect(page.locator(".pattern-menu")).toHaveCount(0);
+
+      // Back on minutes nothing is drawn, and the chart says why instead of a zero.
+      await pick(page, "5 минут");
+      await expect(chart).toHaveAttribute("data-chart-interval", "m5");
+      await expect(chart).toHaveAttribute("data-patterns", "0");
+      await expect(list).toContainText("Паттерны строятся по дневным свечам");
+      await expect(patterns).not.toContainText("0");
+      await patterns.click();
+      await expect(figures).toHaveAttribute(pressed, "false");
+      await candles.click();                                  // picks, never switches off
+      await expect(chart).toHaveAttribute("data-patterns", "2");
+      // An ordinary period press still closes the menu.
+      await page.getByRole("button", { name: "3М", exact: true }).click();
+      await expect(page.locator(".pattern-menu")).toHaveCount(0);
+      expect(errors).toEqual([]);
+    });
+  }
+}
+
+test("weeks, bricks and typed dates give way to daily patterns, a comparison does not", async ({ page }) => {
+  await mock(page, "AVAILABLE", [], "QZSM");
+  const chart = page.locator(".ac-canvas");
+  const patterns = page.getByTestId("ac-patterns");
+  const figures = page.locator(".pattern-menu").getByRole("button", { name: "Фигуры", exact: true });
+  for (const [view, interval] of [["type=candle&range=1y&iv=W", "W"], ["type=renko&range=1y&iv=D", "D"]]) {
+    await page.goto(`/chart/QZSM?${view}`);
+    await expect(chart).toHaveAttribute("data-chart-interval", interval);
+    await patterns.click();
+    await figures.click();
+    await expect(chart).toHaveAttribute("data-chart-interval", "D");
+    await expect(chart).toHaveAttribute("data-chart-type", "candle");
+    await expect(chart).toHaveAttribute("data-patterns", "1");
+  }
+  const today = new Date().toISOString().slice(0, 10);
+  const from = new Date(Date.now() - 200 * 864e5).toISOString().slice(0, 10);
+  await page.goto(`/chart/QZSM?type=candle&iv=W&from=${from}&to=${today}`);
+  await expect(chart).toHaveAttribute("data-chart-interval", "W");
+  await patterns.click();
+  await figures.click();
+  await expect(chart).toHaveAttribute("data-chart-interval", "D");
+  await expect(chart).toHaveAttribute("data-patterns", "1");
+  await expect(page).toHaveURL(new RegExp(`from=${from}&to=${today}.*iv=D`));
+
+  await page.goto("/chart/QZSM?type=line&range=1y&iv=D&cmp=ALKB");
+  await expect(chart).toHaveAttribute("data-series", /cmp:ALKB/);
+  await patterns.click();
+  await expect(figures).toBeDisabled();
+  await expect(page.locator(".pattern-menu-hint")).toHaveText("Уберите сравнение, чтобы включить фигуры и свечные модели");
 });
 
 // The page scrolling under a still pointer used to count as leaving the menu,

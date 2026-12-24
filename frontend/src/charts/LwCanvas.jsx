@@ -525,8 +525,14 @@ export default function LwCanvas({
     };
     // The chart stops the wheel events it takes, so what gets here is the page's.
     const onPageWheel = (event) => { paged = placeOf(event); };
-    const release = () => holdWheel(false);
-    const onEscape = (event) => { if (event.key === "Escape" && wheelRef.current.held) holdWheel(false, true); };
+    // Once the chart has had the wheel, the page's scroll before that is over: it
+    // must not keep the mouse from taking the wheel when it comes back.
+    const giveBack = (refused) => {
+      if (wheelRef.current.held) paged = null;
+      holdWheel(false, refused);
+    };
+    const release = () => giveBack(false);
+    const onEscape = (event) => { if (event.key === "Escape" && wheelRef.current.held) giveBack(true); };
     // The badges of the overlay lie over the canvas, not in it.
     const onBadgeWheel = (event) => {
       if (wheelRef.current.held && !boxRef.current.contains(event.target) && event.target.closest("button")) actRef.current.wheel(event);

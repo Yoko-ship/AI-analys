@@ -67,19 +67,26 @@ const AC_OHLC_TYPES = new Set(["candle", "bars", "heikin_ashi"]);
 
 const AC_COMPARISON_TYPES = new Set(["line", "area", "baseline", "columns"]);
 
-// Windows are CALENDAR DAYS, never bars — see lib/indicators.js for why that
+// Windows are CALENDAR DAYS, never sessions — see lib/indicators.js for why that
 // is a correctness matter here and not a preference. The labels say «дн.» so
-// the screen states the same window the calculation used.
+// the screen states the same window the calculation used; within the day it
+// counts the candles drawn, and the unit goes (acIndicatorLabel).
 const AC_INDICATORS = [
-  { key: "sma50", pane: "price", n: 50, color: "#3b82f6", label: ["SMA 50 дн.", "SMA 50 kun", "SMA 50d"] },
-  { key: "sma200", pane: "price", n: 200, color: "#8b5cf6", label: ["SMA 200 дн.", "SMA 200 kun", "SMA 200d"] },
-  { key: "ema50", pane: "price", n: 50, color: "#f59e0b", label: ["EMA 50 дн.", "EMA 50 kun", "EMA 50d"] },
-  { key: "ema200", pane: "price", n: 200, color: "#ec4899", label: ["EMA 200 дн.", "EMA 200 kun", "EMA 200d"] },
-  { key: "bb", pane: "price", n: 20, color: "#14b8a6", label: ["Полосы Боллинджера 20 дн.", "Bollinger 20 kun", "Bollinger Bands 20d"] },
-  { key: "rsi", pane: "sub", n: 14, color: "#22d3ee", label: ["RSI 14 дн.", "RSI 14 kun", "RSI 14d"] },
+  { key: "sma50", pane: "price", n: 50, color: "#3b82f6", label: ["SMA 50", "SMA 50", "SMA 50"], days: true },
+  { key: "sma200", pane: "price", n: 200, color: "#8b5cf6", label: ["SMA 200", "SMA 200", "SMA 200"], days: true },
+  { key: "ema50", pane: "price", n: 50, color: "#f59e0b", label: ["EMA 50", "EMA 50", "EMA 50"], days: true },
+  { key: "ema200", pane: "price", n: 200, color: "#ec4899", label: ["EMA 200", "EMA 200", "EMA 200"], days: true },
+  { key: "bb", pane: "price", n: 20, color: "#14b8a6", label: ["Полосы Боллинджера 20", "Bollinger 20", "Bollinger Bands 20"], days: true },
+  { key: "rsi", pane: "sub", n: 14, color: "#22d3ee", label: ["RSI 14", "RSI 14", "RSI 14"], days: true },
   { key: "macd", pane: "sub", color: "#f472b6", label: ["MACD 12/26/9", "MACD 12/26/9", "MACD 12/26/9"] },
   { key: "stoch", pane: "sub", n: 14, color: "#a3e635", label: ["Стохастик 14/3", "Stoxastik 14/3", "Stochastic 14/3"] },
 ];
+
+/** An indicator's name, with the unit of its window where that is days. */
+const acIndicatorLabel = (def, lang, withinDay) => {
+  const li = lang === "uz" ? 1 : lang === "en" ? 2 : 0;
+  return `${def.label[li]}${def.days && !withinDay ? [" дн.", " kun", "d"][li] : ""}`;
+};
 
 // The fundamentals the fact store actually holds, in statement order. The
 // reference offers twenty-five lines because it buys an estimates feed; these
@@ -121,4 +128,4 @@ function acFinancialAtDates(values, dates) {
   });
 }
 
-export { AC_COMPARISON_TYPES, AC_FIN_COLORS, AC_FIN_FIELDS, AC_FIN_MAX, AC_INDICATORS, AC_OHLC_TYPES, AC_SYNTHETIC_TYPES, AC_TYPES, AC_TYPE_ICONS, acFinIsRate, acFinancialAtDates };
+export { AC_COMPARISON_TYPES, AC_FIN_COLORS, AC_FIN_FIELDS, AC_FIN_MAX, AC_INDICATORS, AC_OHLC_TYPES, AC_SYNTHETIC_TYPES, AC_TYPES, AC_TYPE_ICONS, acFinIsRate, acFinancialAtDates, acIndicatorLabel };
