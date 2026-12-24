@@ -116,6 +116,26 @@ export const levelLine = (points, times, priceFormat, tones) => ({
     priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false },
 });
 
+/** The height of a volume column, out of 100, for each bar. Not decoration: on this
+ * market a move worth 40 000 сум and a move worth 400 млн are different events, and the
+ * price line cannot tell them apart. Money rather than share count, so a 2 сум share and
+ * a 23 000 сум one are on the same scale. A fourth root, against the 95th percentile,
+ * keeps small sessions readable beside rare block trades (the readout keeps the exact
+ * turnover); a session with no published volume keeps a neutral stub, so a gap reads
+ * as «no trades», not as a rendering bug. */
+export function volumeColumns(points, times, tones) {
+  const traded = points.map((p) => p.turnover || 0).filter((v) => v > 0).sort((a, b) => a - b);
+  const full = traded.length ? Math.max(1, traded[Math.floor((traded.length - 1) * 0.95)]) : 1;
+  return points.map((p, i) => {
+    const v = p.turnover || 0;
+    if (p.quiet) return { time: times[i] };
+    if (!v) return { time: times[i], value: 8, color: "rgba(127,127,127,0.35)" };
+    // A column has the colour of the last price move, as its candle does.
+    return { time: times[i], value: Math.max(20, Math.pow(Math.min(1, v / full), 0.25) * 100),
+      color: toneFill(tones[i], tones[i] ? 0.9 : 0.8) };
+  });
+}
+
 /** A bar the candle series can draw: a day without a range becomes a flat tick.
  * One that closed where it opened has no direction of its own and takes `tone`,
  * the last move before it (moveTones). */

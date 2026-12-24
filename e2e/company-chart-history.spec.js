@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from 'node:fs';
-import { drawn, every, minuteTrades, page as feedPage, plotColours, qzsmTrades, rolled, weekdays } from './intraday-feed.js';
+import { drawn, every, minuteTrades, page as feedPage, plotColours, qzsmTrades, rolled, volumeBand, weekdays } from './intraday-feed.js';
 
 const MIQE_HISTORY=JSON.parse(readFileSync(new URL('../tests/fixtures/miqe_price_history.json',import.meta.url),'utf8')).results;
 
@@ -832,7 +832,12 @@ test("a changed interval stays on the date in view and returns to the end with i
   await pick("M15");
   await expect.poll(bars).toBe(drawn(trades, 15, SESSIONS.slice(-5), { openDay: TODAY }));
   await chart.focus();
-  for (let i = 0; i < 4; i += 1) await page.keyboard.press("Shift+ArrowLeft");
+  // A pan is on screen two frames after its key: dates read sooner are of the view before it.
+  for (let i = 0; i < 4; i += 1) {
+    const before = await from();
+    await page.keyboard.press("Shift+ArrowLeft");
+    await expect.poll(async () => (await from()) < before).toBe(true);
+  }
   await expect(chart).toHaveAttribute("data-at-end", "false");
   const a = await from(), b = await to();
   await pick("M5");
@@ -932,6 +937,51 @@ for (const [theme, width] of [["dark", 1440], ["light", 390]])
     await expect(page.getByTestId("cpc-minute-note")).toContainText("цвет — по последнему изменению цены");
     await page.mouse.move(...await at(0.02, 0.4));
     await expect(line).toContainText("Сделок не было");
+    expect(errors).toEqual([]);
+  });
+
+// UZMK, 24.12.2026: beside one block trade the volume of every other minute was a pixel high, and candles ran over it.
+for (const [theme, width] of [["dark", 1440], ["light", 390]])
+  test(`ordinary volume is readable beside a block trade and clear of the candles (${theme}, ${width}px)`, async ({ page }, testInfo) => {
+    const trades = SESSIONS.slice(-3).flatMap((day) => minuteTrades(day, every(3, 600, day === TODAY ? 740 : 960)));
+    Object.assign(trades.at(-1), { quantity: 2000 });       // the others are of 1 to 3 shares
+    const { chart, pick, line, at, errors } = await openUrts(page, { ticker: "UZMK", theme, width, trades: () => trades });
+    const volume = async (on) => {
+      await page.getByTestId("company-chart-settings").click();
+      await page.locator(".cpc-settings-menu").getByLabel("Объём").setChecked(on);
+      await page.keyboard.press("Escape");
+      await page.mouse.move(0, 0);
+    };
+    const readable = async (name) => {
+      await expect.poll(async () => (await volumeBand(chart)).column, name).toBeGreaterThan(0.05);
+      const { band, price } = await volumeBand(chart);
+      expect(price, `${name}: the lowest candle ends above the columns`).toBeLessThan(band);
+      expect(price, `${name}: the price keeps its height`).toBeGreaterThan(0.6);
+    };
+    for (const [name, size] of [["M1", 1], ["M5", 5]]) {
+      await pick(name);
+      await expect(chart).toHaveAttribute("data-chart-interval", `m${size}`);
+      await page.mouse.move(0, 0);
+      await expect(line).toContainText("26,5 млн сум");      // the readout is of money, not of heights
+      await page.locator(".company-chart-wrap").screenshot({ path: testInfo.outputPath(`uzmk-volume-${name}-${theme}-${width}.png`) });
+      await readable(name);
+    }
+    await page.mouse.move(...await at(0.2, 0.4));
+    await expect(line).not.toContainText("26,5 млн сум");
+    const shown = await line.getAttribute("data-date");
+    const bar = rolled(trades, 5).find((b) => b.date === shown);
+    await expect(line).toContainText(`${bar.volume} шт / ${String(Math.floor(bar.value / 100 + 0.5) / 10).replace(".", ",")} тыс сум`);
+    await volume(false);
+    await expect(chart).toHaveAttribute("data-series", "level,price");
+    await expect.poll(async () => (await volumeBand(chart)).price).toBeGreaterThan(0.85);
+    await volume(true);
+    await expect(chart).toHaveAttribute("data-series", "level,price,volume");
+    await readable("M5 again");
+    await pick("D");
+    await expect(chart).toHaveAttribute("data-series", "price");
+    await volume(true);
+    await expect(chart).toHaveAttribute("data-series", "price,volume");
+    await readable("D");
     expect(errors).toEqual([]);
   });
 

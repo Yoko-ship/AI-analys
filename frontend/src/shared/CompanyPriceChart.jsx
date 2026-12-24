@@ -2,7 +2,7 @@ import {aggregateCompanyPricePoints} from "../charts/aggregatePricePoints.js";
 import { trackFeature } from "../lib/track.js";
 import React from "react";
 import { CHART_RANGES, QC_MAX, buildCompareAligned, chartRange } from "./priceChartModel.jsx";
-import { levelLine, moveTones, toneFill, DOWN as LW_DOWN, DOWN_FILL as LW_DOWN_FILL, DOWN_FILL_FAINT as LW_DOWN_FILL_FAINT, UP as LW_UP, UP_FILL as LW_UP_FILL, UP_FILL_FAINT as LW_UP_FILL_FAINT, calendarMA, customFormat as lwCustomFormat, heikinAshi as lwHeikinAshi, ohlcBar as lwOhlcBar, ohlcOk as lwOhlcOk, percentFormat as lwPercentFormat, priceFormatFor as lwPriceFormatFor, syntheticSeries as lwSyntheticSeries, toTime as lwTime, uniqueByTime as lwUniqueByTime } from "../charts/lwCore.js";
+import { levelLine, moveTones, volumeColumns, DOWN as LW_DOWN, DOWN_FILL as LW_DOWN_FILL, DOWN_FILL_FAINT as LW_DOWN_FILL_FAINT, UP as LW_UP, UP_FILL as LW_UP_FILL, UP_FILL_FAINT as LW_UP_FILL_FAINT, calendarMA, customFormat as lwCustomFormat, heikinAshi as lwHeikinAshi, ohlcBar as lwOhlcBar, ohlcOk as lwOhlcOk, percentFormat as lwPercentFormat, priceFormatFor as lwPriceFormatFor, syntheticSeries as lwSyntheticSeries, toTime as lwTime, uniqueByTime as lwUniqueByTime } from "../charts/lwCore.js";
 import { PatternList, PatternMenuItems, applyPatternOverlay, patternKey, patternOverlay, usePatterns } from "./Patterns.jsx";
 import { threshold as cfgThreshold } from "../lib/flags.js";
 import { LineType as LwLineType } from "lightweight-charts";
@@ -372,13 +372,15 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
         shownPatterns.find((sig) => patternKey(sig) === selectedPattern) || null));
     }
 
-    if ((barMinutes ? chartPrefs.minuteVolume : chartPrefs.volume) && !cmpOn && !synthetic) {
+    // Volume has the bottom quarter of the plot to itself. The margins of the price are
+    // set either way: the canvas keeps the last ones it was given.
+    const withVolume = (barMinutes ? chartPrefs.minuteVolume : chartPrefs.volume) && !cmpOn && !synthetic;
+    series.find((s) => s.key === "price").scale = { scaleMargins: { top: 0.08, bottom: withVolume ? 0.27 : 0.08 } };
+    if (withVolume) {
       series.push({
-        key: "volume", kind: "histogram",
-        // A column has the colour of the last price move, as its candle does.
-        data: points.map((p, i) => ({ time: times[i], value: p.turnover || 0, color: toneFill(tones[i], 0.45) })),
-        options: { priceScaleId: "vol", priceFormat: lwCustomFormat((v) => fmtCompact(v, lang), 1), lastValueVisible: false, priceLineVisible: false },
-        scale: { scaleMargins: { top: 0.82, bottom: 0 } },
+        key: "volume", kind: "histogram", data: volumeColumns(points, times, tones),
+        options: { priceScaleId: "vol", priceFormat: lwCustomFormat(() => ""), lastValueVisible: false, priceLineVisible: false },
+        scale: { scaleMargins: { top: 0.75, bottom: 0 } },
       });
     }
     return { series, main: "price", percent: cmpOn, hourly: Boolean(barMinutes), labels };

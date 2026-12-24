@@ -4,7 +4,7 @@ import { prepareMarketRows } from "../../lib/marketData.js";
 import React from "react";
 import { CHART_RANGES, QC_COLORS, QC_MAX, buildCompareAligned, quickComparePeers } from "../../shared/priceChartModel.jsx";
 import { spanChange } from "../../lib/periods.js";
-import { levelLine, moveTones, toneFill, DOWN as LW_DOWN, DOWN_FILL as LW_DOWN_FILL, DOWN_FILL_FAINT as LW_DOWN_FILL_FAINT, UP as LW_UP, UP_FILL as LW_UP_FILL, UP_FILL_FAINT as LW_UP_FILL_FAINT, customFormat as lwCustomFormat, heikinAshi as lwHeikinAshi, ohlcBar as lwOhlcBar, ohlcOk as lwOhlcOk, percentFormat as lwPercentFormat, priceFormatFor as lwPriceFormatFor, syntheticSeries as lwSyntheticSeries, toTime as lwTime, uniqueByTime as lwUniqueByTime } from "../../charts/lwCore.js";
+import { levelLine, moveTones, volumeColumns, DOWN as LW_DOWN, DOWN_FILL as LW_DOWN_FILL, DOWN_FILL_FAINT as LW_DOWN_FILL_FAINT, UP as LW_UP, UP_FILL as LW_UP_FILL, UP_FILL_FAINT as LW_UP_FILL_FAINT, customFormat as lwCustomFormat, heikinAshi as lwHeikinAshi, ohlcBar as lwOhlcBar, ohlcOk as lwOhlcOk, percentFormat as lwPercentFormat, priceFormatFor as lwPriceFormatFor, syntheticSeries as lwSyntheticSeries, toTime as lwTime, uniqueByTime as lwUniqueByTime } from "../../charts/lwCore.js";
 import { CompanyChartToolIcon } from "../../shared/CompanyPriceChart.jsx";
 import { AC_COMPARISON_TYPES, AC_FIN_COLORS, AC_FIN_FIELDS, AC_FIN_MAX, AC_INDICATORS, AC_OHLC_TYPES, AC_SYNTHETIC_TYPES, AC_TYPES, AC_TYPE_ICONS, acFinIsRate, acFinancialAtDates, acIndicatorLabel } from "../../shared/advancedChartModel.jsx";
 import { PatternList, PatternMenuItems, applyPatternOverlay, patternKey, patternOverlay, usePatterns } from "../../shared/Patterns.jsx";
@@ -653,27 +653,9 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
         }));
       }
 
-      // Volume. Not decoration: on this market a move worth 40 000 сум and a
-      // move worth 400 млн are different events, and the price line cannot
-      // tell them apart. Money rather than share count, so a 2 сум share and a
-      // 23 000 сум one are on the same scale. A fourth-root display keeps small
-      // sessions readable beside rare block trades (the readout keeps the exact
-      // turnover); a session with no published volume keeps a neutral stub, so
-      // a gap reads as «no trades», not as a rendering bug.
-      const volumeValues = points.map((p) => p.turnover || 0).filter((v) => v > 0).sort((a, b) => a - b);
-      const volumeScale = volumeValues.length
-        ? Math.max(1, volumeValues[Math.min(volumeValues.length - 1, Math.floor((volumeValues.length - 1) * 0.95))])
-        : 1;
       series.push({
         key: "volume", kind: "histogram", pane: 1,
-        data: points.map((p, i) => {
-          const v = p.turnover || 0;
-          if (p.quiet) return { time: times[i] };
-          if (!v) return { time: times[i], value: 8, color: "rgba(127,127,127,0.35)" };
-          // A column has the colour of the last price move, as its candle does.
-          return { time: times[i], value: Math.max(20, Math.pow(Math.min(1, v / volumeScale), 0.25) * 100),
-            color: toneFill(tones[i], tones[i] ? 0.9 : 0.8) };
-        }),
+        data: volumeColumns(points, times, tones),
         options: { priceLineVisible: false, lastValueVisible: false, priceFormat: lwCustomFormat(() => "") },
         // The axis stays (it prints nothing): hiding a pane's only price axis
         // trips the library's layout pass on a fresh canvas.

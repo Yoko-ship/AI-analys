@@ -98,3 +98,30 @@ export const plotColours = chart => chart.evaluate((root) => {
   }
   return count;
 });
+
+/** The volume columns and the price above them, read off the drawn plot in shares of its
+ * height: `column` is the median height of a column, `band` the top of the highest one and
+ * `price` the lowest pixel of a candle or of its level (both measured from the top). */
+export const volumeBand = chart => chart.evaluate((root) => {
+  const near = (data, i, to) => data[i + 3] >= 60 && to.every((v, k) => Math.abs(data[i + k] - v) <= 14);
+  let read = { column: 0, band: 1, price: 0 };
+  for (const canvas of root.querySelectorAll('canvas')) {
+    const box = canvas.getBoundingClientRect(), { width, height } = canvas;
+    if (box.width < root.getBoundingClientRect().width / 2 || box.height < 40) continue;
+    const { data } = canvas.getContext('2d').getImageData(0, 0, width, height);
+    const coloured = (x, y) => { const i = (y * width + x) * 4; return near(data, i, [238, 106, 96]) || near(data, i, [47, 197, 132]); };
+    const heights = [];
+    let price = 0;
+    for (let x = 0; x < width; x += 1) {
+      let y = height - 1;
+      while (y >= 0 && coloured(x, y)) y -= 1;
+      if (y < height - 1) heights.push(height - 1 - y);
+      while (y >= 0 && !coloured(x, y)) y -= 1;
+      price = Math.max(price, y + 1);
+    }
+    if (!price) continue;                                  // the crosshair's own canvas is empty
+    heights.sort((a, b) => a - b);
+    read = { column: (heights[heights.length >> 1] || 0) / height, band: 1 - (heights.at(-1) || 0) / height, price: price / height };
+  }
+  return read;
+});
