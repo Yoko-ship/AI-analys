@@ -26,8 +26,9 @@ export const intervalMinutes = (key) => BY_KEY.get(key)?.minutes ?? null;
 
 /**
  * The one table of what an interval shows (the owner's specification of 23.12.2026).
- * It opens on `sessions` days somebody traded on, or on the `opens` period; with
- * neither, on everything there is. A period is offered from `min` to `max` days
+ * It opens on `sessions` days somebody traded on (more while they are too few
+ * candles, LEAST_OPENED), or on the `opens` period; with neither, on everything
+ * there is. A period is offered from `min` to `max` days
  * long, and a wheel cannot zoom out past `ceiling`. `page` is how many days of
  * bars are asked for at a time.
  */
@@ -43,6 +44,10 @@ const RULES = {
   W: { min: 89 },
   M: { min: 181 },
 };
+
+// A minute interval opens on no fewer candles than this, the least the
+// specification calls readable: a morning begins with the traded day before it.
+const LEAST_OPENED = 60;
 
 // The longest each period can be; the shortest is a day or two less.
 const PERIOD_DAYS = { "1d": 1, "1w": 7, "1m": 31, "3m": 92, "6m": 183, "1y": 366, "3y": 1096, "5y": 1827, max: Infinity };
@@ -167,9 +172,13 @@ export function joinedCandles(bars) {
  * and `from`…`to` those in view at first. A bar marked `hourly` stands in for a
  * day that has no minutes. Such a day is never shown as the one day asked for:
  * 1Д, M1 and M3 are the latest session that has minutes of its own.
- * A period nobody traded in opens as the interval does by itself.
+ * A period nobody traded in opens as the interval does by itself: on its own
+ * number of sessions and, while those are under LEAST_OPENED candles, on whole
+ * earlier ones that have minutes of their own. `opened` is the { first, last } day
+ * this view opened on: until a later day trades it keeps its first one, so a
+ * refresh that makes today long enough does not move the chart.
  */
-export function intradayView({ bars: traded, daily = [], interval, period, asOf, anchor = null, now = new Date() }) {
+export function intradayView({ bars: traded, daily = [], interval, period, asOf, anchor = null, opened = null, now = new Date() }) {
   const rule = RULES[interval];
   const bars = withQuietBars(traded, intervalMinutes(interval), daily, sessionIsOpen(now) ? tashkentDay(now) : null);
   const own = bars.filter((bar) => !bar.hourly);
@@ -190,13 +199,18 @@ export function intradayView({ bars: traded, daily = [], interval, period, asOf,
   const days = [...new Set(source.map(dayOf))];
   // Hours alone are a few candles a day, whatever the interval is called.
   const count = Math.min(days.length, own.length ? rule.sessions : 10);
+  const startOf = (index) => source.findIndex((bar) => dayOf(bar) === days[index]);
   let first = days.length - count;
-  if (anchor) {
-    const viewed = days.findIndex((day) => day >= dayOf({ date: anchor }));
-    first = Math.max(0, Math.min(first, (viewed < 0 ? days.length - 1 : viewed) - Math.floor(count / 2)));
+  if (!anchor) {
+    const held = opened?.last === last ? days.indexOf(opened.first) : -1;
+    if (held >= 0) first = held;
+    else while (first > 0 && source.length - startOf(first) < LEAST_OPENED && !source[startOf(first) - 1].hourly) first -= 1;
+    return { source, from: startOf(first), to };
   }
+  const viewed = days.findIndex((day) => day >= dayOf({ date: anchor }));
+  first = Math.max(0, Math.min(first, (viewed < 0 ? days.length - 1 : viewed) - Math.floor(count / 2)));
   const after = firstAfter(source, days[first + count - 1]);
-  return { source, from: source.findIndex((bar) => dayOf(bar) === days[first]), to: after < 0 ? to : after - 1 };
+  return { source, from: startOf(first), to: after < 0 ? to : after - 1 };
 }
 
 /** The same for days, weeks and months, whose whole history is always loaded.
@@ -216,12 +230,13 @@ export function dailyView({ daily, interval, period, asOf, anchor = null }) {
 }
 
 /** The bars a view within the day cannot open without: `sessions` traded days,
- * and every day after `from`. */
+ * and every day after `from`. By itself no interval is sure of one session being
+ * enough (LEAST_OPENED), so the day before it is asked for too. */
 export function loadNeed({ interval, period, asOf, anchor = null }) {
   const rule = RULES[interval];
   if (anchor) return { sessions: 1, from: shifted(dayOf({ date: anchor }), -(rule.sessions ? rule.sessions * 2 + 7 : 16)) };
   const code = period || rule.opens;
-  if (!code || code === "1d") return { sessions: period ? 1 : rule.sessions, from: null };
+  if (!code || code === "1d") return { sessions: period ? 1 : Math.max(2, rule.sessions), from: null };
   return { sessions: 1, from: periodCutoff(code, asOf || tashkentDay(new Date())) };
 }
 

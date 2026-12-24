@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { drawn, every, minuteTrades, page as feedPage, rolled, withHours } from "./intraday-feed.js";
+import { drawn, every, minuteTrades, page as feedPage, rolled, weekdays, withHours } from "./intraday-feed.js";
 import { MEMBER, signIn } from "./member.js";
 
 // The website shows a chart to a signed-in reader only.
@@ -570,9 +570,7 @@ test("a year asked of a minute interval opens on its last day and goes back by h
 });
 
 // 24.12.2026, UZNF: M5 pressed over M1 candles, and only «Загрузка баров…» came of it.
-async function openStuck(page, stuck) {
-  const history = priceHistory();
-  const trades = history.slice(-12).flatMap((p) => minuteTrades(p.date, every(4), 642));
+async function openStuck(page, stuck, { history = priceHistory(), trades = history.slice(-12).flatMap((p) => minuteTrades(p.date, every(4), 642)) } = {}) {
   const asked = [];
   await page.route("**/api/**", async (route) => {
     const url = new URL(route.request().url());
@@ -606,6 +604,24 @@ test("the extended chart draws minutes on screen at any minute interval without 
     // Ten days fill M30, so the page before them is read ahead, under the finished chart.
     if (size !== 30) await expect(page.getByTestId("chart-loading-older")).toHaveCount(0);
   }
+});
+
+test("the extended chart opens a short morning with the traded day before it", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-12-24T05:20:00Z"));        // 10:20 in Tashkent
+  const history = weekdays("2026-12-24", 60).map((date) => ({ date, open: 6.4, high: 6.5, low: 6.3, close: 6.43, value: 1000 }));
+  const trades = history.slice(-12).flatMap((p) => minuteTrades(p.date, p.date === "2026-12-24" ? [600, 604, 619] : every(4), 642));
+  const { chart, bars, pick } = await openStuck(page, () => false, { history, trades });
+  const from = () => page.getByTestId("ac-visible-range").getAttribute("data-from");
+  await page.goto("/chart/UZNF?type=candle&iv=m1&range=auto");
+  for (const [name, size] of [["1 минута", 1], ["3 минуты", 3]]) {
+    if (size > 1) await pick(name);
+    await expect(chart).toHaveAttribute("data-chart-interval", `m${size}`);
+    await expect.poll(from).toBe("2026-12-23T10:00");
+    await expect.poll(bars).toBe(drawn(trades, size, ["2026-12-23", "2026-12-24"], { openDay: "2026-12-24" }));
+    await expect(chart).toHaveAttribute("data-at-end", "true");
+  }
+  await page.getByRole("button", { name: "1Д", exact: true }).click();
+  await expect.poll(from).toBe("2026-12-24T10:00");
 });
 
 test("the extended chart asks once more for bars that never come, then offers to retry", async ({ page }) => {

@@ -56,21 +56,26 @@ export function usePriceModel({ ticker, view, daily, asOf, lang, comparing = fal
   React.useEffect(() => { if (!waiting) shownRef.current = wanted; });
 
   const { interval, bars } = shown;
+  const viewKey = `${ticker}|${interval}|${shown.token}|${custom ? `${custom.from}|${custom.to}` : ""}`;
+  const openedRef = React.useRef(null);        // the days this view opened on (intradayView)
   const model = React.useMemo(() => {
-    if (bars) return intradayView({ bars, daily, interval, period: shown.opened, asOf, anchor: shown.anchor });
+    if (bars) return intradayView({ bars, daily, interval, period: shown.opened, asOf, anchor: shown.anchor,
+      opened: openedRef.current?.of === viewKey ? openedRef.current : null });
     if (custom) {
       const source = aggregateCompanyPricePoints(daily.filter((p) => String(p.date) >= custom.from && String(p.date) <= custom.to), interval);
       return { source, from: 0, to: source.length - 1, empty: !source.length };
     }
     return dailyView({ daily, interval, period: shown.opened, asOf, anchor: shown.anchor });
-  }, [bars, daily, interval, shown.opened, shown.anchor, asOf, custom?.from, custom?.to]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [viewKey, bars, daily, interval, shown.opened, shown.anchor, asOf, custom?.from, custom?.to]); // eslint-disable-line react-hooks/exhaustive-deps
   const { source } = model;
   const within = Boolean(bars);
+  React.useEffect(() => {
+    if (!waiting && within && source.length) openedRef.current = { of: viewKey, first: dayOf(source[model.from]), last: dayOf(source.at(-1)) };
+  }, [waiting, within, source, model, viewKey]);
   const rangeWindow = React.useMemo(() => source.slice(model.from, model.to + 1), [source, model]);
   // Kagi and the like are built from moves of the price alone.
   const tradedWindow = React.useMemo(() => rangeWindow.filter((bar) => !bar.quiet), [rangeWindow]);
 
-  const viewKey = `${ticker}|${interval}|${shown.token}|${custom ? `${custom.from}|${custom.to}` : ""}`;
   const viewKeyRef = React.useRef(viewKey);
   viewKeyRef.current = viewKey;
   const [visible, setVisible] = React.useState(null);

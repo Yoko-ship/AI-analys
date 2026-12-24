@@ -193,6 +193,50 @@ test("the view is made of filled sessions, and the hours standing in for a day a
   assert.equal(during.to - during.from + 1, 101);
 });
 
+// UZNF, 24.12.2026 at 10:20: M1 opened on the twenty minutes of the morning, with seven full sessions loaded.
+const MORNING = new Date("2026-12-24T05:20:00Z");
+const run = (day, from, to) => Array.from({ length: to - from }, (_, i) => bar(day, from + i, 6.43));
+const full = (day) => run(day, 600, 960);
+const uznf = (count, before = workdays("2026-12-23", 7).flatMap(full)) => [...before, ...run("2026-12-24", 600, 600 + count)];
+const morning = (interval, minutes, more = {}) => intradayView({ bars: rollUp(minutes.map((b) => ({ ...b })), Number(interval.slice(1))),
+  interval, period: null, asOf: "2026-12-24", now: MORNING, ...more });
+const edges = (view) => [view.source[view.from].date, view.source[view.to].date];
+
+test("a morning too short to read opens with the traded day before it, 1Д stays one day", () => {
+  assert.deepEqual(edges(morning("m1", uznf(20))), ["2026-12-23T10:00", "2026-12-24T10:19"]);
+  assert.deepEqual(edges(morning("m3", uznf(20))), ["2026-12-23T10:00", "2026-12-24T10:18"]);
+  for (const interval of ["m1", "m3", "m5"]) assert.deepEqual(daysIn(morning(interval, uznf(20), { period: "1d" })), ["2026-12-24"], interval);
+  assert.deepEqual(daysIn(morning("m5", uznf(20))), ["2026-12-23", "2026-12-24"]);
+  assert.deepEqual(daysIn(morning("m10", uznf(20))), ["2026-12-22", "2026-12-23", "2026-12-24"]);
+  // A week is still a week, and a date the reader was looking at is not widened.
+  assert.equal(daysIn(morning("m1", uznf(20), { period: "1w" })).length, 5);
+  assert.deepEqual(daysIn(morning("m1", uznf(20), { anchor: "2026-12-24T10:10" })), ["2026-12-24"]);
+});
+
+test("sixty candles are enough to open on, fifty-nine are not", () => {
+  assert.deepEqual(daysIn(morning("m1", uznf(59))), ["2026-12-23", "2026-12-24"]);
+  assert.deepEqual(daysIn(morning("m1", uznf(60))), ["2026-12-24"]);
+  // One early trade is one candle; the day before it is the last one traded on, not yesterday.
+  const rare = [...full("2026-11-30"), ...full("2026-12-02"), bar("2026-12-24", 605, 6.44)];
+  assert.deepEqual(daysIn(morning("m1", rare)), ["2026-12-02", "2026-12-24"]);
+});
+
+test("only days with minutes of their own are added to a short morning", () => {
+  const hours = [600, 660, 720].map((m) => bar("2026-12-23", m, 6.43, { hourly: true }));
+  assert.deepEqual(daysIn(morning("m1", uznf(20, [...full("2026-12-22"), ...hours]))), ["2026-12-24"]);
+  assert.deepEqual(daysIn(morning("m1", uznf(20, []))), ["2026-12-24"]);
+});
+
+test("the day a view opened on is kept while the session grows, and chosen again on a new one", () => {
+  const opened = { first: "2026-12-23", last: "2026-12-24" };
+  assert.deepEqual(daysIn(morning("m1", uznf(75), { opened })), ["2026-12-23", "2026-12-24"]);
+  assert.deepEqual(daysIn(morning("m1", uznf(75))), ["2026-12-24"]);
+  // Left open since yesterday evening, or on a day that is not loaded: decided afresh.
+  assert.deepEqual(daysIn(morning("m1", uznf(75), { opened: { first: "2026-12-22", last: "2026-12-23" } })), ["2026-12-24"]);
+  assert.deepEqual(daysIn(morning("m1", uznf(75), { opened: { first: "2026-11-02", last: "2026-12-24" } })), ["2026-12-24"]);
+  assert.deepEqual(daysIn(morning("m1", uznf(75), { opened, period: "1d" })), ["2026-12-24"]);
+});
+
 test("the line above the chart says that nobody traded instead of repeating a price", () => {
   const quiet = { ...bar("2026-12-23", 610, 13200), volume: 0, turnover: 0, quiet: true };
   for (const [lang, says] of [["ru", "Сделок не было"], ["uz", "Bitim bo‘lmagan"], ["en", "No trades"]]) {
@@ -213,6 +257,11 @@ test("a changed interval stays on the date that was viewed", () => {
 
 test("what has to be loaded before a view can open", () => {
   assert.deepEqual(loadNeed({ interval: "m30", period: null, asOf: "2026-12-23" }), { sessions: 10, from: null });
+  // The day before may have to be shown beside a short morning (it can be weeks back).
+  for (const interval of ["m1", "m3"]) {
+    assert.deepEqual(loadNeed({ interval, period: null, asOf: "2026-12-23" }), { sessions: 2, from: null });
+    assert.deepEqual(loadNeed({ interval, period: "1d", asOf: "2026-12-23" }), { sessions: 1, from: null });
+  }
   assert.deepEqual(loadNeed({ interval: "H", period: null, asOf: "2026-12-23" }), { sessions: 1, from: "2026-11-23" });
   assert.deepEqual(loadNeed({ interval: "H", period: "3m", asOf: "2026-12-23" }), { sessions: 1, from: "2026-09-23" });
   assert.equal(loadNeed({ interval: "m5", period: null, asOf: "2026-12-23", anchor: "2026-08-03T11:00" }).from < "2026-08-01", true);

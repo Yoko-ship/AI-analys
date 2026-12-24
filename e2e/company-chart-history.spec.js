@@ -287,7 +287,7 @@ const NOON = new Date("2026-12-23T07:20:00Z");           // 12:20 in Tashkent
 const LABELS = ["M1", "M3", "M5", "M10", "M15", "M30", "1ч", "D", "W", "M"];
 const PERIODS = ["1Д", "1Н", "1М", "3М", "6М", "YTD", "1Г", "3Г", "5Л", "Макс"];
 
-async function openUrts(page, { ticker = "URTS", theme = "dark", width = 1440, trades, hours = [], since = "2026-10-01", market, answer = null, clock = "fixed", sessions = SESSIONS, broken = () => false, now = NOON, asOf = TODAY, go = true } = {}) {
+async function openUrts(page, { ticker = "URTS", theme = "dark", width = 1440, trades, hours = [], since = "2026-10-01", market, answer = null, clock = "fixed", sessions = SESSIONS, broken = () => false, now = NOON, today = TODAY, asOf = today, go = true } = {}) {
   await page.setViewportSize({ width, height: 1000 });
   if (clock === "fixed") await page.clock.setFixedTime(now);
   else await page.clock.install({ time: now });
@@ -316,7 +316,7 @@ async function openUrts(page, { ticker = "URTS", theme = "dark", width = 1440, t
       asked.push(ask);
       if (answer) await answer(ask);
       if (broken()) return json({ ok: false, error: "x", points: [] });
-      const body = feedPage(url, TODAY, trades(), hours);
+      const body = feedPage(url, today, trades(), hours);
       const whole = body.points.length && !body.points.some((point) => point.hourly);
       return json({ ...body, minutes_from: since, ...(whole ? {} : { market_minutes: market }) });
     }
@@ -371,7 +371,7 @@ for (const [theme, width] of [["dark", 1440], ["light", 1440], ["dark", 390], ["
     await expect(button("D")).toHaveAttribute("aria-pressed", "true");
     await expect(periodButton("1Г")).toHaveAttribute("aria-pressed", "true");
     await expect(button("M5")).toHaveAccessibleName("M5, 5 минут");
-    for (const [label, days, size] of [["M1", 1, 1], ["M3", 1, 3], ["M5", 2, 5], ["M10", 3, 10], ["M15", 5, 15], ["M30", 10, 30]]) {
+    for (const [label, days, size] of [["M1", 1, 1], ["M3", 2, 3], ["M5", 2, 5], ["M10", 3, 10], ["M15", 5, 15], ["M30", 10, 30]]) {
       await pick(label);
       await expect(chart).toHaveAttribute("data-chart-interval", `m${size}`);
       await expect(chart).toHaveAttribute("data-chart-type", "candle");
@@ -862,7 +862,7 @@ test("minutes on screen are drawn at any minute interval without waiting for the
   await expect.poll(bars).toBe(first);
   await expect(loading(page)).toHaveCount(0);
   await watchLoading(page);
-  for (const [label, days, size] of [["M5", 2, 5], ["M3", 1, 3], ["M10", 3, 10], ["M15", 5, 15], ["M30", 10, 30]]) {
+  for (const [label, days, size] of [["M5", 2, 5], ["M3", 2, 3], ["M10", 3, 10], ["M15", 5, 15], ["M30", 10, 30]]) {
     await pick(label);
     await expect(chart).toHaveAttribute("data-chart-interval", `m${size}`);
     await expect.poll(bars).toBe(drawn(trades, size, SESSIONS.slice(-days), { openDay: TODAY }));
@@ -994,6 +994,67 @@ test("new minutes appear while the session is on, without moving the reader", as
   await page.clock.runFor(121_000);
   await expect.poll(() => line.getAttribute("data-date")).toBe("2026-12-23T12:28");
   expect(await to()).toBe(place);
+});
+
+// 24.12.2026, UZNF at 10:20: M1 opened on the twenty minutes of the morning and nothing before them.
+const THURSDAY = "2026-12-24", WEDNESDAY = "2026-12-23";
+const uptoThursday = (step, minutes) => [...weekdays(WEDNESDAY, 12).flatMap((day) => minuteTrades(day, every(step), 642)), ...minuteTrades(THURSDAY, minutes, 643)];
+const thursday = { ticker: "UZNF", today: THURSDAY, sessions: weekdays(THURSDAY, 60) };
+
+for (const [theme, width] of [["dark", 1440], ["light", 1440], ["dark", 390], ["light", 390]])
+  test(`a short morning opens with the traded day before it (${theme}, ${width}px)`, async ({ page }, testInfo) => {
+    const trades = uptoThursday(2, [600, 603, 604, 608, 615, 619]);
+    const { chart, errors, pick, period, bars, from, to } = await openUrts(page, { ...thursday, theme, width, trades: () => trades, now: new Date("2026-12-24T05:20:00Z") });
+    const reset = page.getByRole("button", { name: "Сбросить" });
+    const both = [WEDNESDAY, THURSDAY];
+    for (const [label, size] of [["M1", 1], ["M3", 3]]) {
+      await pick(label);
+      await expect(chart).toHaveAttribute("data-chart-interval", `m${size}`);
+      await expect.poll(from).toBe(`${WEDNESDAY}T10:00`);
+      expect((await to()).slice(0, 10)).toBe(THURSDAY);
+      await expect.poll(bars).toBe(drawn(trades, size, both, { openDay: THURSDAY }));
+      await expect(chart).toHaveAttribute("data-at-end", "true");
+      await expect(reset).toHaveCount(0);
+      if (size === 1) await page.locator(".company-chart-wrap").screenshot({ path: testInfo.outputPath(`uznf-morning-${theme}-${width}.png`) });
+      await period("1Д");                                  // one day is one day
+      await expect.poll(from).toBe(`${THURSDAY}T10:00`);
+      await period("1Д");
+      await expect.poll(from).toBe(`${WEDNESDAY}T10:00`);
+    }
+    await pick("M5");
+    await expect(chart).toHaveAttribute("data-chart-interval", "m5");
+    await expect(loading(page)).toHaveCount(0);
+    await expect.poll(bars).toBe(drawn(trades, 5, both, { openDay: THURSDAY }));
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
+test("the day before stays in view when the morning grows long enough by itself", async ({ page }) => {
+  let trades = uptoThursday(2, every(1, 600, 654));
+  const { chart, pick, period, bars, from, to } = await openUrts(page, { ...thursday, trades: () => trades, clock: "running", now: new Date("2026-12-24T05:55:00Z") });
+  await pick("M1");
+  await expect.poll(from).toBe(`${WEDNESDAY}T10:00`);
+  trades = [...trades, ...minuteTrades(THURSDAY, every(1, 654, 664), 643)];
+  await page.clock.runFor(121_000);
+  await expect.poll(to).toBe(`${THURSDAY}T11:03`);
+  expect(await from()).toBe(`${WEDNESDAY}T10:00`);
+  expect(await bars()).toBe(drawn(trades, 1, [WEDNESDAY, THURSDAY], { openDay: THURSDAY }));
+  await expect(chart).toHaveAttribute("data-at-end", "true");
+  await expect(page.getByRole("button", { name: "Сбросить" })).toHaveCount(0);
+  // Opened again, the hour of today is enough.
+  await period("1Д");
+  await period("1Д");
+  await page.clock.runFor(500);
+  await expect.poll(bars).toBe(drawn(trades, 1, [THURSDAY], { openDay: THURSDAY }));
+});
+
+test("the traded day before a short morning is found further back than one page", async ({ page }) => {
+  const sessions = ["2026-11-16", "2026-11-17", THURSDAY];
+  const trades = [...sessions.slice(0, 2).flatMap((day) => minuteTrades(day, every(30), 900)), ...minuteTrades(THURSDAY, [605], 900)];
+  const { asked, pick, from } = await openUrts(page, { ...thursday, ticker: "BECMP", sessions, trades: () => trades, now: new Date("2026-12-24T05:20:00Z") });
+  await pick("M1");
+  await expect.poll(from).toBe("2026-11-17T10:00");
+  expect(asked[0]).toEqual({ interval: 1, days: 14, before: null });
 });
 
 test("a comparison stays on daily closes, says why, and gives the interval back", async ({ page }) => {
