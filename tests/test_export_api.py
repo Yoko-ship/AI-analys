@@ -182,6 +182,20 @@ def test_reports_carry_full_sums_and_their_publication_date(client, statements):
     assert (quarter["quarter"], quarter["cumulative"], quarter["published_at"], quarter["revenue"]) == (1, True, None, None)
 
 
+@pytest.mark.parametrize("quarter,published,kept", [
+    (0, "2025-12-30T10:00:00", False), (0, "2026-01-02T10:00:00", True),
+    (4, "2025-10-27T10:00:00", False), (3, "2025-10-27T10:00:00", True), (3, "2025-09-29", False)])
+def test_a_report_cannot_be_published_before_its_period_ends(client, statements, quarter, published, kept):
+    """ALSM's fourth quarter of 2018 is listed as published on 2018-10-31: whatever that
+    date is, taking it would let a history test see a year's result two months early."""
+    figures = {"net_income": 5.0}
+    statements({"2025": figures} if not quarter else {}, {f"2025Q{quarter}": figures} if quarter else {},
+               [report(2025, quarter, published)])
+    (row,) = items(client, "/fundamentals", tickers="ALSM")
+    assert row["published_at"] == (published if kept else None)
+    assert (row["report_id"] is not None) is kept
+
+
 def test_figures_taken_from_a_later_filing_are_named(client, statements):
     statements({}, {"2025Q1": {"net_income": 2.0, "revenue": 3.0, "comparative_sources": {"revenue": {"url": "x"}},
                                "supplemental_sources": {"total_assets": {"url": "y"}}}}, [report(2025, 1, "2025-05-01")])

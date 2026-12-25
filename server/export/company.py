@@ -26,6 +26,11 @@ SHARE_ISSUE_CODE = 25
 ALL_ROWS = 1_000_000
 
 
+def _period_end(year: int, quarter: int) -> str:
+    month = (quarter or 4) * 3
+    return f"{year}-{month:02d}-{31 if month in (3, 12) else 30}"
+
+
 def _publications(ticker: str) -> dict[tuple[int, int], dict[str, Any]]:
     """The last publication of each period: before it, today's figures were not all public."""
     latest: dict[tuple[int, int], dict[str, Any]] = {}
@@ -33,6 +38,8 @@ def _publications(ticker: str) -> dict[tuple[int, int], dict[str, Any]]:
         if row["report_form"] != FORM or not row["published_at"] or not row["year"]:
             continue
         key = (int(row["year"]), int(row["quarter"] or 0))
+        if row["published_at"][:10] <= _period_end(*key):
+            continue  # not this period's filing, or not its date
         if key not in latest or row["published_at"] > latest[key]["published_at"]:
             latest[key] = row
     return latest
