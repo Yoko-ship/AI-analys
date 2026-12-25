@@ -145,7 +145,7 @@ def status() -> list[dict[str, Any]]:
     conn = storage.get_catalog_conn()
     try:
         return [{"dataset": name, **dict(conn.execute(
-            f"SELECT COUNT(*) AS rows, MAX(updated_at) AS updated_at FROM {table}").fetchone())}
+            f"SELECT COUNT(*) AS rows, strftime('%Y-%m-%dT%H:%M:%SZ', MAX(updated_at)) AS updated_at FROM {table}").fetchone())}
             for name, table in tables.items()]
     finally:
         conn.close()

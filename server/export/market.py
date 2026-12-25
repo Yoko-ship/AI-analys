@@ -46,11 +46,13 @@ def securities() -> list[dict[str, Any]]:
 
 
 def _priced(ticker: str, isin: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    version = adjustment_version(ticker)
     adjusted, _ = corporate_actions.adjust_history(
         rows, ticker, isin, date_key="trade_date", price_fields=tuple(PRICES.values()))
     return [{"ticker": ticker, "date": iso_day(row["trade_date"]),
              **{name: row.get(column) for name, column in PRICES.items()},
-             "volume": row.get("quantity"), "turnover": row.get("turnover")} for row in adjusted]
+             "volume": row.get("quantity"), "turnover": row.get("turnover"),
+             "adjustment_version": version} for row in adjusted]
 
 
 def _codes(tickers: list[str]) -> dict[str, str]:
@@ -65,8 +67,7 @@ def daily(tickers: list[str], since: date | None) -> list[dict[str, Any]]:
     rows = []
     for ticker, isin in codes.items():
         stored = history.get(isin) or []
-        version = adjustment_version(ticker)
-        rows.extend({**priced, "trades": raw.get("trade_count"), "adjustment_version": version}
+        rows.extend({**priced, "trades": raw.get("trade_count")}
                     for priced, raw in zip(_priced(ticker, isin, stored), stored)
                     if (priced["date"] or "") >= start)
     return rows

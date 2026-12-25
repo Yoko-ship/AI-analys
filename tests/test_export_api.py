@@ -6,6 +6,7 @@ reason, never as a number.
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -134,6 +135,7 @@ def test_hourly_prices(client):
     market_store.bulk_upsert_intraday_history([{**price(day, 900.0), "hour": 11}])
     (row,) = items(client, "/prices/hourly", tickers="ALSM")
     assert (row["hour"], row["close"], row["date"]) == (11, 900.0, date.today().isoformat())
+    assert row["adjustment_version"] == market.adjustment_version("ALSM")
 
 
 def test_splits_come_from_the_register(client):
@@ -146,7 +148,9 @@ def test_status_dates_every_dataset(client):
     body = client.get(ROOT + "/status", headers=HEADERS).json()
     rows = {r["dataset"]: r for r in body["items"]}
     assert body["as_of"] == "2026-01-06"
-    assert rows["prices_daily"]["rows"] == 1 and rows["prices_daily"]["updated_at"]
+    assert rows["prices_daily"]["rows"] == 1
+    updated = datetime.fromisoformat(rows["prices_daily"]["updated_at"])
+    assert updated.utcoffset() == timedelta(0) and datetime.now(timezone.utc) - updated < timedelta(minutes=1)
     assert rows["dividends"] == {"dataset": "dividends", "rows": 0, "updated_at": None}
 
 
