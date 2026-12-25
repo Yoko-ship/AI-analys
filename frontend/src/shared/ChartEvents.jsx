@@ -11,6 +11,9 @@ const LETTER = { dividend: "D", report: "E" };
 
 /** «Сплит 1:3», the name of a free issue too: to a holder and to the price it is one. */
 const splitName = (event, lang) => [lang === "uz" || lang === "en" ? "Split" : "Сплит", splitRatio(event.ratio)].filter(Boolean).join(" ");
+const splitKind = (event, lang) => (event.kind === "bonus"
+  ? { uz: "Bonus emissiya", en: "Bonus issue" }[lang] || "Бонусная эмиссия"
+  : { uz: "Aksiyalarni maydalash", en: "Share split" }[lang] || "Дробление акций");
 // The label's box has to be known before it is drawn, to keep its neighbours off it.
 const splitWidth = (name) => Math.ceil(name.length * 6.6) + 14;
 
@@ -78,9 +81,7 @@ function eventText(event, lang, eps = null) {
     const ratio = Number(event.ratio);
     const rows = [
       [t("Дата", "Sana", "Date"), day(event.date, lang)],
-      [t("Событие", "Hodisa", "Event"), event.kind === "bonus"
-        ? t("Бонусная эмиссия", "Bonus emissiya", "Bonus issue")
-        : t("Дробление акций", "Aksiyalarni maydalash", "Share split")],
+      [t("Событие", "Hodisa", "Event"), splitKind(event, lang)],
     ];
     if (ratio > 0) {
       rows.push([t("Коэффициент", "Koeffitsiyent", "Ratio"),
@@ -102,6 +103,29 @@ function eventText(event, lang, eps = null) {
   rows.push([income, money(event.income?.value), true],
     [t("Чистая прибыль", "Sof foyda", "Net profit"), money(event.net_income), true]);
   return { title: t("Отчёт НСБУ", "NSBU hisoboti", "NSBU report"), rows };
+}
+
+/**
+ * The splits of a chart in words under it: both charts open on a year, and an older
+ * split has its line and label out of sight. `splits` are what placeSplits returned.
+ */
+export function ChartSplitsNote({ splits, lang, className }) {
+  if (!splits.length) return null;
+  const t = (ru, uz, en) => (lang === "uz" ? uz : lang === "en" ? en : ru);
+  return (
+    <p className={className} data-testid="chart-splits-note">
+      {splits.map(({ event }, index) => (
+        <React.Fragment key={eventKey(event)}>
+          {index > 0 && "; "}
+          <b className="chart-split-name">{splitName(event, lang)}</b>
+          {event.kind === "bonus" && ` (${splitKind(event, lang).toLowerCase()})`} — {day(event.date, lang)}
+        </React.Fragment>
+      ))}
+      {t(". Пунктиром с подписью «Сплит» на графике отмечен этот день; цены до него пересчитаны на текущую акцию, на бирже они котировались в прежних долях.",
+        ". Grafikda bu kun “Split” yozuvli punktir chiziq bilan belgilangan; undan oldingi narxlar joriy aksiyaga qayta hisoblangan, birjada ular eski ulushlarda kotirovka qilingan.",
+        ". The dashed line labelled “Split” marks that day on the chart; prices before it are restated onto the current share, the exchange quoted them in the old units.")}
+    </p>
+  );
 }
 
 /**

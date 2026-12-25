@@ -30,7 +30,7 @@ const REPORT = { type: "report", date: dayAt(40), period: "2026Q3", period_end: 
 const SPLIT = { ex_date: dayAt(60), ratio: 3, kind: "bonus", factor: 0.33333333, source: "", points: 500 };
 const shown = (date) => date.split("-").reverse().join(".");
 
-async function mock(page, items, eps = (route) => route.fulfill({ json: { ok: true, eps: 12.5 } }), { adjustments = [], trades = [] } = {}) {
+async function mock(page, items, eps = (route) => route.fulfill({ json: { ok: true, eps: 12.5 } }), { adjustments = [], trades = [], ticker = TICKER, points = sessions } = {}) {
   await page.addInitScript(() => {
     localStorage.setItem("uz_stock_analyzer_token", "e2e-token");
     sessionStorage.setItem("uz_sponsor_seen", "1");
@@ -38,13 +38,13 @@ async function mock(page, items, eps = (route) => route.fulfill({ json: { ok: tr
   await page.route("**/api/**", (route) => {
     const path = new URL(route.request().url()).pathname;
     const json = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
-    if (path === "/api/securities") return json({ ok: true, securities: { [TICKER]: SECURITY } });
-    if (path === `/api/securities/${TICKER}/info`) return json({ ok: true, security: SECURITY });
-    if (path === `/api/price-history/${TICKER}`) return json({ ok: true, points: sessions, adjustments });
-    if (path === `/api/intraday/${TICKER}`) return json({ ...feedPage(route.request().url(), sessions.at(-1).date, trades), minutes_from: sessions[0].date });
-    if (path === `/api/company/${TICKER}/metrics`) return json({ ok: true, quality: { candles_enabled: true } });
-    if (path === `/api/company/${TICKER}/chart-events`) return items ? json({ ok: true, ticker: TICKER, items }) : json({}, 500);
-    if (path === `/api/company/${TICKER}/chart-events/eps`) return eps(route);
+    if (path === "/api/securities") return json({ ok: true, securities: { [ticker]: SECURITY } });
+    if (path === `/api/securities/${ticker}/info`) return json({ ok: true, security: SECURITY });
+    if (path === `/api/price-history/${ticker}`) return json({ ok: true, points, adjustments });
+    if (path === `/api/intraday/${ticker}`) return json({ ...feedPage(route.request().url(), points.at(-1).date, trades), minutes_from: points[0].date });
+    if (path === `/api/company/${ticker}/metrics`) return json({ ok: true, quality: { candles_enabled: true } });
+    if (path === `/api/company/${ticker}/chart-events`) return items ? json({ ok: true, ticker, items }) : json({}, 500);
+    if (path === `/api/company/${ticker}/chart-events/eps`) return eps(route);
     if (path === "/api/auth/me") return json({ user: { id: 1, email: "reader@example.com", full_name: "Reader" } });
     return json({});
   });
@@ -459,5 +459,81 @@ for (const [interval, step] of [["M5", 5], ["1ч", 60]]) {
     await page.locator(".range-btn", { hasText: /^1Н$/ }).click();
     await expect(pills(page)).toHaveText("Сплит 1:3");
     await expect(lines(page)).toHaveCount(1);
+  });
+}
+
+// URTS as the site serves it: the free issue of November 2024 is two years older
+// than the year both charts open on, so the text under them has to name it.
+const URTS = (() => {
+  const points = [];
+  for (let at = Date.UTC(2024, 0, 3); at <= Date.UTC(2026, 11, 25); at += 864e5) {
+    const day = new Date(at);
+    if (day.getUTCDay() % 6 === 0) continue;
+    const close = 3000 + points.length * 13;
+    points.push({ date: day.toISOString().slice(0, 10), open: close, high: close * 1.01, low: close * 0.99, close, value: 1e7 });
+  }
+  return { ticker: "URTS", points, adjustments: [{ ex_date: "2024-11-26", ratio: 5, kind: "bonus", factor: 0.2, source: "", points: 230 }] };
+})();
+const noScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
+
+for (const [name, path, notes] of [["company", "/company/URTS", ".company-chart-wrap"], ["advanced", "/chart/URTS", ".ac-notes"]]) {
+  for (const width of [1280, 390]) {
+    test(`${name} chart, ${width}px: URTS names its 1:5 split before the split is in view`, async ({ page }, info) => {
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.setViewportSize({ width, height: 844 });
+      await mock(page, [], undefined, URTS);
+      await page.goto(path);
+      const note = page.locator(notes).getByTestId("chart-splits-note");
+      await expect(note).toContainText("Сплит 1:5");
+      await expect(note).toContainText("26.11.2024");
+      await expect(note).toContainText("цены до него пересчитаны");
+      await expect(note).not.toContainText("×");
+      await expect(pills(page)).toHaveCount(0);                      // the opening year starts after it
+      expect(await noScroll(page)).toBe(true);
+      await note.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: info.outputPath(`note-${name}-${width}.png`) });
+
+      await page.locator(".range-btn, .ac-range-btn").filter({ hasText: /^3Г$/ }).click();
+      for (const interval of ["D", "W", "M"]) {
+        if (name === "advanced") await page.getByTestId("advanced-chart-interval").click();
+        await page.locator(name === "company" ? ".cpc-interval" : ".ac-menu-item").filter({ hasText: new RegExp(name === "company" ? `^${interval}$` : ` ${interval}$`) }).click();
+        await expect(pills(page)).toHaveText("Сплит 1:5");
+        await expect(note).toContainText("Сплит 1:5");
+      }
+      expect(await noScroll(page)).toBe(true);
+      expect(errors).toEqual([]);
+    });
+  }
+
+  test(`${name} chart: only a split with a drawn step is named, each by its own ratio`, async ({ page }) => {
+    const [bonus] = URTS.adjustments;
+    await mock(page, [], undefined, { ...URTS, adjustments: [{ ...bonus, ex_date: "2020-02-03", ratio: 7 }, bonus,
+      { ...bonus, ex_date: "2025-05-19", ratio: 1.5, kind: "split" }] });
+    await page.goto(path);
+    const note = page.getByTestId("chart-splits-note");
+    await expect(note).toContainText(/Сплит 1:5 \([^)]+\) — 26\.11\.2024; Сплит 2:3 — 19\.05\.2025/);
+    await expect(note).not.toContainText("1:7");
+  });
+
+  test(`${name} chart: a share that never split has neither note nor label`, async ({ page }) => {
+    await mock(page, [], undefined, { ...URTS, adjustments: [] });
+    await page.goto(path);
+    await expect(page.locator(name === "company" ? ".company-price-chart" : ".ac-canvas")).toBeVisible();
+    await expect(page.getByTestId("chart-splits-note")).toHaveCount(0);
+    await page.locator(".range-btn, .ac-range-btn").filter({ hasText: /^3Г$/ }).click();
+    await expect(pills(page)).toHaveCount(0);
+    await expect(page.getByText("Сплит", { exact: false })).toHaveCount(0);
+  });
+}
+
+for (const [lang, said] of [["uz", "Split 1:5 (bonus emissiya) — 26.11.2024. Grafikda"], ["en", "Split 1:5 (bonus issue) — Nov 26, 2024. The dashed line"]]) {
+  test(`the split is named under both charts in ${lang}`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem("uz_stock_analyzer_language", value), lang);
+    await mock(page, [], undefined, URTS);
+    for (const path of ["company", "chart"]) {
+      await page.goto(`${lang === "uz" ? "/uz" : ""}/${path}/URTS`);
+      await expect(page.getByTestId("chart-splits-note")).toContainText(said);
+    }
   });
 }

@@ -10,8 +10,8 @@ import { compact as fmtCompact } from "../lib/format.js";
 import { fmtRelVol, peerVolumeAt, relativeVolume } from "./volume.js";
 import { formatChangePercent } from "./format.jsx";
 import LwCanvas from "../charts/LwCanvas.jsx";
-import { ChartEventBadges, useChartEvents } from "./ChartEvents.jsx";
-import { eventKey, placeEvents, placeSplits } from "../lib/chartEvents.js";
+import { ChartEventBadges, ChartSplitsNote, useChartEvents } from "./ChartEvents.jsx";
+import { placeEvents, placeSplits } from "../lib/chartEvents.js";
 import { useProductObserver } from '../lib/useProductObservation.js';
 import { patternName } from "../lib/patterns.js";
 import { joinedCandles, CHART_INTERVALS, intervalMinutes } from "../lib/chartIntervals.js";
@@ -491,9 +491,6 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
   const dailyAverages = t("Среднее считается по дням — на часовых и минутных свечах не строится",
     "O‘rtacha kunlar bo‘yicha hisoblanadi — soatlik va daqiqalik shamlarda chizilmaydi",
     "The average is over days — it is not drawn on hourly or minute candles");
-  const kindLabel = (kind) => kind === "bonus"
-    ? t("бонусная эмиссия", "bonus emissiya", "bonus issue")
-    : t("дробление", "aksiyalarni maydalash", "split");
   const visFrom = visible ? points[visible.from]?.date : null;
   const visTo = visible ? points[visible.to]?.date : null;
   const ttRight = hover && hover.point.x > (hover.width || 800) * 0.62;
@@ -854,23 +851,7 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
         </p>
       )}
 
-      {chartPrefs.events && splits.length > 0 && (
-        <p className="cpc-adjust-note">
-          {t("Цены до этих дат пересчитаны на текущую акцию",
-             "Bu sanalargacha boʻlgan narxlar joriy aksiyaga qayta hisoblangan",
-             "Prices before these dates are restated onto the current share")}
-          {": "}
-          {splits.map(({ event }, i) => (
-            <React.Fragment key={eventKey(event)}>
-              {i > 0 && "; "}
-              {fmtDate(event.date, true)} — {kindLabel(event.kind)} ×{fmtFull(event.ratio)}
-            </React.Fragment>
-          ))}
-          {t(". На бирже они котировались в прежних долях.",
-             ". Birjada ular eski ulushlarda kotirovka qilingan.",
-             ". The exchange quoted them in the old units.")}
-        </p>
-      )}
+      {chartPrefs.events && <ChartSplitsNote splits={splits} lang={lang} className="cpc-adjust-note" />}
     </div>
   );
 }

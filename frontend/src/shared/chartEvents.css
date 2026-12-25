@@ -15,6 +15,7 @@
 .chart-event-card i.is-split { width: 10px; height: 10px; border-radius: 3px; background: var(--chart-event-split); }
 .chart-event-badge.is-split:hover > span, .chart-event-badge.is-split[aria-expanded="true"] > span { transform: scale(1.05); }
 .chart-event-badge.is-mixed > span { background: var(--chart-event-mixed); }
+.chart-split-name { color: var(--text-primary); white-space: nowrap; }
 .chart-event-card { position: absolute; z-index: 6; box-sizing: border-box; overflow-y: auto; padding: 10px 12px; border: 1px solid var(--border-hover, var(--border)); border-radius: 10px; background: var(--panel-strong); box-shadow: 0 8px 26px rgba(0, 0, 0, .28); color: var(--text-primary); font-size: 12px; line-height: 1.5; }
 .chart-event-card.is-pinned { pointer-events: auto; }
 .chart-event-card section + section { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }

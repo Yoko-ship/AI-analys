@@ -21,7 +21,7 @@ import { formatMarketChange, formatMarketNumber } from "../../shared/format.jsx"
 import { AdvancedChartRail, AdvancedCompareBar } from "./CompareRail.jsx";
 import LwCanvas from "../../charts/LwCanvas.jsx";
 import { SharePopover } from "../../shared/SharePopover.jsx";
-import { ChartEventBadges, useChartEvents } from "../../shared/ChartEvents.jsx";
+import { ChartEventBadges, ChartSplitsNote, useChartEvents } from "../../shared/ChartEvents.jsx";
 import { placeEvents, placeSplits } from "../../lib/chartEvents.js";
 import { useProductObserver } from '../../lib/useProductObservation.js';
 import { patternName } from "../../lib/patterns.js";
@@ -556,10 +556,11 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
   const priceColor = cmpOn ? LW_UP : isUp ? LW_UP : LW_DOWN;
 
   // A split explains the restated prices, so it stays with reports and dividends off.
+  const splits = React.useMemo(() => (synthetic ? [] : placeSplits(adjustments, points)), [adjustments, points, synthetic]);
   const eventBadges = React.useMemo(() => (synthetic ? []
-    : [...placeSplits(adjustments, points), ...(eventsOn ? placeEvents(chartEvents, points) : [])]
+    : [...splits, ...(eventsOn ? placeEvents(chartEvents, points) : [])]
       .map(({ event, index }) => ({ event, time: lwTime(points[index].date) }))),
-  [adjustments, chartEvents, eventsOn, points, synthetic]);
+  [chartEvents, eventsOn, points, splits, synthetic]);
 
   const spec = React.useMemo(() => {
     if (!enoughBars) return null;
@@ -1228,13 +1229,7 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
               {cmp.dropped.map((c) => c.ticker).join(", ")}
             </p>
           )}
-          {adjustments.length > 0 && (
-            <p className="muted">
-              {t("Пунктиром с подписью «Сплит» отмечены дробления и бонусные эмиссии; цены до них пересчитаны на текущую акцию.",
-                 "“Split” yozuvli punktir chiziq bilan maydalash va bonus emissiyalar belgilangan; ulardan oldingi narxlar qayta hisoblangan.",
-                 "The dashed lines labelled “Split” mark splits and bonus issues; prices before them are restated onto the current share.")}
-            </p>
-          )}
+          <ChartSplitsNote splits={splits} lang={lang} className="muted" />
           {finFields.length > 0 && (
             <p className="muted">
               {t("Годовой показатель нанесён на 31 декабря своего периода и держится до следующего отчёта — раньше его не существовало.",
