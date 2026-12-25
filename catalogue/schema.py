@@ -460,6 +460,18 @@ def _init_schema(conn: sqlite3.Connection) -> None:
 
             ON catalog_quote_history (isin, trade_date);
 
+        -- «Список сплитов» of uzse.uz as listed: the exchange's own date and
+        -- coefficient (new shares per old). See catalogue/exchange_splits.py.
+        CREATE TABLE IF NOT EXISTS catalog_exchange_splits (
+            isin          TEXT NOT NULL,
+            ticker        TEXT NOT NULL,
+            split_date    TEXT NOT NULL,
+            ratio         REAL NOT NULL,
+            first_seen_at TEXT NOT NULL DEFAULT (datetime('now')),
+            checked_at    TEXT NOT NULL DEFAULT (datetime('now')),
+            PRIMARY KEY (isin, split_date, ratio)
+        );
+
         -- Off-listing («Вне листинга», exchange market SMS) sessions, one row per
         -- security per day, from openinfo's OTC screener (source 'screener', the
         -- exchange's own daily figures) or rebuilt from its OTC trade feed

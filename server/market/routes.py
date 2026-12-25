@@ -166,6 +166,7 @@ async def api_market_audit() -> dict[str, Any]:
         history = await loop.run_in_executor(
             None, partial(catalogue_market_store.get_quote_history, sorted(tickers), 400))
         verdict["checks"].append(market_audit.history_check(history, tickers))
+        verdict["checks"].append(market_audit.splits_check(history))
     except Exception:  # noqa: BLE001 — the session verdict stands on its own
         http.logger.exception("history reference audit failed")
     return http._json_safe(verdict)

@@ -38,13 +38,19 @@ on 2026-12-25 against the resolutions behind them: an issue is here when the res
 pays for it out of the issuer's own profit and hands it to every holder in proportion.
 Known and left out, because no trade shows the session the exchange switched: BIOK
 (68979, one free share per share held, 2023-04-25) and AGMK (52671 and 54322, a share
-that does not trade). A new free issue has to be added here when it is registered.
+that does not trade).
+
+A new event arrives by itself: the evening run reads «Список сплитов» of every share on
+uzse.uz, catalogue/exchange_splits.py finds the first session on the new count in the stored
+prices, and ``use_exchange_splits`` puts the event beside the entries below. An event both
+name is applied once, by the entry here. A split the prices do not confirm is shown but
+restates nothing.
 """
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any, Iterable
+from typing import Any, Iterable, Mapping
 
 logger = logging.getLogger(__name__)
 
@@ -210,11 +216,92 @@ ISIN_TICKERS: dict[str, str] = {
 }
 
 
+@dataclass(frozen=True)
+class ExchangeSplit:
+    """One line of uzse.uz's «Список сплитов»: its date and coefficient (new shares per old).
+
+    ``matched`` names the entries of CORPORATE_ACTIONS (by ex_date) that are this event.
+    Otherwise ``ex_date`` is the first session the stored prices show on the new count, or
+    None when they show no such session: the line is then listed and restates no price.
+    """
+
+    ticker: str
+    isin: str
+    date: str
+    ratio: float
+    ex_date: str | None = None
+    matched: tuple[str, ...] = ()
+
+    @property
+    def source(self) -> str:
+        return f"https://uzse.uz/isu_infos/STK?isu_cd={self.isin}"
+
+
+# What the exchange lists, held in memory: actions_for is asked for every row of the board.
+_exchange: dict[str, tuple[ExchangeSplit, ...]] = {}
+_all: dict[str, tuple[ShareAction, ...]] = CORPORATE_ACTIONS
+_isins: dict[str, str] = ISIN_TICKERS
+
+
+def use_exchange_splits(splits: Mapping[str, tuple[ExchangeSplit, ...]]) -> bool:
+    """Take uzse.uz's list, by ticker; True when it changes how any price is restated."""
+    global _exchange, _all, _isins
+    merged = dict(CORPORATE_ACTIONS)
+    for ticker, rows in splits.items():
+        confirmed = [ShareAction(s.ex_date, s.ratio, "split", s.source)
+                     for s in rows if s.ex_date and not s.matched]
+        if confirmed:
+            merged[ticker] = tuple(sorted((*merged.get(ticker, ()), *confirmed), key=lambda a: a.ex_date))
+    changed = merged != _all
+    _exchange, _all = dict(splits), merged
+    _isins = {**{s.isin: ticker for ticker, rows in splits.items() for s in rows}, **ISIN_TICKERS}
+    return changed
+
+
+def exchange_splits() -> dict[str, tuple[ExchangeSplit, ...]]:
+    return _exchange
+
+
+def unrestated_splits() -> list[ExchangeSplit]:
+    """Splits uzse.uz lists whose first session the stored prices do not show."""
+    return [s for rows in _exchange.values() for s in rows if not s.matched and not s.ex_date]
+
+
+def all_actions() -> dict[str, tuple[ShareAction, ...]]:
+    """Every event prices are restated by, for every ticker that has one."""
+    return _all
+
+
 def actions_for(ticker: str | None) -> tuple[ShareAction, ...]:
     """Known share-count events for a ticker, oldest first."""
     if not ticker:
         return ()
-    return CORPORATE_ACTIONS.get(str(ticker).strip().upper(), ())
+    return _all.get(str(ticker).strip().upper(), ())
+
+
+def split_list(ticker: str) -> list[dict[str, Any]]:
+    """The events of one security as a reader sees them, oldest first: what prices are
+    restated by, with uzse.uz's own date where it lists the event, and what it lists besides."""
+    listed, own = _exchange.get(ticker, ()), []
+    items = []
+    for action in actions_for(ticker):
+        line = next((s for s in listed if action.ex_date in s.matched
+                     or (s not in own and not s.matched and (s.ex_date, s.ratio) == (action.ex_date, action.ratio))), None)
+        if line and not line.matched:
+            own.append(line)
+        # One line for two of our events has one date for both, so it dates neither.
+        items.append(_shown(action, line, dated=line is not None and len(line.matched) < 2, adjusted=True))
+    items.extend(_shown(ShareAction(s.date, s.ratio, "split", s.source), s, dated=True, adjusted=False)
+                 for s in listed if not s.matched and not s.ex_date)
+    return sorted(items, key=lambda i: i["exchange_date"] or i["ex_date"])
+
+
+def _shown(action: ShareAction, line: ExchangeSplit | None, *, dated: bool, adjusted: bool) -> dict[str, Any]:
+    return {"ex_date": action.ex_date, "ratio": round(action.ratio, 6), "kind": action.kind,
+            "factor": round(1.0 / action.ratio, 8), "source": action.source,
+            "exchange_date": line.date if line and dated else None,
+            "exchange_source": line.source if line else None,
+            "prices_adjusted": adjusted}
 
 
 def resolve_ticker(ticker: str | None, isin: str | None = None) -> str | None:
@@ -222,7 +309,7 @@ def resolve_ticker(ticker: str | None, isin: str | None = None) -> str | None:
     resolved = str(ticker or "").strip().upper()
     if resolved:
         return resolved
-    return ISIN_TICKERS.get(str(isin or "").strip().upper()) or None
+    return _isins.get(str(isin or "").strip().upper()) or None
 
 
 def _day_key(value: Any) -> str:

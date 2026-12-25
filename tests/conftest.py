@@ -36,6 +36,15 @@ def isolated_minute_history(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def no_exchange_splits():
+    """uzse.uz's list is kept in the process; one test's must not restate another's prices."""
+    import corporate_actions
+    corporate_actions.use_exchange_splits({})
+    yield
+    corporate_actions.use_exchange_splits({})
+
+
+@pytest.fixture(autouse=True)
 def no_geoip_download(monkeypatch):
     """An app started in a test must not fetch the visitor-geography database."""
     monkeypatch.setenv("GEOIP_REFRESH", "0")

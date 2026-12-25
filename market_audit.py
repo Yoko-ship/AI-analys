@@ -293,6 +293,23 @@ def history_check(history: dict[str, list[dict]], tickers: dict[str, str],
     return check
 
 
+def splits_check(history: dict[str, list[dict]]) -> dict[str, Any]:
+    """Splits uzse.uz lists inside the stored history that its prices do not show.
+
+    Their earlier prices are left as printed (catalogue/exchange_splits.py), so each is
+    either a coefficient that changed no price or a cliff on the chart: a person decides.
+    """
+    import corporate_actions
+
+    open_ = [s for s in corporate_actions.unrestated_splits()
+             if any(_day(r.get("trade_date")) < _day(s.date) for r in (history or {}).get(s.isin) or [])]
+    check = _check("exchange_splits_are_restated", not open_,
+                   f"{len(open_)} split(s) listed by uzse.uz have no matching step in the stored prices",
+                   {f"{s.ticker} {s.date} ×{s.ratio:g}" for s in open_})
+    check["blocking"] = False
+    return check
+
+
 def format_verdict(verdict: dict[str, Any]) -> str:
     """One log line per check — what a collector run prints when it disagrees."""
     lines = [f"market audit {'OK' if verdict.get('ok') else 'FAILED'} "

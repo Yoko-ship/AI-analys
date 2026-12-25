@@ -28,6 +28,7 @@ _SMALL_TABLES = (
     ('catalog_comparative_years', 'ticker, form, year, values_json, source_year, source_object_id, source_org_type, source_pub_date'),
     ('catalog_structured_quarters', 'ticker, year, quarter, values_json'),
     ('catalog_microfinance_forms', 'version'),
+    ('catalog_exchange_splits', 'isin, ticker, split_date, ratio'),  # per-share figures are restated by them
 )
 # An administrator's decisions in force; a draft or a rejection changes no figure.
 _REVIEW_TABLES = (

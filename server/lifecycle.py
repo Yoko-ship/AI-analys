@@ -6,6 +6,7 @@ import asyncio
 import migrations
 import os
 import reports_catalog as catalog_store
+import catalogue.exchange_splits as exchange_splits
 import catalogue.market_store as catalogue_market_store
 from server import parallel
 import server.catalog.jobs as catalog_jobs
@@ -103,6 +104,8 @@ async def _on_startup(app) -> None:
             http.logger.info("startup purge of off-session days: %s", removed)
     except Exception:
         http.logger.exception("startup purge of off-session days failed")
+    # Before anything reads a price: the splits uzse.uz lists, kept in memory from here on.
+    await asyncio.get_running_loop().run_in_executor(None, exchange_splits.refresh_quietly)
     # The visit record's table lives in the same Postgres as web auth; creating
     # it is additive and idempotent. A missing DATABASE_URL only disables
     # tracking — the site itself must never depend on it.

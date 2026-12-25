@@ -89,4 +89,4 @@ def hourly(tickers: list[str], since: date | None) -> list[dict[str, Any]]:
 
 def splits() -> list[dict[str, Any]]:
     return [{"ticker": ticker, "ex_date": action.ex_date, "ratio": round(action.ratio, 6), "kind": action.kind}
-            for ticker, actions in sorted(corporate_actions.CORPORATE_ACTIONS.items()) for action in actions]
+            for ticker, actions in sorted(corporate_actions.all_actions().items()) for action in actions]

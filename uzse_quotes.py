@@ -20,7 +20,8 @@ third-largest loser (KFSK -6.82%).
 the session's change / quantity / turnover, the session OHLC, the last trade with
 its date, and ~21 sessions of daily closing prices (including the carried-forward
 ones). That is everything the board needs, for every listed security, from the
-exchange itself.
+exchange itself. The page also carries «Список сплитов», the date and coefficient of
+each split of the share (``parse_splits``).
 """
 from __future__ import annotations
 
@@ -32,6 +33,7 @@ from typing import Any, Iterable
 import requests
 import corporate_actions
 from bs4 import BeautifulSoup
+from datetime import datetime
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
@@ -133,6 +135,39 @@ def _card_session(paper) -> dict[str, Any] | None:
         "high_price": _num(values.get("Максимальная цена")),
         "low_price": _num(values.get("Минимальная цена")),
     }
+
+
+def _splits(tables: list) -> list[dict[str, Any]] | None:
+    """The rows of «Список сплитов»; None when the page has no such table."""
+    table = _find_table(tables, first_label="Дата сплита", contains="Коэффициент сплита")
+    if table is None:
+        return None
+    found: dict[tuple[str, float], dict[str, Any]] = {}
+    for row in table.find_all("tr")[1:]:
+        cells = _cells(row)
+        ratio = _num(cells[1]) if len(cells) > 1 else None
+        try:
+            day = datetime.strptime(_iso_day(cells[0]) or "", "%Y%m%d").date().isoformat()
+        except (IndexError, ValueError):
+            continue
+        if ratio and ratio > 0 and ratio != 1:
+            found[(day, ratio)] = {"date": day, "ratio": ratio}
+    return [found[key] for key in sorted(found)]
+
+
+def parse_splits(html: str, isin: str) -> list[dict[str, Any]] | None:
+    """A share's splits, oldest first: ``[{date, ratio}]``, ratio = new shares per old.
+
+    [] is the exchange's answer that there were none. None means the page does not say:
+    it has no such table, or it is not this security's page (UZSE can serve another's).
+    """
+    soup = BeautifulSoup(html or "", "html.parser")
+    card = soup.select_one(".pid .isin")
+    link = soup.find("a", href=re.compile(r"/isu_infos/[^/]+/detail"))
+    named = card.get_text(strip=True) if card else link.get_text("\n", strip=True).split("\n")[0] if link else ""
+    if (named.upper() != isin.upper()) if named else (isin.upper() not in (html or "").upper()):
+        return None
+    return _splits(soup.find_all("table"))
 
 
 def parse_quote(html: str, isin: str | None = None, market: str = "STK") -> dict[str, Any] | None:
@@ -270,6 +305,7 @@ def parse_quote(html: str, isin: str | None = None, market: str = "STK") -> dict
         "last_price": last_price,
         "last_trade_date": last_trade_day,
         "history": closes,
+        "splits": _splits(tables),
         # NOTE: this page also carries an executions log ("Время | Цена | ...").
         # It is NOT parsed for the hourly series — the log cannot say which
         # trades were negotiated (T1) deals, and one block at an off-market
@@ -387,6 +423,20 @@ def fetch_quote(isin: str, market: str = "STK",
     return parse_quote(resp.text, isin=isin, market=market)
 
 
+def fetch_splits(isin: str, session: requests.Session | None = None) -> list[dict[str, Any]] | None:
+    """A share's splits from the page behind «Посмотреть сплиты», for a quote page
+    that does not carry the table itself."""
+    s = session or _session()
+    try:
+        resp = s.get(f"{UZSE_BASE}/isu_info_splits/STK", headers=_HTML_HEADERS,
+                     params={"isu_cd": isin, "locale": "ru"}, timeout=TIMEOUT)
+        resp.raise_for_status()
+    except requests.RequestException:
+        logger.warning("uzse splits fetch failed for %s", isin, exc_info=True)
+        return None
+    return parse_splits(resp.text, isin)
+
+
 def fetch_issue_detail(isin: str, session: requests.Session | None = None) -> dict[str, Any] | None:
     """Share count, class and issuer name for one ISIN (uzse's own registry).
 
@@ -425,7 +475,8 @@ def fetch_issue_detail(isin: str, session: requests.Session | None = None) -> di
 
 def fetch_session_quotes(targets: Iterable[tuple[str, str]], *, pace: float = 0.25,
                          with_detail: bool = True, settle: bool = False,
-                         outcome: dict[str, int] | None = None) -> list[dict[str, Any]]:
+                         outcome: dict[str, int] | None = None,
+                         splits: dict[str, dict] | None = None) -> list[dict[str, Any]]:
     """Quotes for the securities that traded in the latest session.
 
     ``targets``: ``[(isin, market)]`` — the exchange's own execution feed says
@@ -446,6 +497,10 @@ def fetch_session_quotes(targets: Iterable[tuple[str, str]], *, pace: float = 0.
     the second is a failure. The caller cannot tell them apart from the list.
     ``outcome["unread"]`` names the securities whose page could not be read, so a
     caller that waits and tries again asks only about those.
+
+    ``splits``, when given, is filled with what each share's page says of its splits,
+    ``{isin: {ticker, items}}`` with ``items`` as ``parse_splits`` returns them — for a
+    share that sat the session out too, which has no quote to carry them.
     """
     session = _session()
     out: list[dict[str, Any]] = []
@@ -475,6 +530,9 @@ def fetch_session_quotes(targets: Iterable[tuple[str, str]], *, pace: float = 0.
             consecutive += 1
             continue
         consecutive = 0
+        listed = quote.pop("splits", None)
+        if splits is not None and (market or "STK") == "STK":
+            splits[isin] = {"ticker": quote.get("ticker"), "items": listed}
         if not quote.get("traded") or not quote.get("trade_date"):
             settled = settled_quote(quote) if settle else None
             if settled is None:

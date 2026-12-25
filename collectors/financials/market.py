@@ -1,5 +1,6 @@
 """Financials market operations with explicit dependencies."""
 from __future__ import annotations
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import collectors.financials.delivery as collectors_financials_delivery
@@ -7,6 +8,8 @@ import collectors.financials.instruments as collectors_financials_instruments
 import collectors.financials.retry as collectors_financials_retry
 import collectors.financials.settings as collectors_financials_settings
 import os
+import time
+from collection_ops.model import receipt
 from collectors.api import get as collector_get
 import requests
 
@@ -101,6 +104,53 @@ def quotes_from_archive(targets: list[tuple[str, str]]) -> list[dict]:
     return rows
 
 
+def _now() -> datetime:
+    return datetime.now(timezone(timedelta(hours=5)))
+
+
+# Shares whose quote page carries no «Список сплитов» are asked for on the exchange's
+# separate page: a fifth of them an evening, so each once a working week (~25 requests).
+SPLITS_FROM_HOUR = 21
+SPLITS_EVENINGS = 5
+SPLITS_SECONDS = 5 * 60
+
+
+def _splits_due(found: dict[str, dict]) -> list[str]:
+    """The shares to ask about this evening, of those whose quote page did not say."""
+    unknown = sorted(isin for isin, share in found.items() if share.get("items") is None)
+    return unknown[_now().toordinal() % SPLITS_EVENINGS::SPLITS_EVENINGS]
+
+
+def push_splits(found: dict[str, dict]) -> None:
+    """Push what uzse.uz lists of each share's splits. After the quotes, and never at their
+    cost: whatever goes wrong here is said in a receipt and the run goes on."""
+    import uzse_quotes as uq
+
+    log = collectors_financials_settings.log
+    try:
+        read = {isin: share for isin, share in found.items() if share.get("items") is not None}
+        due = _splits_due(found) if _now().hour >= SPLITS_FROM_HOUR else []
+        if due:
+            session, begun, silent = uq._session(), time.monotonic(), 0
+            for isin in due:
+                if silent >= 5 or time.monotonic() - begun > SPLITS_SECONDS:
+                    break
+                items = uq.fetch_splits(isin, session=session)
+                silent = silent + 1 if items is None else 0
+                if items is not None:
+                    read[isin] = {**found[isin], "items": items}
+        listed = [{"isin": isin, "ticker": share["ticker"], "items": share["items"]}
+                  for isin, share in sorted(read.items()) if share["items"] and share.get("ticker")]
+        log.info("splits: %d of %d shares read, %d with splits", len(read), len(found), len(listed))
+        if due and not read:
+            receipt("uzse.uz/splits", ok=False,
+                    reason="No page of uzse.uz showed a readable list of splits; the stored lists stay.")
+        if listed:
+            collectors_financials_delivery._post("/api/admin/quotes", {"rows": [], "splits": listed})
+    except Exception:  # noqa: BLE001
+        log.exception("splits step failed")
+
+
 def push_quotes(stats: dict[str, dict], *, source: str = "uzse",
                 archive_quotes: list[dict] | None = None, exclude_isins: set[str] | None = None) -> int:
     """Read the exchange's own quote for each security that traded, and push it.
@@ -147,6 +197,7 @@ def push_quotes(stats: dict[str, dict], *, source: str = "uzse",
              len(targets), len(traded))
     quotes: list[dict] = []
     pending, settled, idle = list(targets), 0, 0
+    splits: dict[str, dict] = {}
     if source == "openinfo":
         from collectors.openinfo.market_fallback import fetch_quotes
         quotes = list(archive_quotes or [])
@@ -166,7 +217,7 @@ def push_quotes(stats: dict[str, dict], *, source: str = "uzse",
         pending = []
     for attempt in range(1, (collectors_financials_retry.RETRY_ATTEMPTS if source == "uzse" else 0) + 1):
         outcome: dict[str, Any] = {}
-        answered = uq.fetch_session_quotes(pending, settle=True, outcome=outcome)
+        answered = uq.fetch_session_quotes(pending, settle=True, outcome=outcome, splits=splits)
         quotes.extend(answered)
         settled += outcome.get("settled", 0)
         idle += outcome.get("idle", 0)
@@ -234,6 +285,8 @@ def push_quotes(stats: dict[str, dict], *, source: str = "uzse",
         # quiet one is months ago.
         collectors_financials_delivery._stamp_step("quotes", max((str(q.get("trade_date") or "") for q in quotes), default=""))
         status = audit_board() or status
+    if splits:
+        push_splits(splits)
     return status
 
 

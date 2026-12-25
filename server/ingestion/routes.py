@@ -6,7 +6,7 @@ from fastapi import APIRouter
 from fastapi import Depends
 from fastapi import HTTPException
 from functools import partial
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pydantic import AwareDatetime
 from pydantic import BaseModel
 from pydantic import Field
@@ -19,12 +19,15 @@ import hashlib
 import json
 import provenance
 import reports_catalog as catalog_store
+import catalogue.exchange_splits as exchange_splits
 import catalogue.facts as catalogue_facts
 import catalogue.financial_store as catalogue_financial_store
 import catalogue.market_store as catalogue_market_store
 import server.audit.jobs as audit_jobs
 import server.auth.access as auth_access
 import server.http as http
+import server.market.history as market_history
+import server.market.patterns as market_patterns
 
 
 router = APIRouter()
@@ -81,6 +84,25 @@ class SessionDeal(BaseModel):
         return self
 
 
+class ExchangeSplitLine(BaseModel):
+    date: date
+    ratio: float = Field(gt=0, allow_inf_nan=False)
+
+
+class ExchangeSplitList(BaseModel):
+    """One share's «Список сплитов» on uzse.uz, whole."""
+    isin: str = Field(min_length=12, max_length=12)
+    ticker: str = Field(min_length=1, max_length=80)
+    items: list[ExchangeSplitLine] = Field(default_factory=list, max_length=100)
+
+
+def _refresh_splits() -> None:
+    """Place the stored splits on the stored prices; drop what was built on the old answer."""
+    if exchange_splits.refresh():
+        market_history._HISTORY_CACHE.clear()
+        market_patterns._PATTERN_CACHE.clear()
+
+
 def _tashkent(moment: datetime) -> str:
     """The one form stored moments are compared in."""
     return moment.astimezone(timezone(timedelta(hours=5))).isoformat(timespec="microseconds")
@@ -98,6 +120,7 @@ class AdminQuotesRequest(BaseModel):
     intraday: list[dict[str, Any]] = Field(default_factory=list, max_length=20000)
     # One-minute bars; the collector sends them in batches of 5 000.
     minute_bars: list[dict[str, Any]] = Field(default_factory=list, max_length=20000)
+    splits: list[ExchangeSplitList] = Field(default_factory=list, max_length=2000)
 
 
 class AdminOtcRequest(BaseModel):
@@ -259,10 +282,21 @@ async def api_admin_quotes(
         except Exception as exc:
             http.logger.exception("admin minute-history upsert failed")
             errors.append({"stage": "minute_history", "reason": scrub(f"{type(exc).__name__}: {exc}")[:1000]})
+    splits = 0
+    if payload.splits or payload.history:
+        # New sessions too: a split is placed by the first one on the new share count.
+        try:
+            if payload.splits:
+                splits = await loop.run_in_executor(
+                    None, partial(exchange_splits.store, [s.model_dump(mode="json") for s in payload.splits]))
+            await loop.run_in_executor(None, _refresh_splits)
+        except Exception as exc:
+            http.logger.exception("admin exchange-splits update failed")
+            errors.append({"stage": "exchange_splits", "reason": scrub(f"{type(exc).__name__}: {exc}")[:1000]})
     audit_jobs._schedule_audit("ingest:quotes")
     return {"ok": True, "upserted": n, "history": days, "intraday": bars,
-            # The minute bars, under a name the collection report counts as a write.
-            "written": minutes,
+            # The minute bars and splits, under a name the collection report counts as a write.
+            "written": minutes + splits,
             **({"errors": errors} if errors else {})}
 
 

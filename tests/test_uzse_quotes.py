@@ -309,3 +309,73 @@ class TestNumbersAreReadInTheExchangesLocale:
     def test_grouped_thousands(self) -> None:
         assert uq._num("4,954,916.68") == pytest.approx(4_954_916.68)
         assert uq._num("100,000,000") == pytest.approx(100_000_000)
+
+
+class TestTheListOfSplits:
+    """«Список сплитов» as the exchange shows it for URTS: 25.11.2024 | 5.0000.
+
+    The markup is rebuilt from the labels a screenshot shows (2026-12-25), around a captured
+    page: the table is found by what its header says, so the tags around it do not matter.
+    """
+
+    URTS = "UZ7043200003"
+    HEAD = "<h4>Список сплитов</h4><table><thead><tr><th>Дата сплита</th><th>Коэффициент сплита</th></tr></thead><tbody>"
+
+    def table(self, *rows):
+        return self.HEAD + "".join(f"<tr><td>{d}</td><td>{r}</td></tr>" for d, r in rows) + "</tbody></table>"
+
+    def page(self, extra="", isin=URTS, ticker="URTS"):
+        page = _page("uqeq_cards").replace("UZ7042540003", isin).replace(">UQEQ<", f">{ticker}<")
+        # Ahead of the daily closes, whose header also starts with «Дата».
+        head, tail = page.split("</table>", 1)
+        return head + "</table>" + extra + tail
+
+    def test_the_urts_split(self):
+        assert uq.parse_splits(self.page(self.table(("25.11.2024", "5.0000"))), self.URTS) == [
+            {"date": "2024-11-25", "ratio": 5.0}]
+
+    def test_the_quote_beside_it_is_unchanged(self):
+        plain = uq.parse_quote(self.page(), isin=self.URTS)
+        split = uq.parse_quote(self.page(self.table(("25.11.2024", "5.0000"))), isin=self.URTS)
+        assert plain.pop("splits") is None
+        assert split.pop("splits") == [{"date": "2024-11-25", "ratio": 5.0}]
+        assert plain == split and plain["close_price"] == 75000
+
+    def test_no_table_is_unknown_and_an_empty_one_is_an_answer(self):
+        assert uq.parse_splits(self.page(), self.URTS) is None
+        assert uq.parse_splits("", self.URTS) is None
+        assert uq.parse_splits(self.page(self.table()), self.URTS) == []
+
+    def test_only_dated_real_coefficients_count_once_and_in_order(self):
+        rows = [("25.11.2024", "5.0000"), ("25.11.2024", "5.0000"), ("31.02.2024", "2.0"), ("—", "2.0"),
+                ("01.03.2023", "—"), ("02.03.2023", "0"), ("03.03.2023", "1.0000"), ("04.03.2020", "0.1000")]
+        assert uq.parse_splits(self.page(self.table(*rows)), self.URTS) == [
+            {"date": "2020-03-04", "ratio": 0.1}, {"date": "2024-11-25", "ratio": 5.0}]
+
+    def test_another_securitys_page_is_refused(self):
+        other = self.page(self.table(("25.11.2024", "5.0000")), isin="UZ7001100005")
+        assert uq.parse_splits(other, self.URTS) is None
+        assert uq.parse_splits(self.table(("25.11.2024", "5.0000")), self.URTS) is None
+
+    def test_the_separate_page_of_splits(self, monkeypatch):
+        body = f'<a href="/isu_infos/STK?isu_cd={self.URTS}">URTS</a>' + self.table(("25.11.2024", "5.0000"))
+        asked = []
+
+        class Session:
+            def get(self, url, **kw):
+                asked.append((url, kw["params"]["isu_cd"]))
+                return type("Page", (), {"text": body, "raise_for_status": lambda self: None})()
+
+        assert uq.fetch_splits(self.URTS, session=Session()) == [{"date": "2024-11-25", "ratio": 5.0}]
+        assert asked == [("https://uzse.uz/isu_info_splits/STK", self.URTS)]
+
+    @pytest.mark.parametrize("settle", [True, False])
+    def test_a_quiet_security_still_brings_its_splits(self, monkeypatch, settle):
+        page = self.page(self.table(("25.11.2024", "5.0000")))
+        monkeypatch.setattr(uq, "fetch_quote", lambda isin, market="STK", session=None:
+                            uq.parse_quote(page if market == "STK" else _page("ctfb3b2_cards"), isin=isin, market=market))
+        monkeypatch.setattr(uq, "fetch_issue_detail", lambda isin, session=None: None)
+        splits = {}
+        quotes = uq.fetch_session_quotes([(self.URTS, "STK"), ("UZ6059057AB6", "BND")], pace=0, settle=settle, splits=splits)
+        assert splits == {self.URTS: {"ticker": "URTS", "items": [{"date": "2024-11-25", "ratio": 5.0}]}}
+        assert all("splits" not in q for q in quotes)

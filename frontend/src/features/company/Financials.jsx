@@ -449,13 +449,13 @@ const FIN_DASHBOARDS = [
 // later choice of bars or table is still remembered under this new key.
 const FIN_DASHBOARD_KEY = "uz_fin_dashboard_v2";
 
-// The «Сплиты» sub-tab: the corporate-actions register every price series on
-// the site is back-adjusted by, shown as its own record. uzse.uz keeps the
-// same thing behind «Посмотреть сплиты» on the quote page, but lists only the
-// redenominations — this table also carries the free issues out of own funds,
-// because a holder's 3× on ALSM is the two together. For most securities the
-// honest content is «не зафиксировано», and that renders as a sentence, not
-// as an empty table.
+// The «Сплиты» sub-tab: the events every price series on the site is
+// back-adjusted by, shown as their own record — uzse.uz's «Список сплитов» with
+// its date and coefficient, and the verified issues it does not list, because a
+// holder's 3× on ALSM is the two together. A line of uzse.uz's that the prices
+// do not show says so and stays out of the total. For most securities the honest
+// content is «не зафиксировано», and that renders as a sentence, not as an empty
+// table.
 function CompanySplitsTable({ items, lang }) {
   const t = React.useCallback((ru, uz, en) => (lang === "uz" ? uz : lang === "en" ? en : ru), [lang]);
   const locale = lang === "en" ? "en-US" : "ru-RU";
@@ -476,6 +476,9 @@ function CompanySplitsTable({ items, lang }) {
   // «1 → 1,69» on its own is a riddle; the sentence beside it is the row.
   const effectLabel = (r) => {
     const n = Number(r.ratio) || 1;
+    if (n < 1) return t(`каждые ${fmtN(1 / n)} акций объединены в одну`,
+                        `har ${fmtN(1 / n)} ta aksiya bittaga birlashtirildi`,
+                        `every ${fmtN(1 / n)} shares were merged into one`);
     if (r.kind === "bonus") {
       const per100 = roundedDisplayValue((n - 1) * 100);
       return t(`держателю начислено ${fmtN(per100)} новых акций на каждые 100`,
@@ -489,7 +492,12 @@ function CompanySplitsTable({ items, lang }) {
   // The events compound: one pre-2024 ALKB share is 121 × 205/121 = 205 of
   // today's, and that product — not either row alone — is what explains the
   // step a reader remembers seeing in an unadjusted price.
-  const total = rows.reduce((acc, r) => acc * (Number(r.ratio) || 1), 1);
+  const restated = rows.filter((r) => r.prices_adjusted !== false);
+  const total = restated.reduce((acc, r) => acc * (Number(r.ratio) || 1), 1);
+  const ratioLabel = (n) => (n < 1 ? `${fmtN(1 / n)} → 1` : `1 → ${fmtN(n)}`);
+  const sources = (r) => [r.exchange_source, r.source]
+    .filter((href, i, all) => href && all.indexOf(href) === i)
+    .map((href) => <a key={href} href={safeHref(href)} target="_blank" rel="noreferrer">{href === r.exchange_source ? "uzse.uz" : "openinfo"} ↗</a>);
   return (
     <div className="panel fin-panel">
       <div className="fin-table-wrap">
@@ -500,33 +508,34 @@ function CompanySplitsTable({ items, lang }) {
               <th scope="col" className="splits-col-kind">{t("Событие", "Hodisa", "Event")}</th>
               <th scope="col" className="num splits-col-ratio">{t("Коэффициент", "Koeffitsiyent", "Ratio")}</th>
               <th scope="col">{t("Что произошло", "Nima bo'ldi", "What happened")}</th>
-              <th scope="col" className="splits-col-src">{t("Раскрытие", "Oshkor qilish", "Disclosure")}</th>
+              <th scope="col" className="splits-col-src">{t("Источник", "Manba", "Source")}</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((r, i) => (
               <tr key={i}>
-                <td>{fmtDate(r.ex_date)}</td>
+                <td>{fmtDate(r.exchange_date || r.ex_date)}</td>
                 <td><span className={`splits-kind splits-kind--${r.kind === "bonus" ? "bonus" : "split"}`}>{kindLabel(r.kind)}</span></td>
-                <td className="num">{`1 → ${fmtN(r.ratio)}`}</td>
-                <td className="splits-effect">{effectLabel(r)}</td>
-                <td className="splits-src">{r.source
-                  ? <a href={safeHref(r.source)} target="_blank" rel="noreferrer">openinfo ↗</a>
-                  : "—"}</td>
+                <td className="num">{ratioLabel(Number(r.ratio) || 1)}</td>
+                <td className="splits-effect">{effectLabel(r)}{r.prices_adjusted === false && t(
+                  "; цены до этой даты не пересчитаны: на графике этого сплита не видно",
+                  "; bu sanagacha narxlar qayta hisoblanmagan: grafikda bu split ko'rinmaydi",
+                  "; prices before this date are not restated: they show no such split")}</td>
+                <td className="splits-src">{sources(r).length ? sources(r) : "—"}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
       <p className="fin-note muted">
-        {rows.length > 1 && (
+        {restated.length > 1 && (
           <>{t("Итого одна акция до всех событий — это ", "Jami: barcha hodisalargacha bitta aksiya — bugungi ", "In total one pre-event share is ")}
             <strong>{fmtN(total)}</strong>
             {t(" сегодняшних. ", " ta aksiya. ", " of today's. ")}</>
         )}
-        {t("Дата — первая торговая сессия на новом количестве акций. Цены на графиках и в истории до этой даты уже пересчитаны на сегодняшнюю акцию; объёмы торгов не пересчитываются.",
-           "Sana — yangi aksiyalar sonidagi birinchi savdo sessiyasi. Grafiklardagi narxlar bugungi aksiyaga qayta hisoblangan; savdo hajmlari qayta hisoblanmaydi.",
-           "The date is the first session traded on the new share count. Prices on the charts and in the history before it are already restated onto today's share; traded volumes are not restated.")}
+        {t("Дата — из списка сплитов uzse.uz, а если события там нет — первая торговая сессия на новом количестве акций. Цены на графиках и в истории до этой сессии пересчитаны на сегодняшнюю акцию, если в строке не сказано иное; объёмы торгов не пересчитываются.",
+           "Sana — uzse.uz splitlar ro'yxatidan, u yerda bo'lmasa — yangi aksiyalar sonidagi birinchi savdo sessiyasi. Qatorda boshqacha aytilmagan bo'lsa, grafik va tarixdagi shu sessiyagacha bo'lgan narxlar bugungi aksiyaga qayta hisoblangan; savdo hajmlari qayta hisoblanmaydi.",
+           "The date comes from uzse.uz's list of splits or, for an event it does not list, is the first session traded on the new share count. Prices on the charts and in the history before that session are restated onto today's share unless the row says otherwise; traded volumes are not restated.")}
       </p>
     </div>
   );

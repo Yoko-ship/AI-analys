@@ -15,6 +15,8 @@ import os
 import threading
 from typing import Any, Callable, Iterable
 
+import corporate_actions
+
 logger = logging.getLogger(__name__)
 _turn = threading.Lock()  # batches take turns: the limit is the server's, not each batch's
 _active: ProcessPoolExecutor | None = None
@@ -39,7 +41,8 @@ def _tried(task: Callable, job: Any) -> tuple[Any, str | None]:
         return None, repr(exc)
 
 
-def _yield_to_requests() -> None:
+def _start(splits: dict) -> None:
+    corporate_actions.use_exchange_splits(splits)   # a new process has only the register
     try:
         os.nice(10)
     except (AttributeError, OSError):
@@ -56,7 +59,8 @@ def each(task: Callable, jobs: Iterable) -> list[tuple[Any, str | None]]:
         try:
             # spawn: a copy of a process with running threads can deadlock.
             with _turn, ProcessPoolExecutor(count, mp_context=multiprocessing.get_context("spawn"),
-                                            initializer=_yield_to_requests) as pool:
+                                            initializer=_start,
+                                            initargs=(corporate_actions.exchange_splits(),)) as pool:
                 _active = pool
                 try:
                     return [f.result() for f in [pool.submit(_tried, task, job) for job in jobs]]

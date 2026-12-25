@@ -36,6 +36,9 @@ until 60 days are stored (collectors/financials/trading.py). The days already in
 are listed in ``minute-history.json`` in the data directory; without that file
 the following evenings read them again. Sessions still waiting for their turn are
 shown from openinfo.uz meanwhile, which costs uzse.uz nothing.
+The splits of a share are read off its quote page at no cost; for the shares whose
+page does not show them, runs from 21:00 ask the page of splits, a fifth of the
+shares each evening: ~25 requests a run, five minutes at most (collectors/financials/market.py).
 Count the requests a schedule adds before adding one.
 """
 from __future__ import annotations

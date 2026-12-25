@@ -7,6 +7,7 @@ reason, never as a number.
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
+from functools import partial
 from types import SimpleNamespace
 
 import pytest
@@ -16,6 +17,7 @@ from fastapi.testclient import TestClient
 import api
 import catalogue.market_store as market_store
 import catalogue.storage as storage
+import corporate_actions
 import db
 import reports_catalog
 import securities_catalog
@@ -150,6 +152,15 @@ def test_hourly_prices(client):
 def test_splits_come_from_the_register(client):
     rows = items(client, "/splits")
     assert {"ticker": "ALSM", "ex_date": "2025-05-19", "ratio": 2.0, "kind": "split"} in rows
+
+
+def test_splits_the_exchange_confirmed_are_exported_and_the_others_are_not(client):
+    before = market.adjustment_version("IDLE")
+    split = partial(corporate_actions.ExchangeSplit, ticker="IDLE", isin="UZ7000000099", ratio=2.0)
+    corporate_actions.use_exchange_splits({"IDLE": (split(date="2020-01-10"), split(date="2026-11-10", ex_date="2026-11-11"))})
+    assert [r for r in items(client, "/splits") if r["ticker"] == "IDLE"] == [
+        {"ticker": "IDLE", "ex_date": "2026-11-11", "ratio": 2.0, "kind": "split"}]
+    assert market.adjustment_version("IDLE") != before
 
 
 def test_status_dates_every_dataset(client):

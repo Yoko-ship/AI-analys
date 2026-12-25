@@ -493,7 +493,7 @@
 .splits-kind { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: 999px; border: 1px solid color-mix(in srgb, currentColor 45%, transparent); }
 .splits-kind--split { color: var(--accent); background: var(--accent-light); }
 .splits-kind--bonus { color: var(--accent-2); background: color-mix(in srgb, currentColor 9%, transparent); }
-.splits-src a { color: var(--accent); font-size: 12.5px; font-weight: 600; text-decoration: none; }
+.splits-src a { display: block; color: var(--accent); font-size: 12.5px; font-weight: 600; text-decoration: none; }
 .splits-src a:hover { text-decoration: underline; }
 
 /* Nine chips now (1Н…Макс), so it wraps on the desktop rule too and not only in
