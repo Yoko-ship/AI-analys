@@ -104,9 +104,146 @@ test('the photo comes closer as the reader scrolls', async ({ page }) => {
   // The day photo under it moves the same way.
   const [day, night] = await page.locator('.landing-photo img').evaluateAll(all => ['lp-day', 'lp-night'].map(name => all.find(img => img.classList.contains(name)).style.transform));
   expect(day).toBe(night);
-  const edges = await photo.evaluate(el => { const r = el.getBoundingClientRect(); return r.top <= 0 && r.left <= 0 && r.bottom >= innerHeight && r.right >= innerWidth; });
-  expect(edges).toBe(true);
 });
+
+// Changing the theme swaps the photos in place: Registan must neither grow, shrink nor move.
+// Where a photo's whole picture lies in the window, also when its box shows only a part of it.
+const drawnPhotos = page => page.locator('.landing-photo img').evaluateAll(all => Object.fromEntries(all.map(img => {
+  const box = img.getBoundingClientRect(), frame = img.parentElement.getBoundingClientRect(), style = getComputedStyle(img);
+  const ratio = 2560 / 1615;
+  const [px, py] = style.objectPosition.split(' ').map(part => parseFloat(part) / 100);
+  const w = Math.max(box.width, box.height * ratio), h = w / ratio;
+  return [img.className, {
+    left: box.left + (box.width - w) * px - frame.left, top: box.top + (box.height - h) * py - frame.top, width: w, height: h,
+    frame: { width: frame.width, height: frame.height },
+  }];
+})));
+// The scene trails the wheel and the mouse; measurements wait until it rests.
+const settled = page => page.evaluate(() => new Promise(resolve => {
+  const image = document.querySelector('.lp-night');
+  let last = '', same = 0;
+  const look = () => { same = image.style.transform === last ? same + 1 : 0; last = image.style.transform; if (same > 8) resolve(); else requestAnimationFrame(look); };
+  look();
+}));
+// Where the photos lie does not depend on painting them, and painting a wide window on a
+// busy computer takes most of a test's time.
+const unpainted = page => page.addStyleTag({ content: '.landing-view, .landing-view * { visibility: hidden !important; }' });
+const photoBoxes = page => page.locator('.landing-photo img').evaluateAll(all => Object.fromEntries(all.map(img => {
+  const box = img.getBoundingClientRect(), style = getComputedStyle(img);
+  return [img.className, { box: [box.left, box.top, box.width, box.height].map(Math.round), position: style.objectPosition, sizes: img.sizes }];
+})));
+
+for (const [width, height] of [[390, 844], [768, 1024], [1280, 800], [1920, 1080]]) {
+  test(`the photo keeps its size and place when the theme changes at ${width}px`, async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+    await setupLanding(page, { theme: 'dark' });
+    await setupLandingMember(page);
+    await page.setViewportSize({ width, height });
+    await page.goto('/');
+    await expect.poll(() => shownPhoto(page)).toBe('night');
+    const before = await photoBoxes(page);
+    expect(before['lp-day'].sizes).toBe(before['lp-night'].sizes);
+    for (const [theme, photo] of [['light', 'day'], ['dark', 'night']]) {
+      await toggleTheme(page);
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      await expect.poll(() => shownPhoto(page)).toBe(photo);
+      expect(await photoBoxes(page)).toEqual(before);
+      expect(await fits(page)).toBe(true);
+    }
+    expect(errors).toEqual([]);
+  });
+}
+
+// The two files are framed differently, so equal boxes are not enough: the middle building
+// must stand at the same spot of the window. Both pictures are laid over each other as the
+// page draws them, and the best match of their outlines must be where they already are,
+// for the left and the right part of the building alike (a wrong size pulls them apart).
+for (const [width, height] of [[390, 844], [768, 1024], [1280, 800], [1920, 1080]]) {
+  test(`the day and the night photo show the middle building at the same spot at ${width}px`, async ({ page }) => {
+    await setupGuestLanding(page, { width, height });
+    await page.goto('/');
+    await expect(rows(page)).toHaveCount(6);
+    await unpainted(page);
+    for (const place of [0, 1, 'end']) {
+      if (place === 'end') await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      else await scrollStory(page, place);
+      await settled(page);
+      const drawn = await drawnPhotos(page);
+      // Every file size at the first place; where the page then moves, the smallest is enough.
+      for (const file of place === 0 ? ['1440', '2560', '3840'] : ['1440']) {
+        const shifts = await page.evaluate(async ({ file, day, night }) => {
+          const W = 480, H = 303, unit = W / night.width;
+          const outlines = async (selector, x, y, w, h) => {
+            const image = new Image();
+            image.src = document.querySelector(selector).srcset.split(',').map(part => part.trim().split(' ')).find(([, size]) => size === `${file}w`)[0];
+            await image.decode();
+            const canvas = Object.assign(document.createElement('canvas'), { width: W, height: H });
+            const context = canvas.getContext('2d', { willReadFrequently: true });
+            context.imageSmoothingQuality = 'high';
+            context.drawImage(image, x, y, w, h);
+            const { data } = context.getImageData(0, 0, W, H);
+            const light = Float32Array.from({ length: W * H }, (_, i) => Math.log1p(data[i * 4] * .3 + data[i * 4 + 1] * .59 + data[i * 4 + 2] * .11));
+            // How sharply the light changes, capped so that lamps do not outweigh the walls.
+            return light.map((_, i) => Math.min(.5, Math.abs((light[i + 1] || 0) - (light[i - 1] || 0)) + Math.abs((light[i + W] || 0) - (light[i - W] || 0))));
+          };
+          const under = await outlines('.lp-night', 0, 0, W, H);
+          const over = await outlines('.lp-day', (day.left - night.left) * unit, (day.top - night.top) * unit, day.width * unit, day.height * unit);
+          const sums = (left, right, dx, dy) => {
+            let n = 0, a = 0, b = 0, aa = 0, bb = 0, ab = 0;
+            for (let y = Math.round(.47 * H); y < .78 * H; y++) for (let x = Math.round(left * W); x < right * W; x++) {
+              const u = under[y * W + x], v = over[(y - dy) * W + x - dx] || 0;
+              n++; a += u; b += v; aa += u * u; bb += v * v; ab += u * v;
+            }
+            return [n, a, b, aa, bb, ab];
+          };
+          const alike = ([n, a, b, aa, bb, ab]) => (n * ab - a * b) / Math.sqrt((n * aa - a * a) * (n * bb - b * b));
+          const found = {};
+          for (let dy = -32; dy <= 32; dy++) for (let dx = -14; dx <= 14; dx++) {
+            const left = sums(.22, .475, dx, dy), right = sums(.475, .73, dx, dy);
+            for (const [part, values] of Object.entries({ left, right, whole: left.map((value, i) => value + right[i]) })) {
+              const score = alike(values);
+              if (!(found[part]?.score >= score)) found[part] = { score, x: dx / W, y: dy / H };
+            }
+          }
+          return found;
+        }, { file, day: drawn['lp-day'], night: drawn['lp-night'] });
+        const seen = `${file} at ${place}: ${JSON.stringify(shifts)}`;
+        expect(Math.abs(shifts.whole.x), seen).toBeLessThanOrEqual(.005);
+        expect(Math.abs(shifts.whole.y), seen).toBeLessThanOrEqual(.007);
+        expect(Math.abs(shifts.left.x - shifts.right.x), seen).toBeLessThanOrEqual(.0065);
+      }
+    }
+  });
+}
+
+// The photo drifts with the scroll and the mouse; its edge must never come into the frame.
+for (const [width, height] of [[390, 844], [768, 1024], [1024, 600], [1280, 800], [1920, 1080], [2560, 1080]]) for (const [part, places] of [['opening', [0, .5]], ['end', [1, 'end']]]) {
+  test(`neither photo shows its edge as the page moves at its ${part}, ${width}x${height}`, async ({ page }) => {
+    await setupGuestLanding(page, { width, height });
+    await page.goto('/');
+    await expect(rows(page)).toHaveCount(6);
+    await unpainted(page);
+    for (const place of places) {
+      if (place === 'end') await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      else await scrollStory(page, place);
+      for (const [x, y] of [[1, 1], [width - 2, height - 2]]) {
+        await page.mouse.move(x, y);
+        await settled(page);
+        const drawn = await drawnPhotos(page);
+        // A phone's photo ends in a solid fade to the page's colour. At the foot of the page,
+        // with the page's own shade over it too, nothing of its last twentieth can be seen.
+        const dim = await page.locator('.landing-dim').evaluate(el => Number(getComputedStyle(el).opacity));
+        for (const [name, photo] of Object.entries(drawn)) {
+          const hidden = width <= 640 && dim > .75 ? photo.frame.height / 20 : 0;
+          const gaps = { left: photo.left, top: photo.top, right: photo.frame.width - photo.left - photo.width, bottom: photo.frame.height - photo.top - photo.height - hidden };
+          expect(Object.entries(gaps).filter(([, gap]) => gap > .5), `${name} at ${place}, mouse ${x},${y}`).toEqual([]);
+        }
+      }
+    }
+  });
+}
 
 test('a reader who asked for less motion gets no opening, parallax or drifting stamp', async ({ page }) => {
   await setupGuestLanding(page, { motion: 'reduce' });
@@ -351,7 +488,7 @@ for (const width of [768, 1024, 1200, 1280, 1366, 1440, 1920]) test(`the day pho
   }
 });
 
-// The photos are drawn larger than the window (the day one 130% from 641px). The file the browser picks must hold
+// The photos are drawn larger than the window (120%). The file the browser picks must hold
 // as many pixels as the screen draws, or it is stretched and looks soft: a retina
 // laptop and wide monitors, in both themes.
 for (const theme of ['light', 'dark']) for (const [width, height, scale] of [[1440, 900, 2], [2560, 1440, 1], [1920, 1080, 1.5], [390, 844, 3]]) {

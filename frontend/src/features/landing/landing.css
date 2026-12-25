@@ -87,7 +87,7 @@ html:not(.js) :is(.landing-awaiting, .landing-leader) { display: none; } /* they
 /* Background layers, from the bottom up. Both photos are always there: the day below,
    the night above it under a mask, each with its own shades in its own colours. The
    theme only moves the mask, so the night comes down from the top over 1.4s («Сумерки»,
-   home page specification of 18.12.2026, changes 1 and 2). */
+   home page specification of 18.12.2026, change 2). */
 .landing-photo { position: fixed; inset: 0; z-index: 0; overflow: hidden; }
 .lp-layer, .lp-frame, .lp-scrim, .lp-frame::before, .lp-frame::after { position: absolute; inset: 0; }
 /* Each layer stacks on its own, so the day's shades stay under the night. */
@@ -104,12 +104,29 @@ html:not(.js) :is(.landing-awaiting, .landing-leader) { display: none; } /* they
   transition: -webkit-mask-position 1.4s cubic-bezier(.45, 0, .2, 1), mask-position 1.4s cubic-bezier(.45, 0, .2, 1);
 }
 html:not([data-theme="light"]) .lp-layer-night { -webkit-mask-position: 0 0; mask-position: 0 0; } /* night: all of it */
+/* One size and place for both photos, so Registan stands still when the theme changes.
+   The day file ends higher than the night one once it is in place (below), so both
+   hang a little low and its foot stays under the window while the photo drifts. */
 .landing-photo img {
-  position: absolute; left: 50%; max-width: none; object-fit: cover;
+  position: absolute; left: 50%; top: 57%; width: 120%; height: 120%; max-width: none; object-fit: cover; object-position: 50% 60%;
   transform: translate(-50%, -50%); will-change: transform; backface-visibility: hidden; animation: landing-appear 1.2s ease var(--opening, 0ms) backwards;
 }
-.landing-photo .lp-day { top: 50%; width: 116%; height: 116%; object-position: 50% 72%; }
-.landing-photo .lp-night { top: 50%; width: 116%; height: 116%; object-position: 50% 72%; }
+/* The two files are framed differently (assets/landing/artwork.md): laid on the night
+   photo, the day one is 98% of its size, 2.01% of its width to the right and 5.76% up.
+   Those shares hold only for the picture itself, so each box here is exactly the picture
+   that the rule above draws in it. Both grow around one point of the square (the day's
+   origin undoes its shift), so the scroll and the mouse do not part them either. */
+@supports (width: 1cqw) {
+  .lp-frame { container-type: size; }
+  .landing-photo img {
+    --photo: max(120cqw, 190.22cqh); /* 120% of the frame's width or height, the photo being 2560 × 1615 */
+    top: calc(69cqh - .0631 * var(--photo)); width: var(--photo); height: auto; aspect-ratio: 2560 / 1615;
+  }
+  .landing-photo .lp-day {
+    left: calc(50% + .0201 * var(--photo)); top: calc(69cqh - .1207 * var(--photo)); width: calc(.98 * var(--photo));
+    transform-origin: 47.95% 59.33%;
+  }
+}
 .lp-frame::before { content: ""; z-index: 1; background: rgba(var(--ln-shade), .13); }
 .lp-frame::after {
   content: ""; z-index: 1;
@@ -122,9 +139,8 @@ html:not([data-theme="light"]) .lp-layer-night { -webkit-mask-position: 0 0; mas
     linear-gradient(180deg, rgba(var(--ln-shade), .6) 0%, rgba(var(--ln-shade), 0) 26%, rgba(var(--ln-shade), 0) 64%, rgba(var(--ln-shade), .75) 100%);
 }
 @media (min-width: 641px) {
-  /* Change 1: the day photo was taken lower than the night one, so it is raised and
-     its sky and square fade into the cream page. */
-  .landing-photo .lp-day { top: 34%; width: 130%; height: 130%; object-position: 50% 84%; filter: saturate(.82) brightness(1.03); }
+  /* The day photo is softened, and its sky and square fade into the cream page. */
+  .landing-photo .lp-day { filter: saturate(.82) brightness(1.03); }
   .lp-layer-day .lp-frame::after {
     background:
       radial-gradient(120% 85% at 62% 55%, transparent 45%, rgba(var(--ln-shade), .75) 100%),
@@ -329,7 +345,6 @@ html.theme-dusk:has(.landing-view) header.topbar :is(a, button):not(.nav-dd-care
   .landing-leader-logo { justify-content: center; width: 56px; }
   .landing-view { font-size: 16px; }
   .lp-frame { bottom: auto; height: 64vh; height: 64svh; }
-  .landing-photo .lp-day, .landing-photo .lp-night { object-position: 50% 80%; }
   .lp-frame::before { display: none; }
   .lp-frame::after { background: linear-gradient(180deg, rgba(var(--ln-shade), .55) 0%, rgba(var(--ln-shade), 0) 30%, rgba(var(--ln-shade), 0) 62%, var(--ln-night) 100%); }
   .lp-scrim { background: linear-gradient(180deg, rgba(var(--ln-shade), .55) 0, rgba(var(--ln-shade), 0) 16%, rgba(var(--ln-shade), 0) 32%, rgba(var(--ln-shade), .9) 50%, rgba(var(--ln-shade), .97) 100%); }

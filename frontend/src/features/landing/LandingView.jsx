@@ -28,16 +28,15 @@ const LICENCE = 'https://creativecommons.org/licenses/by-sa/4.0/';
 const CC0 = 'https://creativecommons.org/publicdomain/zero/1.0/';
 // The scene holds both photos, day below and night above, and the theme only
 // lowers or lifts the night (landing.css): it comes down over the day like dusk.
-// Each photo is drawn larger than the window (116%, the day 130% on screens from
-// 641px, where it is raised), so a retina laptop or a wide monitor needs close to
-// 4000 pixels: below that the browser stretches the file and it looks soft. A photo
-// covers its box, so on a tall window its height decides how wide it is drawn: the
-// box's height times the photo's 1.585 proportion. The box is the window, or 64% of
-// it on phones.
-const PHONE_SIZES = '(max-width: 640px) max(116vw, 118vh)';
+// Both are drawn at one size, larger than the window (120%), so a retina laptop or a
+// wide monitor needs more than 4000 pixels, close to what the largest file has: with
+// much less the browser stretches it and it looks soft. A photo covers its box, so on
+// a tall window its height decides how wide it is drawn: the box's height times the
+// photo's 1.585 proportion. The box is the window, or 64% of it on phones.
+const SIZES = '(max-width: 640px) max(120vw, 122vh), max(120vw, 191vh)';
 const LAYERS = [
-  { name: 'day', sizes: `${PHONE_SIZES}, max(130vw, 206vh)`, srcSet: `${day1440} 1440w, ${day2560} 2560w, ${day3840} 3840w`, src: day1440 },
-  { name: 'night', sizes: `${PHONE_SIZES}, max(116vw, 184vh)`, srcSet: `${night1440} 1440w, ${night2560} 2560w, ${night3840} 3840w`, src: night1440 },
+  { name: 'day', srcSet: `${day1440} 1440w, ${day2560} 2560w, ${day3840} 3840w`, src: day1440 },
+  { name: 'night', srcSet: `${night1440} 1440w, ${night2560} 2560w, ${night3840} 3840w`, src: night1440 },
 ];
 
 // Every link is a real address, so the same markup works before and without
@@ -76,8 +75,8 @@ function LandingPage({ language, onNavigate, onOpenCompany, onOpenNews, market, 
   return <div className="landing-view" id="landing-top" style={{ '--opening': scene.introDelay }}>
     {/* Each layer carries its own shades, so the night's come down with it. */}
     <div className="landing-photo" ref={photo} aria-hidden="true">
-      {LAYERS.map(({ name, src, srcSet, sizes }) => <div className={`lp-layer lp-layer-${name}`} key={name}>
-        <div className="lp-frame"><img className={`lp-${name}`} src={src} srcSet={srcSet} sizes={sizes} width="2560" height="1615" alt="" decoding="async" fetchPriority="high" /></div>
+      {LAYERS.map(({ name, src, srcSet }) => <div className={`lp-layer lp-layer-${name}`} key={name}>
+        <div className="lp-frame"><img className={`lp-${name}`} src={src} srcSet={srcSet} sizes={SIZES} width="2560" height="1615" alt="" decoding="async" fetchPriority="high" /></div>
         <i className="lp-scrim" />
       </div>)}
     </div>

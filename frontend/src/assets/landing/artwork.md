@@ -14,6 +14,13 @@ The 3840 night photo is the 2560 one with the fine detail of the original
 laptop or a wide monitor draws the photo close to 4000 pixels wide; a smaller
 largest file makes it look soft.
 
+The day files are not framed quite like the night ones. For the middle building (portal,
+arcades, small domes) to stand at the same spot in both, the day photo is drawn at 98%
+of the night one's size, 2.01% of the width to the right and 5.76% of the width up;
+`landing.css` does that. The two photos were taken from different spots, so the side
+buildings and the large dome match only roughly. A new photo needs these shares measured
+again.
+
 The night photo may be used only while the page names its author, links the licence
 and says it was changed. The home page's footer does whenever that photo is on
 screen; do not remove that line. The day photo needs no credit under CC0, but the
