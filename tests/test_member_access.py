@@ -8,6 +8,7 @@ import server.auth.access as access
 
 def test_all_data_reads_require_a_member_including_future_routes():
     from server.auth.app_guest import _require_reader
+    from server.export.access import require_export_key
     from fastapi.routing import APIRoute
     # /api/landing is the home page's small public summary; what it may hold is
     # pinned in tests/test_landing_summary.py.
@@ -17,6 +18,10 @@ def test_all_data_reads_require_a_member_including_future_routes():
             continue
         path = route.path.replace('/api/v2/', '/api/', 1)
         if not path.startswith('/api/') or path.startswith(('/api/auth/', '/api/admin/', '/api/marketing/media/')) or path in public:
+            continue
+        if path.startswith('/api/export/'):
+            # Machine reads with their own key (tests/test_export_api.py).
+            assert require_export_key in [d.call for d in route.dependant.dependencies], route.path
             continue
         assert any(d.call in (access._require_user, _require_reader) for d in route.dependant.dependencies), route.path
 

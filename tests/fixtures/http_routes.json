@@ -8366,5 +8366,225 @@
       "_require_reader",
       "declare_freshness"
     ]
+  },
+  {
+    "path": "/api/export/v1/status",
+    "methods": [
+      "GET"
+    ],
+    "name": "export_status",
+    "dependencies": [
+      "require_export_key"
+    ]
+  },
+  {
+    "path": "/api/export/v1/securities",
+    "methods": [
+      "GET"
+    ],
+    "name": "export_securities",
+    "dependencies": [
+      "require_export_key"
+    ]
+  },
+  {
+    "path": "/api/export/v1/prices/daily",
+    "methods": [
+      "GET"
+    ],
+    "name": "export_daily_prices",
+    "dependencies": [
+      "require_export_key"
+    ]
+  },
+  {
+    "path": "/api/export/v1/prices/hourly",
+    "methods": [
+      "GET"
+    ],
+    "name": "export_hourly_prices",
+    "dependencies": [
+      "require_export_key"
+    ]
+  },
+  {
+    "path": "/api/export/v1/splits",
+    "methods": [
+      "GET"
+    ],
+    "name": "export_splits",
+    "dependencies": [
+      "require_export_key"
+    ]
+  },
+  {
+    "path": "/api/export/v1/fundamentals",
+    "methods": [
+      "GET"
+    ],
+    "name": "export_fundamentals",
+    "dependencies": [
+      "require_export_key"
+    ]
+  },
+  {
+    "path": "/api/export/v1/multiples",
+    "methods": [
+      "GET"
+    ],
+    "name": "export_multiples",
+    "dependencies": [
+      "require_export_key"
+    ]
+  },
+  {
+    "path": "/api/export/v1/dividends",
+    "methods": [
+      "GET"
+    ],
+    "name": "export_dividends",
+    "dependencies": [
+      "require_export_key"
+    ]
+  },
+  {
+    "path": "/api/export/v1/banks",
+    "methods": [
+      "GET"
+    ],
+    "name": "export_banks",
+    "dependencies": [
+      "require_export_key"
+    ]
+  },
+  {
+    "path": "/api/export/v1/events",
+    "methods": [
+      "GET"
+    ],
+    "name": "export_events",
+    "dependencies": [
+      "require_export_key"
+    ]
+  },
+  {
+    "path": "/api/export/v1/portfolio",
+    "methods": [
+      "GET"
+    ],
+    "name": "export_portfolio",
+    "dependencies": [
+      "require_export_key"
+    ]
+  },
+  {
+    "path": "/api/v2/export/v1/status",
+    "methods": [
+      "GET"
+    ],
+    "name": "export_status__v2",
+    "dependencies": [
+      "require_export_key"
+    ]
+  },
+  {
+    "path": "/api/v2/export/v1/securities",
+    "methods": [
+      "GET"
+    ],
+    "name": "export_securities__v2",
+    "dependencies": [
+      "require_export_key"
+    ]
+  },
+  {
+    "path": "/api/v2/export/v1/prices/daily",
+    "methods": [
+      "GET"
+    ],
+    "name": "export_daily_prices__v2",
+    "dependencies": [
+      "require_export_key"
+    ]
+  },
+  {
+    "path": "/api/v2/export/v1/prices/hourly",
+    "methods": [
+      "GET"
+    ],
+    "name": "export_hourly_prices__v2",
+    "dependencies": [
+      "require_export_key"
+    ]
+  },
+  {
+    "path": "/api/v2/export/v1/splits",
+    "methods": [
+      "GET"
+    ],
+    "name": "export_splits__v2",
+    "dependencies": [
+      "require_export_key"
+    ]
+  },
+  {
+    "path": "/api/v2/export/v1/fundamentals",
+    "methods": [
+      "GET"
+    ],
+    "name": "export_fundamentals__v2",
+    "dependencies": [
+      "require_export_key"
+    ]
+  },
+  {
+    "path": "/api/v2/export/v1/multiples",
+    "methods": [
+      "GET"
+    ],
+    "name": "export_multiples__v2",
+    "dependencies": [
+      "require_export_key"
+    ]
+  },
+  {
+    "path": "/api/v2/export/v1/dividends",
+    "methods": [
+      "GET"
+    ],
+    "name": "export_dividends__v2",
+    "dependencies": [
+      "require_export_key"
+    ]
+  },
+  {
+    "path": "/api/v2/export/v1/banks",
+    "methods": [
+      "GET"
+    ],
+    "name": "export_banks__v2",
+    "dependencies": [
+      "require_export_key"
+    ]
+  },
+  {
+    "path": "/api/v2/export/v1/events",
+    "methods": [
+      "GET"
+    ],
+    "name": "export_events__v2",
+    "dependencies": [
+      "require_export_key"
+    ]
+  },
+  {
+    "path": "/api/v2/export/v1/portfolio",
+    "methods": [
+      "GET"
+    ],
+    "name": "export_portfolio__v2",
+    "dependencies": [
+      "require_export_key"
+    ]
   }
 ]

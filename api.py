@@ -42,6 +42,7 @@ import server.company.routes as company_routes
 import server.comparison.routes as comparison_routes
 import server.currency.routes as currency_routes
 import server.http as http
+import server.export.routes as export_routes
 import server.ingestion.routes as ingestion_routes
 import server.landing.routes as landing_routes
 import server.hardening as hardening
@@ -261,6 +262,8 @@ include_member_router(app, data_quality_routes.router)
 # Public on purpose: the home page's small summary (tests/test_landing_summary.py).
 app.include_router(landing_routes.router)
 app.include_router(seo.router)
+
+app.include_router(export_routes.router)
 
 API_V2_ROUTES = _mount_v2_alias()
 
