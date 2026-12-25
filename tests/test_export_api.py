@@ -202,6 +202,26 @@ def test_an_unreliable_multiple_keeps_its_reason_and_loses_its_value(client, mon
                    "roe": None, "roe_status": "NO_DATA", "financial_period": "2025A"}
 
 
+def test_multiples_are_calculated_off_the_loop_that_serves_the_site(client, monkeypatch):
+    import asyncio
+    on_loop = []
+
+    async def inputs(ticker=None):
+        return {}
+
+    def payload(_inputs):
+        try:
+            asyncio.get_running_loop()
+            on_loop.append(True)
+        except RuntimeError:
+            on_loop.append(False)
+        return {"items": []}
+    monkeypatch.setattr(company.valuations, "_market_inputs", inputs)
+    monkeypatch.setattr(company.valuations, "_multiples_payload", payload)
+    assert items(client, "/multiples") == []
+    assert on_loop == [False]
+
+
 def test_dividends_are_restated_for_splits(client):
     import dividends
     dividends.replace_snapshot([{"ticker": "ALSM", "filing_id": "1", "decision_date": "2025-03-01",

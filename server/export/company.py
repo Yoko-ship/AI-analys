@@ -1,6 +1,7 @@
 """Statements, multiples, dividends, bank loans and events, each with its dates."""
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 
@@ -58,7 +59,9 @@ def fundamentals(tickers: list[str]) -> list[dict[str, Any]]:
 
 
 async def multiples() -> list[dict[str, Any]]:
-    payload = valuations._multiples_payload(await valuations._market_inputs())
+    inputs = await valuations._market_inputs()
+    # Seconds of arithmetic over every issuer: off the loop that serves the site.
+    payload = await asyncio.to_thread(valuations._multiples_payload, inputs)
     known, rows = shares(), []
     for item in payload["items"]:
         if item["ticker"] not in known:
