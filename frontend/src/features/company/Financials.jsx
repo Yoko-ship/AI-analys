@@ -6,6 +6,7 @@ import { reportPeriodLabel } from "../../lib/reportingLabels.js";
 import { finPeriodLabel, parseQPeriod, periodsWithData } from "./financialPeriods.js";
 import { passportRows } from "./passportRows.js";
 import { roundedDisplayValue } from "../../lib/format.js";
+import { shareActionName } from "../../lib/shareAction.js";
 import { nearestPointIndex } from "../../lib/geometry.js";
 import { continuousPoints } from "../../lib/financialHistory.js";
 import React from "react";
@@ -463,16 +464,13 @@ function CompanySplitsTable({ items, lang }) {
   const rows = items || [];
   if (rows.length === 0) return (
     <div className="panel" style={{ padding: 32, textAlign: "center" }}>
-      <p className="muted">{t("Сплитов и бонусных эмиссий по этой бумаге не зафиксировано",
-                              "Bu qog'oz bo'yicha splitlar va bonus emissiyalar qayd etilmagan",
-                              "No splits or bonus issues on record for this security")}</p>
+      <p className="muted">{t("Сплитов и бесплатных дополнительных эмиссий по этой бумаге не зафиксировано",
+                              "Bu qog'oz bo'yicha splitlar va bepul qo'shimcha emissiyalar qayd etilmagan",
+                              "No splits or free additional issues on record for this security")}</p>
     </div>
   );
   const fmtDate = (d) => (d ? new Date(d).toLocaleDateString(locale, { year: "numeric", month: "short", day: "numeric" }) : "—");
   const fmtN = (v) => Number(v).toLocaleString(locale, { maximumFractionDigits: 2 });
-  const kindLabel = (k) => (k === "bonus"
-    ? t("Бонусная эмиссия", "Bonus emissiya", "Bonus issue")
-    : t("Сплит", "Split", "Split"));
   // «1 → 1,69» on its own is a riddle; the sentence beside it is the row.
   const effectLabel = (r) => {
     const n = Number(r.ratio) || 1;
@@ -481,9 +479,9 @@ function CompanySplitsTable({ items, lang }) {
                         `every ${fmtN(1 / n)} shares were merged into one`);
     if (r.kind === "bonus") {
       const per100 = roundedDisplayValue((n - 1) * 100);
-      return t(`держателю начислено ${fmtN(per100)} новых акций на каждые 100`,
-               `har 100 aksiyaga ${fmtN(per100)} ta yangi aksiya qo'shildi`,
-               `${fmtN(per100)} new shares credited for every 100 held`);
+      return t(`держателю бесплатно начислено ${fmtN(per100)} новых акций на каждые 100`,
+               `har 100 aksiyaga ${fmtN(per100)} ta yangi aksiya bepul qo'shildi`,
+               `${fmtN(per100)} new shares credited free for every 100 held`);
     }
     return t(`каждая акция раздроблена на ${fmtN(n)}`,
              `har bir aksiya ${fmtN(n)} taga bo'lindi`,
@@ -515,7 +513,7 @@ function CompanySplitsTable({ items, lang }) {
             {rows.map((r, i) => (
               <tr key={i}>
                 <td>{fmtDate(r.exchange_date || r.ex_date)}</td>
-                <td><span className={`splits-kind splits-kind--${r.kind === "bonus" ? "bonus" : "split"}`}>{kindLabel(r.kind)}</span></td>
+                <td><span className={`splits-kind splits-kind--${r.kind === "bonus" ? "bonus" : "split"}`}>{shareActionName(r.kind, lang)}</span></td>
                 <td className="num">{ratioLabel(Number(r.ratio) || 1)}</td>
                 <td className="splits-effect">{effectLabel(r)}{r.prices_adjusted === false && t(
                   "; цены до этой даты не пересчитаны: на графике этого сплита не видно",

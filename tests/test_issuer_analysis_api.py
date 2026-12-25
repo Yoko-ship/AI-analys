@@ -232,6 +232,14 @@ def test_curated_share_action_is_exposed_with_its_real_fields(client, monkeypatc
     assert event["source_url"] == "https://source/action"
 
 
+@pytest.mark.parametrize("kind, title", [("split", "Share split"), ("bonus", "Free additional share issue")])
+def test_share_action_is_titled_by_what_the_issuer_did(client, monkeypatch, kind, title):
+    action = subject.corporate_actions.ShareAction("2026-01-15", 2.0, kind, "https://source/action")
+    monkeypatch.setattr(subject.corporate_actions, "actions_for", lambda ticker: (action,))
+    body = client.get("/api/v1/issuers/FACT/events").json()
+    assert [i["title"] for i in body["items"] if i["category"] == "share_count_change"] == [title]
+
+
 @pytest.mark.parametrize("lang", ["ru", "uz", "en"])
 def test_complete_ai_report_meets_length_and_traceability_contract(client, lang):
     body = client.get(f"/api/v1/issuers/FACT/ai-report?standard=nsbu&period=2026Q2&lang={lang}").json()

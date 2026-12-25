@@ -271,7 +271,7 @@ for (const [name, path, canvas, tip] of [["company", `/company/${TICKER}`, ".com
       const card = page.getByTestId("chart-event-card");
       await expect(card).toContainText("Сплит 1:3");
       await expect(card).toContainText(shown(SPLIT.ex_date));
-      await expect(card).toContainText("Бонусная эмиссия");
+      await expect(card).toContainText("Доп. эмиссия");
       await expect(card).toContainText(/Коэффициент\s*×3/);
       await expect(card).toContainText("Цены до этой даты пересчитаны на текущую акцию");
       await expect(card).not.toContainText(/НСБУ|Выручка|undefined|NaN/);
@@ -512,7 +512,7 @@ for (const [name, path, notes] of [["company", "/company/URTS", ".company-chart-
       { ...bonus, ex_date: "2025-05-19", ratio: 1.5, kind: "split" }] });
     await page.goto(path);
     const note = page.getByTestId("chart-splits-note");
-    await expect(note).toContainText(/Сплит 1:5 \([^)]+\) — 26\.11\.2024; Сплит 2:3 — 19\.05\.2025/);
+    await expect(note).toContainText(/Сплит 1:5 \(доп\. эмиссия\) — 26\.11\.2024; Сплит 2:3 — 19\.05\.2025/);
     await expect(note).not.toContainText("1:7");
   });
 
@@ -527,7 +527,7 @@ for (const [name, path, notes] of [["company", "/company/URTS", ".company-chart-
   });
 }
 
-for (const [lang, said] of [["uz", "Split 1:5 (bonus emissiya) — 26.11.2024. Grafikda"], ["en", "Split 1:5 (bonus issue) — Nov 26, 2024. The dashed line"]]) {
+for (const [lang, said] of [["uz", "Split 1:5 (qo'shimcha emissiya) — 26.11.2024. Grafikda"], ["en", "Split 1:5 (additional issue) — Nov 26, 2024. The dashed line"]]) {
   test(`the split is named under both charts in ${lang}`, async ({ page }) => {
     await page.addInitScript((value) => localStorage.setItem("uz_stock_analyzer_language", value), lang);
     await mock(page, [], undefined, URTS);

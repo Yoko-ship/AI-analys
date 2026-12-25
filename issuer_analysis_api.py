@@ -270,7 +270,7 @@ def _events(issuer: dict[str, Any]) -> list[dict[str, Any]]:
         items.append({
             "id": f"share-action:{ticker}:{action.ex_date}",
             "category": "share_count_change",
-            "title": "Share split" if action.kind == "split" else "Bonus share issue",
+            "title": "Share split" if action.kind == "split" else "Free additional share issue",
             "event_date": action.ex_date,
             "effective_date": action.ex_date,
             "materiality": "high",

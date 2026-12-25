@@ -2,6 +2,7 @@ import React from "react";
 import { dataFetch as fetch } from "../session/dataFetch.js";
 import { eventKey, layoutBadges, periodLabel, splitRatio } from "../lib/chartEvents.js";
 import { compact, price } from "../lib/format.js";
+import { shareActionName } from "../lib/shareAction.js";
 import "./chartEvents.css";
 
 const NO_EVENTS = [];
@@ -12,7 +13,7 @@ const LETTER = { dividend: "D", report: "E" };
 /** «Сплит 1:3», the name of a free issue too: to a holder and to the price it is one. */
 const splitName = (event, lang) => [lang === "uz" || lang === "en" ? "Split" : "Сплит", splitRatio(event.ratio)].filter(Boolean).join(" ");
 const splitKind = (event, lang) => (event.kind === "bonus"
-  ? { uz: "Bonus emissiya", en: "Bonus issue" }[lang] || "Бонусная эмиссия"
+  ? shareActionName(event.kind, lang)
   : { uz: "Aksiyalarni maydalash", en: "Share split" }[lang] || "Дробление акций");
 // The label's box has to be known before it is drawn, to keep its neighbours off it.
 const splitWidth = (name) => Math.ceil(name.length * 6.6) + 14;
