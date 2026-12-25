@@ -29,10 +29,16 @@ the share count uzse.uz reports today equals the registered emissions summed, ex
 for all five securities here.
 
 What is deliberately *not* adjusted: ordinary cash issues, including the ones placed
-among existing holders under a pre-emptive right (CBSK doubled its count that way in
-May 2025, KASU and ALKB several times). Those raise money at a price, so the drop that
-follows is a real transfer of value and not a change of unit — and CBSK's 2025 series
-shows no step at all across its issue, which is the point.
+among existing holders under a pre-emptive right (KASU and ALKB several times). Those
+raise money at a price, so the drop that follows is a real transfer of value and not a
+change of unit.
+
+All 230 share-issue filings our issuers made between June 2021 and December 2026 were read
+on 2026-12-25 against the resolutions behind them: an issue is here when the resolution
+pays for it out of the issuer's own profit and hands it to every holder in proportion.
+Known and left out, because no trade shows the session the exchange switched: BIOK
+(68979, one free share per share held, 2023-04-25) and AGMK (52671 and 54322, a share
+that does not trade). A new free issue has to be added here when it is registered.
 """
 from __future__ import annotations
 
@@ -101,16 +107,52 @@ _ALOQABANK_PREFERRED = (
     ShareAction("2024-09-26", 205 / 121, "bonus", _FACT_URL.format(85511)),
 )
 
+
+def _free(ex_date: str, held: int, given: int, fact: int) -> ShareAction:
+    """``given`` new shares for every ``held``, paid for out of the issuer's own profit."""
+    return ShareAction(ex_date, (held + given) / held, "bonus", _FACT_URL.format(fact))
+
+
 CORPORATE_ACTIONS: dict[str, tuple[ShareAction, ...]] = {
     "ALSM": _ALSKOM_ORDINARY,
     "ALSMP": _ALSKOM_PREFERRED,
     "ALKB": _ALOQABANK_ORDINARY,
     "ALKBP": _ALOQABANK_PREFERRED,
-    # Universal Bank: par 10 → 1, 2 929 305 573 → 29 293 055 730 shares at an unchanged
+    # Chilonzor buyum savdo kompleksi: par 10 → 1, 2 929 305 573 → 29 293 055 730 shares at an unchanged
     # 29 293 055 730 sums of capital (Q0117-11, registered 2021-04-30). Traded through it,
     # so the ex-date is the exchange's own switch: 10.00 on 2021-05-06, then 2021-05-17
-    # opens at 1.05.
-    "CBSK": (ShareAction("2021-05-17", 10.0, "split", _FACT_URL.format(45593)),),
+    # opens at 1.05. In May 2025 every share drew one more out of 2024 and earlier profit
+    # (resolution 89889, issue 90487): 43 939 583 595 → 87 879 167 190, today's count.
+    "CBSK": (ShareAction("2021-05-17", 10.0, "split", _FACT_URL.format(45593)),
+             _free("2025-05-28", 1, 1, 90487)),
+    # Hamkorbank, twice (resolutions 73534 and 76938). Ordinary 20 881 541 000 →
+    # 62 644 623 000 → 125 289 246 000 and preferred 673 425 000 → 2 020 275 000 →
+    # 4 040 550 000: today's counts to the share.
+    "HMKB": (_free("2023-08-22", 1, 2, 73650), _free("2024-02-15", 1, 1, 77508)),
+    "HMKBP": (_free("2023-08-22", 1, 2, 73651), _free("2024-02-15", 1, 1, 77507)),
+    # The commodity exchange: 74 958 420 → 374 792 100.
+    "URTS": (_free("2024-11-26", 1, 4, 86757),),
+    # Uzmetkombinat, ten per share (resolution 54984): 41 331 380 → 454 645 180 and
+    # preferred 906 420 → 9 970 620. The paid issues of 2022–2023 came on top.
+    "UZMK": (_free("2022-04-22", 1, 10, 55628),),
+    "UZMKP": (_free("2022-04-22", 1, 10, 55627),),
+    # Uzbektelecom (resolution 95597): 272 779 843 → 818 339 529 and preferred
+    # 9 864 486 → 29 593 458. Trading resumed on 2026-04-20 at the old scale; the next
+    # session opened both classes at half.
+    "UZTL": (_free("2026-04-21", 1, 2, 96075),),
+    "UZTLP": (_free("2026-04-21", 1, 2, 96076),),
+    # Trastbank (resolution 98592): 1 000 227 000 → 2 000 454 000, preferred 23 000 → 46 000.
+    "TRSB": (_free("2026-08-25", 1, 1, 98824),),
+    "TRSBP": (_free("2026-08-25", 1, 1, 98825),),
+    # Almalyk GMK preferred, twice: 2 249 558 → 4 499 116 → 8 998 232.
+    "AGMKP": (_free("2021-11-29", 1, 1, 52672), _free("2022-02-25", 1, 1, 54323)),
+    # Kafolat insurance (resolution 74522): 44 990 350 000 → 89 980 700 000, preferred
+    # 9 650 000 → 19 300 000. Holders were fixed five days after registration.
+    "KFSK": (_free("2023-09-18", 1, 1, 74551),),
+    "KFSKP": (_free("2023-09-18", 1, 1, 74552),),
+    # Universalbank (resolution 73592): 30 000 000 → 60 000 000; no trade between
+    # 2023-08-08 and the ex-date.
+    "UNVB": (_free("2023-09-14", 1, 1, 73656),),
     # Kafolat: par 1 → 0.01 (Р0272-15, registered 2022-08-05), ordinary 32 000 000 000 →
     # 3 200 000 000 000 and preferred 8 000 000 000 → 800 000 000 000. Same story on the
     # ex-date — 1.00 through 2022-08-09, then 2022-08-19 opens at 0.80 and closes 0.24 on
@@ -152,6 +194,19 @@ ISIN_TICKERS: dict[str, str] = {
     "UZ7038380000": "CBSK",
     "UZ7028660007": "KASU",
     "UZ702866K013": "KASUP",
+    "UZ7011340005": "HMKB",
+    "UZ701134K017": "HMKBP",
+    "UZ7043200003": "URTS",
+    "UZ7021720006": "UZMK",
+    "UZ702172K016": "UZMKP",
+    "UZ7047110000": "UZTL",
+    "UZ704711K019": "UZTLP",
+    "UZ7033480003": "TRSB",
+    "UZ703348K011": "TRSBP",
+    "UZ700055K015": "AGMKP",
+    "UZ7001100005": "KFSK",
+    "UZ700110K018": "KFSKP",
+    "UZ7046910004": "UNVB",
 }
 
 
