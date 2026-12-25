@@ -110,7 +110,7 @@ def test_prices_are_restated_once_and_volume_is_not(client):
         "2025-04-03", pytest.approx(1495 / 3), pytest.approx(1495 / 3), 10)
     assert new["close"] == 897.0
     assert old["adjustment_version"] == new["adjustment_version"] == market.adjustment_version("ALSM") != "none"
-    assert market.adjustment_version("UZTL") == "none"
+    assert market.adjustment_version("IDLE") == "none"
 
 
 def test_an_idle_day_and_an_unknown_price_are_told_apart(client):
