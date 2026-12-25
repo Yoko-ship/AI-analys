@@ -1,12 +1,18 @@
 import React from "react";
 import { dataFetch as fetch } from "../session/dataFetch.js";
-import { eventKey, layoutBadges, periodLabel } from "../lib/chartEvents.js";
+import { eventKey, layoutBadges, periodLabel, splitRatio } from "../lib/chartEvents.js";
 import { compact, price } from "../lib/format.js";
 import "./chartEvents.css";
 
 const NO_EVENTS = [];
 const BADGE = 24;
 const CARD_W = 260;
+const LETTER = { dividend: "D", report: "E" };
+
+/** «Сплит 1:3», the name of a free issue too: to a holder and to the price it is one. */
+const splitName = (event, lang) => [lang === "uz" || lang === "en" ? "Split" : "Сплит", splitRatio(event.ratio)].filter(Boolean).join(" ");
+// The label's box has to be known before it is drawn, to keep its neighbours off it.
+const splitWidth = (name) => Math.ceil(name.length * 6.6) + 14;
 
 /** Dated dividends and filed reports of one security; empty until they arrive. */
 export function useChartEvents(ticker) {
@@ -68,6 +74,21 @@ function eventText(event, lang, eps = null) {
     }
     return { title: t("Дивиденды", "Dividendlar", "Dividends"), rows };
   }
+  if (event.type === "split") {
+    const ratio = Number(event.ratio);
+    const rows = [
+      [t("Дата", "Sana", "Date"), day(event.date, lang)],
+      [t("Событие", "Hodisa", "Event"), event.kind === "bonus"
+        ? t("Бонусная эмиссия", "Bonus emissiya", "Bonus issue")
+        : t("Дробление акций", "Aksiyalarni maydalash", "Share split")],
+    ];
+    if (ratio > 0) {
+      rows.push([t("Коэффициент", "Koeffitsiyent", "Ratio"),
+        `×${ratio.toLocaleString(lang === "en" ? "en-US" : "ru-RU", { maximumFractionDigits: 6 })}`, true]);
+    }
+    return { title: splitName(event, lang), rows, note: t("Цены до этой даты пересчитаны на текущую акцию.",
+      "Bu sanagacha bo'lgan narxlar joriy aksiyaga qayta hisoblangan.", "Prices before this date are restated onto the current share.") };
+  }
   const money = (value) => (value == null ? "—" : `${compact(value, lang)} ${currency}`);
   const income = {
     total_income: t("Совокупный доход", "Jami daromad", "Total income"),
@@ -93,8 +114,20 @@ export function ChartEventBadges({ ticker, layout, items, lang }) {
   const cardId = React.useId();
   const rootRef = React.useRef(null);
   const [open, setOpen] = React.useState(null);
-  const badges = layoutBadges(items.map(({ time, event }) => ({ event, x: layout.x(time) }))
-    .filter(({ x }) => x != null && x >= 0 && x <= layout.width), { size: BADGE });
+  const inView = items.map(({ time, event }) => ({ event, x: layout.x(time) }))
+    .filter(({ x }) => x != null && x >= 0 && x <= layout.width);
+  // The line stands on the session; its label is moved in from the edge of the plot.
+  const badges = layoutBadges(inView.map((item) => {
+    if (item.event.type !== "split") return item;
+    const width = splitWidth(splitName(item.event, lang));
+    return { ...item, width, x: Math.max(width / 2, Math.min(item.x, layout.width - width / 2)) };
+  }), { size: BADGE });
+  // One line per session, down to the lowest label of it.
+  const splitLines = new Map();
+  inView.filter(({ event }) => event.type === "split").forEach(({ event, x }) => {
+    const { lane } = badges.find((badge) => badge.events.includes(event));
+    splitLines.set(x, Math.min(lane, splitLines.get(x) ?? lane));
+  });
   const keyOf = (badge) => eventKey(badge.events[0]);
   const active = badges.find((badge) => keyOf(badge) === open?.key);
   const tabStop = active || badges.at(-1);
@@ -122,15 +155,20 @@ export function ChartEventBadges({ ticker, layout, items, lang }) {
     buttons[buttons.indexOf(event.currentTarget) + move]?.focus();
   };
   const top = (lane) => layout.height - (lane + 1) * BADGE - 2;
+  const reach = (badge) => (badge.width || BADGE) / 2;
   const width = Math.min(CARD_W, layout.width - 8);
   const left = active ? Math.max(4, Math.min(active.x - width / 2, layout.width - width - 4)) : 0;
   // The card stands clear of every badge under it, stacked neighbours included.
   const cardBottom = active ? top(Math.max(...badges
-    .filter((badge) => badge.x > left - BADGE / 2 && badge.x < left + width + BADGE / 2).map((badge) => badge.lane))) - 6 : 0;
+    .filter((badge) => badge.x + reach(badge) > left && badge.x - reach(badge) < left + width).map((badge) => badge.lane))) - 6 : 0;
 
   return (
     <div className="chart-events" ref={rootRef} role="group" data-testid="chart-events"
-      aria-label={t("Отчёты и дивиденды на графике", "Grafikdagi hisobotlar va dividendlar", "Reports and dividends on the chart")}>
+      aria-label={t("Отчёты, дивиденды и сплиты на графике", "Grafikdagi hisobotlar, dividendlar va splitlar", "Reports, dividends and splits on the chart")}>
+      {[...splitLines].map(([x, lane], index) => (
+        <i key={index} className="chart-split-line" data-testid="chart-split-line" aria-hidden="true"
+          style={{ left: x - 0.5, height: top(lane) + BADGE / 2 }} />
+      ))}
       {badges.map((badge) => {
         const key = keyOf(badge);
         const types = new Set(badge.events.map((event) => event.type));
@@ -138,7 +176,7 @@ export function ChartEventBadges({ ticker, layout, items, lang }) {
         const names = badge.events.map((event) => `${eventText(event, lang).title}, ${day(event.date, lang)}`);
         return (
           <button key={key} type="button" className={`chart-event-badge is-${type}`} data-event-type={type}
-            style={{ left: badge.x - BADGE / 2, top: top(badge.lane) }}
+            style={{ left: badge.x - reach(badge), top: top(badge.lane), width: badge.width }}
             tabIndex={badge === tabStop ? 0 : -1}
             aria-label={names.join("; ")} aria-expanded={badge === active} aria-controls={badge === active ? cardId : undefined}
             onPointerEnter={(event) => { if (event.pointerType === "mouse") setOpen((now) => (now?.pinned ? now : { key })); }}
@@ -147,7 +185,7 @@ export function ChartEventBadges({ ticker, layout, items, lang }) {
             onBlur={() => setOpen((now) => (now?.pinned ? now : null))}
             onClick={() => setOpen((now) => (now?.pinned && now.key === key ? null : { key, pinned: true }))}
             onKeyDown={step}>
-            <span aria-hidden="true">{badge.events.length > 1 ? badge.events.length : type === "dividend" ? "D" : "E"}</span>
+            <span aria-hidden="true">{badge.events.length > 1 ? badge.events.length : LETTER[type] || splitName(badge.events[0], lang)}</span>
           </button>
         );
       })}
@@ -156,15 +194,16 @@ export function ChartEventBadges({ ticker, layout, items, lang }) {
           style={{ width, left, bottom: `calc(100% - ${cardBottom}px)`, maxHeight: Math.max(120, cardBottom - 4) }}>
           {active.events.map((event) => {
             const eps = event.type === "report" ? epsOf(event.period) : null;
-            const { title, rows } = eventText(event, lang, eps);
+            const { title, rows, note } = eventText(event, lang, eps);
             return (
               <section key={eventKey(event)}>
-                <header><i className={`is-${event.type}`} aria-hidden="true">{event.type === "dividend" ? "D" : "E"}</i>{title}</header>
+                <header><i className={`is-${event.type}`} aria-hidden="true">{LETTER[event.type]}</i>{title}</header>
                 <dl>
                   {rows.map(([label, value, strong]) => (
                     <div key={label}><dt>{label}</dt><dd className={strong ? "is-figure" : undefined}>{value}</dd></div>
                   ))}
                 </dl>
+                {note && <p>{note}</p>}
                 {event.before_split && (event.type === "dividend" || eps != null) && (
                   <p>{t("На акцию до дробления: цены на графике пересчитаны, эта сумма — нет.",
                     "Maydalashdan oldingi aksiyaga: grafik narxlari qayta hisoblangan, bu summa — yo'q.",

@@ -826,6 +826,58 @@ test("a page of older candles leaves the ones in view where they are", async ({ 
   expect([await from(), await to()]).toEqual(place);
 });
 
+// A busy computer draws frames between React's commit of older candles and the effect that
+// puts them on the canvas: M30 then stood on its last two candles and stayed there.
+test("older candles that arrive while an interval is opening leave it on its own days", async ({ page }) => {
+  const trades = traded(45, 2);
+  const { chart, asked, pick, button, bars, from } = await openUrts(page, { trades: () => trades, go: false,
+    answer: (ask) => ask.interval === 30 && ask.before && page.evaluate(() => window.busy.slow()) });
+  await page.addInitScript(() => {
+    const busy = window.busy = { on: false, held: false, step: 0, frames: [], tasks: [] };
+    const { requestAnimationFrame: frame, performance: { now } } = window;
+    let late = 0;
+    performance.now = () => now.call(performance) + (late += busy.step);
+    busy.slow = () => { busy.step = 6; };                  // React now yields after every piece of work
+    window.requestAnimationFrame = (run) => (busy.on ? busy.frames.push(run) : frame.call(window, run));
+    const { set } = Object.getOwnPropertyDescriptor(MessagePort.prototype, "onmessage");
+    window.MessageChannel = class extends MessageChannel {
+      constructor() {
+        super();
+        Object.defineProperty(this.port1, "onmessage", { set(run) {
+          set.call(this, (event) => (busy.held ? busy.tasks.push(() => run(event)) : run(event)));
+        } });
+      }
+    };
+    busy.start = () => {
+      busy.on = true;
+      // The first date in view is read off the new candles as soon as they are committed.
+      const first = () => document.querySelector('[data-testid="company-visible-range"]')?.dataset.from || "";
+      new MutationObserver((_, observer) => {
+        if (busy.step && first() && first() < "2026-12-10") { busy.held = true; observer.disconnect(); }
+      }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-from"] });
+    };
+    busy.draw = () => { for (let i = 0; i < 4; i += 1) busy.frames.splice(0).forEach((run) => run(performance.now())); };
+    busy.end = () => {
+      busy.on = busy.held = false;
+      busy.step = 0;
+      busy.frames.splice(0).forEach((run) => frame.call(window, run));
+      busy.tasks.splice(0).forEach((run) => run());
+    };
+  });
+  await page.goto("/company/URTS");
+  await pick("M1");                                        // the other intervals are made of its minutes
+  await expect.poll(bars).toBe(drawn(trades, 1, [TODAY], { openDay: TODAY }));
+  await page.evaluate(() => window.busy.start());
+  await button("M30").dispatchEvent("click");
+  await expect.poll(() => page.evaluate(() => window.busy.held)).toBe(true);
+  expect(asked.some((ask) => ask.interval === 30 && ask.before)).toBe(true);
+  await page.evaluate(() => { window.busy.draw(); window.busy.end(); });
+  await expect(chart).toHaveAttribute("data-chart-interval", "m30");
+  const shown = SESSIONS.slice(-10);
+  await expect.poll(bars).toBe(drawn(trades, 30, shown, { openDay: TODAY }));
+  await expect.poll(async () => (await from()).slice(0, 10)).toBe(shown[0]);
+});
+
 test("a changed interval stays on the date in view and returns to the end with it", async ({ page }) => {
   const trades = traded(45);
   const { chart, pick, from, to, bars } = await openUrts(page, { trades: () => trades });

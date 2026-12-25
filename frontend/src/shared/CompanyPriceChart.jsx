@@ -11,7 +11,7 @@ import { fmtRelVol, peerVolumeAt, relativeVolume } from "./volume.js";
 import { formatChangePercent } from "./format.jsx";
 import LwCanvas from "../charts/LwCanvas.jsx";
 import { ChartEventBadges, useChartEvents } from "./ChartEvents.jsx";
-import { placeEvents } from "../lib/chartEvents.js";
+import { eventKey, placeEvents, placeSplits } from "../lib/chartEvents.js";
 import { useProductObserver } from '../lib/useProductObservation.js';
 import { patternName } from "../lib/patterns.js";
 import { joinedCandles, CHART_INTERVALS, intervalMinutes } from "../lib/chartIntervals.js";
@@ -231,15 +231,13 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
   // already in one unit (the server restated the older half), but the day the
   // share count changed is still named — otherwise a reader checking a 2024
   // close against uzse.uz finds a different number and no explanation.
-  const eventMarks = React.useMemo(() => (synthetic ? [] : (adjustments || [])
-    .map((a) => ({ ...a, i: points.findIndex((p) => String(p.date) >= String(a.ex_date)) }))
-    .filter((a) => a.i > 0)), [adjustments, points, synthetic]);
+  const splits = React.useMemo(() => (synthetic ? [] : placeSplits(adjustments, points)), [adjustments, points, synthetic]);
 
-  // Filed reports and dividends: badges over the canvas, so each opens a card.
+  // Splits, filed reports and dividends lie over the canvas, so each opens a card.
   const chartEvents = useChartEvents(ticker);
   const eventBadges = React.useMemo(() => (synthetic || !chartPrefs.events ? []
-    : placeEvents(chartEvents, points).map(({ event, index }) => ({ event, time: lwTime(points[index].date) }))),
-  [chartEvents, chartPrefs.events, points, synthetic]);
+    : [...splits, ...placeEvents(chartEvents, points)].map(({ event, index }) => ({ event, time: lwTime(points[index].date) }))),
+  [chartEvents, chartPrefs.events, points, splits, synthetic]);
 
   const up = baseVals.length >= 2
     ? baseVals.at(-1) >= (cmpOn ? 0 : (rangeWindow[0]?.close ?? baseVals[0]))
@@ -258,12 +256,6 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
     const valueData = points.map((p, i) => ({ time: times[i], value: baseVals[i] }));
     const trend = drawingPoints.map((d) => ({ time: d.time, value: d.value }));
     const markers = [];
-    if (chartPrefs.events) {
-      const bonus = lang === "en" || lang === "uz" ? "Bonus" : "Бонус";
-      const split = lang === "en" || lang === "uz" ? "Split" : "Сплит";
-      eventMarks.forEach((m) => markers.push({ time: times[m.i], position: "aboveBar", color: "#8b82f0", shape: "arrowDown",
-        text: m.kind === "bonus" ? bonus : split }));
-    }
     // ТЗ §6: on a step chart a move that stopped exactly at the ±20 % daily
     // limit is marked — a rule of the exchange, not a decision of the market.
     if (stepLine && !synthetic) {
@@ -275,7 +267,6 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
         }
       });
     }
-    markers.sort((a, b) => a.time - b.time);
     let labels = null;
 
     if (synthetic) {
@@ -385,7 +376,7 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
     }
     return { series, main: "price", percent: cmpOn, hourly: Boolean(barMinutes), labels };
   }, [points, baseVals, cmpOn, cmp, effectiveChartType, synthetic, stepLine, chartPrefs, maOn, maSeries, daily,
-      eventMarks, drawingPoints, color, up, rangeWindow, barMinutes, lang, shownPatterns, patternLabels, selectedPattern]);
+      drawingPoints, color, up, rangeWindow, barMinutes, lang, shownPatterns, patternLabels, selectedPattern]);
 
   // The candles in view at first; a synthetic figure is the whole of what it drew,
   // and a comparison opens on its shared start.
@@ -863,16 +854,16 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
         </p>
       )}
 
-      {chartPrefs.events && eventMarks.length > 0 && (
+      {chartPrefs.events && splits.length > 0 && (
         <p className="cpc-adjust-note">
           {t("Цены до этих дат пересчитаны на текущую акцию",
              "Bu sanalargacha boʻlgan narxlar joriy aksiyaga qayta hisoblangan",
              "Prices before these dates are restated onto the current share")}
           {": "}
-          {eventMarks.map((m, i) => (
-            <React.Fragment key={m.ex_date}>
+          {splits.map(({ event }, i) => (
+            <React.Fragment key={eventKey(event)}>
               {i > 0 && "; "}
-              {fmtDate(m.ex_date, true)} — {kindLabel(m.kind)} ×{fmtFull(m.ratio)}
+              {fmtDate(event.date, true)} — {kindLabel(event.kind)} ×{fmtFull(event.ratio)}
             </React.Fragment>
           ))}
           {t(". На бирже они котировались в прежних долях.",

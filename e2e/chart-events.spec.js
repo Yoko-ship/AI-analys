@@ -1,7 +1,9 @@
 // Dividend (D) and report (E) badges on the company chart and the advanced
 // chart: one filed figure per line, no estimate/surprise columns, no badge
 // without a payout, and a card that works by mouse, touch and keyboard.
+// Splits and free issues: a dashed line on the session and a «Сплит 1:3» label.
 import { test, expect } from "@playwright/test";
+import { every, minuteTrades, page as feedPage } from "./intraday-feed.js";
 
 const TICKER = "UNVB";
 const SECURITY = { name: "Universal Bank", company_name: "Universal Bank", security_type: "stock",
@@ -25,7 +27,10 @@ const DIVIDEND = { type: "dividend", date: dayAt(120), date_basis: "decision", a
 const REPORT = { type: "report", date: dayAt(40), period: "2026Q3", period_end: "2026-09-30",
   income: { kind: "total_income", value: 4645444343000 }, net_income: null, before_split: false };
 
-async function mock(page, items, eps = (route) => route.fulfill({ json: { ok: true, eps: 12.5 } })) {
+const SPLIT = { ex_date: dayAt(60), ratio: 3, kind: "bonus", factor: 0.33333333, source: "", points: 500 };
+const shown = (date) => date.split("-").reverse().join(".");
+
+async function mock(page, items, eps = (route) => route.fulfill({ json: { ok: true, eps: 12.5 } }), { adjustments = [], trades = [] } = {}) {
   await page.addInitScript(() => {
     localStorage.setItem("uz_stock_analyzer_token", "e2e-token");
     sessionStorage.setItem("uz_sponsor_seen", "1");
@@ -35,7 +40,8 @@ async function mock(page, items, eps = (route) => route.fulfill({ json: { ok: tr
     const json = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
     if (path === "/api/securities") return json({ ok: true, securities: { [TICKER]: SECURITY } });
     if (path === `/api/securities/${TICKER}/info`) return json({ ok: true, security: SECURITY });
-    if (path === `/api/price-history/${TICKER}`) return json({ ok: true, points: sessions, adjustments: [] });
+    if (path === `/api/price-history/${TICKER}`) return json({ ok: true, points: sessions, adjustments });
+    if (path === `/api/intraday/${TICKER}`) return json({ ...feedPage(route.request().url(), sessions.at(-1).date, trades), minutes_from: sessions[0].date });
     if (path === `/api/company/${TICKER}/metrics`) return json({ ok: true, quality: { candles_enabled: true } });
     if (path === `/api/company/${TICKER}/chart-events`) return items ? json({ ok: true, ticker: TICKER, items }) : json({}, 500);
     if (path === `/api/company/${TICKER}/chart-events/eps`) return eps(route);
@@ -201,8 +207,7 @@ test("after a drag a badge still stands on its own session", async ({ page }) =>
   await page.waitForTimeout(300);
   const box = await badge.boundingBox();
   await page.mouse.move(box.x + box.width / 2, chart.y + 120);
-  const shown = DIVIDEND.date.split("-").reverse().join(".");
-  await expect(page.locator(".cpc-tt-date")).toContainText(shown);
+  await expect(page.locator(".cpc-tt-date")).toContainText(shown(DIVIDEND.date));
 });
 
 test("no payouts, no reports or a failed request leave a plain chart", async ({ page }) => {
@@ -232,3 +237,227 @@ test("on a phone crowded badges stack and the open card covers none of them", as
   expect(card.x).toBeGreaterThanOrEqual(0);
   expect(card.x + card.width).toBeLessThanOrEqual(390);
 });
+
+const splitsOnly = (page, adjustments, items = [], more = {}) => mock(page, items, undefined, { adjustments, ...more });
+const pills = (page) => page.locator('.chart-event-badge[data-event-type="split"]');
+const lines = (page) => page.getByTestId("chart-split-line");
+const middle = (box) => box.x + box.width / 2;
+
+for (const [name, path, canvas, tip] of [["company", `/company/${TICKER}`, ".company-price-chart", ".cpc-tt-date"],
+  ["advanced", `/chart/${TICKER}`, ".ac-canvas", ".ac-tt-date"]]) {
+  for (const theme of ["dark", "light"]) {
+    test(`${name} chart, ${theme}: a split is a dashed line with its ratio and a card`, async ({ page }, info) => {
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.addInitScript((value) => localStorage.setItem("uz_stock_analyzer_theme", value), theme);
+      await splitsOnly(page, [SPLIT], [REPORT]);
+      await page.goto(path);
+      await expect(pills(page)).toHaveText("Сплит 1:3");
+      await expect(lines(page)).toHaveCount(1);
+      const chart = page.locator(canvas);
+      await chart.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+      await page.waitForTimeout(300);
+      const plot = await chart.boundingBox(), line = await lines(page).boundingBox(), pill = await pills(page).boundingBox();
+      expect(Math.abs(middle(line) - middle(pill))).toBeLessThanOrEqual(1);
+      expect(line.y).toBeLessThanOrEqual(plot.y + 2);
+      expect(line.y + line.height).toBeGreaterThanOrEqual(pill.y);
+      expect(line.y + line.height).toBeLessThanOrEqual(pill.y + pill.height);
+      expect(await pills(page).evaluate((node) => node.firstElementChild.scrollWidth <= node.firstElementChild.clientWidth)).toBe(true);
+      // The line stands on the first session at the new price, and lets the mouse through.
+      await page.mouse.move(middle(line), plot.y + 80);
+      await expect(page.locator(tip)).toContainText(shown(SPLIT.ex_date));
+
+      await pills(page).click();
+      const card = page.getByTestId("chart-event-card");
+      await expect(card).toContainText("Сплит 1:3");
+      await expect(card).toContainText(shown(SPLIT.ex_date));
+      await expect(card).toContainText("Бонусная эмиссия");
+      await expect(card).toContainText(/Коэффициент\s*×3/);
+      await expect(card).toContainText("Цены до этой даты пересчитаны на текущую акцию");
+      await expect(card).not.toContainText(/НСБУ|Выручка|undefined|NaN/);
+      await chart.screenshot({ path: info.outputPath(`split-${name}-${theme}.png`) });
+      await page.keyboard.press("Escape");
+      await expect(card).toHaveCount(0);
+      expect(errors).toEqual([]);
+    });
+  }
+
+  test(`${name} chart: a failed events request keeps the split, and other days keep their own marks`, async ({ page }) => {
+    await splitsOnly(page, [{ ...SPLIT, ratio: 5, kind: "split" }], null);
+    await page.goto(path);
+    await expect(pills(page)).toHaveText("Сплит 1:5");
+    await expect(page.locator(".chart-event-badge")).toHaveCount(1);
+    await pills(page).click();
+    await expect(page.getByTestId("chart-event-card")).toContainText("Дробление акций");
+  });
+
+  test(`${name} chart on a phone: two splits of one session and their neighbours stay apart and inside`, async ({ page }, info) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await splitsOnly(page, [{ ...SPLIT, ratio: 121, kind: "split" }, { ...SPLIT, ratio: 1.694215 }],
+      [{ ...DIVIDEND, date: dayAt(62) }, { ...REPORT, date: dayAt(58) }]);
+    await page.goto(path);
+    await expect(pills(page)).toHaveText(["Сплит 1:121", "Сплит 121:205"]);
+    await expect(lines(page)).toHaveCount(1);
+    await expect(lines(page)).toHaveCSS("border-left-color", "rgb(217, 119, 6)");
+    const chart = page.locator(canvas);
+    await chart.scrollIntoViewIfNeeded();
+    const apart = (a, b) => a.x + a.width <= b.x + 0.5 || b.x + b.width <= a.x + 0.5 || a.y + a.height <= b.y + 0.5 || b.y + b.height <= a.y + 0.5;
+    const plot = await chart.boundingBox();
+    const boxes = await page.locator(".chart-event-badge").evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON()));
+    // Four days are a few pixels here: the dividend and the report share one badge, off both labels.
+    await expect(page.locator(".chart-event-badge.is-mixed")).toHaveText("2");
+    expect(boxes).toHaveLength(3);
+    boxes.forEach((box, i) => {
+      expect(box.x).toBeGreaterThanOrEqual(plot.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(plot.x + plot.width);
+      boxes.slice(i + 1).forEach((other) => expect(apart(box, other)).toBe(true));
+    });
+    await chart.screenshot({ path: info.outputPath(`splits-${name}-390.png`) });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+  });
+}
+
+test("a split at the edge of the view keeps its label inside and its line on the session", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await splitsOnly(page, [{ ...SPLIT, ex_date: sessions.at(-1).date }]);
+  await page.goto(`/company/${TICKER}`);
+  await page.locator(".range-btn", { hasText: /^3М$/ }).click();
+  await expect(pills(page)).toHaveCount(1);
+  const inside = await pills(page).evaluate((node) => {
+    const layer = node.parentElement.querySelector('[data-testid="chart-split-line"]');
+    return { left: parseFloat(node.style.left), right: parseFloat(node.style.left) + node.offsetWidth, line: parseFloat(layer.style.left) };
+  });
+  expect(inside.left).toBeGreaterThanOrEqual(0);
+  expect(inside.line).toBeGreaterThan(inside.left);
+  expect(inside.line).toBeLessThanOrEqual(inside.right);
+});
+
+// A view that is still opening puts itself back over an early Home, so it is pressed until it holds.
+const toStart = (page, sign) => expect(async () => {
+  await page.keyboard.press("Home");
+  await expect(sign).toBeVisible({ timeout: 1000 });
+}).toPass({ timeout: 10000 });
+
+for (const width of [390, 1280]) {
+  for (const [name, path] of [["company", `/company/${TICKER}`], ["advanced", `/chart/${TICKER}`]]) {
+    test(`${name} chart, ${width}px: what lies over the plot's edges covers no split label`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height: 844 });
+      // UZMK and ALKB: the splits are among the first candles, under «Начало торгов …» of the whole history.
+      const early = sessions[25].date;
+      await splitsOnly(page, [{ ...SPLIT, ex_date: early, ratio: 11 }, { ...SPLIT, ex_date: early, ratio: 121, kind: "split" }]);
+      await page.goto(path);
+      await page.locator(".range-btn, .ac-range-btn").filter({ hasText: /^(Макс|Всё)$/ }).click();
+      const start = page.getByTestId("chart-history-start");
+      await expect(start).toContainText("Начало торгов");
+      await expect(pills(page)).toHaveText(["Сплит 1:11", "Сплит 1:121"]);
+      const clear = async (chip) => {
+        const a = await chip.boundingBox();
+        for (const pill of await pills(page).all()) {
+          const b = await pill.boundingBox();
+          expect(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y).toBe(true);
+        }
+      };
+      await clear(start);
+      await page.locator(name === "company" ? ".cpc-plot" : ".ac-canvas").screenshot({ path: info.outputPath(`start-${name}-${width}.png`) });
+      // An open card is read whole, over the chip.
+      await pills(page).last().click();
+      await expect(page.getByTestId("chart-event-card")).toBeVisible();
+      const layer = (locator) => locator.evaluate((node) => Number(getComputedStyle(node).zIndex));
+      expect(await layer(page.getByTestId("chart-events"))).toBeGreaterThan(await layer(start));
+      await page.keyboard.press("Escape");
+
+      // The way back to the last candle: the split is walked along the plot under it.
+      await page.locator(".range-btn, .ac-range-btn").filter({ hasText: /^3М$/ }).click();
+      await expect(pills(page)).toHaveCount(0);                      // the three months are in view
+      await page.locator(name === "company" ? ".company-price-chart" : ".ac-canvas").focus();
+      const back = page.getByTestId("chart-to-last");
+      await toStart(page, back);
+      await expect(pills(page)).toHaveCount(2);
+      const button = await back.boundingBox();
+      for (const pill of await pills(page).all()) {
+        const label = await pill.boundingBox();
+        expect(button.y + button.height <= label.y || label.y + label.height <= button.y).toBe(true);
+      }
+      await page.locator(name === "company" ? ".cpc-plot" : ".ac-canvas").screenshot({ path: info.outputPath(`back-${name}-${width}.png`) });
+    });
+  }
+}
+
+test("on a phone a passing hint stands clear of what is said about the start", async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const trades = sessions.slice(-3).flatMap(({ date }) => minuteTrades(date, every(5), 8000));
+  await splitsOnly(page, [SPLIT], [], { trades });
+  await page.goto(`/company/${TICKER}`);
+  await page.getByTestId("company-chart-intervals").getByRole("button", { name: /^M5,/ }).click();
+  const chart = page.locator(".company-price-chart");
+  await expect(chart).toHaveAttribute("data-chart-interval", "m5");
+  await chart.focus();
+  const start = page.getByTestId("chart-history-start");
+  await toStart(page, start);
+  await page.locator('.range-btn[aria-disabled="true"]').first().dispatchEvent("click");
+  const hint = page.getByTestId("chart-hint");
+  await expect(hint).toBeVisible();
+  const a = await start.boundingBox(), b = await hint.boundingBox();
+  await page.locator(".cpc-plot").screenshot({ path: info.outputPath("hint-390.png") });
+  expect(a.y + a.height).toBeLessThanOrEqual(b.y);
+});
+
+test("the split follows a drag, leaves with the view and with the events setting", async ({ page }) => {
+  await splitsOnly(page, [SPLIT]);
+  await page.goto(`/company/${TICKER}`);
+  await expect(pills(page)).toHaveCount(1);
+  await page.locator(".company-price-chart").scrollIntoViewIfNeeded();
+  const chart = await page.locator(".company-price-chart").boundingBox();
+  const at = async () => middle(await lines(page).boundingBox());
+  const before = await at();
+  const drawn = await lines(page).elementHandle();
+  await page.mouse.move(chart.x + 200, chart.y + 120);
+  await page.mouse.down();
+  await page.mouse.move(chart.x + 300, chart.y + 120, { steps: 8 });
+  await page.mouse.up();
+  // One line moves; a new one at every step would be gone while it is looked at.
+  expect(await drawn.evaluate((node) => node.isConnected)).toBe(true);
+  await expect.poll(at).toBeGreaterThan(before + 40);
+  await page.waitForTimeout(300);
+  expect(Math.abs(middle(await pills(page).boundingBox()) - await at())).toBeLessThanOrEqual(1);
+  await page.locator(".range-btn", { hasText: /^1М$/ }).click();
+  await expect(pills(page)).toHaveCount(0);
+  await expect(lines(page)).toHaveCount(0);
+  await page.locator(".range-btn", { hasText: /^6М$/ }).click();
+  await expect(pills(page)).toHaveCount(1);
+  // While a trend line is drawn the label gives way to the pointer; the line stays.
+  await page.getByTestId("company-chart-draw").click();
+  await expect(pills(page)).toBeHidden();
+  await expect(lines(page)).toBeVisible();
+  await page.getByTestId("company-chart-draw").click();
+  await page.getByTestId("company-chart-settings").click();
+  await page.getByLabel("События").uncheck();
+  await expect(pills(page)).toHaveCount(0);
+  await expect(lines(page)).toHaveCount(0);
+});
+
+test("the extended chart keeps the split with reports and dividends switched off", async ({ page }) => {
+  await splitsOnly(page, [SPLIT], [DIVIDEND, REPORT]);
+  await page.goto(`/chart/${TICKER}`);
+  await expect(page.locator(".chart-event-badge")).toHaveCount(3);
+  await page.getByRole("button", { name: /^Финансы/ }).click();
+  await page.getByTestId("advanced-chart-events").click();
+  await expect(page.locator(".chart-event-badge")).toHaveCount(1);
+  await expect(pills(page)).toHaveText("Сплит 1:3");
+  await expect(lines(page)).toHaveCount(1);
+  await expect(page.locator(".ac-notes")).toContainText("Пунктиром");
+  await expect(page.locator(".ac-notes")).not.toContainText("Стрелками");
+});
+
+for (const [interval, step] of [["M5", 5], ["1ч", 60]]) {
+  test(`${interval} candles across the split carry its label`, async ({ page }) => {
+    const trades = sessions.slice(-6).flatMap(({ date }) => minuteTrades(date, every(5), 8000));
+    await splitsOnly(page, [{ ...SPLIT, ex_date: dayAt(3) }], [], { trades });
+    await page.goto(`/company/${TICKER}`);
+    await page.getByTestId("company-chart-intervals").getByRole("button", { name: new RegExp(`^${interval},`) }).click();
+    await expect(page.locator(".company-price-chart")).toHaveAttribute("data-chart-interval", step === 60 ? "H" : "m5");
+    await page.locator(".range-btn", { hasText: /^1Н$/ }).click();
+    await expect(pills(page)).toHaveText("Сплит 1:3");
+    await expect(lines(page)).toHaveCount(1);
+  });
+}

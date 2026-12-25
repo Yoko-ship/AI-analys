@@ -113,10 +113,8 @@ export default function LwCanvas({
 
   const exploring = Boolean(explore);
   cbRef.current = { onHover, onClick, onRange, onReady, explore, pan, crosshair };
-  specRef.current = spec;
   const paneTitlesRef = React.useRef(paneTitles);
   paneTitlesRef.current = paneTitles;
-  initialViewRef.current = initialView;
 
   // The visible data span, reported as indices into the main series' data.
   const reportRange = React.useCallback(() => {
@@ -203,6 +201,14 @@ export default function LwCanvas({
       }));
     }
   }, [reportRange, exploring]);
+
+  // What is on the canvas, and the view meant for it. These change together with the series,
+  // which are rebuilt in an effect below: a frame drawn between a render and that effect would
+  // otherwise open the new view, counted in bars, on the old candles.
+  React.useEffect(() => {
+    specRef.current = spec;
+    initialViewRef.current = initialView;
+  });
 
   // One chart for the component's life.
   React.useEffect(() => {

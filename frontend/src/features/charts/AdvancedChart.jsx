@@ -22,7 +22,7 @@ import { AdvancedChartRail, AdvancedCompareBar } from "./CompareRail.jsx";
 import LwCanvas from "../../charts/LwCanvas.jsx";
 import { SharePopover } from "../../shared/SharePopover.jsx";
 import { ChartEventBadges, useChartEvents } from "../../shared/ChartEvents.jsx";
-import { placeEvents } from "../../lib/chartEvents.js";
+import { placeEvents, placeSplits } from "../../lib/chartEvents.js";
 import { useProductObserver } from '../../lib/useProductObservation.js';
 import { patternName } from "../../lib/patterns.js";
 import { TechnicalBacktestCard } from "./TechnicalBacktest.jsx";
@@ -555,9 +555,11 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
   const isUp = n >= 2 && baseVals[n - 1] >= (cmpOn ? 0 : (rangeWindow[0]?.close ?? baseVals[0]));
   const priceColor = cmpOn ? LW_UP : isUp ? LW_UP : LW_DOWN;
 
-  const eventBadges = React.useMemo(() => (synthetic || !eventsOn ? []
-    : placeEvents(chartEvents, points).map(({ event, index }) => ({ event, time: lwTime(points[index].date) }))),
-  [chartEvents, eventsOn, points, synthetic]);
+  // A split explains the restated prices, so it stays with reports and dividends off.
+  const eventBadges = React.useMemo(() => (synthetic ? []
+    : [...placeSplits(adjustments, points), ...(eventsOn ? placeEvents(chartEvents, points) : [])]
+      .map(({ event, index }) => ({ event, time: lwTime(points[index].date) }))),
+  [adjustments, chartEvents, eventsOn, points, synthetic]);
 
   const spec = React.useMemo(() => {
     if (!enoughBars) return null;
@@ -569,11 +571,6 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
     const valueData = points.map((p, i) => ({ time: times[i], value: baseVals[i] }));
     const baseLevel = cmpOn ? 0 : (rangeWindow[0]?.close ?? baseVals[0]);
     const series = [];
-    const markers = synthetic ? [] : adjustments
-      .map((a) => ({ i: points.findIndex((p) => String(p.date) >= String(a.ex_date)), kind: a.kind }))
-      .filter((a) => a.i > 0)
-      .map((a) => ({ time: times[a.i], position: "aboveBar", color: "#8b82f0", shape: "arrowDown",
-        text: a.kind === "bonus" ? (lang === "ru" ? "Бонус" : "Bonus") : (lang === "ru" ? "Сплит" : "Split") }));
     const trend = drawPoints.map((d) => ({ time: d.time, value: d.value }));
     let labels = null;
 
@@ -599,13 +596,13 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
         options: drawType === "bars"
           ? { priceFormat, upColor: LW_UP, downColor: LW_DOWN, thinBars: false }
           : { priceFormat, upColor: LW_UP, downColor: LW_DOWN, borderVisible: false, wickUpColor: LW_UP, wickDownColor: LW_DOWN },
-        markers, trend,
+        trend,
       });
     } else if (drawType === "columns") {
       series.push({
         key: "price", kind: "histogram",
         data: valueData.map((d, i) => ({ ...d, color: i && d.value < valueData[i - 1].value ? LW_DOWN : LW_UP })),
-        options: { priceFormat }, markers, trend,
+        options: { priceFormat }, trend,
       });
     } else if (drawType === "baseline") {
       series.push({
@@ -614,19 +611,19 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
           topLineColor: LW_UP, bottomLineColor: LW_DOWN,
           topFillColor1: LW_UP_FILL, topFillColor2: LW_UP_FILL_FAINT,
           bottomFillColor1: LW_DOWN_FILL_FAINT, bottomFillColor2: LW_DOWN_FILL },
-        markers, trend,
+        trend,
       });
     } else if (drawType === "area" && !cmpOn) {
       series.push({
         key: "price", kind: "area", data: valueData,
         options: { priceFormat, lineType, lineColor: priceColor, lineWidth: 2,
           topColor: isUp ? LW_UP_FILL : LW_DOWN_FILL, bottomColor: isUp ? LW_UP_FILL_FAINT : LW_DOWN_FILL_FAINT },
-        markers, trend,
+        trend,
       });
     } else {
       series.push({
         key: "price", kind: "line", data: valueData,
-        options: { priceFormat, lineType, color: priceColor, lineWidth: 2 }, markers, trend,
+        options: { priceFormat, lineType, color: priceColor, lineWidth: 2 }, trend,
       });
     }
 
@@ -719,7 +716,7 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
       });
     }
     return { series, main: "price", panes, hourly: Boolean(barMinutes), labels };
-  }, [enoughBars, points, baseVals, cmpOn, cmp, drawType, synthetic, stepLine, priceColor, isUp, rangeWindow, adjustments,
+  }, [enoughBars, points, baseVals, cmpOn, cmp, drawType, synthetic, stepLine, priceColor, isUp, rangeWindow,
       drawPoints, ind, toScale, subPanes, barMinutes, lang, shownPatterns, patternLabels, selectedPattern, VOL_H]);
 
   const initialView = React.useMemo(() => (synthetic || !n ? null
@@ -1233,9 +1230,9 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
           )}
           {adjustments.length > 0 && (
             <p className="muted">
-              {t("Стрелками отмечены дробления и бонусные эмиссии; цены до них пересчитаны на текущую акцию.",
-                 "Strelkalar bilan maydalash va bonus emissiyalar belgilangan; ulardan oldingi narxlar qayta hisoblangan.",
-                 "The arrows mark splits and bonus issues; prices before them are restated onto the current share.")}
+              {t("Пунктиром с подписью «Сплит» отмечены дробления и бонусные эмиссии; цены до них пересчитаны на текущую акцию.",
+                 "“Split” yozuvli punktir chiziq bilan maydalash va bonus emissiyalar belgilangan; ulardan oldingi narxlar qayta hisoblangan.",
+                 "The dashed lines labelled “Split” mark splits and bonus issues; prices before them are restated onto the current share.")}
             </p>
           )}
           {finFields.length > 0 && (
