@@ -6,7 +6,7 @@ reason, never as a number.
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -121,6 +121,14 @@ def test_an_idle_day_and_an_unknown_price_are_told_apart(client):
     assert (unknown["close"], unknown["turnover"]) == (None, 14950)
 
 
+def test_the_whole_stored_history_leaves(client):
+    first = date(2021, 12, 27)
+    market_store.bulk_upsert_quote_history([
+        price((first + timedelta(days=n)).strftime("%Y%m%d"), 900.0) for n in range(0, 1800, 9)])
+    rows = items(client, "/prices/daily", tickers="ALSM")
+    assert (len(rows), rows[0]["date"]) == (200, "2021-12-27")
+
+
 def test_daily_prices_can_be_read_from_a_date_and_are_bounded(client):
     market_store.bulk_upsert_quote_history([price("2026-01-05", 900.0), price("2026-01-06", 910.0)])
     assert [r["date"] for r in items(client, "/prices/daily", tickers="alsm,BND1,NOPE", since="2026-01-06")] == ["2026-01-06"]
@@ -130,10 +138,11 @@ def test_daily_prices_can_be_read_from_a_date_and_are_bounded(client):
 
 
 def test_hourly_prices(client):
-    from datetime import date
-    day = date.today().strftime("%Y%m%d")
-    market_store.bulk_upsert_intraday_history([{**price(day, 900.0), "hour": 11}])
-    (row,) = items(client, "/prices/hourly", tickers="ALSM")
+    today = date.today()
+    market_store.bulk_upsert_intraday_history([
+        {**price((today - timedelta(days=n)).strftime("%Y%m%d"), 900.0), "hour": 11} for n in (0, 1, 40)])
+    early, _, row = items(client, "/prices/hourly", tickers="ALSM")
+    assert early["date"] == (today - timedelta(days=40)).isoformat()
     assert (row["hour"], row["close"], row["date"]) == (11, 900.0, date.today().isoformat())
     assert row["adjustment_version"] == market.adjustment_version("ALSM")
 
@@ -152,6 +161,7 @@ def test_status_dates_every_dataset(client):
     updated = datetime.fromisoformat(rows["prices_daily"]["updated_at"])
     assert updated.utcoffset() == timedelta(0) and datetime.now(timezone.utc) - updated < timedelta(minutes=1)
     assert rows["dividends"] == {"dataset": "dividends", "rows": 0, "updated_at": None}
+    assert set(rows) == {"prices_daily", "prices_hourly", "securities", "fundamentals", "dividends", "meetings"}
 
 
 # Company --------------------------------------------------------------------
@@ -240,22 +250,45 @@ def test_multiples_are_calculated_off_the_loop_that_serves_the_site(client, monk
     assert on_loop == [False]
 
 
-def test_dividends_are_restated_for_splits(client):
+def dividend(filing, ticker="ALSM", decided="2026-06-29", **over):
+    return {"ticker": ticker, "filing_id": filing, "org_id": ticker[:4], "decision_date": decided,
+            "pub_date": f"2026-07-08T12:0{filing[-1]}:00", "ordinary_amount": 30.0, "ordinary_start": "2026-07-01",
+            "ordinary_end": "2026-08-27", "preferred_amount": 60.0, "preferred_start": "2026-07-02",
+            "preferred_end": "2026-08-28", **over}
+
+
+def test_dividends_are_restated_for_splits_by_their_decision(client):
     import dividends
-    dividends.replace_snapshot([{"ticker": "ALSM", "filing_id": "1", "decision_date": "2025-03-01",
-                                 "pub_date": "2025-03-05T10:00:00", "ordinary_amount": 30.0, "ordinary_start": "2025-04-01",
-                                 "ordinary_end": "2025-05-01", "preferred_amount": 60.0}])
+    # Decided before both of ALSM's issues and published between them.
+    dividends.replace_snapshot([dividend("1", decided="2025-03-01", pub_date="2025-06-05T10:00:00")])
     (row,) = items(client, "/dividends")
     assert row == {"ticker": "ALSM", "filing_id": "1", "decision_date": "2025-03-01",
-                   "published_at": "2025-03-05T10:00:00", "amount": pytest.approx(10.0),
-                   "pay_start": "2025-04-01", "pay_end": "2025-05-01"}
+                   "published_at": "2025-06-05T10:00:00", "amount": pytest.approx(10.0),
+                   "pay_start": "2026-07-01", "pay_end": "2026-08-27"}
+
+
+def test_every_filing_leaves_with_the_amount_of_the_shares_own_class(client):
+    import dividends
+    dividends.replace_snapshot([dividend("1"), dividend("2", "IDLEP"), dividend("3", decided="2025-12-01")])
+    rows = {(r["ticker"], r["filing_id"]): (r["amount"], r["pay_start"]) for r in items(client, "/dividends")}
+    assert rows == {("ALSM", "1"): (30.0, "2026-07-01"), ("ALSM", "3"): (30.0, "2026-07-01"),
+                    ("IDLEP", "2"): (60.0, "2026-07-02")}
+
+
+def test_one_dividend_filed_twice_is_one_dividend(client):
+    """UPOS filed 4098 and 4099 minutes apart: the ordinary amount was corrected and the
+    preferred repeated, so a year's sum counted the preferred dividend twice."""
+    import dividends
+    dividends.replace_snapshot([dividend("8", "IDLEP", ordinary_amount=15.43), dividend("9", "IDLEP", ordinary_amount=18.33)])
+    assert [(r["filing_id"], r["amount"]) for r in items(client, "/dividends")] == [("9", 60.0)]
 
 
 def test_bank_npl_needs_a_ticker_of_ours(client, monkeypatch):
     payload = {"kind": "npl", "date": "2026-11-01", "source_url": "https://cbu.uz/x", "rows": [
         {"ticker": "ALSM", "npl_pct": 3.5}, {"ticker": None, "npl_pct": 9.0}, {"ticker": "IDLEP", "npl_pct": None}]}
     monkeypatch.setattr(company, "_npl_payloads", lambda: [payload])
-    assert items(client, "/banks") == [{"ticker": "ALSM", "date": "2026-11-01", "npl_pct": 3.5, "source_url": "https://cbu.uz/x"}]
+    assert items(client, "/banks") == [{"ticker": "ALSM", "date": "2026-11-01", "usable_from": "2026-12-16",
+                                          "npl_pct": 3.5, "source_url": "https://cbu.uz/x"}]
 
 
 def test_events_are_meetings_and_share_issues(client):
@@ -265,7 +298,9 @@ def test_events_are_meetings_and_share_issues(client):
                                 "meeting_date": "2027-01-13T10:00:00", "pub_date": "2026-12-23T12:20:11"}])
     corporate_events.save_documents([
         {"source_url": url, "published_at": "2026-10-22T09:00:00", "code": code, "tickers": ["ALSM", "BND1"],
-         "event_date": "2026-10-21", "global_fact_id": "9"} for code, url in ((25, "u25"), (8, "u8"))])
+         "event_date": "2026-10-21", "global_fact_id": url,
+         "facts": [{"source_field": "paper_type", "value": paper}]}
+        for code, url, paper in ((25, "9", "1"), (25, "bond", "3"), (8, "8", "1"))])
     assert items(client, "/events") == [
         {"ticker": "ALSM", "type": "share_issue", "event_date": "2026-10-21", "published_at": "2026-10-22T09:00:00", "source_id": "25:9"},
         {"ticker": "ALSM", "type": "meeting", "event_date": "2027-01-13", "published_at": "2026-12-23T12:20:11", "source_id": "meeting:7"}]

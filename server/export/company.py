@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import date, timedelta
 from typing import Any
 
 import catalogue.filings as filings
@@ -23,6 +24,10 @@ FORM = "NSBU"
 SUMS = {"revenue": "revenue", "net_income": "net_income", "equity": "total_equity",
         "total_assets": "total_assets", "total_liabilities": "total_liabilities"}
 SHARE_ISSUE_CODE = 25
+SHARE_PAPERS = {"1", "2"}  # ordinary and preferred; the rest are bonds and other debt
+# The Central Bank puts no publication date on its bad-loan table, and the figures for
+# 1 December 2026 were still missing on the 25th. Assumed, and meant to be too late.
+NPL_LAG = timedelta(days=45)
 ALL_ROWS = 1_000_000
 
 
@@ -85,8 +90,9 @@ async def multiples() -> list[dict[str, Any]]:
 
 def dividends() -> list[dict[str, Any]]:
     """One row per share and filing: the amount declared for that share's own class,
-    restated onto today's share like the prices it will be compared with."""
-    known, rows = shares(), []
+    restated onto today's share like the prices it will be compared with. The same amount
+    filed again for the same decision and payment days is one dividend; the last filing stays."""
+    known, rows = shares(), {}
     for filing in dividend_store.read_all(ALL_ROWS):
         for ticker in filing["tickers"]:
             if ticker not in known:
@@ -96,11 +102,14 @@ def dividends() -> list[dict[str, Any]]:
             (restated,), _ = corporate_actions.adjust_history(
                 [{"date": decided or filing.get("pub_date"), "amount": filing.get(f"{kind}_amount")}],
                 ticker, known[ticker].get("isin"), price_fields=("amount",))
-            rows.append({"ticker": ticker, "filing_id": str(filing["filing_id"]), "decision_date": decided,
-                         "published_at": filing.get("pub_date"), "amount": restated["amount"],
-                         "pay_start": iso_day(filing.get(f"{kind}_start")),
-                         "pay_end": iso_day(filing.get(f"{kind}_end"))})
-    return rows
+            row = {"ticker": ticker, "filing_id": str(filing["filing_id"]), "decision_date": decided,
+                   "published_at": filing.get("pub_date"), "amount": restated["amount"],
+                   "pay_start": iso_day(filing.get(f"{kind}_start")),
+                   "pay_end": iso_day(filing.get(f"{kind}_end"))}
+            same = (ticker, decided or row["filing_id"], row["amount"], row["pay_start"], row["pay_end"])
+            if same not in rows or (row["published_at"] or "") > (rows[same]["published_at"] or ""):
+                rows[same] = row
+    return list(rows.values())
 
 
 def _npl_payloads() -> list[dict[str, Any]]:
@@ -117,6 +126,7 @@ def banks() -> list[dict[str, Any]]:
     """The Central Bank's bad-loan share. It publishes no official capital ratio per bank."""
     known = shares()
     return [{"ticker": row["ticker"], "date": payload["date"], "npl_pct": row["npl_pct"],
+             "usable_from": (date.fromisoformat(payload["date"]) + NPL_LAG).isoformat(),
              "source_url": row.get("source_url") or payload.get("source_url")}
             for payload in _npl_payloads() for row in payload.get("rows", [])
             if row.get("ticker") in known and row.get("npl_pct") is not None]
@@ -129,7 +139,9 @@ def events() -> list[dict[str, Any]]:
              "published_at": row["pub_date"], "source_id": f"meeting:{row['announcement_id']}"}
             for row in meeting_store.read_recent(ALL_ROWS) if row["ticker"] in known]
     for document in corporate_events.read_documents("", "9999"):
-        if document.get("code") != SHARE_ISSUE_CODE:
+        papers = {str(fact.get("value")) for fact in document.get("facts") or []
+                  if fact.get("source_field") == "paper_type"}
+        if document.get("code") != SHARE_ISSUE_CODE or not papers & SHARE_PAPERS:
             continue
         rows.extend({"ticker": ticker, "type": "share_issue", "event_date": iso_day(document.get("event_date")),
                      "published_at": document["published_at"],
