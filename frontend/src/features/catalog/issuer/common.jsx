@@ -104,14 +104,14 @@ export function EmptyCard({ title, children }) {
  */
 export function StatementTable({ ctx, title, unitNote, groups, cols, exportPath, highlight = true, search = true, freq = true,
   grid = ctx.grid, cur = i => highlight && i === ctx.sel, dimTitle = t('Баланс за этот год не сходится — цифры под вопросом'),
-  note = null, status = null, scrollEnd = false, fileName = null }) {
+  note = null, status = null, scrollEnd = false, fileName = null, blank = 'В отчёте этой строки нет' }) {
   const [closed, setClosed] = React.useState({});
   const [query, setQuery] = React.useState('');
   const [failed, setFailed] = React.useState(false);
   const box = React.useRef(null);
   const q = query.trim().toLowerCase();
   const span = cols.length + 2;
-  const cell = v => v == null ? <span style={{ color: 'var(--muted)' }} title={t('В отчёте этой строки нет')}>—</span> : ctx.f(v);
+  const cell = v => v == null ? <span style={{ color: 'var(--muted)' }} title={t(blank)}>—</span> : ctx.f(v);
   // The newest quarters are on the right of a long row: open there.
   React.useEffect(() => { if (scrollEnd && box.current) box.current.scrollLeft = box.current.scrollWidth; }, [scrollEnd, cols.length]);
   const fetchFile = ext => () => {

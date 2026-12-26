@@ -499,7 +499,7 @@ def _hold_differences(raw: dict[str, dict], periods: list[str], held: set[str], 
             continue
         for name in QUARTER_FLOW_FIELDS.values():
             (raw.get(name) or {}).pop(period, None)
-        gaps.append({'period': period, 'code': 'MISSING_COMPARATIVE_INPUT'})
+        gaps.append({'period': period, 'code': 'MISSING_COMPARATIVE_INPUT', 'fields': list(QUARTER_FLOW_FIELDS.values())})
 
 
 def _statement_periods(data: dict[str, Any]) -> list[str]:

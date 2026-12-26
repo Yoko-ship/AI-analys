@@ -98,6 +98,7 @@ export function Statements({ ctx, which }) {
     const note = gone.length > 0 && <p className="gnote">{t('Доходы и расходы за {q} не показаны: выручка с начала года по отчётам уменьшается, один из отчётов неверен.', { q: gone.map(k => qgrid.short[qd.keys.indexOf(k)]).join(', ') })}</p>;
     return <StatementTable ctx={ctx} cols={cols} grid={qgrid} groups={build(qgrid, k => qd.lines[k], i => qd.badBal[i] === true)} unitNote={t('НСБУ, за квартал')} title={title}
       cur={i => qd.keys[i].startsWith(year)} dimTitle={t('Баланс на эту дату не сходится — цифры под вопросом')} note={note} scrollEnd
+      blank="Квартал не посчитан: строки нет в отчёте или прошлый отчёт года ещё проверяется"
       status={cols.length ? null : t('Квартальных отчётов нет.')} fileName={`${co.ticker}-${statement}-quarters`} />;
   }
   const cols = grid.all.filter(i => codes.some(k => co.g(k, i) != null));

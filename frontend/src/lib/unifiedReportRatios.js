@@ -15,11 +15,19 @@ export const UNIFIED_FIELDS = { issuer_pe_ttm: 'pe', price_to_book: 'pb', roe: '
   cost_to_income: 'cost_to_income', operating_margin: 'operating_margin', P5: 'gross_margin' };
 const MULTIPLES = new Set(['pe', 'pb']);
 const SCALED = /\s*\*\s*12\s*\/\s*period_months/;
-// Counted on the same balance as ROE and P/B: one that does not add up refutes them all.
+// Counted on the same equity as ROE and P/B.
 const ON_EQUITY = new Set(['book_value_per_share', 'liabilities_to_equity', 'interest_debt_to_equity', 'equity_to_assets']);
+// A line of the balance sheet in a formula, whatever the ratio is called: one that does not add up refutes them all (auditor §5).
+const BALANCE_LINE = /form1:|total_(assets|equity|liabilities)|common_equity|_balance\b|loan_portfolio|loan_reserves|customer_funds|insurance_reserves|borrowings|\bcash\b/;
+const onBalance = row => ON_EQUITY.has(row.metric_code) || BALANCE_LINE.test(row.formula || '');
 // Of those, the ones that keep the filing's figure when the site's do not load: debt is no multiple.
 const DEBT = new Set(['liabilities_to_equity', 'interest_debt_to_equity']);
+// The filing does not name the line the figure stands on: a margin of 100% would be counted from a cost nobody disclosed.
+const undisclosed = row => row.value == null && row.reason_code === 'GROSS_MARGIN_NO_COST_OF_SALES';
 const words = (lang, ru, uz, en) => ({ uz, en }[lang] || ru);
+const PE_ROW = { metric: 'issuer_pe_ttm', metric_code: 'issuer_pe_ttm', unit: 'ratio', name_ru: 'P/E TTM эмитента', name_uz: 'Emitent P/E TTM', name_en: 'Issuer P/E TTM',
+  meaning_ru: 'Общая капитализация / чистая прибыль за последние 12 месяцев.', meaning_uz: 'Emitentning jami bozor kapitallashuvi / oxirgi 12 oydagi sof foyda.',
+  meaning_en: 'Total issuer market capitalization / net income for the trailing 12 months.', formula: 'issuer_market_cap / ttm_net_income', verification_status: 'verified' };
 const interim = period => /^\d{4}Q[1-3]$/.test(period || '');
 const settled = { raw_result: null, estimate: null, last_verified: null, other_filing: null, prior_trade_skipped: null, missing_inputs: [], reason_code: null,
   components: [], addends: null, numerator_value: null, denominator_value: null, note_ru: null, note_uz: null, note_en: null, flags: [] };
@@ -45,8 +53,8 @@ export const awaitedText = (awaited, lang) => awaited === 'loading' ? words(lang
 
 /** The site's figure withheld because the balance does not add up, or null. ROE says so when P/B has no price to stand on. */
 export function refutedBalance(own) {
-  const roe = own?.('roe'), pb = own?.('pb');
-  return roe?.refuted === 'balance' ? roe : pb?.mark === 'report_error' ? pb : null;
+  const roe = own?.('roe'), pb = own?.('pb'), balance = own?.('balance');
+  return balance ? balance : roe?.refuted === 'balance' ? roe : pb?.mark === 'report_error' ? pb : null;
 }
 
 /**
@@ -60,10 +68,13 @@ export function refutedBalance(own) {
 export function unifiedReportRatios(rows, { on, own, awaited, period, lang }) {
   if (!on || !rows) return rows;
   const book = refutedBalance(own);
-  return rows.map(row => {
+  // A report without a P/E of its own still stands beside one on every other page.
+  const pe = own && !rows.some(row => row.metric_code === 'issuer_pe_ttm') && own('pe');
+  const after = pe ? rows.findIndex(row => row.metric_code === 'price_to_book') + 1 || rows.length : 0;
+  return (pe ? [...rows.slice(0, after), PE_ROW, ...rows.slice(after)] : rows).map(row => {
     const field = UNIFIED_FIELDS[row.metric_code], metric = own && field ? own(field) : undefined;
-    if (metric !== undefined) return taken(row, metric || { value: null, mark: 'no_data', marks: ['no_data'] }, field, lang);
-    if (book && ON_EQUITY.has(row.metric_code)) return taken(row, { ...book, value: null }, 'pb', lang);
+    if (metric !== undefined && !undisclosed(row)) return taken(row, metric || { value: null, mark: 'no_data', marks: ['no_data'] }, field, lang);
+    if (book && onBalance(row)) return taken(row, { ...book, value: null }, 'pb', lang);
     const scaled = SCALED.test(row.formula || '') && interim(row.period || period);
     if (awaited && (scaled || MULTIPLES.has(field) || (ON_EQUITY.has(row.metric_code) && !DEBT.has(row.metric_code)))) return withheld(row, awaitedText(awaited, lang), lang);
     if (scaled) return withheld(row, words(lang, 'Отчёт не за полный год. Этот показатель считается только за 12 месяцев.',

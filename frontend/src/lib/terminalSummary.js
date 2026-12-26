@@ -54,8 +54,9 @@ export function summaryKpis(report,snapshot={}) {
     ['revenue','net_profit','gross_margin','net_margin','roe','equity_to_assets'];
   // ROE is the one every page shows, over its own twelve months (server.metrics.screener).
   const roe=rowMetric(snapshot,'roe'),refuted=refutedBalance(field=>rowMetric(snapshot,field));
-  // The share of equity stands on the same balance: with ROE withheld for it, so is the share.
-  const own={...(roe?{roe}:{}),...(refuted?{equity_to_assets:{...refuted,value:null,period:{kind:'date',end:snapshot.unified.end}}}:{})};
+  // The rest of a balance that does not add up is withheld with ROE.
+  const refused=refuted&&{...refuted,value:null,period:{kind:'date',end:snapshot.unified.end}};
+  const own={...(roe?{roe}:{}),...(refused?Object.fromEntries(['assets','equity','equity_to_assets','loans_to_deposits'].map(key=>[key,refused])):{})};
   return {period,kind,basis:hasReport?'report':'annual',cards:keys.map(key=>({key,value:finite(own[key]?own[key].value:v[key]),...(own[key]?{metric:own[key]}:{}),
     period:['price_to_nav','premium_to_nav'].includes(key)?report?.market_as_of:period,
     unit:['revenue','interest_income','net_profit','assets','equity','earned_premiums','nav'].includes(key)?'UZS':key==='nav_per_share'?'UZS/share':['loans_to_deposits','price_to_nav'].includes(key)?'ratio':'%'}))};

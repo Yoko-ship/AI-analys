@@ -128,10 +128,14 @@ def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict]
     own = equity if equity is not None else _row_equity(fin, latest)
     if base is None or base['kind'] != 'ttm':
         row = years.get(base['year'], {}) if base else {}
+        # The latest balance itself, whatever year the profit is of.
+        last = (years.get(latest.year) or {}) if raw['annual'] else {'E': equity}
+        out['balance_refused'] = bool(last) and last.get('eq', last.get('E')) is None
         held = [y.get('eq', y.get('E')) for y in (row, years.get(base['year'] - 1, {}) if base else {})]
         mean = m._avg(*held)
         below = status.equity_below(own, mean)
-        out['metrics'] = {k: {**status.judge(k, row.get(k), old=old, negative_equity=k == 'roe' and below, period=base is not None), 'average': 'year'} for k in codes}
+        out['metrics'] = {k: {**status.judge(k, row.get(k), old=old, negative_equity=k == 'roe' and below, period=base is not None,
+                                                   refuted='balance' if raw['annual'] and out['balance_refused'] and k in ON_BALANCE and row.get(k) is None else None), 'average': 'year'} for k in codes}
         return out
     flow = {k: raw['flows'].get(line) for k, line in FLOWS[kind].items()}
     for k, name in MARKET[kind].items():
@@ -155,7 +159,7 @@ def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict]
         out['metrics'][k] = status.judge(k, values[k], old=old, one_off=unusual and not taken, refuted=why,
                                          negative_equity=k == 'roe' and below)
         out['metrics'][k]['average'] = how.get({'roe': 'E', 'roa': 'A', 'at': 'A', 'nim': 'IEA', 'yiea': 'IEA', 'yl': 'NL', 'cof': 'L', 'spr': 'NL', 'cor': 'GL'}.get(k))
-    out.update(flows=counted, average=average, how=how, equity=equity, one_off=unusual, deduction=taken)
+    out.update(flows=counted, average=average, how=how, equity=equity, balance_refused=equity is None, one_off=unusual, deduction=taken)
     return out
 
 

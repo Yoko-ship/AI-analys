@@ -51,7 +51,7 @@ export function RatioTab({ ctx }) {
   const noRank = (k, u, l, pr, market) => {
     const own = market ? today : me0;
     if (own.marks?.[k]) { const c = peerCell(own, k, v => `${fmtRatio(v, u, k)}${after(u)}`); return <span title={c.title}>{c.words || c.text}{c.note && <small className="mk">{c.note}</small>}{c.text === '—' && !c.words && <small>{c.title}</small>}</span>; }
-    if (market) return pr.mv != null ? `${fmtRatio(pr.mv, u, k)}${after(u)}` : k === 'dy' ? t('дивидендов или свежей цены нет') : t('нет свежей цены');
+    if (market) return pr.mv != null ? `${fmtRatio(pr.mv, u, k)}${after(u)}` : peers.prices ? t(PRICES[peers.prices]) : k === 'dy' ? t('дивидендов или свежей цены нет') : t('нет свежей цены');
     if (pr.mv != null) return <>{fmtRatio(pr.mv, u, k)}{after(u)} <small>{t('Не с кем сравнить')}</small></>;
     return <small>{metricCell(co, k, peers.year, u).why || t('нет данных')}</small>;
   };
@@ -182,6 +182,9 @@ function Chord({ ctx, chord, poolName, cfg }) {
 
 const rvs = (v, k) => v == null ? '—' : (k === 'pe' || k === 'pb') && v >= 100 ? '>100' : nfMax(v, 2);
 
+/** What stands for a price multiple while today's prices are not here. */
+const PRICES = { loading: 'цены загружаются', failed: 'цены не загрузились, обновите страницу' };
+
 export function PeersTab({ ctx }) {
   if (!ctx.peers) return <div className="tabc"><PeersPending ctx={ctx} /></div>;
   const { co, grid, peers } = ctx, ui = ctx.ui.rv, PI = peers.year, at = peers.at;
@@ -192,7 +195,7 @@ export function PeersTab({ ctx }) {
   const missing = t('В отчёте нет нужных строк или баланс не сходится');
   const card = ([k, l, txt, u]) => { const c = stats.cards[k], own = me.marks?.[k] ? peerCell(me, k, v => rvs(v, k) + u) : null;
     if (own) return <div key={k} className="card"><span>{l}</span><b>{own.words || own.text}{stats.med[k] != null && <small>{t('медиана')} {rvs(stats.med[k], k)}</small>}</b><p title={own.title}>{own.note || own.title}</p></div>;
-    if (!c) return <div key={k} className="card na"><span>{l}</span><b>—</b><p>{t('Нет данных:')} {k === 'pe' || k === 'pb' ? (peers.live != null && PI !== peers.live ? t('цена есть только за {p}', { p: grid.short[peers.live] }) : t('у акции нет свежей цены')) : t('не хватает отчётности')}</p></div>;
+    if (!c) return <div key={k} className="card na"><span>{l}</span><b>—</b><p>{t('Нет данных:')} {k === 'pe' || k === 'pb' ? (peers.live != null && PI !== peers.live ? t('цена есть только за {p}', { p: grid.short[peers.live] }) : t(PRICES[peers.prices] || 'у акции нет свежей цены')) : t('не хватает отчётности')}</p></div>;
     if (c.p == null) return <div key={k} className="card na"><span>{l}</span><b>{rvs(c.v, k)}{u}</b><p>{t('Не с кем сравнить')}</p></div>;
     return <div key={k} className="card"><span>{l}</span><b>{rvs(c.v, k)}{u}<small>{t('медиана')} {rvs(c.med, k)}</small></b><div className="pbar"><u /><i style={{ left: `${Math.max(2, Math.min(98, c.p))}%` }} /></div><p>{t(txt, { n: share(c.p) })}</p></div>; };
   // Beside twelve months: the sums are of these, growth and EBITDA of the last full year.

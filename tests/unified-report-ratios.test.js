@@ -83,3 +83,35 @@ test('a balance that does not add up takes its other ratios along, also when no 
   assert.equal(card(row, 'equity_to_assets').metric.mark, 'report_error');
   assert.equal(card({ ...row, marks: {}, roe: 20 }, 'equity_to_assets').value, 51);
 });
+
+test('a refused balance takes every figure struck on it, by the lines the formula reads and not by its name', () => {
+  const kvts = { unified: { base: TTM, end: TTM.end, balance_refused: true }, pe: 6.89, marks: { roe: { value: null, status: 'report_error', refuted: 'balance' }, pb: { value: null, status: 'no_price' } } };
+  const list = [['P3', '(form2:c240) / (form1:c480 + form1:c570 + form1:c580) * 100'], ['absolute_liquidity', '(form1:c320 + form1:c370) / (form1:c600)'],
+    ['loans_to_deposits', '(loan_portfolio) / (customer_funds)'], ['liquid_to_deposits', '(cash + central_bank_balances + due_from_banks) / (customer_funds) * 100'],
+    ['loan_reserve_coverage', '(loan_reserves) / (loan_portfolio) * 100'], ['net_reserves_to_equity', '(net_insurance_reserves) / (total_equity)']];
+  const flows = [['P5', '(form2:c030) / (form2:c010) * 100'], ['cost_to_income', '(operating_expenses) / (net_revenue_before_operating_expenses) * 100'],
+    ['provisions_to_net_interest_income', '(credit_loss_provisions) / (net_interest_income_before_provisions) * 100'], ['loss_ratio', '(insurance_service_cost) / (revenue) * 100']];
+  const made = [...list, ...flows].map(([metric_code, formula]) => ({ metric_code, formula, value: 13.9, period: '2026Q3', unit: 'percent' }));
+  const own = row => f => f === 'cost_to_income' || f === 'gross_margin' ? undefined : rowMetric(row, f);
+  const got = run({ own: own(kvts) }, made);
+  for (const [code] of list) { assert.equal(got[code].value, null, code); assert.match(reportRatioReason(got[code], 'ru'), /Баланс компании не сходится/, code); }
+  for (const [code] of flows) assert.equal(got[code].value, 13.9, code);
+  const sound = run({ own: own({ ...kvts, unified: { base: TTM, end: TTM.end, balance_refused: false }, marks: {} }) }, made);
+  for (const [code] of list) assert.equal(sound[code].value, 13.9, code);
+});
+
+test('a report without a P/E of its own still shows the one of every other page', () => {
+  const list = rows.filter(row => row.metric_code !== 'issuer_pe_ttm');
+  assert.equal(said(run({}, list).issuer_pe_ttm), '10,57×');
+  assert.equal(said(run({ own: f => rowMetric({ unified: { base: TTM }, marks: { pe: { value: null, status: 'loss' } } }, f) }, list).issuer_pe_ttm), 'Убыток');
+  assert.equal(run({ own: undefined }, list).issuer_pe_ttm, undefined);
+});
+
+test('a gross margin of a report that names no cost of sales keeps that reason and is never 100%', () => {
+  const p5 = { metric_code: 'P5', formula: '(form2:c030) / (form2:c010) * 100', value: null, reason_code: 'GROSS_MARGIN_NO_COST_OF_SALES', period: '2026Q3', unit: 'percent' };
+  const own = f => f === 'gross_margin' ? { value: 100, mark: 'ok', marks: [], period: TTM } : rowMetric(snapshot, f);
+  const got = run({ own }, [p5]).P5;
+  assert.equal(got.value, null);
+  assert.match(reportRatioReason(got, 'ru'), /Себестоимость продаж не выделена/);
+  assert.equal(run({ own }, [{ ...p5, value: 27.6, reason_code: null }]).P5.value, 100);
+});

@@ -959,7 +959,10 @@ market-ratios,KSCM,return_to_capital_employed,,0.023094216925597922,0.3189445033
 market-ratios,KSCM,total_asset_turnover,,0.2343589238726418,1.1713646188081406,old_report,да,
 market-ratios,KSCMP,return_to_capital_employed,,0.023094216925597922,0.3189445033644235,old_report,да,
 market-ratios,KSCMP,total_asset_turnover,,0.2343589238726418,1.1713646188081406,old_report,да,
-market-ratios,KVTS,return_to_capital_employed,,0.27492091254827467,0.2944182438044734,ok,да,
+market-ratios,KVTS,current_ratio,,1.23,,report_error,нет,"§5: баланс компании не сходится, все показатели по нему закрыты прочерком с причиной"
+market-ratios,KVTS,debt_ratio,,48.65614654622034,,report_error,нет,"§5: баланс компании не сходится, все показатели по нему закрыты прочерком с причиной"
+market-ratios,KVTS,quick_ratio,,0.34,,report_error,нет,"§5: баланс компании не сходится, все показатели по нему закрыты прочерком с причиной"
+market-ratios,KVTS,return_to_capital_employed,,0.27492091254827467,,report_error,да,
 market-ratios,KVTS,total_asset_turnover,,1.3378722626704544,1.058958162746434,ok,да,
 market-ratios,MCBA,total_asset_turnover,,0.1716264726888927,,not_applicable,да,
 market-ratios,MCBAP,total_asset_turnover,,0.1716264726888927,,not_applicable,да,
@@ -967,15 +970,22 @@ market-ratios,METQ,return_to_capital_employed,,0.4072234691279664,0.369143022888
 market-ratios,METQ,total_asset_turnover,,0.8822194387755499,1.1773402733695988,ok,да,
 market-ratios,MIQE,return_to_capital_employed,,0.06521784053252343,0.04177247799403895,ok,да,
 market-ratios,MIQE,total_asset_turnover,,1.3213390441691293,1.379029675640867,ok,да,
-market-ratios,NGQS,return_to_capital_employed,,0.0901376711213377,0.023860029419607326,ok,да,
+market-ratios,NGQS,current_ratio,,1.04,,report_error,нет,"§5: баланс компании не сходится, все показатели по нему закрыты прочерком с причиной"
+market-ratios,NGQS,debt_ratio,,57.905317460376395,,report_error,нет,"§5: баланс компании не сходится, все показатели по нему закрыты прочерком с причиной"
+market-ratios,NGQS,quick_ratio,,0.58,,report_error,нет,"§5: баланс компании не сходится, все показатели по нему закрыты прочерком с причиной"
+market-ratios,NGQS,return_to_capital_employed,,0.0901376711213377,,report_error,да,
 market-ratios,NGQS,total_asset_turnover,,4.264004660256823,2.300591536314207,ok,да,
+market-ratios,OCBK,debt_ratio,,91.1236452830666,,report_error,нет,"§5: баланс компании не сходится, все показатели по нему закрыты прочерком с причиной"
 market-ratios,OCBK,total_asset_turnover,,0.09190952563804769,,not_applicable,да,
 market-ratios,ODMP,return_to_capital_employed,,-0.055914146188469474,-0.05979601183204465,ok,да,
 market-ratios,OHDN,return_to_capital_employed,,0.06203596161602412,0.07616579662432366,ok,да,
 market-ratios,OHDN,total_asset_turnover,,0.739079277558779,0.48664797184575115,ok,да,
 market-ratios,ORFI,total_asset_turnover,,0.14421080412371534,,not_applicable,да,
 market-ratios,ORFIP,total_asset_turnover,,0.14421080412371534,,not_applicable,да,
-market-ratios,ORGS,return_to_capital_employed,,-0.03539001765455437,-0.05994810312517141,ok,да,
+market-ratios,ORGS,current_ratio,,1.97,,report_error,нет,"§5: баланс компании не сходится, все показатели по нему закрыты прочерком с причиной"
+market-ratios,ORGS,debt_ratio,,27.009962615769872,,report_error,нет,"§5: баланс компании не сходится, все показатели по нему закрыты прочерком с причиной"
+market-ratios,ORGS,quick_ratio,,1.64,,report_error,нет,"§5: баланс компании не сходится, все показатели по нему закрыты прочерком с причиной"
+market-ratios,ORGS,return_to_capital_employed,,-0.03539001765455437,,report_error,да,
 market-ratios,ORGS,total_asset_turnover,,0.3569366810314092,0.4510686282659366,ok,да,
 market-ratios,OTNGK,return_to_capital_employed,,0.022299298262986864,0.023792054446459352,ok,да,
 market-ratios,OTNGK,total_asset_turnover,,0.31088451331896805,0.33943798727947183,ok,да,
@@ -1026,9 +1036,11 @@ market-ratios,UTYK,return_to_capital_employed,,0.4405514895666387,0.435054872771
 market-ratios,UTYK,total_asset_turnover,,0.7661080070942924,0.782085075364047,ok,да,
 market-ratios,UVGT,return_to_capital_employed,,0.4166836093428188,0.43401642538902224,ok,да,
 market-ratios,UVGT,total_asset_turnover,,2.251477832386395,3.361860083721282,ok,да,
-market-ratios,UZAL,return_to_capital_employed,,0.20562782587618084,0.1863853662258724,ok,да,
+market-ratios,UZAL,debt_ratio,,88.40224617462383,,report_error,нет,"§5: баланс компании не сходится, все показатели по нему закрыты прочерком с причиной"
+market-ratios,UZAL,return_to_capital_employed,,0.20562782587618084,,report_error,да,
 market-ratios,UZAL,total_asset_turnover,,0.13601540327648093,0.09257060436401096,ok,да,
-market-ratios,UZALP,return_to_capital_employed,,0.20562782587618084,0.1863853662258724,ok,да,
+market-ratios,UZALP,debt_ratio,,88.40224617462383,,report_error,нет,"§5: баланс компании не сходится, все показатели по нему закрыты прочерком с причиной"
+market-ratios,UZALP,return_to_capital_employed,,0.20562782587618084,,report_error,да,
 market-ratios,UZALP,total_asset_turnover,,0.13601540327648093,0.09257060436401096,ok,да,
 market-ratios,UZAS,return_to_capital_employed,,-0.025287648264233548,0.00038923867068955465,ok,да,
 market-ratios,UZAS,total_asset_turnover,,0.609575204019738,0.5931743741234344,ok,да,

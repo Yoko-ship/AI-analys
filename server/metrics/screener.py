@@ -30,7 +30,7 @@ def row_of(row: dict[str, Any], item: dict | None, record: dict, end: str | None
         for field in PRICED:
             m = item.get(field) or {}
             if 'mark' in m:
-                put(field, m.get('value'), m['mark'], status.counted(m))
+                put(field, m.get('value'), m['mark'], status.counted(m), m.get('refuted'))
         pe = item.get('pe') or {}
         if 'mark' in pe:  # earnings to price: the same figure turned over, under the same words
             put('ep', 100 / pe['value'] if pe.get('value') else None, pe['mark'], status.counted(pe))
@@ -42,7 +42,7 @@ def row_of(row: dict[str, Any], item: dict | None, record: dict, end: str | None
             else:
                 put(field, judged['value'], judged['status'], status.counted(judged), judged.get('refuted'))
     flows = record.get('flows') or {}
-    return {**out, 'marks': marks, 'unified': {'base': record['base'], 'end': record['end'],
+    return {**out, 'marks': marks, 'unified': {'base': record['base'], 'end': record['end'], 'balance_refused': bool(record.get('balance_refused')),
                                               'net_profit': flows.get('NP', flows.get('np')), 'equity': record.get('equity')}}
 
 

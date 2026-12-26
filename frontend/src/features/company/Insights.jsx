@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { SharePanel, ShareIcon, canShareNatively, shareNatively } from "../../shared/Share.jsx";
 import { localizedPath } from "../../lib/languagePath.js";
 import { reportLink } from './reportLinks.js';
+import { refusedBalance } from '../../lib/metricMarks.js';
 import { useProductObservation } from '../../lib/useProductObservation.js';
 
 const COMPANY_INSIGHT_TX = {
@@ -127,7 +128,7 @@ function CompanyInsightCard({ report, loading, error, onOpen, onRetry, buttonRef
 
 // The page's own multiples, for the report they were counted from; a shared link may open an earlier one.
 const ownMetrics = (report, mult) => String(report?.standard).toLowerCase() === "nsbu" && report.scope !== "consolidated" && mult?.pb?.period?.end
-  && mult.pb.period.end === report.financial_as_of ? field => mult[field] : undefined;
+  && mult.pb.period.end === report.financial_as_of ? field => field === "balance" ? mult.balance_refused ? refusedBalance(mult.pb.period.end) : null : mult[field] : undefined;
 
 function CompanyInsightDialog({ report, ticker, companyName, lang, onClose, mult }) {
   const tx = COMPANY_INSIGHT_TX[lang] || COMPANY_INSIGHT_TX.ru;

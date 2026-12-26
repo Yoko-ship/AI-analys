@@ -155,10 +155,14 @@ export function rankedMultiple(metric) {
   return outside ? null : metric?.value ?? null;
 }
 
+/** The latest balance itself where the site does not trust it: nothing struck on it is shown (ТЗ §5). */
+export const refusedBalance = end => ({ value: null, mark: 'report_error', marks: ['report_error'], refuted: 'balance', period: end ? { kind: 'date', end } : null });
+
 /** A row of the screener, a panel or a peers' table (server.metrics.screener):
  * its figure `field` with the mark and the twelve months, null under the old calculation. */
 export function rowMetric(row, field) {
   if (!row?.unified) return null;
+  if (field === 'balance') return row.unified.balance_refused ? refusedBalance(row.unified.end) : null;
   const mark = row.marks?.[field];
   // P/B stands on the balance of one day, the rest on the twelve months.
   const period = field === 'pb' && row.unified.end ? { kind: 'date', end: row.unified.end } : row.unified.base;

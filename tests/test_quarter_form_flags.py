@@ -43,5 +43,5 @@ def test_a_quarter_after_a_held_filing_is_held_too():
     gaps = []
     financials._hold_differences(raw, ['2026Q3', '2026Q1', '2025Q4'], {'2026Q2', '2025Q4'}, gaps)
     assert raw == {'net_revenue': {'2026Q1': 2., '2025Q4': 3.}, 'net_profit': {}, 'total_assets': {'2026Q3': 9.}}
-    assert gaps == [{'period': '2026Q3', 'code': 'MISSING_COMPARATIVE_INPUT'}]
+    assert gaps == [{'period': '2026Q3', 'code': 'MISSING_COMPARATIVE_INPUT', 'fields': list(financials.QUARTER_FLOW_FIELDS.values())}]
     assert financials._statement_periods({'periods': ['2026Q3', '2026Q1'], 'data_gaps': gaps}) == ['2026Q1']
