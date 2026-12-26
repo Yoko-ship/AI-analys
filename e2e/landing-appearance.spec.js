@@ -84,18 +84,39 @@ for (const width of [1440, 390]) {
   });
 }
 
-test('the photo comes closer as the reader scrolls', async ({ page }) => {
+test('the photo draws back from 1.14 to 1 as the reader scrolls', async ({ page }) => {
   await setupGuestLanding(page);
   await page.goto('/');
   const photo = page.locator('.landing-photo .lp-night');
   const scale = () => photo.evaluate(el => new DOMMatrix(getComputedStyle(el).transform).a);
-  await expect.poll(scale, { timeout: 8000 }).toBe(1);
+  await expect.poll(scale, { timeout: 8000 }).toBe(1.14);
+  await scrollStory(page, .5);
+  await expect.poll(scale).toBeCloseTo(1.07, 1);
   await scrollStory(page, 1);
-  await expect.poll(scale).toBeGreaterThan(1.09);
+  await expect.poll(scale).toBe(1);
   // The day photo under it moves the same way.
   const [day, night] = await page.locator('.landing-photo img').evaluateAll(all => ['lp-day', 'lp-night'].map(name => all.find(img => img.classList.contains(name)).style.transform));
   expect(day).toBe(night);
 });
+
+for (const [width, height] of [[1440, 900], [1280, 640], [1024, 768], [768, 1024], [390, 844], [320, 568]]) {
+  test(`the photos cover the window all the way down at ${width}x${height}`, async ({ page }) => {
+    await setupGuestLanding(page, { width, height });
+    await page.goto('/');
+    // The mouse lifts the photo a little too: the worst case is its highest place.
+    await page.mouse.move(width / 2, 1);
+    for (const part of [0, .1, .2, .3, .5, 1]) {
+      await page.evaluate(part => scrollTo({ top: (document.documentElement.scrollHeight - innerHeight) * part, behavior: 'instant' }), part);
+      await settled(page);
+      for (const [name, box] of Object.entries(await drawnPhotos(page))) {
+        expect(box.top, `${name} at ${part}`).toBeLessThanOrEqual(0.5);
+        expect(box.left, `${name} at ${part}`).toBeLessThanOrEqual(0.5);
+        expect(box.top + box.height, `${name} at ${part}`).toBeGreaterThanOrEqual(box.frame.height - 0.5);
+        expect(box.left + box.width, `${name} at ${part}`).toBeGreaterThanOrEqual(box.frame.width - 0.5);
+      }
+    }
+  });
+}
 
 // Changing the theme swaps the photos in place: Registan must neither grow, shrink nor move.
 // Where a photo's whole picture lies in the window, also when its box shows only a part of it.
@@ -245,6 +266,9 @@ test('a reader who asked for less motion gets no opening, parallax or drifting s
   await page.mouse.move(40, 40);
   await page.mouse.move(1300, 800, { steps: 4 });
   expect(await transform('.landing-photo .lp-night')).toBe(photo);
+  await scrollStory(page, .5);
+  await page.waitForTimeout(300);
+  expect(await transform('.landing-photo .lp-night')).toBe(photo);
   const stamp = await transform('.landing-khwarizmi figure');
   await page.locator('.landing-khwarizmi').scrollIntoViewIfNeeded();
   expect(await transform('.landing-khwarizmi figure')).toBe(stamp);
@@ -281,7 +305,7 @@ for (const role of ['reader', 'admin']) {
     await expect.poll(() => panels(page)).toEqual([1, 0, 0]);
     await scrollStory(page, 0.8);
     await expect.poll(() => panels(page)).toEqual([0, 0, 1]);
-    await expect.poll(() => page.locator('.landing-photo .lp-night').evaluate(el => new DOMMatrix(getComputedStyle(el).transform).a)).toBeGreaterThan(1.07);
+    await expect.poll(() => page.locator('.landing-photo .lp-night').evaluate(el => new DOMMatrix(getComputedStyle(el).transform).a)).toBeLessThan(1.04);
   });
 }
 
@@ -507,14 +531,17 @@ for (const width of [768, 1024, 1200, 1280, 1366, 1440, 1920]) test(`the day pho
 // The photos are drawn larger than the window (120%). The file the browser picks must hold
 // as many pixels as the screen draws, or it is stretched and looks soft: a retina
 // laptop and wide monitors, in both themes.
-for (const theme of ['light', 'dark']) for (const [width, height, scale] of [[1440, 900, 2], [2560, 1440, 1], [1920, 1080, 1.5], [390, 844, 3]]) {
+for (const theme of ['light', 'dark']) for (const [width, height, scale] of [[1440, 900, 2], [2560, 1440, 1], [1920, 1080, 1.5], [1920, 1080, 1], [1060, 700, 2], [390, 844, 3]]) {
   test(`the ${theme} photo is sharp at ${width}x${height}@${scale}x`, async ({ browser }) => {
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale });
     await setupLanding(page, { theme, width });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.setViewportSize({ width, height });
     await page.goto('/');
     const image = photoOf(page, theme);
     await expect.poll(() => image.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
+    // The scene opens at its closest and draws back from there.
+    await expect.poll(() => image.evaluate(img => Number(new DOMMatrix(getComputedStyle(img).transform).a.toFixed(4))), { timeout: 8000 }).toBe(1.14);
     const stretch = await image.evaluate(async img => {
       const file = new Image();
       file.src = img.currentSrc;

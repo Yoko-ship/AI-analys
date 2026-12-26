@@ -36,8 +36,10 @@ const CC0 = 'https://creativecommons.org/publicdomain/zero/1.0/';
 // wide monitor needs more than 4000 pixels, close to what the largest file has: with
 // much less the browser stretches it and it looks soft. A photo covers its box, so on
 // a tall window its height decides how wide it is drawn: the box's height times the
-// photo's 1.585 proportion. The box is the window, or 64% of it on phones.
-const SIZES = '(max-width: 640px) max(120vw, 122vh), max(120vw, 191vh)';
+// photo's 1.585 proportion. The box is the window, or 64% of it on phones. The scene
+// opens at 1.14 of that; a tenth is asked for, so that a 1920 monitor keeps the middle
+// file, which that size stretches by less than 3%.
+const SIZES = '(max-width: 640px) max(132vw, 134vh), max(132vw, 210vh)';
 const LAYERS = [
   { name: 'day', srcSet: `${day1440} 1440w, ${day2560} 2560w, ${day3840} 3840w`, src: day1440 },
   { name: 'night', srcSet: `${night1440} 1440w, ${night2560} 2560w, ${night3840} 3840w`, src: night1440 },
