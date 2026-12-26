@@ -40,6 +40,7 @@ import logging
 import re
 from typing import Any, Iterable
 
+from audit.filed_lines import TOLERANCE, TOTALS, unread_years, year_closes
 from financial_analysis.balance_subtotals import label_formula
 from financial_columns.registry import NSBU
 
@@ -374,6 +375,38 @@ def _left_as_closing(doc):
     return {**doc, 'rows': rows}
 
 
+def _rounding(finding) -> bool:
+    """A gap below a thousandth of the amounts it is between is how the report
+    was rounded, not an error to show (CBSK: 95 records, some of 0 and 0.02 bn)."""
+    filed, computed = finding.get('filed'), finding.get('computed')
+    return filed is not None and computed is not None and abs(filed - computed) < TOLERANCE * max(abs(filed), abs(computed))
+
+
+def neighbour_entries(grid, docs: Iterable[dict]) -> list[dict[str, Any]]:
+    """The reports held to each other, as the page's checks (row «next»): a
+    year whose close the next year's reports contradict. A whole statement
+    that slipped its units is an error; restated totals are a note. And a
+    report that is there without its figures (row «have»)."""
+    out, docs = [], list(docs)
+    for x in year_closes(docs):
+        y = grid['index'].get(x['year'], -1)
+        totals = {line: n for n, line in enumerate(line for kind in TOTALS.values() for line in kind)}
+        lines = [line for line in x['lines'] if (line['factor'] == x['factor'] if x['factor'] else line['line'] in totals)]
+        if y < 0 or not lines:
+            continue
+        lead = min(lines, key=lambda line: totals.get(line['line'], len(totals)))
+        out.append({'lvl': 'block' if x['factor'] else 'info', 'row': 'next', 'y': y, 'src': 'site',
+                    'code': 'close_shifted' if x['factor'] else 'close_restated',
+                    'args': {'line': lead['line'].split(':', 1)[1], 'name': lead['label'], 'filed': lead['filed'] * THOUSAND_TO_MILLION,
+                             'agreed': lead['agreed'] * THOUSAND_TO_MILLION, 'reports': len(lead['reports']), 'count': len(lines),
+                             'factor': x['factor'], 'period': x['year']}})
+    for end in unread_years(docs):
+        y = grid['index'].get(slot_of({'period_end': end}), -1)
+        if y >= 0:
+            out.append({'lvl': 'warn', 'row': 'have', 'y': y, 'src': 'site', 'code': 'report_unreadable', 'args': {}})
+    return out
+
+
 def dq_entries(grid, docs: Iterable[dict]) -> list[dict[str, Any]]:
     """The filings' findings as the page's statement checks.
 
@@ -401,6 +434,8 @@ def dq_entries(grid, docs: Iterable[dict]) -> list[dict[str, Any]]:
         y = grid['index'].get(slot, -1)
         for lvl, found in (('warn', check_filing(doc)), ('info', check_disclosure(doc))):
             for f in found:
+                if _rounding(f):
+                    continue
                 args = {k: v for k, v in f.items() if k != 'code'}
                 for key in _MONEY:
                     if isinstance(args.get(key), (int, float)):
@@ -429,7 +464,8 @@ def issuer_docs(ticker: str) -> list[dict]:
 def for_issuer(ticker: str, grid) -> list[dict[str, Any]]:
     """`dq_entries` of the issuer's stored filings; an unreadable store adds nothing."""
     try:
-        return dq_entries(grid, issuer_docs(ticker))
+        docs = issuer_docs(ticker)
+        return dq_entries(grid, docs) + neighbour_entries(grid, docs)
     except Exception:  # noqa: BLE001 — the page must survive a broken filing store
         logger.exception("filing checks unavailable for %s", ticker)
         return []

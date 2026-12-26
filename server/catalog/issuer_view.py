@@ -324,6 +324,13 @@ def issuer_findings(co: m.Issuer, today: date | None = None) -> list[dict[str, A
             if f.rule_code in ISSUER_RULES]
 
 
+def joined_checks(page: list[dict], filings: list[dict]) -> list[dict]:
+    """The page's own checks and the filings'. A period whose report is there
+    without figures is not one without a report."""
+    unread = {c['y'] for c in filings if c['code'] == 'report_unreadable'}
+    return [c for c in page if not (c['y'] in unread and c['code'] in ('no_report', 'no_annual_report', 'balance_not_shown'))] + filings
+
+
 def settled_checks(co: m.Issuer) -> list[dict[str, Any]]:
     """A year-end whose asset total the company page settled from the next
     year's opening (issuer_service.settled_assets): shown, and said where it

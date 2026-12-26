@@ -336,8 +336,9 @@ def _split_bank_columns(rows):
     of equity and none. The Central Bank's 22 525 bn for 1 October 2026 is
     their sum. The form names neither column, so the arithmetic decides:
     neither column adds up on its own (line 14 = 25 + 30) and the two together
-    do, to the unit, in lines 14, 25, 30 and 31. An opening and a closing
-    balance each add up; a slip in one of them leaves the sum off by it.
+    do, to the unit, in lines 14, 25, 30 and 31 and, where filed, in the lines
+    equity and its capital are made of. An opening and a closing balance each
+    add up; a slip in one of them leaves the sum off by it.
     """
     from .nsbu import cell
     balance = [r for r in rows if r.get('source_form') == 'BANK_BS']
@@ -355,6 +356,16 @@ def _split_bank_columns(rows):
     def adds_up(v):
         return v[0] == v[1] + v[2] == v[3]
     if adds_up(left) or adds_up(right) or not adds_up([a + b for a, b in zip(left, right)]):
+        return rows
+    both_of = {r.get('source_code'): [(r.get(side) or {}).get('value') for side in ('previous', 'current')] for r in balance}
+
+    def made_of(total, parts):
+        """Whether the parts filed make the total. One at nought may be a
+        heading left unfilled (IPKY's line 26 over 532 bn of 26а), which says
+        nothing against the total."""
+        whole, *lines = [sum(Decimal(v or 0) for v in both_of.get(code) or ()) for code in (total, *parts)]
+        return not whole or not all(lines) or abs(whole - sum(lines)) <= 1
+    if not made_of('30', ('26', '27', '28', '29')) or not made_of('26', ('26а', '26б')):
         return rows
     out = []
     for row in rows:

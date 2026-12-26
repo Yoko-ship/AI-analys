@@ -118,10 +118,3 @@ async def api_admin_materialise_logos(_: None = Depends(auth_access._require_adm
 def api_admin_logo_audit(_: None = Depends(auth_access._require_admin)) -> dict[str, Any]:
     """How much of the interface still depends on a third party."""
     return http._json_safe({"ok": True, **logo_store.audit()})
-
-
-@router.get("/api/site/switches", dependencies=[Depends(http.fresh_for(0))])
-def api_site_switches() -> dict[str, Any]:
-    """What the pages ask before they draw: the owner's switches (catalogue.switches)."""
-    from catalogue import switches
-    return {"valuation": switches.valuation_shown(), "metrics": switches.get("metrics")}

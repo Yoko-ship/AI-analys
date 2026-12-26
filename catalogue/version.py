@@ -38,7 +38,7 @@ _SMALL_TABLES = (
 _REVIEW_TABLES = (
     ('data_publication_holds', 'ticker, form, year, quarter', " WHERE status='active'"),
     ('data_corrections', 'id, value_thousands_uzs', " WHERE status='approved'"),
-    ('catalog_state', 'key, value', " WHERE key LIKE 'switch:%' OR key LIKE 'oneoff:%'"),  # catalogue.switches
+    ('catalog_state', 'key, value', " WHERE key LIKE 'switch:%' OR key LIKE 'oneoff:%' OR key LIKE 'linefix:%'"),  # catalogue.switches
 )
 
 # The tables whose rows belong to one company, and the column that names it.

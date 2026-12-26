@@ -89,6 +89,12 @@ def _unified(table: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
     return _shown[1]
 
 
+def on(payload: dict[str, Any]) -> dict[str, Any]:
+    """The NSBU table under this very market answer (the auditor compares the
+    two, and a price must not move between them). Blocking."""
+    return unified_screener.overlay(_table("NSBU", "separate").get(*_state()), payload, unified_base.read())
+
+
 def read(form: str = "NSBU", scope: str = "separate") -> dict[str, Any]:
     """The screener's answer for the latest year. Shared by every reader,
     never edit it. Blocking: a request uses `aread`."""
@@ -114,11 +120,15 @@ def peek(form: str = "NSBU", scope: str = "separate") -> dict[str, Any] | None:
     return _unified(table, payload) if payload else None
 
 
-def unpriced(table: dict[str, Any]) -> dict[str, Any]:
-    """A row read before the market's answer is ready, without the multiples the
-    old calculation would put there; the next read has the market's."""
+def alone(table: dict[str, Any]) -> dict[str, Any]:
+    """One issuer's own row, read while the table is still being built: with the
+    market's multiples when those are at hand. Before that it has none, rather
+    than those the old calculation would put there; the next read has them."""
     if not switches.unified():
         return table
+    payload, records = multiples.peek(), unified_base.peek()
+    if payload and records is not None:
+        return unified_screener.overlay(table, payload, records)
     return {**table, "rows": [{**r, "pe": None, "ep": None, "pb": None, "ps": None} for r in table["rows"]]}
 
 

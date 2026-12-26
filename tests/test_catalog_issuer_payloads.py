@@ -41,7 +41,9 @@ def _rate(day):
 
 def build():
     from server import http
-    from server.catalog import filing_checks, issuer_service as svc, issuer_view, peer_pack, usd_rates
+    from catalogue import snapshots, switches
+    from server.catalog import filing_checks, issuer_service as svc, issuer_twelve, issuer_view, peer_pack, usd_rates
+    from server.metrics import base as unified, deductions
     from server.terminal import cbu
     stored = json.loads((FIXTURES / 'cbu_bank_tables.json').read_text(encoding='utf-8'))['tables']
     tables = {(x['kind'], x['period']): x['payload'] for x in stored}
@@ -58,7 +60,8 @@ def build():
         return {'template': f['kind'], 'columns': [{'key': k} for k in f['columns']],
                 'rows': [{'id': line, 'cells': {k: {'value': x} for k, x in zip(f['columns'], values)}} for line, values in f['lines'].items()]}
 
-    pack = {'version': 'fixture', 'issuers': {t: {**f, 'name': t, 'sector': SECTORS[t]}
+    twelve = json.loads((FIXTURES / 'catalog_issuer_twelve.json').read_text(encoding='utf-8'))
+    pack = {'version': 'fixture', 'issuers': {t: {**f, 'name': t, 'sector': SECTORS[t], 'tickers': [t], 'twelve': twelve[t]['read']}
                         for t, f in issuers.items() if t in PEERS}}
     # The issuers' own filings as stored, for the errors the page shows (§6);
     # recorded for HMKB, the others' are not in the fixture.
@@ -77,8 +80,14 @@ def build():
             mock.patch.object(cbu, 'tables', lambda kinds, days: {k: v for k, v in tables.items() if k[0] in kinds and k[1] in days}), \
             mock.patch.object(cbu, 'stamp', lambda kinds: 'fixture'), mock.patch.object(filing_checks, 'issuer_docs', docs), \
             mock.patch.object(svc, '_company_series', lambda ticker: {}), \
+            mock.patch.object(switches, 'unified', lambda: True), mock.patch.object(unified, 'today', lambda: TODAY), \
+            mock.patch.object(deductions, 'of', lambda *a: None), \
+            mock.patch.object(issuer_twelve, 'read', lambda ticker, *a, **kw: twelve[ticker]['read']), \
+            mock.patch.object(svc, '_market_row', lambda ticker: twelve[ticker]['row']), \
+            mock.patch.object(snapshots, 'get_all_financials', lambda *a, **kw: {t: twelve[t]['row'] for t in issuers}), \
             mock.patch.object(svc, 'share_classes', lambda ticker: [{'ticker': ticker, 'shares_outstanding': n} for n in SHARES.get(ticker, ())]):
         svc.clear()
+        unified.clear()
         out = {'view': {'UZS': {t: svc.statement(t) for t in issuers}, 'USD': {'ABKZ': svc.statement('ABKZ', 'USD')}},
                'compare': {'UZS': {t: svc.compare(t, 'UZS', market, 'fixture') for t in issuers}, 'USD': {'ABKZ': svc.compare('ABKZ', 'USD', market, 'fixture')}},
                'quarters': {'UZS': {t: svc.quarters(t) for t in issuers if issuers[t].get('quarters')},
@@ -86,6 +95,7 @@ def build():
                'registry': {'ok': True, 'rows': svc.registry()},
                'dividends': {'ABKZ': svc.dividends('ABKZ', DIVIDENDS, market['ABKZ'], {'value': 17.13, 'period': '2026-10'}, today=TODAY)}}
         svc.clear()
+        unified.clear()
     return json.loads(json.dumps(http._json_safe(out)))
 
 

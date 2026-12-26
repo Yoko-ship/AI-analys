@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Callable, Iterable, Sequence
 
+from audit import bank_table, calculations, filed_lines
 from audit import independent as ind
 from audit.rules import BLOCKING, INFO, RULES_BY_CODE, WARNING
 
@@ -51,6 +52,11 @@ class AuditContext:
     published_catalog_reports: dict[str, Any] = field(default_factory=dict)
     source_reports: list[dict[str, Any]] = field(default_factory=list)
     parse_queue: list[dict[str, Any]] | None = None
+    # What every page shows of the unified calculation (server.audit.surfaces);
+    # empty under the old one.
+    calculations: dict[str, Any] = field(default_factory=dict)
+    # Banks against the owner's outside table (audit.bank_table.compare).
+    bank_table: dict[str, Any] = field(default_factory=dict)
     previous_counters: dict[str, Any] = field(default_factory=dict)
     previous_tiers: dict[str, str] = field(default_factory=dict)
     today: date | None = None
@@ -248,35 +254,24 @@ def _fin_05(ticker: str, stmt: dict[str, Any]):
                       {"period": p.get("period"), "label": label, "gross_profit": gross, "net_income": net})
 
 
+def _line_checks(ctx: AuditContext, name: str):
+    for ticker, stmt in ctx.statements.items():
+        for found in (stmt.get("line_checks") or {}).get(name) or []:
+            yield ticker, found
+
+
 @check("FIN-06")
 def fin_06(ctx: AuditContext):
-    """The unit-scale check — the most frequent and least visible parsing error.
+    """The unit-scale check: a year whose lines stand twenty times away from the
+    year before and the year after at once (audit.filed_lines.scale_jumps).
 
-    The source hands over a figure in thousands of sums instead of sums and the
-    whole statement is a thousand times too large. Compared against the sector's
-    median revenue, that is unmissable; compared against nothing, it is invisible.
-    """
-    limit = ind.threshold("audit.unit_scale_max_ratio", 1000.0)
-    by_sector: dict[str, list[tuple[str, float]]] = {}
-    for ticker, fin in ctx.financials.items():
-        rev = ind.num(fin.get("revenue"))
-        if rev is None or rev <= 0:
-            continue
-        sector = str((ctx.securities.get(ticker) or {}).get("sector") or "прочее")
-        by_sector.setdefault(sector, []).append((ticker, rev))
-    for sector, rows in by_sector.items():
-        if len(rows) < 4:
-            continue
-        values = sorted(v for _, v in rows)
-        median = values[len(values) // 2]
-        if median <= 0:
-            continue
-        for ticker, rev in rows:
-            ratio = max(rev / median, median / rev)
-            if ratio > limit:
-                yield Finding("FIN-06", "масштаб единиц отличается от сектора на порядки",
-                              ticker, "revenue", median, rev, ratio,
-                              {"revenue": rev, "sector": sector, "sector_median": median})
+    It used to compare revenue with the sector's median, which judges a
+    company's size, not its report's units."""
+    for ticker, x in _line_checks(ctx, "scale"):
+        lead = max(x["lines"], key=lambda line: max(line["filed"], line["before"]))
+        yield Finding("FIN-06", f"за {x['year']} год {len(x['lines'])} строк отличаются от соседних лет в 20 раз и больше",
+                      ticker, f"scale:{x['year']}A", lead["before"] / 1e3, lead["filed"] / 1e3, lead["filed"] / lead["before"],
+                      {"period": f"{x['year']}A", "label": x["year"], "lines": [line["line"] for line in x["lines"]]})
 
 
 @check("FIN-07")
@@ -317,11 +312,11 @@ def fin_08(ctx: AuditContext):
 
 
 def _fin_08(ticker: str, stmt: dict[str, Any], today: date | None):
-    limit = ind.threshold("audit.stale_report_months", 18)
     filed = _filed(stmt)
     if not filed:
         return
     latest = filed[-1]
+    limit = ind.stale_after(latest["period"])
     age = ind.months_between(latest["period"], today)
     if age is not None and age > limit:
         label = latest.get("label") or latest["period"]
@@ -355,7 +350,7 @@ def _fin_09(ticker: str, stmt: dict[str, Any]):
 # page's own balance check. Every other rule reads data the statement tables
 # do not hold (the indicator feed, the board, the registers) and names no
 # period of them.
-STATEMENT_RULES = ("FIN-03", "FIN-04", "FIN-05", "FIN-07", "FIN-08", "FIN-09", "FIN-15")
+STATEMENT_RULES = ("FIN-03", "FIN-04", "FIN-05", "FIN-07", "FIN-08", "FIN-09", "FIN-20")
 # Of them, the rules that judge the issuer's filing as a whole — its latest
 # report is stale, it has no annual report at all. They name a period only to
 # say which report is the latest, so a page says them of the issuer, not as an
@@ -366,7 +361,7 @@ ISSUER_RULES = ("FIN-08", "FIN-09")
 def statement_findings(ticker: str, stmt: dict[str, Any], today: date | None = None) -> list[Finding]:
     """The STATEMENT_RULES of one issuer's statement (server/audit/periods)."""
     return [*_fin_03(ticker, stmt), *_fin_04(ticker, stmt), *_fin_05(ticker, stmt), *_fin_07(ticker, stmt),
-            *_fin_08(ticker, stmt, today), *_fin_09(ticker, stmt), *_fin_15(ticker, stmt)]
+            *_fin_08(ticker, stmt, today), *_fin_09(ticker, stmt), *_fin_20(ticker, stmt)]
 
 
 @check("FIN-10")
@@ -417,14 +412,10 @@ def fin_13(ctx: AuditContext):
 
 @check("FIN-14")
 def fin_14(ctx: AuditContext):
-    seen: dict[tuple[str, Any, Any], int] = {}
-    for ticker, fin in ctx.financials.items():
-        key = (ticker, fin.get("year"), fin.get("quarter"))
-        seen[key] = seen.get(key, 0) + 1
-    for (ticker, year, quarter), count in seen.items():
-        if count > 1:
-            yield Finding("FIN-14", "дубль отчётности за один период", ticker, "period",
-                          1.0, float(count), None, {"year": year, "quarter": quarter})
+    """A nought that is a gap: the same line is filled in the reports beside it."""
+    for ticker, x in _line_checks(ctx, "zeros"):
+        yield Finding("FIN-14", f"строка {x['line']} равна нулю за {x['label']}, а в соседних отчётах заполнена", ticker,
+                      f"zero:{x['line']}:{x['period']}", x.get("before") or x.get("after"), 0.0, None, dict(x))
 
 
 @check("FIN-15")
@@ -435,10 +426,125 @@ def fin_15(ctx: AuditContext):
 
 def _fin_15(ticker: str, stmt: dict[str, Any]):
     for p in stmt.get("periods") or []:
+        pretax, net = ind.num(p.get("pretax")), ind.num(p.get("net_income"))
+        if not filed_lines.pretax_below_net(*(None if v is None else v * 1e3 for v in (pretax, net))):
+            continue
+        label = p.get("label") or p.get("period")
+        yield Finding("FIN-15", f"прибыль до налога за {label} ({_mln(pretax)} млн сум) меньше чистой ({_mln(net)} млн сум)",
+                      ticker, f"pretax:{p['period']}", net, pretax, None,
+                      {"period": p["period"], "label": label, "pretax": pretax, "net_income": net})
+
+
+@check("FIN-16")
+def fin_16(ctx: AuditContext):
+    """A total filed at nought over parts that are not."""
+    for ticker, x in _line_checks(ctx, "empty_totals"):
+        yield Finding("FIN-16", f"итог {x['line']} за {x['label']} равен нулю, сумма слагаемых {_mln(x['computed'])} млн сум",
+                      ticker, f"empty_total:{x['line']}:{x['period']}", x["computed"], 0.0, None, dict(x))
+
+
+@check("FIN-17")
+def fin_17(ctx: AuditContext):
+    """A period whose balance the auditor's own arithmetic (FIN-01) refutes, and
+    whose ratios the page shows without a mark on the column."""
+    pages = (ctx.calculations or {}).get("pages") or {}
+    for found in fin_01(ctx):
+        page, period = pages.get(found.ticker), (found.input or {}).get("period")
+        if page and period in page["shown"] and period not in page["bad"]:
+            yield Finding("FIN-17", f"показатели за {found.input.get('label')} выведены без пометки, а баланс не сходится",
+                          found.ticker, f"unmarked:{period}", None, None, None, {"period": period, "label": found.input.get("label")})
+
+
+@check("FIN-24")
+def fin_24(ctx: AuditContext):
+    for ticker, end in _line_checks(ctx, "unread"):
+        yield Finding("FIN-24", f"отчёт на {end} есть, но цифры в нём не прочитаны", ticker, f"unread:{end}", None, None, None, {"period": end})
+
+
+@check("FIN-18")
+def fin_18(ctx: AuditContext):
+    for ticker, x in _line_checks(ctx, "nine_months"):
+        yield Finding("FIN-18", f"выручка за 9 месяцев {x['year']} года ({_mln(x['nine'] / 1e3)} млн сум) больше годовой "
+                                f"({_mln(x['annual'] / 1e3)} млн сум)", ticker, f"nine_months:{x['year']}A",
+                      x["annual"] / 1e3, x["nine"] / 1e3, x["nine"] / x["annual"],
+                      {"period": f"{x['year']}A", "label": x["year"], "line": x["line"]})
+
+
+@check("FIN-21")
+def fin_21(ctx: AuditContext):
+    """A year's close against the openings of the next year's reports.
+
+    A whole statement off by one power of ten carries the proposed amounts."""
+    yield from (f for f in _year_closes(ctx) if f.rule_code == "FIN-21")
+
+
+@check("FIN-22")
+def fin_22(ctx: AuditContext):
+    for x in ctx.bank_table.get("off") or []:
+        mine = "нет данных" if x["site"] is None else _mln(x["site"])
+        yield Finding("FIN-22", f"{bank_table.FIELDS[x['field']]} за {x['period']}: на сайте {mine}, во внешней таблице {_mln(x['table'])} млн сум",
+                      x["ticker"], f"table:{x['field']}:{x['period']}", x["table"], x["site"], None, dict(x))
+
+
+@check("FIN-25")
+def fin_25(ctx: AuditContext):
+    for ticker in ctx.bank_table.get("unverified") or []:
+        yield Finding("FIN-25", "банк не сверен: во внешней таблице его нет", ticker, "unverified")
+
+
+@check("FIN-23")
+def fin_23(ctx: AuditContext):
+    """The same comparison where the difference is no slip of units: the issuer
+    restated its totals. Recorded for a person, judged by nobody. Single lines
+    are not reported: an issuer regroups its lines."""
+    yield from (f for f in _year_closes(ctx) if f.rule_code == "FIN-23")
+
+
+def _year_closes(ctx: AuditContext):
+    for ticker, x in _line_checks(ctx, "closes"):
+        totals = filed_lines.TOTALS["bank" if ctx.statements[ticker].get("kind") == "bank" else "industry"]
+        lines = [line for line in x["lines"] if (line["factor"] == x["factor"] if x["factor"] else line["line"] in totals)]
+        if not lines:
+            continue
+        lead = next((line for line in lines if line["line"] == totals[0]), lines[0])
+        text = (f"{len(lines)} строк баланса за {x['year']} год " + (f"больше в {x['factor']} раз" if x["factor"] > 0 else f"меньше в {-x['factor']} раз")
+                + ", чем называют отчёты следующего года") if x["factor"] else \
+            f"итоги баланса за {x['year']} год отличаются от начала года в отчётах {int(x['year']) + 1} года"
+        yield Finding("FIN-21" if x["factor"] else "FIN-23", text, ticker, f"close:{x['year']}A", lead["agreed"] / 1e3, lead["filed"] / 1e3,
+                      lead["filed"] / lead["agreed"] if lead["agreed"] else None,
+                      {"period": f"{x['year']}A", "label": x["year"], "factor": x["factor"], "culprit": x["culprit"],
+                       "compared": x["compared"], "reports": lead["reports"], "of": lead["of"],
+                       "proposal": [{"line": line["line"], "label": line["label"], "filed": line["filed"],
+                                     "says": line["agreed"], "value": filed_lines.shifted(line["filed"], x["factor"])}
+                                    for line in lines] if x["factor"] else [],
+                       "lines": [{"line": line["line"], "label": line["label"], "filed": line["filed"], "says": line["agreed"]}
+                                 for line in lines]})
+
+
+@check("FIN-19")
+def fin_19(ctx: AuditContext):
+    seen: dict[tuple[str, Any, Any], int] = {}
+    for ticker, fin in ctx.financials.items():
+        key = (ticker, fin.get("year"), fin.get("quarter"))
+        seen[key] = seen.get(key, 0) + 1
+    for (ticker, year, quarter), count in seen.items():
+        if count > 1:
+            yield Finding("FIN-19", "дубль отчётности за один период", ticker, "period",
+                          1.0, float(count), None, {"year": year, "quarter": quarter})
+
+
+@check("FIN-20")
+def fin_20(ctx: AuditContext):
+    for ticker, stmt in ctx.statements.items():
+        yield from _fin_20(ticker, stmt)
+
+
+def _fin_20(ticker: str, stmt: dict[str, Any]):
+    for p in stmt.get("periods") or []:
         rev = ind.num(p.get("revenue"))
         if rev is not None and rev < 0:
             label = p.get("label") or p.get("period")
-            yield Finding("FIN-15", f"выручка за {label} отрицательна", ticker, f"revenue:{p['period']}", None, rev,
+            yield Finding("FIN-20", f"выручка за {label} отрицательна", ticker, f"revenue:{p['period']}", None, rev,
                           None, {"period": p["period"], "label": label, "revenue": rev})
 
 
@@ -457,7 +563,7 @@ def mul_01(ctx: AuditContext):
         # The denominator the ТЗ orders: twelve months assembled by V1,
         # re-derived by the auditor's own arithmetic from the raw row.
         fin = ctx.financials.get(str(row.get("ticker") or "").upper()) or {}
-        net = ind.twelve_month_profit(fin)
+        net = ind.twelve_month_profit(fin, multiplied=not _unified(ctx))
         if net is None:
             net = ind.num((fin.get("annual") or {}).get("net_income")) or ind.num(fin.get("net_income"))
         mine = ind.price_earnings(cap, net)
@@ -539,19 +645,74 @@ def mul_05(ctx: AuditContext):
                            "looks_like_thousands": ratio > 100 or ratio < 0.01})
 
 
+def _unified(ctx: AuditContext) -> bool:
+    return bool((ctx.calculations or {}).get("records"))
+
+
+_METRIC_NAMES = {"pe": "P/E", "pb": "P/B", "ps": "P/S", "roe": "ROE", "roa": "ROA"}
+_PAGE_NAMES = {"market": "«Рынок»", "catalog": "«Каталог»", "screener": "скринер"}
+
+
+def _calculated(ctx: AuditContext, rule: str):
+    """(ticker, what audit.calculations found under the rule) per issuer."""
+    c = ctx.calculations or {}
+    for ticker, record in (c.get("records") or {}).items():
+        for found in calculations.every(c["surfaces"], ticker, record, c["financials"].get(ticker), c["caps"].get(ticker))[rule]:
+            yield ticker, found
+
+
+@check("CALC-01")
+def calc_01(ctx: AuditContext):
+    for ticker, x in _calculated(ctx, "CALC-01"):
+        shown = ", ".join(f"{_PAGE_NAMES[page]} {'—' if v is None else format(v, '.4g')}" for page, v in x["shown"].items())
+        values = [v for v in x["shown"].values() if v is not None]
+        yield Finding("CALC-01", f"{_METRIC_NAMES[x['metric']]} различается: {shown}", ticker, f"same:{x['metric']}",
+                      values[0], values[-1], None, x)
+
+
+def _basis_finding(rule, ticker, x, text):
+    return Finding(rule, f"{_METRIC_NAMES[x['metric']]} ({_PAGE_NAMES[x['page']]}) {text}", ticker,
+                   f"basis:{x['page']}:{x['metric']}", None, x["value"], None, x)
+
+
+@check("CALC-02")
+def calc_02(ctx: AuditContext):
+    for ticker, x in _calculated(ctx, "CALC-02"):
+        yield _basis_finding("CALC-02", ticker, x, f"посчитан не по последнему отчёту: есть данные до {x['latest']}")
+
+
+@check("CALC-03")
+def calc_03(ctx: AuditContext):
+    for ticker, x in _calculated(ctx, "CALC-03"):
+        yield _basis_finding("CALC-03", ticker, x, "посчитан по неполному периоду, умноженному до года")
+
+
+@check("CALC-04")
+def calc_04(ctx: AuditContext):
+    for ticker, x in _calculated(ctx, "CALC-04"):
+        yield Finding("CALC-04", f"резервы {_mln(x['reserves'])} и прочие доходы {_mln(x['other_income'])} млн сум: "
+                                 "обе суммы больше 5% кредитов" + (f", вычтено {_mln(x['deducted'])}" if x["deducted"] else ""),
+                      ticker, f"one_off:{x['end']}", None, x["reserves"], None, x)
+
+
+@check("CALC-05")
+def calc_05(ctx: AuditContext):
+    for ticker, x in _calculated(ctx, "CALC-05"):
+        yield Finding("CALC-05", f"{x['metric']} = {x['value']:.0f}%: несопоставимо", ticker, f"incomparable:{x['metric']}",
+                      300.0, x["value"], None, x)
+
+
+@check("CALC-06")
+def calc_06(ctx: AuditContext):
+    for ticker, x in _calculated(ctx, "CALC-06"):
+        yield Finding("CALC-06", f"старый отчёт: данные до {x['end']}", ticker, "old_report", None, None, None, x)
+
+
 @check("MUL-06")
 def mul_06(ctx: AuditContext):
-    tol = ind.threshold("audit.pb_identity_tolerance_pct", 5.0)
-    for row in ctx.published_multiples:
-        pe, pb = _value(row.get("pe")), _value(row.get("pb"))
-        roe = _value(row.get("roe"))
-        if None in (pe, pb, roe) or pe <= 0:
-            continue
-        implied = pe * roe / 100.0
-        gap = ind.relative_gap(implied, pb)
-        if gap is not None and gap > tol:
-            yield Finding("MUL-06", "P/B не равен P/E × ROE", row.get("ticker"), "pb",
-                          implied, pb, gap, {"pe": pe, "roe": roe, "pb": pb})
+    for ticker, x in _calculated(ctx, "MUL-06"):
+        yield Finding("MUL-06", f"P/B ÷ P/E даёт {x['ratio']:.2f}%, а ROE — {x['expected']:.2f}%", ticker, "identity",
+                      x["expected"], x["ratio"], x["gap_pct"], x)
 
 
 def _range_rule(code: str, metric: str, threshold_key: str, label: str):
@@ -604,7 +765,7 @@ def mul_10(ctx: AuditContext):
         # its twelve trailing months earn +160,8 млрд — a published P/E there is
         # correct, and flagging it against the stale annual would blank a right
         # number (ТЗ мультипликаторов, лист 13).
-        net = ind.twelve_month_profit(fin)
+        net = ind.twelve_month_profit(fin, multiplied=not _unified(ctx))
         if net is None:
             net = ind.num((fin.get("annual") or {}).get("net_income"))
         if net is None:
@@ -618,8 +779,8 @@ def mul_10(ctx: AuditContext):
 def mul_11(ctx: AuditContext):
     limit = ind.threshold("audit.stale_report_months", 18)
     for row in ctx.published_multiples:
-        if _value(row.get("pe")) is None:
-            continue
+        if _value(row.get("pe")) is None or "old_report" in ((row.get("pe") or {}).get("marks") or ()):
+            continue  # shown with its «Старый отчёт» mark
         period = (row.get("pe") or {}).get("base_period") or row.get("base_period")
         if not period:
             yield Finding("MUL-11", "у P/E не указан период базы", row.get("ticker"), "pe",

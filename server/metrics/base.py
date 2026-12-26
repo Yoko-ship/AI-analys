@@ -61,5 +61,10 @@ def read() -> dict[str, dict]:
     return _records.get((pack.get('version'), fingerprint(), today()), reviews())
 
 
+def peek() -> dict[str, dict] | None:
+    """The records when they are at hand, None before the first are built."""
+    return _records.peek(reviews())
+
+
 def clear() -> None:
     _records.clear()

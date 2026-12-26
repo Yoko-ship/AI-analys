@@ -79,10 +79,10 @@ class TestRuleBook:
         counts: dict[str, int] = {}
         for rule in rules_mod.ALL_RULES:
             counts[rule.group] = counts.get(rule.group, 0) + 1
-        assert counts == {"FIN": 15, "MUL": 12, "MKT": 14, "CND": 12, "CAT": 6, "XSC": 5,
+        assert counts == {"FIN": 25, "CALC": 6, "MUL": 12, "MKT": 14, "CND": 12, "CAT": 6, "XSC": 5,
                           # Дополнение 1: the bond contour and the report catalog.
                           "BND": 12, "SRC": 10}
-        assert len(rules_mod.ALL_RULES) == 86
+        assert len(rules_mod.ALL_RULES) == 102
 
     def test_every_rule_has_an_implementation(self):
         implemented = set(registry())
@@ -149,8 +149,13 @@ class TestStatementWarnings:
         assert found[0].severity == rules_mod.WARNING and "3 мес. 2025" in found[0].message
 
     def test_fin_08_leaves_a_report_inside_the_bound_alone(self):
-        ctx = AuditContext(today=self.TODAY, statements={"X": pnl("industry", ("2025Q2", "6 мес. 2025", 1, 1, 1))})
-        assert fire("FIN-08", ctx) == []  # 18 months
+        """A year stays fresh for 18 months, an unfinished period for 12 (ТЗ §3)."""
+        def told(*period):
+            return [f.input["limit"] for f in fire("FIN-08", AuditContext(today=self.TODAY, statements={"X": pnl("industry", (*period, 1, 1, 1))}))]
+        assert told("2025A", "2025") == [] and told("2025Q4", "2025") == []
+        assert told("2026Q1", "3 мес. 2026") == []
+        assert told("2025Q2", "6 мес. 2025") == [12]  # YGSY
+        assert told("2024A", "2024") == [18]
 
     def test_fin_09_names_the_latest_report_of_an_issuer_without_an_annual_one(self):
         ctx = AuditContext(statements={"KSCM": pnl(
@@ -229,7 +234,7 @@ class TestStatementWarnings:
 
 
 class TestStatementBlocking:
-    """FIN-03, FIN-04, FIN-07 and FIN-15 read the statement tables too, period
+    """FIN-03, FIN-04, FIN-07 and FIN-20 read the statement tables too, period
     by period, as FIN-01, FIN-05, FIN-08 and FIN-09 do.
 
     On the feed they compared its latest interim report with whichever annual
@@ -244,7 +249,7 @@ class TestStatementBlocking:
             "BIOK": {"period_months": 9.0, "revenue": 181_226_961_000.0, "annual": {"revenue": 147_678_236_000.0}},
             "SANE": {"revenue": 657_935_000.0, "gross_profit": 900_000_000.0},
             "X": {"revenue": -5.0, "period_months": 6.0, "annual": {"revenue": 1.0}}})
-        for code in ("FIN-03", "FIN-04", "FIN-07", "FIN-15"):
+        for code in ("FIN-03", "FIN-04", "FIN-07", "FIN-20"):
             assert fire(code, ctx) == [], code
 
     def test_fin_07_holds_an_interim_report_to_its_own_year(self):
@@ -278,20 +283,20 @@ class TestStatementBlocking:
         found = fire("FIN-04", AuditContext(statements={"X": pnl("industry", ("2024A", "2024", 657.935, 700.0, 1.0))}))
         assert [(f.metric, f.input["period"], f.input["gross_profit"]) for f in found] == [("gross_profit:2024A", "2024A", 700.0)]
 
-    def test_fin_15_names_the_period_of_a_negative_revenue(self):
-        found = fire("FIN-15", AuditContext(statements={"X": pnl("industry", ("2024A", "2024", -3.0, None, None),
+    def test_fin_20_names_the_period_of_a_negative_revenue(self):
+        found = fire("FIN-20", AuditContext(statements={"X": pnl("industry", ("2024A", "2024", -3.0, None, None),
                                                                      ("2025A", "2025", 10.0, None, None))}))
         assert [(f.input["period"], f.input["revenue"]) for f in found] == [("2024A", -3.0)]
 
     def test_a_bank_has_no_revenue_line_to_judge(self):
         bank = {"HMKB": pnl("bank", ("2025A", "2025", None, None, 3_168_483), ("2025Q3", "9 мес. 2025", None, None, 2_000_000))}
-        for code in ("FIN-03", "FIN-04", "FIN-07", "FIN-15"):
+        for code in ("FIN-03", "FIN-04", "FIN-07", "FIN-20"):
             assert fire(code, AuditContext(statements=bank)) == [], code
 
     def test_the_page_runs_every_statement_rule_with_its_severity(self):
         from audit.checks import STATEMENT_RULES, statement_findings
         from audit.checks import ISSUER_RULES
-        assert set(STATEMENT_RULES) == {"FIN-03", "FIN-04", "FIN-05", "FIN-07", "FIN-08", "FIN-09", "FIN-15"}
+        assert set(STATEMENT_RULES) == {"FIN-03", "FIN-04", "FIN-05", "FIN-07", "FIN-08", "FIN-09", "FIN-20"}
         # Of them, a stale report and a filing with no annual one judge the
         # issuer as a whole: the page says them apart from any column's count.
         assert set(ISSUER_RULES) == {"FIN-08", "FIN-09"} and set(ISSUER_RULES) <= set(STATEMENT_RULES)
@@ -386,19 +391,14 @@ class TestFinGroup:
             "bank", issuers["TNBN"]["columns"], issuers["TNBN"]["lines"])}))} == {"balance:2026Q3"}
 
 
-    def test_fin_06_catches_a_thousandfold_unit_error(self):
-        """The most frequent and least visible parsing error."""
-        peers = {f"P{i}": {"revenue": 1_000_000.0} for i in range(5)}
-        peers["BAD"] = {"revenue": 1_000_000.0 * 5000}
-        ctx = AuditContext(financials=peers,
-                           securities={k: {"sector": "finance"} for k in peers})
-        assert [f.ticker for f in fire("FIN-06", ctx)] == ["BAD"]
-
-    def test_fin_06_leaves_an_ordinary_spread_alone(self):
-        peers = {f"P{i}": {"revenue": 1_000_000.0 * (i + 1)} for i in range(6)}
-        ctx = AuditContext(financials=peers,
-                           securities={k: {"sector": "finance"} for k in peers})
-        assert fire("FIN-06", ctx) == []
+    def test_fin_06_names_the_year_that_stands_apart_from_both_its_neighbours(self):
+        """CBSK 2021. The sector's median used to judge it, which measures a company, not its report."""
+        jump = {"year": "2021", "lines": [{"line": f"F1:{n}", "before": 1e5, "filed": 9e6, "after": 1.2e5} for n in range(5)]}
+        found = fire("FIN-06", AuditContext(statements={"CBSK": {"kind": "industry", "periods": [], "line_checks": {"scale": [jump]}}}))
+        assert [(f.ticker, f.metric, len(f.input["lines"])) for f in found] == [("CBSK", "scale:2021A", 5)]
+        big = AuditContext(financials={"BIG": {"revenue": 5e9}, **{f"P{i}": {"revenue": 1e6} for i in range(5)}},
+                           securities={k: {"sector": "finance"} for k in ("BIG", "P0", "P1", "P2", "P3", "P4")})
+        assert fire("FIN-06", big) == []
 
     def test_fin_11_and_fin_12(self):
         ctx = AuditContext(financials={"X": {"year": 2025}},
@@ -409,7 +409,7 @@ class TestFinGroup:
     def test_fin_14_catches_nothing_when_periods_are_unique(self):
         ctx = AuditContext(financials={"A": {"year": 2025, "quarter": 0},
                                        "B": {"year": 2025, "quarter": 0}})
-        assert fire("FIN-14", ctx) == []
+        assert fire("FIN-19", ctx) == []
 
 
 class TestMulGroup:
@@ -598,7 +598,7 @@ class TestRunner:
         report = run_audit(AuditContext(published_ma_windows={"ma20": 28, "ma50": 70}),
                            persist=False)
         assert report["status"] == "ok"
-        assert report["rules_run"] == 86 and report["summary"]["blocking"] == 0
+        assert report["rules_run"] == 102 and report["summary"]["blocking"] == 0
 
     def test_a_blocking_finding_fails_the_run(self):
         ctx = AuditContext(published_multiples=[
@@ -621,7 +621,7 @@ class TestRunner:
         finally:
             checks_mod._REGISTRY["FIN-01"] = original
         assert report["rules_failed"] == [{"rule": "FIN-01", "error": "source unavailable"}]
-        assert report["rules_run"] == 86
+        assert report["rules_run"] == 102
 
     def test_a_group_can_be_run_alone(self):
         report = run_audit(AuditContext(), group="MUL", persist=False)

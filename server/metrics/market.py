@@ -62,4 +62,4 @@ def overlay(multiples: dict[str, Any], record: dict | None) -> dict[str, Any]:
 
 def withheld(metric: dict) -> dict:
     """A figure the auditor took off the screen: a dash and a reason."""
-    return {**metric, 'mark': status.REPORT_ERROR, 'marks': [status.REPORT_ERROR], 'display_value': None, 'display_warning': False}
+    return {**metric, 'withheld': True, 'mark': status.REPORT_ERROR, 'marks': [status.REPORT_ERROR], 'display_value': None, 'display_warning': False}

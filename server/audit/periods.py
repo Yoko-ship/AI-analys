@@ -12,8 +12,8 @@ from typing import Any
 # assets, liabilities, equity — per page the issuer is drawn on.
 TOTALS = {'bank': ('BANK_BS:14', 'BANK_BS:25', 'BANK_BS:30'), 'industry': ('F1:400', 'F1:770', 'F1:480')}
 # The profit and loss lines, by what they are; a bank's form has no gross profit.
-FLOWS = {'bank': {'net_income': 'BANK_PL:11'},
-         'industry': {'revenue': 'F2:010', 'gross_profit': 'F2:030', 'net_income': 'F2:270'}}
+FLOWS = {'bank': {'pretax': 'BANK_PL:9', 'net_income': 'BANK_PL:11'},
+         'industry': {'revenue': 'F2:010', 'gross_profit': 'F2:030', 'pretax': 'F2:240', 'net_income': 'F2:270'}}
 THOUSAND_TO_MILLION = 1e-3
 
 
@@ -40,9 +40,13 @@ def _number(value):
     return number if number == number else None
 
 
+def _less(a, b):
+    return None if a is None or b is None else a - b
+
+
 def periods(kind, columns, lines, refuted=None, scale=THOUSAND_TO_MILLION) -> dict[str, Any]:
     """{kind, periods: [{period, label, assets, liabilities, equity, revenue,
-    gross_profit, net_income, refuted}]} in millions; `refuted` lists the
+    gross_profit, pretax, net_income, refuted}]} in millions; `refuted` lists the
     totals' form lines the statement layer refuted. A period is filed when any
     of these lines is; `scale` turns the lines' unit into millions."""
     kind = 'bank' if kind == 'bank' else 'industry'
@@ -68,7 +72,8 @@ def periods(kind, columns, lines, refuted=None, scale=THOUSAND_TO_MILLION) -> di
                 if n < len((refuted or {}).get(line) or []) and _number(refuted[line][n]) is not None]
         out.append({'period': period, 'label': label, 'assets': values[0], 'liabilities': values[1], 'equity': values[2],
                     'revenue': flow.get('revenue'), 'gross_profit': flow.get('gross_profit'),
-                    'net_income': flow.get('net_income'), 'refuted': held})
+                    **({'nii': _less(value('BANK_PL:1л', n), value('BANK_PL:2л', n))} if kind == 'bank' else {}),
+                    'pretax': flow.get('pretax'), 'net_income': flow.get('net_income'), 'refuted': held})
     return {'kind': kind, 'periods': out}
 
 

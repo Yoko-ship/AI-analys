@@ -83,6 +83,7 @@ def _assemble(inputs: dict[str, Any], catalog: dict[str, Any], history: dict[str
     source_reports = [provenance.report(r["id"]) or r
                       for r in provenance.queue(200)]
 
+    filed = _statements()
     return AuditContext(
         board=board, securities=inputs["securities"], financials=inputs["financials"],
         ratios=inputs["ratios"], listings=inputs["listings"], stats=inputs["stats"],
@@ -96,8 +97,32 @@ def _assemble(inputs: dict[str, Any], catalog: dict[str, Any], history: dict[str
         published_catalog_reports=catalog_reports,
         source_reports=source_reports,
         parse_queue=provenance.queue(1000),
-        statements=_statements(),
+        statements=filed,
+        calculations=_calculations(multiples, inputs["financials"]),
+        bank_table=_bank_table(filed),
     )
+
+
+def _bank_table(filed: dict[str, dict]) -> dict[str, Any]:
+    from server.audit import review
+
+    try:
+        return review.compared_banks(filed)
+    except Exception:  # noqa: BLE001
+        http.logger.exception("outside bank table unavailable")
+        return {}
+
+
+def _calculations(multiples: dict[str, Any], financials: dict[str, Any]) -> dict[str, Any]:
+    """What every page shows of the unified calculation; unreadable, its rules
+    have nothing to check and the rest of the audit goes on."""
+    try:
+        from server.audit import surfaces
+
+        return surfaces.collect(multiples, financials, pages=True)
+    except Exception:  # noqa: BLE001
+        http.logger.exception("published calculations unavailable")
+        return {}
 
 
 def _statements():
@@ -145,7 +170,7 @@ async def run(trigger: str, *, with_history: int = 0, trace: Any = None, **scope
         return await asyncio.to_thread(run_audit, ctx, trigger=trigger, **scope)
 
 
-def _schedule_audit(trigger: str) -> bool:
+def _schedule_audit(trigger: str, insist: bool = False) -> bool:
     """Run the auditor after a data load, in the background (ТЗ v1.3 §12.7).
 
     The check is worth having precisely because data changes without anyone
@@ -153,13 +178,14 @@ def _schedule_audit(trigger: str) -> bool:
     never blocks the ingest that triggered it and never raises into it: a failed
     audit is a failed audit, not a failed collection. A load during an audit is
     audited next; more of them share that one, since it reads what is stored then.
+    `insist` is a person's decision: it is audited however recent the last one.
     """
     global _audit_last_started
     if not settings.FEATURE_FLAGS.get("audit_v1", True):
         return False
     now = time.time()
     with _audit_lock:
-        if now - _audit_last_started < _AUDIT_MIN_INTERVAL or len(_audit_tasks) > 1:
+        if (now - _audit_last_started < _AUDIT_MIN_INTERVAL and not insist) or len(_audit_tasks) > 1:
             return False
         _audit_last_started = now
 

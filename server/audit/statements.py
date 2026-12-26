@@ -20,7 +20,8 @@ from typing import Any
 from catalogue.version import fingerprint, reviews
 from server import parallel
 from server.audit.periods import FLOWS, THOUSAND_TO_MILLION, TOTALS, filed, of_issuer, period_of, periods  # noqa: F401
-from server.catalog import issuer_forms, peer_pack
+from audit import filed_lines
+from server.catalog import filing_checks, issuer_forms, issuer_model, peer_pack
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +49,37 @@ def _issuer(ticker):
     # A refuted cell counts only where no usable figure stands, as in the model.
     held = {line: [r if x is None else None for x, r in zip(lines.get(line) or [None] * n, values)]
             for line, values in refuted.items()}
-    return periods(kind, columns, filed(lines, held, n), held)
+    every = filed(lines, held, n)
+    return {**periods(kind, columns, every, held), 'line_checks': line_checks(ticker, kind, columns, every)}
+
+
+def line_checks(ticker, kind, columns, lines) -> dict[str, list]:
+    """What the issuer's filings say about each other (audit.filed_lines), for
+    the rules that need more than one period's totals."""
+    docs = filing_checks.issuer_docs(ticker)
+    slots = [(n, key) for n, key in enumerate(columns) if not str(key).startswith('ttm:')]
+    annual = [(n, str(key)) for n, key in slots if len(str(key)) == 4]
+    assets = [(lines.get(TOTALS[kind][0]) or [None] * len(columns))[n] for n, _ in slots]
+    zeros = []
+    for line, values in lines.items():
+        if issuer_model.line_code(kind, line) not in filed_lines.ZERO_GAP_LINES[kind]:
+            continue
+        for run, before, after in filed_lines.zero_runs([values[n] for n, _ in slots], assets):
+            for i in run:
+                period, label = period_of(slots[i][1])
+                zeros.append({'line': line, 'period': period, 'label': label,
+                              **{side: values[slots[at][0]] / 1e3 for side, at in (('before', before), ('after', after)) if at is not None}})
+    empty = []
+    for doc in docs:
+        period, label = period_of(filing_checks.slot_of(doc))
+        for found in filing_checks.check_filing(doc) if period else ():
+            if (found['code'] == 'filing_sum' and found['col'] == 'current' and not found['filed']
+                    and f"{found['form']}:{found['line']}" in filed_lines.MAIN_TOTALS):
+                empty.append({'line': f"{found['form']}:{found['line']}", 'period': period, 'label': label,
+                              'parts': found['parts'], 'computed': found['computed'] / 1e3})
+    return {'closes': filed_lines.year_closes(docs), 'nine_months': filed_lines.nine_months_above_year(kind, docs),
+            'scale': filed_lines.scale_jumps([key for _, key in annual], {line: [v[n] for n, _ in annual] for line, v in lines.items()}),
+            'zeros': zeros, 'empty_totals': empty, 'unread': filed_lines.unread_years(docs)}
 
 
 _kept: tuple[tuple[str, str], dict[str, dict[str, Any]]] | None = None

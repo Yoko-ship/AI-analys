@@ -302,13 +302,14 @@ def price_earnings(cap: float | None, net_income: float | None) -> float | None:
     return cap / net_income
 
 
-def twelve_month_profit(fin: dict[str, Any] | None) -> float | None:
+def twelve_month_profit(fin: dict[str, Any] | None, multiplied: bool = False) -> float | None:
     """The auditor's own twelve months of net profit, written from the rule.
 
     ТЗ мультипликаторов V1: годовая величина + YTD текущего года − YTD того же
     периода прошлого года; the last complete year alone when the filing prints
-    no comparative; the cumulative interim scaled ×12/months when no year
-    exists at all. Re-derived here from the raw financials row — deliberately
+    no comparative, whichever year that is. An unfinished period is never
+    multiplied up to a year (ТЗ «единый расчёт» §3); `multiplied` is the old
+    calculation's way, kept while its switch is. Re-derived here from the raw financials row — deliberately
     NOT imported from fundamentals, so a bug there cannot certify itself.
     """
     if not isinstance(fin, dict) or fin.get("year") is None:
@@ -331,9 +332,17 @@ def twelve_month_profit(fin: dict[str, Any] | None) -> float | None:
         return annual_net + net - prior_net
     if annual_net is not None:
         return annual_net
-    if net is not None and months > 0:
-        return net * 12.0 / months
-    return None
+    if multiplied:
+        return net * 12.0 / months if net is not None and months > 0 else None
+    # A full year further back (UZMT's latest is 2019): it stands for itself.
+    whole = annual and int(num(annual.get("period_months")) or 12) == 12 and (num(annual.get("year")) or year) < year
+    return num(annual.get("net_income")) if whole else None
+
+
+def stale_after(period: Any) -> int:
+    """Months a report stays fresh: 18 for a year, 12 for an unfinished one."""
+    text = str(period or "").upper()
+    return 12 if "Q" in text and not text.endswith("Q4") else 18
 
 
 def statement_equity(fin: dict[str, Any] | None) -> float | None:

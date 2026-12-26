@@ -45,7 +45,7 @@ outcome.
   (`catalogue/schema.py:158`); the later `published_at` wins in
   `financial_ingestion/period_repair.py:105,129-137`;
   `server/company/financials.py:35-69` drops a *copied* year
-  (`UNSUPPORTED_DUPLICATE_PERIOD`). FIN-14 is at `audit/checks.py:284`.
+  (`UNSUPPORTED_DUPLICATE_PERIOD`). FIN-19 is in `audit/checks.py`.
 - **Gap:** find why UTYK 2023 / MXUS 2025 are dropped. The likely cause is
   the copied-year rule firing on a genuine refile. No event records which
   version lost.

@@ -1296,7 +1296,9 @@ def test_tnbn_split_bank_balance_columns_are_used_only_when_their_sums_reconcile
     monkeypatch.setattr(source_store, 'read', lambda *a, **kw: [deepcopy(doc)])
     out = metrics(report)
     book, market, eps = out['book_value_per_share'], out['price_to_book'], out['eps_basic']
-    if case != 'match':
+    # Without a liabilities fact the filing's own lines still close to the unit
+    # (financial_columns.observations), and its assets and equity match theirs.
+    if case not in ('match', 'missing_liabilities_fact'):
         assert book['value'] is None and 'estimate' not in book
         assert book['estimate_unavailable'] == 'FILING_NOT_MATCHED'
         assert market['value'] is None and 'estimate' not in market

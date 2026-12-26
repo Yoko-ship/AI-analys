@@ -79,7 +79,7 @@ def test_bank_rv_latest_uses_sqbn_q3_and_exact_peer_periods(monkeypatch):
                 'ALKB': {'2026Q2': peer_q3},
                 'IPKY': {'2026Q3': {**peer_q3, 'total_assets': 0}}}
     monkeypatch.setattr(service, 'datetime', November)
-    monkeypatch.setattr(service, 'universe', lambda: companies)
+    monkeypatch.setattr(service, 'universe', lambda **_: companies)
     monkeypatch.setattr(snapshots, 'get_financials_series',
                         lambda ticker, form: {'2025': sqbn_fy} if ticker == 'SQBN' else {'2025': peer_q3})
     monkeypatch.setattr(snapshots, 'get_financials_series_quarterly', lambda ticker, form: quarters.get(ticker, {}))

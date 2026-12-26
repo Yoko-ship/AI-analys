@@ -170,6 +170,13 @@ async def api_terminal_reconciliation(ticker: str, scope: Literal["separate", "c
     return await service.reconciliation(ticker.upper(), scope)
 
 
+@public_router.get("/api/site/switches", dependencies=[Depends(http.fresh_for(0))])
+def api_site_switches() -> dict[str, Any]:
+    """What the pages ask before they draw: the owner's switches (catalogue.switches)."""
+    from catalogue import switches
+    return {"valuation": switches.valuation_shown(), "metrics": switches.get("metrics")}
+
+
 @admin_router.get("/api/admin/terminal/switches", dependencies=[Depends(http.fresh_for(0))])
 def api_admin_switches():
     from catalogue import switches

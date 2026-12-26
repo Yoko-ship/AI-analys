@@ -104,6 +104,9 @@ def peer_at(group: dict[str, m.Issuer], kind, i, market, cbu=None, end=None) -> 
 def judged_history(co: m.Issuer) -> list[dict]:
     """The history without the figures a mark keeps out of comparisons."""
     hist, i = m.history(co), co.grid['ytd']
+    bad = m.bad_periods(co, m.dq_checks(co))
+    if bad:  # a report that does not close: the whole period stays out
+        hist = [dict.fromkeys(row) if j in bad else row for j, row in enumerate(hist)]
     marked = {k for k, v in ((co.twelve or {}).get('metrics') or {}).items() if v['marks']}
     return hist if not marked or i < 0 else [*hist[:i], {k: None if k in marked else v for k, v in hist[i].items()}, *hist[i + 1:]]
 

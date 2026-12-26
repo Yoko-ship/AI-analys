@@ -6,6 +6,8 @@ from fastapi import HTTPException
 from fastapi import Request
 from fastapi.responses import Response
 from functools import partial
+from pydantic import BaseModel
+from pydantic import Field
 from typing import Any
 import asyncio
 import obs
@@ -14,6 +16,7 @@ import catalogue.periods as catalogue_periods
 import catalogue.snapshots as catalogue_snapshots
 import catalogue.storage as catalogue_storage
 import server.audit.jobs as audit_jobs
+import identity.users as identity_users
 import server.auth.access as auth_access
 import server.http as http
 import server.market.valuations as market_valuations
@@ -349,3 +352,140 @@ def api_admin_trace(trace_id: str, _: None = Depends(auth_access._require_admin)
 def api_admin_traces(limit: int = 50,
                            _: None = Depends(auth_access._require_admin)) -> dict[str, Any]:
     return http._json_safe({"ok": True, "items": obs.recent_traces(max(1, min(limit, 200)))})
+
+
+# ------------------------------------------------- the owner's decisions (ТЗ §6)
+class ApplyRequest(BaseModel):
+    lines: list[str] | None = Field(default=None, max_length=400)
+
+
+class RejectRequest(BaseModel):
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class DeductionRequest(BaseModel):
+    """An amount taken off a bank's reserves and other income, in billions of sum."""
+    period: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+    amount_bn: float = Field(..., gt=0, le=1_000_000)
+    source: str = Field(..., min_length=3, max_length=500)
+
+
+async def _reviewed(work, *args) -> Any:
+    """Run a decision, say in words why it cannot be done, and audit again so
+    the registry does not go on showing what was just settled."""
+    from audit.bank_table import TableError
+    from server.audit.review import ReviewError
+
+    try:
+        done = await asyncio.to_thread(work, *args)
+    except (ReviewError, TableError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    audit_jobs._schedule_audit("review", insist=True)
+    return done
+
+
+@router.get("/api/admin/audit/registry")
+async def api_admin_audit_registry(_: identity_users.WebUser = Depends(auth_access._require_admin_user)) -> dict[str, Any]:
+    from server.audit import review
+    held, fixes = await asyncio.to_thread(lambda: (review.registry(), review.corrections()))
+    return http._json_safe({"ok": True, **held, "corrections": fixes})
+
+
+@router.get("/api/admin/audit/registry/{ticker}/{rule}")
+async def api_admin_audit_group(ticker: str, rule: str,
+                                _: identity_users.WebUser = Depends(auth_access._require_admin_user)) -> dict[str, Any]:
+    from server.audit import review
+    return http._json_safe({"ok": True, "items": await asyncio.to_thread(review.findings, ticker, rule)})
+
+
+@router.post("/api/admin/audit/findings/{finding_id}/apply")
+async def api_admin_audit_apply(finding_id: int, payload: ApplyRequest,
+                                user: identity_users.WebUser = Depends(auth_access._require_admin_user)) -> dict[str, Any]:
+    from server.audit import review
+    return http._json_safe({"ok": True, **await _reviewed(review.apply, finding_id, user.email, payload.lines)})
+
+
+@router.post("/api/admin/audit/findings/{finding_id}/reject")
+async def api_admin_audit_reject(finding_id: int, payload: RejectRequest,
+                                 user: identity_users.WebUser = Depends(auth_access._require_admin_user)) -> dict[str, Any]:
+    from server.audit import review
+    return http._json_safe({"ok": True, "finding": await _reviewed(review.reject, finding_id, user.email, payload.note)})
+
+
+@router.delete("/api/admin/audit/corrections/{ticker}/{year}")
+async def api_admin_audit_undo(ticker: str, year: int,
+                               user: identity_users.WebUser = Depends(auth_access._require_admin_user)) -> dict[str, Any]:
+    from server.audit import review
+    return http._json_safe({"ok": True, **await _reviewed(review.undo, ticker.upper(), str(year), user.email)})
+
+
+@router.get("/api/admin/audit/deductions")
+async def api_admin_deductions(_: identity_users.WebUser = Depends(auth_access._require_admin_user)) -> dict[str, Any]:
+    """Banks whose reserves and other income both pass 5% of loans, with what
+    the owner took off (CALC-04). Amounts in millions."""
+    from audit import calculations
+    from server.metrics import base
+
+    def read():
+        out = {}
+        for record in base.read().values():
+            if record["issuer"] not in out and (found := calculations.one_off(record)):
+                out[record["issuer"]] = {"ticker": record["issuer"], **found, "deduction": record.get("deduction"),
+                                         "metrics": {k: record["metrics"][k]["value"] for k in ("cor", "cir", "nis")}}
+        return sorted(out.values(), key=lambda x: x["ticker"])
+    return http._json_safe({"ok": True, "items": await asyncio.to_thread(read)})
+
+
+@router.put("/api/admin/audit/deductions/{ticker}")
+async def api_admin_deduction_put(ticker: str, payload: DeductionRequest,
+                                  user: identity_users.WebUser = Depends(auth_access._require_admin_user)) -> dict[str, Any]:
+    from server.metrics import base, deductions
+
+    def put():
+        record = base.read().get(ticker.upper())
+        if not record or not record.get("one_off") or record["end"] != payload.period:
+            raise ValueError("У этого банка за этот период нет признаков разовой операции")
+        flows = record["flows"]
+        taken = (record.get("deduction") or {}).get("amount") or 0
+        if payload.amount_bn * 1000 > min(flows["PR"], flows["OTH"]) + taken:
+            raise ValueError("Сумма больше самих резервов или прочих доходов")
+        return deductions.put(record["issuer"], payload.period, payload.amount_bn * 1000, payload.source, user.email)
+    return http._json_safe({"ok": True, "deduction": await _reviewed(put)})
+
+
+@router.delete("/api/admin/audit/deductions/{ticker}")
+async def api_admin_deduction_drop(ticker: str, period: str,
+                                   _: identity_users.WebUser = Depends(auth_access._require_admin_user)) -> dict[str, Any]:
+    from server.metrics import deductions
+    await _reviewed(deductions.drop, ticker.upper(), period)
+    return {"ok": True}
+
+
+@router.get("/api/admin/audit/bank-table")
+async def api_admin_bank_table(_: identity_users.WebUser = Depends(auth_access._require_admin_user)) -> dict[str, Any]:
+    from server.audit import review
+    held, compared = await asyncio.to_thread(lambda: (review.held_table(), review.compared_banks()))
+    return http._json_safe({"ok": True, "table": held and {k: v for k, v in held.items() if k != "rows"} | {"rows": len(held["rows"])}, **compared})
+
+
+@router.put("/api/admin/audit/bank-table")
+async def api_admin_bank_table_put(request: Request, name: str, source: str, unit: str = "bn",
+                                   user: identity_users.WebUser = Depends(auth_access._require_admin_user)) -> dict[str, Any]:
+    """The file itself is the request's body (.xlsx or .csv)."""
+    from audit.bank_table import MAX_BYTES
+    from server.audit import review
+
+    body = b""
+    async for part in request.stream():
+        body += part
+        if len(body) > MAX_BYTES:
+            raise HTTPException(status_code=413, detail="Файл больше 2 МБ")
+    held = await _reviewed(review.put_table, name, body, unit, source, user.email)
+    return http._json_safe({"ok": True, "rows": len(held["rows"])})
+
+
+@router.delete("/api/admin/audit/bank-table")
+async def api_admin_bank_table_drop(_: identity_users.WebUser = Depends(auth_access._require_admin_user)) -> dict[str, Any]:
+    from server.audit import review
+    await _reviewed(review.drop_table)
+    return {"ok": True}

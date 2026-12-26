@@ -13,7 +13,7 @@ import dbx
 from catalogue.storage import _catalog_db_path, get_catalog_conn
 from financial_ingestion.store import digest, encoded
 from financial_ingestion.statements import units, currency
-from . import filing_cache, nsbu
+from . import filing_cache, line_fixes, nsbu
 from .share_disclosures import filing_key
 
 CONSOLIDATED_TITLE = re.compile(r'консолидированн|consolidated|konsolidatsiyalashgan', re.I)
@@ -156,9 +156,10 @@ def read(issuer_id, *, standard, scope, period_end=None, latest=False):
                 yield from ((row['id'], row['payload_json']) for row in c.execute(
                     'SELECT id,payload_json FROM financial_form_versions WHERE id IN ('
                     + ','.join('?' * len(part)) + ')', part))
-        return filing_cache.documents((dbx.backend(), dbx.postgres_schema(), _catalog_db_path(), str(issuer_id)), current, fetch)
+        docs = filing_cache.documents((dbx.backend(), dbx.postgres_schema(), _catalog_db_path(), str(issuer_id)), current, fetch)
     finally:
         c.close()
+    return line_fixes.applied(issuer_id, docs) if standard == 'NSBU' else docs
 
 
 def read_filing_version(issuer_id, scope, end, urls):

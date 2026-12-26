@@ -8619,6 +8619,7 @@
     ],
     "name": "api_site_switches",
     "dependencies": [
+      "_require_reader",
       "declare_freshness"
     ]
   },
@@ -8650,6 +8651,249 @@
     ],
     "name": "api_site_switches__v2",
     "dependencies": [
+      "_require_reader",
+      "declare_freshness"
+    ]
+  },
+  {
+    "path": "/api/admin/audit/registry",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_admin_audit_registry",
+    "dependencies": [
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/admin/audit/registry/{ticker}/{rule}",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_admin_audit_group",
+    "dependencies": [
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/admin/audit/findings/{finding_id}/apply",
+    "methods": [
+      "POST"
+    ],
+    "name": "api_admin_audit_apply",
+    "dependencies": [
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/admin/audit/findings/{finding_id}/reject",
+    "methods": [
+      "POST"
+    ],
+    "name": "api_admin_audit_reject",
+    "dependencies": [
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/admin/audit/corrections/{ticker}/{year}",
+    "methods": [
+      "DELETE"
+    ],
+    "name": "api_admin_audit_undo",
+    "dependencies": [
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/admin/audit/deductions",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_admin_deductions",
+    "dependencies": [
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/admin/audit/deductions/{ticker}",
+    "methods": [
+      "PUT"
+    ],
+    "name": "api_admin_deduction_put",
+    "dependencies": [
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/admin/audit/deductions/{ticker}",
+    "methods": [
+      "DELETE"
+    ],
+    "name": "api_admin_deduction_drop",
+    "dependencies": [
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/admin/audit/bank-table",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_admin_bank_table",
+    "dependencies": [
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/admin/audit/bank-table",
+    "methods": [
+      "PUT"
+    ],
+    "name": "api_admin_bank_table_put",
+    "dependencies": [
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/admin/audit/bank-table",
+    "methods": [
+      "DELETE"
+    ],
+    "name": "api_admin_bank_table_drop",
+    "dependencies": [
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/audit/registry",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_admin_audit_registry__v2",
+    "dependencies": [
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/audit/registry/{ticker}/{rule}",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_admin_audit_group__v2",
+    "dependencies": [
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/audit/findings/{finding_id}/apply",
+    "methods": [
+      "POST"
+    ],
+    "name": "api_admin_audit_apply__v2",
+    "dependencies": [
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/audit/findings/{finding_id}/reject",
+    "methods": [
+      "POST"
+    ],
+    "name": "api_admin_audit_reject__v2",
+    "dependencies": [
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/audit/corrections/{ticker}/{year}",
+    "methods": [
+      "DELETE"
+    ],
+    "name": "api_admin_audit_undo__v2",
+    "dependencies": [
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/audit/deductions",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_admin_deductions__v2",
+    "dependencies": [
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/audit/deductions/{ticker}",
+    "methods": [
+      "PUT"
+    ],
+    "name": "api_admin_deduction_put__v2",
+    "dependencies": [
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/audit/deductions/{ticker}",
+    "methods": [
+      "DELETE"
+    ],
+    "name": "api_admin_deduction_drop__v2",
+    "dependencies": [
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/audit/bank-table",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_admin_bank_table__v2",
+    "dependencies": [
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/audit/bank-table",
+    "methods": [
+      "PUT"
+    ],
+    "name": "api_admin_bank_table_put__v2",
+    "dependencies": [
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/audit/bank-table",
+    "methods": [
+      "DELETE"
+    ],
+    "name": "api_admin_bank_table_drop__v2",
+    "dependencies": [
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/catalog/issuer/{ticker}/calculation-checks",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_catalog_issuer_calculation_checks",
+    "dependencies": [
+      "_require_reader",
+      "declare_freshness"
+    ]
+  },
+  {
+    "path": "/api/v2/catalog/issuer/{ticker}/calculation-checks",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_catalog_issuer_calculation_checks__v2",
+    "dependencies": [
+      "_require_reader",
       "declare_freshness"
     ]
   }

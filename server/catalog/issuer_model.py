@@ -20,6 +20,8 @@ import math
 import re
 from typing import Any, Callable
 
+from audit import filed_lines
+
 FIRST_YEAR = 2020
 THOUSAND_TO_BASE = 1e-3
 # Assets and liabilities + equity further apart than this share of the assets
@@ -303,6 +305,8 @@ def bank_checked(co: Issuer) -> list[dict]:
     if co._ok is not None:
         return co._ok
     g, out = co.g, []
+    # Demand or term deposits at nought beside filled reports: the split by kind is unknown, not 0%.
+    unsplit = {i for code in ('DD', 'TD') for run, _, _ in zero_gaps(co, code) for i in run}
     for i in range(co.grid['n']):
         a, liab, e = g('A', i), g('L', i), g('E', i)
         bal = _gt(a, 0) and _gt(e, 0) and _gt(liab, 0) and abs(a - liab - e) / a * 100 <= BALANCE_ERROR_PCT
@@ -327,7 +331,7 @@ def bank_checked(co: Issuer) -> list[dict]:
             'bal': bal, 'A': a if bal else None, 'L': liab if bal else None, 'E': e if bal else None, 'NL': nl, 'GL': gl,
             'IEA': iea if iea is not None and iea > 0.3 * a and iea < 1.05 * a else None, 'DEP': dep,
             'DD': {'d': g('DD', i) or 0, 's': g('SD', i) or 0, 't': g('TD', i) or 0}
-            if _truthy(dep) and abs(dsum - dep) / dep < 0.05 else None,
+            if i not in unsplit and _truthy(dep) and abs(dsum - dep) / dep < 0.05 else None,
             'RES': res if nl is not None and res is not None and res >= 0 else None,
             'NII': ii - ie if _gt(ii, 0) and ie is not None else None,
             **bank_nonint(co, i),
@@ -496,6 +500,45 @@ def _gap_pct(assets, sides):
     return abs(assets - sides) / abs(assets) * 100
 
 
+def _pretax_below_net(pretax, net) -> bool:
+    return filed_lines.pretax_below_net(*(None if v is None else v * 1000 for v in (pretax, net)))
+
+
+JUMP = 8
+
+
+def filed(co: Issuer, code, i) -> float | None:
+    """A line as filed, a refuted one included: a figure the page hides can
+    still be a hundred times off (CBSK 2021: assets of 13 861 bn)."""
+    shown, held = co.g(code, i), co.w.get(code)
+    return shown if shown is not None else held[i] if held and 0 <= i < len(held) else None
+
+
+def assets_jump(co: Issuer, i) -> float | None:
+    """How many times the asset total moved in a year when it is a slip of
+    units, else None. A total that comes back to the size it had two years
+    before is the return from the slip, not another one."""
+    code = 'A' if co.kind == 'bank' else 'F1400'
+    a, a0 = filed(co, code, i), filed(co, code, i - 1) if i > 0 else None
+    if not (_gt(a, 0) and _gt(a0, 0)) or 1 / JUMP <= a / a0 <= JUMP:
+        return None
+    before = filed(co, code, i - 2) if i > 1 else None
+    if _gt(before, 0) and 1 / JUMP <= a / before <= JUMP and assets_jump(co, i - 1):
+        return None
+    return max(a / a0, a0 / a)
+
+
+def bad_periods(co: Issuer, checks: list[dict]) -> dict[int, dict]:
+    """{period: the check that spoils it}: a balance that does not close, lacks a
+    total or slipped its units. The whole column carries the mark, whatever
+    figure of it can still be calculated, and stays out of medians."""
+    out: dict[int, dict] = {}
+    for c in checks:
+        if c['lvl'] == 'block' and c['y'] >= 0 and (c['row'] in ('bal', 'next') or c['code'] == 'assets_jump'):
+            out.setdefault(c['y'], {'code': c['code'], 'args': c['args']})
+    return out
+
+
 def dq_checks(co: Issuer) -> list[dict]:
     """Statement checks per period (ТЗ «Где именно расходится»). Each check is
     {lvl, row, y, code, args}; the page words it, amounts in `args` are millions."""
@@ -535,11 +578,12 @@ def dq_checks(co: Issuer) -> list[dict]:
                 add('block', 'jump', i, 'interest_income_units')
             if np_ is not None and pbt is not None and np_ > pbt * 1.02 and pbt > 0:
                 add('warn', 'pl', i, 'profit_above_pretax')
+            elif _pretax_below_net(filed(co, 'PBT', i), filed(co, 'NP', i)):
+                add('block', 'pl', i, 'pretax_below_net', pretax=filed(co, 'PBT', i), net=filed(co, 'NP', i))
             if ii == 0 or np_ == 0:
                 add('warn', 'zero', i, 'zero_for_empty')
-            a0 = g('A', i - 1) if i > 0 else None
-            if _truthy(a) and _truthy(a0) and (a / a0 > 8 or a / a0 < 1 / 8):
-                add('block', 'jump', i, 'assets_jump', times=max(a / a0, a0 / a))
+            if times := assets_jump(co, i):
+                add('block', 'jump', i, 'assets_jump', times=times)
         return _series_checks(co, out)
     for i in range(grid['n']):
         a, e, liab, r = g('F1400', i), g('F1480', i), g('F1770', i), g('F2010', i)
@@ -566,16 +610,15 @@ def dq_checks(co: Issuer) -> list[dict]:
         pbt, tax, np_ = g('F2240', i), g('F2250', i), g('F2270', i)
         if _truthy(r) and pbt is not None and tax is not None and np_ is not None and abs(pbt + tax - np_) > abs(r) * 0.01:
             add('warn', 'pl', i, 'net_profit', computed=pbt + tax, filed=np_)
+        if _pretax_below_net(filed(co, 'F2240', i), filed(co, 'F2270', i)):
+            add('block', 'pl', i, 'pretax_below_net', pretax=filed(co, 'F2240', i), net=filed(co, 'F2270', i))
         for code in ('F2010', 'F1400'):
             v = g(code, i)
             neighbours = [x for x in (g(code, i - 1) if i > 0 else None, g(code, i + 1)) if _gt(x, 0)]
             if v == 0 and neighbours:
                 add('warn', 'zero', i, 'revenue_zero' if code == 'F2010' else 'assets_zero')
-        a0 = g('F1400', i - 1) if i > 0 else None
-        if _truthy(a) and _truthy(a0):
-            ratio = a / a0
-            if ratio > 8 or ratio < 1 / 8:
-                add('block', 'jump', i, 'assets_jump', times=max(ratio, 1 / ratio))
+        if times := assets_jump(co, i):
+            add('block', 'jump', i, 'assets_jump', times=times)
         r0 = g('F2010', i - 1) if i > 0 and i != grid['ytd'] else None
         if _truthy(r) and _gt(r0, 0):
             ratio = r / r0
@@ -584,22 +627,14 @@ def dq_checks(co: Issuer) -> list[dict]:
     return _series_checks(co, out)
 
 
-# Lines a going concern of the kind does not hold at nought while the same
-# line is filled in its other reports: a nought there is an amount filed in
-# another line (TRSB's and UNVB's securities 2022–2023 sat in the header
-# line 4; INFB's loans from 2024). Measured on the 66 issuers of the local
-# catalogue copy (2026-12-21): 17 such runs, every one a misfiled or unread
-# line (AGBA, MCBA, TNBN loans at 0 beside 66–77% of assets a year away).
-ZERO_GAP_LINES = {
-    'bank': ('CASH', 'CBU', 'IB', 'TS', 'INVG', 'NL', 'DEP'),
-    'industry': ('F1012', 'F1140', 'F1210', 'F1320'),
-}
-# A neighbour counts as filled from this share of its period's assets.
-ZERO_GAP_MIN_SHARE = 0.01
-
-
 def _assets(co, i):
     return co.g('A' if co.kind == 'bank' else 'F1400', i)
+
+
+def zero_gaps(co, code) -> list[tuple[list[int], int | None, int | None]]:
+    """Runs of periods where the line is a nought that is a gap (audit.filed_lines)."""
+    values = [bank_shown(co, code, i) if co.kind == 'bank' else co.g(code, i) for i in range(co.grid['n'])]
+    return filed_lines.zero_runs(values, [_assets(co, i) for i in range(co.grid['n'])])
 
 
 def _balance_shown(co, i) -> bool:
@@ -619,38 +654,15 @@ def _series_checks(co: Issuer, out: list[dict]) -> list[dict]:
     def add(lvl, row, y, code, **args):
         out.append({'lvl': lvl, 'row': row, 'y': y, 'code': code, 'args': args})
 
-    # Periods with a balance, in order: a year without a report is skipped,
-    # not a neighbour at nought.
-    reported = [i for i in range(n) if _truthy(_assets(co, i))]
-
     def value(code, i):
         return bank_shown(co, code, i) if co.kind == 'bank' else co.g(code, i)
 
-    def filled(code, i):
-        v = value(code, i)
-        return v is not None and v >= ZERO_GAP_MIN_SHARE * _assets(co, i)
-
-    for code in ZERO_GAP_LINES[co.kind]:
-        k = 0
-        while k < len(reported):
-            # Only a filed nought: a line that could not be read is unknown, not zero.
-            if value(code, reported[k]) != 0:
-                k += 1
-                continue
-            end = k
-            while end < len(reported) and value(code, reported[end]) == 0:
-                end += 1
-            left = reported[k - 1] if k > 0 else None
-            right = reported[end] if end < len(reported) else None
-            # Filled on one side at least, and nowhere a small amount: the
-            # series edge counts as no evidence either way.
-            sides = [s for s in (left, right) if s is not None]
-            if sides and all(filled(code, s) for s in sides):
-                for i in reported[k:end]:
-                    add('warn', 'zero', i, 'line_zero_gap', line=code,
-                        before=value(code, left) if left is not None else None,
-                        after=value(code, right) if right is not None else None)
-            k = end
+    for code in filed_lines.ZERO_GAP_LINES[co.kind]:
+        for run, left, right in zero_gaps(co, code):
+            for i in run:
+                add('warn', 'zero', i, 'line_zero_gap', line=code,
+                    before=value(code, left) if left is not None else None,
+                    after=value(code, right) if right is not None else None)
     _refuted_balance_checks(co, out)
     explained = {c['y'] for c in out if c['row'] == 'bal' or (c['row'] == 'have' and c['code'] in ('no_report', 'no_annual_report'))}
     for i in range(n):

@@ -151,8 +151,10 @@ def record(run_id: str, findings: Sequence[Any]) -> dict[str, int]:
             counts[severity] = counts.get(severity, 0) + 1
             fp = fingerprint(finding.rule_code, finding.ticker, finding.metric)
             row = conn.execute(
-                "SELECT id, seen_count FROM audit_findings "
-                "WHERE fingerprint = ? AND status IN ('new','confirmed')", (fp,)).fetchone()
+                # One a person rejected stays rejected while it says the same
+                # thing; with another figure it is new again.
+                "SELECT id, seen_count FROM audit_findings WHERE fingerprint = ? AND (status IN ('new','confirmed') "
+                "OR (status = 'accepted' AND message = ?)) ORDER BY status = 'accepted' LIMIT 1", (fp, finding.message)).fetchone()
             payload = json.dumps(finding.input or {}, ensure_ascii=False, default=str)
             if row:
                 # The same problem, seen again: one row, a moved timestamp and a

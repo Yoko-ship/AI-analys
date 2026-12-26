@@ -905,6 +905,14 @@ async def api_catalog_issuer_compare(ticker: str, ccy: str = "UZS", market: bool
         return http._json_safe(await asyncio.to_thread(issuer_service.compare, ticker, ccy, rows, digest))
 
 
+@router.get("/api/catalog/issuer/{ticker}/calculation-checks", dependencies=[Depends(http.fresh_for(300))])
+async def api_catalog_issuer_calculation_checks(ticker: str) -> dict[str, Any]:
+    """«Проверка расчётов» of the «Качество данных» tab, in the page's own words."""
+    from server.audit import surfaces
+    with _issuer_errors("calculation checks", ticker):
+        return http._json_safe({"ok": True, **await asyncio.to_thread(surfaces.told, ticker)})
+
+
 @router.get("/api/catalog/issuer-registry", dependencies=[Depends(http.fresh_for(300))])
 async def api_catalog_issuer_registry() -> dict[str, Any]:
     """«Реестр расхождений»: every issuer's data check, for the «Качество данных» tab."""
@@ -926,6 +934,6 @@ async def api_catalog_issuer_dividends(ticker: str) -> dict[str, Any]:
         stored = await asyncio.to_thread(dividends_store.dividends_for, ticker.upper())
         # One row is needed: while the market table is still being built after a
         # start, this company's alone is calculated.
-        screener = await asyncio.to_thread(market_table.peek) or market_table.unpriced(await terminal.own_row(ticker))
+        screener = await asyncio.to_thread(market_table.peek) or market_table.alone(await terminal.own_row(ticker))
         return http._json_safe(issuer_service.dividends(ticker.upper(), stored.get("items") or [],
                                                         issuer_service.market_map(screener).get(ticker.upper()), screener.get("deposit") or screener.get("deposit_rate")))

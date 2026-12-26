@@ -186,6 +186,7 @@ def no_unified_records(monkeypatch):
     async def nothing():
         return {"items": []}
     monkeypatch.setattr(base, "read", dict)
+    monkeypatch.setattr(base, "peek", dict)
     monkeypatch.setattr(multiples, "aread", nothing)
     monkeypatch.setattr(multiples, "peek", lambda: {"items": []})
 
@@ -225,6 +226,21 @@ def test_one_company_s_dividends_do_not_read_the_whole_market(market, monkeypatc
     market.clear()
     warm = TestClient(api.app).get("/api/catalog/issuer/T7P/dividends").json()
     assert market == [] and warm == body, "the market table gives the same answer"
+
+
+def test_a_cold_row_never_shows_the_old_calculation(market, monkeypatch):
+    """Before the market's answer is ready a multiple is absent, not another number."""
+    from server.market import multiples
+    from server.metrics import base
+    from server.terminal import market_table
+    table = {"rows": [{"ticker": "T7", "tickers": ["T7"], "pe": 9.0, "ep": 11.1, "pb": 1.8, "ps": .6, "roe": 20.0}]}
+    record = {"base": {"kind": "ttm"}, "end": "2026-09-30", "metrics": {}}
+    item = {"ticker": "T7", "pe": {"value": 5.0, "mark": "ok", "marks": []}}
+    monkeypatch.setattr(multiples, "peek", lambda: None)
+    assert [market_table.alone(table)["rows"][0][k] for k in ("pe", "ep", "pb", "ps", "roe")] == [None, None, None, None, 20.0]
+    monkeypatch.setattr(multiples, "peek", lambda: {"items": [item]})
+    monkeypatch.setattr(base, "peek", lambda: {"T7": record})
+    assert [market_table.alone(table)["rows"][0][k] for k in ("pe", "ep")] == [5.0, 20.0]
 
 
 def test_the_table_is_what_the_screener_builds_and_every_reader_shares_it(market, authenticated_reader):
