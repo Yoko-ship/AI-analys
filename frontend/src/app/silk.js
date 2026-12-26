@@ -40,7 +40,11 @@ export function drawSilk(turn) {
   const change = () => {
     if (!run.waiting) return;
     run.waiting = false;
+    // Colours that ease on their own would still be on their way when the cloth lifts.
+    const root = document.documentElement;
+    root.classList.add('theme-turning');
     run.turn();
+    requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('theme-turning')));
   };
   run.finish = () => { change(); cloth.remove(); if (shown === run) shown = null; };
   // The page changes only once the cloth has covered it, however slow the frames are,

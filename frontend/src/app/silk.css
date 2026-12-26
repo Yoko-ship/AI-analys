@@ -10,3 +10,5 @@
 .silk i:nth-child(3) { top: 55%; }
 .silk i:nth-child(4) { top: 80%; }
 @media print { .silk { display: none; } }
+html.theme-turning *:not(.theme-switch-knob, .theme-switch-knob *),
+html.theme-turning *::before, html.theme-turning *::after { transition: none !important; }

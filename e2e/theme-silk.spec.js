@@ -39,9 +39,9 @@ for (const path of ['/', '/feedback']) {
     expect(frames[changed].cover).toBe(1);
     expect(frames[changed - 1].cover).toBe(1);
     expect(frames.some(frame => frame.cover > .1 && frame.cover < .9)).toBe(true);
-    // The colours change with the theme, not over 1.4 seconds after it.
+    // The colours change with the theme, before the cloth lifts.
     const last = frames.at(-1).colour;
-    expect(frames.filter(frame => frame.at > frames[changed].at + 400).every(frame => frame.colour === last)).toBe(true);
+    expect(frames.slice(changed + 2).every(frame => frame.colour === last)).toBe(true);
     expect(frames.every(frame => frame.cloths < 2)).toBe(true);
     await expect(page.locator('.silk')).toHaveCount(0);
     await page.reload();
