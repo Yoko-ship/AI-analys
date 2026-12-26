@@ -14,11 +14,11 @@ export function useFavorites({ session: sessionModule, toasts: toastsModule, pre
   // A star tapped before signing in (the mobile app reads without an account):
   // kept while the login form is open, dropped when the reader leaves it.
   const waiting = useRef(null);
+  // An answer without words of its own fails with none: each place that asks says what it could not do.
   const send = async (path, method, body) => {
-    const failed = t(language, "favorites.failed");
-    const response = await apiFetch(path, { method, body: JSON.stringify(body) }).catch(error => { throw new Error(failureText(error, failed)); });
+    const response = await apiFetch(path, { method, body: JSON.stringify(body) });
     const data = await response.json().catch(() => null);
-    if (!response.ok || !data || data.ok === false) throw new Error(typeof data?.detail === "string" ? data.detail : failed);
+    if (!response.ok || !data || data.ok === false) throw new Error(typeof data?.detail === "string" ? data.detail : "");
     return data;
   };
   const list = () => (Array.isArray(profile?.favorites) ? profile.favorites : []);
@@ -36,7 +36,7 @@ export function useFavorites({ session: sessionModule, toasts: toastsModule, pre
       await send("/api/favorites/order", "POST", { tickers });
       await loadProfile();
     } catch (error) {
-      addToast(error.message, "error");
+      addToast(failureText(error, t(language, "favorites.failed")), "error");
     }
   };
 
@@ -50,7 +50,7 @@ export function useFavorites({ session: sessionModule, toasts: toastsModule, pre
         await saveFavorite(ticker, removed.company_name, settings, order);
         requestAnimationFrame(() => slideIn(ticker));
       } catch (error) {
-        addToast(error.message, "error");
+        addToast(failureText(error, t(language, "favorites.failed")), "error");
       }
     });
   };
@@ -79,7 +79,7 @@ export function useFavorites({ session: sessionModule, toasts: toastsModule, pre
         await loadProfile();
       }
     } catch (error) {
-      addToast(error.message, "error");
+      addToast(failureText(error, t(language, "favorites.failed")), "error");
     }
   };
   useEffect(() => {
@@ -97,7 +97,7 @@ export function useFavorites({ session: sessionModule, toasts: toastsModule, pre
       // The server only toggles; on an account that has it, that would remove it.
       if (favorites.some((item) => String(item?.ticker || "").toUpperCase() === star.ticker)) return;
       await handleToggleFavorite(star.ticker, star.companyName);
-    })().catch((error) => addToast(error.message, "error"));
+    })().catch((error) => addToast(failureText(error, t(language, "favorites.failed")), "error"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, activeView]);
   return { handleToggleFavorite, reorderFavorites, saveFavorite };

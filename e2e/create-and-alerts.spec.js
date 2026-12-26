@@ -48,6 +48,7 @@ test('the create menu offers a trade, a price alert and a comparison', async ({p
   // Two shares the reader names, not a ready set of three.
   const picker = page.getByRole('dialog', {name:/Выберите компанию/});
   await expect(picker).toHaveAccessibleName('Выберите компанию · 1 / 2');
+  await expect(picker.getByRole('searchbox')).toBeFocused();
   await picker.getByRole('button', {name:/HMKB/}).click();
   await expect(picker).toHaveAccessibleName('Выберите компанию · 2 / 2');
   await picker.getByRole('button', {name:/UZTL/}).click();
@@ -216,8 +217,7 @@ test('a lost connection is told in the reader’s language, and nothing typed is
   await dialog.getByLabel('Тикер').fill('HMKB');
   await dialog.getByLabel(/выше/).fill('120');
   await dialog.getByRole('button', {name:'Сохранить'}).click();
-  await expect(dialog.getByRole('alert')).toBeVisible();
-  await expect(dialog.getByRole('alert')).not.toContainText('fetch');
+  await expect(dialog.getByRole('alert')).toHaveText('Не удалось сохранить. Повторите попытку.');
 });
 
 test('a message is read over the card, and a sector goes with its panel', async ({page}) => {

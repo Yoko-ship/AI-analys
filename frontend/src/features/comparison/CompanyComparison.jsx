@@ -48,6 +48,8 @@ function Dialog({ title, language, onClose, children, className = '' }) {
     const dialog = ref.current;
     const trigger = opener.current;
     if (!dialog.open) dialog.showModal();
+    // showModal() puts the cursor on ✕, the first control; a dialog with a field starts in it.
+    dialog.querySelector('input')?.focus();
     return () => {
       if (dialog.open) dialog.close();
       if (trigger?.isConnected) trigger.focus();

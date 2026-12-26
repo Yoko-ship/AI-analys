@@ -903,6 +903,8 @@ for(const theme of ['dark','light'])test(`the company card stays under the heade
   const card=page.locator('.chead-card'),name=card.getByRole('heading',{level:2}),size=()=>name.evaluate(x=>parseFloat(getComputedStyle(x).fontSize));
   await expect.poll(async()=>(await card.boundingBox()).height).toBe(76);
   expect(await size()).toBe(20);
+  // The page's own entrance moves it by a few pixels; the measure starts from rest.
+  await page.locator('main.content').evaluate(el=>Promise.all(el.getAnimations({subtree:true}).filter(run=>run.effect.getComputedTiming().endTime<5000).map(run=>run.finished.catch(()=>{}))));
   const tabsAt=()=>page.locator('.uzc .tabs').evaluate(x=>x.getBoundingClientRect().top+scrollY),before=await tabsAt();
   await page.evaluate(()=>scrollTo(0,120));await page.waitForTimeout(550);
   expect((await card.boundingBox()).height).toBe(76);
