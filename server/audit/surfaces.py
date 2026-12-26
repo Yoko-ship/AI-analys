@@ -30,7 +30,9 @@ def _of_table(row: dict[str, Any], metric: str) -> Any:
     return marked['value'] if marked else row.get(metric)
 
 
-def _catalog(ticker: str, issuer: dict, record: dict, row: dict | None) -> dict[str, dict]:
+def _catalog(ticker: str, issuer: dict, record: dict, row: dict | None, drawn: dict[str, Any]) -> dict[str, dict]:
+    """`drawn` is what the page's own table shows: a figure the screener has and
+    the page lost is a difference too."""
     co = issuer_model.issuer(ticker, issuer['kind'], issuer['columns'], issuer['lines'])
     co.twelve = record
     hist = issuer_model.history(co)
@@ -42,7 +44,7 @@ def _catalog(ticker: str, issuer: dict, record: dict, row: dict | None) -> dict[
     unified = (row or {}).get('unified') or {}
     for k in ('pe', 'pb'):
         if row is not None and k in row:
-            out[k] = {'value': _of_table(row, k), 'end': unified.get('end') if k == 'pb' else (unified.get('base') or {}).get('end')}
+            out[k] = {'value': drawn.get(k), 'end': unified.get('end') if k == 'pb' else (unified.get('base') or {}).get('end')}
     return out
 
 
@@ -74,6 +76,7 @@ def collect(payload: dict[str, Any], financials: dict[str, Any], table: dict[str
         return {'surfaces': {}, 'records': {}, 'financials': {}, 'caps': {}, 'tickers': {}, 'pages': {}}
     table = table or market_table.on(payload)
     rows, issuers = issuer_service.market_map(table), peer_pack.build().get('issuers') or {}
+    digest = issuer_service.market_digest(rows)
     surfaces: dict[str, dict] = {page: {} for page in calculations.PAGES}
     held, fins, caps, tickers = {}, {}, {}, {}
     for item in payload.get('items') or []:
@@ -96,7 +99,7 @@ def collect(payload: dict[str, Any], financials: dict[str, Any], table: dict[str
                                           for k in calculations.METRICS if k in row and k in surfaces['market'][lead]}
         if lead in issuers:
             try:
-                surfaces['catalog'][lead] = _catalog(lead, issuers[lead], record, row)
+                surfaces['catalog'][lead] = _catalog(lead, issuers[lead], record, row, issuer_service.multiples_shown(lead, rows, digest) if row is not None else {})
             except Exception:  # noqa: BLE001 — one issuer's page must not end the audit
                 logger.exception('catalogue figures unavailable for %s', lead)
     return {'surfaces': surfaces, 'records': held, 'financials': fins, 'caps': caps, 'tickers': tickers,

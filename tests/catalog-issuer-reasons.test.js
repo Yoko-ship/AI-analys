@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { BMX, MX, company } from '../frontend/src/features/catalog/issuer/model.js';
-import { isTwelve, metricAxis, metricCell, peerCell, spoiledShort, spoiledStory, whyMissing } from '../frontend/src/features/catalog/issuer/reasons.js';
+import { cellPeriod, cellYear, columnHead, isTwelve, metricAxis, metricCell, peerCell, spoiledShort, spoiledStory, whyMissing } from '../frontend/src/features/catalog/issuer/reasons.js';
 import { setLang } from '../frontend/src/features/catalog/issuer/i18n.js';
 
 // ISSUER_VIEWS: payloads of every issuer, for a check on live data; else the browser fixture's six.
@@ -71,4 +71,21 @@ test('a peer under a mark keeps its figure and says why it is not compared', () 
   assert.equal(peerCell({ marks: { pe: { value: null, status: 'loss' } } }, 'pe', f).words, 'Убыток');
   assert.equal(peerCell({ marks: { pe: { value: 412, status: 'over_100' } } }, 'pe', f).text, '>100×');
   assert.equal(peerCell({ roe: null }, 'roe', f, 'нет строк').title, 'нет строк');
+});
+
+test('a column whose profit is an older year is headed by its balance date, and each figure names its own period', () => {
+  // UTGA: equity to assets of 30.09.2026 stood under «за 2023 год» beside a real 2023 column.
+  setLang('ru');
+  const old = cbsk({ twelve: { end: '2026-09-30', base: { kind: 'last_year', year: 2022, end: '2022-12-31' }, metrics: {} } });
+  assert.equal(columnHead(old, 3), 'на 30.09.2026');
+  assert.equal(cellPeriod(old, 'er', 3), 'на 30.09.2026');
+  assert.equal(cellPeriod(old, 'nm', 3), 'за 2022 год');
+  assert.equal(cellYear(old, 'nm', 3), 'за 2022 год');
+  assert.equal(cellYear(old, 'er', 3), null);
+  const now = cbsk();
+  assert.equal(columnHead(now, 3), '12 мес. до 09.2026');
+  assert.equal(cellPeriod(now, 'nm', 3), '12 мес. до сентября 2026');
+  assert.equal(cellPeriod(now, 'er', 3), 'на 30.09.2026');
+  assert.equal(cellYear(now, 'nm', 3), null);
+  assert.equal(columnHead(now, 2), metricAxis(now, 2));
 });

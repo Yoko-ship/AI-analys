@@ -14,7 +14,7 @@ NAMES = {'TNBN': 'TNBN', 'TNBNP': 'TNBN', 'IPTB': 'IPTB', 'HMKB': 'HMKB'}
 def test_a_table_is_read_and_its_rounding_is_not_a_difference():
     rows = B.parse('banks.csv', CSV.encode('cp1251'))
     assert rows[0] == {'ticker': 'TNBN', 'period': '2026Q3', 'assets': [22525000.0, 500.0], 'equity': [2727000.0, 500.0], 'net_income': [38600.0, 50.0]}
-    assert B.compare(rows, SITE, NAMES) == {'off': [], 'matched': 7, 'unverified': ['HMKB']}
+    assert B.compare(rows, SITE, NAMES) == {'off': [], 'matched': 7, 'unverified': ['HMKB'], 'skipped': []}
 
 
 def test_a_difference_over_a_thousandth_is_named():
@@ -43,3 +43,8 @@ def test_periods(raw, key):
 def test_a_broken_table_says_what_is_wrong(name, body, says):
     with pytest.raises(B.TableError, match=says):
         B.parse(name, body)
+
+
+def test_a_row_nobody_can_check_is_said():
+    rows = [{'ticker': 'ZZZZ', 'period': '2025-12-31', 'assets': [1, 1]}, {'ticker': next(iter(NAMES)), 'period': '1999-12-31', 'assets': [1, 1]}]
+    assert [(x['ticker'], x['known']) for x in B.compare(rows, SITE, NAMES)['skipped']] == [('ZZZZ', False), (next(iter(NAMES)), True)]

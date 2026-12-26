@@ -157,3 +157,34 @@ def test_a_number_of_lines_agrees_with_its_noun():
     from audit.checks import _rows
     assert [_rows(n) for n in (1, 11, 24, 25, 112)] == ['1 строка отличается', '11 строк отличаются', '24 строки отличаются', '25 строк отличаются', '112 строк отличаются']
     assert _rows(24, '') == '24 строки'
+
+def hiding():
+    return Finding('FIN-01', 'баланс не сходится', 'KVTS', 'balance:2026Q3', 1., 2., 50., {'period': '2026Q3', 'withholds': {'fields': ['pb', 'roe'], 'tickers': ['KVTS']}})
+
+
+def test_a_rejection_can_be_taken_back_and_says_what_it_would_show(catalog):
+    """A rejected blocking finding publishes what it hid; back in the registry, it hides it again."""
+    record(hiding())
+    [found] = review.findings('KVTS', 'FIN-01')
+    assert found['hides'] == ['pb', 'roe'] and store.blocking_index() == {'KVTS': {'pb', 'roe'}} and review.rejected() == []
+    review.reject(found['id'], 'owner', 'опечатка в отчёте')
+    assert store.blocking_index() == {}
+    assert [(r['ticker'], r['rule'], r['hides'], r['note']) for r in review.rejected()] == [('KVTS', 'FIN-01', ['pb', 'roe'], 'owner: опечатка в отчёте')]
+    review.restore(found['id'], 'owner')
+    assert store.blocking_index() == {'KVTS': {'pb', 'roe'}} and review.rejected() == [] and len(review.findings('KVTS', 'FIN-01')) == 1
+    with pytest.raises(review.ReviewError, match='нет среди отклонённых'):
+        review.restore(found['id'], 'owner')
+
+
+def test_an_applied_line_is_not_offered_again(catalog):
+    record(shifted())
+    review.apply(review.findings('CBSK', 'FIN-21')[0]['id'], 'owner', ['F1:400'])
+    assert [p['line'] for p in review.findings('CBSK', 'FIN-21')[0]['input']['proposal']] == ['F1:010']
+    assert review.registry()['items'][0]['lines'] == 1
+
+
+def test_two_lines_of_one_name_are_told_apart(catalog):
+    rows = [{**PROPOSAL[0], 'line': line, 'label': label} for line, label in (('F1:480', 'Итого по разделу I'), ('F1:130', 'Итого по разделу I'), ('F1:050', 'Прочее'), ('F1:060', 'Прочее'))]
+    record(Finding('FIN-21', 'x', 'CBSK', 'close:2021A', 1., 100., 100., {'period': '2021A', 'label': '2021', 'proposal': rows}))
+    labels = [p['label'] for p in review.findings('CBSK', 'FIN-21')[0]['input']['proposal']]
+    assert sorted(labels) == ['Итого по разделу I', 'Прочее (стр. 050)', 'Прочее (стр. 060)', 'Собственный капитал, итог раздела']

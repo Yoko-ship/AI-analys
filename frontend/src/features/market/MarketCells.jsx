@@ -179,7 +179,7 @@ export function createMarketCells({
       if (unavailable) {
         return <td className="num" title={ratioCalculationDescription(field, calculation, lang)}>
             <span className="cell-status">{unavailable}</span>
-            {period && <span className="fin-cell-period">{period}</span>}
+            {period && calculation?.reason_code !== "BANK" && <span className="fin-cell-period">{period}</span>}
           </td>;
       }
       const form = finOf(row.ticker)?.org_type;

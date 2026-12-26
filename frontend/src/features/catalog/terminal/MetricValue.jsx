@@ -46,9 +46,9 @@ export function MetricValue({row,metric,label,lang,text}) {
   const filing=row.other_filing_metrics?.[metric];
   if(filing)return <OtherFilingValue filing={filing} lang={lang}/>;
   const reason=row.metric_reasons?.[metric];
-  if(!reason)return text;
-  let description=words(lang,...(reasons[reason.code]||reasons.MISSING_FINANCIALS));
-  if(reason.code==='MISSING_ENDPOINT')description=words(lang,`Для расчёта роста нужна прибыль за оба периода: ${reason.start} и ${reason.end}. Данных за один из них нет.`,`O‘sishni hisoblash uchun ${reason.start} va ${reason.end} davrlaridagi foyda kerak. Ulardan biri yo‘q.`,`Growth requires earnings for both ${reason.start} and ${reason.end}; one is missing.`);
-  if(reason.code==='NON_POSITIVE_ENDPOINT')description=words(lang,`Рост не рассчитывается: прибыль за ${reason.start} или ${reason.end} равна нулю или отрицательна.`,`O‘sish hisoblanmaydi: ${reason.start} yoki ${reason.end} davridagi foyda nol yoki manfiy.`,`Growth cannot be calculated because earnings in ${reason.start} or ${reason.end} are zero or negative.`);
+  if(!reason&&!row.unified)return text;
+  let description=words(lang,...(reasons[reason?.code]||reasons.MISSING_FINANCIALS));
+  if(reason?.code==='MISSING_ENDPOINT')description=words(lang,`Для расчёта роста нужна прибыль за оба периода: ${reason.start} и ${reason.end}. Данных за один из них нет.`,`O‘sishni hisoblash uchun ${reason.start} va ${reason.end} davrlaridagi foyda kerak. Ulardan biri yo‘q.`,`Growth requires earnings for both ${reason.start} and ${reason.end}; one is missing.`);
+  if(reason?.code==='NON_POSITIVE_ENDPOINT')description=words(lang,`Рост не рассчитывается: прибыль за ${reason.start} или ${reason.end} равна нулю или отрицательна.`,`O‘sish hisoblanmaydi: ${reason.start} yoki ${reason.end} davridagi foyda nol yoki manfiy.`,`Growth cannot be calculated because earnings in ${reason.start} or ${reason.end} are zero or negative.`);
   return <TermInfo termId={metric} label={`${row.ticker} · ${label}`} description={description} lang={lang} marker="—" className="terminal-missing-value"/>;
 }

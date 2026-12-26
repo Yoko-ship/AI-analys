@@ -4,7 +4,7 @@ import { useWidth } from './charts.jsx';
 import { ExcelButton, EmptyCard, PastMarket, Seg } from './common.jsx';
 import { PeerCell, PeersPending } from './BankTabs.jsx';
 import { t, tn } from './i18n.js';
-import { isTwelve, metricAxis, metricCell, metricPeriod, peerCell, spoiledShort, spoiledStory, wholeYear } from './reasons.js';
+import { cellPeriod, cellYear, columnHead, isFallback, isTwelve, metricAxis, metricCell, metricPeriod, peerCell, spoiledShort, spoiledStory, wholeYear } from './reasons.js';
 import { peerSheet } from './sheets.js';
 import { BMX, MX, RVSETS, axisLabel, dfmt, fmtRatio, metricName, metricUnit, nf, nfMax, paramFromKey, share, whole } from './model.js';
 
@@ -25,7 +25,7 @@ const WORD = { better: 'лучше', worse: 'хуже', cheaper: 'дешевле
  */
 function WhyCard({ ctx, pick, name, unit }) {
   const { co } = ctx, { k, i } = pick, story = co.spoiled[i] ? spoiledStory(co, i, ctx.unit, ctx.ccy) : null;
-  const c = k ? metricCell(co, k, i, unit) : null, p = metricPeriod(co, i);
+  const c = k ? metricCell(co, k, i, unit) : null, p = k ? cellPeriod(co, k, i) : co.grid.short[i];
   const checked = ctx.badge?.last_run_at;
   const lines = [...(c && c.why && !(story && c.why === spoiledShort(co, i)) ? [`${c.why}${/[.!?]$/.test(c.why) ? '' : '.'}`] : []), ...(story || [])];
   return <div className="card box whyc" role="status" data-testid="why-card">
@@ -45,11 +45,12 @@ export function RatioTab({ ctx }) {
   const spoiled = ys.filter(i => co.spoiled[i]), all = cfg.MX.flatMap(g => g[1]);
   const pick = picked && picked.t === co.ticker && ys.includes(picked.i) ? picked : spoiled.length ? { k: null, i: spoiled.at(-1) } : null;
   const checked = all.filter(([k]) => ys.some(i => co.hist[i]?.[k] != null)).length;
-  const me0 = peers.at[co.ticker] || {};
+  const me0 = peers.at[co.ticker] || {}, today = peers.today || {};
   const swList = (list, none) => list.length ? list.map(x => <p key={x.k}><b>{t(rowName(x.k))}</b> — {t('{w}, чем у {n} {who}', { w: t(WORD[x.word]), n: share(x.n), who: t(who) })}</p>) : <p>{t(none)}</p>;
   // A marked figure is compared with nobody: its words stand where the comparison would, the group's median stays.
   const noRank = (k, u, l, pr, market) => {
-    if (me0.marks?.[k]) { const c = peerCell(me0, k, v => `${fmtRatio(v, u, k)}${after(u)}`); return <span title={c.title}>{c.words || c.text}{c.note && <small className="mk">{c.note}</small>}{c.text === '—' && !c.words && <small>{c.title}</small>}</span>; }
+    const own = market ? today : me0;
+    if (own.marks?.[k]) { const c = peerCell(own, k, v => `${fmtRatio(v, u, k)}${after(u)}`); return <span title={c.title}>{c.words || c.text}{c.note && <small className="mk">{c.note}</small>}{c.text === '—' && !c.words && <small>{c.title}</small>}</span>; }
     if (market) return pr.mv != null ? `${fmtRatio(pr.mv, u, k)}${after(u)}` : k === 'dy' ? t('дивидендов или свежей цены нет') : t('нет свежей цены');
     if (pr.mv != null) return <>{fmtRatio(pr.mv, u, k)}{after(u)} <small>{t('Не с кем сравнить')}</small></>;
     return <small>{metricCell(co, k, peers.year, u).why || t('нет данных')}</small>;
@@ -60,28 +61,30 @@ export function RatioTab({ ctx }) {
     <Quad ctx={ctx} points={pool.quad} poolName={poolName} />
     <Chord ctx={ctx} chord={ctx.ui.ch === 'years' ? entry.chordYears : pool.chord} poolName={poolName} cfg={cfg} />
     <div className="card box"><div className="hrow"><div><h3>{t('Тепловая карта показателей')}</h3><p className="sub">{t('Слева компания по годам, справа её место среди {n} {w}: {p}', { n: size, w: bank ? tn(size, 'банка', 'банков', 'банков') : tn(size, 'аналога', 'аналогов', 'аналогов'), p: metricPeriod(co, peers.year) })}</p>
-      <p className="sub" data-testid="ratio-checked">{t('{n} {w} проверено', { n: checked, w: tn(checked, 'показатель', 'показателя', 'показателей') })}{spoiled.length > 0 && <> · <b className="bad">{t('{n} {w} с ошибкой в отчёте', { n: spoiled.length, w: tn(spoiled.length, 'период', 'периода', 'периодов') })}</b></>} · <button type="button" className="lnk" onClick={() => ctx.openTab('DQ')}>{t('подробнее')}</button></p></div><span className="sp" />
+      {co.twelve && <p className="sub" data-testid="ratio-checked">{t('{n} {w} проверено', { n: checked, w: tn(checked, 'показатель', 'показателя', 'показателей') })}{spoiled.length > 0 && <> · <b className="bad">{t('{n} {w} с ошибкой в отчёте', { n: spoiled.length, w: tn(spoiled.length, 'период', 'периода', 'периодов') })}</b></>} · <button type="button" className="lnk" onClick={() => ctx.openTab('DQ')}>{t('подробнее')}</button></p>}</div><span className="sp" />
       <Seg label={t('Группа сравнения')} value={own} onChange={v => ctx.setUi({ mx: { own: v } })} options={[[true, `${bank ? t('Банки') : ctx.sectorName} · ${peers.same.length}`, { disabled: peers.same.length < 2, title: peers.same.length < 2 ? t('В отрасли «{s}» меньше трёх компаний', { s: ctx.sectorName }) : undefined }], ...(bank ? [] : [[false, `${t('Все предприятия')} · ${peers.all.length}`]])]} /></div>
       {!own && !bank && peers.same.length < 2 && <p className="smallnote" style={{ marginTop: 8 }}>{peers.same.length ? t('В отрасли «{s}» на бирже всего одна компания с отчётностью, поэтому сравниваем со всеми предприятиями.', { s: ctx.sectorName }) : t('В отрасли «{s}» на бирже нет других компаний с отчётностью, поэтому сравниваем со всеми предприятиями.', { s: ctx.sectorName })}</p>}
       <div className="tbl"><table className="mx" data-own-export><thead><tr className="g"><th /><th className="sep" colSpan={ys.length + 1}>{t('Относительно себя')}</th><th className="sep" colSpan={2}>{bank ? t('Относительно других банков') : own ? t('Относительно отрасли') : t('Относительно всех предприятий')}</th></tr>
-        <tr><th>{t('Показатель')}</th>{ys.map((i, j) => <th key={i} className={`${j === 0 ? 'sep' : ''}${co.spoiled[i] ? ' badcol' : ''}${i === grid.ytd && twelve ? ' tw' : ''}`} title={co.spoiled[i] ? spoiledShort(co, i) : undefined}>{metricAxis(co, i)}{co.spoiled[i] && <small className="mk">{t('ошибка в отчёте')}</small>}{old && i === grid.ytd && <small className="mk">{t('Старый отчёт')}</small>}</th>)}<th title={t('Последнее значение против среднего за 3 прошлых года')}>{t('Тренд')}</th><th className="sep">{t('Медиана')}</th><th>{t('Компания')}</th></tr></thead>
+        <tr><th>{t('Показатель')}</th>{ys.map((i, j) => <th key={i} className={`${j === 0 ? 'sep' : ''}${co.spoiled[i] ? ' badcol' : ''}${i === grid.ytd && twelve ? ' tw' : ''}`} title={co.spoiled[i] ? spoiledShort(co, i) : undefined}>{columnHead(co, i)}{co.spoiled[i] && <small className="mk">{t('ошибка в отчёте')}</small>}{old && i === grid.ytd && <small className="mk">{t('Старый отчёт')}</small>}</th>)}<th title={t('Последнее значение против среднего за 3 прошлых года')}>{t('Тренд')}</th><th className="sep">{t('Медиана')}</th><th>{t('Компания')}</th></tr></thead>
         <tbody>{cfg.MX.map(([gname, list]) => <React.Fragment key={gname}><tr className="grp"><td colSpan={ys.length + 4}>{t(gname)}</td></tr>
           {list.map(([k, l, u, , hint]) => { const me = entry.self[k], pr = pool.rows[k], market = ['pe', 'pb', 'dy'].includes(k);
             return <tr key={k}><td>{t(l)}<small>{t(hint)}</small></td>
               {market ? (k === 'pe' && <td className="sep muted" rowSpan={3} colSpan={ys.length + 1} style={{ font: '400 12.5px Inter,sans-serif' }}>{t('Рыночные показатели считаются по сегодняшней цене, поэтому истории по годам нет')}</td>) : <>
                 {ys.map((i, j) => { const v = me.hv[j], mc = metricCell(co, k, i, u), on = pick && pick.k === k && pick.i === i, bad = co.spoiled[i] ? ' badcol' : '';
                   const open = () => setPick({ t: co.ticker, k, i, name: l, u });
-                  if (v == null) return <td key={i} className={`c na${j === 0 ? ' sep' : ''}${bad}`}><button type="button" className="cellb" title={mc.why} aria-label={`${t(l)}, ${metricAxis(co, i)}: ${mc.words || '—'}. ${mc.why}`} aria-pressed={!!on} onClick={open}>{mc.words || '—'}</button></td>;
+                  const y = cellYear(co, k, i), year = y && <small className="yr">{y}</small>;
+                  if (!co.twelve && (v == null || mc.why)) return <td key={i} className={`c${v == null ? ' na' : ''}${j === 0 ? ' sep' : ''}${v != null && i === sel ? ' last' : ''}`} title={mc.why}><div>{v == null ? '—' : fmtRatio(v, u)}</div></td>;
+                  if (v == null) return <td key={i} className={`c na${j === 0 ? ' sep' : ''}${bad}`}><button type="button" className="cellb" title={mc.why} aria-label={`${t(l)}, ${cellPeriod(co, k, i)}: ${mc.words || '—'}. ${mc.why}`} aria-pressed={!!on} onClick={open}>{mc.words || '—'}{year}</button></td>;
                   // No heat: growth of part of a year, not set against whole years.
                   const z = me.heat[j], c = z >= 0 ? 'var(--success)' : 'var(--danger)';
-                  return <td key={i} className={`c${j === 0 ? ' sep' : ''}${i === sel ? ' last' : ''}${bad}`} title={mc.why || `${metricPeriod(co, i)}: ${fmtRatio(v, u)}${u === '%' ? '%' : ''} · ${z == null ? t('с начала года, с целыми годами не сравнивается') : `${t('обычно')} ${fmtRatio(me.med, u)}`}`}>{mc.why ? <button type="button" className="cellb" aria-pressed={!!on} aria-label={`${t(l)}, ${metricAxis(co, i)}: ${fmtRatio(v, u)}. ${mc.why}`} onClick={open}>{fmtRatio(v, u)}{mc.notes.filter(x => !old || x !== t('Старый отчёт')).map(x => <small key={x} className="mk">{x}</small>)}</button>
-                    : <div style={z == null ? undefined : { '--hb': `color-mix(in srgb,${c} ${whole(Math.abs(z) * 42)}%,transparent)` }}>{fmtRatio(v, u)}</div>}</td>; })}
+                  return <td key={i} className={`c${j === 0 ? ' sep' : ''}${i === sel ? ' last' : ''}${bad}`} title={mc.why || `${cellPeriod(co, k, i)}: ${fmtRatio(v, u)}${u === '%' ? '%' : ''} · ${z == null ? t('с начала года, с целыми годами не сравнивается') : `${t('обычно')} ${fmtRatio(me.med, u)}`}`}>{mc.why ? <button type="button" className="cellb" aria-pressed={!!on} aria-label={`${t(l)}, ${cellPeriod(co, k, i)}: ${fmtRatio(v, u)}. ${mc.why}`} onClick={open}>{fmtRatio(v, u)}{mc.notes.filter(x => !old || x !== t('Старый отчёт')).map(x => <small key={x} className="mk">{x}</small>)}{year}</button>
+                    : <div style={z == null ? undefined : { '--hb': `color-mix(in srgb,${c} ${whole(Math.abs(z) * 42)}%,transparent)` }}>{fmtRatio(v, u)}{year}</div>}</td>; })}
                 <td className="tr">{me.trend === 'up' ? <span style={{ color: 'var(--success)' }} title={t('лучше среднего за прошлые 3 года')}>▲</span> : me.trend === 'dn' ? <span style={{ color: 'var(--danger)' }} title={t('хуже среднего за прошлые 3 года')}>▼</span> : me.trend === 'eq' ? <span className="muted" title={t('примерно как обычно')}>●</span> : null}</td></>}
               <td className="md sep" title={pr.pmed == null ? t('Показатель есть меньше чем у двух компаний группы') : undefined}>{pr.pmed == null ? '—' : fmtRatio(pr.pmed, u, k)}</td>
               {pr.pp ? <td className="pp" style={{ '--pc': pr.pp.gd >= 65 ? 'var(--success)' : pr.pp.gd <= 35 ? 'var(--danger)' : 'var(--text-secondary)' }}><div className="pt"><span>{fmtRatio(pr.mv, u, k)}{after(u)}{wholeYear(co, k, peers.year) && <small> {t('за {y}', { y: wholeYear(co, k, peers.year) })}</small>}</span><b>{t('{w}, чем у {n}', { w: t(WORD[pr.pp.word]), n: share(pr.pp.n) })}</b></div><div className="pb"><u /><i style={{ left: `${Math.max(3, Math.min(97, pr.pp.gd))}%` }} /></div></td>
                 : <td className="pp muted">{noRank(k, u, l, pr, market)}</td>}
             </tr>; })}</React.Fragment>)}</tbody></table></div>
-      <div className="mxleg"><span><i style={{ background: 'linear-gradient(90deg,color-mix(in srgb,var(--danger) 42%,transparent),transparent,color-mix(in srgb,var(--success) 42%,transparent))' }} />{t('по годам: хуже / лучше обычного для самой компании')}</span><span>{t('▲▼ последнее значение против среднего за 3 года')}</span>{twelve ? <span>{metricAxis(co, grid.ytd)}: {t('маржа, доходность и оборачиваемость — за последние 12 месяцев, рост и балансовые показатели — за {p}', { p: grid.short[grid.ytd] })}</span> : grid.ytd >= 0 && <span>{axisLabel(grid, grid.ytd)}: {bank ? t('доходности, стоимость риска, ROE и ROA пересчитаны на год; рост кредитов и депозитов — с начала года, с целыми годами не сравнивается') : t('ROE, ROA и оборачиваемость пересчитаны на год')}</span>}</div>
+      <div className="mxleg"><span><i style={{ background: 'linear-gradient(90deg,color-mix(in srgb,var(--danger) 42%,transparent),transparent,color-mix(in srgb,var(--success) 42%,transparent))' }} />{t('по годам: хуже / лучше обычного для самой компании')}</span><span>{t('▲▼ последнее значение против среднего за 3 года')}</span>{twelve ? <span>{columnHead(co, grid.ytd)}: {isFallback(co, grid.ytd) && !co.twelve.base ? t('балансовые показатели — на эту дату; маржу, доходность и оборачиваемость посчитать не по чему: нет свежего годового отчёта') : isFallback(co, grid.ytd) ? t('балансовые показатели — на эту дату, маржа, доходность и оборачиваемость — {p}: за 12 месяцев их не посчитать', { p: metricPeriod(co, grid.ytd) }) : t('маржа, доходность и оборачиваемость — за последние 12 месяцев, рост и балансовые показатели — за {p}', { p: grid.short[grid.ytd] })}</span> : grid.ytd >= 0 && <span>{axisLabel(grid, grid.ytd)}: {bank ? t('доходности, стоимость риска, ROE и ROA пересчитаны на год; рост кредитов и депозитов — с начала года, с целыми годами не сравнивается') : t('ROE, ROA и оборачиваемость пересчитаны на год')}</span>}</div>
       {pick && <WhyCard ctx={ctx} pick={pick} name={pick.name} unit={after(pick.u || '')} />}
     </div>
   </div>;
@@ -125,7 +128,7 @@ function Quad({ ctx, points, poolName }) {
           <text x={p.x + p.side * 10} y={p.ly + 4} textAnchor={p.side > 0 ? 'start' : 'end'} style={{ font: '600 12px Inter,sans-serif', fill: 'var(--text)' }}>{p.l}</text></g>)}
       </svg>
       <div className="qsum">{groups.map(([n, f, c]) => <div key={n} style={{ '--qc': c }}><b>{t(n)} · {raw.filter(f).length}</b><span>{raw.filter(f).map(p => p.l).join(', ') || '—'}</span></div>)}</div></div>}
-    <p className="smallnote" style={{ marginTop: 8 }}>{t('«К себе»: последнее значение ({a}) сравнивается с прошлыми годами компании. «К отрасли»: сравнение по отчётности за {b}.', { a: metricPeriod(ctx.co, pts[0] ? pts[0].last : ctx.sel), b: metricPeriod(ctx.co, ctx.peers.year) })}</p></div>;
+    <p className="smallnote" style={{ marginTop: 8 }}>{t('«К себе»: последнее значение ({a}) сравнивается с прошлыми годами компании. «К отрасли»: сравнение по отчётности за {b}.', { a: isFallback(ctx.co, pts[0]?.last) ? columnHead(ctx.co, pts[0].last) : metricPeriod(ctx.co, pts[0] ? pts[0].last : ctx.sel), b: metricPeriod(ctx.co, ctx.peers.year) })}</p></div>;
 }
 
 function Chord({ ctx, chord, poolName, cfg }) {

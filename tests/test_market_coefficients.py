@@ -34,7 +34,7 @@ def test_the_twelve_months_stand_instead_of_a_scaled_part_of_the_year():
     assert (row[T], row[R]) == (.7, pytest.approx(200 / 800))
     assert row['calculations'][T]['operands'] == {'revenue': 700, 'average_assets': 1000}
     assert row['calculations'][R]['twelve'] == BASE and '12' not in row['calculations'][R]['formula']
-    assert not any(c['annualized'] or 'last_year' in c for c in row['calculations'].values())
+    assert not any(c.get('annualized') or 'last_year' in c for c in row['calculations'].values())
 
 
 @pytest.mark.parametrize('records', [{}, record(base={'kind': 'last_year', 'year': 2025, 'end': '2025-12-31'}, flows={}, metrics={})])
@@ -77,3 +77,10 @@ def test_a_full_year_past_its_term_is_an_old_report_even_without_a_record(today,
     row = coefficients.ratios(table(), {}, today)['AAA']
     assert ('old_report' in row['calculations'][T]['marks'], row[T] is None) == (marked, marked)
     assert row['calculations'][T]['value'] == .5
+
+
+def test_no_cell_is_left_without_a_reason():
+    """A bank has no current part of a balance and no turnover (ТЗ §4); an enterprise's absent line is said."""
+    bank, plain = coefficients.ratios(table(), record(kind='bank'), TODAY)['AAA'], coefficients.ratios({}, record(kind='industry'), TODAY)['AAA']
+    assert T not in bank and all(bank['calculations'][f]['reason_code'] == 'BANK' for f in coefficients.NOT_FOR_BANKS)
+    assert set(plain['calculations']) == set(coefficients.FIELDS) and all(c['mark'] == 'no_data' for c in plain['calculations'].values())

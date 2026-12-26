@@ -125,14 +125,13 @@ def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict]
     out = {'kind': kind, 'end': raw['end'], 'base': base, 'old': old, 'old_balance': old_balance, 'flows': {}, 'average': {}, 'metrics': {}}
     codes = metrics.METRICS[kind]
     equity = (raw['points'].get('E') or {}).get(raw['end'])
-    owes = (equity if equity is not None else _row_equity(fin, latest) or 1) <= 0
+    own = equity if equity is not None else _row_equity(fin, latest)
     if base is None or base['kind'] != 'ttm':
         row = years.get(base['year'], {}) if base else {}
         held = [y.get('eq', y.get('E')) for y in (row, years.get(base['year'] - 1, {}) if base else {})]
         mean = m._avg(*held)
-        # ROE is struck on the average of the year: that one below zero is negative equity too (UTGA 2023).
-        owes = owes or (mean is not None and mean <= 0)
-        out['metrics'] = {k: {**status.judge(k, row.get(k), old=old, negative_equity=k == 'roe' and owes), 'average': 'year'} for k in codes}
+        below = status.equity_below(own, mean)
+        out['metrics'] = {k: {**status.judge(k, row.get(k), old=old, negative_equity=k == 'roe' and below, period=base is not None), 'average': 'year'} for k in codes}
         return out
     flow = {k: raw['flows'].get(line) for k, line in FLOWS[kind].items()}
     for k, name in MARKET[kind].items():
@@ -145,7 +144,7 @@ def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict]
     average, how = {}, {}
     for code, points in raw['points'].items():
         average[code], how[code] = metrics.average(points, raw['end'])
-    owes = owes or (average.get('E') is not None and average['E'] <= 0)
+    below = status.equity_below(own, average.get('E'))
     unusual = kind == 'bank' and metrics.one_off(flow, average)
     taken = deduction if unusual and deduction and deduction.get('period') == raw['end'] else None
     counted = metrics.deducted(flow, (taken or {}).get('amount'))
@@ -154,7 +153,7 @@ def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict]
         refuted = [c for c in READS[kind][k] if c in raw['refuted']] if values[k] is None else []
         why = 'line' if refuted else 'balance' if values[k] is None and k in ON_BALANCE and equity is None else None
         out['metrics'][k] = status.judge(k, values[k], old=old, one_off=unusual and not taken, refuted=why,
-                                         negative_equity=k == 'roe' and owes)
+                                         negative_equity=k == 'roe' and below)
         out['metrics'][k]['average'] = how.get({'roe': 'E', 'roa': 'A', 'at': 'A', 'nim': 'IEA', 'yiea': 'IEA', 'yl': 'NL', 'cof': 'L', 'spr': 'NL', 'cor': 'GL'}.get(k))
     out.update(flows=counted, average=average, how=how, equity=equity, one_off=unusual, deduction=taken)
     return out

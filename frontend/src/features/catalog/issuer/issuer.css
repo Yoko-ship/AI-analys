@@ -617,6 +617,7 @@ html[data-theme="light"] .uzc .seg button.on{box-shadow:0 1px 2px rgba(29,36,51,
 .uzc .mx .cellb[aria-pressed="true"]{background:var(--surface-2)}
 .uzc .mx .cellb small{text-decoration:none}
 .uzc .mx th.tw{min-width:86px}
+.uzc .mx td.c small.yr{display:block;font-size:11px;font-weight:400;color:var(--text-secondary);white-space:nowrap}
 .uzc .mx .badcol{background:color-mix(in srgb,var(--danger) 7%,transparent)}
 .uzc .mx td.pp small{display:block;font:400 11.5px/1.35 Inter,sans-serif}
 .uzc .whyc{margin-top:12px;background:var(--surface-2)}
@@ -625,3 +626,5 @@ html[data-theme="light"] .uzc .seg button.on{box-shadow:0 1px 2px rgba(29,36,51,
 .uzc .ccl li{display:flex;gap:10px;align-items:flex-start}
 .uzc .ccl li>div{display:grid;gap:2px;font-size:13px;line-height:1.45}
 .uzc .ccl li>div>span{color:var(--text-secondary)}
+/* Words in a cell and a reason beside the median wrap: a sentence must not push the company column out of the card. */
+.uzc .mx .cellb,.uzc .mx td.pp,.uzc .mx td.sep.muted{white-space:normal}

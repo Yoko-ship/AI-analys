@@ -16,13 +16,13 @@ PRICED = ('pe', 'pb', 'ps')
 OVERLAID = (*PRICED, *FROM_RECORD)
 
 
-def _judge(name: str, metric: dict, old: bool, code: str | None = None, loss: bool = False) -> dict:
+def _judge(name: str, metric: dict, old: bool, code: str | None = None, loss: bool = False, period: bool = True) -> dict:
     legacy, calculated = metric.get('status'), metric.get('calculation_status')
     if legacy == NOT_APPLICABLE:
         return {'value': None, 'status': NOT_APPLICABLE, 'marks': [NOT_APPLICABLE]}
     return status.judge(code or name, metric.get('value'), loss=loss or legacy == 'loss_making', negative_equity=legacy == 'negative_equity',
                         price=calculated not in _NO_PRICE and legacy != 'no_market_cap',
-                        refuted='line' if calculated == 'DATA_CONFLICT' else None, old=old)
+                        refuted='line' if calculated == 'DATA_CONFLICT' else None, old=old, period=period)
 
 
 # How the old calculation got its figure: says nothing of one taken from the record.
@@ -78,13 +78,13 @@ def overlay(multiples: dict[str, Any], record: dict | None, fin: dict | None = N
         metric = multiples.get(name)
         if isinstance(metric, dict):
             at_date = name == 'pb'
-            out[name] = _shown(metric, _judge(name, metric, old_balance if at_date else old, loss=loss), balance if at_date else base)
+            out[name] = _shown(metric, _judge(name, metric, old_balance if at_date else old, loss=loss, period=base is not None), balance if at_date else base)
     for name, code in FROM_RECORD.items():
         metric, own = multiples.get(name), record['metrics'].get(code)
         if not isinstance(metric, dict):
             continue
         if own is None:  # a bank's net margin is of its total income and only here
-            out[name] = _shown(metric, _judge(name, metric, record['old'], code), record['base'])
+            out[name] = _shown(metric, _judge(name, metric, record['old'], code, period=record['base'] is not None), record['base'])
             continue
         out[name] = {**_shown(metric, own, record['base'], own=True), 'average': own.get('average'), 'inputs': _inputs(name, record),
                      'status': 'ok' if own['value'] is not None else metric.get('status') if metric.get('value') is None else 'no_financials',

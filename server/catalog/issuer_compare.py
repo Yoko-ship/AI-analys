@@ -88,8 +88,9 @@ def _over_twelve(co: m.Issuer, h: dict, year: dict, end: str | None) -> dict:
     return {**h, **marks, **{k: flows.get(k) if same else None for k in ('rev', 'np')}, **{k: year.get(k) for k in WHOLE_YEAR}}
 
 
-def peer_at(group: dict[str, m.Issuer], kind, i, market, cbu=None, end=None) -> dict[str, dict]:
-    """`end` is the last day of the page issuer's own twelve months.
+def peer_at(group: dict[str, m.Issuer], kind, i, market, cbu=None, end=None, own=None) -> dict[str, dict]:
+    """`end` is the last day of the twelve months of the page's issuer, `own` its ticker:
+    its row is there even with no ROE or margin to compare, as its multiples stand on it.
     Every issuer of the kind whose indicators exist at period i, with the
     multiples given (today's for the latest period, none for an earlier one)
     and the bank's CBU figures of that period end."""
@@ -101,7 +102,7 @@ def peer_at(group: dict[str, m.Issuer], kind, i, market, cbu=None, end=None) -> 
         if i < 0 or i >= len(hist):
             continue
         h = hist[i]
-        if (h.get('roe') is None and h.get('nim') is None) if kind == 'bank' else (h.get('nm') is None and h.get('roe') is None):
+        if t != own and ((h.get('roe') is None and h.get('nim') is None) if kind == 'bank' else (h.get('nm') is None and h.get('roe') is None)):
             continue
         mk = market.get(t) or {}
         if kind != 'bank' and i == co.grid['ytd']:
@@ -109,7 +110,7 @@ def peer_at(group: dict[str, m.Issuer], kind, i, market, cbu=None, end=None) -> 
                 continue
             h = _over_twelve(co, h, hist[i - 1] if i else {}, end)
         h = _counted(co, h, i, end)
-        priced = {k: v for k, v in (mk.get('marks') or {}).items() if k in MARKET}
+        priced = {k: v for k, v in (mk.get('marks') or {}).items() if k in MARKET or k == 'ep'}
         if priced:
             h = {**h, 'marks': {**(h.get('marks') or {}), **priced}}
         out[t] = {**h, **((cbu or {}).get(t) or {}), 'y': i, **{k: None if k in priced else mk.get(k) for k in ('pe', 'pb', 'dy')}}
@@ -175,11 +176,15 @@ def _self_rows(co: m.Issuer, sel, metrics):
     return ys, rows
 
 
-def _pool_rows(co, at, pool, metrics):
-    """The heat map's peer half: median of the group and the issuer's place in it."""
-    me, rows, good, bad = at.get(co.ticker) or {}, {}, [], []
+def _pool_rows(co, chosen, today, metrics):
+    """The heat map's peer half: median of the group and the issuer's place in it.
+    Both are (rows, pool): of the chosen period, and of the latest one, where
+    today's multiples stand whatever period is chosen."""
+    rows, good, bad = {}, [], []
     for k, _unit, direction in metrics:
         market = k in MARKET
+        at, pool = today if market and co.twelve else chosen
+        me = at.get(co.ticker) or {}
         mv = me.get(k)
         pv = [at[x][k] for x in pool if x in at and at[x].get(k) is not None]
         pp = None
@@ -419,23 +424,27 @@ def compare_view(co: m.Issuer, sector, group: dict[str, m.Issuer], sectors: dict
     chord_metrics = tuple(x for x in score_metrics if x[0] != 'er')
     size_key = 'as' if bank else 'rev'
     years, sels = {}, {}
-    for sel in m.avail_years(co):
-        year = m.peer_year(co, sel)
+
+    def add(year):
+        at = peer_at(group, co.kind, year, mk(year), (cbu.get(year) or {}).get('rows') if bank else None, end, co.ticker if co.twelve else None)
+        every = [t for t in at if t != co.ticker]
+        years[year] = {'at': at, 'all': every, 'same': [t for t in every if sectors.get(t) == sector]}
+        if bank:
+            c = cbu.get(year)
+            years[year]['cbu'] = {'date': c['date'], 'src': c['src']} if c else None
+
+    periods = [(sel, m.peer_year(co, sel)) for sel in m.avail_years(co)]
+    for _, year in periods:
         if year not in years:
-            at = peer_at(group, co.kind, year, mk(year), (cbu.get(year) or {}).get('rows') if bank else None, end)
-            every = [t for t in at if t != co.ticker]
-            same = [t for t in every if sectors.get(t) == sector]
-            years[year] = {'at': at, 'all': every, 'same': same}
-            if bank:
-                c = cbu.get(year)
-                years[year]['cbu'] = {'date': c['date'], 'src': c['src']} if c else None
+            add(year)
+    for sel, year in periods:
         y = years[year]
         at = y['at']
         ys, self_rows = _self_rows(co, sel, ratio_metrics)
         pools = {}
         for name in ('same', 'all'):
             pool = y[name]
-            rows, good, bad = _pool_rows(co, at, pool, ratio_metrics)
+            rows, good, bad = _pool_rows(co, (at, pool), (years[live]['at'], years[live][name]), ratio_metrics)
             pools[name] = {'rows': rows, 'good': good, 'bad': bad,
                            'quad': [s for s in scores(co, sel, at, pool, score_metrics) if s['self'] is not None and s['peer'] is not None],
                            'chord': chord_peers(co, at, pool, chord_metrics, size_key)}

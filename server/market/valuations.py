@@ -397,7 +397,7 @@ def _apply_audit_blocks(rows: list[dict[str, Any]]) -> int:
                                "note": "значение снято аудитором данных",
                                "limitation_reason": "значение снято аудитором данных",
                                "audit_metric": metric}
-                if current.get("mark"):
+                if any(isinstance(m, dict) and m.get("mark") for m in row.values()):
                     row[metric] = unified_market.withheld(row[metric])
                 blocked += 1
     return blocked

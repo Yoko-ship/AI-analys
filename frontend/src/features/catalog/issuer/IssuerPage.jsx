@@ -193,8 +193,8 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
     const entry = compare?.sel?.[sel];
     if (!entry) return null;
     const year = compare.years[entry.year];
-    return { year: entry.year, at: year.at, all: year.all, same: year.same, cbu: year.cbu || null, live: compare.live ?? null, entry };
-  }, [compare, sel]);
+    return { year: entry.year, at: year.at, all: year.all, same: year.same, cbu: year.cbu || null, live: compare.live ?? null, today: compare.years[compare.live]?.at[co?.ticker] || null, entry };
+  }, [compare, sel, co?.ticker]);
 
   const aiReport = useScreenData(co && tab === 'SUM' && co.kind !== 'bank' ? `/api/v1/issuers/${encodeURIComponent(ticker)}/ai-report?standard=nsbu&scope=separate&lang=${lang()}` : null, { ticker, func: 'SUM', form: 'NSBU' });
   const divState = useScreenData(co && (tab === 'DVD' || tab === 'FV') ? issuerUrl(ticker, 'dividends') : null, { ticker, func: 'DVD', form: 'NSBU' });

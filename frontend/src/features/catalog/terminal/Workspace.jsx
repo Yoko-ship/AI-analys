@@ -4,6 +4,7 @@ import { FilingScreener } from './FilingScreener.jsx';
 import { BankComparison, BankSectorBenchmarks } from './BankComparison.jsx';
 import { periodLabel, periodShort } from '../../../lib/metricMarks.js';
 import { MetricValue } from './MetricValue.jsx';
+import { filingIssues } from '../../../lib/filingIssues.js';
 import { visibleReportRatios } from '../../../lib/reportRatioDisplay.js';
 import { ratioView, saveRatioView } from '../../../lib/reportRatioCards.js';
 import { RatioValue, RatioHelp, prepareRatio, ratioName, ratioMeaning, ratioExportValue } from './RatioValue.jsx';
@@ -72,7 +73,9 @@ export function MarketScreen({mode,terminal,lang,user,apiFetch,embedded=false}) 
   const [notice,setNotice]=React.useState("");
   const {form,scope}=terminal;
   const {data,error}=useScreenData(`/api/terminal/screener?form=${form}&scope=${scope}${year?`&year=${year}`:""}`,{func:mode,form});
-  const valuationKey=user?.is_admin&&mode==='EQS'&&!year?`${form}:${scope}`:null;
+  const {valuation:valuationShown}=useSiteSwitches();
+  const valued=!!user?.is_admin&&valuationShown&&mode==='EQS'; // the calculated price is the owner's to show
+  const valuationKey=valued&&!year?`${form}:${scope}`:null;
   const [valuation,setValuation]=React.useState(null);
   React.useEffect(()=>{
     if(!valuationKey||!apiFetch)return undefined;
@@ -107,7 +110,7 @@ export function MarketScreen({mode,terminal,lang,user,apiFetch,embedded=false}) 
     return (typeof a[order.key]==="number" ? a[order.key]-b[order.key] : String(a[order.key]).localeCompare(String(b[order.key])))*(order.desc?-1:1);
   });
   const visibleMetrics=metricsForRows(rows);
-  const metrics=user?.is_admin&&mode==='EQS'?[...visibleMetrics,['price_to_value_pct',words(lang,'Цена к оценке, %','Narx / baho, %','Price / valuation, %')]]:visibleMetrics;
+  const metrics=valued?[...visibleMetrics,['price_to_value_pct',words(lang,'Цена к оценке, %','Narx / baho, %','Price / valuation, %')]]:visibleMetrics;
   const update=(k,v)=>setFilters(f=>({...f,[k]:v}));
   if(mode==='EQS' && filings)return <FilingScreener lang={lang} onClose={()=>setFilings(false)}/>;
   const filterControls=<>
@@ -131,7 +134,7 @@ export function MarketScreen({mode,terminal,lang,user,apiFetch,embedded=false}) 
         <div className="terminal-valuation-meta"><time dateTime={currentValuation.configuration.as_of}>{currentValuation.configuration.as_of}</time><code>{currentValuation.configuration.version}</code></div>
         <p>{currentValuation.configuration.reference_only?words(lang,'Датированные справочные допущения; не текущая макрооценка.','Sanali namunaviy taxminlar; joriy makro baho emas.','Dated reference assumptions; not a current macro estimate.'):words(lang,'Параметры модели: ADM → Шаблоны.','Model parametrlari: ADM → Andozalar.','Model parameters: ADM → Templates.')}</p>
       </div>}
-      {user?.is_admin&&<div className="terminal-controls"><label>{words(lang,'Цена к оценке ≤, %','Narx / baho ≤, %','Price / valuation ≤, %')}<input type="number" step="any" value={filters.price_to_value_pct_max??''} onChange={e=>update('price_to_value_pct_max',e.target.value)} disabled={!!year}/></label>
+      {valued&&<div className="terminal-controls"><label>{words(lang,'Цена к оценке ≤, %','Narx / baho ≤, %','Price / valuation ≤, %')}<input type="number" step="any" value={filters.price_to_value_pct_max??''} onChange={e=>update('price_to_value_pct_max',e.target.value)} disabled={!!year}/></label>
         <span className="muted">{year?words(lang,'Оценка доступна только для последнего годового отчёта.','Baho faqat oxirgi yillik hisobot uchun.','Valuation is available only for the latest annual filing.'):currentValuation?.error?words(lang,'Оценка не загружена; сравнение недоступно.','Baho yuklanmadi; taqqoslash mavjud emas.','Valuation could not be loaded; comparison is unavailable.'):!currentValuation?words(lang,'Загрузка оценки…','Baho yuklanmoqda…','Loading valuations…'):words(lang,'100% — цена равна оценке. Расчёт по модели, не рекомендация.','100% — narx bahoga teng. Model hisobi, tavsiya emas.','100% means price equals valuation. Model calculation, not a recommendation.')}</span>
       </div>}
       <div className="terminal-controls terminal-numeric-filters">{[["cbu_assets_share_pct_min",words(lang,"Доля активов ЦБ ≥","MB aktivlar ulushi ≥","CBU asset share ≥")],["roe_min","ROE ≥"],["pb_max","P/B ≤"],["pe_max","P/E ≤"],["dy_min","DVD ≥"],["de_max","D/E ≤"],["cg5_min","CAGR 5Y ≥"],["npl_max","NPL ≤"],["nim_min","NIM ≥"],["cost_of_risk_max","CoR ≤"]].filter(([key])=>!["npl_max","nim_min","cost_of_risk_max"].includes(key)||filterMetrics.some(([metric])=>key===`${metric}_min`||key===`${metric}_max`)).map(([k,l])=><label key={k}>{l}<input type="number" step="any" value={filters[k]??""} onChange={e=>update(k,e.target.value)}/></label>)}</div>
@@ -144,7 +147,7 @@ export function MarketScreen({mode,terminal,lang,user,apiFetch,embedded=false}) 
       </div>
     </>}
     <State data={data} error={error} lang={lang}>{isMonitor?<IssuerTiles rows={rows} metric={metric} lang={lang} fmt={fmt} onOpen={ticker=>terminal.go({ticker,func:'SUM'})}/>:
-      <div className="terminal-table-wrap"><table className="terminal-table terminal-screener"><thead><tr>{[["ticker",words(lang,"Эмитент","Emitent","Issuer")],["period",words(lang,"Период","Davr","Period")],...metrics].map(([k,l])=><th key={k} aria-sort={sort.key===k?(sort.desc?"descending":"ascending"):"none"}><button onClick={()=>setSort({key:k,desc:sort.key===k?!sort.desc:true})}>{l} {sort.key===k?(sort.desc?"↓":"↑"):""}</button></th>)}</tr></thead><tbody>{rows.map(r=><tr key={r.ticker}><td><button className="terminal-code" onClick={()=>terminal.go({ticker:r.ticker,func:"SUM"})}>{r.ticker}</button><small>{r.name}</small>{r.issues?.length>0&&<span title={r.issues.map(i=>i.code).join(", ")}> ⚑</span>}</td><td>{r.unified?<>{r.unified.base?periodShort(r.unified.base,lang):"—"}{r.period&&String(r.unified.base?.year)!==String(r.period)&&<small className="terminal-period-note">{words(lang,`D/E, CAGR — ${r.period}`,`D/E, CAGR — ${r.period}`,`D/E, CAGR — ${r.period}`)}</small>}</>:r.period||"—"}</td>{metrics.map(([k,l])=><td key={k} title={k==="npl"&&metricApplies(r,k)?r.cbu?.npl?.date:k==="dy"?r.dividend?.decision?.decision_date:undefined}>{<MetricValue row={r} metric={k} label={l} lang={lang} text={fmt(r[k],lang,k)}/>}{k==="npl"&&metricApplies(r,k)&&r.cbu?.npl?.npl_flag?" ⚑":""}</td>)}</tr>)}</tbody></table></div>}
+      <div className="terminal-table-wrap"><table className="terminal-table terminal-screener"><thead><tr>{[["ticker",words(lang,"Эмитент","Emitent","Issuer")],["period",words(lang,"Период","Davr","Period")],...metrics].map(([k,l])=><th key={k} aria-sort={sort.key===k?(sort.desc?"descending":"ascending"):"none"}><button onClick={()=>setSort({key:k,desc:sort.key===k?!sort.desc:true})}>{l} {sort.key===k?(sort.desc?"↓":"↑"):""}</button></th>)}</tr></thead><tbody>{rows.map(r=><tr key={r.ticker}><td><button className="terminal-code" onClick={()=>terminal.go({ticker:r.ticker,func:"SUM"})}>{r.ticker}</button><small>{r.name}</small>{r.issues?.length>0&&<span title={filingIssues(r.issues,lang)}> ⚑</span>}</td><td>{r.unified?<>{r.unified.base?periodShort(r.unified.base,lang):"—"}{r.period&&String(r.unified.base?.year)!==String(r.period)&&<small className="terminal-period-note">{words(lang,`D/E, CAGR — ${r.period}`,`D/E, CAGR — ${r.period}`,`D/E, CAGR — ${r.period}`)}</small>}</>:r.period||"—"}</td>{metrics.map(([k,l])=><td key={k} title={k==="npl"&&metricApplies(r,k)?r.cbu?.npl?.date:k==="dy"?r.dividend?.decision?.decision_date:undefined}>{<MetricValue row={r} metric={k} label={l} lang={lang} text={fmt(r[k],lang,k)}/>}{k==="npl"&&metricApplies(r,k)&&r.cbu?.npl?.npl_flag?" ⚑":""}</td>)}</tr>)}</tbody></table></div>}
       {mode==="EQS"&&<BankComparison rows={rows} lang={lang} sectorSeries={data?.sector_series}/>}
       {!rows.length&&<p className="terminal-empty">{words(lang,"Нет эмитентов по этим фильтрам","Mos emitentlar yo‘q","No issuers match these filters")}</p>}
     </State>

@@ -66,3 +66,10 @@ def test_what_is_shown(metric, value, facts, code, shown):
 def test_an_old_report_keeps_its_mark_beside_another():
     got = status.judge('pe', 140.0, old=True)
     assert got['status'] == 'over_100' and got['marks'] == ['over_100', 'old_report']
+
+
+def test_what_is_below_zero_and_whether_there_is_a_year_to_count_from():
+    from unified import status
+    assert [status.equity_below(n, a) for n, a in ((-1, 5), (5, -1), (5, 5), (None, -1), (None, None))] == [True, 'average', False, 'average', False]
+    assert status.judge('roe', None, negative_equity='average')['marks'] == ['negative_average']
+    assert status.judge('pe', None, period=False)['status'] == 'no_period' and status.judge('er', None, period=False)['status'] == 'no_data'

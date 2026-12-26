@@ -22,6 +22,7 @@ export function ratioUnavailableLabel(calculation, lang) {
   if (calculation?.reason_code === 'NON_POSITIVE_CAPITAL_EMPLOYED') {
     return ['Капитал ≤ 0', 'Kapital ≤ 0', 'Capital ≤ 0'][languageIndex(lang)];
   }
+  if (calculation?.status === 'not_applicable') return ['не применяется', 'qo‘llanmaydi', 'not applicable'][languageIndex(lang)];
   return '';
 }
 
@@ -36,6 +37,11 @@ export function ratioCalculationDescription(field, calculation, lang) {
       'ROCE is unavailable: assets minus current liabilities are zero or negative.',
     )].join(' · ');
   }
+  if (calculation.reason_code === 'BANK') return pick(
+    'Для банков этот показатель не считается: их баланс и доходы устроены иначе.',
+    'Banklar uchun bu ko‘rsatkich hisoblanmaydi: ularning balansi va daromadlari boshqacha tuzilgan.',
+    'Not calculated for banks: their balance sheet and income are structured differently.');
+  if (!calculation.formula) return '';
   const number = value => new Intl.NumberFormat(lang === 'en' ? 'en-US' : lang === 'uz' ? 'uz-UZ' : 'ru-RU', {
     maximumFractionDigits: 6,
   }).format(value);

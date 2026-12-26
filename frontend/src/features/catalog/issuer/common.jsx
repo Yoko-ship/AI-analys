@@ -39,7 +39,7 @@ export function ShareAndDebtKpis({ ctx, pl, balance }) {
   const { co, ccy } = ctx, eps = co.eps[pl] ?? null, de = co.de[balance] ?? null;
   return <>
     <div className="card kpi" data-testid="kpi-eps" title={t('Чистая прибыль за период, без пересчёта на год, на текущее число акций всех типов')}>
-      <span>{t('Прибыль на акцию · EPS')}</span><b className={eps < 0 ? 'neg' : ''}>{eps == null ? <Why text={co.g(co.kind === 'bank' ? 'NP' : 'F2270', pl) == null ? whyNoLine(co, co.kind === 'bank' ? 'NP' : 'F2270', pl) : t('Нет числа акций компании, поэтому прибыль на акцию не посчитать')}>—</Why> : perShare(eps)}{eps != null && <small>{ccy === 'USD' ? '$' : t('сум')}</small>}</b></div>
+      <span>{t('Прибыль на акцию · EPS')}</span><b className={eps < 0 ? 'neg' : ''}>{eps == null ? <Why text={co.g(co.kind === 'bank' ? 'NP' : 'F2270', pl) == null ? whyNoLine(co, co.kind === 'bank' ? 'NP' : 'F2270', pl) : t('Нет числа акций компании, поэтому прибыль на акцию не посчитать')}>—</Why> : perShare(eps)}{eps != null && <small>{ccy === 'USD' ? '$' : t('сум')}</small>}</b>{eps != null && <em>{co.grid.short[pl]}</em>}</div>
     <div className="card kpi" data-testid="kpi-de" title={t('Все обязательства на собственный капитал; у банков в обязательства входят депозиты')}>
       <span>{t('Долг / капитал · D/E')}</span><b>{de == null ? <Why text={whyMissing(co, 'de', balance)}>—</Why> : nf(de, 2) + '×'}</b></div>
   </>;

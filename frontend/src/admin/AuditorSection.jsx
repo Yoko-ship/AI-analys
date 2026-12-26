@@ -4,6 +4,8 @@ import { fmtInt, fmtStamp } from "./adminModel.js";
 import { Skeleton } from "./AdminWidgets.jsx";
 import { AuditorDeductions, AuditorBankTable } from "./AuditorTables.jsx";
 import { amount, askOf, culpritOf, howMany, periodsOf, reportsOf } from "./auditorModel.js";
+import { AuditorRejected } from "./AuditorRejected.jsx";
+import { findingTitle } from "./auditorRules.js";
 import { asJson, useDecision } from "./useDecision.js";
 import { safeHref } from "../lib/safeHref.js";
 
@@ -26,11 +28,12 @@ function RunSummary({ run, summary, count, t }) {
   </section>;
 }
 
-function Reject({ busy, onReject, t }) {
+function Reject({ busy, onReject, hides, t }) {
   const [open, setOpen] = React.useState(false);
   const [note, setNote] = React.useState("");
   if (!open) return <button type="button" className="admin-btn" disabled={busy} onClick={() => setOpen(true)}>{t("Отклонить", "Rad etish", "Reject")}</button>;
   return <form className="auditor-reject" onSubmit={e => { e.preventDefault(); onReject(note); }}>
+    {hides?.length > 0 && <p className="auditor-warn">{t("Из-за этой находки показатели компании скрыты. Если её отклонить, они снова появятся на сайте.", "Shu topilma sababli kompaniya ko‘rsatkichlari yashirilgan. Rad etilsa, ular saytda yana paydo bo‘ladi.", "This finding keeps the company’s figures hidden. Rejecting it puts them back on the site.")}</p>}
     <label>{t("Почему отклоняете (можно не писать)", "Nega rad etasiz (ixtiyoriy)", "Why reject it (optional)")}
       <input className="admin-input" autoFocus maxLength={1000} value={note} onChange={e => setNote(e.target.value)} /></label>
     <button type="submit" className="admin-btn accent" disabled={busy}>{t("Отклонить находку", "Topilmani rad etish", "Reject the finding")}</button>
@@ -77,7 +80,7 @@ function Proposal({ finding, language, t, busy, onApply, onReject }) {
         <button type="button" className="admin-btn" disabled={busy} onClick={() => setPicked([])}>{t("Построчно", "Qatorma-qator", "Line by line")}</button>
       </>}
       <Source url={finding.source_url} t={t} />
-      <Reject busy={busy} onReject={onReject} t={t} />
+      <Reject busy={busy} onReject={onReject} hides={finding.hides} t={t} />
     </div>
   </>;
 }
@@ -98,14 +101,15 @@ function Findings({ item, apiFetch, language, t, onDecided }) {
   const apply = (f, lines) => settled(send(`/api/admin/audit/findings/${f.id}/apply`, asJson("POST", lines ? { lines } : {})),
     t("Исправлено. Показатели и проверка обновятся сами.", "Tuzatildi. Ko‘rsatkichlar va tekshiruv o‘zi yangilanadi.", "Corrected. The figures and the audit will refresh by themselves."));
   const reject = (f, note) => settled(send(`/api/admin/audit/findings/${f.id}/reject`, asJson("POST", { note })),
-    t("Находка отклонена, в отчёте ничего не изменилось.", "Topilma rad etildi, hisobotda hech narsa o‘zgarmadi.", "The finding is rejected; nothing changed in the report."));
+    f.hides?.length ? t("Находка отклонена, скрытые показатели снова на сайте. Вернуть её можно ниже, в отклонённых.", "Topilma rad etildi, yashirilgan ko‘rsatkichlar yana saytda. Uni quyida, rad etilganlardan qaytarish mumkin.", "The finding is rejected and the hidden figures are back on the site. You can return it below, under rejected.")
+      : t("Находка отклонена. Вернуть её можно ниже, в отклонённых.", "Topilma rad etildi. Uni quyida, rad etilganlardan qaytarish mumkin.", "The finding is rejected. You can return it below, under rejected."));
   return <div className="auditor-detail">
     {error && <p role="alert">{error}</p>}
     {!state.length && <p className="admin-muted">{t("Находка уже закрыта.", "Topilma yopilgan.", "The finding is closed.")}</p>}
     {state.map(f => <div key={f.id} className="auditor-finding">
-      <p>{f.message}</p>
+      <p lang="ru">{f.message}</p>
       {f.input?.proposal?.length ? <Proposal finding={f} language={language} t={t} busy={busy} onApply={lines => apply(f, lines)} onReject={note => reject(f, note)} />
-        : <div className="auditor-actions"><Source url={f.source_url} t={t} /><Reject busy={busy} onReject={note => reject(f, note)} t={t} /></div>}
+        : <div className="auditor-actions"><Source url={f.source_url} t={t} /><Reject busy={busy} onReject={note => reject(f, note)} hides={f.hides} t={t} /></div>}
     </div>)}
   </div>;
 }
@@ -139,7 +143,7 @@ function Registry({ items, apiFetch, language, t, onDecided }) {
             <tr className={isOpen ? "is-open" : undefined}>
               <th scope="row" title={who.length > 2 ? item.ticker : undefined}>{item.ticker ? who.slice(0, 2).join(", ") + (who.length > 2 ? ` +${who.length - 2}` : "") : t("весь рынок", "butun bozor", "whole market")}</th>
               <td><button type="button" className="auditor-open" aria-expanded={isOpen} aria-controls={isOpen ? id : undefined} title={item.title} onClick={() => setOpen(isOpen ? "" : key)}>
-                {item.message}{item.count > 1 && <span className="admin-muted"> {t("и ещё", "va yana", "and")} {item.count - 1}{language === "en" ? " more" : ""}</span>}</button></td>
+                {findingTitle(item, language)}{item.count > 1 && <span className="admin-muted"> {t("и ещё", "va yana", "and")} {item.count - 1}{language === "en" ? " more" : ""}</span>}</button></td>
               <td data-label={t("Периоды", "Davrlar", "Periods")} title={periods.all || undefined}>{periods.short || <span className="admin-muted" title={t("Проверка не относится к одному периоду", "Tekshiruv bitta davrga tegishli emas", "The check is not about one period")}>—</span>}</td>
               <td className="n" data-label={t("Строк", "Qatorlar", "Lines")}>{fmtInt(item.lines)}</td>
               <td data-label={t("Виновник", "Kim xatosi", "Whose error")}>{culpritOf(item.culprit, t)}</td>
@@ -184,6 +188,7 @@ export function AuditorSection({ apiFetch, language, t }) {
     <RunSummary run={data.run} summary={data.summary} count={data.items.length} t={t} />
     <Registry items={data.items} apiFetch={apiFetch} language={language} t={t} onDecided={decided} />
     <Corrections items={data.corrections || []} apiFetch={apiFetch} t={t} onDecided={decided} />
+    <AuditorRejected items={data.rejected || []} apiFetch={apiFetch} language={language} t={t} onDecided={decided} />
     <AuditorDeductions apiFetch={apiFetch} language={language} t={t} onDecided={decided} />
     <AuditorBankTable apiFetch={apiFetch} language={language} t={t} onDecided={decided} />
   </div>;

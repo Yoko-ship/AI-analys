@@ -45,8 +45,8 @@ def test_a_peer_over_other_twelve_months_keeps_its_figures_under_a_mark():
                for t, b in (('A', BASE), ('B', old))}
     rows = [{'ticker': t, 'roe': 15, 'nim': 7} for t in 'AB']
     a, b = screener.overlay({'rows': rows}, {'items': []}, records, BASE['end'])['rows']
-    assert a['roe'] == 20 and a['marks'] == {}
-    assert b['roe'] is None and b['marks'] == {'roe': {'value': 20, 'status': 'other_period'}}
+    assert a['roe'] == 20 and a['marks'] == {'nim': {'value': None, 'status': 'no_data'}}
+    assert b['roe'] is None and b['marks']['roe'] == {'value': 20, 'status': 'other_period'}
 
 
 def test_the_panels_read_the_same_twelve_months(monkeypatch):
@@ -77,3 +77,12 @@ def test_the_panels_read_the_same_twelve_months(monkeypatch):
     assert client.get(peers).json()['rows'][0]['roe'] == 20 and client.get(panel).json()['snapshot']['roe'] == 20
     monkeypatch.setattr(market_table.switches, 'unified', lambda: False)
     assert client.get(peers).json()['rows'][0]['roe'] == 15 and client.get(panel).json()['snapshot']['roe'] == 15
+
+
+def test_earnings_to_price_speaks_as_its_pe_does():
+    rec = {'kind': 'industry', 'end': '2026-09-30', 'base': BASE, 'old': False, 'metrics': {}, 'flows': {}, 'equity': 1}
+    item = lambda value, mark: {'ticker': 'A', 'pe': {'value': value, 'mark': mark, 'marks': [] if mark == 'ok' else [mark]}}  # noqa: E731
+    one = lambda value, mark: screener.row_of({'ticker': 'A', 'ep': 1}, item(value, mark), rec)  # noqa: E731
+    assert one(10.0, 'ok')['ep'] == 10 and 'ep' not in one(10.0, 'ok')['marks']
+    assert one(None, 'loss')['ep'] is None and one(None, 'loss')['marks']['ep'] == {'value': None, 'status': 'loss'}
+    assert one(200.0, 'over_100')['marks']['ep'] == {'value': .5, 'status': 'over_100'}

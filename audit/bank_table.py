@@ -121,12 +121,14 @@ def parse(name: str, body: bytes, unit: str = 'bn') -> list[dict[str, Any]]:
 
 def compare(rows: list[dict], banks: dict[str, dict[str, dict]], names: dict[str, str]) -> dict[str, Any]:
     """`banks` is {lead ticker: {period: {field: millions}}}, `names` every
-    ticker of a bank → its lead. {'off': […], 'matched': n, 'unverified': [tickers]}"""
-    off, matched, seen = [], 0, set()
+    ticker of a bank → its lead. {'off': […], 'matched': n, 'unverified': [tickers],
+    'skipped': [rows that are no bank's or of a period with no report]}"""
+    off, matched, seen, skipped = [], 0, set(), []
     for row in rows:
         ticker = names.get(row['ticker'])
         ours = (banks.get(ticker) or {}).get(row['period'])
         if not ours:
+            skipped.append({'ticker': row['ticker'], 'period': row['period'], 'known': bool(ticker)})
             continue
         for field in FIELDS:
             if field not in row:
@@ -138,4 +140,4 @@ def compare(rows: list[dict], banks: dict[str, dict[str, dict]], names: dict[str
                 matched += 1
             else:
                 off.append({'ticker': ticker, 'period': row['period'], 'field': field, 'site': mine, 'table': theirs})
-    return {'off': off, 'matched': matched, 'unverified': sorted(set(banks) - seen)}
+    return {'off': off, 'matched': matched, 'unverified': sorted(set(banks) - seen), 'skipped': skipped}

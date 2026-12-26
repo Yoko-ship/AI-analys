@@ -64,7 +64,7 @@ def earlier(cells: dict[str, dict], fin: dict, before: dict | None) -> dict[str,
             continue
         mean = _mean(now.get(field), then.get(field))
         value = profit / mean * 100 if profit is not None and mean is not None and mean > 0 else None
-        judged = status.judge(key, value, negative_equity=key == 'roe' and mean is not None and mean <= 0)
+        judged = status.judge(key, value, negative_equity=key == 'roe' and status.equity_below(now.get(field), mean))
         out[key] = _cell(cells[key], judged['value'], judged['status'], judged['marks'], base, f'net_income (12M) / average({field}) * 100')
     for key in ('pe', 'ps'):
         if key in cells and cells[key].get('estimate'):

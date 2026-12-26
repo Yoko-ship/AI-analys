@@ -15,6 +15,9 @@ from server.metrics.market import NOT_APPLICABLE
 from unified import periods, status
 
 TURNOVER, ROCE = 'total_asset_turnover', 'return_to_capital_employed'
+FIELDS = ('current_ratio', 'quick_ratio', 'debt_ratio', TURNOVER, ROCE)
+# A bank's balance has no current part and its income is no turnover (ТЗ §4).
+NOT_FOR_BANKS = frozenset({'current_ratio', 'quick_ratio', TURNOVER, ROCE})
 THOUSANDS = 1000  # the record counts in millions of sum, a filing calculation in thousands
 
 
@@ -66,25 +69,32 @@ def _one(field: str, calc: dict, record: dict | None, today: date) -> dict[str, 
                   (last or calc)['formula'].split(' * 12')[0], (last or {}).get('operands') or {})
 
 
+def _absent(field: str, record: dict) -> dict[str, Any]:
+    """Why a coefficient has no figure at all."""
+    if record.get('kind') == 'bank' and field in NOT_FOR_BANKS:
+        return {'value': None, 'status': NOT_APPLICABLE, 'reason_code': 'BANK'}
+    return {'value': None, 'mark': status.NO_DATA, 'marks': [status.NO_DATA], 'twelve': None}
+
+
 def ratios(table: dict[str, dict], records: dict[str, dict] | None, today: date | None = None) -> dict[str, dict]:
     """`records` None keeps the old calculation. A marked figure leaves the field
     that sorting reads and stays in `calculations`, with its words."""
     out, today = {}, today or date.today()
-    for ticker, row in table.items():
-        calcs = row.get('calculations') or {}
-        if not any(f in calcs for f in (TURNOVER, ROCE)):
-            out[ticker] = row
-            continue
-        row, calcs = dict(row), dict(calcs)
-        for field in (TURNOVER, ROCE):
+    for ticker in [*table, *(t for t in records or {} if t not in table)]:
+        row, record = dict(table.get(ticker) or {}), (records or {}).get(ticker)
+        calcs = dict(row.get('calculations') or {})
+        for field in FIELDS:
             calc = calcs.get(field)
-            if calc is None:
+            if record and (calc is None or (record.get('kind') == 'bank' and field in NOT_FOR_BANKS)):
+                calcs[field] = _absent(field, record)
+                row.pop(field, None)
+            elif calc is None or field not in (TURNOVER, ROCE):
                 continue
-            if records is None:
+            elif records is None:
                 calcs[field] = {k: v for k, v in calc.items() if k != 'last_year'}
-                continue
-            calcs[field] = own = _one(field, calc, records.get(ticker), today)
-            if 'mark' in own:
-                row[field] = own['value'] if status.counted(own) else None
-        out[ticker] = {**row, 'calculations': calcs}
+            else:
+                calcs[field] = own = _one(field, calc, record, today)
+                if 'mark' in own:
+                    row[field] = own['value'] if status.counted(own) else None
+        out[ticker] = {**row, 'calculations': calcs} if calcs else row
     return out

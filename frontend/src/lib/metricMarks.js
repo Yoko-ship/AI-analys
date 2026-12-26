@@ -14,6 +14,8 @@ const say = (words, lang) => words[at(lang)];
 const SHORT = {
   loss: ['Убыток', 'Zarar', 'Loss'],
   negative_equity: ['Отрицательный капитал', 'Manfiy kapital', 'Negative equity'],
+  negative_average: ['Капитал был отрицательным', 'Kapital manfiy bo‘lgan', 'Equity was negative'],
+  no_period: ['Нет годового отчёта', 'Yillik hisobot yo‘q', 'No annual report'],
   incomparable: ['Несопоставимо', 'Taqqoslab bo‘lmaydi', 'Not comparable'],
   one_off: ['Искажено разовой операцией', 'Bir martalik amaliyot buzgan', 'Distorted by a one-off'],
   no_price: ['Нет свежей цены', 'Yangi narx yo‘q', 'No recent price'],
@@ -30,6 +32,12 @@ const LONG = {
   negative_equity: ['Обязательства компании больше её активов: собственный капитал ниже нуля, делить на него нельзя.',
     'Kompaniyaning majburiyatlari aktivlaridan ko‘p: o‘z kapitali noldan past, unga bo‘lib bo‘lmaydi.',
     'The company owes more than it owns: equity is below zero and cannot be a base.'],
+  negative_average: ['В этом периоде компания была должна больше, чем имела: средний капитал ниже нуля, делить на него нельзя.',
+    'Bu davrda kompaniyaning qarzi aktivlaridan ko‘p bo‘lgan: o‘rtacha kapital noldan past, unga bo‘lib bo‘lmaydi.',
+    'In this period the company owed more than it owned: average equity is below zero and cannot be a base.'],
+  no_period: ['12 месяцев собрать не из чего: последнего годового отчёта компании нет.',
+    '12 oyni yig‘ib bo‘lmaydi: kompaniyaning so‘nggi yillik hisoboti yo‘q.',
+    'Twelve months cannot be put together: the company’s latest annual report is missing.'],
   over_100: ['Прибыль за 12 месяцев очень мала по сравнению с ценой. В сравнении компаний значение не участвует.',
     '12 oylik foyda narxga nisbatan juda kichik. Kompaniyalarni taqqoslashda bu qiymat qatnashmaydi.',
     'Twelve-month profit is very small against the price. The figure is left out of comparisons.'],
@@ -136,7 +144,7 @@ export function markedDisplay(metric, digits, suffix, lang, { gap = null } = {})
   }
   const notes = marksOf(metric).filter((mark) => mark !== 'over_100').map((mark) => markLabel(mark, lang));
   return {
-    text: status === 'over_100' || marksOf(metric).includes('over_100') ? '>100×' : `${formatRatio(metric.value, digits, lang)}${suffix}`,
+    text: metric.value > 100 && marksOf(metric).includes('over_100') ? '>100×' : `${formatRatio(metric.value, digits, lang)}${suffix}`,
     note: notes.join(' · ') || null, period, title, missing: false,
   };
 }

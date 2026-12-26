@@ -356,7 +356,10 @@ test('a total refuted on other grounds names the reason the report check gave', 
   const grid = labelGrid(GRID);
   const c = { lvl: 'block', row: 'bal', y: 5, code: 'balance_refuted', args: { assets: 7500582.8, liabilities: 4300000, equity: 3200000, sides: 7500000, pct: 0.01, lines: ['400', '770', '480'], refuted: ['400'], reasons: { 400: 'SOURCE_ASSET_SUBTOTAL_MISMATCH' }, equity_is_profit: false } };
   assert.equal(dqText(c, grid.short, 'bn', 'млрд сум'),
-    'Баланс не показан: итог стр. 400 снят: итог активов не равен сумме разделов — в отчёте активы 7 501 (стр. 400), обязательства 4 300 (стр. 770) + капитал 3 200 (стр. 480) млрд сум');
+    'Баланс не показан: итог стр. 400 снят: итог активов не равен сумме разделов. Активы в отчёте — 7 501 млрд сум (стр. 400)');
+  // KVTS 9M 2026: line 780 is filed as nought while assets equal liabilities and equity.
+  assert.equal(dqText({ ...c, args: { ...c.args, passive: 0, reasons: { 400: 'SOURCE_PASSIVE_TOTAL_MISMATCH' } } }, grid.short, 'bn', 'млрд сум'),
+    'Баланс не показан: итог пассива (стр. 780) в отчёте 0, а активы (стр. 400) — 7 501 млрд сум');
   const co = { grid, dq: [c], bs: { periods: [] } };
   assert.equal(balanceWhy(co, 5), 'итог стр. 400 снят: итог активов не равен сумме разделов');
 });

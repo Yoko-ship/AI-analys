@@ -726,3 +726,28 @@ def test_share_classes_are_grouped_by_issuer_and_an_unread_registry_leaves_a_das
     monkeypatch.setattr(market_store, 'get_all_listings', lambda: 1 / 0)
     assert svc.share_classes('HMKB') == []
     svc.clear()
+
+
+def test_the_issuers_own_multiples_stand_whatever_its_returns_and_the_chosen_year_are():
+    """UTGA, KSCM: no ROE and no margin, yet a price and a P/B. UZML: the page opened on 2024 and said «нет свежей цены»."""
+    grid = m.build_grid(GRID_KEYS)
+    group = _group(grid)
+    group['CBSK'].d = {k: v for k, v in group['CBSK'].d.items() if k not in ('F2270', 'F2010')}
+    me = group['CBSK']
+    me.twelve = {'end': '2026-09-30', 'base': {'kind': 'last_year', 'year': 2025, 'end': '2025-12-31'}, 'old': False, 'old_balance': False, 'metrics': {}, 'flows': {}}
+    market = {'ABKZ': {'pe': 12.0, 'pb': 1.1}, 'CBS2': {'pe': 9.0, 'pb': 1.4}, 'CBSK': {'pe': None, 'pb': 27.5, 'marks': {'pe': {'value': None, 'status': 'loss'}}}}
+    view = cmp.compare_view(me, 'build', group, {t: 'build' for t in group}, market)
+    own = view['years'][view['live']]['at']['CBSK']
+    assert own['pb'] == 27.5 and own['marks']['pe']['status'] == 'loss'
+    for sel in view['sel'].values():
+        assert sel['pools']['all']['rows']['pb']['mv'] == 27.5, "today's price stands beside every year"
+    others = cmp.compare_view(group['ABKZ'], 'build', group, {t: 'build' for t in group}, market)
+    assert 'CBSK' not in others['years'][others['live']]['at'], 'nothing of its own to compare with'
+
+
+def test_the_page_opens_on_the_twelve_months_the_market_reads():
+    co = load('ABKZ', m.build_grid(GRID_KEYS))
+    co.d = {**co.d, 'F2270': [*co.d['F2270'][:6], None]}
+    assert m.auto_year(co) == 5
+    co.twelve = {'base': {'kind': 'ttm', 'year': 2026, 'end': '2026-09-30'}}
+    assert m.auto_year(co) == (6 if 6 in m.avail_years(co) else 5)

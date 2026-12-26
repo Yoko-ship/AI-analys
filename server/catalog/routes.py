@@ -845,14 +845,10 @@ def _issuer_ccy(ccy: str) -> str:
 
 async def _issuer_market():
     """Today's market multiples by ticker, and a digest of the figures the page uses."""
-    import hashlib
-    import json
     from server.catalog import issuer_service
     from server.terminal import market_table
     market = issuer_service.market_map(await market_table.aread())
-    used = {t: [r.get(k) for k in ("pe", "pb", "dy", "ep", "cg5", "price", "marks")] for t, r in sorted(market.items())}
-    digest = hashlib.sha256(json.dumps(used, default=str).encode()).hexdigest()
-    return market, digest
+    return market, issuer_service.market_digest(market)
 
 
 def _issuer_errors(label: str, ticker: str):

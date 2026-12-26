@@ -6,6 +6,8 @@ from memory.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import re
 import threading
@@ -317,6 +319,22 @@ def market_map(screener: dict | None) -> dict[str, dict]:
             if t and t not in out:
                 out[t] = row
     return out
+
+
+def market_digest(market: dict[str, dict]) -> str:
+    """The figures of `market_map` that the comparison draws, as a cache key."""
+    used = {t: [r.get(k) for k in ('pe', 'pb', 'dy', 'ep', 'cg5', 'price', 'marks')] for t, r in sorted(market.items())}
+    return hashlib.sha256(json.dumps(used, default=str).encode()).hexdigest()
+
+
+def multiples_shown(ticker: str, market: dict, digest: str) -> dict[str, Any]:
+    """P/E and P/B as «Коэффициенты» of the issuer's page draws them, None for an empty cell."""
+    view = compare(ticker, 'UZS', market, digest)
+    if not view.get('supported'):
+        return {}
+    own = (view['years'].get(view['live']) or {}).get('at', {}).get(ticker) or {}
+    marks = own.get('marks') or {}
+    return {k: marks[k]['value'] if k in marks else own.get(k) for k in ('pe', 'pb')}
 
 
 def compare(ticker: str, ccy: str = 'UZS', market: dict | None = None, market_key: str = '') -> dict[str, Any]:

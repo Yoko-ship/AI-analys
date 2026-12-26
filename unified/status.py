@@ -8,6 +8,8 @@ from __future__ import annotations
 
 OK, NO_DATA = 'ok', 'no_data'
 LOSS, NEGATIVE_EQUITY, NO_PRICE, REPORT_ERROR = 'loss', 'negative_equity', 'no_price', 'report_error'
+NEGATIVE_AVERAGE = 'negative_average'  # equity is above zero now, its average over the period is not
+NO_PERIOD = 'no_period'  # neither twelve months nor a last full year to count from
 OVER_100, INCOMPARABLE, ONE_OFF, OLD = 'over_100', 'incomparable', 'one_off', 'old_report'
 
 PE_SHOWN_UP_TO = 100
@@ -21,8 +23,10 @@ ONE_OFF_METRICS = frozenset({'cor', 'cir', 'nis'})
 AT_DATE = frozenset({'pb', 'er', 'de'})
 
 
-def judge(metric, value, *, loss=False, negative_equity=False, price=True, refuted=None, old=False, one_off=False) -> dict:
-    """{value, status, marks, refuted?} of one figure."""
+def judge(metric, value, *, loss=False, negative_equity=False, price=True, refuted=None, old=False, one_off=False, period=True) -> dict:
+    """{value, status, marks, refuted?} of one figure; `negative_equity` is
+    'average' where only the average of the period is below zero,
+    `period` whether there are twelve months or a full year to count from."""
     out = {'value': None, 'status': NO_DATA, 'marks': []}
     if metric == 'pe' and loss:
         return {**out, 'status': LOSS, 'marks': [LOSS]}  # a loss needs neither a price nor every line
@@ -31,9 +35,11 @@ def judge(metric, value, *, loss=False, negative_equity=False, price=True, refut
     if metric in PRICED and not price:
         return {**out, 'status': NO_PRICE, 'marks': [NO_PRICE]}
     if metric in PER_EQUITY and negative_equity:
-        return {**out, 'status': NEGATIVE_EQUITY, 'marks': [NEGATIVE_EQUITY]}
+        below = NEGATIVE_AVERAGE if negative_equity == 'average' else NEGATIVE_EQUITY
+        return {**out, 'status': below, 'marks': [below]}
     if value is None:
-        return {**out, 'marks': [NO_DATA]}
+        why = NO_DATA if period or metric in AT_DATE else NO_PERIOD
+        return {**out, 'status': why, 'marks': [why]}
     marks = []
     if metric == 'pe' and value > PE_SHOWN_UP_TO:
         marks.append(OVER_100)
@@ -44,6 +50,11 @@ def judge(metric, value, *, loss=False, negative_equity=False, price=True, refut
     if old:
         marks.append(OLD)
     return {'value': value, 'status': marks[0] if marks else OK, 'marks': marks}
+
+
+def equity_below(now, mean):
+    """What is below zero: the equity itself (True), only its average, or nothing."""
+    return True if now is not None and now <= 0 else 'average' if mean is not None and mean <= 0 else False
 
 
 def counted(judged) -> bool:

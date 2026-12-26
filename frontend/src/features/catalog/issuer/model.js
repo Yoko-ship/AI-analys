@@ -78,7 +78,7 @@ export function company(ticker, view) {
   const co = { ticker, kind: view.kind, grid, d: view.lines || {}, hist: view.hist || [], checked: view.checked || null, plOk: view.plOk || null, eps: view.eps || [], de: view.de || [], plFiled: view.plFiled || null,
     bad: view.badBal || [], avail: view.avail || [], auto: view.auto ?? 0, dq: view.dq || [], audit: view.audit || [], auditIssuer: view.auditIssuer || [], pl: view.pl || [], bs: view.bs || { periods: [] }, rates: view.rates || null,
     // The unified calculation: the last column's twelve months with their marks, and the periods whose own report is wrong.
-    twelve: view.twelve || null, spoiled: view.bad || {} };
+    twelve: view.twelve || null, spoiled: view.twelve ? view.bad || {} : {} }; // the old calculation has no marks
   co.g = (k, i) => (co.d[k] ? co.d[k][i] : null) ?? null;
   return co;
 }
@@ -284,7 +284,9 @@ export function dqText(c, short, unit, U) {
       const [la, ll, le] = a.lines || [], s = { a: f(a.assets), la, l: f(a.liabilities), ll, e: f(a.equity), le, sum: f(a.sides), u: U };
       const base = a.pct != null && a.pct > 1 ? t('Баланс не показан: в отчёте активы {a} (стр. {la}), обязательства {l} (стр. {ll}) + капитал {e} (стр. {le}) = {sum} {u} — разница {p}%', { ...s, p: nf(a.pct, 1) })
         : a.pct == null ? t('Баланс не показан: в отчёте активы {a} (стр. {la}), обязательства {l} (стр. {ll}) + капитал {e} (стр. {le}) = {sum} {u}', s)
-          : t('Баланс не показан: {why} — в отчёте активы {a} (стр. {la}), обязательства {l} (стр. {ll}) + капитал {e} (стр. {le}) {u}', { ...s, why: refutedText(a) });
+          // Assets equal liabilities and equity here: the sentence names the total that disagrees, not these.
+          : a.passive != null ? t('Баланс не показан: итог пассива (стр. 780) в отчёте {p}, а активы (стр. {la}) — {a} {u}', { ...s, p: f(a.passive) })
+            : t('Баланс не показан: {why}. Активы в отчёте — {a} {u} (стр. {la})', { ...s, why: refutedText(a) });
       return a.equity_is_profit ? `${base}. ${t('В строке капитала записана чистая прибыль периода.')}` : base;
     },
     bank_balance_total_missing: () => t('В балансе нет итога обязательств или капитала'),

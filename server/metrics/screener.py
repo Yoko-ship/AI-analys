@@ -23,14 +23,17 @@ def row_of(row: dict[str, Any], item: dict | None, record: dict, end: str | None
 
     def put(field, value, judged_as, counted):
         out[field] = value if counted else None
-        if not counted and judged_as not in (status.NO_DATA, 'not_applicable'):
+        reasoned = field in (row.get('metric_reasons') or {})  # the row's own words are more exact
+        if not counted and judged_as != 'not_applicable' and not (judged_as == status.NO_DATA and reasoned):
             marks[field] = {'value': value, 'status': judged_as}
     if item:
         for field in PRICED:
             m = item.get(field) or {}
             if 'mark' in m:
                 put(field, m.get('value'), m['mark'], status.counted(m))
-        out['ep'] = 100 / out['pe'] if out.get('pe') else None
+        pe = item.get('pe') or {}
+        if 'mark' in pe:  # earnings to price: the same figure turned over, under the same words
+            put('ep', 100 / pe['value'] if pe.get('value') else None, pe['mark'], status.counted(pe))
     for field, code in FIELDS.items():
         judged = record['metrics'].get(code)
         if judged is not None and (field in row or field == 'cost_to_income'):

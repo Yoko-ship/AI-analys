@@ -325,7 +325,7 @@ async def api_admin_issuer(ticker: str,
                                    or meta.get("shares_outstanding")),
         })
     fin = next((inputs["financials"].get(t) for t in tickers if inputs["financials"].get(t)), None)
-    if switches.unified():  # the row as the board counted it
+    if await asyncio.to_thread(switches.unified):  # the row as the board counted it
         fin = periods.settle(fin)
     rat = next((inputs["ratios"].get(t) for t in tickers if inputs["ratios"].get(t)), None)
     ledger = admin_data.issuer_ledger(key, classes, fin, rat)
@@ -391,8 +391,8 @@ async def _reviewed(work, *args) -> Any:
 @router.get("/api/admin/audit/registry")
 async def api_admin_audit_registry(_: identity_users.WebUser = Depends(auth_access._require_admin_user)) -> dict[str, Any]:
     from server.audit import review
-    held, fixes = await asyncio.to_thread(lambda: (review.registry(), review.corrections()))
-    return http._json_safe({"ok": True, **held, "corrections": fixes})
+    held, fixes, rejected = await asyncio.to_thread(lambda: (review.registry(), review.corrections(), review.rejected()))
+    return http._json_safe({"ok": True, **held, "corrections": fixes, "rejected": rejected})
 
 
 @router.get("/api/admin/audit/registry/{ticker}/{rule}")
@@ -414,6 +414,13 @@ async def api_admin_audit_reject(finding_id: int, payload: RejectRequest,
                                  user: identity_users.WebUser = Depends(auth_access._require_admin_user)) -> dict[str, Any]:
     from server.audit import review
     return http._json_safe({"ok": True, "finding": await _reviewed(review.reject, finding_id, user.email, payload.note)})
+
+
+@router.delete("/api/admin/audit/findings/{finding_id}/reject")
+async def api_admin_audit_restore(finding_id: int,
+                                  user: identity_users.WebUser = Depends(auth_access._require_admin_user)) -> dict[str, Any]:
+    from server.audit import review
+    return http._json_safe({"ok": True, "finding": await _reviewed(review.restore, finding_id, user.email)})
 
 
 @router.delete("/api/admin/audit/corrections/{ticker}/{year}")

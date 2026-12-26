@@ -11,15 +11,19 @@ const ITEMS = [row({ ticker: 'CBSK', rule: 'FIN-21', periods: ['2021A'], count: 
   row({ rule: 'FIN-15', periods: ['2023A'], count: 1, lines: 1, culprit: 'unclear', action: 'person', severity: 'blocking', hidden: true, message: 'прибыль до налога за 2023 (0 млн сум) меньше чистой (236 045 млн сум)' })];
 
 async function open(page, { language = 'ru', fail = false } = {}) {
-  const sent = [], state = { items: ITEMS, corrections: [], findings: [cbsk], deduction: null, table: null };
+  const sent = [], state = { items: ITEMS, corrections: [], findings: [cbsk], rejected: [], deduction: null, table: null };
   await page.addInitScript(lang => { localStorage.setItem('uz_stock_analyzer_token', 'admin-token'); localStorage.setItem('uz_stock_analyzer_language', lang); }, language);
   await page.route('**/api/**', route => {
     const request = route.request(), { pathname, searchParams } = new URL(request.url()), method = request.method(), json = (body, status = 200) => route.fulfill({ status, json: body });
     if (pathname === '/api/auth/me') return json({ user: { id: 1, email: 'admin@example.com', full_name: 'Admin', is_admin: true } });
     if (!pathname.startsWith('/api/admin/audit/')) return json({ ok: true, items: [] });
     if (method !== 'GET') sent.push([method, pathname.replace('/api/admin/audit/', ''), pathname.endsWith('bank-table') ? Object.fromEntries(searchParams) : request.postDataJSON()]);
-    if (pathname.endsWith('/registry')) return json({ ok: true, run: { started_at: '2026-12-14T03:00:00+05:00' }, summary: { issuers: 71, periods: 12, cells: 23361, since: '2026-12-13T03:00:00+05:00', fixed: 41, new: 3, reloaded: 7 }, items: state.items, corrections: state.corrections });
-    if (pathname.includes('/registry/')) return json({ ok: true, items: pathname.includes('CBSK') ? state.findings : [{ ...cbsk, id: 8, ticker: 'BRBN', message: 'строка «Срочные депозиты» равна нулю за 2023', source_url: null, input: { period: '2023A' } }] });
+    if (pathname.endsWith('/registry')) return json({ ok: true, run: { started_at: '2026-12-14T03:00:00+05:00' }, summary: { issuers: 71, periods: 12, cells: 23361, since: '2026-12-13T03:00:00+05:00', fixed: 41, new: 3, reloaded: 7 }, items: state.items, corrections: state.corrections, rejected: state.rejected });
+    if (pathname.includes('/registry/')) return json({ ok: true, items: pathname.includes('CBSK') ? state.findings : [{ ...cbsk, id: 8, hides: ['pb'], ticker: 'BRBN', message: 'строка «Срочные депозиты» равна нулю за 2023', source_url: null, input: { period: '2023A' } }] });
+    if (pathname.endsWith('/reject')) {
+      state.rejected = method === 'DELETE' ? [] : [{ id: 8, ticker: 'BRBN', rule: 'FIN-14', message: 'строка «Срочные депозиты» равна нулю за 2023', note: 'admin@example.com: так сдано', hides: ['pb'] }];
+      return json({ ok: true });
+    }
     if (pathname.endsWith('/apply')) {
       if (fail) return json({ detail: 'Находка уже закрыта' }, 422);
       state.items = ITEMS.slice(1); state.findings = []; state.corrections = [{ ticker: 'CBSK', year: '2021', lines: 14, by: 'admin@example.com', at: '2026-12-26T10:00:00+00:00' }];
@@ -91,6 +95,21 @@ test('lines are chosen one by one, and a finding can be rejected with a reason',
   await page.getByLabel(/Почему отклоняете/).fill('так сдано');
   await page.getByRole('button', { name: 'Отклонить находку' }).click();
   await expect.poll(() => sent.at(-1)).toEqual(['POST', 'findings/8/reject', { note: 'так сдано' }]);
+});
+
+test('a rejection that shows hidden figures says so first, and can be taken back', async ({ page }) => {
+  const sent = await open(page);
+  await registry(page).nth(1).getByRole('button').click();
+  const finding = page.locator('.auditor-finding');
+  await finding.getByRole('button', { name: 'Отклонить' }).click();
+  await expect(finding).toContainText('Если её отклонить, они снова появятся на сайте.');
+  await finding.getByRole('button', { name: 'Отклонить находку' }).click();
+  await expect(page.getByRole('status').first()).toContainText('скрытые показатели снова на сайте');
+  const rejected = page.getByRole('region', { name: 'Отклонённые находки' });
+  await expect(rejected).toContainText('BRBN');
+  await rejected.getByRole('button', { name: 'Вернуть в реестр' }).click();
+  await expect.poll(() => sent.at(-1).slice(0, 2)).toEqual(['DELETE', 'findings/8/reject']);
+  await expect(rejected).toHaveCount(0);
 });
 
 test('a refused decision says why and changes nothing', async ({ page }) => {

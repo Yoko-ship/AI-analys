@@ -13,6 +13,17 @@ export const isTwelve = (co, i) => !!co.twelve && i >= 0 && i === co.grid.ytd;
 export const metricAxis = (co, i, narrow = false) => isTwelve(co, i) ? periodShort(co.twelve.base, lang()) || axisLabel(co.grid, i, narrow) : axisLabel(co.grid, i, narrow);
 /** The period of an indicator in full: «12 мес. до сентября 2026», «за 2025 год», «2024». */
 export const metricPeriod = (co, i) => isTwelve(co, i) ? periodLabel(co.twelve.base, lang()) || co.grid.short[i] : co.grid.short[i];
+/** Struck on the last balance alone: they stand on its date, not on the twelve months. */
+const BALANCE = new Set(['de', 'er', 'cr', 'res', 'iea', 'ldr', 'dsh', 'tdsh', 'liq']);
+/** Whether the balance is newer than the issuer's profit: of its last full year, or of no year at all (no twelve months to assemble). */
+export const isFallback = (co, i) => isTwelve(co, i) && co.twelve.base?.kind !== 'ttm' && co.twelve.base?.end !== co.twelve.end;
+const balanceDay = co => ({ kind: 'date', end: co.twelve.end });
+/** The head of a column that holds both: «12 мес. до 09.2026», or the balance date where the profit is an older year's. */
+export const columnHead = (co, i, narrow = false) => isFallback(co, i) ? periodLabel(balanceDay(co), lang()) : metricAxis(co, i, narrow);
+/** The period one indicator of column i is for. */
+export const cellPeriod = (co, k, i) => !isTwelve(co, i) ? co.grid.short[i] : wholeYear(co, k, i) || (GROWTH[k] ? co.grid.short[i] : BALANCE.has(k) ? periodLabel(balanceDay(co), lang()) : metricPeriod(co, i));
+/** The year to print under a figure whose column is headed by a balance date. */
+export const cellYear = (co, k, i) => !isFallback(co, i) || BALANCE.has(k) ? null : wholeYear(co, k, i) || (GROWTH[k] ? null : periodLabel(co.twelve.base, lang()));
 /** Growth and EBITDA exist for whole years only: beside twelve months, the year they are for (issuer_compare.WHOLE_YEAR). */
 export const wholeYear = (co, k, i) => co.kind !== 'bank' && isTwelve(co, i) && i > 0 && ['rg', 'ebitda', 'em'].includes(k) ? co.grid.short[i - 1] : null;
 export const markOf = (co, k, i) => isTwelve(co, i) ? co.twelve.metrics?.[k] || null : null;
@@ -62,7 +73,8 @@ export function whyMissing(co, k, i) {
   }
   const own = co.kind === 'bank' ? 'E' : 'F1480', equity = co.g(own, i), before = i > 0 && !badBal(co, i - 1) ? co.g(own, i - 1) : null;
   // ROE is struck on the average of the year, so that one below zero counts too.
-  if (equity != null && (((k === 'roe' || k === 'de') && equity <= 0) || (k === 'roe' && before != null && equity + before <= 0))) return markReasons({ status: 'negative_equity' }, lang());
+  if (equity != null && (k === 'roe' || k === 'de') && equity <= 0) return markReasons({ status: 'negative_equity' }, lang());
+  if (equity != null && k === 'roe' && before != null && equity + before <= 0) return markReasons({ status: 'negative_average' }, lang());
   const lines = FROM[co.kind]?.[k] || [];
   if (k === 'rg' && i === co.grid.ytd) return t('Рост выручки считается за полный год, поэтому за неполный его нет');
   if (GROWTH[k] && co.g(GROWTH[k], i) != null) {
@@ -102,7 +114,7 @@ export function peerCell(row, k, format, dash) {
   if (!m) return { text: format(row[k]), title: row[k] == null ? dash : undefined, note: null, words: null };
   const label = markLabel(m.status, lang()), title = markReasons(m, lang()) || undefined;
   if (m.value == null) return ['report_error', 'no_data'].includes(m.status) ? { text: '—', title, note: null, words: null } : { text: '—', words: label, title, note: null };
-  return { text: m.status === 'over_100' ? '>100×' : format(m.value), note: m.status === 'over_100' ? null : label, title, words: null };
+  return { text: m.status === 'over_100' && m.value > 100 ? '>100×' : format(m.value), note: m.status === 'over_100' ? null : label, title, words: null };
 }
 
 export const NEXT = 'Когда компания опубликует исправленный отчёт, показатели пересчитаются сами.';

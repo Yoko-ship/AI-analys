@@ -187,6 +187,7 @@ function MetricTable({ state, companies, metrics, changes, language, onAdd, onRe
                   {cell.basis === 'registry' && <small className="cc-cell-basis">{tx('registryShares')}</small>}
                   {cell.estimate &&
                     <small className="cc-cell-basis">{tx(metric.key === 'eps' ? 'currentShares' : 'estimate')}</small>}
+                  {metric.key === 'eps' && cell.value !== null && cell.period && <small className="cc-cell-basis">{periodLabel(cell.period, language)}</small>}
                   {cell.base_period && <small className="cc-cell-basis">{cell.base_period}</small>}
                   {changes && cell.change !== null && <span className={'cc-change ' + (cell.change < 0 ? 'is-negative' : 'is-positive')}
                     title={tx('yoy')}><span aria-hidden="true">{cell.change < 0 ? '↘' : '↗'}</span> {cell.change > 0 ? '+' : ''}{num(cell.change, language, 1)}% <small>{language === 'ru' ? 'г/г' : language === 'uz' ? 'y/y' : 'YoY'}</small></span>}

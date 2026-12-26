@@ -112,6 +112,7 @@ function CompanyKeyStats({ isAdmin = false, row, sec, metrics12, metricsWindow, 
       const words = issuerCapGap?.label || multipleStatusText(metric.status, lang);
       if (!words) return;
       const why = issuerCapGap?.title || (metric.reasons || []).join("; ") || metric.note || "";
+      if (metric.status === "not_applicable") caption = undefined; // no figure, so no period of one
       node = metric.status === "not_applicable"
         ? <span className="cell-status">{words} <RangeHelpIcon title={notApplicableTitle(lang)} /></span>
         : <span className="cell-status" title={why || undefined}>{words}</span>;

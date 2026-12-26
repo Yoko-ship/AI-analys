@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 import dbx
-from audit import bank_table, store
+from audit import bank_table, store, withhold
 from audit.rules import RULES_BY_CODE
 from catalogue import filings
 from catalogue.storage import get_catalog_conn
@@ -35,6 +35,10 @@ _CORE = {'F1:400': 'total_assets', 'F1:480': 'total_equity', 'F1:770': 'total_li
          'F2:010': 'revenue', 'F2:270': 'net_income', 'BANK_PL:11': 'net_income'}
 
 
+# A form names two sections' totals alike («Итого по разделу I»): what this one is.
+_TOTAL_NAMES = {'F1:480': 'Собственный капитал, итог раздела'}
+
+
 class ReviewError(ValueError):
     """Why a decision cannot be carried out, in words the owner reads."""
 
@@ -42,6 +46,31 @@ class ReviewError(ValueError):
 def _period(finding: dict[str, Any]) -> str | None:
     given = finding.get('input') or {}
     return given.get('period') or given.get('end')
+
+
+def _left(finding: dict[str, Any]) -> list[dict]:
+    """The proposed lines nobody has applied yet."""
+    given = finding.get('input') or {}
+    if not given.get('proposal'):
+        return []
+    held = line_fixes.of(_issuer_id(finding['ticker']), f"{given['label']}-12-31") or {}
+    return [p for p in given['proposal'] if p['line'] not in held]
+
+
+def _hides(finding: dict[str, Any]) -> list[str]:
+    """The published figures this finding keeps off the pages."""
+    return withhold.fields_of(finding)[0] if finding['severity'] == 'blocking' else []
+
+
+def _named(rows: list[dict]) -> None:
+    for row in rows:
+        row['label'] = _TOTAL_NAMES.get(row['line'], row.get('label') or row['line'])
+    for row in rows:
+        if sum(r['label'] == row['label'] for r in rows) > 1:
+            row['alike'] = True
+    for row in rows:
+        if row.pop('alike', None):
+            row['label'] = f"{row['label']} (стр. {row['line'].split(':')[1]})"
 
 
 def _action(rule: str, findings: list[dict]) -> str:
@@ -84,10 +113,10 @@ def registry() -> dict[str, Any]:
         severity = min((f['severity'] for f in found), key=lambda s: _RANK.get(s, 3))
         rows.append({'ticker': ticker or None, 'rule': rule, 'title': known.title if known else rule, 'severity': severity,
                      'periods': sorted({p for f in found if (p := _period(f))}), 'count': len(found),
-                     'lines': sum(len((f.get('input') or {}).get('proposal') or (f.get('input') or {}).get('lines') or [1]) for f in found),
+                     'lines': sum(len(_left(f) or (f.get('input') or {}).get('lines') or [1]) for f in found),
                      'culprit': next((c for f in found if (c := (f.get('input') or {}).get('culprit'))), None) or _CULPRIT.get(rule, 'unclear'),
                      'factor': next((x for f in found if (x := (f.get('input') or {}).get('factor'))), None),
-                     'hidden': any(((f.get('input') or {}).get('withholds') or {}).get('fields') for f in found),
+                     'hidden': any(_hides(f) for f in found),
                      'action': _action(rule, found), 'message': found[0]['message'], 'first_seen': min(f['first_seen'] for f in found)})
     rows.sort(key=lambda r: (r['action'] != 'apply', r['rule'].split('-')[0] not in _REPORT_RULES, _RANK.get(r['severity'], 3), r['ticker'] or '', r['rule']))
     return {'run': store.latest_run(), 'summary': summary(), 'items': rows, 'issuers': len({r['ticker'] for r in rows if r['ticker']}),
@@ -102,6 +131,11 @@ def findings(ticker: str, rule: str) -> list[dict[str, Any]]:
         for key in ('proposal', 'kept'):  # assets, equity and the other totals first
             if rows := (f.get('input') or {}).get(key):
                 rows.sort(key=lambda x: list(_CORE).index(x['line']) if x['line'] in _CORE else len(_CORE))
+        if left := _left(f):
+            f['input']['proposal'] = left
+        for key in ('proposal', 'kept'):
+            _named((f.get('input') or {}).get(key) or [])
+        f['hides'] = _hides(f)
         f['source_url'] = _source_url(issuer_id, end) if end else None
     return found
 
@@ -188,6 +222,19 @@ def reject(finding_id: int, by: str, note: str | None = None) -> dict[str, Any]:
     """The finding stands as it is: kept, said by whom, not raised again."""
     _finding(finding_id)
     return store.update_finding(finding_id, status='accepted', note=f"{by}: {(note or 'отклонено').strip()[:1000]}") or {}
+
+
+def rejected() -> list[dict[str, Any]]:
+    """What was rejected, the latest first, so that it can be taken back."""
+    return [{**{k: f[k] for k in ('id', 'ticker', 'message', 'note')}, 'rule': f['rule_code'], 'hides': _hides(f)}
+            for f in sorted(store.find_findings(status='accepted', limit=20000), key=lambda f: f['id'], reverse=True)]
+
+
+def restore(finding_id: int, by: str) -> dict[str, Any]:
+    """Back to the registry, and what it hid is hidden again."""
+    if not any(f['id'] == finding_id for f in store.find_findings(status='accepted', limit=20000)):
+        raise ReviewError('Этой находки нет среди отклонённых')
+    return store.update_finding(finding_id, status='confirmed', note=f'{by}: возвращено в реестр') or {}
 
 
 def corrections() -> list[dict[str, Any]]:

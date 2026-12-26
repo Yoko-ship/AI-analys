@@ -455,8 +455,11 @@ def avail_years(co: Issuer) -> list[int]:
 
 
 def auto_year(co: Issuer) -> int:
-    """Default: the latest period with a profit and loss statement."""
-    last = co.grid['n'] - 1
+    """Default: the latest period with a profit and loss statement, or the
+    unfinished year whose twelve months the market's figures stand on."""
+    last, ytd = co.grid['n'] - 1, co.grid['ytd']
+    if ((co.twelve or {}).get('base') or {}).get('kind') == 'ttm' and ytd in avail_years(co):
+        return ytd
     if co.kind == 'bank':
         checked = bank_checked(co)
         for i in range(last, -1, -1):
@@ -709,6 +712,7 @@ def _refuted_balance_checks(co: Issuer, out: list[dict]) -> None:
         out[:] = [c for c in out if not (c['y'] == i and c['code'] in ('bank_balance_total_missing', 'balance_total_missing'))]
         out.append({'lvl': 'block', 'row': 'bal', 'y': i, 'code': 'balance_refuted', 'args': {
             'assets': a, 'liabilities': liab, 'equity': e, 'sides': sides, 'pct': pct,
+            'passive': None if co.kind == 'bank' else (co.w.get('F1780') or [None] * co.grid['n'])[i],
             'lines': [line for _, line in lines], 'refuted': refuted, 'equity_is_profit': equity_is_profit,
             'reasons': {line: (co.wr.get(code) or [None] * co.grid['n'])[i] for code, line in lines if line in refuted}}})
         # A period with a refuted total has a report: it is not «нет отчёта».
