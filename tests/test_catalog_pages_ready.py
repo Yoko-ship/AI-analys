@@ -161,3 +161,23 @@ def test_a_failed_write_is_rolled_back_and_its_connection_returned():
     with store.connect() as connection:
         assert connection.execute('SELECT COUNT(*) AS n FROM sector_jobs').fetchone()['n'] == 0
     assert pool.created == opened
+
+
+def _parse(version):
+    """A job as another process runs it: one filing read, however often it is asked."""
+    from catalogue import snapshots
+    known = version in snapshots._parsed_forms
+    snapshots._parsed_form(version, [{}])
+    return known
+
+
+def test_a_filing_another_process_parsed_is_not_parsed_again(monkeypatch):
+    """Parsing filings was two thirds of an analysis's first open (measured
+    2026-12-26), after the background batch had parsed the same ones."""
+    from catalogue import snapshots
+    from server import parallel
+    monkeypatch.setenv('CATALOG_PROCESSES', '2')
+    versions = [f'v{i}' for i in range(8)]
+    assert [known for known, _ in parallel.each(_parse, versions)] == [False] * 8
+    assert set(versions) <= set(snapshots._parsed_forms), 'readers here reuse what was parsed there'
+    assert [known for known, _ in parallel.each(_parse, versions)] == [True] * 8, 'and so does the next batch'

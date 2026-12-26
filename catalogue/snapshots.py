@@ -1481,10 +1481,19 @@ def _parsed_form(version: str | None, forms: list[dict[str, Any]]) -> dict[str, 
         row = {**catalogue_financial_store.cache_row(computed.get("source_values") or {}),
                **{field: metrics.get(key) for field, key in _RATIO_METRICS.items()}}
         if version:
-            if len(_parsed_forms) >= _PARSED_LIMIT:
-                _parsed_forms.clear()
-            _parsed_forms[version] = row
+            keep_parsed_forms({version: row})
     return dict(row)  # every value is a number, a string or None
+
+
+def parsed_forms() -> dict[str, dict[str, Any]]:
+    """What this process has parsed, for another one of the same release."""
+    return _parsed_forms.copy()
+
+
+def keep_parsed_forms(rows: dict[str, dict[str, Any]]) -> None:
+    if len(_parsed_forms) + len(rows) > _PARSED_LIMIT:
+        _parsed_forms.clear()
+    _parsed_forms.update(rows)
 
 
 def clear_parsed_forms() -> None:
