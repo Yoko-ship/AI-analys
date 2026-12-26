@@ -328,12 +328,50 @@ def _bank_column_plan(documents, prepared):
     return plan
 
 
+def _split_bank_columns(rows):
+    """A balance filed in two parts, one in each amount column, as their sum.
+
+    TNBN's nine months of 2026 (Openinfo 1304) puts the sum part on the left
+    and the currency part on the right: 13 360 and 9 165 bn of assets, 2 727 bn
+    of equity and none. The Central Bank's 22 525 bn for 1 October 2026 is
+    their sum. The form names neither column, so the arithmetic decides:
+    neither column adds up on its own (line 14 = 25 + 30) and the two together
+    do, to the unit, in lines 14, 25, 30 and 31. An opening and a closing
+    balance each add up; a slip in one of them leaves the sum off by it.
+    """
+    from .nsbu import cell
+    balance = [r for r in rows if r.get('source_form') == 'BANK_BS']
+    totals = {code: next((r for r in balance if r.get('source_code') == code), None) for code in ('14', '25', '30', '31')}
+    if None in totals.values():
+        return rows
+
+    def amounts(side):
+        cells = [r.get(side) or {} for r in totals.values()]
+        return None if any(c.get('value') is None for c in cells) else [Decimal(c['value']) for c in cells]
+    left, right = amounts('previous'), amounts('current')
+    if left is None or right is None or left[0] <= 0 or right[0] <= 0:
+        return rows
+
+    def adds_up(v):
+        return v[0] == v[1] + v[2] == v[3]
+    if adds_up(left) or adds_up(right) or not adds_up([a + b for a, b in zip(left, right)]):
+        return rows
+    out = []
+    for row in rows:
+        a, b = row.get('previous') or {}, row.get('current') or {}
+        if row.get('source_form') == 'BANK_BS' and (a.get('value') is not None or b.get('value') is not None):
+            both = str(Decimal(a.get('value') or 0) + Decimal(b.get('value') or 0))
+            row = {**row, 'current': {**(b if b.get('value') is not None else a), 'value': both, 'parts': [a.get('value'), b.get('value')]}, 'previous': cell(None)}
+        out.append(row)
+    return out
+
+
 def _prepared(documents):
     from . import bank_form
     filings = bank_form.prior_filings(documents)
     # The bank income statement is held to the form's arithmetic here, so
     # every reader gets the same lines (prior = last year's same-date filing).
-    return [bank_form.checked(_detail_column_bank_rows(doc, _single_period_bank_rows(doc)),
+    return [bank_form.checked(_split_bank_columns(_detail_column_bank_rows(doc, _single_period_bank_rows(doc))),
                               filings.get(f"{int(doc['period_end'][:4]) - 1}{doc['period_end'][4:]}"))
             for doc in documents]
 
