@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+const CHANGED = 'uz-portfolio-changed';
+/** Tell a portfolio shown on the page that a dialog over it has recorded a trade. */
+export const portfolioChanged = () => window.dispatchEvent(new Event(CHANGED));
+
 /** Refresh our private snapshot; never trigger collection or call OpenInfo. */
 export function usePortfolio(apiFetch, enabled) {
   const [data, setData] = useState(null);
@@ -42,6 +46,7 @@ export function usePortfolio(apiFetch, enabled) {
     const timer = enabled ? setInterval(check, 30_000) : null;
     document.addEventListener('visibilitychange', check);
     window.addEventListener('focus', check);
+    window.addEventListener(CHANGED, refresh);
     return () => {
       active.current = false;
       request.current?.abort();
@@ -49,6 +54,7 @@ export function usePortfolio(apiFetch, enabled) {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', check);
       window.removeEventListener('focus', check);
+      window.removeEventListener(CHANGED, refresh);
     };
   }, [enabled, refresh]);
   const beginMutation = () => {

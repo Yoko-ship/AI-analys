@@ -86,6 +86,15 @@ test('a second press while the silk falls leaves the last choice, under one clot
   await expect(themeSwitch(page)).toHaveAttribute('aria-checked', 'false');
 });
 
+test('a reader who leaves before the silk has fallen finds the theme they chose', async ({ page }) => {
+  await setupGuestLanding(page);
+  await page.goto('/feedback');
+  await expect(html(page)).toHaveAttribute('data-theme', 'dark');
+  await page.evaluate(() => document.querySelector('.theme-switch').click());
+  await page.goto('/privacy');
+  await expect(html(page)).toHaveAttribute('data-theme', 'light');
+});
+
 test('with less motion the theme changes at once, without a cloth', async ({ page }) => {
   await setupGuestLanding(page, { theme: 'light', motion: 'reduce' });
   await page.goto('/feedback');

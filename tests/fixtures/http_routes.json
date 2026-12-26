@@ -2204,6 +2204,16 @@
     ]
   },
   {
+    "path": "/api/favorites/order",
+    "methods": [
+      "POST"
+    ],
+    "name": "api_favorites_order",
+    "dependencies": [
+      "_require_user"
+    ]
+  },
+  {
     "path": "/api/profile/preferences",
     "methods": [
       "PATCH"
@@ -2319,6 +2329,16 @@
       "PATCH"
     ],
     "name": "api_favorite_update",
+    "dependencies": [
+      "_require_user"
+    ]
+  },
+  {
+    "path": "/api/favorites/{ticker}",
+    "methods": [
+      "PUT"
+    ],
+    "name": "api_favorite_save",
     "dependencies": [
       "_require_user"
     ]
@@ -4489,6 +4509,16 @@
     ]
   },
   {
+    "path": "/api/v2/favorites/order",
+    "methods": [
+      "POST"
+    ],
+    "name": "api_favorites_order__v2",
+    "dependencies": [
+      "_require_user"
+    ]
+  },
+  {
     "path": "/api/v2/profile/preferences",
     "methods": [
       "PATCH"
@@ -4604,6 +4634,16 @@
       "PATCH"
     ],
     "name": "api_favorite_update__v2",
+    "dependencies": [
+      "_require_user"
+    ]
+  },
+  {
+    "path": "/api/v2/favorites/{ticker}",
+    "methods": [
+      "PUT"
+    ],
+    "name": "api_favorite_save__v2",
     "dependencies": [
       "_require_user"
     ]

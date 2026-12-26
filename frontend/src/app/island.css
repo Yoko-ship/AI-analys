@@ -1,0 +1,19 @@
+/* Б.1. Black in both themes, as the document draws it. */
+.island {
+  position: fixed; z-index: 1200; top: calc(var(--topbar-h, 64px) + 10px); right: 0; left: 0; box-sizing: border-box; display: flex; align-items: center; width: fit-content; min-width: 270px; max-width: calc(100vw - 32px);
+  margin: 0 auto; padding: 5px 6px 5px 8px; border: 1px solid #333; border-radius: 26px; background: #000; color: #f4f2fa; box-shadow: 0 14px 40px rgba(0, 0, 0, .45); font: 400 13.5px/1.35 Onest, Inter, system-ui, sans-serif;
+}
+.island button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.island button:focus-visible { outline: 2px solid #b3a8ff; outline-offset: -2px; border-radius: 20px; }
+.island-main { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; min-height: 44px; padding: 0; text-align: left; }
+.island-letter { display: grid; flex: none; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: #6257d9; color: #fff; font-weight: 600; }
+.island-text { display: grid; min-width: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.island-note { color: #a9a4b8; font-size: 12px; }
+.island-change { margin-left: auto; padding-left: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.island-change.is-up { color: #5eedb4; }
+.island-change.is-down { color: #ff9b96; }
+.island-close { flex: none; width: 36px; height: 44px; color: #a9a4b8; font-size: 12px; }
+.island-close:hover { color: #fff; }
+@media (prefers-reduced-motion: no-preference) { .island { animation: island-in .55s cubic-bezier(.3, 1.4, .5, 1) .3s backwards; } }
+@keyframes island-in { from { transform: translateY(-120px) scale(.7); } }
+@media print { .island { display: none; } }

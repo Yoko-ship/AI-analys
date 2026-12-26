@@ -8,7 +8,6 @@ import { marketRowDay, normalizeMarketDay } from '../../lib/valuation.js';
 
 export const LANDING_SECTORS = ['finance', 'manufacturing', 'telecom'];
 
-/** The latest session's shares, the largest turnover first. */
 /**
  * The row as of its last closed session. A last print (uzse.uz's ticker strip
  * during the session) dates a price, not a session: until its day has statistics
@@ -24,7 +23,22 @@ export function settledRow(row, stat) {
   return settled;
 }
 
+/** The latest session's shares, the largest turnover first. */
 export function sessionShares(market) {
+  const { shares, session } = landingShares(market);
+  if (!session) return [];
+  return shares.filter(share => share.day === session && Number.isFinite(share.turnover) && share.turnover > 0)
+    .sort((a, b) => b.turnover - a.turnover || b.trades - a.trades || a.ticker.localeCompare(b.ticker, 'en'));
+}
+
+/** The reader's favourites in their own order, each as of its own last session. */
+export function favoriteShares(market, tickers) {
+  const of = new Map(landingShares(market).shares.map(share => [share.ticker, share]));
+  return [...tickers].map(ticker => of.get(ticker)).filter(Boolean);
+}
+
+/** Every share as the home page shows it, and the day of the latest session among them. */
+function landingShares(market) {
   const { marketRows, marketTradeStats, securitiesMap, companies = [], marketMeta } = market || {};
   const companyMap = Object.fromEntries(companies.map(company => [company.ticker, company]));
   const settled = (marketRows || []).map(row => settledRow(row, marketTradeStats?.[row?.isin])).filter(Boolean);
@@ -43,9 +57,7 @@ export function sessionShares(market) {
     }));
   const session = shares.reduce((latest, share) => share.day > latest ? share.day : latest,
     normalizeMarketDay(marketMeta?.trade_date) || '');
-  if (!session) return [];
-  return shares.filter(share => share.day === session && Number.isFinite(share.turnover) && share.turnover > 0)
-    .sort((a, b) => b.turnover - a.turnover || b.trades - a.trades || a.ticker.localeCompare(b.ticker, 'en'));
+  return { shares, session };
 }
 
 /** The most traded share of each sector on the page; a sector without trades has none. */
@@ -57,7 +69,7 @@ export function sectorLeaders(shares, sectors = LANDING_SECTORS) {
 export function summaryMarket(market) {
   return market && {
     marketRows: market.stocks, marketTradeStats: market.stats, securitiesMap: market.securities,
-    companies: market.companies, marketMeta: { trade_date: market.trade_date },
+    companies: market.companies, marketMeta: { trade_date: market.trade_date }, closes: market.closes,
   };
 }
 

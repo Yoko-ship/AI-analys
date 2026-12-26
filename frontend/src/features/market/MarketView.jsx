@@ -4,7 +4,10 @@ import {useMarketTechnical} from './useMarketTechnical.js';
 import {isTechnical} from './technicalColumns.js';
 import {TechnicalStatus} from './TechnicalSettings.jsx';
 import { normalizeLanguage } from "../../shared/i18n.jsx";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMediaQuery } from "../../shared/useMediaQuery.js";
+import { useRowDrag } from "../../shared/useRowDrag.js";
+import { DRAWER_FIGURES, SecurityDrawer } from "./SecurityDrawer.jsx";
 import { CHANGE_PERIODS, CHANGE_PERIOD_KEY, changePeriodLabel } from "../../shared/marketPeriods.jsx";
 import { mt } from "../../shared/marketCopy.jsx";
 import {marketIndustryLabel} from "../../shared/industryCopy.js";
@@ -67,6 +70,7 @@ function MarketView({
   viewMode: viewModeProp,
   onViewModeChange,
   accountKey, apiFetch, onSavedScreener,
+  onAlert, onTrade, onReorderFavorites,
   isAdmin = false
 }) {
   const lang = normalizeLanguage(language);
@@ -154,6 +158,21 @@ function MarketView({
     MARKET_COLS,
     type
   });
+  // The card beside the board, on a screen with room for both (Б.7). Phones and the
+  // mobile app keep opening the company's own page.
+  const aside = useMediaQuery('(min-width: 761px)') && !nativeApp && viewMode === 'table' && !bondTable && !otcActive;
+  const [asideTicker, setAsideTicker] = useState(null);
+  const asideFrom = useRef(null);
+  const showAside = useCallback(ticker => {
+    if (!document.activeElement?.closest('.security-drawer')) asideFrom.current = document.activeElement;
+    setAsideTicker(ticker);
+  }, []);
+  const closeAside = useCallback(() => {
+    setAsideTicker(null);
+    if (asideFrom.current?.isConnected) asideFrom.current.focus({preventScroll: true});
+  }, []);
+  useEffect(() => { if (!aside) setAsideTicker(null); }, [aside]);
+  const neededCols = useMemo(() => asideTicker ? new Set([...visibleCols, ...DRAWER_FIGURES, 'change1w']) : visibleCols, [visibleCols, asideTicker]);
   const {
     prepareExport,
     ratios,
@@ -172,7 +191,7 @@ function MarketView({
     rows,
     loading,
     viewMode,
-    visibleCols,
+    visibleCols: neededCols,
     financials,
     type
   });
@@ -285,8 +304,9 @@ function MarketView({
     multiplesOf,
     technical:technical.data
   }), [lang, finOf, ratioOf, changeOver, MARKET_COLS, windowed, changePeriod, MOVABLE_KEYS, parOf, priceToPar, stats, mktCapOf, valuationOf, multipleOf, multiplesOf, technical.data]);
+  const favOrder = useMemo(() => favoriteTickers ? new Map([...favoriteTickers].map((ticker, i) => [ticker, i])) : null, [favoriteTickers]);
   const {
-    visibleRows
+    visibleRows: sortedRows
   } = useMemo(() => sortMarketRows({
     listed: rows,
     changePeriod,
@@ -303,12 +323,28 @@ function MarketView({
     prepared: prepared.filter(row => matchesDirection(row.changePercent, direction)),
     technical:technical.data,
     favOnly,
+    favOrder,
     hasFav,
     matchesIndustry,
     search,
     sortKeys,
     boardDay: stats.boardDay
-  }), [changePeriod, changeOver, parOf, priceToPar, annualisedFin, finOf, mktCapOf, peOf, pbOf, multipleOf, ratioOf, rows, prepared, direction, favOnly, hasFav, matchesIndustry, search, sortKeys, stats.boardDay, technical.data]);
+  }), [favOrder, changePeriod, changeOver, parOf, priceToPar, annualisedFin, finOf, mktCapOf, peOf, pbOf, multipleOf, ratioOf, rows, prepared, direction, favOnly, hasFav, matchesIndustry, search, sortKeys, stats.boardDay, technical.data]);
+  // The reader's own order can be changed where the list is shown in it: the
+  // favourites, not sorted by a column. The rest of the favourites (another class,
+  // an unlisted share) keep their places around the rows on the board.
+  const canArrange = Boolean(favOnly && !sortKeys.length && onReorderFavorites && sortedRows.length > 1);
+  const sortedIds = useMemo(() => sortedRows.map(row => row.ticker), [sortedRows]);
+  const saveOrder = useCallback(shown => {
+    const queue = [...shown], listed = new Set(shown);
+    return onReorderFavorites([...favoriteTickers].map(ticker => listed.has(ticker) ? queue.shift() : ticker));
+  }, [favoriteTickers, onReorderFavorites]);
+  const {order: arranged, handle: dragHandle, said: dragSaid} = useRowDrag({box: wrapRef, ids: sortedIds, onOrder: saveOrder, language: lang});
+  const visibleRows = useMemo(() => {
+    if (!canArrange) return sortedRows;
+    const of = new Map(sortedRows.map(row => [row.ticker, row]));
+    return arranged.map(ticker => of.get(ticker));
+  }, [canArrange, sortedRows, arranged]);
   const {
     exportCsv
   } = createMarketExport({
@@ -362,7 +398,8 @@ function MarketView({
     setColMenu,
     visibleOrder,
     LABEL_OF,
-    NUM_COLS
+    NUM_COLS,
+    aside
   });
   const formatLeader = row => row ? `${row.ticker} ${formatRatio(row.changePercent, 2, lang)}%` : "—";
   const resetFilters = () => {
@@ -385,6 +422,7 @@ function MarketView({
       onQueryChange(ticker);
     }
   });
+  const asideRow = asideTicker && sessionRows.find(row => row.ticker === asideTicker);
   const viewControl = (<div className="market-view-toggle">
               <button type="button" className={viewMode === "heatmap" && mapPresentation === 'map' ? "active" : ""} data-track-control="market_view" data-track-value="heatmap" onClick={() => {setMapPresentation('map'); setViewMode("heatmap");}} title={lang === "en" ? "Market map" : lang === "uz" ? "Bozor xaritasi" : "Карта рынка"}>
                 <svg width="15" height="15" viewBox="0 0 15 15" fill="currentColor">
@@ -475,7 +513,8 @@ function MarketView({
         </MarketFilters>);
   return <section className={`market-layout${viewMode === "heatmap" ? " is-heatmap" : ""}`}>
       {viewMode === "table" && !bondTable && !otcActive && !nativeApp ? <MarketSession lang={lang} meta={meta} rows={sessionRows} isDormant={isDormant}
-        securities={smap} loading={loading} isAdmin={isAdmin} onRefresh={onRefresh} query={query} onQueryChange={onQueryChange} onPick={showSecurity} />
+        securities={smap} loading={loading} isAdmin={isAdmin} onRefresh={onRefresh} query={query} onQueryChange={onQueryChange} onPick={aside ? showAside : showSecurity}
+        picked={asideTicker} industries={aside ? industryOptions : null} />
       : <MarketHeader lang={lang} isAdmin={isAdmin} meta={meta} onRefresh={onRefresh} loading={loading} rows={rows} compact={viewMode !== "table"} bonds={bondTable} showSearch={viewMode === "table" && !bondTable} query={query} onQueryChange={onQueryChange} />}
 
       {nativeApp && !otcActive && !performance && type !== "bond" && <MarketMovers
@@ -518,6 +557,13 @@ function MarketView({
           mapPresentation={mapPresentation}
           isAdmin={isAdmin}
           onResetFilters={resetFilters}
+          aside={aside}
+          openTicker={asideTicker}
+          onShowSecurity={showAside}
+          onAlert={onAlert}
+          onTrade={onTrade}
+          drag={canArrange ? dragHandle : null}
+          dragSaid={dragSaid}
           filtered={Boolean(query || marketSector || favOnly || inactiveOnly || direction !== 'all' || type === 'ordinary' || type === 'preferred')}
           stats={stats}
           windowed={windowed}
@@ -579,6 +625,10 @@ function MarketView({
         changePeriod={changePeriod}
         windowed={windowed}
       />}
+
+      {asideRow && <SecurityDrawer row={asideRow} security={smap[asideTicker] || {}} lang={lang} anchor={stats.boardDay || meta?.trade_date}
+        isFavorite={hasFav(asideTicker)} changeOver={changeOver} CELL_OF={CELL_OF} LABEL_OF={LABEL_OF}
+        onToggleFavorite={onToggleFavorite} onAlert={onAlert} onTrade={onTrade} onOpenCompany={onOpenCompany} onClose={closeAside} />}
 
       {panelTicker && <CompanyInfoPanel ticker={panelTicker} secInfo={smap[panelTicker]} wikiInfo={panelWiki} language={language} onClose={() => {
       setPanelTicker(null);

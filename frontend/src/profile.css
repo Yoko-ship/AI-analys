@@ -617,17 +617,6 @@ html[data-theme="dark"] .pf {
   color: var(--pf-on-ink);
 }
 
-@media (hover: hover) {
-  .pf-watch-move {
-    opacity: 0;
-  }
-
-  .pf-watch-item:hover .pf-watch-move,
-  .pf-watch-item:focus-within .pf-watch-move {
-    opacity: 1;
-  }
-}
-
 .pf-watch-empty {
   flex: 1 1 auto;
   margin: 0;

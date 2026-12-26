@@ -185,8 +185,8 @@ test('audit: phone exchange amount comes before the long bank list',async({page}
 test('profile allocation uses the account valuation and hides the chart when incomplete',async({page})=>{
  await setup(page);let complete=true;
  await page.route('**/api/portfolio',r=>r.fulfill({json:{ok:true,valuation_complete:complete,market_value:complete?'100':'60',items:[{ticker:'HMKB',quantity:'2',market_value:'60',allocation_pct:complete?'60':null},{ticker:'UZTL',quantity:'1',market_value:complete?'40':null,allocation_pct:complete?'40':null}]}}));
- await page.goto('/profile');await expect(page.getByRole('img',{name:'Portfolio allocation'})).toBeVisible();await expect(page.getByTestId('profile-portfolio-preview')).toContainText('60%');
- complete=false;await page.reload();await expect(page.getByTestId('profile-portfolio-preview')).toContainText('HMKB');await expect(page.getByRole('img',{name:'Portfolio allocation'})).toHaveCount(0);
+ await page.goto('/profile');await expect(page.getByTestId('profile-portfolio-preview').locator('.distribution-bar')).toBeVisible();await expect(page.getByTestId('profile-portfolio-preview')).toContainText('60%');
+ complete=false;await page.reload();await expect(page.getByTestId('profile-portfolio-preview')).toContainText('HMKB');await expect(page.getByTestId('profile-portfolio-preview').locator('.distribution-bar')).toHaveCount(0);
 });
 test('issuer directory presents the reference quote table with actual market values',async({page})=>{
  await setup(page);await page.goto('/issuers');const row=page.locator('[data-ticker="HMKB"]');await expect(row.getByRole('rowheader')).toContainText('HMKB');await expect(row.getByRole('cell')).toHaveText(['—','55','+10.00%','4.00M']);

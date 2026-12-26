@@ -70,6 +70,8 @@ export function usePreferences() {
     if (next === chosen.current) return;
     chosen.current = next;
     setChosenTheme(next);
+    // Kept now, not when the silk has fallen: the reader may leave the page before that.
+    localStorage.setItem(THEME_KEY, next);
     drawSilk(() => flushSync(() => showTheme(chosen.current)));
   }, []);
   const toggleTheme = () => setTheme(chosen.current === "dark" ? "light" : "dark");

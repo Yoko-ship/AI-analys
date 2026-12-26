@@ -18,6 +18,7 @@ export function sortMarketRows({
   prepared,
   listed = prepared,
   favOnly,
+  favOrder = null,
   hasFav,
   matchesIndustry,
   search,
@@ -93,6 +94,8 @@ export function sortMarketRows({
     return isFound(row.ticker);
   }).sort((a, b) => {
     if (!sortKeys.length) {
+      // The favourites stand as the reader arranged them (Б.7).
+      if (favOnly && favOrder) return (favOrder.get(a.ticker) ?? Infinity) - (favOrder.get(b.ticker) ?? Infinity) || 0;
       // Over a period the board ranks moves, so a security without one goes last
       // however recently it traded.
       if (changePeriod !== "1d") {

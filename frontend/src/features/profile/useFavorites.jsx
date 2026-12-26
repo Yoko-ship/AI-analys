@@ -1,15 +1,58 @@
 import { useEffect, useRef } from "react";
 import { t } from "../../shared/i18n.jsx";
+import { slideIn, slideOut } from "../../shared/motion/rowExit.js";
 import { trackProductAction } from '../../lib/productActions.js';
 
+const ALERTS = ["price_alert_enabled", "price_alert_above", "price_alert_below", "news_alert_enabled", "report_alert_enabled", "pattern_alert_enabled"];
+
 export function useFavorites({ session: sessionModule, toasts: toastsModule, preferences: preferencesModule, navigation: navigationModule }) {
-  const { token, apiFetch, loadProfile } = sessionModule;
-  const { addToast } = toastsModule;
+  const { token, apiFetch, loadProfile, profile } = sessionModule;
+  const { addToast, offerUndo } = toastsModule;
   const { language } = preferencesModule;
   const { activeView, setActiveView } = navigationModule;
   // A star tapped before signing in (the mobile app reads without an account):
   // kept while the login form is open, dropped when the reader leaves it.
   const waiting = useRef(null);
+  const send = async (path, method, body) => {
+    const response = await apiFetch(path, { method, body: JSON.stringify(body) });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data || data.ok === false) throw new Error(typeof data?.detail === "string" ? data.detail : t(language, "favorites.failed"));
+    return data;
+  };
+  const list = () => (Array.isArray(profile?.favorites) ? profile.favorites : []);
+  const key = ticker => String(ticker || "").trim().toUpperCase();
+
+  /** Adds the share if it is not there; settings not named here are left as they are. */
+  const saveFavorite = async (ticker, companyName, settings, order) => {
+    await send(`/api/favorites/${encodeURIComponent(key(ticker))}`, "PUT", { ...settings, ...(companyName ? { company_name: companyName } : {}), ...(order ? { order } : {}) });
+    await loadProfile();
+  };
+
+  /** The whole list in the order the reader dragged it into. */
+  const reorderFavorites = async (tickers) => {
+    try {
+      await send("/api/favorites/order", "POST", { tickers });
+      await loadProfile();
+    } catch (error) {
+      addToast(error.message, "error");
+    }
+  };
+
+  // What a removal took away, so that «Отменить» can put it back whole: the alerts
+  // the reader had set on the share, and its place in the list.
+  const offerBack = (removed, order) => {
+    const ticker = key(removed.ticker);
+    offerUndo(t(language, "favorites.removed", { ticker }), t(language, "favorites.undo"), async () => {
+      const settings = Object.fromEntries(ALERTS.filter(name => removed[name] !== undefined).map(name => [name, removed[name]]));
+      try {
+        await saveFavorite(ticker, removed.company_name, settings, order);
+        requestAnimationFrame(() => slideIn(ticker));
+      } catch (error) {
+        addToast(error.message, "error");
+      }
+    });
+  };
+
   const handleToggleFavorite = async (ticker, companyName = "") => {
     if (!token) {
       waiting.current = { ticker: String(ticker || "").trim().toUpperCase(), companyName };
@@ -19,16 +62,20 @@ export function useFavorites({ session: sessionModule, toasts: toastsModule, pre
     }
     const normalized = String(ticker || "").trim();
     if (!normalized) return;
+    const before = list();
+    const removed = before.find(item => key(item.ticker) === key(normalized));
     try {
-      const res = await apiFetch("/api/favorites/toggle", {
-        method: "POST",
-        body: JSON.stringify({ ticker: normalized, company_name: companyName || undefined }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Could not update favorites");
+      const data = await send("/api/favorites/toggle", "POST", { ticker: normalized, company_name: companyName || undefined });
       if (data.favorited === true) trackProductAction({ kind: 'favorite', ticker: normalized.toUpperCase(), language });
-      addToast(`${normalized} ${data.favorited ? "saved" : "removed"}`, "success");
-      await loadProfile();
+      if (data.favorited === false) {
+        offerBack(removed || { ticker: normalized, company_name: companyName }, removed && before.map(item => key(item.ticker)));
+        const settle = await slideOut(key(normalized));
+        await loadProfile();
+        settle?.();
+      } else {
+        addToast(t(language, "favorites.added", { ticker: key(normalized) }), "success");
+        await loadProfile();
+      }
     } catch (error) {
       addToast(error.message, "error");
     }
@@ -51,5 +98,5 @@ export function useFavorites({ session: sessionModule, toasts: toastsModule, pre
     })().catch((error) => addToast(error.message, "error"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, activeView]);
-  return { handleToggleFavorite };
+  return { handleToggleFavorite, reorderFavorites, saveFavorite };
 }

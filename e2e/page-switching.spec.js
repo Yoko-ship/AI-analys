@@ -102,7 +102,7 @@ test('the news feed grows as the reader asks for more and leaves distant picture
 
 test('the home page opens with one small summary and leaves the news feed alone', async ({page}) => {
   const site = await openSite(page, '/');
-  await expect(page.locator('.landing-market [role="cell"]').first()).toBeAttached();
+  await expect(page.locator('.landing-market .landing-tile-price').first()).toBeAttached();
   await expect(page.locator('.landing-news-row')).toHaveCount(3);
   expect(site.count('/api/landing')).toBe(1);
   expect(site.count('/api/news/feed')).toBe(0);

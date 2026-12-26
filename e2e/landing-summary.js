@@ -9,7 +9,11 @@ const shares = [
   ['HMKB', 'Hamkorbank', 'Hamkorbank', 'finance', 108, 108, 200190000],
   ['UZTL', 'O‘zbektelekom', 'O‘zbektelekom', 'telecom', 20795, 20800, 97760000],
   ['UZINP', 'O‘zbekinvest', 'O‘zbekinvest, экспортно-импортная страховая компания', 'finance', 3655, 3756, 51900000],
+  ['ALKB', 'Aloqabank', 'Aloqabank', 'finance', 95, 92.5, 41200000],
+  ['IPTB', 'Ipoteka-bank', 'Ипотека-банк', 'finance', 1.32, 1.35, 38700000],
 ];
+// The adjusted closes behind the cards' lines, the oldest first, the last one the session's.
+const closesOf = (price, before, i) => Array.from({ length: 30 }, (_, day) => day === 29 ? price : +(before * (1 + Math.sin(day / 4 + i) * .04)).toFixed(4));
 const isin = i => `UZ70000000${String(i).padStart(2, '0')}`;
 
 export const landingSummary = {
@@ -22,6 +26,7 @@ export const landingSummary = {
     stats: Object.fromEntries(shares.map(([, , , , close_price, , total_value], i) => [isin(i), {
       trade_date: '20261215', total_value, total_qty: 100, trade_count: 50 - i, close_price }])),
     securities: Object.fromEntries(shares.map(([ticker, , name, sector]) => [ticker, { ticker, name, sector, type: 'stock' }])),
+    closes: Object.fromEntries(shares.map(([ticker, , , , price, before], i) => [ticker, closesOf(price, before, i)])),
     companies: shares.map(([ticker, , company_name, sector]) => ({ ticker, company_name, sector })),
   },
   news: [

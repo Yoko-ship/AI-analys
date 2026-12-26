@@ -3,12 +3,15 @@
 .count-up { font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: no-preference) {
   [data-arrive] > .rise-tile { animation: rise-tile .6s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: calc(var(--i, 0) * 80ms); }
+  [data-arrive] > .rise-card { animation: rise-card .6s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: calc(var(--i, 0) * 80ms); }
+  [data-arrive] > .rise-card .spk { animation: draw-line .9s cubic-bezier(.2, .8, .2, 1) .25s backwards; }
   [data-arrive] .grow-bar { transform-box: fill-box; transform-origin: bottom; animation: grow-bar .6s cubic-bezier(.3, 1.4, .5, 1) backwards; animation-delay: calc(var(--i, 0) * 60ms); }
   [data-arrive] .grow-bar.is-below { transform-origin: top; }
   [data-arrive] > .rise-row { animation: rise-row .6s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: calc(var(--i, 0) * 70ms); }
   [data-arrive] > .rise-row .spk { animation: draw-line .9s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: calc(200ms + var(--i, 0) * 70ms); }
 }
 @keyframes rise-tile { from { opacity: 0; transform: perspective(600px) translateY(28px) rotateX(16deg); } }
+@keyframes rise-card { from { opacity: 0; transform: translateY(24px); } }
 @keyframes rise-row { from { opacity: 0; transform: translateY(14px); } }
 @keyframes grow-bar { from { transform: scaleY(0); } }
 @keyframes draw-line { from { clip-path: inset(-4px 100% -4px 0); } to { clip-path: inset(-4px 0 -4px 0); } }
