@@ -18,6 +18,7 @@ from uuid import UUID
 from decimal import Decimal
 from identity.portfolio_math import calculate_ledger, normalize_transaction, json_values
 from server.accounts.portfolio import value_portfolio
+from typing import Annotated
 from typing import Any
 from typing import Literal
 import reporting.exports as report_exports
@@ -97,6 +98,15 @@ class FavoriteUpdateRequest(BaseModel):
     news_alert_enabled: bool | None = None
     report_alert_enabled: bool | None = None
     pattern_alert_enabled: bool | None = None
+
+
+class FavoriteSaveRequest(FavoriteUpdateRequest):
+    company_name: str | None = Field(default=None, max_length=240)
+    order: list[Annotated[str, Field(min_length=1, max_length=40)]] | None = Field(default=None, max_length=1000)
+
+
+class FavoriteOrderRequest(BaseModel):
+    tickers: list[Annotated[str, Field(min_length=1, max_length=40)]] = Field(..., min_length=1, max_length=1000)
 
 
 class PortfolioPositionRequest(BaseModel):
@@ -239,6 +249,19 @@ async def api_favorites_toggle(
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     return {"ok": True, **http._json_safe(result), "favorites": http._json_safe(favorites)}
+
+
+@router.post("/api/favorites/order")
+async def api_favorites_order(
+    payload: FavoriteOrderRequest,
+    current_user: identity_users.WebUser = Depends(auth_access._require_user),
+) -> dict[str, Any]:
+    try:
+        favorites = await asyncio.get_running_loop().run_in_executor(
+            None, partial(identity.web_auth_store.favorites.reorder, current_user.id, payload.tickers))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"ok": True, "count": len(favorites), "favorites": http._json_safe(favorites)}
 
 
 @router.patch("/api/profile/preferences")
@@ -480,6 +503,24 @@ async def api_favorite_update(
         )
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"ok": True, "favorite": http._json_safe(favorite)}
+
+
+@router.put("/api/favorites/{ticker}")
+async def api_favorite_save(
+    ticker: str,
+    payload: FavoriteSaveRequest,
+    current_user: identity_users.WebUser = Depends(auth_access._require_user),
+) -> dict[str, Any]:
+    settings = payload.model_dump(exclude_unset=True)
+    company_name, order = settings.pop("company_name", None), settings.pop("order", None)
+    try:
+        favorite = await asyncio.get_running_loop().run_in_executor(None, partial(
+            identity.web_auth_store.favorites.save_favorite, current_user.id, ticker, company_name, settings, order))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     return {"ok": True, "favorite": http._json_safe(favorite)}

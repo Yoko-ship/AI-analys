@@ -75,7 +75,8 @@ def test_every_route_that_needs_a_person_still_refuses_a_pass(client):
             response = client.request(method, path, headers=headers)
             assert response.status_code in (401, 403, 503), (method, route.path, response.status_code)
             seen.add(route.path)
-    assert {'/api/profile', '/api/favorites', '/api/favorites/toggle', '/api/portfolio', '/api/notifications',
+    assert {'/api/profile', '/api/favorites', '/api/favorites/toggle', '/api/favorites/order',
+            '/api/favorites/{ticker}', '/api/portfolio', '/api/notifications',
             '/api/analyze', '/api/company/{ticker}/forecast', '/api/saved-comparisons',
             '/api/catalog/sync', '/api/market/technical', '/api/auth/me'} <= seen
 

@@ -2,7 +2,8 @@
 
 Everything else about the market needs a session (tests/test_member_access.py).
 The owner approved this exception on 2026-12-17: the session's date, the number
-of issuers, six shares and three headlines, and nothing besides.
+of issuers, the leading shares and three headlines, and nothing besides. The
+acceptance document of 25.12.2026 made them eight, with a small chart each.
 """
 import json
 from pathlib import Path
@@ -50,6 +51,16 @@ def sources(monkeypatch):
     monkeypatch.setattr(landing.securities_store, "get_securities_map", lambda: {
         t: {"ticker": t, "sector": "finance", "type": "bond" if t == "BNDX" else "stock", "logo_url": f"/logos/{t}.svg",
             "director": "private"} for t in TICKERS})
+    def history(isins, days, as_of):
+        calls["history"] = calls.get("history", 0) + 1
+        assert days == landing.CLOSES and f"{as_of:%Y%m%d}" == CASE["session"]
+        if isinstance(state.get("history"), Exception):
+            raise state["history"]
+        return {isin: [{"trade_date": "20261214", "close_price": 10, "turnover": 777, "open_price": 9},
+                       {"trade_date": "20261215", "close_price": 11, "turnover": 778, "open_price": 9}]
+                for isin in isins if isin != "UZ7000000003"}
+
+    monkeypatch.setattr(landing.catalogue_market_store, "get_quote_history", history)
     monkeypatch.setattr(landing.news_store, "get_news_feed", news)
     monkeypatch.setattr(landing, "_summary", None)
     return state, calls
@@ -59,7 +70,7 @@ def read(path="/api/landing"):
     return TestClient(api.app, raise_server_exceptions=False).get(path)
 
 
-def test_the_summary_is_public_and_holds_six_shares_and_three_headlines(sources):
+def test_the_summary_is_public_and_holds_eight_shares_and_three_headlines(sources):
     response = read()
     assert response.status_code == 200
     body = response.json()
@@ -74,7 +85,7 @@ def test_the_summary_carries_only_what_the_page_shows(sources):
     body = read().json()
     market = body["market"]
     assert set(body) == {"ok", "issuers", "market", "news"}
-    assert set(market) == {"trade_date", "stocks", "stats", "securities", "companies"}
+    assert set(market) == {"trade_date", "stocks", "stats", "securities", "companies", "closes"}
     shown = set(CASE["top"])
     isins = {row["isin"] for row in CASE["stocks"] if row["ticker"] in shown}
     assert set(market["securities"]) == {row["ticker"] for row in market["companies"]} == shown
@@ -85,6 +96,8 @@ def test_the_summary_carries_only_what_the_page_shows(sources):
         assert set(row) <= set(landing.STAT_FIELDS)
     for item in body["news"]:
         assert set(item) <= set(landing.NEWS_FIELDS)
+    # The closes alone: no dates, turnover or opens. A share without a history has no line.
+    assert market["closes"] == {ticker: [10, 11] for ticker in shown - {"URTS"}}
     text = json.dumps(body)
     for hidden in ("KVTS", "OLDD", "NEGO", "BNDX", "largest_value", "the whole article", "director", "impact"):
         assert hidden not in text
@@ -103,7 +116,25 @@ def test_either_half_can_fail_without_taking_the_other_down(sources):
     state["board"], state["news"] = {"stocks": CASE["stocks"]}, RuntimeError("no database")
     landing._summary = None
     body = read().json()
-    assert body["news"] is None and len(body["market"]["stocks"]) == 6
+    assert body["news"] is None and len(body["market"]["stocks"]) == 8
+
+
+def test_prices_stand_without_their_charts_and_the_history_is_one_query(sources):
+    state, calls = sources
+    state["history"] = RuntimeError("catalogue is locked")
+    body = read().json()
+    assert body["market"]["closes"] == {} and len(body["market"]["stocks"]) == 8
+    assert calls["history"] == 1
+
+
+def test_the_small_chart_is_restated_after_a_split(monkeypatch):
+    event = {"ticker": "UZMK"}
+    monkeypatch.setattr(landing.catalogue_market_store, "get_quote_history", lambda *_: {
+        "UZ1": [{"trade_date": "20261201", "close_price": 100}, {"trade_date": "20261215", "close_price": 10}]})
+    monkeypatch.setattr(landing.corporate_actions, "adjust_history", lambda points, *_, **__: (
+        [{**points[0], "close_price": 10.0}, points[1]], [event]))
+    assert landing.closes([{"ticker": "UZMK", "isin": "UZ1"}], "20261215") == {"UZMK": [10.0, 10]}
+    assert landing.closes([], "20261215") == landing.closes([{"ticker": "UZMK", "isin": "UZ1"}], None) == {}
 
 
 def test_a_failed_read_is_not_remembered_and_a_good_one_is(sources):
