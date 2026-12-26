@@ -321,7 +321,7 @@ def test_new_prices_do_not_read_the_reports_again(monkeypatch):
     monkeypatch.setattr(service.cbu, "context", lambda **_: {"banks": {}})
     monkeypatch.setattr(service.dividends, "read_snapshot", lambda _t: {})
     monkeypatch.setattr(service, "financial_series", series)
-    monkeypatch.setattr(catalogue_version, "read", lambda: catalogue_version.State(version[0], "", {}, {}, {}))
+    monkeypatch.setattr(catalogue_version, "read", lambda: catalogue_version.State(version[0], {}, {}, {}, {}))
     monkeypatch.setattr(histories, "now", lambda: clock[0])
 
     def up():

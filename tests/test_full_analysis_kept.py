@@ -326,3 +326,7 @@ def test_the_answer_says_where_its_time_went(page):
     page.revision = ('figures', 'files', 'a decision')
     changed = page.get().headers['server-timing']
     assert 'decisions' in changed and 'make;dur=' in changed
+    page.revision = ({'day': '1', 'catalog_ratios': '1', 'facts': '1'}, 'files', 'a decision')
+    page.get()
+    page.revision = ({'day': '1', 'catalog_ratios': '2', 'facts': '1'}, 'files', 'a decision')
+    assert 'desc="catalog_ratios"' in page.get().headers['server-timing'], 'which table of the figures'

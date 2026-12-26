@@ -124,7 +124,7 @@ def report_on_postgres(monkeypatch):
 
 def _figures(key):
     from catalogue.version import State
-    return State(key, key, {}, {}, {})
+    return State(key, {'day': key}, {}, {}, {})
 
 
 def _read(standard='nsbu', scope='separate'):

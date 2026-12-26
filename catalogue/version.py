@@ -51,7 +51,7 @@ class State:
     """The figures as they are: `key` for all of them, the rest to tell one
     company's from the others' (`of`)."""
     key: str
-    common: str
+    common: dict[str, str]  # the day, and each table read for all → its digest
     rows: dict[str, dict[str, str]]  # table → ticker → digest of its rows
     forms: dict[str, str]  # organisation → its filed forms
     tickers: dict[str, set[str]]  # organisation → its tickers
@@ -162,7 +162,7 @@ def fingerprint() -> str:
 def read() -> State:
     """`fingerprint` with what `of` needs beside it."""
     digest = hashlib.sha256(date.today().isoformat().encode())
-    common, rows, tickers = [date.today().isoformat()], {}, defaultdict(set)
+    common, rows, tickers = {'day': date.today().isoformat()}, {}, defaultdict(set)
     forms = defaultdict(list)
     c = get_catalog_conn()
     try:
@@ -178,15 +178,14 @@ def read() -> State:
             content, own = _digests(found, None if table in _COMMON else _OWNER[table])
             digest.update(f'{table}:{content};'.encode())
             if table in _COMMON:
-                common.append(content)
+                common[table] = content
             else:
                 rows[table] = own
             for row in found:
                 if row.get('org_id'):
                     tickers[str(row['org_id']).strip()].add(str(row['ticker'] or '').upper())
-        decided = _rows_of(c, present, _REVIEW_TABLES)
-        digest.update(decided.encode())
-        common.append(decided)
+        common['decisions'] = _rows_of(c, present, _REVIEW_TABLES)
+        digest.update(common['decisions'].encode())
         if 'financial_form_heads' in present:
             for row in c.execute("SELECT issuer_id,period_end,version_id FROM financial_form_heads "
                                  "WHERE standard='NSBU' AND scope='separate' ORDER BY issuer_id,period_end"):
@@ -195,12 +194,12 @@ def read() -> State:
                 forms[str(row['issuer_id'])].append(line)
     finally:
         c.close()
-    return State(digest.hexdigest(), ''.join(common), rows, {org: _sha(own) for org, own in forms.items()}, dict(tickers))
+    return State(digest.hexdigest(), common, rows, {org: _sha(own) for org, own in forms.items()}, dict(tickers))
 
 
-def of(issuer, state: State | None = None) -> str:
-    """`fingerprint` of what one company's pages are made of: its own rows, those
-    of its other share classes, and what is common to all. The hourly reading of
+def of(issuer, state: State | None = None) -> dict[str, str]:
+    """`fingerprint` of what one company's pages are made of, table by table: its
+    own rows, those of its other share classes, and what is common to all. The hourly reading of
     the report list changes one company after another; under one key each change
     dropped every kept analysis (production, 2026-12-26)."""
     state = state or read()
@@ -208,8 +207,8 @@ def of(issuer, state: State | None = None) -> str:
     names = {str(name).upper() for name in (issuer['ticker'], *(issuer.get('tickers') or ()))} | state.tickers.get(org, set())
     if code := _issuer_code(issuer.get('isin')):
         names |= _classes(state).get(code, set())
-    return _sha([state.common, state.forms.get(org, ''),
-                 *(f"{table}|{name}|{own.get(name, '')}" for table, own in state.rows.items() for name in names)])
+    return {**state.common, 'financial_form_heads': state.forms.get(org, ''),
+            **{table: _sha(f"{name}|{own.get(name, '')}" for name in names) for table, own in state.rows.items()}}
 
 
 def _issuer_code(isin) -> str | None:

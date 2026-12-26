@@ -206,12 +206,22 @@ def _current(key, revision, note=None):
     if kept is None:
         note['why'] = 'new'
     elif kept.revision != revision:
-        note['why'] = '+'.join(name for name, was, now in zip(('figures', 'files', 'decisions'), kept.revision, revision) if was != now)
+        note['why'] = _moved(kept.revision, revision)
     elif not _unchanged(kept.workbooks):
         note['why'] = 'workbooks'
     else:
         return kept
     return None
+
+
+def _moved(was, now):
+    """What changed between two revisions, the figures table by table."""
+    (old, *_), (new, *_) = was, now
+    tables = isinstance(old, dict) and isinstance(new, dict)
+    return '+'.join([
+        *(name for name in ({**old, **new} if tables else ()) if old.get(name) != new.get(name)),
+        *(name for name, a, b in zip(('figures', 'files', 'decisions'), was, now)
+          if a != b and not (tables and name == 'figures'))])
 
 
 def _unchanged(files):
