@@ -802,7 +802,7 @@ body[data-theme="light"] .bank-metric-cell {
   position: fixed;
   top: 20px;
   right: 20px;
-  z-index: 80;
+  z-index: 1250; /* over the card beside the board (90) and the pill (1200) */
   display: grid;
   gap: 10px;
   width: min(360px, calc(100vw - 40px));

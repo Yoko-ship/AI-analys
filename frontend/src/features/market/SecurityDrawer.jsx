@@ -98,7 +98,7 @@ export function SecurityDrawer({row, security, lang, anchor, isFavorite, changeO
       {DRAWER_FIGURES.map(key => {
         // The cell of the board itself, so a figure and its note cannot differ from the row's.
         const cell = CELL_OF[key](row).props;
-        return <div key={key} title={cell.title}><dt>{LABEL_OF[key]}</dt><dd>{cell.children}</dd></div>;
+        return <div key={key} title={cell.title}><dt>{copy.money[key] || LABEL_OF[key]}</dt><dd>{cell.children}</dd></div>;
       })}
     </dl>
   </aside>, document.body);

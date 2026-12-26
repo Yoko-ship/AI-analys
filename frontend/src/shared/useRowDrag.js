@@ -5,6 +5,7 @@ import { moveTo, slotAt, sortByIds } from "../lib/rowOrder.js";
 import "./rowDrag.css";
 
 const EASE = "cubic-bezier(.2,.8,.2,1)", SLIDE = 350;
+const GROWTH = 16; // px a lifted row gains at most: 3% of a wide table would push its handle out of view
 const EDGE = 70; // px from the edge of the screen where a held row scrolls the page
 
 const WORDS = {
@@ -65,7 +66,7 @@ export function useRowDrag({ box, ids, onOrder, language }) {
     handle.focus({ preventScroll: true });
     handle.setPointerCapture(event.pointerId);
     const boxes = rows.map(item => { const r = item.getBoundingClientRect(); return { top: r.top + scrolled(), height: r.height }; });
-    const start = event.clientY + scrolled(), list = scrolls();
+    const start = event.clientY + scrolled(), list = scrolls(), scale = 1 + Math.min(.03, GROWTH / row.offsetWidth);
     let pointer = event.clientY, slot = index, frame = 0;
     row.classList.add("is-lifted");
     box.current.classList.add("is-reordering");
@@ -73,7 +74,7 @@ export function useRowDrag({ box, ids, onOrder, language }) {
       // The row stays within its list: past the first and the last place there is nothing.
       const last = boxes.at(-1), lowest = boxes[0].top - boxes[index].top, highest = last.top + last.height - boxes[index].top - boxes[index].height;
       const zoom = rootZoom(), shift = Math.max(lowest, Math.min(highest, pointer + scrolled() - start));
-      row.style.transform = `translateY(${shift / zoom}px) scale(1.03)`;
+      row.style.transform = `translateY(${shift / zoom}px) scale(${scale})`;
       slot = slotAt(boxes, index, shift);
       rows.forEach((item, i) => {
         if (item === row) return;

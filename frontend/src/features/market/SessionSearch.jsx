@@ -39,6 +39,8 @@ export function SessionSearch({lang, day, rows, securities, query, onQueryChange
   // companies, before anything is typed too. A phone keeps the short list of hits.
   const panel = Boolean(industries);
   const [sectors, setSectors] = React.useState([]);
+  // A sector is pressed in the panel and seen only there, so it goes when the panel does.
+  React.useEffect(() => { if (!open) setSectors([]); }, [open]);
   const sectorOf = React.useMemo(() => {
     const of = new Map((industries || []).flatMap(({sector, groups}) => groups.flatMap(group => group.rows.map(row => [row.ticker, sector]))));
     return ticker => of.get(ticker);

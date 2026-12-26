@@ -261,8 +261,8 @@ html:not([data-theme="light"]) .lp-layer-night { -webkit-mask-position: 0 0; mas
   .landing-stack .landing-steps::after { content: ""; display: block; height: 30vh; }
   .landing-view .landing-stack .landing-steps h3 { margin: auto 0 10px; font-size: clamp(24px, 2.4vw, 34px); }
   .landing-stack .landing-steps p { max-width: 34ch; font-size: 18px; }
+  html[data-theme="light"] .landing-stack .landing-steps li { box-shadow: 0 -10px 30px rgba(70, 50, 20, .1); }
 }
-html[data-theme="light"] .landing-stack .landing-steps li { box-shadow: 0 -10px 30px rgba(70, 50, 20, .1); }
 
 .landing-khwarizmi { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; min-height: 80vh; }
 .landing-khwarizmi figure { justify-self: center; width: min(30vw, 340px); transform: rotate(-4deg); }
@@ -309,7 +309,9 @@ html[data-theme="light"] .landing-view { --ln-up: #08734f; --ln-down: #b93835; -
   .landing-view .landing-tiles { gap: 10px; }
   .landing-tile { padding: 14px 14px 12px; }
   .landing-tile--empty { height: 188px; }
-  .landing-tile-price strong { font-size: 19px; }
+  /* Two cards in a row: the longest price, «492 974,27 сум», still fits its card. */
+  .landing-tile-price strong { font-size: clamp(13px, 4.1vw, 19px); }
+  .landing-tile-price small { font-size: 11px; }
   .landing-tile-change { flex-wrap: wrap; }
 }
 .landing-view .landing-source { margin: 14px 6px 0; color: var(--ln-muted); font-size: 14px; }
@@ -377,7 +379,7 @@ html[data-theme="light"] .landing-view { --ln-up: #08734f; --ln-down: #b93835; -
   .landing-tiles.landing-awaiting { margin-bottom: 122px; }
   .landing-news-list.landing-awaiting { min-height: 480px; }
 }
-@media (max-width: 360px) { .landing-hero .lv-h1 { font-size: 34px; } .landing-tile-price strong { font-size: 17px; } }
+@media (max-width: 360px) { .landing-hero .lv-h1 { font-size: 34px; } }
 /* A low laptop window: the opening tightens so the title clears the header. */
 @media (min-width: 641px) and (max-height: 799px) {
   .landing-panel { padding: 96px var(--ln-pad) 36px; }

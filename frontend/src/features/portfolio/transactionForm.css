@@ -17,6 +17,9 @@
   width: 190px; min-height: 54px; padding: 0 4px; border: 0; border-bottom: 1px solid var(--border-hover); border-radius: 0; background: none; color: var(--text);
   font: 600 32px/1 Unbounded, Onest, sans-serif; letter-spacing: -.03em; text-align: center; font-variant-numeric: tabular-nums; appearance: textfield;
 }
+/* The dark theme boxes every field with !important (styles/landing-inputs.css); this one has a line only. */
+html body[data-theme="dark"] .portfolio-form .trade-stepper input { border: 0 !important; border-bottom: 1px solid var(--border-hover) !important; background: none !important; box-shadow: none !important; }
+html body[data-theme="dark"] .portfolio-form .trade-stepper input:focus { border-bottom-color: var(--accent) !important; box-shadow: 0 1px 0 var(--accent) !important; }
 .portfolio-form .trade-stepper input::-webkit-inner-spin-button { display: none; }
 .portfolio-form .trade-stepper input:focus { outline: 0; border-bottom-color: var(--accent); box-shadow: 0 1px 0 var(--accent); }
 .portfolio-form .trade-sum { margin: 18px 0 0; color: var(--muted); font-size: 14px; text-align: center; }

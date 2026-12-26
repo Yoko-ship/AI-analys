@@ -2,6 +2,7 @@ import React from 'react';
 import {ModalDialog} from '../../shared/ModalDialog.jsx';
 import {marketDisplayPrice} from '../../shared/marketModel.jsx';
 import {formatMarketNumber} from '../../shared/format.jsx';
+import {failureText} from '../../lib/requestError.js';
 import {alertCopy} from './alertCopy.js';
 import './priceAlert.css';
 
@@ -27,7 +28,7 @@ export function PriceAlertDialog({ticker: given, lang, rows, favorites, hasProAc
   const send = async (settings, message) => {
     setBusy(true); setError('');
     try { await onSave(upper(ticker), row?.name || favorite?.company_name, settings, message); }
-    catch (failure) { setError(failure.message || copy.failed); setBusy(false); }
+    catch (failure) { setError(failureText(failure, copy.failed)); setBusy(false); }
   };
   const submit = event => {
     event.preventDefault();
@@ -38,6 +39,8 @@ export function PriceAlertDialog({ticker: given, lang, rows, favorites, hasProAc
     else send({price_alert_enabled: true, price_alert_above: above, price_alert_below: below}, copy.saved(upper(ticker)));
   };
   const last = row && marketDisplayPrice(row);
+  const above = price(form.above), below = price(form.below);
+  const met = !last ? null : above !== null && last >= above ? copy.metAbove : below !== null && last <= below ? copy.metBelow : null;
   return <ModalDialog title={copy.title} closeLabel={copy.close} onClose={onClose} busy={busy}>
     <form className="price-alert" onSubmit={submit}>
       {given ? <p className="price-alert-share"><b>{given}</b> <span>{row?.name || favorite?.company_name}</span></p>
@@ -49,6 +52,7 @@ export function PriceAlertDialog({ticker: given, lang, rows, favorites, hasProAc
         <label className="modal-field">{copy.below}<input type="number" min="0" step="any" inputMode="decimal" {...field('below')} /></label>
       </div>
       {(row && !favorite || !hasProAccess || pricesMuted) && <p className="price-alert-note">{[row && !favorite && copy.adds, !hasProAccess ? copy.pro : pricesMuted && copy.muted].filter(Boolean).join(' ')}</p>}
+      {met && <p className="price-alert-note" role="status">{met}</p>}
       {error && <p className="price-alert-error" role="alert">{error}</p>}
       <div className="modal-dialog-actions">
         <button type="submit" className="is-primary" disabled={busy}>{busy ? copy.saving : copy.save}</button>

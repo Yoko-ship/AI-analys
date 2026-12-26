@@ -670,8 +670,9 @@ select:focus-visible {
   color: #fff;
 }
 
-/* Smooth Page Transitions */
-.content > * {
+/* Smooth Page Transitions. :where() gives the rule no weight, so that a pill, a toast or a
+   dialog that has its own entrance keeps it. */
+:where(.content > *) {
   animation: content-fade-in 0.4s var(--ease-out);
 }
 

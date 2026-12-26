@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { t } from "../../shared/i18n.jsx";
 import { slideIn, slideOut } from "../../shared/motion/rowExit.js";
+import { failureText } from '../../lib/requestError.js';
 import { trackProductAction } from '../../lib/productActions.js';
 
 const ALERTS = ["price_alert_enabled", "price_alert_above", "price_alert_below", "news_alert_enabled", "report_alert_enabled", "pattern_alert_enabled"];
@@ -14,9 +15,10 @@ export function useFavorites({ session: sessionModule, toasts: toastsModule, pre
   // kept while the login form is open, dropped when the reader leaves it.
   const waiting = useRef(null);
   const send = async (path, method, body) => {
-    const response = await apiFetch(path, { method, body: JSON.stringify(body) });
+    const failed = t(language, "favorites.failed");
+    const response = await apiFetch(path, { method, body: JSON.stringify(body) }).catch(error => { throw new Error(failureText(error, failed)); });
     const data = await response.json().catch(() => null);
-    if (!response.ok || !data || data.ok === false) throw new Error(typeof data?.detail === "string" ? data.detail : t(language, "favorites.failed"));
+    if (!response.ok || !data || data.ok === false) throw new Error(typeof data?.detail === "string" ? data.detail : failed);
     return data;
   };
   const list = () => (Array.isArray(profile?.favorites) ? profile.favorites : []);

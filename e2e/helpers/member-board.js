@@ -17,11 +17,11 @@ export const closes = Array.from({length:270}, (_, i) => {
 });
 const favourite = (ticker, extra = {}) => ({ticker, company_name:`${ticker} issuer`, price_alert_enabled:false, price_alert_above:null, price_alert_below:null, news_alert_enabled:true, report_alert_enabled:true, pattern_alert_enabled:false, ...extra});
 
-export async function openMemberBoard(page, {favorites = ['HMKB', 'UZMK', 'UZTL'], board = shares, pro = true, path = '/market', notifications = [], language = 'ru', extra} = {}) {
+export async function openMemberBoard(page, {favorites = ['HMKB', 'UZMK', 'UZTL'], board = shares, pro = true, admin = false, path = '/market', notifications = [], language = 'ru', extra} = {}) {
   const server = {favorites: favorites.map(item => typeof item === 'string' ? favourite(item) : favourite(item.ticker, item)), calls:[]};
   const errors = await openBoard(page, ['change', 'volume', 'date', 'mktCap'], null, '2026-12-25T11:12:00Z', board);
   await page.evaluate(value => localStorage.setItem('uz_stock_analyzer_language', value), language);
-  const user = {id:1, email:'market@example.test', full_name:'QA', pro_access:pro};
+  const user = {id:1, email:'market@example.test', full_name:'QA', pro_access:pro, is_admin:admin};
   await page.route('**/api/auth/me', route => route.fulfill({json:{user}}));
   await page.route('**/api/profile', route => route.fulfill({json:{ok:true, user, favorites:server.favorites, preferences:{saved_screeners:[]}}}));
   await page.route('**/api/notifications', route => route.fulfill({json:{ok:true, count:notifications.length, items:notifications}}));

@@ -2,6 +2,7 @@ import React from 'react';
 import { still } from '../../shared/motion/arrival.js';
 import { formatMarketNumber } from '../../lib/numberFormat.js';
 import { QUICK, changeUnit, shownAmount, stepShares, tradeSum, typedShares } from '../../lib/tradeAmount.js';
+import { failureText } from '../../lib/requestError.js';
 import { portfolioError } from './copy.js';
 import './transactionForm.css';
 
@@ -42,7 +43,7 @@ function Amount({ shares, onChange, text }) {
 
 /** `start` fills a new record in: the share and price of the row or card it was opened from.
  *  `bare` leaves the frame and the title to the dialog around it. */
-export function TransactionForm({ transaction, start = null, bare = false, lang, instruments, apiFetch, text, onCancel, onSaved, beginMutation, endMutation }) {
+export function TransactionForm({ transaction, start = null, priceOf = null, bare = false, lang, instruments, apiFetch, text, onCancel, onSaved, beginMutation, endMutation }) {
   const [form, setForm] = React.useState(() => ({
     ticker: transaction?.ticker || start?.ticker || '', kind: transaction?.kind || 'buy',
     trade_date: transaction?.trade_date || tashkentDate(), quantity: String(transaction?.quantity ?? ''),
@@ -57,6 +58,16 @@ export function TransactionForm({ transaction, start = null, bare = false, lang,
   // A share already named leaves only its amount to say.
   React.useEffect(() => { (start?.ticker ? amount.current?.querySelector('input') : ticker.current)?.focus(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const field = name => ({ value: form[name], onChange: e => setForm(prev => ({ ...prev, [name]: e.target.value })) });
+  // Naming a share fills in its price, until the reader writes a price of their own.
+  const filled = React.useRef('');
+  const nameTicker = event => {
+    const name = event.target.value, known = priceOf?.(name.trim().toUpperCase());
+    setForm(prev => {
+      const price = prev.price === '' || prev.price === filled.current ? String(known ?? '') : prev.price;
+      if (price !== prev.price) filled.current = price;
+      return { ...prev, ticker: name, price };
+    });
+  };
   const opening = form.kind === 'opening';
   const dividend = form.kind === 'dividend';
   const submit = async event => {
@@ -76,7 +87,7 @@ export function TransactionForm({ transaction, start = null, bare = false, lang,
       const body = await response.json().catch(() => null);
       if (!response.ok || !body?.ok) throw new Error(portfolioError(response, body, text));
       await onSaved();
-    } catch (err) { setError(err.message || text('failed')); }
+    } catch (err) { setError(failureText(err, text('failed'))); }
     finally { endMutation(); busy.current = false; setSaving(false); }
   };
   const sum = tradeSum(form.quantity, form.price);
@@ -89,7 +100,7 @@ export function TransactionForm({ transaction, start = null, bare = false, lang,
           <label className="field"><span>{text('kind')}</span><select {...field('kind')}>
             {['buy', 'sell', 'dividend', 'opening'].map(kind => <option value={kind} key={kind}>{text(kind)}</option>)}
           </select></label>
-          <label className="field"><span>{text('ticker')}</span><input ref={ticker} required list="portfolio-instruments" maxLength={40} autoComplete="off" placeholder="AGBA" {...field('ticker')} /></label>
+          <label className="field"><span>{text('ticker')}</span><input ref={ticker} required list="portfolio-instruments" maxLength={40} autoComplete="off" placeholder="AGBA" value={form.ticker} onChange={nameTicker} /></label>
           <datalist id="portfolio-instruments">{instruments.map(item => <option key={item.ticker} value={item.ticker}>{item.name}</option>)}</datalist>
           {!opening && <label className="field"><span>{text('tradeDate')}</span><input required type="date" min="1900-01-01" max={tashkentDate()} {...field('trade_date')} /></label>}
           {dividend ? <label className="field"><span>{text('amount')}</span><input required type="number" min="0.000001" max="1000000000000" step="0.000001" {...field('amount')} /></label> : <>

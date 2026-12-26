@@ -152,7 +152,7 @@
 .profile-reference-grid [data-testid="account-security-summary"] {grid-column:2;grid-row:3;}
 .profile-reference-grid>.pf-lower {grid-column:1 / -1;padding:0;}
 /* The sides leave room for the lifted row, which is a little wider than the list. */
-.pf .pf-watch-list {max-height:440px;overflow:auto;margin-inline:-14px;padding-inline:14px;}
+.pf .pf-watch-list {max-height:440px;overflow:auto;margin-inline:-22px;padding-inline:22px;}
 .pf .pf-watch-main {font-family:inherit;}
 .pf .pf-hero h1 {font-family:var(--concept-title);font-weight:800;}
 .pf .pf-hero {min-height:148px;margin-top:0;box-shadow:none;}

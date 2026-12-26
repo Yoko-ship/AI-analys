@@ -26,7 +26,7 @@ const copy = {
   less: ['Меньше', 'Kamroq', 'Less'],
   moreOf: ['Больше', 'Ko‘proq', 'More'],
   quick: ['Быстрые количества', 'Tez tanlash', 'Quick amounts'],
-  lot: ['лот 100 шт.', 'lot 100 dona', 'a lot is 100 shares'],
+  lot: ['лот 100 шт.', 'lot 100 dona.', 'a lot is 100 shares.'],
   sum: ['Сумма', 'Summa', 'Total'],
   uzs: ['сум', 'so‘m', 'UZS'],
   others: ['Другие', 'Boshqalar', 'Others'],

@@ -20,7 +20,7 @@
 
 /* A page arrives softly rather than snapping in. Opacity only: a transform
    would re-anchor the fixed and sticky parts of the page while it runs. */
-.content > * { animation: page-arrives .18s ease-out; }
+:where(.content > *) { animation: page-arrives .18s ease-out; }
 html[data-landing-prerendered] .content > .landing-view { animation: none; }
 @keyframes page-arrives { from { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) {

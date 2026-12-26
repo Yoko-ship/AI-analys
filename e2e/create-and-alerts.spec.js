@@ -7,8 +7,26 @@ const items = page => page.getByRole('menuitem');
 const rest = page => page.waitForTimeout(700);
 test.beforeEach(({page}) => page.setViewportSize({width:1440, height:900}));
 
+const comparison = page => page.route('**/api/company-comparison**', route => {
+  const url = new URL(route.request().url()), companies = shares.map(({ticker, name}) => ({ticker, name, family:'bank'}));
+  if (url.pathname.endsWith('/options')) return route.fulfill({json:{ok:true, companies, periods:['2026Q3']}});
+  const named = url.searchParams.get('tickers').split(',');
+  return route.fulfill({json:{ok:true, standard:'NSBU', scope:'separate', period:'2026Q3', companies:companies.filter(item => named.includes(item.ticker)).map(item => ({...item, status:'available', metrics:{}}))}});
+});
+
+for (const [width, language, admin] of [[1280, 'ru', false], [1366, 'uz', false], [1280, 'en', false], [1366, 'ru', true], [1280, 'uz', true]]) {
+  test(`the button is written out and clear of the menu at ${width}px (${language}${admin ? ', administrator' : ''})`, async ({page}) => {
+    await page.setViewportSize({width, height:800});
+    await openMemberBoard(page, {language, admin});
+    expect(await page.locator('.create-word').evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThan(30);
+    const nav = await page.locator('.topbar-nav').boundingBox(), end = await page.locator('.topbar-actions').boundingBox();
+    expect(end.x).toBeGreaterThan(nav.x + nav.width + 8);
+    expect(end.x + end.width).toBeLessThanOrEqual(width);
+  });
+}
+
 test('the create menu offers a trade, a price alert and a comparison', async ({page}, info) => {
-  const {errors} = await openMemberBoard(page);
+  const {errors} = await openMemberBoard(page, {extra:comparison});
   await create(page).click();
   await expect(items(page)).toHaveText(['Добавить сделку', 'Уведомление по цене', 'Сравнить две бумаги']);
   await rest(page);
@@ -27,7 +45,14 @@ test('the create menu offers a trade, a price alert and a comparison', async ({p
   await page.keyboard.press('Enter');
   await expect(items(page).first()).toBeFocused();
   await items(page).last().click();
-  await expect(page).toHaveURL(/\/compare/);
+  // Two shares the reader names, not a ready set of three.
+  const picker = page.getByRole('dialog', {name:/Выберите компанию/});
+  await expect(picker).toHaveAccessibleName('Выберите компанию · 1 / 2');
+  await picker.getByRole('button', {name:/HMKB/}).click();
+  await expect(picker).toHaveAccessibleName('Выберите компанию · 2 / 2');
+  await picker.getByRole('button', {name:/UZTL/}).click();
+  await expect(picker).toHaveCount(0);
+  await expect(page).toHaveURL(/\/compare\?companies=HMKB%2CUZTL&/);
   expect(errors).toEqual([]);
 });
 
@@ -36,8 +61,11 @@ test('a trade is counted in shares or lots, with − and + and the sum', async (
   await create(page).click();
   await items(page).first().click();
   const dialog = page.getByRole('dialog', {name:/сделк|операц/i});
+  // A named share brings its price; a price of the reader's own stays.
+  await dialog.getByLabel('Тикер', {exact:true}).fill('UZMK');
+  await expect(dialog.getByLabel(/^Цена/)).toHaveValue('7800');
   await dialog.getByLabel('Тикер', {exact:true}).fill('HMKB');
-  await dialog.getByLabel(/^Цена/).fill('109.3');
+  await expect(dialog.getByLabel(/^Цена/)).toHaveValue('109.3');
   const amount = dialog.getByLabel('Количество', {exact:true});
   await dialog.getByRole('button', {name:'1000', exact:true}).click();
   await expect(amount).toHaveValue('1000');
@@ -80,7 +108,10 @@ test('an alert from the menu takes a ticker, and says when the plan does not del
   await dialog.getByLabel('Тикер').fill('hmkb');
   await expect(dialog).toContainText('109,3 UZS');
   await expect(dialog).toContainText('на тарифе Pro');
+  await dialog.getByLabel(/выше/).fill('100');
+  await expect(dialog).toContainText('Цена уже выше этой');
   await dialog.getByLabel(/выше/).fill('120');
+  await expect(dialog).not.toContainText('Цена уже выше этой');
   await dialog.getByRole('button', {name:'Сохранить'}).click();
   await expect(dialog).toHaveCount(0);
   expect(server.favorites[0]).toMatchObject({ticker:'HMKB', price_alert_enabled:true, price_alert_above:120});
@@ -93,6 +124,8 @@ test('the pill tells of a favourite that moved more than 5%, once', async ({page
   await expect(pill).toContainText('UZMK');
   await expect(pill).toContainText('Изменение больше 5%');
   await expect(pill.locator('.island-change')).toHaveText(/^[-−]10,33%$/);
+  // It drops from above the header, whatever entrance the pages beside it have.
+  await expect(pill).toHaveCSS('animation-name', 'island-in');
   await rest(page);
   await page.waitForTimeout(400);
   await page.screenshot({path:info.outputPath('island.png')});
@@ -162,4 +195,47 @@ test('less motion: the menu, the pill and the dialogs come without moving', asyn
   await create(page).click();
   await expect(items(page)).toHaveCount(3);
   for (const part of ['.island', '.create-wrap']) expect(await page.locator(part).evaluate(el => el.getAnimations({subtree:true}).filter(run => run.effect.getTiming().duration > 1).length)).toBe(0);
+});
+
+test('a lost connection is told in the reader’s language, and nothing typed is lost', async ({page}) => {
+  await openMemberBoard(page, {extra:async page => {
+    await page.route('**/api/portfolio/transactions**', route => route.abort());
+    await page.route('**/api/favorites/*', route => route.abort());
+  }});
+  await create(page).click();
+  await items(page).first().click();
+  const dialog = page.locator('dialog[open]');
+  await dialog.getByLabel('Тикер', {exact:true}).fill('HMKB');
+  await dialog.getByLabel('Количество', {exact:true}).fill('5');
+  await dialog.locator('button[type=submit]').click();
+  await expect(dialog.getByRole('alert')).toHaveText('Не удалось сохранить. Повторите попытку.');
+  await expect(dialog.getByLabel('Количество', {exact:true})).toHaveValue('5');
+  await page.keyboard.press('Escape');
+  await create(page).click();
+  await items(page).nth(1).click();
+  await dialog.getByLabel('Тикер').fill('HMKB');
+  await dialog.getByLabel(/выше/).fill('120');
+  await dialog.getByRole('button', {name:'Сохранить'}).click();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await expect(dialog.getByRole('alert')).not.toContainText('fetch');
+});
+
+test('a message is read over the card, and a sector goes with its panel', async ({page}) => {
+  await openMemberBoard(page, {favorites:['UZTL']});
+  await page.locator('.market-table-wrap tbody tr', {has:page.locator('[data-track-ticker="HMKB"]')}).locator('td').nth(2).click();
+  await page.locator('.security-drawer').getByRole('button', {name:'В избранное'}).click();
+  const toast = page.locator('.toast');
+  await expect(toast).toContainText('HMKB');
+  await expect(page.locator('.security-drawer')).toBeVisible();
+  await rest(page);
+  expect(await toast.evaluate(el => { const box = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)); })).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.security-drawer')).toHaveCount(0);
+  const search = page.locator('.market-hero-search input'), sector = page.locator('.market-session-sectors button').first();
+  await page.keyboard.press('/');
+  await sector.click();
+  await expect(sector).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await search.click();
+  await expect(sector).toHaveAttribute('aria-pressed', 'false');
 });

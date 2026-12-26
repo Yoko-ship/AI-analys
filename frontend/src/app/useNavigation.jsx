@@ -189,9 +189,15 @@ export function useNavigation({ language } = {}) {
     if (activeView === "news") window.dispatchEvent(new PopStateEvent("popstate"));
     else setActiveView("news");
   };
+  /** An empty comparison that asks for its two shares, for «Сравнить две бумаги». */
+  const openNewComparison = React.useCallback(() => {
+    window.history.pushState({ view: "companyCompare" }, "", localizedPath("/compare?companies=&choose=2", languageRef.current));
+    if (shownNow.current.activeView === "companyCompare") window.dispatchEvent(new PopStateEvent("popstate"));
+    else setActiveView("companyCompare");
+  }, [setActiveView]);
   const openSavedScreener = id => {
     window.history.pushState({view:'market'},'',localizedPath(`/market?screener=${encodeURIComponent(id)}`,languageRef.current));
     setActiveView('market');
   };
-  return { openSavedScreener, activeView, adminSection, backToNewsCalendar, openNewsTab, chartState, companyTicker, newsId, openAnnouncementArticle, openBondPage, openChartPage, openCompanyPage, openNewsArticle, prevView, setActiveView, setAdminSection };
+  return { openNewComparison, openSavedScreener, activeView, adminSection, backToNewsCalendar, openNewsTab, chartState, companyTicker, newsId, openAnnouncementArticle, openBondPage, openChartPage, openCompanyPage, openNewsArticle, prevView, setActiveView, setAdminSection };
 }

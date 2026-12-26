@@ -5,12 +5,12 @@ import { TransactionForm } from './TransactionForm.jsx';
 import { portfolioChanged, usePortfolio } from './usePortfolio.js';
 
 /** The portfolio's own record form over any page: from a row, its card or «+ Создать». */
-export function TradeDialog({ start, lang, apiFetch, onSaved, onClose }) {
+export function TradeDialog({ start, priceOf, lang, apiFetch, onSaved, onClose }) {
   const text = portfolioCopy(lang);
   const { data, loading, refreshError, refresh } = usePortfolio(apiFetch, true);
   const [saving, setSaving] = React.useState(false);
   return <ModalDialog title={text('record')} closeLabel={text('cancel')} onClose={onClose} busy={saving} wide>
-    {data ? <TransactionForm bare start={start} lang={lang} instruments={data.instruments || []} apiFetch={apiFetch} text={text} onCancel={onClose}
+    {data ? <TransactionForm bare start={start} priceOf={priceOf} lang={lang} instruments={data.instruments || []} apiFetch={apiFetch} text={text} onCancel={onClose}
       beginMutation={() => setSaving(true)} endMutation={() => setSaving(false)}
       onSaved={() => { portfolioChanged(); onSaved(text('saved')); }} />
       : loading ? <p role="status">{text('loading')}</p>
