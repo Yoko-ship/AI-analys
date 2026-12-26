@@ -301,6 +301,8 @@ async def api_admin_issuer(ticker: str,
     first and the panel would be reporting its own bug.
     """
     import admin_data
+    from catalogue import switches
+    from unified import periods
 
     ticker = ticker.upper()
     inputs = await market_valuations._market_inputs()
@@ -323,6 +325,8 @@ async def api_admin_issuer(ticker: str,
                                    or meta.get("shares_outstanding")),
         })
     fin = next((inputs["financials"].get(t) for t in tickers if inputs["financials"].get(t)), None)
+    if switches.unified():  # the row as the board counted it
+        fin = periods.settle(fin)
     rat = next((inputs["ratios"].get(t) for t in tickers if inputs["ratios"].get(t)), None)
     ledger = admin_data.issuer_ledger(key, classes, fin, rat)
     # What the SHOP WINDOW currently publishes for the same issuer, so the two

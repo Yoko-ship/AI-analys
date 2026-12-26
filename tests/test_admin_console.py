@@ -261,3 +261,14 @@ class TestWhoWasDueToFile:
         cal = admin_data.disclosure_calendar(
             {"HMKB": (2026, 2), "QZSM": (2026, 1), "UZMT": (2019, 0)}, self.TODAY)
         assert [r["ticker"] for r in cal["items"]] == ["UZMT", "QZSM", "HMKB"]
+
+
+def test_the_worksheet_says_why_the_prior_period_was_not_used():
+    """MCBA: more income in nine months of 2025 than in the whole of it."""
+    from unified import periods
+    fin = {"year": 2026, "quarter": 3, "is_ytd": True, "period_months": 9, "revenue": 900.0, "net_income": 9.0,
+           "prior": {"year": 2025, "quarter": 3, "is_ytd": True, "period_months": 9, "revenue": 1200.0, "net_income": 5.0},
+           "annual": {"year": 2025, "quarter": 0, "period_months": 12, "revenue": 1000.0, "net_income": 7.0}}
+    ledger = admin_data.ttm_ledger(periods.settle(fin))
+    assert (ledger["method"], ledger["estimate"], ledger["result"]["net_income"]) == ("annual", False, 7.0)
+    assert "больше, чем за весь год" in ledger["method_note"]
