@@ -850,7 +850,7 @@ async def _issuer_market():
     from server.catalog import issuer_service
     from server.terminal import market_table
     market = issuer_service.market_map(await market_table.aread())
-    used = {t: [r.get(k) for k in ("pe", "pb", "dy", "ep", "cg5", "price")] for t, r in sorted(market.items())}
+    used = {t: [r.get(k) for k in ("pe", "pb", "dy", "ep", "cg5", "price", "marks")] for t, r in sorted(market.items())}
     digest = hashlib.sha256(json.dumps(used, default=str).encode()).hexdigest()
     return market, digest
 
@@ -926,6 +926,6 @@ async def api_catalog_issuer_dividends(ticker: str) -> dict[str, Any]:
         stored = await asyncio.to_thread(dividends_store.dividends_for, ticker.upper())
         # One row is needed: while the market table is still being built after a
         # start, this company's alone is calculated.
-        screener = await asyncio.to_thread(market_table.peek) or await terminal.own_row(ticker)
+        screener = await asyncio.to_thread(market_table.peek) or market_table.unpriced(await terminal.own_row(ticker))
         return http._json_safe(issuer_service.dividends(ticker.upper(), stored.get("items") or [],
                                                         issuer_service.market_map(screener).get(ticker.upper()), screener.get("deposit") or screener.get("deposit_rate")))

@@ -50,7 +50,17 @@ def share_projection(base, models):
             'inputs': {field: number(base.get(field)) for field in ('roe', 'equity', 'net_profit', 'market_cap')}}
 
 
+def unified(row):
+    """The row with the profit and equity of the unified calculation, in sum
+    (ТЗ «единый расчёт» §7); as it is without one."""
+    own = row.get('unified')
+    if not own:
+        return row
+    return {**row, **{k: own[k] * 1e6 for k in ('net_profit', 'equity') if own.get(k) is not None}}
+
+
 def calculate(base, candidates, parameters):
+    base = unified(base)
     p={k:number(parameters.get(k)) for k in REFERENCE}
     if any(v is None for v in p.values()):raise ValueError('All valuation assumptions must be finite')
     r=p['key_rate']-p['default_spread']+p['equity_premium'];g=p['growth']
@@ -97,7 +107,7 @@ def calculate(base, candidates, parameters):
     models['gordon']=gd
     projection=share_projection(base,models)
     projection['inputs']['dividend']=dividend
-    return {'ok':True,'ticker':base.get('ticker'),'period':base.get('period'),'standard':base.get('standard'),'scope':base.get('scope'),
+    return {'ok':True,'ticker':base.get('ticker'),'period':base.get('period'),'base':(base.get('unified') or {}).get('base'),'standard':base.get('standard'),'scope':base.get('scope'),
             **projection,
             'parameters':p,'required_return':r,'models':models,'public_enabled':False,
             'reference_date':REFERENCE_DATE,'sensitivity':'return ±1 percentage point, bounded above growth',

@@ -14,7 +14,10 @@ from datetime import date
 from typing import Any
 
 import fundamentals
-from server.catalog import filing_checks, issuer_compare, issuer_forms, issuer_model, issuer_quarters, issuer_view, peer_pack, usd_rates
+from catalogue import switches
+from server.catalog import (filing_checks, issuer_compare, issuer_forms, issuer_model, issuer_quarters, issuer_twelve, issuer_view, peer_pack,
+                            usd_rates)
+from server.metrics import base as unified_base
 
 from server import parallel
 from server.last_good import LastGood, Partial
@@ -177,6 +180,14 @@ def settled_on_grid(co: issuer_model.Issuer, notes: list[dict]) -> list[dict]:
             for n in notes if n['slot'] in co.grid['index']]
 
 
+def _market_row(ticker: str) -> dict | None:
+    """The statement row «Рынок» counts the issuer by."""
+    from catalogue import snapshots
+    from server.terminal.service import universe
+    card = next((c for c in universe(all_filings=True) if ticker.upper() in {c['ticker'], *(c.get('tickers') or ())}), {})
+    return unified_base.fin_of(snapshots.get_all_financials(), [ticker.upper(), *(card.get('tickers') or ())])
+
+
 def own_issuer(ticker: str) -> tuple[issuer_model.Issuer | None, str | None]:
     """(issuer, template). A bank is drawn on the bank page, every other
     template on the enterprise page (`issuer_forms`); the issuer is None when
@@ -198,6 +209,8 @@ def own_issuer(ticker: str) -> tuple[issuer_model.Issuer | None, str | None]:
         issuer_forms.as_drawn(kind, _refuted_lines(template, full, columns, 'reason')))
     co = issuer_model.issuer(ticker.upper(), drawn, columns, lines, refuted, reasons)
     co.settled = settled_on_grid(co, settled)
+    if switches.unified():
+        co.twelve = unified_base.record_of(co, issuer_twelve.read(ticker, kind, full, peer_pack.load_columns), _market_row(ticker))
     if not co.grid['n'] or not issuer_model.avail_years(co):
         if kind not in ('industry', 'bank'):
             return None, kind
@@ -314,9 +327,10 @@ def compare(ticker: str, ccy: str = 'UZS', market: dict | None = None, market_ke
         if co is None:
             return {'ok': True, 'kind': kind, 'supported': False}
         issuers = pack.get('issuers') or {}
-        group, sectors, meta = {}, {}, {}
+        group, sectors, meta, records = {}, {}, {}, unified_base.read()
         for t, iss in issuers.items():
             group[t] = issuer_model.Issuer(t, iss['kind'], co.grid, issuer_model.series(iss['kind'], co.grid, iss['columns'], iss['lines']))
+            group[t].twelve = records.get(t)
             sectors[t] = iss.get('sector')
             meta[t] = {'name': iss.get('name'), 'sector': iss.get('sector'), 'kind': iss['kind']}
         group[co.ticker] = co

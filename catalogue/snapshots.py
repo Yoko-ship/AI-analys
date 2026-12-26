@@ -669,27 +669,29 @@ def _attach_prior_interim_companion(conn: sqlite3.Connection, out: dict[str, dic
 
     """
 
-    targets = {
+    interim = {
 
         ticker: (int(row["year"]) - 1, int(row["quarter"]))
 
-        for ticker, row in out.items()
-
-        if row.get("quarter") and row.get("year")
-
-        and (not _prior_matches(row.get("prior"), int(row["year"]) - 1, int(row["quarter"]))
-
-             or bool(set(row.get("_reviewed_correction_fields") or ())
-
-                     & set(_TTM_COMPANION_KEYS)))
+        for ticker, row in out.items() if row.get("quarter") and row.get("year")
 
     }
 
-    if not targets:
+    targets = {
+
+        ticker for ticker, (year, quarter) in interim.items()
+
+        if not _prior_matches(out[ticker].get("prior"), year, quarter)
+
+        or set(out[ticker].get("_reviewed_correction_fields") or ()) & set(_TTM_COMPANION_KEYS)
+
+    }
+
+    if not interim:
 
         return
 
-    years = {y for y, _ in targets.values()}
+    years = {y for y, _ in interim.values()}
 
     rows = conn.execute(
 
@@ -713,7 +715,7 @@ def _attach_prior_interim_companion(conn: sqlite3.Connection, out: dict[str, dic
 
     stored = {(r["ticker"], r["year"], r["quarter"]): r for r in rows}
 
-    for ticker, (year, quarter) in targets.items():
+    for ticker, (year, quarter) in interim.items():
 
         # A filing may have been collected under another listed class of the
 
@@ -739,7 +741,13 @@ def _attach_prior_interim_companion(conn: sqlite3.Connection, out: dict[str, dic
 
         if any(prior[key] is not None for key in _TTM_COMPANION_KEYS):
 
-            out[ticker]["prior"] = prior
+            # The unified calculation holds the comparative against it (unified.periods).
+
+            out[ticker]["prior_filed"] = prior
+
+            if ticker in targets:
+
+                out[ticker]["prior"] = prior
 
 
 def _prior_matches(prior: Any, year: int, quarter: int) -> bool:

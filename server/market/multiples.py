@@ -115,6 +115,11 @@ async def _prepare_quietly() -> None:
         http.logger.exception("the first multiples after a restart could not be prepared")
 
 
+def peek() -> dict[str, Any] | None:
+    """The answer at hand, None while the first is being prepared."""
+    return _prepared.peek(_state()[1])
+
+
 def of(payload: dict[str, Any], ticker: str) -> dict[str, Any]:
     """The market's answer cut down to one security and its issuer."""
     items = [row for row in payload["items"] if str(row.get("ticker") or "").upper() == ticker]

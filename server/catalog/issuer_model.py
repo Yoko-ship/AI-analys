@@ -150,7 +150,9 @@ class Issuer:
         # never drawn or used, only quoted by the data check so it can say what
         # was withheld and why.
         self.w, self.wr = refuted or {}, reasons or {}
-        self._hist = self._ok = None
+        # The issuer's record of the unified calculation (issuer_twelve.record).
+        self.twelve = None
+        self._hist = self._ok = self._shown = None
 
     def g(self, code, i):
         row = self.d.get(code)
@@ -411,8 +413,20 @@ def bank_history(co: Issuer) -> list[dict]:
     return out
 
 
-def history(co: Issuer) -> list[dict]:
+def full_history(co: Issuer) -> list[dict]:
+    """The indicators as filed: the calculation before the unified one."""
     return bank_history(co) if co.kind == 'bank' else industry_history(co)
+
+
+def history(co: Issuer) -> list[dict]:
+    """The indicators the pages show: the unfinished period's are over twelve
+    months, from the issuer's record of the unified calculation, when it carries one."""
+    rows, i = full_history(co), co.grid['ytd']
+    if not co.twelve or i < 0 or co.twelve['end'] != co.grid['ytdDate']:
+        return rows
+    if co._shown is None:
+        co._shown = [*rows[:i], {**rows[i], **{k: v['value'] for k, v in co.twelve['metrics'].items()}}, *rows[i + 1:]]
+    return co._shown
 
 
 def debt_to_equity(co: Issuer, i) -> float | None:

@@ -15,11 +15,13 @@ import hashlib
 import threading
 from typing import Any
 
-from catalogue import read_batch
+from catalogue import read_batch, switches
 import catalogue.market_store as market_store
 import catalogue.version as catalogue_version
 from server import parallel
 from server.last_good import LastGood
+from server.market import multiples
+from server.metrics import base as unified_base, screener as unified_screener
 from server.terminal import histories
 
 # For what `_state` does not cover: dividends, central bank rates.
@@ -70,20 +72,54 @@ def _table(form: str, scope: str) -> LastGood:
         return _tables.setdefault((form, scope), LastGood(lambda: _build(form, scope), max_age=MAX_AGE_S))
 
 
+_shown: tuple[tuple, dict[str, Any]] | None = None
+
+
+def _unified(table: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+    """The table with the market's own multiples and the unified twelve months.
+    A price moves the multiples without a new table, so it is laid over the
+    table when read, once per pair of answers."""
+    global _shown
+    records = unified_base.read()
+    if not records:  # the old calculation is switched on
+        return table
+    pair = (table, payload, records)
+    if _shown is None or any(a is not b for a, b in zip(_shown[0], pair)):
+        _shown = (pair, unified_screener.overlay(table, payload, records))
+    return _shown[1]
+
+
 def read(form: str = "NSBU", scope: str = "separate") -> dict[str, Any]:
     """The screener's answer for the latest year. Shared by every reader,
     never edit it. Blocking: a request uses `aread`."""
-    return _table(form, scope if form == "MSFO" else "separate").get(*_state())
+    if form == "NSBU":
+        return asyncio.run(aread(form, scope))
+    return _table(form, scope).get(*_state())
 
 
 async def aread(form: str = "NSBU", scope: str = "separate") -> dict[str, Any]:
     state = await asyncio.to_thread(_state)
-    return await _table(form, scope if form == "MSFO" else "separate").aget(*state)
+    table = await _table(form, scope if form == "MSFO" else "separate").aget(*state)
+    if form != "NSBU":
+        return table
+    return await asyncio.to_thread(_unified, table, await multiples.aread())
 
 
 def peek(form: str = "NSBU", scope: str = "separate") -> dict[str, Any] | None:
     """The table when one is at hand, None while the first is being built."""
-    return _table(form, scope if form == "MSFO" else "separate").peek(catalogue_version.reviews())
+    table = _table(form, scope if form == "MSFO" else "separate").peek(catalogue_version.reviews())
+    if table is None or form != "NSBU":
+        return table
+    payload = multiples.peek()
+    return _unified(table, payload) if payload else None
+
+
+def unpriced(table: dict[str, Any]) -> dict[str, Any]:
+    """A row read before the market's answer is ready, without the multiples the
+    old calculation would put there; the next read has the market's."""
+    if not switches.unified():
+        return table
+    return {**table, "rows": [{**r, "pe": None, "ep": None, "pb": None, "ps": None} for r in table["rows"]]}
 
 
 def peers(table: dict[str, Any], ticker: str) -> dict[str, Any]:

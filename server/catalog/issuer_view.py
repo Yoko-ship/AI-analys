@@ -366,6 +366,9 @@ def statement_view(co: m.Issuer) -> dict[str, Any]:
     }
     view['audit'] = audit_findings(co, view['dq'])
     view['auditIssuer'] = issuer_findings(co)
+    if co.twelve:
+        view['twelve'] = {**{k: co.twelve.get(k) for k in ('end', 'base', 'old', 'old_balance', 'one_off')}, 'metrics': co.twelve['metrics'],
+                          'deduction': (co.twelve.get('deduction') or {}).get('source')}
     if co.kind == 'bank':
         view['checked'] = m.bank_checked(co)
         view['plOk'] = [m.bank_pl_ok(co, i) for i in range(n)]

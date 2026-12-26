@@ -18,6 +18,8 @@ import catalogue.snapshots as catalogue_snapshots
 import securities_catalog as securities_store
 import server.http as http
 import server.market.board as market_board
+from server.metrics import base as unified_base, market as unified_market
+from unified import periods as unified_periods
 
 
 # The 12-month earnings base used to be selected here (_earnings_for: the last
@@ -32,7 +34,7 @@ def _stored_inputs():
     """What the inputs read from storage, in the order `_combine` takes it."""
     return (securities_store.get_securities_map, catalogue_snapshots.get_all_financials,
             catalogue_ratios.get_all_ratios_cached, catalogue_market_store.get_all_listings,
-            catalogue_market_store.get_all_trade_stats)
+            catalogue_market_store.get_all_trade_stats, unified_base.read)
 
 
 async def _market_inputs() -> dict[str, Any]:
@@ -57,7 +59,9 @@ def read_inputs(shares: dict[str, Any], bonds: dict[str, Any]) -> dict[str, Any]
     return _combine(shares, bonds, *(read() for read in _stored_inputs()))
 
 
-def _combine(shares, bonds, securities, financials, ratios, listings, stats) -> dict[str, Any]:
+def _combine(shares, bonds, securities, financials, ratios, listings, stats, records=None) -> dict[str, Any]:
+    if records:  # the unified calculation is on: every row by its period rule
+        financials = {t: unified_periods.settle(row) for t, row in (financials or {}).items()}
     board = list(shares.get("stocks") or []) + list(bonds.get("stocks") or [])
     # Statement sums are stored in thousands of UZS; scale at the boundary so
     # every division below is like-for-like against a full-UZS market cap.
@@ -95,7 +99,7 @@ def _combine(shares, bonds, securities, financials, ratios, listings, stats) -> 
         if day and (trade_date is None or day > trade_date):
             trade_date = day
     return {"board": board, "securities": securities, "financials": financials,
-            "ratios": ratios, "listings": listings, "stats": stats,
+            "ratios": ratios, "listings": listings, "stats": stats, "records": records or {},
             "trade_date": trade_date.isoformat() if trade_date else None}
 
 
@@ -163,7 +167,7 @@ def _multiples_payload(inputs: dict[str, Any]) -> dict[str, Any]:
     """Issuer-level multiples for every listed share class (ТЗ §8)."""
     securities, financials, ratios = (inputs["securities"], inputs["financials"],
                                       inputs["ratios"])
-    listings = inputs.get("listings") or {}
+    listings, records = inputs.get("listings") or {}, inputs.get("records") or {}
     board_by_ticker = {str(r.get("ticker") or "").upper(): r for r in inputs["board"]}
 
     # Share classes are grouped by issuer using the catalog, enriched with the
@@ -261,6 +265,7 @@ def _multiples_payload(inputs: dict[str, Any]) -> dict[str, Any]:
         multiples = fundamentals.issuer_multiples(classes, fin, rat)
         multiples = public_contract.multiplier_contract(
             multiples, classes, fin, rat, market_as_of=inputs.get("trade_date"))
+        multiples = unified_market.overlay(multiples, next((records[t] for t in tickers if t in records), None))
         by_issuer[key] = {"tickers": tickers, "multiples": multiples}
         for cls in classes:
             rows.append({
@@ -294,6 +299,8 @@ _BOARD_METRIC_FIELDS = (
     "value", "status", "base_period", "financial_period", "note", "reasons",
     "allowed", "estimate", "computed",
     "annualised", "denominator_basis", "period_months",
+    # The unified calculation: the figure's status, its twelve months, its average.
+    "mark", "marks", "period", "average",
 )
 
 
@@ -390,5 +397,7 @@ def _apply_audit_blocks(rows: list[dict[str, Any]]) -> int:
                                "note": "значение снято аудитором данных",
                                "limitation_reason": "значение снято аудитором данных",
                                "audit_metric": metric}
+                if current.get("mark"):
+                    row[metric] = unified_market.withheld(row[metric])
                 blocked += 1
     return blocked

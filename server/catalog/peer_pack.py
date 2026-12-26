@@ -16,7 +16,8 @@ from typing import Any
 
 from catalogue.version import fingerprint, reviews
 from server import parallel
-from server.catalog import issuer_forms
+from server.catalog import issuer_forms, issuer_twelve
+from server.catalog.table_rows import UNUSABLE, _number, _slot, _usable, _values, lines_of  # noqa: F401 — read from here by the other pages
 from server.last_good import LastGood, Partial
 
 logger = logging.getLogger(__name__)
@@ -38,9 +39,9 @@ BANK_LINES = (
 LINES = {'industry': INDUSTRY_LINES, 'bank': BANK_LINES}
 AUDIT_FIELDS = ('status', 'blocking', 'warnings', 'metrics_withheld', 'reasons', 'last_run_at')
 
-def universe():
+def universe(**which):
     from server.terminal.service import universe as listed
-    return listed()
+    return listed(**which)
 
 
 def load_columns(ticker, **kwargs):
@@ -53,63 +54,6 @@ def load_columns(ticker, **kwargs):
 def audit_badge(ticker):
     from audit.store import ticker_badge
     return ticker_badge(ticker)
-
-
-def _number(value):
-    if value is None:
-        return None
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return int(number) if number.is_integer() else number
-
-
-def _slot(key) -> str:
-    """One reporting period whichever view names it: the template keys the
-    year-to-date column by its date, the full view as «asof:<date>»."""
-    key = str(key)
-    return f'asof:{key}' if len(key) == 10 and key[4] == '-' else key
-
-
-def lines_of(table):
-    """Every line a columns payload carries. The template view shows a chosen
-    few as its statement (`rows`) and keeps the rest, with the same
-    year-to-date cells, in `chart_rows` and `income_flow_rows`; the full view
-    leaves a year-to-date income cell `not_applicable`. Reading `rows` alone
-    lost bank line 5б from «9 мес.» of every bank, so currency dealing stayed
-    gross there (review of 21.12.2026)."""
-    seen, out = set(), []
-    for key in ('rows', 'chart_rows', 'income_flow_rows'):
-        for row in table.get(key) or []:
-            if row.get('id') not in seen:
-                seen.add(row.get('id'))
-                out.append(row)
-    return out
-
-
-def _values(table, wanted=None):
-    """{line: {slot: number}} of the lines the page reads (every line when
-    `wanted` is None); TTM is never a period."""
-    keys = [c['key'] for c in table.get('columns') or []
-            if c.get('basis') != 'ttm' and not str(c.get('key', '')).startswith('ttm:')]
-    out = {}
-    for row in lines_of(table):
-        if wanted is not None and row.get('id') not in wanted:
-            continue
-        cells = row.get('cells') or {}
-        out[row['id']] = {_slot(key): _usable(cells.get(key)) for key in keys}
-    return out, [_slot(key) for key in keys]
-
-
-# Cells the statement layer refuted (a filed total its own lines contradict, a
-# line filed twice) are gaps, as on the company page; a warning still shows.
-UNUSABLE = frozenset({'blocked', 'missing', 'not_applicable'})
-
-
-def _usable(cell):
-    cell = cell or {}
-    return None if cell.get('quality') in UNUSABLE else _number(cell.get('value'))
 
 
 def _issuer(company):
@@ -141,21 +85,26 @@ def _issuer(company):
     if not lines:
         return None
     return {'name': company.get('name') or company.get('company_name') or ticker, 'sector': company.get('sector'),
-            'kind': kind, 'template': own, 'tickers': company.get('tickers') or [ticker], 'columns': slots, 'lines': lines}
+            'kind': kind, 'template': own, 'tickers': company.get('tickers') or [ticker], 'columns': slots, 'lines': lines,
+            # What the unified calculation reads (server.metrics.base); not sent to the page.
+            'twelve': issuer_twelve.read(ticker, own, full, load_columns)}
 
 
 def _read_all() -> dict[str, Any] | Partial:
     key, issuers, failed = fingerprint(), {}, None
     companies = universe()
-    for company, (issuer, error) in zip(companies, parallel.each(_issuer, companies)):
+    listed = {c['ticker'] for c in companies}
+    # Issuers no list compares (bonds only): the unified record is theirs too.
+    others, unlisted = [c for c in universe(all_filings=True) if c['ticker'] not in listed], {}
+    for company, (issuer, error) in zip([*companies, *others], parallel.each(_issuer, [*companies, *others])):
         if error:  # one broken filing must not empty the group
             logger.error("peer pack: %s unavailable: %s", company.get('ticker'), error)
             failed = error
         elif issuer:
-            issuers[company['ticker']] = issuer
+            (issuers if company['ticker'] in listed else unlisted)[company['ticker']] = issuer
     if failed and not issuers:
         raise RuntimeError(f'no issuer could be read: {failed}')
-    pack = {'ok': True, 'unit': 'UZS_thousand', 'from_year': FROM_YEAR, 'version': key, 'issuers': issuers}
+    pack = {'ok': True, 'unit': 'UZS_thousand', 'from_year': FROM_YEAR, 'version': key, 'issuers': issuers, 'unlisted': unlisted}
     return Partial(pack) if failed else pack
 
 
@@ -186,7 +135,8 @@ def with_audit(pack: dict[str, Any]) -> dict[str, Any]:
         except Exception:  # noqa: BLE001 — the pack must survive an audit outage
             logger.exception("audit badge unavailable for %s", ticker)
             return None
-    return {**pack, 'issuers': {t: {**issuer, 'audit': audit(t)} for t, issuer in pack['issuers'].items()}}
+    return {**{k: v for k, v in pack.items() if k != 'unlisted'}, 'issuers': {t: {**{k: v for k, v in issuer.items() if k != 'twelve'}, 'audit': audit(t)}
+                                for t, issuer in pack['issuers'].items()}}
 
 
 def clear():

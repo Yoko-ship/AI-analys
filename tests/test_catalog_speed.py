@@ -177,6 +177,19 @@ def test_readers_of_an_empty_store_share_one_build():
 
 
 # ------------------------------------------------------------- «Дивиденды»
+@pytest.fixture(autouse=True)
+def no_unified_records(monkeypatch):
+    """Caching is tested here, not the unified figures laid over what is cached."""
+    from server.market import multiples
+    from server.metrics import base
+
+    async def nothing():
+        return {"items": []}
+    monkeypatch.setattr(base, "read", dict)
+    monkeypatch.setattr(multiples, "aread", nothing)
+    monkeypatch.setattr(multiples, "peek", lambda: {"items": []})
+
+
 @pytest.fixture
 def market(monkeypatch):
     """71 issuers of whom one is asked for; counts the histories read."""
@@ -188,7 +201,7 @@ def market(monkeypatch):
         reads.append(ticker)
         return {"periods": ["2025"], "series": {k: {"values": {"2025": v}} for k, v in
                 {"net_profit": 1000, "total_assets": 10000, "total_equity": 5000, "net_revenue": 15000}.items()}}
-    monkeypatch.setattr(service, "universe", lambda: companies)
+    monkeypatch.setattr(service, "universe", lambda **_: companies)
     monkeypatch.setattr(service, "market_context", lambda: {c["ticker"]: {"price": 100.0, "market_cap": 9000} for c in companies})
     monkeypatch.setattr(service.cbu, "context", lambda year=None: {"banks": {}, "deposit": {"value": 17.1, "period": "2026-10"}})
     monkeypatch.setattr(service.bank_ratios, "enrich", lambda ticker, row, *args: row)
@@ -316,7 +329,7 @@ def test_new_prices_do_not_read_the_reports_again(monkeypatch):
         if ticker == "DOWN":
             raise RuntimeError("source")
         return {"periods": ["2025"], "series": {"net_profit": {"2025": 10.0}}}
-    monkeypatch.setattr(service, "universe", lambda: [{"ticker": t, "kind": "industry", "tickers": [t]} for t in ("UP", "DOWN")])
+    monkeypatch.setattr(service, "universe", lambda **_: [{"ticker": t, "kind": "industry", "tickers": [t]} for t in ("UP", "DOWN")])
     monkeypatch.setattr(service, "market_context", lambda: {"UP": {"market_cap": cap[0]}})
     monkeypatch.setattr(service.cbu, "context", lambda **_: {"banks": {}})
     monkeypatch.setattr(service.dividends, "read_snapshot", lambda _t: {})
@@ -362,7 +375,7 @@ def test_a_pack_or_list_that_lost_an_issuer_is_partial(monkeypatch):
             raise RuntimeError("database")
         return {"kind": "industry"}
     down = {"B"}
-    monkeypatch.setattr(peer_pack, "universe", lambda: [{"ticker": "A"}, {"ticker": "B"}])
+    monkeypatch.setattr(peer_pack, "universe", lambda **_: [{"ticker": "A"}, {"ticker": "B"}])
     monkeypatch.setattr(peer_pack, "_issuer", issuer)
     monkeypatch.setattr(peer_pack, "fingerprint", lambda: "v")
     part = peer_pack._read_all()

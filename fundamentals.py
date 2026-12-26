@@ -32,6 +32,7 @@ from typing import Any, Iterable, Sequence
 
 from formulas import _metric, _num, thresholds
 from financial_analysis import profitability
+from unified import periods as unified_periods
 
 logger = logging.getLogger(__name__)
 
@@ -196,8 +197,12 @@ def twelve_month_flows(fin: dict[str, Any] | None,
     # V1 binds the three components to consecutive periods of one issuer: the
     # 12-month base must be the year the interim continues, the comparative
     # must be the same interim one year earlier. Anything else is not a TTM.
-    annual_ok = bool(annual and _num(annual.get("year")) == year - 1
-                     and (period_months(annual) or 12) == 12)
+    # Under the unified rule (ТЗ «единый расчёт» §3) the last full year stands
+    # alone whichever year it is, and part of a year is never multiplied up.
+    unified = fin.get("rule") == unified_periods.RULE
+    follows = bool(annual and _num(annual.get("year")) == year - 1)
+    annual_ok = bool(annual and (period_months(annual) or 12) == 12
+                     and (follows or (unified and (_num(annual.get("year")) or year) < year)))
     prior_ok = bool(prior and _num(prior.get("year")) == year - 1
                     and int(_num(prior.get("quarter")) or 0) == quarter)
 
@@ -206,13 +211,13 @@ def twelve_month_flows(fin: dict[str, Any] | None,
         current = _num(fin.get(k))
         annual_v = _num(annual.get(k)) if annual_ok else None
         prior_v = _num(prior.get(k)) if prior_ok else None
-        if annual_v is not None and current is not None and prior_v is not None:
+        if follows and annual_v is not None and current is not None and prior_v is not None:
             values[k] = annual_v + current - prior_v
             methods[k] = "ttm"
         elif annual_v is not None:
             values[k] = annual_v
             methods[k] = "annual"
-        elif current is not None:
+        elif current is not None and not unified:
             values[k] = annualise(current, months)
             methods[k] = "annualized"
             estimate = True
@@ -228,7 +233,7 @@ def twelve_month_flows(fin: dict[str, Any] | None,
             values = {k: _num(annual.get(k)) for k in keys}
             methods = {k: "annual" for k in keys}
             estimate = False
-        elif all(_num(fin.get(k)) is not None for k in keys):
+        elif not unified and all(_num(fin.get(k)) is not None for k in keys):
             values = {k: annualise(_num(fin.get(k)), months) for k in keys}
             methods = {k: "annualized" for k in keys}
             estimate = True
@@ -381,7 +386,7 @@ def balance_snapshot(fin: dict[str, Any] | None,
                            if as_start is not None and as_end is not None else as_end),
             "period": period_label(fin),
             "source": "filing",
-            "stale": age is not None and age > max_age,
+            "stale": (fin or {}).get("rule") != unified_periods.RULE and age is not None and age > max_age,
         }
     ratio = ratio or {}
     equity = _num(ratio.get("total_equity"))
@@ -956,7 +961,9 @@ def issuer_multiples(classes: Sequence[dict[str, Any]],
     # included, not of the most recent filing alone.
     stale_period, age = base_report_age(fin, today)
     max_age = int(fcfg.get("report_max_age_days", 730))
-    if fin and age is not None and age > max_age:
+    # Under the unified rule an old report is still counted, and marked (ТЗ §3).
+    unified = (fin or {}).get("rule") == unified_periods.RULE
+    if fin and not unified and age is not None and age > max_age:
         note = ("последний годовой отчёт старше 2 лет"
                 if stale_period != period_label(fin) else "последний отчёт старше 2 лет")
         stale = _metric(None, STATUS_STALE, base_period=stale_period, age_days=age,

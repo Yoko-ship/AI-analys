@@ -1,0 +1,147 @@
+"""An issuer's twelve months and quarter-end balances, read off its statement
+columns, and the record of indicators every page shows (`unified.metrics`).
+
+`read` is what the statements hold; `record` decides the period with the
+market's own row (`unified.periods`), so a page and «Рынок» cannot differ.
+Amounts are millions of sum, as in `issuer_model`.
+"""
+from __future__ import annotations
+
+from datetime import date
+from typing import Any
+
+import fundamentals
+from server.catalog import issuer_forms, issuer_model as m
+from server.catalog.table_rows import _usable, _values, lines_of
+from unified import metrics, periods, status
+
+FLOWS = {'industry': {'rev': 'F2010', 'gp': 'F2030', 'op': 'F2100', 'int': 'F2180', 'np': 'F2270'},
+         'bank': {k: k for k in ('II', 'IL', 'IE', 'PR', 'NI', 'NE', 'FXI', 'FXE', 'OTH', 'OPX', 'NP')}}
+# The market's row holds these flows; it decides them where it has them.
+MARKET = {'industry': {'rev': 'revenue', 'gp': 'gross_profit', 'op': 'operating_income', 'np': 'net_income'},
+          'bank': {'II': 'revenue', 'NP': 'net_income'}}
+# Which filed lines an indicator is struck on, to say why it is missing.
+READS = {'industry': {'gm': ('F2010', 'F2030'), 'om': ('F2010', 'F2100'), 'nm': ('F2010', 'F2270'), 'roe': ('F2270',),
+                      'roa': ('F2270',), 'ic': ('F2100', 'F2180'), 'at': ('F2010',)},
+         'bank': {'nim': ('II', 'IE'), 'yiea': ('II',), 'yl': ('IL',), 'cof': ('IE',), 'spr': ('IL', 'IE'), 'cor': ('PR',),
+                  'cir': ('II', 'IE', 'NI', 'NE', 'OPX'), 'nis': ('II', 'IE', 'NI', 'NE'), 'roe': ('NP',), 'roa': ('NP',)}}
+ON_BALANCE = frozenset({'roe', 'roa', 'at', 'nim', 'yiea', 'yl', 'cof', 'spr', 'cor'})
+# «Прочие беспроцентные доходы»: read for the one-off rule alone, not a line of the page.
+OTHER_INCOME = 'BANK_PL:4д'
+THOUSAND = m.THOUSAND_TO_BASE
+
+
+def read(ticker: str, own: str, full: dict, load) -> dict[str, Any] | None:
+    """{'end', 'annual': whether it is a year, 'flows': {line: twelve months},
+    'points': {line: {quarter end: balance}}, 'refuted': [lines]}; `load` reads
+    the issuer's quarter-end columns."""
+    kind = issuer_forms.drawn_kind(own)
+    columns = full.get('columns') or []
+    grid = m.build_grid(c['key'] for c in columns)
+    if not grid['n']:
+        return None
+    if grid['ytd'] < 0:
+        end = f"{grid['keys'][-1]}-12-31"
+        return {'end': end, 'annual': True, 'flows': {}, 'points': {}, 'refuted': []}
+    end, ttm = grid['ytdDate'], f"ttm:{grid['ytdDate']}"
+    drawn = issuer_forms.as_drawn(own, {r['id']: r for r in lines_of(full)})
+    flows, refuted = {}, []
+    for line, row in drawn.items():
+        code = 'OTH' if line == OTHER_INCOME else m.line_code(kind, line)
+        if code in FLOWS[kind].values():
+            cell = (row.get('cells') or {}).get(ttm)
+            value = _usable(cell)
+            if value is not None:
+                flows[code] = value * THOUSAND
+            elif (cell or {}).get('quality') == 'blocked':
+                refuted.append(code)
+    table = load(ticker, view='full', freq='quarter', form='NSBU', scope='separate', include_sources=False,
+                 include_ratios=False, from_year=int(end[:4]) - 1)
+    values, slots = _values(table)
+    values = issuer_forms.as_drawn(own, values)
+    keys = [s.removeprefix('asof:') for s in slots]
+    quarter_grid = {'keys': keys, 'ytd': -1, 'months': 12, 'ytdDate': None, 'n': len(keys), 'index': {f'asof:{k}': i for i, k in enumerate(keys)}}
+    lines = {line: [v.get(s) for s in slots] for line, v in values.items()}
+    return {'end': end, 'annual': False, 'flows': flows, 'refuted': refuted,
+            'points': _points(m.Issuer(ticker, kind, quarter_grid, m.series(kind, quarter_grid, keys, lines)))}
+
+
+def _points(co: m.Issuer) -> dict[str, dict[str, float]]:
+    """Balance lines at the quarter ends whose balance adds up (ТЗ §3: only
+    those may enter an average)."""
+    keys, out = co.grid['keys'], {}
+    for i, key in enumerate(keys):
+        if co.kind == 'bank':
+            c = m.bank_checked(co)[i]
+            gross = c['GL'] if c['GL'] is not None else c['NL'] + c['RES'] if c['NL'] is not None and c['RES'] is not None else None
+            row = {**{k: c[k] for k in ('A', 'L', 'E', 'NL', 'IEA')}, 'GL': gross}
+        else:
+            row = {} if m.bad_bal(co, i) else {'A': co.g('F1400', i), 'E': co.g('F1480', i)}
+        for code, value in row.items():
+            if value is not None:
+                out.setdefault(code, {})[key] = value
+    return out
+
+
+def _base(raw, fin, methods) -> dict | None:
+    """The period of the issuer's profit. The market's row decides; its
+    statement columns stand in only where the row has no earlier period at all."""
+    statement = {'kind': 'ttm', 'year': int(raw['end'][:4]), 'end': raw['end']}
+    has = 'F2270' in raw['flows'] or 'NP' in raw['flows']
+    if raw['annual']:
+        return {'kind': 'year', 'year': int(raw['end'][:4]), 'end': raw['end']}
+    if not fin or periods.row_end(fin).isoformat() != raw['end']:
+        return statement if has else None
+    base = periods.base_of(fin, methods.get('net_income'))
+    if (base is None or base['kind'] == 'last_year') and has and not fin.get('prior_refused'):
+        return statement
+    return base
+
+
+def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict], today: date, deduction: dict | None = None) -> dict | None:
+    """The issuer's indicators over its twelve months.
+
+    `fin` is the market's row (thousands, settled here), `years` the
+    indicators of each full year already on the page: a year that stands for
+    the twelve months is that very column."""
+    if raw is None:
+        return None
+    fin = periods.settle(fin)
+    flows12 = fundamentals.twelve_month_flows(fin, tuple(MARKET[kind].values()))
+    base = _base(raw, fin, flows12['methods'])
+    latest = date.fromisoformat(raw['end'])
+    old, old_balance = periods.old(base, latest, today), periods.is_old(latest, today)
+    out = {'kind': kind, 'end': raw['end'], 'base': base, 'old': old, 'old_balance': old_balance, 'flows': {}, 'average': {}, 'metrics': {}}
+    codes = metrics.METRICS[kind]
+    if base is None or base['kind'] != 'ttm':
+        row = years.get(base['year'], {}) if base else {}
+        out['metrics'] = {k: {**status.judge(k, row.get(k), old=old), 'average': 'year'} for k in codes}
+        return out
+    flow = {k: raw['flows'].get(line) for k, line in FLOWS[kind].items()}
+    for k, name in MARKET[kind].items():
+        if flows12['methods'].get(name) == 'ttm':
+            flow[k] = flows12['values'][name] * THOUSAND
+    if kind == 'bank':
+        from financial_columns import bank_income
+        net = bank_income.fx_net(ni=flow['NI'], ne=flow['NE'], gain=flow.pop('FXI'), loss=flow.pop('FXE'))
+        flow.update(NI=net['NI'], NE=net['NE'])
+    average, how = {}, {}
+    for code, points in raw['points'].items():
+        average[code], how[code] = metrics.average(points, raw['end'])
+    unusual = kind == 'bank' and metrics.one_off(flow, average)
+    taken = deduction if unusual and deduction and deduction.get('period') == raw['end'] else None
+    counted = metrics.deducted(flow, (taken or {}).get('amount'))
+    values = metrics.FORMULAS[kind](counted, average)
+    equity = (raw['points'].get('E') or {}).get(raw['end'])
+    for k in codes:
+        refuted = [c for c in READS[kind][k] if c in raw['refuted']] if values[k] is None else []
+        why = 'line' if refuted else 'balance' if values[k] is None and k in ON_BALANCE and equity is None else None
+        out['metrics'][k] = status.judge(k, values[k], old=old, one_off=unusual and not taken, refuted=why,
+                                         negative_equity=k == 'roe' and equity is not None and equity <= 0)
+        out['metrics'][k]['average'] = how.get({'roe': 'E', 'roa': 'A', 'at': 'A', 'nim': 'IEA', 'yiea': 'IEA', 'yl': 'NL', 'cof': 'L', 'spr': 'NL', 'cor': 'GL'}.get(k))
+    out.update(flows=counted, average=average, how=how, equity=equity, one_off=unusual, deduction=taken)
+    return out
+
+
+def years_of(co: m.Issuer) -> dict[int, dict]:
+    return {int(k): row for k, row in zip(co.grid['keys'], m.full_history(co)) if k.isdigit()}

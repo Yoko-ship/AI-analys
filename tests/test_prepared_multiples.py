@@ -20,6 +20,7 @@ import catalogue.version as catalogue_version
 import data_quality
 import securities_catalog
 from server.market import board, multiples, routes
+from server.metrics import base as unified_base
 
 ROW = {"isin": "UZ7011340005", "type": "stock", "currency": "UZS", "last_trade_date": "23.12.2026",
        "volume": 1.0, "trade_count": 1, "shares_outstanding": 1_000_000}
@@ -52,6 +53,8 @@ def source(monkeypatch, tmp_path):
     monkeypatch.setenv("CATALOG_DB_PATH", str(tmp_path / "catalog.sqlite3"))
     monkeypatch.setenv("AUDIT_DB_PATH", str(tmp_path / "audit.sqlite3"))
     stand_in = Source()
+    # What is prepared once is tested here, not the unified figures laid over it.
+    monkeypatch.setattr(unified_base, "read", dict)
     monkeypatch.setattr(board, "_cached_market_board", stand_in.board)
     monkeypatch.setattr(securities_catalog, "get_securities_map", lambda: {
         t: {"ticker": t, "name": t, "type": "stock", "shares_outstanding": 1_000_000} for t in ("ACME", "OTHER")})

@@ -24,6 +24,7 @@ from typing import Any
 from datetime import date, timedelta
 
 from server.catalog import issuer_model as m
+from unified import status
 
 # (key, unit, direction): direction 1 = higher is better.
 MX = (('rg', '%', 1), ('gm', '%', 1), ('om', '%', 1), ('nm', '%', 1), ('roe', '%', 1), ('roa', '%', 1),
@@ -63,8 +64,22 @@ def _share_below(v, others):
 
 
 # ------------------------------------------------------------------ peers
-def peer_at(group: dict[str, m.Issuer], kind, i, market, cbu=None) -> dict[str, dict]:
-    """Every issuer of the kind whose indicators exist at period i, with the
+def _counted(co: m.Issuer, h: dict, i, end: str | None) -> dict:
+    """The period's indicators that may be compared: of an unfinished period,
+    those without a mark and over the same twelve months as the page's issuer
+    (ТЗ «единый расчёт» §7). What is left out stays in `marks` to be drawn."""
+    rec = co.twelve
+    if not rec or i != co.grid['ytd']:
+        return h
+    same = (rec['base'] or {}).get('end') == end
+    return {**h, **{k: v['value'] if same and status.counted(v) else None for k, v in rec['metrics'].items()},
+            'marks': {k: {'value': v['value'], 'status': v['status'] if v['marks'] else 'other_period'}
+                      for k, v in rec['metrics'].items() if v['marks'] or not same}, 'base': rec['base']}
+
+
+def peer_at(group: dict[str, m.Issuer], kind, i, market, cbu=None, end=None) -> dict[str, dict]:
+    """`end` is the last day of the page issuer's own twelve months.
+    Every issuer of the kind whose indicators exist at period i, with the
     multiples given (today's for the latest period, none for an earlier one)
     and the bank's CBU figures of that period end."""
     out = {}
@@ -78,13 +93,24 @@ def peer_at(group: dict[str, m.Issuer], kind, i, market, cbu=None) -> dict[str, 
         if (h.get('roe') is None and h.get('nim') is None) if kind == 'bank' else (h.get('nm') is None and h.get('roe') is None):
             continue
         mk = market.get(t) or {}
-        out[t] = {**h, **((cbu or {}).get(t) or {}), 'y': i, 'pe': mk.get('pe'), 'pb': mk.get('pb'), 'dy': mk.get('dy')}
+        h = _counted(co, h, i, end)
+        priced = {k: v for k, v in (mk.get('marks') or {}).items() if k in MARKET}
+        if priced:
+            h = {**h, 'marks': {**(h.get('marks') or {}), **priced}}
+        out[t] = {**h, **((cbu or {}).get(t) or {}), 'y': i, **{k: None if k in priced else mk.get(k) for k in ('pe', 'pb', 'dy')}}
     return out
+
+
+def judged_history(co: m.Issuer) -> list[dict]:
+    """The history without the figures a mark keeps out of comparisons."""
+    hist, i = m.history(co), co.grid['ytd']
+    marked = {k for k, v in ((co.twelve or {}).get('metrics') or {}).items() if v['marks']}
+    return hist if not marked or i < 0 else [*hist[:i], {k: None if k in marked else v for k, v in hist[i].items()}, *hist[i + 1:]]
 
 
 def scores(co: m.Issuer, sel, at, pool, metrics) -> list[dict]:
     """Self and peer percentiles of each metric (ТЗ «Процентили для „Коэффициентов“»)."""
-    hist, me, out = m.history(co), at.get(co.ticker) or {}, []
+    hist, me, out = judged_history(co), at.get(co.ticker) or {}, []
     for k, direction in metrics:
         ys = [i for i in range(co.grid['n']) if i <= sel and hist[i].get(k) is not None]
         if not ys:
@@ -106,8 +132,8 @@ def scores(co: m.Issuer, sel, at, pool, metrics) -> list[dict]:
 # ------------------------------------------------------- «Коэффициенты»
 def _self_rows(co: m.Issuer, sel, metrics):
     """The heat map's own-history half: values by year, usual level, trend."""
-    hist, grid = m.history(co), co.grid
-    ys = [i for i in range(grid['n']) if any(v is not None and k not in AMOUNTS for k, v in hist[i].items())]
+    drawn, hist, grid = m.history(co), judged_history(co), co.grid
+    ys = [i for i in range(grid['n']) if any(v is not None and k not in AMOUNTS for k, v in drawn[i].items())]
     rows = {}
     for k, unit, direction in metrics:
         market = k in MARKET
@@ -127,7 +153,7 @@ def _self_rows(co: m.Issuer, sel, metrics):
             trend = 'up' if dlt > th else 'dn' if dlt < -th else 'eq'
         heat = [None if v is None or (part and i == grid['ytd']) else max(-1.0, min(1.0, (v - med) / span * 2 * direction))
                 for i, v in zip(ys, hv)]
-        rows[k] = {'hv': hv, 'med': med, 'heat': heat, 'trend': trend}
+        rows[k] = {'hv': [None if market else drawn[i].get(k) for i in ys], 'med': med, 'heat': heat, 'trend': trend}
     return ys, rows
 
 
@@ -219,7 +245,7 @@ def chord_peers(co, at, pool, ms, size_key):
 
 
 def chord_years(co, sel, ms):
-    hist = m.history(co)
+    hist = judged_history(co)
     ys = [i for i in range(co.grid['n']) if i <= sel and sum(hist[i].get(k) is not None for k, _ in ms) >= 6]
     vals = [[hist[i][k] * d if hist[i].get(k) is not None else None for k, d in ms] for i in ys]
     return _chord(ys, vals, ms, len(ys) - 1) or {'members': [], 'reason': 'years'}
@@ -366,6 +392,7 @@ def compare_view(co: m.Issuer, sector, group: dict[str, m.Issuer], sectors: dict
     bank = co.kind == 'bank'
     live = live_period(co)
     cbu = cbu or {}
+    end = ((co.twelve or {}).get('base') or {}).get('end')
 
     def mk(year):
         return market if year == live else {}
@@ -377,7 +404,7 @@ def compare_view(co: m.Issuer, sector, group: dict[str, m.Issuer], sectors: dict
     for sel in m.avail_years(co):
         year = m.peer_year(co, sel)
         if year not in years:
-            at = peer_at(group, co.kind, year, mk(year), (cbu.get(year) or {}).get('rows') if bank else None)
+            at = peer_at(group, co.kind, year, mk(year), (cbu.get(year) or {}).get('rows') if bank else None, end)
             every = [t for t in at if t != co.ticker]
             same = [t for t in every if sectors.get(t) == sector]
             years[year] = {'at': at, 'all': every, 'same': same}

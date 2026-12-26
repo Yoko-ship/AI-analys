@@ -103,7 +103,8 @@ def allowed(page, metric, period, corrected=()) -> bool:
     if page == 'market':
         return metric in RETURNS | {'net_margin'}
     if page == 'screener':
-        return metric in ('pe', 'pb', 'ps', 'ep', 'nim', 'cost_of_risk') or metric in RETURNS
+        # Its margins are the catalogue's last column, the same everywhere (CALC-01).
+        return metric in ('pe', 'pb', 'ps', 'ep', 'nim', 'cost_of_risk', 'gross_margin', 'operating_margin') or metric in RETURNS
     if period[:4].isdigit() and len(period) == 4:
         return False
     if page == 'catalog-industry':

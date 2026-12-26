@@ -58,7 +58,7 @@ def _install(monkeypatch, fingerprint):
         loads.append((ticker, kwargs))
         return tables[ticker]
 
-    monkeypatch.setattr(peer_pack, 'universe', lambda: companies)
+    monkeypatch.setattr(peer_pack, 'universe', lambda **_: companies)
     monkeypatch.setattr(peer_pack, 'load_columns', load)
     monkeypatch.setattr(peer_pack, 'fingerprint', lambda: fingerprint[0])
     monkeypatch.setattr(peer_pack, 'audit_badge', lambda ticker: {
@@ -135,7 +135,7 @@ def test_year_to_date_income_comes_from_the_template_view(monkeypatch):
                                                     'ttm:2026-09-30': _cell('1917587479')}},
                      {'id': 'BANK_BS:1', 'cells': {'2025': _cell('100'), 'asof:2026-09-30': _cell('120')}},
                      {'id': 'BANK_BS:4а', 'cells': {'2025': _cell('7'), 'asof:2026-09-30': _cell('9')}}]}
-    monkeypatch.setattr(peer_pack, 'universe', lambda: [
+    monkeypatch.setattr(peer_pack, 'universe', lambda **_: [
         {'ticker': 'HMKB', 'name': 'Hamkorbank', 'sector': 'finance', 'kind': 'bank', 'tickers': ['HMKB', 'HMKBP']}])
     monkeypatch.setattr(peer_pack, 'load_columns', lambda ticker, **kw: template if kw['view'] == 'template' else full)
     monkeypatch.setattr(peer_pack, 'fingerprint', lambda: 'hmkb')
