@@ -253,6 +253,8 @@ def _multiples_payload(inputs: dict[str, Any]) -> dict[str, Any]:
             "market_input": market_input,
         })
     groups = fundamentals.group_by_issuer(catalog_rows)
+    # An issuer whose catalogue card is kept under a bond's ticker (IQMK) shares only its legal name with its share.
+    named = {fundamentals.issuer_key(meta): records[str(t).upper()] for t, meta in (securities or {}).items() if str(t).upper() in records}
 
     rows: list[dict[str, Any]] = []
     by_issuer: dict[str, Any] = {}
@@ -265,7 +267,7 @@ def _multiples_payload(inputs: dict[str, Any]) -> dict[str, Any]:
         multiples = fundamentals.issuer_multiples(classes, fin, rat)
         multiples = public_contract.multiplier_contract(
             multiples, classes, fin, rat, market_as_of=inputs.get("trade_date"))
-        multiples = unified_market.overlay(multiples, next((records[t] for t in tickers if t in records), None))
+        multiples = unified_market.overlay(multiples, next((records[t] for t in tickers if t in records), named.get(key)))
         by_issuer[key] = {"tickers": tickers, "multiples": multiples}
         for cls in classes:
             rows.append({

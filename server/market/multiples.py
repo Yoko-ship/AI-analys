@@ -31,6 +31,9 @@ MAX_AGE_S = 60
 STORED_FOR_S = 15 * 60
 _STORE_EVERY_S = 5 * 60
 _STATE_KEY = "market_multiples"
+# Raised when a figure or a field means something else: an answer stored by the
+# code before a release is then not shown by the code after it.
+_SHAPE = "unified-1"
 
 _boards: tuple[dict[str, Any], dict[str, Any]] = ({}, {})
 _stored: tuple[list[str], float] | None = None  # what the stored answer is for, when it was stored
@@ -62,7 +65,7 @@ def _build() -> dict[str, Any]:
 
 def _store(payload: dict[str, Any], state: tuple[str, str]) -> None:
     global _stored
-    label = [public_contract.CONTRACT_VERSION, *state]
+    label = [public_contract.CONTRACT_VERSION, _SHAPE, *state]
     if _stored and _stored[0] == label and time.monotonic() - _stored[1] < _STORE_EVERY_S:
         return
     try:
@@ -78,7 +81,7 @@ def _restored(state: tuple[str, str]) -> dict[str, Any] | None:
         kept = json.loads(filings.get_state(_STATE_KEY) or "null")
     except ValueError:
         return None
-    if not kept or kept["for"] != [public_contract.CONTRACT_VERSION, *state] or time.time() - kept["at"] > STORED_FOR_S:
+    if not kept or kept["for"] != [public_contract.CONTRACT_VERSION, _SHAPE, *state] or time.time() - kept["at"] > STORED_FOR_S:
         return None
     return kept["payload"]
 

@@ -60,3 +60,23 @@ def test_banks_have_no_price_to_sales():
 def test_without_a_record_nothing_is_touched():
     given = multiples()
     assert market.overlay(given, None) == given
+
+
+def test_a_figure_taken_from_the_record_does_not_carry_how_the_old_one_was_got():
+    """«Прибыль за отчётный период × 12» stood beside a ROE of twelve real months."""
+    old = {'annualised': True, 'formula': 'net_income * 12 / period_months', 'note': 'Прибыль × 12', 'base_period': '2026Q3', 'denominator_value': 5.0, 'market_date': '2026-12-25'}
+    got = market.overlay(multiples(roe=old), record())['roe']
+    assert not set(got) & {'annualised', 'formula', 'note', 'base_period', 'denominator_value'} and got['market_date'] == '2026-12-25'
+
+
+def test_an_issuer_kept_under_a_bond_s_ticker_is_found_by_its_name():
+    """IQMK: the share is listed as IQMK, the catalogue card with the filings is IQMK5B8."""
+    from server.market import valuations
+    name = '"IPOTEKANI QAYTA MOLIYALASHTIRISH" aksiyadorlik jamiyati'
+    securities = {'IQMK': {'ticker': 'IQMK', 'name': name, 'type': 'stock'}, 'IQMK5B8': {'ticker': 'IQMK5B8', 'name': name, 'type': 'bond'}}
+    fin = {'year': 2026, 'quarter': 3, 'period_months': 9, 'net_income': 5.0, 'revenue': 50.0}
+    row = {'ticker': 'IQMK', 'last_price': 10.0, 'shares_outstanding': 100, 'market_cap': 1000.0, 'last_trade_date': '2026-12-24'}
+    out = valuations._multiples_payload({'board': [row], 'securities': securities, 'financials': {'IQMK': fin}, 'ratios': {}, 'listings': {}, 'trade_date': '2026-12-25',
+                                         'records': {'IQMK5B8': record()}})
+    item, = [i for i in out['items'] if i['ticker'] == 'IQMK']
+    assert item['roe']['value'] == 20 and item['roe']['period'] == BASE

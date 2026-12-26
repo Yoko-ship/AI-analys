@@ -23,8 +23,13 @@ def _judge(name: str, metric: dict, old: bool, code: str | None = None, loss: bo
                         refuted='line' if calculated == 'DATA_CONFLICT' else None, old=old)
 
 
-def _shown(metric: dict, judged: dict, period: dict | None) -> dict:
-    out = {k: v for k, v in metric.items() if k not in ('estimate', 'computed')}
+# How the old calculation got its figure: says nothing of one taken from the record.
+_OLD_METHOD = frozenset({'raw_result', 'numerator_value', 'annualised_net_income', 'denominator_value', 'denominator_basis', 'denominator_period', 'opening_balance',
+                         'closing_balance', 'period_months', 'annualised', 'method_id', 'formula', 'note', 'base_period', 'financial_period', 'allowed'})
+
+
+def _shown(metric: dict, judged: dict, period: dict | None, own: bool = False) -> dict:
+    out = {k: v for k, v in metric.items() if k not in ('estimate', 'computed') and not (own and k in _OLD_METHOD)}
     value = judged['value']
     out.update(value=value, display_value=value, mark=judged['status'], marks=judged['marks'], period=period)
     if value is None:
@@ -54,7 +59,7 @@ def overlay(multiples: dict[str, Any], record: dict | None) -> dict[str, Any]:
         if own is None:  # a bank's net margin is of its total income and only here
             out[name] = _shown(metric, _judge(name, metric, record['old'], code), record['base'])
             continue
-        out[name] = {**_shown(metric, own, record['base']), 'average': own.get('average'),
+        out[name] = {**_shown(metric, own, record['base'], own=True), 'average': own.get('average'),
                      'status': 'ok' if own['value'] is not None else metric.get('status') if metric.get('value') is None else 'no_financials',
                      'calculation_status': 'CALCULATED' if own['value'] is not None else 'NO_DATA' if own['status'] == 'no_data' else 'NOT_MEANINGFUL'}
     return out
