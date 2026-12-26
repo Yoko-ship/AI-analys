@@ -15,6 +15,13 @@ END, OPENING = '2026-09-30', '2025-12-31'
 SOURCE = 'https://new-api.openinfo.uz/api/v2/reports/jsc/quarter/19190/'
 
 
+@pytest.fixture(autouse=True)
+def old_calculation(monkeypatch):
+    """The annual-pace P/E exists only while the old calculation is on."""
+    from catalogue import switches
+    monkeypatch.setattr(switches, 'unified', lambda: False)
+
+
 @pytest.fixture
 def report(monkeypatch):
     monkeypatch.setattr(source_store, 'read', lambda *a, **kw: [])
@@ -203,6 +210,9 @@ def test_annual_pace_pe_scales_nine_months_and_is_marked_approximate(report, mon
     assert pace['calculation_status'] == 'approximate' and pace['annualization_factor'] == '12/9'
     assert out['forward_pe_fy1']['value'] is None
     assert out['forward_pe_fy1']['reason_code'] == 'NO_VERIFIABLE_FORECAST'
+    from catalogue import switches
+    monkeypatch.setattr(switches, 'unified', lambda: True)
+    assert 'pe_annualized' not in metrics(report)  # gone with the unified calculation
 
 
 def test_annual_pace_pe_is_not_applicable_for_a_loss(report, monkeypatch):

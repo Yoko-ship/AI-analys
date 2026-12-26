@@ -1,3 +1,5 @@
+import { periodLabel } from '../../lib/metricMarks.js';
+
 const LABELS = {
   current_ratio: ['Текущая ликвидность', 'Joriy likvidlik', 'Current ratio'],
   quick_ratio: ['Быстрая ликвидность', 'Tez likvidlik', 'Quick ratio'],
@@ -8,6 +10,7 @@ const LABELS = {
   current_liabilities: ['Текущие обязательства', 'Joriy majburiyatlar', 'Current liabilities'],
   inventories: ['Запасы', 'Zaxiralar', 'Inventories'],
   total_assets: ['Активы', 'Aktivlar', 'Assets'],
+  average_assets: ['Активы в среднем', 'O‘rtacha aktivlar', 'Average assets'],
   total_liabilities: ['Обязательства', 'Majburiyatlar', 'Liabilities'],
   revenue: ['Выручка', 'Tushum', 'Revenue'],
   operating_income: ['Операционная прибыль', 'Operatsion foyda', 'Operating profit'],
@@ -37,17 +40,19 @@ export function ratioCalculationDescription(field, calculation, lang) {
     maximumFractionDigits: 6,
   }).format(value);
   const formula = calculation.formula.replace(/\b[a-z_]+\b/g, key => ratioCalculationLabel(key, lang)).replaceAll('*', '×');
-  const amounts = calculation.formula.replace(/\b[a-z_]+\b/g, key => number(calculation.operands[key])).replaceAll('*', '×');
-  const basis = calculation.annualized
+  const known = Object.keys(calculation.operands || {}).length > 0;
+  const amounts = !known ? '' : calculation.formula.replace(/\b[a-z_]+\b/g, key => number(calculation.operands[key])).replaceAll('*', '×');
+  const basis = calculation.mark ? periodLabel(calculation.twelve, lang) + '.' : calculation.annualized
     ? pick(`За ${calculation.period_months} мес., приведено к году; это не прогноз.`,
       `${calculation.period_months} oylik natija yillikka keltirilgan; bu prognoz emas.`,
       `${calculation.period_months} months, annualized; this is not a forecast.`)
     : pick('Без приведения к году.', 'Yillikka keltirilmagan.', 'No annualization.');
   const coefficient = field === 'return_to_capital_employed'
     ? pick('ROCE показан коэффициентом: 0,18 = 18%.', 'ROCE koeffitsiyentda: 0,18 = 18%.', 'ROCE is a coefficient: 0.18 = 18%.') : '';
-  return [pick('Расчёт UZStock', 'UZStock hisob-kitobi', 'UZStock calculation'), calculation.period,
-    `${formula}.`, `${amounts} = ${number(calculation.value)}${calculation.unit === 'percent' ? '%' : ''}.`,
-    pick('Суммы — тыс. сум, баланс на конец периода.', 'Summalar — ming so‘m, davr oxiridagi balans.',
+  return [pick('Расчёт UZStock', 'UZStock hisob-kitobi', 'UZStock calculation'), calculation.mark ? null : calculation.period,
+    `${formula}.`, known && `${amounts} = ${number(calculation.value)}${calculation.unit === 'percent' ? '%' : ''}.`,
+    !known ? null : calculation.balance_basis === 'average' ? pick('Суммы — тыс. сум, активы в среднем за период.', 'Summalar — ming so‘m, aktivlar davr bo‘yicha o‘rtacha.',
+      'Amounts in thousand UZS; assets averaged over the period.') : pick('Суммы — тыс. сум, баланс на конец периода.', 'Summalar — ming so‘m, davr oxiridagi balans.',
       'Amounts in thousand UZS; closing balance.'), basis, coefficient,
   ].filter(Boolean).join(' ');
 }

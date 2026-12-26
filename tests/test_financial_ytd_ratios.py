@@ -7,7 +7,15 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from catalogue import switches
 from financial_columns import ratios
+
+
+@pytest.fixture(autouse=True)
+def old_calculation(monkeypatch):
+    """The scaled columns the owner's switch still brings back; the unified
+    ones are in test_no_part_year_scaling.py."""
+    monkeypatch.setattr(switches, 'unified', lambda: False)
 
 
 @pytest.fixture

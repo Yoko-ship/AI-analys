@@ -60,6 +60,7 @@ function FinancialValue({ cell, open, format, t, explainQuality = false }) {
   return <div className={cell.display_parts ? 'fc-value-parts' : undefined}>{parts.map((part, i) => <button key={i} type="button" className={`fc-value fc-value-${part.quality}`} title={t(...(QUALITY[part.quality] || QUALITY.missing))} onClick={() => open(part)}>
     {cell.display_parts && <small>{part.source_code || part.raw_label || part.metric_id}: </small>}{format(part.value)}{['warn','blocked'].includes(part.quality) && <span aria-hidden="true"> ⚑</span>}
     {part.annualized && part.value != null && <small>{t('в годовом выражении', 'yillik hisobda', 'annualized')}</small>}
+    {part.twelve_months && part.value != null && <small>{t('за 12 месяцев', '12 oy uchun', 'over 12 months')}</small>}
     {explainQuality && part.quality !== 'valid' && <small className="fc-value-reason">{part.reason ? qualityReason(part.reason, t) : t(...(QUALITY[part.quality] || QUALITY.missing))}</small>}
   </button>)}</div>;
 }

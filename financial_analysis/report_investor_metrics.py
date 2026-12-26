@@ -14,6 +14,7 @@ import logging
 import re
 from urllib.parse import urlsplit
 
+from catalogue import switches
 from financial_columns import nsbu as nsbu_lines
 from .sector_numbers import decimal, number, ratio, total
 
@@ -1384,6 +1385,10 @@ def calculate(report, rows, share_basis=None):
     pace = next((r for r in result if r['metric_code'] == 'pe_annualized'), None)
     if prior_trade_skipped and pace and pace.get('value') is None and 'usable_quote' in pace.get('missing_inputs', []):
         pace['prior_trade_skipped'] = dict(prior_trade_skipped)
+    # A part of the year multiplied up to a whole one is gone with the unified
+    # calculation: the issuer's P/E over twelve months stands beside it.
+    if switches.unified():
+        result[:] = [r for r in result if r['metric_code'] != 'pe_annualized']
 
     if not ordinary_issue:
         for metric in result:

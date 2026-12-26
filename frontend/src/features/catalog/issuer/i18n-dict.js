@@ -601,6 +601,7 @@ export const DICT = {
   "последний отчёт: {p}": ["so'nggi hisobot: {p}","latest report: {p}"],
   "Последняя сделка по акции была {d}.": ["Aksiya bo'yicha oxirgi bitim {d} bo'lgan.","The last trade in the stock was {d}."],
   "Посмотреть «Мост»": ["«Ko'prik»ni ko'rish","View «Bridge»"],
+  "Посчитано по отчётности: {p}. Оценка не прогнозирует цену акции.": ["Hisobotlar bo'yicha hisoblangan: {p}. Baholash aksiya narxini prognoz qilmaydi.","Calculated from the financial statements: {p}. The valuation does not forecast the share price."],
   "Посчитано по отчётности за {p} год. Оценка не прогнозирует цену акции.": ["{p} yil hisobotlari bo'yicha hisoblangan. Baholash aksiya narxini prognoz qilmaydi.","Calculated from the {p} financial statements. The valuation does not forecast the share price."],
   "Поток": ["Oqim","Flow"],
   "предприятий": ["korxonalar","companies"],

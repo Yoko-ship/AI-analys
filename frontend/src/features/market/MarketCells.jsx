@@ -165,6 +165,15 @@ export function createMarketCells({
     const value = r?.[field];
     const calculation = r?.calculations?.[field];
     const period = r?.periods?.[field] || null;
+    const own = markedDisplay(calculation?.mark ? { ...calculation, period: calculation.twelve } : null, digits, suffix, lang);
+    if (own) {
+      const title = [own.title, calculation.value != null ? ratioCalculationDescription(field, calculation, lang) : null].filter(Boolean).join(' · ');
+      return <td className="num" title={title || undefined}>
+          {own.missing ? <span className="cell-status">{own.text}</span> : own.text}
+          {own.note && <span className="fin-cell-period">{own.note}</span>}
+          {own.period && <span className="fin-cell-period">{own.period}</span>}
+        </td>;
+    }
     if (!Number.isFinite(value)) {
       const unavailable = ratioUnavailableLabel(calculation, lang);
       if (unavailable) {

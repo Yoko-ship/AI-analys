@@ -3,6 +3,7 @@ from datetime import date, timedelta
 from collections import defaultdict
 from decimal import Decimal
 
+from catalogue import switches
 from financial_analysis.profitability import gross_margin_costs_missing
 
 from .matrix import choose
@@ -104,10 +105,20 @@ def _confirmed_year_end(metrics, field, filed):
 
 
 def calculate(observations, *, ticker, template, end, basis, enriched=False):
-    if basis not in {'annual', 'quarter', 'ttm', 'as_of', 'ytd'}:
-        raise ValueError('Unknown ratio basis')
+    """The ratios of one column. Under the unified calculation a rate of an
+    unfinished year is counted over the twelve months to its end, never scaled."""
     if not enriched:
         observations = enrich(observations)
+    rows = _calculate(observations, ticker=ticker, template=template, end=end, basis=basis)
+    if not any(row.get('annualized') for row in rows) or not switches.unified():
+        return rows
+    rolling = {row['metric_id']: {**row, 'twelve_months': True} for row in _calculate(observations, ticker=ticker, template=template, end=end, basis='ttm')}
+    return [rolling[row['metric_id']] if row.get('annualized') else row for row in rows]
+
+
+def _calculate(observations, *, ticker, template, end, basis):
+    if basis not in {'annual', 'quarter', 'ttm', 'as_of', 'ytd'}:
+        raise ValueError('Unknown ratio basis')
     by_metric = defaultdict(list)
     for row in observations:
         row = canonical_ifrs_metric(row)

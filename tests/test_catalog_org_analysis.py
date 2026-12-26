@@ -387,7 +387,7 @@ def test_an_industrial_pair_is_compared_on_every_filed_line():
                           "revenue_growth", "net_income_growth"]          # cash: neither files it
     assert rows["revenue"] == {"metric": "revenue", "label": "Выручка", "group": "result",
                                "group_label": "Финансовый результат", "unit": "money", "money": True,
-                               "annualized": False, "left": 112_957_111.0, "right": 200_000_000.0}
+                               "annualized": False, "twelve": None, "left": 112_957_111.0, "right": 200_000_000.0}
     assert rows["gross_margin"]["left"] == pytest.approx(15.78, abs=0.01)    # the page's own 15,78%
     assert rows["operating_margin"]["left"] == pytest.approx(7.62, abs=0.01)
     assert rows["current_ratio"]["left"] == pytest.approx(2.52, abs=0.01)

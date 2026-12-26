@@ -19,7 +19,7 @@ def latest(conn):
         "LEFT JOIN catalog_reports r ON r.id=f.report_id WHERE f.form='NSBU' "
         "ORDER BY f.ticker, f.year, f.quarter, f.updated_at"
     ).fetchall()
-    out = {}
+    out, full_years = {}, {}
     last_fy = periods._latest_complete_fiscal_year()
     for record in rows:
         row = dict(record)
@@ -69,6 +69,8 @@ def latest(conn):
                 evidence.update(status='not_applicable', reason_code=unavailable_reason,
                                 basis='not_applicable')
             slot = out.setdefault(ticker, {})
+            if flow and months == 12 and value is not None:
+                full_years.setdefault(ticker, {})[field] = evidence  # rows come oldest first
             if field not in slot or _rank(evidence) >= _rank(slot[field]):
                 slot[field] = evidence
 
@@ -96,6 +98,13 @@ def latest(conn):
             add('return_to_capital_employed', ['operating_income', 'total_assets', 'current_liabilities'],
                 profit, assets - cl, 'operating_income / (total_assets - current_liabilities)', flow=True,
                 unavailable_reason='NON_POSITIVE_CAPITAL_EMPLOYED' if assets <= cl else None)
+
+    # An unfinished year scaled up travels with the last full one, which stands
+    # in its place under the unified calculation (server/metrics/coefficients.py).
+    for ticker, slot in out.items():
+        for field, evidence in slot.items():
+            if evidence['annualized'] and (last := full_years.get(ticker, {}).get(field)):
+                evidence['last_year'] = last
 
     # Match verified issuer codes, never a guessed P suffix or a stale org map.
     groups = {}

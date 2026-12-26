@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from catalogue import switches
 from financial_columns import observations, ratios
 from tests.test_financial_matrix import observation
 
@@ -13,7 +14,8 @@ from tests.test_financial_matrix import observation
 REPORTS = json.loads(Path('tests/fixtures/financial_columns/reconciliation_reports.json').read_text())
 
 
-def test_cbsk_screenshot_returns_reported_profit_with_reconciliation_warning():
+def test_cbsk_screenshot_returns_reported_profit_with_reconciliation_warning(monkeypatch):
+    monkeypatch.setattr(switches, 'unified', lambda: False)  # this fixture holds no 2025 months
     rows = observations.nsbu(REPORTS['CBSK']['documents'])
     issues = observations.check(rows)
     result = {r['metric_id']: r for r in ratios.calculate(
@@ -86,6 +88,7 @@ def test_minor_later_check_cannot_downgrade_a_blocked_input():
 
 
 def test_cbsk_warned_values_reach_public_api_and_export(monkeypatch, tmp_path):
+    monkeypatch.setattr(switches, 'unified', lambda: False)  # this fixture holds no 2025 months
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from catalogue.storage import get_catalog_conn

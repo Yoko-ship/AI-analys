@@ -20,6 +20,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
+from unified import status
 from catalogue.organization import BANK, FINANCIAL, FUND, INDUSTRY, INSURANCE
 
 LANGUAGES = ("ru", "uz", "en")
@@ -227,6 +228,11 @@ def kind_metrics(kind: str, payload: dict[str, Any] | None,
     base = payload.get("metrics") or {}
     months = payload.get("period_months") or 12
     scale = 12 / months if months in (3, 6, 9, 12) else 1.0
+    # Twelve months of an unfinished year (catalogue.ratios._over_twelve).
+    twelve = payload.get("twelve")
+    flows, held = (twelve["flows"], twelve["average"]) if twelve else (values, values)
+    if twelve:
+        scale = 1.0
 
     def pct(numerator: Any, denominator: Any, factor: float = 1.0) -> float | None:
         top, bottom = _num(numerator), _num(denominator)
@@ -243,22 +249,60 @@ def kind_metrics(kind: str, payload: dict[str, Any] | None,
         elif key == "equity_to_assets":
             result[key] = pct(equity, assets)
         elif key == "cost_to_income":
-            expenses, income = _num(values.get("operating_expenses")), _num(values.get("gross_profit"))
+            expenses, income = _num(flows.get("operating_expenses")), _num(flows.get("gross_profit"))
             value = pct(abs(expenses) if expenses is not None else None, income)
             result[key] = value if value is not None and _CIR_PLAUSIBLE[0] <= value <= _CIR_PLAUSIBLE[1] else None
         elif key == "cost_of_risk":
             value = _num(cost_of_risk) if months == 12 else None
             result[key] = round(value, 2) if value is not None and _COR_PLAUSIBLE[0] <= value <= _COR_PLAUSIBLE[1] else None
         elif key == "nav_return":
-            result[key] = pct(values.get("net_income"), equity, scale)
+            result[key] = pct(flows.get("net_income"), held.get("total_equity"), scale)
         elif key == "expense_ratio":
-            expenses = _num(values.get("operating_expenses"))
-            result[key] = pct(abs(expenses) if expenses is not None else None, equity, scale)
+            expenses = _num(flows.get("operating_expenses"))
+            result[key] = pct(abs(expenses) if expenses is not None else None, held.get("total_equity"), scale)
         elif key == "cash_share":
             result[key] = pct(values.get("cash"), assets)
         elif key == "liabilities_to_nav":
             result[key] = pct(liabilities, equity)
     return result
+
+
+# Counted over the twelve months of an unfinished year under the unified calculation.
+RECORD_CODES = {"ROA": "roa", "ROE": "roe", "net_margin": "nm", "cost_to_income": "cir", "cost_of_risk": "cor"}
+
+TWELVE_METRICS = ANNUALIZED_METRICS | set(RECORD_CODES)
+
+
+def own_figures(metrics: dict[str, Any], own: dict[str, Any]) -> dict[str, Any]:
+    """The figures every other page shows for this report. One with a mark (a
+    one-off, an old report, a contradiction) is not judged at all."""
+    return {key: round(own[code]["value"], 2) if status.counted(own[code]) else None
+            for key, code in RECORD_CODES.items() if key in metrics and code in own} | {
+        key: value for key, value in metrics.items() if RECORD_CODES.get(key) not in own}
+
+
+_MARK_WORDS = {
+    status.ONE_OFF: ("искажено разовой операцией, поэтому в разборе не учитывается", "bir martalik operatsiya tufayli buzilgan, shuning uchun tahlilda hisobga olinmaydi", "distorted by a one-off entry and left out of this reading"),
+    status.OLD: ("посчитано по старому отчёту, поэтому в разборе не учитывается", "eski hisobot bo‘yicha hisoblangan, shuning uchun tahlilda hisobga olinmaydi", "comes from an old report and is left out of this reading"),
+    status.INCOMPARABLE: ("несопоставимо с другими компаниями", "boshqa kompaniyalar bilan taqqoslab bo‘lmaydi", "is not comparable with other companies"),
+    status.NEGATIVE_EQUITY: ("не считается, капитал отрицательный", "hisoblanmaydi, kapital manfiy", "is not calculated: equity is negative"),
+    status.REPORT_ERROR: ("не считается, строки отчёта противоречат друг другу", "hisoblanmaydi, hisobot qatorlari bir-biriga zid", "is not calculated: lines of the report contradict each other"),
+}
+
+
+def own_notes(metrics: dict[str, Any], own: dict[str, Any], lang: str) -> list[str]:
+    return [f"{metric_label(key, lang)} {tr(lang, *_MARK_WORDS[own[code]['status']])}"
+            for key, code in RECORD_CODES.items() if key in metrics and code in own and own[code]["status"] in _MARK_WORDS]
+
+
+def twelve_label(base: dict[str, Any] | None, lang: str) -> str:
+    """«за 12 месяцев до 30.09.2026», «за 2025 год»."""
+    if not base:
+        return ""
+    if base["kind"] != "ttm":
+        return tr(lang, f"за {base['year']} год", f"{base['year']}-yil uchun", f"for {base['year']}")
+    day = ".".join(reversed(base["end"].split("-")))
+    return tr(lang, f"за 12 месяцев до {day}", f"{day} gacha bo‘lgan 12 oy uchun", f"for the 12 months to {day}")
 
 
 def peer_average(metrics_list: list[dict[str, Any]], minimum: int = 3) -> dict[str, Any]:
@@ -534,6 +578,7 @@ class Subject:
     published_risks: list[dict[str, Any]] = field(default_factory=list)
     market: dict[str, Any] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
+    own: dict[str, Any] = field(default_factory=dict)  # the unified record's indicators, when this is its report
     metrics: dict[str, Any] = field(default_factory=dict)
     prev_metrics: dict[str, Any] = field(default_factory=dict)
     flags: list[dict[str, Any]] = field(default_factory=list)
@@ -555,8 +600,13 @@ class Subject:
     def annualized(self) -> bool:
         return bool((self.current or {}).get("annualized"))
 
+    @property
+    def twelve(self) -> dict[str, Any] | None:
+        """The twelve months an unfinished year's returns are counted over."""
+        return ((self.current or {}).get("twelve") or {}).get("base")
+
     def evaluate(self, lang: str) -> "Subject":
-        self.metrics = kind_metrics(self.kind, self.current, self.cost_of_risk)
+        self.metrics = own_figures(kind_metrics(self.kind, self.current, self.cost_of_risk), self.own)
         if (self.previous or {}).get("has_data"):
             self.prev_metrics = kind_metrics(self.kind, self.previous, self.prev_cost_of_risk)
         own = red_flags(self.kind, self.values, self.prev_values, self.opening_values, self.metrics, lang)
@@ -687,6 +737,8 @@ def _metric_parts(subject: Subject, lang: str, *, with_peers: bool = True) -> li
         text = f"{metric_label(key, lang)}: {fmt_metric(key, value, lang)}"
         if subject.annualized and key in ANNUALIZED_METRICS:
             text += annual_note
+        elif subject.twelve and key in TWELVE_METRICS:
+            text += " " + twelve_label(subject.twelve, lang)
         avg = subject.peer_avg.get(key) if with_peers else None
         if _num(avg) is not None:
             text += tr(lang, f" (медиана по {subject.peer_avg.get('n')} {tr(lang, *KIND_PLURALS[subject.kind])}: {fmt_metric(key, avg, lang)})",
@@ -771,6 +823,9 @@ def _dossier(subject: Subject, lang: str) -> str:
         text += " " + tr(lang, "Доходность за неполный год приведена к годовому выражению.",
                          "To‘liq bo‘lmagan yil daromadliligi yillik hisobga keltirilgan.",
                          "Returns for a part-year are annualised.")
+    elif subject.twelve:
+        when = twelve_label(subject.twelve, lang)
+        text += " " + tr(lang, f"Доходность посчитана {when}.", f"Daromadlilik {when} hisoblangan.", f"Returns are {when}.")
     for note in subject.notes:
         text += " " + _sentence(note)
     return text
@@ -1077,7 +1132,8 @@ def comparison_rows(left: Subject, right: Subject, lang: str) -> list[dict[str, 
             return
         rows.append({"metric": metric, "label": tr(lang, *names), "group": group,
                      "group_label": tr(lang, *COMPARISON_GROUPS[group]), "unit": unit, "money": unit == "money",
-                     "annualized": metric in ANNUALIZED_METRICS and left.annualized, "left": a, "right": b})
+                     "annualized": metric in ANNUALIZED_METRICS and left.annualized,
+                     "twelve": left.twelve if metric in TWELVE_METRICS else None, "left": a, "right": b})
 
     for group, lines in (("result", RESULT_LINES[kind]), ("balance", BALANCE_LINES[kind])):
         for key, names in lines:
@@ -1118,6 +1174,9 @@ def multi_company_sections(left: Subject, right: Subject, lang: str) -> dict[str
     comparison = head + ": " + ("; ".join(parts) if parts else tr(lang, "сопоставимых показателей нет", "taqqoslanadigan ko‘rsatkich yo‘q", "no comparable metrics"))
     if left.annualized:
         comparison += tr(lang, ". Доходность приведена к годовому выражению", ". Daromadlilik yillik hisobga keltirilgan", ". Returns are annualised")
+    elif left.twelve:
+        when = twelve_label(left.twelve, lang)
+        comparison += tr(lang, f". Доходность посчитана {when}", f". Daromadlilik {when} hisoblangan", f". Returns are {when}")
 
     def score_line(subject: Subject) -> str:
         score = subject.score

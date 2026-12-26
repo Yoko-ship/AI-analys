@@ -29,6 +29,8 @@ import catalogue.settings as catalogue_settings
 import catalogue.storage as catalogue_storage
 import server.catalog.analysis as catalog_analysis
 from server.catalog.analysis import Subject, tr
+from server.metrics import base as unified_base
+from unified.periods import month_end
 
 SUPPORTED_TYPES = ("financial", "ratio", "dynamics", "quarter_compare", "annual_compare",
                    "swot", "recommendation", "multi_company")
@@ -273,6 +275,12 @@ def build_subject(ticker: str, name: str, kind: str, sector: str | None, form: s
         subject.market = _market(ticker)
     if with_notes:
         subject.notes = freshness_notes(ticker, form, year, quarter, lang)
+    record = unified_base.read().get(ticker) if form == "NSBU" and current.get("twelve") else None
+    if record and record["base"] and record["end"] == month_end(year, quarter * 3).isoformat():
+        subject.own = record["metrics"]
+        subject.current = {**current, "twelve": {**current["twelve"], "base": record["base"]}}
+        if with_notes:
+            subject.notes += catalog_analysis.own_notes(catalog_analysis.kind_metrics(kind, current), subject.own, lang)
     if with_peers:
         # A bank's sector is «banks»; a factory's is its own catalogue sector —
         # cement is not measured against telecoms.
@@ -295,7 +303,7 @@ def _base(payload: Any, ticker: str, name: str, sector: str | None, kind: str) -
 def _period_block(subject: Subject) -> dict[str, Any]:
     return {"year": subject.year, "quarter": subject.quarter, "form": subject.form,
             "metrics": subject.metrics, "source_values": (subject.current or {}).get("source_values") or {},
-            "annualized": subject.annualized}
+            "annualized": subject.annualized, "twelve": subject.twelve}
 
 
 def _compare_periods(payload: Any, ticker: str, name: str, sector: str | None, kind: str,
@@ -390,6 +398,7 @@ def analyze(payload: Any, approved: dict[str, Any], sectors: dict[str, Any]) -> 
             "prev_metrics": subject.prev_metrics,
             "sector_avg": subject.peer_avg,
             "annualized": subject.annualized,
+            "twelve": subject.twelve,
             "period_months": (subject.current or {}).get("period_months"),
             "notes": subject.notes,
         })

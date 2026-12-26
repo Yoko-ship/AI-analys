@@ -16,7 +16,9 @@ import catalogue.storage as catalogue_storage
 import os
 import threading
 import time
+from catalogue import switches
 from catalogue.read_batch import scope as read_scope
+from unified import periods
 
 
 def _ticker_org_map(conn: sqlite3.Connection) -> dict[str, str]:
@@ -549,8 +551,50 @@ def _catalog_series(ticker: str, form: str, quarterly: bool) -> dict[str, dict[s
             if quarterly else catalogue_snapshots.get_financials_series(ticker, form)) or {}
 
 
+def _over_twelve(payload: dict[str, Any], ticker: str, form: str, year: int, quarter: int) -> dict[str, Any]:
+    """An unfinished year's returns over the twelve months to its end: the last
+    full year plus this one's months less the same months a year ago; without
+    those, the last full year's own returns (ТЗ «единый расчёт» §3)."""
+    full = _filed_period(ticker, form, year - 1, 0)
+    ago = _filed_period(ticker, form, year - 1, quarter)
+    now, last, then = (p.get("all_values") or {} if p.get("has_data") else {} for p in (payload, full, ago))
+    flows, average = {}, {}
+    for key in ("net_income", "operating_expenses", "revenue", "gross_profit"):
+        parts = [values.get(key) for values in (last, now, then)]
+        flows[key] = None if None in parts else parts[0] + parts[1] - parts[2]
+    for key in ("total_assets", "total_equity"):
+        pair = [values[key] for values in (now, then) if values.get(key) is not None]
+        average[key] = sum(pair) / len(pair) if len(pair) == 2 else None
+
+    def pct(numerator: float | None, denominator: float | None) -> float | None:
+        return round(numerator / denominator * 100, 2) if numerator is not None and denominator and denominator > 0 else None
+
+    metrics = dict(payload["metrics"])
+    if flows["net_income"] is not None:
+        base = {"kind": "ttm", "year": year, "end": periods.month_end(year, quarter * 3).isoformat()}
+        metrics.update(ROA=pct(flows["net_income"], average["total_assets"]), ROE=pct(flows["net_income"], average["total_equity"]),
+                       net_margin=pct(flows["net_income"], flows["revenue"]))
+    else:
+        base = {"kind": "last_year", "year": year - 1, "end": f"{year - 1}-12-31"} if last.get("net_income") is not None else None
+        held = full.get("metrics") or {} if base else {}
+        metrics.update({key: held.get(key) for key in ("ROA", "ROE", "net_margin")})
+        flows = {key: last.get(key) for key in flows}
+        average = {key: last.get(key) for key in average}
+    return {**payload, "metrics": metrics, "annualized": False, "twelve": {"base": base, "flows": flows, "average": average}}
+
+
 def get_cached_catalog_period(ticker: str, form: str, year: int,
                               quarter: int = 0, *, series=None) -> dict[str, Any]:
+    """One exact filing period; the returns of an unfinished year over twelve
+    months while the unified calculation is on."""
+    payload = _filed_period(ticker, form, year, quarter, series=series)
+    if payload.get("annualized") and payload.get("has_data") and switches.unified():
+        return _over_twelve(payload, ticker, form, int(year), int(quarter))
+    return payload
+
+
+def _filed_period(ticker: str, form: str, year: int,
+                  quarter: int = 0, *, series=None) -> dict[str, Any]:
     """Return one exact filing period from the local financial cache.
 
     A period the store holds but which carries no usable statement — an empty

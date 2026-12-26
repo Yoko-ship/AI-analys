@@ -38,6 +38,8 @@ import server.market.history as market_history
 import server.market.multiples as market_multiples
 import server.market.valuations as market_valuations
 import server.settings as settings
+from catalogue import switches
+from server.metrics import base as unified_base, coefficients as unified_coefficients
 from server.auth.access import _require_admin_user
 
 
@@ -311,6 +313,8 @@ async def api_market_ratios() -> dict[str, Any]:
     try:
         ratios = await loop.run_in_executor(None, catalogue_ratios.get_all_ratios)
         securities = await loop.run_in_executor(None, securities_store.get_securities_map)
+        records = await loop.run_in_executor(None, unified_base.read) if switches.unified() else None
+        ratios = unified_coefficients.ratios(ratios, records)
     except Exception as exc:
         http.logger.exception("ratios cache read failed")
         raise HTTPException(status_code=500, detail=str(exc)) from exc

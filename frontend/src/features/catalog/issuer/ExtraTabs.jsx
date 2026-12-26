@@ -24,12 +24,17 @@ export function valuationModel(data, lastDividend) {
     return { k, v: num(ps.value), lo: num(ps.low), hi: num(ps.high), why: ps.reason || m?.reason || '', mult: num(m?.multiple), peers: num(m?.peer_count) };
   });
   return { price: num(data.current_price), date: data.market_date, v: num(sm.value), lo: num(sm.low), hi: num(sm.high), p2v: num(sm.price_to_value_pct),
-    wide: !!sm.wide_spread, r: pctOf(num(data.required_return)), g: pctOf(num(data.parameters?.growth)), per: data.period, models, lastDiv: lastDividend };
+    wide: !!sm.wide_spread, r: pctOf(num(data.required_return)), g: pctOf(num(data.parameters?.growth)), per: data.period, base: data.base, models, lastDiv: lastDividend };
 }
 
 /** The price against the estimate in words: «выше оценки в 1,8 раза», «ниже оценки на 12%». */
 const verdictOf = p2v => p2v == null ? t('не сравнить с оценкой') : p2v >= 150 ? t('выше оценки в {n} раза', { n: nf(p2v / 100, 1) })
   : p2v >= 100 ? t('выше оценки на {n}%', { n: share(p2v - 100).replace('%', '') }) : t('ниже оценки на {n}%', { n: share(100 - p2v).replace('%', '') });
+
+/** Which report the models stand on: the unified calculation names its own twelve months. */
+const basedOn = V => V.base
+  ? t('Посчитано по отчётности: {p}. Оценка не прогнозирует цену акции.', { p: V.base.kind === 'ttm' ? periodLabel(V.base, lang()) : t('{y} год', { y: V.base.year }) })
+  : t('Посчитано по отчётности за {p} год. Оценка не прогнозирует цену акции.', { p: V.per });
 
 /** The page cannot see why an answer is late, so it explains only one that is: a slow line takes a second or two. */
 const EXPLAIN_AFTER_MS = 5000;
@@ -58,7 +63,7 @@ export function ValuationTab({ ctx }) {
     ? t('Последний дивиденд {d} сум, рост {g}% в год, требуемая доходность {r}%', { d: perShare(V.lastDiv?.o), g: V.g == null ? '—' : nf(V.g, 1), r: V.r == null ? '—' : nf(V.r, 2) })
     : t('{what} на акцию × {how} ({m})', { what: m.k === 'peers_pb' || m.k === 'justified_pb' ? t('Капитал') : t('Прибыль'), how: m.k === 'justified_pb' ? t('обоснованный P/B') : t('медиана {x} у {n} аналогов', { x: MNAME[m.k][1], n: m.peers ?? '—' }), m: m.mult == null ? '—' : nf(m.mult, 2) });
   const sheet = () => ({ ...headed(ctx, t('Оценка')), subtitle: V.price > 0 ? `${t('Цена акции')}: ${perShare(V.price)} ${t('сум')} ${t('на {d}', { d: dfmt(V.date) })}` : '',
-    notes: [t('Посчитано по отчётности за {p} год. Оценка не прогнозирует цену акции.', { p: V.per })],
+    notes: [basedOn(V)],
     columns: [{ title: t('Метод') }, ...[['v', t('Оценка, сум')], ['lo', t('От')], ['hi', t('До')]].map(([k, l]) => perShareColumn(l, ok.map(m => perShareIn(m[k])))), { title: t('Как считали') }],
     rows: ok.map(m => ({ cells: [`${mname(m.k, 0)} · ${mname(m.k, 1)}`, perShareIn(m.v), perShareIn(m.lo), perShareIn(m.hi), basis(m)] })) });
   return <div className="tabc">
@@ -66,7 +71,7 @@ export function ValuationTab({ ctx }) {
     <div className="fvtop">
       <div className="card kpi"><span>{t('Цена акции')}</span><b>{perShare(V.price)}<small>{t('сум')}</small></b><em>{t('на {d}', { d: dfmt(V.date) })}</em></div>
       <div className="card kpi"><span>{t('Расчётная оценка')}</span><b>{perShare(V.v)}<small>{t('сум')}</small></b><em>{t('середина {n} {w} · от {a} до {b}', { n: ok.length, w: tn(ok.length, 'метода', 'методов', 'методов'), a: perShare(V.lo), b: perShare(V.hi) })}</em></div>
-      <div className="card kpi fvv"><span className="pill" style={{ '--pc': above ? 'var(--danger)' : 'var(--success)' }}>{t('Цена {v}', { v: verdictOf(V.p2v) })}</span><p>{t('Посчитано по отчётности за {p} год. Оценка не прогнозирует цену акции.', { p: V.per })}</p></div>
+      <div className="card kpi fvv"><span className="pill" style={{ '--pc': above ? 'var(--danger)' : 'var(--success)' }}>{t('Цена {v}', { v: verdictOf(V.p2v) })}</span><p>{basedOn(V)}</p></div>
     </div>
     {V.wide && <div className="warn">{t('Методы расходятся больше чем в 3 раза, поэтому одной итоговой цифре верить трудно. Ниже каждый метод отдельно.')}</div>}
     <div className="card box"><div className="hrow"><div><h3>{t('Как считали')}</h3><p className="sub">{t('Сум на одну акцию · шкала логарифмическая')}</p></div><span className="sp" /><ExcelButton name={`${ctx.co.ticker}-valuation`} sheet={sheet} /></div>

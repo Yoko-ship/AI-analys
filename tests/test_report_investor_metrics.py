@@ -9,6 +9,13 @@ import sector_report_service as service
 from financial_columns import source_store
 
 
+@pytest.fixture(autouse=True)
+def old_calculation(monkeypatch):
+    """The annual-pace P/E exists only while the old calculation is on."""
+    from catalogue import switches
+    monkeypatch.setattr(switches, 'unified', lambda: False)
+
+
 REPORT = json.loads((Path(__file__).parent / 'fixtures/sector_ui_report.json').read_text())
 NEW = {'operating_margin', 'interest_debt_to_equity', 'price_to_book', 'eps_basic'}
 

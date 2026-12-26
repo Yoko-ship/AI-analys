@@ -35,6 +35,7 @@ import { CatalogIssuerList } from './CatalogIssuerList.jsx';
 import { pageData } from '../../lib/pageData.js';
 import { RowSkeleton } from '../../shared/PageSkeleton.jsx';
 import { IssuerPage } from './issuer/IssuerPage.jsx';
+import { periodShort } from '../../lib/metricMarks.js';
 
 const ISSUERS = "/api/catalog/companies";
 const STATUS = "/api/catalog/status";
@@ -255,6 +256,8 @@ function CatalogRatioTable({ result, language }) {
   // Returns over a part-year are stated per year by the server; say so on
   // the card instead of printing a half-year ROE beside an annual one.
   const ANNUALIZED_KEYS = ["ROA", "ROE", "nav_return", "expense_ratio"];
+  // Counted over the twelve months to the report's end (server/catalog/analysis.py TWELVE_METRICS).
+  const TWELVE_KEYS = [...ANNUALIZED_KEYS, "net_margin", "cost_to_income", "cost_of_risk"];
   const renderCard = (k, v) => {
     const prev = prevMetrics[k];
     const hasDelta = prev !== null && prev !== undefined && v !== null && v !== undefined;
@@ -268,6 +271,9 @@ function CatalogRatioTable({ result, language }) {
         <strong className="ratio-value">{k === "debt_to_equity" ? fmtDE(v) : fmt(v)}</strong>
         {result.annualized && ANNUALIZED_KEYS.includes(k) && v !== null && v !== undefined && (
           <span className="ratio-delta-label">{clg(lang, "annualized")}</span>
+        )}
+        {result.twelve && TWELVE_KEYS.includes(k) && v !== null && v !== undefined && (
+          <span className="ratio-delta-label">{periodShort(result.twelve, lang)}</span>
         )}
         {delta !== null && (
           <div className={`ratio-delta ${up ? "pos" : down ? "neg" : "neutral"}`}>
@@ -493,7 +499,7 @@ function CatalogPeerTable({ result, language }) {
     const sign = row.group === "growth" && value > 0 ? "+" : "";
     return `${sign}${number(value, 2)}${row.unit === "multiple" ? "×" : "%"}`;
   };
-  const note = (row) => (row.unit === "money" ? say(scaleOf(row)[1]) : row.annualized ? clg(language, "annualized") : "");
+  const note = (row) => (row.unit === "money" ? say(scaleOf(row)[1]) : row.annualized ? clg(language, "annualized") : periodShort(row.twelve, language));
   return (
     <div className="catalog-table-wrap">
       <table className="market-table catalog-peer-table">
