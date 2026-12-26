@@ -1,0 +1,163 @@
+"""A catalogue page is ready before anyone opens it.
+
+Measured on production on 2026-12-26: an issuer's page waited 0.9-2.0 s for its
+figures, then a bank's comparison another 2.0-2.7 s and an industrial issuer's
+analysis 2.0-2.2 s. The quality list had already drawn every issuer's page in
+the background and thrown it away; the comparison read the same filings a
+second and a third time; the analysis read the whole market twice for one
+company, and its answer was never kept on PostgreSQL.
+"""
+import json
+from copy import deepcopy
+from pathlib import Path
+
+import pytest
+
+import dbx
+import issuer_financials
+import sector_report_service as service
+from catalogue import read_batch
+from reporting import read_cache, reads
+from server.catalog import filing_checks, issuer_service as svc, peer_pack
+
+FIXTURES = Path(__file__).parent / 'fixtures'
+
+
+@pytest.fixture
+def site(monkeypatch):
+    issuers = json.loads((FIXTURES / 'catalog_issuers.json').read_text(encoding='utf-8'))
+    issuers.pop('_source', None)
+    issuers = {t: issuers[t] for t in ('ABKZ', 'HMKB')}
+    state = {'key': 'monday', 'reads': []}
+
+    def columns(ticker, **kw):
+        state['reads'].append(ticker)
+        f = issuers[ticker]
+        return {'template': f['kind'], 'columns': [{'key': k} for k in f['columns']],
+                'rows': [{'id': line, 'cells': {k: {'value': x} for k, x in zip(f['columns'], values)}}
+                         for line, values in f['lines'].items()]}
+    monkeypatch.setattr(peer_pack, 'load_columns', columns)
+    monkeypatch.setattr(peer_pack, 'fingerprint', lambda: state['key'])
+    monkeypatch.setattr(peer_pack, 'build', lambda: {
+        'version': state['key'], 'issuers': {t: {**f, 'name': t, 'sector': 'other'} for t, f in issuers.items()}})
+    monkeypatch.setattr(svc, '_company_series', lambda ticker: {})
+    monkeypatch.setattr(svc, 'share_classes', lambda ticker: [])
+    monkeypatch.setattr(svc, '_cbu_stamp', lambda: 'none')
+    monkeypatch.setattr(svc, '_bank_cbu', lambda co, issuers: {})
+    monkeypatch.setattr(filing_checks, 'issuer_docs', lambda ticker: [])
+    svc.clear()
+    yield state
+    svc.clear()
+
+
+def test_the_quality_list_leaves_every_page_ready(site):
+    cold = {t: (svc.statement(t), svc.compare(t)) for t in ('ABKZ', 'HMKB')}
+    svc.clear()
+    svc.registry()
+    site['reads'].clear()
+    ready = {t: (svc.statement(t), svc.compare(t)) for t in ('ABKZ', 'HMKB')}
+    assert site['reads'] == [], 'a reader must not read filings the server has already read'
+    assert ready == cold
+
+
+def test_a_page_and_its_comparison_read_the_filings_once(site):
+    svc.statement('HMKB')
+    once = len(site['reads'])
+    svc.compare('HMKB')
+    svc.compare('HMKB', market={'HMKB': {'pe': 5}}, market_key='today')
+    assert len(site['reads']) == once
+
+
+def test_a_new_filing_is_never_hidden_by_a_ready_page(site):
+    svc.registry()
+    site['key'] = 'tuesday'
+    site['reads'].clear()
+    svc.statement('ABKZ')
+    assert set(site['reads']) == {'ABKZ'}
+
+
+def test_pages_drawn_while_a_filing_arrived_are_not_kept_for_the_new_state(site, monkeypatch):
+    real = svc._registry_row
+
+    def row(ticker):
+        site['key'] = 'tuesday'
+        return real(ticker)
+    monkeypatch.setattr(svc, '_registry_row', row)
+    svc.registry()
+    assert svc._ready[0] == 'monday'
+
+
+# ------------------------------------------------------------- the analysis
+def test_one_companys_report_reads_the_market_once(monkeypatch):
+    calls = []
+    monkeypatch.setattr(issuer_financials, 'get_all_financials', lambda form: calls.append(form) or {'KVTS': {'org_type': 'jsc'}})
+    issuer = {'ticker': 'KVTS', 'name': 'Kvarts'}
+    with read_batch.scope():
+        assert issuer_financials.classify_organization(issuer) == 'non_financial'
+        assert issuer_financials.sector_template_code(issuer) == 'non_financial'
+        issuer_financials.classify_organization(issuer, 'ifrs')
+    assert calls == ['NSBU', 'MSFO']
+    issuer_financials.classify_organization(issuer)
+    assert len(calls) == 3, 'the next request reads again'
+
+
+@pytest.fixture
+def report_on_postgres(monkeypatch):
+    calls, state = [], {'key': 'monday'}
+    monkeypatch.setattr(service, 'sector_report', lambda *a, **k: calls.append(a) or {
+        'status': 'available', 'ratios': [{'value': 1}], 'data_quality': []})
+    monkeypatch.setattr(service, 'public_report', deepcopy)
+    monkeypatch.setattr(read_cache.dbx, 'backend', lambda: dbx.POSTGRES)
+    monkeypatch.setattr(read_cache.catalogue_version, 'fingerprint', lambda: state['key'])
+    monkeypatch.setattr(read_cache, '_decisions', lambda issuer, standard, scope, lang: state.get('decision'))
+    read_cache._entries.clear()
+    yield calls, state
+    read_cache._entries.clear()
+
+
+def _read(standard='nsbu', scope='separate'):
+    return reads.read_report({'id': '1', 'ticker': 'KVTS'}, standard, None, scope, 'ru')
+
+
+def test_a_ready_report_is_kept_on_postgres_until_its_figures_or_a_decision_change(report_on_postgres):
+    calls, state = report_on_postgres
+    _read()['ratios'].clear()
+    assert _read()['ratios'] == [{'value': 1}] and len(calls) == 1
+    state['key'] = 'tuesday'
+    _read()
+    assert len(calls) == 2
+    state['decision'] = 'hold'
+    _read()
+    assert len(calls) == 3
+
+
+@pytest.mark.parametrize('standard, scope', [('ifrs', 'separate'), ('nsbu', 'consolidated')])
+def test_reports_the_catalogues_key_does_not_cover_are_not_kept_on_postgres(report_on_postgres, standard, scope):
+    calls, _ = report_on_postgres
+    _read(standard, scope), _read(standard, scope)
+    assert len(calls) == 2
+
+
+def test_a_report_hands_its_connections_back():
+    """Each `with connect()` opened a new connection and created the schema again
+    (~20 ms on PostgreSQL, five times in one report), because none was returned."""
+    from reporting import store
+    with store.connect() as first:
+        pool = first._pool
+        opened = pool.created
+    for _ in range(3):
+        with store.connect() as connection:
+            connection.execute('SELECT COUNT(*) FROM sector_jobs').fetchone()
+    assert pool.created == opened
+
+
+def test_a_failed_write_is_rolled_back_and_its_connection_returned():
+    from reporting import store
+    with pytest.raises(ZeroDivisionError):
+        with store.connect() as connection:
+            pool, opened = connection._pool, connection._pool.created
+            connection.execute("INSERT INTO sector_jobs VALUES ('a','T','e','queued',0,'now',NULL,'now')")
+            1 / 0
+    with store.connect() as connection:
+        assert connection.execute('SELECT COUNT(*) AS n FROM sector_jobs').fetchone()['n'] == 0
+    assert pool.created == opened

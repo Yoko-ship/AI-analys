@@ -16,7 +16,8 @@ from catalogue.parsing import extract_insurance_balance
 from catalogue.sources import fetch_report_excel_data
 from catalogue.snapshots import get_all_financials, get_financials_series, get_financials_series_quarterly
 from catalogue.market_store import get_all_quotes, get_all_trade_stats
-from catalogue.ratios import get_all_ratios
+from catalogue.read_batch import get as read_once
+from catalogue.ratios import get_all_ratios_cached as get_all_ratios
 from catalogue.filings import get_company_index, get_company_reports
 
 
@@ -105,7 +106,8 @@ def classify_organization(issuer: dict[str, Any], standard: str = "nsbu") -> str
     other financial organizations.  The NSBU Excel URL records the form type
     explicitly and is therefore preferred over name-based fallbacks.
     """
-    latest = get_all_financials(standard_form(standard)).get(issuer["ticker"]) or {}
+    form = standard_form(standard)
+    latest = read_once(("latest_financials", form), lambda: get_all_financials(form)).get(issuer["ticker"]) or {}
     explicit = str(latest.get("org_type") or "").strip().lower()
     aliases = {
         "jsc": "non_financial",

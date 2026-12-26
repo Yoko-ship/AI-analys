@@ -208,7 +208,7 @@ def record_analysis(report, *, current_version):
 
 def refresh_analyses():
     from reporting import store as report_store
-    conn = report_store.connect()
+    conn = report_store.open_connection()
     try:
         import json
         reports = [json.loads(r["payload"]) for r in conn.execute("SELECT payload FROM sector_runs ORDER BY created_at")]

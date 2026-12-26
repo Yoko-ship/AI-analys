@@ -375,6 +375,7 @@ def test_a_pack_or_list_that_lost_an_issuer_is_partial(monkeypatch):
 
     monkeypatch.setattr(peer_pack, "build", lambda: {"version": "v", "issuers": {"A": {"kind": "industry"}, "B": {"kind": "industry"}}})
     monkeypatch.setattr(issuer_service, "statement", lambda t: {"supported": True} if t == "A" else 1 / 0)
+    monkeypatch.setattr(issuer_service, "_own", lambda t, key: (None, None))
     monkeypatch.setattr(issuer_service.issuer_compare, "registry_row", lambda t, view: {"t": t})
     rows = issuer_service._registry_rows()
     assert isinstance(rows, last_good.Partial) and rows.value == [{"t": "A"}]
@@ -433,6 +434,7 @@ def test_the_quality_list_follows_the_pack_it_was_read_from(monkeypatch):
     monkeypatch.setattr(peer_pack, "build", lambda: pack[0])
     monkeypatch.setattr(peer_pack, "fingerprint", lambda: "k2")
     monkeypatch.setattr(issuer_service, "statement", lambda t: {"supported": True})
+    monkeypatch.setattr(issuer_service, "_own", lambda t, key: (None, None))
     monkeypatch.setattr(issuer_service.issuer_compare, "registry_row", lambda t, view: {"t": t})
     assert issuer_service.registry() == [{"t": "A"}]
     pack[0] = {"version": "k2", "issuers": {"A": {"kind": "industry"}, "NEW": {"kind": "industry"}}}

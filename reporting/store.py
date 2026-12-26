@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 import dbx
@@ -13,12 +14,25 @@ from financial_analysis.sector_numbers import digest
 from financial_analysis.sector_language import tr
 
 
-def connect():
+def open_connection():
+    """For a caller that commits and closes it itself; `connect` does both."""
     path = Path(os.getenv("SECTOR_ANALYSIS_DB") or APP_DATA_DIR / "sector_analysis.sqlite3")
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = dbx.connect(str(path))
     dbx.ensure_schema(connection, "sector-analysis-v2.2", _create_schema)
     return connection
+
+
+@contextmanager
+def connect():
+    """A transaction. The connection goes back to the pool afterwards: one that
+    does not costs the next reader a new connection and the whole schema."""
+    connection = open_connection()
+    try:
+        with connection:
+            yield connection
+    finally:
+        connection.close()
 
 
 def _create_schema(connection):

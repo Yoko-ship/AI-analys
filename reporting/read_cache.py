@@ -10,6 +10,7 @@ import dbx
 import issuer_financials as financials
 import securities_catalog
 from admin_control import rules
+import catalogue.version as catalogue_version
 from catalogue.storage import _catalog_db_path
 from collectors.openinfo import cache, settings
 from financial_analysis.sector_numbers import digest
@@ -23,8 +24,9 @@ _build_locks = [RLock() for _ in range(32)]
 
 def get_or_build(issuer, standard, period, scope, lang, build):
     # File revisions cover SQLite writers in other processes, including imports.
-    # PostgreSQL needs a database revision feed before it can use this shortcut.
-    if dbx.backend() != dbx.SQLITE:
+    # PostgreSQL has no file to look at: there the catalogue's own key stands for
+    # the figures, and it covers the issuer's separate NSBU filings only.
+    if dbx.backend() != dbx.SQLITE and (standard, scope) != ('nsbu', 'separate'):
         return build()[0]
     key = digest([issuer, standard, period, scope, lang,
                   os.getenv('SECTOR_ANALYSIS_DB'), os.getenv('ADMIN_CONTROL_DB')])
@@ -47,11 +49,21 @@ def get_or_build(issuer, standard, period, scope, lang, build):
 
 
 def _revision(issuer, standard, scope, lang):
+    return digest([_sources(), settings.EXCEL_PARSER_VERSION, settings.EXCEL_CACHE_TTL_SECONDS,
+                   _decisions(issuer, standard, scope, lang)])
+
+
+def _sources():
     workbook = cache._excel_cache_file()
-    paths = [workbook, workbook.with_name(workbook.name + '.filings')]
+    paths = [workbook, workbook.with_name(workbook.name + '.filings'), *sorted(CONFIG_DIR.glob('*.json'))]
+    if dbx.backend() != dbx.SQLITE:
+        return [catalogue_version.fingerprint(), [_stamp(path) for path in paths]]
     for database in (_catalog_db_path(), securities_catalog.DB_PATH):
         paths.extend(Path(str(database) + suffix) for suffix in ('', '-wal', '-journal'))
-    paths.extend(sorted(CONFIG_DIR.glob('*.json')))
+    return [financials.now().date().isoformat(), [_stamp(path) for path in paths]]
+
+
+def _decisions(issuer, standard, scope, lang):
     partition = standard if scope != 'consolidated' else f'{standard}/consolidated'
     with store.connect() as connection:
         holds = [dict(row) for row in connection.execute(
@@ -60,9 +72,7 @@ def _revision(issuer, standard, scope, lang):
         overrides = [dict(row) for row in connection.execute(
             'SELECT * FROM sector_overrides WHERE issuer_id=? ORDER BY version',
             (str(issuer['id']),)).fetchall()]
-    return digest([financials.now().date().isoformat(), [_stamp(path) for path in paths],
-                   settings.EXCEL_PARSER_VERSION, settings.EXCEL_CACHE_TTL_SECONDS,
-                   rules.active(), holds, overrides])
+    return [rules.active(), holds, overrides]
 
 
 def _stamp(path):

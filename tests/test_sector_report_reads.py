@@ -194,11 +194,3 @@ def test_concurrent_odmp_readers_share_one_preparation(monkeypatch, ready_report
         release.set()
         assert first.result() == second.result()
     assert len(ready_report) == 1
-
-
-def test_postgres_reads_bypass_file_revision_cache(monkeypatch, ready_report):
-    import dbx
-    monkeypatch.setattr(dbx, 'backend', lambda: dbx.POSTGRES)
-    for _ in range(2):
-        reads.read_report({'id': '538', 'ticker': 'ODMP'}, 'nsbu', None, 'separate', 'ru')
-    assert len(ready_report) == 2

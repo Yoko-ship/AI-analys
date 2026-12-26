@@ -25,6 +25,11 @@ _cache: dict[tuple, Any] = {}
 _CACHE_LIMIT = 256
 # A page drawn while one of its checks could not be read is drawn again.
 _CACHE_AGE_S = 15 * 60
+# Every issuer's page as the quality list last drew it: (filing state, {ticker:
+# (view, own_issuer's answer)}). A page of an earlier state is never served.
+_ready: tuple[str | None, dict[str, tuple]] = (None, {})
+# A page drawn ready while one of its checks could not be read is drawn again too.
+_READY_AGE_S = 60 * 60
 
 
 class NotFiled(LookupError):
@@ -46,8 +51,10 @@ def _cached(key, build):
 
 
 def clear():
+    global _ready
     with _lock:
         _cache.clear()
+    _ready = (None, {})
     _registry.clear()
 
 
@@ -198,6 +205,17 @@ def own_issuer(ticker: str) -> tuple[issuer_model.Issuer | None, str | None]:
     return co, kind
 
 
+def _ready_page(ticker: str, key: str) -> tuple | None:
+    state, pages = _ready
+    return pages.get(ticker) if state == key else None
+
+
+def _own(ticker: str, key: str) -> tuple[issuer_model.Issuer | None, str | None]:
+    """`own_issuer`, read once per filing state for the page and its comparisons."""
+    page = _ready_page(ticker, key)
+    return page[1] if page else _cached(('own', key, ticker), lambda: own_issuer(ticker))
+
+
 def _rates(co, ccy):
     return usd_rates.period_rates(co.grid['keys']) if ccy == 'USD' else None
 
@@ -231,10 +249,10 @@ def with_eps(view: dict[str, Any], classes: list[dict]) -> dict[str, Any]:
 
 
 def statement(ticker: str, ccy: str = 'UZS') -> dict[str, Any]:
-    ticker = ticker.upper()
+    ticker, key = ticker.upper(), peer_pack.fingerprint()
 
     def build():
-        co, kind = own_issuer(ticker)
+        co, kind = _own(ticker, key)
         if co is None:
             return {'ok': True, 'kind': kind, 'supported': False}
         view = issuer_view.statement_view(co)
@@ -247,7 +265,8 @@ def statement(ticker: str, ccy: str = 'UZS') -> dict[str, Any]:
             view['rates'] = rates
         return {'ok': True, 'supported': True, 'ccy': ccy, 'unit': 'million', 'template': kind, **view}
 
-    view = _cached(('statement', peer_pack.fingerprint(), ticker, ccy), build)
+    page = _ready_page(ticker, key) if ccy == 'UZS' else None
+    view = page[0] if page else _cached(('statement', key, ticker, ccy), build)
     # The share count changes without a new filing, so EPS stays out of that cache.
     return with_eps(view, share_classes(ticker)) if view['supported'] else view
 
@@ -287,11 +306,11 @@ def market_map(screener: dict | None) -> dict[str, dict]:
 
 
 def compare(ticker: str, ccy: str = 'UZS', market: dict | None = None, market_key: str = '') -> dict[str, Any]:
-    ticker = ticker.upper()
+    ticker, key = ticker.upper(), peer_pack.fingerprint()
     pack = peer_pack.build()
 
     def build():
-        co, kind = own_issuer(ticker)
+        co, kind = _own(ticker, key)
         if co is None:
             return {'ok': True, 'kind': kind, 'supported': False}
         issuers = pack.get('issuers') or {}
@@ -314,7 +333,7 @@ def compare(ticker: str, ccy: str = 'UZS', market: dict | None = None, market_ke
         view['sector'] = sector
         return {'ok': True, 'supported': True, 'ccy': ccy, 'market': bool(market), **view}
 
-    return _cached(('compare', peer_pack.fingerprint(), pack.get('version'), ticker, ccy, market_key, _cbu_stamp()), build)
+    return _cached(('compare', key, pack.get('version'), ticker, ccy, market_key, _cbu_stamp()), build)
 
 
 def _cbu_stamp():
@@ -348,26 +367,43 @@ def _registry_row(ticker: str) -> dict | None:
     return issuer_compare.registry_row(ticker, view) if view.get('supported') else None
 
 
+def _draw(ticker: str) -> tuple[dict | None, tuple] | None:
+    """(the issuer's line of the list, its page to keep ready)."""
+    key = peer_pack.fingerprint()
+    row = _registry_row(ticker)
+    try:
+        return row, (statement(ticker), _own(ticker, key))
+    except NotFiled:
+        return None
+
+
 def _registry_rows() -> list[dict] | Partial:
+    global _ready
+    key, pages = peer_pack.fingerprint(), {}
     tickers = [t for t, iss in (peer_pack.build().get('issuers') or {}).items() if iss.get('kind')]
     out, failed = [], None
-    for ticker, (row, error) in zip(tickers, parallel.each(_registry_row, tickers)):
+    for ticker, (drawn, error) in zip(tickers, parallel.each(_draw, tickers)):
         if error:  # one broken issuer must not empty the registry
             logger.error('registry: %s unavailable: %s', ticker, error)
             failed = error
-        elif row:
-            out.append(row)
+        elif drawn:
+            row, pages[ticker] = drawn
+            if row:
+                out.append(row)
     if failed and not out:
         raise RuntimeError(f'no issuer could be read: {failed}')
+    # The state before the first page was read: had a filing arrived since, no
+    # reader asks for this state any more.
+    _ready = (key, pages)
     return Partial(out) if failed else out
 
 
-_registry = LastGood(_registry_rows)
+_registry = LastGood(_registry_rows, max_age=_READY_AGE_S)
 
 
 def registry() -> list[dict]:
     """Every issuer of the pack, each line read off its own Quality tab's view.
-    It draws every issuer's page, so only that tab asks for it."""
+    It draws every issuer's page, and leaves them ready for their readers."""
     return _registry.get(_of(peer_pack.build()))
 
 

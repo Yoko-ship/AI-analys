@@ -389,7 +389,7 @@ def test_publication_pointer_and_four_eyes_rollback_survive_reindex():
     adapters.refresh_analyses()
     with s.connection() as c:
         assert [p["id"] for p in s.all_items(c, "publications", {"status": "PUBLISHED"})] == ["first"]
-    domain = report_store.connect()
+    domain = report_store.open_connection()
     try:
         assert domain.execute("SELECT version FROM sector_publications").fetchone()["version"] == "first"
     finally:

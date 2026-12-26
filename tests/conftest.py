@@ -123,3 +123,6 @@ def fresh_catalogue_tables(monkeypatch):
     snapshots = sys.modules.get("catalogue.snapshots")
     if snapshots is not None:
         snapshots.clear_parsed_forms()
+    ratios = sys.modules.get("catalogue.ratios")
+    if ratios is not None:
+        ratios.invalidate_ratios_cache()
