@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isCounted, markedDisplay, markLabel, markReason, markReasons, periodLabel, periodShort, rankedMultiple, statusOf } from '../frontend/src/lib/metricMarks.js';
+import { isCounted, markedDisplay, markLabel, markReason, markReasons, periodLabel, periodShort, rankedMultiple, rowMetric, statusOf } from '../frontend/src/lib/metricMarks.js';
 
 const TTM = { kind: 'ttm', year: 2026, end: '2026-09-30' };
 
@@ -73,4 +73,15 @@ test('the old calculation has no marks and keeps its own cells and order', () =>
   assert.equal(rankedMultiple({ value: 412, status: 'out_of_range' }), null);
   assert.equal(rankedMultiple({ value: 412, mark: 'over_100', marks: ['over_100'], status: 'ok' }), null);
   assert.equal(rankedMultiple({ value: 9.4, mark: 'ok', marks: [], status: 'out_of_range' }), 9.4);
+});
+
+test('a row of the screener gives its figure with the mark and the months', () => {
+  const base = { kind: 'ttm', year: 2026, end: '2026-09-30' };
+  const row = { roe: 13.6, cost_of_risk: null, pe: null, marks: { cost_of_risk: { value: 16.31, status: 'one_off' }, pe: { value: null, status: 'loss' } }, unified: { base } };
+  assert.deepEqual(rowMetric(row, 'roe'), { value: 13.6, mark: 'ok', marks: [], period: base });
+  const risk = markedDisplay(rowMetric(row, 'cost_of_risk'), 2, '%', 'ru');
+  assert.deepEqual([risk.text, risk.note], ['16,31%', 'Искажено разовой операцией']);
+  assert.equal(markedDisplay(rowMetric(row, 'pe'), 2, '', 'ru').text, 'Убыток');
+  assert.equal(rowMetric(row, 'nim'), null);
+  assert.equal(rowMetric({ roe: 5 }, 'roe'), null, 'the old calculation has no months');
 });

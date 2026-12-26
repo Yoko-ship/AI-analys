@@ -128,6 +128,10 @@ def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict]
     owes = (equity if equity is not None else _row_equity(fin, latest) or 1) <= 0
     if base is None or base['kind'] != 'ttm':
         row = years.get(base['year'], {}) if base else {}
+        held = [y.get('eq', y.get('E')) for y in (row, years.get(base['year'] - 1, {}) if base else {})]
+        mean = m._avg(*held)
+        # ROE is struck on the average of the year: that one below zero is negative equity too (UTGA 2023).
+        owes = owes or (mean is not None and mean <= 0)
         out['metrics'] = {k: {**status.judge(k, row.get(k), old=old, negative_equity=k == 'roe' and owes), 'average': 'year'} for k in codes}
         return out
     flow = {k: raw['flows'].get(line) for k, line in FLOWS[kind].items()}
@@ -141,6 +145,7 @@ def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict]
     average, how = {}, {}
     for code, points in raw['points'].items():
         average[code], how[code] = metrics.average(points, raw['end'])
+    owes = owes or (average.get('E') is not None and average['E'] <= 0)
     unusual = kind == 'bank' and metrics.one_off(flow, average)
     taken = deduction if unusual and deduction and deduction.get('period') == raw['end'] else None
     counted = metrics.deducted(flow, (taken or {}).get('amount'))

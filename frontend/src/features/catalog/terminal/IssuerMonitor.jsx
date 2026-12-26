@@ -1,3 +1,4 @@
+import {markedDisplay,periodShort,rowMetric} from '../../../lib/metricMarks.js';
 import React from 'react';
 import { profitSparkline } from '../../../lib/terminalWorkspace.js';
 import { words } from '../../../shared/TerminalTables.jsx';
@@ -57,6 +58,7 @@ function ProfitSparkline({values,lang}) {
 
 export function IssuerTiles({rows,metric,lang,fmt,onOpen}) {
   return <div className="terminal-monitor">{rows.map(row=>{
+    const own=rowMetric(row,metric),marked=row.marks?.[metric]?markedDisplay(own,2,'%',lang):null;
     const value=row[metric];
     const qualified=metric==='roe' && row.negativeAverageEquity;
     const band=qualified || value==null ? 'neutral' : value<0 ? 'low' : value>=10 ? 'high' : 'middle';
@@ -65,9 +67,10 @@ export function IssuerTiles({rows,metric,lang,fmt,onOpen}) {
       <span className="monitor-tile-head"><strong>{row.ticker}</strong>
         <span>{kinds[row.kind] ? words(lang,...kinds[row.kind]) : row.kind}</span></span>
       <span className="monitor-issuer-name">{row.name}</span>
-      <b>{fmt(value,lang)}{value!=null&&'%'}</b>
-      <span className="monitor-context">{metrics[metric][0]} · P/B {fmt(row.pb,lang)}</span>
-      <small>{row.period||'—'} · {row.standard}</small>
+      <b className={marked?.missing?'is-words':undefined}>{marked?marked.text:<>{fmt(value,lang)}{value!=null&&'%'}</>}</b>
+      {marked?.note&&<small className="monitor-basis">{marked.note}</small>}
+      <span className="monitor-context">{metrics[metric][0]} · P/B {row.marks?.pb?markedDisplay(rowMetric(row,'pb'),2,'',lang).text:fmt(row.pb,lang)}</span>
+      <small>{row.unified&&metric==='roe'?periodShort(row.unified.base,lang)||'—':row.period||'—'} · {row.standard}</small>
       {qualified&&<small className="monitor-basis">{words(lang,'Отрицательный средний капитал','O‘rtacha kapital manfiy','Negative average equity')}</small>}
       <span className="monitor-trend"><ProfitSparkline values={row.profit_history} lang={lang}/></span>
     </button>;

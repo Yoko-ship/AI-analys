@@ -2,6 +2,7 @@ import {reportRatioSections} from '../../../lib/reportRatioSections.js';
 import { MonitorControls, IssuerTiles } from './IssuerMonitor.jsx';
 import { FilingScreener } from './FilingScreener.jsx';
 import { BankComparison, BankSectorBenchmarks } from './BankComparison.jsx';
+import { periodLabel, periodShort } from '../../../lib/metricMarks.js';
 import { MetricValue } from './MetricValue.jsx';
 import { visibleReportRatios } from '../../../lib/reportRatioDisplay.js';
 import { ratioView, saveRatioView } from '../../../lib/reportRatioCards.js';
@@ -87,7 +88,7 @@ export function MarketScreen({mode,terminal,lang,user,apiFetch,embedded=false}) 
   const contextRows=filterRows(data?.rows||[],{kind:filters.kind,query:filters.query});
   const filterMetrics=metricsForRows(contextRows);
   const valuedRows=(data?.rows||[]).map(row=>{
-    if (mode === 'MON' && row.roe == null && row.metric_reasons?.roe?.code === 'NON_POSITIVE_EQUITY'
+    if (mode === 'MON' && !row.unified && row.roe == null && row.metric_reasons?.roe?.code === 'NON_POSITIVE_EQUITY'
         && Number.isFinite(row.return_basis?.roe?.signed_value)) {
       return {...row, roe:row.return_basis.roe.signed_value, negativeAverageEquity:true};
     }
@@ -122,7 +123,7 @@ export function MarketScreen({mode,terminal,lang,user,apiFetch,embedded=false}) 
   return <section className={'panel terminal-market-screen'+(isMonitor?' issuer-monitor':'')}>
     <header className="terminal-section-head"><h2>{isMonitor?<><code>MON</code> {words(lang,"Монитор эмитентов","Emitentlar monitori","Issuer monitor")}</>:mode+" · "+functionLabel(mode,lang)}</h2><span className="muted">{rows.length} / {data?.rows?.length||0}</span></header>
     {mode==='EQS'&&form==='NSBU'&&<button className="ghost-btn" onClick={()=>setFilings(true)}>EPS · P/BV · EBIT · ROCE</button>}
-    {!isMonitor&&<><p className="muted">{words(lang,"Годовая отчётность; P/E и P/B — текущая капитализация к последнему годовому отчёту. Пропуски не заменяются нулём.","Yillik hisobotlar; P/E va P/B oxirgi yil bo‘yicha. Bo‘sh qiymatlar nol emas.","Annual statements; P/E and P/B use current capitalisation and the latest annual. Missing values are not zero.")}</p>
+    {!isMonitor&&<><p className="muted">{(data?.rows||[]).some(r=>r.unified)?words(lang,"Прибыль, ROE, ROA, NIM и CoR — за последние 12 месяцев; P/E и P/B — по текущей цене. D/E и CAGR — по годовой отчётности. Показатели с пометкой в фильтрах и сортировке не участвуют.","Foyda, ROE, ROA, NIM va CoR — so‘nggi 12 oy uchun; P/E va P/B — joriy narx bo‘yicha. D/E va CAGR — yillik hisobot bo‘yicha. Belgili ko‘rsatkichlar filtr va saralashda qatnashmaydi.","Profit, ROE, ROA, NIM and CoR cover the last 12 months; P/E and P/B use the current price. D/E and CAGR come from annual statements. Marked figures are left out of filters and sorting."):words(lang,"Годовая отчётность; P/E и P/B — текущая капитализация к последнему годовому отчёту. Пропуски не заменяются нулём.","Yillik hisobotlar; P/E va P/B oxirgi yil bo‘yicha. Bo‘sh qiymatlar nol emas.","Annual statements; P/E and P/B use current capitalisation and the latest annual. Missing values are not zero.")}</p>
     <p className="muted">{words(lang,"¹ Последнее положительное дивидендное решение за 366 дней / текущая цена. Это не сумма выплат за год. NPL — отдельная месячная дата ЦБ.","¹ Oxirgi 366 kundagi dividend qarori / joriy narx. NPL — MB oylik sanasi.","¹ Latest positive dividend decision within 366 days / current price; not annual payouts. NPL has its own monthly CBU date.")}</p></>}
     {embedded?<details className="panel-monitor-filters"><summary>{words(lang,'Фильтры монитора','Monitor filtrlari','Monitor filters')}</summary>{filterControls}</details>:filterControls}
     {mode==="EQS"&&<>
@@ -143,7 +144,7 @@ export function MarketScreen({mode,terminal,lang,user,apiFetch,embedded=false}) 
       </div>
     </>}
     <State data={data} error={error} lang={lang}>{isMonitor?<IssuerTiles rows={rows} metric={metric} lang={lang} fmt={fmt} onOpen={ticker=>terminal.go({ticker,func:'SUM'})}/>:
-      <div className="terminal-table-wrap"><table className="terminal-table terminal-screener"><thead><tr>{[["ticker",words(lang,"Эмитент","Emitent","Issuer")],["period",words(lang,"Период","Davr","Period")],...metrics].map(([k,l])=><th key={k} aria-sort={sort.key===k?(sort.desc?"descending":"ascending"):"none"}><button onClick={()=>setSort({key:k,desc:sort.key===k?!sort.desc:true})}>{l} {sort.key===k?(sort.desc?"↓":"↑"):""}</button></th>)}</tr></thead><tbody>{rows.map(r=><tr key={r.ticker}><td><button className="terminal-code" onClick={()=>terminal.go({ticker:r.ticker,func:"SUM"})}>{r.ticker}</button><small>{r.name}</small>{r.issues?.length>0&&<span title={r.issues.map(i=>i.code).join(", ")}> ⚑</span>}</td><td>{r.period||"—"}</td>{metrics.map(([k,l])=><td key={k} title={k==="npl"&&metricApplies(r,k)?r.cbu?.npl?.date:k==="dy"?r.dividend?.decision?.decision_date:undefined}>{<MetricValue row={r} metric={k} label={l} lang={lang} text={fmt(r[k],lang,k)}/>}{k==="npl"&&metricApplies(r,k)&&r.cbu?.npl?.npl_flag?" ⚑":""}</td>)}</tr>)}</tbody></table></div>}
+      <div className="terminal-table-wrap"><table className="terminal-table terminal-screener"><thead><tr>{[["ticker",words(lang,"Эмитент","Emitent","Issuer")],["period",words(lang,"Период","Davr","Period")],...metrics].map(([k,l])=><th key={k} aria-sort={sort.key===k?(sort.desc?"descending":"ascending"):"none"}><button onClick={()=>setSort({key:k,desc:sort.key===k?!sort.desc:true})}>{l} {sort.key===k?(sort.desc?"↓":"↑"):""}</button></th>)}</tr></thead><tbody>{rows.map(r=><tr key={r.ticker}><td><button className="terminal-code" onClick={()=>terminal.go({ticker:r.ticker,func:"SUM"})}>{r.ticker}</button><small>{r.name}</small>{r.issues?.length>0&&<span title={r.issues.map(i=>i.code).join(", ")}> ⚑</span>}</td><td>{r.unified?<>{r.unified.base?periodShort(r.unified.base,lang):"—"}{r.period&&String(r.unified.base?.year)!==String(r.period)&&<small className="terminal-period-note">{words(lang,`D/E, CAGR — ${r.period}`,`D/E, CAGR — ${r.period}`,`D/E, CAGR — ${r.period}`)}</small>}</>:r.period||"—"}</td>{metrics.map(([k,l])=><td key={k} title={k==="npl"&&metricApplies(r,k)?r.cbu?.npl?.date:k==="dy"?r.dividend?.decision?.decision_date:undefined}>{<MetricValue row={r} metric={k} label={l} lang={lang} text={fmt(r[k],lang,k)}/>}{k==="npl"&&metricApplies(r,k)&&r.cbu?.npl?.npl_flag?" ⚑":""}</td>)}</tr>)}</tbody></table></div>}
       {mode==="EQS"&&<BankComparison rows={rows} lang={lang} sectorSeries={data?.sector_series}/>}
       {!rows.length&&<p className="terminal-empty">{words(lang,"Нет эмитентов по этим фильтрам","Mos emitentlar yo‘q","No issuers match these filters")}</p>}
     </State>
@@ -202,7 +203,10 @@ export function PeersScreen({ticker,form,scope,lang,onOpen}) {
     </select></label></div>
     <State data={data} error={error} lang={lang}>
       {base&&<p className="muted">{period} · {kindLabel(base.kind,lang)} · {form} · {reportScopeLabel(scope,lang)}</p>}
-      {quarter&&<p className="muted">{words(lang,
+      {quarter&&<p className="muted">{base?.unified?words(lang,
+        `ROE, ROA, NIM, CoR, P/E и E/P — ${periodLabel(base.unified.base,lang)}. CAGR сравнивает одинаковые периоды.`,
+        `ROE, ROA, NIM, CoR, P/E va E/P — ${periodLabel(base.unified.base,lang)}. CAGR bir xil davrlarni taqqoslaydi.`,
+        `ROE, ROA, NIM, CoR, P/E and E/P: ${periodLabel(base.unified.base,lang)}. CAGR compares matching periods.`):words(lang,
         "ROE, ROA, NIM и CoR приведены к годовому темпу. P/E и E/P используют прибыль за последние 12 месяцев. CAGR сравнивает одинаковые периоды.",
         "ROE, ROA, NIM va CoR yillik stavkaga keltirilgan. P/E va E/P oxirgi 12 oylik foydaga asoslanadi. CAGR bir xil davrlarni taqqoslaydi.",
         "ROE, ROA, NIM and CoR are annualized. P/E and E/P use trailing 12-month earnings. CAGR compares matching periods.")}</p>}

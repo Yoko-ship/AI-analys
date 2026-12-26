@@ -17,7 +17,7 @@ import { ComparisonUpdates } from './ComparisonUpdates.jsx';
 import {
   comparisonCsv, comparisonQuery, comparisonValue, formatComparisonValue,
   MAX_COMPANIES, METRICS, depositDetails, readComparison,
-  apiQuery, comparisonMatches, periodLabel, profileMatches,
+  apiQuery, comparisonMatches, periodLabel, profileMatches, comparisonMark
 } from './model.js';
 import './comparison.css';
 import {ReturnsComparison} from './ReturnsComparison.jsx';
@@ -172,6 +172,12 @@ function MetricTable({ state, companies, metrics, changes, language, onAdd, onRe
               {companies.map(company => {
                 const cell = profileMatches(metric, company, state) ? comparisonValue(company.ticker, metric.key, state, data)
                   : {value: null, status: 'not_applicable', change: null};
+                const own = comparisonMark(cell, metric, language);
+                if (own) return <td key={company.ticker}>
+                  <span className={own.missing && own.text === '—' ? 'cc-missing' : 'cc-value'} title={own.title}>{own.text}</span>
+                  {own.note && <small className="cc-cell-basis">{own.note}</small>}
+                  {own.period && <small className="cc-cell-basis">{own.period}</small>}
+                </td>;
                 return <td key={company.ticker}>
                   {cell.value === null ? <span className="cc-missing" title={tx(cell.status === 'not_applicable' ? 'notApplicable' : 'notAvailable')}
                     aria-label={tx(cell.status === 'not_applicable' ? 'notApplicable' : 'notAvailable')}>—</span>
@@ -180,7 +186,7 @@ function MetricTable({ state, companies, metrics, changes, language, onAdd, onRe
                     <small className="cc-cell-basis">{cell.as_of || company.market_as_of}</small>}
                   {cell.basis === 'registry' && <small className="cc-cell-basis">{tx('registryShares')}</small>}
                   {cell.estimate &&
-                    <small className="cc-cell-basis">{tx('estimate')}</small>}
+                    <small className="cc-cell-basis">{tx(metric.key === 'eps' ? 'currentShares' : 'estimate')}</small>}
                   {cell.base_period && <small className="cc-cell-basis">{cell.base_period}</small>}
                   {changes && cell.change !== null && <span className={'cc-change ' + (cell.change < 0 ? 'is-negative' : 'is-positive')}
                     title={tx('yoy')}><span aria-hidden="true">{cell.change < 0 ? '↘' : '↗'}</span> {cell.change > 0 ? '+' : ''}{num(cell.change, language, 1)}% <small>{language === 'ru' ? 'г/г' : language === 'uz' ? 'y/y' : 'YoY'}</small></span>}
@@ -350,7 +356,7 @@ function FinancialComparison({ language = 'ru', apiFetch = fetch, user, onSignIn
     {saveOpen && <SaveDialog state={state} language={language} onSave={save} account={Boolean(user)} busy={saves.busy}
       error={saves.writeError} onClose={() => setSaveOpen(false)} />}
     {sourcesOpen && <Dialog title={tx('sourceTitle')} language={language} onClose={() => setSourcesOpen(false)}>
-      <div className="cc-source-body"><span className="cc-source-badge">{tx('reported')}</span><p>{tx('sourceText')}</p>
+      <div className="cc-source-body"><span className="cc-source-badge">{tx('reported')}</span><p>{tx(data?.companies?.some(c => Object.values(c.metrics || {}).some(cell => cell.mark)) || !data?.companies ? 'sourceText' : 'sourceTextOld')}</p>
         <dl><div><dt>{tx('standard')}</dt><dd>{state.standard}</dd></div>
           <div><dt>{tx('period')}</dt><dd>{periodLabel(ready ? data.period : state.period, language)}</dd></div>
           <div><dt>{tx('scope')}</dt><dd>{tx(state.scope)}</dd></div></dl>

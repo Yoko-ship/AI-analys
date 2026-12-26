@@ -2,12 +2,15 @@ import React from 'react';
 import {RatioInfo} from '../../../shared/RatioInfo.jsx';
 import {words} from '../../../shared/TerminalTables.jsx';
 import {ratioGroups} from '../../../lib/ratioGroups.js';
+import {MetricValue} from './MetricValue.jsx';
+import {periodLabel} from '../../../lib/metricMarks.js';
 import './ratioOverview.css';
 
 const format=(value,lang)=>value==null?'—':Number(value).toLocaleString(lang==='en'?'en-US':'ru-RU',{maximumFractionDigits:2});
 
 export function RatioOverview({snapshot,metrics,growth,form,scope,lang}) {
-  const title=words(lang,'Годовые показатели','Yillik ko‘rsatkichlar','Annual ratios');
+  const period=snapshot.unified?.base?periodLabel(snapshot.unified.base,lang):null;
+  const title=period?words(lang,'Показатели','Ko‘rsatkichlar','Ratios'):words(lang,'Годовые показатели','Yillik ko‘rsatkichlar','Annual ratios');
   const scopeLabel=scope==='consolidated'
     ?words(lang,'Консолидированная','Konsolidatsiyalangan','Consolidated')
     :words(lang,'Отдельная','Alohida','Separate');
@@ -15,7 +18,7 @@ export function RatioOverview({snapshot,metrics,growth,form,scope,lang}) {
     <section className="terminal-ratio-card terminal-annual-card">
       <header className="terminal-ratio-card-head">
         <h3>{title}</h3>
-        <p className="terminal-ratio-meta"><strong>{snapshot.period||'—'}</strong><span>{form}</span><span>{scopeLabel}</span>
+        <p className="terminal-ratio-meta"><strong>{period||snapshot.period||'—'}</strong>{period&&snapshot.period&&<span>D/E, CAGR · {snapshot.period}</span>}<span>{form}</span><span>{scopeLabel}</span>
           {snapshot.market_date && <span>{words(lang,'Котировка','Kotirovka','Quote')} · {snapshot.market_date}</span>}</p>
       </header>
       <div className="terminal-table-wrap"><table className="terminal-table terminal-annual-ratios">
@@ -24,7 +27,7 @@ export function RatioOverview({snapshot,metrics,growth,form,scope,lang}) {
           {group.id==='bank'&&<tr><th colSpan={2}>{words(lang,...group.label)}</th></tr>}
           {group.rows.map(([key,label])=><tr key={key}>
           <th scope="row"><span className="terminal-ratio-label">{label}<RatioInfo metric={key} label={label} lang={lang}/></span></th>
-          <td className={snapshot[key]==null?'is-missing':undefined}>{format(snapshot[key],lang)}</td>
+          <td className={snapshot[key]==null?'is-missing':undefined}>{snapshot.marks?.[key]?<MetricValue row={snapshot} metric={key} label={label} lang={lang} text="—"/>:format(snapshot[key],lang)}</td>
         </tr>)}</tbody>)}
       </table></div>
     </section>

@@ -120,6 +120,18 @@ def peek(form: str = "NSBU", scope: str = "separate") -> dict[str, Any] | None:
     return _unified(table, payload) if payload else None
 
 
+async def over(table: dict[str, Any], ticker: str) -> dict[str, Any]:
+    """Rows read apart from the table (the peers of one issuer, a panel's own
+    snapshot) with the figures every page shows, those of peers over other
+    twelve months under a mark."""
+    if not switches.unified():
+        return table
+    payload = await multiples.aread()
+    records = await asyncio.to_thread(unified_base.read)
+    end = ((records.get(ticker) or {}).get("base") or {}).get("end")
+    return unified_screener.overlay(table, payload, records, end)
+
+
 def alone(table: dict[str, Any]) -> dict[str, Any]:
     """One issuer's own row, read while the table is still being built: with the
     market's multiples when those are at hand. Before that it has none, rather

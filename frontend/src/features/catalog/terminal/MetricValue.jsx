@@ -3,6 +3,7 @@ import OtherFilingValue from '../../../shared/OtherFilingValue.jsx';
 import {TermInfo} from '../../../shared/TermInfo.jsx';
 import {words} from '../../../shared/TerminalTables.jsx';
 import {metricApplies} from '../../../lib/terminalWorkspace.js';
+import {markedDisplay,rowMetric} from '../../../lib/metricMarks.js';
 
 const reasons={
   NOT_APPLICABLE:['Показатель не применяется к этому типу компании.','Bu ko‘rsatkich ushbu turdagi kompaniyaga qo‘llanmaydi.','This metric does not apply to this type of company.'],
@@ -29,6 +30,12 @@ const reasons={
 
 export function MetricValue({row,metric,label,lang,text}) {
   if(!metricApplies(row,metric))return null;
+  if(row.marks?.[metric]){
+    // A marked figure is out of sorting, filters and medians; its words are the same as on every page.
+    const shown=markedDisplay(rowMetric(row,metric),2,'',lang);
+    return <TermInfo termId={metric} label={`${row.ticker} · ${label}`} description={shown.title||shown.text} lang={lang}
+      marker={[shown.text,shown.note].filter(Boolean).join(' · ')} className="terminal-marked-value"/>;
+  }
   if (row[metric] != null) {
     const decision = metric === 'dy' && row.dividend?.decision;
     if (decision && /^https:\/\/openinfo\.uz\/(?:ru\/)?facts\/(?:6|32)\/\d+\/?$/.test(decision.link)) {

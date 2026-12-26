@@ -37,3 +37,43 @@ def test_a_loss_has_neither_multiple_nor_yield():
 def test_an_issuer_without_a_record_or_multiples_is_as_it_was():
     table = {'rows': [{'ticker': 'Z', 'pe': 5}]}
     assert screener.overlay(table, {'items': []}, {})['rows'] == table['rows']
+
+
+def test_a_peer_over_other_twelve_months_keeps_its_figures_under_a_mark():
+    old = {'kind': 'last_year', 'year': 2025, 'end': '2025-12-31'}
+    records = {t: {'kind': 'bank', 'end': '2026-09-30', 'base': b, 'old': False, 'metrics': {'roe': judged(20), 'nim': judged(None, 'no_data')}, 'flows': {}, 'equity': 1}
+               for t, b in (('A', BASE), ('B', old))}
+    rows = [{'ticker': t, 'roe': 15, 'nim': 7} for t in 'AB']
+    a, b = screener.overlay({'rows': rows}, {'items': []}, records, BASE['end'])['rows']
+    assert a['roe'] == 20 and a['marks'] == {}
+    assert b['roe'] is None and b['marks'] == {'roe': {'value': 20, 'status': 'other_period'}}
+
+
+def test_the_panels_read_the_same_twelve_months(monkeypatch):
+    from fastapi.testclient import TestClient
+    import api
+    from server.auth import app_guest
+    from server.terminal import market_table, service
+    records = {'A': {'kind': 'bank', 'end': '2026-09-30', 'base': BASE, 'old': False, 'metrics': {'roe': judged(20)}, 'flows': {}, 'equity': 1}}
+
+    async def rows(*_a, **_k):
+        return {'rows': [{'ticker': 'A', 'roe': 15}]}
+
+    async def one(*_a, **_k):
+        return {'ok': True, 'snapshot': {'period': '2025', 'roe': 15}}
+
+    async def market():
+        return {'items': []}
+    monkeypatch.setattr(service, 'screener', rows)
+    monkeypatch.setattr(service, 'issuer', one)
+    monkeypatch.setattr(market_table.multiples, 'aread', market)
+    monkeypatch.setattr(market_table.unified_base, 'read', lambda: records)
+    monkeypatch.setitem(api.app.dependency_overrides, app_guest._require_reader, lambda: None)
+    from server.auth import member_routes
+    monkeypatch.setitem(api.app.dependency_overrides, member_routes._require_member, lambda: None)
+    client = TestClient(api.app)
+    peers, panel = '/api/terminal/screener?peer_ticker=A&rv=true', '/api/terminal/issuer/A/analytics'
+    monkeypatch.setattr(market_table.switches, 'unified', lambda: True)
+    assert client.get(peers).json()['rows'][0]['roe'] == 20 and client.get(panel).json()['snapshot']['roe'] == 20
+    monkeypatch.setattr(market_table.switches, 'unified', lambda: False)
+    assert client.get(peers).json()['rows'][0]['roe'] == 15 and client.get(panel).json()['snapshot']['roe'] == 15

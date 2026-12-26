@@ -75,7 +75,8 @@ def difference(before, after):
 
 
 def current(selection):
-    return service.compare(selection['tickers'], selection['period'], selection['standard'], selection['scope'])
+    from server.comparison import prepared
+    return prepared.compared(selection['tickers'], selection['period'], selection['standard'], selection['scope'])
 
 
 def save(repository, user_id, payload):

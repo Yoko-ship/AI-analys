@@ -124,6 +124,12 @@ def excel(data):
     for key in service.METRICS:
         if any(key in c['metrics'] for c in columns):
             table.append([key, *[c['metrics'].get(key, {}).get('value') for c in columns]])
+    marked = [(c['ticker'], key, cell) for c in columns for key, cell in c['metrics'].items() if set(cell.get('marks') or ()) - {'no_data'}]
+    if marked:  # a marked figure is not for comparison: say which and why
+        notes = book.create_sheet('Marks')
+        notes.append(['Ticker', 'Metric', 'Value', 'Marks'])
+        for ticker, key, cell in marked:
+            notes.append([ticker, key, cell.get('value'), ', '.join(cell['marks'])])
     table.freeze_panes = 'B2'
     table.column_dimensions['A'].width = 26
     from openpyxl.utils import get_column_letter
@@ -153,7 +159,7 @@ def excel(data):
 @router.get('/api/company-comparison/export.xlsx')
 async def api_company_comparison_excel(tickers: str = Query(..., max_length=100), period: str = Query('latest', max_length=12),
     standard: Literal['NSBU', 'IFRS'] = 'NSBU', scope: Literal['separate', 'consolidated'] = 'separate'):
-    data = await run(asyncio.to_thread(service.compare, tickers, period, standard, scope))
+    data = await run(asyncio.to_thread(prepared.compared, tickers, period, standard, scope))
     content = await asyncio.to_thread(excel, data)
     return Response(content, media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
                     headers={'Content-Disposition': 'attachment; filename="uzstock-comparison.xlsx"', 'Cache-Control': 'no-store'})

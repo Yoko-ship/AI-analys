@@ -1,3 +1,4 @@
+import {rowMetric} from './metricMarks.js';
 import {periodEnd} from './terminalCurrency.js';
 
 const finite=value=>value==null||value===''||typeof value==='boolean'?null:Number.isFinite(Number(value))?Number(value):null;
@@ -50,7 +51,9 @@ export function summaryKpis(report,snapshot={}) {
     kind==='insurance'?['earned_premiums','net_profit','combined_ratio','loss_ratio','roe','equity_to_assets']:
     kind==='fund'?['nav','nav_per_share','price_to_nav','premium_to_nav','net_profit','portfolio_to_assets']:
     ['revenue','net_profit','gross_margin','net_margin','roe','equity_to_assets'];
-  return {period,kind,basis:hasReport?'report':'annual',cards:keys.map(key=>({key,value:finite(v[key]),
+  // ROE is the one every page shows, over its own twelve months (server.metrics.screener).
+  const roe=rowMetric(snapshot,'roe');
+  return {period,kind,basis:hasReport?'report':'annual',cards:keys.map(key=>({key,value:finite(key==='roe'&&roe?roe.value:v[key]),...(key==='roe'&&roe?{metric:roe}:{}),
     period:['price_to_nav','premium_to_nav'].includes(key)?report?.market_as_of:period,
     unit:['revenue','interest_income','net_profit','assets','equity','earned_premiums','nav'].includes(key)?'UZS':key==='nav_per_share'?'UZS/share':['loans_to_deposits','price_to_nav'].includes(key)?'ratio':'%'}))};
 }

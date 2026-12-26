@@ -37,3 +37,12 @@ def test_a_balance_the_columns_refuse_stays_a_report_error():
     assert got['base']['kind'] == 'ttm'
     assert got['metrics']['roe']['status'] == 'report_error' and got['metrics']['roe']['refuted'] == 'balance'
     assert got['metrics']['nm']['value'] == pytest.approx(-10, abs=0.01)
+
+
+@pytest.mark.parametrize('before,said', [(-900.0, 'negative_equity'), (900.0, 'ok')])
+def test_a_negative_average_of_the_last_full_year_is_negative_equity(before, said):
+    """UTGA 2023: equity is above zero at the year end, the average it is measured on is not."""
+    years = {2024: {'eq': before}, 2025: {'eq': 100.0, 'roe': None if before < 0 else 3.0, 'roa': 1.0}}
+    got = issuer_twelve.record('industry', raw(), row(27_053_601.0), years, TODAY)
+    assert got['base'] == {'kind': 'last_year', 'year': 2025, 'end': '2025-12-31'}
+    assert got['metrics']['roe']['status'] == said and got['metrics']['roa']['status'] == 'ok'

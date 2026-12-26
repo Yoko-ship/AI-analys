@@ -15,8 +15,11 @@ PRICED = ('pe', 'pb', 'ps')
 FIELDS = {'roe': 'roe', 'roa': 'roa', 'nim': 'nim', 'cost_of_risk': 'cor', 'cost_to_income': 'cir', 'gross_margin': 'gm', 'operating_margin': 'om', 'net_margin': 'nm'}
 
 
-def row_of(row: dict[str, Any], item: dict | None, record: dict) -> dict[str, Any]:
+def row_of(row: dict[str, Any], item: dict | None, record: dict, end: str | None = None) -> dict[str, Any]:
+    """`end`, when given, is the last day of the twelve months the row is
+    compared over: a record over others keeps its figures under a mark."""
     out, marks = dict(row), {}
+    other = end is not None and (record['base'] or {}).get('end') != end
 
     def put(field, value, judged_as, counted):
         out[field] = value if counted else None
@@ -31,17 +34,20 @@ def row_of(row: dict[str, Any], item: dict | None, record: dict) -> dict[str, An
     for field, code in FIELDS.items():
         judged = record['metrics'].get(code)
         if judged is not None and (field in row or field == 'cost_to_income'):
-            put(field, judged['value'], judged['status'], status.counted(judged))
+            if other and status.counted(judged):
+                put(field, judged['value'], 'other_period', False)
+            else:
+                put(field, judged['value'], judged['status'], status.counted(judged))
     flows = record.get('flows') or {}
     return {**out, 'marks': marks, 'unified': {'base': record['base'], 'end': record['end'],
                                               'net_profit': flows.get('NP', flows.get('np')), 'equity': record.get('equity')}}
 
 
-def overlay(table: dict[str, Any], payload: dict[str, Any], records: dict[str, dict]) -> dict[str, Any]:
+def overlay(table: dict[str, Any], payload: dict[str, Any], records: dict[str, dict], end: str | None = None) -> dict[str, Any]:
     items = {i['ticker']: i for i in payload.get('items') or []}
 
     def one(row):
         names = [row.get('ticker'), *(row.get('tickers') or [])]
         record = next((records[t] for t in names if t in records), None)
-        return row if record is None else row_of(row, next((items[t] for t in names if t in items), None), record)
+        return row if record is None else row_of(row, next((items[t] for t in names if t in items), None), record, end)
     return {**table, 'rows': [one(row) for row in table.get('rows') or []]}

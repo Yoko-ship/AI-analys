@@ -7,11 +7,13 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from catalogue import read_batch
+from catalogue import read_batch, switches
 import catalogue.version as catalogue_version
 from reporting import store as report_store
 import server.http as http
 from server.last_good import LastGoodByRequest
+from server.market import multiples
+from server.metrics import base as unified_base
 from server.terminal import market_table
 from . import service
 
@@ -27,10 +29,24 @@ def _state() -> tuple[Any, Any]:
             (catalogue_version.reviews(), report_store.publication_state()))
 
 
+def shown() -> tuple[dict[str, dict], dict[str, dict]] | None:
+    """({ticker: record}, {ticker: the market's multiples}), None under the old
+    calculation. Blocking, for a worker thread."""
+    if not switches.unified():
+        return None
+    items = asyncio.run(multiples.aread()).get("items") or []
+    return unified_base.read(), {i["ticker"]: i for i in items}
+
+
+def compared(tickers: Any, period: str, standard: str, scope: str) -> dict[str, Any]:
+    """The comparison with the figures of every other page. Blocking."""
+    return service.compare(tickers, period, standard, scope, shown())
+
+
 def _build(question: str, *asked: Any) -> bytes | ValueError:
     try:
         with read_batch.scope():
-            return http._json_bytes(getattr(service, question)(*asked))
+            return http._json_bytes(compared(*asked) if question == "compare" else service.options(*asked))
     except ValueError as exc:  # a question with no answer, not a failure
         return exc
 

@@ -25,7 +25,7 @@ import public_contract
 from company_industries import display_sector
 from issuer_financials import period_end
 from server.catalog import issuer_model
-from server.comparison import banks, evidence, industry
+from server.comparison import banks, evidence, industry, twelve
 
 logger = logging.getLogger(__name__)
 MAX_COMPANIES = 4
@@ -217,7 +217,9 @@ def per_share_and_leverage(cells, current, classes, period, source):
     }
 
 
-def compare(tickers, period='latest', standard='NSBU', scope='separate'):
+def compare(tickers, period='latest', standard='NSBU', scope='separate', own=None):
+    """`own` is what every other page shows (prepared.shown): the issuers' records
+    and the market's multiples; None under the old calculation."""
     wanted = normalize(tickers, period, standard, scope)
     if not wanted:
         raise ValueError('Choose at least one company')
@@ -348,6 +350,13 @@ def compare(tickers, period='latest', standard='NSBU', scope='separate'):
                     cells['loan_book'] = loans
                 cells.update(filed)
         cells.update(per_share_and_leverage(cells, current, class_groups.get(ticker, []), period, source))
+        if statutory and end and own is not None:
+            record = own[0].get(ticker) or {}
+            if record.get('end') == end.isoformat():
+                cells = twelve.lay(cells, record, own[1].get(ticker), end.isoformat())
+            elif fin and 'Q' in period:
+                before, _ = exact_statement(ticker, str(int(period[:4]) - 2), standard, scope, series)
+                cells = twelve.earlier(cells, fin, financial_row(before, str(int(period[:4]) - 2)) if before else None)
         columns.append({**company, 'status': 'available' if current else 'unavailable', 'reason': problem,
                         'period': period, 'metrics': cells, 'source': source, 'market_as_of': row.get('last_trade_date'),
                         'market_inputs': [c.get('market_input') for c in class_groups.get(ticker, [])]})

@@ -146,3 +146,12 @@ export function rankedMultiple(metric) {
   const outside = metric?.mark ? marksOf(metric).includes('over_100') : metric?.status === 'out_of_range';
   return outside ? null : metric?.value ?? null;
 }
+
+/** A row of the screener, a panel or a peers' table (server.metrics.screener):
+ * its figure `field` with the mark and the twelve months, null under the old calculation. */
+export function rowMetric(row, field) {
+  if (!row?.unified) return null;
+  const mark = row.marks?.[field];
+  return mark ? { value: mark.value, mark: mark.status, marks: [mark.status], period: row.unified.base }
+    : row[field] != null ? { value: row[field], mark: 'ok', marks: [], period: row.unified.base } : null;
+}

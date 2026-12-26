@@ -60,8 +60,9 @@ export function whyMissing(co, k, i) {
     if (co.spoiled?.[i]) return spoiledShort(co, i);
     if (badBal(co, i)) return t('Баланса за {p} в отчёте нет или он не сходится', { p });
   }
-  const equity = co.g(co.kind === 'bank' ? 'E' : 'F1480', i);
-  if ((k === 'roe' || k === 'de') && equity != null && equity <= 0) return markReasons({ status: 'negative_equity' }, lang());
+  const own = co.kind === 'bank' ? 'E' : 'F1480', equity = co.g(own, i), before = i > 0 && !badBal(co, i - 1) ? co.g(own, i - 1) : null;
+  // ROE is struck on the average of the year, so that one below zero counts too.
+  if (equity != null && (((k === 'roe' || k === 'de') && equity <= 0) || (k === 'roe' && before != null && equity + before <= 0))) return markReasons({ status: 'negative_equity' }, lang());
   const lines = FROM[co.kind]?.[k] || [];
   if (k === 'rg' && i === co.grid.ytd) return t('Рост выручки считается за полный год, поэтому за неполный его нет');
   if (GROWTH[k] && co.g(GROWTH[k], i) != null) {

@@ -68,6 +68,7 @@ html[data-theme="dark"] .issuer-monitor .terminal-section-head code { color: var
   font: 10px/1.4 Inter, system-ui, sans-serif; color: #e0e7eb;
 }
 .terminal-monitor-tile b { margin: 5px 0 2px; color: #fff; font: 600 20px/1.1 var(--monitor-mono); font-variant-numeric: tabular-nums; }
+.terminal-monitor-tile b.is-words { font-size: 13px; line-height: 1.25; overflow-wrap: anywhere; }
 .monitor-context { color: #f0f5f6; font-size: 10px; }
 .terminal-monitor-tile .monitor-basis { color: #ffdf9b; }
 .monitor-trend { display: block; margin-top: auto; height: 30px; padding-top: 4px; }

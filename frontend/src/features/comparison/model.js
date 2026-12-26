@@ -1,5 +1,6 @@
 import { num } from '../../lib/format.js';
 import { csvText } from '../../lib/csv.js';
+import { markedDisplay } from '../../lib/metricMarks.js';
 import { comparisonText, translatedLabel } from './copy.js';
 
 export const MAX_COMPANIES = 4;
@@ -137,6 +138,10 @@ export function comparisonValue(ticker,key,state,data) {
   return { ...cell, value:Number.isFinite(cell?.value)?cell.value:null, status:cell?.status||'unavailable', change:Number.isFinite(cell?.change)?cell.change:null };
 }
 
+/** A figure of the unified calculation with its words and its twelve months; null for any other cell. */
+export const comparisonMark = (cell, metric, language) => cell?.mark
+  ? markedDisplay({value:cell.value,mark:cell.mark,marks:cell.marks,period:cell.twelve,computed:cell.computed,refuted:cell.refuted},2,metric.type==='percent'?'%':'×',language) : null;
+
 export function formatComparisonValue(value,metric,state,language) {
   if (!Number.isFinite(value)) return '—';
   const display=metric.type==='shares'?value/1e9:metric.type==='amount'?value/(state.unit==='million'?1e6:1e9):value;
@@ -156,7 +161,8 @@ export function comparisonCsv(state,language,data) {
     [comparisonText(language,'exportNote')],[],
     [comparisonText(language,'metric'),...state.tickers],
     ...METRICS.filter(metric => data.companies.some(c => profileMatches(metric, c, state))).map(metric=>[translatedLabel(metric.label,language),...state.tickers.map(ticker=>{
-      const {value}=comparisonValue(ticker,metric.key,state,data);
+      const cell=comparisonValue(ticker,metric.key,state,data),{value}=cell,own=comparisonMark(cell,metric,language);
+      if (own&&(own.missing||own.note)) return [own.text,own.note].filter(x=>x&&x!=='—').join(' · ');
       return value===null?'':formatComparisonValue(value,metric,state,language);
     })]),[],['Ticker','Metric','Status','Source','Period','Market date','Valuation basis'],
     ...data.companies.flatMap(c=>Object.entries(c.metrics||{}).map(([key,cell])=>[

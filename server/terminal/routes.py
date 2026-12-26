@@ -154,14 +154,19 @@ async def api_terminal_screener(form: Literal["NSBU", "MSFO"] = "NSBU",
     selection = {'peer_ticker': peer_ticker.upper()} if peer_ticker else {}
     if rv and peer_ticker and year is None:
         selection['rv'] = True
-    return await service.screener(form, scope if form == "MSFO" else "separate", year, **selection)
+    table = await service.screener(form, scope if form == "MSFO" else "separate", year, **selection)
+    return await market_table.over(table, peer_ticker.upper()) if selection.get('rv') and form == "NSBU" else table
 
 
 @public_router.get("/api/terminal/issuer/{ticker}/analytics", dependencies=[Depends(http.fresh_for(300))])
 async def api_terminal_analytics(ticker: str, form: Literal["NSBU", "MSFO"] = "NSBU",
                                  scope: Literal["separate", "consolidated"] = "separate"):
-    from server.terminal import service
-    return await service.issuer(ticker.upper(), form, scope)
+    from server.terminal import market_table, service
+    answer = await service.issuer(ticker.upper(), form, scope)
+    if form != "NSBU" or not answer.get("snapshot"):
+        return answer
+    own = await market_table.over({"rows": [{**answer["snapshot"], "ticker": ticker.upper()}]}, ticker.upper())
+    return {**answer, "snapshot": own["rows"][0]}
 
 
 @public_router.get("/api/terminal/issuer/{ticker}/reconciliation", dependencies=[Depends(http.fresh_for(300))])
