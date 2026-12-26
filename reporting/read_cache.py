@@ -75,7 +75,7 @@ def get_or_build(issuer, standard, period, scope, lang, build):
     with _lock:
         _asked[issuer['ticker'], standard, period, scope, lang] = monotonic()
     revision = lambda: _revision(issuer, standard, scope, lang)
-    now = _revision(issuer, standard, scope, lang, _shared_figures())
+    now = _revision(issuer, standard, scope, lang, catalogue_version.shared_state() if _by_rows(standard, scope) else None)
     kept = _current(key, now)
     if kept and (age := monotonic() - kept.made) > FRESH_S:
         if age > STALE_S or (age > MOVED_S and kept.moved != _prices(issuer)):
@@ -101,8 +101,8 @@ def get_or_build(issuer, standard, period, scope, lang, build):
 
 def ready(ticker, standard, period, scope, lang, build, note):
     """The kept answer as it is sent, or None when it has to be read. It saves
-    the look-up of the company and, on PostgreSQL, trusts the check of the
-    figures made in the last minute; decisions are checked each time.
+    the look-up of the company and trusts the check of the figures made in
+    the last minute; decisions are checked each time.
     `note['why']` tells why there is none."""
     question = ticker.strip().upper(), standard, period, scope, lang
     with _lock:
@@ -111,7 +111,7 @@ def ready(ticker, standard, period, scope, lang, build, note):
         note['why'] = 'new'
         return None
     key, issuer = found
-    figures = None if dbx.backend() == dbx.SQLITE else catalogue_version.recent()
+    figures = catalogue_version.recent() if _by_rows(standard, scope) else None
     kept = _current(key, _revision(issuer, standard, scope, lang, figures), note)
     if kept is None:
         return None
@@ -130,7 +130,7 @@ def refresh(issuer, standard, period, scope, lang, build):
     False: it cannot be kept as things stand."""
     key = _key(issuer, standard, period, scope, lang)
     revision = lambda: _revision(issuer, standard, scope, lang)
-    now = _revision(issuer, standard, scope, lang, _shared_figures())
+    now = _revision(issuer, standard, scope, lang, catalogue_version.shared_state() if _by_rows(standard, scope) else None)
     kept = _current(key, now)
     age = monotonic() - kept.made if kept else None
     if kept and (age <= FRESH_S or (age <= REMAKE_S and kept.moved == _prices(issuer))):
@@ -185,8 +185,13 @@ def clear():
             kept.clear()
 
 
+def _by_rows(standard, scope):
+    """Whether `catalogue.version` covers all such a report is made of."""
+    return (standard, scope) == ('nsbu', 'separate')
+
+
 def _covered(standard, scope):
-    return dbx.backend() == dbx.SQLITE or (standard, scope) == ('nsbu', 'separate')
+    return _by_rows(standard, scope) or dbx.backend() == dbx.SQLITE
 
 
 def _key(issuer, standard, period, scope, lang):
@@ -284,24 +289,20 @@ def _prices(issuer):
 
 
 def _revision(issuer, standard, scope, lang, figures=None):
-    """(the figures, the other files, the decisions) a report depends on. The
+    """(the figures, the day and the other files, the decisions) a report depends on. The
     workbooks are not here: each report has its own (`Kept.workbooks`), and one
     is saved somewhere every few minutes."""
-    return (catalogue_version.of(issuer, figures) if dbx.backend() != dbx.SQLITE else _figures(),
-            digest([settings.EXCEL_PARSER_VERSION, settings.EXCEL_CACHE_TTL_SECONDS,
+    return (catalogue_version.of(issuer, figures) if _by_rows(standard, scope) else _files(),
+            digest([financials.now().date().isoformat(), settings.EXCEL_PARSER_VERSION, settings.EXCEL_CACHE_TTL_SECONDS,
                     [cache.file_stamp(path) for path in sorted(CONFIG_DIR.glob('*.json'))]]),
             digest(_decisions(issuer, standard, scope, lang)))
 
 
-def _figures():
-    """SQLite, where the files tell enough."""
+def _files():
+    """The two SQLite files: any write there counts, whoever's it is."""
     paths = [Path(str(database) + suffix) for database in (_catalog_db_path(), securities_catalog.DB_PATH)
              for suffix in ('', '-wal', '-journal')]
-    return digest([financials.now().date().isoformat(), [cache.file_stamp(path) for path in paths]])
-
-
-def _shared_figures():
-    return catalogue_version.shared_state() if dbx.backend() != dbx.SQLITE else None
+    return digest([cache.file_stamp(path) for path in paths])
 
 
 def _decisions(issuer, standard, scope, lang):

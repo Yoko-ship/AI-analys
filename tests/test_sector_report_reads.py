@@ -140,10 +140,12 @@ def test_ready_report_invalidates_changed_inputs(monkeypatch, tmp_path, ready_re
                 return prepare(*args, **kwargs)
             monkeypatch.setattr(service, 'sector_report', with_workbook)
         reads.read_report(issuer, 'nsbu', None, 'separate', 'ru')
-        if changed in ('catalog', 'securities'):
-            connection = connections[int(changed == 'securities')]
-            connection.execute('INSERT INTO sample VALUES (1)')
-            connection.commit()
+        if changed == 'catalog':
+            from catalogue.storage import get_catalog_conn
+            with get_catalog_conn() as connection:
+                connection.execute("INSERT INTO catalog_financials (ticker,form,year,quarter,revenue) VALUES ('ODMP','NSBU',2025,0,5)")
+        elif changed == 'securities':
+            issuer = {**issuer, 'security': {'type': 'bond'}}  # what `resolve_issuer` reads there
         elif changed == 'workbook':
             cache._set_excel_cache('https://openinfo.uz/a.xlsx', {'updated': True})
         elif changed == 'config':
@@ -206,3 +208,29 @@ def test_concurrent_odmp_readers_share_one_preparation(monkeypatch, ready_report
         release.set()
         assert first.result() == second.result()
     assert len(ready_report) == 1
+
+
+def test_a_write_that_is_not_the_companys_drops_nothing(monkeypatch, tmp_path, ready_report):
+    """Production keeps the catalogue in SQLite, where any write to the file —
+    a quote, another company — dropped every kept analysis (2026-12-26)."""
+    from catalogue.storage import get_catalog_conn
+    from reporting import read_cache
+    assert read_cache.dbx.backend() == read_cache.dbx.SQLITE
+    monkeypatch.setenv('CATALOG_DB_PATH', str(tmp_path / 'catalog.db'))
+    issuer = {'id': '538', 'ticker': 'ODMP'}
+    read = lambda: reads.read_report(issuer, 'nsbu', None, 'separate', 'ru')
+    file = "INSERT INTO catalog_financials (ticker,form,year,quarter,revenue) VALUES (?,'NSBU',2025,0,5)"
+    connection = get_catalog_conn()
+    with connection:
+        connection.execute(file, ('KVTS',))
+    read()
+    with connection:
+        connection.execute('CREATE TABLE sample (value INTEGER)')
+        connection.execute("UPDATE catalog_financials SET revenue=6 WHERE ticker='KVTS'")
+    read()
+    assert len(ready_report) == 1
+    with connection:
+        connection.execute(file, ('ODMP',))
+    connection.close()
+    read()
+    assert len(ready_report) == 2
