@@ -140,7 +140,7 @@ test('an issuer whose last year is unread is compared over its twelve months',as
 
 test('an issuer without the reports for the peer comparison says so instead of scoring 0:0',async({page})=>{
   const whole=payloads.compare.UZS.AGMKP,short=structuredClone(whole);
-  for(const pool of Object.values(short.sel['6'].pools))pool.chord={reason:'self'};
+  for(const pool of Object.values(short.sel['6'].pools))pool.chord={members:[],reason:'no_self'};
   payloads.compare.UZS.AGMKP=short;
   try{
     await setup(page,{ticker:'AGMKP',func:'RAT'});
