@@ -814,9 +814,9 @@ body.advanced-chart-fullscreen .topbar { visibility: hidden; }
      A desktop 420px floor hid volume and dates on landscape phones/WebViews.
      The shared shell measures the real header; dvh follows browser chrome. */
   body .advanced-chart:not(.is-fullscreen) .ac-plot {
-    height: max(0px, calc(100dvh - var(--topbar-h, 80px) - 16px)) !important;
+    height: max(0px, calc(100dvh - var(--topbar-h, 64px) - 16px)) !important;
     min-height: 0;
-    scroll-margin-top: calc(var(--topbar-h, 80px) + 8px);
+    scroll-margin-top: calc(var(--topbar-h, 64px) + 8px);
   }
   body .advanced-chart.is-fullscreen { padding: 6px 10px; gap: 6px; }
   body .advanced-chart.is-fullscreen .ac-head { flex-wrap: nowrap; gap: 10px; }

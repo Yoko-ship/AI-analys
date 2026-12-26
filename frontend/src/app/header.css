@@ -39,6 +39,15 @@ html[data-theme] .topbar .topbar-nav-btn:focus-visible {
 }
 .topbar-actions .theme-toggle { width: 44px; height: 44px; flex: none; border-radius: 9px; }
 
+/* 64px, and 54 once the page has scrolled (useHeaderShrink.js). What the header
+   gives up in height it keeps as a margin: the page under it stays where it was. */
+@media (min-width: 1181px) {
+  .topbar {
+    height: 64px; transition: height .4s cubic-bezier(.2, .8, .2, 1), margin-bottom .4s cubic-bezier(.2, .8, .2, 1), background .3s, border-color .3s;
+  }
+  html[data-header-small] .topbar { height: 54px; margin-bottom: 10px; }
+}
+@media (prefers-reduced-motion: reduce) { .topbar { transition: none; } }
 @media (min-width: 1180px) {
   .topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 24px; }
   .topbar .topbar-brand { justify-self: start; }

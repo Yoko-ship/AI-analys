@@ -4,26 +4,36 @@ import { downloadCsv } from '../../../shared/TerminalTables.jsx';
 import { saveWorkbook } from '../../../lib/xlsx.js';
 import { logTerminalEvent } from '../../../lib/terminalJournal.js';
 import { downloadFile } from '../../../session/download.js';
+import { useArrival } from '../../../shared/motion/arrival.js';
+import { CountUp } from '../../../shared/motion/CountUp.jsx';
 import { Spark } from './charts.jsx';
-import { t } from './i18n.js';
+import { lang, t } from './i18n.js';
 import { dated, statementSheet } from './sheets.js';
 import { PART_COLOR, amountIn, axisLabel, bridgeX, kpiSize, nf, perShare, share, signed, whole } from './model.js';
 
+/** The company's eight figures: the tiles rise in turn and their numbers count up, once for each company. */
+export function KpiTiles({ children }) {
+  return <div className="kpis kpis-8" ref={useArrival()}>{React.Children.toArray(children).map((tile, i) => <div key={tile.key} className="rise-tile" style={{ '--i': i }}>{tile}</div>)}</div>;
+}
+export function Tile({ label, value, unit, size = '', negative = false, ...rest }) {
+  return <div className="card kpi" {...rest}><span>{label}</span><b className={`${negative ? 'neg' : ''} ${size}`}><CountUp text={value} language={lang()} />{unit && value !== '—' && <small>{unit}</small>}</b></div>;
+}
 export function Kpi({ label, value, unit, negative = false }) {
-  return <div className="card kpi"><span>{label}</span><b className={`${negative ? 'neg' : ''} ${kpiSize(value)}`}>{value}{unit && value !== '—' && <small>{unit}</small>}</b></div>;
+  return <Tile label={label} value={value} unit={unit} negative={negative} size={kpiSize(value)} />;
 }
 export function KpiPct({ label, value, digits = 2 }) {
-  return <div className="card kpi"><span>{label}</span><b className={value < 0 ? 'neg' : ''}>{value == null || !Number.isFinite(value) ? '—' : nf(value, digits) + '%'}</b></div>;
+  return <Tile label={label} negative={value < 0} value={value == null || !Number.isFinite(value) ? '—' : nf(value, digits) + '%'} />;
 }
 /** EPS of the shown income statement and D/E of the shown balance, as the server computed them. */
-export function ShareAndDebtKpis({ ctx, pl, balance }) {
-  const { co, ccy } = ctx, eps = co.eps[pl] ?? null, de = co.de[balance] ?? null;
-  return <>
-    <div className="card kpi" data-testid="kpi-eps" title={t('Чистая прибыль за период, без пересчёта на год, на текущее число акций всех типов')}>
-      <span>{t('Прибыль на акцию · EPS')}</span><b className={eps < 0 ? 'neg' : ''}>{perShare(eps)}{eps != null && <small>{ccy === 'USD' ? '$' : t('сум')}</small>}</b></div>
-    <div className="card kpi" data-testid="kpi-de" title={t('Все обязательства на собственный капитал; у банков в обязательства входят депозиты')}>
-      <span>{t('Долг / капитал · D/E')}</span><b>{de == null ? '—' : nf(de, 2) + '×'}</b></div>
-  </>;
+export function EpsKpi({ ctx, pl }) {
+  const eps = ctx.co.eps[pl] ?? null;
+  return <Tile data-testid="kpi-eps" title={t('Чистая прибыль за период, без пересчёта на год, на текущее число акций всех типов')}
+    label={t('Прибыль на акцию · EPS')} negative={eps < 0} value={perShare(eps)} unit={ctx.ccy === 'USD' ? '$' : t('сум')} />;
+}
+export function DebtKpi({ ctx, balance }) {
+  const de = ctx.co.de[balance] ?? null;
+  return <Tile data-testid="kpi-de" title={t('Все обязательства на собственный капитал; у банков в обязательства входят депозиты')}
+    label={t('Долг / капитал · D/E')} value={de == null ? '—' : nf(de, 2) + '×'} />;
 }
 
 /** The yellow «За X … — показан Y.» line when the chosen period lacks the data. */
@@ -79,6 +89,12 @@ export function EmptyCard({ title, children }) {
   return <div className="card box empty"><b>{title}</b>{children && <p>{children}</p>}</div>;
 }
 
+// A long group does not keep its reader waiting: the rows past the twelfth come with it.
+const LAST_IN_TURN = 11;
+
+/** A group of statement rows, which come in turn when the group is first seen. */
+function RowGroup({ children }) { return <tbody ref={useArrival(2400)}>{children}</tbody>; }
+
 /**
  * Statement table: rows = [{code,label,total,values}] with values[] per column of `grid`
  * (the year grid, or the quarters). `freq` shows the «Годовые / Кварталы» switch, kept in ctx.ui.
@@ -117,20 +133,20 @@ export function StatementTable({ ctx, title, unitNote, groups, cols, exportPath,
     {status ? <p className="gnote stm-status" role="status">{status}</p>
       : <div className="tbl" ref={box}><table data-own-export><thead><tr><th>{t('Показатель')}</th><th className="dyn">{t('Динамика')}</th>
       {cols.map(i => <th key={i} className={cur(i) ? 'cur' : ''}>{grid.short[i]}</th>)}</tr></thead>
-      <tbody>{groups.map(g => <React.Fragment key={g.id}>
+      {groups.map(g => <RowGroup key={`${ctx.co.ticker}-${g.id}`}>
         {g.title && <tr className="grp" onClick={() => setClosed(c => ({ ...c, [g.id]: !c[g.id] }))}><td colSpan={span}>
           <button type="button" className="grp-btn" aria-expanded={!closed[g.id]}>{closed[g.id] ? '▸' : '▾'} {g.title}</button></td></tr>}
-        {g.rows.map(r => {
+        {g.rows.map((r, i) => {
           const hidden = closed[g.id] || (q && !r.label.toLowerCase().includes(q));
           if (hidden) return null;
-          return <tr key={r.code} className={r.total ? 'tot' : ''}>
+          return <tr key={r.code} className={`rise-row${r.total ? ' tot' : ''}`} style={{ '--i': Math.min(i, LAST_IN_TURN) }}>
             <td>{r.label}{r.small && <small>{r.small}</small>}</td>
             <td className="dyn"><Spark values={r.values.filter((_, i) => i !== grid.ytd)} /></td>
             {cols.map(i => <td key={i} className={`${r.values[i] < 0 ? 'neg' : ''}${cur(i) ? ' cur' : ''}`}
               style={r.dim?.(i) ? { opacity: .45 } : undefined} title={r.dim?.(i) ? dimTitle : undefined}>{cell(r.values[i])}</td>)}
           </tr>;
         })}
-      </React.Fragment>)}</tbody></table></div>}
+      </RowGroup>)}</table></div>}
   </div>;
 }
 

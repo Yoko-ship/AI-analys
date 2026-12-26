@@ -22,6 +22,26 @@ html[data-theme="light"] .uzc{--bg:#ffffff;--bg-2:#f7f7f7;--panel:#ffffff;--surf
 .uzc .chead{display:flex;align-items:center;gap:16px;padding:16px 18px}
 .uzc .chead h2{margin:0;font-family:var(--title);font-size:22px;font-weight:800;letter-spacing:-.02em}
 .uzc .chead .meta{display:flex;flex-wrap:wrap;gap:6px 12px;margin-top:5px;font-size:12.5px;color:var(--muted)}
+/* The card pinned under the header: 76px, and 40 with a smaller name once scrolled. */
+.uzc .cpin{position:sticky;top:var(--topbar-h,64px);z-index:25;pointer-events:none}
+.uzc .chead-card{pointer-events:auto}
+@media (min-width:621px){
+.uzc .chead-card .chead>div{min-width:0}
+.uzc .chead-card{transition:box-shadow .45s cubic-bezier(.2,.8,.2,1)}
+.uzc .chead-card .chead{min-height:74px;padding-block:8px;transition:min-height .45s cubic-bezier(.2,.8,.2,1),padding .45s cubic-bezier(.2,.8,.2,1)}
+.uzc .chead-card h2{font-size:20px;line-height:1.3;transition:font-size .45s cubic-bezier(.2,.8,.2,1)}
+.uzc .chead-card .meta{max-height:60px;overflow:hidden;transition:opacity .2s,max-height .45s cubic-bezier(.2,.8,.2,1),margin .45s cubic-bezier(.2,.8,.2,1),visibility .2s}
+.uzc .chead-card :is(.seg button,.btn){transition:padding .45s cubic-bezier(.2,.8,.2,1),height .45s cubic-bezier(.2,.8,.2,1),min-height .45s cubic-bezier(.2,.8,.2,1)}
+.uzc .chead-card.is-small{box-shadow:0 10px 24px #000a}
+html[data-theme="light"] .uzc .chead-card.is-small{box-shadow:0 10px 24px rgba(30,24,60,.16)}
+.uzc .chead-card.is-small .chead{min-height:38px;padding-block:0}
+.uzc .chead-card.is-small h2{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.uzc .chead-card.is-small .meta{max-height:0;margin-top:0;opacity:0;visibility:hidden}
+.uzc .chead-card.is-small .seg{padding-block:1px}
+.uzc .chead-card.is-small .seg button{padding-block:3px}
+.uzc .chead-card.is-small .btn.icon{height:30px;min-height:30px}
+}
+@media (prefers-reduced-motion:reduce){.uzc .chead-card,.uzc .chead-card *{transition:none!important}}
 .uzc .tkc{font:600 12px Inter,system-ui,sans-serif;color:var(--accent);background:var(--accent-light);border-radius:6px;padding:1px 6px}
 .uzc .chead .sp{flex:1}
 .uzc .tabs{display:flex;align-items:center;gap:2px;margin-top:12px;border-bottom:1px solid var(--border);overflow-x:auto;scrollbar-width:none}
@@ -40,6 +60,8 @@ html[data-theme="light"] .uzc{--bg:#ffffff;--bg-2:#f7f7f7;--panel:#ffffff;--surf
 .uzc .kpi{padding:12px 14px}
 .uzc .kpi span{display:block;font-size:12px;color:var(--muted)}
 .uzc .kpi b{display:block;margin-top:4px;font-family:var(--title);font-size:20px;font-weight:700;letter-spacing:-.02em;white-space:nowrap}
+.uzc .kpi b .count-up{display:inline;font-size:inherit;color:inherit}
+.uzc .rise-tile{display:grid;min-width:0}
 .uzc .kpi b.lng{font-size:16.5px}
 .uzc .kpi b.xl{font-size:14px}
 .uzc .kpi b small{font:600 12px Inter,sans-serif;color:var(--muted);margin-left:3px}

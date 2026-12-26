@@ -31,7 +31,7 @@ html[data-theme] .view-main .topbar {
   --bg: var(--ln-night); --panel: var(--ln-card); --panel-strong: var(--ln-night); --surface-2: rgba(var(--ln-ink), .06);
   --border: var(--ln-line-2); --border-hover: rgba(var(--ln-ink), .45);
   position: fixed; inset: 0 0 auto; color: var(--ln-text);
-  background: none; border-bottom: 1px solid transparent; transition: border-color .3s;
+  background: none; border-bottom: 1px solid transparent;
 }
 /* The shade is a layer of its own: a filter on the header would trap the phone menu inside it. */
 .view-main .topbar::before {
@@ -86,8 +86,7 @@ html:not(.js) :is(.landing-awaiting, .landing-leader) { display: none; } /* they
 
 /* Background layers, from the bottom up. Both photos are always there: the day below,
    the night above it under a mask, each with its own shades in its own colours. The
-   theme only moves the mask, so the night comes down from the top over 1.4s («Сумерки»,
-   home page specification of 18.12.2026, change 2). */
+   theme only moves the mask, at once: it changes under the silk (app/silk.js). */
 .landing-photo { position: fixed; inset: 0; z-index: 0; overflow: hidden; }
 .lp-layer, .lp-frame, .lp-scrim, .lp-frame::before, .lp-frame::after { position: absolute; inset: 0; }
 /* Each layer stacks on its own, so the day's shades stay under the night. */
@@ -101,7 +100,6 @@ html:not(.js) :is(.landing-awaiting, .landing-leader) { display: none; } /* they
   -webkit-mask-size: 100% 250%; mask-size: 100% 250%;
   -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
   -webkit-mask-position: 0 100%; mask-position: 0 100%; /* day: no night to see */
-  transition: -webkit-mask-position 1.4s cubic-bezier(.45, 0, .2, 1), mask-position 1.4s cubic-bezier(.45, 0, .2, 1);
 }
 html:not([data-theme="light"]) .lp-layer-night { -webkit-mask-position: 0 0; mask-position: 0 0; } /* night: all of it */
 /* One size and place for both photos, so Registan stands still when the theme changes.
@@ -158,28 +156,6 @@ html:not([data-theme="light"]) .lp-layer-night { -webkit-mask-position: 0 0; mas
     background: linear-gradient(90deg, rgba(var(--ln-shade), .86) 0, rgba(var(--ln-shade), .72) var(--ln-column), rgba(var(--ln-shade), 0) calc(var(--ln-column) + 18vw)),
       linear-gradient(180deg, rgba(var(--ln-shade), .6) 0%, rgba(var(--ln-shade), 0) 26%, rgba(var(--ln-shade), 0) 64%, rgba(var(--ln-shade), .75) 100%);
   }
-}
-/* The opening's texts change colour with the photo. */
-.landing-view h1, .landing-view p, .landing-view .landing-button {
-  transition: color 1.4s cubic-bezier(.45, 0, .2, 1), background-color 1.4s, border-color 1.4s;
-}
-/* «Вместе с картинкой за то же время меняются цвета текста и кнопок»: the header's
-   too, over the photo. Only while the theme turns (usePreferences), so its own
-   quick hover answers stay as they are; the thread under the menu moves by itself.
-   Colour is inherited: it eases on the header and on its links and buttons only, so
-   their labels and icons follow them instead of restarting their own ease each frame. */
-html.theme-dusk:has(.landing-view) header.topbar *:not(.nav-dd-caret) {
-  transition: background-color 1.4s cubic-bezier(.45, 0, .2, 1), border-color 1.4s, box-shadow 1.4s;
-}
-html.theme-dusk:has(.landing-view) header.topbar,
-html.theme-dusk:has(.landing-view) header.topbar :is(a, button):not(.nav-dd-caret) {
-  transition: color 1.4s cubic-bezier(.45, 0, .2, 1), background-color 1.4s, border-color 1.4s, box-shadow 1.4s;
-}
-@media (prefers-reduced-motion: reduce) {
-  .lp-layer-night, .landing-view h1, .landing-view p,
-  html.theme-dusk:has(.landing-view) header.topbar,
-  html.theme-dusk:has(.landing-view) header.topbar *:not(.nav-dd-caret),
-  html.theme-dusk:has(.landing-view) header.topbar :is(a, button):not(.nav-dd-caret) { transition-duration: .25s; }
 }
 .landing-dim { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
 .landing-dim { background: var(--ln-night); opacity: 0; }

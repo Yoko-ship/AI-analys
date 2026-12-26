@@ -78,7 +78,7 @@
 .currency-workspace > .currency-primary { grid-column: 2; grid-row: 1; }
 .currency-workspace > [data-testid="currency-bank-table"] { grid-column: 1; grid-row: 1; }
 .currency-converter-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font-size: 13px; text-decoration: none; }
-#currency-converter { scroll-margin-top: calc(var(--topbar-h, 80px) + 16px); }
+#currency-converter { scroll-margin-top: calc(var(--topbar-h, 64px) + 16px); }
 @media (max-width: 760px) {
   .reference-currency .hd-stats { gap: 8px; }
   .reference-currency .hd-stats article { min-height: 76px; padding: 12px; }

@@ -13,6 +13,7 @@ import "./styles/purple-workspace.css";
 import "./features/landing/landing.css";
 import "./features/auth/market-welcome.css";
 import "./app/header.css";
+import "./shared/motion/arrival.css";
 import "./app/native-app.css";
 import "./app/page-transition.css";
 import { installServerOrigin, markInternalTraffic, prepareNativeDocument } from "./lib/nativeApp.js";

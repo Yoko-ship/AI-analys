@@ -9,6 +9,7 @@ import { t } from '../../shared/i18n.jsx';
 import { mt } from '../../shared/marketCopy.jsx';
 import { localizedPath } from '../../lib/languagePath.js';
 import { LandingView } from './LandingView.jsx';
+import { StaticThemeSwitch } from '../../app/ThemeSwitch.jsx';
 import { GuestAvatar, ThemeChips, accountLabels } from '../../app/AccountMenu.jsx';
 
 // The two faces of the first screen, in the reader's alphabet.
@@ -42,6 +43,7 @@ export function StaticLanding({ language }) {
         </a>
         <nav className="topbar-nav">{links}</nav>
         <div className="topbar-actions">
+          <StaticThemeSwitch />
           <a className="account-signin" href={localizedPath('/login', language)}>{copy.signIn}</a>
           <details className="account-wrap account-static">
             <summary className="account-button account-avatar account-avatar-guest" aria-label={settings.account}><GuestAvatar /></summary>

@@ -512,29 +512,6 @@ for (const theme of ['light', 'dark']) for (const [width, height, scale] of [[14
   });
 }
 
-// Dusk: switching to the dark theme brings the night down from the top over about
-// 1.4s, and back to the light one lifts it again.
-test('the night comes down from the top and lifts again', async ({ page }) => {
-  await setupLanding(page, { theme: 'light' });
-  await setupLandingMember(page);
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await page.goto('/');
-  await expect.poll(() => shownPhoto(page)).toBe('day');
-  // Every frame's mask while the theme changes: it must pass through the middle.
-  await page.evaluate(() => {
-    const night = document.querySelector('.lp-layer-night'), seen = window.maskFrames = [];
-    const until = performance.now() + 4000;
-    const watch = () => { seen.push(getComputedStyle(night).maskPosition); if (performance.now() < until) requestAnimationFrame(watch); };
-    requestAnimationFrame(watch);
-  });
-  await toggleTheme(page);
-  await expect.poll(() => shownPhoto(page), { timeout: 3000 }).toBe('night');
-  const between = await page.evaluate(() => window.maskFrames.filter(value => !['0px 0px', '0px 100%'].includes(value)));
-  expect(between.length).toBeGreaterThan(5);
-  await toggleTheme(page);
-  await expect.poll(() => shownPhoto(page), { timeout: 3000 }).toBe('day');
-});
-
 // On a slow line the night must not stay under the day colours: it lifts away over
 // the plain day ground, and the day photo shows when it arrives.
 test('after a switch the old photo does not show under the new colours', async ({ page }) => {

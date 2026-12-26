@@ -1,6 +1,6 @@
 /* The feed below the front page, read as a magazine: the day beside its stories,
    and the stories in five forms. Tone colours the edge, the region the picture. */
-.newsdesk-stream { --tone: var(--border-hover); min-width: 0; scroll-margin-top: calc(var(--topbar-h, 80px) + 16px); }
+.newsdesk-stream { --tone: var(--border-hover); min-width: 0; scroll-margin-top: calc(var(--topbar-h, 64px) + 16px); }
 .newsdesk-stream :is(p, h2, h3) { margin: 0; }
 .topic-market { --tag: #7c6cf2; } .topic-regulatory { --tag: #d99a2b; } .topic-corporate_event { --tag: #2f9fb4; } .topic-financial_report { --tag: #4b7de0; }
 .newsdesk-stream .is-positive { --tone: var(--success); }
@@ -19,9 +19,9 @@
 .newsdesk-day { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 28px; padding-top: 24px; border-top: 1px solid var(--border); }
 .newsdesk-day + .newsdesk-day { margin-top: 28px; }
 .newsdesk-day > .stream-items:only-child { grid-column: 1 / -1; }
-.stream-day { position: sticky; top: calc(var(--topbar-h, 80px) + 20px); align-self: start; display: grid; gap: 6px; padding: 16px; border: 1px solid var(--border); border-radius: 18px; background: radial-gradient(120% 70% at 0 0, color-mix(in srgb, var(--accent) 16%, transparent), transparent 65%), var(--panel); transition: top .2s; }
+.stream-day { position: sticky; top: calc(var(--topbar-h, 64px) + 20px); align-self: start; display: grid; gap: 6px; padding: 16px; border: 1px solid var(--border); border-radius: 18px; background: radial-gradient(120% 70% at 0 0, color-mix(in srgb, var(--accent) 16%, transparent), transparent 65%), var(--panel); transition: top .2s; }
 /* The small map panel comes between the header and the day. */
-.newsdesk:has(.region-float) .stream-day { top: calc(var(--topbar-h, 80px) + 92px); }
+.newsdesk:has(.region-float) .stream-day { top: calc(var(--topbar-h, 64px) + 92px); }
 .stream-day h3 { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 4px 8px; }
 .stream-day h3 span { grid-column: 1 / -1; color: var(--muted); font: 600 13px/1.3 Inter, sans-serif; letter-spacing: 0; }
 .stream-day h3 span::first-letter { text-transform: uppercase; }

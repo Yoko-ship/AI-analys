@@ -11,6 +11,7 @@
  * currency reads the dollar version once.
  */
 import React from 'react';
+import { PinnedCard } from './PinnedCard.jsx';
 import { useCatalogRequests } from '../../../shared/CatalogData.jsx';
 import { issuerDisplayName } from '../../../lib/issuerDisplayName.js';
 import { sectorLabel } from '../../../shared/marketCopy.jsx';
@@ -261,9 +262,9 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
         {sub && <span className="seg msub" role="tablist" aria-label={t(SECTIONS[section].label)}>{sub.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => go(k)}>{t(l)}</button>)}</span>}
       </div>}
     </> : <>
-      <div className="card"><div className="chead"><div><h2>{name}</h2><div className="meta">{tickers.slice(0, 3).map(x => <span key={x} className="tkc">{x}</span>)}<span>{kindName}</span><span>{t('последний отчёт: {p}', { p: last })}</span><span>{t('{n} в базе', { n: reportsText })}</span></div></div><span className="sp" />
+      <PinnedCard><div className="chead"><div><h2>{name}</h2><div className="meta">{tickers.slice(0, 3).map(x => <span key={x} className="tkc">{x}</span>)}<span>{kindName}</span><span>{t('последний отчёт: {p}', { p: last })}</span><span>{t('{n} в базе', { n: reportsText })}</span></div></div><span className="sp" />
         <span className="seg" role="group" aria-label={t('Стандарт')}><button type="button" className="on" aria-pressed="true">{t('НСБУ')}</button><button type="button" aria-pressed="false" disabled={!meta.msfo_count} title={meta.msfo_count ? `${t('МСФО')} — ${meta.msfo_count} ${tn(meta.msfo_count, 'отчёт', 'отчёта', 'отчётов')}` : t('Отчётов МСФО нет')} onClick={() => onForm('MSFO')}>{t('МСФО')}</button></span>
-        {onSync && <button type="button" className="btn icon" title={t('Обновить данные компании')} aria-label={syncing ? t('Синхронизация...') : t('Обновить данные компании')} disabled={syncing} onClick={onSync}>↻</button>}</div></div>
+        {onSync && <button type="button" className="btn icon" title={t('Обновить данные компании')} aria-label={syncing ? t('Синхронизация...') : t('Обновить данные компании')} disabled={syncing} onClick={onSync}>↻</button>}</div></PinnedCard>
       {tabs}
       {gbar}
     </>}

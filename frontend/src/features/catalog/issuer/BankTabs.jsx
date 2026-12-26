@@ -1,7 +1,7 @@
 /** «Обзор», «Прибыль и убыток», «Баланс» and «Аналоги» of a bank. */
 import React from 'react';
 import { ChartCard, barsDrawing, linesDrawing } from './charts.jsx';
-import { Bridge, ExcelButton, FbNote, Kpi, PastMarket, Seg, ShareAndDebtKpis, ShareBar, StatementTable, balanceDate, cbuDate, labelsFor, periodText } from './common.jsx';
+import { Bridge, ExcelButton, FbNote, DebtKpi, EpsKpi, Kpi, KpiPct, KpiTiles, PastMarket, Seg, ShareBar, StatementTable, balanceDate, cbuDate, labelsFor, periodText } from './common.jsx';
 import { safeHref } from '../../../lib/safeHref.js';
 import { FlowCard, FlowSwitch, WithheldCard } from './IndustryTabs.jsx';
 import { lang, t, tn } from './i18n.js';
@@ -17,16 +17,17 @@ export function BankOverview({ ctx }) {
   return <>
     <div className="ctx"><span className="per">{t('Данные за')} <b>{periodText(grid, i)}</b> · {t('ROE и NIM в пересчёте на год · NIM — ЧПД к средним процентным активам')}</span></div>
     <FbNote ctx={ctx} got={i} what={balanceWhy(ctx.co, ctx.sel)} />
-    <div className="kpis kpis-8">
+    <KpiTiles key={co.ticker}>
       <Kpi label={t('Активы')} value={ctx.f(V[i].A)} unit={ctx.U} />
       <Kpi label={t('Кредиты')} value={ctx.f(V[i].NL)} unit={ctx.U} />
       <Kpi label={t('Депозиты клиентов')} value={ctx.f(V[i].DEP)} unit={ctx.U} />
       <Kpi label={t('Чистая прибыль')} value={ctx.f(co.g('NP', i))} unit={ctx.U} negative={co.g('NP', i) < 0} />
-      <div className="card kpi"><span>ROE</span><b className={h.roe < 0 ? 'neg' : ''}>{h.roe == null ? '—' : nf(h.roe, 1) + '%'}</b></div>
-      <div className="card kpi"><span>NIM</span><b>{h.nim == null ? '—' : nf(h.nim, 1) + '%'}</b></div>
-      <ShareAndDebtKpis ctx={ctx} pl={i} balance={i} />
-    </div>
-    <div className="charts carousel">
+      <KpiPct label="ROE" value={h.roe} digits={1} />
+      <KpiPct label="NIM" value={h.nim} digits={1} />
+      <EpsKpi ctx={ctx} pl={i} />
+      <DebtKpi ctx={ctx} balance={i} />
+    </KpiTiles>
+    <div className="charts carousel" key={`charts-${co.ticker}`}>
       <ChartCard highlight title={t('Кредиты и депозиты')} sub={ctx.UC} unit={ctx.unit} unitLabel={ctx.U} legend={[[t('Кредиты'), '#a39ae6'], [t('Депозиты клиентов'), '#70b2de']]}
         tips={ys.map(j => ({ l: grid.short[j], rows: [[t('Кредиты'), V[j].NL], [t('Депозиты клиентов'), V[j].DEP]] }))}
         draw={barsDrawing({ labels: labelsFor(grid, ys), cur: ys.indexOf(i), unit: ctx.unit, series: [[t('Кредиты'), '#a39ae6', ys.map(j => V[j].NL)], [t('Депозиты клиентов'), '#70b2de', ys.map(j => V[j].DEP)]], describe: t('Кредиты и депозиты клиентов по годам') })} />
