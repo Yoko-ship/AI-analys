@@ -398,8 +398,8 @@ html[data-theme="light"] .landing-view { --ln-up: #08734f; --ln-down: #b93835; -
 .js [data-flow] .landing-stage { position: relative; overflow: visible; }
 .js [data-flow] .landing-stage[data-panel] .landing-panel { position: relative; inset: auto; min-height: 100vh; min-height: 100svh; opacity: 1; transform: none; pointer-events: auto; }
 @media (prefers-reduced-motion: reduce) {
-  .landing-view :is(img, .landing-line > span, .landing-hero-description, .landing-actions, .landing-live > *, .landing-hint em::after) { animation: none; }
-  .landing-hint em::after { animation: none; }
+  .landing-view :is(img, .landing-line > span, .landing-hero-description, .landing-actions, .landing-live > *) { animation: none; }
+  .landing-hint { display: none; } /* it promises a movement that is not there */
   .js .landing-panel { transition: none !important; transform: none !important; }
 }
 

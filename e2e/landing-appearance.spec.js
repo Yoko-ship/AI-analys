@@ -270,6 +270,7 @@ test('a reader who asked for less motion gets no opening, parallax or drifting s
   await page.goto('/');
   const transform = selector => page.locator(selector).evaluate(el => getComputedStyle(el).transform);
   await expect(page.locator('.landing-photo .lp-night')).toHaveCSS('transform', /matrix\(1, 0, 0, 1,/);
+  await expect(page.locator('.landing-hint')).toBeHidden();
   const photo = await transform('.landing-photo .lp-night');
   await page.mouse.move(40, 40);
   await page.mouse.move(1300, 800, { steps: 4 });
