@@ -21,6 +21,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Iterable, Sequence
 
+import dbx
 from audit import withhold
 from audit.rules import ALL_RULES, BLOCKING, WARNING
 
@@ -29,7 +30,7 @@ logger = logging.getLogger(__name__)
 OPEN_STATUSES = ("new", "confirmed")
 
 
-def _conn() -> sqlite3.Connection:
+def _open() -> sqlite3.Connection:
     """The project's catalog database — reached through its own accessor.
 
     This is storage, not calculation: the isolation rule of §12.1 forbids the
@@ -43,13 +44,26 @@ def _conn() -> sqlite3.Connection:
     return conn
 
 
+def _conn() -> sqlite3.Connection:
+    """`_open` with the tables and rules in place. They are written once per
+    pooled connection: every page that shows ratios reads the latest run, and
+    each read used to save all the rules again (2026-12-26)."""
+    conn = _open()
+    try:
+        dbx.ensure_schema(conn, "audit", init)
+    except BaseException:
+        conn.close()
+        raise
+    return conn
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def init(conn: sqlite3.Connection | None = None) -> None:
     own = conn is None
-    conn = conn or _conn()
+    conn = conn or _open()
     try:
         conn.executescript(
             """
@@ -115,7 +129,6 @@ def fingerprint(rule_code: str, ticker: str | None, metric: str | None) -> str:
 
 
 def start_run(trigger: str, trace_id: str | None = None) -> str:
-    init()
     run_id = uuid.uuid4().hex
     conn = _conn()
     try:
@@ -196,7 +209,6 @@ def resolve_missing(run_id: str, seen_fingerprints: Iterable[str]) -> int:
 
 
 def list_runs(limit: int = 20) -> list[dict[str, Any]]:
-    init()
     conn = _conn()
     try:
         return [dict(r) for r in conn.execute(
@@ -206,7 +218,6 @@ def list_runs(limit: int = 20) -> list[dict[str, Any]]:
 
 
 def get_run(run_id: str) -> dict[str, Any] | None:
-    init()
     conn = _conn()
     try:
         row = conn.execute("SELECT * FROM audit_runs WHERE id = ?", (run_id,)).fetchone()
@@ -216,7 +227,6 @@ def get_run(run_id: str) -> dict[str, Any] | None:
 
 
 def latest_run(status: str | None = None) -> dict[str, Any] | None:
-    init()
     conn = _conn()
     try:
         sql = "SELECT * FROM audit_runs WHERE finished_at IS NOT NULL"
@@ -240,7 +250,6 @@ def find_findings(*, run_id: str | None = None, severity: str | None = None,
     since become — which is what a run-to-run diff needs, and what the open list
     must never show.
     """
-    init()
     sql = ["SELECT * FROM audit_findings WHERE 1=1"]
     args: list[Any] = []
     if run_id:

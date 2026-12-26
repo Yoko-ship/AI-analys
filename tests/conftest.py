@@ -116,7 +116,7 @@ def fresh_catalogue_tables(monkeypatch):
     monkeypatch.setenv("CATALOG_PROCESSES", "0")  # a test's stand-ins do not reach another process
     yield
     for name in ("catalogue.version", "server.terminal.market_table", "server.terminal.histories", "server.catalog.peer_pack", "server.catalog.issuer_service",
-                 "server.audit.statements", "server.market.multiples", "server.news.prepared", "server.bonds.prepared", "server.comparison.prepared", "server.company.chart_events", "issuer_financials"):
+                 "server.audit.statements", "server.market.multiples", "server.news.prepared", "server.bonds.prepared", "server.comparison.prepared", "server.company.chart_events", "server.company.summaries", "issuer_financials"):
         store = sys.modules.get(name)
         if store is not None:
             store.clear()

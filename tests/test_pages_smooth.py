@@ -131,7 +131,7 @@ def test_the_bond_list_is_served_while_the_next_one_is_prepared(monkeypatch):
 def test_the_pages_are_prepared_before_anyone_opens_them(monkeypatch):
     from server.bonds import prepared as bonds
     from server.catalog import issuer_service, peer_pack
-    from server.company import chart_events
+    from server.company import chart_events, summaries
     from server.comparison import prepared as comparison
     from server.market import multiples
     from server.news import prepared as news
@@ -150,8 +150,9 @@ def test_the_pages_are_prepared_before_anyone_opens_them(monkeypatch):
     monkeypatch.setattr(bonds, 'prepare', ready('bonds'))
     monkeypatch.setattr(comparison, 'prepare', ready('comparison'))
     monkeypatch.setattr(chart_events, 'prepare', ready('badges'))
+    monkeypatch.setattr(summaries, 'prepare', ready('summaries'))
     asyncio.run(jobs._catalog_warm_once())
-    assert {'news', 'bonds', 'comparison', 'badges'} <= set(done)
+    assert {'news', 'bonds', 'comparison', 'badges', 'summaries'} <= set(done)
 
 
 # ----------------------------------------------------------- a company's page
@@ -162,6 +163,7 @@ def badges(monkeypatch):
     monkeypatch.setattr(chart_events, 'load', lambda ticker: calls.append(ticker) or [{'type': 'report', 'n': len(calls)}])
     monkeypatch.setattr(chart_events, '_tickers', lambda: ['HMKB', 'UZTL'])
     monkeypatch.setattr(chart_events, '_state', lambda: (state['key'], state['floor']))
+    monkeypatch.setattr('catalogue.version.reviews', lambda: state['floor'])
     chart_events.clear()
     yield calls, state
     chart_events.clear()
@@ -201,3 +203,95 @@ def test_a_new_dividend_moves_the_badges(tmp_path, monkeypatch):
     conn.close()
     after = chart_events._state()
     assert after[0] != before[0] and after[1] == before[1]
+
+
+def test_opening_a_share_does_not_read_every_figure_again(badges, monkeypatch):
+    from server.company import chart_events
+    asyncio.run(chart_events.prepare())
+    monkeypatch.setattr(chart_events, '_state', lambda: 1 / 0)
+    assert _badges('UZTL'), 'only the decisions are checked while a reader waits'
+
+
+# ------------------------------------------------- the analysis on that page
+SUMMARY = '/api/v1/issuers/{}/ai-report?standard=nsbu&scope=separate&lang={}&summary=true'
+
+
+@pytest.fixture
+def analyses(monkeypatch):
+    import issuer_analysis_api
+    from server.company import summaries
+    calls, state = [], {'floor': 'f'}
+
+    def snapshot(issuer, *_):
+        if issuer['ticker'] == 'BROKEN':
+            raise RuntimeError('unreadable')
+        calls.append(issuer['ticker'])
+        return {'organization_type': 'insurance' if issuer['ticker'] == 'INS' else 'bank'}
+    monkeypatch.setattr(issuer_analysis_api.financials, 'resolve_issuer', lambda t: {'ticker': t.upper()})
+    monkeypatch.setattr(issuer_analysis_api.financials, 'financial_snapshot', snapshot)
+    monkeypatch.setattr(issuer_analysis_api.summary_card, 'build', lambda issuer, _snapshot, standard, period, scope, lang:
+                        {'of': issuer['ticker'], 'lang': lang, 'period': period, 'n': len(calls)})
+    monkeypatch.setattr(summaries, '_tickers', lambda: ['HMKB', 'BROKEN', 'INS'])
+    monkeypatch.setattr(summaries, '_floor', lambda: state['floor'])
+    monkeypatch.setattr('catalogue.version.fingerprint', lambda: 'k')
+    summaries.clear()
+    yield calls, state
+    summaries.clear()
+
+
+def test_the_short_analysis_is_ready_in_every_language(analyses):
+    from server.company import summaries
+    calls, state = analyses
+    asyncio.run(summaries.prepare())
+    assert calls == ['HMKB', 'INS'], 'one reading of the figures serves the three languages'
+    for lang in ('ru', 'uz', 'en'):
+        assert client.get(SUMMARY.format('hmkb', lang)).json() == {'of': 'HMKB', 'lang': lang, 'period': None, 'n': 1}
+    assert len(calls) == 2
+    assert client.get(SUMMARY.format('HMKB', 'ru') + '&period=2025').json()['period'] == '2025'
+    assert len(calls) == 3, 'another period is another question'
+    state['floor'] = 'a report was withdrawn'
+    assert client.get(SUMMARY.format('HMKB', 'ru')).json()['n'] == 4
+
+
+def test_an_analysis_that_needs_a_download_is_read_when_asked(analyses):
+    # An insurer's workbook comes from openinfo: a failed download must be
+    # tried again by the next reader, not kept.
+    from server.company import summaries
+    calls, _ = analyses
+    asyncio.run(summaries.prepare())
+    client.get(SUMMARY.format('INS', 'ru'))
+    client.get(SUMMARY.format('INS', 'ru'))
+    assert calls.count('INS') == 3
+
+
+def test_one_short_analysis_reads_each_source_once(analyses, monkeypatch):
+    # 58 reads of one issuer's corrections for one page (2026-12-26).
+    import issuer_analysis_api
+    from catalogue import read_batch
+    reads = []
+
+    def snapshot(*_):
+        for _i in range(3):
+            read_batch.get('corrections', lambda: reads.append(1))
+        return {'organization_type': 'bank'}
+    monkeypatch.setattr(issuer_analysis_api.financials, 'financial_snapshot', snapshot)
+    assert client.get(SUMMARY.format('HMKB', 'ru')).status_code == 200
+    assert len(reads) == 1
+
+
+def test_reading_the_last_audit_writes_nothing(tmp_path, monkeypatch):
+    # Each read of the market's ratios saved all the audit rules again, twice.
+    import audit.store as audit
+    import dbx
+    monkeypatch.setenv('CATALOG_DB_PATH', str(tmp_path / 'audit.db'))
+    run = audit.start_run('test')
+    audit.latest_run()
+    writes, execute = [], dbx.Cursor.execute
+
+    def watched(self, sql, *args):
+        if not sql.lstrip().upper().startswith(('SELECT', 'PRAGMA')):
+            writes.append(sql)
+        return execute(self, sql, *args)
+    monkeypatch.setattr(dbx.Cursor, 'execute', watched)
+    assert run and audit.latest_run() is None and audit.find_findings(ticker='HMKB') == []
+    assert writes == []

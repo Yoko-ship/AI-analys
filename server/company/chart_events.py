@@ -254,7 +254,8 @@ async def prepare():
 
 async def read(ticker):
     """One share's badges: the prepared ones, or read now when it has none."""
-    ready = _all.peek((await asyncio.to_thread(_state))[1])
+    import catalogue.version as version
+    ready = _all.peek(await asyncio.to_thread(version.reviews))
     return ready[ticker] if ready and ticker in ready else await asyncio.to_thread(_load, ticker)
 
 
