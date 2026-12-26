@@ -696,7 +696,9 @@ for(const [theme,width] of [['light',2260],['dark',1440],['light',390],['dark',3
   const csv=await readDownload(download);
   expect(csv).toContain('2,14%');
   expect(csv).not.toMatch(/Метод \/ причина пропуска|nsbu-enterprise-|period-returns-/);
-  expect(await table.locator('tbody td').evaluateAll(cells=>cells.every(cell=>{
+  // ROE and ROA of a half-year filing are not scaled to a year: they say why, and only they take a second line.
+  await expect(table.locator('tbody td .muted')).toHaveText([/только за 12 месяцев/,/только за 12 месяцев/]);
+  expect(await table.locator('tbody td').evaluateAll(cells=>cells.filter(cell=>!cell.querySelector('.muted')).every(cell=>{
     const text=document.createRange();text.selectNodeContents(cell);
     return text.getBoundingClientRect().height<=parseFloat(getComputedStyle(cell).lineHeight)+1;
   }))).toBe(true);
@@ -1005,9 +1007,9 @@ test('a current estimate is shown beside an older confirmed value, and a pre-rep
   const table = page.locator('.terminal-sector-metrics');
   const book = table.getByRole('row').filter({hasText:'BVPS'});
   await expect(book).toContainText('≈ 2 650,5');
-  await expect(book).toContainText('оценка');
+  await expect(book).toContainText('по текущему числу акций');
   await expect(book).toContainText('Последнее подтверждённое значение на 2026-06-30: 2 530,16');
-  await expect(book.getByRole('cell').last()).toHaveAttribute('data-export-value', '≈2650.5 (оценка)');
+  await expect(book.getByRole('cell').last()).toHaveAttribute('data-export-value', '≈2650.5 (по текущему числу акций)');
   const eps = table.getByRole('row').filter({hasText:'Базовая прибыль'});
   await expect(eps).toContainText('≈ 270,6');
   await expect(eps).toContainText('2015-01-01 – 2015-12-31: 326,79');

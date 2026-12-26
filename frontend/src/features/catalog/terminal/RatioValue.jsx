@@ -25,7 +25,7 @@ export function ratioExportValue(r, lang) {
   if (!EXPORTED.includes(r.metric_code)) {
     // The file keeps the number where the screen words it ("Кредитов нет", "< 0,01").
     const raw = r.value ?? r.raw_result, {text, worded} = reportRatioFigure(r, 'en');
-    return worded || /^[<>]/.test(text) ? String(Number(raw)) : undefined;
+    return raw != null && (worded || r.unified || /^[<>]/.test(text)) ? String(Number(raw)) : undefined;
   }
   return r.datedExport ?? r.raw_result ?? (r.value == null ? reportRatioReason(r, lang) : String(r.value));
 }
@@ -44,7 +44,7 @@ export function RatioHelp({r, lang, details = []}) {
 export function ratioDetails(r, lang) {
   return [
     !r.est && (r.value ?? r.raw_result) == null && reportRatioReason(r, lang),
-    r.est?.note, r.prior, reportRatioNote(r, lang), r.asOfLabel,
+    r.unified && !r.unified.missing && r.unified.title, r.est?.note, r.prior, reportRatioNote(r, lang), r.asOfLabel,
     r.market_as_of && `${words(lang, 'Котировка', 'Kotirovka', 'Quote')}: ${r.market_as_of}`,
   ].filter(Boolean);
 }
@@ -54,6 +54,7 @@ export function RatioFigure({r, lang}) {
   if (r.est) return <span className="terminal-ratio-estimate" title={reportRatioReason(r, lang)}>
     <span className="terminal-ratio-estimate-value">≈ {ratioNumber(r.est.value, lang)}<RatioUnit unit={r.unit} lang={lang}/></span> <span className="terminal-ratio-estimate-label">{r.est.label}</span>
   </span>;
+  if (r.unified) return <>{r.unified.missing ? <span className="terminal-ratio-worded">{r.unified.text}</span> : r.unified.text}{r.unified.note && <span className="terminal-ratio-estimate-label"> {r.unified.note}</span>}</>;
   const {text, unit, worded} = reportRatioFigure(r, lang);
   return <>{worded ? <span className="terminal-ratio-worded">{text}</span> : text}{unit && <RatioUnit unit={r.unit} lang={lang}/>}</>;
 }
@@ -76,6 +77,8 @@ export function RatioValue({r, lang}) {
     </> : <><RatioFigure r={r} lang={lang}/>{shown == null && <div className="muted" title={reportRatioReason(r, lang)}>{reportRatioReason(r, lang)}</div>}</>}
     {reportRatioNote(r, lang) && <div className="muted">{reportRatioNote(r, lang)}</div>}
     {r.asOfLabel && <div className="muted">{r.asOfLabel}</div>}
+    {/* The column head names the filing's period; only the twelve months differ from it. */}
+    {r.unified && r.periodNote && !ratioMissing(r) && <div className="muted">{r.periodNote}</div>}
     {r.other_filing && <div className="terminal-ratio-other-filing"><OtherFilingValue filing={r.other_filing} lang={lang}/></div>}
     {r.market_as_of && <div className="muted">{words(lang, 'Котировка', 'Kotirovka', 'Quote')}: {r.market_as_of}</div>}
     {safeHref(r.share_disclosure_url) && <div><a href={safeHref(r.share_disclosure_url)} target="_blank" rel="noreferrer">

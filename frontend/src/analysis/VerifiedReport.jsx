@@ -2,6 +2,8 @@ import {ratioGroups} from '../lib/ratioGroups.js';
 import React from "react";
 import OtherFilingValue from '../shared/OtherFilingValue.jsx';
 import {visibleReportRatios,displayReportRatio,reportRatioFigure,reportRatioUnit,reportRatioReason,reportRatioNote} from '../lib/reportRatioDisplay.js';
+import {unifiedReportRatios} from '../lib/unifiedReportRatios.js';
+import {useSiteSwitches} from '../lib/siteSwitches.js';
 import "./verified-report.css";
 
 const pick = (lang, ru, uz, en) => ({ ru, uz, en }[lang] || ru);
@@ -102,7 +104,8 @@ export function ReportAvailability({ report, lang = "ru" }) {
 // `withCommentary={false}`: the company page's analysis already states its risks
 // and carries every caveat in its one footnote, so the issue cards and the
 // «Проверено / Не хватает» summary would repeat them in other words.
-export default function VerifiedReport({ report, lang = "ru", narrative = false, hideMeta = false, withCommentary = true }) {
+export default function VerifiedReport({ report, lang = "ru", narrative = false, hideMeta = false, withCommentary = true, own }) {
+  const switches = useSiteSwitches();
   if (!report) return null;
   if (!["available", "stale"].includes(report.status)) return <ReportAvailability report={report} lang={lang} />;
   const t = (ru, uz, en) => pick(lang, ru, uz, en);
@@ -157,13 +160,14 @@ export default function VerifiedReport({ report, lang = "ru", narrative = false,
     {[[report.ratios,t("Финансовые коэффициенты", "Moliyaviy koeffitsiyentlar", "Financial ratios")],
       [report.additional_ratios,t("Дополнительные показатели", "Qo‘shimcha ko‘rsatkichlar", "Additional indicators")]].map(([items,title])=>items?.length > 0 ? <details className="verified-block" key={title}>
       <summary>{title}</summary>
-      {ratioGroups(visibleReportRatios(items),report.issuer?.organization_type==='bank').map(group=><section key={group.id} aria-label={t(...group.label)}>
+      {ratioGroups(visibleReportRatios(unifiedReportRatios(items,{on:switches.metrics==='new',own,period:report.period,lang})),report.issuer?.organization_type==='bank').map(group=><section key={group.id} aria-label={t(...group.label)}>
         {group.id==='bank'&&<h3>{t(...group.label)}</h3>}
         <div className="verified-ratios">
         {group.rows.map(item=>displayReportRatio(item,lang)).map((item) => <article key={item.method_id} data-testid={`verified-ratio-${item.metric_code}`}>
           <strong className="verified-ratio-name">{ratioText(item, lang, 0)}</strong>
           <p className="verified-ratio-value">{reportRatioFigure(item,lang).text}{reportRatioFigure(item,lang).unit}</p>
           {item.asOfLabel && <small>{item.asOfLabel}</small>}
+          {item.periodNote && item.value != null && <small>{item.periodNote}</small>}
           <OtherFilingValue filing={item.other_filing} lang={lang}/>
           {item.market_as_of && <small>{t('Котировка','Kotirovka','Quote')}: {item.market_as_of}</small>}
           <p className="verified-ratio-meaning">{ratioText(item, lang, 3)}</p>

@@ -111,5 +111,5 @@ export const RULES = {
 /** The headline of a finding in the reader's language: the auditor's own words in Russian, else the check that failed. */
 export function findingTitle({ rule, message }, lang) {
   const words = lang === "uz" ? RULES[rule]?.[0] : lang === "en" ? RULES[rule]?.[1] : null;
-  return words ? `${lang === "uz" ? "Tekshiruv" : "Check"}: ${words}` : message;
+  return words ? `${lang === "uz" ? "Tekshiruvdan o‘tmadi" : "Failed check"}: ${words}` : message;
 }

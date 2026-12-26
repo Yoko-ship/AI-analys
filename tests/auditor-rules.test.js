@@ -13,5 +13,5 @@ test('every rule of the auditor is worded in Uzbek and English', () => {
 test('a finding keeps the auditor\'s own words in Russian', () => {
   const finding = { rule: 'FIN-04', message: 'валовая прибыль больше выручки' };
   assert.equal(findingTitle(finding, 'ru'), finding.message);
-  assert.equal(findingTitle(finding, 'en'), 'Check: gross profit is not above revenue');
+  assert.equal(findingTitle(finding, 'en'), 'Failed check: gross profit is not above revenue');
 });

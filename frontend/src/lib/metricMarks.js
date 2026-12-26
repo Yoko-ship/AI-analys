@@ -160,6 +160,8 @@ export function rankedMultiple(metric) {
 export function rowMetric(row, field) {
   if (!row?.unified) return null;
   const mark = row.marks?.[field];
-  return mark ? { value: mark.value, mark: mark.status, marks: [mark.status], period: row.unified.base }
-    : row[field] != null ? { value: row[field], mark: 'ok', marks: [], period: row.unified.base } : null;
+  // P/B stands on the balance of one day, the rest on the twelve months.
+  const period = field === 'pb' && row.unified.end ? { kind: 'date', end: row.unified.end } : row.unified.base;
+  return mark ? { value: mark.value, mark: mark.status, marks: [mark.status], period }
+    : row[field] != null ? { value: row[field], mark: 'ok', marks: [], period } : null;
 }

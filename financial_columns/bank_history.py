@@ -114,7 +114,8 @@ def _total(parts):
     if not all(_usable(p) for p in parts):
         return None
     interest, noninterest = parts
-    netted = bool(noninterest.get('components'))
+    # Not by its having components: a quarter's filed line has two, the running totals it is the difference of.
+    netted = noninterest.get('formula') == bank_income.NONINTEREST_FORMULA
     lines = {'interest': Decimal(interest['value'])}
     if netted:
         filed, gain, loss, expense = noninterest['components']

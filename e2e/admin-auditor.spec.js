@@ -103,6 +103,9 @@ test('a rejection that shows hidden figures says so first, and can be taken back
   const finding = page.locator('.auditor-finding');
   await finding.getByRole('button', { name: 'Отклонить' }).click();
   await expect(finding).toContainText('Если её отклонить, они снова появятся на сайте.');
+  await page.keyboard.press('Escape');
+  await expect(finding.getByRole('button', { name: 'Отклонить' })).toBeFocused();
+  await page.keyboard.press('Enter');
   await finding.getByRole('button', { name: 'Отклонить находку' }).click();
   await expect(page.getByRole('status').first()).toContainText('скрытые показатели снова на сайте');
   const rejected = page.getByRole('region', { name: 'Отклонённые находки' });

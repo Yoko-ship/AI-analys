@@ -80,7 +80,7 @@ for(const theme of ['light','dark'])test(`filing ratios open as plain-language c
   await expect(card(page,'Балансовая стоимость на акцию, сум')).toContainText('116,15');
   // An estimate keeps its marker on the card; its note moves into the «!».
   await expect(card(page,'Базовая прибыль на акцию (EPS)')).toContainText('≈ 5,44');
-  await expect(card(page,'Базовая прибыль на акцию (EPS)')).toContainText('оценка');
+  await expect(card(page,'Базовая прибыль на акцию (EPS)')).toContainText('по текущему числу акций');
   await expect(card(page,'Базовая прибыль на акцию (EPS)')).not.toContainText('47 698 199 248 обычных акций');
   await card(page,'Базовая прибыль на акцию (EPS)').locator('.term-info-btn').click();
   await expect(page.getByRole('tooltip')).toContainText('47 698 199 248 обычных акций');

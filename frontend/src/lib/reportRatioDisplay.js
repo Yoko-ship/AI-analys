@@ -55,7 +55,7 @@ function roundedEstimate(raw){
 export function reportRatioEstimate(item,lang){
   const estimate=item?.estimate;
   if(item?.value!=null||(item?.last_verified?.value!=null&&!olderThanReport(item))||estimate?.value==null)return null;
-  const label=pick(lang,'оценка','taxminiy','estimate');
+  const label=estimate.label||pick(lang,'оценка','taxminiy','estimate');
   const raw=String(estimate.raw_result??estimate.value);
   return {value:estimate.value,raw,label,note:pick(lang,estimate.note_ru,estimate.note_uz,estimate.note_en)||estimate.note_ru||'',
     exportValue:'≈'+roundedEstimate(raw)+' ('+label+')'};
@@ -74,6 +74,8 @@ export function reportRatioPrior(item,lang){
 // The figure with its unit. A filed zero for loans is an answer, not an empty
 // ratio, so it is worded; a value too small for two decimals is not called 0.
 export function reportRatioFigure(item,lang){
+  // Its unit is inside the text («>100×», «Убыток»): lib/unifiedReportRatios.js.
+  if(item?.unified)return {text:[item.unified.text,item.unified.note].filter(Boolean).join(' · '),unit:'',worded:item.unified.missing};
   const raw=item?.value??item?.raw_result;
   if(raw==null)return {text:'—',unit:''};
   const value=Number(raw);
@@ -125,6 +127,7 @@ function tradeReason(item,lang){
 }
 
 export function reportRatioReason(item,lang){
+  if(item?.reason_text)return item.reason_text;
   const trade=tradeReason(item,lang);
   if(trade)return trade;
   const inputs={

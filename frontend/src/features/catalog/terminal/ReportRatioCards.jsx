@@ -2,6 +2,7 @@ import React from 'react';
 import { reportRatioSections } from '../../../lib/reportRatioSections.js';
 import { cbuComparison, nplCard, latestQuoteDate, dottedDate, splitRatioName, peerComparison, ratioSentence } from '../../../lib/reportRatioCards.js';
 import { reportRatioUnit, reportRatioReason, reportRatioNote } from '../../../lib/reportRatioDisplay.js';
+import { periodShort } from '../../../lib/metricMarks.js';
 import { safeHref } from '../../../lib/safeHref.js';
 import { words } from '../../../shared/TerminalTables.jsx';
 import { RatioFigure, RatioHelp, prepareRatio, ratioName, ratioMeaning, ratioMissing, ratioNumber, ratioDetails } from './RatioValue.jsx';
@@ -100,6 +101,8 @@ function RatioCard({row, bank, peers, ticker, lang}) {
       {peer && <Chip comparison={peer} label={PEER_CHIP[peerChip(peer)]} lang={lang}/>}
     </div>
     <div className="report-ratio-card-value"><RatioFigure r={r} lang={lang}/></div>
+    {/* A card with a peer line and no site figure stays on the period of the header. */}
+    {r.periodNote && !missing && (r.unified || !peer) && <p className="report-ratio-period">{r.periodNote}</p>}
     {cbu && <>
       <Bar bank={cbu.bank} sector={cbu.sector} tone={cbu.tone}/>
       <CbuSource date={cbu.date} sourceUrl={cbu.sourceUrl} lang={lang}>
@@ -110,7 +113,7 @@ function RatioCard({row, bank, peers, ticker, lang}) {
       <Bar bank={peer.company} sector={peer.median} tone={peer.tone}/>
       <p className="report-ratio-ref">
         {words(lang, `Медиана ${peer.count} аналогов`, `${peer.count} ta analog medianasi`, `Median of ${peer.count} peers`)}
-        {peer.period && ` · ${peer.period}`} — {ratioNumber(peer.median, lang)}{unitOf(peer.unit)}
+        {(peer.counted || peer.period) && ` · ${peer.counted ? periodShort(peer.counted, lang) : peer.period}`} — {ratioNumber(peer.median, lang)}{unitOf(peer.unit)}
         {!sameFigure && <>; {words(lang, 'у компании', 'kompaniyada', 'company')} {ratioNumber(peer.company, lang)}{unitOf(peer.unit)}</>}
       </p>
     </>}

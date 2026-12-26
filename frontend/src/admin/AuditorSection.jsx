@@ -31,13 +31,17 @@ function RunSummary({ run, summary, count, t }) {
 function Reject({ busy, onReject, hides, t }) {
   const [open, setOpen] = React.useState(false);
   const [note, setNote] = React.useState("");
-  if (!open) return <button type="button" className="admin-btn" disabled={busy} onClick={() => setOpen(true)}>{t("Отклонить", "Rad etish", "Reject")}</button>;
-  return <form className="auditor-reject" onSubmit={e => { e.preventDefault(); onReject(note); }}>
+  // Closing the form gives the keyboard back to the button it was opened from.
+  const button = React.useRef(null), closed = React.useRef(false);
+  const close = () => { closed.current = true; setOpen(false); };
+  React.useEffect(() => { if (!open && closed.current) { closed.current = false; button.current?.focus(); } }, [open]);
+  if (!open) return <button ref={button} type="button" className="admin-btn" disabled={busy} onClick={() => setOpen(true)}>{t("Отклонить", "Rad etish", "Reject")}</button>;
+  return <form className="auditor-reject" onKeyDown={e => { if (e.key === "Escape") close(); }} onSubmit={e => { e.preventDefault(); onReject(note); }}>
     {hides?.length > 0 && <p className="auditor-warn">{t("Из-за этой находки показатели компании скрыты. Если её отклонить, они снова появятся на сайте.", "Shu topilma sababli kompaniya ko‘rsatkichlari yashirilgan. Rad etilsa, ular saytda yana paydo bo‘ladi.", "This finding keeps the company’s figures hidden. Rejecting it puts them back on the site.")}</p>}
     <label>{t("Почему отклоняете (можно не писать)", "Nega rad etasiz (ixtiyoriy)", "Why reject it (optional)")}
       <input className="admin-input" autoFocus maxLength={1000} value={note} onChange={e => setNote(e.target.value)} /></label>
     <button type="submit" className="admin-btn accent" disabled={busy}>{t("Отклонить находку", "Topilmani rad etish", "Reject the finding")}</button>
-    <button type="button" className="admin-btn" onClick={() => setOpen(false)}>{t("Отмена", "Bekor qilish", "Cancel")}</button>
+    <button type="button" className="admin-btn" onClick={close}>{t("Отмена", "Bekor qilish", "Cancel")}</button>
   </form>;
 }
 

@@ -188,3 +188,10 @@ def test_two_lines_of_one_name_are_told_apart(catalog):
     record(Finding('FIN-21', 'x', 'CBSK', 'close:2021A', 1., 100., 100., {'period': '2021A', 'label': '2021', 'proposal': rows}))
     labels = [p['label'] for p in review.findings('CBSK', 'FIN-21')[0]['input']['proposal']]
     assert sorted(labels) == ['Итого по разделу I', 'Прочее (стр. 050)', 'Прочее (стр. 060)', 'Собственный капитал, итог раздела']
+
+
+def test_a_line_left_as_filed_is_told_apart_from_a_corrected_one_of_its_name(catalog):
+    offered, kept = ({**PROPOSAL[0], 'line': line, 'label': 'Прочее'} for line in ('F1:050', 'F1:060'))
+    record(Finding('FIN-21', 'x', 'CBSK', 'close:2021A', 1., 100., 100., {'period': '2021A', 'label': '2021', 'proposal': [offered], 'kept': [kept]}))
+    given = review.findings('CBSK', 'FIN-21')[0]['input']
+    assert [given['proposal'][0]['label'], given['kept'][0]['label']] == ['Прочее (стр. 050)', 'Прочее (стр. 060)']

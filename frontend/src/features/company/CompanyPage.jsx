@@ -608,7 +608,7 @@ function CompanyPage({ ticker, securitiesMap, language, onBack, onOpenCompany, o
           </>
         )}
         {insightOpen && insightReport && (
-          <CompanyInsightDialog report={insightReport} ticker={ticker} companyName={displayName} lang={lang} onClose={closeInsight} />
+          <CompanyInsightDialog report={insightReport} ticker={ticker} companyName={displayName} lang={lang} onClose={closeInsight} mult={mult} />
         )}
       </div>
     </div>

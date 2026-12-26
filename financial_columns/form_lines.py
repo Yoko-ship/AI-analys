@@ -30,7 +30,8 @@ def amounts(doc, form, codes):
 def history(issuer_id, periods, lines, *, template=None):
     """period → the dict ``lines(doc)`` returns for it. A key starting with «_»
     is a set of field names, not differenced: «_failed» carries over to a
-    quarter when either filing raised it, «_confirmed» only when both did."""
+    quarter when either filing raised it, «_confirmed» only when both did. One
+    that is True («_adds_up») holds for a quarter when it holds for both."""
     if not issuer_id or not periods:
         return {}
     filed = {doc['period_end']: lines(doc)
@@ -47,8 +48,9 @@ def history(issuer_id, periods, lines, *, template=None):
             if not earlier:
                 continue
             flags = {k: (earlier.get(k, frozenset()) & v if k == '_confirmed' else earlier.get(k, frozenset()) | v)
-                     for k, v in current.items() if k.startswith('_')}
-            flags |= {k: v for k, v in earlier.items() if k.startswith('_') and k not in flags and k != '_confirmed'}
+                     for k, v in current.items() if k.startswith('_') and v is not True}
+            flags |= {k: v for k, v in earlier.items() if k.startswith('_') and v is not True and k not in flags and k != '_confirmed'}
+            flags |= {k: True for k, v in current.items() if k.startswith('_') and v is True and earlier.get(k) is True}
             current = {k: v - earlier[k] for k, v in current.items()
                        if not k.startswith('_') and k in earlier} | flags
         if any(not k.startswith('_') for k in current):

@@ -125,7 +125,11 @@ function CompanyInsightCard({ report, loading, error, onOpen, onRetry, buttonRef
   );
 }
 
-function CompanyInsightDialog({ report, ticker, companyName, lang, onClose }) {
+// The page's own multiples, for the report they were counted from; a shared link may open an earlier one.
+const ownMetrics = (report, mult) => String(report?.standard).toLowerCase() === "nsbu" && report.scope !== "consolidated" && mult?.pb?.period?.end
+  && mult.pb.period.end === report.financial_as_of ? field => mult[field] : undefined;
+
+function CompanyInsightDialog({ report, ticker, companyName, lang, onClose, mult }) {
   const tx = COMPANY_INSIGHT_TX[lang] || COMPANY_INSIGHT_TX.ru;
   const dialogRef = React.useRef(null);
   const closeRef = React.useRef(null);
@@ -243,7 +247,7 @@ function CompanyInsightDialog({ report, ticker, companyName, lang, onClose }) {
             </section>
           ))}
         </div>
-        <Suspense fallback={null}><VerifiedReport report={report} lang={lang} withCommentary={false} /></Suspense>
+        <Suspense fallback={null}><VerifiedReport report={report} lang={lang} withCommentary={false} own={ownMetrics(report, mult)} /></Suspense>
         <footer className="company-insight-dialog-foot">
           <span><CompanyInsightIcon small />{tx.generated}</span>
           <p>{tx.disclaimer}</p>

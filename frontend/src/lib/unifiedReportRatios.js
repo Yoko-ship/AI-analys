@@ -1,0 +1,64 @@
+/**
+ * The ratio rows of one analysed report beside the unified calculation (ТЗ
+ * «единый расчёт» §1, §3). A report counts its own filing, so nine months were
+ * scaled up to a year and its P/E, P/B and ROE differed from every other page.
+ *
+ * Under the latest report a row the site counts takes the site's figure, words
+ * and period. What is left keeps the filing's figure, except a part of a year
+ * scaled to a whole one: that is withheld with a reason.
+ */
+import { markedDisplay, markReasons } from './metricMarks.js';
+import { reportPeriodLabel } from './reportingLabels.js';
+
+/** A report's row → the field of the unified row (server.metrics.screener, server.metrics.market). */
+export const UNIFIED_FIELDS = { issuer_pe_ttm: 'pe', price_to_book: 'pb', roe: 'roe', roa: 'roa', nim: 'nim', cost_of_risk: 'cost_of_risk',
+  cost_to_income: 'cost_to_income', operating_margin: 'operating_margin', P5: 'gross_margin' };
+const MULTIPLES = new Set(['pe', 'pb']);
+const SCALED = /\s*\*\s*12\s*\/\s*period_months/;
+// Counted on the same equity as P/B: a balance that does not add up refutes both.
+const ON_EQUITY = new Set(['book_value_per_share', 'liabilities_to_equity', 'interest_debt_to_equity', 'equity_to_assets']);
+const words = (lang, ru, uz, en) => ({ uz, en }[lang] || ru);
+const interim = period => /^\d{4}Q[1-3]$/.test(period || '');
+const settled = { raw_result: null, estimate: null, last_verified: null, other_filing: null, prior_trade_skipped: null, missing_inputs: [], reason_code: null,
+  components: [], addends: null, numerator_value: null, denominator_value: null, note_ru: null, note_uz: null, note_en: null, flags: [] };
+
+/** A row's own explanation speaks of a part of a year scaled to a whole one. */
+function meaning(field, lang) {
+  const text = field === 'roe' ? words(lang, 'Чистая прибыль за 12 месяцев на каждые 100 сум среднего собственного капитала.', 'Har 100 so‘m o‘rtacha o‘z kapitaliga 12 oylik sof foyda.', 'Net profit over 12 months per UZS 100 of average equity.')
+    : field === 'roa' ? words(lang, 'Чистая прибыль за 12 месяцев на каждые 100 сум средних активов.', 'Har 100 so‘m o‘rtacha aktivlarga 12 oylik sof foyda.', 'Net profit over 12 months per UZS 100 of average assets.') : null;
+  return text ? { [`meaning_${lang}`]: text } : {};
+}
+
+function taken(row, metric, field, lang) {
+  const shown = markedDisplay(metric, 2, MULTIPLES.has(field) ? '×' : '%', lang);
+  return { ...row, ...settled, value: metric.value ?? null, unified: shown || { text: '—', missing: true }, formula: (row.formula || '').replace(SCALED, ''),
+    reason_text: metric.value == null ? markReasons(metric, lang) : null, periodNote: shown?.period || null,
+    ...meaning(field, lang) };
+}
+
+const withheld = (row, reason, lang) => ({ ...row, ...settled, ...meaning(row.metric_code, lang), value: null, unified: { text: '—', missing: true }, reason_text: reason });
+
+/**
+ * `own(field)` gives the site's figure in the shape of `rowMetric`, null where
+ * it has none, undefined where it does not count this field; leave it out for an
+ * earlier report, another standard or another scope. `on` is the owner's switch.
+ * `awaited` is 'loading' or 'failed' while the site's figures are not here: a
+ * multiple of the filing's own must not stand in for them meanwhile.
+ */
+export function unifiedReportRatios(rows, { on, own, awaited, period, lang }) {
+  if (!on || !rows) return rows;
+  const book = own?.('pb');
+  return rows.map(row => {
+    const field = UNIFIED_FIELDS[row.metric_code], metric = own && field ? own(field) : undefined;
+    if (metric !== undefined) return taken(row, metric || { value: null, mark: 'no_data', marks: ['no_data'] }, field, lang);
+    if (book?.mark === 'report_error' && ON_EQUITY.has(row.metric_code)) return taken(row, { ...book, value: null }, 'pb', lang);
+    const scaled = SCALED.test(row.formula || '') && interim(row.period || period);
+    if (awaited && (scaled || MULTIPLES.has(field))) return withheld(row, awaited === 'loading' ? words(lang, 'Загрузка…', 'Yuklanmoqda…', 'Loading…')
+      : words(lang, 'Не удалось загрузить показатель. Обновите экран.', 'Ko‘rsatkich yuklanmadi. Ekranni yangilang.', 'Could not load this figure. Refresh the screen.'), lang);
+    if (scaled) return withheld(row, words(lang, 'Отчёт не за полный год. Этот показатель считается только за 12 месяцев.',
+        'Hisobot to‘liq yil uchun emas. Bu ko‘rsatkich faqat 12 oy uchun hisoblanadi.', 'The report does not cover a full year. This figure is only counted over 12 months.'), lang);
+    const estimate = row.estimate && { ...row.estimate, label: words(lang, 'по текущему числу акций', 'joriy aksiyalar soni bo‘yicha', 'on current shares'),
+      ...Object.fromEntries(['note_ru', 'note_uz', 'note_en'].map(k => [k, row.estimate[k]?.replace(/^(Оценка|Taxminiy|Baho|Estimate):\s*/i, '').replace(/^./, c => c.toUpperCase())])) };
+    return { ...row, ...(estimate ? { estimate } : {}), periodNote: reportPeriodLabel(row.period || period, lang) };
+  });
+}

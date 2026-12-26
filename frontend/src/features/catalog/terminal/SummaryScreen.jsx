@@ -7,6 +7,8 @@ import {useScreenData} from './TerminalPanels.jsx';
 import {SummaryHistory} from './SummaryHistory.jsx';
 import {BankOverview} from './BankOverview.jsx';
 import {markedDisplay,periodLabel} from '../../../lib/metricMarks.js';
+import {unifiedReportRatios} from '../../../lib/unifiedReportRatios.js';
+import {useSiteSwitches} from '../../../lib/siteSwitches.js';
 import './summaryScreen.css';
 
 const LABELS={revenue:['Выручка','Tushum','Revenue'],interest_income:['Процентные доходы','Foiz daromadi','Interest income'],
@@ -19,7 +21,10 @@ const LABELS={revenue:['Выручка','Tushum','Revenue'],interest_income:['П
   cost_to_income:['Операционные расходы / чистый доход','Operatsion xarajatlar / sof daromad','Operating costs / net income before costs']};
 
 export function SummaryScreen({ticker,form,scope,lang,snapshot={},fromYear=2020,bankData,bankHistory}) {
-  const {data:report,error}=useScreenData(`/api/v1/issuers/${encodeURIComponent(ticker)}/ai-report?standard=${form==='MSFO'?'ifrs':'nsbu'}&scope=${scope}&lang=${lang}`,{ticker,form,func:'SUM'});
+  const switches=useSiteSwitches();
+  const {data:filed,error}=useScreenData(`/api/v1/issuers/${encodeURIComponent(ticker)}/ai-report?standard=${form==='MSFO'?'ifrs':'nsbu'}&scope=${scope}&lang=${lang}`,{ticker,form,func:'SUM'});
+  // The cards state the filing's own period, so its margins stay; ROE comes from the unified row (summaryKpis), and a scaled one is withheld.
+  const report=filed&&{...filed,ratios:unifiedReportRatios(filed.ratios,{on:switches.metrics==='new',period:filed.period,lang})};
   const t=(ru,uz,en)=>words(lang,ru,uz,en);
   const fmt=n=>n==null?'—':Number(n).toLocaleString(lang==='en'?'en-US':'ru-RU',{maximumFractionDigits:2});
   const kpis=summaryKpis(report,snapshot);

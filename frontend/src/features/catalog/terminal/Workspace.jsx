@@ -2,7 +2,8 @@ import {reportRatioSections} from '../../../lib/reportRatioSections.js';
 import { MonitorControls, IssuerTiles } from './IssuerMonitor.jsx';
 import { FilingScreener } from './FilingScreener.jsx';
 import { BankComparison, BankSectorBenchmarks } from './BankComparison.jsx';
-import { periodLabel, periodShort } from '../../../lib/metricMarks.js';
+import { periodLabel, periodShort, rowMetric } from '../../../lib/metricMarks.js';
+import { unifiedReportRatios } from '../../../lib/unifiedReportRatios.js';
 import { MetricValue } from './MetricValue.jsx';
 import { filingIssues } from '../../../lib/filingIssues.js';
 import { visibleReportRatios } from '../../../lib/reportRatioDisplay.js';
@@ -173,7 +174,7 @@ export const AnalyticsScreen = React.memo(function AnalyticsScreen({ticker,form,
       {error && <p role="alert" className="terminal-empty">{words(lang,'Не удалось загрузить показатели.','Ko‘rsatkichlar yuklanmadi.','Could not load metrics.')}</p>}
       <SummaryScreen ticker={ticker} form={form} scope={scope} lang={lang} snapshot={snap} fromYear={fromYear} bankData={data?.cbu} bankHistory={data?.cbu_history}/>
     </>:<>
-      <SectorMetrics key={ticker+form+scope} ticker={ticker} form={form} scope={scope} lang={lang} bank={data?{cbu:data.cbu,sector:data.sector}:null}/>
+      <SectorMetrics key={ticker+form+scope} ticker={ticker} form={form} scope={scope} lang={lang} bank={data?{cbu:data.cbu,sector:data.sector}:null} snapshot={snap} loading={!data} failed={!!error}/>
       <State data={data} error={error} lang={lang}>
       <RatioOverview snapshot={snap} form={form} scope={scope} lang={lang}
         metrics={metricsForRows([snap]).filter(([key])=>!["dy","npl"].includes(key)&&(key!=='de'||['industry','non_financial'].includes(snap.kind)))}
@@ -334,7 +335,8 @@ export function PanelWorkspace({companies,terminal,lang,user,apiFetch}) {
   </section>;
 }
 
-function SectorMetrics({ticker,form,scope,lang,summary,bank}) {
+function SectorMetrics({ticker,form,scope,lang,summary,bank,snapshot,loading,failed}) {
+  const switches = useSiteSwitches();
   const initial = new URLSearchParams(window.location.search);
   const [filingScope,setScope] = React.useState(initial.get('filingScope')==='consolidated'?'consolidated':scope);
   const [period,setPeriod] = React.useState(/^\d{4}(Q[1-4])?$/.test(initial.get('filing')||'')?initial.get('filing'):'');
@@ -346,7 +348,11 @@ function SectorMetrics({ticker,form,scope,lang,summary,bank}) {
       {ratioMeaning(r,lang)&&<div className="terminal-ratio-meaning">{ratioMeaning(r,lang)}</div>}</th>
     <td data-export-value={ratioExportValue(r,lang)} className={(r.value??r.raw_result)==null?'is-missing':undefined}><RatioValue r={r} lang={lang}/></td>
   </tr>)}</tbody>)}</table></div>;
-  const rows=visibleReportRatios(data?.ratios,{showPriceToBook:true});
+  // The latest report of the company stands beside the figures every page shows; an earlier or a group report has only its own.
+  const latest=form==='NSBU'&&filingScope==='separate'&&!period;
+  const own=latest&&snapshot?.unified?field=>rowMetric(snapshot,field):undefined;
+  const unify=items=>unifiedReportRatios(items,{on:switches.metrics==='new',own,awaited:latest&&(failed?'failed':loading&&'loading'),period:data?.period,lang});
+  const rows=visibleReportRatios(unify(data?.ratios),{showPriceToBook:true});
   // The cards' peer benchmarks come from the same rows as the RV screen. A
   // failed or slow request only leaves the cards without chips and bars.
   const {data:peers}=useScreenData(!summary&&view==='cards'&&!period
@@ -379,7 +385,7 @@ function SectorMetrics({ticker,form,scope,lang,summary,bank}) {
       {view==='cards'
         ?<ReportRatioCards rows={rows} kind={data?.issuer?.organization_type} bank={bank} peers={peers?.rows} ticker={ticker} lang={lang}/>
         :table(reportRatioSections(rows,data?.issuer?.organization_type))}
-      {data?.additional_ratios?.length>0&&<details className="verified-block"><summary>{words(lang,'Дополнительные показатели','Qo‘shimcha ko‘rsatkichlar','Additional indicators')}</summary>{table([{id:'additional',rows:data.additional_ratios}])}</details>}
+      {data?.additional_ratios?.length>0&&<details className="verified-block"><summary>{words(lang,'Дополнительные показатели','Qo‘shimcha ko‘rsatkichlar','Additional indicators')}</summary>{table([{id:'additional',rows:unify(data.additional_ratios)}])}</details>}
     </>}
     {data?.status&& !['available','stale'].includes(data.status)&&<p className="terminal-warning">{data.availability?.reason_text||words(lang,'Отчёт не прошёл проверку данных. Показатели недоступны.','Hisobot tekshiruvdan o‘tmadi.','The filing did not pass data checks. Metrics unavailable.')}</p>}
     {data?.sources?.length>0&&<footer className="terminal-report-ratios-sources">{data.sources.map((source,i)=>source.url&&<a key={i} href={safeHref(source.url)} target="_blank" rel="noreferrer">{words(lang,'Источник отчёта','Hisobot manbasi','Filing source')} ↗ </a>)}</footer>}

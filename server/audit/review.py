@@ -133,8 +133,8 @@ def findings(ticker: str, rule: str) -> list[dict[str, Any]]:
                 rows.sort(key=lambda x: list(_CORE).index(x['line']) if x['line'] in _CORE else len(_CORE))
         if left := _left(f):
             f['input']['proposal'] = left
-        for key in ('proposal', 'kept'):
-            _named((f.get('input') or {}).get(key) or [])
+        # Both lists stand in one card, so a name is told apart across them.
+        _named([row for key in ('proposal', 'kept') for row in (f.get('input') or {}).get(key) or []])
         f['hides'] = _hides(f)
         f['source_url'] = _source_url(issuer_id, end) if end else None
     return found

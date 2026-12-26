@@ -4,6 +4,9 @@
 // No other sector figure or "comfortable" threshold is shown, because the
 // site has no source for them.
 
+import { rowMetric } from './metricMarks.js';
+import { UNIFIED_FIELDS } from './unifiedReportRatios.js';
+
 export const RATIO_VIEW_KEY = 'uz_stock_analyzer_ratio_view';
 const VIEWS = ['cards', 'table'];
 
@@ -101,6 +104,9 @@ function median(values) {
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
+// Fields the unified row counts itself; D/E and the like stay on the row's own report.
+const UNIFIED = new Set(Object.values(UNIFIED_FIELDS));
+
 // The company against the median of its peers, both read from the RV screener
 // rows: same issuer kind, standard, scope and period, so the comparison is
 // like for like. Null when the company or fewer than MIN_PEERS peers lack it.
@@ -121,7 +127,7 @@ export function peerComparison(metricCode, rows, ticker) {
   // Twice as far on the weak side is "bad"; a high price is never "bad", only pricier.
   const far = measure.better === 'higher' ? company < mid / 2 : company > mid * 2;
   const tone = dir === 'equal' ? 'neutral' : better ? 'good' : !measure.cheap && far ? 'bad' : 'warn';
-  return {company, median: mid, count: values.length, period: base.period || null, unit: measure.unit,
+  return {company, median: mid, count: values.length, period: base.period || null, counted: UNIFIED.has(measure.key) ? rowMetric(base, measure.key)?.period || null : null, unit: measure.unit,
     cheap: !!measure.cheap, direction: dir, better, tone};
 }
 
