@@ -28,6 +28,18 @@ _OLD_METHOD = frozenset({'raw_result', 'numerator_value', 'annualised_net_income
                          'closing_balance', 'period_months', 'annualised', 'method_id', 'formula', 'note', 'base_period', 'financial_period', 'allowed'})
 
 
+# The line above and the line below, by the kind's own codes (server.catalog.issuer_twelve).
+_ABOVE_BELOW = {'roe': ('NP', 'np', 'E'), 'roa': ('NP', 'np', 'A'), 'net_margin': ('NP', 'np', None)}
+
+
+def _inputs(name: str, record: dict) -> dict[str, float]:
+    """What the record divided, in sums; nothing for a full year, whose column shows it."""
+    flows, (bank, company, under) = record.get('flows') or {}, _ABOVE_BELOW[name]
+    below = (record.get('average') or {}).get(under) if under else flows.get('rev')
+    found = {'net_income_12m': flows.get(bank, flows.get(company)), f"average_{'equity' if under == 'E' else 'assets'}" if under else 'revenue_12m': below}
+    return {k: v * 1e6 for k, v in found.items() if v is not None}
+
+
 def _shown(metric: dict, judged: dict, period: dict | None, own: bool = False) -> dict:
     out = {k: v for k, v in metric.items() if k not in ('estimate', 'computed') and not (own and k in _OLD_METHOD)}
     value = judged['value']
@@ -59,7 +71,7 @@ def overlay(multiples: dict[str, Any], record: dict | None) -> dict[str, Any]:
         if own is None:  # a bank's net margin is of its total income and only here
             out[name] = _shown(metric, _judge(name, metric, record['old'], code), record['base'])
             continue
-        out[name] = {**_shown(metric, own, record['base'], own=True), 'average': own.get('average'),
+        out[name] = {**_shown(metric, own, record['base'], own=True), 'average': own.get('average'), 'inputs': _inputs(name, record),
                      'status': 'ok' if own['value'] is not None else metric.get('status') if metric.get('value') is None else 'no_financials',
                      'calculation_status': 'CALCULATED' if own['value'] is not None else 'NO_DATA' if own['status'] == 'no_data' else 'NOT_MEANINGFUL'}
     return out

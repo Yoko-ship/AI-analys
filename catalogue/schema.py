@@ -113,6 +113,37 @@ def _init_schema(conn: sqlite3.Connection) -> None:
 
         -- old, and the oldest belongs to a ticker the sweep skips on purpose.
 
+        -- The unified calculation's figures with what they rest on
+        -- (server.metrics.ledger): one row per security and metric.
+
+        CREATE TABLE IF NOT EXISTS unified_metrics (
+
+            ticker        TEXT NOT NULL,
+
+            metric        TEXT NOT NULL,
+
+            value         REAL,
+
+            period        TEXT,
+
+            report_date   TEXT,
+
+            price_date    TEXT,
+
+            status        TEXT NOT NULL,
+
+            reason        TEXT,
+
+            inputs        TEXT,
+
+            calculated_at TEXT NOT NULL,
+
+            PRIMARY KEY (ticker, metric)
+
+        );
+
+
+
         CREATE TABLE IF NOT EXISTS catalog_state (
 
             key        TEXT PRIMARY KEY,

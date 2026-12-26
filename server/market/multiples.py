@@ -23,7 +23,10 @@ import public_contract
 import server.http as http
 import server.market.board as market_board
 import server.market.valuations as valuations
+from catalogue import switches
 from server.last_good import LastGood
+from server.metrics import base as unified_base
+from server.metrics import ledger
 
 # How long a change made by another process can go unseen.
 MAX_AGE_S = 60
@@ -60,7 +63,17 @@ def _build() -> dict[str, Any]:
     state = _state()  # before the reads: a later decision must not pass for one they saw
     payload = valuations._multiples_payload(valuations.read_inputs(*_boards))
     _store(payload, state)
+    _keep_figures(payload)
     return payload
+
+
+def _keep_figures(payload: dict[str, Any]) -> None:
+    if not switches.unified():
+        return
+    try:
+        ledger.keep(payload["items"], unified_base.read())
+    except Exception:  # noqa: BLE001 — the pages are served from the answer itself
+        http.logger.exception("the unified figures could not be stored")
 
 
 def _store(payload: dict[str, Any], state: tuple[str, str]) -> None:
