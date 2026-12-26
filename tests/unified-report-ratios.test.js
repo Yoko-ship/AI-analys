@@ -68,7 +68,9 @@ test('until the site’s figures arrive the filing’s own multiple does not sta
   for (const [awaited, why] of [['loading', /Загрузка/], ['failed', /Не удалось/]]) {
     const got = run({ own: undefined, awaited });
     for (const code of ['roe', 'issuer_pe_ttm', 'price_to_book']) assert.match(reportRatioReason(got[code], 'ru'), why, code);
-    assert.match(reportRatioReason(got.liabilities_to_equity, 'ru'), why);   // its equity may be the one the site withholds
+    assert.equal(got.liabilities_to_equity.value, 3.12);
+    const [book] = unifiedReportRatios([{ metric_code: 'book_value_per_share', value: 2755.6, period: '2026Q3' }], { on: true, awaited, period: '2026Q3', lang: 'ru' });
+    assert.match(reportRatioReason(book, 'ru'), why);   // the equity the site may be withholding
   }
 });
 
