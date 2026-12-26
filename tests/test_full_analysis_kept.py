@@ -216,3 +216,58 @@ def test_the_next_one_is_begun_after_the_reader_has_theirs(site, monkeypatch):
     assert site.read() == 1 and len(site.made) == 1
     read_cache.settle()
     assert len(site.made) == 2, 'whoever settles does not wait the minute'
+
+
+URL = '/api/v1/issuers/{}/ai-report?standard=nsbu&scope=separate&lang=ru'
+
+
+@pytest.fixture
+def page(site, monkeypatch):
+    """The route as a page asks it, and the companies looked up for it."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    import issuer_analysis_api
+    looked_up, resolve = [], issuer_financials.resolve_issuer
+    monkeypatch.setattr(issuer_financials, 'resolve_issuer', lambda ticker: looked_up.append(ticker) or resolve(ticker.upper()))
+    app = FastAPI()
+    app.include_router(issuer_analysis_api.router)
+    client = TestClient(app)
+    site.looked_up = looked_up
+    site.get = lambda ticker='HMKB': client.get(URL.format(ticker))
+    return site
+
+
+def test_a_ready_analysis_is_sent_as_it_was_without_looking_anything_up(page):
+    """Sending one that was ready still took the live server 0.5-0.8 s."""
+    first = page.get()
+    second, third = page.get(), page.get('hmkb')
+    assert first.content == second.content == third.content and first.json()['n'] == 1
+    assert dict(first.headers) == dict(second.headers) and 'max-age=300' in second.headers['cache-control']
+    assert page.looked_up == ['HMKB'], 'only the first reader needed the company'
+
+
+def test_a_ready_analysis_is_held_back_like_any_other(page):
+    page.get()
+    page.revision = 'tuesday'
+    assert page.get().json()['n'] == 2
+    page.clock += 10 * MINUTE
+    assert page.get().json()['n'] == 2, 'shown while the next is made'
+    read_cache.settle()
+    assert page.get().json()['n'] == 3
+    page.clock += 61 * MINUTE
+    assert page.get().json()['n'] == 4
+
+
+def test_the_next_one_reads_the_company_again(page):
+    page.get()
+    page.clock += 10 * MINUTE
+    page.get()
+    read_cache.settle()
+    assert page.looked_up == ['HMKB', 'HMKB']
+
+
+def test_an_analysis_made_ready_ahead_is_sent_directly(page):
+    publish('HMKB', '8')
+    reads.keep_ready()
+    page.looked_up.clear()
+    assert page.get().json()['n'] == 1 and page.looked_up == []

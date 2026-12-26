@@ -7,7 +7,10 @@ from pathlib import Path
 import pickle
 from threading import Event, Lock, RLock, Thread
 from time import monotonic
-from typing import NamedTuple
+from typing import Any, NamedTuple
+import zlib
+
+from pydantic import TypeAdapter
 
 import dbx
 import issuer_financials as financials
@@ -44,10 +47,15 @@ class Kept(NamedTuple):
     moved: str  # the prices it was made with
     made: float
     report: bytes  # pickled: each reader gets a copy of their own
+    body: bytes  # the same as the route sends it
+
+
+_JSON = TypeAdapter(dict[str, Any])
 
 
 _entries: OrderedDict[str, Kept] = OrderedDict()
 _asked: dict[tuple, float] = {}  # (ticker, standard, period, scope, lang) → when a reader last did
+_questions: dict[tuple, tuple[str, dict]] = {}  # the same → (its key, the issuer it was made for)
 _due: dict[tuple, float] = {}  # the same → when `due` names it again
 _behind: dict[str, Thread] = {}
 _lock = RLock()
@@ -74,7 +82,7 @@ def get_or_build(issuer, standard, period, scope, lang, build):
         else:
             _make_behind(key, issuer, revision, build)
     if kept:
-        return pickle.loads(kept.report)
+        return _report(kept)
     lock = _build_locks[int(key[:8], 16) % len(_build_locks)]
     if not lock.acquire(blocking=False):
         lock.acquire()
@@ -82,10 +90,35 @@ def get_or_build(issuer, standard, period, scope, lang, build):
     try:
         kept = _current(key, now)
         if kept and monotonic() - kept.made <= FRESH_S:
-            return pickle.loads(kept.report)
-        return _make(key, issuer, now, revision, build)[0]
+            return _report(kept)
+        report = _make(key, issuer, now, revision, build)[0]
+        _remember(key, issuer, standard, period, scope, lang)
+        return report
     finally:
         lock.release()
+
+
+def ready(ticker, standard, period, scope, lang, build):
+    """The kept answer as it is sent, or None when it has to be read. It saves
+    the look-up of the company and, on PostgreSQL, trusts the check of the
+    figures made in the last minute; decisions are checked each time."""
+    question = ticker.strip().upper(), standard, period, scope, lang
+    with _lock:
+        found = _questions.get(question) if _covered(standard, scope) else None
+    if not found:
+        return None
+    key, issuer = found
+    figures = None if dbx.backend() == dbx.SQLITE else catalogue_version.recent()
+    kept = _current(key, _revision(issuer, standard, scope, lang, figures))
+    if kept is None:
+        return None
+    if (age := monotonic() - kept.made) > FRESH_S:
+        if age > STALE_S or (age > MOVED_S and kept.moved != _prices(issuer)):
+            return None
+        _make_behind(key, issuer, lambda: _revision(issuer, standard, scope, lang), build)
+    with _lock:
+        _asked[question] = monotonic()
+    return kept.body
 
 
 def refresh(issuer, standard, period, scope, lang, build):
@@ -102,7 +135,17 @@ def refresh(issuer, standard, period, scope, lang, build):
         kept = _current(key, now)
         if kept and monotonic() - kept.made <= FRESH_S:
             return True  # a reader's was made meanwhile
-        return _make(key, issuer, now, revision, build)[1]
+        complete = _make(key, issuer, now, revision, build)[1]
+        _remember(key, issuer, standard, period, scope, lang)
+        return complete
+
+
+def _remember(key, issuer, *asked):
+    with _lock:
+        for question in [q for q, (known, _) in _questions.items() if known not in _entries]:
+            del _questions[question]
+        if key in _entries:
+            _questions[issuer['ticker'].upper(), *asked] = key, issuer
 
 
 def due(published):
@@ -134,7 +177,7 @@ def settle():
 def clear():
     settle()
     with _lock:
-        for kept in (_entries, _asked, _due):
+        for kept in (_entries, _asked, _questions, _due):
             kept.clear()
 
 
@@ -159,6 +202,10 @@ def _current(key, revision):
         return kept
 
 
+def _report(kept):
+    return pickle.loads(zlib.decompress(kept.report))
+
+
 def _make(key, issuer, before, revision, build):
     moved = _prices(issuer)
     report, complete = build()
@@ -168,7 +215,7 @@ def _make(key, issuer, before, revision, build):
     # Never label an old result with inputs that changed during preparation.
     elif before == revision():
         with _lock:
-            _entries[key] = Kept(before, moved, monotonic(), pickle.dumps(report))
+            _entries[key] = Kept(before, moved, monotonic(), zlib.compress(pickle.dumps(report), 1), _JSON.dump_json(report, by_alias=True))
             _entries.move_to_end(key)
             while len(_entries) > KEPT:
                 _entries.popitem(last=False)

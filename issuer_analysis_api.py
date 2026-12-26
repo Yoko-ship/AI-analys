@@ -64,6 +64,7 @@ router = APIRouter(prefix="/api/v1", tags=["issuer comparative analysis"], route
 
 
 API_VERSION = "issuer-comparison-v1.0"
+AI_REPORT_FRESH_S = 300
 DEFAULT_ISSUER_METRICS = (
     "revenue",
     "revenue_growth_pct",
@@ -722,12 +723,18 @@ def issuer_financial_analysis(issuer_id: str, standard: Literal['nsbu', 'ifrs']=
     return {'ok': True, 'api_version': API_VERSION, **financials.financial_snapshot(financials.resolve_issuer(issuer_id), standard, period, scope)}
 
 
-@router.get('/issuers/{issuer_id}/ai-report', dependencies=[Depends(http.fresh_for(300))])
+@router.get('/issuers/{issuer_id}/ai-report', dependencies=[Depends(http.fresh_for(AI_REPORT_FRESH_S))])
 def issuer_ai_report(issuer_id: str, standard: Literal['nsbu', 'ifrs']=Query(...), period: str | None=Query(default=None, pattern='^\\d{4}(?:Q[1-4])?$'), scope: Literal['separate', 'consolidated']='separate', lang: Literal['ru', 'uz', 'en']='ru', summary: bool=False, version: str | None=Query(default=None, min_length=1, max_length=200, pattern='^[A-Za-z0-9_-]+$')) -> dict[str, Any]:
     if summary and not isinstance(version, str) and (standard, period, scope) == ('nsbu', None, 'separate'):
         from server.company import summaries
         if (prepared := summaries.ready(issuer_id, lang)) is not None:
             return prepared
+    if not summary and version is None:
+        from reporting import reads
+        if (body := reads.ready(issuer_id, standard, period, scope, lang)) is not None:
+            # A ready Response does not take the headers of `dependencies`.
+            return Response(body, media_type='application/json',
+                            headers={'Cache-Control': f'public, max-age={AI_REPORT_FRESH_S}'})
     issuer = financials.resolve_issuer(issuer_id)
     if isinstance(version, str):
         from reporting.links import LinkUnavailable, pinned

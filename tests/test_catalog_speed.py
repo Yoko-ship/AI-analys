@@ -651,3 +651,22 @@ def test_the_figures_are_read_ahead_of_the_readers(monkeypatch):
         assert len(readings) == before, 'the reader never does it'
         clock[0] += 60
     assert 3 <= len(readings) <= 8, 'and it is not read every minute'
+
+
+def test_a_reader_uses_the_check_of_the_last_minute_but_never_misses_a_decision(monkeypatch):
+    """The whole check took part of a second on production for every page. A
+    figure withdrawn by hand is still withheld at once."""
+    import catalogue.version as version
+    clock, state, checks = [1000.0], {'figures': 'a', 'reviews': '1'}, []
+    monkeypatch.setattr(version, 'now', lambda: clock[0])
+    monkeypatch.setattr(version, 'reviews', lambda: state['reviews'])
+    monkeypatch.setattr(version, 'fingerprint', lambda: checks.append(1) or state['figures'] + state['reviews'])
+    assert [version.recent(), version.recent()] == ['a1', 'a1'] and len(checks) == 1
+    state['reviews'] = '2'
+    assert version.recent() == 'a2'
+    state['figures'] = 'b'
+    clock[0] += version.RECENT_S + 1
+    assert version.recent() == 'b2'
+    state['figures'] = 'c'
+    version.refresh()
+    assert version.recent() == 'c2', 'each background pass checks for the readers'

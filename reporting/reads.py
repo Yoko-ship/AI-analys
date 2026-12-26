@@ -15,6 +15,12 @@ def read_report(issuer, standard, period, scope, lang):
         lambda: _prepare(issuer, standard, period, scope, lang))
 
 
+def ready(ticker, standard, period, scope, lang):
+    """A kept report as the route sends it, or None: then `read_report`."""
+    return read_cache.ready(ticker, standard, period, scope, lang,
+        lambda: _prepare(financials.resolve_issuer(ticker), standard, period, scope, lang))
+
+
 def keep_ready(budget_s=5):
     """Have the published analyses, and those readers ask for, ready before the
     next reader. One pass works `budget_s` seconds, the next goes on from there.

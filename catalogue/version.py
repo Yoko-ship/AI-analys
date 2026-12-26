@@ -40,6 +40,9 @@ _REVIEW_TABLES = (
 
 # table → (row count and last save, digest of its rows, when their reading began, whether it holds for later readers)
 _contents: dict[str, tuple[tuple, str, float, bool]] = {}
+# (fingerprint, the decisions then in force, when), for `recent`
+RECENT_S = 90
+_recent: tuple[str, str, float] | None = None
 _reading = {table: Lock() for table, *_ in _FIGURE_TABLES}
 
 
@@ -87,6 +90,9 @@ def refresh() -> None:
                 _content(c, table, stamp, where, CONTENT_AGE_S / 2)
     finally:
         c.close()
+    global _recent
+    at, decided = now(), reviews()
+    _recent = (fingerprint(), decided, at)
 
 
 def _rows_of(conn, present, tables) -> str:
@@ -132,10 +138,25 @@ def fingerprint() -> str:
     return digest.hexdigest()
 
 
+def recent() -> str:
+    """`fingerprint` as it was at most RECENT_S ago, for an answer that is ready
+    but for this check. An administrator's decision is seen at once."""
+    global _recent
+    at, decided = now(), reviews()
+    known = _recent
+    if known and known[1] == decided and at - known[2] <= RECENT_S:
+        return known[0]
+    figures = fingerprint()
+    _recent = (figures, decided, at)
+    return figures
+
+
 def shared() -> str:
     """`fingerprint`, read once for all that one request asks of it."""
     return read_batch.get('catalogue_version', fingerprint)
 
 
 def clear() -> None:
+    global _recent
+    _recent = None
     _contents.clear()
