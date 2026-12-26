@@ -8,6 +8,7 @@ power line that ends in the Fergana Valley.
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 import json
 import random
 from datetime import datetime, timedelta, timezone
@@ -430,7 +431,7 @@ class TestThePeriodAndItsDetails:
 
 class TestTheEndpoint:
     def _get(self, **kw):
-        return asyncio.run(news_routes.api_news_feed(**kw))
+        return json.loads(asyncio.run(news_routes.api_news_feed(SimpleNamespace(headers={}), **kw)).body)
 
     def test_the_default_answer_is_unchanged(self, store) -> None:
         store(3, 0, place="В Самарканде:")

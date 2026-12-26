@@ -15,10 +15,12 @@ never edit it.
 from __future__ import annotations
 
 import asyncio
+from collections import OrderedDict
 from concurrent.futures import Future
 import logging
 import threading
 import time
+from functools import partial
 from typing import Any, Callable, NamedTuple
 
 logger = logging.getLogger(__name__)
@@ -121,3 +123,25 @@ class LastGood:
             self._number = number
             self._pending = None
         build.set_result(None)
+
+
+class LastGoodByRequest:
+    """A LastGood for each question readers ask, the `most` last asked ones kept."""
+
+    def __init__(self, build: Callable[..., Any], *, most: int = 32, **ages: Any):
+        self._build, self._most, self._ages = build, most, ages
+        self._lock = threading.Lock()
+        self._kept: OrderedDict[tuple, LastGood] = OrderedDict()
+
+    def of(self, *asked: Any) -> LastGood:
+        with self._lock:
+            if asked not in self._kept:
+                self._kept[asked] = LastGood(partial(self._build, *asked), **self._ages)
+            self._kept.move_to_end(asked)
+            while len(self._kept) > self._most:
+                self._kept.popitem(last=False)
+            return self._kept[asked]
+
+    def clear(self) -> None:
+        with self._lock:
+            self._kept.clear()

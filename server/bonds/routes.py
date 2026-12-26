@@ -14,15 +14,10 @@ import provenance
 import server.bonds.quality as bonds_quality
 import server.http as http
 import server.market.valuations as market_valuations
+from server.bonds import prepared
 
 
 router = APIRouter()
-
-
-def _stored() -> tuple[Any, ...]:
-    """References, coupons, the base curve's points and the key rate. Blocking."""
-    return (provenance.bond_references(), provenance.bond_coupons(),
-            bonds.gov_curve_points(provenance.gov_auctions()), provenance.key_rate())
 
 
 @router.get("/api/bonds")
@@ -36,25 +31,7 @@ async def api_bonds(request: Request) -> Response:
     metrics, which need a redemption date nobody files until they redeem.
     """
     try:
-        inputs = await market_valuations._market_inputs()
-        # The base curve and the key rate ride in from their own store: the
-        # spread columns were shipped with no key rate ever passed, so every
-        # row answered `no_bond_reference` about a number nobody had given it.
-        references, coupons, gov_points, key_rate = await asyncio.to_thread(_stored)
-        quality = await bonds_quality._bond_history_quality(inputs)
-        # The day statistics go in with the board: the quote feed lags for a thin
-        # issue (IQMK5B8 carried its 3 April print while the protocol held today's)
-        # and it carries no trade count for a bond at all.
-        payload = bonds.build_bond_board(inputs["board"], inputs["securities"],
-                                         references, coupons, quality,
-                                         key_rate=(key_rate or {}).get("rate"),
-                                         stats=inputs["stats"], gov_points=gov_points,
-                                         histories=await bonds_quality._bond_price_histories(inputs, references))
-        payload["ok"] = True
-        payload["trade_date"] = inputs["trade_date"]
-        payload["gov_curve"] = gov_points
-        payload["key_rate"] = key_rate
-        return http._etag_json(request, payload, max_age=60)
+        return http._etag_bytes(request, await prepared.aread(), max_age=60)
     except HTTPException:
         raise
     except Exception as exc:
@@ -115,7 +92,7 @@ def api_bonds_calendar(request: Request, months: int = 14) -> Response:
 async def api_bond_detail(ticker: str) -> dict[str, Any]:
     ticker = ticker.upper()
     inputs = await market_valuations._market_inputs()
-    references, coupons, gov_points, key_rate = await asyncio.to_thread(_stored)
+    references, coupons, gov_points, key_rate = await asyncio.to_thread(prepared.stored)
     quality = await bonds_quality._bond_history_quality(inputs)
     payload = bonds.build_bond_board(inputs["board"], inputs["securities"],
                                      references, coupons, quality,

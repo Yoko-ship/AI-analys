@@ -14,6 +14,8 @@ import catalogue.storage as catalogue_storage
 
 import typing
 import asyncio
+import json
+from types import SimpleNamespace
 import sqlite3
 
 import pytest
@@ -59,6 +61,11 @@ class TestWhatAFeedRequestMayAskFor:
         assert ns.resolve_news_types("something_new") == ["something_new"]
 
 
+def _feed(**asked):
+    """What the page is sent."""
+    return json.loads(asyncio.run(news_routes.api_news_feed(SimpleNamespace(headers={}), **asked)).body)
+
+
 class TestNewsReadingSections:
     @pytest.fixture
     def stored(self, monkeypatch, tmp_path):
@@ -93,6 +100,7 @@ class TestNewsReadingSections:
         monkeypatch.setattr(ns, "_row_to_item", lambda row: dict(row))
         monkeypatch.setattr(ns, "disclosure_source_ids", lambda: {"openinfo_facts"})
         monkeypatch.setattr(ns, "hidden_source_ids", lambda: set())
+        monkeypatch.setattr(ns, "feed_state", lambda: "as stored")  # these tables have only the columns a feed reads
         return connect
 
     @pytest.mark.parametrize("section, expected", [("general", {6581, 6574}), ("corporate", {6576, 6575})])
@@ -122,9 +130,8 @@ class TestNewsReadingSections:
             conn.execute("UPDATE news SET source_id = NULL WHERE id = 6581")
 
         def feed(publishers, limit):
-            return asyncio.run(news_routes.api_news_feed(
-                section="general", days=0, order="recent", limit=limit,
-                publisher=publishers, include_publishers=True))
+            return _feed(section="general", days=0, order="recent", limit=limit,
+                         publisher=publishers, include_publishers=True)
 
         for chosen, expected in [(["Spot.uz"], {6581}), (["Fitch Ratings", "Spot.uz"], {6574, 6581}),
                                  (["OpenInfo"], set()), ([""], set())]:
@@ -136,13 +143,13 @@ class TestNewsReadingSections:
     def test_api_passes_the_reading_section_to_the_store(self, monkeypatch):
         asked = []
         monkeypatch.setattr(ns, "get_news_feed", lambda **kwargs: asked.append(kwargs) or [])
-        result = asyncio.run(news_routes.api_news_feed(section="general"))
+        result = _feed(section="general")
         assert result["ok"] is True
         assert asked[0]["section"] == "general"
 
     def test_api_rejects_an_unknown_reading_section(self):
         with pytest.raises(news_routes.HTTPException) as exc:
-            asyncio.run(news_routes.api_news_feed(section="unknown"))
+            _feed(section="unknown")
         assert exc.value.status_code == 422
 
 

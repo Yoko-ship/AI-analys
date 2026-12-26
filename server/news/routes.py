@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 from fastapi import Depends
-from fastapi import HTTPException, Query, Request
+from fastapi import HTTPException, Query, Request, Response
 from functools import partial
 from pydantic import BaseModel
 from pydantic import Field
@@ -20,13 +20,14 @@ import reports_catalog as catalog_store
 import catalogue.filings as catalogue_filings
 import catalogue.market_store as catalogue_market_store
 import catalogue.settings as catalogue_settings
-import securities_catalog as securities_store
 import server.auth.access as auth_access
 import server.auth.limits as auth_limits
 import server.http as http
 import server.market.board as market_board
 import server.market.history as market_history
 import server.news.discovery as discovery
+from server.news import prepared
+from server.news.prepared import NEWS_DISCLAIMER
 
 
 router = APIRouter()
@@ -79,14 +80,6 @@ class AdminNewsKnownRequest(BaseModel):
 class AdminNewsUsageRequest(BaseModel):
     """One collector run's usage record (see news_store.record_news_usage)."""
     record: dict[str, Any]
-
-
-# TZ §3.11: every news signal is statistical/analytical, never a diagnosis or a
-# claim of manipulation. Returned with every editorial-news response.
-NEWS_DISCLAIMER = (
-    "Тональность новостей и оценка влияния — статистический сигнал, а не рекомендация "
-    "и не утверждение о манипуляции. Оценки сформированы моделью и могут быть неточными."
-)
 
 
 # Bounds on the public feed: the page asks for 120 items over 365 days. Without
@@ -182,12 +175,12 @@ async def api_news(limit: int = 60, days: int = 180) -> dict[str, Any]:
 
 
 @router.get("/api/news/feed", dependencies=[Depends(http.fresh_for(60))])
-async def api_news_feed(limit: int = 60, days: int = 30, type: str | None = None,
+async def api_news_feed(request: Request, limit: int = 60, days: int = 30, type: str | None = None,
                         order: str = "rank", instrument: str | None = None,
                         category: str | None = None, section: str | None = None,
                         publisher: Annotated[list[str] | None, Query(max_length=500)] = None,
                         include_publishers: bool = False, region: str | None = None,
-                        include_regions: bool = False) -> dict[str, Any]:
+                        include_regions: bool = False) -> Response:
     """Editorial news feed (§3.11): classified, market-relevant items, ranked by impact.
 
     Distinct from /api/news (the market-events timeline). Each item carries a
@@ -238,54 +231,10 @@ async def api_news_feed(limit: int = 60, days: int = 30, type: str | None = None
         raise HTTPException(status_code=422, detail="unknown region")
     if (region is not None or include_regions) and not 1 <= days <= 90:
         raise HTTPException(status_code=422, detail="days must be 1 to 90 with regions")
-    loop = asyncio.get_running_loop()
-    ticker_types = None
-    notes: dict[str, Any] = {}
-    if str(instrument or "").lower() in ("stock", "bond"):
-        # TWO sources, because the traded universe is not the listed one.
-        # `securities` is filled from the exchange feed, so it knows only what
-        # trades — the eleven dormant listings (AGMK, TGBK, UZNG…) are absent
-        # from it, and a filing about one of them would have fallen out of both
-        # «Акции» and «Облигации» without a word. The registry carries them, and
-        # its `share_type` is a SHARE class, so a row that has one is a share.
-        # The feed's own `type` is layered on top and wins, which is how all
-        # fifteen bonds stay bonds.
-        listings, smap = await asyncio.gather(
-            loop.run_in_executor(None, catalogue_market_store.get_all_listings),
-            loop.run_in_executor(None, securities_store.get_securities_map),
-        )
-        ticker_types = {}
-        for tk, row in (listings or {}).items():
-            klass = str((row or {}).get("share_type") or "").strip().lower()
-            if klass in ("ordinary", "preferred"):
-                ticker_types[str(tk).upper()] = "stock"
-            elif klass == "bond":
-                ticker_types[str(tk).upper()] = "bond"
-        for tk, s in (smap or {}).items():
-            kind = str((s or {}).get("type") or "").strip().lower()
-            if kind in ("stock", "bond"):
-                ticker_types[str(tk).upper()] = kind
-    items = await loop.run_in_executor(
-        None, partial(news_store.get_news_feed, limit=limit, days=days, news_type=type,
-                      order="recent" if order == "recent" else "rank",
-                      instrument=instrument, ticker_types=ticker_types, notes=notes,
-                      category=category, section=section, publishers=publisher, include_publishers=include_publishers,
-                      region=region, include_regions=include_regions))
-    body: dict[str, Any] = {"ok": True, "count": len(items), "items": items,
-                            "disclaimer": NEWS_DISCLAIMER}
-    # Diagnostic, not rendered: the news page showed this and the customer had
-    # it removed — a reader does not care that TNGB has no catalog type. It
-    # stays on the response because it is the only place the gap is visible at
-    # all, and the items themselves are still reachable under «Все бумаги».
-    if include_publishers:
-        body["publishers"] = notes.get("publishers", [])
-        body["publisher_counts"] = notes.get("publisher_counts", {})
-        body["newest"] = notes.get("newest")
-    if include_regions:
-        body.update({key: notes[key] for key in ("period", "regions", "placed", "total", "tones", "latest", "tickers") if key in notes})
-    if notes.get("untyped_tickers"):
-        body["untyped_tickers"] = notes["untyped_tickers"]
-    return http._json_safe(body)
+    body = await prepared.aread(limit=limit, days=days, type=type, order=order, instrument=instrument,
+                                category=category, section=section, publisher=publisher,
+                                include_publishers=include_publishers, region=region, include_regions=include_regions)
+    return http._etag_bytes(request, body, max_age=60)
 
 
 @router.get("/api/news/calendar/meetings")

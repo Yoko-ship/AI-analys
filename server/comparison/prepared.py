@@ -1,0 +1,63 @@
+"""Comparisons kept while the figures and prices they are made of stand.
+
+Each visit used to calculate one again (1.9-2.2 s on production, 2026-12-26).
+"""
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+from catalogue import read_batch
+import catalogue.version as catalogue_version
+from reporting import store as report_store
+import server.http as http
+from server.last_good import LastGoodByRequest
+from server.terminal import market_table
+from . import service
+
+# For what the key does not see: IFRS publications, central-bank figures.
+MAX_AGE_S = 5 * 60
+# What the page opens with (features/comparison/model.js DEFAULT_TICKERS).
+OPENED = "HMKB,IPKY,SQBN"
+
+
+def _state() -> tuple[Any, Any]:
+    """(the figures and prices, the decisions that withdraw a figure)."""
+    return ((catalogue_version.fingerprint(), market_table.prices()),
+            (catalogue_version.reviews(), report_store.publication_state()))
+
+
+def _build(question: str, *asked: Any) -> bytes | ValueError:
+    try:
+        with read_batch.scope():
+            return http._json_bytes(getattr(service, question)(*asked))
+    except ValueError as exc:  # a question with no answer, not a failure
+        return exc
+
+
+_answers = LastGoodByRequest(_build, most=128, max_age=MAX_AGE_S, max_stale=MAX_AGE_S)
+
+
+async def _aread(question: str, *asked: Any) -> bytes:
+    state = await asyncio.to_thread(_state)
+    answer = await _answers.of(question, *asked).aget(*state)
+    if isinstance(answer, ValueError):
+        raise answer
+    return answer
+
+
+async def compare(tickers: str, period: str, standard: str, scope: str) -> bytes:
+    return await _aread("compare", tuple(service.normalize(tickers, period, standard, scope)), period, standard, scope)
+
+
+async def options(tickers: str, standard: str, scope: str) -> bytes:
+    return await _aread("options", tuple(service.normalize(tickers, standard=standard, scope=scope)), standard, scope)
+
+
+async def prepare() -> None:
+    await options(OPENED, "NSBU", "separate")
+    await compare(OPENED, "latest", "NSBU", "separate")
+
+
+def clear() -> None:
+    _answers.clear()

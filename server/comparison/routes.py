@@ -12,7 +12,7 @@ import server.auth.access as auth_access
 from identity.comparisons import clean, ComparisonChanged
 from openpyxl import Workbook
 import server.http as http
-from . import service, updates
+from . import prepared, service, updates
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -91,9 +91,9 @@ async def api_delete_saved_comparison(comparison_id: int = Path(ge=1, le=9223372
                         status_code=200 if deleted else 404, headers={'Cache-Control': 'no-store'})
 
 
-async def run(fn, *args):
+async def run(answer):
     try:
-        return await asyncio.wait_for(asyncio.to_thread(fn, *args), timeout=30)
+        return await asyncio.wait_for(answer, timeout=30)
     except service.UnknownCompany as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
@@ -105,14 +105,14 @@ async def run(fn, *args):
 @router.get('/api/company-comparison/options')
 async def api_company_comparison_options(request: Request, tickers: str = Query('', max_length=100),
     standard: Literal['NSBU', 'IFRS'] = 'NSBU', scope: Literal['separate', 'consolidated'] = 'separate'):
-    return http._etag_json(request, await run(service.options, tickers, standard, scope), max_age=60)
+    return http._etag_bytes(request, await run(prepared.options(tickers, standard, scope)), max_age=60)
 
 
 @router.get('/api/company-comparison')
 async def api_company_comparison(request: Request, tickers: str = Query(..., max_length=100),
     period: str = Query('latest', max_length=12), standard: Literal['NSBU', 'IFRS'] = 'NSBU',
     scope: Literal['separate', 'consolidated'] = 'separate'):
-    return http._etag_json(request, await run(service.compare, tickers, period, standard, scope), max_age=60)
+    return http._etag_bytes(request, await run(prepared.compare(tickers, period, standard, scope)), max_age=60)
 
 
 def excel(data):
@@ -153,7 +153,7 @@ def excel(data):
 @router.get('/api/company-comparison/export.xlsx')
 async def api_company_comparison_excel(tickers: str = Query(..., max_length=100), period: str = Query('latest', max_length=12),
     standard: Literal['NSBU', 'IFRS'] = 'NSBU', scope: Literal['separate', 'consolidated'] = 'separate'):
-    data = await run(service.compare, tickers, period, standard, scope)
+    data = await run(asyncio.to_thread(service.compare, tickers, period, standard, scope))
     content = await asyncio.to_thread(excel, data)
     return Response(content, media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
                     headers={'Content-Disposition': 'attachment; filename="uzstock-comparison.xlsx"', 'Cache-Control': 'no-store'})

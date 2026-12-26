@@ -222,6 +222,13 @@ def latest_publication(issuer_id, language, standard, scope='separate'):
     return json.loads(row["payload"]) if row else None
 
 
+def publication_state():
+    """Changes when a report is published, withdrawn or held."""
+    with connect() as connection:
+        return digest([[tuple(dict(row).values()) for row in connection.execute(f"SELECT * FROM {table}").fetchall()]
+                       for table in ("sector_publications", "sector_publication_holds")])
+
+
 def get_run(version):
     with connect() as connection:
         row = connection.execute("SELECT payload FROM sector_runs WHERE version=?", (version,)).fetchone()

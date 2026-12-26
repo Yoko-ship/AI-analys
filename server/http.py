@@ -64,10 +64,18 @@ def _etag_json(request: Request, payload: dict[str, Any], max_age: int) -> Respo
     carried no cache header at all and the browser refetched an immutable file on
     every load.
     """
+    return _etag_bytes(request, _json_bytes(payload), max_age)
+
+
+def _json_bytes(payload: dict[str, Any]) -> bytes:
+    return json.dumps(_json_safe(payload), ensure_ascii=False, allow_nan=False,
+                      separators=(",", ":")).encode("utf-8")
+
+
+def _etag_bytes(request: Request, body: bytes, max_age: int) -> Response:
+    """`_etag_json` for an answer encoded beforehand."""
     # The bytes that are hashed are the bytes that are sent: a company's table is
     # megabytes, and encoding it a second time held up every other request.
-    body = json.dumps(_json_safe(payload), ensure_ascii=False, allow_nan=False,
-                      separators=(",", ":")).encode("utf-8")
     etag = '"%s"' % hashlib.sha256(body).hexdigest()[:32]
     headers = {"ETag": etag, "Cache-Control": f"public, max-age={max_age}"}
     if request.headers.get("if-none-match") == etag:

@@ -10,6 +10,7 @@ link + metadata only — never the source's article body.
 """
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import os
@@ -246,6 +247,39 @@ def repair_news_entity_links(*, apply=False):
         conn.close()
 
 
+# Writes made here and an editor's decisions: feed_state and decisions.
+_writes = _decisions = 0
+
+
+def _changes_the_feed(write):
+    @functools.wraps(write)
+    def run(*args, **kwargs):
+        global _writes
+        try:
+            return write(*args, **kwargs)
+        finally:
+            _writes += 1
+    return run
+
+
+def feed_state() -> str:
+    """Changes when a story is added, removed or edited. What another process
+    edits without adding a story shows with the next remake (server.news.prepared)."""
+    conn = catalogue_storage.get_catalog_conn()
+    try:
+        row = conn.execute("SELECT (SELECT COUNT(*) FROM news) AS n, (SELECT MAX(id) FROM news) AS last, "
+                           "(SELECT COUNT(*) FROM news_nlp) AS judged, (SELECT MAX(classified_at) FROM news_nlp) AS at").fetchone()
+    finally:
+        conn.close()
+    return f"{row['n']}|{row['last']}|{row['judged']}|{row['at']}|{_writes}|{datetime.now():%Y-%m-%d}"
+
+
+def decisions() -> int:
+    """Changes when an editor corrects a story: never shown late."""
+    return _decisions
+
+
+@_changes_the_feed
 def upsert_news(items: list[dict[str, Any]]) -> int:
     """Insert/refresh news items with their NLP output and ticker links.
 
@@ -402,6 +436,7 @@ def image_urls_for(urls: list[str]) -> dict[str, str]:
     return found
 
 
+@_changes_the_feed
 def set_image_urls(images: dict[str, str], *, replace: bool = False) -> int:
     """Fill in ``image_url`` for stored rows that have none; return rows changed.
 
@@ -479,6 +514,7 @@ def rows_missing_translations(*, limit: int = 60, days: int = 90) -> list[dict[s
     return [dict(r) for r in rows]
 
 
+@_changes_the_feed
 def set_translations(translations: dict[str, dict[str, str]]) -> int:
     """Fill ``summary_en`` / ``summary_uz`` on stored rows; return rows changed.
 
@@ -548,6 +584,7 @@ def rows_without_detail(*, limit: int = 20, days: int = 30,
     return [dict(r) for r in rows]
 
 
+@_changes_the_feed
 def set_details(details: dict[str, dict[str, str]], *, replace: bool = False) -> int:
     """Write the long read on stored rows; return rows changed.
 
@@ -613,6 +650,7 @@ def _stored_detail(text: Any, lang: str) -> str:
     return text if news_lang.in_own_script(text, lang) else ""
 
 
+@_changes_the_feed
 def set_snippets(snippets: dict[str, str]) -> int:
     """Replace ``news.snippet`` on already-stored rows; return rows changed.
 
@@ -1461,7 +1499,9 @@ def set_story_regions(news_id: int, regions: list[str] | None, *, editor: str) -
                     WHERE news_id = ?""",
                 (None if decided is None else json.dumps(decided), None if decided is None else editor, news_id))
             row = conn.execute(_REVIEW_SELECT + "WHERE n.id = ?", (news_id,)).fetchone()
-            return {**_review_item(row), "before": before}
+        global _decisions
+        _decisions += 1  # after the commit: a list made before it must not pass for one made after
+        return {**_review_item(row), "before": before}
     finally:
         conn.close()
 

@@ -8,6 +8,7 @@ import catalogue.codecs as catalogue_codecs
 import catalogue.periods as catalogue_periods
 import catalogue.settings as catalogue_settings
 import catalogue.storage as catalogue_storage
+import functools
 import json
 import os
 import threading
@@ -291,21 +292,27 @@ def seeded_periods(conn: sqlite3.Connection, form: str = "NSBU") -> list[tuple[s
     """(ticker, year, quarter) of the rows the bundled seed put in that no parse
     has replaced since, including the periods the seed no longer carries
     (its ``withdrawn`` list), which a database seeded earlier still holds."""
-    if not os.path.exists(_FINANCIALS_SEED_PATH):
+    try:
+        stamp = os.stat(_FINANCIALS_SEED_PATH)
+    except FileNotFoundError:
         return []
-    with open(_FINANCIALS_SEED_PATH, encoding="utf-8") as f:
+    keys = _seed_keys(_FINANCIALS_SEED_PATH, stamp.st_mtime_ns, stamp.st_size, form)
+    rows = conn.execute(
+        "SELECT ticker, year, quarter FROM catalog_financials WHERE form=?"
+        + "".join(f" AND {column} IS NULL" for column in _SEED_ABSENT_COLUMNS), (form,))
+    return sorted(key for row in rows
+                  if (key := (str(row["ticker"]).upper(), int(row["year"] or 0), int(row["quarter"] or 0))) in keys)
+
+
+@functools.lru_cache(maxsize=8)
+def _seed_keys(path: str, changed: int, size: int, form: str) -> frozenset[tuple[str, int, int]]:
+    """The periods the seed carries or once did. Every company page asks, so the
+    file is read once for each time it changes."""
+    with open(path, encoding="utf-8") as f:
         seed = json.load(f) or {}
-    keys = {(str(r["ticker"]).upper(), int(r.get("year") or 0), int(r.get("quarter") or 0))
-            for r in (seed.get("rows") or []) + (seed.get("withdrawn") or [])
-            if (r.get("form") or seed.get("form") or "NSBU") == form}
-    found = []
-    for row in conn.execute(
-            f"SELECT ticker, year, quarter, {', '.join(_SEED_ABSENT_COLUMNS)} FROM catalog_financials WHERE form=?",
-            (form,)):
-        key = (str(row["ticker"]).upper(), int(row["year"] or 0), int(row["quarter"] or 0))
-        if key in keys and all(row[column] is None for column in _SEED_ABSENT_COLUMNS):
-            found.append(key)
-    return sorted(found)
+    return frozenset((str(r["ticker"]).upper(), int(r.get("year") or 0), int(r.get("quarter") or 0))
+                     for r in (seed.get("rows") or []) + (seed.get("withdrawn") or [])
+                     if (r.get("form") or seed.get("form") or "NSBU") == form)
 
 
 def bulk_upsert_financials(rows: list[dict], form: str = "NSBU") -> int:
