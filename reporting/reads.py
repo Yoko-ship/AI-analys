@@ -21,14 +21,15 @@ def ready(ticker, standard, period, scope, lang, note):
         lambda: _prepare(financials.resolve_issuer(ticker), standard, period, scope, lang), note)
 
 
-def keep_ready(budget_s=5):
+def keep_ready(budget_s=10):
     """Have the published analyses, and those readers ask for, ready before the
     next reader. One pass works `budget_s` seconds, the next goes on from there.
 
     An analysis that was never published is left to its first reader: making it
     publishes it."""
     until = read_cache.monotonic() + budget_s
-    published = [(ticker, 'nsbu', None, 'separate', lang) for ticker, lang in store.published('nsbu')]
+    published = [(ticker, 'nsbu', None, 'separate', lang)
+                 for ticker, lang in sorted(store.published('nsbu'), key=lambda one: one[1] != 'ru')]  # most readers
     with read_batch.scope():
         for question in read_cache.due(published):
             if read_cache.monotonic() >= until:

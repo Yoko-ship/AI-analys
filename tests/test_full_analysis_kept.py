@@ -101,7 +101,7 @@ def test_another_companys_price_changes_nothing(site):
 
 def test_an_analysis_nobody_confirmed_for_hours_is_not_shown(site):
     site.read()
-    site.clock += 61 * MINUTE
+    site.clock += 181 * MINUTE
     assert site.read() == 2
 
 
@@ -157,7 +157,7 @@ def test_a_kept_analysis_is_made_again_before_a_reader_would_wait(site):
     site.clock += 6 * MINUTE
     reads.keep_ready()
     assert len(site.made) == 3
-    site.clock += 31 * MINUTE
+    site.clock += 121 * MINUTE
     reads.keep_ready()
     assert len(site.made) == 4
     assert site.read() == 4 and len(site.made) == 4
@@ -255,7 +255,7 @@ def test_a_ready_analysis_is_held_back_like_any_other(page):
     assert page.get().json()['n'] == 2, 'shown while the next is made'
     read_cache.settle()
     assert page.get().json()['n'] == 3
-    page.clock += 61 * MINUTE
+    page.clock += 181 * MINUTE
     assert page.get().json()['n'] == 4
 
 
@@ -315,6 +315,46 @@ def test_a_workbook_that_changes_while_it_is_read_is_read_again(site, workbooks)
     site.read()
     assert site.read() == 2
     assert site.read() == 2
+
+
+FILED = {'ok': True, 'parser_version': 'v5', 'financial_revision': 'r1', 'content_sha256': 'c1',
+         'sheets': [{'rows': [1]}], 'warnings': []}
+
+
+@pytest.mark.parametrize('happens', ['read again', 'asked for', 'archived'])
+def test_a_workbook_saved_again_with_nothing_new_drops_nothing(site, workbooks, monkeypatch, happens):
+    """The worker reads each filing again daily, notes when it tried, and moves
+    the oldest of more than 500 to the archive: four of eight companies lost
+    their analysis within ten minutes (production, 2026-12-26 12:42)."""
+    workbooks._set_excel_cache('HMKB', FILED)
+    site.read()
+    if happens == 'read again':
+        workbooks._set_excel_cache('HMKB', dict(FILED))
+    elif happens == 'asked for':
+        assert workbooks.claim_excel_refresh('HMKB', 'r1')
+    else:
+        monkeypatch.setattr(workbooks, 'KEPT', 1)
+        workbooks._set_excel_cache('KVTS', FILED)
+        assert not (workbooks.entries_dir() / workbooks._entry_name('HMKB')).exists()
+    assert site.read() == 1
+    workbooks._set_excel_cache('HMKB', {**FILED, 'content_sha256': 'c2', 'sheets': [{'rows': [2]}]})
+    assert site.read() == 2
+
+
+def test_a_workbook_whose_check_failed_is_part_of_the_answer(site, workbooks):
+    workbooks._set_excel_cache('HMKB', FILED)
+    site.read()
+    workbooks.failed_excel_refresh('HMKB')
+    assert site.read() == 2
+
+
+def test_the_language_most_read_is_prepared_first(monkeypatch):
+    from reporting import reads, store
+    asked = []
+    monkeypatch.setattr(store, 'published', lambda standard: [('A', 'en'), ('A', 'ru'), ('B', 'en'), ('B', 'ru')])
+    monkeypatch.setattr(read_cache, 'due', lambda published: asked.extend((q[0], q[4]) for q in published) or [])
+    reads.keep_ready()
+    assert asked == [('A', 'ru'), ('B', 'ru'), ('A', 'en'), ('B', 'en')]
 
 
 def test_the_answer_says_where_its_time_went(page):

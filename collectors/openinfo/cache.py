@@ -107,26 +107,57 @@ def _save_entry(url: str, entry: dict[str, Any]) -> None:
         collectors_openinfo_settings.logger.exception("excel cache write failed; keeping the previous file")
 
 
-_watched: ContextVar[dict[Path, tuple] | None] = ContextVar('workbooks_read', default=None)
+_watched: ContextVar[dict[str, tuple] | None] = ContextVar('workbooks_read', default=None)
 
 
 @contextmanager
 def watch():
-    """The workbook files read inside, each as it was before its first reading
-    (`file_stamp`), so that what is made of them can tell when one changes."""
-    files: dict[Path, tuple] = {}
-    token = _watched.set(files)
+    """The workbooks read inside, each as it was before its first reading, for
+    `unchanged`: what is made of them can tell when one changes."""
+    read: dict[str, tuple] = {}
+    token = _watched.set(read)
     try:
-        yield files
+        yield read
     finally:
         _watched.reset(token)
 
 
-def _note(path: Path) -> Path:
-    files = _watched.get()
-    if files is not None and path not in files:
-        files[path] = file_stamp(path)
-    return path
+def unchanged(read: dict[str, tuple]) -> bool:
+    """A workbook saved again as it was, or moved to the archive, is the same."""
+    for name, (stamps, content) in list(read.items()):
+        if (now := _stamps(name)) != stamps:
+            if _content(name) != content:
+                return False
+            read[name] = now, content  # not to be read again next time
+    return True
+
+
+def _note(url: str) -> None:
+    read, name = _watched.get(), Path(_entry_name(url)).stem
+    if read is not None and name not in read:
+        read[name] = _stamps(name), _content(name)
+
+
+def _places(name: str) -> tuple[Path, Path]:
+    return entries_dir() / f'{name}.json', _retained_dir() / f'{name}.json.gz'
+
+
+def _stamps(name: str) -> tuple:
+    return tuple(file_stamp(path) for path in _places(name))
+
+
+def _content(name: str) -> str | None:
+    """What readers get of a workbook, whichever place it is in. When it was
+    read, or tried, is not part of it; that the last try failed is."""
+    entry, archived = _places(name)
+    if (item := _load(entry)) is not None:
+        payload, failed = item.get('payload') or {}, item.get('refresh_failed')
+    elif (payload := _load_retained(archived)) is not None:
+        failed = payload.get('refresh_failed')
+    else:
+        return None
+    payload = {key: value for key, value in payload.items() if key not in ('from_cache', 'refresh_failed')}
+    return hashlib.sha256(json.dumps([payload, bool(failed)], sort_keys=True).encode()).hexdigest()
 
 
 def file_stamp(path: Path) -> tuple:
@@ -138,8 +169,13 @@ def file_stamp(path: Path) -> tuple:
 
 
 def _entry(url: str) -> dict[str, Any] | None:
-    """One workbook's entry, parsed again only when its file changes. Never edit it."""
-    path = _note(entries_dir() / _entry_name(url))
+    """One workbook's entry. Never edit it."""
+    _note(url)
+    return _load(entries_dir() / _entry_name(url))
+
+
+def _load(path: Path) -> dict[str, Any] | None:
+    """An entry, parsed again only when its file changes."""
     try:
         stat = path.stat()
         version = (stat.st_ino, stat.st_ctime_ns, stat.st_mtime_ns, stat.st_size)
@@ -217,8 +253,13 @@ def _retained_path(url: str) -> Path:
 
 
 def _read_retained(url: str) -> dict[str, Any] | None:
+    _note(url)
+    return _load_retained(_retained_path(url))
+
+
+def _load_retained(path: Path) -> dict[str, Any] | None:
     try:
-        with gzip.open(_note(_retained_path(url)), 'rt', encoding='utf-8') as archive:
+        with gzip.open(path, 'rt', encoding='utf-8') as archive:
             return json.load(archive)
     except FileNotFoundError:
         return None

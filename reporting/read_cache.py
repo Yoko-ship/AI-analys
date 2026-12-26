@@ -26,12 +26,12 @@ from . import store
 logger = logging.getLogger(__name__)
 CONFIG_DIR = Path(__file__).resolve().parents[1] / 'config'
 # A kept report younger than this is served as it is. An older one is served
-# too, while the next is made behind it: for an hour, or for a quarter of one
+# too, while the next is made behind it: for three hours, or for a quarter of one
 # once the company's own prices have moved.
-FRESH_S, MOVED_S, STALE_S = 5 * 60, 15 * 60, 60 * 60
+FRESH_S, MOVED_S, STALE_S = 5 * 60, 15 * 60, 3 * 60 * 60
 # Reports kept ready are made again at this age; one that could not be made is
 # tried again after an hour; one nobody has asked for in a day is let go.
-REMAKE_S, RETRY_S, ASKED_S = 30 * 60, 60 * 60, 24 * 60 * 60
+REMAKE_S, RETRY_S, ASKED_S = 2 * 60 * 60, 60 * 60, 24 * 60 * 60
 KEPT = 256
 # The next report is begun when the reader has theirs: both share a processor.
 BEHIND_DELAY_S = 2
@@ -44,7 +44,7 @@ _SAVED = {'updated_at', 'last_synced_at'}
 
 class Kept(NamedTuple):
     revision: tuple  # see `_revision`
-    workbooks: dict  # the workbook files it was made of, as they were
+    workbooks: dict  # those it was made of, as they were (`cache.watch`)
     moved: str  # the prices it was made with
     made: float
     report: bytes  # pickled: each reader gets a copy of their own
@@ -212,7 +212,7 @@ def _current(key, revision, note=None):
         note['why'] = 'new'
     elif kept.revision != revision:
         note['why'] = _moved(kept.revision, revision)
-    elif not _unchanged(kept.workbooks):
+    elif not cache.unchanged(kept.workbooks):
         note['why'] = 'workbooks'
     else:
         return kept
@@ -229,10 +229,6 @@ def _moved(was, now):
           if a != b and not (tables and name == 'figures'))])
 
 
-def _unchanged(files):
-    return all(cache.file_stamp(path) == was for path, was in files.items())
-
-
 def _report(kept):
     return pickle.loads(zlib.decompress(kept.report))
 
@@ -245,7 +241,7 @@ def _make(key, issuer, before, revision, build):
         with _lock:
             _entries.pop(key, None)  # the reader must see what it is now
     # Never label an old result with inputs that changed during preparation.
-    elif before == revision() and _unchanged(workbooks):
+    elif before == revision() and cache.unchanged(workbooks):
         kept = Kept(before, workbooks, moved, monotonic(),
                     zlib.compress(pickle.dumps(report), 1), _JSON.dump_json(report, by_alias=True))
         with _lock:
