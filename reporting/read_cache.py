@@ -31,7 +31,7 @@ def get_or_build(issuer, standard, period, scope, lang, build):
     key = digest([issuer, standard, period, scope, lang,
                   os.getenv('SECTOR_ANALYSIS_DB'), os.getenv('ADMIN_CONTROL_DB')])
     with _build_locks[int(key[:8], 16) % len(_build_locks)]:
-        revision = _revision(issuer, standard, scope, lang)
+        revision = _revision(issuer, standard, scope, lang, catalogue_version.shared())
         with _lock:
             entry = _entries.get(key)
             if entry and entry[0] == revision and monotonic() < entry[1]:
@@ -48,16 +48,16 @@ def get_or_build(issuer, standard, period, scope, lang, build):
         return report
 
 
-def _revision(issuer, standard, scope, lang):
-    return digest([_sources(), settings.EXCEL_PARSER_VERSION, settings.EXCEL_CACHE_TTL_SECONDS,
+def _revision(issuer, standard, scope, lang, figures=None):
+    return digest([_sources(figures), settings.EXCEL_PARSER_VERSION, settings.EXCEL_CACHE_TTL_SECONDS,
                    _decisions(issuer, standard, scope, lang)])
 
 
-def _sources():
+def _sources(figures=None):
     workbook = cache._excel_cache_file()
-    paths = [workbook, workbook.with_name(workbook.name + '.filings'), *sorted(CONFIG_DIR.glob('*.json'))]
+    paths = [cache.entries_dir(), workbook.with_name(workbook.name + '.filings'), *sorted(CONFIG_DIR.glob('*.json'))]
     if dbx.backend() != dbx.SQLITE:
-        return [catalogue_version.fingerprint(), [_stamp(path) for path in paths]]
+        return [figures or catalogue_version.fingerprint(), [_stamp(path) for path in paths]]
     for database in (_catalog_db_path(), securities_catalog.DB_PATH):
         paths.extend(Path(str(database) + suffix) for suffix in ('', '-wal', '-journal'))
     return [financials.now().date().isoformat(), [_stamp(path) for path in paths]]

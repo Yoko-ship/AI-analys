@@ -43,9 +43,9 @@ def _load(ticker: str) -> dict[str, dict[str, Any]]:
     """{language: the answer}; empty for one that must be read when asked for."""
     with read_batch.scope():
         issuer = financials.resolve_issuer(ticker)
-        snapshot = financials.financial_snapshot(issuer, "nsbu", None, "separate")
-        if snapshot.get("organization_type") in _DOWNLOADED:
+        if financials.classify_organization(issuer) in _DOWNLOADED:
             return {}
+        snapshot = financials.financial_snapshot(issuer, "nsbu", None, "separate")
         return {lang: summary_card.build(issuer, snapshot, "nsbu", None, "separate", lang) for lang in LANGUAGES}
 
 

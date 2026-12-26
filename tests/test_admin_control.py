@@ -497,6 +497,17 @@ def test_real_filing_fixture_projects_every_ratio_input_with_exact_rows():
         for fact in trace["inputs"]:
             assert fact["source_location"]["row"] > 0 and fact["source_location"]["sheet"]
             assert s.get(c, "documents", fact["document_id"])["source_url"] == "https://openinfo.uz/source-workbook.xlsx"
+        saved = c.execute("SELECT COUNT(*) AS n FROM control_revisions").fetchone()["n"]
+        documents_before = list(s.all_items(c, "documents"))
+    # Each opening of the page makes the report again: nothing new to record.
+    adapters.record_analysis({**report, "generated_at": "2026-08-31T09:00:00+00:00"}, current_version=None)
+    with s.connection() as c:
+        assert c.execute("SELECT COUNT(*) AS n FROM control_revisions").fetchone()["n"] == saved
+        assert list(s.all_items(c, "documents")) == documents_before
+    adapters.record_analysis(report, current_version=report["version"])
+    with s.connection() as c:
+        stages = [step["stage"] for step in next(d for d in s.all_items(c, "documents") if d["id"] == fact["document_id"])["pipeline_journal"]]
+    assert stages == ["SUPERSEDED", "PUBLISHED"], "a real change is still recorded"
 
 
 def _web_user(email, verified=True):

@@ -4,8 +4,6 @@ from collectors.openinfo.cache import (
     _EXCEL_CACHE_LOCK,
     _excel_cache_file,
     _get_excel_cache,
-    _load_excel_cache,
-    _save_excel_cache,
     _set_excel_cache,
 )
 
@@ -98,6 +96,3 @@ from pathlib import Path
 import requests
 from openinfo_http import OPENINFO_PROXY
 from openinfo_http import VERIFY_SSL
-
-from collectors.openinfo.cache import _EXCEL_CACHE_MEMO
-from collectors.openinfo.cache import _shared_excel_cache

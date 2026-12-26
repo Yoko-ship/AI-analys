@@ -10,6 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 import hashlib
 import time
 
+from catalogue import read_batch
 from catalogue.storage import get_catalog_conn
 import dbx
 
@@ -106,6 +107,11 @@ def fingerprint() -> str:
     finally:
         c.close()
     return digest.hexdigest()
+
+
+def shared() -> str:
+    """`fingerprint`, read once for all that one request asks of it."""
+    return read_batch.get('catalogue_version', fingerprint)
 
 
 def clear() -> None:

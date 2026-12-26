@@ -229,6 +229,7 @@ def analyses(monkeypatch):
         return {'organization_type': 'insurance' if issuer['ticker'] == 'INS' else 'bank'}
     monkeypatch.setattr(issuer_analysis_api.financials, 'resolve_issuer', lambda t: {'ticker': t.upper()})
     monkeypatch.setattr(issuer_analysis_api.financials, 'financial_snapshot', snapshot)
+    monkeypatch.setattr(issuer_analysis_api.financials, 'classify_organization', lambda issuer, *_: 'insurance' if issuer['ticker'] == 'INS' else 'bank')
     monkeypatch.setattr(issuer_analysis_api.summary_card, 'build', lambda issuer, _snapshot, standard, period, scope, lang:
                         {'of': issuer['ticker'], 'lang': lang, 'period': period, 'n': len(calls)})
     monkeypatch.setattr(summaries, '_tickers', lambda: ['HMKB', 'BROKEN', 'INS'])
@@ -243,14 +244,14 @@ def test_the_short_analysis_is_ready_in_every_language(analyses):
     from server.company import summaries
     calls, state = analyses
     asyncio.run(summaries.prepare())
-    assert calls == ['HMKB', 'INS'], 'one reading of the figures serves the three languages'
+    assert calls == ['HMKB'], 'one reading of the figures serves the three languages'
     for lang in ('ru', 'uz', 'en'):
         assert client.get(SUMMARY.format('hmkb', lang)).json() == {'of': 'HMKB', 'lang': lang, 'period': None, 'n': 1}
-    assert len(calls) == 2
+    assert len(calls) == 1
     assert client.get(SUMMARY.format('HMKB', 'ru') + '&period=2025').json()['period'] == '2025'
-    assert len(calls) == 3, 'another period is another question'
+    assert len(calls) == 2, 'another period is another question'
     state['floor'] = 'a report was withdrawn'
-    assert client.get(SUMMARY.format('HMKB', 'ru')).json()['n'] == 4
+    assert client.get(SUMMARY.format('HMKB', 'ru')).json()['n'] == 3
 
 
 def test_an_analysis_that_needs_a_download_is_read_when_asked(analyses):
@@ -261,7 +262,7 @@ def test_an_analysis_that_needs_a_download_is_read_when_asked(analyses):
     asyncio.run(summaries.prepare())
     client.get(SUMMARY.format('INS', 'ru'))
     client.get(SUMMARY.format('INS', 'ru'))
-    assert calls.count('INS') == 3
+    assert calls.count('INS') == 2, 'and the background work downloads nothing'
 
 
 def test_one_short_analysis_reads_each_source_once(analyses, monkeypatch):

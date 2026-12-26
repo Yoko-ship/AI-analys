@@ -133,7 +133,8 @@ def test_ready_report_invalidates_changed_inputs(monkeypatch, tmp_path, ready_re
             connection.execute('INSERT INTO sample VALUES (1)')
             connection.commit()
         elif changed == 'workbook':
-            workbook.write_text('{"updated":true}')
+            from collectors.openinfo import cache
+            cache._set_excel_cache('https://openinfo.uz/a.xlsx', {'updated': True})
         elif changed == 'config':
             reviewed.write_text('[{"updated":true}]')
         elif changed == 'hold':

@@ -106,7 +106,7 @@ _org_types: dict[str, tuple[str, dict[str, Any]]] = {}
 
 
 def _filed_org_types(form: str) -> dict[str, Any]:
-    state = catalogue_version.fingerprint()
+    state = catalogue_version.shared()
     kept = _org_types.get(form)
     if kept is None or kept[0] != state:
         kept = _org_types[form] = (state, {ticker: row.get("org_type") for ticker, row in get_all_financials(form).items()})

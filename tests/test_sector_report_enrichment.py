@@ -170,14 +170,11 @@ def test_kasu_annual_reserves_survive_download_cache_turnover(monkeypatch, tmp_p
     def read():
         return catalogue_sources.cached_report_excel_data('KASU', 'NSBU', 2025, 0)
     assert extract_insurance_balance(read()['balance'])['net_insurance_reserves'] == pytest.approx(110200931.38)
-    entries = cache._load_excel_cache()
-    entries[url]['cached_at'] = 1
+    cache._save_entry(url, {**cache._entry(url), 'cached_at': 1})
     if evicted:
-        entries.update({f'other-{i}': {'cached_at': 2} for i in range(499)})
-    cache._save_excel_cache(entries)
-    if evicted:
+        monkeypatch.setattr(cache, 'KEPT', 1)
         cache._set_excel_cache('next', {})
-        assert url not in cache._shared_excel_cache()
+        assert cache._entry(url) is None
     assert cache._get_excel_cache(url) is None
     assert extract_insurance_balance(read()['balance'])['net_insurance_reserves'] == pytest.approx(110200931.38)
     monkeypatch.setattr(catalogue_sources, '_financial_revision', lambda *args: 'corrected-filing')

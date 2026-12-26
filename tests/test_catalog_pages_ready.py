@@ -187,3 +187,20 @@ def test_a_filing_another_process_parsed_is_not_parsed_again(monkeypatch):
     assert [known for known, _ in parallel.each(_parse, versions)] == [False] * 8
     assert set(versions) <= set(snapshots._parsed_forms), 'readers here reuse what was parsed there'
     assert [known for known, _ in parallel.each(_parse, versions)] == [True] * 8, 'and so does the next batch'
+
+
+def test_one_request_checks_the_figures_once(monkeypatch):
+    # Each check reads a dozen tables; one full analysis made three.
+    import catalogue.version as version
+    from catalogue import read_batch
+    from reporting import read_cache
+    checks = []
+    monkeypatch.setattr(version, 'fingerprint', lambda: checks.append(1) or 'same')
+    monkeypatch.setattr(issuer_financials, 'get_all_financials', lambda form: {'KVTS': {'org_type': 'jsc'}})
+    monkeypatch.setattr(read_cache.dbx, 'backend', lambda: 'postgres')
+    issuer = {'id': '1', 'ticker': 'KVTS', 'name': 'KVTS'}
+    monkeypatch.setattr(read_cache, '_decisions', lambda *_: [])
+    with read_batch.scope():
+        read_cache.get_or_build(issuer, 'nsbu', None, 'separate', 'ru',
+                                lambda: ({'type': issuer_financials.classify_organization(issuer)}, True))
+    assert len(checks) == 2, 'before, and again after: figures may change while a report is made'

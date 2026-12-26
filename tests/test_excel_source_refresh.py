@@ -23,7 +23,7 @@ def source(monkeypatch, tmp_path):
     for version in ('cached', 'current'):
         data[version]['parser_version'] = settings.EXCEL_PARSER_VERSION
     monkeypatch.setattr(settings, 'EXCEL_CACHE_PATH', tmp_path / 'cache.json')
-    monkeypatch.setattr(cache, '_EXCEL_CACHE_MEMO', None)
+    cache._parsed.clear()
     monkeypatch.setattr(settings, 'EXCEL_CACHE_TTL_SECONDS', 30 * 86400)
     monkeypatch.setattr(workbooks, '_parse_excel_workbook', lambda content: deepcopy(data['current']))
     return data

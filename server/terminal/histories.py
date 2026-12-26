@@ -28,7 +28,7 @@ def now() -> float:
 def version() -> str:
     """The filing state, read once per batch and before the reports are, so a
     filing that lands meanwhile is read again and never missed."""
-    return read_batch.get("catalogue_version", catalogue_version.fingerprint)
+    return catalogue_version.shared()
 
 
 def get(key: tuple, state: str) -> Any | None:

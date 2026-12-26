@@ -1,5 +1,6 @@
 """Openinfo cache operations with explicit dependencies."""
 from __future__ import annotations
+from collections import OrderedDict
 import copy
 import gzip
 import hashlib
@@ -9,18 +10,21 @@ from pathlib import Path
 import collectors.openinfo.settings as collectors_openinfo_settings
 import json
 import os
+import shutil
 import threading
 import time
+import uuid
 from contextlib import contextmanager
 
 
-_EXCEL_CACHE_LOCK = threading.Lock()
+_EXCEL_CACHE_LOCK = threading.Lock()  # what this process has parsed
+_WRITE_LOCK = threading.Lock()
 
 
 @contextmanager
 def _cache_writer():
     """Serialize read/modify/replace across the web and collector processes."""
-    with _EXCEL_CACHE_LOCK:
+    with _WRITE_LOCK:
         with _excel_cache_file().with_suffix('.lock').open('a+b') as lock:
             if os.name == 'posix':
                 import fcntl
@@ -40,37 +44,101 @@ def _excel_cache_file() -> Path:
     return path
 
 
-def _load_excel_cache() -> dict[str, Any]:
+# One workbook to a file. They were one 39 MB file that every save rewrote and
+# the next reader parsed whole, holding up every other request meanwhile.
+KEPT = 500
+_PARSED_KEPT = 64
+_parsed: OrderedDict[str, tuple[tuple, dict[str, Any]]] = OrderedDict()  # path → (which version of the file, its entry)
+_split_lock = threading.Lock()
 
-    """A private top-level copy for a writer to modify and save."""
 
-    return dict(_shared_excel_cache())
-
-
-def _save_excel_cache(cache: dict[str, Any]) -> None:
-    """Write the parse cache atomically.
-
-    This file reaches ~14 MB. A plain ``write_text`` truncates it first, so a crash,
-    an OOM kill, or a container restart mid-write leaves a half-written JSON that
-    ``_load_excel_cache`` cannot parse — the whole cache silently evaporates and
-    every report is re-fetched and re-parsed from openinfo. Writing to a sibling
-    temp file and renaming makes the swap a single atomic operation: readers see
-    either the old complete file or the new one, never a partial one.
-    """
+def entries_dir() -> Path:
     path = _excel_cache_file()
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    folder = path.with_name(path.name + '.entries')
+    if not folder.exists():
+        with _split_lock:
+            if not folder.exists():
+                _split(path, folder)
+    return folder
+
+
+def _split(path: Path, folder: Path) -> None:
+    """Once: give each workbook of the old single file a file of its own. The
+    old one stays as it is, for a return to the previous release."""
     try:
-        with tmp.open("w", encoding="utf-8") as fh:
-            json.dump(cache, fh, ensure_ascii=False)
+        entries = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        entries = {}
+    draft = folder.with_name(f'{folder.name}.{uuid.uuid4().hex}.tmp')
+    draft.mkdir()
+    for url, entry in (entries.items() if isinstance(entries, dict) else ()):
+        _write(draft / _entry_name(url), entry)
+    try:
+        draft.rename(folder)
+    except OSError:  # another process was first
+        shutil.rmtree(draft, ignore_errors=True)
+
+
+def _entry_name(url: str) -> str:
+    return hashlib.sha256(url.encode()).hexdigest() + '.json'
+
+
+def _write(path: Path, entry: dict[str, Any]) -> None:
+    """Whole or not at all: a reader never sees half a file. Its time is when
+    the workbook was read, which is what decides who leaves first."""
+    tmp = path.with_name(f'{path.name}.{uuid.uuid4().hex}.tmp')
+    try:
+        with tmp.open('w', encoding='utf-8') as fh:
+            fh.write(json.dumps(entry, ensure_ascii=False))
             fh.flush()
             os.fsync(fh.fileno())  # rename is only atomic once the bytes are down
-        os.replace(tmp, path)  # atomic within a filesystem, and overwrites on Windows
+        read_at = float(entry.get('cached_at') or 0)
+        os.utime(tmp, (read_at, read_at))
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _save_entry(url: str, entry: dict[str, Any]) -> None:
+    try:
+        _write(entries_dir() / _entry_name(url), entry)
     except Exception:
         collectors_openinfo_settings.logger.exception("excel cache write failed; keeping the previous file")
+
+
+def _entry(url: str) -> dict[str, Any] | None:
+    """One workbook's entry, parsed again only when its file changes. Never edit it."""
+    path = entries_dir() / _entry_name(url)
+    try:
+        stat = path.stat()
+        version = (stat.st_ino, stat.st_ctime_ns, stat.st_mtime_ns, stat.st_size)
+        with _EXCEL_CACHE_LOCK:
+            kept = _parsed.get(str(path))
+            if kept and kept[0] == version:
+                _parsed.move_to_end(str(path))
+                return kept[1]
+        entry = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(entry, dict):
+        return None
+    with _EXCEL_CACHE_LOCK:
+        _parsed[str(path)] = (version, entry)
+        while len(_parsed) > _PARSED_KEPT:
+            _parsed.popitem(last=False)
+    return entry
+
+
+def _drop_oldest() -> None:
+    """Keep the folder bounded. Catalog-bound filings remain available to
+    offline readers after unrelated downloads evict them."""
+    files = sorted(entries_dir().glob('*.json'), key=lambda path: path.stat().st_mtime)
+    for path in files[:-KEPT]:
         try:
-            tmp.unlink(missing_ok=True)
-        except OSError:
-            pass
+            _retain(_retained_dir() / (path.stem + '.json.gz'), json.loads(path.read_text(encoding='utf-8')))
+        except ValueError:
+            pass  # unreadable: nothing to retain
+        path.unlink(missing_ok=True)
 
 
 def _get_excel_cache(url: str) -> dict[str, Any] | None:
@@ -79,9 +147,7 @@ def _get_excel_cache(url: str) -> dict[str, Any] | None:
 
         return None
 
-    with _EXCEL_CACHE_LOCK:
-
-        item = _shared_excel_cache().get(url)
+    item = _entry(url)
 
     if not item:
 
@@ -110,10 +176,13 @@ def _get_excel_cache(url: str) -> dict[str, Any] | None:
     return None
 
 
-def _retained_path(url: str) -> Path:
+def _retained_dir() -> Path:
     cache_path = _excel_cache_file()
-    name = hashlib.sha256(url.encode()).hexdigest()
-    return cache_path.with_name(cache_path.name + '.filings') / (name + '.json.gz')
+    return cache_path.with_name(cache_path.name + '.filings')
+
+
+def _retained_path(url: str) -> Path:
+    return _retained_dir() / (hashlib.sha256(url.encode()).hexdigest() + '.json.gz')
 
 
 def _read_retained(url: str) -> dict[str, Any] | None:
@@ -127,12 +196,11 @@ def _read_retained(url: str) -> dict[str, Any] | None:
         return None
 
 
-def _retain_filing(url: str, entry: dict[str, Any]) -> None:
+def _retain(path: Path, entry: dict[str, Any]) -> None:
     payload = entry.get('payload') or {}
     if not (payload.get('ok') and payload.get('financial_revision') and payload.get('content_sha256')
             and payload.get('parser_version') and payload.get('sheets') and not payload.get('warnings')):
         return
-    path = _retained_path(url)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix('.tmp')
     try:
@@ -148,14 +216,13 @@ def retained_filing_workbook(url: str) -> dict[str, Any] | None:
     """Offline evidence for a catalog revision. Downloaders still honor the cache TTL."""
     if collectors_openinfo_settings.EXCEL_CACHE_TTL_SECONDS <= 0:
         return None
-    with _EXCEL_CACHE_LOCK:
-        current = _shared_excel_cache().get(url)
-        if current is None:
-            return _read_retained(url)
-        payload = current.get('payload') or {}
-        if payload.get('financial_revision') and payload.get('content_sha256'):
-            return {**copy.deepcopy(payload), 'from_cache': True, 'refresh_failed': bool(current.get('refresh_failed'))}
-        return None
+    current = _entry(url)
+    if current is None:
+        return _read_retained(url)
+    payload = current.get('payload') or {}
+    if payload.get('financial_revision') and payload.get('content_sha256'):
+        return {**copy.deepcopy(payload), 'from_cache': True, 'refresh_failed': bool(current.get('refresh_failed'))}
+    return None
 
 
 def _same_filing_source(previous: dict[str, Any], incoming: dict[str, Any]) -> bool:
@@ -183,81 +250,43 @@ def _set_excel_cache(url: str, payload: dict[str, Any], *, existing_only: bool =
     cached_payload = dict(payload)
     cached_payload["from_cache"] = False
     with _cache_writer():
-        cache = _load_excel_cache()
-        previous = cache.get(url) or {}
+        previous = _entry(url) or {}
         if not cached_payload.get('financial_revision'):
             old = previous.get('payload') if previous else _read_retained(url)
             if old and _same_filing_source(old, cached_payload):
                 cached_payload['financial_revision'] = old['financial_revision']
         if existing_only and not previous:
             if cached_payload.get('financial_revision'):
-                _retain_filing(url, {'payload': cached_payload})
+                _retain(_retained_path(url), {'payload': cached_payload})
             else:
                 _retained_path(url).unlink(missing_ok=True)
             return
-        cache[url] = {**previous, "cached_at": time.time(), "payload": cached_payload,
-                      "refresh_failed": False}
+        _save_entry(url, {**previous, "cached_at": time.time(), "payload": cached_payload,
+                          "refresh_failed": False})
         # A newer observation supersedes any retained version of this URL.
         _retained_path(url).unlink(missing_ok=True)
-        # Keep the frequently rewritten file bounded. Catalog-bound filings
-        # remain available to offline readers after unrelated downloads evict them.
-        if len(cache) > 500:
-            ordered = sorted(cache.items(), key=lambda pair: pair[1].get("cached_at", 0))
-            for evicted_url, entry in ordered[:-500]:
-                _retain_filing(evicted_url, entry)
-            cache = dict(ordered[-500:])
-        _save_excel_cache(cache)
+        _drop_oldest()
 
 
 def excel_refresh_due(url: str) -> bool:
     """Recheck same-URL replacements daily, even if headline figures agree."""
-    with _EXCEL_CACHE_LOCK:
-        item = _shared_excel_cache().get(url) or {}
-        return time.time() - float(item.get('cached_at') or 0) >= 86400
+    return time.time() - float((_entry(url) or {}).get('cached_at') or 0) >= 86400
 
 
 def claim_excel_refresh(url: str, revision: str | None = None) -> bool:
     """At most one repair request per URL/revision/hour, including failures."""
     with _cache_writer():
-        cache = _load_excel_cache()
-        item = cache.get(url)
+        item = _entry(url)
         if not item:
             return True
         if (item.get('refresh_revision') == revision
                 and time.time() - item.get('refresh_attempt_at', 0) < 3600):
             return False
-        cache[url] = {**item, 'refresh_attempt_at': time.time(), 'refresh_revision': revision}
-        _save_excel_cache(cache)
+        _save_entry(url, {**item, 'refresh_attempt_at': time.time(), 'refresh_revision': revision})
     return True
 
 
 def failed_excel_refresh(url: str) -> None:
     with _cache_writer():
-        cache = _load_excel_cache()
-        if url in cache:
-            cache[url] = {**cache[url], 'refresh_failed': True}
-            _save_excel_cache(cache)
-
-
-_EXCEL_CACHE_MEMO: tuple[tuple[str, int, int], dict[str, Any]] | None = None
-
-
-def _shared_excel_cache() -> dict[str, Any]:
-    """The parsed cache, re-read only when the file changes. Never mutate it."""
-    global _EXCEL_CACHE_MEMO
-    path = _excel_cache_file()
-    try:
-        stat = path.stat()
-    except FileNotFoundError:
-        return {}
-    key = (str(path), stat.st_mtime_ns, stat.st_size)
-    if _EXCEL_CACHE_MEMO is not None and _EXCEL_CACHE_MEMO[0] == key:
-        return _EXCEL_CACHE_MEMO[1]
-    try:
-        cache = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
-        return {}
-    if not isinstance(cache, dict):
-        return {}
-    _EXCEL_CACHE_MEMO = (key, cache)
-    return cache
+        if (item := _entry(url)) is not None:
+            _save_entry(url, {**item, 'refresh_failed': True})

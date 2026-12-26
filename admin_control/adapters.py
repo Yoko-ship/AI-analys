@@ -167,9 +167,10 @@ def record_analysis(report, *, current_version):
                   "blockers": trace_blockers, "warnings": warnings, "analysis_id": report["version"]})
         validated = report.get("status") == "available" and not blockers
         status = ("PUBLISHED" if current_version == report["version"] else "SUPERSEDED") if validated else "BLOCKED"
+        known = s.get(c, "analyses", report["version"], False) or {}
         item = {"id": report["version"], "ticker": ticker, "title": report.get("headline"), "status": status,
                 "standard": report["standard"].upper(), "period": report.get("period"), "language": report.get("language"),
-                "created_at": report.get("generated_at") or s.now(), "eligible_run": report.get("status") in {"available", "quality_blocked", "mapping_failed"},
+                "created_at": known.get("created_at") or report.get("generated_at") or s.now(), "eligible_run": report.get("status") in {"available", "quality_blocked", "mapping_failed"},
                 "blockers": blockers, "warnings": warnings, "headline": report.get("headline"), "paragraphs": report.get("paragraphs", []),
                 "verdict": report.get("verdict"), "issues": report.get("analytical_issues", []), "signals": report.get("analytical_signals", []),
                 "facts": facts, "sources": report.get("sources", []), "template_resolution": report.get("template_resolution"),
@@ -191,12 +192,13 @@ def record_analysis(report, *, current_version):
             stage = ("PUBLISHED" if validated and status == "PUBLISHED"
                      else "SUPERSEDED" if validated else "NEEDS_REVIEW")
             stamp = s.now()
-            journal = [*document.get("pipeline_journal", []), {"stage": stage, "at": stamp}]
-            updated = s.put(c, "documents", {
-                **document, "used_in_analysis": True, "verified": validated,
-                "pipeline_stage": stage, "pipeline_stage_at": stamp,
-                "pipeline_journal": journal[-100:],
-            })
+            updated = {**document, "used_in_analysis": True, "verified": validated}
+            # Every opening of a page can bring the same report again. Only a
+            # new stage is history; the repeats pushed the real steps out of it.
+            if document.get("pipeline_stage") != stage:
+                journal = [*document.get("pipeline_journal", []), {"stage": stage, "at": stamp}]
+                updated.update(pipeline_stage=stage, pipeline_stage_at=stamp, pipeline_journal=journal[-100:])
+            updated = s.put(c, "documents", updated)
             coverage(c, updated)
         for code in blockers:
             incident(c, code, report["version"], stage="analysis", evidence={"ticker": ticker, "analysis_id": report["version"]})
