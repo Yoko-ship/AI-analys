@@ -83,6 +83,32 @@ simulate pacing and retry clocks instead of sleeping in real time, and assert
 the requested delays. Run targeted development checks before a full suite when
 tests are part of the task.
 
+# Work in parallel
+
+- **Run the full backend suite in parts at the same time:**
+
+  ```sh
+  .venv/bin/python scripts/test_parallel.py
+  ```
+
+  It runs the same tests in four pytest processes and fails if any part fails.
+  Use fewer (`-n 2`) when memory is short. With a shared PostgreSQL test
+  database, use plain `pytest`. If a test fails only in parallel, find out what
+  it shares with the others; do not just skip it. Compare failures with those of
+  the unchanged code before calling them old.
+- **Use sub-agents only for a big job with separate parts,** two or three at a
+  time: checking different pages, reading different areas of the code, or an
+  independent review before a release. Do small fixes, and the search for one
+  cause, yourself.
+  - Give each agent the goal, the files to read, what is already known and what
+    it must not touch.
+  - Agents that change files each work in their own git worktree, on files no
+    other agent changes.
+  - Agents do not push or release. The main agent checks their results itself,
+    joins the changes, and runs the full suite once on the joined code.
+  - Do not run full suites or timing measurements in several agents at once: they
+    share one computer and spoil each other's results.
+
 # Browser checks during feature implementation
 
 Run browser tests for the feature being implemented before declaring it done,
