@@ -104,6 +104,7 @@ async def _catalog_warm_once() -> None:
     anyone opens a tab that reads them, and rebuild whichever fell behind."""
     from server.bonds import prepared as bonds
     from server.catalog import issuer_service, peer_pack
+    from server.company import chart_events
     from server.comparison import prepared as comparison
     from server.market import multiples
     from server.news import prepared as news
@@ -111,7 +112,7 @@ async def _catalog_warm_once() -> None:
 
     for name, read in (("multiples", multiples.prepare), ("news", news.prepare), ("bond list", bonds.prepare),
                        ("market table", market_table.aread), ("peer pack", peer_pack.abuild),
-                       ("quality list", issuer_service.aregistry), ("comparison", comparison.prepare)):
+                       ("quality list", issuer_service.aregistry), ("comparison", comparison.prepare), ("chart badges", chart_events.prepare)):
         try:
             await read()
         except Exception:  # noqa: BLE001 — the next pass, or the first reader, tries again

@@ -112,7 +112,8 @@ def test_a_seeded_period_takes_no_other_filing_in_its_place(tmp_path, monkeypatc
     seeded_database(tmp_path, monkeypatch, seed=seed, reports=[('TEST', last - 1, 0, 'annual')])
     fetched = parse_with(monkeypatch, {})
     monkeypatch.setattr(refresh, '_latest_excel_report', lambda *args, **kwargs: {'year': last, 'quarter': 0})
-    refresh.refresh_financials_cache(ttl_days=0, sync_missing=False, limit=1000)
+    # Not 0 days: once the clock passed a second, the row was due by its age as well.
+    refresh.refresh_financials_cache(ttl_days=1, sync_missing=False, limit=1000)
     assert fetched == [('TEST', last - 1, 0)]
 
 

@@ -16,6 +16,7 @@ from catalogue.parsing import extract_insurance_balance
 from catalogue.sources import fetch_report_excel_data
 from catalogue.snapshots import get_all_financials, get_financials_series, get_financials_series_quarterly
 from catalogue.market_store import get_all_quotes, get_all_trade_stats
+import catalogue.version as catalogue_version
 from catalogue.read_batch import get as read_once
 from catalogue.ratios import get_all_ratios_cached as get_all_ratios
 from catalogue.filings import get_company_index, get_company_reports
@@ -99,6 +100,23 @@ def snapshot_hash(value: Any) -> str:
 def normal_name(value: Any) -> str:
     return re.sub(r"[^a-z0-9а-яёўқғҳ]+", " ", str(value or "").lower()).strip()
 
+# form → (the state of the figures, {ticker: the type its latest filing states}).
+# Reading them takes the whole market's figures: most of one company's report.
+_org_types: dict[str, tuple[str, dict[str, Any]]] = {}
+
+
+def _filed_org_types(form: str) -> dict[str, Any]:
+    state = catalogue_version.fingerprint()
+    kept = _org_types.get(form)
+    if kept is None or kept[0] != state:
+        kept = _org_types[form] = (state, {ticker: row.get("org_type") for ticker, row in get_all_financials(form).items()})
+    return kept[1]
+
+
+def clear() -> None:
+    _org_types.clear()
+
+
 def classify_organization(issuer: dict[str, Any], standard: str = "nsbu") -> str:
     """Resolve the legal/reporting type before choosing metrics or prose.
 
@@ -107,8 +125,7 @@ def classify_organization(issuer: dict[str, Any], standard: str = "nsbu") -> str
     explicitly and is therefore preferred over name-based fallbacks.
     """
     form = standard_form(standard)
-    latest = read_once(("latest_financials", form), lambda: get_all_financials(form)).get(issuer["ticker"]) or {}
-    explicit = str(latest.get("org_type") or "").strip().lower()
+    explicit = str(read_once(("filed_org_types", form), lambda: _filed_org_types(form)).get(issuer["ticker"]) or "").strip().lower()
     aliases = {
         "jsc": "non_financial",
         "bank": "bank",

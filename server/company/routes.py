@@ -234,9 +234,9 @@ def api_company_splits(ticker: str) -> dict[str, Any]:
 @router.get("/api/company/{ticker}/chart-events")
 async def api_company_chart_events(request: Request, ticker: str) -> Response:
     """Dividends and filed reports, dated, for the badges on the price charts."""
-    from .chart_events import load
+    from .chart_events import read
     ticker = ticker.strip().upper()
-    items = await asyncio.to_thread(load, ticker)
+    items = await read(ticker)
     return http._etag_json(request, {"ok": True, "ticker": ticker, "items": items}, max_age=300)
 
 

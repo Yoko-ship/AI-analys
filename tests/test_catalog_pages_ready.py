@@ -89,6 +89,9 @@ def test_pages_drawn_while_a_filing_arrived_are_not_kept_for_the_new_state(site,
 
 # ------------------------------------------------------------- the analysis
 def test_one_companys_report_reads_the_market_once(monkeypatch):
+    import catalogue.version as version
+    state = ['monday']
+    monkeypatch.setattr(version, 'fingerprint', lambda: state[0])
     calls = []
     monkeypatch.setattr(issuer_financials, 'get_all_financials', lambda form: calls.append(form) or {'KVTS': {'org_type': 'jsc'}})
     issuer = {'ticker': 'KVTS', 'name': 'Kvarts'}
@@ -98,7 +101,10 @@ def test_one_companys_report_reads_the_market_once(monkeypatch):
         issuer_financials.classify_organization(issuer, 'ifrs')
     assert calls == ['NSBU', 'MSFO']
     issuer_financials.classify_organization(issuer)
-    assert len(calls) == 3, 'the next request reads again'
+    assert len(calls) == 2, 'nor for the next company while the figures stand'
+    state[0] = 'tuesday'
+    issuer_financials.classify_organization(issuer)
+    assert len(calls) == 3
 
 
 @pytest.fixture

@@ -3,10 +3,14 @@
 Read-only over what the collectors already stored. An event without a proven
 date or amount is left out: a badge promises a fact at that point of the chart.
 """
+import asyncio
 from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 import logging
+
+from server import parallel
+from server.last_good import LastGood, Partial
 
 logger = logging.getLogger(__name__)
 
@@ -206,3 +210,53 @@ def load(ticker, today=None):
     except Exception:  # noqa: BLE001
         logger.exception('report badges failed for %s', ticker)
     return sorted(events, key=lambda e: (e['date'], e['type']))
+
+
+# The badges of every share, made in the background when a filing or a dividend
+# comes in: a company's page asks for them with a dozen other things at once.
+def _state():
+    """(what the badges are made of, the decisions that withdraw a figure)."""
+    import catalogue.version as version
+    from catalogue.storage import get_catalog_conn
+    conn = get_catalog_conn()
+    try:
+        paid = tuple(dict(conn.execute("SELECT COUNT(*) AS n, MAX(updated_at) AS at FROM catalog_dividends").fetchone()).values())
+    finally:
+        conn.close()
+    return (version.fingerprint(), paid), version.reviews()
+
+
+def _tickers():
+    from securities_catalog import get_securities_map
+    return sorted(t for t, s in get_securities_map().items()
+                  if 'bond' not in {s.get('security_type'), str(s.get('type') or '').lower()})
+
+
+def _load(ticker):
+    from catalogue.read_batch import scope
+    with scope():
+        return load(ticker)
+
+
+def _load_all():
+    tickers = _tickers()
+    answers = dict(zip(tickers, parallel.each(_load, tickers)))
+    ready = {ticker: items for ticker, (items, error) in answers.items() if not error}
+    return ready if len(ready) == len(tickers) else Partial(ready)
+
+
+_all = LastGood(_load_all)
+
+
+async def prepare():
+    await _all.aget(*await asyncio.to_thread(_state))
+
+
+async def read(ticker):
+    """One share's badges: the prepared ones, or read now when it has none."""
+    ready = _all.peek((await asyncio.to_thread(_state))[1])
+    return ready[ticker] if ready and ticker in ready else await asyncio.to_thread(_load, ticker)
+
+
+def clear():
+    _all.clear()

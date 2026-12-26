@@ -131,6 +131,7 @@ def test_the_bond_list_is_served_while_the_next_one_is_prepared(monkeypatch):
 def test_the_pages_are_prepared_before_anyone_opens_them(monkeypatch):
     from server.bonds import prepared as bonds
     from server.catalog import issuer_service, peer_pack
+    from server.company import chart_events
     from server.comparison import prepared as comparison
     from server.market import multiples
     from server.news import prepared as news
@@ -148,5 +149,55 @@ def test_the_pages_are_prepared_before_anyone_opens_them(monkeypatch):
     monkeypatch.setattr(news, 'prepare', ready('news', fails=True))
     monkeypatch.setattr(bonds, 'prepare', ready('bonds'))
     monkeypatch.setattr(comparison, 'prepare', ready('comparison'))
+    monkeypatch.setattr(chart_events, 'prepare', ready('badges'))
     asyncio.run(jobs._catalog_warm_once())
-    assert {'news', 'bonds', 'comparison'} <= set(done)
+    assert {'news', 'bonds', 'comparison', 'badges'} <= set(done)
+
+
+# ----------------------------------------------------------- a company's page
+@pytest.fixture
+def badges(monkeypatch):
+    from server.company import chart_events
+    calls, state = [], {'key': 'k', 'floor': 'f'}
+    monkeypatch.setattr(chart_events, 'load', lambda ticker: calls.append(ticker) or [{'type': 'report', 'n': len(calls)}])
+    monkeypatch.setattr(chart_events, '_tickers', lambda: ['HMKB', 'UZTL'])
+    monkeypatch.setattr(chart_events, '_state', lambda: (state['key'], state['floor']))
+    chart_events.clear()
+    yield calls, state
+    chart_events.clear()
+
+
+def _badges(ticker):
+    return client.get(f'/api/company/{ticker}/chart-events').json()['items']
+
+
+def test_chart_badges_are_ready_before_the_page_is_opened(badges):
+    from server.company import chart_events
+    calls, state = badges
+    asyncio.run(chart_events.prepare())
+    assert calls == ['HMKB', 'UZTL']
+    assert _badges('uztl') == [{'type': 'report', 'n': 2}] and len(calls) == 2
+    assert _badges('NEW') and calls[2:] == ['NEW'], 'one that is not prepared is read when asked for'
+    state['floor'] = 'a figure was withdrawn'
+    assert _badges('HMKB')[0]['n'] == 4, 'never from the list made before the decision'
+
+
+def test_one_broken_company_leaves_the_other_badges(badges, monkeypatch):
+    from server.company import chart_events
+    calls, _ = badges
+    monkeypatch.setattr(chart_events, 'load', lambda ticker: 1 / 0 if ticker == 'HMKB' else calls.append(ticker) or [])
+    asyncio.run(chart_events.prepare())
+    assert _badges('UZTL') == [] and calls == ['UZTL']
+
+
+def test_a_new_dividend_moves_the_badges(tmp_path, monkeypatch):
+    from catalogue.storage import get_catalog_conn
+    from server.company import chart_events
+    monkeypatch.setenv('CATALOG_DB_PATH', str(tmp_path / 'badges.db'))
+    before = chart_events._state()
+    conn = get_catalog_conn()
+    with conn:
+        conn.execute("INSERT INTO catalog_dividends (ticker, filing_id, decision_date, ordinary_amount) VALUES ('T', '1', '2026-01-02', 5)")
+    conn.close()
+    after = chart_events._state()
+    assert after[0] != before[0] and after[1] == before[1]
