@@ -84,6 +84,14 @@ for (const width of [1440, 390]) {
   });
 }
 
+for (const [language, hint] of [['ru', 'Листайте, чтобы увидеть всю площадь'], ['uz', 'Butun maydonni ko‘rish uchun pastga suring'], ['en', 'Scroll to see the whole square']]) {
+  test(`the hint tells what scrolling does, ${language}`, async ({ page }) => {
+    await setupGuestLanding(page, { language });
+    await page.goto('/');
+    await expect(page.locator('.landing-story').getByText(hint)).toBeVisible();
+  });
+}
+
 test('the photo draws back from 1.14 to 1 as the reader scrolls', async ({ page }) => {
   await setupGuestLanding(page);
   await page.goto('/');
