@@ -100,12 +100,13 @@ CATALOG_WARM_INTERVAL_S = 60
 
 
 async def _catalog_warm_once() -> None:
-    """Have the market table, the peer pack and the quality list ready before
+    """Have the multiples, the market table, the peer pack and the quality list ready before
     anyone opens a tab that reads them, and rebuild whichever fell behind."""
     from server.catalog import issuer_service, peer_pack
+    from server.market import multiples
     from server.terminal import market_table
 
-    for name, read in (("market table", market_table.aread), ("peer pack", peer_pack.abuild),
+    for name, read in (("multiples", multiples.prepare), ("market table", market_table.aread), ("peer pack", peer_pack.abuild),
                        ("quality list", issuer_service.aregistry)):
         try:
             await read()

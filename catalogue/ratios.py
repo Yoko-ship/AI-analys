@@ -336,6 +336,14 @@ _ratios_cache: tuple[float, dict[str, dict[str, Any]]] | None = None
 _ratios_cache_lock = threading.Lock()
 
 
+_revision = 0
+
+
+def revision() -> int:
+    """Moves with every write this process makes to what the ratios are read from."""
+    return _revision
+
+
 def _ratios_cached() -> dict[str, dict[str, Any]]:
     global _ratios_cache
     now = time.monotonic()
@@ -350,9 +358,10 @@ def _ratios_cached() -> dict[str, dict[str, Any]]:
 
 def invalidate_ratios_cache() -> None:
     """Drop the memo — called after any write that changes the fact store."""
-    global _ratios_cache
+    global _ratios_cache, _revision
     with _ratios_cache_lock:
         _ratios_cache = None
+        _revision += 1
 
 
 def _cached_balance(balance_period: Any, total_assets: Any,

@@ -28,34 +28,36 @@ import server.market.board as market_board
 # selection is no longer a caller's choice.
 
 
-async def _market_inputs(ticker: str | None = None) -> dict[str, Any]:
+def _stored_inputs():
+    """What the inputs read from storage, in the order `_combine` takes it."""
+    return (securities_store.get_securities_map, catalogue_snapshots.get_all_financials,
+            catalogue_ratios.get_all_ratios_cached, catalogue_market_store.get_all_listings,
+            catalogue_market_store.get_all_trade_stats)
+
+
+async def _market_inputs() -> dict[str, Any]:
     """Board, catalog, statements and ratios — fetched once, shared by every
     screen below so they cannot disagree about what exists."""
     loop = asyncio.get_running_loop()
-    requested = str(ticker or "").strip().upper()
-    if requested:
-        # A company page needs one equity issuer, not a fresh rebuild of both
-        # market boards. The stock board is already warmed on startup and its
-        # short cache is the same snapshot the page header reads.
-        shares = await market_board._cached_market_board("stock")
-        bonds = {"stocks": []}
-    else:
-        # The market landing page requests several dependent endpoints in
-        # parallel (instruments, summary and multiples).  Sending each one to
-        # _build_board made a single first visit issue six identical remote
-        # /stocks calls, which could exhaust the proxy timeout when the feed or
-        # SQLite was briefly slow.  The board cache is lock-coalesced, so all
-        # readers now share the same stock and bond snapshots for its short TTL.
-        shares, bonds = await asyncio.gather(
-            market_board._cached_market_board("stock"), market_board._cached_market_board("bond"),
-        )
-    securities, financials, ratios, listings, stats = await asyncio.gather(
-        loop.run_in_executor(None, securities_store.get_securities_map),
-        loop.run_in_executor(None, catalogue_snapshots.get_all_financials),
-        loop.run_in_executor(None, catalogue_ratios.get_all_ratios_cached),
-        loop.run_in_executor(None, catalogue_market_store.get_all_listings),
-        loop.run_in_executor(None, catalogue_market_store.get_all_trade_stats),
+    # The market landing page requests several dependent endpoints in
+    # parallel (instruments, summary and multiples).  Sending each one to
+    # _build_board made a single first visit issue six identical remote
+    # /stocks calls, which could exhaust the proxy timeout when the feed or
+    # SQLite was briefly slow.  The board cache is lock-coalesced, so all
+    # readers now share the same stock and bond snapshots for its short TTL.
+    shares, bonds = await asyncio.gather(
+        market_board._cached_market_board("stock"), market_board._cached_market_board("bond"),
     )
+    return _combine(shares, bonds, *await asyncio.gather(
+        *(loop.run_in_executor(None, read) for read in _stored_inputs())))
+
+
+def read_inputs(shares: dict[str, Any], bonds: dict[str, Any]) -> dict[str, Any]:
+    """`_market_inputs` for boards already at hand. Blocking."""
+    return _combine(shares, bonds, *(read() for read in _stored_inputs()))
+
+
+def _combine(shares, bonds, securities, financials, ratios, listings, stats) -> dict[str, Any]:
     board = list(shares.get("stocks") or []) + list(bonds.get("stocks") or [])
     # Statement sums are stored in thousands of UZS; scale at the boundary so
     # every division below is like-for-like against a full-UZS market cap.
@@ -92,28 +94,6 @@ async def _market_inputs(ticker: str | None = None) -> dict[str, Any]:
         day = instruments._norm_day(row.get("last_trade_date"))
         if day and (trade_date is None or day > trade_date):
             trade_date = day
-    if requested:
-        catalog_rows = [
-            {"ticker": str(key).upper(), **(value or {})}
-            for key, value in securities.items()
-        ]
-        issuer_tickers = next((
-            {str(row.get("ticker") or "").upper() for row in rows}
-            for rows in fundamentals.group_by_issuer(catalog_rows).values()
-            if any(str(row.get("ticker") or "").upper() == requested for row in rows)
-        ), {requested})
-        board = [row for row in board
-                 if str(row.get("ticker") or "").upper() in issuer_tickers]
-        securities = {key: value for key, value in securities.items()
-                      if str(key).upper() in issuer_tickers}
-        financials = {key: value for key, value in financials.items()
-                      if str(key).upper() in issuer_tickers}
-        ratios = {key: value for key, value in ratios.items()
-                  if str(key).upper() in issuer_tickers}
-        listings = {key: value for key, value in listings.items()
-                    if str(key).upper() in issuer_tickers}
-        stats = {key: value for key, value in stats.items()
-                 if str(key).upper() in issuer_tickers}
     return {"board": board, "securities": securities, "financials": financials,
             "ratios": ratios, "listings": listings, "stats": stats,
             "trade_date": trade_date.isoformat() if trade_date else None}

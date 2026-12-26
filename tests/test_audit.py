@@ -850,13 +850,13 @@ class TestBlockingSuppression:
 def test_a_finished_audit_run_changes_the_multiples_cache_key(clean_store):
     """The multiples payload carries the auditor's withholding; a run must not
     be hidden behind a cached board until the next trade."""
-    from server.market import routes
+    from server.market import multiples
 
     store, _ = clean_store
-    before = routes._audit_version()
+    before = multiples._audit_version()
     run = store.start_run("pytest")
     store.finish_run(run, status="ok", instruments=0, rules_run=0, counts={}, duration_ms=0)
-    assert routes._audit_version() != before
+    assert multiples._audit_version() != before
 
 
 def test_the_audit_reads_every_filed_period_from_2015(monkeypatch):

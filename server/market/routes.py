@@ -14,7 +14,6 @@ import market_audit
 from typing import Any
 from typing import Literal
 import asyncio
-import cache_layer
 import corporate_actions
 import formulas
 import fundamentals
@@ -36,6 +35,7 @@ import server.http as http
 import server.market.board as market_board
 import server.market.dates as market_dates
 import server.market.history as market_history
+import server.market.multiples as market_multiples
 import server.market.valuations as market_valuations
 import server.settings as settings
 from server.auth.access import _require_admin_user
@@ -332,32 +332,6 @@ async def api_market_ratios() -> dict[str, Any]:
     }
     return http._json_safe({"ok": True, "count": len(ratios), "ratios": ratios})
 
-def _audit_version() -> str:
-    """The latest audit run, as a cache-key part; an audit outage is a constant."""
-    try:
-        from audit import latest_run
-
-        run = latest_run() or {}
-        return str(run.get("id") or run.get("run_id") or "") + str(run.get("finished_at") or "")
-    except Exception:  # noqa: BLE001 — publication must survive an audit outage
-        return "none"
-
-
-def _multiples_answer(inputs: dict[str, Any], requested: str | None) -> dict[str, Any]:
-    """The multiples of these inputs, kept until one of them changes. Blocking:
-    reads the audit's run and the findings that withhold a figure."""
-    # The session date alone is insufficient: a corrected statement or
-    # share count can arrive before the next trade.  The dependency hash
-    # makes that correction miss the old cache immediately.
-    input_version = public_contract.market_inputs_version(inputs)
-    # The payload carries the auditor's withholding, so a finished audit run
-    # must miss the cache too: otherwise a figure the auditor took off stays
-    # published (or a fixed one stays withheld) until the next trade.
-    cache_key = cache_layer.key(f"market:multiples:{requested or 'all'}", inputs["trade_date"] or "none",
-                                input_version, _audit_version())
-    return cache_layer.cached(cache_key, lambda: market_valuations._multiples_payload(inputs))
-
-
 @router.get("/api/market/multiples")
 async def api_market_multiples(request: Request, view: Literal["full", "board"] = "full",
                                ticker: str | None = None) -> Response:
@@ -370,24 +344,8 @@ async def api_market_multiples(request: Request, view: Literal["full", "board"] 
     trace = obs.Trace(endpoint="market/multiples")
     try:
         requested = str(ticker or "").strip().upper() or None
-        inputs = await market_valuations._market_inputs(requested)
-        trace.step("inputs", instruments=len(inputs["board"]),
-                   financials=len(inputs["financials"]), ratios=len(inputs["ratios"]))
-        payload = await asyncio.to_thread(_multiples_answer, inputs, requested)
-        if requested:
-            selected = [row for row in payload["items"]
-                        if str(row.get("ticker") or "").upper() == requested]
-            issuer_keys = {row.get("issuer") for row in selected}
-            payload = {
-                **payload,
-                "count": len(selected),
-                "issuers": len(issuer_keys),
-                "items": selected,
-                "by_issuer": {
-                    key: value for key, value in payload.get("by_issuer", {}).items()
-                    if key in issuer_keys
-                },
-            }
+        payload = await market_multiples.aread()
+        payload = market_multiples.of(payload, requested) if requested else dict(payload)
         suppressed = sum(1 for r in payload["items"]
                          if not (r.get("validation") or {}).get("valid", True))
         if view == "board":
