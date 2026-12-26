@@ -114,6 +114,7 @@ def report_on_postgres(monkeypatch):
         'status': 'available', 'ratios': [{'value': 1}], 'data_quality': []})
     monkeypatch.setattr(service, 'public_report', deepcopy)
     monkeypatch.setattr(read_cache.dbx, 'backend', lambda: dbx.POSTGRES)
+    monkeypatch.setattr(read_cache, '_prices', lambda issuer: 'the same')
     monkeypatch.setattr(read_cache.catalogue_version, 'fingerprint', lambda: state['key'])
     monkeypatch.setattr(read_cache, '_decisions', lambda issuer, standard, scope, lang: state.get('decision'))
     read_cache._entries.clear()
@@ -198,6 +199,7 @@ def test_one_request_checks_the_figures_once(monkeypatch):
     monkeypatch.setattr(version, 'fingerprint', lambda: checks.append(1) or 'same')
     monkeypatch.setattr(issuer_financials, 'get_all_financials', lambda form: {'KVTS': {'org_type': 'jsc'}})
     monkeypatch.setattr(read_cache.dbx, 'backend', lambda: 'postgres')
+    monkeypatch.setattr(read_cache, '_prices', lambda issuer: 'the same')
     issuer = {'id': '1', 'ticker': 'KVTS', 'name': 'KVTS'}
     monkeypatch.setattr(read_cache, '_decisions', lambda *_: [])
     with read_batch.scope():

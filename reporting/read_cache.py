@@ -1,24 +1,55 @@
 """Reuse completed reports while their saved inputs and review decisions agree."""
 from collections import OrderedDict
-from copy import deepcopy
-from pathlib import Path
-from threading import RLock
-from time import monotonic
+from contextvars import Context
+import logging
 import os
+from pathlib import Path
+import pickle
+from threading import Lock, RLock, Thread
+from time import monotonic
+from typing import NamedTuple
 
 import dbx
 import issuer_financials as financials
 import securities_catalog
 from admin_control import rules
+from catalogue import market_store, read_batch
 import catalogue.version as catalogue_version
 from catalogue.storage import _catalog_db_path
 from collectors.openinfo import cache, settings
 from financial_analysis.sector_numbers import digest
 from . import store
 
+logger = logging.getLogger(__name__)
 CONFIG_DIR = Path(__file__).resolve().parents[1] / 'config'
-_entries = OrderedDict()
+# A kept report younger than this is served as it is. An older one is served
+# too, while the next is made behind it: for an hour, or for a quarter of one
+# once the company's own prices have moved.
+FRESH_S, MOVED_S, STALE_S = 5 * 60, 15 * 60, 60 * 60
+# Reports kept ready are made again at this age; one that could not be made is
+# tried again after an hour; one nobody has asked for in a day is let go.
+REMAKE_S, RETRY_S, ASKED_S = 30 * 60, 60 * 60, 24 * 60 * 60
+KEPT = 256
+# What trading and repeated saves change in an issuer. The rest says which
+# question is asked: with the time of a save in it, each refresh of the market
+# board made every report another question.
+_PRICES = {'last_price', 'close_price', 'last_trade_date', 'max_volume', 'max_volume_date', 'max_quantity'}
+_SAVED = {'updated_at', 'last_synced_at'}
+
+
+class Kept(NamedTuple):
+    revision: str
+    moved: str  # the prices it was made with
+    made: float
+    report: bytes  # pickled: each reader gets a copy of their own
+
+
+_entries: OrderedDict[str, Kept] = OrderedDict()
+_asked: dict[tuple, float] = {}  # (ticker, standard, period, scope, lang) → when a reader last did
+_due: dict[tuple, float] = {}  # the same → when `due` names it again
+_behind: dict[str, Thread] = {}
 _lock = RLock()
+_one_behind = Lock()
 _build_locks = [RLock() for _ in range(32)]
 
 
@@ -26,26 +57,148 @@ def get_or_build(issuer, standard, period, scope, lang, build):
     # File revisions cover SQLite writers in other processes, including imports.
     # PostgreSQL has no file to look at: there the catalogue's own key stands for
     # the figures, and it covers the issuer's separate NSBU filings only.
-    if dbx.backend() != dbx.SQLITE and (standard, scope) != ('nsbu', 'separate'):
+    if not _covered(standard, scope):
         return build()[0]
-    key = digest([issuer, standard, period, scope, lang,
-                  os.getenv('SECTOR_ANALYSIS_DB'), os.getenv('ADMIN_CONTROL_DB')])
+    key = _key(issuer, standard, period, scope, lang)
+    with _lock:
+        _asked[issuer['ticker'], standard, period, scope, lang] = monotonic()
+    revision = lambda: _revision(issuer, standard, scope, lang)
+    now = _revision(issuer, standard, scope, lang, catalogue_version.shared())
+    kept = _current(key, now)
+    if kept and (age := monotonic() - kept.made) > FRESH_S:
+        if age > STALE_S or (age > MOVED_S and kept.moved != _prices(issuer)):
+            kept = None
+        else:
+            _make_behind(key, issuer, revision, build)
+    if kept:
+        return pickle.loads(kept.report)
+    lock = _build_locks[int(key[:8], 16) % len(_build_locks)]
+    if not lock.acquire(blocking=False):
+        lock.acquire()
+        now = revision()  # it may have changed while another reader's was made
+    try:
+        kept = _current(key, now)
+        if kept and monotonic() - kept.made <= FRESH_S:
+            return pickle.loads(kept.report)
+        return _make(key, issuer, now, revision, build)[0]
+    finally:
+        lock.release()
+
+
+def refresh(issuer, standard, period, scope, lang, build):
+    """Make a report nobody is waiting for, if the kept one is no longer good.
+    False: it cannot be kept as things stand."""
+    key = _key(issuer, standard, period, scope, lang)
+    revision = lambda: _revision(issuer, standard, scope, lang)
+    now = _revision(issuer, standard, scope, lang, catalogue_version.shared())
+    kept = _current(key, now)
+    age = monotonic() - kept.made if kept else None
+    if kept and (age <= FRESH_S or (age <= REMAKE_S and kept.moved == _prices(issuer))):
+        return True
     with _build_locks[int(key[:8], 16) % len(_build_locks)]:
-        revision = _revision(issuer, standard, scope, lang, catalogue_version.shared())
+        kept = _current(key, now)
+        if kept and monotonic() - kept.made <= FRESH_S:
+            return True  # a reader's was made meanwhile
+        return _make(key, issuer, now, revision, build)[1]
+
+
+def due(published):
+    """The questions to keep answered, longest unchecked first: those readers
+    ask, and those with a published report."""
+    at = monotonic()
+    with _lock:
+        for question in [q for q, asked in _asked.items() if at - asked > ASKED_S]:
+            del _asked[question]
+        wanted = [q for q in dict.fromkeys([*_asked, *published]) if _covered(q[1], q[3])][:KEPT]
+        for question in _due.keys() - set(wanted):
+            del _due[question]
+        return sorted((q for q in wanted if _due.get(q, 0) <= at), key=lambda q: _due.get(q, 0))
+
+
+def checked(question, ready):
+    with _lock:
+        _due[question] = monotonic() + (FRESH_S if ready else RETRY_S)
+
+
+def settle():
+    """Wait for the reports being made behind readers."""
+    for thread in list(_behind.values()):
+        thread.join()
+
+
+def clear():
+    settle()
+    with _lock:
+        for kept in (_entries, _asked, _due):
+            kept.clear()
+
+
+def _covered(standard, scope):
+    return dbx.backend() == dbx.SQLITE or (standard, scope) == ('nsbu', 'separate')
+
+
+def _key(issuer, standard, period, scope, lang):
+    volatile = _PRICES | _SAVED
+    identity = {name: {k: v for k, v in value.items() if k not in volatile} if isinstance(value, dict) else value
+                for name, value in issuer.items()}
+    return digest([identity, standard, period, scope, lang,
+                   os.getenv('SECTOR_ANALYSIS_DB'), os.getenv('ADMIN_CONTROL_DB')])
+
+
+def _current(key, revision):
+    with _lock:
+        kept = _entries.get(key)
+        if kept is None or kept.revision != revision:
+            return None
+        _entries.move_to_end(key)
+        return kept
+
+
+def _make(key, issuer, before, revision, build):
+    moved = _prices(issuer)
+    report, complete = build()
+    if not complete:
         with _lock:
-            entry = _entries.get(key)
-            if entry and entry[0] == revision and monotonic() < entry[1]:
-                _entries.move_to_end(key)
-                return deepcopy(entry[2])
-        report, complete = build()
-        # Never label an old result with inputs that changed during preparation.
-        if complete and revision == _revision(issuer, standard, scope, lang):
+            _entries.pop(key, None)  # the reader must see what it is now
+    # Never label an old result with inputs that changed during preparation.
+    elif before == revision():
+        with _lock:
+            _entries[key] = Kept(before, moved, monotonic(), pickle.dumps(report))
+            _entries.move_to_end(key)
+            while len(_entries) > KEPT:
+                _entries.popitem(last=False)
+    return report, complete
+
+
+def _make_behind(key, issuer, revision, build):
+    def run():
+        try:
+            with _one_behind, _build_locks[int(key[:8], 16) % len(_build_locks)], read_batch.scope():
+                _make(key, issuer, revision(), revision, build)
+        except Exception:  # the kept report stands; the next reader tries again
+            logger.exception('remaking the analysis of %s failed', issuer['ticker'])
+        finally:
             with _lock:
-                _entries[key] = (revision, monotonic() + 300, deepcopy(report))
-                _entries.move_to_end(key)
-                while len(_entries) > 128:
-                    _entries.popitem(last=False)
-        return report
+                _behind.pop(key, None)
+
+    with _lock:
+        if key in _behind:
+            return
+        # A context of its own: not the request's batch of what it has read.
+        _behind[key] = Thread(target=Context().run, args=(run,), name='analysis-behind', daemon=True)
+        _behind[key].start()
+
+
+def _prices(issuer):
+    """The company's own prices and share counts, all classes of its shares."""
+    tickers = {issuer['ticker'], *(issuer.get('tickers') or ())}
+    family = str(issuer.get('isin') or '')[:7]
+    own = lambda row: row.get('ticker') in tickers or (family and str(row.get('isin') or '').startswith(family))
+    rows = [{k: v for k, v in row.items() if k not in _SAVED}
+            for stored in (market_store.get_all_quotes(), market_store.get_all_listings())
+            for row in stored.values() if own(row)]
+    security = issuer.get('security') or {}
+    return digest([sorted(map(str, rows)), {k: str(security.get(k)) for k in sorted(_PRICES)}])
 
 
 def _revision(issuer, standard, scope, lang, figures=None):

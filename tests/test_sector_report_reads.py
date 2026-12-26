@@ -84,8 +84,13 @@ def test_ready_report_expires_without_sleep(monkeypatch, ready_report):
     monkeypatch.setattr(read_cache, 'monotonic', lambda: clock[0])
     issuer = {'id': '538', 'ticker': 'ODMP'}
     reads.read_report(issuer, 'nsbu', None, 'separate', 'ru')
-    clock[0] += 301
+    clock[0] += 299
     reads.read_report(issuer, 'nsbu', None, 'separate', 'ru')
+    read_cache.settle()
+    assert len(ready_report) == 1
+    clock[0] += 2
+    reads.read_report(issuer, 'nsbu', None, 'separate', 'ru')
+    read_cache.settle()
     assert len(ready_report) == 2
 
 

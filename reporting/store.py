@@ -222,6 +222,14 @@ def latest_publication(issuer_id, language, standard, scope='separate'):
     return json.loads(row["payload"]) if row else None
 
 
+def published(standard):
+    """(ticker, language) of each published report of separate statements."""
+    with connect() as connection:
+        return [(row["ticker"], row["language"]) for row in connection.execute(
+            "SELECT r.ticker, p.language FROM sector_publications p JOIN sector_runs r ON r.version=p.version "
+            "WHERE p.standard=? ORDER BY r.ticker, p.language", (standard,)).fetchall()]
+
+
 def publication_state():
     """Changes when a report is published, withdrawn or held."""
     with connect() as connection:

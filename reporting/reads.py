@@ -1,15 +1,40 @@
 """Prepare public reports from saved sources; workers own source downloads."""
 import json
+import logging
 from datetime import date
 
 import catalogue.sources as sources
+import issuer_financials as financials
 import sector_report_service as service
+from catalogue import read_batch
 from . import read_cache, store
 
 
 def read_report(issuer, standard, period, scope, lang):
     return read_cache.get_or_build(issuer, standard, period, scope, lang,
         lambda: _prepare(issuer, standard, period, scope, lang))
+
+
+def keep_ready(budget_s=5):
+    """Have the published analyses, and those readers ask for, ready before the
+    next reader. One pass works `budget_s` seconds, the next goes on from there.
+
+    An analysis that was never published is left to its first reader: making it
+    publishes it."""
+    until = read_cache.monotonic() + budget_s
+    published = [(ticker, 'nsbu', None, 'separate', lang) for ticker, lang in store.published('nsbu')]
+    with read_batch.scope():
+        for question in read_cache.due(published):
+            if read_cache.monotonic() >= until:
+                return
+            ticker, *asked = question
+            ready = False
+            try:
+                issuer = financials.resolve_issuer(ticker)
+                ready = read_cache.refresh(issuer, *asked, lambda: _prepare(issuer, *asked))
+            except Exception:
+                logging.getLogger(__name__).exception('preparing the analysis of %s failed', ticker)
+            read_cache.checked(question, ready)
 
 
 def _prepare(issuer, standard, period, scope, lang):
