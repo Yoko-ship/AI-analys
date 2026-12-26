@@ -38,6 +38,9 @@ function taken(row, metric, field, lang) {
 
 const withheld = (row, reason, lang) => ({ ...row, ...settled, ...meaning(row.metric_code, lang), value: null, unified: { text: '—', missing: true }, reason_text: reason });
 
+/** Why a figure is not here yet: `awaited` is 'loading' or 'failed'. */
+export const awaitedText = (awaited, lang) => awaited === 'loading' ? words(lang, 'Загрузка…', 'Yuklanmoqda…', 'Loading…') : words(lang, 'Не удалось загрузить показатель. Обновите экран.', 'Ko‘rsatkich yuklanmadi. Ekranni yangilang.', 'Could not load this figure. Refresh the screen.');
+
 /** The site's figure withheld because the balance does not add up, or null. ROE says so when P/B has no price to stand on. */
 export function refutedBalance(own) {
   const roe = own?.('roe'), pb = own?.('pb');
@@ -49,7 +52,8 @@ export function refutedBalance(own) {
  * it has none, undefined where it does not count this field; leave it out for an
  * earlier report, another standard or another scope. `on` is the owner's switch.
  * `awaited` is 'loading' or 'failed' while the site's figures are not here: a
- * multiple of the filing's own must not stand in for them meanwhile.
+ * multiple of the filing's own must not stand in for them meanwhile, nor a
+ * figure on an equity the site may be withholding.
  */
 export function unifiedReportRatios(rows, { on, own, awaited, period, lang }) {
   if (!on || !rows) return rows;
@@ -59,8 +63,7 @@ export function unifiedReportRatios(rows, { on, own, awaited, period, lang }) {
     if (metric !== undefined) return taken(row, metric || { value: null, mark: 'no_data', marks: ['no_data'] }, field, lang);
     if (book && ON_EQUITY.has(row.metric_code)) return taken(row, { ...book, value: null }, 'pb', lang);
     const scaled = SCALED.test(row.formula || '') && interim(row.period || period);
-    if (awaited && (scaled || MULTIPLES.has(field))) return withheld(row, awaited === 'loading' ? words(lang, 'Загрузка…', 'Yuklanmoqda…', 'Loading…')
-      : words(lang, 'Не удалось загрузить показатель. Обновите экран.', 'Ko‘rsatkich yuklanmadi. Ekranni yangilang.', 'Could not load this figure. Refresh the screen.'), lang);
+    if (awaited && (scaled || MULTIPLES.has(field) || ON_EQUITY.has(row.metric_code))) return withheld(row, awaitedText(awaited, lang), lang);
     if (scaled) return withheld(row, words(lang, 'Отчёт не за полный год. Этот показатель считается только за 12 месяцев.',
         'Hisobot to‘liq yil uchun emas. Bu ko‘rsatkich faqat 12 oy uchun hisoblanadi.', 'The report does not cover a full year. This figure is only counted over 12 months.'), lang);
     const estimate = row.estimate && { ...row.estimate, label: words(lang, 'по текущему числу акций', 'joriy aksiyalar soni bo‘yicha', 'on current shares'),

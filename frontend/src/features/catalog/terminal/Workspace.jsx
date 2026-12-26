@@ -172,7 +172,7 @@ export const AnalyticsScreen = React.memo(function AnalyticsScreen({ticker,form,
     {!summary&&<p className="terminal-context">{snap.period||"—"} · {form} · {reportScopeLabel(scope,lang)} · UZS</p>}
     {summary?<>
       {error && <p role="alert" className="terminal-empty">{words(lang,'Не удалось загрузить показатели.','Ko‘rsatkichlar yuklanmadi.','Could not load metrics.')}</p>}
-      <SummaryScreen ticker={ticker} form={form} scope={scope} lang={lang} snapshot={snap} fromYear={fromYear} bankData={data?.cbu} bankHistory={data?.cbu_history}/>
+      <SummaryScreen ticker={ticker} form={form} scope={scope} lang={lang} snapshot={snap} loading={!data} failed={!!error} fromYear={fromYear} bankData={data?.cbu} bankHistory={data?.cbu_history}/>
     </>:<>
       <SectorMetrics key={ticker+form+scope} ticker={ticker} form={form} scope={scope} lang={lang} bank={data?{cbu:data.cbu,sector:data.sector}:null} snapshot={snap} loading={!data} failed={!!error}/>
       <State data={data} error={error} lang={lang}>
@@ -365,7 +365,7 @@ function SectorMetrics({ticker,form,scope,lang,summary,bank,snapshot,loading,fai
         <p className="terminal-context">{summary
           ?<>{words(lang,'Последний разобранный отчёт','Oxirgi tahlil qilingan hisobot','Latest analysed filing')}: {data?.period||'—'} · {reportScopeLabel(data?.scope||filingScope,lang)}</>
           :[data?.issuer?.name,data?.issuer?.ticker||ticker,
-            `${words(lang,'последний разобранный отчёт','oxirgi tahlil qilingan hisobot','latest analysed filing')} ${data?.period||'—'}`,
+            `${period?words(lang,'разобранный отчёт','tahlil qilingan hisobot','analysed filing'):words(lang,'последний разобранный отчёт','oxirgi tahlil qilingan hisobot','latest analysed filing')} ${data?.period||'—'}`,
             reportScopeLabel(data?.scope||filingScope,lang)].filter(Boolean).join(' · ')}</p>
         {/* Which filing is shown sits with the line that names it; the view switch keeps the corner. */}
         {!summary&&form==='NSBU'&&<div className="terminal-controls">

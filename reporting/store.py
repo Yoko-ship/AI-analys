@@ -149,7 +149,8 @@ def record_report(report):
             "WHERE p.issuer_id=? AND p.language=? AND p.standard=?", key).fetchone()
         if prior:
             prior_report = json.loads(prior["payload"])
-            if report.get('source_refresh_failed'):
+            # Not for an earlier filing the reader picked: the latest report would stand under its period.
+            if report.get('source_refresh_failed') and str(report.get('financial_as_of') or '') >= str(prior_report.get('financial_as_of') or ''):
                 # A timeout must not promote a mixture of a new catalogue and
                 # an older workbook over the last verified publication.
                 prior_report['source_refresh_failed'] = True

@@ -195,6 +195,21 @@ def test_failed_refresh_does_not_replace_last_verified_publication(monkeypatch, 
     assert store.latest_publication('17', 'ru', 'nsbu')['version'] == 'verified-iptb'
 
 
+def test_the_latest_report_does_not_stand_in_for_an_earlier_one_the_reader_picked(monkeypatch, tmp_path):
+    from reporting import store
+    monkeypatch.setenv('SECTOR_ANALYSIS_DB', str(tmp_path / 'reports.db'))
+    latest = {'version': 'latest', 'issuer': {'id': '17', 'ticker': 'IPTB'}, 'language': 'ru', 'standard': 'nsbu',
+              'period': '2026Q3', 'status': 'available', 'financial_as_of': '2026-09-30', 'availability': {}, 'data_quality': []}
+    store.record_report(deepcopy(latest))
+    earlier = {**deepcopy(latest), 'version': 'earlier', 'period': '2025Q3', 'financial_as_of': '2025-09-30', 'source_refresh_failed': True}
+    shown = store.record_report(earlier)
+    assert (shown['period'], shown['status'], shown['availability']['reason_code']) == ('2025Q3', 'stale', 'source_refresh_failed')
+    assert store.latest_publication('17', 'ru', 'nsbu')['version'] == 'latest'
+    # A newer filing that would not load still leaves the last good report in place.
+    newer = {**deepcopy(latest), 'version': 'newer', 'period': '2026', 'financial_as_of': '2026-12-31', 'source_refresh_failed': True}
+    assert store.record_report(newer)['version'] == 'latest'
+
+
 def test_first_report_with_failed_refresh_is_not_published_as_verified(monkeypatch, tmp_path):
     from reporting import store
     monkeypatch.setenv('SECTOR_ANALYSIS_DB', str(tmp_path / 'reports.db'))

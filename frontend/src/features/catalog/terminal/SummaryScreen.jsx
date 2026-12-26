@@ -7,7 +7,7 @@ import {useScreenData} from './TerminalPanels.jsx';
 import {SummaryHistory} from './SummaryHistory.jsx';
 import {BankOverview} from './BankOverview.jsx';
 import {markedDisplay,periodLabel} from '../../../lib/metricMarks.js';
-import {unifiedReportRatios} from '../../../lib/unifiedReportRatios.js';
+import {awaitedText,unifiedReportRatios} from '../../../lib/unifiedReportRatios.js';
 import {useSiteSwitches} from '../../../lib/siteSwitches.js';
 import './summaryScreen.css';
 
@@ -20,7 +20,7 @@ const LABELS={revenue:['Выручка','Tushum','Revenue'],interest_income:['П
   equity_to_assets:['Капитал / активы','Kapital / aktivlar','Equity / assets'],loans_to_deposits:['Кредиты / депозиты','Kreditlar / depozitlar','Loans / deposits'],
   cost_to_income:['Операционные расходы / чистый доход','Operatsion xarajatlar / sof daromad','Operating costs / net income before costs']};
 
-export function SummaryScreen({ticker,form,scope,lang,snapshot={},fromYear=2020,bankData,bankHistory}) {
+export function SummaryScreen({ticker,form,scope,lang,snapshot={},loading,failed,fromYear=2020,bankData,bankHistory}) {
   const switches=useSiteSwitches();
   const {data:filed,error}=useScreenData(`/api/v1/issuers/${encodeURIComponent(ticker)}/ai-report?standard=${form==='MSFO'?'ifrs':'nsbu'}&scope=${scope}&lang=${lang}`,{ticker,form,func:'SUM'});
   // The cards state the filing's own period, so its margins stay; ROE comes from the unified row (summaryKpis), and a scaled one is withheld.
@@ -28,6 +28,9 @@ export function SummaryScreen({ticker,form,scope,lang,snapshot={},fromYear=2020,
   const t=(ru,uz,en)=>words(lang,ru,uz,en);
   const fmt=n=>n==null?'—':Number(n).toLocaleString(lang==='en'?'en-US':'ru-RU',{maximumFractionDigits:2});
   const kpis=summaryKpis(report,snapshot);
+  // Both stand on an equity the site may be withholding: until it says so, neither is shown.
+  const awaited=switches.metrics==='new'&&form==='NSBU'&&scope==='separate'&&(failed?'failed':loading&&'loading');
+  const waits=card=>awaited&&['roe','equity_to_assets'].includes(card.key);
   const available=['available','stale'].includes(report?.status);
   const hasFigures=kpis.cards.some(card=>card.value!=null);
   if(report&&!available&&!hasFigures&&!error)return <section className="terminal-summary">
@@ -43,8 +46,8 @@ export function SummaryScreen({ticker,form,scope,lang,snapshot={},fromYear=2020,
     {hasFigures&&<dl className="terminal-summary-kpis">{kpis.cards.map(card=>{
       const own=card.metric?markedDisplay(card.metric,2,'%',lang):null;
       return <div key={card.key} title={own?.note||own?.missing?own.title:undefined}>
-      <dt>{card.key==='roe'&&own?'ROE':words(lang,...LABELS[card.key])}</dt><dd>{own?own.text:<>{fmt(card.unit==='UZS'&&card.value!=null?card.value/1e9:card.value)}{card.value!=null&&card.unit==='%'?'%':''}</>}</dd>
-      <small>{own?[own.note,periodLabel(card.metric.period,lang)].filter(Boolean).join(' · '):<>{reportPeriodLabel(card.period,lang)} · {card.unit==='UZS'?t('млрд сумов','mlrd so‘m','billion som'):card.unit==='ratio'?'×':card.unit==='UZS/share'?t('сумов на акцию','so‘m/aksiya','som per share'):card.unit}</>}</small>
+      <dt>{card.key==='roe'&&own?'ROE':words(lang,...LABELS[card.key])}</dt><dd>{waits(card)?'—':own?own.text:<>{fmt(card.unit==='UZS'&&card.value!=null?card.value/1e9:card.value)}{card.value!=null&&card.unit==='%'?'%':''}</>}</dd>
+      <small>{waits(card)?awaitedText(awaited,lang):own?[own.note,periodLabel(card.metric.period,lang)].filter(Boolean).join(' · '):<>{reportPeriodLabel(card.period,lang)} · {card.unit==='UZS'?t('млрд сумов','mlrd so‘m','billion som'):card.unit==='ratio'?'×':card.unit==='UZS/share'?t('сумов на акцию','so‘m/aksiya','som per share'):card.unit}</>}</small>
     </div>;})}</dl>}
     {kpis.kind==='fund'&&report?.valuation?.blocked_reason&&<p className="terminal-warning">{report.valuation.blocked_reason==='SHARE_BASIS_NOT_RECONCILED'?t('Нужна сверка количества и номинала акций. NAV на акцию и цена/NAV недоступны.','Aksiyalar soni va nominalini tekshirish kerak. Bir aksiya NAVi va narx/NAV mavjud emas.','Share count and nominal value must be reconciled. NAV per share and price/NAV are unavailable.'):t('Цена/NAV недоступна: нет подходящей проверенной котировки на дату оценки.','Narx/NAV mavjud emas: baholash sanasiga mos tekshirilgan narx yo‘q.','Price/NAV is unavailable: no suitable verified quote for the valuation date.')}</p>}
     <div className="terminal-summary-narrative">
