@@ -16,7 +16,8 @@ from unified import periods, status
 
 TURNOVER, ROCE = 'total_asset_turnover', 'return_to_capital_employed'
 FIELDS = ('current_ratio', 'quick_ratio', 'debt_ratio', TURNOVER, ROCE)
-# A bank's balance has no current part and its income is no turnover (ТЗ §4).
+# A bank's income is no turnover (ТЗ §4) and its balance has no current part. A lender on the company form
+# does file one (IQMK): only the turnover is withheld from it, the rest is counted as filed.
 NOT_FOR_BANKS = frozenset({'current_ratio', 'quick_ratio', TURNOVER, ROCE})
 THOUSANDS = 1000  # the record counts in millions of sum, a filing calculation in thousands
 
@@ -85,7 +86,7 @@ def ratios(table: dict[str, dict], records: dict[str, dict] | None, today: date 
         calcs = dict(row.get('calculations') or {})
         for field in FIELDS:
             calc = calcs.get(field)
-            if record and (calc is None or (record.get('kind') == 'bank' and field in NOT_FOR_BANKS)):
+            if record and (calc is None or (record.get('kind') == 'bank' and field == TURNOVER)):
                 calcs[field] = _absent(field, record)
                 row.pop(field, None)
             elif calc is None or field not in (TURNOVER, ROCE):

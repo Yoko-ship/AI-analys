@@ -81,6 +81,16 @@ def test_a_full_year_past_its_term_is_an_old_report_even_without_a_record(today,
 
 def test_no_cell_is_left_without_a_reason():
     """A bank has no current part of a balance and no turnover (ТЗ §4); an enterprise's absent line is said."""
-    bank, plain = coefficients.ratios(table(), record(kind='bank'), TODAY)['AAA'], coefficients.ratios({}, record(kind='industry'), TODAY)['AAA']
+    bank, plain = coefficients.ratios({}, record(kind='bank'), TODAY)['AAA'], coefficients.ratios({}, record(kind='industry'), TODAY)['AAA']
     assert T not in bank and all(bank['calculations'][f]['reason_code'] == 'BANK' for f in coefficients.NOT_FOR_BANKS)
     assert set(plain['calculations']) == set(coefficients.FIELDS) and all(c['mark'] == 'no_data' for c in plain['calculations'].values())
+
+
+def test_a_lender_on_the_company_form_loses_only_its_turnover():
+    # IQMK is a bank by its trade and files current assets like a company: 848.88 is counted, not withheld.
+    filed = table()
+    filed['AAA']['current_ratio'] = 848.88
+    filed['AAA']['calculations']['current_ratio'] = calc(848.88, '2026Q3', False, {'current_assets': 84888, 'current_liabilities': 100}, 'current_assets / current_liabilities')
+    got = coefficients.ratios(filed, record(kind='bank'), TODAY)['AAA']
+    assert got['current_ratio'] == 848.88 and got[R] is not None
+    assert T not in got and got['calculations'][T]['reason_code'] == 'BANK'
