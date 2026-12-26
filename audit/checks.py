@@ -414,7 +414,7 @@ def fin_13(ctx: AuditContext):
 def fin_14(ctx: AuditContext):
     """A nought that is a gap: the same line is filled in the reports beside it."""
     for ticker, x in _line_checks(ctx, "zeros"):
-        yield Finding("FIN-14", f"строка {x['line']} равна нулю за {x['label']}, а в соседних отчётах заполнена", ticker,
+        yield Finding("FIN-14", f"строка «{x.get('name') or x['line']}» равна нулю за {x['label']}, а в соседних отчётах заполнена", ticker,
                       f"zero:{x['line']}:{x['period']}", x.get("before") or x.get("after"), 0.0, None, dict(x))
 
 
@@ -439,7 +439,7 @@ def _fin_15(ticker: str, stmt: dict[str, Any]):
 def fin_16(ctx: AuditContext):
     """A total filed at nought over parts that are not."""
     for ticker, x in _line_checks(ctx, "empty_totals"):
-        yield Finding("FIN-16", f"итог {x['line']} за {x['label']} равен нулю, сумма слагаемых {_mln(x['computed'])} млн сум",
+        yield Finding("FIN-16", f"итог «{x.get('name') or x['line']}» за {x['label']} равен нулю, сумма слагаемых {_mln(x['computed'])} млн сум",
                       ticker, f"empty_total:{x['line']}:{x['period']}", x["computed"], 0.0, None, dict(x))
 
 
@@ -513,7 +513,7 @@ def _year_closes(ctx: AuditContext):
         yield Finding("FIN-21" if x["factor"] else "FIN-23", text, ticker, f"close:{x['year']}A", lead["agreed"] / 1e3, lead["filed"] / 1e3,
                       lead["filed"] / lead["agreed"] if lead["agreed"] else None,
                       {"period": f"{x['year']}A", "label": x["year"], "factor": x["factor"], "culprit": x["culprit"],
-                       "compared": x["compared"], "reports": lead["reports"], "of": lead["of"],
+                       "compared": x["compared"], "kept": x["kept"] if x["factor"] else [], "reports": lead["reports"], "of": lead["of"],
                        "proposal": [{"line": line["line"], "label": line["label"], "filed": line["filed"],
                                      "says": line["agreed"], "value": filed_lines.shifted(line["filed"], x["factor"])}
                                     for line in lines] if x["factor"] else [],
@@ -695,10 +695,15 @@ def calc_04(ctx: AuditContext):
                       ticker, f"one_off:{x['end']}", None, x["reserves"], None, x)
 
 
+METRIC_NAMES = {"gm": "валовая маржа", "om": "операционная маржа", "nm": "чистая маржа", "roe": "ROE", "roa": "ROA", "nim": "NIM",
+                "cir": "расходы к доходам", "cor": "стоимость риска", "yl": "доходность кредитов", "yiea": "доходность активов",
+                "cof": "стоимость фондирования", "spr": "спред", "nis": "доля непроцентных доходов"}
+
+
 @check("CALC-05")
 def calc_05(ctx: AuditContext):
     for ticker, x in _calculated(ctx, "CALC-05"):
-        yield Finding("CALC-05", f"{x['metric']} = {x['value']:.0f}%: несопоставимо", ticker, f"incomparable:{x['metric']}",
+        yield Finding("CALC-05", f"{METRIC_NAMES.get(x['metric'], x['metric'])} {x['value']:.0f}%: несопоставимо", ticker, f"incomparable:{x['metric']}",
                       300.0, x["value"], None, x)
 
 

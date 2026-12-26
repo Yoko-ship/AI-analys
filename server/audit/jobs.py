@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from company_catalog import COMPANY_SECTORS
 from typing import Any
+from catalogue import filings
 import asyncio
 import bonds
 import formulas
@@ -9,6 +10,7 @@ import fundamentals
 import heatmap
 import instruments
 import invariants
+import json
 import provenance
 import server.http as http
 import server.market.history as market_history
@@ -129,12 +131,17 @@ def _statements():
     """Every filed period's balance totals for FIN-01; an unreadable statement
     store leaves the rule nothing to check rather than failing the run."""
     try:
-        from server.audit import statements
+        from server.audit import review, statements
 
-        return statements.collect()
+        found = statements.collect()
     except Exception:  # noqa: BLE001
         http.logger.exception("audit statements unavailable")
         return {}
+    try:  # the run's summary only: failing to keep it must not empty the run
+        filings.set_state(review.CHECKED_KEY, json.dumps(statements.checked(found)))
+    except Exception:  # noqa: BLE001
+        http.logger.exception("audit summary not kept")
+    return found
 
 
 _audit_lock = threading.Lock()

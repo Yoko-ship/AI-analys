@@ -148,6 +148,9 @@ export const SYSTEM_SECTIONS = [{
   key: "issuer",
   title: ["Эмитент", "Emitent", "Issuer"]
 }, {
+  key: "auditor",
+  title: ["Аудитор отчётности", "Hisobot auditori", "Report auditor"]
+}, {
   key: "news-regions",
   title: ["Регионы новостей", "Yangiliklar hududi", "News regions"]
 }];

@@ -50,7 +50,8 @@ def _issuer(ticker):
     held = {line: [r if x is None else None for x, r in zip(lines.get(line) or [None] * n, values)]
             for line, values in refuted.items()}
     every = filed(lines, held, n)
-    return {**periods(kind, columns, every, held), 'line_checks': line_checks(ticker, kind, columns, every)}
+    cells = sum(v[i] is not None for v in every.values() for i, key in enumerate(columns) if not str(key).startswith('ttm:'))
+    return {**periods(kind, columns, every, held), 'cells': cells, 'line_checks': line_checks(ticker, kind, columns, every)}
 
 
 def line_checks(ticker, kind, columns, lines) -> dict[str, list]:
@@ -60,6 +61,7 @@ def line_checks(ticker, kind, columns, lines) -> dict[str, list]:
     slots = [(n, key) for n, key in enumerate(columns) if not str(key).startswith('ttm:')]
     annual = [(n, str(key)) for n, key in slots if len(str(key)) == 4]
     assets = [(lines.get(TOTALS[kind][0]) or [None] * len(columns))[n] for n, _ in slots]
+    names = {f"{r['source_form']}:{r['source_code']}": filed_lines.line_name(r['raw_label']) for doc in docs for r in doc.get('rows') or [] if r.get('source_code') and r.get('raw_label')}
     zeros = []
     for line, values in lines.items():
         if issuer_model.line_code(kind, line) not in filed_lines.ZERO_GAP_LINES[kind]:
@@ -67,7 +69,7 @@ def line_checks(ticker, kind, columns, lines) -> dict[str, list]:
         for run, before, after in filed_lines.zero_runs([values[n] for n, _ in slots], assets):
             for i in run:
                 period, label = period_of(slots[i][1])
-                zeros.append({'line': line, 'period': period, 'label': label,
+                zeros.append({'line': line, 'name': names.get(line), 'period': period, 'label': label,
                               **{side: values[slots[at][0]] / 1e3 for side, at in (('before', before), ('after', after)) if at is not None}})
     empty = []
     for doc in docs:
@@ -75,7 +77,7 @@ def line_checks(ticker, kind, columns, lines) -> dict[str, list]:
         for found in filing_checks.check_filing(doc) if period else ():
             if (found['code'] == 'filing_sum' and found['col'] == 'current' and not found['filed']
                     and f"{found['form']}:{found['line']}" in filed_lines.MAIN_TOTALS):
-                empty.append({'line': f"{found['form']}:{found['line']}", 'period': period, 'label': label,
+                empty.append({'line': f"{found['form']}:{found['line']}", 'name': names.get(f"{found['form']}:{found['line']}"), 'period': period, 'label': label,
                               'parts': found['parts'], 'computed': found['computed'] / 1e3})
     return {'closes': filed_lines.year_closes(docs), 'nine_months': filed_lines.nine_months_above_year(kind, docs),
             'scale': filed_lines.scale_jumps([key for _, key in annual], {line: [v[n] for n, _ in annual] for line, v in lines.items()}),
@@ -104,6 +106,12 @@ def collect() -> dict[str, dict[str, Any]]:
             out[str(ticker).upper()] = found
     _kept = None if failed else (state, out)
     return out
+
+
+def checked(found: dict[str, dict[str, Any]]) -> dict[str, int]:
+    """How much a run has read: issuers, their periods, filled cells."""
+    return {'issuers': len(found), 'periods': len({p['period'] for stmt in found.values() for p in stmt['periods']}),
+            'cells': sum(stmt.get('cells') or 0 for stmt in found.values())}
 
 
 def clear() -> None:

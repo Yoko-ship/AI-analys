@@ -22,6 +22,7 @@ copy (2026-12-26), 55 614 year-end lines with next-year openings beside them:
 from __future__ import annotations
 
 import math
+import re
 from collections import defaultdict
 from typing import Any, Iterable
 
@@ -51,6 +52,17 @@ def number(raw) -> float | None:
     except (TypeError, ValueError):
         return None
     return value if math.isfinite(value) else None
+
+
+def line_name(raw: Any) -> str:
+    """A form's line in one row of Russian: forms print an Uzbek line above it,
+    a number before it and the lines it is a sum of behind it."""
+    text = [part.strip() for part in str(raw or '').splitlines() if part.strip()]
+    name = re.sub(r'\s+', ' ', text[-1] if text else '')
+    name = re.sub(r'^(?:\d+\.?\s*)?(?:[а-я]\.\s*|\d+\s+[а-я]\.\s*)?', '', name)
+    name = re.sub(r',?\s*\((?:стр|сатр)[^)]*\)', '', name)
+    name = re.sub(r'[,:]?\s*в том числе:?$', '', name).strip(' ,:')
+    return name.capitalize() if name.isupper() and len(name) > 5 else name
 
 
 def same(a: float, b: float) -> bool:
@@ -105,7 +117,7 @@ def _culprit(own: dict[tuple[str, str], dict]) -> str:
 
 def year_closes(docs: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     """Every year-end held to the openings of the next year's reports: per year
-    {year, compared, lines: [{line, label, filed, agreed, reports, of}],
+    {year, compared, kept (lines the reports agree with, noughts left out), lines: [{line, label, filed, agreed, reports, of}],
     factor, culprit}. Only years with a disagreement."""
     own: dict[str, dict[str, dict]] = defaultdict(dict)
     said: dict[str, dict[str, list]] = defaultdict(lambda: defaultdict(list))
@@ -118,7 +130,7 @@ def year_closes(docs: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
             if row.get('source_form') not in BALANCE_FORMS or not row.get('source_code'):
                 continue
             line = f"{row['source_form']}:{row['source_code']}"
-            labels.setdefault(line, row.get('raw_label') or line)
+            labels.setdefault(line, line_name(row.get('raw_label')) or line)
             now, before = row.get('current') or {}, row.get('previous') or {}
             if end.endswith('-12-31') and number(now.get('value')) is not None:
                 own[end[:4]].setdefault(line, now)
@@ -127,7 +139,7 @@ def year_closes(docs: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
                 said[str(int(end[:4]) - 1)][line].append((end, opening))
     out = []
     for year in sorted(own):
-        compared, off = 0, []
+        compared, off, kept = 0, [], []
         for line, cell in own[year].items():
             verdict = agreed(said[year].get(line, ())) if year in said else None
             if verdict is None:
@@ -136,6 +148,7 @@ def year_closes(docs: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
             value, reports, of = verdict
             filed = number(cell['value'])
             if same(filed, value):
+                kept.append({'line': line, 'label': labels[line], 'filed': filed, 'says': value})
                 continue
             off.append({'line': line, 'label': labels[line], 'filed': filed, 'agreed': value, 'reports': reports, 'of': of,
                         'factor': power_of_ten(filed, value)})
@@ -144,7 +157,7 @@ def year_closes(docs: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
         # A nought on both sides says nothing about a shift; the lines that can.
         judged = sum(1 for line in own[year] if (v := number(own[year][line]['value'])) and agreed(said[year].get(line, ())))
         factor = _group(off, judged)
-        out.append({'year': year, 'compared': compared, 'lines': off, 'factor': factor,
+        out.append({'year': year, 'compared': compared, 'kept': [k for k in kept if k['filed']], 'lines': off, 'factor': factor,
                     'culprit': _culprit({(year, x['line']): own[year][x['line']] for x in off if x['factor'] == factor})
                     if factor else 'unclear'})
     return out

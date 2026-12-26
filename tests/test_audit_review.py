@@ -95,3 +95,59 @@ def test_what_cannot_be_applied_is_said(catalog):
         review.apply(review.findings('BRBN', 'FIN-14')[0]['id'], 'owner')
     with pytest.raises(review.ReviewError, match='закрыта'):
         review.apply(999, 'owner')
+
+
+def test_the_summary_says_what_was_read_and_what_moved_since_the_run_before(catalog):
+    from catalogue import filings
+    filings.set_state(review.CHECKED_KEY, '{"issuers": 71, "periods": 12, "cells": 23361}')
+    assert review.registry()['summary'] == {'issuers': 71, 'periods': 12, 'cells': 23361}  # no runs yet
+    record(shifted(), gap('2022A'))
+    run = store.start_run('test')
+    store.record(run, [shifted(), gap('2023A'), gap('2024A')])
+    store.resolve_missing(run, {store.fingerprint(f.rule_code, f.ticker, f.metric) for f in (shifted(), gap('2023A'), gap('2024A'))})
+    store.finish_run(run, status='ok', instruments=1, rules_run=1, counts={}, duration_ms=1)
+    got = review.registry()['summary']
+    assert got['fixed'] == 1 and got['new'] >= 2 and got['reloaded'] == 0
+
+
+def test_the_finding_keeps_the_lines_the_reports_agree_with():
+    from audit import filed_lines
+
+    def doc(end, *rows):
+        return {'period_end': end, 'rows': [{'source_form': 'F1', 'source_code': code, 'raw_label': code,
+                                             'current': {'value': now, 'raw_value': now, 'quality': 'valid'},
+                                             'previous': {'value': before, 'quality': 'valid'}} for code, now, before in rows]}
+    off = [(f'{n:03}', 100 * n, 0) for n in range(1, 15)]
+    docs = [doc('2021-12-31', *off, ('770', 38, 0))] + [doc(end, *[(code, 0, v / 100) for code, v, _ in off], ('770', 0, 38)) for end in ('2022-03-31', '2022-06-30')]
+    [found] = filed_lines.year_closes(docs)
+    assert found['factor'] == 100 and [k['line'] for k in found['kept']] == ['F1:770']
+
+
+@pytest.mark.parametrize('raw, name', [
+    ('17. Срочные депозиты\t', 'Срочные депозиты'), ('е. Итого беспроцентных доходов        ', 'Итого беспроцентных доходов'), ('5 а. Инвестиции\t', 'Инвестиции'),
+    ('I бўлим бўйича жами  (сатр. 012+022)\nИтого по разделу I  (стр. 012+022)', 'Итого по разделу I'), ('ИТОГО АКТИВОВ', 'Итого активов'),
+    ('Долгосрочные инвестиции, всего (стр.040+050), в том числе:', 'Долгосрочные инвестиции, всего'), ('Сумма износа (0200)', 'Сумма износа (0200)'), (None, '')])
+def test_a_line_is_named_in_one_row_of_russian(raw, name):
+    from audit import filed_lines
+    assert filed_lines.line_name(raw) == name
+
+
+def test_totals_come_first_in_a_finding(catalog):
+    record(Finding('FIN-21', 'строки больше в 100 раз', 'CBSK', 'close:2021A', 1., 100., 100., {'period': '2021A', 'label': '2021', 'proposal': PROPOSAL[::-1]}))
+    [found] = review.findings('CBSK', 'FIN-21')
+    assert [p['line'] for p in found['input']['proposal']] == ['F1:400', 'F1:010']
+
+
+def test_a_run_keeps_what_it_read_and_survives_failing_to(catalog, monkeypatch):
+    import json
+    from server.audit import jobs, statements
+    found = {'CBSK': {'cells': 40, 'closes': []}}
+    monkeypatch.setattr(statements, 'collect', lambda: found)
+    monkeypatch.setattr(statements, 'checked', lambda f: {'issuers': len(f), 'periods': 1, 'cells': 40})
+    assert jobs._statements() == found
+    assert json.loads(review.filings.get_state(review.CHECKED_KEY)) == {'issuers': 1, 'periods': 1, 'cells': 40}
+
+    def refuse(*_):
+        raise OSError('disk full')
+    monkeypatch.setattr(jobs.filings, 'set_state', refuse)
+    assert jobs._statements() == found

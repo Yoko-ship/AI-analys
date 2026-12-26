@@ -10,15 +10,24 @@ import json
 from datetime import datetime, timezone
 from typing import Any
 
+import dbx
 from audit import bank_table, store
 from audit.rules import RULES_BY_CODE
 from catalogue import filings
 from catalogue.storage import get_catalog_conn
 from financial_columns import line_fixes
+from unified.periods import month_end
 
 BANK_TABLE_KEY = 'audit:bank_table'
+CHECKED_KEY = 'audit:checked'  # what the latest run read (server.audit.statements.checked)
 # What a rule's finding asks of whom; every other rule asks for a person's eye.
-_ACTION = {'FIN-14': 'mark_gap', 'FIN-24': 'reload', 'CALC-04': 'decide', 'FIN-23': 'person', 'FIN-25': 'upload_table'}
+_ACTION = {'FIN-14': 'mark_gap', 'FIN-24': 'reload', 'CALC-04': 'decide', 'FIN-23': 'person', 'FIN-25': 'upload_table',
+           'FIN-16': 'request', 'FIN-08': 'request', 'CALC-06': 'request'}
+# Whose error it is where the rule itself settles that: a nought for a gap and
+# an unread form are ours, a report not filed is the issuer's, a total left
+# empty over filled lines is half and half. Otherwise the finding says, or nobody knows.
+_CULPRIT = {'FIN-14': 'ours', 'FIN-24': 'ours', 'FIN-16': 'both', 'FIN-08': 'issuer', 'CALC-06': 'issuer'}
+_REPORT_RULES = ('FIN', 'CALC', 'MUL')  # what is wrong in the reports, before the lists of bonds and sectors
 _RANK = {'blocking': 0, 'warning': 1, 'info': 2}
 # The core fields the company page keeps apart from the filing's own lines.
 _CORE = {'F1:400': 'total_assets', 'F1:480': 'total_equity', 'F1:770': 'total_liabilities', 'F1:320': 'cash',
@@ -41,6 +50,28 @@ def _action(rule: str, findings: list[dict]) -> str:
     return _ACTION.get(rule, 'person')
 
 
+def summary() -> dict[str, Any]:
+    """What the latest run read, and what moved since the one before it."""
+    runs = [r for r in store.list_runs(10) if r['finished_at']]
+    out = json.loads(filings.get_state(CHECKED_KEY) or '{}')
+    if not runs:
+        return out
+    now, before = runs[0], runs[1] if len(runs) > 1 else None
+    if before is None:
+        return out
+    conn = get_catalog_conn()
+    try:
+        def count(sql, *args):
+            return conn.execute(sql, args).fetchone()['n']
+        out.update(since=before['started_at'],
+                   new=count("SELECT COUNT(*) AS n FROM audit_findings WHERE first_seen >= ? AND status IN ('new','confirmed')", now['started_at']),
+                   fixed=count("SELECT COUNT(*) AS n FROM audit_findings WHERE last_seen >= ? AND status = 'fixed'", before['finished_at']),
+                   reloaded=count('SELECT COUNT(*) AS n FROM financial_form_versions WHERE recorded_at >= ?', before['started_at']) if 'financial_form_versions' in dbx.tables(conn) else 0)
+    finally:
+        conn.close()
+    return out
+
+
 def registry() -> dict[str, Any]:
     """One row per issuer and rule with the periods it touches; a list with a
     row per period would be twelve times as long and nobody would read it."""
@@ -54,15 +85,35 @@ def registry() -> dict[str, Any]:
         rows.append({'ticker': ticker or None, 'rule': rule, 'title': known.title if known else rule, 'severity': severity,
                      'periods': sorted({p for f in found if (p := _period(f))}), 'count': len(found),
                      'lines': sum(len((f.get('input') or {}).get('proposal') or (f.get('input') or {}).get('lines') or [1]) for f in found),
-                     'culprit': next((c for f in found if (c := (f.get('input') or {}).get('culprit'))), None),
+                     'culprit': next((c for f in found if (c := (f.get('input') or {}).get('culprit'))), None) or _CULPRIT.get(rule, 'unclear'),
+                     'factor': next((x for f in found if (x := (f.get('input') or {}).get('factor'))), None),
+                     'hidden': any(((f.get('input') or {}).get('withholds') or {}).get('fields') for f in found),
                      'action': _action(rule, found), 'message': found[0]['message'], 'first_seen': min(f['first_seen'] for f in found)})
-    rows.sort(key=lambda r: (r['action'] != 'apply', _RANK.get(r['severity'], 3), r['ticker'] or '', r['rule']))
-    return {'run': store.latest_run(), 'items': rows, 'issuers': len({r['ticker'] for r in rows if r['ticker']}),
+    rows.sort(key=lambda r: (r['action'] != 'apply', r['rule'].split('-')[0] not in _REPORT_RULES, _RANK.get(r['severity'], 3), r['ticker'] or '', r['rule']))
+    return {'run': store.latest_run(), 'summary': summary(), 'items': rows, 'issuers': len({r['ticker'] for r in rows if r['ticker']}),
             'proposals': sum(r['action'] == 'apply' for r in rows)}
 
 
 def findings(ticker: str, rule: str) -> list[dict[str, Any]]:
-    return [f for f in store.find_findings(ticker=ticker, limit=2000) if f['rule_code'] == rule]
+    found = [f for f in store.find_findings(ticker=ticker, limit=2000) if f['rule_code'] == rule]
+    issuer_id = _issuer_id(ticker)
+    for f in found:
+        end = _end(_period(f))
+        for key in ('proposal', 'kept'):  # assets, equity and the other totals first
+            if rows := (f.get('input') or {}).get(key):
+                rows.sort(key=lambda x: list(_CORE).index(x['line']) if x['line'] in _CORE else len(_CORE))
+        f['source_url'] = _source_url(issuer_id, end) if end else None
+    return found
+
+
+def _end(period: str | None) -> str | None:
+    """The balance date of a finding's period: '2021A', '2026Q3' or a date."""
+    period = str(period or '')
+    if len(period) == 5 and period.endswith('A') and period[:4].isdigit():
+        return f'{period[:4]}-12-31'
+    if len(period) == 6 and period[4] == 'Q' and period[5] in '1234':
+        return month_end(int(period[:4]), int(period[5]) * 3).isoformat()
+    return period if len(period) == 10 else None
 
 
 def _finding(finding_id: int) -> dict[str, Any]:
