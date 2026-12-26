@@ -48,8 +48,9 @@ def _shown(metric: dict, judged: dict, period: dict | None, own: bool = False) -
     out.update(value=value, display_value=value, mark=judged['status'], marks=judged['marks'], period=period)
     if value is None:
         out['display_warning'] = False
-    if judged.get('computed') is not None:
-        out['computed'] = judged['computed']
+    for key in ('computed', 'refuted'):  # why there is no figure, for the words beside it
+        if judged.get(key) is not None:
+            out[key] = judged[key]
     return out
 
 

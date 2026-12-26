@@ -71,3 +71,13 @@ test('until the site’s figures arrive the filing’s own multiple does not sta
     assert.equal(got.liabilities_to_equity.value, 3.12);
   }
 });
+
+test('a balance that does not add up takes its other ratios along, also when no price leaves P/B without words of it', () => {
+  const row = { unified: { base: TTM, end: TTM.end }, marks: { roe: { value: null, status: 'report_error', refuted: 'balance' }, pb: { value: null, status: 'no_price' } } };
+  assert.match(reportRatioReason(run({ own: f => rowMetric(row, f) }).liabilities_to_equity, 'ru'), /Баланс компании не сходится/);
+  const facts = [['total_equity', 51], ['total_assets', 100]].map(([metric_code, value]) => ({ metric_code, value, unit: 'UZS' }));
+  const card = (snap, key) => summaryKpis({ status: 'available', verified_facts: facts, period: '2026Q3', issuer: { organization_type: 'industry' }, ratios: [] }, snap).cards.find(c => c.key === key);
+  assert.equal(card(row, 'equity_to_assets').value, null);
+  assert.equal(card(row, 'equity_to_assets').metric.mark, 'report_error');
+  assert.equal(card({ ...row, marks: {}, roe: 20 }, 'equity_to_assets').value, 51);
+});

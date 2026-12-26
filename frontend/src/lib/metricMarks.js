@@ -162,6 +162,6 @@ export function rowMetric(row, field) {
   const mark = row.marks?.[field];
   // P/B stands on the balance of one day, the rest on the twelve months.
   const period = field === 'pb' && row.unified.end ? { kind: 'date', end: row.unified.end } : row.unified.base;
-  return mark ? { value: mark.value, mark: mark.status, marks: [mark.status], period }
+  return mark ? { value: mark.value, mark: mark.status, marks: [mark.status], period, ...(mark.refuted ? { refuted: mark.refuted } : {}) }
     : row[field] != null ? { value: row[field], mark: 'ok', marks: [], period } : null;
 }

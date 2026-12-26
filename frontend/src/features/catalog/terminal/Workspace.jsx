@@ -349,7 +349,8 @@ function SectorMetrics({ticker,form,scope,lang,summary,bank,snapshot,loading,fai
     <td data-export-value={ratioExportValue(r,lang)} className={(r.value??r.raw_result)==null?'is-missing':undefined}><RatioValue r={r} lang={lang}/></td>
   </tr>)}</tbody>)}</table></div>;
   // The latest report of the company stands beside the figures every page shows; an earlier or a group report has only its own.
-  const latest=form==='NSBU'&&filingScope==='separate'&&!period;
+  // The latest report by itself or picked by name; until the site's figures are here a picked one may be it.
+  const latest=form==='NSBU'&&filingScope==='separate'&&(!period||!snapshot?.unified||data?.financial_as_of===snapshot.unified.end);
   const own=latest&&snapshot?.unified?field=>rowMetric(snapshot,field):undefined;
   const unify=items=>unifiedReportRatios(items,{on:switches.metrics==='new',own,awaited:latest&&(failed?'failed':loading&&'loading'),period:data?.period,lang});
   const rows=visibleReportRatios(unify(data?.ratios),{showPriceToBook:true});

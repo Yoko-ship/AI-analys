@@ -34,3 +34,14 @@ def test_the_netted_income_still_nets_the_currency():
     netted = bank_history._noninterest_net({'noninterest_income': cell(50), 'noninterest_expense': cell(20), 'fx_income': cell(15), 'fx_expense': cell(5)})
     assert netted is not None
     assert bank_history._total([cell(100), netted])['formula'] == bank_income.FORMULA
+
+
+def test_a_quarter_after_a_held_filing_is_held_too():
+    """UQEQ: the half-year of 2026 is a thousand times too large and under review; nine months less it is no quarter."""
+    from server.company import financials
+    raw = {'net_revenue': {'2026Q3': 1., '2026Q1': 2., '2025Q4': 3.}, 'net_profit': {'2026Q3': 1.}, 'total_assets': {'2026Q3': 9.}}
+    gaps = []
+    financials._hold_differences(raw, ['2026Q3', '2026Q1', '2025Q4'], {'2026Q2', '2025Q4'}, gaps)
+    assert raw == {'net_revenue': {'2026Q1': 2., '2025Q4': 3.}, 'net_profit': {}, 'total_assets': {'2026Q3': 9.}}
+    assert gaps == [{'period': '2026Q3', 'code': 'MISSING_COMPARATIVE_INPUT'}]
+    assert financials._statement_periods({'periods': ['2026Q3', '2026Q1'], 'data_gaps': gaps}) == ['2026Q1']

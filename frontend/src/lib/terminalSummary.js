@@ -1,5 +1,6 @@
 import {rowMetric} from './metricMarks.js';
 import {periodEnd} from './terminalCurrency.js';
+import {refutedBalance} from './unifiedReportRatios.js';
 
 const finite=value=>value==null||value===''||typeof value==='boolean'?null:Number.isFinite(Number(value))?Number(value):null;
 const divide=(a,b,scale=100)=>a!=null&&b!=null&&b>0?a/b*scale:null;
@@ -52,8 +53,10 @@ export function summaryKpis(report,snapshot={}) {
     kind==='fund'?['nav','nav_per_share','price_to_nav','premium_to_nav','net_profit','portfolio_to_assets']:
     ['revenue','net_profit','gross_margin','net_margin','roe','equity_to_assets'];
   // ROE is the one every page shows, over its own twelve months (server.metrics.screener).
-  const roe=rowMetric(snapshot,'roe');
-  return {period,kind,basis:hasReport?'report':'annual',cards:keys.map(key=>({key,value:finite(key==='roe'&&roe?roe.value:v[key]),...(key==='roe'&&roe?{metric:roe}:{}),
+  const roe=rowMetric(snapshot,'roe'),refuted=refutedBalance(field=>rowMetric(snapshot,field));
+  // The share of equity stands on the same balance: with ROE withheld for it, so is the share.
+  const own={...(roe?{roe}:{}),...(refuted?{equity_to_assets:{...refuted,value:null,period:{kind:'date',end:snapshot.unified.end}}}:{})};
+  return {period,kind,basis:hasReport?'report':'annual',cards:keys.map(key=>({key,value:finite(own[key]?own[key].value:v[key]),...(own[key]?{metric:own[key]}:{}),
     period:['price_to_nav','premium_to_nav'].includes(key)?report?.market_as_of:period,
     unit:['revenue','interest_income','net_profit','assets','equity','earned_premiums','nav'].includes(key)?'UZS':key==='nav_per_share'?'UZS/share':['loans_to_deposits','price_to_nav'].includes(key)?'ratio':'%'}))};
 }

@@ -21,11 +21,11 @@ def row_of(row: dict[str, Any], item: dict | None, record: dict, end: str | None
     out, marks = dict(row), {}
     other = end is not None and (record['base'] or {}).get('end') != end
 
-    def put(field, value, judged_as, counted):
+    def put(field, value, judged_as, counted, refuted=None):
         out[field] = value if counted else None
         reasoned = field in (row.get('metric_reasons') or {})  # the row's own words are more exact
         if not counted and judged_as != 'not_applicable' and not (judged_as == status.NO_DATA and reasoned):
-            marks[field] = {'value': value, 'status': judged_as}
+            marks[field] = {'value': value, 'status': judged_as, **({'refuted': refuted} if refuted else {})}
     if item:
         for field in PRICED:
             m = item.get(field) or {}
@@ -40,7 +40,7 @@ def row_of(row: dict[str, Any], item: dict | None, record: dict, end: str | None
             if other and status.counted(judged):
                 put(field, judged['value'], 'other_period', False)
             else:
-                put(field, judged['value'], judged['status'], status.counted(judged))
+                put(field, judged['value'], judged['status'], status.counted(judged), judged.get('refuted'))
     flows = record.get('flows') or {}
     return {**out, 'marks': marks, 'unified': {'base': record['base'], 'end': record['end'],
                                               'net_profit': flows.get('NP', flows.get('np')), 'equity': record.get('equity')}}

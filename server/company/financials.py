@@ -488,6 +488,20 @@ def _false_zeros(data: dict[str, Any]) -> dict[str, Any]:
 HELD_FLOW_CODES = {'INCONSISTENT_CUMULATIVE_INCOME', 'MISSING_COMPARATIVE_INPUT'}
 
 
+def _hold_differences(raw: dict[str, dict], periods: list[str], held: set[str], gaps: list[dict[str, Any]]) -> None:
+    """A quarter's flows are its running total less the one before: under a held
+    filing the difference is held too (UQEQ, half-year 2026 filed a thousand
+    times too large, made the third quarter's costs −36 114 bn). The balance is
+    of its own day and stays."""
+    for period in periods:
+        year, quarter = period.split('Q')
+        if quarter == '1' or f'{year}Q{int(quarter) - 1}' not in held:
+            continue
+        for name in QUARTER_FLOW_FIELDS.values():
+            (raw.get(name) or {}).pop(period, None)
+        gaps.append({'period': period, 'code': 'MISSING_COMPARATIVE_INPUT'})
+
+
 def _statement_periods(data: dict[str, Any]) -> list[str]:
     held = {g.get('period') for g in data.get('data_gaps') or [] if g.get('code') in HELD_FLOW_CODES}
     return [p for p in data.get('periods') or [] if p not in held]
@@ -1056,6 +1070,7 @@ async def _financial_series(ticker: str, freq: str='annual', form: str='NSBU', s
                 data_gaps.extend(({'period': p, 'code': 'UNDER_REVIEW'} for p in sorted(held_periods)))
                 q_periods = [period for period in q_periods if period not in held_periods]
                 raw = {name: {period: value for period, value in values.items() if period not in held_periods} for name, values in raw.items()}
+                _hold_differences(raw, q_periods, held_periods, data_gaps)
             series: dict[str, dict[str, Any]] = {name: {'unit': 'UZS', 'money': True, 'values': {p: v * catalogue_fields.NSBU_THOUSANDS_UZS for p, v in values.items()}} for name, values in raw.items()}
             gp = raw.get('gross_profit') or {}
             oi = raw.get('operating_income') or {}

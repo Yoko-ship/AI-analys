@@ -15,7 +15,7 @@ export const UNIFIED_FIELDS = { issuer_pe_ttm: 'pe', price_to_book: 'pb', roe: '
   cost_to_income: 'cost_to_income', operating_margin: 'operating_margin', P5: 'gross_margin' };
 const MULTIPLES = new Set(['pe', 'pb']);
 const SCALED = /\s*\*\s*12\s*\/\s*period_months/;
-// Counted on the same equity as P/B: a balance that does not add up refutes both.
+// Counted on the same balance as ROE and P/B: one that does not add up refutes them all.
 const ON_EQUITY = new Set(['book_value_per_share', 'liabilities_to_equity', 'interest_debt_to_equity', 'equity_to_assets']);
 const words = (lang, ru, uz, en) => ({ uz, en }[lang] || ru);
 const interim = period => /^\d{4}Q[1-3]$/.test(period || '');
@@ -38,6 +38,12 @@ function taken(row, metric, field, lang) {
 
 const withheld = (row, reason, lang) => ({ ...row, ...settled, ...meaning(row.metric_code, lang), value: null, unified: { text: '—', missing: true }, reason_text: reason });
 
+/** The site's figure withheld because the balance does not add up, or null. ROE says so when P/B has no price to stand on. */
+export function refutedBalance(own) {
+  const roe = own?.('roe'), pb = own?.('pb');
+  return roe?.refuted === 'balance' ? roe : pb?.mark === 'report_error' ? pb : null;
+}
+
 /**
  * `own(field)` gives the site's figure in the shape of `rowMetric`, null where
  * it has none, undefined where it does not count this field; leave it out for an
@@ -47,11 +53,11 @@ const withheld = (row, reason, lang) => ({ ...row, ...settled, ...meaning(row.me
  */
 export function unifiedReportRatios(rows, { on, own, awaited, period, lang }) {
   if (!on || !rows) return rows;
-  const book = own?.('pb');
+  const book = refutedBalance(own);
   return rows.map(row => {
     const field = UNIFIED_FIELDS[row.metric_code], metric = own && field ? own(field) : undefined;
     if (metric !== undefined) return taken(row, metric || { value: null, mark: 'no_data', marks: ['no_data'] }, field, lang);
-    if (book?.mark === 'report_error' && ON_EQUITY.has(row.metric_code)) return taken(row, { ...book, value: null }, 'pb', lang);
+    if (book && ON_EQUITY.has(row.metric_code)) return taken(row, { ...book, value: null }, 'pb', lang);
     const scaled = SCALED.test(row.formula || '') && interim(row.period || period);
     if (awaited && (scaled || MULTIPLES.has(field))) return withheld(row, awaited === 'loading' ? words(lang, 'Загрузка…', 'Yuklanmoqda…', 'Loading…')
       : words(lang, 'Не удалось загрузить показатель. Обновите экран.', 'Ko‘rsatkich yuklanmadi. Ekranni yangilang.', 'Could not load this figure. Refresh the screen.'), lang);
