@@ -43,7 +43,8 @@ _SAVED = {'updated_at', 'last_synced_at'}
 
 
 class Kept(NamedTuple):
-    revision: str
+    revision: tuple  # see `_revision`
+    workbooks: dict  # the workbook files it was made of, as they were
     moved: str  # the prices it was made with
     made: float
     report: bytes  # pickled: each reader gets a copy of their own
@@ -74,7 +75,7 @@ def get_or_build(issuer, standard, period, scope, lang, build):
     with _lock:
         _asked[issuer['ticker'], standard, period, scope, lang] = monotonic()
     revision = lambda: _revision(issuer, standard, scope, lang)
-    now = _revision(issuer, standard, scope, lang, catalogue_version.shared())
+    now = _revision(issuer, standard, scope, lang, _shared_figures())
     kept = _current(key, now)
     if kept and (age := monotonic() - kept.made) > FRESH_S:
         if age > STALE_S or (age > MOVED_S and kept.moved != _prices(issuer)):
@@ -98,22 +99,25 @@ def get_or_build(issuer, standard, period, scope, lang, build):
         lock.release()
 
 
-def ready(ticker, standard, period, scope, lang, build):
+def ready(ticker, standard, period, scope, lang, build, note):
     """The kept answer as it is sent, or None when it has to be read. It saves
     the look-up of the company and, on PostgreSQL, trusts the check of the
-    figures made in the last minute; decisions are checked each time."""
+    figures made in the last minute; decisions are checked each time.
+    `note['why']` tells why there is none."""
     question = ticker.strip().upper(), standard, period, scope, lang
     with _lock:
         found = _questions.get(question) if _covered(standard, scope) else None
     if not found:
+        note['why'] = 'new'
         return None
     key, issuer = found
     figures = None if dbx.backend() == dbx.SQLITE else catalogue_version.recent()
-    kept = _current(key, _revision(issuer, standard, scope, lang, figures))
+    kept = _current(key, _revision(issuer, standard, scope, lang, figures), note)
     if kept is None:
         return None
     if (age := monotonic() - kept.made) > FRESH_S:
         if age > STALE_S or (age > MOVED_S and kept.moved != _prices(issuer)):
+            note['why'] = 'age' if age > STALE_S else 'prices'
             return None
         _make_behind(key, issuer, lambda: _revision(issuer, standard, scope, lang), build)
     with _lock:
@@ -126,7 +130,7 @@ def refresh(issuer, standard, period, scope, lang, build):
     False: it cannot be kept as things stand."""
     key = _key(issuer, standard, period, scope, lang)
     revision = lambda: _revision(issuer, standard, scope, lang)
-    now = _revision(issuer, standard, scope, lang, catalogue_version.shared())
+    now = _revision(issuer, standard, scope, lang, _shared_figures())
     kept = _current(key, now)
     age = monotonic() - kept.made if kept else None
     if kept and (age <= FRESH_S or (age <= REMAKE_S and kept.moved == _prices(issuer))):
@@ -193,13 +197,25 @@ def _key(issuer, standard, period, scope, lang):
                    os.getenv('SECTOR_ANALYSIS_DB'), os.getenv('ADMIN_CONTROL_DB')])
 
 
-def _current(key, revision):
+def _current(key, revision, note=None):
+    note = {} if note is None else note
     with _lock:
         kept = _entries.get(key)
-        if kept is None or kept.revision != revision:
-            return None
-        _entries.move_to_end(key)
+        if kept:
+            _entries.move_to_end(key)
+    if kept is None:
+        note['why'] = 'new'
+    elif kept.revision != revision:
+        note['why'] = '+'.join(name for name, was, now in zip(('figures', 'files', 'decisions'), kept.revision, revision) if was != now)
+    elif not _unchanged(kept.workbooks):
+        note['why'] = 'workbooks'
+    else:
         return kept
+    return None
+
+
+def _unchanged(files):
+    return all(cache.file_stamp(path) == was for path, was in files.items())
 
 
 def _report(kept):
@@ -208,14 +224,17 @@ def _report(kept):
 
 def _make(key, issuer, before, revision, build):
     moved = _prices(issuer)
-    report, complete = build()
+    with cache.watch() as workbooks:
+        report, complete = build()
     if not complete:
         with _lock:
             _entries.pop(key, None)  # the reader must see what it is now
     # Never label an old result with inputs that changed during preparation.
-    elif before == revision():
+    elif before == revision() and _unchanged(workbooks):
+        kept = Kept(before, workbooks, moved, monotonic(),
+                    zlib.compress(pickle.dumps(report), 1), _JSON.dump_json(report, by_alias=True))
         with _lock:
-            _entries[key] = Kept(before, moved, monotonic(), zlib.compress(pickle.dumps(report), 1), _JSON.dump_json(report, by_alias=True))
+            _entries[key] = kept
             _entries.move_to_end(key)
             while len(_entries) > KEPT:
                 _entries.popitem(last=False)
@@ -255,18 +274,25 @@ def _prices(issuer):
 
 
 def _revision(issuer, standard, scope, lang, figures=None):
-    return digest([_sources(figures), settings.EXCEL_PARSER_VERSION, settings.EXCEL_CACHE_TTL_SECONDS,
-                   _decisions(issuer, standard, scope, lang)])
+    """(the figures, the other files, the decisions) a report depends on. The
+    workbooks are not here: each report has its own (`Kept.workbooks`), and one
+    is saved somewhere every few minutes."""
+    return (figures or _figures(),
+            digest([settings.EXCEL_PARSER_VERSION, settings.EXCEL_CACHE_TTL_SECONDS,
+                    [cache.file_stamp(path) for path in sorted(CONFIG_DIR.glob('*.json'))]]),
+            digest(_decisions(issuer, standard, scope, lang)))
 
 
-def _sources(figures=None):
-    workbook = cache._excel_cache_file()
-    paths = [cache.entries_dir(), workbook.with_name(workbook.name + '.filings'), *sorted(CONFIG_DIR.glob('*.json'))]
+def _figures():
     if dbx.backend() != dbx.SQLITE:
-        return [figures or catalogue_version.fingerprint(), [_stamp(path) for path in paths]]
-    for database in (_catalog_db_path(), securities_catalog.DB_PATH):
-        paths.extend(Path(str(database) + suffix) for suffix in ('', '-wal', '-journal'))
-    return [financials.now().date().isoformat(), [_stamp(path) for path in paths]]
+        return catalogue_version.fingerprint()
+    paths = [Path(str(database) + suffix) for database in (_catalog_db_path(), securities_catalog.DB_PATH)
+             for suffix in ('', '-wal', '-journal')]
+    return digest([financials.now().date().isoformat(), [cache.file_stamp(path) for path in paths]])
+
+
+def _shared_figures():
+    return catalogue_version.shared() if dbx.backend() != dbx.SQLITE else None
 
 
 def _decisions(issuer, standard, scope, lang):
@@ -279,11 +305,3 @@ def _decisions(issuer, standard, scope, lang):
             'SELECT * FROM sector_overrides WHERE issuer_id=? ORDER BY version',
             (str(issuer['id']),)).fetchall()]
     return [rules.active(), holds, overrides]
-
-
-def _stamp(path):
-    try:
-        stat = path.stat()
-        return str(path.resolve()), stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
-    except FileNotFoundError:
-        return str(path.resolve()), None

@@ -1,6 +1,7 @@
 """Openinfo cache operations with explicit dependencies."""
 from __future__ import annotations
 from collections import OrderedDict
+from contextvars import ContextVar
 import copy
 import gzip
 import hashlib
@@ -106,9 +107,39 @@ def _save_entry(url: str, entry: dict[str, Any]) -> None:
         collectors_openinfo_settings.logger.exception("excel cache write failed; keeping the previous file")
 
 
+_watched: ContextVar[dict[Path, tuple] | None] = ContextVar('workbooks_read', default=None)
+
+
+@contextmanager
+def watch():
+    """The workbook files read inside, each as it was before its first reading
+    (`file_stamp`), so that what is made of them can tell when one changes."""
+    files: dict[Path, tuple] = {}
+    token = _watched.set(files)
+    try:
+        yield files
+    finally:
+        _watched.reset(token)
+
+
+def _note(path: Path) -> Path:
+    files = _watched.get()
+    if files is not None and path not in files:
+        files[path] = file_stamp(path)
+    return path
+
+
+def file_stamp(path: Path) -> tuple:
+    try:
+        stat = path.stat()
+        return str(path.resolve()), stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+    except FileNotFoundError:
+        return str(path.resolve()), None
+
+
 def _entry(url: str) -> dict[str, Any] | None:
     """One workbook's entry, parsed again only when its file changes. Never edit it."""
-    path = entries_dir() / _entry_name(url)
+    path = _note(entries_dir() / _entry_name(url))
     try:
         stat = path.stat()
         version = (stat.st_ino, stat.st_ctime_ns, stat.st_mtime_ns, stat.st_size)
@@ -187,7 +218,7 @@ def _retained_path(url: str) -> Path:
 
 def _read_retained(url: str) -> dict[str, Any] | None:
     try:
-        with gzip.open(_retained_path(url), 'rt', encoding='utf-8') as archive:
+        with gzip.open(_note(_retained_path(url)), 'rt', encoding='utf-8') as archive:
             return json.load(archive)
     except FileNotFoundError:
         return None

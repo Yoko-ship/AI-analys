@@ -242,7 +242,8 @@ def test_a_ready_analysis_is_sent_as_it_was_without_looking_anything_up(page):
     first = page.get()
     second, third = page.get(), page.get('hmkb')
     assert first.content == second.content == third.content and first.json()['n'] == 1
-    assert dict(first.headers) == dict(second.headers) and 'max-age=300' in second.headers['cache-control']
+    plain = lambda answer: {k: v for k, v in answer.headers.items() if k != 'server-timing'}
+    assert plain(first) == plain(second) and 'max-age=300' in second.headers['cache-control']
     assert page.looked_up == ['HMKB'], 'only the first reader needed the company'
 
 
@@ -271,3 +272,57 @@ def test_an_analysis_made_ready_ahead_is_sent_directly(page):
     reads.keep_ready()
     page.looked_up.clear()
     assert page.get().json()['n'] == 1 and page.looked_up == []
+
+
+@pytest.fixture
+def workbooks(site, monkeypatch, tmp_path):
+    """Each analysis reads the workbook of its own company."""
+    from collectors.openinfo import cache, settings
+    monkeypatch.setattr(settings, 'EXCEL_CACHE_PATH', tmp_path / 'workbooks.json')
+    make = service.sector_report
+
+    def reading(issuer, *args, **kwargs):
+        cache._get_excel_cache(issuer['ticker'])
+        cache.retained_filing_workbook(issuer['ticker'])
+        if site.during:
+            site.during.pop()()
+        return make(issuer, *args, **kwargs)
+    site.during = []
+    monkeypatch.setattr(service, 'sector_report', reading)
+    return cache
+
+
+def test_another_companys_saved_workbook_drops_nothing(site, workbooks):
+    """The background worker saves workbooks all day, and each one dropped every
+    kept analysis: on production almost every visit made its own again."""
+    workbooks._set_excel_cache('HMKB', {'v': 1})
+    site.read()
+    workbooks._set_excel_cache('KVTS', {'v': 1})
+    assert site.read() == 1
+    workbooks._set_excel_cache('HMKB', {'v': 2})
+    assert site.read() == 2
+
+
+def test_a_workbook_that_was_missing_is_noticed_when_it_comes(site, workbooks):
+    site.read()
+    workbooks._set_excel_cache('HMKB', {'v': 1})
+    assert site.read() == 2
+
+
+def test_a_workbook_that_changes_while_it_is_read_is_read_again(site, workbooks):
+    workbooks._set_excel_cache('HMKB', {'v': 1})
+    site.during.append(lambda: workbooks._set_excel_cache('HMKB', {'v': 2}))
+    site.read()
+    assert site.read() == 2
+    assert site.read() == 2
+
+
+def test_the_answer_says_where_its_time_went(page):
+    """In numbers the browser shows, because the live server cannot be watched."""
+    page.revision = ('figures', 'files', 'decisions')
+    assert 'new' in page.get().headers['server-timing']
+    kept = page.get().headers['server-timing']
+    assert 'check;dur=' in kept and 'kept' in kept
+    page.revision = ('figures', 'files', 'a decision')
+    changed = page.get().headers['server-timing']
+    assert 'decisions' in changed and 'make;dur=' in changed

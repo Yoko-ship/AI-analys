@@ -132,13 +132,19 @@ def test_ready_report_invalidates_changed_inputs(monkeypatch, tmp_path, ready_re
             connection.execute('CREATE TABLE sample (value INTEGER)')
             connection.commit()
         issuer = {'id': '538', 'ticker': 'ODMP'}
+        if changed == 'workbook':
+            from collectors.openinfo import cache
+            prepare = service.sector_report
+            def with_workbook(*args, **kwargs):
+                cache.retained_filing_workbook('https://openinfo.uz/a.xlsx')
+                return prepare(*args, **kwargs)
+            monkeypatch.setattr(service, 'sector_report', with_workbook)
         reads.read_report(issuer, 'nsbu', None, 'separate', 'ru')
         if changed in ('catalog', 'securities'):
             connection = connections[int(changed == 'securities')]
             connection.execute('INSERT INTO sample VALUES (1)')
             connection.commit()
         elif changed == 'workbook':
-            from collectors.openinfo import cache
             cache._set_excel_cache('https://openinfo.uz/a.xlsx', {'updated': True})
         elif changed == 'config':
             reviewed.write_text('[{"updated":true}]')
