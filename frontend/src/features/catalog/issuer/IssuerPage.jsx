@@ -15,12 +15,13 @@ import { useCatalogRequests } from '../../../shared/CatalogData.jsx';
 import { issuerDisplayName } from '../../../lib/issuerDisplayName.js';
 import { sectorLabel } from '../../../shared/marketCopy.jsx';
 import { useScreenData } from '../terminal/TerminalPanels.jsx';
+import { offered, useSiteSwitches } from '../../../lib/siteSwitches.js';
 import { reportScreenLoad } from '../../../lib/terminalJournal.js';
 import { BankBS, BankOverview, BankPL, BankPeers } from './BankTabs.jsx';
 import { PeersTab, RatioTab } from './CompareTabs.jsx';
 import { DividendsTab, NewsTab, QualityTab, ReportsTab, ValuationTab, badgeBlocking, badgeCount } from './ExtraTabs.jsx';
 import { IndustryBS, IndustryOverview, IndustryPL } from './IndustryTabs.jsx';
-import { BottomNav, IssuerSheet, MoreSheet, PeriodSheet, SECTIONS, sectionOf } from './MobileShell.jsx';
+import { BottomNav, IssuerSheet, MoreSheet, PeriodSheet, sectionOf, sections } from './MobileShell.jsx';
 import { lang, setLang, t, tn } from './i18n.js';
 import { UNIT_LABEL, availYears, company, defaultScale, dfmt, money, nf, paramFromKey, scaleForCurrency, selYear, unitText } from './model.js';
 import './issuer.css';
@@ -135,6 +136,7 @@ function UsdNote({ co, sel }) {
 export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer, index, user, apiFetch, form, onForm, onSync, syncing, theme, onToggleTheme, onAnalyze, reportsExtra, language = 'ru', children }) {
   setLang(language);
   const phone = useMedia(PHONE);
+  const switches = useSiteSwitches(), SECTIONS = sections(switches);
   const tab = func;
   const [ccy, setCcyState] = React.useState(initialCcy);
   const [ccyNotice, setCcyNotice] = React.useState(false);
@@ -223,7 +225,7 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
   const count = badgeCount(badge, co, co && grid);
   const dqColor = badgeBlocking(badge, co, co && grid) ? 'var(--danger)' : '#d6a35e';
   const tabs = <nav className="tabs" role="tablist" aria-label={t('Разделы эмитента')}>
-    {TABS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`tab ${tab === k ? 'on' : ''}`} onClick={() => go(k)}>{t(l)}</button>)}
+    {offered(TABS.map(([code, l]) => ({ code, l })), switches).map(({ code: k, l }) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`tab ${tab === k ? 'on' : ''}`} onClick={() => go(k)}>{t(l)}</button>)}
     <button type="button" role="tab" aria-selected={tab === 'DQ'} className={`dq ${tab === 'DQ' ? 'on' : ''}`} onClick={() => go('DQ')} title={t('Качество данных')}>{t('Качество данных')}{count > 0 && <i className="dqn" style={{ '--dc': dqColor }} aria-label={`${count} ${tn(count, 'замечание', 'замечания', 'замечаний')}`}>{count}</i>}</button>
   </nav>;
   const ccySwitch = <span className="seg ccy" role="group" aria-label={t('Валюта')}>{['UZS', 'USD'].map(c => <button key={c} type="button" className={ccy === c ? 'on' : ''} aria-pressed={ccy === c} aria-busy={ccy === c && ccy !== shownCcy ? true : undefined} onClick={() => setCcy(c)}>{c}</button>)}</span>;

@@ -17,6 +17,7 @@ import { uzbekDay } from "../../lib/dayMonth.js";
 import { screenUrl } from "../../lib/terminalWorkspace.js";
 import { CompanyLogo } from "../../shared/CompanyLogo.jsx";
 import { reportScreenLoad } from "../../lib/terminalJournal.js";
+import { useSiteSwitches } from "../../lib/siteSwitches.js";
 import { functionLabel, parseCommand, isEmptyCommand } from "../../lib/terminalCommands.js";
 import { IssuerFinancials, FinancialColumns, InvestorView } from "../company/index.js";
 import { CommandBar } from "./terminal/CommandBar.jsx";
@@ -584,7 +585,8 @@ function CatalogScreen({ language, token, addToast, initialStatus, user, theme, 
     companies: catalogComps, ticker, setTicker, lang,
   });
   const {form: valuationForm, scope: valuationScope} = terminal;
-  const valuationUrl = user?.is_admin && undervaluedOnly && !terminal.market
+  const {valuation: valuationShown} = useSiteSwitches();
+  const valuationUrl = user?.is_admin && valuationShown && undervaluedOnly && !terminal.market
     ? `/api/admin/terminal/valuations?${new URLSearchParams({form:valuationForm, scope:valuationScope})}`
     : null;
   const valuationKey = valuationUrl ? `${valuationUrl}:${version}:${valuationAttempt}` : null;
@@ -1047,7 +1049,7 @@ function CatalogScreen({ language, token, addToast, initialStatus, user, theme, 
             </div>
           </details>
           {/* Prices against the admin valuation models: admins only until the models are reviewed. */}
-          {isAdmin && <>
+          {isAdmin && valuationShown && <>
             <label className="cs-tgl">
               <input type="checkbox" checked={undervaluedOnly} onChange={e => setUndervaluedOnly(e.target.checked)} />
               <i aria-hidden="true" />{t("undervaluedOnly")}

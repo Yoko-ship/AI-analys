@@ -3,6 +3,7 @@ import { TerminalRules } from "./TerminalRules.jsx";
 import { TerminalValuation } from "../shared/TerminalValuation.jsx";
 import "../shared/terminalWorkspace.css";
 import { safeHref } from "../lib/safeHref.js";
+import { TerminalSwitches } from "./TerminalSwitches.jsx";
 import { words, useTableExports } from "../shared/TerminalTables.jsx";
 
 export function TerminalAdmin({apiFetch,language="ru"}) {
@@ -23,7 +24,7 @@ export function TerminalAdmin({apiFetch,language="ru"}) {
   for(const [key,value] of Object.entries(filters))if(value)params.set(key,value);
   if(!filters.level){params.append("level","critical");params.append("level","warning");}
   const query=params.toString();
-  const url=["templates","fv"].includes(tab)?"/api/admin/terminal/templates":tab==="coverage"?`/api/admin/terminal/coverage?form=${form}`:tab==="journal"?`/api/admin/terminal/events?${query}&offset=${offset}`:`/api/admin/terminal/dashboard?days=${days}`;
+  const url=tab==="switches"?"/api/admin/terminal/switches":["templates","fv"].includes(tab)?"/api/admin/terminal/templates":tab==="coverage"?`/api/admin/terminal/coverage?form=${form}`:tab==="journal"?`/api/admin/terminal/events?${query}&offset=${offset}`:`/api/admin/terminal/dashboard?days=${days}`;
   React.useEffect(()=>{
     let alive=true;setData(null);setError("");
     apiFetch(url).then(async r=>{if(!r.ok)throw new Error(r.status===401||r.status===403?t("Нужны права администратора","Administrator huquqi kerak","Administrator access required"):`HTTP ${r.status}`);return r.json();})
@@ -49,7 +50,7 @@ export function TerminalAdmin({apiFetch,language="ru"}) {
   return <section className="panel terminal-market-screen" ref={root}>
     <header className="terminal-section-head"><h2>ADM · {t("Терминал","Terminal","Terminal")}</h2><button className="ghost-btn" onClick={()=>setRefresh(n=>n+1)}>{t("Обновить","Yangilash","Refresh")}</button></header>
     <div className="terminal-admin-tabs" role="group" aria-label={t("Разделы терминала","Terminal bo‘limlari","Terminal sections")}>
-      {[["templates",t("Шаблоны","Andozalar","Templates")],["fv","FV"],["summary",t("Сводка","Xulosa","Summary")],["coverage",t("Покрытие","Qamrov","Coverage")],["journal",t("Ошибки и журнал","Xatolar va jurnal","Errors and journal")],["usage",t("Использование","Foydalanish","Usage")]].map(([key,name])=><button key={key} className={tab===key?"primary-btn":"ghost-btn"} aria-pressed={tab===key} onClick={()=>setTab(key)}>{name}</button>)}
+      {[["templates",t("Шаблоны","Andozalar","Templates")],["fv","FV"],["switches",t("Переключатели","Kalitlar","Switches")],["summary",t("Сводка","Xulosa","Summary")],["coverage",t("Покрытие","Qamrov","Coverage")],["journal",t("Ошибки и журнал","Xatolar va jurnal","Errors and journal")],["usage",t("Использование","Foydalanish","Usage")]].map(([key,name])=><button key={key} className={tab===key?"primary-btn":"ghost-btn"} aria-pressed={tab===key} onClick={()=>setTab(key)}>{name}</button>)}
     </div>
     {tab==="usage"&&<div className="terminal-controls"><label>{t("Дней","Kunlar","Days")}<select value={days} onChange={e=>setDays(Number(e.target.value))}><option value="7">7</option><option value="30">30</option></select></label></div>}
     {tab==="coverage"&&<><div className="terminal-controls"><select aria-label={t("Стандарт","Standart","Standard")} value={form} onChange={e=>setForm(e.target.value)}><option>NSBU</option><option>MSFO</option></select></div><p className="muted">{t("✓ — загружено; ↳ — из прошлого года; ! — пропуск; ? — источник недоступен. Нажмите ячейку, чтобы открыть журнал.","✓ — yuklangan; ↳ — oldingi yil; ! — bo‘sh; ? — manba yo‘q.","✓ loaded; ↳ comparative column; ! gap; ? source unavailable. Click a cell for its journal.")}</p></>}
@@ -57,6 +58,7 @@ export function TerminalAdmin({apiFetch,language="ru"}) {
       <label>{t("Уровень","Daraja","Level")}<select value={filters.level||""} onChange={e=>update("level",e.target.value)}><option value="">{t("Критично + Внимание","Kritik + Ogohlantirish","Critical + Warning")}</option><option value="critical">{t("Критично","Kritik","Critical")}</option><option value="warning">{t("Внимание","Ogohlantirish","Warning")}</option><option value="info">{t("Инфо","Axborot","Info")}</option></select></label>
       <button className="ghost-btn" disabled={exporting} onClick={exportJournal}>{t("Выгрузить весь журнал CSV","Jurnalni CSV yuklash","Export full journal CSV")}</button></div></>}
     {error?<p role="alert">{error}</p>:!data?<p role="status">{t("Загрузка…","Yuklanmoqda…","Loading…")}</p>:<>
+      {tab==="switches"&&<TerminalSwitches switches={data.switches} apiFetch={apiFetch} lang={lang} onChange={switches=>setData({ok:true,switches})}/>}
       {tab==="templates"&&<TerminalRules apiFetch={apiFetch} lang={lang} data={data}/>}
       {tab==="fv"&&<TerminalValuation editable apiFetch={apiFetch} lang={lang}/>}
       {tab==="summary"&&<><p className="muted">{t("За последние 24 часа; время Ташкента. Без действий сотрудников. API-ошибки доступны в журнале отдельно от ошибок экранов.","Oxirgi 24 soat, Toshkent vaqti.","Last 24 hours, Tashkent time. Staff activity excluded. API and screen errors remain distinct.")}</p><table className="terminal-table"><thead><tr><th>{t("Показатель","Ko‘rsatkich","Metric")}</th><th>{t("Сейчас","Hozir","Current")}</th><th>{t("Норма / тревога","Me’yor / ogohlantirish","Norm / alarm")}</th></tr></thead><tbody>{metrics.map(([name,value,norm,alarm])=><tr key={name}><th>{name}</th><td>{alarm?"⚑ ":""}{fmt(value)}</td><td>{norm}</td></tr>)}</tbody></table></>}

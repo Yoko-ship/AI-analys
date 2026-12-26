@@ -28,7 +28,8 @@ export async function setupCatalogPages(page,{theme='light',width=1440,lang='ru'
  let preferences={terminal_layout:[{ticker:'HMKB',func:'PL',form:'NSBU',scope:'separate'},{ticker:'AGBA',func:'FV',form:'NSBU',scope:'separate'}]};
  await page.route('**/api/**',route=>{
   const url=new URL(route.request().url()),p=url.pathname,json=body=>route.fulfill({json:body});
-  if(p==='/api/auth/me')return json({user:{id:1,is_admin:true,email:'catalog@example.test'}});
+  if(p==='/api/site/switches')return json({valuation:true,metrics:'new'});
+    if(p==='/api/auth/me')return json({user:{id:1,is_admin:true,email:'catalog@example.test'}});
   if(p==='/api/profile')return json({preferences});
   if(p==='/api/profile/preferences'){preferences=route.request().postDataJSON();return json({ok:true,preferences});}
   if(p==='/api/catalog/companies')return json({ok:true,companies});

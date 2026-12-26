@@ -4,6 +4,7 @@ No collection, calculation requests, or persistence happens here."""
 
 from __future__ import annotations
 import json
+from catalogue import switches
 from numeric_parse import parse_decimal
 from reporting.comparison_metrics import COMPARISON_FIELDS
 from reporting.disclaimer import _EXCEL_DISCLAIMER, report_disclaimer
@@ -246,7 +247,8 @@ def build_analysis_excel(result: dict, language: str = "ru", generated_at=None) 
         if isinstance(score, dict):
             put("Score / Итоговый скор", score.get("score"))
             put("Grade / Класс", score.get("grade"))
-        for key in ("piotroski_f_score", "altman_z_score", "graham_number", "dcf"):
+        calculated_prices = ("graham_number", "dcf") if switches.valuation_shown() else ()
+        for key in ("piotroski_f_score", "altman_z_score", *calculated_prices):
             val = metrics.get(key)
             if isinstance(val, dict):
                 put(key, val.get("score") if val.get("score") is not None else val.get("value") or val.get("intrinsic_value_bn"))

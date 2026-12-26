@@ -30,6 +30,7 @@ async function setup(page, {admin=true, fail=false, theme='dark', referenceOnly=
   await page.route('**/api/**',route=>{
     const url=new URL(route.request().url()), path=url.pathname;
     const json=body=>route.fulfill({contentType:'application/json',body:JSON.stringify(body)});
+    if(path==='/api/site/switches')return json({valuation:true,metrics:'new'});
     if(path==='/api/auth/me')return json({user:{id:1,is_admin:admin,email:'test@example.com'}});
     if(path==='/api/catalog/companies')return json({ok:true,companies});
     if(path.startsWith('/api/catalog/index/'))return json({ok:true,company_name:companies.find(c=>path.endsWith(c.ticker))?.company_name,availability:{NSBU:{annual:[{year:2025,quarter:0}],quarter:[]}}});

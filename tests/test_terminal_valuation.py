@@ -4,6 +4,23 @@ import api
 
 
 @pytest.fixture
+def valuation_on(monkeypatch):
+    """The owner has turned «Оценка» back on."""
+    from catalogue import switches
+    monkeypatch.setattr(switches, 'valuation_shown', lambda: True)
+
+
+def test_a_hidden_valuation_answers_nobody(monkeypatch):
+    from catalogue import switches
+    from server.auth import access
+    monkeypatch.setattr(switches, 'valuation_shown', lambda: False)
+    monkeypatch.setitem(api.app.dependency_overrides, access._admin_panel_gate, lambda: {'id': 1, 'is_admin': True})
+    client = TestClient(api.app)
+    assert client.get('/api/admin/terminal/valuations').status_code == 404
+    assert client.get('/api/admin/terminal/valuation/HMKB').status_code == 404
+
+
+@pytest.fixture
 def mockup_banks():
     import json
     from pathlib import Path
@@ -107,7 +124,7 @@ def test_rv_peer_filter_reaches_the_service_with_its_year_and_reporting_context(
     assert client.get('/api/terminal/screener?peer_ticker=bad!').status_code == 422
 
 
-def test_screener_valuation_matches_fv_and_keeps_the_admin_boundary(monkeypatch, mockup_banks):
+def test_screener_valuation_matches_fv_and_keeps_the_admin_boundary(monkeypatch, mockup_banks, valuation_on):
     from server.terminal import service, configuration, valuation
     from server.auth import access
     client = TestClient(api.app)
@@ -150,7 +167,7 @@ def test_uzgfp_preferred_quote_cannot_use_ordinary_gordon_dividend():
     assert result['models']['gordon']['per_share']['value'] is None
 
 
-def test_every_valuation_reads_one_market_table_until_its_inputs_change(monkeypatch, mockup_banks):
+def test_every_valuation_reads_one_market_table_until_its_inputs_change(monkeypatch, mockup_banks, valuation_on):
     """«Оценка» cost one screener pass per issuer (43 s for a bank, 61 s for an
     enterprise on production, 2026-12-22). One table now serves every issuer
     and scenario; a new filing or a price window rebuilds it behind the reader,

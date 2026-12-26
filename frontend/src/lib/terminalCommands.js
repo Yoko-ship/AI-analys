@@ -101,7 +101,7 @@ export function isEmptyCommand(parsed) {
  * Company-name searches replace the full query. In a recognized command,
  * suggestions complete the last word and retain its function or ticker.
  */
-export function suggestCommands(text, companies, lang = "ru", limit = 12) {
+export function suggestCommands(text, companies, lang = "ru", limit = 12, functions = ISSUER_FUNCTIONS) {
   const raw = String(text || "");
   const words = raw.trim().split(/\s+/).filter(Boolean);
   const endsWithSpace = /\s$/.test(raw);
@@ -121,7 +121,7 @@ export function suggestCommands(text, companies, lang = "ru", limit = 12) {
     .map((fn) => ({ value: join(fn.code), code: fn.code, label: fn[lang] || fn.ru, kind: "function" }));
 
   if (hasTicker) {
-    out.push(...fnMatches(ISSUER_FUNCTIONS));
+    out.push(...fnMatches(functions));
   } else if (companyQuery) {
     for (const company of companies || []) {
       const tickers = [company.ticker, ...(company.tickers || [])].map((t) => String(t || "").toUpperCase());

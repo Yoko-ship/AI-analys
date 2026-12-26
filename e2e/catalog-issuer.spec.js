@@ -31,6 +31,7 @@ async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language
   await page.route('**/api/**',async route=>{
     const url=new URL(route.request().url()),p=url.pathname,json=body=>route.fulfill({json:body});
     calls[p]=(calls[p]||0)+1;
+    if(p==='/api/site/switches')return json({valuation:true,metrics:'new'});
     if(p==='/api/auth/me')return json({user:{id:1,is_admin:true,email:'admin@example.test'}});
     if(p==='/api/catalog/companies')return json({ok:true,companies});
     if(p.startsWith('/api/catalog/index/')){const t=p.split('/').at(-1);return json({ok:true,ticker:t,company_name:companies.find(c=>c.ticker===t)?.company_name,sector:sectorOf(t),

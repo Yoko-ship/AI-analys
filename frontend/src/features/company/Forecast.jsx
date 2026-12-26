@@ -1,11 +1,13 @@
 import { normalizeLanguage } from "../../shared/i18n.jsx";
 import React from "react";
+import { useSiteSwitches } from "../../lib/siteSwitches.js";
 import { ProFeatureGate } from "../../shared/ProFeatureGate.jsx";
 import { formatMarketNumber, formatRatio, formatSignedPercent } from "../../shared/format.jsx";
 
 function CompanyForecastTab({ ticker, language, apiFetch, signedIn, hasProAccess, onUpgrade }) {
   const lang = normalizeLanguage(language);
   const t = (ru, uz, en) => (lang === "uz" ? uz : lang === "en" ? en : ru);
+  const { valuation: valuationShown } = useSiteSwitches();
   const [standard, setStandard] = React.useState("NSBU");
   const [state, setState] = React.useState({ loading: false, forecast: null, backtest: null, error: "" });
   const [retry, setRetry] = React.useState(0);
@@ -73,10 +75,10 @@ function CompanyForecastTab({ ticker, language, apiFetch, signedIn, hasProAccess
           </article>)}
         </div>
         <article className="panel pad">
-          <div className="section-title" style={{ marginTop: 0 }}><h2>{t("Справедливая цена", "Adolatli narx", "Fair value")}</h2><span className="muted">{forecast.fair_value?.method || t("Нет проверяемого метода", "Tekshiriladigan usul yo‘q", "No verified method")}</span></div>
+          {valuationShown && <><div className="section-title" style={{ marginTop: 0 }}><h2>{t("Справедливая цена", "Adolatli narx", "Fair value")}</h2><span className="muted">{forecast.fair_value?.method || t("Нет проверяемого метода", "Tekshiriladigan usul yo‘q", "No verified method")}</span></div>
           {forecast.fair_value?.status === "AVAILABLE" ? <div className="grid3">
             {[["lower", t("Нижняя", "Pastki", "Lower")], ["mid", t("Базовая", "Asosiy", "Mid")], ["upper", t("Верхняя", "Yuqori", "Upper")]].map(([key, label]) => <div className="kpi" key={key}><div className="label">{label}</div><div className="value">{fmtPrice(forecast.fair_value[key])}</div><div className="hint">P/E {formatRatio(forecast.fair_value.peer_pe?.[key], 2, lang)}</div></div>)}
-          </div> : <p className="muted">{forecast.fair_value?.reason}</p>}
+          </div> : <p className="muted">{forecast.fair_value?.reason}</p>}</>}
           <div className="panel-foot">{t("Факты по состоянию на", "Faktlar holati", "Facts as of")}: {forecast.facts_as_of_year || "—"} · {t("Группа аналогов", "Taqqoslanadigan guruh", "Peer group")}: {forecast.peer_population?.count || 0} ({forecast.peer_population?.sector || t("не определён", "aniqlanmagan", "not mapped")})</div>
         </article>
         <article className="panel pad">

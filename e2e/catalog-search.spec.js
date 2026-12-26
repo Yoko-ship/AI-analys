@@ -22,6 +22,7 @@ async function setup(page, { lang = 'ru', theme = 'light', width = 1440, valuati
   await page.route('**/api/**', route => {
     const path = new URL(route.request().url()).pathname;
     const json = body => route.fulfill({ json: body });
+    if (path === '/api/site/switches') return json({ valuation: true, metrics: 'new' });
     if (path === '/api/auth/me') return json({ user: { id: 1, is_admin: true, email: 'admin@example.test' } });
     if (path === '/api/catalog/companies') return json({ ok: true, companies });
     if (path === '/api/catalog/status' && status) return json(status);

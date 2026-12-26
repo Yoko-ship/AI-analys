@@ -4,6 +4,7 @@ import {
 } from "../../../lib/terminalCommands.js";
 import { logTerminalEvent } from "../../../lib/terminalJournal.js";
 import { catalogContext, screenFromUrl, screenUrl } from "../../../lib/terminalWorkspace.js";
+import { openedFunction, useSiteSwitches } from "../../../lib/siteSwitches.js";
 import { terminalCopy } from "./terminalCopy.js";
 
 // Functions with a screen today. The rest are recognised (HELP lists them,
@@ -50,7 +51,10 @@ function isTyping(target) {
 export function useTerminal({ companies, ticker, setTicker, lang }) {
   const copy = terminalCopy(lang);
   const initial = React.useRef(readUrl()).current;
-  const [func, setFunc] = React.useState(initial.func);
+  const switches = useSiteSwitches();
+  const [asked, setFunc] = React.useState(initial.func);
+  // A link to a hidden function opens the overview of the same company.
+  const func = openedFunction(asked, switches);
   const [form, setFormState] = React.useState(initial.form);
   const [fullHistory, setFullHistoryState] = React.useState(initial.fullHistory);
   const [market, setMarket] = React.useState(initial.market);
@@ -63,6 +67,8 @@ export function useTerminal({ companies, ticker, setTicker, lang }) {
   const index = React.useMemo(() => tickerIndex(companies), [companies]);
   const state = React.useRef({ ticker, func, form, scope, market, fullHistory });
   state.current = { ticker, func, form, scope, market, fullHistory };
+  const switchesRef = React.useRef(switches);
+  switchesRef.current = switches;
 
   // A ticker named in the URL opens before the catalog's default issuer does.
   // Opening a screen by link is opening it, for the journal as for the reader.
@@ -75,12 +81,13 @@ export function useTerminal({ companies, ticker, setTicker, lang }) {
   // The page's own choices (an issuer clicked in the list, the first issuer
   // opened by default) keep the address in step without adding history.
   React.useEffect(() => {
-    if (ticker) writeUrl({ ticker, func, form, scope, market, fullHistory }, false);
-  }, [ticker, func, form, scope, market, fullHistory]);
+    // Until the switches are read, the address keeps the function it was opened with.
+    if (ticker) writeUrl({ ticker, func: switches.ready ? func : asked, form, scope, market, fullHistory }, false);
+  }, [ticker, func, asked, switches.ready, form, scope, market, fullHistory]);
 
   const go = React.useCallback((next, { push = true } = {}) => {
     const requested = { ...state.current, market: null, ...next };
-    const screen = { ...requested, ...catalogContext(requested.form, requested.scope) };
+    const screen = { ...requested, func: openedFunction(requested.func, switchesRef.current), ...catalogContext(requested.form, requested.scope) };
     if (!screen.ticker && !screen.market) return;
     setOverlay(null);
     setMessage(null);
@@ -186,7 +193,7 @@ export function useTerminal({ companies, ticker, setTicker, lang }) {
         else if (!typing) back();
       } else if (!typing && state.current.ticker) {
         const tab = TAB_KEYS.find((t) => t.key === event.key);
-        if (tab) go({ func: tab.code });
+        if (tab && openedFunction(tab.code, switchesRef.current) === tab.code) go({ func: tab.code });
       }
     };
     document.addEventListener("keydown", onKey);

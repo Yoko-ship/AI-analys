@@ -18,7 +18,7 @@ import re
 from typing import Any
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Body, Depends, Query, Request, Response
 
 import server.auth.limits as auth_limits
 import server.http as http
@@ -170,6 +170,31 @@ async def api_terminal_reconciliation(ticker: str, scope: Literal["separate", "c
     return await service.reconciliation(ticker.upper(), scope)
 
 
+@admin_router.get("/api/admin/terminal/switches", dependencies=[Depends(http.fresh_for(0))])
+def api_admin_switches():
+    from catalogue import switches
+    return {"ok": True, "switches": switches.every()}
+
+
+@admin_router.put("/api/admin/terminal/switches/{name}")
+def api_admin_switch(name: str, value: str = Body(embed=True)):
+    from fastapi import HTTPException
+    from catalogue import switches
+    try:
+        switches.put(name, value)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {"ok": True, "switches": switches.every()}
+
+
+def _valuation_gate() -> None:
+    """The models answer nobody while the owner keeps the valuation hidden."""
+    from fastapi import HTTPException
+    from catalogue import switches
+    if not switches.valuation_shown():
+        raise HTTPException(404, "Valuation is hidden")
+
+
 @admin_router.get("/api/admin/terminal/dashboard")
 async def api_terminal_dashboard(days: Literal[7, 30] = 7):
     from server.terminal.dashboard import dashboard
@@ -223,7 +248,7 @@ async def api_terminal_export(level: list[str] = Query(default=[]), event: str |
                              headers={"Content-Disposition": 'attachment; filename="terminal-journal.csv"'})
 
 
-@admin_router.get("/api/admin/terminal/valuations", dependencies=[Depends(http.fresh_for(0))])
+@admin_router.get("/api/admin/terminal/valuations", dependencies=[Depends(http.fresh_for(0)), Depends(_valuation_gate)])
 async def api_terminal_valuations(form: Literal["NSBU", "MSFO"] = "NSBU",
                                   scope: Literal["separate", "consolidated"] = "separate"):
     """The screener's model comparison shares FV's calculation and access gate."""
@@ -240,7 +265,7 @@ async def api_terminal_valuations(form: Literal["NSBU", "MSFO"] = "NSBU",
     return {'ok': True, 'rows': rows, 'configuration': config, 'public_enabled': False}
 
 
-@admin_router.get("/api/admin/terminal/valuation/{ticker}", dependencies=[Depends(http.fresh_for(0))])
+@admin_router.get("/api/admin/terminal/valuation/{ticker}", dependencies=[Depends(http.fresh_for(0)), Depends(_valuation_gate)])
 async def api_terminal_valuation(ticker: str, form: Literal["NSBU", "MSFO"] = "NSBU",
                                  scope: Literal["separate", "consolidated"] = "separate",
                                  key_rate: float | None = Query(default=None, ge=0, le=100),

@@ -12,6 +12,7 @@ import { WorkspacePanel } from './WorkspacePanel.jsx';
 import React from "react";
 import { CATALOG_STANDARDS, filterRows, metricApplies, normalizeLayout, PANEL_FUNCTIONS } from "../../../lib/terminalWorkspace.js";
 import { functionLabel } from "../../../lib/terminalCommands.js";
+import { offered, openedFunction, useSiteSwitches } from "../../../lib/siteSwitches.js";
 import { reportScreenLoad } from "../../../lib/terminalJournal.js";
 import { safeHref } from "../../../lib/safeHref.js";
 import { IssuerFinancials, IssuerDividends, FinancialColumns, InvestorView } from "../../company/index.js";
@@ -229,7 +230,9 @@ function FilingsScreen({ticker,lang}) {
 }
 
 export function PanelScreen({panel,onChange,lang,onOpen,user,apiFetch}) {
-  const {ticker,func,form,scope}=panel;
+  const {ticker,form,scope}=panel;
+  const switches=useSiteSwitches();
+  const func=openedFunction(panel.func,switches);
   if(func==="MON")return <MarketScreen mode="MON" embedded lang={lang} user={user} apiFetch={apiFetch}
     terminal={{form,scope,setForm:v=>onChange({...panel,form:v,scope:'separate'}),setScope:v=>onChange({...panel,scope:v}),go:onChange}}/>;
   if(form==="MSFO"&&["SUM","PL","BS","RAT","DQ"].includes(func))return <InvestorView ticker={ticker} lang={lang} scope={scope} onScopeChange={scope=>onChange({...panel,scope})} initialTab={({SUM:"overview",PL:"pl",BS:"bs",RAT:"rat",DQ:"quality"})[func]} onLoad={load=>reportScreenLoad({ticker,func,form,...load})}/>;
@@ -246,6 +249,7 @@ export function PanelScreen({panel,onChange,lang,onOpen,user,apiFetch}) {
 }
 
 export function PanelWorkspace({companies,terminal,lang,user,apiFetch}) {
+  const switches=useSiteSwitches();
   const [panels,setPanels]=React.useState([]);
   const [loading,setLoading]=React.useState(true);
   const [error,setError]=React.useState("");
@@ -312,8 +316,8 @@ export function PanelWorkspace({companies,terminal,lang,user,apiFetch}) {
           {panel.func==='MON'&&<option value="">{t('Рынок','Bozor','Market')}</option>}
           {companies.map(c=><option key={c.ticker} title={c.company_name} value={c.ticker}>{c.ticker}</option>)}
         </select>
-        <select className="panel-function-select" aria-label={t("Функция","Funksiya","Function")} disabled={saving} value={panel.func} title={functionLabel(panel.func,lang)}
-          onChange={e=>updatePanel(i,{func:e.target.value})}>{PANEL_FUNCTIONS.map(f=><option key={f.code} value={f.code}>{f.code} · {functionLabel(f.code,lang)}</option>)}
+        <select className="panel-function-select" aria-label={t("Функция","Funksiya","Function")} disabled={saving} value={openedFunction(panel.func,switches)} title={functionLabel(openedFunction(panel.func,switches),lang)}
+          onChange={e=>updatePanel(i,{func:e.target.value})}>{offered(PANEL_FUNCTIONS,switches).map(f=><option key={f.code} value={f.code}>{f.code} · {functionLabel(f.code,lang)}</option>)}
         </select>
         <ContextControls {...panel} lang={lang} onForm={form=>updatePanel(i,{form,scope:"separate"})} onScope={scope=>updatePanel(i,{scope})}/>
       </>}>

@@ -1,6 +1,7 @@
 """Render completed analytical results as standalone HTML."""
 from __future__ import annotations
 
+from catalogue import switches
 from datetime import datetime
 import financial_analysis.sections as financial_analysis_sections
 import re
@@ -387,8 +388,8 @@ def build_metrics_html(metrics: dict) -> str:
             <div class="metric-sub">{sector}<br>✅{good} / 🟡{ok} / ❌{weak} показателей</div>
         </div>'''
 
-    # DCF
-    if "dcf" in metrics:
+    # DCF: a calculated price, shown with «Оценка» or not at all
+    if "dcf" in metrics and switches.valuation_shown():
         d = metrics["dcf"]
         val_bn = d.get("intrinsic_value_bn")
         sig = d.get("signal", "neutral")
