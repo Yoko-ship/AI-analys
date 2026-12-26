@@ -321,7 +321,7 @@ def test_new_prices_do_not_read_the_reports_again(monkeypatch):
     monkeypatch.setattr(service.cbu, "context", lambda **_: {"banks": {}})
     monkeypatch.setattr(service.dividends, "read_snapshot", lambda _t: {})
     monkeypatch.setattr(service, "financial_series", series)
-    monkeypatch.setattr(catalogue_version, "fingerprint", lambda: version[0])
+    monkeypatch.setattr(catalogue_version, "read", lambda: catalogue_version.State(version[0], "", {}, {}, {}))
     monkeypatch.setattr(histories, "now", lambda: clock[0])
 
     def up():
@@ -612,15 +612,15 @@ def _error(call, *args):
 def _count_readings(monkeypatch, version, slow=None):
     import catalogue.storage as storage
     storage.get_catalog_conn().close()
-    readings, digest = [], version._digest
+    readings, digest = [], version._digests
 
-    def counted(rows, skip=''):
+    def counted(rows, owner, skip=''):
         if skip == 'synced_at':  # the list of reports, one of the tables read whole
             readings.append(1)
             if slow:
                 slow()
-        return digest(rows, skip)
-    monkeypatch.setattr(version, '_digest', counted)
+        return digest(rows, owner, skip)
+    monkeypatch.setattr(version, '_digests', counted)
     return readings
 
 
@@ -653,20 +653,61 @@ def test_the_figures_are_read_ahead_of_the_readers(monkeypatch):
     assert 3 <= len(readings) <= 8, 'and it is not read every minute'
 
 
-def test_a_reader_uses_the_check_of_the_last_minute_but_never_misses_a_decision(monkeypatch):
-    """The whole check took part of a second on production for every page. A
-    figure withdrawn by hand is still withheld at once."""
+@pytest.mark.parametrize("change, seen", [
+    ("UPDATE catalog_financials SET revenue=6 WHERE ticker='UZTL'", True),
+    ("UPDATE catalog_financials SET revenue=6 WHERE ticker='UZTLP'", True),
+    ("UPDATE catalog_financials SET revenue=6 WHERE ticker='KVTS'", False),
+    ("UPDATE catalog_financials SET updated_at='2027-01-01 00:00:00'", False),
+    ("UPDATE catalog_companies SET company_name='Another' WHERE ticker='KVTS'", False),
+    ("UPDATE catalog_companies SET org_id='7' WHERE ticker='KVTS'", True),
+    ("INSERT INTO facts (entity_id,dataset,field,period,value_num,source) VALUES ('UZTL','financial_indicators','roe','2025',1,'x')", True),
+    ("INSERT INTO facts (entity_id,dataset,field,period,value_num,source) VALUES ('KVTS','financial_indicators','roe','2025',1,'x')", False),
+    ("INSERT INTO catalog_exchange_splits (isin,ticker,split_date,ratio) VALUES ('UZ7','UZTL','2026-01-01',2)", True),
+])
+def test_one_companys_figures_are_told_from_the_others(catalogue, change, seen):
+    """The hourly reading of the report list touches company after company, and
+    each touch dropped every kept analysis (production, 2026-12-26 11:03)."""
     import catalogue.version as version
-    clock, state, checks = [1000.0], {'figures': 'a', 'reviews': '1'}, []
-    monkeypatch.setattr(version, 'now', lambda: clock[0])
-    monkeypatch.setattr(version, 'reviews', lambda: state['reviews'])
-    monkeypatch.setattr(version, 'fingerprint', lambda: checks.append(1) or state['figures'] + state['reviews'])
-    assert [version.recent(), version.recent()] == ['a1', 'a1'] and len(checks) == 1
-    state['reviews'] = '2'
-    assert version.recent() == 'a2'
-    state['figures'] = 'b'
-    clock[0] += version.RECENT_S + 1
-    assert version.recent() == 'b2'
-    state['figures'] = 'c'
-    version.refresh()
-    assert version.recent() == 'c2', 'each background pass checks for the readers'
+    from catalogue.storage import get_catalog_conn
+    conn = get_catalog_conn()
+    with conn:
+        for ticker, org in (("UZTL", "7"), ("UZTLP", "7"), ("KVTS", "8")):
+            conn.execute("INSERT INTO catalog_companies (ticker,company_name,org_id) VALUES (?,?,?)", (ticker, ticker, org))
+            conn.execute("INSERT INTO catalog_financials (ticker,form,year,quarter,revenue) VALUES (?,'NSBU',2025,0,5)", (ticker,))
+    issuer = {"id": "7", "ticker": "UZTL", "tickers": ["UZTL", "UZTLP"]}
+    before = version.of(issuer)
+    assert version.of(issuer) == before
+    with conn:
+        conn.execute(change)
+    conn.close()
+    assert (version.of(issuer) != before) is seen
+
+
+def test_a_decision_on_figures_is_part_of_every_companys_state(catalogue):
+    import catalogue.version as version
+    import data_quality
+    store()
+    before = version.of({"id": "7", "ticker": "CBSK"})
+    data_quality.set_publication_hold("CBSK", "NSBU", 2026, 3, True, "review", "admin")
+    assert version.of({"id": "7", "ticker": "CBSK"}) != before
+
+
+def test_the_statement_of_another_share_class_is_part_of_a_companys_state(catalogue, monkeypatch):
+    """`get_all_financials` serves the newest statement of either class for both,
+    by the exchange's issuer code: the registry may not know they are one."""
+    import catalogue.version as version
+    from catalogue import read_batch
+    from catalogue.storage import get_catalog_conn
+    monkeypatch.setattr(read_batch, "securities", lambda: {
+        "AGMK": {"isin": "UZ7046080008"}, "AGMKP": {"isin": "UZ704608P003"}, "KVTS": {"isin": "UZ7011110002"}})
+    agmk = {"id": "AGMK", "ticker": "AGMK", "tickers": ["AGMK"], "isin": "UZ7046080008"}
+    before = version.of(agmk)
+    conn = get_catalog_conn()
+
+    def file(ticker):
+        with conn:
+            conn.execute("INSERT INTO catalog_financials (ticker,form,year,quarter,revenue) VALUES (?,'NSBU',2025,0,5)", (ticker,))
+        return version.of(agmk)
+    assert file("KVTS") == before
+    assert file("AGMKP") != before
+    conn.close()

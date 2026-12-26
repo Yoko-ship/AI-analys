@@ -277,22 +277,21 @@ def _revision(issuer, standard, scope, lang, figures=None):
     """(the figures, the other files, the decisions) a report depends on. The
     workbooks are not here: each report has its own (`Kept.workbooks`), and one
     is saved somewhere every few minutes."""
-    return (figures or _figures(),
+    return (catalogue_version.of(issuer, figures) if dbx.backend() != dbx.SQLITE else _figures(),
             digest([settings.EXCEL_PARSER_VERSION, settings.EXCEL_CACHE_TTL_SECONDS,
                     [cache.file_stamp(path) for path in sorted(CONFIG_DIR.glob('*.json'))]]),
             digest(_decisions(issuer, standard, scope, lang)))
 
 
 def _figures():
-    if dbx.backend() != dbx.SQLITE:
-        return catalogue_version.fingerprint()
+    """SQLite, where the files tell enough."""
     paths = [Path(str(database) + suffix) for database in (_catalog_db_path(), securities_catalog.DB_PATH)
              for suffix in ('', '-wal', '-journal')]
     return digest([financials.now().date().isoformat(), [cache.file_stamp(path) for path in paths]])
 
 
 def _shared_figures():
-    return catalogue_version.shared() if dbx.backend() != dbx.SQLITE else None
+    return catalogue_version.shared_state() if dbx.backend() != dbx.SQLITE else None
 
 
 def _decisions(issuer, standard, scope, lang):

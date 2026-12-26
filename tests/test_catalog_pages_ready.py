@@ -91,7 +91,7 @@ def test_pages_drawn_while_a_filing_arrived_are_not_kept_for_the_new_state(site,
 def test_one_companys_report_reads_the_market_once(monkeypatch):
     import catalogue.version as version
     state = ['monday']
-    monkeypatch.setattr(version, 'fingerprint', lambda: state[0])
+    monkeypatch.setattr(version, 'read', lambda: _figures(state[0]))
     calls = []
     monkeypatch.setattr(issuer_financials, 'get_all_financials', lambda form: calls.append(form) or {'KVTS': {'org_type': 'jsc'}})
     issuer = {'ticker': 'KVTS', 'name': 'Kvarts'}
@@ -115,11 +115,16 @@ def report_on_postgres(monkeypatch):
     monkeypatch.setattr(service, 'public_report', deepcopy)
     monkeypatch.setattr(read_cache.dbx, 'backend', lambda: dbx.POSTGRES)
     monkeypatch.setattr(read_cache, '_prices', lambda issuer: 'the same')
-    monkeypatch.setattr(read_cache.catalogue_version, 'fingerprint', lambda: state['key'])
+    monkeypatch.setattr(read_cache.catalogue_version, 'read', lambda: _figures(state['key']))
     monkeypatch.setattr(read_cache, '_decisions', lambda issuer, standard, scope, lang: state.get('decision'))
     read_cache._entries.clear()
     yield calls, state
     read_cache._entries.clear()
+
+
+def _figures(key):
+    from catalogue.version import State
+    return State(key, key, {}, {}, {})
 
 
 def _read(standard='nsbu', scope='separate'):
@@ -196,7 +201,7 @@ def test_one_request_checks_the_figures_once(monkeypatch):
     from catalogue import read_batch
     from reporting import read_cache
     checks = []
-    monkeypatch.setattr(version, 'fingerprint', lambda: checks.append(1) or 'same')
+    monkeypatch.setattr(version, 'read', lambda: checks.append(1) or _figures('same'))
     monkeypatch.setattr(issuer_financials, 'get_all_financials', lambda form: {'KVTS': {'org_type': 'jsc'}})
     monkeypatch.setattr(read_cache.dbx, 'backend', lambda: 'postgres')
     monkeypatch.setattr(read_cache, '_prices', lambda issuer: 'the same')
