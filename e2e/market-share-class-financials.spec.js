@@ -3,7 +3,7 @@ import { pythonJson } from './helpers/python.js';
 import { readFileSync } from 'node:fs';
 import { readDownload } from './helpers/download.js';
 
-async function openBoard(page, columns, theme = 'light', fixturePath = 'tests/fixtures/uztl_share_classes.json', mirror = false) {
+async function openBoard(page, columns, theme = 'light', fixturePath = 'tests/fixtures/uztl_share_classes.json', mirror = false, records = null) {
   const fixture = JSON.parse(readFileSync(fixturePath, 'utf8'));
   // Exercise the real cache reader and API scaling; the browser receives their
   // output, not a fixture that already assumes the share classes agree.
@@ -13,6 +13,8 @@ from pathlib import Path
 from unittest.mock import patch
 from catalogue import financial_store, read_batch
 from server.market.routes import api_market_financials, api_market_ratios
+from catalogue import switches
+from server.metrics import base
 fixture = json.loads(Path(sys.argv[1]).read_text())
 with tempfile.TemporaryDirectory() as directory:
     os.environ['CATALOG_DB_PATH'] = directory + '/catalog.db'
@@ -24,14 +26,18 @@ with tempfile.TemporaryDirectory() as directory:
         os.environ['CATALOG_DB_PATH'] = directory + '/deployment.db'
         financial_store.bulk_upsert_financials([r for r in fixture['rows'] if r.get('quarter') == 2])
         financial_store.bulk_upsert_financials(pushed)
+    # Without records these fixtures hold filings alone, which is what the owner's old calculation reads.
+    records = json.loads(sys.argv[3])
     with patch.object(read_batch, 'securities', return_value=fixture['securities']), \\
+         patch.object(switches, 'unified', return_value=records is not None), \\
+         patch.object(base, 'read', return_value=records), \\
          patch.object(financial_store, '_maybe_seed_financials'), \\
          patch('catalogue.refresh.refresh_financials_cache'):
         print(json.dumps({'financials': asyncio.run(api_market_financials()),
                           'ratios': asyncio.run(api_market_ratios())}))
     # Release pooled SQLite handles before Windows removes the temporary DB.
     dbx.reset_pools()
-`, [fixturePath, mirror ? 'mirror' : 'direct']);
+`, [fixturePath, mirror ? 'mirror' : 'direct', JSON.stringify(records)]);
   const stocks = Object.entries(fixture.securities).map(([ticker, security]) => ({
     ...security, ticker, name: 'Uzbektelecom', last_price: ticker === 'UZTL' ? 20980 : 12680,
     close_price: 12000, volume: 1000000, quantity: 1000, trade_count: 4,
@@ -163,4 +169,16 @@ for (const theme of ['light', 'dark']) test(`issuer coefficients have no help ma
   await expect(tip).toBeHidden();
   await page.screenshot({ path: testInfo.outputPath('coefficients-mobile.png'), animations: 'disabled' });
   expect(errors).toEqual([]);
+});
+
+test('turnover and ROCE stand on the unified twelve months, with an old report marked', async ({ page }) => {
+  const end = '2026-09-30', base = { kind: 'ttm', year: 2026, end };
+  const record = old => ({ kind: 'industry', end, base, old, old_balance: old, flows: { rev: 11500019, op: 2021482 }, average: { A: 15806454 },
+    metrics: { at: { value: 0.7276, status: old ? 'old_report' : 'ok', marks: old ? ['old_report'] : [] } } });
+  const rows = await openBoard(page, ['assetTurnover', 'roce'], 'light', undefined, false, { UZTL: record(false), UZTLP: record(true) });
+  const [fresh, old] = [rows.filter({ hasText: 'обыкновенный' }), rows.filter({ hasText: 'привилегированный' })];
+  await expect(fresh).toContainText(/0[,.]73/);
+  await expect(fresh).toContainText('12 мес. до 09.2026');
+  await expect(fresh).not.toContainText('Старый отчёт');
+  await expect(old).toContainText('Старый отчёт');
 });

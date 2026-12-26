@@ -1,10 +1,12 @@
 """ТЗ «единый расчёт» §3-4: the market's turnover and ROCE multiply no part of a year."""
 from copy import deepcopy
+from datetime import date
 
 import pytest
 
 from server.metrics import coefficients
 
+TODAY = date(2026, 12, 26)
 BASE = {'kind': 'ttm', 'year': 2026, 'end': '2026-09-30'}
 T, R = 'total_asset_turnover', 'return_to_capital_employed'
 
@@ -23,12 +25,12 @@ def table():
 
 
 def record(**kw):
-    return {'AAA': {'end': '2026-09-30', 'base': BASE, 'old': False, 'flows': {'rev': 700_000, 'op': 200_000}, 'average': {'A': 1_000_000},
+    return {'AAA': {'end': '2026-09-30', 'base': BASE, 'old': False, 'flows': {'rev': .7, 'op': .2}, 'average': {'A': 1.},
                     'metrics': {'at': {'value': .7, 'status': 'ok', 'marks': []}}, **kw}}
 
 
 def test_the_twelve_months_stand_instead_of_a_scaled_part_of_the_year():
-    row = coefficients.ratios(table(), record())['AAA']
+    row = coefficients.ratios(table(), record(), TODAY)['AAA']
     assert (row[T], row[R]) == (.7, pytest.approx(200 / 800))
     assert row['calculations'][T]['operands'] == {'revenue': 700, 'average_assets': 1000}
     assert row['calculations'][R]['twelve'] == BASE and '12' not in row['calculations'][R]['formula']
@@ -37,7 +39,7 @@ def test_the_twelve_months_stand_instead_of_a_scaled_part_of_the_year():
 
 @pytest.mark.parametrize('records', [{}, record(base={'kind': 'last_year', 'year': 2025, 'end': '2025-12-31'}, flows={}, metrics={})])
 def test_without_the_twelve_months_the_last_full_year_stands(records):
-    row = coefficients.ratios(table(), records)['AAA']
+    row = coefficients.ratios(table(), records, TODAY)['AAA']
     assert (row[T], row[R]) == (.5, .1)
     assert row['calculations'][T]['twelve'] == {'kind': 'last_year', 'year': 2025, 'end': '2025-12-31'}
 
@@ -45,13 +47,13 @@ def test_without_the_twelve_months_the_last_full_year_stands(records):
 def test_with_no_full_year_either_there_is_no_figure():
     bare = table()
     del bare['AAA']['calculations'][T]['last_year']
-    row = coefficients.ratios(bare, {})['AAA']
+    row = coefficients.ratios(bare, {}, TODAY)['AAA']
     assert row[T] is None and row['calculations'][T]['mark'] == 'no_data'
 
 
 def test_an_old_report_is_marked_and_leaves_the_sorting():
     old = record(old=True, metrics={'at': {'value': .7, 'status': 'old_report', 'marks': ['old_report']}})
-    row = coefficients.ratios(table(), old)['AAA']
+    row = coefficients.ratios(table(), old, TODAY)['AAA']
     assert row[T] is None and row[R] is None and row['calculations'][T]['value'] == .7 and row['calculations'][R]['marks'] == ['old_report']
 
 
@@ -61,3 +63,17 @@ def test_the_old_calculation_is_untouched():
     assert (row[T], row[R]) == (.8, .3) and 'last_year' not in row['calculations'][T]
     expected = deepcopy(before['AAA']['calculations'][T]); del expected['last_year']
     assert row['calculations'][T] == expected
+
+
+def test_the_record_and_the_filing_calculations_meet_in_one_unit():
+    """ROCE was a million times too small while both sides of this were believed to be sums."""
+    from server.catalog import issuer_twelve
+    assert coefficients.THOUSANDS * issuer_twelve.THOUSAND == 1
+
+
+@pytest.mark.parametrize('today, marked', [(date(2027, 6, 30), False), (date(2027, 7, 1), True)])
+def test_a_full_year_past_its_term_is_an_old_report_even_without_a_record(today, marked):
+    """KSCM has no annual report since 2020 and no record: its 2020 turnover is not today's."""
+    row = coefficients.ratios(table(), {}, today)['AAA']
+    assert ('old_report' in row['calculations'][T]['marks'], row[T] is None) == (marked, marked)
+    assert row['calculations'][T]['value'] == .5

@@ -69,14 +69,13 @@ def test_a_figure_taken_from_the_record_does_not_carry_how_the_old_one_was_got()
     assert not set(got) & {'annualised', 'formula', 'note', 'base_period', 'denominator_value'} and got['market_date'] == '2026-12-25'
 
 
-def test_an_issuer_kept_under_a_bond_s_ticker_is_found_by_its_name():
-    """IQMK: the share is listed as IQMK, the catalogue card with the filings is IQMK5B8."""
-    from server.market import valuations
+def test_every_security_of_an_issuer_finds_its_record():
+    """IQMK: the share is listed as IQMK, the catalogue card with the filings is IQMK5B8. PLSTP has no card at all."""
+    from server.metrics import base
     name = '"IPOTEKANI QAYTA MOLIYALASHTIRISH" aksiyadorlik jamiyati'
-    securities = {'IQMK': {'ticker': 'IQMK', 'name': name, 'type': 'stock'}, 'IQMK5B8': {'ticker': 'IQMK5B8', 'name': name, 'type': 'bond'}}
-    fin = {'year': 2026, 'quarter': 3, 'period_months': 9, 'net_income': 5.0, 'revenue': 50.0}
-    row = {'ticker': 'IQMK', 'last_price': 10.0, 'shares_outstanding': 100, 'market_cap': 1000.0, 'last_trade_date': '2026-12-24'}
-    out = valuations._multiples_payload({'board': [row], 'securities': securities, 'financials': {'IQMK': fin}, 'ratios': {}, 'listings': {}, 'trade_date': '2026-12-25',
-                                         'records': {'IQMK5B8': record()}})
-    item, = [i for i in out['items'] if i['ticker'] == 'IQMK']
-    assert item['roe']['value'] == 20 and item['roe']['period'] == BASE
+    securities = {'IQMK': {'ticker': 'IQMK', 'name': name, 'type': 'stock'}, 'IQMK5B8': {'ticker': 'IQMK5B8', 'name': name, 'type': 'bond'},
+                  'ZZZ': {'ticker': 'ZZZ', 'name': '"BOSHQA KORXONA" aksiyadorlik jamiyati', 'type': 'stock'}}
+    held = {'IQMK5B8': record(), 'OWN': {**record(), 'end': 'own'}}
+    found = base.by_name(held, {**securities, 'OWN': {'ticker': 'OWN', 'name': name, 'type': 'stock'}})
+    assert found['IQMK'] and 'ZZZ' not in found
+    assert found['OWN']['end'] == 'own'  # a record of its own is never replaced

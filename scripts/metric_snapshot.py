@@ -49,7 +49,7 @@ def _value(v):
 def rows():
     from catalogue import read_batch
     from server.catalog import issuer_service, peer_pack
-    from server.market import board, multiples, valuations
+    from server.market import board, multiples, routes, valuations
     from server.terminal import market_table, service as terminal
 
     async def boards():
@@ -61,6 +61,9 @@ def rows():
         for metric in BOARD:
             cell = item.get(metric) or {}
             yield 'market', item['ticker'], metric, cell.get('base_period') or '', _value(cell.get('value')), cell.get('status')
+    for ticker, row in asyncio.run(routes.api_market_ratios())['ratios'].items():
+        for metric, calc in (row.get('calculations') or {}).items():
+            yield 'market-ratios', ticker, metric, '', _value(calc.get('value')), calc.get('mark') or calc.get('status')
     with read_batch.scope():
         table = market_table.read()
     for row in table['rows']:
@@ -102,6 +105,8 @@ def allowed(page, metric, period, corrected=()) -> bool:
         return metric in ('pe', 'pb')
     if page == 'market':
         return metric in RETURNS | {'net_margin'}
+    if page == 'market-ratios':  # these two scaled part of a year; the rest stand on a balance
+        return metric in ('total_asset_turnover', 'return_to_capital_employed')
     if page == 'screener':
         # Its margins are the catalogue's last column, the same everywhere (CALC-01).
         return metric in ('pe', 'pb', 'ps', 'ep', 'nim', 'cost_of_risk', 'gross_margin', 'operating_margin') or metric in RETURNS

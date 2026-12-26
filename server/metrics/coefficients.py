@@ -8,13 +8,14 @@ year's calculation stands under its own year.
 """
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 from server.metrics.market import NOT_APPLICABLE
 from unified import periods, status
 
 TURNOVER, ROCE = 'total_asset_turnover', 'return_to_capital_employed'
-THOUSAND = 1000
+THOUSANDS = 1000  # the record counts in millions of sum, a filing calculation in thousands
 
 
 def _year(name: str) -> dict:
@@ -33,7 +34,7 @@ def _taken(calc: dict, judged: dict, period: dict | None, formula: str, operands
 
 def _turnover(calc: dict, record: dict) -> dict[str, Any]:
     flow, mean = (record.get('flows') or {}).get('rev'), (record.get('average') or {}).get('A')
-    known = {'revenue': flow / THOUSAND, 'average_assets': mean / THOUSAND} if flow is not None and mean else {}
+    known = {'revenue': flow * THOUSANDS, 'average_assets': mean * THOUSANDS} if flow is not None and mean else {}
     return _taken(calc, record['metrics']['at'], record['base'], 'revenue / average_assets', known)
 
 
@@ -44,11 +45,11 @@ def _roce(calc: dict, record: dict | None) -> dict[str, Any] | None:
     if op is None or (record.get('base') or {}).get('kind') != 'ttm' or record['end'] != _end(calc['period']):
         return None
     capital = held['total_assets'] - held['current_liabilities']
-    judged = status.judge('roce', op / THOUSAND / capital if capital > 0 else None, old=record['old'])
-    return _taken(calc, judged, record['base'], calc['formula'].split(' * 12')[0], {**held, 'operating_income': op / THOUSAND})
+    judged = status.judge('roce', op * THOUSANDS / capital if capital > 0 else None, old=record['old'])
+    return _taken(calc, judged, record['base'], calc['formula'].split(' * 12')[0], {**held, 'operating_income': op * THOUSANDS})
 
 
-def _one(field: str, calc: dict, record: dict | None) -> dict[str, Any]:
+def _one(field: str, calc: dict, record: dict | None, today: date) -> dict[str, Any]:
     last, calc = calc.get('last_year'), {k: v for k, v in calc.items() if k != 'last_year'}
     if calc.get('status') == NOT_APPLICABLE:
         return calc
@@ -58,15 +59,17 @@ def _one(field: str, calc: dict, record: dict | None) -> dict[str, Any]:
         return calc
     if field == ROCE and (own := _roce(calc, record)):
         return own
-    judged = status.judge(field, (last or {}).get('value'), old=bool(record and record['old']))
-    return _taken({**calc, 'period': (last or calc)['period']}, judged, _year(last['period']) if last else None,
+    year = _year(last['period']) if last else None
+    # By the year's own age too: an issuer without a record may have filed no annual report since 2020 (KSCM).
+    judged = status.judge(field, (last or {}).get('value'), old=bool(record and record['old']) or periods.old(year, None, today))
+    return _taken({**calc, 'period': (last or calc)['period']}, judged, year,
                   (last or calc)['formula'].split(' * 12')[0], (last or {}).get('operands') or {})
 
 
-def ratios(table: dict[str, dict], records: dict[str, dict] | None) -> dict[str, dict]:
+def ratios(table: dict[str, dict], records: dict[str, dict] | None, today: date | None = None) -> dict[str, dict]:
     """`records` None keeps the old calculation. A marked figure leaves the field
     that sorting reads and stays in `calculations`, with its words."""
-    out = {}
+    out, today = {}, today or date.today()
     for ticker, row in table.items():
         calcs = row.get('calculations') or {}
         if not any(f in calcs for f in (TURNOVER, ROCE)):
@@ -80,7 +83,7 @@ def ratios(table: dict[str, dict], records: dict[str, dict] | None) -> dict[str,
             if records is None:
                 calcs[field] = {k: v for k, v in calc.items() if k != 'last_year'}
                 continue
-            calcs[field] = own = _one(field, calc, records.get(ticker))
+            calcs[field] = own = _one(field, calc, records.get(ticker), today)
             if 'mark' in own:
                 row[field] = own['value'] if status.counted(own) else None
         out[ticker] = {**row, 'calculations': calcs}

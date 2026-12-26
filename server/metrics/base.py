@@ -12,7 +12,8 @@ import logging
 from datetime import date
 from typing import Any
 
-from catalogue import snapshots, switches
+import fundamentals
+from catalogue import read_batch, snapshots, switches
 from catalogue.version import fingerprint, reviews
 from server.catalog import issuer_model, issuer_twelve, peer_pack
 from server.last_good import LastGood
@@ -49,7 +50,15 @@ def _build() -> dict[str, dict]:
         if rec:
             for t in {ticker, *issuer['tickers']}:
                 out[t] = {**rec, 'issuer': ticker}
-    return out
+    return by_name(out, read_batch.securities())
+
+
+def by_name(records: dict[str, dict], securities: dict[str, dict] | None) -> dict[str, dict]:
+    """The same record under every other ticker of the issuer. A preferred share
+    absent from the catalogue (PLSTP), or a share whose card is kept under a
+    bond's ticker (IQMK), has only the legal name in common with it."""
+    named = {fundamentals.issuer_key(meta): records[t] for t, meta in (securities or {}).items() if t in records}
+    return {**{t: named[key] for t, meta in (securities or {}).items() if (key := fundamentals.issuer_key(meta)) in named}, **records}
 
 
 _records = LastGood(_build)
