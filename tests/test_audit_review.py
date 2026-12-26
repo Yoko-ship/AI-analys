@@ -151,3 +151,9 @@ def test_a_run_keeps_what_it_read_and_survives_failing_to(catalog, monkeypatch):
         raise OSError('disk full')
     monkeypatch.setattr(jobs.filings, 'set_state', refuse)
     assert jobs._statements() == found
+
+
+def test_a_number_of_lines_agrees_with_its_noun():
+    from audit.checks import _rows
+    assert [_rows(n) for n in (1, 11, 24, 25, 112)] == ['1 строка отличается', '11 строк отличаются', '24 строки отличаются', '25 строк отличаются', '112 строк отличаются']
+    assert _rows(24, '') == '24 строки'

@@ -115,6 +115,13 @@ def _board_by_ticker(ctx: AuditContext) -> dict[str, dict[str, Any]]:
 _BALANCE_LINES = {"bank": ("стр. 14", "стр. 25", "стр. 30"), "industry": ("стр. 400", "стр. 770", "стр. 480")}
 
 
+def _rows(n: int, verb: str = ' отличается| отличаются') -> str:
+    """«1 строка отличается», «24 строки отличаются», «25 строк отличаются»."""
+    one = n % 10 == 1 and n % 100 != 11
+    few = n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14)
+    return f"{n} {'строка' if one else 'строки' if few else 'строк'}{(verb.split('|')[0] if one else verb.split('|')[-1])}"
+
+
 def _mln(value: float) -> str:
     return f"{value:,.0f}".replace(",", " ")
 
@@ -269,7 +276,7 @@ def fin_06(ctx: AuditContext):
     company's size, not its report's units."""
     for ticker, x in _line_checks(ctx, "scale"):
         lead = max(x["lines"], key=lambda line: max(line["filed"], line["before"]))
-        yield Finding("FIN-06", f"за {x['year']} год {len(x['lines'])} строк отличаются от соседних лет в 20 раз и больше",
+        yield Finding("FIN-06", f"за {x['year']} год {_rows(len(x['lines']))} от соседних лет в 20 раз и больше",
                       ticker, f"scale:{x['year']}A", lead["before"] / 1e3, lead["filed"] / 1e3, lead["filed"] / lead["before"],
                       {"period": f"{x['year']}A", "label": x["year"], "lines": [line["line"] for line in x["lines"]]})
 
@@ -507,7 +514,7 @@ def _year_closes(ctx: AuditContext):
         if not lines:
             continue
         lead = next((line for line in lines if line["line"] == totals[0]), lines[0])
-        text = (f"{len(lines)} строк баланса за {x['year']} год " + (f"больше в {x['factor']} раз" if x["factor"] > 0 else f"меньше в {-x['factor']} раз")
+        text = (f"{_rows(len(lines), '')} баланса за {x['year']} год " + (f"больше в {x['factor']} раз" if x["factor"] > 0 else f"меньше в {-x['factor']} раз")
                 + ", чем называют отчёты следующего года") if x["factor"] else \
             f"итоги баланса за {x['year']} год отличаются от начала года в отчётах {int(x['year']) + 1} года"
         yield Finding("FIN-21" if x["factor"] else "FIN-23", text, ticker, f"close:{x['year']}A", lead["agreed"] / 1e3, lead["filed"] / 1e3,

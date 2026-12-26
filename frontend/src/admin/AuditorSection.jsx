@@ -129,7 +129,7 @@ function Registry({ items, apiFetch, language, t, onDecided }) {
       </div>
     </div>
     {!rows.length ? <p className="admin-empty">{items.length ? t("Под этот отбор ничего не попало.", "Bu tanlovga hech narsa mos kelmadi.", "Nothing matches this filter.") : t("Проверка ничего не нашла.", "Tekshiruv hech narsa topmadi.", "The audit found nothing.")}</p>
-      : <div className="admin-scroll auditor-scroll" tabIndex={0} role="region" aria-label={t("Реестр", "Reyestr", "Registry")}><table className="auditor-registry">
+      : <div className="admin-scroll auditor-scroll auditor-registry-scroll" tabIndex={0} role="region" aria-label={t("Реестр", "Reyestr", "Registry")}><table className="auditor-registry">
         <thead><tr>{[t("Эмитент", "Emitent", "Issuer"), t("Что нашли", "Nima topildi", "What was found"), t("Периоды", "Davrlar", "Periods"), t("Строк", "Qatorlar", "Lines"), t("Виновник", "Kim xatosi", "Whose error"), t("Статус", "Holat", "Status")]
           .map((name, i) => <th key={name} scope="col" className={i === 3 ? "n" : undefined}>{name}</th>)}</tr></thead>
         <tbody>{rows.slice(0, most).map(item => {
@@ -140,9 +140,9 @@ function Registry({ items, apiFetch, language, t, onDecided }) {
               <th scope="row" title={who.length > 2 ? item.ticker : undefined}>{item.ticker ? who.slice(0, 2).join(", ") + (who.length > 2 ? ` +${who.length - 2}` : "") : t("весь рынок", "butun bozor", "whole market")}</th>
               <td><button type="button" className="auditor-open" aria-expanded={isOpen} aria-controls={isOpen ? id : undefined} title={item.title} onClick={() => setOpen(isOpen ? "" : key)}>
                 {item.message}{item.count > 1 && <span className="admin-muted"> {t("и ещё", "va yana", "and")} {item.count - 1}{language === "en" ? " more" : ""}</span>}</button></td>
-              <td title={periods.all || undefined}>{periods.short || <span className="admin-muted" title={t("Проверка не относится к одному периоду", "Tekshiruv bitta davrga tegishli emas", "The check is not about one period")}>—</span>}</td>
-              <td className="n">{fmtInt(item.lines)}</td>
-              <td>{culpritOf(item.culprit, t)}</td>
+              <td data-label={t("Периоды", "Davrlar", "Periods")} title={periods.all || undefined}>{periods.short || <span className="admin-muted" title={t("Проверка не относится к одному периоду", "Tekshiruv bitta davrga tegishli emas", "The check is not about one period")}>—</span>}</td>
+              <td className="n" data-label={t("Строк", "Qatorlar", "Lines")}>{fmtInt(item.lines)}</td>
+              <td data-label={t("Виновник", "Kim xatosi", "Whose error")}>{culpritOf(item.culprit, t)}</td>
               <td><span className="admin-pill"><span className={`admin-dot ${item.action === "apply" ? "ok" : item.severity === "blocking" ? "err" : "warn"}`} />{askOf(item, t)}</span>
                 {item.hidden && <small className="admin-muted auditor-hidden">{t("скрыто до разбора", "ko‘rib chiqilguncha yashirilgan", "hidden until settled")}</small>}</td>
             </tr>
