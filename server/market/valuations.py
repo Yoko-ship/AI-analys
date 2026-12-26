@@ -265,7 +265,7 @@ def _multiples_payload(inputs: dict[str, Any]) -> dict[str, Any]:
         multiples = fundamentals.issuer_multiples(classes, fin, rat)
         multiples = public_contract.multiplier_contract(
             multiples, classes, fin, rat, market_as_of=inputs.get("trade_date"))
-        multiples = unified_market.overlay(multiples, next((records[t] for t in tickers if t in records), None))
+        multiples = unified_market.overlay(multiples, next((records[t] for t in tickers if t in records), None), fin)
         by_issuer[key] = {"tickers": tickers, "multiples": multiples}
         for cls in classes:
             rows.append({

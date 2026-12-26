@@ -3,9 +3,11 @@ their twelve months named and their status by the one rule (`unified.status`).
 """
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
-from unified import status
+import fundamentals
+from unified import periods, status
 
 NOT_APPLICABLE = 'not_applicable'
 _NO_PRICE = frozenset({'STALE_PRICE', 'INCOMPLETE_MARKET_CAP'})
@@ -51,19 +53,32 @@ def _shown(metric: dict, judged: dict, period: dict | None, own: bool = False) -
     return out
 
 
-def overlay(multiples: dict[str, Any], record: dict | None) -> dict[str, Any]:
-    """The issuer's multiples with the unified period and status."""
+def _counted_from(record: dict, fin: dict | None, today: date) -> tuple[dict | None, dict, bool, bool]:
+    """(twelve months, balance day, old, old balance) of the multiples. They are
+    counted from the market's own row: for the minutes when a new filing is in
+    one store and not yet in the other, that row is the report they name."""
+    end = periods.row_end(fin) if fin else None
+    if end is None or end.isoformat() == record['end']:
+        return record['base'], {'kind': 'date', 'end': record['end']}, record['old'], record['old_balance']
+    base = periods.base_of(fin, fundamentals.twelve_month_flows(fin, ('net_income',))['methods'].get('net_income'))
+    return base, {'kind': 'date', 'end': end.isoformat()}, periods.old(base, end, today), periods.is_old(end, today)
+
+
+def overlay(multiples: dict[str, Any], record: dict | None, fin: dict | None = None, today: date | None = None) -> dict[str, Any]:
+    """The issuer's multiples with the unified period and status; `fin` is the
+    row they were counted from."""
     if not record:
         return multiples
     flows = record.get('flows') or {}
     profit = flows.get('NP', flows.get('np'))
     loss = profit is not None and profit < 0
-    out, balance = dict(multiples), {'kind': 'date', 'end': record['end']}
+    out = dict(multiples)
+    base, balance, old, old_balance = _counted_from(record, fin, today or date.today())
     for name in PRICED:
         metric = multiples.get(name)
         if isinstance(metric, dict):
             at_date = name == 'pb'
-            out[name] = _shown(metric, _judge(name, metric, record['old_balance'] if at_date else record['old'], loss=loss), balance if at_date else record['base'])
+            out[name] = _shown(metric, _judge(name, metric, old_balance if at_date else old, loss=loss), balance if at_date else base)
     for name, code in FROM_RECORD.items():
         metric, own = multiples.get(name), record['metrics'].get(code)
         if not isinstance(metric, dict):

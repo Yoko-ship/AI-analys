@@ -79,3 +79,16 @@ def test_every_security_of_an_issuer_finds_its_record():
     found = base.by_name(held, {**securities, 'OWN': {'ticker': 'OWN', 'name': name, 'type': 'stock'}})
     assert found['IQMK'] and 'ZZZ' not in found
     assert found['OWN']['end'] == 'own'  # a record of its own is never replaced
+
+
+def test_a_multiple_names_the_report_it_was_counted_from():
+    """A new filing reaches the catalogue before the market's row for a few minutes: the P/E is still June's."""
+    from datetime import date
+    ytd = lambda year, value: {'year': year, 'quarter': 2, 'is_ytd': True, 'period_months': 6, 'net_income': value, 'revenue': 10 * value}
+    june = {**ytd(2026, 6.0), 'prior': ytd(2025, 5.0), 'annual': {'year': 2025, 'quarter': 0, 'period_months': 12, 'net_income': 10.0, 'revenue': 100.0}}
+    old = {k: {'value': 8., 'status': 'ok', 'calculation_status': 'CALCULATED'} for k in ('pe', 'pb', 'roe')}
+    out = market.overlay(old, record(), june, date(2026, 12, 26))
+    assert out['pe']['period'] == {'kind': 'ttm', 'year': 2026, 'end': '2026-06-30'} and out['pb']['period']['end'] == '2026-06-30'
+    assert out['roe']['period'] == BASE  # the record's own figure
+    september = {**june, 'quarter': 3}
+    assert market.overlay(old, record(), september, date(2026, 12, 26))['pe']['period'] == BASE
