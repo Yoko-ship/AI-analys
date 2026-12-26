@@ -109,9 +109,10 @@ async def _catalog_warm_once() -> None:
     from server.market import multiples
     from server.news import prepared as news
     from server.terminal import market_table
+    from catalogue import version
     from reporting import reads
 
-    for name, read in (("multiples", multiples.prepare), ("news", news.prepare), ("bond list", bonds.prepare),
+    for name, read in (("figures", lambda: asyncio.to_thread(version.refresh)), ("multiples", multiples.prepare), ("news", news.prepare), ("bond list", bonds.prepare),
                        ("market table", market_table.aread), ("peer pack", peer_pack.abuild),
                        ("quality list", issuer_service.aregistry), ("comparison", comparison.prepare), ("chart badges", chart_events.prepare),
                        ("short analyses", summaries.prepare),

@@ -607,3 +607,47 @@ def _error(call, *args):
         call(*args)
     except Exception as exc:  # noqa: BLE001
         return exc
+
+
+def _count_readings(monkeypatch, version, slow=None):
+    import catalogue.storage as storage
+    storage.get_catalog_conn().close()
+    readings, digest = [], version._digest
+
+    def counted(rows, skip=''):
+        if skip == 'synced_at':  # the list of reports, one of the tables read whole
+            readings.append(1)
+            if slow:
+                slow()
+        return digest(rows, skip)
+    monkeypatch.setattr(version, '_digest', counted)
+    return readings
+
+
+def test_readers_at_one_moment_share_one_reading_of_the_figures(monkeypatch):
+    """Each read all the rows for itself when five minutes had passed: four
+    analyses opened in a row waited 9-13 s on production (2026-12-26)."""
+    import threading
+    import time
+    import catalogue.version as version
+    readings = _count_readings(monkeypatch, version, slow=lambda: time.sleep(0.2))
+    threads = [threading.Thread(target=version.fingerprint) for _ in range(6)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(readings) <= 2
+
+
+def test_the_figures_are_read_ahead_of_the_readers(monkeypatch):
+    import catalogue.version as version
+    readings = _count_readings(monkeypatch, version)
+    clock = [1000.0]
+    monkeypatch.setattr(version, 'now', lambda: clock[0])
+    for _ in range(20):  # the background pass of each minute, and a reader after it
+        version.refresh()
+        before = len(readings)
+        version.fingerprint()
+        assert len(readings) == before, 'the reader never does it'
+        clock[0] += 60
+    assert 3 <= len(readings) <= 8, 'and it is not read every minute'

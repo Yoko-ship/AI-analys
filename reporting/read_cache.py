@@ -5,7 +5,7 @@ import logging
 import os
 from pathlib import Path
 import pickle
-from threading import Lock, RLock, Thread
+from threading import Event, Lock, RLock, Thread
 from time import monotonic
 from typing import NamedTuple
 
@@ -30,6 +30,8 @@ FRESH_S, MOVED_S, STALE_S = 5 * 60, 15 * 60, 60 * 60
 # tried again after an hour; one nobody has asked for in a day is let go.
 REMAKE_S, RETRY_S, ASKED_S = 30 * 60, 60 * 60, 24 * 60 * 60
 KEPT = 256
+# The next report is begun when the reader has theirs: both share a processor.
+BEHIND_DELAY_S = 2
 # What trading and repeated saves change in an issuer. The rest says which
 # question is asked: with the time of a save in it, each refresh of the market
 # board made every report another question.
@@ -50,6 +52,7 @@ _due: dict[tuple, float] = {}  # the same → when `due` names it again
 _behind: dict[str, Thread] = {}
 _lock = RLock()
 _one_behind = Lock()
+_hurry = Event()
 _build_locks = [RLock() for _ in range(32)]
 
 
@@ -122,8 +125,10 @@ def checked(question, ready):
 
 def settle():
     """Wait for the reports being made behind readers."""
+    _hurry.set()
     for thread in list(_behind.values()):
         thread.join()
+    _hurry.clear()
 
 
 def clear():
@@ -173,6 +178,7 @@ def _make(key, issuer, before, revision, build):
 def _make_behind(key, issuer, revision, build):
     def run():
         try:
+            _hurry.wait(BEHIND_DELAY_S)
             with _one_behind, _build_locks[int(key[:8], 16) % len(_build_locks)], read_batch.scope():
                 _make(key, issuer, revision(), revision, build)
         except Exception:  # the kept report stands; the next reader tries again

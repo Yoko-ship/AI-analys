@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 import hashlib
+from threading import Lock
 import time
 
 from catalogue import read_batch
@@ -37,8 +38,9 @@ _REVIEW_TABLES = (
     ('data_corrections', 'id, value_thousands_uzs', " WHERE status='approved'"),
 )
 
-# table → (row count and last save, digest of its rows, when they were read)
-_contents: dict[str, tuple[tuple, str, float]] = {}
+# table → (row count and last save, digest of its rows, when their reading began, whether it holds for later readers)
+_contents: dict[str, tuple[tuple, str, float, bool]] = {}
+_reading = {table: Lock() for table, *_ in _FIGURE_TABLES}
 
 
 def now() -> float:
@@ -51,19 +53,40 @@ def _digest(rows, skip='') -> str:
         str([str(value) for name, value in dict(row).items() if name != skip]) for row in rows)).encode()).hexdigest()
 
 
-def _content(conn, table, stamp, where) -> str:
+def _content(conn, table, stamp, where, age=CONTENT_AGE_S) -> str:
+    asked = now()
     mark = dict(conn.execute(f'SELECT COUNT(*) AS n, MAX({stamp}) AS at FROM {table}{where}').fetchone())
     at = (mark['n'], str(mark['at']))
-    kept = _contents.get(table)
-    if kept and kept[0] == at and now() - kept[2] <= CONTENT_AGE_S:
-        return kept[1]
-    content = _digest(conn.execute(f'SELECT * FROM {table}{where}'), skip=stamp)
-    # The stamp counts whole seconds and a long write can land after a later
-    # one, so the rows are read each time until a minute has passed since it.
-    settled = datetime.now(timezone.utc) - timedelta(minutes=1)
-    if at[1] < settled.strftime('%Y-%m-%d %H:%M:%S'):
-        _contents[table] = (at, content, now())
-    return content
+
+    def known() -> str | None:
+        found, content, began, settled = _contents.get(table) or (None, '', 0.0, False)
+        return content if found == at and (began > asked or (settled and now() - began <= age)) else None
+    if (content := known()) is not None:
+        return content
+    # One reader at a time: together, on one processor, each took as long as
+    # all of them (9-13 s on production for a few analyses, 2026-12-26).
+    with _reading[table]:
+        if (content := known()) is not None:
+            return content
+        began = now()
+        content = _digest(conn.execute(f'SELECT * FROM {table}{where}'), skip=stamp)
+        # The stamp counts whole seconds and a long write can land after a later
+        # one, so the rows are read each time until a minute has passed since it.
+        before = datetime.now(timezone.utc) - timedelta(minutes=1)
+        _contents[table] = (at, content, began, not at[0] or at[1] < before.strftime('%Y-%m-%d %H:%M:%S'))
+        return content
+
+
+def refresh() -> None:
+    """Read the rows again before the age at which a reader would have to."""
+    c = get_catalog_conn()
+    try:
+        present = set(dbx.tables(c))
+        for table, stamp, where in _FIGURE_TABLES:
+            if table in present:
+                _content(c, table, stamp, where, CONTENT_AGE_S / 2)
+    finally:
+        c.close()
 
 
 def _rows_of(conn, present, tables) -> str:

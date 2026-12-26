@@ -41,6 +41,7 @@ def site(monkeypatch):
     monkeypatch.setattr(service, 'sector_report', make)
     monkeypatch.setattr(service, 'public_report', deepcopy)
     monkeypatch.setattr(read_cache, 'monotonic', lambda: site.clock)
+    monkeypatch.setattr(read_cache, 'BEHIND_DELAY_S', 0)
     monkeypatch.setattr(read_cache, '_revision', lambda *a: site.revision)
     monkeypatch.setattr(market_store, 'get_all_quotes', lambda: site.quotes)
     monkeypatch.setattr(market_store, 'get_all_listings', dict)
@@ -204,3 +205,14 @@ def test_figures_that_change_while_it_is_made_are_read_again_soon(site, monkeypa
     site.clock += 6 * MINUTE
     reads.keep_ready()
     assert len(site.made) == 2, 'not after an hour'
+
+
+def test_the_next_one_is_begun_after_the_reader_has_theirs(site, monkeypatch):
+    """Both on one processor core: begun at once it slowed the answer it was
+    meant to speed up."""
+    monkeypatch.setattr(read_cache, 'BEHIND_DELAY_S', 60)
+    site.read()
+    site.clock += 6 * MINUTE
+    assert site.read() == 1 and len(site.made) == 1
+    read_cache.settle()
+    assert len(site.made) == 2, 'whoever settles does not wait the minute'
