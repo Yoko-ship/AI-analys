@@ -5,24 +5,43 @@ import { saveWorkbook } from '../../../lib/xlsx.js';
 import { logTerminalEvent } from '../../../lib/terminalJournal.js';
 import { downloadFile } from '../../../session/download.js';
 import { Spark } from './charts.jsx';
-import { t } from './i18n.js';
+import { t, tn } from './i18n.js';
 import { dated, statementSheet } from './sheets.js';
+import { isTwelve, metricAxis, metricCell, whyMissing, whyNoLine } from './reasons.js';
 import { PART_COLOR, amountIn, axisLabel, bridgeX, kpiSize, nf, perShare, share, signed, whole } from './model.js';
 
-export function Kpi({ label, value, unit, negative = false }) {
+/** A dash or a mark that says why: the words on hover, and on a tap where there is none. */
+export function Why({ text, children, className = '' }) {
+  const [open, setOpen] = React.useState(false);
+  if (!text) return children;
+  return <button type="button" className={`why ${className}`} title={text} aria-label={typeof children === 'string' ? `${children}: ${text}` : text} aria-expanded={open}
+    onClick={() => setOpen(o => !o)} onBlur={() => setOpen(false)} onKeyDown={e => { if (e.key === 'Escape') setOpen(false); }}>{children}{open && <span className="dqpop" role="tooltip">{text}</span>}</button>;
+}
+
+export function Kpi({ label, value, unit, negative = false, why = null }) {
+  if (value === '—' && why) return <div className="card kpi"><span>{label}</span><b><Why text={why}>—</Why></b></div>;
   return <div className="card kpi"><span>{label}</span><b className={`${negative ? 'neg' : ''} ${kpiSize(value)}`}>{value}{unit && value !== '—' && <small>{unit}</small>}</b></div>;
 }
-export function KpiPct({ label, value, digits = 2 }) {
-  return <div className="card kpi"><span>{label}</span><b className={value < 0 ? 'neg' : ''}>{value == null || !Number.isFinite(value) ? '—' : nf(value, digits) + '%'}</b></div>;
+/** The amount of a filed line, or a dash that says why there is none. */
+export function LineKpi({ ctx, label, code, i, value = ctx.co.g(code, i) }) {
+  return <Kpi label={label} value={ctx.f(value)} unit={ctx.U} negative={value < 0} why={value == null ? whyNoLine(ctx.co, code, i) : null} />;
+}
+/** An indicator of period i with its twelve months, its mark, or the reason it is not there. */
+export function MetricKpi({ ctx, label, k, i, digits = 2 }) {
+  const { co } = ctx, c = metricCell(co, k, i, '%'), period = isTwelve(co, i) && co.twelve.metrics?.[k] ? metricAxis(co, i) : null;
+  return <div className="card kpi" data-metric={k}><span>{label}</span>
+    <b className={c.words ? 'words' : c.value < 0 ? 'neg' : ''}>{c.value == null ? <Why text={c.why}>{c.words || '—'}</Why> : nf(c.value, digits) + '%'}</b>
+    {c.value != null && period && <em>{period}</em>}
+    {c.notes.length > 0 && <em className="mark"><Why text={c.why}>{c.notes.join(' · ')}</Why></em>}</div>;
 }
 /** EPS of the shown income statement and D/E of the shown balance, as the server computed them. */
 export function ShareAndDebtKpis({ ctx, pl, balance }) {
   const { co, ccy } = ctx, eps = co.eps[pl] ?? null, de = co.de[balance] ?? null;
   return <>
     <div className="card kpi" data-testid="kpi-eps" title={t('Чистая прибыль за период, без пересчёта на год, на текущее число акций всех типов')}>
-      <span>{t('Прибыль на акцию · EPS')}</span><b className={eps < 0 ? 'neg' : ''}>{perShare(eps)}{eps != null && <small>{ccy === 'USD' ? '$' : t('сум')}</small>}</b></div>
+      <span>{t('Прибыль на акцию · EPS')}</span><b className={eps < 0 ? 'neg' : ''}>{eps == null ? <Why text={co.g(co.kind === 'bank' ? 'NP' : 'F2270', pl) == null ? whyNoLine(co, co.kind === 'bank' ? 'NP' : 'F2270', pl) : t('Нет числа акций компании, поэтому прибыль на акцию не посчитать')}>—</Why> : perShare(eps)}{eps != null && <small>{ccy === 'USD' ? '$' : t('сум')}</small>}</b></div>
     <div className="card kpi" data-testid="kpi-de" title={t('Все обязательства на собственный капитал; у банков в обязательства входят депозиты')}>
-      <span>{t('Долг / капитал · D/E')}</span><b>{de == null ? '—' : nf(de, 2) + '×'}</b></div>
+      <span>{t('Долг / капитал · D/E')}</span><b>{de == null ? <Why text={whyMissing(co, 'de', balance)}>—</Why> : nf(de, 2) + '×'}</b></div>
   </>;
 }
 
@@ -92,7 +111,7 @@ export function StatementTable({ ctx, title, unitNote, groups, cols, exportPath,
   const box = React.useRef(null);
   const q = query.trim().toLowerCase();
   const span = cols.length + 2;
-  const cell = v => v == null ? <span style={{ color: 'var(--muted)' }}>—</span> : ctx.f(v);
+  const cell = v => v == null ? <span style={{ color: 'var(--muted)' }} title={t('В отчёте этой строки нет')}>—</span> : ctx.f(v);
   // The newest quarters are on the right of a long row: open there.
   React.useEffect(() => { if (scrollEnd && box.current) box.current.scrollLeft = box.current.scrollWidth; }, [scrollEnd, cols.length]);
   const fetchFile = ext => () => {
@@ -168,3 +187,11 @@ const MONTHS_GEN = ['января', 'февраля', 'марта', 'апрел�
 export const cbuDate = iso => t('{d} {m} {y}', { d: +iso.slice(8, 10), m: t(MONTHS_GEN[+iso.slice(5, 7) - 1]), y: iso.slice(0, 4) });
 export const balanceDate = (grid, i) => i === grid.ytd ? `${+grid.ytdDate.slice(8, 10)} ${t(MONTHS_GEN[+grid.ytdDate.slice(5, 7) - 1])} ${grid.ytdDate.slice(0, 4)}` : t('31 декабря {y}', { y: grid.short[i] });
 export const labelsFor = (grid, idx) => idx.map(i => ({ label: axisLabel(grid, i), short: axisLabel(grid, i, true) }));
+
+/** «{n} без данных из {m} · почему»: the periods a chart leaves out, and the reason for each. */
+export function MissingYears({ ctx, shown, why }) {
+  const gone = ctx.grid.all.filter(i => !shown.includes(i));
+  if (!gone.length || !shown.length) return null;
+  const n = gone.length;
+  return <p className="miss"><Why text={gone.map(i => why(i)).join('\n')}>{t('{n} {w} из {m} без данных · почему', { n, w: tn(n, 'период', 'периода', 'периодов'), m: ctx.grid.n })}</Why></p>;
+}

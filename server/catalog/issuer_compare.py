@@ -47,6 +47,8 @@ FLOW_MONEY = frozenset({'rev', 'np', 'ebitda', 'NP'})
 RV_COLUMNS = ('rev', 'ebitda', 'np', 'gm', 'om', 'em', 'nm', 'rg', 'eq', 'as', 'roe', 'roa', 'de', 'cr', 'pe', 'pb', 'ep', 'dy', 'cagr')
 BANK_RV_COLUMNS = ('as', 'NL', 'DEP', 'E', 'NP', 'lg', 'roe', 'roa', 'nim', 'yiea', 'spr', 'cir', 'nis', 'cor', 'res', 'ldr', 'dsh',
                    'tdsh', 'iea', 'er', 'liq', 'pe', 'pb', 'dy', 'npl', 'HL', 'CL', 'hls', 'HD', 'CD', 'hds')
+# Struck on whole years only: beside twelve months they are the last full year's.
+WHOLE_YEAR = ('rg', 'ebitda', 'em')
 RV_CARDS = ('roe', 'pe', 'pb', 'de')
 BANK_CARDS = (('roe', 1), ('nim', 1), ('cir', -1), ('cor', -1))
 
@@ -73,8 +75,17 @@ def _counted(co: m.Issuer, h: dict, i, end: str | None) -> dict:
         return h
     same = (rec['base'] or {}).get('end') == end
     return {**h, **{k: v['value'] if same and status.counted(v) else None for k, v in rec['metrics'].items()},
-            'marks': {k: {'value': v['value'], 'status': v['status'] if v['marks'] else 'other_period'}
-                      for k, v in rec['metrics'].items() if v['marks'] or not same}, 'base': rec['base']}
+            'marks': {**(h.get('marks') or {}), **{k: {'value': v['value'], 'status': v['status'] if v['marks'] else 'other_period'}
+                                                   for k, v in rec['metrics'].items() if v['marks'] or not same}}, 'base': rec['base']}
+
+
+def _over_twelve(co: m.Issuer, h: dict, year: dict, end: str | None) -> dict:
+    """An enterprise's sums of the same twelve months; what exists for whole
+    years only is the last full year's, the same year for every peer."""
+    same = (co.twelve['base'] or {}).get('end') == end
+    flows = co.twelve.get('flows') or {}
+    marks = {} if same else {'marks': {k: {'value': None, 'status': 'other_period'} for k in ('rev', 'np')}}
+    return {**h, **marks, **{k: flows.get(k) if same else None for k in ('rev', 'np')}, **{k: year.get(k) for k in WHOLE_YEAR}}
 
 
 def peer_at(group: dict[str, m.Issuer], kind, i, market, cbu=None, end=None) -> dict[str, dict]:
@@ -93,6 +104,10 @@ def peer_at(group: dict[str, m.Issuer], kind, i, market, cbu=None, end=None) -> 
         if (h.get('roe') is None and h.get('nim') is None) if kind == 'bank' else (h.get('nm') is None and h.get('roe') is None):
             continue
         mk = market.get(t) or {}
+        if kind != 'bank' and i == co.grid['ytd']:
+            if not co.twelve:
+                continue
+            h = _over_twelve(co, h, hist[i - 1] if i else {}, end)
         h = _counted(co, h, i, end)
         priced = {k: v for k, v in (mk.get('marks') or {}).items() if k in MARKET}
         if priced:
@@ -441,10 +456,14 @@ def compare_view(co: m.Issuer, sector, group: dict[str, m.Issuer], sectors: dict
 
 def convert_compare(view: dict[str, Any], rates: list[dict | None]) -> dict[str, Any]:
     """Peer amounts in dollars at the period's rates; ratios and percentiles untouched."""
-    def conv(row, i):
+    def rate(k, i):
+        if k in WHOLE_YEAR and view['kind'] != 'bank' and (rates[i] or {}).get('flow12'):
+            i -= 1
         r = rates[i] or {}
-        return {k: (None if v is None or r.get('flow' if k in FLOW_MONEY else 'stock') is None
-                    else v / r['flow' if k in FLOW_MONEY else 'stock']) if k in MONEY else v for k, v in row.items()}
+        return (r.get('flow12') if view['kind'] != 'bank' else None) or r.get('flow') if k in FLOW_MONEY else r.get('stock')
+
+    def conv(row, i):
+        return {k: (None if v is None or rate(k, i) is None else v / rate(k, i)) if k in MONEY else v for k, v in row.items()}
 
     years = {y: {**v, 'at': {t: conv(row, y) for t, row in v['at'].items()}} for y, v in view['years'].items()}
     sels = {}

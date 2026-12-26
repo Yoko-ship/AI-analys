@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { isCounted, markedDisplay, markLabel, markReason, markReasons, periodLabel, periodShort, rankedMultiple, statusOf } from '../frontend/src/lib/metricMarks.js';
+
+const TTM = { kind: 'ttm', year: 2026, end: '2026-09-30' };
+
+test('the words of ТЗ §5', () => {
+  const words = { loss: 'Убыток', negative_equity: 'Отрицательный капитал', incomparable: 'Несопоставимо',
+    one_off: 'Искажено разовой операцией', no_price: 'Нет свежей цены', old_report: 'Старый отчёт' };
+  for (const [status, text] of Object.entries(words)) assert.equal(markLabel(status, 'ru'), text);
+  assert.equal(markLabel('ok', 'ru'), null);
+});
+
+test('every status has a reason in every language and none shows a code or a template', () => {
+  const all = ['loss', 'negative_equity', 'over_100', 'incomparable', 'one_off', 'no_price', 'old_report', 'other_period', 'no_data', 'report_error'];
+  for (const lang of ['ru', 'uz', 'en']) for (const s of all) {
+    const text = markReason({}, s, lang);
+    assert.ok(text.length > 20, `${s} ${lang}`);
+    assert.doesNotMatch(text, /[{}_]|FIN-|MUL-|CALC-/);
+  }
+  assert.match(markReason({ computed: -1423.6 }, 'incomparable', 'ru'), /-1\s?424%/);
+  assert.match(markReason({ refuted: 'balance' }, 'report_error', 'ru'), /Баланс/);
+});
+
+test('a figure with two marks gives both reasons once', () => {
+  const text = markReasons({ value: 250, status: 'over_100', marks: ['over_100', 'old_report'] }, 'ru');
+  assert.equal(text.split('Прибыль за 12 месяцев').length, 2);
+  assert.match(text, /давно не публиковала/);
+  assert.equal(markReasons({ value: 5, status: 'ok', marks: [] }, 'ru'), '');
+});
+
+test('only an unmarked figure is counted; the market calls the status mark', () => {
+  assert.equal(isCounted({ value: 5, mark: 'ok', marks: [] }), true);
+  assert.equal(isCounted({ value: 5, mark: 'old_report', marks: ['old_report'] }), false);
+  assert.equal(isCounted({ value: null, marks: [] }), false);
+  assert.equal(statusOf({ status: 'ok', mark: 'loss' }), 'loss');
+  assert.equal(statusOf({ status: 'one_off' }), 'one_off');
+});
+
+test('period labels of ТЗ §3', () => {
+  assert.equal(periodLabel(TTM, 'ru'), '12 мес. до сентября 2026');
+  assert.equal(periodLabel({ kind: 'year', year: 2025 }, 'ru'), '2025');
+  assert.equal(periodLabel({ kind: 'last_year', year: 2025, end: '2025-12-31' }, 'ru'), 'за 2025 год');
+  assert.equal(periodLabel({ kind: 'date', end: '2026-09-30' }, 'ru'), 'на 30.09.2026');
+  assert.equal(periodShort(TTM, 'ru'), '12 мес. до 09.2026');
+  assert.equal(periodLabel(null, 'ru'), '');
+});
+
+const cell = (m, gap) => markedDisplay({ period: TTM, marks: m.mark === 'ok' ? [] : [m.mark], ...m }, 2, '×', 'ru', { gap });
+
+test('what a cell of «Рынок» shows', () => {
+  assert.deepEqual([cell({ mark: 'ok', value: 14.27 }).text, cell({ mark: 'ok', value: 14.27 }).period], ['14,27×', '12 мес. до 09.2026']);
+  assert.equal(cell({ mark: 'over_100', value: 412 }).text, '>100×');
+  assert.equal(cell({ mark: 'loss', value: null }).text, 'Убыток');
+  const refused = cell({ mark: 'report_error', value: null, refuted: 'balance' });
+  assert.deepEqual([refused.text, refused.note], ['—', 'Ошибка в отчёте']);
+  assert.match(refused.title, /Баланс компании не сходится/);
+  const old = cell({ mark: 'old_report', value: 31.18 });
+  assert.deepEqual([old.text, old.note], ['31,18×', 'Старый отчёт']);
+  const both = cell({ mark: 'over_100', value: 412, marks: ['over_100', 'old_report'] });
+  assert.deepEqual([both.text, both.note], ['>100×', 'Старый отчёт']);
+});
+
+test('a missing price names the class; a missing share count keeps its own words', () => {
+  const price = cell({ mark: 'no_price', value: null }, { label: 'нет цены AGMK', title: 'Нужна свежая цена AGMK.', sharesOnly: false });
+  assert.equal(price.text, 'Нет свежей цены');
+  assert.match(price.title, /Нужна свежая цена AGMK/);
+  assert.equal(cell({ mark: 'no_price', value: null }, { label: 'нет числа акций', sharesOnly: true }).text, 'нет числа акций');
+});
+
+test('the old calculation has no marks and keeps its own cells and order', () => {
+  assert.equal(markedDisplay({ value: 5, status: 'ok' }, 2, '×', 'ru'), null);
+  assert.equal(rankedMultiple({ value: 412, status: 'out_of_range' }), null);
+  assert.equal(rankedMultiple({ value: 412, mark: 'over_100', marks: ['over_100'], status: 'ok' }), null);
+  assert.equal(rankedMultiple({ value: 9.4, mark: 'ok', marks: [], status: 'out_of_range' }), 9.4);
+});

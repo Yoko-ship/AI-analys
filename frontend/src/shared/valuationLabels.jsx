@@ -99,7 +99,7 @@ function missingCapReason(unavailable, lang, classCount) {
 }
 
 function incompleteIssuerCapAvailability(metric, issuerCap, ticker, lang) {
-  if (metric?.status !== "no_market_cap" || issuerCap?.status !== "incomplete") return null;
+  if ((metric?.status !== "no_market_cap" && metric?.mark !== "no_price") || issuerCap?.status !== "incomplete") return null;
 
   const inputs = Array.isArray(issuerCap.class_inputs) ? issuerCap.class_inputs : [];
   const missing = Array.isArray(issuerCap.missing_classes) ? issuerCap.missing_classes : [];
@@ -135,10 +135,12 @@ function incompleteIssuerCapAvailability(metric, issuerCap, ticker, lang) {
   const priced = (details.length ? details.join("; ") : shareGaps.length ? "" : classNames.join(", ")).replace(/\.$/, "");
   const counted = shareGaps.join(", ");
   const label = missingCapReason(unavailable, lang, inputs.length || classNames.length);
+  const sharesOnly = shareGaps.length > 0 && !priceGaps.length;
 
   if (lang === "uz") {
     const needs = [priced && `${priced} bo'yicha yangiroq narx`, counted && `${counted} aksiyalari soni`].filter(Boolean);
     return {
+      sharesOnly,
       label: label || "emitent kapitalizatsiyasi to'liq emas",
       title: `${ownCapAvailable ? `${currentTicker} kapitalizatsiyasi mavjud. ` : ""}Emitentning P/E, P/B va P/S ko'rsatkichlari uchun kerak: ${needs.join("; ")}.`,
     };
@@ -146,12 +148,14 @@ function incompleteIssuerCapAvailability(metric, issuerCap, ticker, lang) {
   if (lang === "en") {
     const needs = [priced && `a current price for ${priced}`, counted && `the share count of ${counted}`].filter(Boolean);
     return {
+      sharesOnly,
       label: label || "issuer market cap incomplete",
       title: `${ownCapAvailable ? `${currentTicker} market cap is available. ` : ""}Issuer P/E, P/B and P/S need ${needs.join(" and ")}.`,
     };
   }
   const needs = [priced && `свежая цена ${priced}`, counted && `число акций ${counted}`].filter(Boolean);
   return {
+    sharesOnly,
     label: label || "неполная капитализация эмитента",
     title: `${ownCapAvailable ? `Капитализация ${currentTicker} доступна. ` : ""}Для расчёта P/E, P/B и P/S эмитента нужны: ${needs.join("; ")}.`,
   };

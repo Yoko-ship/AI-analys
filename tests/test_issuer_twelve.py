@@ -33,7 +33,7 @@ def test_negative_equity_is_said_when_the_last_full_year_stands(equity, funding,
 def test_a_balance_the_columns_refuse_stays_a_report_error():
     """KVTS: the market's row has an equity, the statement columns do not close."""
     fin = {**row(27_053_601.0), 'prior': {'year': 2025, 'quarter': 3, 'net_income': 4.0}}
-    got = issuer_twelve.record('industry', raw(flows={'F2270': 5.0, 'F2010': 50.0}), fin, {}, TODAY)
+    got = issuer_twelve.record('industry', raw(flows={'F2270': 5.0, 'F2010': 183_947.49}), fin, {}, TODAY)
     assert got['base']['kind'] == 'ttm'
     assert got['metrics']['roe']['status'] == 'report_error' and got['metrics']['roe']['refuted'] == 'balance'
-    assert got['metrics']['nm']['value'] == pytest.approx(10)
+    assert got['metrics']['nm']['value'] == pytest.approx(-10, abs=0.01)

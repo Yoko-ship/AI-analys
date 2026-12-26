@@ -4,7 +4,9 @@ import { ExcelButton, EmptyCard, MONTHS, Menu, Seg } from './common.jsx';
 import { PeersPending } from './BankTabs.jsx';
 import { lang, t, tn } from './i18n.js';
 import { headed, perShareColumn, perShareIn } from './sheets.js';
-import { DQROWS, qualitySummary, issuerText, axisLabel, dfmt, dqText, money, nf, periodName, perShare, share, unitText } from './model.js';
+import { periodLabel } from '../../../lib/metricMarks.js';
+import { CALC } from './reasons.js';
+import { DQROWS, qualitySummary, issuerText, axisLabel, dfmt, dqText, metricName, money, nf, periodName, perShare, share, unitText } from './model.js';
 
 const MNAME = { peers_pb: ['По аналогам — капитал', 'P/B'], peers_pe: ['По аналогам — прибыль', 'P/E'], gordon: ['По дивидендам', 'модель Гордона'], justified_pb: ['Обоснованный P/B', 'для банков'] };
 const WHY = { MARKET_BASIS_UNAVAILABLE: 'нет проверенной цены или капитализации', NOT_A_BANK: 'метод только для банков', ORDINARY_SHARES_ONLY: 'считается только для обычных акций', RECENT_DIVIDEND_UNAVAILABLE: 'не было дивиденда по обычной акции за последний год' };
@@ -201,8 +203,8 @@ export const badgeBlocking = (b, co, grid) => !!b && (co && grid ? qualitySummar
 
 function DqCell({ hits, have, row }) {
   const [open, setOpen] = React.useState(false);
-  if (row === 'have') return hits.length ? <span className="dqc na" title={hits[0].txt}>—</span> : <span className="dqc" style={{ '--dc': 'var(--success)' }} aria-label={t('есть')}>✓</span>;
-  if (have) return <span className="dqc na">·</span>;
+  if (row === 'have' && hits[0]?.code !== 'report_unreadable') return hits.length ? <span className="dqc na" title={hits[0].txt}>—</span> : <span className="dqc" style={{ '--dc': 'var(--success)' }} aria-label={t('есть')}>✓</span>;
+  if (have && row !== 'have') return <span className="dqc na">·</span>;
   // A note on the issuer's report (a catch-all line) is listed below the table, not marked in it;
   // a note of the site's own (a balance taken from the next opening) is marked «i».
   hits = hits.filter(x => x.lvl !== 'info' || row !== 'filing');
@@ -241,9 +243,10 @@ export function QualityTab({ ctx }) {
           {sum.issuer.map((x, j) => <li key={`i${j}`} className="dqi" style={{ '--dc': DQC.info }}><b>{t('Об эмитенте')}</b><span>{cap(x)}</span></li>)}</ul>}</>
         : <p className="smallnote">{loading ? t('Загружаем итог аудитора…') : ctx.badgeState === 'error' ? t('Не удалось загрузить итог аудитора.') : t('По этому эмитенту аудитор ещё не запускался.')}</p>}
     </div>
+    {(co.twelve || ctx.calcChecks?.supported) && <CalcChecks ctx={ctx} />}
     <div className="card box"><div className="hrow"><div><h3>{t('Где именно расходится')}</h3><p className="sub">{t('Проверка строк отчётности НСБУ по годам · наведите на значок (на телефоне — нажмите), чтобы увидеть цифры')}</p></div></div>
       <div className="tbl" style={{ marginTop: 10 }}><table className="dqg" data-own-export><thead><tr><th>{t('Проверка')}</th>{grid.all.map(i => <th key={i} className={i === ctx.sel ? 'cur' : ''}>{axisLabel(grid, i)}</th>)}</tr></thead><tbody>
-        {DQROWS.map(([k, l, h]) => <tr key={k}><td>{t(l)}<small>{t(h)}</small></td>{grid.all.map(i => <td key={i}><DqCell row={k} hits={checks.filter(x => x.row === k && x.y === i)} have={checks.some(x => x.row === 'have' && x.y === i)} /></td>)}</tr>)}</tbody></table></div>
+        {DQROWS.filter(([k]) => k !== 'next' || co.twelve || checks.some(x => x.row === k)).map(([k, l, h]) => <tr key={k}><td>{t(l)}<small>{t(h)}</small></td>{grid.all.map(i => <td key={i}><DqCell row={k} hits={checks.filter(x => x.row === k && x.y === i)} have={checks.some(x => x.row === 'have' && x.y === i)} /></td>)}</tr>)}</tbody></table></div>
       {list.length ? <div className="dqd">{list.slice(0, 12).map((x, j) => <div key={j} style={{ '--dc': DQC[x.lvl] }}><b>{grid.short[x.y]}</b><span>{x.lvl === 'block' ? t('ошибка') : t('предупреждение')}</span><br />{x.txt}</div>)}</div> : <p className="smallnote" style={{ marginTop: 10 }}>{t('По строкам отчётности расхождений не найдено.')}</p>}
       {balanceErrors && <p className="smallnote" style={{ marginTop: 10 }}>{t('Годы с ошибкой в балансе не участвуют в расчёте коэффициентов и графиков — на вкладках они пропускаются или заменяются ближайшим годом.')}</p>}
     </div>
@@ -254,6 +257,25 @@ export function QualityTab({ ctx }) {
     </div>
     <Registry ctx={ctx} />
   </div>;
+}
+
+const CALC_STATE = { ok: ['✓', 'var(--success)', 'в порядке'], error: ['✕', 'var(--danger)', 'ошибка'], mark: ['!', '#d6a35e', 'с пометкой'], na: ['—', 'var(--muted)', 'не проверяется'], pending: ['…', 'var(--muted)', 'ещё не проверено'] };
+
+/** «Проверка расчётов»: the checks of the unified calculation, in words. */
+function CalcChecks({ ctx }) {
+  const C = ctx.calcChecks, { co } = ctx, bank = co.kind === 'bank';
+  const head = <div className="hrow"><div><h3>{t('Проверка расчётов')}</h3><p className="sub">{C?.checked_at ? t('Сверка показателей этой компании · последняя проверка {at}', { at: `${dfmt(C.checked_at.slice(0, 10))}, ${C.checked_at.slice(11, 16)}` }) : t('Сверка показателей этой компании')}</p></div></div>;
+  if (ctx.calcState.error) return <div className="card box err" role="alert"><b>{t('Не удалось загрузить проверку расчётов')}</b> <button type="button" className="btn" onClick={ctx.calcState.retry}>{t('Повторить')}</button></div>;
+  if (!C) return <div className="card box" aria-busy="true">{head}<p className="smallnote">{t('Загружаем проверку расчётов…')}</p></div>;
+  if (!C.supported) return null;
+  const say = ({ check, state, args: a = {} }) => {
+    if (state === 'pending') return t('Проверка ещё не запускалась');
+    const f = v => v == null ? '—' : ctx.f(v);
+    return t(CALC[check][1][state] || CALC[check][1].ok, { p: periodLabel(C.base, lang()), r: f(a?.reserves), o: f(a?.other_income), u: ctx.UC, d: a?.end ? dfmt(a.end) : '',
+      m: (a?.metrics || []).map(k => t(metricName(bank, k))).join(', ') });
+  };
+  return <div className="card box" data-testid="calc-checks">{head}<ul className="ccl">{C.checks.filter(x => CALC[x.check]).map(x => { const [sign, color, word] = CALC_STATE[x.state] || CALC_STATE.pending;
+    return <li key={x.check} data-check={x.check} data-state={x.state}><span className="dqc" style={{ '--dc': color }} role="img" aria-label={t(word)}>{sign}</span><div><b>{t(CALC[x.check][0])}</b><span>{say(x)}</span></div></li>; })}</ul></div>;
 }
 
 /** Labels of another issuer's own period keys: '2024', «9 мес. 2026». */

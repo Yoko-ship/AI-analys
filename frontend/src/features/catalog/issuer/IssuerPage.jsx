@@ -179,6 +179,7 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
   // «Кварталы» are read when first asked for, in the currency on screen; every quarter comes at once.
   const qRead = useServerRead(co?.kind === 'industry' && ui.freq === 'q' ? issuerUrl(ticker, 'quarters', { ccy: shownCcy }) : null, { ticker, func: 'PL' });
   const registry = useServerRead(co && tab === 'DQ' ? '/api/catalog/issuer-registry' : null, { ticker, func: 'DQ' });
+  const calcChecks = useServerRead(co && tab === 'DQ' ? issuerUrl(ticker, 'calculation-checks') : null, { ticker, func: 'DQ' });
   const quarters = { data: qRead.data?.supported ? qRead.data : null, error: qRead.error || (qRead.data && !qRead.data.supported ? 'unsupported' : null), retry: qRead.retry };
   const badgeState = useScreenData(co ? `/api/audit/badge/${encodeURIComponent(ticker)}` : null, { ticker, func: 'DQ', form: 'NSBU' });
   const badge = badgeState.data || null;
@@ -221,7 +222,7 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
     peerState: { error: !!cmp.error, retry: cmp.retry }, registry: registry.data?.rows || null, registryState: { error: !!registry.error, retry: registry.retry }, names, sectorOf,
     sectorName: sectorLabel(lang(), sector), name, openIssuer, aiReport: aiReport.data?.status === 'unavailable' ? null : aiReport.data, aiReportError: aiReport.error, user, apiFetch, index, badge, badgeState: badgeState.error ? 'error' : badgeState.data ? 'ok' : 'loading',
     dividends: divState.data || null, dividendsState: divState.error ? 'error' : divState.data ? 'ok' : 'loading',
-    news, valuation, onAnalyze, reportsExtra, quarters };
+    news, valuation, onAnalyze, reportsExtra, quarters, openTab: go, calcChecks: calcChecks.data || null, calcState: { error: !!calcChecks.error, retry: calcChecks.retry } };
   const count = badgeCount(badge, co, co && grid);
   const dqColor = badgeBlocking(badge, co, co && grid) ? 'var(--danger)' : '#d6a35e';
   const tabs = <nav className="tabs" role="tablist" aria-label={t('Разделы эмитента')}>

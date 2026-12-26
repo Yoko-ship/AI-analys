@@ -5,6 +5,7 @@ import { changePeriodLabel } from "../../shared/marketPeriods.jsx";
 import { avgSharePrice, avgTradeValue, finValue, marketDisplayPrice, marketRangePrice, sessionCountLabel, tradeCountLabel } from "../../shared/marketModel.jsx";
 import { mt } from "../../shared/marketCopy.jsx";
 import { RangeHelpIcon, incompleteIssuerCapAvailability, lossLabel, lossTitle, multipleStatusText, notApplicableTitle, outlierLabel, outlierTitle } from "../../shared/valuationLabels.jsx";
+import { markedDisplay } from "../../lib/metricMarks.js";
 import { formatMarketNumber, formatRatio } from "../../shared/format.jsx";
 import { finFieldCoverage, finFieldPeriod, finPeriodCoverage, marketRowDay } from "../../lib/valuation.js";
 import { dealsTime, fromEarlierSession, largestTrade, marketVolumeShare, rangeTime } from "../../lib/marketVolume.js";
@@ -43,6 +44,19 @@ export function createMarketCells({
     return <span className="market-block-mark" title={title} aria-label={title}>†</span>;
   };
   const multipleCell = (row, metric, digits, suffix = "×") => {
+    const marked = markedDisplay(metric, digits, suffix, lang, {
+      gap: incompleteIssuerCapAvailability(metric, multiplesOf(row)?.market_cap_issuer, row?.ticker, lang),
+    });
+    if (marked) {
+      if (marked.missing && !row.isin) return <td className="num">{noSecLabel(row)}</td>;
+      return (
+        <td className="num" title={marked.title}>
+          {marked.missing ? <span className="cell-status">{marked.text}</span> : <strong>{marked.text}</strong>}
+          {marked.period && <span className="fin-cell-period">{marked.period}</span>}
+          {marked.note && <span className={`fin-cell-period${marked.missing ? "" : " metric-warning"}`}>{marked.note}</span>}
+        </td>
+      );
+    }
     // Keep an outlier visible for audit, but label it so it is never mistaken
     // for an ordinary comparable multiple.
     if (metric?.value != null && metric.status === "out_of_range") {
@@ -344,7 +358,7 @@ export function createMarketCells({
       })()}</td>,
     pe: row => {
       const m = valuationOf(row).pe;
-      if (m?.value == null || m.status === "out_of_range") return multipleCell(row, m, 2);
+      if (m?.mark || m?.value == null || m.status === "out_of_range") return multipleCell(row, m, 2);
       // Name the earnings period on the cell: this is the one multiple whose
       // denominator can come from a different filing than the row's own figures.
       const period = m.base_period;

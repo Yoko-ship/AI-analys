@@ -131,7 +131,7 @@ test('every text of the page has an Uzbek and an English form with the same plac
 test('texts the tables and the server hand to t() are translated too', () => {
   const view = readFileSync('server/catalog/issuer_view.py', 'utf8');
   const server = [...view.matchAll(/'([^'\n]*[А-Яа-яЁё][^'\n]*)'/g)].map(m => m[1]);
-  const model = readFileSync(DIR + 'model.js', 'utf8');
+  const model = ['model.js', 'reasons.js'].map(f => readFileSync(DIR + f, 'utf8')).join('\n');
   const tables = [...model.matchAll(/'([^'\n]*[А-Яа-яЁё][^'\n]*)'/g)].map(m => m[1]);
   const missing = [...new Set([...server, ...tables])].filter(k => !DICT[k]);
   assert.deepEqual(missing, []);
@@ -210,7 +210,7 @@ test('every rule the summary can count has its period and its words in each lang
     { rule: 'FIN-03', lvl: 'block', y: 6, args: { revenue: 1000, months: 9, scaled: 1333.3, annual_revenue: 100, limit: 5 } },
     { rule: 'FIN-04', lvl: 'block', y: 4, args: { revenue: 657.935, gross_profit: 700 } },
     { rule: 'FIN-07', lvl: 'block', y: 6, args: { revenue: 160000, annual_revenue: 147678.236, months: 9 } },
-    { rule: 'FIN-15', lvl: 'block', y: 3, args: { revenue: -3 } },
+    { rule: 'FIN-20', lvl: 'block', y: 3, args: { revenue: -3 } },
     { rule: 'FIN-05', lvl: 'warn', y: 2, args: { gross_profit: 4.1053, net_income: 12.4585 } }];
   const gap = { lvl: 'block', row: 'bal', y: 5, code: 'balance_gap', args: { assets: 100, sides: 140, pct: 40 } };
   const co = { grid: labelGrid(GRID), dq: [gap], audit, bs: { periods: [] }, g: () => null };

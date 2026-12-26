@@ -1,4 +1,5 @@
 import { signedFixed } from "../../shared/format.jsx";
+import { markedDisplay } from "../../lib/metricMarks.js";
 import { formatMarketNumber, formatRatio, safeNumber } from "../../shared/format.jsx";
 import { avgSharePrice, formatCompactVolume } from "../../shared/marketModel.jsx";
 import { RangeHelpIcon, incompleteIssuerCapAvailability, lossLabel, lossTitle, multipleStatusText, notApplicableTitle, outlierLabel, outlierTitle } from "../../shared/valuationLabels.jsx";
@@ -81,7 +82,14 @@ function CompanyKeyStats({ isAdmin = false, row, sec, metrics12, metricsWindow, 
   const putMultiple = (label, metric, digits = 2, suffix = "×", caption) => {
     if (!metric) return;
     let node;
-    if (metric.computed != null && metric.status === "loss_making") {
+    const marked = markedDisplay(metric, digits, suffix, lang, {
+      gap: incompleteIssuerCapAvailability(metric, mult?.market_cap_issuer, row?.ticker, lang),
+    });
+    if (marked) {
+      caption = marked.period;
+      node = <span className={marked.missing ? "cell-status" : undefined} title={marked.title}>{marked.text}
+        {marked.note && <span className={marked.missing ? undefined : "company-metric-warning"}> · {marked.note}</span>}</span>;
+    } else if (metric.computed != null && metric.status === "loss_making") {
       node = <span className="cell-status" title={lossTitle(metric, digits, suffix, lang)}>{lossLabel(lang)}</span>;
     } else if (metric.computed != null && metric.status === "unverified") {
       // Statement consistency findings remain available to the internal audit,

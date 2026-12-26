@@ -1,0 +1,148 @@
+// How an indicator of the unified calculation is worded, the same on every page
+// (ТЗ «единый расчёт» §5). The server decides the status; nothing here computes
+// or compares a figure, and no rule code reaches a reader.
+//
+// A mark is {value, status, marks, period, computed?, refuted?}. «Рынок» calls
+// the status `mark`; `markOf` reads either.
+
+import { formatRatio } from './numberFormat.js';
+
+const at = lang => (lang === 'uz' ? 1 : lang === 'en' ? 2 : 0);
+const say = (words, lang) => words[at(lang)];
+
+/** The short words that stand in the cell instead of a figure or under it. */
+const SHORT = {
+  loss: ['Убыток', 'Zarar', 'Loss'],
+  negative_equity: ['Отрицательный капитал', 'Manfiy kapital', 'Negative equity'],
+  incomparable: ['Несопоставимо', 'Taqqoslab bo‘lmaydi', 'Not comparable'],
+  one_off: ['Искажено разовой операцией', 'Bir martalik amaliyot buzgan', 'Distorted by a one-off'],
+  no_price: ['Нет свежей цены', 'Yangi narx yo‘q', 'No recent price'],
+  old_report: ['Старый отчёт', 'Eski hisobot', 'Old report'],
+  other_period: ['Другой период', 'Boshqa davr', 'Different period'],
+};
+
+const NO_FIGURE = ['Нет данных в отчёте', 'Hisobotda ma’lumot yo‘q', 'Not in the report'];
+
+const LONG = {
+  loss: ['За последние 12 месяцев у компании убыток, поэтому P/E не считается.',
+    'So‘nggi 12 oyda kompaniya zarar ko‘rgan, shuning uchun P/E hisoblanmaydi.',
+    'The company made a loss over the last 12 months, so there is no P/E.'],
+  negative_equity: ['Обязательства компании больше её активов: собственный капитал ниже нуля, делить на него нельзя.',
+    'Kompaniyaning majburiyatlari aktivlaridan ko‘p: o‘z kapitali noldan past, unga bo‘lib bo‘lmaydi.',
+    'The company owes more than it owns: equity is below zero and cannot be a base.'],
+  over_100: ['Прибыль за 12 месяцев очень мала по сравнению с ценой. В сравнении компаний значение не участвует.',
+    '12 oylik foyda narxga nisbatan juda kichik. Kompaniyalarni taqqoslashda bu qiymat qatnashmaydi.',
+    'Twelve-month profit is very small against the price. The figure is left out of comparisons.'],
+  incomparable: ['База расчёта слишком мала, и процент получился несоразмерным: {n}%. В сравнении компаний он не участвует.',
+    'Hisoblash bazasi juda kichik, foiz nomutanosib chiqqan: {n}%. Kompaniyalarni taqqoslashda qatnashmaydi.',
+    'The base is too small, which makes the percentage meaningless: {n}%. It is left out of comparisons.'],
+  one_off: ['В отчёте большие отчисления в резервы и почти такие же прочие доходы: похоже на разовую операцию. Значение показано как в отчёте, в сравнении банков не участвует.',
+    'Hisobotda zaxiralarga katta ajratmalar va deyarli shuncha boshqa daromadlar bor: bu bir martalik amaliyotga o‘xshaydi. Qiymat hisobotdagidek ko‘rsatilgan, banklarni taqqoslashda qatnashmaydi.',
+    'The report has large provisions and almost equal other income, which looks like a one-off. The figure is shown as reported and is left out of bank comparisons.'],
+  no_price: ['По акции давно не было сделок. Без свежей цены P/E, P/B и P/S не считаются.',
+    'Aksiya bo‘yicha anchadan beri bitim bo‘lmagan. Yangi narxsiz P/E, P/B va P/S hisoblanmaydi.',
+    'The share has not traded for a long time. P/E, P/B and P/S need a recent price.'],
+  old_report: ['Компания давно не публиковала отчётность. Значение посчитано по последнему отчёту, в сравнении компаний не участвует.',
+    'Kompaniya anchadan beri hisobot e’lon qilmagan. Qiymat so‘nggi hisobot bo‘yicha hisoblangan, taqqoslashda qatnashmaydi.',
+    'The company has not published a report for a long time. The figure uses its latest report and is left out of comparisons.'],
+  other_period: ['Отчётность этой компании относится к другим 12 месяцам, поэтому в сравнении она не участвует.',
+    'Bu kompaniyaning hisoboti boshqa 12 oyga tegishli, shuning uchun taqqoslashda qatnashmaydi.',
+    'This company’s report covers a different 12 months, so it is left out of the comparison.'],
+  no_data: ['В отчёте компании нет строки, нужной для этого показателя.',
+    'Kompaniya hisobotida bu ko‘rsatkich uchun kerakli qator yo‘q.',
+    'The company’s report has no line this figure needs.'],
+};
+const REFUTED = {
+  balance: ['Баланс компании не сходится, поэтому показатель не считается.',
+    'Kompaniya balansi mos kelmaydi, shuning uchun ko‘rsatkich hisoblanmaydi.',
+    'The company’s balance sheet does not add up, so the figure is not calculated.'],
+  line: ['Строки отчёта противоречат друг другу, поэтому показатель не считается.',
+    'Hisobot qatorlari bir-biriga zid, shuning uchun ko‘rsatkich hisoblanmaydi.',
+    'Lines of the report contradict each other, so the figure is not calculated.'],
+};
+
+export const statusOf = m => m?.mark ?? m?.status ?? null;
+export const marksOf = m => (m?.marks || []).filter(x => x !== 'no_data');
+
+/** A figure that takes part in medians, ranks, filters and sorting. */
+export const isCounted = m => m?.value != null && !(m.marks || []).length;
+
+/** «Убыток», «Старый отчёт»…; null for a figure that needs no words. */
+export function markLabel(status, lang) {
+  if (status === 'report_error') return say(['Ошибка в отчёте', 'Hisobotda xato', 'Error in the report'], lang);
+  if (status === 'no_data') return say(NO_FIGURE, lang);
+  return SHORT[status] ? say(SHORT[status], lang) : null;
+}
+
+const percent = (n, lang) => new Intl.NumberFormat(lang === 'en' ? 'en-US' : lang === 'uz' ? 'uz-UZ' : 'ru-RU', { maximumFractionDigits: 0 }).format(n);
+
+/** The full sentence of one status of a figure. */
+export function markReason(m, status, lang) {
+  if (status === 'report_error') return say(REFUTED[m?.refuted] || REFUTED.line, lang);
+  const words = LONG[status];
+  if (!words) return '';
+  const text = say(words, lang);
+  return status !== 'incomparable' ? text : m?.computed != null ? text.replace('{n}', percent(m.computed, lang)) : text.replace(/: \{n\}%/, '');
+}
+
+/** Every reason a figure carries, or why there is none. */
+export function markReasons(m, lang) {
+  const all = [...new Set([statusOf(m), ...(m?.marks || [])])].filter(s => s && s !== 'ok');
+  return all.map(s => markReason(m, s, lang)).filter(Boolean).join(' ');
+}
+
+const MONTHS = {
+  ru: ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'],
+  uz: ['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr'],
+  en: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+};
+
+/** «12 мес. до сентября 2026», «2025», «за 2025 год», «на 30.09.2026». */
+export function periodLabel(period, lang) {
+  if (!period) return '';
+  const { kind, year, end } = period;
+  const [y, mo, d] = String(end || '').split('-');
+  if (kind === 'year') return String(year);
+  if (kind === 'last_year') return say([`за ${year} год`, `${year}-yil uchun`, `for ${year}`], lang);
+  if (kind === 'date') return say([`на ${d}.${mo}.${y}`, `${d}.${mo}.${y} holatiga`, `as of ${d}.${mo}.${y}`], lang);
+  const month = (MONTHS[lang] || MONTHS.ru)[Number(mo) - 1];
+  return say([`12 мес. до ${month} ${y}`, `${y}-yil ${month}gacha 12 oy`, `12 mo. to ${month} ${y}`], lang);
+}
+
+/** The narrow form of a column head: «12 мес. до 09.2026». */
+export function periodShort(period, lang) {
+  if (period?.kind !== 'ttm') return periodLabel(period, lang);
+  const [y, mo] = String(period.end).split('-');
+  return say([`12 мес. до ${mo}.${y}`, `${mo}.${y} gacha 12 oy`, `12 mo. to ${mo}.${y}`], lang);
+}
+
+/**
+ * What a cell says about a figure of the unified calculation: {text, note,
+ * period, title, missing}. `note` are the words under the figure («Старый
+ * отчёт»), `missing` a cell whose text is words or a dash. Null for a figure
+ * without a mark: the old calculation is on, or the metric is not part of it.
+ */
+export function markedDisplay(metric, digits, suffix, lang, { gap = null } = {}) {
+  const status = metric?.mark;
+  if (!status || status === 'not_applicable') return null;
+  const period = periodShort(metric.period, lang) || null;
+  const reasons = markReasons(metric, lang);
+  // A class with no share count is not short of a price: its own words stand.
+  const label = status === 'no_price' && gap?.sharesOnly ? gap.label : markLabel(status, lang);
+  const title = [reasons, status === 'no_price' ? gap?.title : null, periodLabel(metric.period, lang)].filter(Boolean).join(' · ') || undefined;
+  if (metric.value == null) {
+    const dash = status === 'report_error' || status === 'no_data';
+    return { text: dash ? '—' : label, note: dash ? label : null, period: null, title, missing: true };
+  }
+  const notes = marksOf(metric).filter((mark) => mark !== 'over_100').map((mark) => markLabel(mark, lang));
+  return {
+    text: status === 'over_100' || marksOf(metric).includes('over_100') ? '>100×' : `${formatRatio(metric.value, digits, lang)}${suffix}`,
+    note: notes.join(' · ') || null, period, title, missing: false,
+  };
+}
+
+/** The figure a row is ordered and exported by; one beyond 100× is not a number to rank. */
+export function rankedMultiple(metric) {
+  const outside = metric?.mark ? marksOf(metric).includes('over_100') : metric?.status === 'out_of_range';
+  return outside ? null : metric?.value ?? null;
+}

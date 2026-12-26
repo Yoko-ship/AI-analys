@@ -482,8 +482,12 @@ def near_idx(co: Issuer, want: int, ok: Callable[[int], bool]) -> int:
 
 
 def peer_year(co: Issuer, sel: int) -> int:
-    """Industrial peers have no nine-month P&L, so a YTD choice compares on the last annual period."""
-    return sel - 1 if co.kind != 'bank' and sel == co.grid['ytd'] else sel
+    """The column a choice is compared on. An industrial issuer's unfinished year
+    is compared over its twelve months; where these are its last full year, or
+    under the old calculation, on that year's own column."""
+    if co.kind == 'bank' or sel != co.grid['ytd']:
+        return sel
+    return sel if ((co.twelve or {}).get('base') or {}).get('kind') == 'ttm' else sel - 1
 
 
 # ------------------------------------------------------------ data quality

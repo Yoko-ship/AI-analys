@@ -342,6 +342,9 @@ def compare(ticker: str, ccy: str = 'UZS', market: dict | None = None, market_ke
             sector = next((c.get('sector') for c in universe() if c.get('ticker') == co.ticker), None)
         view = issuer_compare.compare_view(co, sector, group, sectors, market or {}, cbu)
         rates = _rates(co, ccy)
+        if rates and co.twelve and co.grid['ytd'] >= 0:
+            [over] = usd_rates.period_rates([f"ttm:{co.grid['ytdDate']}"])
+            rates = [{**r, 'flow12': over['flow']} if i == co.grid['ytd'] else r for i, r in enumerate(rates)]
         if rates:
             view = issuer_compare.convert_compare(view, rates)
         view['issuers'] = meta

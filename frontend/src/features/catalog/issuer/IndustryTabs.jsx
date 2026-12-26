@@ -1,8 +1,9 @@
 /** «Обзор», «Прибыль и убыток» and «Баланс» of an industrial issuer. */
 import React from 'react';
 import { ChartCard, Sankey, barsDrawing, linesDrawing } from './charts.jsx';
-import { Bridge, FbNote, Kpi, KpiPct, Seg, ShareAndDebtKpis, ShareBar, StatementTable, balanceDate, labelsFor, periodText } from './common.jsx';
+import { Bridge, FbNote, LineKpi, MetricKpi, MissingYears, Seg, ShareAndDebtKpis, ShareBar, StatementTable, balanceDate, labelsFor, periodText } from './common.jsx';
 import { lang, t } from './i18n.js';
+import { metricLabels, metricPeriod, whyMissing, whyNoLine } from './reasons.js';
 import { LABEL, PL_ROWS, BS_ROWS, TOTALS, autoYear, balanceWhy, badBal, history, money, perIdx, plIdx, quarterGrid, withheldNote, withheldText } from './model.js';
 
 const SEV = { high: ['высокий', 'var(--danger)'], medium: ['средний', '#d6a35e'], low: ['низкий', 'var(--muted)'] };
@@ -48,6 +49,7 @@ function RevenueChart({ ctx }) {
   return <ChartCard highlight title={t('Выручка и прибыль по годам')} sub={ctx.UC} unit={ctx.unit} unitLabel={ctx.U}
     legend={[[t('Выручка'), '#a39ae6'], [t('Чистая прибыль'), '#52bd92']]}
     tips={idx.map((i, k) => ({ l: grid.short[i], rows: [[t('Выручка'), R[k]], [t('Чистая прибыль'), NP[k]], [t('Маржа'), H[i]?.nm, 'pct']] }))}
+    note={<MissingYears ctx={ctx} shown={idx} why={i => whyNoLine(co, 'F2010', i)} />}
     draw={barsDrawing({ labels: labelsFor(grid, idx), cur: idx.indexOf(cur), unit: ctx.unit, series: [[t('Выручка'), '#a39ae6', R], [t('Чистая прибыль'), '#52bd92', NP]],
       describe: idx.length ? t('Выручка {a}–{b}, максимум {m} {u} в {p}', { a: grid.short[idx[0]], b: grid.short[idx.at(-1)], m: money(co.g('F2010', peak), ctx.unit), u: ctx.UC, p: grid.short[peak] }) : t('Нет данных') })} />;
 }
@@ -58,6 +60,7 @@ function BalanceChart({ ctx }) {
   return <ChartCard highlight title={t('Структура баланса по годам')} sub={ctx.UC} unit={ctx.unit} unitLabel={ctx.U}
     legend={[[t('Обязательства'), '#a39ae6'], [t('Капитал'), '#52bd92']]}
     tips={idx.map((i, k) => ({ l: grid.short[i], rows: [[t('Капитал'), E[k]], [t('Обязательства'), L[k]], [t('Капитал / активы'), H[i]?.er, 'pct']] }))}
+    note={<MissingYears ctx={ctx} shown={idx} why={i => whyMissing(co, 'er', i)} />}
     draw={barsDrawing({ labels: labelsFor(grid, idx), cur: idx.indexOf(cur), unit: ctx.unit, stacked: true, series: [[t('Обязательства'), '#a39ae6', L], [t('Капитал'), '#52bd92', E]],
       describe: t('Капитал и обязательства {span}; годы с несошедшимся балансом пропущены', { span: idx.length ? `${grid.short[idx[0]]}–${grid.short[idx.at(-1)]}` : '' }) })} />;
 }
@@ -103,18 +106,17 @@ export function Statements({ ctx, which }) {
 }
 
 export function IndustryOverview({ ctx }) {
-  const { co, grid } = ctx, H = history(co), p = plIdx(co, ctx.sel), pB = perIdx(co, ctx.sel, ['F1400', 'F1480']);
-  const R = co.g('F2010', p), NP = co.g('F2270', p);
+  const { co, grid } = ctx, p = plIdx(co, ctx.sel), pB = perIdx(co, ctx.sel, ['F1400', 'F1480']);
   return <>
     <div className="ctx"><span className="per">{t('Данные за')} <b>{periodText(grid, p)}</b> · {t('баланс на {d}', { d: balanceDate(grid, pB) })}</span></div>
     <FbNote ctx={ctx} got={p} what="нет отчёта о прибылях" />
     <div className="kpis kpis-8">
-      <Kpi label={t('Выручка')} value={ctx.f(R)} unit={ctx.U} />
-      <Kpi label={t('Чистая прибыль')} value={ctx.f(NP)} unit={ctx.U} negative={NP < 0} />
-      <KpiPct label={t('Валовая маржа')} value={H[p]?.gm} />
-      <KpiPct label={t('Чистая маржа')} value={H[p]?.nm} />
-      <KpiPct label={t('ROE, годовая')} value={H[p]?.roe} />
-      <KpiPct label={t('Капитал / активы')} value={badBal(co, pB) ? null : H[pB]?.er} />
+      <LineKpi ctx={ctx} label={t('Выручка')} code="F2010" i={p} />
+      <LineKpi ctx={ctx} label={t('Чистая прибыль')} code="F2270" i={p} />
+      <MetricKpi ctx={ctx} label={t('Валовая маржа')} k="gm" i={p} />
+      <MetricKpi ctx={ctx} label={t('Чистая маржа')} k="nm" i={p} />
+      <MetricKpi ctx={ctx} label={co.twelve ? 'ROE' : t('ROE, годовая')} k="roe" i={p} />
+      <MetricKpi ctx={ctx} label={t('Капитал / активы')} k="er" i={pB} />
       <ShareAndDebtKpis ctx={ctx} pl={p} balance={pB} />
     </div>
     {co.pl[p]?.withheld && <p className="smallnote" data-testid="kpi-withheld">{withheldText(co, p, ctx.unit, ctx.UC).join(' ')}</p>}
@@ -147,9 +149,10 @@ function MarginChart({ ctx }) {
   const { co, grid } = ctx, H = history(co), idx = grid.all.filter(i => H[i].nm != null);
   const S = [['gm', 'Валовая', '#a39ae6'], ['om', 'Операционная', '#d6a35e'], ['nm', 'Чистая', '#52bd92']];
   const cur = plIdx(co, ctx.sel);
-  return <ChartCard title={t('Маржа по годам')} sub={t('доля выручки, которая остаётся на каждом шаге') + (grid.ytd >= 0 ? ` · ${t('{p} не пересчитаны на год', { p: grid.short[grid.ytd] })}` : '')} unit={ctx.unit} unitLabel={ctx.U}
-    tips={idx.map(i => ({ l: grid.short[i], rows: S.map(([k, n]) => [t('{n} маржа', { n: t(n) }), H[i][k], 'pct']) }))}
-    draw={linesDrawing({ labels: labelsFor(grid, idx), cur: idx.indexOf(cur), series: S.map(([k, n, c]) => [t(n), c, idx.map(i => H[i][k])]), describe: t('Валовая, операционная и чистая маржа по годам') })} />;
+  return <ChartCard title={t('Маржа по годам')} sub={t('доля выручки, которая остаётся на каждом шаге') + (grid.ytd >= 0 && !co.twelve ? ` · ${t('{p} не пересчитаны на год', { p: grid.short[grid.ytd] })}` : '')} unit={ctx.unit} unitLabel={ctx.U}
+    note={<MissingYears ctx={ctx} shown={idx} why={i => whyMissing(co, 'nm', i)} />}
+    tips={idx.map(i => ({ l: metricPeriod(co, i), rows: S.map(([k, n]) => [t('{n} маржа', { n: t(n) }), H[i][k], 'pct']) }))}
+    draw={linesDrawing({ labels: metricLabels(co, idx), cur: idx.indexOf(cur), series: S.map(([k, n, c]) => [t(n), c, idx.map(i => H[i][k])]), describe: t('Валовая, операционная и чистая маржа по годам') })} />;
 }
 
 export function IndustryPL({ ctx }) {

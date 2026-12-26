@@ -1,5 +1,6 @@
 /** The page's tables as Excel sheets for lib/xlsx.js: the figures as numbers, not as printed text. */
 import { t } from './i18n.js';
+import { peerCell } from './reasons.js';
 import { MONEY_KEYS, amountIn, dfmt } from './model.js';
 
 const nameOf = ctx => ctx.names[ctx.co.ticker] || ctx.co.ticker;
@@ -11,7 +12,9 @@ export function peerSheet({ ctx, title, view, subtitle, first, cols, me, median:
   const isMoney = k => MONEY_KEYS.includes(k);
   const cell = (k, v) => v == null || !Number.isFinite(v) ? null : isMoney(k) ? amountIn(v, ctx.unit)
     : (k === 'pe' || k === 'pb') && v >= 100 ? '>100' : Number(v.toFixed(digits(k)));
-  const row = (name, ticker, r, tone) => ({ cells: [name, ticker, ...cols.map(([k]) => cell(k, r[k]))], tone });
+  // A marked figure goes to the file as the page shows it, with its words beside it.
+  const own = (r, k) => { const m = r.marks?.[k]; if (!m) return cell(k, r[k]); const c = peerCell(r, k, v => String(cell(k, v))); return c.words || (c.note ? `${c.text} · ${c.note}` : c.text === '—' ? null : c.text); };
+  const row = (name, ticker, r, tone) => ({ cells: [name, ticker, ...cols.map(([k]) => own(r, k))], tone });
   return { ...headed(ctx, `${title} · ${view}`), tab: view, subtitle, notes,
     columns: [{ title: first }, { title: t('Тикер') }, ...cols.map(([k, l]) => ({ title: t(l), type: 'number', digits: isMoney(k) ? undefined : digits(k) }))],
     rows: [row(ctx.names[me.t] || me.t, me.t, me, 'own'), row(medianName, null, med, 'median'), ...others.map(r => row(ctx.names[r.t] || r.t, r.t, r))] };

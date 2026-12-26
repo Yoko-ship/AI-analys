@@ -1,36 +1,39 @@
 /** «Обзор», «Прибыль и убыток», «Баланс» and «Аналоги» of a bank. */
 import React from 'react';
 import { ChartCard, barsDrawing, linesDrawing } from './charts.jsx';
-import { Bridge, ExcelButton, FbNote, Kpi, PastMarket, Seg, ShareAndDebtKpis, ShareBar, StatementTable, balanceDate, cbuDate, labelsFor, periodText } from './common.jsx';
+import { Bridge, ExcelButton, FbNote, LineKpi, MetricKpi, MissingYears, PastMarket, Seg, ShareAndDebtKpis, ShareBar, StatementTable, balanceDate, cbuDate, labelsFor, periodText } from './common.jsx';
 import { safeHref } from '../../../lib/safeHref.js';
 import { FlowCard, FlowSwitch, WithheldCard } from './IndustryTabs.jsx';
 import { lang, t, tn } from './i18n.js';
 import { peerSheet } from './sheets.js';
+import { isTwelve, metricLabels, metricPeriod, peerCell, whyMissing, whyNoLine } from './reasons.js';
 import { BANK_ROWS, BANK_RVSETS, MONEY_KEYS, balanceWhy, bankChecked, bankPlOk, bankValue, history, metricName, nearIdx, nf, paramFromKey, plIdx, plShown, share } from './model.js';
 
 export function BankOverview({ ctx }) {
-  const { co, grid } = ctx, V = bankChecked(co), H = history(co);
-  const i = nearIdx(co, ctx.sel, j => V[j].bal && plShown(co, j)), h = H[i];
+  const { co, grid } = ctx, V = bankChecked(co);
+  const i = nearIdx(co, ctx.sel, j => V[j].bal && plShown(co, j));
   const ys = grid.all.filter(j => V[j].bal), np = grid.all.filter(j => co.g('NP', j) != null && bankPlOk(co, j));
   const peers = ctx.peers;
   const S = peers?.entry.overview || [];
   return <>
-    <div className="ctx"><span className="per">{t('Данные за')} <b>{periodText(grid, i)}</b> · {t('ROE и NIM в пересчёте на год · NIM — ЧПД к средним процентным активам')}</span></div>
+    <div className="ctx"><span className="per">{t('Данные за')} <b>{periodText(grid, i)}</b> · {co.twelve ? t('NIM — ЧПД к средним процентным активам') : t('ROE и NIM в пересчёте на год · NIM — ЧПД к средним процентным активам')}</span></div>
     <FbNote ctx={ctx} got={i} what={balanceWhy(ctx.co, ctx.sel)} />
     <div className="kpis kpis-8">
-      <Kpi label={t('Активы')} value={ctx.f(V[i].A)} unit={ctx.U} />
-      <Kpi label={t('Кредиты')} value={ctx.f(V[i].NL)} unit={ctx.U} />
-      <Kpi label={t('Депозиты клиентов')} value={ctx.f(V[i].DEP)} unit={ctx.U} />
-      <Kpi label={t('Чистая прибыль')} value={ctx.f(co.g('NP', i))} unit={ctx.U} negative={co.g('NP', i) < 0} />
-      <div className="card kpi"><span>ROE</span><b className={h.roe < 0 ? 'neg' : ''}>{h.roe == null ? '—' : nf(h.roe, 1) + '%'}</b></div>
-      <div className="card kpi"><span>NIM</span><b>{h.nim == null ? '—' : nf(h.nim, 1) + '%'}</b></div>
+      <LineKpi ctx={ctx} label={t('Активы')} code="A" i={i} value={V[i].A} />
+      <LineKpi ctx={ctx} label={t('Кредиты')} code="NL" i={i} value={V[i].NL} />
+      <LineKpi ctx={ctx} label={t('Депозиты клиентов')} code="DEP" i={i} value={V[i].DEP} />
+      <LineKpi ctx={ctx} label={t('Чистая прибыль')} code="NP" i={i} />
+      <MetricKpi ctx={ctx} label="ROE" k="roe" i={i} digits={1} />
+      <MetricKpi ctx={ctx} label="NIM" k="nim" i={i} digits={1} />
       <ShareAndDebtKpis ctx={ctx} pl={i} balance={i} />
     </div>
     <div className="charts carousel">
       <ChartCard highlight title={t('Кредиты и депозиты')} sub={ctx.UC} unit={ctx.unit} unitLabel={ctx.U} legend={[[t('Кредиты'), '#a39ae6'], [t('Депозиты клиентов'), '#70b2de']]}
+        note={<MissingYears ctx={ctx} shown={ys} why={j => whyMissing(co, 'er', j)} />}
         tips={ys.map(j => ({ l: grid.short[j], rows: [[t('Кредиты'), V[j].NL], [t('Депозиты клиентов'), V[j].DEP]] }))}
         draw={barsDrawing({ labels: labelsFor(grid, ys), cur: ys.indexOf(i), unit: ctx.unit, series: [[t('Кредиты'), '#a39ae6', ys.map(j => V[j].NL)], [t('Депозиты клиентов'), '#70b2de', ys.map(j => V[j].DEP)]], describe: t('Кредиты и депозиты клиентов по годам') })} />
       <ChartCard highlight title={t('Чистая прибыль')} sub={`${ctx.UC}${grid.ytd >= 0 ? ` · ${t('{p} без пересчёта на год', { p: grid.short[grid.ytd] })}` : ''}`} unit={ctx.unit} unitLabel={ctx.U} legend={[[t('Чистая прибыль'), '#52bd92']]}
+        note={<MissingYears ctx={ctx} shown={np} why={j => whyNoLine(co, 'NP', j)} />}
         tips={np.map(j => ({ l: grid.short[j], rows: [[t('Чистая прибыль'), co.g('NP', j)]] }))}
         draw={barsDrawing({ labels: labelsFor(grid, np), cur: np.indexOf(i), unit: ctx.unit, series: [[t('Чистая прибыль'), '#52bd92', np.map(j => co.g('NP', j))]], describe: t('Чистая прибыль банка по годам') })} />
     </div>
@@ -71,9 +74,10 @@ export function BankPL({ ctx }) {
       : <div className="card box"><div className="hrow"><div><h3>{t('От совокупного дохода к чистой прибыли')}</h3><p className="sub">{grid.short[i]} · {ctx.UC} · {t('справа доля от совокупного дохода')}</p></div><span className="sp" /><FlowSwitch ctx={ctx} /></div>
         <Bridge ctx={ctx} bridge={pl.bridge} baseLabel={t('% сов. д.')} /></div>}
     {fx != null && <p className="smallnote" style={{ marginTop: 8 }}>{t('Валютные операции учтены нетто: прибыль (стр. 4б) минус убытки (стр. 5б) — {v} {u}. Чистая прибыль от них входит в непроцентные доходы, чистый убыток — в непроцентные расходы; операционный доход от этого не меняется.', { v: ctx.f(fx), u: ctx.U })}</p>}
-    {ys.length > 0 && <ChartCard title={t('Сколько банк зарабатывает на деньгах')} sub={t('в процентах годовых') + (grid.ytd >= 0 ? ` · ${t('{p} пересчитаны на год', { p: grid.short[grid.ytd] })}` : '')} unit={ctx.unit} unitLabel={ctx.U}
-      tips={ys.map(j => ({ l: grid.short[j], rows: L.map(([k, n]) => [t(n), H[j][k], 'pct']) }))}
-      draw={linesDrawing({ labels: labelsFor(grid, ys), cur: ys.indexOf(ctx.sel), coarse: 5, wideRight: 230, height: 230, series: L.map(([k, n, c]) => [t(n), c, ys.map(j => H[j][k])]), describe: t('Доходность процентных активов, кредитов, стоимость фондирования и NIM по годам') })} />}
+    {ys.length > 0 && <ChartCard title={t('Сколько банк зарабатывает на деньгах')} sub={t('в процентах годовых') + (grid.ytd >= 0 && !co.twelve ? ` · ${t('{p} пересчитаны на год', { p: grid.short[grid.ytd] })}` : '')} unit={ctx.unit} unitLabel={ctx.U}
+      note={<MissingYears ctx={ctx} shown={ys} why={j => whyMissing(co, 'nim', j)} />}
+      tips={ys.map(j => ({ l: metricPeriod(co, j), rows: L.map(([k, n]) => [t(n), H[j][k], 'pct']) }))}
+      draw={linesDrawing({ labels: metricLabels(co, ys), cur: ys.indexOf(ctx.sel), coarse: 5, wideRight: 230, height: 230, series: L.map(([k, n, c]) => [t(n), c, ys.map(j => H[j][k])]), describe: t('Доходность процентных активов, кредитов, стоимость фондирования и NIM по годам') })} />}
     <BankTable ctx={ctx} which="pl" />
   </div>;
 }
@@ -102,13 +106,16 @@ export function BankPeers({ ctx }) {
   const others = rows.filter(r => r.t !== co.ticker).sort((a, b) => { const x = a[s], y = b[s]; if (x == null) return 1; if (y == null) return -1; return (x - y) * ui.dir; });
   const f = (k, v) => v == null ? '—' : MONEY_KEYS.includes(k) || k === 'as' ? ctx.f(v) : (k === 'pe' || k === 'pb') && v >= 100 ? '>100' : nf(v, k === 'pb' || k === 'pe' ? 2 : 1);
   const P = [['roe', 'ROE', '%'], ['nim', 'NIM', '%'], ['cir', 'Расходы к доходам', '%'], ['cor', 'Стоимость риска', '%']];
-  const card = ([k, l, u]) => { const c = stats.cards[k];
+  const twelve = isTwelve(co, peers.year), missing = t('В отчёте нет нужных строк или баланс не сходится');
+  const card = ([k, l, u]) => { const c = stats.cards[k], own = me.marks?.[k] ? peerCell(me, k, v => nf(v, 1) + u) : null;
+    // A marked figure stands with its mark and is compared with nobody; the banks' median always stays.
+    if (own) return <div key={k} className="card"><span>{t(l)}</span><b>{own.words || own.text}{stats.med[k] != null && <small>{t('медиана')} {nf(stats.med[k], 1)}</small>}</b><p title={own.title}>{own.note || own.title}</p></div>;
     // The bank's own figure stands even when no other bank has it for the year.
     if (!c) return me[k] != null ? <div key={k} className="card"><span>{t(l)}</span><b>{nf(me[k], 1)}{u}</b><p>{t('Не с кем сравнить')}</p></div>
       : <div key={k} className="card na"><span>{t(l)}</span><b>—</b><p>{t('Нет данных')}</p></div>;
     return <div key={k} className="card"><span>{t(l)}</span><b>{nf(c.v, 1)}{u}<small>{t('медиана')} {nf(c.med, 1)}</small></b><div className="pbar"><u /><i style={{ left: `${Math.max(2, Math.min(98, c.gd))}%` }} /></div><p>{c.gd >= 50 ? t('лучше, чем у {n} банков', { n: share(c.gd) }) : t('хуже, чем у {n} банков', { n: share(100 - c.gd) })}</p></div>; };
   const sort = k => ctx.setUi({ brv: { ...ui, sort: k, dir: ui.sort === k ? -ui.dir : -1 } });
-  const tr = (r, cls) => <tr key={r.t} className={cls || 'click'} onClick={cls ? undefined : () => ctx.openIssuer(r.t)}><td><b>{ctx.names[r.t] || r.t}</b><small>{r.t}</small></td>{cols.map(([k]) => <td key={k} className={r[k] == null ? 'na' : r[k] < 0 ? 'neg' : ''}>{f(k, r[k])}</td>)}</tr>;
+  const tr = (r, cls) => <tr key={r.t} className={cls || 'click'} onClick={cls ? undefined : () => ctx.openIssuer(r.t)}><td><b>{ctx.names[r.t] || r.t}</b><small>{r.t}</small></td>{cols.map(([k]) => <PeerCell key={k} row={r} k={k} format={v => f(k, v)} missing={missing} />)}</tr>;
   const y = peers.year, ytd = y === grid.ytd, pastMarket = ui.view === 'mkt' && peers.live != null && y !== peers.live;
   // The CBU table of a period's end is «на 1 января» of the next year, or the day after the nine months.
   const cbuDay = peers.cbu?.date || (ytd ? new Date(Date.parse(grid.ytdDate) + 864e5).toISOString().slice(0, 10) : `${+grid.keys[y] + 1}-01-01`);
@@ -123,13 +130,13 @@ export function BankPeers({ ctx }) {
   // The file keeps only what changes how a figure is read; the page explains the terms.
   const fileNotes = [
     ui.view === 'fin' && y > 0 && t('Рост кредитов — к {d}', { d: balanceDate(grid, y - 1) }) + (ytd ? t(', то есть за {p}, без пересчёта на год', { p: periodText(grid, y) }) : ''),
-    ytd && ['prof', 'risk', 'mkt'].includes(ui.view) && t('За 9 месяцев — в пересчёте на год'),
+    ytd && ['prof', 'risk', 'mkt'].includes(ui.view) && (twelve ? t('Доходность и стоимость риска — {p}', { p: metricPeriod(co, y) }) : t('За 9 месяцев — в пересчёте на год')),
     ui.view === 'mkt' && t('P/E, P/B и дивидендная доходность — по сегодняшней цене акции.'),
   ].filter(Boolean);
   const views = [['fin', t('Масштаб')], ['prof', t('Доходность')], ['risk', t('Риск и фондирование')], ['cbu', t('Физлица и юрлица')], ['mkt', t('Рынок')]];
   const subtitle = `${others.length} ${tn(others.length, 'банк', 'банка', 'банков')} · ${ui.view === 'cbu' ? t('ЦБ на {d}', { d: cbuDate(cbuDay) }) : `${t('НСБУ')} · ${grid.short[y]}`}${(ui.view === 'fin' || ui.view === 'cbu') && !noCbu ? ` · ${t('суммы в {u}', { u: ctx.UC })}` : ''}`;
   // «Масштаб» holds balances, the nine months' own profit and growth: nothing there is annualised.
-  const basis = t('Показатели посчитаны по отчётности НСБУ одинаково для всех банков') + (ytd && ui.view !== 'fin' ? t(', за 9 месяцев — в пересчёте на год') : '');
+  const basis = t('Показатели посчитаны по отчётности НСБУ одинаково для всех банков') + (ytd && ui.view !== 'fin' ? twelve ? t(', доходность и стоимость риска — {p}', { p: metricPeriod(co, y) }) : t(', за 9 месяцев — в пересчёте на год') : '');
   return <div className="tabc"><div className="pos">{P.map(card)}</div>
     <div className="card box"><div className="hrow"><div><h3>{t('Сравнение с банками')}</h3><p className="sub">{subtitle}</p></div><span className="sp" />
       <Seg label={t('Набор показателей')} value={ui.view} onChange={view => ctx.setUi({ brv: { view, sort: BANK_RVSETS[view][0][0], dir: -1 } })} options={views} />
@@ -139,6 +146,12 @@ export function BankPeers({ ctx }) {
         : <div className="tbl"><table className="rvt" data-own-export><thead><tr><th>{t('Банк')}</th>{cols.map(([k, l]) => <th key={k} className={s === k ? 'on' : ''} aria-sort={s === k ? (ui.dir < 0 ? 'descending' : 'ascending') : undefined}><button type="button" className="thb" onClick={() => sort(k)}>{t(l)}{s === k && <span className="ar">{ui.dir < 0 ? '↓' : '↑'}</span>}</button></th>)}</tr></thead>
         <tbody>{tr(me, 'me')}<tr className="med"><td>{t('Медиана банков')}</td>{cols.map(([k]) => <td key={k}>{f(k, stats.med[k])}</td>)}</tr>{others.map(r => tr(r, ''))}</tbody></table></div>}
       {!pastMarket && !noCbu && <p className="smallnote" style={{ marginTop: 10 }}>{ui.view === 'cbu' ? notes.cbu : <>{basis}. {notes[ui.view]}{t('NIM — чистый процентный доход к средним процентным активам (стр. 2+3+4а+5а+6+7+8а формы №1). «—» значит, что в отчёте нет нужных строк или баланс за год не сходится.')}</>}</p>}</div></div>;
+}
+
+/** A peer's figure with its mark under it; what is marked takes no part in the median (server: issuer_compare). */
+export function PeerCell({ row, k, format, missing }) {
+  const c = peerCell(row, k, format, missing);
+  return <td className={c.text === '—' ? 'na' : row[k] < 0 || row.marks?.[k]?.value < 0 ? 'neg' : ''} title={c.title}>{c.words || c.text}{c.note && <small className="mk">{c.note}</small>}</td>;
 }
 
 function EmptyBox({ title, children }) { return <div className="card box empty"><b>{title}</b><p>{children}</p></div>; }

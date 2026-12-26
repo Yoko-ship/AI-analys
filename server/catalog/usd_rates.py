@@ -41,7 +41,13 @@ def _month_end(year: int, month: int) -> str:
 def _dates(key: str) -> tuple[str, list[str]]:
     """(balance date, month-ends of the span) of a grid key; days after today become today."""
     now = today()
+    clamp = lambda d: min(date.fromisoformat(d), now).isoformat()  # noqa: E731
     first = 1
+    if key.startswith('ttm:'):
+        # Twelve months ending at the date, across the new year.
+        end = date.fromisoformat(key[4:])
+        months = [_month_end(end.year - (mo > end.month), mo) for mo in range(1, 13)]
+        return clamp(end.isoformat()), sorted({clamp(d) for d in months})
     if key.startswith('q:'):
         # A quarter: the three months ending at its date.
         end = date.fromisoformat(key[2:])
@@ -51,7 +57,6 @@ def _dates(key: str) -> tuple[str, list[str]]:
     else:
         end = date(int(key), 12, 31)
     months = [_month_end(end.year, mo) for mo in range(first, end.month + 1)]
-    clamp = lambda d: min(date.fromisoformat(d), now).isoformat()  # noqa: E731
     return clamp(end.isoformat()), sorted({clamp(d) for d in months})
 
 

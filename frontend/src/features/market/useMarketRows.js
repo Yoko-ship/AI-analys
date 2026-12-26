@@ -1,4 +1,5 @@
 import React from "react";
+import { rankedMultiple } from "../../lib/metricMarks.js";
 import { marketDisplayPrice } from "../../shared/marketModel.jsx";
 import { prepareMarketRows } from "../../lib/marketData.js";
 import {groupMarketIndustries, matchesMarketIndustry} from '../../lib/marketIndustries.js';
@@ -160,8 +161,7 @@ export function useMarketRows({
       };
     };
     const peOf = r => {
-      const m = valuationOf(r).pe;
-      return m?.status === "out_of_range" ? null : m?.value ?? null;
+      return rankedMultiple(valuationOf(r).pe);
     };
     const annualisedFin = (r, field) => {
       const fin = finOf(r.ticker);
@@ -172,8 +172,7 @@ export function useMarketRows({
       return value * 12 / months;
     };
     const pbOf = r => {
-      const m = valuationOf(r).pb;
-      return m?.status === "out_of_range" ? null : m?.value ?? null;
+      return rankedMultiple(valuationOf(r).pb);
     };
     return {
       changeOver,

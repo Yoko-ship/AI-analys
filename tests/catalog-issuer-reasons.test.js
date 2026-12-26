@@ -1,0 +1,74 @@
+// ТЗ «единый расчёт» §5–§6: a cell of «Коэффициенты» never shows a bare dash.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, existsSync } from 'node:fs';
+import { BMX, MX, company } from '../frontend/src/features/catalog/issuer/model.js';
+import { isTwelve, metricAxis, metricCell, peerCell, spoiledShort, spoiledStory, whyMissing } from '../frontend/src/features/catalog/issuer/reasons.js';
+import { setLang } from '../frontend/src/features/catalog/issuer/i18n.js';
+
+// ISSUER_VIEWS: payloads of every issuer, for a check on live data; else the browser fixture's six.
+const file = process.env.ISSUER_VIEWS && existsSync(process.env.ISSUER_VIEWS) ? process.env.ISSUER_VIEWS : 'tests/fixtures/catalog_issuer_payloads.json';
+const raw = JSON.parse(readFileSync(file, 'utf8'));
+const views = Object.entries(raw.view?.UZS || raw).map(([t, v]) => [t, v.view || v]).filter(([, v]) => v?.grid);
+const codes = kind => (kind === 'bank' ? BMX : MX).flatMap(g => g[1]).filter(([k]) => !['pe', 'pb', 'dy'].includes(k));
+
+test('every empty or marked cell says why, in words, in every language', () => {
+  assert.ok(views.length >= 6);
+  let empty = 0;
+  for (const lang of ['ru', 'uz', 'en']) {
+    setLang(lang);
+    for (const [ticker, view] of views) {
+      const co = company(ticker, view);
+      for (const [k, , unit] of codes(co.kind)) for (const i of co.grid.all) {
+        const c = metricCell(co, k, i, unit), at = `${ticker} ${k} ${co.grid.keys[i]} ${lang}`;
+        if (c.value == null) { empty++; assert.ok(c.why?.length > 10, `${at}: a bare dash`); }
+        if (c.notes.length || co.spoiled[i]) assert.ok(c.why, `${at}: a mark without a reason`);
+        if (c.why) assert.doesNotMatch(c.why, /[{}]|undefined|null|NaN|\b(FIN|MUL|CALC)-\d|_|F\d{4}/, `${at}: ${c.why}`);
+        if (c.why && lang !== 'ru') assert.doesNotMatch(c.why, /[а-яё]/i, `${at}: ${c.why}`);
+      }
+      for (const i of Object.keys(co.spoiled)) for (const line of spoiledStory(co, +i, 'bn', 'UZS')) assert.doesNotMatch(line, /[{}]|undefined|NaN/, `${ticker} ${line}`);
+    }
+  }
+  setLang('ru');
+  assert.ok(empty > 0);
+});
+
+const GRID = { keys: ['2020', '2021', '2022', 'asof:2026-09-30'], ytd: 3, months: 9, ytdDate: '2026-09-30' };
+const base = { kind: 'ttm', year: 2026, end: '2026-09-30' };
+const cbsk = extra => company('CBSK', { kind: 'industry', grid: GRID, badBal: [false, false, false, false],
+  lines: { F1480: [88817, 9978225, 114448, 120000], F1400: [96096, 13860612, 151000, 160000], F2010: [10, 20, 30, 40], F2030: [null, null, null, null], F2270: [1, 2, 3, 4] },
+  hist: [{ cr: 1.2 }, { cr: 0.72 }, { cr: 1.1 }, { nm: 10, roe: null }],
+  dq: [{ lvl: 'block', row: 'next', y: 1, code: 'close_shifted', args: { line: '400', name: 'Всего по активу баланса (стр.130+стр.390)', filed: 13860612, agreed: 138606, reports: 4, count: 24, factor: 100 } }],
+  bad: { 1: { code: 'assets_jump', args: { times: 144.2 } } },
+  twelve: { end: '2026-09-30', base, metrics: { nm: { value: 10, status: 'old_report', marks: ['old_report'] }, roe: { value: null, status: 'negative_equity', marks: ['negative_equity'] } } }, ...extra });
+
+test('the column of twelve months is named by them, the years by themselves', () => {
+  const co = cbsk();
+  assert.deepEqual([metricAxis(co, 2), metricAxis(co, 3)], ['2022', '12 мес. до 09.2026']);
+  assert.equal(isTwelve(co, 3), true);
+  assert.equal(metricAxis(cbsk({ twelve: { base: { kind: 'last_year', year: 2025 }, metrics: {} } }), 3), 'за 2025 год');
+  assert.equal(metricAxis(cbsk({ twelve: undefined }), 3), '9м 2026', 'the old calculation keeps its own head');
+});
+
+test('a period whose own report is wrong tells it with its neighbours (CBSK 2021)', () => {
+  const co = cbsk();
+  assert.equal(spoiledShort(co, 1), 'В отчёте за 2021 ошибка: суммы записаны не в тех единицах');
+  const story = spoiledStory(co, 1, 'bn', 'UZS').join(' ');
+  assert.match(story, /Собственный капитал указан как 9\s978 млрд сум, хотя за 2020 было 88,8 млрд сум, а за 2022 — 114 млрд сум/);
+  assert.match(story, /В других её отчётах \(4\) те же суммы в 100 раз меньше/);
+  assert.equal(metricCell(co, 'cr', 1, '×').text, '0,72', 'the figure stays, under its mark');
+});
+
+test('the words of ТЗ §5 stand instead of a figure or under it', () => {
+  const co = cbsk();
+  assert.deepEqual([metricCell(co, 'roe', 3, '%').words, metricCell(co, 'nm', 3, '%').notes], ['Отрицательный капитал', ['Старый отчёт']]);
+  assert.match(whyMissing(co, 'gm', 2), /не выделяет себестоимость/);
+});
+
+test('a peer under a mark keeps its figure and says why it is not compared', () => {
+  const f = v => v == null ? '—' : String(v);
+  assert.deepEqual(peerCell({ cor: null, marks: { cor: { value: 16.3, status: 'one_off' } } }, 'cor', f).note, 'Искажено разовой операцией');
+  assert.equal(peerCell({ marks: { pe: { value: null, status: 'loss' } } }, 'pe', f).words, 'Убыток');
+  assert.equal(peerCell({ marks: { pe: { value: 412, status: 'over_100' } } }, 'pe', f).text, '>100×');
+  assert.equal(peerCell({ roe: null }, 'roe', f, 'нет строк').title, 'нет строк');
+});

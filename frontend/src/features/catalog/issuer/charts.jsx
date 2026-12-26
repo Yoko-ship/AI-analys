@@ -31,7 +31,7 @@ export function useWidth(fallback = 600) {
 const tipValue = ([, v, kind], unit, unitLabel) => kind === 'pct' ? pct(v) : `${money(v, unit)} ${unitLabel}`;
 
 /** A chart card with a hover tip; `draw(width)` returns { svg, height, label }. */
-export function ChartCard({ title, sub, unit, unitLabel = '', draw, tips, legend, className = '', highlight = false }) {
+export function ChartCard({ title, sub, unit, unitLabel = '', draw, tips, legend, className = '', highlight = false, note = null }) {
   const [ref, width] = useWidth();
   const [tip, setTip] = React.useState(null);
   const { svg, height, label, legendBelow } = draw(width);
@@ -47,6 +47,7 @@ export function ChartCard({ title, sub, unit, unitLabel = '', draw, tips, legend
     <h3>{title}</h3>{sub && <span className="u">{sub}</span>}
     <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label}>{svg}</svg>
     {(legend || legendBelow) && <div className="lg">{(legend || legendBelow).map(([name, color]) => <span key={name}><i style={{ background: color }} />{name}</span>)}</div>}
+    {note}
     <div className={`ctip ${tip ? 'on' : ''}`} style={tip ? { left: tip.left, top: tip.top } : undefined} aria-hidden="true">
       {tip && <><b>{tip.o.l}</b>{tip.o.rows.map(row => <span key={row[0]}>{row[0]}<em>{tipValue(row, unit, unitLabel)}</em></span>)}</>}
     </div>

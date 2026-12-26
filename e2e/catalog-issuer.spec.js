@@ -133,11 +133,36 @@ test('a year whose balance does not add up falls back to the nearest good one an
   await expect(page.getByTestId('issuer-page').locator('.gnote')).toHaveText('За 2021 баланс не сходится: разница 27,7% — показан 2022.');
 });
 
-test('an issuer without a full year for the peer comparison says so instead of scoring 0:0',async({page})=>{
+test('an issuer whose last year is unread is compared over its twelve months',async({page})=>{
   await setup(page,{ticker:'AGMKP',func:'RAT'});
-  const issuer=page.getByTestId('issuer-page');
-  await expect(issuer.locator('.placeholder').filter({hasText:'Сравнивать не с кем'})).toHaveText('Сравнивать не с кем: у компании нет полной годовой отчётности за 2025.');
-  await expect(issuer.locator('svg.chord')).toHaveCount(0);
+  await expect(page.getByTestId('issuer-page').locator('svg.chord')).toBeVisible();
+});
+
+test('an issuer without the reports for the peer comparison says so instead of scoring 0:0',async({page})=>{
+  const whole=payloads.compare.UZS.AGMKP,short=structuredClone(whole);
+  for(const pool of Object.values(short.sel['6'].pools))pool.chord={reason:'self'};
+  payloads.compare.UZS.AGMKP=short;
+  try{
+    await setup(page,{ticker:'AGMKP',func:'RAT'});
+    const issuer=page.getByTestId('issuer-page');
+    await expect(issuer.locator('.placeholder').filter({hasText:'Сравнивать не с кем'})).toHaveText('Сравнивать не с кем: у компании не хватает отчётности за 12 мес. до сентября 2026.');
+    await expect(issuer.locator('svg.chord')).toHaveCount(0);
+  }finally{payloads.compare.UZS.AGMKP=whole;}
+});
+
+// ТЗ «единый расчёт» §5–§7: one period for the issuer and its peers, a reason behind every dash.
+test('«Коэффициенты» name the twelve months, mark a wrong year as a whole and explain a dash',async({page})=>{
+  await setup(page,{ticker:'CBSK',func:'RAT'});
+  const issuer=page.getByTestId('issuer-page'),map=issuer.locator('.card.box').filter({has:page.getByRole('heading',{name:'Тепловая карта показателей'})});
+  await expect(map.locator('thead')).toContainText('12 мес. до 09.2026');
+  await expect(map.locator('.sub').first()).toContainText('12 мес. до сентября 2026');
+  await expect(map.locator('thead th.badcol')).toHaveText(/2021\s*ошибка в отчёте/);
+  await expect(map).toContainText('1 период с ошибкой в отчёте');
+  await expect(map).toContainText('Показателям за этот период пока доверять нельзя');
+  expect(await map.locator('td.c').evaluateAll(cells=>cells.filter(c=>c.textContent.trim()==='—'&&!(c.title||c.querySelector('[title]')?.title)).length)).toBe(0);
+  await map.locator('tr').filter({hasText:'Покрытие процентов'}).locator('button.cellb').last().click();
+  await expect(map).toContainText('покрытие процентов не считается');
+  await expect(issuer).not.toContainText(/оценка по|в пересчёте на год/);
 });
 
 test('statements, conclusion and dividends read as in the prototype',async({page})=>{
@@ -285,10 +310,10 @@ test('a bank gets its own overview and the auditor tab lists the findings',async
   // The columns say what they count: periods of the issuer's table, not the auditor's warnings.
   await expect(issuer.locator('.dqr thead th')).toHaveText(['Эмитент','Аудитор сайта','Периодов с ✕','Периодов с !','Главная причина']);
   // Each issuer's line reads its own tab: CBSK's auditor counts the 2021 balance its table marks ✕;
-  // the table marks ✕ in 2021 (the balance, a jump in assets) and 2022 (a jump), and ! in 2020.
+  // the table marks ✕ in 2021 alone (the balance, a jump in assets: 2022 is back at its size), and ! in 2020.
   const cbsk=issuer.locator('.dqr tbody tr').filter({hasText:'CBSK'});
   await expect(cbsk.locator('td').nth(1)).toHaveText('1 / 0');
-  await expect(cbsk.locator('td').nth(2)).toHaveText('2');
+  await expect(cbsk.locator('td').nth(2)).toHaveText('1');
   await expect(cbsk.locator('td').nth(3)).toHaveText('1');
   await expect(cbsk.locator('td').nth(4)).toContainText('2021');
   await expect(issuer.locator('.dqr tbody tr').filter({hasText:'ABKZ'}).locator('td').nth(1)).toHaveText('0 / 0');
@@ -589,15 +614,15 @@ test('bank peers download as an Excel workbook: a column per metric, numbers as 
   expect(year,'assets in billions, to the filed thousand').toBeTruthy();
 });
 
-test('the nine-month file says what is and is not annualised, and nothing the page already explains',async({page})=>{
+test('the nine-month file names its twelve months and what is not over them, and nothing the page already explains',async({page})=>{
   await setup(page,{ticker:'HMKB',func:'RV'});
   const issuer=page.getByTestId('issuer-page');
   const box=issuer.locator('.card.box').filter({has:page.getByRole('heading',{name:'Сравнение с банками'})});
   const NOTES={
     'Масштаб':['Рост кредитов — к 31 декабря 2025, то есть за январь–сентябрь 2026, без пересчёта на год'],
-    'Доходность':['За 9 месяцев — в пересчёте на год'],
-    'Риск и фондирование':['За 9 месяцев — в пересчёте на год'],
-    'Рынок':['За 9 месяцев — в пересчёте на год','P/E, P/B и дивидендная доходность — по сегодняшней цене акции.'],
+    'Доходность':['Доходность и стоимость риска — 12 мес. до сентября 2026'],
+    'Риск и фондирование':['Доходность и стоимость риска — 12 мес. до сентября 2026'],
+    'Рынок':['Доходность и стоимость риска — 12 мес. до сентября 2026','P/E, P/B и дивидендная доходность — по сегодняшней цене акции.'],
   };
   for(const [view,notes] of Object.entries(NOTES)){
     await box.getByRole('button',{name:view,exact:true}).click();
@@ -621,7 +646,7 @@ test('every table of the issuer page downloads as a workbook with its headings',
   const issuer=page.getByTestId('issuer-page');
   const excel=()=>downloaded(page,()=>issuer.getByRole('button',{name:'Скачать Excel'}).click());
   const peers=await excel(),at=headAt(peers.values,'Компания');
-  expect(peers.name).toMatch(/^ABKZ-peers-fin-\d{4}\.xlsx$/);
+  expect(peers.name).toMatch(/^ABKZ-peers-fin-2026-09-30\.xlsx$/);
   expect(peers.values[at].slice(0,3)).toEqual(['Компания','Тикер','Выручка']);
   expect(peers.values[at+1][1]).toBe('ABKZ');
   expect(typeof peers.values[at+1][2]).toBe('number');
@@ -745,7 +770,7 @@ test('on a phone the yields chart keeps its last period label inside the chart',
     return [...card.querySelectorAll('svg text.ax')].map(t=>{const r=t.getBoundingClientRect();return {text:t.textContent,in:r.left>=left-0.5&&r.right<=right+0.5};});
   });
   expect(fits.filter(x=>!x.in),'labels cut by the chart edge').toEqual([]);
-  expect(fits.some(x=>x.text==='9м 2026'),JSON.stringify(fits)).toBe(true);
+  expect(fits.some(x=>x.text.startsWith('12 мес.')),JSON.stringify(fits)).toBe(true);
 });
 
 
