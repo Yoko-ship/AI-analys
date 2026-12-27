@@ -78,6 +78,11 @@ def _named(base: dict) -> str:
     return f'{year}A' if base['kind'] != 'ttm' else f'{year - 1}A + {month}М{year} − {month}М{year - 1}'
 
 
+def _flows(record: dict) -> dict:
+    """The issuer's twelve months, or the full year that stands for them."""
+    return record.get('flows') or record.get('year_flows') or {}
+
+
 def _one_twelve_months(name: str, metric: dict, record: dict, fin: dict | None) -> tuple[dict, dict | None]:
     """(the multiple, its twelve months), on the record's where the market's row
     of the same date holds others: a row without last year's interim falls back
@@ -91,7 +96,7 @@ def _one_twelve_months(name: str, metric: dict, record: dict, fin: dict | None) 
     rows = periods.base_of(fin, fundamentals.twelve_month_flows(fin, (field,))['methods'].get(field))
     if rows == base:
         return metric, base
-    flow = next((record['flows'][c] for c in codes if (record.get('flows') or {}).get(c) is not None), None)
+    flow = next((_flows(record)[c] for c in codes if _flows(record).get(c) is not None), None)
     cap = (metric.get('inputs') or {}).get('issuer_market_cap')
     if base is None or flow is None:
         return metric, rows if metric.get('value') is not None and rows else base
@@ -109,8 +114,7 @@ def overlay(multiples: dict[str, Any], record: dict | None, fin: dict | None = N
     row they were counted from."""
     if not record:
         return multiples
-    flows = record.get('flows') or {}
-    profit = flows.get('NP', flows.get('np'))
+    profit = _flows(record).get('NP', _flows(record).get('np'))
     loss = profit is not None and profit < 0
     out = {**multiples, 'balance_refused': bool(record.get('balance_refused'))}
     base, balance, old, old_balance = _counted_from(record, fin, today or date.today())

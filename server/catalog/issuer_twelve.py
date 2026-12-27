@@ -67,10 +67,29 @@ def read(ticker: str, own: str, full: dict, load) -> dict[str, Any] | None:
                 flows[code] = value * THOUSAND
             elif (cell or {}).get('quality') == 'blocked':
                 refuted.append(code)
+    if _whole_year_as_earlier(kind, drawn, ttm):
+        flows = {}  # year + this year's − the same year: nine months, not twelve
     since = f'{int(end[:4]) - 1}-01-01'
     points = {code: {day: v for day, v in line.items() if day >= since} for code, line in _points(quarters).items()}
     return {'end': end, 'annual': False, 'flows': flows, 'refuted': refuted, 'points': {code: line for code, line in points.items() if line},
             'refused': _refused_quarters(quarters, blocked), 'unsettled': unsettled}
+
+
+def _whole_year_as_earlier(kind: str, drawn: dict, ttm: str) -> bool:
+    """Whether the twelve months take off, as last year's same period, the whole
+    of last year printed in that column (`periods.comparative_refuted`)."""
+    latest = ttm.removeprefix('ttm:')
+    year = str(int(latest[:4]) - 1)
+    found: dict[str, dict] = {'earlier': {}, 'year': {}}
+    for line, row in drawn.items():
+        name = {'rev': 'revenue', 'II': 'revenue', 'np': 'net_income', 'NP': 'net_income'}.get(
+            next((k for k, code in FLOWS[kind].items() if code == m.line_code(kind, line)), None)) if line != OTHER_INCOME else None
+        for part in ((row.get('cells') or {}).get(ttm) or {}).get('components') or () if name else ():
+            if part.get('period_end') == f'{year}-12-31':
+                found['year'][name] = part.get('value')
+            elif part.get('period_end') == year + latest[4:] and part.get('role') == 'COMPARATIVE':
+                found['earlier'][name] = part.get('value')
+    return periods.comparative_refuted(found['earlier'], None, found['year']) is not None
 
 
 def _blocked_ends(own: str, table: dict, reasons: frozenset) -> set[str]:
@@ -140,6 +159,22 @@ def _base(raw, fin, methods) -> dict | None:
     return base
 
 
+def _profit(kind: str, row: dict | None) -> float | None:
+    return (row or {}).get('NP' if kind == 'bank' else 'np')
+
+
+def _last_year_held(base: dict | None, kind: str, years: dict[int, dict], latest: int) -> dict | None:
+    """The full year that stands for the twelve months is the last one there is
+    (ТЗ §3, 3), though the market's row may know only one before it (PLST: 2024
+    in the row, the annual of 2025 in the statements)."""
+    if base is not None and base['kind'] != 'last_year':
+        return base
+    held = max((y for y, row in years.items() if y < latest and _profit(kind, row) is not None), default=None)
+    if held is None or (base and base['year'] >= held):
+        return base
+    return {'kind': 'last_year', 'year': held, 'end': f'{held}-12-31'}
+
+
 def _row_equity(fin: dict | None, latest: date) -> float | None:
     """The equity of the market's own row where its balance adds up. It answers
     only whether equity is below zero: a balance refused by the statement
@@ -172,7 +207,7 @@ def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict]
         return None
     fin = periods.settle(fin)
     flows12 = fundamentals.twelve_month_flows(fin, tuple(MARKET[kind].values()))
-    base = _base(raw, fin, flows12['methods'])
+    base = _last_year_held(_base(raw, fin, flows12['methods']), kind, years, int(raw['end'][:4]))
     latest = date.fromisoformat(raw['end'])
     old, old_balance = periods.old(base, latest, today), periods.is_old(latest, today)
     out = {'kind': kind, 'end': raw['end'], 'base': base, 'old': old, 'old_balance': old_balance, 'flows': {}, 'average': {}, 'metrics': {}}
@@ -181,6 +216,7 @@ def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict]
     own = equity if equity is not None else _row_equity(fin, latest)
     if base is None or base['kind'] != 'ttm':
         row = years.get(base['year'], {}) if base else {}
+        out['year_flows'] = {k: row[k] for k in ('NP', 'np', 'rev') if row.get(k) is not None}
         # The latest balance itself, whatever year the profit is of.
         last = (years.get(latest.year) or {}) if raw['annual'] else {'E': equity}
         out['balance_refused'] = bool(last) and last.get('eq', last.get('E')) is None

@@ -64,12 +64,11 @@ def comparative_refuted(comparative, filed, annual) -> str | None:
     The column is the issuer's own restatement and normally wins. Two misprints
     are not restatements: the whole previous year printed in it (PLST, 9 months
     of 2026: −3 829 and 1 686 are 2025's annual figures), and a nought where the
-    report of that period has income (UZML: 0 beside 163). Either is seen only
-    against the report filed for the period itself.
+    report of that period has income (UZML: 0 beside 163). The nought is seen
+    only against the report filed for the period itself; both income and profit
+    equal to the year's to the last digit need no other witness.
     """
-    if not filed:
-        return None
-    pairs = [(_n(comparative.get(k)), _n(filed.get(k)), _n((annual or {}).get(k))) for k in ('revenue', 'net_income')]
+    pairs = [(_n(comparative.get(k)), _n((filed or {}).get(k)), _n((annual or {}).get(k))) for k in ('revenue', 'net_income')]
     if all(c is not None for c, _, _ in pairs) and all(_same(c, a) for c, _, a in pairs) and any(c and not _same(c, f) for c, f, _ in pairs):
         return 'whole_year_in_column'
     income, filed_income, _ = pairs[0]
@@ -101,7 +100,7 @@ def settle(fin: dict[str, Any] | None) -> dict[str, Any] | None:
     if prior is None:
         prior = filed
     elif (why := comparative_refuted(prior, filed, before)):
-        prior, out['prior_replaced'] = filed, why
+        prior, out['prior_replaced' if filed else 'prior_refused'] = filed, why
     if prior and before and not reconciles(prior, before):
         prior, out['prior_refused'] = None, 'exceeds_its_year'
     out['prior'] = prior
