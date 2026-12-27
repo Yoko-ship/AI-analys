@@ -87,17 +87,40 @@ ON_LINE = {'net_income': ('pe', 'ep', 'roe', 'roa', 'net_profit'), 'revenue': ('
 ON_BALANCE = ('roe', 'roa', 'pb', 'nim', 'cost_of_risk', *AT_DATE)
 
 
+def _of_its_year(row: dict[str, Any], record: dict | None) -> tuple[dict[str, Any], dict[str, dict]]:
+    """(figures, marks) of a year's row: the indicators the catalogue has for
+    that very year, and the price multiples under the rules of ТЗ §5. A year
+    the catalogue has no column for keeps the row's own."""
+    values, marks = {}, {}
+
+    def put(field, judged):
+        values[field] = judged['value'] if status.counted(judged) else None
+        if not status.counted(judged):
+            marks[field] = {'value': judged['value'], 'status': judged['status'], **({'refuted': judged['refuted']} if judged.get('refuted') else {}), 'end': end_of(row.get('period'))}
+    held = ((record or {}).get('years') or {}).get(str(row.get('period'))) or {}
+    for field, code in FIELDS.items():
+        if field in row and code in held and not (held[code]['status'] == status.NO_DATA and row[field] is None):
+            put(field, held[code])
+    for field in PRICED if held else ():
+        if row.get(field) is not None:
+            put(field, status.judge(field, row[field]))
+    if 'pe' in marks and row.get('ep') is not None:
+        values['ep'], marks['ep'] = None, {**marks['pe'], 'value': row['ep']}  # the same figure turned over
+    return values, marks
+
+
 def of_year(table: dict[str, Any], records: dict[str, dict]) -> dict[str, Any]:
-    """A chosen year's own table: its figures stay the year's, except those of
-    a balance the site refuses, which are withheld as under «Последний»."""
+    """A chosen year's own table: the catalogue's figures of that year, without
+    those of a balance or a line the site refuses, as under «Последний»."""
     def one(row):
         record = next((records[t] for t in (row.get('ticker'), *(row.get('tickers') or [])) if t in records), None)
         day = end_of(row.get('period'))
-        held = [f for f in ON_BALANCE if row.get(f) is not None] if refuses(record, day) else []
+        values, marks = _of_its_year(row, record)
         mark = {'value': None, 'status': status.REPORT_ERROR, 'refuted': 'balance', 'end': day}
-        marks = {f: mark for f in held}
+        if refuses(record, day):
+            marks.update({f: mark for f in ON_BALANCE if row.get(f) is not None})
         for line, fields in ON_LINE.items():
             if refuses_line(record, line, day):
                 marks.update({f: {**mark, 'refuted': 'line'} for f in fields if f in row})
-        return {**row, **dict.fromkeys(marks), 'marks': {**(row.get('marks') or {}), **marks}} if marks else row
+        return {**row, **values, **dict.fromkeys(marks), 'marks': {**(row.get('marks') or {}), **marks}} if values or marks else row
     return {**table, 'rows': [one(row) for row in table.get('rows') or []]}

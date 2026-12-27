@@ -166,3 +166,14 @@ def test_an_earlier_periods_margin_is_of_twelve_months():
     assert got['value'] == pytest.approx(40 / 150 * 100) and got['twelve']['kind'] == 'ttm'
     last = twelve.earlier(cells, {**fin, 'prior': None}, None, {'metrics': {'nm': {}}})['net_margin']
     assert last['value'] == pytest.approx(10.0) and last['twelve'] == {'kind': 'last_year', 'year': 2024, 'end': '2024-12-31'}
+
+
+def test_a_chosen_years_table_has_the_catalogues_figures_of_that_year():
+    """BIOK 2023: the table struck its own 48.0% where the catalogue shows 57.0%."""
+    record = {'years': {'2023': {'roe': {'value': 57.03, 'status': 'ok', 'marks': []}, 'roa': {'value': None, 'status': 'incomparable', 'marks': ['incomparable'], 'computed': 412.0},
+                                 'gm': {'value': None, 'status': 'no_data', 'marks': ['no_data']}}}}
+    row = {'ticker': 'BIOK', 'period': '2023', 'roe': 48.05, 'roa': 412.0, 'gross_margin': None, 'pe': 3637.0, 'ep': 0.03, 'pb': 1.2}
+    got, earlier = screener.of_year({'rows': [row, {**row, 'period': '2019'}]}, {'BIOK': record})['rows']
+    assert (got['roe'], got['roa'], got['pe'], got['ep'], got['pb']) == (57.03, None, None, None, 1.2)
+    assert got['marks']['roa']['status'] == 'incomparable' and got['marks']['pe']['value'] == 3637.0 and got['marks']['pe']['status'] == 'over_100' and 'gross_margin' not in got['marks']
+    assert earlier['roe'] == 48.05, 'a year the catalogue has no column for keeps its own'
