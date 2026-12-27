@@ -95,7 +95,7 @@ export function Statements({ ctx, which }) {
     // The chosen year («9 мес. 2026» included) is lit in its quarters.
     const year = grid.keys[ctx.sel].replace(/^asof:/, '').slice(0, 4);
     const gone = [...withdrawn];
-    const note = gone.length > 0 && <p className="gnote">{t('Доходы и расходы за {q} не показаны: выручка с начала года по отчётам уменьшается, один из отчётов неверен.', { q: gone.map(k => qgrid.short[qd.keys.indexOf(k)]).join(', ') })}</p>;
+    const note = gone.length > 0 && <p className="gnote">{t('Доходы и расходы за {q} не показаны: суммы с начала года в отчётах противоречат друг другу, один из отчётов неверен.', { q: gone.map(k => qgrid.short[qd.keys.indexOf(k)]).join(', ') })}</p>;
     return <StatementTable ctx={ctx} cols={cols} grid={qgrid} groups={build(qgrid, k => qd.lines[k], i => qd.badBal[i] === true)} unitNote={t('НСБУ, за квартал')} title={title}
       cur={i => qd.keys[i].startsWith(year)} dimTitle={t('Баланс на эту дату не сходится — цифры под вопросом')} note={note} scrollEnd
       blank="Квартал не посчитан: строки нет в отчёте или прошлый отчёт года ещё проверяется"
