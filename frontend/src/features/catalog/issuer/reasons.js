@@ -5,7 +5,7 @@
  */
 import { markLabel, markReasons, marksOf, periodLabel, periodShort, statusOf } from '../../../lib/metricMarks.js';
 import { lang, t } from './i18n.js';
-import { BANK_ROWS, LABEL, axisLabel, badBal, dqText, fmtRatio, history, money, unitText } from './model.js';
+import { BANK_ROWS, LABEL, axisLabel, badBal, bankValue, dqText, fmtRatio, history, money, unitText } from './model.js';
 
 /** Whether column i holds the issuer's twelve months rather than what was filed since January. */
 export const isTwelve = (co, i) => !!co.twelve && i >= 0 && i === co.grid.ytd;
@@ -61,7 +61,7 @@ const isFlowLine = (co, code) => co.kind === 'bank' ? BANK_ROWS.pl.some(([k]) =>
 /** What to say of a line that is not there: the company left it out, or the whole statement is not in the database yet. */
 const absent = (co, code, i) => {
   const p = co.grid.short[i];
-  return co.plFiled?.[i] === false && isFlowLine(co, code) ? t('Отчёта о финансовых результатах за {p} у нас ещё нет', { p }) : t('В отчёте за {p} нет строки «{line}»', { p, line: lineName(co, code) });
+  return co.plFiled?.[i] === false && isFlowLine(co, code) ? t('Цифры отчёта о финансовых результатах за {p} у нас ещё не загружены', { p }) : t('В отчёте за {p} нет строки «{line}»', { p, line: lineName(co, code) });
 };
 
 /** Why a filed amount is not on the page, one sentence. */
@@ -76,6 +76,8 @@ export const metricLabels = (co, idx) => idx.map(i => ({ label: metricAxis(co, i
 
 /** Why an indicator has no figure for period i, one sentence. */
 export function whyMissing(co, k, i) {
+  // A bank's net loans and the like are the server's checked lines, not filed ones.
+  const at = (code, j) => co.kind === 'bank' ? bankValue(co, code, j) : co.g(code, j);
   const p = co.grid.short[i], has = co.dq.find(x => x.y === i && x.row === 'have');
   if (has) return has.code === 'report_unreadable' ? t('Отчёт за {p} есть, но цифры не прочитаны', { p }) : t('Отчёта за {p} нет', { p });
   const m = markOf(co, k, i);
@@ -94,16 +96,16 @@ export function whyMissing(co, k, i) {
   if (equity != null && k === 'roe' && before != null && equity + before <= 0) return markReasons({ status: 'negative_average' }, lang());
   const lines = FROM[co.kind]?.[k] || [];
   if (k === 'rg' && i === co.grid.ytd) return t('Рост выручки считается за полный год, поэтому за неполный его нет');
-  if (GROWTH[k] && co.g(GROWTH[k], i) != null) {
+  if (GROWTH[k] && at(GROWTH[k], i) != null) {
     if (i > 0 && co.spoiled?.[i - 1] && k !== 'rg') return t('Не с чем сравнить: {why}', { why: spoiledShort(co, i - 1) });
     return t('Не с чем сравнить: за предыдущий год цифр нет');
   }
-  const missing = lines.find(code => co.g(code, i) == null);
+  const missing = lines.find(code => at(code, i) == null);
   if (lines.some(code => isHeld(co, code, i))) return t('Строки отчёта за {p} противоречат друг другу, поэтому показатель не считается', { p });
   if (k === 'gm' && missing === 'F2030') return t('Компания не выделяет себестоимость продаж в отчёте. Показатель посчитать нельзя.');
   if (k === 'ic' && (missing === 'F2180' || (!missing && !co.g('F2180', i)))) return t('В отчёте за {p} нет процентных расходов, поэтому покрытие процентов не считается', { p });
   if (missing) return absent(co, missing, i);
-  const zero = lines.find(code => co.g(code, i) === 0);
+  const zero = lines.find(code => at(code, i) === 0);
   if (zero) return t('В отчёте за {p} в строке «{line}» стоит ноль', { p, line: lineName(co, zero) });
   return t('Для этого показателя в отчёте за {p} не хватает данных', { p });
 }

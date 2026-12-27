@@ -96,8 +96,8 @@ test('a line that was filed and refused is never called missing (UZMK, UZML 2025
   for (const k of ['nm', 'roe', 'roa']) assert.match(whyMissing(refused, k, 2), /противоречат друг другу/, k);
   assert.match(whyNoLine(refused, 'F2270', 2), /не сходится с другими/);
   const unread = cbsk({ lines, plFiled: [true, true, false, true], dq: [], bad: {} });
-  for (const k of ['nm', 'roe']) assert.match(whyMissing(unread, k, 2), /^Отчёта о финансовых результатах за 2022 у нас ещё нет/, k);
-  assert.match(whyNoLine(unread, 'F2270', 2), /у нас ещё нет/);
+  for (const k of ['nm', 'roe']) assert.match(whyMissing(unread, k, 2), /^Цифры отчёта о финансовых результатах за 2022 у нас ещё не загружены/, k);
+  assert.match(whyNoLine(unread, 'F2270', 2), /ещё не загружены/);
   const absent = cbsk({ lines: { ...lines, F2010: [10, 20, 30, 40] }, plFiled: [true, true, true, true], dq: [], bad: {} });
   assert.match(whyMissing(absent, 'nm', 2), /нет строки «Чистая прибыль»/, 'a line the company left out is still named');
 });
@@ -117,4 +117,14 @@ test('an empty figure of the last full year blames that year, not the newer bala
   assert.match(whyMissing(co, 'nm', 3), /^Строки отчёта за 2022 /);
   assert.match(whyMissing(co, 'cr', 3), /9 мес\. 2026/, 'a figure of the balance still names the balance');
   assert.match(whyMissing(co, 'rg', 3), /за полный год/, 'growth keeps its own words');
+});
+
+test('a bank with a sound balance never hears that it is missing (AGBA, IPTB)', () => {
+  const bank = company('AGBA', { kind: 'bank', grid: GRID, badBal: [false, false, false, false], plFiled: [true, true, true, true],
+    lines: { A: [10, 20, 30, 40], E: [1, 2, 3, 4], L: [9, 18, 27, 36], DEP: [5, 6, 7, 8], TD: [2, 2, 0, null] },
+    checked: [null, 5, 6, 7].map(NL => ({ bal: true, NL })), hist: [{}, {}, {}, {}], twelve: { end: '2026-09-30', base, metrics: {} } });
+  assert.match(whyMissing(bank, 'dg', 0), /за предыдущий год цифр нет/);
+  assert.match(whyMissing(bank, 'lg', 1), /за предыдущий год цифр нет/, 'loans are a checked line, not a filed one');
+  assert.match(whyMissing(bank, 'tdsh', 2), /«Срочные депозиты[^»]*» стоит ноль/);
+  assert.match(whyMissing(bank, 'tdsh', 3), /нет строки «Срочные депозиты/);
 });

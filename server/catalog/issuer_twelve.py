@@ -25,6 +25,7 @@ READS = {'industry': {'gm': ('F2010', 'F2030'), 'om': ('F2010', 'F2100'), 'nm': 
                       'roa': ('F2270',), 'ic': ('F2100', 'F2180'), 'at': ('F2010',)},
          'bank': {'nim': ('II', 'IE'), 'yiea': ('II',), 'yl': ('IL',), 'cof': ('IE',), 'spr': ('IL', 'IE'), 'cor': ('PR',),
                   'cir': ('II', 'IE', 'NI', 'NE', 'OPX'), 'nis': ('II', 'IE', 'NI', 'NE'), 'roe': ('NP',), 'roa': ('NP',)}}
+_READ = {kind: {code for codes in reads.values() for code in codes} for kind, reads in READS.items()}
 ON_BALANCE = frozenset({'roe', 'roa', 'at', 'nim', 'yiea', 'yl', 'cof', 'spr', 'cor'})
 # «Прочие беспроцентные доходы»: read for the one-off rule alone, not a line of the page.
 OTHER_INCOME = 'BANK_PL:4д'
@@ -42,6 +43,7 @@ REFUTED_BALANCE = frozenset({'SOURCE_BALANCE_MISMATCH', 'SOURCE_INSURANCE_BALANC
 def read(ticker: str, own: str, full: dict, load) -> dict[str, Any] | None:
     """{'end', 'annual': whether it is a year, 'flows': {line: twelve months},
     'points': {line: {quarter end: balance}}, 'refuted': [lines],
+    'held': {year: [lines a check took off it]},
     'refused': [quarter ends whose balance does not add up],
     'unsettled': [year ends whose filings give different balances]}; `load` reads
     the issuer's quarter-end columns."""
@@ -51,10 +53,10 @@ def read(ticker: str, own: str, full: dict, load) -> dict[str, Any] | None:
     if not grid['n']:
         return None
     quarters, blocked = _quarters(ticker, own, kind, load)
-    unsettled = sorted(_blocked_ends(own, full, UNSETTLED_BALANCE))
+    unsettled, held = sorted(_blocked_ends(own, full, UNSETTLED_BALANCE)), held_lines(own, full)
     if grid['ytd'] < 0:
         end = f"{grid['keys'][-1]}-12-31"
-        return {'end': end, 'annual': True, 'flows': {}, 'points': {}, 'refuted': [], 'refused': _refused_quarters(quarters, blocked), 'unsettled': unsettled}
+        return {'end': end, 'annual': True, 'flows': {}, 'points': {}, 'refuted': [], 'held': held, 'refused': _refused_quarters(quarters, blocked), 'unsettled': unsettled}
     end, ttm = grid['ytdDate'], f"ttm:{grid['ytdDate']}"
     drawn = issuer_forms.as_drawn(own, {r['id']: r for r in lines_of(full)})
     flows, refuted = {}, []
@@ -71,8 +73,20 @@ def read(ticker: str, own: str, full: dict, load) -> dict[str, Any] | None:
         flows = {}  # year + this year's − the same year: nine months, not twelve
     since = f'{int(end[:4]) - 1}-01-01'
     points = {code: {day: v for day, v in line.items() if day >= since} for code, line in _points(quarters).items()}
-    return {'end': end, 'annual': False, 'flows': flows, 'refuted': refuted, 'points': {code: line for code, line in points.items() if line},
+    return {'end': end, 'annual': False, 'flows': flows, 'refuted': refuted, 'held': held, 'points': {code: line for code, line in points.items() if line},
             'refused': _refused_quarters(quarters, blocked), 'unsettled': unsettled}
+
+
+def held_lines(own: str, table: dict) -> dict[str, list[str]]:
+    """{year: [lines]} of the income statement a check took off: they were filed,
+    so what lacks them has an error in the report, not a gap (UZMK 2025)."""
+    kind, out = issuer_forms.drawn_kind(own), {}
+    for line, row in issuer_forms.as_drawn(own, {r.get('id'): r for r in lines_of(table)}).items():
+        code = m.line_code(kind, line)
+        for key, cell in (row.get('cells') or {}).items() if code in _READ[kind] else ():
+            if len(key) == 4 and (cell or {}).get('quality') == 'blocked':
+                out.setdefault(key, []).append(code)
+    return out
 
 
 def _whole_year_as_earlier(kind: str, drawn: dict, ttm: str) -> bool:
@@ -223,8 +237,14 @@ def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict]
         held = [y.get('eq', y.get('E')) for y in (row, years.get(base['year'] - 1, {}) if base else {})]
         mean = m._avg(*held)
         below = status.equity_below(own, mean)
-        out['metrics'] = {k: {**status.judge(k, row.get(k), old=old, negative_equity=k == 'roe' and below, period=base is not None,
-                                                   refuted='balance' if raw['annual'] and out['balance_refused'] and k in ON_BALANCE and row.get(k) is None else None), 'average': 'year'} for k in codes}
+        out['equity'] = last.get('eq', last.get('E'))
+        off = set((raw.get('held') or {}).get(str(base['year'])) or ()) if base else set()
+
+        def refuted(k):
+            if row.get(k) is not None:
+                return None
+            return 'line' if off & set(READS[kind][k]) else 'balance' if raw['annual'] and out['balance_refused'] and k in ON_BALANCE else None
+        out['metrics'] = {k: {**status.judge(k, row.get(k), old=old, negative_equity=k == 'roe' and below, period=base is not None, refuted=refuted(k)), 'average': 'year'} for k in codes}
         out['refused_ends'] = _refused_ends(years, raw['end'], out['balance_refused'], raw.get('refused') or (), raw.get('unsettled') or ())
         return out
     flow = {k: raw['flows'].get(line) for k, line in FLOWS[kind].items()}

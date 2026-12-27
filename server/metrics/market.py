@@ -112,6 +112,18 @@ def _one_twelve_months(name: str, metric: dict, record: dict, fin: dict | None) 
             'calculation_status': 'CALCULATED' if value is not None else 'NOT_MEANINGFUL' if flow < 0 else 'NO_DATA'}, base
 
 
+def _on_last_balance(metric: dict, record: dict) -> dict | None:
+    """P/B on the record's own balance where the market's row, of an older
+    report, has none (UTGA: the row is of 2023, the balance of March 2025)."""
+    cap, equity = (metric.get('inputs') or {}).get('issuer_market_cap'), record.get('equity')
+    if metric.get('value') is not None or metric.get('calculation_status') != 'NO_DATA' or cap is None or equity is None:
+        return None
+    kept = {k: v for k, v in metric.items() if k not in ('limitation_reason', 'computed')}
+    sound = equity > 0
+    return {**kept, 'value': cap / (equity * 1e6) if sound else None, 'status': 'ok' if sound else 'negative_equity', 'balance_source': 'record',
+            'calculation_status': 'CALCULATED' if sound else 'NOT_MEANINGFUL', 'financial_period': record['end'], 'inputs': {'issuer_market_cap': cap, 'ending_equity': equity * 1e6}}
+
+
 def _loss_over_revenue(multiples: dict[str, Any]) -> bool:
     """Whether P/E was held back only because the profit is out of proportion to
     the revenue, and that profit is a loss: a company with next to no sales may
@@ -137,6 +149,11 @@ def overlay(multiples: dict[str, Any], record: dict | None, fin: dict | None = N
         metric = multiples.get(name)
         if isinstance(metric, dict):
             at_date = name in AT_DATE
+            struck = _on_last_balance(metric, record) if name == 'pb' else None
+            if struck:
+                last = {'kind': 'date', 'end': record['end']}
+                out[name] = _shown(struck, _judge(name, struck, record['old_balance'], refused=refuses(record, record['end'])), last)
+                continue
             refused, months, stale = at_date and refuses(record, balance['end']), base, old
             if not at_date and balance['end'] == record['end']:
                 metric, months = _one_twelve_months(name, metric, record, fin)

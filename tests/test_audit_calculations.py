@@ -131,3 +131,11 @@ def test_a_pe_shown_as_above_a_hundred_is_not_a_figure_without_a_mark():
     row = lambda t, value, *marks: {'ticker': t, 'pe': {'value': value, 'status': 'ok', 'marks': list(marks)}}
     ctx = AuditContext(published_multiples=[row('SAID', 3636.9, 'over_100'), row('BARE', 3636.9), row('OLD', 3636.9, 'old_report'), row('LOW', 0.01, 'over_100')])
     assert {f.ticker for f in checks.registry()['MUL-07'](ctx)} == {'BARE', 'OLD', 'LOW'}
+
+
+def test_a_price_to_book_on_the_records_balance_is_not_held_to_an_older_one():
+    from audit import checks
+    cap = {'value': 386085215713663.0}
+    row = lambda t, **kw: {'ticker': t, 'market_cap_issuer': cap, 'pb': {'value': 43.7, 'status': 'ok', **kw}}
+    ctx = AuditContext(published_multiples=[row('OWN', balance_source='record'), row('ROW')], ratios={t: {'total_equity': 3e12} for t in ('OWN', 'ROW')})
+    assert [f.ticker for f in checks.registry()['MUL-02'](ctx)] == ['ROW']

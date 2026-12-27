@@ -764,3 +764,10 @@ def test_every_line_a_check_took_off_reaches_the_page_not_only_the_first_total()
     co.d['NP'][j] = None
     co._ok = co._hist = None
     assert v.statement_view(co)['held']['NP'] == [j]
+
+
+def test_a_banks_balance_is_judged_by_the_banks_own_lines():
+    # Every period of every bank read as «баланс не сходится»: the rule asked for an enterprise's line 400.
+    co = load('HMKB')
+    checked = [c['bal'] for c in m.bank_checked(co)]
+    assert any(checked) and v.statement_view(co)['badBal'] == [not ok for ok in checked]

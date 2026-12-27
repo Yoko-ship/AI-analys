@@ -23,7 +23,7 @@ const SHORT = {
   other_period: ['Другой период', 'Boshqa davr', 'Different period'],
 };
 
-const NO_FIGURE = ['Нет данных в отчёте', 'Hisobotda ma’lumot yo‘q', 'Not in the report'];
+const NO_FIGURE = ['Нет данных', 'Ma’lumot yo‘q', 'No data'];
 
 const LONG = {
   loss: ['За последние 12 месяцев у компании убыток, поэтому P/E не считается.',
@@ -56,9 +56,10 @@ const LONG = {
   other_period: ['Отчётность этой компании относится к другим 12 месяцам, поэтому в сравнении она не участвует.',
     'Bu kompaniyaning hisoboti boshqa 12 oyga tegishli, shuning uchun taqqoslashda qatnashmaydi.',
     'This company’s report covers a different 12 months, so it is left out of the comparison.'],
-  no_data: ['В отчёте компании нет строки, нужной для этого показателя.',
-    'Kompaniya hisobotida bu ko‘rsatkich uchun kerakli qator yo‘q.',
-    'The company’s report has no line this figure needs.'],
+  // Which of the two it is, only the page of the report itself knows (issuer/reasons.js).
+  no_data: ['Для этого показателя не хватает строки отчёта: компания её не заполнила или её цифры у нас ещё не загружены.',
+    'Bu ko‘rsatkich uchun hisobotning bir qatori yetishmaydi: kompaniya uni to‘ldirmagan yoki raqamlari bizda hali yuklanmagan.',
+    'A line of the report is missing for this figure: the company left it out, or its figures are not loaded here yet.'],
 };
 const REFUTED = {
   balance: ['Баланс компании не сходится, поэтому показатель не считается.',

@@ -608,7 +608,8 @@ def mul_02(ctx: AuditContext):
     tol = ind.threshold("audit.recompute_tolerance_pct", 0.5)
     for row in ctx.published_multiples:
         published = _struck(row.get("pb"))
-        if published is None:
+        # Struck on the unified record's newer balance: the feeds below hold an older one (CALC-01/02 judge the record).
+        if published is None or (isinstance(row.get("pb"), dict) and row["pb"].get("balance_source") == "record"):
             continue
         ticker = str(row.get("ticker") or "").upper()
         cap = _value(row.get("market_cap_issuer"))

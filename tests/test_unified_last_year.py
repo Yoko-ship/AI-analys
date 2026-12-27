@@ -72,3 +72,41 @@ def test_a_multiple_is_struck_on_the_records_profit_even_for_the_same_year():
     assert market.overlay(row(-690064751000.0, None, 'loss_making'), rec, fin, TODAY)['pe']['mark'] == 'ok'
     same = row(399925532000.0, 90.99)
     assert market.overlay(same, rec, fin, TODAY)['pe']['value'] == 90.99  # the same profit: the row's own figure stays
+
+
+def test_a_full_year_whose_profit_a_check_took_off_is_an_error_not_a_missing_line():
+    # UZMK 2025: line 270 was filed and refused; the company page said the report has no such line.
+    years = {2025: {'np': None, 'rev': 6095.2, 'nm': None, 'gm': 17.7, 'roe': None, 'eq': 6059.8}}
+    fin = {**NINE, 'annual': {**YEAR, 'year': 2025}}
+    got = twelve.record('industry', {**RAW, 'held': {'2025': ['F2270']}}, fin, years, TODAY)['metrics']
+    assert (got['roe']['status'], got['nm']['status'], got['nm']['refuted']) == ('report_error', 'report_error', 'line')
+    assert got['gm']['status'] == 'ok' and got['ic']['status'] == 'no_data', 'a figure that does not read the line keeps its own verdict'
+    assert twelve.record('industry', RAW, fin, years, TODAY)['metrics']['nm']['status'] == 'no_data'
+
+
+def test_the_statement_columns_name_the_lines_a_check_took_off_in_each_year():
+    col = lambda *keys: [{'key': k} for k in keys]
+    cells = {'2024': {'value': '5', 'quality': 'ok'}, '2025': {'value': '284061318', 'quality': 'blocked', 'reason': 'SOURCE_NET_PROFIT_MISMATCH'}}
+    table = {'columns': col('2024', '2025', 'asof:2026-09-30'), 'rows': [{'id': 'F2:270', 'cells': cells}]}
+    assert twelve.held_lines('industry', table) == {'2025': ['F2270']}
+
+
+def test_price_to_book_stands_on_the_records_newer_balance():
+    """UTGA: the market's row is of 2023 and has no equity, the balance of March 2025 has."""
+    pb = {'value': None, 'status': 'no_financials', 'calculation_status': 'NO_DATA', 'limitation_reason': 'no_financials', 'financial_period': '2023A',
+          'inputs': {'issuer_market_cap': 386085215713663.0, 'ending_equity': None}}
+    fin = {'year': 2023, 'quarter': 0, 'period_months': 12, 'net_income': 7790443680.0}
+    rec = {'end': '2025-03-31', 'base': None, 'old': True, 'old_balance': True, 'flows': {}, 'year_flows': {}, 'metrics': {}, 'equity': 8834000.0, 'balance_refused': False}
+    got = market.overlay({'pb': pb}, rec, fin, TODAY)['pb']
+    assert round(got['value'], 2) == 43.7 and got['mark'] == 'old_report' and got['period'] == {'kind': 'date', 'end': '2025-03-31'}
+    assert got['balance_source'] == 'record' and got['status'] == 'ok' and 'limitation_reason' not in got
+    assert market.overlay({'pb': pb}, {**rec, 'equity': -5.0}, fin, TODAY)['pb']['mark'] == 'negative_equity'
+    assert market.overlay({'pb': pb}, {**rec, 'equity': None}, fin, TODAY)['pb']['mark'] == 'no_data'
+    unpriced = {**pb, 'calculation_status': 'STALE_PRICE', 'inputs': {'issuer_market_cap': None}}
+    assert market.overlay({'pb': unpriced}, rec, fin, TODAY)['pb']['mark'] == 'no_price'
+    # A figure the row has is never replaced, though the record knows another balance.
+    assert market.overlay({'pb': {**pb, 'value': 40.0, 'status': 'ok', 'calculation_status': 'CALCULATED'}}, rec, fin, TODAY)['pb']['value'] == 40.0
+
+
+def test_a_record_of_a_full_year_carries_its_latest_equity():
+    assert twelve.record('industry', RAW, None, YEARS, TODAY)['equity'] == 23770.586

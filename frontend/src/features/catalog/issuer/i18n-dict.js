@@ -968,7 +968,7 @@ export const DICT = {
   "Баланс за {p} не сходится": ["{p} balansi mos kelmaydi", "The balance sheet for {p} does not add up"],
   "Отчёта за {p} нет": ["{p} uchun hisobot yo'q", "There is no report for {p}"],
   "Строка «{line}» в отчёте за {p} не сходится с другими, поэтому не показана": ["{p} hisobotidagi «{line}» qatori boshqalariga mos kelmaydi, shuning uchun ko'rsatilmagan", "The line “{line}” in the report for {p} disagrees with the others, so it is not shown"],
-  "Отчёта о финансовых результатах за {p} у нас ещё нет": ["{p} moliyaviy natijalar to'g'risidagi hisobot bizda hali yo'q", "We do not have the income statement for {p} yet"],
+  "Цифры отчёта о финансовых результатах за {p} у нас ещё не загружены": ["{p} moliyaviy natijalar to'g'risidagi hisobot raqamlari bizda hali yuklanmagan", "The figures of the income statement for {p} are not loaded here yet"],
   "В отчёте за {p} нет строки «{line}»": ["{p} hisobotida «{line}» qatori yo'q", "The report for {p} has no line “{line}”"],
   "Баланса за {p} в отчёте нет или он не сходится": ["{p} balansi hisobotda yo'q yoki mos kelmaydi", "The balance sheet for {p} is missing or does not add up"],
   "Не с чем сравнить: {why}": ["Solishtirish uchun asos yo'q: {why}", "Nothing to compare with: {why}"],

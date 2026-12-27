@@ -121,3 +121,11 @@ def test_a_peers_price_multiples_of_other_months_are_not_compared_either():
     # The whole table has no one's twelve months to hold to: every P/E stays there, with its months beside it.
     whole = screener.overlay({'rows': rows}, {'items': items}, records)['rows'][1]
     assert whole['pe'] == 50.0 and whole['unified']['pe_end'] == '2025-12-31'
+
+
+def test_earnings_to_price_of_other_months_says_so_even_above_a_hundred():
+    old = {'kind': 'last_year', 'year': 2025, 'end': '2025-12-31'}
+    records = {'B': {'kind': 'bank', 'end': '2026-09-30', 'base': old, 'old': False, 'metrics': {}, 'flows': {}, 'equity': 1}}
+    items = [item('B', pe={'value': 200.0, 'mark': 'over_100', 'marks': ['over_100'], 'period': old})]
+    got = screener.overlay({'rows': [{'ticker': 'B'}]}, {'items': items}, records, BASE['end'])['rows'][0]['marks']
+    assert got['pe']['status'] == 'over_100' and got['ep'] == {'value': 0.5, 'status': 'other_period'}

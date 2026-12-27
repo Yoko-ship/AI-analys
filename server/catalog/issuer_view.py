@@ -370,7 +370,7 @@ def statement_view(co: m.Issuer) -> dict[str, Any]:
         'lines': co.d,
         'hist': m.history(co),
         'de': [m.debt_to_equity(co, i) for i in range(n)],
-        'badBal': [m.bad_bal(co, i) for i in range(n)],
+        'badBal': [not c['bal'] for c in m.bank_checked(co)] if co.kind == 'bank' else [m.bad_bal(co, i) for i in range(n)],
         'avail': m.avail_years(co),
         'auto': m.auto_year(co),
         'dq': m.dq_checks(co) + settled_checks(co),

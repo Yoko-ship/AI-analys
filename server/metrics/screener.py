@@ -47,7 +47,7 @@ def row_of(row: dict[str, Any], item: dict | None, record: dict, end: str | None
                 put(field, m.get('value'), m['mark'], status.counted(m), m.get('refuted'), m.get('marks') or (), m.get('period') if field != 'pb' else None)
         pe = item.get('pe') or {}
         if 'mark' in pe:  # earnings to price: the same figure turned over, under the same words
-            aside = status.counted(pe) and over_others('ep', pe.get('period'))
+            aside = (status.counted(pe) or pe['mark'] == status.OVER_100) and pe.get('value') is not None and over_others('ep', pe.get('period'))
             put('ep', 100 / pe['value'] if pe.get('value') else None, 'other_period' if aside else pe['mark'], status.counted(pe) and not aside, None,
                 () if aside else pe.get('marks') or (), None if aside else pe.get('period'))
     for field, code in FIELDS.items():
