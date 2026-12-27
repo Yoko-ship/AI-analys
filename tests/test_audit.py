@@ -504,6 +504,15 @@ class TestMulGroup:
         assert fire("MUL-01", self._of_months(36_388_513 / 2400, self.TTM, fin)) == []
         assert fire("MUL-01", self._of_months(3.0, self.TTM, fin))
 
+    def test_a_figure_already_withheld_is_judged_by_what_was_calculated(self):
+        """UZMK: hidden by one run, its dash passed the next, which showed it again."""
+        filed = [("2025A", 284_061.318)]
+        ctx = self._of_months(None, self.YEAR, {}, filed)
+        ctx.published_multiples[0]["pe"].update(status="audit_blocked", computed=479.71)
+        assert fire("MUL-01", ctx)[0].actual == pytest.approx(479.71)
+        ctx.published_multiples[0]["pe"]["computed"] = 36_388_513 / 284_061.318
+        assert fire("MUL-01", ctx) == []
+
 
 class TestMktGroup:
     def _map(self, tiles, sectors=None, counts=None):

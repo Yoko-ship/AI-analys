@@ -198,3 +198,11 @@ def test_the_annual_balance_answers_for_the_year_end_before_a_fourth_quarter():
     assert of_series({'2016': ok, '2016Q4': mixed}) == []
     assert of_series({'2016': {'total_assets': None}, '2016Q4': mixed}) == ['2016-12-31'] == of_series({'2016Q4': mixed})
     assert of_series({'2016': mixed, '2016Q4': ok}) == ['2016-12-31']
+
+
+def test_the_comparison_keeps_a_return_of_other_months_than_the_refused_balance():
+    from server.comparison import twelve
+    of = lambda end: {'value': 30.0, 'mark': 'ok', 'twelve': {'kind': 'last_year', 'year': int(end[:4]), 'end': end}}
+    cells = {'roe': of('2025-12-31'), 'roa': of('2026-09-30'), 'assets': {'value': 5}}
+    got = twelve.refuse(cells, record(True), '2026-09-30')
+    assert got['roe']['value'] == 30.0 and got['roa']['value'] is None and got['assets']['value'] is None

@@ -103,6 +103,14 @@ def _value(metric: Any) -> float | None:
     return ind.num((metric or {}).get("value")) if isinstance(metric, dict) else ind.num(metric)
 
 
+def _struck(metric: Any) -> float | None:
+    """The figure as calculated, also where an earlier run took it off the
+    screen: judged by its dash it would pass, be shown again, and be caught by
+    the next run (UZMK's P/E came and went with every audit)."""
+    held = isinstance(metric, dict) and metric.get("status") == "audit_blocked"
+    return ind.num(metric.get("computed")) if held else _value(metric)
+
+
 def _board_by_ticker(ctx: AuditContext) -> dict[str, dict[str, Any]]:
     return {str(r.get("ticker") or "").upper(): r for r in ctx.board}
 
@@ -582,7 +590,7 @@ def _profit(ctx: AuditContext, row: dict[str, Any]) -> float | None:
 def mul_01(ctx: AuditContext):
     tol = ind.threshold("audit.recompute_tolerance_pct", 0.5)
     for row in ctx.published_multiples:
-        published = _value(row.get("pe"))
+        published = _struck(row.get("pe"))
         if published is None:
             continue
         cap = _value(row.get("market_cap_issuer"))
@@ -599,7 +607,7 @@ def mul_01(ctx: AuditContext):
 def mul_02(ctx: AuditContext):
     tol = ind.threshold("audit.recompute_tolerance_pct", 0.5)
     for row in ctx.published_multiples:
-        published = _value(row.get("pb"))
+        published = _struck(row.get("pb"))
         if published is None:
             continue
         ticker = str(row.get("ticker") or "").upper()
@@ -641,7 +649,7 @@ def mul_04(ctx: AuditContext):
         if len(rows) < 2:
             continue
         for metric in ("pe", "pb", "roe", "roa", "net_margin", "debt_to_equity"):
-            values = {str(r.get("ticker")): _value(r.get(metric)) for r in rows}
+            values = {str(r.get("ticker")): _struck(r.get(metric)) for r in rows}
             distinct = {round(v, 6) for v in values.values() if v is not None}
             if len(distinct) > 1:
                 yield Finding("MUL-04", f"{metric} различается у классов одного эмитента",
@@ -784,7 +792,7 @@ def mul_09(ctx: AuditContext):
 @check("MUL-10")
 def mul_10(ctx: AuditContext):
     for row in ctx.published_multiples:
-        pe = _value(row.get("pe"))
+        pe = _struck(row.get("pe"))
         ticker = str(row.get("ticker") or "").upper()
         # The sign that matters is the TTM sign: MCBA's FY2024 was a loss while
         # its twelve trailing months earn +160,8 млрд — a published P/E there is
