@@ -1,7 +1,7 @@
 /** «Обзор», «Прибыль и убыток» and «Баланс» of an industrial issuer. */
 import React from 'react';
 import { ChartCard, Sankey, barsDrawing, linesDrawing } from './charts.jsx';
-import { Bridge, FbNote, LineKpi, MetricKpi, MissingYears, Seg, ShareAndDebtKpis, ShareBar, StatementTable, balanceDate, labelsFor, periodText } from './common.jsx';
+import { Bridge, DebtKpi, EpsKpi, FbNote, KpiTiles, LineKpi, MetricKpi, MissingYears, Seg, ShareBar, StatementTable, balanceDate, labelsFor, periodText } from './common.jsx';
 import { lang, t } from './i18n.js';
 import { metricLabels, metricPeriod, whyMissing, whyNoLine } from './reasons.js';
 import { LABEL, PL_ROWS, BS_ROWS, TOTALS, autoYear, balanceWhy, badBal, history, money, perIdx, plIdx, quarterGrid, withheldNote, withheldText } from './model.js';
@@ -111,17 +111,18 @@ export function IndustryOverview({ ctx }) {
   return <>
     <div className="ctx"><span className="per">{t('Данные за')} <b>{periodText(grid, p)}</b> · {t('баланс на {d}', { d: balanceDate(grid, pB) })}</span></div>
     <FbNote ctx={ctx} got={p} what="нет отчёта о прибылях" />
-    <div className="kpis kpis-8">
+    <KpiTiles key={co.ticker}>
       <LineKpi ctx={ctx} label={t('Выручка')} code="F2010" i={p} />
       <LineKpi ctx={ctx} label={t('Чистая прибыль')} code="F2270" i={p} />
       <MetricKpi ctx={ctx} label={t('Валовая маржа')} k="gm" i={p} />
       <MetricKpi ctx={ctx} label={t('Чистая маржа')} k="nm" i={p} />
       <MetricKpi ctx={ctx} label={co.twelve ? 'ROE' : t('ROE, годовая')} k="roe" i={p} />
       <MetricKpi ctx={ctx} label={t('Капитал / активы')} k="er" i={pB} />
-      <ShareAndDebtKpis ctx={ctx} pl={p} balance={pB} />
-    </div>
+      <EpsKpi ctx={ctx} pl={p} />
+      <DebtKpi ctx={ctx} balance={pB} />
+    </KpiTiles>
     {co.pl[p]?.withheld && <p className="smallnote" data-testid="kpi-withheld">{withheldText(co, p, ctx.unit, ctx.UC).join(' ')}</p>}
-    <div className="charts carousel"><RevenueChart ctx={ctx} /><BalanceChart ctx={ctx} /></div>
+    <div className="charts carousel" key={`charts-${co.ticker}`}><RevenueChart ctx={ctx} /><BalanceChart ctx={ctx} /></div>
     <Conclusion ctx={ctx} shown={p} />
     <Statements ctx={ctx} which="all" />
   </>;

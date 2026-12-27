@@ -8,6 +8,8 @@
     {"ticker": "HMKB", "isin": "UZ7000000004", "type": "stock", "name": "Hamkorbank", "last_price": 108, "close_price": 108, "close_date": "2026-12-14", "last_trade_date": "2026-12-15", "volume": 200190000, "quantity": 1853611, "trade_count": 90},
     {"ticker": "UZTL", "isin": "UZ7000000005", "type": "stock", "name": "O'zbektelekom", "last_price": 20795, "close_price": 20800, "close_date": "2026-12-14", "last_trade_date": "2026-12-15", "volume": 97760000, "quantity": 4701, "trade_count": 60},
     {"ticker": "UZINP", "isin": "UZ7000000006", "type": "stock", "name": "O'zbekinvest", "last_price": 3655, "close_price": 3756, "close_date": "2026-12-14", "last_trade_date": "2026-12-15", "volume": 51900000, "quantity": 14200, "trade_count": 12},
+    {"ticker": "ALKB", "isin": "UZ7000000011", "type": "stock", "name": "Aloqabank", "last_price": 2.25, "close_price": 2.31, "close_date": "2026-12-14", "last_trade_date": "2026-12-15", "volume": 48000000, "quantity": 21333333, "trade_count": 31},
+    {"ticker": "IPTB", "isin": "UZ7000000012", "type": "stock", "name": "Ipoteka-bank", "last_price": 0.98, "close_price": 0.98, "close_date": "2026-12-14", "last_trade_date": "2026-12-15", "volume": 45000000, "quantity": 45918367, "trade_count": 18},
     {"ticker": "KVTS", "isin": "UZ7000000007", "type": "stock", "name": "Kvarts", "last_price": 1700, "close_price": 1690, "close_date": "2026-12-14", "last_trade_date": "2026-12-15", "volume": 40000000, "quantity": 23529, "trade_count": 20},
     {"ticker": "OLDD", "isin": "UZ7000000008", "type": "stock", "name": "Old block", "last_price": 10, "close_price": 9, "close_date": "2026-11-01", "last_trade_date": "2026-11-02", "volume": 99000000000, "quantity": 9900000000, "trade_count": 1},
     {"ticker": "NEGO", "isin": "UZ7000000009", "type": "stock", "name": "Negotiated only", "last_price": 10, "close_price": 9, "close_date": "2026-12-11", "last_trade_date": "2026-12-12", "volume": 88000000000, "quantity": 8800000000, "trade_count": 1},
@@ -19,5 +21,5 @@
     "UZ7000000004": {"trade_date": "20261214", "total_value": 999999999999, "total_qty": 5, "trade_count": 5, "close_price": 1},
     "UZ7000000009": {"trade_date": "20261215", "total_value": 0, "total_qty": 0, "trade_count": 0, "block_value": 88000000000, "block_qty": 8800000000, "block_count": 1}
   },
-  "top": ["UZNF", "UZMK", "URTS", "HMKB", "UZTL", "UZINP"]
+  "top": ["UZNF", "UZMK", "URTS", "HMKB", "UZTL", "UZINP", "ALKB", "IPTB"]
 }

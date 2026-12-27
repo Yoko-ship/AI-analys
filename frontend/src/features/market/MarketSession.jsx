@@ -10,7 +10,7 @@ import './marketSession.css';
 
 /** The head of the share board: its search, the latest session's totals and its threads.
  * It always tells the whole session, whatever the table below is narrowed to. */
-export function MarketSession({lang, meta, rows, isDormant, securities, loading, isAdmin, onRefresh, query, onQueryChange, onPick}) {
+export function MarketSession({lang, meta, rows, isDormant, securities, loading, isAdmin, onRefresh, query, onQueryChange, onPick, picked = null, industries = null}) {
   const copy = sessionCopy(lang);
   const session = React.useMemo(() => marketSession(rows.filter(row => !isDormant(row))), [rows, isDormant]);
   const stamp = sessionStamp(session.day, meta?.refreshed_at, lang);
@@ -21,7 +21,7 @@ export function MarketSession({lang, meta, rows, isDormant, securities, loading,
   return <section className="market-session" aria-labelledby="market-session-title">
     <div className="market-session-photo" aria-hidden="true" />
     <div className="market-session-bar">
-      <SessionSearch lang={lang} day={session.day} rows={rows} securities={securities} query={query} onQueryChange={onQueryChange} onPick={onPick} />
+      <SessionSearch lang={lang} day={session.day} rows={rows} securities={securities} query={query} onQueryChange={onQueryChange} onPick={onPick} industries={industries} />
       {isAdmin && <button className="market-session-refresh" type="button" onClick={onRefresh} disabled={loading}>{loading ? copy.refreshing : mt(lang, 'refresh')}</button>}
     </div>
     <div className="market-session-top">
@@ -45,6 +45,6 @@ export function MarketSession({lang, meta, rows, isDormant, securities, loading,
       </dl>}
     </div>
     {(session.day || waiting) && <SessionCloth lang={lang} securities={session.securities} onPick={onPick}
-      picked={session.securities.some(({ticker}) => ticker === typed) ? typed : null} />}
+      picked={picked || (session.securities.some(({ticker}) => ticker === typed) ? typed : null)} />}
   </section>;
 }

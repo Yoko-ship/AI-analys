@@ -377,6 +377,7 @@ memberTest("module navigation preserves market filters through browser back and 
   const ticker = page.locator(".market-table-wrap .market-ticker-btn");
   await expect(ticker).toHaveText(["AGBA"]);
   await ticker.click();
+  await page.locator(".security-drawer").getByText("Страница компании").click();
   await expect(page).toHaveURL(/\/company\/AGBA$/);
   await expect(page.locator(".company-page-price-val")).toBeVisible();
   await page.goBack();
@@ -804,7 +805,7 @@ memberTest("market cells distinguish published, provisional, out-of-range and bl
   await expect(row).not.toContainText("6,1%");
   await expect(row).not.toContainText("22%");
   await expect(row.locator(".metric-warning--out_of_range")).toHaveCount(1);
-  await expect(row.locator("td").last()).toContainText("0%");
+  await expect(row.locator("td:not(.market-row-actions)").last()).toContainText("0%");
 });
 
 memberTest("company details stay fixed to the viewport when opened from a scrolled market row", async ({ page }) => {

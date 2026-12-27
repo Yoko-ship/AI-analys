@@ -1,0 +1,91 @@
+/* The card beside the board: below the header (100), above the pinned table head
+   and the floating scrollbar (50–70), under every dialog. */
+.security-drawer {
+  position: fixed; z-index: 90; top: var(--topbar-h, 64px); right: 0; bottom: 0; box-sizing: border-box;
+  width: min(430px, 72vw); padding: 20px 22px 28px; overflow: hidden auto; overscroll-behavior: contain;
+  border-left: 1px solid var(--border-hover); background: var(--panel); color: var(--text);
+  box-shadow: -24px 0 60px rgba(0, 0, 0, .28); font: 400 14px/1.45 Onest, Inter, system-ui, sans-serif;
+}
+/* The title takes the focus so that the card is read out; it is not a control. */
+.security-drawer h2:focus { outline: 0; }
+.security-drawer button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.security-drawer-head { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 12px; }
+.security-drawer-head > :first-child { box-sizing: border-box; width: 44px; height: 44px; margin: 0; padding: 3px; border-radius: 12px; object-fit: contain; }
+html[data-theme="dark"] .security-drawer-head > img { background: #eef1f6; }
+.security-drawer-head > .chip-logo-fallback { display: grid; place-items: center; padding: 0; font-size: 14px; }
+.security-drawer h2 { margin: 0; font: 600 18px/1.25 Unbounded, Onest, sans-serif; letter-spacing: -.01em; }
+.security-drawer-head p { margin: 2px 0 0; overflow: hidden; color: var(--muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.security-drawer-close { width: 44px; height: 44px; border: 0; border-radius: 12px; background: none; color: var(--muted); font-size: 16px; cursor: pointer; }
+.security-drawer-close:hover { background: var(--surface-2); color: var(--text); }
+.security-drawer-price { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 18px 0 14px; }
+.security-drawer-price strong { font: 600 30px/1.1 Unbounded, Onest, sans-serif; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.security-drawer-price small, .security-drawer-price time { color: var(--muted); font-size: 13px; }
+
+.security-chart, .security-chart-empty { box-sizing: border-box; margin: 0; min-height: 190px; }
+.security-chart-empty { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; color: var(--muted); text-align: center; }
+.security-chart-empty button { min-height: 36px; padding: 0 14px; border: 1px solid var(--border-hover); border-radius: 10px; background: none; color: var(--text); font: inherit; cursor: pointer; }
+.security-chart figcaption { min-height: 21px; margin-bottom: 8px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.security-chart figcaption b { color: var(--text); font-weight: 600; }
+.security-chart.tone-good { --line: var(--success); }
+.security-chart.tone-danger { --line: var(--danger); }
+.security-chart { --line: var(--muted); }
+.security-chart-plot { position: relative; touch-action: pan-y; }
+.security-chart svg { display: block; width: 100%; height: 160px; overflow: visible; }
+.security-chart-line { fill: none; stroke: var(--line); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.security-chart-area { fill: var(--line); opacity: .1; }
+.security-chart-plot > i { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border-hover); pointer-events: none; }
+
+.security-drawer-periods { display: flex; gap: 4px; margin: 12px 0 18px; padding: 4px; border-radius: 12px; background: var(--surface-2); }
+.security-drawer-periods button { flex: 1; min-height: 36px; border: 0; border-radius: 9px; background: none; color: var(--muted); font: 500 13px/1 inherit; font-family: inherit; cursor: pointer; }
+.security-drawer-periods button:hover { color: var(--text); }
+.security-drawer-periods button[aria-pressed="true"] { background: var(--panel); color: var(--text); box-shadow: var(--shadow-xs); }
+html[data-theme="dark"] .security-drawer-periods button[aria-pressed="true"] { background: #2a3040; }
+
+.security-drawer-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.security-drawer-actions button {
+  display: flex; align-items: center; gap: 9px; min-height: 48px; padding: 6px 12px; border: 1px solid var(--border-hover); border-radius: 12px;
+  background: none; color: var(--text); font: 500 13px/1.25 Onest, Inter, sans-serif; text-align: left; cursor: pointer; transition: background .15s, border-color .15s;
+}
+.security-drawer-actions button:hover { border-color: var(--accent); background: var(--accent-light); }
+.security-drawer-actions svg { flex: none; width: 18px; height: 18px; fill: none; stroke: var(--accent); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.security-drawer-actions svg.is-on { fill: #f5c04a; stroke: #f5c04a; }
+
+.security-drawer h3 { margin: 24px 0 6px; font: 600 14px/1.4 Onest, Inter, sans-serif; }
+.security-drawer-figures { display: grid; grid-template-columns: 1fr 1fr; gap: 0 20px; margin: 0; }
+.security-drawer-figures > div { min-width: 0; padding: 10px 0; border-top: 1px solid var(--border); }
+.security-drawer-figures dt { color: var(--muted); font-size: 12px; line-height: 1.35; }
+.security-drawer-figures dd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 3px 0 0; font-size: 14.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.security-drawer-figures dd :is(.fin-cell-period, .cell-status, small) { margin: 0; font-size: 12px; font-weight: 400; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .security-drawer { animation: security-drawer-in .45s cubic-bezier(.2, .8, .2, 1) backwards; }
+  .security-chart svg { animation: draw-line .8s cubic-bezier(.2, .8, .2, 1) .2s backwards; }
+}
+@keyframes security-drawer-in { from { transform: translateX(105%); } }
+
+/* Б.7: the bell and «+» of the row under the pointer. The column takes no width, so
+   the board's own columns stand as they did; it stays at the right edge in view. */
+.market-layout .market-table-wrap > .market-table .market-row-actions,
+.market-sticky-head .market-table .market-row-actions { position: sticky; z-index: 3; right: 0; width: 0; min-width: 0; max-width: 0; padding: 0; background: none; }
+.market-row-actions > div {
+  position: absolute; top: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 6px; padding: 0 12px 0 28px; opacity: 0; pointer-events: none;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 5%, var(--panel)) 22px); transition: opacity .2s;
+}
+.market-row-actions button {
+  position: relative; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px;
+  background: #8b7cff; color: #0c0a13; cursor: pointer; transition: background .15s;
+}
+.market-row-actions button::after { content: ""; position: absolute; inset: -8px -3px; }
+.market-row-actions button:hover { background: #a99eff; }
+.market-row-actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.market-row-actions svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+tr:hover > .market-row-actions > div, tr:focus-within > .market-row-actions > div { opacity: 1; pointer-events: auto; }
+@media (hover: none) { .market-row-actions > div { display: none; } }
+.market-layout .market-table tbody tr.opens-aside { cursor: pointer; }
+.market-layout .market-table tbody tr.is-open-aside,
+.market-layout .market-table tbody tr.is-open-aside > td.market-col-pinned { background: color-mix(in srgb, var(--accent) 11%, var(--panel)); }
+@media (prefers-reduced-motion: reduce) { .market-row-actions > div, .market-row-actions button { transition: none; } }
+
+.security-drawer-price .market-change-badge { display: inline-flex; gap: 8px; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.security-drawer-price .tone-good { color: var(--success); }
+.security-drawer-price .tone-danger { color: var(--danger); }

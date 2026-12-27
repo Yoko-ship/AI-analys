@@ -1,5 +1,5 @@
 /* The filter block of corporate news and of the calendar: main choice above, narrowing below. */
-.filterbar { position: sticky; top: calc(var(--topbar-h, 80px) + 10px); z-index: 20; margin: 0 0 24px; border: 1px solid var(--border-hover); border-radius: var(--workspace-radius); background: var(--panel); box-shadow: var(--shadow-sm); --filter-h: 36px; }
+.filterbar { position: sticky; top: calc(var(--topbar-h, 64px) + 10px); z-index: 20; margin: 0 0 24px; border: 1px solid var(--border-hover); border-radius: var(--workspace-radius); background: var(--panel); box-shadow: var(--shadow-sm); --filter-h: 36px; }
 .filterbar-row { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 12px; }
 .filterbar-row + .filterbar-row { border-top: 1px solid var(--border); }
 .filterbar-row > .strip { flex: 1; }

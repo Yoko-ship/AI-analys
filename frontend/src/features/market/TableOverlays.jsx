@@ -283,6 +283,9 @@ function MarketStickyHead({ wrapRef, cells, colSignature, rowCount, loading }) {
     window.addEventListener("resize", schedule);
     const ro = new ResizeObserver(schedule);
     ro.observe(wrap);
+    // The header changes height by itself after a scroll has ended.
+    const header = document.querySelector(".topbar");
+    if (header) ro.observe(header);
     wrap.addEventListener("scroll", schedule, { passive: true });
     return () => {
       measureRef.current = () => {};

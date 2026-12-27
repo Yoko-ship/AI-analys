@@ -47,7 +47,7 @@ html[data-theme="light"] body:has(.catalog-shell),html[data-theme="light"] body:
 /* ---- sidebar and list ---- */
 #root .catalog-shell .cs-layout{display:grid;grid-template-columns:264px minmax(0,1fr);gap:18px;align-items:start}
 #root .catalog-shell .cs-main{min-width:0}
-#root .catalog-shell .cs-side{position:sticky;top:calc(var(--cs-topbar-h,80px) + 14px);display:flex;flex-direction:column;gap:10px;max-height:calc(100vh - var(--cs-topbar-h,80px) - 28px);min-width:0;padding:12px;border:1px solid var(--border);border-radius:14px;background:var(--panel);box-shadow:none}
+#root .catalog-shell .cs-side{position:sticky;top:calc(var(--topbar-h,64px) + 14px);display:flex;flex-direction:column;gap:10px;max-height:calc(100vh - var(--topbar-h,64px) - 28px);min-width:0;padding:12px;border:1px solid var(--border);border-radius:14px;background:var(--panel);box-shadow:none}
 #root .catalog-shell .cs-side select{width:100%;min-width:0;max-width:100%;min-height:36px;padding:0 10px;border:1px solid var(--border);border-radius:10px;background-color:var(--surface-2);background-image:none;color:var(--text);font:inherit;font-size:13px;box-shadow:none;appearance:auto;-webkit-appearance:menulist}
 #root .catalog-shell .cs-side select:focus{outline:none;border-color:var(--accent)}
 #root .catalog-shell .cs-fmore summary{list-style:none;cursor:pointer;padding:2px;font-size:12.5px;color:var(--muted)}

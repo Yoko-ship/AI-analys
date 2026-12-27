@@ -1,3 +1,5 @@
+@AGENTS.md
+
 # Fix the cause, not the case
 
 When fixing something, fix the general cause so the same kind of problem cannot

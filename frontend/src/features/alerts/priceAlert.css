@@ -1,0 +1,12 @@
+.price-alert { display: grid; gap: 14px; }
+.price-alert p { margin: 0; }
+.price-alert-share b { font: 600 15px Unbounded, Onest, sans-serif; }
+.price-alert-share span, .price-alert-now, .price-alert-note { color: var(--muted); }
+.price-alert-now b { color: var(--text); font-variant-numeric: tabular-nums; }
+.price-alert-prices { display: grid; grid-template-columns: 1fr 1fr; align-items: end; gap: 12px; }
+.price-alert-note { font-size: 13px; }
+.price-alert-error { color: var(--danger); font-size: 13px; }
+.price-alert .modal-dialog-actions { margin-top: 4px; }
+.price-alert input[type=number] { appearance: textfield; }
+.price-alert input::-webkit-inner-spin-button { display: none; }
+@media (max-width: 480px) { .price-alert-prices { grid-template-columns: 1fr; } }

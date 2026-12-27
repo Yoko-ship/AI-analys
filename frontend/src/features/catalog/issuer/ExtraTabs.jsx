@@ -1,5 +1,6 @@
 /** «Оценка», «Дивиденды», «Отчёты», «Новости» and «Качество данных». */
 import React from 'react';
+import { useArrival } from '../../../shared/motion/arrival.js';
 import { ExcelButton, EmptyCard, MONTHS, Menu, Seg } from './common.jsx';
 import { PeersPending } from './BankTabs.jsx';
 import { lang, t, tn } from './i18n.js';
@@ -89,6 +90,10 @@ export function ValuationTab({ ctx }) {
 
 const YIELD_NOTE = { no_recent: 'не было выплаты за последний год', no_price: 'нет свежей цены акции', last_to_price: 'последний дивиденд к цене акции' };
 
+function YearBars({ years, top }) {
+  return <div className="dbars" ref={useArrival()}>{years.map(({ y, v }, i) => <div key={y} style={{ '--i': i }} title={`${y}: ${v ? perShare(v) + ' ' + t('сум') : t('не платили')}`}>{v ? <em>{perShare(v)}</em> : null}<s className={v ? 'grow-bar' : 'z'} style={{ height: `${v / top * 100}%` }} /><span>{String(y).slice(2)}</span></div>)}</div>;
+}
+
 /** «Дивиденды» of /api/catalog/issuer/{T}/dividends: every figure arrives computed. */
 export function DividendsTab({ ctx }) {
   if (ctx.dividendsState === 'loading') return <div className="tabc"><div className="card box skel" aria-busy="true"><span className="sk-line" /><span className="sk-line short" /></div></div>;
@@ -110,7 +115,7 @@ export function DividendsTab({ ctx }) {
       <div className="cmp">{bars.map(([l, v, c]) => <div key={l}><span>{l}</span><s style={{ '--bc': c, width: `${v == null ? 0 : v / bmax * 100}%` }} /><em>{v == null ? '—' : nf(v, 2) + '%'}</em></div>)}</div>
       <p className="smallnote" style={{ marginTop: 10 }}>{P.depositPeriod ? t('Ставка по депозитам средняя, по данным ЦБ за {m} {y}.', { m: t(MONTHS[+P.depositPeriod.slice(5, 7) - 1]), y: P.depositPeriod.slice(0, 4) }) : t('Ставка по депозитам — средняя по данным ЦБ.')} {t('Доходность посчитана по последней цене без учёта даты закрытия реестра.')}</p></div>
     {ymax > 0 && <div className="card box"><h3>{t('Дивиденд на обычную акцию по годам')}</h3><p className="sub">{t('Сум на акцию, по году решения')}</p>
-      <div className="dbars">{P.years.map(({ y, v }) => <div key={y} title={`${y}: ${v ? perShare(v) + ' ' + t('сум') : t('не платили')}`}>{v ? <em>{perShare(v)}</em> : null}<s className={v ? '' : 'z'} style={{ height: `${v / ymax * 100}%` }} /><span>{String(y).slice(2)}</span></div>)}</div></div>}
+      <YearBars years={P.years} top={ymax} /></div>}
     <div className="card box"><div className="hrow"><h3>{t('История выплат')}</h3><span className="sp" /><ExcelButton name={`${ctx.co.ticker}-dividends`} sheet={() => ({ ...headed(ctx, t('История выплат')),
       columns: [{ title: t('Решение'), type: 'date' }, perShareColumn(t('Обычная, сум'), D.map(d => d.o)), perShareColumn(t('Привилег., сум'), D.map(d => d.p)), { title: t('Реестр'), type: 'date' }, { title: t('Выплата до'), type: 'date' }],
       rows: D.map(d => ({ cells: [d.d, d.o, d.p, d.s, d.e] })) })} /></div>

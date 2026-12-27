@@ -119,7 +119,7 @@ body[data-theme="dark"] .auth-hub-page {
 .auth-layout-grid {
   display: grid;
   max-width: 1360px;
-  min-height: calc(100svh - var(--topbar-h, 80px));
+  min-height: calc(100svh - var(--topbar-h, 64px));
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
   margin: 0 auto;
 }
@@ -216,7 +216,7 @@ body[data-theme="dark"] .auth-hub-page {
   background: var(--auth-card);
   box-shadow: var(--auth-card-shadow);
   backdrop-filter: blur(22px) saturate(140%);
-  scroll-margin-top: calc(var(--topbar-h, 80px) + 12px);
+  scroll-margin-top: calc(var(--topbar-h, 64px) + 12px);
 }
 
 .auth-liquid {

@@ -60,7 +60,8 @@ export function useLandingScene() {
       for (const key of Object.keys(goal)) shown[key] = still ? goal[key] : approach(shown[key], goal[key], elapsed, seconds);
       const intro = still ? 1 : introAt(now() - introStarted);
       // The day and the night photo move as one.
-      const moved = photoTransform({ ...shown, intro });
+      // With less motion asked for, the photo stands where the drawing back ends.
+      const moved = photoTransform(still ? { p: 1, q: 0 } : { ...shown, intro });
       if (photo.current && written.photo !== moved) {
         written.photo = moved;
         for (const image of photo.current.querySelectorAll('img')) image.style.transform = moved;

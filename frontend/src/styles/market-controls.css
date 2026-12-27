@@ -274,8 +274,9 @@
 
 /* No-logo monogram in the market table: keep the gradient tile from the base
    rule, just tune the type to the smaller 70×44 slot. The explicit color beats
-   the `.market-table td span { color: var(--muted) }` cell-muting rule. */
+   the `.market-table td span` rules, which also turn a span into a block. */
 .market-ticker-cell .chip-logo-fallback {
+  display: flex;
   color: #fff;
   font-size: 1.15rem;
   font-weight: 800;

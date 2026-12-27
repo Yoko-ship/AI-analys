@@ -1,4 +1,5 @@
 import { mt } from "../../shared/marketCopy.jsx";
+import { drawerCopy } from "./securityDrawerCopy.js";
 import { TermInfo } from "../../shared/TermInfo.jsx";
 export function createMarketHeaders({
   pinAt,
@@ -19,7 +20,8 @@ export function createMarketHeaders({
   setColMenu,
   visibleOrder,
   LABEL_OF,
-  NUM_COLS
+  NUM_COLS,
+  aside = false
 }) {
   const sortTh = (key, label, opts = {}) => {
     const {
@@ -134,7 +136,7 @@ export function createMarketHeaders({
     movable: true,
     num: NUM_COLS.has(k),
     pinKey: k
-  }))];
+  })), ...(aside ? [<th key="__actions" className="market-row-actions"><span className="sr-only">{drawerCopy(lang).actions}</span></th>] : [])];
   const pinTicker = pinAt("__ticker");
   const pinCompany = pinAt("__company");
   return {

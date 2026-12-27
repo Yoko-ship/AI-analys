@@ -11,15 +11,19 @@ import { localizedPath } from '../../lib/languagePath.js';
 import { CompanyPreviewProvider } from '../market/index.js';
 import { interceptNav } from '../news/index.js';
 import { CompanyCard } from './CompanyCard.jsx';
-import { LandingMarket } from './LandingMarket.jsx';
+import { LandingFavorites, LandingMarket } from './LandingMarket.jsx';
 import { LandingNews } from './LandingNews.jsx';
 import { LandingStory } from './LandingStory.jsx';
 import { LANDING_COPY } from './landingCopy.js';
-import { sectorLeaders, sessionShares, summaryMarket } from './landingData.js';
+import { favoriteShares, sectorLeaders, sessionShares, summaryMarket } from './landingData.js';
 import { useAddressedSection } from './useAddressedSection.js';
+import { SHOWN } from './ShareTile.jsx';
+import { useCloses } from './useCloses.js';
+import { useStepStack } from './useStepStack.js';
 import { useLandingScene } from './useLandingScene.js';
 import { useLandingSummary } from './useLandingSummary.js';
 
+const NO_FAVORITES = new Set();
 const PATHS = { issuers: '/issuers', market: '/market', news: '/news' };
 const PHOTO = 'https://commons.wikimedia.org/wiki/File:Registan_square_Samarkand,_Uzbekistan,_at_night.jpg';
 const DAY_PHOTO = 'https://commons.wikimedia.org/wiki/File:Registan_01.jpg';
@@ -27,13 +31,15 @@ const STAMP = 'https://commons.wikimedia.org/wiki/File:1983_CPA_5426_(1).png';
 const LICENCE = 'https://creativecommons.org/licenses/by-sa/4.0/';
 const CC0 = 'https://creativecommons.org/publicdomain/zero/1.0/';
 // The scene holds both photos, day below and night above, and the theme only
-// lowers or lifts the night (landing.css): it comes down over the day like dusk.
+// shows or hides the night (landing.css), under the silk of app/silk.js.
 // Both are drawn at one size, larger than the window (120%), so a retina laptop or a
 // wide monitor needs more than 4000 pixels, close to what the largest file has: with
 // much less the browser stretches it and it looks soft. A photo covers its box, so on
 // a tall window its height decides how wide it is drawn: the box's height times the
-// photo's 1.585 proportion. The box is the window, or 64% of it on phones.
-const SIZES = '(max-width: 640px) max(120vw, 122vh), max(120vw, 191vh)';
+// photo's 1.585 proportion. The box is the window, or 64% of it on phones. The scene
+// opens at 1.14 of that; a tenth is asked for, so that a 1920 monitor keeps the middle
+// file, which that size stretches by less than 3%.
+const SIZES = '(max-width: 640px) max(132vw, 134vh), max(132vw, 210vh)';
 const LAYERS = [
   { name: 'day', srcSet: `${day1440} 1440w, ${day2560} 2560w, ${day3840} 3840w`, src: day1440 },
   { name: 'night', srcSet: `${night1440} 1440w, ${night2560} 2560w, ${night3840} 3840w`, src: night1440 },
@@ -51,7 +57,7 @@ export function LandingView({ isAdmin = false, ...page }) {
 
 // Inside the provider, which redraws what it holds when an administrator is
 // recognised: the scene must then take hold of the new elements, not the old.
-function LandingPage({ language, onNavigate, onOpenCompany, onOpenNews, market, reading, signedIn = false }) {
+function LandingPage({ language, onNavigate, onOpenCompany, onOpenNews, market, reading, signedIn = false, favoriteTickers = NO_FAVORITES, onToggleFavorite }) {
   const lang = normalizeLanguage(language);
   const copy = LANDING_COPY[lang];
   const scene = useLandingScene();
@@ -64,6 +70,9 @@ function LandingPage({ language, onNavigate, onOpenCompany, onOpenNews, market, 
   const board = useMemo(() => (complete || !summary ? own : null) || summaryMarket(summary), [complete, own, summary]);
   const shares = useMemo(() => board ? sessionShares(board) : [], [board]);
   const leaders = useMemo(() => sectorLeaders(shares), [shares]);
+  const favorites = useMemo(() => own ? favoriteShares(own, favoriteTickers) : [], [own, favoriteTickers]);
+  const closes = useCloses([...new Set([...shares.slice(0, SHOWN), ...favorites.slice(0, SHOWN)].map(share => share.ticker))], summary?.closes, signedIn);
+  const steps = useStepStack();
   const waiting = status === 'loading' && !data;
 
   const link = (path, open) => ({ href: localizedPath(path, lang), onClick: interceptNav(open) });
@@ -86,9 +95,9 @@ function LandingPage({ language, onNavigate, onOpenCompany, onOpenNews, market, 
       failed={!waiting} go={go} company={company} />
 
     <div className="landing-after" ref={after}>
-      <section className="landing-block" aria-labelledby="landing-steps-title">
+      <section className="landing-block landing-stack" aria-labelledby="landing-steps-title">
         <header><h2 id="landing-steps-title">{copy.stepsTitle}</h2><p>{copy.stepsDescription}</p></header>
-        <ol className="landing-steps">{copy.steps.map(([title, text], i) => <li key={title}>
+        <ol className="landing-steps" ref={steps}>{copy.steps.map(([title, text], i) => <li key={title} style={{ '--i': i, '--after': copy.steps.length - 1 - i }}>
           <span className="landing-step-number" aria-hidden="true">{i + 1}</span><h3>{title}</h3><p>{text}</p></li>)}</ol>
       </section>
 
@@ -104,8 +113,10 @@ function LandingPage({ language, onNavigate, onOpenCompany, onOpenNews, market, 
         </div>
       </section>
 
-      <LandingMarket copy={copy} lang={lang} shares={shares} status={waiting ? 'loading' : 'ready'} whole={board === own && Boolean(own)} signedIn={signedIn} busy={busy}
+      <LandingMarket copy={copy} lang={lang} shares={shares} closes={closes} favorites={favoriteTickers} onStar={onToggleFavorite} status={waiting ? 'loading' : 'ready'} signedIn={signedIn} busy={busy}
         go={go} company={company} onRetry={() => { retry(); if (signedIn) market.loadMarketStocks('stock').catch(() => {}); }} />
+      {signedIn && <LandingFavorites copy={copy} lang={lang} shares={favorites} total={favoriteTickers.size} session={shares[0]?.day} closes={closes} favorites={favoriteTickers}
+        onStar={onToggleFavorite} ready={Boolean(own)} go={go} company={company} />}
       <LandingNews copy={copy} lang={lang} items={data?.news} status={waiting ? 'loading' : 'ready'} busy={busy} go={go} article={article} onRetry={retry} />
 
       <section className="landing-block landing-start" aria-labelledby="landing-start-title">

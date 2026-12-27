@@ -1,0 +1,35 @@
+/* Б.8: the amount of a trade, in the middle of the form as the document draws it. */
+.trade-amount-row { grid-column: 1 / -1; order: 1; }
+.portfolio-form-grid > .field { order: 0; }
+.portfolio-form-grid > .trade-amount-row ~ .field { order: 2; }
+.trade-amount { display: grid; justify-items: center; gap: 12px; padding: 18px 12px; border: 1px solid var(--border); border-radius: 14px; }
+.trade-amount > label { color: var(--muted); font-size: 13px; }
+.trade-choice { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.trade-choice button { min-height: 36px; padding: 0 15px; border: 1px solid var(--border-hover); border-radius: 10px; background: none; color: var(--text); font: 500 13px Onest, Inter, sans-serif; font-variant-numeric: tabular-nums; cursor: pointer; }
+.trade-choice button:hover { border-color: var(--accent); }
+.trade-choice button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-light); }
+.trade-stepper { display: flex; align-items: center; justify-content: center; gap: 14px; max-width: 100%; }
+.trade-stepper > button { flex: none; width: 46px; height: 46px; border: 1px solid var(--border-hover); border-radius: 14px; background: none; color: var(--text); font: 500 22px/1 Onest, Inter, sans-serif; cursor: pointer; }
+.trade-stepper > button:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-light); }
+.trade-stepper > button:disabled { opacity: .45; cursor: default; }
+.trade-stepper > span { overflow: hidden; min-width: 0; }
+.portfolio-form .trade-stepper input {
+  width: 190px; min-height: 54px; padding: 0 4px; border: 0; border-bottom: 1px solid var(--border-hover); border-radius: 0; background: none; color: var(--text);
+  font: 600 32px/1 Unbounded, Onest, sans-serif; letter-spacing: -.03em; text-align: center; font-variant-numeric: tabular-nums; appearance: textfield;
+}
+/* The dark theme boxes every field with !important (styles/landing-inputs.css); this one has a line only. */
+html body[data-theme="dark"] .portfolio-form .trade-stepper input { border: 0 !important; border-bottom: 1px solid var(--border-hover) !important; background: none !important; box-shadow: none !important; }
+html body[data-theme="dark"] .portfolio-form .trade-stepper input:focus { border-bottom-color: var(--accent) !important; box-shadow: 0 1px 0 var(--accent) !important; }
+.portfolio-form .trade-stepper input::-webkit-inner-spin-button { display: none; }
+.portfolio-form .trade-stepper input:focus { outline: 0; border-bottom-color: var(--accent); box-shadow: 0 1px 0 var(--accent); }
+.portfolio-form .trade-sum { margin: 18px 0 0; color: var(--muted); font-size: 14px; text-align: center; }
+.trade-sum b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.modal-dialog .portfolio-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* In the dialog's two columns the price stands beside the date, and no place is left empty. */
+.modal-dialog .portfolio-form-grid > .trade-amount-row ~ .trade-price { order: 0; }
+.modal-dialog .portfolio-form-grid > .portfolio-note { grid-column: auto; }
+.modal-dialog .portfolio-form .secondary-btn { border: 1px solid var(--border-hover); background: none; color: var(--text); font: 600 14px Onest, Inter, sans-serif; cursor: pointer; }
+.modal-dialog .portfolio-form .secondary-btn:hover { background: var(--surface-2); }
+.modal-dialog .portfolio-form :is(.primary-btn, .secondary-btn) { min-height: 46px; padding: 0 18px; border-radius: 12px; }
+@media (max-width: 760px) { .portfolio-form .trade-stepper input { width: 130px; font-size: 26px; } }
+@media (max-width: 480px) { .modal-dialog .portfolio-form-grid { grid-template-columns: 1fr; } }

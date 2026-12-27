@@ -124,7 +124,7 @@ for (const [width, language, name] of [[360,'ru','Тёмная тема'], [390,
   test(`the switch fits ${width}px and is named in ${language}`, async ({page}, info) => {
     await page.setViewportSize({width, height:812});
     const {errors} = await openSettings(page, {language});
-    await expect(page.getByRole('switch', {name, exact:true})).toBeVisible();
+    await expect(page.locator('.acct').getByRole('switch', {name, exact:true})).toBeVisible();
     const box = await dusk(page).boundingBox();
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(width);

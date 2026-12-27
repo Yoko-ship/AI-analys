@@ -57,14 +57,22 @@ export function MarketTable({
   setColMenu,
   closeColMenu,
   filtered,
-  onResetFilters
+  onResetFilters,
+  aside = false,
+  openTicker = null,
+  onShowSecurity,
+  onAlert,
+  onTrade,
+  drag = null,
+  dragSaid = ''
 }) {
   // Event handlers must see the current session/navigation without invalidating
   // unchanged quote rows whenever the shell or a column control renders.
-  const rowActions = React.useRef({onOpenCompany, onAnalyze, onToggleFavorite, openPanel});
+  const rowActions = React.useRef(null);
+  rowActions.current ??= {onOpenCompany, onAnalyze, onToggleFavorite, openPanel, onShowSecurity, onAlert, onTrade};
   React.useLayoutEffect(() => {
-    rowActions.current = {onOpenCompany, onAnalyze, onToggleFavorite, openPanel};
-  }, [onOpenCompany, onAnalyze, onToggleFavorite, openPanel]);
+    rowActions.current = {onOpenCompany, onAnalyze, onToggleFavorite, openPanel, onShowSecurity, onAlert, onTrade};
+  }, [onOpenCompany, onAnalyze, onToggleFavorite, openPanel, onShowSecurity, onAlert, onTrade]);
   // Every filter, sort, count and export works on all rows; only the drawing is
   // spread over the reader's scroll.
   const { count: drawn, more, sentinel } = useProgressiveCount(visibleRows.length, { name: "market", initial: 40, step: 40 });
@@ -104,12 +112,13 @@ export function MarketTable({
               <tbody>
                 {waiting ? null : visibleRows.slice(0, drawn).map(row => (
                   <MarketRow key={`${row.ticker}-${row.isin}`} row={row} sec={smap[row.ticker] || EMPTY_SECURITY}
-                    lang={lang} isFav={hasFav(row.ticker)} pinCls={pinCls} pinTicker={pinTicker} pinCompany={pinCompany}
+                    lang={lang} isFav={hasFav(row.ticker)} aside={aside} isOpen={row.ticker === openTicker} drag={drag} pinCls={pinCls} pinTicker={pinTicker} pinCompany={pinCompany}
                     visibleOrder={visibleOrder} CELL_OF={CELL_OF} pinAt={pinAt} actions={rowActions}/>
                 ))}
               </tbody>
             </table>
           </div>
+          {drag && <p className="sr-only" role="status">{dragSaid}</p>}
           {more && <div ref={sentinel} aria-hidden="true" />}
           {(waiting || !visibleRows.length) && <div className="market-empty-cell" role="status">
             <p>{waiting ? mt(lang,'loading') : favOnly ? lang === "en" ? "No favorites yet — tap ☆ next to a company to track it." : lang === "uz" ? "Hali tanlanganlar yo'q — kuzatish uchun kompaniya yonidagi ☆ ni bosing." : "Пока нет избранного — нажмите ☆ рядом с компанией, чтобы следить за ней." : inactiveOnly ? lang === "en" ? "No dormant listing matches the current filters." : lang === "uz" ? "Joriy filtrlarga mos keladigan faol bo'lmagan qog'oz yo'q." : "Под текущие фильтры не попала ни одна неактивная бумага." : mt(lang,'empty')}</p>

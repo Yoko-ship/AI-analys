@@ -29,10 +29,13 @@ test('smoothing arrives and then rests', () => {
   assert.ok(steps * 16 < 3000, `${steps * 16} ms`);
 });
 
-test('the photo comes closer and never shows its edge', () => {
+test('the photo draws back from 1.14 to 1 over the opening and stays there', () => {
   const scale = state => Number(photoTransform(state).match(/scale\(([\d.]+)\)/)[1]);
-  assert.ok(scale({ p: 1, q: 0 }) > scale({ p: 0, q: 0 }));
-  assert.equal(scale({ p: 0, q: 0 }), 1);
+  assert.equal(scale({ p: 0, q: 0 }), 1.14);
+  assert.equal(scale({ p: 0.5, q: 0 }), 1.07);
+  assert.equal(scale({ p: 1, q: 0 }), 1);
+  assert.equal(scale({ p: 1, q: 1 }), 1);
+  assert.ok(scale({ p: 0, q: 0, intro: 0 }) > 1.14, 'the opening moves the same way');
   assert.equal(introAt(0), 0);
   assert.equal(introAt(2700), 1);
 });

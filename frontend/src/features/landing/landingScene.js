@@ -1,4 +1,4 @@
-// The home page's scroll scene: the photo drifts and comes closer, and
+// The home page's scroll scene: the photo drifts and draws back, and
 // three texts take turns over it. Pure arithmetic here; useLandingScene applies it.
 
 const clamp = (value, low = 0, high = 1) => Math.min(high, Math.max(low, value));
@@ -37,9 +37,12 @@ export function approach(current, target, elapsed, seconds) {
   return Math.abs(next - target) < 0.0004 ? target : next;
 }
 
+// The photo draws back from 1.14 to 1 over the opening (acceptance of 25.12.2026, В.3).
+// At 1 it reaches only 4.8% of the window below its foot, so the drift stays within that.
+export const NEAR = 1.14;
 export function photoTransform({ p, q, intro = 1, x = 0, y = 0 }) {
-  const left = (-x * 18).toFixed(1), top = (y * 12 - p * 24 - q * 46).toFixed(1);
-  const scale = (1.04 - 0.04 * intro + p * 0.1 + q * 0.04).toFixed(4);
+  const left = (-x * 18).toFixed(1), top = (y * 12 - p * 14 - q * 6).toFixed(1);
+  const scale = (NEAR + 0.04 * (1 - intro) - (NEAR - 1) * p).toFixed(4);
   return `translate(-50%, -50%) translate3d(${left}px, ${top}px, 0) scale(${scale})`;
 }
 
@@ -47,7 +50,7 @@ export function stampTransform(progress) {
   return `translate3d(0, ${(50 - 100 * progress).toFixed(1)}px, 0) rotate(${(-8 + 6 * progress).toFixed(2)}deg)`;
 }
 
-/** The camera's first approach: 2.6 s after a 0.1 s pause, easing out. */
+/** The camera's first step back: 2.6 s after a 0.1 s pause, easing out. */
 export function introAt(milliseconds) {
   return 1 - (1 - clamp((milliseconds - 100) / 2600)) ** 4;
 }

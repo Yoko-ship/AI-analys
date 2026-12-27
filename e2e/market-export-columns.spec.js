@@ -66,7 +66,7 @@ async function exportedTable(page) {
 test("export carries only the columns shown on the board", async ({ page }) => {
   const errors = await openBoard(page, ["volume", "open", "date"]);
   // Header cells carry a grip, an info mark and a sort arrow around the label, and CSS uppercases it.
-  const screen = (await page.locator(".market-table thead th").allInnerTexts()).map((t) => t.split("\n").find((l) => /\p{L}{2}/u.test(l)).toLowerCase());
+  const screen = (await page.locator(".market-table thead th:not(.market-row-actions)").allInnerTexts()).map((t) => t.split("\n").find((l) => /\p{L}{2}/u.test(l)).toLowerCase());
   expect(screen).toHaveLength(2 + 4); // ticker, company + Последняя + three chosen
 
   let [header, first] = await exportedTable(page);
@@ -153,7 +153,7 @@ test("daily changes show each stock's latest traded session and export its real 
     { ...row("FIRST", 100, null, 100), last_trade_date: "2026-11-17" },
   ];
   await openBoard(page, ["change"], null, null, quotes);
-  const changeCell = ticker => page.locator(".market-table tbody tr").filter({hasText: ticker}).locator("td").last();
+  const changeCell = ticker => page.locator(".market-table tbody tr").filter({hasText: ticker}).locator("td:not(.market-row-actions)").last();
   await expect(changeCell("UQEQ")).toContainText(/-6,67%.*-5\s?000/);
   await expect(changeCell("UQEQ")).toContainText("18.11.2026");
   await expect(changeCell("TRSBP")).toContainText("0%");

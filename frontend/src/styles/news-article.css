@@ -52,7 +52,7 @@
   border: 1px solid var(--border); border-radius: 8px; color: var(--text); font-size: 13px;
   font-weight: 600; text-decoration: none; }
 .led .announcement-secondary:hover { border-color: var(--accent); color: var(--accent); }
-.led .announcement-rail { position: sticky; top: calc(var(--topbar-h, 80px) + 20px); }
+.led .announcement-rail { position: sticky; top: calc(var(--topbar-h, 64px) + 20px); }
 
 @media (max-width: 820px) {
   .led .announcement-layout { grid-template-columns: 1fr; gap: 26px; }

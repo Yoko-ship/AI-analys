@@ -48,6 +48,8 @@ function Dialog({ title, language, onClose, children, className = '' }) {
     const dialog = ref.current;
     const trigger = opener.current;
     if (!dialog.open) dialog.showModal();
+    // showModal() puts the cursor on ✕, the first control; a dialog with a field starts in it.
+    dialog.querySelector('input')?.focus();
     return () => {
       if (dialog.open) dialog.close();
       if (trigger?.isConnected) trigger.focus();
@@ -72,7 +74,7 @@ function companyGroup(company, language) {
   return comparisonText(language, company.family === 'bank' ? 'banks' : 'corporate');
 }
 
-function CompanyPicker({ selected, replacing, language, onSelect, onClose, availableCompanies, description }) {
+function CompanyPicker({ place = '', selected, replacing, language, onSelect, onClose, availableCompanies, description }) {
   const [query, setQuery] = useState('');
   const tx = key => comparisonText(language, key);
   const groups = new Map();
@@ -84,7 +86,7 @@ function CompanyPicker({ selected, replacing, language, onSelect, onClose, avail
     if (!groups.has(label)) groups.set(label, []);
     groups.get(label).push(company);
   }
-  return <Dialog title={tx('choose')} language={language} onClose={onClose} className="cc-picker">
+  return <Dialog title={[tx('choose'), place].filter(Boolean).join(' · ')} language={language} onClose={onClose} className="cc-picker">
     <label className="cc-search cc-picker-search">
       <Icon name="search" />
       <input type="search" autoFocus value={query} onChange={event => setQuery(event.target.value)}
@@ -203,13 +205,19 @@ function MetricTable({ state, companies, metrics, changes, language, onAdd, onRe
   </div>;
 }
 
+// «Сравнить две бумаги» opens /compare?companies=&choose=2: the picker stays until both are named.
+const asked = () => {
+  const until = Math.min(Number(new URLSearchParams(window.location.search).get('choose')) || 0, MAX_COMPANIES);
+  return until ? { replacing: null, until } : null;
+};
+
 function FinancialComparison({ language = 'ru', apiFetch = fetch, user, onSignIn }) {
   const tx = key => comparisonText(language, key);
   const [state, setState] = useState(() => readComparison(window.location.search));
   const [category, setCategory] = useState('all');
   const [query, setQuery] = useState('');
   const [changes, setChanges] = useState(true);
-  const [picker, setPicker] = useState(null);
+  const [picker, setPicker] = useState(asked);
   const [saveOpen, setSaveOpen] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const saves = useSavedComparisons(user?.id, apiFetch);
@@ -228,7 +236,7 @@ function FinancialComparison({ language = 'ru', apiFetch = fetch, user, onSignIn
     window.history.replaceState(window.history.state, '', window.location.pathname + comparisonQuery(state) + window.location.hash);
   }, [state]);
   useEffect(() => {
-    const restore = () => setState(readComparison(window.location.search));
+    const restore = () => { setPicker(asked()); setState(readComparison(window.location.search)); };
     window.addEventListener('popstate', restore);
     return () => window.removeEventListener('popstate', restore);
   }, []);
@@ -254,8 +262,9 @@ function FinancialComparison({ language = 'ru', apiFetch = fetch, user, onSignIn
   const selectCompany = ticker => {
     const tickers = picker.replacing ? state.tickers.map(item => item === picker.replacing ? ticker : item)
       : [...state.tickers, ticker];
-    update({ tickers: [...new Set(tickers)].slice(0, MAX_COMPANIES) });
-    setPicker(null);
+    const next = [...new Set(tickers)].slice(0, MAX_COMPANIES);
+    update({ tickers: next });
+    if (!(next.length < picker.until)) setPicker(null);
   };
   const save = async name => {
     if (await saves.save(name, state)) { setSaveOpen(false); setMessage(tx(user ? 'accountSaved' : 'savedMessage')); }
@@ -352,7 +361,7 @@ function FinancialComparison({ language = 'ru', apiFetch = fetch, user, onSignIn
         <button type="button" onClick={() => setSourcesOpen(true)}><Icon name="info" size={15} />{tx('source')}</button></footer>
     </>}
 
-    {picker && <CompanyPicker availableCompanies={options.companies} selected={state.tickers} replacing={picker.replacing} language={language}
+    {picker && <CompanyPicker key={state.tickers.length} place={picker.until ? `${state.tickers.length + 1} / ${picker.until}` : ''} availableCompanies={options.companies} selected={state.tickers} replacing={picker.replacing} language={language}
       onSelect={selectCompany} onClose={() => setPicker(null)} />}
     {saveOpen && <SaveDialog state={state} language={language} onSave={save} account={Boolean(user)} busy={saves.busy}
       error={saves.writeError} onClose={() => setSaveOpen(false)} />}

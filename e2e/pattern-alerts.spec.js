@@ -48,7 +48,7 @@ test("notification settings offer the pattern types, chart figures ticked by def
   const saved = [];
   await mockApi(page, saved);
   await page.goto("/profile");
-  await page.getByRole("button", { name: /Уведомления/ }).first().click();
+  await page.locator("main").getByRole("button", { name: /Уведомления/ }).first().click();
   const picker = page.getByTestId("pattern-alert-types");
   await expect(picker).toBeVisible();
   await expect(picker.getByLabel("Двойная вершина")).toBeChecked();

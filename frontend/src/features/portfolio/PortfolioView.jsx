@@ -3,6 +3,7 @@ import { normalizeLanguage } from '../../shared/i18n.jsx';
 import { formatMarketNumber, formatRatio, formatChangePercent } from '../../lib/numberFormat.js';
 import { portfolioCopy, portfolioError } from './copy.js';
 import { usePortfolio } from './usePortfolio.js';
+import { DistributionBar } from './DistributionBar.jsx';
 import { TransactionForm } from './TransactionForm.jsx';
 
 export function PortfolioView({ language, apiFetch, signedIn, onSignIn, onOpenCompany }) {
@@ -52,7 +53,7 @@ export function PortfolioView({ language, apiFetch, signedIn, onSignIn, onOpenCo
     {refreshError && <div className="portfolio-warning" role="alert"><span>{text('refreshError')}</span><button type="button" className="secondary-btn" onClick={refresh}>{text('retry')}</button></div>}
     {error && <p className="portfolio-error" role="alert">{error}</p>}
     {notice && <p className="portfolio-notice" role="status">{notice}</p>}
-    {editor && <TransactionForm key={editor.transaction?.id || 'new'} transaction={editor.transaction}
+    {editor && <TransactionForm key={editor.transaction?.id || 'new'} transaction={editor.transaction} lang={lang}
       instruments={data?.instruments || []} apiFetch={apiFetch} text={text} onCancel={closeEditor} onSaved={saved}
       beginMutation={beginMutation} endMutation={endMutation} />}
     {loading && !data ? <p className="portfolio-loading" role="status">{text('loading')}</p> : data && <>
@@ -61,6 +62,7 @@ export function PortfolioView({ language, apiFetch, signedIn, onSignIn, onOpenCo
         <dl className="portfolio-metrics">
           {[['basis', data.cost_value], ['unrealized', data.unrealized_pnl], ['realized', data.realized_pnl], ['dividends', data.dividend_income]].map(([label, value]) => <div key={label}><dt>{text(label)}</dt><dd className={label === 'basis' ? '' : tone(value)}>{money(value)}</dd></div>)}
         </dl>
+        <DistributionBar items={data.items} complete={data.valuation_complete} lang={lang} />
         <div className="portfolio-summary-foot"><p>{text('cadence')}</p><span>{text('total')} <b className={tone(data.total_pnl)}>{money(data.total_pnl)}</b></span></div>
       </article>
       {!data.valuation_complete && <p className="portfolio-warning">{text('incomplete')}</p>}

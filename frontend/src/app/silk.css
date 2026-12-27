@@ -1,0 +1,14 @@
+/* The cloth of silk.js. Its folds keep the proportions of the supplied demo, where
+   they are 70 of the scene's 236 points high and blurred by 18. */
+.silk { position: fixed; inset: 0; z-index: 2147483000; overflow: hidden; background: #0c0a13; opacity: 0; pointer-events: none; }
+.silk i {
+  position: absolute; left: -30%; width: 160%; height: 30vh; border-radius: 50%; filter: blur(min(7.6vh, 64px));
+  background: linear-gradient(90deg, transparent, #d9b36a8c, #8b7cff55, transparent); will-change: transform;
+}
+.silk i:nth-child(1) { top: 5%; }
+.silk i:nth-child(2) { top: 30%; }
+.silk i:nth-child(3) { top: 55%; }
+.silk i:nth-child(4) { top: 80%; }
+@media print { .silk { display: none; } }
+html.theme-turning *:not(.theme-switch-knob, .theme-switch-knob *),
+html.theme-turning *::before, html.theme-turning *::after { transition: none !important; }
