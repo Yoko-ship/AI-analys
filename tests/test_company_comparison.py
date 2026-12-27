@@ -567,3 +567,13 @@ def test_a_year_before_the_issuer_pages_grid_reads_its_own_balance():
              'source_code': code, 'value': value, 'source_url': 'https://openinfo.uz/2018'}
             for code, value in {'14': '1000', '25': '800', '30': '200', '7а': '600', '7в': '50', '5а': '90', '5б': '-10'}.items()]
     assert banks.filing_balance('HMKB', end, rows) == (550_000, 80_000, 'https://openinfo.uz/2018')
+
+
+def test_a_class_without_a_record_of_its_own_reads_its_issuers(source):
+    """BECMP: the record is kept under BECM only, and the comparison lost P/E."""
+    service, _, _ = source
+    base = {'kind': 'ttm', 'year': 2026, 'end': '2026-09-30'}
+    records = {'HMKB': {'end': '2026-09-30', 'base': base, 'metrics': {'roe': {'value': 26.63, 'status': 'ok', 'marks': []}}}}
+    item = {'pe': {'value': 7.52, 'mark': 'ok', 'marks': [], 'period': base}}
+    cells = service.compare(['HMKBP'], '2026Q3', own=(records, {'HMKBP': item}))['companies'][0]['metrics']
+    assert (cells['roe']['value'], cells['pe']['value']) == (26.63, 7.52)

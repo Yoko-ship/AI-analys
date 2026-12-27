@@ -351,7 +351,9 @@ def compare(tickers, period='latest', standard='NSBU', scope='separate', own=Non
                 cells.update(filed)
         cells.update(per_share_and_leverage(cells, current, class_groups.get(ticker, []), period, source))
         if statutory and end and own is not None:
-            record = own[0].get(ticker) or {}
+            # The issuer's, under whichever of its classes it is kept (BECMP has none of its own).
+            classes = [ticker, *(c.get('ticker') for c in class_groups.get(ticker, []))]
+            record = next((own[0][t] for t in classes if t in own[0]), {})
             if record.get('end') == end.isoformat():
                 cells = twelve.lay(cells, record, own[1].get(ticker), end.isoformat())
             elif fin and 'Q' in period:

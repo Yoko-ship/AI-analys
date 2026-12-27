@@ -86,3 +86,12 @@ def test_earnings_to_price_speaks_as_its_pe_does():
     assert one(10.0, 'ok')['ep'] == 10 and 'ep' not in one(10.0, 'ok')['marks']
     assert one(None, 'loss')['ep'] is None and one(None, 'loss')['marks']['ep'] == {'value': None, 'status': 'loss'}
     assert one(200.0, 'over_100')['marks']['ep'] == {'value': .5, 'status': 'over_100'}
+
+
+def test_a_figure_the_auditor_withheld_on_the_market_is_withheld_here():
+    """OCBK: the market showed a dash for a refused ROE, the screener 30%."""
+    records = {'A': {'kind': 'bank', 'end': '2026-09-30', 'base': BASE, 'old': False, 'metrics': {'roe': judged(30), 'roa': judged(3)}, 'flows': {}, 'equity': 10}}
+    held = {'value': None, 'mark': 'report_error', 'marks': ['report_error'], 'withheld': True, 'refuted': 'balance', 'computed': 30}
+    got = screener.overlay({'rows': [{'ticker': 'A', 'roe': 30, 'roa': 3}]}, {'items': [item('A', roe=held)]}, records)['rows'][0]
+    assert got['roe'] is None and got['marks']['roe'] == {'value': None, 'status': 'report_error', 'refuted': 'balance'}
+    assert got['roa'] == 3 and 'roa' not in got['marks']

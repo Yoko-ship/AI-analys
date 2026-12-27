@@ -41,7 +41,10 @@ def row_of(row: dict[str, Any], item: dict | None, record: dict, end: str | None
     for field, code in FIELDS.items():
         judged = record['metrics'].get(code)
         if judged is not None and (field in row or field == 'cost_to_income'):
-            if other and status.counted(judged):
+            taken = (item or {}).get(field) or {}
+            if taken.get('withheld'):  # the auditor took it off «Рынок»: off every page (OCBK's ROE)
+                put(field, None, taken['mark'], False, taken.get('refuted'))
+            elif other and status.counted(judged):
                 put(field, judged['value'], 'other_period', False)
             else:
                 put(field, judged['value'], judged['status'], status.counted(judged), judged.get('refuted'))
