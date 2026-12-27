@@ -518,7 +518,7 @@ def test_the_table_takes_what_other_processes_read(market, monkeypatch):
     market.clear()
     sent = []
 
-    def each(task, jobs):
+    def each(task, jobs, records=None):
         sent.extend(jobs)
         answers = [(task(job), None) for job in jobs]
         histories.clear()  # what another process keeps stays there

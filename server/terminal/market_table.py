@@ -55,7 +55,7 @@ def _read_reports() -> None:
     state = histories.version()
     jobs = [(c["ticker"], c["kind"], state) for c in service.universe() if histories.get(("series", c["ticker"]), state) is None]
     if parallel.workers(len(jobs)):
-        for entries, _ in parallel.each(service.read_reports, jobs):
+        for entries, _ in parallel.each(service.read_reports, jobs, unified_base.current()):
             for entry in entries or ():
                 histories.keep(*entry)
 

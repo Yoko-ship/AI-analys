@@ -142,3 +142,20 @@ def test_each_process_that_writes_reports_has_the_checked_lines(entry, tmp_path)
     env = {**os.environ, 'DATABASE_BACKEND': 'sqlite', 'DATABASE_URL': '', 'APP_DATA_DIR': str(tmp_path), 'CATALOG_DB_PATH': str(tmp_path / 'c.db')}
     done = subprocess.run([sys.executable, '-c', code], cwd=root, env=env, capture_output=True, text=True, timeout=120)
     assert done.returncode == 0, done.stderr[-800:]
+
+
+def test_every_worker_task_that_reads_reports_is_given_the_records(monkeypatch):
+    from server.company import chart_events, summaries
+    from server.metrics import base
+    from server.terminal import market_table, service
+    given = []
+    monkeypatch.setattr(base, 'current', lambda: {'TNBN': TNBN})
+    for module in (chart_events, summaries, market_table):
+        monkeypatch.setattr(module.parallel, 'each', lambda task, jobs, records=None: given.append(records) or [])
+    monkeypatch.setattr(market_table.parallel, 'workers', lambda jobs: 2)
+    monkeypatch.setattr(service, 'universe', lambda: [{'ticker': 'TNBN', 'kind': 'bank'}])
+    monkeypatch.setattr(market_table.histories, 'get', lambda *a: None)
+    monkeypatch.setattr(chart_events, '_tickers', lambda: ['TNBN'])
+    monkeypatch.setattr(summaries, '_tickers', lambda: ['TNBN'])
+    chart_events._load_all(), summaries._load_all(), market_table._read_reports()
+    assert given == [{'TNBN': TNBN}] * 3
