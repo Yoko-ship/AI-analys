@@ -59,21 +59,22 @@ function Proposal({ finding, language, t, busy, onApply, onReject }) {
   const next = Number(given.label) + 1;
   const toggle = line => setPicked(old => old.includes(line) ? old.filter(x => x !== line) : [...old, line]);
   const money = value => amount(value, language);
+  const held = t("Записано у нас", "Bizda yozilgan", "What we hold"), says = t(`Говорит отчёт ${next}`, `${next} hisoboti aytadi`, `The ${next} report says`), right = t("Должно быть", "Bo‘lishi kerak", "Should be");
   return <>
     <div className="admin-scroll auditor-scroll" tabIndex={0} role="region" aria-label={t("Строки отчёта", "Hisobot qatorlari", "Report lines")}><table className="auditor-lines">
       <caption className="admin-muted">{t("Суммы в тыс. сум", "Summalar ming so‘mda", "Amounts in thousand UZS")}</caption>
-      <thead><tr><th scope="col">{t("Строка", "Qator", "Line")}</th><th scope="col" className="n">{t("Записано у нас", "Bizda yozilgan", "What we hold")}</th>
-        <th scope="col" className="n">{t(`Говорит отчёт ${next}`, `${next} hisoboti aytadi`, `The ${next} report says`)}</th><th scope="col" className="n">{t("Должно быть", "Bo‘lishi kerak", "Should be")}</th></tr></thead>
+      <thead><tr><th scope="col">{t("Строка", "Qator", "Line")}</th><th scope="col" className="n">{held}</th>
+        <th scope="col" className="n">{says}</th><th scope="col" className="n">{right}</th></tr></thead>
       <tbody>
         {shown.map(row => <tr key={row.line}><th scope="row">{picked
           ? <label className="auditor-pick"><input type="checkbox" checked={picked.includes(row.line)} onChange={() => toggle(row.line)} /><span>{row.label}</span></label> : row.label}</th>
-          <td className="n auditor-wrong">{money(row.filed)}</td><td className="n">{money(row.says)}</td><td className="n auditor-right">{money(row.value)}</td></tr>)}
+          <td className="n auditor-wrong" data-label={held}>{money(row.filed)}</td><td className="n" data-label={says}>{money(row.says)}</td><td className="n auditor-right" data-label={right}>{money(row.value)}</td></tr>)}
         {!all && !picked && lines.length > FIRST_LINES && <tr><td colSpan={4}><button type="button" className="auditor-more" onClick={() => setAll(true)}>
           {t("…и ещё ", "…va yana ", "…and ")}{howMany(lines.length - FIRST_LINES, t, ["строка", "строки", "строк"], "qator", ["more line", "more lines"])}</button></td></tr>}
-        {kept.slice(0, 1).map(row => <tr key={row.line} className="auditor-kept"><th scope="row">{row.label}</th><td className="n">{money(row.filed)}</td><td className="n">{money(row.says)}</td>
-          <td className="n">{t("верно, не трогаем", "to‘g‘ri, tegilmaydi", "correct, left alone")}</td></tr>)}
+        {kept.slice(0, 1).map(row => <tr key={row.line} className="auditor-kept"><th scope="row">{row.label}</th><td className="n" data-label={held}>{money(row.filed)}</td><td className="n" data-label={says}>{money(row.says)}</td>
+          <td className="n" data-label={right}>{t("верно, не трогаем", "to‘g‘ri, tegilmaydi", "correct, left alone")}</td></tr>)}
       </tbody></table></div>
-    <p className="auditor-proof">{t("Подтверждают", "Tasdiqlaydi:", "Confirmed by")} {howMany(reports.length, t, ["отчёт", "отчёта", "отчётов"], "hisobot", ["report", "reports"])} {t(`${next} года`, `(${next}-yil)`, `of ${next}`)}: {reportsOf(reports, t)}. {t("Все называют одну и ту же цифру.", "Hammasi bir xil raqamni aytadi.", "All of them give the same figure.")}</p>
+    <p className="auditor-proof">{t(reports.length === 1 ? "Подтверждает" : "Подтверждают", "Tasdiqlaydi:", "Confirmed by")} {howMany(reports.length, t, ["отчёт", "отчёта", "отчётов"], "hisobot", ["report", "reports"])} {t(`${next} года`, `(${next}-yil)`, `of ${next}`)}: {reportsOf(reports, t)}.{reports.length > 1 && <> {t("Все называют одну и ту же цифру.", "Hammasi bir xil raqamni aytadi.", "All of them give the same figure.")}</>}</p>
     <div className="auditor-actions">
       {picked ? <>
         <button type="button" className="admin-btn accent" disabled={busy || !picked.length} onClick={() => onApply(picked)}>{t("Применить к выбранным", "Tanlanganlarga qo‘llash", "Apply to the selected")} ({picked.length})</button>

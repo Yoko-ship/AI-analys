@@ -164,3 +164,18 @@ test('the screen fits a phone', async ({ page }) => {
   await expect(page.locator('.auditor-lines')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 });
+
+test('on a phone the proposed amount of every line is on the screen, named', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page);
+  await page.getByRole('button', { name: /14 строк баланса/ }).click();
+  const lines = page.locator('.auditor-lines > tbody > tr'), right = lines.first().locator('.auditor-right');
+  await expect(right).toHaveAttribute('data-label', 'Должно быть');
+  await expect(right).toContainText(/13.860.612,3/);
+  const box = await right.boundingBox();
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  expect(await page.locator('.auditor-scroll').first().evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.getByRole('button', { name: 'Построчно' }).click();
+  await expect(lines).toHaveCount(15);
+});

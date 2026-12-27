@@ -73,5 +73,11 @@
   .auditor-registry > tbody > tr > td:nth-child(n + 3):nth-child(-n + 5) { grid-column: 1 / -1; order: 2; font-size: 0.84rem; }
   .auditor-registry > tbody > tr > [data-label]::before { content: attr(data-label) ": "; color: var(--muted); }
   .admin-view .auditor-registry > tbody > .auditor-row-detail > td { padding: 12px 0 18px; border: 0; background: none; }
-  .admin-view .auditor-detail .auditor-lines { min-width: 520px; }
+  /* Side by side the last column, the amount being approved, was off the screen. */
+  .admin-view .auditor-detail .auditor-lines { display: block; min-width: 0; }
+  .auditor-lines > caption, .auditor-lines > tbody, .auditor-lines > tbody > tr { display: block; }
+  .auditor-lines > thead { display: none; }
+  .auditor-lines > tbody > tr { padding: 10px 0; border-top: 1px solid var(--border); }
+  .admin-view .auditor-lines > tbody > tr > * { display: flex; justify-content: space-between; gap: 12px; width: auto; padding: 3px 0; border: 0; background: none; text-align: left; white-space: normal; }
+  .auditor-lines [data-label]::before { content: attr(data-label); color: var(--muted); font-weight: 400; }
 }
