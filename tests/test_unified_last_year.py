@@ -139,3 +139,21 @@ def test_the_record_carries_its_latest_assets():
     assert twelve.record('industry', RAW, None, YEARS, TODAY)['assets'] == 46453.102
     year = twelve.record('industry', {**RAW, 'annual': True, 'end': '2025-12-31'}, None, {2025: {'np': 1.0, 'eq': 5.0, 'as': 9.0}}, TODAY)
     assert (year['equity'], year['assets']) == (5.0, 9.0)
+
+
+def test_the_records_checked_balance_decides_on_the_same_day():
+    """TNBN 30.09.2026: the balance is split into sum and foreign currency, the market's row held the sum column alone (266 bn of 2 727)."""
+    done = lambda value, **inputs: {'value': value, 'status': 'ok', 'calculation_status': 'CALCULATED', 'balance_source': 'filing', 'inputs': inputs}
+    row = {'pb': done(9.489, issuer_market_cap=2523439213860, ending_equity=265928285000), 'equity_assets': done(2.9, ending_equity=265928285000, ending_assets=9165004164000),
+           'bvps': done(1.0, ending_equity=265928285000, total_issuer_shares_outstanding=265928285000)}
+    rec = {'end': '2026-09-30', 'base': None, 'old': False, 'old_balance': False, 'flows': {}, 'year_flows': {}, 'metrics': {}, 'equity': 2727012.173, 'assets': 22525366.462, 'balance_refused': False}
+    got = market.overlay(row, rec, NINE, TODAY)
+    assert (round(got['pb']['value'], 3), round(got['equity_assets']['value'], 1), round(got['bvps']['value'], 2)) == (0.925, 12.1, 10.25)
+    # The same amounts, to the rounding of thousands: the row's own figure stays, with all it carries.
+    same = market.overlay(row, {**rec, 'equity': 265928.2851, 'assets': 9165004.164}, NINE, TODAY)
+    assert same['pb']['value'] == 9.489 and same['pb']['balance_source'] == 'filing'
+    # Another day's balance is the report the row names, for the minutes until it catches up.
+    assert market.overlay(row, {**rec, 'end': '2026-12-31'}, NINE, TODAY)['pb']['value'] == 9.489
+    # What the auditor or a check of the row took off stays off.
+    held = {'pb': {**row['pb'], 'value': None, 'status': 'audit_blocked', 'calculation_status': 'DATA_CONFLICT'}}
+    assert market.overlay(held, rec, NINE, TODAY)['pb']['value'] is None

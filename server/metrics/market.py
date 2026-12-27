@@ -114,11 +114,19 @@ def _one_twelve_months(name: str, metric: dict, record: dict, fin: dict | None) 
             'calculation_status': 'CALCULATED' if value is not None else 'NOT_MEANINGFUL' if flow < 0 else 'NO_DATA'}, base
 
 
-def _on_last_balance(name: str, metric: dict, record: dict) -> dict | None:
+def _on_last_balance(name: str, metric: dict, record: dict, day: str) -> dict | None:
     """A figure of the balance struck on the record's own one, where the market's
-    row, of an older report, has none (UTGA: the row is of 2023, the balance of March 2025)."""
+    row, of an older report, has none (UTGA: the row is of 2023, the balance of
+    March 2025) or holds other amounts for that very day (TNBN: one currency's
+    column of a balance split in two). The record's balance has been checked."""
     equity, assets, given = record.get('equity'), record.get('assets'), metric.get('inputs') or {}
-    if metric.get('value') is not None or metric.get('calculation_status') != 'NO_DATA' or equity is None:
+    if equity is None:
+        return None
+    if metric.get('value') is not None:
+        pairs = ((given.get('ending_equity'), equity), (given.get('ending_assets'), assets))
+        if day != record['end'] or metric.get('calculation_status') != 'CALCULATED' or all(a is None or b is None or math.isclose(a, b * 1e6, rel_tol=1e-6, abs_tol=1e3) for a, b in pairs):
+            return None
+    elif metric.get('calculation_status') != 'NO_DATA':
         return None
     if name == 'equity_assets':
         if not assets or assets <= 0 or equity > assets:
@@ -166,7 +174,7 @@ def overlay(multiples: dict[str, Any], record: dict | None, fin: dict | None = N
         metric = multiples.get(name)
         if isinstance(metric, dict):
             at_date = name in AT_DATE
-            struck = _on_last_balance(name, metric, record) if name in AT_DATE else None
+            struck = _on_last_balance(name, metric, record, balance['end']) if name in AT_DATE else None
             if struck:
                 last = {'kind': 'date', 'end': record['end']}
                 out[name] = _shown(struck, _judge(name, struck, record['old_balance'], refused=refuses(record, record['end'])), last)
