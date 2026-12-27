@@ -30,7 +30,7 @@ HIST_FLOW = frozenset({'rev', 'np', 'ebitda', 'NP'})
 HIST_STOCK = frozenset({'eq', 'as', 'A', 'NL', 'DEP', 'E'})
 CHECKED_STOCK = frozenset({'A', 'L', 'E', 'NL', 'GL', 'IEA', 'DEP', 'RES'})
 CHECKED_FLOW = frozenset({'NII', 'NI', 'NE', 'FX'})
-DQ_FLOW_ARGS = {'gross_profit', 'net_profit'}
+DQ_FLOW_ARGS = {'gross_profit', 'operating_profit', 'net_profit'}
 # Amounts of the auditor's findings: profit and loss figures.
 AUDIT_FLOW_ARGS = frozenset({'gross_profit', 'net_income', 'revenue', 'annual_revenue', 'scaled'})
 # What the page words of an auditor's finding, beside its period.
@@ -70,9 +70,13 @@ def bridge(steps, base) -> dict[str, Any]:
 def flow(chain, raw_steps) -> dict[str, Any]:
     """Sankey nodes and side flows. An unexplained difference above 0.3% of the
     first node is drawn as «Прочие расходы/доходы» (`rest`); a loss on any node,
-    or one-off income larger than the result, makes the flow unreadable."""
-    if any(v is None or v <= 0 for _, v in chain):
+    or one-off income larger than the result, makes the flow unreadable. A node
+    without an amount is not a loss: it is named (`missing`)."""
+    if any(v is not None and v <= 0 for _, v in chain):
         return {'error': 'loss'}
+    missing = [name for name, v in chain if v is None]
+    if missing:
+        return {'error': 'missing', 'lines': missing}
     steps = []
     for k, step in enumerate(raw_steps):
         ins = [{'l': n, 'v': v, 'rest': False} for n, v in step['ins'] if m._gt(v, 0)]
@@ -140,7 +144,11 @@ def industry_pl(co: m.Issuer, i) -> dict[str, Any]:
            {'ins': [('Прочие опер. доходы', g('F2090'))], 'outs': [('Расходы периода', _abs0(g('F2040')))]},
            {'ins': [('Финансовые доходы', g('F2110'))], 'outs': [('Финансовые расходы', _abs0(g('F2180')))]},
            {'ins': [], 'outs': [('Налог на прибыль', _abs0(g('F2250')))]}]
-    return {'bridge': bridge(steps, r), 'flow': flow(chain, raw)}
+    f = flow(chain, raw)
+    if f.get('error') == 'missing' and any(v is None and m.as_filed(co, code, i)
+                                           for (_, v), code in zip(chain, ('F2010', 'F2030', 'F2100', 'F2240', 'F2270'))):
+        f['refuted'] = True  # filed, but the report's own lines contradict it
+    return {'bridge': bridge(steps, r), 'flow': f}
 
 
 def bank_pl(co: m.Issuer, i) -> dict[str, Any]:
@@ -355,6 +363,14 @@ def pl_filed(co: m.Issuer, i) -> bool:
                for code in {*co.d, *co.w, *co.wr})
 
 
+def lines_as_filed(co: m.Issuer) -> dict[str, list]:
+    """{form 2 line: [None | {v, reason}]}: the amounts the page shows with a
+    mark because the report's own lines do not add up (`issuer_model.as_filed`).
+    Kept apart from `lines`, which every calculated figure reads."""
+    rows = {code: [m.as_filed(co, code, i) for i in range(co.grid['n'])] for code in co.w}
+    return {code: row for code, row in rows.items() if any(row)}
+
+
 def statement_view(co: m.Issuer) -> dict[str, Any]:
     n = co.grid['n']
     pl = bank_pl if co.kind == 'bank' else industry_pl
@@ -381,6 +397,8 @@ def statement_view(co: m.Issuer) -> dict[str, Any]:
     if co.kind == 'bank':
         view['checked'] = m.bank_checked(co)
         view['plOk'] = [m.bank_pl_ok(co, i) for i in range(n)]
+    else:
+        view['asFiled'] = lines_as_filed(co)
     return view
 
 
@@ -416,6 +434,9 @@ def convert_view(view: dict[str, Any], rates: list[dict | None]) -> dict[str, An
     out = dict(view)
     out['lines'] = {code: [_scale(v, flow_rate(i) if is_flow(kind, code) else stock_rate(i)) for i, v in enumerate(row)]
                     for code, row in view['lines'].items()}
+    if 'asFiled' in view:
+        out['asFiled'] = {code: [{**x, 'v': _scale(x['v'], flow_rate(i))} if x and flow_rate(i) else None for i, x in enumerate(row)]
+                          for code, row in view['asFiled'].items()}
     out['hist'] = [{k: _scale(v, flow_rate(i)) if k in HIST_FLOW else _scale(v, stock_rate(i)) if k in HIST_STOCK else v
                     for k, v in h.items()} for i, h in enumerate(view['hist'])]
     if 'checked' in view:

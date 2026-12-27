@@ -59,7 +59,7 @@ export function spoiledShort(co, i) {
 }
 
 /** Whether a check of the report took the line off the page: it was filed. */
-const isHeld = (co, code, i) => !!co.held[code]?.includes(i) || (co.pl?.[i]?.withheld || []).some(x => x.code === code && x.reason);
+const isHeld = (co, code, i) => !!co.held[code]?.includes(i) || !!co.filedMark(code, i) || (co.pl?.[i]?.withheld || []).some(x => x.code === code && x.reason);
 const isFlowLine = (co, code) => co.kind === 'bank' ? BANK_ROWS.pl.some(([k]) => k === code) : code.startsWith('F2');
 /** What to say of a line that is not there: the company left it out, or the whole statement is not in the database yet. */
 const absent = (co, code, i) => {
@@ -71,6 +71,7 @@ const absent = (co, code, i) => {
 export function whyNoLine(co, code, i) {
   const p = co.grid.short[i], has = co.dq.find(x => x.y === i && x.row === 'have');
   if (has) return has.code === 'report_unreadable' ? t('Отчёт за {p} есть, но цифры не прочитаны', { p }) : t('Цифр отчёта за {p} у нас нет', { p });
+  if (co.filedMark(code, i)) return t('Строка «{line}» в отчёте за {p} не сходится с другими, поэтому показатель по ней не считается', { p, line: lineName(co, code) });
   return isHeld(co, code, i) ? t('Строка «{line}» в отчёте за {p} не сходится с другими, поэтому не показана', { p, line: lineName(co, code) }) : absent(co, code, i);
 }
 
@@ -106,6 +107,8 @@ export function whyMissing(co, k, i) {
       const why = spoiledShort(co, i - 1) || t('Баланс за {p} не сходится', { p: co.grid.short[i - 1] });
       return t('Не с чем сравнить: {why}', { why: why[0].toLowerCase() + why.slice(1) });
     }
+    const filed = i > 0 && co.filedMark(GROWTH[k], i - 1);
+    if (filed) return t('Не с чем сравнить: {why}', { why: filed[0].toLowerCase() + filed.slice(1) });
     return at(GROWTH[k], i - 1) === 0 ? t('Не с чем сравнить: за предыдущий год в отчёте стоит ноль') : t('Не с чем сравнить: за предыдущий год цифр нет');
   }
   const missing = lines.find(code => at(code, i) == null);

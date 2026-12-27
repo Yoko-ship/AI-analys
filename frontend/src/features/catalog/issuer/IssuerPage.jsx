@@ -24,7 +24,7 @@ import { DividendsTab, NewsTab, QualityTab, ReportsTab, ValuationTab, badgeBlock
 import { IndustryBS, IndustryOverview, IndustryPL } from './IndustryTabs.jsx';
 import { BottomNav, IssuerSheet, MoreSheet, PeriodSheet, sectionOf, sections } from './MobileShell.jsx';
 import { lang, setLang, t, tn } from './i18n.js';
-import { UNIT_LABEL, availYears, company, defaultScale, dfmt, money, nf, paramFromKey, scaleForCurrency, selYear, unitText } from './model.js';
+import { UNIT_LABEL, availYears, company, defaultScale, dfmt, money, nf, paramFromKey, plReported, scaleForCurrency, selYear, unitText } from './model.js';
 import './issuer.css';
 
 export const TABS = [['SUM', 'Обзор'], ['PL', 'Прибыль и убыток'], ['BS', 'Баланс'], ['RAT', 'Коэффициенты'], ['FV', 'Оценка'], ['RV', 'Аналоги'], ['DVD', 'Дивиденды'], ['CF', 'Отчёты'], ['CN', 'Новости']];
@@ -216,7 +216,7 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
   const name = index?.company_name || meta.company_name ? issuerDisplayName(index?.company_name ? index : meta, ticker) : names[ticker] || ticker;
   const tickers = (index?.tickers?.length ? index.tickers : meta.tickers?.length ? meta.tickers : [ticker]);
   const reports = (meta.nsbu_count || 0) + (meta.msfo_count || 0) + (meta.audit_count || 0) || meta.total_count || 0;
-  const last = co ? (co.kind === 'bank' ? co.g('NP', grid.n - 1) : co.g('F2010', grid.n - 1)) != null ? grid.short[grid.n - 1] : grid.short[Math.max(0, grid.n - 2)] : '—';
+  const last = co ? plReported(co, grid.n - 1) ? grid.short[grid.n - 1] : grid.short[Math.max(0, grid.n - 2)] : '—';
   const kindName = co?.kind === 'bank' ? t('Банк') : sectorLabel(lang(), sector);
   const reportsText = `${reports} ${tn(reports, 'отчёт', 'отчёта', 'отчётов')}`;
   const U = shownCcy === 'USD' ? `${t(UNIT_LABEL[unit])} $` : t(UNIT_LABEL[unit]);

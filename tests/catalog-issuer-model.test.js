@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { perShare, auditText, availYears, issuerText, balanceWhy, BANK_ROWS, bankValue, company, DQROWS, dqText, kpiSize, labelGrid, money, nearIdx, nf, qualitySummary, scaleForCurrency, selYear, signed, unitText, plIdx, withheldNote, withheldText } from '../frontend/src/features/catalog/issuer/model.js';
+import { whyMissing, whyNoLine } from '../frontend/src/features/catalog/issuer/reasons.js';
 import { setLang, t, tn } from '../frontend/src/features/catalog/issuer/i18n.js';
 import { DICT } from '../frontend/src/features/catalog/issuer/i18n-dict.js';
 
@@ -407,7 +408,9 @@ test('a period without the total its bridge starts from names the withheld line,
   const jasm = { dq: [], pl: [] };
   jasm.pl[3] = { withheld: [{ code: 'F2010', form: 'F2', line: '010', filed: 27742.719, reason: 'SOURCE_GROSS_PROFIT_MISMATCH' }] };
   assert.equal(withheldText(jasm, 3, 'mn', 'млн сум')[0].replace(/\u00a0/g, ' '),
-    'Выручка (стр. 010) не показана: в отчёте эмитента 27 743 млн сум — выручка минус себестоимость не равна валовой прибыли');
+    'Выручка (стр. 010) показана как в отчёте: 27 743 млн сум — выручка минус себестоимость не равна валовой прибыли');
+  assert.match(withheldNote(jasm, 3), /пока строки отчёта не сходятся, они не строятся/);
+  assert.match(withheldNote(co, 6), /без неё они не сходятся/);
   const blank = { dq: [], pl: [] };
   blank.pl[0] = { withheld: [{ code: 'II', form: 'BANK_PL', line: '1л', filed: null, reason: null }] };
   assert.equal(withheldText(blank, 0, 'bn', 'млрд сум')[0], 'Процентные доходы (стр. 1л) не показаны: в отчёте эмитента строки нет');
@@ -416,7 +419,7 @@ test('a period without the total its bridge starts from names the withheld line,
     setLang(lang);
     try {
       for (const [c, i] of [[co, 6], [jasm, 3], [blank, 0]]) {
-        for (const line of [...withheldText(c, i, 'bn', unitText('bn', 'UZS')), withheldNote()]) assert.doesNotMatch(line, /[А-Яа-яЁё]/, lang);
+        for (const line of [...withheldText(c, i, 'bn', unitText('bn', 'UZS')), withheldNote(c, i)]) assert.doesNotMatch(line, /[А-Яа-яЁё]/, lang);
       }
     } finally { setLang('ru'); }
   }
@@ -438,3 +441,39 @@ test('a period whose starting total is withheld is its own income statement, not
   assert.equal(plIdx(bank, 1), 2, 'the later of two equally near periods');
 });
 
+test('a line only the report\'s own arithmetic refutes is shown as filed, marked, and stays out of the usable lines', () => {
+  // QZSM 9 мес. 2026: 240 = 6 403 562, 250 = 0, 270 = 4 691 715 (server: asFiled).
+  const why = 'SOURCE_NET_PROFIT_MISMATCH', at = v => [null, null, { v, reason: why }];
+  const co = company('QZSM', { kind: 'industry', grid: { keys: ['2024', '2025', 'asof:2026-09-30'], ytd: 2, months: 9, ytdDate: '2026-09-30' },
+    lines: { F2010: [900, 1000, 682158.199], F2270: [527, 1019, null], F2250: [-1, -2, null] }, plFiled: [true, true, true], pl: [{}, {}, {}],
+    asFiled: { F2240: at(6403.562), F2250: at(0), F2270: at(4691.715) } });
+  setLang('ru');
+  assert.equal(co.g('F2270', 2), null, 'no indicator reads it');
+  assert.equal(co.shown('F2270', 2), 4691.715);
+  assert.equal(co.shown('F2250', 2), 0, 'a filed nought is an amount');
+  assert.equal(co.shown('F2270', 1), 1019);
+  assert.equal(co.filedMark('F2270', 1), null, 'a sound line carries no mark');
+  assert.equal(co.filedMark('F2270', 2), 'Сумма как в отчёте за 9 мес. 2026, но строки отчёта не сходятся: прибыль до налога минус налог не равна чистой прибыли');
+  assert.equal(whyNoLine(co, 'F2270', 2), 'Строка «Чистая прибыль» в отчёте за 9 мес. 2026 не сходится с другими, поэтому показатель по ней не считается');
+  assert.equal(whyMissing(co, 'nm', 2), 'Строки отчёта за 9 мес. 2026 противоречат друг другу, поэтому показатель не считается');
+  for (const lang of ['uz', 'en']) {
+    setLang(lang);
+    try {
+      for (const reason of ['SOURCE_GROSS_PROFIT_MISMATCH', 'SOURCE_OPERATING_PROFIT_MISMATCH', why]) {
+        const x = company('X', { kind: 'industry', grid: GRID, asFiled: { F2270: [null, { v: 1, reason }] } });
+        assert.doesNotMatch(x.filedMark('F2270', 1), /[А-Яа-яЁё]/, `${lang} ${reason}`);
+        assert.doesNotMatch(whyNoLine(x, 'F2270', 1), /[А-Яа-яЁё]/, lang);
+      }
+    } finally { setLang('ru'); }
+  }
+  // An answer kept from before has no such field.
+  assert.equal(company('X', { kind: 'industry', grid: GRID }).shown('F2270', 1), null);
+});
+
+test('the profit and loss arithmetic names every line it adds, the payments from profit only where there are any', () => {
+  const short = labelGrid(GRID).short, say = (code, args) => dqText({ y: 6, code, args }, short, 'mn', 'млн сум').replace(/\u00a0/g, ' ');
+  setLang('ru');
+  assert.equal(say('net_profit', { computed: 6403.562, filed: 4691.715, other: 0 }), 'Прибыль до налога − налог = 6 404, а чистая прибыль 4 692 млн сум');
+  assert.match(say('net_profit', { computed: 6000, filed: 4691.715, other: -403 }), /налог − прочие платежи из прибыли = 6 000/);
+  assert.equal(say('operating_profit', { computed: 750, filed: 900 }), 'Валовая прибыль − расходы периода + прочие доходы = 750, а прибыль от основной деятельности в отчёте 900 млн сум');
+});

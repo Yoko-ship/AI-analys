@@ -1,7 +1,7 @@
 /** «Обзор», «Прибыль и убыток» and «Баланс» of an industrial issuer. */
 import React from 'react';
 import { ChartCard, Sankey, barsDrawing, linesDrawing } from './charts.jsx';
-import { Bridge, DebtKpi, EpsKpi, FbNote, KpiTiles, LineKpi, MetricKpi, MissingYears, Seg, ShareBar, StatementTable, balanceDate, labelsFor, periodText } from './common.jsx';
+import { Bridge, DebtKpi, EpsKpi, FbNote, KpiTiles, LineKpi, MetricKpi, MissingYears, Seg, ShareBar, StatementTable, Why, balanceDate, labelsFor, periodText } from './common.jsx';
 import { lang, t } from './i18n.js';
 import { metricLabels, metricPeriod, whyMissing, whyNoLine } from './reasons.js';
 import { LABEL, PL_ROWS, BS_ROWS, TOTALS, autoYear, balanceWhy, badBal, history, money, perIdx, plIdx, quarterGrid, withheldNote, withheldText } from './model.js';
@@ -43,15 +43,19 @@ export function Conclusion({ ctx, shown }) {
 }
 
 function RevenueChart({ ctx }) {
-  const { co, grid } = ctx, H = history(co), idx = grid.all.filter(i => co.g('F2010', i) != null);
-  const cur = plIdx(co, ctx.sel), R = idx.map(i => co.g('F2010', i)), NP = idx.map(i => co.g('F2270', i));
-  const peak = idx.length ? idx.reduce((a, i) => (co.g('F2010', i) > co.g('F2010', a) ? i : a), idx[0]) : null;
+  const { co, grid } = ctx, H = history(co), idx = grid.all.filter(i => co.shown('F2010', i) != null);
+  const cur = plIdx(co, ctx.sel), R = idx.map(i => co.shown('F2010', i)), NP = idx.map(i => co.shown('F2270', i));
+  // The peak in words is taken from the sound years: a filed amount that does not add up may itself be a slip.
+  const sound = idx.filter(i => co.g('F2010', i) != null), peak = sound.length ? sound.reduce((a, i) => (co.g('F2010', i) > co.g('F2010', a) ? i : a), sound[0]) : null;
+  const why = i => [...new Set(['F2010', 'F2270'].map(k => co.filedMark(k, i)).filter(Boolean))].join('\n');
+  const marks = idx.map(why).filter(Boolean), span = idx.length ? { a: grid.short[idx[0]], b: grid.short[idx.at(-1)] } : null;
   return <ChartCard highlight title={t('Выручка и прибыль по годам')} sub={ctx.UC} unit={ctx.unit} unitLabel={ctx.U}
     legend={[[t('Выручка'), '#a39ae6'], [t('Чистая прибыль'), '#52bd92']]}
-    tips={idx.map((i, k) => ({ l: grid.short[i], rows: [[t('Выручка'), R[k]], [t('Чистая прибыль'), NP[k]], [t('Маржа'), H[i]?.nm, 'pct']] }))}
-    note={<MissingYears ctx={ctx} shown={idx} why={i => whyNoLine(co, 'F2010', i)} />}
-    draw={barsDrawing({ labels: labelsFor(grid, idx), cur: idx.indexOf(cur), unit: ctx.unit, series: [[t('Выручка'), '#a39ae6', R], [t('Чистая прибыль'), '#52bd92', NP]],
-      describe: idx.length ? t('Выручка {a}–{b}, максимум {m} {u} в {p}', { a: grid.short[idx[0]], b: grid.short[idx.at(-1)], m: money(co.g('F2010', peak), ctx.unit), u: ctx.UC, p: grid.short[peak] }) : t('Нет данных') })} />;
+    tips={idx.map((i, k) => ({ l: grid.short[i], rows: [[t('Выручка'), R[k]], [t('Чистая прибыль'), NP[k]], [t('Маржа'), H[i]?.nm, 'pct']], note: why(i) }))}
+    note={<>{marks.length > 0 && <p className="miss"><Why text={marks.join('\n')}>{t('Пунктир — сумма как в отчёте, строки не сходятся · почему')}</Why></p>}
+      <MissingYears ctx={ctx} shown={idx} why={i => whyNoLine(co, 'F2010', i)} /></>}
+    draw={barsDrawing({ labels: labelsFor(grid, idx), cur: idx.indexOf(cur), unit: ctx.unit, series: [[t('Выручка'), '#a39ae6', R, k => !!co.filedMark('F2010', idx[k])], [t('Чистая прибыль'), '#52bd92', NP, k => !!co.filedMark('F2270', idx[k])]],
+      describe: !span ? t('Нет данных') : peak == null ? t('Выручка {a}–{b}, суммы как в отчёте', span) : t('Выручка {a}–{b}, максимум {m} {u} в {p}', { ...span, m: money(co.g('F2010', peak), ctx.unit), u: ctx.UC, p: grid.short[peak] }) })} />;
 }
 
 function BalanceChart({ ctx }) {
@@ -72,11 +76,11 @@ export function Statements({ ctx, which }) {
   const codes = which === 'pl' ? PL_ROWS : which === 'bs' ? BS_ROWS : [...PL_ROWS, ...BS_ROWS];
   const statement = which === 'pl' ? 'income' : which === 'bs' ? 'balance' : 'all';
   const title = which === 'pl' ? t('Отчёт о прибылях и убытках') : which === 'bs' ? t('Баланс') : t('Отчётность');
-  const build = (period, read, failing) => {
+  const build = (period, read, failing, filed) => {
     // Every line of the form is listed, «—» where the filing has none (prototype statements()).
     // A period whose balance does not balance keeps its figures, dimmed, as on the bank form.
     const none = period.keys.map(() => null);
-    const rows = list => list.map(k => ({ code: k, label: t(LABEL[k]), small: k.slice(2), total: TOTALS.has(k), values: read(k) || none, dim: k.startsWith('F1') ? failing : undefined }));
+    const rows = list => list.map(k => ({ code: k, label: t(LABEL[k]), small: k.slice(2), total: TOTALS.has(k), values: read(k) || none, dim: k.startsWith('F1') ? failing : undefined, filed: filed && (i => filed(k, i)) }));
     const groups = [];
     if (which !== 'bs') groups.push({ id: 'pl', title: t('Отчёт о прибылях и убытках · форма №2'), rows: rows(PL_ROWS) });
     if (which !== 'pl') groups.push({ id: 'bs', title: t('Баланс · форма №1'), rows: rows(BS_ROWS) });
@@ -101,8 +105,9 @@ export function Statements({ ctx, which }) {
       blank="Квартал не посчитан: строки нет в отчёте или прошлый отчёт года ещё проверяется"
       status={cols.length ? null : t('Квартальных отчётов нет.')} fileName={`${co.ticker}-${statement}-quarters`} />;
   }
-  const cols = grid.all.filter(i => codes.some(k => co.g(k, i) != null));
-  return <StatementTable ctx={ctx} cols={cols} groups={build(grid, k => co.d[k], i => co.bad[i] === true)} unitNote={t('НСБУ')} title={title}
+  const cols = grid.all.filter(i => codes.some(k => co.shown(k, i) != null));
+  const filed = (k, i) => { const why = co.filedMark(k, i); return why && { v: co.shown(k, i), why }; };
+  return <StatementTable ctx={ctx} cols={cols} groups={build(grid, k => co.d[k], i => co.bad[i] === true, filed)} unitNote={t('НСБУ')} title={title}
     exportPath={exportUrl(co, grid, statement)} />;
 }
 
@@ -135,13 +140,19 @@ export function FlowSwitch({ ctx }) {
 /** A period without the total «Мост» and «Поток» start from: the line that is withheld and why, instead of a chart that does not add up. */
 export function WithheldCard({ ctx, title, sub, i }) {
   return <div className="card box" data-testid="pl-withheld"><div className="hrow"><div><h3>{title}</h3><p className="sub">{sub}</p></div><span className="sp" /><FlowSwitch ctx={ctx} /></div>
-    <div className="placeholder" role="status">{withheldText(ctx.co, i, ctx.unit, ctx.UC).map((line, k) => <p key={k}><b>{line}</b></p>)}<p>{withheldNote()}</p></div></div>;
+    <div className="placeholder" role="status">{withheldText(ctx.co, i, ctx.unit, ctx.UC).map((line, k) => <p key={k}><b>{line}</b></p>)}<p>{withheldNote(ctx.co, i)}</p></div></div>;
 }
+
+const quoted = names => names.map(n => `«${n}»`).join(', ');
+/** Why «Поток» is not drawn; a line without an amount is not a loss. */
+const flowWhy = flow => flow.error === 'missing' ? (flow.refuted ? t('Поток не строится: в отчёте не сходятся строки {lines}.', { lines: quoted(flow.lines.map(l => t(l))) })
+  : t('Поток не строится: в отчёте нет суммы {lines}.', { lines: quoted(flow.lines.map(l => t(l))) }))
+  : flow.error === 'loss' ? t('В этом периоде есть убыток на одном из шагов — поток не строится.') : t('В этом периоде разовые доходы больше итоговой прибыли — поток читается плохо.');
 
 /** «Поток» card of the server's flow, or the reason it cannot be drawn and a way to «Мост». */
 export function FlowCard({ ctx, title, sub, flow }) {
   const head = <div className="hrow"><div><h3>{title}</h3><p className="sub">{sub}</p></div><span className="sp" /><FlowSwitch ctx={ctx} /></div>;
-  if (flow.error) return <div className="card box">{head}<p className="placeholder">{flow.error === 'loss' ? t('В этом периоде есть убыток на одном из шагов — поток не строится.') : t('В этом периоде разовые доходы больше итоговой прибыли — поток читается плохо.')} <button type="button" className="btn" onClick={() => ctx.setUi({ plv: 'bridge' })}>{t('Посмотреть «Мост»')}</button></p></div>;
+  if (flow.error) return <div className="card box">{head}<p className="placeholder">{flowWhy(flow)} <button type="button" className="btn" onClick={() => ctx.setUi({ plv: 'bridge' })}>{t('Посмотреть «Мост»')}</button></p></div>;
   const rest = flow.steps.some(x => [...x.ins, ...x.outs].some(y => y.rest));
   return <div className="card box">{head}<Sankey flow={flow} fmt={ctx.f} />
     <p className="smallnote">{flow.src?.length ? t('Ширина потока пропорциональна сумме. Зелёным — то, что остаётся и приходит, красным — расходы. Проценты — доля от узла «{first}».', { first: t(flow.chain[0].l) }) : t('Ширина потока пропорциональна сумме. Зелёным — то, что остаётся и приходит, красным — расходы. Процент у узла — доля от первой суммы ({first}).', { first: t(flow.chain[0].l).toLowerCase() })}{rest ? ' ' + t('Серым — разница, которую строки отчёта не объясняют.') : ''}</p></div>;
@@ -165,7 +176,8 @@ export function IndustryPL({ ctx }) {
       : ctx.ui.plv === 'flow'
       ? <FlowCard ctx={ctx} title={t('Выручка и расходы')} sub={`${grid.short[i]} · ${ctx.UC}`} flow={pl.flow} />
       : <div className="card box"><div className="hrow"><div><h3>{t('От выручки к чистой прибыли')}</h3><p className="sub">{grid.short[i]} · {ctx.UC} · {t('справа доля от выручки')}</p></div><span className="sp" /><FlowSwitch ctx={ctx} /></div>
-        <Bridge ctx={ctx} bridge={pl.bridge} baseLabel={t('% выр.')} /></div>}
+        <Bridge ctx={ctx} bridge={pl.bridge} baseLabel={t('% выр.')} />
+        {pl.flow.refuted && <p className="smallnote">{t('В «Мост» не вошли строки, которые в отчёте не сходятся: {lines}.', { lines: quoted(pl.flow.lines.map(l => t(l))) })}</p>}</div>}
     <MarginChart ctx={ctx} />
     <Statements ctx={ctx} which="pl" />
   </div>;

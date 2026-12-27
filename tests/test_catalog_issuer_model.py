@@ -411,3 +411,52 @@ def test_the_non_interest_share_and_cost_income_do_not_move_with_the_presentatio
     after = m.history(co)
     for key in ('nis', 'cir', 'nim', 'roe'):
         assert after[j][key] == pytest.approx(before[j][key]), key
+
+
+# ------------------------------------------- form 2 lines that do not add up
+def pl_checks(refuted=None, reason=None, **lines):
+    """The «Арифметика ОПУ» checks of one filed year, amounts in thousands."""
+    named = {f'F2:{code[1:]}': [x] for code, x in lines.items()}
+    held = {f'F2:{code[1:]}': [x] for code, x in (refuted or {}).items()}
+    co = m.issuer('X', 'industry', ['2025'], {'F1:400': [9_000_000], 'F1:480': [5_000_000], 'F1:770': [4_000_000], **named},
+                  held, {line: [reason] for line in held})
+    return [(c['lvl'], c['code'], c['args']) for c in m.dq_checks(co) if c['row'] == 'pl' and c['y'] == co.grid['index']['2025']]
+
+
+def test_a_profit_the_statement_layer_refuted_is_named_whatever_its_share_of_revenue():
+    """QZSM, nine months of 2026: 6 403 562 less no tax is not 4 691 715, a gap
+    of 0.25% of revenue. The refuted lines left the check nothing to compare."""
+    found = pl_checks({'l240': 6_403_562, 'l250': 0, 'l260': 0, 'l270': 4_691_715}, 'SOURCE_NET_PROFIT_MISMATCH', l010=682_158_199)
+    assert found == [('warn', 'net_profit', {'computed': pytest.approx(6403.562), 'filed': pytest.approx(4691.715), 'other': 0})]
+
+
+def test_a_gross_profit_the_statement_layer_refuted_is_named_once():
+    """UZMK, nine months of 2026."""
+    found = pl_checks({'l010': 5_430_335_106, 'l020': -3_847_324_463, 'l030': 942_389_976}, 'SOURCE_GROSS_PROFIT_MISMATCH')
+    assert found == [('warn', 'gross_profit', {'computed': pytest.approx(1583010.643), 'filed': pytest.approx(942389.976)})]
+
+
+def test_an_operating_profit_the_statement_layer_refuted_is_named():
+    found = pl_checks({'l030': 1_000_000, 'l040': -300_000, 'l090': 50_000, 'l100': 900_000}, 'SOURCE_OPERATING_PROFIT_MISMATCH',
+                      l010=3_000_000, l020=-2_000_000)
+    assert found == [('warn', 'operating_profit', {'computed': pytest.approx(750.0), 'filed': pytest.approx(900.0)})]
+
+
+def test_lines_that_add_up_or_differ_by_rounding_raise_nothing():
+    sound = dict(l010=3_000_000, l020=-2_000_000, l030=1_000_000, l240=500_000, l250=-60_000, l270=440_000)
+    assert pl_checks(**sound) == []
+    assert pl_checks(**{**sound, 'l030': 1_000_001, 'l270': 439_999}) == []
+    # Line 260 is part of the equation: a payment from the profit is not a mistake.
+    assert pl_checks(**{**sound, 'l260': -40_000, 'l270': 400_000}) == []
+    # A line that is not filed is not a nought to name.
+    [(_, code, args)] = pl_checks(**{**sound, 'l270': 300_000})
+    assert code == 'net_profit' and args['other'] is None
+
+
+def test_a_line_refused_for_another_reason_is_not_an_arithmetic_error():
+    assert pl_checks({'l270': 4_691_715, 'l240': 6_403_562, 'l250': 0}, 'CONFLICTING_SOURCE_VALUES', l010=682_158_199) == []
+
+
+def test_a_year_with_only_refuted_revenue_is_not_called_unreported():
+    co = m.issuer('X', 'industry', ['2024', '2025'], {'F1:400': [1_000, None]}, {'F2:010': [None, 27_742_719]}, {'F2:010': [None, 'SOURCE_GROSS_PROFIT_MISMATCH']})
+    assert not [c for c in m.dq_checks(co) if c['y'] == co.grid['index']['2025'] and c['code'] == 'no_annual_report']

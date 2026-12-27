@@ -82,6 +82,12 @@ html[data-theme="light"] .uzc .chead-card.is-small{box-shadow:0 10px 24px rgba(3
 .uzc .lg i{width:9px;height:9px;border-radius:3px}
 .uzc .ctip{position:absolute;pointer-events:none;z-index:5;padding:8px 10px;border:1px solid var(--border-hover);border-radius:10px;background:var(--panel);box-shadow:0 12px 30px -12px rgba(0,0,0,.6);font-size:12px;white-space:nowrap;opacity:0;transition:opacity .1s}
 .uzc .ctip.on{opacity:1}
+.uzc .ctip small{display:block;max-width:220px;margin-top:5px;font-size:11.5px;line-height:1.4;white-space:pre-line;color:var(--warn,#d6a35e)}
+.uzc .chart rect.v.asfiled{fill-opacity:.18;stroke-width:1.4;stroke-dasharray:4 3}
+.uzc button.asfiled{white-space:nowrap}
+.uzc button.asfiled i{margin-left:3px;font-style:normal;color:var(--warn,#d6a35e)}
+.uzc .stm-filed{padding:8px 14px 12px}
+.uzc .stm-filed b{color:var(--warn,#d6a35e)}
 .uzc .ctip b{display:block;margin-bottom:3px}
 .uzc .ctip span{display:flex;justify-content:space-between;gap:14px;color:var(--muted)}
 .uzc .ctip span em{font-style:normal;color:var(--text);font-family:Inter,system-ui,sans-serif}
