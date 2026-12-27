@@ -169,9 +169,12 @@ test('«Коэффициенты» name the twelve months, mark a wrong year as 
 async function readsWhole(page,signs){
   const {width,height}=page.viewportSize(),words=page.locator('.dqpop');
   for(const sign of await signs.all()){
-    // Clear of the table's pinned first column and the bars, as a person would swipe to it.
-    await sign.evaluate(el=>el.scrollIntoView({block:'center',inline:'end'}));
-    await sign.click();
+    // Swiped to the middle first, as a person would: left to itself the click parks the sign under a bar
+    // or the table's pinned column, and a page still settling can move it back there.
+    await expect(async()=>{
+      await sign.evaluate(el=>el.scrollIntoView({block:'center',inline:'end'}));
+      await sign.click({timeout:1000});
+    }).toPass({timeout:15000});
     await expect(words).toHaveCount(1);
     const box=await words.boundingBox();
     expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(width);
