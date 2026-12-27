@@ -183,3 +183,12 @@ def test_price_to_sales_is_named_by_the_months_of_its_revenue():
     fin = {'year': 2026, 'quarter': 1, 'net_income': 116.0, 'revenue': 1300.0, 'annual': {'year': 2025, 'quarter': 0, 'net_income': None, 'revenue': 6095.0}, 'prior': {'year': 2025, 'quarter': 1, 'net_income': 10.0, 'revenue': 1500.0}}
     got = twelve.earlier({'ps': {'value': 0.94, 'base_period': '2025 + 3M'}, 'pe': {'value': None}}, fin, None, RECORD)
     assert got['ps']['value'] == 0.94 and got['ps']['twelve'] == {'kind': 'ttm', 'year': 2026, 'end': '2026-03-31'} and got['pe']['mark'] == 'report_error'
+
+
+def test_a_balance_the_filings_disagree_on_is_no_half_of_one_elsewhere():  # UTYK 2024: 107 bn and 121 bn of liabilities
+    raw = {'unsettled': ['2024-12-31', '2023-12-31']}
+    lines = {'2024-12-31': {'net_income': 1.0}, '2023-12-31': {'total_assets': 5.0}}  # 2023 settled by the next opening
+    assert checked.unsettled_of(raw, lines) == {'2024-12-31': ['total_assets', 'total_liabilities', 'total_equity']}
+    record = {'kind': 'industry', 'checked': lines, 'refused_lines': checked.unsettled_of(raw, lines)}
+    assert checked.settle({'total_assets': None, 'total_liabilities': 107185.0, 'net_income': 1.0}, record, '2024-12-31') == {'total_assets': None, 'total_liabilities': None, 'net_income': 1.0}
+    assert checked.unsettled_of(None, {}) == {}

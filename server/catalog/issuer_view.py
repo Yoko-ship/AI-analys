@@ -387,6 +387,7 @@ def statement_view(co: m.Issuer) -> dict[str, Any]:
         'pl': [pl(co, i) for i in range(n)],
         'plFiled': [pl_filed(co, i) for i in range(n)],
         'held': m.held_lines(co),
+        'differ': m.differing_lines(co),
         'bs': balance_view(co),
     }
     view['audit'] = audit_findings(co, view['dq'])

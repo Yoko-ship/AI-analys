@@ -1,5 +1,6 @@
 """A date-aware matrix; presentation never manufactures missing observations."""
-from collections import defaultdict
+from collections import Counter, defaultdict
+from decimal import Decimal
 
 from . import periods
 
@@ -22,11 +23,66 @@ def choose(items):
                     and r.get('quality') in {'valid', 'warn'}]
         primary = restated or primary
     items = primary or items
-    signatures = {(r.get('value'), r.get('quality'), *(r.get(k) for k in periods.CONTEXT)) for r in items}
-    if len(signatures) > 1:
+    agreed = _agreed(items)
+    if agreed is None:
         return {**items[0], 'value': None, 'quality': 'blocked', 'reason': 'CONFLICTING_SOURCE_VALUES', 'components': items}
-    return {**items[0], 'aliases': list(dict.fromkeys(r['raw_label'] for r in items)),
-            'sources': [{k: r.get(k) for k in ('source_version', 'source_url', 'page', 'sheet', 'row', 'raw_label')} for r in items]}
+    return {**agreed[0], 'aliases': list(dict.fromkeys(r['raw_label'] for r in agreed)),
+            'sources': [{k: r.get(k) for k in ('source_version', 'source_url', 'page', 'sheet', 'row', 'raw_label')} for r in agreed]}
+
+
+# Filings of one balance round it on their own: UZMK's three print 12 235 535 800,
+# …800 and …800.2 thousand for 2023. Between filings of all 68 issuers amounts differ by one
+# thousand at most (138 lines) or by a different figure, 1.8 thousand and up (611 lines).
+ROUNDING = {'UZS_thousand': 1}
+
+
+def _same(readings):
+    """Whether the readings are one figure of one context, rounding apart."""
+    if len({tuple(r.get(k) for k in periods.CONTEXT) for r in readings}) > 1:
+        return False
+    values, units = {r.get('value') for r in readings}, {r.get('unit') for r in readings}
+    if len(values) == 1:
+        return True
+    unit = ROUNDING.get(next(iter(units))) if len(units) == 1 else None
+    if unit is None or None in values:
+        return False
+    amounts = [Decimal(str(v)) for v in values]
+    return max(amounts) - min(amounts) <= unit
+
+
+def _agreed(items):
+    """The readings that state one figure, the one to show first, or None where
+    the filings contradict each other. A form left empty, or one its own
+    arithmetic refutes, says nothing against more filings that agree (FRAZP 2024:
+    total assets of 2 079 479 281 twice, 0 once); where it is the other way round
+    the figure stays open (ORGS 2024: one sound filing against three). What a
+    person took off for review is not put back by another filing."""
+    if len({(r.get('value'), r.get('quality'), *(r.get(k) for k in periods.CONTEXT)) for r in items}) == 1:
+        return items
+    if any(r.get('reason') == 'UNDER_REVIEW' for r in items):
+        return None
+    sound = [r for r in items if r.get('value') is not None and r.get('quality') in {'valid', 'warn'}]
+    if not sound:
+        # None of them usable: the refuted one keeps its own reason, an empty form beside it is no second amount.
+        stated = [r for r in items if r.get('raw_value') is not None]
+        return stated if stated and _same([{**r, 'value': _filed(r)} for r in stated]) else None
+    if not _same(sound):
+        return None
+    against = [r for r in items if r not in sound and r.get('raw_value') is not None and not _same([sound[0], {**r, 'value': _filed(r)}])]
+    if len(against) >= len(sound):
+        return None
+    often = Counter(r['value'] for r in sound)
+    return sorted(sound, key=lambda r: (-often[r['value']], r.get('quality') != 'valid'))
+
+
+def _filed(row):
+    """The amount a refuted reading was filed with, on the scale of `value`."""
+    if row.get('value') is not None:
+        return row['value']
+    try:
+        return str(Decimal(str(row['raw_value'])) * Decimal(str(row.get('unit_scale') or 1000)) / 1000)
+    except ArithmeticError:
+        return None
 
 
 def _resolved_spans(items):

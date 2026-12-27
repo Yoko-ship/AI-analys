@@ -442,6 +442,23 @@ def held_lines(co: Issuer) -> dict[str, list[int]]:
     return {code: at for code, at in out.items() if at}
 
 
+# The statement layer's verdict where filings state different amounts for one date and none is shown to be wrong.
+FILINGS_DIFFER = 'CONFLICTING_SOURCE_VALUES'
+BALANCE_LINES = {'bank': ('A', 'L', 'E'), 'industry': ('F1400', 'F1770', 'F1480')}
+
+
+def differing_lines(co: Issuer) -> dict[str, list[int]]:
+    """{line: [periods]} left out because the company's filings give different amounts."""
+    out = {code: [i for i in at if co.wr[code][i] == FILINGS_DIFFER] for code, at in held_lines(co).items()}
+    return {code: at for code, at in out.items() if at}
+
+
+def balance_differs(co: Issuer, i) -> bool:
+    """Whether the period's balance is missing because the filings disagree on a total."""
+    lines = differing_lines(co)
+    return any(i in lines.get(code, ()) for code in BALANCE_LINES['bank' if co.kind == 'bank' else 'industry'])
+
+
 def debt_to_equity(co: Issuer, i) -> float | None:
     """All liabilities on equity, from a balance that adds up and has positive
     equity. For a bank these are mostly deposits, so the overview shows the
@@ -719,7 +736,7 @@ def _series_checks(co: Issuer, out: list[dict]) -> list[dict]:
         if i in explained or _balance_shown(co, i):
             continue
         if any(row[i] is not None for row in co.d.values() if i < len(row)):
-            add('warn', 'bal', i, 'balance_not_shown')
+            add('warn', 'bal', i, 'balance_filings_differ' if balance_differs(co, i) else 'balance_not_shown')
     return out
 
 

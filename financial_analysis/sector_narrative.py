@@ -22,7 +22,7 @@ BLOCK_REASONS = {
     "BALANCE_COMPONENTS_MISSING": (("в балансе нет итога активов, капитала или обязательств", "balansda aktivlar, kapital yoki majburiyatlar jami yo‘q", "the balance sheet lacks a total for assets, equity or liabilities"), ("flows",)),
     "CAPITAL_COMPONENTS_MISMATCH": (("изменение капитала не сходится с его составляющими", "kapital o‘zgarishi uning tarkibiy qismlariga mos kelmaydi", "the change in equity does not match its components"), ("flows", "assets")),
     "SOURCE_NOT_VERIFIED": (("нет ссылки на исходный документ", "asl hujjatga havola yo‘q", "there is no link to the source document"), ()),
-    "SOURCE_MAPPING_FAILED": (("строки отчёта пока не распознаны", "hisobot satrlari hali aniqlanmagan", "the filing's lines are not recognised yet"), ()),
+    "SOURCE_MAPPING_FAILED": (("данные отчёта пока не удалось подготовить для анализа", "hisobot ma’lumotlarini hozircha tahlilga tayyorlab bo‘lmadi", "the filing's data could not be prepared for analysis yet"), ()),
     "blocked_unit_mismatch": (("единицы измерения форм №1 и №2 не совпадают", "1- va 2-shakl o‘lchov birliklari mos emas", "Forms 1 and 2 use different units"), ()),
     "COMPARATIVE_VALUES_UNIT_MISMATCH": (("сравнительные данные отчёта расходятся по единицам измерения", "hisobotning taqqoslama ma’lumotlari o‘lchov birligi bo‘yicha farq qiladi", "the filing's comparative figures disagree on units"), ()),
     "INSURANCE_RESERVES_OMITTED": (("в отчёте не найдены страховые резервы", "hisobotda sug‘urta zaxiralari topilmadi", "the insurance reserves were not found in the filing"), ("flows",)),

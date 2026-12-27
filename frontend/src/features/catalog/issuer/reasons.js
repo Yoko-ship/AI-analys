@@ -72,6 +72,7 @@ export function whyNoLine(co, code, i) {
   const p = co.grid.short[i], has = co.dq.find(x => x.y === i && x.row === 'have');
   if (has) return has.code === 'report_unreadable' ? t('Отчёт за {p} есть, но цифры не прочитаны', { p }) : t('Цифр отчёта за {p} у нас нет', { p });
   if (co.filedMark(code, i)) return t('Строка «{line}» в отчёте за {p} не сходится с другими, поэтому показатель по ней не считается', { p, line: lineName(co, code) });
+  if (co.differ[code]?.includes(i)) return t('В отчётах компании разные суммы строки «{line}» за {p}, поэтому она не показана', { p, line: lineName(co, code) });
   return isHeld(co, code, i) ? t('Строка «{line}» в отчёте за {p} не сходится с другими, поэтому не показана', { p, line: lineName(co, code) }) : absent(co, code, i);
 }
 
@@ -94,14 +95,14 @@ export function whyMissing(co, k, i) {
   const flow = FLOW_ONLY.has(k);
   if (!flow) {
     if (co.spoiled?.[i]) return spoiledShort(co, i);
-    if (badBal(co, i)) return t('Баланса за {p} в отчёте нет или он не сходится', { p });
+    if (badBal(co, i)) return co.dq.some(x => x.y === i && x.code === 'balance_filings_differ') ? t('В отчётах компании разные суммы баланса за {p}, поэтому он не показан', { p }) : t('Баланса за {p} в отчёте нет или он не сходится', { p });
   }
   const own = co.kind === 'bank' ? 'E' : 'F1480', equity = co.g(own, i), before = i > 0 && !badBal(co, i - 1) ? co.g(own, i - 1) : null;
   // ROE is struck on the average of the year, so that one below zero counts too.
   if (equity != null && (k === 'roe' || k === 'de') && equity <= 0) return markReasons({ status: 'negative_equity' }, lang());
   if (equity != null && k === 'roe' && before != null && equity + before <= 0) return markReasons({ status: 'negative_average' }, lang());
   const lines = FROM[co.kind]?.[k] || [];
-  if (k === 'rg' && i === co.grid.ytd) return t('Рост выручки считается за полный год, поэтому за неполный его нет');
+  if (k === 'rg' && i === co.grid.ytd) return t('Рост выручки считается за полный год, поэтому за {p} его нет', { p });
   if (GROWTH[k] && at(GROWTH[k], i) != null) {
     if (i > 0 && k !== 'rg' && (co.spoiled?.[i - 1] || (badBal(co, i - 1) && at(GROWTH[k], i - 1) != null))) {
       const why = spoiledShort(co, i - 1) || t('Баланс за {p} не сходится', { p: co.grid.short[i - 1] });
@@ -117,6 +118,8 @@ export function whyMissing(co, k, i) {
     const last = co.grid.keys.indexOf(String(co.twelve.base.year - 1));
     if (last >= 0 && lines.some(code => at(code, last) == null)) return whyMissing(co, k, last);
   }
+  const differs = lines.find(code => co.differ[code]?.includes(i));
+  if (differs) return t('В отчётах компании разные суммы строки «{line}» за {p}, поэтому показатель не считается', { p, line: lineName(co, differs) });
   if (lines.some(code => isHeld(co, code, i))) return t('Строки отчёта за {p} противоречат друг другу, поэтому показатель не считается', { p });
   if (k === 'gm' && missing === 'F2030') return t('Компания не выделяет себестоимость продаж в отчёте. Показатель посчитать нельзя.');
   if (k === 'ic' && (missing === 'F2180' || (!missing && !co.g('F2180', i)))) return t('В отчёте за {p} нет процентных расходов, поэтому покрытие процентов не считается', { p });

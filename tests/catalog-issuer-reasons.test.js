@@ -169,3 +169,11 @@ test('a deposit split broken by a zero demand line names that line (GRBK 2024)',
   const co = cbsk({ kind: 'bank', bad: {}, spoiled: {}, held: {}, twelve: undefined, lines: { E: [5, 5, 5, 5], TD: [3, 3, 3, 3], DEP: [9, 9, 9, 9], DD: [4, 4, 0, 4] } });
   assert.equal(whyMissing(co, 'tdsh', 2), 'В отчёте за 2022 в строке «Депозиты до востребования» стоит ноль');
 });
+
+test('a balance or line the filings disagree on is said to differ, not to be missing (UTYK 2024)', () => {
+  const co = cbsk({ bad: {}, spoiled: {}, badBal: [false, false, true, false], differ: { F1400: [2], F2010: [1] }, held: { F1400: [2], F2010: [1] },
+    lines: { F1480: [1, 1, null, 1], F1400: [2, 2, null, 2], F2010: [10, null, 30, 40], F2270: [1, 2, 3, 4] }, hist: [{}, {}, {}, {}], dq: [{ lvl: 'warn', row: 'bal', y: 2, code: 'balance_filings_differ', args: {} }] });
+  assert.equal(whyMissing(co, 'roa', 2), 'В отчётах компании разные суммы баланса за 2022, поэтому он не показан');
+  assert.equal(whyNoLine(co, 'F1400', 2), 'В отчётах компании разные суммы строки «Всего активов» за 2022, поэтому она не показана');
+  assert.match(whyMissing(co, 'nm', 1), /^В отчётах компании разные суммы строки «.*выручка.*» за 2021, поэтому показатель не считается$/i);
+});

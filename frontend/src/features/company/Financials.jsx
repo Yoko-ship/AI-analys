@@ -1317,9 +1317,15 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
             ? t("Суммы в млрд UZS, за отдельный квартал (3 месяца) — рассчитаны из накопительных квартальных отчётов НСБУ; IV квартал — разница годового и девятимесячного отчётов. Рост г/г — к тому же кварталу прошлого года, кв/кв — к предыдущему кварталу. Активы, обязательства и капитал — на конец квартала.",
                 "Summalar mlrd UZSda, alohida chorak (3 oy) uchun — NSBU choraklik hisobotlaridan hisoblangan; IV chorak — yillik va 9 oylik hisobotlar farqi. Osish y/y — otgan yilning shu chorogiga, ch/ch — oldingi chorakka nisbatan. Aktivlar, majburiyatlar va kapital — chorak oxiriga.",
                 "Sums in billions of UZS per discrete quarter (3 months), derived from the cumulative NSBU filings; Q4 is the annual less the nine-month filing. Growth YoY compares the same quarter a year earlier, QoQ the preceding quarter. Assets, liabilities and equity are quarter-end snapshots.")
-            : t("Суммы в млрд UZS, по годовым отчётам эмитента. Коэффициенты — в тех единицах, в которых они опубликованы.",
-                "Summalar mlrd UZSda, emitentning yillik hisobotlari boyicha.",
-                "Sums in billions of UZS, from the issuer's annual filings. Ratios in the units they were published in.")}
+            : t("Суммы в млрд UZS, по годовым отчётам эмитента.",
+                "Summalar mlrd UZSda, emitentning yillik hisobotlari bo‘yicha.",
+                "Sums in billions of UZS, from the issuer's annual filings.")}
+          {active.key === "ratios" && standard === "NSBU" && <>{" "}{t("ROE, ROA и другие опубликованные коэффициенты посчитала сама компания. В каталоге и сравнении UZStock считает их по одной формуле для всех, поэтому цифры могут отличаться.",
+            "ROE, ROA va boshqa e’lon qilingan koeffitsiyentlarni kompaniyaning o‘zi hisoblagan. Katalog va taqqoslashda UZStock ularni hamma uchun bitta formula bilan hisoblaydi, shuning uchun raqamlar farq qilishi mumkin.",
+            "ROE, ROA and the other published ratios were calculated by the company itself. The catalogue and the comparison use one UZStock formula for everyone, so the figures can differ.")}</>}
+          {active.key === "income" && incomeLayout === "leasing" && standard === "NSBU" && <>{" "}{t("Операционная прибыль лизинговой компании показана здесь после процентных расходов; в каталоге — строка 100 отчёта, до их вычета.",
+            "Lizing kompaniyasining operatsion foydasi bu yerda foiz xarajatlaridan keyin ko‘rsatilgan; katalogda — hisobotning 100-satri, ular chegirilmasdan oldin.",
+            "A leasing company's operating profit is shown here after interest expense; the catalogue shows line 100 of the filing, before it.")}</>}
           {/* Said once, under the table, rather than left for the reader to
               notice that 2019 is simply not there. Half the issuers on this
               market have at least one such hole. */}

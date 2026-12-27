@@ -75,7 +75,7 @@ export const axisLabel = (grid, i, narrow = false) => i === grid.ytd ? (narrow ?
 /** One issuer as the tabs read it, from /api/catalog/issuer/{T}/view. */
 export function company(ticker, view) {
   const grid = labelGrid(view.grid);
-  const co = { ticker, kind: view.kind, grid, d: view.lines || {}, hist: view.hist || [], checked: view.checked || null, plOk: view.plOk || null, eps: view.eps || [], de: view.de || [], plFiled: view.plFiled || null, held: view.held || {},
+  const co = { ticker, kind: view.kind, grid, d: view.lines || {}, hist: view.hist || [], checked: view.checked || null, plOk: view.plOk || null, eps: view.eps || [], de: view.de || [], plFiled: view.plFiled || null, held: view.held || {}, differ: view.differ || {},
     bad: view.badBal || [], avail: view.avail || [], auto: view.auto ?? 0, dq: view.dq || [], audit: view.audit || [], auditIssuer: view.auditIssuer || [], pl: view.pl || [], bs: view.bs || { periods: [] }, rates: view.rates || null,
     // The unified calculation: the last column's twelve months with their marks, and the periods whose own report is wrong.
     twelve: view.twelve || null, spoiled: view.twelve ? view.bad || {} : {}, // the old calculation has no marks
@@ -167,10 +167,11 @@ const refutedText = a => {
 };
 /** Why a period's balance is not on the page, in a few words (the tabs' «показан …» line). */
 export function balanceWhy(co, i) {
-  const c = co.dq.find(x => x.y === i && x.row === 'bal' && (x.lvl === 'block' || x.code === 'balance_not_shown')), a = c?.args || {};
+  const c = co.dq.find(x => x.y === i && x.row === 'bal' && (x.lvl === 'block' || x.code === 'balance_not_shown' || x.code === 'balance_filings_differ')), a = c?.args || {};
   if (!c) return co.dq.some(x => x.y === i && x.code === 'report_unreadable') ? t('отчёт есть, но цифры не прочитаны') : co.dq.some(x => x.y === i && x.row === 'have') ? t('отчёта нет')
     : co.bs?.periods?.[i] ? t('отчёт о прибылях за период не используется') : t('баланса нет или он не сходится');
   if (c.code === 'balance_not_shown') return t('баланс из отчёта не прочитан');
+  if (c.code === 'balance_filings_differ') return t('в отчётах компании разные суммы баланса');
   if (c.code.endsWith('total_missing')) return t('в балансе нет итога обязательств или капитала');
   if (c.code === 'noncurrent_above_total') return t('внеоборотные активы больше итога баланса');
   if (c.code === 'balance_refuted' && a.pct != null && a.pct <= 1) return refutedText(a);
@@ -322,6 +323,7 @@ export function dqText(c, short, unit, U) {
       : t('{line}: 0 между {b} и {a} {u} в соседних периодах — сумма, похоже, записана в другую строку', { line: lineName(a.line), b: f(a.before), a: f(a.after), u: U }),
     balance_from_next_opening: () => t('Итог активов за {p} взят из входящего остатка отчётов за {q}: {a} {u} — столько же, сколько обязательства и капитал; в отчёте за {p} записано {f} {u}',
       { p: y, q: (a.periods || []).map(auditPeriodName).join(', '), a: f(a.assets), f: f(a.filed), u: U }),
+    balance_filings_differ: () => t('В отчётах компании разные суммы баланса на эту дату, поэтому он не показан'),
     balance_not_shown: () => t('Отчёт за период загружен, но баланс из него не прочитан — на вкладке «Баланс» этого периода нет'),
     // Errors in the issuer's own report, shown as filed (src: 'issuer').
     filing_sum: () => opening(t('{form}, стр. {l}: в отчёте {g}, а сумма строк {parts} — {c} {u} (разница {d})', { form, l: lineNo(a.line), g: f(a.filed), parts: formula(a.parts), c: f(a.computed), u: U, d: f(a.diff) })),

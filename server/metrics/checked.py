@@ -60,6 +60,14 @@ def lines_of(co: m.Issuer, raw: dict | None) -> dict[str, dict[str, float]]:
     return {day: row for day, row in out.items() if row}
 
 
+def unsettled_of(raw: dict | None, lines: dict[str, dict]) -> dict[str, list[str]]:
+    """{year end: balance fields} the filings give different amounts for and the
+    catalogue therefore leaves out: another table must not show one filing's
+    half of it (UTYK 2024: liabilities of 107 bn and 121 bn). A balance the next
+    year's opening settled is among `lines` and stays."""
+    return {day: list(BALANCE) for day in (raw or {}).get('unsettled') or () if (lines.get(day) or {}).get('total_assets') is None}
+
+
 def refused_of(raw: dict | None, kind: str) -> dict[str, list[str]]:
     """{balance day: [stored fields]} whose own line a check of that report
     refused: the page shows a dash, and no ratio may be struck on the stored one."""
