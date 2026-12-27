@@ -311,7 +311,7 @@ def filed_balances(rows: dict[str, dict[str, Any]], reviewed: Any = ()) -> tuple
                 fields = {**fields, **{name: None for name in rejected}}
                 notes.append({'period': period, 'code': 'ASSET_SIDE_REJECTED', 'fields': rejected,
                               'filed_value': filed})
-        stated, assets = fields.get('stated_funding'), fields.get('total_assets')
+        stated, assets, equity, liabilities = (fields.get(k) for k in ('stated_funding', 'total_assets', 'total_equity', 'total_liabilities'))
         # The filing's own «Всего по пассиву» is the witness its asset total
         # must equal. Assets, equity and liabilities typed in the same wrong
         # units agree with one another (CBSK 2021: 13 860 612 300 beside a
@@ -321,6 +321,15 @@ def filed_balances(rows: dict[str, dict[str, Any]], reviewed: Any = ()) -> tuple
             fields = {**fields, **{name: None for name in BALANCE_SIDE_FIELDS}}
             notes.append(quality_marks.balance_mismatch_note(period, assets * catalogue_fields.NSBU_THOUSANDS_UZS,
                                                              stated * catalogue_fields.NSBU_THOUSANDS_UZS))
+        # One line of a wrong balance corrected and not the others: judged here,
+        # on all three totals, because the outlier guard after this takes single
+        # figures out and leaves nothing to compare (CBSK 2021 with line 400
+        # alone corrected: assets of 138 bn over liabilities of 3 882).
+        elif fields.get('_reviewed_correction_fields') and assets is not None and equity is not None and catalogue_fields.balance_mismatch(
+                assets, equity, liabilities if liabilities is not None else max(assets - equity, 0.0)):
+            fields = {**fields, **{name: None for name in BALANCE_SIDE_FIELDS}}
+            notes.append(quality_marks.balance_mismatch_note(period, assets * catalogue_fields.NSBU_THOUSANDS_UZS,
+                                                             (equity + (liabilities or 0.0)) * catalogue_fields.NSBU_THOUSANDS_UZS))
         kept[period] = fields
     return kept, unusable, notes
 

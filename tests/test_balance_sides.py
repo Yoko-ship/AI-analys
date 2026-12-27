@@ -189,10 +189,17 @@ def test_a_corrected_balance_is_shown_whatever_kept_its_old_liabilities(catalogu
     assert not [g for g in page("annual")["data_gaps"] if g["code"] == "BALANCE_MISMATCH"]
 
 
-def test_half_a_correction_shows_only_what_was_corrected(catalogue):
+@pytest.mark.parametrize("line", [{"total_assets": 138606123.0}, {"total_equity": 99782282.3}, {"total_liabilities": 38823840.7}])
+@pytest.mark.parametrize("source", [None, "row", "feed"])
+def test_one_corrected_line_of_a_wrong_balance_shows_no_balance_and_why(catalogue, source, line):
+    # Line 400 alone used to publish assets of 138 bn over liabilities of 3 882.
     cache_form(2021, 0, CBSK_2021)
-    correct(total_assets=138606123.0)
-    assert shown("annual", "2021") == [138606123e3, None, None]
+    stale_liabilities(source)
+    correct(**line)
+    data = page("annual")
+    assert shown("annual", "2021") == [None, None, None]
+    assert [g["code"] for g in data["data_gaps"] if g["period"] == "2021"] == ["BALANCE_MISMATCH"]
+    assert data["series"]["net_profit"]["values"]["2021"] == pytest.approx(20299000.2e3)
 
 
 def test_liabilities_that_never_balanced_with_the_replaced_amounts_are_left_alone(catalogue):
