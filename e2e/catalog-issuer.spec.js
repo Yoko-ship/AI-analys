@@ -186,7 +186,7 @@ for(const language of ['ru','uz','en'])for(const width of [360,390,1440])test(`t
   const view=v=>{for(const code of ['F2010','F2270'])v.lines[code]=v.lines[code].map((x,i)=>i>1&&i<v.lines[code].length-1?x:null);v.hist=v.hist.map(h=>({...h,gm:null,nm:null,roe:null}));if(v.twelve)for(const k of ['gm','nm','roe'])v.twelve.metrics[k]={value:null,status:'no_data',marks:[]};return v;};
   await setup(page,{width,language,view});
   const tiles=page.locator('.kpis-8 button.why'),charts=page.locator('.charts .miss button.why');
-  expect(await tiles.count()).toBeGreaterThanOrEqual(4);expect(await charts.count()).toBeGreaterThanOrEqual(1);
+  await expect(tiles.nth(3)).toBeVisible();await expect(charts.first()).toBeAttached();
   await readsWhole(page,tiles);await readsWhole(page,charts);
 });
 
