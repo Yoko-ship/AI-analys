@@ -189,6 +189,17 @@ def _last_year_held(base: dict | None, kind: str, years: dict[int, dict], latest
     return {'kind': 'last_year', 'year': held, 'end': f'{held}-12-31'}
 
 
+def _with_margin(kind: str, row: dict, base: dict | None, fin: dict | None) -> dict:
+    """The year's row, with a net margin of the market's own year where the
+    statement columns hold neither line of it: P/E and P/S stand on that very
+    profit and revenue (UPOS 2025, UTGA 2023)."""
+    if kind == 'bank' or not base or row.get('np') is not None or row.get('rev') is not None:
+        return row
+    held = next((r for r in (fin, (fin or {}).get('annual')) if r and not int(r.get('quarter') or 0) and r.get('year') == base['year']), None) or {}
+    profit, revenue = held.get('net_income'), held.get('revenue')
+    return {**row, 'nm': profit / revenue * 100} if profit is not None and revenue and revenue > 0 else row
+
+
 def _row_equity(fin: dict | None, latest: date) -> float | None:
     """The equity of the market's own row where its balance adds up. It answers
     only whether equity is below zero: a balance refused by the statement
@@ -231,7 +242,7 @@ def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict]
     equity = (raw['points'].get('E') or {}).get(raw['end'])
     own = equity if equity is not None else _row_equity(fin, latest)
     if base is None or base['kind'] != 'ttm':
-        row = years.get(base['year'], {}) if base else {}
+        row = _with_margin(kind, years.get(base['year'], {}) if base else {}, base, fin)
         out['year_flows'] = {k: row[k] for k in ('NP', 'np', 'rev') if row.get(k) is not None}
         # The latest balance itself, whatever year the profit is of.
         last = (years.get(latest.year) or {}) if raw['annual'] else {'E': equity, 'A': (raw['points'].get('A') or {}).get(raw['end'])}

@@ -9,6 +9,9 @@ figure and the ratios beside it cannot come from different readings.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
+import logging
 import math
 from typing import Any
 
@@ -16,6 +19,9 @@ from server.catalog import issuer_model as m, issuer_twelve
 from server.metrics.refused import end_of
 from unified import status
 
+logger = logging.getLogger(__name__)
+# Records given to a job in another process, which holds none and would read every filing to make them.
+_handed: ContextVar[dict | None] = ContextVar('handed_records', default=None)
 THOUSANDS = 1000  # the record counts in millions of sum, a stored row in thousands
 BALANCE = ('total_assets', 'total_liabilities', 'total_equity')
 # The other lines of the same column: wrong with it, never on their own.
@@ -79,9 +85,9 @@ def series(rows: dict[str, dict], record: dict | None) -> dict[str, dict]:
     return {period: settle(row, record, end_of(period)) for period, row in rows.items()} if record else rows
 
 
-def market_row(row: dict[str, Any], record: dict | None) -> dict[str, Any]:
+def market_row(row: dict[str, Any] | None, record: dict | None) -> dict[str, Any] | None:
     """The market's row, whose balance is a part of its own, with its companions."""
-    if not record:
+    if not record or not row:
         return row
     from unified.periods import row_end
     out = dict(row)
@@ -96,3 +102,42 @@ def market_row(row: dict[str, Any], record: dict | None) -> dict[str, Any]:
     if balance:
         out['balance'] = {**balance, **{name: changed[k] for name, k in (('assets_end', 'total_assets'), ('equity_end', 'total_equity')) if k in changed}}
     return out
+
+
+@contextmanager
+def handed(records: dict[str, dict | None]):
+    token = _handed.set(records)
+    try:
+        yield
+    finally:
+        _handed.reset(token)
+
+
+_read = _held = None  # set by `provide`
+
+
+def provide(read, held) -> None:
+    """`server.metrics.base` hands its readers over when it is loaded: it stands
+    on the statement readers that ask here, so it cannot be imported from here."""
+    global _read, _held
+    _read, _held = read, held
+
+
+def record_for(ticker: str) -> dict | None:
+    """The issuer's record for a reader that holds none; None under the old
+    calculation, and where the records cannot be made: the row then stands as stored."""
+    if (given := _handed.get()) is not None:
+        return given.get(ticker)
+    if _read is None:
+        logger.error('no records in this process: %s is read as stored', ticker)
+        return None
+    try:
+        return _read().get(ticker)
+    except Exception:  # noqa: BLE001 — a report is still made of what is stored
+        logger.exception('checked lines unavailable for %s', ticker)
+        return None
+
+
+def lines_at_hand(ticker: str) -> dict | None:
+    """The checked lines without waiting: names, for an answer that is kept, what it was made of."""
+    return (((_held() if _held else None) or {}).get(ticker) or {}).get('checked')

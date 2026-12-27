@@ -92,6 +92,11 @@ class LastGood:
         """The key of the result now served: part of the key of what is made of it."""
         return self._key
 
+    @property
+    def held(self) -> Any | None:
+        """The result in hand, however old: to name it, never to serve it."""
+        return None if self._value is _EMPTY else self._value
+
     def peek(self, floor: Any = None) -> Any | None:
         """What would be served without waiting, or None. Starts nothing."""
         with self._lock:

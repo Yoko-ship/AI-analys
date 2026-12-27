@@ -150,3 +150,10 @@ test('only P/E is cut at 100: P/B reads the same as on every other page (UZMT)',
   assert.equal(fmtRatio(412, '×', 'pe'), '>100');
   assert.match(fmtRatio(4622.5, '×', 'pb'), /4.?623/);
 });
+
+test('a percentage past 300 is not comparable in a year column either (UTHK 2024)', () => {
+  const co = cbsk({ hist: [{ roe: 12 }, { roe: 373.5, cr: 400 }, { roe: -301 }, { nm: 10 }] });
+  const c = metricCell(co, 'roe', 1, '%');
+  assert.equal(c.value, null); assert.equal(c.words, 'Несопоставимо'); assert.match(c.why, /37[34]/);
+  assert.equal(metricCell(co, 'roe', 0, '%').value, 12); assert.equal(metricCell(co, 'cr', 1, '×').value, 400);
+});

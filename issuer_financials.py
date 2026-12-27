@@ -313,6 +313,15 @@ def financial_snapshot(issuer: dict[str, Any], standard: str, period: str | None
     is_quarterly = standard == 'nsbu' and bool(period and 'Q' in period)
     scoped_reports = None
     scoped_series = None
+    record = None
+    if standard == 'nsbu' and scope == 'separate':
+        from server.metrics import checked
+        record = checked.record_for(ticker)
+
+    def settled(rows):
+        """The stored rows with the lines the catalogue has checked: the words name the amounts the tables show."""
+        return checked.series(rows, record) if rows and record else rows
+
     if standard == 'nsbu' and scope == 'consolidated':
         from financial_columns.source_store import consolidated_series
         scoped_series, scoped_reports = consolidated_series(issuer['id'])
@@ -335,13 +344,13 @@ def financial_snapshot(issuer: dict[str, Any], standard: str, period: str | None
         is_quarterly = bool(selected and 'Q' in selected)
         series = scoped_series
     elif standard == 'nsbu' and period is None:
-        annual_series = get_financials_series(ticker, form)
-        quarterly_series = get_financials_series_quarterly(ticker, form)
+        annual_series = settled(get_financials_series(ticker, form))
+        quarterly_series = settled(get_financials_series_quarterly(ticker, form))
         selected = max([*(str(key) for key in annual_series or {}), *(str(key) for key in quarterly_series or {})], key=period_key, default=None)
         is_quarterly = bool(selected and 'Q' in selected)
         series = quarterly_series if is_quarterly else annual_series
     else:
-        series = get_financials_series_quarterly(ticker, form) if is_quarterly else get_financials_series(ticker, form)
+        series = settled(get_financials_series_quarterly(ticker, form) if is_quarterly else get_financials_series(ticker, form))
         selected = period
     available = sorted((str(key) for key in series or {}), key=period_key, reverse=True)
     selected = selected or (available[0] if available else None)
@@ -368,7 +377,7 @@ def financial_snapshot(issuer: dict[str, Any], standard: str, period: str | None
     # when it carries amounts (prepare_inputs); this keeps a comparison when
     # that column is blank or the workbook is unavailable.
     opening_period = str(period_key(selected)[0] - 1) if selected and period_key(selected)[0] else None
-    annual = series if scoped_series is not None or not is_quarterly else (get_financials_series(ticker, form) if opening_period else {})
+    annual = series if scoped_series is not None or not is_quarterly else (settled(get_financials_series(ticker, form)) if opening_period else {})
     opening_reported = dict((annual or {}).get(opening_period) or {}) if opening_period else {}
     opening = {key: opening_reported[key] for key in OPENING_BALANCE_KEYS if safe_float(opening_reported.get(key)) is not None}
     # The total assets every filing of the issuer states at its own period

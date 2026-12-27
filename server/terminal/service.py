@@ -15,6 +15,7 @@ from company_industries import display_sector
 from company_catalog import COMPANY_SECTORS
 from securities_catalog import get_securities_map
 from server.company.financials import financial_series
+from server.metrics import checked
 from server.terminal import analytics, bank_ratios, cbu, histories
 import dividends
 import company_imports
@@ -315,6 +316,8 @@ def _current_bank_peers(base, companies, form, scope):
         try:
             held = set().union(*(held_public_periods(alias, form) for alias in company.get("tickers") or [ticker]))
             series, published = comparison.read_statement_series(ticker, standard, scope)
+            if standard == "NSBU":
+                series = checked.series(series, checked.record_for(ticker))
             years.update(p for p in series if p not in held and len(p) == 4 and p.isdigit() and int(p) < reporting_year)
             if selected:
                 period, period_end = _latest_bank_interim(ticker, standard, scope, series, held, now.date())

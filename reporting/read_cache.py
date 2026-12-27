@@ -21,6 +21,7 @@ import catalogue.version as catalogue_version
 from catalogue.storage import _catalog_db_path
 from collectors.openinfo import cache, settings
 from financial_analysis.sector_numbers import digest
+from server.metrics import checked as checked_rows
 from . import store
 
 logger = logging.getLogger(__name__)
@@ -291,7 +292,7 @@ def _revision(issuer, standard, scope, lang, figures=None):
     return (catalogue_version.of(issuer, figures) if _by_rows(standard, scope) else _files(),
             digest([financials.now().date().isoformat(), settings.EXCEL_PARSER_VERSION, settings.EXCEL_CACHE_TTL_SECONDS,
                     [cache.file_stamp(path) for path in sorted(CONFIG_DIR.glob('*.json'))]]),
-            digest(_decisions(issuer, standard, scope, lang)))
+            digest([_decisions(issuer, standard, scope, lang), checked_rows.lines_at_hand(issuer['ticker']) if _by_rows(standard, scope) else None]))
 
 
 def _files():

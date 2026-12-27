@@ -69,3 +69,70 @@ def test_a_line_read_past_the_stored_row_is_settled_too():
     cells = {'total_liabilities': {'value': 8899075879e3, 'source': 'x'}, 'assets': {'value': None}, 'net_profit': {'value': 34043865e3}}
     got = twelve.settle(cells, TNBN, DAY)
     assert got['total_liabilities'] == {'value': 19798354289e3, 'source': 'x'} and got['net_profit'] is cells['net_profit'] and got['assets'] is cells['assets']
+
+
+def test_a_wrong_year_does_not_make_a_false_twelve_months():
+    """MCBA: 2025 was stored with −690 bn and no income (the year is +161 bn of 3 565);
+    nine months of 2025 hold more income than that year, so 2025 itself stands."""
+    from datetime import date
+    from server.catalog import issuer_twelve
+    from unified import periods
+    record = {'kind': 'bank', 'checked': {'2025-12-31': {'net_income': 160.8e6, 'revenue': 3565.0e6}}}
+    fin = {'year': 2026, 'quarter': 3, 'net_income': -50.4e6, 'revenue': 4547.9e6, 'annual': {'year': 2025, 'quarter': 0, 'net_income': -690.1e6, 'revenue': None},
+           'prior': {'year': 2025, 'quarter': 3, 'net_income': 90.9e6, 'revenue': 3876.5e6}}
+    settled = periods.settle(checked.market_row(fin, record))
+    assert settled['prior'] is None and settled['prior_refused'] == 'exceeds_its_year' and settled['annual']['net_income'] == 160.8e6
+    raw = {'end': DAY, 'annual': False, 'flows': {'NP': 19516.4, 'II': 4236207.0}, 'refuted': [], 'points': {}}
+    got = issuer_twelve.record('bank', raw, checked.market_row(fin, record), {2025: {'NP': 160.8e3, 'roe': 2.8, 'roa': 0.6}}, date(2026, 12, 27))
+    assert got['base'] == {'kind': 'last_year', 'year': 2025, 'end': '2025-12-31'} and got['metrics']['roe']['value'] == 2.8
+    # Stored as it was, the same row summed to a loss of 831 bn.
+    assert issuer_twelve.record('bank', raw, fin, {2025: {'NP': 160.8e3, 'roe': 2.8}}, date(2026, 12, 27))['flows']['NP'] == pytest.approx(-831.4e3, rel=1e-3)
+
+
+def test_the_margin_stands_on_the_year_of_the_multiples():
+    from datetime import date
+    from server.catalog import issuer_twelve
+    raw = {'end': DAY, 'annual': False, 'flows': {}, 'refuted': [], 'points': {}}
+    fin = {'year': 2026, 'quarter': 3, 'net_income': 9.0, 'revenue': 90.0, 'prior': None, 'annual': {'year': 2025, 'quarter': 0, 'net_income': 5.0, 'revenue': 50.0}}
+    nm = lambda years, kind='industry': issuer_twelve.record(kind, raw, fin, years, date(2026, 12, 27))['metrics'].get('nm')
+    assert nm({2025: {'eq': 4.0}})['value'] == pytest.approx(10.0)
+    assert nm({2025: {'np': 5.0, 'rev': None, 'nm': None}})['value'] is None, 'a line the catalogue holds or refuses is not gone round'
+    assert nm({2025: {}}, 'bank') is None
+
+
+def test_a_job_elsewhere_reads_the_record_it_was_handed(monkeypatch):
+    monkeypatch.setattr(checked, '_read', lambda: pytest.fail('another process holds no records'))
+    with checked.handed({'TNBN': TNBN, 'X': None}):
+        assert checked.record_for('TNBN') is TNBN and checked.record_for('X') is None
+
+
+def test_the_reports_words_name_the_checked_amounts(monkeypatch):
+    import issuer_financials as financials
+    monkeypatch.setattr(financials, 'get_financials_series', lambda *a: {'2025': {'net_income': 523054504.0, 'total_assets': None}})
+    monkeypatch.setattr(financials, 'get_financials_series_quarterly', lambda *a: {'2026Q3': dict(HALF)})
+    issuer = {'id': 'none', 'ticker': 'TNBN', 'name': 'Turonbank', 'sector': 'banks', 'isin': None, 'security': {}, 'index': {}}
+    with checked.handed({'TNBN': TNBN}):
+        got = {o['metric']: o['raw'] for o in financials.financial_snapshot(issuer, 'nsbu', None, 'separate')['observations']}
+    assert float(got['total_assets']) == 22525366462.0
+
+
+def test_a_kept_report_is_made_again_when_its_checked_lines_arrive(monkeypatch):
+    from reporting import read_cache
+    held = {}
+    monkeypatch.setattr(checked, '_held', lambda: held)
+    monkeypatch.setattr(read_cache.catalogue_version, 'of', lambda issuer, figures: figures)
+    issuer = {'id': 'none', 'ticker': 'TNBN'}
+    before = read_cache._revision(issuer, 'nsbu', 'separate', 'ru', 'same')
+    held['TNBN'] = TNBN
+    after = read_cache._revision(issuer, 'nsbu', 'separate', 'ru', 'same')
+    assert before != after == read_cache._revision(issuer, 'nsbu', 'separate', 'ru', 'same')
+
+
+@pytest.mark.parametrize('entry', ['server.market.routes', 'analysis_monitor'])
+def test_each_process_that_writes_reports_has_the_checked_lines(entry):
+    """In a process of its own: here another test may already have loaded them."""
+    import pathlib, subprocess, sys
+    root = pathlib.Path(checked.__file__).resolve().parents[2]
+    code = f'import {entry}\nfrom server.metrics import checked\nassert checked._read and checked._held'
+    done = subprocess.run([sys.executable, '-c', code], cwd=root, capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr[-800:]

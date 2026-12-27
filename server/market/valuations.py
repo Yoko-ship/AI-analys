@@ -18,7 +18,7 @@ import catalogue.snapshots as catalogue_snapshots
 import securities_catalog as securities_store
 import server.http as http
 import server.market.board as market_board
-from server.metrics import base as unified_base, market as unified_market
+from server.metrics import base as unified_base, checked, market as unified_market
 from unified import periods as unified_periods
 
 
@@ -63,7 +63,8 @@ def read_inputs(shares: dict[str, Any], bonds: dict[str, Any]) -> dict[str, Any]
 
 def _combine(shares, bonds, securities, financials, ratios, listings, stats, records=None) -> dict[str, Any]:
     if records:  # the unified calculation is on: every row by its period rule
-        financials = {t: unified_periods.settle(row) for t, row in (financials or {}).items()}
+        # The checked lines first: the rule judges the earlier months by the year stored beside them.
+        financials = {t: unified_periods.settle(checked.market_row(row, records.get(t))) for t, row in (financials or {}).items()}
     board = list(shares.get("stocks") or []) + list(bonds.get("stocks") or [])
     # Statement sums are stored in thousands of UZS; scale at the boundary so
     # every division below is like-for-like against a full-UZS market cap.
@@ -264,10 +265,11 @@ def _multiples_payload(inputs: dict[str, Any]) -> dict[str, Any]:
         # the same legal entity, so a preferred-only filing still applies.
         fin = next((financials.get(t) for t in tickers if financials.get(t)), None)
         rat = next((ratios.get(t) for t in tickers if ratios.get(t)), None)
+        record = next((records[t] for t in tickers if t in records), None)
         multiples = fundamentals.issuer_multiples(classes, fin, rat)
         multiples = public_contract.multiplier_contract(
             multiples, classes, fin, rat, market_as_of=inputs.get("trade_date"))
-        multiples = unified_market.overlay(multiples, next((records[t] for t in tickers if t in records), None), fin)
+        multiples = unified_market.overlay(multiples, record, fin)
         by_issuer[key] = {"tickers": tickers, "multiples": multiples}
         for cls in classes:
             rows.append({

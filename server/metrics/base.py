@@ -32,7 +32,11 @@ def fin_of(financials: dict[str, Any], tickers) -> dict | None:
 
 
 def record_of(co: issuer_model.Issuer, raw, fin) -> dict | None:
-    return issuer_twelve.record(co.kind, raw, fin, issuer_twelve.years_of(co), today(), deductions.of(co.ticker, (raw or {}).get('end')))
+    # The market's row with its checked lines: a year stored with another line as its profit and no income
+    # neither refuses the months that contradict it nor sums to the right twelve (MCBA: −831 bn of 161 − 50 − 91).
+    lines = checked.lines_of(co, raw)
+    rec = issuer_twelve.record(co.kind, raw, checked.market_row(fin, {'kind': co.kind, 'checked': lines}), issuer_twelve.years_of(co), today(), deductions.of(co.ticker, (raw or {}).get('end')))
+    return {**rec, 'checked': lines, 'years': checked.years_of(co)} if rec else None
 
 
 def _build() -> dict[str, dict]:
@@ -48,8 +52,6 @@ def _build() -> dict[str, dict]:
                 stored = {**(snapshots.get_financials_series(ticker, 'NSBU') or {}), **(snapshots.get_financials_series_quarterly(ticker, 'NSBU') or {})}
                 raw = {**raw, 'refused': sorted({*(raw.get('refused') or ()), *refused.of_series(stored)})}
             rec = record_of(co, raw, fin_of(financials, issuer['tickers']))
-            if rec:
-                rec = {**rec, 'checked': checked.lines_of(co, raw), 'years': checked.years_of(co)}
         except Exception:  # noqa: BLE001 — one broken issuer must not empty the market
             logger.exception('unified record unavailable for %s', ticker)
             continue
@@ -100,3 +102,6 @@ def peek() -> dict[str, dict] | None:
 
 def clear() -> None:
     _records.clear()
+
+
+checked.provide(read, lambda: _records.held)

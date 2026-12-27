@@ -276,6 +276,7 @@ def run_one():
 
 
 def main():
+    import server.metrics.base  # noqa: F401 — gives the analyses their checked lines
     parser = argparse.ArgumentParser()
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--sync", action="store_true")

@@ -165,7 +165,7 @@ export function comparisonCsv(state,language,data) {
     [comparisonText(language,'metric'),...state.tickers],
     ...METRICS.filter(metric => data.companies.some(c => profileMatches(metric, c, state))).map(metric=>[translatedLabel(metric.label,language),...state.tickers.map(ticker=>{
       const cell=comparisonValue(ticker,metric.key,state,data),{value}=cell,own=comparisonMark(cell,metric,language);
-      if (own&&(own.missing||own.note)) return [own.text,own.note].filter(x=>x&&x!=='—').join(' · ');
+      if (own&&(own.missing||own.note||cell.marks?.includes('over_100'))) return [own.text,own.note].filter(x=>x&&x!=='—').join(' · ');
       return value===null?'':formatComparisonValue(value,metric,state,language);
     })]),[],['Ticker','Metric','Status','Source','Period','Market date','Valuation basis'],
     ...data.companies.flatMap(c=>Object.entries(c.metrics||{}).map(([key,cell])=>[
