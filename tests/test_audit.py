@@ -821,6 +821,18 @@ class TestBlockingSuppression:
         board = [{"ticker": "CBSK", "issuer_classes": ["CBSK"], "balance_period": board_period}]
         assert bool(withhold.decide(finding, "CBSK", board)["fields"]) is withheld
 
+    @pytest.mark.parametrize("months, withheld", [
+        # OCBK: the profit is the year's, on balances that close; the nine months' balance spoils only what is of that day.
+        ({"kind": "last_year", "year": 2025, "end": "2025-12-31"}, ["bvps", "equity_assets", "pb"]),
+        ({"kind": "ttm", "year": 2026, "end": "2026-09-30"}, BALANCE_FIELDS),
+        (None, BALANCE_FIELDS),
+    ])
+    def test_a_return_is_withheld_with_the_balance_it_is_struck_on(self, months, withheld):
+        from audit import withhold
+        own = {"value": 30.0, "period": months} if months else {"value": 30.0}
+        board = [{"ticker": "OCBK", "issuer_classes": ["OCBK"], "balance_period": "2026Q3", "roe": own, "roa": own}]
+        assert withhold.decide("balance:2026Q3", "OCBK", board)["fields"] == withheld
+
     def test_a_finding_with_no_published_figure_behind_it_withholds_nothing(self, clean_store):
         """A capitalisation mismatch (MUL-03) concerns the board's class cap, which
         no audit control can take off the page: it is a reason, not «скрыто»."""

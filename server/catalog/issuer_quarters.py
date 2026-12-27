@@ -14,7 +14,12 @@ on the 2026-11-07 data (YGSY 9M 2023 below its half-year, OHDN's 2025
 annual below nine months, SQBN's empty 2024 annual). The longest rising run
 of the year's totals names the odd filing (`periods.rising_chain`, the same
 rule as the «Финансы» tab); every income line of the quarters resting on it
-is withdrawn and the quarter is listed in `withdrawn`. Balance lines stay:
+is withdrawn and the quarter is listed in `withdrawn`. So is a quarter that
+rests on last year's column of a later report repeating another period: the
+revenue and the profit of two running totals are the same (PLST printed all of
+2025 as its six and its nine months: nought for two quarters of a year that
+lost 3.8 bn). Two reports of the periods themselves may stand still: nothing
+was earned between them. Balance lines stay:
 they are a statement of some real date.
 """
 from __future__ import annotations
@@ -28,6 +33,7 @@ from server.catalog import issuer_view
 from server.catalog.peer_pack import _values, lines_of
 
 WITNESS = {'industry': 'F2:010', 'bank': 'BANK_PL:1л'}
+PROFIT = 'F2:270'  # a bank's form has no column of last year
 QUARTER_END = {'03-31': 1, '06-30': 2, '09-30': 3, '12-31': 4}
 _END_OF = {q: mmdd for mmdd, q in QUARTER_END.items()}
 
@@ -58,6 +64,22 @@ def _merged(template, full) -> tuple[list[str], dict[str, list]]:
     return slots, lines
 
 
+def _repeated(template, interim, annual) -> dict[int, set[int]]:
+    """{year: quarters} whose running total, taken from last year's column of a
+    later report, is that of another period to the last digit."""
+    totals: dict[int, dict[int, list]] = {}
+    for table, ends in ((interim, {'06-30': 2, '09-30': 3}), (annual, {'': 4})):
+        rows = {r.get('id'): r.get('cells') or {} for r in lines_of(table)}
+        revenue, profit = (rows.get(issuer_forms.source_line(template, line)) or {} for line in (WITNESS['industry'], PROFIT))
+        for key, cell in revenue.items():
+            q = ends.get(key[5:]) if key[:4].isdigit() else None
+            pair = tuple(_number((c or {}).get('value')) for c in (cell, profit.get(key)))  # a refused amount too: it is compared, not shown
+            if q and all(pair):
+                totals.setdefault(int(key[:4]), {})[q] = [pair, (profit.get(key) or {}).get('role') == 'COMPARATIVE']
+    return {year: odd for year, points in totals.items()
+            if (odd := {q for q, (pair, borrowed) in points.items() if borrowed and any(pair == other for k, (other, _) in points.items() if k != q)})}
+
+
 def withdrawn_quarters(template, quarter, interim, annual) -> list[str]:
     """Quarter ends whose income rests on a filing the year's running revenue contradicts."""
     witness = issuer_forms.source_line(template, WITNESS[issuer_forms.drawn_kind(template)])
@@ -80,6 +102,8 @@ def withdrawn_quarters(template, quarter, interim, annual) -> list[str]:
         for q in {q for q, _ in points} - rising_chain(points):
             # Quarter q is differenced from the odd total, and so is the next one.
             out.update(f'{year}-{_END_OF[k]}' for k in ((q, q + 1) if q < 4 else (4,)))
+    for year, odd in (_repeated(template, interim, annual) if issuer_forms.drawn_kind(template) == 'industry' else {}).items():
+        out.update(f'{year}-{_END_OF[k]}' for q in odd for k in (q, q + 1))
     return sorted(out)
 
 
