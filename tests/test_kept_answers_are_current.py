@@ -83,3 +83,16 @@ def test_records_are_not_made_of_a_new_statement_and_old_columns(monkeypatch):
     state['pack'] = 'Q3'
     base._records.get(('Q3', 'Q3', base.today()), '', current=True)
     assert base.read() == {'made': 2} and built[-1] == {'pack': 'Q3', 'filed': 'Q3'}
+
+
+def test_a_comparison_is_not_kept_past_the_auditors_withholding(monkeypatch):
+    """The page kept a P/E for minutes after the auditor took it off «Рынок»;
+    an audit that changes nothing drops no answer."""
+    import audit
+    from server.comparison import prepared
+    held = {}
+    monkeypatch.setattr(audit, 'blocking_index', lambda: held)
+    before = prepared._withheld()
+    assert prepared._withheld() == before
+    held['HMKB'] = {'pe'}
+    assert prepared._withheld() != before and prepared._withheld() in prepared._state()[1]

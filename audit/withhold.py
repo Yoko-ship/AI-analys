@@ -31,6 +31,17 @@ def _same_period(a: Any, b: Any) -> bool:
     return bool(a) and norm(a) == norm(b)
 
 
+def _stands_on(row: dict[str, Any], field: str, period: Any) -> bool:
+    """Whether a published figure is struck on the balance of `period`. A return
+    of the unified calculation names its own months: a ROE «за 2025 год» does not
+    stand on the nine months of 2026 the row's P/B is of (OCBK)."""
+    months = (row.get(field) or {}).get("period") if isinstance(row.get(field), dict) else None
+    if field in ("roe", "roa") and isinstance(months, dict) and months.get("end"):
+        year, month = str(months["end"])[:4], int(str(months["end"])[5:7])
+        return _same_period(f"{year}Q{month // 3}", period)
+    return _same_period(row.get("balance_period"), period)
+
+
 def _rows_of(ticker: str, board: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     """The board rows of the issuer a ticker belongs to: every class of it."""
     t = str(ticker or "").upper()
@@ -55,8 +66,9 @@ def decide(metric: str | None, ticker: str | None, board: Iterable[dict[str, Any
         return {"fields": [metric], "tickers": tickers}
     if metric.startswith("balance:"):
         period = metric.split(":", 1)[1]
-        if any(_same_period(r.get("balance_period"), period) for r in rows):
-            return {"fields": sorted(BALANCE_FIELDS), "tickers": tickers}
+        fields = sorted(f for f in BALANCE_FIELDS if any(_stands_on(r, f, period) for r in rows))
+        if fields:
+            return {"fields": fields, "tickers": tickers}
     return {"fields": [], "tickers": tickers}
 
 

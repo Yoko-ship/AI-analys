@@ -3,6 +3,7 @@ their twelve months named and their status by the one rule (`unified.status`).
 """
 from __future__ import annotations
 
+import math
 from datetime import date
 from typing import Any
 
@@ -87,16 +88,18 @@ def _one_twelve_months(name: str, metric: dict, record: dict, fin: dict | None) 
     """(the multiple, its twelve months), on the record's where the market's row
     of the same date holds others: a row without last year's interim falls back
     to the full year, and P/E of 2025 stood under «12 мес. до сентября 2026»
-    beside a ROE of those months (CBSK). Without the record's flow the figure
+    beside a ROE of those months (CBSK), or another amount for the same months:
+    a bank's income before expenses read as its profit (IPTB 2025). Without the record's flow the figure
     stays and names the months it was counted from."""
     base = record['base']
     if fin is None or metric.get('status') == NOT_APPLICABLE:
         return metric, base
     field, codes, said = _PRICED_ON[name]
     rows = periods.base_of(fin, fundamentals.twelve_month_flows(fin, (field,))['methods'].get(field))
-    if rows == base:
-        return metric, base
     flow = next((_flows(record)[c] for c in codes if _flows(record).get(c) is not None), None)
+    used = (metric.get('inputs') or {}).get(said)
+    if rows == base and (flow is None or used is None or math.isclose(used, flow * 1e6, rel_tol=1e-6, abs_tol=1e3)):
+        return metric, base
     cap = (metric.get('inputs') or {}).get('issuer_market_cap')
     if base is None or flow is None:
         return metric, rows if metric.get('value') is not None and rows else base

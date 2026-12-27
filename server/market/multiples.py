@@ -36,7 +36,7 @@ _STORE_EVERY_S = 5 * 60
 _STATE_KEY = "market_multiples"
 # Raised when a figure or a field means something else: an answer stored by the
 # code before a release is then not shown by the code after it.
-_SHAPE = "unified-3"
+_SHAPE = "unified-4"
 
 _boards: tuple[dict[str, Any], dict[str, Any]] = ({}, {})
 _stored: tuple[list[str], float] | None = None  # what the stored answer is for, when it was stored

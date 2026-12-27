@@ -468,6 +468,51 @@ class TestMulGroup:
         ctx = self._ctx(financials={"A": {"net_income": -50.0}})
         assert fire("MUL-10", ctx)[0].metric == "pe"
 
+    def _of_months(self, pe, months, fin, filed=()):
+        """One published P/E of the unified calculation, its filed profits in millions."""
+        return AuditContext(
+            calculations={"records": {"A": {}}}, financials={"A": fin},
+            published_multiples=[{"ticker": "AP", "issuer_classes": ["A", "AP"], "market_cap_issuer": {"value": 36_388_513e6},
+                                  "pe": {"value": pe, "period": months}}],
+            statements={"A": {"periods": [{"period": p, "net_income": v} for p, v in filed]}} if filed else {})
+
+    YEAR = {"kind": "last_year", "year": 2025, "end": "2025-12-31"}
+    TTM = {"kind": "ttm", "year": 2026, "end": "2026-09-30"}
+
+    def test_the_filed_statement_of_the_named_year_judges_pe_not_the_raw_row(self):
+        """IPTB: the raw row kept the income before expenses, 2 358 bn, as the profit of 2025."""
+        fin = {"year": 2026, "quarter": 3, "net_income": 2072e9, "annual": {"year": 2025, "net_income": 2358225e6}}
+        filed = [("2025A", 399_925.532), ("2026Q3", 2_072_293.767)]
+        assert fire("MUL-01", self._of_months(90.99, self.YEAR, fin, filed)) == []
+        assert fire("MUL-01", self._of_months(15.43, self.YEAR, fin, filed))[0].expected == pytest.approx(90.99, abs=.01)
+
+    def test_twelve_months_are_put_together_from_the_filed_reports(self):
+        filed = [("2025A", 2000.0), ("2026Q3", 1800.0), ("2025Q3", 1400.0)]
+        assert fire("MUL-01", self._of_months(36_388_513 / 2400, self.TTM, {}, filed)) == []
+        assert fire("MUL-01", self._of_months(36_388_513 / 2000, self.TTM, {}, filed))
+
+    def test_a_raw_row_of_other_months_refutes_nothing(self):
+        """BRBN: a loss in 2024, the last year of the raw row, under a P/E of 2025's profit."""
+        fin = {"year": 2026, "quarter": 3, "net_income": 1e9, "annual": {"year": 2024, "net_income": -5e9}}
+        ctx = self._of_months(7.99, self.YEAR, fin)
+        assert fire("MUL-01", ctx) == [] and fire("MUL-10", ctx) == []
+        own = {**fin, "annual": {"year": 2025, "net_income": -5e9}}
+        assert fire("MUL-10", self._of_months(7.99, self.YEAR, own))
+
+    def test_the_raw_row_still_judges_the_twelve_months_it_holds(self):
+        fin = {"year": 2026, "quarter": 3, "net_income": 1800e6, "annual": {"year": 2025, "net_income": 2000e6}, "prior": {"year": 2025, "quarter": 3, "net_income": 1400e6}}
+        assert fire("MUL-01", self._of_months(36_388_513 / 2400, self.TTM, fin)) == []
+        assert fire("MUL-01", self._of_months(3.0, self.TTM, fin))
+
+    def test_a_figure_already_withheld_is_judged_by_what_was_calculated(self):
+        """UZMK: hidden by one run, its dash passed the next, which showed it again."""
+        filed = [("2025A", 284_061.318)]
+        ctx = self._of_months(None, self.YEAR, {}, filed)
+        ctx.published_multiples[0]["pe"].update(status="audit_blocked", computed=479.71)
+        assert fire("MUL-01", ctx)[0].actual == pytest.approx(479.71)
+        ctx.published_multiples[0]["pe"]["computed"] = 36_388_513 / 284_061.318
+        assert fire("MUL-01", ctx) == []
+
 
 class TestMktGroup:
     def _map(self, tiles, sectors=None, counts=None):
@@ -820,6 +865,18 @@ class TestBlockingSuppression:
         from audit import withhold
         board = [{"ticker": "CBSK", "issuer_classes": ["CBSK"], "balance_period": board_period}]
         assert bool(withhold.decide(finding, "CBSK", board)["fields"]) is withheld
+
+    @pytest.mark.parametrize("months, withheld", [
+        # OCBK: the profit is the year's, on balances that close; the nine months' balance spoils only what is of that day.
+        ({"kind": "last_year", "year": 2025, "end": "2025-12-31"}, ["bvps", "equity_assets", "pb"]),
+        ({"kind": "ttm", "year": 2026, "end": "2026-09-30"}, BALANCE_FIELDS),
+        (None, BALANCE_FIELDS),
+    ])
+    def test_a_return_is_withheld_with_the_balance_it_is_struck_on(self, months, withheld):
+        from audit import withhold
+        own = {"value": 30.0, "period": months} if months else {"value": 30.0}
+        board = [{"ticker": "OCBK", "issuer_classes": ["OCBK"], "balance_period": "2026Q3", "roe": own, "roa": own}]
+        assert withhold.decide("balance:2026Q3", "OCBK", board)["fields"] == withheld
 
     def test_a_finding_with_no_published_figure_behind_it_withholds_nothing(self, clean_store):
         """A capitalisation mismatch (MUL-03) concerns the board's class cap, which

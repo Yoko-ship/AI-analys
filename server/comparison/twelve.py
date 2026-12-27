@@ -46,13 +46,16 @@ def lay(cells: dict[str, dict], record: dict, item: dict | None, end: str) -> di
 
 def refuse(cells: dict[str, dict], record: dict | None, end: str) -> dict[str, dict]:
     """The column of a balance the site refuses: every line of it and every
-    ratio struck on it, a dash with the reason (auditor §5)."""
+    ratio struck on it, a dash with the reason (auditor §5). A return of other
+    months stands on their balances (OCBK: ROE of 2025 beside a refused
+    September)."""
     if not refuses(record, end):
         return cells
     day = {'kind': 'date', 'end': end}
     return {**cells, **{key: _cell(cell, None, status.REPORT_ERROR, [status.REPORT_ERROR], day, refuted='balance')
                         for key, cell in cells.items() if key in ON_BALANCE and cell.get('status') != 'not_applicable'
-                        and cell.get('mark') not in (status.NO_PRICE, status.REPORT_ERROR)}}
+                        and cell.get('mark') not in (status.NO_PRICE, status.REPORT_ERROR)
+                        and (cell.get('twelve') or {}).get('end', end) == end}}
 
 
 def _mean(now, before):
