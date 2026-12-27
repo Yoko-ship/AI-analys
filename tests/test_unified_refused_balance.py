@@ -174,3 +174,27 @@ def test_only_a_refuted_total_marks_a_quarter_and_not_an_unfilled_one():
         {'id': 'F1:780', 'cells': {keys[2]: cell('SOURCE_PASSIVE_TOTAL_MISMATCH')}}]}
     _, blocked = _quarters('X', 'industry', 'industry', lambda *a, **k: table)
     assert blocked == {'2025-09-30'}
+
+
+def test_an_insurers_own_total_line_is_judged_too():
+    from server.catalog import issuer_twelve as it
+    row = {'id': 'INSURANCE_BS:490', 'cells': {'2025-09-30': {'quality': 'blocked', 'reason': 'SOURCE_INSURANCE_BALANCE_MISMATCH'}}}
+    assert it._blocked_ends('insurance', {'rows': [row]}, it.REFUTED_BALANCE) == {'2025-09-30'}
+
+
+def test_filings_that_disagree_are_not_called_a_balance_that_does_not_add_up():
+    from server.catalog import issuer_twelve as it
+    years = {2022: {'eq': None, 'np': 1.0}, 2023: {'eq': None, 'np': 1.0}}
+    table = {'rows': [{'id': 'F1:400', 'cells': {'2022': {'quality': 'blocked', 'reason': 'CONFLICTING_SOURCE_VALUES'},
+                                                 '2023': {'quality': 'blocked', 'reason': 'SOURCE_ASSET_SUBTOTAL_MISMATCH'}}}]}
+    unsettled = it._blocked_ends('industry', table, it.UNSETTLED_BALANCE)
+    assert unsettled == {'2022-12-31'}
+    assert it._refused_ends(years, '2026-09-30', False, (), unsettled) == ['2023-12-31']
+
+
+def test_the_annual_balance_answers_for_the_year_end_before_a_fourth_quarter():
+    from server.metrics.refused import of_series
+    ok, mixed = {'total_assets': 100.0, 'total_equity': 60.0, 'total_liabilities': 40.0}, {'total_assets': 100.0, 'total_equity': 60.0, 'total_liabilities': 30.0}
+    assert of_series({'2016': ok, '2016Q4': mixed}) == []
+    assert of_series({'2016': {'total_assets': None}, '2016Q4': mixed}) == ['2016-12-31'] == of_series({'2016Q4': mixed})
+    assert of_series({'2016': mixed, '2016Q4': ok}) == ['2016-12-31']

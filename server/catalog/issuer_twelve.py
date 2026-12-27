@@ -34,13 +34,16 @@ HISTORY_FROM = 2015
 # The statement layer's verdict on the line «Итого активов»: the two sides disagree
 # (financial_columns.observations.check). An unfilled or uncovered form has other reasons.
 TOTAL_ASSETS = frozenset({'F1:400', 'BANK_BS:14'})
+# Two filings give different values: neither is shown to be wrong, so the balance is unread, not refuted.
+UNSETTLED_BALANCE = frozenset({'CONFLICTING_SOURCE_VALUES'})
 REFUTED_BALANCE = frozenset({'SOURCE_BALANCE_MISMATCH', 'SOURCE_INSURANCE_BALANCE_MISMATCH', 'SOURCE_PASSIVE_TOTAL_MISMATCH'})
 
 
 def read(ticker: str, own: str, full: dict, load) -> dict[str, Any] | None:
     """{'end', 'annual': whether it is a year, 'flows': {line: twelve months},
     'points': {line: {quarter end: balance}}, 'refuted': [lines],
-    'refused': [quarter ends whose balance does not add up]}; `load` reads
+    'refused': [quarter ends whose balance does not add up],
+    'unsettled': [year ends whose filings give different balances]}; `load` reads
     the issuer's quarter-end columns."""
     kind = issuer_forms.drawn_kind(own)
     columns = full.get('columns') or []
@@ -48,9 +51,10 @@ def read(ticker: str, own: str, full: dict, load) -> dict[str, Any] | None:
     if not grid['n']:
         return None
     quarters, blocked = _quarters(ticker, own, kind, load)
+    unsettled = sorted(_blocked_ends(own, full, UNSETTLED_BALANCE))
     if grid['ytd'] < 0:
         end = f"{grid['keys'][-1]}-12-31"
-        return {'end': end, 'annual': True, 'flows': {}, 'points': {}, 'refuted': [], 'refused': _refused_quarters(quarters, blocked)}
+        return {'end': end, 'annual': True, 'flows': {}, 'points': {}, 'refuted': [], 'refused': _refused_quarters(quarters, blocked), 'unsettled': unsettled}
     end, ttm = grid['ytdDate'], f"ttm:{grid['ytdDate']}"
     drawn = issuer_forms.as_drawn(own, {r['id']: r for r in lines_of(full)})
     flows, refuted = {}, []
@@ -66,7 +70,16 @@ def read(ticker: str, own: str, full: dict, load) -> dict[str, Any] | None:
     since = f'{int(end[:4]) - 1}-01-01'
     points = {code: {day: v for day, v in line.items() if day >= since} for code, line in _points(quarters).items()}
     return {'end': end, 'annual': False, 'flows': flows, 'refuted': refuted, 'points': {code: line for code, line in points.items() if line},
-            'refused': _refused_quarters(quarters, blocked)}
+            'refused': _refused_quarters(quarters, blocked), 'unsettled': unsettled}
+
+
+def _blocked_ends(own: str, table: dict, reasons: frozenset) -> set[str]:
+    """The days whose total assets the statement layer withholds for one of
+    `reasons`, on whichever line the issuer's own form (an insurer's too) keeps them."""
+    drawn = issuer_forms.as_drawn(own, {r.get('id'): r for r in lines_of(table)})
+    keys = {str(key).removeprefix('asof:') for line in TOTAL_ASSETS for key, cell in ((drawn.get(line) or {}).get('cells') or {}).items()
+            if (cell or {}).get('quality') == 'blocked' and cell.get('reason') in reasons}
+    return {f'{key}-12-31' if len(key) == 4 else key for key in keys}
 
 
 def _quarters(ticker: str, own: str, kind: str, load) -> tuple[m.Issuer, set[str]]:
@@ -78,8 +91,7 @@ def _quarters(ticker: str, own: str, kind: str, load) -> tuple[m.Issuer, set[str
     values = issuer_forms.as_drawn(own, values)
     keys = [s.removeprefix('asof:') for s in slots]
     grid = {'keys': keys, 'ytd': -1, 'months': 12, 'ytdDate': None, 'n': len(keys), 'index': {f'asof:{k}': i for i, k in enumerate(keys)}}
-    blocked = {str(key).removeprefix('asof:') for row in lines_of(table) if row.get('id') in TOTAL_ASSETS
-               for key, cell in (row.get('cells') or {}).items() if (cell or {}).get('quality') == 'blocked' and cell.get('reason') in REFUTED_BALANCE}
+    blocked = _blocked_ends(own, table, REFUTED_BALANCE)
     return m.Issuer(ticker, kind, grid, m.series(kind, grid, keys, {line: [v.get(s) for s in slots] for line, v in values.items()})), blocked
 
 
@@ -139,13 +151,14 @@ def _row_equity(fin: dict | None, latest: date) -> float | None:
     return filed.get('equity_end')
 
 
-def _refused_ends(years: dict[int, dict], end: str, refused: bool, quarters=()) -> list[str]:
+def _refused_ends(years: dict[int, dict], end: str, refused: bool, quarters=(), unsettled=()) -> list[str]:
     """The days whose balance the site does not trust, over the whole history:
     a figure struck on one is withheld on every page (`server.metrics.refused`).
     A year the catalogue draws is judged by its own column, the latest balance
-    by the record, every other day by the quarter's columns."""
+    by the record, every other day by the quarter's columns. An `unsettled`
+    year has no figure in the catalogue, but nothing says its balance is wrong."""
     drawn = {f'{y}-12-31': row.get('eq', row.get('E')) is None for y, row in years.items() if any(v is not None for v in row.values())}
-    found = {day for day in quarters if day not in drawn} | {day for day, bad in drawn.items() if bad}
+    found = {day for day in quarters if day not in drawn} | {day for day, bad in drawn.items() if bad and day not in unsettled}
     return sorted((found - {end}) | ({end} if refused else set()))
 
 
@@ -176,7 +189,7 @@ def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict]
         below = status.equity_below(own, mean)
         out['metrics'] = {k: {**status.judge(k, row.get(k), old=old, negative_equity=k == 'roe' and below, period=base is not None,
                                                    refuted='balance' if raw['annual'] and out['balance_refused'] and k in ON_BALANCE and row.get(k) is None else None), 'average': 'year'} for k in codes}
-        out['refused_ends'] = _refused_ends(years, raw['end'], out['balance_refused'], raw.get('refused') or ())
+        out['refused_ends'] = _refused_ends(years, raw['end'], out['balance_refused'], raw.get('refused') or (), raw.get('unsettled') or ())
         return out
     flow = {k: raw['flows'].get(line) for k, line in FLOWS[kind].items()}
     for k, name in MARKET[kind].items():
@@ -200,7 +213,7 @@ def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict]
         out['metrics'][k] = status.judge(k, values[k], old=old, one_off=unusual and not taken, refuted=why,
                                          negative_equity=k == 'roe' and below)
         out['metrics'][k]['average'] = how.get({'roe': 'E', 'roa': 'A', 'at': 'A', 'nim': 'IEA', 'yiea': 'IEA', 'yl': 'NL', 'cof': 'L', 'spr': 'NL', 'cor': 'GL'}.get(k))
-    out.update(flows=counted, average=average, how=how, equity=equity, balance_refused=equity is None, refused_ends=_refused_ends(years, raw['end'], equity is None, raw.get('refused') or ()), one_off=unusual, deduction=taken)
+    out.update(flows=counted, average=average, how=how, equity=equity, balance_refused=equity is None, refused_ends=_refused_ends(years, raw['end'], equity is None, raw.get('refused') or (), raw.get('unsettled') or ()), one_off=unusual, deduction=taken)
     return out
 
 
