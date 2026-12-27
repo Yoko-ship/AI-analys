@@ -239,8 +239,9 @@ def _load(ticker):
 
 
 def _load_all():
+    from server.metrics import base
     tickers = _tickers()
-    answers = dict(zip(tickers, parallel.each(_load, tickers)))
+    answers = dict(zip(tickers, parallel.each(_load, tickers, base.current())))
     ready = {ticker: items for ticker, (items, error) in answers.items() if not error}
     return ready if len(ready) == len(tickers) else Partial(ready)
 

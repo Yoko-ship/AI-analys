@@ -69,8 +69,8 @@ def read(ticker: str, own: str, full: dict, load) -> dict[str, Any] | None:
                 flows[code] = value * THOUSAND
             elif (cell or {}).get('quality') == 'blocked':
                 refuted.append(code)
-    if _whole_year_as_earlier(kind, drawn, ttm):
-        flows = {}  # year + this year's − the same year: nine months, not twelve
+    if _not_last_years_months(kind, drawn, ttm):
+        flows = {}  # year + this year's − something else: not twelve months
     since = f'{int(end[:4]) - 1}-01-01'
     points = {code: {day: v for day, v in line.items() if day >= since} for code, line in _points(quarters).items()}
     return {'end': end, 'annual': False, 'flows': flows, 'refuted': refuted, 'held': held, 'points': {code: line for code, line in points.items() if line},
@@ -89,21 +89,24 @@ def held_lines(own: str, table: dict) -> dict[str, list[str]]:
     return out
 
 
-def _whole_year_as_earlier(kind: str, drawn: dict, ttm: str) -> bool:
-    """Whether the twelve months take off, as last year's same period, the whole
-    of last year printed in that column (`periods.comparative_refuted`)."""
+def _not_last_years_months(kind: str, drawn: dict, ttm: str) -> bool:
+    """Whether what the twelve months take off cannot be last year's same period:
+    the whole of last year printed in that column (`periods.comparative_refuted`),
+    or more income than that year had (OHDN, 9 months of 2025: 209 bn of 112)."""
     latest = ttm.removeprefix('ttm:')
     year = str(int(latest[:4]) - 1)
-    found: dict[str, dict] = {'earlier': {}, 'year': {}}
+    found: dict[str, dict] = {'earlier': {}, 'year': {}, 'taken': {}}
     for line, row in drawn.items():
         name = {'rev': 'revenue', 'II': 'revenue', 'np': 'net_income', 'NP': 'net_income'}.get(
             next((k for k, code in FLOWS[kind].items() if code == m.line_code(kind, line)), None)) if line != OTHER_INCOME else None
         for part in ((row.get('cells') or {}).get(ttm) or {}).get('components') or () if name else ():
             if part.get('period_end') == f'{year}-12-31':
                 found['year'][name] = part.get('value')
-            elif part.get('period_end') == year + latest[4:] and part.get('role') == 'COMPARATIVE':
-                found['earlier'][name] = part.get('value')
-    return periods.comparative_refuted(found['earlier'], None, found['year']) is not None
+            elif part.get('period_end') == year + latest[4:]:
+                found['taken'][name] = part.get('value')
+                if part.get('role') == 'COMPARATIVE':
+                    found['earlier'][name] = part.get('value')
+    return periods.comparative_refuted(found['earlier'], None, found['year']) is not None or not periods.reconciles(found['taken'], found['year'])
 
 
 def _blocked_ends(own: str, table: dict, reasons: frozenset) -> set[str]:

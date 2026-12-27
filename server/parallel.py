@@ -18,6 +18,7 @@ from typing import Any, Callable, Iterable
 
 from catalogue import snapshots
 import corporate_actions
+from server.metrics import checked
 
 logger = logging.getLogger(__name__)
 _turn = threading.Lock()  # batches take turns: the limit is the server's, not each batch's
@@ -50,7 +51,9 @@ def _tried_there(task: Callable, job: Any) -> tuple[tuple[Any, str | None], dict
     return answer, {v: row for v, row in snapshots.parsed_forms().items() if v not in known}
 
 
-def _start(splits: dict, forms: dict) -> None:
+def _start(splits: dict, forms: dict, records: dict | None) -> None:
+    if records is not None:
+        checked.provide(lambda: records, lambda: records)
     snapshots.keep_parsed_forms(forms)
     corporate_actions.use_exchange_splits(splits)   # a new process has only the register
     try:
@@ -59,9 +62,10 @@ def _start(splits: dict, forms: dict) -> None:
         pass
 
 
-def each(task: Callable, jobs: Iterable) -> list[tuple[Any, str | None]]:
+def each(task: Callable, jobs: Iterable, records: dict | None = None) -> list[tuple[Any, str | None]]:
     """(result, None) or (None, error) for every job, in order. `task` is a
-    module's own function: another process finds it by name."""
+    module's own function: another process finds it by name. A task that reads
+    reports needs the issuers' `records` with it."""
     global _active
     jobs = list(jobs)
     count = workers(len(jobs))
@@ -70,7 +74,7 @@ def each(task: Callable, jobs: Iterable) -> list[tuple[Any, str | None]]:
             # spawn: a copy of a process with running threads can deadlock.
             with _turn, ProcessPoolExecutor(count, mp_context=multiprocessing.get_context("spawn"),
                                             initializer=_start,
-                                            initargs=(corporate_actions.exchange_splits(), snapshots.parsed_forms())) as pool:
+                                            initargs=(corporate_actions.exchange_splits(), snapshots.parsed_forms(), None if records is None else checked.handed(records))) as pool:
                 _active = pool
                 try:
                     answers = []

@@ -100,7 +100,7 @@ export function whyMissing(co, k, i) {
   const lines = FROM[co.kind]?.[k] || [];
   if (k === 'rg' && i === co.grid.ytd) return t('Рост выручки считается за полный год, поэтому за неполный его нет');
   if (GROWTH[k] && at(GROWTH[k], i) != null) {
-    if (i > 0 && co.spoiled?.[i - 1] && k !== 'rg') return t('Не с чем сравнить: {why}', { why: spoiledShort(co, i - 1) });
+    if (i > 0 && k !== 'rg' && (co.spoiled?.[i - 1] || (badBal(co, i - 1) && at(GROWTH[k], i - 1) != null))) return t('Не с чем сравнить: {why}', { why: spoiledShort(co, i - 1) || t('Баланс за {p} не сходится', { p: co.grid.short[i - 1] }) });
     return at(GROWTH[k], i - 1) === 0 ? t('Не с чем сравнить: за предыдущий год в отчёте стоит ноль') : t('Не с чем сравнить: за предыдущий год цифр нет');
   }
   const missing = lines.find(code => at(code, i) == null);

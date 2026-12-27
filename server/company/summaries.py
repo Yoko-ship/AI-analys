@@ -13,7 +13,7 @@ import catalogue.version as catalogue_version
 import issuer_financials as financials
 from reporting import store as report_store
 from server import parallel
-from server.metrics import base as unified_base, checked
+from server.metrics import base as unified_base
 from server.company import summary_card
 from server.last_good import LastGood, Partial
 
@@ -40,10 +40,9 @@ def _tickers() -> list[str]:
     return shares()
 
 
-def _load(job: tuple[str, dict | None]) -> dict[str, dict[str, Any]]:
+def _load(ticker: str) -> dict[str, dict[str, Any]]:
     """{language: the answer}; empty for one that must be read when asked for."""
-    ticker, record = job
-    with read_batch.scope(), checked.handed({ticker: record}):
+    with read_batch.scope():
         issuer = financials.resolve_issuer(ticker)
         if financials.classify_organization(issuer) in _DOWNLOADED:
             return {}
@@ -53,7 +52,7 @@ def _load(job: tuple[str, dict | None]) -> dict[str, dict[str, Any]]:
 
 def _load_all() -> dict[str, dict[str, Any]] | Partial:
     tickers, records = _tickers(), unified_base.current()  # these answers are kept
-    answers = dict(zip(tickers, parallel.each(_load, [(t, records.get(t)) for t in tickers])))
+    answers = dict(zip(tickers, parallel.each(_load, tickers, records)))
     ready = {ticker: found for ticker, (found, error) in answers.items() if not error}
     return ready if len(ready) == len(tickers) else Partial(ready)
 

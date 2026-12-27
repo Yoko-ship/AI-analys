@@ -34,7 +34,7 @@ def cell(year, earlier, value, role='COMPARATIVE'):
 
 def test_the_statement_columns_are_held_to_the_same_rule():
     rows = {'F2:010': cell(1686199, 1686199, 46172724), 'F2:270': cell(-3829433, -3829433, 14823489)}
-    whole = lambda drawn: twelve._whole_year_as_earlier('industry', drawn, 'ttm:2026-09-30')
+    whole = lambda drawn: twelve._not_last_years_months('industry', drawn, 'ttm:2026-09-30')
     assert whole(rows)
     assert not whole({**rows, 'F2:270': cell(-3829433, -833000, 10000000)})
     assert not whole({k: cell(*[c['value'] for c in (r['cells']['ttm:2026-09-30']['components'][i] for i in (1, 2, 0))], role='PRIMARY') for k, r in rows.items()})  # a report of its own
@@ -171,3 +171,13 @@ def test_a_figure_without_a_share_count_names_the_balance_the_others_stand_on():
     row = {'bvps': {'value': None, 'status': 'no_share_count', 'calculation_status': 'NO_DATA', 'inputs': {}}}
     got = market.overlay(row, rec, {'year': 2025, 'quarter': 0, 'period_months': 12, 'net_income': 1.0}, TODAY)['bvps']
     assert (got['mark'], got['period']['end']) == ('no_shares', '2025-06-30')
+
+
+@pytest.mark.parametrize('months, refused', [(209299.0, True), (111600.0, False), (90000.0, False)])
+@pytest.mark.parametrize('role', ['COMPARATIVE', 'PRIMARY'])
+def test_the_columns_take_off_no_more_income_than_the_year_had(months, refused, role):
+    """OHDN: 209 bn in nine months of 2025 against 112 in the year, with no earlier period in the stored row."""
+    from server.catalog import issuer_twelve as twelve
+    cell = {'components': [{'period_end': '2025-12-31', 'value': '111598.729', 'role': 'PRIMARY'}, {'period_end': '2026-09-30', 'value': '178351.465', 'role': 'PRIMARY'},
+                           {'period_end': '2025-09-30', 'value': str(months), 'role': role}]}
+    assert twelve._not_last_years_months('industry', {'F2:010': {'cells': {'ttm:2026-09-30': cell}}}, 'ttm:2026-09-30') is refused

@@ -9,8 +9,6 @@ figure and the ratios beside it cannot come from different readings.
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
-from contextvars import ContextVar
 import logging
 import math
 from typing import Any
@@ -20,8 +18,6 @@ from server.metrics.refused import end_of
 from unified import status
 
 logger = logging.getLogger(__name__)
-# Records given to a job in another process, which holds none and would read every filing to make them.
-_handed: ContextVar[dict | None] = ContextVar('handed_records', default=None)
 THOUSANDS = 1000  # the record counts in millions of sum, a stored row in thousands
 BALANCE = ('total_assets', 'total_liabilities', 'total_equity')
 # The other lines of the same column: wrong with it, never on their own.
@@ -104,15 +100,6 @@ def market_row(row: dict[str, Any] | None, record: dict | None) -> dict[str, Any
     return out
 
 
-@contextmanager
-def handed(records: dict[str, dict | None]):
-    token = _handed.set(records)
-    try:
-        yield
-    finally:
-        _handed.reset(token)
-
-
 _read = _held = None  # set by `provide`
 
 
@@ -123,11 +110,14 @@ def provide(read, held) -> None:
     _read, _held = read, held
 
 
+def handed(records: dict[str, dict]) -> dict[str, dict]:
+    """What a worker process needs of the records: it holds none, and would read every filing to make them."""
+    return {t: {'kind': r.get('kind'), 'checked': r.get('checked')} for t, r in records.items()}
+
+
 def record_for(ticker: str) -> dict | None:
     """The issuer's record for a reader that holds none; None under the old
     calculation, and where the records cannot be made: the row then stands as stored."""
-    if (given := _handed.get()) is not None:
-        return given.get(ticker)
     if _read is None:
         logger.error('no records in this process: %s is read as stored', ticker)
         return None

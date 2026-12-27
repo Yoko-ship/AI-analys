@@ -100,10 +100,15 @@ def test_the_margin_stands_on_the_year_of_the_multiples():
     assert nm({2025: {}}, 'bank') is None
 
 
-def test_a_job_elsewhere_reads_the_record_it_was_handed(monkeypatch):
-    monkeypatch.setattr(checked, '_read', lambda: pytest.fail('another process holds no records'))
-    with checked.handed({'TNBN': TNBN, 'X': None}):
-        assert checked.record_for('TNBN') is TNBN and checked.record_for('X') is None
+def _worker_reads(ticker):
+    return checked.record_for(ticker), checked.lines_at_hand(ticker)
+
+
+def test_a_worker_process_reads_the_records_it_was_started_with(monkeypatch):
+    from server import parallel
+    monkeypatch.setattr(parallel, 'workers', lambda jobs: 1)
+    (found, error), (none, _) = parallel.each(_worker_reads, ['TNBN', 'X'], {'TNBN': {**TNBN, 'metrics': {}}})
+    assert not error and found == ({'kind': 'bank', 'checked': TNBN['checked']}, TNBN['checked']) and none == (None, None)
 
 
 def test_the_reports_words_name_the_checked_amounts(monkeypatch):
@@ -111,8 +116,8 @@ def test_the_reports_words_name_the_checked_amounts(monkeypatch):
     monkeypatch.setattr(financials, 'get_financials_series', lambda *a: {'2025': {'net_income': 523054504.0, 'total_assets': None}})
     monkeypatch.setattr(financials, 'get_financials_series_quarterly', lambda *a: {'2026Q3': dict(HALF)})
     issuer = {'id': 'none', 'ticker': 'TNBN', 'name': 'Turonbank', 'sector': 'banks', 'isin': None, 'security': {}, 'index': {}}
-    with checked.handed({'TNBN': TNBN}):
-        got = {o['metric']: o['raw'] for o in financials.financial_snapshot(issuer, 'nsbu', None, 'separate')['observations']}
+    monkeypatch.setattr(checked, '_read', lambda: {'TNBN': TNBN})
+    got = {o['metric']: o['raw'] for o in financials.financial_snapshot(issuer, 'nsbu', None, 'separate')['observations']}
     assert float(got['total_assets']) == 22525366462.0
 
 
@@ -129,10 +134,11 @@ def test_a_kept_report_is_made_again_when_its_checked_lines_arrive(monkeypatch):
 
 
 @pytest.mark.parametrize('entry', ['server.market.routes', 'analysis_monitor'])
-def test_each_process_that_writes_reports_has_the_checked_lines(entry):
+def test_each_process_that_writes_reports_has_the_checked_lines(entry, tmp_path):
     """In a process of its own: here another test may already have loaded them."""
-    import pathlib, subprocess, sys
+    import os, pathlib, subprocess, sys
     root = pathlib.Path(checked.__file__).resolve().parents[2]
     code = f'import {entry}\nfrom server.metrics import checked\nassert checked._read and checked._held'
-    done = subprocess.run([sys.executable, '-c', code], cwd=root, capture_output=True, text=True, timeout=120)
+    env = {**os.environ, 'DATABASE_BACKEND': 'sqlite', 'DATABASE_URL': '', 'APP_DATA_DIR': str(tmp_path), 'CATALOG_DB_PATH': str(tmp_path / 'c.db')}
+    done = subprocess.run([sys.executable, '-c', code], cwd=root, env=env, capture_output=True, text=True, timeout=120)
     assert done.returncode == 0, done.stderr[-800:]

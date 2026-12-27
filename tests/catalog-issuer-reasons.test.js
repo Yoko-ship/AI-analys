@@ -157,3 +157,10 @@ test('a percentage past 300 is not comparable in a year column either (UTHK 2024
   assert.equal(c.value, null); assert.equal(c.words, 'Несопоставимо'); assert.match(c.why, /37[34]/);
   assert.equal(metricCell(co, 'roe', 0, '%').value, 12); assert.equal(metricCell(co, 'cr', 1, '×').value, 400);
 });
+
+test('growth beside a balance a check took off names that balance, not absent figures (MCBA 2025)', () => {
+  const co = cbsk({ kind: 'bank', bad: [false, true, false, false], spoiled: {} });
+  co.g = (code, i) => code === 'DEP' ? [1, 7831, 9726, 12895][i] : 5;
+  co.checked = [1, 7831, 9726, 12895].map(DEP => ({ bal: true, DEP, NL: 5 }));
+  assert.match(whyMissing(co, 'dg', 2), /^Не с чем сравнить: Баланс за .+ не сходится$/);
+});
