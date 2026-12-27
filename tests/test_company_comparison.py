@@ -577,3 +577,14 @@ def test_a_class_without_a_record_of_its_own_reads_its_issuers(source):
     item = {'pe': {'value': 7.52, 'mark': 'ok', 'marks': [], 'period': base}}
     cells = service.compare(['HMKBP'], '2026Q3', own=(records, {'HMKBP': item}))['companies'][0]['metrics']
     assert (cells['roe']['value'], cells['pe']['value']) == (26.63, 7.52)
+
+
+def test_the_column_says_why_debt_to_equity_is_gone_where_the_filings_differ(source):
+    """UTYK, YRFS 2024: D/E is worked out after the lines are refused, and said «Нет данных»."""
+    service, _, _ = source
+    day, lines = '2026-09-30', ['total_assets', 'total_liabilities']
+    record = {'end': day, 'base': None, 'metrics': {}, 'refused_lines': {day: lines}, 'disputed': {day: lines}}
+    cells = service.compare(['HMKB'], '2026Q3', own=({'HMKB': record}, {}))['companies'][0]['metrics']
+    assert [(cells[k]['value'], cells[k]['mark'], cells[k]['refuted']) for k in ('total_liabilities', 'debt_to_equity')] == [(None, 'report_error', 'filings')] * 2
+    sound = service.compare(['HMKB'], '2026Q3', own=({'HMKB': {**record, 'refused_lines': {}, 'disputed': {}}}, {}))['companies'][0]['metrics']
+    assert sound['debt_to_equity']['value'] == pytest.approx(36_204_146_303 / 8_185_132_247) and 'refuted' not in sound['debt_to_equity']

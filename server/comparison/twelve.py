@@ -65,13 +65,22 @@ def settle(cells: dict[str, dict], record: dict | None, end: str) -> dict[str, d
     changed = checked.differing(shown, record, end)
     laid = {**cells, **{key: {**cells[key], 'value': changed[field] * 1000} for key, field in LINES.items() if field in shown and changed.get(field) is not None}}
     gone = {key: (field,) for key, field in LINES.items() if key in cells and checked.refuses_line(record, field, end)}
-    # A ratio of the same balance that could not be struck is a dash for the refused line's reason, not for want of data.
-    gone |= {key: refused for key, fields in OF_BALANCE.items()
-             if key in cells and cells[key].get('value') is None and cells[key].get('status') != 'not_applicable'
-             and (refused := [f for f in fields if checked.refuses_line(record, f, end)])}
-    return {**laid, **{key: _cell(cells[key], None, status.REPORT_ERROR, [status.REPORT_ERROR], None,
-                                  refuted='filings' if any(checked.why_refused(record, f, end) == 'filings' for f in fields) else 'line')
-                       for key, fields in gone.items()}}
+    return {**laid, **_gone(cells, gone, record, end)}
+
+
+def _gone(cells: dict[str, dict], gone: dict[str, Any], record: dict | None, end: str) -> dict[str, dict]:
+    """The cells of `gone` ({cell: its refused lines}) as dashes with the lines' reason."""
+    return {key: _cell(cells[key], None, status.REPORT_ERROR, [status.REPORT_ERROR], None,
+                       refuted='filings' if any(checked.why_refused(record, f, end) == 'filings' for f in fields) else 'line')
+            for key, fields in gone.items()}
+
+
+def explain(cells: dict[str, dict], record: dict | None, end: str) -> dict[str, dict]:
+    """A ratio of the balance that could not be struck is a dash for its refused
+    line's reason, not for want of data. Once every ratio of the column is in."""
+    return {**cells, **_gone(cells, {key: refused for key, fields in OF_BALANCE.items()
+                                     if key in cells and cells[key].get('value') is None and cells[key].get('status') != 'not_applicable'
+                                     and (refused := [f for f in fields if checked.refuses_line(record, f, end)])}, record, end)}
 
 
 def _refused_multiples(cells: dict[str, dict], record: dict | None, period: dict | None, *days: str) -> dict[str, dict]:

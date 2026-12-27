@@ -219,10 +219,10 @@ def test_a_ratio_of_a_refused_balance_line_gives_that_reason_and_not_no_data(): 
     day, gap = '2024-12-31', {'value': None, 'status': 'unavailable'}
     record = {'refused_lines': {day: ['total_liabilities']}, 'disputed': {day: ['total_liabilities']}}
     cells = {'total_liabilities': dict(gap), 'debt_to_equity': dict(gap), 'pb': {'value': 7.9, 'status': 'derived'}, 'bvps': dict(gap)}
-    got = twelve.settle(cells, record, day)
+    got = twelve.explain(cells, record, day)
     assert (got['debt_to_equity']['mark'], got['debt_to_equity']['refuted']) == ('report_error', 'filings')
     assert got['pb']['value'] == 7.9 and got['bvps'] == gap, 'the equity stands, so what is struck on it alone does too'
-    failed = twelve.settle(cells, {'refused_lines': {day: ['total_liabilities']}}, day)
+    failed = twelve.explain(cells, {'refused_lines': {day: ['total_liabilities']}}, day)
     assert failed['debt_to_equity']['refuted'] == 'line'
-    assert twelve.settle({**cells, 'debt_to_equity': {**gap, 'status': 'not_applicable'}}, record, day)['debt_to_equity']['status'] == 'not_applicable'
-    assert twelve.settle(cells, record, '2025-12-31') == cells
+    assert twelve.explain({**cells, 'debt_to_equity': {**gap, 'status': 'not_applicable'}}, record, day)['debt_to_equity']['status'] == 'not_applicable'
+    assert twelve.explain(cells, record, '2025-12-31') == cells

@@ -358,6 +358,8 @@ def compare(tickers, period='latest', standard='NSBU', scope='separate', own=Non
         if end:
             cells = twelve.settle(cells, issuer_records[ticker], end.isoformat())
         cells.update(per_share_and_leverage(cells, current, class_groups.get(ticker, []), period, source))
+        if end:
+            cells = twelve.explain(cells, issuer_records[ticker], end.isoformat())
         if statutory and end and own is not None:
             record = issuer_records[ticker]
             if record.get('end') == end.isoformat():
