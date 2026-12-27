@@ -24,6 +24,8 @@ def _judge(name: str, metric: dict, old: bool, code: str | None = None, loss: bo
     legacy, calculated = metric.get('status'), metric.get('calculation_status')
     if legacy == NOT_APPLICABLE:
         return {'value': None, 'status': NOT_APPLICABLE, 'marks': [NOT_APPLICABLE]}
+    if legacy == 'no_share_count' and not refused:
+        return {'value': None, 'status': status.NO_SHARES, 'marks': [status.NO_SHARES]}
     return status.judge(code or name, metric.get('value'), loss=loss or legacy == 'loss_making', negative_equity=legacy == 'negative_equity',
                         price=calculated not in _NO_PRICE and legacy != 'no_market_cap',
                         refuted='balance' if refused else 'line' if calculated == 'DATA_CONFLICT' else None, old=old, period=period)
@@ -112,18 +114,31 @@ def _one_twelve_months(name: str, metric: dict, record: dict, fin: dict | None) 
             'calculation_status': 'CALCULATED' if value is not None else 'NOT_MEANINGFUL' if flow < 0 else 'NO_DATA'}, base
 
 
-def _on_last_balance(metric: dict, record: dict) -> dict | None:
-    """P/B on the record's own balance where the market's row, of an older
-    report, has none (UTGA: the row is of 2023, the balance of March 2025)."""
-    cap, equity = (metric.get('inputs') or {}).get('issuer_market_cap'), record.get('equity')
-    if metric.get('value') is not None or metric.get('calculation_status') != 'NO_DATA' or cap is None or equity is None:
+def _on_last_balance(name: str, metric: dict, record: dict) -> dict | None:
+    """A figure of the balance struck on the record's own one, where the market's
+    row, of an older report, has none (UTGA: the row is of 2023, the balance of March 2025)."""
+    equity, assets, given = record.get('equity'), record.get('assets'), metric.get('inputs') or {}
+    if metric.get('value') is not None or metric.get('calculation_status') != 'NO_DATA' or equity is None:
         return None
-    kept = {k: v for k, v in metric.items() if k not in ('limitation_reason', 'computed')}
-    sound = equity > 0
-    # Under the row's own rule for an improbable figure: published with its flag, never as a plain one.
-    judged = fundamentals.price_to_book(cap / (equity * 1e6)) if sound else {'value': None, 'status': fundamentals.STATUS_NEGATIVE_EQUITY}
-    return {**kept, **judged, 'balance_source': 'record',
-            'calculation_status': 'CALCULATED' if sound else 'NOT_MEANINGFUL', 'financial_period': record['end'], 'inputs': {'issuer_market_cap': cap, 'ending_equity': equity * 1e6}}
+    if name == 'equity_assets':
+        if not assets or assets <= 0 or equity > assets:
+            return None
+        judged = {'value': equity / assets * 100, 'status': fundamentals.STATUS_OK if equity >= 0 else fundamentals.STATUS_NEGATIVE_EQUITY}
+        inputs = {'ending_equity': equity * 1e6, 'ending_assets': assets * 1e6}
+    else:
+        beside = 'issuer_market_cap' if name == 'pb' else 'total_issuer_shares_outstanding'
+        if not given.get(beside):
+            return None
+        inputs = {beside: given[beside], 'ending_equity': equity * 1e6}
+        if equity <= 0:
+            judged = {'value': None, 'status': fundamentals.STATUS_NEGATIVE_EQUITY}
+        elif name == 'pb':  # under the row's own rule for an improbable figure: published with its flag, never as a plain one
+            judged = fundamentals.price_to_book(given[beside] / (equity * 1e6))
+        else:
+            judged = {'value': equity * 1e6 / given[beside], 'status': fundamentals.STATUS_OK}
+    kept = {k: v for k, v in metric.items() if k not in ('limitation_reason', 'computed', 'base_period', 'note')}
+    return {**kept, **judged, 'balance_source': 'record', 'calculation_status': 'CALCULATED' if judged['value'] is not None else 'NOT_MEANINGFUL',
+            'financial_period': record['end'], 'inputs': inputs}
 
 
 def _loss_over_revenue(multiples: dict[str, Any]) -> bool:
@@ -151,7 +166,7 @@ def overlay(multiples: dict[str, Any], record: dict | None, fin: dict | None = N
         metric = multiples.get(name)
         if isinstance(metric, dict):
             at_date = name in AT_DATE
-            struck = _on_last_balance(metric, record) if name == 'pb' else None
+            struck = _on_last_balance(name, metric, record) if name in AT_DATE else None
             if struck:
                 last = {'kind': 'date', 'end': record['end']}
                 out[name] = _shown(struck, _judge(name, struck, record['old_balance'], refused=refuses(record, record['end'])), last)
@@ -167,8 +182,8 @@ def overlay(multiples: dict[str, Any], record: dict | None, fin: dict | None = N
         metric, own = multiples.get(name), record['metrics'].get(code)
         if not isinstance(metric, dict):
             continue
-        if own is None:  # a bank's net margin is of its total income and only here
-            out[name] = _shown(metric, _judge(name, metric, record['old'], code, period=record['base'] is not None), record['base'])
+        if own is None:  # margins are for all but banks (ТЗ §4), as in the catalogue and the comparison
+            out[name] = {**_shown(metric, _judge(name, {'status': NOT_APPLICABLE}, False), record['base'], own=True), 'status': NOT_APPLICABLE, 'calculation_status': 'NOT_APPLICABLE', 'inputs': {}}
             continue
         out[name] = {**_shown(metric, own, record['base'], own=True), 'average': own.get('average'), 'inputs': _inputs(name, record),
                      'status': 'ok' if own['value'] is not None else metric.get('status') if metric.get('value') is None else 'no_financials',

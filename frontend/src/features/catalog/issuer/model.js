@@ -272,7 +272,7 @@ export function dqText(c, short, unit, U) {
     // One period in two reports: the year's own close and what the later reports open with.
     close_shifted: () => t('{name}: в отчёте за {y} {f} {u}, а в других отчётах ({n}) — {g} {u}: суммы расходятся в {x} раз', { name: lineTitle(a.name, a.line), y, f: f(a.filed), g: f(a.agreed), u: U, n: a.reports, x: a.factor }),
     close_restated: () => t('{name}: на конец {y} в отчёте {f} {u}, а в следующих отчётах на ту же дату — {g} {u}', { name: lineTitle(a.name, a.line), y, f: f(a.filed), g: f(a.agreed), u: U }),
-    no_annual_report: () => t('Нет годового отчёта за {y}', { y }),
+    no_annual_report: () => t('Нет цифр годового отчёта за {y}', { y }),
     // Zero assets beside filed liabilities have no percentage (pct is null).
     bank_balance_gap: () => a.pct == null ? t('Активы {a}, обязательства + капитал {s} {u}', { a: f(a.assets), s: f(a.sides), u: U })
       : t('Активы {a}, обязательства + капитал {s} {u} — разница {p}%', { a: f(a.assets), s: f(a.sides), u: U, p: nf(a.pct, 1) }),

@@ -19,9 +19,9 @@ MILLION = 1e6
 # Whose average stands under the line.
 AVERAGE_OF = {'roe': 'E', 'roa': 'A', 'at': 'A', 'nim': 'IEA', 'yiea': 'IEA', 'yl': 'NL', 'cof': 'L', 'spr': 'NL', 'cor': 'GL'}
 REASONS = {
-    'loss': 'убыток за 12 месяцев', 'negative_equity': 'капитал отрицательный', 'no_period': 'нет годового отчёта', 'negative_average': 'средний капитал за период отрицательный', 'no_price': 'нет свежей цены', 'report_error': 'ошибка в отчёте',
+    'loss': 'убыток за 12 месяцев', 'negative_equity': 'капитал отрицательный', 'no_shares': 'нет числа акций', 'no_period': 'нет цифр годового отчёта', 'negative_average': 'средний капитал за период отрицательный', 'no_price': 'нет свежей цены', 'report_error': 'ошибка в отчёте',
     'over_100': 'P/E больше 100', 'incomparable': 'больше 300%, база слишком мала', 'one_off': 'разовая операция в резервах и прочих доходах',
-    'old_report': 'отчёт старый', 'no_data': 'в отчёте нет нужных строк',
+    'old_report': 'отчёт старый', 'no_data': 'нет нужных строк отчёта',
 }
 MONTHS = ('января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря')
 COLUMNS = ('value', 'period', 'report_date', 'price_date', 'status', 'reason', 'inputs')

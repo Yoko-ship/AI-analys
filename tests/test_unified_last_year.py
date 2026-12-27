@@ -111,3 +111,31 @@ def test_price_to_book_stands_on_the_records_newer_balance():
 
 def test_a_record_of_a_full_year_carries_its_latest_equity():
     assert twelve.record('industry', RAW, None, YEARS, TODAY)['equity'] == 23770.586
+
+
+def test_every_figure_of_the_balance_stands_on_the_records_newer_one():
+    """FRAZP: the market's row is of 2024 with no balance, the balance of 2025 is in the catalogue."""
+    blank = lambda status='no_financials', **inputs: {'value': None, 'status': status, 'calculation_status': 'NO_DATA', 'limitation_reason': status, 'financial_period': '2024A', 'inputs': inputs}
+    row = {'pb': blank(issuer_market_cap=4e12, ending_equity=None), 'equity_assets': blank('stale_period', ending_equity=None, ending_assets=None),
+           'bvps': blank(ending_equity=None, total_issuer_shares_outstanding=32993247)}
+    rec = {'end': '2025-12-31', 'base': None, 'old': False, 'old_balance': False, 'flows': {}, 'year_flows': {}, 'metrics': {}, 'equity': 2128140.298, 'assets': 2424525.996, 'balance_refused': False}
+    fin = {'year': 2024, 'quarter': 0, 'period_months': 12, 'net_income': 1.0}
+    got = market.overlay(row, rec, fin, TODAY)
+    assert (round(got['pb']['value'], 2), round(got['equity_assets']['value'], 1), round(got['bvps']['value'])) == (1.88, 87.8, 64502)
+    assert {got[k]['period']['end'] for k in row} == {'2025-12-31'} and {got[k]['mark'] for k in row} == {'ok'}
+    none = market.overlay(row, {**rec, 'assets': None, 'equity': None, 'balance_refused': True}, fin, TODAY)
+    assert {none[k]['value'] for k in row} == {None}
+    below = market.overlay(row, {**rec, 'equity': -5.0}, fin, TODAY)
+    assert below['equity_assets']['value'] < 0 and below['bvps']['value'] is None and below['pb']['mark'] == 'negative_equity'
+
+
+def test_a_missing_share_count_is_not_a_missing_line():
+    bvps = {'value': None, 'status': 'no_share_count', 'calculation_status': 'NO_DATA', 'inputs': {'ending_equity': 94790492000.0, 'total_issuer_shares_outstanding': None}}
+    rec = {'end': '2026-09-30', 'base': None, 'old': False, 'old_balance': False, 'flows': {}, 'year_flows': {}, 'metrics': {}, 'equity': 94790.492, 'assets': 136766.523, 'balance_refused': False}
+    assert market.overlay({'bvps': bvps}, rec, NINE, TODAY)['bvps']['mark'] == 'no_shares'
+
+
+def test_the_record_carries_its_latest_assets():
+    assert twelve.record('industry', RAW, None, YEARS, TODAY)['assets'] == 46453.102
+    year = twelve.record('industry', {**RAW, 'annual': True, 'end': '2025-12-31'}, None, {2025: {'np': 1.0, 'eq': 5.0, 'as': 9.0}}, TODAY)
+    assert (year['equity'], year['assets']) == (5.0, 9.0)

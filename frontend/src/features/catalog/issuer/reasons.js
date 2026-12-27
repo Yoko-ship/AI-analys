@@ -67,7 +67,7 @@ const absent = (co, code, i) => {
 /** Why a filed amount is not on the page, one sentence. */
 export function whyNoLine(co, code, i) {
   const p = co.grid.short[i], has = co.dq.find(x => x.y === i && x.row === 'have');
-  if (has) return has.code === 'report_unreadable' ? t('Отчёт за {p} есть, но цифры не прочитаны', { p }) : t('Отчёта за {p} нет', { p });
+  if (has) return has.code === 'report_unreadable' ? t('Отчёт за {p} есть, но цифры не прочитаны', { p }) : t('Цифр отчёта за {p} у нас нет', { p });
   return isHeld(co, code, i) ? t('Строка «{line}» в отчёте за {p} не сходится с другими, поэтому не показана', { p, line: lineName(co, code) }) : absent(co, code, i);
 }
 
@@ -79,7 +79,7 @@ export function whyMissing(co, k, i) {
   // A bank's net loans and the like are the server's checked lines, not filed ones.
   const at = (code, j) => co.kind === 'bank' ? bankValue(co, code, j) : co.g(code, j);
   const p = co.grid.short[i], has = co.dq.find(x => x.y === i && x.row === 'have');
-  if (has) return has.code === 'report_unreadable' ? t('Отчёт за {p} есть, но цифры не прочитаны', { p }) : t('Отчёта за {p} нет', { p });
+  if (has) return has.code === 'report_unreadable' ? t('Отчёт за {p} есть, но цифры не прочитаны', { p }) : t('Цифр отчёта за {p} у нас нет', { p });
   const m = markOf(co, k, i);
   if (m && !['ok', 'no_data'].includes(statusOf(m))) return markReasons(m, lang());
   // Beside a newer balance the profit is the last full year's: it is that report that lacks the figure.

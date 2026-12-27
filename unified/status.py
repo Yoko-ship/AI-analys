@@ -9,6 +9,7 @@ from __future__ import annotations
 OK, NO_DATA = 'ok', 'no_data'
 LOSS, NEGATIVE_EQUITY, NO_PRICE, REPORT_ERROR = 'loss', 'negative_equity', 'no_price', 'report_error'
 NEGATIVE_AVERAGE = 'negative_average'  # equity is above zero now, its average over the period is not
+NO_SHARES = 'no_shares'  # a share class without a registered count
 NO_PERIOD = 'no_period'  # neither twelve months nor a last full year to count from
 OVER_100, INCOMPARABLE, ONE_OFF, OLD = 'over_100', 'incomparable', 'one_off', 'old_report'
 

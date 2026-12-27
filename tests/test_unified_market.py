@@ -173,3 +173,10 @@ def test_only_the_size_of_a_loss_is_forgiven():
     taken = {**withheld_by('net_gt_revenue', -5.0)}
     taken['pe'] = {**taken['pe'], 'status': 'audit_blocked'}
     assert market.overlay(taken, record())['pe']['mark'] == 'report_error'
+
+
+def test_banks_have_no_net_margin():
+    # ТЗ §4: margins are «кроме банков»; the comparison and the catalogue never had one.
+    bank = record(kind='bank', metrics={k: {'value': 20.0, 'status': 'ok', 'marks': []} for k in ('roe', 'roa')})
+    got = market.overlay(multiples(), bank)['net_margin']
+    assert (got['value'], got['display_value'], got['mark'], got['status'], got['calculation_status']) == (None, None, 'not_applicable', 'not_applicable', 'NOT_APPLICABLE')

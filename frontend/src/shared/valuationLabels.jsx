@@ -187,10 +187,10 @@ function RangeHelpIcon({ title }) {
 }
 
 const notApplicableTitle = (lang) => (lang === "ru"
-  ? "P/S не применяется к банкам: в отчётности OpenInfo нет сопоставимой строки выручки от продаж. Для оценки используйте P/B, ROE и Капитал/Активы."
+  ? "P/S и чистая маржа не применяются к банкам: в отчётности OpenInfo нет сопоставимой строки выручки от продаж. Для оценки используйте P/B, ROE и Капитал/Активы."
   : lang === "uz"
-    ? "P/S banklarga qo‘llanmaydi: OpenInfo hisobotida sotuv tushumining taqqoslanadigan qatori yo‘q. Baholash uchun P/B, ROE va Kapital/Aktivlardan foydalaning."
-    : "P/S does not apply to banks because OpenInfo bank filings have no comparable sales-revenue line. Use P/B, ROE and Equity/Assets instead.");
+    ? "P/S va sof marja banklarga qo‘llanmaydi: OpenInfo hisobotida sotuv tushumining taqqoslanadigan qatori yo‘q. Baholash uchun P/B, ROE va Kapital/Aktivlardan foydalaning."
+    : "P/S and net margin do not apply to banks because OpenInfo bank filings have no comparable sales-revenue line. Use P/B, ROE and Equity/Assets instead.");
 
 // A loss is not missing data and it is more useful than the generic n/m label.
 // Keep the arithmetical negative P/E available for audit in the tooltip, but do

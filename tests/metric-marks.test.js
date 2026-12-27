@@ -106,3 +106,9 @@ test('a figure of its own months says all that is wrong with it (UZMT in the scr
   const shown = markedDisplay(said, 2, '', 'ru');
   assert.match([shown.text, shown.note].join(' '), />100.*Старый отчёт/);
 });
+
+test('a missing share count and an unread year say what is missing', () => {
+  assert.equal(markLabel('no_shares', 'ru'), 'Нет числа акций');
+  for (const lang of ['ru', 'uz', 'en']) for (const s of ['no_shares', 'no_period', 'no_data']) assert.ok(markReason({}, s, lang).length > 20, `${s} ${lang}`);
+  assert.match(markReason({}, 'no_period', 'ru'), /у нас нет/);
+});

@@ -232,12 +232,13 @@ def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict]
         row = years.get(base['year'], {}) if base else {}
         out['year_flows'] = {k: row[k] for k in ('NP', 'np', 'rev') if row.get(k) is not None}
         # The latest balance itself, whatever year the profit is of.
-        last = (years.get(latest.year) or {}) if raw['annual'] else {'E': equity}
+        last = (years.get(latest.year) or {}) if raw['annual'] else {'E': equity, 'A': (raw['points'].get('A') or {}).get(raw['end'])}
         out['balance_refused'] = bool(last) and last.get('eq', last.get('E')) is None
         held = [y.get('eq', y.get('E')) for y in (row, years.get(base['year'] - 1, {}) if base else {})]
         mean = m._avg(*held)
         below = status.equity_below(own, mean)
         out['equity'] = last.get('eq', last.get('E'))
+        out['assets'] = last.get('as', last.get('A'))
         off = set((raw.get('held') or {}).get(str(base['year'])) or ()) if base else set()
 
         def refuted(k):
@@ -269,7 +270,7 @@ def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict]
         out['metrics'][k] = status.judge(k, values[k], old=old, one_off=unusual and not taken, refuted=why,
                                          negative_equity=k == 'roe' and below)
         out['metrics'][k]['average'] = how.get({'roe': 'E', 'roa': 'A', 'at': 'A', 'nim': 'IEA', 'yiea': 'IEA', 'yl': 'NL', 'cof': 'L', 'spr': 'NL', 'cor': 'GL'}.get(k))
-    out.update(flows=counted, average=average, how=how, equity=equity, balance_refused=equity is None, refused_ends=_refused_ends(years, raw['end'], equity is None, raw.get('refused') or (), raw.get('unsettled') or ()), one_off=unusual, deduction=taken)
+    out.update(flows=counted, average=average, how=how, equity=equity, assets=(raw['points'].get('A') or {}).get(raw['end']), balance_refused=equity is None, refused_ends=_refused_ends(years, raw['end'], equity is None, raw.get('refused') or (), raw.get('unsettled') or ()), one_off=unusual, deduction=taken)
     return out
 
 
