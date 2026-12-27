@@ -25,19 +25,21 @@ def row_of(row: dict[str, Any], item: dict | None, record: dict, end: str | None
     out, marks = dict(row), {}
     other = end is not None and (record['base'] or {}).get('end') != end
 
-    def put(field, value, judged_as, counted, refuted=None):
+    def put(field, value, judged_as, counted, refuted=None, every=(), months=None):
         out[field] = value if counted else None
         reasoned = field in (row.get('metric_reasons') or {})  # the row's own words are more exact
         if not counted and judged_as != 'not_applicable' and not (judged_as == status.NO_DATA and reasoned):
-            marks[field] = {'value': value, 'status': judged_as, **({'refuted': refuted} if refuted else {})}
+            marks[field] = {'value': value, 'status': judged_as, **({'refuted': refuted} if refuted else {}),
+                            # UZMT: «>100×» of a report from 2019 is «Старый отчёт» too, and P/E has months where the record has none.
+                            **({'marks': list(every)} if len(every) > 1 else {}), **({'period': months} if months and months != record['base'] else {})}
     if item:
         for field in PRICED:
             m = item.get(field) or {}
             if 'mark' in m:
-                put(field, m.get('value'), m['mark'], status.counted(m), m.get('refuted'))
+                put(field, m.get('value'), m['mark'], status.counted(m), m.get('refuted'), m.get('marks') or (), m.get('period') if field != 'pb' else None)
         pe = item.get('pe') or {}
         if 'mark' in pe:  # earnings to price: the same figure turned over, under the same words
-            put('ep', 100 / pe['value'] if pe.get('value') else None, pe['mark'], status.counted(pe))
+            put('ep', 100 / pe['value'] if pe.get('value') else None, pe['mark'], status.counted(pe), None, pe.get('marks') or (), pe.get('period'))
     for field, code in FIELDS.items():
         judged = record['metrics'].get(code)
         if judged is not None and (field in row or field == 'cost_to_income'):

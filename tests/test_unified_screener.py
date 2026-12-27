@@ -95,3 +95,12 @@ def test_a_figure_the_auditor_withheld_on_the_market_is_withheld_here():
     got = screener.overlay({'rows': [{'ticker': 'A', 'roe': 30, 'roa': 3}]}, {'items': [item('A', roe=held)]}, records)['rows'][0]
     assert got['roe'] is None and got['marks']['roe'] == {'value': None, 'status': 'report_error', 'refuted': 'balance'}
     assert got['roa'] == 3 and 'roa' not in got['marks']
+
+
+def test_a_figure_of_months_the_record_lacks_names_them_and_all_its_marks():
+    """UZMT: P/E over 100 of the 2019 report, in a row without a twelve months of its own."""
+    own = {'kind': 'last_year', 'year': 2019, 'end': '2019-12-31'}
+    pe = {'value': 25823.2, 'mark': 'over_100', 'marks': ['over_100', 'old_report'], 'period': own}
+    records = {'A': {'kind': 'industry', 'end': '2025-09-30', 'base': None, 'old': True, 'metrics': {}, 'flows': {}, 'equity': None}}
+    got = screener.overlay({'rows': [{'ticker': 'A', 'pe': 1}]}, {'items': [item('A', pe=pe)]}, records)['rows'][0]
+    assert got['marks']['pe'] == {'value': 25823.2, 'status': 'over_100', 'marks': ['over_100', 'old_report'], 'period': own}
