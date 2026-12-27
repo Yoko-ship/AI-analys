@@ -165,6 +165,24 @@ test('«Коэффициенты» name the twelve months, mark a wrong year as 
   await expect(issuer).not.toContainText(/оценка по|в пересчёте на год/);
 });
 
+for(const language of ['ru','uz','en'])for(const width of [360,390,1440])test(`the reason behind every dash of the tiles opens within the screen (${language}, ${width}px)`,async({page})=>{
+  // Two income lines missing: dashes in both columns of the phone's tiles.
+  const view=v=>{for(const code of ['F2010','F2270'])v.lines[code]=v.lines[code].map(()=>null);v.hist=v.hist.map(h=>({...h,gm:null,nm:null,roe:null}));if(v.twelve)for(const k of ['gm','nm','roe'])v.twelve.metrics[k]={value:null,status:'no_data',marks:[]};return v;};
+  await setup(page,{width,language,view});
+  const signs=page.locator('.kpis-8 button.why');
+  expect(await signs.count()).toBeGreaterThanOrEqual(4);
+  for(const sign of await signs.all()){
+    await sign.click();
+    const words=page.locator('.kpis-8 .dqpop');
+    await expect(words).toHaveCount(1);
+    const box=await words.boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x+box.width).toBeLessThanOrEqual(width);
+    await sign.press('Escape');
+    await expect(words).toHaveCount(0);
+  }
+});
+
 test('statements, conclusion and dividends read as in the prototype',async({page})=>{
   await setup(page,{func:'PL'});
   const issuer=page.getByTestId('issuer-page');
