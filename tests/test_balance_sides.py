@@ -102,7 +102,7 @@ def cache_form(year, quarter, cells):
 def page(freq):
     import asyncio
     from server.company import financials
-    return asyncio.run(financials._financial_series("CBSK", freq, "NSBU"))
+    return asyncio.run(financials.financial_series("CBSK", freq, "NSBU"))
 
 
 def test_the_annual_view_withholds_cbsk_2021(catalogue):
@@ -150,3 +150,90 @@ def test_a_ratio_struck_on_a_withheld_balance_goes_with_it():
     assert data["series"]["roa"]["values"] == {"2020": 20.82}
     assert data["series"]["net_margin"]["values"] == {"2021": 37.3}
     assert [g["code"] for g in data["data_gaps"]] == ["BALANCE_MISMATCH"]
+
+
+def correct(**fields):
+    import data_quality
+    for field, value in fields.items():
+        data_quality.apply_correction({"ticker": "CBSK", "form": "NSBU", "year": 2021, "quarter": 0, "field": field,
+                                       "value_thousands_uzs": value, "source_url": "https://openinfo.uz/reports/jsc/annual/3871",
+                                       "source_reference": "2021, F1", "reason": "Отчёты 2022 года называют в сто раз меньше"}, "owner")
+
+
+def shown(freq, period):
+    series = page(freq)["series"]
+    return [((series.get(name) or {}).get("values") or {}).get(period) for name in ("total_assets", "total_equity", "total_liabilities")]
+
+
+def stale_liabilities(source):
+    """Liabilities worked out from the wrong totals (13 860 612 300 less
+    9 978 228 230), kept by an earlier parse of the filing or by the feed."""
+    import catalogue.storage as catalogue_storage
+    conn = catalogue_storage.get_catalog_conn()
+    with conn:
+        if source == "row":
+            conn.execute("UPDATE catalog_financials SET total_liabilities=3882384070.0 WHERE ticker='CBSK' AND year=2021")
+        elif source == "feed":
+            conn.execute("INSERT INTO facts (entity_id, dataset, period, field, value_num, source, fetched_at) "
+                         "VALUES ('633', 'financial_indicators', '2021', 'total_liabilities', 3882384070.0, 'openinfo', '2026-12-01')")
+    conn.close()
+
+
+@pytest.mark.parametrize("source", [None, "row", "feed"])
+def test_a_corrected_balance_is_shown_whatever_kept_its_old_liabilities(catalogue, source):
+    # The auditor corrects lines 400 and 480 and leaves 770, right as filed.
+    cache_form(2021, 0, CBSK_2021)
+    stale_liabilities(source)
+    correct(total_assets=138606123.0, total_equity=99782282.3)
+    assert shown("annual", "2021") == pytest.approx([138606123e3, 99782282.3e3, 38823840.7e3])
+    assert not [g for g in page("annual")["data_gaps"] if g["code"] == "BALANCE_MISMATCH"]
+
+
+def test_half_a_correction_shows_only_what_was_corrected(catalogue):
+    cache_form(2021, 0, CBSK_2021)
+    correct(total_assets=138606123.0)
+    assert shown("annual", "2021") == [138606123e3, None, None]
+
+
+def test_liabilities_that_never_balanced_with_the_replaced_amounts_are_left_alone(catalogue):
+    from catalogue import snapshots
+    row = {"form": "NSBU", "quarter": 0, "total_assets": 13860612300.0, "total_equity": 9978228230.0, "total_liabilities": 7.0}
+    correct(total_assets=138606123.0, total_equity=99782282.3)
+    assert snapshots._apply_registered_financial_corrections("CBSK", "2021Q4", row)["total_liabilities"] == 7.0
+
+
+def test_the_correction_taken_back_withholds_the_balance_again(catalogue):
+    import data_quality
+    cache_form(2021, 0, CBSK_2021)
+    stale_liabilities("row")
+    correct(total_assets=138606123.0, total_equity=99782282.3)
+    for made in data_quality.list_corrections("CBSK", 10)["items"]:
+        data_quality.review_correction(made["id"], "reverted", "owner", "Отменено")
+    assert shown("annual", "2021") == [None, None, None]
+
+
+def test_the_bundled_register_moves_no_other_total():
+    # It states most banks' assets and equity for 2016-2022 and no liabilities.
+    from catalogue import snapshots
+    row = {"form": "NSBU", "quarter": 0, "total_assets": 10.0, "total_equity": 4.0, "total_liabilities": 6.0}
+    out = snapshots._apply_registered_financial_corrections("HMKB", "2021Q4", row)
+    assert out["total_assets"] != 10.0 and out["total_liabilities"] == 6.0
+
+
+def test_a_missing_asset_total_is_not_worked_out(catalogue):
+    from catalogue import snapshots
+    correct(total_equity=99782282.3, total_liabilities=38823840.7)
+    row = {"form": "NSBU", "quarter": 0, "total_assets": None, "total_equity": 1.0, "total_liabilities": 1.0}
+    assert snapshots._apply_registered_financial_corrections("CBSK", "2021Q4", row)["total_assets"] is None
+
+
+def test_the_fourth_quarter_shows_the_corrected_balance_too(catalogue):
+    right = [(code, label, begin, 138606123.0 if code == 400 else 99782282.3 if code == 480 else 38823840.7 if code == 600 else end)
+             for code, label, begin, end in CBSK_2021]
+    for quarter in (2, 3):
+        cache_form(2021, quarter, right)
+    cache_form(2021, 0, CBSK_2021)
+    stale_liabilities("row")
+    assert shown("quarterly", "2021Q4") == [None, None, None]
+    correct(total_assets=138606123.0, total_equity=99782282.3)
+    assert shown("quarterly", "2021Q4") == pytest.approx([138606123e3, 99782282.3e3, 38823840.7e3])

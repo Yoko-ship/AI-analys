@@ -62,6 +62,30 @@ def _correction_period(row: dict[str, Any]) -> str | None:
     return f"{year}Q{quarter or 4}"
 
 
+def _close_corrected_balance(row: dict[str, Any], replaced: dict[str, Any], corrected: set[str]) -> None:
+    """Move the third balance total with the two an administrator corrected.
+
+    A parse that cannot read a side fills it from the other two, and so do the
+    feed's rows: CBSK 2021 kept liabilities of 3 882 384 070, its assets less
+    its equity while both stood ×100. With those two corrected the leftover
+    contradicts them and the page withheld the whole corrected balance. A total
+    that did not balance with the replaced amounts says something of its own
+    and is left for the mismatch check.
+    """
+    left = [field for field in _CORRECTION_BALANCE_KEYS if field not in corrected]
+    if len(left) != 1 or (left == ["total_assets"] and replaced["total_assets"] is None):
+        return  # a missing asset total is never derived (server.company.financials._close_balance_by_identity)
+    assets, equity, liabilities = (replaced[f] for f in ("total_assets", "total_equity", "total_liabilities"))
+    if replaced[left[0]] is not None and (None in (assets, equity, liabilities)
+                                       or catalogue_fields.balance_mismatch(assets, equity, liabilities)):
+        return
+    assets, equity, liabilities = (row.get(f) for f in ("total_assets", "total_equity", "total_liabilities"))
+    value = {"total_assets": lambda: equity + liabilities, "total_equity": lambda: assets - liabilities,
+             "total_liabilities": lambda: assets - equity}[left[0]]()
+    row[left[0]] = value
+    row["balance"] = {**(row.get("balance") or {}), _CORRECTION_BALANCE_KEYS[left[0]]: value}
+
+
 def _apply_registered_financial_corrections(
 
         ticker: str, period: str | None, row: dict[str, Any], *,
@@ -142,6 +166,8 @@ def _apply_registered_financial_corrections(
 
         approved = {}
 
+    replaced = {field: row.get(field) for field in _CORRECTION_BALANCE_KEYS}
+
     for field, value in approved.items():
 
         row[field] = value
@@ -161,6 +187,8 @@ def _apply_registered_financial_corrections(
         if isinstance(field_periods, dict):
 
             field_periods.pop(field, None)
+
+    _close_corrected_balance(row, replaced, set(approved))
 
     if approved:
 
