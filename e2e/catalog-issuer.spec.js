@@ -165,22 +165,36 @@ test('«Коэффициенты» name the twelve months, mark a wrong year as 
   await expect(issuer).not.toContainText(/оценка по|в пересчёте на год/);
 });
 
-for(const language of ['ru','uz','en'])for(const width of [360,390,1440])test(`the reason behind every dash of the tiles opens within the screen (${language}, ${width}px)`,async({page})=>{
-  // Two income lines missing: dashes in both columns of the phone's tiles.
-  const view=v=>{for(const code of ['F2010','F2270'])v.lines[code]=v.lines[code].map(()=>null);v.hist=v.hist.map(h=>({...h,gm:null,nm:null,roe:null}));if(v.twelve)for(const k of ['gm','nm','roe'])v.twelve.metrics[k]={value:null,status:'no_data',marks:[]};return v;};
-  await setup(page,{width,language,view});
-  const signs=page.locator('.kpis-8 button.why');
-  expect(await signs.count()).toBeGreaterThanOrEqual(4);
+// Opens every sign found and checks its words from edge to edge: on the screen, and nothing over them or cutting them off.
+async function readsWhole(page,signs){
+  const {width,height}=page.viewportSize(),words=page.locator('.dqpop');
   for(const sign of await signs.all()){
     await sign.click();
-    const words=page.locator('.kpis-8 .dqpop');
     await expect(words).toHaveCount(1);
     const box=await words.boundingBox();
-    expect(box.x).toBeGreaterThanOrEqual(0);
-    expect(box.x+box.width).toBeLessThanOrEqual(width);
-    await sign.press('Escape');
+    expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(width);
+    expect(box.y).toBeGreaterThanOrEqual(0);expect(box.y+box.height).toBeLessThanOrEqual(height);
+    expect(box.height).toBeGreaterThan(24);
+    expect(await words.evaluate(el=>{const r=el.getBoundingClientRect();return [[.5,.5],[.1,.1],[.9,.1],[.1,.9],[.9,.9]].every(([x,y])=>document.elementFromPoint(r.left+r.width*x,r.top+r.height*y)===el);})).toBe(true);
+    await sign.click();
     await expect(words).toHaveCount(0);
   }
+}
+
+for(const language of ['ru','uz','en'])for(const width of [360,390,1440])test(`the reason behind every dash and «почему» of the overview reads whole (${language}, ${width}px)`,async({page})=>{
+  // Two income lines missing: dashes in both columns of the phone's tiles; two years without them, so the charts say why.
+  const view=v=>{for(const code of ['F2010','F2270'])v.lines[code]=v.lines[code].map((x,i)=>i>1&&i<v.lines[code].length-1?x:null);v.hist=v.hist.map(h=>({...h,gm:null,nm:null,roe:null}));if(v.twelve)for(const k of ['gm','nm','roe'])v.twelve.metrics[k]={value:null,status:'no_data',marks:[]};return v;};
+  await setup(page,{width,language,view});
+  const tiles=page.locator('.kpis-8 button.why'),charts=page.locator('.charts .miss button.why');
+  expect(await tiles.count()).toBeGreaterThanOrEqual(4);expect(await charts.count()).toBeGreaterThanOrEqual(1);
+  await readsWhole(page,tiles);await readsWhole(page,charts);
+});
+
+for(const width of [390,1440])test(`every mark of the quality table reads whole, the last row's too (${width}px)`,async({page})=>{
+  await setup(page,{width,func:'DQ'});
+  const marks=page.locator('button.dqc');
+  await expect(marks.first()).toBeVisible();
+  await readsWhole(page,marks);
 });
 
 test('statements, conclusion and dividends read as in the prototype',async({page})=>{

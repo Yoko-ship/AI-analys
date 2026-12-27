@@ -1,5 +1,6 @@
 /** Small pieces every tab of the issuer page shares. */
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { downloadCsv } from '../../../shared/TerminalTables.jsx';
 import { saveWorkbook } from '../../../lib/xlsx.js';
 import { logTerminalEvent } from '../../../lib/terminalJournal.js';
@@ -12,21 +13,31 @@ import { dated, statementSheet } from './sheets.js';
 import { isTwelve, metricAxis, metricCell, whyMissing, whyNoLine } from './reasons.js';
 import { PART_COLOR, amountIn, axisLabel, bridgeX, kpiSize, nf, perShare, share, signed, whole } from './model.js';
 
-/** The words that open under a tapped sign, moved sideways as far as it takes to stay on the screen and inside a scrolled table. */
+const GAP = 6, EDGE = 8;
+/**
+ * The words that open at a tapped sign. They are drawn on the page itself, not
+ * inside the sign: a scrolled table or a strip of charts would cut them off.
+ * Under the sign, above it where there is more room, always within the screen.
+ */
 export function Popover({ children }) {
-  const box = React.useRef(null);
+  const mark = React.useRef(null), box = React.useRef(null), [page, setPage] = React.useState(null);
+  React.useLayoutEffect(() => setPage(mark.current.closest('.uzc') || document.body), []);
   React.useLayoutEffect(() => {
-    const el = box.current, r = el.getBoundingClientRect();
-    let left = 0, right = document.documentElement.clientWidth;
-    for (let up = el.parentElement; up; up = up.parentElement) {
-      if (getComputedStyle(up).overflowX === 'visible') continue;
-      const edge = up.getBoundingClientRect();
-      left = Math.max(left, edge.left); right = Math.min(right, edge.right);
-    }
-    const shift = Math.max(left + 8 - r.left, Math.min(0, right - 8 - r.right));
-    el.style.setProperty('--shift', `${shift}px`);
-  }, []);
-  return <span ref={box} className="dqpop" role="tooltip">{children}</span>;
+    if (!page) return undefined;
+    const place = () => {
+      const el = box.current, sign = mark.current.parentElement.getBoundingClientRect(), { clientWidth, clientHeight } = document.documentElement;
+      el.style.maxHeight = '';
+      const below = clientHeight - EDGE - sign.bottom - GAP, above = sign.top - GAP - EDGE, up = el.offsetHeight > below && above > below;
+      el.style.maxHeight = `${Math.max(up ? above : below, 0)}px`;
+      el.style.top = `${up ? sign.top - GAP - el.offsetHeight : sign.bottom + GAP}px`;
+      el.style.left = `${Math.max(EDGE, Math.min(clientWidth - EDGE - el.offsetWidth, sign.left + (sign.width - el.offsetWidth) / 2))}px`;
+    };
+    place();
+    const moved = e => { if (e.target !== box.current) place(); };
+    window.addEventListener('scroll', moved, true); window.addEventListener('resize', place);
+    return () => { window.removeEventListener('scroll', moved, true); window.removeEventListener('resize', place); };
+  }, [page]);
+  return <><i ref={mark} style={{ display: 'none' }} />{page && createPortal(<span ref={box} className="dqpop" role="tooltip">{children}</span>, page)}</>;
 }
 
 /** A dash or a mark that says why: the words on hover, and on a tap where there is none. */
