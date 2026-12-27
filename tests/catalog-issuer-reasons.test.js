@@ -110,3 +110,11 @@ test('the year an old record stands on carries its mark where the page opens on 
   assert.deepEqual([metricCell(co, 'roe', 1, '%').notes, metricCell(co, 'er', 2, '%').notes], [[], []], 'other years and the balance of another day keep none');
   assert.deepEqual(metricCell(cbsk({ twelve: { ...twelve, old: false }, hist: [{}, {}, { roe: 16.8 }, {}], dq: [], bad: {} }), 'roe', 2, '%').notes, []);
 });
+
+test('an empty figure of the last full year blames that year, not the newer balance beside it (UZML, UZMK)', () => {
+  const twelve = { end: '2026-09-30', base: { kind: 'last_year', year: 2022, end: '2022-12-31' }, metrics: { nm: { value: null, status: 'no_data', marks: ['no_data'] } } };
+  const co = cbsk({ twelve, dq: [], bad: {}, held: { F2270: [2, 3] }, lines: { ...cbsk().d, F2270: [1, 2, null, null] }, hist: [{}, {}, {}, {}] });
+  assert.match(whyMissing(co, 'nm', 3), /^Строки отчёта за 2022 /);
+  assert.match(whyMissing(co, 'cr', 3), /9 мес\. 2026/, 'a figure of the balance still names the balance');
+  assert.match(whyMissing(co, 'rg', 3), /за полный год/, 'growth keeps its own words');
+});

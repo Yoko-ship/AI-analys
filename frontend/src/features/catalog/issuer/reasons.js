@@ -80,6 +80,9 @@ export function whyMissing(co, k, i) {
   if (has) return has.code === 'report_unreadable' ? t('Отчёт за {p} есть, но цифры не прочитаны', { p }) : t('Отчёта за {p} нет', { p });
   const m = markOf(co, k, i);
   if (m && !['ok', 'no_data'].includes(statusOf(m))) return markReasons(m, lang());
+  // Beside a newer balance the profit is the last full year's: it is that report that lacks the figure.
+  const year = isFallback(co, i) && !BALANCE.has(k) && !GROWTH[k] ? co.grid.keys.indexOf(String(co.twelve.base?.year)) : -1;
+  if (year >= 0 && year !== i) return whyMissing(co, k, year);
   const flow = FLOW_ONLY.has(k);
   if (!flow) {
     if (co.spoiled?.[i]) return spoiledShort(co, i);
