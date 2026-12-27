@@ -172,8 +172,11 @@ async function readsWhole(page,signs){
     // Swiped to the middle first, as a person would: left to itself the click parks the sign under a bar
     // or the table's pinned column, and a page still settling can move it back there.
     await expect(async()=>{
-      await sign.evaluate(el=>el.scrollIntoView({block:'center',inline:'end'}));
-      await sign.click({timeout:1000});
+      if(await sign.getAttribute('aria-expanded')!=='true'){ // a tap that landed late is not repeated: it would close the words
+        await sign.evaluate(el=>el.scrollIntoView({block:'center',inline:'end'}));
+        await sign.click({timeout:1000}).catch(()=>{});
+      }
+      await expect(sign).toHaveAttribute('aria-expanded','true',{timeout:500});
     }).toPass({timeout:15000});
     await expect(words).toHaveCount(1);
     const box=await words.boundingBox();
@@ -181,7 +184,7 @@ async function readsWhole(page,signs){
     expect(box.y).toBeGreaterThanOrEqual(0);expect(box.y+box.height).toBeLessThanOrEqual(height);
     expect(box.height).toBeGreaterThan(24);
     expect(await words.evaluate(el=>{const r=el.getBoundingClientRect();return [[.5,.5],[.1,.1],[.9,.1],[.1,.9],[.9,.9]].every(([x,y])=>document.elementFromPoint(r.left+r.width*x,r.top+r.height*y)===el);})).toBe(true);
-    await sign.click();
+    await sign.press('Enter');
     await expect(words).toHaveCount(0);
   }
 }
