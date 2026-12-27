@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
-import { BMX, MX, company } from '../frontend/src/features/catalog/issuer/model.js';
+import { BMX, MX, company, fmtRatio } from '../frontend/src/features/catalog/issuer/model.js';
 import { cellPeriod, cellYear, columnHead, isTwelve, metricAxis, metricCell, peerCell, spoiledShort, spoiledStory, whyMissing, whyNoLine } from '../frontend/src/features/catalog/issuer/reasons.js';
 import { setLang } from '../frontend/src/features/catalog/issuer/i18n.js';
 
@@ -133,4 +133,20 @@ test('a bank with a sound balance never hears that it is missing (AGBA, IPTB)', 
   assert.match(whyMissing(bank, 'lg', 1), /за предыдущий год цифр нет/, 'loans are a checked line, not a filed one');
   assert.match(whyMissing(bank, 'tdsh', 2), /«Срочные депозиты[^»]*» стоит ноль/);
   assert.match(whyMissing(bank, 'tdsh', 3), /нет строки «Срочные депозиты/);
+});
+
+test('twelve months without last year\'s line blame last year\'s report (UZHM), and a refused line is named as such (BRBN 2024)', () => {
+  const co = company('UZHM', { kind: 'industry', grid: GRID, badBal: [false, false, false, false],
+    lines: { F1480: [1, 1, 1, 1], F1400: [2, 2, 2, 2], F2010: [10, 20, null, 40], F2100: [1, 1, null, 4], F2180: [-1, -1, null, -4], F2270: [1, 2, null, 4] },
+    hist: [{}, {}, {}, {}], twelve: { end: '2026-09-30', base: { ...base, year: 2023 }, metrics: { ic: { value: null, status: 'no_data', marks: ['no_data'] } } } });
+  const why = whyMissing(co, 'ic', 3);
+  assert.match(why, /2022/); assert.doesNotMatch(why, /не хватает данных/);
+  const bank = company('BRBN', { kind: 'bank', grid: GRID, badBal: [false, false, false, false], hist: [{}, {}, {}, {}], held: { NE: [1] },
+    lines: { II: [1, 2, 3, 4], IE: [1, 2, 3, 4], NI: [1, 2, 3, 4], NE: [1, null, 3, 4], OPX: [1, 2, 3, 4], E: [1, 1, 1, 1], A: [2, 2, 2, 2] } });
+  for (const k of ['cir', 'nis']) assert.match(whyMissing(bank, k, 1), /противоречат/);
+});
+
+test('only P/E is cut at 100: P/B reads the same as on every other page (UZMT)', () => {
+  assert.equal(fmtRatio(412, '×', 'pe'), '>100');
+  assert.match(fmtRatio(4622.5, '×', 'pb'), /4.?623/);
 });

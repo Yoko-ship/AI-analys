@@ -185,6 +185,8 @@ def overlay(multiples: dict[str, Any], record: dict | None, fin: dict | None = N
                 if name == 'pe' and metric is not multiples['pe']:  # the row's own label is the profit's
                     out.update(base_period=metric['base_period'], base_months=12)
                 stale = old if months == base else periods.old(months, date.fromisoformat(record['end']), today or date.today())
+            if at_date and metric.get('value') is None and record.get('equity') is not None:
+                balance = {'kind': 'date', 'end': record['end']}  # what is lacking stands beside the record's balance, not the row's (YGSY)
             out[name] = _shown(metric, _judge(name, metric, old_balance if at_date else stale, loss=loss, period=at_date or months is not None, refused=refused), balance if at_date else months)
     for name, code in FROM_RECORD.items():
         metric, own = multiples.get(name), record['metrics'].get(code)

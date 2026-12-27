@@ -222,6 +222,8 @@ def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict]
     fin = periods.settle(fin)
     flows12 = fundamentals.twelve_month_flows(fin, tuple(MARKET[kind].values()))
     base = _last_year_held(_base(raw, fin, flows12['methods']), kind, years, int(raw['end'][:4]))
+    if base and base['kind'] == 'last_year' and years and base['year'] < min(years):
+        base = None  # the row's only full year is older than the history the site holds (UZMT: 2019)
     latest = date.fromisoformat(raw['end'])
     old, old_balance = periods.old(base, latest, today), periods.is_old(latest, today)
     out = {'kind': kind, 'end': raw['end'], 'base': base, 'old': old, 'old_balance': old_balance, 'flows': {}, 'average': {}, 'metrics': {}}

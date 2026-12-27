@@ -157,3 +157,17 @@ def test_the_records_checked_balance_decides_on_the_same_day():
     # What the auditor or a check of the row took off stays off.
     held = {'pb': {**row['pb'], 'value': None, 'status': 'audit_blocked', 'calculation_status': 'DATA_CONFLICT'}}
     assert market.overlay(held, rec, NINE, TODAY)['pb']['value'] is None
+
+
+def test_a_full_year_older_than_the_history_stands_for_nothing():
+    """UZMT: beside nine months of 2025 the row's only full year is 2019, which no page holds."""
+    fin = {**NINE, 'prior': None, 'annual': {'year': 2019, 'quarter': 0, 'net_income': 5.0}}
+    assert twelve.record('industry', {**RAW, 'flows': {}}, fin, {2026: {'np': 1.0}, 2024: {'np': None}}, TODAY)['base'] is None
+
+
+def test_a_figure_without_a_share_count_names_the_balance_the_others_stand_on():
+    """YGSY: equity to assets is of June 2025, book value beside it said December."""
+    rec = {'end': '2025-06-30', 'base': None, 'old': True, 'old_balance': True, 'flows': {}, 'year_flows': {}, 'metrics': {}, 'equity': 5.0, 'assets': 9.0, 'balance_refused': False}
+    row = {'bvps': {'value': None, 'status': 'no_share_count', 'calculation_status': 'NO_DATA', 'inputs': {}}}
+    got = market.overlay(row, rec, {'year': 2025, 'quarter': 0, 'period_months': 12, 'net_income': 1.0}, TODAY)['bvps']
+    assert (got['mark'], got['period']['end']) == ('no_shares', '2025-06-30')

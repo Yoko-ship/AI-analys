@@ -61,6 +61,7 @@ def test_a_full_year_has_the_catalogues_returns_and_the_rules_of_the_price():
     got = twelve.yearly(CELLS, TNBN, {'net_income': 5.0, 'total_equity': 9.0}, '2025-12-31')
     assert (got['roe']['value'], got['roa']['value'], got['cost_income']['mark']) == (1.24, 0.13, 'no_data')
     assert (got['pe']['mark'], got['pe']['twelve'], 'base_period' in got['pe']) == ('over_100', {'kind': 'year', 'year': 2025, 'end': '2025-12-31'}, False)
+    assert 'base_period' not in twelve.yearly({'pe': {'value': None, 'status': 'stale_period', 'base_period': '2023A'}}, TNBN, {}, '2025-12-31')['pe']
     loss = twelve.yearly(CELLS, TNBN, {'net_income': -5.0, 'total_equity': -9.0}, '2025-12-31')
     assert (loss['pe']['mark'], loss['pb']['mark']) == ('loss', 'negative_equity')
 

@@ -51,8 +51,8 @@ export const dfmt = (s, y = true) => { if (!s) return '—'; const [Y, M, D] = S
 /** An amount per share: whole from 1000, two decimals, and below a tenth its first two digits rather than «0». */
 export const perShare = v => v == null ? '—' : Math.abs(v) >= 1000 ? whole(v)
   : minus(v.toLocaleString(loc(), Math.abs(v) < 0.1 ? { maximumSignificantDigits: 2 } : { maximumFractionDigits: 2 }));
-/** A ratio: «>100» for a tiny-profit P/E or P/B, whole from 100, else one or two decimals. */
-export const fmtRatio = (v, u, k) => v == null ? '—' : (k === 'pe' || k === 'pb') && v >= 100 ? '>100' : Math.abs(v) >= 100 ? whole(v) : nf(v, u === '×' ? 2 : 1);
+/** A ratio: «>100» for a tiny-profit P/E (ТЗ §5 names no other), whole from 100, else one or two decimals. */
+export const fmtRatio = (v, u, k) => v == null ? '—' : k === 'pe' && v > 100 ? '>100' : Math.abs(v) >= 100 ? whole(v) : nf(v, u === '×' ? 2 : 1);
 /** A percentile as the page says it: «70%». */
 export const share = v => v == null ? '' : `${roundedDisplayValue(v)}%`;
 

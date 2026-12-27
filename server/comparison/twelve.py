@@ -71,12 +71,12 @@ def yearly(cells: dict[str, dict], record: dict, fin: dict, end: str) -> dict[st
         if key in cells and cells[key].get('value') is not None:
             judged = status.judge(key, cells[key]['value'])
             out[key] = _cell(cells[key], judged['value'], judged['status'], judged['marks'], {'kind': 'date', 'end': end} if key == 'pb' else year, cells[key].get('formula'))
-            out[key].pop('base_period', None)
     if 'pe' in cells and profit is not None and profit < 0:
         out['pe'] = _cell(cells['pe'], None, status.LOSS, [status.LOSS], year)
     if 'pb' in cells and equity is not None and equity <= 0:
         out['pb'] = _cell(cells['pb'], None, status.NEGATIVE_EQUITY, [status.NEGATIVE_EQUITY], None)
-    return out
+    # The column names its year; «2025A» is the calculation's own code.
+    return {**out, **{key: {k: v for k, v in out[key].items() if k != 'base_period'} for key in PRICED if key in out}}
 
 
 def refuse(cells: dict[str, dict], record: dict | None, end: str) -> dict[str, dict]:

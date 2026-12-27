@@ -38,7 +38,7 @@ export const markOf = (co, k, i) => {
 const FROM = {
   industry: { rg: ['F2010'], gm: ['F2010', 'F2030'], om: ['F2010', 'F2100'], nm: ['F2010', 'F2270'], roe: ['F2270', 'F1480'], roa: ['F2270', 'F1400'],
     de: ['F1770', 'F1480'], er: ['F1480', 'F1400'], cr: ['F1390', 'F1600'], ic: ['F2100', 'F2180'], at: ['F2010', 'F1400'] },
-  bank: { nim: ['II', 'IE'], yiea: ['II'], yl: ['IL', 'NL'], cof: ['IE', 'L'], spr: ['IL', 'IE'], nis: ['NI', 'II', 'IE'], cir: ['OPX', 'II', 'IE'], roe: ['NP', 'E'], roa: ['NP', 'A'],
+  bank: { nim: ['II', 'IE'], yiea: ['II'], yl: ['IL', 'NL'], cof: ['IE', 'L'], spr: ['IL', 'IE'], nis: ['NI', 'NE', 'II', 'IE'], cir: ['OPX', 'II', 'IE', 'NI', 'NE'], roe: ['NP', 'E'], roa: ['NP', 'A'],
     cor: ['PR', 'NL'], res: ['RES'], de: ['L', 'E'], iea: ['A'], ldr: ['NL', 'DEP'], dsh: ['DEP', 'L'], tdsh: ['TD', 'DEP'], er: ['E', 'A'], liq: ['CASH', 'CBU', 'IB', 'A'], lg: ['NL'], dg: ['DEP'] },
 };
 const GROWTH = { rg: 'F2010', lg: 'NL', dg: 'DEP' };
@@ -101,6 +101,11 @@ export function whyMissing(co, k, i) {
     return at(GROWTH[k], i - 1) === 0 ? t('Не с чем сравнить: за предыдущий год в отчёте стоит ноль') : t('Не с чем сравнить: за предыдущий год цифр нет');
   }
   const missing = lines.find(code => at(code, i) == null);
+  // Twelve months are built on last year's report too: with nothing missing here, it is that one that lacks the line (UZHM).
+  if (!missing && isTwelve(co, i) && co.twelve.base?.kind === 'ttm' && !BALANCE.has(k)) {
+    const last = co.grid.keys.indexOf(String(co.twelve.base.year - 1));
+    if (last >= 0 && lines.some(code => at(code, last) == null)) return whyMissing(co, k, last);
+  }
   if (lines.some(code => isHeld(co, code, i))) return t('Строки отчёта за {p} противоречат друг другу, поэтому показатель не считается', { p });
   if (k === 'gm' && missing === 'F2030') return t('Компания не выделяет себестоимость продаж в отчёте. Показатель посчитать нельзя.');
   if (k === 'ic' && (missing === 'F2180' || (!missing && !co.g('F2180', i)))) return t('В отчёте за {p} нет процентных расходов, поэтому покрытие процентов не считается', { p });
