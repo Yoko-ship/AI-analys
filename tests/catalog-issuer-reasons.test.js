@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { BMX, MX, company } from '../frontend/src/features/catalog/issuer/model.js';
-import { cellPeriod, cellYear, columnHead, isTwelve, metricAxis, metricCell, peerCell, spoiledShort, spoiledStory, whyMissing } from '../frontend/src/features/catalog/issuer/reasons.js';
+import { cellPeriod, cellYear, columnHead, isTwelve, metricAxis, metricCell, peerCell, spoiledShort, spoiledStory, whyMissing, whyNoLine } from '../frontend/src/features/catalog/issuer/reasons.js';
 import { setLang } from '../frontend/src/features/catalog/issuer/i18n.js';
 
 // ISSUER_VIEWS: payloads of every issuer, for a check on live data; else the browser fixture's six.
@@ -88,4 +88,25 @@ test('a column whose profit is an older year is headed by its balance date, and 
   assert.equal(cellPeriod(now, 'er', 3), 'на 30.09.2026');
   assert.equal(cellYear(now, 'nm', 3), null);
   assert.equal(columnHead(now, 2), metricAxis(now, 2));
+});
+
+test('a line that was filed and refused is never called missing (UZMK, UZML 2025)', () => {
+  const lines = { ...cbsk().d, F2270: [1, 2, null, 4], F2010: [10, 20, null, 40], F1480: [88817, 90000, 114448, 120000] };
+  const refused = cbsk({ lines: { ...lines, F2010: [10, 20, 30, 40] }, held: { F2270: [2] }, dq: [], bad: {} });
+  for (const k of ['nm', 'roe', 'roa']) assert.match(whyMissing(refused, k, 2), /противоречат друг другу/, k);
+  assert.match(whyNoLine(refused, 'F2270', 2), /не сходится с другими/);
+  const unread = cbsk({ lines, plFiled: [true, true, false, true], dq: [], bad: {} });
+  for (const k of ['nm', 'roe']) assert.match(whyMissing(unread, k, 2), /^Отчёта о финансовых результатах за 2022 у нас ещё нет/, k);
+  assert.match(whyNoLine(unread, 'F2270', 2), /у нас ещё нет/);
+  const absent = cbsk({ lines: { ...lines, F2010: [10, 20, 30, 40] }, plFiled: [true, true, true, true], dq: [], bad: {} });
+  assert.match(whyMissing(absent, 'nm', 2), /нет строки «Чистая прибыль»/, 'a line the company left out is still named');
+});
+
+test('the year an old record stands on carries its mark where the page opens on it (QZSM 2023)', () => {
+  const twelve = { end: '2026-09-30', old: true, base: { kind: 'last_year', year: 2022, end: '2022-12-31' },
+    metrics: { roe: { value: 16.8, status: 'old_report', marks: ['old_report'] }, er: { value: 40, status: 'old_report', marks: ['old_report'] } } };
+  const co = cbsk({ twelve, hist: [{ roe: 1 }, { roe: 2 }, { roe: 16.8, er: 30 }, { roe: 16.8 }], dq: [], bad: {} });
+  assert.deepEqual(metricCell(co, 'roe', 2, '%').notes, ['Старый отчёт']);
+  assert.deepEqual([metricCell(co, 'roe', 1, '%').notes, metricCell(co, 'er', 2, '%').notes], [[], []], 'other years and the balance of another day keep none');
+  assert.deepEqual(metricCell(cbsk({ twelve: { ...twelve, old: false }, hist: [{}, {}, { roe: 16.8 }, {}], dq: [], bad: {} }), 'roe', 2, '%').notes, []);
 });

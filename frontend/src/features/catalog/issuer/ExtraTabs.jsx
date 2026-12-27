@@ -275,7 +275,7 @@ function CalcChecks({ ctx }) {
   const say = ({ check, state, args: a = {} }) => {
     if (state === 'pending') return t('Проверка ещё не запускалась');
     const f = v => v == null ? '—' : ctx.f(v);
-    return t(CALC[check][1][state] || CALC[check][1].ok, { p: periodLabel(C.base, lang()), r: f(a?.reserves), o: f(a?.other_income), u: ctx.UC, d: a?.end ? dfmt(a.end) : '',
+    return t((state === 'ok' && a?.deducted && CALC[check][1].deducted) || CALC[check][1][state] || CALC[check][1].ok, { p: periodLabel(C.base, lang()), r: f(a?.reserves), o: f(a?.other_income), u: ctx.UC, d: a?.end ? dfmt(a.end) : '',
       m: (a?.metrics || []).map(k => t(metricName(bank, k))).join(', ') });
   };
   return <div className="card box" data-testid="calc-checks">{head}<ul className="ccl">{C.checks.filter(x => CALC[x.check]).map(x => { const [sign, color, word] = CALC_STATE[x.state] || CALC_STATE.pending;

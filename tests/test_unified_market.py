@@ -150,3 +150,26 @@ def test_the_row_is_labelled_by_the_profit_its_pe_was_counted_on():
     given = {'pe': priced(4.097, 41719485000.0), 'base_period': '2025A', 'base_months': 12}
     assert market.overlay(given, record(flows={'np': 45609.286}), cbsk(), date(2026, 12, 26))['base_period'] == '2025A + 9М2026 − 9М2025'
     assert market.overlay(given, record(flows={}), cbsk(), date(2026, 12, 26))['base_period'] == '2025A'
+
+
+def withheld_by(code, profit, field='net_income'):
+    """P/E the size checks of a statement took down, as `fundamentals` leaves it."""
+    said = {'field': field, 'code': code, 'reason': 'слова'}
+    pe = {'value': None, 'status': 'unverified', 'calculation_status': 'DATA_CONFLICT', 'inputs': {'issuer_market_cap': 5e10, 'ttm_net_income': profit}}
+    return {**multiples(pe=pe), 'validation': {'valid': False, 'findings': [said]}}
+
+
+def test_a_loss_larger_than_the_revenue_is_a_loss_not_a_broken_report():
+    # UZML 2025: a loss of 472 mln on a revenue of 187 mln; the catalogue has no income statement of that year.
+    assert market.overlay(withheld_by('net_gt_revenue', -472466600.0), record())['pe']['mark'] == 'loss'
+
+
+def test_only_the_size_of_a_loss_is_forgiven():
+    # MXUS: a profit above the revenue stays under check, and so does a loss read beside another broken line.
+    assert market.overlay(withheld_by('net_gt_revenue', 952200.0), record())['pe']['mark'] == 'report_error'
+    assert market.overlay(withheld_by('gross_gt_revenue', -5.0, 'gross_profit'), record())['pe']['mark'] == 'report_error'
+    assert market.overlay(withheld_by('net_gt_revenue', -5.0), record(flows={'np': 7.0}))['pe']['mark'] == 'report_error', "the record's own profit is the one that counts"
+    # The auditor's own refusal is not one of size.
+    taken = {**withheld_by('net_gt_revenue', -5.0)}
+    taken['pe'] = {**taken['pe'], 'status': 'audit_blocked'}
+    assert market.overlay(taken, record())['pe']['mark'] == 'report_error'

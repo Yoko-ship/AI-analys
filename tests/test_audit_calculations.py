@@ -123,3 +123,11 @@ def test_a_ratio_shown_clean_over_a_balance_that_does_not_close():
     assert [f.metric for f in registry()['FIN-17'](ctx)] == ['unmarked:2021A']
     page['bad'] = ['2021A']
     assert list(registry()['FIN-17'](ctx)) == []
+
+
+def test_a_pe_shown_as_above_a_hundred_is_not_a_figure_without_a_mark():
+    # GRBK, KFSK: the pages say «>100×», the word the range rule asks for.
+    from audit import checks
+    row = lambda t, value, *marks: {'ticker': t, 'pe': {'value': value, 'status': 'ok', 'marks': list(marks)}}
+    ctx = AuditContext(published_multiples=[row('SAID', 3636.9, 'over_100'), row('BARE', 3636.9), row('OLD', 3636.9, 'old_report'), row('LOW', 0.01, 'over_100')])
+    assert {f.ticker for f in checks.registry()['MUL-07'](ctx)} == {'BARE', 'OLD', 'LOW'}

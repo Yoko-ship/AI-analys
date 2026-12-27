@@ -57,3 +57,26 @@ def test_twelve_month_sums_take_the_average_rate_of_their_twelve_months(monkeypa
     rates = [{'flow': 1, 'stock': 1}, {'flow': 4, 'stock': 2}, {'flow': 5, 'stock': 10, 'flow12': 13}]
     me = c.convert_compare(v, rates)['years'][2]['at']['AAA']
     assert (me['rev'], me['ebitda'], me['eq']) == (10.0, 5.0, 12.0)
+
+
+def test_a_price_multiple_is_compared_over_the_same_twelve_months_too():
+    group = {x.ticker: x for x in (issuer('AAA', 12.0), issuer('BBB', 8.0, kind='last_year', end='2025-12-31'), issuer('CCC', 10.0), issuer('DDD', 9.0))}
+    row = lambda pe, end: {'pe': pe, 'pb': 1.0, 'ep': 100 / pe, 'unified': {'pe_end': end}}
+    market = {'AAA': row(9.0, '2026-09-30'), 'BBB': row(5.0, '2025-12-31'), 'CCC': row(7.0, '2026-09-30'), 'DDD': row(20.0, '2026-09-30')}
+    v = c.compare_view(group['AAA'], 's', group, dict.fromkeys(group, 's'), market)
+    at = v['years'][2]['at']
+    assert at['BBB']['pe'] is None and at['BBB']['ep'] is None and at['BBB']['pb'] == 1.0
+    assert at['BBB']['marks']['pe'] == {'value': 5.0, 'status': 'other_period'}
+    pe = v['sel'][2]['pools']['all']['rows']['pe']
+    assert (pe['mv'], pe['pmed']) == (9.0, 13.5), 'the median is of the two over the same months'
+    # An issuer on its full year is compared with the others of that year.
+    own = c.compare_view(group['BBB'], 's', group, dict.fromkeys(group, 's'), market)
+    y = own['years'][own['live']]['at']
+    assert y['BBB']['pe'] == 5.0 and y['AAA']['marks']['pe']['status'] == 'other_period'
+
+
+def test_a_multiple_missing_for_want_of_a_line_does_not_blame_the_price():
+    group = {x.ticker: x for x in (issuer('AAA', 12.0), issuer('BBB', 8.0), issuer('CCC', 10.0))}
+    blank = lambda code: {'pe': 9.0, 'pb': None, 'metric_reasons': {'pb': {'code': code}}}
+    at = c.compare_view(group['AAA'], 's', group, dict.fromkeys(group, 's'), {'AAA': blank('MISSING_FINANCIALS'), 'BBB': blank('PRICE_UNAVAILABLE'), 'CCC': {'pb': 1.0}})['years'][2]['at']
+    assert at['AAA']['marks']['pb'] == {'value': None, 'status': 'no_data'} and 'pb' not in (at['BBB'].get('marks') or {}) and at['CCC']['pb'] == 1.0

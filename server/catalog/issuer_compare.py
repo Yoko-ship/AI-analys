@@ -111,6 +111,11 @@ def peer_at(group: dict[str, m.Issuer], kind, i, market, cbu=None, end=None, own
             h = _over_twelve(co, h, hist[i - 1] if i else {}, end)
         h = _counted(co, h, i, end)
         priced = {k: v for k, v in (mk.get('marks') or {}).items() if k in MARKET or k == 'ep'}
+        if end and (mk.get('unified') or {}).get('pe_end') not in (None, end):  # P/E of other twelve months, like ROE of them
+            priced |= {k: {'value': mk[k], 'status': 'other_period'} for k in ('pe', 'ep') if mk.get(k) is not None}
+        for k in ('pe', 'pb', 'ep'):  # no figure for want of a report's line, not of a price (UTGA's P/B)
+            if mk.get(k) is None and k not in priced and ((mk.get('metric_reasons') or {}).get(k) or {}).get('code') == 'MISSING_FINANCIALS':
+                priced[k] = {'value': None, 'status': status.NO_DATA}
         if priced:
             h = {**h, 'marks': {**(h.get('marks') or {}), **priced}}
         out[t] = {**h, **((cbu or {}).get(t) or {}), 'y': i, **{k: None if k in priced else mk.get(k) for k in ('pe', 'pb', 'dy')}}
@@ -277,7 +282,7 @@ def chord_years(co, sel, ms):
 # ------------------------------------------------------------- «Аналоги»
 def _row(at, t, market):
     mk = market.get(t) or {}
-    return {**at[t], 'ep': mk.get('ep'), 'cagr': mk.get('cg5')}
+    return {**at[t], 'ep': None if 'ep' in (at[t].get('marks') or {}) else mk.get('ep'), 'cagr': mk.get('cg5')}
 
 
 def industry_peers(co, at, same, every, market):

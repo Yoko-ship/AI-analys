@@ -24,6 +24,11 @@ def row_of(row: dict[str, Any], item: dict | None, record: dict, end: str | None
     compared over: a record over others keeps its figures under a mark."""
     out, marks = dict(row), {}
     other = end is not None and (record['base'] or {}).get('end') != end
+    pe_end = (((item or {}).get('pe') or {}).get('period') or {}).get('end')
+
+    def over_others(field, period):
+        """Whether a price multiple was counted on other twelve months than `end`; P/B stands on a balance."""
+        return end is not None and field != 'pb' and (period or {}).get('end') not in (None, end)
 
     def put(field, value, judged_as, counted, refuted=None, every=(), months=None):
         out[field] = value if counted else None
@@ -36,10 +41,15 @@ def row_of(row: dict[str, Any], item: dict | None, record: dict, end: str | None
         for field in PRICED:
             m = item.get(field) or {}
             if 'mark' in m:
+                if status.counted(m) and over_others(field, m.get('period')):
+                    put(field, m['value'], 'other_period', False)
+                    continue
                 put(field, m.get('value'), m['mark'], status.counted(m), m.get('refuted'), m.get('marks') or (), m.get('period') if field != 'pb' else None)
         pe = item.get('pe') or {}
         if 'mark' in pe:  # earnings to price: the same figure turned over, under the same words
-            put('ep', 100 / pe['value'] if pe.get('value') else None, pe['mark'], status.counted(pe), None, pe.get('marks') or (), pe.get('period'))
+            aside = status.counted(pe) and over_others('ep', pe.get('period'))
+            put('ep', 100 / pe['value'] if pe.get('value') else None, 'other_period' if aside else pe['mark'], status.counted(pe) and not aside, None,
+                () if aside else pe.get('marks') or (), None if aside else pe.get('period'))
     for field, code in FIELDS.items():
         judged = record['metrics'].get(code)
         if judged is not None and (field in row or field == 'cost_to_income'):
@@ -57,6 +67,7 @@ def row_of(row: dict[str, Any], item: dict | None, record: dict, end: str | None
             put(field, judged['value'], judged['status'], status.counted(judged), judged.get('refuted'))
     flows = record.get('flows') or {}
     return {**out, 'marks': marks, 'unified': {'base': record['base'], 'end': record['end'], 'balance_refused': bool(record.get('balance_refused')), 'refused_ends': list(record.get('refused_ends') or ()),
+                                              **({'pe_end': pe_end} if pe_end else {}),  # a comparison holds P/E to one period by it
                                               'net_profit': flows.get('NP', flows.get('np')), 'equity': record.get('equity')}}
 
 

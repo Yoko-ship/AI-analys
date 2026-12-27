@@ -23,7 +23,7 @@ def test_rows_take_the_markets_multiples_and_twelve_month_returns():
     # A marked figure is left out of the field every median reads and kept to be drawn.
     assert got['cost_of_risk'] is None and got['marks']['cost_of_risk'] == {'value': 16, 'status': 'one_off'}
     # The filed year's own amounts stay the year's; the twelve months stand beside them.
-    assert got['net_profit'] == 999 and got['unified'] == {'base': BASE, 'end': '2026-09-30', 'balance_refused': False, 'refused_ends': [], 'net_profit': 1701, 'equity': 13000}
+    assert got['net_profit'] == 999 and got['unified'] == {'base': BASE, 'end': '2026-09-30', 'balance_refused': False, 'refused_ends': [], 'pe_end': '2026-09-30', 'net_profit': 1701, 'equity': 13000}
     assert rows[0]['pe'] == 60
 
 
@@ -104,3 +104,20 @@ def test_a_figure_of_months_the_record_lacks_names_them_and_all_its_marks():
     records = {'A': {'kind': 'industry', 'end': '2025-09-30', 'base': None, 'old': True, 'metrics': {}, 'flows': {}, 'equity': None}}
     got = screener.overlay({'rows': [{'ticker': 'A', 'pe': 1}]}, {'items': [item('A', pe=pe)]}, records)['rows'][0]
     assert got['marks']['pe'] == {'value': 25823.2, 'status': 'over_100', 'marks': ['over_100', 'old_report'], 'period': own}
+
+
+def test_a_peers_price_multiples_of_other_months_are_not_compared_either():
+    # AGBA's P/E of 2025 was ranked beside P/E of twelve months to September 2026 (ТЗ §7).
+    old = {'kind': 'last_year', 'year': 2025, 'end': '2025-12-31'}
+    told = lambda v, period: {'value': v, 'mark': 'ok', 'marks': [], 'period': period}
+    balance = {'kind': 'date', 'end': '2026-09-30'}
+    records = {t: {'kind': 'industry', 'end': '2026-09-30', 'base': b, 'old': False, 'metrics': {}, 'flows': {}, 'equity': 1} for t, b in (('A', BASE), ('B', old))}
+    items = [item('A'), item('B', pe=told(50.0, old), ps=told(3.0, old), pb=told(0.5, balance))]
+    rows = [{'ticker': t, 'pe': 1, 'pb': 1, 'ps': 1, 'ep': 1} for t in 'AB']
+    a, b = screener.overlay({'rows': rows}, {'items': items}, records, BASE['end'])['rows']
+    assert (a['pe'], a['ps'], a['ep'], a['marks']) == (8.0, 2.0, 12.5, {})
+    assert (b['pe'], b['ps'], b['ep']) == (None, None, None) and b['pb'] == 0.5, 'P/B stands on the balance, not on the months'
+    assert b['marks']['pe'] == {'value': 50.0, 'status': 'other_period'} and b['marks']['ep']['value'] == 2.0
+    # The whole table has no one's twelve months to hold to: every P/E stays there, with its months beside it.
+    whole = screener.overlay({'rows': rows}, {'items': items}, records)['rows'][1]
+    assert whole['pe'] == 50.0 and whole['unified']['pe_end'] == '2025-12-31'

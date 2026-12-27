@@ -112,13 +112,25 @@ def _one_twelve_months(name: str, metric: dict, record: dict, fin: dict | None) 
             'calculation_status': 'CALCULATED' if value is not None else 'NOT_MEANINGFUL' if flow < 0 else 'NO_DATA'}, base
 
 
+def _loss_over_revenue(multiples: dict[str, Any]) -> bool:
+    """Whether P/E was held back only because the profit is out of proportion to
+    the revenue, and that profit is a loss: a company with next to no sales may
+    lose many times them, and a loss has no P/E whatever its size (UZML 2025)."""
+    pe = multiples.get('pe') or {}
+    earned = (pe.get('inputs') or {}).get('ttm_net_income')
+    if earned is None or earned >= 0 or pe.get('status') != fundamentals.STATUS_UNVERIFIED:
+        return False
+    findings = (multiples.get('validation') or {}).get('findings') or []
+    return {f['code'] for f in findings if f['field'] in fundamentals.MULTIPLE_INPUTS['pe']} == {'net_gt_revenue'}
+
+
 def overlay(multiples: dict[str, Any], record: dict | None, fin: dict | None = None, today: date | None = None) -> dict[str, Any]:
     """The issuer's multiples with the unified period and status; `fin` is the
     row they were counted from."""
     if not record:
         return multiples
     profit = _flows(record).get('NP', _flows(record).get('np'))
-    loss = profit is not None and profit < 0
+    loss = profit < 0 if profit is not None else _loss_over_revenue(multiples)
     out = {**multiples, 'balance_refused': bool(record.get('balance_refused'))}
     base, balance, old, old_balance = _counted_from(record, fin, today or date.today())
     for name in dict.fromkeys((*PRICED, *AT_DATE)):

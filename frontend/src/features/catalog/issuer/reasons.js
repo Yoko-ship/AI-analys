@@ -26,7 +26,13 @@ export const cellPeriod = (co, k, i) => !isTwelve(co, i) ? co.grid.short[i] : wh
 export const cellYear = (co, k, i) => !isFallback(co, i) || BALANCE.has(k) ? null : wholeYear(co, k, i) || (GROWTH[k] ? null : periodLabel(co.twelve.base, lang()));
 /** Growth and EBITDA exist for whole years only: beside twelve months, the year they are for (issuer_compare.WHOLE_YEAR). */
 export const wholeYear = (co, k, i) => co.kind !== 'bank' && isTwelve(co, i) && i > 0 && ['rg', 'ebitda', 'em'].includes(k) ? co.grid.short[i - 1] : null;
-export const markOf = (co, k, i) => isTwelve(co, i) ? co.twelve.metrics?.[k] || null : null;
+/** The full year an old record stands on: the page may open on that column itself (QZSM 2023), and the figure there is the same one. */
+const isOldYear = (co, i) => !!co.twelve?.old && co.twelve.base?.kind !== 'ttm' && co.grid.keys[i] === String(co.twelve.base?.year);
+export const markOf = (co, k, i) => {
+  if (isTwelve(co, i)) return co.twelve.metrics?.[k] || null;
+  const m = isOldYear(co, i) && !BALANCE.has(k) ? co.twelve.metrics?.[k] : null;
+  return m?.value != null ? m : null;
+};
 
 // The filed lines an indicator is struck on, the first missing one is the reason.
 const FROM = {
@@ -49,12 +55,20 @@ export function spoiledShort(co, i) {
     : code.endsWith('total_missing') ? t('В балансе за {p} нет итога', { p }) : t('Баланс за {p} не сходится', { p });
 }
 
+/** Whether a check of the report took the line off the page: it was filed. */
+const isHeld = (co, code, i) => !!co.held[code]?.includes(i) || (co.pl?.[i]?.withheld || []).some(x => x.code === code && x.reason);
+const isFlowLine = (co, code) => co.kind === 'bank' ? BANK_ROWS.pl.some(([k]) => k === code) : code.startsWith('F2');
+/** What to say of a line that is not there: the company left it out, or the whole statement is not in the database yet. */
+const absent = (co, code, i) => {
+  const p = co.grid.short[i];
+  return co.plFiled?.[i] === false && isFlowLine(co, code) ? t('Отчёта о финансовых результатах за {p} у нас ещё нет', { p }) : t('В отчёте за {p} нет строки «{line}»', { p, line: lineName(co, code) });
+};
+
 /** Why a filed amount is not on the page, one sentence. */
 export function whyNoLine(co, code, i) {
   const p = co.grid.short[i], has = co.dq.find(x => x.y === i && x.row === 'have');
   if (has) return has.code === 'report_unreadable' ? t('Отчёт за {p} есть, но цифры не прочитаны', { p }) : t('Отчёта за {p} нет', { p });
-  const refuted = (co.pl?.[i]?.withheld || []).some(x => x.code === code && x.reason);
-  return refuted ? t('Строка «{line}» в отчёте за {p} не сходится с другими, поэтому не показана', { p, line: lineName(co, code) }) : t('В отчёте за {p} нет строки «{line}»', { p, line: lineName(co, code) });
+  return isHeld(co, code, i) ? t('Строка «{line}» в отчёте за {p} не сходится с другими, поэтому не показана', { p, line: lineName(co, code) }) : absent(co, code, i);
 }
 
 /** The labels of an indicator chart's axis. */
@@ -82,11 +96,10 @@ export function whyMissing(co, k, i) {
     return t('Не с чем сравнить: за предыдущий год цифр нет');
   }
   const missing = lines.find(code => co.g(code, i) == null);
-  const refuted = (co.pl?.[i]?.withheld || []).some(x => lines.includes(x.code));
-  if (refuted) return t('Строки отчёта за {p} противоречат друг другу, поэтому показатель не считается', { p });
+  if (lines.some(code => isHeld(co, code, i))) return t('Строки отчёта за {p} противоречат друг другу, поэтому показатель не считается', { p });
   if (k === 'gm' && missing === 'F2030') return t('Компания не выделяет себестоимость продаж в отчёте. Показатель посчитать нельзя.');
   if (k === 'ic' && (missing === 'F2180' || (!missing && !co.g('F2180', i)))) return t('В отчёте за {p} нет процентных расходов, поэтому покрытие процентов не считается', { p });
-  if (missing) return t('В отчёте за {p} нет строки «{line}»', { p, line: lineName(co, missing) });
+  if (missing) return absent(co, missing, i);
   const zero = lines.find(code => co.g(code, i) === 0);
   if (zero) return t('В отчёте за {p} в строке «{line}» стоит ноль', { p, line: lineName(co, zero) });
   return t('Для этого показателя в отчёте за {p} не хватает данных', { p });
@@ -151,7 +164,7 @@ export const CALC = {
   latest: ['Взяты последние 12 месяцев', { ok: 'Показатели посчитаны за период: {p}', error: 'Показатели посчитаны не за последние 12 месяцев, мы разбираемся', na: 'Отчёта, по которому можно посчитать 12 месяцев, нет' }],
   whole: ['Год собран из целых отчётов', { ok: 'Прошлый год и месяцы этого года складываются ровно в 12 месяцев', error: 'Отчёты не складываются в 12 месяцев, мы разбираемся', na: 'Складывать отчёты не понадобилось: взят целый год' }],
   identity: ['P/E, P/B и ROE согласуются', { ok: 'P/B, делённое на P/E, даёт тот же ROE', error: 'P/E, P/B и ROE противоречат друг другу, мы разбираемся', na: 'Для сверки нужны сразу P/E, P/B и ROE, а одного из них нет' }],
-  one_off: ['Нет разовых операций', { ok: 'Резервы и прочие доходы банка обычного размера', mark: 'Отчисления в резервы {r} {u} и прочие доходы {o} {u} необычно велики: стоимость риска, расходы к доходам и доля непроцентных доходов показаны с пометкой и в сравнении банков не участвуют' }],
+  one_off: ['Разовые операции', { ok: 'Резервы и прочие доходы банка обычного размера', deducted: 'Разовая сумма вычтена из резервов и прочих доходов, показатели посчитаны без неё', mark: 'Отчисления в резервы {r} {u} и прочие доходы {o} {u} необычно велики: стоимость риска, расходы к доходам и доля непроцентных доходов показаны с пометкой и в сравнении банков не участвуют' }],
   comparable: ['Проценты сопоставимы', { ok: 'Нет показателей больше 300%', mark: 'Больше 300% получилось у показателей: {m}. Вместо числа стоит «Несопоставимо»' }],
   fresh: ['Отчёт свежий', { ok: 'Последний отчёт — на {d}', mark: 'Последний отчёт — на {d}. Показатели помечены «Старый отчёт» и в сравнении не участвуют' }],
 };

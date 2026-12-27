@@ -762,8 +762,9 @@ def _range_rule(code: str, metric: str, threshold_key: str, label: str):
         for row in ctx.published_multiples:
             cell = row.get(_m) or {}
             value = _value(cell)
+            # «>100×» (over_100) is the unified calculation's word for the same.
             if value is None or (isinstance(cell, dict)
-                                 and cell.get("status") == "out_of_range"):
+                                 and (cell.get("status") == "out_of_range" or (_m == "pe" and value > high and "over_100" in (cell.get("marks") or ())))):
                 continue
             if not (low <= value <= high):
                 yield Finding(_c, f"{_l} опубликован вне диапазона без пометки",

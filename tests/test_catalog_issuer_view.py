@@ -751,3 +751,16 @@ def test_the_page_opens_on_the_twelve_months_the_market_reads():
     assert m.auto_year(co) == 5
     co.twelve = {'base': {'kind': 'ttm', 'year': 2026, 'end': '2026-09-30'}}
     assert m.auto_year(co) == (6 if 6 in m.avail_years(co) else 5)
+
+
+def test_every_line_a_check_took_off_reaches_the_page_not_only_the_first_total():
+    # Review of 27.12.2026: UZMK filed its profit of 2025, a check refused it, and the page said the report has no such line.
+    co = load('HMKB')
+    j = co.grid['keys'].index('2025')
+    kept = co.d['NP'][j]
+    co.wr = {'NP': [None] * co.grid['n'], 'PR': ['LINE_CHECK_FAILED'] * co.grid['n']}
+    co.wr['NP'][j] = 'SOURCE_NET_PROFIT_MISMATCH'
+    assert kept is not None and 'NP' not in v.statement_view(co)['held'], 'a line that is drawn after all is not one taken off'
+    co.d['NP'][j] = None
+    co._ok = co._hist = None
+    assert v.statement_view(co)['held']['NP'] == [j]
