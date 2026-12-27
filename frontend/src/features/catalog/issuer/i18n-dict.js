@@ -872,7 +872,7 @@ export const DICT = {
   "Не удалось загрузить кварталы.": ["Choraklarni yuklab bo'lmadi.","Could not load the quarters."],
   "Квартальных отчётов нет.": ["Choraklik hisobotlar yo'q.","No quarterly reports."],
   "Баланс на эту дату не сходится — цифры под вопросом": ["Bu sanadagi balans mos kelmaydi — raqamlar shubhali","The balance does not add up on this date — figures are questionable"],
-  "Доходы и расходы за {q} не показаны: выручка с начала года по отчётам уменьшается, один из отчётов неверен.": ["{q} uchun daromad va xarajatlar ko'rsatilmagan: hisobotlarga ko'ra yil boshidan tushum kamaymoqda, hisobotlardan biri noto'g'ri.","Income and expenses for {q} are not shown: revenue since the start of the year falls between the reports, so one of them is wrong."],
+  "Доходы и расходы за {q} не показаны: суммы с начала года в отчётах противоречат друг другу, один из отчётов неверен.": ["{q} uchun daromad va xarajatlar ko'rsatilmagan: hisobotlardagi yil boshidan summalar bir-biriga zid, hisobotlardan biri noto'g'ri.","Income and expenses for {q} are not shown: the year-to-date amounts in the reports contradict each other, so one of them is wrong."],
   "чистая маржа": ["sof marja", "net margin"],
   "капитал / активы": ["kapital / aktivlar", "equity / assets"],
   "Баланс за {p}: в отчёте нет итога обязательств или капитала": ["{p} uchun balans: hisobotda majburiyatlar yoki kapital jami yo'q", "Balance for {p}: the report has no total of liabilities or equity"],

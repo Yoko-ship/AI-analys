@@ -226,7 +226,7 @@ test('«Кварталы»: a quarter whose filings contradict each other says w
   await page.route(url=>url.pathname==='/api/catalog/issuer/CBSK/quarters',route=>route.fulfill({json:q}));
   const issuer=page.getByTestId('issuer-page');
   await issuer.getByRole('group',{name:'Периодичность'}).getByRole('button',{name:'Кварталы'}).click();
-  await expect(issuer.getByText('Доходы и расходы за 4 кв. 2025 не показаны: выручка с начала года по отчётам уменьшается, один из отчётов неверен.')).toBeVisible();
+  await expect(issuer.getByText('Доходы и расходы за 4 кв. 2025 не показаны: суммы с начала года в отчётах противоречат друг другу, один из отчётов неверен.')).toBeVisible();
 });
 
 test('«Кварталы» of an issuer without quarterly reports say so',async({page})=>{
