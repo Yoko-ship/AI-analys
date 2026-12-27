@@ -8,9 +8,10 @@ TODAY = date(2026, 12, 27)
 BASE = {'kind': 'ttm', 'year': 2026, 'end': '2026-09-30'}
 
 
-def record(refused, end='2026-09-30'):
+def record(refused, end='2026-09-30', refused_ends=None):
     ok = {'value': 1.0, 'status': 'ok', 'marks': []}
     return {'kind': 'industry', 'end': end, 'base': BASE, 'old': False, 'old_balance': False, 'balance_refused': refused,
+            'refused_ends': [end] if refused else refused_ends or [],
             'flows': {'op': 50.0, 'rev': 100.0, 'np': 5.0}, 'average': {'A': 100.0}, 'metrics': {'at': ok, 'roe': ok, 'roa': ok, 'nm': ok}}
 
 
@@ -65,3 +66,52 @@ def test_the_screener_names_the_same_cause_as_the_market():
     got = screener.row_of({'ticker': 'KVTS', 'pb': 1.17}, item, record(True))
     assert got['pb'] is None and got['marks']['pb'] == {'value': None, 'status': 'report_error', 'refuted': 'balance'}
     assert got['unified']['balance_refused'] is True
+
+
+def test_the_record_names_every_refused_day_and_not_a_year_without_figures():
+    from server.catalog.issuer_twelve import _refused_ends
+    years = {2023: {'eq': None, 'np': None}, 2024: {'eq': 5.0, 'np': 1.0}, 2025: {'eq': None, 'np': 1.0}}
+    assert _refused_ends(years, '2026-09-30', False) == ['2025-12-31']
+    assert _refused_ends(years, '2026-09-30', True) == ['2025-12-31', '2026-09-30']
+    # The latest balance is judged by the record itself, with the market's own row at hand.
+    assert _refused_ends(years, '2025-12-31', False) == []
+
+
+def test_equity_share_and_book_value_go_without_an_auditor_block():
+    row = {k: {'value': None, 'computed': 41.4, 'display_value': 41.4, 'status': 'unverified', 'calculation_status': 'DATA_CONFLICT'} for k in ('equity_assets', 'bvps')}
+    got = market.overlay(row, record(True), None, TODAY)
+    for name in row:
+        assert (got[name]['display_value'], got[name]['mark'], got[name]['refuted'], got[name]['period']['end']) == (None, 'report_error', 'balance', '2026-09-30')
+        assert 'computed' not in got[name]
+    old = {**record(False), 'old': True, 'old_balance': True}
+    got = market.overlay({'equity_assets': {'value': 24.2, 'status': 'ok', 'calculation_status': 'CALCULATED'}}, old, None, TODAY)['equity_assets']
+    assert (got['value'], got['mark']) == (24.2, 'old_report')
+
+
+def test_the_screeners_year_ratios_ask_about_their_own_year():
+    from server.metrics import screener
+    row = {'ticker': 'ORGS', 'period': '2025', 'de': 0.79, 'equity_to_assets': 55.9, 'loans_to_deposits': None}
+    got = screener.row_of(row, None, record(False, refused_ends=['2025-12-31']), today=TODAY)
+    assert got['de'] is None and got['marks']['de'] == {'value': None, 'status': 'report_error', 'refuted': 'balance'}
+    assert 'loans_to_deposits' not in got['marks']
+    # The latest balance is refused, the year's is sound: the year's figure stays.
+    assert screener.row_of(row, None, record(True), today=TODAY)['de'] == 0.79
+
+
+def test_a_comparison_withholds_the_whole_balance_and_keeps_the_flows():
+    from server.comparison import twelve
+    cells = {k: {'value': 1.23, 'status': 'derived', 'unit': 'x'} for k in ('assets', 'cash', 'current_ratio', 'debt_to_equity', 'revenue', 'net_margin', 'cbu_loans', 'price')}
+    cells['loan_book'] = {'value': None, 'status': 'not_applicable'}
+    got = twelve.refuse(cells, record(True), '2026-09-30')
+    for key in ('assets', 'cash', 'current_ratio', 'debt_to_equity'):
+        assert (got[key]['value'], got[key]['mark'], got[key]['refuted']) == (None, 'report_error', 'balance'), key
+    for key in ('revenue', 'net_margin', 'cbu_loans', 'price', 'loan_book'):
+        assert got[key] == cells[key], key
+    assert twelve.refuse(cells, record(True), '2026-06-30') is cells and twelve.refuse(cells, None, '2026-09-30') is cells
+
+
+def test_a_full_year_long_past_is_marked_too():
+    row = {'calculations': {'total_asset_turnover': calc(0.03, '2023', 'revenue / total_assets')}, 'total_asset_turnover': 0.03}
+    held = {**record(False), 'metrics': {}}
+    got = coefficients.ratios({'UZNGP': row}, {'UZNGP': held}, TODAY)['UZNGP']
+    assert got['total_asset_turnover'] is None and got['calculations']['total_asset_turnover']['mark'] == 'old_report'

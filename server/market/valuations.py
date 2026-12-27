@@ -300,7 +300,7 @@ _BOARD_METRIC_FIELDS = (
     "allowed", "estimate", "computed",
     "annualised", "denominator_basis", "period_months",
     # The unified calculation: the figure's status, its twelve months, its average.
-    "mark", "marks", "period", "average",
+    "mark", "marks", "period", "average", "refuted",
 )
 
 

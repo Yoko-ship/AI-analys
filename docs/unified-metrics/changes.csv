@@ -943,7 +943,6 @@ market-ratios,IPKY,total_asset_turnover,,0.11065655164689311,,not_applicable,д�
 market-ratios,IPKYP,total_asset_turnover,,0.11065655164689311,,not_applicable,да,
 market-ratios,IPTB,total_asset_turnover,,0.21521422688774078,,not_applicable,да,
 market-ratios,IPTBP,total_asset_turnover,,0.21521422688774078,,not_applicable,да,
-market-ratios,IQMK,return_to_capital_employed,,-0.024577297358216257,,no_data,да,
 market-ratios,IQMK,total_asset_turnover,,0.13308168507638535,,not_applicable,да,
 market-ratios,JASM,return_to_capital_employed,,0.05239079424890189,0.1082465348561822,ok,да,
 market-ratios,JASM,total_asset_turnover,,0.7323017352110768,0.6676061877776102,ok,да,
@@ -1026,9 +1025,7 @@ market-ratios,UQEQ,return_to_capital_employed,,0.4812404075266923,0.518877595398
 market-ratios,UQEQ,total_asset_turnover,,0.7114903396936378,1.3628635113541507,ok,да,
 market-ratios,URTS,return_to_capital_employed,,0.494458174531115,0.4507797286389062,ok,да,
 market-ratios,URTS,total_asset_turnover,,0.04799981086754544,0.07336397641708312,ok,да,
-market-ratios,UTGA,return_to_capital_employed,,1.299600511108804,1.1399872774862574,old_report,да,
 market-ratios,UTGA,total_asset_turnover,,0.5530879541106153,0.4056273004865768,old_report,да,
-market-ratios,UTGAP,return_to_capital_employed,,1.299600511108804,1.1399872774862574,old_report,да,
 market-ratios,UTGAP,total_asset_turnover,,0.5530879541106153,0.4056273004865768,old_report,да,
 market-ratios,UTHK,return_to_capital_employed,,0.41552464444288767,0.6130233979013401,ok,да,
 market-ratios,UTHK,total_asset_turnover,,2.813321943367655,3.1785305339710312,ok,да,
@@ -1066,8 +1063,10 @@ market-ratios,UZMKP,return_to_capital_employed,,0.06718254758640399,0.0686896074
 market-ratios,UZMKP,total_asset_turnover,,0.5193673939336292,0.49495362576367835,ok,да,
 market-ratios,UZML,return_to_capital_employed,,-0.41452762345650634,-0.46081053755424967,ok,да,
 market-ratios,UZML,total_asset_turnover,,0.037204762763189285,0.0386547895304885,ok,да,
-market-ratios,UZMT,return_to_capital_employed,,0.15536324123365014,2.0465837848738433,old_report,да,
 market-ratios,UZMT,total_asset_turnover,,1.4906542916664458,2.2839237623588677,old_report,да,
+market-ratios,UZNGP,current_ratio,,0.65,,report_error,нет,"§5: баланс компании за 2023 год не сходится, показатель закрыт прочерком с причиной"
+market-ratios,UZNGP,debt_ratio,,192.5,,report_error,нет,"§5: баланс компании за 2023 год не сходится, показатель закрыт прочерком с причиной"
+market-ratios,UZNGP,quick_ratio,,0.42,,report_error,нет,"§5: баланс компании за 2023 год не сходится, показатель закрыт прочерком с причиной"
 market-ratios,UZPN,return_to_capital_employed,,0.08794970749527362,0.09719626817224994,ok,да,
 market-ratios,UZPN,total_asset_turnover,,0.7331149096787014,0.7724001173916033,ok,да,
 market-ratios,UZTL,return_to_capital_employed,,0.18274975515390593,0.1530869323470249,ok,да,
@@ -1110,7 +1109,9 @@ screener,ALSM,pe,live,7.636659428396747,,,да,
 screener,ALSM,ps,live,0.4910680193579674,0.36798022381339757,,да,
 screener,ALSM,roa,live,5.205981488639914,0.09553576535294936,,да,
 screener,ALSM,roe,live,20.405925993194305,0.34960056295390235,,да,
+screener,BECM,de,live,0.2276894287569902,,,нет,§3 и §5: отчёт старый; значение показано с пометкой «Старый отчёт» и не входит в медианы
 screener,BECM,ep,live,-48.91107045467621,,,да,
+screener,BECM,equity_to_assets,live,81.4538249874108,,,нет,§3 и §5: отчёт старый; значение показано с пометкой «Старый отчёт» и не входит в медианы
 screener,BECM,gross_margin,live,12.49462197787121,,,да,
 screener,BECM,operating_margin,live,-13.41716146101285,,,да,
 screener,BECM,pb,live,0.1480982978027318,0.16538005369655343,,да,
@@ -1125,7 +1126,9 @@ screener,BIOK,pe,live,6.045674747876773,6.863741929639386,,да,
 screener,BIOK,ps,live,0.35509259882476496,0.34930816331304937,,да,
 screener,BIOK,roa,live,9.958880777683882,8.62882368713068,,да,
 screener,BIOK,roe,live,11.525996690115127,9.981703609987328,,да,
+screener,BNGP,de,live,0.13379202028556658,,,нет,§3 и §5: отчёт старый; значение показано с пометкой «Старый отчёт» и не входит в медианы
 screener,BNGP,ep,live,3.8161203338157104,,,да,
+screener,BNGP,equity_to_assets,live,88.19959764297259,,,нет,§3 и §5: отчёт старый; значение показано с пометкой «Старый отчёт» и не входит в медианы
 screener,BNGP,gross_margin,live,17.292268846855364,,,да,
 screener,BNGP,operating_margin,live,5.424565250328023,,,да,
 screener,BNGP,pb,live,1.1201483423765695,1.1666561985423887,,да,
@@ -1231,7 +1234,9 @@ screener,KFSK,pe,live,1103.4320603208153,,,да,
 screener,KFSK,ps,live,53.45722373609373,42.34750778959732,,да,
 screener,KFSK,roa,live,2.795915576577615,4.468948964509305,,да,
 screener,KFSK,roe,live,8.217953603911745,12.780645265395133,,да,
+screener,KSCM,de,live,0.042465604893105385,,,нет,§3 и §5: отчёт старый; значение показано с пометкой «Старый отчёт» и не входит в медианы
 screener,KSCM,ep,live,185.16612171361672,,,да,
+screener,KSCM,equity_to_assets,live,95.92642628267242,,,нет,§3 и §5: отчёт старый; значение показано с пометкой «Старый отчёт» и не входит в медианы
 screener,KSCM,gross_margin,live,47.00311855949394,,,да,
 screener,KSCM,operating_margin,live,26.119285062051347,,,да,
 screener,KSCM,pb,live,0.13759393428134956,0.11158835107220176,,да,
@@ -1264,6 +1269,8 @@ screener,MIQE,gross_margin,live,15.234504807449081,13.075936159364943,,да,
 screener,MIQE,operating_margin,live,4.848690424653589,2.233174785411297,,да,
 screener,MIQE,roa,live,6.36100596027686,2.3768804123459333,,да,
 screener,MIQE,roe,live,7.17312871728676,3.156087829424818,,да,
+screener,MXUS,de,live,0.20800889464338507,,,нет,§3 и §5: отчёт старый; значение показано с пометкой «Старый отчёт» и не входит в медианы
+screener,MXUS,equity_to_assets,live,82.7808440338107,,,нет,§3 и §5: отчёт старый; значение показано с пометкой «Старый отчёт» и не входит в медианы
 screener,MXUS,roa,live,0.0064012618055406985,,,да,
 screener,MXUS,roe,live,0.007779218523579077,,,да,
 screener,NGQS,ep,live,0.532757618600992,,,да,
@@ -1288,7 +1295,9 @@ screener,ORFI,cost_of_risk,live,1.9676931483454867,4.00499485868694,,да,
 screener,ORFI,nim,live,8.314889050641437,9.6415879293443,,да,
 screener,ORFI,roa,live,5.8132587777600495,5.175276499711721,,да,
 screener,ORFI,roe,live,29.532684864054858,23.078494661644097,,да,
+screener,ORGS,de,live,0.787912349849398,,,нет,"§5: баланс компании за 2025 год не сходится, показатель закрыт прочерком с причиной"
 screener,ORGS,ep,live,2.492208979349825,,,да,
+screener,ORGS,equity_to_assets,live,55.931153453033275,,,нет,"§5: баланс компании за 2025 год не сходится, показатель закрыт прочерком с причиной"
 screener,ORGS,gross_margin,live,69.64748221940863,59.17486092019989,,да,
 screener,ORGS,operating_margin,live,-7.835727827015643,-10.543857376879197,,да,
 screener,ORGS,pb,live,4.961434012532769,,,да,
@@ -1339,6 +1348,7 @@ screener,TGBK,nim,live,3.7332659788027156,4.848955727025923,,да,
 screener,TGBK,roa,live,0.7236616118835226,1.0202016030607375,,да,
 screener,TGBK,roe,live,4.122255675740833,5.936363324210386,,да,
 screener,TGMQ,ep,live,-79.66487162123026,,,да,
+screener,TGMQ,equity_to_assets,live,-13.722916902071686,,,нет,§3 и §5: отчёт старый; значение показано с пометкой «Старый отчёт» и не входит в медианы
 screener,TGMQ,gross_margin,live,53.43799428378399,,,да,
 screener,TGMQ,operating_margin,live,21.375077885395974,,,да,
 screener,TGMQ,ps,live,0.17027640037532932,,,да,
@@ -1408,7 +1418,9 @@ screener,URTS,pe,live,14.621405612796329,11.824737982873083,,да,
 screener,URTS,ps,live,11.298638628945008,9.70073423945642,,да,
 screener,URTS,roa,live,6.997713606011994,6.018606408046192,,да,
 screener,URTS,roe,live,65.12414256882387,77.61135106170141,,да,
+screener,UTGA,de,live,441.52073433619654,,,нет,§3 и §5: отчёт старый; значение показано с пометкой «Старый отчёт» и не входит в медианы
 screener,UTGA,ep,live,3.127357817591598,,,да,
+screener,UTGA,equity_to_assets,live,0.22597811185052166,,,нет,§3 и §5: отчёт старый; значение показано с пометкой «Старый отчёт» и не входит в медианы
 screener,UTGA,gross_margin,live,42.139835766394235,,,да,
 screener,UTGA,operating_margin,live,83.74147331389639,,,да,
 screener,UTGA,pb,live,3426.3213541863383,,,да,
@@ -1451,6 +1463,8 @@ screener,UZAS,gross_margin,live,,63.10380087371335,,да,
 screener,UZAS,operating_margin,live,,0.03985409743796167,,да,
 screener,UZAS,roa,live,5.922521619085138,2.785798121429294,,да,
 screener,UZAS,roe,live,18.898668504742925,7.015259263063364,,да,
+screener,UZGFP,de,live,0.1601549429480863,,,нет,"§5: баланс компании за 2025 год не сходится, показатель закрыт прочерком с причиной"
+screener,UZGFP,equity_to_assets,live,86.19538330448222,,,нет,"§5: баланс компании за 2025 год не сходится, показатель закрыт прочерком с причиной"
 screener,UZGFP,gross_margin,live,37.69154196505227,35.4192311581652,,да,
 screener,UZGFP,operating_margin,live,6.294357993675693,3.3214480744191053,,да,
 screener,UZGFP,roa,live,1.625830127228703,0.07283058542214929,,да,
@@ -1485,7 +1499,9 @@ screener,UZML,pb,live,32.76985258250824,43.020044398123815,,да,
 screener,UZML,ps,live,277.1465103375069,785.324088983952,,да,
 screener,UZML,roa,live,-24.56496319688705,-32.70741325392341,,да,
 screener,UZML,roe,live,-26.04871476066141,-37.630449360476184,,да,
+screener,UZMT,de,live,6.266253629040017,,,нет,§3 и §5: отчёт старый; значение показано с пометкой «Старый отчёт» и не входит в медианы
 screener,UZMT,ep,live,20.023970897374248,,,да,
+screener,UZMT,equity_to_assets,live,13.762250136761537,,,нет,§3 и §5: отчёт старый; значение показано с пометкой «Старый отчёт» и не входит в медианы
 screener,UZMT,gross_margin,live,23.393325971346627,,,да,
 screener,UZMT,operating_margin,live,12.959278414002382,,,да,
 screener,UZMT,pb,live,8.952070431983579,,,да,
@@ -1496,6 +1512,8 @@ screener,UZMT,roe,live,2100.756083484294,,,да,
 screener,UZNF,ep,live,4.310825435773825,4.358197143859252,,да,
 screener,UZNF,pb,live,1.0900124973618366,1.0781645354339906,,да,
 screener,UZNF,pe,live,23.197413462892694,22.94526766438299,,да,
+screener,UZNGP,de,live,0.39246388736448434,,,нет,§3 и §5: отчёт старый; значение показано с пометкой «Старый отчёт» и не входит в медианы
+screener,UZNGP,equity_to_assets,live,71.81514788815812,,,нет,§3 и §5: отчёт старый; значение показано с пометкой «Старый отчёт» и не входит в медианы
 screener,UZNGP,gross_margin,live,60.11464609345363,,,да,
 screener,UZNGP,operating_margin,live,29.554686289019212,,,да,
 screener,UZNGP,roa,live,5.265273952178915,,,да,

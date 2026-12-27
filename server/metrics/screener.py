@@ -7,15 +7,19 @@ months' stand in `unified`.
 """
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
+from server.metrics.refused import end_of, judge
 from unified import status
 
 PRICED = ('pe', 'pb', 'ps')
+# Of the balance of the row's own year.
+AT_DATE = ('de', 'equity_to_assets', 'loans_to_deposits')
 FIELDS = {'roe': 'roe', 'roa': 'roa', 'nim': 'nim', 'cost_of_risk': 'cor', 'cost_to_income': 'cir', 'gross_margin': 'gm', 'operating_margin': 'om', 'net_margin': 'nm'}
 
 
-def row_of(row: dict[str, Any], item: dict | None, record: dict, end: str | None = None) -> dict[str, Any]:
+def row_of(row: dict[str, Any], item: dict | None, record: dict, end: str | None = None, today: date | None = None) -> dict[str, Any]:
     """`end`, when given, is the last day of the twelve months the row is
     compared over: a record over others keeps its figures under a mark."""
     out, marks = dict(row), {}
@@ -41,6 +45,11 @@ def row_of(row: dict[str, Any], item: dict | None, record: dict, end: str | None
                 put(field, judged['value'], 'other_period', False)
             else:
                 put(field, judged['value'], judged['status'], status.counted(judged), judged.get('refuted'))
+    day = end_of(row.get('period'))
+    for field in AT_DATE if day else ():
+        if row.get(field) is not None:
+            judged = judge(field, row[field], record, day, today or date.today())
+            put(field, judged['value'], judged['status'], status.counted(judged), judged.get('refuted'))
     flows = record.get('flows') or {}
     return {**out, 'marks': marks, 'unified': {'base': record['base'], 'end': record['end'], 'balance_refused': bool(record.get('balance_refused')),
                                               'net_profit': flows.get('NP', flows.get('np')), 'equity': record.get('equity')}}

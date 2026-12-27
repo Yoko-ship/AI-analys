@@ -357,6 +357,7 @@ def compare(tickers, period='latest', standard='NSBU', scope='separate', own=Non
             elif fin and 'Q' in period:
                 before, _ = exact_statement(ticker, str(int(period[:4]) - 2), standard, scope, series)
                 cells = twelve.earlier(cells, fin, financial_row(before, str(int(period[:4]) - 2)) if before else None)
+            cells = twelve.refuse(cells, record, end.isoformat())
         columns.append({**company, 'status': 'available' if current else 'unavailable', 'reason': problem,
                         'period': period, 'metrics': cells, 'source': source, 'market_as_of': row.get('last_trade_date'),
                         'market_inputs': [c.get('market_input') for c in class_groups.get(ticker, [])]})

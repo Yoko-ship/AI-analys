@@ -13,6 +13,7 @@ from datetime import date
 from typing import Any
 
 from server.metrics.market import NOT_APPLICABLE
+from server.metrics.refused import end_of, judge
 from unified import periods, status
 
 TURNOVER, ROCE = 'total_asset_turnover', 'return_to_capital_employed'
@@ -26,11 +27,6 @@ THOUSANDS = 1000  # the record counts in millions of sum, a filing calculation i
 
 def _year(name: str) -> dict:
     return {'kind': 'last_year', 'year': int(name[:4]), 'end': f'{name[:4]}-12-31'}
-
-
-def _end(name: str) -> str:
-    year, _, quarter = name.partition('Q')
-    return periods.row_end({'year': int(year), 'quarter': int(quarter or 0)}).isoformat()
 
 
 def _taken(calc: dict, judged: dict, period: dict | None, formula: str, operands: dict) -> dict[str, Any]:
@@ -48,7 +44,7 @@ def _roce(calc: dict, record: dict | None) -> dict[str, Any] | None:
     """None where the twelve months or this capital do not belong to the record."""
     op = ((record or {}).get('flows') or {}).get('op')
     held = calc.get('operands') or {}
-    if op is None or (record.get('base') or {}).get('kind') != 'ttm' or record['end'] != _end(calc['period']):
+    if op is None or (record.get('base') or {}).get('kind') != 'ttm' or record['end'] != end_of(calc['period']):
         return None
     capital = held['total_assets'] - held['current_liabilities']
     judged = status.judge('roce', op * THOUSANDS / capital if capital > 0 else None, old=record['old'])
@@ -61,14 +57,12 @@ def _of_balance(field: str, calc: dict, record: dict | None, today: date) -> dic
     marked. None where it needs none."""
     if not calc.get('period') or calc.get('value') is None:
         return None
-    end = _end(calc['period'])
-    refused = bool(record and record.get('balance_refused')) and end == record['end']
-    old = field in AT_DATE and periods.is_old(date.fromisoformat(end), today)
-    if not refused and not old:
+    end = end_of(calc['period'])
+    judged = judge(field, calc['value'], record, end, today)
+    if not judged['marks']:
         return None
-    judged = status.judge(field, calc['value'], refuted='balance' if refused else None, old=old)
     return {**calc, 'value': judged['value'], 'mark': judged['status'], 'marks': judged['marks'], 'twelve': {'kind': 'date', 'end': end},
-            **({'refuted': 'balance', 'operands': {}} if refused else {})}
+            **({'refuted': 'balance', 'operands': {}} if judged.get('refuted') else {})}
 
 
 def _one(field: str, calc: dict, record: dict | None, today: date) -> dict[str, Any]:
@@ -81,8 +75,11 @@ def _one(field: str, calc: dict, record: dict | None, today: date) -> dict[str, 
         return calc
     if field == TURNOVER and record and (record['metrics'].get('at') or {}).get('value') is not None:
         return _turnover(calc, record)
-    if not calc.get('annualized'):
-        return calc
+    if not calc.get('annualized'):  # a full year already; one long past says so
+        year = _year(calc['period']) if calc.get('value') is not None and 'Q' not in str(calc.get('period') or 'Q') else None
+        if not year or not periods.old(year, None, today):
+            return calc
+        return {**calc, 'mark': status.OLD, 'marks': [status.OLD], 'twelve': year}
     if field == ROCE and (own := _roce(calc, record)):
         return own
     year = _year(last['period']) if last else None

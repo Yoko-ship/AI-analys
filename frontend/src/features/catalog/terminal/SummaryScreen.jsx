@@ -30,7 +30,7 @@ export function SummaryScreen({ticker,form,scope,lang,snapshot={},loading,failed
   const kpis=summaryKpis(report,snapshot);
   // Both stand on an equity the site may be withholding: until it says so, neither is shown.
   const awaited=switches.metrics==='new'&&form==='NSBU'&&scope==='separate'&&(failed?'failed':loading&&'loading');
-  const waits=card=>awaited&&['roe','equity_to_assets'].includes(card.key);
+  const waits=card=>awaited&&(['roe','equity_to_assets','loans_to_deposits'].includes(card.key)||(awaited==='loading'&&['assets','equity','nav'].includes(card.key)));
   const available=['available','stale'].includes(report?.status);
   const hasFigures=kpis.cards.some(card=>card.value!=null);
   if(report&&!available&&!hasFigures&&!error)return <section className="terminal-summary">

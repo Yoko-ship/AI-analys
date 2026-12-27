@@ -75,7 +75,7 @@ def _counted(co: m.Issuer, h: dict, i, end: str | None) -> dict:
         return h
     same = (rec['base'] or {}).get('end') == end
     return {**h, **{k: v['value'] if same and status.counted(v) else None for k, v in rec['metrics'].items()},
-            'marks': {**(h.get('marks') or {}), **{k: {'value': v['value'], 'status': v['status'] if v['marks'] else 'other_period'}
+            'marks': {**(h.get('marks') or {}), **{k: {'value': v['value'], 'status': v['status'] if v['marks'] else 'other_period', **({'refuted': v['refuted']} if v.get('refuted') else {})}
                                                    for k, v in rec['metrics'].items() if v['marks'] or not same}}, 'base': rec['base']}
 
 

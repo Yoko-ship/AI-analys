@@ -10,10 +10,14 @@ from datetime import date
 from typing import Any
 
 import fundamentals
+from server.metrics.refused import refuses
 from unified import periods, status
 
 RECORD = {'roe': 'roe', 'roa': 'roa', 'cost_income': 'cir', 'net_margin': 'nm'}
 PRICED = ('pe', 'pb', 'ps')
+ON_BALANCE = frozenset({'assets', 'equity', 'loan_book', 'customer_funds', 'total_liabilities', 'earning_assets', 'investments_net', 'average_equity',
+                        'long_term_investments', 'receivables', 'cash', 'share_capital', 'retained_earnings', 'bank_borrowings_long', 'other_borrowings_long',
+                        'bank_borrowings_short', 'other_borrowings_short', 'roe', 'roa', 'pb', 'bvps', 'debt_to_equity', 'current_ratio'})
 RETURNS = {'roe': 'total_equity', 'roa': 'total_assets'}
 
 
@@ -38,6 +42,17 @@ def lay(cells: dict[str, dict], record: dict, item: dict | None, end: str) -> di
         if key in cells and own.get('mark') and own['mark'] != 'not_applicable':
             out[key] = _cell(cells[key], own.get('value'), own['mark'], own.get('marks') or [], own.get('period'), cells[key].get('formula'))
     return out
+
+
+def refuse(cells: dict[str, dict], record: dict | None, end: str) -> dict[str, dict]:
+    """The column of a balance the site refuses: every line of it and every
+    ratio struck on it, a dash with the reason (auditor §5)."""
+    if not refuses(record, end):
+        return cells
+    day = {'kind': 'date', 'end': end}
+    return {**cells, **{key: _cell(cell, None, status.REPORT_ERROR, [status.REPORT_ERROR], day, refuted='balance')
+                        for key, cell in cells.items() if key in ON_BALANCE and cell.get('status') != 'not_applicable'
+                        and cell.get('mark') not in (status.NO_PRICE, status.REPORT_ERROR)}}
 
 
 def _mean(now, before):

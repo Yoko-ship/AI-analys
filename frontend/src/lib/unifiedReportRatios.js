@@ -62,8 +62,8 @@ export function refutedBalance(own) {
  * it has none, undefined where it does not count this field; leave it out for an
  * earlier report, another standard or another scope. `on` is the owner's switch.
  * `awaited` is 'loading' or 'failed' while the site's figures are not here: a
- * multiple of the filing's own must not stand in for them meanwhile, nor the
- * equity a share or the assets carry, which the site may be withholding.
+ * multiple of the filing's own must not stand in for them meanwhile, nor a
+ * figure struck on the balance, which the site may be withholding.
  */
 export function unifiedReportRatios(rows, { on, own, awaited, period, lang }) {
   if (!on || !rows) return rows;
@@ -76,7 +76,7 @@ export function unifiedReportRatios(rows, { on, own, awaited, period, lang }) {
     if (metric !== undefined && !undisclosed(row)) return taken(row, metric || { value: null, mark: 'no_data', marks: ['no_data'] }, field, lang);
     if (book && onBalance(row)) return taken(row, { ...book, value: null }, 'pb', lang);
     const scaled = SCALED.test(row.formula || '') && interim(row.period || period);
-    if (awaited && (scaled || MULTIPLES.has(field) || (ON_EQUITY.has(row.metric_code) && !DEBT.has(row.metric_code)))) return withheld(row, awaitedText(awaited, lang), lang);
+    if (awaited && (scaled || MULTIPLES.has(field) || (onBalance(row) && (awaited === 'loading' || !DEBT.has(row.metric_code))))) return withheld(row, awaitedText(awaited, lang), lang);
     if (scaled) return withheld(row, words(lang, 'Отчёт не за полный год. Этот показатель считается только за 12 месяцев.',
         'Hisobot to‘liq yil uchun emas. Bu ko‘rsatkich faqat 12 oy uchun hisoblanadi.', 'The report does not cover a full year. This figure is only counted over 12 months.'), lang);
     const estimate = row.estimate && { ...row.estimate, label: words(lang, 'по текущему числу акций', 'joriy aksiyalar soni bo‘yicha', 'on current shares'),

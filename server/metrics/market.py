@@ -7,12 +7,15 @@ from datetime import date
 from typing import Any
 
 import fundamentals
+from server.metrics.refused import refuses
 from unified import periods, status
 
 NOT_APPLICABLE = 'not_applicable'
 _NO_PRICE = frozenset({'STALE_PRICE', 'INCOMPLETE_MARKET_CAP'})
 FROM_RECORD = {'roe': 'roe', 'roa': 'roa', 'net_margin': 'nm'}
 PRICED = ('pe', 'pb', 'ps')
+# Struck on the balance of one day.
+AT_DATE = ('pb', 'equity_assets', 'bvps')
 OVERLAID = (*PRICED, *FROM_RECORD)
 
 
@@ -75,12 +78,12 @@ def overlay(multiples: dict[str, Any], record: dict | None, fin: dict | None = N
     loss = profit is not None and profit < 0
     out = {**multiples, 'balance_refused': bool(record.get('balance_refused'))}
     base, balance, old, old_balance = _counted_from(record, fin, today or date.today())
-    for name in PRICED:
+    for name in dict.fromkeys((*PRICED, *AT_DATE)):
         metric = multiples.get(name)
         if isinstance(metric, dict):
-            at_date = name == 'pb'
-            refused = at_date and bool(record.get('balance_refused')) and balance['end'] == record['end']
-            out[name] = _shown(metric, _judge(name, metric, old_balance if at_date else old, loss=loss, period=base is not None, refused=refused), balance if at_date else base)
+            at_date = name in AT_DATE
+            refused = at_date and refuses(record, balance['end'])
+            out[name] = _shown(metric, _judge(name, metric, old_balance if at_date else old, loss=loss, period=at_date or base is not None, refused=refused), balance if at_date else base)
     for name, code in FROM_RECORD.items():
         metric, own = multiples.get(name), record['metrics'].get(code)
         if not isinstance(metric, dict):

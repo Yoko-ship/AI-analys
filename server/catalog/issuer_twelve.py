@@ -109,6 +109,14 @@ def _row_equity(fin: dict | None, latest: date) -> float | None:
     return filed.get('equity_end')
 
 
+def _refused_ends(years: dict[int, dict], end: str, refused: bool) -> list[str]:
+    """The days whose balance the site does not trust: the year ends whose
+    column holds figures and no equity, and the latest balance. A figure struck
+    on one of them is withheld on every page (`server.metrics.refused`)."""
+    found = {f'{y}-12-31' for y, row in years.items() if any(v is not None for v in row.values()) and row.get('eq', row.get('E')) is None}
+    return sorted((found - {end}) | ({end} if refused else set()))
+
+
 def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict], today: date, deduction: dict | None = None) -> dict | None:
     """The issuer's indicators over its twelve months.
 
@@ -136,6 +144,7 @@ def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict]
         below = status.equity_below(own, mean)
         out['metrics'] = {k: {**status.judge(k, row.get(k), old=old, negative_equity=k == 'roe' and below, period=base is not None,
                                                    refuted='balance' if raw['annual'] and out['balance_refused'] and k in ON_BALANCE and row.get(k) is None else None), 'average': 'year'} for k in codes}
+        out['refused_ends'] = _refused_ends(years, raw['end'], out['balance_refused'])
         return out
     flow = {k: raw['flows'].get(line) for k, line in FLOWS[kind].items()}
     for k, name in MARKET[kind].items():
@@ -159,7 +168,7 @@ def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict]
         out['metrics'][k] = status.judge(k, values[k], old=old, one_off=unusual and not taken, refuted=why,
                                          negative_equity=k == 'roe' and below)
         out['metrics'][k]['average'] = how.get({'roe': 'E', 'roa': 'A', 'at': 'A', 'nim': 'IEA', 'yiea': 'IEA', 'yl': 'NL', 'cof': 'L', 'spr': 'NL', 'cor': 'GL'}.get(k))
-    out.update(flows=counted, average=average, how=how, equity=equity, balance_refused=equity is None, one_off=unusual, deduction=taken)
+    out.update(flows=counted, average=average, how=how, equity=equity, balance_refused=equity is None, refused_ends=_refused_ends(years, raw['end'], equity is None), one_off=unusual, deduction=taken)
     return out
 
 

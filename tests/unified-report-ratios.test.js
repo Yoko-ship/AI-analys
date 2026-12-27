@@ -68,7 +68,10 @@ test('until the site’s figures arrive the filing’s own multiple does not sta
   for (const [awaited, why] of [['loading', /Загрузка/], ['failed', /Не удалось/]]) {
     const got = run({ own: undefined, awaited });
     for (const code of ['roe', 'issuer_pe_ttm', 'price_to_book']) assert.match(reportRatioReason(got[code], 'ru'), why, code);
-    assert.equal(got.liabilities_to_equity.value, 3.12);
+    // Debt is no multiple and stays if the site's figures never come; while they are on the way its balance may yet be refused.
+    assert.equal(got.liabilities_to_equity.value, awaited === 'failed' ? 3.12 : null);
+    const [cash] = unifiedReportRatios([{ metric_code: 'absolute_liquidity', formula: '(form1:c320) / (form1:c600)', value: 0.15, period: '2026Q3' }], { on: true, awaited, period: '2026Q3', lang: 'ru' });
+    assert.match(reportRatioReason(cash, 'ru'), why);
     const [book] = unifiedReportRatios([{ metric_code: 'book_value_per_share', value: 2755.6, period: '2026Q3' }], { on: true, awaited, period: '2026Q3', lang: 'ru' });
     assert.match(reportRatioReason(book, 'ru'), why);   // the equity the site may be withholding
   }
