@@ -1,5 +1,5 @@
 /* The calendar of issuers' events: filter bar on top, the month's pulse, then tiles, a month, a week or a list. */
-.newscal { --line: 1px solid var(--border); scroll-margin-top: calc(var(--topbar-h, 80px) + 10px); }
+.newscal { --line: 1px solid var(--border); scroll-margin-top: calc(var(--topbar-h, 64px) + 10px); }
 :where(.newscal) :where(button) { font: inherit; color: inherit; cursor: pointer; }
 :where(.newscal) :is(h2, h3, h4, p, dl, dd) { margin: 0; }
 .newscal-nav { display: flex; flex: none; gap: 4px; }
@@ -80,7 +80,7 @@
 .newscal-pulse-day.is-chosen:not(.is-today) .newscal-pulse-number { box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--text); opacity: 1; }
 
 /* tiles */
-.newscal-week, .newscal-tile, .newscal-day { scroll-margin-top: calc(var(--topbar-h, 80px) + var(--filterbar-h, 0px) + 24px); }
+.newscal-week, .newscal-tile, .newscal-day { scroll-margin-top: calc(var(--topbar-h, 64px) + var(--filterbar-h, 0px) + 24px); }
 .newscal-week { margin: 0 0 28px; }
 .newscal-week-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 10px; }
 .newscal-week-head h3 { font-size: 17px; font-weight: 800; letter-spacing: -.01em; }
@@ -129,7 +129,7 @@
 @container (max-width: 112px) { .newscal-kinds .is-long { display: none; } .newscal-kinds .is-short { display: inline; } .newscal-faces .newscal-mark:nth-child(n+3) { display: none; } .newscal-faces .newscal-mark.is-narrow { display: grid; } }
 @container (max-width: 96px) { .newscal-kinds > span { gap: 4px; font-size: 10.5px; letter-spacing: -.02em; } }
 @container (max-width: 80px) { .newscal-faces, .newscal-cell-day i { display: none; } }
-.newscal-agenda { position: sticky; top: calc(var(--topbar-h, 80px) + var(--filterbar-h, 0px) + 24px); max-height: calc(100vh - var(--topbar-h, 80px) - var(--filterbar-h, 0px) - 44px); overflow: auto; padding: 18px; border: var(--line); border-radius: 18px; background: var(--panel); overscroll-behavior: contain; scroll-margin: 90px 0 16px; scrollbar-width: thin; }
+.newscal-agenda { position: sticky; top: calc(var(--topbar-h, 64px) + var(--filterbar-h, 0px) + 24px); max-height: calc(100vh - var(--topbar-h, 64px) - var(--filterbar-h, 0px) - 44px); overflow: auto; padding: 18px; border: var(--line); border-radius: 18px; background: var(--panel); overscroll-behavior: contain; scroll-margin: 90px 0 16px; scrollbar-width: thin; }
 .newscal-agenda > header { display: flex; align-items: flex-start; gap: 4px; margin-bottom: 4px; }
 .newscal-agenda > header > div { flex: 1; min-width: 0; }
 .newscal-agenda h3 { font-size: 19px; font-weight: 800; line-height: 1.25; letter-spacing: -.02em; }

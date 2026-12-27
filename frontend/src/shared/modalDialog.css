@@ -1,0 +1,25 @@
+.modal-dialog {
+  box-sizing: border-box; width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); padding: 0; border: 1px solid var(--border-hover); border-radius: 18px;
+  background: var(--panel); color: var(--text); box-shadow: var(--shadow-xl); font: 400 14px/1.5 Onest, Inter, system-ui, sans-serif;
+}
+.modal-dialog.is-wide { width: min(640px, calc(100vw - 32px)); }
+.modal-dialog::backdrop { background: rgba(5, 6, 10, .6); }
+.modal-dialog-body { padding: 20px 24px 24px; }
+.modal-dialog-body > header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 -10px 14px 0; }
+.modal-dialog h2 { margin: 0; font: 600 18px/1.3 Unbounded, Onest, sans-serif; letter-spacing: -.01em; }
+.modal-dialog-close { flex: none; width: 44px; height: 44px; border: 0; border-radius: 12px; background: none; color: var(--muted); font-size: 16px; cursor: pointer; }
+.modal-dialog-close:hover { background: var(--surface-2); color: var(--text); }
+.modal-dialog :is(button, input, select):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.modal-dialog .modal-field { display: grid; gap: 6px; min-width: 0; color: var(--muted); font-size: 13px; }
+.modal-dialog .modal-field input { box-sizing: border-box; width: 100%; min-height: 46px; padding: 0 14px; border: 1px solid var(--border-hover); border-radius: 12px; background: var(--bg); color: var(--text); font: 500 15px Onest, Inter, sans-serif; }
+.modal-dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+.modal-dialog-actions button { min-height: 46px; padding: 0 18px; border: 1px solid var(--border-hover); border-radius: 12px; background: none; color: var(--text); font: 600 14px Onest, Inter, sans-serif; cursor: pointer; }
+.modal-dialog-actions button.is-primary { border-color: transparent; background: #6257d9; color: #fff; }
+.modal-dialog-actions button.is-primary:hover:not(:disabled) { background: #5147c4; }
+.modal-dialog-actions button:disabled { opacity: .55; cursor: default; }
+@media (prefers-reduced-motion: no-preference) {
+  .modal-dialog[open] { animation: modal-dialog-in .3s cubic-bezier(.2, .8, .2, 1); }
+  .modal-dialog[open]::backdrop { animation: modal-dialog-shade .3s; }
+}
+@keyframes modal-dialog-in { from { opacity: 0; transform: translateY(16px) scale(.98); } }
+@keyframes modal-dialog-shade { from { opacity: 0; } }

@@ -145,15 +145,16 @@ def industry_pl(co: m.Issuer, i) -> dict[str, Any]:
 
 def bank_pl(co: m.Issuer, i) -> dict[str, Any]:
     """A bank's year from its total income (interest plus non-interest income),
-    the base of every share, down to net profit. Non-interest income and
-    expense hold currency dealing net (`issuer_model.bank_nonint`)."""
+    the base of every share, down to net profit: the total every page shows
+    (`financial_columns.bank_income`)."""
+    from financial_columns import bank_income
     checked = m.bank_checked(co)[i]
 
     def g(code):
         return checked[code] if code in ('NII', 'NI', 'NE') else co.g(code, i)
 
     ii, ni, nii, pbt, np_ = g('II'), g('NI'), g('NII'), g('PBT'), g('NP')
-    total = ii + ni if ii is not None and ni is not None else None
+    total = bank_income.total_income(interest=ii, noninterest=ni)
     withheld = _withheld(co, i, total, [('II', ii), ('NI', ni)])
     if withheld:
         return withheld

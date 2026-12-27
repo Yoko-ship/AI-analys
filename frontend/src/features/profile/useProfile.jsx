@@ -1,7 +1,8 @@
 import { matchesSecurity } from "../../lib/nameSearch.js";
 import { csvText, saveCsv } from "../../lib/csv.js";
-import { Suspense, useEffect, useState } from "react";
-import { t } from "../../shared/i18n.jsx";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { normalizeLanguage, t } from "../../shared/i18n.jsx";
+import { useRowDrag } from "../../shared/useRowDrag.js";
 import { ProfileAvatar, readFileAsDataUrl } from "./avatar.jsx";
 import { formatDateLabel, formatMarketNumber, formatSignedPercent } from "../../shared/format.jsx";
 import { Icons } from "../../shared/Icons.jsx";
@@ -26,7 +27,7 @@ export function useProfile({ session: sessionModule, toasts: toastsModule, prefe
   const { activeView, setActiveView, openCompanyPage } = navigationModule;
   const { companies, marketRows, securitiesMap, marketTradeStats } = marketModule;
   const { handleLogout } = authModule;
-  const { handleToggleFavorite } = favoritesModule;
+  const { handleToggleFavorite, reorderFavorites } = favoritesModule;
   const [profileForm, setProfileForm] = useState({ full_name: "" });
   const [watchSearch, setWatchSearch] = useState("");
 
@@ -164,23 +165,13 @@ export function useProfile({ session: sessionModule, toasts: toastsModule, prefe
     addToast(language === "ru" ? "Текущий аватар будет удален после сохранения" : language === "uz" ? "Joriy avatar saqlangandan so'ng o'chiriladi" : "Current avatar will be removed after saving", "info");
   };
 
-  const moveProfileFavorite = async (index, delta) => {
-    const target = index + delta;
-    if (target < 0 || target >= profileFavorites.length) return;
-    const reordered = [...profileFavorites];
-    [reordered[index], reordered[target]] = [reordered[target], reordered[index]];
-    try {
-      await Promise.all(reordered.map((item, position) => apiFetch(`/api/favorites/${encodeURIComponent(item.ticker)}`, {
-        method: "PATCH",
-        body: JSON.stringify({ position }),
-      }).then(async (res) => {
-        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || "Could not reorder watchlist");
-      })));
-      await loadProfile();
-    } catch (error) {
-      addToast(error.message, "error");
-    }
-  };
+  // The reader's own order (Б.7). A search shows a part of the list: that part cannot
+  // say where the hidden shares belong, so it is not arranged.
+  const watchBox = useRef(null);
+  const watchIds = useMemo(() => shownFavorites.map(item => String(item.ticker || "").toUpperCase()), [shownFavorites]);
+  const { order: watchOrder, handle: watchHandle, said: watchSaid } = useRowDrag({ box: watchBox, ids: watchIds, onOrder: reorderFavorites, language: normalizeLanguage(language) });
+  const arrangedFavorites = watchOrder.map(ticker => shownFavorites[watchIds.indexOf(ticker)]);
+  const canArrange = shownFavorites.length === profileFavorites.length && profileFavorites.length > 1;
 
   const openProfileSettings = (tab = "profile") => {
     setProfileSettingsTab(tab);
@@ -197,7 +188,7 @@ export function useProfile({ session: sessionModule, toasts: toastsModule, prefe
   useEffect(() => { if (profile?.user) setProfileForm({ full_name: profile.user.full_name || "" }); }, [profile]);
 
   const favoriteEditor = <Suspense fallback={null}>
-    <ProfileFavoriteEditor item={profileFavoriteEditor} language={language} apiFetch={apiFetch} onClose={() => setProfileFavoriteEditor(null)} onRefresh={loadProfile} onRemove={async (item) => { await handleToggleFavorite(item.ticker, item.company_name); setProfileFavoriteEditor(null); }} />
+    <ProfileFavoriteEditor item={profileFavoriteEditor} language={language} apiFetch={apiFetch} onClose={() => setProfileFavoriteEditor(null)} onRefresh={loadProfile} onRemove={(item) => { setProfileFavoriteEditor(null); handleToggleFavorite(item.ticker, item.company_name); }} />
   </Suspense>;
 
   const view = <>
@@ -269,17 +260,18 @@ export function useProfile({ session: sessionModule, toasts: toastsModule, prefe
                           <input type="search" aria-label={watchLabel} placeholder={watchLabel} value={watchSearch} onChange={e => setWatchSearch(e.target.value)} />
                           <button className="pf-btn pf-btn-on-ink" type="button" disabled={!shownFavorites.length} onClick={exportWatchlist}>{exportWatchLabel}</button>
                         </div>
+                        <p className="sr-only" role="status">{watchSaid}</p>
                         {profileFavorites.length ? (
-                          <ul className="pf-watch-list">
-                            {shownFavorites.map((item) => {
-                              const index = profileFavorites.indexOf(item);
+                          <ul className="pf-watch-list" ref={watchBox}>
+                            {arrangedFavorites.map((item) => {
                               const ticker = String(item.ticker || "").toUpperCase();
                               const company = companies.find((candidate) => String(candidate.ticker || "").toUpperCase() === ticker);
                               const quote = profileMarketQuote(ticker, marketRows, securitiesMap);
                               const direction = quote.change === null || Math.abs(quote.change) < 0.005 ? "flat" : quote.change > 0 ? "up" : "down";
                               const hasAlert = item.price_alert_enabled || item.news_alert_enabled || item.report_alert_enabled || item.pattern_alert_enabled;
                               return (
-                                <li className="pf-watch-item" key={`${ticker}-${item.created_at || "saved"}`}>
+                                <li className="pf-watch-item" key={ticker} data-drag-id={ticker} data-favorite-row={ticker}>
+                                  {canArrange && <button type="button" className="drag-handle" {...watchHandle(ticker)} />}
                                   <button className="pf-watch-main" type="button" onClick={() => openCompanyPage(ticker)}>
                                     <strong>{ticker}</strong>
                                     <span className="sr-only">{item.company_name || company?.company_name || ticker}</span>
@@ -291,8 +283,6 @@ export function useProfile({ session: sessionModule, toasts: toastsModule, prefe
                                     </span>
                                   </button>
                                   <div className="pf-watch-actions">
-                                    <button className="pf-watch-move" type="button" onClick={() => moveProfileFavorite(index, -1)} disabled={index === 0} aria-label={t(language, "profile.command.moveLeft")}>‹</button>
-                                    <button className="pf-watch-move" type="button" onClick={() => moveProfileFavorite(index, 1)} disabled={index === profileFavorites.length - 1} aria-label={t(language, "profile.command.moveRight")}>›</button>
                                     <button className={hasAlert ? "has-alert" : ""} type="button" onClick={() => setProfileFavoriteEditor(item)} aria-label={t(language, "profile.command.alertSettings")}>
                                       <ProfileGlyph name="bell" />
                                     </button>

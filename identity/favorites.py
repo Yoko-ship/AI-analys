@@ -2,6 +2,17 @@
 from __future__ import annotations
 from typing import Any
 
+SETTINGS = ("price_alert_enabled", "price_alert_above", "price_alert_below",
+            "news_alert_enabled", "report_alert_enabled", "pattern_alert_enabled")
+
+
+def _setting(key: str, value: Any) -> Any:
+    if key == "position":
+        return max(0, int(value or 0))
+    if key in ("price_alert_above", "price_alert_below"):
+        return float(value) if value not in (None, "") else None
+    return bool(value)
+
 
 class Favorites:
     def __init__(self, database):
@@ -75,22 +86,13 @@ class Favorites:
 
 
     def update_favorite(self, user_id: int, ticker: str, updates: dict[str, Any]) -> dict[str, Any]:
-        allowed = {
-            "position", "price_alert_enabled", "price_alert_above", "price_alert_below",
-            "news_alert_enabled", "report_alert_enabled", "pattern_alert_enabled",
-        }
         parts: list[str] = []
         params: list[Any] = []
         for key, value in (updates or {}).items():
-            if key not in allowed:
+            if key != "position" and key not in SETTINGS:
                 continue
             parts.append(f"{key} = %s")
-            if key == "position":
-                params.append(max(0, int(value or 0)))
-            elif key in {"price_alert_above", "price_alert_below"}:
-                params.append(float(value) if value not in (None, "") else None)
-            else:
-                params.append(bool(value))
+            params.append(_setting(key, value))
         if not parts:
             raise ValueError("No favorite settings supplied")
         params.extend([(ticker or "").strip().upper(), user_id])
@@ -102,3 +104,55 @@ class Favorites:
         if not row:
             raise ValueError("Favorite not found")
         return next(item for item in self.list_favorites(user_id) if item["ticker"] == row["ticker"])
+
+    def save_favorite(self, user_id: int, ticker: str, company_name: str | None,
+                      settings: dict[str, Any], order: list[str] | None = None) -> dict[str, Any]:
+        """Add the share, or keep it, with these settings: a price alert set on a share
+        that is not a favourite yet, and the undo of a removal, which also names the
+        order the list had."""
+        ticker_value = (ticker or "").strip().upper()
+        if not ticker_value or len(ticker_value) > 40:
+            raise ValueError("Ticker is required")
+        given = {key: _setting(key, settings[key]) for key in SETTINGS if key in settings}
+        columns = "".join(f", {key}" for key in given)
+        updates = "".join(f", {key} = EXCLUDED.{key}" for key in given)
+        with self.database.connect() as conn:
+            conn.execute(
+                f"""
+                INSERT INTO web_favorite_companies (user_id, ticker, company_name{columns})
+                VALUES (%s, %s, %s{", %s" * len(given)})
+                ON CONFLICT (user_id, ticker) DO UPDATE
+                SET company_name = COALESCE(EXCLUDED.company_name, web_favorite_companies.company_name){updates}
+                """,
+                (user_id, ticker_value, (company_name or "").strip() or None, *given.values()),
+            )
+            if order:
+                self._write_order(conn, user_id, order)
+        return next(item for item in self.list_favorites(user_id) if item["ticker"] == ticker_value)
+
+    def reorder(self, user_id: int, tickers: list[str]) -> list[dict[str, Any]]:
+        with self.database.connect() as conn:
+            self._write_order(conn, user_id, tickers)
+        return self.list_favorites(user_id)
+
+    @staticmethod
+    def _write_order(conn, user_id: int, tickers: list[str]) -> None:
+        """Number the whole list in one statement. The reader's page may be older than the
+        list: a ticker it names that is gone is skipped, one it does not know follows after,
+        in its present order."""
+        wanted = list(dict.fromkeys((ticker or "").strip().upper() for ticker in tickers))
+        conn.execute(
+            """
+            UPDATE web_favorite_companies AS favorite
+            SET position = numbered.place
+            FROM (
+                SELECT f.id, ROW_NUMBER() OVER (
+                    ORDER BY w.place ASC NULLS LAST, f.position ASC, f.created_at DESC) AS place
+                FROM web_favorite_companies f
+                LEFT JOIN unnest(%s::text[]) WITH ORDINALITY AS w(ticker, place) ON w.ticker = f.ticker
+                WHERE f.user_id = %s
+            ) AS numbered
+            WHERE favorite.id = numbered.id
+            """,
+            (wanted, user_id),
+        )

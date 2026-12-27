@@ -1,0 +1,25 @@
+.theme-switch {
+  --track: color-mix(in srgb, currentColor 10%, transparent); --edge: color-mix(in srgb, currentColor 25%, transparent);
+  position: relative; box-sizing: border-box; flex: none; display: block; width: 68px; height: 36px; padding: 0;
+  border: 1px solid var(--edge); border-radius: 18px; background: var(--track); color: inherit; cursor: pointer;
+}
+/* A finger-sized target around the 36px track. */
+.theme-switch::after { content: ""; position: absolute; inset: -5px -1px; }
+.theme-switch:hover { --edge: color-mix(in srgb, currentColor 45%, transparent); }
+.theme-switch:focus-visible { outline: 2px solid var(--header-accent, var(--accent)); outline-offset: 2px; }
+.theme-switch-knob {
+  position: absolute; top: 3px; left: 3px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+  background: #f3d48a; color: #0c0a13; transition: transform .42s cubic-bezier(.3, 1.5, .5, 1), background .3s, box-shadow .3s;
+}
+.theme-switch-knob svg { grid-area: 1 / 1; width: 16px; height: 16px; transition: opacity .2s; }
+.theme-switch-knob .is-moon { opacity: 0; }
+.theme-switch[data-night] .theme-switch-knob, html[data-theme="dark"] .theme-switch.is-static .theme-switch-knob {
+  transform: translateX(32px); background: #dcd5ff; box-shadow: 0 0 12px #d9b36a;
+}
+.theme-switch[data-night] .is-moon, html[data-theme="dark"] .theme-switch.is-static .is-moon { opacity: 1; }
+.theme-switch[data-night] .is-sun, html[data-theme="dark"] .theme-switch.is-static .is-sun { opacity: 0; }
+/* The knob is placed inside the 1px border: 3px from the outer edge, as drawn. */
+.theme-switch-knob { margin: -1px 0 0 -1px; }
+/* On a phone the header has no room for it; the account menu keeps the choice. */
+@media (max-width: 760px) { .theme-switch { display: none; } }
+@media (prefers-reduced-motion: reduce) { .theme-switch-knob, .theme-switch-knob svg { transition: none; } }

@@ -1,7 +1,7 @@
 /* News by region: one control drawn twice, as a map and as a list. Each region's
    own colour comes as --region; violet stays for what the reader has chosen. */
-.region-map { margin: 0 0 32px; padding: 20px 24px 14px; border: 1px solid var(--border); border-radius: 18px; background: var(--panel); scroll-margin-top: calc(var(--topbar-h, 80px) + 16px); }
-.region-results { scroll-margin-top: calc(var(--topbar-h, 80px) + 104px); } /* Below the small panel. */
+.region-map { margin: 0 0 32px; padding: 20px 24px 14px; border: 1px solid var(--border); border-radius: 18px; background: var(--panel); scroll-margin-top: calc(var(--topbar-h, 64px) + 16px); }
+.region-results { scroll-margin-top: calc(var(--topbar-h, 64px) + 104px); } /* Below the small panel. */
 .region-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 24px; }
 .region-head h2 { margin: 0; color: var(--text); font-family: var(--workspace-title); font-size: 20px; font-weight: 750; letter-spacing: -.02em; }
 .region-head h2:focus { outline: none; }
@@ -98,7 +98,7 @@ button.newsdesk-row-region:hover { border-color: var(--region); }
 .region-next { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; }
 .region-next button { min-height: 44px; padding: 8px 18px; border: 1px solid var(--border-hover); border-radius: 10px; background: var(--panel); color: var(--text); font-size: 14px; }
 
-.region-float { position: fixed; top: calc(var(--topbar-h, 80px) + 12px); left: 50%; z-index: 30; display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100vw - 24px); box-sizing: border-box; padding: 8px 12px; border: 1px solid var(--border-hover); border-radius: 16px; background: var(--panel-elevated); box-shadow: var(--shadow-lg); transform: translateX(-50%); }
+.region-float { position: fixed; top: calc(var(--topbar-h, 64px) + 12px); left: 50%; z-index: 30; display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100vw - 24px); box-sizing: border-box; padding: 8px 12px; border: 1px solid var(--border-hover); border-radius: 16px; background: var(--panel-elevated); box-shadow: var(--shadow-lg); transform: translateX(-50%); }
 .region-mini { display: block; flex: none; width: 84px; }
 .region-mini .region-shape { stroke: var(--panel-elevated); stroke-width: .8; }
 .region-mini .region-shape.is-chosen { stroke: var(--text); stroke-width: 1.4; }

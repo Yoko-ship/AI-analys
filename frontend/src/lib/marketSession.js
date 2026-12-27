@@ -77,6 +77,17 @@ export function suggestSecurities(query, rows, limit = 6) {
     .sort((a, b) => begins(b) - begins(a) || turnover(b) - turnover(a)).slice(0, limit);
 }
 
+/**
+ * What the opened search panel lists (Б.6): the typed securities, or before a word is
+ * typed the session's largest turnovers; `sectorOf` narrows both to the chosen sectors.
+ */
+export function panelSecurities(query, rows, { sectors = [], sectorOf = () => null, limit = 8 } = {}) {
+  const within = sectors.length ? rows.filter((row) => sectors.includes(sectorOf(row.ticker))) : rows;
+  if (String(query ?? "").trim()) return suggestSecurities(query, within, limit);
+  const turnover = (row) => (row.tradedToday && row.stockVolume > 0 ? row.stockVolume : 0);
+  return within.filter((row) => row.ticker).sort((a, b) => turnover(b) - turnover(a) || a.ticker.localeCompare(b.ticker, "en")).slice(0, limit);
+}
+
 const TASHKENT = "Asia/Tashkent";
 const localeOf = (language) => (language === "en" ? "en-US" : "ru-RU");
 const isoDay = (date) => new Intl.DateTimeFormat("en-CA", { timeZone: TASHKENT }).format(date);

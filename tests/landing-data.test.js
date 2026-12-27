@@ -15,7 +15,7 @@ const market = {
 
 test('the page ranks the session as the public summary does', () => {
   // tests/test_landing_summary.py holds the server to the same `top`.
-  assert.deepEqual(sessionShares(market).slice(0, 6).map(share => share.ticker), board.top);
+  assert.deepEqual(sessionShares(market).slice(0, 8).map(share => share.ticker), board.top);
 });
 
 test('a bond, an older session and a deal agreed outside the auction are not ranked', () => {

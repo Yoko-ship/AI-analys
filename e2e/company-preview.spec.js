@@ -215,7 +215,7 @@ async function openHomepage(page, options = {}) {
   });
   await page.route('**/api/news/ticker/*?*', route => route.fulfill({ json: { ok: true, items: [] } }));
   await page.goto('/');
-  await expect(page.locator('.landing-market .landing-row-company')).toHaveCount(5);
+  await expect(page.locator('.landing-market .landing-tile[data-ticker]')).toHaveCount(5);
   return { requests, errors };
 }
 
@@ -311,6 +311,8 @@ for (const role of [null, 'reader', 'analyst']) {
     const company = surface === 'market' ? rowFor(page, 'UNVB').getByRole('button', { name: 'UNVB', exact: true })
       : page.locator('.landing-market').getByRole('link', { name: /HMKB/ });
     await company.click();
+    // On the board a row opens the card beside it; the company's page is one of its buttons.
+    if (surface === 'market') await page.locator('.security-drawer').getByText('Страница компании').click();
     await expect(page).toHaveURL(/\/company\/(UNVB|HMKB)$/);
   });
 }

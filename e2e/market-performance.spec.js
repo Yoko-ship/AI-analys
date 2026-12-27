@@ -103,12 +103,13 @@ test('search and column controls leave unchanged UZTL price cells alone', async 
   await page.locator('.market-table-wrap th[data-sort-key="last"]').click();
   await expect(tickers(page)).toHaveText(['UZTLP','UZTL']);
   await frames(page);
-  // The suggestions print both prices once for «U» and once for «UZ»; the table prints none again.
-  expect(await page.evaluate(() => window.priceFormats)).toBe(before + 4);
+  // The suggestions print both prices as the search opens, for «U» and for «UZ»; the table prints none again.
+  expect(await page.evaluate(() => window.priceFormats)).toBe(before + 6);
   // Filtering still changes the result, and a retained row still opens its issuer.
   await page.locator('.market-hero-search input').fill('UZTLP');
   await expect(tickers(page)).toHaveText(['UZTLP']);
   await tickers(page).click();
+  await page.locator('.security-drawer').getByText('Страница компании').click();
   await expect(page).toHaveURL(/company\/UZTLP/);
 });
 

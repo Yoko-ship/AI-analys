@@ -1,0 +1,13 @@
+/* Б.11. Above the pages and the card beside the board, clear of the phone's tab bar. */
+.undo-toast {
+  position: fixed; z-index: 1300; right: 0; bottom: calc(24px + env(safe-area-inset-bottom)); left: 0; display: flex; align-items: center; gap: 18px; width: fit-content; max-width: calc(100vw - 32px);
+  box-sizing: border-box; margin: 0 auto; padding: 8px 8px 8px 20px; border: 1px solid #ffffff24; border-radius: 16px; background: #1c1728; color: #f3f0fa;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .45); font: 500 14px/1.4 Onest, Inter, system-ui, sans-serif;
+}
+.undo-toast button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 11px; background: #8b7cff30; color: #cbc2ff; font: 600 14px Onest, Inter, sans-serif; cursor: pointer; }
+.undo-toast button:hover { background: #8b7cff4d; color: #fff; }
+.undo-toast button:focus-visible { outline: 2px solid #b3a8ff; outline-offset: 2px; }
+@media (max-width: 760px) { .undo-toast { bottom: calc(84px + env(safe-area-inset-bottom)); } }
+@media (prefers-reduced-motion: no-preference) { .undo-toast { animation: undo-toast-in .4s cubic-bezier(.2, .8, .2, 1); } }
+@keyframes undo-toast-in { from { opacity: 0; transform: translateY(70px); } }
+@media print { .undo-toast { display: none; } }

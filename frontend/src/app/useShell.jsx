@@ -1,5 +1,5 @@
 import { snapPixel } from "../lib/geometry.js";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useMediaQuery } from "../shared/useMediaQuery.js";
 import { rootZoom, zoomedViewport } from "../shared/viewport.jsx";
 import { BrandIcon } from "../shared/BrandIcon.jsx";
@@ -11,8 +11,12 @@ import { patternName } from "../lib/patterns.js";
 import { newsAlertText } from "../lib/newsAlert.js";
 import { DisclaimerNote } from "../shared/DisclaimerNote.jsx";
 import { RatingPrompt } from "../features/feedback/index.js";
-import { ToastStack } from "./toasts.jsx";
+import { ToastStack, UndoToast } from "./toasts.jsx";
+import { CreateMenu } from "./CreateMenu.jsx";
+import { createCopy } from "./createCopy.js";
 import { AccountMenu } from "./AccountMenu.jsx";
+import { ThemeSwitch } from "./ThemeSwitch.jsx";
+import { useHeaderShrink } from "./useHeaderShrink.js";
 import { localizedPath } from "./routing.jsx";
 import { preloadTab } from "./usePreloadedTabs.js";
 import { isNativeApp, syncSystemBars } from "../lib/nativeApp.js";
@@ -20,9 +24,9 @@ import { AppLanguagePill, AppMoreSheet, AppTabBar, OfflineNotice } from "./AppSh
 
 const nativeApp = isNativeApp();
 
-export function useShell({ session: sessionModule, preferences: preferencesModule, navigation: navigationModule, market: marketModule, notifications: notificationsModule, auth: authModule, toasts: toastsModule }) {
+export function useShell({ session: sessionModule, preferences: preferencesModule, navigation: navigationModule, market: marketModule, notifications: notificationsModule, auth: authModule, toasts: toastsModule, onCreate }) {
   const { token, user, canAccessCatalog, canRead } = sessionModule;
-  const { language, setLanguage, setTheme, toggleTheme, theme } = preferencesModule;
+  const { chosenTheme, language, setLanguage, setTheme, toggleTheme, theme } = preferencesModule;
   const { activeView, returnView, setActiveView, openNewsTab } = navigationModule;
   const { catalogStatus } = marketModule;
   const { setNotifOpen, notifCount, notifOpen, notifItems, updateNotificationState, openNotification } = notificationsModule;
@@ -31,8 +35,13 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
     setActiveView("market");
     showMarketWelcome();
   };
-  const { toasts, setToasts } = toastsModule;
+  const { toasts, setToasts, offer, closeOffer } = toastsModule;
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const onCreateOpen = useCallback(open => {
+    setCreateOpen(open);
+    if (open) { setNotifOpen(false); setAccountMenuOpen(false); setNavMenu(null); }
+  }, [setNotifOpen]);
   // Mobile app only: bottom tabs and the «Ещё» screen replace the header menu.
   const [moreOpen, setMoreOpen] = useState(false);
   const openTab = view => {
@@ -41,6 +50,7 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
     window.scrollTo(0, 0);
   };
   useEffect(() => { syncSystemBars(theme); }, [theme]);
+  useHeaderShrink();
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const drawerLayout = useMediaQuery('(max-width: 1180px)');
@@ -86,6 +96,9 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
     let raf = 0;
     const apply = () => {
       raf = 0;
+      // While the header changes height, what is pinned under it waits for the
+      // final one: moving it with every frame would restyle the whole page.
+      if (bar.getAnimations().some(run => run.transitionProperty === "height" && run.playState === "running")) return;
       const h = snapPixel(bar.getBoundingClientRect().height);
       if (h > 0) document.documentElement.style.setProperty("--topbar-h", `${h}px`);
     };
@@ -93,9 +106,11 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
     apply();
     const ro = new ResizeObserver(schedule);
     ro.observe(bar);
+    bar.addEventListener("transitionend", schedule);
     window.addEventListener("resize", schedule);
     return () => {
       ro.disconnect();
+      bar.removeEventListener("transitionend", schedule);
       window.removeEventListener("resize", schedule);
       if (raf) cancelAnimationFrame(raf);
     };
@@ -376,9 +391,11 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
           </nav>
 
           <div className="topbar-actions">
+          <ThemeSwitch theme={chosenTheme} onPick={setTheme} language={language} />
+          {token && !nativeApp && <CreateMenu language={language} open={createOpen} onOpenChange={onCreateOpen} onPick={onCreate} />}
           {token && (
             <div className="notif-wrap">
-              <button className="notif-bell" type="button" onClick={() => { setNotifOpen((o) => !o); setAccountMenuOpen(false); }} aria-label="Notifications">
+              <button className="notif-bell" type="button" onClick={() => { setNotifOpen((o) => !o); setAccountMenuOpen(false); }} aria-label={createCopy(language).bell}>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="20" height="20">
                   <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
                   <path d="M13.73 21a2 2 0 0 1-3.46 0" />
@@ -431,7 +448,7 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
           )}
 
           <AccountMenu user={token ? user : null} language={language} setLanguage={setLanguage}
-            theme={theme} setTheme={setTheme} open={accountMenuOpen} landing={activeView === "main"}
+            theme={chosenTheme} setTheme={setTheme} open={accountMenuOpen} landing={activeView === "main"}
             onOpenChange={open => {
               setAccountMenuOpen(open);
               if (open) { setNotifOpen(false); setNavMenu(null); setMobileNavOpen(false); }
@@ -498,6 +515,7 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
       {nativeApp && <OfflineNotice language={language} />}
 
       <ToastStack toasts={toasts} onDismiss={(id) => setToasts((current) => current.filter((item) => item.id !== id))} language={language} />
+      {offer && <UndoToast key={offer.id} offer={offer} onClose={closeOffer} />}
       <RatingPrompt language={language} token={token} blocked={['admin', 'auth', 'profile', 'feedback'].includes(activeView) || mobileNavOpen || accountMenuOpen || notifOpen} />
     </div>);
   return { render };

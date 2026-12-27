@@ -16,7 +16,7 @@ from server.catalog.table_rows import _usable, _values, lines_of
 from unified import metrics, periods, status
 
 FLOWS = {'industry': {'rev': 'F2010', 'gp': 'F2030', 'op': 'F2100', 'int': 'F2180', 'np': 'F2270'},
-         'bank': {k: k for k in ('II', 'IL', 'IE', 'PR', 'NI', 'NE', 'FXI', 'FXE', 'OTH', 'OPX', 'NP')}}
+         'bank': {k: k for k in ('II', 'IL', 'IE', 'PR', 'NI', 'NE', 'OTH', 'OPX', 'NP')}}
 # The market's row holds these flows; it decides them where it has them.
 MARKET = {'industry': {'rev': 'revenue', 'gp': 'gross_profit', 'op': 'operating_income', 'np': 'net_income'},
           'bank': {'II': 'revenue', 'NP': 'net_income'}}
@@ -268,10 +268,6 @@ def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict]
     for k, name in MARKET[kind].items():
         if flows12['methods'].get(name) == 'ttm':
             flow[k] = flows12['values'][name] * THOUSAND
-    if kind == 'bank':
-        from financial_columns import bank_income
-        net = bank_income.fx_net(ni=flow['NI'], ne=flow['NE'], gain=flow.pop('FXI'), loss=flow.pop('FXE'))
-        flow.update(NI=net['NI'], NE=net['NE'])
     average, how = {}, {}
     for code, points in raw['points'].items():
         average[code], how[code] = metrics.average(points, raw['end'])

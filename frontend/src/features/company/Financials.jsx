@@ -83,8 +83,8 @@ const FIN_SECTIONS_QUARTER = [
 ];
 
 // A bank's income statement is its own form's lines (BANK_PL): what it earned
-// in interest and outside it (currency dealing net, as in the catalogue), their
-// sum, the gross currency lines 4б and 5б the netting is struck from, and the
+// in interest and outside it, their sum, the currency gains and losses (4б, 5б)
+// the form files inside its non-interest income and expense, and the
 // result lines down to the net profit. A bank has no gross or operating
 // profit, so those rows never appear.
 const BANK_INCOME = {

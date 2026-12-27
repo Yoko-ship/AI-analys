@@ -294,10 +294,11 @@ def bank_shown(co: Issuer, code, i):
 
 
 def bank_nonint(co: Issuer, i) -> dict:
-    """Non-interest income and expense with currency dealing net, by the one
-    definition every page reads (`financial_columns.bank_income.fx_net`)."""
+    """Non-interest income and expense as filed, and the net result of the
+    currency dealing they hold gross (`financial_columns.bank_income`)."""
     from financial_columns import bank_income
-    return bank_income.fx_net(ni=co.g('NI', i), ne=co.g('NE', i), gain=co.g('FXI', i), loss=co.g('FXE', i))
+    ni, ne = co.g('NI', i), co.g('NE', i)
+    return {'NI': ni, 'NE': ne, 'FX': bank_income.fx_result(ni=ni, ne=ne, gain=co.g('FXI', i), loss=co.g('FXE', i))}
 
 
 def bank_checked(co: Issuer) -> list[dict]:

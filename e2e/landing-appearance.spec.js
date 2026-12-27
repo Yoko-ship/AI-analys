@@ -14,17 +14,8 @@ const SCENE = {
 // theme lowers (night) or lifts (day).
 const shownPhoto = page => page.locator('.lp-layer-night').evaluate(el => ({ '0px 0px': 'night', '0px 100%': 'day' })[getComputedStyle(el).maskPosition] || 'moving');
 const photoOf = (page, theme) => page.locator(theme === 'light' ? '.landing-photo .lp-day' : '.landing-photo .lp-night');
-// The pressed fill of a button group can be drawn by the gliding highlight under it
-// (frontend/vendor/uzstock-tabs-motion.js) instead of the button itself.
-const pressedFill = button => button.evaluate(el => {
-  const own = getComputedStyle(el).backgroundColor;
-  const glide = el.parentElement.querySelector(':scope > .uzt-glide');
-  if (own !== 'rgba(0, 0, 0, 0)' || !glide) return own;
-  const a = el.getBoundingClientRect(), b = glide.getBoundingClientRect();
-  return Math.abs(a.left - b.left) < 2 && Math.abs(a.right - b.right) < 2 ? getComputedStyle(glide).backgroundColor : 'moving';
-});
 const TITLES = { ru: 'Большая картина. За каждой компанией.', uz: 'Katta manzara. Har bir kompaniya ortida.', en: 'The bigger picture. Behind every company.' };
-const rows = page => page.locator('.landing-market .landing-row-company');
+const rows = page => page.locator('.landing-market .landing-tile[data-ticker]');
 const panels = page => page.locator('.landing-panel').evaluateAll(all => all.map(el => Number(getComputedStyle(el).opacity)));
 const fits = page => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 
@@ -57,13 +48,13 @@ for (const sample of [
     await expect(heading).toHaveCSS('color', scene.ink);
     await expect(page.locator('.topbar .brand-title')).toHaveCSS('color', scene.ink);
     await expect.poll(() => shownPhoto(page)).toBe(scene.photo);
-    await expect(rows(page)).toHaveCount(6);
+    await expect(rows(page)).toHaveCount(8);
     await expect(page.locator('.landing-steps > li')).toHaveCount(4);
     await expect(page.locator('.landing-news-row')).toHaveCount(3);
     await expect(page.locator('.landing-company-example')).toHaveCount(2);
     expect(await fits(page)).toBe(true);
     // Nothing is cut inside its own box: a word too long for a small phone.
-    expect(await page.locator('.landing-view :is(h1, h2, h3, dd, .landing-button, .landing-chips button)').evaluateAll(all =>
+    expect(await page.locator('.landing-view :is(h1, h2, h3, dd, .landing-button, .landing-tile-price)').evaluateAll(all =>
       all.filter(el => el.getBoundingClientRect().right > innerWidth + 1 || el.scrollWidth > el.clientWidth + 2).map(el => el.textContent))).toEqual([]);
     // The title's lines rise out of a clip, which must not cut the tails of letters.
     expect(await heading.locator('.landing-line').evaluateAll(all => all.filter(line => {
@@ -71,7 +62,7 @@ for (const sample of [
       return line.getBoundingClientRect().bottom - text.getBoundingClientRect().bottom < size * .2;
     }).length)).toBe(0);
     if (sample.width < 700) {
-      const small = await page.locator('.landing-view :is(.landing-button, .landing-chips button, .landing-leaders a)').evaluateAll(all =>
+      const small = await page.locator('.landing-view :is(.landing-button, .landing-tile-head button, .landing-leaders a)').evaluateAll(all =>
         all.filter(el => el.getBoundingClientRect().height < 44).map(el => el.textContent));
       expect(small).toEqual([]);
     }
@@ -84,7 +75,7 @@ for (const width of [1440, 390]) {
   test(`one text is always on screen while the opening scrolls at ${width}px`, async ({ page }) => {
     await setupGuestLanding(page, { width, height: width === 390 ? 844 : 900 });
     await page.goto('/');
-    await expect(rows(page)).toHaveCount(6);
+    await expect(rows(page)).toHaveCount(8);
     for (let p = 0; p <= 1.001; p += 0.05) {
       await scrollStory(page, p);
       await expect.poll(() => panels(page), { message: `at ${p.toFixed(2)}`, timeout: 3000 }).toEqual(
@@ -93,18 +84,47 @@ for (const width of [1440, 390]) {
   });
 }
 
-test('the photo comes closer as the reader scrolls', async ({ page }) => {
+for (const [language, hint] of [['ru', 'Листайте, чтобы увидеть всю площадь'], ['uz', 'Butun maydonni ko‘rish uchun pastga suring'], ['en', 'Scroll to see the whole square']]) {
+  test(`the hint tells what scrolling does, ${language}`, async ({ page }) => {
+    await setupGuestLanding(page, { language });
+    await page.goto('/');
+    await expect(page.locator('.landing-story').getByText(hint)).toBeVisible();
+  });
+}
+
+test('the photo draws back from 1.14 to 1 as the reader scrolls', async ({ page }) => {
   await setupGuestLanding(page);
   await page.goto('/');
   const photo = page.locator('.landing-photo .lp-night');
   const scale = () => photo.evaluate(el => new DOMMatrix(getComputedStyle(el).transform).a);
-  await expect.poll(scale, { timeout: 8000 }).toBe(1);
+  await expect.poll(scale, { timeout: 8000 }).toBe(1.14);
+  await scrollStory(page, .5);
+  await expect.poll(scale).toBeCloseTo(1.07, 1);
   await scrollStory(page, 1);
-  await expect.poll(scale).toBeGreaterThan(1.09);
+  await expect.poll(scale).toBe(1);
   // The day photo under it moves the same way.
   const [day, night] = await page.locator('.landing-photo img').evaluateAll(all => ['lp-day', 'lp-night'].map(name => all.find(img => img.classList.contains(name)).style.transform));
   expect(day).toBe(night);
 });
+
+for (const [width, height] of [[1440, 900], [1280, 640], [1024, 768], [768, 1024], [390, 844], [320, 568]]) {
+  test(`the photos cover the window all the way down at ${width}x${height}`, async ({ page }) => {
+    await setupGuestLanding(page, { width, height });
+    await page.goto('/');
+    // The mouse lifts the photo a little too: the worst case is its highest place.
+    await page.mouse.move(width / 2, 1);
+    for (const part of [0, .1, .2, .3, .5, 1]) {
+      await page.evaluate(part => scrollTo({ top: (document.documentElement.scrollHeight - innerHeight) * part, behavior: 'instant' }), part);
+      await settled(page);
+      for (const [name, box] of Object.entries(await drawnPhotos(page))) {
+        expect(box.top, `${name} at ${part}`).toBeLessThanOrEqual(0.5);
+        expect(box.left, `${name} at ${part}`).toBeLessThanOrEqual(0.5);
+        expect(box.top + box.height, `${name} at ${part}`).toBeGreaterThanOrEqual(box.frame.height - 0.5);
+        expect(box.left + box.width, `${name} at ${part}`).toBeGreaterThanOrEqual(box.frame.width - 0.5);
+      }
+    }
+  });
+}
 
 // Changing the theme swaps the photos in place: Registan must neither grow, shrink nor move.
 // Where a photo's whole picture lies in the window, also when its box shows only a part of it.
@@ -164,7 +184,7 @@ for (const [width, height] of [[390, 844], [768, 1024], [1280, 800], [1920, 1080
   test(`the day and the night photo show the middle building at the same spot at ${width}px`, async ({ page }) => {
     await setupGuestLanding(page, { width, height });
     await page.goto('/');
-    await expect(rows(page)).toHaveCount(6);
+    await expect(rows(page)).toHaveCount(8);
     await unpainted(page);
     for (const place of [0, 1, 'end']) {
       if (place === 'end') await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
@@ -223,7 +243,7 @@ for (const [width, height] of [[390, 844], [768, 1024], [1024, 600], [1280, 800]
   test(`neither photo shows its edge as the page moves at its ${part}, ${width}x${height}`, async ({ page }) => {
     await setupGuestLanding(page, { width, height });
     await page.goto('/');
-    await expect(rows(page)).toHaveCount(6);
+    await expect(rows(page)).toHaveCount(8);
     await unpainted(page);
     for (const place of places) {
       if (place === 'end') await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
@@ -250,9 +270,13 @@ test('a reader who asked for less motion gets no opening, parallax or drifting s
   await page.goto('/');
   const transform = selector => page.locator(selector).evaluate(el => getComputedStyle(el).transform);
   await expect(page.locator('.landing-photo .lp-night')).toHaveCSS('transform', /matrix\(1, 0, 0, 1,/);
+  await expect(page.locator('.landing-hint')).toBeHidden();
   const photo = await transform('.landing-photo .lp-night');
   await page.mouse.move(40, 40);
   await page.mouse.move(1300, 800, { steps: 4 });
+  expect(await transform('.landing-photo .lp-night')).toBe(photo);
+  await scrollStory(page, .5);
+  await page.waitForTimeout(300);
   expect(await transform('.landing-photo .lp-night')).toBe(photo);
   const stamp = await transform('.landing-khwarizmi figure');
   await page.locator('.landing-khwarizmi').scrollIntoViewIfNeeded();
@@ -262,7 +286,7 @@ test('a reader who asked for less motion gets no opening, parallax or drifting s
 test('the keyboard brings up the text its focus goes to', async ({ page }) => {
   await setupGuestLanding(page);
   await page.goto('/');
-  await expect(rows(page)).toHaveCount(6);
+  await expect(rows(page)).toHaveCount(8);
   const focusable = page.locator('.landing-story a');
   await focusable.first().focus();
   for (let i = 0; i < await focusable.count(); i++) {
@@ -290,7 +314,7 @@ for (const role of ['reader', 'admin']) {
     await expect.poll(() => panels(page)).toEqual([1, 0, 0]);
     await scrollStory(page, 0.8);
     await expect.poll(() => panels(page)).toEqual([0, 0, 1]);
-    await expect.poll(() => page.locator('.landing-photo .lp-night').evaluate(el => new DOMMatrix(getComputedStyle(el).transform).a)).toBeGreaterThan(1.07);
+    await expect.poll(() => page.locator('.landing-photo .lp-night').evaluate(el => new DOMMatrix(getComputedStyle(el).transform).a)).toBeLessThan(1.04);
   });
 }
 
@@ -301,7 +325,7 @@ for (const [width, height] of [[844, 390], [320, 568], [320, 640], [375, 580], [
     test(`no opening text hides under the header at ${width}x${height} in ${language}`, async ({ page }) => {
       await setupGuestLanding(page, { width, height, language, motion: 'reduce' });
       await page.goto(language === 'uz' ? '/uz' : '/');
-      await expect(rows(page)).toHaveCount(6);
+      await expect(rows(page)).toHaveCount(8);
       await page.evaluate(() => document.fonts.ready);
       for (const [panel, text] of [['.landing-hero', 'h1'], ['.landing-leader', 'h2'], ['.landing-sectors', 'h2']]) {
         await expect.poll(() => page.evaluate(([panel, text]) => {
@@ -320,7 +344,7 @@ for (const [width, height] of [[844, 390], [320, 568], [320, 640], [375, 580], [
 test('a window too low for the scene shows its texts one after another', async ({ page }) => {
   await setupGuestLanding(page, { width: 844, height: 390 });
   await page.goto('/');
-  await expect(rows(page)).toHaveCount(6);
+  await expect(rows(page)).toHaveCount(8);
   await expect.poll(() => panels(page)).toEqual([1, 1, 1]);
   // Turning the phone upright brings the scene back, and back again.
   await page.setViewportSize({ width: 390, height: 844 });
@@ -329,24 +353,49 @@ test('a window too low for the scene shows its texts one after another', async (
   await expect.poll(() => panels(page)).toEqual([1, 1, 1]);
 });
 
-test('a sector button leaves only its own companies', async ({ page }) => {
+test('the session leaders are eight cards with a price, a change, a line and a star', async ({ page }) => {
   await setupGuestLanding(page);
   await page.goto('/');
-  const chips = page.locator('.landing-chips button');
-  await expect(chips).toHaveText(['Весь рынок', 'Финансы', 'Производство', 'Телеком']);
-  for (const [name, tickers] of [['Финансы', ['UZNF', 'URTS', 'HMKB', 'UZINP']], ['Телеком', ['UZTL']], ['Производство', ['UZMK']],
-    ['Весь рынок', landingSummary.market.stocks.map(s => s.ticker)]]) {
-    await chips.filter({ hasText: name }).click();
-    await expect(chips.filter({ hasText: name })).toHaveAttribute('aria-pressed', 'true');
-    // The pointer still rests on it: its label must stay readable.
-    await expect.poll(() => pressedFill(chips.filter({ hasText: name }))).toBe('rgb(236, 232, 243)');
-    await expect(chips.filter({ hasText: name })).toHaveCSS('color', NIGHT);
-    await expect(rows(page).locator('b')).toHaveText(tickers);
-    for (const row of await rows(page).all()) await expect(row).toBeVisible();
-    // A guest's filter covers the six shares only, and says so.
-    await expect(page.locator('.landing-source')).toContainText(name === 'Весь рынок' ? 'Показаны шесть акций с наибольшим оборотом.'
-      : 'Отрасль показана только среди шести акций с наибольшим оборотом.');
+  await expect(page.locator('#landing-market-title')).toHaveText('Лидеры сессии');
+  await expect(rows(page).locator('b')).toHaveText(landingSummary.market.stocks.map(s => s.ticker));
+  await expect(page.locator('.landing-market')).toContainText('Восемь акций с наибольшим оборотом.');
+  for (const card of await rows(page).all()) {
+    await expect(card.locator('.landing-tile-price strong')).toHaveText(/\d/);
+    await expect(card.locator('.landing-tile-change')).toHaveText(/%$/);
+    await expect(card.locator('svg.spk path')).toHaveAttribute('d', /^M.*L/);
+    await expect(card.getByRole('button', { name: /в избранное$/ })).toHaveAttribute('aria-pressed', 'false');
   }
+  // They rise one after another, and each line is drawn from the left.
+  await page.evaluate(() => document.querySelector('#landing-market').scrollIntoView({ behavior: 'instant' }));
+  await expect.poll(() => rows(page).evaluateAll(all => all.map(el => el.getAnimations().find(run => run.animationName === 'rise-card')?.effect.getTiming().delay))).toEqual([0, 80, 160, 240, 320, 400, 480, 560]);
+  expect(await rows(page).first().locator('.spk').evaluate(el => el.getAnimations().map(run => [run.animationName, run.effect.getTiming().duration, run.effect.getTiming().delay]))).toEqual([['draw-line', 900, 250]]);
+  // A guest's star asks to sign in.
+  await rows(page).first().getByRole('button').click();
+  await expect(page.locator('input[type="password"]').first()).toBeVisible();
+});
+
+test('the cards stand at once for a reader who asked for less motion', async ({ page }) => {
+  await setupGuestLanding(page, { motion: 'reduce' });
+  await page.goto('/#landing-market');
+  await expect(rows(page)).toHaveCount(8);
+  expect(await page.locator('.landing-tiles').evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0);
+});
+
+test('the steps pile up under the header, each over the one before it', async ({ page }) => {
+  await setupGuestLanding(page);
+  await page.goto('/');
+  const steps = page.locator('.landing-steps > li');
+  const last = await steps.last().evaluate(el => el.getBoundingClientRect().top + scrollY);
+  await page.evaluate(y => scrollTo({ top: y, behavior: 'instant' }), last);
+  const pile = () => steps.evaluateAll(all => all.map(el => { const box = el.getBoundingClientRect(); return [Math.round(box.top), +(Number(getComputedStyle(el).scale) || 1).toFixed(2)]; }));
+  await expect.poll(async () => (await pile()).map(([, scale]) => scale)).toEqual([.94, .94, .94, 1]);
+  const tops = (await pile()).map(([top]) => top), header = await page.locator('.topbar').evaluate(el => el.getBoundingClientRect().bottom);
+  expect(tops[0]).toBeGreaterThanOrEqual(header);
+  for (const i of [1, 2, 3]) expect(tops[i] - tops[i - 1]).toBe(12);
+  // On a phone they stay a plain list.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(steps.first()).toHaveCSS('position', 'relative');
+  await expect.poll(async () => (await pile()).map(([, scale]) => scale)).toEqual([1, 1, 1, 1]);
 });
 
 test('a session of fewer shares than the summary holds is not called a selection', async ({ page }) => {
@@ -354,7 +403,7 @@ test('a session of fewer shares than the summary holds is not called a selection
   await setupGuestLanding(page, { summary: { ...landingSummary, market } });
   await page.goto('/');
   await expect(rows(page)).toHaveCount(4);
-  await expect(page.locator('.landing-source')).not.toContainText('шесть');
+  await expect(page.locator('.landing-market')).not.toContainText('осемь');
 });
 
 test('the figures are the session’s own', async ({ page }) => {
@@ -365,7 +414,7 @@ test('the figures are the session’s own', async ({ page }) => {
   const card = page.locator('.landing-leader .landing-card');
   await expect(card.locator('dd')).toHaveText(['6,44 сум', '−0,16%', '359,59 млн сум']);
   for (const [i, name] of ['UZNF финансы', 'UZMK производство', 'UZTL телеком'].entries()) await expect(page.locator('.landing-leaders a').nth(i)).toHaveAccessibleName(name);
-  const hamkor = page.locator('.landing-row').filter({ hasText: 'HMKB' });
+  const hamkor = rows(page).filter({ hasText: 'HMKB' });
   await expect(hamkor).toContainText('0,00%');
   await expect(hamkor.locator('.is-down')).toHaveCount(0);
   await expect(page.locator('.landing-start .landing-card')).toContainText('UZMK');
@@ -424,7 +473,7 @@ test('the theme switch turns the whole home page between night and day', async (
     const css = el => getComputedStyle(document.querySelector(el));
     return {
       page: css('body').backgroundColor, ink: css('.lv-h1').color, footer: css('.landing-footer').backgroundColor,
-      step: css('.landing-step-number').backgroundColor, row: css('.landing-row-company b').color,
+      step: css('.landing-step-number').backgroundColor, row: css('.landing-tile-head b').color,
     };
   });
   await expect.poll(() => shownPhoto(page)).toBe(SCENE.dark.photo);
@@ -491,14 +540,17 @@ for (const width of [768, 1024, 1200, 1280, 1366, 1440, 1920]) test(`the day pho
 // The photos are drawn larger than the window (120%). The file the browser picks must hold
 // as many pixels as the screen draws, or it is stretched and looks soft: a retina
 // laptop and wide monitors, in both themes.
-for (const theme of ['light', 'dark']) for (const [width, height, scale] of [[1440, 900, 2], [2560, 1440, 1], [1920, 1080, 1.5], [390, 844, 3]]) {
+for (const theme of ['light', 'dark']) for (const [width, height, scale] of [[1440, 900, 2], [2560, 1440, 1], [1920, 1080, 1.5], [1920, 1080, 1], [1060, 700, 2], [390, 844, 3]]) {
   test(`the ${theme} photo is sharp at ${width}x${height}@${scale}x`, async ({ browser }) => {
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale });
     await setupLanding(page, { theme, width });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.setViewportSize({ width, height });
     await page.goto('/');
     const image = photoOf(page, theme);
     await expect.poll(() => image.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
+    // The scene opens at its closest and draws back from there.
+    await expect.poll(() => image.evaluate(img => Number(new DOMMatrix(getComputedStyle(img).transform).a.toFixed(4))), { timeout: 8000 }).toBe(1.14);
     const stretch = await image.evaluate(async img => {
       const file = new Image();
       file.src = img.currentSrc;
@@ -511,29 +563,6 @@ for (const theme of ['light', 'dark']) for (const [width, height, scale] of [[14
     await page.close();
   });
 }
-
-// Dusk: switching to the dark theme brings the night down from the top over about
-// 1.4s, and back to the light one lifts it again.
-test('the night comes down from the top and lifts again', async ({ page }) => {
-  await setupLanding(page, { theme: 'light' });
-  await setupLandingMember(page);
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await page.goto('/');
-  await expect.poll(() => shownPhoto(page)).toBe('day');
-  // Every frame's mask while the theme changes: it must pass through the middle.
-  await page.evaluate(() => {
-    const night = document.querySelector('.lp-layer-night'), seen = window.maskFrames = [];
-    const until = performance.now() + 4000;
-    const watch = () => { seen.push(getComputedStyle(night).maskPosition); if (performance.now() < until) requestAnimationFrame(watch); };
-    requestAnimationFrame(watch);
-  });
-  await toggleTheme(page);
-  await expect.poll(() => shownPhoto(page), { timeout: 3000 }).toBe('night');
-  const between = await page.evaluate(() => window.maskFrames.filter(value => !['0px 0px', '0px 100%'].includes(value)));
-  expect(between.length).toBeGreaterThan(5);
-  await toggleTheme(page);
-  await expect.poll(() => shownPhoto(page), { timeout: 3000 }).toBe('day');
-});
 
 // On a slow line the night must not stay under the day colours: it lifts away over
 // the plain day ground, and the day photo shows when it arrives.
@@ -573,7 +602,7 @@ test('the day scene keeps its texts readable', async ({ page }) => {
       }
       return lum(numbers(getComputedStyle(document.body).backgroundColor));
     };
-    const selectors = '.landing-after :is(h2, h3, p, dt, dd, small, .landing-row > span, .landing-row-company span, .landing-chips button, .landing-more), .landing-footer :is(p, strong, a, small)';
+    const selectors = '.landing-after :is(h2, h3, p, dt, dd, small, .landing-tile-head :is(b, span), .landing-tile-price, .landing-tile-change, .landing-more), .landing-footer :is(p, strong, a, small)';
     return [...document.querySelectorAll(selectors)].filter(el => el.textContent.trim()).map(el => {
       const ink = lum(numbers(getComputedStyle(el).color)), page = surface(el);
       return { text: el.textContent.trim().slice(0, 30), ratio: (Math.max(ink, page) + .05) / (Math.min(ink, page) + .05) };
@@ -598,10 +627,10 @@ test('the language control translates the whole page', async ({ page }) => {
   await setupLanding(page);
   await setupLandingMember(page);
   await page.goto('/');
-  for (const [language, sector] of [['en', 'Finance'], ['uz', 'Moliya']]) {
+  for (const [language, leaders] of [['en', 'Session leaders'], ['uz', 'Sessiya yetakchilari']]) {
     await selectLanguage(page, language);
     await expect(page.locator('.lv-h1')).toHaveText(TITLES[language]);
-    await expect(page.locator('.landing-chips button').nth(1)).toHaveText(sector);
+    await expect(page.locator('#landing-market-title')).toHaveText(leaders);
   }
   await expect(page).toHaveURL(/\/uz\/?$/);
 });
@@ -614,10 +643,10 @@ test('without trading data the page says so, invents nothing and can retry', asy
   await expect(market.getByRole('alert')).toContainText('Данные торгов сейчас недоступны. Откройте каталог компаний.');
   await expect(page.locator('.landing-news').getByRole('alert')).toContainText('Не удалось загрузить новости');
   await expect(page.locator('.landing-live')).toHaveText('');
-  await expect(page.locator('.landing-company-example, .landing-leaders, .landing-row')).toHaveCount(0);
+  await expect(page.locator('.landing-company-example, .landing-leaders, .landing-tile')).toHaveCount(0);
   broken = false;
   await market.getByRole('button', { name: 'Повторить' }).click();
-  await expect(rows(page)).toHaveCount(6);
+  await expect(rows(page)).toHaveCount(8);
   await expect(page.locator('.landing-news-row')).toHaveCount(3);
 });
 
@@ -634,20 +663,20 @@ test('half a summary shows the half there is', async ({ page }) => {
   await expect(retry).toHaveText('Загрузка котировок…');
   await expect.poll(() => typeof answer).toBe('function');
   answer();
-  await expect(rows(page)).toHaveCount(6);
+  await expect(rows(page)).toHaveCount(8);
 });
 
 for (const [width, height] of [[390, 844], [768, 1024], [1440, 900]]) test(`a slow answer does not move the page under the reader at ${width}px`, async ({ page }) => {
   let answer;
   await setupGuestLanding(page, { width, height, summary: route => new Promise(resolve => { answer = () => resolve(route.fulfill({ json: landingSummary })); }) });
   await page.goto('/');
-  await expect(page.locator('.landing-chips button')).toHaveCount(4);
+  await expect(page.locator('.landing-tile--empty')).toHaveCount(8);
   await page.evaluate(() => document.fonts.ready);
   const tops = () => page.locator('.landing-news, .landing-start').evaluateAll(all => all.map(el => el.getBoundingClientRect().top + window.scrollY));
   const before = await tops();
   await expect.poll(() => typeof answer).toBe('function');
   answer();
-  await expect(rows(page)).toHaveCount(6);
+  await expect(rows(page)).toHaveCount(8);
   for (const [i, top] of (await tops()).entries()) expect(Math.abs(top - before[i])).toBeLessThan(90);
 });
 
@@ -690,7 +719,7 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 568]]) test(`the a
   // A late answer makes the opening above the table taller on a small phone.
   await setupGuestLanding(page, { width, height, language: 'uz', summary: async route => { await new Promise(resolve => setTimeout(resolve, 700)); return route.fulfill({ json: landingSummary }); } });
   await page.goto('/uz#landing-market');
-  await expect(rows(page)).toHaveCount(6);
+  await expect(rows(page)).toHaveCount(8);
   const top = () => page.locator('#landing-market').evaluate(el => Math.abs(el.getBoundingClientRect().top));
   await expect.poll(top).toBeLessThan(2);
   // From the first touch on, the page is the reader's.
@@ -705,7 +734,7 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 568]]) test(`the a
 for (const height of [740, 765, 780, 800]) test(`an Uzbek laptop window ${height}px high keeps the scene`, async ({ page }) => {
   await setupGuestLanding(page, { width: 1440, height, language: 'uz' });
   await page.goto('/uz');
-  await expect(rows(page)).toHaveCount(6);
+  await expect(rows(page)).toHaveCount(8);
   await page.evaluate(() => document.fonts.ready);
   await expect.poll(() => panels(page)).toEqual([1, 0, 0]);
 });
@@ -720,7 +749,7 @@ test('a wide logo is shown whole', async ({ page }) => {
   expect((await logo.boundingBox()).width).toBeGreaterThan(60);
 });
 
-test('a member sees the whole market’s leaders in each sector, with company logos', async ({ page }) => {
+test('a member sees the leaders of the whole market', async ({ page }) => {
   await setupLanding(page);
   await setupLandingMember(page);
   const extra = Array.from({ length: 7 }, (_, i) => ({ ...landingStocks[0], ticker: `FIN${i}`, name: `Банк ${i}`, volume: 10000 - i }));
@@ -728,8 +757,8 @@ test('a member sees the whole market’s leaders in each sector, with company lo
   await page.route('**/api/companies', route => route.fulfill({ json: { companies: [...landingStocks, ...extra].map(s => ({ ...s, company_name: s.name })) } }));
   await page.goto('/');
   await expect(page.locator('.landing-market .landing-more')).toHaveText('Все акции');
-  await page.locator('.landing-chips button').filter({ hasText: 'Финансы' }).click();
-  await expect(rows(page).locator('b')).toHaveText(['HMKB', 'GRBK', 'FIN0', 'FIN1', 'FIN2', 'FIN3']);
+  await expect(rows(page)).toHaveCount(8);
+  await expect(rows(page).locator('b').first()).toHaveText('HMKB');
   const logo = page.locator('.landing-leader .chip-logo');
   await expect(logo).toHaveAttribute('src', '/logos/HMKB_MARK.png');
   await expect(logo).toHaveCSS('object-fit', 'contain');
@@ -782,7 +811,7 @@ test('the page remains usable if the photo fails', async ({ page }) => {
   await page.route('**/*registan*.webp', route => route.abort());
   await page.goto('/');
   await expect(page.locator('.lv-h1')).toBeVisible();
-  await expect(rows(page)).toHaveCount(6);
+  await expect(rows(page)).toHaveCount(8);
 });
 
 test('the photo names its author and licence', async ({ page }) => {

@@ -4,6 +4,7 @@
  * (ТЗ «Графики»). Values arrive computed; these components only lay them out.
  */
 import React from 'react';
+import { useArrival } from '../../../shared/motion/arrival.js';
 import { t } from './i18n.js';
 import { money, nf, pct, share, signed } from './model.js';
 
@@ -33,6 +34,7 @@ const tipValue = ([, v, kind], unit, unitLabel) => kind === 'pct' ? pct(v) : `${
 /** A chart card with a hover tip; `draw(width)` returns { svg, height, label }. */
 export function ChartCard({ title, sub, unit, unitLabel = '', draw, tips, legend, className = '', highlight = false, note = null }) {
   const [ref, width] = useWidth();
+  const drawing = useArrival();
   const [tip, setTip] = React.useState(null);
   const { svg, height, label, legendBelow } = draw(width);
   const move = event => {
@@ -45,7 +47,7 @@ export function ChartCard({ title, sub, unit, unitLabel = '', draw, tips, legend
   };
   return <div className={`card chart ${highlight ? 'hl' : ''} ${className}`} ref={ref} onMouseMove={move} onMouseLeave={() => setTip(null)}>
     <h3>{title}</h3>{sub && <span className="u">{sub}</span>}
-    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label}>{svg}</svg>
+    <svg ref={drawing} width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label}>{svg}</svg>
     {(legend || legendBelow) && <div className="lg">{(legend || legendBelow).map(([name, color]) => <span key={name}><i style={{ background: color }} />{name}</span>)}</div>}
     {note}
     <div className={`ctip ${tip ? 'on' : ''}`} style={tip ? { left: tip.left, top: tip.top } : undefined} aria-hidden="true">
@@ -77,10 +79,10 @@ export function barsDrawing({ labels, series, cur, unit, stacked = false, descri
           const y1 = Y(acc + v), y2 = Y(acc); acc += v;
           return <rect key={j} className="v" x={x + step / 2 - bw / 2} y={y1} width={bw} height={Math.max(0, y2 - y1)} rx={j === series.length - 1 ? 3 : 0} fill={s[1]} />;
         }
-        return <rect key={j} className="v" x={x + step * .15 + j * bw} y={v >= 0 ? Y(v) : y0} width={Math.max(1, bw - 2)} height={Math.max(1, Math.abs(Y(v) - y0))} rx="3" fill={v < 0 ? '#e2807a' : s[1]} />;
+        return <rect key={j} className={`v grow-bar${v < 0 ? ' is-below' : ''}`} x={x + step * .15 + j * bw} y={v >= 0 ? Y(v) : y0} width={Math.max(1, bw - 2)} height={Math.max(1, Math.abs(Y(v) - y0))} rx="3" fill={v < 0 ? '#e2807a' : s[1]} />;
       });
-      return <g key={l} className={`col${i === cur ? ' cur' : ''}`} data-i={i}>
-        {rects}
+      return <g key={l} className={`col${i === cur ? ' cur' : ''}`} data-i={i} style={{ '--i': i }}>
+        {stacked ? <g className="grow-bar">{rects}</g> : rects}
         <text className="ax" x={x + step / 2} y={H - 6} textAnchor="middle">{narrow ? l.short : l.label}</text>
         <rect className="hit" x={x} y="0" width={step} height={H} />
       </g>;

@@ -2,14 +2,14 @@ import { test, expect } from '@playwright/test';
 import { setupGuestLanding } from './landing-summary.js';
 
 for (const [language, notice, signIn] of [
-  ['ru', 'Показаны шесть акций с наибольшим оборотом.', 'Войти и увидеть весь рынок'],
-  ['uz', 'Aylanmasi eng katta oltita aksiya ko‘rsatilgan.', 'Kirib, butun bozorni ko‘rish'],
+  ['ru', 'Восемь акций с наибольшим оборотом.', 'Войти и увидеть весь рынок'],
+  ['uz', 'Aylanmasi eng katta sakkizta aksiya.', 'Kirib, butun bozorni ko‘rish'],
 ]) {
   test(`a guest sees the public summary and where the rest is in ${language}`, async ({ page }) => {
     const asked = await setupGuestLanding(page, { language });
     await page.goto(language === 'uz' ? '/uz' : '/');
     const market = page.locator('#landing-market');
-    await expect(market.locator('.landing-row-company')).toHaveCount(6);
+    await expect(market.locator('.landing-tile[data-ticker]')).toHaveCount(8);
     await expect(market).toContainText(notice);
     expect(asked.filter(path => /market|companies|securities|news|ifrs|financ/.test(path))).toEqual([]);
     await market.getByRole('link', { name: signIn }).click();

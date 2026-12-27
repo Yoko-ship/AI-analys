@@ -53,7 +53,7 @@ function enrichMarketStock(stock) {
 }
 
 // The newest session any stored day-statistic describes.
-function latestTradeStatsDay(tmap) {
+export function latestTradeStatsDay(tmap) {
   return Object.values(tmap || {}).reduce((m, t) => {
     const d = String(t?.trade_date || "");
     return /^\d{8}$/.test(d) && (!m || d > m) ? d : m;

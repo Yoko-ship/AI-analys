@@ -97,11 +97,12 @@ test('typing filters the table, and Escape first closes the suggestions, then cl
     await expect(tickers(page)).toHaveText(found);
   }
   await search(page).fill('нет такой');
-  await expect(hero(page)).toContainText('Ничего не нашлось по «нет такой»');
+  await expect(hero(page)).toContainText('Ничего не найдено. Снимите фильтр отрасли или проверьте тикер.');
 });
 
-for (const [width, height] of [[1440,900],[375,812]]) test(`Enter and a click on a thread bring the security into view at ${width}px`, async ({page}) => {
-  await page.setViewportSize({width, height});
+// Beside a table the same presses open the card at the side: market-card.spec.js.
+test('on a phone Enter and a click on a thread bring the security into view', async ({page}) => {
+  await page.setViewportSize({width:375, height:812});
   await openMany(page);
   await search(page).fill('uzt');
   await expect(options(page)).toHaveCount(2);
@@ -181,13 +182,14 @@ test('a very large yearly move does not push the column off a phone', async ({pa
   for (const ticker of ['UZTL','HMKB']) { const box = await move(ticker).boundingBox(); expect(box.x + box.width).toBeLessThanOrEqual(edge); }
 });
 
-test('a chosen security is shown even when the table filters were hiding it', async ({page}) => {
+test('a chosen security opens its card even when the table filters hide it', async ({page}) => {
   await page.setViewportSize({width:1440, height:900});
   await openMany(page);
   await page.getByRole('button', {name:'Привилегированные', exact:true}).click();
   await expect(tickers(page)).toHaveText(['UZTLP']);
   await thread(page, 'HMKB').click();
-  await expect(tickers(page)).toHaveText(['HMKB']);
+  await expect(page.locator('.security-drawer h2')).toHaveText('HMKB');
+  await expect(tickers(page)).toHaveText(['UZTLP']);
   // The block describes the session, whatever the table is narrowed to.
   await expect(hero(page).locator('.market-session-thread')).toHaveCount(65);
 });

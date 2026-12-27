@@ -27,12 +27,15 @@ import { useResearch } from "./features/research/index.js";
 import { useProfile } from "./features/profile/index.js";
 import { useNotifications } from "./app/useNotifications.jsx";
 import { useShell } from "./app/useShell.jsx";
+import { useCreate } from "./app/useCreate.jsx";
+import { Island } from "./app/Island.jsx";
+import { useMediaQuery } from "./shared/useMediaQuery.js";
 import { useFavorites } from "./features/profile/index.js";
 import { pageData } from "./lib/pageData.js";
 import { clearCatalogData } from "./shared/CatalogData.jsx";
 import { useTitleForReader } from "./app/pageTitle.js";
 import { FeatureBoundary } from "./app/FeatureBoundary.jsx";
-import { nativeView } from "./lib/nativeApp.js";
+import { isNativeApp, nativeView } from "./lib/nativeApp.js";
 import { appGuest, guestView } from "./lib/guestAccess.js";
 
 function App() {
@@ -91,7 +94,10 @@ function App() {
   const research = useResearch({ session, toasts, preferences, navigation, market, favorites });
   const account = useProfile({ session, toasts, preferences, navigation, market, auth, favorites });
   const notifications = useNotifications({ session, toasts, navigation });
-  const shell = useShell({ session, preferences, navigation, market, notifications, auth, toasts });
+  const create = useCreate({ session, toasts, preferences, navigation, market, favorites });
+  const shell = useShell({ session, preferences, navigation, market, notifications, auth, toasts, onCreate: create.onCreate });
+  // A phone has its own notifications; the pill is the computer's.
+  const island = useMediaQuery("(min-width: 761px)") && !isNativeApp() && Boolean(session.token && session.user) && !locked;
   const { activeView, setActiveView, openCompanyPage, openNewsArticle, adminSection, setAdminSection, openAnnouncementArticle, newsId, backToNewsCalendar, companyTicker, openChartPage, prevView, chartState, openBondPage } = navigation;
   const { language } = preferences;
   const { marketLoadVersion, marketRows, marketTradeStats, securitiesMap, companies, catalogStatus, setMarketType, marketMeta, marketLoading, marketError, marketMessage, marketQuery, setMarketQuery, marketType, loadMarketStocks, marketFinancials } = market;
@@ -108,6 +114,8 @@ function App() {
               onNavigate={setActiveView}
               onOpenCompany={openCompanyPage}
               market={market}
+              favoriteTickers={favoriteTickers}
+              onToggleFavorite={handleToggleFavorite}
               onOpenNews={openNewsArticle}
             />
           )}
@@ -291,6 +299,9 @@ function App() {
               onViewModeChange={(m) => setActiveView(m === "heatmap" ? "heatmap" : "market")}
               accountKey={token ? user?.id || "pending" : null}
               onSavedScreener={sessionState.refreshProfile}
+              onAlert={create.onAlert}
+              onTrade={create.onTrade}
+              onReorderFavorites={token ? favorites.reorderFavorites : null}
               apiFetch={apiFetch}
               isAdmin={Boolean(token && (user?.is_admin || user?.admin_role === 'administrator'))}
             />
@@ -306,21 +317,12 @@ function App() {
               onSignIn={() => setActiveView("auth")} />
           )}
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-        {auth.view}{account.view}{research.view}</FeatureBoundary>);
+        {auth.view}{account.view}{research.view}{create.view}
+        {/* The pages beside it are keyed by the reader's id too, and siblings must not share a key. */}
+        {island && <Island key={`island-${session.user.id}`} userId={session.user.id} language={language} favorites={session.profile?.favorites} notifications={notifications.notifItems}
+          marketRows={marketRows} tradeStats={marketTradeStats}
+          onOpen={item => item.kind === "price" ? notifications.openNotification(notifications.notifItems.find(({ id }) => id === item.id) || item) : openCompanyPage(item.ticker)} />}
+        </FeatureBoundary>);
 }
 
 export default App;

@@ -2,9 +2,10 @@
 
 Market data and news need a signed-in reader (server/auth/member_routes.py).
 The home page is the one exception the owner approved (2026-12-17): the latest
-session's date, the number of issuers, its six most traded shares and three
-headlines. The fields are listed below, so nothing else can slip out when a
-source grows a column.
+session's date, the number of issuers, its most traded shares and three
+headlines. The acceptance document of 25.12.2026 («Лидеры сессии») made them
+eight shares, each with the closes its small chart draws. The fields are listed
+below, so nothing else can slip out when a source grows a column.
 
 The shares travel as ordinary board rows with their day statistics, not as
 finished figures: the browser runs the same preparation as on the market page,
@@ -16,12 +17,15 @@ import asyncio
 import math
 import re
 import time
+from datetime import datetime
 from functools import partial
 from typing import Any, Iterable
 
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
 
+import catalogue.market_store as catalogue_market_store
+import corporate_actions
 import news_store
 import securities_catalog as securities_store
 import server.catalog.routes as catalog_routes
@@ -32,7 +36,8 @@ from company_industries import classification_for, registry
 
 router = APIRouter()
 
-SHARES, HEADLINES = 6, 3
+SHARES, HEADLINES = 8, 3
+CLOSES = 30  # sessions in a card's small chart, as in every other list (/api/quotes/series)
 TTL_SEC = 60
 ROW_FIELDS = ("ticker", "isin", "name", "type", "last_price", "close_price", "close_date",
               "last_trade_date", "volume", "quantity", "trade_count", "last_trade_only")
@@ -109,6 +114,34 @@ def pick_session(board: dict[str, Any], stats: dict[str, dict[str, Any]], trade_
     }
 
 
+def closes(rows: list[dict[str, Any]], session: str | None) -> dict[str, list[float]]:
+    """Each share's last closes, oldest first and restated onto today's share, read in
+    one query. No dates or turnover: the small chart needs neither."""
+    if not rows or not session:
+        return {}
+    history = catalogue_market_store.get_quote_history(
+        [row.get("isin") for row in rows], CLOSES, datetime.strptime(session, "%Y%m%d").date())
+    series = {}
+    for row in rows:
+        points, _ = corporate_actions.adjust_history(
+            history.get(str(row.get("isin") or "").upper()), row["ticker"], row.get("isin"),
+            date_key="trade_date", price_fields=("close_price",))
+        line = [point["close_price"] for point in points if point.get("close_price") is not None]
+        if len(line) > 1:
+            series[row["ticker"]] = line
+    return series
+
+
+async def _closes(market: dict[str, Any]) -> dict[str, list[float]]:
+    try:
+        return await asyncio.get_running_loop().run_in_executor(
+            None, partial(closes, market["stocks"], market["trade_date"]))
+    except Exception:
+        # The prices stand without their charts.
+        http.logger.exception("landing summary: price history is unavailable")
+        return {}
+
+
 def issuer_count(tickers: Iterable[str]) -> int:
     """Companies in the directory, where share classes of one issuer are one company."""
     known = {str(t).upper() for t in tickers} | {t for issuer in registry()["issuers"] for t in issuer["tickers"]}
@@ -125,6 +158,7 @@ async def _market() -> dict[str, Any]:
     )
     bonds = frozenset(t for t, s in securities.items() if (s or {}).get("type") == "bond")
     market = pick_session(board, trades.get("stats") or {}, trades.get("trade_date"), bonds)
+    market["closes"] = await _closes(market)
     shown = {row["ticker"] for row in market["stocks"]}
     market["securities"] = {t: _only(securities[t], SECURITY_FIELDS) for t in shown if securities.get(t)}
     market["companies"] = [_only(c, COMPANY_FIELDS) for c in companies["companies"] if c["ticker"] in shown]

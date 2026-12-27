@@ -495,8 +495,9 @@ for(const [ticker,language,width,eps,de] of [
     const issuer=page.getByTestId('issuer-page'),kpis=issuer.locator('.kpis .kpi');
     await expect(kpis).toHaveCount(8);
     const value=key=>issuer.getByTestId(key).locator('b').innerText().then(s=>s.replace(/\s+/g,' ').replace(/ ?(сум|so'm|UZS)$/,'$1').trim());
-    expect(await value('kpi-eps')).toBe(eps);
-    expect(await value('kpi-de')).toBe(de);
+    // The figures count up to their values.
+    await expect.poll(()=>value('kpi-eps')).toBe(eps);
+    await expect.poll(()=>value('kpi-de')).toBe(de);
     // Four in a row on a desktop, two on a phone, nothing cut or pushed out.
     const tops=await kpis.evaluateAll(cards=>cards.map(card=>Math.round(card.getBoundingClientRect().top)));
     expect(tops.filter(top=>top===tops[0])).toHaveLength(width<700?2:4);
@@ -800,6 +801,20 @@ test('a bank\'s income flow starts from its total income, made of interest and n
   await expect(issuer.locator('.wr').first()).toContainText('100%');
 });
 
+for(const [language,note] of [
+  ['ru','Прибыль по валютным операциям (стр. 4б) входит в него полностью, а убытки по ним (стр. 5б) — в непроцентные расходы; их разница — 167 млрд'],
+  ['uz','(4b satr) unga to\'liq kiradi'],['en','Gains on currency operations (line 4b) are part of it in full']])
+  test(`under the flow a bank's note says its currency gains are in the total income as filed (${language})`,async({page},testInfo)=>{
+    // Ipoteka-bank 9M 2026 (Openinfo 1315): 4б 755.6 bn against 5б 588.1 bn, read as a broken total when 11 767 stood for 12 355.
+    const width=language==='ru'?390:1440;
+    await setup(page,{ticker:'HMKB',func:'PL',query:'&y=2025',language,width,view:body=>{body.checked[body.grid.keys.indexOf('2025')].FX=167473.44;return body;}});
+    const line=page.getByTestId('issuer-page').locator('p.smallnote').filter({hasText:note});
+    await expect(line).toBeVisible();
+    await line.scrollIntoViewIfNeeded();
+    await page.screenshot({path:testInfo.outputPath(`bank-note-${language}.png`)});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  });
+
 test('a bank\'s balance shows reverse repo as its own part, not inside «Прочее»',async({page})=>{
   await setup(page,{ticker:'HMKB',func:'BS',query:'&y=2024'});
   const card=page.getByTestId('issuer-page').locator('.card.box').filter({has:page.getByRole('heading',{name:'Из чего состоит баланс банка'})});
@@ -932,4 +947,104 @@ test('a slow valuation reaches the slow-screen journal, a quick one does not',as
   await expect(issuer.getByText('Считаем оценку…')).toHaveCount(0);
   await page.waitForTimeout(2300);
   expect(events.filter(e=>e.event==='screen_slow'&&e.function==='FV')).toHaveLength(1);
+});
+
+// Acceptance of 25.12.2026, В.1: the pinned card, the counting tiles, growing bars and rows in turn.
+
+/** What `read()` gave on every frame for `ms`, from the moment the page is asked for. */
+async function framesOf(page,read,ms){
+  await page.addInitScript(([source,ms])=>{
+    const read=new Function(`return (${source})()`),seen=window.seen_=[];let from=0;
+    const tick=()=>{const now=read();if(now!=null){from||=performance.now();seen.push(now);}if(!from||performance.now()-from<ms)requestAnimationFrame(tick);};
+    requestAnimationFrame(tick);
+  },[read.toString(),ms]);
+}
+const allFrames=async(page,ms)=>{await page.waitForTimeout(ms+300);return page.evaluate(()=>window.seen_);};
+const near=(a,b,by=2)=>expect(Math.abs(a-b),`${a} is not ${b}`).toBeLessThanOrEqual(by);
+
+test('eight figures count up from zero while their tiles rise in turn, once for a company',async({page})=>{
+  await framesOf(page,()=>{const tiles=[...document.querySelectorAll('.kpis-8 .rise-tile')];
+    return tiles.length?{texts:tiles.map(x=>x.querySelector('.count-up').textContent),seen:tiles.map(x=>Number(getComputedStyle(x).opacity))}:null;},2000);
+  await setup(page,{ticker:'HMKB'});
+  const frames=await allFrames(page,2000),last=frames.at(-1);
+  expect(last.texts).toHaveLength(8);
+  const value=text=>Number(text.replace(/[^\d,−-]/g,'').replace('−','-').replace(',','.'));
+  last.texts.forEach((text,i)=>{
+    const run=frames.map(f=>Math.abs(value(f.texts[i])));
+    expect(run[0],`${text} starts near zero`).toBeLessThan(Math.abs(value(text))*.35);
+    expect(run.every((v,k)=>!k||v>=run[k-1])).toBe(true);
+    expect(new Set(run).size).toBeGreaterThan(4);
+  });
+  // The last tile comes after the first.
+  const shown=i=>frames.findIndex(f=>f.seen[i]>.5);
+  expect(shown(7)).toBeGreaterThan(shown(0));
+  expect(last.seen.every(x=>x===1)).toBe(true);
+  // Another year prints its own figures at once.
+  const tile=page.locator('.kpis-8 .count-up').first();
+  await page.getByRole('group',{name:'Год'}).getByRole('button',{name:'2024',exact:true}).click();
+  const after=await tile.textContent();
+  await page.waitForTimeout(300);
+  await expect(tile).toHaveText(after);
+});
+
+test('bars grow from the foot by year, and statement rows come in groups with their lines drawn',async({page})=>{
+  await framesOf(page,()=>{const bars=[...document.querySelectorAll('.chart')].at(0)?.querySelectorAll('.col .grow-bar');
+    return bars?.length?[...bars].map(b=>({h:b.getBoundingClientRect().height,foot:b.getBoundingClientRect().bottom-b.closest('svg').getBoundingClientRect().bottom})):null;},1700);
+  await setup(page,{ticker:'HMKB'});
+  const frames=await allFrames(page,1700),last=frames.at(-1),n=last.length;
+  const grown=i=>frames.findIndex(f=>f[i]?.h>last[i].h*.8);
+  expect(frames[0][n-1].h).toBeLessThan(last[n-1].h*.2);
+  expect(grown(n-1)).toBeGreaterThan(grown(0));
+  frames.forEach(f=>near(f[0].foot,last[0].foot,1));
+
+  await page.getByRole('tab',{name:'Прибыль и убыток',exact:true}).click();
+  const table=page.locator('.stm table').last();
+  await expect(table.locator('tbody').first()).toBeAttached();
+  // Not yet on the screen: whole, waiting for the reader.
+  await page.evaluate(()=>{
+    const seen=window.rows_=[],from=performance.now();
+    const tick=()=>{const body=[...document.querySelectorAll('.stm table')].at(-1).tBodies[0],rows=[...body.querySelectorAll('.rise-row')];
+      seen.push(rows.slice(0,3).map(r=>Number(getComputedStyle(r).opacity)).concat(getComputedStyle(rows[0].querySelector('.spk')||rows[0]).clipPath));
+      if(performance.now()-from<2600)requestAnimationFrame(tick);};
+    document.querySelectorAll('.stm')[document.querySelectorAll('.stm').length-1].scrollIntoView();requestAnimationFrame(tick);
+  });
+  await page.waitForTimeout(2800);
+  const rows=await page.evaluate(()=>window.rows_),at=i=>rows.findIndex(r=>r[i]<.5);
+  expect(at(0)).toBeGreaterThanOrEqual(0);
+  const back=i=>rows.findIndex((r,k)=>k>at(i)&&r[i]>.9);
+  expect(back(2)).toBeGreaterThan(back(0));
+  expect(new Set(rows.map(r=>r[3])).size).toBeGreaterThan(5);
+  expect(rows.at(-1).slice(0,3)).toEqual([1,1,1]);
+  await expect(page.locator('.stm [data-arrive]')).toHaveCount(0);
+});
+
+for(const theme of ['dark','light'])test(`the company card stays under the header and folds after 120px, ${theme}`,async({page})=>{
+  await setup(page,{ticker:'ABKZ'});
+  await page.evaluate(theme=>{localStorage.setItem('uz_stock_analyzer_theme',theme);document.documentElement.dataset.theme=theme;},theme);
+  const card=page.locator('.chead-card'),name=card.getByRole('heading',{level:2}),size=()=>name.evaluate(x=>parseFloat(getComputedStyle(x).fontSize));
+  await expect.poll(async()=>(await card.boundingBox()).height).toBe(76);
+  expect(await size()).toBe(20);
+  // The page's own entrance moves it by a few pixels; the measure starts from rest.
+  await page.locator('main.content').evaluate(el=>Promise.all(el.getAnimations({subtree:true}).filter(run=>run.animationName==='content-fade-in').map(run=>run.finished.catch(()=>{}))));
+  const tabsAt=()=>page.locator('.uzc .tabs').evaluate(x=>x.getBoundingClientRect().top+scrollY),before=await tabsAt();
+  await page.evaluate(()=>scrollTo(0,120));await page.waitForTimeout(550);
+  expect((await card.boundingBox()).height).toBe(76);
+  await page.evaluate(()=>scrollTo(0,500));
+  await expect.poll(async()=>(await card.boundingBox()).height).toBe(40);
+  await expect.poll(size).toBe(14);
+  await expect(card.locator('.meta')).toBeHidden();
+  await expect.poll(async()=>(await card.boundingBox()).y).toBe(54);
+  expect(await tabsAt()).toBe(before);
+  for(const button of await card.getByRole('button').all()){const box=await button.boundingBox();expect(box.y).toBeGreaterThanOrEqual(54);expect(box.y+box.height).toBeLessThanOrEqual(94);}
+  await page.evaluate(()=>scrollTo(0,0));
+  await expect.poll(async()=>(await card.boundingBox()).height).toBe(76);
+  await expect(card.locator('.meta')).toBeVisible();
+});
+
+test('with less motion the figures, bars and rows are simply there',async({page})=>{
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await framesOf(page,()=>document.querySelector('.kpis-8 .count-up')?.textContent??null,500);
+  await setup(page,{ticker:'HMKB'});
+  expect(new Set(await allFrames(page,500)).size).toBe(1);
+  await expect(page.locator('[data-arrive]')).toHaveCount(0);
 });

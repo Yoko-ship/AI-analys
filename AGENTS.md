@@ -83,6 +83,32 @@ simulate pacing and retry clocks instead of sleeping in real time, and assert
 the requested delays. Run targeted development checks before a full suite when
 tests are part of the task.
 
+# Work in parallel
+
+- **Run the full backend suite in parts at the same time:**
+
+  ```sh
+  .venv/bin/python scripts/test_parallel.py
+  ```
+
+  It runs the same tests in four pytest processes and fails if any part fails.
+  Use fewer (`-n 2`) when memory is short. With a shared PostgreSQL test
+  database, use plain `pytest`. If a test fails only in parallel, find out what
+  it shares with the others; do not just skip it. Compare failures with those of
+  the unchanged code before calling them old.
+- **Use sub-agents only for a big job with separate parts,** two or three at a
+  time: checking different pages, reading different areas of the code, or an
+  independent review before a release. Do small fixes, and the search for one
+  cause, yourself.
+  - Give each agent the goal, the files to read, what is already known and what
+    it must not touch.
+  - Agents that change files each work in their own git worktree, on files no
+    other agent changes.
+  - Agents do not push or release. The main agent checks their results itself,
+    joins the changes, and runs the full suite once on the joined code.
+  - Do not run full suites or timing measurements in several agents at once: they
+    share one computer and spoil each other's results.
+
 # Browser checks during feature implementation
 
 Run browser tests for the feature being implemented before declaring it done,
@@ -105,6 +131,53 @@ with `npx playwright install chromium` once if it is missing (on Linux, use
 Report which feature specs ran and their results when finishing the work. The
 full browser suite remains available manually with `npm run test:e2e` after a
 build. Only the focused release browser specs run as a deployment gate.
+
+# Keep the site fast
+
+Pages are fast because their answers are prepared in the background and kept in
+memory. One web process on the live server serves every visitor, so heavy work
+in one request slows all pages. These rules apply to any change to an endpoint,
+a calculation, a collector, a stored table or a background job.
+
+- **Do not calculate in a reader's request** what can be prepared. Follow the
+  existing pattern: `server/last_good.py` keeps the last good answer,
+  `_catalog_warm_once` in `server/catalog/jobs.py` prepares it, and
+  `reporting/read_cache.py` keeps the full analyses. Do not add another cache
+  mechanism beside them.
+- **Drop a kept answer only when its own inputs change.** Compare content, not
+  save times, file times or "something was written": collectors save the same
+  rows again all day. One company's change must not drop the others' answers.
+- **Name every new input.** A new table or column that affects shown figures
+  must be added to `catalogue/version.py`, or pages will show old values. Do not
+  add anything that changes without changing a figure, such as audit runs.
+  A figure withdrawn by an administrator must disappear at once.
+- **Do not write to the database while reading,** and do not query once per
+  company or per row. Read in one batch (`catalogue/read_batch.py`).
+- **Keep long work away from readers.** Admin reports, imports and
+  recalculations must not run inside a request. Background passes need a time
+  limit, as `reads.keep_ready` has. A thread still shares the processor with
+  every reader; it does not make heavy calculation free.
+
+The live catalogue is read from SQLite; PostgreSQL holds users and sign-in. Measure
+on SQLite, with another connection writing at the same time. A result measured
+only on PostgreSQL or on an idle database does not show how the live site behaves.
+
+Before finishing such a change:
+
+1. Add a test that fails if the work returns to the request or an unrelated
+   write drops a kept answer. Extend the existing speed tests, and run them:
+
+   ```sh
+   .venv/bin/python -m pytest -q tests/test_catalog_speed.py tests/test_catalog_pages_ready.py tests/test_full_analysis_kept.py tests/test_sector_report_reads.py tests/test_company_open_speed.py
+   ```
+
+2. Time the affected endpoints before and after, first and repeated visits, and
+   report both numbers. If a repeated visit became slower, find out why before
+   releasing.
+3. After a release, wait about 15 minutes for the answers to be prepared, then
+   time the live pages. The `Server-Timing` header of
+   `/api/v1/issuers/{ticker}/ai-report` should say `kept`; otherwise `why` names
+   what dropped the answer. Repeated visits took 0.2–0.3 s on 2026-12-26.
 
 # Fix the cause, not the case
 

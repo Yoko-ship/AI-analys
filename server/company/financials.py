@@ -572,12 +572,9 @@ def _sector_presentation(data, ticker):
     return data
 
 
-# A bank's non-interest income nets currency dealing (financial_columns.
-# bank_income), as the catalogue does; the gross lines stay beside it.
+# Currency dealing as a bank files it: the gains inside its non-interest
+# income, the losses inside its non-interest expense.
 BANK_LINE_LABELS = {
-    'noninterest_income': ('Непроцентные доходы (валютные операции — нетто)',
-                           'Foizsiz daromadlar (valyuta operatsiyalari — sof)',
-                           'Non-interest income (currency dealing net)'),
     'fx_income': ('Валютные операции: прибыль, брутто (стр. 4б)', 'Valyuta operatsiyalari: foyda, brutto (4b satr)',
                   'Currency dealing: gains, gross (line 4b)'),
     'fx_expense': ('Валютные операции: убытки, брутто (стр. 5б)', 'Valyuta operatsiyalari: zararlar, brutto (5b satr)',

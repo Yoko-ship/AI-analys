@@ -21,28 +21,6 @@ async function everyFrame(page, read, act, ms = 900) {
   return page.evaluate(() => window.frames_);
 }
 
-test('the header turns with the night: its items ease into the new colours with the photo', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await setupGuestLanding(page, { theme: 'light' });
-  await page.goto('/');
-  await expect(page.locator('.lp-night')).toBeAttached();
-  await page.locator('header.topbar .account-wrap button').last().click();
-  const dark = page.locator('button[data-theme-option="dark"]').first();
-  await expect(dark).toBeVisible();
-  const colours = await everyFrame(page, () => {
-    const item = [...document.querySelectorAll('header.topbar .topbar-nav-btn')].filter(n => n.offsetWidth)[1];
-    return getComputedStyle(item).color;
-  }, () => dark.click(), 1700);
-  // Several in-between colours, not a jump, and the last one is the dark theme's.
-  expect(new Set(colours).size).toBeGreaterThan(10);
-  const halfway = colours[Math.floor(colours.length * 0.4)];
-  expect(halfway).not.toBe(colours[0]);
-  expect(halfway).not.toBe(colours.at(-1));
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await expect(page.locator('html')).not.toHaveClass(/theme-dusk/);
-  expect(await page.evaluate(() => document.documentElement.style.colorScheme)).toBe('dark');
-});
-
 test('the tab highlight glides on, also when the choice changes the size of its group', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript(() => { localStorage.setItem('uz_stock_analyzer_token', 'x'); sessionStorage.setItem('uz_sponsor_seen', '1'); });

@@ -214,19 +214,13 @@ def bank_total_income(rows):
              for metric, code in bank_income.LINES.items()}
     usable = {metric: Decimal(cell['value']) for metric, cell in lines.items()
               if cell.get('value') is not None and cell.get('quality') in {'valid', 'warn'}}
-    net = bank_income.fx_net(ni=usable.get('noninterest_income'), ne=usable.get('noninterest_expense'),
-                             gain=usable.get('fx_income'), loss=usable.get('fx_expense'))
-    value = bank_income.total_income(interest=usable.get('interest_income'), ni=usable.get('noninterest_income'),
-                                     ne=usable.get('noninterest_expense'), gain=usable.get('fx_income'),
-                                     loss=usable.get('fx_expense'))
+    value = bank_income.total_income(interest=usable.get('interest_income'), noninterest=usable.get('noninterest_income'))
     if value is None:
         return None
-    netted = net['FX'] is not None
-    parts = [lines[m] for m in (('interest_income', 'noninterest_income', 'fx_income', 'fx_expense', 'noninterest_expense')
-                                if netted else ('interest_income', 'noninterest_income'))]
+    parts = list(lines.values())
     return {**parts[0], 'metric_id': 'total_income', 'raw_label': 'Total income',
             'source_form': 'DERIVED', 'source_code': None, 'raw_value': None, 'value': str(value),
-            'components': parts, 'formula': bank_income.FORMULA if netted else bank_income.GROSS_FORMULA,
+            'components': parts, 'formula': bank_income.FORMULA,
             'origin': 'UZStock_calculated', 'unit': 'UZS_thousand',
             'quality': 'warn' if any(p['quality'] == 'warn' for p in parts) else 'valid'}
 

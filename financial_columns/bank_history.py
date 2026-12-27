@@ -12,10 +12,8 @@ LINES = {'demand_deposits', 'savings_deposits', 'term_deposits', 'loans_gross'}
 # are both «interest income», only 1л carries the total).
 INCOME_LINES = {'interest_income': '1л', 'noninterest_income': '4е', 'net_interest_before_ecl': '3',
                 'credit_loss_expense': '3а', 'income_before_opex': '6', 'operating_expenses': '7з',
-                'profit_before_tax': '9', 'fx_income': '4б', 'fx_expense': '5б', 'noninterest_expense': '5е'}
-TOTAL_INCOME = ('interest_income', 'noninterest_income')
-# Read only to net currency dealing (bank_income.fx_net); not a row of the page.
-INPUT_ONLY = {'noninterest_expense'}
+                'profit_before_tax': '9', 'fx_income': '4б', 'fx_expense': '5б'}
+TOTAL_INCOME = tuple(bank_income.LINES)
 # Gross amounts: a bank always earns interest and fees and always spends on
 # running itself, so none of these is ever nought, and their running totals
 # only grow through a year. The net lines (3, 6, 9) can legitimately fall.
@@ -96,36 +94,12 @@ def _derived(metric, value, components, formula):
             'quality': 'warn' if any(p['quality'] == 'warn' for p in components) else 'valid'}
 
 
-def _noninterest_net(selected):
-    """Non-interest income with currency dealing net (bank_income.fx_net), or
-    None where the currency lines leave the filed 4е standing."""
-    cells = [selected.get(m) for m in ('noninterest_income', 'noninterest_expense', 'fx_income', 'fx_expense')]
-    if not all(_usable(c) for c in cells):
-        return None
-    ni, ne, gain, loss = (Decimal(c['value']) for c in cells)
-    net = bank_income.fx_net(ni=ni, ne=ne, gain=gain, loss=loss)
-    if net['FX'] is None:
-        return None
-    return _derived('noninterest_income', net['NI'], [cells[0], cells[2], cells[3], cells[1]],
-                    bank_income.NONINTEREST_FORMULA)
-
-
 def _total(parts):
     if not all(_usable(p) for p in parts):
         return None
-    interest, noninterest = parts
-    # Not by its having components: a quarter's filed line has two, the running totals it is the difference of.
-    netted = noninterest.get('formula') == bank_income.NONINTEREST_FORMULA
-    lines = {'interest': Decimal(interest['value'])}
-    if netted:
-        filed, gain, loss, expense = noninterest['components']
-        value = bank_income.total_income(interest=lines['interest'], ni=Decimal(filed['value']),
-                                         ne=Decimal(expense['value']), gain=Decimal(gain['value']),
-                                         loss=Decimal(loss['value']))
-    else:
-        value = lines['interest'] + Decimal(noninterest['value'])
-    return {**_derived('total_income', value, parts, bank_income.FORMULA if netted else bank_income.GROSS_FORMULA),
-            'raw_label': 'Total income'}
+    interest, noninterest = (Decimal(p['value']) for p in parts)
+    value = bank_income.total_income(interest=interest, noninterest=noninterest)
+    return {**_derived('total_income', value, parts, bank_income.FORMULA), 'raw_label': 'Total income'}
 
 
 _PASSIVE_CODES = ('14', '25', '30', '31')
@@ -253,15 +227,9 @@ def cells(ticker, issuer_id, kind, periods, withheld=None, failed=None, totals=F
         if kind == 'bank':
             for metric, items in income.items():
                 selected[metric] = _income_cell(items, period, suspect)
-            broken = sorted(m for m in income if m not in INPUT_ONLY
-                            and selected[m].get('reason') in {'LINE_CHECK_FAILED', 'LINES_COPIED'})
+            broken = sorted(m for m in income if selected[m].get('reason') in {'LINE_CHECK_FAILED', 'LINES_COPIED'})
             if broken and failed is not None:
                 failed[period] = broken
-            netted = _noninterest_net(selected)
-            if netted:
-                selected['noninterest_income'] = netted
-            for metric in INPUT_ONLY:
-                selected.pop(metric, None)
             parts = [selected.get(m) or {} for m in TOTAL_INCOME]
             total = _total(parts)
             if total:

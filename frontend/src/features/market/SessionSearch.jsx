@@ -2,9 +2,10 @@ import React from 'react';
 import {CompanyLogo} from '../../shared/CompanyLogo.jsx';
 import {formatChangePercent, formatMarketNumber} from '../../shared/format.jsx';
 import {marketDisplayPrice} from '../../shared/marketModel.jsx';
+import {sectorLabel} from '../../shared/marketCopy.jsx';
 import {marketTone} from '../../lib/marketData.js';
 import {marketRowDay} from '../../lib/valuation.js';
-import {suggestSecurities} from '../../lib/marketSession.js';
+import {panelSecurities, suggestSecurities} from '../../lib/marketSession.js';
 import {sessionCopy} from './marketSessionCopy.js';
 
 const isTyping = el => el instanceof Element && Boolean(el.closest('input, textarea, select, [contenteditable=true]'));
@@ -27,16 +28,32 @@ function useSlashKey(input) {
 const prettyDay = day => `${day.slice(6)}.${day.slice(4, 6)}.${day.slice(0, 4)}`;
 
 /** The table's one search: the text is the table's own filter, the list is a shortcut to a security. */
-export function SessionSearch({lang, day, rows, securities, query, onQueryChange, onPick}) {
+export function SessionSearch({lang, day, rows, securities, query, onQueryChange, onPick, industries = null}) {
   const copy = sessionCopy(lang), id = React.useId();
   const input = React.useRef(null);
   const [open, setOpen] = React.useState(false);
   const [active, setActive] = React.useState(0);
   useSlashKey(input);
   const typed = query.trim();
-  const found = React.useMemo(() => open ? suggestSecurities(typed, rows) : [], [open, typed, rows]);
-  const chosen = Math.min(active, found.length - 1);
-  const shown = open && Boolean(typed);
+  // Beside a table the field opens a whole panel (Б.6): the sectors and up to eight
+  // companies, before anything is typed too. A phone keeps the short list of hits.
+  const panel = Boolean(industries);
+  const [sectors, setSectors] = React.useState([]);
+  // A sector is pressed in the panel and seen only there, so it goes when the panel does.
+  React.useEffect(() => { if (!open) setSectors([]); }, [open]);
+  const sectorOf = React.useMemo(() => {
+    const of = new Map((industries || []).flatMap(({sector, groups}) => groups.flatMap(group => group.rows.map(row => [row.ticker, sector]))));
+    return ticker => of.get(ticker);
+  }, [industries]);
+  const found = React.useMemo(() => !open ? [] : panel ? panelSecurities(typed, rows, {sectors, sectorOf}) : suggestSecurities(typed, rows),
+    [open, panel, typed, rows, sectors, sectorOf]);
+  // Until a word or an arrow says otherwise nothing is chosen: Enter must not open a company nobody named.
+  const first = typed ? 0 : -1;
+  const chosen = Math.min(Math.max(active, first), found.length - 1);
+  const shown = open && (panel || Boolean(typed));
+  const start = () => { setOpen(true); setActive(-1); };
+  // The card gives the focus back when it closes; that is not a wish to search again.
+  const returned = event => { if (!event.relatedTarget?.closest?.('.security-drawer')) start(); };
   const pick = ticker => { setOpen(false); onPick(ticker); };
   const options = React.useMemo(() => found.map(row => {
     // A move from another session keeps its own date and takes no colour of today's.
@@ -49,10 +66,10 @@ export function SessionSearch({lang, day, rows, securities, query, onQueryChange
 
   const onKeyDown = event => {
     if (event.nativeEvent.isComposing) return;
-    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && typed) {
+    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && (panel || typed)) {
       event.preventDefault();
-      if (!open) { setOpen(true); setActive(0); }
-      else if (found.length) setActive((chosen + (event.key === 'ArrowDown' ? 1 : -1) + found.length) % found.length);
+      if (!open) start();
+      else if (found.length) setActive(event.key === 'ArrowDown' ? (chosen + 1) % found.length : (Math.max(chosen, 0) - 1 + found.length) % found.length);
     } else if (event.key === 'Enter') {
       event.preventDefault();
       if (shown && found[chosen]) pick(found[chosen].ticker);
@@ -69,14 +86,19 @@ export function SessionSearch({lang, day, rows, securities, query, onQueryChange
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
       <input ref={input} type="search" role="combobox" autoComplete="off" spellCheck={false} placeholder={copy.search} aria-label={copy.search}
         aria-keyshortcuts="/" aria-autocomplete="list" aria-expanded={shown} aria-controls={`${id}list`}
-        aria-activedescendant={shown && found.length ? `${id}${chosen}` : undefined}
-        value={query} onKeyDown={onKeyDown} onFocus={() => { setOpen(true); setActive(0); }}
-        onChange={event => { setOpen(true); setActive(0); onQueryChange(event.target.value); }} />
+        aria-activedescendant={shown && chosen >= 0 ? `${id}${chosen}` : undefined}
+        value={query} onKeyDown={onKeyDown} onFocus={returned} onClick={() => { if (!open) start(); }}
+        onChange={event => { start(); onQueryChange(event.target.value); }} />
       {query ? <button type="button" className="market-session-clear" aria-label={copy.clear}
         onClick={() => { onQueryChange(''); input.current?.focus(); }}>×</button> : <kbd aria-hidden="true">/</kbd>}
     </label>
     {/* A press on the list must not take the focus, or the list would close under the pointer. */}
-    <div className="market-session-suggestions" hidden={!shown} onPointerDown={event => event.preventDefault()} onMouseDown={event => event.preventDefault()}>
+    <div className={`market-session-suggestions${panel ? ' is-panel' : ''}`} hidden={!shown} onPointerDown={event => event.preventDefault()} onMouseDown={event => event.preventDefault()}>
+      {shown && panel && <div className="market-session-sectors" data-uzt-skip role="group" aria-label={copy.sectors}>
+        {industries.map(({sector}) => <button type="button" key={sector} aria-pressed={sectors.includes(sector)}
+          onClick={() => { setActive(-1); setSectors(now => now.includes(sector) ? now.filter(item => item !== sector) : [...now, sector]); }}>{sectorLabel(lang, sector)}</button>)}
+      </div>}
+      {shown && panel && !typed && found.length > 0 && <p className="market-session-lead">{copy.traded}</p>}
       <div id={`${id}list`} role="listbox" aria-label={copy.suggestions}>
         {shown && options.map((option, i) => <div key={option.ticker} id={`${id}${i}`} role="option" aria-selected={i === chosen}
           className="market-session-option" data-ticker={option.ticker} onClick={() => pick(option.ticker)}>
@@ -87,8 +109,8 @@ export function SessionSearch({lang, day, rows, securities, query, onQueryChange
         </div>)}
       </div>
       {shown && (found.length
-        ? <p className="market-session-keys" aria-hidden="true"><span><kbd>↑</kbd><kbd>↓</kbd>{copy.choose}</span><span><kbd>Enter</kbd>{copy.show}</span><span><kbd>Esc</kbd>{copy.close}</span></p>
-        : <p className="market-session-nothing" role="status">{copy.nothing(typed)}</p>)}
+        ? <p className="market-session-keys" aria-hidden="true"><span><kbd>↑</kbd><kbd>↓</kbd>{copy.choose}</span><span><kbd>Enter</kbd>{panel ? copy.openCard : copy.show}</span><span><kbd>Esc</kbd>{copy.close}</span></p>
+        : <p className="market-session-nothing" role="status">{panel ? copy.nothingInPanel : copy.nothing(typed)}</p>)}
     </div>
   </div>;
 }

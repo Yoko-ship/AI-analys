@@ -1,8 +1,8 @@
 """The quarterly columns behind the terminal's analytics and the company page.
 
 On 26.12.2026 they failed for 45 of 73 issuers: a yes/no flag was united as if
-it were a set of fields, and a quarter's non-interest income, which carries the
-two running totals it is the difference of, was read as the netted one of four.
+it were a set of fields, and a quarter's non-interest income was read by the
+two running totals it carries as components.
 """
 from decimal import Decimal
 
@@ -24,16 +24,10 @@ def cell(value, **more):
     return {'value': str(value), 'quality': 'valid', 'period_end': '2026-09-30', **more}
 
 
-def test_a_quarters_filed_income_is_not_taken_for_the_netted_one():
+def test_a_quarters_total_income_adds_its_own_differences():
     quarter = cell(30, components=[cell(90), cell(60)], formula='YTD − YTD')
     total = bank_history._total([cell(100), quarter])
-    assert Decimal(total['value']) == 130 and total['formula'] == bank_income.GROSS_FORMULA
-
-
-def test_the_netted_income_still_nets_the_currency():
-    netted = bank_history._noninterest_net({'noninterest_income': cell(50), 'noninterest_expense': cell(20), 'fx_income': cell(15), 'fx_expense': cell(5)})
-    assert netted is not None
-    assert bank_history._total([cell(100), netted])['formula'] == bank_income.FORMULA
+    assert Decimal(total['value']) == 130 and total['formula'] == bank_income.FORMULA
 
 
 def test_a_quarter_after_a_held_filing_is_held_too():

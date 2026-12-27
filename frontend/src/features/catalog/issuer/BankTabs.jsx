@@ -1,7 +1,7 @@
 /** «Обзор», «Прибыль и убыток», «Баланс» and «Аналоги» of a bank. */
 import React from 'react';
 import { ChartCard, barsDrawing, linesDrawing } from './charts.jsx';
-import { Bridge, ExcelButton, FbNote, LineKpi, MetricKpi, MissingYears, PastMarket, Seg, ShareAndDebtKpis, ShareBar, StatementTable, balanceDate, cbuDate, labelsFor, periodText } from './common.jsx';
+import { Bridge, ExcelButton, DebtKpi, EpsKpi, FbNote, KpiTiles, LineKpi, MetricKpi, MissingYears, PastMarket, Seg, ShareBar, StatementTable, balanceDate, cbuDate, labelsFor, periodText } from './common.jsx';
 import { safeHref } from '../../../lib/safeHref.js';
 import { FlowCard, FlowSwitch, WithheldCard } from './IndustryTabs.jsx';
 import { lang, t, tn } from './i18n.js';
@@ -18,16 +18,17 @@ export function BankOverview({ ctx }) {
   return <>
     <div className="ctx"><span className="per">{t('Данные за')} <b>{periodText(grid, i)}</b> · {co.twelve ? t('NIM — ЧПД к средним процентным активам') : t('ROE и NIM в пересчёте на год · NIM — ЧПД к средним процентным активам')}</span></div>
     <FbNote ctx={ctx} got={i} what={balanceWhy(ctx.co, ctx.sel)} />
-    <div className="kpis kpis-8">
+    <KpiTiles key={co.ticker}>
       <LineKpi ctx={ctx} label={t('Активы')} code="A" i={i} value={V[i].A} />
       <LineKpi ctx={ctx} label={t('Кредиты')} code="NL" i={i} value={V[i].NL} />
       <LineKpi ctx={ctx} label={t('Депозиты клиентов')} code="DEP" i={i} value={V[i].DEP} />
       <LineKpi ctx={ctx} label={t('Чистая прибыль')} code="NP" i={i} />
       <MetricKpi ctx={ctx} label="ROE" k="roe" i={i} digits={1} />
       <MetricKpi ctx={ctx} label="NIM" k="nim" i={i} digits={1} />
-      <ShareAndDebtKpis ctx={ctx} pl={i} balance={i} />
-    </div>
-    <div className="charts carousel">
+      <EpsKpi ctx={ctx} pl={i} />
+      <DebtKpi ctx={ctx} balance={i} />
+    </KpiTiles>
+    <div className="charts carousel" key={`charts-${co.ticker}`}>
       <ChartCard highlight title={t('Кредиты и депозиты')} sub={ctx.UC} unit={ctx.unit} unitLabel={ctx.U} legend={[[t('Кредиты'), '#a39ae6'], [t('Депозиты клиентов'), '#70b2de']]}
         note={<MissingYears ctx={ctx} shown={ys} why={j => whyMissing(co, 'er', j)} />}
         tips={ys.map(j => ({ l: grid.short[j], rows: [[t('Кредиты'), V[j].NL], [t('Депозиты клиентов'), V[j].DEP]] }))}
@@ -73,7 +74,7 @@ export function BankPL({ ctx }) {
       ? <FlowCard ctx={ctx} title={t('Доходы и расходы банка')} sub={`${grid.short[i]} · ${ctx.UC}`} flow={pl.flow} />
       : <div className="card box"><div className="hrow"><div><h3>{t('От совокупного дохода к чистой прибыли')}</h3><p className="sub">{grid.short[i]} · {ctx.UC} · {t('справа доля от совокупного дохода')}</p></div><span className="sp" /><FlowSwitch ctx={ctx} /></div>
         <Bridge ctx={ctx} bridge={pl.bridge} baseLabel={t('% сов. д.')} /></div>}
-    {fx != null && <p className="smallnote" style={{ marginTop: 8 }}>{t('Валютные операции учтены нетто: прибыль (стр. 4б) минус убытки (стр. 5б) — {v} {u}. Чистая прибыль от них входит в непроцентные доходы, чистый убыток — в непроцентные расходы; операционный доход от этого не меняется.', { v: ctx.f(fx), u: ctx.U })}</p>}
+    {fx != null && <p className="smallnote" style={{ marginTop: 8 }}>{t('Совокупный доход — процентные и непроцентные доходы, как в отчёте (стр. 1л + 4е). Прибыль по валютным операциям (стр. 4б) входит в него полностью, а убытки по ним (стр. 5б) — в непроцентные расходы; их разница — {v} {u}.', { v: ctx.f(fx), u: ctx.U })}</p>}
     {ys.length > 0 && <ChartCard title={t('Сколько банк зарабатывает на деньгах')} sub={t('в процентах годовых') + (grid.ytd >= 0 && !co.twelve ? ` · ${t('{p} пересчитаны на год', { p: grid.short[grid.ytd] })}` : '')} unit={ctx.unit} unitLabel={ctx.U}
       note={<MissingYears ctx={ctx} shown={ys} why={j => whyMissing(co, 'nim', j)} />}
       tips={ys.map(j => ({ l: metricPeriod(co, j), rows: L.map(([k, n]) => [t(n), H[j][k], 'pct']) }))}

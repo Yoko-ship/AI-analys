@@ -1,12 +1,23 @@
 import React from 'react';
 import {mt} from '../../shared/marketCopy.jsx';
 import {CompanyPreviewLogo} from './CompanyPreview.jsx';
+import {Bell, Plus} from './SecurityDrawer.jsx';
+import {drawerCopy} from './securityDrawerCopy.js';
 
-export const MarketRow = React.memo(function MarketRow({row, sec, lang, isFav, pinCls, pinTicker, pinCompany, visibleOrder, CELL_OF, pinAt, actions}) {
+export const MarketRow = React.memo(function MarketRow({row, sec, lang, isFav, aside, isOpen, drag, pinCls, pinTicker, pinCompany, visibleOrder, CELL_OF, pinAt, actions}) {
   const isPreferred = sec.is_preferred || row.share_type === "preferred";
   const shareLabel = row.type === 'bond' || sec.type === 'bond' ? mt(lang,'bondOne') : isPreferred ? mt(lang,'preferred') : row.share_type ? mt(lang,row.share_type) : row.type || '—';
   const shortShareLabel = row.type === 'bond' || sec.type === 'bond' ? mt(lang,'bondOne') : isPreferred ? lang === 'en' ? 'Pref.' : lang === 'uz' ? 'Imt.' : 'прив.' : lang === 'en' ? 'Common' : lang === 'uz' ? 'Oddiy' : 'обыкн.';
-  return <tr>
+  const words = drawerCopy(lang);
+  const open = () => aside ? actions.current.onShowSecurity(row.ticker)
+    : actions.current.onOpenCompany ? actions.current.onOpenCompany(row.ticker) : actions.current.onAnalyze?.(row.ticker);
+  // Anywhere on the row, except what has its own press, and never at the end of selecting text.
+  const pressRow = event => {
+    if (event.target.closest('button, a, input') || String(window.getSelection())) return;
+    open();
+  };
+  return <tr className={[aside && 'opens-aside', isOpen && 'is-open-aside'].filter(Boolean).join(' ') || undefined}
+    data-drag-id={drag ? row.ticker : undefined} data-favorite-row={drag ? row.ticker : undefined} onClick={aside ? pressRow : undefined}>
           <td className={`market-ticker-cell${pinCls(pinTicker)}`} style={pinTicker ? {
       left: pinTicker.left
     } : undefined}>
@@ -14,6 +25,7 @@ export const MarketRow = React.memo(function MarketRow({row, sec, lang, isFav, p
                 `display: flex` drops out of table layout and stops
                 stretching to its row, which misaligned every row. */}
             <div className="market-ticker-cell-inner">
+            {drag && <button type="button" className="drag-handle" {...drag(row.ticker)} />}
             <button type="button" data-track-control="market_favorite" data-track-ticker={row.ticker} className={`market-fav-btn ${isFav ? "is-fav" : ""}`} aria-pressed={isFav} title={isFav ? lang === "en" ? "Remove from favorites" : lang === "uz" ? "Tanlanganlardan olib tashlash" : "Убрать из избранного" : lang === "en" ? "Add to favorites" : lang === "uz" ? "Tanlanganlarga qo'shish" : "В избранное"} onClick={e => {
         e.stopPropagation();
         actions.current.onToggleFavorite?.(row.ticker, row.name);
@@ -22,7 +34,7 @@ export const MarketRow = React.memo(function MarketRow({row, sec, lang, isFav, p
             </button>
             <CompanyPreviewLogo row={row} security={sec} />
             <div className="market-ticker-info">
-              <button type="button" data-track-control="company_open" data-track-ticker={row.ticker} className="market-ticker-btn" onClick={() => actions.current.onOpenCompany ? actions.current.onOpenCompany(row.ticker) : actions.current.onAnalyze?.(row.ticker)}>
+              <button type="button" data-track-control="company_open" data-track-ticker={row.ticker} className="market-ticker-btn" onClick={open}>
                 {row.ticker || "—"}
               </button>
               <span className="market-share-class" title={shareLabel} aria-label={shareLabel}>
@@ -36,7 +48,7 @@ export const MarketRow = React.memo(function MarketRow({row, sec, lang, isFav, p
           <td className={pinCls(pinCompany).trim() || undefined} style={pinCompany ? {
       left: pinCompany.left
     } : undefined}>
-            <button type="button" data-track-control="company_open" data-track-ticker={row.ticker} className="market-company-name-btn" onClick={() => actions.current.onOpenCompany?.(row.ticker)}>
+            <button type="button" data-track-control="company_open" data-track-ticker={row.ticker} className="market-company-name-btn" onClick={open}>
               {row.name || sec.name || "—"}
             </button>
             <span>{row.isin || "—"}</span>
@@ -56,5 +68,9 @@ export const MarketRow = React.memo(function MarketRow({row, sec, lang, isFav, p
         }
       });
     })}
+          {aside && <td className="market-row-actions"><div>
+            <button type="button" aria-label={words.alertOn(row.ticker)} title={words.alertOn(row.ticker)} onClick={() => actions.current.onAlert(row.ticker)}><Bell /></button>
+            <button type="button" aria-label={words.tradeOn(row.ticker)} title={words.tradeOn(row.ticker)} onClick={() => actions.current.onTrade(row.ticker)}><Plus /></button>
+          </div></td>}
         </tr>;
 });
