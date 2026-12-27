@@ -423,6 +423,7 @@ def nsbu(documents):
                         f'{year-1}-12-31' if row['kind'] == 'stock' else f'{year-1}{end[4:]}')
                 value = str(Decimal(source['value']) * scale / 1000) if source.get('value') is not None and doc['quality'] != 'blocked' else None
                 quality = 'blocked' if doc['quality'] == 'blocked' else source['quality']
+                filed = source.get('filed_amount') if doc['quality'] != 'blocked' else None
                 reason = 'UNIT_UNRESOLVED' if doc['quality'] == 'blocked' else source.get('reason')
                 if row['source_form'] == 'BANK_BS' and side in bank_issues and value is not None:
                     value, quality, reason = None, 'blocked', bank_issues[side]
@@ -431,8 +432,10 @@ def nsbu(documents):
                     value, quality, reason = None, 'blocked', 'UNFILLED_BANK_LINE'
                 elif (row['source_form'] == 'BANK_BS' and value is not None
                       and row.get('source_code') in copied.get((row.get('source_url'), row.get('sheet'), side), ())):
-                    value, quality, reason = None, 'blocked', 'LINES_COPIED'
-                result.append({**{k:v for k,v in row.items() if k not in {'current', 'previous'}}, **source, 'value': value, 'quality': quality,
+                    value, quality, reason, filed = None, 'blocked', 'LINES_COPIED', source['value']
+                result.append({**{k:v for k,v in row.items() if k not in {'current', 'previous'}},
+                               **{k: v for k, v in source.items() if k != 'filed_amount'}, 'value': value, 'quality': quality,
+                               **({'filed_amount': str(Decimal(filed) * scale / 1000)} if filed is not None else {}),
                                'standard': 'NSBU', 'scope': doc['scope'], 'issuer_id': doc['issuer_id'],
                                'period_end': when, 'period_start': when if row['kind'] == 'stock' else when[:4] + '-01-01',
                                'role': 'PRIMARY' if side == 'current' else 'COMPARATIVE',

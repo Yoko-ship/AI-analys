@@ -22,6 +22,9 @@ from financial_columns.registry import NSBU
 OWN_FORMS = {'insurance': (('F2', 'INSURANCE_PL'), ('F1', 'INSURANCE_BS'))}
 ALIASES = {'revenue': 'net_insurance_revenue', 'cost_of_sales': 'insurance_cost', 'inventory': 'materials'}
 DERIVED = {'total_liabilities': 'DERIVED:total_liabilities'}
+# The lines the site itself adds up (financial_columns.derived) and their parts.
+PARTS = {'DERIVED:total_liabilities': ('INSURANCE_BS:720', 'INSURANCE_BS:1190'),
+         'DERIVED:customer_funds': ('BANK_BS:15', 'BANK_BS:16', 'BANK_BS:17')}
 
 
 def drawn_kind(template) -> str:
@@ -58,4 +61,17 @@ def as_drawn(template, lines: dict) -> dict:
     for page_line, own_line in mapping.items():
         if page_line not in out and own_line in lines:
             out[page_line] = lines[own_line]
+    return out
+
+
+def with_parts(template, reasons: dict) -> dict:
+    """The reasons of the refused lines ({line: [reason per column]}), with those
+    of the sums that could not be struck because a part of theirs was refused."""
+    out = dict(reasons)
+    for line, parts in PARTS.items():
+        held = [reasons[p] for p in parts if p in reasons]
+        if held and line not in out:
+            row = ['PART_REFUSED' if any(per) else None for per in zip(*held)]
+            out[line] = row
+            out.update({page: row for page, own in line_map(template).items() if own == line})
     return out

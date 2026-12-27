@@ -3,7 +3,7 @@ import React from 'react';
 import { ChartCard, Sankey, barsDrawing, linesDrawing } from './charts.jsx';
 import { Bridge, DebtKpi, EpsKpi, FbNote, KpiTiles, LineKpi, MetricKpi, MissingYears, Seg, ShareBar, StatementTable, Why, balanceDate, labelsFor, periodText } from './common.jsx';
 import { lang, t } from './i18n.js';
-import { metricLabels, metricPeriod, whyMissing, whyNoLine } from './reasons.js';
+import { metricLabels, metricPeriod, refusedLine, whyMissing, whyNoLine } from './reasons.js';
 import { LABEL, PL_ROWS, BS_ROWS, TOTALS, autoYear, balanceWhy, badBal, history, money, perIdx, plIdx, quarterGrid, withheldNote, withheldText } from './model.js';
 
 const SEV = { high: ['высокий', 'var(--danger)'], medium: ['средний', '#d6a35e'], low: ['низкий', 'var(--muted)'] };
@@ -42,6 +42,9 @@ export function Conclusion({ ctx, shown }) {
   </div>;
 }
 
+/** What a statement row of the year grid says of a line the checks refused, and of a dash. */
+export const lineWords = (co, k) => ({ filed: i => refusedLine(co.asFiled[k]?.[i], co.grid.short[i]), why: i => whyNoLine(co, k, i) });
+
 function RevenueChart({ ctx }) {
   const { co, grid } = ctx, H = history(co), idx = grid.all.filter(i => co.shown('F2010', i) != null);
   const cur = plIdx(co, ctx.sel), R = idx.map(i => co.shown('F2010', i)), NP = idx.map(i => co.shown('F2270', i));
@@ -76,11 +79,11 @@ export function Statements({ ctx, which }) {
   const codes = which === 'pl' ? PL_ROWS : which === 'bs' ? BS_ROWS : [...PL_ROWS, ...BS_ROWS];
   const statement = which === 'pl' ? 'income' : which === 'bs' ? 'balance' : 'all';
   const title = which === 'pl' ? t('Отчёт о прибылях и убытках') : which === 'bs' ? t('Баланс') : t('Отчётность');
-  const build = (period, read, failing, filed) => {
+  const build = (period, read, failing, words) => {
     // Every line of the form is listed, «—» where the filing has none (prototype statements()).
     // A period whose balance does not balance keeps its figures, dimmed, as on the bank form.
     const none = period.keys.map(() => null);
-    const rows = list => list.map(k => ({ code: k, label: t(LABEL[k]), small: k.slice(2), total: TOTALS.has(k), values: read(k) || none, dim: k.startsWith('F1') ? failing : undefined, filed: filed && (i => filed(k, i)) }));
+    const rows = list => list.map(k => ({ code: k, label: t(LABEL[k]), small: k.slice(2), total: TOTALS.has(k), values: read(k) || none, ...words(k), dim: k.startsWith('F1') ? failing : undefined }));
     const groups = [];
     if (which !== 'bs') groups.push({ id: 'pl', title: t('Отчёт о прибылях и убытках · форма №2'), rows: rows(PL_ROWS) });
     if (which !== 'pl') groups.push({ id: 'bs', title: t('Баланс · форма №1'), rows: rows(BS_ROWS) });
@@ -92,22 +95,25 @@ export function Statements({ ctx, which }) {
       const status = Q.error ? <>{t('Не удалось загрузить кварталы.')} <button type="button" className="btn" onClick={Q.retry}>{t('Повторить')}</button></> : t('Загружаем кварталы…');
       return <StatementTable ctx={ctx} cols={[]} groups={[]} unitNote={t('НСБУ')} title={title} status={status} />;
     }
-    const qgrid = quarterGrid(qd.keys);
+    const qgrid = quarterGrid(qd.keys), filed = qd.asFiled || {};
     // A quarter whose income was withdrawn keeps its column on the income statement, empty, with the reason above.
     const withdrawn = which !== 'bs' ? new Set(qd.withdrawn) : new Set();
-    const cols = qgrid.all.filter(i => withdrawn.has(qd.keys[i]) || codes.some(k => qd.lines[k]?.[i] != null));
+    const cols = qgrid.all.filter(i => withdrawn.has(qd.keys[i]) || codes.some(k => qd.lines[k]?.[i] != null || filed[k]?.[i]?.v != null));
     // The chosen year («9 мес. 2026» included) is lit in its quarters.
     const year = grid.keys[ctx.sel].replace(/^asof:/, '').slice(0, 4);
     const gone = [...withdrawn];
+    const words = k => ({ filed: i => refusedLine(filed[k]?.[i], qgrid.short[i]), why: i => {
+      const p = qgrid.short[i];
+      if (k.startsWith('F1')) return t('В отчёте за {p} нет строки «{line}»', { p, line: t(LABEL[k]).replace(/^— /, '') });
+      return withdrawn.has(qd.keys[i]) ? t('Суммы с начала года в отчётах противоречат друг другу, поэтому квартал не посчитать') : t('Квартал не посчитан: строки нет в отчёте или нет прошлого отчёта этого года');
+    } });
     const note = gone.length > 0 && <p className="gnote">{t('Доходы и расходы за {q} не показаны: суммы с начала года в отчётах противоречат друг другу, один из отчётов неверен.', { q: gone.map(k => qgrid.short[qd.keys.indexOf(k)]).join(', ') })}</p>;
-    return <StatementTable ctx={ctx} cols={cols} grid={qgrid} groups={build(qgrid, k => qd.lines[k], i => qd.badBal[i] === true)} unitNote={t('НСБУ, за квартал')} title={title}
+    return <StatementTable ctx={ctx} cols={cols} grid={qgrid} groups={build(qgrid, k => qd.lines[k], i => qd.badBal[i] === true, words)} unitNote={t('НСБУ, за квартал')} title={title}
       cur={i => qd.keys[i].startsWith(year)} dimTitle={t('Баланс на эту дату не сходится — цифры под вопросом')} note={note} scrollEnd
-      blank="Квартал не посчитан: строки нет в отчёте или прошлый отчёт года ещё проверяется"
       status={cols.length ? null : t('Квартальных отчётов нет.')} fileName={`${co.ticker}-${statement}-quarters`} />;
   }
   const cols = grid.all.filter(i => codes.some(k => co.shown(k, i) != null));
-  const filed = (k, i) => { const why = co.filedMark(k, i); return why && { v: co.shown(k, i), why }; };
-  return <StatementTable ctx={ctx} cols={cols} groups={build(grid, k => co.d[k], i => co.bad[i] === true, filed)} unitNote={t('НСБУ')} title={title}
+  return <StatementTable ctx={ctx} cols={cols} groups={build(grid, k => co.d[k], i => co.bad[i] === true, k => lineWords(co, k))} unitNote={t('НСБУ')} title={title}
     exportPath={exportUrl(co, grid, statement)} />;
 }
 

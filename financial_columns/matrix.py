@@ -5,6 +5,10 @@ from decimal import Decimal
 from . import periods
 
 
+def _without_filed(row):
+    return {k: v for k, v in row.items() if k != 'filed_amount'}
+
+
 def choose(items):
     if not items:
         return {'value': None, 'quality': 'missing', 'reason': 'SOURCE_VALUE_MISSING'}
@@ -25,8 +29,10 @@ def choose(items):
     items = primary or items
     agreed = _agreed(items)
     if agreed is None:
-        return {**items[0], 'value': None, 'quality': 'blocked', 'reason': 'CONFLICTING_SOURCE_VALUES', 'components': items}
-    return {**agreed[0], 'aliases': list(dict.fromkeys(r['raw_label'] for r in agreed)),
+        return {**_without_filed(items[0]), 'value': None, 'quality': 'blocked', 'reason': 'CONFLICTING_SOURCE_VALUES', 'components': items}
+    # Filings that refuse one line at different amounts state none.
+    first = agreed[0] if len({r.get('filed_amount') for r in agreed}) == 1 else _without_filed(agreed[0])
+    return {**first, 'aliases': list(dict.fromkeys(r['raw_label'] for r in agreed)),
             'sources': [{k: r.get(k) for k in ('source_version', 'source_url', 'page', 'sheet', 'row', 'raw_label')} for r in agreed]}
 
 
@@ -64,11 +70,11 @@ def _agreed(items):
     sound = [r for r in items if r.get('value') is not None and r.get('quality') in {'valid', 'warn'}]
     if not sound:
         # None of them usable: the refuted one keeps its own reason, an empty form beside it is no second amount.
-        stated = [r for r in items if r.get('raw_value') is not None]
+        stated = [r for r in items if _filed(r) is not None]
         return stated if stated and _same([{**r, 'value': _filed(r)} for r in stated]) else None
     if not _same(sound):
         return None
-    against = [r for r in items if r not in sound and r.get('raw_value') is not None and not _same([sound[0], {**r, 'value': _filed(r)}])]
+    against = [r for r in items if r not in sound and _filed(r) is not None and not _same([sound[0], {**r, 'value': _filed(r)}])]
     if len(against) >= len(sound):
         return None
     often = Counter(r['value'] for r in sound)
@@ -77,8 +83,11 @@ def _agreed(items):
 
 def _filed(row):
     """The amount a refuted reading was filed with, on the scale of `value`."""
-    if row.get('value') is not None:
-        return row['value']
+    for name in ('value', 'filed_amount'):
+        if row.get(name) is not None:
+            return row[name]
+    if row.get('raw_value') is None:
+        return None
     try:
         return str(Decimal(str(row['raw_value'])) * Decimal(str(row.get('unit_scale') or 1000)) / 1000)
     except ArithmeticError:

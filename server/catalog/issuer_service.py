@@ -93,7 +93,7 @@ def own_issuer(ticker: str) -> tuple[issuer_model.Issuer | None, str | None]:
         return None, kind
     drawn = issuer_forms.drawn_kind(kind)
     columns, lines, refuted, reasons, settled = issuer_lines.read(ticker.upper(), kind, template, full)
-    co = issuer_model.issuer(ticker.upper(), drawn, columns, lines, refuted, reasons)
+    co = issuer_model.issuer(ticker.upper(), drawn, columns, lines, refuted, reasons, issuer_lines.shown(kind, template, full, settled))
     co.settled = settled_on_grid(co, settled)
     if switches.unified():
         co.twelve = unified_base.record_of(co, issuer_twelve.read(ticker, kind, full, peer_pack.load_columns), _market_row(ticker))

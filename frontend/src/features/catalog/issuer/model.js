@@ -75,22 +75,32 @@ export const axisLabel = (grid, i, narrow = false) => i === grid.ytd ? (narrow ?
 /** One issuer as the tabs read it, from /api/catalog/issuer/{T}/view. */
 export function company(ticker, view) {
   const grid = labelGrid(view.grid);
-  const co = { ticker, kind: view.kind, grid, d: view.lines || {}, hist: view.hist || [], checked: view.checked || null, plOk: view.plOk || null, eps: view.eps || [], de: view.de || [], plFiled: view.plFiled || null, held: view.held || {}, differ: view.differ || {},
+  const co = { ticker, kind: view.kind, grid, d: view.lines || {}, hist: view.hist || [], checked: view.checked || null, plOk: view.plOk || null, eps: view.eps || [], de: view.de || [], plFiled: view.plFiled || null, held: view.held || {},
     bad: view.badBal || [], avail: view.avail || [], auto: view.auto ?? 0, dq: view.dq || [], audit: view.audit || [], auditIssuer: view.auditIssuer || [], pl: view.pl || [], bs: view.bs || { periods: [] }, rates: view.rates || null,
     // The unified calculation: the last column's twelve months with their marks, and the periods whose own report is wrong.
     twelve: view.twelve || null, spoiled: view.twelve ? view.bad || {} : {}, // the old calculation has no marks
-    // Form 2 lines the report's own arithmetic contradicts: {line: [null | {v, reason}]}, shown as filed and marked (server: issuer_view.lines_as_filed).
+    // Lines a check refused, where the page has no figure: {line: [null | {v, reason}]}, `v` as filed or null where none may be shown (server: issuer_view.lines_as_filed).
     asFiled: view.asFiled || {} };
   co.g = (k, i) => (co.d[k] ? co.d[k][i] : null) ?? null;
   /** The amount the page shows: the usable one, else the one the report files though its lines do not add up. */
   co.shown = (k, i) => co.g(k, i) ?? co.asFiled[k]?.[i]?.v ?? null;
   /** Why the shown amount carries a mark, null for a sound one. */
-  co.filedMark = (k, i) => {
-    const x = co.g(k, i) == null ? co.asFiled[k]?.[i] : null;
-    return x ? t('Сумма как в отчёте за {p}, но строки отчёта не сходятся: {why}', { p: grid.short[i], why: t(OWN_ARITHMETIC[x.reason] || 'строки отчёта противоречат друг другу') }) : null;
-  };
+  co.filedMark = (k, i) => { const x = co.asFiled[k]?.[i]; return x?.v != null ? whyFiled(x, grid.short[i]) : null; };
   return co;
 }
+/** Why the filing's own lines disagree about an amount that is shown as filed (financial_columns.as_filed). */
+export const DOUBT = {
+  SOURCE_BALANCE_MISMATCH: 'активы не равны обязательствам и капиталу', SOURCE_ASSET_SUBTOTAL_MISMATCH: 'итог активов не равен сумме разделов',
+  SOURCE_PASSIVE_TOTAL_MISMATCH: 'итог пассива не равен сумме разделов', SOURCE_RESERVE_MISMATCH: 'страховые резервы за вычетом доли перестраховщиков не равны чистым резервам',
+  SOURCE_INSURANCE_BALANCE_MISMATCH: 'активы не равны капиталу, страховым резервам и обязательствам',
+  SOURCE_GROSS_PROFIT_MISMATCH: 'выручка минус себестоимость не равна валовой прибыли',
+  SOURCE_OPERATING_PROFIT_MISMATCH: 'валовая прибыль минус расходы периода плюс прочие доходы не равна прибыли от основной деятельности',
+  SOURCE_NET_PROFIT_MISMATCH: 'прибыль до налога минус налог не равна чистой прибыли',
+  LINE_CHECK_FAILED: 'строка не равна сумме своих строк', LINES_COPIED: 'та же сумма стоит в другой строке или в прошлом отчёте', BALANCE_NOT_SOUND: 'баланс за этот период не сходится',
+};
+/** What an amount shown as filed says of itself; `calc` is a quarter struck from two filed running totals. */
+export const whyFiled = (x, p) => t(x.calc ? 'Разница двух отчётов, {p}, но строки отчёта не сходятся: {why}' : 'Сумма как в отчёте за {p}, но строки отчёта не сходятся: {why}',
+  { p, why: t(DOUBT[x.reason] || 'строки отчёта противоречат друг другу') });
 export const history = co => co.hist;
 export const bankChecked = co => co.checked || [];
 export const bankPlOk = (co, i) => !!co.plOk?.[i];
@@ -346,13 +356,11 @@ export function dqText(c, short, unit, U) {
 const WITHHELD_NAME = {
   NI: 'Непроцентные доходы (стр. {l}) не показаны', II: 'Процентные доходы (стр. {l}) не показаны', F2010: 'Выручка (стр. {l}) не показана',
 };
-/** The equations of form 2 its own lines can fail: the amounts are shown as filed. */
-const OWN_ARITHMETIC = {
-  SOURCE_GROSS_PROFIT_MISMATCH: 'выручка минус себестоимость не равна валовой прибыли',
-  SOURCE_OPERATING_PROFIT_MISMATCH: 'валовая прибыль минус расходы периода плюс прочие доходы не равна прибыли от основной деятельности',
-  SOURCE_NET_PROFIT_MISMATCH: 'прибыль до налога минус налог не равна чистой прибыли',
+/** The same total where the page does show it, as filed and marked. */
+const SHOWN_NAME = {
+  NI: 'Непроцентные доходы (стр. {l}) показаны как в отчёте', II: 'Процентные доходы (стр. {l}) показаны как в отчёте', F2010: 'Выручка (стр. {l}) показана как в отчёте',
 };
-const isFiled = x => x.filed != null && x.reason in OWN_ARITHMETIC;
+const isShown = (co, x, i) => !!DOUBT[x.reason] && (x.filed ?? co.asFiled?.[x.code]?.[i]?.v) != null;
 /** Why the statement layer refuted a profit and loss line, in words. */
 const WITHHELD_WHY = {
   LINE_CHECK_FAILED: 'строка не равна сумме своих строк', LINES_COPIED: 'строки скопированы из другой графы',
@@ -363,9 +371,10 @@ const WITHHELD_WHY = {
 export function withheldText(co, i, unit, U) {
   const f = v => money(v, unit);
   return (co.pl?.[i]?.withheld || []).map(x => {
-    if (isFiled(x)) return t('{name}: {g} {u} — {why}', { name: t('Выручка (стр. {l}) показана как в отчёте', { l: lineNo(x.line) }), g: f(x.filed), u: U, why: t(OWN_ARITHMETIC[x.reason]) });
-    const name = t(WITHHELD_NAME[x.code] || '{l}', { l: lineNo(x.line) });
+    const name = t((isShown(co, x, i) ? SHOWN_NAME : WITHHELD_NAME)[x.code] || '{l}', { l: lineNo(x.line) });
+    const filed = x.filed ?? co.asFiled?.[x.code]?.[i]?.v;
     const sum = (co.dq || []).find(c => c.y === i && c.code === 'filing_sum' && c.args?.form === x.form && c.args?.line === x.line && c.args?.col === 'current');
+    if (isShown(co, x, i)) return t('{name}: {g} {u} — {why}', { name, g: f(filed), u: U, why: sum ? t('по его строкам {c} {u}', { c: f(sum.args.computed), u: U }) : t(DOUBT[x.reason]) });
     if (sum) return t('{name}: в отчёте эмитента {g}, по его строкам {c} {u}', { name, g: f(sum.args.filed), c: f(sum.args.computed), u: U });
     const why = WITHHELD_WHY[x.reason] ? t(WITHHELD_WHY[x.reason]) : x.reason ? t('строка снята проверкой отчёта') : null;
     if (x.filed != null) return why ? t('{name}: в отчёте эмитента {g} {u} — {why}', { name, g: f(x.filed), u: U, why }) : t('{name}: в отчёте эмитента {g} {u}', { name, g: f(x.filed), u: U });
@@ -373,7 +382,7 @@ export function withheldText(co, i, unit, U) {
   });
 }
 /** What the withheld line means for the two views. */
-export const withheldNote = (co, i) => (co.pl?.[i]?.withheld || []).some(isFiled) ? t('«Мост» и «Поток» начинаются с этой суммы: пока строки отчёта не сходятся, они не строятся.')
+export const withheldNote = (co, i) => (co.pl?.[i]?.withheld || []).some(x => isShown(co, x, i)) ? t('«Мост» и «Поток» начинаются с этой суммы: пока строки отчёта не сходятся, они не строятся.')
   : t('«Мост» и «Поток» начинаются с этой суммы: без неё они не сходятся и не строятся.');
 
 // ------------------------------------------------------------ statement rows

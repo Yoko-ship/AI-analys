@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
-import { BMX, MX, company, fmtRatio } from '../frontend/src/features/catalog/issuer/model.js';
+import { BMX, MX, company, fmtRatio, whyFiled, withheldText } from '../frontend/src/features/catalog/issuer/model.js';
 import { cellPeriod, cellYear, columnHead, isTwelve, metricAxis, metricCell, peerCell, spoiledShort, spoiledStory, whyMissing, whyNoLine } from '../frontend/src/features/catalog/issuer/reasons.js';
 import { setLang } from '../frontend/src/features/catalog/issuer/i18n.js';
 
@@ -171,9 +171,82 @@ test('a deposit split broken by a zero demand line names that line (GRBK 2024)',
 });
 
 test('a balance or line the filings disagree on is said to differ, not to be missing (UTYK 2024)', () => {
-  const co = cbsk({ bad: {}, spoiled: {}, badBal: [false, false, true, false], differ: { F1400: [2], F2010: [1] }, held: { F1400: [2], F2010: [1] },
+  const co = cbsk({ bad: {}, spoiled: {}, badBal: [false, false, true, false], asFiled: { F1400: [null, null, { v: null, reason: 'CONFLICTING_SOURCE_VALUES' }, null], F2010: [null, { v: null, reason: 'CONFLICTING_SOURCE_VALUES' }, null, null] }, held: { F1400: [2], F2010: [1] },
     lines: { F1480: [1, 1, null, 1], F1400: [2, 2, null, 2], F2010: [10, null, 30, 40], F2270: [1, 2, 3, 4] }, hist: [{}, {}, {}, {}], dq: [{ lvl: 'warn', row: 'bal', y: 2, code: 'balance_filings_differ', args: {} }] });
   assert.equal(whyMissing(co, 'roa', 2), 'В отчётах компании разные суммы баланса за 2022, поэтому он не показан');
-  assert.equal(whyNoLine(co, 'F1400', 2), 'В отчётах компании разные суммы строки «Всего активов» за 2022, поэтому она не показана');
-  assert.match(whyMissing(co, 'nm', 1), /^В отчётах компании разные суммы строки «.*выручка.*» за 2021, поэтому показатель не считается$/i);
+  assert.equal(whyNoLine(co, 'F1400', 2), 'Отчёты за 2022 называют разные суммы, и какая верна, не видно');
+  assert.match(whyMissing(co, 'nm', 1), /^Отчёты за 2021 называют разные суммы/);
+});
+
+// December 2026: UZMK's revenue, QZSM's profit and a bank's line 4е were blank, and every blank said «этой строки нет».
+const at3 = x => [null, null, null, x];
+const SHOWN = ['SOURCE_BALANCE_MISMATCH', 'SOURCE_ASSET_SUBTOTAL_MISMATCH', 'SOURCE_PASSIVE_TOTAL_MISMATCH', 'SOURCE_RESERVE_MISMATCH', 'SOURCE_INSURANCE_BALANCE_MISMATCH',
+  'SOURCE_GROSS_PROFIT_MISMATCH', 'SOURCE_OPERATING_PROFIT_MISMATCH', 'SOURCE_NET_PROFIT_MISMATCH', 'LINE_CHECK_FAILED', 'LINES_COPIED', 'BALANCE_NOT_SOUND'];
+const HIDDEN = ['ZERO_GROSS_LINE', 'UNFILLED_BANK_LINE', 'STATEMENT_CHECKS_FAILED', 'EMPTY_BANK_BALANCE_COLUMN', 'BANK_BALANCE_DATE_UNRESOLVED', 'BANK_BALANCE_TOTALS_UNRESOLVED',
+  'UNIT_UNRESOLVED', 'AMOUNT_UNRESOLVED', 'CONFLICTING_SOURCE_VALUES', 'UNDER_REVIEW', 'ASSETS_REPLACED', 'PART_REFUSED', 'RUNNING_TOTAL_FELL', 'A_REASON_ADDED_LATER'];
+
+test('an amount shown as filed and a dash each say their own reason, in every language', () => {
+  for (const lang of ['ru', 'uz', 'en']) {
+    setLang(lang);
+    const said = [];
+    for (const reason of SHOWN) for (const calc of [false, true]) said.push(whyFiled({ v: 5, reason, calc }, '9 2026'));
+    for (const reason of HIDDEN) said.push(whyNoLine(cbsk({ asFiled: { F2010: at3({ v: null, reason }) }, lines: {} }), 'F2010', 3));
+    for (const text of said) {
+      assert.ok(text.length > 15, text);
+      assert.doesNotMatch(text, /[{}]|undefined|null|[A-Z]+_[A-Z]+/, text);
+      if (lang !== 'ru') assert.doesNotMatch(text, /[а-яё]/i, text);
+    }
+    assert.equal(new Set(SHOWN.map(reason => whyFiled({ v: 5, reason }, 'x'))).size, SHOWN.length, 'no two reasons read alike');
+  }
+  setLang('ru');
+});
+
+test('a refused line is never said to be missing from the report', () => {
+  setLang('ru');
+  const co = cbsk({ lines: { F2010: [10, 20, 30, null], F2270: [1, 2, 3, null], F1480: [1, 1, 1, 1], F1400: [2, 2, 2, 2] }, plFiled: [true, true, true, true], twelve: undefined,
+    asFiled: { F2010: at3({ v: 5430335.106, reason: 'SOURCE_GROSS_PROFIT_MISMATCH' }), F2270: at3({ v: 4690, reason: 'SOURCE_NET_PROFIT_MISMATCH' }) },
+    pl: [{}, {}, {}, { withheld: [{ code: 'F2010', form: 'F2', line: '010', filed: 5430335.106, reason: 'SOURCE_GROSS_PROFIT_MISMATCH' }] }] });
+  assert.equal(co.shown('F2270', 3), 4690);
+  assert.equal(co.g('F2270', 3), null, 'the figure the indicators read stays empty');
+  assert.match(co.filedMark('F2270', 3), /как в отчёте.*прибыль до налога минус налог не равна чистой прибыли/i);
+  assert.match(whyNoLine(co, 'F2270', 3), /не сходится с другими, поэтому показатель по ней не считается/);
+  assert.match(whyMissing(co, 'nm', 3), /противоречат друг другу/);
+  // The amount is on the page now, so the sentence no longer calls it hidden.
+  assert.match(withheldText(co, 3, 'bn', 'млрд сум')[0].replace(/\u00a0/g, ' '), /^Выручка \(стр\. 010\) показана как в отчёте: 5 430 млрд сум — /);
+});
+
+test('a dash tells a missing report, a missing statement and a missing line apart', () => {
+  setLang('ru');
+  const co = cbsk({ lines: { F2010: [10, 20, null, 30], F1400: [2, 2, 2, null], F2030: [null, 1, null, null] }, plFiled: [true, true, false, true],
+    dq: [{ lvl: 'block', row: 'have', y: 0, code: 'no_annual_report', args: {} }] });
+  assert.equal(whyNoLine(co, 'F2030', 0), 'Цифр отчёта за 2020 у нас нет');
+  assert.equal(whyNoLine(co, 'F2030', 2), 'Цифры отчёта о финансовых результатах за 2022 у нас ещё не загружены');
+  assert.equal(whyNoLine(co, 'F1480', 3), 'Баланса за 9 мес. 2026 у нас нет');
+  assert.equal(whyNoLine(co, 'F2030', 3), 'В отчёте за 9 мес. 2026 нет строки «Валовая прибыль»');
+});
+
+test('a bank line the site strikes itself names the line that stopped it', () => {
+  setLang('ru');
+  const bank = extra => company('MCBA', { kind: 'bank', grid: GRID, lines: { II: [1, 1, 1, 1], IE: [1, 1, 1, null], A: [9, 9, 9, 9] }, plFiled: [true, true, true, true],
+    checked: [{ bal: true }, { bal: true }, { bal: true }, { bal: false }], asFiled: { IE: at3({ v: 5, reason: 'LINE_CHECK_FAILED' }) }, ...extra });
+  assert.match(whyNoLine(bank(), 'NII', 3), /считается по другим строкам, а они в отчёте за 9 мес\. 2026 не сходятся/);
+  assert.match(whyNoLine(bank(), 'GL', 3), /Баланса за 9 мес\. 2026 в отчёте нет или он не сходится/);
+  assert.match(whyNoLine(bank(), 'GL', 2), /не хватает строк/);
+});
+
+test('a bank total shown as filed is named so above the missing bridge, against the sum of its own lines', () => {
+  // MCBA 9 мес. 2026: 4е filed 226 bn over 843 bn of lines; its amount reaches the page in asFiled only.
+  setLang('ru');
+  const co = company('MCBA', { kind: 'bank', grid: GRID, asFiled: { NI: at3({ v: 226232.737, reason: 'LINE_CHECK_FAILED' }) }, pl: [{}, {}, {}, { withheld: [{ code: 'NI', form: 'BANK_PL', line: '4е', filed: null, reason: 'LINE_CHECK_FAILED' }] }],
+    dq: [{ lvl: 'warn', row: 'filing', y: 3, code: 'filing_sum', args: { form: 'BANK_PL', col: 'current', line: '4е', filed: 226232.737, computed: 843196.704 } }] });
+  const say = c => withheldText(c, 3, 'bn', 'млрд сум')[0].replace(/\u00a0/g, ' ');
+  assert.equal(say(co), 'Непроцентные доходы (стр. 4е) показаны как в отчёте: 226 млрд сум — по его строкам 843 млрд сум');
+  assert.equal(say({ ...co, dq: [] }), 'Непроцентные доходы (стр. 4е) показаны как в отчёте: 226 млрд сум — строка не равна сумме своих строк');
+});
+
+test('a period under review is not said to have no report', () => {
+  setLang('ru');
+  const co = cbsk({ lines: {}, asFiled: { F2010: at3({ v: null, reason: 'UNDER_REVIEW' }) }, dq: [{ lvl: 'block', row: 'have', y: 3, code: 'no_report', args: {} }] });
+  assert.equal(whyNoLine(co, 'F2010', 3), 'Отчёт за 9 мес. 2026 на проверке, цифры пока не показаны');
+  assert.equal(whyNoLine(co, 'F2270', 3), 'Цифр отчёта за 9 мес. 2026 у нас нет');
 });

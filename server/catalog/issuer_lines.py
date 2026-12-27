@@ -12,8 +12,8 @@ import logging
 import re
 from typing import Any
 
-from server.catalog import issuer_forms
-from server.catalog.table_rows import _number, _slot, _values, lines_of
+from server.catalog import issuer_forms, table_rows
+from server.catalog.table_rows import _values
 
 logger = logging.getLogger(__name__)
 
@@ -43,25 +43,7 @@ def _merged_lines(template, full):
     return slots, lines
 
 
-def _refuted_lines(template, full, slots, field='value'):
-    """{line: [filed amount | None per slot]} of the cells the statement layer
-    refuted (`blocked`): left out of every figure, quoted by the data check.
-    With field='reason', the layer's reason code instead of the amount."""
-    found: dict[str, dict[str, Any]] = {}
-    for table in (full, template):  # the template's cell wins, as in _merged_lines
-        keys = [c['key'] for c in table.get('columns') or []
-                if c.get('basis') != 'ttm' and not str(c.get('key', '')).startswith('ttm:')]
-        for row in lines_of(table):
-            cells = row.get('cells') or {}
-            for key in keys:
-                cell = cells.get(key) or {}
-                # A refuted cell's reason stands without an amount (MCBA's 4е,
-                # 9 мес. 2026); its amount is quoted only when there is one.
-                if cell.get('quality') != 'blocked' or (field == 'value' and _number(cell.get('value')) is None):
-                    continue
-                value = _number(cell.get('value')) if field == 'value' else cell.get(field)
-                found.setdefault(row.get('id'), {})[_slot(key)] = value
-    return {line: [by_slot.get(k) for k in slots] for line, by_slot in found.items()}
+_refuted_lines = table_rows.refused
 
 
 def _company_series(ticker: str) -> dict[str, dict]:
@@ -137,3 +119,31 @@ def settled_assets(ticker: str, kind: str, columns: list, lines: dict, refuted: 
         notes.append({'slot': year, 'filed': confirmed.get('filed'), 'assets': assets,
                       'periods': list(confirmed.get('periods') or [])})
     return lines, refuted, reasons, notes
+
+
+def _as_filed(kind: str, columns: list, before: dict, amounts: dict, reasons: dict, settled: list[dict]):
+    """(amounts, reasons) of the refused lines as the table shows them. The
+    asset lines of a year whose total came from the next opening are another
+    year's (`settled_assets`): no amount of theirs is this year's. A sum the
+    site strikes itself names the refusal of its parts."""
+    from server.audit.periods import TOTALS
+
+    amounts, reasons = dict(amounts), dict(reasons)
+    total = TOTALS['bank' if kind == 'bank' else 'industry'][0]
+    for slot in [n['slot'] for n in settled if n['filed'] not in (None, 0)]:
+        i = columns.index(slot)
+        for line in {*before, *reasons}:
+            if _asset_side(kind, line, total) and any(i < len(row) and row[i] is not None for row in (before.get(line) or [], reasons.get(line) or [])):
+                amounts[line] = [None if j == i else v for j, v in enumerate(amounts.get(line) or [None] * len(columns))]
+                reasons[line] = ['ASSETS_REPLACED' if j == i else v for j, v in enumerate(reasons.get(line) or [None] * len(columns))]
+    return amounts, reasons
+
+
+def shown(own, template, full, settled) -> tuple[dict, dict]:
+    """(amounts, reasons) of the refused lines as the page may show them, apart
+    from every figure `read` returns (financial_columns.as_filed)."""
+    columns, lines = _merged_lines(template, full)
+    drawn = lambda rows: issuer_forms.as_drawn(own, rows)
+    reasons = drawn(_refuted_lines(template, full, columns, 'reason'))
+    return _as_filed(issuer_forms.drawn_kind(own), columns, drawn(lines), drawn(_refuted_lines(template, full, columns, 'filed')),
+                     issuer_forms.with_parts(own, reasons), settled)

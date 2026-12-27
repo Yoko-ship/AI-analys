@@ -2,12 +2,14 @@
 
 Every reader of the bank form — the catalogue table (financial_columns.service)
 and the company page (bank_history) — gets the lines this leaves standing,
-through observations.nsbu. A line the arithmetic blames is blocked with its
-filed amount kept as raw evidence; nothing is recomputed in its place. The
-one exception is a total the issuer left at nought over its own filled lines,
+through observations.nsbu. A line the arithmetic blames is blocked, its filed
+amount kept apart from the value (`filed_amount`, financial_columns.as_filed);
+nothing is recomputed in its place. The one exception is a total the issuer left at nought over its own filled lines,
 when the form's next filed sum confirms their sum (`_built_totals`).
 """
 from decimal import Decimal
+
+from . import as_filed
 
 # The form's sums: (line, added lines, subtracted lines). A line that misses
 # its sum by more than CHECK_TOLERANCE is not shown (ТЗ v2 §5).
@@ -126,6 +128,12 @@ def checked(rows, prior=None):
         row = changed.get(code) or by_code[code]
         changed[code] = {**row, side: {**row[side], **cell}}
 
+    def refuse(code, reason):
+        cell = (changed.get(code) or by_code[code])[side]
+        # A total built here from its lines was not filed.
+        kept = reason in as_filed.SHOWN and cell.get('reason') != 'TOTAL_FROM_LINES'
+        mark(code, value=None, quality='blocked', reason=reason, filed_amount=cell.get('value') if kept else None)
+
     def holds(line, plus, minus):
         return _holds(amount, line, plus, minus)
 
@@ -143,18 +151,21 @@ def checked(rows, prior=None):
         if got is None or not parts or None in parts or min(parts) < 0 or not sum(parts):
             continue
         if got == 0:
-            mark(total, value=None, quality='blocked', reason='ZERO_GROSS_LINE')
+            refuse(total, 'ZERO_GROSS_LINE')
         elif got < sum(parts) * (1 - CHECK_TOLERANCE) - 1 and not confirmed(total):
-            mark(total, value=None, quality='blocked', reason='LINE_CHECK_FAILED')
+            refuse(total, 'LINE_CHECK_FAILED')
     # A line equal to the line it was copied from is that copy, sums or not:
     # once it is blocked the sum it sits in cannot be checked any more.
     for code, sources in COPIED_INTO.items():
         if amount(code) and any(amount(code) == amount(o) for o in sources):
-            mark(code, value=None, quality='blocked', reason='LINES_COPIED')
+            refuse(code, 'LINES_COPIED')
     if verdicts.count(False) >= 2 and True not in verdicts:
         for code, row in by_code.items():
             if row[side].get('value') is not None:
-                mark(code, value=None, quality='blocked', reason='STATEMENT_CHECKS_FAILED')
+                refuse(code, 'STATEMENT_CHECKS_FAILED')
+        # The lines refused above are of the same statement: none of its amounts is one.
+        for code in [c for c, row in changed.items() if row[side].get('filed_amount') is not None]:
+            mark(code, filed_amount=None)
     else:
         for index, (line, plus, minus) in enumerate(CHECKS):
             if holds(line, plus, minus) is not False:
@@ -162,9 +173,9 @@ def checked(rows, prior=None):
             stale = [code for code in (line, *plus, *minus) if amount(code) and prior.get(code) == amount(code)]
             if stale:
                 for code in stale:
-                    mark(code, value=None, quality='blocked', reason='LINES_COPIED')
+                    refuse(code, 'LINES_COPIED')
             elif not confirmed(line, index + 1):
-                mark(line, value=None, quality='blocked', reason='LINE_CHECK_FAILED')
+                refuse(line, 'LINE_CHECK_FAILED')
     return [changed.get(r.get('source_code'), r) if r.get('source_form') == 'BANK_PL' and r.get('source_code') in changed
             and by_code.get(r['source_code']) is r else r for r in rows]
 

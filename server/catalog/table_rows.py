@@ -1,6 +1,10 @@
 """Reading the lines and cells of a statement table (`financial_columns.service.load`)."""
 from __future__ import annotations
 
+from typing import Any
+
+from financial_columns import as_filed
+
 
 def _number(value):
     if value is None:
@@ -57,3 +61,27 @@ UNUSABLE = frozenset({'blocked', 'missing', 'not_applicable'})
 def _usable(cell):
     cell = cell or {}
     return None if cell.get('quality') in UNUSABLE else _number(cell.get('value'))
+
+
+def refused(template, full, slots, field='value'):
+    """{line: [per slot]} of the cells the statement layer refuted (`blocked`):
+    left out of every figure. `field` says what is read of them: 'value', the
+    amount a check may quote; 'reason', the layer's reason code; 'filed', the
+    amount the table may show as filed (financial_columns.as_filed)."""
+    found: dict[str, dict[str, Any]] = {}
+    for table in (full, template):  # the template's cell wins, as in the merged lines
+        keys = [c['key'] for c in table.get('columns') or []
+                if c.get('basis') != 'ttm' and not str(c.get('key', '')).startswith('ttm:')]
+        for row in lines_of(table):
+            cells = row.get('cells') or {}
+            for key in keys:
+                cell = cells.get(key) or {}
+                if cell.get('quality') != 'blocked':
+                    continue
+                value = cell.get('reason') if field == 'reason' else _number(as_filed.amount(cell) if field == 'filed' else cell.get('value'))
+                # A refuted cell's reason stands without an amount (MCBA's 4е,
+                # 9 мес. 2026); its amount is quoted only when there is one.
+                if value is None and field != 'reason':
+                    continue
+                found.setdefault(row.get('id'), {})[_slot(key)] = value
+    return {line: [by_slot.get(k) for k in slots] for line, by_slot in found.items()}

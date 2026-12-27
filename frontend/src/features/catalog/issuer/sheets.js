@@ -20,13 +20,16 @@ export function peerSheet({ ctx, title, view, subtitle, first, cols, me, median:
     rows: [row(ctx.names[me.t] || me.t, me.t, me, 'own'), row(medianName, null, med, 'median'), ...others.map(r => row(ctx.names[r.t] || r.t, r.t, r))] };
 }
 
-/** A statement as shown; a period whose balance does not add up is marked, as the page dims it. */
+/** What a statement row draws in column i: its figure, else the filed amount a check refused. */
+export const drawnIn = (r, i) => r.values[i] ?? r.filed?.(i)?.v ?? null;
+/** A statement as shown; a period whose balance does not add up is marked, as the page dims it, and so is an amount drawn as filed. */
 export function statementSheet({ ctx, title, unitNote, groups, cols, grid, dimTitle }) {
-  const doubtful = groups.some(g => g.rows.some(r => cols.some(i => r.values[i] != null && r.dim?.(i))));
-  return { ...headed(ctx, title), subtitle: `${ctx.UC} · ${unitNote}`, notes: doubtful ? [`${t('Выделено жёлтым:')} ${dimTitle}`] : [],
+  const some = test => groups.some(g => g.rows.some(r => cols.some(i => test(r, i))));
+  const doubtful = [some((r, i) => r.values[i] != null && r.dim?.(i)) && dimTitle, some((r, i) => r.values[i] == null && drawnIn(r, i) != null) && t('суммы как в отчёте, строки которого не сходятся')].filter(Boolean);
+  return { ...headed(ctx, title), subtitle: `${ctx.UC} · ${unitNote}`, notes: doubtful.map(why => `${t('Выделено жёлтым:')} ${why}`),
     columns: [{ title: t('Показатель') }, ...cols.map(i => ({ title: grid.short[i], type: 'number' }))],
     rows: groups.flatMap(g => [...(g.title ? [{ cells: [g.title], tone: 'group' }] : []),
-      ...g.rows.map(r => ({ tone: r.total ? 'total' : null, cells: [r.label, ...cols.map(i => ({ value: amountIn(r.values[i], ctx.unit), flag: r.values[i] != null && !!r.dim?.(i) }))] }))]) };
+      ...g.rows.map(r => ({ tone: r.total ? 'total' : null, cells: [r.label, ...cols.map(i => ({ value: amountIn(drawnIn(r, i), ctx.unit), flag: drawnIn(r, i) != null && (r.values[i] == null || !!r.dim?.(i)) }))] }))]) };
 }
 
 /** A column of sums per share: whole when every one is whole, else with two decimals. */

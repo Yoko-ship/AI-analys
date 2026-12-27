@@ -21,6 +21,7 @@ import re
 from typing import Any, Callable
 
 from audit import filed_lines
+from financial_columns.as_filed import SHOWN
 
 FIRST_YEAR = 2020
 THOUSAND_TO_BASE = 1e-3
@@ -149,10 +150,12 @@ class Issuer:
         self.ticker, self.kind, self.grid, self.d = ticker, kind, grid, lines
         # Lines the statement layer refuted (a total its own lines or the other
         # side contradict), at their filed amounts, and the layer's reason code:
-        # never used, only quoted: by the data check, so it can say what was
-        # withheld and why, and by the page where the report's own arithmetic is
-        # all that refutes them (`as_filed`).
+        # never drawn or used, only quoted by the data check so it can say what
+        # was withheld and why.
         self.w, self.wr = refuted or {}, reasons or {}
+        # {code: [{'v', 'reason'} | None]}: the refused lines as the page shows
+        # them, marked (`as_filed`). No figure is computed from it.
+        self.filed = {}
         # The issuer's record of the unified calculation (issuer_twelve.record).
         self.twelve = None
         self._hist = self._ok = self._shown = None
@@ -161,8 +164,15 @@ class Issuer:
         row = self.d.get(code)
         return row[i] if row is not None and 0 <= i < len(row) else None
 
+    def refusal(self, code, i):
+        """Why the statement layer refused a line that has no figure here, else None."""
+        row = self.wr.get(code)
+        return row[i] if row is not None and 0 <= i < len(row) and self.g(code, i) is None else None
 
-def issuer(ticker, kind, columns, lines, refuted=None, reasons=None) -> Issuer:
+
+def issuer(ticker, kind, columns, lines, refuted=None, reasons=None, shown=None) -> Issuer:
+    """`shown` is what the page may show of the refused lines, (amounts, reasons)
+    by line; without it, the refuted amounts whose reason allows it."""
     grid = build_grid(columns)
     why: dict[str, list] = {}
     for line_id, codes in (reasons or {}).items():
@@ -173,7 +183,34 @@ def issuer(ticker, kind, columns, lines, refuted=None, reasons=None) -> Issuer:
                 slot = grid['index'].get(slot_key(key))
                 if slot is not None and reason:
                     row[slot] = reason
-    return Issuer(ticker, kind, grid, series(kind, grid, columns, lines), series(kind, grid, columns, refuted or {}), why)
+    co = Issuer(ticker, kind, grid, series(kind, grid, columns, lines), series(kind, grid, columns, refuted or {}), why)
+    if shown is None:
+        shown = ({line: [v if reason in SHOWN else None for v, reason in zip(row, (reasons or {}).get(line) or [])]
+                  for line, row in (refuted or {}).items()}, reasons or {})
+    co.filed = as_filed(co, columns, *shown)
+    return co
+
+
+def as_filed(co: Issuer, columns, amounts, reasons) -> dict[str, list]:
+    """{code: [{'v': millions | None, 'reason': code} | None per period]} of the
+    lines a check refused, where the page has no figure: the filed amount when
+    it may be shown (financial_columns.as_filed), else the reason alone. QZSM,
+    9 months of 2026: 6 404 m before tax, no tax, 4 692 m net; the report does
+    say it, so the page shows it, marked, apart from the lines its indicators
+    are calculated from."""
+    shown, out = series(co.kind, co.grid, columns, amounts), {}
+    for line_id, codes in reasons.items():
+        code = line_code(co.kind, line_id)
+        if not code:
+            continue
+        row = out.get(code) or [None] * co.grid['n']
+        for key, reason in zip(columns, codes):
+            slot = co.grid['index'].get(slot_key(key))
+            if slot is not None and reason and co.g(code, slot) is None:
+                row[slot] = {'v': (shown.get(code) or {slot: None})[slot], 'reason': reason}
+        if any(row):
+            out[code] = row
+    return out
 
 
 # -------------------------------------------------------------- industrials
@@ -555,26 +592,12 @@ FORM2_SUMS = (('gross_profit', 'SOURCE_GROSS_PROFIT_MISMATCH', ('F2010', 'F2020'
 OWN_ARITHMETIC = frozenset(reason for _, reason, *_ in FORM2_SUMS)
 
 
-def as_filed(co: Issuer, code, i) -> dict | None:
-    """{v, reason} of a form 2 line refuted only because the report's own lines
-    do not add up (QZSM, 9 months of 2026: 6 404 m before tax, no tax, 4 692 m
-    net). The report does say it, so the page shows it, marked, apart from the
-    lines its indicators are calculated from. A line refused on any other
-    ground has none."""
-    if co.kind == 'bank' or not code.startswith('F2') or co.g(code, i) is not None:
-        return None
-    held, why = co.w.get(code), co.wr.get(code)
-    if not held or not why or held[i] is None or why[i] not in OWN_ARITHMETIC:
-        return None
-    return {'v': held[i], 'reason': why[i]}
-
-
 def _form2_checks(co: Issuer, i, add) -> None:
     """One warning per equation of form 2 that the filed lines fail: by over 1%
     of revenue, or by whatever made the statement layer refute them."""
     r = co.g('F2010', i)
     for code, reason, terms, optional, total in FORM2_SUMS:
-        refuted = any((as_filed(co, line, i) or {}).get('reason') == reason for line in (*terms, *optional, total))
+        refuted = any(co.refusal(line, i) == reason for line in (*terms, *optional, total))
         if not refuted and code == 'operating_profit':
             continue  # the statement layer alone judges this one
         read = (lambda line: filed(co, line, i)) if refuted else (lambda line: co.g(line, i))
@@ -659,7 +682,7 @@ def dq_checks(co: Issuer) -> list[dict]:
         return _series_checks(co, out)
     for i in range(grid['n']):
         a, e, liab, r = g('F1400', i), g('F1480', i), g('F1770', i), g('F2010', i)
-        if a is None and r is None and not as_filed(co, 'F2010', i):
+        if a is None and r is None and co.refusal('F2010', i) not in OWN_ARITHMETIC:
             if i != grid['ytd']:
                 add('info', 'have', i, 'no_annual_report')
             continue
