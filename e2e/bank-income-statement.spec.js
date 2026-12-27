@@ -1,12 +1,11 @@
 import {test, expect} from '@playwright/test';
 
-// Shaped on Agrobank 2025's BANK_PL form (thousands of UZS × 1000), with
-// currency dealing netted out of non-interest income (financial_columns.
-// bank_income): illustrative 4б gains of 2 000 bn against 1 500 bn of 5б losses.
+// Shaped on Agrobank 2025's BANK_PL form (thousands of UZS × 1000);
+// illustrative 4б gains of 2 000 bn against 1 500 bn of 5б losses.
 const AGBA_2025 = {
   interest_income: 17518657821000,
-  noninterest_income: 6171129146000,
-  net_revenue: 23689786967000,
+  noninterest_income: 7671129146000,
+  net_revenue: 25189786967000,
   fx_income: 2000000000000,
   fx_expense: 1500000000000,
   net_interest_before_ecl: 1279640801000,
@@ -19,10 +18,10 @@ const AGBA_2025 = {
 
 // The names the server gives a bank's rows (server.company.financials).
 const LABELS = {
-  net_revenue: 'Total income', noninterest_income: 'Non-interest income (currency dealing net)',
+  net_revenue: 'Total income',
   fx_income: 'Currency dealing: gains, gross (line 4b)', fx_expense: 'Currency dealing: losses, gross (line 5b)',
 };
-const FORMULA = 'BANK_PL:1л + BANK_PL:4е − BANK_PL:4б + max(BANK_PL:4б − BANK_PL:5б, 0)';
+const FORMULA = 'BANK_PL:1л + BANK_PL:4е';
 
 test('a bank income statement shows total income as interest plus non-interest income', async ({page}, testInfo) => {
   await page.addInitScript(() => {
@@ -51,14 +50,14 @@ test('a bank income statement shows total income as interest plus non-interest i
   const table = page.locator('.fin-table');
   const rowLabels = await table.locator('tbody th[scope="row"]').allInnerTexts();
   expect(rowLabels.map(label => label.trim())).toEqual([
-    'Interest Income', 'Non-interest income (currency dealing net)', 'Total income',
+    'Interest Income', 'Non-interest Income', 'Total income',
     'Currency dealing: gains, gross (line 4b)', 'Currency dealing: losses, gross (line 5b)',
     'Net Interest Income', 'Credit Loss Provisions',
     'Net Operating Revenue', 'Operating Expenses', 'Profit Before Tax', 'Net Profit',
   ]);
   await expect(table).not.toContainText('Gross Profit');
   await expect(table).not.toContainText('Operating Income');
-  const total = table.getByRole('button', {name: '23,689.79', exact: true});
+  const total = table.getByRole('button', {name: '25,189.79', exact: true});
   await expect(total).toBeVisible();
   await total.click();
   await expect(page.getByRole('dialog')).toContainText(FORMULA);

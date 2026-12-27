@@ -613,10 +613,9 @@ def test_the_view_names_a_refuted_balance_with_its_filed_totals(monkeypatch):
     assert usd['args']['equity_is_profit'] is True and usd['args']['pct'] == pytest.approx(7.05, abs=0.01)
 
 
-def test_a_banks_total_income_counts_currency_dealing_net():
-    """HMKB 2024 (Openinfo report 360): non-interest income 7 587 bn read
-    gross was 64% of total income; net of the 5 497 bn of currency losses it
-    is 2 090 bn, and operating income stays 3 746 bn."""
+def test_a_banks_total_income_is_as_filed_with_the_currency_result_beside_it():
+    """HMKB 2024 (Openinfo report 360): 4 354 bn of interest and 7 587 bn of
+    non-interest income, 1л + 4е, whatever currency dealing they hold."""
     co = load('HMKB')
     j = co.grid['keys'].index('2024')
     gross = v.bank_pl(co, j)
@@ -625,7 +624,7 @@ def test_a_banks_total_income_counts_currency_dealing_net():
     co._ok = co._hist = None
     pl = v.bank_pl(co, j)
     segs = {s['l']: s for s in pl['bridge']['segs']}
-    ii, ni, ne = co.g('II', j), 7_587_296.069 - 5_496_941.603, 5_826_948.504 - 5_496_941.603
+    ii, ni, ne = co.g('II', j), 7_587_296.069, 5_826_948.504
     assert segs['Совокупный доход']['v'] == pytest.approx(ii + ni)
     assert {x['l']: x['v'] for x in segs['Совокупный доход']['sub']}['непроцентные'] == pytest.approx(ni)
     assert segs['Непроцентные расходы']['v'] == pytest.approx(-ne)
@@ -634,7 +633,7 @@ def test_a_banks_total_income_counts_currency_dealing_net():
     assert segs['Чистая прибыль']['v'] == pytest.approx(old['Чистая прибыль']['v'])
     flow = pl['flow']
     assert flow['chain'][0]['v'] == pytest.approx(ii + ni)
-    assert dict((x['l'], round(x['share'], 1)) for x in flow['src']) == {'Процентные доходы': 67.6, 'Непроцентные доходы': 32.4}
+    assert dict((x['l'], round(x['share'], 1)) for x in flow['src']) == {'Процентные доходы': 36.5, 'Непроцентные доходы': 63.5}
     assert [x['v'] for x in flow['steps'][0]['outs'] if x['l'] == 'Непроцентные расходы'] == [pytest.approx(ne)]
     assert flow['chain'][1]['v'] == pytest.approx(gross['flow']['chain'][1]['v'])
     # The table reads the same lines, in dollars too.

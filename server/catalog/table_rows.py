@@ -24,8 +24,8 @@ def lines_of(table):
     few as its statement (`rows`) and keeps the rest, with the same
     year-to-date cells, in `chart_rows` and `income_flow_rows`; the full view
     leaves a year-to-date income cell `not_applicable`. Reading `rows` alone
-    lost bank line 5б from «9 мес.» of every bank, so currency dealing stayed
-    gross there (review of 21.12.2026)."""
+    lost bank line 5б, the currency losses, from «9 мес.» of every bank
+    (review of 21.12.2026)."""
     seen, out = set(), []
     for key in ('rows', 'chart_rows', 'income_flow_rows'):
         for row in table.get(key) or []:

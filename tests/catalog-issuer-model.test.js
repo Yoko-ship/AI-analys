@@ -364,13 +364,13 @@ test('a total refuted on other grounds names the reason the report check gave', 
   assert.equal(balanceWhy(co, 5), 'итог стр. 400 снят: итог активов не равен сумме разделов');
 });
 
-test('the bank P&L table shows non-interest income and expense with currency dealing net, as the server counts them', () => {
+test('the bank P&L table shows non-interest income and expense as filed, the net currency result as its own row', () => {
   // HMKB 2024: 4е 7 587 bn and 5е 5 827 bn filed gross; 4б − 5б = 658 bn.
   const checked = Array.from({ length: 7 }, () => ({}));
-  checked[4] = { NI: 2090.354, NE: 330.007, FX: 658.497 };
+  checked[4] = { NI: 7587.296, NE: 5826.949, FX: 658.497 };
   const co = company('HMKB', { kind: 'bank', grid: GRID, lines: { NI: [null, null, null, null, 7587.296], NE: [null, null, null, null, 5826.949] }, checked });
-  assert.equal(bankValue(co, 'NI', 4), 2090.354);
-  assert.equal(bankValue(co, 'NE', 4), 330.007);
+  assert.equal(bankValue(co, 'NI', 4), 7587.296);
+  assert.equal(bankValue(co, 'NE', 4), 5826.949);
   assert.equal(bankValue(co, 'FX', 4), 658.497);
   const rows = BANK_ROWS.pl.map(r => r[0]);
   assert.ok(rows.indexOf('FX') > rows.indexOf('NE') && rows.indexOf('FX') < rows.indexOf('OPX'), 'the net currency result is its own row');

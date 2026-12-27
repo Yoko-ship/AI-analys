@@ -18,8 +18,8 @@ logger = logging.getLogger(__name__)
 INCOME_LINES = ('revenue', 'net_insurance_revenue')
 # A lender's income is every income line its form states, not its first one:
 # the commercial form №2's стр.010, 090 and 110 for a leasing company. A
-# bank's is interest plus non-interest income with currency dealing net, by
-# the definition every page reads (financial_columns.bank_income).
+# bank's is interest plus non-interest income, by the definition every page
+# reads (financial_columns.bank_income).
 TOTAL_INCOME_LINES = {
     'leasing': ('revenue', 'other_operating_income', 'finance_income'),
 }
@@ -79,12 +79,11 @@ def _total_income(rows, lines):
 
 
 def _bank_total_income(rows):
-    """1л + 4е with currency dealing net; nothing without both income lines."""
+    """1л + 4е; nothing without both lines."""
     from financial_columns import bank_income
     lines = {metric: _amount([r for r in rows if r.get('source_code') in (None, code)], metric)
              for metric, code in bank_income.LINES.items()}
-    value = bank_income.total_income(interest=lines['interest_income'], ni=lines['noninterest_income'],
-                                      ne=lines['noninterest_expense'], gain=lines['fx_income'], loss=lines['fx_expense'])
+    value = bank_income.total_income(interest=lines['interest_income'], noninterest=lines['noninterest_income'])
     return {'kind': 'total_income', 'value': value} if value is not None else None
 
 

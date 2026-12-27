@@ -74,7 +74,7 @@ export function BankPL({ ctx }) {
       ? <FlowCard ctx={ctx} title={t('Доходы и расходы банка')} sub={`${grid.short[i]} · ${ctx.UC}`} flow={pl.flow} />
       : <div className="card box"><div className="hrow"><div><h3>{t('От совокупного дохода к чистой прибыли')}</h3><p className="sub">{grid.short[i]} · {ctx.UC} · {t('справа доля от совокупного дохода')}</p></div><span className="sp" /><FlowSwitch ctx={ctx} /></div>
         <Bridge ctx={ctx} bridge={pl.bridge} baseLabel={t('% сов. д.')} /></div>}
-    {fx != null && <p className="smallnote" style={{ marginTop: 8 }}>{t('Валютные операции учтены нетто: прибыль (стр. 4б) минус убытки (стр. 5б) — {v} {u}. Чистая прибыль от них входит в непроцентные доходы, чистый убыток — в непроцентные расходы; операционный доход от этого не меняется.', { v: ctx.f(fx), u: ctx.U })}</p>}
+    {fx != null && <p className="smallnote" style={{ marginTop: 8 }}>{t('Совокупный доход — процентные и непроцентные доходы, как в отчёте (стр. 1л + 4е). Прибыль по валютным операциям (стр. 4б) входит в него полностью, а убытки по ним (стр. 5б) — в непроцентные расходы; их разница — {v} {u}.', { v: ctx.f(fx), u: ctx.U })}</p>}
     {ys.length > 0 && <ChartCard title={t('Сколько банк зарабатывает на деньгах')} sub={t('в процентах годовых') + (grid.ytd >= 0 && !co.twelve ? ` · ${t('{p} пересчитаны на год', { p: grid.short[grid.ytd] })}` : '')} unit={ctx.unit} unitLabel={ctx.U}
       note={<MissingYears ctx={ctx} shown={ys} why={j => whyMissing(co, 'nim', j)} />}
       tips={ys.map(j => ({ l: metricPeriod(co, j), rows: L.map(([k, n]) => [t(n), H[j][k], 'pct']) }))}

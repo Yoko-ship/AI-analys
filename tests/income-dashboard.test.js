@@ -134,9 +134,8 @@ test('the year-ago comparison asks for the years it compares, not the whole hist
   assert.equal(params.get('form'), 'NSBU');
 });
 
-test('a bank net margin divides by the total income the server strikes, never by gross 1л + 4е', () => {
-  // HMKB 2024: 4е of 7 587 bn held 6 155 bn of gross currency gains, so
-  // 1л + 4е overstated its income by 5 497 bn. The server strikes total income
+test('a bank net margin divides by the total income the server strikes, never by a sum of its own', () => {
+  // The server strikes total income
   // by the one definition (financial_columns/bank_income.py) into a DERIVED
   // row; the chart divides by it and has no formula of its own.
   const payload = structuredClone(agba.annual), key = '2025';
@@ -149,6 +148,6 @@ test('a bank net margin divides by the total income the server strikes, never by
     return lines.find(l => l.id === 'net_income')?.values[slots.findIndex(s => s.key === key)] ?? null;
   };
   assert.ok(Math.abs(margin(payload) - filed('net_income') / struck * 100) < 1e-9);
-  // Without the server's total there is no margin, not a gross one.
+  // Without the server's total there is no margin.
   assert.equal(margin({...payload, income_flow_rows: []}), null);
 });

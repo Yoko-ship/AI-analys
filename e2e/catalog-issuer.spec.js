@@ -801,6 +801,20 @@ test('a bank\'s income flow starts from its total income, made of interest and n
   await expect(issuer.locator('.wr').first()).toContainText('100%');
 });
 
+for(const [language,note] of [
+  ['ru','Прибыль по валютным операциям (стр. 4б) входит в него полностью, а убытки по ним (стр. 5б) — в непроцентные расходы; их разница — 167 млрд'],
+  ['uz','(4b satr) unga to\'liq kiradi'],['en','Gains on currency operations (line 4b) are part of it in full']])
+  test(`under the flow a bank's note says its currency gains are in the total income as filed (${language})`,async({page},testInfo)=>{
+    // Ipoteka-bank 9M 2026 (Openinfo 1315): 4б 755.6 bn against 5б 588.1 bn, read as a broken total when 11 767 stood for 12 355.
+    const width=language==='ru'?390:1440;
+    await setup(page,{ticker:'HMKB',func:'PL',query:'&y=2025',language,width,view:body=>{body.checked[body.grid.keys.indexOf('2025')].FX=167473.44;return body;}});
+    const line=page.getByTestId('issuer-page').locator('p.smallnote').filter({hasText:note});
+    await expect(line).toBeVisible();
+    await line.scrollIntoViewIfNeeded();
+    await page.screenshot({path:testInfo.outputPath(`bank-note-${language}.png`)});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  });
+
 test('a bank\'s balance shows reverse repo as its own part, not inside «Прочее»',async({page})=>{
   await setup(page,{ticker:'HMKB',func:'BS',query:'&y=2024'});
   const card=page.getByTestId('issuer-page').locator('.card.box').filter({has:page.getByRole('heading',{name:'Из чего состоит баланс банка'})});
