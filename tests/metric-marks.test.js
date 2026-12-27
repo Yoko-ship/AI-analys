@@ -97,3 +97,12 @@ test('a balance the site refuses is told from a sound or an unknown one', () => 
   const stands = balanceStands((row, field) => metrics[row.ticker]?.[field]);
   assert.deepEqual(['BAD', 'OK', 'NONE'].map(ticker => stands({ ticker })), [false, true, true]);
 });
+
+test('a figure of its own months says all that is wrong with it (UZMT in the screener)', () => {
+  const period = { kind: 'last_year', year: 2019, end: '2019-12-31' };
+  const row = { pe: null, unified: { base: null, end: '2025-09-30' }, marks: { pe: { value: 25823, status: 'over_100', marks: ['over_100', 'old_report'], period } } };
+  const said = rowMetric(row, 'pe');
+  assert.deepEqual([said.marks, said.period], [['over_100', 'old_report'], period]);
+  const shown = markedDisplay(said, 2, '', 'ru');
+  assert.match([shown.text, shown.note].join(' '), />100.*Старый отчёт/);
+});
