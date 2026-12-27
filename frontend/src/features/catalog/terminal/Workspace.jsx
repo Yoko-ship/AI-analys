@@ -2,7 +2,7 @@ import {reportRatioSections} from '../../../lib/reportRatioSections.js';
 import { MonitorControls, IssuerTiles } from './IssuerMonitor.jsx';
 import { FilingScreener } from './FilingScreener.jsx';
 import { BankComparison, BankSectorBenchmarks } from './BankComparison.jsx';
-import { periodLabel, periodShort, rowMetric } from '../../../lib/metricMarks.js';
+import { periodLabel, periodShort, refusedBalance, rowMetric } from '../../../lib/metricMarks.js';
 import { unifiedReportRatios } from '../../../lib/unifiedReportRatios.js';
 import { MetricValue } from './MetricValue.jsx';
 import { filingIssues } from '../../../lib/filingIssues.js';
@@ -352,7 +352,8 @@ function SectorMetrics({ticker,form,scope,lang,summary,bank,snapshot,loading,fai
   // The latest report by itself or picked by name; until the site's figures are here a picked one may be it.
   const latest=form==='NSBU'&&filingScope==='separate'&&(!period||!snapshot?.unified||data?.financial_as_of===snapshot.unified.end);
   const own=latest&&snapshot?.unified?field=>rowMetric(snapshot,field):undefined;
-  const unify=items=>unifiedReportRatios(items,{on:switches.metrics==='new',own,awaited:latest&&(failed?'failed':loading&&'loading'),period:data?.period,lang});
+  const untrusted=form==='NSBU'&&filingScope==='separate'&&snapshot?.unified?.refused_ends?.includes(data?.financial_as_of);
+  const unify=items=>unifiedReportRatios(items,{on:switches.metrics==='new',own,refused:untrusted?refusedBalance(data.financial_as_of):null,awaited:latest&&(failed?'failed':loading&&'loading'),period:data?.period,lang});
   const rows=visibleReportRatios(unify(data?.ratios),{showPriceToBook:true});
   // The cards' peer benchmarks come from the same rows as the RV screen. A
   // failed or slow request only leaves the cards without chips and bars.

@@ -132,6 +132,13 @@ async def over(table: dict[str, Any], ticker: str) -> dict[str, Any]:
     return unified_screener.overlay(table, payload, records, end)
 
 
+async def of_year(table: dict[str, Any]) -> dict[str, Any]:
+    """The table of a chosen year without the figures of a refused balance."""
+    if not switches.unified():
+        return table
+    return unified_screener.of_year(table, await asyncio.to_thread(unified_base.read))
+
+
 def alone(table: dict[str, Any]) -> dict[str, Any]:
     """One issuer's own row, read while the table is still being built: with the
     market's multiples when those are at hand. Before that it has none, rather

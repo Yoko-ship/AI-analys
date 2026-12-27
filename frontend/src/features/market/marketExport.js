@@ -6,6 +6,7 @@ import { avgSharePrice, avgTradeValue, marketDisplayPrice, marketRangePrice } fr
 import { mt } from "../../shared/marketCopy.jsx";
 import { marketRowDay } from "../../lib/valuation.js";
 import { dealsTime, largestTrade, marketVolumeShare, rangeTime } from "../../lib/marketVolume.js";
+import { balanceStands, markedDisplay } from "../../lib/metricMarks.js";
 import { ratioCalculationDescription, ratioCalculationLabel } from "./ratioCalculation.js";
 export function createMarketExport({
   lang,
@@ -34,6 +35,7 @@ export function createMarketExport({
   multipleOf,
   technical = {}
 }) {
+  const trusted = balanceStands(multipleOf);
   const exportCsv = () => {
     // Rounded the way the screen rounds: a report states a figure, it does not dump a float.
     const round = (v, digits) => Number.isFinite(v) ? Number(v.toFixed(digits)) : "";
@@ -100,8 +102,8 @@ export function createMarketExport({
       volShare: row => round(marketVolumeShare(row, stats), 2),
       finRevenue: row => money(finOf(row.ticker)?.revenue),
       finGross: row => money(finOf(row.ticker)?.gross_profit),
-      finCash: row => money(finOf(row.ticker)?.cash),
-      finLiab: row => money(finOf(row.ticker)?.total_liabilities),
+      finCash: row => trusted(row) ? money(finOf(row.ticker)?.cash) : "",
+      finLiab: row => trusted(row) ? money(finOf(row.ticker)?.total_liabilities) : "",
       finNet: row => money(finOf(row.ticker)?.net_income),
       finOperating: row => money(finOf(row.ticker)?.operating_income),
       mktCap: row => money(mktCapOf(row)),
@@ -138,6 +140,21 @@ export function createMarketExport({
       }
     }
     const label = k => LABEL_OF[k] || k;
+    // What the cell says beside or instead of a figure («Старый отчёт», «Убыток»):
+    // a column of numbers alone would pass a two-year-old ratio off as today's.
+    const MARKED = { pe: "pe", pb: "pb", ps: "ps", roe: "roe", roa: "roa", netMargin: "net_margin", eqAssets: "equity_assets",
+      finCash: "equity_assets", finLiab: "equity_assets" };
+    for (const row of visibleRows) {
+      if (!row.isin) continue;
+      const said = new Map();
+      for (const col of cols) {
+        if (!MARKED[col] || ((col === "finCash" || col === "finLiab") && trusted(row))) continue;
+        const shown = markedDisplay(multipleOf(row, MARKED[col]), 2, "", lang);
+        const words = shown?.note || (shown?.missing ? shown.text : null);
+        if (words) said.set(words, [...(said.get(words) || []), label(col)]);
+      }
+      for (const [words, names] of said) lines.push([`${row.ticker} · ${names.join(", ")}`, words]);
+    }
     // During the session these columns may stand behind the turnover beside them.
     const READ_AT = { open: rangeTime, high: rangeTime, low: rangeTime, avgTrade: dealsTime, bigTrade: dealsTime };
     const dealCols = cols.filter(k => READ_AT[k] && visibleRows.some(READ_AT[k]));

@@ -155,7 +155,9 @@ async def api_terminal_screener(form: Literal["NSBU", "MSFO"] = "NSBU",
     if rv and peer_ticker and year is None:
         selection['rv'] = True
     table = await service.screener(form, scope if form == "MSFO" else "separate", year, **selection)
-    return await market_table.over(table, peer_ticker.upper()) if selection.get('rv') and form == "NSBU" else table
+    if form != "NSBU":
+        return table
+    return await market_table.over(table, peer_ticker.upper()) if selection.get('rv') else await market_table.of_year(table)
 
 
 @public_router.get("/api/terminal/issuer/{ticker}/analytics", dependencies=[Depends(http.fresh_for(300))])

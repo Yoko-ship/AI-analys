@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from server.metrics.refused import end_of, judge
+from server.metrics.refused import end_of, judge, refuses
 from unified import status
 
 PRICED = ('pe', 'pb', 'ps')
@@ -51,7 +51,7 @@ def row_of(row: dict[str, Any], item: dict | None, record: dict, end: str | None
             judged = judge(field, row[field], record, day, today or date.today())
             put(field, judged['value'], judged['status'], status.counted(judged), judged.get('refuted'))
     flows = record.get('flows') or {}
-    return {**out, 'marks': marks, 'unified': {'base': record['base'], 'end': record['end'], 'balance_refused': bool(record.get('balance_refused')),
+    return {**out, 'marks': marks, 'unified': {'base': record['base'], 'end': record['end'], 'balance_refused': bool(record.get('balance_refused')), 'refused_ends': list(record.get('refused_ends') or ()),
                                               'net_profit': flows.get('NP', flows.get('np')), 'equity': record.get('equity')}}
 
 
@@ -62,4 +62,20 @@ def overlay(table: dict[str, Any], payload: dict[str, Any], records: dict[str, d
         names = [row.get('ticker'), *(row.get('tickers') or [])]
         record = next((records[t] for t in names if t in records), None)
         return row if record is None else row_of(row, next((items[t] for t in names if t in items), None), record, end)
+    return {**table, 'rows': [one(row) for row in table.get('rows') or []]}
+
+
+# What a year's own table strikes on that year's balance.
+ON_BALANCE = ('roe', 'roa', 'pb', 'nim', 'cost_of_risk', *AT_DATE)
+
+
+def of_year(table: dict[str, Any], records: dict[str, dict]) -> dict[str, Any]:
+    """A chosen year's own table: its figures stay the year's, except those of
+    a balance the site refuses, which are withheld as under «Последний»."""
+    def one(row):
+        record = next((records[t] for t in (row.get('ticker'), *(row.get('tickers') or [])) if t in records), None)
+        day = end_of(row.get('period'))
+        held = [f for f in ON_BALANCE if row.get(f) is not None] if refuses(record, day) else []
+        mark = {'value': None, 'status': status.REPORT_ERROR, 'refuted': 'balance', 'end': day}
+        return {**row, **dict.fromkeys(held), 'marks': {**(row.get('marks') or {}), **{f: mark for f in held}}} if held else row
     return {**table, 'rows': [one(row) for row in table.get('rows') or []]}

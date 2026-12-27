@@ -115,3 +115,62 @@ def test_a_full_year_long_past_is_marked_too():
     held = {**record(False), 'metrics': {}}
     got = coefficients.ratios({'UZNGP': row}, {'UZNGP': held}, TODAY)['UZNGP']
     assert got['total_asset_turnover'] is None and got['calculations']['total_asset_turnover']['mark'] == 'old_report'
+
+def test_a_quarter_is_refused_whatever_its_year_and_a_drawn_year_is_judged_by_its_own_column():
+    from server.catalog.issuer_twelve import _refused_ends
+    years = {2024: {'eq': 5.0}, 2025: {'eq': None, 'np': 1.0}}
+    # 2018 is not drawn by the catalogue, so the quarter columns answer for it; 2024 is, and stands.
+    assert _refused_ends(years, '2026-09-30', False, ['2018-12-31', '2024-12-31', '2026-03-31', '2026-09-30']) == ['2018-12-31', '2025-12-31', '2026-03-31']
+
+
+def test_the_quarter_columns_name_a_balance_that_does_not_add_up():
+    from server.catalog import issuer_model as m
+    from server.catalog.issuer_twelve import _refused_quarters
+
+    def issuer(kind, keys, lines):
+        grid = {'keys': keys, 'ytd': -1, 'months': 12, 'ytdDate': None, 'n': len(keys), 'index': {f'asof:{k}': i for i, k in enumerate(keys)}}
+        co = m.Issuer('X', kind, grid, {})
+        co.d = lines
+        return co
+    keys = ['2025-09-30', '2025-12-31', '2026-03-31', '2026-06-30']
+    # Sound, off by 20%, no balance filed at all, off by the rounding of a filing.
+    got = _refused_quarters(issuer('industry', keys, {'F1130': [40, 40, None, 40], 'F1400': [100, 100, None, 1000], 'F1480': [60, 60, None, 600], 'F1770': [40, 20, None, 399]}))
+    assert got == ['2025-12-31']
+    # A blank total beside sides that were filed is a gap, not a contradiction.
+    assert _refused_quarters(issuer('industry', keys, {'F1130': [None] * 4, 'F1400': [None] * 4, 'F1480': [60] * 4, 'F1770': [40] * 4})) == []
+    # The statement layer blanks a total it refuted: a refused day, unlike one with no balance filed.
+    blank = {line: [None] * 4 for line in ('F1130', 'F1400', 'F1480', 'F1770')}
+    assert _refused_quarters(issuer('industry', keys, blank)) == []
+    assert _refused_quarters(issuer('industry', keys, blank), {'2026-03-31'}) == ['2026-03-31']
+    # A bank below zero has filed so; that is no error of the form.
+    assert _refused_quarters(issuer('bank', keys, {'A': [100, 100, None, 100], 'L': [120, 90, None, 80], 'E': [-20, 20, None, 20]})) == ['2025-12-31']
+
+
+def test_stored_totals_refute_a_period_against_each_other_or_the_filings_own_total():
+    from server.metrics.refused import of_series
+    ok = {'total_assets': 100.0, 'total_equity': 60.0, 'total_liabilities': 40.0}
+    rows = {'2025': ok, '2025Q3': {**ok, 'total_liabilities': 20.0}, '2021': {'total_assets': 13860.0, 'total_equity': None, 'stated_funding': 138.0},
+            '2024Q1': {**ok, 'total_assets': 100.05}, '2024Q2': {**ok, 'stated_funding': 101.0}, '2023': {**ok, 'stated_funding': 0}, '2022': {'total_assets': None, 'total_equity': 5.0, 'total_liabilities': 1.0}}
+    assert of_series(rows) == ['2021-12-31', '2024-06-30', '2025-09-30']
+
+
+def test_a_chosen_year_loses_only_the_figures_of_a_refused_balance():
+    from server.metrics import screener
+    own = {'roe': 10.5, 'roa': 4.0, 'pb': 0.9, 'de': 1.2, 'pe': 7.0, 'net_profit': 5, 'nim': None}
+    table = {'rows': [{'ticker': 'ORGS', 'period': '2025', **own}, {'ticker': 'AP', 'tickers': ['A', 'AP'], 'period': '2025', **own}, {'ticker': 'ORGS', 'period': '2024', **own}, {'ticker': 'NEW', 'period': '2025', **own}]}
+    records = {'ORGS': record(False, refused_ends=['2025-12-31']), 'A': record(False)}
+    bad, *rest = screener.of_year(table, records)['rows']
+    assert [bad[k] for k in ('roe', 'roa', 'pb', 'de')] == [None] * 4 and (bad['pe'], bad['net_profit']) == (7.0, 5)
+    assert set(bad['marks']) == {'roe', 'roa', 'pb', 'de'} and bad['marks']['roe']['refuted'] == 'balance'
+    assert rest == table['rows'][1:]
+
+
+def test_only_a_refuted_total_marks_a_quarter_and_not_an_unfilled_one():
+    from server.catalog.issuer_twelve import _quarters
+    keys = ['2025-09-30', '2025-12-31', '2026-03-31']
+    cell = lambda reason: {'value': 1, 'quality': 'blocked', 'reason': reason}
+    table = {'columns': [{'key': k, 'basis': 'asof'} for k in keys], 'rows': [
+        {'id': 'F1:400', 'cells': dict(zip(keys, (cell('SOURCE_BALANCE_MISMATCH'), cell('PERIOD_COVERAGE_MISSING'), {'value': 5, 'quality': 'valid'})))},
+        {'id': 'F1:780', 'cells': {keys[2]: cell('SOURCE_PASSIVE_TOTAL_MISMATCH')}}]}
+    _, blocked = _quarters('X', 'industry', 'industry', lambda *a, **k: table)
+    assert blocked == {'2025-09-30'}

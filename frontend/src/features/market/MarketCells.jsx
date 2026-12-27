@@ -5,7 +5,7 @@ import { changePeriodLabel } from "../../shared/marketPeriods.jsx";
 import { avgSharePrice, avgTradeValue, finValue, marketDisplayPrice, marketRangePrice, sessionCountLabel, tradeCountLabel } from "../../shared/marketModel.jsx";
 import { mt } from "../../shared/marketCopy.jsx";
 import { RangeHelpIcon, incompleteIssuerCapAvailability, lossLabel, lossTitle, multipleStatusText, notApplicableTitle, outlierLabel, outlierTitle } from "../../shared/valuationLabels.jsx";
-import { markedDisplay } from "../../lib/metricMarks.js";
+import { balanceStands, markedDisplay } from "../../lib/metricMarks.js";
 import { formatMarketNumber, formatRatio } from "../../shared/format.jsx";
 import { finFieldCoverage, finFieldPeriod, finPeriodCoverage, marketRowDay } from "../../lib/valuation.js";
 import { dealsTime, fromEarlierSession, largestTrade, marketVolumeShare, rangeTime } from "../../lib/marketVolume.js";
@@ -137,6 +137,7 @@ export function createMarketCells({
   } = {}) => {
     const f = finOf(row.ticker);
     const value = f?.[field];
+    if (value != null && ON_BALANCE.has(field) && !trusted(row)) return multipleCell(row, multipleOf(row, "equity_assets"), 1, "%");
     if (value == null && naWhenTopLine && Number.isFinite(f?.revenue)) {
       return <td className="num">{naLabel()}</td>;
     }
@@ -156,6 +157,8 @@ export function createMarketCells({
           </span>}
       </td>;
   };
+  // Lines of a balance the site refuses go with the ratios struck on it.
+  const ON_BALANCE = new Set(["cash", "total_liabilities"]), trusted = balanceStands(multipleOf);
   const LIQUIDITY_FIELDS = new Set(["current_ratio", "quick_ratio"]);
   const ratioCell = (row, field, {
     digits = 2,

@@ -19,7 +19,7 @@ const SCALED = /\s*\*\s*12\s*\/\s*period_months/;
 const ON_EQUITY = new Set(['book_value_per_share', 'liabilities_to_equity', 'interest_debt_to_equity', 'equity_to_assets']);
 // A line of the balance sheet in a formula, whatever the ratio is called: one that does not add up refutes them all (auditor §5).
 const BALANCE_LINE = /form1:|total_(assets|equity|liabilities)|common_equity|_balance\b|loan_portfolio|loan_reserves|customer_funds|insurance_reserves|borrowings|\bcash\b/;
-const onBalance = row => ON_EQUITY.has(row.metric_code) || BALANCE_LINE.test(row.formula || '');
+const onBalance = row => ON_EQUITY.has(row.metric_code) || ['pb', 'roe', 'roa', 'nim', 'cost_of_risk'].includes(UNIFIED_FIELDS[row.metric_code]) || BALANCE_LINE.test(row.formula || '');
 // Of those, the ones that keep the filing's figure when the site's do not load: debt is no multiple.
 const DEBT = new Set(['liabilities_to_equity', 'interest_debt_to_equity']);
 // The filing does not name the line the figure stands on: a margin of 100% would be counted from a cost nobody disclosed.
@@ -63,11 +63,12 @@ export function refutedBalance(own) {
  * earlier report, another standard or another scope. `on` is the owner's switch.
  * `awaited` is 'loading' or 'failed' while the site's figures are not here: a
  * multiple of the filing's own must not stand in for them meanwhile, nor a
- * figure struck on the balance, which the site may be withholding.
+ * figure struck on the balance, which the site may be withholding. `refused` is
+ * the mark of an earlier report whose own balance the site does not trust.
  */
-export function unifiedReportRatios(rows, { on, own, awaited, period, lang }) {
+export function unifiedReportRatios(rows, { on, own, awaited, refused, period, lang }) {
   if (!on || !rows) return rows;
-  const book = refutedBalance(own);
+  const book = refused || refutedBalance(own);
   // A report without a P/E of its own still stands beside one on every other page.
   const pe = own && !rows.some(row => row.metric_code === 'issuer_pe_ttm') && own('pe');
   const after = pe ? rows.findIndex(row => row.metric_code === 'price_to_book') + 1 || rows.length : 0;
@@ -81,6 +82,6 @@ export function unifiedReportRatios(rows, { on, own, awaited, period, lang }) {
         'Hisobot to‘liq yil uchun emas. Bu ko‘rsatkich faqat 12 oy uchun hisoblanadi.', 'The report does not cover a full year. This figure is only counted over 12 months.'), lang);
     const estimate = row.estimate && { ...row.estimate, label: words(lang, 'по текущему числу акций', 'joriy aksiyalar soni bo‘yicha', 'on current shares'),
       ...Object.fromEntries(['note_ru', 'note_uz', 'note_en'].map(k => [k, row.estimate[k]?.replace(/^(Оценка|Taxminiy|Baho|Estimate):\s*/i, '').replace(/^./, c => c.toUpperCase())])) };
-    return { ...row, ...(estimate ? { estimate } : {}), periodNote: reportPeriodLabel(row.period || period, lang) };
+    return { ...row, ...(estimate ? { estimate } : {}), ...(awaited && onBalance(row) ? { unranked: true } : {}), periodNote: reportPeriodLabel(row.period || period, lang) };
   });
 }

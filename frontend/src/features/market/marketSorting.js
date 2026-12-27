@@ -2,6 +2,7 @@ import {TECHNICAL_KEYS, technicalValue} from './technicalColumns.js';
 import { avgSharePrice, avgTradeValue, compareSortValues, marketDisplayPrice, marketRangePrice } from "../../shared/marketModel.jsx";
 import { marketRowDay } from "../../lib/valuation.js";
 import { listingMatcher } from "../../lib/listingSearch.js";
+import { balanceStands } from "../../lib/metricMarks.js";
 import { SESSION_ACTIVITY, compareSessionActivity, largestTrade } from "../../lib/marketVolume.js";
 export function sortMarketRows({
   changePeriod,
@@ -25,6 +26,7 @@ export function sortMarketRows({
   boardDay = null,
   technical = {}
 }) {
+  const trusted = balanceStands(multipleOf);
   const sortAccessors = {
     ...Object.fromEntries(TECHNICAL_KEYS.map(key => [key, row => technicalValue(technical, row.ticker, key)])),
     ticker: r => r.ticker || "",
@@ -54,8 +56,8 @@ export function sortMarketRows({
     // are a position on a date and are never scaled.
     finRevenue: r => annualisedFin(r, "revenue"),
     finGross: r => annualisedFin(r, "gross_profit"),
-    finCash: r => finOf(r.ticker)?.cash,
-    finLiab: r => finOf(r.ticker)?.total_liabilities,
+    finCash: r => trusted(r) ? finOf(r.ticker)?.cash : null,
+    finLiab: r => trusted(r) ? finOf(r.ticker)?.total_liabilities : null,
     finNet: r => annualisedFin(r, "net_income"),
     finOperating: r => annualisedFin(r, "operating_income"),
     mktCap: r => mktCapOf(r),

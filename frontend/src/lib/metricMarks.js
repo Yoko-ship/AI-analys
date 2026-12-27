@@ -158,10 +158,16 @@ export function rankedMultiple(metric) {
 /** The latest balance itself where the site does not trust it: nothing struck on it is shown (ТЗ §5). */
 export const refusedBalance = end => ({ value: null, mark: 'report_error', marks: ['report_error'], refuted: 'balance', period: end ? { kind: 'date', end } : null });
 
+/** «Рынок»: whether the row's latest balance stands, asked of a figure struck on it (server.metrics.market). */
+export const balanceStands = multipleOf => row => multipleOf(row, 'equity_assets')?.refuted !== 'balance';
+
 /** A row of the screener, a panel or a peers' table (server.metrics.screener):
  * its figure `field` with the mark and the twelve months, null under the old calculation. */
 export function rowMetric(row, field) {
-  if (!row?.unified) return null;
+  if (!row?.unified) { // a chosen year's own row carries only what is withheld from it
+    const held = row?.marks?.[field];
+    return held ? { value: held.value, mark: held.status, marks: [held.status], refuted: held.refuted, period: held.end ? { kind: 'date', end: held.end } : null } : null;
+  }
   if (field === 'balance') return row.unified.balance_refused ? refusedBalance(row.unified.end) : null;
   const mark = row.marks?.[field];
   // P/B stands on the balance of one day, the rest on the twelve months.

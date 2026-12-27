@@ -195,7 +195,7 @@ export function PeersTab({ ctx }) {
   const missing = t('В отчёте нет нужных строк или баланс не сходится');
   const card = ([k, l, txt, u]) => { const c = stats.cards[k], own = me.marks?.[k] ? peerCell(me, k, v => rvs(v, k) + u) : null;
     if (own) return <div key={k} className="card"><span>{l}</span><b>{own.words || own.text}{stats.med[k] != null && <small>{t('медиана')} {rvs(stats.med[k], k)}</small>}</b><p title={own.title}>{own.note || own.title}</p></div>;
-    if (!c) return <div key={k} className="card na"><span>{l}</span><b>—</b><p>{t('Нет данных:')} {k === 'pe' || k === 'pb' ? (peers.live != null && PI !== peers.live ? t('цена есть только за {p}', { p: grid.short[peers.live] }) : t(PRICES[peers.prices] || 'у акции нет свежей цены')) : t('не хватает отчётности')}</p></div>;
+    if (!c) return <div key={k} className="card na"><span>{l}</span><b>—</b><p>{t('Нет данных:')} {k === 'pe' || k === 'pb' ? (peers.live != null && PI !== peers.live ? t('цена есть только за {p}', { p: grid.short[peers.live] }) : t(PRICES[peers.prices] || 'у акции нет свежей цены')) : metricCell(co, k, PI, u).why || t('не хватает отчётности')}</p></div>;
     if (c.p == null) return <div key={k} className="card na"><span>{l}</span><b>{rvs(c.v, k)}{u}</b><p>{t('Не с кем сравнить')}</p></div>;
     return <div key={k} className="card"><span>{l}</span><b>{rvs(c.v, k)}{u}<small>{t('медиана')} {rvs(c.med, k)}</small></b><div className="pbar"><u /><i style={{ left: `${Math.max(2, Math.min(98, c.p))}%` }} /></div><p>{t(txt, { n: share(c.p) })}</p></div>; };
   // Beside twelve months: the sums are of these, growth and EBITDA of the last full year.

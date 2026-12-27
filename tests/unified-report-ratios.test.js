@@ -118,3 +118,21 @@ test('a gross margin of a report that names no cost of sales keeps that reason a
   assert.match(reportRatioReason(got, 'ru'), /Себестоимость продаж не выделена/);
   assert.equal(run({ own }, [{ ...p5, value: 27.6, reason_code: null }]).P5.value, 100);
 });
+
+test('an earlier report with a refused balance loses every figure struck on it and keeps the rest', async () => {
+  const { refusedBalance } = await import('../frontend/src/lib/metricMarks.js');
+  const list = [{ metric_code: 'book_value_per_share', value: 10917.84, period: '2025Q3' }, { metric_code: 'liabilities_to_equity', value: 2.23, period: '2025Q3' },
+    { metric_code: 'price_to_book', value: 0.64, period: '2025Q3' }, { metric_code: 'roa', value: 4, period: '2025' }, { metric_code: 'issuer_pe_ttm', value: 6.1, period: '2025Q3' }];
+  const got = run({ own: undefined, period: '2025Q3', refused: refusedBalance('2025-09-30') }, list);
+  for (const code of ['book_value_per_share', 'liabilities_to_equity', 'price_to_book', 'roa']) {
+    assert.equal(got[code].value, null, code);
+    assert.match(reportRatioReason(got[code], 'ru'), /Баланс компании не сходится/, code);
+  }
+  assert.equal(got.issuer_pe_ttm.value, 6.1);
+  assert.equal(run({ own: undefined, period: '2025Q3', refused: null }, list).book_value_per_share.value, 10917.84);
+});
+
+test('debt kept from the filing after a failed load is not ranked against peers', () => {
+  assert.equal(run({ own: undefined, awaited: 'failed' }).liabilities_to_equity.unranked, true);
+  assert.equal(run().liabilities_to_equity.unranked, undefined);
+});

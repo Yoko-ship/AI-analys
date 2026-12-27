@@ -23,7 +23,7 @@ def test_rows_take_the_markets_multiples_and_twelve_month_returns():
     # A marked figure is left out of the field every median reads and kept to be drawn.
     assert got['cost_of_risk'] is None and got['marks']['cost_of_risk'] == {'value': 16, 'status': 'one_off'}
     # The filed year's own amounts stay the year's; the twelve months stand beside them.
-    assert got['net_profit'] == 999 and got['unified'] == {'base': BASE, 'end': '2026-09-30', 'balance_refused': False, 'net_profit': 1701, 'equity': 13000}
+    assert got['net_profit'] == 999 and got['unified'] == {'base': BASE, 'end': '2026-09-30', 'balance_refused': False, 'refused_ends': [], 'net_profit': 1701, 'equity': 13000}
     assert rows[0]['pe'] == 60
 
 

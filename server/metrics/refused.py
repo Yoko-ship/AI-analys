@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
+from catalogue.fields import balance_mismatch
 from unified import periods, status
 
 
@@ -27,3 +28,15 @@ def end_of(period: str | None) -> str | None:
 def judge(metric: str, value, record: dict | None, end: str, today: date) -> dict[str, Any]:
     """A figure struck on the balance of `end`: withheld, old, or as it is."""
     return status.judge(metric, value, refuted='balance' if refuses(record, end) else None, old=periods.is_old(date.fromisoformat(end), today))
+
+
+def of_series(rows: dict[str, dict]) -> list[str]:
+    """Days whose stored totals disagree, by the company page's own check: with
+    one another, or with the total of the funding side the filing states itself."""
+    out = set()
+    for period, row in rows.items():
+        assets, equity, liabilities, stated = (row.get(k) for k in ('total_assets', 'total_equity', 'total_liabilities', 'stated_funding'))
+        day = end_of(period)
+        if day and (balance_mismatch(assets, equity, liabilities) or stated and balance_mismatch(assets, stated, 0.0)):
+            out.add(day)
+    return sorted(out)

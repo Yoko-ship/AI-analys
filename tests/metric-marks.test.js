@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isCounted, markedDisplay, markLabel, markReason, markReasons, periodLabel, periodShort, rankedMultiple, rowMetric, statusOf } from '../frontend/src/lib/metricMarks.js';
+import { balanceStands, isCounted, markedDisplay, markLabel, markReason, markReasons, periodLabel, periodShort, rankedMultiple, rowMetric, statusOf } from '../frontend/src/lib/metricMarks.js';
 
 const TTM = { kind: 'ttm', year: 2026, end: '2026-09-30' };
 
@@ -84,4 +84,16 @@ test('a row of the screener gives its figure with the mark and the months', () =
   assert.equal(markedDisplay(rowMetric(row, 'pe'), 2, '', 'ru').text, 'Убыток');
   assert.equal(rowMetric(row, 'nim'), null);
   assert.equal(rowMetric({ roe: 5 }, 'roe'), null, 'the old calculation has no months');
+});
+
+test('a chosen year’s row says only what is withheld from it', () => {
+  const row = { roe: null, pe: 7, marks: { roe: { value: null, status: 'report_error', refuted: 'balance', end: '2025-12-31' } } };
+  assert.match(markedDisplay(rowMetric(row, 'roe'), 2, '%', 'ru').title, /Баланс компании не сходится.*на 31\.12\.2025/);
+  assert.equal(rowMetric(row, 'pe'), null);
+});
+
+test('a balance the site refuses is told from a sound or an unknown one', () => {
+  const metrics = { BAD: { equity_assets: { value: null, mark: 'report_error', refuted: 'balance' } }, OK: { equity_assets: { value: 40, mark: 'ok' } } };
+  const stands = balanceStands((row, field) => metrics[row.ticker]?.[field]);
+  assert.deepEqual(['BAD', 'OK', 'NONE'].map(ticker => stands({ ticker })), [false, true, true]);
 });
