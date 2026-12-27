@@ -70,7 +70,7 @@ export function RatioTab({ ctx }) {
           {list.map(([k, l, u, , hint]) => { const me = entry.self[k], pr = pool.rows[k], market = ['pe', 'pb', 'dy'].includes(k);
             return <tr key={k}><td>{t(l)}<small>{t(hint)}</small></td>
               {market ? (k === 'pe' && <td className="sep muted" rowSpan={3} colSpan={ys.length + 1} style={{ font: '400 12.5px Inter,sans-serif' }}>{t('Рыночные показатели считаются по сегодняшней цене, поэтому истории по годам нет')}</td>) : <>
-                {ys.map((i, j) => { const v = me.hv[j], mc = metricCell(co, k, i, u), on = pick && pick.k === k && pick.i === i, bad = co.spoiled[i] ? ' badcol' : '';
+                {ys.map((i, j) => { const mc = metricCell(co, k, i, u), v = mc.value == null ? null : me.hv[j], on = pick && pick.k === k && pick.i === i, bad = co.spoiled[i] ? ' badcol' : '';
                   const open = () => setPick({ t: co.ticker, k, i, name: l, u });
                   const y = cellYear(co, k, i), year = y && <small className="yr">{y}</small>;
                   if (!co.twelve && (v == null || mc.why)) return <td key={i} className={`c${v == null ? ' na' : ''}${j === 0 ? ' sep' : ''}${v != null && i === sel ? ' last' : ''}`} title={mc.why}><div>{v == null ? '—' : fmtRatio(v, u)}</div></td>;

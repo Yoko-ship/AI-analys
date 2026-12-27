@@ -219,7 +219,7 @@ def industry_history(co: Issuer) -> list[dict]:
             'nm': np_ / r * 100 if _truthy(r) and np_ is not None else None,
             'roe': np_ * k / _avg(e, e0) * 100 if np_ is not None and _gt(_avg(e, e0), 0) else None,
             'roa': np_ * k / _avg(a, a0) * 100 if np_ is not None and _truthy(_avg(a, a0)) else None,
-            'de': _q(liab, e),
+            'de': _q(liab, e) if _gt(e, 0) else None,  # below zero it is no debt load, and read as the best year (UTHK 2023: −30.89)
             'er': _q(e, a) * 100 if _q(e, a) is not None else None,
             'cr': _q(ca, cl),
             'ic': _q(op, abs(ie)) if _truthy(ie) else None,

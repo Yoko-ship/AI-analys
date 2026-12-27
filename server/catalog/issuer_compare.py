@@ -66,13 +66,22 @@ def _share_below(v, others):
 
 
 # ------------------------------------------------------------------ peers
+def _too_large(row: dict) -> dict[str, dict]:
+    """A year's percentages struck on a base too small to compare (ТЗ §5, CALC-05): UTHK 2024, ROE 374."""
+    judged = {k: status.judge(k, v) for k, v in row.items() if k in status.PERCENT and v is not None}
+    return {k: j for k, j in judged.items() if status.INCOMPARABLE in j['marks']}
+
+
 def _counted(co: m.Issuer, h: dict, i, end: str | None) -> dict:
     """The period's indicators that may be compared: of an unfinished period,
     those without a mark and over the same twelve months as the page's issuer
     (ТЗ «единый расчёт» §7). What is left out stays in `marks` to be drawn."""
     rec = co.twelve
-    if not rec or i != co.grid['ytd']:
+    if not rec:
         return h
+    if i != co.grid['ytd']:
+        large = _too_large(h)
+        return {**h, **dict.fromkeys(large), 'marks': {**(h.get('marks') or {}), **large}} if large else h
     same = (rec['base'] or {}).get('end') == end
     return {**h, **{k: v['value'] if same and status.counted(v) else None for k, v in rec['metrics'].items()},
             'marks': {**(h.get('marks') or {}), **{k: {'value': v['value'], 'status': v['status'] if v['marks'] else 'other_period', **({'refuted': v['refuted']} if v.get('refuted') else {})}
@@ -130,6 +139,8 @@ def judged_history(co: m.Issuer) -> list[dict]:
     bad = m.bad_periods(co, m.dq_checks(co))
     if bad:  # a report that does not close: the whole period stays out
         hist = [dict.fromkeys(row) if j in bad else row for j, row in enumerate(hist)]
+    if co.twelve:  # a percentage of a base too small to compare is no usual level either (UTHK 2024: ROE 374)
+        hist = [{**row, **dict.fromkeys(_too_large(row))} for row in hist]
     marked = {k for k, v in ((co.twelve or {}).get('metrics') or {}).items() if v['marks']}
     return hist if not marked or i < 0 else [*hist[:i], {k: None if k in marked else v for k, v in hist[i].items()}, *hist[i + 1:]]
 
