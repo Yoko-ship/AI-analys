@@ -23,7 +23,8 @@ RETURNS = {'roe': 'total_equity', 'roa': 'total_assets'}
 
 
 def _cell(old: dict, value, mark: str, marks: list[str], period: dict | None, formula: str | None = None, **more) -> dict[str, Any]:
-    kept = {k: v for k, v in old.items() if k in ('unit', 'source', 'period', 'change', 'base_period', 'currency')}
+    # The cell names its months by `twelve`; «2025A» is the old calculation's own code for them.
+    kept = {k: v for k, v in old.items() if k in ('unit', 'source', 'period', 'change', 'currency') or (k == 'base_period' and period is None)}
     return {**kept, 'change': None, 'value': value, 'status': 'derived' if value is not None else 'unavailable',
             'mark': mark, 'marks': marks, 'twelve': period, **({'formula': formula} if formula else {}), **more}
 
@@ -75,7 +76,7 @@ def yearly(cells: dict[str, dict], record: dict, fin: dict, end: str) -> dict[st
         out['pe'] = _cell(cells['pe'], None, status.LOSS, [status.LOSS], year)
     if 'pb' in cells and equity is not None and equity <= 0:
         out['pb'] = _cell(cells['pb'], None, status.NEGATIVE_EQUITY, [status.NEGATIVE_EQUITY], None)
-    # The column names its year; «2025A» is the calculation's own code.
+    # The column names its year by itself.
     return {**out, **{key: {k: v for k, v in out[key].items() if k != 'base_period'} for key in PRICED if key in out}}
 
 

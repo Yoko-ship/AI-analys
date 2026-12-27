@@ -70,3 +70,10 @@ def test_a_line_read_past_the_stored_row_is_settled_too():
     cells = {'total_liabilities': {'value': 8899075879e3, 'source': 'x'}, 'assets': {'value': None}, 'net_profit': {'value': 34043865e3}}
     got = twelve.settle(cells, TNBN, DAY)
     assert got['total_liabilities'] == {'value': 19798354289e3, 'source': 'x'} and got['net_profit'] is cells['net_profit'] and got['assets'] is cells['assets']
+
+
+def test_the_latest_year_is_not_named_by_a_code_either():
+    year = {'kind': 'year', 'year': 2025, 'end': '2025-12-31'}
+    item = {'pe': {'value': 9.0, 'mark': 'ok', 'marks': [], 'period': year}}
+    got = twelve.lay({'pe': {'value': 9.0, 'base_period': '2025A'}}, {'end': '2025-12-31', 'base': year, 'metrics': {}}, item, '2025-12-31')['pe']
+    assert 'base_period' not in got and got['twelve'] == year
