@@ -3,6 +3,8 @@ import csv
 import io
 from decimal import Decimal, InvalidOperation
 
+from . import as_filed
+
 COPY = {
     'ru': ('Финансы', 'Показатель', 'Код', 'Единица', 'тыс. UZS', 'Нет данных — пустая ячейка. Выделенные значения требуют проверки. Подробности — в примечаниях к ячейкам.', 'Из отчётов'),
     'uz': ('Moliya', 'Ko‘rsatkich', 'Kod', 'Birlik', 'ming UZS', 'Ma’lumot yo‘q bo‘lsa, katak bo‘sh. Ajratilgan qiymatlarni tekshiring. Tafsilotlar katak izohlarida.', 'Hisobotlardan'),
@@ -32,10 +34,12 @@ def selected_table(payload, tab, from_year, query):
 def numeric(cell):
     # Match the visible table: source values can remain visible with a quality
     # flag. Keep that amount and its warning rather than silently dropping it.
-    if cell.get('value') is None:
+    # A bank line refused by its form's checks keeps its amount apart.
+    raw = cell['value'] if cell.get('value') is not None else as_filed.amount(cell)
+    if raw is None:
         return None
     try:
-        value = Decimal(str(cell['value']))
+        value = Decimal(str(raw))
     except InvalidOperation:
         return None
     if not value.is_finite():

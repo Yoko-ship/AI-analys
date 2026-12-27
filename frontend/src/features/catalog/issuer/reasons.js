@@ -5,7 +5,7 @@
  */
 import { markLabel, markReasons, marksOf, periodLabel, periodShort, statusOf } from '../../../lib/metricMarks.js';
 import { lang, t } from './i18n.js';
-import { BANK_ROWS, LABEL, axisLabel, badBal, dqText, fmtRatio, history, money, unitText } from './model.js';
+import { BANK_ROWS, LABEL, axisLabel, badBal, dqText, fmtRatio, history, money, unitText, whyFiled } from './model.js';
 
 /** Whether column i holds the issuer's twelve months rather than what was filed since January. */
 export const isTwelve = (co, i) => !!co.twelve && i >= 0 && i === co.grid.ytd;
@@ -49,12 +49,40 @@ export function spoiledShort(co, i) {
     : code.endsWith('total_missing') ? t('В балансе за {p} нет итога', { p }) : t('Баланс за {p} не сходится', { p });
 }
 
+/** Why a refused line leaves nothing to draw. */
+const NOTHING = {
+  ZERO_GROSS_LINE: 'В отчёте за {p} здесь стоит ноль, хотя строки под этим итогом заполнены', UNFILLED_BANK_LINE: 'В отчёте за {p} здесь стоит ноль вместо суммы',
+  STATEMENT_CHECKS_FAILED: 'В отчёте за {p} не сходится ни один итог, поэтому его суммы не показаны', EMPTY_BANK_BALANCE_COLUMN: 'Графа баланса за {p} в отчёте пустая',
+  BANK_BALANCE_DATE_UNRESOLVED: 'В отчёте за {p} не видно, на какую дату эта графа баланса', BANK_BALANCE_TOTALS_UNRESOLVED: 'В балансе за {p} все итоги нулевые, поэтому его строки не показаны',
+  UNIT_UNRESOLVED: 'В отчёте за {p} не указано, в каких единицах суммы', AMOUNT_UNRESOLVED: 'Сумму этой строки в отчёте за {p} не удалось прочитать',
+  CONFLICTING_SOURCE_VALUES: 'Отчёты за {p} называют разные суммы, и какая верна, не видно', CONFLICTING_SOURCE_VERSIONS: 'Отчёты за {p} называют разные суммы, и какая верна, не видно',
+  REPORTED_DERIVED_PERIOD_CONFLICT: 'Отчёты за {p} называют разные суммы, и какая верна, не видно', UNDER_REVIEW: 'Отчёт за {p} на проверке, цифры пока не показаны',
+  ASSETS_REPLACED: 'Активы в отчёте за {p} расходятся со следующими отчётами, поэтому их строки не показаны', PART_REFUSED: 'Сумма считается по другим строкам, а они в отчёте за {p} не сходятся',
+  RUNNING_TOTAL_FELL: 'Сумма с начала года за {p} меньше, чем в предыдущем отчёте, поэтому квартал не посчитать',
+};
+/** Why a refused line has no amount to draw. */
+export const whyHidden = (reason, p) => t(NOTHING[reason] || 'Проверка отчёта за {p} сняла эту строку', { p });
+/** A refused line ({v, reason}, server: asFiled) as a statement cell shows it: {v, why}, or null. */
+export const refusedLine = (x, p) => x ? { v: x.v, why: x.v == null ? whyHidden(x.reason, p) : whyFiled(x, p) } : null;
+/** The lines the site strikes from others (server: issuer_model.bank_checked), by those others. */
+const STRUCK = { NII: ['II', 'IE'], FX: ['FXI', 'FXE', 'NI', 'NE'], GL: ['L7A', 'L7B', 'L7'], NL: ['NL', 'L7A', 'L7B', 'RES'], IEA: ['CBU', 'IB', 'TS', 'INVG', 'REPO', 'L7A', 'L7B', 'BILL'] };
+const isFlow = (co, code) => co.kind === 'bank' ? BANK_ROWS.pl.some(([k]) => k === code) : code.startsWith('F2');
+/** Whether the period has any line of the statement this code belongs to. */
+const hasStatement = (co, code, i) => isFlow(co, code) ? !co.plFiled || !!co.plFiled[i]
+  : Object.keys(co.d).some(k => (co.kind === 'bank' ? BANK_ROWS.bs.some(([x]) => x === k) : k.startsWith('F1')) && co.g(k, i) != null) || Object.keys(co.asFiled).some(k => !isFlow(co, k) && co.asFiled[k][i]);
+
 /** Why a filed amount is not on the page, one sentence. */
 export function whyNoLine(co, code, i) {
   const p = co.grid.short[i], has = co.dq.find(x => x.y === i && x.row === 'have');
+  const held = co.asFiled[code]?.[i];
+  if (held) return held.v == null ? whyHidden(held.reason, p) : t('Строка «{line}» в отчёте за {p} не сходится с другими, поэтому показатель по ней не считается', { p, line: lineName(co, code) });
   if (has) return has.code === 'report_unreadable' ? t('Отчёт за {p} есть, но цифры не прочитаны', { p }) : t('Отчёта за {p} нет', { p });
-  if (co.filedMark(code, i)) return t('Строка «{line}» в отчёте за {p} не сходится с другими, поэтому показатель по ней не считается', { p, line: lineName(co, code) });
+  if (co.kind === 'bank' && STRUCK[code]) {
+    if (STRUCK[code].some(k => co.asFiled[k]?.[i])) return whyHidden('PART_REFUSED', p);
+    return !isFlow(co, code) && !co.checked?.[i]?.bal ? t('Баланса за {p} в отчёте нет или он не сходится', { p }) : t('Сумма считается по другим строкам, а в отчёте за {p} не хватает строк для неё', { p });
+  }
   const refuted = (co.pl?.[i]?.withheld || []).some(x => x.code === code && x.reason);
+  if (!refuted && !hasStatement(co, code, i)) return isFlow(co, code) ? t('Отчёта о прибылях за {p} у нас нет', { p }) : t('Баланса за {p} у нас нет', { p });
   return refuted ? t('Строка «{line}» в отчёте за {p} не сходится с другими, поэтому не показана', { p, line: lineName(co, code) }) : t('В отчёте за {p} нет строки «{line}»', { p, line: lineName(co, code) });
 }
 
@@ -84,7 +112,9 @@ export function whyMissing(co, k, i) {
     return t('Не с чем сравнить: за предыдущий год цифр нет');
   }
   const missing = lines.find(code => co.g(code, i) == null);
-  const refuted = lines.some(code => co.filedMark(code, i)) || (co.pl?.[i]?.withheld || []).some(x => lines.includes(x.code));
+  const hidden = lines.map(code => co.g(code, i) == null ? co.asFiled[code]?.[i] : null).find(x => x && x.v == null);
+  if (hidden) return whyHidden(hidden.reason, p);
+  const refuted = lines.some(code => co.g(code, i) == null && co.filedMark(code, i)) || (co.pl?.[i]?.withheld || []).some(x => lines.includes(x.code));
   if (refuted) return t('Строки отчёта за {p} противоречат друг другу, поэтому показатель не считается', { p });
   if (k === 'gm' && missing === 'F2030') return t('Компания не выделяет себестоимость продаж в отчёте. Показатель посчитать нельзя.');
   if (k === 'ic' && (missing === 'F2180' || (!missing && !co.g('F2180', i)))) return t('В отчёте за {p} нет процентных расходов, поэтому покрытие процентов не считается', { p });

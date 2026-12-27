@@ -9,7 +9,7 @@ import { useArrival } from '../../../shared/motion/arrival.js';
 import { CountUp } from '../../../shared/motion/CountUp.jsx';
 import { Spark } from './charts.jsx';
 import { lang, t, tn } from './i18n.js';
-import { dated, statementSheet } from './sheets.js';
+import { dated, drawnIn, statementSheet } from './sheets.js';
 import { isTwelve, metricAxis, metricCell, whyMissing, whyNoLine } from './reasons.js';
 import { PART_COLOR, amountIn, axisLabel, bridgeX, kpiSize, nf, perShare, share, signed, whole } from './model.js';
 
@@ -85,9 +85,9 @@ export function Kpi({ label, value, unit, negative = false, why = null, size = k
     {mark && <em className="mark"><Why text={mark}>{t('как в отчёте · не сходится')}</Why></em>}</div>;
 }
 /** The amount of a filed line, marked where the report's own lines contradict it, or a dash that says why there is none. */
-export function LineKpi({ ctx, label, code, i, value }) {
-  const { co } = ctx, own = value === undefined, v = own ? co.shown(code, i) : value;
-  return <Kpi label={label} value={ctx.f(v)} unit={ctx.U} negative={v < 0} why={v == null ? whyNoLine(co, code, i) : null} mark={own ? co.filedMark(code, i) : null} />;
+export function LineKpi({ ctx, label, code, i, value = ctx.co.g(code, i) }) {
+  const { co } = ctx, mark = value == null ? co.filedMark(code, i) : null, v = mark ? co.asFiled[code][i].v : value;
+  return <Kpi label={label} value={ctx.f(v)} unit={ctx.U} negative={v < 0} why={v == null ? whyNoLine(co, code, i) : null} mark={mark} />;
 }
 /** An indicator of period i with its twelve months, its mark, or the reason it is not there. */
 export function MetricKpi({ ctx, label, k, i, digits = 2 }) {
@@ -173,11 +173,12 @@ function RowGroup({ children }) { return <tbody ref={useArrival(2400)}>{children
 /**
  * Statement table: rows = [{code,label,total,values}] with values[] per column of `grid`
  * (the year grid, or the quarters). `freq` shows the «Годовые / Кварталы» switch, kept in ctx.ui.
- * A row's `filed(i)` is an amount the report's own lines contradict: {v, why}, printed with «≠» and left out of the trend.
+ * A row's `filed(i)` is what the checks refused there: {v, why}, an amount the report's own lines contradict,
+ * printed with «≠» and left out of the trend, or a dash (`v` null) that says why; `why(i)` words any other dash.
  */
 export function StatementTable({ ctx, title, unitNote, groups, cols, exportPath, highlight = true, search = true, freq = true,
   grid = ctx.grid, cur = i => highlight && i === ctx.sel, dimTitle = t('Баланс за этот год не сходится — цифры под вопросом'),
-  note = null, status = null, scrollEnd = false, fileName = null, blank = 'В отчёте этой строки нет' }) {
+  note = null, status = null, scrollEnd = false, fileName = null }) {
   const [closed, setClosed] = React.useState({});
   const [query, setQuery] = React.useState('');
   const [failed, setFailed] = React.useState(false);
@@ -185,8 +186,13 @@ export function StatementTable({ ctx, title, unitNote, groups, cols, exportPath,
   const q = query.trim().toLowerCase();
   const span = cols.length + 2;
   const filedAt = (r, i) => r.values[i] == null ? r.filed?.(i) || null : null;
-  const marked = groups.some(g => g.rows.some(r => cols.some(i => filedAt(r, i))));
-  const cell = (v, filed) => filed ? <Sign text={filed.why} label={`${ctx.f(filed.v)}: ${filed.why}`} className="why asfiled">{ctx.f(filed.v)}<i>≠</i></Sign> : v == null ? <span style={{ color: 'var(--muted)' }} title={t(blank)}>—</span> : ctx.f(v);
+  const marked = groups.some(g => g.rows.some(r => cols.some(i => filedAt(r, i)?.v != null)));
+  const cell = (r, i) => {
+    const filed = filedAt(r, i);
+    if (filed?.v != null) return <Sign text={filed.why} label={`${ctx.f(filed.v)}: ${filed.why}`} className="why asfiled">{ctx.f(filed.v)}<i>≠</i></Sign>;
+    if (filed) return <Why text={filed.why}>—</Why>;
+    return r.values[i] == null ? <span style={{ color: 'var(--muted)' }} title={r.why?.(i)}>—</span> : ctx.f(r.values[i]);
+  };
   // The newest quarters are on the right of a long row: open there.
   React.useEffect(() => { if (scrollEnd && box.current) box.current.scrollLeft = box.current.scrollWidth; }, [scrollEnd, cols.length]);
   const fetchFile = ext => () => {
@@ -204,7 +210,7 @@ export function StatementTable({ ctx, title, unitNote, groups, cols, exportPath,
       {!exportPath && fileName && !status && <Menu label={t('Скачать')} items={[
         ['Excel (XLSX)', () => download(fileName, statementSheet({ ctx, title, unitNote, groups, cols, grid, dimTitle }))],
         ['CSV', () => downloadCsv([[t('Показатель'), ...cols.map(i => grid.short[i])],
-          ...groups.flatMap(g => g.rows.map(r => [r.label, ...cols.map(i => amountIn(r.values[i], ctx.unit))]))], fileName)]]} />}
+          ...groups.flatMap(g => g.rows.map(r => [r.label, ...cols.map(i => amountIn(drawnIn(r, i), ctx.unit))]))], fileName)]]} />}
     </div>
     {failed && <p className="gnote" role="alert">{t('Не удалось скачать файл.')}</p>}
     {note}
@@ -220,8 +226,8 @@ export function StatementTable({ ctx, title, unitNote, groups, cols, exportPath,
           return <tr key={r.code} className={`rise-row${r.total ? ' tot' : ''}`} style={{ '--i': Math.min(i, LAST_IN_TURN) }}>
             <td>{r.label}{r.small && <small>{r.small}</small>}</td>
             <td className="dyn"><Spark values={r.values.filter((_, i) => i !== grid.ytd)} /></td>
-            {cols.map(i => <td key={i} className={`${(filedAt(r, i)?.v ?? r.values[i]) < 0 ? 'neg' : ''}${cur(i) ? ' cur' : ''}`}
-              style={r.dim?.(i) ? { opacity: .45 } : undefined} title={r.dim?.(i) ? dimTitle : undefined}>{cell(r.values[i], filedAt(r, i))}</td>)}
+            {cols.map(i => <td key={i} className={`${drawnIn(r, i) < 0 ? 'neg' : ''}${cur(i) ? ' cur' : ''}`}
+              style={r.dim?.(i) ? { opacity: .45 } : undefined} title={r.dim?.(i) ? dimTitle : undefined}>{cell(r, i)}</td>)}
           </tr>;
         })}
       </RowGroup>)}</table></div>}

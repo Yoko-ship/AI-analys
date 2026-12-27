@@ -37,6 +37,7 @@ def _check_filing_rows(source_rows, ticker, form, selected_period=None):
             period = selected_period
         if period in held:
             row.update(value=None, quality='blocked', reason='UNDER_REVIEW')
+            row.pop('filed_amount', None)
     return observations.check(source_rows)
 
 

@@ -4,6 +4,10 @@ from collections import defaultdict
 from . import periods
 
 
+def _without_filed(row):
+    return {k: v for k, v in row.items() if k != 'filed_amount'}
+
+
 def choose(items):
     if not items:
         return {'value': None, 'quality': 'missing', 'reason': 'SOURCE_VALUE_MISSING'}
@@ -24,8 +28,10 @@ def choose(items):
     items = primary or items
     signatures = {(r.get('value'), r.get('quality'), *(r.get(k) for k in periods.CONTEXT)) for r in items}
     if len(signatures) > 1:
-        return {**items[0], 'value': None, 'quality': 'blocked', 'reason': 'CONFLICTING_SOURCE_VALUES', 'components': items}
-    return {**items[0], 'aliases': list(dict.fromkeys(r['raw_label'] for r in items)),
+        return {**_without_filed(items[0]), 'value': None, 'quality': 'blocked', 'reason': 'CONFLICTING_SOURCE_VALUES', 'components': items}
+    # Filings that refuse one line at different amounts state none.
+    first = items[0] if len({r.get('filed_amount') for r in items}) == 1 else _without_filed(items[0])
+    return {**first, 'aliases': list(dict.fromkeys(r['raw_label'] for r in items)),
             'sources': [{k: r.get(k) for k in ('source_version', 'source_url', 'page', 'sheet', 'row', 'raw_label')} for r in items]}
 
 

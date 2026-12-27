@@ -570,21 +570,30 @@ def test_uzmk_revenue_cost_and_gross_profit_are_sent_as_filed():
     assert view['lines']['F2270'][co.grid['index']['2025']] is None
 
 
-def test_only_a_refusal_by_the_filings_own_arithmetic_is_sent():
-    for reason in ('UNDER_REVIEW', 'CONFLICTING_SOURCE_VALUES', 'LINE_CHECK_FAILED', 'LINES_COPIED', 'INCONSISTENT_CUMULATIVE_INCOME', 'UNIT_UNRESOLVED', None):
-        co = load('ABKZ')
-        co.w, co.wr = {'F2270': [None] * 5 + [co.d['F2270'][5], None]}, {'F2270': [None] * 5 + [reason, None]}
-        co.d['F2270'][5] = None
-        assert v.statement_view(co)['asFiled'] == {}, reason
-    # A withdrawn figure has a reason and no amount; a balance line is never sent.
-    co = load('ABKZ')
-    co.d['F2270'][5], co.wr = None, {'F2270': [None] * 5 + ['SOURCE_NET_PROFIT_MISMATCH', None]}
-    co.w = {'F1400': [None] * 5 + [1.0, None]}
-    assert v.statement_view(co)['asFiled'] == {}
+def test_only_a_refusal_by_the_filings_own_arithmetic_is_sent_with_its_amount():
+    def sent(line, reason, held=4_691_715, kind='industry'):
+        co = m.issuer('X', kind, ['2024', '2025'], {line: [1_000, None]}, {line: [None, held]}, {line: [None, reason]})
+        return filed_at(v.statement_view(co), '2025')
+    for reason in ('UNDER_REVIEW', 'CONFLICTING_SOURCE_VALUES', 'INCONSISTENT_CUMULATIVE_INCOME', 'UNIT_UNRESOLVED', 'UNFILLED_BANK_LINE'):
+        assert sent('F2:270', reason) == {'F2270': (None, reason)}, 'the reason alone'
+    assert sent('F2:270', None) == {}
+    # A withdrawn figure has a reason and no amount.
+    assert sent('F2:270', 'SOURCE_NET_PROFIT_MISMATCH', None) == {'F2270': (None, 'SOURCE_NET_PROFIT_MISMATCH')}
+    # A balance line and a bank's line are lines of the filing too.
+    assert sent('F1:400', 'SOURCE_BALANCE_MISMATCH') == {'F1400': (pytest.approx(4691.715), 'SOURCE_BALANCE_MISMATCH')}
+    assert sent('BANK_PL:4е', 'LINE_CHECK_FAILED', kind='bank') == {'NI': (pytest.approx(4691.715), 'LINE_CHECK_FAILED')}
 
 
-def test_a_bank_view_has_no_lines_sent_as_filed():
-    assert 'asFiled' not in v.statement_view(load('HMKB'))
+def test_a_sound_bank_has_no_lines_sent_as_filed():
+    assert v.statement_view(load('HMKB'))['asFiled'] == {}
+
+
+def test_a_banks_flow_without_a_refused_profit_does_not_say_the_report_lacks_it():
+    co = load('HMKB')
+    co.d['PBT'] = [None if i == 5 else x for i, x in enumerate(co.d['PBT'])]
+    assert v.statement_view(co)['pl'][5]['flow'] == {'error': 'missing', 'lines': ['Прибыль до налога']}
+    co.wr = {'PBT': [None] * 5 + ['LINE_CHECK_FAILED', None]}
+    assert v.statement_view(co)['pl'][5]['flow'] == {'error': 'missing', 'lines': ['Прибыль до налога'], 'refuted': True}
 
 
 def test_lines_sent_as_filed_convert_at_the_periods_average_rate():

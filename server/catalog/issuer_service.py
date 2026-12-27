@@ -18,7 +18,7 @@ from typing import Any
 import fundamentals
 from catalogue import switches
 from server.catalog import (filing_checks, issuer_compare, issuer_forms, issuer_model, issuer_quarters, issuer_twelve, issuer_view, peer_pack,
-                            usd_rates)
+                            table_rows, usd_rates)
 from server.metrics import base as unified_base
 
 from server import parallel
@@ -79,25 +79,7 @@ def _merged_lines(template, full):
     return slots, lines
 
 
-def _refuted_lines(template, full, slots, field='value'):
-    """{line: [filed amount | None per slot]} of the cells the statement layer
-    refuted (`blocked`): left out of every figure, quoted by the data check.
-    With field='reason', the layer's reason code instead of the amount."""
-    found: dict[str, dict[str, Any]] = {}
-    for table in (full, template):  # the template's cell wins, as in _merged_lines
-        keys = [c['key'] for c in table.get('columns') or []
-                if c.get('basis') != 'ttm' and not str(c.get('key', '')).startswith('ttm:')]
-        for row in peer_pack.lines_of(table):
-            cells = row.get('cells') or {}
-            for key in keys:
-                cell = cells.get(key) or {}
-                # A refuted cell's reason stands without an amount (MCBA's 4е,
-                # 9 мес. 2026); its amount is quoted only when there is one.
-                if cell.get('quality') != 'blocked' or (field == 'value' and peer_pack._number(cell.get('value')) is None):
-                    continue
-                value = peer_pack._number(cell.get('value')) if field == 'value' else cell.get(field)
-                found.setdefault(row.get('id'), {})[peer_pack._slot(key)] = value
-    return {line: [by_slot.get(k) for k in slots] for line, by_slot in found.items()}
+_refuted_lines = table_rows.refused
 
 
 def _company_series(ticker: str) -> dict[str, dict]:
@@ -175,6 +157,24 @@ def settled_assets(ticker: str, kind: str, columns: list, lines: dict, refuted: 
     return lines, refuted, reasons, notes
 
 
+def _as_filed(kind: str, columns: list, before: dict, amounts: dict, reasons: dict, settled: list[dict]):
+    """(amounts, reasons) of the refused lines as the table shows them. The
+    asset lines of a year whose total came from the next opening are another
+    year's (`settled_assets`): no amount of theirs is this year's. A sum the
+    site strikes itself names the refusal of its parts."""
+    from server.audit.periods import TOTALS
+
+    amounts, reasons = dict(amounts), dict(reasons)
+    total = TOTALS['bank' if kind == 'bank' else 'industry'][0]
+    for slot in [n['slot'] for n in settled if n['filed'] not in (None, 0)]:
+        i = columns.index(slot)
+        for line in {*before, *reasons}:
+            if _asset_side(kind, line, total) and any(i < len(row) and row[i] is not None for row in (before.get(line) or [], reasons.get(line) or [])):
+                amounts[line] = [None if j == i else v for j, v in enumerate(amounts.get(line) or [None] * len(columns))]
+                reasons[line] = ['ASSETS_REPLACED' if j == i else v for j, v in enumerate(reasons.get(line) or [None] * len(columns))]
+    return amounts, reasons
+
+
 def settled_on_grid(co: issuer_model.Issuer, notes: list[dict]) -> list[dict]:
     """The settled year-ends in the page's columns, amounts in millions."""
     return [{'y': co.grid['index'][n['slot']], 'filed': None if n['filed'] is None else n['filed'] / 1000,
@@ -205,11 +205,14 @@ def own_issuer(ticker: str) -> tuple[issuer_model.Issuer | None, str | None]:
         return None, kind
     columns, lines = _merged_lines(template, full)
     drawn = issuer_forms.drawn_kind(kind)
+    filed_lines = issuer_forms.as_drawn(kind, lines)
+    why = issuer_forms.as_drawn(kind, _refuted_lines(template, full, columns, 'reason'))
     lines, refuted, reasons, settled = settled_assets(
-        ticker.upper(), drawn, columns, issuer_forms.as_drawn(kind, lines),
-        issuer_forms.as_drawn(kind, _refuted_lines(template, full, columns)),
-        issuer_forms.as_drawn(kind, _refuted_lines(template, full, columns, 'reason')))
-    co = issuer_model.issuer(ticker.upper(), drawn, columns, lines, refuted, reasons)
+        ticker.upper(), drawn, columns, filed_lines, issuer_forms.as_drawn(kind, _refuted_lines(template, full, columns)), why)
+    # What the page shows of the refused lines, apart from every figure.
+    shown = _as_filed(drawn, columns, filed_lines, issuer_forms.as_drawn(kind, _refuted_lines(template, full, columns, 'filed')),
+                      issuer_forms.with_parts(kind, why), settled)
+    co = issuer_model.issuer(ticker.upper(), drawn, columns, lines, refuted, reasons, shown)
     co.settled = settled_on_grid(co, settled)
     if switches.unified():
         co.twelve = unified_base.record_of(co, issuer_twelve.read(ticker, kind, full, peer_pack.load_columns), _market_row(ticker))

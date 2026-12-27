@@ -16,6 +16,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
+from financial_columns.as_filed import SHOWN
 from server.catalog import issuer_model as m
 
 # Industrial lines of the page's statement tables (form 2, then form 1).
@@ -144,11 +145,15 @@ def industry_pl(co: m.Issuer, i) -> dict[str, Any]:
            {'ins': [('Прочие опер. доходы', g('F2090'))], 'outs': [('Расходы периода', _abs0(g('F2040')))]},
            {'ins': [('Финансовые доходы', g('F2110'))], 'outs': [('Финансовые расходы', _abs0(g('F2180')))]},
            {'ins': [], 'outs': [('Налог на прибыль', _abs0(g('F2250')))]}]
-    f = flow(chain, raw)
-    if f.get('error') == 'missing' and any(v is None and m.as_filed(co, code, i)
-                                           for (_, v), code in zip(chain, ('F2010', 'F2030', 'F2100', 'F2240', 'F2270'))):
-        f['refuted'] = True  # filed, but the report's own lines contradict it
-    return {'bridge': bridge(steps, r), 'flow': f}
+    return {'bridge': bridge(steps, r), 'flow': _refuted(co, i, flow(chain, raw), 'F2030', 'F2100', 'F2240', 'F2270')}
+
+
+def _refuted(co: m.Issuer, i, f, *codes) -> dict[str, Any]:
+    """A flow that lacks a node (`flow`): whether its line was filed, but the
+    report's own lines contradict it."""
+    if f.get('error') == 'missing' and any(co.refusal(code, i) in SHOWN for code in codes):
+        f['refuted'] = True
+    return f
 
 
 def bank_pl(co: m.Issuer, i) -> dict[str, Any]:
@@ -179,7 +184,7 @@ def bank_pl(co: m.Issuer, i) -> dict[str, Any]:
     raw = [{'ins': [], 'outs': [('Процентные расходы', g('IE')), ('Непроцентные расходы', g('NE'))]},
            {'ins': [], 'outs': [('Резервы', g('PR')), ('Операционные расходы', g('OPX'))]},
            {'ins': [], 'outs': [('Налог на прибыль', _neg(tax))]}]
-    f = flow(chain, raw)
+    f = _refuted(co, i, flow(chain, raw), 'IE', 'PBT', 'NP')
     if 'error' not in f:
         # What the total income is made of, drawn left of its node.
         f['src'] = [{'l': n, 'v': v, 'share': v / total * 100} for n, v in (('Процентные доходы', ii), ('Непроцентные доходы', ni)) if m._gt(v, 0)]
@@ -364,11 +369,20 @@ def pl_filed(co: m.Issuer, i) -> bool:
 
 
 def lines_as_filed(co: m.Issuer) -> dict[str, list]:
-    """{form 2 line: [None | {v, reason}]}: the amounts the page shows with a
-    mark because the report's own lines do not add up (`issuer_model.as_filed`).
-    Kept apart from `lines`, which every calculated figure reads."""
-    rows = {code: [m.as_filed(co, code, i) for i in range(co.grid['n'])] for code in co.w}
-    return {code: row for code, row in rows.items() if any(row)}
+    """{line: [None | {v, reason}]}: the refused lines as the page shows them,
+    with a mark (`Issuer.filed`), or the reason alone where none may be shown.
+    Kept apart from `lines`, which every calculated figure reads. A
+    bank's net loans are drawn from its sound balances only, so where the
+    balance does not add up the filed line 7г stands, marked as well."""
+    out = dict(co.filed)
+    if co.kind == 'bank':
+        checked, row = m.bank_checked(co), list(out.get('NL') or [None] * co.grid['n'])
+        for i, c in enumerate(checked):
+            if c['NL'] is None and not c['bal'] and m._gt(co.g('NL', i), 0):
+                row[i] = {'v': co.g('NL', i), 'reason': 'BALANCE_NOT_SOUND'}
+        if any(row):
+            out['NL'] = row
+    return out
 
 
 def statement_view(co: m.Issuer) -> dict[str, Any]:
@@ -378,6 +392,7 @@ def statement_view(co: m.Issuer) -> dict[str, Any]:
         'kind': co.kind,
         'grid': {k: co.grid[k] for k in ('keys', 'ytd', 'months', 'ytdDate')},
         'lines': co.d,
+        'asFiled': lines_as_filed(co),
         'hist': m.history(co),
         'de': [m.debt_to_equity(co, i) for i in range(n)],
         'badBal': [m.bad_bal(co, i) for i in range(n)],
@@ -396,8 +411,6 @@ def statement_view(co: m.Issuer) -> dict[str, Any]:
     if co.kind == 'bank':
         view['checked'] = m.bank_checked(co)
         view['plOk'] = [m.bank_pl_ok(co, i) for i in range(n)]
-    else:
-        view['asFiled'] = lines_as_filed(co)
     return view
 
 
@@ -419,6 +432,16 @@ def _dq_arg(c, k, v, flow_rate, stock_rate):
     return _scale(v, flow_rate(c['y']) if flow else stock_rate(c['y']))
 
 
+def convert_as_filed(kind, rows, flow_rate, stock_rate):
+    """`asFiled` in dollars. An amount without a rate for its period is not shown."""
+    def cell(x, rate):
+        if not x or x['v'] is None:
+            return x
+        return {**x, 'v': _scale(x['v'], rate)} if rate else None
+    return {code: [cell(x, flow_rate(i) if is_flow(kind, code) else stock_rate(i)) for i, x in enumerate(row)]
+            for code, row in rows.items()}
+
+
 def convert_view(view: dict[str, Any], rates: list[dict | None]) -> dict[str, Any]:
     """The same view in dollars: amounts divided by the period's rate
     (`{'flow': …, 'stock': …}` sum per dollar), percentages untouched."""
@@ -433,9 +456,7 @@ def convert_view(view: dict[str, Any], rates: list[dict | None]) -> dict[str, An
     out = dict(view)
     out['lines'] = {code: [_scale(v, flow_rate(i) if is_flow(kind, code) else stock_rate(i)) for i, v in enumerate(row)]
                     for code, row in view['lines'].items()}
-    if 'asFiled' in view:
-        out['asFiled'] = {code: [{**x, 'v': _scale(x['v'], flow_rate(i))} if x and flow_rate(i) else None for i, x in enumerate(row)]
-                          for code, row in view['asFiled'].items()}
+    out['asFiled'] = convert_as_filed(kind, view['asFiled'], flow_rate, stock_rate)
     out['hist'] = [{k: _scale(v, flow_rate(i)) if k in HIST_FLOW else _scale(v, stock_rate(i)) if k in HIST_STOCK else v
                     for k, v in h.items()} for i, h in enumerate(view['hist'])]
     if 'checked' in view:

@@ -22,12 +22,12 @@ const companies=[
 ];
 const sectorOf=t=>companies.find(c=>c.ticker===t).sector;
 
-async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language='ru',badge={status:'warning',blocking:1,warnings:2},badgeWait=null,calls={},rates=true,posts=[],audit=null,auditIssuer=null,view=null}={}){
+async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language='ru',theme='dark',badge={status:'warning',blocking:1,warnings:2},badgeWait=null,calls={},rates=true,posts=[],audit=null,auditIssuer=null,view=null}={}){
   await page.setViewportSize({width,height:width<700?844:1000});
-  await page.addInitScript(language=>{
-    localStorage.setItem('uz_stock_analyzer_theme','dark');localStorage.setItem('uz_stock_analyzer_language',language);
+  await page.addInitScript(([language,theme])=>{
+    localStorage.setItem('uz_stock_analyzer_theme',theme);localStorage.setItem('uz_stock_analyzer_language',language);
     localStorage.setItem('uz_stock_analyzer_token','catalog-fixture');localStorage.setItem('uz_track_internal','1');sessionStorage.setItem('uz_sponsor_seen','1');
-  },language);
+  },[language,theme]);
   await page.route('**/api/**',async route=>{
     const url=new URL(route.request().url()),p=url.pathname,json=body=>route.fulfill({json:body});
     calls[p]=(calls[p]||0)+1;
@@ -881,50 +881,52 @@ const tile=(issuer,name)=>issuer.locator('.kpi').filter({has:issuer.page().getBy
 const line2=(issuer,code)=>issuer.locator('.stm tbody tr').filter({has:issuer.page().locator('td:first-child small').getByText(code,{exact:true})}).first(); // form 2 stands before form 1, which has a line 030 too
 const revenueChart=issuer=>issuer.locator('.card.chart').filter({has:issuer.page().getByRole('heading',{name:/Выручка и прибыль по годам|Revenue and profit by year/})});
 
-test('a profit the report contradicts itself on is shown as filed, with the reason a tap away',async({page})=>{
-  // QZSM 9 мес. 2026: 240 = 6 403 562, 250 = 0, 270 = 4 691 715, all three were «—».
-  const view=body=>{
-    refute(body,6,{F2240:6403.562,F2250:0,F2270:4691.715},'SOURCE_NET_PROFIT_MISMATCH');
-    body.hist[6].np=null;
-    body.pl[6].flow={error:'missing',lines:['Прибыль до налога','Чистая прибыль'],refuted:true};
-    body.pl[6].bridge.segs=body.pl[6].bridge.segs.filter(s=>!['Финансовые доходы и расходы','Прибыль до налога','Налог на прибыль','Чистая прибыль'].includes(s.l));
-    if(body.eps?.length)body.eps[6]=null;
-    return body;
-  };
-  for(const width of [1440,390]){
-    await setup(page,{query:'&y=2026-09-30&u=mn',width,view});
-    const issuer=page.getByTestId('issuer-page'),profit=tile(issuer,'Чистая прибыль');
-    await expect(profit).toContainText('4 692');
-    const why=profit.locator('em.mark').getByRole('button');
-    await expect(why).toContainText('как в отчёте · не сходится');
-    await why.click();
-    await expect(page.getByRole('tooltip')).toContainText('прибыль до налога минус налог не равна чистой прибыли');
-    await page.keyboard.press('Escape');
-    await expect(page.getByRole('tooltip')).toHaveCount(0);
-    // The table: each amount says it is not sound without relying on colour, by keyboard too.
-    for(const [code,amount] of [['240','6 404'],['250','0'],['270','4 692']]){
-      const cell=line2(issuer,code).locator('td').last().getByRole('button');
-      await expect(cell).toHaveText(new RegExp(`^${amount.replace(' ','\\s')}≠$`));
-      await expect(cell).toHaveAttribute('aria-label',/не сходятся/);
-    }
-    const cell=line2(issuer,'270').locator('td').last().getByRole('button');
-    await cell.focus();
-    await page.keyboard.press('Enter');
-    await expect(page.getByRole('tooltip')).toContainText('Сумма как в отчёте за 9 мес. 2026');
-    await page.keyboard.press('Escape');
-    await expect(issuer.getByTestId('filed-legend')).toContainText('≠');
-    // The chart draws both bars, the profit's apart from the sound ones, and says why.
-    const last=revenueChart(issuer).locator('g.col').last();
-    await expect(last.locator('rect.v')).toHaveCount(2);
-    await expect(last.locator('rect.asfiled')).toHaveCount(1);
-    await expect(revenueChart(issuer).locator('rect.asfiled')).toHaveCount(1);
-    await expect(revenueChart(issuer)).toContainText('Пунктир — сумма как в отчёте');
-    // What is calculated from the profit stays without it.
-    const eps=issuer.getByTestId('kpi-eps');
-    await expect(eps.locator('b')).toHaveText('—');
-    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'nothing scrolls sideways').toBe(true);
+// One page load a test: three in one ran out of its 30 seconds on a busy machine.
+// QZSM 9 мес. 2026: 240 = 6 403 562, 250 = 0, 270 = 4 691 715, all three were «—».
+const contradictedProfit=body=>{
+  refute(body,6,{F2240:6403.562,F2250:0,F2270:4691.715},'SOURCE_NET_PROFIT_MISMATCH');
+  body.hist[6].np=null;
+  body.pl[6].flow={error:'missing',lines:['Прибыль до налога','Чистая прибыль'],refuted:true};
+  body.pl[6].bridge.segs=body.pl[6].bridge.segs.filter(s=>!['Финансовые доходы и расходы','Прибыль до налога','Налог на прибыль','Чистая прибыль'].includes(s.l));
+  if(body.eps?.length)body.eps[6]=null;
+  return body;
+};
+for(const width of [1440,390])test(`a profit the report contradicts itself on is shown as filed, with the reason a tap away (${width}px)`,async({page})=>{
+  await setup(page,{query:'&y=2026-09-30&u=mn',width,view:contradictedProfit});
+  const issuer=page.getByTestId('issuer-page'),profit=tile(issuer,'Чистая прибыль');
+  await expect(profit).toContainText('4 692');
+  const why=profit.locator('em.mark').getByRole('button');
+  await expect(why).toContainText('как в отчёте · не сходится');
+  await why.click();
+  await expect(page.getByRole('tooltip')).toContainText('прибыль до налога минус налог не равна чистой прибыли');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  // The table: each amount says it is not sound without relying on colour, by keyboard too.
+  for(const [code,amount] of [['240','6 404'],['250','0'],['270','4 692']]){
+    const cell=line2(issuer,code).locator('td').last().getByRole('button');
+    await expect(cell).toHaveText(new RegExp(`^${amount.replace(' ','\\s')}≠$`));
+    await expect(cell).toHaveAttribute('aria-label',/не сходятся/);
   }
-  await setup(page,{func:'PL',query:'&y=2026-09-30&u=mn',view});
+  const cell=line2(issuer,'270').locator('td').last().getByRole('button');
+  await cell.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('tooltip')).toContainText('Сумма как в отчёте за 9 мес. 2026');
+  await page.keyboard.press('Escape');
+  await expect(issuer.getByTestId('filed-legend')).toContainText('≠');
+  // The chart draws both bars, the profit's apart from the sound ones, and says why.
+  const last=revenueChart(issuer).locator('g.col').last();
+  await expect(last.locator('rect.v')).toHaveCount(2);
+  await expect(last.locator('rect.asfiled')).toHaveCount(1);
+  await expect(revenueChart(issuer).locator('rect.asfiled')).toHaveCount(1);
+  await expect(revenueChart(issuer)).toContainText('Пунктир — сумма как в отчёте');
+  // What is calculated from the profit stays without it.
+  const eps=issuer.getByTestId('kpi-eps');
+  await expect(eps.locator('b')).toHaveText('—');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'nothing scrolls sideways').toBe(true);
+});
+
+test('a profit the report contradicts itself on stops the flow and leaves the bridge at the lines before it',async({page})=>{
+  await setup(page,{func:'PL',query:'&y=2026-09-30&u=mn',view:contradictedProfit});
   const issuer=page.getByTestId('issuer-page');
   await expect(issuer).toContainText('Поток не строится: в отчёте не сходятся строки «Прибыль до налога», «Чистая прибыль»');
   await expect(issuer).not.toContainText('есть убыток на одном из шагов');
@@ -950,27 +952,28 @@ test('a sound report carries no mark, and the marks read in Uzbek and English',a
   }
 });
 
-test('a period whose revenue is withheld keeps its own income statement and names the line, with no fallback year',async({page})=>{
-  // UZMK 9 мес. 2026 and JASM 2023: form 2 filed, only line 010 refuted. The
-  // page said «нет отчёта о прибылях — показан 2024»; laid here on ABKZ's
-  // nine months in the server's own shape (issuer_view._withheld, plFiled).
-  const view=body=>{
-    refute(body,6,{F2010:5430335.106,F2020:-3847324.463,F2030:942389.976},'SOURCE_GROSS_PROFIT_MISMATCH');
-    body.pl[6]={bridge:null,flow:{error:'withheld'},withheld:[{code:'F2010',form:'F2',line:'010',filed:5430335.106,reason:'SOURCE_GROSS_PROFIT_MISMATCH'}]};
-    body.plFiled[6]=true;
-    return body;
-  };
-  for(const width of [1440,390]){
-    await setup(page,{func:'PL',query:'&y=2026-09-30',width,view});
-    const issuer=page.getByTestId('issuer-page');
-    await expect(issuer.getByTestId('pl-withheld')).toBeVisible();
-    await expect(issuer.getByTestId('pl-withheld')).toContainText('Выручка (стр. 010) показана как в отчёте: 5 430 млрд сум — выручка минус себестоимость не равна валовой прибыли');
-    await expect(issuer.getByTestId('pl-withheld')).toContainText('9 мес. 2026');
-    await expect(issuer.getByText(/нет отчёта о прибылях/)).toHaveCount(0);
-    await expect(issuer.locator('.gnote')).toHaveCount(0);
-  }
+// UZMK 9 мес. 2026 and JASM 2023: form 2 filed, only line 010 refuted. The
+// page said «нет отчёта о прибылях — показан 2024»; laid here on ABKZ's
+// nine months in the server's own shape (issuer_view._withheld, plFiled).
+const withheldRevenue=body=>{
+  refute(body,6,{F2010:5430335.106,F2020:-3847324.463,F2030:942389.976},'SOURCE_GROSS_PROFIT_MISMATCH');
+  body.pl[6]={bridge:null,flow:{error:'withheld'},withheld:[{code:'F2010',form:'F2',line:'010',filed:5430335.106,reason:'SOURCE_GROSS_PROFIT_MISMATCH'}]};
+  body.plFiled[6]=true;
+  return body;
+};
+for(const width of [1440,390])test(`a period whose revenue is withheld keeps its own income statement and names the line, with no fallback year (${width}px)`,async({page})=>{
+  await setup(page,{func:'PL',query:'&y=2026-09-30',width,view:withheldRevenue});
+  const issuer=page.getByTestId('issuer-page');
+  await expect(issuer.getByTestId('pl-withheld')).toBeVisible();
+  await expect(issuer.getByTestId('pl-withheld')).toContainText('Выручка (стр. 010) показана как в отчёте: 5 430 млрд сум — выручка минус себестоимость не равна валовой прибыли');
+  await expect(issuer.getByTestId('pl-withheld')).toContainText('9 мес. 2026');
+  await expect(issuer.getByText(/нет отчёта о прибылях/)).toHaveCount(0);
+  await expect(issuer.locator('.gnote')).toHaveCount(0);
+});
+
+test('«Обзор» of a period whose revenue is withheld stays on it and draws its amounts as filed',async({page})=>{
   // «Обзор» shows the same period, says which line is missing and falls back to nothing.
-  await setup(page,{func:'SUM',query:'&y=2026-09-30',view});
+  await setup(page,{func:'SUM',query:'&y=2026-09-30',view:withheldRevenue});
   const issuer=page.getByTestId('issuer-page');
   await expect(issuer.locator('.ctx .per')).toContainText('январь–сентябрь 2026');
   await expect(issuer.getByText(/нет отчёта о прибылях/)).toHaveCount(0);
@@ -983,6 +986,134 @@ test('a period whose revenue is withheld keeps its own income statement and name
   await expect(revenueChart(issuer).locator('g.col')).toHaveCount(7);
   await expect(revenueChart(issuer).locator('g.col').last().locator('rect.asfiled')).toHaveCount(1);
   await expect(issuer.locator('.chead .meta')).toContainText('последний отчёт: 9 мес. 2026');
+});
+
+// ── lines a check refused: drawn as filed and marked, not left blank (December 2026) ──
+// Laid on the real answers in the server's own shape (issuer_view.lines_as_filed).
+const refuse=(body,code,i,reason,hide=false)=>{
+  const row=body.lines[code]||=body.grid.keys.map(()=>null),v=row[i];row[i]=null;if(body.checked&&code in body.checked[i])body.checked[i][code]=null;
+  (body.asFiled[code]||=body.grid.keys.map(()=>null))[i]={v:hide?null:v,reason};return v;
+};
+const statement=issuer=>issuer.locator('table[data-own-export]');
+const cellOf=(issuer,label,column)=>statement(issuer).locator('tbody tr').filter({hasText:label}).first().locator('td').nth(column);
+const noSideways=async page=>expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'nothing scrolls sideways').toBe(true);
+/** The mark of a cell opens its words on a tap. */
+async function says(page,cell,text){
+  const sign=cell.locator('button.why');
+  await expect(sign).toHaveCount(1);
+  await readsWhole(page,sign);
+  await expect(sign).toHaveAttribute('title',text);
+}
+
+for(const width of [1440,390])test(`an enterprise's refused lines stand as filed in the tiles, the chart and the table, marked (${width}px)`,async({page})=>{
+  // UZMK 9 мес. 2026 (lines 010, 020, 030) and QZSM (240, 250, 270) printed dashes.
+  const filed={};
+  const view=body=>{
+    for(const code of ['F2010','F2020','F2030'])filed[code]=refuse(body,code,6,'SOURCE_GROSS_PROFIT_MISMATCH');
+    for(const code of ['F2240','F2270'])filed[code]=refuse(body,code,6,'SOURCE_NET_PROFIT_MISMATCH');
+    refuse(body,'F1140',6,'CONFLICTING_SOURCE_VALUES',true);
+    body.pl[6]={bridge:null,flow:{error:'withheld'},withheld:[{code:'F2010',form:'F2',line:'010',filed:filed.F2010,reason:'SOURCE_GROSS_PROFIT_MISMATCH'}]};
+    body.eps[6]=null;
+    return body;
+  };
+  await setup(page,{func:'SUM',query:'&y=2026-09-30&u=mn',width,view});
+  const issuer=page.getByTestId('issuer-page'),printed=v=>Math.round(Math.abs(v)).toLocaleString('ru-RU').replace(/\s/g,'\u00a0');
+  for(const [label,code] of [['Выручка','F2010'],['Чистая прибыль','F2270']]){
+    await expect(tile(issuer,label).locator('b')).toContainText(printed(filed[code]));
+    await expect(tile(issuer,label).locator('em.mark')).toContainText('как в отчёте · не сходится');
+  }
+  await says(page,tile(issuer,'Выручка'),/выручка минус себестоимость не равна валовой прибыли/);
+  // The period stays on the chart, with a line that says its sums are in doubt.
+  await expect(revenueChart(issuer)).toContainText('Пунктир — сумма как в отчёте, строки не сходятся');
+  await expect(revenueChart(issuer).locator('rect.asfiled')).toHaveCount(2);
+  await expect(issuer.getByTestId('kpi-withheld')).toContainText('показана как в отчёте');
+  await expect(issuer.getByTestId('kpi-withheld')).not.toContainText('не показана');
+  for(const [label,code] of [['Чистая выручка от реализации','F2010'],['Себестоимость реализованной продукции','F2020'],['Валовая прибыль','F2030'],['Прибыль до налогообложения','F2240']]){
+    const cell=cellOf(issuer,label,8);
+    await expect(cell).toContainText(printed(filed[code]));
+    await expect(cell.locator('button.asfiled')).toHaveCount(1);
+  }
+  await expect(cellOf(issuer,'Себестоимость реализованной продукции',8)).toHaveClass(/neg/);
+  await says(page,cellOf(issuer,'Прибыль до налогообложения',8),/прибыль до налога минус налог не равна чистой прибыли/);
+  // A dash with its own reason, not «этой строки нет».
+  await expect(cellOf(issuer,'Запасы',8)).toHaveText('—');
+  await says(page,cellOf(issuer,'Запасы',8),/называют разные суммы/);
+  await expect(issuer.getByTestId('filed-legend')).toBeVisible();
+  // Nothing that adds up is marked.
+  await expect(cellOf(issuer,'Чистая выручка от реализации',7).locator('button')).toHaveCount(0);
+  await noSideways(page);
+});
+
+for(const theme of ['light','dark'])for(const [ticker,code,reason] of [['ABKZ','F2010','SOURCE_GROSS_PROFIT_MISMATCH'],['HMKB','NP','LINE_CHECK_FAILED']])
+  test(`the header names the newest report on every tab though its own totals are refused (${ticker}, ${theme})`,async({page})=>{
+    // The header read the revenue, or a bank's profit, among the sound lines and said «последний отчёт: 2025».
+    await setup(page,{ticker,theme,query:'&y=2026-09-30',view:body=>{
+      refuse(body,code,6,reason);
+      if(code==='F2010')body.pl[6]={bridge:null,flow:{error:'withheld'},withheld:[{code,form:'F2',line:'010',filed:body.asFiled[code][6].v,reason}]};
+      return body;
+    }});
+    const issuer=page.getByTestId('issuer-page'),tabs=issuer.locator('.tabs').getByRole('tab');
+    await expect(page.locator('html')).toHaveAttribute('data-theme',theme);
+    await expect(tabs.first()).toBeVisible();
+    for(let k=0,n=await tabs.count();k<n;k++){
+      await tabs.nth(k).click();
+      await expect(tabs.nth(k)).toHaveAttribute('aria-selected','true');
+      await expect(issuer.locator('.chead .meta')).toContainText('последний отчёт: 9 мес. 2026');
+    }
+  });
+
+for(const [width,language] of [[1440,'ru'],[390,'en']])test(`a bank's refused lines stand as filed, marked, and its total income stays unstruck (${language}, ${width}px)`,async({page})=>{
+  // MCBA 9 мес. 2026, line 4е; AGBA 2021, one amount on lines 19 and 21.
+  const view=body=>{
+    const filed=refuse(body,'NI',6,'LINE_CHECK_FAILED');body.checked[6].FX=null;
+    refuse(body,'DUE',5,'LINES_COPIED');refuse(body,'CASH',5,'UNFILLED_BANK_LINE',true);
+    body.pl[6]={bridge:null,flow:{error:'withheld'},withheld:[{code:'NI',form:'BANK_PL',line:'4е',filed:null,reason:'LINE_CHECK_FAILED'}]};
+    view.filed=filed;return body;
+  };
+  await setup(page,{ticker:'HMKB',func:'PL',query:'&u=mn',width,language,view});
+  const issuer=page.getByTestId('issuer-page'),w=ru=>language==='ru'?ru:DICT[ru][1],loc=language==='ru'?'ru-RU':'en-US';
+  const cell=cellOf(issuer,w('Непроцентные доходы'),8);
+  await expect(cell).toContainText(Math.round(view.filed).toLocaleString(loc).replace(/\s/g,'\u00a0'));
+  await says(page,cell,language==='ru'?/строка не равна сумме своих строк/:/does not equal the sum of its own lines/);
+  await expect(issuer.getByTestId('pl-withheld')).toContainText(language==='ru'?'(стр. 4е) показаны как в отчёте':'is shown as reported');
+  await noSideways(page);
+  await issuer.getByRole('tab',{name:new RegExp('^'+w('Баланс')+'$')}).first().click();
+  await expect(cellOf(issuer,w('Средства других банков'),7).locator('button.asfiled')).toHaveCount(1);
+  await expect(cellOf(issuer,w('Касса'),7)).toHaveText('—');
+  await says(page,cellOf(issuer,w('Касса'),7),language==='ru'?/ноль вместо суммы/:/zero here instead/);
+  if(language==='en')for(const title of await statement(issuer).locator('[title]').evaluateAll(els=>els.map(e=>e.title)))expect(title).not.toMatch(/[А-Яа-яЁё]/);
+  await noSideways(page);
+});
+
+test('an insurer\'s refused total stands as filed, and its struck liabilities say what stopped them',async({page})=>{
+  const view=body=>{refuse(body,'F1400',5,'SOURCE_INSURANCE_BALANCE_MISMATCH');refuse(body,'F1770',5,'PART_REFUSED',true);return body;};
+  await setup(page,{ticker:'UZAS',func:'BS',view});
+  const issuer=page.getByTestId('issuer-page'),heads=statement(issuer).locator('thead th');
+  await expect(heads.filter({hasText:/^2025$/})).toBeVisible(); // the headings are read once, so only when they are there
+  const at=(await heads.allTextContents()).indexOf('2025');
+  expect(at).toBeGreaterThan(0);
+  await says(page,cellOf(issuer,'Всего активов',at),/активы не равны капиталу, страховым резервам и обязательствам/);
+  await expect(cellOf(issuer,'Всего обязательств',at)).toHaveText('—');
+  await says(page,cellOf(issuer,'Всего обязательств',at),/считается по другим строкам/);
+});
+
+for(const width of [1440,390])test(`«Кварталы»: a quarter struck from a refused total is drawn marked, and goes to the file (${width}px)`,async({page})=>{
+  const q=structuredClone(payloads.quarters.UZS.CBSK),i=q.keys.length-1,filed=q.lines.F2030[i];
+  q.lines.F2030[i]=null;q.asFiled={F2030:q.keys.map((_,k)=>k===i?{v:filed,reason:'SOURCE_GROSS_PROFIT_MISMATCH',calc:true}:null)};
+  await setup(page,{ticker:'CBSK',func:'PL',query:'&u=mn',width});
+  await page.route(url=>url.pathname==='/api/catalog/issuer/CBSK/quarters',route=>route.fulfill({json:q}));
+  const issuer=page.getByTestId('issuer-page');
+  await issuer.getByRole('group',{name:'Периодичность'}).getByRole('button',{name:'Кварталы'}).click();
+  await expect(statement(issuer).locator('thead th').last()).toHaveText('3 кв. 2026');
+  const cell=statement(issuer).locator('tbody tr').filter({hasText:'Валовая прибыль'}).locator('td').last();
+  await says(page,cell,/Разница двух отчётов/);
+  await noSideways(page);
+  if(width<700)return;
+  const [book]=await Promise.all([page.waitForEvent('download'),(async()=>{await issuer.getByRole('button',{name:'Скачать ▾'}).click();await issuer.getByRole('menuitem',{name:'Excel (XLSX)'}).click();})()]);
+  const {rows,values}=readWorkbook(await readDownloadBytes(book)),row=values.findIndex(r=>r[0]==='Валовая прибыль');
+  expect(values[row].at(-1)).toBeCloseTo(filed,5);
+  expect(rows[row].at(-1).fill,'highlighted').not.toBe(rows[row].at(-2).fill);
+  expect(values.flat().filter(x=>typeof x==='string').join(' ')).toContain('как в отчёте');
 });
 
 test('the list of every issuer is read by its own tab only, and that tab reads no peers',async({page})=>{

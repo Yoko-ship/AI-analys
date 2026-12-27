@@ -3,7 +3,7 @@ import React from 'react';
 import { ChartCard, barsDrawing, linesDrawing } from './charts.jsx';
 import { Bridge, ExcelButton, DebtKpi, EpsKpi, FbNote, KpiTiles, LineKpi, MetricKpi, MissingYears, PastMarket, Seg, ShareBar, StatementTable, balanceDate, cbuDate, labelsFor, periodText } from './common.jsx';
 import { safeHref } from '../../../lib/safeHref.js';
-import { FlowCard, FlowSwitch, WithheldCard } from './IndustryTabs.jsx';
+import { FlowCard, FlowSwitch, WithheldCard, lineWords } from './IndustryTabs.jsx';
 import { lang, t, tn } from './i18n.js';
 import { peerSheet } from './sheets.js';
 import { isTwelve, metricLabels, metricPeriod, peerCell, whyMissing, whyNoLine } from './reasons.js';
@@ -56,8 +56,8 @@ export function PeersPending({ ctx, state = ctx.peerState, failed = 'Не уда
 export function BankTable({ ctx, which }) {
   const { co, grid } = ctx, V = bankChecked(co), rows = BANK_ROWS[which];
   // As filed: a year with a report keeps its column (SQBN 2024 prints its zero P&L), a failing balance is dimmed.
-  const cols = grid.all.filter(i => rows.some(([k]) => bankValue(co, k, i) != null));
-  const groups = [{ id: which, rows: rows.map(([k, l, tot]) => ({ code: k, label: t(l), total: !!tot, values: grid.all.map(i => bankValue(co, k, i)), dim: which === 'bs' ? i => !V[i].bal : undefined })) }];
+  const cols = grid.all.filter(i => rows.some(([k]) => bankValue(co, k, i) != null || co.filedMark(k, i)));
+  const groups = [{ id: which, rows: rows.map(([k, l, tot]) => ({ code: k, label: t(l), total: !!tot, values: grid.all.map(i => bankValue(co, k, i)), ...lineWords(co, k), dim: which === 'bs' ? i => !V[i].bal : undefined })) }];
   return <StatementTable ctx={ctx} cols={cols} groups={groups} highlight={false} search={false} freq={false} unitNote={t('НСБУ, банковская форма')} title={which === 'pl' ? t('Отчёт о прибылях и убытках') : t('Баланс')}
     exportPath={`/api/company/${encodeURIComponent(co.ticker)}/financials/columns.{ext}?form=NSBU&scope=separate&freq=annual&view=template&statement=${which === 'pl' ? 'income' : 'balance'}&layout=table&lang=${lang()}&tab=original&from_year=${grid.keys[0]}`} />;
 }
