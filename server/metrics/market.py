@@ -68,6 +68,42 @@ def _counted_from(record: dict, fin: dict | None, today: date) -> tuple[dict | N
     return base, {'kind': 'date', 'end': end.isoformat()}, periods.old(base, end, today), periods.is_old(end, today)
 
 
+# A price multiple's flow: in the market's row, in the record, and by its name in the inputs.
+_PRICED_ON = {'pe': ('net_income', ('NP', 'np'), 'ttm_net_income'), 'ps': ('revenue', ('rev',), 'ttm_revenue')}
+
+
+def _named(base: dict) -> str:
+    """The months in the arithmetic form the rows carry: «2025A + 9М2026 − 9М2025»."""
+    year, month = base['year'], int(base['end'][5:7])
+    return f'{year}A' if base['kind'] != 'ttm' else f'{year - 1}A + {month}М{year} − {month}М{year - 1}'
+
+
+def _one_twelve_months(name: str, metric: dict, record: dict, fin: dict | None) -> tuple[dict, dict | None]:
+    """(the multiple, its twelve months), on the record's where the market's row
+    of the same date holds others: a row without last year's interim falls back
+    to the full year, and P/E of 2025 stood under «12 мес. до сентября 2026»
+    beside a ROE of those months (CBSK). Without the record's flow the figure
+    stays and names the months it was counted from."""
+    base = record['base']
+    if fin is None or metric.get('status') == NOT_APPLICABLE:
+        return metric, base
+    field, codes, said = _PRICED_ON[name]
+    rows = periods.base_of(fin, fundamentals.twelve_month_flows(fin, (field,))['methods'].get(field))
+    if rows == base:
+        return metric, base
+    flow = next((record['flows'][c] for c in codes if (record.get('flows') or {}).get(c) is not None), None)
+    cap = (metric.get('inputs') or {}).get('issuer_market_cap')
+    if base is None or flow is None:
+        return metric, rows if metric.get('value') is not None and rows else base
+    if cap is None or metric.get('calculation_status') in (*_NO_PRICE, 'DATA_CONFLICT'):
+        return metric, base
+    value = cap / (flow * 1e6) if flow > 0 else None
+    kept = {k: v for k, v in metric.items() if k not in ('limitation_reason', 'computed')}
+    return {**kept, 'value': value, 'base_period': _named(base), 'base_months': 12, 'financial_period': _named(base), 'inputs': {'issuer_market_cap': cap, said: flow * 1e6},
+            'status': 'ok' if value is not None else 'loss_making' if flow < 0 else 'no_financials',
+            'calculation_status': 'CALCULATED' if value is not None else 'NOT_MEANINGFUL' if flow < 0 else 'NO_DATA'}, base
+
+
 def overlay(multiples: dict[str, Any], record: dict | None, fin: dict | None = None, today: date | None = None) -> dict[str, Any]:
     """The issuer's multiples with the unified period and status; `fin` is the
     row they were counted from."""
@@ -82,8 +118,13 @@ def overlay(multiples: dict[str, Any], record: dict | None, fin: dict | None = N
         metric = multiples.get(name)
         if isinstance(metric, dict):
             at_date = name in AT_DATE
-            refused = at_date and refuses(record, balance['end'])
-            out[name] = _shown(metric, _judge(name, metric, old_balance if at_date else old, loss=loss, period=at_date or base is not None, refused=refused), balance if at_date else base)
+            refused, months, stale = at_date and refuses(record, balance['end']), base, old
+            if not at_date and balance['end'] == record['end']:
+                metric, months = _one_twelve_months(name, metric, record, fin)
+                if name == 'pe' and metric is not multiples['pe']:  # the row's own label is the profit's
+                    out.update(base_period=metric['base_period'], base_months=12)
+                stale = old if months == base else periods.old(months, date.fromisoformat(record['end']), today or date.today())
+            out[name] = _shown(metric, _judge(name, metric, old_balance if at_date else stale, loss=loss, period=at_date or months is not None, refused=refused), balance if at_date else months)
     for name, code in FROM_RECORD.items():
         metric, own = multiples.get(name), record['metrics'].get(code)
         if not isinstance(metric, dict):

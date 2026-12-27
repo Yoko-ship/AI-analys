@@ -90,5 +90,63 @@ def test_a_multiple_names_the_report_it_was_counted_from():
     out = market.overlay(old, record(), june, date(2026, 12, 26))
     assert out['pe']['period'] == {'kind': 'ttm', 'year': 2026, 'end': '2026-06-30'} and out['pb']['period']['end'] == '2026-06-30'
     assert out['roe']['period'] == BASE  # the record's own figure
-    september = {**june, 'quarter': 3}
+    nine = lambda row: {**row, 'quarter': 3, 'period_months': 9}
+    september = {**nine(june), 'prior': nine(june['prior'])}
     assert market.overlay(old, record(), september, date(2026, 12, 26))['pe']['period'] == BASE
+
+
+def cbsk(**kw):
+    """The market's row of CBSK without the nine months of 2025: no twelve months, so the year 2025."""
+    return {'year': 2026, 'quarter': 3, 'is_ytd': True, 'period_months': 9, 'rule': 'unified', 'net_income': 34e9, 'revenue': 70e9,
+            'annual': {'year': 2025, 'quarter': 0, 'period_months': 12, 'net_income': 41719485000.0, 'revenue': 90e9}, **kw}
+
+
+def priced(value, flow, said='ttm_net_income', cap=170924980184.55, **kw):
+    return {'value': value, 'status': 'ok', 'calculation_status': 'CALCULATED', 'base_period': '2025A', 'financial_period': '2025A',
+            'inputs': {'issuer_market_cap': cap, said: flow}, **kw}
+
+
+LAST_YEAR = {'kind': 'last_year', 'year': 2025, 'end': '2025-12-31'}
+
+
+def on(metric, rec, name='pe', **row):
+    from datetime import date
+    return market.overlay({name: metric}, rec, cbsk(**row), date(2026, 12, 26))[name]
+
+
+def test_a_price_multiple_and_its_label_are_of_the_same_twelve_months():
+    # 4.10 on the profit of 2025 stood under «12 мес. до сентября 2026».
+    got = on(priced(4.097, 41719485000.0), record(flows={'np': 45609.286, 'rev': 97744.646}))
+    assert round(got['value'], 2) == 3.75 and got['period'] == BASE and got['base_period'] == '2025A + 9М2026 − 9М2025'
+    assert got['inputs'] == {'issuer_market_cap': 170924980184.55, 'ttm_net_income': 45609.286e6}
+    assert round(on(priced(1.9, 90e9, 'ttm_revenue'), record(flows={'rev': 97744.646}), 'ps')['value'], 2) == 1.75
+
+
+def test_the_market_row_without_a_profit_takes_the_records():
+    blank = priced(None, None, status='no_financials', calculation_status='NO_DATA', limitation_reason='no_financials')
+    got = on(blank, record(flows={'np': 45609.286}), net_income=None, annual=None)
+    assert round(got['value'], 2) == 3.75 and got['mark'] == 'ok' and 'limitation_reason' not in got
+
+
+def test_a_multiple_the_record_cannot_count_names_its_own_months():
+    got = on(priced(4.097, 41719485000.0), record(flows={'np': None}))
+    assert got['value'] == 4.097 and got['period'] == LAST_YEAR
+
+
+def test_agreeing_months_change_nothing_and_no_price_stays_no_price():
+    same = on(priced(4.097, 41719485000.0), record(base=LAST_YEAR, flows={'np': 41719.485}))
+    assert same['value'] == 4.097 and same['period'] == LAST_YEAR and same['base_period'] == '2025A'
+    stale = on(priced(None, None, status='no_market_cap', calculation_status='STALE_PRICE'), record(flows={'np': 45609.286}))
+    assert stale['value'] is None and stale['mark'] == 'no_price'
+
+
+def test_a_loss_of_the_last_twelve_months_is_a_loss_though_the_year_had_a_profit():
+    got = on(priced(4.097, 41719485000.0), record(flows={'np': -5.0}))
+    assert got['value'] is None and got['mark'] == 'loss'
+
+
+def test_the_row_is_labelled_by_the_profit_its_pe_was_counted_on():
+    from datetime import date
+    given = {'pe': priced(4.097, 41719485000.0), 'base_period': '2025A', 'base_months': 12}
+    assert market.overlay(given, record(flows={'np': 45609.286}), cbsk(), date(2026, 12, 26))['base_period'] == '2025A + 9М2026 − 9М2025'
+    assert market.overlay(given, record(flows={}), cbsk(), date(2026, 12, 26))['base_period'] == '2025A'
