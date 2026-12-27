@@ -126,3 +126,13 @@ def fresh_catalogue_tables(monkeypatch):
     ratios = sys.modules.get("catalogue.ratios")
     if ratios is not None:
         ratios.invalidate_ratios_cache()
+
+
+@pytest.fixture(autouse=True)
+def no_site_records(monkeypatch):
+    """Reading one report must not start building every issuer's record in the
+    background, which would read the store of whichever test runs by then. A
+    test of the checked lines hands its own records over."""
+    from server.metrics import base, checked  # noqa: F401 — base provides its readers when loaded, so before the stand-in
+    monkeypatch.setattr(checked, "_read", lambda: {})
+    monkeypatch.setattr(checked, "_held", lambda: {})
