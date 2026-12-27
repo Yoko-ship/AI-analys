@@ -51,14 +51,14 @@ export function ChartCard({ title, sub, unit, unitLabel = '', draw, tips, legend
     {(legend || legendBelow) && <div className="lg">{(legend || legendBelow).map(([name, color]) => <span key={name}><i style={{ background: color }} />{name}</span>)}</div>}
     {note}
     <div className={`ctip ${tip ? 'on' : ''}`} style={tip ? { left: tip.left, top: tip.top } : undefined} aria-hidden="true">
-      {tip && <><b>{tip.o.l}</b>{tip.o.rows.map(row => <span key={row[0]}>{row[0]}<em>{tipValue(row, unit, unitLabel)}</em></span>)}</>}
+      {tip && <><b>{tip.o.l}</b>{tip.o.rows.map(row => <span key={row[0]}>{row[0]}<em>{tipValue(row, unit, unitLabel)}</em></span>)}{tip.o.note && <small>{tip.o.note}</small>}</>}
     </div>
   </div>;
 }
 
 const axisW = (text, min = 44) => Math.max(min, String(text).length * 6.8 + 12);
 
-/** Grouped bars per period: series = [[name, color, values[]]]. */
+/** Grouped bars per period: series = [[name, color, values[], filed(i)]]; a bar whose `filed(i)` holds is only outlined. */
 export function barsDrawing({ labels, series, cur, unit, stacked = false, describe }) {
   return width => {
     const H = 210, B = 26, T = 12;
@@ -79,7 +79,8 @@ export function barsDrawing({ labels, series, cur, unit, stacked = false, descri
           const y1 = Y(acc + v), y2 = Y(acc); acc += v;
           return <rect key={j} className="v" x={x + step / 2 - bw / 2} y={y1} width={bw} height={Math.max(0, y2 - y1)} rx={j === series.length - 1 ? 3 : 0} fill={s[1]} />;
         }
-        return <rect key={j} className={`v grow-bar${v < 0 ? ' is-below' : ''}`} x={x + step * .15 + j * bw} y={v >= 0 ? Y(v) : y0} width={Math.max(1, bw - 2)} height={Math.max(1, Math.abs(Y(v) - y0))} rx="3" fill={v < 0 ? '#e2807a' : s[1]} />;
+        const outlined = !!s[3]?.(i), color = v < 0 ? '#e2807a' : s[1];
+        return <rect key={j} stroke={outlined ? color : undefined} className={`v grow-bar${v < 0 ? ' is-below' : ''}${outlined ? ' asfiled' : ''}`} x={x + step * .15 + j * bw} y={v >= 0 ? Y(v) : y0} width={Math.max(1, bw - 2)} height={Math.max(1, Math.abs(Y(v) - y0))} rx="3" fill={color} />;
       });
       return <g key={l} className={`col${i === cur ? ' cur' : ''}`} data-i={i} style={{ '--i': i }}>
         {stacked ? <g className="grow-bar">{rects}</g> : rects}

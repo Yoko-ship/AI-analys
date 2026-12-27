@@ -78,14 +78,16 @@ export function KpiTiles({ children }) {
   return <div className="kpis kpis-8" ref={useArrival()}>{React.Children.toArray(children).map((tile, i) => <div key={tile.key} className="rise-tile" style={{ '--i': i }}>{tile}</div>)}</div>;
 }
 /** A figure that counts up, or a dash that says why there is none. */
-export function Kpi({ label, value, unit, negative = false, why = null, size = kpiSize(value), note = null, ...rest }) {
+export function Kpi({ label, value, unit, negative = false, why = null, size = kpiSize(value), note = null, mark = null, ...rest }) {
   const none = value === '—';
   return <div className="card kpi" {...rest}><span>{label}</span>
-    <b className={none ? '' : `${negative ? 'neg' : ''} ${size}`}>{none ? <Why text={why}>—</Why> : <CountUp text={value} language={lang()} />}{unit && !none && <small>{unit}</small>}</b>{note && !none && <em>{note}</em>}</div>;
+    <b className={none ? '' : `${negative ? 'neg' : ''} ${size}`}>{none ? <Why text={why}>—</Why> : <CountUp text={value} language={lang()} />}{unit && !none && <small>{unit}</small>}</b>{note && !none && <em>{note}</em>}
+    {mark && <em className="mark"><Why text={mark}>{t('как в отчёте · не сходится')}</Why></em>}</div>;
 }
-/** The amount of a filed line, or a dash that says why there is none. */
-export function LineKpi({ ctx, label, code, i, value = ctx.co.g(code, i) }) {
-  return <Kpi label={label} value={ctx.f(value)} unit={ctx.U} negative={value < 0} why={value == null ? whyNoLine(ctx.co, code, i) : null} />;
+/** The amount of a filed line, marked where the report's own lines contradict it, or a dash that says why there is none. */
+export function LineKpi({ ctx, label, code, i, value }) {
+  const { co } = ctx, own = value === undefined, v = own ? co.shown(code, i) : value;
+  return <Kpi label={label} value={ctx.f(v)} unit={ctx.U} negative={v < 0} why={v == null ? whyNoLine(co, code, i) : null} mark={own ? co.filedMark(code, i) : null} />;
 }
 /** An indicator of period i with its twelve months, its mark, or the reason it is not there. */
 export function MetricKpi({ ctx, label, k, i, digits = 2 }) {
@@ -171,6 +173,7 @@ function RowGroup({ children }) { return <tbody ref={useArrival(2400)}>{children
 /**
  * Statement table: rows = [{code,label,total,values}] with values[] per column of `grid`
  * (the year grid, or the quarters). `freq` shows the «Годовые / Кварталы» switch, kept in ctx.ui.
+ * A row's `filed(i)` is an amount the report's own lines contradict: {v, why}, printed with «≠» and left out of the trend.
  */
 export function StatementTable({ ctx, title, unitNote, groups, cols, exportPath, highlight = true, search = true, freq = true,
   grid = ctx.grid, cur = i => highlight && i === ctx.sel, dimTitle = t('Баланс за этот год не сходится — цифры под вопросом'),
@@ -181,7 +184,9 @@ export function StatementTable({ ctx, title, unitNote, groups, cols, exportPath,
   const box = React.useRef(null);
   const q = query.trim().toLowerCase();
   const span = cols.length + 2;
-  const cell = v => v == null ? <span style={{ color: 'var(--muted)' }} title={t(blank)}>—</span> : ctx.f(v);
+  const filedAt = (r, i) => r.values[i] == null ? r.filed?.(i) || null : null;
+  const marked = groups.some(g => g.rows.some(r => cols.some(i => filedAt(r, i))));
+  const cell = (v, filed) => filed ? <Sign text={filed.why} label={`${ctx.f(filed.v)}: ${filed.why}`} className="why asfiled">{ctx.f(filed.v)}<i>≠</i></Sign> : v == null ? <span style={{ color: 'var(--muted)' }} title={t(blank)}>—</span> : ctx.f(v);
   // The newest quarters are on the right of a long row: open there.
   React.useEffect(() => { if (scrollEnd && box.current) box.current.scrollLeft = box.current.scrollWidth; }, [scrollEnd, cols.length]);
   const fetchFile = ext => () => {
@@ -215,11 +220,12 @@ export function StatementTable({ ctx, title, unitNote, groups, cols, exportPath,
           return <tr key={r.code} className={`rise-row${r.total ? ' tot' : ''}`} style={{ '--i': Math.min(i, LAST_IN_TURN) }}>
             <td>{r.label}{r.small && <small>{r.small}</small>}</td>
             <td className="dyn"><Spark values={r.values.filter((_, i) => i !== grid.ytd)} /></td>
-            {cols.map(i => <td key={i} className={`${r.values[i] < 0 ? 'neg' : ''}${cur(i) ? ' cur' : ''}`}
-              style={r.dim?.(i) ? { opacity: .45 } : undefined} title={r.dim?.(i) ? dimTitle : undefined}>{cell(r.values[i])}</td>)}
+            {cols.map(i => <td key={i} className={`${(filedAt(r, i)?.v ?? r.values[i]) < 0 ? 'neg' : ''}${cur(i) ? ' cur' : ''}`}
+              style={r.dim?.(i) ? { opacity: .45 } : undefined} title={r.dim?.(i) ? dimTitle : undefined}>{cell(r.values[i], filedAt(r, i))}</td>)}
           </tr>;
         })}
       </RowGroup>)}</table></div>}
+    {marked && !status && <p className="smallnote stm-filed" data-testid="filed-legend"><b>≠</b> {t('сумма как в отчёте компании, но строки отчёта не сходятся между собой')}</p>}
   </div>;
 }
 

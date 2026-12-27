@@ -5,6 +5,23 @@
  * fails when a text of the page has no entry here.
  */
 export const DICT = {
+  "Сумма как в отчёте за {p}, но строки отчёта не сходятся: {why}": ["{p} hisobotidagi summa, lekin hisobot satrlari o'zaro mos kelmaydi: {why}","The amount is as reported for {p}, but the report's lines do not add up: {why}"],
+  "строки отчёта противоречат друг другу": ["hisobot satrlari bir-biriga zid","the report's lines contradict each other"],
+  "валовая прибыль минус расходы периода плюс прочие доходы не равна прибыли от основной деятельности": ["yalpi foyda minus davr xarajatlari plyus boshqa daromadlar asosiy faoliyat foydasiga teng emas","gross profit less period expenses plus other income does not equal operating profit"],
+  "прибыль до налога минус налог не равна чистой прибыли": ["soliqqacha foyda minus soliq sof foydaga teng emas","profit before tax less tax does not equal net profit"],
+  "как в отчёте · не сходится": ["hisobotdagidek · mos kelmaydi","as reported · does not add up"],
+  "сумма как в отчёте компании, но строки отчёта не сходятся между собой": ["summa kompaniya hisobotidagidek, lekin hisobot satrlari o'zaro mos kelmaydi","the amount is as in the company's report, but the report's lines do not add up"],
+  "Пунктир — сумма как в отчёте, строки не сходятся · почему": ["Punktir — hisobotdagi summa, satrlar mos kelmaydi · nega","Dashed: as reported, the lines do not add up · why"],
+  "Выручка {a}–{b}, суммы как в отчёте": ["Tushum {a}–{b}, summalar hisobotdagidek","Revenue {a}–{b}, amounts as reported"],
+  "Поток не строится: в отчёте не сходятся строки {lines}.": ["Oqim qurilmaydi: hisobotda {lines} satrlari mos kelmaydi.","The flow is not drawn: the report's lines {lines} do not add up."],
+  "Поток не строится: в отчёте нет суммы {lines}.": ["Oqim qurilmaydi: hisobotda {lines} summasi yo'q.","The flow is not drawn: the report has no amount for {lines}."],
+  "В «Мост» не вошли строки, которые в отчёте не сходятся: {lines}.": ["Hisobotda mos kelmaydigan satrlar «Ko'prik»ka kirmadi: {lines}.","«Bridge» leaves out the lines that do not add up in the report: {lines}."],
+  "Выручка (стр. {l}) показана как в отчёте": ["Tushum ({l} satr) hisobotdagidek ko'rsatilgan","Revenue (line {l}) is shown as reported"],
+  "{name}: {g} {u} — {why}": ["{name}: {g} {u} — {why}","{name}: {g} {u} — {why}"],
+  "«Мост» и «Поток» начинаются с этой суммы: пока строки отчёта не сходятся, они не строятся.": ["«Ko'prik» va «Oqim» shu summadan boshlanadi: hisobot satrlari mos kelmaguncha ular qurilmaydi.","«Bridge» and «Flow» start from this total: while the report's lines do not add up, neither is drawn."],
+  "Строка «{line}» в отчёте за {p} не сходится с другими, поэтому показатель по ней не считается": ["{p} hisobotida «{line}» satri boshqalari bilan mos kelmaydi, shuning uchun ko'rsatkich hisoblanmaydi","The line «{line}» in the report for {p} does not agree with the others, so the figure is not calculated from it"],
+  "Валовая прибыль − расходы периода + прочие доходы = {c}, а прибыль от основной деятельности в отчёте {g} {u}": ["Yalpi foyda − davr xarajatlari + boshqa daromadlar = {c}, hisobotdagi asosiy faoliyat foydasi esa {g} {u}","Gross profit − period expenses + other income = {c}, but reported operating profit is {g} {u}"],
+  "Прибыль до налога − налог − прочие платежи из прибыли = {c}, а чистая прибыль {g} {u}": ["Soliqqacha foyda − soliq − foydadan boshqa to'lovlar = {c}, sof foyda esa {g} {u}","Pre-tax profit − tax − other payments from profit = {c}, but net profit is {g} {u}"],
   "«Аудитор сайта» — ошибки / предупреждения аудитора по периодам эмитента, как в карточке его страницы. «Периодов с ✕» и «Периодов с !» — столбцы таблицы «Где именно расходится», в которых есть клетка ✕ или !.": ["«Sayt auditori» — emitent davrlari bo'yicha auditor xatolari / ogohlantirishlari, uning sahifasidagi kartochkadagidek. «✕ bor davrlar» va «! bor davrlar» — «Aynan qayerda farq bor» jadvalining ✕ yoki ! bilan belgilangan katagi bor ustunlari.","«Site auditor» — the auditor's errors / warnings on the issuer's periods, as on the card of its page. «Periods with ✕» and «Periods with !» — the columns of the «Where exactly it differs» table that have a cell marked ✕ or !."],
   "Периодов с ✕": ["✕ bor davrlar","Periods with ✕"],
   "Периодов с !": ["! bor davrlar","Periods with !"],

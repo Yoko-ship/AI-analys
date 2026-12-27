@@ -53,6 +53,7 @@ export function spoiledShort(co, i) {
 export function whyNoLine(co, code, i) {
   const p = co.grid.short[i], has = co.dq.find(x => x.y === i && x.row === 'have');
   if (has) return has.code === 'report_unreadable' ? t('Отчёт за {p} есть, но цифры не прочитаны', { p }) : t('Отчёта за {p} нет', { p });
+  if (co.filedMark(code, i)) return t('Строка «{line}» в отчёте за {p} не сходится с другими, поэтому показатель по ней не считается', { p, line: lineName(co, code) });
   const refuted = (co.pl?.[i]?.withheld || []).some(x => x.code === code && x.reason);
   return refuted ? t('Строка «{line}» в отчёте за {p} не сходится с другими, поэтому не показана', { p, line: lineName(co, code) }) : t('В отчёте за {p} нет строки «{line}»', { p, line: lineName(co, code) });
 }
@@ -79,10 +80,11 @@ export function whyMissing(co, k, i) {
   if (k === 'rg' && i === co.grid.ytd) return t('Рост выручки считается за полный год, поэтому за неполный его нет');
   if (GROWTH[k] && co.g(GROWTH[k], i) != null) {
     if (i > 0 && co.spoiled?.[i - 1] && k !== 'rg') return t('Не с чем сравнить: {why}', { why: spoiledShort(co, i - 1) });
+    if (i > 0 && co.filedMark(GROWTH[k], i - 1)) return t('Не с чем сравнить: {why}', { why: co.filedMark(GROWTH[k], i - 1) });
     return t('Не с чем сравнить: за предыдущий год цифр нет');
   }
   const missing = lines.find(code => co.g(code, i) == null);
-  const refuted = (co.pl?.[i]?.withheld || []).some(x => lines.includes(x.code));
+  const refuted = lines.some(code => co.filedMark(code, i)) || (co.pl?.[i]?.withheld || []).some(x => lines.includes(x.code));
   if (refuted) return t('Строки отчёта за {p} противоречат друг другу, поэтому показатель не считается', { p });
   if (k === 'gm' && missing === 'F2030') return t('Компания не выделяет себестоимость продаж в отчёте. Показатель посчитать нельзя.');
   if (k === 'ic' && (missing === 'F2180' || (!missing && !co.g('F2180', i)))) return t('В отчёте за {p} нет процентных расходов, поэтому покрытие процентов не считается', { p });

@@ -523,6 +523,99 @@ def test_a_withheld_period_converts_to_dollars():
     assert usd['withheld'][0]['filed'] == pytest.approx(1.0)
 
 
+# ------------------------------------------- lines the filing's own arithmetic refutes
+ROOT = Path(__file__).parents[1]
+QZSM = json.loads((ROOT / 'e2e' / 'fixtures' / 'qzsm-income-dashboard.json').read_text(encoding='utf-8'))['annual']
+UZMK = json.loads((ROOT / 'tests' / 'fixtures' / 'financial_columns' / 'uzmk_income_history.json').read_text(encoding='utf-8'))['annual']
+
+
+def recorded(ticker, table):
+    """The issuer the page draws from a recorded statement table, refuted cells included."""
+    none = {'columns': [], 'rows': []}
+    slots, lines = svc._merged_lines(table, none)
+    return m.issuer(ticker, 'industry', slots, lines, svc._refuted_lines(table, none, slots), svc._refuted_lines(table, none, slots, 'reason'))
+
+
+def filed_at(view, key):
+    i = view['grid']['keys'].index(key)
+    return {code: (row[i]['v'], row[i]['reason']) for code, row in view['asFiled'].items() if row[i]}
+
+
+def test_qzsm_profit_that_does_not_add_up_is_sent_as_filed_and_counted_nowhere():
+    # Nine months of 2026: 240 = 6 403 562, 250 = 260 = 0, 270 = 4 691 715.
+    co = recorded('QZSM', QZSM)
+    view, j = v.statement_view(co), co.grid['index']['asof:2026-09-30']
+    why = 'SOURCE_NET_PROFIT_MISMATCH'
+    assert filed_at(view, 'asof:2026-09-30') == {'F2240': (pytest.approx(6403.562), why), 'F2250': (0, why), 'F2260': (0, why),
+                                                 'F2270': (pytest.approx(4691.715), why)}
+    assert view['lines']['F2270'][j] is None and view['lines']['F2240'][j] is None
+    assert view['hist'][j]['nm'] is None and view['hist'][j]['roe'] is None and view['hist'][j]['np'] is None
+    assert svc.with_eps(view, [{'ticker': 'QZSM', 'shares_outstanding': 1_000_000}])['eps'][j] is None
+    assert all(row[i] is None for row in view['asFiled'].values() for i in range(j)), 'the sound years carry nothing'
+    # The bridge is drawn as far as the report adds up; no loss is said of a period that filed a profit.
+    assert view['pl'][j]['flow'] == {'error': 'missing', 'lines': ['Прибыль до налога', 'Чистая прибыль'], 'refuted': True}
+    assert view['pl'][j]['bridge']['segs'][-1]['l'] == 'Операционная прибыль'
+
+
+def test_uzmk_revenue_cost_and_gross_profit_are_sent_as_filed():
+    # Openinfo quarter 19077: 010 = 5 430 335 106, 020 = −3 847 324 463, 030 = 942 389 976.
+    co = recorded('UZMK', UZMK)
+    view, j = v.statement_view(co), co.grid['index']['asof:2026-09-30']
+    why = 'SOURCE_GROSS_PROFIT_MISMATCH'
+    assert filed_at(view, 'asof:2026-09-30') == {'F2010': (pytest.approx(5430335.106), why), 'F2020': (pytest.approx(-3847324.463), why),
+                                                 'F2030': (pytest.approx(942389.976), why)}
+    assert view['pl'][j]['flow'] == {'error': 'withheld'} and view['hist'][j]['gm'] is None
+    # The annual report of 2025 has the same fault in its profit.
+    assert filed_at(view, '2025')['F2270'] == (pytest.approx(284061.318), 'SOURCE_NET_PROFIT_MISMATCH')
+    assert view['lines']['F2270'][co.grid['index']['2025']] is None
+
+
+def test_only_a_refusal_by_the_filings_own_arithmetic_is_sent():
+    for reason in ('UNDER_REVIEW', 'CONFLICTING_SOURCE_VALUES', 'LINE_CHECK_FAILED', 'LINES_COPIED', 'INCONSISTENT_CUMULATIVE_INCOME', 'UNIT_UNRESOLVED', None):
+        co = load('ABKZ')
+        co.w, co.wr = {'F2270': [None] * 5 + [co.d['F2270'][5], None]}, {'F2270': [None] * 5 + [reason, None]}
+        co.d['F2270'][5] = None
+        assert v.statement_view(co)['asFiled'] == {}, reason
+    # A withdrawn figure has a reason and no amount; a balance line is never sent.
+    co = load('ABKZ')
+    co.d['F2270'][5], co.wr = None, {'F2270': [None] * 5 + ['SOURCE_NET_PROFIT_MISMATCH', None]}
+    co.w = {'F1400': [None] * 5 + [1.0, None]}
+    assert v.statement_view(co)['asFiled'] == {}
+
+
+def test_a_bank_view_has_no_lines_sent_as_filed():
+    assert 'asFiled' not in v.statement_view(load('HMKB'))
+
+
+def test_lines_sent_as_filed_convert_at_the_periods_average_rate():
+    co = recorded('UZMK', UZMK)
+    view, j = v.statement_view(co), co.grid['index']['asof:2026-09-30']
+    usd = v.convert_view(view, [{'flow': 12_000.0, 'stock': 13_000.0}] * co.grid['n'])
+    assert usd['asFiled']['F2010'][j] == {'v': pytest.approx(5430335.106 / 12_000), 'reason': 'SOURCE_GROSS_PROFIT_MISMATCH'}
+    assert usd['asFiled']['F2010'][0] is None
+    # Without a rate for the period there is no amount to show.
+    assert v.convert_view(view, [None] * co.grid['n'])['asFiled']['F2010'][j] is None
+
+
+def test_a_missing_node_of_the_flow_is_not_called_a_loss():
+    step = [{'ins': [], 'outs': []}] * 2
+    assert v.flow([('Выручка', 100.0), ('Валовая прибыль', None), ('Чистая прибыль', 5.0)], step) == {'error': 'missing', 'lines': ['Валовая прибыль']}
+    assert v.flow([('Выручка', 100.0), ('Валовая прибыль', None), ('Чистая прибыль', -5.0)], step) == {'error': 'loss'}
+
+
+def test_the_filed_equation_reaches_the_page_through_the_statement_layer():
+    # observations.check → _refuted_lines → statement_view: the reason names stay joined up.
+    from financial_columns import observations
+    names = {'240': 'profit_before_tax', '250': 'income_tax', '260': 'other_profit_payments', '270': 'net_income'}
+    rows = [{'source_form': 'F2', 'source_code': code, 'metric_id': name, 'standard': 'NSBU', 'scope': 'separate', 'source_version': 'q3',
+             'period_start': '2026-01-01', 'period_end': '2026-09-30', 'quality': 'valid', 'value': value}
+            for (code, name), value in zip(names.items(), ('6403562', '0', '0', '4691715'))]
+    observations.check(rows)
+    table = {'columns': [{'key': '2026-09-30', 'basis': 'ytd'}],
+             'rows': [{'id': f"F2:{r['source_code']}", 'cells': {'2026-09-30': r}} for r in rows]}
+    assert filed_at(v.statement_view(recorded('QZSM', table)), 'asof:2026-09-30')['F2270'] == (pytest.approx(4691.715), 'SOURCE_NET_PROFIT_MISMATCH')
+
+
 def test_a_bank_balance_shows_securities_and_repo_instead_of_hiding_them_in_other():
     # TRSB 9 мес. 2026: reverse repo alone is 28% of assets and used to sit in «Прочее».
     co = load('HMKB')

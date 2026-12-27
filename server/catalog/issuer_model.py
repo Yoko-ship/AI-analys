@@ -149,8 +149,9 @@ class Issuer:
         self.ticker, self.kind, self.grid, self.d = ticker, kind, grid, lines
         # Lines the statement layer refuted (a total its own lines or the other
         # side contradict), at their filed amounts, and the layer's reason code:
-        # never drawn or used, only quoted by the data check so it can say what
-        # was withheld and why.
+        # never used, only quoted: by the data check, so it can say what was
+        # withheld and why, and by the page where the report's own arithmetic is
+        # all that refutes them (`as_filed`).
         self.w, self.wr = refuted or {}, reasons or {}
         # The issuer's record of the unified calculation (issuer_twelve.record).
         self.twelve = None
@@ -522,6 +523,45 @@ def filed(co: Issuer, code, i) -> float | None:
     return shown if shown is not None else held[i] if held and 0 <= i < len(held) else None
 
 
+# Form 2's own equations: (check, the statement layer's reason, terms, optional
+# terms, filed total). Signs are the form's: deductions are filed negative.
+FORM2_SUMS = (('gross_profit', 'SOURCE_GROSS_PROFIT_MISMATCH', ('F2010', 'F2020'), (), 'F2030'),
+              ('operating_profit', 'SOURCE_OPERATING_PROFIT_MISMATCH', ('F2030', 'F2040', 'F2090'), (), 'F2100'),
+              ('net_profit', 'SOURCE_NET_PROFIT_MISMATCH', ('F2240', 'F2250'), ('F2260',), 'F2270'))
+OWN_ARITHMETIC = frozenset(reason for _, reason, *_ in FORM2_SUMS)
+
+
+def as_filed(co: Issuer, code, i) -> dict | None:
+    """{v, reason} of a form 2 line refuted only because the report's own lines
+    do not add up (QZSM, 9 months of 2026: 6 404 m before tax, no tax, 4 692 m
+    net). The report does say it, so the page shows it, marked, apart from the
+    lines its indicators are calculated from. A line refused on any other
+    ground has none."""
+    if co.kind == 'bank' or not code.startswith('F2') or co.g(code, i) is not None:
+        return None
+    held, why = co.w.get(code), co.wr.get(code)
+    if not held or not why or held[i] is None or why[i] not in OWN_ARITHMETIC:
+        return None
+    return {'v': held[i], 'reason': why[i]}
+
+
+def _form2_checks(co: Issuer, i, add) -> None:
+    """One warning per equation of form 2 that the filed lines fail: by over 1%
+    of revenue, or by whatever made the statement layer refute them."""
+    r = co.g('F2010', i)
+    for code, reason, terms, optional, total in FORM2_SUMS:
+        refuted = any((as_filed(co, line, i) or {}).get('reason') == reason for line in (*terms, *optional, total))
+        if not refuted and code == 'operating_profit':
+            continue  # the statement layer alone judges this one
+        read = (lambda line: filed(co, line, i)) if refuted else (lambda line: co.g(line, i))
+        parts, extra, value = [read(line) for line in terms], [read(line) for line in optional], read(total)
+        if value is None or None in parts:
+            continue
+        computed = sum(parts) + sum(x for x in extra if x is not None)
+        if refuted or (_truthy(r) and abs(computed - value) > abs(r) * 0.01):
+            add('warn', 'pl', i, code, computed=computed, filed=value, **({'other': extra[0]} if optional else {}))
+
+
 def assets_jump(co: Issuer, i) -> float | None:
     """How many times the asset total moved in a year when it is a slip of
     units, else None. A total that comes back to the size it had two years
@@ -595,7 +635,7 @@ def dq_checks(co: Issuer) -> list[dict]:
         return _series_checks(co, out)
     for i in range(grid['n']):
         a, e, liab, r = g('F1400', i), g('F1480', i), g('F1770', i), g('F2010', i)
-        if a is None and r is None:
+        if a is None and r is None and not as_filed(co, 'F2010', i):
             if i != grid['ytd']:
                 add('info', 'have', i, 'no_annual_report')
             continue
@@ -612,12 +652,7 @@ def dq_checks(co: Issuer) -> list[dict]:
             add('block', 'bal', i, 'noncurrent_above_total', noncurrent=nc, assets=a)
         if _truthy(a) and nc is not None and ca is not None and _gt(_pctd(nc + ca, a), 1):
             add('warn', 'part', i, 'asset_sections', sections=nc + ca, assets=a)
-        cost, gp = g('F2020', i), g('F2030', i)
-        if _truthy(r) and cost is not None and gp is not None and abs(r + cost - gp) > abs(r) * 0.01:
-            add('warn', 'pl', i, 'gross_profit', computed=r + cost, filed=gp)
-        pbt, tax, np_ = g('F2240', i), g('F2250', i), g('F2270', i)
-        if _truthy(r) and pbt is not None and tax is not None and np_ is not None and abs(pbt + tax - np_) > abs(r) * 0.01:
-            add('warn', 'pl', i, 'net_profit', computed=pbt + tax, filed=np_)
+        _form2_checks(co, i, add)
         if _pretax_below_net(filed(co, 'F2240', i), filed(co, 'F2270', i)):
             add('block', 'pl', i, 'pretax_below_net', pretax=filed(co, 'F2240', i), net=filed(co, 'F2270', i))
         for code in ('F2010', 'F1400'):
