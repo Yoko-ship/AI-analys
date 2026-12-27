@@ -53,7 +53,9 @@ export function RatioTab({ ctx }) {
     if (own.marks?.[k]) { const c = peerCell(own, k, v => `${fmtRatio(v, u, k)}${after(u)}`); return <span title={c.title}>{c.words || c.text}{c.note && <small className="mk">{c.note}</small>}{c.text === '—' && !c.words && <small>{c.title}</small>}</span>; }
     if (market) return pr.mv != null ? `${fmtRatio(pr.mv, u, k)}${after(u)}` : peers.prices ? t(PRICES[peers.prices]) : k === 'dy' ? t('дивидендов или свежей цены нет') : t('нет свежей цены');
     if (pr.mv != null) return <>{fmtRatio(pr.mv, u, k)}{after(u)} <small>{t('Не с кем сравнить')}</small></>;
-    return <small>{metricCell(co, k, peers.year, u).why || t('нет данных')}</small>;
+    const own1 = metricCell(co, k, peers.year, u);
+    if (own1.value != null) return <>{own1.text}{after(u)} <small>{t('Не с кем сравнить')}</small></>;
+    return <small>{own1.why || t('нет данных')}</small>;
   };
   return <div className="tabc">
     <div className="sw"><div className="card" style={{ '--sc': 'var(--success)' }}><h4>{bank ? t('Сильнее других банков') : t('Сильнее отрасли')}</h4>{swList(pool.good, 'Явных преимуществ нет')}</div>
@@ -80,7 +82,7 @@ export function RatioTab({ ctx }) {
                   return <td key={i} className={`c${j === 0 ? ' sep' : ''}${i === sel ? ' last' : ''}${bad}`} title={mc.why || `${cellPeriod(co, k, i)}: ${fmtRatio(v, u)}${u === '%' ? '%' : ''} · ${z == null ? t('с начала года, с целыми годами не сравнивается') : `${t('обычно')} ${fmtRatio(me.med, u)}`}`}>{mc.why ? <button type="button" className="cellb" aria-pressed={!!on} aria-label={`${t(l)}, ${cellPeriod(co, k, i)}: ${fmtRatio(v, u)}. ${mc.why}`} onClick={open}>{fmtRatio(v, u)}{mc.notes.filter(x => !old || x !== t('Старый отчёт')).map(x => <small key={x} className="mk">{x}</small>)}{year}</button>
                     : <div style={z == null ? undefined : { '--hb': `color-mix(in srgb,${c} ${whole(Math.abs(z) * 42)}%,transparent)` }}>{fmtRatio(v, u)}{year}</div>}</td>; })}
                 <td className="tr">{me.trend === 'up' ? <span style={{ color: 'var(--success)' }} title={t('лучше среднего за прошлые 3 года')}>▲</span> : me.trend === 'dn' ? <span style={{ color: 'var(--danger)' }} title={t('хуже среднего за прошлые 3 года')}>▼</span> : me.trend === 'eq' ? <span className="muted" title={t('примерно как обычно')}>●</span> : null}</td></>}
-              <td className="md sep" title={pr.pmed == null ? t('Показатель есть меньше чем у двух компаний группы') : undefined}>{pr.pmed == null ? '—' : fmtRatio(pr.pmed, u, k)}</td>
+              <td className="md sep" title={pr.pmed == null ? t(pr.why === 'other_period' ? 'У других компаний группы этот показатель за другой период' : 'Показатель есть меньше чем у двух компаний группы') : undefined}>{pr.pmed == null ? '—' : fmtRatio(pr.pmed, u, k)}</td>
               {pr.pp ? <td className="pp" style={{ '--pc': pr.pp.gd >= 65 ? 'var(--success)' : pr.pp.gd <= 35 ? 'var(--danger)' : 'var(--text-secondary)' }}><div className="pt"><span>{fmtRatio(pr.mv, u, k)}{after(u)}{wholeYear(co, k, peers.year) && <small> {t('за {y}', { y: wholeYear(co, k, peers.year) })}</small>}</span><b>{t('{w}, чем у {n}', { w: t(WORD[pr.pp.word]), n: share(pr.pp.n) })}</b></div><div className="pb"><u /><i style={{ left: `${Math.max(3, Math.min(97, pr.pp.gd))}%` }} /></div></td>
                 : <td className="pp muted">{noRank(k, u, l, pr, market)}</td>}
             </tr>; })}</React.Fragment>)}</tbody></table></div>

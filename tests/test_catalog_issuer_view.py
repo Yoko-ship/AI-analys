@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from server.catalog import issuer_compare as cmp
+from server.catalog import issuer_lines
 from server.catalog import issuer_model as m
 from server.catalog import issuer_service as svc
 from server.catalog import issuer_view as v
@@ -506,8 +507,8 @@ def test_the_reason_of_a_refuted_cell_is_kept_when_the_cell_holds_no_amount():
                 'rows': [{'id': 'BANK_PL:4е', 'cells': {'2026-09-30': {'value': None, 'quality': 'blocked', 'reason': 'LINE_CHECK_FAILED'}}}]}
     full = {'columns': [], 'rows': []}
     slots = ['asof:2026-09-30']
-    assert svc._refuted_lines(template, full, slots, 'reason') == {'BANK_PL:4е': ['LINE_CHECK_FAILED']}
-    assert svc._refuted_lines(template, full, slots) == {}
+    assert issuer_lines._refuted_lines(template, full, slots, 'reason') == {'BANK_PL:4е': ['LINE_CHECK_FAILED']}
+    assert issuer_lines._refuted_lines(template, full, slots) == {}
 
 
 def test_a_withheld_period_converts_to_dollars():

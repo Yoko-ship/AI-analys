@@ -28,10 +28,19 @@ def _cell(old: dict, value, mark: str, marks: list[str], period: dict | None, fo
             'mark': mark, 'marks': marks, 'twelve': period, **({'formula': formula} if formula else {}), **more}
 
 
+def _with_margin(cells: dict[str, dict], indicators: dict) -> dict[str, dict]:
+    """The net margin is for all but banks (ТЗ §4), not only for the companies
+    compared on their commercial lines (URTS, UZAL, ABKZ)."""
+    if 'net_margin' in cells or 'nm' not in indicators or 'net_profit' not in cells:
+        return cells
+    return {**cells, 'net_margin': {**{k: v for k, v in cells['net_profit'].items() if k in ('period', 'source')}, 'unit': '%', 'value': None, 'status': 'unavailable', 'change': None}}
+
+
 def lay(cells: dict[str, dict], record: dict, item: dict | None, end: str) -> dict[str, dict]:
     """The issuer's own figures; `end` is the day the compared column ends."""
     if record.get('end') != end:
         return cells
+    cells = _with_margin(cells, record.get('metrics') or {})
     out = dict(cells)
     for key, code in RECORD.items():
         judged = (record.get('metrics') or {}).get(code)
@@ -53,7 +62,16 @@ def settle(cells: dict[str, dict], record: dict | None, end: str) -> dict[str, d
     """The filed lines a cell took past the stored row, as the catalogue has them."""
     shown = {field: cells[key]['value'] / 1000 for key, field in LINES.items() if (cells.get(key) or {}).get('value') is not None}
     changed = checked.differing(shown, record, end)
-    return {**cells, **{key: {**cells[key], 'value': changed[field] * 1000} for key, field in LINES.items() if field in shown and changed.get(field) is not None}}
+    laid = {**cells, **{key: {**cells[key], 'value': changed[field] * 1000} for key, field in LINES.items() if field in shown and changed.get(field) is not None}}
+    return {**laid, **{key: _cell(cells[key], None, status.REPORT_ERROR, [status.REPORT_ERROR], None, refuted='line')
+                       for key, field in LINES.items() if key in cells and checked.refuses_line(record, field, end)}}
+
+
+def _refused_multiples(cells: dict[str, dict], record: dict | None, period: dict | None, *days: str) -> dict[str, dict]:
+    """The multiples struck on a line refused in one of the reports of `days`."""
+    return {key: _cell(cells[key], None, status.REPORT_ERROR, [status.REPORT_ERROR], period, refuted='line')
+            for key, field in (('pe', 'net_income'), ('ps', 'revenue'))
+            if key in cells and cells[key].get('status') != 'not_applicable' and checked.refuses_line(record, field, *days)}
 
 
 def yearly(cells: dict[str, dict], record: dict, fin: dict, end: str) -> dict[str, dict]:
@@ -61,10 +79,11 @@ def yearly(cells: dict[str, dict], record: dict, fin: dict, end: str) -> dict[st
     indicators of that year (ТЗ §3: the year's profit on the average of its
     start and end) and the price multiples under the rules of §5."""
     year, held = {'kind': 'year', 'year': int(end[:4]), 'end': end}, (record.get('years') or {}).get(end[:4]) or {}
+    cells = _with_margin(cells, held)
     out = dict(cells)
     for key, code in RECORD.items():
         if key in cells and code in held and cells[key].get('status') != 'not_applicable':
-            more = {'computed': held[code]['computed']} if held[code].get('computed') is not None else {}
+            more = {k: held[code][k] for k in ('computed', 'refuted') if held[code].get(k) is not None}
             out[key] = _cell(cells[key], held[code]['value'], held[code]['status'], held[code]['marks'], year, **more)
     profit, equity = fin.get('net_income'), fin.get('total_equity')
     for key in PRICED:
@@ -73,6 +92,7 @@ def yearly(cells: dict[str, dict], record: dict, fin: dict, end: str) -> dict[st
             out[key] = _cell(cells[key], judged['value'], judged['status'], judged['marks'], {'kind': 'date', 'end': end} if key == 'pb' else year, cells[key].get('formula'))
     if 'pe' in cells and profit is not None and profit < 0:
         out['pe'] = _cell(cells['pe'], None, status.LOSS, [status.LOSS], year)
+    out.update(_refused_multiples(out, record, year, end))
     if 'pb' in cells and equity is not None and equity <= 0:
         out['pb'] = _cell(cells['pb'], None, status.NEGATIVE_EQUITY, [status.NEGATIVE_EQUITY], None)
     return out
@@ -98,7 +118,7 @@ def _mean(now, before):
     return (now + before) / 2 if before else now
 
 
-def earlier(cells: dict[str, dict], fin: dict, before: dict | None) -> dict[str, dict]:
+def earlier(cells: dict[str, dict], fin: dict, before: dict | None, record: dict | None = None) -> dict[str, dict]:
     """An unfinished period that is not the issuer's latest. `fin` is its row
     with the `annual` and `prior` companions, `before` the full year two back."""
     flows = fundamentals.twelve_month_flows(fin, ('net_income',))
@@ -126,6 +146,11 @@ def earlier(cells: dict[str, dict], fin: dict, before: dict | None) -> dict[str,
             out[key] = _cell(cells[key], judged['value'], judged['status'], judged['marks'], base, cells[key].get('formula'))
     if 'pe' in cells and profit is not None and profit < 0:
         out['pe'] = _cell(cells['pe'], None, status.LOSS, [status.LOSS], base)
+    # Twelve months and the full year that stands for them both take last year's annual report.
+    annual = date(year - 1, 12, 31).isoformat()
+    out.update(_refused_multiples(out, record, None, annual))
+    if checked.refuses_line(record, 'net_income', annual):
+        out.update({key: _cell(cells[key], None, status.REPORT_ERROR, [status.REPORT_ERROR], None, refuted='line') for key in RETURNS if key in cells})
     if 'pb' in cells and fin.get('total_equity') is not None and fin['total_equity'] <= 0:
         out['pb'] = _cell(cells['pb'], None, status.NEGATIVE_EQUITY, [status.NEGATIVE_EQUITY], None)
     return out

@@ -108,7 +108,8 @@ def test_a_worker_process_reads_the_records_it_was_started_with(monkeypatch):
     from server import parallel
     monkeypatch.setattr(parallel, 'workers', lambda jobs: 1)
     (found, error), (none, _) = parallel.each(_worker_reads, ['TNBN', 'X'], {'TNBN': {**TNBN, 'metrics': {}}})
-    assert not error and found == ({'kind': 'bank', 'checked': TNBN['checked']}, TNBN['checked']) and none == (None, None)
+    lines = {'checked': TNBN['checked'], 'refused_lines': None}
+    assert not error and found == ({'kind': 'bank', **lines}, lines) and none == (None, None)
 
 
 def test_the_reports_words_name_the_checked_amounts(monkeypatch):

@@ -34,9 +34,10 @@ def fin_of(financials: dict[str, Any], tickers) -> dict | None:
 def record_of(co: issuer_model.Issuer, raw, fin) -> dict | None:
     # The market's row with its checked lines: a year stored with another line as its profit and no income
     # neither refuses the months that contradict it nor sums to the right twelve (MCBA: −831 bn of 161 − 50 − 91).
+    raw = issuer_twelve.with_held(raw, co)
     lines = checked.lines_of(co, raw)
     rec = issuer_twelve.record(co.kind, raw, checked.market_row(fin, {'kind': co.kind, 'checked': lines}), issuer_twelve.years_of(co), today(), deductions.of(co.ticker, (raw or {}).get('end')))
-    return {**rec, 'checked': lines, 'years': checked.years_of(co)} if rec else None
+    return {**rec, 'checked': lines, 'refused_lines': checked.refused_of(raw, co.kind), 'years': checked.years_of(co, raw)} if rec else None
 
 
 def _build() -> dict[str, dict]:
@@ -46,7 +47,7 @@ def _build() -> dict[str, dict]:
     pack = peer_pack.build()
     for ticker, issuer in {**(pack.get('unlisted') or {}), **(pack.get('issuers') or {})}.items():
         try:
-            co = issuer_model.issuer(ticker, issuer['kind'], issuer['columns'], issuer['lines'])
+            co = issuer_model.issuer(ticker, issuer['kind'], issuer['columns'], issuer['lines'], issuer.get('refuted'), issuer.get('reasons'))
             raw = issuer.get('twelve')
             if raw:  # what the statement columns lack, the stored totals may still refute
                 stored = {**(snapshots.get_financials_series(ticker, 'NSBU') or {}), **(snapshots.get_financials_series_quarterly(ticker, 'NSBU') or {})}

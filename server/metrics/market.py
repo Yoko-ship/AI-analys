@@ -179,6 +179,10 @@ def overlay(multiples: dict[str, Any], record: dict | None, fin: dict | None = N
                 last = {'kind': 'date', 'end': record['end']}
                 out[name] = _shown(struck, _judge(name, struck, record['old_balance'], refused=refuses(record, record['end'])), last)
                 continue
+            # A profit or revenue the site refuses is in no multiple either, whatever the market's row holds.
+            if not at_date and balance['end'] == record['end'] and set(_PRICED_ON[name][1]) & set(record.get('refused_flows') or ()):
+                out[name] = _shown(metric, status.judge(name, None, refuted='line'), record['base'])
+                continue
             refused, months, stale = at_date and refuses(record, balance['end']), base, old
             if not at_date and balance['end'] == record['end']:
                 metric, months = _one_twelve_months(name, metric, record, fin)

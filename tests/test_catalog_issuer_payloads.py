@@ -42,7 +42,7 @@ def _rate(day):
 def build():
     from server import http
     from catalogue import snapshots, switches
-    from server.catalog import filing_checks, issuer_service as svc, issuer_twelve, issuer_view, peer_pack, usd_rates
+    from server.catalog import filing_checks, issuer_lines, issuer_service as svc, issuer_twelve, issuer_view, peer_pack, usd_rates
     from server.metrics import base as unified, deductions
     from server.terminal import cbu
     stored = json.loads((FIXTURES / 'cbu_bank_tables.json').read_text(encoding='utf-8'))['tables']
@@ -79,7 +79,7 @@ def build():
             mock.patch.object(usd_rates, 'today', lambda: TODAY), mock.patch.object(issuer_view, '_today', lambda: TODAY), \
             mock.patch.object(cbu, 'tables', lambda kinds, days: {k: v for k, v in tables.items() if k[0] in kinds and k[1] in days}), \
             mock.patch.object(cbu, 'stamp', lambda kinds: 'fixture'), mock.patch.object(filing_checks, 'issuer_docs', docs), \
-            mock.patch.object(svc, '_company_series', lambda ticker: {}), \
+            mock.patch.object(issuer_lines, '_company_series', lambda ticker: {}), \
             mock.patch.object(switches, 'unified', lambda: True), mock.patch.object(unified, 'today', lambda: TODAY), \
             mock.patch.object(deductions, 'of', lambda *a: None), \
             mock.patch.object(issuer_twelve, 'read', lambda ticker, *a, **kw: twelve[ticker]['read']), \

@@ -192,15 +192,32 @@ def _last_year_held(base: dict | None, kind: str, years: dict[int, dict], latest
     return {'kind': 'last_year', 'year': held, 'end': f'{held}-12-31'}
 
 
-def _with_margin(kind: str, row: dict, base: dict | None, fin: dict | None) -> dict:
+def _with_margin(kind: str, row: dict, base: dict | None, fin: dict | None, off: set) -> dict:
     """The year's row, with a net margin of the market's own year where the
     statement columns hold neither line of it: P/E and P/S stand on that very
     profit and revenue (UPOS 2025, UTGA 2023)."""
-    if kind == 'bank' or not base or row.get('np') is not None or row.get('rev') is not None:
+    if kind == 'bank' or not base or row.get('np') is not None or row.get('rev') is not None or off & set(READS[kind]['nm']):
         return row
     held = next((r for r in (fin, (fin or {}).get('annual')) if r and not int(r.get('quarter') or 0) and r.get('year') == base['year']), None) or {}
     profit, revenue = held.get('net_income'), held.get('revenue')
     return {**row, 'nm': profit / revenue * 100} if profit is not None and revenue and revenue > 0 else row
+
+
+def _off(raw: dict, *periods_: str) -> set[str]:
+    """The income statement's lines a check took off any of the periods."""
+    return {line for period in periods_ for line in (raw.get('held') or {}).get(period) or ()}
+
+
+def with_held(raw: dict | None, co: m.Issuer) -> dict | None:
+    """`raw` with every line the page hides, of the latest report too."""
+    if raw is None:
+        return None
+    held = {day: set(lines) for day, lines in (raw.get('held') or {}).items()}
+    for code, at in m.held_lines(co).items():
+        if code in _READ[co.kind if co.kind == 'bank' else 'industry']:
+            for i in at:
+                held.setdefault(co.grid['keys'][i].removeprefix('asof:'), set()).add(code)
+    return {**raw, 'held': {day: sorted(lines) for day, lines in held.items()}}
 
 
 def _row_equity(fin: dict | None, latest: date) -> float | None:
@@ -245,7 +262,9 @@ def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict]
     equity = (raw['points'].get('E') or {}).get(raw['end'])
     own = equity if equity is not None else _row_equity(fin, latest)
     if base is None or base['kind'] != 'ttm':
-        row = _with_margin(kind, years.get(base['year'], {}) if base else {}, base, fin)
+        off = _off(raw, str(base['year'])) if base else set()
+        row = _with_margin(kind, years.get(base['year'], {}) if base else {}, base, fin, off)
+        out['refused_flows'] = [k for k, line in FLOWS[kind].items() if line in off]
         out['year_flows'] = {k: row[k] for k in ('NP', 'np', 'rev') if row.get(k) is not None}
         # The latest balance itself, whatever year the profit is of.
         last = (years.get(latest.year) or {}) if raw['annual'] else {'E': equity, 'A': (raw['points'].get('A') or {}).get(raw['end'])}
@@ -255,7 +274,6 @@ def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict]
         below = status.equity_below(own, mean)
         out['equity'] = last.get('eq', last.get('E'))
         out['assets'] = last.get('as', last.get('A'))
-        off = set((raw.get('held') or {}).get(str(base['year'])) or ()) if base else set()
 
         def refuted(k):
             if row.get(k) is not None:
@@ -268,6 +286,10 @@ def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict]
     for k, name in MARKET[kind].items():
         if flows12['methods'].get(name) == 'ttm':
             flow[k] = flows12['values'][name] * THOUSAND
+    # A line the site refuses in a report these months are made of: the market's row still holds it (UZMK 2025).
+    off = _off(raw, str(base['year'] - 1), raw['end'])
+    out['refused_flows'] = [k for k, line in FLOWS[kind].items() if line in off]
+    flow.update(dict.fromkeys(out['refused_flows']))
     average, how = {}, {}
     for code, points in raw['points'].items():
         average[code], how[code] = metrics.average(points, raw['end'])
@@ -277,7 +299,7 @@ def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict]
     counted = metrics.deducted(flow, (taken or {}).get('amount'))
     values = metrics.FORMULAS[kind](counted, average)
     for k in codes:
-        refuted = [c for c in READS[kind][k] if c in raw['refuted']] if values[k] is None else []
+        refuted = [c for c in READS[kind][k] if c in raw['refuted'] or c in off] if values[k] is None else []
         why = 'line' if refuted else 'balance' if values[k] is None and k in ON_BALANCE and equity is None else None
         out['metrics'][k] = status.judge(k, values[k], old=old, one_off=unusual and not taken, refuted=why,
                                          negative_equity=k == 'roe' and below)

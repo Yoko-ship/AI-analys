@@ -16,7 +16,7 @@ from typing import Any
 
 from catalogue.version import fingerprint, reviews
 from server import parallel
-from server.catalog import issuer_forms, issuer_twelve
+from server.catalog import issuer_forms, issuer_lines, issuer_twelve
 from server.catalog.table_rows import UNUSABLE, _number, _slot, _usable, _values, lines_of  # noqa: F401 — read from here by the other pages
 from server.last_good import LastGood, Partial
 
@@ -37,6 +37,8 @@ BANK_LINES = (
     'BANK_BS:15', 'BANK_BS:16', 'BANK_BS:17', 'BANK_BS:25', 'BANK_BS:30', 'DERIVED:customer_funds',
 )
 LINES = {'industry': INDUSTRY_LINES, 'bank': BANK_LINES}
+# For the server's own calculation; not sent to the page.
+OWN = ('twelve', 'refuted', 'reasons')
 AUDIT_FIELDS = ('status', 'blocking', 'warnings', 'metrics_withheld', 'reasons', 'last_run_at')
 
 def universe(**which):
@@ -57,9 +59,7 @@ def audit_badge(ticker):
 
 
 def _issuer(company):
-    """The page's own merge (model.js mergeSeries): the template view carries
-    year-to-date income, the full view the lines the template leaves out
-    (F1:011/021, bank 4а…8а). A filled template cell wins."""
+    """The lines the page's formulas read, as the page itself reads them (issuer_lines)."""
     ticker = company['ticker']
     read = dict(form='NSBU', scope='separate', include_sources=False, include_ratios=False, from_year=FROM_YEAR)
     full = load_columns(ticker, view='full', **read)
@@ -72,21 +72,13 @@ def _issuer(company):
     if not any(r.get('id') in sources for r in lines_of(full)):
         return None
     template = load_columns(ticker, view='template', **read)
-    full_values, full_slots = _values(full, sources)
-    template_values, template_slots = _values(template, sources)
-    full_values, template_values = issuer_forms.as_drawn(own, full_values), issuer_forms.as_drawn(own, template_values)
-    slots = sorted(set(full_slots) | set(template_slots), key=lambda k: (k.removeprefix('asof:')[:4], k.startswith('asof:')))
-    lines = {}
-    for line in wanted:
-        a, b = template_values.get(line, {}), full_values.get(line, {})
-        values = [a.get(k) if a.get(k) is not None else b.get(k) for k in slots]
-        if any(v is not None for v in values):
-            lines[line] = values
+    slots, every, refuted, reasons, _ = issuer_lines.read(ticker, own, template, full)
+    lines = {line: every[line] for line in wanted if any(v is not None for v in every.get(line) or ())}
     if not lines:
         return None
     return {'name': company.get('name') or company.get('company_name') or ticker, 'sector': company.get('sector'),
-            'kind': kind, 'template': own, 'tickers': company.get('tickers') or [ticker], 'columns': slots, 'lines': lines,
-            # What the unified calculation reads (server.metrics.base); not sent to the page.
+            'kind': kind, 'template': own, 'tickers': company.get('tickers') or [ticker], 'columns': slots, 'lines': lines, 'refuted': refuted, 'reasons': reasons,
+            # What the unified calculation reads (server.metrics.base).
             'twelve': issuer_twelve.read(ticker, own, full, load_columns)}
 
 
@@ -140,7 +132,7 @@ def with_audit(pack: dict[str, Any]) -> dict[str, Any]:
         except Exception:  # noqa: BLE001 — the pack must survive an audit outage
             logger.exception("audit badge unavailable for %s", ticker)
             return None
-    return {**{k: v for k, v in pack.items() if k != 'unlisted'}, 'issuers': {t: {**{k: v for k, v in issuer.items() if k != 'twelve'}, 'audit': audit(t)}
+    return {**{k: v for k, v in pack.items() if k != 'unlisted'}, 'issuers': {t: {**{k: v for k, v in issuer.items() if k not in OWN}, 'audit': audit(t)}
                                 for t, issuer in pack['issuers'].items()}}
 
 

@@ -355,13 +355,6 @@ def pl_filed(co: m.Issuer, i) -> bool:
                for code in {*co.d, *co.w, *co.wr})
 
 
-def held_lines(co: m.Issuer) -> dict[str, list[int]]:
-    """{line: [periods]} a check took off the page: filed, and not «нет строки»
-    in the reason under an empty indicator (UZMK 2025, line 270)."""
-    out = {code: [i for i, reason in enumerate(row) if reason and co.g(code, i) is None] for code, row in co.wr.items()}
-    return {code: at for code, at in out.items() if at}
-
-
 def statement_view(co: m.Issuer) -> dict[str, Any]:
     n = co.grid['n']
     pl = bank_pl if co.kind == 'bank' else industry_pl
@@ -377,7 +370,7 @@ def statement_view(co: m.Issuer) -> dict[str, Any]:
         'dq': m.dq_checks(co) + settled_checks(co),
         'pl': [pl(co, i) for i in range(n)],
         'plFiled': [pl_filed(co, i) for i in range(n)],
-        'held': held_lines(co),
+        'held': m.held_lines(co),
         'bs': balance_view(co),
     }
     view['audit'] = audit_findings(co, view['dq'])

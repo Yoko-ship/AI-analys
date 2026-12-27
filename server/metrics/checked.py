@@ -22,6 +22,8 @@ THOUSANDS = 1000  # the record counts in millions of sum, a stored row in thousa
 BALANCE = ('total_assets', 'total_liabilities', 'total_equity')
 # The other lines of the same column: wrong with it, never on their own.
 BESIDE = {'bank': {'cash': 'CASH', 'loan_portfolio': 'NL', 'customer_funds': 'DEP'}, 'industry': {'cash': 'F1320'}}
+# A stored field and the line a check may refuse under it.
+REFUSED = {'bank': {'NP': 'net_income', 'II': 'revenue'}, 'industry': {'F2270': 'net_income', 'F2010': 'revenue', 'F2030': 'gross_profit', 'F2100': 'operating_income'}}
 FLOWS = {'bank': {'net_income': 'NP', 'revenue': 'II'}, 'industry': {'net_income': 'F2270', 'revenue': 'F2010'}}
 
 
@@ -53,10 +55,25 @@ def lines_of(co: m.Issuer, raw: dict | None) -> dict[str, dict[str, float]]:
     return {day: row for day, row in out.items() if row}
 
 
-def years_of(co: m.Issuer) -> dict[str, dict[str, dict]]:
+def refused_of(raw: dict | None, kind: str) -> dict[str, list[str]]:
+    """{balance day: [stored fields]} whose own line a check of that report
+    refused: the page shows a dash, and no ratio may be struck on the stored one."""
+    names = REFUSED['bank' if kind == 'bank' else 'industry']
+    found = {(f'{key}-12-31' if len(key) == 4 else key): [names[line] for line in lines if line in names]
+             for key, lines in ((raw or {}).get('held') or {}).items()}
+    return {day: fields for day, fields in found.items() if fields}
+
+
+def refuses_line(record: dict | None, field: str, *days: str) -> bool:
+    return any(field in (((record or {}).get('refused_lines') or {}).get(day) or ()) for day in days)
+
+
+def years_of(co: m.Issuer, raw: dict | None = None) -> dict[str, dict[str, dict]]:
     """{full year: {indicator: judged}}: the catalogue's history under ТЗ §5."""
-    codes = issuer_twelve.metrics.METRICS['bank' if co.kind == 'bank' else 'industry']
-    return {str(year): {k: status.judge(k, row.get(k), negative_equity=k == 'roe' and status.equity_below(row.get('eq', row.get('E')), None)) for k in codes}
+    kind = 'bank' if co.kind == 'bank' else 'industry'
+    codes, held = issuer_twelve.metrics.METRICS[kind], (raw or {}).get('held') or {}
+    refuted = lambda year, k, row: 'line' if row.get(k) is None and set(held.get(str(year)) or ()) & set(issuer_twelve.READS[kind][k]) else None
+    return {str(year): {k: status.judge(k, row.get(k), refuted=refuted(year, k, row), negative_equity=k == 'roe' and status.equity_below(row.get('eq', row.get('E')), None)) for k in codes}
             for year, row in issuer_twelve.years_of(co).items() if any(v is not None for v in row.values())}
 
 
@@ -65,6 +82,9 @@ def differing(row: dict[str, Any], record: dict | None, day: str | None) -> dict
     held = ((record or {}).get('checked') or {}).get(day) or {}
     kind = 'bank' if (record or {}).get('kind') == 'bank' else 'industry'
     out = {k: held[k] for k in (*BALANCE, *FLOWS[kind]) if held.get(k) is not None and (row.get(k) is None or not _same(float(row[k]), held[k]))}
+    for field in ((record or {}).get('refused_lines') or {}).get(day) or ():
+        if row.get(field) is not None:
+            out[field] = None
     if any(k in out and row.get(k) is not None for k in BALANCE):
         out.update({k: held.get(k) for k in BESIDE[kind] if row.get(k) is not None and (held.get(k) is None or not _same(float(row[k]), held[k]))})
     return out
@@ -112,7 +132,7 @@ def provide(read, held) -> None:
 
 def handed(records: dict[str, dict]) -> dict[str, dict]:
     """What a worker process needs of the records: it holds none, and would read every filing to make them."""
-    return {t: {'kind': r.get('kind'), 'checked': r.get('checked')} for t, r in records.items()}
+    return {t: {k: r.get(k) for k in ('kind', 'checked', 'refused_lines')} for t, r in records.items()}
 
 
 def record_for(ticker: str) -> dict | None:
@@ -129,5 +149,6 @@ def record_for(ticker: str) -> dict | None:
 
 
 def lines_at_hand(ticker: str) -> dict | None:
-    """The checked lines without waiting: names, for an answer that is kept, what it was made of."""
-    return (((_held() if _held else None) or {}).get(ticker) or {}).get('checked')
+    """The checked and the refused lines without waiting: names, for an answer that is kept, what it was made of."""
+    record = ((_held() if _held else None) or {}).get(ticker)
+    return {k: record.get(k) for k in ('checked', 'refused_lines')} if record else None

@@ -10,7 +10,7 @@ series which year-ends it settled.
 """
 import pytest
 
-from server.catalog import issuer_model, issuer_service, issuer_view
+from server.catalog import issuer_lines, issuer_model, issuer_service, issuer_view
 from server.audit import statements
 
 COLUMNS = ['2022', '2023', '2024', '2025', 'asof:2026-09-30']
@@ -40,15 +40,15 @@ SERIES = {'2023': {'total_assets': 94_799_303.0},
 
 
 def settle(monkeypatch, series=SERIES):
-    monkeypatch.setattr(issuer_service, '_company_series', lambda ticker: series)
-    return issuer_service.settled_assets('BIOK', 'industry', COLUMNS, LINES, REFUTED, REASONS)
+    monkeypatch.setattr(issuer_lines, '_company_series', lambda ticker: series)
+    return issuer_lines.settled_assets('BIOK', 'industry', COLUMNS, LINES, REFUTED, REASONS)
 
 
 def test_the_catalogue_asks_the_company_pages_series(monkeypatch):
     from catalogue import snapshots
     asked = []
     monkeypatch.setattr(snapshots, 'get_financials_series', lambda ticker, form: asked.append((ticker, form)) or {})
-    assert issuer_service._company_series('BIOK') == {} and asked == [('BIOK', 'NSBU')]
+    assert issuer_lines._company_series('BIOK') == {} and asked == [('BIOK', 'NSBU')]
 
 
 def test_biok_2024_takes_the_assets_of_the_next_opening(monkeypatch):
@@ -91,11 +91,11 @@ def test_the_audit_judges_the_settled_balance_too(monkeypatch):
                                                          else {'value': v}) for k, v, r in zip(COLUMNS, values, REFUTED.get(line, [None] * 5))}}
                               for line, values in LINES.items()]} for view in ('template', 'full')}
     monkeypatch.setattr(statements.peer_pack, 'load_columns', lambda ticker, view, **kw: tables[view])
-    monkeypatch.setattr(issuer_service, '_company_series', lambda ticker: SERIES)
+    monkeypatch.setattr(issuer_lines, '_company_series', lambda ticker: SERIES)
     found = statements._issuer('BIOK')
     year = next(p for p in found['periods'] if p['period'] == '2024A')
     assert (year['assets'], year['liabilities'], year['equity']) == pytest.approx((137_385.868, 26_207.266, 111_178.602))
     assert year['refuted'] == []
-    monkeypatch.setattr(issuer_service, '_company_series', lambda ticker: {})
+    monkeypatch.setattr(issuer_lines, '_company_series', lambda ticker: {})
     year = next(p for p in statements._issuer('BIOK')['periods'] if p['period'] == '2024A')
     assert year['assets'] == pytest.approx(94_799.303) and year['refuted'] == ['400', '770', '480']

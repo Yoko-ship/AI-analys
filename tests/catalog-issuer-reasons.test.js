@@ -162,5 +162,5 @@ test('growth beside a balance a check took off names that balance, not absent fi
   const co = cbsk({ kind: 'bank', bad: [false, true, false, false], spoiled: {} });
   co.g = (code, i) => code === 'DEP' ? [1, 7831, 9726, 12895][i] : 5;
   co.checked = [1, 7831, 9726, 12895].map(DEP => ({ bal: true, DEP, NL: 5 }));
-  assert.match(whyMissing(co, 'dg', 2), /^Не с чем сравнить: Баланс за .+ не сходится$/);
+  assert.match(whyMissing(co, 'dg', 2), /^Не с чем сравнить: баланс за .+ не сходится$/);
 });

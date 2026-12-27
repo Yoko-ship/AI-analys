@@ -943,6 +943,8 @@ export const DICT = {
   "подробнее": ["batafsil", "details"],
   "ошибка в отчёте": ["hisobotda xato", "error in the report"],
   "Старый отчёт": ["Eski hisobot", "Old report"],
+  "У других компаний группы этот показатель за другой период": ["Guruhdagi boshqa kompaniyalarda bu ko'rsatkich boshqa davr uchun", "The other companies of the group have this figure for a different period"],
+  "Баланса за {p} у нас нет": ["{p} balansi bizda yo'q", "We do not have the balance sheet for {p}"],
   "Показатель есть меньше чем у двух компаний группы": ["Ko'rsatkich guruhdagi ikkitadan kam kompaniyada bor", "Fewer than two companies of the group have this figure"],
   "маржа, доходность и оборачиваемость — за последние 12 месяцев, рост и балансовые показатели — за {p}": ["marja, daromadlilik va aylanma — so'nggi 12 oy uchun, o'sish va balans ko'rsatkichlari — {p} uchun", "margins, returns and turnover cover the last 12 months; growth and balance figures are for {p}"],
   "балансовые показатели — на эту дату, маржа, доходность и оборачиваемость — {p}: за 12 месяцев их не посчитать": ["balans ko'rsatkichlari — shu sanaga, marja, daromadlilik va aylanma — {p}: 12 oy uchun hisoblab bo'lmaydi", "balance figures are as of this date; margins, returns and turnover are {p}, as 12 months cannot be put together"],

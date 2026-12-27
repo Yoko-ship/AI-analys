@@ -216,6 +216,8 @@ def _pool_rows(co, chosen, today, metrics):
             if gd <= 30:
                 bad.append({'k': k, 'n': n, 'word': word})
         rows[k] = {'mv': mv, 'pmed': median(pv), 'pp': pp}
+        if not pv and sum((at.get(x, {}).get('marks') or {}).get(k, {}).get('status') == 'other_period' for x in pool) >= 2:
+            rows[k]['why'] = 'other_period'  # the group has the figure, of other twelve months (MCBA: 2025 beside 14 banks)
     good.sort(key=lambda x: -x['n'])
     bad.sort(key=lambda x: -x['n'])
     return rows, good[:4], bad[:4]

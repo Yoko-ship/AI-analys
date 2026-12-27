@@ -21,7 +21,7 @@ from catalogue.version import fingerprint, reviews
 from server import parallel
 from server.audit.periods import FLOWS, THOUSAND_TO_MILLION, TOTALS, filed, of_issuer, period_of, periods  # noqa: F401
 from audit import filed_lines
-from server.catalog import filing_checks, issuer_forms, issuer_model, peer_pack
+from server.catalog import filing_checks, issuer_forms, issuer_lines, issuer_model, peer_pack
 
 logger = logging.getLogger(__name__)
 
@@ -31,8 +31,6 @@ FROM_YEAR = 2015
 def _issuer(ticker):
     """The same merge of the same cells as the catalogue's statement view, so
     FIN-01 and the «Качество данных» table judge identical amounts."""
-    from server.catalog import issuer_service
-
     read = dict(form='NSBU', scope='separate', include_sources=False, include_ratios=False, from_year=FROM_YEAR)
     full = peer_pack.load_columns(ticker, view='full', **read)
     own = full.get('template')
@@ -40,11 +38,7 @@ def _issuer(ticker):
         return None
     kind = issuer_forms.drawn_kind(own)
     template = peer_pack.load_columns(ticker, view='template', **read)
-    columns, lines = issuer_service._merged_lines(template, full)
-    refuted = issuer_service._refuted_lines(template, full, columns)
-    lines, refuted = issuer_forms.as_drawn(own, lines), issuer_forms.as_drawn(own, refuted)
-    # A year-end the company page settled from the next opening, settled alike.
-    lines, refuted, _, _ = issuer_service.settled_assets(ticker, kind, columns, lines, refuted, {})
+    columns, lines, refuted, _, _ = issuer_lines.read(ticker, own, template, full)
     n = len(columns)
     # A refuted cell counts only where no usable figure stands, as in the model.
     held = {line: [r if x is None else None for x, r in zip(lines.get(line) or [None] * n, values)]

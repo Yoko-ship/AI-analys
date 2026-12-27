@@ -364,7 +364,7 @@ def compare(tickers, period='latest', standard='NSBU', scope='separate', own=Non
                 cells = twelve.lay(cells, record, own[1].get(ticker), end.isoformat())
             elif fin and 'Q' in period:
                 before, _ = exact_statement(ticker, str(int(period[:4]) - 2), standard, scope, series)
-                cells = twelve.earlier(cells, fin, financial_row(before, str(int(period[:4]) - 2)) if before else None)
+                cells = twelve.earlier(cells, fin, financial_row(before, str(int(period[:4]) - 2)) if before else None, record)
             elif fin and record:
                 cells = twelve.yearly(cells, record, fin, end.isoformat())
             cells = twelve.refuse(cells, record, end.isoformat())

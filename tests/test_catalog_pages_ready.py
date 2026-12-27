@@ -18,7 +18,7 @@ import issuer_financials
 import sector_report_service as service
 from catalogue import read_batch
 from reporting import read_cache, reads
-from server.catalog import filing_checks, issuer_service as svc, peer_pack
+from server.catalog import filing_checks, issuer_lines, issuer_service as svc, peer_pack
 
 FIXTURES = Path(__file__).parent / 'fixtures'
 
@@ -40,7 +40,7 @@ def site(monkeypatch):
     monkeypatch.setattr(peer_pack, 'fingerprint', lambda: state['key'])
     monkeypatch.setattr(peer_pack, 'build', lambda: {
         'version': state['key'], 'issuers': {t: {**f, 'name': t, 'sector': 'other'} for t, f in issuers.items()}})
-    monkeypatch.setattr(svc, '_company_series', lambda ticker: {})
+    monkeypatch.setattr(issuer_lines, '_company_series', lambda ticker: {})
     monkeypatch.setattr(svc, 'share_classes', lambda ticker: [])
     monkeypatch.setattr(svc, '_cbu_stamp', lambda: 'none')
     monkeypatch.setattr(svc, '_bank_cbu', lambda co, issuers: {})

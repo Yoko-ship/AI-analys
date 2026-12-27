@@ -434,6 +434,13 @@ def history(co: Issuer) -> list[dict]:
     return co._shown
 
 
+def held_lines(co: Issuer) -> dict[str, list[int]]:
+    """{line: [periods]} a check took off the page: filed, and not «нет строки»
+    in the reason under an empty indicator (UZMK 2025, line 270)."""
+    out = {code: [i for i, reason in enumerate(row) if reason and co.g(code, i) is None] for code, row in co.wr.items()}
+    return {code: at for code, at in out.items() if at}
+
+
 def debt_to_equity(co: Issuer, i) -> float | None:
     """All liabilities on equity, from a balance that adds up and has positive
     equity. For a bank these are mostly deposits, so the overview shows the

@@ -33,7 +33,7 @@ def _of_table(row: dict[str, Any], metric: str) -> Any:
 def _catalog(ticker: str, issuer: dict, record: dict, row: dict | None, drawn: dict[str, Any]) -> dict[str, dict]:
     """`drawn` is what the page's own table shows: a figure the screener has and
     the page lost is a difference too."""
-    co = issuer_model.issuer(ticker, issuer['kind'], issuer['columns'], issuer['lines'])
+    co = issuer_model.issuer(ticker, issuer['kind'], issuer['columns'], issuer['lines'], issuer.get('refuted'), issuer.get('reasons'))
     co.twelve = record
     hist = issuer_model.history(co)
     last = co.grid['ytd'] if co.grid['ytd'] >= 0 else len(hist) - 1

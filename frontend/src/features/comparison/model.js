@@ -81,7 +81,7 @@ export const METRICS = [
   { key: 'debt_to_equity', group: 'ratios', type: 'multiple', label: ['Долг / капитал · D/E', 'Qarz / kapital · D/E', 'Debt / equity · D/E'],
     hint: ['Все обязательства / собственный капитал. У банков в обязательства входят депозиты', 'Barcha majburiyatlar / o‘z kapitali. Banklarda majburiyatlarga depozitlar ham kiradi', 'All liabilities / total equity. For banks, liabilities include deposits'] },
   { key: 'ps', group: 'multiples', type: 'multiple', profile: 'industry', label: ['Цена / выручка · P/S', 'Narx / tushum · P/S', 'Price / sales · P/S'] },
-  { key: 'net_margin', group: 'ratios', type: 'percent', profile: 'industry', label: ['Рентабельность чистой прибыли', 'Sof foyda marjasi', 'Net profit margin'] },
+  { key: 'net_margin', group: 'ratios', type: 'percent', profile: 'nonbank', label: ['Рентабельность чистой прибыли', 'Sof foyda marjasi', 'Net profit margin'] },
   { key: 'current_ratio', group: 'ratios', type: 'multiple', profile: 'industry', label: ['Текущая ликвидность', 'Joriy likvidlik', 'Current ratio'] },
   { key: 'price', group: 'market', type: 'price', label: ['Цена акции', 'Aksiya narxi', 'Share price'] },
   { key: 'market_cap', group: 'market', type: 'amount', label: ['Капитализация', 'Kapitallashuv', 'Market capitalization'] },
@@ -92,6 +92,7 @@ export const METRICS = [
 export function profileMatches(metric, company, state) {
   const bank = company.family === 'bank' && state.standard === 'NSBU' && state.scope === 'separate';
   if (metric.profile === 'bank') return bank;
+  if (metric.profile === 'nonbank') return company.industry_comparison || (company.family !== 'bank' && state.standard === 'NSBU' && state.scope === 'separate');
   if (metric.profile === 'industry') return company.industry_comparison;
   if (metric.profile === 'bankOrIndustry') return bank || company.industry_comparison;
   return !metric.family || metric.family === company.family;
