@@ -185,10 +185,17 @@ def test_price_to_sales_is_named_by_the_months_of_its_revenue():
     assert got['ps']['value'] == 0.94 and got['ps']['twelve'] == {'kind': 'ttm', 'year': 2026, 'end': '2026-03-31'} and got['pe']['mark'] == 'report_error'
 
 
-def test_a_balance_the_filings_disagree_on_is_no_half_of_one_elsewhere():  # UTYK 2024: 107 bn and 121 bn of liabilities
-    raw = {'unsettled': ['2024-12-31', '2023-12-31']}
-    lines = {'2024-12-31': {'net_income': 1.0}, '2023-12-31': {'total_assets': 5.0}}  # 2023 settled by the next opening
-    assert checked.unsettled_of(raw, lines) == {'2024-12-31': ['total_assets', 'total_liabilities', 'total_equity']}
-    record = {'kind': 'industry', 'checked': lines, 'refused_lines': checked.unsettled_of(raw, lines)}
-    assert checked.settle({'total_assets': None, 'total_liabilities': 107185.0, 'net_income': 1.0}, record, '2024-12-31') == {'total_assets': None, 'total_liabilities': None, 'net_income': 1.0}
-    assert checked.unsettled_of(None, {}) == {}
+def test_a_line_the_filings_disagree_on_is_not_picked_from_one_of_them():  # UTYK 2024: 107 bn and 121 bn of liabilities, one equity
+    differ = issuer_model.FILINGS_DIFFER
+    slots, lines = ['2023', '2024', '2025'], {'F1:400': [None, None, 321.0], 'F1:770': [None, None, 98.0], 'F1:480': [170.0, 175.0, 223.0]}
+    co = issuer_model.issuer('UTYK', 'industry', slots, lines, {}, {'F1:400': [None, differ, None], 'F1:770': [None, differ, None], 'F2:240': ['SOURCE_NET_PROFIT_MISMATCH', None, None]})
+    disputed = checked.disputed_of(co)
+    assert disputed == {'2024-12-31': ['total_assets', 'total_liabilities']}
+    record = {'kind': 'industry', 'checked': {}, 'refused_lines': disputed, 'disputed': disputed}
+    assert checked.settle({'total_liabilities': 107185.0, 'total_equity': 174761.0}, record, '2024-12-31') == {'total_liabilities': None, 'total_equity': 174761.0}
+    cells = twelve.settle({'total_liabilities': {'value': 107185e3}, 'equity': {'value': 174761e3}}, record, '2024-12-31')
+    assert (cells['total_liabilities']['value'], cells['total_liabilities']['refuted'], cells['equity']['value']) == (None, 'filings', 174761e3)
+    assert checked.why_refused({'refused_lines': {'2025-12-31': ['net_income']}}, 'net_income', '2025-12-31') == 'line'
+    history = {'periods': ['2024'], 'series': {'total_liabilities': {'values': {'2024': 1.0}}, 'total_equity': {'values': {'2024': 2.0}}}}
+    got = checked_history.withhold(history, record)
+    assert got['data_gaps'] == [{'period': '2024', 'code': 'FILINGS_DIFFER', 'fields': ['total_liabilities']}] and got['series']['total_equity']['values'] == {'2024': 2.0}

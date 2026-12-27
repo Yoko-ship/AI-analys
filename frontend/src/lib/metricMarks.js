@@ -72,6 +72,9 @@ const REFUTED = {
   line: ['Строки отчёта противоречат друг другу, поэтому показатель не считается.',
     'Hisobot qatorlari bir-biriga zid, shuning uchun ko‘rsatkich hisoblanmaydi.',
     'Lines of the report contradict each other, so the figure is not calculated.'],
+  filings: ['В отчётах компании за этот период разные суммы, поэтому показатель не показан.',
+    'Kompaniyaning bu davr hisobotlarida summalar turlicha, shuning uchun ko‘rsatkich ko‘rsatilmagan.',
+    'The company’s filings give different amounts for this period, so the figure is not shown.'],
 };
 
 export const statusOf = m => m?.mark ?? m?.status ?? null;

@@ -104,7 +104,8 @@ def withhold(data: dict[str, Any], record: dict | None) -> dict[str, Any]:
         for name in gone | below:
             if _values(series, name).pop(period, None) is not None:
                 gone.add(name)
-        notes.append({'period': period, 'code': 'LINE_CHECK_FAILED', 'fields': sorted(gone)})
+        differ = {_names(record).get(f, f) for f in ((record.get('disputed') or {}).get(end_of(period)) or ())} & gone
+        notes.extend({'period': period, 'code': code, 'fields': sorted(fields)} for code, fields in (('FILINGS_DIFFER', differ), ('LINE_CHECK_FAILED', gone - differ)) if fields)
     if notes:
         data['data_gaps'] = [*(data.get('data_gaps') or []), *notes]
         if data.get('availability') == 'AVAILABLE':

@@ -37,10 +37,10 @@ def record_of(co: issuer_model.Issuer, raw, fin) -> dict | None:
     raw = issuer_twelve.with_held(raw, co)
     lines = checked.lines_of(co, raw)
     rec = issuer_twelve.record(co.kind, raw, checked.market_row(fin, {'kind': co.kind, 'checked': lines}), issuer_twelve.years_of(co), today(), deductions.of(co.ticker, (raw or {}).get('end')))
-    refused = checked.refused_of(raw, co.kind)
-    for day, fields in checked.unsettled_of(raw, lines).items():
-        refused[day] = [*refused.get(day, ()), *fields]
-    return {**rec, 'checked': lines, 'refused_lines': refused, 'years': checked.years_of(co, raw)} if rec else None
+    refused, disputed = checked.refused_of(raw, co.kind), checked.disputed_of(co)
+    for day, fields in disputed.items():
+        refused[day] = list(dict.fromkeys([*refused.get(day, ()), *fields]))
+    return {**rec, 'checked': lines, 'refused_lines': refused, 'disputed': disputed, 'years': checked.years_of(co, raw)} if rec else None
 
 
 def _build() -> dict[str, dict]:

@@ -63,13 +63,13 @@ def settle(cells: dict[str, dict], record: dict | None, end: str) -> dict[str, d
     shown = {field: cells[key]['value'] / 1000 for key, field in LINES.items() if (cells.get(key) or {}).get('value') is not None}
     changed = checked.differing(shown, record, end)
     laid = {**cells, **{key: {**cells[key], 'value': changed[field] * 1000} for key, field in LINES.items() if field in shown and changed.get(field) is not None}}
-    return {**laid, **{key: _cell(cells[key], None, status.REPORT_ERROR, [status.REPORT_ERROR], None, refuted='line')
+    return {**laid, **{key: _cell(cells[key], None, status.REPORT_ERROR, [status.REPORT_ERROR], None, refuted=checked.why_refused(record, field, end))
                        for key, field in LINES.items() if key in cells and checked.refuses_line(record, field, end)}}
 
 
 def _refused_multiples(cells: dict[str, dict], record: dict | None, period: dict | None, *days: str) -> dict[str, dict]:
     """The multiples struck on a line refused in one of the reports of `days`."""
-    return {key: _cell(cells[key], None, status.REPORT_ERROR, [status.REPORT_ERROR], period, refuted='line')
+    return {key: _cell(cells[key], None, status.REPORT_ERROR, [status.REPORT_ERROR], period, refuted=checked.why_refused(record, field, *days))
             for key, field in (('pe', 'net_income'), ('ps', 'revenue'))
             if key in cells and cells[key].get('status') != 'not_applicable' and checked.refuses_line(record, field, *days)}
 

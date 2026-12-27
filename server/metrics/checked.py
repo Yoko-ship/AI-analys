@@ -19,7 +19,7 @@ from unified import status
 
 logger = logging.getLogger(__name__)
 # What a reader of stored rows asks a record for.
-KEPT = ('checked', 'refused_lines', 'refused_ends')
+KEPT = ('checked', 'refused_lines', 'refused_ends', 'disputed')
 THOUSANDS = 1000  # the record counts in millions of sum, a stored row in thousands
 BALANCE = ('total_assets', 'total_liabilities', 'total_equity')
 # The other lines of the same column: wrong with it, never on their own.
@@ -60,12 +60,19 @@ def lines_of(co: m.Issuer, raw: dict | None) -> dict[str, dict[str, float]]:
     return {day: row for day, row in out.items() if row}
 
 
-def unsettled_of(raw: dict | None, lines: dict[str, dict]) -> dict[str, list[str]]:
-    """{year end: balance fields} the filings give different amounts for and the
-    catalogue therefore leaves out: another table must not show one filing's
-    half of it (UTYK 2024: liabilities of 107 bn and 121 bn). A balance the next
-    year's opening settled is among `lines` and stays."""
-    return {day: list(BALANCE) for day in (raw or {}).get('unsettled') or () if (lines.get(day) or {}).get('total_assets') is None}
+def disputed_of(co: m.Issuer) -> dict[str, list[str]]:
+    """{balance day: [stored fields]} whose line the page leaves out because the
+    company's filings give different amounts: another table must not pick one of
+    them (UTYK 2024: liabilities of 107 bn and 121 bn; its equity is the same in
+    all, and stays)."""
+    kind = 'bank' if co.kind == 'bank' else 'industry'
+    names = {**dict(zip(m.BALANCE_LINES[kind], ('total_assets', 'total_liabilities', 'total_equity'))), **REFUSED[kind]}
+    out: dict[str, list[str]] = {}
+    for line, at in m.differing_lines(co).items():
+        for i in at if line in names else ():
+            key = co.grid['keys'][i]
+            out.setdefault(f'{key}-12-31' if key.isdigit() else key.removeprefix('asof:'), []).append(names[line])
+    return out
 
 
 def refused_of(raw: dict | None, kind: str) -> dict[str, list[str]]:
@@ -79,6 +86,11 @@ def refused_of(raw: dict | None, kind: str) -> dict[str, list[str]]:
 
 def refuses_line(record: dict | None, field: str, *days: str) -> bool:
     return any(field in (((record or {}).get('refused_lines') or {}).get(day) or ()) for day in days)
+
+
+def why_refused(record: dict | None, field: str, *days: str) -> str:
+    """'filings' where the company's own filings differ on the line, else 'line'."""
+    return 'filings' if any(field in (((record or {}).get('disputed') or {}).get(day) or ()) for day in days) else 'line'
 
 
 def years_of(co: m.Issuer, raw: dict | None = None) -> dict[str, dict[str, dict]]:
