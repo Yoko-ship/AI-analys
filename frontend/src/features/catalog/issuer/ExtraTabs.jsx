@@ -1,6 +1,6 @@
 /** «Оценка», «Дивиденды», «Отчёты», «Новости» and «Качество данных». */
 import React from 'react';
-import { ExcelButton, EmptyCard, MONTHS, Menu, Seg, Popover } from './common.jsx';
+import { ExcelButton, EmptyCard, MONTHS, Menu, Seg, Sign } from './common.jsx';
 import { PeersPending } from './BankTabs.jsx';
 import { lang, t, tn } from './i18n.js';
 import { headed, perShareColumn, perShareIn } from './sheets.js';
@@ -207,7 +207,6 @@ export const badgeCount = (b, co, grid) => {
 export const badgeBlocking = (b, co, grid) => !!b && (co && grid ? qualitySummary(b, co, grid).blocking > 0 : !!b.blocking);
 
 function DqCell({ hits, have, row }) {
-  const [open, setOpen] = React.useState(false);
   if (row === 'have' && hits[0]?.code !== 'report_unreadable') return hits.length ? <span className="dqc na" title={hits[0].txt}>—</span> : <span className="dqc" style={{ '--dc': 'var(--success)' }} aria-label={t('есть')}>✓</span>;
   if (have && row !== 'have') return <span className="dqc na">·</span>;
   // A note on the issuer's report (a catch-all line) is listed below the table, not marked in it;
@@ -215,7 +214,7 @@ function DqCell({ hits, have, row }) {
   hits = hits.filter(x => x.lvl !== 'info' || row !== 'filing');
   if (!hits.length) return <span className="dqc" style={{ '--dc': 'var(--success)' }} aria-label={t('нет расхождений')}>✓</span>;
   const top = hits.slice().sort((x, y) => rank[y.lvl] - rank[x.lvl])[0], text = hits.map(x => x.txt).join('\n');
-  return <button type="button" className="dqc" style={{ '--dc': DQC[top.lvl] }} title={text} aria-label={text} aria-expanded={open} onClick={() => setOpen(o => !o)}>{top.lvl === 'block' ? '✕' : top.lvl === 'warn' ? '!' : 'i'}{open && <Popover>{text}</Popover>}</button>;
+  return <Sign text={text} className="dqc" style={{ '--dc': DQC[top.lvl] }}>{top.lvl === 'block' ? '✕' : top.lvl === 'warn' ? '!' : 'i'}</Sign>;
 }
 
 export function QualityTab({ ctx }) {
