@@ -15,7 +15,7 @@ import { useSavedComparisons } from './useSavedComparisons.js';
 import { useComparisonUpdates } from './useComparisonUpdates.js';
 import { ComparisonUpdates } from './ComparisonUpdates.jsx';
 import {
-  comparisonCsv, comparisonQuery, comparisonValue, formatComparisonValue,
+  basisLabel, comparisonCsv, comparisonQuery, comparisonValue, formatComparisonValue,
   MAX_COMPANIES, METRICS, depositDetails, readComparison,
   apiQuery, comparisonMatches, periodLabel, profileMatches, comparisonMark
 } from './model.js';
@@ -188,7 +188,7 @@ function MetricTable({ state, companies, metrics, changes, language, onAdd, onRe
                   {cell.estimate &&
                     <small className="cc-cell-basis">{tx(metric.key === 'eps' ? 'currentShares' : 'estimate')}</small>}
                   {metric.key === 'eps' && cell.value !== null && cell.period && <small className="cc-cell-basis">{periodLabel(cell.period, language)}</small>}
-                  {cell.base_period && <small className="cc-cell-basis">{cell.base_period}</small>}
+                  {cell.value !== null && cell.base_period && <small className="cc-cell-basis">{basisLabel(cell.base_period)}</small>}
                   {changes && cell.change !== null && <span className={'cc-change ' + (cell.change < 0 ? 'is-negative' : 'is-positive')}
                     title={tx('yoy')}><span aria-hidden="true">{cell.change < 0 ? '↘' : '↗'}</span> {cell.change > 0 ? '+' : ''}{num(cell.change, language, 1)}% <small>{language === 'ru' ? 'г/г' : language === 'uz' ? 'y/y' : 'YoY'}</small></span>}
                 </td>;

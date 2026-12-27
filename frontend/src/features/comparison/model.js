@@ -142,6 +142,9 @@ export function comparisonValue(ticker,key,state,data) {
 export const comparisonMark = (cell, metric, language) => cell?.mark
   ? markedDisplay({value:cell.value,mark:cell.mark,marks:cell.marks,period:cell.twelve,computed:cell.computed,refuted:cell.refuted},2,metric.type==='percent'?'%':'×',language) : null;
 
+/** The report a figure is of: «2025», «2025 + 9М2026 − 9М2025»; the A of «2025A» is the calculation's own code. */
+export const basisLabel = basis => String(basis).replace(/\b(\d{4})A\b/g,'$1');
+
 export function formatComparisonValue(value,metric,state,language) {
   if (!Number.isFinite(value)) return '—';
   const display=metric.type==='shares'?value/1e9:metric.type==='amount'?value/(state.unit==='million'?1e6:1e9):value;

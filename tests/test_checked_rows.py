@@ -60,8 +60,7 @@ CELLS = {'roe': {'value': 77.0, 'unit': '%'}, 'roa': {'value': 3.0, 'unit': '%'}
 def test_a_full_year_has_the_catalogues_returns_and_the_rules_of_the_price():
     got = twelve.yearly(CELLS, TNBN, {'net_income': 5.0, 'total_equity': 9.0}, '2025-12-31')
     assert (got['roe']['value'], got['roa']['value'], got['cost_income']['mark']) == (1.24, 0.13, 'no_data')
-    assert (got['pe']['mark'], got['pe']['twelve'], 'base_period' in got['pe']) == ('over_100', {'kind': 'year', 'year': 2025, 'end': '2025-12-31'}, False)
-    assert 'base_period' not in twelve.yearly({'pe': {'value': None, 'status': 'stale_period', 'base_period': '2023A'}}, TNBN, {}, '2025-12-31')['pe']
+    assert (got['pe']['mark'], got['pe']['twelve'], got['pe']['base_period']) == ('over_100', {'kind': 'year', 'year': 2025, 'end': '2025-12-31'}, '2025A'), 'saved comparisons and the export track the basis by its code'
     loss = twelve.yearly(CELLS, TNBN, {'net_income': -5.0, 'total_equity': -9.0}, '2025-12-31')
     assert (loss['pe']['mark'], loss['pb']['mark']) == ('loss', 'negative_equity')
 
@@ -70,10 +69,3 @@ def test_a_line_read_past_the_stored_row_is_settled_too():
     cells = {'total_liabilities': {'value': 8899075879e3, 'source': 'x'}, 'assets': {'value': None}, 'net_profit': {'value': 34043865e3}}
     got = twelve.settle(cells, TNBN, DAY)
     assert got['total_liabilities'] == {'value': 19798354289e3, 'source': 'x'} and got['net_profit'] is cells['net_profit'] and got['assets'] is cells['assets']
-
-
-def test_the_latest_year_is_not_named_by_a_code_either():
-    year = {'kind': 'year', 'year': 2025, 'end': '2025-12-31'}
-    item = {'pe': {'value': 9.0, 'mark': 'ok', 'marks': [], 'period': year}}
-    got = twelve.lay({'pe': {'value': 9.0, 'base_period': '2025A'}}, {'end': '2025-12-31', 'base': year, 'metrics': {}}, item, '2025-12-31')['pe']
-    assert 'base_period' not in got and got['twelve'] == year

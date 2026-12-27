@@ -65,3 +65,7 @@ test('a figure of the unified calculation carries its words and its twelve month
   assert.equal(comparisonMark({ value: 15, mark: 'one_off', marks: ['one_off'], twelve: base }, roe, 'ru').note, 'Искажено разовой операцией');
   assert.equal(comparisonMark({ value: 15 }, roe, 'ru'), null);
 });
+test('a report beside a figure is named by its year, not by a code',async()=>{
+ const {basisLabel}=await model();
+ assert.equal(basisLabel('2025A'),'2025');assert.equal(basisLabel('2025A + 9М2026 − 9М2025'),'2025 + 9М2026 − 9М2025');
+});
