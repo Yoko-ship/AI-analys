@@ -98,7 +98,7 @@ export function whyMissing(co, k, i) {
   if (k === 'rg' && i === co.grid.ytd) return t('Рост выручки считается за полный год, поэтому за неполный его нет');
   if (GROWTH[k] && at(GROWTH[k], i) != null) {
     if (i > 0 && co.spoiled?.[i - 1] && k !== 'rg') return t('Не с чем сравнить: {why}', { why: spoiledShort(co, i - 1) });
-    return t('Не с чем сравнить: за предыдущий год цифр нет');
+    return at(GROWTH[k], i - 1) === 0 ? t('Не с чем сравнить: за предыдущий год в отчёте стоит ноль') : t('Не с чем сравнить: за предыдущий год цифр нет');
   }
   const missing = lines.find(code => at(code, i) == null);
   if (lines.some(code => isHeld(co, code, i))) return t('Строки отчёта за {p} противоречат друг другу, поэтому показатель не считается', { p });

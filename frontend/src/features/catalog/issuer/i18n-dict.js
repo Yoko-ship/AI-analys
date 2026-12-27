@@ -972,6 +972,7 @@ export const DICT = {
   "В отчёте за {p} нет строки «{line}»": ["{p} hisobotida «{line}» qatori yo'q", "The report for {p} has no line “{line}”"],
   "Баланса за {p} в отчёте нет или он не сходится": ["{p} balansi hisobotda yo'q yoki mos kelmaydi", "The balance sheet for {p} is missing or does not add up"],
   "Не с чем сравнить: {why}": ["Solishtirish uchun asos yo'q: {why}", "Nothing to compare with: {why}"],
+  "Не с чем сравнить: за предыдущий год в отчёте стоит ноль": ["Solishtirish uchun asos yo'q: o'tgan yil hisobotida nol turibdi", "Nothing to compare with: the previous year's report shows zero"],
   "Не с чем сравнить: за предыдущий год цифр нет": ["Solishtirish uchun asos yo'q: oldingi yil raqamlari yo'q", "Nothing to compare with: there are no figures for the previous year"],
   "Строки отчёта за {p} противоречат друг другу, поэтому показатель не считается": ["{p} hisobotining qatorlari bir-biriga zid, shuning uchun ko'rsatkich hisoblanmaydi", "Lines of the report for {p} contradict each other, so the figure is not calculated"],
   "Компания не выделяет себестоимость продаж в отчёте. Показатель посчитать нельзя.": ["Kompaniya hisobotda sotuv tannarxini alohida ko'rsatmaydi. Ko'rsatkichni hisoblab bo'lmaydi.", "The company does not report cost of sales separately. The figure cannot be calculated."],

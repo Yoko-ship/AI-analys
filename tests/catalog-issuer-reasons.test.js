@@ -119,6 +119,12 @@ test('an empty figure of the last full year blames that year, not the newer bala
   assert.match(whyMissing(co, 'rg', 3), /за полный год/, 'growth keeps its own words');
 });
 
+test('growth from a zero says zero, not that the figures are absent (UZNF 2025)', () => {
+  const co = cbsk({ lines: { ...cbsk().d, F2010: [10, 0, 30, 40] }, dq: [], bad: {} });
+  assert.match(whyMissing(co, 'rg', 2), /за предыдущий год в отчёте стоит ноль/);
+  assert.match(whyMissing(co, 'rg', 0), /цифр нет/);
+});
+
 test('a bank with a sound balance never hears that it is missing (AGBA, IPTB)', () => {
   const bank = company('AGBA', { kind: 'bank', grid: GRID, badBal: [false, false, false, false], plFiled: [true, true, true, true],
     lines: { A: [10, 20, 30, 40], E: [1, 2, 3, 4], L: [9, 18, 27, 36], DEP: [5, 6, 7, 8], TD: [2, 2, 0, null] },
