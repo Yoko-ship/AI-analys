@@ -1043,6 +1043,7 @@ export const DICT = {
   "не проверяется": ["tekshirilmaydi", "not checked"],
   "ещё не проверено": ["hali tekshirilmagan", "not checked yet"],
   "Рост выручки считается за полный год, поэтому за {p} его нет": ["Tushum o'sishi to'liq yil uchun hisoblanadi, shuning uchun {p} uchun u yo'q", "Revenue growth is calculated for full years, so there is none for {p}"],
+  "Итог баланса не показан: в отчётах компании разные суммы": ["Balans jami ko'rsatilmagan: kompaniya hisobotlarida summalar turlicha", "The balance total is not shown: the company's filings give different amounts"],
   "в отчётах компании разные суммы баланса": ["kompaniya hisobotlarida balans summalari turlicha", "the company's filings give different balance amounts"],
   "В отчётах компании разные суммы баланса на эту дату, поэтому он не показан": ["Kompaniya hisobotlarida bu sanadagi balans summalari turlicha, shuning uchun u ko'rsatilmagan", "The company's filings give different balance amounts for this date, so the balance is not shown"],
   "В отчётах компании разные суммы баланса за {p}, поэтому он не показан": ["Kompaniya hisobotlarida {p} balansi summalari turlicha, shuning uchun u ko'rsatilmagan", "The company's filings give different balance amounts for {p}, so it is not shown"],

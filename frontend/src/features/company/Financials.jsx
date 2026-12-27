@@ -1321,9 +1321,9 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
             : t("Суммы в млрд UZS, по годовым отчётам эмитента.",
                 "Summalar mlrd UZSda, emitentning yillik hisobotlari bo‘yicha.",
                 "Sums in billions of UZS, from the issuer's annual filings.")}
-          {active.key === "ratios" && standard === "NSBU" && <>{" "}{t("ROE, ROA и другие опубликованные коэффициенты посчитала сама компания. В каталоге и сравнении UZStock считает их по одной формуле для всех, поэтому цифры могут отличаться.",
-            "ROE, ROA va boshqa e’lon qilingan koeffitsiyentlarni kompaniyaning o‘zi hisoblagan. Katalog va taqqoslashda UZStock ularni hamma uchun bitta formula bilan hisoblaydi, shuning uchun raqamlar farq qilishi mumkin.",
-            "ROE, ROA and the other published ratios were calculated by the company itself. The catalogue and the comparison use one UZStock formula for everyone, so the figures can differ.")}</>}
+          {active.key === "ratios" && standard === "NSBU" && <>{" "}{t("ROE, ROA и другие коэффициенты показаны так, как они опубликованы на OpenInfo. В каталоге и сравнении UZStock считает их по одной формуле для всех, поэтому цифры могут отличаться.",
+            "ROE, ROA va boshqa koeffitsiyentlar OpenInfo’da e’lon qilinganidek ko‘rsatilgan. Katalog va taqqoslashda UZStock ularni hamma uchun bitta formula bilan hisoblaydi, shuning uchun raqamlar farq qilishi mumkin.",
+            "ROE, ROA and the other ratios are shown as published on OpenInfo. The catalogue and the comparison use one UZStock formula for everyone, so the figures can differ.")}</>}
           {active.key === "income" && incomeLayout === "leasing" && standard === "NSBU" && <>{" "}{t("Операционная прибыль лизинговой компании показана здесь после процентных расходов; в каталоге — строка 100 отчёта, до их вычета.",
             "Lizing kompaniyasining operatsion foydasi bu yerda foiz xarajatlaridan keyin ko‘rsatilgan; katalogda — hisobotning 100-satri, ular chegirilmasdan oldin.",
             "A leasing company's operating profit is shown here after interest expense; the catalogue shows line 100 of the filing, before it.")}</>}

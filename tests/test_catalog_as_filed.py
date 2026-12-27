@@ -288,7 +288,7 @@ def test_the_file_prints_a_banks_as_filed_amount_highlighted():
     how = dict(lang='en', tab='original', from_year=2020, query='')
     text, _ = table_export.export_table(copy.deepcopy(payload), 'csv', **how)
     rows = list(csv.reader(io.StringIO(text.decode('utf-8-sig'))))
-    assert rows[1][-1] == '226232737' and rows[2][-1] == ''
+    assert rows[0][3:] == ['2025', 'Note'] and rows[1][3:] == ['226232737', "2025: as reported, the report's lines do not add up"] and rows[2][3:] == ['', '']
     book, _ = table_export.export_table(payload, 'xlsx', **how)
     cell = load_workbook(io.BytesIO(book)).active['D6']
     assert cell.value == 226232737 and cell.fill.fgColor.rgb.endswith('FFF0C2') and 'LINE_CHECK_FAILED' in cell.comment.text

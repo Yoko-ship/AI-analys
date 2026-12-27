@@ -17,6 +17,15 @@ CONTEXT = {
 }
 
 
+DOUBTFUL = {'ru': ('Примечание', 'сумма как в отчёте, строки отчёта не сходятся'), 'uz': ('Izoh', 'summa hisobotdagidek, hisobot satrlari mos kelmaydi'),
+            'en': ('Note', "as reported, the report's lines do not add up")}
+
+
+def _doubtful(row, cells, columns):
+    """The columns of a row whose amount a check refused and the table still prints."""
+    return [c['label'] for c, value, cell in zip(columns, row[3:], cells) if isinstance(value, Decimal) and cell.get('quality') == 'blocked']
+
+
 def selected_table(payload, tab, from_year, query):
     columns = [c for c in payload['columns'] if int(c['end'][:4]) >= from_year]
     rows = (payload.get('overview_rows', payload['rows']) if tab == 'summary' else
@@ -151,9 +160,14 @@ def export_table(payload, extension, *, lang, tab, from_year, query):
         # Excel's sep= directive: it disables UTF-8 BOM detection in Excel.
         decimal_comma = lang in {'ru', 'uz'}
         writer = csv.writer(stream, delimiter=';' if decimal_comma else ',')
-        writer.writerow([*COPY[lang][1:4], *[c['label'] for c in selected['columns']]])
-        for row, _ in table_rows(selected, lang):
-            writer.writerow([str(v).replace('.', ',') if isinstance(v, Decimal) and decimal_comma else literal(v) for v in row])
+        rows = [(row, _doubtful(row, cells, selected['columns'])) for row, cells in table_rows(selected, lang)]
+        # A CSV has no cell colours or comments: the amounts the report's own lines contradict are named beside the row.
+        noted = any(labels for _, labels in rows)
+        title, words = DOUBTFUL[lang]
+        writer.writerow([*COPY[lang][1:4], *[c['label'] for c in selected['columns']], *([title] if noted else [])])
+        for row, labels in rows:
+            writer.writerow([*(str(v).replace('.', ',') if isinstance(v, Decimal) and decimal_comma else literal(v) for v in row),
+                             *([f"{', '.join(labels)}: {words}" if labels else ''] if noted else [])])
         return stream.getvalue().encode('utf-8-sig'), 'text/csv; charset=utf-8'
     if extension != 'xlsx':
         raise ValueError('Unknown export format')

@@ -98,13 +98,14 @@ def withhold(data: dict[str, Any], record: dict | None) -> dict[str, Any]:
     for period in data.get('periods') or []:
         lines = _refused(record, period)
         gone = {f for f in lines if _values(series, f).get(period) is not None}
-        if not gone:
+        # A line the filings disagree on is named even where the store has none of it: it is not «not collected yet».
+        differ = {_names(record).get(f, f) for f in ((record.get('disputed') or {}).get(end_of(period)) or ())}
+        if not gone and not differ:
             continue
         below = {name for f in gone for name in COUNTED.get(f, ())} | {ratio for ratio, inputs in RATIO_INPUTS.items() if gone & set(inputs)}
         for name in gone | below:
             if _values(series, name).pop(period, None) is not None:
                 gone.add(name)
-        differ = {_names(record).get(f, f) for f in ((record.get('disputed') or {}).get(end_of(period)) or ())} & gone
         notes.extend({'period': period, 'code': code, 'fields': sorted(fields)} for code, fields in (('FILINGS_DIFFER', differ), ('LINE_CHECK_FAILED', gone - differ)) if fields)
     if notes:
         data['data_gaps'] = [*(data.get('data_gaps') or []), *notes]

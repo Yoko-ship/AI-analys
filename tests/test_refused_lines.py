@@ -198,4 +198,17 @@ def test_a_line_the_filings_disagree_on_is_not_picked_from_one_of_them():  # UTY
     assert checked.why_refused({'refused_lines': {'2025-12-31': ['net_income']}}, 'net_income', '2025-12-31') == 'line'
     history = {'periods': ['2024'], 'series': {'total_liabilities': {'values': {'2024': 1.0}}, 'total_equity': {'values': {'2024': 2.0}}}}
     got = checked_history.withhold(history, record)
-    assert got['data_gaps'] == [{'period': '2024', 'code': 'FILINGS_DIFFER', 'fields': ['total_liabilities']}] and got['series']['total_equity']['values'] == {'2024': 2.0}
+    assert got['data_gaps'] == [{'period': '2024', 'code': 'FILINGS_DIFFER', 'fields': ['total_assets', 'total_liabilities']}] and got['series']['total_equity']['values'] == {'2024': 2.0}
+
+
+def test_a_disputed_balance_says_so_on_its_ratios_and_leaves_the_equity_all_filings_give():  # UTYK 2024
+    differ = issuer_model.FILINGS_DIFFER
+    slots, lines = ['2023', '2024', '2025'], {'F1:400': [200.0, None, 321.0], 'F1:770': [30.0, None, 98.0], 'F1:480': [170.0, 175.0, 223.0], 'F2:270': [5.0, 7.0, 9.0], 'F2:010': [50.0, 60.0, 70.0]}
+    co = issuer_model.issuer('UTYK', 'industry', slots, lines, {}, {'F1:400': [None, differ, None], 'F1:770': [None, differ, None]})
+    years, held = checked.years_of(co), checked.lines_of(co, None)
+    assert (years['2024']['roe']['status'], years['2024']['roe']['refuted']) == ('report_error', 'filings') and years['2024']['nm']['status'] == 'ok'
+    assert years['2023']['roe']['status'] == 'ok' and 'refuted' not in years['2023']['roe']
+    assert held['2024-12-31']['total_equity'] == pytest.approx(175.0) and 'total_assets' not in held['2024-12-31']
+    record = {'kind': 'industry', 'checked': held, 'disputed': checked.disputed_of(co), 'refused_lines': checked.disputed_of(co)}
+    got = checked_history.withhold({'periods': ['2024'], 'series': {'total_assets': {'values': {}}}}, record)
+    assert got['data_gaps'] == [{'period': '2024', 'code': 'FILINGS_DIFFER', 'fields': ['total_assets', 'total_liabilities']}]

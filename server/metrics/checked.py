@@ -52,6 +52,8 @@ def lines_of(co: m.Issuer, raw: dict | None) -> dict[str, dict[str, float]]:
             stands, balance, flows = not m.bad_bal(co, i), tuple(co.g(c, i) for c in ('F1400', 'F1770', 'F1480')), True
             beside = {'cash': co.g('F1320', i)}
         row = {**(dict(zip(BALANCE, balance)) | beside if stands else {}),
+               # Equity every filing gives alike stands though their totals differ (UTYK 2024).
+               **({} if stands or not m.balance_differs(co, i) else {'total_equity': balance[2] if kind == 'bank' else co.g('F1480', i)}),
                **({field: co.g(code, i) for field, code in {**FLOWS[kind], **(SUBTOTALS if kind == 'industry' else {})}.items()} if flows else {})}
         out[day] = {k: v * THOUSANDS for k, v in row.items() if v is not None}
     for code, field in (('A', 'total_assets'), ('L', 'total_liabilities'), ('E', 'total_equity')):
@@ -97,7 +99,12 @@ def years_of(co: m.Issuer, raw: dict | None = None) -> dict[str, dict[str, dict]
     """{full year: {indicator: judged}}: the catalogue's history under ТЗ §5."""
     kind = 'bank' if co.kind == 'bank' else 'industry'
     codes, held = issuer_twelve.metrics.METRICS[kind], (raw or {}).get('held') or {}
-    refuted = lambda year, k, row: 'line' if row.get(k) is None and set(held.get(str(year)) or ()) & set(issuer_twelve.READS[kind][k]) else None
+    differ = {key for i, key in enumerate(co.grid['keys']) if m.balance_differs(co, i)}
+
+    def refuted(year, k, row):
+        if row.get(k) is not None:
+            return None
+        return 'line' if set(held.get(str(year)) or ()) & set(issuer_twelve.READS[kind][k]) else 'filings' if k in issuer_twelve.ON_BALANCE and str(year) in differ else None
     return {str(year): {k: status.judge(k, row.get(k), refuted=refuted(year, k, row), negative_equity=k == 'roe' and status.equity_below(row.get('eq', row.get('E')), None)) for k in codes}
             for year, row in issuer_twelve.years_of(co).items() if any(v is not None for v in row.values())}
 

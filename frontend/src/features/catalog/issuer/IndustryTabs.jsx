@@ -194,7 +194,7 @@ export function IndustryBS({ ctx }) {
   if (!bs) return <div className="tabc"><div className="card box empty"><b>{t('Баланса нет или он не сходится ни в одном году')}</b><p>{t('Подробности — во вкладке «Качество данных».')}</p></div><Statements ctx={ctx} which="bs" /></div>;
   return <div className="tabc">
     <FbNote ctx={ctx} got={i} what={balanceWhy(ctx.co, ctx.sel)} />
-    <div className="card box"><h3>{t('Из чего состоит баланс')}</h3><p className="sub">{grid.short[i]} · {ctx.UC} · {t('справа изменение доли с {y}', { y: grid.short[from] })}</p>
+    <div className="card box"><h3>{t('Из чего состоит баланс')}</h3><p className="sub">{grid.short[i]} · {ctx.UC}{from !== i && <> · {t('справа изменение доли с {y}', { y: grid.short[from] })}</>}</p>
       <ShareBar ctx={ctx} title={t('Активы')} side={bs.assets} fromLabel={grid.short[from]} />
       <ShareBar ctx={ctx} title={t('Капитал и обязательства')} side={bs.funding} fromLabel={grid.short[from]} />
     </div>

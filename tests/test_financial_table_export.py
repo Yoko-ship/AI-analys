@@ -98,7 +98,7 @@ def test_biok_csv_matches_russian_excel_separator_and_preserves_cyrillic(biok):
     assert not content.decode('utf-8-sig').startswith('sep=')  # Excel drops Unicode detection with this directive.
     assert media == 'text/csv; charset=utf-8'
     rows = list(csv.reader(io.StringIO(content.decode('utf-8-sig')), delimiter=';'))
-    assert rows == [['Показатель', 'Код', 'Единица', '2025', '2026 · 9M'],
+    assert [row[:5] for row in rows] == [['Показатель', 'Код', 'Единица', '2025', '2026 · 9M'],
                     ['Расходы периода', '040', 'тыс. UZS', '-18645393', '-11675525']]
 
 
@@ -178,3 +178,16 @@ def test_export_rejects_unknown_table_options(parameter):
     app = FastAPI()
     app.include_router(router)
     assert TestClient(app).get('/api/company/BIOK/financials/columns.xlsx?' + parameter).status_code == 422
+
+
+def test_csv_names_the_amounts_the_report_contradicts(biok):  # GRBK 2021: a CSV has no yellow cell
+    export_ = lambda lang: list(csv.reader(io.StringIO(export(biok, 'csv', layout='table', lang=lang, tab='original', from_year=2025, query='')[0].decode('utf-8-sig')), delimiter=';' if lang == 'ru' else ','))
+    for r in biok['rows']:
+        for cell in r['cells'].values():
+            cell.update(quality='valid', reason=None)
+    assert all('Примечание' not in row for row in export_('ru')), 'a table with nothing to say has no such column'
+    row = next(r for r in biok['rows'] if r['cells'].get('2025', {}).get('value') is not None)
+    row['cells']['2025'].update(quality='blocked', reason='SOURCE_BALANCE_MISMATCH')
+    head, *rows = export_('ru')
+    noted = [r for r in rows if r[-1]]
+    assert head[-1] == 'Примечание' and [r[-1] for r in noted] == ['2025: сумма как в отчёте, строки отчёта не сходятся'] and all(len(r) == len(head) for r in rows)

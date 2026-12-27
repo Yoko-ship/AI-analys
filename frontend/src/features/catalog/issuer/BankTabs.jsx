@@ -88,7 +88,7 @@ export function BankBS({ ctx }) {
   if (!bs) return <div className="tabc"><div className="card box empty"><b>{t('Баланс банка не сходится ни в одном году')}</b><p>{t('Подробности — во вкладке «Качество данных».')}</p></div><BankTable ctx={ctx} which="bs" /></div>;
   return <div className="tabc">
     <FbNote ctx={ctx} got={i} what={balanceWhy(ctx.co, ctx.sel)} />
-    <div className="card box"><h3>{t('Из чего состоит баланс банка')}</h3><p className="sub">{grid.short[i]} · {ctx.UC} · {t('справа изменение доли с {y}', { y: grid.short[from] })}</p>
+    <div className="card box"><h3>{t('Из чего состоит баланс банка')}</h3><p className="sub">{grid.short[i]} · {ctx.UC}{from !== i && <> · {t('справа изменение доли с {y}', { y: grid.short[from] })}</>}</p>
       <ShareBar ctx={ctx} title={t('Активы')} side={bs.assets} fromLabel={grid.short[from]} />
       {bs.iea != null && <p className="smallnote" style={{ marginTop: 8 }}>{t('Процентные активы (оценка, стр. 2+3+4а+5а+6+7+8а):')} <b style={{ color: 'var(--text)' }}>{ctx.f(bs.iea)} {ctx.U}</b> — {t('{p}% активов.', { p: nf(bs.iea_share, 1) })}</p>}
       <ShareBar ctx={ctx} title={t('На чьи деньги')} side={{ ...bs.funding, parts: bs.funding.parts.map(x => x.l === 'Другие банки' ? { ...x, c: '#df9a7e' } : x) }} fromLabel={grid.short[from]} />

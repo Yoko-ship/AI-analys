@@ -227,7 +227,7 @@ export function StatementTable({ ctx, title, unitNote, groups, cols, exportPath,
             <td>{r.label}{r.small && <small>{r.small}</small>}</td>
             <td className="dyn"><Spark values={r.values.filter((_, i) => i !== grid.ytd)} /></td>
             {cols.map(i => <td key={i} className={`${drawnIn(r, i) < 0 ? 'neg' : ''}${cur(i) ? ' cur' : ''}`}
-              style={r.dim?.(i) ? { opacity: .45 } : undefined} title={r.dim?.(i) ? dimTitle : undefined}>{cell(r, i)}</td>)}
+              style={r.dim?.(i) ? { opacity: .45 } : undefined} title={r.dim?.(i) ? (grid === ctx.grid && ctx.co.dq.some(x => x.y === i && x.code === 'balance_filings_differ') ? t('Итог баланса не показан: в отчётах компании разные суммы') : dimTitle) : undefined}>{cell(r, i)}</td>)}
           </tr>;
         })}
       </RowGroup>)}</table></div>}
