@@ -10,6 +10,7 @@ from datetime import date
 from typing import Any
 
 import fundamentals
+from server.metrics import checked
 from server.metrics.refused import refuses
 from unified import periods, status
 
@@ -41,6 +42,40 @@ def lay(cells: dict[str, dict], record: dict, item: dict | None, end: str) -> di
         own = (item or {}).get(key) or {}
         if key in cells and own.get('mark') and own['mark'] != 'not_applicable':
             out[key] = _cell(cells[key], own.get('value'), own['mark'], own.get('marks') or [], own.get('period'), cells[key].get('formula'))
+    return out
+
+
+# A comparison cell and its line in the record's checked rows.
+LINES = {'net_profit': 'net_income', 'revenue': 'revenue', 'assets': 'total_assets', 'equity': 'total_equity', 'total_liabilities': 'total_liabilities'}
+
+
+def settle(cells: dict[str, dict], record: dict | None, end: str) -> dict[str, dict]:
+    """The filed lines a cell took past the stored row, as the catalogue has them."""
+    shown = {field: cells[key]['value'] / 1000 for key, field in LINES.items() if (cells.get(key) or {}).get('value') is not None}
+    changed = checked.differing(shown, record, end)
+    return {**cells, **{key: {**cells[key], 'value': changed[field] * 1000} for key, field in LINES.items() if field in shown and changed.get(field) is not None}}
+
+
+def yearly(cells: dict[str, dict], record: dict, fin: dict, end: str) -> dict[str, dict]:
+    """A full year that is not the issuer's latest report: the catalogue's
+    indicators of that year (ТЗ §3: the year's profit on the average of its
+    start and end) and the price multiples under the rules of §5."""
+    year, held = {'kind': 'year', 'year': int(end[:4]), 'end': end}, (record.get('years') or {}).get(end[:4]) or {}
+    out = dict(cells)
+    for key, code in RECORD.items():
+        if key in cells and code in held and cells[key].get('status') != 'not_applicable':
+            more = {'computed': held[code]['computed']} if held[code].get('computed') is not None else {}
+            out[key] = _cell(cells[key], held[code]['value'], held[code]['status'], held[code]['marks'], year, **more)
+    profit, equity = fin.get('net_income'), fin.get('total_equity')
+    for key in PRICED:
+        if key in cells and cells[key].get('value') is not None:
+            judged = status.judge(key, cells[key]['value'])
+            out[key] = _cell(cells[key], judged['value'], judged['status'], judged['marks'], {'kind': 'date', 'end': end} if key == 'pb' else year, cells[key].get('formula'))
+            out[key].pop('base_period', None)
+    if 'pe' in cells and profit is not None and profit < 0:
+        out['pe'] = _cell(cells['pe'], None, status.LOSS, [status.LOSS], year)
+    if 'pb' in cells and equity is not None and equity <= 0:
+        out['pb'] = _cell(cells['pb'], None, status.NEGATIVE_EQUITY, [status.NEGATIVE_EQUITY], None)
     return out
 
 

@@ -77,7 +77,7 @@ def test_nonfinance_catalog_analysis_never_downloads_openinfo(monkeypatch):
     def no_upstream(*args, **kwargs):
         raise AssertionError("non-finance catalog analysis must use the local cache")
 
-    def cached_period(ticker, form, year, quarter):
+    def cached_period(ticker, form, year, quarter, **_):
         values = {
             "revenue": 1_000.0 if year == 2025 else 800.0,
             "net_income": 100.0 if year == 2025 else 80.0,
@@ -121,7 +121,7 @@ def test_finance_catalog_analysis_uses_the_same_verified_cache(monkeypatch):
     def no_quota(*args, **kwargs):
         raise AssertionError("deterministic catalogue analysis spends no LLM quota")
 
-    def cached_period(ticker, form, year, quarter):
+    def cached_period(ticker, form, year, quarter, **_):
         values = {"revenue": 5_174_244_859.0, "net_income": 1_704_969_118.0,
                   "total_assets": 35_911_649_727.0, "total_equity": 6_704_709_904.0,
                   "total_liabilities": 29_206_939_823.0, "gross_profit": 3_956_102_734.0,

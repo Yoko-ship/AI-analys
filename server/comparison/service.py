@@ -26,6 +26,7 @@ from company_industries import display_sector
 from issuer_financials import period_end
 from server.catalog import issuer_model
 from server.comparison import banks, evidence, industry, twelve
+from server.metrics import checked as checked_rows
 
 logger = logging.getLogger(__name__)
 MAX_COMPANIES = 4
@@ -240,6 +241,10 @@ def compare(tickers, period='latest', standard='NSBU', scope='separate', own=Non
         classes.append({**row, 'market_cap': checked['market_cap'] if checked['usable_for_issuer_cap'] else None, 'market_input': checked})
     groups = fundamentals.group_by_issuer(classes)
     class_groups = {c['ticker']: members for members in groups.values() for c in members}
+    # The issuer's, under whichever of its classes it is kept (BECMP has none of its own).
+    shown = own[0] if own is not None and standard == 'NSBU' and scope == 'separate' else {}
+    issuer_records = {t: next((shown[c] for c in (t, *(m.get('ticker') for m in class_groups.get(t, []))) if c in shown), {}) for t in wanted}
+    loaded = {t: (checked_rows.series(rows, issuer_records[t]), published) for t, (rows, published) in loaded.items()}
     trades = market_store.get_all_trade_stats()
     banking = [by_ticker[t] for t in wanted if by_ticker[t]['family'] == 'bank']
     end = date.fromisoformat(period_end(period)) if period else None
@@ -274,6 +279,7 @@ def compare(tickers, period='latest', standard='NSBU', scope='separate', own=Non
                 line_sources[field] = {**(source or {}), 'url': record.get('source_url'), 'period': period,
                                        'form': record['source_form'], 'line': record.get('source_code'),
                                        'quality': record['quality'], 'reason': record.get('reason')}
+            current = checked_rows.settle(current, issuer_records[ticker], end.isoformat())
         cells = {}
         for key, field in FIELDS.items():
             applicable = not ((key in {'interest_income', 'loan_book', 'customer_funds'} and company['family'] != 'bank')
@@ -349,16 +355,18 @@ def compare(tickers, period='latest', standard='NSBU', scope='separate', own=Non
                 if cells['loan_book']['value'] is None and loans['value'] is not None:
                     cells['loan_book'] = loans
                 cells.update(filed)
+        if end:
+            cells = twelve.settle(cells, issuer_records[ticker], end.isoformat())
         cells.update(per_share_and_leverage(cells, current, class_groups.get(ticker, []), period, source))
         if statutory and end and own is not None:
-            # The issuer's, under whichever of its classes it is kept (BECMP has none of its own).
-            classes = [ticker, *(c.get('ticker') for c in class_groups.get(ticker, []))]
-            record = next((own[0][t] for t in classes if t in own[0]), {})
+            record = issuer_records[ticker]
             if record.get('end') == end.isoformat():
                 cells = twelve.lay(cells, record, own[1].get(ticker), end.isoformat())
             elif fin and 'Q' in period:
                 before, _ = exact_statement(ticker, str(int(period[:4]) - 2), standard, scope, series)
                 cells = twelve.earlier(cells, fin, financial_row(before, str(int(period[:4]) - 2)) if before else None)
+            elif fin and record:
+                cells = twelve.yearly(cells, record, fin, end.isoformat())
             cells = twelve.refuse(cells, record, end.isoformat())
         columns.append({**company, 'status': 'available' if current else 'unavailable', 'reason': problem,
                         'period': period, 'metrics': cells, 'source': source, 'market_as_of': row.get('last_trade_date'),

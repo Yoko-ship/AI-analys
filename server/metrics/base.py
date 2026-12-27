@@ -17,7 +17,7 @@ from catalogue import read_batch, snapshots, switches
 from catalogue.version import fingerprint, reviews
 from server.catalog import issuer_model, issuer_twelve, peer_pack
 from server.last_good import LastGood
-from server.metrics import deductions, refused
+from server.metrics import checked, deductions, refused
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +48,8 @@ def _build() -> dict[str, dict]:
                 stored = {**(snapshots.get_financials_series(ticker, 'NSBU') or {}), **(snapshots.get_financials_series_quarterly(ticker, 'NSBU') or {})}
                 raw = {**raw, 'refused': sorted({*(raw.get('refused') or ()), *refused.of_series(stored)})}
             rec = record_of(co, raw, fin_of(financials, issuer['tickers']))
+            if rec:
+                rec = {**rec, 'checked': checked.lines_of(co, raw), 'years': checked.years_of(co)}
         except Exception:  # noqa: BLE001 — one broken issuer must not empty the market
             logger.exception('unified record unavailable for %s', ticker)
             continue

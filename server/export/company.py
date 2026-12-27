@@ -15,8 +15,10 @@ import dividends as dividend_store
 import meetings as meeting_store
 import public_contract
 import server.market.valuations as valuations
+from catalogue import switches
 from catalogue.fields import NSBU_THOUSANDS_UZS
 from server.export.market import iso_day, shares
+from server.metrics import base as unified_base, checked
 
 # IFRS statements are left out: their currency and unit vary by filing, and a
 # reader comparing them with NSBU sums would be comparing different things.
@@ -52,12 +54,14 @@ def _publications(ticker: str) -> dict[tuple[int, int], dict[str, Any]]:
 
 def fundamentals(tickers: list[str]) -> list[dict[str, Any]]:
     known, rows = shares(), []
+    records = unified_base.read() if switches.unified() else {}
     for ticker in (t for t in tickers if t in known):
         published = _publications(ticker)
         periods = {(int(year), 0): row for year, row in snapshots.get_financials_series(ticker, FORM).items()}
         periods.update({(int(key[:4]), int(key[-1])): row
                         for key, row in snapshots.get_financials_series_quarterly(ticker, FORM).items()})
         for (year, quarter), row in sorted(periods.items()):
+            row = checked.settle(row, records.get(ticker), _period_end(year, quarter))
             filing = published.get((year, quarter)) or {}
             later = {**(row.get("comparative_sources") or {}), **(row.get("supplemental_sources") or {})}
             rows.append({

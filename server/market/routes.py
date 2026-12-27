@@ -39,7 +39,7 @@ import server.market.multiples as market_multiples
 import server.market.valuations as market_valuations
 import server.settings as settings
 from catalogue import switches
-from server.metrics import base as unified_base, coefficients as unified_coefficients
+from server.metrics import base as unified_base, checked, coefficients as unified_coefficients
 from server.auth.access import _require_admin_user
 
 
@@ -275,7 +275,8 @@ async def api_market_financials(ticker: str | None = None) -> dict[str, Any]:
                 out[key] = _scaled(row[key])
         return out
 
-    financials = {ticker: _with_companions(row) for ticker, row in financials.items()}
+    records = await loop.run_in_executor(None, unified_base.read) if switches.unified() else {}
+    financials = {ticker: _with_companions(checked.market_row(row, records.get(ticker))) for ticker, row in financials.items()}
     if ticker:
         requested = ticker.strip().upper()
         sibling = requested[:-1] if requested.endswith("P") else f"{requested}P"

@@ -18,6 +18,7 @@ import sqlite3
 import threading
 import time
 from datetime import date
+from functools import partial
 from typing import Any
 
 from fastapi import HTTPException
@@ -27,9 +28,10 @@ import catalogue.organization as catalogue_organization
 import catalogue.ratios as catalogue_ratios
 import catalogue.settings as catalogue_settings
 import catalogue.storage as catalogue_storage
+from catalogue import switches
 import server.catalog.analysis as catalog_analysis
 from server.catalog.analysis import Subject, tr
-from server.metrics import base as unified_base
+from server.metrics import base as unified_base, checked
 from unified.periods import month_end
 
 SUPPORTED_TYPES = ("financial", "ratio", "dynamics", "quarter_compare", "annual_compare",
@@ -188,6 +190,18 @@ def _universe(sectors: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
+def _settle(ticker: str, form: str):
+    """What lays the catalogue's checked lines over the issuer's stored rows; None where there are none."""
+    record = unified_base.read().get(ticker.upper()) if form == "NSBU" and switches.unified() else None
+    return partial(checked.series, record=record) if record else None
+
+
+def _period(ticker: str, form: str, year: int, quarter: int = 0) -> dict[str, Any]:
+    """One filing period with the lines the catalogue has checked, so the
+    summary and the tables under it name the same amounts."""
+    return catalogue_ratios.get_cached_catalog_period(ticker, form, year, quarter, settle=_settle(ticker, form))
+
+
 def peer_periods(kind: str, form: str, year: int, quarter: int,
                  sectors: dict[str, Any]) -> list[dict[str, Any]]:
     """Every issuer of one kind with a usable statement for one period."""
@@ -203,7 +217,7 @@ def peer_periods(kind: str, form: str, year: int, quarter: int,
     orgs = _org_ids([c["ticker"] for c in universe])
     peers = []
     for company in universe:
-        payload = catalogue_ratios.get_cached_catalog_period(company["ticker"], form, year, quarter)
+        payload = _period(company["ticker"], form, year, quarter)
         if not payload.get("has_data"):
             continue
         org = orgs.get(company["ticker"])
@@ -252,11 +266,11 @@ def comparable_peers(ticker: str, kind: str, form: str, year: int, quarter: int,
 def build_subject(ticker: str, name: str, kind: str, sector: str | None, form: str,
                   year: int, quarter: int, lang: str, sectors: dict[str, Any], *,
                   with_peers: bool = True, with_notes: bool = True) -> Subject:
-    current = catalogue_ratios.get_cached_catalog_period(ticker, form, year, quarter)
+    current = _period(ticker, form, year, quarter)
     if not current.get("has_data"):
         raise _not_found(lang, form, year, quarter, current.get("unavailable"))
-    previous = catalogue_ratios.get_cached_catalog_period(ticker, form, year - 1, quarter)
-    opening = catalogue_ratios.get_cached_catalog_period(ticker, form, year - 1, 0)
+    previous = _period(ticker, form, year - 1, quarter)
+    opening = _period(ticker, form, year - 1, 0)
     period = f"{year}Q{quarter}" if quarter else str(year)
     org = _org_ids([ticker]).get(ticker)
     cor = prev_cor = None
@@ -336,7 +350,7 @@ def _compare_periods(payload: Any, ticker: str, name: str, sector: str | None, k
                     f"There is no earlier annual filing to compare with FY{first[0]}."))
             skipped = first[0] - 1
             if second[0] != skipped:
-                problem = catalogue_ratios.get_cached_catalog_period(ticker, form, skipped, 0).get("unavailable")
+                problem = _period(ticker, form, skipped, 0).get("unavailable")
                 reason = catalog_analysis.unavailable_reason(problem, str(skipped), lang) or tr(
                     lang, "данных нет", "ma’lumot yo‘q", "no data")
                 notes.append(tr(lang, f"{skipped} год пропущен: {reason}", f"{skipped} yil o‘tkazib yuborildi: {reason}",
@@ -374,7 +388,7 @@ def analyze(payload: Any, approved: dict[str, Any], sectors: dict[str, Any]) -> 
         # A fund sells nothing: its revenue line is nought every year, and its
         # income is the dividends, interest and gains the form files below it.
         top_line = "total_income" if kind == catalogue_organization.FUND else "revenue"
-        dynamics = catalogue_ratios.build_cached_catalog_dynamics(ticker, form, top_line=top_line)
+        dynamics = catalogue_ratios.build_cached_catalog_dynamics(ticker, form, top_line=top_line, settle=_settle(ticker, form))
         if not dynamics.get("years") and not dynamics.get("quarterly"):
             raise _not_found(lang, form, payload.year, payload.quarter)
         excluded = dynamics.get("excluded_periods") or []
@@ -418,7 +432,7 @@ def analyze(payload: Any, approved: dict[str, Any], sectors: dict[str, Any]) -> 
                 lang, f"Сравнение возможно только с организацией того же типа: {name} — {catalog_analysis.kind_label(kind, lang)}, {other_name} — {catalog_analysis.kind_label(other_kind, lang)}.",
                 f"Faqat bir xil turdagi tashkilot bilan taqqoslash mumkin: {name} — {catalog_analysis.kind_label(kind, lang)}, {other_name} — {catalog_analysis.kind_label(other_kind, lang)}.",
                 f"Only organizations of the same kind can be compared: {name} is a {catalog_analysis.kind_label(kind, lang)}, {other_name} a {catalog_analysis.kind_label(other_kind, lang)}."))
-        other_payload = catalogue_ratios.get_cached_catalog_period(compare_ticker, form, payload.year, payload.quarter)
+        other_payload = _period(compare_ticker, form, payload.year, payload.quarter)
         if not other_payload.get("has_data"):
             raise HTTPException(status_code=404, detail=tr(
                 lang, f"У {other_name} нет подтверждённых данных по {catalog_analysis.standard_label(form, lang)} за {_period_text(payload.year, payload.quarter, lang)} — выберите компанию из списка сопоставимых.",
@@ -457,7 +471,7 @@ def peers(ticker: str, form: str, year: int, quarter: int, approved: dict[str, A
     ticker = ticker.upper()
     name = company_name_for(ticker, approved)
     kind = catalogue_organization.organization_kind(ticker, name=name, sector=sectors.get(ticker))
-    current = catalogue_ratios.get_cached_catalog_period(ticker, form, year, quarter)
+    current = _period(ticker, form, year, quarter)
     own_assets = (current.get("all_values") or {}).get("total_assets") if current.get("has_data") else None
     return {"ok": True, "ticker": ticker, "org_kind": kind, "form": form, "year": year, "quarter": quarter,
             "scale_limit": PEER_SCALE_LIMIT,

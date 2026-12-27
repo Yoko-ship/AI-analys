@@ -551,12 +551,12 @@ def _catalog_series(ticker: str, form: str, quarterly: bool) -> dict[str, dict[s
             if quarterly else catalogue_snapshots.get_financials_series(ticker, form)) or {}
 
 
-def _over_twelve(payload: dict[str, Any], ticker: str, form: str, year: int, quarter: int) -> dict[str, Any]:
+def _over_twelve(payload: dict[str, Any], ticker: str, form: str, year: int, quarter: int, settle=None) -> dict[str, Any]:
     """An unfinished year's returns over the twelve months to its end: the last
     full year plus this one's months less the same months a year ago; without
     those, the last full year's own returns (ТЗ «единый расчёт» §3)."""
-    full = _filed_period(ticker, form, year - 1, 0)
-    ago = _filed_period(ticker, form, year - 1, quarter)
+    full = _filed_period(ticker, form, year - 1, 0, settle=settle)
+    ago = _filed_period(ticker, form, year - 1, quarter, settle=settle)
     now, last, then = (p.get("all_values") or {} if p.get("has_data") else {} for p in (payload, full, ago))
     flows, average = {}, {}
     for key in ("net_income", "operating_expenses", "revenue", "gross_profit"):
@@ -584,17 +584,18 @@ def _over_twelve(payload: dict[str, Any], ticker: str, form: str, year: int, qua
 
 
 def get_cached_catalog_period(ticker: str, form: str, year: int,
-                              quarter: int = 0, *, series=None) -> dict[str, Any]:
+                              quarter: int = 0, *, series=None, settle=None) -> dict[str, Any]:
     """One exact filing period; the returns of an unfinished year over twelve
-    months while the unified calculation is on."""
-    payload = _filed_period(ticker, form, year, quarter, series=series)
+    months while the unified calculation is on. ``settle`` lays the checked
+    lines over a {period: row} series (server.metrics.checked)."""
+    payload = _filed_period(ticker, form, year, quarter, series=series, settle=settle)
     if payload.get("annualized") and payload.get("has_data") and switches.unified():
-        return _over_twelve(payload, ticker, form, int(year), int(quarter))
+        return _over_twelve(payload, ticker, form, int(year), int(quarter), settle)
     return payload
 
 
 def _filed_period(ticker: str, form: str, year: int,
-                  quarter: int = 0, *, series=None) -> dict[str, Any]:
+                  quarter: int = 0, *, series=None, settle=None) -> dict[str, Any]:
     """Return one exact filing period from the local financial cache.
 
     A period the store holds but which carries no usable statement — an empty
@@ -609,6 +610,8 @@ def _filed_period(ticker: str, form: str, year: int,
     period = f"{int(year)}Q{quarter}" if quarter else str(int(year))
     if series is None:
         series = _catalog_series(ticker, form, bool(quarter))
+    if settle:
+        series = settle(series)
     row = series.get(period)
     payload = {"period": period, **_cached_catalog_ratio_payload(row, catalog_period_months(quarter))}
     if row is None:
@@ -648,7 +651,7 @@ def latest_cached_catalog_period(ticker: str, form: str, *, annual_only: bool = 
 
 
 def build_cached_catalog_dynamics(ticker: str, form: str = "NSBU",
-                                  top_line: str = "revenue") -> dict[str, Any]:
+                                  top_line: str = "revenue", *, settle=None) -> dict[str, Any]:
     """Build annual and quarterly catalog dynamics without upstream I/O.
 
     Periods with no usable statement and copies of another period are left out
@@ -691,7 +694,8 @@ def build_cached_catalog_dynamics(ticker: str, form: str = "NSBU",
             top_line, catalogue_codecs._financials_num(dict(row or {}).get(top_line)))
         return payload
 
-    annual_source = usable(catalogue_snapshots.get_financials_series(ticker, form) or {})
+    settled = settle or (lambda series: series)
+    annual_source = usable(settled(_catalog_series(ticker, form, False)))
     annual_items = sorted(
         ((int(year), payload_of(row))
          for year, row in annual_source.items() if str(year).isdigit()),
@@ -704,7 +708,7 @@ def build_cached_catalog_dynamics(ticker: str, form: str = "NSBU",
         for key in metric_keys
     }
 
-    quarterly_source = usable(catalogue_snapshots.get_financials_series_quarterly(ticker, form) or {})
+    quarterly_source = usable(settled(_catalog_series(ticker, form, True)))
     parsed_quarters: list[tuple[int, int, dict[str, Any]]] = []
     for period, row in quarterly_source.items():
         match = re.fullmatch(r"(\d{4})Q([1-4])", str(period))

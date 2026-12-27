@@ -129,7 +129,7 @@ def test_the_analysis_asks_for_income_only_for_a_fund(monkeypatch):
 
     asked = []
 
-    def dynamics(ticker, form, top_line="revenue"):
+    def dynamics(ticker, form, top_line="revenue", **_):
         asked.append(top_line)
         return {"years": [2025], "series": {}, "quarterly": []}
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
+from server.metrics.checked import differing
 from server.metrics.market import NOT_APPLICABLE
 from server.metrics.refused import end_of, judge
 from unified import periods, status
@@ -49,6 +50,20 @@ def _roce(calc: dict, record: dict | None) -> dict[str, Any] | None:
     capital = held['total_assets'] - held['current_liabilities']
     judged = status.judge('roce', op * THOUSANDS / capital if capital > 0 else None, old=record['old'])
     return _taken(calc, judged, record['base'], calc['formula'].split(' * 12')[0], {**held, 'operating_income': op * THOUSANDS})
+
+
+def _debt(calc: dict, record: dict | None) -> dict[str, Any]:
+    """The debt share on the balance the site has checked, where the filing
+    calculation divided other amounts of that day (TNBN: 97.1% beside an equity
+    share of 12.1%)."""
+    held = calc.get('operands') or {}
+    changed = differing(held, record, end_of(calc.get('period')))
+    if not held or calc.get('value') is None or not {'total_assets', 'total_liabilities'} & set(changed):
+        return calc
+    now = {k: changed.get(k, held.get(k)) for k in ('total_liabilities', 'total_assets')}
+    if None in now.values() or now['total_assets'] <= 0:
+        return calc
+    return {**calc, 'value': now['total_liabilities'] / now['total_assets'] * 100, 'operands': {**held, **now}}
 
 
 def _of_balance(field: str, calc: dict, record: dict | None, today: date) -> dict[str, Any] | None:
@@ -114,6 +129,8 @@ def ratios(table: dict[str, dict], records: dict[str, dict] | None, today: date 
                 if field not in AT_DATE:
                     calcs[field] = {k: v for k, v in calc.items() if k != 'last_year'}
             else:
+                if field == 'debt_ratio' and (settled := _debt(calc, record)) is not calc:
+                    calc, row[field] = settled, settled['value']
                 calcs[field] = own = _one(field, calc, record, today)
                 if 'mark' in own:
                     row[field] = own['value'] if status.counted(own) else None
