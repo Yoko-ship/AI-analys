@@ -99,7 +99,8 @@ def test_price_to_book_stands_on_the_records_newer_balance():
     rec = {'end': '2025-03-31', 'base': None, 'old': True, 'old_balance': True, 'flows': {}, 'year_flows': {}, 'metrics': {}, 'equity': 8834000.0, 'balance_refused': False}
     got = market.overlay({'pb': pb}, rec, fin, TODAY)['pb']
     assert round(got['value'], 2) == 43.7 and got['mark'] == 'old_report' and got['period'] == {'kind': 'date', 'end': '2025-03-31'}
-    assert got['balance_source'] == 'record' and got['status'] == 'ok' and 'limitation_reason' not in got
+    assert got['balance_source'] == 'record' and got['status'] == 'out_of_range' and 'limitation_reason' not in got
+    assert market.overlay({'pb': pb}, {**rec, 'equity': 386085215.0}, fin, TODAY)['pb']['status'] == 'ok'
     assert market.overlay({'pb': pb}, {**rec, 'equity': -5.0}, fin, TODAY)['pb']['mark'] == 'negative_equity'
     assert market.overlay({'pb': pb}, {**rec, 'equity': None}, fin, TODAY)['pb']['mark'] == 'no_data'
     unpriced = {**pb, 'calculation_status': 'STALE_PRICE', 'inputs': {'issuer_market_cap': None}}

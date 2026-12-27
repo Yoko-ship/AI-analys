@@ -120,7 +120,9 @@ def _on_last_balance(metric: dict, record: dict) -> dict | None:
         return None
     kept = {k: v for k, v in metric.items() if k not in ('limitation_reason', 'computed')}
     sound = equity > 0
-    return {**kept, 'value': cap / (equity * 1e6) if sound else None, 'status': 'ok' if sound else 'negative_equity', 'balance_source': 'record',
+    # Under the row's own rule for an improbable figure: published with its flag, never as a plain one.
+    judged = fundamentals.price_to_book(cap / (equity * 1e6)) if sound else {'value': None, 'status': fundamentals.STATUS_NEGATIVE_EQUITY}
+    return {**kept, **judged, 'balance_source': 'record',
             'calculation_status': 'CALCULATED' if sound else 'NOT_MEANINGFUL', 'financial_period': record['end'], 'inputs': {'issuer_market_cap': cap, 'ending_equity': equity * 1e6}}
 
 

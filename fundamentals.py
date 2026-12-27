@@ -792,6 +792,12 @@ def _flag_range(value: float | None, low: float, high: float, **extra: Any) -> d
     return _metric(value, STATUS_OK, **extra)
 
 
+def price_to_book(value: float) -> dict[str, Any]:
+    """P/B struck elsewhere than `issuer_multiples`, held to the same range."""
+    low, high = (float(x) for x in thresholds()["multiples"]["pb_range"])
+    return _flag_range(value, low, high)
+
+
 def _regression_checks(pe: dict[str, Any], pb: dict[str, Any], ps: dict[str, Any],
                        roe: dict[str, Any], roa: dict[str, Any],
                        net_margin: dict[str, Any],
