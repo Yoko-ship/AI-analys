@@ -559,6 +559,25 @@ def _fin_20(ticker: str, stmt: dict[str, Any]):
 # MUL — does the published multiple survive being recomputed?
 # ===========================================================================
 
+def _profit(ctx: AuditContext, row: dict[str, Any]) -> float | None:
+    """The denominator of a published P/E, derived by the auditor alone. The
+    unified calculation names its months, and only a profit of those months can
+    refute it: the filed statements first, then the raw row where it is of the
+    same ones (the row of IPTB kept a bank's income before expenses as the
+    profit of 2025, that of BRBN stopped at 2024). None: nothing to judge by."""
+    ticker = str(row.get("ticker") or "").upper()
+    fin = ctx.financials.get(ticker) or {}
+    if _unified(ctx):
+        months, classes = (row.get("pe") or {}).get("period"), (ticker, *(str(c).upper() for c in row.get("issuer_classes") or []))
+        filed, fin = (next((store[t] for t in classes if store.get(t)), None) for store in (ctx.statements, ctx.financials))
+        net = ind.profit_over(filed, months)
+        return net if net is not None else ind.twelve_month_profit(fin) if ind.names_months(fin, months) else None
+    net = ind.twelve_month_profit(fin, multiplied=True)
+    if net is None:
+        net = ind.num((fin.get("annual") or {}).get("net_income"))
+    return ind.num(fin.get("net_income")) if net is None else net
+
+
 @check("MUL-01")
 def mul_01(ctx: AuditContext):
     tol = ind.threshold("audit.recompute_tolerance_pct", 0.5)
@@ -567,12 +586,7 @@ def mul_01(ctx: AuditContext):
         if published is None:
             continue
         cap = _value(row.get("market_cap_issuer"))
-        # The denominator the ТЗ orders: twelve months assembled by V1,
-        # re-derived by the auditor's own arithmetic from the raw row.
-        fin = ctx.financials.get(str(row.get("ticker") or "").upper()) or {}
-        net = ind.twelve_month_profit(fin, multiplied=not _unified(ctx))
-        if net is None:
-            net = ind.num((fin.get("annual") or {}).get("net_income")) or ind.num(fin.get("net_income"))
+        net = _profit(ctx, row)
         mine = ind.price_earnings(cap, net)
         gap = ind.relative_gap(mine, published)
         if gap is not None and gap > tol:
@@ -772,16 +786,11 @@ def mul_10(ctx: AuditContext):
     for row in ctx.published_multiples:
         pe = _value(row.get("pe"))
         ticker = str(row.get("ticker") or "").upper()
-        fin = ctx.financials.get(ticker) or {}
         # The sign that matters is the TTM sign: MCBA's FY2024 was a loss while
         # its twelve trailing months earn +160,8 млрд — a published P/E there is
         # correct, and flagging it against the stale annual would blank a right
         # number (ТЗ мультипликаторов, лист 13).
-        net = ind.twelve_month_profit(fin, multiplied=not _unified(ctx))
-        if net is None:
-            net = ind.num((fin.get("annual") or {}).get("net_income"))
-        if net is None:
-            net = ind.num(fin.get("net_income"))
+        net = _profit(ctx, row)
         if net is not None and net <= 0 and pe is not None:
             yield Finding("MUL-10", "при убытке опубликовано число вместо статуса «убыток»",
                           ticker, "pe", None, pe, None, {"net_income": net, "pe": pe})

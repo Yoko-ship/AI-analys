@@ -339,6 +339,39 @@ def twelve_month_profit(fin: dict[str, Any] | None, multiplied: bool = False) ->
     return num(annual.get("net_income")) if whole else None
 
 
+def profit_over(statement: dict[str, Any] | None, months: dict[str, Any] | None) -> float | None:
+    """Net profit in sums of the months a figure names, from the filed statements
+    alone: a full year as filed, or year + this year's − the same months of last
+    year. None where a report of those months is not held."""
+    if not isinstance(months, dict) or not months.get("end"):
+        return None
+    filed = {p.get("period"): num(p.get("net_income")) for p in (statement or {}).get("periods") or []}
+    year, quarter = int(str(months["end"])[:4]), int(str(months["end"])[5:7]) // 3
+    names = [f"{year}A"] if quarter == 4 else [f"{year - 1}A", f"{year}Q{quarter}", f"{year - 1}Q{quarter}"]
+    found = [filed.get(name) for name in names]
+    if any(v is None for v in found):
+        return None
+    return (found[0] if quarter == 4 else found[0] + found[1] - found[2]) * 1e6
+
+
+def names_months(fin: dict[str, Any] | None, months: dict[str, Any] | None) -> bool:
+    """Whether `twelve_month_profit` of the raw row is of the months a figure names."""
+    if not isinstance(fin, dict) or fin.get("year") is None or not isinstance(months, dict) or not months.get("end"):
+        return False
+    year, quarter = int(num(fin.get("year")) or 0), int(num(fin.get("quarter")) or 0)
+    annual, prior = fin.get("annual") or {}, fin.get("prior") or {}
+    if quarter in (0, 4):
+        end = f"{year}-12-31"
+    elif num(annual.get("year")) == year - 1 and num(prior.get("year")) == year - 1 and int(num(prior.get("quarter")) or 0) == quarter and None not in (
+            num(fin.get("net_income")), num(annual.get("net_income")), num(prior.get("net_income"))):
+        end = f"{year}-{('03-31', '06-30', '09-30')[quarter - 1]}"
+    elif annual.get("year") is not None:
+        end = f"{int(num(annual.get('year')))}-12-31"
+    else:
+        return False
+    return end == str(months["end"])[:10]
+
+
 def stale_after(period: Any) -> int:
     """Months a report stays fresh: 18 for a year, 12 for an unfinished one."""
     text = str(period or "").upper()

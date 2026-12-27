@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+import audit
 from catalogue import read_batch, switches
 import catalogue.version as catalogue_version
 from reporting import store as report_store
@@ -23,10 +24,16 @@ MAX_AGE_S = 5 * 60
 OPENED = "HMKB,IPKY,SQBN"
 
 
+def _withheld() -> tuple:
+    """What the auditor's open findings take off the screen: not the run itself,
+    which follows every load of quotes and mostly changes nothing."""
+    return tuple(sorted((ticker, *sorted(fields)) for ticker, fields in audit.blocking_index().items()))
+
+
 def _state() -> tuple[Any, Any]:
     """(the figures and prices, the decisions that withdraw a figure)."""
     return ((catalogue_version.fingerprint(), market_table.prices()),
-            (catalogue_version.reviews(), report_store.publication_state()))
+            (catalogue_version.reviews(), report_store.publication_state(), _withheld()))
 
 
 def shown() -> tuple[dict[str, dict], dict[str, dict]] | None:
