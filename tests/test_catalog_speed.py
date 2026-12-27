@@ -526,6 +526,7 @@ def test_the_table_takes_what_other_processes_read(market, monkeypatch):
         return answers
     monkeypatch.setattr(parallel, "workers", lambda n: 8 if n else 0)
     monkeypatch.setattr(parallel, "each", each)
+    monkeypatch.setattr(market_table.unified_base, "current", dict)  # the records read the filings for themselves
     assert market_table.read()["rows"] == fresh
     assert len(sent) == 71 and market == [], "nothing is read a second time"
 
