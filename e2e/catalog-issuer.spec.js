@@ -182,6 +182,9 @@ async function readsWhole(page,signs){
     const box=await words.boundingBox();
     expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(width);
     expect(box.y).toBeGreaterThanOrEqual(0);expect(box.y+box.height).toBeLessThanOrEqual(height);
+    const bars=await page.evaluate(()=>['.topbar','.uzc .bnav'].map(q=>document.querySelector(q)?.getBoundingClientRect()).map(r=>r?.height?[r.top,r.bottom]:null));
+    if(bars[0])expect(box.y).toBeGreaterThanOrEqual(bars[0][1]);
+    if(bars[1])expect(box.y+box.height).toBeLessThanOrEqual(bars[1][0]);
     expect(box.height).toBeGreaterThan(24);
     expect(await words.evaluate(el=>{const r=el.getBoundingClientRect();return [[.5,.5],[.1,.1],[.9,.1],[.1,.9],[.9,.9]].every(([x,y])=>document.elementFromPoint(r.left+r.width*x,r.top+r.height*y)===el);})).toBe(true);
     await sign.press('Enter');
@@ -189,10 +192,10 @@ async function readsWhole(page,signs){
   }
 }
 
+// Two income lines missing: dashes in both columns of the phone's tiles; two years without them, so the charts say why.
+const withGaps=v=>{for(const code of ['F2010','F2270'])v.lines[code]=v.lines[code].map((x,i)=>i>1&&i<v.lines[code].length-1?x:null);v.hist=v.hist.map(h=>({...h,gm:null,nm:null,roe:null}));if(v.twelve)for(const k of ['gm','nm','roe'])v.twelve.metrics[k]={value:null,status:'no_data',marks:[]};return v;};
 for(const language of ['ru','uz','en'])for(const width of [360,390,1440])test(`the reason behind every dash and «почему» of the overview reads whole (${language}, ${width}px)`,async({page})=>{
-  // Two income lines missing: dashes in both columns of the phone's tiles; two years without them, so the charts say why.
-  const view=v=>{for(const code of ['F2010','F2270'])v.lines[code]=v.lines[code].map((x,i)=>i>1&&i<v.lines[code].length-1?x:null);v.hist=v.hist.map(h=>({...h,gm:null,nm:null,roe:null}));if(v.twelve)for(const k of ['gm','nm','roe'])v.twelve.metrics[k]={value:null,status:'no_data',marks:[]};return v;};
-  await setup(page,{width,language,view});
+  await setup(page,{width,language,view:withGaps});
   const tiles=page.locator('.kpis-8 button.why'),charts=page.locator('.charts .miss button.why');
   await expect(tiles.nth(3)).toBeVisible();await expect(charts.first()).toBeAttached();
   await readsWhole(page,tiles);await readsWhole(page,charts);
@@ -203,6 +206,44 @@ for(const width of [390,1440])test(`every mark of the quality table reads whole,
   const marks=page.locator('button.dqc');
   await expect(marks.first()).toBeVisible();
   await readsWhole(page,marks);
+});
+
+// The words belong to their sign: they follow it, and go when it is out of sight or something else is tapped.
+for(const [func,signs] of [['SUM','.charts .miss button.why'],['DQ','button.dqc']])for(const width of [390,1440])test(`the words of a sign close with it (${func}, ${width}px)`,async({page})=>{
+  await setup(page,{width,func,...(func==='SUM'?{view:withGaps}:{})});
+  await page.setViewportSize({width,height:600}); // low enough for the sign to be scrolled off either end
+  const sign=page.locator(signs).first(),words=page.locator('.dqpop');
+  await expect(sign).toBeVisible();
+  const open=async(one=sign)=>expect(async()=>{
+    if(await one.getAttribute('aria-expanded')!=='true'){await one.evaluate(el=>el.scrollIntoView({block:'center',inline:'end'}));await one.click({timeout:1000}).catch(()=>{});}
+    await expect(one).toHaveAttribute('aria-expanded','true',{timeout:500});
+  }).toPass({timeout:15000});
+  await open();
+  const before=await sign.boundingBox(),from=await words.boundingBox();
+  await page.evaluate(()=>window.scrollBy(0,30));
+  await expect.poll(async()=>Math.round((await words.boundingBox()).y-(await sign.boundingBox()).y)).toBe(Math.round(from.y-before.y));
+  // Under the top bar, then below the screen.
+  for(const where of ['top','bottom']){
+    await open();
+    await sign.evaluate((el,where)=>{const y=el.getBoundingClientRect().top;window.scrollBy(0,where==='top'?y+30:y-innerHeight-30);},where);
+    const y=(await sign.boundingBox()).y;
+    expect(where==='top'?y<0:y>600).toBe(true);
+    await expect(words).toHaveCount(0);
+  }
+  // Swiped out of the strip of charts or the table it sits in.
+  const swiped=await sign.evaluate(el=>{for(let q=el.parentElement;q;q=q.parentElement)if(getComputedStyle(q).overflowX!=='visible'&&q.scrollWidth-q.clientWidth>el.offsetWidth)return true;return false;});
+  if(swiped){
+    await open();
+    await sign.evaluate(el=>{let q=el.parentElement;while(getComputedStyle(q).overflowX==='visible'||q.scrollWidth<=q.clientWidth)q=q.parentElement;q.scrollLeft=q.scrollLeft>0?0:q.scrollWidth;});
+    const seen=await sign.evaluate(el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));});
+    await expect(words).toHaveCount(seen?1:0);
+  }
+  await open();await page.keyboard.press('Escape');await expect(words).toHaveCount(0);
+  await open();await page.keyboard.press('Tab');await expect(words).toHaveCount(0);
+  await open();await words.click();await expect(words).toHaveCount(1);
+  await page.locator('.topbar').click({position:{x:width/2+20,y:4}});await expect(words).toHaveCount(0);
+  const second=page.locator(signs).nth(1);
+  if(await second.count()){await open();await open(second);await expect(words).toHaveCount(1);await expect(sign).toHaveAttribute('aria-expanded','false');}
 });
 
 test('statements, conclusion and dividends read as in the prototype',async({page})=>{

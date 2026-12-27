@@ -13,39 +13,64 @@ import { dated, statementSheet } from './sheets.js';
 import { isTwelve, metricAxis, metricCell, whyMissing, whyNoLine } from './reasons.js';
 import { PART_COLOR, amountIn, axisLabel, bridgeX, kpiSize, nf, perShare, share, signed, whole } from './model.js';
 
-const GAP = 6, EDGE = 8;
+const GAP = 6, EDGE = 8, BARS = '.topbar,.uzc .tabs,.uzc .bnav';
+/** Whether any of the sign can still be seen: not scrolled out of its table or strip, nor under a bar or a pinned column. */
+const inSight = sign => {
+  const r = sign.getBoundingClientRect();
+  return [[.5, .5], [.1, .1], [.9, .1], [.1, .9], [.9, .9]].some(([x, y]) => sign.contains(document.elementFromPoint(r.left + r.width * x, r.top + r.height * y)));
+};
 /**
  * The words that open at a tapped sign. They are drawn on the page itself, not
  * inside the sign: a scrolled table or a strip of charts would cut them off.
- * Under the sign, above it where there is more room, always within the screen.
+ * Under the sign, above it where there is more room, always between the bars.
+ * They go with their sign: once it is scrolled out of sight, they close.
  */
-export function Popover({ children }) {
+function Popover({ children, onClose }) {
   const mark = React.useRef(null), box = React.useRef(null), [page, setPage] = React.useState(null);
   React.useLayoutEffect(() => setPage(mark.current.closest('.uzc') || document.body), []);
   React.useLayoutEffect(() => {
     if (!page) return undefined;
+    const sign = mark.current.parentElement;
     const place = () => {
-      const el = box.current, sign = mark.current.parentElement.getBoundingClientRect(), { clientWidth, clientHeight } = document.documentElement;
+      const el = box.current, r = sign.getBoundingClientRect(), { clientWidth, clientHeight } = document.documentElement;
+      let top = 0, bottom = clientHeight;
+      for (const bar of document.querySelectorAll(BARS)) {
+        const b = bar.getBoundingClientRect();
+        if (!b.height) continue;
+        if (b.top + b.bottom < r.top + r.bottom) top = Math.max(top, b.bottom); else bottom = Math.min(bottom, b.top);
+      }
       el.style.maxHeight = '';
-      const below = clientHeight - EDGE - sign.bottom - GAP, above = sign.top - GAP - EDGE, up = el.offsetHeight > below && above > below;
+      const below = bottom - EDGE - r.bottom - GAP, above = r.top - GAP - EDGE - top, up = el.offsetHeight > below && above > below;
       el.style.maxHeight = `${Math.max(up ? above : below, 0)}px`;
-      el.style.top = `${up ? sign.top - GAP - el.offsetHeight : sign.bottom + GAP}px`;
-      el.style.left = `${Math.max(EDGE, Math.min(clientWidth - EDGE - el.offsetWidth, sign.left + (sign.width - el.offsetWidth) / 2))}px`;
+      el.style.top = `${up ? r.top - GAP - el.offsetHeight : r.bottom + GAP}px`;
+      el.style.left = `${Math.max(EDGE, Math.min(clientWidth - EDGE - el.offsetWidth, r.left + (r.width - el.offsetWidth) / 2))}px`;
     };
     place();
-    const moved = e => { if (e.target !== box.current) place(); };
-    window.addEventListener('scroll', moved, true); window.addEventListener('resize', place);
-    return () => { window.removeEventListener('scroll', moved, true); window.removeEventListener('resize', place); };
-  }, [page]);
-  return <><i ref={mark} style={{ display: 'none' }} />{page && createPortal(<span ref={box} className="dqpop" role="tooltip">{children}</span>, page)}</>;
+    // Moved along first: left where they were, the words themselves could cover the sign.
+    const moved = e => { if (e.target === box.current) return; place(); if (!inSight(sign)) onClose(); };
+    // The end of a tap, not its start: a swipe begins with a touch too, and Safari gives a tapped button no focus to lose.
+    const tapped = e => { if (!sign.contains(e.target) && !box.current?.contains(e.target)) onClose(); };
+    const key = e => { if (e.key === 'Escape') onClose(); };
+    const on = [[window, 'scroll', moved], [window, 'resize', moved], [document, 'pointerup', tapped], [document, 'keydown', key]];
+    on.forEach(([at, what, f]) => at.addEventListener(what, f, true));
+    return () => on.forEach(([at, what, f]) => at.removeEventListener(what, f, true));
+  }, [page, onClose]);
+  // A press on the words neither takes the focus from the sign nor counts as a tap on it.
+  return <><i ref={mark} style={{ display: 'none' }} />{page && createPortal(<span ref={box} className="dqpop" role="tooltip"
+    onMouseDown={e => e.preventDefault()} onClick={e => e.stopPropagation()}>{children}</span>, page)}</>;
+}
+
+/** A sign whose words open at a tap: one at a time, closed by a second tap, a tap elsewhere, Escape or Tab. */
+export function Sign({ text, label = text, className, style, children }) {
+  const [open, setOpen] = React.useState(false), close = React.useCallback(() => setOpen(false), []);
+  return <button type="button" className={className} style={style} title={text} aria-label={label} aria-expanded={open}
+    onClick={() => setOpen(o => !o)} onBlur={close}>{children}{open && <Popover onClose={close}>{text}</Popover>}</button>;
 }
 
 /** A dash or a mark that says why: the words on hover, and on a tap where there is none. */
 export function Why({ text, children, className = '' }) {
-  const [open, setOpen] = React.useState(false);
   if (!text) return children;
-  return <button type="button" className={`why ${className}`} title={text} aria-label={typeof children === 'string' ? `${children}: ${text}` : text} aria-expanded={open}
-    onClick={() => setOpen(o => !o)} onBlur={() => setOpen(false)} onKeyDown={e => { if (e.key === 'Escape') setOpen(false); }}>{children}{open && <Popover>{text}</Popover>}</button>;
+  return <Sign text={text} label={typeof children === 'string' ? `${children}: ${text}` : text} className={`why ${className}`}>{children}</Sign>;
 }
 
 /** The company's eight figures: the tiles rise in turn and their numbers count up, once for each company. */
