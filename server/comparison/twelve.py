@@ -56,6 +56,7 @@ def lay(cells: dict[str, dict], record: dict, item: dict | None, end: str) -> di
 
 # A comparison cell and its line in the record's checked rows.
 LINES = {'net_profit': 'net_income', 'revenue': 'revenue', 'assets': 'total_assets', 'equity': 'total_equity', 'total_liabilities': 'total_liabilities'}
+OF_BALANCE = {'debt_to_equity': ('total_liabilities', 'total_equity', 'total_assets'), 'pb': ('total_equity',), 'bvps': ('total_equity',)}
 
 
 def settle(cells: dict[str, dict], record: dict | None, end: str) -> dict[str, dict]:
@@ -63,8 +64,14 @@ def settle(cells: dict[str, dict], record: dict | None, end: str) -> dict[str, d
     shown = {field: cells[key]['value'] / 1000 for key, field in LINES.items() if (cells.get(key) or {}).get('value') is not None}
     changed = checked.differing(shown, record, end)
     laid = {**cells, **{key: {**cells[key], 'value': changed[field] * 1000} for key, field in LINES.items() if field in shown and changed.get(field) is not None}}
-    return {**laid, **{key: _cell(cells[key], None, status.REPORT_ERROR, [status.REPORT_ERROR], None, refuted=checked.why_refused(record, field, end))
-                       for key, field in LINES.items() if key in cells and checked.refuses_line(record, field, end)}}
+    gone = {key: (field,) for key, field in LINES.items() if key in cells and checked.refuses_line(record, field, end)}
+    # A ratio of the same balance that could not be struck is a dash for the refused line's reason, not for want of data.
+    gone |= {key: refused for key, fields in OF_BALANCE.items()
+             if key in cells and cells[key].get('value') is None and cells[key].get('status') != 'not_applicable'
+             and (refused := [f for f in fields if checked.refuses_line(record, f, end)])}
+    return {**laid, **{key: _cell(cells[key], None, status.REPORT_ERROR, [status.REPORT_ERROR], None,
+                                  refuted='filings' if any(checked.why_refused(record, f, end) == 'filings' for f in fields) else 'line')
+                       for key, fields in gone.items()}}
 
 
 def _refused_multiples(cells: dict[str, dict], record: dict | None, period: dict | None, *days: str) -> dict[str, dict]:
