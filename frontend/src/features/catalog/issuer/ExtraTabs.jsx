@@ -1,6 +1,6 @@
 /** «Оценка», «Дивиденды», «Отчёты», «Новости» and «Качество данных». */
 import React from 'react';
-import { ExcelButton, EmptyCard, MONTHS, Menu, Seg } from './common.jsx';
+import { ExcelButton, EmptyCard, MONTHS, Menu, Seg, Popover } from './common.jsx';
 import { PeersPending } from './BankTabs.jsx';
 import { lang, t, tn } from './i18n.js';
 import { headed, perShareColumn, perShareIn } from './sheets.js';
@@ -215,7 +215,7 @@ function DqCell({ hits, have, row }) {
   hits = hits.filter(x => x.lvl !== 'info' || row !== 'filing');
   if (!hits.length) return <span className="dqc" style={{ '--dc': 'var(--success)' }} aria-label={t('нет расхождений')}>✓</span>;
   const top = hits.slice().sort((x, y) => rank[y.lvl] - rank[x.lvl])[0], text = hits.map(x => x.txt).join('\n');
-  return <button type="button" className="dqc" style={{ '--dc': DQC[top.lvl] }} title={text} aria-label={text} aria-expanded={open} onClick={() => setOpen(o => !o)}>{top.lvl === 'block' ? '✕' : top.lvl === 'warn' ? '!' : 'i'}{open && <span className="dqpop" role="tooltip">{text}</span>}</button>;
+  return <button type="button" className="dqc" style={{ '--dc': DQC[top.lvl] }} title={text} aria-label={text} aria-expanded={open} onClick={() => setOpen(o => !o)}>{top.lvl === 'block' ? '✕' : top.lvl === 'warn' ? '!' : 'i'}{open && <Popover>{text}</Popover>}</button>;
 }
 
 export function QualityTab({ ctx }) {

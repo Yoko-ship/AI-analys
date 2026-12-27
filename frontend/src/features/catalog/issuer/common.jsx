@@ -10,12 +10,29 @@ import { dated, statementSheet } from './sheets.js';
 import { isTwelve, metricAxis, metricCell, whyMissing, whyNoLine } from './reasons.js';
 import { PART_COLOR, amountIn, axisLabel, bridgeX, kpiSize, nf, perShare, share, signed, whole } from './model.js';
 
+/** The words that open under a tapped sign, moved sideways as far as it takes to stay on the screen and inside a scrolled table. */
+export function Popover({ children }) {
+  const box = React.useRef(null);
+  React.useLayoutEffect(() => {
+    const el = box.current, r = el.getBoundingClientRect();
+    let left = 0, right = document.documentElement.clientWidth;
+    for (let up = el.parentElement; up; up = up.parentElement) {
+      if (getComputedStyle(up).overflowX === 'visible') continue;
+      const edge = up.getBoundingClientRect();
+      left = Math.max(left, edge.left); right = Math.min(right, edge.right);
+    }
+    const shift = Math.max(left + 8 - r.left, Math.min(0, right - 8 - r.right));
+    el.style.setProperty('--shift', `${shift}px`);
+  }, []);
+  return <span ref={box} className="dqpop" role="tooltip">{children}</span>;
+}
+
 /** A dash or a mark that says why: the words on hover, and on a tap where there is none. */
 export function Why({ text, children, className = '' }) {
   const [open, setOpen] = React.useState(false);
   if (!text) return children;
   return <button type="button" className={`why ${className}`} title={text} aria-label={typeof children === 'string' ? `${children}: ${text}` : text} aria-expanded={open}
-    onClick={() => setOpen(o => !o)} onBlur={() => setOpen(false)} onKeyDown={e => { if (e.key === 'Escape') setOpen(false); }}>{children}{open && <span className="dqpop" role="tooltip">{text}</span>}</button>;
+    onClick={() => setOpen(o => !o)} onBlur={() => setOpen(false)} onKeyDown={e => { if (e.key === 'Escape') setOpen(false); }}>{children}{open && <Popover>{text}</Popover>}</button>;
 }
 
 export function Kpi({ label, value, unit, negative = false, why = null }) {
