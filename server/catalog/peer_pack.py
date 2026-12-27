@@ -117,6 +117,11 @@ def build() -> dict[str, Any]:
     return _pack.get(*_state())
 
 
+def current() -> dict[str, Any]:
+    """`build` that waits for a filing being read in, for what is kept (server.last_good)."""
+    return _pack.get(*_state(), current=True)
+
+
 def _state():
     return fingerprint(), reviews()
 

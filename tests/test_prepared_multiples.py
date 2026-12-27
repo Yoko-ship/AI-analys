@@ -55,6 +55,7 @@ def source(monkeypatch, tmp_path):
     stand_in = Source()
     # What is prepared once is tested here, not the unified figures laid over it.
     monkeypatch.setattr(unified_base, "read", dict)
+    monkeypatch.setattr(unified_base, "current", dict)
     monkeypatch.setattr(board, "_cached_market_board", stand_in.board)
     monkeypatch.setattr(securities_catalog, "get_securities_map", lambda: {
         t: {"ticker": t, "name": t, "type": "stock", "shares_outstanding": 1_000_000} for t in ("ACME", "OTHER")})

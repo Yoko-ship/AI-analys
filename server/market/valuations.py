@@ -55,8 +55,10 @@ async def _market_inputs() -> dict[str, Any]:
 
 
 def read_inputs(shares: dict[str, Any], bonds: dict[str, Any]) -> dict[str, Any]:
-    """`_market_inputs` for boards already at hand. Blocking."""
-    return _combine(shares, bonds, *(read() for read in _stored_inputs()))
+    """`_market_inputs` for boards already at hand, for the answer that is kept:
+    it waits for the records of a new filing. Blocking."""
+    *stored, _ = _stored_inputs()
+    return _combine(shares, bonds, *(read() for read in (*stored, unified_base.current)))
 
 
 def _combine(shares, bonds, securities, financials, ratios, listings, stats, records=None) -> dict[str, Any]:

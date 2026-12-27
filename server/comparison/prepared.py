@@ -31,11 +31,13 @@ def _state() -> tuple[Any, Any]:
 
 def shown() -> tuple[dict[str, dict], dict[str, dict]] | None:
     """({ticker: record}, {ticker: the market's multiples}), None under the old
-    calculation. Blocking, for a worker thread."""
+    calculation. Both as of now: the comparison is kept, and one made of last
+    quarter's records and a new filing would agree with no page. Blocking, for
+    a worker thread."""
     if not switches.unified():
         return None
-    items = asyncio.run(multiples.aread()).get("items") or []
-    return unified_base.read(), {i["ticker"]: i for i in items}
+    items = asyncio.run(multiples.prepare(current=True)).get("items") or []
+    return unified_base.current(), {i["ticker"]: i for i in items}
 
 
 def compared(tickers: Any, period: str, standard: str, scope: str) -> dict[str, Any]:

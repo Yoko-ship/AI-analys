@@ -339,14 +339,15 @@ def multiples_shown(ticker: str, market: dict, digest: str) -> dict[str, Any]:
 
 def compare(ticker: str, ccy: str = 'UZS', market: dict | None = None, market_key: str = '') -> dict[str, Any]:
     ticker, key = ticker.upper(), peer_pack.fingerprint()
-    pack = peer_pack.build()
+    pack, made_of = peer_pack.build(), unified_base.stamp()
+    records = unified_base.read()
 
     def build():
         co, kind = _own(ticker, key)
         if co is None:
             return {'ok': True, 'kind': kind, 'supported': False}
         issuers = pack.get('issuers') or {}
-        group, sectors, meta, records = {}, {}, {}, unified_base.read()
+        group, sectors, meta = {}, {}, {}
         for t, iss in issuers.items():
             group[t] = issuer_model.Issuer(t, iss['kind'], co.grid, issuer_model.series(iss['kind'], co.grid, iss['columns'], iss['lines']))
             group[t].twelve = records.get(t)
@@ -369,7 +370,7 @@ def compare(ticker: str, ccy: str = 'UZS', market: dict | None = None, market_ke
         view['sector'] = sector
         return {'ok': True, 'supported': True, 'ccy': ccy, 'market': bool(market), **view}
 
-    return _cached(('compare', key, pack.get('version'), ticker, ccy, market_key, _cbu_stamp()), build)
+    return _cached(('compare', key, pack.get('version'), made_of, ticker, ccy, market_key, _cbu_stamp()), build)
 
 
 def _cbu_stamp():

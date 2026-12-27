@@ -11,6 +11,10 @@ one background thread builds the next. A failed rebuild leaves it in place and
 the next reader starts another. `floor` names what must never be served late,
 such as the periods an administrator has withdrawn. Readers share the object:
 never edit it.
+
+An answer that is itself kept must not be made of one that is behind: the mix
+would then be kept as current. Such a build asks with `current=True` and waits
+for the successor, while its own readers go on with the answer they have.
 """
 from __future__ import annotations
 
@@ -62,7 +66,7 @@ class LastGood:
     def _usable(self, floor: Any) -> bool:
         return self._value is not _EMPTY and self._floor == floor and now() - self._current <= self._max_stale
 
-    def _read(self, key: Any, floor: Any, arrived: int) -> tuple[Any, Future | None]:
+    def _read(self, key: Any, floor: Any, arrived: int, current: bool = False) -> tuple[Any, Future | None]:
         """(what can be served now or _EMPTY, the build to wait for if nothing can)."""
         with self._lock:
             at = now()
@@ -81,27 +85,32 @@ class LastGood:
                 threading.Thread(target=self._run, args=(build, self._started + 1, key, floor), name="last-good", daemon=True).start()
                 self._started += 1
                 self._pending = build
-            return (self._value, None) if self._usable(floor) else (_EMPTY, self._pending)
+            return (self._value, None) if self._usable(floor) and not current else (_EMPTY, self._pending)
+
+    @property
+    def kept_for(self) -> Any:
+        """The key of the result now served: part of the key of what is made of it."""
+        return self._key
 
     def peek(self, floor: Any = None) -> Any | None:
         """What would be served without waiting, or None. Starts nothing."""
         with self._lock:
             return self._value if self._usable(floor) else None
 
-    def get(self, key: Any = None, floor: Any = None) -> Any:
+    def get(self, key: Any = None, floor: Any = None, *, current: bool = False) -> Any:
         arrived = self._started
         while True:
-            value, build = self._read(key, floor, arrived)
+            value, build = self._read(key, floor, arrived, current)
             if build is None:
                 return value
             # Round again: the build under way may have begun before `floor` changed.
             build.result()
 
-    async def aget(self, key: Any = None, floor: Any = None) -> Any:
+    async def aget(self, key: Any = None, floor: Any = None, *, current: bool = False) -> Any:
         """`get` for a request: any number may wait without holding a thread."""
         arrived = self._started
         while True:
-            value, build = self._read(key, floor, arrived)
+            value, build = self._read(key, floor, arrived, current)
             if build is None:
                 return value
             await asyncio.wrap_future(build)

@@ -69,9 +69,26 @@ _records = LastGood(_build)
 
 
 def read() -> dict[str, dict]:
-    """{ticker of any class: record}. Blocking."""
-    pack = peer_pack.build()
-    return _records.get((pack.get('version'), fingerprint(), today()), reviews())
+    """{ticker of any class: record}. Blocking.
+
+    While the pack is behind the filings the last records stand: made anew they
+    would join the new statement row to the old columns (UZTL: ROE 54.49)."""
+    pack, filed, decided = peer_pack.build(), fingerprint(), reviews()
+    if pack.get('version') != filed and (kept := _records.peek(decided)) is not None:
+        return kept
+    return _records.get((pack.get('version'), filed, today()), decided)
+
+
+def current() -> dict[str, dict]:
+    """`read` that waits for a filing being read in: for an answer that is
+    itself kept, which must not outlive the records it was made of. Blocking."""
+    pack = peer_pack.current()
+    return _records.get((pack.get('version'), fingerprint(), today()), reviews(), current=True)
+
+
+def stamp() -> Any:
+    """Names the records `read` serves. Taken before them, a key of what is made of them."""
+    return _records.kept_for
 
 
 def peek() -> dict[str, dict] | None:

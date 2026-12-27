@@ -102,14 +102,15 @@ def _restored(state: tuple[str, str]) -> dict[str, Any] | None:
 _prepared = LastGood(_build, max_age=MAX_AGE_S)
 
 
-async def prepare() -> dict[str, Any]:
-    """The current answer, or the last one while its successor is prepared.
-    Shared by every reader, never edit it."""
+async def prepare(*, current: bool = False) -> dict[str, Any]:
+    """The current answer, or the last one while its successor is prepared
+    (`current` waits for that). Shared by every reader, never edit it."""
     global _boards
     audit, reviews = await asyncio.to_thread(_state)
     _boards = boards = tuple(await asyncio.gather(
         market_board._cached_market_board("stock"), market_board._cached_market_board("bond")))
-    return await _prepared.aget((boards, audit, catalogue_ratios.revision()), reviews)
+    filed = await asyncio.to_thread(catalogue_version.fingerprint)  # a new filing at once, not a minute later
+    return await _prepared.aget((boards, audit, catalogue_ratios.revision(), filed), reviews, current=current)
 
 
 async def aread() -> dict[str, Any]:
