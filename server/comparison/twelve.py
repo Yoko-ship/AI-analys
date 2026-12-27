@@ -118,6 +118,14 @@ def _mean(now, before):
     return (now + before) / 2 if before else now
 
 
+def _sales_period(fin: dict, flows: dict, last: dict) -> dict | None:
+    """The twelve months, or the full year, the revenue of `fin` was counted over."""
+    if flows['methods'].get('revenue') == 'ttm':
+        return {'kind': 'ttm', 'year': int(fin['year']), 'end': periods.row_end(fin).isoformat()}
+    year = int(fin['year']) - 1
+    return {'kind': 'last_year', 'year': year, 'end': date(year, 12, 31).isoformat()} if last.get('revenue') is not None else None
+
+
 def earlier(cells: dict[str, dict], fin: dict, before: dict | None, record: dict | None = None) -> dict[str, dict]:
     """An unfinished period that is not the issuer's latest. `fin` is its row
     with the `annual` and `prior` companions, `before` the full year two back."""
@@ -131,6 +139,8 @@ def earlier(cells: dict[str, dict], fin: dict, before: dict | None, record: dict
     else:
         base = {'kind': 'last_year', 'year': year - 1, 'end': date(year - 1, 12, 31).isoformat()} if last.get('net_income') is not None else None
         profit, now, then = last.get('net_income'), last, before or {}
+    # P/S has months of its own: the year's profit may be refused while its revenue stands (UZMK 2025).
+    sales = _sales_period(fin, flows, last)
     out = dict(cells)
     for key, field in RETURNS.items():
         if key not in cells:
@@ -146,9 +156,9 @@ def earlier(cells: dict[str, dict], fin: dict, before: dict | None, record: dict
     for key in ('pe', 'ps'):
         if key in cells and cells[key].get('estimate'):
             out[key] = _cell(cells[key], None, status.NO_DATA, [], None)
-        elif key in cells and base and cells[key].get('value') is not None:
+        elif key in cells and (months := base if key == 'pe' else sales) and cells[key].get('value') is not None:
             judged = status.judge(key, cells[key]['value'])
-            out[key] = _cell(cells[key], judged['value'], judged['status'], judged['marks'], base, cells[key].get('formula'))
+            out[key] = _cell(cells[key], judged['value'], judged['status'], judged['marks'], months, cells[key].get('formula'))
     if 'pe' in cells and profit is not None and profit < 0:
         out['pe'] = _cell(cells['pe'], None, status.LOSS, [status.LOSS], base)
     # Twelve months and the full year that stands for them both take last year's annual report.

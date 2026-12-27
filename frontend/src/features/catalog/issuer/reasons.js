@@ -118,7 +118,8 @@ export function whyMissing(co, k, i) {
   if (k === 'gm' && missing === 'F2030') return t('Компания не выделяет себестоимость продаж в отчёте. Показатель посчитать нельзя.');
   if (k === 'ic' && (missing === 'F2180' || (!missing && !co.g('F2180', i)))) return t('В отчёте за {p} нет процентных расходов, поэтому покрытие процентов не считается', { p });
   if (missing) return absent(co, missing, i);
-  const zero = lines.find(code => at(code, i) === 0);
+  // A zero in the demand line breaks the split of deposits its share is taken of (GRBK 2024).
+  const zero = [...lines, ...(k === 'tdsh' ? ['DD'] : [])].find(code => at(code, i) === 0);
   if (zero) return t('В отчёте за {p} в строке «{line}» стоит ноль', { p, line: lineName(co, zero) });
   return t('Для этого показателя в отчёте за {p} не хватает данных', { p });
 }

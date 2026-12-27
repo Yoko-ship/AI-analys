@@ -164,3 +164,8 @@ test('growth beside a balance a check took off names that balance, not absent fi
   co.checked = [1, 7831, 9726, 12895].map(DEP => ({ bal: true, DEP, NL: 5 }));
   assert.match(whyMissing(co, 'dg', 2), /^Не с чем сравнить: баланс за .+ не сходится$/);
 });
+
+test('a deposit split broken by a zero demand line names that line (GRBK 2024)', () => {
+  const co = cbsk({ kind: 'bank', bad: {}, spoiled: {}, held: {}, twelve: undefined, lines: { E: [5, 5, 5, 5], TD: [3, 3, 3, 3], DEP: [9, 9, 9, 9], DD: [4, 4, 0, 4] } });
+  assert.equal(whyMissing(co, 'tdsh', 2), 'В отчёте за 2022 в строке «Депозиты до востребования» стоит ноль');
+});

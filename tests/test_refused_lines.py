@@ -177,3 +177,9 @@ def test_a_chosen_years_table_has_the_catalogues_figures_of_that_year():
     assert (got['roe'], got['roa'], got['pe'], got['ep'], got['pb']) == (57.03, None, None, None, 1.2)
     assert got['marks']['roa']['status'] == 'incomparable' and got['marks']['pe']['value'] == 3637.0 and got['marks']['pe']['status'] == 'over_100' and 'gross_margin' not in got['marks']
     assert earlier['roe'] == 48.05, 'a year the catalogue has no column for keeps its own'
+
+
+def test_price_to_sales_is_named_by_the_months_of_its_revenue():
+    fin = {'year': 2026, 'quarter': 1, 'net_income': 116.0, 'revenue': 1300.0, 'annual': {'year': 2025, 'quarter': 0, 'net_income': None, 'revenue': 6095.0}, 'prior': {'year': 2025, 'quarter': 1, 'net_income': 10.0, 'revenue': 1500.0}}
+    got = twelve.earlier({'ps': {'value': 0.94, 'base_period': '2025 + 3M'}, 'pe': {'value': None}}, fin, None, RECORD)
+    assert got['ps']['value'] == 0.94 and got['ps']['twelve'] == {'kind': 'ttm', 'year': 2026, 'end': '2026-03-31'} and got['pe']['mark'] == 'report_error'
