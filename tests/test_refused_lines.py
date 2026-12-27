@@ -5,8 +5,9 @@ from datetime import date
 import pytest
 
 from server.catalog import issuer_lines, issuer_model, issuer_service, issuer_twelve, peer_pack
+from server.company import checked_history
 from server.comparison import twelve
-from server.metrics import checked, market
+from server.metrics import checked, market, screener
 
 TODAY = date(2026, 12, 27)
 DAY = '2026-09-30'
@@ -104,3 +105,64 @@ def test_the_page_and_the_pack_read_one_set_of_lines(monkeypatch):
     assert pack.g('F1400', 4) == pytest.approx(137385.868) and issuer_model.held_lines(pack) == issuer_model.held_lines(page) == {'F2270': [5]}
     sent = peer_pack.with_audit({'issuers': {'BIOK': packed}, 'unlisted': {}})['issuers']['BIOK']
     assert not {'twelve', 'refuted', 'reasons'} & set(sent)
+
+
+def _history(periods, gaps=(), **series):
+    money = {k: {'unit': 'UZS', 'money': True, 'values': dict(zip(periods, v))} for k, v in series.items() if k != 'net_margin'}
+    margin = {'net_margin': {'unit': '%', 'money': False, 'derived': True, 'values': dict(zip(periods, series['net_margin']))}} if 'net_margin' in series else {}
+    return {'periods': list(periods), 'series': {**money, **margin}, 'data_gaps': list(gaps), 'availability': 'AVAILABLE'}
+
+
+def test_the_report_history_has_no_refused_line_and_nothing_counted_from_it():
+    data = _history(['2024', '2025'], net_profit=[348e9, 284e9], net_revenue=[7441e9, 6095e9], net_margin=[4.7, 4.66], profit_before_tax=[400e9, 300e9])
+    data['series']['roe'] = {'unit': '%', 'filed': True, 'values': {'2024': 6.0, '2025': 4.7}}
+    record = {**RECORD, 'refused_lines': {'2025-12-31': ['net_income', 'profit_before_tax']}}
+    got = checked_history.withhold(checked_history.lay(data, record), record)
+    shown = {k: sorted(s['values']) for k, s in got['series'].items()}
+    assert shown == {'net_profit': ['2024'], 'net_revenue': ['2024', '2025'], 'net_margin': ['2024'], 'profit_before_tax': ['2024'], 'roe': ['2024']}
+    assert got['data_gaps'] == [{'period': '2025', 'code': 'LINE_CHECK_FAILED', 'fields': ['net_margin', 'net_profit', 'profit_before_tax', 'roe']}]
+    assert checked_history.withhold(_history(['2025'], net_profit=[1.0]), None)['data_gaps'] == []
+
+
+def test_the_report_history_takes_the_checked_amounts():
+    """DORI 2023: ten times too small, without a balance; the checked lines come from a balance that adds up."""
+    record = {'kind': 'industry', 'checked': {'2023-12-31': {'net_income': 8211158.0, 'revenue': 282082443.0, 'gross_profit': 25140000.0, 'total_assets': 474336579.0, 'total_equity': 155469012.0, 'operating_income': 5.0}}}
+    data = _history(['2023', '2024'], [{'period': '2023', 'code': 'MISSING_FINANCIAL_FIELDS', 'fields': ['total_assets', 'total_equity']}],
+                    net_profit=[77456250.0, 5e9], net_revenue=[28080786620.0, 9e9], gross_profit=[5060999500.0, 1e9], total_assets=[None, 1e9], net_margin=[0.2758, 55.0], operating_expenses=[4.04e9, 1e9])
+    del data['series']['total_assets']['values']['2023']
+    got = checked_history.lay(data, record)
+    at = {k: s['values'].get('2023') for k, s in got['series'].items()}
+    assert (at['net_profit'], at['net_revenue'], at['total_assets'], at['operating_expenses']) == (8211158e3, 282082443e3, 474336579e3, None)
+    assert at['net_margin'] == pytest.approx(2.9109, abs=1e-3) and 'operating_income' not in got['series'], 'a form without the line is not given one'
+    assert got['data_gaps'] == [{'period': '2023', 'code': 'MISSING_FINANCIAL_FIELDS', 'fields': ['total_equity']}] and got['series']['net_profit']['values']['2024'] == 5e9
+
+
+def test_a_quarter_goes_with_either_of_the_totals_it_is_the_difference_of():
+    record = {**RECORD, 'checked': {'2026-06-30': {'net_income': 9.0, 'total_assets': 7e6}}, 'refused_lines': {'2026-06-30': ['net_income']}}
+    data = _history(['2026Q1', '2026Q2', '2026Q3'], net_profit=[1e9, 2e9, 3e9], total_assets=[5e9, 6e9, 8e9])
+    got = checked_history.withhold(checked_history.lay(data, record), record)
+    assert got['series']['net_profit']['values'] == {'2026Q1': 1e9} and got['series']['total_assets']['values'] == {'2026Q1': 5e9, '2026Q2': 7e9, '2026Q3': 8e9}
+
+
+def test_a_banks_total_income_is_not_replaced_by_its_interest_income():
+    record = {'kind': 'bank', 'checked': {'2025-12-31': {'net_income': 5e6, 'revenue': 7e6}}, 'refused_ends': ['2024-12-31']}
+    data = _history(['2024', '2025'], net_profit=[1e9, 5e9], net_revenue=[8e9, 9e9], interest_income=[6e9, 6e9], total_assets=[3e9, 4e9])
+    got = checked_history.withhold(checked_history.lay(data, record), record)
+    assert got['series']['net_revenue']['values']['2025'] == 9e9 and got['series']['interest_income']['values']['2025'] == 7e9
+    assert got['series']['total_assets']['values'] == {'2025': 4e9}, 'a balance the site refuses is not shown here either'
+
+
+def test_a_chosen_years_table_strikes_nothing_on_a_refused_line():
+    row = {'ticker': 'UZIR', 'period': '2025', 'pe': 3694.0, 'roe': 0.06, 'net_profit': 5.6e8, 'ps': 1.4, 'revenue': 1.4e12}
+    got = screener.of_year({'rows': [row, {**row, 'period': '2024'}]}, {'UZIR': RECORD})['rows']
+    assert (got[0]['pe'], got[0]['roe'], got[0]['net_profit'], got[0]['ps']) == (None, None, None, 1.4)
+    assert got[0]['marks']['pe']['status'] == 'report_error' and got[0]['marks']['pe']['refuted'] == 'line' and got[1]['pe'] == 3694.0
+
+
+def test_an_earlier_periods_margin_is_of_twelve_months():
+    fin = {'year': 2025, 'quarter': 3, 'net_income': 30.0, 'revenue': 100.0, 'annual': {'year': 2024, 'quarter': 0, 'net_income': 20.0, 'revenue': 200.0}, 'prior': {'year': 2024, 'quarter': 3, 'net_income': 10.0, 'revenue': 150.0}}
+    cells = {'net_margin': {'value': 30.0, 'unit': '%'}, 'net_profit': {'value': 1.0}}
+    got = twelve.earlier(cells, fin, None, {'metrics': {'nm': {}}})['net_margin']
+    assert got['value'] == pytest.approx(40 / 150 * 100) and got['twelve']['kind'] == 'ttm'
+    last = twelve.earlier(cells, {**fin, 'prior': None}, None, {'metrics': {'nm': {}}})['net_margin']
+    assert last['value'] == pytest.approx(10.0) and last['twelve'] == {'kind': 'last_year', 'year': 2024, 'end': '2024-12-31'}

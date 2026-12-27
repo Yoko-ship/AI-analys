@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
+from server.metrics.checked import refuses_line
 from server.metrics.refused import end_of, judge, refuses
 from unified import status
 
@@ -48,7 +49,7 @@ def row_of(row: dict[str, Any], item: dict | None, record: dict, end: str | None
         pe = item.get('pe') or {}
         if 'mark' in pe:  # earnings to price: the same figure turned over, under the same words
             aside = (status.counted(pe) or pe['mark'] == status.OVER_100) and pe.get('value') is not None and over_others('ep', pe.get('period'))
-            put('ep', 100 / pe['value'] if pe.get('value') else None, 'other_period' if aside else pe['mark'], status.counted(pe) and not aside, None,
+            put('ep', 100 / pe['value'] if pe.get('value') else None, 'other_period' if aside else pe['mark'], status.counted(pe) and not aside, None if aside else pe.get('refuted'),
                 () if aside else pe.get('marks') or (), None if aside else pe.get('period'))
     for field, code in FIELDS.items():
         judged = record['metrics'].get(code)
@@ -82,6 +83,7 @@ def overlay(table: dict[str, Any], payload: dict[str, Any], records: dict[str, d
 
 
 # What a year's own table strikes on that year's balance.
+ON_LINE = {'net_income': ('pe', 'ep', 'roe', 'roa', 'net_profit'), 'revenue': ('ps', 'gross_margin', 'operating_margin', 'gross_markup', 'revenue'), 'gross_profit': ('gross_margin', 'gross_markup'), 'operating_income': ('operating_margin',)}
 ON_BALANCE = ('roe', 'roa', 'pb', 'nim', 'cost_of_risk', *AT_DATE)
 
 
@@ -93,5 +95,9 @@ def of_year(table: dict[str, Any], records: dict[str, dict]) -> dict[str, Any]:
         day = end_of(row.get('period'))
         held = [f for f in ON_BALANCE if row.get(f) is not None] if refuses(record, day) else []
         mark = {'value': None, 'status': status.REPORT_ERROR, 'refuted': 'balance', 'end': day}
-        return {**row, **dict.fromkeys(held), 'marks': {**(row.get('marks') or {}), **{f: mark for f in held}}} if held else row
+        marks = {f: mark for f in held}
+        for line, fields in ON_LINE.items():
+            if refuses_line(record, line, day):
+                marks.update({f: {**mark, 'refuted': 'line'} for f in fields if f in row})
+        return {**row, **dict.fromkeys(marks), 'marks': {**(row.get('marks') or {}), **marks}} if marks else row
     return {**table, 'rows': [one(row) for row in table.get('rows') or []]}

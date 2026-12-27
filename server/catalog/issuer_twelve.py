@@ -214,7 +214,7 @@ def with_held(raw: dict | None, co: m.Issuer) -> dict | None:
         return None
     held = {day: set(lines) for day, lines in (raw.get('held') or {}).items()}
     for code, at in m.held_lines(co).items():
-        if code in _READ[co.kind if co.kind == 'bank' else 'industry']:
+        if code in _READ['bank'] if co.kind == 'bank' else code.startswith('F2'):
             for i in at:
                 held.setdefault(co.grid['keys'][i].removeprefix('asof:'), set()).add(code)
     return {**raw, 'held': {day: sorted(lines) for day, lines in held.items()}}

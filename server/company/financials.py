@@ -15,7 +15,9 @@ import catalogue.fields as catalogue_fields
 import catalogue.filings as catalogue_filings
 import catalogue.periods as catalogue_periods
 import catalogue.snapshots as catalogue_snapshots
+from server.company import checked_history
 from server.company.quality_marks import RATIO_INPUTS
+from server.metrics import checked
 import catalogue.evidence as catalogue_evidence
 import catalogue.facts as catalogue_facts
 import catalogue.fields as catalogue_fields
@@ -426,11 +428,15 @@ async def financial_series(ticker: str, freq: str='annual', form: str='NSBU', sc
     from server.terminal.quarantine import protect
     with read_scope():
         data = await _financial_series(ticker, freq, form, scope)
+        # The record is of the company's own NSBU statements alone.
+        own = str(form or 'NSBU').strip().upper() == 'NSBU'
+        record = await asyncio.to_thread(checked.record_for, ticker.strip().upper()) if own else None
+        data = checked_history.lay(data, record)
         data = await asyncio.to_thread(_bank_form_figures, data, ticker.upper())
         data = await asyncio.to_thread(protect, data, ticker.upper(), form.upper())
         data = await asyncio.to_thread(_sector_presentation, data, ticker.upper())
         from server.company import quality_marks
-        return quality_marks.apply(_false_zeros(data))
+        return quality_marks.apply(checked_history.withhold(_false_zeros(data), record))
 
 
 # The lines each ratio is built on: a ratio goes when one of them is a gap.

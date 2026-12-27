@@ -18,16 +18,21 @@ from server.metrics.refused import end_of
 from unified import status
 
 logger = logging.getLogger(__name__)
+# What a reader of stored rows asks a record for.
+KEPT = ('checked', 'refused_lines', 'refused_ends')
 THOUSANDS = 1000  # the record counts in millions of sum, a stored row in thousands
 BALANCE = ('total_assets', 'total_liabilities', 'total_equity')
 # The other lines of the same column: wrong with it, never on their own.
 BESIDE = {'bank': {'cash': 'CASH', 'loan_portfolio': 'NL', 'customer_funds': 'DEP'}, 'industry': {'cash': 'F1320'}}
 # A stored field and the line a check may refuse under it.
-REFUSED = {'bank': {'NP': 'net_income', 'II': 'revenue'}, 'industry': {'F2270': 'net_income', 'F2010': 'revenue', 'F2030': 'gross_profit', 'F2100': 'operating_income'}}
+REFUSED = {'bank': {'NP': 'net_income', 'II': 'revenue'}, 'industry': {'F2270': 'net_income', 'F2010': 'revenue', 'F2030': 'gross_profit', 'F2100': 'operating_income',
+                                                                                            'F2020': 'cost_of_sales', 'F2090': 'other_operating_income', 'F2240': 'profit_before_tax', 'F2250': 'income_tax', 'F2260': 'income_tax'}}
 FLOWS = {'bank': {'net_income': 'NP', 'revenue': 'II'}, 'industry': {'net_income': 'F2270', 'revenue': 'F2010'}}
+# Corrected where a row holds them, never added: a form without a cost of sales has no gross profit.
+SUBTOTALS = {'gross_profit': 'F2030', 'operating_income': 'F2100'}
 
 
-def _same(a: float, b: float) -> bool:
+def same(a: float, b: float) -> bool:
     return math.isclose(a, b, rel_tol=1e-6, abs_tol=1.5)
 
 
@@ -47,7 +52,7 @@ def lines_of(co: m.Issuer, raw: dict | None) -> dict[str, dict[str, float]]:
             stands, balance, flows = not m.bad_bal(co, i), tuple(co.g(c, i) for c in ('F1400', 'F1770', 'F1480')), True
             beside = {'cash': co.g('F1320', i)}
         row = {**(dict(zip(BALANCE, balance)) | beside if stands else {}),
-               **({field: co.g(code, i) for field, code in FLOWS[kind].items()} if flows else {})}
+               **({field: co.g(code, i) for field, code in {**FLOWS[kind], **(SUBTOTALS if kind == 'industry' else {})}.items()} if flows else {})}
         out[day] = {k: v * THOUSANDS for k, v in row.items() if v is not None}
     for code, field in (('A', 'total_assets'), ('L', 'total_liabilities'), ('E', 'total_equity')):
         for day, value in ((raw or {}).get('points') or {}).get(code, {}).items():
@@ -59,7 +64,7 @@ def refused_of(raw: dict | None, kind: str) -> dict[str, list[str]]:
     """{balance day: [stored fields]} whose own line a check of that report
     refused: the page shows a dash, and no ratio may be struck on the stored one."""
     names = REFUSED['bank' if kind == 'bank' else 'industry']
-    found = {(f'{key}-12-31' if len(key) == 4 else key): [names[line] for line in lines if line in names]
+    found = {(f'{key}-12-31' if len(key) == 4 else key): list(dict.fromkeys(names[line] for line in lines if line in names))
              for key, lines in ((raw or {}).get('held') or {}).items()}
     return {day: fields for day, fields in found.items() if fields}
 
@@ -81,12 +86,13 @@ def differing(row: dict[str, Any], record: dict | None, day: str | None) -> dict
     """What the checked lines of `day` change in a stored row, thousands."""
     held = ((record or {}).get('checked') or {}).get(day) or {}
     kind = 'bank' if (record or {}).get('kind') == 'bank' else 'industry'
-    out = {k: held[k] for k in (*BALANCE, *FLOWS[kind]) if held.get(k) is not None and (row.get(k) is None or not _same(float(row[k]), held[k]))}
+    out = {k: held[k] for k in (*BALANCE, *FLOWS[kind]) if held.get(k) is not None and (row.get(k) is None or not same(float(row[k]), held[k]))}
+    out.update({k: held[k] for k in SUBTOTALS if held.get(k) is not None and row.get(k) is not None and not same(float(row[k]), held[k])})
     for field in ((record or {}).get('refused_lines') or {}).get(day) or ():
         if row.get(field) is not None:
             out[field] = None
     if any(k in out and row.get(k) is not None for k in BALANCE):
-        out.update({k: held.get(k) for k in BESIDE[kind] if row.get(k) is not None and (held.get(k) is None or not _same(float(row[k]), held[k]))})
+        out.update({k: held.get(k) for k in BESIDE[kind] if row.get(k) is not None and (held.get(k) is None or not same(float(row[k]), held[k]))})
     return out
 
 
@@ -132,7 +138,7 @@ def provide(read, held) -> None:
 
 def handed(records: dict[str, dict]) -> dict[str, dict]:
     """What a worker process needs of the records: it holds none, and would read every filing to make them."""
-    return {t: {k: r.get(k) for k in ('kind', 'checked', 'refused_lines')} for t, r in records.items()}
+    return {t: {k: r.get(k) for k in ('kind', *KEPT)} for t, r in records.items()}
 
 
 def record_for(ticker: str) -> dict | None:
@@ -151,4 +157,4 @@ def record_for(ticker: str) -> dict | None:
 def lines_at_hand(ticker: str) -> dict | None:
     """The checked and the refused lines without waiting: names, for an answer that is kept, what it was made of."""
     record = ((_held() if _held else None) or {}).get(ticker)
-    return {k: record.get(k) for k in ('checked', 'refused_lines')} if record else None
+    return {k: record.get(k) for k in KEPT} if record else None

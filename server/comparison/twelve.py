@@ -121,7 +121,8 @@ def _mean(now, before):
 def earlier(cells: dict[str, dict], fin: dict, before: dict | None, record: dict | None = None) -> dict[str, dict]:
     """An unfinished period that is not the issuer's latest. `fin` is its row
     with the `annual` and `prior` companions, `before` the full year two back."""
-    flows = fundamentals.twelve_month_flows(fin, ('net_income',))
+    flows = fundamentals.twelve_month_flows(fin, ('net_income', 'revenue'))
+    cells = _with_margin(cells, (record or {}).get('metrics') or {})
     year, last, prior = int(fin['year']), fin.get('annual') or {}, fin.get('prior') or {}
     ttm = flows['methods'].get('net_income') == 'ttm'
     if ttm:
@@ -138,6 +139,10 @@ def earlier(cells: dict[str, dict], fin: dict, before: dict | None, record: dict
         value = profit / mean * 100 if profit is not None and mean is not None and mean > 0 else None
         judged = status.judge(key, value, negative_equity=key == 'roe' and status.equity_below(now.get(field), mean))
         out[key] = _cell(cells[key], judged['value'], judged['status'], judged['marks'], base, f'net_income (12M) / average({field}) * 100')
+    if 'net_margin' in cells:  # both lines over the same twelve months (ТЗ §4), not the months of the period alone
+        revenue = (flows['values'].get('revenue') if flows['methods'].get('revenue') == 'ttm' else None) if ttm else last.get('revenue')
+        judged = status.judge('nm', profit / revenue * 100 if profit is not None and revenue and revenue > 0 else None)
+        out['net_margin'] = _cell(cells['net_margin'], judged['value'], judged['status'], judged['marks'], base, 'net_income (12M) / revenue (12M) * 100')
     for key in ('pe', 'ps'):
         if key in cells and cells[key].get('estimate'):
             out[key] = _cell(cells[key], None, status.NO_DATA, [], None)
@@ -149,8 +154,9 @@ def earlier(cells: dict[str, dict], fin: dict, before: dict | None, record: dict
     # Twelve months and the full year that stands for them both take last year's annual report.
     annual = date(year - 1, 12, 31).isoformat()
     out.update(_refused_multiples(out, record, None, annual))
-    if checked.refuses_line(record, 'net_income', annual):
-        out.update({key: _cell(cells[key], None, status.REPORT_ERROR, [status.REPORT_ERROR], None, refuted='line') for key in RETURNS if key in cells})
+    profit_refused, revenue_refused = (checked.refuses_line(record, field, annual) for field in ('net_income', 'revenue'))
+    gone = [*(RETURNS if profit_refused else ()), *(('net_margin',) if profit_refused or revenue_refused else ())]
+    out.update({key: _cell(cells[key], None, status.REPORT_ERROR, [status.REPORT_ERROR], None, refuted='line') for key in gone if key in cells})
     if 'pb' in cells and fin.get('total_equity') is not None and fin['total_equity'] <= 0:
         out['pb'] = _cell(cells['pb'], None, status.NEGATIVE_EQUITY, [status.NEGATIVE_EQUITY], None)
     return out
