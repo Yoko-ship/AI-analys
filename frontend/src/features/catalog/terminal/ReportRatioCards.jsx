@@ -87,7 +87,7 @@ function RatioCard({row, bank, peers, ticker, lang}) {
   const cbu = cbuComparison(r.metric_code, bank?.cbu, bank?.sector);
   // Money held for others (an exchange's participants) is not leverage to rank.
   const payables = (r.flags || []).includes('OTHER_PAYABLES_DOMINATE');
-  const peer = cbu || missing || payables || r.unranked ? null : peerComparison(r.metric_code, peers, ticker);
+  const peer = cbu || missing || payables ? null : peerComparison(r.metric_code, peers, ticker);
   const unitOf = u => reportRatioUnit(u, lang).replace(/^ /, '\u00a0');
   const shown = Number(r.est ? r.est.value : r.value ?? r.raw_result);
   // Name the company's screener figure only when it is not the one on the card.

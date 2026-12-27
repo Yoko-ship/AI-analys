@@ -19,7 +19,9 @@ const SCALED = /\s*\*\s*12\s*\/\s*period_months/;
 const ON_EQUITY = new Set(['book_value_per_share', 'liabilities_to_equity', 'interest_debt_to_equity', 'equity_to_assets']);
 // A line of the balance sheet in a formula, whatever the ratio is called: one that does not add up refutes them all (auditor §5).
 const BALANCE_LINE = /form1:|total_(assets|equity|liabilities)|common_equity|_balance\b|loan_portfolio|loan_reserves|customer_funds|insurance_reserves|borrowings|\bcash\b/;
-const onBalance = row => ON_EQUITY.has(row.metric_code) || ['pb', 'roe', 'roa', 'nim', 'cost_of_risk'].includes(UNIFIED_FIELDS[row.metric_code]) || BALANCE_LINE.test(row.formula || '');
+const onBalance = row => ON_EQUITY.has(row.metric_code) || BALANCE_LINE.test(row.formula || '');
+// The same for a balance known to be refused, whether or not the row states its formula.
+const struck = row => onBalance(row) || ['pb', 'roe', 'roa', 'nim', 'cost_of_risk'].includes(UNIFIED_FIELDS[row.metric_code]);
 // Of those, the ones that keep the filing's figure when the site's do not load: debt is no multiple.
 const DEBT = new Set(['liabilities_to_equity', 'interest_debt_to_equity']);
 // The filing does not name the line the figure stands on: a margin of 100% would be counted from a cost nobody disclosed.
@@ -75,13 +77,13 @@ export function unifiedReportRatios(rows, { on, own, awaited, refused, period, l
   return (pe ? [...rows.slice(0, after), PE_ROW, ...rows.slice(after)] : rows).map(row => {
     const field = UNIFIED_FIELDS[row.metric_code], metric = own && field ? own(field) : undefined;
     if (metric !== undefined && !undisclosed(row)) return taken(row, metric || { value: null, mark: 'no_data', marks: ['no_data'] }, field, lang);
-    if (book && onBalance(row)) return taken(row, { ...book, value: null }, 'pb', lang);
+    if (book && struck(row)) return taken(row, { ...book, value: null }, 'pb', lang);
     const scaled = SCALED.test(row.formula || '') && interim(row.period || period);
     if (awaited && (scaled || MULTIPLES.has(field) || (onBalance(row) && (awaited === 'loading' || !DEBT.has(row.metric_code))))) return withheld(row, awaitedText(awaited, lang), lang);
     if (scaled) return withheld(row, words(lang, 'Отчёт не за полный год. Этот показатель считается только за 12 месяцев.',
         'Hisobot to‘liq yil uchun emas. Bu ko‘rsatkich faqat 12 oy uchun hisoblanadi.', 'The report does not cover a full year. This figure is only counted over 12 months.'), lang);
     const estimate = row.estimate && { ...row.estimate, label: words(lang, 'по текущему числу акций', 'joriy aksiyalar soni bo‘yicha', 'on current shares'),
       ...Object.fromEntries(['note_ru', 'note_uz', 'note_en'].map(k => [k, row.estimate[k]?.replace(/^(Оценка|Taxminiy|Baho|Estimate):\s*/i, '').replace(/^./, c => c.toUpperCase())])) };
-    return { ...row, ...(estimate ? { estimate } : {}), ...(awaited && onBalance(row) ? { unranked: true } : {}), periodNote: reportPeriodLabel(row.period || period, lang) };
+    return { ...row, ...(estimate ? { estimate } : {}), periodNote: reportPeriodLabel(row.period || period, lang) };
   });
 }

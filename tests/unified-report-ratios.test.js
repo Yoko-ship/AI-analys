@@ -132,7 +132,9 @@ test('an earlier report with a refused balance loses every figure struck on it a
   assert.equal(run({ own: undefined, period: '2025Q3', refused: null }, list).book_value_per_share.value, 10917.84);
 });
 
-test('debt kept from the filing after a failed load is not ranked against peers', () => {
-  assert.equal(run({ own: undefined, awaited: 'failed' }).liabilities_to_equity.unranked, true);
-  assert.equal(run().liabilities_to_equity.unranked, undefined);
+test('a full year’s own ROE stays when the site’s figures do not load, and goes only with a refused balance', async () => {
+  const { refusedBalance } = await import('../frontend/src/lib/metricMarks.js');
+  const list = [{ metric_code: 'roe', value: 6.4, period: '2025', unit: 'percent' }];
+  assert.equal(run({ own: undefined, awaited: 'failed', period: '2025' }, list).roe.value, 6.4);
+  assert.equal(run({ own: undefined, refused: refusedBalance('2025-12-31'), period: '2025' }, list).roe.value, null);
 });
