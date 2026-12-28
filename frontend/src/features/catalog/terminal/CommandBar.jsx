@@ -1,6 +1,6 @@
 import React from "react";
 import { ISSUER_FUNCTIONS, suggestCommands } from "../../../lib/terminalCommands.js";
-import { offered, useSiteSwitches } from "../../../lib/siteSwitches.js";
+import { offered, useCatalogFunctions } from "../../../lib/siteSwitches.js";
 import { terminalCopy } from "./terminalCopy.js";
 
 // The terminal's one input. Suggestions follow the word being typed: tickers
@@ -10,13 +10,13 @@ import { terminalCopy } from "./terminalCopy.js";
 // button: Enter submits the one-field form, and «/» (the hint) focuses it.
 function CommandBar({ terminal, companies, lang, text, onTextChange, className = "" }) {
   const copy = terminalCopy(lang);
-  const switches = useSiteSwitches();
+  const access = useCatalogFunctions();
   const [open, setOpen] = React.useState(false);
   const [active, setActive] = React.useState(-1);
   const listId = "terminal-command-suggestions";
   const suggestions = React.useMemo(
-    () => (open && text.trim() ? suggestCommands(text, companies, lang, 12, offered(ISSUER_FUNCTIONS, switches)) : []),
-    [open, text, companies, lang, switches]);
+    () => (open && text.trim() ? suggestCommands(text, companies, lang, 12, offered(ISSUER_FUNCTIONS, access), terminal.markets) : []),
+    [open, text, companies, lang, access, terminal.markets]);
 
   const complete = (suggestion) => {
     onTextChange(suggestion.value);

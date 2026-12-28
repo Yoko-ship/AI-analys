@@ -28,6 +28,7 @@ async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language
     localStorage.setItem('uz_stock_analyzer_theme',theme);localStorage.setItem('uz_stock_analyzer_language',language);
     localStorage.setItem('uz_stock_analyzer_token','catalog-fixture');localStorage.setItem('uz_track_internal','1');sessionStorage.setItem('uz_sponsor_seen','1');
   },[language,theme]);
+  let laid=!view;
   await page.route('**/api/**',async route=>{
     const url=new URL(route.request().url()),p=url.pathname,json=body=>route.fulfill({json:body});
     calls[p]=(calls[p]||0)+1;
@@ -46,7 +47,7 @@ async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language
       // The auditor's warnings on the page's own lines, where a test lays a case on the real filing.
       if(body&&what==='view'&&(audit||auditIssuer))return json({...body,audit:[...(body.audit||[]),...(audit||[])],auditIssuer:auditIssuer||body.auditIssuer||[]});
       // A case the fixture's filings do not hold, laid on the real answer in the server's own shape.
-      if(body&&what==='view'&&view)return json(view(structuredClone(body)));
+      if(body&&what==='view'&&view){const laidOn=view(structuredClone(body));laid=true;return json(laidOn);}
       return body?json(body):route.fulfill({status:404,json:{detail:'No NSBU statements'}});
     }
     if(p==='/api/catalog/analyze'&&route.request().method()==='POST'){posts.push(route.request().postDataJSON());return json({ok:true,analysis_type:'financial',summary:'ok'});}
@@ -58,6 +59,8 @@ async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language
   });
   await page.goto(`/catalog?t=${ticker}&f=${func}${query}`);
   await expect(page.getByTestId('issuer-page')).toBeVisible();
+  // The page stands before its figures are asked for: a test reads what its case noted only once it is laid.
+  await expect.poll(()=>laid).toBe(true);
 }
 
 test('an industrial issuer: one period bar for every tab, kept in the address and on reload',async({page})=>{
@@ -195,6 +198,7 @@ async function readsWhole(page,signs){
 // Two income lines missing: dashes in both columns of the phone's tiles; two years without them, so the charts say why.
 const withGaps=v=>{for(const code of ['F2010','F2270'])v.lines[code]=v.lines[code].map((x,i)=>i>1&&i<v.lines[code].length-1?x:null);v.hist=v.hist.map(h=>({...h,gm:null,nm:null,roe:null}));if(v.twelve)for(const k of ['gm','nm','roe'])v.twelve.metrics[k]={value:null,status:'no_data',marks:[]};return v;};
 for(const language of ['ru','uz','en'])for(const width of [360,390,1440])test(`the reason behind every dash and «почему» of the overview reads whole (${language}, ${width}px)`,async({page})=>{
+  test.setTimeout(90_000); // up to ten signs, each opened, measured and closed: too many for 30 s on a busy computer
   await setup(page,{width,language,view:withGaps});
   const tiles=page.locator('.kpis-8 button.why'),charts=page.locator('.charts .miss button.why');
   await expect(tiles.nth(3)).toBeVisible();await expect(charts.first()).toBeAttached();
@@ -498,9 +502,10 @@ for(const [ticker,language,width,eps,de] of [
     // The figures count up to their values.
     await expect.poll(()=>value('kpi-eps')).toBe(eps);
     await expect.poll(()=>value('kpi-de')).toBe(de);
-    // Four in a row on a desktop, two on a phone, nothing cut or pushed out.
-    const tops=await kpis.evaluateAll(cards=>cards.map(card=>Math.round(card.getBoundingClientRect().top)));
-    expect(tops.filter(top=>top===tops[0])).toHaveLength(width<700?2:4);
+    // Four in a row on a desktop, two on a phone, nothing cut or pushed out. The tiles rise into
+    // place in turn, and a dash counts up to nothing: the row is measured once they stand.
+    const inRow=()=>kpis.evaluateAll(cards=>{const tops=cards.map(card=>Math.round(card.getBoundingClientRect().top));return tops.filter(top=>top===tops[0]).length;});
+    await expect.poll(inRow).toBe(width<700?2:4);
     expect(await kpis.evaluateAll(cards=>cards.every(card=>card.querySelector('b').scrollWidth<=card.clientWidth))).toBe(true);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
     await page.screenshot({path:testInfo.outputPath(`overview-${ticker}-${language}-${width}.png`)});
@@ -1223,15 +1228,20 @@ test('bars grow from the foot by year, and statement rows come in groups with th
   await page.evaluate(()=>{
     const seen=window.rows_=[],from=performance.now();
     const tick=()=>{const body=[...document.querySelectorAll('.stm table')].at(-1).tBodies[0],rows=[...body.querySelectorAll('.rise-row')];
-      seen.push(rows.slice(0,3).map(r=>Number(getComputedStyle(r).opacity)).concat(getComputedStyle(rows[0].querySelector('.spk')||rows[0]).clipPath));
+      seen.push(rows.slice(0,3).map(r=>Number(getComputedStyle(r).opacity)).concat(getComputedStyle(rows[0].querySelector('.spk')||rows[0]).clipPath,
+        [rows.slice(0,3).map(r=>r.getAnimations()[0]?.effect.getTiming().delay??null)]));
       if(performance.now()-from<2600)requestAnimationFrame(tick);};
     document.querySelectorAll('.stm')[document.querySelectorAll('.stm').length-1].scrollIntoView();requestAnimationFrame(tick);
   });
   await page.waitForTimeout(2800);
   const rows=await page.evaluate(()=>window.rows_),at=i=>rows.findIndex(r=>r[i]<.5);
   expect(at(0)).toBeGreaterThanOrEqual(0);
-  const back=i=>rows.findIndex((r,k)=>k>at(i)&&r[i]>.9);
-  expect(back(2)).toBeGreaterThan(back(0));
+  // Each row sets off after the one above it and is never ahead of it. Read from the animations and
+  // from every frame: a busy computer can draw the whole 140 ms between the first and third in one frame.
+  const [first,second,third]=rows.map(r=>r[4]).find(delays=>delays.every(d=>d!==null));
+  expect(second).toBeGreaterThan(first);expect(third).toBeGreaterThan(second);
+  const moving=rows.slice(at(0));
+  expect(moving.filter(r=>r[1]>r[0]+.001||r[2]>r[1]+.001)).toEqual([]);
   expect(new Set(rows.map(r=>r[3])).size).toBeGreaterThan(5);
   expect(rows.at(-1).slice(0,3)).toEqual([1,1,1]);
   await expect(page.locator('.stm [data-arrive]')).toHaveCount(0);

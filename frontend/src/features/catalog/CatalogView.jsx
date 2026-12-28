@@ -17,7 +17,7 @@ import { uzbekDay } from "../../lib/dayMonth.js";
 import { screenUrl } from "../../lib/terminalWorkspace.js";
 import { CompanyLogo } from "../../shared/CompanyLogo.jsx";
 import { reportScreenLoad } from "../../lib/terminalJournal.js";
-import { useSiteSwitches } from "../../lib/siteSwitches.js";
+import { CatalogTools, offered, useCatalogFunctions } from "../../lib/siteSwitches.js";
 import { functionLabel, parseCommand, isEmptyCommand } from "../../lib/terminalCommands.js";
 import { IssuerFinancials, FinancialColumns, InvestorView } from "../company/index.js";
 import { CommandBar } from "./terminal/CommandBar.jsx";
@@ -549,8 +549,8 @@ const CatalogFinancials = React.memo(function CatalogFinancials({ticker, lang, f
 /** Alphabetical by the name itself: a leading quote or bracket («Чиланзарский…») does not move it to the top. */
 const sortName = c => issuerDisplayName(c, c.ticker || '').replace(/^[^\p{L}\p{N}]+/u, '');
 
-function CatalogView(props) {
-  return <CatalogDataProvider key={props.token} token={props.token}><CatalogScreen {...props}/></CatalogDataProvider>;
+function CatalogView({ tools = false, ...props }) {
+  return <CatalogTools.Provider value={tools}><CatalogDataProvider key={props.token} token={props.token}><CatalogScreen {...props}/></CatalogDataProvider></CatalogTools.Provider>;
 }
 
 function CatalogScreen({ language, token, addToast, initialStatus, user, theme, onToggleTheme }) {
@@ -591,7 +591,8 @@ function CatalogScreen({ language, token, addToast, initialStatus, user, theme, 
     companies: catalogComps, ticker, setTicker, lang,
   });
   const {form: valuationForm, scope: valuationScope} = terminal;
-  const {valuation: valuationShown} = useSiteSwitches();
+  const access = useCatalogFunctions(), {valuation: valuationShown} = access;
+  const tools = offered(["EQS", "MON", "PNL"], access);
   const valuationUrl = user?.is_admin && valuationShown && undervaluedOnly && !terminal.market
     ? `/api/admin/terminal/valuations?${new URLSearchParams({form:valuationForm, scope:valuationScope})}`
     : null;
@@ -812,7 +813,7 @@ function CatalogScreen({ language, token, addToast, initialStatus, user, theme, 
 
   const catalogSectors = React.useMemo(() => orderSectors(new Set(catalogComps.map((c) => c.sector || "other")))
     .sort((a, b) => sectorLabel(lang, a).localeCompare(sectorLabel(lang, b), lang)), [catalogComps, lang]);
-  const parsedSearch = parseCommand(search, terminal.index);
+  const parsedSearch = parseCommand(search, terminal.index, terminal.markets);
   // The one search also filters the list. A command such as UZTL BS keeps
   // that issuer visible; navigation commands alone do not filter companies.
   const companyQuery = parsedSearch.ticker
@@ -1000,7 +1001,7 @@ function CatalogScreen({ language, token, addToast, initialStatus, user, theme, 
         <CommandBar className="cs-search" terminal={terminal} companies={catalogComps} lang={lang} text={search} onTextChange={setSearch} />
         <nav className="cs-tools" aria-label={t("tools")}>
           {terminal.market && toolLink("CAT")}
-          {["EQS", "MON", "PNL"].map(code => toolLink(code))}
+          {tools.map(code => toolLink(code))}
           <span className="cs-more" ref={menuRoot}>
             <button type="button" className="cs-more-btn" aria-label={t("more")} aria-haspopup="menu" aria-expanded={menuOpen}
               onClick={() => setMenuOpen(open => !open)}>⋯</button>
@@ -1008,8 +1009,8 @@ function CatalogScreen({ language, token, addToast, initialStatus, user, theme, 
               <div className="cs-menu" role="menu" aria-label={t("more")}>
                 {/* The tool links fold away on narrow screens; the menu keeps them. */}
                 {terminal.market && <button type="button" role="menuitem" className="cs-menu-narrow" onClick={() => runFromMenu("CAT")}>{functionLabel("CAT", lang)}</button>}
-                {["EQS", "MON", "PNL"].map(code => <button key={code} type="button" role="menuitem" className="cs-menu-narrow" onClick={() => runFromMenu(code)}>{functionLabel(code, lang)}</button>)}
-                <hr className="cs-menu-narrow" />
+                {tools.map(code => <button key={code} type="button" role="menuitem" className="cs-menu-narrow" onClick={() => runFromMenu(code)}>{functionLabel(code, lang)}</button>)}
+                {tools.length > 0 && <hr className="cs-menu-narrow" />}
                 <button type="button" role="menuitem" data-track-control="catalog_function" data-track-value="LAST" onClick={() => runFromMenu("LAST")}>{functionLabel("LAST", lang)}</button>
                 <button type="button" role="menuitem" data-track-control="catalog_function" data-track-value="HELP" onClick={() => runFromMenu("HELP")}>{t("helpMenu")}</button>
                 {isAdmin && <>
@@ -1096,7 +1097,7 @@ function CatalogScreen({ language, token, addToast, initialStatus, user, theme, 
             <>
               <IssuerPage ticker={ticker} companies={catalogComps} func={terminal.func} onFunc={code => terminal.go({func:code})}
                 onOpenIssuer={selectIssuer} index={index} user={user} apiFetch={apiFetch} form={terminal.form} onForm={terminal.setForm}
-                onSync={() => handleSync(ticker)} syncing={syncing} theme={theme} onToggleTheme={onToggleTheme}
+                onSync={isAdmin ? () => handleSync(ticker) : undefined} syncing={syncing} theme={theme} onToggleTheme={onToggleTheme}
                 onAnalyze={(report, type) => { setAnalysisType(type); handleSelectReport({form:"NSBU", year:report.year, quarter:Number(report.quarter || 0)}); setAutoRun(true); }}
                 language={lang}
                 reportsExtra={cfAnalysis}>
@@ -1126,9 +1127,9 @@ function CatalogScreen({ language, token, addToast, initialStatus, user, theme, 
                     </div>
                     <div className="catalog-company-actions">
                       <ContextControls tabs form={terminal.form} scope={terminal.scope} onForm={terminal.setForm} onScope={terminal.setScope} lang={lang} />
-                      <button className="ghost-btn" type="button" onClick={() => handleSync(ticker)} disabled={syncing}>
+                      {isAdmin && <button className="ghost-btn" type="button" onClick={() => handleSync(ticker)} disabled={syncing}>
                         {syncing ? clg(lang, "syncing") : clg(lang, "syncCompany")}
-                      </button>
+                      </button>}
                     </div>
                   </div>
                 </div>

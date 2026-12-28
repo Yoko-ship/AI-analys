@@ -4,7 +4,7 @@ import {
 } from "../../../lib/terminalCommands.js";
 import { reportScreenLoad } from "../../../lib/terminalJournal.js";
 import { edHeadline, newsArticlePath, newsRelTime } from "../../news/index.js";
-import { offered, useSiteSwitches } from "../../../lib/siteSwitches.js";
+import { hasFunction, offered, useCatalogFunctions } from "../../../lib/siteSwitches.js";
 import { READY_FUNCTIONS } from "./useTerminal.js";
 import { terminalCopy } from "./terminalCopy.js";
 import { financialsUrl } from '../../../lib/financialHistoryRequest.js';
@@ -30,12 +30,12 @@ function FunctionTabs({ terminal, lang }) {
     if (nav) observer.observe(nav);
     return () => observer.disconnect();
   }, [terminal.func, lang]);
-  const switches = useSiteSwitches();
+  const access = useCatalogFunctions();
   const keyOf = Object.fromEntries(TAB_KEYS.map((t) => [t.code, t.key]));
   return (
     <div className="terminal-tabs-row">
     <nav className="terminal-tabs" aria-label={copy.tabsLabel} ref={tabsRef}>
-      {offered(ISSUER_FUNCTIONS, switches).filter((fn) => fn.code !== "REC").map((fn) => {
+      {offered(ISSUER_FUNCTIONS, access).filter((fn) => fn.code !== "REC").map((fn) => {
         const ready = READY_FUNCTIONS.has(fn.code);
         return (
           <button
@@ -78,7 +78,7 @@ function Dialog({ title, onClose, lang, children }) {
 }
 
 function HelpPanel({ lang, onClose, onRun }) {
-  const switches = useSiteSwitches();
+  const access = useCatalogFunctions();
   const copy = terminalCopy(lang);
   const row = (fn, ready) => (
     <tr key={fn.code}>
@@ -93,12 +93,12 @@ function HelpPanel({ lang, onClose, onRun }) {
       <div className="terminal-help-grid">
         <table className="terminal-table">
           <caption>{copy.issuerFunctions}</caption>
-          <tbody>{offered(ISSUER_FUNCTIONS, switches).map((fn) => row(fn, READY_FUNCTIONS.has(fn.code)))}</tbody>
+          <tbody>{offered(ISSUER_FUNCTIONS, access).map((fn) => row(fn, READY_FUNCTIONS.has(fn.code)))}</tbody>
         </table>
         <div>
           <table className="terminal-table">
             <caption>{copy.marketFunctions}</caption>
-            <tbody>{MARKET_FUNCTIONS.map((fn) => row(fn, READY_MARKET.has(fn.code)))}</tbody>
+            <tbody>{offered(MARKET_FUNCTIONS, access).map((fn) => row(fn, READY_MARKET.has(fn.code)))}</tbody>
           </table>
           <table className="terminal-table">
             <caption>{copy.keys}</caption>
@@ -115,11 +115,14 @@ function HelpPanel({ lang, onClose, onRun }) {
 
 function LastPanel({ terminal, lang }) {
   const copy = terminalCopy(lang);
+  // The tab may remember screens of a session that had more functions.
+  const access = useCatalogFunctions();
+  const last = terminal.last.filter((screen) => hasFunction(screen.market || screen.func, access));
   return (
     <Dialog title={copy.lastTitle} onClose={() => terminal.setOverlay(null)} lang={lang}>
-      {terminal.last.length ? (
+      {last.length ? (
         <ol className="terminal-last">
-          {terminal.last.map((screen) => (
+          {last.map((screen) => (
             <li key={screen.text}>
               <button type="button" onClick={() => terminal.go(screen)}>
                 <strong>{commandText(screen)}</strong>

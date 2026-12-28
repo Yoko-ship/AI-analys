@@ -13,10 +13,17 @@ const COPY = {
   },
   valuation: {
     name: ["Вкладка «Оценка»", "«Baholash» bo‘limi", "“Fair value” tab"],
-    note: ["Скрытая вкладка не видна никому, вместе с фильтром «Только недооценённые» и расчётной ценой в прогнозе.",
-      "Yashirilgan bo‘lim hech kimga ko‘rinmaydi, «Faqat past baholanganlar» filtri va prognozdagi hisoblangan narx bilan birga.",
-      "A hidden tab is hidden from everyone, together with the “Undervalued only” filter and the calculated price in the forecast."],
+    note: ["Скрытая вкладка не видна никому, вместе с фильтром «Только недооценённые» и расчётной ценой в прогнозе. Показанную видят только администраторы.",
+      "Yashirilgan bo‘lim hech kimga ko‘rinmaydi, «Faqat past baholanganlar» filtri va prognozdagi hisoblangan narx bilan birga. Ko‘rsatilganini faqat administratorlar ko‘radi.",
+      "A hidden tab is hidden from everyone, together with the “Undervalued only” filter and the calculated price in the forecast. A shown one is seen by administrators only."],
     options: { hidden: ["Скрыта", "Yashirilgan", "Hidden"], shown: ["Показана", "Ko‘rsatilgan", "Shown"] },
+  },
+  catalog: {
+    name: ["Каталог", "Katalog", "Catalog"],
+    note: ["«Открыт» показывает каталог всем, кто вошёл на сайт. Скринер, монитор, панели и вкладка «Оценка» остаются только у администраторов.",
+      "«Ochiq» katalogni saytga kirgan hammaga ko‘rsatadi. Skriner, monitor, panellar va «Baholash» bo‘limi faqat administratorlarda qoladi.",
+      "“Open” shows the catalog to everyone signed in to the site. The screener, monitor, panels and the “Fair value” tab stay with administrators."],
+    options: { open: ["Открыт", "Ochiq", "Open"], admins: ["Только администраторам", "Faqat administratorlarga", "Administrators only"] },
   },
 };
 

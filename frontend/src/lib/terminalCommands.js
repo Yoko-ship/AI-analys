@@ -44,7 +44,6 @@ const ALIASES = { DES: "SUM", FA: "PL", GO: "" };
 const STANDARDS = { NSBU: "NSBU", "НСБУ": "NSBU", MSFO: "MSFO", IFRS: "MSFO", "МСФО": "MSFO" };
 
 const ISSUER_CODES = new Set(ISSUER_FUNCTIONS.map((f) => f.code));
-const MARKET_CODES = new Set(MARKET_FUNCTIONS.map((f) => f.code));
 
 export function functionLabel(code, lang = "ru") {
   const fn = [...ISSUER_FUNCTIONS, ...MARKET_FUNCTIONS].find((f) => f.code === code);
@@ -75,9 +74,10 @@ export function tickerIndex(companies) {
  * Parse one command line.
  * Returns { ticker, func, market, form, unknown } where `ticker` is the
  * issuer's catalog ticker, `func` an issuer function, `market` a market
- * function, and `unknown` the words that matched nothing.
+ * function, and `unknown` the words that matched nothing. `markets` are the
+ * market functions this reader has: the code of any other is an ordinary word.
  */
-export function parseCommand(text, index) {
+export function parseCommand(text, index, markets = MARKET_FUNCTIONS) {
   const result = { ticker: null, func: null, market: null, form: null, unknown: [] };
   const words = String(text || "").trim().toUpperCase().split(/\s+/).filter(Boolean);
   for (const raw of words) {
@@ -85,7 +85,7 @@ export function parseCommand(text, index) {
     if (!word) continue;
     if (STANDARDS[word]) result.form = STANDARDS[word];
     else if (ISSUER_CODES.has(word)) result.func = word;
-    else if (MARKET_CODES.has(word)) result.market = word;
+    else if (markets.some((f) => f.code === word)) result.market = word;
     else if (index?.has(word)) result.ticker = index.get(word);
     else result.unknown.push(raw);
   }
@@ -101,7 +101,7 @@ export function isEmptyCommand(parsed) {
  * Company-name searches replace the full query. In a recognized command,
  * suggestions complete the last word and retain its function or ticker.
  */
-export function suggestCommands(text, companies, lang = "ru", limit = 12, functions = ISSUER_FUNCTIONS) {
+export function suggestCommands(text, companies, lang = "ru", limit = 12, functions = ISSUER_FUNCTIONS, markets = MARKET_FUNCTIONS) {
   const raw = String(text || "");
   const words = raw.trim().split(/\s+/).filter(Boolean);
   const endsWithSpace = /\s$/.test(raw);
@@ -109,7 +109,7 @@ export function suggestCommands(text, companies, lang = "ru", limit = 12, functi
   const head = endsWithSpace ? words : words.slice(0, -1);
   const index = tickerIndex(companies);
   const hasTicker = head.some((w) => index.has(w.toUpperCase()));
-  const companySearch = !head.length || parseCommand(head.join(" "), index).unknown.length > 0;
+  const companySearch = !head.length || parseCommand(head.join(" "), index, markets).unknown.length > 0;
   const companyQuery = (companySearch ? raw.trim() : prefix).replace(/\s+/g, " ");
   const up = prefix.toUpperCase();
   const low = prefix.toLowerCase();
@@ -130,9 +130,9 @@ export function suggestCommands(text, companies, lang = "ru", limit = 12, functi
       if (hit) out.push({ value: companySearch ? `${hit} ` : join(hit), code: hit, label: company.company_name || hit, kind: "ticker" });
     }
     out.sort((a, b) => Number(!a.code.startsWith(up)) - Number(!b.code.startsWith(up)) || a.code.localeCompare(b.code));
-    if (!companySearch || !head.length) out.push(...fnMatches(MARKET_FUNCTIONS));
+    if (!companySearch || !head.length) out.push(...fnMatches(markets));
   } else {
-    out.push(...fnMatches(MARKET_FUNCTIONS));
+    out.push(...fnMatches(markets));
   }
   return out.slice(0, limit);
 }

@@ -8,7 +8,7 @@ import React from 'react';
 import { unitText } from './model.js';
 import { lang, t } from './i18n.js';
 import { sectorLabel } from '../../../shared/marketCopy.jsx';
-import { useSiteSwitches } from '../../../lib/siteSwitches.js';
+import { hasFunction, useCatalogFunctions } from '../../../lib/siteSwitches.js';
 import { issuerDisplayName } from '../../../lib/issuerDisplayName.js';
 
 export const SECTIONS = {
@@ -19,7 +19,7 @@ export const SECTIONS = {
   more: { label: 'Ещё' },
 };
 /** Without «Оценка» its section holds «Дивиденды» alone and is named after it. */
-export const sections = ({ valuation }) => valuation ? SECTIONS : { ...SECTIONS, val: { label: 'Дивиденды', first: 'DVD' } };
+export const sections = access => hasFunction('FV', access) ? SECTIONS : { ...SECTIONS, val: { label: 'Дивиденды', first: 'DVD' } };
 export const sectionOf = tab => ({ SUM: 'sum', PL: 'fin', BS: 'fin', RAT: 'cmp', RV: 'cmp', FV: 'val', DVD: 'val' })[tab] || 'more';
 
 const ICONS = {
@@ -32,7 +32,7 @@ const ICONS = {
 const Icon = ({ name }) => <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{ICONS[name]}</svg>;
 
 export function BottomNav({ tab, sectionTabs, onGo, onMore, alert }) {
-  const cur = sectionOf(tab), shown = sections(useSiteSwitches());
+  const cur = sectionOf(tab), shown = sections(useCatalogFunctions());
   return <nav className="bnav" aria-label={t('Разделы')}>
     {Object.entries(shown).map(([k, s]) => <button key={k} type="button" aria-current={cur === k ? 'page' : undefined} className={cur === k ? 'on' : ''}
       onClick={() => k === 'more' ? onMore() : onGo(s.first || sectionTabs[k])}>

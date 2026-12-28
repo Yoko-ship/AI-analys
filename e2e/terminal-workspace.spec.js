@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import {expectFullWidth} from './helpers/full-width.js';
 import {readDownload} from './helpers/download.js';
+import {issuerDisplayName} from '../frontend/src/lib/issuerDisplayName.js';
 
 async function fixture(page, companies = [{ticker:"AGBA",company_name:"Агробанк",sector:"finance",total_count:6}, {ticker:"QZSM",company_name:"Кызылкумцемент",sector:"manufacturing",total_count:5}], user = {id:1,is_admin:true,email:"admin@example.test"}, start = "/catalog?f=CF") {
   await page.addInitScript(() => {
@@ -32,7 +33,7 @@ async function fixture(page, companies = [{ticker:"AGBA",company_name:"Агро�
   // Tests install their screen-specific responses after this shared setup.
   // Start on filings so SUM cannot cache placeholder analytics/history first.
   await page.goto(start);
-  if (start.startsWith("/catalog")) await expect(page.getByRole("heading",{name:companies[0].company_name,exact:true})).toBeVisible();
+  if (start.startsWith("/catalog")) await expect(page.getByRole("heading",{name:issuerDisplayName(companies[0]),exact:true})).toBeVisible();
 }
 async function run(page, text) {
   await page.locator('.terminal-command').getByRole("combobox").fill(text);

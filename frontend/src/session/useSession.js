@@ -17,6 +17,8 @@ export function useSession(language) {
     fetcher: sharedReads.fetch,
   }));
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot);
+  // The token whose owner the server could not name: nothing more is coming for it.
+  const [unanswered, setUnanswered] = useState("");
 
   useEffect(() => {
     const expired = event => session.rejectSession(event.detail);
@@ -30,6 +32,7 @@ export function useSession(language) {
 
   useEffect(() => {
     if (snapshot.token) session.refreshSession().catch(() => {
+      setUnanswered(snapshot.token);
       session.startLocalSession(localHostname());
     });
   }, [session, snapshot.token]);
@@ -39,6 +42,7 @@ export function useSession(language) {
   }, [session, snapshot.user, language]);
 
   return { ...snapshot,
+    checking: Boolean(snapshot.token && !snapshot.user && unanswered !== snapshot.token),
     acceptSession: session.acceptSession,
     refreshProfile: session.refreshProfile,
     saveProfile: session.saveProfile,

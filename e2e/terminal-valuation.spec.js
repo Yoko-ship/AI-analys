@@ -18,7 +18,7 @@ function valuation(ticker='HMKB', standard='NSBU') {
     }};
 }
 
-async function setup(page, {admin=true, fail=false, theme='dark', referenceOnly=false, lang='en', valuationResult=null, additionalIssuers=[], beforeNavigate}={}) {
+async function setup(page, {admin=true, catalog='admins', fail=false, theme='dark', referenceOnly=false, lang='en', valuationResult=null, additionalIssuers=[], beforeNavigate}={}) {
   await page.addInitScript(({theme,lang}) => {
     localStorage.setItem('uz_stock_analyzer_token','admin-token');
     localStorage.setItem('uz_stock_analyzer_language',lang);
@@ -30,7 +30,7 @@ async function setup(page, {admin=true, fail=false, theme='dark', referenceOnly=
   await page.route('**/api/**',route=>{
     const url=new URL(route.request().url()), path=url.pathname;
     const json=body=>route.fulfill({contentType:'application/json',body:JSON.stringify(body)});
-    if(path==='/api/site/switches')return json({valuation:true,metrics:'new'});
+    if(path==='/api/site/switches')return json({valuation:true,metrics:'new',catalog});
     if(path==='/api/auth/me')return json({user:{id:1,is_admin:admin,email:'test@example.com'}});
     if(path==='/api/catalog/companies')return json({ok:true,companies});
     if(path.startsWith('/api/catalog/index/'))return json({ok:true,company_name:companies.find(c=>path.endsWith(c.ticker))?.company_name,availability:{NSBU:{annual:[{year:2025,quarter:0}],quarter:[]}}});
@@ -224,13 +224,14 @@ test('FV explains load errors and retries without leaving a stale valuation',asy
   await expect(fv.getByRole('alert')).toHaveCount(0);
 });
 
-test('a non-admin cannot open a catalog valuation bookmark',async({page})=>{
+for(const catalog of ['admins','open']) test(`a non-admin cannot open a catalog valuation bookmark (${catalog})`,async({page})=>{
   const batchRequests=[];
   page.on('request',request=>{
     if (new URL(request.url()).pathname === '/api/admin/terminal/valuations') batchRequests.push(request);
   });
-  const requests=await setup(page,{admin:false});
-  await expect(page.getByRole('heading',{name:'Administrators only',exact:true})).toBeVisible();
+  const requests=await setup(page,{admin:false,catalog});
+  if(catalog==='open')await expect(page.locator('.terminal-tab.active strong')).toHaveText('SUM');
+  else await expect(page.getByRole('heading',{name:'Administrators only',exact:true})).toBeVisible();
   await expect(page.locator('.terminal-valuation')).toHaveCount(0);
   await expect(page.getByRole('checkbox',{name:'Undervalued',exact:true})).toHaveCount(0);
   expect(requests).toHaveLength(0);
@@ -321,10 +322,12 @@ for (const [theme, width] of [['light',1440],['dark',390]]) test(`admin EQS has 
   const monitor=page.getByRole('navigation',{name:'Catalogue tools'}).getByRole('link',{name:'Monitor',exact:true});
   if(await monitor.isVisible())await monitor.click();
   else{await page.locator('.cs-head').getByRole('button',{name:'More',exact:true}).click();await page.getByRole('menuitem',{name:'Monitor',exact:true}).click();}
-  const metric=screen.getByRole('combobox',{name:'Metric',exact:true});
-  await metric.selectOption('cg5');
-  await expect(metric).toHaveValue('cg5');
-  expect((await metric.boundingBox()).height).toBeGreaterThanOrEqual(43.99);
+  const metrics=screen.getByRole('group',{name:'Metric',exact:true}).getByRole('button');
+  const growth=metrics.filter({hasText:/^By profit growth$/});
+  await growth.click();
+  await expect(growth).toHaveAttribute('aria-pressed','true');
+  await expect(metrics.and(page.locator('[aria-pressed="true"]'))).toHaveCount(1);
+  for(const metric of await metrics.all())expect((await metric.boundingBox()).height).toBeGreaterThanOrEqual(43.99);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
 });
 

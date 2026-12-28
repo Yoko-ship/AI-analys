@@ -19,7 +19,7 @@ const params={key_rate:14,default_spread:3.06,equity_premium:8.89,growth:9.8};
 const configuration={values:params,as_of:'2026-10-15',version:'reviewed-v2',reference_only:false};
 const companies=[{ticker:'HMKB',company_name:'Hamkorbank',sector:'finance',nsbu_count:45,total_count:46},{ticker:'AGBA',company_name:'Агробанк',sector:'finance',nsbu_count:42,total_count:42}];
 const rows=companies.map((company,i)=>({...company,name:company.company_name,kind:'bank',standard:'NSBU',scope:'separate',period:'2025',roe:i?20:25.43,roa:3.1,pb:1.36,pe:8.38,ep:11.93,dy:12,cg5:10,de:null,price:97.44,market_date:'2026-10-15',issues:[]}));
-export async function setupCatalogPages(page,{theme='light',width=1440,lang='ru',func='PL',beforeNavigate,waitFor=issuerTab}={}){
+export async function setupCatalogPages(page,{theme='light',width=1440,lang='ru',func='PL',beforeNavigate,waitFor=issuerTab,user={id:1,is_admin:true,email:'catalog@example.test'},switches={valuation:true,metrics:'new'},start=`/catalog?t=HMKB&f=${func}`}={}){
  await page.setViewportSize({width,height:900});
  await page.addInitScript(({theme,lang})=>{
   localStorage.setItem('uz_stock_analyzer_theme',theme);localStorage.setItem('uz_stock_analyzer_language',lang);localStorage.setItem('uz_stock_analyzer_token','catalog-fixture');
@@ -28,8 +28,8 @@ export async function setupCatalogPages(page,{theme='light',width=1440,lang='ru'
  let preferences={terminal_layout:[{ticker:'HMKB',func:'PL',form:'NSBU',scope:'separate'},{ticker:'AGBA',func:'FV',form:'NSBU',scope:'separate'}]};
  await page.route('**/api/**',route=>{
   const url=new URL(route.request().url()),p=url.pathname,json=body=>route.fulfill({json:body});
-  if(p==='/api/site/switches')return json({valuation:true,metrics:'new'});
-    if(p==='/api/auth/me')return json({user:{id:1,is_admin:true,email:'catalog@example.test'}});
+  if(p==='/api/site/switches')return json(switches);
+    if(p==='/api/auth/me')return json({user});
   if(p==='/api/profile')return json({preferences});
   if(p==='/api/profile/preferences'){preferences=route.request().postDataJSON();return json({ok:true,preferences});}
   if(p==='/api/catalog/companies')return json({ok:true,companies});
@@ -59,7 +59,7 @@ export async function setupCatalogPages(page,{theme='light',width=1440,lang='ru'
   return json({ok:true,items:[],rows:[],points:[],companies:[],rates:[],total_reports:88,companies_synced:2});
  });
  await beforeNavigate?.();
- await page.goto(`/catalog?t=HMKB&f=${func}`);
+ await page.goto(start);
  await expect(page.locator(waitFor)).toBeVisible();
 }
 // The phone issuer page is its own shell without the catalogue's search

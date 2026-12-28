@@ -14,7 +14,7 @@ export function TerminalAdmin({apiFetch,language="ru"}) {
   const [form,setForm]=React.useState("NSBU");
   const [filters,setFilters]=React.useState({});
   const [offset,setOffset]=React.useState(0);
-  const [data,setData]=React.useState(null);
+  const [answer,setAnswer]=React.useState(null);
   const [error,setError]=React.useState("");
   const [refresh,setRefresh]=React.useState(0);
   const [exporting,setExporting]=React.useState(false);
@@ -25,10 +25,13 @@ export function TerminalAdmin({apiFetch,language="ru"}) {
   if(!filters.level){params.append("level","critical");params.append("level","warning");}
   const query=params.toString();
   const url=tab==="switches"?"/api/admin/terminal/switches":["templates","fv"].includes(tab)?"/api/admin/terminal/templates":tab==="coverage"?`/api/admin/terminal/coverage?form=${form}`:tab==="journal"?`/api/admin/terminal/events?${query}&offset=${offset}`:`/api/admin/terminal/dashboard?days=${days}`;
+  // A tab draws only its own answer: the last one's has none of the fields it reads.
+  const data=answer?.url===url?answer.body:null;
+  const setData=body=>setAnswer({url,body});
   React.useEffect(()=>{
-    let alive=true;setData(null);setError("");
+    let alive=true;setAnswer(null);setError("");
     apiFetch(url).then(async r=>{if(!r.ok)throw new Error(r.status===401||r.status===403?t("Нужны права администратора","Administrator huquqi kerak","Administrator access required"):`HTTP ${r.status}`);return r.json();})
-      .then(d=>{if(alive)setData(d);}).catch(e=>{if(alive)setError(e.message);});
+      .then(d=>{if(alive)setAnswer({url,body:d});}).catch(e=>{if(alive)setError(e.message);});
     return()=>{alive=false;};
   // Translation is a pure lookup; language is the dependency.
   // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -16,7 +16,8 @@ import { MarketView, IssuerDirectory } from "./features/market/index.js";
 import { BankFxPage } from "./features/currency/index.js";
 import { FeedbackPage } from "./features/feedback/index.js";
 import { useSession } from "./session/useSession.js";
-import { canOpenCatalog } from "./session/catalogAccess.js";
+import { canOpenCatalog, hasCatalogTools } from "./session/catalogAccess.js";
+import { useSwitchReads, useSwitchState } from "./lib/siteSwitches.js";
 import { usePreferences } from "./app/usePreferences.jsx";
 import { useNavigation } from "./app/useNavigation.jsx";
 import { usePreloadedTabs } from "./app/usePreloadedTabs.js";
@@ -53,11 +54,15 @@ function App() {
   // The mobile app shows market data without an account; on the website this is
   // always false and everything past the landing page needs a signed-in user.
   const guest = useSyncExternalStore(appGuest.subscribe, appGuest.getSnapshot) === "open";
+  const canRead = guest || Boolean(sessionState.user);
+  const switches = useSwitchState();
+  const preview = { development: import.meta.env.DEV, hostname: globalThis.location?.hostname };
   const session = {
    ...sessionState,
    guest,
-   canRead: guest || Boolean(sessionState.user),
-   canAccessCatalog: canOpenCatalog(sessionState, { development: import.meta.env.DEV, hostname: globalThis.location?.hostname }),
+   canRead,
+   canAccessCatalog: canOpenCatalog(sessionState, { ...preview, open: switches.catalogOpen, canRead, native: isNativeApp() }),
+   catalogTools: hasCatalogTools(sessionState, preview),
    favoriteTickers: new Set((sessionState.profile?.favorites || []).map(item => String(item?.ticker || "").trim().toUpperCase()).filter(Boolean)),
    profileUser: sessionState.profile?.user || sessionState.user,
    hasProAccess: Boolean(sessionState.profile?.user?.pro_access ?? sessionState.user?.pro_access),
@@ -67,6 +72,7 @@ function App() {
   useEffect(() => () => { pageData.clear(); clearCatalogData(); }, [session.token]);
   useEffect(() => { setTrackedUser(session.user && session.user.id); }, [session.user]);
   const destination = useNavigation({ language: preferences.language });
+  useSwitchReads({ canRead, token: session.token, view: destination.activeView });
   useTitleForReader(Boolean(session.token || session.user));
   // The mobile app has no landing page: its start URL "/" is the board. Its
   // personal screens, and every screen once guest access is turned off, meet a
@@ -84,7 +90,8 @@ function App() {
   const locked = !['main', 'auth'].includes(requestedView)
     && (welcome.active || (!session.user
       && !(guest && guestView(requestedView))
-      && !(requestedView === 'catalog' && session.canAccessCatalog)));
+      // A saved session still being checked is not asked to sign in again: the page says it is checking.
+      && !(requestedView === 'catalog' && (session.canAccessCatalog || session.checking))));
   const navigation = { ...destination, returnView: locked ? requestedView : null, activeView: locked ? 'auth' : requestedView };
   usePreloadedTabs({ enabled: session.canRead, canAccessCatalog: session.canAccessCatalog });
   const toasts = useToasts();
@@ -132,9 +139,10 @@ function App() {
               addToast={addToast}
               initialStatus={catalogStatus}
               user={user}
+              tools={session.catalogTools}
               theme={preferences.theme}
               onToggleTheme={preferences.toggleTheme}
-            /> : <CatalogAccessNotice language={language} pending={Boolean(token && !user)} onBack={() => setActiveView("main")} />
+            /> : <CatalogAccessNotice language={language} pending={session.checking || (!switches.ready && !isNativeApp())} onBack={() => setActiveView("main")} />
           )}
 
           {/* Reached by direct link only — it is deliberately absent from

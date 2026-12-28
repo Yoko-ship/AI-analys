@@ -14,7 +14,7 @@ async function setup(page, { valuation = false, width = 1280, url = '/catalog?t=
   await page.route('**/api/**', route => {
     const path = new URL(route.request().url()).pathname, json = (body, status = 200) => route.fulfill({ status, json: body });
     asked.push(path);
-    if (path === '/api/site/switches') return failSwitches ? json({}, 500) : json({ valuation, metrics: 'new' });
+    if (path === '/api/site/switches') return failSwitches ? json({}, 500) : json({ valuation, metrics: 'new', catalog: 'open' });
     if (path === '/api/auth/me') return json({ user: { id: 1, is_admin: admin, email: 'reader@example.test' } });
     if (path === '/api/catalog/companies') return json({ ok: true, companies });
     if (path.startsWith('/api/catalog/index/')) return json({ ok: true, company_name: path.split('/').pop(), availability: { NSBU: { annual: [], quarter: [] } } });
@@ -65,3 +65,14 @@ test('the owner turns it back on and the same link opens it', async ({ page }) =
   await expect(page.getByText('Только недооценённые')).toBeVisible();
 });
 
+test('turned back on, it is still an administrator\'s: a member\'s link opens the overview', async ({ page }) => {
+  const { asked, errors } = await setup(page, { valuation: true, admin: false });
+  await expect(page.locator('.terminal-tab.active strong')).toHaveText('SUM');
+  await expect(page).not.toHaveURL(/f=FV/);
+  await expect(page.locator('.terminal-tab strong').filter({ hasText: /^FV$/ })).toHaveCount(0);
+  await expect(page.getByText('Только недооценённые')).toHaveCount(0);
+  // The older screens' own refresh is an administrator's too.
+  await expect(page.locator('.catalog-company-actions .ghost-btn')).toHaveCount(0);
+  expect(asked.filter(path => path.startsWith('/api/admin/'))).toEqual([]);
+  expect(errors).toEqual([]);
+});
