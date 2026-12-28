@@ -81,8 +81,11 @@ export function useNavigation({ language } = {}) {
   if (shown.current !== place) markNavigation(byHistory.current);
   const writeAddress = React.useCallback(() => {
     const target = viewToPath(activeView, companyTicker, newsId, adminSection, languageRef.current);
-    if (window.location.pathname !== target) {
-      window.history.pushState({ view: activeView }, "", target);
+    const { pathname, search } = window.location;
+    if (pathname !== target) {
+      // The sign-in screen remembers the page it was opened from, for a sign-in
+      // that leaves the site and comes back (Google).
+      window.history.pushState({ view: activeView, ...(activeView === "auth" ? { from: pathname + search } : {}) }, "", target);
     }
     return target;
   }, [activeView, companyTicker, newsId, adminSection]);

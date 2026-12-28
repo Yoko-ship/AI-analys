@@ -670,6 +670,7 @@ body[data-theme="dark"] .auth-hub-page {
     var(--bg);
   color: var(--text);
   text-align: center;
+  animation: none; /* not the page's own entrance, which fades in and slides */
   transition: opacity 0.35s ease-in;
 }
 

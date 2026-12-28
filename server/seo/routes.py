@@ -25,6 +25,7 @@ from fastapi.responses import PlainTextResponse, Response
 from starlette.requests import Request
 
 import server.http as http
+import server.settings as settings
 
 router = APIRouter()
 
@@ -175,6 +176,7 @@ _TX: dict[str, dict[str, str]] = {
         "bond_h1": "Облигация {ticker} — {issuer}", "all_bonds": "Все облигации UZSE",
         "chart_title": "{ticker} — график цены акций",
         "chart_description": "Интерактивный график цены {ticker} на UZSE с индикаторами.",
+        "compare_title": "Сравнение компаний",
         "event_title": "Корпоративное событие",
         "not_found_title": "Страница не найдена",
         "unavailable_title": "Временно недоступно",
@@ -218,6 +220,7 @@ _TX: dict[str, dict[str, str]] = {
         "bond_h1": "{ticker} obligatsiyasi — {issuer}", "all_bonds": "UZSE barcha obligatsiyalari",
         "chart_title": "{ticker} — aksiya narxi grafigi",
         "chart_description": "{ticker} aksiyasining UZSE dagi indikatorli interaktiv narx grafigi.",
+        "compare_title": "Kompaniyalarni solishtirish",
         "event_title": "Korporativ voqea",
         "not_found_title": "Sahifa topilmadi",
         "unavailable_title": "Vaqtincha mavjud emas",
@@ -986,15 +989,37 @@ def _telegram_news_preview(token: str, path: str, news_id: int):
     return title, image or f'{SITE_URL}/news-share.jpg'
 
 
+def _guest_page(path: str, lang: str) -> PageMeta | None:
+    """The name of a page anyone may open while guest reading is on, else None.
+
+    It says which page this is and nothing about what the page shows: no name,
+    price or headline of an issuer reaches the HTML of a visitor without a session.
+    """
+    if not settings.FEATURE_FLAGS.get("app_guest") or path == "/catalog":
+        return None
+    path = _ALIASES.get(path, path)
+    if path == "/compare":
+        title, description = f"{_TX[lang]['compare_title']} | {SITE_NAME}", _PAGES[lang]["/"][1]
+    elif path in _STATIC_PAGES:
+        title, description = _PAGES[lang][path]
+    elif path.startswith(_ENTITY_PREFIXES):
+        title, description = _PAGES[lang]["/"]
+    else:
+        return None
+    return PageMeta(title=title, description=description, noindex=True, lang=lang)
+
+
 async def public_page_meta(full_path: str, query: dict[str, str] | None = None) -> PageMeta:
-    """Keep the sign-in shell, with share metadata for dispatched news links."""
+    """The page for a visitor without a session: its own name where it opens for
+    everyone, the sign-in shell elsewhere, share metadata for dispatched news links."""
     lang, path = split_language('/' + (full_path or '').strip('/'))
     if path == '/':
         return _with_body(_static_page('/', lang))
     if (path in _STATIC_PAGES or path in _ALIASES or path == '/compare'
             or path.startswith((*_PRIVATE_PREFIXES, *_ENTITY_PREFIXES))):
         title = 'Войдите в аккаунт' if lang == 'ru' else 'Hisobingizga kiring'
-        meta = _with_body(PageMeta(title=f'{title} | {SITE_NAME}', noindex=True, sign_in=True, lang=lang))
+        meta = _with_body(_guest_page(path, lang)
+                          or PageMeta(title=f'{title} | {SITE_NAME}', noindex=True, sign_in=True, lang=lang))
         token = (query or {}).get('uz_pub', '')
         if re.fullmatch(r'[A-Za-z0-9_-]{32}', token) and (article := re.fullmatch(r'/news/([0-9]{1,18})', path)):
             try:
@@ -1019,8 +1044,7 @@ async def page_meta(full_path: str, query: dict[str, str] | None = None) -> Page
     # Comparison URLs describe interactive selections. Serve their deep links
     # without indexing every possible company/period configuration.
     if path == "/compare":
-        title = "Kompaniyalarni solishtirish" if lang == "uz" else "Сравнение компаний"
-        return PageMeta(title=f"{title} | {SITE_NAME}", noindex=True, lang=lang)
+        return PageMeta(title=f"{tx['compare_title']} | {SITE_NAME}", noindex=True, lang=lang)
     path = _ALIASES.get(path, path)
     if not (path in _STATIC_PAGES or path.startswith(_ENTITY_PREFIXES)):
         return _not_found(lang)

@@ -1,15 +1,16 @@
-// The mobile app reads market data without an account (uzstock-mobile
-// DECISIONS.md D-19). It asks the server for a guest pass once, keeps it, and
-// sends it with the data reads of someone who is not signed in. The website
-// does none of this and keeps its sign-in wall.
-import { isNativeApp } from "./nativeApp.js";
-
+// The website and the mobile app read market data without an account
+// (uzstock-mobile DECISIONS.md D-19). Either asks the server for a guest pass
+// at the first read that needs one, keeps it, and sends it with the data reads
+// of someone who is not signed in. When the server refuses passes, both go
+// back to asking everyone to sign in.
 export const GUEST_PASS_KEY = "uz_app_guest_pass";
 const PASS_HEADER = "X-App-Guest";
 const RENEW_BEFORE_MS = 86_400_000;
 // The server has no guest access, or it is turned off. Anything else (no
-// connection, 429, 5xx) is temporary and leaves the app open to ask again.
+// connection, 429, 5xx) is temporary and leaves reading open to ask again.
 const REFUSED = new Set([401, 403, 404, 405, 410]);
+// What the server answers to anyone: these reads need no pass and ask for none.
+const OPEN_PATHS = /^\/api\/(auth\/|campaigns\/|landing$|config$)/;
 const WRAPPED = Symbol.for("uzstock.guestAccess");
 
 // Screens that show market data only. A screen missing from this list asks for
@@ -73,7 +74,7 @@ export function createGuestAccess({ storage, fetcher, now = Date.now }) {
   };
 }
 
-/** True for a read of server data that carries no account session. */
+/** True for a read of members' data that carries no account session. */
 function isGuestRead(input, init, win) {
   const request = typeof Request !== "undefined" && input instanceof Request ? input : null;
   const method = String(init?.method || request?.method || "GET").toUpperCase();
@@ -85,12 +86,12 @@ function isGuestRead(input, init, win) {
   } catch {
     return false;
   }
-  return url.origin === win.location.origin && url.pathname.startsWith("/api/") && !url.pathname.startsWith("/api/auth/");
+  return url.origin === win.location.origin && url.pathname.startsWith("/api/") && !OPEN_PATHS.test(url.pathname);
 }
 
-/** Adds the pass to guest reads. Native app only; install after installServerOrigin. */
+/** Adds the pass to guest reads; idempotent. Install after installServerOrigin. */
 export function installGuestAccess(win = globalThis, guest = appGuest) {
-  if (!isNativeApp(win) || win.fetch[WRAPPED]) return;
+  if (win.fetch[WRAPPED]) return;
   const send = win.fetch.bind(win);
   const withPass = (input, init, pass) => {
     const headers = new Headers(init?.headers || (typeof Request !== "undefined" && input instanceof Request ? input.headers : undefined));
@@ -110,9 +111,5 @@ export function installGuestAccess(win = globalThis, guest = appGuest) {
   win.fetch = guestFetch;
 }
 
-const websiteAccess = { getSnapshot: () => "closed", subscribe: () => () => {}, pass: async () => null };
-
-/** The app's one guest access; on the website it is always closed. */
-export const appGuest = isNativeApp()
-  ? createGuestAccess({ storage: globalThis.localStorage, fetcher: (...args) => globalThis.fetch(...args) })
-  : websiteAccess;
+/** The page's one guest access. */
+export const appGuest = createGuestAccess({ storage: globalThis.localStorage, fetcher: (...args) => globalThis.fetch(...args) });

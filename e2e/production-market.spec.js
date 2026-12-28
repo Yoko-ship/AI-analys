@@ -3,13 +3,16 @@ import { test, expect } from "@playwright/test";
 // Never persist the temporary session in a trace or storage snapshot.
 test.use({ trace: 'off' });
 
-test('anonymous market requests require sign-in', async ({page}) => {
+test('a visitor reads the market without an account, and the API still refuses a bare request', async ({page}) => {
   test.skip(!process.env.E2E_PRODUCTION_SMOKE, 'Opt-in production verification');
   await page.goto('/market', {waitUntil: 'domcontentloaded'});
+  await expect(page.locator('.market-table-wrap .market-ticker-btn').first()).toBeVisible({timeout: 20000});
+  await expect(page.locator('input[type="password"]')).toHaveCount(0);
+  // Sent beside the page, whose own requests carry its guest pass.
+  expect((await page.request.get('/api/market/stocks')).status()).toBe(401);
+  // What belongs to a person still needs that person's session.
+  await page.goto('/profile', {waitUntil: 'domcontentloaded'});
   await expect(page.locator('input[type="password"]').first()).toBeVisible();
-  const status = await page.evaluate(async () => (await fetch('/api/market/stocks')).status);
-  expect(status).toBe(401);
-  await expect(page.locator('.market-table-wrap .market-ticker-btn')).toHaveCount(0);
 });
 
 // This spec talks to the real API: keep it out of the admin audience numbers

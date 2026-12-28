@@ -19,8 +19,9 @@ import "./app/page-transition.css";
 import { installServerOrigin, markInternalTraffic, prepareNativeDocument } from "./lib/nativeApp.js";
 import { installGuestAccess } from "./lib/guestAccess.js";
 
-// Inside the mobile app only: send server requests to uzstock.uz, with a guest
-// pass when nobody is signed in, and mark the page for the app shell. Before the first render, so no request goes astray.
+// Inside the mobile app only: send server requests to uzstock.uz and mark the
+// page for the app shell. On the website too: read with a guest pass when nobody
+// is signed in. Before the first render, so no request goes astray.
 installServerOrigin(window);
 installGuestAccess(window);
 prepareNativeDocument(window);

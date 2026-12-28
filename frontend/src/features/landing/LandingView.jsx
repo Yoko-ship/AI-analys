@@ -57,7 +57,7 @@ export function LandingView({ isAdmin = false, ...page }) {
 
 // Inside the provider, which redraws what it holds when an administrator is
 // recognised: the scene must then take hold of the new elements, not the old.
-function LandingPage({ language, onNavigate, onOpenCompany, onOpenNews, market, reading, signedIn = false, favoriteTickers = NO_FAVORITES, onToggleFavorite }) {
+function LandingPage({ language, onNavigate, onOpenCompany, onOpenNews, market, reading, signedIn = false, marketOpen = true, favoriteTickers = NO_FAVORITES, onToggleFavorite }) {
   const lang = normalizeLanguage(language);
   const copy = LANDING_COPY[lang];
   const scene = useLandingScene();
@@ -113,7 +113,7 @@ function LandingPage({ language, onNavigate, onOpenCompany, onOpenNews, market, 
         </div>
       </section>
 
-      <LandingMarket copy={copy} lang={lang} shares={shares} closes={closes} favorites={favoriteTickers} onStar={onToggleFavorite} status={waiting ? 'loading' : 'ready'} signedIn={signedIn} busy={busy}
+      <LandingMarket copy={copy} lang={lang} shares={shares} closes={closes} favorites={favoriteTickers} onStar={onToggleFavorite} status={waiting ? 'loading' : 'ready'} marketOpen={marketOpen} busy={busy}
         go={go} company={company} onRetry={() => { retry(); if (signedIn) market.loadMarketStocks('stock').catch(() => {}); }} />
       {signedIn && <LandingFavorites copy={copy} lang={lang} shares={favorites} total={favoriteTickers.size} session={shares[0]?.day} closes={closes} favorites={favoriteTickers}
         onStar={onToggleFavorite} ready={Boolean(own)} go={go} company={company} />}

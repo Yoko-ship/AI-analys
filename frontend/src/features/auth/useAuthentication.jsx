@@ -8,10 +8,14 @@ import { AuthView } from "./AuthView.jsx";
 import { authPageText } from "./copy.jsx";
 import { WelcomeSplash } from "./WelcomeSplash.jsx";
 import { isNativeApp, testGuestCredentials } from "../../lib/nativeApp.js";
+import { guestView } from "../../lib/guestAccess.js";
 
 const nativeApp = isNativeApp();
 // Only an app test build is given the test account (uzstock-mobile D-01).
 const testGuest = nativeApp ? testGuestCredentials() : null;
+
+// The page a sign-in through Google was asked for from, for this tab only.
+const RETURN_KEY = "uz_sign_in_from";
 
 const NO_MESSAGE = { text: "", error: false };
 const EMPTY_REGISTRATION = { full_name: "", email: "", password: "" };
@@ -52,10 +56,10 @@ async function exchangeOauthCode(body) {
  */
 export function useAuthentication({ navigation: navigationModule, session: sessionModule, toasts: toastsModule, preferences: preferencesModule, market, welcome }) {
   const { activeView, setActiveView, returnView } = navigationModule;
-  const { acceptSession, loadProfile, endSession, token, profileUser, apiFetch, guest } = sessionModule;
+  const { acceptSession, loadProfile, endSession, token, profileUser, apiFetch, guestOpen } = sessionModule;
   const { addToast } = toastsModule;
   const { language } = preferencesModule;
-  const copy = authPageText(language);
+  const copy = authPageText(language, { guestOpen });
 
   const marketWelcome = useRef(null);
   const wipeRef = useRef(null);
@@ -195,12 +199,13 @@ export function useAuthentication({ navigation: navigationModule, session: sessi
 
   // --- Sessions ----------------------------------------------------------------
 
-  // Where a finished sign-in leads. A locked screen opens by itself. The app's
+  // Where a finished sign-in leads. A locked screen opens by itself. Otherwise the
   // login is a step aside from reading, so it returns to the page it was opened
-  // from and leaves no login form in the Back history.
+  // from and leaves no login form in the Back history. On the website a login
+  // reached by its own address, with no page of the site before it, opens `websiteView`.
   const leaveLogin = (websiteView) => {
     if (returnView) return;
-    if (!nativeApp) setActiveView(websiteView);
+    if (!nativeApp && window.history.state?.view !== "auth") setActiveView(websiteView);
     else if (window.history.length > 1) window.history.back();
     else setActiveView("market");
   };
@@ -214,7 +219,15 @@ export function useAuthentication({ navigation: navigationModule, session: sessi
     acceptSession({ token: newToken }, { remember: rememberLogin });
     const providerLabel = providerName === "google" ? "Google" : providerName || "";
     addToast(providerLabel ? `${providerLabel}: ${t(language, "auth.messages.loginOk")}` : t(language, "auth.messages.loginOk"), "success");
-    openDestination();
+    let from = null;
+    try {
+      from = sessionStorage.getItem(RETURN_KEY);
+      sessionStorage.removeItem(RETURN_KEY);
+      if (from) window.history.replaceState({}, "", new URL(from, window.location.origin));
+    } catch { from = null; /* storage blocked, or not an address of this site */ }
+    if (!from) { openDestination(); return; }
+    welcome.end();
+    window.dispatchEvent(new PopStateEvent("popstate"));
   }
 
   const finishSignIn = async (data) => {
@@ -351,14 +364,22 @@ export function useAuthentication({ navigation: navigationModule, session: sessi
 
   const handleGoogleLogin = () => {
     localStorage.setItem(AUTH_REMEMBER_KEY, rememberLogin ? "1" : "0");
+    // Google brings the reader back to the home page: remember what they were reading.
+    const from = returnView ? window.location.pathname + window.location.search : window.history.state?.from;
+    try {
+      if (from) sessionStorage.setItem(RETURN_KEY, from);
+      else sessionStorage.removeItem(RETURN_KEY);
+    } catch { /* storage blocked: the profile opens instead */ }
     window.location.href = "/api/auth/oauth/google/start";
   };
 
   const handleLogout = async () => {
     const revoked = endSession();
     setMessage(NO_MESSAGE);
-    // Where reading needs no account, signing out goes back to the market.
-    setActiveView(guest ? "market" : "auth");
+    // Where reading needs no account, signing out leaves the reader on a page
+    // that is open to everyone, or takes them from their own one to the market.
+    if (!guestOpen) setActiveView("auth");
+    else if (nativeApp || !(activeView === "main" || guestView(activeView))) setActiveView("market");
     addToast(t(language, "auth.messages.logoutOk"), "info");
     await revoked;
   };
@@ -429,7 +450,8 @@ export function useAuthentication({ navigation: navigationModule, session: sessi
         onClose={() => document.getElementById("auth-page-title")?.focus()} onAuthTab={showTab} />
     )}
     {activeView === "auth" && <AuthView auth={auth} wipeRef={wipeRef} intro={!token} />}
-    {splash && token && <WelcomeSplash {...splash} copy={copy} language={language} market={market} onClose={() => setSplash(null)} />}
   </>;
-  return { handleLogout, showMarketWelcome: () => marketWelcome.current?.showModal(), view };
+  // Apart from `view`: it is drawn over the change of page, which draws `view` anew.
+  const welcomeSplash = splash && token && <WelcomeSplash {...splash} copy={copy} language={language} market={market} onClose={() => setSplash(null)} />;
+  return { handleLogout, showMarketWelcome: () => marketWelcome.current?.showModal(), view, welcomeSplash };
 }

@@ -1,9 +1,13 @@
 import { test, expect } from '@playwright/test';
 import { setupGuestLanding } from './landing-summary.js';
+import { refuseGuests } from './helpers/guest-site.js';
+
+// What a visitor meets without an account is in guest-reading.spec.js. Here the server
+// refuses guests, and the site asks everyone to sign in.
 
 for (const [language, notice, signIn] of [
-  ['ru', 'Восемь акций с наибольшим оборотом.', 'Войти и увидеть весь рынок'],
-  ['uz', 'Aylanmasi eng katta sakkizta aksiya.', 'Kirib, butun bozorni ko‘rish'],
+  ['ru', 'Восемь акций с наибольшим оборотом.', 'Все акции'],
+  ['uz', 'Aylanmasi eng katta sakkizta aksiya.', 'Barcha aksiyalar'],
 ]) {
   test(`a guest sees the public summary and where the rest is in ${language}`, async ({ page }) => {
     const asked = await setupGuestLanding(page, { language });
@@ -11,9 +15,10 @@ for (const [language, notice, signIn] of [
     const market = page.locator('#landing-market');
     await expect(market.locator('.landing-tile[data-ticker]')).toHaveCount(8);
     await expect(market).toContainText(notice);
-    expect(asked.filter(path => /market|companies|securities|news|ifrs|financ/.test(path))).toEqual([]);
+    expect(asked.filter(path => /market|companies|securities|news|ifrs|financ|guest/.test(path))).toEqual([]);
     await market.getByRole('link', { name: signIn }).click();
     await expect(page.locator('input[type="password"]').first()).toBeVisible();
+    expect(asked).toContain('/api/app/guest');
   });
 }
 
@@ -25,6 +30,7 @@ for (const sample of [
     await page.setViewportSize({ width: sample.width, height: 900 });
     await page.addInitScript(theme => localStorage.setItem('uz_stock_analyzer_theme', theme), sample.theme);
     await page.route('**/api/**', route => route.fulfill({ json: { ok: true } }));
+    await refuseGuests(page);
     await page.goto(sample.path);
     await expect(page.locator('.landing-hero')).toBeVisible();
     await expect(page.getByText(sample.title)).toHaveCount(0);
@@ -67,6 +73,7 @@ for (const sample of [
 
 test('leaving welcome registration restores the regular header sign-in action', async ({ page }) => {
   await page.route('**/api/**', route => route.fulfill({ json: { ok: true } }));
+  await refuseGuests(page);
   await page.goto('/market');
   await page.getByRole('dialog').getByRole('button', { name: 'Зарегистрироваться' }).click();
   await expect(page.locator('.auth-body[data-screen="contact"] input[type="email"]')).toBeVisible();
@@ -85,6 +92,7 @@ test('Market welcome dismisses by keyboard or close button and sign-in opens the
       : { user, items: [], companies: [], stocks: [], favorites: [] };
     return route.fulfill({ json: { ok: true, ...payload } });
   });
+  await refuseGuests(page);
   await page.goto('/');
   await page.locator('#header-trigger-market').click();
   const welcome = page.getByRole('dialog', { name: /UZStock is in test mode/ });
@@ -107,9 +115,10 @@ test('Market welcome dismisses by keyboard or close button and sign-in opens the
   await expect(welcome).toHaveCount(0);
 });
 
-test('visitors must sign in for menu pages and direct links', async ({ page }, info) => {
+test('without guest access visitors must sign in for menu pages and direct links', async ({ page }, info) => {
   await page.addInitScript(() => localStorage.setItem('uz_stock_analyzer_language', 'en'));
   await page.route('**/api/**', route => route.fulfill({ json: { ok: true, items: [], stocks: [], companies: [] } }));
+  await refuseGuests(page);
   for (const path of ['/market', '/catalog', '/news', '/feedback', '/uz/company/UZTL']) {
     await page.goto(path);
     await expect(page.locator('input[type="password"]').first()).toBeVisible();
@@ -137,7 +146,7 @@ test('signed-in readers send their session on news requests', async ({ page }) =
 });
 
 for (const width of [1440, 390]) {
-  test(`sign-in returns to the requested news page and expiry locks it at ${width}px`, async ({ page }, info) => {
+  test(`without guest access sign-in returns to the requested news page and expiry locks it at ${width}px`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 900 });
     await page.addInitScript(() => localStorage.setItem('uz_stock_analyzer_language', 'en'));
     const user = { id: 7, email: 'reader@example.test', full_name: 'Reader' };
@@ -149,6 +158,7 @@ for (const width of [1440, 390]) {
       if (path === '/api/news/feed' && expired) return route.fulfill({ status: 401, json: { detail: 'Invalid or expired token' } });
       return route.fulfill({ json: { ok: true, user, items: [], stocks: [], companies: [], favorites: [] } });
     });
+    await refuseGuests(page);
     await page.goto('/news');
     await expect(page.locator('input[type="password"]').first()).toBeVisible();
     await page.screenshot({ path: info.outputPath(`sign-in-${width}.png`), fullPage: true });

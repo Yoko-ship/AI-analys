@@ -68,6 +68,9 @@ export function changePage(update, { fromHistory = false, mark } = {}) {
       } finally {
         mark?.(false);
       }
+      // Under a modal window (the welcome after registration) the opening is not seen, and
+      // until it ends the browser gives every press to the picture instead of the window.
+      if (document.querySelector("dialog:modal")) { transition.skipTransition(); return; }
       root.classList.add("page-arriving");
       const [x, y] = origin();
       const page = document.querySelector("main.content")?.getBoundingClientRect();
@@ -79,6 +82,7 @@ export function changePage(update, { fromHistory = false, mark } = {}) {
       root.style.setProperty("--vt-window-y", `${y}px`);
     });
     transition.finished.then(settle, settle);
+    transition.ready.catch(() => {}); // refused when the opening is skipped
   } catch {
     settle();
     const run = queued || [];

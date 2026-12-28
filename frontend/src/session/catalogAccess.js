@@ -10,8 +10,8 @@ export function hasCatalogTools({token, user}, {development=false, hostname=''}=
 
 /**
  * Who opens the catalog. While the owner keeps it open (catalogue/switches.py)
- * that is everyone the website serves its data to (`canRead`); the mobile app
- * keeps it for administrators.
+ * that is every signed-in reader of the website (`canRead`), not a guest; the
+ * mobile app keeps it for administrators.
  */
 export function canOpenCatalog(session, {open=false, canRead=false, native=false, ...preview}={}) {
   return hasCatalogTools(session, preview) || Boolean(open && canRead && !native);

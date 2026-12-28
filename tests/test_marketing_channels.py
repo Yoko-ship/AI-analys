@@ -228,7 +228,10 @@ def test_telegram_can_fetch_article_share_image_during_send_and_after_publicatio
     card = fetch(shared_url)
     assert card.select_one('meta[property="og:image"]')['content'] == article_image
     assert card.select_one('meta[name="twitter:card"]')['content'] == 'summary_large_image'
-    assert 'Войдите в аккаунт' in card.body.get_text()
+    # The preview names the story; the page itself says nothing of it to someone without
+    # a session, and does not claim to be the sign-in screen: the story opens to guests.
+    assert title not in card.body.get_text()
+    assert 'Войдите в аккаунт' not in card.body.get_text()
     story['image_url'] = None
     assert fetch(shared_url).select_one('meta[property="og:image"]')['content'].endswith('/news-share.jpg')
     monkeypatch.setattr(news_store, 'get_news_item', lambda _: None)

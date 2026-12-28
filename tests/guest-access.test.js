@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createGuestAccess, GUEST_PASS_KEY, guestView, installGuestAccess } from '../frontend/src/lib/guestAccess.js';
 
-// The mobile app reads market data without an account (uzstock-mobile D-19):
-// it asks the server for a guest pass once and sends it with its data reads.
+// The website and the mobile app read market data without an account: they ask the
+// server for a guest pass once and send it with the data reads of a guest.
 const DAY = 86_400_000;
 const NOW = 1_800_000_000_000;
 
@@ -15,7 +15,7 @@ const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(d
 const saved = (pass, days = 20) => ({ [GUEST_PASS_KEY]: JSON.stringify({ pass, expires_at: (NOW + days * DAY) / 1000 }) });
 
 /** A server that knows which passes are good; `calls` records what reached it. */
-function setup({ good = ['p1', 'p2'], issue = null, initial = {}, read = null } = {}) {
+function setup({ good = ['p1', 'p2'], issue = null, initial = {}, read = null, origin = 'https://localhost', native = true } = {}) {
   const calls = [];
   let issued = 0;
   const server = async (input, init = {}) => {
@@ -34,8 +34,8 @@ function setup({ good = ['p1', 'p2'], issue = null, initial = {}, read = null } 
   };
   const store = storage(initial);
   const win = {
-    Capacitor: { isNativePlatform: () => true },
-    location: { origin: 'https://localhost', href: 'https://localhost/' },
+    ...(native ? { Capacitor: { isNativePlatform: () => true } } : {}),
+    location: { origin, href: `${origin}/` },
     localStorage: store,
     fetch: server,
   };
@@ -118,11 +118,33 @@ test('a phone that blocks storage still gets a pass for this run', async () => {
   assert.equal(await guest.pass(), 'p1');
 });
 
-test('the website never asks for a pass', async () => {
-  const fetcher = async () => json({});
-  const site = { location: { origin: 'https://uzstock.uz', href: 'https://uzstock.uz/' }, fetch: fetcher };
-  installGuestAccess(site, createGuestAccess({ storage: storage(), fetcher }));
-  assert.equal(site.fetch, fetcher);
+const website = (options) => setup({ native: false, origin: 'https://uzstock.uz', ...options });
+
+test('the website asks for one pass and sends it only with a guest\'s own data reads', async () => {
+  const { win, calls } = website();
+  const answers = await Promise.all(['/api/market/stocks?type=stock', '/api/companies', '/api/news/feed'].map((path) => win.fetch(path)));
+  assert.deepEqual(answers.map((answer) => answer.status), [200, 200, 200]);
+  assert.equal(calls.filter((call) => call.url === '/api/app/guest').length, 1);
+  await win.fetch('/api/market/stocks', { headers: { Authorization: 'Bearer member' } });
+  await win.fetch('/api/track', { method: 'POST', body: '{}' });
+  await win.fetch('/logos/HMKB.png');
+  await win.fetch('https://cbu.uz/api/rates');
+  assert.deepEqual(calls.slice(-4).map((call) => call.pass), [null, null, null, null]);
+});
+
+test('what anyone may read is read without a pass, and does not ask for one', async () => {
+  for (const { win, calls } of [website(), setup()]) {
+    for (const path of ['/api/landing', '/api/config', '/api/campaigns/autumn/visit', '/api/auth/options']) await win.fetch(path);
+    assert.deepEqual(calls.map((call) => [call.url, call.pass]), [['/api/landing', null], ['/api/config', null], ['/api/campaigns/autumn/visit', null], ['/api/auth/options', null]]);
+  }
+});
+
+test('when the server refuses the website a pass the sign-in wall returns', async () => {
+  const { win, guest, calls } = website({ good: [], issue: () => json({ detail: 'off' }, 404) });
+  assert.equal((await win.fetch('/api/companies')).status, 401);
+  assert.equal(guest.getSnapshot(), 'closed');
+  await win.fetch('/api/securities');
+  assert.equal(calls.filter((call) => call.url === '/api/app/guest').length, 1);
 });
 
 test('market, company and news screens open without an account; personal ones do not', () => {

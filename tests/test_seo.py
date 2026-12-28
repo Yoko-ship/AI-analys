@@ -1,6 +1,7 @@
 """Crawler-facing shell: per-URL meta tags, a text snapshot, robots and sitemap."""
 
 import asyncio
+import html
 import json
 import re
 import struct
@@ -19,6 +20,7 @@ import server.bonds.routes as bonds_routes
 import server.company.routes as company_routes
 import server.market.routes as market_routes
 import server.seo.routes as seo
+import server.settings as settings
 import news_store
 
 SHELL = ('<!doctype html><html lang="ru"><head><meta charset="UTF-8" />'
@@ -942,10 +944,41 @@ def test_portfolio_is_private_in_both_languages(tmp_path, monkeypatch):
         assert f'Disallow: {path}' in client.get('/robots.txt').text
 
 
+SIGN_IN_MARK = '<meta name="uz-title" content="sign-in" />'
+SIGN_IN_TITLES = ('Войдите в аккаунт', 'Hisobingizga kiring')
+
+
+def test_pages_open_without_an_account_carry_their_own_names(tmp_path, monkeypatch):
+    """While guest reading is on, a visitor reads these pages: no sign-in title,
+    and no company, price or headline in the HTML either."""
+    monkeypatch.setitem(settings.FEATURE_FLAGS, 'app_guest', True)
+    _client(tmp_path, monkeypatch)
+    client = TestClient(api.app)
+    titles = {
+        '/market': seo._PAGES['ru']['/market'][0], '/uz/market': seo._PAGES['uz']['/market'][0],
+        '/bonds': seo._PAGES['ru']['/market'][0], '/news': seo._PAGES['ru']['/news'][0],
+        '/compare': 'Сравнение компаний | UZStock', '/uz/compare': 'Kompaniyalarni solishtirish | UZStock',
+        '/feedback': seo._PAGES['ru']['/feedback'][0],
+        # A page about one security or story names the site: whether it exists is members' data.
+        '/company/UZTL': seo._PAGES['ru']['/'][0], '/uz/company/NO-SUCH': seo._PAGES['uz']['/'][0],
+        '/bond/UZTL': seo._PAGES['ru']['/'][0], '/news/10738': seo._PAGES['ru']['/'][0],
+    }
+    for path, title in titles.items():
+        page = client.get(path).text
+        assert f'<title>{html.escape(title)}</title>' in page, path
+        assert SIGN_IN_MARK not in page and not any(text in page for text in SIGN_IN_TITLES), path
+        assert '<meta name="robots" content="noindex, nofollow" />' in page, path
+        assert 'UZTL' not in page and 'NO-SUCH' not in page, path
+    for path in ('/catalog', '/uz/catalog', '/profile', '/login', '/admin'):
+        assert SIGN_IN_MARK in client.get(path).text, path
+
+
 def test_only_the_sign_in_shell_says_its_title_is_the_sign_in_screens(tmp_path, monkeypatch):
     """The app drops that title once the reader is signed in, so a page that
-    carries a name of its own must not be marked."""
-    mark = '<meta name="uz-title" content="sign-in" />'
+    carries a name of its own must not be marked. With guest reading turned off
+    every members' page is that screen."""
+    monkeypatch.setitem(settings.FEATURE_FLAGS, 'app_guest', False)
+    mark = SIGN_IN_MARK
     member = _client(tmp_path, monkeypatch)
     # A browser opens a page without the token, whoever is reading.
     client = TestClient(api.app)

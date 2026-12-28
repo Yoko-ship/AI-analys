@@ -1,17 +1,17 @@
-"""Reading without an account, for the mobile app only.
+"""Reading without an account, on the website and in the mobile app.
 
-The website asks visitors to sign in before they see market data. The app does
-not (uzstock-mobile DECISIONS.md D-19): it asks for a guest pass once and sends
-it as ``X-App-Guest`` with its data reads.
+Neither asks visitors to sign in before they see market data (for the app,
+uzstock-mobile DECISIONS.md D-19): each asks for a guest pass once and sends it
+as ``X-App-Guest`` with its data reads.
 
 A pass opens exactly what a free member can read, and only for reading. It is
 not an account: every route that needs a person depends on ``_require_user``
-itself and never looks at this header. Nothing about the phone is in it.
+itself and never looks at this header. Nothing about the reader is in it.
 
-Anyone can request a pass by imitating the app, so it does not keep the data
+Anyone can request a pass, so it does not keep the data
 secret; it makes anonymous reading countable, slow enough to be useless for
 bulk copying, and possible to turn off. FLAG_APP_GUEST=0 refuses issued passes
-as well as new ones, and the app falls back to its sign-in screen.
+as well as new ones, and both fall back to asking everyone to sign in.
 """
 from __future__ import annotations
 

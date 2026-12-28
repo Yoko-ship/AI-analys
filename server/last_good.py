@@ -12,6 +12,9 @@ the next reader starts another. `floor` names what must never be served late,
 such as the periods an administrator has withdrawn. Readers share the object:
 never edit it.
 
+A key that changes during a build is built next, with no other reader needed:
+the one who asked for it was served the old result.
+
 An answer that is itself kept must not be made of one that is behind: the mix
 would then be kept as current. Such a build asks with `current=True` and waits
 for the successor, while its own readers go on with the answer they have.
@@ -49,6 +52,8 @@ class LastGood:
         self._build, self._max_age, self._max_stale = build, max_age, max_stale
         self._lock = threading.Lock()
         self._pending: Future | None = None
+        self._asked: Any = None  # the (key, floor) of the build under way
+        self._next: Any = None  # the one asked for since it began, if another
         self._started = 0  # builds begun so far
         self.clear()
 
@@ -58,6 +63,7 @@ class LastGood:
             self._key = self._floor = self._limit = None
             self._built = self._current = 0.0  # when it was built, when it was last known current
             self._number = 0  # which build made it
+            self._next = None
 
     @property
     def refreshing(self) -> bool:
@@ -79,13 +85,19 @@ class LastGood:
                 self._current = at
                 return self._value, None
             if self._pending is None:
-                build = Future()
-                build.set_running_or_notify_cancel()  # a reader who leaves cannot cancel it
-                # A thread of its own: readers wait without one, and a stopping server does not wait for it.
-                threading.Thread(target=self._run, args=(build, self._started + 1, key, floor), name="last-good", daemon=True).start()
-                self._started += 1
-                self._pending = build
+                self._start(key, floor)
+            elif self._started <= arrived and self._asked != (key, floor):
+                self._next = (key, floor)  # the build under way may have read before this change
             return (self._value, None) if self._usable(floor) and not current else (_EMPTY, self._pending)
+
+    def _start(self, key: Any, floor: Any) -> None:
+        """Begin a build. The lock is held."""
+        build = Future()
+        build.set_running_or_notify_cancel()  # a reader who leaves cannot cancel it
+        # A thread of its own: readers wait without one, and a stopping server does not wait for it.
+        threading.Thread(target=self._run, args=(build, self._started + 1, key, floor), name="last-good", daemon=True).start()
+        self._started += 1
+        self._pending, self._asked, self._next = build, (key, floor), None
 
     @property
     def kept_for(self) -> Any:
@@ -135,7 +147,9 @@ class LastGood:
             self._value, self._key, self._floor, self._limit = value, key, floor, limit
             self._built = self._current = now()
             self._number = number
-            self._pending = None
+            self._pending, following = None, self._next
+            if following:
+                self._start(*following)
         build.set_result(None)
 
 

@@ -26,7 +26,7 @@ def _require_member(request: Request, authorization: str | None = Header(default
 
 def include_member_router(app, router):
     # Only an app started for local development installs the anonymous
-    # loopback exception; every other build asks for a session or the mobile app's guest pass.
+    # loopback exception; every other build asks for a session or a guest pass.
     guard = _require_member if os.getenv('APP_ENV') == 'local' else _require_reader
     mounted = APIRouter()
     mounted.include_router(router)

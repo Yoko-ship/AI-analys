@@ -110,6 +110,28 @@ def test_the_last_good_result_is_served_while_the_next_one_is_built():
     assert len(builds) == 2, "one rebuild however many readers ask"
 
 
+def test_a_change_during_a_build_starts_the_next_one_without_another_reader():
+    """The only reader to ask after the change was served the old result, and nothing
+    was built from the change until someone came again."""
+    from server.last_good import LastGood
+    gate, begun, builds = threading.Event(), threading.Event(), []
+
+    def build():
+        builds.append(1)
+        if len(builds) == 2:
+            begun.set()
+            assert gate.wait(5)
+        return len(builds)
+    kept = LastGood(build)
+    kept.get("a")
+    kept.get("b")
+    assert begun.wait(5)
+    assert kept.get("b") == kept.get("c") == kept.get("c") == 1, "nobody waits"
+    gate.set()
+    assert _until(lambda: kept.kept_for == "c" and not kept.refreshing)
+    assert kept.get("c") == 3 and len(builds) == 3, "one more build however many asked"
+
+
 def test_a_failed_rebuild_keeps_the_last_good_result_and_is_tried_again():
     from server.last_good import LastGood
     state = {"fail": False, "n": 0}

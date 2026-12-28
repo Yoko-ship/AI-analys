@@ -76,6 +76,7 @@ for (const width of [1440, 390]) {
     await setupGuestLanding(page, { width, height: width === 390 ? 844 : 900 });
     await page.goto('/');
     await expect(rows(page)).toHaveCount(8);
+    await unpainted(page);
     for (let p = 0; p <= 1.001; p += 0.05) {
       await scrollStory(page, p);
       await expect.poll(() => panels(page), { message: `at ${p.toFixed(2)}`, timeout: 3000 }).toEqual(
@@ -111,6 +112,7 @@ for (const [width, height] of [[1440, 900], [1280, 640], [1024, 768], [768, 1024
   test(`the photos cover the window all the way down at ${width}x${height}`, async ({ page }) => {
     await setupGuestLanding(page, { width, height });
     await page.goto('/');
+    await unpainted(page);
     // The mouse lifts the photo a little too: the worst case is its highest place.
     await page.mouse.move(width / 2, 1);
     for (const part of [0, .1, .2, .3, .5, 1]) {
@@ -145,7 +147,7 @@ const settled = page => page.evaluate(() => new Promise(resolve => {
   const look = () => { same = image.style.transform === last ? same + 1 : 0; last = image.style.transform; if (same > 8) resolve(); else requestAnimationFrame(look); };
   look();
 }));
-// Where the photos lie does not depend on painting them, and painting a wide window on a
+// Where the photos lie and which text is lit does not depend on painting them, and painting a wide window on a
 // busy computer takes most of a test's time.
 const unpainted = page => page.addStyleTag({ content: '.landing-view, .landing-view * { visibility: hidden !important; }' });
 const photoBoxes = page => page.locator('.landing-photo img').evaluateAll(all => Object.fromEntries(all.map(img => {

@@ -8,6 +8,10 @@ export function useMarketData({ toasts: toastsModule, preferences: preferencesMo
   const { language } = preferencesModule;
   const { apiFetch, canAccessCatalog, canRead, token } = sessionModule;
   const { activeView } = navigationModule;
+  // Guest access may be refused while a read is under way: the sign-in screen
+  // then says what to do, and a failure of that read has nothing to add.
+  const reading = useRef(canRead);
+  reading.current = canRead;
   // Comparison owns its bounded data request; avoid fetching the full market
   // and catalog again in the shell. Load normal data when leaving it.
   const needsCatalog = Boolean(canRead || (activeView === "catalog" && canAccessCatalog)) && activeView !== "companyCompare" && (activeView !== "catalog" || canAccessCatalog);
@@ -50,7 +54,8 @@ export function useMarketData({ toasts: toastsModule, preferences: preferencesMo
   useEffect(() => {
     if (!needsCatalog) return;
     loadCompanies().catch((error) => {
-      addToast(error.message, "error");
+      if (token) addToast(error.message, "error");
+      else if (reading.current) addToast(mt(language, "loadFailed"), "error");
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [language, needsCatalog]);
@@ -73,7 +78,7 @@ export function useMarketData({ toasts: toastsModule, preferences: preferencesMo
     loadMarketStocks(quoteType).catch(() => {
       // An empty board reports the failure itself; a toast is for rows that stayed.
       const boardSaysIt = ["market", "heatmap"].includes(activeView) && loadedType.current !== quoteType;
-      if (!boardSaysIt) addToast(mt(language, "loadFailed"), "error");
+      if (!boardSaysIt && reading.current) addToast(mt(language, "loadFailed"), "error");
     });
     if (activeView !== "market") return;
     // Collector writes do not push into an open browser. Re-read the stored

@@ -1,3 +1,4 @@
+import { refuseGuests } from './helpers/guest-site.js';
 import { test, expect } from "@playwright/test";
 
 // The sign-in page: a brand side and a stepped card whose screens change behind
@@ -120,6 +121,7 @@ test("without emailed codes registration has no code step, and interests can be 
 
 test("registering from a locked page returns to it after the welcome", async ({ page }) => {
   await mockAuthPageApi(page);
+  await refuseGuests(page);
   await page.goto("/news");
   await fillContact(page);
   await fillPassword(page);
@@ -177,21 +179,119 @@ test("a failed quote request neither holds the splash nor passes for success", a
   expect([...said]).not.toContain("Всё готово");
 });
 
+/** Notes in the page how long the splash stays after the first press on it. Timed there, because
+    on a busy computer the test's own wait before a press and between two looks is longer than the fade. */
+async function timeSkipping(page) {
+  await page.addInitScript(() => {
+    let pressed;
+    const press = () => { if (document.querySelector(".auth-splash[open]")) pressed ??= performance.now(); };
+    for (const type of ["pointerdown", "keydown", "click"]) document.addEventListener(type, press, true);
+    new MutationObserver((_, watch) => {
+      if (pressed === undefined || document.querySelector(".auth-splash")) return;
+      watch.disconnect();
+      window.__leftAfter = performance.now() - pressed;
+    }).observe(document, { subtree: true, childList: true });
+  });
+  return async () => {
+    await expect.poll(() => page.evaluate(() => window.__leftAfter)).toBeDefined();
+    return page.evaluate(() => window.__leftAfter);
+  };
+}
+
 for (const way of ["button", "Escape"]) {
   test(`the splash can be skipped by ${way}`, async ({ page }) => {
+    const leftAfter = await timeSkipping(page);
     await reachSplash(page, { overrides: { "/api/market/stocks": () => {} } });
-    const started = Date.now();
     const skip = splash(page).getByRole("button", { name: "Пропустить" });
     await expect(skip).toBeFocused();
     if (way === "button") await skip.click();
     else await page.keyboard.press("Escape");
     await expect(splash(page)).toHaveCount(0);
-    expect(Date.now() - started).toBeLessThan(1500);
+    expect(await leftAfter()).toBeLessThan(1500);
     await expect(page.locator("main")).toBeFocused();
     await expect(page.locator("main")).toHaveCSS("outline-style", "none");
     await expect(page).toHaveURL(/\/market$/);
   });
 }
+
+// The splash moves on by its own clock at 1.7 and 2.7 seconds. A press just before either
+// starts the fade, and the clock must not bring the splash back from it.
+for (const at of [1500, 2500]) {
+  test(`a press ${at} ms into the splash is not undone by its own clock`, async ({ page }) => {
+    const leftAfter = await timeSkipping(page);
+    await page.addInitScript((delay) => {
+      const watch = new MutationObserver(() => {
+        const skip = document.querySelector(".auth-splash[open] .auth-splash-skip");
+        if (!skip) return;
+        watch.disconnect();
+        setTimeout(() => skip.click(), delay);
+      });
+      watch.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["open"] });
+    }, at);
+    await reachSplash(page, { overrides: { "/api/market/stocks": () => {} } });
+    expect(await leftAfter()).toBeLessThan(1500);
+    await expect(page.locator("main")).toBeFocused();
+  });
+}
+
+// The page's own entrance fades in and slides up; the splash covers the page and must not,
+// or the page left behind shows through it and the button moves under the pointer.
+test("the splash is opaque and still from its first frame", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__drawn = [];
+    const look = () => {
+      const box = document.querySelector(".auth-splash[open]");
+      if (box && window.__drawn.length < 5) window.__drawn.push([getComputedStyle(box).opacity, box.getBoundingClientRect().y]);
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  await reachSplash(page, { overrides: { "/api/market/stocks": () => {} } });
+  await expect.poll(() => page.evaluate(() => window.__drawn.length)).toBe(5);
+  expect(await page.evaluate(() => window.__drawn)).toEqual(Array(5).fill(["1", 0]));
+});
+
+// The market opens under the splash. Its opening is not seen there, and while it ran the
+// browser gave every press to the page's picture instead of the button.
+test("the splash takes a press as soon as it is drawn", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__reached = [];
+    const look = () => {
+      const skip = document.querySelector(".auth-splash[open] .auth-splash-skip");
+      if (skip && location.pathname === "/market" && window.__reached.length < 12) {
+        const box = skip.getBoundingClientRect();
+        window.__reached.push(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === skip);
+      }
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  await reachSplash(page, { overrides: { "/api/market/stocks": () => {} } });
+  await expect.poll(() => page.evaluate(() => window.__reached.length)).toBe(12);
+  // The first frames may still belong to the change of page itself.
+  expect((await page.evaluate(() => window.__reached)).slice(3)).toEqual(Array(9).fill(true));
+});
+
+// The splash is drawn a moment before the page under it changes, and a press then counts too.
+test("a press on the splash before the market is under it is not lost", async ({ page }) => {
+  await page.addInitScript(() => {
+    const watch = new MutationObserver(() => {
+      const skip = document.querySelector(".auth-splash[open] .auth-splash-skip");
+      if (skip) { watch.disconnect(); window.__pressedOver = location.pathname; skip.click(); }
+    });
+    watch.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["open"] });
+  });
+  await mockAuthPageApi(page, { emailCodes: false, overrides: { "/api/market/stocks": () => {} } });
+  await page.goto("/login");
+  await fillContact(page);
+  await fillPassword(page);
+  await page.locator(".auth-back").click();
+  await expect(page).toHaveURL(/\/market$/);
+  // Left alone it would stay for five seconds.
+  await expect(splash(page)).toHaveCount(0, { timeout: 3000 });
+  expect(await page.evaluate(() => window.__pressedOver)).not.toBe("/market");
+  await expect(page.locator("main")).toBeFocused();
+});
 
 test("signing in to an existing account has no splash", async ({ page }) => {
   await mockAuthPageApi(page, { overrides: { "/api/auth/login": (send) => send({ ok: true, token: "tok-1", user: USER }) } });
@@ -213,6 +313,7 @@ test("reduced motion gets a still splash", async ({ page }) => {
 
 test("leaving the interests step by the menu ends the welcome", async ({ page }) => {
   await mockAuthPageApi(page);
+  await refuseGuests(page);
   await page.goto("/news");
   await fillContact(page);
   await fillPassword(page);

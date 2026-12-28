@@ -494,12 +494,12 @@ test('sign-out clears account saves even if a delayed account request completes'
   await openAccountMenu(page);
   await page.getByRole('button', {name: 'Log out', exact: true}).click();
   release();
-  // Sign-out opens login; browser back must not restore private state.
-  await expect(page).toHaveURL(/\/login$/);
-  await page.goBack();
-  await expect(page.locator('input[type="password"]').first()).toBeVisible();
-  await expect(page.getByRole('button', {name: 'Private coverage', exact: true})).toHaveCount(0);
-  await expect(page.getByTestId('company-comparison')).toHaveCount(0);
+  // The comparison itself stays open to a guest; nothing the account saved does.
+  await expect(page.locator('.account-signin')).toBeVisible();
+  await expect(page).toHaveURL(/\/compare/);
+  await expect(page.getByTestId('company-comparison')).toBeVisible();
+  await expect(page.getByTestId('company-comparison')).not.toContainText('Saved to your account');
+  await expect(page.getByText('Private coverage')).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('uzstock_comparisons_v1'))).toBeNull();
 });
 

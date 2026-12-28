@@ -39,6 +39,8 @@ import { FeatureBoundary } from "./app/FeatureBoundary.jsx";
 import { isNativeApp, nativeView } from "./lib/nativeApp.js";
 import { appGuest, guestView } from "./lib/guestAccess.js";
 
+const nativeApp = isNativeApp();
+
 function App() {
   useEffect(() => { loadConfig(); }, []);
   // The header's thread and the tabs whose highlight glides to the next one (home
@@ -51,33 +53,37 @@ function App() {
   }, []);
   const preferences = usePreferences();
   const sessionState = useSession(preferences.language);
-  // The mobile app shows market data without an account; on the website this is
-  // always false and everything past the landing page needs a signed-in user.
-  const guest = useSyncExternalStore(appGuest.subscribe, appGuest.getSnapshot) === "open";
-  const canRead = guest || Boolean(sessionState.user);
+  // Market data is read without an account until the server refuses that. On the
+  // website a stored session is checked first: its owner is not a guest, and once
+  // it turns out to have ended the page opens afresh for one.
+  const guestOpen = useSyncExternalStore(appGuest.subscribe, appGuest.getSnapshot) === "open";
+  const guest = guestOpen && (nativeApp || !sessionState.token);
+  // What one account loaded must not outlive its session.
+  useEffect(() => () => { pageData.clear(); clearCatalogData(); }, [sessionState.token]);
+  useEffect(() => { setTrackedUser(sessionState.user && sessionState.user.id); }, [sessionState.user]);
+  const destination = useNavigation({ language: preferences.language });
+  // The mobile app has no landing page: its start URL "/" is the board. Its
+  // personal screens, and every screen once guest access is turned off, meet a
+  // signed-out user as the login screen through the same lock.
+  const requestedView = nativeView(destination.activeView);
   const switches = useSwitchState();
   const preview = { development: import.meta.env.DEV, hostname: globalThis.location?.hostname };
   const session = {
    ...sessionState,
-   guest,
-   canRead,
-   canAccessCatalog: canOpenCatalog(sessionState, { ...preview, open: switches.catalogOpen, canRead, native: isNativeApp() }),
+   guestOpen,
+   // The website's home page stays on its public summary, so a guest there reads
+   // nothing else; the app is the market on every screen.
+   canRead: Boolean(sessionState.user) || (guest && (nativeApp || guestView(requestedView))),
+   // The open catalog is for any account: a guest is asked to sign in there.
+   canAccessCatalog: canOpenCatalog(sessionState, { ...preview, open: switches.catalogOpen, canRead: Boolean(sessionState.user), native: nativeApp }),
    catalogTools: hasCatalogTools(sessionState, preview),
    favoriteTickers: new Set((sessionState.profile?.favorites || []).map(item => String(item?.ticker || "").trim().toUpperCase()).filter(Boolean)),
    profileUser: sessionState.profile?.user || sessionState.user,
    hasProAccess: Boolean(sessionState.profile?.user?.pro_access ?? sessionState.user?.pro_access),
    loadProfile: sessionState.refreshProfile, endSession: sessionState.logout,
   };
-  // What one account loaded must not outlive its session.
-  useEffect(() => () => { pageData.clear(); clearCatalogData(); }, [session.token]);
-  useEffect(() => { setTrackedUser(session.user && session.user.id); }, [session.user]);
-  const destination = useNavigation({ language: preferences.language });
-  useSwitchReads({ canRead, token: session.token, view: destination.activeView });
+  useSwitchReads({ canRead: session.canRead, token: session.token, view: destination.activeView });
   useTitleForReader(Boolean(session.token || session.user));
-  // The mobile app has no landing page: its start URL "/" is the board. Its
-  // personal screens, and every screen once guest access is turned off, meet a
-  // signed-out user as the login screen through the same lock.
-  const requestedView = nativeView(destination.activeView);
   // Registration signs the reader in and then offers one more screen. The hold
   // belongs to the view they were opened over, so going anywhere else drops it.
   const [welcomeHold, setWelcomeHold] = useState(null);
@@ -104,7 +110,7 @@ function App() {
   const create = useCreate({ session, toasts, preferences, navigation, market, favorites });
   const shell = useShell({ session, preferences, navigation, market, notifications, auth, toasts, onCreate: create.onCreate });
   // A phone has its own notifications; the pill is the computer's.
-  const island = useMediaQuery("(min-width: 761px)") && !isNativeApp() && Boolean(session.token && session.user) && !locked;
+  const island = useMediaQuery("(min-width: 761px)") && !nativeApp && Boolean(session.token && session.user) && !locked;
   const { activeView, setActiveView, openCompanyPage, openNewsArticle, adminSection, setAdminSection, openAnnouncementArticle, newsId, backToNewsCalendar, companyTicker, openChartPage, prevView, chartState, openBondPage } = navigation;
   const { language } = preferences;
   const { marketLoadVersion, marketRows, marketTradeStats, securitiesMap, companies, catalogStatus, setMarketType, marketMeta, marketLoading, marketError, marketMessage, marketQuery, setMarketQuery, marketType, loadMarketStocks, marketFinancials } = market;
@@ -112,11 +118,15 @@ function App() {
   const { addToast } = toasts;
   const { setAnalysisCompany } = research;
   const { handleToggleFavorite } = favorites;
-  return shell.render(<FeatureBoundary key={activeView === 'heatmap' ? 'market' : activeView} language={language}>
+  // On the website a page a session has just left is opened anew for the guest who
+  // goes on reading it, with nothing on it that the account had loaded.
+  const pageKey = nativeApp ? companyTicker : `${companyTicker}:${user?.id || "guest"}`;
+  return shell.render(<><FeatureBoundary key={activeView === 'heatmap' ? 'market' : activeView} language={language}>
           {activeView === "main" && (
             <LandingView
               language={language}
               signedIn={Boolean(user)}
+              marketOpen={guest || Boolean(user)}
               isAdmin={Boolean(token && (user?.is_admin || user?.admin_role === 'administrator'))}
               onNavigate={setActiveView}
               onOpenCompany={openCompanyPage}
@@ -142,7 +152,7 @@ function App() {
               tools={session.catalogTools}
               theme={preferences.theme}
               onToggleTheme={preferences.toggleTheme}
-            /> : <CatalogAccessNotice language={language} pending={session.checking || (!switches.ready && !isNativeApp())} onBack={() => setActiveView("main")} />
+            /> : <CatalogAccessNotice language={language} pending={session.checking || (!switches.ready && !nativeApp)} onBack={() => setActiveView("main")} />
           )}
 
           {/* Reached by direct link only — it is deliberately absent from
@@ -217,7 +227,7 @@ function App() {
 
           {activeView === "company" && companyTicker && (
             <CompanyPage
-              key={companyTicker}
+              key={pageKey}
               ticker={companyTicker}
               securitiesMap={securitiesMap}
               language={language}
@@ -238,7 +248,7 @@ function App() {
 
           {activeView === "chart" && companyTicker && (
             <AdvancedChart
-              key={companyTicker}
+              key={pageKey}
               ticker={companyTicker}
               securitiesMap={securitiesMap}
               marketRows={marketRows}
@@ -262,7 +272,7 @@ function App() {
 
           {activeView === "bond" && companyTicker && (
             <BondCard
-              key={companyTicker}
+              key={pageKey}
               ticker={companyTicker}
               language={language}
               onBack={() => {
@@ -330,7 +340,8 @@ function App() {
         {island && <Island key={`island-${session.user.id}`} userId={session.user.id} language={language} favorites={session.profile?.favorites} notifications={notifications.notifItems}
           marketRows={marketRows} tradeStats={marketTradeStats}
           onOpen={item => item.kind === "price" ? notifications.openNotification(notifications.notifItems.find(({ id }) => id === item.id) || item) : openCompanyPage(item.ticker)} />}
-        </FeatureBoundary>);
+        </FeatureBoundary>
+        <FeatureBoundary language={language}>{auth.welcomeSplash}</FeatureBoundary></>);
 }
 
 export default App;

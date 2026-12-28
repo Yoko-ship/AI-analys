@@ -264,11 +264,13 @@ test('an expired session turns into guest reading, not a login screen or an empt
   expect(errors).toEqual([]);
 });
 
-test('the website never asks for a guest pass and keeps its sign-in wall', async ({ page }) => {
-  const { serverCalls } = await openApp(page, { native: false, signedIn: false, guest: true, path: '/market' });
-  await expect(page.locator('input[type="password"]').first()).toBeAttached();
-  await expect(page.locator('.market-table')).toHaveCount(0);
-  expect(serverCalls.filter((call) => call.endsWith('/api/app/guest'))).toEqual([]);
+test('the website reads with a guest pass too, in its own shell', async ({ page }) => {
+  const { serverCalls, passes } = await openApp(page, { native: false, signedIn: false, guest: true, path: '/market' });
+  await expect(page.locator('.market-table tbody tr').first()).toContainText(/KVTS|HMKB/);
+  await expect(page.locator('input[type="password"]')).toHaveCount(0);
+  await expect(page.locator('nav.app-tabbar')).toHaveCount(0);
+  expect(serverCalls.filter((call) => call.endsWith('/api/app/guest'))).toHaveLength(1);
+  expect(new Set(passes)).toEqual(new Set(['guest-pass']));
 });
 
 test('with guest access turned off the app opens on the login screen', async ({ page }) => {

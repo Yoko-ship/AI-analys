@@ -8,6 +8,11 @@ const AUTH_PAGE_TEXTS = {
     registerSubtitle: "Минута, и рынок Ташкента у вас под рукой.",
     slogan: ["Большая картина.", "За каждой компанией."],
     lead: "Аккаунт открывает данные рынка, отчёты компаний, акционеров и события.",
+    // What an account is for while the market is read without one.
+    openMarket: {
+      subtitle: "Войдите, чтобы вести избранное, портфель и уведомления по цене.",
+      lead: "Рынок открыт всем. Аккаунт хранит избранное и портфель и сообщает, когда цена дойдёт до нужной.",
+    },
     steps: { contact: "Контакт", password: "Пароль", verify: "Код подтверждения", interests: "Ваши интересы" },
     stepsLabel: "Шаги регистрации",
     stepOf: "Шаг {step} из {total}",
@@ -71,6 +76,10 @@ const AUTH_PAGE_TEXTS = {
     registerSubtitle: "One minute, and the Tashkent market is at hand.",
     slogan: ["The bigger picture.", "Behind every company."],
     lead: "An account opens market data, company reports, shareholders and events.",
+    openMarket: {
+      subtitle: "Sign in to keep favorites, a portfolio and price alerts.",
+      lead: "The market is open to everyone. An account keeps your favorites and portfolio and tells you when a price is reached.",
+    },
     steps: { contact: "Contact", password: "Password", verify: "Confirmation code", interests: "Your interests" },
     stepsLabel: "Registration steps",
     stepOf: "Step {step} of {total}",
@@ -134,6 +143,10 @@ const AUTH_PAGE_TEXTS = {
     registerSubtitle: "Bir daqiqa, va Toshkent bozori qo'lingiz ostida.",
     slogan: ["Katta manzara.", "Har bir kompaniya ortida."],
     lead: "Akkaunt bozor ma'lumotlari, kompaniya hisobotlari, aksiyadorlar va voqealarni ochadi.",
+    openMarket: {
+      subtitle: "Tanlanganlar, portfel va narx haqida xabarlar uchun tizimga kiring.",
+      lead: "Bozor hamma uchun ochiq. Akkaunt tanlanganlar va portfelni saqlaydi, narx siz belgilagan darajaga yetganda xabar beradi.",
+    },
     steps: { contact: "Aloqa", password: "Parol", verify: "Tasdiqlash kodi", interests: "Qiziqishlaringiz" },
     stepsLabel: "Ro'yxatdan o'tish bosqichlari",
     stepOf: "{step}-qadam, jami {total}",
@@ -192,8 +205,10 @@ const AUTH_PAGE_TEXTS = {
   },
 };
 
-function authPageText(language) {
-  return AUTH_PAGE_TEXTS[normalizeLanguage(language)] || AUTH_PAGE_TEXTS.ru;
+/** `guestOpen`: the market is read without an account, so the page does not offer it as the reason for one. */
+function authPageText(language, { guestOpen = false } = {}) {
+  const text = AUTH_PAGE_TEXTS[normalizeLanguage(language)] || AUTH_PAGE_TEXTS.ru;
+  return guestOpen ? { ...text, ...text.openMarket } : text;
 }
 
 export { authPageText };

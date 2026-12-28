@@ -151,3 +151,75 @@ test("the open account menu stays fully on screen on a phone", async ({ page }) 
   expect(box.x + box.width).toBeLessThanOrEqual(360);
   await expect(page.getByRole("button", { name: "Выйти" })).toBeInViewport();
 });
+
+// However quickly the press follows, it closes one thing: the open language list, or
+// else the menu. A slow page used to close both at once, or to miss the press.
+test("a quick press outside closes the language list first and the menu next", async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem("uz_sponsor_seen", "1"));
+  await mockApi(page, { signedIn: false });
+  await page.goto("/");
+  const menu = page.locator(".account-preferences"), list = page.getByRole("listbox");
+  await page.locator(".topbar .account-button").click();
+  await expect(menu).toBeVisible();
+  await page.locator("#languageSelect").focus();
+  // All in one turn of the page: the list is drawn, nothing slower has run yet.
+  await page.evaluate(async () => {
+    const at = { bubbles: true, cancelable: true, composed: true, button: 0, pointerType: "mouse" };
+    document.querySelector("#languageSelect").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    while (!document.querySelector(".language-menu")) await Promise.resolve();
+    document.documentElement.dispatchEvent(new PointerEvent("pointerdown", at));
+    document.documentElement.dispatchEvent(new MouseEvent("click", at));
+  });
+  await expect(list).toHaveCount(0);
+  await expect(menu).toBeVisible();
+  await expect(page.locator("#languageSelect")).toBeFocused();
+  await page.mouse.click(20, 400);
+  await expect(menu).toHaveCount(0);
+});
+
+test("a press outside right after the menu opens is not lost, and a stopped scroll keeps it open", async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem("uz_sponsor_seen", "1"));
+  await mockApi(page, { signedIn: false });
+  await page.goto("/");
+  const menu = page.locator(".account-preferences");
+  await expect(page.locator(".landing-hero")).toBeVisible();
+  // Both presses in one turn of the page: the menu is drawn, nothing slower has run yet.
+  await page.evaluate(async () => {
+    const at = { bubbles: true, cancelable: true, composed: true, button: 0, pointerType: "mouse" };
+    document.querySelector(".topbar .account-button").click();
+    while (!document.querySelector(".account-preferences")) await Promise.resolve();
+    const outside = document.querySelector(".landing-hero");
+    outside.dispatchEvent(new PointerEvent("pointerdown", at));
+    outside.dispatchEvent(new MouseEvent("click", at));
+  });
+  await expect(menu).toHaveCount(0);
+  // A finger that lands outside and scrolls makes no click.
+  await page.locator(".topbar .account-button").click();
+  await expect(menu).toBeVisible();
+  await page.waitForTimeout(300);
+  await page.locator(".landing-hero").dispatchEvent("pointerdown", { button: 0, pointerType: "touch" });
+  await page.waitForTimeout(200);
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(page.locator(".topbar .account-button")).toBeFocused();
+});
+
+test("a second Escape closes the menu even while the language list is still fading out", async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem("uz_sponsor_seen", "1"));
+  await mockApi(page, { signedIn: false });
+  await page.goto("/");
+  const avatar = page.locator(".topbar .account-button"), menu = page.locator(".account-preferences"), list = page.getByRole("listbox");
+  // Hold the fading list on the page, as a busy computer does.
+  await page.addStyleTag({ content: ".language-menu[data-state=closed] { animation: held-list 3s !important; } @keyframes held-list { from { opacity: .99; } }" });
+  await avatar.click();
+  await page.locator("#languageSelect").click();
+  await expect(list).toBeVisible();
+  await page.waitForTimeout(300);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".language-menu[data-state=closed]")).toBeAttached();
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0, { timeout: 1500 });
+  await expect(avatar).toBeFocused();
+});

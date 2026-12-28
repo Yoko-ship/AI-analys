@@ -34,10 +34,12 @@ export function WelcomeSplash({ copy, language, name, interestsSaved, market, on
 
   useEffect(() => {
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // A reader may already have pressed "skip": the clock does not bring the splash back.
+    const moveOn = (next) => setStage((now) => (now === "leaving" ? now : next));
     const timers = [
-      setTimeout(() => setStage("loading"), still ? STILL_MS / 2 : CREATED_MS),
-      setTimeout(() => setStage("enough"), still ? STILL_MS : SHORTEST_MS),
-      setTimeout(() => setStage("leaving"), LONGEST_MS),
+      setTimeout(() => moveOn("loading"), still ? STILL_MS / 2 : CREATED_MS),
+      setTimeout(() => moveOn("enough"), still ? STILL_MS : SHORTEST_MS),
+      setTimeout(() => moveOn("leaving"), LONGEST_MS),
     ];
     return () => timers.forEach(clearTimeout);
   }, []);

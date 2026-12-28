@@ -290,7 +290,10 @@ for (const remember of [true, false]) {
     await page.screenshot({ path: testInfo.outputPath("profile.png"), fullPage: true });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     await page.getByRole("button", { name: "Выйти", exact: true }).first().click();
-    await expect(page.locator(".auth-hub-form")).toBeVisible();
+    // The profile is private, so signing out of it leads to the market, which is not.
+    await expect(page).toHaveURL(/\/market$/);
+    await expect(page.locator(".account-signin")).toBeVisible();
+    await expect(page.getByText("Updated Investor")).toHaveCount(0);
     expect(await page.evaluate(() => [localStorage.getItem("uz_stock_analyzer_token"), sessionStorage.getItem("uz_stock_analyzer_token")])).toEqual([null, null]);
     expect(authorizedCalls.length).toBeGreaterThan(2);
     expect(authorizedCalls.every(value => value === "Bearer session-test-token")).toBe(true);
@@ -952,7 +955,8 @@ test("company AI insight becomes a readable bottom sheet on mobile", async ({ pa
 
   await details.click();
   const dialog = page.getByRole("dialog", { name: "AI-финансовый отчёт AGBA" });
-  await page.waitForTimeout(250); // Let the 200 ms sheet entrance animation settle.
+  // The sheet slides in for 200 ms, and on a busy computer it starts late: wait for its end.
+  await dialog.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
   const box = await dialog.boundingBox();
   expect(box).not.toBeNull();
   expect(Math.abs(box.x)).toBeLessThan(1);
@@ -1412,7 +1416,9 @@ test("mobile: hamburger opens the nav drawer (§3.12)", async ({ page }) => {
   expect(layers.brand).toBeGreaterThan(layers.drawer);
   await page.getByRole("button", { name: "Рынок", exact: true }).click();
   await expect(page.locator(".topbar")).not.toHaveClass(/is-nav-open/);
-  await expect(page.getByText(/Цены акций/)).toBeVisible();
+  // The market itself, not a sign-in form over it.
+  await expect(page.locator(".view-market").getByRole("heading", { name: /Рынок акций/ })).toBeVisible();
+  await expect(page.locator("input[type=password]")).toHaveCount(0);
 });
 
 // The filter bar scrolls with the page: it was pinned under the topbar for a
@@ -1907,7 +1913,12 @@ memberTest('calendar puts the month beside its agenda and lets readers select em
   const grid = page.locator('.newscal-grid');
   const agenda = page.locator('.newscal-agenda');
   await expect(agenda).toBeVisible();
-  const g = await grid.boundingBox(), a = await agenda.boundingBox();
+  // The click may have scrolled the page to reach a button still sliding in, and the day's
+  // panel then sticks under the filters. They are level at the top of the page, in one frame.
+  const [g, a] = await page.evaluate(() => {
+    window.scrollTo(0, 0);
+    return ['.newscal-grid', '.newscal-agenda'].map(name => document.querySelector(name).getBoundingClientRect().toJSON());
+  });
   expect(a.x).toBeGreaterThan(g.x + g.width);
   expect(Math.abs(a.y - g.y)).toBeLessThan(2);
   const empty = page.locator('.newscal-cell:not(.is-outside):not(:has(.newscal-mark))').first();

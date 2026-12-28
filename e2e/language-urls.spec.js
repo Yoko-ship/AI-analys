@@ -3,6 +3,7 @@
 // navigation keeps the reader's prefix (frontend/src/lib/languagePath.js).
 import { test, expect } from "@playwright/test";
 import { openAccountMenu, selectLanguage } from './language-control.js';
+import { refuseGuests } from './helpers/guest-site.js';
 
 test("an English campaign opens its public destination in English for a new reader", async ({page}) => {
   await open(page, "/market?utm_source=telegram&utm_campaign=feature-example&lang=en");
@@ -22,6 +23,8 @@ async function open(page, path, { saved } = {}) {
     if (url.pathname === "/api/auth/me") return route.fulfill({ status: 401, json: { user: null } });
     return route.fulfill({ json: { ok: true, items: [] } });
   });
+  // The sign-in form and its dialog are pages with an address and a language too.
+  await refuseGuests(page);
   await page.goto(path);
   return errors;
 }

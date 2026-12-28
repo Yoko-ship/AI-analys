@@ -112,6 +112,10 @@ test('another account never sees what the previous one loaded', async ({page}) =
   const site = await openSite(page, '/news');
   await expect(stories(page).first()).toBeVisible();
   await openTab(page, 'Главная');
+  // The news page is gone before the session ends: a visitor still on it would load it for themselves.
+  await expect(page.locator('.landing-view')).toBeVisible();
+  await expect(page.locator('.newsdesk')).toHaveCount(0);
+  const before = site.count('/api/news/feed');
   await page.evaluate(() => {
     const token = localStorage.getItem('uz_stock_analyzer_token');
     window.dispatchEvent(new CustomEvent('uz-session-expired', {detail: token}));
@@ -119,8 +123,12 @@ test('another account never sees what the previous one loaded', async ({page}) =
   await expect(page.locator('.account-signin')).toBeVisible();
   site.hold();
   await openTab(page, 'Новости');
+  await expect(page.locator('.newsdesk')).toBeVisible();
   await expect(stories(page)).toHaveCount(0);
   site.release();
+  // What appears then is what the visitor asked for.
+  await expect(stories(page).first()).toBeVisible();
+  expect(site.count('/api/news/feed')).toBeGreaterThan(before);
 });
 
 test('opening another tab starts at the top of it', async ({page}) => {
