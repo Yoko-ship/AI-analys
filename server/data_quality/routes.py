@@ -147,6 +147,7 @@ async def api_data_quality_apply_issue(
     try:
         record = await asyncio.get_running_loop().run_in_executor(
             None, partial(data_quality.auto_apply_issue, issue_id, current_user.email))
+        audit_jobs._schedule_audit("correction", insist=True)
         return http._json_safe({"ok": True, "correction": record})
     except data_quality.DataQualityError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
@@ -162,6 +163,7 @@ async def api_data_quality_apply_unit_scale(
     try:
         result = await asyncio.get_running_loop().run_in_executor(
             None, partial(data_quality.auto_apply_unit_scale_issue, issue_id, current_user.email))
+        audit_jobs._schedule_audit("correction", insist=True)
         return http._json_safe(result)
     except data_quality.DataQualityError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
@@ -191,6 +193,7 @@ async def api_data_quality_apply_correction(
     try:
         record = await asyncio.get_running_loop().run_in_executor(
             None, partial(data_quality.apply_correction, payload.model_dump(), current_user.email))
+        audit_jobs._schedule_audit("correction", insist=True)
         return http._json_safe({"ok": True, "correction": record})
     except data_quality.DataQualityError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
@@ -207,6 +210,7 @@ async def api_data_quality_review_correction(
         record = await asyncio.get_running_loop().run_in_executor(
             None, partial(data_quality.review_correction, correction_id, payload.status,
                           current_user.email, payload.note))
+        audit_jobs._schedule_audit("correction", insist=True)
         return http._json_safe({"ok": True, "correction": record})
     except data_quality.DataQualityError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None

@@ -31,6 +31,7 @@ import catalogue.refresh as catalogue_refresh
 import catalogue.snapshots as catalogue_snapshots
 import requests
 import securities_catalog as securities_store
+import server.audit.jobs as audit_jobs
 import server.http as http
 import server.market.board as market_board
 import server.market.dates as market_dates
@@ -238,6 +239,16 @@ async def api_market_trades() -> dict[str, Any]:
     })
 
 
+def _audit_what_it_filled(refresh: asyncio.Future) -> None:
+    """Reports the site fetched itself are audited like the pushed ones."""
+    if refresh.cancelled():
+        return
+    if refresh.exception() is not None:
+        http.logger.error("financials refresh failed", exc_info=refresh.exception())
+    elif (refresh.result() or {}).get("filled"):
+        audit_jobs._schedule_audit("refresh:financials")
+
+
 @router.get("/api/market/financials")
 async def api_market_financials(ticker: str | None = None) -> dict[str, Any]:
     """Return cached NSBU headline indicators per ticker: {ticker: {...}}.
@@ -252,7 +263,7 @@ async def api_market_financials(ticker: str | None = None) -> dict[str, Any]:
         http.logger.exception("financials cache read failed")
         raise HTTPException(status_code=500, detail=str(exc)) from exc
     # Progressive background fill (non-blocking; self-throttled and lock-guarded).
-    loop.run_in_executor(None, catalogue_refresh.refresh_financials_cache)
+    loop.run_in_executor(None, catalogue_refresh.refresh_financials_cache).add_done_callback(_audit_what_it_filled)
     # Stored NSBU sums are thousands of UZS; serve full UZS so the client can
     # relate them to market caps/prices without unit knowledge. The `annual`
     # companion carries the same money fields and must be scaled with the row —

@@ -172,6 +172,61 @@ def test_a_persons_decision_does_not_wait_out_the_pause(site):
     assert len(audit_store.list_runs()) == 1
 
 
+@pytest.fixture
+def asked(site):
+    """The audits asked for, none of them run."""
+    found = []
+    site.setattr(jobs, "_schedule_audit", lambda trigger, insist=False: found.append((trigger, insist)))
+    return found
+
+
+@pytest.mark.parametrize("result, audits", [({"filled": 2}, [("refresh:financials", False)]), ({"filled": 0}, []), (None, [])])
+def test_reports_the_site_fetched_itself_are_audited(site, asked, result, audits):
+    from server.market import routes
+
+    site.setattr(routes.catalogue_refresh, "refresh_financials_cache", lambda: result)
+
+    async def scenario():
+        await routes.api_market_financials()
+        await asyncio.sleep(0.2)
+
+    asyncio.run(scenario())
+    assert asked == audits
+
+
+def test_a_start_audits_what_the_last_process_may_have_left(site, asked):
+    from server import lifecycle
+
+    async def warmed():
+        assert not asked
+    site.setattr(lifecycle, "_populate_securities_on_startup", warmed)
+    asyncio.run(lifecycle._warm_up())
+    assert asked == [("startup", False)]
+
+
+@pytest.mark.parametrize("name, args", [
+    ("auto_apply_issue", ("issues/i1/apply", {})),
+    ("auto_apply_unit_scale_issue", ("issues/i1/apply-unit-scale", {})),
+    ("review_correction", ("corrections/c1/review", {"status": "approved"})),
+])
+def test_a_correction_is_audited_at_once_and_a_refused_one_is_not(site, asked, name, args):
+    import data_quality
+    from fastapi.testclient import TestClient
+    from server.auth import access
+
+    site.setitem(api.app.dependency_overrides, access._require_admin_user, lambda: SimpleNamespace(email="admin@example.test"))
+    client, (path, body) = TestClient(api.app), args
+    site.setattr(data_quality, name, lambda *a, **k: {"id": 1})
+    assert client.post(f"/api/admin/data-quality/{path}", json=body).status_code == 200
+    assert asked == [("correction", True)]
+
+    def refused(*a, **k):
+        raise data_quality.DataQualityError("no")
+    site.setattr(data_quality, name, refused)
+    assert client.post(f"/api/admin/data-quality/{path}", json=body).status_code == 422
+    assert len(asked) == 1
+
+
 @pytest.mark.parametrize("method, path, body", [
     ("GET", "/api/market/multiples?view=board", None),
     ("GET", "/api/market/multiples?ticker=UZTL", None),

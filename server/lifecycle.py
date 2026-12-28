@@ -9,6 +9,7 @@ import reports_catalog as catalog_store
 import catalogue.exchange_splits as exchange_splits
 import catalogue.market_store as catalogue_market_store
 from server import parallel
+import server.audit.jobs as audit_jobs
 import server.catalog.jobs as catalog_jobs
 import server.http as http
 import server.market.board as market_board
@@ -55,6 +56,13 @@ async def _populate_securities_on_startup() -> None:
             http.logger.error("startup market warm-up failed for type=%s: %s", kind, result)
         else:
             http.logger.info("startup market warm-up (%s): %d rows", kind, result.get("count", 0))
+
+
+async def _warm_up() -> None:
+    """The boards, then an audit of them: one that waited when the last process
+    stopped was known to that process alone."""
+    await _populate_securities_on_startup()
+    audit_jobs._schedule_audit("startup")
 
 
 async def _on_startup(app) -> None:
@@ -125,7 +133,7 @@ async def _on_startup(app) -> None:
         http.logger.exception("geoip refresh could not start; visits stay unplaced")
     # Fire-and-forget: seed the catalog without blocking the server from accepting
     # requests. The Market endpoint still refreshes it on demand afterwards.
-    _start_task(app, _populate_securities_on_startup(), "market-warmup")
+    _start_task(app, _warm_up(), "market-warmup")
     if catalog_jobs.CATALOG_WATCH:
         _start_task(app, catalog_jobs._catalog_watch_loop(), "catalog-watch")
     if os.getenv("CATALOG_WARM", "1") == "1":
