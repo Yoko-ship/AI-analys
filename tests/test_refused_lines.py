@@ -235,3 +235,18 @@ def test_a_year_missing_from_the_table_says_the_filings_differ():  # CBSK 2024: 
                                               {'period': '2025', 'code': 'FILINGS_DIFFER', 'fields': ['total_equity']}], 'neither a year outside the table nor a quarter end'
     assert [n['period'] for n in note(['2025', '2024', '2023'])] == ['2025', '2024'], 'a year with a column is named once'
     assert note(['2026Q3', '2024Q1']) is None, 'quarters have no missing years'
+
+
+def test_the_year_opens_with_the_equity_every_filing_gives():  # UTYK 2025: 53.35% on the closing equity alone
+    differ = issuer_model.FILINGS_DIFFER
+    lines = {'F1:400': [None, 321.0], 'F1:770': [None, 98.0], 'F1:480': [175.0, 223.0], 'F2:270': [7.0, 119.0]}
+
+    def of(lines, why):
+        co = issuer_model.issuer('UTYK', 'industry', ['2024', '2025'], lines, {}, why)
+        return issuer_model.industry_history(co)[co.grid['keys'].index('2025')]
+    year = of(lines, {'F1:400': [differ, None], 'F1:770': [differ, None]})
+    assert year['roe'] == pytest.approx(119 / ((175 + 223) / 2) * 100) and year['roa'] == pytest.approx(119 / 321 * 100)
+    closing = pytest.approx(119 / 223 * 100)
+    assert of({**lines, 'F1:480': [None, 223.0]}, {c: [differ, None] for c in ('F1:400', 'F1:770', 'F1:480')})['roe'] == closing, 'a disputed equity opens nothing'
+    assert of(lines, {'F1:400': ['SOURCE_BALANCE_MISMATCH', None]})['roe'] == closing, 'nor does one of a balance that fails its own check'
+    assert of({**lines, 'F1:400': [500.0, 321.0], 'F1:770': [98.0, 98.0]}, {})['roe'] == closing

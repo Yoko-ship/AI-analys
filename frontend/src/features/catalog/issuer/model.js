@@ -105,6 +105,8 @@ export const history = co => co.hist;
 export const bankChecked = co => co.checked || [];
 export const bankPlOk = (co, i) => !!co.plOk?.[i];
 export const badBal = (co, i) => i < 0 || i >= co.grid.n || co.bad[i] !== false;
+/** Whether a total of the balance is missing because the company's filings give different amounts. */
+export const balanceDiffers = (co, i) => (co.kind === 'bank' ? ['A', 'L', 'E'] : ['F1400', 'F1770', 'F1480']).some(k => co.asFiled[k]?.[i]?.reason === 'CONFLICTING_SOURCE_VALUES');
 export const availYears = co => co.avail;
 export const autoYear = co => co.auto;
 export function selYear(co, wanted) {

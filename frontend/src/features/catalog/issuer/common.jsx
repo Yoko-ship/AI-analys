@@ -11,7 +11,7 @@ import { Spark } from './charts.jsx';
 import { lang, t, tn } from './i18n.js';
 import { dated, drawnIn, statementSheet } from './sheets.js';
 import { isTwelve, metricAxis, metricCell, whyMissing, whyNoLine } from './reasons.js';
-import { PART_COLOR, amountIn, axisLabel, bridgeX, kpiSize, nf, perShare, share, signed, whole } from './model.js';
+import { balanceDiffers, PART_COLOR, amountIn, axisLabel, bridgeX, kpiSize, nf, perShare, share, signed, whole } from './model.js';
 
 const GAP = 6, EDGE = 8, BARS = '.topbar,.uzc .tabs,.uzc .bnav';
 /** Whether any of the sign can still be seen: not scrolled out of its table or strip, nor under a bar or a pinned column. */
@@ -227,7 +227,7 @@ export function StatementTable({ ctx, title, unitNote, groups, cols, exportPath,
             <td>{r.label}{r.small && <small>{r.small}</small>}</td>
             <td className="dyn"><Spark values={r.values.filter((_, i) => i !== grid.ytd)} /></td>
             {cols.map(i => <td key={i} className={`${drawnIn(r, i) < 0 ? 'neg' : ''}${cur(i) ? ' cur' : ''}`}
-              style={r.dim?.(i) ? { opacity: .45 } : undefined} title={r.dim?.(i) ? (grid === ctx.grid && ctx.co.dq.some(x => x.y === i && x.code === 'balance_filings_differ') ? t('Итог баланса не показан: в отчётах компании разные суммы') : dimTitle) : undefined}>{cell(r, i)}</td>)}
+              style={r.dim?.(i) ? { opacity: .45 } : undefined} title={r.dim?.(i) ? (grid === ctx.grid && balanceDiffers(ctx.co, i) ? t('Итог баланса не показан: в отчётах компании разные суммы') : dimTitle) : undefined}>{cell(r, i)}</td>)}
           </tr>;
         })}
       </RowGroup>)}</table></div>}
