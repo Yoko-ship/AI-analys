@@ -5,6 +5,7 @@
  * more than 90 px or Esc; the page under it does not scroll.
  */
 import React from 'react';
+import { StandardSwitch } from './common.jsx';
 import { unitText } from './model.js';
 import { lang, t } from './i18n.js';
 import { sectorLabel } from '../../../shared/marketCopy.jsx';
@@ -83,14 +84,14 @@ export function Sheet({ title, onClose, children, footer, top }) {
   </div>;
 }
 
-export function PeriodSheet({ onClose, grid, years, sel, onPeriod, unit, onUnit, ccy, shownCcy, onCcy, msfo, onForm }) {
+export function PeriodSheet({ onClose, grid, years, sel, onPeriod, unit, onUnit, ccy, shownCcy, onCcy, msfoCount, onForm }) {
   return <Sheet title={t('Период и суммы')} onClose={onClose} footer={close => <button type="button" className="btn pri sh-done" onClick={close}>{t('Готово')}</button>}>
     <h5>{t('Год')}</h5>
     <div className="ygrid">{years.map(i => <button key={i} type="button" className={`${i === sel ? 'on' : ''}${i === grid.ytd ? ' wide' : ''}`} aria-pressed={i === sel} onClick={() => onPeriod(i)}>{grid.short[i]}</button>)}</div>
     <h5>{t('Суммы')}</h5>
     <div className="seg full" role="group" aria-label={t('Суммы')}>{['bn', 'mn', 'th'].map(u => <button key={u} type="button" className={unit === u ? 'on' : ''} aria-pressed={unit === u} onClick={() => onUnit(u)}>{unitText(u, shownCcy)}</button>)}</div>
     <h5>{t('Стандарт')}</h5>
-    <div className="seg full" role="group" aria-label={t('Стандарт')}><button type="button" className="on" aria-pressed="true">{t('НСБУ')}</button><button type="button" aria-pressed="false" disabled={!msfo} onClick={() => onForm('MSFO')}>{t('МСФО')}</button></div>
+    <StandardSwitch full msfoCount={msfoCount} onForm={onForm} />
     <h5>{t('Валюта')}</h5>
     <div className="seg full" role="group" aria-label={t('Валюта')}>{['UZS', 'USD'].map(c => <button key={c} type="button" className={ccy === c ? 'on' : ''} aria-pressed={ccy === c} onClick={() => onCcy(c)}>{c}</button>)}</div>
   </Sheet>;

@@ -21,7 +21,7 @@ const companies=[
 ];
 const sectorOf=t=>companies.find(c=>c.ticker===t).sector;
 
-async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language='ru',theme='dark',badge={status:'warning',blocking:1,warnings:2},badgeWait=null,calls={},rates=true,posts=[],audit=null,auditIssuer=null,view=null}={}){
+async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language='ru',theme='dark',badge={status:'warning',blocking:1,warnings:2},badgeWait=null,calls={},rates=true,posts=[],audit=null,auditIssuer=null,view=null,msfo=null}={}){
   await page.setViewportSize({width,height:width<700?844:1000});
   await page.addInitScript(([language,theme])=>{
     localStorage.setItem('uz_stock_analyzer_theme',theme);localStorage.setItem('uz_stock_analyzer_language',language);
@@ -35,7 +35,7 @@ async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language
     if(p==='/api/auth/me')return json({user:{id:1,is_admin:true,email:'admin@example.test'}});
     if(p==='/api/catalog/companies')return json({ok:true,companies});
     if(p.startsWith('/api/catalog/index/')){const t=p.split('/').at(-1);return json({ok:true,ticker:t,company_name:companies.find(c=>c.ticker===t)?.company_name,sector:sectorOf(t),
-      availability:{NSBU:{annual:[2025,2024,2023].map(year=>({year,quarter:0,published_at:`${year+1}-04-12`,excel_url:'https://openinfo.uz/reports/fixture.xlsx'})),quarter:[{year:2026,quarter:3,published_at:'2026-10-28',excel_url:'https://openinfo.uz/reports/q3.xlsx'}]}}});}
+      availability:{NSBU:{annual:[2025,2024,2023].map(year=>({year,quarter:0,published_at:`${year+1}-04-12`,excel_url:'https://openinfo.uz/reports/fixture.xlsx'})),quarter:[{year:2026,quarter:3,published_at:'2026-10-28',excel_url:'https://openinfo.uz/reports/q3.xlsx'}]},...(msfo&&{MSFO:msfo})}});}
     const issuer=/^\/api\/catalog\/issuer\/([^/]+)\/(view|compare|quarters|dividends)$/.exec(p);
     if(issuer){
       const [,t,what]=issuer,ccy=url.searchParams.get('ccy')||'UZS';
@@ -530,6 +530,39 @@ test('on a phone: bottom bar, period sheet and issuer sheet',async({page})=>{
   await expect(more.getByRole('button',{name:/Качество данных/})).not.toContainText(/\d/);
   await page.keyboard.press('Escape');
   await expect(more).toHaveCount(0);
+});
+
+// HMKB has filed IFRS reports, so nothing but the pause keeps their view closed.
+for(const [language,width] of [['ru',1440],['uz',1440],['en',390],['ru',390]])
+  test(`the IFRS view is closed: the standard is a plain word, not a switch (${language}, ${width}px)`,async({page},testInfo)=>{
+    const tr=ru=>language==='ru'?ru:DICT[ru][language==='uz'?0:1];
+    await setup(page,{ticker:'HMKB',language,width,query:'&std=MSFO&scope=consolidated'});
+    const issuer=page.getByTestId('issuer-page');
+    await expect(issuer).toHaveAttribute('data-kind','bank');
+    await expect(page,'an old IFRS link opens the NSBU page').not.toHaveURL(/std=MSFO|scope=consolidated/);
+    let place=issuer.locator('.chead');
+    if(width<700){
+      await issuer.locator('.mper').click();
+      place=page.getByRole('dialog',{name:tr('Период и суммы')});
+    }
+    await expect(place.getByText(tr('НСБУ'),{exact:true})).toBeVisible();
+    await expect(place.getByText(tr('МСФО'))).toHaveCount(0);
+    await expect(place.getByRole('button',{name:tr('НСБУ'),exact:true}),'nothing to press where there is nothing to choose').toHaveCount(0);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+    await page.screenshot({path:testInfo.outputPath(`standard-${language}-${width}.png`)});
+    if(width<700){
+      await place.getByRole('button',{name:'2025',exact:true}).click();
+      await place.getByRole('button',{name:'USD',exact:true}).click();
+      await expect(page).toHaveURL(/[?&]y=2025/);
+      await expect(page).toHaveURL(/[?&]c=usd/);
+    }
+  });
+
+test('the IFRS files themselves still open from «Отчёты»',async({page})=>{
+  await setup(page,{ticker:'HMKB',func:'CF',msfo:{annual:[{year:2025,published_at:'2026-06-20',pdf_url:'https://openinfo.uz/media/msfo/hmkb-2025.pdf',has_pdf:true}],quarter:[]}});
+  const issuer=page.getByTestId('issuer-page');
+  await issuer.getByRole('group',{name:'Тип отчёта'}).getByRole('button',{name:/^МСФО/}).click();
+  await expect(issuer.locator('table.cfg').getByRole('link')).toHaveAttribute('href','https://openinfo.uz/media/msfo/hmkb-2025.pdf');
 });
 
 for(const [ticker,language,width,eps,de] of [

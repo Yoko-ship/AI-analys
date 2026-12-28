@@ -18,7 +18,9 @@ For local viewing, run the API on port 8000 and `npm run dev`, then open
 ## Temporary MSFO catalog pause
 
 The catalog currently offers NSBU only. Its standard tabs, screener and panel
-selectors use `CATALOG_STANDARDS` in `terminalWorkspace.js`. Old MSFO bookmarks,
+selectors use `CATALOG_STANDARDS` in `terminalWorkspace.js`. So do the issuer
+page's header and the phone's «Период и суммы» sheet (`StandardSwitch`): with one
+standard they show the plain word «НСБУ» instead of a switch. Old MSFO bookmarks,
 commands and saved panels resolve to NSBU with separate scope before requesting
 data. MSFO documents and the company-page IFRS view remain available.
 

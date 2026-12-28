@@ -23,6 +23,7 @@ import { BankBS, BankOverview, BankPL, BankPeers } from './BankTabs.jsx';
 import { PeersTab, RatioTab } from './CompareTabs.jsx';
 import { DividendsTab, NewsTab, QualityTab, ReportsTab, ValuationTab, badgeBlocking, badgeCount } from './ExtraTabs.jsx';
 import { IndustryBS, IndustryOverview, IndustryPL } from './IndustryTabs.jsx';
+import { StandardSwitch } from './common.jsx';
 import { BottomNav, IssuerSheet, MoreSheet, PeriodSheet, sectionOf, sections } from './MobileShell.jsx';
 import { lang, setLang, t, tn } from './i18n.js';
 import { UNIT_LABEL, availYears, company, defaultScale, dfmt, money, nf, paramFromKey, plReported, scaleForCurrency, selYear, unitText } from './model.js';
@@ -307,7 +308,7 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
       </div>}
     </> : <>
       <PinnedCard><div className="chead"><div><h2>{name}</h2><div className="meta">{tickers.slice(0, 3).map(x => <span key={x} className="tkc">{x}</span>)}<span>{kindName}</span><span>{t('последний отчёт: {p}', { p: last })}</span><span>{t('{n} в базе', { n: reportsText })}</span></div></div><span className="sp" />
-        <span className="seg" role="group" aria-label={t('Стандарт')}><button type="button" className="on" aria-pressed="true">{t('НСБУ')}</button><button type="button" aria-pressed="false" disabled={!meta.msfo_count} title={meta.msfo_count ? `${t('МСФО')} — ${meta.msfo_count} ${tn(meta.msfo_count, 'отчёт', 'отчёта', 'отчётов')}` : t('Отчётов МСФО нет')} onClick={() => onForm('MSFO')}>{t('МСФО')}</button></span>
+        <StandardSwitch msfoCount={meta.msfo_count} onForm={onForm} />
         {onSync && <button type="button" className="btn icon" title={t('Обновить данные компании')} aria-label={syncing ? t('Синхронизация...') : t('Обновить данные компании')} disabled={syncing} onClick={onSync}>↻</button>}</div></PinnedCard>
       {tabs}
       {gbar}
@@ -315,7 +316,7 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
     {body}
     {phone && <>
       <BottomNav tab={tab} sectionTabs={sectionTabs} onGo={code => { go(code); window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }} onMore={() => setSheet('more')} alert={!!badge?.blocking} />
-      {sheet === 'period' && co && <PeriodSheet onClose={() => setSheet(null)} grid={grid} years={years} sel={sel} onPeriod={choosePeriod} unit={unit} onUnit={setUnit} ccy={ccy} shownCcy={shownCcy} onCcy={setCcy} msfo={!!meta.msfo_count} onForm={onForm} />}
+      {sheet === 'period' && co && <PeriodSheet onClose={() => setSheet(null)} grid={grid} years={years} sel={sel} onPeriod={choosePeriod} unit={unit} onUnit={setUnit} ccy={ccy} shownCcy={shownCcy} onCcy={setCcy} msfoCount={meta.msfo_count} onForm={onForm} />}
       {sheet === 'issuers' && <IssuerSheet onClose={() => setSheet(null)} companies={companies} ticker={ticker} onPick={x => { setSheet(null); openIssuer(x); }} />}
       {sheet === 'more' && <MoreSheet onClose={() => setSheet(null)} tab={tab} onGo={code => { setSheet(null); go(code); }} count={count} dqColor={dqColor} theme={theme} onToggleTheme={onToggleTheme} />}
     </>}

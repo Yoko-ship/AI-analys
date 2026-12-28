@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { downloadCsv } from '../../../shared/TerminalTables.jsx';
 import { saveWorkbook } from '../../../lib/xlsx.js';
 import { logTerminalEvent } from '../../../lib/terminalJournal.js';
+import { CATALOG_STANDARDS } from '../../../lib/terminalWorkspace.js';
 import { downloadFile } from '../../../session/download.js';
 import { useArrival } from '../../../shared/motion/arrival.js';
 import { CountUp } from '../../../shared/motion/CountUp.jsx';
@@ -123,6 +124,17 @@ export function Seg({ value, options, onChange, label, className = '' }) {
     {options.map(([v, l, o = {}]) => <button key={String(v)} type="button" className={v === value ? 'on' : ''} aria-pressed={v === value}
       disabled={o.disabled} title={o.title} onClick={() => onChange(v)}>{l}{o.count != null && <span className="cnt">{o.count}</span>}</button>)}
   </span>;
+}
+
+/**
+ * НСБУ / МСФО of the header and the phone sheet. The page itself is the НСБУ
+ * one. While the catalogue offers a single standard (CATALOG_STANDARDS) there
+ * is nothing to choose, so it is a plain word.
+ */
+export function StandardSwitch({ msfoCount = 0, onForm, full = false }) {
+  if (CATALOG_STANDARDS.length < 2) return <span className="std-one" title={t('Стандарт')}>{t('НСБУ')}</span>;
+  const msfo = { disabled: !msfoCount, title: msfoCount ? `${t('МСФО')} — ${msfoCount} ${tn(msfoCount, 'отчёт', 'отчёта', 'отчётов')}` : t('Отчётов МСФО нет') };
+  return <Seg className={full ? 'full' : ''} label={t('Стандарт')} value="NSBU" options={[['NSBU', t('НСБУ')], ['MSFO', t('МСФО'), msfo]]} onChange={v => { if (v !== 'NSBU') onForm(v); }} />;
 }
 
 /** «Скачать ▾» style menu that closes on an outside click or Esc. */
