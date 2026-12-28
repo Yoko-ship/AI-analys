@@ -309,3 +309,24 @@ def test_a_return_left_out_with_its_balance_names_that_balance():  # YRFS 2025: 
     assert [twelve.explain(cells, record, day)[k]['refuted'] for k in cells] == ['filings', 'filings']
     standing = {**cells, 'roa': {'value': 4.2, 'status': 'derived'}}
     assert twelve.explain(standing, record, day)['roa'] == standing['roa'], 'one that was struck stands'
+
+
+def test_the_year_that_stands_for_the_twelve_months_gives_its_own_reason():  # UZAL: «Нет данных» until 2025 was chosen
+    from server.metrics import base
+    gap = lambda code: {'value': None, 'status': 'no_data', 'marks': ['no_data'], 'average': 'year'}
+    rec = lambda **more: {'base': {'kind': 'last_year', 'year': 2025, 'end': '2025-12-31'}, 'years': {}, 'refused_lines': {'2025-12-31': ['total_assets']}, 'unsound': {'2025-12-31': ['total_assets']},
+                          'metrics': {'roe': gap('roe'), 'roa': gap('roa'), 'gm': gap('gm'), 'nm': {'value': 4.0, 'status': 'ok', 'marks': []}}, **more}
+    got = base._reasoned(rec())['metrics']
+    assert [(got[k]['status'], got[k].get('refuted'), got[k]['average']) for k in ('roe', 'roa')] == [('report_error', 'unsound', 'year')] * 2
+    assert got['gm']['status'] == 'no_data' and got['nm']['value'] == 4.0, 'a margin does not stand on the balance'
+    for same in (rec(refused_lines={}), rec(base={'kind': 'ttm', 'end': '2025-12-31'}), rec(base=None), rec(years={'2025': {'roe': {'value': None}}})):
+        assert base._reasoned(same)['metrics']['roe']['status'] == 'no_data'
+
+
+def test_the_comparison_reads_a_share_class_as_the_terminal_does(monkeypatch):  # UZAL, QATT, GRBK: an untraded preferred class left no market value
+    from server.comparison import service as comparison
+    from server.terminal import service as terminal
+    monkeypatch.setattr(comparison.market_store, 'get_all_listings', lambda: {'AAA': {'isin': 'UZ7000000001', 'last_price': 5.0}})
+    monkeypatch.setattr(comparison.market_store, 'get_all_quotes', lambda: {})
+    monkeypatch.setattr(terminal, 'class_row', lambda ticker, security, listing, quotes: {**security, **listing, 'ticker': ticker, 'last_trade_date': '07.12.2026', 'inactive': True})
+    assert comparison.market_rows({'AAA': {'name': 'A'}})['AAA'] == {'name': 'A', 'isin': 'UZ7000000001', 'last_price': 5.0, 'ticker': 'AAA', 'last_trade_date': '2026-12-07', 'inactive': True}

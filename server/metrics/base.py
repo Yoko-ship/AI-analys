@@ -18,6 +18,7 @@ from catalogue.version import fingerprint, reviews
 from server.catalog import issuer_model, issuer_twelve, peer_pack
 from server.last_good import LastGood
 from server.metrics import checked, deductions, refused
+from unified import status
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +42,19 @@ def record_of(co: issuer_model.Issuer, raw, fin) -> dict | None:
     unsound = checked.disputed_of(co, {issuer_model.UNSOUND})
     for day, fields in (*disputed.items(), *unsound.items()):
         refused[day] = list(dict.fromkeys([*refused.get(day, ()), *fields]))
-    return {**rec, 'checked': lines, 'refused_lines': refused, 'disputed': disputed, 'unsound': unsound, 'years': checked.years_of(co, raw)} if rec else None
+    return _reasoned({**rec, 'checked': lines, 'refused_lines': refused, 'disputed': disputed, 'unsound': unsound, 'years': checked.years_of(co, raw)}) if rec else None
+
+
+def _reasoned(rec: dict) -> dict:
+    """Where a full year stands for the twelve months, a figure not struck for a
+    total of that year's balance is not «no data» (UZAL: a default view said so
+    beside the true reason under the year)."""
+    base = rec.get('base') or {}
+    why = checked.why_no_return(rec, base['end']) if base.get('kind') == 'last_year' else None
+    if why:
+        rec['metrics'] = {code: {**m, **status.judge(code, None, refuted=why)} if code in issuer_twelve.ON_BALANCE and m['status'] == status.NO_DATA else m
+                          for code, m in rec['metrics'].items()}
+    return rec
 
 
 def _build() -> dict[str, dict]:

@@ -132,18 +132,13 @@ def options(tickers=(), standard='NSBU', scope='separate'):
 
 
 def market_rows(securities):
+    from server.market.dates import _iso_trade_date
+    from server.terminal.service import class_row
     listings, quotes = market_store.get_all_listings(), market_store.get_all_quotes()
     rows = {}
-    from server.market.dates import _iso_trade_date
     for ticker, security in securities.items():
-        row = {**security, **(listings.get(ticker) or {}), 'ticker': ticker}
-        quote = quotes.get(str(row.get('isin') or '').upper()) or {}
-        quote_day = _iso_trade_date(quote.get('trade_date'))
-        row_day = _iso_trade_date(row.get('last_trade_date'))
-        if quote_day and (not row_day or quote_day >= row_day) and number(quote.get('close_price')) is not None:
-            row.update(last_price=quote['close_price'], last_trade_date=quote_day, market_cap=None)
-        row['last_trade_date'] = _iso_trade_date(row.get('last_trade_date'))
-        rows[ticker] = row
+        row = class_row(ticker, security, listings.get(ticker), quotes)
+        rows[ticker] = {**row, 'last_trade_date': _iso_trade_date(row.get('last_trade_date'))}
     return rows
 
 
