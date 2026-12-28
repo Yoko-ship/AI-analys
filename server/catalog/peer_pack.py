@@ -41,7 +41,7 @@ BANK_LINES = (
 LINES = {'industry': INDUSTRY_LINES, 'bank': BANK_LINES}
 # For the server's own calculation; not sent to the page.
 OWN = ('twelve', 'refuted', 'reasons', 'opening')
-AUDIT_FIELDS = ('status', 'blocking', 'warnings', 'metrics_withheld', 'reasons', 'last_run_at')
+
 
 def universe(**which):
     from server.terminal.service import universe as listed
@@ -53,11 +53,6 @@ def load_columns(ticker, **kwargs):
     from financial_columns.service import load
     with read_scope():
         return load(ticker, **kwargs)
-
-
-def audit_badge(ticker):
-    from audit.store import ticker_badge
-    return ticker_badge(ticker)
 
 
 def _issuer(company):
@@ -127,17 +122,10 @@ async def abuild() -> dict[str, Any]:
     return await _pack.aget(*await asyncio.to_thread(_state))
 
 
-def with_audit(pack: dict[str, Any]) -> dict[str, Any]:
-    """The pack with each issuer's audit badge as of now."""
-    def audit(ticker):
-        try:
-            badge = audit_badge(ticker) or {}
-            return {field: badge.get(field) for field in AUDIT_FIELDS}
-        except Exception:  # noqa: BLE001 — the pack must survive an audit outage
-            logger.exception("audit badge unavailable for %s", ticker)
-            return None
-    return {**{k: v for k, v in pack.items() if k != 'unlisted'}, 'issuers': {t: {**{k: v for k, v in issuer.items() if k not in OWN}, 'audit': audit(t)}
-                                for t, issuer in pack['issuers'].items()}}
+def for_reader(pack: dict[str, Any]) -> dict[str, Any]:
+    """The pack without what only the server's own calculation reads."""
+    return {**{k: v for k, v in pack.items() if k != 'unlisted'},
+            'issuers': {t: {k: v for k, v in issuer.items() if k not in OWN} for t, issuer in pack['issuers'].items()}}
 
 
 def clear():

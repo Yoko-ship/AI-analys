@@ -338,6 +338,26 @@ def issuer_findings(co: m.Issuer, today: date | None = None) -> list[dict[str, A
             if f.rule_code in ISSUER_RULES]
 
 
+def reports_told(grid: dict[str, Any], dq: list[dict[str, Any]], issuer: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """What the page says of the issuer's reports as a whole, None when there is
+    nothing to say: the latest annual reports that are `absent` or lie there
+    `unread` (a gap an annual report follows is not today's news), the `last`
+    report there is, and whether that one is `old` — nothing newer was filed,
+    of any length."""
+    missing = {c['y']: c['code'] for c in dq if c['row'] == 'have'}
+    keys, years = grid['keys'], [i for i in range(len(grid['keys'])) if i != grid.get('ytd')]
+    run = []
+    for i in reversed(years):
+        if i not in missing:
+            break
+        run.append(i)
+    unread = [keys[i] for i in reversed(run) if missing[i] == 'report_unreadable']
+    absent = [keys[i] for i in reversed(run) if missing[i] != 'report_unreadable']
+    last = next((keys[i] for i in reversed(range(len(keys))) if i not in missing), None)
+    old = any(w['rule'] == 'FIN-08' for w in issuer)
+    return {'unread': unread, 'absent': absent, 'last': last, 'old': old} if unread or absent or old else None
+
+
 def joined_checks(page: list[dict], filings: list[dict]) -> list[dict]:
     """The page's own checks and the filings'. A period whose report is there
     without figures is not one without a report."""
@@ -425,6 +445,27 @@ def statement_view(co: m.Issuer) -> dict[str, Any]:
         view['checked'] = m.bank_checked(co)
         view['plOk'] = [m.bank_pl_ok(co, i) for i in range(n)]
     return view
+
+
+# What the tabs say of a figure they do not show (model.js balanceWhy, reasons.js).
+_WHY_BALANCE = frozenset({'balance_not_shown', 'balance_filings_differ', 'balance_filing_unsound'})
+
+
+def for_reader(view: dict[str, Any]) -> dict[str, Any]:
+    """The page as a reader is served it: without the auditor's tables (`dq`,
+    `audit`, `auditIssuer`), which are the administrator's
+    (`/api/admin/catalog/issuer/{t}/quality`). `why` keeps of them only the
+    reasons the tabs give for a period or a line that is not shown."""
+    if 'dq' not in view:
+        return view
+    withheld = {(i, x.get('form'), x.get('line')) for i, p in enumerate(view.get('pl') or []) for x in (p or {}).get('withheld') or ()}
+
+    def told(c):
+        a = c.get('args') or {}
+        return (c['row'] == 'have' or c['code'] == 'close_shifted' or c['row'] == 'bal' and (c['lvl'] == 'block' or c['code'] in _WHY_BALANCE)
+                or c['code'] == 'filing_sum' and a.get('col') == 'current' and (c['y'], a.get('form'), a.get('line')) in withheld)
+    return {**{k: v for k, v in view.items() if k not in ('dq', 'audit', 'auditIssuer')},
+            'why': [{k: c[k] for k in ('row', 'y', 'code', 'args')} for c in view['dq'] if told(c)]}
 
 
 # ------------------------------------------------------- currency

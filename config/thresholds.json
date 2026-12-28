@@ -35,7 +35,7 @@
     "period_vs_annual_min_margin": 0.05,
     "roe_implied_vs_published_max": 8,
     "report_max_age_days": 730,
-    "balance_identity_tolerance": 0.001
+    "balance_identity_tolerance": 0.01
   },
 
   "multiples": {

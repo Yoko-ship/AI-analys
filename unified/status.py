@@ -12,6 +12,8 @@ NEGATIVE_AVERAGE = 'negative_average'  # equity is above zero now, its average o
 NO_SHARES = 'no_shares'  # a share class without a registered count
 NO_PERIOD = 'no_period'  # neither twelve months nor a last full year to count from
 OVER_100, INCOMPARABLE, ONE_OFF, OLD = 'over_100', 'incomparable', 'one_off', 'old_report'
+SOUND_YEAR = 'sound_year'  # the report is refused: the last year whose report is sound stands instead (server.metrics.warned)
+OLD_YEAR = 'old_year'  # there is a newer report, but the twelve months are not in it
 
 PE_SHOWN_UP_TO = 100
 PERCENT_LIMIT = 300
@@ -31,13 +33,13 @@ def judge(metric, value, *, loss=False, negative_equity=False, price=True, refut
     out = {'value': None, 'status': NO_DATA, 'marks': []}
     if metric == 'pe' and loss:
         return {**out, 'status': LOSS, 'marks': [LOSS]}  # a loss needs neither a price nor every line
+    if metric in PER_EQUITY and negative_equity:  # known whatever another line or the price is
+        below = NEGATIVE_AVERAGE if negative_equity == 'average' else NEGATIVE_EQUITY
+        return {**out, 'status': below, 'marks': [below]}
     if refuted:
         return {**out, 'status': REPORT_ERROR, 'marks': [REPORT_ERROR], 'refuted': refuted}
     if metric in PRICED and not price:
         return {**out, 'status': NO_PRICE, 'marks': [NO_PRICE]}
-    if metric in PER_EQUITY and negative_equity:
-        below = NEGATIVE_AVERAGE if negative_equity == 'average' else NEGATIVE_EQUITY
-        return {**out, 'status': below, 'marks': [below]}
     if value is None:
         why = NO_DATA if period or metric in AT_DATE else NO_PERIOD
         return {**out, 'status': why, 'marks': [why]}
@@ -49,7 +51,7 @@ def judge(metric, value, *, loss=False, negative_equity=False, price=True, refut
     if one_off and metric in ONE_OFF_METRICS:
         marks.append(ONE_OFF)
     if old:
-        marks.append(OLD)
+        marks.append(OLD_YEAR if old == 'year' else OLD)
     return {'value': value, 'status': marks[0] if marks else OK, 'marks': marks}
 
 

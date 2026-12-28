@@ -82,3 +82,12 @@ def test_when_a_report_is_old():
 
 def test_five_quarter_ends():
     assert periods.quarter_ends(date(2026, 9, 30), 5) == [date(2025, 9, 30), date(2025, 12, 31), date(2026, 3, 31), date(2026, 6, 30), date(2026, 9, 30)]
+
+
+def test_a_figure_of_an_old_year_beside_a_newer_report_is_not_an_old_report():
+    from unified import status
+    today, base = date(2026, 12, 28), {'kind': 'last_year', 'year': 2020, 'end': '2020-12-31'}
+    assert periods.old(base, date(2026, 9, 30), today) == 'year' and periods.old(base, date(2020, 12, 31), today) is True
+    assert periods.old({'kind': 'ttm', 'end': '2026-09-30'}, date(2026, 9, 30), today) is False
+    marked = status.judge('roe', 12.0, old='year')
+    assert (marked['value'], marked['status'], status.counted(marked)) == (12.0, 'old_year', False)

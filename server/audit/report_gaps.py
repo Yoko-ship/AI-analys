@@ -92,6 +92,10 @@ FAULT_TITLES = {
     'FIN-22': 'Цифра банка не совпадает с внешней таблицей или её нет на сайте',
     'FIN-23': 'Итоги года изменены в отчётах следующего года',
     'FIN-24': 'Отчёт загружен, но цифры в нём не прочитаны',
+    'FIN-26': 'Резервы банка больше половины его кредитов',
+    'FIN-27': 'Одна строка отличается от обоих соседних лет в 10 раз и больше',
+    'FIN-28': 'Два года совпадают: похоже, один отчёт загружен дважды',
+    'FIN-29': 'Строки отчёта не сходятся между собой',
     'CALC-04': 'Резервы и прочие доходы банка больше 5% кредитов: возможна разовая операция',
     'CALC-06': 'Отчёт устарел',
 }
@@ -304,7 +308,7 @@ class _Issuer:
             rows.append(self._row(period, severity='warning', rule=e['rule'], title=FILING_TITLES.get(e['rule'], e['rule']), detail=_detail(e), culprit='issuer',
                                   first_seen=same and same['first_seen'], **_line(line), name=e['name'], column='на начало / прошлый период' if e['col'] == 'previous' else 'отчётный период',
                                   filed=e.get('filed'), computed=e.get('computed'), diff=e.get('diff')))
-        balance = set()
+        balance, marked = set(), []
         for f in findings:
             rule, end = f['rule_code'], review.end_of(f)
             period = _of_key(end)
@@ -313,10 +317,20 @@ class _Issuer:
                 continue   # said already, on this sheet or its own
             if rule == 'FIN-01':
                 balance.add(period)
+            if rule == 'FIN-29':
+                marked.append((f, period))
+                continue
             rows.append(self._row(period, severity=f['severity'], rule=rule, title=FAULT_TITLES.get(rule) or _sentence(f['message']), detail=_sentence(f['message']),
                                   culprit=review.culprit_of(rule, [f]), first_seen=f['first_seen']))
         rows += [r for r in withheld if (f"{r['form_code']}:{r['code']}", _of_key(r['order'].isoformat())) not in summed
                  and not (r['field'] in _BALANCE and _of_key(r['order'].isoformat()) in balance)]
+        # Of the lines the catalogue marks, those no row above has named.
+        told = summed | {(f"{r['form_code']}:{r['code']}", _of_key(r['order'].isoformat())) for r in withheld}
+        for f, period in marked:
+            lines = [x for x in f['input'].get('lines') or [] if (x['line'], period) not in told and not (period in balance and _FIELD_AT.get(x['line']) in _BALANCE)]
+            if lines:
+                rows.append(self._row(period, severity=f['severity'], rule=f['rule_code'], title=FAULT_TITLES['FIN-29'], culprit=review.culprit_of(f['rule_code'], [f]), first_seen=f['first_seen'],
+                                      detail='; '.join(dict.fromkeys(f"«{x['label']}»: {x['why']}" for x in lines))))
         return rows
 
     def add_to(self, out, *, readable):

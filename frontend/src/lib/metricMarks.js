@@ -10,6 +10,14 @@ import { formatRatio } from './numberFormat.js';
 const at = lang => (lang === 'uz' ? 1 : lang === 'en' ? 2 : 0);
 const say = (words, lang) => words[at(lang)];
 
+// The owner's switch «warnings» (siteSwitches.js): whether readers are told of a doubtful figure with ⚠.
+let warnings = false;
+export const showWarnings = on => { warnings = !!on; };
+export const warningsOn = () => warnings;
+// A figure of an earlier year in place of a refused one is served only while the switch is on.
+const DOUBTFUL = new Set(['sound_year', 'one_off', 'old_report', 'old_year']);
+const doubtful = mark => mark === 'sound_year' || (warnings && DOUBTFUL.has(mark));
+
 /** The short words that stand in the cell instead of a figure or under it. */
 const SHORT = {
   loss: ['Убыток', 'Zarar', 'Loss'],
@@ -21,9 +29,17 @@ const SHORT = {
   one_off: ['Искажено разовой операцией', 'Bir martalik amaliyot buzgan', 'Distorted by a one-off'],
   no_price: ['Нет свежей цены', 'Yangi narx yo‘q', 'No recent price'],
   old_report: ['Старый отчёт', 'Eski hisobot', 'Old report'],
+  old_year: ['За более ранний год', 'Oldingi yil uchun', 'For an earlier year'],
   other_period: ['Другой период', 'Boshqa davr', 'Different period'],
 };
 
+// The words of a doubted figure while the switch is on (auditor ТЗ §5.3).
+const WARNED = {
+  short: { one_off: ['Разовая операция', 'Bir martalik amaliyot', 'One-off'] },
+  long: { one_off: ['На показатель повлияла разовая операция. С другими банками не сравнивайте.',
+    'Ko‘rsatkichga bir martalik amaliyot ta’sir qilgan. Boshqa banklar bilan taqqoslamang.',
+    'A one-off affected this figure. Do not compare it with other banks.'] },
+};
 const NO_FIGURE = ['Нет данных', 'Ma’lumot yo‘q', 'No data'];
 
 const LONG = {
@@ -57,6 +73,9 @@ const LONG = {
   old_report: ['Компания давно не публиковала отчётность. Значение посчитано по последнему отчёту, в сравнении компаний не участвует.',
     'Kompaniya anchadan beri hisobot e’lon qilmagan. Qiymat so‘nggi hisobot bo‘yicha hisoblangan, taqqoslashda qatnashmaydi.',
     'The company has not published a report for a long time. The figure uses its latest report and is left out of comparisons.'],
+  old_year: ['Последний отчёт компании новее, но 12 месяцев из него не собрать, поэтому это цифра за более ранний год. В сравнении компаний она не участвует.',
+    'Kompaniyaning so‘nggi hisoboti yangiroq, lekin undan 12 oyni yig‘ib bo‘lmaydi, shuning uchun bu oldingi yil raqami. Taqqoslashda qatnashmaydi.',
+    'The company has a newer report, but twelve months cannot be put together from it, so this is an earlier year’s figure. It is left out of comparisons.'],
   other_period: ['Отчётность этой компании относится к другим 12 месяцам, поэтому в сравнении она не участвует.',
     'Bu kompaniyaning hisoboti boshqa 12 oyga tegishli, shuning uchun taqqoslashda qatnashmaydi.',
     'This company’s report covers a different 12 months, so it is left out of the comparison.'],
@@ -88,17 +107,45 @@ export const isCounted = m => m?.value != null && !(m.marks || []).length;
 
 /** «Убыток», «Старый отчёт»…; null for a figure that needs no words. */
 export function markLabel(status, lang) {
-  if (status === 'report_error') return say(['Ошибка в отчёте', 'Hisobotda xato', 'Error in the report'], lang);
-  if (status === 'no_data') return say(NO_FIGURE, lang);
-  return SHORT[status] ? say(SHORT[status], lang) : null;
+  if (status === 'report_error' || status === 'no_data') return say(NO_FIGURE, lang);
+  const words = (warnings && WARNED.short[status]) || SHORT[status];
+  return words ? say(words, lang) : null;
 }
 
+/** The words under a figure: ⚠ before those that cast doubt on it, the year of one that is not of these months. */
+export function markNote(m, mark, lang) {
+  const words = mark === 'sound_year' ? periodLabel(m.period, lang) : markLabel(mark, lang);
+  return words && doubtful(mark) ? `⚠ ${words}` : words;
+}
+
+/** Whether a figure is shown with ⚠. */
+export const isWarned = m => m?.value != null && [statusOf(m), ...(m.marks || [])].some(doubtful);
+/** Whether any of the columns `fields` of a screener row is. */
+export const rowWarned = (row, fields) => fields.some(field => isWarned(row.marks?.[field]));
+
 const percent = (n, lang) => new Intl.NumberFormat(lang === 'en' ? 'en-US' : lang === 'uz' ? 'uz-UZ' : 'ru-RU', { maximumFractionDigits: 0 }).format(n);
+
+/** «9 месяцев 2026», «2025 год»: the report that ends on `day`. */
+function reportName(day, lang) {
+  const [y, mo] = String(day).split('-'), n = Number(mo);
+  return n === 12 ? say([`${y} год`, `${y}-yil`, y], lang) : say([`${n} ${n < 5 ? 'месяца' : 'месяцев'} ${y}`, `${y}-yil ${n} oyi`, `the ${n} months of ${y}`], lang);
+}
+/** «Это цифра за 2025 год. За 9 месяцев 2026 в отчёте не сходится капитал, …» */
+function soundYear(m, lang) {
+  const y = m?.period?.year, p = reportName(m?.instead, lang);
+  const [ru, uz, en] = m?.refuted !== 'balance' ? ['строки отчёта не сходятся', 'hisobot qatorlari mos kelmaydi', 'the lines of the report do not add up']
+    : m.about === 'equity' ? ['в отчёте не сходится капитал', 'hisobotda kapital mos kelmaydi', 'equity in the report does not add up']
+      : ['в отчёте не сходится баланс', 'hisobotda balans mos kelmaydi', 'the balance sheet in the report does not add up'];
+  return say([`Это цифра за ${y} год. За ${p} ${ru}, поэтому свежую посчитать нельзя. В сравнении компаний она не участвует.`,
+    `Bu ${y}-yil raqami. ${p} uchun ${uz}, shuning uchun yangisini hisoblab bo‘lmaydi. Taqqoslashda qatnashmaydi.`,
+    `This is the figure for ${y}. For ${p} ${en}, so a newer one cannot be calculated. It is left out of comparisons.`], lang);
+}
 
 /** The full sentence of one status of a figure. */
 export function markReason(m, status, lang) {
   if (status === 'report_error') return say(REFUTED[m?.refuted] || REFUTED.line, lang);
-  const words = LONG[status];
+  if (status === 'sound_year') return soundYear(m, lang);
+  const words = (warnings && WARNED.long[status]) || LONG[status];
   if (!words) return '';
   const text = say(words, lang);
   return status !== 'incomparable' ? text : m?.computed != null ? text.replace('{n}', percent(m.computed, lang)) : text.replace(/: \{n\}%/, '');
@@ -144,7 +191,7 @@ export function periodShort(period, lang) {
 export function markedDisplay(metric, digits, suffix, lang, { gap = null } = {}) {
   const status = metric?.mark;
   if (!status || status === 'not_applicable') return null;
-  const period = periodShort(metric.period, lang) || null;
+  const period = status === 'sound_year' ? null : periodShort(metric.period, lang) || null; // its note is the year
   const reasons = markReasons(metric, lang);
   // A class with no share count is not short of a price: its own words stand.
   const label = status === 'no_price' && gap?.sharesOnly ? gap.label : markLabel(status, lang);
@@ -153,7 +200,7 @@ export function markedDisplay(metric, digits, suffix, lang, { gap = null } = {})
     const dash = status === 'report_error' || status === 'no_data';
     return { text: dash ? '—' : label, note: dash ? label : null, period: null, title, missing: true };
   }
-  const notes = marksOf(metric).filter((mark) => mark !== 'over_100').map((mark) => markLabel(mark, lang));
+  const notes = marksOf(metric).filter((mark) => mark !== 'over_100').map((mark) => markNote(metric, mark, lang));
   return {
     text: metric.value > 100 && marksOf(metric).includes('over_100') ? '>100×' : `${formatRatio(metric.value, digits, lang)}${suffix}`,
     note: notes.join(' · ') || null, period, title, missing: false,
@@ -163,7 +210,7 @@ export function markedDisplay(metric, digits, suffix, lang, { gap = null } = {})
 /** The figure a row is ordered and exported by; one beyond 100× is not a number to rank. */
 export function rankedMultiple(metric) {
   const outside = metric?.mark ? marksOf(metric).includes('over_100') : metric?.status === 'out_of_range';
-  return outside ? null : metric?.value ?? null;
+  return outside || (metric?.mark && isWarned(metric)) ? null : metric?.value ?? null;
 }
 
 /** The latest balance itself where the site does not trust it: nothing struck on it is shown (ТЗ §5). */
@@ -183,6 +230,6 @@ export function rowMetric(row, field) {
   const mark = row.marks?.[field];
   // P/B stands on the balance of one day, the rest on the twelve months.
   const period = field === 'pb' && row.unified.end ? { kind: 'date', end: row.unified.end } : row.unified.base;
-  return mark ? { value: mark.value, mark: mark.status, marks: mark.marks || [mark.status], period: mark.period || period, ...(mark.refuted ? { refuted: mark.refuted } : {}) }
+  return mark ? { value: mark.value, mark: mark.status, marks: mark.marks || [mark.status], period: mark.period || period, ...(mark.refuted ? { refuted: mark.refuted } : {}), ...(mark.instead ? { instead: mark.instead, about: mark.about } : {}) }
     : row[field] != null ? { value: row[field], mark: 'ok', marks: [], period } : null;
 }

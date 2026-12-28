@@ -3,7 +3,7 @@
  * and why (ТЗ «единый расчёт» §5–§6: no empty cell without a reason, no codes).
  * The statuses are the server's; this module only words them.
  */
-import { markLabel, markReasons, marksOf, periodLabel, periodShort, statusOf } from '../../../lib/metricMarks.js';
+import { markLabel, markNote, markReasons, marksOf, periodLabel, periodShort, statusOf } from '../../../lib/metricMarks.js';
 import { lang, t } from './i18n.js';
 import { BANK_ROWS, LABEL, axisLabel, badBal, balanceDiffers, balanceUnsound, bankValue, dqText, fmtRatio, history, money, unitText, whyFiled } from './model.js';
 
@@ -20,10 +20,12 @@ export const isFallback = (co, i) => isTwelve(co, i) && co.twelve.base?.kind !==
 const balanceDay = co => ({ kind: 'date', end: co.twelve.end });
 /** The head of a column that holds both: «12 мес. до 09.2026», or the balance date where the profit is an older year's. */
 export const columnHead = (co, i, narrow = false) => isFallback(co, i) ? periodLabel(balanceDay(co), lang()) : metricAxis(co, i, narrow);
+/** Whether the figure is the last sound year's, in place of a refused one: its own note names the year. */
+const soundYear = (co, k, i) => isTwelve(co, i) && statusOf(co.twelve.metrics?.[k]) === 'sound_year';
 /** The period one indicator of column i is for. */
-export const cellPeriod = (co, k, i) => !isTwelve(co, i) || GROWTH[k] ? co.grid.short[i] : BALANCE.has(k) ? periodLabel(balanceDay(co), lang()) : metricPeriod(co, i);
+export const cellPeriod = (co, k, i) => !isTwelve(co, i) || GROWTH[k] ? co.grid.short[i] : soundYear(co, k, i) ? periodLabel(co.twelve.metrics[k].period, lang()) : BALANCE.has(k) ? periodLabel(balanceDay(co), lang()) : metricPeriod(co, i);
 /** The period to print under a figure that the head of its column does not name: nine months of growth under «12 мес.», the profit of an older year under a balance date. */
-export const cellYear = (co, k, i) => isPartGrowth(co, k, i) ? co.grid.short[i] : !isFallback(co, i) || BALANCE.has(k) || GROWTH[k] ? null : periodLabel(co.twelve.base, lang());
+export const cellYear = (co, k, i) => isPartGrowth(co, k, i) ? co.grid.short[i] : !isFallback(co, i) || BALANCE.has(k) || GROWTH[k] || soundYear(co, k, i) ? null : periodLabel(co.twelve.base, lang());
 /** Revenue growth of the unfinished year: these months against the same ones of last year (server: issuer_twelve.growth). */
 const isPartGrowth = (co, k, i) => k === 'rg' && co.kind !== 'bank' && isTwelve(co, i);
 const monthsBefore = co => t('{m} мес. {y}', { m: co.grid.months, y: co.twelve.growth?.base_end?.slice(0, 4) || +co.twelve.end.slice(0, 4) - 1 });
@@ -59,7 +61,7 @@ const lineName = (co, code) => t((co.kind === 'bank' ? NAME : LABEL)[code] || co
 export function spoiledShort(co, i) {
   const p = co.grid.short[i], code = co.spoiled?.[i]?.code;
   if (!code) return null;
-  return code === 'assets_jump' || code === 'close_shifted' ? t('В отчёте за {p} ошибка: суммы записаны не в тех единицах', { p })
+  return code === 'assets_jump' || code === 'close_shifted' ? t('В отчёте за {p} суммы, похоже, записаны не в тех единицах', { p })
     : code === 'balance_filings_differ' ? t('В отчётах компании разные суммы баланса за {p}, поэтому он не показан', { p })
     : code === 'balance_filing_unsound' ? t('Баланс за {p} в одном из отчётов неполный или не сходится, поэтому он не показан', { p })
     : code.endsWith('total_missing') ? t('В балансе за {p} нет итога', { p }) : t('Баланс за {p} не сходится', { p });
@@ -181,13 +183,13 @@ export function whyMissing(co, k, i) {
  * it («Старый отчёт»); `why` explains any of them, null for a sound figure.
  */
 export function metricCell(co, k, i, unit) {
-  const m = markOf(co, k, i), value = statusOf(m) === 'incomparable' ? null : history(co)[i]?.[k] ?? null;
+  const m = markOf(co, k, i), value = statusOf(m) === 'incomparable' ? null : statusOf(m) === 'sound_year' ? m.value : history(co)[i]?.[k] ?? null;
   const spoiled = co.spoiled?.[i] ? spoiledShort(co, i) : null;
   if (value == null || !Number.isFinite(value)) {
     const s = statusOf(m), said = s && !['ok', 'no_data', 'report_error'].includes(s) ? markLabel(s, lang()) : null;
     return { value: null, text: '—', words: said, notes: [], why: whyMissing(co, k, i) };
   }
-  const notes = marksOf(m).map(x => markLabel(x, lang())).filter(Boolean);
+  const notes = marksOf(m).map(x => markNote(m, x, lang())).filter(Boolean);
   return { value, text: fmtRatio(value, unit, k), words: null, notes, why: notes.length ? markReasons(m, lang()) : spoiled };
 }
 
@@ -196,9 +198,9 @@ export function metricCell(co, k, i, unit) {
 export function peerCell(row, k, format, dash) {
   const m = row.marks?.[k];
   if (!m) return { text: format(row[k]), title: row[k] == null ? dash : undefined, note: null, words: null };
-  if (m.year && m.value != null) return { text: format(m.value), note: periodLabel({ kind: 'last_year', year: m.year }, lang()), words: null,
+  if (m.year && m.value != null && m.status !== 'sound_year') return { text: format(m.value), note: periodLabel({ kind: 'last_year', year: m.year }, lang()), words: null,
     title: t('За эти 12 месяцев показатель посчитать нельзя, поэтому здесь цифра за {y} год. В медиане группы она не участвует.', { y: m.year }) };
-  const label = markLabel(m.status, lang()), title = markReasons(m, lang()) || undefined;
+  const label = m.value == null ? markLabel(m.status, lang()) : markNote(m, m.status, lang()), title = markReasons(m, lang()) || undefined;
   if (m.value == null) return ['report_error', 'no_data'].includes(m.status) ? { text: '—', title, note: null, words: null } : { text: '—', words: label, title, note: null };
   return { text: m.status === 'over_100' && m.value > 100 ? '>100×' : format(m.value), note: m.status === 'over_100' ? null : label, title, words: null };
 }
@@ -223,7 +225,7 @@ export function spoiledStory(co, i, unit, ccy) {
   const U = unitText(unit, ccy), p = co.grid.short[i];
   const shifted = co.dq.find(x => x.y === i && x.code === 'close_shifted');
   return [
-    t('В отчёте компании за {p} есть ошибка.', { p }),
+    t('Цифры в отчёте компании за {p} не сходятся.', { p }),
     neighbours(co, i, unit, U) || `${dqText({ ...c, y: i }, co.grid.short, unit, U)}.`,
     shifted && t(shifted.args.filed > shifted.args.agreed ? 'В других её отчётах ({n}) те же суммы в {x} раз меньше.' : 'В других её отчётах ({n}) те же суммы в {x} раз больше.', { n: shifted.args.reports, x: shifted.args.factor }),
     t('Показателям за этот период пока доверять нельзя: в сравнении с другими компаниями они не участвуют.'),

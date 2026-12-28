@@ -85,6 +85,25 @@ def run_sql(*statements: str) -> Step:
 # means two environments hold different shapes under the same version number.
 # ---------------------------------------------------------------------------
 
+def _keep_before_the_new_rules(conn: Any) -> None:
+    """One dated copy of every stored figure and open finding. A second run adds
+    nothing: what is kept is the state before the first start of the new code."""
+    import dbx
+    from datetime import datetime, timezone
+
+    kept = (("audit_snapshot_metrics", "unified_metrics", ("ticker", "metric", "value", "period", "status", "reason"), ""),
+            ("audit_snapshot_findings", "audit_findings", ("rule_code", "ticker", "metric", "severity", "message"),
+             " WHERE status IN ('new','confirmed')"))
+    present, at = set(dbx.tables(conn)), datetime.now(timezone.utc).isoformat(timespec="seconds")
+    for table, source, names, where in kept:
+        if table in present:
+            continue
+        ddl = ", ".join(f"{name} {'REAL' if name == 'value' else 'TEXT'}" for name in names)
+        conn.execute(f"CREATE TABLE {table} (taken_at TEXT NOT NULL, {ddl})")
+        if source in present:
+            conn.execute(f"INSERT INTO {table} (taken_at, {', '.join(names)}) SELECT ?, {', '.join(names)} FROM {source}{where}", (at,))
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "financials: field_periods",
               add_column("catalog_financials", "field_periods", "TEXT")),
@@ -282,6 +301,9 @@ MIGRATIONS: tuple[Migration, ...] = (
                       ("deals_open", "REAL"),
                       ("deals_high", "REAL"),
                       ("deals_low", "REAL"))),
+    # The auditor's new rules change what is shown. What the site showed before
+    # them, so that the owner can read «было и стало» (server.audit.changes).
+    Migration(22, "audit: the figures and findings before the new rules", _keep_before_the_new_rules),
 )
 
 

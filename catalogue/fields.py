@@ -100,6 +100,20 @@ def balance_mismatch(assets, equity, liabilities) -> bool:
     return abs(assets - funding) > float(RECONCILIATION_RELATIVE_LIMIT) * max(abs(assets), abs(funding))
 
 
+# From this share of the assets a balance is wrong, not rounded: the auditor's
+# and the catalogue's bound, and since 27.12.2026 of every page that hides one.
+BALANCE_REFUSED_FROM = 0.01
+
+
+def balance_refused(assets, equity, liabilities) -> bool:
+    """Whether a balance disagrees enough to be withheld from readers. Finer
+    disagreements (ORGS 0.2%, NGQS 0.7%) are shown as filed; `balance_mismatch`
+    stays the bound for settling one filing by another."""
+    if assets is None or equity is None or liabilities is None:
+        return False
+    return abs(assets - equity - liabilities) > BALANCE_REFUSED_FROM * abs(assets)
+
+
 def passive_asset_total(assets, liabilities, equity, passive):
     """A bank balance's asset total where «14. Итого активов» is blank or nought.
 

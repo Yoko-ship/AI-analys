@@ -22,6 +22,7 @@ from typing import Any, Callable
 
 from audit import filed_lines
 from financial_columns.as_filed import SHOWN
+from unified import status
 
 FIRST_YEAR = 2020
 THOUSAND_TO_BASE = 1e-3
@@ -486,7 +487,7 @@ def history(co: Issuer) -> list[dict]:
         return rows
     if co._shown is None:
         grown = co.twelve.get('growth')
-        co._shown = [*rows[:i], {**rows[i], **{k: v['value'] for k, v in co.twelve['metrics'].items()}, **({'rg': grown['value']} if grown else {})}, *rows[i + 1:]]
+        co._shown = [*rows[:i], {**rows[i], **{k: None if v['status'] == status.SOUND_YEAR else v['value'] for k, v in co.twelve['metrics'].items()}, **({'rg': grown['value']} if grown else {})}, *rows[i + 1:]]
     return co._shown
 
 

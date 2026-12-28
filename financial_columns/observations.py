@@ -575,6 +575,32 @@ def ifrs(snapshots, *, canonical_metrics=True):
     return [canonical_ifrs_metric(row) for row in result] if canonical_metrics else result
 
 
+BALANCE_TOTALS = ('total_assets', 'total_liabilities', 'total_equity')
+
+
+def _release_balance(values):
+    """One filing's assets, liabilities and equity that agree within the site's
+    1% stand, whatever its inner lines say (customer's rule, 27.12.2026): a
+    section filed wrong (UZAL 2025) or «всего по пассиву» left at nought (KVTS
+    2026Q3) is a note for the administrator. The inner lines stay refused, and
+    so does a balance its own stated funding total contradicts (CBSK 2021: all
+    three totals ×100 beside the right total)."""
+    from catalogue.fields import balance_refused
+
+    held = [values.get(field, []) for field in BALANCE_TOTALS]
+    if any(len(rows) != 1 for rows in held):
+        return
+    assets, liabilities, equity = (float(rows[0]['value']) for rows in held)
+    if assets <= 0 or balance_refused(assets, equity, liabilities):
+        return
+    stated = [float(r['value']) for r in values.get('total_equity_liabilities', [])]
+    if any(total and balance_refused(assets, total, 0.0) for total in stated):
+        return
+    for rows in held:
+        if rows[0]['quality'] == 'blocked':
+            rows[0]['quality'] = 'warn'
+
+
 def check(observations):
     """Flag source arithmetic; never repair a source total by subtraction."""
     issues = []
@@ -622,4 +648,5 @@ def check(observations):
                     # A later minor mismatch must never erase a blocking one.
                     if row['quality'] != 'blocked':
                         row.update(quality=severity, reason=code)
+        _release_balance(values)
     return issues

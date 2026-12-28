@@ -1,18 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { balanceStands, isCounted, markedDisplay, markLabel, markReason, markReasons, periodLabel, periodShort, rankedMultiple, rowMetric, statusOf } from '../frontend/src/lib/metricMarks.js';
+import { balanceStands, isCounted, isWarned, markedDisplay, markLabel, markReason, markReasons, periodLabel, periodShort, rankedMultiple, rowMetric, rowWarned, showWarnings, statusOf } from '../frontend/src/lib/metricMarks.js';
 
 const TTM = { kind: 'ttm', year: 2026, end: '2026-09-30' };
 
 test('the words of ТЗ §5', () => {
   const words = { loss: 'Убыток', negative_equity: 'Отрицательный капитал', incomparable: 'Несопоставимо',
-    one_off: 'Искажено разовой операцией', no_price: 'Нет свежей цены', old_report: 'Старый отчёт' };
+    one_off: 'Искажено разовой операцией', no_price: 'Нет свежей цены', old_report: 'Старый отчёт', old_year: 'За более ранний год' };
   for (const [status, text] of Object.entries(words)) assert.equal(markLabel(status, 'ru'), text);
   assert.equal(markLabel('ok', 'ru'), null);
 });
 
 test('every status has a reason in every language and none shows a code or a template', () => {
-  const all = ['loss', 'negative_equity', 'over_100', 'incomparable', 'one_off', 'no_price', 'old_report', 'other_period', 'no_data', 'report_error'];
+  const all = ['loss', 'negative_equity', 'over_100', 'incomparable', 'one_off', 'no_price', 'old_report', 'old_year', 'other_period', 'no_data', 'report_error'];
   for (const lang of ['ru', 'uz', 'en']) for (const s of all) {
     const text = markReason({}, s, lang);
     assert.ok(text.length > 20, `${s} ${lang}`);
@@ -53,7 +53,7 @@ test('what a cell of «Рынок» shows', () => {
   assert.equal(cell({ mark: 'over_100', value: 412 }).text, '>100×');
   assert.equal(cell({ mark: 'loss', value: null }).text, 'Убыток');
   const refused = cell({ mark: 'report_error', value: null, refuted: 'balance' });
-  assert.deepEqual([refused.text, refused.note], ['—', 'Ошибка в отчёте']);
+  assert.deepEqual([refused.text, refused.note], ['—', 'Нет данных']);
   assert.match(refused.title, /Баланс компании не сходится/);
   const old = cell({ mark: 'old_report', value: 31.18 });
   assert.deepEqual([old.text, old.note], ['31,18×', 'Старый отчёт']);
@@ -111,4 +111,47 @@ test('a missing share count and an unread year say what is missing', () => {
   assert.equal(markLabel('no_shares', 'ru'), 'Нет числа акций');
   for (const lang of ['ru', 'uz', 'en']) for (const s of ['no_shares', 'no_period', 'no_data']) assert.ok(markReason({}, s, lang).length > 20, `${s} ${lang}`);
   assert.match(markReason({}, 'no_period', 'ru'), /у нас нет/);
+});
+
+const SOUND = { value: 30, mark: 'sound_year', marks: ['sound_year'], refuted: 'balance', about: 'equity', instead: '2026-09-30', period: { kind: 'last_year', year: 2025, end: '2025-12-31' } };
+test('a figure of the last sound year says which year it is and why (auditor ТЗ §5.3)', () => {
+  const shown = markedDisplay(SOUND, 1, '%', 'ru');
+  assert.equal(shown.text, '30%');
+  assert.equal(shown.note, '⚠ за 2025 год');
+  assert.equal(shown.period, null, 'the year is said once');
+  assert.match(shown.title, /^Это цифра за 2025 год\. За 9 месяцев 2026 в отчёте не сходится капитал, поэтому свежую посчитать нельзя\./);
+  assert.match(markReason({ ...SOUND, about: undefined, instead: '2025-12-31', period: { kind: 'last_year', year: 2024 } }, 'sound_year', 'ru'), /^Это цифра за 2024 год\. За 2025 год в отчёте не сходится баланс/);
+  assert.match(markReason({ ...SOUND, refuted: 'line', about: undefined }, 'sound_year', 'ru'), /За 9 месяцев 2026 строки отчёта не сходятся/);
+  for (const lang of ['uz', 'en']) {
+    const text = markReason(SOUND, 'sound_year', lang);
+    assert.match(text, /2025/); assert.match(text, /2026/); assert.doesNotMatch(text, /[а-яё{}]/i);
+  }
+  assert.equal(isCounted(SOUND), false);
+  assert.equal(rankedMultiple(SOUND), null, 'no place among this year’s figures');
+});
+
+test('a screener row passes on the year and the report it stands for', () => {
+  const { mark, value, ...rest } = SOUND;
+  const row = { unified: { base: TTM, end: '2026-09-30' }, marks: { pb: { value, status: mark, ...rest } } };
+  assert.equal(markedDisplay(rowMetric(row, 'pb'), 1, '', 'ru').note, '⚠ за 2025 год');
+  assert.match(markedDisplay(rowMetric(row, 'pb'), 1, '', 'ru').title, /За 9 месяцев 2026/);
+});
+
+test('the one-off and the old report carry ⚠ only while the owner has the warnings on', () => {
+  const unusual = { value: 15.1, mark: 'one_off', marks: ['one_off'], period: TTM }, old = { value: 5, mark: 'old_report', marks: ['old_report'], period: TTM };
+  assert.equal(markedDisplay(unusual, 1, '%', 'ru').note, 'Искажено разовой операцией');
+  assert.equal(isWarned(unusual), false);
+  assert.equal(rankedMultiple(old), 5);
+  showWarnings(true);
+  try {
+    assert.equal(markedDisplay(unusual, 1, '%', 'ru').note, '⚠ Разовая операция');
+    assert.match(markedDisplay(unusual, 1, '%', 'ru').title, /^На показатель повлияла разовая операция\. С другими банками не сравнивайте\./);
+    assert.equal(markedDisplay(old, 1, '', 'ru').note, '⚠ Старый отчёт');
+    assert.equal(isWarned(unusual), true);
+    assert.equal(rankedMultiple(old), null);
+    assert.equal(isWarned({ value: null, mark: 'loss', marks: ['loss'] }), false, 'a loss is no doubt about a figure');
+    assert.equal(rowWarned({ marks: { roe: { value: 5, status: 'old_report' } } }, ['roe']), true);
+    assert.equal(rowWarned({ marks: { roe: { value: 5, status: 'old_report' } } }, ['pe']), false, 'only what the table shows');
+    assert.equal(rowWarned({ roe: 5 }, ['roe']), false);
+  } finally { showWarnings(false); }
 });

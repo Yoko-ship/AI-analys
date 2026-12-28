@@ -15,6 +15,7 @@ from typing import Any
 from audit import calculations
 from server.catalog import issuer_model, issuer_service, peer_pack
 from server.metrics import base as unified_base
+from server.metrics.warned import is_sound_year
 from server.terminal import market_table
 
 logger = logging.getLogger(__name__)
@@ -91,7 +92,8 @@ def collect(payload: dict[str, Any], financials: dict[str, Any], table: dict[str
         surfaces['market'][lead] = {k: {'value': item[k].get('value'), 'end': (item[k].get('period') or {}).get('end')}
                                     for k in calculations.METRICS if isinstance(item.get(k), dict) and item[k].get('mark') != 'not_applicable'
                                     # What the last audit took off is its decision, judged anew by this one.
-                                    and not item[k].get('withheld')}
+                                    # An earlier year's figure in place of a refused one is no figure of these months.
+                                    and not item[k].get('withheld') and not is_sound_year(item[k])}
         row = rows.get(lead) or rows.get(item['ticker'])
         if row is not None:
             unified = row.get('unified') or {}
@@ -135,7 +137,7 @@ def told(ticker: str) -> dict[str, Any]:
     lead, run = record['issuer'], store.latest_run()
     found = {f['rule_code'] for f in store.find_findings(ticker=lead, limit=2000)}
     item = next((i for i in asyncio.run(multiples.aread()).get('items') or [] if i['ticker'] == ticker.upper()), {})
-    figures = {k: (item.get(k) or {}).get('value') for k in ('pe', 'pb', 'roe')}
+    figures = {k: None if is_sound_year(item.get(k)) else (item.get(k) or {}).get('value') for k in ('pe', 'pb', 'roe')}
     whole = (record.get('base') or {}).get('kind') == 'ttm'
     applies = {'same': any(v is not None for v in figures.values()), 'latest': record.get('base') is not None, 'whole': whole,
                'identity': all(v is not None and v > 0 for v in figures.values()) and bool((record.get('average') or {}).get('E'))}
@@ -145,6 +147,6 @@ def told(ticker: str) -> dict[str, Any]:
     if record['kind'] == 'bank':
         checks.append({'check': 'one_off', 'state': 'mark' if unusual and not unusual['deducted'] else 'ok', 'args': unusual})
     checks.append({'check': 'comparable', 'state': 'mark' if wide else 'ok', 'args': {'metrics': [x['metric'] for x in wide]}})
-    old = bool(record.get('old') or record.get('old_balance'))
+    old = bool(record.get('old_balance'))
     checks.append({'check': 'fresh', 'state': 'mark' if old else 'ok', 'args': {'end': record['end']}})
     return {'supported': True, 'checked_at': (run or {}).get('finished_at'), 'base': record.get('base'), 'checks': checks}

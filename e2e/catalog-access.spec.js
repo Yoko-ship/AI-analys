@@ -196,7 +196,7 @@ for (const role of ['member', 'pro']) test(`${role} browses the open catalog on 
   await sections.getByRole('button', { name: 'Дивиденды', exact: true }).click();
   await expect(page).toHaveURL(/f=DVD/);
   for (const [name, code] of [['Отчёты', 'CF'], ['Новости', 'CN']]) {
-    await sections.getByRole('button', { name: 'Ещё', exact: true }).click();
+    await sections.getByRole('button', { name: /Ещё$/ }).click(); // the warning's own words come before it
     await page.getByRole('dialog', { name: 'Ещё' }).getByRole('button', { name }).click();
     await expect(page).toHaveURL(new RegExp(`f=${code}`));
   }
@@ -271,6 +271,47 @@ test('the owner closes and reopens the catalog in the admin panel', async ({ pag
   await group.getByRole('button', { name: 'Открыт', exact: true }).click();
   await expect(group.getByRole('button', { name: 'Открыт', exact: true })).toHaveAttribute('aria-pressed', 'true');
   expect(put).toEqual([['catalog', 'admins'], ['catalog', 'open']]);
+});
+
+test('the owner sees which figures would get a warning before turning them on', async ({ page }) => {
+  let state = { valuation: 'hidden', metrics: 'new', warnings: 'off', catalog: 'open' }, asked = 0;
+  await setupCatalogPages(page, { start: '/catalog?t=HMKB&view=ADM', waitFor: '.terminal-admin-tabs', beforeNavigate: async () => {
+    await page.route('**/api/admin/terminal/switches**', route => {
+      if (route.request().method() === 'PUT') state = { ...state, warnings: route.request().postDataJSON().value };
+      return route.fulfill({ json: { ok: true, switches: state } });
+    });
+    await page.route('**/api/admin/audit/warnings', route => { asked++; return route.fulfill({ json: { ok: true, figures: 2, companies: [
+      { ticker: 'AAAA', figures: [{ metric: 'roe', kind: 'sound_year', value: 30, year: 2025 }] }, { ticker: 'BBBB', figures: [{ metric: 'cir', kind: 'one_off', value: 15.1, year: null }] }] } }); });
+  } });
+  await page.locator('.terminal-admin-tabs').getByRole('button', { name: 'Переключатели', exact: true }).click();
+  const group = page.getByRole('group', { name: 'Предупреждения ⚠ для читателей' });
+  await expect(group.getByRole('button', { name: 'Не показывать', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  expect(asked, 'the list is made only when it is opened').toBe(0);
+  await page.getByText('Какие показатели получат ⚠').click();
+  const list = page.locator('.switch-warnings li');
+  await expect(list).toHaveText(['AAAA ROE 30% (за 2025 год, свежий отчёт не сходится)', /^BBBB Расходы \/ доходы 15,1% \(разовая операция\)$/]);
+  await group.getByRole('button', { name: 'Показывать', exact: true }).click();
+  await expect(group.getByRole('button', { name: 'Показывать', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText('Какие показатели сейчас с ⚠')).toBeVisible();
+});
+
+for (const warnings of [true, false]) test(`the screener can leave out companies with warnings only while they are ${warnings ? 'on' : 'off'}`, async ({ page }) => {
+  const unified = { base: { kind: 'ttm', year: 2026, end: '2026-09-30' }, end: '2026-09-30' };
+  const row = (ticker, extra) => ({ ticker, name: ticker, kind: 'bank', standard: 'NSBU', scope: 'separate', period: '2025', roe: 20, roa: 3, pb: 1, pe: 5, unified, marks: {}, ...extra });
+  const rows = [row('GOOD'), row('LOSS', { pe: null, marks: { pe: { value: null, status: 'loss' } } }),
+    row('DOUB', { roe: null, marks: { roe: { value: 30, status: 'sound_year', refuted: 'balance', about: 'equity', instead: '2026-09-30', period: { kind: 'last_year', year: 2025, end: '2025-12-31' } } } })];
+  await setupCatalogPages(page, { switches: { valuation: true, metrics: 'new', catalog: 'open', warnings }, start: '/catalog?t=HMKB&view=EQS', waitFor: '.terminal-market-screen',
+    beforeNavigate: () => page.route('**/api/terminal/screener?**', route => route.fulfill({ json: { ok: true, rows, years: ['2025'] } })) });
+  const named = page.locator('.terminal-screener tbody tr'), box = page.getByRole('checkbox', { name: 'Скрыть с предупреждениями' });
+  await expect(named).toHaveCount(3);
+  await expect(named.filter({ hasText: 'DOUB' })).toContainText('⚠ за 2025 год');
+  if (!warnings) return expect(box).toHaveCount(0);
+  await expect(box).not.toBeChecked();
+  await box.check();
+  await expect(named).toHaveCount(2);
+  await expect(named.filter({ hasText: 'DOUB' })).toHaveCount(0);
+  await box.uncheck();
+  await expect(named).toHaveCount(3);
 });
 
 test('an admin bookmark waits for verified access, survives reload, and closes on logout', async ({ page }, testInfo) => {

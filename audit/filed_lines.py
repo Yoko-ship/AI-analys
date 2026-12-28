@@ -272,3 +272,71 @@ def unread_years(docs: Iterable[dict[str, Any]]) -> list[str]:
         if len(rows) >= GROUP_LINES and not any(number((r.get(side) or {}).get('value')) for r in rows for side in ('current', 'previous')):
             out.append(str(doc.get('period_end')))
     return sorted(out)
+
+
+# ---------------------------------------------- the three rules of 27.12.2026
+# Reserves above half of the loans they stand against: GRBK 2024 at 98.5%, no
+# other bank above 6% (customer's own reading of 18 banks).
+RESERVE_SHARE = 50.0
+LINE_JUMP = 10.0          # one line this far from both the year before and the year after…
+NEIGHBOURS_WITHIN = 3.0   # …which are near one another: a line that swings by itself proves nothing
+LINE_JUMP_SHARE = 0.01    # of the assets (an income line: of the revenue) at a neighbour
+_FLOW_FORMS = ('F2', 'BANK_PL', 'INSURANCE_PL')
+# What two uploads of one income statement have in common.
+ALIKE = {'bank': (REVENUE['bank'], *PROFIT['bank']), 'industry': (REVENUE['industry'], 'F2:030', PROFIT['industry'][1])}
+
+
+def reserve_share(lines: dict[str, Any]) -> dict[str, float] | None:
+    """{loans, reserves, share} of one bank report whose reserves pass half of
+    its gross loans, thousands and percent; None where they do not or are not filed."""
+    held = {code: number(lines.get(f'BANK_BS:{code}')) or 0.0 for code in ('7', '7а', '7б', '7в')}
+    loans = held['7а'] + held['7б'] or held['7']
+    reserves = abs(held['7в'])
+    if loans <= 0 or reserves <= 0 or reserves / loans * 100 <= RESERVE_SHARE:
+        return None
+    return {'loans': loans, 'reserves': reserves, 'share': reserves / loans * 100}
+
+
+def line_jumps(kind: str, periods: list[str], lines: dict[str, list]) -> list[dict[str, Any]]:
+    """One line of a year-end ten times away from the year before and the year
+    after at once: {line, year, before, filed, after, times}. `periods` are
+    years in order, the last of them may be next year's report («2026-09-30»):
+    it stands for the year that is not over. Years whose whole statement jumps
+    are `scale_jumps`'s, a nought is `zero_runs`'s."""
+    bank = 'bank' if kind == 'bank' else 'industry'
+    base = {True: lines.get(REVENUE[bank]) or [], False: lines.get(TOTALS[bank][0]) or []}
+    whole = {x['year'] for x in scale_jumps(periods, lines)}
+    out = []
+    for i in range(1, len(periods) - 1):
+        years = [int(p[:4]) for p in periods[i - 1:i + 2]]
+        if years != [years[0], years[0] + 1, years[0] + 2] or len(periods[i]) != 4 or periods[i] in whole:
+            continue
+        for line, values in lines.items():
+            if line.startswith('DERIVED'):
+                continue
+            a, b, c = (number(v) for v in values[i - 1:i + 2])
+            if not a or not b or not c or max(abs(a), abs(c)) > NEIGHBOURS_WITHIN * min(abs(a), abs(c)):
+                continue
+            far = abs(b) / max(abs(a), abs(c)) if abs(b) > abs(a) else min(abs(a), abs(c)) / abs(b)
+            if far < LINE_JUMP:
+                continue
+            of = base[line.partition(':')[0] in _FLOW_FORMS]
+            shares = [abs(v) / abs(whole_) for v, j in ((a, i - 1), (c, i + 1))
+                      if j < len(of) and (whole_ := number(of[j]))]
+            if shares and max(shares) > LINE_JUMP_SHARE:
+                out.append({'line': line, 'year': periods[i], 'before': a, 'filed': b, 'after': c, 'times': far, 'next': periods[i + 1]})
+    return out
+
+
+def years_alike(kind: str, years: list[str], lines: dict[str, list]) -> list[dict[str, Any]]:
+    """Neighbouring years whose revenue, gross and net profit are the same
+    amounts: one report loaded under two years. The later one is `year`."""
+    names, out = ALIKE['bank' if kind == 'bank' else 'industry'], []
+    for i in range(1, len(years)):
+        if len(years[i]) != 4 or len(years[i - 1]) != 4 or int(years[i]) != int(years[i - 1]) + 1:
+            continue
+        pairs = [tuple(number((lines.get(name) or [None] * len(years))[j]) for j in (i - 1, i)) for name in names]
+        if all(a and a == b for a, b in pairs):
+            out.append({'years': [years[i - 1], years[i]], 'year': years[i],
+                        'lines': [{'line': name, 'filed': b} for name, (_, b) in zip(names, pairs)]})
+    return out

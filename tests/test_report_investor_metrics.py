@@ -1753,9 +1753,9 @@ def test_cbsk_openinfo_quarter_has_no_equity_attachment(tmp_path, monkeypatch):
 @pytest.mark.parametrize('ticker,invalid_metric,reason,expected,debt_total', [
     ('cbsk', 'net_income', 'SOURCE_NET_PROFIT_MISMATCH', 33000000 / 185183885.97, 33000000),
     ('qatt', 'revenue', 'SOURCE_GROSS_PROFIT_MISMATCH', 3388285 / 36211138, 3388285),
-    ('kvts', 'total_assets', 'SOURCE_PASSIVE_TOTAL_MISMATCH', None, None),
+    ('kvts', 'total_assets', 'SOURCE_PASSIVE_TOTAL_MISMATCH', 122574622.4 / 265775925.36, 122574622.4),  # its three totals add up; only «всего по пассиву» is left at nought
 ])
-def test_real_q3_debt_is_blocked_by_balance_discrepancies_but_not_unrelated_income(monkeypatch, ticker, invalid_metric, reason, expected, debt_total):
+def test_real_q3_debt_survives_unrelated_income_and_a_blank_passive_total(monkeypatch, ticker, invalid_metric, reason, expected, debt_total):
     from financial_columns import nsbu
     from financial_analysis.report_investor_metrics import _load
     case = json.loads((Path(__file__).parent / f'fixtures/{ticker}_2026q3_investor_inputs.json').read_text())
@@ -1780,7 +1780,7 @@ def test_real_q3_debt_is_blocked_by_balance_discrepancies_but_not_unrelated_inco
     debt = indicators['interest_debt_to_equity']
     assert debt['value'] == (pytest.approx(expected) if expected is not None else None)
     if expected is not None:
-        assert debt['numerator_value'] == debt_total
+        assert debt['numerator_value'] == pytest.approx(debt_total)
         assert {'570', '580', '730', '740', '750'} <= {c.get('source_code') for c in debt['components']}
 
 
@@ -2491,8 +2491,8 @@ def test_ebit_rechecks_label_and_source_code_on_previously_imported_cells(report
     assert next(r for r in calculate(report,rows) if r['metric_code']=='ebit')['value'] == 300
 
 
-@pytest.mark.parametrize('liabilities,expected', [(1645196, 2.3009059456), (1645000, None)])
-def test_orgs_equity_valuation_survives_only_an_unrelated_asset_subtotal(report, monkeypatch, liabilities, expected):
+@pytest.mark.parametrize('liabilities,expected', [(1645196, 2.3009059456), (1645000, 2.3009059456), (1545196, None)])
+def test_orgs_equity_valuation_survives_an_asset_subtotal_while_the_totals_agree_within_one_percent(report, monkeypatch, liabilities, expected):
     # Openinfo quarterly JSC 19145, Form 1 lines 130, 390, 400, 410, 440, 480, 770 and 780.
     end = '2026-09-30'
     report.update(period='2026Q3', financial_as_of=end)

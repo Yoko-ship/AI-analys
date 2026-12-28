@@ -59,7 +59,16 @@ class AuditContext:
     bank_table: dict[str, Any] = field(default_factory=dict)
     previous_counters: dict[str, Any] = field(default_factory=dict)
     previous_tiers: dict[str, str] = field(default_factory=dict)
+    # Rules whose source could not be read this time: they find nothing because
+    # they did not look, so the run closes none of their findings.
+    unjudged: frozenset[str] = frozenset()
     today: date | None = None
+
+
+# The rules that read the statement tables, the published calculation, the outside table.
+ON_STATEMENTS = frozenset(f"FIN-{n:02d}" for n in (1, 3, 4, 5, 6, 7, 8, 9, 14, 15, 16, 17, 18, 20, 21, 23, 24, 26, 27, 28, 29))
+ON_CALCULATIONS = frozenset({"FIN-17", "MUL-06", *(f"CALC-{n:02d}" for n in range(1, 7))})
+ON_BANK_TABLE = frozenset({"FIN-22", "FIN-25"})
 
 
 @dataclass
@@ -184,10 +193,15 @@ def fin_01(ctx: AuditContext):
 
 @check("FIN-02")
 def fin_02(ctx: AuditContext):
+    """The assets of one and the same day in the two tables; another day's are
+    another amount, not a disagreement."""
     tol = ind.threshold("audit.balance_tolerance_pct", 1.0)
     for ticker, fin in ctx.financials.items():
-        a = ind.num(fin.get("total_assets"))
-        b = ind.num((ctx.ratios.get(ticker) or {}).get("total_assets"))
+        rat = ctx.ratios.get(ticker) or {}
+        said = (rat.get("periods") or {}).get("total_assets")
+        if said and fin.get("year") and _order(str(said) if "Q" in str(said) else f"{said}A") != (int(fin["year"]), int(fin.get("quarter") or 0) or 4):
+            continue
+        a, b = ind.num(fin.get("total_assets")), ind.num(rat.get("total_assets"))
         gap = ind.relative_gap(a, b)
         if gap is not None and gap > tol:
             yield Finding("FIN-02", "активы в отчётности и в коэффициентах расходятся",
@@ -504,7 +518,7 @@ def fin_22(ctx: AuditContext):
 @check("FIN-25")
 def fin_25(ctx: AuditContext):
     for ticker in ctx.bank_table.get("unverified") or []:
-        yield Finding("FIN-25", "банк не сверен: во внешней таблице его нет", ticker, "unverified")
+        yield Finding("FIN-25", "не сверен: нет во внешней таблице", ticker, "unverified")
 
 
 @check("FIN-23")
@@ -534,6 +548,54 @@ def _year_closes(ctx: AuditContext):
                                     for line in lines] if x["factor"] else [],
                        "lines": [{"line": line["line"], "label": line["label"], "filed": line["filed"], "says": line["agreed"]}
                                  for line in lines]})
+
+
+@check("FIN-26")
+def fin_26(ctx: AuditContext):
+    for ticker, x in _line_checks(ctx, "reserves"):
+        yield Finding("FIN-26", f"резервы за {x['label']} — {_mln(x['reserves'] / 1e3)} млн сум, это {x['share']:.1f}% кредитов".replace(".", ",", 1)
+                      + f" ({_mln(x['loans'] / 1e3)} млн сум)", ticker, f"reserves:{x['period']}", None, x["reserves"] / 1e3, x["share"], dict(x))
+
+
+@check("FIN-27")
+def fin_27(ctx: AuditContext):
+    """One line out of its own series; a whole statement out of it is FIN-06's."""
+    for ticker, x in _line_checks(ctx, "jumps"):
+        after = x["next"] if len(x["next"]) == 4 else "9 мес. " + x["next"][:4]
+        yield Finding("FIN-27", f"«{x.get('name') or x['line']}» за {x['year']} год — {_mln(x['filed'] / 1e3)} млн сум, а в {int(x['year']) - 1} было "
+                                f"{_mln(x['before'] / 1e3)}, за {after} — {_mln(x['after'] / 1e3)}", ticker, f"jump:{x['line']}:{x['year']}A",
+                      x["before"] / 1e3, x["filed"] / 1e3, x["times"], {**x, "period": f"{x['year']}A", "label": x["year"]})
+
+
+@check("FIN-28")
+def fin_28(ctx: AuditContext):
+    for ticker, x in _line_checks(ctx, "alike"):
+        yield Finding("FIN-28", f"похоже, один отчёт загружен дважды: {x['years'][0]} и {x['years'][1]} годы повторяют друг друга",
+                      ticker, f"alike:{x['year']}A", None, None, None, {**x, "period": f"{x['year']}A", "label": x["year"]})
+
+
+# Why the statement layer left a line out (financial_columns), as the owner reads it.
+REFUSAL = {
+    "SOURCE_BALANCE_MISMATCH": "активы не равны обязательствам и капиталу", "SOURCE_ASSET_SUBTOTAL_MISMATCH": "итог активов не равен сумме разделов",
+    "SOURCE_PASSIVE_TOTAL_MISMATCH": "итог пассива не равен сумме разделов", "SOURCE_RESERVE_MISMATCH": "страховые резервы не равны своим частям",
+    "SOURCE_INSURANCE_BALANCE_MISMATCH": "активы не равны капиталу, страховым резервам и обязательствам",
+    "SOURCE_GROSS_PROFIT_MISMATCH": "выручка минус себестоимость не равна валовой прибыли",
+    "SOURCE_OPERATING_PROFIT_MISMATCH": "валовая прибыль минус расходы плюс прочие доходы не равна прибыли от основной деятельности",
+    "SOURCE_NET_PROFIT_MISMATCH": "прибыль до налога минус налог не равна чистой прибыли",
+    "LINE_CHECK_FAILED": "строка не равна сумме своих строк", "LINES_COPIED": "та же сумма стоит в другой строке или в прошлом отчёте",
+    "CONFLICTING_SOURCE_VALUES": "отчёты компании называют разные суммы", "FILING_UNSOUND": "в одном из отчётов строка пустая или не сходится",
+    "LINE_UNCONFIRMED": "строка не подтверждается другими строками отчёта",
+}
+
+
+@check("FIN-29")
+def fin_29(ctx: AuditContext):
+    """Every line the catalogue shows under a mark, one entry per report."""
+    for ticker, x in _line_checks(ctx, "refused"):
+        lines = [{**line, "why": REFUSAL.get(line["reason"], "строка отчёта не прошла проверку")} for line in x["lines"]]
+        why = "; ".join(dict.fromkeys(line["why"] for line in lines))
+        yield Finding("FIN-29", f"в отчёте за {x['label']} {_rows(len(lines), ' не сходится| не сходятся')}: {why}", ticker, f"lines:{x['period']}",
+                      None, None, None, {**x, "lines": lines})
 
 
 @check("FIN-19")
@@ -810,7 +872,7 @@ def mul_10(ctx: AuditContext):
 def mul_11(ctx: AuditContext):
     limit = ind.threshold("audit.stale_report_months", 18)
     for row in ctx.published_multiples:
-        if _value(row.get("pe")) is None or "old_report" in ((row.get("pe") or {}).get("marks") or ()):
+        if _value(row.get("pe")) is None or {"old_report", "old_year"} & set((row.get("pe") or {}).get("marks") or ()):
             continue  # shown with its «Старый отчёт» mark
         period = (row.get("pe") or {}).get("base_period") or row.get("base_period")
         if not period:

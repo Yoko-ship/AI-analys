@@ -79,6 +79,11 @@ def _too_large(row: dict) -> dict[str, dict]:
     return {k: j for k, j in judged.items() if status.INCOMPARABLE in j['marks']}
 
 
+def _of_sound_year(judged: dict) -> dict:
+    """The year a figure is of where the report is refused, and that report's day."""
+    return {'year': judged['period']['year'], 'marks': judged['marks'], **{k: judged[k] for k in ('period', 'instead', 'about') if k in judged}} if judged['status'] == status.SOUND_YEAR else {}
+
+
 def _counted(co: m.Issuer, h: dict, i, end: str | None) -> dict:
     """The period's indicators that may be compared: of an unfinished period,
     those without a mark and over the same twelve months as the page's issuer
@@ -91,7 +96,7 @@ def _counted(co: m.Issuer, h: dict, i, end: str | None) -> dict:
         return {**h, **dict.fromkeys(large), 'marks': {**(h.get('marks') or {}), **large}} if large else h
     same = (rec['base'] or {}).get('end') == end
     return {**h, **{k: v['value'] if same and status.counted(v) else None for k, v in rec['metrics'].items()},
-            'marks': {**(h.get('marks') or {}), **{k: {'value': v['value'], 'status': v['status'] if v['marks'] else 'other_period', **({'refuted': v['refuted']} if v.get('refuted') else {})}
+            'marks': {**(h.get('marks') or {}), **{k: {'value': v['value'], 'status': v['status'] if v['marks'] else 'other_period', **({'refuted': v['refuted']} if v.get('refuted') else {}), **_of_sound_year(v)}
                                                    for k, v in rec['metrics'].items() if v['marks'] or not same}}, 'base': rec['base']}
 
 
@@ -379,7 +384,7 @@ def registry_row(ticker: str, view: dict[str, Any]) -> dict[str, Any]:
             'block': len({y for (_, y), v in marks.items() if v == 'block'}),
             'warn': len({y for (_, y), v in marks.items() if v == 'warn'}),
             'top': {**top, 'keys': view['grid']['keys']} if top else None,
-            'issuer': view.get('auditIssuer') or []}
+            'issuer': view.get('auditIssuer') or [], 'reports': view.get('reports')}
 
 
 # ------------------------------------------------------------- CBU tables

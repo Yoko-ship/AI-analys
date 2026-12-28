@@ -120,8 +120,12 @@ def base_of(fin: dict[str, Any], method: str | None) -> dict[str, Any] | None:
     return {'kind': 'ttm', 'year': latest.year, 'end': latest.isoformat()}
 
 
-def old(base: dict[str, Any] | None, latest: date | None, today: date) -> bool:
-    """Whether the figure rests on an old report: the latest one is old, or the
-    year it falls back to is."""
-    ends = [date.fromisoformat(base['end'])] if base else []
-    return any(is_old(end, today) for end in [*ends, *([latest] if latest else [])])
+def old(base: dict[str, Any] | None, latest: date | None, today: date) -> bool | str:
+    """Whether the figure rests on an old report: True when the latest one there
+    is is old, 'year' when a newer one exists but the twelve months cannot be
+    put together from it and the year it falls back to is old."""
+    if latest and is_old(latest, today):
+        return True
+    if not base or not is_old(date.fromisoformat(base['end']), today):
+        return False
+    return 'year' if latest and latest > date.fromisoformat(base['end']) else True

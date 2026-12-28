@@ -223,6 +223,7 @@ def test_the_deposit_rate_names_the_month_it_is_for():
 
 # ------------------------------------------------------------- routes
 def _client(monkeypatch, columns, filings=()):
+    from server.auth.access import _require_admin_user
     from server.catalog import filing_checks, peer_pack
     from server.catalog.routes import router
     svc.clear()
@@ -231,7 +232,13 @@ def _client(monkeypatch, columns, filings=()):
     monkeypatch.setattr(filing_checks, 'issuer_docs', lambda ticker: list(filings))
     app = FastAPI()
     app.include_router(router)
+    app.dependency_overrides[_require_admin_user] = lambda: None
     return TestClient(app)
+
+
+def _checks(client, ticker, ccy='UZS'):
+    """The auditor's checks of the page: the administrator's address."""
+    return client.get(f'/api/admin/catalog/issuer/{ticker}/quality?ccy={ccy}').json()['dq']
 
 
 def _columns_of(ticker):
@@ -301,7 +308,7 @@ def test_an_insurer_is_drawn_on_the_enterprise_page_by_what_its_lines_mean(monke
     assert body['hist'][i]['nm'] == pytest.approx(21848903.1 / 194765916.6 * 100)
     assert body['hist'][i]['gm'] == pytest.approx(134051940.2 / 194765916.6 * 100)
     assert not body['badBal'][i], 'assets = equity + liabilities'
-    assert not [c for c in body['dq'] if c['lvl'] == 'block'], 'the mapped forms reconcile'
+    assert not [c for c in _checks(client, 'UZAS') if c['lvl'] == 'block'], 'the mapped forms reconcile'
 
 
 def test_an_insurers_reserves_stay_in_its_funding_structure(monkeypatch):
@@ -662,13 +669,13 @@ def test_the_view_shows_the_issuers_own_filing_errors_in_both_currencies(monkeyp
     client = _client(monkeypatch, _columns_of('HMKB'), [filing])
     body = client.get('/api/catalog/issuer/HMKB/view').json()
     y = body['grid']['keys'].index('2025')
-    found = [c for c in body['dq'] if c['row'] == 'filing']
+    found = [c for c in _checks(client, 'HMKB') if c['row'] == 'filing']
     assert [(c['y'], c['code'], c['src'], c['args']['line']) for c in found] == [(y, 'filing_sum', 'issuer', '25')]
     assert found[0]['args']['filed'] == pytest.approx(700_000) and found[0]['args']['computed'] == pytest.approx(600_000)
     # The figures are those of the filing as stored, untouched by the check.
     assert body['lines']['L'][y] == pytest.approx(m.issuer('HMKB', 'bank', FIXTURE['HMKB']['columns'], FIXTURE['HMKB']['lines']).g('L', y))
     monkeypatch.setattr(usd_rates, 'usd_rate', lambda day: 12_000.0)
-    usd = [c for c in client.get('/api/catalog/issuer/HMKB/view?ccy=USD').json()['dq'] if c['row'] == 'filing']
+    usd = [c for c in _checks(client, 'HMKB', 'USD') if c['row'] == 'filing']
     assert usd[0]['args']['line'] == '25' and usd[0]['args']['parts'][0] == '15'
     assert usd[0]['args']['filed'] == pytest.approx(700_000 / 12_000)
 
@@ -705,14 +712,14 @@ def test_the_view_names_a_refuted_balance_with_its_filed_totals(monkeypatch):
     client = _client(monkeypatch, columns)
     body = client.get('/api/catalog/issuer/OCBK/view').json()
     y = body['grid']['keys'].index('asof:2026-09-30')
-    bal = [c for c in body['dq'] if c['y'] == y and c['row'] == 'bal']
+    bal = [c for c in _checks(client, 'OCBK') if c['y'] == y and c['row'] == 'bal']
     assert [(c['lvl'], c['code']) for c in bal] == [('block', 'balance_refuted')]
     assert bal[0]['args']['equity_is_profit'] and bal[0]['args']['pct'] == pytest.approx(7.05, abs=0.01)
     assert bal[0]['args']['reasons'] == {'14': 'SOURCE_BALANCE_MISMATCH', '25': 'SOURCE_BALANCE_MISMATCH', '30': 'SOURCE_BALANCE_MISMATCH'}
     # The refuted totals stay out of the figures.
     assert body['bs']['periods'][y] is None and body['lines']['A'][y] is None
     monkeypatch.setattr(usd_rates, 'usd_rate', lambda day: 12_000.0)
-    usd = next(c for c in client.get('/api/catalog/issuer/OCBK/view?ccy=USD').json()['dq'] if c['code'] == 'balance_refuted')
+    usd = next(c for c in _checks(client, 'OCBK', 'USD') if c['code'] == 'balance_refuted')
     assert usd['args']['assets'] == pytest.approx(14_620_710.893 / 12_000) and usd['args']['refuted'] == ['14', '25', '30']
     assert usd['args']['equity_is_profit'] is True and usd['args']['pct'] == pytest.approx(7.05, abs=0.01)
 

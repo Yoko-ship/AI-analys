@@ -17,6 +17,7 @@ import server.http as http
 import server.market.history as market_history
 import server.market.valuations as market_valuations
 import server.settings as settings
+from server.metrics import warned
 import threading
 import time
 
@@ -51,9 +52,10 @@ def _catalog(inputs: dict[str, Any]) -> dict[str, Any]:
 
 def _assemble(inputs: dict[str, Any], catalog: dict[str, Any], history: dict[str, list]):
     """What is calculated and read from storage. Blocking: hundreds of reads."""
+    from audit import checks
     from audit.checks import AuditContext
 
-    multiples = market_valuations._multiples_payload(inputs)
+    multiples = warned.without(market_valuations._multiples_payload(inputs))
     map_payload = heatmap.build_heatmap(inputs["board"], inputs["securities"],
                                         inputs["stats"], inputs["trade_date"])
     cap = fundamentals.market_capitalisation(inputs["board"], inputs["securities"])
@@ -86,10 +88,11 @@ def _assemble(inputs: dict[str, Any], catalog: dict[str, Any], history: dict[str
     source_reports = [provenance.report(r["id"]) or r
                       for r in provenance.queue(200)]
 
-    filed = _statements()
+    filed, calculated = _statements(), _calculations(multiples, inputs["financials"])
+    compared = _bank_table(filed or {})
     return AuditContext(
         board=board, securities=inputs["securities"], financials=inputs["financials"],
-        ratios=inputs["ratios"], listings=inputs["listings"], stats=inputs["stats"],
+        ratios=_settled_ratios(inputs["ratios"], _records()), listings=inputs["listings"], stats=inputs["stats"],
         history=history, published_multiples=multiples["items"], published_map=map_payload,
         published_summary=summary, published_catalog=catalog,
         published_metrics_by_period=metrics_by_period,
@@ -100,23 +103,53 @@ def _assemble(inputs: dict[str, Any], catalog: dict[str, Any], history: dict[str
         published_catalog_reports=catalog_reports,
         source_reports=source_reports,
         parse_queue=provenance.queue(1000),
-        statements=filed,
-        calculations=_calculations(multiples, inputs["financials"]),
-        bank_table=_bank_table(filed),
+        statements=filed or {},
+        calculations=calculated or {},
+        bank_table=compared or {},
+        unjudged=frozenset().union(*(rules for read, rules in ((filed, checks.ON_STATEMENTS | checks.ON_BANK_TABLE), (calculated, checks.ON_CALCULATIONS), (compared, checks.ON_BANK_TABLE)) if read is None)),
     )
 
 
-def _bank_table(filed: dict[str, dict]) -> dict[str, Any]:
+def _records() -> dict[str, dict]:
+    """The unified records, none under the old calculation."""
+    from catalogue import switches
+    from server.metrics import base
+
+    try:
+        return base.read() if switches.unified() else {}
+    except Exception:  # noqa: BLE001
+        http.logger.exception("unified records unavailable to the audit")
+        return {}
+
+
+def _settled_ratios(ratios: dict[str, dict], records: dict[str, dict]) -> dict[str, dict]:
+    """The indicator feed's rows with the checked balance lines of their own day,
+    as every table that shows them has it (server.metrics.checked). The feed is
+    not rewritten when a filing is put right, so against its raw amount a
+    corrected report «disagreed» forever (TNBN)."""
+    from server.metrics.refused import end_of
+
+    out = dict(ratios or {})
+    for ticker, row in (ratios or {}).items():
+        held, periods = (records.get(ticker) or {}).get("checked") or {}, (row or {}).get("periods") or {}
+        laid = {field: value * 1000 for field in ("total_assets", "total_equity")  # the lines are thousands, the row sums
+                if row.get(field) is not None and (value := (held.get(end_of(periods.get(field))) or {}).get(field)) is not None}
+        if laid:
+            out[ticker] = {**row, **laid}
+    return out
+
+
+def _bank_table(filed: dict[str, dict]) -> dict[str, Any] | None:
     from server.audit import review
 
     try:
         return review.compared_banks(filed)
     except Exception:  # noqa: BLE001
         http.logger.exception("outside bank table unavailable")
-        return {}
+        return None
 
 
-def _calculations(multiples: dict[str, Any], financials: dict[str, Any]) -> dict[str, Any]:
+def _calculations(multiples: dict[str, Any], financials: dict[str, Any]) -> dict[str, Any] | None:
     """What every page shows of the unified calculation; unreadable, its rules
     have nothing to check and the rest of the audit goes on."""
     try:
@@ -125,7 +158,7 @@ def _calculations(multiples: dict[str, Any], financials: dict[str, Any]) -> dict
         return surfaces.collect(multiples, financials, pages=True)
     except Exception:  # noqa: BLE001
         http.logger.exception("published calculations unavailable")
-        return {}
+        return None
 
 
 def _statements():
@@ -137,7 +170,7 @@ def _statements():
         found = statements.collect()
     except Exception:  # noqa: BLE001
         http.logger.exception("audit statements unavailable")
-        return {}
+        return None
     try:  # the run's summary only: failing to keep it must not empty the run
         filings.set_state(review.CHECKED_KEY, json.dumps(statements.checked(found)))
     except Exception:  # noqa: BLE001
@@ -251,7 +284,7 @@ async def _run_invariants() -> dict[str, Any]:
 
 
 def _invariants(inputs: dict[str, Any]) -> dict[str, Any]:
-    payload = market_valuations._multiples_payload(inputs)
+    payload = warned.without(market_valuations._multiples_payload(inputs))
     map_payload = heatmap.build_heatmap(inputs["board"], inputs["securities"],
                                         inputs["stats"], inputs["trade_date"])
     catalog = _catalog(inputs)

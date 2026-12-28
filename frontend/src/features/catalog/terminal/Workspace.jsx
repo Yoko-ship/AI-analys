@@ -2,7 +2,7 @@ import {reportRatioSections} from '../../../lib/reportRatioSections.js';
 import { MonitorControls, IssuerTiles } from './IssuerMonitor.jsx';
 import { FilingScreener } from './FilingScreener.jsx';
 import { BankComparison, BankSectorBenchmarks } from './BankComparison.jsx';
-import { periodLabel, periodShort, refusedBalance, rowMetric } from '../../../lib/metricMarks.js';
+import { periodLabel, periodShort, refusedBalance, rowMetric, rowWarned } from '../../../lib/metricMarks.js';
 import { unifiedReportRatios } from '../../../lib/unifiedReportRatios.js';
 import { MetricValue } from './MetricValue.jsx';
 import { filingIssues } from '../../../lib/filingIssues.js';
@@ -74,7 +74,7 @@ export function MarketScreen({mode,terminal,lang,user,apiFetch,embedded=false}) 
   const [notice,setNotice]=React.useState("");
   const {form,scope}=terminal;
   const {data,error}=useScreenData(`/api/terminal/screener?form=${form}&scope=${scope}${year?`&year=${year}`:""}`,{func:mode,form});
-  const {valuation:valuationShown}=useSiteSwitches();
+  const {valuation:valuationShown,warnings}=useSiteSwitches();
   const valued=!!user?.is_admin&&valuationShown&&mode==='EQS'; // the calculated price is the owner's to show
   const valuationKey=valued&&!year?`${form}:${scope}`:null;
   const [valuation,setValuation]=React.useState(null);
@@ -106,7 +106,8 @@ export function MarketScreen({mode,terminal,lang,user,apiFetch,embedded=false}) 
   const isMonitor=mode==='MON';
   const order=isMonitor ? {key:metric,desc:true} : sort;
   const kinds=[...new Set((data?.rows||[]).map(row=>row.kind).filter(Boolean))].map(key=>[key,kindLabel(key,lang)]);
-  const rows=filterRows(valuedRows,activeFilters,data?.deposit_rate).sort((a,b)=>{
+  const hideWarned=warnings&&mode==='EQS'&&!!filters.hide_warned;
+  const rows=filterRows(valuedRows,activeFilters,data?.deposit_rate).filter(row=>!hideWarned||!rowWarned(row,filterMetrics.map(([key])=>key))).sort((a,b)=>{
     if(a[order.key]==null)return b[order.key]==null?0:1;if(b[order.key]==null)return -1;
     return (typeof a[order.key]==="number" ? a[order.key]-b[order.key] : String(a[order.key]).localeCompare(String(b[order.key])))*(order.desc?-1:1);
   });
@@ -140,6 +141,7 @@ export function MarketScreen({mode,terminal,lang,user,apiFetch,embedded=false}) 
       </div>}
       <div className="terminal-controls terminal-numeric-filters">{[["cbu_assets_share_pct_min",words(lang,"Доля активов ЦБ ≥","MB aktivlar ulushi ≥","CBU asset share ≥")],["roe_min","ROE ≥"],["pb_max","P/B ≤"],["pe_max","P/E ≤"],["dy_min","DVD ≥"],["de_max","D/E ≤"],["cg5_min","CAGR 5Y ≥"],["npl_max","NPL ≤"],["nim_min","NIM ≥"],["cost_of_risk_max","CoR ≤"]].filter(([key])=>!["npl_max","nim_min","cost_of_risk_max"].includes(key)||filterMetrics.some(([metric])=>key===`${metric}_min`||key===`${metric}_max`)).map(([k,l])=><label key={k}>{l}<input type="number" step="any" value={filters[k]??""} onChange={e=>update(k,e.target.value)}/></label>)}</div>
       <div className="terminal-controls"><label className="terminal-check"><input type="checkbox" checked={!!filters.above_deposit} onChange={e=>update("above_deposit",e.target.checked)}/>{words(lang,"Дивиденд выше депозита","Dividend depozitdan yuqori","Dividend above deposit")}</label>
+        {warnings&&<label className="terminal-check"><input type="checkbox" checked={!!filters.hide_warned} onChange={e=>update("hide_warned",e.target.checked)}/>{words(lang,"Скрыть с предупреждениями","Ogohlantirishlilarni yashirish","Hide those with warnings")}</label>}
         <span className="muted">{data?.deposit_rate==null?words(lang,"Ставка ЦБ не загружена — сравнение недоступно.","Markaziy bank stavkasi yo‘q.","CBU deposit rate unavailable; no comparison can be made."):`${fmt(data.deposit_rate,lang)}% · ${data.deposit?.period||""}`}</span></div>
       <div className="terminal-controls terminal-filter-templates"><label>{words(lang,"Шаблон","Andoza","Template")}<input placeholder={words(lang,"Название шаблона","Andoza nomi","Template name")} maxLength={60} value={name} onChange={e=>setName(e.target.value)}/></label>
         <button className="ghost-btn" disabled={!name.trim()} onClick={()=>{const next={...saved,[name.trim()]:filters};try{localStorage.setItem("uz_terminal_screens",JSON.stringify(next));setSaved(next);setNotice(words(lang,"Сохранено в этом браузере","Shu brauzerda saqlandi","Saved in this browser"));}catch{setNotice(words(lang,"Не удалось сохранить","Saqlanmadi","Save failed"));}}}>{words(lang,"Сохранить фильтры","Filtrlarni saqlash","Save filters")}</button>

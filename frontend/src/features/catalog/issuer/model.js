@@ -7,6 +7,7 @@
  * which period to show (ТЗ §10.7: a component formats, it never computes).
  * Pure functions only: no React, no fetch.
  */
+import { tashkentParts } from '../../../lib/tashkentTime.js';
 import { localeOf, roundedDisplayValue } from '../../../lib/format.js';
 import { lang, t, tn } from './i18n.js';
 
@@ -48,6 +49,8 @@ export function money(v, unit = 'bn') {
 export const kpiSize = text => text.length > 12 ? 'xl' : text.length > 8 ? 'lng' : '';
 const MON = ['янв.', 'февр.', 'мар.', 'апр.', 'мая', 'июн.', 'июл.', 'авг.', 'сент.', 'окт.', 'нояб.', 'дек.'];
 export const dfmt = (s, y = true) => { if (!s) return '—'; const [Y, M, D] = String(s).slice(0, 10).split('-'); return `${+D} ${t(MON[+M - 1])}${y ? ' ' + Y : ''}`; };
+/** A moment the server names in UTC, on Tashkent's clock: «18 дек. 2026, 16:28». */
+export const stampText = iso => { const at = tashkentParts(iso); return at && `${dfmt(at.day)}, ${at.time}`; };
 /** An amount per share: whole from 1000, two decimals, and below a tenth its first two digits rather than «0». */
 export const perShare = v => v == null ? '—' : Math.abs(v) >= 1000 ? whole(v)
   : minus(v.toLocaleString(loc(), Math.abs(v) < 0.1 ? { maximumSignificantDigits: 2 } : { maximumFractionDigits: 2 }));
@@ -76,7 +79,7 @@ export const axisLabel = (grid, i, narrow = false) => i === grid.ytd ? (narrow ?
 export function company(ticker, view) {
   const grid = labelGrid(view.grid);
   const co = { ticker, kind: view.kind, grid, d: view.lines || {}, hist: view.hist || [], checked: view.checked || null, plOk: view.plOk || null, eps: view.eps || [], de: view.de || [], plFiled: view.plFiled || null, held: view.held || {},
-    bad: view.badBal || [], avail: view.avail || [], auto: view.auto ?? 0, dq: view.dq || [], audit: view.audit || [], auditIssuer: view.auditIssuer || [], pl: view.pl || [], bs: view.bs || { periods: [] }, rates: view.rates || null,
+    bad: view.badBal || [], avail: view.avail || [], auto: view.auto ?? 0, dq: view.dq || view.why || [], reports: view.reports || null, audit: view.audit || [], auditIssuer: view.auditIssuer || [], pl: view.pl || [], bs: view.bs || { periods: [] }, rates: view.rates || null,
     // The unified calculation: the last column's twelve months with their marks, and the periods whose own report is wrong.
     twelve: view.twelve || null, spoiled: view.twelve ? view.bad || {} : {}, // the old calculation has no marks
     // Lines a check refused, where the page has no figure: {line: [null | {v, reason}]}, `v` as filed or null where none may be shown (server: issuer_view.lines_as_filed).
@@ -183,7 +186,7 @@ const refutedText = a => {
 };
 /** Why a period's balance is not on the page, in a few words (the tabs' «показан …» line). */
 export function balanceWhy(co, i) {
-  const c = co.dq.find(x => x.y === i && x.row === 'bal' && (x.lvl === 'block' || ['balance_not_shown', 'balance_filings_differ', 'balance_filing_unsound'].includes(x.code))), a = c?.args || {};
+  const c = co.dq.find(x => x.y === i && x.row === 'bal' && (!x.lvl || x.lvl === 'block' || ['balance_not_shown', 'balance_filings_differ', 'balance_filing_unsound'].includes(x.code))), a = c?.args || {};
   if (!c) return co.dq.some(x => x.y === i && x.code === 'report_unreadable') ? t('отчёт есть, но цифры не прочитаны') : co.dq.some(x => x.y === i && x.row === 'have') ? t('отчёта нет')
     : co.bs?.periods?.[i] ? t('отчёт о прибылях за период не используется') : t('баланса нет или он не сходится');
   if (c.code === 'balance_not_shown') return t('баланс из отчёта не прочитан');
@@ -228,6 +231,16 @@ const ISSUER_TEXT = {
   'FIN-09': a => a.first ? t('годового отчёта нет ни за один год с {y} — только промежуточные', { y: auditPeriodName(a.first) })
     : t('годового отчёта нет ни за один год — только промежуточные'),
 };
+/** Years in a row as one: «2022–2025», «2019, 2021». */
+const yearsText = list => list.map(Number).reduce((runs, y) => { const r = runs.at(-1); if (r && r[1] === y - 1) r[1] = y; else runs.push([y, y]); return runs; }, [])
+  .map(([a, b]) => a === b ? `${a}` : `${a}–${b}`).join(', ');
+/** Which annual reports are missing and which report is the last (server: issuer_view.reports_told); null when nothing is. */
+export function reportsText(r) {
+  if (!r) return null;
+  const u = yearsText(r.unread || []), a = yearsText(r.absent || []);
+  const missing = u && a ? t('Годовой отчёт за {u} не прочитан, за {a} нет.', { u, a }) : u ? t('Годовой отчёт за {u} не прочитан.', { u }) : a ? t('Нет годового отчёта за {a}.', { a }) : null;
+  return [missing, r.last && t('Последний отчёт: {p}.', { p: periodName(r.last) }), r.old && t('Новее отчёта компания не публиковала.')].filter(Boolean).join(' ') || null;
+}
 export const issuerText = w => ISSUER_TEXT[w.rule]?.(w.args || {}) ?? null;
 /** An auditor's warning in the page's language; the period is the table's column, said beside it. */
 export const auditText = (w, unit = 'mn', ccy = 'UZS') => AUDIT_TEXT[w.rule]?.(w.args || {}, (...v) => {

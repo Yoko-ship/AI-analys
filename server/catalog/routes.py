@@ -831,7 +831,7 @@ async def api_catalog_peer_pack() -> dict[str, Any]:
     """Comparison lines of every industrial issuer and bank (issuer page ratios, peers, data quality)."""
     from server.catalog import peer_pack
     try:
-        return http._json_safe(await asyncio.to_thread(peer_pack.with_audit, await peer_pack.abuild()))
+        return http._json_safe(peer_pack.for_reader(await peer_pack.abuild()))
     except Exception as exc:
         http.logger.exception("Catalog peer pack failed")
         raise HTTPException(status_code=500, detail="Peer comparison is unavailable") from exc
@@ -865,10 +865,21 @@ def _issuer_errors(label: str, ticker: str):
 @router.get("/api/catalog/issuer/{ticker}/view", dependencies=[Depends(http.fresh_for(300))])
 async def api_catalog_issuer_view(ticker: str, ccy: str = "UZS") -> dict[str, Any]:
     """Every figure of the issuer page's own tabs, for every period (ТЗ каталога эмитентов)."""
-    from server.catalog import issuer_service
+    from server.catalog import issuer_service, issuer_view
     ccy = _issuer_ccy(ccy)
     with _issuer_errors("view", ticker):
-        return http._json_safe(await asyncio.to_thread(issuer_service.statement, ticker, ccy))
+        return http._json_safe(issuer_view.for_reader(await asyncio.to_thread(issuer_service.statement, ticker, ccy)))
+
+
+@router.get("/api/admin/catalog/issuer/{ticker}/quality", dependencies=[Depends(http.fresh_for(0))])
+async def api_admin_catalog_issuer_quality(ticker: str, ccy: str = "UZS",
+                                           _: identity_users.WebUser = Depends(auth_access._require_admin_user)) -> dict[str, Any]:
+    """The auditor's tables of the «Качество данных» tab: every check of the page's lines."""
+    from server.catalog import issuer_service
+    ccy = _issuer_ccy(ccy)
+    with _issuer_errors("quality", ticker):
+        view = await asyncio.to_thread(issuer_service.statement, ticker, ccy)
+        return http._json_safe({"ok": True, "supported": view["supported"], "ccy": ccy, **{k: view.get(k) or [] for k in ("dq", "audit", "auditIssuer")}})
 
 
 @router.get("/api/catalog/issuer/{ticker}/quarters", dependencies=[Depends(http.fresh_for(300))])
@@ -897,8 +908,8 @@ async def api_catalog_issuer_calculation_checks(ticker: str) -> dict[str, Any]:
         return http._json_safe({"ok": True, **await asyncio.to_thread(surfaces.told, ticker)})
 
 
-@router.get("/api/catalog/issuer-registry", dependencies=[Depends(http.fresh_for(300))])
-async def api_catalog_issuer_registry() -> dict[str, Any]:
+@router.get("/api/admin/catalog/issuer-registry", dependencies=[Depends(http.fresh_for(0))])
+async def api_admin_catalog_issuer_registry(_: identity_users.WebUser = Depends(auth_access._require_admin_user)) -> dict[str, Any]:
     """«Реестр расхождений»: every issuer's data check, for the «Качество данных» tab."""
     from server.catalog import issuer_service
     try:

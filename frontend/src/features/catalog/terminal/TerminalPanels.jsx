@@ -7,6 +7,7 @@ import { edHeadline, newsArticlePath, newsRelTime } from "../../news/index.js";
 import { hasFunction, offered, useCatalogFunctions } from "../../../lib/siteSwitches.js";
 import { READY_FUNCTIONS } from "./useTerminal.js";
 import { terminalCopy } from "./terminalCopy.js";
+import { tashkentStamp } from '../../../lib/tashkentTime.js';
 import { financialsUrl } from '../../../lib/financialHistoryRequest.js';
 import { useCatalogRequests } from '../../../shared/CatalogData.jsx';
 
@@ -201,7 +202,7 @@ function QualityScreen({ ticker, form, scope = "separate", lang, fromYear = null
   if (badge.error || annual.error || quarterly.error) return <p className="terminal-empty tone-error">{copy.dqError}</p>;
   if (!badge.data || !annual.data || !quarterly.data) return <p className="terminal-empty">{copy.loading}</p>;
   const b = badge.data;
-  const verdict = b.status === "blocking" ? copy.dqBlocking : b.status === "warning" ? copy.dqWarning : copy.dqOk;
+  const verdict = b.status === "warning" ? copy.dqWarning : b.status === "note" ? copy.dqNote.replace("{y}", b.year) : b.status === "ok" ? copy.dqOk : null;
   const gaps = [
     ...(annual.data?.data_gaps || []).map((g) => ({ ...g, freq: copy.annual })),
     ...(quarterly.data?.data_gaps || []).map((g) => ({ ...g, freq: copy.quarterly })),
@@ -212,19 +213,9 @@ function QualityScreen({ ticker, form, scope = "separate", lang, fromYear = null
   return (
     <div className="terminal-dq">
       <div className={`terminal-dq-status status-${b.status}`}>
-        <strong>{verdict}</strong>
-        <span>{copy.dqBlockingCount}: {b.blocking} · {copy.dqWarningsCount}: {b.warnings}</span>
-        {b.last_run_at && <small>{copy.dqLastRun}: {String(b.last_run_at).slice(0, 16).replace("T", " ")}</small>}
+        {verdict && <strong>{verdict}</strong>}
+        {b.last_run_at && <small>{copy.dqLastRun}: {tashkentStamp(b.last_run_at)}</small>}
       </div>
-      {b.metrics_withheld?.length > 0 && (
-        <p><strong>{copy.dqWithheld}:</strong> {b.metrics_withheld.join(", ")}</p>
-      )}
-      {b.reasons?.length > 0 && (
-        <>
-          <h4>{copy.dqReasons}</h4>
-          <ul>{b.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>
-        </>
-      )}
       <h4>{copy.dqGaps} · {form === "MSFO" ? "МСФО" : "НСБУ"}</h4>
       {annual.data || quarterly.data ? (
         uniqueGaps.length ? (

@@ -42,3 +42,26 @@ export function reportsOf(ends, t) {
   const names = { "03": t("квартальный", "choraklik", "three-month"), "06": t("полугодовой", "yarim yillik", "six-month"), "09": t("девятимесячный", "to‘qqiz oylik", "nine-month"), 12: t("годовой", "yillik", "annual") };
   return (ends || []).map(end => names[end.slice(5, 7)] || end).join(", ");
 }
+
+/** «33 облигации», «5 эмитентов»: a row of one error over many papers. */
+export const membersOf = (item, t) => item.kind === "bond" ? howMany(item.members.length, t, ["облигация", "облигации", "облигаций"], "obligatsiya", ["bond", "bonds"])
+  : howMany(item.members.length, t, ["эмитент", "эмитента", "эмитентов"], "emitent", ["issuer", "issuers"]);
+
+/** «+118 млн сум (29,5%)». */
+export function differenceOf({ difference, unit }, t, lang) {
+  if (!difference) return null;
+  const sign = difference.amount > 0 ? "+" : "", money = unit === "mln" ? ` ${t("млн сум", "mln so‘m", "UZS mn")}` : "";
+  return `${sign}${amount(difference.amount, lang)}${money}${difference.percent == null ? "" : ` (${sign}${new Intl.NumberFormat(locale(lang), { maximumFractionDigits: 1 }).format(difference.percent)}%)`}`;
+}
+
+// The server names a line and an indicator in Russian (server/audit/names.py, review.py).
+const NAMES = {
+  "Всего активов": ["Jami aktivlar", "Total assets"], "Выручка": ["Tushum", "Revenue"], "Валовая прибыль": ["Yalpi foyda", "Gross profit"], "Чистая прибыль": ["Sof foyda", "Net profit"],
+  "Прибыль до налога": ["Soliqqacha foyda", "Pre-tax profit"], "Резервы по кредитам": ["Kreditlar bo‘yicha zaxiralar", "Loan loss reserves"], "Строки отчёта": ["Hisobot qatorlari", "Report lines"],
+  "Балансовая стоимость акции": ["Aksiyaning balans qiymati", "Book value per share"], "Капитал / активы": ["Kapital / aktivlar", "Equity / assets"], "Чистая маржа": ["Sof marja", "Net margin"],
+  "Валовая маржа": ["Yalpi marja", "Gross margin"], "Операционная маржа": ["Operatsion marja", "Operating margin"], "Покрытие процентов": ["Foizlarni qoplash", "Interest cover"],
+  "Оборачиваемость активов": ["Aktivlar aylanmasi", "Asset turnover"], "Доходность активов": ["Aktivlar daromadliligi", "Yield on assets"], "Доходность кредитов": ["Kreditlar daromadliligi", "Loan yield"],
+  "Стоимость фондирования": ["Fondlash qiymati", "Cost of funding"], "Спред": ["Spred", "Spread"], "Стоимость риска": ["Risk qiymati", "Cost of risk"], "Расходы / доходы": ["Xarajat / daromad", "Cost / income"],
+  "Доля непроцентных доходов": ["Foizsiz daromadlar ulushi", "Share of non-interest income"],
+};
+export const nameOf = (name, lang) => lang === "ru" ? name : NAMES[name]?.[lang === "en" ? 1 : 0] ?? name;

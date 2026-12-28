@@ -1,6 +1,7 @@
 import React from "react";
 import { loadSiteSwitches } from "../lib/siteSwitches.js";
 import { words } from "../shared/TerminalTables.jsx";
+import { WarningsList } from "./WarningsList.jsx";
 
 /** The owner's switches: what is on now, and one press to change it. */
 const COPY = {
@@ -10,6 +11,13 @@ const COPY = {
       "«Yangi» P/E, ROE, NIM va marjani oxirgi 12 oy uchun barcha sahifalarda bir xil hisoblaydi. «Eski» avvalgi qiymatlarni qaytaradi.",
       "“New” calculates P/E, ROE, NIM and margins over the last 12 months, the same on every page. “Old” brings the previous values back."],
     options: { new: ["Новый", "Yangi", "New"], old: ["Старый", "Eski", "Old"] },
+  },
+  warnings: {
+    name: ["Предупреждения ⚠ для читателей", "O‘quvchilar uchun ⚠ ogohlantirishlar", "⚠ warnings for readers"],
+    note: ["«Показывать»: если свежий отчёт не сходится, вместо «Нет данных» стоит цифра за последний верный год с ⚠ и пояснением. Цифры с ⚠ не участвуют в медианах, местах и подборках. «Не показывать» оставляет «Нет данных» с причиной.",
+      "«Ko‘rsatish»: yangi hisobot mos kelmasa, «Ma’lumot yo‘q» o‘rniga oxirgi to‘g‘ri yil raqami ⚠ va izoh bilan turadi. ⚠ bilan raqamlar mediana, o‘rin va saralashlarda qatnashmaydi. «Ko‘rsatmaslik» sababi bilan «Ma’lumot yo‘q»ni qoldiradi.",
+      "“Show”: when the new report does not add up, the figure of the last sound year stands instead of “No data”, with ⚠ and an explanation. Figures with ⚠ are left out of medians, ranks and picks. “Hide” keeps “No data” with the reason."],
+    options: { off: ["Не показывать", "Ko‘rsatmaslik", "Hide"], on: ["Показывать", "Ko‘rsatish", "Show"] },
   },
   valuation: {
     name: ["Вкладка «Оценка»", "«Baholash» bo‘limi", "“Fair value” tab"],
@@ -51,6 +59,7 @@ export function TerminalSwitches({ switches, apiFetch, lang, onChange }) {
           className={switches[name] === value ? "primary-btn" : "ghost-btn"} aria-pressed={switches[name] === value}
           onClick={() => switches[name] !== value && put(name, value)}>{say(label)}</button>)}
       </div>
+      {name === "warnings" && <WarningsList key={switches.warnings} apiFetch={apiFetch} lang={lang} on={switches.warnings === "on"} />}
       {failed === name && <p role="alert">{words(lang, "Не удалось сохранить. Попробуйте ещё раз.", "Saqlab bo‘lmadi. Qayta urinib ko‘ring.", "Could not save. Try again.")}</p>}
     </section>)}
   </div>;

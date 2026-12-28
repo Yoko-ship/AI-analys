@@ -61,9 +61,6 @@ def _install(monkeypatch, fingerprint):
     monkeypatch.setattr(peer_pack, 'universe', lambda **_: companies)
     monkeypatch.setattr(peer_pack, 'load_columns', load)
     monkeypatch.setattr(peer_pack, 'fingerprint', lambda: fingerprint[0])
-    monkeypatch.setattr(peer_pack, 'audit_badge', lambda ticker: {
-        'status': 'blocking', 'blocking': 1, 'warnings': 2, 'metrics_withheld': ['balance'],
-        'reasons': ['баланс не сходится'], 'last_run_at': '2026-12-19T04:31:48+00:00'})
     return peer_pack, loads
 
 
@@ -78,9 +75,7 @@ def test_pack_returns_only_comparison_lines_of_every_issuer_with_statements(monk
     sqbn = pack['issuers']['SQBN']
     assert sqbn['lines']['BANK_PL:11'] == [0, 1880100000, 1207000000], 'a filed zero stays a zero for the auditor'
     assert sqbn['lines']['DERIVED:customer_funds'] == [None, 31452500000, None]
-    assert 'audit' not in abkz, 'the badge changes with every audit, so it is not kept with the lines'
-    assert peer_pack.with_audit(pack)['issuers']['ABKZ']['audit'] == {'status': 'blocking', 'blocking': 1, 'warnings': 2, 'metrics_withheld': ['balance'],
-                             'reasons': ['баланс не сходится'], 'last_run_at': '2026-12-19T04:31:48+00:00'}
+    assert set(peer_pack.for_reader(pack)['issuers']['ABKZ']) == set(abkz) - set(peer_pack.OWN), 'no audit of the owner\'s goes out with the lines'
     assert pack['unit'] == 'UZS_thousand'
     assert {kwargs['view'] for _, kwargs in loads} == {'full', 'template'}
     assert ('EMPT', 'template') not in {(t, kwargs['view']) for t, kwargs in loads}, 'no second read for non-peers'
@@ -139,7 +134,6 @@ def test_year_to_date_income_comes_from_the_template_view(monkeypatch):
         {'ticker': 'HMKB', 'name': 'Hamkorbank', 'sector': 'finance', 'kind': 'bank', 'tickers': ['HMKB', 'HMKBP']}])
     monkeypatch.setattr(peer_pack, 'load_columns', lambda ticker, **kw: template if kw['view'] == 'template' else full)
     monkeypatch.setattr(peer_pack, 'fingerprint', lambda: 'hmkb')
-    monkeypatch.setattr(peer_pack, 'audit_badge', lambda ticker: {})
     hmkb = peer_pack.build()['issuers']['HMKB']
     assert hmkb['columns'] == ['2025', 'asof:2026-09-30']
     assert hmkb['lines']['BANK_PL:11'] == [1704969118, 1480422343], 'January–September income is kept'

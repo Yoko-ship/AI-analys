@@ -2,6 +2,8 @@
 figure struck on it, on every page, and a figure of an old one is marked."""
 from datetime import date
 
+import pytest
+
 from server.metrics import coefficients, market
 
 TODAY = date(2026, 12, 27)
@@ -150,8 +152,19 @@ def test_stored_totals_refute_a_period_against_each_other_or_the_filings_own_tot
     from server.metrics.refused import of_series
     ok = {'total_assets': 100.0, 'total_equity': 60.0, 'total_liabilities': 40.0}
     rows = {'2025': ok, '2025Q3': {**ok, 'total_liabilities': 20.0}, '2021': {'total_assets': 13860.0, 'total_equity': None, 'stated_funding': 138.0},
-            '2024Q1': {**ok, 'total_assets': 100.05}, '2024Q2': {**ok, 'stated_funding': 101.0}, '2023': {**ok, 'stated_funding': 0}, '2022': {'total_assets': None, 'total_equity': 5.0, 'total_liabilities': 1.0}}
+            '2024Q1': {**ok, 'total_assets': 100.05}, '2024Q2': {**ok, 'stated_funding': 102.0}, '2024Q3': {**ok, 'total_liabilities': 40.7}, '2023': {**ok, 'stated_funding': 0}, '2022': {'total_assets': None, 'total_equity': 5.0, 'total_liabilities': 1.0}}
     assert of_series(rows) == ['2021-12-31', '2024-06-30', '2025-09-30']
+
+
+@pytest.mark.parametrize('assets,equity,liabilities,refused', [
+    (518.0, 266.0, 252.0, False), (9589.0, 1112.0, 8477.0, False),  # KVTS, UZAL: nine months of 2026
+    (6.09, 4.45, 1.65, False), (72.7, 30.1, 42.1, False),           # ORGS 0.2%, NGQS 0.7%
+    (14621.0, 266.0, 13323.0, True),                                # OCBK 7.1%
+])
+def test_stored_totals_are_held_to_the_one_percent_of_every_page(assets, equity, liabilities, refused):
+    from server.metrics.refused import of_series
+    rows = {'2026Q3': {'total_assets': assets, 'total_equity': equity, 'total_liabilities': liabilities, 'stated_funding': 0}}
+    assert of_series(rows) == (['2026-09-30'] if refused else [])
 
 
 def test_a_chosen_year_loses_only_the_figures_of_a_refused_balance():

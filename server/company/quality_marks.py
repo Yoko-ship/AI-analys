@@ -154,11 +154,11 @@ RATIO_INPUTS = {
 
 def unbalanced(series: dict[str, Any]) -> dict[str, tuple[float, float]]:
     """period → (assets, equity + liabilities) where the two sides disagree."""
-    from catalogue.fields import balance_mismatch
+    from catalogue.fields import balance_refused
 
     assets, equity, liabilities = (((series.get(f) or {}).get('values') or {}) for f in BALANCE_FIELDS)
     return {period: (total, equity[period] + liabilities[period]) for period, total in assets.items()
-            if balance_mismatch(total, equity.get(period), liabilities.get(period))}
+            if balance_refused(total, equity.get(period), liabilities.get(period))}
 
 
 def balance_mismatch_note(period: str, assets: float, funding: float) -> dict[str, Any]:

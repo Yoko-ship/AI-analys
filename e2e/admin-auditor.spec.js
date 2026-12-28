@@ -3,13 +3,21 @@ import { readFile } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
 
 const line = (n, label = `Строка баланса ${n}`) => ({ line: `F1:${n}`, label, filed: 1386061230 * n, says: 13860612 * n, value: 13860612.3 * n });
-const cbsk = { id: 7, ticker: 'CBSK', rule_code: 'FIN-21', message: '14 строк баланса за 2021 год больше в 100 раз, чем называют отчёты следующего года', source_url: 'https://openinfo.uz/ru/reports/3871',
+const facts = { line: 'Всего активов', held: 13860612.3, expected: 138606.1, difference: { amount: 13722006.2, percent: 9900 }, unit: 'mln', about: false, touches: [] };
+const cbsk = { id: 7, facts, ticker: 'CBSK', rule_code: 'FIN-21', message: '14 строк баланса за 2021 год больше в 100 раз, чем называют отчёты следующего года', source_url: 'https://openinfo.uz/ru/reports/3871',
   input: { period: '2021A', label: '2021', factor: 100, reports: ['2022-03-31', '2022-06-30', '2022-09-30', '2022-12-31'], proposal: Array.from({ length: 14 }, (_, i) => line(i + 1, i ? undefined : 'Всего активов')),
     kept: [{ line: 'F1:770', label: 'Всего обязательств', filed: 38823840.7, says: 38823840 }] } };
-const row = over => ({ ticker: 'BRBN', rule: 'FIN-14', title: 'ноль вместо пропуска', severity: 'warning', periods: ['2022A', '2023A', '2024A', '2025A', '2026Q3'], count: 5, lines: 5, culprit: 'ours', factor: null, hidden: false, action: 'mark_gap',
+const row = over => ({ ticker: 'BRBN', rule: 'FIN-14', title: 'ноль вместо пропуска', severity: 'warning', periods: ['2022A', '2023A', '2024A', '2025A', '2026Q3'], count: 5, lines: 5, culprit: 'ours', factor: null, hidden: false, tab: 'reports', place: 'old', inside: [], members: [], kind: 'issuer', action: 'mark_gap',
   message: 'строка «Срочные депозиты» равна нулю за 2023, а в соседних отчётах заполнена', first_seen: '2026-12-26T10:00:00+00:00', ...over });
-const ITEMS = [row({ ticker: 'CBSK', rule: 'FIN-21', periods: ['2021A'], count: 1, lines: 14, culprit: 'issuer', factor: 100, action: 'apply', message: cbsk.message }), row(),
+const ITEMS = [row({ ticker: 'CBSK', rule: 'FIN-21', periods: ['2021A'], count: 1, lines: 14, culprit: 'issuer', factor: 100, action: 'apply', message: cbsk.message,
+  inside: [{ id: 71, rule: 'FIN-01', severity: 'blocking', message: 'баланс за 2021 не сходится' }, { id: 72, rule: 'FIN-06', severity: 'blocking', message: 'за 2021 год 14 строк отличаются от соседних лет в 20 раз и больше' }] }), row(),
   row({ rule: 'FIN-15', periods: ['2023A'], count: 1, lines: 1, culprit: 'unclear', action: 'person', severity: 'blocking', hidden: true, message: 'прибыль до налога за 2023 (0 млн сум) меньше чистой (236 045 млн сум)' })];
+
+const bond = i => `BOND${String(i + 1).padStart(2, '0')}`;
+// The other tab: one error of the site over 33 bonds, and a trifle between two years kept apart.
+const MARKET = [row({ ticker: null, rule: 'BND-12', title: 'базис расчёта дней указан в ответе', severity: 'blocking', periods: [], count: 33, lines: 33, culprit: 'unclear', action: 'person', tab: 'market', place: 'shown', kind: 'bond', message: 'базис не указан',
+  members: Array.from({ length: 33 }, (_, i) => ({ ticker: bond(i), count: 1, message: `базис не указан: ${bond(i)}` })) })];
+const SMALL = [row({ ticker: 'AGMK', rule: 'FIN-23', severity: 'info', periods: ['2022A'], count: 1, lines: 1, culprit: 'unclear', action: 'person', message: 'итоги баланса за 2022 год отличаются от начала года в отчётах 2023 года' })];
 
 async function open(page, { language = 'ru', fail = false } = {}) {
   const sent = [], state = { items: ITEMS, corrections: [], findings: [cbsk], rejected: [], deduction: null, table: null };
@@ -19,10 +27,11 @@ async function open(page, { language = 'ru', fail = false } = {}) {
     if (pathname === '/api/auth/me') return json({ user: { id: 1, email: 'admin@example.com', full_name: 'Admin', is_admin: true } });
     if (!pathname.startsWith('/api/admin/audit/')) return json({ ok: true, items: [] });
     if (method !== 'GET') sent.push([method, pathname.replace('/api/admin/audit/', ''), pathname.endsWith('bank-table') ? Object.fromEntries(searchParams) : request.postDataJSON()]);
-    if (pathname.endsWith('/registry')) return json({ ok: true, run: { started_at: '2026-12-14T03:00:00+05:00' }, summary: { issuers: 71, periods: 12, cells: 23361, since: '2026-12-13T03:00:00+05:00', fixed: 41, new: 3, reloaded: 7 }, items: state.items, corrections: state.corrections, rejected: state.rejected });
+    if (pathname.endsWith('/registry')) return json({ ok: true, run: { started_at: '2026-12-14T03:00:00+05:00' }, summary: { issuers: 71, periods: 12, cells: 23361, since: '2026-12-13T03:00:00+05:00', fixed: 41, new: 3, reloaded: 7 }, items: [...state.items, ...MARKET], small: SMALL, corrections: state.corrections, rejected: state.rejected });
+    if (pathname.endsWith('/changes.csv')) return route.fulfill({ status: 200, contentType: 'text/csv; charset=utf-8', body: '\ufeffтикер;показатель;было;стало\nKVTS;P/B;;1,19' });
     if (pathname.includes('/registry/')) return json({ ok: true, items: pathname.includes('CBSK') ? state.findings : [{ ...cbsk, id: 8, hides: ['pb'], ticker: 'BRBN', message: 'строка «Срочные депозиты» равна нулю за 2023', source_url: null, input: { period: '2023A' } }] });
     if (pathname.endsWith('/reject')) {
-      state.rejected = method === 'DELETE' ? [] : [{ id: 8, ticker: 'BRBN', rule: 'FIN-14', message: 'строка «Срочные депозиты» равна нулю за 2023', note: 'admin@example.com: так сдано', hides: ['pb'] }];
+      state.rejected = method === 'DELETE' ? [] : [{ id: 8, ticker: 'BRBN', rule: 'FIN-14', message: 'строка «Срочные депозиты» равна нулю за 2023', note: 'admin@example.com: так сдано', at: '2026-12-26T10:00:00+00:00', hides: ['pb'] }];
       return json({ ok: true });
     }
     if (pathname.endsWith('/apply')) {
@@ -35,14 +44,15 @@ async function open(page, { language = 'ru', fail = false } = {}) {
     if (pathname.includes('/deductions/')) { state.deduction = method === 'PUT' ? { amount: 9553000, source: request.postDataJSON().source } : null; return json({ ok: true }); }
     if (pathname.endsWith('/bank-table')) {
       if (method === 'PUT') state.table = { file: searchParams.get('name'), source: searchParams.get('source'), by: 'admin@example.com', at: '2026-12-26T10:00:00+00:00', rows: 34 };
-      return json({ ok: true, rows: 34, table: state.table, matched: state.table ? 60 : 0, off: state.table ? [{ ticker: 'AGBA', period: '2025A', field: 'equity', site: 21000000, table: 22000000 }] : [], unverified: state.table ? [] : ['AGBA', 'SQBN'] });
+      return json({ ok: true, rows: 34, table: state.table, matched: state.table ? 60 : 0, off: state.table ? [{ ticker: 'AGBA', period: '2025A', field: 'equity', site: 21000000, table: 22000000 }] : [], unverified: state.table ? ['TNBN', 'GRBK'] : ['AGBA', 'SQBN'],
+        banks: state.table ? [{ ticker: 'AGBA', period: '2025A', fields: { assets: { state: 'matched', site: 1, table: 1 }, equity: { state: 'differs', site: 21000000, table: 22000000 }, nii: { state: 'absent', site: 5, table: null }, net_income: { state: 'matched', site: 1, table: 1 } } }] : [] });
     }
     return json({ ok: true });
   });
   await page.goto('/admin/auditor');
   return sent;
 }
-const registry = page => page.locator('.auditor-registry > tbody > tr:not(.auditor-row-detail)');
+const registry = page => page.locator('.panel > .auditor-registry-scroll > .auditor-registry > tbody > tr:not(.auditor-row-detail):not(.auditor-place)');
 
 test('the run, the registry by issuer and rule, and its filters', async ({ page }) => {
   await open(page);
@@ -57,7 +67,7 @@ test('the run, the registry by issuer and rule, and its filters', async ({ page 
   await expect(registry(page).nth(2)).toContainText('скрыто до разбора');
   await page.getByRole('button', { name: /^нужен человек/ }).click();
   await expect(registry(page)).toHaveCount(1);
-  await page.getByRole('button', { name: /^Все/ }).click();
+  await page.getByRole('button', { name: /^Все \d/ }).click();
   await page.getByRole('searchbox', { name: 'Найти эмитента' }).fill('cbs');
   await expect(registry(page)).toHaveCount(1);
   await page.getByRole('searchbox', { name: 'Найти эмитента' }).fill('zzz');
@@ -111,6 +121,7 @@ test('a rejection that shows hidden figures says so first, and can be taken back
   await expect(page.getByRole('status').first()).toContainText('скрытые показатели снова на сайте');
   const rejected = page.getByRole('region', { name: 'Отклонённые находки' });
   await expect(rejected).toContainText('BRBN');
+  await expect(rejected).toContainText(/так сдано · 26\.12\.2026/);
   await rejected.getByRole('button', { name: 'Вернуть в реестр' }).click();
   await expect.poll(() => sent.at(-1).slice(0, 2)).toEqual(['DELETE', 'findings/8/reject']);
   await expect(rejected).toHaveCount(0);
@@ -141,12 +152,13 @@ test('a one-off amount is taken off a bank and put back', async ({ page }) => {
 test('a table of banks is uploaded and what differs is shown', async ({ page }) => {
   const sent = await open(page);
   const card = page.locator('.panel').filter({ hasText: 'Сверка банков с внешней таблицей' });
-  await expect(card).toContainText('Не сверены: AGBA, SQBN');
+  await expect(card).toContainText('AGBA, SQBN: не сверен, нет во внешней таблице');
   await card.getByLabel(/Файл .xlsx/).setInputFiles({ name: 'banks.csv', mimeType: 'text/csv', buffer: Buffer.from('тикер;период;капитал\nAGBA;2025;22000') });
   await card.getByLabel('Источник').fill('сайт ЦБ');
   await card.getByRole('button', { name: 'Загрузить' }).click();
   await expect(card).toContainText('banks.csv');
-  await expect(card.locator('tbody tr')).toContainText(/AGBA.*2025.*Капитал.*21.000.*22.000/);
+  await expect(card.locator('tbody tr')).toContainText(/AGBA.*2025.*совпало.*отличается.*на сайте 21.000, в таблице 22.000.*нет в таблице.*совпало/);
+  await expect(card).toContainText('TNBN, GRBK: не сверен, нет во внешней таблице');
   expect(sent.at(-1)).toEqual(['PUT', 'bank-table', { name: 'banks.csv', source: 'сайт ЦБ', unit: 'bn' }]);
 });
 
@@ -227,4 +239,45 @@ test('a file that is not ready for long is not waited for without end', async ({
   await page.clock.fastForward(6 * 60_000);
   await expect(panel.getByRole('alert')).toContainText('ещё готовится');
   await expect(panel.getByRole('button', { name: 'Повторить' })).toBeEnabled();
+});
+
+test('one cause is one entry with its consequences inside, and names what is held, expected and touched', async ({ page }) => {
+  await open(page);
+  await expect(registry(page).first()).toContainText('внутри ещё 2 следствия');
+  await page.getByRole('button', { name: /14 строк баланса/ }).click();
+  const detail = page.locator('.auditor-row-detail');
+  await expect(detail.locator('.auditor-inside li')).toHaveText(['баланс за 2021 не сходится', /отличаются от соседних лет в 20 раз/]);
+  await expect(detail.locator('.auditor-facts')).toContainText(/Строка\s*Всего активов/);
+  await expect(detail.locator('.auditor-facts')).toContainText(/Сейчас у нас\s*13.860.612,3 млн сум/);
+  await expect(detail.locator('.auditor-facts')).toContainText(/Разница\s*\+13.722.006,2 млн сум \(\+9.900%\)/);
+  await expect(detail.locator('.auditor-facts')).toContainText('на текущие показатели не влияет');
+  // No proposed value, no «Применить».
+  await page.getByRole('button', { name: /Срочные депозиты/ }).click();
+  await expect(detail.getByRole('button', { name: /Применить/ })).toHaveCount(0);
+  await expect(detail.getByRole('button', { name: 'Отклонить' })).toBeVisible();
+});
+
+for (const width of [1440, 390]) test(`the reports come first, the directories on their own tab, 33 bonds in one row, at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 });
+  await open(page);
+  const tabs = page.getByRole('group', { name: 'Раздел реестра' });
+  await expect(tabs.getByRole('button').first()).toHaveAttribute('aria-pressed', 'true');
+  await expect(tabs.getByRole('button')).toHaveText([/Отчётность\s*3/, /Справочники и рынок\s*1/]);
+  const small = page.locator('.auditor-small');
+  await expect(small).toContainText('Мелкие расхождения · 1 эмитент');
+  await expect(small.locator('.auditor-registry')).toBeHidden();
+  await tabs.getByRole('button', { name: /Справочники/ }).click();
+  await expect(registry(page)).toHaveCount(1);
+  await expect(registry(page)).toContainText('33 облигации');
+  await registry(page).getByRole('button').click();
+  await expect(page.locator('.auditor-members > li')).toHaveCount(33);
+  await page.getByRole('searchbox', { name: 'Найти эмитента' }).fill('BOND33');
+  await expect(registry(page)).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
+
+test('«Было и стало» is downloaded as a file', async ({ page }) => {
+  await open(page);
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Скачать «Было и стало»' }).click()]);
+  expect(file.suggestedFilename()).toBe('audit-before-after.csv');
 });

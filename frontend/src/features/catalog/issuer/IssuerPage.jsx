@@ -5,7 +5,7 @@
  *
  * Every figure is computed by the server (server/catalog/issuer_*.py) for
  * every period at once: /view for the issuer's own tabs, /compare for its
- * peers, /dividends for «Дивиденды», issuer-registry for the list under
+ * peers, /dividends for «Дивиденды», /api/admin/catalog/issuer-registry for the list under
  * «Качество данных». What the other tabs need is read ahead (useReadAhead).
  * Changing the year or the scale asks the server nothing; changing the
  * currency reads the dollar version once.
@@ -21,7 +21,7 @@ import { reportScreenLoad } from '../../../lib/terminalJournal.js';
 import { canPreload, preloadWhenIdle } from '../../../lib/preloadViews.js';
 import { BankBS, BankOverview, BankPL, BankPeers } from './BankTabs.jsx';
 import { PeersTab, RatioTab } from './CompareTabs.jsx';
-import { DividendsTab, NewsTab, QualityTab, ReportsTab, ValuationTab, badgeBlocking, badgeCount } from './ExtraTabs.jsx';
+import { DividendsTab, NewsTab, QualityTab, ReportsTab, ValuationTab } from './ExtraTabs.jsx';
 import { IndustryBS, IndustryOverview, IndustryPL } from './IndustryTabs.jsx';
 import { StandardSwitch } from './common.jsx';
 import { BottomNav, IssuerSheet, MoreSheet, PeriodSheet, sectionOf, sections } from './MobileShell.jsx';
@@ -209,7 +209,11 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
   const compare = cmp.data?.supported ? cmp.data : null;
   // «Кварталы» are read when first asked for, in the currency on screen; every quarter comes at once.
   const qRead = useServerRead(co?.kind === 'industry' && ui.freq === 'q' ? issuerUrl(ticker, 'quarters', { ccy: shownCcy }) : null, { ticker, func: 'PL' });
-  const registry = useServerRead(co && tab === 'DQ' ? '/api/catalog/issuer-registry' : null, { ticker, func: 'DQ' });
+  // The auditor's tables are the administrator's: their addresses answer nobody else.
+  const isAdmin = Boolean(user?.is_admin || user?.admin_role === 'administrator'), audited = co && tab === 'DQ' && isAdmin;
+  const registry = useServerRead(audited ? '/api/admin/catalog/issuer-registry' : null, { ticker, func: 'DQ' });
+  const quality = useServerRead(audited ? `/api/admin/catalog/issuer/${encodeURIComponent(ticker)}/quality?ccy=${shownCcy}` : null, { ticker, func: 'DQ' });
+  const adminBadge = useServerRead(audited ? `/api/admin/audit/badge/${encodeURIComponent(ticker)}` : null, { ticker, func: 'DQ' });
   const calcChecks = useServerRead(co && tab === 'DQ' ? issuerUrl(ticker, 'calculation-checks') : null, { ticker, func: 'DQ' });
   const quarters = { data: qRead.data?.supported ? qRead.data : null, error: qRead.error || (qRead.data && !qRead.data.supported ? 'unsupported' : null), retry: qRead.retry };
   const badgeState = useScreenData(co ? `/api/audit/badge/${encodeURIComponent(ticker)}` : null, { ticker, func: 'DQ', form: 'NSBU' });
@@ -265,12 +269,12 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
     peerState: { error: !!cmp.error, retry: cmp.retry }, registry: registry.data?.rows || null, registryState: { error: !!registry.error, retry: registry.retry }, names, sectorOf,
     sectorName: sectorLabel(lang(), sector), name, openIssuer, aiReport: aiReport.data?.status === 'unavailable' ? null : aiReport.data, aiReportError: aiReport.error, user, apiFetch, index, badge, badgeState: badgeState.error ? 'error' : badgeState.data ? 'ok' : 'loading',
     dividends: divState.data || null, dividendsState: divState.error ? 'error' : divState.data ? 'ok' : 'loading',
+    isAdmin, quality: quality.data || null, qualityState: { error: !!quality.error, retry: quality.retry }, adminBadge: adminBadge.data || null,
     news, valuation, onAnalyze, reportsExtra, quarters, openTab: go, calcChecks: calcChecks.data || null, calcState: { error: !!calcChecks.error, retry: calcChecks.retry } };
-  const count = badgeCount(badge, co, co && grid);
-  const dqColor = badgeBlocking(badge, co, co && grid) ? 'var(--danger)' : '#d6a35e';
+  const warned = badge?.status === 'warning';
   const tabs = <nav className="tabs" role="tablist" aria-label={t('Разделы эмитента')}>
     {offered(TABS.map(([code, l]) => ({ code, l })), access).map(({ code: k, l }) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`tab ${tab === k ? 'on' : ''}`} onPointerEnter={() => approach(k)} onPointerDown={() => approach(k)} onFocus={() => approach(k)} onClick={() => go(k)}>{t(l)}</button>)}
-    <button type="button" role="tab" aria-selected={tab === 'DQ'} className={`dq ${tab === 'DQ' ? 'on' : ''}`} onClick={() => go('DQ')} title={t('Качество данных')}>{t('Качество данных')}{count > 0 && <i className="dqn" style={{ '--dc': dqColor }} aria-label={`${count} ${tn(count, 'замечание', 'замечания', 'замечаний')}`}>{count}</i>}</button>
+    <button type="button" role="tab" aria-selected={tab === 'DQ'} className={`dq ${tab === 'DQ' ? 'on' : ''}`} onClick={() => go('DQ')} title={t('Качество данных')}>{t('Качество данных')}{warned && <i className="dqn" aria-label={t('Есть предупреждение')}>⚠</i>}</button>
   </nav>;
   const ccySwitch = <span className="seg ccy" role="group" aria-label={t('Валюта')}>{['UZS', 'USD'].map(c => <button key={c} type="button" className={ccy === c ? 'on' : ''} aria-pressed={ccy === c} aria-busy={ccy === c && ccy !== shownCcy ? true : undefined} onClick={() => setCcy(c)}>{c}</button>)}</span>;
   const gbar = co && hasData && WITH_YEAR.has(tab) && <div className="gbar">
@@ -315,10 +319,10 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
     </>}
     {body}
     {phone && <>
-      <BottomNav tab={tab} sectionTabs={sectionTabs} onGo={code => { go(code); window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }} onMore={() => setSheet('more')} alert={!!badge?.blocking} />
+      <BottomNav tab={tab} sectionTabs={sectionTabs} onGo={code => { go(code); window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }} onMore={() => setSheet('more')} alert={warned} />
       {sheet === 'period' && co && <PeriodSheet onClose={() => setSheet(null)} grid={grid} years={years} sel={sel} onPeriod={choosePeriod} unit={unit} onUnit={setUnit} ccy={ccy} shownCcy={shownCcy} onCcy={setCcy} msfoCount={meta.msfo_count} onForm={onForm} />}
       {sheet === 'issuers' && <IssuerSheet onClose={() => setSheet(null)} companies={companies} ticker={ticker} onPick={x => { setSheet(null); openIssuer(x); }} />}
-      {sheet === 'more' && <MoreSheet onClose={() => setSheet(null)} tab={tab} onGo={code => { setSheet(null); go(code); }} count={count} dqColor={dqColor} theme={theme} onToggleTheme={onToggleTheme} />}
+      {sheet === 'more' && <MoreSheet onClose={() => setSheet(null)} tab={tab} onGo={code => { setSheet(null); go(code); }} warned={warned} theme={theme} onToggleTheme={onToggleTheme} />}
     </>}
   </div>;
 }

@@ -15,6 +15,7 @@ from typing import Any
 from server.metrics.checked import differing
 from server.metrics.market import NOT_APPLICABLE
 from server.metrics.refused import end_of, judge
+from server.metrics import warned
 from unified import periods, status
 
 TURNOVER, ROCE = 'total_asset_turnover', 'return_to_capital_employed'
@@ -37,6 +38,9 @@ def _taken(calc: dict, judged: dict, period: dict | None, formula: str, operands
 
 def _turnover(calc: dict, record: dict) -> dict[str, Any]:
     flow, mean = (record.get('flows') or {}).get('rev'), (record.get('average') or {}).get('A')
+    own = record['metrics']['at']
+    if warned.is_sound_year(own):
+        return {**_taken(calc, own, own['period'], 'revenue / average_assets', {}), **warned.told(own, period=False)}
     known = {'revenue': flow * THOUSANDS, 'average_assets': mean * THOUSANDS} if flow is not None and mean else {}
     return _taken(calc, record['metrics']['at'], record['base'], 'revenue / average_assets', known)
 
@@ -66,6 +70,11 @@ def _debt(calc: dict, record: dict | None) -> dict[str, Any]:
     return {**calc, 'value': now['total_liabilities'] / now['total_assets'] * 100, 'operands': {**held, **now}}
 
 
+def _of_earlier(calc: dict, own: dict) -> dict[str, Any]:
+    """The last sound year's figure in place of a refused balance's."""
+    return {**calc, 'value': own['value'], 'mark': own['status'], 'marks': own['marks'], 'twelve': own['period'], 'operands': {}, **warned.told(own, period=False)}
+
+
 def _of_balance(field: str, calc: dict, record: dict | None, today: date) -> dict[str, Any] | None:
     """The words a figure struck on one day's balance carries (ТЗ §5): no figure
     of a balance the site refuses, whichever line it reads, and an old one
@@ -76,6 +85,10 @@ def _of_balance(field: str, calc: dict, record: dict | None, today: date) -> dic
     judged = judge(field, calc['value'], record, end, today)
     if not judged['marks']:
         return None
+    if judged.get('refuted') and field == 'debt_ratio' and record.get('warned') and (own := warned.debt(record, today)):
+        return _of_earlier(calc, own)
+    if judged.get('refuted') and field == 'current_ratio' and warned.is_sound_year(own := record['metrics'].get('cr')):
+        return _of_earlier(calc, own)
     return {**calc, 'value': judged['value'], 'mark': judged['status'], 'marks': judged['marks'], 'twelve': {'kind': 'date', 'end': end},
             **({'refuted': 'balance', 'operands': {}} if judged.get('refuted') else {})}
 
@@ -99,7 +112,7 @@ def _one(field: str, calc: dict, record: dict | None, today: date) -> dict[str, 
         return own
     year = _year(last['period']) if last else None
     # By the year's own age too: an issuer without a record may have filed no annual report since 2020 (KSCM).
-    judged = status.judge(field, (last or {}).get('value'), old=bool(record and record['old']) or periods.old(year, None, today))
+    judged = status.judge(field, (last or {}).get('value'), old=(record or {}).get('old') or periods.old(year, None, today))
     return _taken({**calc, 'period': (last or calc)['period']}, judged, year,
                   (last or calc)['formula'].split(' * 12')[0], (last or {}).get('operands') or {})
 

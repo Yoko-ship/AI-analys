@@ -9,12 +9,13 @@
 import React from 'react';
 import { dataFetch } from '../session/dataFetch.js';
 import { TOKEN_KEY } from '../session/session.js';
+import { showWarnings } from './metricMarks.js';
 
-let state = { valuation: false, metrics: 'new', catalogOpen: false, ready: false };
+let state = { valuation: false, metrics: 'new', warnings: false, catalogOpen: false, ready: false };
 let request = null, askedBy = null;
 const listeners = new Set();
 const subscribe = listener => { listeners.add(listener); return () => listeners.delete(listener); };
-const publish = next => { state = next; listeners.forEach(listener => listener()); };
+const publish = next => { state = next; showWarnings(next.warnings); listeners.forEach(listener => listener()); };
 const reader = () => globalThis.localStorage?.getItem(TOKEN_KEY) || globalThis.sessionStorage?.getItem(TOKEN_KEY) || '';
 
 export function loadSiteSwitches({ again = false } = {}) {
@@ -30,7 +31,7 @@ export function loadSiteSwitches({ again = false } = {}) {
     .then(data => {
       if (request !== asked) return; // a later question is on its way
       if (!data) request = null; // asked again by the next page, once signed in
-      publish({ valuation: data?.valuation === true, metrics: data?.metrics === 'old' ? 'old' : 'new', catalogOpen: data?.catalog === 'open', ready: true });
+      publish({ valuation: data?.valuation === true, metrics: data?.metrics === 'old' ? 'old' : 'new', warnings: data?.warnings === true, catalogOpen: data?.catalog === 'open', ready: true });
     });
   request = asked;
   return request;

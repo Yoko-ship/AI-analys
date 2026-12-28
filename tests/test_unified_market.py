@@ -180,3 +180,23 @@ def test_banks_have_no_net_margin():
     bank = record(kind='bank', metrics={k: {'value': 20.0, 'status': 'ok', 'marks': []} for k in ('roe', 'roa')})
     got = market.overlay(multiples(), bank)['net_margin']
     assert (got['value'], got['display_value'], got['mark'], got['status'], got['calculation_status']) == (None, None, 'not_applicable', 'not_applicable', 'NOT_APPLICABLE')
+
+
+def test_a_loss_keeps_its_negative_returns_beside_the_word_of_pe():
+    # TGPG: a loss larger than the assets is a return below minus a hundred, not an error (ТЗ аудитора §5.1).
+    from unified import status
+    lost = record(flows={'np': -9_400.0}, metrics={'roe': status.judge('roe', -160.2), 'roa': status.judge('roa', -113.4), 'nm': status.judge('nm', -66.0)})
+    got = market.overlay(multiples(pe={'value': None, 'status': 'unverified', 'calculation_status': 'DATA_CONFLICT'}), lost)
+    assert (got['pe']['value'], got['pe']['mark']) == (None, 'loss')
+    assert (got['roa']['value'], got['roa']['mark'], got['roe']['value']) == (-113.4, 'ok', -160.2)
+
+
+def test_negative_equity_is_said_although_a_check_refused_something_beside_it():
+    from unified import status
+    assert status.judge('roe', None, refuted='line', negative_equity=True)['status'] == 'negative_equity'
+    assert status.judge('roa', None, refuted='line', negative_equity=True)['status'] == 'report_error', 'assets are above zero whatever the equity is'
+    got = market.overlay(multiples(pb={'value': None, 'status': 'unverified', 'calculation_status': 'DATA_CONFLICT'}), record(equity_below=True))
+    assert (got['pb']['value'], got['pb']['mark']) == (None, 'negative_equity')
+    # The average alone below zero says nothing of P/B, which stands on the last day.
+    average = market.overlay(multiples(), record(equity_below='average'))
+    assert average['pb']['mark'] == 'ok'

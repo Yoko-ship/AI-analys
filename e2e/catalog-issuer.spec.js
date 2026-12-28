@@ -21,7 +21,11 @@ const companies=[
 ];
 const sectorOf=t=>companies.find(c=>c.ticker===t).sector;
 
-async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language='ru',theme='dark',badge={status:'warning',blocking:1,warnings:2},badgeWait=null,calls={},rates=true,posts=[],audit=null,auditIssuer=null,view=null,msfo=null}={}){
+// What a reader is sent of a page: the server's issuer_view.for_reader (tests/test_reader_status.py).
+const SHOWN_WHY=new Set(['balance_not_shown','balance_filings_differ','balance_filing_unsound']);
+const forReader=({dq,audit,auditIssuer,...view})=>({...view,why:dq.filter(c=>c.row==='have'||c.code==='close_shifted'||c.row==='bal'&&(c.lvl==='block'||SHOWN_WHY.has(c.code))
+  ||c.code==='filing_sum'&&c.args.col==='current'&&view.pl?.[c.y]?.withheld?.some(x=>x.form===c.args.form&&x.line===c.args.line)).map(({row,y,code,args})=>({row,y,code,args}))});
+async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language='ru',theme='dark',badge={status:'warning',blocking:1,warnings:2},badgeWait=null,told={status:'ok'},admin=true,calls={},rates=true,posts=[],audit=null,auditIssuer=null,view=null,msfo=null,warnings=false}={}){
   await page.setViewportSize({width,height:width<700?844:1000});
   await page.addInitScript(([language,theme])=>{
     localStorage.setItem('uz_stock_analyzer_theme',theme);localStorage.setItem('uz_stock_analyzer_language',language);
@@ -31,8 +35,8 @@ async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language
   await page.route('**/api/**',async route=>{
     const url=new URL(route.request().url()),p=url.pathname,json=body=>route.fulfill({json:body});
     calls[p]=(calls[p]||0)+1;
-    if(p==='/api/site/switches')return json({valuation:true,metrics:'new'});
-    if(p==='/api/auth/me')return json({user:{id:1,is_admin:true,email:'admin@example.test'}});
+    if(p==='/api/site/switches')return json({valuation:true,metrics:'new',warnings,catalog:'open'});
+    if(p==='/api/auth/me')return json({user:{id:1,is_admin:admin,email:'admin@example.test'}});
     if(p==='/api/catalog/companies')return json({ok:true,companies});
     if(p.startsWith('/api/catalog/index/')){const t=p.split('/').at(-1);return json({ok:true,ticker:t,company_name:companies.find(c=>c.ticker===t)?.company_name,sector:sectorOf(t),
       availability:{NSBU:{annual:[2025,2024,2023].map(year=>({year,quarter:0,published_at:`${year+1}-04-12`,excel_url:'https://openinfo.uz/reports/fixture.xlsx'})),quarter:[{year:2026,quarter:3,published_at:'2026-10-28',excel_url:'https://openinfo.uz/reports/q3.xlsx'}]},...(msfo&&{MSFO:msfo})}});}
@@ -42,16 +46,22 @@ async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language
       if(what==='dividends')return json(payloads.dividends[t]||{...payloads.dividends.ABKZ,rows:[],last:null,total:0,paid:0,years:[]});
       if(ccy==='USD'&&!rates)return route.fulfill({status:503,json:{detail:'CBU dollar rates are unavailable'}});
       // An issuer recorded without quarterly filings gets what the server sends for one: no quarters.
-      const body=payloads[what][ccy]?.[t]||(what==='quarters'&&payloads.view[ccy]?.[t]?{ok:true,supported:true,ccy,unit:'million',kind:'industry',keys:[],lines:{},withdrawn:[],badBal:[]}:null);
-      // The auditor's warnings on the page's own lines, where a test lays a case on the real filing.
-      if(body&&what==='view'&&(audit||auditIssuer))return json({...body,audit:[...(body.audit||[]),...(audit||[])],auditIssuer:auditIssuer||body.auditIssuer||[]});
+      const kept=payloads[what][ccy]?.[t],body=kept||(what==='quarters'&&payloads.view[ccy]?.[t]?{ok:true,supported:true,ccy,unit:'million',kind:'industry',keys:[],lines:{},withdrawn:[],badBal:[]}:null);
       // A case the fixture's filings do not hold, laid on the real answer in the server's own shape.
-      if(body&&what==='view'&&view){const laidOn=view(structuredClone(body));laid=true;return json(laidOn);}
+      if(body&&what==='view'&&view){const laidOn=view(structuredClone(body));laid=true;return json(forReader(laidOn));}
+      if(body&&what==='view')return json(forReader(body));
       return body?json(body):route.fulfill({status:404,json:{detail:'No NSBU statements'}});
     }
     if(p==='/api/catalog/analyze'&&route.request().method()==='POST'){posts.push(route.request().postDataJSON());return json({ok:true,analysis_type:'financial',summary:'ok'});}
-    if(p==='/api/catalog/issuer-registry')return json(payloads.registry);
-    if(p.startsWith('/api/audit/badge/')){if(badgeWait)await badgeWait;return json({ok:true,last_run_at:'2026-12-18T06:00:00',metrics_withheld:[],reasons:[],...badge});}
+    if(p==='/api/admin/catalog/issuer-registry')return json(payloads.registry);
+    const checked=/^\/api\/admin\/catalog\/issuer\/([^/]+)\/quality$/.exec(p);
+    if(checked){
+      const {dq=[],audit:own=[],auditIssuer:of=[]}=payloads.view[url.searchParams.get('ccy')||'UZS']?.[checked[1]]||{};
+      // The auditor's warnings on the page's own lines, where a test lays a case on the real filing.
+      return json({ok:true,supported:true,dq,audit:[...own,...(audit||[])],auditIssuer:auditIssuer||of});
+    }
+    if(p.startsWith('/api/admin/audit/badge/'))return json({ok:true,last_run_at:'2026-12-18T06:00:00',metrics_withheld:[],reasons:[],...badge});
+    if(p.startsWith('/api/audit/badge/')){if(badgeWait)await badgeWait;return json({ok:true,year:null,reasons:[],last_run_at:'2026-12-18T06:00:00+00:00',...told});}
     if(p.endsWith('/ai-report'))return json({ok:true,headline:'Выручка стабильна',verdict_line:'Компания прибыльна',sections:[{id:'key_points',title:'Главное',text:'Рентабельность держится.'}],risks:[{severity:'medium',title:'Долг',consequence:'Растёт'}]});
     if(p.startsWith('/api/news/ticker/'))return json({ok:true,items:[]});
     return json({ok:true,items:[],rows:[],companies:[],total_reports:120,companies_synced:5});
@@ -158,8 +168,8 @@ test('«Коэффициенты» name the twelve months, mark a wrong year as 
   const issuer=page.getByTestId('issuer-page'),map=issuer.locator('.card.box').filter({has:page.getByRole('heading',{name:'Тепловая карта показателей'})});
   await expect(map.locator('thead')).toContainText('12 мес. до 09.2026');
   await expect(map.locator('.sub').first()).toContainText('12 мес. до сентября 2026');
-  await expect(map.locator('thead th.badcol')).toHaveText(/2021\s*ошибка в отчёте/);
-  await expect(map).toContainText('1 период с ошибкой в отчёте');
+  await expect(map.locator('thead th.badcol')).toHaveText(/2021\s*не сходится/);
+  await expect(map).toContainText('1 период, где отчёт не сходится');
   await expect(map).toContainText('Показателям за этот период пока доверять нельзя');
   expect(await map.locator('td.c').evaluateAll(cells=>cells.filter(c=>c.textContent.trim()==='—'&&!(c.title||c.querySelector('[title]')?.title)).length)).toBe(0);
   await map.locator('tr').filter({hasText:'Покрытие процентов'}).locator('button.cellb').last().click();
@@ -393,14 +403,16 @@ test('a bank gets its own overview and the auditor tab lists the findings',async
   await expect(issuer).toHaveAttribute('data-kind','bank');
   await expect(issuer.locator('.kpis .kpi').first()).toBeVisible();
   await issuer.getByRole('tab',{name:/Качество данных/}).click();
-  await expect(issuer.getByRole('heading',{name:'Аудитор сайта'})).toBeVisible();
   // §4.5: while the auditor's summary loads the page says so — not «—» and «not run yet».
   const auditor=issuer.locator('.card.box').filter({has:page.getByRole('heading',{name:'Аудитор сайта'})});
-  await expect(auditor).toContainText('загружаем итог последней проверки');
-  await expect(auditor).toContainText('Загрузка…');
-  await expect(auditor).not.toContainText('не запускался');
+  const check=issuer.getByTestId('data-check');
+  await expect(check).toContainText('Загрузка…');
+  await expect(check).not.toContainText('Расхождений не найдено');
   release();
-  await expect(auditor).toContainText('последняя проверка 18 дек. 2026, 06:00');
+  await expect(check).toContainText('Расхождений не найдено');
+  // 06:00 UTC on Tashkent's clock, in the readers' card and in the administrator's.
+  await expect(check).toContainText('последняя проверка 18 дек. 2026, 11:00');
+  await expect(auditor).toContainText('последняя проверка 18 дек. 2026, 11:00');
   // §4.2: «Скрыто» names exactly the figures the board withholds; a capitalisation finding hides nothing.
   const hidden=auditor.locator('.card').filter({hasText:'Скрыто до исправления'});
   await expect(hidden).toContainText('P/B');
@@ -471,15 +483,15 @@ for(const [language,i] of [['ru',-1],['en',1]])
 const CBSK_AUDIT=[{rule:'FIN-05',lvl:'warn',y:4,args:{gross_profit:1200.5,net_income:3601.5}},{rule:'FIN-05',lvl:'warn',y:6,args:{gross_profit:800.25,net_income:950.75}}];
 for(const [language,i] of [['ru',-1],['uz',0],['en',1]])
   test(`the auditor lists every warning it counts, with its period, in ${language}`,async({page})=>{
-    await setup(page,{ticker:'CBSK',language,audit:CBSK_AUDIT,badge:{status:'warning',blocking:0,warnings:5}});
+    await setup(page,{ticker:'CBSK',language,audit:CBSK_AUDIT,badge:{status:'warning',blocking:0,warnings:5},told:{status:'warning',reasons:[{kind:'balance',period:'2026Q3'}]}});
     const issuer=page.getByTestId('issuer-page');
     const tr=ru=>i<0?ru:DICT[ru][i];
     await issuer.getByRole('tab',{name:new RegExp('^'+tr('Качество данных'))}).click();
     const auditor=issuer.locator('.card.box').filter({has:page.getByRole('heading',{name:tr('Аудитор сайта')})});
     // Counted from the page's own lines: two, not the stored run's five.
     await expect(auditor.locator('.card').filter({hasText:tr('Предупреждений')}).locator('b')).toHaveText('2');
-    // The tab counts CBSK's 2021 balance error, which the table shows, and the two warnings.
-    await expect(issuer.getByRole('tab',{name:new RegExp('^'+tr('Качество данных'))})).toContainText('3');
+    // The tab carries the readers' sign and no count.
+    await expect(issuer.getByRole('tab',{name:new RegExp('^'+tr('Качество данных'))}).locator('.dqn')).toHaveText('⚠');
     const items=auditor.locator('.dql li').filter({hasText:tr('Предупреждение')});
     await expect(items).toHaveCount(2);
     await expect(items.nth(0)).toContainText('2024 —');
@@ -1261,6 +1273,29 @@ test('an insurer\'s refused total stands as filed, and its struck liabilities sa
   await says(page,cellOf(issuer,'Всего обязательств',at),/считается по другим строкам/);
 });
 
+test('the words of a mark stay with it when the page above it grows without a scroll',async({page})=>{
+  await setup(page,{ticker:'UZAS',func:'BS',view:body=>{refuse(body,'F1400',5,'SOURCE_INSURANCE_BALANCE_MISMATCH');return body;}});
+  const sign=statement(page.getByTestId('issuer-page')).locator('button.asfiled').first(),words=page.locator('.dqpop');
+  await expect(sign).toBeVisible();
+  // Opened well inside the screen: pushed off its edge the words rightly close, and a click that has to
+  // retry while the rows still come in scrolls the sign to that edge.
+  await expect(async()=>{
+    if(await sign.getAttribute('aria-expanded')==='true')await sign.press('Escape');
+    await sign.evaluate(el=>el.scrollIntoView({block:'center',inline:'end'}));
+    await sign.click({timeout:1000});
+    await expect(sign).toHaveAttribute('aria-expanded','true',{timeout:500});
+    const {y}=await sign.boundingBox();expect(y).toBeGreaterThan(300);expect(y).toBeLessThan(700);
+  }).toPass({timeout:15000});
+  const apart=async()=>{const s=await sign.boundingBox(),w=await words.boundingBox();return Math.min(Math.abs(w.y-s.y-s.height),Math.abs(s.y-w.y-w.height));};
+  await expect.poll(apart).toBeLessThan(12);
+  const before=(await sign.boundingBox()).y;
+  // A card that arrives late: no scroll and no resize of the window tells of it.
+  await page.evaluate(()=>{document.documentElement.style.overflowAnchor='none';const late=document.createElement('div');late.style.height='60px';document.querySelector('.uzc').prepend(late);});
+  await expect.poll(async()=>(await sign.boundingBox()).y-before).toBeGreaterThan(40);
+  await expect(words).toHaveCount(1);
+  await expect.poll(apart).toBeLessThan(12);
+});
+
 for(const width of [1440,390])test(`«Кварталы»: a quarter struck from a refused total is drawn marked, and goes to the file (${width}px)`,async({page})=>{
   const q=structuredClone(payloads.quarters.UZS.CBSK),i=q.keys.length-1,filed=q.lines.F2030[i];
   q.lines.F2030[i]=null;q.asFiled={F2030:q.keys.map((_,k)=>k===i?{v:filed,reason:'SOURCE_GROSS_PROFIT_MISMATCH',calc:true}:null)};
@@ -1281,7 +1316,7 @@ for(const width of [1440,390])test(`«Кварталы»: a quarter struck from 
 });
 
 test('the list of every issuer is read by its own tab only, and that tab waits for no peers',async({page})=>{
-  const calls={},list='/api/catalog/issuer-registry',compare='/api/catalog/issuer/ABKZ/compare';
+  const calls={},list='/api/admin/catalog/issuer-registry',compare='/api/catalog/issuer/ABKZ/compare';
   await setup(page,{calls});
   const issuer=page.getByTestId('issuer-page');
   await issuer.getByRole('tab',{name:/^Качество данных/}).click();
@@ -1297,7 +1332,7 @@ test('the list of every issuer is read by its own tab only, and that tab waits f
 test('a quality list that failed says so and is asked for again',async({page})=>{
   await setup(page);
   let failing=true;
-  await page.route('**/api/catalog/issuer-registry',route=>failing?route.fulfill({status:500,json:{detail:'x'}}):route.fallback());
+  await page.route('**/api/admin/catalog/issuer-registry',route=>failing?route.fulfill({status:500,json:{detail:'x'}}):route.fallback());
   const issuer=page.getByTestId('issuer-page');
   await issuer.getByRole('tab',{name:/^Качество данных/}).click();
   const alert=issuer.getByRole('alert').filter({hasText:'Не удалось загрузить реестр расхождений'});
@@ -1435,4 +1470,113 @@ test('with less motion the figures, bars and rows are simply there',async({page}
   await setup(page,{ticker:'HMKB'});
   expect(new Set(await allFrames(page,500)).size).toBe(1);
   await expect(page.locator('[data-arrive]')).toHaveCount(0);
+});
+
+// ТЗ §5.3: a reader sees one status with its reasons; the auditor's tables are not even asked for.
+for(const [language,i,width] of [['ru',-1,1440],['uz',0,390],['en',1,390]])
+  test(`a reader gets one status and none of the auditor's tables, in ${language} at ${width}px`,async({page})=>{
+    const calls={},tr=ru=>i<0?ru:DICT[ru][i];
+    await setup(page,{ticker:'CBSK',func:'DQ',language,width,admin:false,calls,told:{status:'note',year:2021,reasons:[{kind:'balance',period:'2021A'},{kind:'scale',period:'2021A'}]}});
+    const issuer=page.getByTestId('issuer-page'),card=issuer.getByTestId('data-check');
+    await expect(card.locator('.dqs')).toHaveText(tr('Есть пометка за {y} год').replace('{y}','2021'));
+    await expect(card.locator('.dql li')).toHaveCount(2);
+    await expect(card).toContainText('11:00');
+    for(const heading of ['Аудитор сайта','Где именно расходится','Ошибки в отчётах эмитента','Реестр расхождений'])await expect(issuer.getByRole('heading',{name:tr(heading)})).toHaveCount(0);
+    await expect(issuer.locator('.tabc-root')).not.toContainText(/✕|≠|блокирующ|ошибка эмитента|снято аудитом/i);
+    expect(Object.keys(calls).filter(p=>p.startsWith('/api/admin/')&&!p.includes('valuation'))).toEqual([]);
+    if(i>=0)expect(await card.innerText()).not.toMatch(/[А-Яа-яЁё]/);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+  });
+
+test('until the warnings are on, a company that would get one shows no status, and none is denied',async({page})=>{
+  await setup(page,{ticker:'CBSK',func:'DQ',admin:false,told:{status:null}});
+  const card=page.getByTestId('data-check');
+  await expect(card).toContainText('последняя проверка 18 дек. 2026, 11:00');
+  await expect(card.locator('.dqs')).toHaveCount(0);
+  await expect(card).not.toContainText(/расхожд|предупрежд/i);
+});
+
+// ТЗ §5.2–5.3, the owner's switch on: the last sound year in place of a refused figure, ⚠ in place of ≠.
+const lastSoundYear=body=>{
+  const i=body.grid.ytd;
+  refute(body,i,{E:266000},'SOURCE_BALANCE_MISMATCH');
+  body.hist[i].roe=null;
+  body.twelve.metrics.roe={value:30,status:'sound_year',marks:['sound_year'],refuted:'balance',about:'equity',instead:body.twelve.end,period:{kind:'last_year',year:2025,end:'2025-12-31'}};
+  return body;
+};
+for(const [language,width,note,why] of [['ru',1440,'⚠ за 2025 год','Это цифра за 2025 год. За 9 месяцев 2026 в отчёте не сходится капитал, поэтому свежую посчитать нельзя'],
+  ['uz',390,'⚠ 2025-yil uchun','Bu 2025-yil raqami'],['en',390,'⚠ for 2025','This is the figure for 2025']])
+  test(`with the warnings on a refused figure is the last sound year's, named (${language}, ${width}px)`,async({page})=>{
+    await setup(page,{ticker:'HMKB',language,width,admin:false,warnings:true,view:lastSoundYear});
+    const issuer=page.getByTestId('issuer-page'),roe=issuer.locator('.kpi[data-metric="roe"]');
+    await expect(roe.locator('b')).toContainText('30');
+    await expect(roe.locator('em')).toHaveText([note]);
+    await roe.getByRole('button').click();
+    await expect(page.getByRole('tooltip')).toContainText(why);
+    await page.keyboard.press('Escape');
+    await expect(issuer).not.toContainText('≠');
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+  });
+
+test('with the warnings on an amount shown as filed carries the warning sign',async({page})=>{
+  await setup(page,{query:'&y=2026-09-30&u=mn',warnings:true,view:contradictedProfit});
+  const issuer=page.getByTestId('issuer-page');
+  await expect(line2(issuer,'270').locator('td').last().getByRole('button')).toHaveText(/^4\s692⚠$/);
+  await expect(issuer.getByTestId('filed-legend')).toContainText('⚠');
+  await expect(issuer).not.toContainText('≠');
+});
+
+// OCBK: ROE stood «⚠ за 2025 год» and seven ratios of the same balance «—» (server.metrics.checked.day_ratios).
+const BALANCE_RATIOS=['er','ldr','dsh','tdsh','liq','iea','res'];
+const lastSoundBalance=body=>{
+  lastSoundYear(body);
+  const i=body.grid.ytd,year=body.grid.keys.indexOf('2025');
+  for(const k of [...BALANCE_RATIOS,'de']){
+    const value=k==='de'?body.de[year]:body.hist[year][k];
+    if(k==='de')body.de[i]=null;else body.hist[i][k]=null;
+    body.twelve.metrics[k]={...body.twelve.metrics.roe,value,...(['er','de'].includes(k)?{}:{about:undefined})};
+  }
+  return body;
+};
+for(const [width,theme] of [[1440,'dark'],[390,'light']])
+  test(`no balance ratio of a refused report is a dash while a sound year has it (${width}px, ${theme})`,async({page})=>{
+    await setup(page,{ticker:'HMKB',func:'RAT',width,theme,admin:false,warnings:true,view:lastSoundBalance});
+    const table=page.locator('table.mx');
+    for(const name of ['Капитал к активам','Кредиты к депозитам','Депозиты в фондировании','Срочные депозиты','Ликвидные активы','Процентные активы','Резервы к кредитам']){
+      const cell=table.locator('tbody tr').filter({has:page.locator('td:first-child',{hasText:name})}).first().locator('td.c').last();
+      await expect(cell,name).toHaveText(/\d.*⚠ за 2025 год$/);
+    }
+    await page.goto('/catalog?t=HMKB&f=SUM');
+    const debt=page.getByTestId('kpi-de');
+    await expect(debt.locator('b')).toHaveText(/\d×$/);
+    await expect(debt.locator('em')).toHaveText(['⚠ за 2025 год']);
+  });
+
+// Tapped on a phone, a ⚠ figure was explained a thousand pixels lower, under the whole table.
+for(const [language,width,theme,why] of [['ru',390,'light','Это цифра за 2025 год. За 9 месяцев 2026 в отчёте не сходится капитал'],['uz',390,'dark','Bu 2025-yil raqami'],['en',1440,'dark','This is the figure for 2025']])
+  test(`a tapped figure of the ratios table is explained beside it (${language}, ${width}px)`,async({page})=>{
+    await setup(page,{ticker:'HMKB',func:'RAT',language,width,theme,admin:false,warnings:true,view:lastSoundBalance});
+    const cell=page.locator('table.mx tbody tr').filter({has:page.locator('td:first-child',{hasText:/^ROE/})}).first().locator('button.cellb').last();
+    await readsWhole(page,cell);
+    await expect(page.locator('.dqpop')).toHaveCount(0);
+    await cell.evaluate(el=>el.scrollIntoView({block:'center',inline:'end'}));
+    await cell.click();
+    const words=page.getByRole('tooltip'),box=await cell.boundingBox();
+    await expect(words).toContainText(why);
+    const said=await words.boundingBox();
+    expect(Math.min(Math.abs(said.y-box.y-box.height),Math.abs(box.y-said.y-said.height)),'beside the figure').toBeLessThan(24);
+    // The tapped row's pinned name covers the figures scrolled under it.
+    expect(await cell.evaluate(el=>{const ctx=document.createElement('canvas').getContext('2d');ctx.fillStyle=getComputedStyle(el.closest('tr').cells[0]).backgroundColor;ctx.fillRect(0,0,1,1);return ctx.getImageData(0,0,1,1).data[3];})).toBe(255);
+    // The fuller card under the table is still there for whoever scrolls to it.
+    await expect(page.getByTestId('why-card')).toContainText(why);
+    await cell.click();
+    await expect(words).toHaveCount(0);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+  });
+
+test('the ratios table shows the last sound year with its note and ranks nothing by it',async({page})=>{
+  await setup(page,{ticker:'HMKB',func:'RAT',warnings:true,view:lastSoundYear});
+  const row=page.locator('table.mx tbody tr').filter({has:page.locator('td:first-child',{hasText:/^ROE/})}).first();
+  await expect(row).toContainText('⚠ за 2025 год');
+  await expect(row.getByRole('button',{name:/за 2025 год: 30/})).toBeVisible();
 });

@@ -19,9 +19,9 @@ MILLION = 1e6
 # Whose average stands under the line.
 AVERAGE_OF = {'roe': 'E', 'roa': 'A', 'at': 'A', 'nim': 'IEA', 'yiea': 'IEA', 'yl': 'NL', 'cof': 'L', 'spr': 'NL', 'cor': 'GL'}
 REASONS = {
-    'loss': 'убыток за 12 месяцев', 'negative_equity': 'капитал отрицательный', 'no_shares': 'нет числа акций', 'no_period': 'нет цифр годового отчёта', 'negative_average': 'средний капитал за период отрицательный', 'no_price': 'нет свежей цены', 'report_error': 'ошибка в отчёте',
+    'loss': 'убыток за 12 месяцев', 'negative_equity': 'капитал отрицательный', 'no_shares': 'нет числа акций', 'no_period': 'нет цифр годового отчёта', 'negative_average': 'средний капитал за период отрицательный', 'no_price': 'нет свежей цены', 'report_error': 'цифры отчёта не сходятся',
     'over_100': 'P/E больше 100', 'incomparable': 'больше 300%, база слишком мала', 'one_off': 'разовая операция в резервах и прочих доходах',
-    'old_report': 'отчёт старый', 'no_data': 'нет нужных строк отчёта',
+    'old_report': 'отчёт старый', 'sound_year': 'отчёт не сходится, взят последний верный год', 'old_year': 'цифра за более ранний год', 'no_data': 'нет нужных строк отчёта',
 }
 MONTHS = ('января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря')
 COLUMNS = ('value', 'period', 'report_date', 'price_date', 'status', 'reason', 'inputs')
@@ -48,12 +48,14 @@ def rows(items: list[dict], records: dict[str, dict]) -> dict[tuple[str, str], d
     out = {}
     for ticker, rec in records.items():
         for code, m in rec['metrics'].items():
-            lines = [*READS[rec['kind']][code]]
+            lines = [*READS[rec['kind']].get(code, ())]  # a balance ratio is here only as an earlier year's
             short = {'F2010': 'rev', 'F2030': 'gp', 'F2100': 'op', 'F2180': 'int', 'F2270': 'np'}
             inputs = {short.get(line, line): rec['flows'].get(short.get(line, line)) for line in lines}
             if (base := AVERAGE_OF.get(code)) and rec['average']:
                 inputs[f'average_{base}'] = rec['average'].get(base)
-            out[ticker, code] = _row(rec['base'], rec['end'], None, m['value'], m['status'], m['marks'], inputs)
+            if m.get('instead'):
+                inputs = {}  # the year's own figure: these months' amounts are not what it was struck on
+            out[ticker, code] = _row(m.get('period') or rec['base'], rec['end'], None, m['value'], m['status'], m['marks'], inputs)
     for item in items:
         rec = records.get(item['ticker'])
         for code in PRICED if rec else ():

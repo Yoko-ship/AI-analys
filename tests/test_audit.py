@@ -79,10 +79,10 @@ class TestRuleBook:
         counts: dict[str, int] = {}
         for rule in rules_mod.ALL_RULES:
             counts[rule.group] = counts.get(rule.group, 0) + 1
-        assert counts == {"FIN": 25, "CALC": 6, "MUL": 12, "MKT": 14, "CND": 12, "CAT": 6, "XSC": 5,
+        assert counts == {"FIN": 29, "CALC": 6, "MUL": 12, "MKT": 14, "CND": 12, "CAT": 6, "XSC": 5,
                           # Дополнение 1: the bond contour and the report catalog.
                           "BND": 12, "SRC": 10}
-        assert len(rules_mod.ALL_RULES) == 102
+        assert len(rules_mod.ALL_RULES) == 106
 
     def test_every_rule_has_an_implementation(self):
         implemented = set(registry())
@@ -643,7 +643,7 @@ class TestRunner:
         report = run_audit(AuditContext(published_ma_windows={"ma20": 28, "ma50": 70}),
                            persist=False)
         assert report["status"] == "ok"
-        assert report["rules_run"] == 102 and report["summary"]["blocking"] == 0
+        assert report["rules_run"] == 106 and report["summary"]["blocking"] == 0
 
     def test_a_blocking_finding_fails_the_run(self):
         ctx = AuditContext(published_multiples=[
@@ -652,6 +652,19 @@ class TestRunner:
         report = run_audit(ctx, persist=False)
         assert report["status"] == "failed"
         assert report["summary"]["blocking"] >= 1
+
+    def test_a_rule_that_threw_does_not_close_its_findings(self, clean_store, monkeypatch):
+        """A failed check found nothing because it did not look."""
+        store, marker = clean_store
+        run = store.start_run("pytest")
+        store.record(run, [Finding("FIN-01", "баланс не сходится", marker, "balance:2025A"), Finding("FIN-04", "больше выручки", marker, "gross_profit:2025A")])
+        from audit import checks
+
+        def boom(ctx):
+            raise RuntimeError("source unavailable")
+        monkeypatch.setitem(checks._REGISTRY, "FIN-01", boom)
+        run_audit(AuditContext(), trigger="pytest")
+        assert {f["rule_code"] for f in store.find_findings(ticker=marker)} == {"FIN-01"}
 
     def test_one_broken_rule_does_not_take_the_run_down(self, monkeypatch):
         from audit import checks as checks_mod
@@ -666,7 +679,7 @@ class TestRunner:
         finally:
             checks_mod._REGISTRY["FIN-01"] = original
         assert report["rules_failed"] == [{"rule": "FIN-01", "error": "source unavailable"}]
-        assert report["rules_run"] == 102
+        assert report["rules_run"] == 106
 
     def test_a_group_can_be_run_alone(self):
         report = run_audit(AuditContext(), group="MUL", persist=False)

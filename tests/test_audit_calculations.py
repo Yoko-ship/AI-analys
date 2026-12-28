@@ -72,13 +72,20 @@ def test_the_identity_of_pb_pe_and_roe():
 
 
 def test_marks_reach_the_registry():
-    record = {**RECORD, 'old': True, 'one_off': True, 'flows': {'PR': 10e6, 'OTH': 9.7e6}, 'average': {'GL': 62e6},
+    record = {**RECORD, 'old': True, 'old_balance': True, 'one_off': True, 'flows': {'PR': 10e6, 'OTH': 9.7e6}, 'average': {'GL': 62e6},
               'metrics': {'nm': {'value': None, 'status': 'incomparable', 'computed': -846.0}}}
     ctx = AuditContext(calculations={'records': {'X': record}, 'surfaces': {}, 'financials': {}, 'caps': {}})
     for rule in ('CALC-04', 'CALC-05', 'CALC-06'):
         assert [f.ticker for f in registry()[rule](ctx)] == ['X'], rule
     for rule in ('CALC-01', 'CALC-02', 'CALC-03', 'MUL-06'):
         assert list(registry()[rule](ctx)) == [], rule
+
+
+def test_a_report_is_old_only_when_nothing_newer_exists():
+    """KSCM: the figures fall back to 2020, but nine months of 2026 are filed."""
+    fallen_back = {**RECORD, 'old': 'year', 'old_balance': False}
+    ctx = AuditContext(calculations={'records': {'KSCM': fallen_back}, 'surfaces': {}, 'financials': {}, 'caps': {}})
+    assert list(registry()['CALC-06'](ctx)) == []
 
 
 def test_the_auditors_own_twelve_months_never_multiplies():
@@ -139,3 +146,55 @@ def test_a_price_to_book_on_the_records_balance_is_not_held_to_an_older_one():
     row = lambda t, **kw: {'ticker': t, 'market_cap_issuer': cap, 'pb': {'value': 43.7, 'status': 'ok', **kw}}
     ctx = AuditContext(published_multiples=[row('OWN', balance_source='record'), row('ROW')], ratios={t: {'total_equity': 3e12} for t in ('OWN', 'ROW')})
     assert [f.ticker for f in checks.registry()['MUL-02'](ctx)] == ['ROW']
+
+
+def test_the_three_rules_of_the_registry_say_what_is_held_and_what_was_expected():
+    # GRBK 2024, TRSB 2025, BNGP 2019 and 2020 (ТЗ аудитора §2): recorded for a person, nothing is withheld.
+    checks = {'reserves': [{'period': '2024A', 'label': '2024', 'loans': 803e6, 'reserves': 791e6, 'share': 98.5}],
+              'jumps': [{'line': 'BANK_PL:7з', 'name': 'Операционные расходы', 'year': '2025', 'before': 635e6, 'filed': 18.4e6, 'after': 647e6, 'times': 34.5, 'next': '2026-09-30'}],
+              'alike': [{'years': ['2019', '2020'], 'year': '2020', 'lines': [{'line': 'F2:030', 'filed': 1_770_000.0}]}],
+              'refused': [{'period': '2026Q3', 'label': '9 мес. 2026', 'lines': [{'line': 'F2:270', 'label': 'Чистая прибыль', 'filed': 4_692_000.0, 'reason': 'SOURCE_NET_PROFIT_MISMATCH'}]}]}
+    ctx = AuditContext(statements={'X': statement(**checks)})
+    found = {code: next(iter(registry()[code](ctx))) for code in ('FIN-26', 'FIN-27', 'FIN-28', 'FIN-29')}
+    assert all(f.severity in ('warning', 'info') for f in found.values()), 'none of them takes a figure off a page'
+    assert '98,5%' in found['FIN-26'].message and found['FIN-26'].input['period'] == '2024A'
+    assert (found['FIN-27'].metric, found['FIN-27'].actual, found['FIN-27'].expected) == ('jump:BANK_PL:7з:2025A', 18_400.0, 635_000.0)
+    assert 'Операционные расходы' in found['FIN-27'].message and '9 мес. 2026' in found['FIN-27'].message
+    assert found['FIN-28'].message == 'похоже, один отчёт загружен дважды: 2019 и 2020 годы повторяют друг друга'
+    assert found['FIN-29'].input['lines'][0]['why'] == 'прибыль до налога минус налог не равна чистой прибыли'
+
+
+def test_line_checks_read_the_refused_amount_and_next_years_nine_months(monkeypatch):
+    from server.audit import statements
+    from server.catalog import filing_checks
+    monkeypatch.setattr(filing_checks, 'issuer_docs', lambda ticker: [
+        {'period_end': '2025-12-31', 'rows': [{'source_form': 'BANK_PL', 'source_code': '7з', 'raw_label': 'з. Операционные расходы', 'current': {'value': '18375081', 'quality': 'valid'}}]}])
+    columns = ['2024', '2025', 'asof:2026-09-30']
+    lines = {'BANK_PL:7з': [635e6, None, 647e6], 'BANK_PL:1л': [1.8e9, 2.2e9, 2.1e9], 'BANK_BS:14': [9e9, 14e9, 22e9],
+             'BANK_BS:7а': [8e9, 803e6, 9e9], 'BANK_BS:7в': [1e8, 791e6, 2e8]}
+    got = statements.line_checks('TRSB', 'bank', columns, lines, {'BANK_PL:7з': [None, 'LINE_CHECK_FAILED', None], 'BANK_PL:3': [None, 'UNDER_REVIEW', None]})
+    assert [(x['line'], x['year'], x['filed'], x['next']) for x in got['jumps']] == [('BANK_PL:7з', '2025', 18375081.0, '2026-09-30')]
+    assert [(x['period'], round(x['share'], 1)) for x in got['reserves']] == [('2025A', 98.5)]
+    # What the owner holds for review by hand is not the auditor's news.
+    assert [(x['period'], [(line['line'], line['filed']) for line in x['lines']]) for x in got['refused']] == [('2025A', [('BANK_PL:7з', 18375081.0)])]
+
+
+def test_assets_put_right_close_the_finding_that_two_tables_differ():
+    # TNBN: the filing's 22 525 bn was put in place, the indicator feed kept the older amount and the finding stayed.
+    from server.audit.jobs import _settled_ratios
+    fin = {'TNBN': {'year': 2026, 'quarter': 3, 'total_assets': 22_525e9}}
+    feed = {'TNBN': {'total_assets': 9_165e9, 'total_equity': 5.0, 'period': '2026Q3', 'periods': {'total_assets': '2026Q3', 'total_equity': '2025'}}}
+    records = {'TNBN': {'kind': 'bank', 'checked': {'2026-09-30': {'total_assets': 22_525e6, 'total_equity': 2_100e6}}}}
+    run = lambda ratios: [f.ticker for f in registry()['FIN-02'](AuditContext(financials=fin, ratios=ratios))]
+    assert run(feed) == ['TNBN']
+    settled = _settled_ratios(feed, records)
+    assert run(settled) == [] and settled['TNBN']['total_equity'] == 5.0, 'the equity is of another day'
+    assert feed['TNBN']['total_assets'] == 9_165e9, 'the shared inputs are not touched'
+
+
+def test_assets_of_two_different_days_are_not_a_disagreement():
+    fin = {'X': {'year': 2026, 'quarter': 3, 'total_assets': 120.0}}
+    run = lambda period: [f.ticker for f in registry()['FIN-02'](AuditContext(financials=fin, ratios={'X': {'total_assets': 100.0, 'periods': {'total_assets': period}}}))]
+    assert run('2025') == [] and run('2026Q3') == ['X']
+    annual = AuditContext(financials={'X': {'year': 2025, 'quarter': 0, 'total_assets': 120.0}}, ratios={'X': {'total_assets': 100.0, 'periods': {'total_assets': '2025Q4'}}})
+    assert [f.ticker for f in registry()['FIN-02'](annual)] == ['X'], 'a year and its fourth quarter end on one day'

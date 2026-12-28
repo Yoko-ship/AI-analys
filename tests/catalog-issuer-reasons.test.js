@@ -52,7 +52,7 @@ test('the column of twelve months is named by them, the years by themselves', ()
 
 test('a period whose own report is wrong tells it with its neighbours (CBSK 2021)', () => {
   const co = cbsk();
-  assert.equal(spoiledShort(co, 1), 'В отчёте за 2021 ошибка: суммы записаны не в тех единицах');
+  assert.equal(spoiledShort(co, 1), 'В отчёте за 2021 суммы, похоже, записаны не в тех единицах');
   const story = spoiledStory(co, 1, 'bn', 'UZS').join(' ');
   assert.match(story, /Собственный капитал указан как 9\s978 млрд сум, хотя за 2020 было 88,8 млрд сум, а за 2022 — 114 млрд сум/);
   assert.match(story, /В других её отчётах \(4\) те же суммы в 100 раз меньше/);

@@ -17,7 +17,7 @@ from catalogue import read_batch, snapshots, switches
 from catalogue.version import fingerprint, reviews
 from server.catalog import issuer_model, issuer_twelve, peer_pack
 from server.last_good import LastGood
-from server.metrics import checked, deductions, refused
+from server.metrics import checked, deductions, refused, warned
 from unified import status
 
 logger = logging.getLogger(__name__)
@@ -42,7 +42,12 @@ def record_of(co: issuer_model.Issuer, raw, fin) -> dict | None:
     unsound = checked.disputed_of(co, {issuer_model.UNSOUND})
     for day, fields in (*disputed.items(), *unsound.items()):
         refused[day] = list(dict.fromkeys([*refused.get(day, ()), *fields]))
-    return _reasoned({**rec, 'checked': lines, 'refused_lines': refused, 'disputed': disputed, 'unsound': unsound, 'years': checked.years_of(co, raw)}) if rec else None
+    return _warned(_reasoned({**rec, 'checked': lines, 'refused_lines': refused, 'disputed': disputed, 'unsound': unsound, 'years': checked.years_of(co, raw), 'day': checked.day_ratios(co, rec)})) if rec else None
+
+
+def _warned(rec: dict) -> dict:
+    """With the last sound year in place of what is refused, once the owner lets readers see it."""
+    return warned.over(rec, today()) if switches.warnings() else rec
 
 
 def _reasoned(rec: dict) -> dict:

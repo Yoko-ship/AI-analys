@@ -103,7 +103,7 @@ def test_the_page_and_the_pack_read_one_set_of_lines(monkeypatch):
     for code in ('F1400', 'F1770', 'F1480', 'F2270'):
         assert [pack.g(code, i) for i in range(6)] == [page.g(code, i) for i in range(6)], code
     assert pack.g('F1400', 4) == pytest.approx(137385.868) and issuer_model.held_lines(pack) == issuer_model.held_lines(page) == {'F2270': [5]}
-    sent = peer_pack.with_audit({'issuers': {'BIOK': packed}, 'unlisted': {}})['issuers']['BIOK']
+    sent = peer_pack.for_reader({'issuers': {'BIOK': packed}, 'unlisted': {}})['issuers']['BIOK']
     assert not {'twelve', 'refuted', 'reasons'} & set(sent)
 
 

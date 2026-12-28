@@ -12,9 +12,11 @@ from typing import Any
 import fundamentals
 from server.metrics import checked
 from server.metrics.refused import refuses
+from server.metrics.warned import told
 from unified import periods, status
 
-RECORD = {'roe': 'roe', 'roa': 'roa', 'cost_income': 'cir', 'net_margin': 'nm'}
+RECORD = {'roe': 'roe', 'roa': 'roa', 'cost_income': 'cir', 'net_margin': 'nm',
+          'debt_to_equity': 'de', 'current_ratio': 'cr'}  # in the record only where an earlier year's stand for a refused report's
 PRICED = ('pe', 'pb', 'ps')
 ON_BALANCE = frozenset({'assets', 'equity', 'loan_book', 'customer_funds', 'total_liabilities', 'earning_assets', 'investments_net', 'average_equity',
                         'long_term_investments', 'receivables', 'cash', 'share_capital', 'retained_earnings', 'bank_borrowings_long', 'other_borrowings_long',
@@ -45,12 +47,12 @@ def lay(cells: dict[str, dict], record: dict, item: dict | None, end: str) -> di
     for key, code in RECORD.items():
         judged = (record.get('metrics') or {}).get(code)
         if key in cells and judged is not None and cells[key].get('status') != 'not_applicable':
-            more = {k: judged[k] for k in ('computed', 'refuted') if judged.get(k) is not None}
-            out[key] = _cell(cells[key], judged['value'], judged['status'], judged['marks'], record.get('base'), **more)
+            more = {k: judged[k] for k in ('computed', 'refuted') if judged.get(k) is not None} | told(judged, period=False)  # a cell's `twelve` is its period
+            out[key] = _cell(cells[key], judged['value'], judged['status'], judged['marks'], judged.get('period') or record.get('base'), **more)
     for key in PRICED:
         own = (item or {}).get(key) or {}
         if key in cells and own.get('mark') and own['mark'] != 'not_applicable':
-            out[key] = _cell(cells[key], own.get('value'), own['mark'], own.get('marks') or [], own.get('period'), cells[key].get('formula'))
+            out[key] = _cell(cells[key], own.get('value'), own['mark'], own.get('marks') or [], own.get('period'), cells[key].get('formula'), **told(own, period=False))
     return out
 
 

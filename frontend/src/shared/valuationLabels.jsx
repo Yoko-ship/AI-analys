@@ -23,10 +23,10 @@ import { formatRatio } from "./format.jsx";
 //
 // Module-level because the market board and the company page's key-stats rail
 // now read the SAME /api/market/multiples envelope. While this vocabulary lived
-// inside MarketView the company page had no way to say «снято аудитом», so it
+// inside MarketView the company page had no way to say that, so it
 // recomputed P/E and P/B itself and published figures the board withheld.
 const MULTIPLE_STATUS_TEXT = {
-  audit_blocked: ["снято аудитом", "audit olib tashladi", "withheld by audit"],
+  audit_blocked: ["нет данных", "ma’lumot yo‘q", "no data"],
   loss_making: ["убыток", "zarar", "loss"],
   out_of_range: ["вне диапазона", "diapazondan tashqari", "out of range"],
   shares_inconsistent: ["сверка акций", "aksiyalar sverkasi", "share count"],

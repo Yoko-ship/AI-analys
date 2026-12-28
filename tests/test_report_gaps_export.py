@@ -222,12 +222,15 @@ def test_uzmk_nine_months_2026_gross_profit_is_an_error_with_both_amounts(catalo
     assert (error['filed'], error['computed']) == (942_390, 1_583_011) and error['diff'] == pytest.approx(-640_621)
 
 
-def test_findings_are_open_ones_about_reports_and_nothing_is_said_twice(catalog):
+# The liabilities, and whether the assets are kept out of the figures: a balance whose three
+# totals agree stands whatever its inner lines say (27.12.2026), one that is 7% apart does not.
+@pytest.mark.parametrize('liabilities, withheld', [(7_310_000_000, []), (6_310_000_000, [('withheld', '400'), ('withheld', '480'), ('withheld', '770')])])
+def test_findings_are_open_ones_about_reports_and_nothing_is_said_twice(catalog, liabilities, withheld):
     catalog('AAAA')
     catalog('AAAAP')
     listed('AAAA', 2025, values=FULL)
     filed('AAAA', '1', 2025, 0, BALANCE[:1] + [('F1', '130', 'Итого по разделу I', 5_000_000_000), ('F1', '390', 'Итого по разделу II', 8_940_896_000),
-                                               ('F1', '480', 'Капитал', 6_630_896_000), ('F1', '770', 'Обязательства', 7_310_000_000),
+                                               ('F1', '480', 'Капитал', 6_630_896_000), ('F1', '770', 'Обязательства', liabilities),
                                                ('F1', '780', 'Всего по пассиву баланса (стр.480+770)', 0)])
     twice = [Finding('FIN-10', 'выручка равна нулю', t, 'revenue', None, 0., None, {}) for t in ('AAAA', 'AAAAP')]
     record(*twice, Finding('FIN-16', 'итог «Всего по пассиву баланса» за 2025 равен нулю', 'AAAA', 'empty_total:F1:780:2025A', 1., 0., None, {'line': 'F1:780', 'period': '2025A'}),
@@ -235,10 +238,25 @@ def test_findings_are_open_ones_about_reports_and_nothing_is_said_twice(catalog)
     rejected = next(f for f in store.find_findings(ticker='AAAA') if f['rule_code'] == 'FIN-14')
     store.update_finding(rejected['id'], status='accepted', note='так и есть')
     found = report_gaps.collect()['errors']
-    # The assets that this nought keeps out of the figures are a line of their own.
-    assert sorted((r['rule'], r.get('code')) for r in found) == [('FIN-10', None), ('filing_sum', '780'), ('withheld', '400')]
+    # What is kept out of the figures is a line of its own.
+    assert sorted((r['rule'], r.get('code')) for r in found) == [('FIN-10', None), ('filing_sum', '780'), *withheld]
     total = next(r for r in found if r['rule'] == 'filing_sum')
     assert total['code'] == '780' and total['first_seen']   # the finding's own date is kept
+
+
+def test_a_marked_line_the_sheet_already_has_is_not_listed_again(catalog):
+    """FIN-29 records every line the catalogue shows under a mark: UZMK's gross
+    profit is there with both amounts, its operating profit is not yet."""
+    catalog('UZMK')
+    listed('UZMK', 2026, 3, values={**FULL})
+    filed('UZMK', '1', 2026, 3, UZMK)
+    line = lambda code, name: {'line': code, 'label': name, 'filed': 942_390_000, 'reason': 'SOURCE_GROSS_PROFIT_MISMATCH', 'why': 'не сходится'}  # noqa: E731
+    marked = lambda *lines: Finding('FIN-29', 'в отчёте за 9 мес. 2026 строки не сходятся', 'UZMK', 'lines:2026Q3', None, None, None, {'period': '2026Q3', 'lines': list(lines)})  # noqa: E731
+    record(marked(line('F2:030', 'Валовая прибыль')))
+    assert 'FIN-29' not in {r['rule'] for r in report_gaps.collect()['errors']}
+    record(marked(line('F2:030', 'Валовая прибыль'), line('F2:100', 'Прибыль от основной деятельности')))
+    [entry] = [r for r in report_gaps.collect()['errors'] if r['rule'] == 'FIN-29']
+    assert entry['period'] == '9 мес. 2026' and 'основной деятельности' in entry['detail'] and 'Валовая' not in entry['detail']
 
 
 def test_every_error_of_a_filing_has_a_russian_title():

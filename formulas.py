@@ -90,8 +90,9 @@ _DEFAULT_THRESHOLDS: dict[str, dict[str, Any]] = {
         # ТЗ мультипликаторов V4: a statement older than this is not data —
         # the cell says «нет данных», never a number off a 2019 balance.
         "report_max_age_days": 730,
-        # V2: капитал + обязательства = активы, within 0,1 % of the filing.
-        "balance_identity_tolerance": 0.001,
+        # V2: капитал + обязательства = активы, within 1 % of the filing (the auditor
+        # registers smaller gaps, the pages show the figures).
+        "balance_identity_tolerance": 0.01,
     },
     # ТЗ мультипликаторов V15 — outside these ranges the value is PUBLISHED
     # with a «проверить» flag (it used to be hidden, which turned KFSK's real

@@ -122,22 +122,30 @@ def parse(name: str, body: bytes, unit: str = 'bn') -> list[dict[str, Any]]:
 def compare(rows: list[dict], banks: dict[str, dict[str, dict]], names: dict[str, str]) -> dict[str, Any]:
     """`banks` is {lead ticker: {period: {field: millions}}}, `names` every
     ticker of a bank → its lead. {'off': […], 'matched': n, 'unverified': [tickers],
-    'skipped': [rows that are no bank's or of a period with no report]}"""
-    off, matched, seen, skipped = [], 0, set(), []
+    'skipped': [rows that are no bank's or of a period with no report],
+    'banks': [{ticker, period, fields: {field: {state, site, table}}}]} where
+    `state` is matched, differs or absent (the table has no such amount). A
+    bank the table does not name is unverified, which is not an error."""
+    off, matched, seen, skipped, each = [], 0, set(), [], []
     for row in rows:
         ticker = names.get(row['ticker'])
         ours = (banks.get(ticker) or {}).get(row['period'])
         if not ours:
             skipped.append({'ticker': row['ticker'], 'period': row['period'], 'known': bool(ticker)})
             continue
+        fields: dict[str, dict] = {}
+        each.append({'ticker': ticker, 'period': row['period'], 'fields': fields})
         for field in FIELDS:
+            mine = ours.get(field)
             if field not in row:
+                fields[field] = {'state': 'absent', 'site': mine, 'table': None}
                 continue
             theirs, precision = row[field]
-            mine = ours.get(field)
             seen.add(ticker)
-            if mine is not None and abs(mine - theirs) <= max(TOLERANCE * abs(theirs), precision):
+            same = mine is not None and abs(mine - theirs) <= max(TOLERANCE * abs(theirs), precision)
+            fields[field] = {'state': 'matched' if same else 'differs', 'site': mine, 'table': theirs}
+            if same:
                 matched += 1
             else:
                 off.append({'ticker': ticker, 'period': row['period'], 'field': field, 'site': mine, 'table': theirs})
-    return {'off': off, 'matched': matched, 'unverified': sorted(set(banks) - seen), 'skipped': skipped}
+    return {'off': off, 'matched': matched, 'unverified': sorted(set(banks) - seen), 'skipped': skipped, 'banks': each}

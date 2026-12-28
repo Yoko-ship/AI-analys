@@ -192,15 +192,17 @@ def finish_run(run_id: str, *, status: str, instruments: int, rules_run: int,
         conn.close()
 
 
-def resolve_missing(run_id: str, seen_fingerprints: Iterable[str]) -> int:
-    """Findings not seen in this run are fixed — recorded, not deleted."""
+def resolve_missing(run_id: str, seen_fingerprints: Iterable[str], unjudged: Iterable[str] = ()) -> int:
+    """Findings not seen in this run are fixed — recorded, not deleted. Those of
+    the rules in `unjudged` were not looked for and stay open."""
     keep = set(seen_fingerprints)
     conn = _conn()
     try:
         rows = conn.execute(
-            "SELECT id, fingerprint FROM audit_findings WHERE status IN ('new','confirmed')"
+            "SELECT id, fingerprint, rule_code FROM audit_findings WHERE status IN ('new','confirmed')"
         ).fetchall()
-        gone = [r["id"] for r in rows if r["fingerprint"] not in keep]
+        skipped = set(unjudged)
+        gone = [r["id"] for r in rows if r["fingerprint"] not in keep and r["rule_code"] not in skipped]
         for fid in gone:
             conn.execute("UPDATE audit_findings SET status='fixed', last_seen=? WHERE id=?",
                          (_now(), fid))

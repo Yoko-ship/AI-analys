@@ -11,6 +11,7 @@ import { CountUp } from '../../../shared/motion/CountUp.jsx';
 import { Spark } from './charts.jsx';
 import { lang, t, tn } from './i18n.js';
 import { dated, drawnIn, statementSheet } from './sheets.js';
+import { warningsOn } from '../../../lib/metricMarks.js';
 import { isTwelve, metricAxis, metricCell, whyMissing, whyNoLine } from './reasons.js';
 import { balanceDiffers, balanceUnsound, PART_COLOR, amountIn, axisLabel, bridgeX, kpiSize, nf, perShare, share, signed, whole } from './model.js';
 
@@ -54,18 +55,21 @@ function Popover({ children, onClose }) {
     const key = e => { if (e.key === 'Escape') onClose(); };
     const on = [[window, 'scroll', moved], [window, 'resize', moved], [document, 'pointerup', tapped], [document, 'keydown', key]];
     on.forEach(([at, what, f]) => at.addEventListener(what, f, true));
-    return () => on.forEach(([at, what, f]) => at.removeEventListener(what, f, true));
+    // A card that arrives late moves the sign without a scroll: only the page's own size tells of it.
+    const grown = new ResizeObserver(moved);
+    grown.observe(page);
+    return () => { grown.disconnect(); on.forEach(([at, what, f]) => at.removeEventListener(what, f, true)); };
   }, [page, onClose]);
   // A press on the words neither takes the focus from the sign nor counts as a tap on it.
   return <><i ref={mark} style={{ display: 'none' }} />{page && createPortal(<span ref={box} className="dqpop" role="tooltip"
     onMouseDown={e => e.preventDefault()} onClick={e => e.stopPropagation()}>{children}</span>, page)}</>;
 }
 
-/** A sign whose words open at a tap: one at a time, closed by a second tap, a tap elsewhere, Escape or Tab. */
-export function Sign({ text, label = text, className, style, children }) {
+/** A sign whose words open at a tap: one at a time, closed by a second tap, a tap elsewhere, Escape or Tab. `onTap` is what else a tap does. */
+export function Sign({ text, label = text, className, style, onTap, children, ...rest }) {
   const [open, setOpen] = React.useState(false), close = React.useCallback(() => setOpen(false), []);
-  return <button type="button" className={className} style={style} title={text} aria-label={label} aria-expanded={open}
-    onClick={() => setOpen(o => !o)} onBlur={close}>{children}{open && <Popover onClose={close}>{text}</Popover>}</button>;
+  return <button type="button" {...rest} className={className} style={style} title={text} aria-label={label} aria-expanded={open}
+    onClick={() => { setOpen(o => !o); onTap?.(); }} onBlur={close}>{children}{open && <Popover onClose={close}>{text}</Popover>}</button>;
 }
 
 /** A dash or a mark that says why: the words on hover, and on a tap where there is none. */
@@ -79,11 +83,11 @@ export function KpiTiles({ children }) {
   return <div className="kpis kpis-8" ref={useArrival()}>{React.Children.toArray(children).map((tile, i) => <div key={tile.key} className="rise-tile" style={{ '--i': i }}>{tile}</div>)}</div>;
 }
 /** A figure that counts up, or a dash that says why there is none. */
-export function Kpi({ label, value, unit, negative = false, why = null, size = kpiSize(value), note = null, mark = null, ...rest }) {
+export function Kpi({ label, value, unit, negative = false, why = null, size = kpiSize(value), note = null, mark = null, words = t('как в отчёте · не сходится'), ...rest }) {
   const none = value === '—';
   return <div className="card kpi" {...rest}><span>{label}</span>
     <b className={none ? '' : `${negative ? 'neg' : ''} ${size}`}>{none ? <Why text={why}>—</Why> : <CountUp text={value} language={lang()} />}{unit && !none && <small>{unit}</small>}</b>{note && !none && <em>{note}</em>}
-    {mark && <em className="mark"><Why text={mark}>{t('как в отчёте · не сходится')}</Why></em>}</div>;
+    {mark && <em className="mark"><Why text={mark}>{words}</Why></em>}</div>;
 }
 /** The amount of a filed line, marked where the report's own lines contradict it, or a dash that says why there is none. */
 export function LineKpi({ ctx, label, code, i, value = ctx.co.g(code, i) }) {
@@ -92,7 +96,7 @@ export function LineKpi({ ctx, label, code, i, value = ctx.co.g(code, i) }) {
 }
 /** An indicator of period i with its twelve months, its mark, or the reason it is not there. */
 export function MetricKpi({ ctx, label, k, i, digits = 2 }) {
-  const { co } = ctx, c = metricCell(co, k, i, '%'), period = isTwelve(co, i) && co.twelve.metrics?.[k] ? metricAxis(co, i) : null;
+  const { co } = ctx, c = metricCell(co, k, i, '%'), period = isTwelve(co, i) && co.twelve.metrics?.[k] && co.twelve.metrics[k].status !== 'sound_year' ? metricAxis(co, i) : null;
   return <div className="card kpi" data-metric={k}><span>{label}</span>
     <b className={c.words ? 'words' : c.value < 0 ? 'neg' : ''}>{c.value == null ? <Why text={c.why}>{c.words || '—'}</Why> : <CountUp text={nf(c.value, digits) + '%'} language={lang()} />}</b>
     {c.value != null && period && <em>{period}</em>}
@@ -107,9 +111,11 @@ export function EpsKpi({ ctx, pl }) {
 }
 /** D/E of the shown balance, as the server computed it. */
 export function DebtKpi({ ctx, balance }) {
-  const de = ctx.co.de[balance] ?? null;
+  const own = ctx.co.de[balance] ?? null, earlier = own == null ? metricCell(ctx.co, 'de', balance, '×') : null; // the last sound year's, where the report is refused
+  const doubted = earlier?.value != null && earlier.notes.length > 0, de = doubted ? earlier.value : own;
   return <Kpi data-testid="kpi-de" title={t('Все обязательства на собственный капитал; у банков в обязательства входят депозиты')}
-    label={t('Долг / капитал · D/E')} size="" value={de == null ? '—' : nf(de, 2) + '×'} why={de == null ? whyMissing(ctx.co, 'de', balance) : null} />;
+    label={t('Долг / капитал · D/E')} size="" value={de == null ? '—' : nf(de, 2) + '×'} why={de == null ? whyMissing(ctx.co, 'de', balance) : null}
+    mark={doubted ? earlier.why : null} words={doubted ? earlier.notes.join(' · ') : undefined} />;
 }
 
 /** The yellow «За X … — показан Y.» line when the chosen period lacks the data. */
@@ -182,11 +188,14 @@ const LAST_IN_TURN = 11;
 /** A group of statement rows, which come in turn when the group is first seen. */
 function RowGroup({ children }) { return <tbody ref={useArrival(2400)}>{children}</tbody>; }
 
+/** The sign of an amount the report's own lines contradict. */
+const sign = () => warningsOn() ? '⚠' : '≠';
+
 /**
  * Statement table: rows = [{code,label,total,values}] with values[] per column of `grid`
  * (the year grid, or the quarters). `freq` shows the «Годовые / Кварталы» switch, kept in ctx.ui.
  * A row's `filed(i)` is what the checks refused there: {v, why}, an amount the report's own lines contradict,
- * printed with «≠» and left out of the trend, or a dash (`v` null) that says why; `why(i)` words any other dash.
+ * printed with «≠» (⚠ while the owner has the warnings on) and left out of the trend, or a dash (`v` null) that says why; `why(i)` words any other dash.
  */
 export function StatementTable({ ctx, title, unitNote, groups, cols, exportPath, highlight = true, search = true, freq = true,
   grid = ctx.grid, cur = i => highlight && i === ctx.sel, dimTitle = t('Баланс за этот год не сходится — цифры под вопросом'),
@@ -201,7 +210,7 @@ export function StatementTable({ ctx, title, unitNote, groups, cols, exportPath,
   const marked = groups.some(g => g.rows.some(r => cols.some(i => filedAt(r, i)?.v != null)));
   const cell = (r, i) => {
     const filed = filedAt(r, i);
-    if (filed?.v != null) return <Sign text={filed.why} label={`${ctx.f(filed.v)}: ${filed.why}`} className="why asfiled">{ctx.f(filed.v)}<i>≠</i></Sign>;
+    if (filed?.v != null) return <Sign text={filed.why} label={`${ctx.f(filed.v)}: ${filed.why}`} className="why asfiled">{ctx.f(filed.v)}<i>{sign()}</i></Sign>;
     if (filed) return <Why text={filed.why}>—</Why>;
     return r.values[i] == null ? <span style={{ color: 'var(--muted)' }} title={r.why?.(i)}>—</span> : ctx.f(r.values[i]);
   };
@@ -244,7 +253,7 @@ export function StatementTable({ ctx, title, unitNote, groups, cols, exportPath,
           </tr>;
         })}
       </RowGroup>)}</table></div>}
-    {marked && !status && <p className="smallnote stm-filed" data-testid="filed-legend"><b>≠</b> {t('сумма как в отчёте компании, но строки отчёта не сходятся между собой')}</p>}
+    {marked && !status && <p className="smallnote stm-filed" data-testid="filed-legend"><b>{sign()}</b> {t('сумма как в отчёте компании, но строки отчёта не сходятся между собой')}</p>}
   </div>;
 }
 

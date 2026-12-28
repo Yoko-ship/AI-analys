@@ -286,11 +286,13 @@ def test_the_table_is_what_the_screener_builds_and_every_reader_shares_it(market
 
 # ------------------------------------------------------------- the quality list
 def test_the_quality_list_is_its_own_answer(monkeypatch, authenticated_reader):
+    from server.auth import access
     from server.catalog import issuer_service
+    monkeypatch.setattr(access, "_admin_role", lambda *_a, **_k: "administrator")
     async def rows():
         return [{"t": "ABKZ", "blocking": 1}]
     monkeypatch.setattr(issuer_service, "aregistry", rows)
-    assert TestClient(api.app).get("/api/catalog/issuer-registry").json() == {"ok": True, "rows": [{"t": "ABKZ", "blocking": 1}]}
+    assert TestClient(api.app).get("/api/admin/catalog/issuer-registry").json() == {"ok": True, "rows": [{"t": "ABKZ", "blocking": 1}]}
 
 
 def test_the_server_warms_what_the_tabs_read(monkeypatch):

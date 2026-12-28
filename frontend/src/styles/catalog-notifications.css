@@ -677,7 +677,7 @@ body[data-theme="dark"] .view-catalog .topbar-nav-btn:focus-visible { outline-co
 .terminal-dq p { margin: 0; }
 .terminal-dq-status { display: grid; gap: 8px; padding: 16px; border-radius: 8px; border-left: 4px solid var(--success); background: var(--success-light); }
 .terminal-dq-status.status-warning { border-left-color: var(--warning); background: var(--warning-light); }
-.terminal-dq-status.status-blocking { border-left-color: var(--danger); background: var(--danger-light); }
+.terminal-dq-status:is(.status-note, .status-null) { border-left-color: var(--border-hover); background: transparent; }
 .terminal-dq-status span, .terminal-dq-status small { color: var(--catalog-muted); font-size: 0.82rem; }
 
 @media (max-width: 680px) {

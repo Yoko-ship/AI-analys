@@ -56,7 +56,7 @@ export const awaitedText = (awaited, lang) => awaited === 'loading' ? words(lang
 /** The site's figure withheld because the balance does not add up, or null. ROE says so when P/B has no price to stand on. */
 export function refutedBalance(own) {
   const roe = own?.('roe'), pb = own?.('pb'), balance = own?.('balance');
-  return balance ? balance : roe?.refuted === 'balance' ? roe : pb?.mark === 'report_error' ? pb : null;
+  return balance ? balance : roe?.refuted === 'balance' && roe.value == null ? roe : pb?.mark === 'report_error' ? pb : null;
 }
 
 /**

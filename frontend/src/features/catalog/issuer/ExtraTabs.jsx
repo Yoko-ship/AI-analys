@@ -7,7 +7,7 @@ import { lang, t, tn } from './i18n.js';
 import { headed, perShareColumn, perShareIn } from './sheets.js';
 import { periodLabel } from '../../../lib/metricMarks.js';
 import { CALC } from './reasons.js';
-import { DQROWS, qualitySummary, issuerText, axisLabel, dfmt, dqText, metricName, money, nf, periodName, perShare, share, unitText } from './model.js';
+import { DQROWS, qualitySummary, issuerText, reportsText, stampText, axisLabel, dfmt, dqText, metricName, money, nf, auditPeriodName, periodName, perShare, share, unitText } from './model.js';
 
 const MNAME = { peers_pb: ['По аналогам — капитал', 'P/B'], peers_pe: ['По аналогам — прибыль', 'P/E'], gordon: ['По дивидендам', 'модель Гордона'], justified_pb: ['Обоснованный P/B', 'для банков'] };
 const WHY = { MARKET_BASIS_UNAVAILABLE: 'нет проверенной цены или капитализации', NOT_A_BANK: 'метод только для банков', ORDINARY_SHARES_ONLY: 'считается только для обычных акций', RECENT_DIVIDEND_UNAVAILABLE: 'не было дивиденда по обычной акции за последний год' };
@@ -201,16 +201,6 @@ const mwName = m => m === 'net_margin' ? t('чистая маржа') : m === 'e
 const DQC = { block: 'var(--danger)', warn: '#d6a35e', ok: 'var(--success)', info: 'var(--muted)' };
 const rank = { block: 3, warn: 2, info: 1 };
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
-/** The «Качество данных» tab's count: the same summary the tab opens with. */
-export const badgeCount = (b, co, grid) => {
-  if (!b) return 0;
-  if (!co || !grid) return (b.blocking || 0) + (b.warnings || 0);
-  const s = qualitySummary(b, co, grid);
-  return s.blocking + s.warnings;
-};
-/** Whether the summary has a blocking error (the tab count's colour). */
-export const badgeBlocking = (b, co, grid) => !!b && (co && grid ? qualitySummary(b, co, grid).blocking > 0 : !!b.blocking);
-
 function DqCell({ hits, have, row }) {
   if (row === 'have' && hits[0]?.code !== 'report_unreadable') return hits.length ? <span className="dqc na" title={hits[0].txt}>—</span> : <span className="dqc" style={{ '--dc': 'var(--success)' }} aria-label={t('есть')}>✓</span>;
   if (have && row !== 'have') return <span className="dqc na">·</span>;
@@ -222,7 +212,46 @@ function DqCell({ hits, have, row }) {
   return <Sign text={text} className="dqc" style={{ '--dc': DQC[top.lvl] }}>{top.lvl === 'block' ? '✕' : top.lvl === 'warn' ? '!' : 'i'}</Sign>;
 }
 
+/** What the check found, as a reader is told it (server/audit/reader.py). */
+const FOUND = {
+  balance: 'активы в отчёте не равны капиталу и обязательствам', scale: 'цифра сильно отличается от соседних отчётов', close: 'итог на конец года не совпадает с началом следующего',
+  lines: 'строки отчёта не сходятся между собой', unread: 'отчёт есть, но цифры в нём не прочитаны', reserves: 'резервы больше половины кредитов',
+  twice: 'отчёт повторяет соседний год', one_off: 'на показатели повлияла разовая операция',
+};
+/** One status for the company and its short reasons. Until the owner turns the warnings on the server sends none, and none is said. */
+function StatusCard({ ctx }) {
+  const a = ctx.badge, loading = !a && ctx.badgeState === 'loading', at = stampText(a?.last_run_at), reports = reportsText(ctx.co.reports);
+  const [words, tone] = loading ? [t('Загрузка…'), 'info'] : a?.status === 'warning' ? [t('⚠ Есть предупреждение'), 'warn'] : a?.status === 'note' ? [t('Есть пометка за {y} год', { y: a.year }), 'info']
+    : a?.status === 'ok' ? [t('Расхождений не найдено'), 'ok'] : [];
+  return <div className="card box" data-testid="data-check" aria-busy={loading || undefined}><div className="hrow"><div><h3>{t('Проверка данных')}</h3>
+    <p className="sub">{at ? t('Отчёты компании сверяются автоматически · последняя проверка {at}', { at }) : t('Отчёты компании сверяются автоматически')}</p></div><span className="sp" />
+    {words && <span className="dqs" style={{ '--dc': DQC[tone] }}>{words}</span>}</div>
+    {ctx.badgeState === 'error' && <p className="smallnote">{t('Не удалось загрузить итог проверки.')}</p>}
+    {a?.reasons?.length > 0 && <><ul className="dql">{a.reasons.filter(r => FOUND[r.kind]).map((r, j) => <li key={j} style={{ '--dc': DQC[tone] }}>{r.period && <b>{auditPeriodName(r.period)}</b>}<span>{cap(t(FOUND[r.kind]))}</span></li>)}</ul>
+      <p className="smallnote">{a.status === 'note' ? t('Это прошлые годы. На цифры последнего отчёта пометка не влияет.') : t('На эти цифры опирайтесь осторожно: сверьте их с отчётом компании на Openinfo.uz.')}</p></>}
+    {reports && <p className="smallnote" data-testid="reports-told">{reports}</p>}
+  </div>;
+}
+
+/** «Качество данных»: a reader gets the status and the checks of the calculation, the administrator the auditor's tables as well. */
 export function QualityTab({ ctx }) {
+  return <div className="tabc">
+    <StatusCard ctx={ctx} />
+    {(ctx.co.twelve || ctx.calcChecks?.supported) && <CalcChecks ctx={ctx} />}
+    {ctx.isAdmin && <AuditTables ctx={ctx} />}
+  </div>;
+}
+
+/** The auditor's own tables: read from the administrator's addresses, so no reader is ever sent them. */
+function AuditTables({ ctx: page }) {
+  const { quality, qualityState } = page;
+  const ctx = React.useMemo(() => ({ ...page, co: { ...page.co, dq: quality?.dq || [], audit: quality?.audit || [], auditIssuer: quality?.auditIssuer || [] }, badge: page.adminBadge }), [page, quality]);
+  if (qualityState.error) return <div className="card box err" role="alert"><b>{t('Не удалось загрузить таблицы аудитора')}</b> <button type="button" className="btn" onClick={qualityState.retry}>{t('Повторить')}</button></div>;
+  if (!quality) return <div className="card box" aria-busy="true"><p className="smallnote">{t('Загружаем итог аудитора…')}</p></div>;
+  return <AuditorCards ctx={ctx} />;
+}
+
+function AuditorCards({ ctx }) {
   const { co, grid } = ctx, a = ctx.badge;
   const [allFiling, setAllFiling] = React.useState(false);
   const checks = co.dq.map(c => ({ ...c, txt: dqText(c, grid.short, ctx.unit, ctx.UC) }));
@@ -230,7 +259,7 @@ export function QualityTab({ ctx }) {
   // Counted from the auditor's findings on the table's own lines, each in a column of it.
   const sum = a ? qualitySummary(a, co, grid, ctx.unit, ctx.ccy) : null;
   const stTxt = loading ? ['Загрузка…', 'info'] : !a ? ['Нет данных', 'info'] : sum.blocking ? ['Есть блокирующие ошибки', 'block'] : sum.warnings ? ['Есть предупреждения', 'warn'] : ['Ошибок нет', 'ok'];
-  const at = a?.last_run_at ? `${dfmt(a.last_run_at.slice(0, 10))}, ${a.last_run_at.slice(11, 16)}` : null;
+  const at = stampText(a?.last_run_at);
   // The issuer's own report errors get their own list below the table.
   const list = checks.filter(x => x.lvl !== 'info' && x.row !== 'filing').sort((x, y) => rank[y.lvl] - rank[x.lvl] || x.y - y.y);
   const filing = checks.filter(x => x.row === 'filing').map(x => ({ ...x, p: x.y >= 0 ? grid.short[x.y] : periodName(x.args?.period) }))
@@ -238,8 +267,8 @@ export function QualityTab({ ctx }) {
   const hidden = sum ? [...sum.hiddenBal, ...sum.fields.map(mwName)] : [];
   const reasons = !sum ? [] : sum.blockList.map(b => t('{p} — {why}', { p: b.p, why: b.text }));
   const balanceErrors = checks.some(x => x.y >= 0 && x.row === 'bal' && x.lvl === 'block');
-  return <div className="tabc">
-    <div className="card box" aria-busy={loading || undefined}><div className="hrow"><div><h3>{t('Аудитор сайта')}</h3><p className="sub">{loading ? t('Автоматическая сверка данных эмитента · загружаем итог последней проверки…') : at ? t('Автоматическая сверка данных эмитента · последняя проверка {at}', { at }) : t('Автоматическая сверка данных эмитента')}</p></div><span className="sp" /><span className="dqs" style={{ '--dc': DQC[stTxt[1]] }}>{t(stTxt[0])}</span></div>
+  return <>
+    <div className="card box" aria-busy={loading || undefined}><div className="hrow"><div><h3>{t('Аудитор сайта')} <small className="dq-own">{t('Видит только администратор')}</small></h3><p className="sub">{loading ? t('Автоматическая сверка данных эмитента · загружаем итог последней проверки…') : at ? t('Автоматическая сверка данных эмитента · последняя проверка {at}', { at }) : t('Автоматическая сверка данных эмитента')}</p></div><span className="sp" /><span className="dqs" style={{ '--dc': DQC[stTxt[1]] }}>{t(stTxt[0])}</span></div>
       {a ? <><div className="pos" style={{ marginTop: 12 }}>
         <div className="card"><span>{t('Блокирующих ошибок')}</span><b style={{ color: sum.blocking ? 'var(--danger)' : 'inherit' }}>{sum.blocking}</b><p>{t('показатели, построенные на ошибочных данных, скрываются с карточки')}</p></div>
         <div className="card"><span>{t('Предупреждений')}</span><b style={{ color: sum.warnings ? '#d6a35e' : 'inherit' }}>{sum.warnings}</b><p>{t('показатели видны, но требуют проверки')}</p></div>
@@ -252,7 +281,6 @@ export function QualityTab({ ctx }) {
           {sum.issuer.map((x, j) => <li key={`i${j}`} className="dqi" style={{ '--dc': DQC.info }}><b>{t('Об эмитенте')}</b><span>{cap(x)}</span></li>)}</ul>}</>
         : <p className="smallnote">{loading ? t('Загружаем итог аудитора…') : ctx.badgeState === 'error' ? t('Не удалось загрузить итог аудитора.') : t('По этому эмитенту аудитор ещё не запускался.')}</p>}
     </div>
-    {(co.twelve || ctx.calcChecks?.supported) && <CalcChecks ctx={ctx} />}
     <div className="card box"><div className="hrow"><div><h3>{t('Где именно расходится')}</h3><p className="sub">{t('Проверка строк отчётности НСБУ по годам · наведите на значок (на телефоне — нажмите), чтобы увидеть цифры')}</p></div></div>
       <div className="tbl" style={{ marginTop: 10 }}><table className="dqg" data-own-export><thead><tr><th>{t('Проверка')}</th>{grid.all.map(i => <th key={i} className={i === ctx.sel ? 'cur' : ''}>{axisLabel(grid, i)}</th>)}</tr></thead><tbody>
         {DQROWS.filter(([k]) => k !== 'next' || co.twelve || checks.some(x => x.row === k)).map(([k, l, h]) => <tr key={k}><td>{t(l)}<small>{t(h)}</small></td>{grid.all.map(i => <td key={i}><DqCell row={k} hits={checks.filter(x => x.row === k && x.y === i)} have={checks.some(x => x.row === 'have' && x.y === i)} /></td>)}</tr>)}</tbody></table></div>
@@ -260,20 +288,20 @@ export function QualityTab({ ctx }) {
       {balanceErrors && <p className="smallnote" style={{ marginTop: 10 }}>{t('Годы с ошибкой в балансе не участвуют в расчёте коэффициентов и графиков — на вкладках они пропускаются или заменяются ближайшим годом.')}</p>}
     </div>
     <div className="card box dqfiling"><div className="hrow"><div><h3>{t('Ошибки в отчётах эмитента')}</h3><p className="sub">{t('Арифметика самих отчётов НСБУ, как их подал эмитент, и крупные строки «прочие» без расшифровки · цифры на сайте не исправлены')}</p></div></div>
-      {filing.length ? <div className="dqd">{(allFiling ? filing : filing.slice(0, 12)).map((x, j) => <div key={j} style={{ '--dc': x.lvl === 'info' ? DQC.info : DQC.warn }}><b>{x.p}</b><span className={x.lvl === 'info' ? 'dq-note' : 'dq-err'}>{x.lvl === 'info' ? t('неполное раскрытие') : t('ошибка эмитента')}</span><br />{x.txt}</div>)}</div>
+      {filing.length ? <div className="dqd">{(allFiling ? filing : filing.slice(0, 12)).map((x, j) => <div key={j} style={{ '--dc': x.lvl === 'info' ? DQC.info : DQC.warn }}><b>{x.p}</b><span className={x.lvl === 'info' ? 'dq-note' : 'dq-err'}>{x.lvl === 'info' ? t('неполное раскрытие') : t('не сходится в отчёте')}</span><br />{x.txt}</div>)}</div>
         : <p className="smallnote" style={{ marginTop: 10 }}>{t('В загруженных отчётах эмитента итоги совпадают с суммой своих строк.')}</p>}
       {filing.length > 12 && <button type="button" className="btn" style={{ marginTop: 10 }} aria-expanded={allFiling} onClick={() => setAllFiling(v => !v)}>{allFiling ? t('Свернуть') : t('Показать все {n}', { n: filing.length })}</button>}
     </div>
     <Registry ctx={ctx} />
-  </div>;
+  </>;
 }
 
-const CALC_STATE = { ok: ['✓', 'var(--success)', 'в порядке'], error: ['✕', 'var(--danger)', 'ошибка'], mark: ['!', '#d6a35e', 'с пометкой'], na: ['—', 'var(--muted)', 'не проверяется'], pending: ['…', 'var(--muted)', 'ещё не проверено'] };
+const CALC_STATE = { ok: ['✓', 'var(--success)', 'в порядке'], error: ['!', '#d6a35e', 'есть расхождение'], mark: ['!', '#d6a35e', 'с пометкой'], na: ['—', 'var(--muted)', 'не проверяется'], pending: ['…', 'var(--muted)', 'ещё не проверено'] };
 
 /** «Проверка расчётов»: the checks of the unified calculation, in words. */
 function CalcChecks({ ctx }) {
   const C = ctx.calcChecks, { co } = ctx, bank = co.kind === 'bank';
-  const head = <div className="hrow"><div><h3>{t('Проверка расчётов')}</h3><p className="sub">{C?.checked_at ? t('Сверка показателей этой компании · последняя проверка {at}', { at: `${dfmt(C.checked_at.slice(0, 10))}, ${C.checked_at.slice(11, 16)}` }) : t('Сверка показателей этой компании')}</p></div></div>;
+  const head = <div className="hrow"><div><h3>{t('Проверка расчётов')}</h3><p className="sub">{C?.checked_at ? t('Сверка показателей этой компании · последняя проверка {at}', { at: stampText(C.checked_at) }) : t('Сверка показателей этой компании')}</p></div></div>;
   if (ctx.calcState.error) return <div className="card box err" role="alert"><b>{t('Не удалось загрузить проверку расчётов')}</b> <button type="button" className="btn" onClick={ctx.calcState.retry}>{t('Повторить')}</button></div>;
   if (!C) return <div className="card box" aria-busy="true">{head}<p className="smallnote">{t('Загружаем проверку расчётов…')}</p></div>;
   if (!C.supported) return null;
@@ -298,7 +326,7 @@ function Registry({ ctx }) {
   // The table's first ✕ (else !), said with its period as the issuer's own table names it;
   // else what the auditor says of the issuer as a whole (a stale report), as its tab says it.
   const top = r => {
-    if (!r.top) return (r.issuer || []).map(issuerText).filter(Boolean)[0] || '—';
+    if (!r.top) return reportsText(r.reports) || (r.issuer || []).map(issuerText).filter(Boolean)[0] || '—';
     const short = shortOf(r.top.keys);
     return t('{p} — {why}', { p: short[r.top.y], why: dqText(r.top, short, ctx.unit, U) });
   };

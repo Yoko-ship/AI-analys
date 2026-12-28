@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from catalogue.fields import balance_mismatch
+from catalogue.fields import balance_refused
 from unified import periods, status
 
 
@@ -41,6 +41,6 @@ def of_series(rows: dict[str, dict]) -> list[str]:
             continue
         assets, equity, liabilities, stated = (row.get(k) for k in ('total_assets', 'total_equity', 'total_liabilities', 'stated_funding'))
         day = end_of(period)
-        if day and (balance_mismatch(assets, equity, liabilities) or stated and balance_mismatch(assets, stated, 0.0)):
+        if day and (balance_refused(assets, equity, liabilities) or stated and balance_refused(assets, stated, 0.0)):
             out.add(day)
     return sorted(out)

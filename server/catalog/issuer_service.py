@@ -160,6 +160,7 @@ def statement(ticker: str, ccy: str = 'UZS') -> dict[str, Any]:
         # The issuer's own arithmetic, from its filings as stored (§6 of the
         # problem report): shown beside the figures, never applied to them.
         view['dq'] = issuer_view.joined_checks(view['dq'], filing_checks.for_issuer(ticker, co.grid))
+        view['reports'] = issuer_view.reports_told(view['grid'], view['dq'], view['auditIssuer'])
         view['bad'] = {str(y): why for y, why in issuer_model.bad_periods(co, view['dq']).items()}
         rates = _rates(co, ccy)
         if rates:

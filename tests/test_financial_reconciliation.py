@@ -44,7 +44,7 @@ def test_cbsk_screenshot_returns_reported_profit_with_reconciliation_warning(mon
 
 @pytest.mark.parametrize('ticker,metric,expected', [
     ('UZIR', 'total_equity', 'warn'),  # Nine thousand UZS in a large balance.
-    ('KVTS', 'total_assets', 'blocked'),  # Assets versus an explicitly zero passive total.
+    ('KVTS', 'total_assets', 'warn'),  # The passive total is left at nought, the three totals add up.
 ])
 def test_real_balance_discrepancies_keep_minor_and_material_errors_distinct(ticker, metric, expected):
     rows = observations.nsbu(REPORTS[ticker]['documents'])
@@ -85,6 +85,37 @@ def test_minor_later_check_cannot_downgrade_a_blocked_input():
     assert rows[0]['quality'] == 'blocked'
     assert rows[0]['reason'] == 'SOURCE_BALANCE_MISMATCH'
     assert {i['severity'] for i in rows[0]['reconciliation_issues']} == {'warn', 'blocked'}
+
+
+def balance(assets, liabilities, equity, **more):
+    rows = [observation(k, v, '2026-09-30') for k, v in {'total_assets': assets, 'total_liabilities': liabilities, 'total_equity': equity, **more}.items()]
+    observations.check(rows)
+    return {r['metric_id']: r['quality'] for r in rows}, rows
+
+
+@pytest.mark.parametrize('totals,more', [
+    ((518000, 252000, 266000), {'total_equity_liabilities': 0}),        # KVTS: a blank «всего по пассиву»
+    ((9589000, 8477000, 1112000), {'noncurrent_assets': 5000000, 'current_assets': 9589000}),  # UZAL: one section filed wrong
+    ((6090000, 1650000, 4450000), {}),                                  # ORGS: 0.2%
+    ((72700, 42100, 30100), {}),                                        # NGQS: 0.7%
+])
+def test_a_balance_whose_three_totals_agree_within_one_percent_stands(totals, more):
+    quality, rows = balance(*totals, **more)
+    assert {quality[k] for k in ('total_assets', 'total_liabilities', 'total_equity')} <= {'valid', 'warn'}
+    assert rows[0]['value'] == str(totals[0]) and rows[0]['reconciliation_issues'], 'the note stays for the administrator'
+    if 'noncurrent_assets' in more:
+        assert quality['noncurrent_assets'] == quality['current_assets'] == 'blocked', 'the inner lines are not released with the totals'
+
+
+@pytest.mark.parametrize('totals,more', [
+    ((14621000, 13323000, 266000), {}),                                 # OCBK: 7.1%
+    ((101100, 60000, 40000), {}),                                       # just over one percent
+    ((0, 0, 0), {'total_equity_liabilities': 5000}),                    # nothing filed
+    ((13860612300, 3882000000, 9978612300), {'total_equity_liabilities': 138606123}),  # CBSK 2021: its own stated total refutes the side
+])
+def test_a_balance_that_does_not_add_up_or_is_refuted_by_its_own_stated_total_stays_refused(totals, more):
+    quality, _ = balance(*totals, **more)
+    assert quality['total_assets'] == 'blocked'
 
 
 def test_cbsk_warned_values_reach_public_api_and_export(monkeypatch, tmp_path):

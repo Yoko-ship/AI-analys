@@ -37,7 +37,7 @@ export function BottomNav({ tab, sectionTabs, onGo, onMore, alert }) {
   return <nav className="bnav" aria-label={t('Разделы')}>
     {Object.entries(shown).map(([k, s]) => <button key={k} type="button" aria-current={cur === k ? 'page' : undefined} className={cur === k ? 'on' : ''}
       onClick={() => k === 'more' ? onMore() : onGo(s.first || sectionTabs[k])}>
-      <span className="bi"><Icon name={k} />{k === 'more' && alert && <i className="bdot" aria-label={t('Аудитор нашёл ошибки')} />}</span>{t(s.label)}</button>)}
+      <span className="bi"><Icon name={k} />{k === 'more' && alert && <i className="bdot" aria-label={t('Есть предупреждение')} />}</span>{t(s.label)}</button>)}
   </nav>;
 }
 
@@ -119,11 +119,11 @@ export function IssuerSheet({ onClose, companies, ticker, onPick }) {
   </Sheet>;
 }
 
-export function MoreSheet({ onClose, tab, onGo, count, dqColor, theme, onToggleTheme }) {
+export function MoreSheet({ onClose, tab, onGo, warned, theme, onToggleTheme }) {
   return <Sheet title={t('Ещё')} onClose={onClose}>
     <div className="mrows">
       {[['CF', 'Отчёты'], ['CN', 'Новости'], ['DQ', 'Качество данных']].map(([k, l]) => <button key={k} type="button" className={`mrow2 ${tab === k ? 'on' : ''}`} aria-current={tab === k ? 'page' : undefined} onClick={() => onGo(k)}>
-        <span>{t(l)}</span>{k === 'DQ' && count > 0 && <i className="dqn" style={{ '--dc': dqColor }}>{count}</i>}<em aria-hidden="true">›</em></button>)}
+        <span>{t(l)}</span>{k === 'DQ' && warned && <i className="dqn" aria-label={t('Есть предупреждение')}>⚠</i>}<em aria-hidden="true">›</em></button>)}
       {onToggleTheme && <button type="button" className="mrow2" role="switch" aria-checked={theme === 'light'} onClick={onToggleTheme}><span>{t('Тема')}</span><em>{theme === 'light' ? t('светлая') : t('тёмная')}</em></button>}
     </div>
   </Sheet>;

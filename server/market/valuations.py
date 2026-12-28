@@ -2,6 +2,7 @@ from __future__ import annotations
 
 
 
+from datetime import date
 from typing import Any
 import asyncio
 import fundamentals
@@ -18,7 +19,7 @@ import catalogue.snapshots as catalogue_snapshots
 import securities_catalog as securities_store
 import server.http as http
 import server.market.board as market_board
-from server.metrics import base as unified_base, checked, market as unified_market
+from server.metrics import base as unified_base, checked, market as unified_market, warned
 from unified import periods as unified_periods
 
 
@@ -270,6 +271,8 @@ def _multiples_payload(inputs: dict[str, Any]) -> dict[str, Any]:
         multiples = public_contract.multiplier_contract(
             multiples, classes, fin, rat, market_as_of=inputs.get("trade_date"))
         multiples = unified_market.overlay(multiples, record, fin)
+        if record and record.get('warned'):
+            multiples = warned.item(multiples, record, date.today())
         by_issuer[key] = {"tickers": tickers, "multiples": multiples}
         for cls in classes:
             rows.append({
@@ -285,6 +288,8 @@ def _multiples_payload(inputs: dict[str, Any]) -> dict[str, Any]:
             })
     rows.sort(key=lambda r: r["ticker"])
     _apply_audit_blocks(rows)
+    # What the auditor took off gives way to the last sound year too, where the owner lets readers see it.
+    rows = [warned.item(row, record, date.today()) if (record := records.get(row["ticker"])) and record.get('warned') else row for row in rows]
     return {"ok": True, "count": len(rows), "issuers": len(groups),
             "contract_version": public_contract.CONTRACT_VERSION,
             "input_snapshot": public_contract.market_inputs_version(inputs),
@@ -304,7 +309,7 @@ _BOARD_METRIC_FIELDS = (
     "allowed", "estimate", "computed",
     "annualised", "denominator_basis", "period_months",
     # The unified calculation: the figure's status, its twelve months, its average.
-    "mark", "marks", "period", "average", "refuted",
+    "mark", "marks", "period", "average", "refuted", "instead", "about",
 )
 
 
@@ -398,8 +403,8 @@ def _apply_audit_blocks(rows: list[dict[str, Any]]) -> int:
                                "computed": current.get("computed", current["value"]),
                                "display_value": current.get("display_value", current["value"]), "display_warning": True,
                                "calculation_status": public_contract.DATA_CONFLICT,
-                               "note": "значение снято аудитором данных",
-                               "limitation_reason": "значение снято аудитором данных",
+                               "note": "цифры отчёта не сходятся, поэтому показатель не считается",
+                               "limitation_reason": "цифры отчёта не сходятся, поэтому показатель не считается",
                                "audit_metric": metric}
                 if any(isinstance(m, dict) and m.get("mark") for m in row.values()):
                     row[metric] = unified_market.withheld(row[metric], bool(row.get('balance_refused')))

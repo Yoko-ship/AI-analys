@@ -20,13 +20,13 @@ AT_DATE = ('pb', 'equity_assets', 'bvps')
 OVERLAID = (*PRICED, *FROM_RECORD)
 
 
-def _judge(name: str, metric: dict, old: bool, code: str | None = None, loss: bool = False, period: bool = True, refused: bool = False) -> dict:
+def _judge(name: str, metric: dict, old: bool, code: str | None = None, loss: bool = False, period: bool = True, refused: bool = False, below: bool = False) -> dict:
     legacy, calculated = metric.get('status'), metric.get('calculation_status')
     if legacy == NOT_APPLICABLE:
         return {'value': None, 'status': NOT_APPLICABLE, 'marks': [NOT_APPLICABLE]}
     if legacy == 'no_share_count' and not refused:
         return {'value': None, 'status': status.NO_SHARES, 'marks': [status.NO_SHARES]}
-    return status.judge(code or name, metric.get('value'), loss=loss or legacy == 'loss_making', negative_equity=legacy == 'negative_equity',
+    return status.judge(code or name, metric.get('value'), loss=loss or legacy == 'loss_making', negative_equity=legacy == 'negative_equity' or below,
                         price=calculated not in _NO_PRICE and legacy != 'no_market_cap',
                         refuted='balance' if refused else 'line' if calculated == 'DATA_CONFLICT' else None, old=old, period=period)
 
@@ -170,6 +170,7 @@ def overlay(multiples: dict[str, Any], record: dict | None, fin: dict | None = N
     loss = profit < 0 if profit is not None else _loss_over_revenue(multiples)
     out = {**multiples, 'balance_refused': bool(record.get('balance_refused'))}
     base, balance, old, old_balance = _counted_from(record, fin, today or date.today())
+    below = record.get('equity_below') is True and balance['end'] == record['end']  # of the last day, not of an average
     for name in dict.fromkeys((*PRICED, *AT_DATE)):
         metric = multiples.get(name)
         if isinstance(metric, dict):
@@ -177,7 +178,7 @@ def overlay(multiples: dict[str, Any], record: dict | None, fin: dict | None = N
             struck = _on_last_balance(name, metric, record, balance['end']) if name in AT_DATE else None
             if struck:
                 last = {'kind': 'date', 'end': record['end']}
-                out[name] = _shown(struck, _judge(name, struck, record['old_balance'], refused=refuses(record, record['end'])), last)
+                out[name] = _shown(struck, _judge(name, struck, record['old_balance'], refused=refuses(record, record['end']), below=below), last)
                 continue
             # A profit or revenue the site refuses is in no multiple either, whatever the market's row holds.
             if not at_date and balance['end'] == record['end'] and set(_PRICED_ON[name][1]) & set(record.get('refused_flows') or ()):
@@ -191,7 +192,7 @@ def overlay(multiples: dict[str, Any], record: dict | None, fin: dict | None = N
                 stale = old if months == base else periods.old(months, date.fromisoformat(record['end']), today or date.today())
             if at_date and metric.get('value') is None and record.get('equity') is not None:
                 balance = {'kind': 'date', 'end': record['end']}  # what is lacking stands beside the record's balance, not the row's (YGSY)
-            out[name] = _shown(metric, _judge(name, metric, old_balance if at_date else stale, loss=loss, period=at_date or months is not None, refused=refused), balance if at_date else months)
+            out[name] = _shown(metric, _judge(name, metric, old_balance if at_date else stale, loss=loss, period=at_date or months is not None, refused=refused, below=below and at_date), balance if at_date else months)
     for name, code in FROM_RECORD.items():
         metric, own = multiples.get(name), record['metrics'].get(code)
         if not isinstance(metric, dict):

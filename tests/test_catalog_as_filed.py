@@ -358,7 +358,7 @@ def test_2020_grows_from_2019_which_stays_off_the_page(monkeypatch, template, li
         assert view['hist'][0]['roe'] == pytest.approx(20 / 600 * 100) and view['hist'][0]['ebitda'] is None
     assert not view['held'] and '2019' not in json.dumps([packed['columns'], packed['lines'], packed['reasons'], packed['twelve']])
     assert packed['columns'] == ['2020', '2021']
-    sent = peer_pack.with_audit({'issuers': {'TEST': packed}})['issuers']['TEST']
+    sent = peer_pack.for_reader({'issuers': {'TEST': packed}})['issuers']['TEST']
     assert 'opening' not in sent
     peer = svc.peer_issuer('TEST', packed, co.grid)
     assert svc.issuer_model.history(peer)[0]['rg'] == view['hist'][0]['rg'], 'the page and the comparison strike one figure'

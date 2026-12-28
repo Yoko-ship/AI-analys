@@ -195,3 +195,77 @@ def test_a_line_left_as_filed_is_told_apart_from_a_corrected_one_of_its_name(cat
     record(Finding('FIN-21', 'x', 'CBSK', 'close:2021A', 1., 100., 100., {'period': '2021A', 'label': '2021', 'proposal': [offered], 'kept': [kept]}))
     given = review.findings('CBSK', 'FIN-21')[0]['input']
     assert [given['proposal'][0]['label'], given['kept'][0]['label']] == ['Прочее (стр. 050)', 'Прочее (стр. 060)']
+
+
+# ------------------------------------------- the registry in the owner's order (ТЗ §3, §4)
+def F(rule, ticker, subject, period=None, message='x', expected=None, actual=None, severity='warning', **given):
+    return Finding(rule, message, ticker, subject, expected, actual, None, {**({'period': period} if period else {}), **given})
+
+
+def closes(year, filed, says):
+    return F('FIN-23', 'AGMK', f'close:{year}A', f'{year}A', 'итоги отличаются', says / 1e3, filed / 1e3, lines=[{'line': 'F1:400', 'label': 'Всего активов', 'filed': filed, 'says': says}])
+
+
+@pytest.fixture
+def latest(monkeypatch):
+    monkeypatch.setattr(review, '_latest', lambda: {'KVTS': ('2026Q3', '2025A'), 'BRBN': ('2026Q3', '2025A'), 'CBSK': ('2026Q3', '2025A')})
+
+
+def test_reports_come_apart_from_directories_and_the_market(catalog, latest):
+    record(gap('2025A'), F('MKT-11', 'UZTL', 'sector'), F('CAT-06', 'KVTS', 'shares'), F('CALC-04', 'BRBN', 'one_off'))
+    assert {(r['rule'], r['tab']) for r in review.registry()['items']} == {('FIN-14', 'reports'), ('CALC-04', 'reports'), ('MKT-11', 'market'), ('CAT-06', 'market')}
+
+
+def test_one_error_of_the_site_over_many_papers_is_one_row(catalog, latest):
+    bonds = [f'BOND{i}' for i in range(33)]
+    record(*(F('BND-12', t, 'basis', message=f'базис не указан: {t}') for t in bonds), F('BND-04', 'BOND1', 'face'))
+    rows = {r['rule']: r for r in review.registry()['items']}
+    assert len(rows) == 2 and rows['BND-12']['ticker'] is None and [m['ticker'] for m in rows['BND-12']['members']] == sorted(bonds)
+    assert rows['BND-12']['kind'] == 'bond' and rows['BND-04']['ticker'] == 'BOND1' and rows['BND-04']['members'] == []
+
+
+def test_one_cause_is_one_entry_with_what_follows_from_it_inside(catalog, latest):
+    """CBSK 2021: the year is a hundred times too large; that its balance does not close and its lines stand out is the same error."""
+    record(shifted(), F('FIN-01', 'CBSK', 'balance:2021A', '2021A', 'баланс не сходится'), F('FIN-06', 'CBSK', 'scale:2021A', '2021A', 'отличается в 20 раз'),
+           F('FIN-01', 'CBSK', 'balance:2019A', '2019A', 'баланс не сходится'))
+    found = review.registry()
+    [cause, other] = found['items']
+    assert (cause['rule'], [c['message'] for c in cause['inside']]) == ('FIN-21', ['баланс не сходится', 'отличается в 20 раз'])
+    assert (other['rule'], other['periods'], other['count']) == ('FIN-01', ['2019A'], 1), 'another year is another cause'
+    # Its own findings are still there to be decided.
+    assert {f['input']['period'] for f in review.findings('CBSK', 'FIN-01')} == {'2021A', '2019A'}
+
+
+def test_the_last_report_first_then_what_touches_the_figures_shown_then_old_years(catalog, latest):
+    record(gap('2022A'), F('FIN-15', 'KVTS', 'pretax:2026Q3', '2026Q3'), F('FIN-15', 'CBSK', 'pretax:2025A', '2025A'), F('CALC-01', 'BRBN', 'same:pe', metric='pe'))
+    assert [(r['ticker'], r['place']) for r in review.registry()['items']] == [('KVTS', 'last'), ('BRBN', 'shown'), ('CBSK', 'shown'), ('BRBN', 'old')]
+
+
+def test_a_year_close_is_judged_by_the_size_of_the_difference(catalog, latest):
+    record(closes(2021, 100_050., 100_000.), closes(2022, 100_600., 100_000.), closes(2023, 103_000., 100_000.))
+    found = review.registry()
+    assert [(r['rule'], r['periods']) for r in found['items']] == [('FIN-23', ['2023A'])]
+    assert [(r['ticker'], r['periods']) for r in found['small']] == [('AGMK', ['2022A'])], 'below 0,1 % is not even listed'
+    facts = next(f for f in review.findings('AGMK', 'FIN-23') if f['input']['period'] == '2023A')['facts']
+    assert (facts['line'], facts['held'], facts['expected'], facts['unit']) == ('Всего активов', 103., 100., 'mln')
+    assert facts['difference'] == {'amount': 3., 'percent': 3.}
+
+
+def test_an_entry_names_its_line_what_is_held_what_is_expected_and_what_it_touches(catalog, latest):
+    record(F('FIN-01', 'KVTS', 'balance:2026Q3', '2026Q3', 'баланс не сходится', 518., 400., assets=518., sides=400.),
+           F('FIN-01', 'KVTS', 'balance:2019A', '2019A', 'баланс не сходится', 5., 4., assets=5., sides=4.),
+           F('FIN-28', 'BRBN', 'alike:2020A', '2020A', 'похоже, один отчёт загружен дважды'))
+    now, old = [next(f for f in review.findings('KVTS', 'FIN-01') if f['input']['period'] == p)['facts'] for p in ('2026Q3', '2019A')]
+    assert (now['line'], now['held'], now['expected'], now['difference']['amount']) == ('Всего активов', 518., 400., 118.)
+    assert 'P/B' in now['touches'] and old['touches'] == []
+    [twice] = [r for r in review.registry()['items'] if r['rule'] == 'FIN-28']
+    assert twice['action'] == 'reload'
+    facts = review.findings('BRBN', 'FIN-28')[0]['facts']
+    assert facts['held'] is None and facts['expected'] is None and facts['difference'] is None
+
+
+def test_the_record_of_a_rejection_says_who_when_and_why(catalog):
+    record(gap('2025A'))
+    review.reject(review.findings('BRBN', 'FIN-14')[0]['id'], 'owner@example.test', 'так и есть')
+    [row] = review.rejected()
+    assert row['by'] == 'owner@example.test' and row['reason'] == 'так и есть' and row['at'][:2] == '20'

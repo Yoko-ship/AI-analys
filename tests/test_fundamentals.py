@@ -597,7 +597,7 @@ class TestMultiples:
             assert got[metric]["status"] == fundamentals.STATUS_STALE
 
     def test_a_broken_balance_identity_withholds_the_balance_side(self):
-        """V2: капитал + обязательства = активы, допуск 0,1 %."""
+        """V2: капитал + обязательства = активы, допуск 1 %."""
         got = self._issuer(fin={"total_liabilities": 400.0,
                                 "balance": {"equity_start": None, "equity_end": 500.0,
                                             "assets_start": None, "assets_end": 1100.0}})
@@ -606,6 +606,13 @@ class TestMultiples:
         assert got["equity_assets"]["status"] == fundamentals.STATUS_UNVERIFIED
         # The P&L side stands: P/E is untouched by a broken balance.
         assert got["pe"]["value"] == pytest.approx(5.0)
+
+    @pytest.mark.parametrize("assets, stands", [(908.0, True), (900.0, True), (892.0, True), (912.0, False)])
+    def test_a_balance_within_one_percent_is_shown_without_a_word(self, assets, stands):
+        # ORGS files 6.10 against 6.09, NGQS 72.2 against 72.7 (ТЗ аудитора §5.1).
+        got = self._issuer(fin={"total_liabilities": 400.0,
+                                "balance": {"equity_start": None, "equity_end": 500.0, "assets_start": None, "assets_end": assets}})
+        assert (got["pb"]["status"] != fundamentals.STATUS_UNVERIFIED) is stands
 
     def test_a_balance_that_moved_is_not_an_arithmetic_error(self):
         """The ТЗ builds P/B on END capital and ROE on the period AVERAGE, so

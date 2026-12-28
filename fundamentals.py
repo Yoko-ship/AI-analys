@@ -477,7 +477,7 @@ def validate_statement(fin: dict[str, Any] | None,
         fail("total_equity", "equity_not_positive", "собственный капитал не положителен")
 
     # V2 (ТЗ мультипликаторов, лист 11): the filed balance must close — capital
-    # plus obligations equals assets within 0,1 %. All three figures come from
+    # plus obligations equals assets within 1 %, the bound of every page. All three figures come from
     # the SAME filing here, so a miss is a broken parse or a broken filing, and
     # every balance-side figure built on it is withheld as «проверяется».
     bal = (fin or {}).get("balance") or {}
@@ -490,7 +490,7 @@ def validate_statement(fin: dict[str, Any] | None,
             fail(field, "blocked_unit_mismatch", "масштабы Форм №1 и №2 требуют подтверждения источником")
     if (bal_equity is not None and liabilities is not None
             and bal_assets is not None and bal_assets > 0):
-        tolerance = float(cfg.get("balance_identity_tolerance", 0.001))
+        tolerance = float(cfg.get("balance_identity_tolerance", 0.01))
         if abs(bal_equity + liabilities - bal_assets) > tolerance * abs(bal_assets):
             fail("total_equity", "balance_identity",
                  "баланс не сходится: капитал + обязательства ≠ активы")

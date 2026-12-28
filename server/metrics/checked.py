@@ -123,6 +123,33 @@ def years_of(co: m.Issuer, raw: dict | None = None) -> dict[str, dict[str, dict]
             for year, row in issuer_twelve.years_of(co).items() if any(v is not None for v in row.values())}
 
 
+# The ratios of one day's balance and the filed lines each is struck on. The page strikes them itself
+# (issuer_model.history), so the record holds them only for a report that gives none.
+OF_DAY = {'bank': {'er': ('E', 'A'), 'de': ('L', 'E'), 'ldr': ('NL', 'DEP'), 'dsh': ('DEP', 'L'), 'tdsh': ('TD', 'DEP'), 'liq': ('CASH', 'CBU', 'IB', 'A'), 'iea': ('A',), 'res': ('RES',)},
+          'industry': {'er': ('F1480', 'F1400'), 'de': ('F1770', 'F1480'), 'cr': ('F1390', 'F1600')}}
+
+
+def day_ratios(co: m.Issuer, rec: dict) -> dict[str, dict]:
+    """{'refused': {ratio: 'balance' or 'line'}, 'years': {full year: {ratio: value}}}:
+    the balance ratios the latest report leaves empty because a check refused
+    its balance or their own line, and those of the full years to stand instead.
+    Empty where nothing is refused."""
+    hist, i = m.full_history(co), co.grid['ytd'] if co.grid['ytd'] >= 0 else co.grid['n'] - 1
+    codes, held = OF_DAY['bank' if co.kind == 'bank' else 'industry'], m.held_lines(co)
+
+    def of(code, j):
+        return m.debt_to_equity(co, j) if code == 'de' else hist[j].get(code)
+
+    def why(code, lines):
+        if of(code, i) is not None or code in ('er', 'de') and rec.get('equity_below') is True:  # its own words stand: «Отрицательный капитал»
+            return None
+        return 'balance' if rec.get('balance_refused') else 'line' if any(i in held.get(line, ()) for line in lines) else None
+    refused = {code: word for code, lines in codes.items() if (word := why(code, lines))} if hist else {}
+    if not refused:
+        return {}
+    return {'refused': refused, 'years': {key: {code: v for code in refused if (v := of(code, j)) is not None} for j, key in enumerate(co.grid['keys']) if key.isdigit()}}
+
+
 def differing(row: dict[str, Any], record: dict | None, day: str | None) -> dict[str, float | None]:
     """What the checked lines of `day` change in a stored row, thousands."""
     held = ((record or {}).get('checked') or {}).get(day) or {}

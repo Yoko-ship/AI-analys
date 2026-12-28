@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import date
+
 from fastapi import APIRouter
 from fastapi import Depends
 from fastapi import HTTPException
@@ -173,10 +175,35 @@ def api_audit_export(run_id: str | None = None,
 def api_audit_badge(ticker: str) -> dict[str, Any]:
     """Can this security's numbers be trusted right now? (ТЗ §12.5/§12.6)
 
-    Public: this is the fact the reader needs. They do not need rule codes.
+    One status and its short reasons (server/audit/reader.py). The counts, the
+    rules and the withheld fields are the administrator's, on the route below.
     """
+    from server.audit import reader
+    return http._json_safe({"ok": True, **reader.status(ticker)})
+
+
+@router.get("/api/admin/audit/badge/{ticker}", dependencies=[Depends(http.fresh_for(0))])
+def api_admin_audit_badge(ticker: str, _: identity_users.WebUser = Depends(auth_access._require_admin_user)) -> dict[str, Any]:
     from audit import ticker_badge
     return http._json_safe({"ok": True, **ticker_badge(ticker)})
+
+
+@router.get("/api/admin/audit/warnings", dependencies=[Depends(http.fresh_for(0))])
+async def api_admin_audit_warnings(_: identity_users.WebUser = Depends(auth_access._require_admin_user)) -> dict[str, Any]:
+    """The companies and figures readers see with ⚠, or would see once the owner turns the switch on."""
+    from server.market import multiples
+    from server.metrics import base, warned
+    payload = await multiples.aread()
+    companies = await asyncio.to_thread(lambda: warned.listing(payload, base.read(), date.today()))
+    return http._json_safe({"ok": True, "companies": companies, "figures": sum(len(c["figures"]) for c in companies)})
+
+
+@router.get("/api/admin/audit/changes.csv")
+async def api_admin_audit_changes(_: identity_users.WebUser = Depends(auth_access._require_admin_user)) -> Response:
+    """«Было и стало»: the figures and findings kept before the new rules beside today's."""
+    from server.audit import changes
+    body = await asyncio.to_thread(lambda: changes.csv(changes.read()))
+    return Response(body, media_type="text/csv; charset=utf-8", headers={"Content-Disposition": 'attachment; filename="audit-before-after.csv"'})
 
 
 @router.get("/api/admin/overview")

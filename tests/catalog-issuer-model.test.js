@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { BANK_RVSETS, MONEY_KEYS, RVSETS, perShare, auditText, availYears, issuerText, balanceWhy, BANK_ROWS, bankValue, company, DQROWS, dqText, kpiSize, labelGrid, money, nearIdx, nf, qualitySummary, scaleForCurrency, selYear, signed, unitText, plIdx, withheldNote, withheldText } from '../frontend/src/features/catalog/issuer/model.js';
+import { BANK_RVSETS, MONEY_KEYS, RVSETS, perShare, auditText, availYears, issuerText, balanceWhy, BANK_ROWS, bankValue, company, DQROWS, dqText, kpiSize, labelGrid, money, nearIdx, nf, qualitySummary, scaleForCurrency, selYear, signed, unitText, plIdx, withheldNote, withheldText, reportsText, stampText } from '../frontend/src/features/catalog/issuer/model.js';
 import { whyMissing, whyNoLine } from '../frontend/src/features/catalog/issuer/reasons.js';
 import { setLang, t, tn } from '../frontend/src/features/catalog/issuer/i18n.js';
 import { DICT } from '../frontend/src/features/catalog/issuer/i18n-dict.js';
@@ -486,4 +486,32 @@ test('each margin of the peer table has its amount beside it, and every amount f
   }
   for (const [k, label, hint] of RVSETS.fin) assert.equal(MONEY_KEYS.includes(k), !label.endsWith('%') && /в выбранных единицах/.test(hint), k);
   assert.ok(!Object.values(BANK_RVSETS).flat().some(([k]) => k === 'gp' || k === 'op'), 'a bank files neither');
+});
+
+test('the last check is told on Tashkent\'s clock, whatever zone it was written in', () => {
+  setLang('ru');
+  assert.equal(stampText('2026-12-26T11:28:09+00:00'), '26 дек. 2026, 16:28');
+  assert.equal(stampText('2026-12-26T11:28:09'), '26 дек. 2026, 16:28');
+  assert.equal(stampText('2026-12-31T20:05:00Z'), '1 янв. 2027, 01:05');
+  assert.deepEqual([stampText(null), stampText('soon')], [null, null]);
+});
+
+test('a missing annual report is named with its years and the last report there is', () => {
+  const bngp = { unread: [], absent: ['2025'], last: 'asof:2026-09-30', old: false };
+  const kscm = { unread: ['2021'], absent: ['2022', '2023', '2024', '2025'], last: 'asof:2026-09-30', old: false };
+  setLang('ru');
+  assert.equal(reportsText(bngp), 'Нет годового отчёта за 2025. Последний отчёт: 9 мес. 2026.');
+  assert.equal(reportsText(kscm), 'Годовой отчёт за 2021 не прочитан, за 2022–2025 нет. Последний отчёт: 9 мес. 2026.');
+  assert.equal(reportsText({ unread: [], absent: [], last: '2024', old: true }), 'Последний отчёт: 2024. Новее отчёта компания не публиковала.');
+  assert.equal(reportsText(null), null);
+  for (const lang of ['uz', 'en']) {
+    setLang(lang);
+    try { for (const r of [bngp, kscm]) assert.doesNotMatch(reportsText(r), /[А-Яа-яЁё{}]/, lang); } finally { setLang('ru'); }
+  }
+});
+
+test('a page sent to a reader still says why a balance is not shown', () => {
+  const co = company('OCBK', { kind: 'bank', grid: GRID, why: [{ row: 'bal', y: 6, code: 'bank_balance_gap', args: { pct: 7.05, equity_is_profit: true } }, { row: 'have', y: 2, code: 'no_report', args: {} }] });
+  assert.equal(balanceWhy(co, 6), 'баланс не сходится: разница 7,1%, в строке капитала — прибыль периода');
+  assert.equal(balanceWhy(co, 2), 'отчёта нет');
 });

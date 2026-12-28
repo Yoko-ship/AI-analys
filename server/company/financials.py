@@ -319,7 +319,7 @@ def filed_balances(rows: dict[str, dict[str, Any]], reviewed: Any = ()) -> tuple
         # units agree with one another (CBSK 2021: 13 860 612 300 beside a
         # stated 138 606 123), so only this total shows the side is off. A
         # nought total is a blank cell (KVTS 2026Q3) and settles nothing.
-        if stated and assets is not None and catalogue_fields.balance_mismatch(assets, stated, 0.0):
+        if stated and assets is not None and catalogue_fields.balance_refused(assets, stated, 0.0):
             fields = {**fields, **{name: None for name in BALANCE_SIDE_FIELDS}}
             notes.append(quality_marks.balance_mismatch_note(period, assets * catalogue_fields.NSBU_THOUSANDS_UZS,
                                                              stated * catalogue_fields.NSBU_THOUSANDS_UZS))
@@ -327,7 +327,7 @@ def filed_balances(rows: dict[str, dict[str, Any]], reviewed: Any = ()) -> tuple
         # on all three totals, because the outlier guard after this takes single
         # figures out and leaves nothing to compare (CBSK 2021 with line 400
         # alone corrected: assets of 138 bn over liabilities of 3 882).
-        elif fields.get('_reviewed_correction_fields') and assets is not None and equity is not None and catalogue_fields.balance_mismatch(
+        elif fields.get('_reviewed_correction_fields') and assets is not None and equity is not None and catalogue_fields.balance_refused(
                 assets, equity, liabilities if liabilities is not None else max(assets - equity, 0.0)):
             fields = {**fields, **{name: None for name in BALANCE_SIDE_FIELDS}}
             notes.append(quality_marks.balance_mismatch_note(period, assets * catalogue_fields.NSBU_THOUSANDS_UZS,

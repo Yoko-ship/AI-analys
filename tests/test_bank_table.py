@@ -14,12 +14,18 @@ NAMES = {'TNBN': 'TNBN', 'TNBNP': 'TNBN', 'IPTB': 'IPTB', 'HMKB': 'HMKB'}
 def test_a_table_is_read_and_its_rounding_is_not_a_difference():
     rows = B.parse('banks.csv', CSV.encode('cp1251'))
     assert rows[0] == {'ticker': 'TNBN', 'period': '2026Q3', 'assets': [22525000.0, 500.0], 'equity': [2727000.0, 500.0], 'net_income': [38600.0, 50.0]}
-    assert B.compare(rows, SITE, NAMES) == {'off': [], 'matched': 7, 'unverified': ['HMKB'], 'skipped': []}
+    got = B.compare(rows, SITE, NAMES)
+    assert {k: got[k] for k in ('off', 'matched', 'unverified', 'skipped')} == {'off': [], 'matched': 7, 'unverified': ['HMKB'], 'skipped': []}
+    assert [(b['ticker'], b['period'], {f: x['state'] for f, x in b['fields'].items()}) for b in got['banks']] == [
+        ('TNBN', '2026Q3', {'assets': 'matched', 'equity': 'matched', 'nii': 'absent', 'net_income': 'matched'}),
+        ('IPTB', '2025A', dict.fromkeys(('assets', 'equity', 'nii', 'net_income'), 'matched'))]
 
 
 def test_a_difference_over_a_thousandth_is_named():
     wrong = {**SITE, 'TNBN': {'2026Q3': {**SITE['TNBN']['2026Q3'], 'assets': 9165004.0, 'equity': None}}}
-    off = B.compare(B.parse('banks.csv', CSV.encode()), wrong, NAMES)['off']
+    got = B.compare(B.parse('banks.csv', CSV.encode()), wrong, NAMES)
+    off = got['off']
+    assert got['banks'][0]['fields']['assets'] == {'state': 'differs', 'site': 9165004.0, 'table': 22525000.0}, 'both numbers are said'
     assert [(x['field'], x['site'], x['table']) for x in off] == [('assets', 9165004.0, 22525000.0), ('equity', None, 2727000.0)]
 
 

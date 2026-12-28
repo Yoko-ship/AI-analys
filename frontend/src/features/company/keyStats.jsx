@@ -15,7 +15,7 @@ import { issuerCapComposition } from "../../lib/valuation.js";
 // issuer-level envelope the market board reads, audit suppression included. The
 // page used to recompute P/E and P/B on the client at CLASS level, which is the
 // wrong denominator for a two-class issuer and, worse, bypassed the auditor: a
-// figure the board withheld as «снято аудитом» still printed here.
+// figure the board withheld still printed here.
 /**
  * «5 сессий», «61 сессия», «113 сессий».
  *

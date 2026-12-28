@@ -329,7 +329,7 @@ def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict]
         held = [y.get('eq', y.get('E')) for y in (row, years.get(base['year'] - 1, {}) if base else {})]
         mean = m._avg(*held)
         below = status.equity_below(own, mean)
-        out['equity'] = last.get('eq', last.get('E'))
+        out['equity'], out['equity_below'] = last.get('eq', last.get('E')), below
         out['assets'] = last.get('as', last.get('A'))
 
         def refuted(k):
@@ -363,7 +363,7 @@ def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict]
         out['metrics'][k] = status.judge(k, values[k], old=old, one_off=unusual and not taken, refuted=why,
                                          negative_equity=k == 'roe' and below)
         out['metrics'][k]['average'] = how.get({'roe': 'E', 'roa': 'A', 'at': 'A', 'nim': 'IEA', 'yiea': 'IEA', 'yl': 'NL', 'cof': 'L', 'spr': 'NL', 'cor': 'GL'}.get(k))
-    out.update(flows=counted, average=average, how=how, equity=equity, assets=(raw['points'].get('A') or {}).get(raw['end']), balance_refused=equity is None, refused_ends=_refused_ends(years, raw['end'], equity is None, raw.get('refused') or (), raw.get('unsettled') or ()), one_off=unusual, deduction=taken)
+    out.update(flows=counted, average=average, how=how, equity=equity, equity_below=below, assets=(raw['points'].get('A') or {}).get(raw['end']), balance_refused=equity is None, refused_ends=_refused_ends(years, raw['end'], equity is None, raw.get('refused') or (), raw.get('unsettled') or ()), one_off=unusual, deduction=taken)
     return out
 
 

@@ -12,6 +12,7 @@ from typing import Any
 
 from server.metrics.checked import refuses_line, why_no_return
 from server.metrics.refused import end_of, judge, refuses
+from server.metrics.warned import told
 from unified import status
 
 PRICED = ('pe', 'pb', 'ps')
@@ -31,13 +32,13 @@ def row_of(row: dict[str, Any], item: dict | None, record: dict, end: str | None
         """Whether a price multiple was counted on other twelve months than `end`; P/B stands on a balance."""
         return end is not None and field != 'pb' and (period or {}).get('end') not in (None, end)
 
-    def put(field, value, judged_as, counted, refuted=None, every=(), months=None):
+    def put(field, value, judged_as, counted, refuted=None, every=(), months=None, own=None):
         out[field] = value if counted else None
         reasoned = field in (row.get('metric_reasons') or {})  # the row's own words are more exact
         if not counted and judged_as != 'not_applicable' and not (judged_as == status.NO_DATA and reasoned):
             marks[field] = {'value': value, 'status': judged_as, **({'refuted': refuted} if refuted else {}),
                             # UZMT: «>100×» of a report from 2019 is «Старый отчёт» too, and P/E has months where the record has none.
-                            **({'marks': list(every)} if len(every) > 1 else {}), **({'period': months} if months and months != record['base'] else {})}
+                            **({'marks': list(every)} if len(every) > 1 else {}), **({'period': months} if months and months != record['base'] else {}), **told(own or {})}
     if item:
         for field in PRICED:
             m = item.get(field) or {}
@@ -45,12 +46,12 @@ def row_of(row: dict[str, Any], item: dict | None, record: dict, end: str | None
                 if status.counted(m) and over_others(field, m.get('period')):
                     put(field, m['value'], 'other_period', False)
                     continue
-                put(field, m.get('value'), m['mark'], status.counted(m), m.get('refuted'), m.get('marks') or (), m.get('period') if field != 'pb' else None)
+                put(field, m.get('value'), m['mark'], status.counted(m), m.get('refuted'), m.get('marks') or (), m.get('period') if field != 'pb' else None, own=m)
         pe = item.get('pe') or {}
         if 'mark' in pe:  # earnings to price: the same figure turned over, under the same words
             aside = (status.counted(pe) or pe['mark'] == status.OVER_100) and pe.get('value') is not None and over_others('ep', pe.get('period'))
             put('ep', 100 / pe['value'] if pe.get('value') else None, 'other_period' if aside else pe['mark'], status.counted(pe) and not aside, None if aside else pe.get('refuted'),
-                () if aside else pe.get('marks') or (), None if aside else pe.get('period'))
+                () if aside else pe.get('marks') or (), None if aside else pe.get('period'), own=None if aside else pe)
     for field, code in FIELDS.items():
         judged = record['metrics'].get(code)
         if judged is not None and (field in row or field == 'cost_to_income'):
@@ -60,7 +61,7 @@ def row_of(row: dict[str, Any], item: dict | None, record: dict, end: str | None
             elif other and status.counted(judged):
                 put(field, judged['value'], 'other_period', False)
             else:
-                put(field, judged['value'], judged['status'], status.counted(judged), judged.get('refuted'))
+                put(field, judged['value'], judged['status'], status.counted(judged), judged.get('refuted'), judged['marks'] if judged.get('instead') else (), own=judged)
     day = end_of(row.get('period'))
     for field in AT_DATE if day else ():
         if row.get(field) is not None:

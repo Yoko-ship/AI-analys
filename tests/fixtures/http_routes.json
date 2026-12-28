@@ -8335,17 +8335,6 @@
     ]
   },
   {
-    "path": "/api/catalog/issuer-registry",
-    "methods": [
-      "GET"
-    ],
-    "name": "api_catalog_issuer_registry",
-    "dependencies": [
-      "_require_reader",
-      "declare_freshness"
-    ]
-  },
-  {
     "path": "/api/catalog/issuer/{ticker}/dividends",
     "methods": [
       "GET"
@@ -8384,17 +8373,6 @@
       "GET"
     ],
     "name": "api_catalog_issuer_compare__v2",
-    "dependencies": [
-      "_require_reader",
-      "declare_freshness"
-    ]
-  },
-  {
-    "path": "/api/v2/catalog/issuer-registry",
-    "methods": [
-      "GET"
-    ],
-    "name": "api_catalog_issuer_registry__v2",
     "dependencies": [
       "_require_reader",
       "declare_freshness"
@@ -8975,6 +8953,114 @@
     "dependencies": [
       "_require_reader",
       "declare_freshness"
+    ]
+  },
+  {
+    "path": "/api/admin/catalog/issuer-registry",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_admin_catalog_issuer_registry",
+    "dependencies": [
+      "declare_freshness",
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/catalog/issuer-registry",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_admin_catalog_issuer_registry__v2",
+    "dependencies": [
+      "declare_freshness",
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/admin/catalog/issuer/{ticker}/quality",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_admin_catalog_issuer_quality",
+    "dependencies": [
+      "declare_freshness",
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/catalog/issuer/{ticker}/quality",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_admin_catalog_issuer_quality__v2",
+    "dependencies": [
+      "declare_freshness",
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/admin/audit/badge/{ticker}",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_admin_audit_badge",
+    "dependencies": [
+      "declare_freshness",
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/audit/badge/{ticker}",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_admin_audit_badge__v2",
+    "dependencies": [
+      "declare_freshness",
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/admin/audit/warnings",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_admin_audit_warnings",
+    "dependencies": [
+      "declare_freshness",
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/audit/warnings",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_admin_audit_warnings__v2",
+    "dependencies": [
+      "declare_freshness",
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/admin/audit/changes.csv",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_admin_audit_changes",
+    "dependencies": [
+      "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/audit/changes.csv",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_admin_audit_changes__v2",
+    "dependencies": [
+      "_require_admin_user"
     ]
   }
 ]

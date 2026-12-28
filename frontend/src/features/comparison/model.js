@@ -141,7 +141,7 @@ export function comparisonValue(ticker,key,state,data) {
 
 /** A figure of the unified calculation with its words and its twelve months; null for any other cell. */
 export const comparisonMark = (cell, metric, language) => cell?.mark
-  ? markedDisplay({value:cell.value,mark:cell.mark,marks:cell.marks,period:cell.twelve,computed:cell.computed,refuted:cell.refuted},2,metric.type==='percent'?'%':'×',language) : null;
+  ? markedDisplay({value:cell.value,mark:cell.mark,marks:cell.marks,period:cell.twelve,computed:cell.computed,refuted:cell.refuted,instead:cell.instead,about:cell.about},2,metric.type==='percent'?'%':'×',language) : null;
 
 /** The report a figure is of: «2025», «2025 + 9М2026 − 9М2025»; the A of «2025A» is the calculation's own code. */
 export const basisLabel = basis => String(basis).replace(/\b(\d{4})A\b/g,'$1');

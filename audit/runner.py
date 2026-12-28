@@ -79,8 +79,11 @@ def run_audit(ctx: AuditContext, *, trigger: str = "manual",
         # A full pass owns the whole picture, so anything it did not see again
         # is fixed. A partial pass may not draw that conclusion.
         if not codes and not group and not ticker:
+            # A rule that threw or had nothing to read saw nothing because it did
+            # not look: its findings stay.
             store.resolve_missing(run_id, {
-                store.fingerprint(f.rule_code, f.ticker, f.metric) for f in findings})
+                store.fingerprint(f.rule_code, f.ticker, f.metric) for f in findings},
+                unjudged={f["rule"] for f in failed} | ctx.unjudged)
         status = "failed" if counts.get(BLOCKING) else ("warning" if counts.get(WARNING) else "ok")
         store.finish_run(run_id, status=status, instruments=len(ctx.board),
                          rules_run=len(checks), counts=counts, duration_ms=duration_ms)

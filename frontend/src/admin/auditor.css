@@ -83,3 +83,20 @@
   .admin-view .auditor-lines > tbody > tr > * { display: flex; justify-content: space-between; gap: 12px; width: auto; padding: 3px 0; border: 0; background: none; text-align: left; white-space: normal; }
   .auditor-lines [data-label]::before { content: attr(data-label); color: var(--muted); font-weight: 400; }
 }
+
+.auditor-tabs { margin-bottom: 14px; }
+.auditor-tabs .admin-btn { min-height: 40px; }
+.auditor .auditor-place th { padding: 14px 12px 6px; color: var(--muted); font-size: 0.84rem; font-weight: 600; text-align: left; }
+.auditor-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px 24px; margin: 0 0 14px; }
+.auditor-facts dt { color: var(--muted); font-size: 0.84rem; }
+.auditor-facts dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.auditor-inside { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+.auditor-inside h3 { margin: 0 0 6px; font-size: 0.95rem; }
+.auditor-inside ul { margin: 0 0 8px; padding-left: 18px; line-height: 1.5; }
+.auditor-inside p { margin: 0; }
+.auditor-members { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.auditor-small { margin-top: 16px; }
+.auditor-small summary { min-height: 40px; padding: 8px 0; cursor: pointer; font-weight: 600; }
+.auditor-changes { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
+.auditor-differs { display: block; color: var(--warning, #d6a35e); }
+.auditor-banktable small { display: block; color: var(--muted); }

@@ -135,5 +135,6 @@ def every(surfaces: dict[str, dict], ticker: str, record: dict, fin: dict | None
     return {'CALC-01': same_everywhere(surfaces, ticker), 'CALC-02': [x for x in stands if x['rule'] == 'CALC-02'],
             'CALC-03': [x for x in stands if x['rule'] == 'CALC-03'], 'CALC-04': [unusual] if unusual else [],
             'CALC-05': incomparable(record),
-            'CALC-06': [{'end': (record.get('base') or {}).get('end') or record['end']}] if record.get('old') or record.get('old_balance') else [],
+            # Of the latest report there is: a year the figures fall back to is not «old» while newer months are filed.
+            'CALC-06': [{'end': record['end']}] if record.get('old_balance') else [],
             'MUL-06': [{**value, **broken}] if broken else []}

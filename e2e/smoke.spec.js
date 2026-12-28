@@ -804,7 +804,7 @@ memberTest("market cells distinguish published, provisional, out-of-range and bl
   await expect(row).toContainText("вне диапазона");
   await expect(row).toContainText("18,2%");
   await expect(row).toContainText("нет свежего отчёта");
-  await expect(row).toContainText("снято аудитом");
+  await expect(row).toContainText("нет данных");
   await expect(row).not.toContainText("6,1%");
   await expect(row).not.toContainText("22%");
   await expect(row.locator(".metric-warning--out_of_range")).toHaveCount(1);
