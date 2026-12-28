@@ -20,6 +20,10 @@ import { shownType } from "../lib/chartView.js";
 import { barsFailed, compareDailyNote, hourlyNote, loadingBars, minuteNote, noBars } from "./intervalCopy.js";
 import { CandleLine, ChartEdges } from "./ChartReadout.jsx";
 import { usePriceModel } from "./usePriceModel.js";
+import { COMPACT_TOOLS, ChartDrawingTools, DrawingActions, DrawingIcon, DrawingText, drawingNote } from "./ChartDrawingTools.jsx";
+import { toolName } from "./drawingCopy.js";
+import { useChartDrawings } from "./useChartDrawings.js";
+import { useMediaQuery } from "./useMediaQuery.js";
 
 function CompanyChartToolIcon({ kind }) {
   let content = null;
@@ -114,8 +118,7 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
   const [maOn, setMaOn] = React.useState({ ma20: false, ma50: false });
   const [cursorOn, setCursorOn] = React.useState(true);
   const [toolMenu, setToolMenu] = React.useState(null);
-  const [drawMode, setDrawMode] = React.useState(false);
-  const [drawingPoints, setDrawingPoints] = React.useState([]);
+  const [toolsOpen, setToolsOpen] = React.useState(false);
   const [chartPrefs, setChartPrefs] = React.useState({ grid: true, fill: true, lastPrice: true, events: true, volume: false, minuteVolume: true });
   const [patternsOn, setPatternsOn] = React.useState({ chart: false, candle: false, cycle: false });
   const [sensitivity, setSensitivity] = React.useState("medium");
@@ -164,14 +167,8 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
   const keepMenuRef = React.useRef(false);
   React.useEffect(() => {
     if (!keepMenuRef.current) setToolMenu(null);
-    setDrawMode(false);
-    setDrawingPoints([]);
   }, [ticker, view.opened]);
   React.useEffect(() => { keepMenuRef.current = false; });
-  React.useEffect(() => {
-    setDrawingPoints([]);
-    setDrawMode(false);
-  }, [chartInterval, selectedCompareKey, chartType]);
   React.useEffect(() => {
     if (!toolMenu || typeof document === "undefined") return undefined;
     const closeOutside = (event) => {
@@ -198,6 +195,11 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
   // everything else draws the whole loaded archive and opens on the range.
   const points = synthetic ? price.tradedWindow : source;
   const baseVals = React.useMemo(() => (cmpOn ? cmp.basePct : points.map((p) => p.close)), [cmpOn, cmp, points]);
+
+  const drawings = useChartDrawings({ ticker, adjustments, bars: points, base: cmpOn ? cmp.base0 : null, off: synthetic, lang,
+    view: `${view.opened}|${chartInterval}|${chartType}|${selectedCompareKey}` });
+  const drawMode = Boolean(drawings.state.tool);
+  const compactTools = useMediaQuery(COMPACT_TOOLS);
 
   // Patterns are read off daily sessions in сумы: not a percent comparison, a
   // weekly bucket, a bar within the day or a synthetic figure.
@@ -254,7 +256,6 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
     const series = [];
     const lineType = stepLine ? LwLineType.WithSteps : LwLineType.Simple;
     const valueData = points.map((p, i) => ({ time: times[i], value: baseVals[i] }));
-    const trend = drawingPoints.map((d) => ({ time: d.time, value: d.value }));
     const markers = [];
     // ТЗ §6: on a step chart a move that stopped exactly at the ±20 % daily
     // limit is marked — a rule of the exchange, not a decision of the market.
@@ -293,14 +294,14 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
         options: effectiveChartType === "bars"
           ? { ...lastPriceOpts, priceFormat, upColor: LW_UP, downColor: LW_DOWN, thinBars: false }
           : { ...lastPriceOpts, priceFormat, upColor: LW_UP, downColor: LW_DOWN, borderVisible: false, wickUpColor: LW_UP, wickDownColor: LW_DOWN },
-        markers, trend,
+        markers,
       });
     } else if (effectiveChartType === "columns") {
       series.push({
         key: "price", kind: "histogram",
         data: valueData.map((d, i) => ({ ...d, color: i && d.value < valueData[i - 1].value ? LW_DOWN : LW_UP })),
         options: { ...lastPriceOpts, priceFormat, base: cmpOn ? 0 : undefined },
-        markers, trend,
+        markers,
       });
     } else if (effectiveChartType === "baseline") {
       series.push({
@@ -310,7 +311,7 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
           topLineColor: LW_UP, bottomLineColor: LW_DOWN,
           topFillColor1: LW_UP_FILL, topFillColor2: LW_UP_FILL_FAINT,
           bottomFillColor1: LW_DOWN_FILL_FAINT, bottomFillColor2: LW_DOWN_FILL },
-        markers, trend,
+        markers,
       });
     } else if (effectiveChartType === "area" && !cmpOn && chartPrefs.fill) {
       series.push({
@@ -318,14 +319,14 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
         options: { ...lastPriceOpts, priceFormat, lineType, lineColor: color, lineWidth: 2,
           topColor: up ? LW_UP_FILL : LW_DOWN_FILL, bottomColor: up ? LW_UP_FILL_FAINT : LW_DOWN_FILL_FAINT,
           pointMarkersVisible: stepLine && points.length <= 260 },
-        markers, trend,
+        markers,
       });
     } else {
       series.push({
         key: "price", kind: "line", data: valueData,
         options: { ...lastPriceOpts, priceFormat, lineType, color, lineWidth: 2,
           pointMarkersVisible: stepLine && points.length <= 260 },
-        markers, trend,
+        markers,
       });
     }
 
@@ -376,7 +377,7 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
     }
     return { series, main: "price", percent: cmpOn, hourly: Boolean(barMinutes), labels };
   }, [points, baseVals, cmpOn, cmp, effectiveChartType, synthetic, stepLine, chartPrefs, maOn, maSeries, daily,
-      drawingPoints, color, up, rangeWindow, barMinutes, lang, shownPatterns, patternLabels, selectedPattern]);
+      color, up, rangeWindow, barMinutes, lang, shownPatterns, patternLabels, selectedPattern]);
 
   // The candles in view at first; a synthetic figure is the whole of what it drew,
   // and a comparison opens on its shared start.
@@ -458,13 +459,6 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
   const fmtFull = (v) => (v == null ? "—" : Number(v).toLocaleString(dateLocale, { maximumFractionDigits: 2 }));
   const fmtPct = (v) => formatChangePercent(v, lang, 1);
 
-  const onChartClick = ({ index, pane }) => {
-    if (!drawMode || pane !== 0 || synthetic) return;
-    const next = { time: lwTime(points[index].date), value: baseVals[index], date: String(points[index].date) };
-    setDrawingPoints((current) => (current.length >= 2 ? [next] : [...current, next]));
-    if (drawingPoints.length === 1) setDrawMode(false);
-  };
-
   // A synthetic figure's bar is a brick or a column, not a session: the
   // readout names the date that completed it and the level it stands at.
   const synthBar = synthetic && hover != null ? spec.series[0].data[hover.index] : null;
@@ -476,11 +470,11 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
   // points of a 1М chart still have their history behind them.
   const relVol = hp && !synthetic ? relativeVolume(daily, hp.date, hp.turnover) : null;
   const selectedCompare = new Set(compareTools?.selected || []);
-  const hasDrawing = drawMode || drawingPoints.length > 0;
+  const hasDrawing = drawMode || drawings.state.items.length > 0;
+  const noteOnly = Boolean(drawings.rulerText) || drawings.state.cleared;
   const hasChartOverlays = hasDrawing || maOn.ma20 || maOn.ma50 || selectedCompare.size > 0 || patternsWanted;
   const clearAllOverlays = () => {
-    setDrawingPoints([]);
-    setDrawMode(false);
+    drawings.clear();
     setMaOn({ ma20: false, ma50: false });
     setPatternsOn({ chart: false, candle: false, cycle: false });
     setSelectedPattern(null);
@@ -567,13 +561,19 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
               )}
             </div>
 
-            <button type="button" className={`cpc-tool-btn ${drawMode || drawingPoints.length ? "active" : ""}`}
-              data-testid="company-chart-draw" aria-pressed={drawMode}
+            <button type="button" className={`cpc-tool-btn ${drawings.state.tool === "trend" ? "active" : ""}`}
+              data-testid="company-chart-draw" aria-pressed={drawings.state.tool === "trend"}
               aria-label={t("Линия тренда", "Trend chizig'i", "Trend line")}
               title={t("Линия тренда", "Trend chizig'i", "Trend line")}
               disabled={synthetic}
-              onClick={() => { setDrawMode((on) => !on); setToolMenu(null); setHover(null); }}>
+              onClick={() => { drawings.pick(drawings.state.tool === "trend" ? null : "trend"); setToolMenu(null); setHover(null); }}>
               <CompanyChartToolIcon kind="draw" />
+            </button>
+            <button type="button" className={`cpc-tool-btn ${toolsOpen ? "active" : ""}`}
+              data-testid="company-chart-tools" aria-expanded={toolsOpen}
+              aria-label={toolName("tools", lang)} title={toolName("tools", lang)}
+              onClick={() => { setToolsOpen((open) => !open); setToolMenu(null); if (toolsOpen) drawings.pick(null); }}>
+              <DrawingIcon kind="open" />
             </button>
 
             <div className="cpc-tool-slot">
@@ -674,19 +674,21 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
 
       {!synthetic && <CandleLine ticker={ticker} interval={chartInterval} bars={points} lang={lang} note={price.note}
         index={cursorOn && !drawMode && hover && points[hover.index] ? hover.index : null} />}
-      <div className="cpc-plot">
+      <div className={`cpc-plot cdt-frame ${compactTools ? "is-compact" : ""}`} ref={drawings.rootRef}>
+        {toolsOpen && <ChartDrawingTools drawings={drawings} compact={compactTools} lang={lang} />}
+        <div className="cdt-stage">
         <LwCanvas spec={spec} height={chartPx} lang={lang} grid={chartPrefs.grid} crosshair={cursorOn} onReady={observeChart}
           pan={!drawMode} followNewBars viewKey={viewKey} initialView={initialView} focus={focus}
           explore={price.explore} axis={synthetic ? null : price.axis}
           overlay={eventBadges.length ? (layout) => <ChartEventBadges ticker={ticker} layout={layout} items={eventBadges} lang={lang} /> : null}
           onHover={setHover}
-          onClick={onChartClick}
+          drawing={drawings.canvas} {...drawings.attributes}
           onRange={price.onRange}
           className={`company-price-chart ${cursorOn ? "is-inspect" : ""} ${drawMode ? "is-drawing" : ""}`}
           data-chart-type={effectiveChartType} data-chart-interval={chartInterval}
           data-last-price-date={lastRecordedDay}
           data-series={spec.series.map((s) => s.key).join(",")}
-          data-trend-points={drawingPoints.length} data-grid={chartPrefs.grid ? "on" : "off"}
+          data-grid={chartPrefs.grid ? "on" : "off"}
           data-visible-bars={visible ? visible.to - visible.from + 1 : spec.series[0].data.length}
           data-patterns={shownPatterns.length}
           data-at-end={visible ? String(visible.atEnd) : undefined}
@@ -769,26 +771,27 @@ function CompanyPriceChart({ history, loading, view, adjustments, lang, quality,
             )}
           </div>
         )}
+        <DrawingText drawings={drawings} lang={lang} />
+        </div>
       </div>
 
-      {hasChartOverlays && (
+      {(hasChartOverlays || noteOnly) && (
         <p className="cpc-draw-status" role="status">
-          <span>{hasDrawing
-            ? (drawMode
-                ? (drawingPoints.length === 0
-                    ? t("Линия тренда: выберите первую точку", "Trend chizig'i: birinchi nuqtani tanlang", "Trend line: choose the first point")
-                    : t("Линия тренда: выберите вторую точку", "Trend chizig'i: ikkinchi nuqtani tanlang", "Trend line: choose the second point"))
-                : t("Линия тренда добавлена", "Trend chizig'i qo'shildi", "Trend line added"))
+          <span>{hasDrawing || noteOnly
+            ? drawingNote(drawings, lang)
             : t("На график добавлены элементы", "Grafikka elementlar qo'shildi", "Chart overlays added")}</span>
+          <DrawingActions drawings={drawings} lang={lang} />
           {hasDrawing && (
-            <button type="button" onClick={() => { setDrawingPoints([]); setDrawMode(false); }}>
+            <button type="button" onClick={drawings.clear}>
               {t("Очистить", "Tozalash", "Clear")}
             </button>
           )}
-          <button type="button" className="cpc-clear-all" data-testid="company-chart-clear-all"
-            onClick={clearAllOverlays}>
-            {t("Очистить всё", "Hammasini tozalash", "Clear all")}
-          </button>
+          {hasChartOverlays && (
+            <button type="button" className="cpc-clear-all" data-testid="company-chart-clear-all"
+              onClick={clearAllOverlays}>
+              {t("Очистить всё", "Hammasini tozalash", "Clear all")}
+            </button>
+          )}
         </p>
       )}
 

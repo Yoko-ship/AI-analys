@@ -1,7 +1,7 @@
 // Shared pieces of the price charts drawn with TradingView Lightweight Charts:
 // the time encoding, the theme, number formats, the synthetic chart types
-// (Heikin Ashi, Renko, Kagi, point & figure) and two canvas primitives the
-// library does not ship (a two-point trend line, point & figure glyphs).
+// (Heikin Ashi, Renko, Kagi, point & figure) and canvas primitives the library
+// does not ship (segments, boxes, point & figure glyphs).
 
 export const UP = "#2fc584";
 export const DOWN = "#ee6a60";
@@ -294,59 +294,6 @@ export function calendarMA(daily, days, minObs = 3) {
 }
 
 // ── Primitives ──────────────────────────────────────────────────────────────
-
-/**
- * A trend line between two (time, price) points, with its handles. One point
- * shows just the handle, so the first click has a visible result.
- */
-export class TrendLinePrimitive {
-  constructor(points, color, handleFill) {
-    this._points = points;
-    this._color = color;
-    this._handleFill = handleFill;
-    this._chart = null;
-    this._series = null;
-  }
-
-  attached({ chart, series }) { this._chart = chart; this._series = series; }
-
-  detached() { this._chart = null; this._series = null; }
-
-  paneViews() {
-    return [{ zOrder: () => "top", renderer: () => ({ draw: (target) => this._draw(target) }) }];
-  }
-
-  _draw(target) {
-    if (!this._chart || !this._series) return;
-    const ts = this._chart.timeScale();
-    const pts = this._points
-      .map((p) => ({ x: ts.timeToCoordinate(p.time), y: this._series.priceToCoordinate(p.value) }))
-      .filter((p) => p.x != null && p.y != null);
-    if (!pts.length) return;
-    target.useMediaCoordinateSpace(({ context: ctx }) => {
-      ctx.save();
-      ctx.strokeStyle = this._color;
-      ctx.lineWidth = 1.8;
-      if (pts.length === 2) {
-        ctx.setLineDash([5, 3]);
-        ctx.beginPath();
-        ctx.moveTo(pts[0].x, pts[0].y);
-        ctx.lineTo(pts[1].x, pts[1].y);
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
-      ctx.fillStyle = this._handleFill;
-      ctx.lineWidth = 1.5;
-      pts.forEach((p) => {
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, 3.4, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      });
-      ctx.restore();
-    });
-  }
-}
 
 /**
  * Straight segments in chart coordinates — a pattern's neckline, a triangle's

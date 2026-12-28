@@ -35,6 +35,10 @@ import { barsFailed, compareDailyNote, customDailyNote, hourlyNote, loadingBars,
 import { CandleLine, ChartEdges } from "../../shared/ChartReadout.jsx";
 import { useChartView } from "../../shared/useChartView.js";
 import { usePriceModel } from "../../shared/usePriceModel.js";
+import { COMPACT_TOOLS, ChartDrawingTools, DrawingIcon, DrawingStatus, DrawingText, TOOL_ROW } from "../../shared/ChartDrawingTools.jsx";
+import { toolName } from "../../shared/drawingCopy.js";
+import { useChartDrawings } from "../../shared/useChartDrawings.js";
+import { useMediaQuery } from "../../shared/useMediaQuery.js";
 
 // The volume pane's heading is the turnover of the bars in view — the same
 // span «за период» measures — so a drag or a zoom restates it as the range
@@ -64,8 +68,8 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
   const [compareTickers, setCompareTickers] = React.useState(initial?.compare || []);
   const [menu, setMenu] = React.useState(null);            // "ind" | "fin" | "cmp" | null
   const [cursorOn, setCursorOn] = React.useState(true);
-  const [drawMode, setDrawMode] = React.useState(false);
-  const [drawPoints, setDrawPoints] = React.useState([]);
+  const compactTools = useMediaQuery(COMPACT_TOOLS);
+  const [toolsOpen, setToolsOpen] = React.useState(false);      // on a phone; beside a wide chart they always are
   const [isFullscreen, setIsFullscreen] = React.useState(false);
   const chartShellRef = React.useRef(null);
   const [railOpen, setRailOpen] = React.useState(() => (typeof window === "undefined"
@@ -343,7 +347,9 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
     ? patternData.signals.filter((s) => (s.family === "chart" ? patternsOn.chart : patternsOn.candle)) : []),
   [patternsAvailable, patternData, patternsOn]);
   const patternLabels = Boolean(visible) && visible.to - visible.from <= 300;
-  React.useEffect(() => { setDrawPoints([]); }, [up, view.opened, span.from, span.to, type, effInterval, cmpKey]);
+  const drawings = useChartDrawings({ ticker: up, adjustments, bars: points, base: cmpOn ? cmp.base0 : null, off: synthetic, lang,
+    view: `${view.opened}|${span.from}|${span.to}|${type}|${effInterval}|${cmpKey}` });
+  const drawMode = Boolean(drawings.state.tool);
 
   // A comparison has to go first; anything else gives way to the days patterns are read off.
   const patternsOnDaily = comparing ? null : () => view.openDaily(synthetic || custom ? null : price.place());
@@ -572,7 +578,6 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
     const valueData = points.map((p, i) => ({ time: times[i], value: baseVals[i] }));
     const baseLevel = cmpOn ? 0 : (rangeWindow[0]?.close ?? baseVals[0]);
     const series = [];
-    const trend = drawPoints.map((d) => ({ time: d.time, value: d.value }));
     let labels = null;
 
     if (synthetic) {
@@ -597,13 +602,12 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
         options: drawType === "bars"
           ? { priceFormat, upColor: LW_UP, downColor: LW_DOWN, thinBars: false }
           : { priceFormat, upColor: LW_UP, downColor: LW_DOWN, borderVisible: false, wickUpColor: LW_UP, wickDownColor: LW_DOWN },
-        trend,
       });
     } else if (drawType === "columns") {
       series.push({
         key: "price", kind: "histogram",
         data: valueData.map((d, i) => ({ ...d, color: i && d.value < valueData[i - 1].value ? LW_DOWN : LW_UP })),
-        options: { priceFormat }, trend,
+        options: { priceFormat },
       });
     } else if (drawType === "baseline") {
       series.push({
@@ -612,19 +616,17 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
           topLineColor: LW_UP, bottomLineColor: LW_DOWN,
           topFillColor1: LW_UP_FILL, topFillColor2: LW_UP_FILL_FAINT,
           bottomFillColor1: LW_DOWN_FILL_FAINT, bottomFillColor2: LW_DOWN_FILL },
-        trend,
       });
     } else if (drawType === "area" && !cmpOn) {
       series.push({
         key: "price", kind: "area", data: valueData,
         options: { priceFormat, lineType, lineColor: priceColor, lineWidth: 2,
           topColor: isUp ? LW_UP_FILL : LW_DOWN_FILL, bottomColor: isUp ? LW_UP_FILL_FAINT : LW_DOWN_FILL_FAINT },
-        trend,
       });
     } else {
       series.push({
         key: "price", kind: "line", data: valueData,
-        options: { priceFormat, lineType, color: priceColor, lineWidth: 2 }, trend,
+        options: { priceFormat, lineType, color: priceColor, lineWidth: 2 },
       });
     }
 
@@ -718,18 +720,13 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
     }
     return { series, main: "price", panes, hourly: Boolean(barMinutes), labels };
   }, [enoughBars, points, baseVals, cmpOn, cmp, drawType, synthetic, stepLine, priceColor, isUp, rangeWindow,
-      drawPoints, ind, toScale, subPanes, barMinutes, lang, shownPatterns, patternLabels, selectedPattern, VOL_H]);
+      ind, toScale, subPanes, barMinutes, lang, shownPatterns, patternLabels, selectedPattern, VOL_H]);
 
   const initialView = React.useMemo(() => (synthetic || !n ? null
     : { from: cmpOn ? cmp.baseIdx : model.from, to: model.to }), [synthetic, n, cmpOn, cmp, model]);
   const viewKey = `${price.viewKey}|${synthetic ? drawType : "t"}|${cmpOn ? cmp.baseIdx : "-"}`;
 
   const [hover, setHover] = React.useState(null);
-  const onChartClick = ({ index, pane }) => {
-    if (!drawMode || pane !== 0 || synthetic) return;
-    const next = { time: lwTime(points[index].date), value: baseVals[index] };
-    setDrawPoints((current) => (current.length >= 2 ? [next] : [...current, next]));
-  };
   const synthBar = synthetic && hover && spec ? spec.series[0].data[hover.index] : null;
   const hIdx = hover && !synthetic ? hover.index : null;
   const hp = !cursorOn || drawMode || !hover ? null
@@ -842,9 +839,10 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
                 onClick={() => toggleCompare(tk)}>{peer.name || tk} <b className="ac-menu-tk">{tk}</b></button>;
             }))}
           </div>
-          <button type="button" className={`cpc-tool-btn ${drawMode || drawPoints.length ? "active" : ""}`}
-            aria-pressed={drawMode} aria-label={t("Линия тренда", "Trend chizig'i", "Trend line")}
-            onClick={() => { setMenu(null); setDrawMode((value) => !value); setHover(null); }}>
+          <button type="button" className={`cpc-tool-btn ${drawings.state.tool === "trend" ? "active" : ""}`}
+            aria-pressed={drawings.state.tool === "trend"} aria-label={t("Линия тренда", "Trend chizig'i", "Trend line")}
+            disabled={synthetic}
+            onClick={() => { setMenu(null); drawings.pick(drawings.state.tool === "trend" ? null : "trend"); setHover(null); }}>
             <CompanyChartToolIcon kind="draw" />
           </button>
           <button type="button" className={`cpc-tool-btn ${indicators.size ? "has-value" : ""} ${menu === "ind" ? "active" : ""}`}
@@ -1033,7 +1031,9 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
           )}
 
           {!busy && !failed && enoughBars && spec && (
-            <>
+            <div className={`cdt-frame ${compactTools ? "is-compact" : ""}`} ref={drawings.rootRef}>
+              {(toolsOpen || !compactTools) && <ChartDrawingTools drawings={drawings} compact={compactTools} lang={lang} />}
+              <div className="cdt-stage">
               {legendChips.length > 0 && (
                 <div className="ac-legend">
                   {legendChips.map((c) => (
@@ -1045,16 +1045,16 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
                 </div>
               )}
 
-              <LwCanvas spec={spec} height={canvasH} lang={lang} crosshair={cursorOn} pan={!drawMode} followNewBars onReady={observeChart}
+              <LwCanvas spec={spec} height={compactTools && toolsOpen ? canvasH - TOOL_ROW : canvasH} lang={lang} crosshair={cursorOn} pan={!drawMode} followNewBars onReady={observeChart}
                 viewKey={viewKey} initialView={initialView} focus={focus} explore={price.explore} axis={synthetic ? null : price.axis}
                 paneTitles={synthetic ? null : [volumeTitle(changeBase, lang)]}
-                onHover={setHover} onClick={onChartClick}
+                onHover={setHover} drawing={drawings.canvas} {...drawings.attributes}
                 overlay={eventBadges.length ? (layout) => <ChartEventBadges ticker={up} layout={layout} items={eventBadges} lang={lang} /> : null}
                 onRange={price.onRange}
                 className={`ac-canvas ${drawMode ? "is-drawing" : ""}`}
                 data-chart-type={drawType} data-chart-interval={effInterval}
                 data-series={spec.series.map((s) => s.key).join(",")}
-                data-panes={1 + spec.panes.length} data-trend-points={drawPoints.length}
+                data-panes={1 + spec.panes.length}
                 data-visible-bars={visible ? visible.to - visible.from + 1 : spec.series[0].data.length}
                 data-volume-title={synthetic ? undefined : volumeTitle(changeBase, lang)}
                 data-patterns={shownPatterns.length}
@@ -1146,7 +1146,17 @@ function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, fa
                   )}
                 </div>
               )}
-            </>
+              <DrawingStatus drawings={drawings} lang={lang} />
+              <DrawingText drawings={drawings} lang={lang} />
+              {compactTools && (
+                <button type="button" className="cdt-open" data-testid="drawing-open" aria-expanded={toolsOpen}
+                  aria-label={toolName(toolsOpen ? "close" : "open", lang)}
+                  onClick={() => { setToolsOpen((open) => !open); if (toolsOpen) drawings.pick(null); }}>
+                  <DrawingIcon kind="open" />
+                </button>
+              )}
+              </div>
+            </div>
           )}
         </div>
       </div>

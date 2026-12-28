@@ -572,7 +572,7 @@ function CompanyPage({ ticker, securitiesMap, language, onBack, onOpenCompany, o
         {tab === "chart" && (
           <div className="panel" style={{ padding: 24 }}>
             <h3 className="section-heading" style={{ marginBottom: 16 }}>{lang === "ru" ? `История цен — ${ticker}` : `Price History — ${ticker}`}</h3>
-            <CompanyPriceChart history={priceHistory} loading={priceLoading} view={chartView} lang={lang}
+            <CompanyPriceChart history={priceHistory} loading={priceLoading} view={chartView} adjustments={priceAdjustments} lang={lang}
               asOf={priceAsOf}
               quality={metrics?.quality} metricsWindows={metrics?.ma_windows}
               ticker={ticker} compare={compareLines} compareLoading={compareLoading}

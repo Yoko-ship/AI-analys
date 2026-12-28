@@ -8,8 +8,9 @@ import {
   BarSeries, HistogramSeries, CrosshairMode, ColorType, TickMarkType, TrackingModeExitMode,
 } from "lightweight-charts";
 import {
-  readChartTheme, nearestInt, TrendLinePrimitive, PointFigurePrimitive, SegmentsPrimitive, BoxesPrimitive,
+  readChartTheme, nearestInt, PointFigurePrimitive, SegmentsPrimitive, BoxesPrimitive,
 } from "./lwCore.js";
+import { drawingLayer } from "./drawingGestures.js";
 import { RIGHT_GAP, isAtEnd, panRange, restingPlace, takesWheel, wheelFactor, zoomRange } from "./chartZoom.js";
 
 const KINDS = {
@@ -28,7 +29,7 @@ const TO_LAST_MS = 600;
  * and a price pane on one canvas each read in their own unit.
  *
  * spec = {
- *   series: [{ key, kind, pane, data, options, markers, trend, glyphs, segments, boxes, lines, scale }],
+ *   series: [{ key, kind, pane, data, options, markers, glyphs, segments, boxes, lines, scale }],
  *   main: key of the series the crosshair, clicks and the visible range read,
  *   panes: [{ height, title }] for panes 1…n (pane 0 takes the rest),
  *   (a `paneTitles` prop, one entry per sub-pane, overrides a title in place —
@@ -68,10 +69,13 @@ const TO_LAST_MS = 600;
  * reach with `right` on the edge; `controls` is a ref that receives { toLast }.
  * `axis` = { tick(time), title(time) } names the bars under the chart and at the
  * crosshair.
+ *
+ * `drawing` (shared/useChartDrawings.js) is what the reader draws, on a chart with
+ * `explore`: it lies over the main series and changes without rebuilding any.
  */
 export default function LwCanvas({
   spec, height, lang, grid = true, crosshair = true, pan = true, viewKey, initialView = null,
-  resetToken = 0, focus = null, paneTitles = null, preserveTimeOnPrepend = false, followNewBars = false, onHover, onClick, onRange, onReady, overlay = null, explore = null, axis = null, className = "", style, ...rest
+  resetToken = 0, focus = null, paneTitles = null, preserveTimeOnPrepend = false, followNewBars = false, onHover, onClick, onRange, onReady, overlay = null, explore = null, axis = null, drawing = null, className = "", style, ...rest
 }) {
   const boxRef = React.useRef(null);
   const chartRef = React.useRef(null);
@@ -108,6 +112,7 @@ export default function LwCanvas({
     setWheelZooms(held);
   }, []);
   const frameRef = React.useRef(0);
+  const drawingRef = React.useRef(null);
   const hasOverlay = Boolean(overlay);
   const locale = lang === "en" ? "en-US" : "ru-RU";
 
@@ -245,6 +250,8 @@ export default function LwCanvas({
       const scale = el.clientWidth / (rect.width || 1);
       return { x: (clientX - rect.left) * scale, y: (clientY - rect.top) * scale };
     };
+    const layer = exploring ? drawingLayer(el, { pointIn }) : null;
+    drawingRef.current = layer;
     const logicalAt = (range, x) => range.from - 0.5
       + (Math.max(0, Math.min(1, x / (chart.timeScale().width() || 1)))) * (range.to - range.from + 1);
     const plotHeight = () => chart.panes().reduce((sum, pane) => sum + pane.getHeight() + 1, 0);
@@ -494,6 +501,8 @@ export default function LwCanvas({
     return () => {
       cancelAnimationFrame(walk);
       mo.disconnect();
+      layer?.dispose();
+      drawingRef.current = null;
       el.removeEventListener("wheel", onWheel);
       el.removeEventListener("touchstart", onTouchStart, { capture: true });
       el.removeEventListener("touchmove", onTouchMove, { capture: true });
@@ -664,11 +673,6 @@ export default function LwCanvas({
         const m = createSeriesMarkers(api, item.markers);
         live.detach.push(() => m.detach());
       }
-      if (item.trend?.length) {
-        const p = new TrendLinePrimitive(item.trend, th.accent, th.panel);
-        api.attachPrimitive(p);
-        live.detach.push(() => api.detachPrimitive(p));
-      }
       if (item.boxes?.length) {
         const p = new BoxesPrimitive(item.boxes);
         api.attachPrimitive(p);
@@ -688,6 +692,7 @@ export default function LwCanvas({
         const pl = api.createPriceLine({ lineWidth: 1, lineStyle: 2, axisLabelVisible: false, color: th.muted, ...line });
         live.detach.push(() => api.removePriceLine(pl));
       });
+      if (item.key === spec.main && drawingRef.current) live.detach.push(drawingRef.current.attach(api, item.data.map((bar) => bar.time)));
       if (item.scale) chart.priceScale(item.options?.priceScaleId || "right", item.pane || 0).applyOptions(item.scale);
     });
     // A pane has no heading of its own; its name sits in its top-left corner.
@@ -740,6 +745,8 @@ export default function LwCanvas({
       live.series.forEach((api) => chart.removeSeries(api));
     };
   }, [spec, viewKey, height, preserveTimeOnPrepend, followNewBars, exploring, applyInitialView, reportRange]);
+
+  React.useEffect(() => { drawingRef.current?.update(drawing); }, [drawing, themeTick, exploring]);
 
   // A title that follows the view is rewritten on the watermark it already has.
   const paneTitlesKey = (paneTitles || []).join("\u0000");

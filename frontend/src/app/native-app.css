@@ -644,6 +644,15 @@ html.is-native-app {
   }
 }
 
+/* The drawing tools stay with the website, on both charts and either way the
+   phone is held. */
+@media (max-width: 480px), (max-height: 520px) and (orientation: landscape) {
+  .is-native-app [data-testid="company-chart-tools"],
+  .is-native-app .cdt-open {
+    display: none;
+  }
+}
+
 @media (max-width: 760px) {
   /* Order of the overview on a phone: the price story first (chart, then the
      session, valuation and dividends), the issuer's description and registry

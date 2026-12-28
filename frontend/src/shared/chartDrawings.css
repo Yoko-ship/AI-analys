@@ -1,0 +1,55 @@
+/* The drawing tools of the price charts: a column beside the canvas, or one row over it. */
+.cdt-frame { display: flex; }
+.cdt-frame.is-compact { flex-direction: column; }
+.ac-plot > .cdt-frame { position: absolute; inset: 0; }
+.cdt-stage { position: relative; flex: 1 1 0; min-width: 0; }
+.cdt-frame.is-compact > .cdt-stage { flex: 0 0 auto; }
+.cdt { position: relative; z-index: 6; flex: 0 0 auto; border-right: 1px solid var(--border); }
+.cdt-strip { position: relative; display: flex; flex-direction: column; gap: 2px; box-sizing: border-box; height: 100%; padding: 6px 4px; overflow-y: auto; scrollbar-width: none; }
+.cdt:not(.is-row) .cdt-strip { position: absolute; inset: 0; }
+.cdt:not(.is-row) { width: 42px; }
+/* The tab that opens the list of securities stands half over the chart's edge. */
+.advanced-chart:not(.rail-open) .cdt:not(.is-row) { width: 52px; }
+.advanced-chart:not(.rail-open) .cdt:not(.is-row) .cdt-strip { padding-left: 13px; }
+/* A short window: the buttons draw closer before the column starts to scroll. */
+@media (pointer: fine) { .cdt:not(.is-row) .cdt-btn { flex: 0 1 32px; min-height: 25px; } }
+.cdt-strip::-webkit-scrollbar { display: none; }
+.cdt-btn { position: relative; display: inline-grid; place-items: center; flex: 0 0 auto; width: 34px; height: 32px; min-width: 0; padding: 0; border: 1px solid transparent; border-radius: 7px; background: none; color: var(--text-secondary, var(--text-muted)); cursor: pointer; }
+.cdt-btn:hover:not(:disabled, [aria-disabled="true"]) { background: var(--surface-2, rgba(127,127,127,.12)); color: var(--text-primary); }
+.cdt-btn[aria-pressed="true"], .cdt-btn.is-on, .cdt-btn[aria-expanded="true"] { background: var(--accent-light); color: var(--accent); }
+.cdt-btn:disabled, .cdt-btn[aria-disabled="true"] { opacity: .35; cursor: not-allowed; }
+.cdt-btn:focus-visible, .cdt-menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.cdt-btn.has-list::after { content: ""; position: absolute; right: 3px; bottom: 3px; border: solid transparent; border-width: 0 0 5px 5px; border-bottom-color: currentColor; opacity: .7; }
+.cdt-gap { flex: 0 0 1px; margin: 3px 4px; background: var(--border); }
+.cdt-menu { position: absolute; z-index: 2; top: var(--cdt-top); left: calc(100% + 4px); display: flex; flex-direction: column; gap: 2px; box-sizing: border-box; width: max-content; max-width: 260px; max-height: calc(100% - 8px); overflow-y: auto; padding: 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-strong, var(--panel)); box-shadow: 0 12px 34px rgba(0,0,0,.3); }
+.cdt-menu button { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 5px 10px; border: 0; border-radius: 7px; background: none; color: var(--text-primary); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
+.cdt-menu button:hover, .cdt-menu button.is-on { background: var(--accent-light); color: var(--accent); }
+.cdt-menu.is-signs { display: grid; grid-template-columns: repeat(4, 40px); }
+.cdt-menu.is-signs button { justify-content: center; min-height: 40px; padding: 0; font-size: 20px; }
+.cdt-status { position: absolute; z-index: 5; top: 8px; left: 50%; display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: max-content; max-width: calc(100% - 80px); transform: translateX(calc(-50% - 30px)); padding: 6px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-strong, var(--panel)); box-shadow: 0 4px 14px rgba(0,0,0,.18); color: var(--text-primary); font-size: 12px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.ac-legend ~ .cdt-status { top: 38px; }
+.cdt-status button { flex: 0 0 auto; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
+.cdt-text { position: absolute; z-index: 5; top: var(--cdt-y); left: min(var(--cdt-x), calc(100% - 220px)); box-sizing: border-box; width: 210px; height: 34px; transform: translateY(-50%); padding: 0 9px; border: 1px solid var(--accent); border-radius: 7px; background: var(--panel-strong, var(--panel)); color: var(--text-primary); font: inherit; font-size: 14px; font-weight: 600; }
+.cdt-text:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* On a phone one button brings the tools and takes them away. */
+.cdt-open { position: absolute; z-index: 5; top: 6px; right: 66px; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 1px solid var(--border); border-radius: 10px; background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--text-secondary, var(--text-muted)); cursor: pointer; }
+.cdt-open[aria-expanded="true"] { color: var(--accent); }
+.cdt-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cdt.is-row { width: 100%; height: 48px; box-sizing: border-box; border-right: 0; border-bottom: 1px solid var(--border); }
+.cdt.is-row .cdt-strip { flex-direction: row; align-items: center; padding: 3px 4px; overflow: auto hidden; overscroll-behavior-x: contain; }
+.cdt.is-row .cdt-btn { width: 42px; height: 41px; }
+.cdt.is-row .cdt-gap { align-self: stretch; margin: 8px 3px; }
+.cdt.is-row .cdt-menu { top: 100%; left: 4px; right: 4px; display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); width: auto; max-width: none; max-height: min(320px, 46vh); }
+.cdt.is-row .cdt-menu.is-signs { grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); }
+.cdt.is-row .cdt-menu button { min-height: 42px; }
+.cdt-frame.is-compact .cdt-status { left: 6px; top: 6px; max-width: calc(100% - 120px); transform: none; }
+.cdt-frame.is-compact .cdt-status button { min-height: 28px; }
+.cdt-frame.is-compact .cdt-text { font-size: 16px; }
+@media (pointer: coarse) {
+  .cdt:not(.is-row) { width: 50px; }
+  .advanced-chart:not(.rail-open) .cdt:not(.is-row) { width: 60px; }
+  .cdt:not(.is-row) .cdt-btn { width: 42px; height: 40px; }
+  .cdt-menu button { min-height: 42px; }
+}
+/* With a tool in hand a finger draws; two of them still pinch. */
+.lw-canvas.is-drawing { touch-action: none; }
