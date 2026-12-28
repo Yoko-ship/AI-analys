@@ -90,11 +90,21 @@ def _refused(record: dict, period: str) -> set[str]:
     return out | (set(BALANCE) if refuses(record, ends[0]) else set())
 
 
+def _absent_years(data: dict[str, Any], record: dict) -> list[dict[str, Any]]:
+    """Notes on the full years between the table's columns that have none, where
+    the filings differ on the year end: a hole in the table has its reason too
+    (CBSK 2024). A table of quarters has no such years."""
+    years = {int(p) for p in data.get('periods') or [] if re.fullmatch(r'\d{4}', str(p))}
+    return [{'period': day[:4], 'code': 'FILINGS_DIFFER', 'fields': sorted({_names(record).get(f, f) for f in fields})}
+            for day, fields in sorted((record.get('disputed') or {}).items(), reverse=True)
+            if years and day.endswith('-12-31') and min(years) < int(day[:4]) < max(years) and int(day[:4]) not in years]
+
+
 def withhold(data: dict[str, Any], record: dict | None) -> dict[str, Any]:
     """No refused line, and nothing counted from one; a note says why."""
     if not record:
         return data
-    series, notes = data.get('series') or {}, []
+    series, notes = data.get('series') or {}, _absent_years(data, record)
     for period in data.get('periods') or []:
         lines = _refused(record, period)
         gone = {f for f in lines if _values(series, f).get(period) is not None}

@@ -226,3 +226,12 @@ def test_a_ratio_of_a_refused_balance_line_gives_that_reason_and_not_no_data(): 
     assert failed['debt_to_equity']['refuted'] == 'line'
     assert twelve.explain({**cells, 'debt_to_equity': {**gap, 'status': 'not_applicable'}}, record, day)['debt_to_equity']['status'] == 'not_applicable'
     assert twelve.explain(cells, record, '2025-12-31') == cells
+
+
+def test_a_year_missing_from_the_table_says_the_filings_differ():  # CBSK 2024: a hole with no reason
+    record = {'kind': 'industry', 'disputed': {'2024-12-31': ['total_assets'], '2019-12-31': ['total_assets'], '2024-09-30': ['total_assets'], '2025-12-31': ['total_equity']}}
+    note = lambda periods: checked_history.withhold({'periods': periods, 'series': {}}, record).get('data_gaps')
+    assert note(['2025', '2023', '2021']) == [{'period': '2024', 'code': 'FILINGS_DIFFER', 'fields': ['total_assets']},
+                                              {'period': '2025', 'code': 'FILINGS_DIFFER', 'fields': ['total_equity']}], 'neither a year outside the table nor a quarter end'
+    assert [n['period'] for n in note(['2025', '2024', '2023'])] == ['2025', '2024'], 'a year with a column is named once'
+    assert note(['2026Q3', '2024Q1']) is None, 'quarters have no missing years'

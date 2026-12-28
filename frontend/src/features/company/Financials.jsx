@@ -1048,6 +1048,8 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
   // line nought) says so, not that the figures are unavailable.
   const blankYears = absentYears.filter((y) => dataGaps.some((gap) => gap.code === "EMPTY_SOURCE_FILING" && String(gap.period) === String(y)));
   const missingYears = absentYears.filter((y) => !blankYears.includes(y));
+  // …and one whose balance the company's own filings give differently says that.
+  const disputedYears = absentYears.filter((y) => dataGaps.some((gap) => gap.code === "FILINGS_DIFFER" && String(gap.period) === String(y)));
 
   // «Рост г/г» has to be year OVER YEAR, and on this market the column to the
   // left is often not last year. 53 of 100 issuers have a hole in their annual
@@ -1334,6 +1336,11 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
             <> {t(`За ${missingYears.join(", ")} годовые данные недоступны — рост к этим годам не рассчитывается.`,
                   `${missingYears.join(", ")} uchun yillik ma'lumotlar mavjud emas; bu yillarga nisbatan o‘sish hisoblanmaydi.`,
                   `Annual figures are unavailable for ${missingYears.join(", ")} — growth against those years is not calculated.`)}</>
+          )}
+          {!quarterly && disputedYears.length > 0 && (
+            <> {t(`На конец ${disputedYears.join(", ")} в отчётах компании разные суммы баланса, поэтому они не показаны.`,
+                  `${disputedYears.join(", ")} oxiriga kompaniya hisobotlarida balans summalari turlicha, shuning uchun ular ko‘rsatilmagan.`,
+                  `The company's filings give different balance sheet amounts for the end of ${disputedYears.join(", ")}, so they are not shown.`)}</>
           )}
           {!quarterly && blankYears.length > 0 && (
             <> {blankYears.join(", ")}: {gapReason("EMPTY_SOURCE_FILING")} {t("Рост к этим годам не рассчитывается.",
