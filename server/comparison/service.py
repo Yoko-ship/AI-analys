@@ -133,7 +133,7 @@ def options(tickers=(), standard='NSBU', scope='separate'):
 
 def market_rows(securities):
     from server.market.dates import _iso_trade_date
-    from server.terminal.service import class_row
+    from server.market.share_classes import class_row
     listings, quotes = market_store.get_all_listings(), market_store.get_all_quotes()
     rows = {}
     for ticker, security in securities.items():

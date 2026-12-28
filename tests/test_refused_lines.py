@@ -325,8 +325,8 @@ def test_the_year_that_stands_for_the_twelve_months_gives_its_own_reason():  # U
 
 def test_the_comparison_reads_a_share_class_as_the_terminal_does(monkeypatch):  # UZAL, QATT, GRBK: an untraded preferred class left no market value
     from server.comparison import service as comparison
-    from server.terminal import service as terminal
+    from server.market import share_classes
     monkeypatch.setattr(comparison.market_store, 'get_all_listings', lambda: {'AAA': {'isin': 'UZ7000000001', 'last_price': 5.0}})
     monkeypatch.setattr(comparison.market_store, 'get_all_quotes', lambda: {})
-    monkeypatch.setattr(terminal, 'class_row', lambda ticker, security, listing, quotes: {**security, **listing, 'ticker': ticker, 'last_trade_date': '07.12.2026', 'inactive': True})
+    monkeypatch.setattr(share_classes, 'class_row', lambda ticker, security, listing, quotes: {**security, **listing, 'ticker': ticker, 'last_trade_date': '07.12.2026', 'inactive': True})
     assert comparison.market_rows({'AAA': {'name': 'A'}})['AAA'] == {'name': 'A', 'isin': 'UZ7000000001', 'last_price': 5.0, 'ticker': 'AAA', 'last_trade_date': '2026-12-07', 'inactive': True}
