@@ -500,6 +500,25 @@ def test_a_statement_none_of_whose_sums_holds_is_not_shown(isolated_store):
     # A statement with one sum holding is read line by line (BRBN 2024).
 
 
+def test_a_profit_the_form_confirms_stands_in_a_statement_whose_main_sums_fail(isolated_store):
+    # Agrobank 2023 (Openinfo annual 335): 3 = 0 with its amount typed in 3а, and 7з repeats 5е.
+    record(workbook('agba_2023_bank_form.json'), ticker='AGBA', issuer_id='19', year=2023, quarter=0)
+    table = catalogue_cells('AGBA', '19', '2023')
+    shown = {code: table[f'BANK_PL:{code}']['value'] for code in ('1л', '2л', '9', '9а', '10', '11')}
+    assert shown == {'1л': '11309634200', '2л': '9731422266', '9': '752990465', '9а': '2100000', '10': '750890465', '11': '750890465'}
+    # The misplaced amount is no provision, and nothing vouches for the lines it breaks.
+    for code in ('3', '3а', '3б', '4е', '6', '7з'):
+        assert table[f'BANK_PL:{code}'].get('value') is None, code
+
+
+def test_nothing_is_vouched_for_without_a_profit_the_form_confirms(isolated_store):
+    book = workbook('agba_2023_bank_form.json')
+    code_row(book, '9')['cells'][1] = 900000000
+    record(book, ticker='AGBA', issuer_id='19', year=2023, quarter=0)
+    table = catalogue_cells('AGBA', '19', '2023')
+    assert all(cell.get('value') is None for key, cell in table.items() if key.startswith('BANK_PL:') and cell)
+
+
 def bank_line(book, form, code):
     """The filed amount (thousands of UZS) of one bank form line in a fixture workbook."""
     record(book, ticker='PROBE', issuer_id='probe-lines', year=2000, quarter=0)

@@ -44,6 +44,28 @@ def _holds(get, line, plus, minus):
     return abs(got - expected) <= CHECK_TOLERANCE * max(abs(got), abs(expected)) + 1
 
 
+def _vouched(amount, codes):
+    """The lines another sum of the form confirms, in a statement whose main sums all fail.
+
+    Agrobank's 2023 annual (Openinfo 335) types the net interest income a row
+    low (3 = 0, 3а = 1л − 2л) and repeats 5е as 7з, so 3, 6 and 9 all miss
+    their sums, while its profit is struck to the unit: 10 = 9 − 9а, 11 = 10.
+    Those lines are the filing's, and so are a total equal to its own lines and
+    those lines. Without a profit the form confirms there is no statement to
+    read (SQB 2024 filed the row numbers 1…21) and nothing is vouched for.
+    """
+    if not amount('10') or not _holds(amount, '10', ('9',), ('9а',)):
+        return set()
+    lines = {'9', '9а', '10'}
+    if amount('11') == amount('10'):
+        lines.add('11')
+    for total, parts in (*TOTALS, *((line, plus) for line, plus, minus in CONFIRMING if not minus)):
+        parts = tuple(code for code in parts if code in codes)
+        if parts and amount(total) and _holds(amount, total, parts, ()):
+            lines.update((total, *parts))
+    return lines
+
+
 def _built_totals(amount, codes):
     """Totals filed at nought over filled lines, as the sums of those lines.
 
@@ -106,7 +128,8 @@ def checked(rows, prior=None):
     2020's 5е and 9); 7з repeating 5е (AGBA 2023); none, when the next sum
     confirms the line (6 that gives 9); else the line itself. When no sum
     holds at all the statement is not one (SQB 2024 filed the row numbers
-    1…21): every line gives way. ``prior`` is last year's same-date filing
+    1…21): every line gives way but those another sum of the form confirms
+    (`_vouched`). ``prior`` is last year's same-date filing
     (``filed``).
     """
     by_code = {}
@@ -160,8 +183,9 @@ def checked(rows, prior=None):
         if amount(code) and any(amount(code) == amount(o) for o in sources):
             refuse(code, 'LINES_COPIED')
     if verdicts.count(False) >= 2 and True not in verdicts:
+        vouched = _vouched(amount, by_code)
         for code, row in by_code.items():
-            if row[side].get('value') is not None:
+            if row[side].get('value') is not None and code not in vouched:
                 refuse(code, 'STATEMENT_CHECKS_FAILED')
         # The lines refused above are of the same statement: none of its amounts is one.
         for code in [c for c, row in changed.items() if row[side].get('filed_amount') is not None]:
