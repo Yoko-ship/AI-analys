@@ -138,7 +138,9 @@ def market_rows(securities):
     rows = {}
     for ticker, security in securities.items():
         row = class_row(ticker, security, listings.get(ticker), quotes)
-        rows[ticker] = {**row, 'last_trade_date': _iso_trade_date(row.get('last_trade_date'))}
+        day = _iso_trade_date(row.get('last_trade_date'))
+        # A price of no known day is not set beside dated ones (UTHK, MXUS).
+        rows[ticker] = {**row, 'last_trade_date': day, **({} if day else {'last_price': None})}
     return rows
 
 

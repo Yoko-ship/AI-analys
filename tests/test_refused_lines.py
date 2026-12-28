@@ -330,3 +330,5 @@ def test_the_comparison_reads_a_share_class_as_the_terminal_does(monkeypatch):  
     monkeypatch.setattr(comparison.market_store, 'get_all_quotes', lambda: {})
     monkeypatch.setattr(share_classes, 'class_row', lambda ticker, security, listing, quotes: {**security, **listing, 'ticker': ticker, 'last_trade_date': '07.12.2026', 'inactive': True})
     assert comparison.market_rows({'AAA': {'name': 'A'}})['AAA'] == {'name': 'A', 'isin': 'UZ7000000001', 'last_price': 5.0, 'ticker': 'AAA', 'last_trade_date': '2026-12-07', 'inactive': True}
+    monkeypatch.setattr(share_classes, 'class_row', lambda ticker, security, listing, quotes: {'last_price': 314.0, 'last_trade_date': None})
+    assert comparison.market_rows({'AAA': {}})['AAA']['last_price'] is None, 'a price of no known day is not compared'
