@@ -103,7 +103,7 @@ async def _catalog_warm_once() -> None:
     """Have the multiples, the market table, the peer pack and the quality list ready before
     anyone opens a tab that reads them, and rebuild whichever fell behind."""
     from server.bonds import prepared as bonds
-    from server.catalog import issuer_service, peer_pack
+    from server.catalog import compare_ready, issuer_service, peer_pack
     from server.company import chart_events, summaries
     from server.comparison import prepared as comparison
     from server.market import multiples
@@ -114,7 +114,8 @@ async def _catalog_warm_once() -> None:
 
     for name, read in (("figures", lambda: asyncio.to_thread(version.refresh)), ("multiples", multiples.prepare), ("news", news.prepare), ("bond list", bonds.prepare),
                        ("market table", market_table.aread), ("peer pack", peer_pack.abuild),
-                       ("quality list", issuer_service.aregistry), ("comparison", comparison.prepare), ("chart badges", chart_events.prepare),
+                       ("quality list", issuer_service.aregistry), ("peer comparisons", lambda: asyncio.to_thread(compare_ready.keep_ready)),
+                       ("comparison", comparison.prepare), ("chart badges", chart_events.prepare),
                        ("short analyses", summaries.prepare),
                        ("full analyses", lambda: asyncio.to_thread(reads.keep_ready))):
         try:

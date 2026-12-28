@@ -62,6 +62,47 @@ def test_an_editors_correction_is_never_shown_late(news, monkeypatch):
     assert client.get('/api/news/feed').json()['items'][0]['id'] == 2
 
 
+@pytest.fixture
+def ticker_news(monkeypatch):
+    calls, state = [], {'stories': 'same', 'decisions': 0}
+    monkeypatch.setattr(news_store, 'get_news_for_ticker',
+                        lambda ticker, **asked: calls.append((ticker, asked)) or [{'id': len(calls), 'title': 't'}])
+    monkeypatch.setattr(news_store, 'get_news_sentiment', lambda ticker, **_: {'ticker': ticker, 'count': 1})
+    monkeypatch.setattr(news_store, 'feed_state', lambda: state['stories'])
+    monkeypatch.setattr(news_store, 'decisions', lambda: state['decisions'])
+    return calls, state
+
+
+def test_a_companys_news_is_read_once_while_no_story_changed(ticker_news):
+    calls, _ = ticker_news
+    first = client.get('/api/news/ticker/hmkb?limit=30&days=90')
+    again = client.get('/api/news/ticker/HMKB')
+    assert first.status_code == 200 and first.json() == again.json() and len(calls) == 1
+    assert first.json()['ticker'] == 'HMKB' and first.json()['count'] == 1 and first.json()['sentiment']['count'] == 1
+    assert first.headers.get('x-max-age') == '60' or 'max-age=60' in (first.headers.get('cache-control') or '')
+    client.get('/api/news/ticker/SQBN')
+    assert [ticker for ticker, _ in calls] == ['HMKB', 'SQBN']
+
+
+def test_a_new_story_or_an_editors_decision_shows_in_a_companys_news_at_once(ticker_news):
+    calls, state = ticker_news
+    shown = lambda: client.get('/api/news/ticker/HMKB').json()['items'][0]['id']  # noqa: E731
+    assert shown() == 1
+    state['stories'] = 'a story later'
+    assert shown() == 2
+    state['decisions'] = 1
+    assert shown() == 3
+
+
+def test_other_questions_about_a_companys_news_are_answered_directly(ticker_news):
+    calls, _ = ticker_news
+    for _ in range(2):
+        client.get('/api/news/ticker/HMKB?limit=5')
+        client.get('/api/news/ticker/HMKB?exclude_news_id=7')
+    assert [asked['limit'] for _, asked in calls] == [5, 30, 5, 30]
+    assert calls[1][1]['exclude_news_id'] == 7
+
+
 def test_every_write_to_the_news_moves_its_state(tmp_path, monkeypatch):
     monkeypatch.setenv('CATALOG_DB_PATH', str(tmp_path / 'news.db'))
     story = {'url': 'https://e.uz/1', 'source': 'E', 'source_id': 'e', 'lang': 'ru', 'title': 'Новость',

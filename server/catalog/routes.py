@@ -843,14 +843,6 @@ def _issuer_ccy(ccy: str) -> str:
     return ccy
 
 
-async def _issuer_market():
-    """Today's market multiples by ticker, and a digest of the figures the page uses."""
-    from server.catalog import issuer_service
-    from server.terminal import market_table
-    market = issuer_service.market_map(await market_table.aread())
-    return market, issuer_service.market_digest(market)
-
-
 def _issuer_errors(label: str, ticker: str):
     from server.catalog import issuer_service, usd_rates
 
@@ -889,16 +881,12 @@ async def api_catalog_issuer_quarters(ticker: str, ccy: str = "UZS") -> dict[str
 
 
 @router.get("/api/catalog/issuer/{ticker}/compare", dependencies=[Depends(http.fresh_for(300))])
-async def api_catalog_issuer_compare(ticker: str, ccy: str = "UZS", market: bool = False) -> dict[str, Any]:
+async def api_catalog_issuer_compare(ticker: str, request: Request, ccy: str = "UZS", market: bool = False) -> Response:
     """The issuer among its peers for every period; `market` adds today's multiples."""
-    from server.catalog import issuer_service, peer_pack
+    from server.catalog import compare_ready
     ccy = _issuer_ccy(ccy)
     with _issuer_errors("compare", ticker):
-        rows, digest = {}, ""
-        if market:
-            rows, digest = await _issuer_market()
-        await peer_pack.abuild()  # waited for here, where waiting holds no thread
-        return http._json_safe(await asyncio.to_thread(issuer_service.compare, ticker, ccy, rows, digest))
+        return http._etag_bytes(request, await compare_ready.compare(ticker, ccy, market), max_age=300)
 
 
 @router.get("/api/catalog/issuer/{ticker}/calculation-checks", dependencies=[Depends(http.fresh_for(300))])

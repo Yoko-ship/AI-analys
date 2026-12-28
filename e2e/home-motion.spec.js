@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { slowFrames, slowMotion, stepsOf } from './helpers/motion.js';
 import { setupGuestLanding } from './landing-summary.js';
 
 // Home page specification of 18.12.2026: what moves, and how, when the reader
@@ -7,36 +8,33 @@ import { setupGuestLanding } from './landing-summary.js';
 const reader = { id: 9, full_name: 'Reader', email: 'reader@example.uz' };
 const stocks = ['UZTL', 'HMKB'].map(ticker => ({ ticker, name: ticker, sector: 'finance', price: 100, change_percent: 1, volume: 1000, turnover: 1e6, type: 'stock' }));
 
-// Values of `read()` on every frame for `ms` after `act()`.
-async function everyFrame(page, read, act, ms = 900) {
-  await page.evaluate(([source, ms]) => {
-    const read = new Function(`return (${source})()`);
-    window.frames_ = [];
-    const end = performance.now() + ms;
-    const tick = () => { window.frames_.push(read()); if (performance.now() < end) requestAnimationFrame(tick); };
-    requestAnimationFrame(tick);
-  }, [read.toString(), ms]);
-  await act();
-  await page.waitForTimeout(ms + 100);
-  return page.evaluate(() => window.frames_);
-}
-
-test('the tab highlight glides on, also when the choice changes the size of its group', async ({ page }) => {
+for (const late of [0, 9000]) test(`the tab highlight glides on, also when the choice changes the size of its group${late ? ', on a computer that draws the page 9 s late and 6 frames a second' : ''}`, async ({ page }) => {
+  test.setTimeout(90_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript(() => { localStorage.setItem('uz_stock_analyzer_token', 'x'); sessionStorage.setItem('uz_sponsor_seen', '1'); });
-  await page.route('**/api/**', route => {
+  if (late) await slowFrames(page, 150);
+  await page.route('**/api/**', async route => {
     const path = new URL(route.request().url()).pathname;
+    if (late && path === '/api/auth/me') await new Promise(resolve => setTimeout(resolve, late));
     return route.fulfill({ json: path === '/api/auth/me' ? { user: reader } : path === '/api/market/stocks' ? { stocks } : { ok: true } });
   });
   await page.goto('/market');
   const group = page.locator('.market-type-control');
+  // The page is drawn first, on a busy computer 10 s after it loaded; the highlight has its own time from there.
+  await expect(group).toBeVisible({ timeout: 45_000 });
   await expect(group.locator('.uzt-glide')).toBeAttached();
-  const where = () => getComputedStyle(document.querySelector('.market-type-control .uzt-glide')).left;
+  await slowMotion(page);
+  const highlight = '.market-type-control .uzt-glide', left = () => page.locator(highlight).evaluate(el => parseFloat(getComputedStyle(el).left));
+  const atStocks = await left();
   // Акции → Облигации leaves the filter bar with fewer controls and the group resized.
-  const toBonds = await everyFrame(page, where, () => group.getByRole('button', { name: 'Облигации' }).click(), 600);
-  expect(new Set(toBonds).size).toBeGreaterThan(5);
-  const toStocks = await everyFrame(page, where, () => group.getByRole('button', { name: 'Акции' }).click(), 600);
-  expect(new Set(toStocks).size).toBeGreaterThan(5);
+  await group.getByRole('button', { name: 'Облигации' }).click();
+  const toBonds = await stepsOf(page, highlight, 'left');
+  expect(new Set(toBonds).size, `glides through ${toBonds}`).toBeGreaterThan(5);
+  expect(await left()).toBeGreaterThan(atStocks + 20);
+  await group.getByRole('button', { name: 'Акции' }).click();
+  const toStocks = await stepsOf(page, highlight, 'left');
+  expect(new Set(toStocks).size, `glides through ${toStocks}`).toBeGreaterThan(5);
+  expect(await left()).toBe(atStocks);
 });
 
 test('Back opens the page left at its top, as every page change does', async ({ page }) => {

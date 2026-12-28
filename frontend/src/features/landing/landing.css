@@ -11,16 +11,16 @@
   --ln-display: Unbounded, system-ui, sans-serif; --ln-body: Onest, system-ui, sans-serif;
   --ln-pad: max(clamp(20px, 5vw, 72px), (100vw - 1600px) / 2);
 }
-/* Day: the sand of the square under a clear sky, with ink dark enough for small print. */
+/* Day: the square under a clear sky on the site's own white, with ink dark enough for small print. */
 html[data-theme="light"] .view-main {
-  --ln-night: #f5f1e8; --ln-card: #fffdf8; --ln-card-rgb: 255, 253, 248; --ln-shade: 245, 241, 232; --ln-ink: 28, 24, 48;
+  --ln-night: #ffffff; --ln-card: #ffffff; --ln-card-rgb: 255, 255, 255; --ln-shade: 255, 255, 255; --ln-ink: 28, 24, 48;
   --ln-violet: #5a4bd6; --ln-violet-hover: #4a3cc4; --ln-violet-soft: #5a4bd6; --ln-turq: #1f8f83; --ln-sand: #a9802f; --ln-clay: #b8432f;
   --ln-text: #1c1830; --ln-muted: #575170; --ln-line: rgba(var(--ln-ink), .12); --ln-line-2: rgba(var(--ln-ink), .22);
   --ln-drop: 0 30px 40px rgba(70, 50, 20, .28); --ln-note-veil: .8; /* the sunlit tiles behind the note are busier */
 }
 /* Against theme.css, which paints the body with !important. */
 html[data-theme]:has(.view-main), html[data-theme]:has(.view-main) body { background: #0c0a13 !important; color-scheme: dark; }
-html[data-theme="light"]:has(.view-main), html[data-theme="light"]:has(.view-main) body { background: #f5f1e8 !important; color-scheme: light; }
+html[data-theme="light"]:has(.view-main), html[data-theme="light"]:has(.view-main) body { background: #ffffff !important; color-scheme: light; }
 .view-main .content { padding: 0; gap: 0; }
 .view-main .content > .landing-view { animation: none; } /* a transform here would unfix the photo */
 
@@ -92,7 +92,7 @@ html:not(.js) :is(.landing-awaiting, .landing-leader) { display: none; } /* they
 /* Each layer stacks on its own, so the day's shades stay under the night. */
 .lp-layer, .lp-frame { overflow: hidden; }
 .lp-layer { isolation: isolate; }
-.lp-layer-day { --ln-shade: 245, 241, 232; --ln-night: #f5f1e8; background: #f5f1e8; }
+.lp-layer-day { --ln-shade: 255, 255, 255; --ln-night: #ffffff; background: #ffffff; }
 .lp-layer-night {
   --ln-shade: 12, 10, 19; --ln-night: #0c0a13; background: #0c0a13;
   -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 40%, transparent 60%, transparent 100%);
@@ -137,7 +137,7 @@ html:not([data-theme="light"]) .lp-layer-night { -webkit-mask-position: 0 0; mas
     linear-gradient(180deg, rgba(var(--ln-shade), .6) 0%, rgba(var(--ln-shade), 0) 26%, rgba(var(--ln-shade), 0) 64%, rgba(var(--ln-shade), .75) 100%);
 }
 @media (min-width: 641px) {
-  /* The day photo is softened, and its sky and square fade into the cream page. */
+  /* The day photo is softened, and its sky and square fade into the white page. */
   .landing-photo .lp-day { filter: saturate(.82) brightness(1.03); }
   .lp-layer-day .lp-frame::after {
     background:

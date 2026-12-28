@@ -5,8 +5,8 @@
  *
  * Every figure is computed by the server (server/catalog/issuer_*.py) for
  * every period at once: /view for the issuer's own tabs, /compare for its
- * peers (read when a comparing tab first opens), /dividends for «Дивиденды»,
- * issuer-registry for the list under «Качество данных».
+ * peers, /dividends for «Дивиденды», issuer-registry for the list under
+ * «Качество данных». What the other tabs need is read ahead (useReadAhead).
  * Changing the year or the scale asks the server nothing; changing the
  * currency reads the dollar version once.
  */
@@ -18,6 +18,7 @@ import { sectorLabel } from '../../../shared/marketCopy.jsx';
 import { useScreenData } from '../terminal/TerminalPanels.jsx';
 import { offered, useCatalogFunctions } from '../../../lib/siteSwitches.js';
 import { reportScreenLoad } from '../../../lib/terminalJournal.js';
+import { canPreload, preloadWhenIdle } from '../../../lib/preloadViews.js';
 import { BankBS, BankOverview, BankPL, BankPeers } from './BankTabs.jsx';
 import { PeersTab, RatioTab } from './CompareTabs.jsx';
 import { DividendsTab, NewsTab, QualityTab, ReportsTab, ValuationTab, badgeBlocking, badgeCount } from './ExtraTabs.jsx';
@@ -34,6 +35,7 @@ const YEAR_KEY = 'uz_catalog_period', UNIT_KEY = 'uz_catalog_unit', CCY_KEY = 'u
 const PHONE = '(max-width: 620px)';
 
 const issuerUrl = (ticker, what, params = {}) => `/api/catalog/issuer/${encodeURIComponent(ticker)}/${what}${Object.keys(params).length ? `?${new URLSearchParams(params)}` : ''}`;
+const newsUrl = ticker => `/api/news/ticker/${encodeURIComponent(ticker)}?limit=30&days=90`;
 const status = error => Number(/HTTP (\d{3})/.exec(error?.message || '')?.[1]) || 0;
 const urlParam = name => new URL(window.location.href).searchParams.get(name);
 function writeParams(values) {
@@ -66,7 +68,7 @@ export function useMedia(query) {
  * under them, as every read of this page must be.
  */
 function useServerRead(url, { ticker, func }) {
-  const { read, version } = useCatalogRequests();
+  const { read, peek, version } = useCatalogRequests();
   const [attempt, setAttempt] = React.useState(0);
   const [state, setState] = React.useState({});
   React.useEffect(() => {
@@ -74,7 +76,8 @@ function useServerRead(url, { ticker, func }) {
     let alive = true;
     const startedAt = performance.now();
     const report = failure => reportScreenLoad({ ticker, func, form: 'NSBU', startedAt, ...failure });
-    setState(s => ({ url, loading: true, prev: s.data ? { url: s.url, data: s.data } : s.prev || null }));
+    const kept = peek(url);
+    setState(s => kept ? { url, data: kept } : ({ url, loading: true, prev: s.data ? { url: s.url, data: s.data } : s.prev || null }));
     read(url)
       .then(data => { if (alive) { setState({ url, data }); report(); } })
       .catch(error => {
@@ -84,8 +87,32 @@ function useServerRead(url, { ticker, func }) {
         if (![401, 403, 404].includes(status(error))) report({ error: error.message, errorId: error.errorId });
       });
     return () => { alive = false; };
-  }, [url, read, version, attempt, ticker, func]);
-  return { ...(state.url === url ? state : { loading: !!url }), retry: () => setAttempt(n => n + 1) };
+  }, [url, read, peek, version, attempt, ticker, func]);
+  // An answer already here is drawn at once, not after a placeholder.
+  const kept = url && state.url !== url ? peek(url) : null;
+  return { ...(state.url === url ? state : kept ? { url, data: kept } : { loading: !!url }), retry: () => setAttempt(n => n + 1) };
+}
+
+// How long a reader stays on a settled page before the other tabs are read.
+const SETTLED_MS = 1000;
+
+/**
+ * What the tabs nobody has opened yet will ask for, read one after another
+ * while the browser is idle, so that their first click finds the answer. It
+ * waits for the open tab's own reads (`settled`), stops when the addresses
+ * change, and says nothing of a failure: opening the tab asks again.
+ */
+function useReadAhead(urls, settled) {
+  const { read, peek, version } = useCatalogRequests();
+  const wanted = urls.join(' ');
+  React.useEffect(() => {
+    if (!settled) return undefined;
+    let stop = () => {};
+    const timer = setTimeout(() => {
+      stop = preloadWhenIdle(wanted.split(' ').map(url => ({ preload: async () => { if (!peek(url)) await read(url); } })));
+    }, SETTLED_MS);
+    return () => { clearTimeout(timer); stop(); };
+  }, [wanted, settled, read, peek, version]);
 }
 
 /**
@@ -201,10 +228,22 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
 
   const aiReport = useScreenData(co && tab === 'SUM' && co.kind !== 'bank' ? `/api/v1/issuers/${encodeURIComponent(ticker)}/ai-report?standard=nsbu&scope=separate&lang=${lang()}` : null, { ticker, func: 'SUM', form: 'NSBU' });
   const divState = useScreenData(co && (tab === 'DVD' || tab === 'FV') ? issuerUrl(ticker, 'dividends') : null, { ticker, func: 'DVD', form: 'NSBU' });
-  const news = useScreenData(co && tab === 'CN' ? `/api/news/ticker/${encodeURIComponent(ticker)}?limit=30&days=90` : null, { ticker, func: 'CN', form: 'NSBU' });
+  const news = useScreenData(co && tab === 'CN' ? newsUrl(ticker) : null, { ticker, func: 'CN', form: 'NSBU' });
   // Every read below waits for the page to be known as industrial or bank:
   // the old screens that other templates keep make their own requests.
   const valuation = useValuation(ticker, !!co && tab === 'FV');
+
+  const { read } = useCatalogRequests();
+  const comparison = issuerUrl(ticker, 'compare', { ccy: shownCcy }), pricedComparison = issuerUrl(ticker, 'compare', { ccy: shownCcy, market: 'true' });
+  const waits = [[needPeers, cmp.data || cmp.error], [tab === 'SUM' && co?.kind !== 'bank', aiReport.data || aiReport.error],
+    [tab === 'DVD' || tab === 'FV', divState.data || divState.error], [tab === 'CN', news.data || news.error], [tab === 'FV', valuation && !valuation.loading]];
+  useReadAhead([issuerUrl(ticker, 'dividends'), newsUrl(ticker), comparison], hasData && !view.loading && waits.every(([asked, came]) => !asked || !!came));
+  /** The reader is heading for a tab: ask for what it needs before the click lands. */
+  const approach = code => {
+    if (!co || !canPreload(navigator.connection)) return;
+    const needs = NEEDS_PEERS.has(code) ? [comparison, pricedComparison] : code === 'DVD' ? [issuerUrl(ticker, 'dividends')] : code === 'CN' ? [newsUrl(ticker)] : [];
+    needs.forEach(url => read(url).catch(() => {}));
+  };
 
   const go = code => { if (code !== tab) onFunc(code); const s = sectionOf(code); if (SECTIONS[s]?.tabs) setSectionTabs(x => ({ ...x, [s]: code })); };
   const openIssuer = x => { onOpenIssuer(x); window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); };
@@ -229,7 +268,7 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
   const count = badgeCount(badge, co, co && grid);
   const dqColor = badgeBlocking(badge, co, co && grid) ? 'var(--danger)' : '#d6a35e';
   const tabs = <nav className="tabs" role="tablist" aria-label={t('Разделы эмитента')}>
-    {offered(TABS.map(([code, l]) => ({ code, l })), access).map(({ code: k, l }) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`tab ${tab === k ? 'on' : ''}`} onClick={() => go(k)}>{t(l)}</button>)}
+    {offered(TABS.map(([code, l]) => ({ code, l })), access).map(({ code: k, l }) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`tab ${tab === k ? 'on' : ''}`} onPointerEnter={() => approach(k)} onPointerDown={() => approach(k)} onFocus={() => approach(k)} onClick={() => go(k)}>{t(l)}</button>)}
     <button type="button" role="tab" aria-selected={tab === 'DQ'} className={`dq ${tab === 'DQ' ? 'on' : ''}`} onClick={() => go('DQ')} title={t('Качество данных')}>{t('Качество данных')}{count > 0 && <i className="dqn" style={{ '--dc': dqColor }} aria-label={`${count} ${tn(count, 'замечание', 'замечания', 'замечаний')}`}>{count}</i>}</button>
   </nav>;
   const ccySwitch = <span className="seg ccy" role="group" aria-label={t('Валюта')}>{['UZS', 'USD'].map(c => <button key={c} type="button" className={ccy === c ? 'on' : ''} aria-pressed={ccy === c} aria-busy={ccy === c && ccy !== shownCcy ? true : undefined} onClick={() => setCcy(c)}>{c}</button>)}</span>;

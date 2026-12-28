@@ -90,6 +90,27 @@ async def aread(*, limit: int = 60, days: int = 30, type: str | None = None, ord
                            include_publishers, region, include_regions).aget(state, news_store.decisions())
 
 
+# What the company's «Новости» asks for (IssuerPage.jsx, TerminalPanels.jsx).
+TICKER_LIMIT, TICKER_DAYS = 30, 90
+
+
+def ticker_answer(ticker: str, limit: int = TICKER_LIMIT, days: int = TICKER_DAYS, exclude_news_id: int | None = None) -> dict[str, Any]:
+    """One company's news and their coverage-weighted tone. Blocking."""
+    items = news_store.get_news_for_ticker(ticker, limit=limit, days=days, exclude_news_id=exclude_news_id)
+    return {"ok": True, "ticker": ticker, "count": len(items), "items": items,
+            "sentiment": news_store.get_news_sentiment(ticker, days=days), "disclaimer": NEWS_DISCLAIMER}
+
+
+_tickers = LastGoodByRequest(lambda ticker: http._json_bytes(ticker_answer(ticker)), most=128, max_age=MAX_AGE_S)
+
+
+async def aticker(ticker: str) -> bytes:
+    """One company's news as its page asks for them. Made in some 20 ms, so a
+    new story is waited for and never shown late."""
+    state = await asyncio.to_thread(news_store.feed_state)
+    return await _tickers.of(ticker).aget(floor=(state, news_store.decisions()))
+
+
 async def prepare() -> None:
     for asked in OPENED:
         await aread(**asked)
@@ -97,3 +118,4 @@ async def prepare() -> None:
 
 def clear() -> None:
     _lists.clear()
+    _tickers.clear()

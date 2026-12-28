@@ -428,19 +428,18 @@ async def api_news_reaction(news_id: int, max_tickers: int = 3) -> dict[str, Any
 @router.get("/api/news/ticker/{ticker}", dependencies=[Depends(http.fresh_for(60))])
 async def api_news_ticker(
     ticker: str,
-    limit: int = 30,
-    days: int = 90,
+    request: Request,
+    limit: int = prepared.TICKER_LIMIT,
+    days: int = prepared.TICKER_DAYS,
     exclude_news_id: int | None = None,
-) -> dict[str, Any]:
+) -> Response:
     """Per-issuer news + coverage-weighted background tone (the §3.4 info dimension)."""
-    loop = asyncio.get_running_loop()
-    items = await loop.run_in_executor(
-        None, partial(news_store.get_news_for_ticker, ticker, limit=limit, days=days,
-                      exclude_news_id=exclude_news_id))
-    sentiment = await loop.run_in_executor(
-        None, partial(news_store.get_news_sentiment, ticker, days=days))
-    return http._json_safe({"ok": True, "ticker": ticker.upper(), "count": len(items),
-                       "items": items, "sentiment": sentiment, "disclaimer": NEWS_DISCLAIMER})
+    ticker = ticker.strip().upper()
+    if (limit, days, exclude_news_id) == (prepared.TICKER_LIMIT, prepared.TICKER_DAYS, None):
+        body = await prepared.aticker(ticker)
+    else:
+        body = await asyncio.to_thread(lambda: http._json_bytes(prepared.ticker_answer(ticker, limit, days, exclude_news_id)))
+    return http._etag_bytes(request, body, max_age=60)
 
 
 @router.post("/api/admin/news")

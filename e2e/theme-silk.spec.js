@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { slowFrames, slowMotion, stepsOf } from './helpers/motion.js';
 import { setupGuestLanding } from './landing-summary.js';
 
 // Acceptance of 25.12.2026: А.2 a day and night switch in the header, А.3 the silk
@@ -7,27 +8,32 @@ import { setupGuestLanding } from './landing-summary.js';
 const html = page => page.locator('html');
 const themeSwitch = page => page.locator('header.topbar .theme-switch');
 
-/** What the screen showed on every frame while `act` changed the theme. */
+/** What the screen showed on every frame while `act` changed the theme, for `ms` after it
+ * and until the cloth has gone: on a busy computer both the press and the cloth take longer. */
 async function watch(page, act, ms = 1700) {
-  await page.evaluate(ms => {
+  await page.evaluate(() => {
     const seen = window.seen_ = [], from = performance.now();
+    window.until_ = Infinity;
     const tick = () => {
       const cloth = document.querySelector('.silk'), item = document.querySelector('header.topbar .topbar-nav-btn:not(.active)');
       seen.push({ at: performance.now() - from, theme: document.documentElement.dataset.theme,
         cloths: document.querySelectorAll('.silk').length, cover: cloth ? Number(getComputedStyle(cloth).opacity) : 0,
         colour: getComputedStyle(item).color });
-      if (performance.now() - from < ms) requestAnimationFrame(tick);
+      if (cloth || performance.now() < window.until_) requestAnimationFrame(tick);
+      else window.until_ = null;
     };
     requestAnimationFrame(tick);
-  }, ms);
+  });
   await act();
-  await page.waitForTimeout(ms + 100);
+  await page.evaluate(ms => { window.until_ = performance.now() + ms; }, ms);
+  await page.waitForFunction(() => window.until_ === null);
   return page.evaluate(() => window.seen_);
 }
 
-for (const path of ['/', '/feedback']) {
-  test(`the switch changes the theme under the silk at ${path}`, async ({ page }) => {
+for (const [path, frame] of [['/', 0], ['/feedback', 0], ['/feedback', 250]]) {
+  test(`the switch changes the theme under the silk at ${path}${frame ? `, with ${frame} ms to a frame` : ''}`, async ({ page }) => {
     await setupGuestLanding(page, { theme: 'light' });
+    if (frame) await slowFrames(page, frame);
     await page.goto(path);
     const button = themeSwitch(page);
     await expect(button).toHaveAccessibleName('Тёмная тема');
@@ -103,9 +109,11 @@ test('with less motion the theme changes at once, without a cloth', async ({ pag
   await expect(html(page)).toHaveAttribute('data-theme', 'dark');
 });
 
-for (const path of ['/', '/feedback']) {
-  test(`after 40px of scrolling the header shrinks from 64 to 54px at ${path}, and the page does not move`, async ({ page }) => {
+for (const [path, frame] of [['/', 0], ['/feedback', 0], ['/feedback', 150]]) {
+  test(`after 40px of scrolling the header shrinks from 64 to 54px at ${path}, and the page does not move${frame ? `, with ${frame} ms to a frame` : ''}`, async ({ page }) => {
+    if (frame) test.setTimeout(90_000);
     await setupGuestLanding(page, { height: 420 });
+    if (frame) await slowFrames(page, frame);
     await page.goto(path);
     const header = page.locator('header.topbar'), height = () => header.evaluate(bar => bar.getBoundingClientRect().height);
     await expect.poll(height).toBe(64);
@@ -114,16 +122,17 @@ for (const path of ['/', '/feedback']) {
     await page.evaluate(() => scrollTo(0, 40));
     await page.waitForTimeout(500);
     expect(await height()).toBe(64);
-    const seen = await page.evaluate(() => new Promise(resolve => {
-      const bar = document.querySelector('header.topbar'), seen = [], from = performance.now();
-      const tick = () => { seen.push(bar.getBoundingClientRect().height); performance.now() - from < 700 ? requestAnimationFrame(tick) : resolve(seen); };
-      scrollTo(0, 60); requestAnimationFrame(tick);
-    }));
-    expect(new Set(seen).size).toBeGreaterThan(4);
-    expect(seen.at(-1)).toBe(54);
+    await slowMotion(page);
+    await page.evaluate(() => scrollTo(0, 60));
+    await expect(html(page)).toHaveAttribute('data-header-small', /.*/);
+    const seen = await stepsOf(page, 'header.topbar', 'height');
+    expect(new Set(seen).size, `shrinks through ${seen}`).toBeGreaterThan(4);
+    expect(await height()).toBe(54);
     expect(await place()).toBe(before);
     await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--topbar-h').trim())).toBe('54px');
     await page.evaluate(() => scrollTo(0, 0));
+    await expect(html(page)).not.toHaveAttribute('data-header-small', /.*/);
+    await stepsOf(page, 'header.topbar', 'height');
     await expect.poll(height).toBe(64);
     await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--topbar-h').trim())).toBe('64px');
   });

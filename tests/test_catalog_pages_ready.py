@@ -87,6 +87,107 @@ def test_pages_drawn_while_a_filing_arrived_are_not_kept_for_the_new_state(site,
     assert svc._ready[0] == 'monday'
 
 
+# ----------------------------------------------------------- the comparison
+@pytest.fixture
+def compared(site, monkeypatch, authenticated_reader):
+    """The comparison's route over the two issuers, with today's prices and every calculation noted."""
+    import api
+    from fastapi.testclient import TestClient
+    import catalogue.version as version
+    from server.catalog import issuer_compare
+    from server.metrics import base
+    from server.terminal import market_table
+    state = {**site, 'figures': 'monday', 'decision': '', 'pe': 5, 'made': []}
+    real = issuer_compare.compare_view
+
+    def compare_view(co, sector, group, sectors, market, cbu):
+        if state.get('hold'):
+            state['hold'].wait(5)
+        state['made'].append((co.ticker, bool(market)))
+        return real(co, sector, group, sectors, market, cbu)
+    monkeypatch.setattr(issuer_compare, 'compare_view', compare_view)
+    monkeypatch.setattr(version, 'recent', lambda: _figures(state['figures']))
+    monkeypatch.setattr(version, 'reviews', lambda: state['decision'])
+    monkeypatch.setattr(peer_pack, 'current', lambda: peer_pack.build())
+    monkeypatch.setattr(base, 'current', lambda: {})
+    monkeypatch.setattr(base, 'read', lambda: {})
+    tables = {}
+    monkeypatch.setattr(market_table, 'peek', lambda: tables.setdefault(
+        state['pe'], {'rows': [{'ticker': 'HMKB', 'pe': state['pe']}, {'ticker': 'ABKZ', 'pe': 7}]}))
+    client = TestClient(api.app)
+    yield lambda ticker='HMKB', **asked: client.get(f'/api/catalog/issuer/{ticker}/compare', params=asked), state
+
+
+def _pe(answer):
+    body = answer.json()
+    return body['years'][str(body['live'])]['at']['HMKB']['pe']
+
+
+def test_a_comparison_is_ready_before_its_first_reader(compared):
+    from server.catalog import compare_ready
+    read, state = compared
+    compare_ready.keep_ready()
+    assert sorted(state['made']) == [('ABKZ', False), ('HMKB', False)]
+    state['made'].clear()
+    for ticker in ('ABKZ', 'hmkb'):
+        answer = read(ticker)
+        assert answer.status_code == 200 and answer.json() == json.loads(json.dumps(svc.compare(ticker)))
+        assert 'max-age=300' in (answer.headers.get('cache-control') or '') or answer.headers.get('x-max-age') == '300'
+    assert state['made'] == [('ABKZ', False), ('HMKB', False)], 'only the exact answer it is checked against'
+
+
+def test_a_pass_that_finds_nothing_new_makes_nothing_and_one_pass_is_limited(compared):
+    from server.catalog import compare_ready
+    _, state = compared
+    compare_ready.keep_ready(budget_s=0)
+    assert state['made'] == []
+    compare_ready.keep_ready()
+    compare_ready.keep_ready()
+    assert len(state['made']) == 2
+    state['figures'] = 'tuesday'
+    compare_ready.keep_ready()
+    assert len(state['made']) == 4, 'and the next filing is read in before anyone asks'
+
+
+def test_a_new_price_keeps_nobody_waiting_and_is_calculated_once(compared):
+    import threading
+    import time
+    read, state = compared
+    assert _pe(read(market='true')) == 5
+    read()
+    state['made'].clear()
+    state['hold'], state['pe'] = threading.Event(), 6
+    assert [_pe(read(market='true')) for _ in range(3)] == [5, 5, 5], 'the kept answer while the next is made'
+    state['hold'].set()
+    deadline = time.monotonic() + 5
+    while _pe(read(market='true')) != 6 and time.monotonic() < deadline:
+        time.sleep(.01)
+    assert _pe(read(market='true')) == 6
+    read()
+    assert state['made'] == [('HMKB', True)], 'a price changes no comparison without prices'
+
+
+def test_a_withdrawn_figure_is_never_compared_late(compared):
+    read, state = compared
+    read()
+    state['decision'] = 'hold'
+    read()
+    assert len(state['made']) == 2
+
+
+def test_a_comparison_that_cannot_be_made_says_why(compared, monkeypatch):
+    from server.catalog import usd_rates
+    read, _ = compared
+
+    def absent(*_a, **_k):
+        raise ValueError('no such issuer')
+    monkeypatch.setattr(usd_rates, 'period_rates', lambda keys: (_ for _ in ()).throw(usd_rates.RatesUnavailable('off')))
+    assert read(ccy='USD').status_code == 503
+    assert read(ccy='EUR').status_code == 422
+    monkeypatch.setattr(peer_pack, 'load_columns', absent)
+    assert read('NOSUCH').status_code == 404
+
+
 # ------------------------------------------------------------- the analysis
 def test_one_companys_report_reads_the_market_once(monkeypatch):
     import catalogue.version as version

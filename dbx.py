@@ -32,6 +32,7 @@ import queue
 import re
 import sqlite3
 import threading
+import time
 from decimal import Decimal
 from contextlib import contextmanager
 from typing import Any, Iterable, Iterator, Sequence
@@ -572,6 +573,28 @@ def connect(sqlite_path: str, *, pool_size: int = 8) -> Connection:
     return pool.acquire()
 
 
+# How long a SQLite connection waits for another one's lock.
+LOCK_WAIT_S = 30
+
+
+def _use_wal(raw: sqlite3.Connection) -> None:
+    """Switch a database to WAL; one that is there already is left as it is.
+
+    The first connections to a new database meet here, and SQLite does not apply
+    its timeout to this switch: while another connection writes, it answers
+    "database is locked" at once. So the wait is ours.
+    """
+    until = time.monotonic() + LOCK_WAIT_S
+    while True:
+        try:
+            raw.execute("PRAGMA journal_mode = WAL")
+            return
+        except sqlite3.OperationalError as exc:
+            if exc.sqlite_errorcode & 0xFF != sqlite3.SQLITE_BUSY or time.monotonic() >= until:
+                raise
+        time.sleep(0.02)
+
+
 def _factory_for(target: str, sqlite_path: str) -> Any:
     if target == POSTGRES:
         url = postgres_url()
@@ -592,9 +615,13 @@ def _factory_for(target: str, sqlite_path: str) -> Any:
         return make_pg
 
     def make_sqlite(pool: Pool) -> Connection:
-        raw = sqlite3.connect(sqlite_path, timeout=30, check_same_thread=False)
-        raw.execute("PRAGMA journal_mode = WAL")
-        raw.execute("PRAGMA busy_timeout = 30000")
+        raw = sqlite3.connect(sqlite_path, timeout=LOCK_WAIT_S, check_same_thread=False)
+        try:
+            _use_wal(raw)
+        except BaseException:
+            raw.close()
+            raise
+        raw.execute(f"PRAGMA busy_timeout = {LOCK_WAIT_S * 1000}")
         raw.execute("PRAGMA foreign_keys = ON")
         return Connection(raw, SQLITE, pool)
 

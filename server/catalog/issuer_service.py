@@ -222,39 +222,47 @@ def multiples_shown(ticker: str, market: dict, digest: str) -> dict[str, Any]:
 
 
 def compare(ticker: str, ccy: str = 'UZS', market: dict | None = None, market_key: str = '') -> dict[str, Any]:
+    """The comparison of these very figures and prices: the auditor's. Readers
+    are served by `compare_ready`."""
     ticker, key = ticker.upper(), peer_pack.fingerprint()
     pack, made_of = peer_pack.build(), unified_base.stamp()
     records = unified_base.read()
+    return _cached(('compare', key, pack.get('version'), made_of, ticker, ccy, market_key, _cbu_stamp()),
+                   lambda: _compared(ticker, ccy, market, key, pack, records))
 
-    def build():
-        co, kind = _own(ticker, key)
-        if co is None:
-            return {'ok': True, 'kind': kind, 'supported': False}
-        issuers = pack.get('issuers') or {}
-        group, sectors, meta = {}, {}, {}
-        for t, iss in issuers.items():
-            group[t] = issuer_model.Issuer(t, iss['kind'], co.grid, issuer_model.series(iss['kind'], co.grid, iss['columns'], iss['lines']))
-            group[t].twelve = records.get(t)
-            sectors[t] = iss.get('sector')
-            meta[t] = {'name': iss.get('name'), 'sector': iss.get('sector'), 'kind': iss['kind']}
-        group[co.ticker] = co
-        cbu = _bank_cbu(co, issuers) if co.kind == 'bank' else None
-        sector = sectors.get(co.ticker)
-        if sector is None:
-            from server.terminal.service import universe
-            sector = next((c.get('sector') for c in universe() if c.get('ticker') == co.ticker), None)
-        view = issuer_compare.compare_view(co, sector, group, sectors, market or {}, cbu)
-        rates = _rates(co, ccy)
-        if rates and co.twelve and co.grid['ytd'] >= 0:
-            [over] = usd_rates.period_rates([f"ttm:{co.grid['ytdDate']}"])
-            rates = [{**r, 'flow12': over['flow']} if i == co.grid['ytd'] else r for i, r in enumerate(rates)]
-        if rates:
-            view = issuer_compare.convert_compare(view, rates)
-        view['issuers'] = meta
-        view['sector'] = sector
-        return {'ok': True, 'supported': True, 'ccy': ccy, 'market': bool(market), **view}
 
-    return _cached(('compare', key, pack.get('version'), made_of, ticker, ccy, market_key, _cbu_stamp()), build)
+def compared(ticker: str, ccy: str = 'UZS', market: dict | None = None) -> dict[str, Any]:
+    """`compare` for a caller that keeps the answer itself."""
+    return _compared(ticker.upper(), ccy, market, peer_pack.fingerprint(), peer_pack.build(), unified_base.read())
+
+
+def _compared(ticker: str, ccy: str, market: dict | None, key: str, pack: dict, records: dict) -> dict[str, Any]:
+    co, kind = _own(ticker, key)
+    if co is None:
+        return {'ok': True, 'kind': kind, 'supported': False}
+    issuers = pack.get('issuers') or {}
+    group, sectors, meta = {}, {}, {}
+    for t, iss in issuers.items():
+        group[t] = issuer_model.Issuer(t, iss['kind'], co.grid, issuer_model.series(iss['kind'], co.grid, iss['columns'], iss['lines']))
+        group[t].twelve = records.get(t)
+        sectors[t] = iss.get('sector')
+        meta[t] = {'name': iss.get('name'), 'sector': iss.get('sector'), 'kind': iss['kind']}
+    group[co.ticker] = co
+    cbu = _bank_cbu(co, issuers) if co.kind == 'bank' else None
+    sector = sectors.get(co.ticker)
+    if sector is None:
+        from server.terminal.service import universe
+        sector = next((c.get('sector') for c in universe() if c.get('ticker') == co.ticker), None)
+    view = issuer_compare.compare_view(co, sector, group, sectors, market or {}, cbu)
+    rates = _rates(co, ccy)
+    if rates and co.twelve and co.grid['ytd'] >= 0:
+        [over] = usd_rates.period_rates([f"ttm:{co.grid['ytdDate']}"])
+        rates = [{**r, 'flow12': over['flow']} if i == co.grid['ytd'] else r for i, r in enumerate(rates)]
+    if rates:
+        view = issuer_compare.convert_compare(view, rates)
+    view['issuers'] = meta
+    view['sector'] = sector
+    return {'ok': True, 'supported': True, 'ccy': ccy, 'market': bool(market), **view}
 
 
 def _cbu_stamp():

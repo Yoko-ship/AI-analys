@@ -4,7 +4,7 @@ import { landingStocks, setupLanding, setupLandingMember } from './landing-fixtu
 import { landingSummary, setupGuestLanding } from './landing-summary.js';
 
 const NIGHT = 'rgb(12, 10, 19)';
-const DAY = 'rgb(245, 241, 232)';
+const DAY = 'rgb(255, 255, 255)';
 // The page follows the theme: a night scene in the dark one, a day scene in the light one.
 const SCENE = {
   dark: { page: NIGHT, ink: 'rgb(236, 232, 243)', photo: 'night' },
@@ -473,6 +473,8 @@ test('the theme switch turns the whole home page between night and day', async (
     const css = el => getComputedStyle(document.querySelector(el));
     return {
       page: css('body').backgroundColor, ink: css('.lv-h1').color, footer: css('.landing-footer').backgroundColor,
+      // What the photo fades into: a tint left here shows as a cream veil over a white page.
+      ground: css('.lp-layer-day').backgroundColor, fade: `rgb(${css('.lp-layer-day').getPropertyValue('--ln-shade').trim()})`,
       step: css('.landing-step-number').backgroundColor, row: css('.landing-tile-head b').color,
     };
   });
@@ -483,7 +485,7 @@ test('the theme switch turns the whole home page between night and day', async (
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await expect.poll(() => shownPhoto(page)).toBe(SCENE.light.photo);
   const day = await look();
-  expect(day).toMatchObject({ page: DAY, ink: SCENE.light.ink, footer: DAY, row: SCENE.light.ink });
+  expect(day).toMatchObject({ page: DAY, ink: SCENE.light.ink, footer: DAY, ground: DAY, fade: DAY, row: SCENE.light.ink });
   for (const part of ['footer', 'step', 'row']) expect(day[part], part).not.toBe(night[part]);
   await expect.poll(() => photoOf(page, 'light').evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
   await toggleTheme(page);

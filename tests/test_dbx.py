@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 import sqlite3
 import threading
+import time
 
 import pytest
 
@@ -269,6 +270,45 @@ class TestPool:
         conn = dbx.connect(path)
         assert conn.execute("SELECT COUNT(*) FROM t").fetchone()[0] == 12
         conn.close()
+        dbx.reset_pools()
+
+    def test_a_new_database_is_opened_while_another_connection_writes_to_it(self, tmp_path, monkeypatch):
+        """SQLite answers "database is locked" to the switch to WAL at once, not
+        after its timeout. /api/admin/issuer/UZTL opens a new securities database
+        from several threads, and one of them failed the request."""
+        monkeypatch.setenv("DATABASE_BACKEND", "sqlite")
+        dbx.reset_pools()
+        path = str(tmp_path / "new.db")
+        writer = sqlite3.connect(path, isolation_level=None)
+        writer.execute("BEGIN IMMEDIATE")
+        waits: list[float] = []
+
+        def pause(seconds: float) -> None:
+            waits.append(seconds)
+            if len(waits) == 3:
+                writer.execute("COMMIT")
+
+        monkeypatch.setattr(time, "sleep", pause)
+        conn = dbx.connect(path)
+        assert conn._raw.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+        assert len(waits) == 3 and max(waits) <= 0.1
+        conn.close()
+        writer.close()
+        dbx.reset_pools()
+
+    def test_a_database_that_stays_locked_is_reported_after_the_usual_wait(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("DATABASE_BACKEND", "sqlite")
+        dbx.reset_pools()
+        path = str(tmp_path / "held.db")
+        writer = sqlite3.connect(path, isolation_level=None)
+        writer.execute("BEGIN IMMEDIATE")
+        clock = [0.0]
+        monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+        monkeypatch.setattr(time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            dbx.connect(path)
+        assert 30 <= clock[0] < 31
+        writer.close()
         dbx.reset_pools()
 
 

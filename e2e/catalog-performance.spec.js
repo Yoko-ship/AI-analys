@@ -50,7 +50,7 @@ test('a late index response cannot replace the newly selected issuer', async ({p
   } finally {release();}
 });
 
-test('switching tabs reads the figures once and peers only when a comparing tab opens', async ({page}) => {
+test('switching tabs reads the figures and the peers once', async ({page}) => {
   const requests = [];
   page.on('request', r => {
     const url = new URL(r.url());
@@ -61,10 +61,88 @@ test('switching tabs reads the figures once and peers only when a comparing tab 
   for (const name of ['Обзор','Коэффициенты','Обзор','Прибыль и убыток','Аналоги']) {await tab(page, name).click(); await ready(page);}
   expect(requests.filter(p => p === '/api/catalog/issuer/HMKB/view'), 'every period comes in one read reused by every tab').toHaveLength(1);
   expect(requests.filter(p => p.endsWith('/financials/columns')), 'the page computes nothing from raw statements').toHaveLength(0);
-  // The bank overview already compares, so peers come with the first tab: statements only, then priced.
+  // Statements only, then priced: each once, whether a tab, a hover or the quiet moment before asked first.
   expect(requests.filter(p => p.startsWith('/api/catalog/issuer/HMKB/compare')).sort()).toEqual(['/api/catalog/issuer/HMKB/compare', '/api/catalog/issuer/HMKB/compare?market']);
   expect(requests.filter(p => p.endsWith('/ai-report')).length).toBeLessThanOrEqual(1);
   expect(requests.filter(p => p === '/api/catalog/status')).toHaveLength(1);
+});
+
+const EARLY = ['/api/catalog/issuer/HMKB/dividends', '/api/news/ticker/HMKB', '/api/catalog/issuer/HMKB/compare'];
+/** The page's reads of the tabs nobody has opened yet, in the order they were asked. */
+function readsOf(page) {
+  const seen = [];
+  page.on('request', r => {
+    const url = new URL(r.url());
+    if (/\/(dividends|compare)$/.test(url.pathname) || url.pathname.startsWith('/api/news/ticker/')) seen.push(url.pathname + (url.searchParams.get('market') ? '?market' : ''));
+  });
+  return seen;
+}
+
+test('once the page has settled the other tabs open with their content at once', async ({page}) => {
+  const seen = readsOf(page);
+  await setupCatalogPages(page, {func:'PL'});
+  await expect.poll(() => seen, {message:'one after another, without today\'s prices'}).toEqual(EARLY);
+  await page.waitForLoadState('networkidle');
+  // From here no answer arrives: what a tab shows was already there.
+  await page.route('**/api/{catalog/issuer,news/ticker}/**', () => {});
+  const body = issuer(page).locator('.tabc-root');
+  for (const [name, text] of [['Коэффициенты', 'ROE'], ['Аналоги', 'Hamkorbank'], ['Дивиденды', 'История выплат'], ['Отчёты', 'Все отчёты'], ['Новости', 'Новости за 90 дней']]) {
+    await tab(page, name).click();
+    await expect(body, name).toContainText(text);
+    await expect(body.locator('.skel'), name).toHaveCount(0);
+  }
+  expect(seen.filter(p => !p.endsWith('?market')), 'and nothing is read twice').toEqual(EARLY);
+});
+
+test('a kept answer is drawn with the click, not after a loading placeholder', async ({page}) => {
+  await setupCatalogPages(page, {func:'RAT'});
+  await ready(page);
+  await tab(page, 'Прибыль и убыток').click();
+  await page.evaluate(() => {
+    window.placeholders = 0;
+    new MutationObserver(() => {if (document.querySelector('[data-testid="issuer-page"] .tabc-root .skel')) window.placeholders++;}).observe(document.body, {childList:true, subtree:true});
+  });
+  await tab(page, 'Коэффициенты').click();
+  await expect(issuer(page).locator('.tabc-root')).toContainText('ROE');
+  expect(await page.evaluate(() => window.placeholders)).toBe(0);
+});
+
+test('nothing is read ahead before the figures have come, nor for an issuer already left', async ({page}) => {
+  const seen = readsOf(page);
+  let release;
+  const gate = new Promise(resolve => {release = resolve;});
+  try {
+    await setupCatalogPages(page, {func:'PL', waitFor:'[data-testid="issuer-page"]', beforeNavigate:() => page.route('**/api/catalog/issuer/HMKB/view?*', async route => {await gate; await route.fallback();})});
+    await page.waitForTimeout(2000);
+    expect(seen).toEqual([]);
+    release();
+    await expect(issuer(page).locator('.tabc-root')).toBeVisible();
+    await page.locator('.catalog-company-item').filter({hasText:'AGBA'}).click();
+    await expect.poll(() => seen.length).toBe(3);
+    expect(seen.filter(p => p.includes('HMKB'))).toEqual([]);
+  } finally {release();}
+});
+
+test('a reader who saves traffic downloads only what they open', async ({page}) => {
+  const seen = readsOf(page);
+  await page.addInitScript(() => Object.defineProperty(navigator, 'connection', {value:{saveData:true, addEventListener() {}}}));
+  await setupCatalogPages(page, {func:'PL'});
+  await page.waitForTimeout(2500);
+  await tab(page, 'Аналоги').hover();
+  expect(seen).toEqual([]);
+  await tab(page, 'Дивиденды').click();
+  await expect(issuer(page).locator('.tabc-root')).toContainText('История выплат');
+  expect(seen).toEqual(EARLY.slice(0, 1));
+});
+
+test('pointing at a comparing tab already asks for today\'s prices', async ({page}) => {
+  const seen = readsOf(page);
+  await setupCatalogPages(page, {func:'PL'});
+  await tab(page, 'Аналоги').hover();
+  await expect.poll(() => seen.filter(p => p.endsWith('?market'))).toHaveLength(1);
+  await tab(page, 'Аналоги').click();
+  await expect(issuer(page).locator('.tabc-root')).toContainText('Hamkorbank');
+  expect(seen.filter(p => p.endsWith('?market')), 'the click uses that answer').toHaveLength(1);
 });
 
 test('a slow filing index does not block the statements', async ({page}) => {
