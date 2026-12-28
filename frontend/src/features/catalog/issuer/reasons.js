@@ -63,6 +63,7 @@ export function spoiledShort(co, i) {
 /** Why a refused line leaves nothing to draw. */
 const NOTHING = {
   ZERO_GROSS_LINE: 'В отчёте за {p} здесь стоит ноль, хотя строки под этим итогом заполнены', UNFILLED_BANK_LINE: 'В отчёте за {p} здесь стоит ноль вместо суммы',
+  LINE_UNCONFIRMED: 'Эта строка в отчёте за {p} не сходится с другими, поэтому не показана',
   STATEMENT_CHECKS_FAILED: 'В отчёте за {p} не сходится ни один итог, поэтому его суммы не показаны', EMPTY_BANK_BALANCE_COLUMN: 'Графа баланса за {p} в отчёте пустая',
   BANK_BALANCE_DATE_UNRESOLVED: 'В отчёте за {p} не видно, на какую дату эта графа баланса', BANK_BALANCE_TOTALS_UNRESOLVED: 'В балансе за {p} все итоги нулевые, поэтому его строки не показаны',
   UNIT_UNRESOLVED: 'В отчёте за {p} не указано, в каких единицах суммы', AMOUNT_UNRESOLVED: 'Сумму этой строки в отчёте за {p} не удалось прочитать',

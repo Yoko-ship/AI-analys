@@ -134,7 +134,7 @@ def test_a_refused_bank_total_is_named_by_what_refused_it():
     (MISSING_FINANCIAL_FIELDS) for a figure that was read and refused."""
     from financial_columns.bank_history import refusal
     assert refusal({'reason': 'SOURCE_BALANCE_MISMATCH'}) == 'BALANCE_MISMATCH'
-    assert refusal({'reason': 'STATEMENT_CHECKS_FAILED'}) == 'LINE_CHECK_FAILED'
+    assert refusal({'reason': 'STATEMENT_CHECKS_FAILED'}) == refusal({'reason': 'LINE_UNCONFIRMED'}) == 'LINE_CHECK_FAILED'
     for same in ('LINE_CHECK_FAILED', 'LINES_COPIED', 'INCONSISTENT_CUMULATIVE_INCOME', 'ZERO_GROSS_LINE'):
         assert refusal({'reason': same}) == same
     # A quarter is its running total less the last one: with the last one

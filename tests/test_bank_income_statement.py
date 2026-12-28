@@ -509,6 +509,12 @@ def test_a_profit_the_form_confirms_stands_in_a_statement_whose_main_sums_fail(i
     # The misplaced amount is no provision, and nothing vouches for the lines it breaks.
     for code in ('3', '3а', '3б', '4е', '6', '7з'):
         assert table[f'BANK_PL:{code}'].get('value') is None, code
+        assert table[f'BANK_PL:{code}']['reason'] == ('LINE_CHECK_FAILED' if code == '7з' else 'LINE_UNCONFIRMED'), code
+    # The company page names every line held back, not only those of a sum of their own.
+    failed = {}
+    cells = bank_history.cells('AGBA', '19', 'bank', ['2023'], failed=failed)['2023']
+    assert {'net_interest_before_ecl', 'credit_loss_expense', 'noninterest_income', 'operating_expenses'} <= set(failed['2023'])
+    assert not set(failed['2023']) & set(cells)
 
 
 def test_nothing_is_vouched_for_without_a_profit_the_form_confirms(isolated_store):

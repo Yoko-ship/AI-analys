@@ -369,7 +369,7 @@ const SHOWN_NAME = {
 const isShown = (co, x, i) => !!DOUBT[x.reason] && (x.filed ?? co.asFiled?.[x.code]?.[i]?.v) != null;
 /** Why the statement layer refuted a profit and loss line, in words. */
 const WITHHELD_WHY = {
-  LINE_CHECK_FAILED: 'строка не равна сумме своих строк', LINES_COPIED: 'строки скопированы из другой графы',
+  LINE_CHECK_FAILED: 'строка не равна сумме своих строк', LINES_COPIED: 'строки скопированы из другой графы', LINE_UNCONFIRMED: 'строка не сходится с другими строками отчёта',
   INCONSISTENT_CUMULATIVE_INCOME: 'не сходится с отчётами за другие кварталы года',
 };
 /** One sentence per line a period's bridge lacks: «Непроцентные доходы (стр. 4е) не показаны: в отчёте эмитента 226, по его строкам 843 млрд сум»,

@@ -51,6 +51,8 @@ export const DICT = {
   "Процентные доходы (стр. {l}) не показаны": ["Foizli daromadlar ({l} satr) ko'rsatilmagan","Interest income (line {l}) is not shown"],
   "Выручка (стр. {l}) не показана": ["Tushum ({l} satr) ko'rsatilmagan","Revenue (line {l}) is not shown"],
   "строка не равна сумме своих строк": ["satr o'z satrlari yig'indisiga teng emas","the line does not equal the sum of its own lines"],
+  "строка не сходится с другими строками отчёта": ["satr hisobotning boshqa satrlariga mos kelmaydi","the line does not agree with the other lines of the report"],
+  "Эта строка в отчёте за {p} не сходится с другими, поэтому не показана": ["{p} hisobotida bu satr boshqalariga mos kelmaydi, shuning uchun ko'rsatilmagan","This line in the report for {p} does not agree with the others, so it is not shown"],
   "строки скопированы из другой графы": ["satrlar boshqa ustundan ko'chirilgan","the lines are copied from another column"],
   "не сходится с отчётами за другие кварталы года": ["yilning boshqa choraklari hisobotlari bilan mos kelmaydi","it does not agree with the reports for the year's other quarters"],
   "выручка минус себестоимость не равна валовой прибыли": ["tushum minus tannarx yalpi foydaga teng emas","revenue less cost of sales does not equal gross profit"],

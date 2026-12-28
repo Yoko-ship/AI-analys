@@ -110,7 +110,7 @@ _PASSIVE_CODES = ('14', '25', '30', '31')
 # states both sides of its balance, 43% apart, and said «данные ещё не
 # получены». The sides disagreeing is BALANCE_MISMATCH wherever it is found
 # (server.company.quality_marks for a commercial balance).
-REFUSALS = {'SOURCE_BALANCE_MISMATCH': 'BALANCE_MISMATCH', 'STATEMENT_CHECKS_FAILED': 'LINE_CHECK_FAILED',
+REFUSALS = {'SOURCE_BALANCE_MISMATCH': 'BALANCE_MISMATCH', 'STATEMENT_CHECKS_FAILED': 'LINE_CHECK_FAILED', 'LINE_UNCONFIRMED': 'LINE_CHECK_FAILED',
             'LINE_CHECK_FAILED': 'LINE_CHECK_FAILED', 'LINES_COPIED': 'LINES_COPIED',
             'INCONSISTENT_CUMULATIVE_INCOME': 'INCONSISTENT_CUMULATIVE_INCOME', 'ZERO_GROSS_LINE': 'ZERO_GROSS_LINE'}
 
@@ -227,7 +227,8 @@ def cells(ticker, issuer_id, kind, periods, withheld=None, failed=None, totals=F
         if kind == 'bank':
             for metric, items in income.items():
                 selected[metric] = _income_cell(items, period, suspect)
-            broken = sorted(m for m in income if selected[m].get('reason') in {'LINE_CHECK_FAILED', 'LINES_COPIED'})
+            # Every reason a check of the form refuses a line for: one left out here read «not in the report» (AGBA 2023).
+            broken = sorted(m for m in income if REFUSALS.get(selected[m].get('reason')) in {'LINE_CHECK_FAILED', 'LINES_COPIED'})
             if broken and failed is not None:
                 failed[period] = broken
             parts = [selected.get(m) or {} for m in TOTAL_INCOME]

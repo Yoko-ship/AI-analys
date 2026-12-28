@@ -185,10 +185,14 @@ def checked(rows, prior=None):
     if verdicts.count(False) >= 2 and True not in verdicts:
         vouched = _vouched(amount, by_code)
         for code, row in by_code.items():
-            if row[side].get('value') is not None and code not in vouched:
+            if row[side].get('value') is None or code in vouched:
+                continue
+            if not vouched:
                 refuse(code, 'STATEMENT_CHECKS_FAILED')
+            elif amount(code) is not None:  # a line refused above keeps the reason of its own
+                refuse(code, 'LINE_UNCONFIRMED')
         # The lines refused above are of the same statement: none of its amounts is one.
-        for code in [c for c, row in changed.items() if row[side].get('filed_amount') is not None]:
+        for code in [c for c, row in changed.items() if row[side].get('filed_amount') is not None and not vouched]:
             mark(code, filed_amount=None)
     else:
         for index, (line, plus, minus) in enumerate(CHECKS):

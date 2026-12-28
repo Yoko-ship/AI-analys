@@ -19,6 +19,7 @@ const REASONS = {
   PERIOD_COVERAGE_MISSING: ['Не хватает сопоставимых периодов для расчёта.', 'Hisoblash uchun taqqoslanadigan davrlar yetarli emas.', 'Comparable reporting periods are missing for this calculation.'],
   CONFLICTING_SOURCE_VALUES: ['Источники содержат разные значения. Требуется проверка.', 'Manbalardagi qiymatlar farq qiladi. Tekshirish kerak.', 'Source amounts disagree and need review.'],
   FILING_UNSOUND: ['В одном из отчётов эта строка пустая или не сходится с другими.', 'Hisobotlardan birida bu qator bo‘sh yoki boshqalariga mos kelmaydi.', 'In one of the filings this line is empty or does not agree with the others.'],
+  LINE_UNCONFIRMED: ['Строка отчёта не сходится с другими его строками.', 'Hisobot qatori uning boshqa qatorlariga mos kelmaydi.', 'This line of the filing does not agree with its other lines.'],
   CONFLICTING_SOURCE_VERSIONS: ['Версии источника расходятся. Расчёт остановлен.', 'Manba versiyalari farq qiladi.', 'Source versions disagree, so the calculation is blocked.'],
   UNDER_REVIEW: ['Этот период находится на проверке.', 'Bu davr tekshirilmoqda.', 'This period is under review.'],
   AVERAGE_EARNING_ASSETS_MISSING: ['Нет сопоставимой средней базы доходных активов.', 'Daromadli aktivlarning o‘rtacha bazasi yo‘q.', 'A comparable average interest-earning asset base is missing.'],
