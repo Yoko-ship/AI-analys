@@ -37,6 +37,7 @@ const html = page => page.locator('html');
 const state = page => page.locator('.dusk-state');
 const picture = page => dusk(page).locator('canvas').evaluate(canvas => canvas.toDataURL());
 const drag = async (page, from, to, {hold = 0} = {}) => {
+  await dusk(page).hover(); // waits until the settings have stopped moving
   const box = await dusk(page).boundingBox(), y = box.y + box.height / 2;
   const x = share => box.x + box.height / 2 + share * (box.width - box.height);
   await page.mouse.move(x(from), y); await page.mouse.down();
@@ -70,6 +71,20 @@ test('dragging the ball sets the sun and the site goes dark, for good', async ({
   await expect(html(page)).toHaveAttribute('data-theme', 'dark');
   await expect(state(page)).toContainText('Полночь');
   expect(errors).toEqual([]);
+});
+
+test('the ball stays in the hand past the horizon and back', async ({page}) => {
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await openSettings(page);
+  const letGo = await drag(page, 0, .8);
+  await expect(html(page)).toHaveAttribute('data-theme', 'dark');
+  await expect(html(page)).not.toHaveClass(/theme-dusk/);
+  const box = await dusk(page).boundingBox();
+  await page.mouse.move(box.x + box.height / 2, box.y + box.height / 2, {steps:12});
+  await expect(state(page)).toContainText('Полдень');
+  await letGo();
+  await expect(html(page)).toHaveAttribute('data-theme', 'light');
+  await expect(dusk(page)).toHaveAttribute('aria-checked', 'false');
 });
 
 test('a press and the keyboard work, and nothing is drawn at rest', async ({page}) => {

@@ -31,7 +31,7 @@ const STAMP = 'https://commons.wikimedia.org/wiki/File:1983_CPA_5426_(1).png';
 const LICENCE = 'https://creativecommons.org/licenses/by-sa/4.0/';
 const CC0 = 'https://creativecommons.org/publicdomain/zero/1.0/';
 // The scene holds both photos, day below and night above, and the theme only
-// shows or hides the night (landing.css), under the silk of app/silk.js.
+// shows or hides the night (landing.css), under the nightfall of app/dusk.js.
 // Both are drawn at one size, larger than the window (120%), so a retina laptop or a
 // wide monitor needs more than 4000 pixels, close to what the largest file has: with
 // much less the browser stretches it and it looks soft. A photo covers its box, so on

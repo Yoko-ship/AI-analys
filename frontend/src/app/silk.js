@@ -1,5 +1,6 @@
-// The change of theme (acceptance of 25.12.2026, А.3): a silk cloth covers the
-// screen, the theme changes under it, and the cloth dissolves. silk.css draws it.
+// The change of theme where the nightfall of dusk.js cannot be drawn, and from the
+// settings' ball (acceptance of 25.12.2026, А.3): a silk cloth covers the screen, the
+// theme changes under it, and the cloth dissolves. silk.css draws it.
 import './silk.css';
 
 const LENGTH = 1150;
@@ -10,8 +11,18 @@ const FOLDS = 4;
 
 let shown = null;
 
-const still = () => document.hidden || !Element.prototype.animate
+/** Whether the theme must change without any movement. */
+export const still = () => document.hidden || !Element.prototype.animate
   || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Runs `turn` with every colour held: one that eases on its own would still be on its
+ * way when the page is shown again. */
+export function holdColours(turn) {
+  const root = document.documentElement;
+  root.classList.add('theme-turning');
+  turn();
+  requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('theme-turning')));
+}
 
 function weave() {
   const cloth = document.createElement('div');
@@ -40,11 +51,7 @@ export function drawSilk(turn) {
   const change = () => {
     if (!run.waiting) return;
     run.waiting = false;
-    // Colours that ease on their own would still be on their way when the cloth lifts.
-    const root = document.documentElement;
-    root.classList.add('theme-turning');
-    run.turn();
-    requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('theme-turning')));
+    holdColours(run.turn);
   };
   run.finish = () => { change(); cloth.remove(); if (shown === run) shown = null; };
   // The page changes only once the cloth has covered it, however slow the frames are,

@@ -1,0 +1,26 @@
+/* The nightfall of dusk.js. Everything is scoped to it: page-transition.css draws the
+   change of page with the same pictures. The dark picture always lies on top, under a
+   mask that is opaque above and clear below; only the mask moves. */
+html.theme-dusk::view-transition-group(root) { animation: none; }
+html.theme-dusk::view-transition-old(root), html.theme-dusk::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+html.theme-dusk:not(.theme-dusk-lifts)::view-transition-new(root),
+html.theme-dusk-lifts::view-transition-old(root) {
+  z-index: 1;
+  -webkit-mask: linear-gradient(180deg, #000 0%, #000 40%, transparent 60%, transparent 100%) 0 0 / 100% 250% no-repeat;
+          mask: linear-gradient(180deg, #000 0%, #000 40%, transparent 60%, transparent 100%) 0 0 / 100% 250% no-repeat;
+  animation: dusk-falls 1.4s cubic-bezier(.45, 0, .2, 1) both;
+}
+html.theme-dusk-lifts::view-transition-old(root) { animation-name: dusk-lifts; }
+@keyframes dusk-falls {
+  from { -webkit-mask-position: 0 100%; mask-position: 0 100%; }
+  to { -webkit-mask-position: 0 0; mask-position: 0 0; }
+}
+@keyframes dusk-lifts {
+  from { -webkit-mask-position: 0 0; mask-position: 0 0; }
+  to { -webkit-mask-position: 0 100%; mask-position: 0 100%; }
+}
+
+/* The night leaves the header last, so the pressed knob is drawn apart and crosses at once. */
+html.theme-dusk header.topbar .theme-switch-knob { view-transition-name: theme-knob; }
+html.theme-dusk::view-transition-group(theme-knob), html.theme-dusk::view-transition-new(theme-knob) { animation: none; }
+html.theme-dusk::view-transition-old(theme-knob) { display: none; }

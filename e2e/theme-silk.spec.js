@@ -3,10 +3,14 @@ import { slowFrames, slowMotion, stepsOf } from './helpers/motion.js';
 import { setupGuestLanding } from './landing-summary.js';
 
 // Acceptance of 25.12.2026: А.2 a day and night switch in the header, А.3 the silk
-// under which the theme changes, В.4 the header that shrinks after 40px.
+// under which the theme changes where the browser cannot draw the nightfall of
+// theme-dusk.spec.js, В.4 the header that shrinks after 40px.
 
 const html = page => page.locator('html');
 const themeSwitch = page => page.locator('header.topbar .theme-switch');
+
+/** A browser without View Transitions, where the silk covers the change. */
+const withoutPictures = page => page.addInitScript(() => { delete Document.prototype.startViewTransition; });
 
 /** What the screen showed on every frame while `act` changed the theme, for `ms` after it
  * and until the cloth has gone: on a busy computer both the press and the cloth take longer. */
@@ -33,6 +37,7 @@ async function watch(page, act, ms = 1700) {
 for (const [path, frame] of [['/', 0], ['/feedback', 0], ['/feedback', 250]]) {
   test(`the switch changes the theme under the silk at ${path}${frame ? `, with ${frame} ms to a frame` : ''}`, async ({ page }) => {
     await setupGuestLanding(page, { theme: 'light' });
+    await withoutPictures(page);
     if (frame) await slowFrames(page, frame);
     await page.goto(path);
     const button = themeSwitch(page);
@@ -82,6 +87,7 @@ test('the account menu keeps the same choice', async ({ page }) => {
 
 test('a second press while the silk falls leaves the last choice, under one cloth', async ({ page }) => {
   await setupGuestLanding(page, { theme: 'light' });
+  await withoutPictures(page);
   await page.goto('/feedback');
   const frames = await watch(page, () => page.evaluate(() => {
     const button = document.querySelector('.theme-switch');
@@ -94,6 +100,7 @@ test('a second press while the silk falls leaves the last choice, under one clot
 
 test('a reader who leaves before the silk has fallen finds the theme they chose', async ({ page }) => {
   await setupGuestLanding(page);
+  await withoutPictures(page);
   await page.goto('/feedback');
   await expect(html(page)).toHaveAttribute('data-theme', 'dark');
   await page.evaluate(() => document.querySelector('.theme-switch').click());
@@ -103,6 +110,7 @@ test('a reader who leaves before the silk has fallen finds the theme they chose'
 
 test('with less motion the theme changes at once, without a cloth', async ({ page }) => {
   await setupGuestLanding(page, { theme: 'light', motion: 'reduce' });
+  await withoutPictures(page);
   await page.goto('/feedback');
   const frames = await watch(page, () => themeSwitch(page).click(), 400);
   expect(frames.every(frame => frame.cloths === 0)).toBe(true);

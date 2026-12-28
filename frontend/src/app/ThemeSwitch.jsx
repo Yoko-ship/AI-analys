@@ -9,7 +9,7 @@ const Knob = () => <span className="theme-switch-knob" aria-hidden="true">
 </span>;
 
 /** Day and night in the header (acceptance of 25.12.2026, А.2). `theme` is the chosen
- * one: the knob moves at the press, before the page turns under the silk. */
+ * one: the knob moves at the press, before the page turns with the night (dusk.js). */
 export function ThemeSwitch({ theme, onPick, language }) {
   const dark = theme === 'dark';
   return <button type="button" className="theme-switch" role="switch" aria-checked={dark} data-night={dark || undefined}
