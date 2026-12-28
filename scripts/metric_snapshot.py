@@ -46,6 +46,14 @@ def _value(v):
     return v if math.isfinite(v) else None
 
 
+def _on_screen(row, metric):
+    """(value, state) as the reader sees it: a figure of an old report is out of
+    the sorting and the medians, and stands on the page with its mark."""
+    mark = (row.get('marks') or {}).get(metric) or {}
+    value = row.get(metric) if row.get(metric) is not None or mark.get('status') != 'old_report' else mark.get('value')
+    return _value(value), mark.get('status') or (row.get('metric_reasons') or {}).get(metric, {}).get('code')
+
+
 def rows():
     from catalogue import read_batch
     from server.catalog import issuer_service, peer_pack
@@ -60,7 +68,7 @@ def rows():
     for item in payload['items']:
         for metric in BOARD:
             cell = item.get(metric) or {}
-            yield 'market', item['ticker'], metric, cell.get('base_period') or '', _value(cell.get('value')), cell.get('status')
+            yield 'market', item['ticker'], metric, cell.get('base_period') or '', _value(cell.get('value')), cell.get('mark') or cell.get('status')
     for ticker, row in asyncio.run(routes.api_market_ratios())['ratios'].items():
         for metric, calc in (row.get('calculations') or {}).items():
             yield 'market-ratios', ticker, metric, '', _value(calc.get('value')), calc.get('mark') or calc.get('status')
@@ -68,7 +76,7 @@ def rows():
         table = market_table.read()
     for row in table['rows']:
         for metric in SCREENER:
-            yield 'screener', row['ticker'], metric, 'live', _value(row.get(metric)), (row.get('metric_reasons') or {}).get(metric, {}).get('code')
+            yield 'screener', row['ticker'], metric, 'live', *_on_screen(row, metric)
     shown = issuer_service.market_map(table)
     # Issuers with only bonds listed have a catalogue page too, though no peer compares with them.
     for ticker in sorted({c['ticker'] for c in terminal.universe(all_filings=True)} | set(peer_pack.build()['issuers'])):
@@ -99,8 +107,10 @@ def take(path):
     print(f'{n} values → {path}')
 
 
-def allowed(page, metric, period, corrected=()) -> bool:
+def allowed(page, metric, period, state='') -> bool:
     """Whether the ТЗ's left column lists this value («Может измениться»)."""
+    if page == 'market' and state == 'old_report':
+        return True  # «кроме бумаг, где … отчёт устарел»: the figure stays, with its mark
     if page == 'catalog-price':
         return metric in ('pe', 'pb')
     if page == 'market':
@@ -152,7 +162,7 @@ def compare(before, after, out, explained=None):
             if same(a.get('value', ''), b.get('value', '')):
                 continue
             changed += 1
-            fine = allowed(key[0], key[2], key[3])
+            fine = allowed(key[0], key[2], key[3], b.get('state', ''))
             why = next((notes[k] for k in (key, (*key[:2], '*', key[3]), (*key[:2], '*', '*')) if k in notes), '')
             outside += not fine and not why
             writer.writerow((*key, a.get('value', ''), b.get('value', ''), b.get('state', ''), 'да' if fine else 'нет', why))

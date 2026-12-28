@@ -348,10 +348,9 @@ def test_industry_comparison_uses_exact_form_rows_and_security_history(source, m
     for key, thousands in expected.items():
         assert cells[key]['value'] == pytest.approx(thousands * 1000), key
         assert cells[key]['source']['url'] == form['source_url']
-    # The filed operating profit has the opposite sign to its components.
-    for key in ['gross_profit', 'period_expenses']:
-        assert cells[key]['value'] is None
-        assert cells[key]['reason'] == 'SOURCE_OPERATING_PROFIT_MISMATCH'
+    # The filed operating profit has the opposite sign to its components, which add up without it.
+    assert cells['gross_profit']['value'] == pytest.approx(10_671_932_000)
+    assert cells['period_expenses']['value'] == pytest.approx(20_764_072_000)
     assert cells['net_margin']['value'] == pytest.approx(450859 / 137152797 * 100)
     assert cells['current_ratio']['value'] == pytest.approx(514797382.6 / 304876645.4)
     assert cells['ps']['value'] == pytest.approx(100_000_000_000 / (137152797000 * 12 / 9))

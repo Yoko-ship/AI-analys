@@ -4,7 +4,8 @@ from decimal import Decimal
 
 # A source discrepancy above the rounding allowance is always disclosed.
 # Up to 0.1% of BOTH the filed and reconciled total is usable with a warning;
-# larger discrepancies, zero totals and sign conflicts remain blocked.
+# larger discrepancies, zero totals and sign conflicts remain blocked, but for
+# a part of a year the filing itself may show which line alone is wrong (_slip).
 RECONCILIATION_RELATIVE_LIMIT = Decimal('0.001')
 
 
@@ -602,6 +603,21 @@ def _release_balance(values):
             rows[0]['quality'] = 'warn'
 
 
+def _slip(parts, terms, difference):
+    """The one line a mismatch of form 2 is about, where turning its sign alone makes
+    the sum exact: an amount in the wrong column (QATT 2026: gross profit in the
+    column of losses). None where nothing explains the mismatch. The balance has
+    its own rule, _release_balance.
+
+    Only for a part of a year: the ТЗ leaves the columns of finished years as
+    they were. Over 928 local filings, 2015-2026: 8 interim sums turned by one
+    sign; a sum two signs would mend stays refused."""
+    if parts[0].get('standard') != 'NSBU' or parts[0].get('source_form') != 'F2' or parts[0]['period_end'].endswith('-12-31'):
+        return None
+    turned = [part for part, (_, sign) in zip(parts, terms) if Decimal(part['value']) and abs(difference - 2 * Decimal(part['value']) * sign) <= 1]
+    return turned if len(turned) == 1 else None
+
+
 def check(observations):
     """Flag source arithmetic; never repair a source total by subtraction."""
     issues = []
@@ -638,6 +654,7 @@ def check(observations):
                 reconciled = reported - difference / total_sign
                 limit = min(abs(reported), abs(reconciled)) * RECONCILIATION_RELATIVE_LIMIT
                 severity = 'warn' if abs(difference) <= limit else 'blocked'
+                slip = _slip(parts, terms, difference) if severity == 'blocked' else None
                 issue = {'code': code, 'period_end': end, 'scope': scope,
                          'difference': str(difference), 'unit': 'UZS_thousand',
                          'severity': severity, 'metric_id': total_field,
@@ -648,6 +665,6 @@ def check(observations):
                     row.setdefault('reconciliation_issues', []).append(issue)
                     # A later minor mismatch must never erase a blocking one.
                     if row['quality'] != 'blocked':
-                        row.update(quality=severity, reason=code)
+                        row.update(quality=severity if slip is None or any(row is x for x in slip) else 'warn', reason=code)
         _release_balance(values)
     return issues
