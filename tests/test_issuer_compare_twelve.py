@@ -138,3 +138,34 @@ def test_a_multiple_missing_for_want_of_a_line_does_not_blame_the_price():
     blank = lambda code: {'pe': 9.0, 'pb': None, 'metric_reasons': {'pb': {'code': code}}}
     at = c.compare_view(group['AAA'], 's', group, dict.fromkeys(group, 's'), {'AAA': blank('MISSING_FINANCIALS'), 'BBB': blank('PRICE_UNAVAILABLE'), 'CCC': {'pb': 1.0}})['years'][2]['at']
     assert at['AAA']['marks']['pb'] == {'value': None, 'status': 'no_data'} and 'pb' not in (at['BBB'].get('marks') or {}) and at['CCC']['pb'] == 1.0
+
+
+def test_growth_of_the_unfinished_year_is_drawn_and_judged_against_nothing():
+    """December 2026: the latest «Рост выручки» was blank for every enterprise. Nine months against
+    nine months stand in the cell; the comparison stays with the same whole year for everyone."""
+    plain = view(issuer('AAA', 12.0), issuer('BBB', 8.0), issuer('CCC', 10.0))
+    group = [issuer(t, roe) for t, roe in (('AAA', 12.0), ('BBB', 8.0), ('CCC', 10.0))]
+    for co in group:
+        co.twelve['growth'] = {'value': 16.1, 'end': '2026-09-30', 'base_end': '2025-09-30', 'reason': None}
+    grown = view(*group)
+    rg, was = grown['sel'][2]['self']['rg'], plain['sel'][2]['self']['rg']
+    assert was['hv'] == [None, 50.0, None] and rg['hv'] == [None, 50.0, 16.1]
+    assert rg['heat'][2] is None
+    assert {k: rg[k] for k in ('med', 'heat', 'trend')} == {k: was[k] for k in ('med', 'heat', 'trend')}
+    grown['sel'][2]['self'].pop('rg'), plain['sel'][2]['self'].pop('rg')
+    assert grown['sel'][2] == plain['sel'][2] and grown['years'] == plain['years'], 'peers, ranks and matches are those of the whole years'
+    assert grown['years'][2]['at']['AAA']['rg'] == 50.0
+
+
+def test_the_sign_beside_growth_of_part_of_a_year_does_not_speak_of_the_year_before():
+    """UZAS, December 2026: 24.7 for nine months stood beside a red ▼ worked out for 2025 (−5.7 after −17.5 and 15.6)."""
+    keys = [str(y) for y in range(2021, 2026)] + ['asof:2026-09-30']
+    grid = {'keys': keys, 'ytd': 5, 'months': 9, 'ytdDate': '2026-09-30', 'n': 6, 'index': {k: i for i, k in enumerate(keys)}}
+
+    def signs(value):
+        co = m.Issuer('AAA', 'industry', grid, {'F2010': [100, 131.5, 108.5, 125.4, 118.3, 90], 'F2270': [10, 12, 11, 12, 11, 9]})
+        co.twelve = {'end': '2026-09-30', 'base': {'kind': 'ttm', 'year': 2026, 'end': '2026-09-30'}, 'flows': {}, 'metrics': {},
+                     'growth': {'value': value, 'end': '2026-09-30', 'base_end': '2025-09-30', 'reason': None if value else 'no_prior'}}
+        return {sel: c._self_rows(co, sel, c.MX)[1]['rg']['trend'] for sel in (4, 5)}
+    assert signs(24.7) == {4: 'dn', 5: None}, 'the chosen full year keeps its own sign'
+    assert signs(None) == {4: 'dn', 5: 'dn'}, 'with a dash for the nine months 2025 is the last value of the row'

@@ -1,5 +1,7 @@
 """The record of an issuer's twelve months (ТЗ §2-§5): which period, which balance, what is said."""
+import json
 from datetime import date
+from pathlib import Path
 
 import pytest
 
@@ -105,3 +107,58 @@ def test_depreciation_is_read_at_the_quarter_ends_whose_balance_adds_up():
     # No amortisation line counts as none; one a check refused is not «none» (June 2026), and no line 011 is no figure (March 2026).
     assert got['wear'] == {'2025-03-31': 4.0, '2025-09-30': 5.0, '2025-12-31': 6.5, '2026-09-30': 10.0}
     assert set(got['points']) == {'A', 'E'}, 'the averages read their own lines only'
+
+
+# --------------------------------------------- revenue growth of an unfinished year
+# December 2026: «Рост выручки» was blank in the latest column of every enterprise, for growth was struck on whole years alone.
+REAL = json.loads((Path(__file__).parent / 'fixtures' / 'catalog_issuer_twelve.json').read_text(encoding='utf-8'))
+
+
+@pytest.mark.parametrize('ticker,said', [('ABKZ', 16.1163), ('CBSK', 3.6411), ('AGMKP', 35.1965), ('UZAS', 24.6627)])
+def test_revenue_of_an_unfinished_year_grows_from_the_same_months_of_last_year(ticker, said):
+    got = issuer_twelve.record('industry', REAL[ticker]['read'], REAL[ticker]['row'], {}, TODAY)['growth']
+    assert got == {'value': pytest.approx(said, abs=1e-3), 'end': '2026-09-30', 'base_end': '2025-09-30', 'reason': None}
+
+
+def _sales(now=120.0, before=100.0, quarter=3, **kw):
+    return {'year': 2026, 'quarter': quarter, 'revenue': now, 'net_income': 1.0, 'annual': {'year': 2025, 'revenue': 150.0, 'net_income': 9.0},
+            'prior': {'year': 2025, 'quarter': quarter, 'revenue': before, 'net_income': 2.0}, **kw}
+
+
+def _grown(fin, **kw):
+    return issuer_twelve.record('industry', raw(**kw), fin, {}, TODAY)['growth']
+
+
+@pytest.mark.parametrize('quarter,end,base', [(1, '2026-03-31', '2025-03-31'), (2, '2026-06-30', '2025-06-30'), (3, '2026-09-30', '2025-09-30')])
+def test_any_part_of_a_year_is_set_against_the_same_part(quarter, end, base):
+    assert _grown(_sales(quarter=quarter), end=end) == {'value': pytest.approx(20), 'end': end, 'base_end': base, 'reason': None}
+
+
+def test_growth_needs_the_two_periods_alone():
+    """AGMKP, UZMK: the last year's own revenue is refused or missing, the nine months of both years are not."""
+    assert _grown(_sales(annual=None))['value'] == pytest.approx(20)
+    assert _grown(_sales(annual={'year': 2025, 'revenue': None, 'net_income': 9.0}), held={'2025': ['F2010']})['value'] == pytest.approx(20)
+
+
+@pytest.mark.parametrize('fin,kw,why', [
+    (None, {}, 'no_prior'),
+    (_sales(prior=None), {}, 'no_prior'),
+    (_sales(before=None), {}, 'no_prior'),
+    (_sales(prior={'year': 2025, 'quarter': 2, 'revenue': 100.0}), {}, 'no_prior'),
+    (_sales(), {'end': '2026-06-30'}, 'no_prior'),
+    (_sales(before=0.0), {}, 'zero'),
+    (_sales(before=-5.0), {}, 'negative'),
+    (_sales(now=100.0, before=1.0), {}, 'tiny'),
+    (_sales(prior={'year': 2025, 'quarter': 3, 'revenue': 150.0, 'net_income': 9.0}), {}, 'prior_refused'),
+    (_sales(before=151.0), {}, 'prior_refused'),
+    (_sales(now=None), {}, 'line'),
+    (_sales(), {'held': {'2026-09-30': ['F2010']}}, 'line'),
+])
+def test_a_growth_that_cannot_be_struck_says_which_side_is_lacking(fin, kw, why):
+    got = _grown(fin, **kw)
+    assert (got['value'], got['reason']) == (None, why)
+
+
+def test_a_bank_and_a_whole_year_have_no_growth_of_their_own():
+    assert issuer_twelve.record('bank', REAL['HMKB']['read'], REAL['HMKB']['row'], {}, TODAY)['growth'] is None
+    assert _grown(_sales(), end='2025-12-31', annual=True) is None

@@ -38,6 +38,8 @@ TOTAL_ASSETS = frozenset({'F1:400', 'BANK_BS:14'})
 AMORTISATION = 'F1:021'
 # Two filings give different values: neither is shown to be wrong, so the balance is unread, not refuted.
 UNSETTLED_BALANCE = m.UNSETTLED
+# Growth from a base a hundred times smaller compares nothing (as analysis.TIMES_THRESHOLD in «Сравнение компаний»).
+GROWTH_TIMES = 100
 REFUTED_BALANCE = frozenset({'SOURCE_BALANCE_MISMATCH', 'SOURCE_INSURANCE_BALANCE_MISMATCH', 'SOURCE_PASSIVE_TOTAL_MISMATCH'})
 
 
@@ -268,6 +270,35 @@ def _refused_ends(years: dict[int, dict], end: str, refused: bool, quarters=(), 
     return sorted((found - {end}) | ({end} if refused else set()))
 
 
+def growth(kind: str, raw: dict, fin: dict | None) -> dict | None:
+    """Revenue of an unfinished year against the same months of the year before:
+    {'value': % | None, 'end', 'base_end', 'reason': why there is none}. Only
+    these two periods matter, whatever became of the last full year (AGMKP).
+
+    `fin` is the settled row of the market, whose lines are the checked ones.
+    The reasons: 'line', this year's revenue is refused or absent;
+    'prior_refused', last year's contradicts its own year (`periods.settle`);
+    'no_prior', 'zero', 'negative', 'tiny', what is wrong with it otherwise."""
+    if kind == 'bank' or raw['annual']:
+        return None
+    end = date.fromisoformat(raw['end'])
+    base_end = periods.months_later(end, -12)
+    out = {'value': None, 'end': raw['end'], 'base_end': base_end.isoformat(), 'reason': None}
+    if not fin or periods.row_end(fin) != end:
+        return {**out, 'reason': 'no_prior'}
+    now, prior = fin.get('revenue'), fin.get('prior') or {}
+    if now is None or FLOWS[kind]['rev'] in _off(raw, raw['end']):
+        return {**out, 'reason': 'line'}
+    before = prior.get('revenue') if periods.row_end(prior) == base_end else None
+    if before is None:
+        return {**out, 'reason': 'prior_refused' if fin.get('prior_refused') else 'no_prior'}
+    if before <= 0:
+        return {**out, 'reason': 'negative' if before else 'zero'}
+    if abs(now) / before >= GROWTH_TIMES:
+        return {**out, 'reason': 'tiny'}
+    return {**out, 'value': (now / before - 1) * 100}
+
+
 def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict], today: date, deduction: dict | None = None) -> dict | None:
     """The issuer's indicators over its twelve months.
 
@@ -283,7 +314,7 @@ def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict]
         base = None  # the row's only full year is older than the history the site holds (UZMT: 2019)
     latest = date.fromisoformat(raw['end'])
     old, old_balance = periods.old(base, latest, today), periods.is_old(latest, today)
-    out = {'kind': kind, 'end': raw['end'], 'base': base, 'old': old, 'old_balance': old_balance, 'flows': {}, 'average': {}, 'metrics': {}}
+    out = {'kind': kind, 'end': raw['end'], 'base': base, 'old': old, 'old_balance': old_balance, 'flows': {}, 'average': {}, 'metrics': {}, 'growth': growth(kind, raw, fin)}
     codes = metrics.METRICS[kind]
     equity = (raw['points'].get('E') or {}).get(raw['end'])
     own = equity if equity is not None else _row_equity(fin, latest)

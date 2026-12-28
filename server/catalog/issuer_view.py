@@ -385,6 +385,15 @@ def lines_as_filed(co: m.Issuer) -> dict[str, list]:
     return out
 
 
+def opening_gap(co: m.Issuer) -> dict[str, Any] | None:
+    """What is wrong with the revenue the page's first year would grow from,
+    where that year has none: refused by a check, or filed as a nought."""
+    was = co.opening
+    if not was or was['v'] or co.g('F2010', 0) is None:
+        return None
+    return {'year': was['year'], 'reason': was['reason'], 'zero': was['v'] == 0}
+
+
 def statement_view(co: m.Issuer) -> dict[str, Any]:
     n = co.grid['n']
     pl = bank_pl if co.kind == 'bank' else industry_pl
@@ -408,7 +417,10 @@ def statement_view(co: m.Issuer) -> dict[str, Any]:
     view['auditIssuer'] = issuer_findings(co)
     if co.twelve:
         view['twelve'] = {**{k: co.twelve.get(k) for k in ('end', 'base', 'old', 'old_balance', 'one_off')}, 'metrics': co.twelve['metrics'],
-                          'deduction': (co.twelve.get('deduction') or {}).get('source')}
+                          'deduction': (co.twelve.get('deduction') or {}).get('source'),
+                          **({'growth': co.twelve['growth']} if co.twelve.get('growth') else {})}
+    if (gap := opening_gap(co)):
+        view['opening'] = gap
     if co.kind == 'bank':
         view['checked'] = m.bank_checked(co)
         view['plOk'] = [m.bank_pl_ok(co, i) for i in range(n)]

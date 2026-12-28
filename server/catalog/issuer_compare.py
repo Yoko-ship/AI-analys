@@ -40,6 +40,9 @@ MARKET = frozenset({'pe', 'pb', 'dy'})
 # than a year and is not annualised, so it is shown but never judged against
 # whole years (heat, usual level, trend, own percentile).
 PART_YEAR = frozenset({'lg', 'dg'})
+# The same of revenue: months against the same months of last year. The history
+# draws it; every comparison stays with whole years (`WHOLE_YEAR`).
+PART_REVENUE = 'rg'
 # Amounts that are not ratios: never part of a ratio heat map row.
 AMOUNTS = frozenset({'A', 'NL', 'DEP', 'E', 'NP', 'as', 'rev', 'gp', 'op', 'np', 'eq'})
 MONEY = frozenset({'rev', 'gp', 'op', 'np', 'eq', 'as', 'ebitda', 'A', 'NL', 'DEP', 'E', 'NP', 'HL', 'CL', 'HD', 'CD'})
@@ -143,15 +146,16 @@ def peer_at(group: dict[str, m.Issuer], kind, i, market, cbu=None, end=None, own
 
 
 def judged_history(co: m.Issuer) -> list[dict]:
-    """The history without the figures a mark keeps out of comparisons."""
+    """The history without the figures a mark keeps out of comparisons, and
+    without the revenue growth of part of a year."""
     hist, i = m.history(co), co.grid['ytd']
     bad = m.bad_periods(co, m.dq_checks(co))
     if bad:  # a report that does not close: the whole period stays out
         hist = [dict.fromkeys(row) if j in bad else row for j, row in enumerate(hist)]
     if co.twelve:  # a percentage of a base too small to compare is no usual level either (UTHK 2024: ROE 374)
         hist = [{**row, **dict.fromkeys(_too_large(row))} for row in hist]
-    marked = {k for k, v in ((co.twelve or {}).get('metrics') or {}).items() if v['marks']}
-    return hist if not marked or i < 0 else [*hist[:i], {k: None if k in marked else v for k, v in hist[i].items()}, *hist[i + 1:]]
+    marked = {k for k, v in ((co.twelve or {}).get('metrics') or {}).items() if v['marks']} | {PART_REVENUE}
+    return hist if i < 0 else [*hist[:i], {k: None if k in marked else v for k, v in hist[i].items()}, *hist[i + 1:]]
 
 
 def scores(co: m.Issuer, sel, at, pool, metrics) -> list[dict]:
@@ -193,7 +197,9 @@ def _self_rows(co: m.Issuer, sel, metrics):
         prev = [hist[i][k] for i in ys if last_i is not None and i < last_i and i != grid['ytd']][-3:]
         prev = [v for v in prev if v is not None]
         trend = None
-        if not market and last_v is not None and prev and not (part and last_i == grid['ytd']):
+        # Beside months of revenue growth the sign would be the last full year's, against the figure it stands by.
+        months = k == PART_REVENUE and 0 <= grid['ytd'] <= sel and drawn[grid['ytd']].get(k) is not None
+        if not market and last_v is not None and prev and not months and not (part and last_i == grid['ytd']):
             a = sum(prev) / len(prev)
             dlt, th = (last_v - a) * direction, abs(a) * .1 + (1 if unit == '%' else .05)
             trend = 'up' if dlt > th else 'dn' if dlt < -th else 'eq'

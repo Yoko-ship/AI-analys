@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { BMX, MX, company, fmtRatio, whyFiled, withheldText } from '../frontend/src/features/catalog/issuer/model.js';
-import { cellPeriod, cellYear, columnHead, isTwelve, metricAxis, metricCell, peerCell, spoiledShort, spoiledStory, whyMissing, whyNoLine, wholeYear } from '../frontend/src/features/catalog/issuer/reasons.js';
+import { cellPeriod, cellYear, columnHead, growthSpan, isTwelve, metricAxis, metricCell, peerCell, spoiledShort, spoiledStory, wholeYear, whyMissing, whyNoLine } from '../frontend/src/features/catalog/issuer/reasons.js';
 import { setLang } from '../frontend/src/features/catalog/issuer/i18n.js';
 
 // ISSUER_VIEWS: payloads of every issuer, for a check on live data; else the browser fixture's six.
@@ -132,7 +132,52 @@ test('an empty figure of the last full year blames that year, not the newer bala
   const co = cbsk({ twelve, dq: [], bad: {}, held: { F2270: [2, 3] }, lines: { ...cbsk().d, F2270: [1, 2, null, null] }, hist: [{}, {}, {}, {}] });
   assert.match(whyMissing(co, 'nm', 3), /^Строки отчёта за 2022 /);
   assert.match(whyMissing(co, 'cr', 3), /9 мес\. 2026/, 'a figure of the balance still names the balance');
-  assert.match(whyMissing(co, 'rg', 3), /за полный год/, 'growth keeps its own words');
+  assert.equal(whyMissing(co, 'rg', 3), 'Не с чем сравнить: выручки за 9 мес. 2025 у нас нет', 'growth keeps its own words');
+});
+
+// December 2026: «Рост выручки» was blank in the latest column of every enterprise («считается за полный год»).
+const grown = (growth, extra) => cbsk({ dq: [], bad: {}, hist: [{}, {}, {}, { rg: growth.value ?? null }], twelve: { ...cbsk().twelve, growth: { value: null, end: '2026-09-30', base_end: '2025-09-30', reason: null, ...growth } }, ...extra });
+test('revenue growth of nine months names them and the same months of last year, never the full year', () => {
+  for (const [lang, now, both] of [['ru', '9 мес. 2026', '9 мес. 2026 к 9 мес. 2025'], ['uz', null, null], ['en', null, null]]) {
+    setLang(lang);
+    const co = grown({ value: 3.64 }), own = co.grid.short[3];
+    if (now) assert.equal(own, now);
+    assert.equal(metricCell(co, 'rg', 3, '%').value, 3.64); assert.equal(metricCell(co, 'rg', 3, '%').why, null);
+    assert.equal(cellPeriod(co, 'rg', 3), own); assert.equal(cellYear(co, 'rg', 3), own);
+    const said = growthSpan(co, 'rg', 3);
+    if (both) assert.equal(said, both);
+    assert.ok(said.includes('2026') && said.includes('2025') && !/[{}]/.test(said), said);
+    if (lang !== 'ru') assert.doesNotMatch(said, /[а-яё]/i);
+    assert.deepEqual([growthSpan(co, 'rg', 2), growthSpan(co, 'nm', 3)], [null, null], 'a whole year and other figures have no such pair');
+    assert.equal(wholeYear(co, 'rg', 3), '2022', 'the comparison with other companies stays on the whole year');
+  }
+  setLang('ru');
+  const year = grown({ value: 3.64 }, {}); year.twelve.base = { kind: 'last_year', year: 2022, end: '2022-12-31' };
+  assert.equal(cellYear(year, 'rg', 3), '9 мес. 2026');
+});
+
+test('a growth of nine months that cannot be struck says why, in every language', () => {
+  const words = { no_prior: /выручки за 9 мес\. 2025 у нас нет/, zero: /за 9 мес\. 2025 в строке «Выручка» стоит ноль/, negative: /за 9 мес\. 2025 отрицательная/,
+    tiny: /за 9 мес\. 2025 слишком мала/, prior_refused: /за 9 мес\. 2025 противоречит цифрам за год/ };
+  for (const lang of ['ru', 'uz', 'en']) {
+    setLang(lang);
+    const said = Object.entries(words).map(([reason, ru]) => { const why = whyMissing(grown({ reason }), 'rg', 3); if (lang === 'ru') assert.match(why, ru); return why; });
+    for (const why of said) { assert.match(why, /2025/); assert.doesNotMatch(why, /[{}]|undefined|_/); if (lang !== 'ru') assert.doesNotMatch(why, /[а-яё]/i, why); }
+    assert.equal(new Set(said).size, said.length);
+  }
+  setLang('ru');
+  // This year's own revenue is refused: that is the reason, not last year's.
+  const held = grown({ reason: 'line' }, { lines: { ...cbsk().d, F2010: [10, 20, 30, null] }, asFiled: { F2010: [null, null, null, { v: 5, reason: 'SOURCE_GROSS_PROFIT_MISMATCH' }] } });
+  assert.match(whyMissing(held, 'rg', 3), /^Строки отчёта за 9 мес\. 2026 противоречат друг другу/);
+  assert.match(whyMissing(cbsk({ twelve: undefined, dq: [], bad: {} }), 'rg', 3), /за полный год/, 'the old calculation has whole years only');
+});
+
+test('the first year says what is wrong with the revenue before it', () => {
+  const first = opening => whyMissing(cbsk({ dq: [], bad: {}, opening }), 'rg', 0);
+  assert.equal(first(undefined), 'Не с чем сравнить: за предыдущий год цифр нет');
+  assert.equal(first({ year: 2019, reason: null, zero: true }), 'Не с чем сравнить: за предыдущий год в отчёте стоит ноль');
+  assert.match(first({ year: 2019, reason: 'SOURCE_GROSS_PROFIT_MISMATCH', zero: false }), /^Не с чем сравнить: .*за 2019 не сходится с другими/);
+  assert.match(first({ year: 2019, reason: 'CONFLICTING_SOURCE_VALUES', zero: false }), /^Не с чем сравнить: отчёты за 2019 называют разные суммы/);
 });
 
 test('growth from a zero says zero, not that the figures are absent (UZNF 2025)', () => {

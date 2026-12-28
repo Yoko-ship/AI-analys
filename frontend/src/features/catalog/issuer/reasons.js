@@ -21,10 +21,15 @@ const balanceDay = co => ({ kind: 'date', end: co.twelve.end });
 /** The head of a column that holds both: «12 мес. до 09.2026», or the balance date where the profit is an older year's. */
 export const columnHead = (co, i, narrow = false) => isFallback(co, i) ? periodLabel(balanceDay(co), lang()) : metricAxis(co, i, narrow);
 /** The period one indicator of column i is for. */
-export const cellPeriod = (co, k, i) => !isTwelve(co, i) ? co.grid.short[i] : wholeYear(co, k, i) || (GROWTH[k] ? co.grid.short[i] : BALANCE.has(k) ? periodLabel(balanceDay(co), lang()) : metricPeriod(co, i));
-/** The year to print under a figure whose column is headed by a balance date. */
-export const cellYear = (co, k, i) => !isFallback(co, i) || BALANCE.has(k) ? null : wholeYear(co, k, i) || (GROWTH[k] ? null : periodLabel(co.twelve.base, lang()));
-/** Growth of revenue exists for whole years only: beside twelve months, the year it is for (issuer_compare.WHOLE_YEAR). */
+export const cellPeriod = (co, k, i) => !isTwelve(co, i) || GROWTH[k] ? co.grid.short[i] : BALANCE.has(k) ? periodLabel(balanceDay(co), lang()) : metricPeriod(co, i);
+/** The period to print under a figure that the head of its column does not name: nine months of growth under «12 мес.», the profit of an older year under a balance date. */
+export const cellYear = (co, k, i) => isPartGrowth(co, k, i) ? co.grid.short[i] : !isFallback(co, i) || BALANCE.has(k) || GROWTH[k] ? null : periodLabel(co.twelve.base, lang());
+/** Revenue growth of the unfinished year: these months against the same ones of last year (server: issuer_twelve.growth). */
+const isPartGrowth = (co, k, i) => k === 'rg' && co.kind !== 'bank' && isTwelve(co, i);
+const monthsBefore = co => t('{m} мес. {y}', { m: co.grid.months, y: co.twelve.growth?.base_end?.slice(0, 4) || +co.twelve.end.slice(0, 4) - 1 });
+/** «9 мес. 2026 к 9 мес. 2025», null for any other figure. */
+export const growthSpan = (co, k, i) => isPartGrowth(co, k, i) ? t('{a} к {b}', { a: co.grid.short[i], b: monthsBefore(co) }) : null;
+/** In a comparison with other companies growth of revenue is of whole years only: beside twelve months, the year it is for (issuer_compare.WHOLE_YEAR). */
 export const wholeYear = (co, k, i) => co.kind !== 'bank' && isTwelve(co, i) && i > 0 && k === 'rg' ? co.grid.short[i - 1] : null;
 /** The full year an old record stands on: the page may open on that column itself (QZSM 2023), and the figure there is the same one. */
 const isOldYear = (co, i) => !!co.twelve?.old && co.twelve.base?.kind !== 'ttm' && co.grid.keys[i] === String(co.twelve.base?.year);
@@ -107,6 +112,11 @@ export function whyNoLine(co, code, i) {
 /** The labels of an indicator chart's axis. */
 export const metricLabels = (co, idx) => idx.map(i => ({ label: metricAxis(co, i), short: isTwelve(co, i) && co.twelve.base?.kind === 'ttm' ? t('12 мес.') : metricAxis(co, i, true) }));
 
+const nothingToCompare = why => t('Не с чем сравнить: {why}', { why: why[0].toLowerCase() + why.slice(1) });
+/** What is wrong with last year's months of the revenue growth (issuer_twelve.growth). */
+const NO_BASE = { zero: 'В отчёте за {p} в строке «{line}» стоит ноль', negative: 'Выручка за {p} отрицательная', tiny: 'Выручка за {p} слишком мала, рост получился бы больше чем в 100 раз',
+  prior_refused: 'Выручка за {p} противоречит цифрам за год', no_prior: 'Выручки за {p} у нас нет' };
+
 /** Why an indicator has no figure for period i, one sentence. */
 export function whyMissing(co, k, i) {
   // A bank's net loans and the like are the server's checked lines, not filed ones.
@@ -133,15 +143,19 @@ export function whyMissing(co, k, i) {
   if (equity != null && (k === 'roe' || k === 'de') && equity <= 0) return markReasons({ status: 'negative_equity' }, lang());
   if (equity != null && k === 'roe' && before != null && equity + before <= 0) return markReasons({ status: 'negative_average' }, lang());
   const lines = FROM[co.kind]?.[k] || [];
-  if (k === 'rg' && i === co.grid.ytd) return t('Рост выручки считается за полный год, поэтому за {p} его нет', { p });
+  if (isPartGrowth(co, k, i) && at('F2010', i) != null) return nothingToCompare(t(NO_BASE[co.twelve.growth?.reason] || NO_BASE.no_prior, { p: monthsBefore(co), line: t('Выручка') }));
+  if (k === 'rg' && i === co.grid.ytd && !isTwelve(co, i)) return t('Рост выручки считается за полный год, поэтому за {p} его нет', { p });
   if (GROWTH[k] && at(GROWTH[k], i) != null) {
     if (i > 0 && k !== 'rg' && (co.spoiled?.[i - 1] || (badBal(co, i - 1) && at(GROWTH[k], i - 1) != null))) {
       const why = spoiledShort(co, i - 1) || t('Баланс за {p} не сходится', { p: co.grid.short[i - 1] });
-      return t('Не с чем сравнить: {why}', { why: why[0].toLowerCase() + why.slice(1) });
+      return nothingToCompare(why);
     }
+    // The page has no column of the year before its first one: the server says what is wrong with it.
+    const opening = k === 'rg' && i === 0 ? co.opening : null;
+    if (opening?.reason) return nothingToCompare(NOTHING[opening.reason] ? whyHidden(opening.reason, opening.year) : t('Строка «{line}» в отчёте за {p} не сходится с другими, поэтому показатель по ней не считается', { p: opening.year, line: t('Выручка') }));
     const filed = i > 0 && co.filedMark(GROWTH[k], i - 1);
-    if (filed) return t('Не с чем сравнить: {why}', { why: filed[0].toLowerCase() + filed.slice(1) });
-    return at(GROWTH[k], i - 1) === 0 ? t('Не с чем сравнить: за предыдущий год в отчёте стоит ноль') : t('Не с чем сравнить: за предыдущий год цифр нет');
+    if (filed) return nothingToCompare(filed);
+    return at(GROWTH[k], i - 1) === 0 || opening?.zero ? t('Не с чем сравнить: за предыдущий год в отчёте стоит ноль') : t('Не с чем сравнить: за предыдущий год цифр нет');
   }
   const missing = lines.find(code => at(code, i) == null);
   // Twelve months are built on last year's report too: with nothing missing here, it is that one that lacks the line (UZHM).

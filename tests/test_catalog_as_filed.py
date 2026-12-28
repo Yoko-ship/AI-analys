@@ -319,3 +319,52 @@ def test_a_banks_quarter_comes_from_its_stored_running_totals(monkeypatch, isola
     assert view['lines']['NI'][i] is None and view['lines']['II'][i] is not None
     assert filed > before
     assert view['asFiled']['NI'][i] == {'v': pytest.approx((filed - before) / 1000), 'reason': 'LINE_CHECK_FAILED', 'calc': True}
+
+
+# ------------------------------------------------- the year before the page's first
+def _since(monkeypatch, template, lines, columns):
+    """own_issuer and the pack over a statement store that keeps `columns`, as financial_columns cuts them."""
+    whole = table(template, columns, lines)
+
+    def load(ticker, from_year=0, **kw):
+        cols = [c for c in whole['columns'] if int(c['key'][:4]) >= from_year]
+        keys = {c['key'] for c in cols}
+        return {**whole, 'columns': cols, 'rows': [{**r, 'cells': {k: x for k, x in r['cells'].items() if k in keys}} for r in whole['rows']]}
+    monkeypatch.setattr(issuer_lines, '_company_series', lambda ticker: {})
+    monkeypatch.setattr(peer_pack, 'load_columns', load)
+    monkeypatch.setattr(svc, '_market_row', lambda ticker: None)
+    monkeypatch.setattr(svc.switches, 'unified', lambda: True)
+    return svc.own_issuer('TEST')[0], peer_pack._issuer({'ticker': 'TEST'})
+
+
+BALANCE = {'F1:400': [900, 1000, 1100], 'F1:480': [500, 600, 700], 'F1:770': [400, 400, 400], 'F2:270': [10, 20, 30]}
+
+
+@pytest.mark.parametrize('template,lines,grown,why', [
+    ('industry', {'F2:010': [200, 300, 330], **BALANCE}, 50.0, None),
+    ('insurance', {'INSURANCE_PL:060': [200, 300, 330], 'INSURANCE_PL:320': [10, 20, 30]}, 50.0, None),
+    ('industry', {'F2:010': [(200, GROSS), 300, 330], **BALANCE}, None, {'year': 2019, 'reason': GROSS, 'zero': False}),
+    ('industry', {'F2:010': [0, 300, 330], **BALANCE}, None, {'year': 2019, 'reason': None, 'zero': True}),
+    ('industry', {'F2:010': [None, 300, 330], **BALANCE}, None, None),
+])
+def test_2020_grows_from_2019_which_stays_off_the_page(monkeypatch, template, lines, grown, why):
+    co, packed = _since(monkeypatch, template, lines, ('2019', '2020', '2021'))
+    view = issuer_view.statement_view(co)
+    assert view['grid']['keys'] == ['2020', '2021'] and view['hist'][1]['rg'] == pytest.approx(10)
+    assert view['hist'][0]['rg'] == (None if grown is None else pytest.approx(grown))
+    assert view.get('opening') == why
+    # Averages of 2020 still know no 2019, and nothing of it is held or refused.
+    if template == 'industry':
+        assert view['hist'][0]['roe'] == pytest.approx(20 / 600 * 100) and view['hist'][0]['ebitda'] is None
+    assert not view['held'] and '2019' not in json.dumps([packed['columns'], packed['lines'], packed['reasons'], packed['twelve']])
+    assert packed['columns'] == ['2020', '2021']
+    sent = peer_pack.with_audit({'issuers': {'TEST': packed}})['issuers']['TEST']
+    assert 'opening' not in sent
+    peer = svc.peer_issuer('TEST', packed, co.grid)
+    assert svc.issuer_model.history(peer)[0]['rg'] == view['hist'][0]['rg'], 'the page and the comparison strike one figure'
+
+
+def test_a_company_that_stopped_filing_in_2019_gets_no_page_from_it(monkeypatch):
+    lines = {'F2:010': [200, 150], 'F2:270': [10, 5]}
+    with pytest.raises(svc.NotFiled):
+        _since(monkeypatch, 'industry', lines, ('2018', '2019-09-30'))

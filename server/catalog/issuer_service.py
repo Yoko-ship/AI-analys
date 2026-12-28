@@ -82,7 +82,7 @@ def own_issuer(ticker: str) -> tuple[issuer_model.Issuer | None, str | None]:
     """(issuer, template). A bank is drawn on the bank page, every other
     template on the enterprise page (`issuer_forms`); the issuer is None when
     a template other than those two has no line the enterprise page reads."""
-    read = dict(form='NSBU', scope='separate', include_sources=False, include_ratios=False, from_year=peer_pack.FROM_YEAR)
+    read = dict(form='NSBU', scope='separate', include_sources=False, include_ratios=False, from_year=peer_pack.OPENING_YEAR)
     try:
         template = peer_pack.load_columns(ticker, view='template', **read)
         full = peer_pack.load_columns(ticker, view='full', **read)
@@ -92,8 +92,10 @@ def own_issuer(ticker: str) -> tuple[issuer_model.Issuer | None, str | None]:
     if not kind:
         return None, kind
     drawn = issuer_forms.drawn_kind(kind)
+    opening = issuer_lines.opening(kind, template, full, peer_pack.OPENING_YEAR)
+    template, full = (issuer_lines.since(table, peer_pack.FROM_YEAR) for table in (template, full))
     columns, lines, refuted, reasons, settled = issuer_lines.read(ticker.upper(), kind, template, full)
-    co = issuer_model.issuer(ticker.upper(), drawn, columns, lines, refuted, reasons, issuer_lines.shown(kind, template, full, settled))
+    co = issuer_model.issuer(ticker.upper(), drawn, columns, lines, refuted, reasons, issuer_lines.shown(kind, template, full, settled), opening)
     co.settled = settled_on_grid(co, settled)
     if switches.unified():
         co.twelve = unified_base.record_of(co, issuer_twelve.read(ticker, kind, full, peer_pack.load_columns), _market_row(ticker))
@@ -236,6 +238,13 @@ def compared(ticker: str, ccy: str = 'UZS', market: dict | None = None) -> dict[
     return _compared(ticker.upper(), ccy, market, peer_pack.fingerprint(), peer_pack.build(), unified_base.read())
 
 
+def peer_issuer(ticker: str, packed: dict, grid: dict) -> issuer_model.Issuer:
+    """An issuer of the peer pack on the page's grid."""
+    co = issuer_model.Issuer(ticker, packed['kind'], grid, issuer_model.series(packed['kind'], grid, packed['columns'], packed['lines']))
+    co.opening = issuer_model.opened(packed.get('opening'))
+    return co
+
+
 def _compared(ticker: str, ccy: str, market: dict | None, key: str, pack: dict, records: dict) -> dict[str, Any]:
     co, kind = _own(ticker, key)
     if co is None:
@@ -243,7 +252,7 @@ def _compared(ticker: str, ccy: str, market: dict | None, key: str, pack: dict, 
     issuers = pack.get('issuers') or {}
     group, sectors, meta = {}, {}, {}
     for t, iss in issuers.items():
-        group[t] = issuer_model.Issuer(t, iss['kind'], co.grid, issuer_model.series(iss['kind'], co.grid, iss['columns'], iss['lines']))
+        group[t] = peer_issuer(t, iss, co.grid)
         group[t].twelve = records.get(t)
         sectors[t] = iss.get('sector')
         meta[t] = {'name': iss.get('name'), 'sector': iss.get('sector'), 'kind': iss['kind']}

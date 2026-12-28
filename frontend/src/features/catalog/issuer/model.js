@@ -80,7 +80,9 @@ export function company(ticker, view) {
     // The unified calculation: the last column's twelve months with their marks, and the periods whose own report is wrong.
     twelve: view.twelve || null, spoiled: view.twelve ? view.bad || {} : {}, // the old calculation has no marks
     // Lines a check refused, where the page has no figure: {line: [null | {v, reason}]}, `v` as filed or null where none may be shown (server: issuer_view.lines_as_filed).
-    asFiled: view.asFiled || {} };
+    asFiled: view.asFiled || {},
+    // What is wrong with the revenue of the year before the first one, where growth lacks it (server: issuer_view.opening_gap).
+    opening: view.opening || null };
   co.g = (k, i) => (co.d[k] ? co.d[k][i] : null) ?? null;
   /** The amount the page shows: the usable one, else the one the report files though its lines do not add up. */
   co.shown = (k, i) => co.g(k, i) ?? co.asFiled[k]?.[i]?.v ?? null;

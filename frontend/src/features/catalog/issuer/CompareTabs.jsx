@@ -4,7 +4,7 @@ import { useWidth } from './charts.jsx';
 import { ExcelButton, EmptyCard, PastMarket, Seg } from './common.jsx';
 import { PeerCell, PeersPending } from './BankTabs.jsx';
 import { t, tn } from './i18n.js';
-import { cellPeriod, cellYear, columnHead, isFallback, isTwelve, metricAxis, metricCell, metricPeriod, peerCell, spoiledShort, spoiledStory, wholeYear } from './reasons.js';
+import { cellPeriod, cellYear, columnHead, growthSpan, isFallback, isTwelve, metricAxis, metricCell, metricPeriod, peerCell, spoiledShort, spoiledStory, wholeYear } from './reasons.js';
 import { peerSheet } from './sheets.js';
 import { BMX, MONEY_KEYS, MX, RVSETS, axisLabel, dfmt, fmtRatio, metricName, metricUnit, nf, nfMax, paramFromKey, share, whole } from './model.js';
 
@@ -47,14 +47,16 @@ export function RatioTab({ ctx }) {
   const checked = all.filter(([k]) => ys.some(i => co.hist[i]?.[k] != null)).length;
   const me0 = peers.at[co.ticker] || {}, today = peers.today || {};
   const swList = (list, none) => list.length ? list.map(x => <p key={x.k}><b>{t(rowName(x.k))}</b> — {t('{w}, чем у {n} {who}', { w: t(WORD[x.word]), n: share(x.n), who: t(who) })}</p>) : <p>{t(none)}</p>;
+  const ofYear = k => { const y = wholeYear(co, k, peers.year); return y && <small> {t('за {y}', { y })}</small>; };
   // A marked figure is compared with nobody: its words stand where the comparison would, the group's median stays.
   const noRank = (k, u, l, pr, market) => {
     const own = market ? today : me0;
     if (own.marks?.[k]) { const c = peerCell(own, k, v => `${fmtRatio(v, u, k)}${after(u)}`); return <span title={c.title}>{c.words || c.text}{c.note && <small className="mk">{c.note}</small>}{c.text === '—' && !c.words && <small>{c.title}</small>}</span>; }
     if (market) return pr.mv != null ? `${fmtRatio(pr.mv, u, k)}${after(u)}` : peers.prices ? t(PRICES[peers.prices]) : k === 'dy' ? t('дивидендов или свежей цены нет') : t('нет свежей цены');
-    if (pr.mv != null) return <>{fmtRatio(pr.mv, u, k)}{after(u)} <small>{t('Не с кем сравнить')}</small></>;
-    const own1 = metricCell(co, k, peers.year, u);
-    if (own1.value != null) return <>{own1.text}{after(u)} <small>{t('Не с кем сравнить')}</small></>;
+    if (pr.mv != null) return <>{fmtRatio(pr.mv, u, k)}{after(u)}{ofYear(k)} <small>{t('Не с кем сравнить')}</small></>;
+    // Growth is compared by whole years: the months' own figure stands in the row, not here.
+    const own1 = metricCell(co, k, wholeYear(co, k, peers.year) ? peers.year - 1 : peers.year, u);
+    if (own1.value != null) return <>{own1.text}{after(u)}{ofYear(k)} <small>{t('Не с кем сравнить')}</small></>;
     return <small>{own1.why || t('нет данных')}</small>;
   };
   return <div className="tabc">
@@ -79,11 +81,11 @@ export function RatioTab({ ctx }) {
                   if (v == null) return <td key={i} className={`c na${j === 0 ? ' sep' : ''}${bad}`}><button type="button" className="cellb" title={mc.why} aria-label={`${t(l)}, ${cellPeriod(co, k, i)}: ${mc.words || '—'}. ${mc.why}`} aria-pressed={!!on} onClick={open}>{mc.words || '—'}{year}</button></td>;
                   // No heat: growth of part of a year, not set against whole years.
                   const z = me.heat[j], c = z >= 0 ? 'var(--success)' : 'var(--danger)';
-                  return <td key={i} className={`c${j === 0 ? ' sep' : ''}${i === sel ? ' last' : ''}${bad}`} title={mc.why || `${cellPeriod(co, k, i)}: ${fmtRatio(v, u)}${u === '%' ? '%' : ''} · ${z == null ? t('с начала года, с целыми годами не сравнивается') : `${t('обычно')} ${fmtRatio(me.med, u)}`}`}>{mc.why ? <button type="button" className="cellb" aria-pressed={!!on} aria-label={`${t(l)}, ${cellPeriod(co, k, i)}: ${fmtRatio(v, u)}. ${mc.why}`} onClick={open}>{fmtRatio(v, u)}{mc.notes.filter(x => !old || x !== t('Старый отчёт')).map(x => <small key={x} className="mk">{x}</small>)}{year}</button>
+                  return <td key={i} className={`c${j === 0 ? ' sep' : ''}${i === sel ? ' last' : ''}${bad}`} title={mc.why || `${growthSpan(co, k, i) || cellPeriod(co, k, i)}: ${fmtRatio(v, u)}${u === '%' ? '%' : ''} · ${z == null ? t('с начала года, с целыми годами не сравнивается') : `${t('обычно')} ${fmtRatio(me.med, u)}`}`}>{mc.why ? <button type="button" className="cellb" aria-pressed={!!on} aria-label={`${t(l)}, ${cellPeriod(co, k, i)}: ${fmtRatio(v, u)}. ${mc.why}`} onClick={open}>{fmtRatio(v, u)}{mc.notes.filter(x => !old || x !== t('Старый отчёт')).map(x => <small key={x} className="mk">{x}</small>)}{year}</button>
                     : <div style={z == null ? undefined : { '--hb': `color-mix(in srgb,${c} ${whole(Math.abs(z) * 42)}%,transparent)` }}>{fmtRatio(v, u)}{year}</div>}</td>; })}
                 <td className="tr">{me.trend === 'up' ? <span style={{ color: 'var(--success)' }} title={t('лучше среднего за прошлые 3 года')}>▲</span> : me.trend === 'dn' ? <span style={{ color: 'var(--danger)' }} title={t('хуже среднего за прошлые 3 года')}>▼</span> : me.trend === 'eq' ? <span className="muted" title={t('примерно как обычно')}>●</span> : null}</td></>}
               <td className="md sep" title={pr.pmed == null ? t(pr.why === 'other_period' ? 'У других компаний группы этот показатель за другой период' : 'Показатель есть меньше чем у двух компаний группы') : undefined}>{pr.pmed == null ? '—' : fmtRatio(pr.pmed, u, k)}</td>
-              {pr.pp ? <td className="pp" style={{ '--pc': pr.pp.gd >= 65 ? 'var(--success)' : pr.pp.gd <= 35 ? 'var(--danger)' : 'var(--text-secondary)' }}><div className="pt"><span>{fmtRatio(pr.mv, u, k)}{after(u)}{wholeYear(co, k, peers.year) && <small> {t('за {y}', { y: wholeYear(co, k, peers.year) })}</small>}</span><b>{t('{w}, чем у {n}', { w: t(WORD[pr.pp.word]), n: share(pr.pp.n) })}</b></div><div className="pb"><u /><i style={{ left: `${Math.max(3, Math.min(97, pr.pp.gd))}%` }} /></div></td>
+              {pr.pp ? <td className="pp" style={{ '--pc': pr.pp.gd >= 65 ? 'var(--success)' : pr.pp.gd <= 35 ? 'var(--danger)' : 'var(--text-secondary)' }}><div className="pt"><span>{fmtRatio(pr.mv, u, k)}{after(u)}{ofYear(k)}</span><b>{t('{w}, чем у {n}', { w: t(WORD[pr.pp.word]), n: share(pr.pp.n) })}</b></div><div className="pb"><u /><i style={{ left: `${Math.max(3, Math.min(97, pr.pp.gd))}%` }} /></div></td>
                 : <td className="pp muted">{noRank(k, u, l, pr, market)}</td>}
             </tr>; })}</React.Fragment>)}</tbody></table></div>
       <div className="mxleg"><span><i style={{ background: 'linear-gradient(90deg,color-mix(in srgb,var(--danger) 42%,transparent),transparent,color-mix(in srgb,var(--success) 42%,transparent))' }} />{t('по годам: хуже / лучше обычного для самой компании')}</span><span>{t('▲▼ последнее значение против среднего за 3 года')}</span>{twelve ? <span>{columnHead(co, grid.ytd)}: {isFallback(co, grid.ytd) && !co.twelve.base ? t('балансовые показатели — на эту дату; маржу, доходность и оборачиваемость посчитать не по чему: нет цифр свежего годового отчёта') : isFallback(co, grid.ytd) ? t('балансовые показатели — на эту дату, маржа, доходность и оборачиваемость — {p}: за 12 месяцев их не посчитать', { p: metricPeriod(co, grid.ytd) }) : t('маржа, доходность и оборачиваемость — за последние 12 месяцев, рост и балансовые показатели — за {p}', { p: grid.short[grid.ytd] })}</span> : grid.ytd >= 0 && <span>{axisLabel(grid, grid.ytd)}: {bank ? t('доходности, стоимость риска, ROE и ROA пересчитаны на год; рост кредитов и депозитов — с начала года, с целыми годами не сравнивается') : t('ROE, ROA и оборачиваемость пересчитаны на год')}</span>}</div>

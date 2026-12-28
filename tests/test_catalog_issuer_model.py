@@ -63,6 +63,26 @@ def test_abkz_2025_equals_the_prototype_and_nine_months_are_annualised():
     assert h[6]['rg'] is None and h[6]['ebitda'] is None
 
 
+def test_the_record_gives_the_unfinished_year_its_revenue_growth_and_nothing_else():
+    co, bare = load('ABKZ'), load('ABKZ')
+    co.twelve = {'end': '2026-09-30', 'metrics': {}, 'growth': {'value': 16.12, 'end': '2026-09-30', 'base_end': '2025-09-30', 'reason': None}}
+    assert m.history(co)[6] == {**m.history(bare)[6], 'rg': 16.12} and m.history(co)[:6] == m.history(bare)[:6]
+    co = load('ABKZ')
+    co.twelve = {'end': '2026-06-30', 'metrics': {}, 'growth': {'value': 16.12}}
+    assert m.history(co)[6]['rg'] is None, 'a record of another report is not laid over this one'
+
+
+@pytest.mark.parametrize('opening,grown', [({'year': 2019, 'v': 90_850_679.5, 'reason': None}, 100.0), ({'year': 2019, 'v': 0, 'reason': None}, None),
+                                           ({'year': 2019, 'v': None, 'reason': 'SOURCE_GROSS_PROFIT_MISMATCH'}, None), (None, None)])
+def test_the_first_year_of_the_page_grows_from_the_year_before_it(opening, grown):
+    f = FIXTURE['ABKZ']
+    co, bare = m.issuer('ABKZ', f['kind'], f['columns'], f['lines'], opening=opening), load('ABKZ')
+    assert co.grid['keys'][0] == '2020' and co.d == bare.d, 'the page has no column of 2019'
+    assert m.history(co)[0]['rg'] == (None if grown is None else pytest.approx(grown))
+    assert [{**row, 'rg': None} for row in m.history(co)] == [{**row, 'rg': None} for row in m.history(bare)]
+    assert m.dq_checks(co) == m.dq_checks(bare)
+
+
 def test_a_units_slip_is_flagged_with_its_amounts_for_the_page_to_word():
     checks = [c for c in m.dq_checks(load('CBSK')) if c['y'] == 1]
     gap = next(c for c in checks if c['code'] == 'balance_gap')

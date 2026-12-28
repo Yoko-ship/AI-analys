@@ -167,6 +167,47 @@ test('«Коэффициенты» name the twelve months, mark a wrong year as 
   await expect(issuer).not.toContainText(/оценка по|в пересчёте на год/);
 });
 
+// December 2026: the last «Рост выручки» was a dash for every enterprise. It is nine months against the same nine months.
+for(const [ticker,language,width,row,said,now,before] of [
+  ['ABKZ','ru',1440,'Рост выручки','16,1','9 мес. 2026','9 мес. 2025'],['CBSK','ru',390,'Рост выручки','3,6','9 мес. 2026','9 мес. 2025'],
+  ['AGMKP','uz',390,DICT['Рост выручки'][0],'35,2','2026','2025'],['ABKZ','en',1440,DICT['Рост выручки'][1],'16.1','2026','2025']])
+  test(`revenue growth of the unfinished year stands in «Коэффициенты» with its months (${ticker}, ${language}, ${width}px)`,async({page})=>{
+    await setup(page,{ticker,language,width,func:'RAT'});
+    const line=page.locator('table.mx tbody tr').filter({hasText:row}).first(),cells=line.locator('td.c'),last=cells.last();
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toContainText(said);
+    await expect(last.locator('small.yr')).toContainText(now);
+    await expect(last).toHaveAttribute('title',new RegExp(`${now}.*${before}`));
+    // Drawn whole inside its cell, and with no heat: whole years are the measure of the others.
+    const box=await last.boundingBox(),label=await last.locator('small.yr').boundingBox();
+    expect(label.x).toBeGreaterThanOrEqual(box.x-1);expect(label.x+label.width).toBeLessThanOrEqual(box.x+box.width+1);
+    expect(await last.locator('div').getAttribute('style')).toBeNull();
+    // Every dash left in the row says why.
+    for(const cell of await cells.filter({hasText:'—'}).all())expect((await cell.locator('button').getAttribute('title')).length).toBeGreaterThan(10);
+    // The place among other companies is still that of the whole year, and says so.
+    await expect(line.locator('td.pp')).toContainText(ticker==='AGMKP'?/./:'2025');
+  });
+
+// UZAS: 24,7 for nine months beside a red ▼ «хуже среднего» that was worked out for 2025; CBSK: 3,6 beside a green ▲.
+for(const [ticker,said] of [['UZAS','24,7'],['CBSK','3,6']])for(const [width,theme] of [[1440,'dark'],[390,'light']])
+  test(`no trend sign of 2025 stands beside the growth of nine months (${ticker}, ${width}px, ${theme})`,async({page})=>{
+    await setup(page,{ticker,width,theme,func:'RAT'});
+    const line=name=>page.locator('table.mx tbody tr').filter({hasText:name}).first(),growth=line('Рост выручки');
+    await expect(growth.locator('td.c').last()).toContainText(said);
+    await expect(growth.locator('td.tr')).toHaveText('');
+    // A figure of twelve months is still set against its years.
+    await expect(line('Чистая маржа').locator('td.tr')).toHaveText(/[▲▼●]/);
+  });
+
+test('a revenue growth without last year\'s months says which are lacking when opened',async({page})=>{
+  await setup(page,{func:'RAT',width:390,view:v=>{v.hist.at(-1).rg=null;v.twelve.growth={...v.twelve.growth,value:null,reason:'no_prior'};return v;}});
+  const cell=page.locator('table.mx tbody tr').filter({hasText:'Рост выручки'}).first().locator('td.c').last();
+  await cell.scrollIntoViewIfNeeded();
+  await cell.locator('button').click();
+  await expect(page.getByTestId('why-card')).toContainText('Рост выручки, 9 мес. 2026');
+  await expect(page.getByTestId('why-card')).toContainText('Не с чем сравнить: выручки за 9 мес. 2025 у нас нет');
+});
+
 // Opens every sign found and checks its words from edge to edge: on the screen, and nothing over them or cutting them off.
 async function readsWhole(page,signs){
   const {width,height}=page.viewportSize(),words=page.locator('.dqpop');

@@ -158,6 +158,10 @@ class Issuer:
         self.filed = {}
         # The issuer's record of the unified calculation (issuer_twelve.record).
         self.twelve = None
+        # The revenue of the year before the first one: {'year', 'v': millions |
+        # None, 'reason': why a check refused it}. Growth of that first year
+        # reads it and nothing else does: the page has no column for it.
+        self.opening = None
         self._hist = self._ok = self._shown = None
 
     def g(self, code, i):
@@ -170,9 +174,10 @@ class Issuer:
         return row[i] if row is not None and 0 <= i < len(row) and self.g(code, i) is None else None
 
 
-def issuer(ticker, kind, columns, lines, refuted=None, reasons=None, shown=None) -> Issuer:
+def issuer(ticker, kind, columns, lines, refuted=None, reasons=None, shown=None, opening=None) -> Issuer:
     """`shown` is what the page may show of the refused lines, (amounts, reasons)
-    by line; without it, the refuted amounts whose reason allows it."""
+    by line; without it, the refuted amounts whose reason allows it.
+    `opening` is `issuer_lines.opening`, in thousands as the lines are."""
     grid = build_grid(columns)
     why: dict[str, list] = {}
     for line_id, codes in (reasons or {}).items():
@@ -188,7 +193,13 @@ def issuer(ticker, kind, columns, lines, refuted=None, reasons=None, shown=None)
         shown = ({line: [v if reason in SHOWN else None for v, reason in zip(row, (reasons or {}).get(line) or [])]
                   for line, row in (refuted or {}).items()}, reasons or {})
     co.filed = as_filed(co, columns, *shown)
+    co.opening = opened(opening)
     return co
+
+
+def opened(opening: dict | None) -> dict | None:
+    """`issuer_lines.opening` in millions."""
+    return opening and {**opening, 'v': None if opening['v'] is None else opening['v'] * THOUSAND_TO_BASE}
 
 
 def as_filed(co: Issuer, columns, amounts, reasons) -> dict[str, list]:
@@ -254,9 +265,9 @@ def industry_history(co: Issuer) -> list[dict]:
         np_, op, ie = g('F2270', i), g('F2100', i), g('F2180', i)
         liab, ca, cl = (g('F1770', i), g('F1390', i), g('F1600', i)) if bal else (None, None, None)
         gm = _q(g('F2030', i), r) if _truthy(r) else None
-        prev_r = g('F2010', i - 1) if i >= 1 else None
+        prev_r = g('F2010', i - 1) if i >= 1 else (co.opening or {}).get('v')
         h = {
-            'rg': (r / prev_r - 1) * 100 if annual and i >= 1 and r is not None and _truthy(prev_r) else None,
+            'rg': (r / prev_r - 1) * 100 if annual and r is not None and _truthy(prev_r) else None,
             'gm': None if gm is None or not math.isfinite(gm) else gm * 100,
             'om': op / r * 100 if _truthy(r) and op is not None else None,
             'nm': np_ / r * 100 if _truthy(r) and np_ is not None else None,
@@ -468,12 +479,14 @@ def full_history(co: Issuer) -> list[dict]:
 
 def history(co: Issuer) -> list[dict]:
     """The indicators the pages show: the unfinished period's are over twelve
-    months, from the issuer's record of the unified calculation, when it carries one."""
+    months, from the issuer's record of the unified calculation, when it carries
+    one; its revenue grows from the same months of last year (issuer_twelve.growth)."""
     rows, i = full_history(co), co.grid['ytd']
     if not co.twelve or i < 0 or co.twelve['end'] != co.grid['ytdDate']:
         return rows
     if co._shown is None:
-        co._shown = [*rows[:i], {**rows[i], **{k: v['value'] for k, v in co.twelve['metrics'].items()}}, *rows[i + 1:]]
+        grown = co.twelve.get('growth')
+        co._shown = [*rows[:i], {**rows[i], **{k: v['value'] for k, v in co.twelve['metrics'].items()}, **({'rg': grown['value']} if grown else {})}, *rows[i + 1:]]
     return co._shown
 
 

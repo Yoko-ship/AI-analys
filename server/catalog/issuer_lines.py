@@ -27,6 +27,35 @@ def read(ticker: str, own: str, template: dict, full: dict) -> tuple[list, dict,
                                     issuer_forms.as_drawn(own, _refuted_lines(template, full, columns, 'reason')))
 
 
+def since(table: dict, year: int) -> dict:
+    """The statement table without what ends before `year`, as if read from it."""
+    def begins(key):
+        digits = str(key).removeprefix('asof:').removeprefix('ttm:')[:4]
+        return not digits.isdigit() or int(digits) >= year
+    gone = {c['key'] for c in table.get('columns') or [] if not begins(c['key'])}
+    if not gone:
+        return table
+    return {**table, 'columns': [c for c in table['columns'] if c['key'] not in gone],
+            **{part: [{**row, 'cells': {k: x for k, x in (row.get('cells') or {}).items() if k not in gone}} for row in table[part]]
+               for part in ('rows', 'chart_rows', 'income_flow_rows') if table.get(part)}}
+
+
+REVENUE = 'F2:010'
+
+
+def opening(own: str, template: dict, full: dict, year: int) -> dict | None:
+    """{'year', 'v': thousands | None, 'reason': the refusal's code | None} of an
+    enterprise's revenue in `year`, the one before the page's first: the 2020
+    column was cut off from what it grew from. None when the site has neither."""
+    if issuer_forms.drawn_kind(own) == 'bank':
+        return None
+    one = [{**table, 'columns': [c for c in table.get('columns') or [] if c['key'] == str(year)]} for table in (template, full)]
+    slots, lines = _merged_lines(*one)
+    value, reason = ((issuer_forms.as_drawn(own, rows).get(REVENUE) or [None])[0] if slots else None
+                     for rows in (lines, _refuted_lines(*one, slots, 'reason')))
+    return None if value is None and reason is None else {'year': year, 'v': value, 'reason': reason if value is None else None}
+
+
 def _merged_lines(template, full):
     """Every line of both views on one column list: a filled template cell wins
     (it carries year-to-date income), the full view adds the lines the template

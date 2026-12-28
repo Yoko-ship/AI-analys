@@ -23,6 +23,8 @@ from server.last_good import LastGood, Partial
 logger = logging.getLogger(__name__)
 
 FROM_YEAR = 2020
+# Read for the growth of FROM_YEAR alone (issuer_lines.opening), a column of nothing.
+OPENING_YEAR = FROM_YEAR - 1
 
 # The lines the page's formulas read (frontend/src/features/catalog/issuer/model.js).
 INDUSTRY_LINES = (
@@ -38,7 +40,7 @@ BANK_LINES = (
 )
 LINES = {'industry': INDUSTRY_LINES, 'bank': BANK_LINES}
 # For the server's own calculation; not sent to the page.
-OWN = ('twelve', 'refuted', 'reasons')
+OWN = ('twelve', 'refuted', 'reasons', 'opening')
 AUDIT_FIELDS = ('status', 'blocking', 'warnings', 'metrics_withheld', 'reasons', 'last_run_at')
 
 def universe(**which):
@@ -61,8 +63,9 @@ def audit_badge(ticker):
 def _issuer(company):
     """The lines the page's formulas read, as the page itself reads them (issuer_lines)."""
     ticker = company['ticker']
-    read = dict(form='NSBU', scope='separate', include_sources=False, include_ratios=False, from_year=FROM_YEAR)
-    full = load_columns(ticker, view='full', **read)
+    read = dict(form='NSBU', scope='separate', include_sources=False, include_ratios=False, from_year=OPENING_YEAR)
+    earlier = load_columns(ticker, view='full', **read)
+    full = issuer_lines.since(earlier, FROM_YEAR)
     own = full.get('template')
     if not own:
         return None
@@ -72,12 +75,13 @@ def _issuer(company):
     if not any(r.get('id') in sources for r in lines_of(full)):
         return None
     template = load_columns(ticker, view='template', **read)
-    slots, every, refuted, reasons, _ = issuer_lines.read(ticker, own, template, full)
+    opening = issuer_lines.opening(own, template, earlier, OPENING_YEAR)
+    slots, every, refuted, reasons, _ = issuer_lines.read(ticker, own, issuer_lines.since(template, FROM_YEAR), full)
     lines = {line: every[line] for line in wanted if any(v is not None for v in every.get(line) or ())}
     if not lines:
         return None
     return {'name': company.get('name') or company.get('company_name') or ticker, 'sector': company.get('sector'),
-            'kind': kind, 'template': own, 'tickers': company.get('tickers') or [ticker], 'columns': slots, 'lines': lines, 'refuted': refuted, 'reasons': reasons,
+            'kind': kind, 'template': own, 'tickers': company.get('tickers') or [ticker], 'columns': slots, 'lines': lines, 'refuted': refuted, 'reasons': reasons, 'opening': opening,
             # What the unified calculation reads (server.metrics.base).
             'twelve': issuer_twelve.read(ticker, own, full, load_columns)}
 
