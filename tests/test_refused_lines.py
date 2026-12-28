@@ -291,3 +291,13 @@ def test_debt_to_equity_below_zero_equity_says_so_in_the_comparison():  # PLST 2
     cells = {'equity': {'value': -3377.0, 'status': 'reported'}, 'debt_to_equity': {'value': None, 'status': 'unavailable'}}
     assert twelve.explain(cells, None, '2024-12-31')['debt_to_equity']['mark'] == 'negative_equity'
     assert twelve.explain({**cells, 'equity': {'value': None}}, None, '2024-12-31')['debt_to_equity'] == cells['debt_to_equity']
+
+
+def test_a_return_left_out_with_its_balance_names_that_balance():  # YRFS 2025: ROA said «Нет данных» beside a ROE that said why
+    from server.comparison import twelve
+    day = '2025-12-31'
+    record = {'refused_lines': {day: ['total_equity']}, 'disputed': {day: ['total_equity']}}
+    cells = {'roe': {'value': None, 'status': 'unavailable'}, 'roa': {'value': None, 'status': 'unavailable'}}
+    assert [twelve.explain(cells, record, day)[k]['refuted'] for k in cells] == ['filings', 'filings']
+    standing = {**cells, 'roa': {'value': 4.2, 'status': 'derived'}}
+    assert twelve.explain(standing, record, day)['roa'] == standing['roa'], 'one that was struck stands'

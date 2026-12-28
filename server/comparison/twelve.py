@@ -57,7 +57,7 @@ def lay(cells: dict[str, dict], record: dict, item: dict | None, end: str) -> di
 # A comparison cell and its line in the record's checked rows.
 LINES = {'net_profit': 'net_income', 'revenue': 'revenue', 'assets': 'total_assets', 'equity': 'total_equity', 'total_liabilities': 'total_liabilities'}
 OF_BALANCE = {'debt_to_equity': ('total_liabilities', 'total_equity', 'total_assets'), 'pb': ('total_equity',), 'bvps': ('total_equity',),
-              'roe': ('total_equity',), 'roa': ('total_assets',)}
+              'roe': checked.BALANCE, 'roa': checked.BALANCE}  # a year's return is left out with its whole balance (YRFS 2025)
 
 
 def settle(cells: dict[str, dict], record: dict | None, end: str) -> dict[str, dict]:

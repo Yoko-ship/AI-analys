@@ -188,6 +188,13 @@ test('a year known only from later reports says which of them leaves its ratios 
   assert.equal(whyMissing(yrfs, 'de', 2), 'В отчётах компании разные суммы баланса за 2022, поэтому он не показан');
 });
 
+test('a bank year that one of the filings leaves empty says so (MCBA 2024, DRBK 2023)', () => {
+  const co = cbsk({ kind: 'bank', bad: {}, spoiled: {}, twelve: undefined, badBal: [false, false, true, false], hist: [{}, {}, {}, {}], held: { A: [2] }, lines: { A: [5, 5, null, 5], E: [1, 1, null, 1], NP: [1, 1, 1, 1] },
+    asFiled: { A: [null, null, { v: null, reason: 'FILING_UNSOUND' }, null] }, dq: [] });
+  for (const k of ['roe', 'roa', 'er']) assert.equal(whyMissing(co, k, 2), 'Баланс за 2022 в одном из отчётов неполный или не сходится, поэтому он не показан');
+  assert.equal(whyNoLine(co, 'A', 2), 'В одном из отчётов за 2022 эта строка пустая или не сходится с другими, поэтому сумма не показана');
+});
+
 // December 2026: UZMK's revenue, QZSM's profit and a bank's line 4е were blank, and every blank said «этой строки нет».
 const at3 = x => [null, null, null, x];
 const SHOWN = ['SOURCE_BALANCE_MISMATCH', 'SOURCE_ASSET_SUBTOTAL_MISMATCH', 'SOURCE_PASSIVE_TOTAL_MISMATCH', 'SOURCE_RESERVE_MISMATCH', 'SOURCE_INSURANCE_BALANCE_MISMATCH',
