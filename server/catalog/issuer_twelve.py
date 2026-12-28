@@ -35,6 +35,7 @@ HISTORY_FROM = 2015
 # The statement layer's verdict on the line «Итого активов»: the two sides disagree
 # (financial_columns.observations.check). An unfilled or uncovered form has other reasons.
 TOTAL_ASSETS = frozenset({'F1:400', 'BANK_BS:14'})
+AMORTISATION = 'F1:021'
 # Two filings give different values: neither is shown to be wrong, so the balance is unread, not refuted.
 UNSETTLED_BALANCE = m.UNSETTLED
 REFUTED_BALANCE = frozenset({'SOURCE_BALANCE_MISMATCH', 'SOURCE_INSURANCE_BALANCE_MISMATCH', 'SOURCE_PASSIVE_TOTAL_MISMATCH'})
@@ -43,6 +44,7 @@ REFUTED_BALANCE = frozenset({'SOURCE_BALANCE_MISMATCH', 'SOURCE_INSURANCE_BALANC
 def read(ticker: str, own: str, full: dict, load) -> dict[str, Any] | None:
     """{'end', 'annual': whether it is a year, 'flows': {line: twelve months},
     'points': {line: {quarter end: balance}}, 'refuted': [lines],
+    'wear': {quarter end: accumulated depreciation} of an enterprise,
     'held': {year: [lines a check took off it]},
     'refused': [quarter ends whose balance does not add up],
     'unsettled': [year ends whose filings give different balances]}; `load` reads
@@ -74,6 +76,7 @@ def read(ticker: str, own: str, full: dict, load) -> dict[str, Any] | None:
     since = f'{int(end[:4]) - 1}-01-01'
     points = {code: {day: v for day, v in line.items() if day >= since} for code, line in _points(quarters).items()}
     return {'end': end, 'annual': False, 'flows': flows, 'refuted': refuted, 'held': held, 'points': {code: line for code, line in points.items() if line},
+            'wear': {day: v for day, v in _wear(quarters).items() if day >= since},
             'refused': _refused_quarters(quarters, blocked), 'unsettled': unsettled}
 
 
@@ -109,12 +112,12 @@ def _not_last_years_months(kind: str, drawn: dict, ttm: str) -> bool:
     return periods.comparative_refuted(found['earlier'], None, found['year']) is not None or not periods.reconciles(found['taken'], found['year'])
 
 
-def _blocked_ends(own: str, table: dict, reasons: frozenset) -> set[str]:
-    """The days whose total assets the statement layer withholds for one of
-    `reasons`, on whichever line the issuer's own form (an insurer's too) keeps them."""
+def _blocked_ends(own: str, table: dict, reasons: frozenset | None, lines=TOTAL_ASSETS) -> set[str]:
+    """The days whose total assets (or other `lines`) the statement layer withholds for one of
+    `reasons` (None: for any), on whichever line the issuer's own form (an insurer's too) keeps them."""
     drawn = issuer_forms.as_drawn(own, {r.get('id'): r for r in lines_of(table)})
-    keys = {str(key).removeprefix('asof:') for line in TOTAL_ASSETS for key, cell in ((drawn.get(line) or {}).get('cells') or {}).items()
-            if (cell or {}).get('quality') == 'blocked' and cell.get('reason') in reasons}
+    keys = {str(key).removeprefix('asof:') for line in lines for key, cell in ((drawn.get(line) or {}).get('cells') or {}).items()
+            if (cell or {}).get('quality') == 'blocked' and (reasons is None or cell.get('reason') in reasons)}
     return {f'{key}-12-31' if len(key) == 4 else key for key in keys}
 
 
@@ -127,8 +130,9 @@ def _quarters(ticker: str, own: str, kind: str, load) -> tuple[m.Issuer, set[str
     values = issuer_forms.as_drawn(own, values)
     keys = [s.removeprefix('asof:') for s in slots]
     grid = {'keys': keys, 'ytd': -1, 'months': 12, 'ytdDate': None, 'n': len(keys), 'index': {f'asof:{k}': i for i, k in enumerate(keys)}}
-    blocked = _blocked_ends(own, table, REFUTED_BALANCE)
-    return m.Issuer(ticker, kind, grid, m.series(kind, grid, keys, {line: [v.get(s) for s in slots] for line, v in values.items()})), blocked
+    blocked, unread = _blocked_ends(own, table, REFUTED_BALANCE), _blocked_ends(own, table, None, (AMORTISATION,))
+    return m.Issuer(ticker, kind, grid, m.series(kind, grid, keys, {line: [v.get(s) for s in slots] for line, v in values.items()}),
+                    reasons={m.line_code(kind, AMORTISATION): ['blocked' if k in unread else None for k in keys]} if unread else None), blocked
 
 
 def _refused_quarters(co: m.Issuer, blocked=frozenset()) -> list[str]:
@@ -159,6 +163,28 @@ def _points(co: m.Issuer) -> dict[str, dict[str, float]]:
             if value is not None:
                 out.setdefault(code, {})[key] = value
     return out
+
+
+def _wear(co: m.Issuer) -> dict[str, float]:
+    """An enterprise's accumulated depreciation at the quarter ends whose balance
+    adds up. A report without the amortisation line has none; one whose line a
+    check refused has an amount nobody knows, so that day gives no figure."""
+    if co.kind == 'bank':
+        return {}
+    found = {key: m.worn(co, i) for i, key in enumerate(co.grid['keys']) if not m.bad_bal(co, i) and not co.refusal('F1021', i)}
+    return {key: v for key, v in found.items() if v is not None}
+
+
+def _ebitda(flow: dict, wear: dict, end: str) -> dict | None:
+    """EBITDA (оценка) of the twelve months: operating profit and the growth of
+    accumulated depreciation since the same day a year earlier, as
+    `issuer_model.industry_history` strikes it for a year. Less depreciation
+    than a year ago means write-offs, and the year's own is not to be known."""
+    op, rev, now, before = flow.get('op'), flow.get('rev'), wear.get(end), wear.get(f'{int(end[:4]) - 1}{end[4:]}')
+    if op is None or now is None or before is None or now < before:
+        return None
+    value = op + now - before
+    return {'value': value, 'margin': value / rev * 100 if rev is not None and rev > 0 else None}
 
 
 def _base(raw, fin, methods) -> dict | None:
@@ -290,6 +316,8 @@ def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict]
     off = _off(raw, str(base['year'] - 1), raw['end'])
     out['refused_flows'] = [k for k, line in FLOWS[kind].items() if line in off]
     flow.update(dict.fromkeys(out['refused_flows']))
+    if kind != 'bank':
+        out['ebitda'] = _ebitda(flow, raw.get('wear') or {}, raw['end'])
     average, how = {}, {}
     for code, points in raw['points'].items():
         average[code], how[code] = metrics.average(points, raw['end'])

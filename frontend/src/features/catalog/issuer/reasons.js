@@ -24,8 +24,8 @@ export const columnHead = (co, i, narrow = false) => isFallback(co, i) ? periodL
 export const cellPeriod = (co, k, i) => !isTwelve(co, i) ? co.grid.short[i] : wholeYear(co, k, i) || (GROWTH[k] ? co.grid.short[i] : BALANCE.has(k) ? periodLabel(balanceDay(co), lang()) : metricPeriod(co, i));
 /** The year to print under a figure whose column is headed by a balance date. */
 export const cellYear = (co, k, i) => !isFallback(co, i) || BALANCE.has(k) ? null : wholeYear(co, k, i) || (GROWTH[k] ? null : periodLabel(co.twelve.base, lang()));
-/** Growth and EBITDA exist for whole years only: beside twelve months, the year they are for (issuer_compare.WHOLE_YEAR). */
-export const wholeYear = (co, k, i) => co.kind !== 'bank' && isTwelve(co, i) && i > 0 && ['rg', 'ebitda', 'em'].includes(k) ? co.grid.short[i - 1] : null;
+/** Growth of revenue exists for whole years only: beside twelve months, the year it is for (issuer_compare.WHOLE_YEAR). */
+export const wholeYear = (co, k, i) => co.kind !== 'bank' && isTwelve(co, i) && i > 0 && k === 'rg' ? co.grid.short[i - 1] : null;
 /** The full year an old record stands on: the page may open on that column itself (QZSM 2023), and the figure there is the same one. */
 const isOldYear = (co, i) => !!co.twelve?.old && co.twelve.base?.kind !== 'ttm' && co.grid.keys[i] === String(co.twelve.base?.year);
 // ТЗ §5, as in unified/status.py: beyond this the base is too small for the figure to compare.
@@ -177,10 +177,13 @@ export function metricCell(co, k, i, unit) {
   return { value, text: fmtRatio(value, unit, k), words: null, notes, why: notes.length ? markReasons(m, lang()) : spoiled };
 }
 
-/** A peer's figure: {text, words, note, title}; `marks` are the comparison's own ({value, status}). */
+/** A peer's figure: {text, words, note, title}; `marks` are the comparison's own ({value, status, year?}),
+ * `year` the full year a figure is of where the twelve months give none (EBITDA). */
 export function peerCell(row, k, format, dash) {
   const m = row.marks?.[k];
   if (!m) return { text: format(row[k]), title: row[k] == null ? dash : undefined, note: null, words: null };
+  if (m.year && m.value != null) return { text: format(m.value), note: periodLabel({ kind: 'last_year', year: m.year }, lang()), words: null,
+    title: t('За эти 12 месяцев показатель посчитать нельзя, поэтому здесь цифра за {y} год. В медиане группы она не участвует.', { y: m.year }) };
   const label = markLabel(m.status, lang()), title = markReasons(m, lang()) || undefined;
   if (m.value == null) return ['report_error', 'no_data'].includes(m.status) ? { text: '—', title, note: null, words: null } : { text: '—', words: label, title, note: null };
   return { text: m.status === 'over_100' && m.value > 100 ? '>100×' : format(m.value), note: m.status === 'over_100' ? null : label, title, words: null };

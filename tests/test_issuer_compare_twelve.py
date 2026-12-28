@@ -5,7 +5,7 @@ GRID = {'keys': ['2024', '2025', 'asof:2026-09-30'], 'ytd': 2, 'months': 9, 'ytd
         'index': {'2024': 0, '2025': 1, 'asof:2026-09-30': 2}}
 
 
-def issuer(ticker, roe, *, kind='ttm', end='2026-09-30', marks=(), record=True):
+def issuer(ticker, roe, *, kind='ttm', end='2026-09-30', marks=(), record=True, ebitda=(22.0, 22 / 130 * 100)):
     lines = {'F2010': [100, 150, 90], 'F2270': [10, 15, 9], 'F2100': [12, 18, 10], 'F1400': [200, 220, 230], 'F1480': [100, 110, 120],
              'F1770': [100, 110, 110], 'F1011': [5, 7, None], 'F1021': [0, 0, None]}
     co = m.Issuer(ticker, 'industry', GRID, lines)
@@ -13,6 +13,8 @@ def issuer(ticker, roe, *, kind='ttm', end='2026-09-30', marks=(), record=True):
         year = int(end[:4])
         co.twelve = {'end': '2026-09-30', 'base': {'kind': kind, 'year': year, 'end': end}, 'flows': {'rev': 130.0, 'np': 13.0} if kind == 'ttm' else {},
                      'metrics': {'roe': {'value': roe, 'status': marks[0] if marks else 'ok', 'marks': list(marks)}, 'nm': {'value': 10.0, 'status': 'ok', 'marks': []}}}
+        if kind == 'ttm' and ebitda:
+            co.twelve['ebitda'] = dict(zip(('value', 'margin'), ebitda))
     return co
 
 
@@ -28,7 +30,10 @@ def test_an_unfinished_year_is_compared_over_the_twelve_months():
     assert (row['roe']['mv'], row['roe']['pmed'], row['pe']['mv']) == (12.0, 9.0, 9.0)
     me = v['years'][2]['at']['AAA']
     assert (me['rev'], me['np']) == (130.0, 13.0), 'the sums of the same twelve months, not of nine'
-    assert me['rg'] == 50.0 and me['ebitda'] == 20, 'growth and EBITDA exist for whole years only'
+    assert (me['ebitda'], round(me['em'], 2)) == (22.0, 16.92), 'EBITDA of the months of the revenue beside it (UZTL)'
+    assert me['rg'] == 50.0, 'growth exists for whole years only'
+    full = v['years'][1]['at']['AAA']
+    assert (full['ebitda'], full.get('marks') or {}) == (20, {}), 'a full year keeps its own'
     assert v['sel'][1]['year'] == 1, 'a full year still compares with that year'
 
 
@@ -37,6 +42,25 @@ def test_a_peer_over_another_period_or_without_a_record_is_not_compared():
     at = v['years'][2]['at']
     assert at['BBB']['roe'] is None and at['BBB']['marks']['roe'] == {'value': 8.0, 'status': 'other_period'}
     assert at['BBB']['rev'] is None and at['BBB']['marks']['rev']['status'] == 'other_period' and 'DDD' not in at
+
+
+def test_a_peer_without_twelve_months_of_ebitda_shows_its_last_year_named_and_uncounted():
+    v = view(issuer('AAA', 12.0), issuer('BBB', 8.0, ebitda=None), issuer('CCC', 10.0, ebitda=(40.0, 30.0)), issuer('DDD', 9.0, end='2026-06-30'))
+    at, year = v['years'][2]['at'], {'status': 'other_period', 'year': 2025}
+    for t in ('BBB', 'DDD'):  # DDD: its twelve months end in June
+        assert at[t]['ebitda'] is None and at[t]['em'] is None
+        assert at[t]['marks']['ebitda'] == {**year, 'value': 20}
+        assert at[t]['marks']['em'] == {**year, 'value': 20 / 150 * 100}
+    assert at['DDD']['marks']['rev'] == {'value': None, 'status': 'other_period'} and at['DDD']['marks']['roe']['value'] == 9.0
+    assert v['sel'][2]['peers']['all']['med']['ebitda'] == 31.0, 'the median is of the two over these months'
+    assert 'ebitda' not in (at['AAA'].get('marks') or {})
+
+
+def test_no_ebitda_of_either_period_is_a_plain_gap():
+    co = issuer('BBB', 8.0, ebitda=None)
+    co.d['F1011'] = [5, 4, None]  # written off within 2025
+    row = view(issuer('AAA', 12.0), co)['years'][2]['at']['BBB']
+    assert row['ebitda'] is None and row['em'] is None and not {'ebitda', 'em'} & set(row.get('marks') or {})
 
 
 def test_an_issuer_whose_last_full_year_stands_is_compared_on_that_year():
@@ -53,10 +77,13 @@ def test_twelve_month_sums_take_the_average_rate_of_their_twelve_months(monkeypa
     monkeypatch.setattr(usd_rates, 'today', lambda: __import__('datetime').date(2026, 12, 25))
     _, months = usd_rates._dates('ttm:2026-09-30')
     assert (len(months), months[0], months[-1]) == (12, '2025-10-31', '2026-09-30')
-    v = view(issuer('AAA', 12.0), issuer('BBB', 8.0))
+    v = view(issuer('AAA', 12.0), issuer('BBB', 8.0, ebitda=None))
     rates = [{'flow': 1, 'stock': 1}, {'flow': 4, 'stock': 2}, {'flow': 5, 'stock': 10, 'flow12': 13}]
-    me = c.convert_compare(v, rates)['years'][2]['at']['AAA']
-    assert (me['rev'], me['ebitda'], me['eq']) == (10.0, 5.0, 12.0)
+    at = c.convert_compare(v, rates)['years'][2]['at']
+    me, last = at['AAA'], at['BBB']['marks']
+    assert (me['rev'], me['ebitda'], me['eq']) == (10.0, 22 / 13, 12.0)
+    assert last['ebitda']['value'] == 5.0, 'an amount of 2025 at the average rate of 2025'
+    assert last['em']['value'] == 20 / 150 * 100 and v['years'][2]['at']['BBB']['marks']['ebitda']['value'] == 20
 
 
 def test_a_price_multiple_is_compared_over_the_same_twelve_months_too():

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { BMX, MX, company, fmtRatio, whyFiled, withheldText } from '../frontend/src/features/catalog/issuer/model.js';
-import { cellPeriod, cellYear, columnHead, isTwelve, metricAxis, metricCell, peerCell, spoiledShort, spoiledStory, whyMissing, whyNoLine } from '../frontend/src/features/catalog/issuer/reasons.js';
+import { cellPeriod, cellYear, columnHead, isTwelve, metricAxis, metricCell, peerCell, spoiledShort, spoiledStory, whyMissing, whyNoLine, wholeYear } from '../frontend/src/features/catalog/issuer/reasons.js';
 import { setLang } from '../frontend/src/features/catalog/issuer/i18n.js';
 
 // ISSUER_VIEWS: payloads of every issuer, for a check on live data; else the browser fixture's six.
@@ -71,6 +71,22 @@ test('a peer under a mark keeps its figure and says why it is not compared', () 
   assert.equal(peerCell({ marks: { pe: { value: null, status: 'loss' } } }, 'pe', f).words, 'Убыток');
   assert.equal(peerCell({ marks: { pe: { value: 412, status: 'over_100' } } }, 'pe', f).text, '>100×');
   assert.equal(peerCell({ roe: null }, 'roe', f, 'нет строк').title, 'нет строк');
+});
+
+test('EBITDA of the last full year beside twelve months names its year; only growth is of whole years (UZTL)', () => {
+  const co = cbsk(), f = v => v == null ? '—' : String(v);
+  assert.deepEqual(['rg', 'ebitda', 'em', 'rev'].map(k => wholeYear(co, k, 3)), ['2022', null, null, null]);
+  const row = { ebitda: null, marks: { ebitda: { value: 20, status: 'other_period', year: 2025 } } };
+  const said = { ru: 'за 2025 год', uz: '2025-yil uchun', en: 'for 2025' };
+  for (const [l, note] of Object.entries(said)) {
+    setLang(l);
+    const c = peerCell(row, 'ebitda', f);
+    assert.deepEqual([c.text, c.note, c.words], ['20', note, null]);
+    assert.match(c.title, /2025/);
+    if (l !== 'ru') assert.doesNotMatch(c.title, /[а-яё]/i);
+  }
+  setLang('ru');
+  assert.equal(peerCell({ marks: { roe: { value: 8, status: 'other_period' } } }, 'roe', f).note, 'Другой период', 'other marks keep their words');
 });
 
 test('a column whose profit is an older year is headed by its balance date, and each figure names its own period', () => {

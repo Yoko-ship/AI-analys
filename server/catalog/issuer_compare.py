@@ -47,8 +47,10 @@ FLOW_MONEY = frozenset({'rev', 'np', 'ebitda', 'NP'})
 RV_COLUMNS = ('rev', 'ebitda', 'np', 'gm', 'om', 'em', 'nm', 'rg', 'eq', 'as', 'roe', 'roa', 'de', 'cr', 'pe', 'pb', 'ep', 'dy', 'cagr')
 BANK_RV_COLUMNS = ('as', 'NL', 'DEP', 'E', 'NP', 'lg', 'roe', 'roa', 'nim', 'yiea', 'spr', 'cir', 'nis', 'cor', 'res', 'ldr', 'dsh',
                    'tdsh', 'iea', 'er', 'liq', 'pe', 'pb', 'dy', 'npl', 'HL', 'CL', 'hls', 'HD', 'CD', 'hds')
-# Struck on whole years only: beside twelve months they are the last full year's.
-WHOLE_YEAR = ('rg', 'ebitda', 'em')
+# Struck on whole years only: beside twelve months it is the last full year's.
+WHOLE_YEAR = ('rg',)
+# {column: its name in the record's EBITDA of the twelve months}.
+EBITDA = {'ebitda': 'value', 'em': 'margin'}
 RV_CARDS = ('roe', 'pe', 'pb', 'de')
 BANK_CARDS = (('roe', 1), ('nim', 1), ('cir', -1), ('cor', -1))
 
@@ -88,13 +90,18 @@ def _counted(co: m.Issuer, h: dict, i, end: str | None) -> dict:
                                                    for k, v in rec['metrics'].items() if v['marks'] or not same}}, 'base': rec['base']}
 
 
-def _over_twelve(co: m.Issuer, h: dict, year: dict, end: str | None) -> dict:
+def _over_twelve(co: m.Issuer, h: dict, year: dict, name: str | None, end: str | None) -> dict:
     """An enterprise's sums of the same twelve months; what exists for whole
-    years only is the last full year's, the same year for every peer."""
+    years only is the last full year's (`year`, called `name`), the same year
+    for every peer. EBITDA that cannot be struck for these months keeps that
+    year's figure as a mark naming it: drawn, never compared."""
     same = (co.twelve['base'] or {}).get('end') == end
     flows = co.twelve.get('flows') or {}
-    marks = {} if same else {'marks': {k: {'value': None, 'status': 'other_period'} for k in ('rev', 'np')}}
-    return {**h, **marks, **{k: flows.get(k) if same else None for k in ('rev', 'np')}, **{k: year.get(k) for k in WHOLE_YEAR}}
+    found = (co.twelve.get('ebitda') if same else None) or {}
+    ebitda = {k: found.get(part) for k, part in EBITDA.items()}
+    marks = {} if same else {k: {'value': None, 'status': 'other_period'} for k in ('rev', 'np')}
+    marks |= {k: {'value': year[k], 'status': 'other_period', 'year': int(name)} for k, v in ebitda.items() if v is None and year.get(k) is not None}
+    return {**h, **({'marks': marks} if marks else {}), **{k: flows.get(k) if same else None for k in ('rev', 'np')}, **ebitda, **{k: year.get(k) for k in WHOLE_YEAR}}
 
 
 def peer_at(group: dict[str, m.Issuer], kind, i, market, cbu=None, end=None, own=None) -> dict[str, dict]:
@@ -117,7 +124,7 @@ def peer_at(group: dict[str, m.Issuer], kind, i, market, cbu=None, end=None, own
         if kind != 'bank' and i == co.grid['ytd']:
             if not co.twelve:
                 continue
-            h = _over_twelve(co, h, hist[i - 1] if i else {}, end)
+            h = _over_twelve(co, h, hist[i - 1] if i else {}, co.grid['keys'][i - 1] if i else None, end)
         h = _counted(co, h, i, end)
         priced = {k: v for k, v in (mk.get('marks') or {}).items() if k in MARKET or k == 'ep'}
         if end and (mk.get('unified') or {}).get('pe_end') not in (None, end):  # P/E of other twelve months, like ROE of them
@@ -484,15 +491,20 @@ def compare_view(co: m.Issuer, sector, group: dict[str, m.Issuer], sectors: dict
 
 
 def convert_compare(view: dict[str, Any], rates: list[dict | None]) -> dict[str, Any]:
-    """Peer amounts in dollars at the period's rates; ratios and percentiles untouched."""
+    """Peer amounts in dollars at the period's rates, a marked amount of the last
+    full year at that year's; ratios and percentiles untouched."""
     def rate(k, i):
-        if k in WHOLE_YEAR and view['kind'] != 'bank' and (rates[i] or {}).get('flow12'):
-            i -= 1
         r = rates[i] or {}
         return (r.get('flow12') if view['kind'] != 'bank' else None) or r.get('flow') if k in FLOW_MONEY else r.get('stock')
 
+    def money(k, v, i):
+        return None if v is None or rate(k, i) is None else v / rate(k, i)
+
     def conv(row, i):
-        return {k: (None if v is None or rate(k, i) is None else v / rate(k, i)) if k in MONEY else v for k, v in row.items()}
+        out = {k: money(k, v, i) if k in MONEY else v for k, v in row.items()}
+        if row.get('marks'):
+            out['marks'] = {k: {**v, 'value': money(k, v['value'], i - 1)} if k in MONEY and v.get('year') else v for k, v in row['marks'].items()}
+        return out
 
     years = {y: {**v, 'at': {t: conv(row, y) for t, row in v['at'].items()}} for y, v in view['years'].items()}
     sels = {}

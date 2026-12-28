@@ -700,6 +700,44 @@ test('bank peers download as an Excel workbook: a column per metric, numbers as 
   expect(year,'assets in billions, to the filed thousand').toBeTruthy();
 });
 
+// UZTL, December 2026: revenue ran to September 2026 and «EBITDA · 2025» stood beside it.
+for(const width of [1440,390])test(`EBITDA of peers covers the twelve months of the revenue beside it; a 2025 figure is named under itself (${width}px)`,async({page},testInfo)=>{
+  const whole=payloads.compare.UZS.ABKZ,laid=structuredClone(whole),{at}=laid.years[laid.live],year={status:'other_period',year:2025};
+  Object.assign(at.ABKZ,{ebitda:20100,em:12.71});
+  for(const k of ['ebitda','em'])delete at.ABKZ.marks?.[k];
+  Object.assign(at.CBSK,{ebitda:null,em:null,marks:{...at.CBSK.marks,ebitda:{...year,value:64720.286},em:{...year,value:68.03}}});
+  payloads.compare.UZS.ABKZ=laid;
+  try{
+    await setup(page,{ticker:'ABKZ',func:'RV',width});
+    const issuer=page.getByTestId('issuer-page'),table=issuer.locator('table.rvt'),heads=table.locator('thead th');
+    await expect(heads.filter({hasText:/^EBITDA$/})).toHaveCount(1);
+    await expect(heads.filter({hasText:/^EBITDA-маржа, %$/})).toHaveCount(1);
+    await expect(heads.filter({hasText:'Рост выручки, % · 2025'}),'growth is still of whole years').toHaveCount(1);
+    await expect(heads.filter({hasText:/^EBITDA$/})).toHaveAttribute('title',/за 12 месяцев/);
+    const cell=(name,i)=>table.locator('tbody tr').filter({hasText:name}).locator('td').nth(i);
+    const own=table.locator('tr.me td');
+    await expect(own.nth(2)).toHaveText('20,1');await expect(own.nth(6)).toHaveText('12,71');
+    await expect(cell('CBSK',2)).toHaveText('64,7за 2025 год');await expect(cell('CBSK',6)).toHaveText('68,03за 2025 год');
+    await expect(cell('CBSK',2)).toHaveAttribute('title',/за 2025 год.*медиан/);
+    const note=issuer.locator('.smallnote').filter({hasText:'EBITDA посчитана'});
+    await expect(note).toContainText('показана цифра за 2025 год');
+    await table.locator('tr',{hasText:'CBSK'}).scrollIntoViewIfNeeded();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+    await testInfo.attach('peers-ebitda',{body:await page.screenshot(),contentType:'image/png'});
+    if(width<700)return;
+    const {values}=await downloaded(page,()=>issuer.getByRole('button',{name:'Скачать Excel'}).click());
+    const h=headAt(values,'Компания'),row=t=>values.slice(h+1).find(r=>r[1]===t);
+    expect([values[h][3],values[h][7]]).toEqual(['EBITDA','EBITDA-маржа, %']);
+    expect([row('ABKZ')[3],row('CBSK')[3],row('CBSK')[7]]).toEqual([20.1,'64,7 · за 2025 год','68.03 · за 2025 год']);
+    expect(values.at(-1)[0]).toContain('«за 2025 год»');
+    // A whole year is compared as before: its own figures, nothing named under them.
+    await issuer.getByRole('group',{name:'Год'}).getByRole('button',{name:'2025',exact:true}).click();
+    await expect(own.nth(2)).toHaveText('18,4');await expect(cell('CBSK',2)).toHaveText('64,7');
+    await expect(heads.filter({hasText:/^Рост выручки, %$/})).toHaveCount(1);
+    await expect(note).toContainText('стоит «—»');
+  }finally{payloads.compare.UZS.ABKZ=whole;}
+});
+
 test('the nine-month file names its twelve months and what is not over them, and nothing the page already explains',async({page})=>{
   await setup(page,{ticker:'HMKB',func:'RV'});
   const issuer=page.getByTestId('issuer-page');

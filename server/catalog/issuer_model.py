@@ -229,6 +229,11 @@ def bad_bal(co: Issuer, i) -> bool:
     return liab is not None and abs(a - e - liab) / a * 100 > BALANCE_ERROR_PCT
 
 
+def worn(co: Issuer, i) -> float | None:
+    """Accumulated depreciation (line 011) with amortisation (021) at the period's end."""
+    return None if co.g('F1011', i) is None else co.g('F1011', i) + (co.g('F1021', i) or 0)
+
+
 def industry_history(co: Issuer) -> list[dict]:
     if co._hist is not None:
         return co._hist
@@ -238,7 +243,7 @@ def industry_history(co: Issuer) -> list[dict]:
         return bad_bal(co, i)
 
     def dp(j):
-        return None if g('F1011', j) is None else g('F1011', j) + (g('F1021', j) or 0)
+        return worn(co, j)
 
     for i in range(grid['n']):
         r, k, bal, annual = g('F2010', i), annual_k(grid, i), not bad(i), i != grid['ytd']
