@@ -121,7 +121,7 @@ export function whyMissing(co, k, i) {
     if (co.spoiled?.[i]) return spoiledShort(co, i);
     if (badBal(co, i)) return balanceDiffers(co, i) ? t('В отчётах компании разные суммы баланса за {p}, поэтому он не показан', { p }) : t('Баланса за {p} в отчёте нет или он не сходится', { p });
   }
-  const own = co.kind === 'bank' ? 'E' : 'F1480', equity = co.g(own, i), before = i > 0 && (!badBal(co, i - 1) || balanceDiffers(co, i - 1)) ? co.g(own, i - 1) : null;
+  const own = co.kind === 'bank' ? 'E' : 'F1480', equity = co.g(own, i), before = i > 0 && !badBal(co, i - 1) ? co.g(own, i - 1) : null;
   // ROE is struck on the average of the year, so that one below zero counts too.
   if (equity != null && (k === 'roe' || k === 'de') && equity <= 0) return markReasons({ status: 'negative_equity' }, lang());
   if (equity != null && k === 'roe' && before != null && equity + before <= 0) return markReasons({ status: 'negative_average' }, lang());

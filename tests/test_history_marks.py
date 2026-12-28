@@ -16,9 +16,11 @@ def uthk(unified=True, equity=EQUITY):
     return co
 
 
-def test_debt_on_negative_equity_is_no_figure():
+def test_a_past_years_debt_to_equity_stays_as_it_was():
+    """ТЗ «Как не сломать»: debt to equity and every column of 2020-2025 do not change."""
     co = uthk()
-    assert [m.history(co)[co.grid['index'][y]]['de'] is None for y in YEARS] == [False, True, False, False]
+    i = co.grid['index']['2023']
+    assert co.g('F1480', i) < 0 and m.history(co)[i]['de'] == pytest.approx(co.g('F1770', i) / co.g('F1480', i))
 
 
 def test_a_percentage_past_300_is_neither_a_usual_level_nor_a_rank():

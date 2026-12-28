@@ -229,18 +229,6 @@ def bad_bal(co: Issuer, i) -> bool:
     return liab is not None and abs(a - e - liab) / a * 100 > BALANCE_ERROR_PCT
 
 
-def opening(co: Issuer, code: str, i) -> float | None:
-    """A total of the balance a year opens with. Where the filings differ on
-    other totals of that day, the one they all give still opens the year (ТЗ §3:
-    the average of its start and end; UTYK 2025: equity of 174.8 bn)."""
-    if i < 0:
-        return None
-    a, nc = co.g('F1400', i), co.g('F1130', i)
-    if bad_bal(co, i) and (not balance_differs(co, i) or (a is not None and (a <= 0 or nc is not None and nc > a * 1.01))):
-        return None
-    return co.g(code, i)
-
-
 def industry_history(co: Issuer) -> list[dict]:
     if co._hist is not None:
         return co._hist
@@ -256,7 +244,8 @@ def industry_history(co: Issuer) -> list[dict]:
         r, k, bal, annual = g('F2010', i), annual_k(grid, i), not bad(i), i != grid['ytd']
         e, a = (g('F1480', i), g('F1400', i)) if bal else (None, None)
         pi = i - 1
-        e0, a0 = opening(co, 'F1480', pi), opening(co, 'F1400', pi)
+        e0 = g('F1480', pi) if pi >= 0 and not bad(pi) else None
+        a0 = g('F1400', pi) if pi >= 0 and not bad(pi) else None
         np_, op, ie = g('F2270', i), g('F2100', i), g('F2180', i)
         liab, ca, cl = (g('F1770', i), g('F1390', i), g('F1600', i)) if bal else (None, None, None)
         gm = _q(g('F2030', i), r) if _truthy(r) else None
@@ -268,7 +257,7 @@ def industry_history(co: Issuer) -> list[dict]:
             'nm': np_ / r * 100 if _truthy(r) and np_ is not None else None,
             'roe': np_ * k / _avg(e, e0) * 100 if np_ is not None and _gt(_avg(e, e0), 0) else None,
             'roa': np_ * k / _avg(a, a0) * 100 if np_ is not None and _truthy(_avg(a, a0)) else None,
-            'de': _q(liab, e) if _gt(e, 0) else None,  # below zero it is no debt load, and read as the best year (UTHK 2023: −30.89)
+            'de': _q(liab, e),
             'er': _q(e, a) * 100 if _q(e, a) is not None else None,
             'cr': _q(ca, cl),
             'ic': _q(op, abs(ie)) if _truthy(ie) else None,
