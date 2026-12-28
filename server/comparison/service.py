@@ -131,16 +131,29 @@ def options(tickers=(), standard='NSBU', scope='separate'):
             'standard': standard, 'scope': scope, 'max_companies': MAX_COMPANIES}
 
 
-def market_rows(securities):
+def _stored_class(ticker, security, listing, quotes):
+    """The share class as the calculation before the unified one read it."""
     from server.market.dates import _iso_trade_date
-    from server.market.share_classes import class_row
+    row = {**security, **(listing or {}), 'ticker': ticker}
+    quote = quotes.get(str(row.get('isin') or '').upper()) or {}
+    quote_day, row_day = _iso_trade_date(quote.get('trade_date')), _iso_trade_date(row.get('last_trade_date'))
+    if quote_day and (not row_day or quote_day >= row_day) and number(quote.get('close_price')) is not None:
+        row.update(last_price=quote['close_price'], last_trade_date=quote_day, market_cap=None)
+    return row
+
+
+def market_rows(securities):
+    from catalogue import switches
+    from server.market.dates import _iso_trade_date
+    from server.market import share_classes
     listings, quotes = market_store.get_all_listings(), market_store.get_all_quotes()
+    read = share_classes.class_row if switches.unified() else _stored_class  # the switch brings the old figures back (ТЗ §11.12)
     rows = {}
     for ticker, security in securities.items():
-        row = class_row(ticker, security, listings.get(ticker), quotes)
+        row = read(ticker, security, listings.get(ticker), quotes)
         day = _iso_trade_date(row.get('last_trade_date'))
         # A price of no known day is not set beside dated ones (UTHK, MXUS).
-        rows[ticker] = {**row, 'last_trade_date': day, **({} if day else {'last_price': None})}
+        rows[ticker] = {**row, 'last_trade_date': day, **({} if day or read is _stored_class else {'last_price': None})}
     return rows
 
 

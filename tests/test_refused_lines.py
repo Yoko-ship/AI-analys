@@ -328,7 +328,13 @@ def test_the_comparison_reads_a_share_class_as_the_terminal_does(monkeypatch):  
     from server.market import share_classes
     monkeypatch.setattr(comparison.market_store, 'get_all_listings', lambda: {'AAA': {'isin': 'UZ7000000001', 'last_price': 5.0}})
     monkeypatch.setattr(comparison.market_store, 'get_all_quotes', lambda: {})
+    from catalogue import switches
+    monkeypatch.setattr(switches, 'unified', lambda: True)
     monkeypatch.setattr(share_classes, 'class_row', lambda ticker, security, listing, quotes: {**security, **listing, 'ticker': ticker, 'last_trade_date': '07.12.2026', 'inactive': True})
     assert comparison.market_rows({'AAA': {'name': 'A'}})['AAA'] == {'name': 'A', 'isin': 'UZ7000000001', 'last_price': 5.0, 'ticker': 'AAA', 'last_trade_date': '2026-12-07', 'inactive': True}
     monkeypatch.setattr(share_classes, 'class_row', lambda ticker, security, listing, quotes: {'last_price': 314.0, 'last_trade_date': None})
     assert comparison.market_rows({'AAA': {}})['AAA']['last_price'] is None, 'a price of no known day is not compared'
+    monkeypatch.setattr(switches, 'unified', lambda: False)
+    monkeypatch.setattr(comparison.market_store, 'get_all_quotes', lambda: {'UZ7000000001': {'trade_date': '2026-12-08', 'close_price': 6.0, 'market_cap': 9.0}})
+    old = comparison.market_rows({'AAA': {}})['AAA']
+    assert (old['last_price'], old['last_trade_date'], old['market_cap'], 'inactive' in old) == (6.0, '2026-12-08', None, False), 'the switch brings the old row back'
