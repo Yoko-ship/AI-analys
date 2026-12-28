@@ -1220,6 +1220,48 @@ for(const width of [1440,390])test(`an enterprise's refused lines stand as filed
   await noSideways(page);
 });
 
+// UZMK 9 мес. 2026: line 020 repeated the cost of a year before and is corrected (config/reviewed_line_fixes.json).
+for(const [width,language,theme] of [[1440,'ru','dark'],[1440,'en','light'],[390,'uz','dark'],[390,'ru','light']])
+  test(`a corrected line is a figure of its own, with what the report says a tap away (${language}, ${theme}, ${width}px)`,async({page})=>{
+    const w=ru=>language==='ru'?ru:DICT[ru][language==='uz'?0:1],loc={ru:'ru-RU',uz:'uz-UZ',en:'en-US'}[language],digits=v=>Math.round(Math.abs(v)).toLocaleString(loc).replace(/\s/g,'\u00a0');
+    const cost=-4487945.129,filed=-3847324.463,view=body=>{
+      body.lines.F2010[6]=5430335.106;body.lines.F2020[6]=cost;body.lines.F2030[6]=942389.976;
+      body.corrected={F2020:body.grid.keys.map((_,i)=>i===6?{filed,reason:'PRIOR_YEAR_COST'}:null)};return body;};
+    await setup(page,{func:'PL',query:'&y=2026-09-30&u=mn',width,language,theme,view});
+    await expect(page.locator('html')).toHaveAttribute('data-theme',theme);
+    const issuer=page.getByTestId('issuer-page'),cell=line2(issuer,'020').locator('td').last(),sign=cell.locator('button.why.fixed');
+    await expect(cell).toContainText(digits(cost));
+    await expect(cell).toHaveClass(/neg/);
+    await expect(sign).toHaveCount(1);
+    await expect(sign.locator('i')).toHaveText('*');
+    await readsWhole(page,sign);
+    const words=await sign.getAttribute('title');
+    expect(words).toContain(digits(filed));
+    if(language==='ru')expect(words).toContain('сумма за прошлый год');else expect(words).not.toMatch(/[А-Яа-яЁё]/);
+    // It adds up now: nothing of the period is «as reported, does not add up».
+    for(const code of ['010','020','030'])await expect(line2(issuer,code).locator('td').last()).not.toContainText('≠');
+    await expect(issuer.getByTestId('filed-legend')).toHaveCount(0);
+    await expect(issuer.locator('button.fixed')).toHaveCount(1);
+    const legend=issuer.getByTestId('fixed-legend');
+    await expect(legend).toContainText(w('сумма исправлена: в отчёте компании указана другая'));
+    await noSideways(page);
+  });
+
+test('a quarter struck from a corrected total says so, and the file marks it',async({page})=>{
+  const q=structuredClone(payloads.quarters.UZS.CBSK),i=q.keys.length-1;
+  q.lines.F2020[i]=-1866854.479;q.corrected={F2020:q.keys.map((_,k)=>k===i?{filed:-1226233.813,reason:'PRIOR_YEAR_COST',calc:true}:null)};
+  await setup(page,{ticker:'CBSK',func:'PL',query:'&u=mn'});
+  await page.route(url=>url.pathname==='/api/catalog/issuer/CBSK/quarters',route=>route.fulfill({json:q}));
+  const issuer=page.getByTestId('issuer-page');
+  await issuer.getByRole('group',{name:'Периодичность'}).getByRole('button',{name:'Кварталы'}).click();
+  await expect(statement(issuer).locator('thead th').last()).toHaveText('3 кв. 2026');
+  await says(page,line2(issuer,'020').locator('td').last(),/по суммам из отчётов вышло бы −1\s226\s234 млн сум/);
+  const [file]=await Promise.all([page.waitForEvent('download'),(async()=>{await issuer.getByRole('button',{name:'Скачать ▾'}).click();await issuer.getByRole('menuitem',{name:'Excel (XLSX)'}).click();})()]);
+  const {values}=readWorkbook(await readDownloadBytes(file));
+  expect(values.find(r=>r[0]==='Себестоимость реализованной продукции').at(-1)).toBeCloseTo(-1866854.479,2);
+  expect(values.flat().filter(x=>typeof x==='string').join(' ')).toContain('сумма исправлена');
+});
+
 for(const theme of ['light','dark'])for(const [ticker,code,reason] of [['ABKZ','F2010','SOURCE_GROSS_PROFIT_MISMATCH'],['HMKB','NP','LINE_CHECK_FAILED']])
   test(`the header names the newest report on every tab though its own totals are refused (${ticker}, ${theme})`,async({page})=>{
     // The header read the revenue, or a bank's profit, among the sound lines and said «последний отчёт: 2025».
@@ -1524,6 +1566,16 @@ test('with the warnings on an amount shown as filed carries the warning sign',as
   await expect(line2(issuer,'270').locator('td').last().getByRole('button')).toHaveText(/^4\s692⚠$/);
   await expect(issuer.getByTestId('filed-legend')).toContainText('⚠');
   await expect(issuer).not.toContainText('≠');
+});
+
+test('with the warnings on a corrected line keeps its own sign beside a doubted one',async({page})=>{
+  await setup(page,{func:'PL',query:'&y=2026-09-30&u=mn',warnings:true,view:body=>{
+    contradictedProfit(body);body.corrected={F2020:body.grid.keys.map((_,i)=>i===6?{filed:-3847324.463,reason:'PRIOR_YEAR_COST'}:null)};return body;}});
+  const issuer=page.getByTestId('issuer-page');
+  await expect(line2(issuer,'270').locator('td').last().locator('button.asfiled i')).toHaveText('⚠');
+  await expect(line2(issuer,'020').locator('td').last().locator('button.fixed i')).toHaveText('*');
+  await expect(issuer.getByTestId('filed-legend')).toHaveText(/^⚠ /);
+  await expect(issuer.getByTestId('fixed-legend')).toHaveText(/^\* сумма исправлена/);
 });
 
 // OCBK: ROE stood «⚠ за 2025 год» and seven ratios of the same balance «—» (server.metrics.checked.day_ratios).

@@ -77,6 +77,10 @@ def source_line_pairs(workbook, form, known_codes=None):
     In the parser's numeric_cells representation the original column indexes
     retain holes. The numeric_values fallback is accepted only for complete,
     unambiguous 3/5-cell exported layouts.
+
+    A reviewed correction of a line (`line_fixes` beside the sheets, set by
+    financial_columns.line_fixes.on_workbook) replaces the current amount while
+    the filing still states the one it was made for; `filed` keeps that one.
     """
     result = {}
     for sheet in (workbook or {}).get("sheets") or []:
@@ -128,6 +132,14 @@ def source_line_pairs(workbook, form, known_codes=None):
                             "source_line_id": f"{form}:{code}", "label": row.get("label"),
                             "source_url": workbook.get("source_url"),
                             "sheet": sheet.get("sheet", sheet.get("name")), "row": row.get("row", row.get("row_index"))}
+    for code, fix in ((workbook or {}).get("line_fixes") or {}).items():
+        row = result.get(code) or {}
+        stated = financial_analysis_sector_numbers.decimal(row.get("raw_current"))
+        # A cost is read here without its sign: the correction takes the reading's.
+        sign = -1 if stated is not None and stated * Decimal(str(fix["filed"])) < 0 else 1
+        if stated is not None and abs(stated - sign * Decimal(str(fix["filed"]))) <= 1:
+            value = sign * Decimal(str(fix["value"]))
+            row.update(current=financial_analysis_sector_numbers.number(value), raw_current=str(value), filed=str(stated))
     return result
 
 

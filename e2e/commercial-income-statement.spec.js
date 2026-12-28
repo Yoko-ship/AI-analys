@@ -128,3 +128,30 @@ test('a total from another filing is withheld while a form that adds up keeps it
   await expect(cell('Cost of Sales')).not.toHaveText('—');
   await expect(page.locator('details.panel')).toContainText("form's own lines add up");
 });
+
+for (const [language, words] of [['ru', /Сумма исправлена.*1\s226,23 млрд.*себестоимость прошлого года/], ['uz', /Summa tuzatilgan/], ['en', /The amount is corrected/]])
+  test(`a corrected cost is shown, and the notes say what the report gives (${language})`, async ({page}) => {
+    // UZMK, third quarter of 2026: line 020 of the nine months repeated the cost of a year before.
+    await page.addInitScript(language => {
+      localStorage.setItem('uz_stock_analyzer_token', 'member-documents');
+      localStorage.setItem('uz_stock_analyzer_language', language);
+      sessionStorage.setItem('uz_sponsor_seen', '1');
+    }, language);
+    await page.route('**/api/**', route => {
+      const url = new URL(route.request().url());
+      if (url.pathname === '/api/auth/me') return route.fulfill({json: {user: {id: 7, email: 'reader@example.test'}}});
+      if (url.pathname === '/api/company/UZMK/financials') {
+        const series = Object.fromEntries(Object.entries(QZSM_2025).map(([field, entry]) => [field, {...entry, values: {'2026Q3': entry.values[2025]}}]));
+        series.cost_of_sales.values['2026Q3'] = 1866854479000;
+        return route.fulfill({json: {ok: true, standard: 'NSBU', organization_type: 'industry', income_layout: 'commercial', periods: ['2026Q3'], series,
+          data_gaps: [{period: '2026Q3', code: 'LINE_CORRECTED', severity: 'info', fields: ['cost_of_sales'], filed_value: 1226233813000, reason: 'PRIOR_YEAR_COST'}]}});
+      }
+      return route.fulfill({json: {ok: true, items: [], companies: [], securities: {}}});
+    });
+    await page.goto('/company/UZMK?tab=financials');
+    await page.getByRole('button', {name: {ru: 'Таблица', uz: 'Jadval', en: 'Table'}[language], exact: true}).click();
+    const note = page.locator('details.panel li');
+    await expect(note).toHaveCount(1);
+    await expect(note).toHaveText(words);
+    if (language !== 'ru') expect(await note.textContent()).not.toMatch(/[А-Яа-яЁё]/);
+  });

@@ -17,7 +17,7 @@ from typing import Any
 
 import fundamentals
 from catalogue import switches
-from server.catalog import (filing_checks, issuer_compare, issuer_forms, issuer_lines, issuer_model, issuer_quarters, issuer_twelve, issuer_view, peer_pack,
+from server.catalog import (filing_checks, issuer_compare, issuer_forms, issuer_lines, issuer_model, issuer_quarters, issuer_twelve, issuer_view, peer_pack, table_rows,
                             usd_rates)
 from server.metrics import base as unified_base
 
@@ -97,6 +97,7 @@ def own_issuer(ticker: str) -> tuple[issuer_model.Issuer | None, str | None]:
     columns, lines, refuted, reasons, settled = issuer_lines.read(ticker.upper(), kind, template, full)
     co = issuer_model.issuer(ticker.upper(), drawn, columns, lines, refuted, reasons, issuer_lines.shown(kind, template, full, settled), opening)
     co.settled = settled_on_grid(co, settled)
+    co.corrected = issuer_model.corrected(drawn, co.grid, co.d, columns, issuer_forms.as_drawn(kind, table_rows.corrected(template, full, columns)))
     if switches.unified():
         co.twelve = unified_base.record_of(co, issuer_twelve.read(ticker, kind, full, peer_pack.load_columns), _market_row(ticker))
     if not co.grid['n'] or not issuer_model.avail_years(co):

@@ -22,14 +22,16 @@ export function peerSheet({ ctx, title, view, subtitle, first, cols, me, median:
 
 /** What a statement row draws in column i: its figure, else the filed amount a check refused. */
 export const drawnIn = (r, i) => r.values[i] ?? r.filed?.(i)?.v ?? null;
-/** A statement as shown; a period whose balance does not add up is marked, as the page dims it, and so is an amount drawn as filed. */
+/** What the report says of a figure of the row that was corrected, else null. */
+export const fixedIn = (r, i) => (r.values[i] != null && r.fixed?.(i)) || null;
+/** A statement as shown; a period whose balance does not add up is marked, as the page dims it, and so is an amount drawn as filed or corrected. */
 export function statementSheet({ ctx, title, unitNote, groups, cols, grid, dimTitle }) {
   const some = test => groups.some(g => g.rows.some(r => cols.some(i => test(r, i))));
-  const doubtful = [some((r, i) => r.values[i] != null && r.dim?.(i)) && dimTitle, some((r, i) => r.values[i] == null && drawnIn(r, i) != null) && t('суммы как в отчёте, строки которого не сходятся')].filter(Boolean);
+  const doubtful = [some((r, i) => r.values[i] != null && r.dim?.(i)) && dimTitle, some((r, i) => r.values[i] == null && drawnIn(r, i) != null) && t('суммы как в отчёте, строки которого не сходятся'), some(fixedIn) && t('сумма исправлена: в отчёте компании указана другая')].filter(Boolean);
   return { ...headed(ctx, title), subtitle: `${ctx.UC} · ${unitNote}`, notes: doubtful.map(why => `${t('Выделено жёлтым:')} ${why}`),
     columns: [{ title: t('Показатель') }, ...cols.map(i => ({ title: grid.short[i], type: 'number' }))],
     rows: groups.flatMap(g => [...(g.title ? [{ cells: [g.title], tone: 'group' }] : []),
-      ...g.rows.map(r => ({ tone: r.total ? 'total' : null, cells: [r.label, ...cols.map(i => ({ value: amountIn(drawnIn(r, i), ctx.unit), flag: drawnIn(r, i) != null && (r.values[i] == null || !!r.dim?.(i)) }))] }))]) };
+      ...g.rows.map(r => ({ tone: r.total ? 'total' : null, cells: [r.label, ...cols.map(i => ({ value: amountIn(drawnIn(r, i), ctx.unit), flag: drawnIn(r, i) != null && (r.values[i] == null || !!r.dim?.(i) || !!fixedIn(r, i)) }))] }))]) };
 }
 
 /** A column of sums per share: whole when every one is whole, else with two decimals. */

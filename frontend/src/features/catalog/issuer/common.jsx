@@ -10,10 +10,10 @@ import { useArrival } from '../../../shared/motion/arrival.js';
 import { CountUp } from '../../../shared/motion/CountUp.jsx';
 import { Spark } from './charts.jsx';
 import { lang, t, tn } from './i18n.js';
-import { dated, drawnIn, statementSheet } from './sheets.js';
+import { dated, drawnIn, fixedIn, statementSheet } from './sheets.js';
 import { warningsOn } from '../../../lib/metricMarks.js';
 import { isTwelve, metricAxis, metricCell, whyMissing, whyNoLine } from './reasons.js';
-import { balanceDiffers, balanceUnsound, PART_COLOR, amountIn, axisLabel, bridgeX, kpiSize, nf, perShare, share, signed, whole } from './model.js';
+import { balanceDiffers, balanceUnsound, PART_COLOR, amountIn, axisLabel, bridgeX, kpiSize, nf, perShare, share, signed, whole, whyCorrected } from './model.js';
 
 const GAP = 6, EDGE = 8, BARS = '.topbar,.uzc .tabs,.uzc .bnav';
 /** Whether any of the sign can still be seen: not scrolled out of its table or strip, nor under a bar or a pinned column. */
@@ -196,6 +196,7 @@ const sign = () => warningsOn() ? '⚠' : '≠';
  * (the year grid, or the quarters). `freq` shows the «Годовые / Кварталы» switch, kept in ctx.ui.
  * A row's `filed(i)` is what the checks refused there: {v, why}, an amount the report's own lines contradict,
  * printed with «≠» (⚠ while the owner has the warnings on) and left out of the trend, or a dash (`v` null) that says why; `why(i)` words any other dash.
+ * Its `fixed(i)` is what the report says where the amount shown is a corrected one, a sound figure marked «*».
  */
 export function StatementTable({ ctx, title, unitNote, groups, cols, exportPath, highlight = true, search = true, freq = true,
   grid = ctx.grid, cur = i => highlight && i === ctx.sel, dimTitle = t('Баланс за этот год не сходится — цифры под вопросом'),
@@ -207,11 +208,14 @@ export function StatementTable({ ctx, title, unitNote, groups, cols, exportPath,
   const q = query.trim().toLowerCase();
   const span = cols.length + 2;
   const filedAt = (r, i) => r.values[i] == null ? r.filed?.(i) || null : null;
-  const marked = groups.some(g => g.rows.some(r => cols.some(i => filedAt(r, i)?.v != null)));
+  const some = test => groups.some(g => g.rows.some(r => cols.some(i => test(r, i))));
+  const marked = some((r, i) => filedAt(r, i)?.v != null), corrected = some(fixedIn);
   const cell = (r, i) => {
     const filed = filedAt(r, i);
     if (filed?.v != null) return <Sign text={filed.why} label={`${ctx.f(filed.v)}: ${filed.why}`} className="why asfiled">{ctx.f(filed.v)}<i>{sign()}</i></Sign>;
     if (filed) return <Why text={filed.why}>—</Why>;
+    const fixed = fixedIn(r, i), why = fixed && whyCorrected(fixed, `${ctx.f(fixed.filed)} ${ctx.UC}`);
+    if (fixed) return <Sign text={why} label={`${ctx.f(r.values[i])}: ${why}`} className="why fixed">{ctx.f(r.values[i])}<i>*</i></Sign>;
     return r.values[i] == null ? <span style={{ color: 'var(--muted)' }} title={r.why?.(i)}>—</span> : ctx.f(r.values[i]);
   };
   // The newest quarters are on the right of a long row: open there.
@@ -254,6 +258,7 @@ export function StatementTable({ ctx, title, unitNote, groups, cols, exportPath,
         })}
       </RowGroup>)}</table></div>}
     {marked && !status && <p className="smallnote stm-filed" data-testid="filed-legend"><b>{sign()}</b> {t('сумма как в отчёте компании, но строки отчёта не сходятся между собой')}</p>}
+    {corrected && !status && <p className="smallnote stm-filed" data-testid="fixed-legend"><b>*</b> {t('сумма исправлена: в отчёте компании указана другая')}</p>}
   </div>;
 }
 

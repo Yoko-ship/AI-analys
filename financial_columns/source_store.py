@@ -178,7 +178,7 @@ def read_filing_version(issuer_id, scope, end, urls):
             doc = json.loads(row['payload_json'])
             sources = {form.get('source_url') for form in doc.get('source_forms', [])}
             if sources == required and (not urls.get('published_at') or urls['published_at'] == doc.get('published_at')):
-                return [doc]
+                return line_fixes.applied(issuer_id, [doc])
         return []
     finally:
         c.close()

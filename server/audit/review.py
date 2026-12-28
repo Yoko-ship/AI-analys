@@ -350,7 +350,7 @@ def undo(ticker: str, year: str, by: str) -> dict[str, Any]:
     import data_quality
 
     issuer_id, end = _issuer_id(ticker), f'{year}-12-31'
-    held = line_fixes.of(issuer_id, end)
+    held = line_fixes.entered(issuer_id, end)
     if not held:
         raise ReviewError('Исправлений за этот год нет')
     line_fixes.drop(issuer_id, end)

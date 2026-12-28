@@ -85,3 +85,31 @@ def refused(template, full, slots, field='value'):
                     continue
                 found.setdefault(row.get('id'), {})[_slot(key)] = value
     return {line: [by_slot.get(k) for k in slots] for line, by_slot in found.items()}
+
+
+def _stated(cell):
+    """What the filing gives where a line of it was corrected
+    (financial_columns.line_fixes), else None: {'filed', 'reason', 'calc'?}. A
+    quarter is struck from running totals, so it has the difference of theirs."""
+    if cell.get('filed_value') is not None:
+        return {'filed': _number(cell['filed_value']), 'reason': cell.get('filed_reason')}
+    parts = cell.get('components') or []
+    fixed = [p for p in parts if p.get('filed_value') is not None]
+    if not fixed or not all(p.get('coefficient') for p in parts):
+        return None
+    filed = sum(_number(p['filed_value'] if p.get('filed_value') is not None else p['value']) * p['coefficient'] for p in parts)
+    return {'filed': filed, 'reason': fixed[0].get('filed_reason'), 'calc': True}
+
+
+def corrected(template, full, slots):
+    """{line: [per slot: `_stated` | None]} of the lines shown at a corrected amount."""
+    found: dict[str, dict[str, Any]] = {}
+    for table in (full, template):
+        keys = [c['key'] for c in table.get('columns') or []
+                if c.get('basis') != 'ttm' and not str(c.get('key', '')).startswith('ttm:')]
+        for row in lines_of(table):
+            for key in keys:
+                cell = (row.get('cells') or {}).get(key) or {}
+                if _usable(cell) is not None and (x := _stated(cell)):
+                    found.setdefault(row.get('id'), {})[_slot(key)] = x
+    return {line: [by_slot.get(k) for k in slots] for line, by_slot in found.items()}

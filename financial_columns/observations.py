@@ -424,6 +424,7 @@ def nsbu(documents):
                 value = str(Decimal(source['value']) * scale / 1000) if source.get('value') is not None and doc['quality'] != 'blocked' else None
                 quality = 'blocked' if doc['quality'] == 'blocked' else source['quality']
                 filed = source.get('filed_amount') if doc['quality'] != 'blocked' else None
+                stated = {'filed_value': str(Decimal(source['filed_value']) * scale / 1000)} if source.get('filed_value') is not None else {}
                 reason = 'UNIT_UNRESOLVED' if doc['quality'] == 'blocked' else source.get('reason')
                 if row['source_form'] == 'BANK_BS' and side in bank_issues and value is not None:
                     value, quality, reason = None, 'blocked', bank_issues[side]
@@ -434,7 +435,7 @@ def nsbu(documents):
                       and row.get('source_code') in copied.get((row.get('source_url'), row.get('sheet'), side), ())):
                     value, quality, reason, filed = None, 'blocked', 'LINES_COPIED', source['value']
                 result.append({**{k:v for k,v in row.items() if k not in {'current', 'previous'}},
-                               **{k: v for k, v in source.items() if k != 'filed_amount'}, 'value': value, 'quality': quality,
+                               **{k: v for k, v in source.items() if k != 'filed_amount'}, **stated, 'value': value, 'quality': quality,
                                **({'filed_amount': str(Decimal(filed) * scale / 1000)} if filed is not None else {}),
                                'standard': 'NSBU', 'scope': doc['scope'], 'issuer_id': doc['issuer_id'],
                                'period_end': when, 'period_start': when if row['kind'] == 'stock' else when[:4] + '-01-01',

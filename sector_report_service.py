@@ -21,6 +21,7 @@ import financial_analysis.sector_numbers as financial_analysis_sector_numbers
 import financial_analysis.sector_report as financial_analysis_sector_report
 import financial_analysis.sector_templates as financial_analysis_sector_templates
 import issuer_financials as financials
+from financial_columns import line_fixes
 
 logger = logging.getLogger(__name__)
 _REPORT_CACHE = {}
@@ -60,7 +61,7 @@ def _has_comparative_unit_conflict(snapshot, workbook):
         if field not in reviewed:
             continue
         line = source_lines.get(code) or {}
-        current_gap = _scale_gap(line.get("raw_current"), values.get(field))
+        current_gap = _scale_gap(line.get("filed") or line.get("raw_current"), values.get(field))  # as filed, a line fix aside
         if current_gap is not None and current_gap >= 100:
             has_unit_scale = True
         previous_gap = _scale_gap(line.get("raw_previous"), previous.get(field))
@@ -202,7 +203,7 @@ def sector_report(issuer, standard, period, scope, lang, *, persist=True, rule_o
             workbook = _workbook if _workbook is not None else (source_reader or financials.fetch_report_excel_data)(issuer["ticker"], "NSBU", year, quarter)
             if not workbook.get("ok"):
                 raise ValueError("source workbook unavailable")
-            workbook = deepcopy(workbook)
+            workbook = line_fixes.on_workbook(deepcopy(workbook), issuer["id"], financials.period_end(selected))
             hashes = {form: part['content_sha256'] for form in ('income', 'balance')
                       if (part := workbook.get(form) or {}).get('content_sha256')}
             if hashes:
@@ -394,7 +395,7 @@ def _earlier_workbook(issuer, reports, period, cache=None, *, source_reader=None
     except Exception:
         logger.warning("Comparison workbook unavailable for %s %s", issuer.get("ticker"), period, exc_info=True)
         return None
-    workbook = deepcopy(workbook) if workbook and workbook.get("ok") else None
+    workbook = line_fixes.on_workbook(deepcopy(workbook), issuer.get("id"), financials.period_end(period)) if workbook and workbook.get("ok") else None
     if cache is not None:
         cache[period] = workbook
     return workbook

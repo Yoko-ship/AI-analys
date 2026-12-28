@@ -81,6 +81,8 @@ def calculate(observations, end, mode):
             return {**empty, 'quality': item.get('quality', 'missing'), 'components': inputs + [item]}
         inputs.append({**item, 'coefficient': coefficient})
     value = sum(Decimal(r['value']) * r['coefficient'] for r in inputs)
+    # A corrected total's filed amount is that total's, not the difference's: it stays with the component.
+    anchor = {k: v for k, v in anchor.items() if k not in {'filed_value', 'filed_reason'}}
     return {**anchor, 'period_start': start.isoformat(), 'value': str(value),
             'quality': 'warn' if any(r['quality'] == 'warn' for r in inputs) else 'valid',
             'basis': mode, 'formula': ' + '.join(f"({r['coefficient']} × {r['period_start']}…{r['period_end']})" for r in inputs),

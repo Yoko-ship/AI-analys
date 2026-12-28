@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
-import { BMX, MX, company, fmtRatio, whyFiled, withheldText } from '../frontend/src/features/catalog/issuer/model.js';
+import { BMX, MX, company, fmtRatio, whyCorrected, whyFiled, withheldText } from '../frontend/src/features/catalog/issuer/model.js';
 import { cellPeriod, cellYear, columnHead, growthSpan, isTwelve, metricAxis, metricCell, peerCell, spoiledShort, spoiledStory, wholeYear, whyMissing, whyNoLine } from '../frontend/src/features/catalog/issuer/reasons.js';
 import { setLang } from '../frontend/src/features/catalog/issuer/i18n.js';
 
@@ -327,4 +327,19 @@ test('a period under review is not said to have no report', () => {
   const co = cbsk({ lines: {}, asFiled: { F2010: at3({ v: null, reason: 'UNDER_REVIEW' }) }, dq: [{ lvl: 'block', row: 'have', y: 3, code: 'no_report', args: {} }] });
   assert.equal(whyNoLine(co, 'F2010', 3), 'Отчёт за 9 мес. 2026 на проверке, цифры пока не показаны');
   assert.equal(whyNoLine(co, 'F2270', 3), 'Цифр отчёта за 9 мес. 2026 у нас нет');
+});
+
+test('a corrected amount says what the report states, in every language, with or without a known cause', () => {
+  for (const lang of ['ru', 'uz', 'en']) {
+    setLang(lang);
+    for (const x of [{ reason: 'PRIOR_YEAR_COST' }, { reason: 'PRIOR_YEAR_COST', calc: true }, { reason: null }, { calc: true }]) {
+      const words = whyCorrected(x, '3847');
+      assert.match(words, /3847/);
+      assert.doesNotMatch(words, /[{}]|undefined|null|PRIOR/, words);
+      if (lang !== 'ru') assert.doesNotMatch(words, /[а-яё]/i, words);
+    }
+  }
+  setLang('ru');
+  assert.match(whyCorrected({ reason: 'PRIOR_YEAR_COST' }, '−3 847 млрд сум'), /в отчёте указано −3 847 млрд сум, это сумма за прошлый год/);
+  assert.doesNotMatch(whyCorrected({ reason: null }, '1'), /прошлый год/, 'no cause is made up');
 });

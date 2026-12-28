@@ -42,8 +42,8 @@ export function Conclusion({ ctx, shown }) {
   </div>;
 }
 
-/** What a statement row of the year grid says of a line the checks refused, and of a dash. */
-export const lineWords = (co, k) => ({ filed: i => refusedLine(co.asFiled[k]?.[i], co.grid.short[i]), why: i => whyNoLine(co, k, i) });
+/** What a statement row of the year grid says of a line the checks refused, of a corrected one, and of a dash. */
+export const lineWords = (co, k) => ({ filed: i => refusedLine(co.asFiled[k]?.[i], co.grid.short[i]), fixed: i => co.corrected[k]?.[i], why: i => whyNoLine(co, k, i) });
 
 function RevenueChart({ ctx }) {
   const { co, grid } = ctx, H = history(co), idx = grid.all.filter(i => co.shown('F2010', i) != null);
@@ -102,7 +102,7 @@ export function Statements({ ctx, which }) {
     // The chosen year («9 мес. 2026» included) is lit in its quarters.
     const year = grid.keys[ctx.sel].replace(/^asof:/, '').slice(0, 4);
     const gone = [...withdrawn];
-    const words = k => ({ filed: i => refusedLine(filed[k]?.[i], qgrid.short[i]), why: i => {
+    const words = k => ({ filed: i => refusedLine(filed[k]?.[i], qgrid.short[i]), fixed: i => qd.corrected?.[k]?.[i], why: i => {
       const p = qgrid.short[i];
       if (k.startsWith('F1')) return t('В отчёте за {p} нет строки «{line}»', { p, line: t(LABEL[k]).replace(/^— /, '') });
       return withdrawn.has(qd.keys[i]) ? t('Суммы с начала года в отчётах противоречат друг другу, поэтому квартал не посчитать') : t('Квартал не посчитан: строки нет в отчёте или нет прошлого отчёта этого года');

@@ -1,0 +1,16 @@
+{
+  "_note": "Lines of single filings corrected by review. Amounts are thousands of sum with the filing's sign (costs below zero). An entry holds only while the filing states `filed` there; the stored filing is never edited, and an administrator's correction of the same line wins. `reason` is worded in the frontend and the exports. Read by financial_columns/line_fixes.py.",
+  "records": [
+    {
+      "issuer_id": "383",
+      "ticker": "UZMK",
+      "period_end": "2026-09-30",
+      "line": "F2:020",
+      "filed": -3847324463,
+      "value": -4487945129,
+      "reason": "PRIOR_YEAR_COST",
+      "source_url": "https://new-api.openinfo.uz/api/v2/reports/export-excel/?report_type=quarter&org_type=jsc&report_id=19077&lang=ru",
+      "note": "Line 020 repeats the cost of nine months of 2025 to the last digit. Revenue 5 430 335 106 less gross profit 942 389 976 leaves 4 487 945 130, and lines 100 and 270 follow from that gross profit."
+    }
+  ]
+}

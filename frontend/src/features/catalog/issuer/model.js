@@ -84,6 +84,8 @@ export function company(ticker, view) {
     twelve: view.twelve || null, spoiled: view.twelve ? view.bad || {} : {}, // the old calculation has no marks
     // Lines a check refused, where the page has no figure: {line: [null | {v, reason}]}, `v` as filed or null where none may be shown (server: issuer_view.lines_as_filed).
     asFiled: view.asFiled || {},
+    // What the filing says where a line of it was corrected: {line: [null | {filed, reason, calc?}]} (server: issuer_model.corrected).
+    corrected: view.corrected || {},
     // What is wrong with the revenue of the year before the first one, where growth lacks it (server: issuer_view.opening_gap).
     opening: view.opening || null };
   co.g = (k, i) => (co.d[k] ? co.d[k][i] : null) ?? null;
@@ -106,6 +108,11 @@ export const DOUBT = {
 /** What an amount shown as filed says of itself; `calc` is a quarter struck from two filed running totals. */
 export const whyFiled = (x, p) => t(x.calc ? 'Разница двух отчётов, {p}, но строки отчёта не сходятся: {why}' : 'Сумма как в отчёте за {p}, но строки отчёта не сходятся: {why}',
   { p, why: t(DOUBT[x.reason] || 'строки отчёта противоречат друг другу') });
+/** What is said of a corrected amount; `filed` is the report's own one, printed with its unit. */
+export const whyCorrected = (x, filed) => x.reason === 'PRIOR_YEAR_COST'
+  ? t(x.calc ? 'Исправлено: по суммам из отчётов вышло бы {v}, но в один из них попала сумма за прошлый год'
+    : 'Исправлено: в отчёте указано {v}, это сумма за прошлый год. Новая сумма сходится с выручкой и валовой прибылью того же отчёта', { v: filed })
+  : t(x.calc ? 'Исправлено: по суммам из отчётов вышло бы {v}' : 'Исправлено: в отчёте указано {v}', { v: filed });
 export const history = co => co.hist;
 export const bankChecked = co => co.checked || [];
 export const bankPlOk = (co, i) => !!co.plOk?.[i];

@@ -787,6 +787,13 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
     if (code === "LINES_COPIED") return t("Две строки отчёта за этот период совпадают до последней цифры — одна скопирована в другую; обе не показаны.", "Bu davr hisobotining ikki satri oxirgi raqamigacha bir xil — biri ikkinchisiga ko‘chirilgan; ikkalasi ham ko‘rsatilmagan.", "Two lines of this period's filing are identical to the last digit — one was copied into the other; neither is shown.");
     if (code === "FILINGS_DIFFER") return t("В отчётах компании за этот период разные суммы этой строки, её значение не показано.", "Kompaniyaning bu davr hisobotlarida bu satr summalari turlicha, qiymati ko‘rsatilmagan.", "The company's filings give different amounts for this line in this period; its value is not shown.");
     if (code === "FILING_UNSOUND") return t("В одном из отчётов компании за этот период строка пустая или не сходится с другими, её значение не показано.", "Kompaniyaning bu davr hisobotlaridan birida qator bo‘sh yoki boshqalariga mos kelmaydi, qiymati ko‘rsatilmagan.", "In one of the company's filings for this period the line is empty or does not agree with the others; its value is not shown.");
+    if (code === "LINE_CORRECTED") {
+      const filed = billions(gap.filed_value, lang), lastYear = gap.reason === "PRIOR_YEAR_COST";
+      return t(
+        `Сумма исправлена. По отчёту компании было бы ${filed}${lastYear ? ": в него попала себестоимость прошлого года" : ""}.`,
+        `Summa tuzatilgan. Kompaniya hisoboti bo‘yicha ${filed} bo‘lardi${lastYear ? ": unga o‘tgan yilgi tannarx tushib qolgan" : ""}.`,
+        `The amount is corrected. The company's report would give ${filed}${lastYear ? ": it carries last year's cost of sales" : ""}.`);
+    }
     if (code === "LINE_CHECK_FAILED") return t("Строка отчёта не сходится с другими его строками, её значение не показано.", "Hisobot qatori uning boshqa qatorlariga mos kelmaydi, qiymati ko‘rsatilmagan.", "This line of the filing does not agree with its other lines; its value is not shown.");
     if (code === "FALSE_ZERO") return t("В отчёте стоит 0 там, где в другие периоды есть сумма: строка не заполнена, показано «—».", "Hisobotda boshqa davrlarda summa bo‘lgan qatorda 0 turibdi: qator to‘ldirilmagan, «—» ko‘rsatilgan.", "The filing shows 0 where other periods have an amount: the line was left blank, shown as «—».");
     if (code === "ZERO_GROSS_LINE") return t("В отчёте вместо суммы дохода или расходов указан 0.", "Hisobotda daromad yoki xarajat summasi o‘rniga 0 ko‘rsatilgan.", "The filing states 0 instead of an income or expense amount.");

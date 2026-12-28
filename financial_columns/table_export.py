@@ -22,6 +22,14 @@ DOUBTFUL = {'ru': ('Примечание', 'сумма как в отчёте, �
             'en': ('Note', "as reported, the report's lines do not add up")}
 
 
+CORRECTED = {'ru': 'Исправлено, в отчёте:', 'uz': 'Tuzatilgan, hisobotda:', 'en': 'Corrected, the report states:'}
+
+
+def _corrected(cells, columns, lang):
+    """What the filing states in the columns of a row whose amount was corrected (line_fixes)."""
+    return [f"{c['label']}: {CORRECTED[lang]} {cell['filed_value']}" for c, cell in zip(columns, cells) if cell.get('filed_value') is not None]
+
+
 def _doubtful(row, cells, columns):
     """The columns of a row whose amount a check refused and the table still prints."""
     return [c['label'] for c, value, cell in zip(columns, row[3:], cells) if isinstance(value, Decimal) and cell.get('quality') == 'blocked']
@@ -146,6 +154,8 @@ def write_financial_sheet(sheet, payload, lang):
             if col >= 4:
                 evidence = cells[col - 4]
                 note = '\n'.join(str(evidence[k]) for k in ('quality', 'reason', 'formula', 'source_url') if evidence.get(k))
+                if evidence.get('filed_value') is not None:
+                    note = f"{CORRECTED[lang]} {evidence['filed_value']}\n{note}"
                 if note:
                     cell.comment = Comment(note, 'UZStock')
                 if evidence.get('quality') in {'warn', 'blocked'}:
@@ -167,14 +177,17 @@ def export_table(payload, extension, *, lang, tab, from_year, query):
         # Excel's sep= directive: it disables UTF-8 BOM detection in Excel.
         decimal_comma = lang in {'ru', 'uz'}
         writer = csv.writer(stream, delimiter=';' if decimal_comma else ',')
-        rows = [(row, _doubtful(row, cells, selected['columns'])) for row, cells in table_rows(selected, lang)]
-        # A CSV has no cell colours or comments: the amounts the report's own lines contradict are named beside the row.
-        noted = any(labels for _, labels in rows)
         title, words = DOUBTFUL[lang]
+        rows = []
+        for row, cells in table_rows(selected, lang):
+            doubtful = _doubtful(row, cells, selected['columns'])
+            rows.append((row, [*([f"{', '.join(doubtful)}: {words}"] if doubtful else []), *_corrected(cells, selected['columns'], lang)]))
+        # A CSV has no cell colours or comments: the amounts the report's own lines contradict are named beside the row.
+        noted = any(notes for _, notes in rows)
         writer.writerow([*COPY[lang][1:4], *[c['label'] for c in selected['columns']], *([title] if noted else [])])
-        for row, labels in rows:
+        for row, notes in rows:
             writer.writerow([*(str(v).replace('.', ',') if isinstance(v, Decimal) and decimal_comma else literal(v) for v in row),
-                             *([f"{', '.join(labels)}: {words}" if labels else ''] if noted else [])])
+                             *(['; '.join(notes)] if noted else [])])
         return stream.getvalue().encode('utf-8-sig'), 'text/csv; charset=utf-8'
     if extension != 'xlsx':
         raise ValueError('Unknown export format')

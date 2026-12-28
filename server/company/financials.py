@@ -909,6 +909,11 @@ def _commercial_income_statement(data: dict[str, Any], issuer_id: Any) -> None:
             for name in (field, *SUBTOTAL_RATIOS.get(field, ())):
                 ((series.get(name) or {}).get('values') or {}).pop(period, None)
     _note_lines(data, [{'period': p, 'code': 'LINE_CHECK_FAILED', 'fields': fields} for p, fields in failed.items()])
+    # A corrected line is shown, and said to be, with what the report gives.
+    _note_lines(data, [{'period': x['period'], 'code': 'LINE_CORRECTED', 'severity': 'info', 'fields': [x['field']],
+                        'filed_value': x['filed'], **({'reason': x['reason']} if x['reason'] else {})}
+                       for x in commercial_history.corrections(issuer_id, _statement_periods(data))
+                       if x['period'] in ((series.get(x['field']) or {}).get('values') or {})])
 
 
 def _no_cost_of_sales(series: dict[str, Any]) -> None:

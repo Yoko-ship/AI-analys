@@ -157,6 +157,9 @@ class Issuer:
         # {code: [{'v', 'reason'} | None]}: the refused lines as the page shows
         # them, marked (`as_filed`). No figure is computed from it.
         self.filed = {}
+        # {code: [{'filed', 'reason'} | None]}: what the filing says where a
+        # line of it was corrected (`corrected`).
+        self.corrected = {}
         # The issuer's record of the unified calculation (issuer_twelve.record).
         self.twelve = None
         # The revenue of the year before the first one: {'year', 'v': millions |
@@ -222,6 +225,19 @@ def as_filed(co: Issuer, columns, amounts, reasons) -> dict[str, list]:
                 row[slot] = {'v': (shown.get(code) or {slot: None})[slot], 'reason': reason}
         if any(row):
             out[code] = row
+    return out
+
+
+def corrected(kind, grid, lines, columns, rows) -> dict[str, list]:
+    """{code: [{'filed': millions, 'reason', 'calc'?} | None per period]} of the
+    page's `lines` that stand at a corrected amount (table_rows.corrected)."""
+    out: dict[str, list] = {}
+    for line_id, cells in rows.items():
+        code = line_code(kind, line_id)
+        for key, x in zip(columns, cells):
+            slot = grid['index'].get(slot_key(key))
+            if x and slot is not None and (lines.get(code) or [None] * grid['n'])[slot] is not None:
+                out.setdefault(code, [None] * grid['n'])[slot] = {**x, 'filed': x['filed'] * THOUSAND_TO_BASE}
     return out
 
 

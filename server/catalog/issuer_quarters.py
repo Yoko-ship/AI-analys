@@ -39,7 +39,7 @@ from server.catalog import issuer_forms
 from server.catalog import issuer_model as m
 from server.catalog import issuer_view
 from server.catalog.peer_pack import _values, lines_of
-from server.catalog.table_rows import UNUSABLE, refused
+from server.catalog.table_rows import UNUSABLE, corrected, refused
 
 WITNESS = {'industry': 'F2:010', 'bank': 'BANK_PL:1л'}
 PROFIT = 'F2:270'  # a bank's form has no column of last year
@@ -188,7 +188,8 @@ def quarter_view(template, quarter_template, quarter_full, interim, annual) -> d
     lines = {code: [None if i in gone and issuer_view.is_flow(kind, code) else v for i, v in enumerate(row)]
              for code, row in co.d.items()}
     view = {'kind': kind, 'keys': keys, 'lines': lines, 'withdrawn': withdrawn,
-            'asFiled': _as_filed(co, template, quarter_template, quarter_full, interim, annual, slots)}
+            'asFiled': _as_filed(co, template, quarter_template, quarter_full, interim, annual, slots),
+            'corrected': m.corrected(kind, grid, lines, slots, issuer_forms.as_drawn(template, corrected(quarter_template, quarter_full, slots)))}
     if kind == 'industry':
         co.d = lines
         view['badBal'] = [m.bad_bal(co, i) for i in range(grid['n'])]
@@ -203,5 +204,6 @@ def convert(view: dict[str, Any], rates: list[dict]) -> dict[str, Any]:
     out['lines'] = {code: [issuer_view._scale(v, rates[i]['flow' if issuer_view.is_flow(kind, code) else 'stock'])
                            for i, v in enumerate(row)] for code, row in view['lines'].items()}
     out['asFiled'] = issuer_view.convert_as_filed(kind, view['asFiled'], lambda i: rates[i]['flow'], lambda i: rates[i]['stock'])
+    out['corrected'] = issuer_view.convert_as_filed(kind, view['corrected'], lambda i: rates[i]['flow'], lambda i: rates[i]['stock'], 'filed')
     out['rates'] = rates
     return out

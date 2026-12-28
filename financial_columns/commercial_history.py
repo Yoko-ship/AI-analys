@@ -74,6 +74,31 @@ def _lines(doc):
     return out
 
 
+# The page's row of each line and the sign it is shown with.
+SHOWN_AS = {'010': ('net_revenue', 1), '020': ('cost_of_sales', -1), '030': ('gross_profit', 1), '040': ('operating_expenses', -1),
+            '090': ('other_operating_income', 1), '100': ('operating_income', 1), '240': ('profit_before_tax', 1), '270': ('net_profit', 1)}
+
+
+def _stated(doc):
+    a, fixed = form_lines.amounts(doc, 'F2', set(SHOWN_AS)), {}
+    for row in doc.get('rows', []):
+        cell = row.get('current') or {}
+        if row.get('source_form') == 'F2' and row.get('source_code') in a and cell.get('filed_value') is not None:
+            fixed[row['source_code']] = cell.get('filed_reason')
+            a[row['source_code']] = Decimal(str(cell['filed_value'])) * Decimal(doc.get('unit_scale') or 1000)
+    # A key with «_» is a set of names (form_lines.history): the reason goes with the field's.
+    return {**{SHOWN_AS[c][0]: v * SHOWN_AS[c][1] for c, v in a.items()},
+            '_corrected': frozenset((SHOWN_AS[c][0], why) for c, why in fixed.items())}
+
+
+def corrections(issuer_id, periods):
+    """[{period, field, filed, reason}]: the amounts the filings give where a
+    line of theirs was corrected (line_fixes), a quarter's as they would strike it."""
+    history = form_lines.history(issuer_id, periods, _stated, template={'industry', 'financial'})
+    return [{'period': period, 'field': field, 'filed': int(fields[field]), 'reason': why}
+            for period, fields in history.items() for field, why in sorted(fields.get('_corrected') or (), key=str) if field in fields]
+
+
 HEADLINES = {'net_revenue': '010', 'gross_profit': '030', 'operating_income': '100', 'net_profit': '270'}
 
 

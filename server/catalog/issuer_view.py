@@ -422,6 +422,7 @@ def statement_view(co: m.Issuer) -> dict[str, Any]:
         'grid': {k: co.grid[k] for k in ('keys', 'ytd', 'months', 'ytdDate')},
         'lines': co.d,
         'asFiled': lines_as_filed(co),
+        'corrected': co.corrected,
         'hist': m.history(co),
         'de': [m.debt_to_equity(co, i) for i in range(n)],
         'badBal': [not c['bal'] for c in m.bank_checked(co)] if co.kind == 'bank' else [m.bad_bal(co, i) for i in range(n)],
@@ -486,12 +487,12 @@ def _dq_arg(c, k, v, flow_rate, stock_rate):
     return _scale(v, flow_rate(c['y']) if flow else stock_rate(c['y']))
 
 
-def convert_as_filed(kind, rows, flow_rate, stock_rate):
-    """`asFiled` in dollars. An amount without a rate for its period is not shown."""
+def convert_as_filed(kind, rows, flow_rate, stock_rate, amount='v'):
+    """`asFiled` in dollars, or `corrected` by its `filed`. An amount without a rate for its period is not shown."""
     def cell(x, rate):
-        if not x or x['v'] is None:
+        if not x or x[amount] is None:
             return x
-        return {**x, 'v': _scale(x['v'], rate)} if rate else None
+        return {**x, amount: _scale(x[amount], rate)} if rate else None
     return {code: [cell(x, flow_rate(i) if is_flow(kind, code) else stock_rate(i)) for i, x in enumerate(row)]
             for code, row in rows.items()}
 
@@ -511,6 +512,7 @@ def convert_view(view: dict[str, Any], rates: list[dict | None]) -> dict[str, An
     out['lines'] = {code: [_scale(v, flow_rate(i) if is_flow(kind, code) else stock_rate(i)) for i, v in enumerate(row)]
                     for code, row in view['lines'].items()}
     out['asFiled'] = convert_as_filed(kind, view['asFiled'], flow_rate, stock_rate)
+    out['corrected'] = convert_as_filed(kind, view['corrected'], flow_rate, stock_rate, 'filed')
     out['hist'] = [{k: _scale(v, flow_rate(i)) if k in HIST_FLOW else _scale(v, stock_rate(i)) if k in HIST_STOCK else v
                     for k, v in h.items()} for i, h in enumerate(view['hist'])]
     if 'checked' in view:

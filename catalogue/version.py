@@ -136,13 +136,19 @@ def _rows_of(conn, present, tables) -> str:
                    for table, columns, where in tables if table in present)
 
 
+def _decisions(conn, present) -> str:
+    """What administrators decided, and the line corrections shipped with the code."""
+    from financial_columns import line_fixes
+    return f'{_rows_of(conn, present, _REVIEW_TABLES)}reviewed_line_fixes:{line_fixes.register()[1]};'
+
+
 def reviews() -> str:
     """Changes when an administrator holds or releases a period or decides on a
     correction. A figure withdrawn by hand must not be served even for the
     minute its replacement takes to build."""
     c = get_catalog_conn()
     try:
-        return _rows_of(c, set(dbx.tables(c)), _REVIEW_TABLES)
+        return _decisions(c, set(dbx.tables(c)))
     finally:
         c.close()
 
@@ -185,7 +191,7 @@ def read() -> State:
             for row in found:
                 if row.get('org_id'):
                     tickers[str(row['org_id']).strip()].add(str(row['ticker'] or '').upper())
-        common['decisions'] = _rows_of(c, present, _REVIEW_TABLES)
+        common['decisions'] = _decisions(c, present)
         digest.update(common['decisions'].encode())
         if 'financial_form_heads' in present:
             for row in c.execute("SELECT issuer_id,period_end,version_id FROM financial_form_heads "
