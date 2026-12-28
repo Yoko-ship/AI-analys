@@ -5,7 +5,7 @@
  */
 import { markLabel, markReasons, marksOf, periodLabel, periodShort, statusOf } from '../../../lib/metricMarks.js';
 import { lang, t } from './i18n.js';
-import { BANK_ROWS, LABEL, axisLabel, badBal, balanceDiffers, bankValue, dqText, fmtRatio, history, money, unitText, whyFiled } from './model.js';
+import { BANK_ROWS, LABEL, axisLabel, badBal, balanceDiffers, balanceUnsound, bankValue, dqText, fmtRatio, history, money, unitText, whyFiled } from './model.js';
 
 /** Whether column i holds the issuer's twelve months rather than what was filed since January. */
 export const isTwelve = (co, i) => !!co.twelve && i >= 0 && i === co.grid.ytd;
@@ -55,6 +55,8 @@ export function spoiledShort(co, i) {
   const p = co.grid.short[i], code = co.spoiled?.[i]?.code;
   if (!code) return null;
   return code === 'assets_jump' || code === 'close_shifted' ? t('В отчёте за {p} ошибка: суммы записаны не в тех единицах', { p })
+    : code === 'balance_filings_differ' ? t('В отчётах компании разные суммы баланса за {p}, поэтому он не показан', { p })
+    : code === 'balance_filing_unsound' ? t('Баланс за {p} в одном из отчётов неполный или не сходится, поэтому он не показан', { p })
     : code.endsWith('total_missing') ? t('В балансе за {p} нет итога', { p }) : t('Баланс за {p} не сходится', { p });
 }
 
@@ -65,6 +67,7 @@ const NOTHING = {
   BANK_BALANCE_DATE_UNRESOLVED: 'В отчёте за {p} не видно, на какую дату эта графа баланса', BANK_BALANCE_TOTALS_UNRESOLVED: 'В балансе за {p} все итоги нулевые, поэтому его строки не показаны',
   UNIT_UNRESOLVED: 'В отчёте за {p} не указано, в каких единицах суммы', AMOUNT_UNRESOLVED: 'Сумму этой строки в отчёте за {p} не удалось прочитать',
   CONFLICTING_SOURCE_VALUES: 'Отчёты за {p} называют разные суммы, и какая верна, не видно', CONFLICTING_SOURCE_VERSIONS: 'Отчёты за {p} называют разные суммы, и какая верна, не видно',
+  FILING_UNSOUND: 'В одном из отчётов за {p} эта строка пустая или не сходится с другими, поэтому сумма не показана',
   REPORTED_DERIVED_PERIOD_CONFLICT: 'Отчёты за {p} называют разные суммы, и какая верна, не видно', UNDER_REVIEW: 'Отчёт за {p} на проверке, цифры пока не показаны',
   ASSETS_REPLACED: 'Активы в отчёте за {p} расходятся со следующими отчётами, поэтому их строки не показаны', PART_REFUSED: 'Сумма считается по другим строкам, а они в отчёте за {p} не сходятся',
   RUNNING_TOTAL_FELL: 'Сумма с начала года за {p} меньше, чем в предыдущем отчёте, поэтому квартал не посчитать',
@@ -109,8 +112,10 @@ export function whyMissing(co, k, i) {
   const at = (code, j) => co.kind === 'bank' ? bankValue(co, code, j) : co.g(code, j);
   const p = co.grid.short[i], has = co.dq.find(x => x.y === i && x.row === 'have');
   // The market holds that year's profit and revenue, and the margin stands on them: it is the balance that is lacking (UTGA 2023).
-  if (has && !FLOW_ONLY.has(k) && String(co.twelve?.base?.year) === co.grid.keys[i] && co.twelve.metrics?.nm?.value != null) return t('Баланса за {p} у нас нет', { p });
-  if (has) return has.code === 'report_unreadable' ? t('Отчёт за {p} есть, но цифры не прочитаны', { p }) : t('Цифр отчёта за {p} у нас нет', { p });
+  if (has && !FLOW_ONLY.has(k) && !hasBalance(co, i) && String(co.twelve?.base?.year) === co.grid.keys[i] && co.twelve.metrics?.nm?.value != null) return t('Баланса за {p} у нас нет', { p });
+  // Later reports give some of that year's balance, and the page shows it: the figure lacks what they disagree on (UZAL 2025).
+  const unsettled = !FLOW_ONLY.has(k) && (balanceDiffers(co, i) || balanceUnsound(co, i));
+  if (has && !unsettled) return has.code === 'report_unreadable' ? t('Отчёт за {p} есть, но цифры не прочитаны', { p }) : t('Цифр отчёта за {p} у нас нет', { p });
   const m = markOf(co, k, i);
   if (m && !['ok', 'no_data'].includes(statusOf(m))) return markReasons(m, lang());
   // Beside a newer balance the profit is the last full year's: it is that report that lacks the figure.
@@ -119,7 +124,8 @@ export function whyMissing(co, k, i) {
   const flow = FLOW_ONLY.has(k);
   if (!flow) {
     if (co.spoiled?.[i]) return spoiledShort(co, i);
-    if (badBal(co, i)) return balanceDiffers(co, i) ? t('В отчётах компании разные суммы баланса за {p}, поэтому он не показан', { p }) : t('Баланса за {p} в отчёте нет или он не сходится', { p });
+    if (badBal(co, i)) return balanceDiffers(co, i) ? t('В отчётах компании разные суммы баланса за {p}, поэтому он не показан', { p })
+      : balanceUnsound(co, i) ? t('Баланс за {p} в одном из отчётов неполный или не сходится, поэтому он не показан', { p }) : t('Баланса за {p} в отчёте нет или он не сходится', { p });
   }
   const own = co.kind === 'bank' ? 'E' : 'F1480', equity = co.g(own, i), before = i > 0 && !badBal(co, i - 1) ? co.g(own, i - 1) : null;
   // ROE is struck on the average of the year, so that one below zero counts too.

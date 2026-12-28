@@ -106,7 +106,9 @@ export const bankChecked = co => co.checked || [];
 export const bankPlOk = (co, i) => !!co.plOk?.[i];
 export const badBal = (co, i) => i < 0 || i >= co.grid.n || co.bad[i] !== false;
 /** Whether a total of the balance is missing because the company's filings give different amounts. */
-export const balanceDiffers = (co, i) => (co.kind === 'bank' ? ['A', 'L', 'E'] : ['F1400', 'F1770', 'F1480']).some(k => co.asFiled[k]?.[i]?.reason === 'CONFLICTING_SOURCE_VALUES');
+export const balanceDiffers = (co, i, reason = 'CONFLICTING_SOURCE_VALUES') => (co.kind === 'bank' ? ['A', 'L', 'E'] : ['F1400', 'F1770', 'F1480']).some(k => co.asFiled[k]?.[i]?.reason === reason);
+/** Whether it is missing because one of the filings that give it is empty there or fails its own sums. */
+export const balanceUnsound = (co, i) => balanceDiffers(co, i, 'FILING_UNSOUND');
 export const availYears = co => co.avail;
 export const autoYear = co => co.auto;
 export function selYear(co, wanted) {
@@ -179,11 +181,12 @@ const refutedText = a => {
 };
 /** Why a period's balance is not on the page, in a few words (the tabs' «показан …» line). */
 export function balanceWhy(co, i) {
-  const c = co.dq.find(x => x.y === i && x.row === 'bal' && (x.lvl === 'block' || x.code === 'balance_not_shown' || x.code === 'balance_filings_differ')), a = c?.args || {};
+  const c = co.dq.find(x => x.y === i && x.row === 'bal' && (x.lvl === 'block' || ['balance_not_shown', 'balance_filings_differ', 'balance_filing_unsound'].includes(x.code))), a = c?.args || {};
   if (!c) return co.dq.some(x => x.y === i && x.code === 'report_unreadable') ? t('отчёт есть, но цифры не прочитаны') : co.dq.some(x => x.y === i && x.row === 'have') ? t('отчёта нет')
     : co.bs?.periods?.[i] ? t('отчёт о прибылях за период не используется') : t('баланса нет или он не сходится');
   if (c.code === 'balance_not_shown') return t('баланс из отчёта не прочитан');
   if (c.code === 'balance_filings_differ') return t('в отчётах компании разные суммы баланса');
+  if (c.code === 'balance_filing_unsound') return t('баланс в одном из отчётов неполный или не сходится');
   if (c.code.endsWith('total_missing')) return t('в балансе нет итога обязательств или капитала');
   if (c.code === 'noncurrent_above_total') return t('внеоборотные активы больше итога баланса');
   if (c.code === 'balance_refuted' && a.pct != null && a.pct <= 1) return refutedText(a);
@@ -336,6 +339,7 @@ export function dqText(c, short, unit, U) {
     balance_from_next_opening: () => t('Итог активов за {p} взят из входящего остатка отчётов за {q}: {a} {u} — столько же, сколько обязательства и капитал; в отчёте за {p} записано {f} {u}',
       { p: y, q: (a.periods || []).map(auditPeriodName).join(', '), a: f(a.assets), f: f(a.filed), u: U }),
     balance_filings_differ: () => t('В отчётах компании разные суммы баланса на эту дату, поэтому он не показан'),
+    balance_filing_unsound: () => t('Баланс на эту дату в одном из отчётов неполный или не сходится, поэтому он не показан'),
     balance_not_shown: () => t('Отчёт за период загружен, но баланс из него не прочитан — на вкладке «Баланс» этого периода нет'),
     // Errors in the issuer's own report, shown as filed (src: 'issuer').
     filing_sum: () => opening(t('{form}, стр. {l}: в отчёте {g}, а сумма строк {parts} — {c} {u} (разница {d})', { form, l: lineNo(a.line), g: f(a.filed), parts: formula(a.parts), c: f(a.computed), u: U, d: f(a.diff) })),

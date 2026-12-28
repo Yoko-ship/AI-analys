@@ -19,7 +19,7 @@ from unified import status
 
 logger = logging.getLogger(__name__)
 # What a reader of stored rows asks a record for.
-KEPT = ('checked', 'refused_lines', 'refused_ends', 'disputed')
+KEPT = ('checked', 'refused_lines', 'refused_ends', 'disputed', 'unsound')
 THOUSANDS = 1000  # the record counts in millions of sum, a stored row in thousands
 BALANCE = ('total_assets', 'total_liabilities', 'total_equity')
 # The other lines of the same column: wrong with it, never on their own.
@@ -53,7 +53,7 @@ def lines_of(co: m.Issuer, raw: dict | None) -> dict[str, dict[str, float]]:
             beside = {'cash': co.g('F1320', i)}
         row = {**(dict(zip(BALANCE, balance)) | beside if stands else {}),
                # Equity every filing gives alike stands though their totals differ (UTYK 2024).
-               **({} if stands or not m.balance_differs(co, i) else {'total_equity': balance[2] if kind == 'bank' else co.g('F1480', i)}),
+               **({} if stands or not m.balance_differs(co, i, m.UNSETTLED) else {'total_equity': balance[2] if kind == 'bank' else co.g('F1480', i)}),
                **({field: co.g(code, i) for field, code in {**FLOWS[kind], **(SUBTOTALS if kind == 'industry' else {})}.items()} if flows else {})}
         out[day] = {k: v * THOUSANDS for k, v in row.items() if v is not None}
     for code, field in (('A', 'total_assets'), ('L', 'total_liabilities'), ('E', 'total_equity')):
@@ -62,15 +62,16 @@ def lines_of(co: m.Issuer, raw: dict | None) -> dict[str, dict[str, float]]:
     return {day: row for day, row in out.items() if row}
 
 
-def disputed_of(co: m.Issuer) -> dict[str, list[str]]:
+def disputed_of(co: m.Issuer, reasons=frozenset({m.FILINGS_DIFFER})) -> dict[str, list[str]]:
     """{balance day: [stored fields]} whose line the page leaves out because the
     company's filings give different amounts: another table must not pick one of
     them (UTYK 2024: liabilities of 107 bn and 121 bn; its equity is the same in
-    all, and stays)."""
+    all, and stays). With `UNSOUND`, those whose one
+    amount a filing leaves empty or contradicts by its own sums."""
     kind = 'bank' if co.kind == 'bank' else 'industry'
     names = {**dict(zip(m.BALANCE_LINES[kind], ('total_assets', 'total_liabilities', 'total_equity'))), **REFUSED[kind]}
     out: dict[str, list[str]] = {}
-    for line, at in m.differing_lines(co).items():
+    for line, at in m.differing_lines(co, reasons).items():
         for i in at if line in names else ():
             key = co.grid['keys'][i]
             out.setdefault(f'{key}-12-31' if key.isdigit() else key.removeprefix('asof:'), []).append(names[line])
@@ -91,20 +92,24 @@ def refuses_line(record: dict | None, field: str, *days: str) -> bool:
 
 
 def why_refused(record: dict | None, field: str, *days: str) -> str:
-    """'filings' where the company's own filings differ on the line, else 'line'."""
-    return 'filings' if any(field in (((record or {}).get('disputed') or {}).get(day) or ()) for day in days) else 'line'
+    """'filings' where the company's own filings differ on the line, 'unsound'
+    where one of them does not bear it out, else 'line'."""
+    return next((word for word, kind in (('filings', 'disputed'), ('unsound', 'unsound'))
+                 if any(field in (((record or {}).get(kind) or {}).get(day) or ()) for day in days)), 'line')
 
 
 def years_of(co: m.Issuer, raw: dict | None = None) -> dict[str, dict[str, dict]]:
     """{full year: {indicator: judged}}: the catalogue's history under ТЗ §5."""
     kind = 'bank' if co.kind == 'bank' else 'industry'
     codes, held = issuer_twelve.metrics.METRICS[kind], (raw or {}).get('held') or {}
-    differ = {key for i, key in enumerate(co.grid['keys']) if m.balance_differs(co, i)}
+    differ, unsound = ({key for i, key in enumerate(co.grid['keys']) if m.balance_differs(co, i, {reason})} for reason in (m.FILINGS_DIFFER, m.UNSOUND))
 
     def refuted(year, k, row):
         if row.get(k) is not None:
             return None
-        return 'line' if set(held.get(str(year)) or ()) & set(issuer_twelve.READS[kind][k]) else 'filings' if k in issuer_twelve.ON_BALANCE and str(year) in differ else None
+        if set(held.get(str(year)) or ()) & set(issuer_twelve.READS[kind][k]):
+            return 'line'
+        return None if k not in issuer_twelve.ON_BALANCE else 'filings' if str(year) in differ else 'unsound' if str(year) in unsound else None
     return {str(year): {k: status.judge(k, row.get(k), refuted=refuted(year, k, row), negative_equity=k == 'roe' and status.equity_below(row.get('eq', row.get('E')), None)) for k in codes}
             for year, row in issuer_twelve.years_of(co).items() if any(v is not None for v in row.values())}
 

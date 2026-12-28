@@ -244,3 +244,50 @@ def test_a_year_that_opens_on_a_disputed_balance_stands_on_its_closing_one():
     lines = {'F1:400': [None, 321.0], 'F1:770': [None, 98.0], 'F1:480': [175.0, 223.0], 'F2:270': [7.0, 119.0]}
     co = issuer_model.issuer('UTYK', 'industry', ['2024', '2025'], lines, {}, {'F1:400': [differ, None], 'F1:770': [differ, None]})
     assert issuer_model.industry_history(co)[co.grid['keys'].index('2025')]['roe'] == pytest.approx(119 / 223 * 100)
+
+
+def unsound_year():  # UZAL 2025: equity and liabilities stand, one filing's total assets do not
+    lines = {'F1:400': [None, 7600.0], 'F1:770': [6401.0, 6400.0], 'F1:480': [1099.0, 1200.0], 'F2:010': [None, 900.0], 'F2:270': [None, 50.0]}
+    return issuer_model.issuer('UZAL', 'industry', ['2024', '2025'], lines, {}, {'F1:400': [issuer_model.UNSOUND, None]})
+
+
+def test_a_total_one_filing_does_not_bear_out_is_not_called_a_difference():
+    co = unsound_year()
+    i, codes = co.grid['keys'].index('2024'), [c['code'] for c in issuer_model.dq_checks(co) if c['row'] == 'bal' and c['y'] == co.grid['keys'].index('2024')]
+    assert not issuer_model.balance_differs(co, i) and issuer_model.balance_differs(co, i, issuer_model.UNSETTLED)
+    assert 'balance_filings_differ' not in codes
+    assert checked.disputed_of(co) == {} and checked.disputed_of(co, {issuer_model.UNSOUND}) == {'2024-12-31': ['total_assets']}
+    assert checked.lines_of(co, None)['2024-12-31']['total_equity'] == 1099, 'the equity both give stands'
+    record = {'kind': 'industry', 'refused_lines': {'2024-12-31': ['total_assets']}, 'unsound': {'2024-12-31': ['total_assets']}}
+    assert checked.why_refused(record, 'total_assets', '2024-12-31') == 'unsound'
+    note = lambda periods: checked_history.withhold({'periods': periods, 'series': {}}, record).get('data_gaps')
+    assert note(['2025', '2024']) == note(['2025', '2023']) == [{'period': '2024', 'code': 'FILING_UNSOUND', 'fields': ['total_assets']}]
+
+
+def test_a_missing_total_of_filings_that_differ_is_told_as_that():  # YRFS 2025: «В балансе нет итога» beside «отчёты называют разные суммы»
+    differ = issuer_model.FILINGS_DIFFER
+    lines = {'F1:400': [48.8, 60.7], 'F1:770': [None, 36.4], 'F1:480': [None, 24.2], 'F2:010': [30.0, 40.0], 'F2:270': [1.0, 2.0]}
+
+    def codes(why):
+        co = issuer_model.issuer('YRFS', 'industry', ['2024', '2025'], lines, {}, why)
+        return [c['code'] for c in issuer_model.dq_checks(co) if c['row'] == 'bal' and c['y'] == co.grid['keys'].index('2024')]
+    assert codes({'F1:770': [differ, None], 'F1:480': [differ, None]}) == ['balance_filings_differ']
+    assert codes({'F1:770': [issuer_model.UNSOUND, None], 'F1:480': [issuer_model.UNSOUND, None]}) == ['balance_filing_unsound']
+    assert codes({}) == ['balance_total_missing'], 'a total no filing states is still missing'
+
+
+def test_a_year_the_catalogue_strikes_no_return_of_has_none_in_the_comparison():  # UZAL 2025: ROE 2.55% beside a dash
+    from server.comparison import twelve
+    day, cells = '2025-12-31', {'roe': {'value': 2.55, 'status': 'derived'}, 'roa': {'value': None, 'status': 'unavailable'}, 'net_profit': {'value': 28.0, 'status': 'reported'}}
+    record = {'years': {}, 'refused_lines': {day: ['total_assets']}, 'unsound': {day: ['total_assets']}}
+    got = twelve.yearly(cells, record, {}, day)
+    assert [(got[k]['value'], got[k]['mark'], got[k]['refuted']) for k in ('roe', 'roa')] == [(None, 'report_error', 'unsound')] * 2
+    assert got['net_profit'] == cells['net_profit']
+    assert twelve.yearly(cells, {'years': {}}, {}, day)['roe']['value'] == 2.55, 'a year the catalogue merely lacks keeps its figure'
+
+
+def test_debt_to_equity_below_zero_equity_says_so_in_the_comparison():  # PLST 2024: «Нет данных» beside both inputs
+    from server.comparison import twelve
+    cells = {'equity': {'value': -3377.0, 'status': 'reported'}, 'debt_to_equity': {'value': None, 'status': 'unavailable'}}
+    assert twelve.explain(cells, None, '2024-12-31')['debt_to_equity']['mark'] == 'negative_equity'
+    assert twelve.explain({**cells, 'equity': {'value': None}}, None, '2024-12-31')['debt_to_equity'] == cells['debt_to_equity']

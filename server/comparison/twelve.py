@@ -72,13 +72,16 @@ def settle(cells: dict[str, dict], record: dict | None, end: str) -> dict[str, d
 def _gone(cells: dict[str, dict], gone: dict[str, Any], record: dict | None, end: str) -> dict[str, dict]:
     """The cells of `gone` ({cell: its refused lines}) as dashes with the lines' reason."""
     return {key: _cell(cells[key], None, status.REPORT_ERROR, [status.REPORT_ERROR], None,
-                       refuted='filings' if any(checked.why_refused(record, f, end) == 'filings' for f in fields) else 'line')
+                       refuted=next((w for w in ('filings', 'unsound') if any(checked.why_refused(record, f, end) == w for f in fields)), 'line'))
             for key, fields in gone.items()}
 
 
 def explain(cells: dict[str, dict], record: dict | None, end: str) -> dict[str, dict]:
     """A ratio of the balance that could not be struck is a dash for its refused
     line's reason, not for want of data. Once every ratio of the column is in."""
+    debt, equity = cells.get('debt_to_equity') or {}, (cells.get('equity') or {}).get('value')
+    if debt and debt.get('value') is None and equity is not None and equity <= 0:
+        cells = {**cells, 'debt_to_equity': _cell(debt, None, status.NEGATIVE_EQUITY, [status.NEGATIVE_EQUITY], None)}
     return {**cells, **_gone(cells, {key: refused for key, fields in OF_BALANCE.items()
                                      if key in cells and cells[key].get('value') is None and cells[key].get('status') != 'not_applicable'
                                      and (refused := [f for f in fields if checked.refuses_line(record, f, end)])}, record, end)}
@@ -102,6 +105,9 @@ def yearly(cells: dict[str, dict], record: dict, fin: dict, end: str) -> dict[st
         if key in cells and code in held and cells[key].get('status') != 'not_applicable':
             more = {k: held[code][k] for k in ('computed', 'refuted') if held[code].get(k) is not None}
             out[key] = _cell(cells[key], held[code]['value'], held[code]['status'], held[code]['marks'], year, **more)
+    if not held:  # the catalogue has no ratio of the year: one on a total it leaves out is not struck here either (UZAL 2025)
+        refused = [f for f in checked.BALANCE if checked.refuses_line(record, f, end)]
+        out.update(_gone(out, {key: refused for key in RETURNS if refused and key in cells and cells[key].get('status') != 'not_applicable'}, record, end))
     profit, equity = fin.get('net_income'), fin.get('total_equity')
     for key in PRICED:
         if key in cells and cells[key].get('value') is not None:

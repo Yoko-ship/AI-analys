@@ -178,12 +178,22 @@ test('a balance or line the filings disagree on is said to differ, not to be mis
   assert.match(whyMissing(co, 'nm', 1), /^Отчёты за 2021 называют разные суммы/);
 });
 
+test('a year known only from later reports says which of them leaves its ratios out (UZAL, YRFS 2025)', () => {
+  const at = reason => [null, null, { v: null, reason }, null], year = { bad: {}, badBal: [false, false, true, false], hist: [{}, {}, {}, {}], twelve: undefined };
+  const uzal = cbsk({ ...year, spoiled: {}, asFiled: { F1400: at('FILING_UNSOUND') }, held: { F1400: [2] }, lines: { F1480: [1, 1, 5, 1], F1770: [1, 1, 6, 1], F1400: [2, 2, null, 2] }, dq: [{ lvl: 'info', row: 'have', y: 2, code: 'no_annual_report', args: {} }] });
+  for (const k of ['roe', 'roa', 'de']) assert.equal(whyMissing(uzal, k, 2), 'Баланс за 2022 в одном из отчётов неполный или не сходится, поэтому он не показан');
+  assert.equal(whyMissing(uzal, 'nm', 2), 'Цифр отчёта за 2022 у нас нет', 'the income statement is not there at all');
+  const check = { lvl: 'block', row: 'bal', y: 2, code: 'balance_filings_differ', args: {} };
+  const yrfs = cbsk({ ...year, spoiled: { 2: check }, asFiled: { F1480: at('CONFLICTING_SOURCE_VALUES') }, held: { F1480: [2] }, lines: { F1400: [2, 2, 9, 2] }, dq: [check] });
+  assert.equal(whyMissing(yrfs, 'de', 2), 'В отчётах компании разные суммы баланса за 2022, поэтому он не показан');
+});
+
 // December 2026: UZMK's revenue, QZSM's profit and a bank's line 4е were blank, and every blank said «этой строки нет».
 const at3 = x => [null, null, null, x];
 const SHOWN = ['SOURCE_BALANCE_MISMATCH', 'SOURCE_ASSET_SUBTOTAL_MISMATCH', 'SOURCE_PASSIVE_TOTAL_MISMATCH', 'SOURCE_RESERVE_MISMATCH', 'SOURCE_INSURANCE_BALANCE_MISMATCH',
   'SOURCE_GROSS_PROFIT_MISMATCH', 'SOURCE_OPERATING_PROFIT_MISMATCH', 'SOURCE_NET_PROFIT_MISMATCH', 'LINE_CHECK_FAILED', 'LINES_COPIED', 'BALANCE_NOT_SOUND'];
 const HIDDEN = ['ZERO_GROSS_LINE', 'UNFILLED_BANK_LINE', 'STATEMENT_CHECKS_FAILED', 'EMPTY_BANK_BALANCE_COLUMN', 'BANK_BALANCE_DATE_UNRESOLVED', 'BANK_BALANCE_TOTALS_UNRESOLVED',
-  'UNIT_UNRESOLVED', 'AMOUNT_UNRESOLVED', 'CONFLICTING_SOURCE_VALUES', 'UNDER_REVIEW', 'ASSETS_REPLACED', 'PART_REFUSED', 'RUNNING_TOTAL_FELL', 'A_REASON_ADDED_LATER'];
+  'UNIT_UNRESOLVED', 'AMOUNT_UNRESOLVED', 'CONFLICTING_SOURCE_VALUES', 'FILING_UNSOUND', 'UNDER_REVIEW', 'ASSETS_REPLACED', 'PART_REFUSED', 'RUNNING_TOTAL_FELL', 'A_REASON_ADDED_LATER'];
 
 test('an amount shown as filed and a dash each say their own reason, in every language', () => {
   for (const lang of ['ru', 'uz', 'en']) {

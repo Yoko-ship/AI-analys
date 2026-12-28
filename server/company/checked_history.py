@@ -93,10 +93,13 @@ def _refused(record: dict, period: str) -> set[str]:
 def _absent_years(data: dict[str, Any], record: dict) -> list[dict[str, Any]]:
     """Notes on the full years between the table's columns that have none, where
     the filings differ on the year end: a hole in the table has its reason too
-    (CBSK 2024). A table of quarters has no such years."""
+    (CBSK 2024), or one of them does not bear it out (MCBA 2024). A table of
+    quarters has no such years."""
     years = {int(p) for p in data.get('periods') or [] if re.fullmatch(r'\d{4}', str(p))}
-    return [{'period': day[:4], 'code': 'FILINGS_DIFFER', 'fields': sorted({_names(record).get(f, f) for f in fields})}
-            for day, fields in sorted((record.get('disputed') or {}).items(), reverse=True)
+    unlike = {**{day: ('FILING_UNSOUND', fields) for day, fields in (record.get('unsound') or {}).items()},
+              **{day: ('FILINGS_DIFFER', fields) for day, fields in (record.get('disputed') or {}).items()}}
+    return [{'period': day[:4], 'code': code, 'fields': sorted({_names(record).get(f, f) for f in fields})}
+            for day, (code, fields) in sorted(unlike.items(), reverse=True)
             if years and day.endswith('-12-31') and min(years) < int(day[:4]) < max(years) and int(day[:4]) not in years]
 
 
@@ -109,14 +112,14 @@ def withhold(data: dict[str, Any], record: dict | None) -> dict[str, Any]:
         lines = _refused(record, period)
         gone = {f for f in lines if _values(series, f).get(period) is not None}
         # A line the filings disagree on is named even where the store has none of it: it is not «not collected yet».
-        differ = {_names(record).get(f, f) for f in ((record.get('disputed') or {}).get(end_of(period)) or ())}
-        if not gone and not differ:
+        differ, unsound = ({_names(record).get(f, f) for f in ((record.get(kind) or {}).get(end_of(period)) or ())} for kind in ('disputed', 'unsound'))
+        if not gone and not differ and not unsound:
             continue
         below = {name for f in gone for name in COUNTED.get(f, ())} | {ratio for ratio, inputs in RATIO_INPUTS.items() if gone & set(inputs)}
         for name in gone | below:
             if _values(series, name).pop(period, None) is not None:
                 gone.add(name)
-        notes.extend({'period': period, 'code': code, 'fields': sorted(fields)} for code, fields in (('FILINGS_DIFFER', differ), ('LINE_CHECK_FAILED', gone - differ)) if fields)
+        notes.extend({'period': period, 'code': code, 'fields': sorted(fields)} for code, fields in (('FILINGS_DIFFER', differ), ('FILING_UNSOUND', unsound - differ), ('LINE_CHECK_FAILED', gone - differ - unsound)) if fields)
     if notes:
         data['data_gaps'] = [*(data.get('data_gaps') or []), *notes]
         if data.get('availability') == 'AVAILABLE':

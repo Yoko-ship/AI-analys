@@ -39,9 +39,16 @@ def test_figures_of_another_unit_or_scope_do_not_agree_either():
     assert shown(reading('100'), reading('100', scope='consolidated'))[2] == 'CONFLICTING_SOURCE_VALUES'
 
 
-def test_a_broken_or_empty_filing_is_not_outvoted():  # FRAZP 2024, IPTB 2023
-    assert shown(reading('2079479281'), reading('0', **BROKEN), reading('2079479281'))[2] == 'CONFLICTING_SOURCE_VALUES'
-    assert shown(reading('1156035526'), reading(None, 'missing'))[2] == 'CONFLICTING_SOURCE_VALUES'
+def test_a_broken_or_empty_filing_is_not_outvoted_and_is_no_other_amount():
+    """UZAL 2025: two filings give one total, and one fails its own sections; the
+    page said they give different amounts. The gap stays, its reason is true."""
+    unsound = (None, 'blocked', 'FILING_UNSOUND')
+    assert shown(reading('7500582824'), reading('7500582824', **BROKEN)) == unsound
+    assert shown(reading('7500582824'), reading(None, 'blocked', 'SOURCE_BALANCE_MISMATCH', raw='7500582824')) == unsound
+    assert shown(reading('1156035526'), reading(None, 'missing', raw='')) == unsound  # IPTB 2023: an empty column
+    assert shown(reading('2079479281'), reading('0', **BROKEN), reading('2079479281'))[2] == 'CONFLICTING_SOURCE_VALUES', 'a nought is an amount'
+    assert shown(reading('18060871'), reading('18056333', **BROKEN))[2] == 'CONFLICTING_SOURCE_VALUES'  # YRFS 2025
+    assert shown(reading('100'), reading(None, 'blocked', 'UNDER_REVIEW', raw='100'))[2] == 'CONFLICTING_SOURCE_VALUES'
 
 
 def test_a_figure_withdrawn_for_review_is_not_put_back_by_another_filing():

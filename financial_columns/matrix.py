@@ -1,11 +1,35 @@
 """A date-aware matrix; presentation never manufactures missing observations."""
 from collections import defaultdict
+from decimal import Decimal
 
 from . import periods
 
 
 def _without_filed(row):
     return {k: v for k, v in row.items() if k != 'filed_amount'}
+
+
+def _filed(row):
+    """The amount a refuted reading was filed with, on the scale of `value`."""
+    for name in ('value', 'filed_amount'):
+        if row.get(name) is not None:
+            return Decimal(str(row[name]))
+    if row.get('raw_value') is None:
+        return None
+    try:
+        return Decimal(str(row['raw_value'])) * Decimal(str(row.get('unit_scale') or 1000)) / 1000
+    except ArithmeticError:
+        return None
+
+
+def _why_unsettled(items):
+    """No figure is taken where the filings of a date are not alike, but they
+    contradict each other only where their amounts differ: UZAL's two give one
+    total of 2025, and one of them fails its own sections."""
+    amounts = {_filed(r) for r in items} - {None}
+    alike = len({tuple(r.get(k) for k in periods.CONTEXT) for r in items}) == 1
+    held = any(r.get('reason') == 'UNDER_REVIEW' for r in items)
+    return 'FILING_UNSOUND' if alike and len(amounts) == 1 and not held else 'CONFLICTING_SOURCE_VALUES'
 
 
 def choose(items):
@@ -28,7 +52,7 @@ def choose(items):
     items = primary or items
     signatures = {(r.get('value'), r.get('quality'), *(r.get(k) for k in periods.CONTEXT)) for r in items}
     if len(signatures) > 1:
-        return {**_without_filed(items[0]), 'value': None, 'quality': 'blocked', 'reason': 'CONFLICTING_SOURCE_VALUES', 'components': items}
+        return {**_without_filed(items[0]), 'value': None, 'quality': 'blocked', 'reason': _why_unsettled(items), 'components': items}
     # Filings that refuse one line at different amounts state none.
     first = items[0] if len({r.get('filed_amount') for r in items}) == 1 else _without_filed(items[0])
     return {**first, 'aliases': list(dict.fromkeys(r['raw_label'] for r in items)),

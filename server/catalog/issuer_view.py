@@ -39,7 +39,7 @@ AUDIT_ARGS = ('gross_profit', 'net_income', 'revenue', 'annual_revenue', 'scaled
 # The balance checks whose ✕ is the auditor's FIN-01 on the page: the period's
 # balance does not add up, or has no total to add up.
 BALANCE_ERRORS = frozenset({'bank_balance_gap', 'balance_gap', 'bank_balance_total_missing', 'balance_total_missing',
-                            'balance_refuted', 'noncurrent_above_total'})
+                            'balance_filings_differ', 'balance_filing_unsound', 'balance_refuted', 'noncurrent_above_total'})
 
 
 def is_flow(kind, code) -> bool:

@@ -786,6 +786,7 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
     if (code === "SOURCES_DISAGREE") return t("Итог за этот период взят из другого отчёта, чем строки формы, и с ними не сходится; какой из отчётов верен, установить нельзя — значения не показаны.", "Bu davr yakuni shakl satrlaridan boshqa hisobotdan olingan va ularga mos kelmaydi; qaysi hisobot to‘g‘riligini aniqlab bo‘lmaydi — qiymatlar ko‘rsatilmagan.", "This period's total comes from another filing than the form lines and does not agree with them; which is right cannot be told, so neither is shown.");
     if (code === "LINES_COPIED") return t("Две строки отчёта за этот период совпадают до последней цифры — одна скопирована в другую; обе не показаны.", "Bu davr hisobotining ikki satri oxirgi raqamigacha bir xil — biri ikkinchisiga ko‘chirilgan; ikkalasi ham ko‘rsatilmagan.", "Two lines of this period's filing are identical to the last digit — one was copied into the other; neither is shown.");
     if (code === "FILINGS_DIFFER") return t("В отчётах компании за этот период разные суммы этой строки, её значение не показано.", "Kompaniyaning bu davr hisobotlarida bu satr summalari turlicha, qiymati ko‘rsatilmagan.", "The company's filings give different amounts for this line in this period; its value is not shown.");
+    if (code === "FILING_UNSOUND") return t("В одном из отчётов компании за этот период строка пустая или не сходится с другими, её значение не показано.", "Kompaniyaning bu davr hisobotlaridan birida qator bo‘sh yoki boshqalariga mos kelmaydi, qiymati ko‘rsatilmagan.", "In one of the company's filings for this period the line is empty or does not agree with the others; its value is not shown.");
     if (code === "LINE_CHECK_FAILED") return t("Строка отчёта не сходится с суммой своих составляющих, её значение не показано.", "Hisobot qatori o‘z tarkibiy qismlari yig‘indisiga mos kelmaydi, qiymati ko‘rsatilmagan.", "A filed line does not add up to its own components; its value is not shown.");
     if (code === "FALSE_ZERO") return t("В отчёте стоит 0 там, где в другие периоды есть сумма: строка не заполнена, показано «—».", "Hisobotda boshqa davrlarda summa bo‘lgan qatorda 0 turibdi: qator to‘ldirilmagan, «—» ko‘rsatilgan.", "The filing shows 0 where other periods have an amount: the line was left blank, shown as «—».");
     if (code === "ZERO_GROSS_LINE") return t("В отчёте вместо суммы дохода или расходов указан 0.", "Hisobotda daromad yoki xarajat summasi o‘rniga 0 ko‘rsatilgan.", "The filing states 0 instead of an income or expense amount.");
@@ -1049,7 +1050,8 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
   const blankYears = absentYears.filter((y) => dataGaps.some((gap) => gap.code === "EMPTY_SOURCE_FILING" && String(gap.period) === String(y)));
   const missingYears = absentYears.filter((y) => !blankYears.includes(y));
   // …and one whose balance the company's own filings give differently says that.
-  const disputedYears = absentYears.filter((y) => dataGaps.some((gap) => gap.code === "FILINGS_DIFFER" && String(gap.period) === String(y)));
+  const yearsNoted = (code) => absentYears.filter((y) => dataGaps.some((gap) => gap.code === code && String(gap.period) === String(y)));
+  const disputedYears = yearsNoted("FILINGS_DIFFER"), unsoundYears = yearsNoted("FILING_UNSOUND");
 
   // «Рост г/г» has to be year OVER YEAR, and on this market the column to the
   // left is often not last year. 53 of 100 issuers have a hole in their annual
@@ -1341,6 +1343,11 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
             <> {t(`На конец ${disputedYears.join(", ")} в отчётах компании разные суммы баланса, поэтому они не показаны.`,
                   `${disputedYears.join(", ")} oxiriga kompaniya hisobotlarida balans summalari turlicha, shuning uchun ular ko‘rsatilmagan.`,
                   `The company's filings give different balance sheet amounts for the end of ${disputedYears.join(", ")}, so they are not shown.`)}</>
+          )}
+          {!quarterly && unsoundYears.length > 0 && (
+            <> {t(`Баланс на конец ${unsoundYears.join(", ")} в одном из отчётов компании неполный или не сходится, поэтому он не показан.`,
+                  `${unsoundYears.join(", ")} oxiridagi balans kompaniya hisobotlaridan birida to‘liq emas yoki mos kelmaydi, shuning uchun u ko‘rsatilmagan.`,
+                  `The balance sheet for the end of ${unsoundYears.join(", ")} is incomplete or does not add up in one of the company's filings, so it is not shown.`)}</>
           )}
           {!quarterly && blankYears.length > 0 && (
             <> {blankYears.join(", ")}: {gapReason("EMPTY_SOURCE_FILING")} {t("Рост к этим годам не рассчитывается.",

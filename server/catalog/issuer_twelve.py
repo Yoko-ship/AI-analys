@@ -36,7 +36,7 @@ HISTORY_FROM = 2015
 # (financial_columns.observations.check). An unfilled or uncovered form has other reasons.
 TOTAL_ASSETS = frozenset({'F1:400', 'BANK_BS:14'})
 # Two filings give different values: neither is shown to be wrong, so the balance is unread, not refuted.
-UNSETTLED_BALANCE = frozenset({'CONFLICTING_SOURCE_VALUES'})
+UNSETTLED_BALANCE = m.UNSETTLED
 REFUTED_BALANCE = frozenset({'SOURCE_BALANCE_MISMATCH', 'SOURCE_INSURANCE_BALANCE_MISMATCH', 'SOURCE_PASSIVE_TOTAL_MISMATCH'})
 
 

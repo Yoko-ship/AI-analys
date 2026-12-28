@@ -481,18 +481,22 @@ def held_lines(co: Issuer) -> dict[str, list[int]]:
 
 # The statement layer's verdict where filings state different amounts for one date and none is shown to be wrong.
 FILINGS_DIFFER = 'CONFLICTING_SOURCE_VALUES'
+# Beside it, the verdict where they give one amount and one of them is empty there or fails its own sums.
+UNSOUND = 'FILING_UNSOUND'
+UNSETTLED = frozenset({FILINGS_DIFFER, UNSOUND})
 BALANCE_LINES = {'bank': ('A', 'L', 'E'), 'industry': ('F1400', 'F1770', 'F1480')}
 
 
-def differing_lines(co: Issuer) -> dict[str, list[int]]:
-    """{line: [periods]} left out because the company's filings give different amounts."""
-    out = {code: [i for i in at if co.wr[code][i] == FILINGS_DIFFER] for code, at in held_lines(co).items()}
+def differing_lines(co: Issuer, reasons=frozenset({FILINGS_DIFFER})) -> dict[str, list[int]]:
+    """{line: [periods]} left out because the company's filings give different
+    amounts; with `UNSETTLED`, because they are not alike in any way."""
+    out = {code: [i for i in at if co.wr[code][i] in reasons] for code, at in held_lines(co).items()}
     return {code: at for code, at in out.items() if at}
 
 
-def balance_differs(co: Issuer, i) -> bool:
+def balance_differs(co: Issuer, i, reasons=frozenset({FILINGS_DIFFER})) -> bool:
     """Whether the period's balance is missing because the filings disagree on a total."""
-    lines = differing_lines(co)
+    lines = differing_lines(co, reasons)
     return any(i in lines.get(code, ()) for code in BALANCE_LINES['bank' if co.kind == 'bank' else 'industry'])
 
 
@@ -657,7 +661,7 @@ def dq_checks(co: Issuer) -> list[dict]:
                 elif pc > 0.5:
                     add('warn', 'bal', i, 'balance_drift', pct=pc)
             elif a is not None:
-                add('block', 'bal', i, 'bank_balance_total_missing')
+                add('block', 'bal', i, _unsettled_code(co, i) or 'bank_balance_total_missing')
             if checked[i]['bal'] and checked[i]['NL'] is None:
                 add('warn', 'part', i, 'loans_unfilled')
             ds = (g('DD', i) or 0) + (g('SD', i) or 0) + (g('TD', i) or 0)
@@ -693,7 +697,7 @@ def dq_checks(co: Issuer) -> list[dict]:
             elif pc > 0.5:
                 add('warn', 'bal', i, 'balance_drift', pct=pc)
         elif a is not None:
-            add('block', 'bal', i, 'balance_total_missing')
+            add('block', 'bal', i, _unsettled_code(co, i) or 'balance_total_missing')
         nc, ca = g('F1130', i), g('F1390', i)
         if _truthy(a) and nc is not None and nc > a * 1.01:
             add('block', 'bal', i, 'noncurrent_above_total', noncurrent=nc, assets=a)
@@ -759,8 +763,13 @@ def _series_checks(co: Issuer, out: list[dict]) -> list[dict]:
         if i in explained or _balance_shown(co, i):
             continue
         if any(row[i] is not None for row in co.d.values() if i < len(row)):
-            add('warn', 'bal', i, 'balance_filings_differ' if balance_differs(co, i) else 'balance_not_shown')
+            add('warn', 'bal', i, _unsettled_code(co, i) or 'balance_not_shown')
     return out
+
+
+def _unsettled_code(co, i) -> str | None:
+    """The check's name for a balance left out because the filings are not alike."""
+    return 'balance_filings_differ' if balance_differs(co, i) else 'balance_filing_unsound' if balance_differs(co, i, UNSETTLED) else None
 
 
 # The balance totals per page and the form lines they are filed in.
@@ -792,7 +801,7 @@ def _refuted_balance_checks(co: Issuer, out: list[dict]) -> None:
         # OCBK, 9 months 2026: line 30 holds the period's net income, not the equity.
         equity_is_profit = bool(e and profit and abs(e - profit) <= 0.005 * abs(e))
         # The plain-total checks have nothing to compare for this period: this one replaces them.
-        out[:] = [c for c in out if not (c['y'] == i and c['code'] in ('bank_balance_total_missing', 'balance_total_missing'))]
+        out[:] = [c for c in out if not (c['y'] == i and c['code'] in ('bank_balance_total_missing', 'balance_total_missing', 'balance_filings_differ', 'balance_filing_unsound'))]
         out.append({'lvl': 'block', 'row': 'bal', 'y': i, 'code': 'balance_refuted', 'args': {
             'assets': a, 'liabilities': liab, 'equity': e, 'sides': sides, 'pct': pct,
             'passive': None if co.kind == 'bank' else (co.w.get('F1780') or [None] * co.grid['n'])[i],
