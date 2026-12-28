@@ -9,6 +9,7 @@ from pydantic import Field
 from typing import Any
 from typing import Literal
 import asyncio
+import server.audit.jobs as audit_jobs
 import server.auth.access as auth_access
 import server.http as http
 import web_auth as identity
@@ -76,6 +77,7 @@ async def api_data_quality_refresh_company_reporting(
     try:
         result = await asyncio.get_running_loop().run_in_executor(
             None, partial(data_quality.refresh_company_reporting, ticker, current_user.email))
+        audit_jobs._schedule_audit("refresh:company", insist=True)
         return http._json_safe(result)
     except data_quality.DataQualityError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None

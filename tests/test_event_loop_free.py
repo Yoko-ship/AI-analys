@@ -9,6 +9,7 @@ statements since 2015 on the event loop, which holds every page for that long.
 import asyncio
 from datetime import datetime, timezone
 import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -53,6 +54,7 @@ def site(monkeypatch, tmp_path):
     monkeypatch.setattr(identity, "web_auth_store", SimpleNamespace(
         notifications=SimpleNamespace(notification_states=lambda user: {})))
     monkeypatch.setattr(jobs, "_audit_last_started", 0.0)
+    monkeypatch.setattr(jobs, "_audit_waiting", None)
     monkeypatch.setattr(jobs, "_audit_turn", asyncio.Lock(), raising=False)  # a lock belongs to one loop
     monkeypatch.setattr(statements, "collect", dict)
     cache_layer.clear()
@@ -130,6 +132,44 @@ def test_audits_take_turns_and_at_most_one_waits(site):
     assert asyncio.run(scenario()) == [True, True, False, False]
     assert most == [1, 1]
     assert [run["trigger"] for run in audit_store.list_runs()] == ["ingest:quotes"] * 2
+
+
+async def _all_done():
+    await asyncio.gather(*(t for t in asyncio.all_tasks() if t is not asyncio.current_task()))
+
+
+def test_a_load_soon_after_an_audit_is_audited_when_the_pause_is_over(site):
+    """Reports pushed seconds after quotes were never audited: figures an old
+    finding withheld stayed off the page until some later load."""
+    read = []
+    site.setattr(statements, "collect", lambda: read.append(1) or {})
+    site.setattr(jobs, "_AUDIT_MIN_INTERVAL", 0.4)
+
+    async def scenario():
+        assert jobs._schedule_audit("ingest:quotes")
+        while not read:
+            await asyncio.sleep(0.01)
+        asked = [jobs._schedule_audit("ingest:financials") for _ in range(3)]
+        await asyncio.sleep(0.05)
+        soon = len(read)
+        await _all_done()
+        return asked, soon
+
+    assert asyncio.run(scenario()) == ([True, False, False], 1)
+    assert sorted(r["trigger"] for r in audit_store.list_runs()) == ["ingest:financials", "ingest:quotes"]
+
+
+def test_a_persons_decision_does_not_wait_out_the_pause(site):
+    site.setattr(jobs, "_audit_last_started", time.time())  # the pause is two minutes
+
+    async def scenario():
+        jobs._schedule_audit("ingest:financials")
+        await asyncio.sleep(0)
+        jobs._schedule_audit("review", insist=True)
+        await asyncio.wait_for(_all_done(), 20)
+
+    asyncio.run(scenario())
+    assert len(audit_store.list_runs()) == 1
 
 
 @pytest.mark.parametrize("method, path, body", [

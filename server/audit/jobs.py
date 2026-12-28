@@ -195,7 +195,11 @@ _audit_turn = asyncio.Lock()
 _audit_tasks: set[asyncio.Task] = set()
 
 
-async def run(trigger: str, *, with_history: int = 0, trace: Any = None, **scope: Any) -> dict[str, Any]:
+# Set while an audit is asked for and has not begun to read; setting the event begins it early.
+_audit_waiting: asyncio.Event | None = None
+
+
+async def run(trigger: str, *, with_history: int = 0, trace: Any = None, begun: Any = None, **scope: Any) -> dict[str, Any]:
     """Audit what is stored and published now; `scope` narrows the rules.
 
     Only the waiting happens on the event loop. That loop serves every page of
@@ -204,6 +208,8 @@ async def run(trigger: str, *, with_history: int = 0, trace: Any = None, **scope
     from audit import run_audit
 
     async with _audit_turn:
+        if begun:
+            begun()
         ctx = await _audit_context(with_history)
         if trace:
             trace.step("context", instruments=len(ctx.board),
@@ -237,22 +243,39 @@ def _schedule_audit(trigger: str, insist: bool = False) -> bool:
     The check is worth having precisely because data changes without anyone
     looking, so it fires on the load rather than on a person remembering. It
     never blocks the ingest that triggered it and never raises into it: a failed
-    audit is a failed audit, not a failed collection. A load during an audit is
-    audited next; more of them share that one, since it reads what is stored then.
+    audit is a failed audit, not a failed collection. A load during an audit, or
+    within the pause after one began, is audited next, never left out: figures an
+    older finding withholds would stay off the page until some later load (CBSK).
+    More of them share that one, since it reads what is stored then.
     `insist` is a person's decision: it is audited however recent the last one.
     """
-    global _audit_last_started
+    global _audit_waiting
     if not settings.FEATURE_FLAGS.get("audit_v1", True):
         return False
-    now = time.time()
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return False
     with _audit_lock:
-        if (now - _audit_last_started < _AUDIT_MIN_INTERVAL and not insist) or len(_audit_tasks) > 1:
+        if _audit_waiting is not None:
+            if insist:
+                _audit_waiting.set()
             return False
-        _audit_last_started = now
+        wake = _audit_waiting = asyncio.Event()
+    pause = 0.0 if insist else _audit_last_started + _AUDIT_MIN_INTERVAL - time.time()
+
+    def _begun() -> None:
+        global _audit_last_started, _audit_waiting
+        _audit_last_started, _audit_waiting = time.time(), None
 
     async def _go() -> None:
+        if pause > 0:
+            try:
+                await asyncio.wait_for(wake.wait(), pause)
+            except asyncio.TimeoutError:
+                pass
         try:
-            report = await run(trigger)
+            report = await run(trigger, begun=_begun)
             http.logger.info("audit after %s: %s, blocking=%d", trigger, report["status"],
                         report["summary"]["blocking"])
         except Exception:  # noqa: BLE001 — never propagate into the ingest path
@@ -268,13 +291,15 @@ def _schedule_audit(trigger: str, insist: bool = False) -> bool:
         except Exception:  # noqa: BLE001
             http.logger.exception("scheduled invariants after %s failed", trigger)
 
-    try:
-        loop = asyncio.get_running_loop()
-    except RuntimeError:
-        return False
     task = loop.create_task(_go())
     _audit_tasks.add(task)
-    task.add_done_callback(_audit_tasks.discard)
+
+    def _done(done: asyncio.Task) -> None:
+        global _audit_waiting
+        _audit_tasks.discard(done)
+        if _audit_waiting is wake:  # stopped before it began: the next load must not wait for it
+            _audit_waiting = None
+    task.add_done_callback(_done)
     return True
 
 
