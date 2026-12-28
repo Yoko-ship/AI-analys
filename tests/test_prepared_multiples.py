@@ -124,6 +124,18 @@ def test_a_corrected_ratio_or_a_finished_audit_starts_the_next_answer_at_once(so
     assert until(lambda: source.reads == 3)
 
 
+@pytest.mark.parametrize("turn", ["leaves one behind", "meets none"])
+def test_a_preparation_ends_with_the_test_that_began_it(source, monkeypatch, turn):
+    """One still storing its figures when the stand-ins were taken away read the real records,
+    and the next test counted that reading as its own: 4 where it waited for 3 (2026-12-28)."""
+    assert not [t for t in threading.enumerate() if t.name == "last-good"]
+    cap()
+    monkeypatch.setattr(multiples, "_keep_figures", lambda payload: time.sleep(.3))
+    ratios.invalidate_ratios_cache()
+    cap()
+    assert until(lambda: source.reads == 2)
+
+
 def test_what_another_process_writes_is_picked_up_within_a_minute(source, monkeypatch):
     """The collectors write to the database from outside: nothing here is told of it."""
     from server import last_good
@@ -207,7 +219,12 @@ def test_an_unwritable_database_does_not_cost_the_answer(source, monkeypatch):
 
 
 def test_the_server_prepares_it_before_anyone_asks(source, monkeypatch):
-    from server.catalog import issuer_service, jobs, peer_pack
+    from reporting import reads
+    from server.bonds import prepared as bonds
+    from server.catalog import compare_ready, issuer_service, jobs, peer_pack
+    from server.company import chart_events, summaries
+    from server.comparison import prepared as comparison
+    from server.news import prepared as news
     from server.terminal import market_table
 
     async def nothing():
@@ -215,6 +232,11 @@ def test_the_server_prepares_it_before_anyone_asks(source, monkeypatch):
     monkeypatch.setattr(market_table, "aread", nothing)
     monkeypatch.setattr(peer_pack, "abuild", nothing)
     monkeypatch.setattr(issuer_service, "aregistry", nothing)
+    # The other answers read the same statements for themselves; only this one's reading is counted.
+    for other in (bonds, news, comparison, chart_events, summaries):
+        monkeypatch.setattr(other, "prepare", nothing)
+    for other in (compare_ready, reads):
+        monkeypatch.setattr(other, "keep_ready", lambda: None)
     asyncio.run(jobs._catalog_warm_once())
     assert source.reads == 1
     cap()

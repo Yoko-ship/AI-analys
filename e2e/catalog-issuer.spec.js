@@ -716,9 +716,9 @@ for(const width of [1440,390])test(`EBITDA of peers covers the twelve months of 
     await expect(heads.filter({hasText:/^EBITDA$/})).toHaveAttribute('title',/за 12 месяцев/);
     const cell=(name,i)=>table.locator('tbody tr').filter({hasText:name}).locator('td').nth(i);
     const own=table.locator('tr.me td');
-    await expect(own.nth(2)).toHaveText('20,1');await expect(own.nth(6)).toHaveText('12,71');
-    await expect(cell('CBSK',2)).toHaveText('64,7за 2025 год');await expect(cell('CBSK',6)).toHaveText('68,03за 2025 год');
-    await expect(cell('CBSK',2)).toHaveAttribute('title',/за 2025 год.*медиан/);
+    await expect(own.nth(4)).toHaveText('20,1');await expect(own.nth(8)).toHaveText('12,71');
+    await expect(cell('CBSK',4)).toHaveText('64,7за 2025 год');await expect(cell('CBSK',8)).toHaveText('68,03за 2025 год');
+    await expect(cell('CBSK',4)).toHaveAttribute('title',/за 2025 год.*медиан/);
     const note=issuer.locator('.smallnote').filter({hasText:'EBITDA посчитана'});
     await expect(note).toContainText('показана цифра за 2025 год');
     await table.locator('tr',{hasText:'CBSK'}).scrollIntoViewIfNeeded();
@@ -727,14 +727,62 @@ for(const width of [1440,390])test(`EBITDA of peers covers the twelve months of 
     if(width<700)return;
     const {values}=await downloaded(page,()=>issuer.getByRole('button',{name:'Скачать Excel'}).click());
     const h=headAt(values,'Компания'),row=t=>values.slice(h+1).find(r=>r[1]===t);
-    expect([values[h][3],values[h][7]]).toEqual(['EBITDA','EBITDA-маржа, %']);
-    expect([row('ABKZ')[3],row('CBSK')[3],row('CBSK')[7]]).toEqual([20.1,'64,7 · за 2025 год','68.03 · за 2025 год']);
+    expect([values[h][5],values[h][9]]).toEqual(['EBITDA','EBITDA-маржа, %']);
+    expect([row('ABKZ')[5],row('CBSK')[5],row('CBSK')[9]]).toEqual([20.1,'64,7 · за 2025 год','68.03 · за 2025 год']);
     expect(values.at(-1)[0]).toContain('«за 2025 год»');
     // A whole year is compared as before: its own figures, nothing named under them.
     await issuer.getByRole('group',{name:'Год'}).getByRole('button',{name:'2025',exact:true}).click();
-    await expect(own.nth(2)).toHaveText('18,4');await expect(cell('CBSK',2)).toHaveText('64,7');
+    await expect(own.nth(4)).toHaveText('18,4');await expect(cell('CBSK',4)).toHaveText('64,7');
     await expect(heads.filter({hasText:/^Рост выручки, %$/})).toHaveCount(1);
     await expect(note).toContainText('стоит «—»');
+  }finally{payloads.compare.UZS.ABKZ=whole;}
+});
+
+// UZTL, December 2026: the table gave «Валовая маржа, %» and «Опер. маржа, %» and neither amount.
+for(const width of [1440,390])test(`peers show gross and operating profit as amounts beside their margins (${width}px)`,async({page},testInfo)=>{
+  const whole=payloads.compare.UZS.ABKZ,laid=structuredClone(whole);
+  // The filings of the fixture hold neither case: a form without a gross profit, and an operating loss.
+  Object.assign(laid.years[5].at.CBSK,{gp:null,gm:null,op:-1500,om:-1.58});
+  payloads.compare.UZS.ABKZ=laid;
+  try{
+    await setup(page,{ticker:'ABKZ',func:'RV',width});
+    const issuer=page.getByTestId('issuer-page'),table=issuer.locator('table.rvt'),heads=table.locator('thead th'),own=table.locator('tr.me td');
+    await expect(heads).toHaveText([/^Компания$/,/^Выручка/,/^Валовая прибыль$/,/^Операционная прибыль$/,/^EBITDA$/,/^Чистая прибыль$/,/^Валовая маржа, %$/,/^Опер\. маржа, %$/,/^EBITDA-маржа, %$/,/^Чистая маржа, %$/,/^Рост выручки, %/,/^Капитал$/,/^Активы$/]);
+    // Nine months of 2026: the sums of the twelve months the margins are struck on (15,62% and 6,72% of 158 bn).
+    await expect(own.nth(1)).toHaveText('158');await expect(own.nth(2)).toHaveText('24,7');await expect(own.nth(3)).toHaveText('10,6');
+    await expect(own.nth(6)).toHaveText('15,62');await expect(own.nth(7)).toHaveText('6,72');
+    for(const i of [2,3])await expect(heads.nth(i)).toHaveAttribute('title',/за 12 месяцев/);
+    await table.scrollIntoViewIfNeeded();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'the page itself does not scroll sideways').toBe(true);
+    if(width<700){
+      expect(await issuer.locator('.tbl').filter({has:page.locator('table.rvt')}).evaluate(box=>{box.scrollLeft=box.scrollWidth;return box.scrollLeft>0;}),'the table scrolls in its own box').toBe(true);
+      await testInfo.attach('peers-amounts',{body:await page.screenshot(),contentType:'image/png'});
+      return;
+    }
+    const press=(group,name)=>issuer.getByRole('group',{name:group}).getByRole('button',{name,exact:true}).click();
+    await press('Год','2025');
+    await expect(own.nth(2)).toHaveText('28,4');await expect(own.nth(3)).toHaveText('12,6');
+    for(const i of [2,3])await expect(heads.nth(i)).toHaveAttribute('title',/за год/);
+    const other=table.locator('tbody tr').filter({hasText:'CBSK'}).locator('td');
+    await expect(other.nth(2)).toHaveText('—');await expect(other.nth(2)).toHaveAttribute('title',/нет нужных строк/);
+    await expect(other.nth(3)).toHaveText('−1,5');await expect(other.nth(3)).toHaveClass('neg');
+    await testInfo.attach('peers-amounts',{body:await page.screenshot(),contentType:'image/png'});
+    await press('Суммы','млн сум');
+    await expect(own.nth(2)).toHaveText(/^28\s355$/);await expect(own.nth(3)).toHaveText(/^12\s615$/);
+    const {values}=await downloaded(page,()=>issuer.getByRole('button',{name:'Скачать Excel'}).click());
+    const h=headAt(values,'Компания'),row=t=>values.slice(h+1).find(r=>r[1]===t);
+    expect(values[h].slice(2,6)).toEqual(['Выручка','Валовая прибыль','Операционная прибыль','EBITDA']);
+    expect(row('ABKZ').slice(3,5)).toEqual([28355.21,12615.413]);
+    expect(row('CBSK').slice(3,5)).toEqual([null,-1500]);
+    for(const i of [2,3]){
+      const sort=heads.nth(i).getByRole('button');
+      await sort.click();await expect(heads.nth(i)).toHaveAttribute('aria-sort','descending');
+      await sort.click();await expect(heads.nth(i)).toHaveAttribute('aria-sort','ascending');
+    }
+    await press('Валюта','USD');
+    const usd=payloads.compare.USD.ABKZ.years[5].at.ABKZ;
+    await press('Суммы','млн $');
+    await expect(own.nth(2)).toHaveText(usd.gp.toFixed(2).replace('.',','));await expect(own.nth(3)).toHaveText(String(Number(usd.op.toFixed(2))).replace('.',','));
   }finally{payloads.compare.UZS.ABKZ=whole;}
 });
 

@@ -41,10 +41,12 @@ MARKET = frozenset({'pe', 'pb', 'dy'})
 # whole years (heat, usual level, trend, own percentile).
 PART_YEAR = frozenset({'lg', 'dg'})
 # Amounts that are not ratios: never part of a ratio heat map row.
-AMOUNTS = frozenset({'A', 'NL', 'DEP', 'E', 'NP', 'as', 'rev', 'np', 'eq'})
-MONEY = frozenset({'rev', 'np', 'eq', 'as', 'ebitda', 'A', 'NL', 'DEP', 'E', 'NP', 'HL', 'CL', 'HD', 'CD'})
-FLOW_MONEY = frozenset({'rev', 'np', 'ebitda', 'NP'})
-RV_COLUMNS = ('rev', 'ebitda', 'np', 'gm', 'om', 'em', 'nm', 'rg', 'eq', 'as', 'roe', 'roa', 'de', 'cr', 'pe', 'pb', 'ep', 'dy', 'cagr')
+AMOUNTS = frozenset({'A', 'NL', 'DEP', 'E', 'NP', 'as', 'rev', 'gp', 'op', 'np', 'eq'})
+MONEY = frozenset({'rev', 'gp', 'op', 'np', 'eq', 'as', 'ebitda', 'A', 'NL', 'DEP', 'E', 'NP', 'HL', 'CL', 'HD', 'CD'})
+FLOW_MONEY = frozenset({'rev', 'gp', 'op', 'np', 'ebitda', 'NP'})
+# An enterprise's sums the twelve-month record holds under the same names.
+TWELVE_SUMS = ('rev', 'gp', 'op', 'np')
+RV_COLUMNS = ('rev', 'gp', 'op', 'ebitda', 'np', 'gm', 'om', 'em', 'nm', 'rg', 'eq', 'as', 'roe', 'roa', 'de', 'cr', 'pe', 'pb', 'ep', 'dy', 'cagr')
 BANK_RV_COLUMNS = ('as', 'NL', 'DEP', 'E', 'NP', 'lg', 'roe', 'roa', 'nim', 'yiea', 'spr', 'cir', 'nis', 'cor', 'res', 'ldr', 'dsh',
                    'tdsh', 'iea', 'er', 'liq', 'pe', 'pb', 'dy', 'npl', 'HL', 'CL', 'hls', 'HD', 'CD', 'hds')
 # Struck on whole years only: beside twelve months it is the last full year's.
@@ -99,9 +101,9 @@ def _over_twelve(co: m.Issuer, h: dict, year: dict, name: str | None, end: str |
     flows = co.twelve.get('flows') or {}
     found = (co.twelve.get('ebitda') if same else None) or {}
     ebitda = {k: found.get(part) for k, part in EBITDA.items()}
-    marks = {} if same else {k: {'value': None, 'status': 'other_period'} for k in ('rev', 'np')}
+    marks = {} if same else {k: {'value': None, 'status': 'other_period'} for k in TWELVE_SUMS}
     marks |= {k: {'value': year[k], 'status': 'other_period', 'year': int(name)} for k, v in ebitda.items() if v is None and year.get(k) is not None}
-    return {**h, **({'marks': marks} if marks else {}), **{k: flows.get(k) if same else None for k in ('rev', 'np')}, **ebitda, **{k: year.get(k) for k in WHOLE_YEAR}}
+    return {**h, **({'marks': marks} if marks else {}), **{k: flows.get(k) if same else None for k in TWELVE_SUMS}, **ebitda, **{k: year.get(k) for k in WHOLE_YEAR}}
 
 
 def peer_at(group: dict[str, m.Issuer], kind, i, market, cbu=None, end=None, own=None) -> dict[str, dict]:

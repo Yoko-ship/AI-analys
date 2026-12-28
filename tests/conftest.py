@@ -107,6 +107,20 @@ def no_market_anchor_from_the_real_store(monkeypatch):
     monkeypatch.setattr(market_history, "_market_as_of", no_anchor)
 
 
+def _finish_background_builds(seconds=10):
+    """A kept answer is rebuilt in a thread of its own (server/last_good.py). One that
+    outlives its test reads the next one's stand-ins, or the developer's data. A build
+    may begin another, so look again until there is none."""
+    import threading
+    import time
+    end = time.monotonic() + seconds
+    while (left := end - time.monotonic()) > 0:
+        build = next((t for t in threading.enumerate() if t.name == "last-good"), None)
+        if build is None:
+            return
+        build.join(left)
+
+
 @pytest.fixture(autouse=True)
 def fresh_catalogue_tables(monkeypatch):
     """The tables every catalogue reader shares must not leak from one test's
@@ -115,6 +129,7 @@ def fresh_catalogue_tables(monkeypatch):
     monkeypatch.setenv("CATALOG_WARM", "0")
     monkeypatch.setenv("CATALOG_PROCESSES", "0")  # a test's stand-ins do not reach another process
     yield
+    _finish_background_builds()  # while the stand-ins they read are still in place
     for name in ("catalogue.version", "server.terminal.market_table", "server.terminal.histories", "server.catalog.peer_pack", "server.catalog.issuer_service", "server.catalog.compare_ready",
                  "server.audit.statements", "server.market.multiples", "server.news.prepared", "server.bonds.prepared", "server.comparison.prepared", "server.company.chart_events", "server.company.summaries", "issuer_financials", "reporting.read_cache"):
         store = sys.modules.get(name)

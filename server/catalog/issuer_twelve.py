@@ -337,4 +337,6 @@ def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict]
 
 
 def years_of(co: m.Issuer) -> dict[int, dict]:
-    return {int(k): row for k, row in zip(co.grid['keys'], m.full_history(co)) if k.isdigit()}
+    """Each full year's indicators. Gross and operating profit stand beside their margins
+    in the peer table alone: a year with nothing else is not one the catalogue draws."""
+    return {int(k): {name: v for name, v in row.items() if name not in ('gp', 'op')} for k, row in zip(co.grid['keys'], m.full_history(co)) if k.isdigit()}

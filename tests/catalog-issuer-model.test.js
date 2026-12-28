@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { perShare, auditText, availYears, issuerText, balanceWhy, BANK_ROWS, bankValue, company, DQROWS, dqText, kpiSize, labelGrid, money, nearIdx, nf, qualitySummary, scaleForCurrency, selYear, signed, unitText, plIdx, withheldNote, withheldText } from '../frontend/src/features/catalog/issuer/model.js';
+import { BANK_RVSETS, MONEY_KEYS, RVSETS, perShare, auditText, availYears, issuerText, balanceWhy, BANK_ROWS, bankValue, company, DQROWS, dqText, kpiSize, labelGrid, money, nearIdx, nf, qualitySummary, scaleForCurrency, selYear, signed, unitText, plIdx, withheldNote, withheldText } from '../frontend/src/features/catalog/issuer/model.js';
 import { whyMissing, whyNoLine } from '../frontend/src/features/catalog/issuer/reasons.js';
 import { setLang, t, tn } from '../frontend/src/features/catalog/issuer/i18n.js';
 import { DICT } from '../frontend/src/features/catalog/issuer/i18n-dict.js';
@@ -132,7 +132,8 @@ test('every text of the page has an Uzbek and an English form with the same plac
 test('texts the tables and the server hand to t() are translated too', () => {
   const view = readFileSync('server/catalog/issuer_view.py', 'utf8');
   const server = [...view.matchAll(/'([^'\n]*[А-Яа-яЁё][^'\n]*)'/g)].map(m => m[1]);
-  const model = ['model.js', 'reasons.js'].map(f => readFileSync(DIR + f, 'utf8')).join('\n');
+  const hints = /const HINT = .*/.exec(readFileSync(DIR + 'CompareTabs.jsx', 'utf8'))[0];
+  const model = [...['model.js', 'reasons.js'].map(f => readFileSync(DIR + f, 'utf8')), hints].join('\n');
   const tables = [...model.matchAll(/'([^'\n]*[А-Яа-яЁё][^'\n]*)'/g)].map(m => m[1]);
   const missing = [...new Set([...server, ...tables])].filter(k => !DICT[k]);
   assert.deepEqual(missing, []);
@@ -476,4 +477,13 @@ test('the profit and loss arithmetic names every line it adds, the payments from
   assert.equal(say('net_profit', { computed: 6403.562, filed: 4691.715, other: 0 }), 'Прибыль до налога − налог = 6 404, а чистая прибыль 4 692 млн сум');
   assert.match(say('net_profit', { computed: 6000, filed: 4691.715, other: -403 }), /налог − прочие платежи из прибыли = 6 000/);
   assert.equal(say('operating_profit', { computed: 750, filed: 900 }), 'Валовая прибыль − расходы периода + прочие доходы = 750, а прибыль от основной деятельности в отчёте 900 млн сум');
+});
+
+test('each margin of the peer table has its amount beside it, and every amount follows the chosen units', () => {
+  const keys = RVSETS.fin.map(([k]) => k);
+  for (const [amount, margin] of [['gp', 'gm'], ['op', 'om'], ['ebitda', 'em'], ['np', 'nm']]) {
+    assert.ok(keys.includes(amount) && keys.includes(margin), `${amount} beside ${margin}`);
+  }
+  for (const [k, label, hint] of RVSETS.fin) assert.equal(MONEY_KEYS.includes(k), !label.endsWith('%') && /в выбранных единицах/.test(hint), k);
+  assert.ok(!Object.values(BANK_RVSETS).flat().some(([k]) => k === 'gp' || k === 'op'), 'a bank files neither');
 });

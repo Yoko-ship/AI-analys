@@ -27,7 +27,7 @@ ASSET_PARTS = (('Основные средства', ('F1012',)), ('Немате
                ('Капвложения', ('F1100',)), ('Запасы', ('F1140',)), ('Дебиторка', ('F1210',)), ('Деньги', ('F1320',)))
 LIAB_PARTS = (('Собственный капитал', 'F1480'), ('Долгосрочные обязательства', 'F1490'), ('Краткосрочные обязательства', 'F1600'))
 # Money fields of an indicator row: flows use the period rate, stocks the balance-date rate.
-HIST_FLOW = frozenset({'rev', 'np', 'ebitda', 'NP'})
+HIST_FLOW = frozenset({'rev', 'gp', 'op', 'np', 'ebitda', 'NP'})
 HIST_STOCK = frozenset({'eq', 'as', 'A', 'NL', 'DEP', 'E'})
 CHECKED_STOCK = frozenset({'A', 'L', 'E', 'NL', 'GL', 'IEA', 'DEP', 'RES'})
 CHECKED_FLOW = frozenset({'NII', 'NI', 'NE', 'FX'})

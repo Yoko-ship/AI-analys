@@ -267,7 +267,7 @@ def industry_history(co: Issuer) -> list[dict]:
             'cr': _q(ca, cl),
             'ic': _q(op, abs(ie)) if _truthy(ie) else None,
             'at': r * k / _avg(a, a0) if r is not None and _truthy(_avg(a, a0)) else None,
-            'rev': r, 'np': np_, 'eq': e, 'as': a, 'ebitda': None, 'em': None,
+            'rev': r, 'gp': g('F2030', i), 'op': op, 'np': np_, 'eq': e, 'as': a, 'ebitda': None, 'em': None,
         }
         # EBITDA (оценка): operating profit + growth of accumulated depreciation and amortisation.
         if (annual and i >= 1 and op is not None and dp(i) is not None and dp(i - 1) is not None

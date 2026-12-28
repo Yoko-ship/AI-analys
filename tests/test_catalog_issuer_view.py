@@ -99,7 +99,8 @@ def test_dollar_view_divides_flows_by_the_average_and_balances_by_the_date_rate(
     usd = v.convert_view(view, rates)
     assert usd['lines']['F2010'][5] == pytest.approx(view['lines']['F2010'][5] / 10000)
     assert usd['lines']['F1400'][5] == pytest.approx(view['lines']['F1400'][5] / 12500)
-    assert usd['hist'][5]['rev'] == pytest.approx(view['hist'][5]['rev'] / 10000)
+    for k in ('rev', 'gp', 'op'):
+        assert usd['hist'][5][k] == pytest.approx(view['hist'][5][k] / 10000)
     assert usd['hist'][5]['roe'] == view['hist'][5]['roe'], 'ratios stay as computed in sum'
     seg = usd['pl'][5]['bridge']['segs'][0]
     assert seg['v'] == pytest.approx(view['pl'][5]['bridge']['segs'][0]['v'] / 10000)

@@ -6,12 +6,12 @@ GRID = {'keys': ['2024', '2025', 'asof:2026-09-30'], 'ytd': 2, 'months': 9, 'ytd
 
 
 def issuer(ticker, roe, *, kind='ttm', end='2026-09-30', marks=(), record=True, ebitda=(22.0, 22 / 130 * 100)):
-    lines = {'F2010': [100, 150, 90], 'F2270': [10, 15, 9], 'F2100': [12, 18, 10], 'F1400': [200, 220, 230], 'F1480': [100, 110, 120],
+    lines = {'F2010': [100, 150, 90], 'F2270': [10, 15, 9], 'F2030': [40, 60, 33], 'F2100': [12, 18, 10], 'F1400': [200, 220, 230], 'F1480': [100, 110, 120],
              'F1770': [100, 110, 110], 'F1011': [5, 7, None], 'F1021': [0, 0, None]}
     co = m.Issuer(ticker, 'industry', GRID, lines)
     if record:
         year = int(end[:4])
-        co.twelve = {'end': '2026-09-30', 'base': {'kind': kind, 'year': year, 'end': end}, 'flows': {'rev': 130.0, 'np': 13.0} if kind == 'ttm' else {},
+        co.twelve = {'end': '2026-09-30', 'base': {'kind': kind, 'year': year, 'end': end}, 'flows': {'rev': 130.0, 'gp': 52.0, 'op': 16.0, 'np': 13.0} if kind == 'ttm' else {},
                      'metrics': {'roe': {'value': roe, 'status': marks[0] if marks else 'ok', 'marks': list(marks)}, 'nm': {'value': 10.0, 'status': 'ok', 'marks': []}}}
         if kind == 'ttm' and ebitda:
             co.twelve['ebitda'] = dict(zip(('value', 'margin'), ebitda))
@@ -35,6 +35,34 @@ def test_an_unfinished_year_is_compared_over_the_twelve_months():
     full = v['years'][1]['at']['AAA']
     assert (full['ebitda'], full.get('marks') or {}) == (20, {}), 'a full year keeps its own'
     assert v['sel'][1]['year'] == 1, 'a full year still compares with that year'
+
+
+def test_gross_and_operating_profit_stand_as_amounts_beside_their_margins():
+    # UZTL, December 2026: «Валовая маржа, %» and «Опер. маржа, %» had no sums behind them.
+    bare, loss = issuer('CCC', 10.0), issuer('DDD', 9.0)
+    bare.twelve['flows'].update(gp=None)  # a line refused, or a form without a cost of sales
+    bare.d['F2030'] = [40, None, 33]
+    loss.twelve['flows'].update(op=-4.0)
+    loss.d['F2100'] = [12, -6, 10]
+    v = view(issuer('AAA', 12.0), issuer('BBB', 8.0, kind='last_year', end='2025-12-31'), bare, loss)
+    at, year = v['years'][2]['at'], v['years'][1]['at']
+    assert (at['AAA']['gp'], at['AAA']['op']) == (52.0, 16.0), 'of the twelve months, not of nine'
+    assert (year['AAA']['gp'], year['AAA']['op']) == (60, 18), "a full year's own"
+    for k, margin in (('gp', 'gm'), ('op', 'om')):
+        assert year['AAA'][k] / year['AAA']['rev'] * 100 == year['AAA'][margin]
+        assert at['BBB'][k] is None and at['BBB']['marks'][k] == {'value': None, 'status': 'other_period'}
+        assert k not in (at['AAA'].get('marks') or {})
+    assert at['CCC']['gp'] is None and year['CCC']['gp'] is None, 'a line that is not there is never a zero'
+    assert (at['DDD']['op'], year['DDD']['op']) == (-4.0, -6), 'a loss keeps its sign'
+    med = v['sel'][2]['peers']['all']['med']
+    assert (med['gp'], med['op']) == (52.0, 16.0), 'the peer over other months is out of the median'
+
+
+def test_an_amount_alone_opens_no_column_of_the_ratio_heat_map():
+    co = issuer('AAA', 12.0)
+    for line in ('F2010', 'F2270', 'F1400', 'F1480', 'F1770'):
+        co.d[line] = [None, *co.d[line][1:]]
+    assert view(co, issuer('BBB', 8.0))['sel'][2]['ys'] == [1, 2], 'gross and operating profit of 2024 are no ratios'
 
 
 def test_a_peer_over_another_period_or_without_a_record_is_not_compared():
@@ -82,6 +110,9 @@ def test_twelve_month_sums_take_the_average_rate_of_their_twelve_months(monkeypa
     at = c.convert_compare(v, rates)['years'][2]['at']
     me, last = at['AAA'], at['BBB']['marks']
     assert (me['rev'], me['ebitda'], me['eq']) == (10.0, 22 / 13, 12.0)
+    assert (me['gp'], me['op']) == (4.0, 16 / 13)
+    full = c.convert_compare(v, rates)['years'][1]['at']['AAA']
+    assert (full['gp'], full['op']) == (15, 4.5), 'a full year at its own average rate'
     assert last['ebitda']['value'] == 5.0, 'an amount of 2025 at the average rate of 2025'
     assert last['em']['value'] == 20 / 150 * 100 and v['years'][2]['at']['BBB']['marks']['ebitda']['value'] == 20
 

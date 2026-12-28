@@ -57,6 +57,7 @@ def test_indicators_match_the_page_model_on_real_filings(ticker):
 def test_abkz_2025_equals_the_prototype_and_nine_months_are_annualised():
     h = m.history(load('ABKZ'))
     assert round(h[5]['roe'], 2) == 10.24 and round(h[5]['de'], 2) == 0.38
+    assert (h[5]['gp'], h[5]['op']) == (28355.21, 12615.413)
     assert h[5]['ebitda'] == pytest.approx(12615.413 + 88871.507 - 83075.726, abs=0.5)
     assert h[6]['roe'] == pytest.approx(6317.281 * 4 / 3 / ((94790.492 + 88552.998) / 2) * 100, rel=1e-6)
     assert h[6]['rg'] is None and h[6]['ebitda'] is None

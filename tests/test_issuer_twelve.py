@@ -19,6 +19,14 @@ def row(equity_end, funding_end=159_716_360.0):
             'annual': {'year': 2025, 'net_income': -5_886_619.0}}
 
 
+def test_a_year_with_nothing_but_an_operating_profit_is_not_one_the_catalogue_draws():
+    # Its amount beside the margin must not make a balance nobody read look refused.
+    grid = {'keys': ['2024', '2025'], 'ytd': -1, 'n': 2, 'index': {'2024': 0, '2025': 1}}
+    co = issuer_twelve.m.Issuer('AAA', 'industry', grid, {'F2010': [None, 150], 'F2030': [40, 60], 'F2100': [12, 18], 'F1480': [None, 110], 'F1400': [None, 220], 'F1770': [None, 110]})
+    years = issuer_twelve.years_of(co)
+    assert issuer_twelve._refused_ends(years, '2025-12-31', False) == []
+
+
 @pytest.mark.parametrize('equity,funding,said', [
     (-27_053_601.0, 159_716_360.0, 'negative_equity'),
     (27_053_601.0, 159_716_360.0, 'no_data'),

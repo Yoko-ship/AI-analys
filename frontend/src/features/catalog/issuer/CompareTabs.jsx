@@ -6,7 +6,7 @@ import { PeerCell, PeersPending } from './BankTabs.jsx';
 import { t, tn } from './i18n.js';
 import { cellPeriod, cellYear, columnHead, isFallback, isTwelve, metricAxis, metricCell, metricPeriod, peerCell, spoiledShort, spoiledStory, wholeYear } from './reasons.js';
 import { peerSheet } from './sheets.js';
-import { BMX, MX, RVSETS, axisLabel, dfmt, fmtRatio, metricName, metricUnit, nf, nfMax, paramFromKey, share, whole } from './model.js';
+import { BMX, MONEY_KEYS, MX, RVSETS, axisLabel, dfmt, fmtRatio, metricName, metricUnit, nf, nfMax, paramFromKey, share, whole } from './model.js';
 
 const kindCfg = bank => bank ? { MX: BMX, sizeWord: 'активам' } : { MX, sizeWord: 'выручке' };
 
@@ -201,10 +201,10 @@ export function PeersTab({ ctx }) {
     if (c.p == null) return <div key={k} className="card na"><span>{l}</span><b>{rvs(c.v, k)}{u}</b><p>{t('Не с кем сравнить')}</p></div>;
     return <div key={k} className="card"><span>{l}</span><b>{rvs(c.v, k)}{u}<small>{t('медиана')} {rvs(c.med, k)}</small></b><div className="pbar"><u /><i style={{ left: `${Math.max(2, Math.min(98, c.p))}%` }} /></div><p>{t(txt, { n: share(c.p) })}</p></div>; };
   // Beside twelve months: the sums and EBITDA are of these, growth of the last full year.
-  const HINT = { rev: 'Выручка за 12 месяцев, в выбранных единицах', np: 'Чистая прибыль за 12 месяцев, в выбранных единицах', ebitda: 'Операционная прибыль плюс износ и амортизация за 12 месяцев, в выбранных единицах. Износ взят как прирост накопленного износа в балансе за эти месяцы — это оценка', em: 'EBITDA к выручке за 12 месяцев', eq: 'Собственный капитал на дату отчёта, в выбранных единицах', as: 'Всего активов на дату отчёта, в выбранных единицах' };
+  const HINT = { rev: 'Выручка за 12 месяцев, в выбранных единицах', gp: 'Выручка минус себестоимость за 12 месяцев, в выбранных единицах', op: 'Прибыль от основной деятельности за 12 месяцев, в выбранных единицах', np: 'Чистая прибыль за 12 месяцев, в выбранных единицах', ebitda: 'Операционная прибыль плюс износ и амортизация за 12 месяцев, в выбранных единицах. Износ взят как прирост накопленного износа в балансе за эти месяцы — это оценка', em: 'EBITDA к выручке за 12 месяцев', eq: 'Собственный капитал на дату отчёта, в выбранных единицах', as: 'Всего активов на дату отчёта, в выбранных единицах' };
   const cols = RVSETS[ui.view].map(([k, l, h]) => { const y = wholeYear(co, k, PI); return isTwelve(co, PI) ? [k, y ? `${t(l)} · ${y}` : l, HINT[k] || h] : [k, l, h]; }), s = ui.sort;
   const rows = others.slice().sort((a, b) => { const x = a[s], y = b[s]; if (x == null) return 1; if (y == null) return -1; return (x - y) * ui.dir; });
-  const cellV = (k, v) => v == null ? '—' : ['rev', 'np', 'eq', 'as', 'ebitda'].includes(k) ? ctx.f(v) : rvs(v, k);
+  const cellV = (k, v) => v == null ? '—' : MONEY_KEYS.includes(k) ? ctx.f(v) : rvs(v, k);
   const tr = (r, cls) => <tr key={r.t} className={cls || 'click'} onClick={cls ? undefined : () => ctx.openIssuer(r.t)}><td><b>{ctx.names[r.t] || r.t}</b><small>{r.t} · {ctx.sectorOf(r.t)}</small></td>{cols.map(([k]) => <PeerCell key={k} row={r} k={k} format={v => cellV(k, v)} missing={['pe', 'pb', 'ep', 'dy'].includes(k) ? t('Нет свежей цены или данных') : missing} />)}</tr>;
   const sort = k => ctx.setUi({ rv: { ...ui, sort: k, dir: ui.sort === k ? -ui.dir : -1 } });
   const views = [['fin', t('Финансы')], ['qual', t('Доходность и долг')], ['mkt', t('Рынок')]];
