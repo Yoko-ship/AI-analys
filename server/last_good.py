@@ -123,6 +123,12 @@ class LastGood:
             # Round again: the build under way may have begun before `floor` changed.
             build.result()
 
+    def ask(self, key: Any = None, floor: Any = None) -> Any | Future:
+        """For a request that must not wait: the current result, or the build
+        under way (begun now if none is)."""
+        value, build = self._read(key, floor, self._started, current=True)
+        return value if build is None else build
+
     async def aget(self, key: Any = None, floor: Any = None, *, current: bool = False) -> Any:
         """`get` for a request: any number may wait without holding a thread."""
         arrived = self._started

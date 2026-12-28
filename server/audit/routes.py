@@ -4,6 +4,7 @@ from fastapi import APIRouter
 from fastapi import Depends
 from fastapi import HTTPException
 from fastapi import Request
+from fastapi.responses import JSONResponse
 from fastapi.responses import Response
 from functools import partial
 from pydantic import BaseModel
@@ -393,6 +394,25 @@ async def api_admin_audit_registry(_: identity_users.WebUser = Depends(auth_acce
     from server.audit import review
     held, fixes, rejected = await asyncio.to_thread(lambda: (review.registry(), review.corrections(), review.rejected()))
     return http._json_safe({"ok": True, **held, "corrections": fixes, "rejected": rejected})
+
+
+@router.get("/api/admin/audit/report-gaps.xlsx")
+async def api_admin_report_gaps(_: identity_users.WebUser = Depends(auth_access._require_admin_user)) -> Response:
+    """Every issuer's missing reports, empty lines and errors, as one workbook.
+    Never made in the request: 202 while it is being prepared."""
+    from server.audit import report_gaps_xlsx
+
+    private = {"Cache-Control": "private, no-store"}
+    try:
+        file = await asyncio.to_thread(report_gaps_xlsx.ask)
+    except Exception as exc:  # noqa: BLE001 — said, never an empty workbook
+        http.logger.exception("list of report faults unavailable")
+        raise HTTPException(status_code=503, detail="Не удалось подготовить файл", headers=private) from exc
+    if file is None:
+        return JSONResponse({"status": "preparing"}, status_code=202, headers=private)
+    name, content = file
+    return Response(content, media_type=report_gaps_xlsx.MEDIA_TYPE,
+                    headers={**private, "Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @router.get("/api/admin/audit/registry/{ticker}/{rule}")

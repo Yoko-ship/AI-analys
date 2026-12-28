@@ -12,6 +12,15 @@ export async function downloadFile(path, fallbackName, fetcher = dataFetch, { op
     viewer?.close();
     throw error;
   }
+  save(response, blob, fallbackName, viewer);
+}
+
+/** The file of an answer already in hand: for a route that first says it is preparing it (202). */
+export async function saveResponse(response, fallbackName) {
+  save(response, await response.blob(), fallbackName);
+}
+
+function save(response, blob, fallbackName, viewer = null) {
   const disposition = response.headers.get('Content-Disposition') || '';
   const name = disposition.match(/filename="([^"]+)"/)?.[1] || fallbackName;
   const url = URL.createObjectURL(blob);

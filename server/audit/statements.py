@@ -82,24 +82,29 @@ _kept: tuple[tuple[str, str], dict[str, dict[str, Any]]] | None = None
 
 
 def collect() -> dict[str, dict[str, Any]]:
-    """{ticker: periods(…)} for every issuer of the catalogue; one unreadable
-    issuer is left out, not the run. Shared between runs, never edit it: an
+    """`read_all` without the names of those that could not be read."""
+    return read_all()[0]
+
+
+def read_all() -> tuple[dict[str, dict[str, Any]], set[str]]:
+    """({ticker: periods(…)} for every issuer of the catalogue, the unreadable
+    ones): one unreadable issuer is left out, not the run. Shared between runs, never edit it: an
     audit follows every quote load, and statements change only with a filing or
     a review, so they are read again only then. Blocking."""
     global _kept
     state = fingerprint(), reviews()
     if (kept := _kept) and kept[0] == state:
-        return kept[1]
+        return kept[1], set()
     tickers = [company.get('ticker') for company in peer_pack.universe()]
-    out, failed = {}, False
+    out, failed = {}, set()
     for ticker, (found, error) in zip(tickers, parallel.each(_issuer, tickers)):
         if error:
             logger.error("audit statements: %s unavailable: %s", ticker, error)
-            failed = True
+            failed.add(str(ticker).upper())
         elif found and found['periods']:
             out[str(ticker).upper()] = found
     _kept = None if failed else (state, out)
-    return out
+    return out, failed
 
 
 def checked(found: dict[str, dict[str, Any]]) -> dict[str, int]:

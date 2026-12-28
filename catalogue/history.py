@@ -331,11 +331,12 @@ def harvest_historical_quarters(ticker: str, *, limit: int = 40,
             "skipped": len(records) - len(fresh) + superseded, "errors": errors}
 
 
-def get_financial_history_coverage(form: str = "NSBU") -> dict[str, dict[str, Any]]:
+def get_financial_history_coverage(form: str = "NSBU", *, unlisted: bool = False) -> dict[str, dict[str, Any]]:
     """Field/period coverage against discovered filings, grouped by issuer.
 
     This measures collection, before public consistency filters. It does not
     claim that the source has been fully discovered or that a figure is valid.
+    `unlisted` judges the periods we hold figures of without a listed report too.
     """
     conn = catalogue_storage.get_catalog_conn()
     try:
@@ -387,6 +388,7 @@ def get_financial_history_coverage(form: str = "NSBU") -> dict[str, dict[str, An
         if periods is not None:
             values[org] = periods
             expected.setdefault(org, set()).update(periods)
+    read = {org: set(periods) for org, periods in values.items()} if unlisted else {}  # a correction alone is no report
     # A reviewed correction counts as available, but cannot invent IFRS data.
     if form == "NSBU":
         for ticker in tickers:
@@ -401,8 +403,8 @@ def get_financial_history_coverage(form: str = "NSBU") -> dict[str, dict[str, An
         required = ("revenue", "net_income", "total_assets", "total_equity", "total_liabilities")
         if org in banks:
             required += ("cash", "gross_profit", "operating_income", "operating_expenses")
-        periods = expected.get(org, set())
         collected = values.get(org, {})
+        periods = expected.get(org, set()) | read.get(org, set())
         if form == "MSFO" and any(v.get("interest_income") is not None for v in collected.values()):
             required = ("interest_income", "interest_expense", "net_income", "total_assets",
                         "total_equity", "total_liabilities", "cash", "operating_income", "operating_expenses")
@@ -417,6 +419,7 @@ def get_financial_history_coverage(form: str = "NSBU") -> dict[str, dict[str, An
             "parsed_periods": sum(bool(collected.get(p)) for p in periods),
             "complete_periods": len(periods) - len(missing),
             "missing_periods": absent, "missing_fields": missing,
+            **({"periods": sorted(periods), "required": list(required)} if unlisted else {}),
         }
     return out
 

@@ -4,6 +4,7 @@ import { fmtInt, fmtStamp } from "./adminModel.js";
 import { Skeleton } from "./AdminWidgets.jsx";
 import { AuditorDeductions, AuditorBankTable } from "./AuditorTables.jsx";
 import { amount, askOf, culpritOf, howMany, periodsOf, reportsOf } from "./auditorModel.js";
+import { AuditorGaps } from "./AuditorGaps.jsx";
 import { AuditorRejected } from "./AuditorRejected.jsx";
 import { findingTitle } from "./auditorRules.js";
 import { asJson, useDecision } from "./useDecision.js";
@@ -190,6 +191,7 @@ export function AuditorSection({ apiFetch, language, t }) {
   if (!data) return <Skeleton rows={6} />;
   return <div className="admin-section auditor">
     <p className="auditor-said" role="status">{said}</p>
+    <AuditorGaps apiFetch={apiFetch} t={t} />
     <RunSummary run={data.run} summary={data.summary} count={data.items.length} t={t} />
     <Registry items={data.items} apiFetch={apiFetch} language={language} t={t} onDecided={decided} />
     <Corrections items={data.corrections || []} apiFetch={apiFetch} t={t} onDecided={decided} />

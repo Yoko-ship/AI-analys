@@ -1,6 +1,7 @@
 """Spreadsheet presentation of the terminal's selected financial table."""
 import csv
 import io
+from copy import copy
 from decimal import Decimal, InvalidOperation
 
 from . import as_filed
@@ -84,6 +85,7 @@ def write_text(cell, value):
 def style_table(sheet, header_row, widths):
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.utils import get_column_letter
+    looks = {}  # building the same style again for every cell took most of a long table's time
     for cell in sheet[header_row]:
         cell.fill = PatternFill('solid', fgColor='172A46')
         cell.font = Font(name='Calibri', size=11, bold=True, color='FFFFFF')
@@ -91,15 +93,20 @@ def style_table(sheet, header_row, widths):
     sheet.row_dimensions[header_row].height = 30
     for row in sheet.iter_rows(min_row=header_row + 1):
         for cell in row:
+            decimals = min(2, max(0, -Decimal(str(cell.value)).normalize().as_tuple().exponent)) if cell.data_type == 'n' else None
+            look = cell.row % 2, cell.column <= 3, decimals
+            if look in looks:
+                cell._style = copy(looks[look])
+                continue
             cell.font = Font(name='Calibri', size=11, color='172A46')
             cell.fill = PatternFill('solid', fgColor='F1F4F8' if cell.row % 2 == 0 else 'FFFFFF')
             cell.border = Border(bottom=Side(style='hair', color='DDE3EC'))
             cell.alignment = Alignment(vertical='center', wrap_text=cell.column <= 3,
                                        horizontal='right' if cell.data_type == 'n' else 'left')
-            if cell.data_type == 'n':
-                decimals = min(2, max(0, -Decimal(str(cell.value)).normalize().as_tuple().exponent))
+            if decimals is not None:
                 pattern = '#,##0' + ('.' + '0' * decimals if decimals else '')
                 cell.number_format = f'{pattern};[Red]-{pattern};0'
+            looks[look] = cell._style
         sheet.row_dimensions[row[0].row].height = max(28, min(70, 16 * (1 + len(str(row[0].value or '')) // 48)))
     for index in range(1, sheet.max_column + 1):
         sheet.column_dimensions[get_column_letter(index)].width = widths[index - 1] if index <= len(widths) else 19

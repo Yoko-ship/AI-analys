@@ -11,6 +11,7 @@ import heatmap
 import instruments
 import invariants
 import json
+import os
 import provenance
 import server.http as http
 import server.market.history as market_history
@@ -174,7 +175,27 @@ async def run(trigger: str, *, with_history: int = 0, trace: Any = None, **scope
         if trace:
             trace.step("context", instruments=len(ctx.board),
                        published=len(ctx.published_multiples), history=len(ctx.history))
-        return await asyncio.to_thread(run_audit, ctx, trigger=trigger, **scope)
+        report = await asyncio.to_thread(run_audit, ctx, trigger=trigger, **scope)
+    await _prepare_report_gaps()
+    return report
+
+
+# Finding out whether the file is behind takes a few queries; the file itself is
+# built in a thread of its own, and nobody waits for it here.
+_GAPS_CHECK_S = 30
+
+
+async def _prepare_report_gaps() -> None:
+    """Have the administrator's list of report faults ready after an audit. The
+    switch is the one of every background preparation (server.lifecycle)."""
+    if os.getenv("CATALOG_WARM", "1") != "1":
+        return
+    try:
+        from server.audit import report_gaps_xlsx
+
+        await asyncio.wait_for(asyncio.to_thread(report_gaps_xlsx.prepare), _GAPS_CHECK_S)
+    except Exception:  # noqa: BLE001 — the audit stands without the file
+        http.logger.exception("list of report faults not prepared")
 
 
 def _schedule_audit(trigger: str, insist: bool = False) -> bool:

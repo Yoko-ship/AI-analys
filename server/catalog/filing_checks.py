@@ -407,6 +407,19 @@ def neighbour_entries(grid, docs: Iterable[dict]) -> list[dict[str, Any]]:
     return out
 
 
+def as_read(docs: Iterable[dict]) -> list[tuple[str, dict]]:
+    """(slot, filing) of every dated filing, a bank's balance in its left column
+    read as the period's own."""
+    docs = list(docs)
+    try:
+        from financial_columns.observations import closing_in_left_column
+        left = closing_in_left_column(docs)
+    except Exception:  # noqa: BLE001 — the checks must survive a filing the reader cannot date
+        logger.exception("filing checks: bank balance columns not dated")
+        left = set()
+    return [(slot, _left_as_closing(doc) if doc.get('period_end') in left else doc) for doc in docs if (slot := slot_of(doc)) is not None]
+
+
 def dq_entries(grid, docs: Iterable[dict]) -> list[dict[str, Any]]:
     """The filings' findings as the page's statement checks.
 
@@ -418,19 +431,7 @@ def dq_entries(grid, docs: Iterable[dict]) -> list[dict[str, Any]]:
     are millions.
     """
     out = []
-    docs = list(docs)
-    try:
-        from financial_columns.observations import closing_in_left_column
-        left = closing_in_left_column(docs)
-    except Exception:  # noqa: BLE001 — the checks must survive a filing the reader cannot date
-        logger.exception("filing checks: bank balance columns not dated")
-        left = set()
-    for doc in docs:
-        slot = slot_of(doc)
-        if slot is None:
-            continue
-        if doc.get('period_end') in left:
-            doc = _left_as_closing(doc)
+    for slot, doc in as_read(docs):
         y = grid['index'].get(slot, -1)
         for lvl, found in (('warn', check_filing(doc)), ('info', check_disclosure(doc))):
             for f in found:

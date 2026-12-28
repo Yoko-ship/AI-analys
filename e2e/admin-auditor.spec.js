@@ -1,4 +1,5 @@
 // «Система» → «Аудитор отчётности»: what was found, what the figure should be, and the person's decision. All data is mocked.
+import { readFile } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
 
 const line = (n, label = `Строка баланса ${n}`) => ({ line: `F1:${n}`, label, filed: 1386061230 * n, says: 13860612 * n, value: 13860612.3 * n });
@@ -178,4 +179,52 @@ test('on a phone the proposed amount of every line is on the screen, named', asy
   expect(await page.locator('.auditor-scroll').first().evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   await page.getByRole('button', { name: 'Построчно' }).click();
   await expect(lines).toHaveCount(15);
+});
+
+const GAPS = '**/api/admin/audit/report-gaps.xlsx';
+const file = { status: 200, body: 'PK-workbook', contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', headers: { 'Content-Disposition': 'attachment; filename="uzstock-otchety-nedostatki-2026-12-28.xlsx"' } };
+
+test('the faults of all reports are downloaded once the file is ready, on a phone too', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page);
+  let asked = 0;
+  await page.route(GAPS, route => ++asked === 1 ? route.fulfill({ status: 202, json: { status: 'preparing' } }) : route.fulfill(file));
+  const panel = page.getByRole('region', { name: 'Недостатки отчётности' }), saved = page.waitForEvent('download');
+  await panel.getByRole('button', { name: 'Скачать Excel' }).click();
+  await expect(panel.getByRole('status')).toHaveText('Готовим файл…');
+  await expect(panel.getByRole('button')).toBeDisabled();
+  const download = await saved;
+  expect(download.suggestedFilename()).toBe('uzstock-otchety-nedostatki-2026-12-28.xlsx');
+  const copy = testInfo.outputPath('gaps.xlsx');
+  await download.saveAs(copy);
+  expect(await readFile(copy, 'utf8')).toBe('PK-workbook');   // not the words that it is being prepared
+  await expect(panel.getByRole('status')).toHaveText('Файл скачан.');
+  await expect(panel.getByRole('button', { name: 'Скачать Excel' })).toBeEnabled();
+  expect(asked).toBe(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
+
+test('a file that could not be prepared says so and can be asked for again', async ({ page }) => {
+  await open(page);
+  let asked = 0;
+  await page.route(GAPS, route => ++asked === 1 ? route.fulfill({ status: 503, json: { detail: 'Не удалось подготовить файл' } }) : route.fulfill(file));
+  const panel = page.getByRole('region', { name: 'Недостатки отчётности' });
+  await panel.getByRole('button', { name: 'Скачать Excel' }).click();
+  await expect(panel.getByRole('alert')).toHaveText('Не удалось подготовить файл.');
+  const saved = page.waitForEvent('download');
+  await panel.getByRole('button', { name: 'Повторить' }).click();
+  await saved;
+  await expect(panel.getByRole('alert')).toHaveCount(0);
+});
+
+test('a file that is not ready for long is not waited for without end', async ({ page }) => {
+  await page.clock.install();
+  await open(page);
+  await page.route(GAPS, route => route.fulfill({ status: 202, json: { status: 'preparing' } }));
+  const panel = page.getByRole('region', { name: 'Недостатки отчётности' });
+  await panel.getByRole('button', { name: 'Скачать Excel' }).click();
+  await expect(panel.getByRole('status')).toHaveText('Готовим файл…');
+  await page.clock.fastForward(6 * 60_000);
+  await expect(panel.getByRole('alert')).toContainText('ещё готовится');
+  await expect(panel.getByRole('button', { name: 'Повторить' })).toBeEnabled();
 });

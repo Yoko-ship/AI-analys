@@ -48,6 +48,11 @@ def _period(finding: dict[str, Any]) -> str | None:
     return given.get('period') or given.get('end')
 
 
+def end_of(finding: dict[str, Any]) -> str | None:
+    """The balance date a finding is about; None when it names no period."""
+    return _end(_period(finding))
+
+
 def _left(finding: dict[str, Any]) -> list[dict]:
     """The proposed lines nobody has applied yet."""
     given = finding.get('input') or {}
@@ -101,6 +106,10 @@ def summary() -> dict[str, Any]:
     return out
 
 
+def culprit_of(rule: str, findings: list[dict]) -> str:
+    return next((c for f in findings if (c := (f.get('input') or {}).get('culprit'))), None) or _CULPRIT.get(rule, 'unclear')
+
+
 def registry() -> dict[str, Any]:
     """One row per issuer and rule with the periods it touches; a list with a
     row per period would be twelve times as long and nobody would read it."""
@@ -114,7 +123,7 @@ def registry() -> dict[str, Any]:
         rows.append({'ticker': ticker or None, 'rule': rule, 'title': known.title if known else rule, 'severity': severity,
                      'periods': sorted({p for f in found if (p := _period(f))}), 'count': len(found),
                      'lines': sum(len(_left(f) or (f.get('input') or {}).get('lines') or [1]) for f in found),
-                     'culprit': next((c for f in found if (c := (f.get('input') or {}).get('culprit'))), None) or _CULPRIT.get(rule, 'unclear'),
+                     'culprit': culprit_of(rule, found),
                      'factor': next((x for f in found if (x := (f.get('input') or {}).get('factor'))), None),
                      'hidden': any(_hides(f) for f in found),
                      'action': _action(rule, found), 'message': found[0]['message'], 'first_seen': min(f['first_seen'] for f in found)})
