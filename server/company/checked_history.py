@@ -37,7 +37,10 @@ def _names(record: dict) -> dict[str, str]:
 
 def lay(data: dict[str, Any], record: dict | None) -> dict[str, Any]:
     """The checked amounts over the stored ones. A quarter's income here is of
-    three months, a checked line runs from January: only balances are laid there."""
+    three months, a checked line runs from January: only balances are laid there.
+    Every balance has its three totals, so one the store holds for no period is
+    laid too (UZAL's equity of 2025, «not fully received» here alone); another
+    line may not be on the company's form at all."""
     if not record:
         return data
     series, filled = data.get('series') or {}, {}
@@ -47,8 +50,12 @@ def lay(data: dict[str, Any], record: dict | None) -> dict[str, Any]:
         changed = set()
         for field, amount in lines.items():
             name = _names(record).get(field, field)
-            if name not in series or amount is None or not (year or field in BALANCE):
+            if amount is None or not (year or field in BALANCE):
                 continue
+            if name not in series:
+                if field not in BALANCE:
+                    continue
+                series[name] = {'unit': 'UZS', 'money': True, 'values': {}}
             before = _values(series, name).get(period)
             if checked.same(before / SCALE, amount) if before is not None else field in checked.SUBTOTALS:
                 continue

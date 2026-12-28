@@ -98,6 +98,15 @@ def why_refused(record: dict | None, field: str, *days: str) -> str:
                  if any(field in (((record or {}).get(kind) or {}).get(day) or ()) for day in days)), 'line')
 
 
+def why_no_return(record: dict | None, end: str) -> str | None:
+    """Why no page strikes a return of the year ending on `end`: the catalogue
+    has no ratio of it, and leaves a total of its balance out. A year it merely
+    lacks is not such a one (UZAL's ROE of 2025 stood beside its dash)."""
+    lines = [] if ((record or {}).get('years') or {}).get(end[:4]) else [f for f in BALANCE if refuses_line(record, f, end)]
+    words = {why_refused(record, f, end) for f in lines}
+    return next((word for word in ('filings', 'unsound', 'line') if word in words), None)
+
+
 def years_of(co: m.Issuer, raw: dict | None = None) -> dict[str, dict[str, dict]]:
     """{full year: {indicator: judged}}: the catalogue's history under ТЗ §5."""
     kind = 'bank' if co.kind == 'bank' else 'industry'

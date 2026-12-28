@@ -134,7 +134,10 @@ def test_the_report_history_takes_the_checked_amounts():
     at = {k: s['values'].get('2023') for k, s in got['series'].items()}
     assert (at['net_profit'], at['net_revenue'], at['total_assets'], at['operating_expenses']) == (8211158e3, 282082443e3, 474336579e3, None)
     assert at['net_margin'] == pytest.approx(2.9109, abs=1e-3) and 'operating_income' not in got['series'], 'a form without the line is not given one'
-    assert got['data_gaps'] == [{'period': '2023', 'code': 'MISSING_FINANCIAL_FIELDS', 'fields': ['total_equity']}] and got['series']['net_profit']['values']['2024'] == 5e9
+    assert got['data_gaps'] == [] and got['series']['net_profit']['values']['2024'] == 5e9
+    assert got['series']['total_equity']['values'] == {'2023': 155469012e3}, 'a total the store holds for no period (UZAL 2025)'
+    refused = {**record, 'checked': {'2023-12-31': {'total_equity': None}}}
+    assert 'total_equity' not in checked_history.lay(_history(['2023'], net_profit=[1.0]), refused)['series'], 'one the catalogue leaves out is not laid'
 
 
 def test_a_quarter_goes_with_either_of_the_totals_it_is_the_difference_of():
@@ -284,6 +287,11 @@ def test_a_year_the_catalogue_strikes_no_return_of_has_none_in_the_comparison():
     assert [(got[k]['value'], got[k]['mark'], got[k]['refuted']) for k in ('roe', 'roa')] == [(None, 'report_error', 'unsound')] * 2
     assert got['net_profit'] == cells['net_profit']
     assert twelve.yearly(cells, {'years': {}}, {}, day)['roe']['value'] == 2.55, 'a year the catalogue merely lacks keeps its figure'
+    table = lambda rec: screener.of_year({'rows': [{'ticker': 'UZAL', 'period': '2025', 'roe': 2.55, 'roa': None, 'net_profit': 28.0}]}, {'UZAL': rec})['rows'][0]
+    row = table(record)
+    assert (row['roe'], row['marks']['roe']['refuted'], row['marks']['roa']['refuted'], row['net_profit']) == (None, 'unsound', 'unsound', 28.0)
+    assert table({'years': {}})['roe'] == 2.55
+    assert table({**record, 'years': {'2025': {'roe': {'value': 3.6, 'status': 'ok', 'marks': []}}}})['roe'] == 3.6, 'the catalogue\'s own figure stands'
 
 
 def test_debt_to_equity_below_zero_equity_says_so_in_the_comparison():  # PLST 2024: «Нет данных» beside both inputs

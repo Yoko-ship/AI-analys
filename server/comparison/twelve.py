@@ -105,9 +105,9 @@ def yearly(cells: dict[str, dict], record: dict, fin: dict, end: str) -> dict[st
         if key in cells and code in held and cells[key].get('status') != 'not_applicable':
             more = {k: held[code][k] for k in ('computed', 'refuted') if held[code].get(k) is not None}
             out[key] = _cell(cells[key], held[code]['value'], held[code]['status'], held[code]['marks'], year, **more)
-    if not held:  # the catalogue has no ratio of the year: one on a total it leaves out is not struck here either (UZAL 2025)
-        refused = [f for f in checked.BALANCE if checked.refuses_line(record, f, end)]
-        out.update(_gone(out, {key: refused for key in RETURNS if refused and key in cells and cells[key].get('status') != 'not_applicable'}, record, end))
+    if why := checked.why_no_return(record, end):
+        out.update({key: _cell(cells[key], None, status.REPORT_ERROR, [status.REPORT_ERROR], None, refuted=why)
+                    for key in RETURNS if key in cells and cells[key].get('status') != 'not_applicable'})
     profit, equity = fin.get('net_income'), fin.get('total_equity')
     for key in PRICED:
         if key in cells and cells[key].get('value') is not None:

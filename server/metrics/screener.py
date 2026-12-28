@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from server.metrics.checked import refuses_line
+from server.metrics.checked import refuses_line, why_no_return
 from server.metrics.refused import end_of, judge, refuses
 from unified import status
 
@@ -119,6 +119,8 @@ def of_year(table: dict[str, Any], records: dict[str, dict]) -> dict[str, Any]:
         mark = {'value': None, 'status': status.REPORT_ERROR, 'refuted': 'balance', 'end': day}
         if refuses(record, day):
             marks.update({f: mark for f in ON_BALANCE if row.get(f) is not None})
+        if day and (why := why_no_return(record, day)):
+            marks.update({f: {**mark, 'refuted': why} for f in ('roe', 'roa') if f in row})
         for line, fields in ON_LINE.items():
             if refuses_line(record, line, day):
                 marks.update({f: {**mark, 'refuted': 'line'} for f in fields if f in row})
