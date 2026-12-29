@@ -353,7 +353,7 @@ export function useProfile({ session: sessionModule, toasts: toastsModule, prefe
                     onRefresh={loadProfile}
                     onLogout={handleLogout}
                     onLanguage={setLanguage}
-                    onTheme={(next) => setTheme(next, { silk: true })}
+                    onTheme={setTheme}
                     avatar={<ProfileAvatar user={profileUser} src={displayedProfileAvatar} />}
                     identityForm={(
                       <form className="acct-form" onSubmit={handleProfileSave}>

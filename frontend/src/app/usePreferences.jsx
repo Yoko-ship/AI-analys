@@ -3,7 +3,6 @@ import { flushSync } from "react-dom";
 import { normalizeLanguage } from "../shared/i18n.jsx";
 import { LANGUAGE_KEY, THEME_KEY } from "./preferences.jsx";
 import { applyPageTitle } from "./pageTitle.js";
-import { drawDusk } from "./dusk.js";
 import { drawSilk } from "./silk.js";
 import { localizedPath, splitLanguagePath } from "./routing.jsx";
 
@@ -64,19 +63,16 @@ export function usePreferences() {
   }, [theme]);
 
   // The choice is known at once (the header's switch moves with it); the page takes it
-  // up as the night comes down or lifts. flushSync: only a page already redrawn is shown.
-  // `silk` asks for the cloth instead, which leaves a ball being dragged in the hand.
+  // up under the silk. flushSync: the cloth lifts only from a page already redrawn.
   const [chosenTheme, setChosenTheme] = useState(theme);
   const chosen = useRef(theme);
-  const setTheme = useCallback((next, { silk = false } = {}) => {
+  const setTheme = useCallback((next) => {
     if (next === chosen.current) return;
     chosen.current = next;
     setChosenTheme(next);
     // Kept now, not when the page has changed: the reader may leave the page before that.
     localStorage.setItem(THEME_KEY, next);
-    const turn = () => flushSync(() => showTheme(chosen.current));
-    if (silk) drawSilk(turn);
-    else drawDusk(turn, next === "dark");
+    drawSilk(() => flushSync(() => showTheme(chosen.current)), next === "dark");
   }, []);
   const toggleTheme = () => setTheme(chosen.current === "dark" ? "light" : "dark");
   return { chosenTheme, language, setLanguage, setTheme, theme, toggleTheme };

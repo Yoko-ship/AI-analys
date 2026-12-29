@@ -86,7 +86,7 @@ html:not(.js) :is(.landing-awaiting, .landing-leader) { display: none; } /* they
 
 /* Background layers, from the bottom up. Both photos are always there: the day below,
    the night above it under a mask, each with its own shades in its own colours. The
-   theme only moves the mask, at once: the whole window's nightfall (app/dusk.js) moves over it. */
+   theme only moves the mask, at once: the cloth of app/silk.js covers the window meanwhile. */
 .landing-photo { position: fixed; inset: 0; z-index: 0; overflow: hidden; }
 .lp-layer, .lp-frame, .lp-scrim, .lp-frame::before, .lp-frame::after { position: absolute; inset: 0; }
 /* Each layer stacks on its own, so the day's shades stay under the night. */

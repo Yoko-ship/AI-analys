@@ -1,14 +1,16 @@
-/* The cloth of silk.js. Its folds keep the proportions of the supplied demo, where
-   they are 70 of the scene's 236 points high and blurred by 18. */
-.silk { position: fixed; inset: 0; z-index: 2147483000; overflow: hidden; background: #0c0a13; opacity: 0; pointer-events: none; }
-.silk i {
-  position: absolute; left: -30%; width: 160%; height: 30vh; border-radius: 50%; filter: blur(min(7.6vh, 64px));
-  background: linear-gradient(90deg, transparent, #d9b36a8c, #8b7cff55, transparent); will-change: transform;
-}
-.silk i:nth-child(1) { top: 5%; }
-.silk i:nth-child(2) { top: 30%; }
-.silk i:nth-child(3) { top: 55%; }
-.silk i:nth-child(4) { top: 80%; }
+/* The cloth of silk.js, in the colours of the theme it brings. White highlights would
+   not show on the day's white ground, so its folds are soft violet and warm shades. */
+.silk { position: fixed; inset: 0; z-index: 2147483000; overflow: hidden; opacity: 0; pointer-events: none; }
+.silk.is-night { --gold: #d9b36a; --gold-light: .55; --violet: #8b7cff; --violet-light: .22; background: #0c0a13; }
+.silk.is-day { --gold: #d9b36a; --gold-light: .2; --violet: #8b7cff; --violet-light: .26; background: #ffffff; }
+/* Larger than the window, so that no edge shows as it moves and turns. */
+.silk svg { position: absolute; left: -20%; top: -20%; width: 140%; height: 140%; max-width: none; will-change: transform; }
+.silk-gold stop { stop-color: var(--gold); stop-opacity: calc(var(--gold-light) * var(--lit)); }
+.silk-violet stop { stop-color: var(--violet); stop-opacity: calc(var(--violet-light) * var(--lit)); }
+.silk stop { --lit: .15; }
+.silk stop:nth-child(2) { --lit: 1; }
+.silk stop:nth-child(3) { --lit: .35; }
+.silk stop:nth-child(4) { --lit: .9; }
 @media print { .silk { display: none; } }
 html.theme-turning *:not(.theme-switch-knob, .theme-switch-knob *),
 html.theme-turning *::before, html.theme-turning *::after { transition: none !important; }

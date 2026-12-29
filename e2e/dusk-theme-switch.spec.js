@@ -78,7 +78,6 @@ test('the ball stays in the hand past the horizon and back', async ({page}) => {
   await openSettings(page);
   const letGo = await drag(page, 0, .8);
   await expect(html(page)).toHaveAttribute('data-theme', 'dark');
-  await expect(html(page)).not.toHaveClass(/theme-dusk/);
   const box = await dusk(page).boundingBox();
   await page.mouse.move(box.x + box.height / 2, box.y + box.height / 2, {steps:12});
   await expect(state(page)).toContainText('Полдень');
