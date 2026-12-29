@@ -269,8 +269,12 @@ def _session_boards(client, iso_day, markets=("STK", "BND")):
     return expected
 
 
-def session_totals(iso_day: str, markets=("STK", "BND"), *, session: Any = None) -> dict[str, dict]:
-    """Each security's shares and сумы traded so far in the session, by ISIN.
+def session_so_far(iso_day: str, markets=("STK", "BND"), *, session: Any = None) -> dict[str, dict]:
+    """Each security's session so far by ISIN, from one read of the screener.
+
+    ``totals`` are the shares and сумы traded, ``last_trade`` the newest
+    regular-board print (``_last_regular_print``). Either is absent when the
+    screener does not state it readably; one bad row costs only its own security.
 
     The screener keeps a running total per board through the day (22.12.2026,
     15:42: all 63 shares the uzse.uz strip printed, at the strip's own last
@@ -278,13 +282,27 @@ def session_totals(iso_day: str, markets=("STK", "BND"), *, session: Any = None)
     bulletin and the evening statistics leave them out, so the evening's figure
     only completes this one. It carries no count of trades.
     """
-    totals: dict[str, dict] = {}
+    found: dict[str, dict] = {}
     for isin, boards in _session_boards(session or _make_session(), iso_day, markets).items():
-        regular = [item for (_, board), item in boards.items() if board not in ts.NEGO_BOARD_IDS]
-        if regular:
-            totals[isin] = {"quantity": math.fsum(_number(i["trade_quantity"]) for i in regular),
-                            "turnover": round(math.fsum(_number(i["trade_volume"]) for i in regular), 2)}
-    return totals
+        regular = [item for item in boards.values() if not ts._is_block(item)]
+        if not regular:
+            continue
+        found[isin] = {}
+        try:
+            found[isin]["totals"] = {
+                "quantity": math.fsum(_number(i["trade_quantity"]) for i in regular),
+                "turnover": round(math.fsum(_number(i["trade_volume"]) for i in regular), 2)}
+        except (KeyError, TypeError, ValueError):
+            log.warning("OpenInfo screener %s %s: unreadable session totals", iso_day, isin)
+        try:
+            printed = _last_regular_print(regular)
+        except (KeyError, TypeError, ValueError):
+            printed = None
+        if printed:
+            found[isin]["last_trade"] = printed[0]
+        else:
+            log.warning("OpenInfo screener %s %s: no single last price", iso_day, isin)
+    return found
 
 
 def _matches_board_turnover(rows, boards):
@@ -296,36 +314,58 @@ def _matches_board_turnover(rows, boards):
     return True
 
 
+def _last_regular_print(boards):
+    """The screener's newest regular-board print, and the board rows that state it.
+
+    None without a regular board, without a positive price, or when two boards
+    state different prices at that same moment. Raises on an unreadable row.
+    The reference price is known only when the screener states the change.
+    """
+    eligible = [b for b in boards if not ts._is_block(b)]
+    if not eligible:
+        return None
+    latest = max(_local_timestamp(b["trade_datetime"]) for b in eligible)
+    last = [b for b in eligible if _local_timestamp(b["trade_datetime"]) == latest]
+    prices = {_number(b["trade_price"]) for b in last}
+    if len(prices) != 1 or (price := prices.pop()) <= 0:
+        return None
+    board = last[0]
+    trade = {"isin": board["isin_code"], "market": board["market_id"],
+             "ticker": board.get("ticker") or board["isin_code"],
+             "price": price, "traded_at": latest.isoformat(timespec="microseconds")}
+    changes = {b.get("change") for b in last}
+    if len(changes) == 1 and None not in changes:
+        try:
+            reference = price - _number(changes.pop())
+        except (TypeError, ValueError):
+            reference = 0
+        if reference > 0:
+            trade["reference_price"] = reference
+    return trade, last
+
+
 def _confirmed_last_trade(boards, executions):
     """Match the screener's latest regular-board print to a dated execution.
 
     An unreliable execution count still permits this identity check. Never
     sum these rows or infer a close, a range or a trade count from them.
     """
-    eligible = [b for b in boards.values() if not ts._is_block(b)]
     fills = [r for r in executions if not ts._is_block(r)]
-    if not eligible or not fills:
+    if not fills:
         return None
     try:
-        latest = max(_local_timestamp(b["trade_datetime"]) for b in eligible)
-        last = [b for b in eligible if _local_timestamp(b["trade_datetime"]) == latest]
-        prices = {_number(b["trade_price"]) for b in last}
-        if len(prices) != 1 or max(_local_timestamp(r["trade_datetime"]) for r in fills) != latest:
+        printed = _last_regular_print(boards.values())
+        if not printed:
             return None
-        price = prices.pop()
+        trade, last = printed
+        latest = _local_timestamp(trade["traded_at"])
+        if max(_local_timestamp(r["trade_datetime"]) for r in fills) != latest:
+            return None
         for board in last:
             if not any(r["issue_code"] == board["isin_code"] and r["market_id"] == board["market_id"]
-                       and r["board_id"] == board["board_id"] and r["trade_price"] == price
+                       and r["board_id"] == board["board_id"] and r["trade_price"] == trade["price"]
                        and _local_timestamp(r["trade_datetime"]) == latest for r in fills):
                 return None
-        board = last[0]
-        trade = {"isin": board["isin_code"], "market": board["market_id"], "ticker": board["ticker"],
-                 "price": price, "traded_at": latest.isoformat(timespec="microseconds")}
-        changes = {b.get("change") for b in last}
-        if len(changes) == 1 and None not in changes:
-            reference = price - _number(changes.pop())
-            if reference > 0:
-                trade["reference_price"] = reference
         return trade
     except (KeyError, ValueError, TypeError):
         return None

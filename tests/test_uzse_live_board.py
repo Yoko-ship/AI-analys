@@ -39,7 +39,7 @@ def page():
 
 
 def _prints(html, seen_at=SEEN_AT):
-    return {p["isin"]: p for p in uzse_live.parse_ticker_strip(html, seen_at=seen_at)}
+    return {p["isin"]: p for p in uzse_live.parse_ticker_strip(html, seen_at=seen_at)[0]}
 
 
 def test_each_share_is_read_once_although_the_strip_lists_it_twice(page):
@@ -413,6 +413,184 @@ def test_prices_go_out_when_openinfo_cannot_be_read(page, monkeypatch, caplog):
     assert status == 0 and len(prints) == 68
     assert all("turnover" not in p for p in prints.values())
     assert "session totals unreadable" in caplog.text
+
+
+# ── What the strip leaves out comes from openinfo's screener ──────────────────
+
+HMKB_BANK = "UZ7011340005"
+
+
+def _share(isin, price, *, at="2026-12-21T10:39:29.5", board="G1", quantity=10, turnover=None, **extra):
+    return {"isin_code": isin, "market_id": "STK", "board_id": board, "ticker": extra.pop("ticker", isin[-6:]),
+            "trade_datetime": at, "trade_price": price, "trade_quantity": quantity,
+            "trade_volume": price * quantity if turnover is None else turnover, **extra}
+
+
+def _strip_that_adds_up_only_for_unmoved_shares(page):
+    """The strip as production behaved on 29.12.2026: the previous close reads as
+    the last price, so only a share that did not move still adds up."""
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(page, "html.parser")
+    for item in soup.select(".ticker-item .main-ticker-item"):
+        last = item.select_one(".price-current .price-value").find(string=True, recursive=False)
+        item.select_one(".price-wrapper .price-value").string = str(last)
+    return str(soup)
+
+
+def _receipts(capsys):
+    from collection_ops.model import parse_receipts
+    return [r for r in parse_receipts(capsys.readouterr().out.splitlines()) if r["stage"] == "uzse/ticker-strip"]
+
+
+def _traded_today(page):
+    return [r for r in uzse_live.read_ticker_strip(page) if r["last_trade_date"] == "20261221"]
+
+
+def _live_run(page, monkeypatch, rows, *, strip=None):
+    """One run with openinfo answering ``rows``: status, prints, all posts, requests to openinfo."""
+    asked, posted = [], []
+
+    class Session:
+        def get(self, url, **kwargs):
+            if strip is not None:
+                raise strip
+            return _Response(page)
+
+    if rows is not None:
+        monkeypatch.setattr(trading.archive_market, "_json_get", _screener(rows, asked))
+    monkeypatch.setenv("UZSE_ENABLED", "1")
+    monkeypatch.setattr(uzse_live, "_session", Session)
+    monkeypatch.setattr(uzse_live, "_now", lambda: SEEN_AT)
+    monkeypatch.setattr(delivery, "_post", lambda path, body: posted.append((path, body)) or 0)
+    status = trading.push_uzse_live_prints()
+    sent = [p for _, body in posted for p in body.get("last_trades", [])]
+    assert len(sent) == len({p["isin"] for p in sent})      # one row per share
+    return status, {p["isin"]: p for p in sent}, posted, asked
+
+
+def test_shares_whose_strip_entries_stop_adding_up_still_get_todays_price(page, monkeypatch, capsys, caplog):
+    # 29.12.2026, 10:38: HMKB had 96 trades and stood at 112.89 on openinfo, while
+    # the site kept 28.12's 108. Three shares of 93 had moved on, all at 0 %.
+    broken = _strip_that_adds_up_only_for_unmoved_shares(page)
+    traded = _traded_today(page)
+    rows = [_share(r["isin"], r["price"], ticker=r["ticker"]) for r in traded if r["isin"] != HMKB_BANK]
+    rows.append(_share(HMKB_BANK, 112.89, ticker="HMKB", at="2026-12-21T10:39:29", quantity=140821,
+                       turnover=15915341.73, change=4.89))
+    broken = broken.replace("isu_cd=" + HMKB_BANK, "isu_cd=UZ0000000000")   # the strip has no usable HMKB
+    status, prints, posted, asked = _live_run(broken, monkeypatch, rows)
+    assert status == 0
+    assert {r["isin"] for r in traded} <= set(prints)
+    hmkb = prints[HMKB_BANK]
+    assert (hmkb["ticker"], hmkb["market"], hmkb["price"]) == ("HMKB", "STK", 112.89)
+    assert (hmkb["quantity"], hmkb["turnover"]) == (140821, 15915341.73)
+    assert hmkb["reference_price"] == pytest.approx(108)
+    # Its trade's own time, not the time of the read: a later print must win.
+    assert datetime.fromisoformat(hmkb["traded_at"]) == datetime(2026, 12, 21, 10, 39, 29, tzinfo=TASHKENT)
+    assert prints[ALKB]["price"] == 2.41
+    assert asked == [("/iuzse/stock-screener/", "STK")]
+    assert [set(body) for _, body in posted] == [{"last_trades"}, {"rows"}]
+    # The monitor shows it, and the log says what the strip stated.
+    [event] = _receipts(capsys)
+    assert event["ok"] is False and event["counts"]["refused"] > 50
+    assert "ALKB" in caplog.text and "2.41" in caplog.text
+
+
+def test_a_share_the_strip_dates_late_or_does_not_list_is_priced_from_openinfo(page, monkeypatch, capsys):
+    # The strip dates TRSBP 18.12; openinfo has a trade of today. The other is not on the strip at all.
+    absent = "UZ7000000001"
+    status, prints, _, _ = _live_run(page, monkeypatch, [
+        _share(TRSBP, 1500, change=20), _share(absent, 7.5, ticker="NEWS")])
+    assert status == 0 and len(prints) == 70
+    assert (prints[TRSBP]["price"], prints[TRSBP]["reference_price"]) == (1500, 1480)
+    assert prints[absent]["price"] == 7.5 and prints[absent].get("reference_price") is None
+    assert _receipts(capsys) == []                          # two shares are not a broken strip
+
+
+def test_a_print_the_strip_agrees_on_keeps_its_own_price(page, monkeypatch, capsys):
+    _, prints, _, asked = _live_run(page, monkeypatch, [_share(ALKB, 2.55, quantity=7, change=.06)])
+    assert (prints[ALKB]["price"], prints[ALKB]["reference_price"], prints[ALKB]["traded_at"]) == (
+        2.41, 2.49, SEEN_AT.isoformat())
+    assert prints[ALKB]["quantity"] == 7 and len(asked) == 1
+    assert _receipts(capsys) == []
+
+
+@pytest.mark.parametrize("strip", [requests.ConnectionError("502"), "<html></html>"])
+def test_an_unreadable_strip_does_not_hold_the_prices_and_still_fails_the_run(page, monkeypatch, capsys, strip):
+    text, error = (strip, None) if isinstance(strip, str) else (page, strip)
+    status, prints, posted, _ = _live_run(text, monkeypatch, [_share(HMKB_BANK, 112.89)], strip=error)
+    assert status == 1 and prints[HMKB_BANK]["price"] == 112.89
+    stamp = {r["field"]: r["value"] for r in posted[1][1]["rows"]}
+    assert stamp["live_prints_last_day"] == "20261221"
+    assert [r["ok"] for r in _receipts(capsys)] == [False]
+    # Nothing traded on openinfo does not make the strip readable.
+    status, prints, posted, _ = _live_run(text, monkeypatch, [], strip=error)
+    assert status == 1 and posted == []
+
+
+def test_a_strip_refused_whole_is_never_a_quiet_day(page, monkeypatch, capsys):
+    monkeypatch.setattr(uzse_live, "_adds_up", lambda entry: False)
+    status, prints, _, _ = _live_run(page, monkeypatch, [_share(HMKB_BANK, 112.89)])
+    assert status == 0 and set(prints) == {HMKB_BANK}
+    assert [r["ok"] for r in _receipts(capsys)] == [False]
+    # With openinfo down as well nothing can go out, and the run says so.
+    monkeypatch.setattr(trading.archive_market, "_json_get", lambda *a, **k: _Offline().get(""))
+    status, prints, posted, _ = _live_run(page, monkeypatch, None)
+    assert status == 1 and posted == []
+
+
+@pytest.mark.parametrize("rows", [
+    [_share(TRSBP, 1500, board="T1"), _share(TRSBP, 1500, board="NC")],            # negotiated only
+    [_share(TRSBP, 1500, at="2026-12-18T15:20:00")],                               # another session
+    [_share(TRSBP, 0)], [_share(TRSBP, -5)], [_share(TRSBP, "nan", turnover=1)],   # no price
+    [_share(TRSBP, 1500), _share(TRSBP, 1600, board="G2")],                        # two prices at one moment
+])
+def test_what_is_not_one_regular_price_of_today_is_not_published(page, monkeypatch, rows):
+    status, prints, _, _ = _live_run(page, monkeypatch, [*rows, _share(HMKB_BANK, 112.89)])
+    assert status == 0 and TRSBP not in prints and len(prints) == 68
+
+
+def test_one_unreadable_screener_row_costs_only_its_own_share(page, monkeypatch):
+    _, prints, _, _ = _live_run(page, monkeypatch, [
+        _share(ALKB, 2.41, quantity=None, turnover=1), _share(TRSBP, 1500), *AGMKP_BOARDS[:1]])
+    assert prints[TRSBP]["price"] == 1500 and prints[AGMKP]["quantity"] == 120
+    assert "quantity" not in prints[ALKB]
+
+
+def test_a_trade_dated_ahead_of_the_clock_does_not_outrank_later_reads(page, monkeypatch):
+    _, prints, _, _ = _live_run(page, monkeypatch, [_share(TRSBP, 1500, at="2026-12-21T23:59:00")])
+    assert datetime.fromisoformat(prints[TRSBP]["traded_at"]) == SEEN_AT
+
+
+def test_one_or_two_refused_shares_are_only_logged(page, monkeypatch, capsys, caplog):
+    _, prints, _, _ = _live_run(page.replace("0.08", "0.09"), monkeypatch, [])
+    assert ALKB not in prints and "ALKB" in caplog.text
+    assert _receipts(capsys) == []
+
+
+def test_a_quiet_day_pushes_nothing_and_is_not_an_error(page, monkeypatch, capsys):
+    quiet = page.replace("21.12.2026", "18.12.2026")
+    status, _, posted, _ = _live_run(quiet, monkeypatch, [_share(ALKB, 2.49, at="2026-12-18T15:20:00")])
+    assert status == 0 and posted == [] and _receipts(capsys) == []
+
+
+@pytest.mark.parametrize("extra, base", [({"change": 4.89}, (108, "2026-12-28")), ({}, (None, None)),
+                                         ({"change": 3.5}, (None, None))])
+def test_the_board_moves_on_openinfos_price_and_never_invents_a_zero_change(monkeypatch, tmp_path, extra, base):
+    from catalogue import market_store
+    from server.ingestion.routes import AdminQuotesRequest, api_admin_quotes
+    from server.market import board
+    monkeypatch.setenv("CATALOG_DB_PATH", str(tmp_path / "market.db"))
+    monkeypatch.setattr(board.settings, "UZSE_STOCK_API_BASE", "")
+    market_store.bulk_upsert_quotes([{"isin": HMKB_BANK, "ticker": "HMKB", "market": "STK", "trade_date": "20261228",
+                                      "close_price": 108, "prev_close": 109.3, "quantity": 10, "turnover": 1080}])
+    monkeypatch.setattr(trading.archive_market, "_json_get", _screener([
+        _share(HMKB_BANK, 112.89, ticker="HMKB", at="2026-12-29T10:39:29", quantity=140821,
+               turnover=15915341.73, **extra)], []))
+    found = trading.archive_market.session_so_far("2026-12-29", ("STK",), session=object())[HMKB_BANK]
+    asyncio.run(api_admin_quotes(AdminQuotesRequest(last_trades=[{**found["last_trade"], **found["totals"]}])))
+    [row] = asyncio.run(board._build_board("stock"))["stocks"]
+    assert (row["last_price"], row["last_trade_date"], row["volume"]) == (112.89, "2026-12-29", 15915341.73)
+    assert (row["close_price"], row["close_date"]) == base
 
 
 def test_the_board_shows_the_session_so_far_and_keeps_it_through_a_read_without_it(page, monkeypatch, tmp_path):

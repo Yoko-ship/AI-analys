@@ -275,38 +275,67 @@ def push_trade_stats() -> int:
     return status
 
 
+# From this many shares on, the strip failing half of those that traded is a
+# broken strip and not a few odd entries (21.12.2026: it stated 68 of 68).
+STRIP_MISSES = 3
+
+
 def push_uzse_live_prints() -> int:
-    """Move the board during the session from uzse.uz: its ticker strip, then its deals.
+    """Move the board during the session: uzse.uz's ticker strip, openinfo's
+    screener for what the strip leaves out, then uzse.uz's deals.
 
     Each share that traded today gets its last price as a last print, with the
-    shares and сумы traded so far (see uzse_live and _add_session_totals). With
-    uzse.uz switched off there is nothing to read and nothing is wrong; a page
-    that cannot be read or parsed fails the run, so the collection monitor
-    shows it. The deals follow once the prices are out.
+    shares and сумы traded so far (see uzse_live and _add_session). With
+    uzse.uz switched off there is nothing to read and nothing is wrong. A strip
+    that cannot be read fails the run, and one that fails half the traded shares
+    leaves a failed receipt, so the collection monitor shows it although
+    openinfo's prices went out. The deals follow once the prices are out.
     """
     import uzse_live
 
+    log = collectors_financials_settings.log
     if not uzse_access.enabled():
-        collectors_financials_settings.log.info("live board: uzse.uz is switched off — nothing read")
+        log.info("live board: uzse.uz is switched off — nothing read")
         return 0
+    prints: list[dict] = []
+    refused: list[dict] = []
+    failed = 0
     try:
-        prints = uzse_live.fetch_live_prints()
+        prints, refused = uzse_live.fetch_live_prints()
     except (requests.RequestException, uzse_live.StripMissing) as exc:
-        collectors_financials_settings.log.error("live board: uzse.uz ticker strip unreadable: %s", exc)
-        return 1
+        log.error("live board: uzse.uz ticker strip unreadable: %s", exc)
+        receipt("uzse/ticker-strip", ok=False, reason=f"uzse.uz ticker strip unreadable: {type(exc).__name__}")
+        failed = 1
+    stated = len(prints)
+    _add_session(prints, uzse_live._now())
+    if not failed:
+        _report_strip(stated, prints, refused)
     if not prints:
-        collectors_financials_settings.log.info("live board: nothing traded today yet")
+        if failed or refused:
+            log.error("live board: no price could be read")
+            return 1
+        log.info("live board: nothing traded today yet")
         return 0
-    _add_session_totals(prints)
     status = collectors_financials_delivery._post("/api/admin/quotes", {"last_trades": prints})
     if status:
-        collectors_financials_settings.log.error("live board: push of %d last prints failed", len(prints))
+        log.error("live board: push of %d last prints failed", len(prints))
         return status
-    collectors_financials_settings.log.info("live board: %d last prints pushed", len(prints))
+    log.info("live board: %d last prints pushed, %d of them from openinfo", len(prints), len(prints) - stated)
     # The header's quote time and /api/coverage read this: prices were read now.
     collectors_financials_delivery._stamp_step("live_prints", prints[0]["traded_at"][:10].replace("-", ""))
     _push_uzse_deals()
-    return status
+    return failed
+
+
+def _report_strip(stated: int, prints: list[dict], refused: list[dict]) -> None:
+    """Leave a failed receipt when the strip priced too few of the shares that traded."""
+    missed = {p["isin"] for p in prints[stated:]} | {r["isin"] for r in refused}
+    if len(missed) < STRIP_MISSES or 2 * len(missed) < stated + len(missed):
+        return
+    receipt("uzse/ticker-strip", ok=False,
+            counts={"stated": stated, "missed": len(missed), "refused": len(refused)},
+            reason=f"uzse.uz ticker strip gave no usable price for {len(missed)} of {stated + len(missed)} "
+                   f"shares traded today ({len(refused)} refused); openinfo priced {len(prints) - stated}.")
 
 
 def _push_uzse_deals() -> None:
@@ -341,26 +370,44 @@ def _push_uzse_deals() -> None:
         log.exception("live board: minute bars step failed")
 
 
-def _add_session_totals(prints: list[dict]) -> None:
-    """Give each print the shares and сумы its security has traded so far today.
+def _add_session(prints: list[dict], now: datetime) -> None:
+    """Complete the strip's prints from openinfo's screener, in place.
 
-    The strip states prices only. openinfo's screener keeps the day's running
-    totals, so one more request (to openinfo, not uzse.uz) fills the board's
-    turnover and quantity during the session. Without it the prices still go
-    out: a turnover that waits is better than prices that wait for it.
+    The strip states prices only. The screener keeps the day's running totals
+    and each security's last trade, so one more request (to openinfo, not
+    uzse.uz) fills the board's turnover and quantity, and prices the shares that
+    traded today but have no usable strip entry. A price the strip agrees on
+    stays. Without openinfo the strip's prices still go out: a turnover that
+    waits is better than prices that wait for it.
     """
-    day = prints[0]["traded_at"][:10]
-    markets = tuple(sorted({p["market"] for p in prints}))
+    log = collectors_financials_settings.log
+    now = now.astimezone(archive_market.TASHKENT)
+    markets = tuple(sorted({"STK", *(p["market"] for p in prints)}))
     try:
-        totals = archive_market.session_totals(day, markets)
-    except Exception as exc:  # noqa: BLE001 — the prices do not depend on it
-        collectors_financials_settings.log.warning("live board: openinfo session totals unreadable: %s", exc)
+        session = archive_market.session_so_far(now.date().isoformat(), markets)
+    except Exception as exc:  # noqa: BLE001 — the strip's prices do not depend on it
+        log.warning("live board: openinfo session totals unreadable: %s", exc)
         return
+    known = {p["isin"] for p in prints}
+    added = []
+    for isin, found in session.items():
+        trade = found.get("last_trade")
+        if isin in known or not trade:
+            continue
+        # The trade's own time, so an older trade never replaces a newer print;
+        # one dated ahead of the clock must not outrank every later read.
+        if datetime.fromisoformat(trade["traded_at"]) > now:
+            trade = {**trade, "traded_at": now.isoformat()}
+        added.append(trade)
+    prints.extend(added)
+    if added:
+        log.warning("live board: %d shares without a usable strip price, priced from openinfo: %s",
+                    len(added), ", ".join(sorted(t["ticker"] for t in added)))
     for item in prints:
-        item.update(totals.get(item["isin"], {}))
-    missing = [p["ticker"] for p in prints if p["isin"] not in totals]
+        item.update(session.get(item["isin"], {}).get("totals", {}))
+    missing = [p["ticker"] for p in prints if "turnover" not in p]
     if missing:
-        collectors_financials_settings.log.warning("live board: no session totals for %s", ", ".join(missing))
+        log.warning("live board: no session totals for %s", ", ".join(missing))
 
 
 def push_live_bars() -> int:

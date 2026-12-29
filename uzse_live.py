@@ -1,5 +1,8 @@
 """The board's live prices during the session, from uzse.uz's ticker strip.
 
+The strip comes first; openinfo's screener prices the shares it leaves out
+(collectors/financials/trading.py).
+
 Every uzse.uz page carries a strip with each listed share's previous close
 («Цена закрытия»), the date of its last trade and that trade's price, with the
 change between them. One read of the home page is the whole board's live state —
@@ -9,8 +12,7 @@ close.
 What a strip entry becomes is a last print, the one row ``catalog_last_trades``
 keeps per security, and nothing else: no session quote, no daily history, no
 hourly bars. The collector adds the day's running shares and сумы from
-openinfo's screener to it (collectors/financials/trading.py), never a count of
-trades or a range; the deals and their range come apart from it, from uzse.uz's trade feed
+openinfo's screener to it, never a count of trades or a range; the deals and their range come apart from it, from uzse.uz's trade feed
 (uzse_deals.py). Those stay with the evening pass, and the day's official quote
 replaces a print of the same day on the board (server/market/board.py). So a
 share never carries two prices for one day from two parsers, and the print
@@ -21,9 +23,10 @@ read: the trade happened at or before it. That keeps successive reads ordered,
 and an openinfo print of an earlier trade cannot move the board backwards.
 
 The strip is a carousel: every share appears twice. Both copies must agree, and
-the change they show must equal last − previous close, or the share is left
-out — a misread price on the board is worse than a price that waits for the
-evening.
+the change they show must equal last − previous close, or the strip's price is
+refused — a misread price on the board is worse than none. A refused share is
+returned with the reason, never dropped in silence: on 29.12.2026 only 3 shares
+of 93 moved while the run reported success.
 """
 from __future__ import annotations
 
@@ -45,6 +48,7 @@ TASHKENT = timezone(timedelta(hours=5))
 PAGE = f"{uq.UZSE_BASE}/?locale=ru"
 _ISIN = re.compile(r"[?&]isu_cd=([A-Z]{2}[0-9A-Z]{10})\b")
 _MARKET = re.compile(r"/isu_infos/(STK|BND)\b")
+REFUSED_SAMPLE = 8
 
 
 class StripMissing(ValueError):
@@ -116,28 +120,34 @@ def _adds_up(entry: dict[str, Any]) -> bool:
     return math.isclose(price - reference, change, abs_tol=0.006)
 
 
-def parse_ticker_strip(html: str, *, seen_at: datetime) -> list[dict[str, Any]]:
-    """Last prints for the shares that traded on ``seen_at``'s day (Tashkent)."""
+def parse_ticker_strip(html: str, *, seen_at: datetime) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Last prints for the shares that traded on ``seen_at``'s day (Tashkent), and
+    the entries of that day whose price is refused, each with its ``reason``."""
     day = seen_at.astimezone(TASHKENT).strftime("%Y%m%d")
     prints, refused = [], []
     for entry in read_ticker_strip(html):
         if entry["last_trade_date"] != day or not entry["price"] or entry["price"] <= 0:
             continue
         if not entry["agreed"] or not _adds_up(entry):
-            refused.append(entry["ticker"] or entry["isin"])
+            refused.append({**entry, "ticker": entry["ticker"] or entry["isin"],
+                            "reason": "the change does not add up" if entry["agreed"] else "its two copies disagree"})
             continue
         prints.append({"isin": entry["isin"], "ticker": entry["ticker"] or entry["isin"],
                        "market": entry["market"], "price": entry["price"],
                        "reference_price": entry["reference_price"] if entry["reference_price"] > 0 else None,
                        "traded_at": seen_at.isoformat()})
     if refused:
-        log.warning("uzse live: %d shares left out, their strip entries do not agree: %s",
-                    len(refused), ", ".join(sorted(refused)))
-    return prints
+        log.warning("uzse live: %d strip entries refused: %s",
+                    len(refused), ", ".join(sorted(r["ticker"] for r in refused)))
+        # What the strip stated, so that a changed meaning can be read from the log.
+        for r in sorted(refused, key=lambda r: r["ticker"])[:REFUSED_SAMPLE]:
+            log.warning("uzse live: %s refused, %s: last %s, previous close %s, change %s",
+                        r["ticker"], r["reason"], r["price"], r["reference_price"], r["change"])
+    return prints, refused
 
 
-def fetch_live_prints() -> list[dict[str, Any]]:
-    """Read the strip once and return today's last prints (raises when it cannot)."""
+def fetch_live_prints() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Read the strip once: today's last prints and the refused entries (raises when it cannot)."""
     response = _session().get(PAGE, timeout=uq.TIMEOUT)
     response.raise_for_status()
     return parse_ticker_strip(response.text, seen_at=_now())
