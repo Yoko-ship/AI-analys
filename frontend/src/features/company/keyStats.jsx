@@ -1,5 +1,5 @@
 import { signedFixed } from "../../shared/format.jsx";
-import { markedDisplay } from "../../lib/metricMarks.js";
+import { filedDisplay, filedNote, markedDisplay } from "../../lib/metricMarks.js";
 import { formatMarketNumber, formatRatio, safeNumber } from "../../shared/format.jsx";
 import { avgSharePrice, formatCompactVolume } from "../../shared/marketModel.jsx";
 import { RangeHelpIcon, incompleteIssuerCapAvailability, lossLabel, lossTitle, multipleStatusText, notApplicableTitle, outlierLabel, outlierTitle } from "../../shared/valuationLabels.jsx";
@@ -85,7 +85,12 @@ function CompanyKeyStats({ isAdmin = false, row, sec, metrics12, metricsWindow, 
     const marked = markedDisplay(metric, digits, suffix, lang, {
       gap: incompleteIssuerCapAvailability(metric, mult?.market_cap_issuer, row?.ticker, lang),
     });
-    if (marked) {
+    // Blank for the market, struck here on the amount the report files; it stands before an earlier year's figure.
+    const filed = filedDisplay(metric, digits, suffix, lang);
+    if (filed) {
+      caption = filed.period;
+      node = <span title={filed.title}>{filed.text}<span className="company-metric-warning"> ≠{filed.note ? ` · ${filed.note}` : ""}</span></span>;
+    } else if (marked) {
       caption = marked.period;
       node = <span className={marked.missing ? "cell-status" : undefined} title={marked.title}>{marked.text}
         {marked.note && <span className={marked.missing ? undefined : "company-metric-warning"}> · {marked.note}</span>}</span>;
@@ -310,7 +315,8 @@ function CompanyKeyStats({ isAdmin = false, row, sec, metrics12, metricsWindow, 
   putMultiple("P/B", mult?.pb, 2, "×", mult?.pb?.base_period || mult?.balance_period || undefined);
   putMultiple("P/S", mult?.ps, 2, "×", mult?.ps?.base_period || mult?.base_period || undefined);
   putMultiple("BVPS", mult?.bvps, 2, "", mult?.bvps?.base_period || mult?.balance_period || undefined);
-  pushBlock("valuation", t(isAdmin ? "Мультипликатор" : "Оценка", "Baholash", "Valuation"), [...valuationRows, ...rows.splice(0, rows.length)]);
+  pushBlock("valuation", t(isAdmin ? "Мультипликатор" : "Оценка", "Baholash", "Valuation"), [...valuationRows, ...rows.splice(0, rows.length)],
+    filedNote([mult?.pe, mult?.pb, mult?.ps, mult?.bvps], lang));
 
   // --- Profitability -------------------------------------------------------
   // Долг/Капитал ушёл из витрины по ТЗ мультипликаторов (лист 06); его место
@@ -320,7 +326,8 @@ function CompanyKeyStats({ isAdmin = false, row, sec, metrics12, metricsWindow, 
   putMultiple("ROA", mult?.roa, 2, "", mult?.roa?.base_period || undefined);
   putMultiple(t("Чистая маржа", "Sof marja", "Net margin"), mult?.net_margin, 2, "", mult?.net_margin?.base_period || undefined);
   putMultiple(t("Капитал/Активы", "Kapital/Aktivlar", "Equity/Assets"), mult?.equity_assets, 2, "", mult?.equity_assets?.base_period || mult?.balance_period || undefined);
-  pushBlock("profitability", t("Рентабельность", "Rentabellik", "Profitability"), rows.splice(0, rows.length));
+  pushBlock("profitability", t("Рентабельность", "Rentabellik", "Profitability"), rows.splice(0, rows.length),
+    filedNote([mult?.roe, mult?.roa, mult?.net_margin, mult?.equity_assets], lang));
 
   // --- Dividends -----------------------------------------------------------
   // Bonds pay coupons, not dividends; the tab is hidden for them and so is this.

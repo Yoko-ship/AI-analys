@@ -207,6 +207,34 @@ export function markedDisplay(metric, digits, suffix, lang, { gap = null } = {})
   };
 }
 
+// Why the lines of a report disagree, for a figure struck on the amount it files (the catalogue's words: issuer/model.js DOUBT).
+const FILED_WHY = {
+  SOURCE_NET_PROFIT_MISMATCH: ['прибыль до налога минус налог не равна чистой прибыли', 'soliqqacha foyda minus soliq sof foydaga teng emas', 'profit before tax less tax does not equal net profit'],
+  SOURCE_GROSS_PROFIT_MISMATCH: ['выручка минус себестоимость не равна валовой прибыли', 'tushum minus tannarx yalpi foydaga teng emas', 'revenue less cost of sales does not equal gross profit'],
+};
+const FILED_ODD = ['строки не сходятся между собой', 'qatorlar bir-biriga mos kelmaydi', 'the lines do not agree with each other'];
+
+/**
+ * «Компания»: what is written under figures struck on an amount that a check
+ * refused (server.metrics.market, `as_filed`): each report once, or null.
+ */
+export function filedNote(metrics, lang) {
+  const said = metrics.flatMap(m => m?.as_filed?.why || []).map(({ period, reason }) => {
+    const p = reportName(period, lang), odd = say(FILED_WHY[reason] || FILED_ODD, lang);
+    return say([`В отчёте за ${p} ${odd}.`, `${p} hisobotida ${odd}.`, `In the report for ${p}, ${odd}.`], lang);
+  });
+  return said.length ? `≠ ${[...new Set(said)].join(' ')} ${say(['Посчитано по сумме из отчёта, в сравнении компаний не участвует.',
+    'Hisobotdagi summa bo‘yicha hisoblangan, taqqoslashda qatnashmaydi.', 'Calculated from the amount in the report and left out of comparisons.'], lang)}` : null;
+}
+
+/** Such a figure as the page prints it beside «≠»: {text, note, period, title}; null for any other. The tables never ask. */
+export function filedDisplay(metric, digits, suffix, lang) {
+  const filed = metric?.as_filed;
+  if (!filed) return null;
+  const { text, note, period } = markedDisplay({ ...filed, mark: filed.marks[0] || 'ok' }, digits, suffix, lang);
+  return { text, note, period, title: filedNote([metric], lang) };
+}
+
 /** The figure a row is ordered and exported by; one beyond 100× is not a number to rank. */
 export function rankedMultiple(metric) {
   const outside = metric?.mark ? marksOf(metric).includes('over_100') : metric?.status === 'out_of_range';

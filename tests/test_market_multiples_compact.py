@@ -75,3 +75,10 @@ def test_board_multiples_payload_names_the_class_that_blocks_the_issuer_cap() ->
                                    "limitation_reason", "usable_for_issuer_cap", "market_cap")},
         ],
     }
+
+
+def test_a_figure_struck_on_a_refused_amount_stays_off_the_board() -> None:
+    # UZMK: the company page prints it with «≠»; the table sorts, filters and exports what it is given.
+    filed = {"value": 7.65, "marks": [], "why": [{"line": "F2270", "period": "2025-12-31", "reason": "SOURCE_NET_PROFIT_MISMATCH"}]}
+    payload = {"items": [{"ticker": "UZMK", "pe": {"value": None, "mark": "report_error", "as_filed": filed}}]}
+    assert subject_server_market_valuations._board_multiples_payload(payload)["items"][0]["pe"] == {"value": None, "mark": "report_error"}

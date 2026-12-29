@@ -396,6 +396,9 @@ def _apply_audit_blocks(rows: list[dict[str, Any]]) -> int:
             continue
         for metric in metrics:
             current = row.get(metric)
+            if isinstance(current, dict) and "as_filed" in current:
+                # The finding may be of our own calculation, not of the report's lines.
+                current = row[metric] = {k: v for k, v in current.items() if k != "as_filed"}
             if isinstance(current, dict) and current.get("value") is not None:
                 # The calculated value is withheld; the figure a reader sees stays,
                 # flagged «проверить», like every other value under review.

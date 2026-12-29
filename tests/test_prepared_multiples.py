@@ -211,6 +211,17 @@ def test_a_stored_answer_that_may_be_wrong_is_not_served(source, monkeypatch, ch
     assert cap() == 2e9
 
 
+def test_an_answer_stored_before_figures_as_filed_is_not_served(source, monkeypatch):
+    """The company page would show UZMK's blanks for a quarter of an hour after the release."""
+    now = multiples._SHAPE
+    monkeypatch.setattr(multiples, "_SHAPE", "unified-4")
+    cap()
+    multiples.clear()
+    source.price = 2000.0
+    monkeypatch.setattr(multiples, "_SHAPE", now)
+    assert cap() == 2e9
+
+
 def test_an_unwritable_database_does_not_cost_the_answer(source, monkeypatch):
     def broken(*_):
         raise OSError("disk full")

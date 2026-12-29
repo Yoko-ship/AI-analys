@@ -37,7 +37,8 @@ def record_of(co: issuer_model.Issuer, raw, fin) -> dict | None:
     # neither refuses the months that contradict it nor sums to the right twelve (MCBA: −831 bn of 161 − 50 − 91).
     raw = issuer_twelve.with_held(raw, co)
     lines = checked.lines_of(co, raw)
-    rec = issuer_twelve.record(co.kind, raw, checked.market_row(fin, {'kind': co.kind, 'checked': lines}), issuer_twelve.years_of(co), today(), deductions.of(co.ticker, (raw or {}).get('end')))
+    rec = issuer_twelve.record(co.kind, raw, checked.market_row(fin, {'kind': co.kind, 'checked': lines}), issuer_twelve.years_of(co), today(), deductions.of(co.ticker, (raw or {}).get('end')),
+                               issuer_twelve.filed_amounts(co))
     refused, disputed = checked.refused_of(raw, co.kind), checked.disputed_of(co)
     unsound = checked.disputed_of(co, {issuer_model.UNSOUND})
     for day, fields in (*disputed.items(), *unsound.items()):

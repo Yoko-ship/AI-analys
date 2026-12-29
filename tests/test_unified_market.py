@@ -200,3 +200,78 @@ def test_negative_equity_is_said_although_a_check_refused_something_beside_it():
     # The average alone below zero says nothing of P/B, which stands on the last day.
     average = market.overlay(multiples(), record(equity_below='average'))
     assert average['pb']['mark'] == 'ok'
+
+
+# --------------------------------------------- multiples on the amount a refused line files
+WHY = [{'line': 'F2270', 'period': '2025-12-31', 'reason': 'SOURCE_NET_PROFIT_MISMATCH'}]
+
+
+def refused_profit(profit=687_143.434, **kw):
+    """UZMK: the profit of 2025 does not follow from its own lines."""
+    from unified import status
+    dash = status.judge('nm', None, refuted='line')
+    return record(refused_flows=['np'], flows={'np': None, 'rev': 6_872_531.865}, metrics={k: dict(dash) for k in ('roe', 'roa', 'nm')},
+                  as_filed={'flows': {'np': {'value': profit, 'why': WHY}}, 'metrics': {'nm': {'value': 9.998, 'marks': [], 'why': WHY}}}, **kw)
+
+
+def pe_filed(rec, cap=5_256.6e9, **kw):
+    given = {'value': None, 'status': 'no_financials', 'calculation_status': 'NO_DATA', 'inputs': {'issuer_market_cap': cap, 'ttm_net_income': None}, **kw}
+    return market.overlay(multiples(pe=given), rec)['pe']
+
+
+def test_a_multiple_as_filed_stands_beside_the_blank_one():
+    got = pe_filed(refused_profit())
+    assert (got['value'], got['display_value'], got['mark']) == (None, None, 'report_error')
+    assert got['as_filed'] == {'value': 5_256.6e9 / 687_143.434e6, 'marks': [], 'why': WHY, 'period': BASE} and round(got['as_filed']['value'], 2) == 7.65
+    out = market.overlay(multiples(), refused_profit())
+    assert out['net_margin']['value'] is None and out['net_margin']['as_filed'] == {'value': 9.998, 'marks': [], 'why': WHY, 'period': BASE}
+    assert 'as_filed' not in out['roe'] and 'as_filed' not in out['ps'] and 'as_filed' not in out['pb']
+
+
+def test_a_multiple_as_filed_keeps_the_rules_of_price_loss_and_size():
+    assert 'as_filed' not in pe_filed(refused_profit(), cap=None)
+    for state in ('STALE_PRICE', 'INCOMPLETE_MARKET_CAP', 'DATA_CONFLICT'):
+        assert 'as_filed' not in pe_filed(refused_profit(), calculation_status=state)
+    lost = pe_filed(refused_profit(-5.0))['as_filed']
+    assert (lost['value'], lost['marks']) == (None, ['loss'])
+    assert 'as_filed' not in pe_filed(refused_profit(0.0))
+    assert pe_filed(refused_profit(5_000.0))['as_filed']['marks'] == ['over_100']
+
+
+def test_a_refused_revenue_gives_price_to_sales_as_filed():
+    why = [{'line': 'F2010', 'period': '2026-09-30', 'reason': 'SOURCE_GROSS_PROFIT_MISMATCH'}]
+    rec = record(refused_flows=['rev'], flows={'np': 5.0, 'rev': None}, as_filed={'flows': {'rev': {'value': 6_872_531.865, 'why': why}}, 'metrics': {}})
+    ps = {'value': 0.7, 'inputs': {'issuer_market_cap': 5_256.6e9}}
+    got = market.overlay(multiples(ps=ps), rec)['ps']
+    assert got['value'] is None and round(got['as_filed']['value'], 2) == 0.76
+
+
+def test_a_sound_company_carries_nothing_as_filed():
+    assert not any('as_filed' in m for m in market.overlay(multiples(), record(flows={'np': 5.0, 'rev': 9.0})).values() if isinstance(m, dict))
+
+
+def test_both_classes_show_it_and_nothing_that_counts_does(monkeypatch):
+    """The whole way of UZMK's figure: the stored row, the record, the page of either class and the market's table."""
+    from server.market import valuations
+    rec = refused_profit(year_flows={}, refused_lines={'2025-12-31': ['net_income']}, checked={})
+    row = lambda year, quarter, months, sales, profit: {'year': year, 'quarter': quarter, 'is_ytd': bool(quarter), 'period_months': months, 'revenue': sales, 'net_income': profit}
+    fin = {**row(2026, 3, 9, 5_430_335_106.0, 591_932_505.0), 'annual': row(2025, 0, 12, 6_095_213_275.0, 284_061_318.0), 'prior': row(2025, 3, 9, 4_653_016_516.0, 188_850_389.0)}
+    from datetime import date
+    day = date.today().strftime('%d.%m.%Y')
+    share = lambda t, price, count, **kw: {'ticker': t, 'type': 'stock', 'last_price': price, 'shares_outstanding': count, 'market_cap': price * count, 'last_trade_date': day, 'currency': 'UZS', **kw}
+    board = [share('UZMK', 7_900.0, 593_644_242), share('UZMKP', 7_900.0, 71_746_111, share_type='preferred')]
+    inputs = {'board': board, 'securities': {r['ticker']: {'name': 'O‘zmetkombinat', 'type': 'stock', 'is_preferred': r['ticker'] == 'UZMKP'} for r in board},
+              'financials': {}, 'ratios': {}, 'listings': {}, 'stats': {}}
+    inputs = valuations._combine({'stocks': board}, {}, inputs['securities'], {'UZMK': fin}, {}, {}, {}, {'UZMK': rec, 'UZMKP': rec})
+    held = {}
+    monkeypatch.setattr('audit.blocking_index', lambda: held)
+    payload = valuations._multiples_payload(inputs)
+    cap = payload['items'][0]['market_cap_issuer']['value']
+    assert [i['ticker'] for i in payload['items']] == ['UZMK', 'UZMKP'] and cap > 5e12
+    for item in payload['items']:
+        assert item['pe']['value'] is None and round(item['pe']['as_filed']['value'], 6) == round(cap / 687_143.434e6, 6)
+    assert 'as_filed' not in str(valuations._board_multiples_payload(payload))
+    # A finding of the auditor on the multiple itself may mean our own calculation is wrong.
+    held['UZMK'] = {'pe'}
+    taken = {i['ticker']: i['pe'] for i in valuations._multiples_payload(inputs)['items']}
+    assert 'as_filed' not in taken['UZMK'] and 'as_filed' in taken['UZMKP']

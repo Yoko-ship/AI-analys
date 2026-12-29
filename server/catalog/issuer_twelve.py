@@ -40,6 +40,8 @@ AMORTISATION = 'F1:021'
 UNSETTLED_BALANCE = m.UNSETTLED
 # Growth from a base a hundred times smaller compares nothing (as analysis.TIMES_THRESHOLD in «Сравнение компаний»).
 GROWTH_TIMES = 100
+# What a page may strike on the amount a refused line files, marked and apart from the figures (`_as_filed`).
+AS_FILED = {'nm': ('rev', 'np'), 'roe': ('np',), 'roa': ('np',)}
 REFUTED_BALANCE = frozenset({'SOURCE_BALANCE_MISMATCH', 'SOURCE_INSURANCE_BALANCE_MISMATCH', 'SOURCE_PASSIVE_TOTAL_MISMATCH'})
 
 
@@ -73,13 +75,14 @@ def read(ticker: str, own: str, full: dict, load) -> dict[str, Any] | None:
                 flows[code] = value * THOUSAND
             elif (cell or {}).get('quality') == 'blocked':
                 refuted.append(code)
-    if _not_last_years_months(kind, drawn, ttm):
+    mixed = _not_last_years_months(kind, drawn, ttm)
+    if mixed:
         flows = {}  # year + this year's − something else: not twelve months
     since = f'{int(end[:4]) - 1}-01-01'
     points = {code: {day: v for day, v in line.items() if day >= since} for code, line in _points(quarters).items()}
     return {'end': end, 'annual': False, 'flows': flows, 'refuted': refuted, 'held': held, 'points': {code: line for code, line in points.items() if line},
             'wear': {day: v for day, v in _wear(quarters).items() if day >= since},
-            'refused': _refused_quarters(quarters, blocked), 'unsettled': unsettled}
+            'refused': _refused_quarters(quarters, blocked), 'unsettled': unsettled, **({'mixed_months': True} if mixed else {})}
 
 
 def held_lines(own: str, table: dict) -> dict[str, list[str]]:
@@ -299,12 +302,79 @@ def growth(kind: str, raw: dict, fin: dict | None) -> dict | None:
     return {**out, 'value': (now / before - 1) * 100}
 
 
-def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict], today: date, deduction: dict | None = None) -> dict | None:
+def filed_amounts(co: m.Issuer) -> dict[str, dict[str, dict]]:
+    """{line: {period as `held` names it: {'v': millions | None, 'reason'}}} of
+    the refused lines (`Issuer.filed`)."""
+    return {code: {key.removeprefix('asof:'): cell for key, cell in zip(co.grid['keys'], row) if cell} for code, row in co.filed.items()}
+
+
+def _twelve_as_filed(name: str, raw: dict, fin: dict | None, filed: dict) -> tuple[float, list[dict]] | None:
+    """(millions, [what was refused in it]) of a flow over the twelve months: the
+    year, this year's months and less last year's, a refused part at the amount
+    its report files. None where a part is not known, or where last year's
+    months are not that period (`periods.settle`, `_not_last_years_months`)."""
+    latest = date.fromisoformat(raw['end'])
+    if not fin or raw.get('mixed_months') or fin.get('prior_refused') or periods.row_end(fin) != latest:
+        return None
+    before, year = fin.get('prior') or {}, str(latest.year - 1)
+    if periods.row_end(before) != periods.months_later(latest, -12):
+        return None
+    annual, line, field, why = fin.get('annual') or {}, FLOWS['industry'][name], MARKET['industry'][name], []
+
+    def part(key, end, row):
+        if line not in _off(raw, key):
+            return None if row.get(field) is None else row[field] * THOUSAND
+        cell = (filed.get(line) or {}).get(key) or {}
+        why.append({'line': line, 'period': end, 'reason': cell.get('reason')})
+        return cell.get('v')
+    parts = (part(year, f'{year}-12-31', annual if annual.get('year') == int(year) else {}), part(raw['end'], raw['end'], fin), before.get(field))
+    return None if None in parts else (parts[0] + parts[1] - parts[2] * THOUSAND, why)
+
+
+def _as_filed(raw: dict, fin: dict | None, out: dict, filed: dict | None, years: dict[int, dict], below) -> dict | None:
+    """{'flows': {flow: {'value', 'why'}}, 'metrics': {code: {'value', 'marks', 'why'}}}:
+    an enterprise's figures left blank only because a check refused a line of
+    its income statement, struck on the amount the report files. Every other
+    rule for showing a figure holds. For the company page alone, which prints
+    them marked: `metrics` and `flows` of the record stay blank, and nothing
+    that ranks, averages, exports or audits reads these."""
+    base, wanted = out['base'], [k for k in AS_FILED if out['metrics'][k]['status'] == status.REPORT_ERROR and out['metrics'][k].get('refuted') == 'line']
+    if not base or not filed or not wanted:
+        return None
+    if base['kind'] == 'ttm':
+        flows, average = dict(out['flows']), out['average']
+    else:
+        flows, before = dict(years.get(base['year']) or {}), years.get(base['year'] - 1) or {}
+        average = {code: m._avg(flows.get(k), before.get(k)) for code, k in (('E', 'eq'), ('A', 'as'))}
+    found = {}
+    for name in {name for k in wanted for name in AS_FILED[k]} & set(out['refused_flows']):
+        if base['kind'] == 'ttm':
+            got = _twelve_as_filed(name, raw, fin, filed)
+        else:
+            line, key = FLOWS['industry'][name], str(base['year'])
+            cell = (filed.get(line) or {}).get(key) or {}
+            got = None if cell.get('v') is None else (cell['v'], [{'line': line, 'period': base['end'], 'reason': cell['reason']}])
+        flows[name] = got[0] if got else None
+        if got:
+            found[name] = {'value': got[0], 'why': got[1]}
+    if not found:
+        return None
+    struck, shown = metrics.company(flows, average), {}
+    for k in wanted:
+        why = [w for name in AS_FILED[k] if name in found for w in found[name]['why']]
+        judged = status.judge(k, struck[k], old=out['old'], negative_equity=k == 'roe' and below)
+        if why and judged['value'] is not None:
+            shown[k] = {'value': judged['value'], 'marks': judged['marks'], 'why': why}
+    return {'flows': found, 'metrics': shown}
+
+
+def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict], today: date, deduction: dict | None = None, filed: dict | None = None) -> dict | None:
     """The issuer's indicators over its twelve months.
 
     `fin` is the market's row (thousands, settled here), `years` the
     indicators of each full year already on the page: a year that stands for
-    the twelve months is that very column."""
+    the twelve months is that very column. `filed` (`filed_amounts`) is read
+    for `as_filed` alone."""
     if raw is None:
         return None
     fin = periods.settle(fin)
@@ -338,6 +408,7 @@ def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict]
             return 'line' if off & set(READS[kind][k]) else 'balance' if raw['annual'] and out['balance_refused'] and k in ON_BALANCE else None
         out['metrics'] = {k: {**status.judge(k, row.get(k), old=old, negative_equity=k == 'roe' and below, period=base is not None, refuted=refuted(k)), 'average': 'year'} for k in codes}
         out['refused_ends'] = _refused_ends(years, raw['end'], out['balance_refused'], raw.get('refused') or (), raw.get('unsettled') or ())
+        out['as_filed'] = _as_filed(raw, fin, out, filed, years, below) if kind != 'bank' else None
         return out
     flow = {k: raw['flows'].get(line) for k, line in FLOWS[kind].items()}
     for k, name in MARKET[kind].items():
@@ -364,6 +435,7 @@ def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict]
                                          negative_equity=k == 'roe' and below)
         out['metrics'][k]['average'] = how.get({'roe': 'E', 'roa': 'A', 'at': 'A', 'nim': 'IEA', 'yiea': 'IEA', 'yl': 'NL', 'cof': 'L', 'spr': 'NL', 'cor': 'GL'}.get(k))
     out.update(flows=counted, average=average, how=how, equity=equity, equity_below=below, assets=(raw['points'].get('A') or {}).get(raw['end']), balance_refused=equity is None, refused_ends=_refused_ends(years, raw['end'], equity is None, raw.get('refused') or (), raw.get('unsettled') or ()), one_off=unusual, deduction=taken)
+    out['as_filed'] = _as_filed(raw, fin, out, filed, years, below) if kind != 'bank' else None
     return out
 
 

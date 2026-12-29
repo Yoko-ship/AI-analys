@@ -149,6 +149,22 @@ def _on_last_balance(name: str, metric: dict, record: dict, day: str) -> dict | 
             'financial_period': record['end'], 'inputs': inputs}
 
 
+def _priced_as_filed(name: str, metric: dict, record: dict) -> dict | None:
+    """P/E or P/S on the amount a refused line files (`issuer_twelve._as_filed`),
+    under the rules of a published one; for the company page, beside a blank value."""
+    flow = next((f for code in _PRICED_ON[name][1] if (f := ((record.get('as_filed') or {}).get('flows') or {}).get(code))), None)
+    if flow is None or metric.get('status') == NOT_APPLICABLE:
+        return None
+    cap = (metric.get('inputs') or {}).get('issuer_market_cap')
+    if metric.get('calculation_status') in (*_NO_PRICE, 'DATA_CONFLICT'):
+        cap = None
+    value = cap / (flow['value'] * 1e6) if cap and flow['value'] > 0 else None
+    judged = status.judge(name, value, loss=flow['value'] < 0, old=record['old'])
+    if value is None and judged['status'] != status.LOSS:
+        return None
+    return {'value': judged['value'], 'marks': judged['marks'], 'why': flow['why'], 'period': record['base']}
+
+
 def _loss_over_revenue(multiples: dict[str, Any]) -> bool:
     """Whether P/E was held back only because the profit is out of proportion to
     the revenue, and that profit is a loss: a company with next to no sales may
@@ -183,6 +199,8 @@ def overlay(multiples: dict[str, Any], record: dict | None, fin: dict | None = N
             # A profit or revenue the site refuses is in no multiple either, whatever the market's row holds.
             if not at_date and balance['end'] == record['end'] and set(_PRICED_ON[name][1]) & set(record.get('refused_flows') or ()):
                 out[name] = _shown(metric, status.judge(name, None, refuted='line'), record['base'])
+                if filed := _priced_as_filed(name, metric, record):
+                    out[name]['as_filed'] = filed
                 continue
             refused, months, stale = at_date and refuses(record, balance['end']), base, old
             if not at_date and balance['end'] == record['end']:
@@ -203,6 +221,8 @@ def overlay(multiples: dict[str, Any], record: dict | None, fin: dict | None = N
         out[name] = {**_shown(metric, own, record['base'], own=True), 'average': own.get('average'), 'inputs': _inputs(name, record),
                      'status': 'ok' if own['value'] is not None else metric.get('status') if metric.get('value') is None else 'no_financials',
                      'calculation_status': 'CALCULATED' if own['value'] is not None else 'NO_DATA' if own['status'] == 'no_data' else 'NOT_MEANINGFUL'}
+        if filed := ((record.get('as_filed') or {}).get('metrics') or {}).get(code):
+            out[name]['as_filed'] = {**filed, 'period': record['base']}
     return out
 
 

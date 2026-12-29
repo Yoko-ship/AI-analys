@@ -162,3 +162,121 @@ def test_a_growth_that_cannot_be_struck_says_which_side_is_lacking(fin, kw, why)
 def test_a_bank_and_a_whole_year_have_no_growth_of_their_own():
     assert issuer_twelve.record('bank', REAL['HMKB']['read'], REAL['HMKB']['row'], {}, TODAY)['growth'] is None
     assert _grown(_sales(), end='2025-12-31', annual=True) is None
+
+
+# --------------------------------------------- figures on the amount a refused line files
+# December 2026: UZMK's P/E, ROE, ROA and net margin were blank because its profit of 2025 does not follow from its own lines.
+def _uzmk(**kw):
+    """The market's row of UZMK, thousands (Openinfo annual 6187, quarter 19077)."""
+    return {'year': 2026, 'quarter': 3, 'revenue': 5_430_335_106.0, 'net_income': 591_932_505.0,
+            'annual': {'year': 2025, 'quarter': 0, 'period_months': 12, 'revenue': 6_095_213_275.0, 'net_income': 284_061_318.0},
+            'prior': {'year': 2025, 'quarter': 3, 'revenue': 4_653_016_516.0, 'net_income': 188_850_389.0}, **kw}
+
+
+HALVES = {'E': {'2025-09-30': 6_000_000.0, '2026-09-30': 6_630_896.0}, 'A': {'2025-09-30': 13_000_000.0, '2026-09-30': 13_940_896.0}}
+
+
+def _recorded(ticker='UZMK', fin=None, reason=None, **kw):
+    """The record of an issuer whose recorded statement table has a refused line."""
+    import copy
+
+    from server.metrics import base
+    from tests import test_catalog_issuer_view as pages
+    table = copy.deepcopy(getattr(pages, ticker))
+    for line in table['rows'] if reason else ():
+        for cell in line['cells'].values():
+            if cell.get('quality') == 'blocked':
+                cell['reason'] = reason
+    return base.record_of(pages.recorded(ticker, table), raw(points=HALVES, **kw), fin or _uzmk())
+
+
+@pytest.fixture
+def on_the_day(monkeypatch):
+    from server.metrics import base
+    monkeypatch.setattr(base, 'today', lambda: TODAY)
+
+
+def test_a_refused_profit_is_counted_as_filed_apart_from_the_figures(on_the_day):
+    got = _recorded()
+    filed = got['as_filed']
+    assert filed['flows']['np']['value'] == pytest.approx(284_061.318 + 591_932.505 - 188_850.389)
+    assert filed['flows']['np']['why'] == [{'line': 'F2270', 'period': '2025-12-31', 'reason': 'SOURCE_NET_PROFIT_MISMATCH'}]
+    assert filed['metrics']['nm']['value'] == pytest.approx(9.9984, abs=1e-3)
+    assert filed['metrics']['roe']['value'] == pytest.approx(687_143.434 / 6_315_448 * 100)
+    assert filed['metrics']['roa']['value'] == pytest.approx(687_143.434 / 13_470_448 * 100)
+    # What every table, median and export reads is as it was.
+    assert got['refused_flows'] and got['flows']['np'] is None
+    for k in ('nm', 'roe', 'roa'):
+        assert (got['metrics'][k]['value'], got['metrics'][k]['status']) == (None, 'report_error')
+
+
+def test_a_refused_line_of_the_latest_report_is_replaced_in_the_same_way(on_the_day):
+    """QZSM, nine months of 2026: 6 403 562 before tax, no tax, 4 691 715 net."""
+    fin = _uzmk(revenue=682_158_199.0, net_income=4_691_715.0, annual={'year': 2025, 'revenue': 1_120_000_000.0, 'net_income': 1_019_000.0},
+                prior={'year': 2025, 'quarter': 3, 'revenue': 800_000_000.0, 'net_income': 900_000.0})
+    flow = _recorded('QZSM', fin)['as_filed']['flows']['np']
+    assert flow['value'] == pytest.approx(1_019 + 4_691.715 - 900) and flow['why'][0]['period'] == '2026-09-30'
+
+
+@pytest.mark.parametrize('case', [
+    {'reason': 'CONFLICTING_SOURCE_VALUES'},  # two filings differ: no amount is the filed one
+    {'mixed_months': True},  # what is taken off is not last year's period
+])
+def test_no_profit_as_filed_without_a_sure_amount_or_period(on_the_day, case):
+    got = _recorded(**case)
+    assert got['base']['kind'] == 'ttm' and 'np' not in ((got['as_filed'] or {}).get('flows') or {})
+
+
+@pytest.mark.parametrize('prior', [
+    None,
+    {'year': 2025, 'quarter': 2, 'net_income': 1.0, 'revenue': 1.0},
+    {'year': 2025, 'quarter': 3, 'revenue': 6_095_213_275.0, 'net_income': 284_061_318.0},  # the whole year in the column
+])
+def test_the_refused_year_itself_is_shown_as_filed_where_it_stands_for_the_months(on_the_day, prior):
+    got = _recorded(fin=_uzmk(prior=prior))
+    assert got['base'] == {'kind': 'last_year', 'year': 2025, 'end': '2025-12-31'}
+    assert got['as_filed']['flows']['np']['value'] == pytest.approx(284_061.318), 'never the year and part of the next one'
+    assert got['as_filed']['metrics']['nm']['value'] == pytest.approx(284_061.318 / 6_095_213.275 * 100)
+
+
+def test_a_balance_that_does_not_add_up_gives_no_return_as_filed(on_the_day):
+    from server.metrics import base
+    from tests import test_catalog_issuer_view as pages
+    got = base.record_of(pages.recorded('UZMK', pages.UZMK), raw(), _uzmk())['as_filed']
+    assert set(got['metrics']) == {'nm'}
+
+
+def test_a_sound_report_and_a_bank_have_nothing_as_filed():
+    assert issuer_twelve.record('industry', REAL['CBSK']['read'], REAL['CBSK']['row'], {}, TODAY).get('as_filed') is None
+    held = {**REAL['HMKB']['read'], 'held': {'2025': ['NP']}}
+    cell = {'NP': {'2025': {'v': 5.0, 'reason': 'LINE_CHECK_FAILED'}}}
+    assert issuer_twelve.record('bank', held, REAL['HMKB']['row'], {}, TODAY, filed=cell).get('as_filed') is None
+
+
+@pytest.mark.parametrize('annual,end', [(True, '2025-12-31'), (False, '2026-09-30')])
+def test_a_full_year_as_filed_stands_on_its_own_average(annual, end):
+    """The year itself is the latest report, or stands for twelve months that cannot be put together."""
+    years = {2024: {'eq': 5_900.0, 'as': 12_000.0, 'np': 348.0}, 2025: {'np': None, 'rev': 6_095.0, 'eq': 6_100.0, 'as': 14_000.0}}
+    fin = {'year': 2025, 'quarter': 0, 'net_income': 284_000.0} if annual else {'year': 2026, 'quarter': 3, 'net_income': 5.0, 'annual': {'year': 2025, 'net_income': 284_000.0}}
+    cell = {'F2270': {'2025': {'v': 284.0, 'reason': 'SOURCE_NET_PROFIT_MISMATCH'}}}
+    got = issuer_twelve.record('industry', raw(end=end, annual=annual, held={'2025': ['F2270']}), fin, years, TODAY, filed=cell)
+    assert got['base']['year'] == 2025 and got['metrics']['roe']['value'] is None
+    said = {k: x['value'] for k, x in got['as_filed']['metrics'].items()}
+    assert said == {'nm': pytest.approx(284 / 6_095 * 100), 'roe': pytest.approx(284 / 6_000 * 100), 'roa': pytest.approx(284 / 13_000 * 100)}
+
+
+def test_the_rules_for_a_shown_figure_hold_for_one_as_filed():
+    cell = {'F2270': {'2025': {'v': 90.0, 'reason': 'SOURCE_NET_PROFIT_MISMATCH'}}}
+    fin = _uzmk(revenue=20.0, net_income=30.0, annual={'year': 2025, 'revenue': 25.0, 'net_income': 90.0}, prior={'year': 2025, 'quarter': 3, 'revenue': 18.0, 'net_income': 10.0})
+    kw = dict(held={'2025': ['F2270']}, points={'E': {'2026-09-30': 9.0}, 'A': {'2026-09-30': 900.0}})
+    now = lambda today: issuer_twelve.record('industry', raw(**kw), fin, {}, today, filed=cell)['as_filed']['metrics']
+    assert 'nm' not in now(TODAY), 'a percentage beyond 300 compares nothing'
+    assert now(TODAY)['roa']['marks'] == [] and now(date(2028, 6, 1))['roa']['marks'] == ['old_report']
+
+
+def test_months_that_are_not_last_years_are_named_for_the_figure_as_filed():
+    part = lambda end, v: {'period_end': end, 'value': str(v), 'role': 'COMPARATIVE'}
+    ttm = {'value': '1', 'components': [part('2026-09-30', 9), part('2025-12-31', 100), part('2025-09-30', 200)]}
+    full = {'columns': [{'key': 'asof:2026-09-30'}, {'key': '2025'}], 'rows': [{'id': 'F2:010', 'cells': {'ttm:2026-09-30': ttm}}]}
+    got = issuer_twelve.read('X', 'industry', full, lambda *a, **k: {'columns': [], 'rows': []})
+    assert got['flows'] == {} and got['mixed_months'] is True

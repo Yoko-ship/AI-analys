@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { balanceStands, isCounted, isWarned, markedDisplay, markLabel, markReason, markReasons, periodLabel, periodShort, rankedMultiple, rowMetric, rowWarned, showWarnings, statusOf } from '../frontend/src/lib/metricMarks.js';
+import { balanceStands, filedDisplay, filedNote, isCounted, isWarned, markedDisplay, markLabel, markReason, markReasons, periodLabel, periodShort, rankedMultiple, rowMetric, rowWarned, showWarnings, statusOf } from '../frontend/src/lib/metricMarks.js';
 
 const TTM = { kind: 'ttm', year: 2026, end: '2026-09-30' };
 
@@ -154,4 +154,40 @@ test('the one-off and the old report carry ⚠ only while the owner has the warn
     assert.equal(rowWarned({ marks: { roe: { value: 5, status: 'old_report' } } }, ['pe']), false, 'only what the table shows');
     assert.equal(rowWarned({ roe: 5 }, ['roe']), false);
   } finally { showWarnings(false); }
+});
+
+// UZMK, December 2026: the profit of 2025 does not follow from its own lines, so P/E had been a dash alone.
+const WHY = { line: 'F2270', period: '2025-12-31', reason: 'SOURCE_NET_PROFIT_MISMATCH' };
+const FILED = { value: null, mark: 'report_error', marks: ['report_error'], refuted: 'line', period: TTM, as_filed: { value: 7.6499, marks: [], why: [WHY], period: TTM } };
+const filedAs = (over) => ({ ...FILED, as_filed: { ...FILED.as_filed, ...over } });
+
+test('a figure struck on a refused amount is printed with ≠, its months and its reason', () => {
+  const shown = filedDisplay(FILED, 2, '×', 'ru');
+  assert.deepEqual([shown.text, shown.note, shown.period], ['7,65×', null, '12 мес. до 09.2026']);
+  assert.match(shown.title, /прибыль до налога минус налог не равна чистой прибыли/);
+  assert.equal(filedDisplay(filedAs({ value: null, marks: ['loss'] }), 2, '×', 'ru').text, 'Убыток');
+  assert.equal(filedDisplay(filedAs({ value: 412, marks: ['over_100'] }), 2, '×', 'ru').text, '>100×');
+  assert.equal(filedDisplay(filedAs({ marks: ['old_report'] }), 2, '×', 'ru').note, 'Старый отчёт');
+  assert.equal(filedDisplay({ value: 5, mark: 'ok', marks: [], period: TTM }, 2, '×', 'ru'), null);
+  assert.equal(filedDisplay(null, 2, '×', 'ru'), null);
+});
+
+test('the note under a block names each report once and shows no code', () => {
+  assert.equal(filedNote([FILED, FILED, null, { value: 5, mark: 'ok' }], 'ru'),
+    '≠ В отчёте за 2025 год прибыль до налога минус налог не равна чистой прибыли. Посчитано по сумме из отчёта, в сравнении компаний не участвует.');
+  assert.equal(filedNote([{ value: 5, mark: 'ok' }], 'ru'), null);
+  const two = filedAs({ why: [{ line: 'F2010', period: '2026-09-30', reason: 'SOURCE_GROSS_PROFIT_MISMATCH' }, WHY, { ...WHY, period: '2024-12-31', reason: 'A_REASON_ADDED_LATER' }] });
+  assert.match(filedNote([two, FILED], 'ru'), /за 9 месяцев 2026 выручка минус себестоимость.*за 2025 год прибыль.*за 2024 год строки/);
+  for (const lang of ['uz', 'en']) {
+    const text = filedNote([two], lang);
+    assert.match(text, /^≠ .*2026.*2025/);
+    assert.doesNotMatch(text, /[а-яё{}_]|F2/i);
+  }
+});
+
+test('a figure as filed is counted, ranked and warned of nowhere', () => {
+  assert.equal(isCounted(FILED), false);
+  assert.equal(rankedMultiple(FILED), null);
+  assert.equal(isWarned(FILED), false);
+  assert.equal(markedDisplay(FILED, 2, '×', 'ru').text, '—', 'the tables keep their dash');
 });
