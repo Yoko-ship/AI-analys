@@ -182,3 +182,38 @@ test('turnover and ROCE stand on the unified twelve months, with an old report m
   await expect(fresh).not.toContainText('Старый отчёт');
   await expect(old).toContainText('Старый отчёт');
 });
+
+test('a bank shows no gross profit, on screen, in the order and in the file', async ({ page }) => {
+  const rows = await openBoard(page, ['finGross', 'finNet'], 'light', 'tests/fixtures/bank_gross_profit.json');
+  const row = ticker => rows.filter({ has: page.getByText(ticker, { exact: true }) });
+  const column = await page.locator('.market-table thead th').evaluateAll(all => all.findIndex(th => th.dataset.sortKey === 'finGross'));
+  const gross = ticker => row(ticker).locator('td').nth(column);
+  for (const ticker of ['HMKB', 'HMKBP']) {
+    await expect(gross(ticker)).toHaveText('н/п');
+    await expect(gross(ticker).locator('[title]')).toHaveAttribute('title', /банк.*валовой прибыли/i);
+    await expect(row(ticker).locator('td').nth(column + 1)).toContainText(/1[,.]5\s*трлн/);
+  }
+  await expect(gross('UZTL')).toContainText(/3[,.]5\s*трлн/);
+  await expect(gross('UZTL')).toContainText('2026 Q3');
+
+  const header = page.locator('.market-table th[data-sort-key="finGross"]');
+  for (const order of ['descending', 'ascending']) {
+    for (let i = 0; i < 3 && await header.getAttribute('aria-sort') !== order; i += 1) await header.click({ position: { x: 4, y: 4 } });
+    await expect(header).toHaveAttribute('aria-sort', order);
+    await expect(rows.first()).toContainText('UZTL');
+  }
+
+  const [download] = await Promise.all([
+    page.waitForEvent('download'), page.getByRole('button', { name: /Экспорт CSV/ }).click(),
+  ]);
+  const lines = (await readDownload(download)).split(/\r?\n/);
+  const at = lines.find(line => line.startsWith('Тикер;')).split(';').indexOf('Валовая прибыль');
+  const cell = ticker => lines.find(line => line.startsWith(`${ticker};`)).split(';')[at];
+  expect([cell('HMKB'), cell('HMKBP'), cell('UZTL')]).toEqual(['', '', '3543961536000']);
+
+  await header.locator('.term-info-btn').click();
+  const tip = page.getByRole('tooltip');
+  await expect(tip).toContainText('банк');
+  await expect(tip).toContainText('«н/п»');
+  await expect(tip).not.toContainText('финансовых компаний');
+});

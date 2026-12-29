@@ -25,6 +25,7 @@ import reports_catalog as catalog_store
 import catalogue.facts as catalogue_facts
 import json
 import catalogue.fields as catalogue_fields
+import catalogue.organization as catalogue_organization
 import catalogue.market_store as catalogue_market_store
 import catalogue.ratios as catalogue_ratios
 import catalogue.refresh as catalogue_refresh
@@ -249,6 +250,41 @@ def _audit_what_it_filled(refresh: asyncio.Future) -> None:
         audit_jobs._schedule_audit("refresh:financials")
 
 
+def _share_family(ticker: str) -> tuple[str, str]:
+    """A ticker and the issuer's other share class."""
+    return ticker, ticker[:-1] if ticker.endswith("P") else f"{ticker}P"
+
+
+def _without_bank_gross(financials: dict[str, dict], records: dict[str, dict]) -> dict[str, dict]:
+    """The rows with no gross profit where the form files none, each naming its form.
+
+    A bank's row holds «Чистый доход до операционных расходов» in that field: the
+    catalogue names it so, the market's column is «Валовая прибыль». A row stored
+    without its form is known by the issuer's record or its other filings. Blocking.
+    """
+    def has_gross(row: dict[str, Any]) -> bool:
+        return any((part or {}).get("gross_profit") is not None for part in (row, row.get("annual"), row.get("prior")))
+
+    forms = {t: row.get("org_type") or ("bank" if (records.get(t) or {}).get("kind") == "bank" else None)
+             for t, row in financials.items()}
+    unknown = [t for t, form in forms.items() if not form and has_gross(financials[t])]
+    if unknown:
+        try:
+            filed = catalogue_organization.filing_org_types({c for t in unknown for c in _share_family(t)})
+        except Exception:  # noqa: BLE001 — the other figures do not depend on the form
+            http.logger.exception("statement forms unavailable")
+            filed = {}
+        forms.update({t: next((filed[c] for c in _share_family(t) if filed.get(c)), None) for t in unknown})
+    out = {}
+    for t, row in financials.items():
+        row = {**row, "org_type": forms[t]} if forms[t] else row
+        if str(forms[t]).lower() in catalogue_organization.BANK_FORMS:
+            row = {**row, "gross_profit": None,
+                   **{part: {**row[part], "gross_profit": None} for part in ("annual", "prior") if row.get(part)}}
+        out[t] = row
+    return out
+
+
 @router.get("/api/market/financials")
 async def api_market_financials(ticker: str | None = None) -> dict[str, Any]:
     """Return cached NSBU headline indicators per ticker: {ticker: {...}}.
@@ -287,14 +323,11 @@ async def api_market_financials(ticker: str | None = None) -> dict[str, Any]:
         return out
 
     records = await loop.run_in_executor(None, unified_base.read) if switches.unified() else {}
+    financials = await loop.run_in_executor(None, _without_bank_gross, financials, records)
     financials = {ticker: _with_companions(checked.market_row(row, records.get(ticker))) for ticker, row in financials.items()}
     if ticker:
-        requested = ticker.strip().upper()
-        sibling = requested[:-1] if requested.endswith("P") else f"{requested}P"
-        financials = {
-            key: value for key, value in financials.items()
-            if str(key).upper() in {requested, sibling}
-        }
+        family = _share_family(ticker.strip().upper())
+        financials = {key: value for key, value in financials.items() if str(key).upper() in family}
     return http._json_safe({
         "ok": True,
         "count": len(financials),

@@ -11,6 +11,8 @@ import { finFieldCoverage, finFieldPeriod, finPeriodCoverage, marketRowDay } fro
 import { dealsTime, fromEarlierSession, largestTrade, marketVolumeShare, rangeTime } from "../../lib/marketVolume.js";
 import { MarketChangeBadge } from "../../shared/MarketChangeBadge.jsx";
 import { ratioCalculationDescription, ratioUnavailableLabel } from './ratioCalculation.js';
+// Statement forms with no gross-profit line, as `BANK_FORMS` in catalogue/organization.py.
+const BANK_FORMS = new Set(["bank", "microfinance_bank", "microbank", "microfinance", "mfo"]);
 export function createMarketCells({
   lang,
   finOf,
@@ -351,11 +353,13 @@ export function createMarketCells({
         return share === null ? "—" : share === 0 ? "0%" : `${formatRatio(share, 2, lang)}%`;
       })()}</td>,
     finRevenue: row => finCell(row, "revenue"),
-    // Bank/insurer/fund filings have no gross-profit or operating-income
-    // lines (their reporting form differs) — when the issuer's top line IS
-    // published but the form carries no such line, say "not applicable"
-    // instead of an ambiguous dash.
-    finGross: row => finCell(row, "gross_profit", {
+    // Some forms have no gross-profit or operating-income line — when the
+    // issuer's top line IS published but the form carries no such line, say
+    // "not applicable" instead of an ambiguous dash. A bank's form never has
+    // gross profit, whatever else of the filing was read.
+    finGross: row => BANK_FORMS.has(finOf(row.ticker)?.org_type) ? <td className="num">
+        <span className="cell-status" title={lang === "en" ? "The bank report has no gross-profit line" : lang === "uz" ? "Bank hisobotida yalpi foyda qatori yo‘q" : "В банковской отчётности нет строки валовой прибыли"}>{naLabel()}</span>
+      </td> : finCell(row, "gross_profit", {
       naWhenTopLine: true
     }),
     finCash: row => finCell(row, "cash"),

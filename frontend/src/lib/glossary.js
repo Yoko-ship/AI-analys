@@ -160,9 +160,9 @@ export const TERMS = {
     uz: { term: "Tushum", def: "Davr davomida tovar va xizmatlar sotuvidan olingan barcha mablag‘, xarajatlar chegirilgunga qadar — foyda hisobotining birinchi qatori. Emitentning openinfo.uz’dagi oshkor qilinishidan olinadi; davr son ostida yozilgan, chunki emitentlarda u chorak, yarim yil yoki yil bo‘lishi mumkin." },
   },
   finGross: {
-    ru: { term: "Валовая прибыль", def: "Выручка минус себестоимость проданного, до операционных и прочих расходов. У банков и финансовых компаний этой строки в отчётности нет — там стоит «н/д», а не ноль." },
-    en: { term: "Gross profit", def: "Revenue less cost of sales, before operating and other expenses. Banks and financial companies do not report this line at all — those cells read «n/a», not zero." },
-    uz: { term: "Yalpi foyda", def: "Tushumdan sotilgan mahsulot tannarxi ayirilgani, operatsion va boshqa xarajatlargacha. Banklar va moliya kompaniyalarida bu qator hisobotda yo‘q — u yerda nol emas, «ma’lumot yo‘q» turadi." },
+    ru: { term: "Валовая прибыль", def: "Выручка минус себестоимость проданного, до операционных и прочих расходов. У банков и микрофинансовых организаций этой строки в отчётности нет — там стоит «н/п», а не ноль." },
+    en: { term: "Gross profit", def: "Revenue less cost of sales, before operating and other expenses. Banks and microfinance organisations do not report this line at all — those cells read «n/a», not zero." },
+    uz: { term: "Yalpi foyda", def: "Tushumdan sotilgan mahsulot tannarxi ayirilgani, operatsion va boshqa xarajatlargacha. Banklar va mikromoliya tashkilotlarida bu qator hisobotda yo‘q — u yerda nol emas, «t/e» turadi." },
   },
   finOperating: {
     ru: { term: "Операционный доход", def: "Прибыль от основной деятельности: валовая прибыль минус коммерческие и административные расходы, без учёта процентов и налогов." },

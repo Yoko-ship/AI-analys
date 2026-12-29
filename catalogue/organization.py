@@ -45,6 +45,11 @@ _FORM_KINDS = {
     "investment_fund": FUND,
 }
 
+# The bank form and the microfinance form laid out like it. Neither has a line for
+# cost of sales or gross profit, though the stored row keeps line 6, net income
+# before operating expenses, under that name.
+BANK_FORMS = frozenset(form for form, kind in _FORM_KINDS.items() if kind in (BANK, FINANCIAL))
+
 _ORG_TYPE_IN_URL = re.compile(r"[?&]org_type=([a-z_]+)", re.IGNORECASE)
 
 # Legal-name evidence. Uzbek names are written with several apostrophes
