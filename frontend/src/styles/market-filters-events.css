@@ -462,6 +462,13 @@
    the area around it takes the thumb. */
 .term-info-btn.market-filed-mark { width: 18px; height: 14px; margin: 0; color: var(--warn, #f59e0b); font-size: 13px; font-weight: 700; line-height: 1; opacity: 1; }
 .term-info-btn.market-filed-mark::before { width: auto; height: auto; inset: -10px -13px; border: 0; pointer-events: auto; }
+/* A figure that tells how it was struck, on «Рынок», in the side card and on the company page: the look of
+   the figure itself, a dotted line under it, and around it the room a thumb needs. */
+.figure-info { position: relative; display: inline; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: inherit; cursor: help; user-select: text; -webkit-user-select: text; text-decoration: underline dotted color-mix(in srgb, currentColor 45%, transparent); text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.figure-info::before { content: ''; position: absolute; inset: -8px -6px; }
+.figure-info:hover, .figure-info[aria-expanded="true"] { text-decoration-color: currentColor; }
+.figure-info:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 3px; }
+.figure-info:has(> .cell-status) { text-decoration: none; }
 .market-table td.num .fin-cell-period.metric-warning--loss_making { color: var(--danger, #ef4444); }
 .range-help-icon {
   display: inline-flex;

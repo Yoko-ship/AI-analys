@@ -369,9 +369,8 @@ function MarketView({
     priceToPar,
     changeOver,
     mktCapOf,
-    peOf,
-    pbOf,
     multipleOf,
+    multiplesOf,
     technical:technical.data
   });
   const { startExport, exporting, exportError } = useMarketExport({ type, prepareExport:() => technicalEnabled && technicalNeeded && technical.status !== 'ready' ? Promise.reject(new Error('Technical data unavailable')) : prepareExport(), exportCsv });

@@ -120,7 +120,7 @@ def _refused(name: str, rec: dict) -> bool:
     return bool(rec.get('balance_refused')) if name in AT_DATE else bool(_FLOWS[name] & set(rec.get('refused_flows') or ()))
 
 
-_GONE = ('withheld', 'note', 'limitation_reason', 'audit_metric', 'computed', 'base_period', 'financial_period', 'average')
+_GONE = ('withheld', 'note', 'limitation_reason', 'audit_metric', 'computed', 'base_period', 'financial_period', 'average', 'parts')
 
 
 def _shown(metric: dict, judged: dict, inputs: dict) -> dict:

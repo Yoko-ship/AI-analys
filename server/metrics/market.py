@@ -40,10 +40,10 @@ _OLD_METHOD = frozenset({'raw_result', 'numerator_value', 'annualised_net_income
 _ABOVE_BELOW = {'roe': ('NP', 'np', 'E'), 'roa': ('NP', 'np', 'A'), 'net_margin': ('NP', 'np', None)}
 
 
-def _inputs(name: str, record: dict) -> dict[str, float]:
-    """What the record divided, in sums; nothing for a full year, whose column shows it."""
-    flows, (bank, company, under) = record.get('flows') or {}, _ABOVE_BELOW[name]
-    below = (record.get('average') or {}).get(under) if under else flows.get('rev')
+def _inputs(name: str, flows: dict, average: dict) -> dict[str, float]:
+    """What the record divided, in sums."""
+    bank, company, under = _ABOVE_BELOW[name]
+    below = average.get(under) if under else flows.get('rev')
     found = {'net_income_12m': flows.get(bank, flows.get(company)), f"average_{'equity' if under == 'E' else 'assets'}" if under else 'revenue_12m': below}
     return {k: v * 1e6 for k, v in found.items() if v is not None}
 
@@ -162,7 +162,8 @@ def _priced_as_filed(name: str, metric: dict, record: dict) -> dict | None:
     judged = status.judge(name, value, loss=flow['value'] < 0, old=record['old'])
     if value is None and judged['status'] != status.LOSS:
         return None
-    return {'value': judged['value'], 'marks': judged['marks'], 'why': flow['why'], 'period': record['base']}
+    return {'value': judged['value'], 'marks': judged['marks'], 'why': flow['why'], 'period': record['base'],
+            'inputs': {'issuer_market_cap': cap, _PRICED_ON[name][2]: flow['value'] * 1e6}, **_told_parts(flow.get('parts'))}
 
 
 def _loss_over_revenue(multiples: dict[str, Any]) -> bool:
@@ -218,11 +219,77 @@ def overlay(multiples: dict[str, Any], record: dict | None, fin: dict | None = N
         if own is None:  # margins are for all but banks (ТЗ §4), as in the catalogue and the comparison
             out[name] = {**_shown(metric, _judge(name, {'status': NOT_APPLICABLE}, False), record['base'], own=True), 'status': NOT_APPLICABLE, 'calculation_status': 'NOT_APPLICABLE', 'inputs': {}}
             continue
-        out[name] = {**_shown(metric, own, record['base'], own=True), 'average': own.get('average'), 'inputs': _inputs(name, record),
+        out[name] = {**_shown(metric, own, record['base'], own=True), 'average': own.get('average'), 'inputs': _inputs(name, _flows(record), record.get('average') or record.get('year_average') or {}),
                      'status': 'ok' if own['value'] is not None else metric.get('status') if metric.get('value') is None else 'no_financials',
                      'calculation_status': 'CALCULATED' if own['value'] is not None else 'NO_DATA' if own['status'] == 'no_data' else 'NOT_MEANINGFUL'}
         if filed := ((record.get('as_filed') or {}).get('metrics') or {}).get(code):
-            out[name]['as_filed'] = {**filed, 'period': record['base']}
+            used, parts = record['as_filed'].get('used') or {}, ((record['as_filed'].get('flows') or {}).get('np') or {}).get('parts')
+            out[name]['as_filed'] = {**filed, 'period': record['base'], 'inputs': _inputs(name, used, used), **_told_parts(parts)}
+    return {name: _with_parts(name, metric, fin) for name, metric in out.items()}
+
+
+def _told_parts(parts: list[float] | None) -> dict:
+    return {'parts': [round(part * 1e6) for part in parts]} if parts else {}
+
+
+# The amounts a metric is struck on, by their names in its inputs (`warned` names a year's own differently): above, below, times.
+_DIVIDED = {
+    'pe': (('issuer_market_cap',), ('ttm_net_income', 'net_income'), 1), 'ps': (('issuer_market_cap',), ('ttm_revenue', 'revenue'), 1),
+    'pb': (('issuer_market_cap',), ('ending_equity',), 1), 'bvps': (('ending_equity',), ('total_issuer_shares_outstanding',), 1),
+    'roe': (('net_income_12m',), ('average_equity',), 100), 'roa': (('net_income_12m',), ('average_assets',), 100),
+    'net_margin': (('net_income_12m',), ('revenue_12m',), 100), 'equity_assets': (('ending_equity',), ('ending_assets',), 100),
+}
+# The flow whose twelve months are told part by part, and its name in the inputs.
+_SUMMED = {'pe': ('net_income', 'ttm_net_income'), 'ps': ('revenue', 'ttm_revenue'), **dict.fromkeys(FROM_RECORD, ('net_income', 'net_income_12m'))}
+_BELOW_ZERO = frozenset({status.LOSS, status.NEGATIVE_EQUITY, status.NEGATIVE_AVERAGE})
+
+
+def _with_parts(name: str, metric: Any, fin: dict | None) -> Any:
+    """The metric with the year, this year's months and last year's behind its flow,
+    where the market's row holds them and they make the very amount it was struck on."""
+    if name not in _SUMMED or not isinstance(metric, dict) or (metric.get('period') or {}).get('kind') != 'ttm':
+        return metric
+    field, said = _SUMMED[name]
+    parts = [(row or {}).get(field) for row in ((fin or {}).get('annual'), fin, (fin or {}).get('prior'))]
+    if None in parts or fundamentals.twelve_month_flows(fin, (field,))['methods'].get(field) != 'ttm':
+        return metric
+
+    def told(shown: dict) -> dict:
+        used = (shown.get('inputs') or {}).get(said)
+        made = used is not None and 'parts' not in shown and math.isclose(parts[0] + parts[1] - parts[2], used, rel_tol=1e-6, abs_tol=1e3)
+        return {**shown, 'parts': [round(part) for part in parts]} if made else shown
+    metric = told(metric)
+    return {**metric, 'as_filed': told(metric['as_filed'])} if metric.get('as_filed') else metric
+
+
+def _calc(name: str, shown: dict) -> list[int] | None:
+    """[above, below] in whole sums (shares under BVPS) of a figure a page shows, or
+    of a loss or a negative equity it names. None where the amounts at hand do not
+    give that figure back: the page then says nothing of how it was struck."""
+    above, below, times = _DIVIDED[name]
+    given = shown.get('inputs') or {}
+    over, under = (next((given[k] for k in names if given.get(k) is not None), None) for names in (above, below))
+    if over is None or under is None:
+        return None
+    value, marks = shown.get('value'), shown.get('marks') or ()
+    if value is None and status.INCOMPARABLE in marks:
+        value = shown.get('computed')
+    stands = under < 0 and bool(_BELOW_ZERO & set(marks)) if value is None else bool(under) and math.isclose(over / under * times, value, rel_tol=1e-6, abs_tol=1e-9)
+    return [round(over), round(under)] if stands else None
+
+
+def calculated(row: dict[str, Any]) -> dict[str, Any]:
+    """A row of the market with the two amounts behind each figure (`calc`), its last
+    step: after the auditor and an earlier year's figure have had their say."""
+    out = dict(row)
+    for name in _DIVIDED:
+        metric = row.get(name)
+        if not isinstance(metric, dict) or not metric.get('mark'):
+            continue
+        if calc := _calc(name, metric):
+            out[name] = metric = {**metric, 'calc': calc}
+        if metric.get('as_filed') and (calc := _calc(name, metric['as_filed'])):
+            out[name] = {**metric, 'as_filed': {**metric['as_filed'], 'calc': calc}}
     return out
 
 

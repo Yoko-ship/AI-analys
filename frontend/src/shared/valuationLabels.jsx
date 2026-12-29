@@ -182,6 +182,9 @@ const outlierTitle = (metric, digits, suffix, lang) => [
   metric.note,
 ].filter(Boolean).join(" · ");
 
+// A row of a company without a listed security.
+const noSecuritiesLabel = (lang) => (lang === "ru" ? "нет бумаг" : lang === "uz" ? "qog'oz yo'q" : "no securities");
+
 function RangeHelpIcon({ title }) {
   return <span className="range-help-icon" role="img" tabIndex={0} title={title} aria-label={title}>?</span>;
 }
@@ -207,4 +210,4 @@ const lossTitle = (metric, digits, suffix, lang) => [
   metric.note,
 ].filter(Boolean).join(" · ");
 
-export { RangeHelpIcon, incompleteIssuerCapAvailability, lossLabel, lossTitle, multipleStatusText, notApplicableTitle, outlierLabel, outlierTitle };
+export { RangeHelpIcon, incompleteIssuerCapAvailability, lossLabel, lossTitle, multipleStatusText, noSecuritiesLabel, notApplicableTitle, outlierLabel, outlierTitle };

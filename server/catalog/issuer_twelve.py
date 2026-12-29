@@ -308,9 +308,9 @@ def filed_amounts(co: m.Issuer) -> dict[str, dict[str, dict]]:
     return {code: {key.removeprefix('asof:'): cell for key, cell in zip(co.grid['keys'], row) if cell} for code, row in co.filed.items()}
 
 
-def _twelve_as_filed(name: str, raw: dict, fin: dict | None, filed: dict) -> tuple[float, list[dict]] | None:
-    """(millions, [what was refused in it]) of a flow over the twelve months: the
-    year, this year's months and less last year's, a refused part at the amount
+def _twelve_as_filed(name: str, raw: dict, fin: dict | None, filed: dict) -> tuple[float, list[dict], list[float]] | None:
+    """(millions, [what was refused in it], those three parts) of a flow over the twelve months:
+    the year, this year's months and less last year's, a refused part at the amount
     its report files. None where a part is not known, or where last year's
     months are not that period (`periods.settle`, `_not_last_years_months`)."""
     latest = date.fromisoformat(raw['end'])
@@ -327,12 +327,23 @@ def _twelve_as_filed(name: str, raw: dict, fin: dict | None, filed: dict) -> tup
         cell = (filed.get(line) or {}).get(key) or {}
         why.append({'line': line, 'period': end, 'reason': cell.get('reason')})
         return cell.get('v')
-    parts = (part(year, f'{year}-12-31', annual if annual.get('year') == int(year) else {}), part(raw['end'], raw['end'], fin), before.get(field))
-    return None if None in parts else (parts[0] + parts[1] - parts[2] * THOUSAND, why)
+    parts = [part(year, f'{year}-12-31', annual if annual.get('year') == int(year) else {}), part(raw['end'], raw['end'], fin), before.get(field)]
+    if None in parts:
+        return None
+    parts[2] *= THOUSAND
+    return parts[0] + parts[1] - parts[2], why, parts
+
+
+def _year_average(year: dict, before: dict, alone: bool = False) -> dict[str, float]:
+    """Equity and assets of a full year against the one before it; the year's own
+    closing balance only where it may stand `alone`."""
+    found = {code: (year.get(own, year.get(code)), before.get(own, before.get(code))) for code, own in (('E', 'eq'), ('A', 'as'))}
+    return {code: m._avg(*pair) for code, pair in found.items() if pair[0] is not None and (alone or pair[1] is not None)}
 
 
 def _as_filed(raw: dict, fin: dict | None, out: dict, filed: dict | None, years: dict[int, dict], below) -> dict | None:
-    """{'flows': {flow: {'value', 'why'}}, 'metrics': {code: {'value', 'marks', 'why'}}}:
+    """{'flows': {flow: {'value', 'why', 'parts' of twelve months}}, 'metrics': {code: {'value', 'marks', 'why'}},
+    'used': the flows and average balances the metrics were struck on}:
     an enterprise's figures left blank only because a check refused a line of
     its income statement, struck on the amount the report files. Every other
     rule for showing a figure holds. For the company page and «Рынок» (its file
@@ -345,7 +356,7 @@ def _as_filed(raw: dict, fin: dict | None, out: dict, filed: dict | None, years:
         flows, average = dict(out['flows']), out['average']
     else:
         flows, before = dict(years.get(base['year']) or {}), years.get(base['year'] - 1) or {}
-        average = {code: m._avg(flows.get(k), before.get(k)) for code, k in (('E', 'eq'), ('A', 'as'))}
+        average = _year_average(flows, before, alone=True)
     found = {}
     for name in {name for k in wanted for name in AS_FILED[k]} & set(out['refused_flows']):
         if base['kind'] == 'ttm':
@@ -353,10 +364,10 @@ def _as_filed(raw: dict, fin: dict | None, out: dict, filed: dict | None, years:
         else:
             line, key = FLOWS['industry'][name], str(base['year'])
             cell = (filed.get(line) or {}).get(key) or {}
-            got = None if cell.get('v') is None else (cell['v'], [{'line': line, 'period': base['end'], 'reason': cell['reason']}])
+            got = None if cell.get('v') is None else (cell['v'], [{'line': line, 'period': base['end'], 'reason': cell['reason']}], None)
         flows[name] = got[0] if got else None
         if got:
-            found[name] = {'value': got[0], 'why': got[1]}
+            found[name] = {'value': got[0], 'why': got[1], **({'parts': got[2]} if got[2] else {})}
     if not found:
         return None
     struck, shown = metrics.company(flows, average), {}
@@ -365,7 +376,8 @@ def _as_filed(raw: dict, fin: dict | None, out: dict, filed: dict | None, years:
         judged = status.judge(k, struck[k], old=out['old'], negative_equity=k == 'roe' and below)
         if why and judged['value'] is not None:
             shown[k] = {'value': judged['value'], 'marks': judged['marks'], 'why': why}
-    return {'flows': found, 'metrics': shown}
+    used = {**{k: flows.get(k) for k in ('np', 'rev')}, **{k: average.get(k) for k in ('E', 'A')}}
+    return {'flows': found, 'metrics': shown, 'used': {k: v for k, v in used.items() if v is not None}}
 
 
 def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict], today: date, deduction: dict | None = None, filed: dict | None = None) -> dict | None:
@@ -393,6 +405,7 @@ def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict]
         row = _with_margin(kind, years.get(base['year'], {}) if base else {}, base, fin, off)
         out['refused_flows'] = [k for k, line in FLOWS[kind].items() if line in off]
         out['year_flows'] = {k: row[k] for k in ('NP', 'np', 'rev') if row.get(k) is not None}
+        out['year_average'] = _year_average(row, years.get(base['year'] - 1) or {}) if base else {}
         # The latest balance itself, whatever year the profit is of.
         last = (years.get(latest.year) or {}) if raw['annual'] else {'E': equity, 'A': (raw['points'].get('A') or {}).get(raw['end'])}
         out['balance_refused'] = bool(last) and last.get('eq', last.get('E')) is None

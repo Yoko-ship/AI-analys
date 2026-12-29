@@ -211,10 +211,11 @@ def test_a_stored_answer_that_may_be_wrong_is_not_served(source, monkeypatch, ch
     assert cap() == 2e9
 
 
-def test_an_answer_stored_before_figures_as_filed_is_not_served(source, monkeypatch):
-    """The company page would show UZMK's blanks for a quarter of an hour after the release."""
+@pytest.mark.parametrize("before", ["unified-4", "unified-5"])
+def test_an_answer_stored_before_a_figure_was_added_is_not_served(source, monkeypatch, before):
+    """The pages would show UZMK's blanks («unified-4»), or figures without their calculation («unified-5»), for a quarter of an hour after the release."""
     now = multiples._SHAPE
-    monkeypatch.setattr(multiples, "_SHAPE", "unified-4")
+    monkeypatch.setattr(multiples, "_SHAPE", before)
     cap()
     multiples.clear()
     source.price = 2000.0

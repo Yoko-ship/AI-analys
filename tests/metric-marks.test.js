@@ -22,6 +22,24 @@ test('every status has a reason in every language and none shows a code or a tem
   assert.match(markReason({ refuted: 'balance' }, 'report_error', 'ru'), /Баланс/);
 });
 
+test('a reason names the year of a profit that is not of the last twelve months', () => {
+  // BECM: the latest profit is of 2024, and the reason spoke of «последние 12 месяцев».
+  const of = (status, lang, period) => markReasons({ value: null, mark: status, marks: [status], period }, lang);
+  for (const kind of ['last_year', 'year']) {
+    const year = { kind, year: 2024, end: '2024-12-31' };
+    assert.equal(of('loss', 'ru', year), 'За 2024 год у компании убыток, поэтому P/E не считается.');
+    assert.equal(of('loss', 'uz', year), '2024-yilda kompaniya zarar ko‘rgan, shuning uchun P/E hisoblanmaydi.');
+    assert.equal(of('loss', 'en', year), 'The company made a loss in 2024, so there is no P/E.');
+    assert.match(of('over_100', 'ru', year), /^Прибыль за 2024 год очень мала/);
+    assert.match(of('over_100', 'uz', year), /^2024-yil foydasi narxga nisbatan juda kichik/);
+    assert.match(of('over_100', 'en', year), /^Profit for 2024 is very small/);
+  }
+  for (const period of [TTM, null]) {
+    assert.match(of('loss', 'ru', period), /^За последние 12 месяцев у компании убыток/);
+    assert.match(of('over_100', 'ru', period), /^Прибыль за 12 месяцев очень мала/);
+  }
+});
+
 test('a figure with two marks gives both reasons once', () => {
   const text = markReasons({ value: 250, status: 'over_100', marks: ['over_100', 'old_report'] }, 'ru');
   assert.equal(text.split('Прибыль за 12 месяцев').length, 2);
@@ -197,7 +215,8 @@ test('the file of the table carries the figure its cell shows', () => {
   // UZIR, December 2026: ROE was blank in the file of «Рынок» while the company page had 0,02 ≠.
   assert.equal(exportedMultiple(filedAs({ value: 0.02 })), 0.02);
   assert.equal(exportedMultiple({ ...filedAs({ value: 0.02 }), value: 5.5, mark: 'sound_year' }), 0.02);
-  assert.equal(exportedMultiple(filedAs({ value: 412, marks: ['over_100'] })), null);
+  assert.equal(exportedMultiple(filedAs({ value: 412, marks: ['over_100'] })), 412, 'the note beside it says >100×');
+  assert.equal(exportedMultiple({ value: 612.4, mark: 'over_100', marks: ['over_100'] }), 612.4);
   assert.equal(exportedMultiple(filedAs({ value: null, marks: ['loss'] })), null);
   assert.equal(exportedMultiple({ value: 23.41, mark: 'old_report', marks: ['old_report'], period: TTM }), 23.41);
   assert.equal(exportedMultiple({ value: null, mark: 'report_error', marks: ['report_error'] }), null);

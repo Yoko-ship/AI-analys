@@ -1,4 +1,4 @@
-import { periodLabel } from '../../lib/metricMarks.js';
+import { markedDisplay, markLabel, markReasons, periodLabel } from '../../lib/metricMarks.js';
 
 const LABELS = {
   current_ratio: ['Текущая ликвидность', 'Joriy likvidlik', 'Current ratio'],
@@ -61,4 +61,24 @@ export function ratioCalculationDescription(field, calculation, lang) {
       'Amounts in thousand UZS; assets averaged over the period.') : pick('Суммы — тыс. сум, баланс на конец периода.', 'Summalar — ming so‘m, davr oxiridagi balans.',
       'Amounts in thousand UZS; closing balance.'), basis, coefficient,
   ].filter(Boolean).join(' ');
+}
+
+const LIQUIDITY = new Set(['current_ratio', 'quick_ratio']);
+/** Why a bank has no liquidity ratio; empty for any other coefficient. */
+export const bankLiquidityReason = (field, form, lang) => !LIQUIDITY.has(field) || form !== 'bank' ? '' : [
+  'Банковский баланс не делится на текущие и долгосрочные активы — коэффициент ликвидности на нём не определён',
+  "Bank balansi joriy va uzoq muddatli aktivlarga bo'linmaydi — likvidlik koeffitsiyenti aniqlanmaydi",
+  'The bank balance is not split into current and non-current assets — no liquidity ratio is defined on it'][languageIndex(lang)];
+
+/** The coefficient as the unified calculation marks it, null where it does not. */
+export const markedRatio = (calculation, digits, suffix, lang) =>
+  markedDisplay(calculation?.mark ? { ...calculation, period: calculation.twelve } : null, digits, suffix, lang);
+
+/** What the file says beside a coefficient: why the cell is empty, or what is wrong with its figure. */
+export function ratioNote(field, value, calculation, form, lang) {
+  const own = markedRatio(calculation, 2, '', lang);
+  if (own) return [own.note || (own.missing && own.text), markReasons(calculation, lang)].filter(Boolean).join('. ');
+  if (Number.isFinite(value)) return '';
+  return (ratioUnavailableLabel(calculation, lang) && ratioCalculationDescription(field, calculation, lang))
+    || bankLiquidityReason(field, form, lang) || markLabel('no_data', lang);
 }

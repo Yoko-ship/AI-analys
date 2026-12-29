@@ -1,5 +1,7 @@
 import { signedFixed } from "../../shared/format.jsx";
 import { filedDisplay, filedNote, markedDisplay } from "../../lib/metricMarks.js";
+import { explainMetric, hasExplanation, metricName } from "../../lib/metricCalculation.js";
+import { FigureInfo } from "../../shared/TermInfo.jsx";
 import { formatMarketNumber, formatRatio, safeNumber } from "../../shared/format.jsx";
 import { avgSharePrice, formatCompactVolume } from "../../shared/marketModel.jsx";
 import { RangeHelpIcon, incompleteIssuerCapAvailability, lossLabel, lossTitle, multipleStatusText, notApplicableTitle, outlierLabel, outlierTitle } from "../../shared/valuationLabels.jsx";
@@ -79,20 +81,23 @@ function CompanyKeyStats({ isAdmin = false, row, sec, metrics12, metricsWindow, 
   };
 
   // A multiple keeps the server's verdict: a value, or the reason it is absent.
-  const putMultiple = (label, metric, digits = 2, suffix = "×", caption) => {
+  // A press on either tells how it was struck.
+  const putMultiple = (field, metric, digits = 2, suffix = "×", caption) => {
     if (!metric) return;
     let node;
-    const marked = markedDisplay(metric, digits, suffix, lang, {
-      gap: incompleteIssuerCapAvailability(metric, mult?.market_cap_issuer, row?.ticker, lang),
-    });
+    const label = metricName(field, lang);
+    const gap = incompleteIssuerCapAvailability(metric, mult?.market_cap_issuer, row?.ticker, lang);
+    const marked = markedDisplay(metric, digits, suffix, lang, { gap });
+    const told = (text) => (hasExplanation(metric)
+      ? <FigureInfo label={label} value={text} lang={lang} explain={() => explainMetric(field, metric, lang, { gap })}>{text}</FigureInfo> : text);
     // Blank for the market, struck here on the amount the report files; it stands before an earlier year's figure.
     const filed = filedDisplay(metric, digits, suffix, lang);
     if (filed) {
       caption = filed.period;
-      node = <span title={filed.title}>{filed.text}<span className="company-metric-warning"> ≠{filed.note ? ` · ${filed.note}` : ""}</span></span>;
+      node = <span title={filed.title}>{told(filed.text)}<span className="company-metric-warning"> ≠{filed.note ? ` · ${filed.note}` : ""}</span></span>;
     } else if (marked) {
       caption = marked.period;
-      node = <span className={marked.missing ? "cell-status" : undefined} title={marked.title}>{marked.text}
+      node = <span className={marked.missing ? "cell-status" : undefined} title={marked.title}>{told(marked.text)}
         {marked.note && <span className={marked.missing ? undefined : "company-metric-warning"}> · {marked.note}</span>}</span>;
     } else if (metric.computed != null && metric.status === "loss_making") {
       node = <span className="cell-status" title={lossTitle(metric, digits, suffix, lang)}>{lossLabel(lang)}</span>;
@@ -111,12 +116,9 @@ function CompanyKeyStats({ isAdmin = false, row, sec, metrics12, metricsWindow, 
     } else if (metric.value != null) {
       node = <>{formatRatio(metric.value, digits, lang)}{suffix}</>;
     } else {
-      const issuerCapGap = incompleteIssuerCapAvailability(
-        metric, mult?.market_cap_issuer, row?.ticker, lang,
-      );
-      const words = issuerCapGap?.label || multipleStatusText(metric.status, lang);
+      const words = gap?.label || multipleStatusText(metric.status, lang);
       if (!words) return;
-      const why = issuerCapGap?.title || (metric.reasons || []).join("; ") || metric.note || "";
+      const why = gap?.title || (metric.reasons || []).join("; ") || metric.note || "";
       if (metric.status === "not_applicable") caption = undefined; // no figure, so no period of one
       node = metric.status === "not_applicable"
         ? <span className="cell-status">{words} <RangeHelpIcon title={notApplicableTitle(lang)} /></span>
@@ -311,10 +313,10 @@ function CompanyKeyStats({ isAdmin = false, row, sec, metrics12, metricsWindow, 
         + (why ? `; ${t("не включены", "kiritilmagan", "excluded")} — ${why}` : ""));
   }
   const valuationRows = rows.splice(0, rows.length);
-  putMultiple("P/E", mult?.pe, 2, "×", mult?.pe?.base_period || mult?.base_period || undefined);
-  putMultiple("P/B", mult?.pb, 2, "×", mult?.pb?.base_period || mult?.balance_period || undefined);
-  putMultiple("P/S", mult?.ps, 2, "×", mult?.ps?.base_period || mult?.base_period || undefined);
-  putMultiple("BVPS", mult?.bvps, 2, "", mult?.bvps?.base_period || mult?.balance_period || undefined);
+  putMultiple("pe", mult?.pe, 2, "×", mult?.pe?.base_period || mult?.base_period || undefined);
+  putMultiple("pb", mult?.pb, 2, "×", mult?.pb?.base_period || mult?.balance_period || undefined);
+  putMultiple("ps", mult?.ps, 2, "×", mult?.ps?.base_period || mult?.base_period || undefined);
+  putMultiple("bvps", mult?.bvps, 2, "", mult?.bvps?.base_period || mult?.balance_period || undefined);
   pushBlock("valuation", t(isAdmin ? "Мультипликатор" : "Оценка", "Baholash", "Valuation"), [...valuationRows, ...rows.splice(0, rows.length)],
     filedNote([mult?.pe, mult?.pb, mult?.ps, mult?.bvps], lang));
 
@@ -322,10 +324,10 @@ function CompanyKeyStats({ isAdmin = false, row, sec, metrics12, metricsWindow, 
   // Долг/Капитал ушёл из витрины по ТЗ мультипликаторов (лист 06); его место
   // занимает Капитал/Активы — та же информация о долговой нагрузке, но в
   // шкале 0…100 %, где разы и проценты перепутать невозможно.
-  putMultiple("ROE", mult?.roe, 2, "", mult?.roe?.base_period || undefined);
-  putMultiple("ROA", mult?.roa, 2, "", mult?.roa?.base_period || undefined);
-  putMultiple(t("Чистая маржа", "Sof marja", "Net margin"), mult?.net_margin, 2, "", mult?.net_margin?.base_period || undefined);
-  putMultiple(t("Капитал/Активы", "Kapital/Aktivlar", "Equity/Assets"), mult?.equity_assets, 2, "", mult?.equity_assets?.base_period || mult?.balance_period || undefined);
+  putMultiple("roe", mult?.roe, 2, "", mult?.roe?.base_period || undefined);
+  putMultiple("roa", mult?.roa, 2, "", mult?.roa?.base_period || undefined);
+  putMultiple("net_margin", mult?.net_margin, 2, "", mult?.net_margin?.base_period || undefined);
+  putMultiple("equity_assets", mult?.equity_assets, 2, "", mult?.equity_assets?.base_period || mult?.balance_period || undefined);
   pushBlock("profitability", t("Рентабельность", "Rentabellik", "Profitability"), rows.splice(0, rows.length),
     filedNote([mult?.roe, mult?.roa, mult?.net_margin, mult?.equity_assets], lang));
 

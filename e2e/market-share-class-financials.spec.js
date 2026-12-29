@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { pythonJson } from './helpers/python.js';
 import { readFileSync } from 'node:fs';
-import { readDownload } from './helpers/download.js';
+import { csvRows, readDownload } from './helpers/download.js';
 
 async function openBoard(page, columns, theme = 'light', fixturePath = 'tests/fixtures/uztl_share_classes.json', mirror = false, records = null) {
   const fixture = JSON.parse(readFileSync(fixturePath, 'utf8'));
@@ -86,8 +86,14 @@ test('Q3 ROCE uses insurer filings and explains TGPG non-positive capital withou
   const csv = await readDownload(download);
   expect(csv).toContain('Капитал ≤ 0');
   expect(csv).not.toContain('2026Q2');
-  const tgpgExport = csv.split(/\r?\n/).find(line => line.startsWith('TGPG;'));
-  expect(tgpgExport?.split(';').at(-1)).toBe('');
+  const [header, tgpgExport] = ['Тикер', 'TGPG'].map(start => csvRows(csv).find(([first]) => first === start));
+  expect(tgpgExport[header.indexOf('ROCE')]).toBe('');
+  expect(tgpgExport[header.indexOf('Примечание')]).toMatch(/^ROCE: .*Капитал ≤ 0.*ROCE не рассчитывается/);
+  expect(tgpgExport[header.indexOf('Расчёт')]).toBe('');
+  // The same words in the table, a press away on a phone too.
+  await tgpg.locator('.figure-info').click();
+  await expect(page.getByRole('tooltip')).toContainText('ROCE не рассчитывается');
+  await expect(page.locator('.security-drawer')).toHaveCount(0);
 });
 
 test('ordinary and preferred shares show the latest issuer filing with their own prices', async ({ page }) => {
@@ -115,7 +121,8 @@ test('EQQU ROCE and liquidity keep Q3 after daily collector delivery, including 
   const csv = await readDownload(download);
   const line = csv.split(/\r?\n/).find(line => line.startsWith('EQQU;'));
   expect(line).toContain('0,25');
-  const calculations = csv.split(/\r?\n/).filter(line => line.startsWith('EQQU ·'));
+  expect(csv).not.toContain('EQQU ·');
+  const calculations = csvRows(line)[0].at(-1).split(' | ');
   expect(calculations).toHaveLength(4);
   for (const basis of calculations) {
     expect(basis).toContain('2026Q3');

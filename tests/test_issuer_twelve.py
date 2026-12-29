@@ -204,6 +204,9 @@ def test_a_refused_profit_is_counted_as_filed_apart_from_the_figures(on_the_day)
     assert filed['metrics']['nm']['value'] == pytest.approx(9.9984, abs=1e-3)
     assert filed['metrics']['roe']['value'] == pytest.approx(687_143.434 / 6_315_448 * 100)
     assert filed['metrics']['roa']['value'] == pytest.approx(687_143.434 / 13_470_448 * 100)
+    # What it was struck on, for the calculation shown beside it.
+    assert filed['flows']['np']['parts'] == pytest.approx([284_061.318, 591_932.505, 188_850.389])
+    assert filed['used'] == pytest.approx({'np': 687_143.434, 'rev': 6_872_531.865, 'E': 6_315_448, 'A': 13_470_448})
     # What every table, median and export reads is as it was.
     assert got['refused_flows'] and got['flows']['np'] is None
     for k in ('nm', 'roe', 'roa'):
@@ -263,6 +266,7 @@ def test_a_full_year_as_filed_stands_on_its_own_average(annual, end):
     assert got['base']['year'] == 2025 and got['metrics']['roe']['value'] is None
     said = {k: x['value'] for k, x in got['as_filed']['metrics'].items()}
     assert said == {'nm': pytest.approx(284 / 6_095 * 100), 'roe': pytest.approx(284 / 6_000 * 100), 'roa': pytest.approx(284 / 13_000 * 100)}
+    assert got['as_filed']['used'] == {'np': 284.0, 'rev': 6_095.0, 'E': 6_000.0, 'A': 13_000.0} and got['year_average'] == {'E': 6_000.0, 'A': 13_000.0}
 
 
 def test_the_rules_for_a_shown_figure_hold_for_one_as_filed():

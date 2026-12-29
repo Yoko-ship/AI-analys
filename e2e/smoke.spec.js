@@ -1322,7 +1322,7 @@ memberTest("market CSV waits for hidden financial data and exports issuer report
   // Semicolons, because Excel in a ru locale splits on ';' and reads ',' as the decimal mark.
   // Exactly the board's columns, in the board's order — nothing switched off leaks in.
   expect(header.split(";")).toEqual(["Тикер", "Компания", "Последняя", "Изм. (посл. сессия), %", "Объём", "% объёма",
-    "Выручка", "Общие обязательства", "Чистая прибыль", "Капитализация", "P/E"]);
+    "Выручка", "Общие обязательства", "Чистая прибыль", "Капитализация", "P/E", "Примечание", "Расчёт"]);
   expect(header).not.toContain("Ticker");        // never English on the Russian UI
 
   const row = lines[lines.indexOf(header) + 1].split(";");

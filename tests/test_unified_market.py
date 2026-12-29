@@ -204,6 +204,7 @@ def test_negative_equity_is_said_although_a_check_refused_something_beside_it():
 
 # --------------------------------------------- multiples on the amount a refused line files
 WHY = [{'line': 'F2270', 'period': '2025-12-31', 'reason': 'SOURCE_NET_PROFIT_MISMATCH'}]
+PROFIT_PARTS = [284_061.318, 591_932.505, 188_850.389]
 
 
 def refused_profit(profit=687_143.434, **kw):
@@ -211,7 +212,8 @@ def refused_profit(profit=687_143.434, **kw):
     from unified import status
     dash = status.judge('nm', None, refuted='line')
     return record(refused_flows=['np'], flows={'np': None, 'rev': 6_872_531.865}, metrics={k: dict(dash) for k in ('roe', 'roa', 'nm')},
-                  as_filed={'flows': {'np': {'value': profit, 'why': WHY}}, 'metrics': {'nm': {'value': 9.998, 'marks': [], 'why': WHY}}}, **kw)
+                  as_filed={'flows': {'np': {'value': profit, 'why': WHY, 'parts': PROFIT_PARTS}}, 'used': {'np': profit, 'rev': 6_872_531.865},
+                            'metrics': {'nm': {'value': 687_143.434 / 6_872_531.865 * 100, 'marks': [], 'why': WHY}}}, **kw)
 
 
 def pe_filed(rec, cap=5_256.6e9, **kw):
@@ -222,9 +224,11 @@ def pe_filed(rec, cap=5_256.6e9, **kw):
 def test_a_multiple_as_filed_stands_beside_the_blank_one():
     got = pe_filed(refused_profit())
     assert (got['value'], got['display_value'], got['mark']) == (None, None, 'report_error')
-    assert got['as_filed'] == {'value': 5_256.6e9 / 687_143.434e6, 'marks': [], 'why': WHY, 'period': BASE} and round(got['as_filed']['value'], 2) == 7.65
+    assert got['as_filed'] == {'value': 5_256.6e9 / 687_143.434e6, 'marks': [], 'why': WHY, 'period': BASE, 'parts': [284_061_318_000, 591_932_505_000, 188_850_389_000],
+                               'inputs': {'issuer_market_cap': 5_256.6e9, 'ttm_net_income': 687_143.434e6}} and round(got['as_filed']['value'], 2) == 7.65
     out = market.overlay(multiples(), refused_profit())
-    assert out['net_margin']['value'] is None and out['net_margin']['as_filed'] == {'value': 9.998, 'marks': [], 'why': WHY, 'period': BASE}
+    assert out['net_margin']['value'] is None and round(out['net_margin']['as_filed']['value'], 3) == 9.998
+    assert out['net_margin']['as_filed']['inputs'] == {'net_income_12m': 687_143.434e6, 'revenue_12m': 6_872_531.865e6}
     assert 'as_filed' not in out['roe'] and 'as_filed' not in out['ps'] and 'as_filed' not in out['pb']
 
 
@@ -275,9 +279,66 @@ def test_both_classes_show_it_on_the_page_and_on_the_board(monkeypatch):
         for name in ('pe', 'net_margin'):
             assert item[name]['value'] is None and item[name]['as_filed']['why'] == [{'period': '2025-12-31', 'reason': 'SOURCE_NET_PROFIT_MISMATCH'}]
         assert round(item['pe']['as_filed']['value'], 6) == round(cap / 687_143.434e6, 6)
+    # The amounts it was struck on give the figure back, on the page and in the table; the months behind the profit stay with the page.
+    for item in (*payload['items'], *valuations._board_multiples_payload(payload)['items']):
+        filed = item['pe']['as_filed']
+        assert filed['calc'] == [round(cap), 687_143_434_000] and 'calc' not in item['pe']
+        assert item['net_margin']['as_filed']['calc'] == [687_143_434_000, 6_872_531_865_000]
+    full, small = payload['items'][0]['pe']['as_filed'], valuations._board_multiples_payload(payload)['items'][0]['pe']['as_filed']
+    assert full['parts'][0] + full['parts'][1] - full['parts'][2] == full['calc'][1] and not {'parts', 'inputs'} & set(small)
     # A finding of the auditor on the multiple itself may mean our own calculation is wrong.
     held['UZMK'] = {'pe'}
     judged = valuations._multiples_payload(inputs)
     for answer in (judged, valuations._board_multiples_payload(judged)):
         taken = {i['ticker']: i['pe'] for i in answer['items']}
         assert 'as_filed' not in taken['UZMK'] and 'as_filed' in taken['UZMKP']
+
+
+# --------------------------------------------- the calculation shown beside a multiple
+# December 2026: «P/E 7,65×» stood without the amounts it was divided from.
+def shown(name, metric, rec=None, fin=None):
+    """The metric as a page receives it."""
+    return market.calculated(market.overlay({name: {'status': 'ok', 'calculation_status': 'CALCULATED', **metric}}, rec or record(), fin))[name]
+
+
+def test_a_multiple_carries_the_two_amounts_it_was_divided_from():
+    assert shown('pe', {'value': 10.0, 'inputs': {'issuer_market_cap': 5e12, 'ttm_net_income': 5e11}})['calc'] == [5 * 10**12, 5 * 10**11]
+    assert shown('bvps', {'value': 2_000.0, 'inputs': {'ending_equity': 4e12, 'total_issuer_shares_outstanding': 2e9}})['calc'] == [4 * 10**12, 2 * 10**9]
+    assert shown('equity_assets', {'value': 40.0, 'inputs': {'ending_equity': 4e12, 'ending_assets': 1e13}})['calc'] == [4 * 10**12, 10**13]
+    rec = record(flows={'NP': 300.0, 'rev': None}, average={'E': 1_500.0, 'A': 15_000.0})
+    assert [shown(k, {'value': 1.0}, rec).get('calc') for k in ('roe', 'roa')] == [[300_000_000, 1_500_000_000], None], '20% is not 300 of 15 000: amounts that do not give the figure are not shown'
+
+
+def test_a_loss_and_a_negative_equity_name_their_amount_and_nothing_else_does():
+    lost = shown('pe', {'value': None, 'status': 'loss_making', 'inputs': {'issuer_market_cap': 5e12, 'ttm_net_income': -2e10}})
+    assert (lost['mark'], lost['calc']) == ('loss', [5 * 10**12, -2 * 10**10])
+    below = shown('pb', {'value': None, 'status': 'negative_equity', 'inputs': {'issuer_market_cap': 5e12, 'ending_equity': -3e10}})
+    assert (below['mark'], below['calc']) == ('negative_equity', [5 * 10**12, -3 * 10**10])
+    for metric in ({'value': None, 'status': 'no_market_cap', 'calculation_status': 'STALE_PRICE', 'inputs': {'issuer_market_cap': None, 'ttm_net_income': 5e11}},
+                   {'value': None, 'status': 'unverified', 'calculation_status': 'DATA_CONFLICT', 'inputs': {'issuer_market_cap': 5e12, 'ttm_net_income': 5e11}},
+                   {'value': None, 'status': 'not_applicable', 'inputs': {'issuer_market_cap': 5e12}}, {'value': 10.0}, {'value': 10.0, 'inputs': {'issuer_market_cap': 5e12, 'ttm_net_income': 0.0}}):
+        assert 'calc' not in shown('pe', metric)
+    # The profit of the stored row is not the loss the record found.
+    assert 'calc' not in shown('pe', {'value': None, 'inputs': {'issuer_market_cap': 5e12, 'ttm_net_income': 5e11}, 'calculation_status': 'DATA_CONFLICT'}, record(flows={'np': -5.0}))
+
+
+def test_the_old_calculation_shows_no_amounts():
+    given = {'pe': {'value': 10.0, 'inputs': {'issuer_market_cap': 5e12, 'ttm_net_income': 5e11}}, 'ticker': 'X'}
+    assert market.calculated(given) == given
+
+
+def nine_months(**kw):
+    ytd = lambda year, value: {'year': year, 'quarter': 3, 'is_ytd': True, 'period_months': 9, 'net_income': value, 'revenue': 10 * value}
+    return {**ytd(2026, 34e9), 'rule': 'unified', 'prior': ytd(2025, 30e9), 'annual': {'year': 2025, 'quarter': 0, 'period_months': 12, 'net_income': 41e9, 'revenue': 410e9}, **kw}
+
+
+def test_twelve_months_are_told_part_by_part_only_where_the_parts_make_them():
+    given = {'value': 10.0, 'inputs': {'issuer_market_cap': 450e9, 'ttm_net_income': 45e9}}
+    assert shown('pe', given, record(flows={'np': 45_000.0}), nine_months())['parts'] == [41 * 10**9, 34 * 10**9, 30 * 10**9]
+    rec = record(flows={'np': 45_000.0}, average={'E': 225_000.0})
+    assert shown('roe', {'value': 1.0}, rec, nine_months())['parts'] == [41 * 10**9, 34 * 10**9, 30 * 10**9]
+    # The record's own profit differs from the row's: the row's months do not explain it.
+    assert 'parts' not in shown('roe', {'value': 1.0}, record(flows={'np': 46_000.0}, average={'E': 230_000.0}), nine_months())
+    year = record(base=LAST_YEAR, flows={}, year_flows={'np': 41_000.0}, year_average={'E': 205_000.0})
+    alone = shown('roe', {'value': 1.0}, year, nine_months(prior=None))
+    assert alone['calc'] == [41 * 10**9, 205 * 10**9] and 'parts' not in alone

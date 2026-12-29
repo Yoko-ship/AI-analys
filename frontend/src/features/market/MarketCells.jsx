@@ -4,14 +4,15 @@ import { safeHref } from "../../lib/safeHref.js";
 import { changePeriodLabel } from "../../shared/marketPeriods.jsx";
 import { avgSharePrice, avgTradeValue, finValue, marketDisplayPrice, marketRangePrice, sessionCountLabel, tradeCountLabel } from "../../shared/marketModel.jsx";
 import { mt } from "../../shared/marketCopy.jsx";
-import { RangeHelpIcon, incompleteIssuerCapAvailability, lossLabel, lossTitle, multipleStatusText, notApplicableTitle, outlierLabel, outlierTitle } from "../../shared/valuationLabels.jsx";
-import { TermInfo } from "../../shared/TermInfo.jsx";
+import { RangeHelpIcon, incompleteIssuerCapAvailability, lossLabel, lossTitle, multipleStatusText, noSecuritiesLabel, notApplicableTitle, outlierLabel, outlierTitle } from "../../shared/valuationLabels.jsx";
+import { FigureInfo, TermInfo } from "../../shared/TermInfo.jsx";
+import { explainMetric, hasExplanation, metricName } from "../../lib/metricCalculation.js";
 import { balanceStands, filedDisplay, filedTitle, markedDisplay } from "../../lib/metricMarks.js";
 import { formatMarketNumber, formatRatio } from "../../shared/format.jsx";
 import { topLineField, finFieldCoverage, finFieldPeriod, finPeriodCoverage, marketRowDay } from "../../lib/valuation.js";
 import { dealsTime, fromEarlierSession, largestTrade, marketVolumeShare, rangeTime } from "../../lib/marketVolume.js";
 import { MarketChangeBadge } from "../../shared/MarketChangeBadge.jsx";
-import { ratioCalculationDescription, ratioUnavailableLabel } from './ratioCalculation.js';
+import { bankLiquidityReason, markedRatio, ratioCalculationDescription, ratioCalculationLabel, ratioUnavailableLabel } from './ratioCalculation.js';
 // Statement forms with no gross-profit line, as `BANK_FORMS` in catalogue/organization.py.
 const BANK_FORMS = new Set(["bank", "microfinance_bank", "microbank", "microfinance", "mfo"]);
 export function createMarketCells({
@@ -46,13 +47,18 @@ export function createMarketCells({
     const title = lang === "en" ? `Off-session deal${date} (negotiated or placement): ${sum}. Not part of the session's turnover: it never stood in the order book.` : lang === "uz" ? `Sessiyadan tashqari bitim${date} (kelishilgan yoki joylashtirish): ${sum}. Sessiya aylanmasiga kirmaydi.` : `Сделка вне сессии${date} (переговорная или размещение): ${sum}. В оборот сессии не входит: она не проходила через стакан.`;
     return <span className="market-block-mark" title={title} aria-label={title}>†</span>;
   };
-  const multipleCell = (row, metric, digits, suffix = "×") => {
+  // A press on the figure, or on the words in its place, tells how it was struck.
+  const told = (text, label, explain, shown) => explain ? <FigureInfo label={label} value={text} lang={lang} explain={explain}>{shown}</FigureInfo> : shown;
+  const multipleCell = (row, field, metric, digits, suffix = "×") => {
+    const gap = incompleteIssuerCapAvailability(metric, multiplesOf(row)?.market_cap_issuer, row?.ticker, lang);
+    const figure = ({ missing, text }) => told(text, metricName(field, lang), hasExplanation(metric) && (() => explainMetric(field, metric, lang, { gap })),
+      missing ? <span className="cell-status">{text}</span> : <strong>{text}</strong>);
     // Struck on the amount the report files; it stands before an earlier year's figure, as on the company page.
     const filed = filedDisplay(metric, digits, suffix, lang);
     if (filed) {
       return (
         <td className="num">
-          {filed.missing ? <span className="cell-status">{filed.text}</span> : <strong>{filed.text}</strong>}
+          {figure(filed)}
           {filed.period && <span className="fin-cell-period">{filed.period}</span>}
           <span className="fin-cell-period metric-warning">
             <TermInfo marker="≠" className="market-filed-mark" label={filedTitle(lang)} description={filed.title} lang={lang} />{filed.note && ` ${filed.note}`}
@@ -60,14 +66,12 @@ export function createMarketCells({
         </td>
       );
     }
-    const marked = markedDisplay(metric, digits, suffix, lang, {
-      gap: incompleteIssuerCapAvailability(metric, multiplesOf(row)?.market_cap_issuer, row?.ticker, lang),
-    });
+    const marked = markedDisplay(metric, digits, suffix, lang, { gap });
     if (marked) {
       if (marked.missing && !row.isin) return <td className="num">{noSecLabel(row)}</td>;
       return (
         <td className="num" title={marked.title}>
-          {marked.missing ? <span className="cell-status">{marked.text}</span> : <strong>{marked.text}</strong>}
+          {figure(marked)}
           {marked.period && <span className="fin-cell-period">{marked.period}</span>}
           {marked.note && <span className={`fin-cell-period${marked.missing ? "" : " metric-warning"}`}>{marked.note}</span>}
         </td>
@@ -122,10 +126,7 @@ export function createMarketCells({
         </td>
       );
     }
-    const issuerCapGap = incompleteIssuerCapAvailability(
-      metric, multiplesOf(row)?.market_cap_issuer, row?.ticker, lang,
-    );
-    const label = issuerCapGap?.label || statusText(metric?.status);
+    const label = gap?.label || statusText(metric?.status);
     if (!label) return <td className="num">{noSecLabel(row)}</td>;
     if (metric?.status === "not_applicable") {
       return (
@@ -134,14 +135,14 @@ export function createMarketCells({
         </td>
       );
     }
-    const reasons = issuerCapGap?.title || (metric?.reasons || []).join("; ")
+    const reasons = gap?.title || (metric?.reasons || []).join("; ")
       || (metric?.computed != null
         ? `${formatRatio(metric.computed, digits, lang)}${suffix} ∉ [${metric.allowed?.join(", ")}]`
         : metric?.note || "");
     const period = metric?.base_period ? ` · ${metric.base_period}` : "";
     return <td className="num"><span className="cell-status" title={(reasons + period).trim() || undefined}>{label}</span></td>;
   };
-  const noSecLabel = r => r.isin ? "—" : lang === "ru" ? "нет бумаг" : lang === "uz" ? "qog'oz yo'q" : "no securities";
+  const noSecLabel = r => r.isin ? "—" : noSecuritiesLabel(lang);
   const naLabel = () => lang === "ru" ? "н/п" : lang === "uz" ? "t/e" : "n/a";
   const tsDate = r => {
     const d = String(r.ts?.trade_date || "");
@@ -156,7 +157,7 @@ export function createMarketCells({
   } = {}) => {
     const f = finOf(row.ticker);
     const value = f?.[field];
-    if (value != null && ON_BALANCE.has(field) && !trusted(row)) return multipleCell(row, multipleOf(row, "equity_assets"), 1, "%");
+    if (value != null && ON_BALANCE.has(field) && !trusted(row)) return multipleCell(row, "equity_assets", multipleOf(row, "equity_assets"), 1, "%");
     if (value == null && naWhenTopLine && Number.isFinite(f?.revenue)) {
       return <td className="num">{naLabel()}</td>;
     }
@@ -179,7 +180,6 @@ export function createMarketCells({
   };
   // Lines of a balance the site refuses go with the ratios struck on it.
   const ON_BALANCE = new Set(["cash", "total_liabilities"]), trusted = balanceStands(multipleOf);
-  const LIQUIDITY_FIELDS = new Set(["current_ratio", "quick_ratio"]);
   const ratioCell = (row, field, {
     digits = 2,
     suffix = ""
@@ -188,11 +188,12 @@ export function createMarketCells({
     const value = r?.[field];
     const calculation = r?.calculations?.[field];
     const period = r?.periods?.[field] || null;
-    const own = markedDisplay(calculation?.mark ? { ...calculation, period: calculation.twelve } : null, digits, suffix, lang);
+    const own = markedRatio(calculation, digits, suffix, lang);
+    const figure = (text, why, shown) => told(text, ratioCalculationLabel(field, lang), why && (() => why), shown);
     if (own) {
       const title = [own.title, calculation.value != null ? ratioCalculationDescription(field, calculation, lang) : null].filter(Boolean).join(' · ');
       return <td className="num" title={title || undefined}>
-          {own.missing ? <span className="cell-status">{own.text}</span> : own.text}
+          {figure(own.text, title, own.missing ? <span className="cell-status">{own.text}</span> : own.text)}
           {own.note && <span className="fin-cell-period">{own.note}</span>}
           {own.period && <span className="fin-cell-period">{own.period}</span>}
         </td>;
@@ -200,24 +201,23 @@ export function createMarketCells({
     if (!Number.isFinite(value)) {
       const unavailable = ratioUnavailableLabel(calculation, lang);
       if (unavailable) {
-        return <td className="num" title={ratioCalculationDescription(field, calculation, lang)}>
-            <span className="cell-status">{unavailable}</span>
+        const why = ratioCalculationDescription(field, calculation, lang);
+        return <td className="num" title={why}>
+            {figure(unavailable, why, <span className="cell-status">{unavailable}</span>)}
             {period && calculation?.reason_code !== "BANK" && <span className="fin-cell-period">{period}</span>}
           </td>;
       }
-      const form = finOf(row.ticker)?.org_type;
-      if (LIQUIDITY_FIELDS.has(field) && form === "bank") {
+      const reason = bankLiquidityReason(field, finOf(row.ticker)?.org_type, lang);
+      if (reason) {
         return <td className="num">
-            <span className="cell-status" title={lang === "en" ? "The bank balance is not split into current and non-current assets — no liquidity ratio is defined on it" : lang === "uz" ? "Bank balansi joriy va uzoq muddatli aktivlarga bo'linmaydi — likvidlik koeffitsiyenti aniqlanmaydi" : "Банковский баланс не делится на текущие и долгосрочные активы — коэффициент ликвидности на нём не определён"}>
-              {lang === "en" ? "n/a" : "н/п"}
-            </span>
+            {figure(naLabel(), reason, <span className="cell-status" title={reason}>{naLabel()}</span>)}
           </td>;
       }
       return <td className="num">—</td>;
     }
     const annualized = lang === 'en' ? 'ann.' : lang === 'uz' ? 'yillik' : 'год.';
     return <td className="num">
-        {formatRatio(value, digits, lang)}{suffix}
+        {figure(`${formatRatio(value, digits, lang)}${suffix}`, ratioCalculationDescription(field, calculation, lang), `${formatRatio(value, digits, lang)}${suffix}`)}
         {period && <span className="fin-cell-period">{period}{calculation?.annualized ? ` · ${annualized}` : ''}</span>}
       </td>;
   };
@@ -397,7 +397,7 @@ export function createMarketCells({
       })()}</td>,
     pe: row => {
       const m = valuationOf(row).pe;
-      if (m?.mark || m?.value == null || m.status === "out_of_range") return multipleCell(row, m, 2);
+      if (m?.mark || m?.value == null || m.status === "out_of_range") return multipleCell(row, "pe", m, 2);
       // Name the earnings period on the cell: this is the one multiple whose
       // denominator can come from a different filing than the row's own figures.
       const period = m.base_period;
@@ -410,12 +410,12 @@ export function createMarketCells({
         })()}
         </td>;
     },
-    pb: row => multipleCell(row, valuationOf(row).pb, 2),
-    ps: row => multipleCell(row, multipleOf(row, "ps"), 2),
-    roe: row => multipleCell(row, multipleOf(row, "roe"), 2, "%"),
-    roa: row => multipleCell(row, multipleOf(row, "roa"), 2, "%"),
-    netMargin: row => multipleCell(row, multipleOf(row, "net_margin"), 1, "%"),
-    eqAssets: row => multipleCell(row, multipleOf(row, "equity_assets"), 1, "%"),
+    pb: row => multipleCell(row, "pb", valuationOf(row).pb, 2),
+    ps: row => multipleCell(row, "ps", multipleOf(row, "ps"), 2),
+    roe: row => multipleCell(row, "roe", multipleOf(row, "roe"), 2, "%"),
+    roa: row => multipleCell(row, "roa", multipleOf(row, "roa"), 2, "%"),
+    netMargin: row => multipleCell(row, "net_margin", multipleOf(row, "net_margin"), 1, "%"),
+    eqAssets: row => multipleCell(row, "equity_assets", multipleOf(row, "equity_assets"), 1, "%"),
     currentRatio: row => ratioCell(row, "current_ratio"),
     quickRatio: row => ratioCell(row, "quick_ratio"),
     debtAssets: row => ratioCell(row, "debt_ratio", {

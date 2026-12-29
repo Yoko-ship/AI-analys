@@ -81,6 +81,11 @@ html[data-theme="dark"] .security-drawer-periods button[aria-pressed="true"] { b
 .market-row-actions svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 tr:hover > .market-row-actions > div, tr:focus-within > .market-row-actions > div { opacity: 1; pointer-events: auto; }
 @media (hover: none) { .market-row-actions > div { display: none; } }
+/* A last column whose figures are pressed for their calculation has to stand clear of the two buttons. */
+@media (hover: hover) { .market-layout .market-table-wrap > .market-table td:has(.figure-info) + .market-row-actions { width: 92px; min-width: 92px; max-width: 92px; } }
+/* The head of that room scrolls away with the table: held at the edge it would hide the name of the column under it. */
+.market-layout .market-table-wrap > .market-table th.market-row-actions,
+.market-layout .market-sticky-head .market-table th.market-row-actions { position: relative; right: auto; background: var(--surface-2); }
 .market-layout .market-table tbody tr.opens-aside { cursor: pointer; }
 .market-layout .market-table tbody tr.is-open-aside,
 .market-layout .market-table tbody tr.is-open-aside > td.market-col-pinned { background: color-mix(in srgb, var(--accent) 11%, var(--panel)); }

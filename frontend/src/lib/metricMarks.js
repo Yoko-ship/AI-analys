@@ -84,6 +84,15 @@ const LONG = {
     'Bu ko‘rsatkich uchun hisobotning bir qatori yetishmaydi: kompaniya uni to‘ldirmagan yoki raqamlari bizda hali yuklanmagan.',
     'A line of the report is missing for this figure: the company left it out, or its figures are not loaded here yet.'],
 };
+// The same where the profit is a full year's, which may be long past: {y} is that year.
+const LONG_YEAR = {
+  loss: ['За {y} год у компании убыток, поэтому P/E не считается.',
+    '{y}-yilda kompaniya zarar ko‘rgan, shuning uchun P/E hisoblanmaydi.',
+    'The company made a loss in {y}, so there is no P/E.'],
+  over_100: ['Прибыль за {y} год очень мала по сравнению с ценой. В сравнении компаний значение не участвует.',
+    '{y}-yil foydasi narxga nisbatan juda kichik. Kompaniyalarni taqqoslashda bu qiymat qatnashmaydi.',
+    'Profit for {y} is very small against the price. The figure is left out of comparisons.'],
+};
 const REFUTED = {
   balance: ['Баланс компании не сходится, поэтому показатель не считается.',
     'Kompaniya balansi mos kelmaydi, shuning uchun ko‘rsatkich hisoblanmaydi.',
@@ -126,7 +135,7 @@ export const rowWarned = (row, fields) => fields.some(field => isWarned(row.mark
 const percent = (n, lang) => new Intl.NumberFormat(lang === 'en' ? 'en-US' : lang === 'uz' ? 'uz-UZ' : 'ru-RU', { maximumFractionDigits: 0 }).format(n);
 
 /** «9 месяцев 2026», «2025 год»: the report that ends on `day`. */
-function reportName(day, lang) {
+export function reportName(day, lang) {
   const [y, mo] = String(day).split('-'), n = Number(mo);
   return n === 12 ? say([`${y} год`, `${y}-yil`, y], lang) : say([`${n} ${n < 5 ? 'месяца' : 'месяцев'} ${y}`, `${y}-yil ${n} oyi`, `the ${n} months of ${y}`], lang);
 }
@@ -145,6 +154,8 @@ function soundYear(m, lang) {
 export function markReason(m, status, lang) {
   if (status === 'report_error') return say(REFUTED[m?.refuted] || REFUTED.line, lang);
   if (status === 'sound_year') return soundYear(m, lang);
+  const { kind, year } = m?.period || {};
+  if (LONG_YEAR[status] && year && kind !== 'ttm') return say(LONG_YEAR[status], lang).replace('{y}', year);
   const words = (warnings && WARNED.long[status]) || LONG[status];
   if (!words) return '';
   const text = say(words, lang);
@@ -245,11 +256,8 @@ export function rankedMultiple(metric) {
   return outside || (metric?.mark && isWarned(metric)) ? null : metric?.value ?? null;
 }
 
-/** The number the file of «Рынок» has for a cell: the one on screen, also beside «≠». */
-export function exportedMultiple(metric) {
-  const filed = metric?.as_filed;
-  return !filed ? metric?.value ?? null : filed.marks.includes('over_100') ? null : filed.value ?? null;
-}
+/** The number the file of «Рынок» has for a cell: the one on screen, also beside «≠», and the one behind «>100×». */
+export const exportedMultiple = metric => (metric?.as_filed || metric)?.value ?? null;
 
 /** The latest balance itself where the site does not trust it: nothing struck on it is shown (ТЗ §5). */
 export const refusedBalance = end => ({ value: null, mark: 'report_error', marks: ['report_error'], refuted: 'balance', period: end ? { kind: 'date', end } : null });

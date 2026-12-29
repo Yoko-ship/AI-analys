@@ -290,6 +290,7 @@ def _multiples_payload(inputs: dict[str, Any]) -> dict[str, Any]:
     _apply_audit_blocks(rows)
     # What the auditor took off gives way to the last sound year too, where the owner lets readers see it.
     rows = [warned.item(row, record, date.today()) if (record := records.get(row["ticker"])) and record.get('warned') else row for row in rows]
+    rows = [unified_market.calculated(row) for row in rows]
     return {"ok": True, "count": len(rows), "issuers": len(groups),
             "contract_version": public_contract.CONTRACT_VERSION,
             "input_snapshot": public_contract.market_inputs_version(inputs),
@@ -310,6 +311,8 @@ _BOARD_METRIC_FIELDS = (
     "annualised", "denominator_basis", "period_months",
     # The unified calculation: the figure's status, its twelve months, its average.
     "mark", "marks", "period", "average", "refuted", "instead", "about",
+    # The two amounts it was divided from, for the calculation the cell opens.
+    "calc",
 )
 
 
@@ -339,7 +342,7 @@ def _board_issuer_cap(cap: Any) -> dict[str, Any] | None:
 def _board_as_filed(filed: dict[str, Any]) -> dict[str, Any]:
     """The figure struck on the amount a refused line files, as the cell prints it
     beside «≠»: never the metric's `value`, which is what ranks and compares."""
-    return {**{key: filed[key] for key in ("value", "marks", "period") if key in filed},
+    return {**{key: filed[key] for key in ("value", "marks", "period", "calc") if key in filed},
             "why": [{key: why.get(key) for key in ("period", "reason")} for why in filed.get("why") or []]}
 
 

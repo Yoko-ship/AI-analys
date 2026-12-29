@@ -6,8 +6,16 @@ import { avgSharePrice, avgTradeValue, marketDisplayPrice, marketRangePrice } fr
 import { mt } from "../../shared/marketCopy.jsx";
 import { marketRowDay, topLineField } from "../../lib/valuation.js";
 import { dealsTime, largestTrade, marketVolumeShare, rangeTime } from "../../lib/marketVolume.js";
-import { balanceStands, exportedMultiple, filedDisplay, markedDisplay } from "../../lib/metricMarks.js";
-import { ratioCalculationDescription, ratioCalculationLabel } from "./ratioCalculation.js";
+import { calculationLine } from "../../lib/metricCalculation.js";
+import { balanceStands, exportedMultiple } from "../../lib/metricMarks.js";
+import { multipleNote } from "../../shared/multipleNote.js";
+import { ratioCalculationDescription, ratioCalculationLabel, ratioNote } from "./ratioCalculation.js";
+// The columns that rest on a calculation, by the names the server gives the figures.
+const MULTIPLES = { pe: "pe", pb: "pb", ps: "ps", roe: "roe", roa: "roa", netMargin: "net_margin", eqAssets: "equity_assets" };
+const COEFFICIENTS = { currentRatio: "current_ratio", quickRatio: "quick_ratio", debtAssets: "debt_ratio",
+  assetTurnover: "total_asset_turnover", roce: "return_to_capital_employed" };
+// Lines of a balance the site may refuse, with the figure that says so.
+const ON_BALANCE = { finCash: "equity_assets", finLiab: "equity_assets" };
 export function createMarketExport({
   lang,
   type,
@@ -30,9 +38,8 @@ export function createMarketExport({
   priceToPar,
   changeOver,
   mktCapOf,
-  peOf,
-  pbOf,
   multipleOf,
+  multiplesOf,
   technical = {}
 }) {
   const trusted = balanceStands(multipleOf);
@@ -110,8 +117,8 @@ export function createMarketExport({
       finNet: row => money(finOf(row.ticker)?.net_income),
       finOperating: row => money(finOf(row.ticker)?.operating_income),
       mktCap: row => money(mktCapOf(row)),
-      pe: row => round(multipleOf(row, "pe").as_filed ? exportedMultiple(multipleOf(row, "pe")) : peOf(row), 2),
-      pb: row => round(pbOf(row), 2),
+      pe: row => round(exportedMultiple(multipleOf(row, "pe")), 2),
+      pb: row => round(exportedMultiple(multipleOf(row, "pb")), 2),
       ps: row => round(exportedMultiple(multipleOf(row, "ps")), 2),
       roe: row => round(exportedMultiple(multipleOf(row, "roe")), 2),
       roa: row => round(exportedMultiple(multipleOf(row, "roa")), 2),
@@ -130,41 +137,32 @@ export function createMarketExport({
     const PCT_COLS = new Set([...TECHNICAL_PERCENT, "change", "change1w", "change1m", "volShare", "roe", "roa", "netMargin", "eqAssets", "debtAssets"]);
     const cols = visibleOrder.filter(k => EXPORT_OF[k]);
     const includeTechnicalDate = cols.some(isTechnical);
-    const ratioFields = { currentRatio: 'current_ratio', quickRatio: 'quick_ratio', debtAssets: 'debt_ratio',
-      assetTurnover: 'total_asset_turnover', roce: 'return_to_capital_employed' };
-    // Preserve the period and calculation basis without changing numeric table columns.
-    for (const row of visibleRows) {
-      for (const col of cols) {
-        const field = ratioFields[col], calculation = ratioOf(row.ticker)?.calculations?.[field];
-        if (calculation) lines.push([
-          `${row.ticker} · ${ratioCalculationLabel(field, lang)}`,
-          ratioCalculationDescription(field, calculation, lang),
-        ]);
-      }
-    }
     const label = k => LABEL_OF[k] || k;
     if (cols.includes("finRevenue") && visibleRows.some(row => topLineField(finOf(row.ticker)) !== "revenue")) {
       lines.push([label("finRevenue"), mt(lang, "bankTotalIncomeTitle")]);
     }
-    // What the cell says beside or instead of a figure («Старый отчёт», «Убыток»):
-    // a column of numbers alone would pass a two-year-old ratio off as today's.
-    const MARKED = { pe: "pe", pb: "pb", ps: "ps", roe: "roe", roa: "roa", netMargin: "net_margin", eqAssets: "equity_assets",
-      finCash: "equity_assets", finLiab: "equity_assets" };
-    for (const row of visibleRows) {
-      if (!row.isin) continue;
+    // What the cell says beside or instead of a figure («Старый отчёт», «Убыток»): a column of
+    // numbers alone would pass a two-year-old ratio off as today's. It stands in the row itself,
+    // with the calculation, so that sorting or copying a part of the sheet cannot part them.
+    const explained = cols.some(col => MULTIPLES[col] || COEFFICIENTS[col]);
+    const notesOf = row => {
       const said = new Map();
       for (const col of cols) {
-        if (!MARKED[col] || ((col === "finCash" || col === "finLiab") && trusted(row))) continue;
-        const metric = multipleOf(row, MARKED[col]);
-        const filed = filedDisplay(metric, 2, "", lang);
-        const shown = filed || markedDisplay(metric, 2, "", lang);
-        // Beside «≠» a cell of the file may be empty where the table has words or «>100×».
-        const words = filed ? [filed.title, exportedMultiple(metric) == null ? filed.text : null, filed.note].filter(Boolean).join(" · ")
-          : shown?.note || (shown?.missing ? shown.text : null);
+        const ratio = COEFFICIENTS[col], field = MULTIPLES[col] || (!trusted(row) && ON_BALANCE[col]);
+        const words = ratio ? ratioNote(ratio, ratioOf(row.ticker)?.[ratio], ratioOf(row.ticker)?.calculations?.[ratio], finOf(row.ticker)?.org_type, lang)
+          : field ? multipleNote(row, field, multipleOf(row, field), multiplesOf(row)?.market_cap_issuer, lang) : "";
         if (words) said.set(words, [...(said.get(words) || []), label(col)]);
       }
-      for (const [words, names] of said) lines.push([`${row.ticker} · ${names.join(", ")}`, words]);
-    }
+      return [...said].map(([words, names]) => [names.join(", "), words]);
+    };
+    const calculationsOf = row => cols.map(col => {
+      if (MULTIPLES[col]) return calculationLine(MULTIPLES[col], multipleOf(row, MULTIPLES[col]), lang);
+      const field = COEFFICIENTS[col], ratio = field && ratioOf(row.ticker);
+      if (!Number.isFinite(ratio?.[field])) return null;
+      const words = ratioCalculationDescription(field, ratio.calculations?.[field], lang);
+      return words && `${ratioCalculationLabel(field, lang)}: ${words}`;
+    }).filter(Boolean).join(" | ");
+    if (!explained) for (const row of visibleRows) for (const [names, words] of notesOf(row)) lines.push([`${row.ticker} · ${names}`, words]);
     // During the session these columns may stand behind the turnover beside them.
     const READ_AT = { open: rangeTime, high: rangeTime, low: rangeTime, avgTrade: dealsTime, bigTrade: dealsTime };
     const dealCols = cols.filter(k => READ_AT[k] && visibleRows.some(READ_AT[k]));
@@ -173,10 +171,12 @@ export function createMarketExport({
       mt(lang, "csvDealsNote").replace("{time}", read.length > 1 ? `${read[0]}–${read.at(-1)}` : read[0])]);
     const header = [mt(lang, "ticker"), mt(lang, "company"), ...cols.map(k => PCT_COLS.has(k) && !label(k).includes("%") ? `${label(k)}, %` : label(k))];
     if (includeTechnicalDate) header.push(mt(lang, "csvTechnicalDate"));
+    if (explained) header.push(mt(lang, "csvNote"), mt(lang, "csvCalculation"));
     lines.push(header);
     for (const row of visibleRows) {
       const values = [row.ticker, row.name || smap[row.ticker]?.name || "", ...cols.map(k => EXPORT_OF[k](row))];
       if (includeTechnicalDate) values.push(day(technical[row.ticker]?.as_of?.replaceAll("-", "")));
+      if (explained) values.push(notesOf(row).map(([names, words]) => `${names}: ${words}`).join(" | "), calculationsOf(row));
       lines.push(values);
     }
 

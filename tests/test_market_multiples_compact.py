@@ -89,3 +89,20 @@ def test_a_figure_struck_on_a_refused_amount_reaches_the_board_apart_from_the_va
         "value": 10.88, "marks": [], "period": period, "why": [{"period": "2025-12-31", "reason": "SOURCE_NET_PROFIT_MISMATCH"}]}}
     assert row["pb"] == {"value": 0.79, "mark": "ok"}
     assert "line" in filed["why"][0], "the company page's own answer is left as it was"
+
+
+def test_the_board_carries_two_amounts_a_figure_and_stays_small() -> None:
+    import json
+
+    metric = {"value": 7.4711, "status": "ok", "mark": "ok", "marks": [], "period": {"kind": "ttm", "year": 2026, "end": "2026-09-30"},
+              "calc": [5131800000000, 687143434000], "parts": [284061318000, 591932505000, 188850389000],
+              "inputs": {"issuer_market_cap": 5131800000000.0, "ttm_net_income": 687143434000.0}, "calculation_snapshot": "x" * 64}
+    names = ("pe", "pb", "ps", "roe", "roa", "net_margin", "equity_assets")
+    payload = {"items": [{"ticker": f"T{i}", **{name: dict(metric) for name in names}} for i in range(100)]}
+    compact = subject_server_market_valuations._board_multiples_payload(payload)
+    row = compact["items"][0]
+    assert row["pe"]["calc"] == [5131800000000, 687143434000]
+    assert not {"parts", "inputs", "calculation_snapshot"} & set(row["pe"])
+    without = {**compact, "items": [{k: {f: v for f, v in m.items() if f != "calc"} if isinstance(m, dict) else m for k, m in r.items()} for r in compact["items"]]}
+    size = lambda answer: len(json.dumps(answer, separators=(",", ":")))
+    assert size(compact) - size(without) <= 40 * len(names) * 100, "two whole numbers a figure, no more"
