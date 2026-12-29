@@ -6,7 +6,7 @@ import { avgSharePrice, avgTradeValue, marketDisplayPrice, marketRangePrice } fr
 import { mt } from "../../shared/marketCopy.jsx";
 import { marketRowDay, topLineField } from "../../lib/valuation.js";
 import { dealsTime, largestTrade, marketVolumeShare, rangeTime } from "../../lib/marketVolume.js";
-import { balanceStands, markedDisplay } from "../../lib/metricMarks.js";
+import { balanceStands, exportedMultiple, filedDisplay, markedDisplay } from "../../lib/metricMarks.js";
 import { ratioCalculationDescription, ratioCalculationLabel } from "./ratioCalculation.js";
 export function createMarketExport({
   lang,
@@ -110,12 +110,12 @@ export function createMarketExport({
       finNet: row => money(finOf(row.ticker)?.net_income),
       finOperating: row => money(finOf(row.ticker)?.operating_income),
       mktCap: row => money(mktCapOf(row)),
-      pe: row => round(peOf(row), 2),
+      pe: row => round(multipleOf(row, "pe").as_filed ? exportedMultiple(multipleOf(row, "pe")) : peOf(row), 2),
       pb: row => round(pbOf(row), 2),
-      ps: row => round(multipleOf(row, "ps").value, 2),
-      roe: row => round(multipleOf(row, "roe").value, 2),
-      roa: row => round(multipleOf(row, "roa").value, 2),
-      netMargin: row => round(multipleOf(row, "net_margin").value, 2),
+      ps: row => round(exportedMultiple(multipleOf(row, "ps")), 2),
+      roe: row => round(exportedMultiple(multipleOf(row, "roe")), 2),
+      roa: row => round(exportedMultiple(multipleOf(row, "roa")), 2),
+      netMargin: row => round(exportedMultiple(multipleOf(row, "net_margin")), 2),
       eqAssets: row => round(multipleOf(row, "equity_assets").value, 2),
       currentRatio: row => round(ratioOf(row.ticker)?.current_ratio, 2),
       quickRatio: row => round(ratioOf(row.ticker)?.quick_ratio, 2),
@@ -155,8 +155,12 @@ export function createMarketExport({
       const said = new Map();
       for (const col of cols) {
         if (!MARKED[col] || ((col === "finCash" || col === "finLiab") && trusted(row))) continue;
-        const shown = markedDisplay(multipleOf(row, MARKED[col]), 2, "", lang);
-        const words = shown?.note || (shown?.missing ? shown.text : null);
+        const metric = multipleOf(row, MARKED[col]);
+        const filed = filedDisplay(metric, 2, "", lang);
+        const shown = filed || markedDisplay(metric, 2, "", lang);
+        // Beside «≠» a cell of the file may be empty where the table has words or «>100×».
+        const words = filed ? [filed.title, exportedMultiple(metric) == null ? filed.text : null, filed.note].filter(Boolean).join(" · ")
+          : shown?.note || (shown?.missing ? shown.text : null);
         if (words) said.set(words, [...(said.get(words) || []), label(col)]);
       }
       for (const [words, names] of said) lines.push([`${row.ticker} · ${names.join(", ")}`, words]);

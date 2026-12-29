@@ -7,7 +7,7 @@ export const row = (ticker, price, prev, volume) => ({
 });
 export const stocks = [row("AGBA", 1000, 900, 1e6), row("KVTS", 3000, 3100, 3e6)];
 
-export async function openBoard(page, cols, validation = null, refreshedAt = null, boardStocks = stocks, {admin = false, tradeStats = {}, fresh = {}} = {}) {
+export async function openBoard(page, cols, validation = null, refreshedAt = null, boardStocks = stocks, {admin = false, tradeStats = {}, fresh = {}, multiples = []} = {}) {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.addInitScript(({saved, admin}) => {
@@ -29,7 +29,7 @@ export async function openBoard(page, cols, validation = null, refreshedAt = nul
     if (url.pathname === "/api/market/trade-stats") return json({ ok: true, stats: tradeStats, validation,
       refreshed_at: "2026-11-05T04:30:00Z", quotes_refreshed_at: refreshedAt });
     if (url.pathname === "/api/market/financials") return json({ ok: true, financials: {} });
-    if (url.pathname === "/api/market/multiples") return json({ ok: true, items: [] });
+    if (url.pathname === "/api/market/multiples") return json({ ok: true, items: multiples });
     if (url.pathname === "/api/auth/me") return json({user:{id:1,is_admin:admin,email:'market@example.test'}});
     if (url.pathname === "/api/profile") return json({ ok: true, user: { id: 1 }, preferences: { saved_screeners: [] } });
     return json({ ok: true });

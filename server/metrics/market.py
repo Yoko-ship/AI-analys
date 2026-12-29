@@ -151,7 +151,7 @@ def _on_last_balance(name: str, metric: dict, record: dict, day: str) -> dict | 
 
 def _priced_as_filed(name: str, metric: dict, record: dict) -> dict | None:
     """P/E or P/S on the amount a refused line files (`issuer_twelve._as_filed`),
-    under the rules of a published one; for the company page, beside a blank value."""
+    under the rules of a published one; for the company page and «Рынок», beside a blank value."""
     flow = next((f for code in _PRICED_ON[name][1] if (f := ((record.get('as_filed') or {}).get('flows') or {}).get(code))), None)
     if flow is None or metric.get('status') == NOT_APPLICABLE:
         return None

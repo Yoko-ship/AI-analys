@@ -77,8 +77,15 @@ def test_board_multiples_payload_names_the_class_that_blocks_the_issuer_cap() ->
     }
 
 
-def test_a_figure_struck_on_a_refused_amount_stays_off_the_board() -> None:
-    # UZMK: the company page prints it with «≠»; the table sorts, filters and exports what it is given.
-    filed = {"value": 7.65, "marks": [], "why": [{"line": "F2270", "period": "2025-12-31", "reason": "SOURCE_NET_PROFIT_MISMATCH"}]}
-    payload = {"items": [{"ticker": "UZMK", "pe": {"value": None, "mark": "report_error", "as_filed": filed}}]}
-    assert subject_server_market_valuations._board_multiples_payload(payload)["items"][0]["pe"] == {"value": None, "mark": "report_error"}
+def test_a_figure_struck_on_a_refused_amount_reaches_the_board_apart_from_the_value() -> None:
+    # UZMK: the company page printed it with «≠» while «Рынок» had a bare dash.
+    period = {"kind": "ttm", "year": 2026, "end": "2026-09-30"}
+    filed = {"value": 10.88, "marks": [], "period": period, "inputs": {"net_income": 1},
+             "why": [{"line": "F2270", "period": "2025-12-31", "reason": "SOURCE_NET_PROFIT_MISMATCH"}]}
+    payload = {"items": [{"ticker": "UZMK", "roe": {"value": None, "mark": "report_error", "inputs": {"private": 1}, "as_filed": filed},
+                          "pb": {"value": 0.79, "mark": "ok"}}]}
+    row = subject_server_market_valuations._board_multiples_payload(payload)["items"][0]
+    assert row["roe"] == {"value": None, "mark": "report_error", "as_filed": {
+        "value": 10.88, "marks": [], "period": period, "why": [{"period": "2025-12-31", "reason": "SOURCE_NET_PROFIT_MISMATCH"}]}}
+    assert row["pb"] == {"value": 0.79, "mark": "ok"}
+    assert "line" in filed["why"][0], "the company page's own answer is left as it was"

@@ -5,7 +5,8 @@ import { changePeriodLabel } from "../../shared/marketPeriods.jsx";
 import { avgSharePrice, avgTradeValue, finValue, marketDisplayPrice, marketRangePrice, sessionCountLabel, tradeCountLabel } from "../../shared/marketModel.jsx";
 import { mt } from "../../shared/marketCopy.jsx";
 import { RangeHelpIcon, incompleteIssuerCapAvailability, lossLabel, lossTitle, multipleStatusText, notApplicableTitle, outlierLabel, outlierTitle } from "../../shared/valuationLabels.jsx";
-import { balanceStands, markedDisplay } from "../../lib/metricMarks.js";
+import { TermInfo } from "../../shared/TermInfo.jsx";
+import { balanceStands, filedDisplay, filedTitle, markedDisplay } from "../../lib/metricMarks.js";
 import { formatMarketNumber, formatRatio } from "../../shared/format.jsx";
 import { topLineField, finFieldCoverage, finFieldPeriod, finPeriodCoverage, marketRowDay } from "../../lib/valuation.js";
 import { dealsTime, fromEarlierSession, largestTrade, marketVolumeShare, rangeTime } from "../../lib/marketVolume.js";
@@ -46,6 +47,19 @@ export function createMarketCells({
     return <span className="market-block-mark" title={title} aria-label={title}>†</span>;
   };
   const multipleCell = (row, metric, digits, suffix = "×") => {
+    // Struck on the amount the report files; it stands before an earlier year's figure, as on the company page.
+    const filed = filedDisplay(metric, digits, suffix, lang);
+    if (filed) {
+      return (
+        <td className="num">
+          {filed.missing ? <span className="cell-status">{filed.text}</span> : <strong>{filed.text}</strong>}
+          {filed.period && <span className="fin-cell-period">{filed.period}</span>}
+          <span className="fin-cell-period metric-warning">
+            <TermInfo marker="≠" className="market-filed-mark" label={filedTitle(lang)} description={filed.title} lang={lang} />{filed.note && ` ${filed.note}`}
+          </span>
+        </td>
+      );
+    }
     const marked = markedDisplay(metric, digits, suffix, lang, {
       gap: incompleteIssuerCapAvailability(metric, multiplesOf(row)?.market_cap_issuer, row?.ticker, lang),
     });

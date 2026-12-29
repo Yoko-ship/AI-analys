@@ -336,6 +336,13 @@ def _board_issuer_cap(cap: Any) -> dict[str, Any] | None:
     }
 
 
+def _board_as_filed(filed: dict[str, Any]) -> dict[str, Any]:
+    """The figure struck on the amount a refused line files, as the cell prints it
+    beside «≠»: never the metric's `value`, which is what ranks and compares."""
+    return {**{key: filed[key] for key in ("value", "marks", "period") if key in filed},
+            "why": [{key: why.get(key) for key in ("period", "reason")} for why in filed.get("why") or []]}
+
+
 def _board_multiples_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """The small, table-safe form of the multiples contract.
 
@@ -352,6 +359,8 @@ def _board_multiples_payload(payload: dict[str, Any]) -> dict[str, Any]:
             if isinstance(metric, dict):
                 row[field] = {key: metric[key] for key in _BOARD_METRIC_FIELDS
                               if key in metric}
+                if metric.get("as_filed"):
+                    row[field]["as_filed"] = _board_as_filed(metric["as_filed"])
             else:
                 row[field] = metric
         issuer_cap = _board_issuer_cap(source.get("market_cap_issuer"))

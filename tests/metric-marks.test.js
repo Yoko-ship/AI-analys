@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { balanceStands, filedDisplay, filedNote, isCounted, isWarned, markedDisplay, markLabel, markReason, markReasons, periodLabel, periodShort, rankedMultiple, rowMetric, rowWarned, showWarnings, statusOf } from '../frontend/src/lib/metricMarks.js';
+import { balanceStands, exportedMultiple, filedDisplay, filedNote, isCounted, isWarned, markedDisplay, markLabel, markReason, markReasons, periodLabel, periodShort, rankedMultiple, rowMetric, rowWarned, showWarnings, statusOf } from '../frontend/src/lib/metricMarks.js';
 
 const TTM = { kind: 'ttm', year: 2026, end: '2026-09-30' };
 
@@ -165,7 +165,8 @@ test('a figure struck on a refused amount is printed with ≠, its months and it
   const shown = filedDisplay(FILED, 2, '×', 'ru');
   assert.deepEqual([shown.text, shown.note, shown.period], ['7,65×', null, '12 мес. до 09.2026']);
   assert.match(shown.title, /прибыль до налога минус налог не равна чистой прибыли/);
-  assert.equal(filedDisplay(filedAs({ value: null, marks: ['loss'] }), 2, '×', 'ru').text, 'Убыток');
+  const lost = filedDisplay(filedAs({ value: null, marks: ['loss'] }), 2, '×', 'ru');
+  assert.deepEqual([lost.text, lost.missing, shown.missing], ['Убыток', true, false]);
   assert.equal(filedDisplay(filedAs({ value: 412, marks: ['over_100'] }), 2, '×', 'ru').text, '>100×');
   assert.equal(filedDisplay(filedAs({ marks: ['old_report'] }), 2, '×', 'ru').note, 'Старый отчёт');
   assert.equal(filedDisplay({ value: 5, mark: 'ok', marks: [], period: TTM }, 2, '×', 'ru'), null);
@@ -189,5 +190,16 @@ test('a figure as filed is counted, ranked and warned of nowhere', () => {
   assert.equal(isCounted(FILED), false);
   assert.equal(rankedMultiple(FILED), null);
   assert.equal(isWarned(FILED), false);
-  assert.equal(markedDisplay(FILED, 2, '×', 'ru').text, '—', 'the tables keep their dash');
+  assert.equal(rankedMultiple({ ...FILED, value: 5.5, mark: 'sound_year', marks: ['sound_year'] }), null, 'an earlier year behind it is not on screen');
+});
+
+test('the file of the table carries the figure its cell shows', () => {
+  // UZIR, December 2026: ROE was blank in the file of «Рынок» while the company page had 0,02 ≠.
+  assert.equal(exportedMultiple(filedAs({ value: 0.02 })), 0.02);
+  assert.equal(exportedMultiple({ ...filedAs({ value: 0.02 }), value: 5.5, mark: 'sound_year' }), 0.02);
+  assert.equal(exportedMultiple(filedAs({ value: 412, marks: ['over_100'] })), null);
+  assert.equal(exportedMultiple(filedAs({ value: null, marks: ['loss'] })), null);
+  assert.equal(exportedMultiple({ value: 23.41, mark: 'old_report', marks: ['old_report'], period: TTM }), 23.41);
+  assert.equal(exportedMultiple({ value: null, mark: 'report_error', marks: ['report_error'] }), null);
+  assert.equal(exportedMultiple(null), null);
 });

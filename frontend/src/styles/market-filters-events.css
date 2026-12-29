@@ -458,6 +458,10 @@
   opacity: 0.95;
 }
 .market-table td.num .fin-cell-period.metric-warning { color: var(--warn, #f59e0b); font-weight: 700; }
+/* «≠» beside a figure struck on a refused amount: a press tells why. It keeps the height of its line;
+   the area around it takes the thumb. */
+.term-info-btn.market-filed-mark { width: 18px; height: 14px; margin: 0; color: var(--warn, #f59e0b); font-size: 13px; font-weight: 700; line-height: 1; opacity: 1; }
+.term-info-btn.market-filed-mark::before { width: auto; height: auto; inset: -10px -13px; border: 0; pointer-events: auto; }
 .market-table td.num .fin-cell-period.metric-warning--loss_making { color: var(--danger, #ef4444); }
 .range-help-icon {
   display: inline-flex;

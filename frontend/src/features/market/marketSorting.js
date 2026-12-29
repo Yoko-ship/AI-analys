@@ -28,6 +28,8 @@ export function sortMarketRows({
   technical = {}
 }) {
   const trusted = balanceStands(multipleOf);
+  // A cell with «≠» ranks nowhere, and any figure behind it is not the one shown.
+  const shown = (r, field) => { const m = multipleOf(r, field); return m.as_filed ? null : m.value; };
   const sortAccessors = {
     ...Object.fromEntries(TECHNICAL_KEYS.map(key => [key, row => technicalValue(technical, row.ticker, key)])),
     ticker: r => r.ticker || "",
@@ -68,10 +70,10 @@ export function sortMarketRows({
     // indicator feed. Sorting on the feed while rendering the envelope put a
     // withheld value's ghost in the ordering (ТЗ мультипликаторов, лист 05:
     // «сортировка по марже выдаёт бессмысленный порядок»).
-    ps: r => multipleOf(r, "ps").value,
-    roe: r => multipleOf(r, "roe").value,
-    roa: r => multipleOf(r, "roa").value,
-    netMargin: r => multipleOf(r, "net_margin").value,
+    ps: r => shown(r, "ps"),
+    roe: r => shown(r, "roe"),
+    roa: r => shown(r, "roa"),
+    netMargin: r => shown(r, "net_margin"),
     eqAssets: r => multipleOf(r, "equity_assets").value,
     // The published coefficients sort on what they show. Unlike the financials
     // columns there is nothing to annualise: a liquidity ratio is a position on

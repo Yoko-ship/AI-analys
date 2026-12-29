@@ -335,9 +335,9 @@ def _as_filed(raw: dict, fin: dict | None, out: dict, filed: dict | None, years:
     """{'flows': {flow: {'value', 'why'}}, 'metrics': {code: {'value', 'marks', 'why'}}}:
     an enterprise's figures left blank only because a check refused a line of
     its income statement, struck on the amount the report files. Every other
-    rule for showing a figure holds. For the company page alone, which prints
-    them marked: `metrics` and `flows` of the record stay blank, and nothing
-    that ranks, averages, exports or audits reads these."""
+    rule for showing a figure holds. For the company page and «Рынок» (its file
+    too), which print them marked: `metrics` and `flows` of the record stay
+    blank, and nothing that ranks, averages, compares or audits reads these."""
     base, wanted = out['base'], [k for k in AS_FILED if out['metrics'][k]['status'] == status.REPORT_ERROR and out['metrics'][k].get('refuted') == 'line']
     if not base or not filed or not wanted:
         return None

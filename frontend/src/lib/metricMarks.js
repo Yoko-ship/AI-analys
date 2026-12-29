@@ -215,8 +215,8 @@ const FILED_WHY = {
 const FILED_ODD = ['строки не сходятся между собой', 'qatorlar bir-biriga mos kelmaydi', 'the lines do not agree with each other'];
 
 /**
- * «Компания»: what is written under figures struck on an amount that a check
- * refused (server.metrics.market, `as_filed`): each report once, or null.
+ * What is written under figures struck on an amount that a check refused
+ * (server.metrics.market, `as_filed`): each report once, or null.
  */
 export function filedNote(metrics, lang) {
   const said = metrics.flatMap(m => m?.as_filed?.why || []).map(({ period, reason }) => {
@@ -227,18 +227,28 @@ export function filedNote(metrics, lang) {
     'Hisobotdagi summa bo‘yicha hisoblangan, taqqoslashda qatnashmaydi.', 'Calculated from the amount in the report and left out of comparisons.'], lang)}` : null;
 }
 
-/** Such a figure as the page prints it beside «≠»: {text, note, period, title}; null for any other. The tables never ask. */
+/** Such a figure as «Компания» and «Рынок» print it beside «≠»: {text, note, period, title, missing}; null for any other. */
 export function filedDisplay(metric, digits, suffix, lang) {
   const filed = metric?.as_filed;
   if (!filed) return null;
-  const { text, note, period } = markedDisplay({ ...filed, mark: filed.marks[0] || 'ok' }, digits, suffix, lang);
-  return { text, note, period, title: filedNote([metric], lang) };
+  const { text, note, period, missing } = markedDisplay({ ...filed, mark: filed.marks[0] || 'ok' }, digits, suffix, lang);
+  return { text, note, period, missing, title: filedNote([metric], lang) };
 }
 
-/** The figure a row is ordered and exported by; one beyond 100× is not a number to rank. */
+/** The words that head the explanation of «≠», as in the catalogue. */
+export const filedTitle = lang => say(['Как в отчёте · не сходится', 'Hisobotdagidek · mos kelmaydi', 'As reported · does not add up'], lang);
+
+/** The figure a row is ordered by; one beyond 100× is not a number to rank, nor is one struck on a refused amount. */
 export function rankedMultiple(metric) {
+  if (metric?.as_filed) return null;
   const outside = metric?.mark ? marksOf(metric).includes('over_100') : metric?.status === 'out_of_range';
   return outside || (metric?.mark && isWarned(metric)) ? null : metric?.value ?? null;
+}
+
+/** The number the file of «Рынок» has for a cell: the one on screen, also beside «≠». */
+export function exportedMultiple(metric) {
+  const filed = metric?.as_filed;
+  return !filed ? metric?.value ?? null : filed.marks.includes('over_100') ? null : filed.value ?? null;
 }
 
 /** The latest balance itself where the site does not trust it: nothing struck on it is shown (ТЗ §5). */

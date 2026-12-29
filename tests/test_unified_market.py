@@ -250,7 +250,7 @@ def test_a_sound_company_carries_nothing_as_filed():
     assert not any('as_filed' in m for m in market.overlay(multiples(), record(flows={'np': 5.0, 'rev': 9.0})).values() if isinstance(m, dict))
 
 
-def test_both_classes_show_it_and_nothing_that_counts_does(monkeypatch):
+def test_both_classes_show_it_on_the_page_and_on_the_board(monkeypatch):
     """The whole way of UZMK's figure: the stored row, the record, the page of either class and the market's table."""
     from server.market import valuations
     rec = refused_profit(year_flows={}, refused_lines={'2025-12-31': ['net_income']}, checked={})
@@ -270,8 +270,14 @@ def test_both_classes_show_it_and_nothing_that_counts_does(monkeypatch):
     assert [i['ticker'] for i in payload['items']] == ['UZMK', 'UZMKP'] and cap > 5e12
     for item in payload['items']:
         assert item['pe']['value'] is None and round(item['pe']['as_filed']['value'], 6) == round(cap / 687_143.434e6, 6)
-    assert 'as_filed' not in str(valuations._board_multiples_payload(payload))
+    # The table has it beside the blank value, which is all that ranks and compares.
+    for item in valuations._board_multiples_payload(payload)['items']:
+        for name in ('pe', 'net_margin'):
+            assert item[name]['value'] is None and item[name]['as_filed']['why'] == [{'period': '2025-12-31', 'reason': 'SOURCE_NET_PROFIT_MISMATCH'}]
+        assert round(item['pe']['as_filed']['value'], 6) == round(cap / 687_143.434e6, 6)
     # A finding of the auditor on the multiple itself may mean our own calculation is wrong.
     held['UZMK'] = {'pe'}
-    taken = {i['ticker']: i['pe'] for i in valuations._multiples_payload(inputs)['items']}
-    assert 'as_filed' not in taken['UZMK'] and 'as_filed' in taken['UZMKP']
+    judged = valuations._multiples_payload(inputs)
+    for answer in (judged, valuations._board_multiples_payload(judged)):
+        taken = {i['ticker']: i['pe'] for i in answer['items']}
+        assert 'as_filed' not in taken['UZMK'] and 'as_filed' in taken['UZMKP']
