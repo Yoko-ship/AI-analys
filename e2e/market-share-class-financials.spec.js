@@ -217,3 +217,52 @@ test('a bank shows no gross profit, on screen, in the order and in the file', as
   await expect(tip).toContainText('«н/п»');
   await expect(tip).not.toContainText('финансовых компаний');
 });
+
+for (const theme of ['light', 'dark']) test(`a bank's top line is its total income on the board, in its order and in the file (${theme})`, async ({ page }, testInfo) => {
+  const rows = await openBoard(page, ['change', 'volume', 'finRevenue', 'finGross', 'finNet', 'finLiab', 'mktCap', 'pe', 'pb'], theme, 'tests/fixtures/market_bank_total_income.json');
+  const of = ticker => rows.filter({ has: page.getByText(ticker, { exact: true }) });
+  for (const ticker of ['HMKB', 'HMKBP']) {
+    await expect(of(ticker)).toContainText(/9(,0)?\s*трлн/);
+    await expect(of(ticker)).toContainText('2026 Q3 · 9 мес.');
+    await expect(of(ticker)).toContainText('совокупный доход');
+    await expect(of(ticker).locator('td[title*="1л + 4е"]')).toHaveCount(1);
+    await expect(of(ticker)).not.toContainText(/4[,.]6\d*\s*трлн/);
+    await expect(of(ticker)).toContainText('н/п');
+  }
+  await expect(of('UZTL')).toContainText(/8[,.]8\s*трлн/);
+  await expect(of('UZTL')).not.toContainText('совокупный доход');
+  await expect(of('MCBA')).not.toContainText(/4[,.]2\d*\s*трлн/);
+  await expect(of('MCBA').locator('td[title*="4е"]')).toHaveText('—');
+
+  // By interest income alone both classes of HMKB stood below UZTL.
+  await page.locator('.market-table th[data-sort-key="finRevenue"] .market-th-label').click();
+  const order = async () => (await rows.allInnerTexts()).map(text => /HMKBP|HMKB|UZTL|MCBA/.exec(text)[0]);
+  await expect.poll(async () => (await order()).indexOf('UZTL')).toBe(2);
+  expect((await order()).at(-1)).toBe('MCBA');
+
+  const [download] = await Promise.all([
+    page.waitForEvent('download'), page.getByRole('button', { name: /Экспорт CSV/ }).click(),
+  ]);
+  const lines = (await readDownload(download)).split(/\r?\n/);
+  const cells = ticker => lines.find(line => line.startsWith(`${ticker};`)).split(';');
+  for (const ticker of ['HMKB', 'HMKBP']) expect(cells(ticker)).toContain('8963059614000');
+  expect(cells('MCBA')).not.toContain('4236207000000');
+  expect(lines.some(line => /совокупный доход/.test(line))).toBe(true);
+  const top = of('HMKB').locator('td[title*="1л + 4е"]');
+  await of('MCBA').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath(`bank-total-${theme}.png`) });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+  // Past the pinned ticker column, where a phone reader scrolls to.
+  await top.evaluate(cell => {
+    cell.scrollIntoView({ block: 'center' });
+    let box = cell.parentElement;
+    while (box.scrollWidth <= box.clientWidth + 1 || !/auto|scroll/.test(getComputedStyle(box).overflowX)) box = box.parentElement;
+    box.scrollLeft += cell.getBoundingClientRect().right - box.getBoundingClientRect().right;
+  });
+  await expect.poll(() => top.locator('strong').evaluate(figure => {
+    const at = figure.getBoundingClientRect();
+    return figure.contains(document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2));
+  })).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath(`bank-total-${theme}-390.png`), animations: 'disabled' });
+});

@@ -7,7 +7,7 @@ import { mt } from "../../shared/marketCopy.jsx";
 import { RangeHelpIcon, incompleteIssuerCapAvailability, lossLabel, lossTitle, multipleStatusText, notApplicableTitle, outlierLabel, outlierTitle } from "../../shared/valuationLabels.jsx";
 import { balanceStands, markedDisplay } from "../../lib/metricMarks.js";
 import { formatMarketNumber, formatRatio } from "../../shared/format.jsx";
-import { finFieldCoverage, finFieldPeriod, finPeriodCoverage, marketRowDay } from "../../lib/valuation.js";
+import { topLineField, finFieldCoverage, finFieldPeriod, finPeriodCoverage, marketRowDay } from "../../lib/valuation.js";
 import { dealsTime, fromEarlierSession, largestTrade, marketVolumeShare, rangeTime } from "../../lib/marketVolume.js";
 import { MarketChangeBadge } from "../../shared/MarketChangeBadge.jsx";
 import { ratioCalculationDescription, ratioUnavailableLabel } from './ratioCalculation.js';
@@ -135,7 +135,10 @@ export function createMarketCells({
   };
   const neverTraded = r => !r.last_trade_date && !r.ts ? mt(lang, "noTrade") : "—";
   const finCell = (row, field, {
-    naWhenTopLine = false
+    naWhenTopLine = false,
+    note = null,
+    title,
+    missing
   } = {}) => {
     const f = finOf(row.ticker);
     const value = f?.[field];
@@ -143,7 +146,7 @@ export function createMarketCells({
     if (value == null && naWhenTopLine && Number.isFinite(f?.revenue)) {
       return <td className="num">{naLabel()}</td>;
     }
-    if (!Number.isFinite(value)) return <td className="num">—</td>;
+    if (!Number.isFinite(value)) return <td className="num" title={missing}>—</td>;
     const period = finFieldPeriod(f, field);
     const borrowed = Boolean((f?.field_periods || {})[field]);
     const coverage = finPeriodCoverage(period, lang);
@@ -152,11 +155,12 @@ export function createMarketCells({
     // months beside another's three and a third's completed year. Balance lines
     // get no suffix — they are a position on the closing date, not an accumulation.
     const length = finFieldCoverage(period, field, lang);
-    return <td className="num">
+    return <td className="num" title={title}>
         <strong>{finValue(value, lang)}</strong>
         {period && <span className={`fin-cell-period${borrowed ? " borrowed" : ""}`} title={borrowed ? `${period} · ${coverage} — ${lang === "ru" ? "период отличается от периода строки" : lang === "uz" ? "davr qator davridan farq qiladi" : "a different period than the row"}` : `${period} · ${coverage}`}>
             {period}{length ? ` · ${length}` : ""}{borrowed ? " *" : ""}
           </span>}
+        {note && <span className="fin-cell-period">{note}</span>}
       </td>;
   };
   // Lines of a balance the site refuses go with the ratios struck on it.
@@ -352,7 +356,12 @@ export function createMarketCells({
         const share = marketVolumeShare(row, stats);
         return share === null ? "—" : share === 0 ? "0%" : `${formatRatio(share, 2, lang)}%`;
       })()}</td>,
-    finRevenue: row => finCell(row, "revenue"),
+    finRevenue: row => {
+      const field = topLineField(finOf(row.ticker));
+      return finCell(row, field, field === "revenue" ? {} : {
+        note: mt(lang, "bankTotalIncome"), title: mt(lang, "bankTotalIncomeTitle"), missing: mt(lang, "bankTotalIncomeMissing"),
+      });
+    },
     // Some forms have no gross-profit or operating-income line — when the
     // issuer's top line IS published but the form carries no such line, say
     // "not applicable" instead of an ambiguous dash. A bank's form never has

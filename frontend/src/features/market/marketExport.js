@@ -4,7 +4,7 @@ import { csvText, saveCsv } from "../../lib/csv.js";
 import { changePeriodLabel } from "../../shared/marketPeriods.jsx";
 import { avgSharePrice, avgTradeValue, marketDisplayPrice, marketRangePrice } from "../../shared/marketModel.jsx";
 import { mt } from "../../shared/marketCopy.jsx";
-import { marketRowDay } from "../../lib/valuation.js";
+import { marketRowDay, topLineField } from "../../lib/valuation.js";
 import { dealsTime, largestTrade, marketVolumeShare, rangeTime } from "../../lib/marketVolume.js";
 import { balanceStands, markedDisplay } from "../../lib/metricMarks.js";
 import { ratioCalculationDescription, ratioCalculationLabel } from "./ratioCalculation.js";
@@ -100,7 +100,10 @@ export function createMarketExport({
       avgTrade: row => money(avgTradeValue(row)),
       bigTrade: row => money(largestTrade(row)?.value),
       volShare: row => round(marketVolumeShare(row, stats), 2),
-      finRevenue: row => money(finOf(row.ticker)?.revenue),
+      finRevenue: row => {
+        const fin = finOf(row.ticker);
+        return money(fin?.[topLineField(fin)]);
+      },
       finGross: row => money(finOf(row.ticker)?.gross_profit),
       finCash: row => trusted(row) ? money(finOf(row.ticker)?.cash) : "",
       finLiab: row => trusted(row) ? money(finOf(row.ticker)?.total_liabilities) : "",
@@ -140,6 +143,9 @@ export function createMarketExport({
       }
     }
     const label = k => LABEL_OF[k] || k;
+    if (cols.includes("finRevenue") && visibleRows.some(row => topLineField(finOf(row.ticker)) !== "revenue")) {
+      lines.push([label("finRevenue"), mt(lang, "bankTotalIncomeTitle")]);
+    }
     // What the cell says beside or instead of a figure («Старый отчёт», «Убыток»):
     // a column of numbers alone would pass a two-year-old ratio off as today's.
     const MARKED = { pe: "pe", pb: "pb", ps: "ps", roe: "roe", roa: "roa", netMargin: "net_margin", eqAssets: "equity_assets",

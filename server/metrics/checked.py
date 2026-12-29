@@ -25,9 +25,11 @@ BALANCE = ('total_assets', 'total_liabilities', 'total_equity')
 # The other lines of the same column: wrong with it, never on their own.
 BESIDE = {'bank': {'cash': 'CASH', 'loan_portfolio': 'NL', 'customer_funds': 'DEP'}, 'industry': {'cash': 'F1320'}}
 # A stored field and the line a check may refuse under it.
-REFUSED = {'bank': {'NP': 'net_income', 'II': 'revenue'}, 'industry': {'F2270': 'net_income', 'F2010': 'revenue', 'F2030': 'gross_profit', 'F2100': 'operating_income',
+REFUSED = {'bank': {'NP': 'net_income', 'II': 'revenue', 'NI': 'noninterest_income'}, 'industry': {'F2270': 'net_income', 'F2010': 'revenue', 'F2030': 'gross_profit', 'F2100': 'operating_income',
                                                                                             'F2020': 'cost_of_sales', 'F2090': 'other_operating_income', 'F2240': 'profit_before_tax', 'F2250': 'income_tax', 'F2260': 'income_tax'}}
 FLOWS = {'bank': {'net_income': 'NP', 'revenue': 'II'}, 'industry': {'net_income': 'F2270', 'revenue': 'F2010'}}
+# The other half of a bank's total income (4е): laid only in a row that has the field.
+OTHER_INCOME = {'noninterest_income': 'NI'}
 # Corrected where a row holds them, never added: a form without a cost of sales has no gross profit.
 SUBTOTALS = {'gross_profit': 'F2030', 'operating_income': 'F2100'}
 
@@ -54,7 +56,7 @@ def lines_of(co: m.Issuer, raw: dict | None) -> dict[str, dict[str, float]]:
         row = {**(dict(zip(BALANCE, balance)) | beside if stands else {}),
                # Equity every filing gives alike stands though their totals differ (UTYK 2024).
                **({} if stands or not m.balance_differs(co, i, m.UNSETTLED) else {'total_equity': balance[2] if kind == 'bank' else co.g('F1480', i)}),
-               **({field: co.g(code, i) for field, code in {**FLOWS[kind], **(SUBTOTALS if kind == 'industry' else {})}.items()} if flows else {})}
+               **({field: co.g(code, i) for field, code in {**FLOWS[kind], **(SUBTOTALS if kind == 'industry' else OTHER_INCOME)}.items()} if flows else {})}
         out[day] = {k: v * THOUSANDS for k, v in row.items() if v is not None}
     for code, field in (('A', 'total_assets'), ('L', 'total_liabilities'), ('E', 'total_equity')):
         for day, value in ((raw or {}).get('points') or {}).get(code, {}).items():
@@ -155,6 +157,7 @@ def differing(row: dict[str, Any], record: dict | None, day: str | None) -> dict
     held = ((record or {}).get('checked') or {}).get(day) or {}
     kind = 'bank' if (record or {}).get('kind') == 'bank' else 'industry'
     out = {k: held[k] for k in (*BALANCE, *FLOWS[kind]) if held.get(k) is not None and (row.get(k) is None or not same(float(row[k]), held[k]))}
+    out.update({k: held[k] for k in OTHER_INCOME if k in row and held.get(k) is not None and (row[k] is None or not same(float(row[k]), held[k]))})
     out.update({k: held[k] for k in SUBTOTALS if held.get(k) is not None and row.get(k) is not None and not same(float(row[k]), held[k])})
     for field in ((record or {}).get('refused_lines') or {}).get(day) or ():
         if row.get(field) is not None:
@@ -189,6 +192,8 @@ def market_row(row: dict[str, Any] | None, record: dict | None) -> dict[str, Any
     flat = {**row, 'total_assets': row.get('total_assets', balance.get('assets_end')), 'total_equity': row.get('total_equity', balance.get('equity_end'))}
     changed = differing(flat, record, end.isoformat() if end else None)
     out.update({k: v for k, v in changed.items() if k in row})
+    if row.get('field_periods'):  # a line laid from the row's own report is not of another period any more
+        out['field_periods'] = {k: v for k, v in row['field_periods'].items() if changed.get(k) is None}
     if balance:
         out['balance'] = {**balance, **{name: changed[k] for name, k in (('assets_end', 'total_assets'), ('equity_end', 'total_equity')) if k in changed}}
     return out

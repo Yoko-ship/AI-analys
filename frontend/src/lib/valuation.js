@@ -102,6 +102,15 @@ export function finFieldPeriod(f, field) {
   return m ? `${m[1]} Q${m[2]}` : String(own);
 }
 
+/**
+ * The field of a financials row that is its issuer's top line. A bank files no
+ * revenue: `revenue` holds its interest income (1л), and the server gives the
+ * total, 1л + 4е, beside it, null where one of the two is missing.
+ */
+export function topLineField(f) {
+  return f && Object.hasOwn(f, "bank_total_income") ? "bank_total_income" : "revenue";
+}
+
 /** Months of activity a financials ROW's P&L figures cover (12 for an annual). */
 export function finPeriodMonths(f) {
   if (!f || !f.year) return null;

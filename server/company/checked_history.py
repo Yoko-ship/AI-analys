@@ -23,7 +23,9 @@ NAMES = {'net_income': 'net_profit', 'revenue': 'net_revenue'}
 BANK_NAMES = {'net_income': 'net_profit', 'revenue': 'interest_income'}
 # What is counted from a line: gone with it.
 COUNTED = {'net_revenue': ('net_margin', 'gross_margin', 'operating_margin'), 'net_profit': ('net_margin',), 'gross_profit': ('gross_margin', 'gross_profit_margin'),
-           'operating_income': ('operating_margin', 'ebit_margin'), 'profit_before_tax': ('finance_other_result',)}
+           'operating_income': ('operating_margin', 'ebit_margin'), 'profit_before_tax': ('finance_other_result',),
+           # A bank's total income is these two (`financial_columns.bank_income`).
+           'interest_income': ('net_revenue',), 'noninterest_income': ('net_revenue',)}
 MARGINS = {'net_margin': 'net_profit', 'gross_margin': 'gross_profit', 'operating_margin': 'operating_income'}
 
 

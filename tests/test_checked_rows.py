@@ -54,6 +54,17 @@ def test_only_a_balance_that_adds_up_is_laid():
     assert got['2025-06-30'] == {'total_assets': 3000.0, 'total_equity': 2000.0}
 
 
+def test_a_banks_non_interest_income_is_checked_like_its_interest_income():
+    lines = {'BANK_PL:1л': [100.0, 110.0], 'BANK_PL:4е': [40.0, 50.0]}
+    co = issuer_model.issuer('X', 'bank', ['2024', '2025'], {k: [v * 1e6 for v in row] for k, row in lines.items()})
+    held = checked.lines_of(co, None)
+    assert held['2025-12-31'] == {'revenue': pytest.approx(110e6), 'noninterest_income': pytest.approx(50e6)}
+    record = {'kind': 'bank', 'checked': held}
+    assert checked.settle({'revenue': 110e6, 'noninterest_income': 5.0}, record, '2025-12-31')['noninterest_income'] == pytest.approx(50e6)
+    row = {'revenue': 110e6}
+    assert checked.settle(row, record, '2025-12-31') is row, 'a table that does not hold the line is not given it'
+
+
 CELLS = {'roe': {'value': 77.0, 'unit': '%'}, 'roa': {'value': 3.0, 'unit': '%'}, 'cost_income': {'value': 14.0}, 'pe': {'value': 1136.9, 'base_period': '2025A'}, 'pb': {'value': 1.5}, 'ps': {'value': None}}
 
 

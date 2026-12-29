@@ -86,12 +86,16 @@ const FIN_SECTIONS_QUARTER = [
 // in interest and outside it, their sum, the currency gains and losses (4б, 5б)
 // the form files inside its non-interest income and expense, and the
 // result lines down to the net profit. A bank has no gross or operating
-// profit, so those rows never appear.
+// profit, so those rows never appear. The chart opens with the total beside its
+// two parts: it is the bank's top line, as revenue is a company's.
 const BANK_INCOME = {
   rows: ["interest_income", "noninterest_income", "net_revenue", "fx_income", "fx_expense", "net_interest_before_ecl",
          "credit_loss_expense", "income_before_opex", "operating_expenses", "profit_before_tax", "net_profit"],
   margins: [],
-  chart: ["interest_income", "noninterest_income", "net_profit"],
+  chart: ["net_revenue", "interest_income", "noninterest_income", "net_profit"],
+  // With no total in any period the table has no row for it, and the notes on
+  // its parts say why.
+  headlines: ["interest_income", "noninterest_income", "net_profit"],
 };
 
 // A lessor borrows to lease: its interest (стр.180) is what its revenue costs,
@@ -151,7 +155,7 @@ const FIN_FIELD_TERMS = {
 // colour comes from its position in the SECTION's row list, not in the current
 // selection — toggling a line on or off must not repaint the others.
 const FIN_CHART_COLORS = ["#38bdf8", "#f59e0b", "#a855f7", "#34d399", "#f472b6",
-                          "#facc15", "#60a5fa", "#fb7185", "#4ade80", "#c084fc"];
+                          "#facc15", "#60a5fa", "#fb7185", "#4ade80", "#c084fc", "#84cc16"];
 
 const FIN_CHART_COMPACT_MEDIA = "(max-width: 620px)";
 
@@ -895,7 +899,7 @@ function CompanyFinancialsTab({ currency = "UZS", ticker, ratios, series, period
   const rowOrder = [...new Set(layout.flatMap((sec) => [...(sec.rows || []), ...(sec.margins || [])]))];
   const rank = (field) => (rowOrder.includes(field) ? rowOrder.indexOf(field) : rowOrder.length);
   const byRow = (a, b) => rank(a) - rank(b);
-  const headlines = (sec) => [...(sec.chart || []), ...(sec.key === "income" ? ["net_profit"] : [])];
+  const headlines = (sec) => [...(sec.headlines || sec.chart || []), ...(sec.key === "income" ? ["net_profit"] : [])];
   // A statement with no figure at all has no tab (UZTL's quarterly income,
   // UZMK's 2025): its headline notes are read on the tab that is shown.
   const tabless = layout.filter((l) => l.key !== "ratios" && !available.some((sec) => sec.key === l.key)).flatMap(headlines);

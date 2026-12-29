@@ -94,3 +94,37 @@ test('a year the bank filed blank says so under the table', async ({page}) => {
   await expect(note).toContainText('2024: В источнике опубликован пустой баланс. Рост к этим годам не рассчитывается.');
   await expect(note).not.toContainText('годовые данные недоступны');
 });
+
+for (const [freq, periods] of [['annual', ['2025', '2024']], ['quarterly', ['2026Q3', '2026Q2']]]) {
+  test(`a bank's chart opens with its total income (${freq})`, async ({page}, testInfo) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('uz_stock_analyzer_token', 'member-documents');
+      localStorage.setItem('uz_stock_analyzer_language', 'ru');
+      sessionStorage.setItem('uz_sponsor_seen', '1');
+    });
+    const series = Object.fromEntries(Object.entries(AGBA_2025).map(([field, value]) => [field, {
+      money: true, unit: 'UZS', values: Object.fromEntries(periods.map((p, i) => [p, value / (i + 1)])),
+      ...(field === 'net_revenue' ? {derived: true, label_ru: 'Совокупные доходы'} : {}),
+    }]));
+    await page.route('**/api/**', route => {
+      const url = new URL(route.request().url());
+      if (url.pathname === '/api/auth/me') return route.fulfill({json: {user: {id: 7, email: 'reader@example.test'}}});
+      if (url.pathname === '/api/company/AGBA/financials') {
+        const own = (url.searchParams.get('freq') || 'annual') === freq;
+        return route.fulfill({json: {ok: true, standard: 'NSBU', organization_type: 'bank', freq,
+          periods: own ? periods : [], series: own ? series : {}}});
+      }
+      return route.fulfill({json: {ok: true, items: [], companies: [], securities: {}}});
+    });
+    await page.goto('/company/AGBA?tab=financials');
+    if (freq === 'quarterly') await page.getByRole('button', {name: /Квартал/}).first().click();
+    const on = page.locator('.fin-picker-chip[aria-pressed="true"]');
+    await expect(on).toHaveText(['Процентные доходы', 'Непроцентные доходы', 'Совокупные доходы', 'Чистая прибыль']);
+    // Interest income and net profit were one blue: the palette had fewer colours than the statement has lines.
+    const colours = await on.locator('i').evaluateAll(dots => dots.map(dot => getComputedStyle(dot).backgroundColor));
+    expect(new Set(colours).size).toBe(4);
+    await page.setViewportSize({width: 390, height: 844});
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    await page.screenshot({path: testInfo.outputPath(`bank-chart-${freq}-390.png`), fullPage: true});
+  });
+}

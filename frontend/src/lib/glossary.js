@@ -155,9 +155,9 @@ export const TERMS = {
 
   // ── Финансовые показатели ─────────────────────────────────────────────────
   finRevenue: {
-    ru: { term: "Выручка", def: "Все деньги от продажи товаров и услуг за период, до вычета расходов, — первая строка отчёта о прибылях. Берётся из раскрытия эмитента на openinfo.uz; период подписан под числом, потому что у разных эмитентов это может быть квартал, полугодие или год." },
-    en: { term: "Revenue", def: "All money from sales of goods and services in the period, before any costs — the top line of the income statement. Taken from the issuer's own filing on openinfo.uz; the period is printed under the figure because across issuers it may be a quarter, a half-year or a full year." },
-    uz: { term: "Tushum", def: "Davr davomida tovar va xizmatlar sotuvidan olingan barcha mablag‘, xarajatlar chegirilgunga qadar — foyda hisobotining birinchi qatori. Emitentning openinfo.uz’dagi oshkor qilinishidan olinadi; davr son ostida yozilgan, chunki emitentlarda u chorak, yarim yil yoki yil bo‘lishi mumkin." },
+    ru: { term: "Выручка", def: "Все деньги от продажи товаров и услуг за период, до вычета расходов, — первая строка отчёта о прибылях. У банка такой строки нет, вместо неё — совокупный доход: процентные доходы плюс беспроцентные. Берётся из раскрытия эмитента на openinfo.uz; период подписан под числом, потому что у разных эмитентов это может быть квартал, полугодие или год." },
+    en: { term: "Revenue", def: "All money from sales of goods and services in the period, before any costs — the top line of the income statement. A bank has no such line; its total income stands instead: interest plus non-interest income. Taken from the issuer's own filing on openinfo.uz; the period is printed under the figure because across issuers it may be a quarter, a half-year or a full year." },
+    uz: { term: "Tushum", def: "Davr davomida tovar va xizmatlar sotuvidan olingan barcha mablag‘, xarajatlar chegirilgunga qadar — foyda hisobotining birinchi qatori. Bankda bunday qator yo‘q, o‘rniga jami daromad turadi: foizli va foizsiz daromadlar yig‘indisi. Emitentning openinfo.uz’dagi oshkor qilinishidan olinadi; davr son ostida yozilgan, chunki emitentlarda u chorak, yarim yil yoki yil bo‘lishi mumkin." },
   },
   finGross: {
     ru: { term: "Валовая прибыль", def: "Выручка минус себестоимость проданного, до операционных и прочих расходов. У банков и микрофинансовых организаций этой строки в отчётности нет — там стоит «н/п», а не ноль." },

@@ -4,6 +4,7 @@ The customer's specification of 19.12.2026 («единый модуль расч
 points) sets it with its figures. From 21.12 to 27.12.2026 every page counted
 currency dealing net (4б − 5б) instead, and no test held the agreed figures.
 """
+import asyncio
 from decimal import Decimal
 
 import pytest
@@ -109,3 +110,90 @@ def test_every_page_shows_the_agreed_total_income_of_sqb(monkeypatch, tmp_path):
             for metric, code in (('interest_income', '1л'), ('noninterest_income', '4е'), ('fx_income', '4б'),
                                  ('noninterest_expense', '5е'), ('fx_expense', '5б'))]
     assert round(chart_events._income(rows, lender='bank')['value'] / 1e9) == 17_828
+    # «Рынок»: a stored row without 4е takes the checked line, and the total is the same.
+    from server.metrics import checked
+    _market(monkeypatch, {'SQBN': _bank(2025, 0, float(_filed('sqbn', '2025-12-31', '1л') * 1000), None)},
+            {'SQBN': {'kind': 'bank', 'checked': checked.lines_of(co, None)}})
+    assert round(_served()['SQBN']['bank_total_income'] / 1e9) == 17_828
+
+
+# -------------------------------------------------- «Рынок», column «Выручка»
+DAY = '2026-09-30'
+
+
+def _bank(year, quarter, interest, noninterest, **more):
+    """A stored row, thousands of sum."""
+    return {'year': year, 'quarter': quarter, 'revenue': interest, 'noninterest_income': noninterest, 'org_type': 'bank', 'field_periods': {}, **more}
+
+
+def _market(monkeypatch, rows, records=None):
+    from server.market import routes
+    monkeypatch.setattr(routes.catalogue_snapshots, 'get_all_financials', lambda: rows)
+    monkeypatch.setattr(routes.catalogue_refresh, 'refresh_financials_cache', lambda: None)
+    monkeypatch.setattr(routes.switches, 'unified', lambda: records is not None)
+    monkeypatch.setattr(routes.unified_base, 'read', lambda: records)
+
+
+def _served():
+    from server.market import routes
+    return asyncio.run(routes.api_market_financials())['financials']
+
+
+@pytest.mark.parametrize('name, interest, noninterest, total', AGREED)
+def test_the_market_has_a_banks_total_income_beside_its_interest_income(monkeypatch, name, interest, noninterest, total):
+    ticker = name.split()[0]
+    _market(monkeypatch, {ticker: _bank(2026, 3, interest * 1e6, noninterest * 1e6, annual=_bank(2025, 0, 200.0, 50.0),
+                                        prior={'year': 2025, 'quarter': 3, 'revenue': 100.0, 'noninterest_income': 20.0})})
+    row = _served()[ticker]
+    assert (row['bank_total_income'], row['revenue']) == (total * 1e9, interest * 1e9), '`revenue` keeps its meaning: the twelve months are read from it'
+    assert (row['annual']['bank_total_income'], row['prior']['bank_total_income']) == (250_000.0, 120_000.0)
+
+
+@pytest.mark.parametrize('row', [_bank(2026, 3, 100.0, None), _bank(2026, 3, None, 100.0), _bank(2026, 3, 0.0, 100.0),
+                                 _bank(2026, 3, 100.0, 50.0, field_periods={'revenue': '2025'})])
+def test_the_market_never_shows_a_part_of_a_banks_income_as_the_total(monkeypatch, row):
+    _market(monkeypatch, {'X': row})
+    assert _served()['X']['bank_total_income'] is None
+
+
+def test_the_market_withholds_the_total_of_a_refused_line(monkeypatch):
+    # MCBA 9M 2026: 4е filed as 226 bn against 843 bn of its own lines.
+    from server.metrics import checked
+    refused = checked.refused_of({'held': {DAY: ['NI']}}, 'bank')
+    assert refused == {DAY: ['noninterest_income']}
+    _market(monkeypatch, {'MCBA': _bank(2026, 3, 4_236_207e3, 226_233e3)}, {'MCBA': {'kind': 'bank', 'checked': {DAY: {'revenue': 4_236_207e3}}, 'refused_lines': refused}})
+    row = _served()['MCBA']
+    assert (row['bank_total_income'], row['revenue']) == (None, 4_236_207e6)
+
+
+def test_the_market_takes_the_checked_lines_and_their_period(monkeypatch):
+    # The stored income is last year's indicator; the checked line is of the row's own period.
+    record = {'kind': 'bank', 'checked': {DAY: {'revenue': 4_645e6, 'noninterest_income': 4_318e6}}}
+    _market(monkeypatch, {'HMKB': _bank(2026, 3, 5_174e6, 4.0, org_type=None, field_periods={'revenue': '2025', 'cash': '2025'})}, {'HMKB': record})
+    row = _served()['HMKB']
+    assert row['bank_total_income'] == 8_963e9, 'a bank is known by its record where the form was not stored'
+    assert row['field_periods'] == {'cash': '2025'}, 'a laid line is no longer of another period'
+
+
+@pytest.mark.parametrize('org_type', ['jsc', 'insurance', 'microfinance', 'investment_fund', None])
+def test_only_a_bank_has_a_banks_total_income(monkeypatch, org_type):
+    _market(monkeypatch, {'X': _bank(2026, 3, 100.0, 50.0, org_type=org_type, annual=_bank(2025, 0, 1.0, 1.0, org_type=org_type))}, {'X': {'kind': 'industry', 'checked': {}}})
+    row = _served()['X']
+    assert 'bank_total_income' not in row and 'bank_total_income' not in row['annual'] and row['revenue'] == 100_000.0
+
+
+def test_a_refused_part_takes_the_total_income_off_the_company_page():
+    from server.company import checked_history
+    values = lambda v: {'unit': 'UZS', 'money': True, 'values': {'2025': v}}
+    data = {'periods': ['2025'], 'data_gaps': [], 'series': {'interest_income': values(100.0), 'noninterest_income': values(20.0), 'net_revenue': values(120.0)}}
+    got = checked_history.withhold(data, {'kind': 'bank', 'refused_lines': {'2025-12-31': ['noninterest_income']}})['series']
+    assert {k for k, s in got.items() if s['values']} == {'interest_income'}
+
+
+def test_the_market_knows_a_bank_by_its_other_filings(monkeypatch):
+    # The latest row can be stored without its form, and with no line 6 to show it is a bank's.
+    from server.market import routes
+    monkeypatch.setattr(routes.catalogue_organization, 'filing_org_types', lambda tickers: {t: 'bank' for t in tickers if t == 'HMKB'})
+    lost = {'org_type': None, 'gross_profit': None}
+    _market(monkeypatch, {'HMKB': _bank(2026, 3, 4_645e6, 4_318e6, **lost), 'HMKBP': _bank(2026, 3, 4_645e6, 4_318e6, **lost)})
+    assert {t: row.get('bank_total_income') for t, row in _served().items()} == {'HMKB': 8_963e9, 'HMKBP': 8_963e9}

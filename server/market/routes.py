@@ -26,6 +26,7 @@ import catalogue.facts as catalogue_facts
 import json
 import catalogue.fields as catalogue_fields
 import catalogue.organization as catalogue_organization
+from financial_columns import bank_income
 import catalogue.market_store as catalogue_market_store
 import catalogue.ratios as catalogue_ratios
 import catalogue.refresh as catalogue_refresh
@@ -255,19 +256,21 @@ def _share_family(ticker: str) -> tuple[str, str]:
     return ticker, ticker[:-1] if ticker.endswith("P") else f"{ticker}P"
 
 
-def _without_bank_gross(financials: dict[str, dict], records: dict[str, dict]) -> dict[str, dict]:
-    """The rows with no gross profit where the form files none, each naming its form.
+def _with_forms(financials: dict[str, dict], records: dict[str, dict]) -> dict[str, dict]:
+    """The rows, each naming its form, with no gross profit where the form files none.
 
     A bank's row holds «Чистый доход до операционных расходов» in that field: the
     catalogue names it so, the market's column is «Валовая прибыль». A row stored
     without its form is known by the issuer's record or its other filings. Blocking.
     """
-    def has_gross(row: dict[str, Any]) -> bool:
-        return any((part or {}).get("gross_profit") is not None for part in (row, row.get("annual"), row.get("prior")))
+    def depends_on_form(row: dict[str, Any]) -> bool:
+        # Non-interest income is a lender's line: its row needs the total (`_bank_total_income`).
+        return any((part or {}).get(field) is not None for part in (row, row.get("annual"), row.get("prior"))
+                   for field in ("gross_profit", "noninterest_income"))
 
     forms = {t: row.get("org_type") or ("bank" if (records.get(t) or {}).get("kind") == "bank" else None)
              for t, row in financials.items()}
-    unknown = [t for t, form in forms.items() if not form and has_gross(financials[t])]
+    unknown = [t for t, form in forms.items() if not form and depends_on_form(financials[t])]
     if unknown:
         try:
             filed = catalogue_organization.filing_org_types({c for t in unknown for c in _share_family(t)})
@@ -283,6 +286,17 @@ def _without_bank_gross(financials: dict[str, dict], records: dict[str, dict]) -
                    **{part: {**row[part], "gross_profit": None} for part in ("annual", "prior") if row.get(part)}}
         out[t] = row
     return out
+
+
+def _bank_total_income(row: dict[str, Any]) -> float | None:
+    """The top line of a bank's row; None without both lines of the row's own
+    period: `field_periods` names the lines taken from another one."""
+    own = f"{row.get('year')}Q{row['quarter']}" if row.get("quarter") else str(row.get("year"))
+    borrowed = row.get("field_periods") or {}
+    if any(borrowed.get(field) not in (None, own) for field in ("revenue", "noninterest_income")):
+        return None
+    # No bank earns no interest: a nought in 1л is a line left blank.
+    return bank_income.total_income(interest=row.get("revenue") or None, noninterest=row.get("noninterest_income"))
 
 
 @router.get("/api/market/financials")
@@ -313,17 +327,25 @@ async def api_market_financials(ticker: str | None = None) -> dict[str, Any]:
         }
 
     def _with_companions(row: dict[str, Any]) -> dict[str, Any]:
-        out = _scaled(row)
+        bank = catalogue_organization.kind_from_form(row.get("org_type")) == catalogue_organization.BANK
+
+        def served(part: dict[str, Any]) -> dict[str, Any]:
+            # `revenue` stays 1л, which the twelve months are read from; the
+            # page shows the total (`financial_columns.bank_income`).
+            out = _scaled(part)
+            return {**out, "bank_total_income": _bank_total_income(out)} if bank else out
+
+        out = served(row)
         # Both companions are money in the same thousands, so both scale with the
         # row. `prior` is the comparative the filing itself prints for the year
         # before — the year-on-year denominator.
         for key in ("annual", "prior"):
             if row.get(key):
-                out[key] = _scaled(row[key])
+                out[key] = served(row[key])
         return out
 
     records = await loop.run_in_executor(None, unified_base.read) if switches.unified() else {}
-    financials = await loop.run_in_executor(None, _without_bank_gross, financials, records)
+    financials = await loop.run_in_executor(None, _with_forms, financials, records)
     financials = {ticker: _with_companions(checked.market_row(row, records.get(ticker))) for ticker, row in financials.items()}
     if ticker:
         family = _share_family(ticker.strip().upper())

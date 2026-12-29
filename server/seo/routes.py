@@ -158,6 +158,7 @@ _TX: dict[str, dict[str, str]] = {
         "shares_out": "Акций в обращении", "nominal": "Номинал", "listing_date": "Дата листинга",
         "revenue_year": "Выручка за {y} год", "net_income_year": "Чистая прибыль за {y} год",
         "assets_year": "Активы на конец {y} года", "equity_year": "Собственный капитал на конец {y} года",
+        "bank_total_income_year": "Совокупный доход за {y} год", "bank_total_income": "Совокупный доход",
         "period": "{m} мес. {y} г.", "revenue": "Выручка", "net_income": "Чистая прибыль",
         "for_period": "{title} за {label}", "yoy": "г/г",
         "company_lead": "{short} ({ticker}) — акции на Ташкентской фондовой бирже (UZSE).",
@@ -202,6 +203,7 @@ _TX: dict[str, dict[str, str]] = {
         "shares_out": "Muomaladagi aksiyalar", "nominal": "Nominal", "listing_date": "Listingga kiritilgan sana",
         "revenue_year": "{y} yil tushumi", "net_income_year": "{y} yil sof foydasi",
         "assets_year": "{y} yil oxiridagi aktivlar", "equity_year": "{y} yil oxiridagi xususiy kapital",
+        "bank_total_income_year": "{y} yil jami daromadi", "bank_total_income": "Jami daromad",
         "period": "{y} yil {m} oy", "revenue": "Tushum", "net_income": "Sof foyda",
         "for_period": "{title} ({label})", "yoy": "yillik",
         "company_lead": "{short} ({ticker}) — Toshkent fond birjasidagi (UZSE) aksiyalar.",
@@ -575,11 +577,13 @@ async def _company_page(ticker: str, lang: str = DEFAULT_LANGUAGE) -> PageMeta |
 
     fin_rows: list[tuple[str, str]] = []
     annual = fin.get("annual") or (fin if fin.get("period_months") == 12 else None)
+    # A bank's top line is its total income, never its interest income alone.
+    top = "bank_total_income" if "bank_total_income" in fin else "revenue"
     if annual and annual.get("year"):
         y = annual["year"]
         money = lambda key: _fmt_money(annual.get(key), lang)  # noqa: E731
         fin_rows += [
-            (tx["revenue_year"].format(y=y), money("revenue") if _num(annual.get("revenue")) else ""),
+            (tx[f"{top}_year"].format(y=y), money(top) if _num(annual.get(top)) else ""),
             (tx["net_income_year"].format(y=y), money("net_income") if _num(annual.get("net_income")) is not None else ""),
             (tx["assets_year"].format(y=y), money("total_assets") if _num(annual.get("total_assets")) else ""),
             (tx["equity_year"].format(y=y), money("total_equity") if _num(annual.get("total_equity")) else ""),
@@ -587,7 +591,7 @@ async def _company_page(ticker: str, lang: str = DEFAULT_LANGUAGE) -> PageMeta |
     if fin.get("year") and fin.get("period_months") and fin.get("period_months") != 12:
         label = tx["period"].format(m=fin["period_months"], y=fin["year"])
         prior = fin.get("prior") or {}
-        for key, title in (("revenue", tx["revenue"]), ("net_income", tx["net_income"])):
+        for key, title in ((top, tx[top]), ("net_income", tx["net_income"])):
             value = _num(fin.get(key))
             if value is None:
                 continue

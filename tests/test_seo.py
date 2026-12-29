@@ -126,6 +126,24 @@ def test_company_page_carries_its_own_title_meta_and_snapshot(tmp_path, monkeypa
     assert any(b["@type"] == "BreadcrumbList" for b in blocks)
 
 
+def test_a_banks_snapshot_names_its_total_income(tmp_path, monkeypatch):
+    # Interest income alone stood there as «Выручка».
+    client = _client(tmp_path, monkeypatch)
+    _fake_company(monkeypatch)
+
+    async def financials(ticker=None):
+        return {"ok": True, "financials": {"UZTL": {
+            "year": 2026, "period_months": 9, "revenue": 4.645e12, "bank_total_income": 8.963e12,
+            "prior": {"revenue": 3.8e12, "bank_total_income": None},
+            "annual": {"year": 2025, "period_months": 12, "revenue": 5.174e12, "bank_total_income": 9.366e12}}}}
+
+    monkeypatch.setattr(market_routes, "api_market_financials", financials)
+    text = client.get("/company/UZTL").text
+    assert "Совокупный доход за 9 мес. 2026 г." in text and "8,96 трлн" in text
+    assert "Совокупный доход за 2025 год" in text and "9,37 трлн" in text
+    assert "Выручка" not in text and "4,65 трлн" not in text and "г/г" not in text
+
+
 def test_company_snapshot_is_cached(tmp_path, monkeypatch):
     client = _client(tmp_path, monkeypatch)
     calls = []

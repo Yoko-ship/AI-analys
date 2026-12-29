@@ -1,6 +1,6 @@
 import {TECHNICAL_KEYS, technicalValue} from './technicalColumns.js';
 import { avgSharePrice, avgTradeValue, compareSortValues, marketDisplayPrice, marketRangePrice } from "../../shared/marketModel.jsx";
-import { marketRowDay } from "../../lib/valuation.js";
+import { marketRowDay, topLineField } from "../../lib/valuation.js";
 import { listingMatcher } from "../../lib/listingSearch.js";
 import { balanceStands } from "../../lib/metricMarks.js";
 import { SESSION_ACTIVITY, compareSessionActivity, largestTrade } from "../../lib/marketVolume.js";
@@ -55,7 +55,7 @@ export function sortMarketRows({
     // no reason the reader could see. The CELL keeps its own period and label;
     // only the SORT runs on the twelve-month normalisation. Balance-sheet lines
     // are a position on a date and are never scaled.
-    finRevenue: r => annualisedFin(r, "revenue"),
+    finRevenue: r => annualisedFin(r, topLineField(finOf(r.ticker))),
     finGross: r => annualisedFin(r, "gross_profit"),
     finCash: r => trusted(r) ? finOf(r.ticker)?.cash : null,
     finLiab: r => trusted(r) ? finOf(r.ticker)?.total_liabilities : null,
