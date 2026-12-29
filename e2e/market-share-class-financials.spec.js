@@ -185,7 +185,13 @@ test('turnover and ROCE stand on the unified twelve months, with an old report m
   const rows = await openBoard(page, ['assetTurnover', 'roce'], 'light', undefined, false, { UZTL: record(false), UZTLP: record(true) });
   const [fresh, old] = [rows.filter({ hasText: 'обыкновенный' }), rows.filter({ hasText: 'привилегированный' })];
   await expect(fresh).toContainText(/0[,.]73/);
-  await expect(fresh).toContainText('12 мес. до 09.2026');
+  for (const key of ['assetTurnover', 'roce']) {
+    const column = await page.locator('.market-table thead th').evaluateAll((all, k) => all.findIndex(th => th.dataset.sortKey === k), key);
+    const cell = fresh.locator('td').nth(column);
+    await expect(cell.locator('.fin-cell-period')).toHaveText('2026Q3');
+    await expect(cell).toHaveAttribute('title', /12 мес\. до сентября 2026/);
+  }
+  await expect(fresh).not.toContainText('12 мес. до');
   await expect(fresh).not.toContainText('Старый отчёт');
   await expect(old).toContainText('Старый отчёт');
 });

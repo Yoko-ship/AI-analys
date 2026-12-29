@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { balanceStands, exportedMultiple, filedDisplay, filedNote, isCounted, isWarned, markedDisplay, markLabel, markReason, markReasons, periodLabel, periodShort, rankedMultiple, rowMetric, rowWarned, showWarnings, statusOf } from '../frontend/src/lib/metricMarks.js';
+import { balanceStands, exportedMultiple, filedDisplay, filedNote, isCounted, isWarned, markedDisplay, markLabel, markReason, markReasons, periodLabel, periodQuarter, periodShort, rankedMultiple, rowMetric, rowWarned, showWarnings, statusOf } from '../frontend/src/lib/metricMarks.js';
 
 const TTM = { kind: 'ttm', year: 2026, end: '2026-09-30' };
 
@@ -64,10 +64,25 @@ test('period labels of ТЗ §3', () => {
   assert.equal(periodLabel(null, 'ru'), '');
 });
 
+// Under a figure stand only the year and the quarter, as in the liquidity columns beside it (request of 29.12.2026).
+test('the caption under a multiple is the year and the quarter', () => {
+  for (const lang of ['ru', 'uz', 'en']) {
+    assert.equal(periodQuarter(TTM, lang), '2026Q3');
+    for (const [end, quarter] of [['2026-03-31', '2026Q1'], ['2026-06-30', '2026Q2'], ['2026-09-30', '2026Q3'], ['2025-12-31', '2025Q4']])
+      for (const kind of ['ttm', 'date']) assert.equal(periodQuarter({ kind, end }, lang), quarter);
+    assert.equal(periodQuarter({ kind: 'year', year: 2025, end: '2025-12-31' }, lang), '2025');
+    // An older year in place of these months, and a day that closes no quarter, keep their words.
+    for (const period of [{ kind: 'last_year', year: 2025, end: '2025-12-31' }, { kind: 'ttm', end: '2026-08-31' }, { kind: 'date', end: '2026-09-15' }, { kind: 'date' }])
+      assert.equal(periodQuarter(period, lang), periodShort(period, lang));
+    assert.equal(periodQuarter(null, lang), '');
+  }
+});
+
 const cell = (m, gap) => markedDisplay({ period: TTM, marks: m.mark === 'ok' ? [] : [m.mark], ...m }, 2, '×', 'ru', { gap });
 
 test('what a cell of «Рынок» shows', () => {
-  assert.deepEqual([cell({ mark: 'ok', value: 14.27 }).text, cell({ mark: 'ok', value: 14.27 }).period], ['14,27×', '12 мес. до 09.2026']);
+  assert.deepEqual([cell({ mark: 'ok', value: 14.27 }).text, cell({ mark: 'ok', value: 14.27 }).period], ['14,27×', '2026Q3']);
+  assert.match(cell({ mark: 'ok', value: 14.27 }).title, /12 мес\. до сентября 2026/);
   assert.equal(cell({ mark: 'over_100', value: 412 }).text, '>100×');
   assert.equal(cell({ mark: 'loss', value: null }).text, 'Убыток');
   const refused = cell({ mark: 'report_error', value: null, refuted: 'balance' });
@@ -181,7 +196,8 @@ const filedAs = (over) => ({ ...FILED, as_filed: { ...FILED.as_filed, ...over } 
 
 test('a figure struck on a refused amount is printed with ≠, its months and its reason', () => {
   const shown = filedDisplay(FILED, 2, '×', 'ru');
-  assert.deepEqual([shown.text, shown.note, shown.period], ['7,65×', null, '12 мес. до 09.2026']);
+  assert.deepEqual([shown.text, shown.note, shown.period], ['7,65×', null, '2026Q3']);
+  assert.match(shown.title, /12 мес\. до сентября 2026/);
   assert.match(shown.title, /прибыль до налога минус налог не равна чистой прибыли/);
   const lost = filedDisplay(filedAs({ value: null, marks: ['loss'] }), 2, '×', 'ru');
   assert.deepEqual([lost.text, lost.missing, shown.missing], ['Убыток', true, false]);

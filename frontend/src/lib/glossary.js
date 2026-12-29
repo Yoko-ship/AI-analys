@@ -200,19 +200,19 @@ export const TERMS = {
     uz: { term: "EBITDA", def: "Foizlar, soliqlar va amortizatsiya chegirilgunga qadar foyda. Kompaniya operatsion faoliyatidan qancha topayotganini, qarz tuzilmasi va hisob siyosatidan qat’i nazar ko‘rsatadi." },
   },
   netMargin: {
-    ru: { term: "Чистая маржа", def: "Доля чистой прибыли в выручке: сколько прибыли остаётся с каждого заработанного сума. У эмитента с нулевой выручкой маржа не определена — в ячейке стоит пояснение, а не прочерк." },
-    en: { term: "Net margin", def: "Net income as a share of revenue: how much profit each soum of sales leaves behind. With zero revenue the margin is undefined — the cell says so instead of showing a dash." },
-    uz: { term: "Sof marja", def: "Sof foydaning tushumdagi ulushi: har bir topilgan so‘mdan qancha foyda qolishi. Tushumi nol bo‘lgan emitentda marja aniqlanmaydi — katakda chiziqcha emas, izoh turadi." },
+    ru: { term: "Чистая маржа", def: "Доля чистой прибыли в выручке: сколько прибыли остаётся с каждого заработанного сума. У эмитента с нулевой выручкой маржа не определена — в ячейке стоит пояснение, а не прочерк. Прибыль и выручка взяты за 12 месяцев до конца квартала, указанного под цифрой; если указан только год — за весь год." },
+    en: { term: "Net margin", def: "Net income as a share of revenue: how much profit each soum of sales leaves behind. With zero revenue the margin is undefined — the cell says so instead of showing a dash. Profit and revenue cover the 12 months to the end of the quarter shown under the figure, or the full year when only a year is shown." },
+    uz: { term: "Sof marja", def: "Sof foydaning tushumdagi ulushi: har bir topilgan so‘mdan qancha foyda qolishi. Tushumi nol bo‘lgan emitentda marja aniqlanmaydi — katakda chiziqcha emas, izoh turadi. Foyda va tushum raqam ostidagi chorak oxirigacha bo‘lgan 12 oy uchun olinadi; faqat yil yozilgan bo‘lsa — to‘liq yil uchun." },
   },
   roe: {
-    ru: { term: "ROE (Return on Equity)", def: "Рентабельность собственного капитала: сколько чистой прибыли приходится на каждый сум капитала акционеров. Сравнивать имеет смысл внутри одной отрасли — у банков и у производства нормы разные." },
-    en: { term: "ROE (return on equity)", def: "How much net income each soum of shareholders' equity produces. It only compares meaningfully within an industry — banks and manufacturers sit at different norms." },
-    uz: { term: "ROE (kapital rentabelligi)", def: "Aksiyadorlar kapitalining har bir so‘miga qancha sof foyda to‘g‘ri kelishi. Solishtirish faqat bitta soha ichida ma’noga ega — banklar va ishlab chiqarishda me’yorlar har xil." },
+    ru: { term: "ROE (Return on Equity)", def: "Рентабельность собственного капитала: сколько чистой прибыли приходится на каждый сум капитала акционеров. Сравнивать имеет смысл внутри одной отрасли — у банков и у производства нормы разные. Прибыль взята за 12 месяцев до конца квартала, указанного под цифрой; если указан только год — за весь год." },
+    en: { term: "ROE (return on equity)", def: "How much net income each soum of shareholders' equity produces. It only compares meaningfully within an industry — banks and manufacturers sit at different norms. Profit covers the 12 months to the end of the quarter shown under the figure, or the full year when only a year is shown." },
+    uz: { term: "ROE (kapital rentabelligi)", def: "Aksiyadorlar kapitalining har bir so‘miga qancha sof foyda to‘g‘ri kelishi. Solishtirish faqat bitta soha ichida ma’noga ega — banklar va ishlab chiqarishda me’yorlar har xil. Foyda raqam ostidagi chorak oxirigacha bo‘lgan 12 oy uchun olinadi; faqat yil yozilgan bo‘lsa — to‘liq yil uchun." },
   },
   roa: {
-    ru: { term: "ROA (Return on Assets)", def: "Рентабельность активов: сколько прибыли компания получает на каждый сум всех своих активов, независимо от того, куплены они за свои деньги или в долг." },
-    en: { term: "ROA (return on assets)", def: "How much profit the company earns on each soum of its assets, regardless of whether those assets were funded by equity or debt." },
-    uz: { term: "ROA (aktivlar rentabelligi)", def: "Kompaniya o‘z aktivlarining har bir so‘midan qancha foyda olishi — bu aktivlar o‘z mablag‘iga yoki qarzga olinganidan qat’i nazar." },
+    ru: { term: "ROA (Return on Assets)", def: "Рентабельность активов: сколько прибыли компания получает на каждый сум всех своих активов, независимо от того, куплены они за свои деньги или в долг. Прибыль взята за 12 месяцев до конца квартала, указанного под цифрой; если указан только год — за весь год." },
+    en: { term: "ROA (return on assets)", def: "How much profit the company earns on each soum of its assets, regardless of whether those assets were funded by equity or debt. Profit covers the 12 months to the end of the quarter shown under the figure, or the full year when only a year is shown." },
+    uz: { term: "ROA (aktivlar rentabelligi)", def: "Kompaniya o‘z aktivlarining har bir so‘midan qancha foyda olishi — bu aktivlar o‘z mablag‘iga yoki qarzga olinganidan qat’i nazar. Foyda raqam ostidagi chorak oxirigacha bo‘lgan 12 oy uchun olinadi; faqat yil yozilgan bo‘lsa — to‘liq yil uchun." },
   },
   debtEq: {
     ru: { term: "Долг / Капитал (D/E)", def: "Отношение обязательств к собственному капиталу. D/E = 2 означает два сума заёмных на каждый сум собственных. У банков высокий D/E — норма профессии, а не тревога: чужие деньги и есть их сырьё." },
@@ -245,9 +245,9 @@ export const TERMS = {
     uz: { term: "Qarz / Aktivlar", def: "Aktivlarning majburiyatlar hisobiga moliyalashtirilgan ulushi: 40 % — balansdagi har o‘n so‘mdan to‘rttasi qarz. D/E dan farqli o‘laroq, bu koeffitsiyent emitentning e’lon qilgan summalaridan (majburiyatlar ÷ aktivlar) biz tekshirgan barcha hisobot yillarida qayta hisoblanadi." },
   },
   assetTurnover: {
-    ru: { term: "Оборачиваемость активов", def: "Выручка, делённая на активы: сколько сумов продаж приносит каждый сум активов за год. 1,0 — активы «оборачиваются» ровно раз в год. У торговли она высокая, у капиталоёмкого производства и банков — низкая по природе бизнеса." },
-    en: { term: "Asset turnover", def: "Revenue over assets: how many soum of sales each soum of assets produces in a year. 1.0 means the asset base turns over exactly once. Retail runs high; capital-heavy manufacturing and banks run low by the nature of the business." },
-    uz: { term: "Aktivlar aylanmasi", def: "Tushumning aktivlarga nisbati: har bir so‘m aktiv yil davomida qancha so‘m savdo keltirishi. 1,0 — aktivlar yiliga roppa-rosa bir marta aylanadi. Savdoda yuqori, kapital talab qiladigan ishlab chiqarish va banklarda tabiatan past." },
+    ru: { term: "Оборачиваемость активов", def: "Выручка, делённая на активы: сколько сумов продаж приносит каждый сум активов за год. 1,0 — активы «оборачиваются» ровно раз в год. У торговли она высокая, у капиталоёмкого производства и банков — низкая по природе бизнеса. Выручка взята за 12 месяцев до конца квартала, указанного под цифрой; если указан только год — за весь год." },
+    en: { term: "Asset turnover", def: "Revenue over assets: how many soum of sales each soum of assets produces in a year. 1.0 means the asset base turns over exactly once. Retail runs high; capital-heavy manufacturing and banks run low by the nature of the business. Revenue covers the 12 months to the end of the quarter shown under the figure, or the full year when only a year is shown." },
+    uz: { term: "Aktivlar aylanmasi", def: "Tushumning aktivlarga nisbati: har bir so‘m aktiv yil davomida qancha so‘m savdo keltirishi. 1,0 — aktivlar yiliga roppa-rosa bir marta aylanadi. Savdoda yuqori, kapital talab qiladigan ishlab chiqarish va banklarda tabiatan past. Tushum raqam ostidagi chorak oxirigacha bo‘lgan 12 oy uchun olinadi; faqat yil yozilgan bo‘lsa — to‘liq yil uchun." },
   },
   roce: {
     ru: { term: "ROCE (Return on Capital Employed)", def: "В отчёте операционная прибыль за период делится на среднее значение активов за вычетом текущих обязательств на начало и конец периода. Результат указан в процентах. Рынок показывает операционную прибыль за 12 месяцев на капитал конца периода." },

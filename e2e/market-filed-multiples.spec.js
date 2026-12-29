@@ -48,7 +48,8 @@ for (const width of [1440, 390]) for (const theme of ["dark", "light"]) {
     for (const [ticker, key, text] of [["UZIR", "roe", "0,02%"], ["UZIR", "roa", "0,01%"], ["UZIR", "pe", ">100×"], ["UZMK", "pe", "7,65×"], ["UZMK", "roe", "10,88%"], ["UZMK", "netMargin", "10%"]]) {
       const at = cell(ticker, key);
       await expect(at.locator("strong")).toHaveText(text);
-      await expect(at).toContainText("12 мес. до 09.2026");
+      await expect(at.locator(".fin-cell-period").first()).toHaveText("2026Q3");
+      await expect(at).not.toContainText("12 мес. до");
       await expect(at.locator(".market-filed-mark")).toHaveText("≠");
     }
     await expect(cell("LOSS", "pe").locator(".cell-status")).toHaveText("Убыток");
@@ -72,7 +73,7 @@ for (const width of [1440, 390]) for (const theme of ["dark", "light"]) {
       await page.keyboard.press("Escape");
     }
     await mark.click();
-    await expect(tip).toContainText(NOTE);
+    await expect(tip).toContainText(`${NOTE} · 12 мес. до сентября 2026`);
     const box = await tip.boundingBox();
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(width);

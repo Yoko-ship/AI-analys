@@ -40,7 +40,8 @@ for (const metrics of ["new", "old"]) for (const mobile of [false, true]) {
     const row = page.locator(".market-table tbody tr").filter({ hasText: "UZMK" });
     await expect(row).toContainText("10,16%");
     await expect(row).toContainText("4,44%");
-    await expect(row).toContainText(metrics === "new" ? "12 мес. до 06.2026" : "2026Q2");
+    await expect(row).toContainText("2026Q2");
+    await expect(row).not.toContainText("12 мес. до");
     await page.screenshot({ path: `tmp/roe-roa-board-${metrics}-${mobile ? "mobile" : "desktop"}.png` });
     await page.goto("/company/UZMK");
     await page.getByTestId("company-insight-card").getByRole("button", { name: "Открыть полный анализ" }).click();
@@ -49,7 +50,8 @@ for (const metrics of ["new", "old"]) for (const mobile of [false, true]) {
     for (const [code, value] of [["roe", "10,16%"], ["roa", "4,44%"]]) {
       const ratio = dialog.getByTestId(`verified-ratio-${code}`);
       await expect(ratio).toContainText(value);
-      await expect(ratio).toContainText(metrics === "new" ? "12 мес. до 06.2026" : "среднее на начало и конец периода");
+      await expect(ratio).toContainText(metrics === "new" ? "2026Q2" : "среднее на начало и конец периода");
+      await expect(ratio).not.toContainText("12 мес. до");
     }
     await dialog.getByTestId("verified-ratio-roe").scrollIntoViewIfNeeded();
     await page.screenshot({ path: `tmp/roe-roa-analysis-${metrics}-${mobile ? "mobile" : "desktop"}.png` });

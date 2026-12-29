@@ -20,7 +20,7 @@ const said = r => reportRatioFigure(r, 'ru').text;
 test('the latest report shows the figures and the period of every other page', () => {
   const got = run();
   assert.deepEqual([said(got.roe), said(got.issuer_pe_ttm), said(got.price_to_book)], ['48,67%', '10,57×', '4,02×']);
-  assert.equal(got.roe.periodNote, '12 мес. до 09.2026');
+  assert.equal(got.roe.periodNote, '2026Q3');
   assert.ok(!/12 \/ period/.test(got.roe.formula));
   assert.equal(got.liabilities_to_equity.value, 3.12);
   assert.match(got.liabilities_to_equity.periodNote, /2026/);

@@ -1,4 +1,4 @@
-import {markedDisplay,periodShort,rowMetric} from '../../../lib/metricMarks.js';
+import {markedDisplay,periodQuarter,rowMetric} from '../../../lib/metricMarks.js';
 import React from 'react';
 import { profitSparkline } from '../../../lib/terminalWorkspace.js';
 import { words } from '../../../shared/TerminalTables.jsx';
@@ -70,7 +70,7 @@ export function IssuerTiles({rows,metric,lang,fmt,onOpen}) {
       <b className={marked?.missing?'is-words':undefined}>{marked?marked.text:<>{fmt(value,lang)}{value!=null&&'%'}</>}</b>
       {marked?.note&&<small className="monitor-basis">{marked.note}</small>}
       <span className="monitor-context">{metrics[metric][0]} · P/B {row.marks?.pb?markedDisplay(rowMetric(row,'pb'),2,'',lang).text:fmt(row.pb,lang)}</span>
-      <small>{row.unified&&metric==='roe'?periodShort(row.unified.base,lang)||'—':row.period||'—'} · {row.standard}</small>
+      <small>{row.unified&&metric==='roe'?periodQuarter(row.unified.base,lang)||'—':row.period||'—'} · {row.standard}</small>
       {qualified&&<small className="monitor-basis">{words(lang,'Отрицательный средний капитал','O‘rtacha kapital manfiy','Negative average equity')}</small>}
       <span className="monitor-trend"><ProfitSparkline values={row.profit_history} lang={lang}/></span>
     </button>;

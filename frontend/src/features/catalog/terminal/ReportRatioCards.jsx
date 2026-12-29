@@ -2,7 +2,7 @@ import React from 'react';
 import { reportRatioSections } from '../../../lib/reportRatioSections.js';
 import { cbuComparison, nplCard, latestQuoteDate, dottedDate, splitRatioName, peerComparison, ratioSentence } from '../../../lib/reportRatioCards.js';
 import { reportRatioUnit, reportRatioReason, reportRatioNote } from '../../../lib/reportRatioDisplay.js';
-import { periodShort } from '../../../lib/metricMarks.js';
+import { periodQuarter } from '../../../lib/metricMarks.js';
 import { safeHref } from '../../../lib/safeHref.js';
 import { words } from '../../../shared/TerminalTables.jsx';
 import { RatioFigure, RatioHelp, prepareRatio, ratioName, ratioMeaning, ratioMissing, ratioNumber, ratioDetails } from './RatioValue.jsx';
@@ -113,7 +113,7 @@ function RatioCard({row, bank, peers, ticker, lang}) {
       <Bar bank={peer.company} sector={peer.median} tone={peer.tone}/>
       <p className="report-ratio-ref">
         {words(lang, `Медиана ${peer.count} аналогов`, `${peer.count} ta analog medianasi`, `Median of ${peer.count} peers`)}
-        {(peer.counted || peer.period) && ` · ${peer.counted ? periodShort(peer.counted, lang) : peer.period}`} — {ratioNumber(peer.median, lang)}{unitOf(peer.unit)}
+        {(peer.counted || peer.period) && ` · ${peer.counted ? periodQuarter(peer.counted, lang) : peer.period}`} — {ratioNumber(peer.median, lang)}{unitOf(peer.unit)}
         {!sameFigure && <>; {words(lang, 'у компании', 'kompaniyada', 'company')} {ratioNumber(peer.company, lang)}{unitOf(peer.unit)}</>}
       </p>
     </>}

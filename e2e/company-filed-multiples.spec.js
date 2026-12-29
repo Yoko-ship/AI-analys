@@ -49,9 +49,13 @@ for (const width of [1440, 390]) for (const theme of ["dark", "light"]) {
     for (const [key, label, value] of [["valuation", "P/E", "7,47×"], ["profitability", "ROE", "11,01"], ["profitability", "ROA", "4,95"], ["profitability", "Чистая маржа", "10"]]) {
       const line = row(key, label);
       await expect(line.locator(".company-metric-val")).toHaveText(new RegExp(`^${value.replace(".", "\\.")}0?\\s*≠$`));
-      await expect(line).toContainText("12 мес. до 09.2026");
+      await expect(line.locator(".co-metric-period")).toHaveText("· 2026Q3");
+      await expect(line.locator(".company-metric-val [title]")).toHaveAttribute("title", /12 мес\. до сентября 2026/);
     }
     await expect(row("valuation", "P/B")).toContainText("0,79×");
+    await expect(row("valuation", "P/B").locator(".co-metric-period")).toHaveText("· 2026Q3");
+    await expect(row("valuation", "P/B").locator(".company-metric-val [title]")).toHaveAttribute("title", "на 30.09.2026");
+    for (const block of [valuation, returns]) await expect(block).not.toContainText(/12 мес\. до|на 30\.09\.2026/);
     await expect(valuation.locator(".company-metric-val", { hasText: "≠" })).toHaveCount(1);
     await expect(returns.locator(".company-metric-val", { hasText: "≠" })).toHaveCount(3);
     for (const block of [valuation, returns]) {

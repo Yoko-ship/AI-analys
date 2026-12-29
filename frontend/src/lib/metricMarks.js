@@ -193,6 +193,12 @@ export function periodShort(period, lang) {
   return say([`12 мес. до ${mo}.${y}`, `${mo}.${y} gacha 12 oy`, `12 mo. to ${mo}.${y}`], lang);
 }
 
+/** The caption under a figure: «2026Q3», as under the ratios of one report, or the year of a full one. The twelve months are in its title. */
+export function periodQuarter(period, lang) {
+  const [, y, day] = /^(\d{4})-(03-31|06-30|09-30|12-31)$/.exec(period?.end || '') || [];
+  return y && (period.kind === 'ttm' || period.kind === 'date') ? `${y}Q${parseInt(day, 10) / 3}` : periodShort(period, lang);
+}
+
 /**
  * What a cell says about a figure of the unified calculation: {text, note,
  * period, title, missing}. `note` are the words under the figure («Старый
@@ -202,7 +208,7 @@ export function periodShort(period, lang) {
 export function markedDisplay(metric, digits, suffix, lang, { gap = null } = {}) {
   const status = metric?.mark;
   if (!status || status === 'not_applicable') return null;
-  const period = status === 'sound_year' ? null : periodShort(metric.period, lang) || null; // its note is the year
+  const period = status === 'sound_year' ? null : periodQuarter(metric.period, lang) || null; // its note is the year
   const reasons = markReasons(metric, lang);
   // A class with no share count is not short of a price: its own words stand.
   const label = status === 'no_price' && gap?.sharesOnly ? gap.label : markLabel(status, lang);
@@ -243,7 +249,7 @@ export function filedDisplay(metric, digits, suffix, lang) {
   const filed = metric?.as_filed;
   if (!filed) return null;
   const { text, note, period, missing } = markedDisplay({ ...filed, mark: filed.marks[0] || 'ok' }, digits, suffix, lang);
-  return { text, note, period, missing, title: filedNote([metric], lang) };
+  return { text, note, period, missing, title: [filedNote([metric], lang), periodLabel(filed.period, lang)].filter(Boolean).join(' · ') };
 }
 
 /** The words that head the explanation of «≠», as in the catalogue. */

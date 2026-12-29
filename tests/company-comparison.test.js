@@ -60,7 +60,7 @@ test('export uses backend values and source evidence, with one display-unit conv
 test('a figure of the unified calculation carries its words and its twelve months', async () => {
   const { comparisonMark } = await model();
   const base = { kind: 'ttm', year: 2026, end: '2026-09-30' }, roe = { type: 'percent' }, pe = { type: 'multiple' };
-  assert.deepEqual([comparisonMark({ value: 13.65, mark: 'ok', marks: [], twelve: base }, roe, 'ru')].map(x => [x.text, x.period, x.note]), [['13,65%', '12 мес. до 09.2026', null]]);
+  assert.deepEqual([comparisonMark({ value: 13.65, mark: 'ok', marks: [], twelve: base }, roe, 'ru')].map(x => [x.text, x.period, x.note]), [['13,65%', '2026Q3', null]]);
   assert.equal(comparisonMark({ value: null, mark: 'loss', marks: ['loss'], twelve: base }, pe, 'ru').text, 'Убыток');
   assert.equal(comparisonMark({ value: 15, mark: 'one_off', marks: ['one_off'], twelve: base }, roe, 'ru').note, 'Искажено разовой операцией');
   assert.equal(comparisonMark({ value: 15 }, roe, 'ru'), null);
