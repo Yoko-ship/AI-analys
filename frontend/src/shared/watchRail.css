@@ -8,15 +8,15 @@
 .rail-row { display: flex; align-items: stretch; border-bottom: 1px solid var(--border); }
 .rail-row:last-child { border-bottom: 0; }
 .rail-row.is-current { background: color-mix(in srgb, var(--accent) 10%, transparent); }
-.rail-row-open { display: grid; flex: 1 1 auto; grid-template-columns: minmax(0, 1fr) 46px auto; align-items: center; gap: 8px; min-width: 0; min-height: 46px; padding: 5px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.rail-row-open { display: grid; flex: 1 1 auto; grid-template-columns: minmax(min-content, 1fr) minmax(20px, 46px) auto; align-items: center; gap: 8px; min-width: 0; min-height: 46px; padding: 5px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .rail-row-name, .rail-row-figures { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.rail-row-ticker { color: var(--text); font-size: 13.5px; font-weight: 700; }
+.rail-row-ticker { color: var(--text); font-size: 13.5px; font-weight: 700; white-space: nowrap; }
 .rail-row-open:hover .rail-row-ticker { color: var(--accent); }
-.rail-row-sub { overflow: hidden; color: var(--muted); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
+.rail-row-sub { width: 0; min-width: 100%; overflow: hidden; color: var(--muted); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
 .rail-row-figures { align-items: flex-end; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rail-row-price { color: var(--text); font-size: 13px; }
 .rail-row-change { color: var(--muted); font-size: 12px; }
-.rail-spark { width: 46px; height: 22px; }
+.rail-spark { width: 100%; height: 22px; }
 .rail-spark path { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 1; vector-effect: non-scaling-stroke; }
 .rail-row-change.pos { color: #2fc584; } .rail-spark.tone-pos path { stroke: #2fc584; }
 .rail-row-change.neg { color: #ee6a60; } .rail-spark.tone-neg path { stroke: #ee6a60; }
@@ -28,6 +28,6 @@ body[data-theme="light"] .rail-row-change.neg { color: #c23b31; } body[data-them
 .rail-all { width: 100%; min-height: 44px; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
 /* Under the chart the rows go side by side: one file of them across the page puts a ticker and its price at its ends. */
 @media (max-width: 1179px) { .rail-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); column-gap: 24px; } .pc-lists .rail-rows { display: block; } }
-@media (max-width: 760px) { .rail-search { font-size: 16px; } .rail-row-open { grid-template-columns: minmax(0, 1fr) 64px auto; min-height: 50px; } .rail-spark { width: 64px; } .rail-fav { flex-basis: 40px; } }
+@media (max-width: 760px) { .rail-search { font-size: 16px; } .rail-row-open { grid-template-columns: minmax(min-content, 1fr) 64px auto; min-height: 50px; } .rail-fav { flex-basis: 40px; } }
 @media (prefers-reduced-motion: no-preference) { .rail-spark path { animation: rail-draw .6s ease-out; } }
 @keyframes rail-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }

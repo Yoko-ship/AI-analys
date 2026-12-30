@@ -75,6 +75,9 @@ export function priceFormatFor(price, lang) {
   };
 }
 
+/** A chart keeps room under its lowest price: nothing is written there below zero. */
+export const aboveZero = (format) => ({ ...format, formatter: (value) => (value < 0 ? "" : format.formatter(value)) });
+
 /** A percent move from the comparison's shared start: «+12,5%». */
 export function percentFormat(lang) {
   const locale = lang === "en" ? "en-US" : "ru-RU";

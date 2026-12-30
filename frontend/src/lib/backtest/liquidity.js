@@ -65,5 +65,5 @@ export function daysToSell({ amount, turnover, participationPct }) {
 }
 
 const YEAR = 250;
-const OVER_A_YEAR = copy("больше года", "bir yildan ko‘p", "over a year");
+const OVER_A_YEAR = copy("год с лишним", "bir yildan ko‘p", "over a year");
 export const daysToSellText = (days, lang) => say(days > YEAR ? OVER_A_YEAR : countText(days), lang);

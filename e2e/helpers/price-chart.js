@@ -25,6 +25,7 @@ export const HISTORY = {
   YOUNG: sessions({ count: 10, last: 530, growth: 1.2 }),
   EMPTY: [],
   BROKEN: null,
+  KSCMP: sessions({ last: 2345678, growth: 1.1 }),
 };
 const NAMES = { UZTL: "O‘zbektelekom", HMKB: "Hamkorbank", UZMK: "O‘zmetkombinat", KSCM: "Qizilqumsement", URTS: "O‘zRTXB", RARE: "Kam savdo", YOUNG: "Yangi bank", EMPTY: "Savdosiz", BROKEN: "Xato" };
 const LEVELS = { RARE: 3, YOUNG: 2 };

@@ -1,5 +1,5 @@
 // The price chart as LwCanvas takes it: candles, the strategy's trades, lines and panes.
-import { DOWN, UP, customFormat, priceFormatFor, toneFill } from "../../../charts/lwCore.js";
+import { DOWN, UP, aboveZero, customFormat, priceFormatFor, toneFill } from "../../../charts/lwCore.js";
 import { of, operandText, series } from "../../../lib/backtest/indicators.js";
 import { intervalMinutes } from "../../../lib/chartIntervals.js";
 import { amount, percent, plain } from "../model/format.js";
@@ -77,7 +77,7 @@ export function priceSpec({ set, strategy, shown, trades, context, copy, lang })
       main: "price", panes, hourly: Boolean(intervalMinutes(set.interval)),
       series: [
         { key: "price", kind: "candle", data: set.bars.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })),
-          options: { upColor: UP, downColor: DOWN, borderUpColor: UP, borderDownColor: DOWN, wickUpColor: UP, wickDownColor: DOWN, priceFormat: priceFormatFor(set.bars.at(-1)?.close, lang), priceLineVisible: false },
+          options: { upColor: UP, downColor: DOWN, borderUpColor: UP, borderDownColor: DOWN, wickUpColor: UP, wickDownColor: DOWN, priceFormat: aboveZero(priceFormatFor(set.bars.at(-1)?.close, lang)), priceLineVisible: false },
           markers: tradeMarkers(trades, times, copy, lang), scale: { scaleMargins: { top: 0.12, bottom: 0.14 } } },
         ...overlays.map((overlay) => overlay.series),
         ...keys.flatMap((key, i) => (key === "vol" ? volumePane(input, times, i + 1, lang) : linePane(input, key, times, i + 1, lang))),

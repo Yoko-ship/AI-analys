@@ -572,3 +572,17 @@ test("on a phone the order is chart, periods, strategy, figures, lists; six rows
   await expect(page.getByTestId("chart-menu-more").locator("[data-type]").first()).toBeVisible();
   await context.close();
 });
+
+test("a long ticker beside a long price stays on one line in the list", async ({ browser, baseURL }) => {
+  for (const width of [1440, 390]) {
+    const context = await browser.newContext({ baseURL, viewport: { width, height: 900 } }), page = await context.newPage();
+    await open(page, "/company/UZTL", { favorites: ["KSCMP", "UZMK"] });
+    await page.locator('[data-list="favorites"]').click();
+    const long = page.locator(".rail-row", { hasText: "KSCMP" }), box = async (part) => (await long.locator(part).boundingBox());
+    expect((await box(".rail-row-ticker")).height).toBeLessThan(24);
+    expect((await box(".rail-row-ticker")).x + (await box(".rail-row-ticker")).width).toBeLessThanOrEqual((await box(".rail-spark")).x);
+    expect((await box(".rail-spark")).x + (await box(".rail-spark")).width).toBeLessThanOrEqual((await box(".rail-row-figures")).x);
+    expect((await box(".rail-row-figures")).x + (await box(".rail-row-figures")).width).toBeLessThanOrEqual((await box(".rail-fav")).x + 1);
+    await context.close();
+  }
+});

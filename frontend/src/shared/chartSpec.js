@@ -1,7 +1,7 @@
 // What a price chart puts on its canvas (charts/LwCanvas.jsx) for one view. Pure.
 import { LineType } from "lightweight-charts";
 import {
-  DOWN, DOWN_FILL, DOWN_FILL_FAINT, UP, UP_FILL, UP_FILL_FAINT, customFormat, heikinAshi, levelLine, moveTones,
+  DOWN, DOWN_FILL, DOWN_FILL_FAINT, UP, UP_FILL, UP_FILL_FAINT, aboveZero, customFormat, heikinAshi, levelLine, moveTones,
   ohlcBar, percentFormat, priceFormatFor, syntheticSeries, toTime, volumeColumns,
 } from "../charts/lwCore.js";
 import { joinedCandles } from "../lib/chartIntervals.js";
@@ -12,9 +12,6 @@ const AVERAGES = ["sma20", "sma50", "sma200", "ema20", "ema50", "ema200"];
 // The columns of the volume take the foot of the plot; the price keeps clear of the tallest.
 const VOLUME_TOP = 0.78;
 const drawnAt = (values, times, scale = (value) => value) => times.map((time, i) => (values?.[i] == null ? { time } : { time, value: scale(values[i]) }));
-
-// The room under the lowest price is the volume's: no price is written there below zero.
-const aboveZero = (format) => ({ ...format, formatter: (value) => (value < 0 ? "" : format.formatter(value)) });
 
 /** The exchange's daily limit: a move that stopped exactly at ±20 % was stopped by a rule. */
 function limitMarks(points, times) {

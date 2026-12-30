@@ -198,3 +198,11 @@ test("the best cell has traded; without trades there is none", () => {
 test("a loss that is called one has no minus", () => {
   assert.deepEqual([-8, -4.06, -0.03, 14.6].map((value) => plain(size(value, "ru"))), ["8%", "4,1%", "0,03%", "14,6%"]);
 });
+
+test("no price below zero is written beside a chart of prices", () => {
+  const state = readState("?t=AAAA"), set = barsFor(HISTORY, null, "D", "1y");
+  const { spec } = priceSpec({ set, strategy: state.strategy, shown: shownNow(state), trades: [], context: { history: HISTORY }, copy: COPY.ru, lang: "ru" });
+  const { formatter } = spec.series[0].options.priceFormat;
+  assert.equal(formatter(-4000), "");
+  assert.equal(formatter(0), "0");
+});

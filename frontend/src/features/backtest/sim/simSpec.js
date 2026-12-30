@@ -1,5 +1,5 @@
 // The simulation's chart as LwCanvas takes it: the days up to today and nothing after them.
-import { DOWN, UP, customFormat, priceFormatFor } from "../../../charts/lwCore.js";
+import { DOWN, UP, aboveZero, customFormat, priceFormatFor } from "../../../charts/lwCore.js";
 import { rsi, sma } from "../../../lib/backtest/series.js";
 import { percent, plain } from "../model/format.js";
 
@@ -57,7 +57,7 @@ function rsiLevels(orders, ticket) {
 export function simSpec({ sim, calendar, ticket, copy, lang }) {
   const first = Math.max(0, sim.start - SHOWN_BEFORE + 1), closes = sim.bars.map(({ close }) => close);
   const bars = sim.bars.slice(first), times = calendar.times.slice(first), last = closes.at(-1);
-  const format = priceFormatFor(last, lang), lines = priceLines(sim, copy.sim.chart);
+  const format = aboveZero(priceFormatFor(last, lang)), lines = priceLines(sim, copy.sim.chart);
   const near = lines.map(({ price }) => price).filter((price) => Math.abs(price / last - 1) <= FARTHEST);
   const autoscaleInfoProvider = (own) => {
     const info = own();

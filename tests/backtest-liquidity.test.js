@@ -55,7 +55,7 @@ test("§4а: days to sell are rounded up, and more than 250 is over a year", () 
   assert.equal(daysToSell({ amount: 1e7, turnover: 0, participationPct: 10 }), Infinity);
   assert.equal(daysToSellText(17, "ru"), "17 дней");
   assert.equal(daysToSellText(250, "ru"), "250 дней");
-  assert.equal(daysToSellText(251, "ru"), "больше года");
+  assert.equal(daysToSellText(251, "ru"), "год с лишним");
   assert.equal(daysToSellText(1, "en"), "1 day");
 });
 

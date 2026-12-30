@@ -69,6 +69,7 @@ test("hidden days have numbers and no dates; known ones have their dates, before
 test("the chart begins sixty days before the start and has no candle that has not come", () => {
   const sim = step(simOf(140), day(105)), game = gameOf(sim), calendar = calendarOf(game, ru, "ru");
   const { spec } = simSpec({ sim, calendar, ticket: orderOf(NEW_TICKET, 105), copy: ru, lang: "ru" });
+  assert.equal(spec.series[0].options.priceFormat.formatter(-1), "", "no price below zero");
   const [candles, average] = spec.series;
   assert.deepEqual([candles.data.length, average.data.length], [61, 61]);
   assert.equal(average.data.filter(({ value }) => value == null).length, 0, "SMA 50 is warmed up by the days before");
