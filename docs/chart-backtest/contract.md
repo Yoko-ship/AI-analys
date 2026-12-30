@@ -37,12 +37,21 @@ Money in сум, times ISO, prices restated onto today's share.
   reports:[{date, period, income, income_kind, net_income, income_yoy, net_income_yoy}]}`
 - `GET /api/backtest/histories?tickers=A,B` → `{ok, items:{A:<history>}}`, bounded, for «Сравнение».
 - Within the day: the existing `GET /api/intraday/{ticker}?interval=`.
-- `POST|GET /api/backtest/simulation…`: the server gives the past, then one day at a
-  time; nothing in an answer reveals a later day, and in hidden mode neither the
-  security nor the dates (§6д, check 9).
+- Every name comes in the language of `?lang=ru|uz|en` (Russian without it). A history also has
+  `sector_label`, and a dividend `decision_estimated`.
+- `GET /api/backtest/simulation?ticker=&hidden=true&start=3y|2y|1y|random` → `{ok, token, hidden,
+  security:{ticker, name, sector, sector_label, type}|null, shown:60, past:[<day>], days_left}`: the last of
+  `past` is day 0, those before the last 60 are for the indicators. Without a ticker the share is drawn
+  by lot. 404; 422 `{detail:{code:"short"|"thin"}}`.
+- `GET /api/backtest/simulation/next?token=` → `{ok, token, day:<day>, days_left, over}`; with the last
+  day `over:true`, `token:null` and `security, start, end, dates` (of every day given). A day is what
+  `simulation.js` takes; `time` is null in the hidden mode. The token is sealed, lives 30 days and can be
+  used again: the first one starts the same simulation anew. 400 `restart`; 409 `restated` (a split since).
+  Nothing in an answer reveals a later day, and in hidden mode neither the security nor the dates (§6д, check 9).
 - `GET|PUT /api/chart-drawings/{ticker}` → `{ok, items, revision}`; `GET|PUT /api/chart-settings`
   → `{ok, settings:{indicators:[]}}`; `GET|POST /api/backtest/strategies`,
-  `PATCH|DELETE /api/backtest/strategies/{id}`, at most 50. Member accounts only.
+  `PATCH|DELETE /api/backtest/strategies/{id}`, at most 50. Member accounts only. Drawings are sent
+  with the `revision` they were read with; 409 when another device has changed them.
 
 ## Engine (branch `cb-engine`, `frontend/src/lib/backtest/`)
 

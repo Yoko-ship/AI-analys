@@ -125,9 +125,9 @@ def test_a_hidden_simulation_names_neither_the_share_nor_a_date(client):
     assert begun['security'] is None and begun['hidden'] is True
     answers = play(client, begun)
     for said in [begun, *answers[:-1]]:
-        text = json.dumps(said)
-        opened = text + ''.join(repr(base64.urlsafe_b64decode(part + '===')) for part in [said['token']])
-        assert not re.search(r'AAAA|Name of|20[12]\d-|UZ7', opened), text[:300]
+        text = json.dumps({**said, 'token': None})
+        assert not re.search(r'AAAA|Name of|20[12]\d-|UZ7', text), text[:300]
+        assert b'AAAA' not in base64.urlsafe_b64decode(said['token']), 'the token is not only signed but sealed'
         assert all(day['time'] is None for day in said.get('past', [said.get('day')]))
     events = [e for a in answers for e in a['day']['events']]
     assert all('date' not in e for e in events)
@@ -187,8 +187,18 @@ def test_a_share_that_cannot_be_played_says_why(client, ticker, status, code):
     assert code is None or response.json()['detail']['code'] == code
 
 
-def test_a_random_share_is_one_that_trades(client):
-    assert {begin(client, start='random')['past'][0]['volume'] >= 1000 for _ in range(5)} == {True}
+@pytest.mark.parametrize('start', ['random', '3y'])
+def test_a_share_drawn_by_lot_trades_and_starts_after_its_last_unexplained_jump(client, start):
+    jump = rows('AAAA', DAYS)[40]
+    market_store.bulk_upsert_quote_history([{**jump, 'open': 300, 'high': 300, 'low': 300, 'close': 300}])
+    prepared.clear()
+    unverified = client.get('/api/backtest/history/AAAA').json()['unverified_days']
+    after = len(DAYS) - 1 - DAYS.index(max(unverified))
+    assert after < 400
+    for _ in range(8):
+        begun = begin(client, start=start)
+        assert 60 + begun['days_left'] <= after + 1 and begun['days_left'] >= simulation.RANDOM_LEFT - 1
+        assert begun['past'][-1]['volume'] >= 1000
 
 
 def test_guests_play_at_their_own_pace(monkeypatch):

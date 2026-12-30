@@ -388,6 +388,7 @@ pass both fills sessions the store missed and replaces rebuilt closes. To repair
 whole year at once — after a deploy that changes how the store is written, or
 when `/api/market/audit` reports stored closes that disagree with the exchange's
 reference — run `python collector_financials.py --backfill-history 13` once.
+The backtest tests up to five years: `--backfill-history 60` once gives it those.
 
 The ГЦБ step reads the Central Bank's fiscal-agent page (auction results: tenor,
 maturity, placed volume, weighted-average rate) and the key rate from the front

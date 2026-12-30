@@ -135,18 +135,19 @@ def _refusal(share: prepared.Share) -> str | None:
 
 
 def _any_share(market: prepared.Market) -> prepared.Share:
-    fit = [s for s in market.shares.values() if not _refusal(s) and not s.halted and not s.unverified]
-    long = [s for s in fit if s.sessions > SHOWN + RANDOM_LEFT]
+    """Drawn by lot among those that trade and have enough days without an unexplained jump."""
+    fit = [s for s in market.shares.values() if not _refusal(s) and not s.halted and s.verified > SHOWN + RANDOM_LEFT]
     if not fit:
         raise Refused('nothing', 503)
-    return secrets.choice(long or fit)
+    return secrets.choice(fit)
 
 
-def _start_index(dates: list[str], start: Start) -> int:
+def _start_index(dates: list[str], start: Start, first: int) -> int:
+    """Where the first move is; `first`: from which day on it may be."""
     if start == 'random':
-        return SHOWN - 1 + secrets.randbelow(max(1, len(dates) - SHOWN - RANDOM_LEFT + 1))
+        return first + secrets.randbelow(max(1, len(dates) - first - RANDOM_LEFT))
     since = formulas.months_before(date.fromisoformat(dates[-1]), 12 * int(start[0])).isoformat()
-    return max(SHOWN - 1, min(bisect_left(dates, since), len(dates) - 2))
+    return max(first, min(bisect_left(dates, since), len(dates) - 2))
 
 
 async def begin(market: prepared.Market, *, ticker: str | None, hidden: bool, start: Start, lang: str) -> dict[str, Any]:
@@ -156,7 +157,7 @@ async def begin(market: prepared.Market, *, ticker: str | None, hidden: bool, st
     if code := _refusal(share):
         raise Refused(code, 422)
     days = await _days(market, share)
-    at = _start_index(days.dates, start)
+    at = _start_index(days.dates, start, SHOWN - 1 + (0 if ticker else share.sessions - share.verified))
     first = max(0, at - SHOWN - WARM_UP + 1)
     token = seal({'t': share.ticker, 'h': int(hidden), 's': days.dates[at], 'c': days.dates[at], 'e': days.dates[-1],
                   'b': share.basis[:8], 'x': int(_now()) + TOKEN_DAYS * 86400})
