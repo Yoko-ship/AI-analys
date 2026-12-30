@@ -923,7 +923,11 @@ for (const [theme, width] of [["dark", 1440], ["light", 390]])
     await expect(chart).toHaveAttribute("data-series", "level,price,volume");
     await clear("M5 again");
     await pick("D");
+    await pickType(page, "candle");
     await expect(chart).toHaveAttribute("data-series", "price,volume");
+    await expect(page.locator("[data-revealing]")).toHaveCount(0);
+    await page.mouse.move(0, 0);
+    await page.locator(".price-chart").screenshot({ path: testInfo.outputPath(`uzmk-volume-D-${theme}-${width}.png`) });
     await clear("D");
     expect(errors).toEqual([]);
   });

@@ -8,8 +8,8 @@
    its 12px stays. */
 .company-page { width: 100%; max-width: 1800px; margin: 0 auto; padding: 0 0 48px; }
 .company-page-header { border-bottom: 1px solid var(--border); margin-bottom: 24px; }
-.company-page-back { font-size: 12px; color: var(--text-muted); background: none; border: none; cursor: pointer; padding: 12px 0 8px; display: block; }
-.company-page-back:hover { color: var(--text-primary); }
+.company-page-back { font-size: 12px; color: var(--muted); background: none; border: none; cursor: pointer; padding: 12px 0 8px; display: block; }
+.company-page-back:hover { color: var(--text); }
 .company-page-hero { display: flex; align-items: center; gap: 18px; padding: 4px 0 18px; flex-wrap: wrap; }
 .company-page-hero .chip-logo, .company-page-hero .chip-logo-fallback { width: 72px; height: 72px; border-radius: 16px; flex-shrink: 0; }
 .company-page-hero .chip-logo { background: #fff; padding: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.12); }
@@ -22,7 +22,7 @@
 .company-legal-name p { margin: 4px 0; overflow-wrap: anywhere; }
 .company-page-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .company-page-ticker { font-family: monospace; font-size: 14px; font-weight: 700; color: var(--accent); }
-.company-type-badge { background: var(--surface-2); border-radius: 4px; padding: 2px 8px; font-size: 12px; color: var(--text-muted); }
+.company-type-badge { background: var(--surface-2); border-radius: 4px; padding: 2px 8px; font-size: 12px; color: var(--muted); }
 .company-page-price { text-align: right; }
 .company-page-price-val { font-size: 30px; font-weight: 700; line-height: 1.2; }
 .company-page-price-change { font-size: 15px; margin-top: 2px; }
@@ -30,8 +30,8 @@
 .company-page-price-change.neg { color: #ee6a60; }
 .company-page-price .primary-btn { margin-top: 8px; padding: 6px 14px; font-size: 13px; }
 .company-page-tabs { display: flex; gap: 0; margin-top: 2px; }
-.company-tab-btn { background: none; border: none; padding: 11px 18px; font-size: 15px; cursor: pointer; color: var(--text-muted); border-bottom: 2px solid transparent; margin-bottom: -1px; transition: all 0.15s; }
-.company-tab-btn:hover { color: var(--text-primary); }
+.company-tab-btn { background: none; border: none; padding: 11px 18px; font-size: 15px; cursor: pointer; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; transition: all 0.15s; }
+.company-tab-btn:hover { color: var(--text); }
 .company-tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
 
 /* Company AI report: the compact profile insight opens the same traceable
@@ -207,7 +207,7 @@
 .fin-doubt:focus-visible { outline: 2px solid var(--warning); outline-offset: 2px; border-radius: 2px; }
 .financial-passport-copy { display: grid; gap: 18px; padding: 20px 0 4px; }
 .financial-passport-status { width: fit-content; padding: 5px 10px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 12px; font-weight: 700; }
-.financial-passport-status.SOURCED { background: var(--positive-light); color: var(--positive); }
+.financial-passport-status.SOURCED { background: color-mix(in srgb, var(--positive) 12%, transparent); color: var(--positive); }
 .financial-passport-status.DERIVED { background: var(--accent-light); color: var(--accent); }
 .financial-passport-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; margin: 0; }
 .financial-passport-grid > div { min-width: 0; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
@@ -266,8 +266,13 @@
 .company-overview-sidebar { grid-area: stats; min-width: 0; }
 .pc-strategy.is-beside { min-height: 46px; font-size: 14px; }
 @media (max-width: 1179px) { .pc-strategy.is-beside { display: none; } }
-@media (min-width: 761px) and (max-width: 1179px) { .company-keystats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }
 .company-keystats { display: flex; flex-direction: column; gap: 14px; }
+@media (min-width: 761px) and (max-width: 1179px) { .company-keystats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: dense; align-items: start; }
+  /* The long card stands beside the two short ones. */
+  .company-keystats > :is([data-block="session"], [data-block="year"], [data-block="profitability"]) { grid-column: 1; }
+  .company-keystats > :is([data-block="valuation"], [data-block="dividends"]) { grid-column: 2; }
+  .company-keystats > [data-block="session"] ~ [data-block="year"] ~ [data-block="valuation"] { grid-row: 1 / span 2; }
+}
 .company-keystats .company-metric-row { font-size: 14px; padding: 7px 0; gap: 10px; }
 /* The house label is 12px mono, ALL CAPS, tracked at 0.14em. That is a lot of
    treatment for a word like «Оборот»: the tracking widens the label until it
@@ -276,36 +281,37 @@
    label is right where it came from, on dense admin panels. */
 .company-page .panel-label { font-size: 13px; letter-spacing: 0.06em; }
 .company-keystats .panel-label { min-width: 0; white-space: normal; overflow-wrap: normal; }
+.company-page .company-overview-sidebar .panel-label { margin: 0; font-family: inherit; letter-spacing: 0; color: var(--text-secondary); text-transform: none; }
 .company-keystats .company-metric-val { flex-shrink: 0; text-align: right; white-space: nowrap; overflow-wrap: normal; font-variant-numeric: tabular-nums; }
 .company-keystats .company-metric-val .cell-status { display: inline-block; max-width: 140px; white-space: normal; }
-.company-keystats .cell-status { font-size: 11.5px; color: var(--text-muted); font-weight: 500; border-bottom: 1px dotted var(--border); cursor: help; }
+.company-keystats .cell-status { font-size: 11.5px; color: var(--muted); font-weight: 500; border-bottom: 1px dotted var(--border); cursor: help; }
 .company-keystats .company-metric-warning { color: var(--warn, #f59e0b); font-size: 11px; font-weight: 700; }
-.company-keystats .panel-label > small { display: block; margin-top: 2px; color: var(--text-muted); font-family: var(--font-sans, inherit); font-size: 12px; font-weight: 400; letter-spacing: 0; line-height: 1.35; text-transform: none; }
+.company-keystats .panel-label > small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1.35; }
 .company-keystats .figure-info { min-height: 26px; }
-.keystat-fold > summary { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: -10px 0; cursor: pointer; list-style: none; }
+.keystat-fold > summary { display: flex; align-items: center; gap: 6px; min-height: 44px; margin: -10px 0; cursor: pointer; list-style: none; }
 .keystat-fold > summary::-webkit-details-marker { display: none; }
-.keystat-fold > summary::after { content: ""; box-sizing: content-box; flex: 0 0 auto; width: 7px; height: 7px; margin: 0 2px 4px; border: solid var(--text-muted); border-width: 0 1.6px 1.6px 0; transform: rotate(45deg); transition: transform .16s; }
+.keystat-fold > summary::after { content: ""; box-sizing: content-box; flex: 0 0 auto; width: 7px; height: 7px; margin: 0 2px 4px; border: solid var(--muted); border-width: 0 1.6px 1.6px 0; transform: rotate(45deg); transition: transform .16s; }
 .keystat-fold[open] > summary::after { transform: translateY(3px) rotate(225deg); }
 .keystat-fold[open] > summary { margin-bottom: 0; }
 .keystat-fold > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
-.keystat-fold > summary .co-heading { flex: 1 1 auto; margin: 0; }
-.keystat-headline { color: var(--text-primary); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.keystat-fold > summary .co-heading { flex: 1 1 auto; margin: 0; letter-spacing: 0; white-space: nowrap; }
+.keystat-headline { color: var(--text); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .keystat-note { font-size: 12px; margin-top: 8px; line-height: 1.5; }
 /* The rows sit between the range bar and the note in the period block, so the
    bar needs the gap the note already has on its other side. */
 .co-sidebar-block .keystat-range + .company-metrics-list { margin-top: 4px; }
 /* 52-week range: the track is the year, the dot is today. */
 .keystat-range { display: flex; flex-direction: column; gap: 7px; }
-.keystat-range > small { color: var(--text-muted); font-size: 12px; }
+.keystat-range > small { color: var(--muted); font-size: 12px; }
 .keystat-range-track { position: relative; height: 4px; border-radius: 3px; background: linear-gradient(90deg, var(--border), var(--accent)); }
-.keystat-range-dot { position: absolute; top: 50%; width: 10px; height: 10px; border-radius: 50%; background: var(--text-primary); border: 2px solid var(--surface-2); transform: translate(-50%, -50%); }
+.keystat-range-dot { position: absolute; top: 50%; width: 10px; height: 10px; border-radius: 50%; background: var(--text); border: 2px solid var(--surface-2); transform: translate(-50%, -50%); }
 @media (prefers-reduced-motion: no-preference) { .keystat-range-dot { animation: keystat-dot .9s cubic-bezier(.22, .8, .3, 1); } }
 @keyframes keystat-dot { from { left: 0; } }
 .keystat-range-ends { display: flex; justify-content: space-between; font-size: 13.5px; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
-.company-overview-main { padding: 26px 30px; background: var(--surface-1); border-radius: 14px; border: 1px solid var(--border); }
+.company-overview-main { padding: 26px 30px; background: var(--panel); border-radius: 14px; border: 1px solid var(--border); }
 .company-overview-sidebar { display: flex; flex-direction: column; gap: 14px; }
 .co-sidebar-block { background: var(--surface-2); border-radius: 12px; padding: 16px 18px; border: 1px solid var(--border); }
-.co-heading { font-size: 12px; font-weight: 700; margin: 0 0 14px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.co-heading { font-size: 12px; font-weight: 700; margin: 0 0 14px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
 .company-overview-main .co-heading { font-size: 12px; margin-bottom: 16px; }
 .company-description-text { font-size: 15.5px; line-height: 1.85; color: var(--text-secondary); margin: 0; max-width: 78ch; }
 .wiki-link { font-size: 13px; font-weight: 600; color: var(--accent); text-decoration: none; margin-top: 18px; display: inline-flex; align-items: center; gap: 4px; padding: 7px 14px; border: 1px solid var(--border); border-radius: 8px; transition: all 0.15s; }
@@ -317,24 +323,24 @@
 .company-registry { margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--border); }
 .company-registry-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin-bottom: 20px; }
 .company-registry-head > div { min-width: 0; }
-.company-registry-head .co-heading { margin-bottom: 5px; color: var(--text-primary); font-size: 14px; }
+.company-registry-head .co-heading { margin-bottom: 5px; color: var(--text); font-size: 14px; }
 .company-registry-head > div > span,
-.company-registry-head > span:not(.company-registry-status) { color: var(--text-muted); font-size: 12px; }
+.company-registry-head > span:not(.company-registry-status) { color: var(--muted); font-size: 12px; }
 .company-registry-status { max-width: 46%; padding: 5px 10px; border: 1px solid var(--border); border-radius: 999px; color: var(--text-secondary); font-size: 11.5px; line-height: 1.35; text-align: center; }
 .company-registry-status.is-active { color: var(--positive, #35b98a); border-color: color-mix(in srgb, var(--positive, #35b98a) 42%, transparent); background: color-mix(in srgb, var(--positive, #35b98a) 9%, transparent); }
 .company-registry-section + .company-registry-section { margin-top: 22px; }
-.company-registry-section h4 { margin: 0 0 10px; color: var(--text-muted); font-size: 11px; font-weight: 700; letter-spacing: .075em; text-transform: uppercase; }
+.company-registry-section h4 { margin: 0 0 10px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .075em; text-transform: uppercase; }
 .company-registry-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
 .company-registry-field { min-width: 0; padding: 11px 13px; border-bottom: 1px solid var(--border); }
 .company-registry-field:nth-child(odd):not(.is-wide) { border-right: 1px solid var(--border); }
 .company-registry-field.is-wide { grid-column: 1 / -1; }
 .company-registry-field:last-child { border-bottom: 0; }
-.company-registry-field span { display: block; margin-bottom: 4px; color: var(--text-muted); font-size: 11.5px; line-height: 1.35; }
-.company-registry-field strong { display: block; color: var(--text-primary); font-size: 13px; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
+.company-registry-field span { display: block; margin-bottom: 4px; color: var(--muted); font-size: 11.5px; line-height: 1.35; }
+.company-registry-field strong { display: block; color: var(--text); font-size: 13px; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
 .company-registry-skeleton { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
 .company-registry-skeleton span { height: 54px; border-radius: 8px; background: linear-gradient(90deg, var(--surface-2) 25%, var(--border) 37%, var(--surface-2) 63%); background-size: 400% 100%; animation: co-shimmer 1.4s ease infinite; }
 .company-registry-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid color-mix(in srgb, #dc5050 45%, transparent); border-radius: 9px; color: var(--text-secondary); font-size: 13px; }
-.company-registry-error button { flex: 0 0 auto; padding: 6px 12px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-2); color: var(--text-primary); cursor: pointer; }
+.company-registry-error button { flex: 0 0 auto; padding: 6px 12px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-2); color: var(--text); cursor: pointer; }
 .company-registry-map { height: 320px; margin-top: 12px; overflow: hidden; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
 .company-registry-map iframe { display: block; width: 100%; height: 100%; border: 0; }
 @media (max-width: 620px) {
@@ -361,15 +367,15 @@
 /* Statement sub-tabs: an underline row, deliberately NOT the pill language the
    range buttons use — these switch a document, the pills switch a span. */
 .fin-subtabs { display: flex; gap: 22px; border-bottom: 1px solid var(--border); margin-bottom: 16px; flex-wrap: wrap; }
-.fin-subtab { background: none; border: none; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 9px 0; font-size: 14px; cursor: pointer; color: var(--text-muted); transition: color .12s, border-color .12s; }
-.fin-subtab:hover { color: var(--text-primary); }
+.fin-subtab { background: none; border: none; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 9px 0; font-size: 14px; cursor: pointer; color: var(--muted); transition: color .12s, border-color .12s; }
+.fin-subtab:hover { color: var(--text); }
 .fin-subtab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
 /* Годовые | Квартальные. A pill pair on the right of the sub-tab row — a
    different control language from the sub-tabs on purpose: the sub-tabs choose
    WHAT statement, this chooses the period every statement is cut by. */
 .fin-freq { display: inline-flex; margin-left: auto; align-self: center; border: 1px solid var(--border); border-radius: 999px; padding: 2px; gap: 2px; }
-.fin-freq-btn { background: none; border: none; border-radius: 999px; padding: 4px 12px; font-size: 12.5px; line-height: 1.2; cursor: pointer; color: var(--text-muted); transition: all .12s; }
-.fin-freq-btn:hover { color: var(--text-primary); }
+.fin-freq-btn { background: none; border: none; border-radius: 999px; padding: 4px 12px; font-size: 12.5px; line-height: 1.2; cursor: pointer; color: var(--muted); transition: all .12s; }
+.fin-freq-btn:hover { color: var(--text); }
 .fin-freq-btn.active { background: var(--accent); color: #fff; font-weight: 600; }
 .fin-panel { padding: 18px 20px; }
 .fin-chart { margin-bottom: 18px; position: relative; }
@@ -390,10 +396,10 @@
   display: inline-flex; align-items: center; gap: 6px;
   padding: 4px 10px; font-size: 12.5px; line-height: 1.3;
   border: 1px solid var(--border); border-radius: 999px;
-  background: none; color: var(--text-muted); cursor: pointer;
+  background: none; color: var(--muted); cursor: pointer;
   transition: color .12s, border-color .12s;
 }
-.fin-picker-chip:hover { color: var(--text-primary); }
+.fin-picker-chip:hover { color: var(--text); }
 /* An unselected chip keeps a hollow dot: the space is reserved so selecting one
    does not shift the row, and the colour appears exactly where the line's colour
    will be. */
@@ -401,17 +407,17 @@
   width: 9px; height: 9px; border-radius: 50%; display: inline-block;
   border: 1px solid currentColor;
 }
-.fin-picker-chip.on { color: var(--text-primary); border-color: var(--text-muted); }
+.fin-picker-chip.on { color: var(--text); border-color: var(--muted); }
 .fin-picker-chip.on i { border-color: transparent; }
 
-.fin-legend-item { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--text-secondary, var(--text-muted)); }
+.fin-legend-item { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--text-secondary); }
 .fin-legend-item i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
 .fin-legend-item.clickable { background: none; border: none; padding: 0; font: inherit; cursor: pointer; }
-.fin-legend-item.clickable:hover { color: var(--text-primary); }
+.fin-legend-item.clickable:hover { color: var(--text); }
 /* A table row IS the chart's switch: the dot carries the line's colour when it
    is drawn and sits hollow when it is not, so every row reads as clickable. */
 .fin-row-toggle { display: inline-flex; align-items: center; gap: 8px; background: none; border: none; padding: 0; font: inherit; font-weight: 600; color: inherit; cursor: pointer; text-align: left; }
-.fin-row-toggle .fin-row-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; box-sizing: border-box; border: 1.5px solid var(--text-muted); opacity: .4; transition: opacity .12s, border-color .12s; }
+.fin-row-toggle .fin-row-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; box-sizing: border-box; border: 1.5px solid var(--muted); opacity: .4; transition: opacity .12s, border-color .12s; }
 .fin-row-toggle:hover .fin-row-dot { opacity: .75; }
 .fin-row-toggle.on .fin-row-dot { border-color: transparent; opacity: 1; }
 /* The year columns can outrun a phone; the table scrolls inside its own box so
@@ -420,8 +426,8 @@
 .fin-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .fin-table th, .fin-table td { padding: 9px 12px; text-align: left; white-space: nowrap; }
 .fin-table td.num, .fin-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
-.fin-table thead th { font-size: 12px; font-weight: 700; color: var(--text-muted); border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--surface-1); }
-.fin-table tbody th[scope="row"] { font-weight: 600; color: var(--text-primary); }
+.fin-table thead th { font-size: 12px; font-weight: 700; color: var(--muted); border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--panel); }
+.fin-table tbody th[scope="row"] { font-weight: 600; color: var(--text); }
 /* Phone: a long line name («Прочие доходы основной деятельности») wraps and
    stays pinned, so each row keeps a figure on screen beside its label. */
 @media (max-width: 640px) {
@@ -440,10 +446,10 @@
 /* The growth line belongs to the row above it, so it carries no border of its
    own and sits in the muted register. */
 .fin-table tr.fin-growth { border-bottom: none; }
-.fin-table tr.fin-growth th, .fin-table tr.fin-growth td { padding-top: 0; font-size: 12px; font-weight: 500; color: var(--text-muted); }
+.fin-table tr.fin-growth th, .fin-table tr.fin-growth td { padding-top: 0; font-size: 12px; font-weight: 500; color: var(--muted); }
 .fin-table tr.fin-growth td.pos { color: #6ef0c1; }
 .fin-table tr.fin-growth td.neg { color: #f87171; }
-.fin-table tr.fin-section-row th { padding-top: 20px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); font-weight: 700; }
+.fin-table tr.fin-section-row th { padding-top: 20px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 700; }
 .fin-note { font-size: 12px; margin: 14px 0 0; line-height: 1.55; }
 
 /* ── «Сплиты»: four short facts and a sentence per row. Without berths the
@@ -455,7 +461,7 @@
 .splits-table .splits-col-kind { width: 175px; }
 .splits-table .splits-col-ratio { width: 120px; }
 .splits-table .splits-col-src { width: 110px; }
-.splits-table td.splits-effect { white-space: normal; line-height: 1.5; color: var(--text-muted); }
+.splits-table td.splits-effect { white-space: normal; line-height: 1.5; color: var(--muted); }
 .splits-kind { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: 999px; border: 1px solid color-mix(in srgb, currentColor 45%, transparent); }
 .splits-kind--split { color: var(--accent); background: var(--accent-light); }
 .splits-kind--bonus { color: var(--accent-2); background: color-mix(in srgb, currentColor 9%, transparent); }
@@ -468,43 +474,43 @@
 .lw-canvas.is-drawing { cursor: crosshair; }
 /* What the financial charts say under the cursor. */
 .cpc-tooltip { position: absolute; z-index: 5; min-width: 132px; padding: 8px 10px; border-radius: 9px; background: var(--panel); border: 1px solid var(--border); box-shadow: 0 6px 22px rgba(0,0,0,0.35); font-size: 11px; pointer-events: none; backdrop-filter: blur(6px); }
-.cpc-tt-date { font-weight: 700; font-size: 11px; margin-bottom: 5px; color: var(--text-primary); }
+.cpc-tt-date { font-weight: 700; font-size: 11px; margin-bottom: 5px; color: var(--text); }
 .cpc-tt-row { display: flex; justify-content: space-between; gap: 14px; line-height: 1.55; }
-.cpc-tt-row span { color: var(--text-muted); }
-.cpc-tt-row b { color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.cpc-tt-row span { color: var(--muted); }
+.cpc-tt-row b { color: var(--text); font-variant-numeric: tabular-nums; }
 
 /* Sits above the table, not inside it: it describes the whole view, and a row
    of the table would be read as a security. */
-.market-dormant-note { margin: 0 0 10px; padding: 9px 13px; border-radius: 10px; border: 1px solid var(--border); border-left: 3px solid var(--accent); background: var(--surface-2, rgba(127,127,127,0.06)); font-size: 12.5px; line-height: 1.55; color: var(--text-secondary, var(--text-muted)); }
+.market-dormant-note { margin: 0 0 10px; padding: 9px 13px; border-radius: 10px; border: 1px solid var(--border); border-left: 3px solid var(--accent); background: var(--surface-2, rgba(127,127,127,0.06)); font-size: 12.5px; line-height: 1.55; color: var(--text-secondary); }
 /* ── /chart/{TICKER}: the chart on a page of its own ── */
 .advanced-chart { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .ac-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.ac-back { background: none; border: none; color: var(--text-muted); font-size: 13px; cursor: pointer; padding: 4px 0; }
-.ac-back:hover { color: var(--text-primary); }
+.ac-back { background: none; border: none; color: var(--muted); font-size: 13px; cursor: pointer; padding: 4px 0; }
+.ac-back:hover { color: var(--text); }
 .ac-head .chip-logo, .ac-head .chip-logo-fallback { width: 34px; height: 34px; flex: 0 0 34px; font-size: 12px; }
 .ac-title { min-width: 0; }
-.ac-title h1 { margin: 0; font-size: 19px; line-height: 1.2; color: var(--text-primary); }
+.ac-title h1 { margin: 0; font-size: 19px; line-height: 1.2; color: var(--text); }
 .ac-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11.5px; margin-top: 3px; }
 .ac-tk { font-weight: 700; color: var(--accent); letter-spacing: 0.04em; }
 .ac-quote { margin-left: auto; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.ac-price { font-size: 22px; font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.ac-price { font-size: 22px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
 .ac-change { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .ac-change.pos { color: #2fc584; }
 .ac-change.neg { color: #ee6a60; }
-.ac-open-company { background: none; border: 1px solid var(--border); border-radius: 999px; padding: 5px 12px; font-size: 12px; color: var(--text-secondary, var(--text-muted)); cursor: pointer; }
-.ac-open-company:hover { border-color: var(--accent); color: var(--text-primary); }
+.ac-open-company { background: none; border: 1px solid var(--border); border-radius: 999px; padding: 5px 12px; font-size: 12px; color: var(--text-secondary); cursor: pointer; }
+.ac-open-company:hover { border-color: var(--accent); color: var(--text); }
 
 /* Dividend center */
 .company-dividends { display: flex; flex-direction: column; gap: 14px; }
 .dividend-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
 .dividend-card { padding: 16px 18px; border-radius: 14px; }
-.dividend-card-label { font-size: 12px; color: var(--text-muted); margin-bottom: 6px; }
-.dividend-card-val { font-size: 24px; font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums; }
-.dividend-card-unit { font-size: 12px; font-weight: 500; color: var(--text-muted); }
+.dividend-card-label { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+.dividend-card-val { font-size: 24px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.dividend-card-unit { font-size: 12px; font-weight: 500; color: var(--muted); }
 .dividend-table-wrap { padding: 4px 4px; overflow-x: auto; }
 .dividend-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.dividend-table th { text-align: left; padding: 10px 12px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; color: var(--text-muted); border-bottom: 1px solid var(--border); white-space: nowrap; }
-.dividend-table td { padding: 10px 12px; border-bottom: 1px solid var(--border); color: var(--text-primary); }
+.dividend-table th { text-align: left; padding: 10px 12px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; color: var(--muted); border-bottom: 1px solid var(--border); white-space: nowrap; }
+.dividend-table td { padding: 10px 12px; border-bottom: 1px solid var(--border); color: var(--text); }
 .dividend-table tbody tr:last-child td { border-bottom: none; }
 .dividend-table tbody tr:hover { background: var(--surface-2); }
 .dividend-table .dividend-num { text-align: right; font-variant-numeric: tabular-nums; }
@@ -552,5 +558,5 @@
 .company-reports-apart li { display: flex; align-items: center; gap: 12px; font-size: 13px; }
 
 /* Market company name as clickable button */
-.market-company-name-btn { background: none; border: none; padding: 0; cursor: pointer; color: var(--text-primary); font-size: inherit; font-weight: 600; text-align: left; font-family: inherit; display: block; max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.market-company-name-btn { background: none; border: none; padding: 0; cursor: pointer; color: var(--text); font-size: inherit; font-weight: 600; text-align: left; font-family: inherit; display: block; max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .market-company-name-btn:hover { color: var(--accent); }
