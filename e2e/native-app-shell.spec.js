@@ -306,6 +306,14 @@ test('with guest access turned off the app opens on the login screen', async ({ 
   expect(errors).toEqual([]);
 });
 
+test('the backtest keeps its line above the app\'s own tabs', async ({ page }) => {
+  await openApp(page, { path: '/backtest' });
+  const tabs = await page.locator('nav.app-tabbar').boundingBox();
+  await expect(page.getByTestId('bt-phone-bar')).toBeVisible();
+  const bar = await page.getByTestId('bt-phone-bar').boundingBox();
+  expect(bar.y + bar.height).toBeLessThanOrEqual(tabs.y + 1);
+});
+
 test('a signed-in app opens on the board, talks to uzstock.uz and navigates by tabs', async ({ page }) => {
   const { errors, serverCalls } = await openApp(page);
   await expect(page.locator('.market-table tbody tr').first()).toBeVisible();
@@ -334,7 +342,7 @@ test('a signed-in app opens on the board, talks to uzstock.uz and navigates by t
   await tabs.getByRole('button', { name: 'Ещё' }).click();
   const more = page.getByRole('dialog', { name: 'Ещё' });
   await expect(more).toBeVisible();
-  for (const name of ['Тепловая карта', 'Курсы валют в банках', 'Эмитенты', 'Сравнение компаний', 'Обратная связь', 'Профиль']) {
+  for (const name of ['Тепловая карта', 'Курсы валют в банках', 'Эмитенты', 'Сравнение компаний', 'Бэктест стратегий', 'Обратная связь', 'Профиль']) {
     await expect(more.getByRole('button', { name })).toBeVisible();
   }
   await more.getByRole('button', { name: 'Курсы валют в банках' }).click();

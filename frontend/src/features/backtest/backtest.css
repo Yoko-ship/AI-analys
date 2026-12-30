@@ -462,8 +462,9 @@ html[data-theme] body .bt-row .bt-switch.bt-switch:checked { background: var(--a
   .bt-seg { display: flex; }
   .bt-tabpanel > .bt-seg { justify-self: stretch; }
   .bt-tabpanel > .bt-seg button { flex: 1 1 0; padding: 6px 8px; }
-  .bt-toast { bottom: calc(84px + env(safe-area-inset-bottom)); }
-  .bt-phone-bar { position: fixed; z-index: 60; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border-hover); background: var(--panel-elevated); box-shadow: 0 -8px 24px rgb(0 0 0 / .12); }
+  .bt-toast { bottom: calc(84px + var(--app-tabbar-h, env(safe-area-inset-bottom))); }
+  /* The mobile app has tabs of its own under this line (app/native-app.css). */
+  .bt-phone-bar { position: fixed; z-index: 60; right: 0; bottom: var(--app-tabbar-h, 0px); left: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border-hover); background: var(--panel-elevated); box-shadow: 0 -8px 24px rgb(0 0 0 / .12); }
   .bt-phone-bar p { display: grid; gap: 2px; min-width: 0; }
   .bt-phone-bar :is(b, span) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bt-phone-bar b { font-size: 13.5px; font-weight: 600; }

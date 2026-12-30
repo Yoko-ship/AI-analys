@@ -454,7 +454,7 @@ test("landing and workspace routes inherit one shared application palette", asyn
     }
 
     const palettes = [];
-    for (const path of ["/", "/market", "/catalog", "/news", "/profile", "/issuers", "/currency", "/company/AGBA", "/login"]) {
+    for (const path of ["/", "/market", "/catalog", "/news", "/profile", "/issuers", "/currency", "/backtest", "/company/AGBA", "/login"]) {
       await page.goto(path);
       await expect(page.locator(".app-shell-wrap")).toBeVisible();
       palettes.push(await page.evaluate(() => {
