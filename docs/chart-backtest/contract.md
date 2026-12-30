@@ -1,0 +1,75 @@
+# Chart and backtest: how the work is divided
+
+`tz-chart.md` and `tz-backtest.md` are the specifications of 25.12.2026. They are
+implemented 1:1. "Этап 2" items are out of scope. Every visible text exists in
+Russian (the specification's wording), Uzbek and English.
+
+## Decisions where a specification meets the site
+
+- The period/interval rule of `tz-chart.md` §3 replaces the one of 23.12.2026
+  ("a period never changes the interval"): the two adjust to each other.
+- The backtest follows the table of `tz-backtest.md` §5a instead (greyed buttons).
+- The site's header, fonts, colours and components stay. The prototype shows
+  behaviour, not styling.
+- Signed-out visitors use both screens through the existing guest pass; what they
+  save stays in the browser and moves to the profile at sign-in.
+- «Капитализация эмитента» stays until the owner confirms its removal (§7).
+- The SMA(20) block, its endpoint and `technical_backtest.py` go: §9 replaces them.
+- Values nobody has approved are not invented. Dividend tax: empty. Settlement
+  days: a setting, 0 until the exchange's rule is confirmed. Liquidity thresholds:
+  the specification's preliminary ones, in settings.
+- Prices are restated for splits once, by `corporate_actions.adjust_history`.
+
+## Backend (branch `cb-engine`)
+
+Money in сум, times ISO, prices restated onto today's share.
+
+- `GET /api/backtest/settings` → `{ok, liquidity:{window_days, participation_pct,
+  buy_days, levels:{turnover:[1e8,1e7], share:[90,60], trades:[20,5]}, slippage_pct:{high:0,
+  medium:1, low:2.5}}, record_lag_days:3, pay_lag_days:60, settlement_days, dividend_tax_pct:null,
+  min_traded_of_60:20, min_history_days:60, jump_pct:40}`
+- `GET /api/backtest/securities` → `{ok, as_of, items:[{ticker, name, sector, sector_label, type,
+  price, change_pct, change_year_pct, level:1|2|3|null, halted:bool, last_trade}]}`
+- `GET /api/backtest/history/{ticker}` → `{ok, ticker, name, sector, type, as_of, stale:bool,
+  candles:[[date, open, high, low, close, qty, turnover, trades]], market_days:[date],
+  adjustments:[], unverified_days:[date], rejected:int, halted:bool, last_trade,
+  dividends:[{decision, record, record_estimated, pay, pay_estimated, amount, yield_pct}],
+  reports:[{date, period, income, income_kind, net_income, income_yoy, net_income_yoy}]}`
+- `GET /api/backtest/histories?tickers=A,B` → `{ok, items:{A:<history>}}`, bounded, for «Сравнение».
+- Within the day: the existing `GET /api/intraday/{ticker}?interval=`.
+- `POST|GET /api/backtest/simulation…`: the server gives the past, then one day at a
+  time; nothing in an answer reveals a later day, and in hidden mode neither the
+  security nor the dates (§6д, check 9).
+- `GET|PUT /api/chart-drawings/{ticker}` → `{ok, items, revision}`; `GET|PUT /api/chart-settings`
+  → `{ok, settings:{indicators:[]}}`; `GET|POST /api/backtest/strategies`,
+  `PATCH|DELETE /api/backtest/strategies/{id}`, at most 50. Member accounts only.
+
+## Engine (branch `cb-engine`, `frontend/src/lib/backtest/`)
+
+Pure ES modules, no DOM, no React, tested with `node --test`.
+
+- `bars.js`: `barsFor(history, intraday, interval, period)` → `{bars, full, offset}`; `ALLOWED`,
+  `DEFAULT_PERIOD`; a bar is `{time, open, high, low, close, volume, turnover, trades}`, time in seconds.
+- `indicators.js`: `INDICATORS`, `INDICATOR_ORDER`, `OPERATORS`, `ruleText(rule, lang)`, `series(set, operand, context)`.
+- `templates.js`: `TEMPLATES` (11) and `GROUPS`.
+- `engine.js`: `runBacktest({set, strategy, account, history, settings})` → `{trades, equity, drawdown, buyHold,
+  costs, dividends, liquidity, openPosition}`; `strategy = {buy, sell, buyMode, sellMode, hold, stop, take, maxHold,
+  partPct, partGain}`; `account = {capital, sizePct, feePct, minFee, slippagePct, dividends, dividendTaxPct,
+  liquidity, participationPct}`.
+- `stats.js`: `statistics(result, …)`, `trust(result, …)`, `reportReaction(history)`.
+- `liquidity.js`: `levelAt(history, date, settings)`, `daysToSell(…)`; `eligibility.js`: why a security has no result.
+- `montecarlo.js`, `optimize.js`, `compare.js`; `worker.js` for what takes over 100 ms.
+- `simulation.js`: the order book and accounting of §6д, one `step(state, bar)` at a time.
+- `address.js`: `readAddress(search)`, `writeAddress(state)` for §2 and §6в.
+
+## Screens
+
+- Branch `cb-chart`: `frontend/src/shared/` and `frontend/src/charts/` chart files, `features/charts/`,
+  `features/company/{Overview,keyStats}`, the rails. Drawings gain `color`;
+  `ChartDrawingTools` takes `colors` and `shortcuts`, `useChartDrawings` takes `defaultMagnet`,
+  so the backtest reuses them (§6е: 8 colours, magnet on, T R H F M).
+- Branch `cb-screen`: `frontend/src/features/backtest/` except `sim/`, routing `/backtest`, header and
+  phone menu, server-side page route and title. `sim/` is built on `cb-engine` once the engine is done:
+  `<Simulation address onAddress settings securities lang signedIn apiFetch />`.
+- Leaving the chart: `/backtest?t=UZTL&iv=D&per=1y&from=chart`. «← График» returns to the address
+  kept in `sessionStorage["uz_chart_return"]`.
