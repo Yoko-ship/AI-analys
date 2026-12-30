@@ -31,8 +31,12 @@ export function PriceChart({ onHover, onZoom, resetToken, onReset, drawing }) {
   const bars = React.useMemo(() => set.bars.map((bar) => ({ ...bar, date: isoTime(bar.time, minutes) })), [set.bars, minutes]);
   const drawings = useChartDrawings({ ticker: state.ticker, adjustments: history.adjustments, bars, view: viewKey, lang,
     defaultMagnet: true, shortcuts: drawing ? DRAWING_KEYS : null, signedIn: Boolean(userId), apiFetch });
-  const { pick } = drawings;
-  React.useEffect(() => { if (!drawing) pick(null); }, [drawing, pick]);
+  const { pick, rootRef } = drawings;
+  React.useEffect(() => {
+    if (!drawing) pick(null);
+    // The tools take the focus from their button, and with it the keys T, R, H, F, M.
+    else if (document.activeElement?.matches("[data-testid=bt-draw]")) rootRef.current?.querySelector(".cdt-btn")?.focus({ preventScroll: true });
+  }, [drawing, pick, rootRef]);
 
   // A new interval or period comes into focus; the first chart is simply there.
   const stage = React.useRef(null), seen = React.useRef(viewKey);

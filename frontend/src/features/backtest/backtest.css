@@ -439,7 +439,9 @@ html[data-theme] body .bt-row .bt-switch.bt-switch:checked { background: var(--a
   .bt-link, .bt-level-button, .bt-legend button, .bt-table.is-compare thead button { min-height: 44px; }
   .bt-range .bt-link { min-height: 44px; }
   .bt-mini { width: 40px; height: 44px; }
-  .bt-join button { min-height: 36px; }
+  .bt-join { margin: -8px 0; }
+  .bt-join button { min-height: 44px; border-radius: 22px; }
+  .bt-notes .bt-button { min-height: 44px; }
   .bt-grid button { min-height: 44px; }
   .bt-row { min-height: 54px; }
   .bt-pills { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }

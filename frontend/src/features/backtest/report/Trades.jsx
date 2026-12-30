@@ -5,16 +5,9 @@ import { useBacktest } from "../Context.jsx";
 import { Icon } from "../ui/Icon.jsx";
 import { dateText, duration, percent, plain, signedMoney } from "../model/format.js";
 import { tone } from "./tone.js";
+import { tradeRows } from "./tradeRows.js";
 
 const REASON = 5;                     // the one column of words
-const two = (value) => Number(value.toFixed(2));
-const when = (time, minutes) => new Date(time * 1000).toISOString().slice(0, minutes ? 16 : 10).replace("T", " ");
-
-/** The rows of the file: figures as numbers, for the reader's own spreadsheet. */
-export const tradeRows = (trades, copy, minutes) => [copy.trades.file, ...trades.map((trade) => [
-  trade.n, when(trade.entryTime, minutes), two(trade.entryPrice), when(trade.exitTime, minutes), two(trade.exitPrice), copy.trades.reasons[trade.reason], trade.quantity,
-  two(trade.pnl), two(trade.pnlPct), Number((trade.seconds / 86400).toFixed(minutes ? 3 : 0)), two(trade.worst), two(trade.best)])];
-
 export function Trades() {
   const { state, outcome: { result: { trades } }, copy, lang } = useBacktest();
   const minutes = Boolean(intervalMinutes(state.interval)), day = (time) => dateText(time, lang, { hours: minutes });
