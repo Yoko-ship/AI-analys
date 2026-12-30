@@ -1,5 +1,5 @@
-import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
+import { readDownload } from "./helpers/download.js";
 import { backtestApi, openBacktest, plain } from "./helpers/backtest-api.js";
 
 const tab = (page, name) => page.getByRole("tab", { name });
@@ -43,7 +43,7 @@ test("the trades: newest first, a partial sale apart, and the file has the same 
   await page.getByTestId("bt-csv").click();
   const file = await download;
   expect(file.suggestedFilename()).toMatch(/^backtest-UZMK-D-5y.*\.csv$/);
-  const text = await readFile(await file.path(), "utf8");
+  const text = await readDownload(file);
   expect(text.trim().split(/\r?\n/)).toHaveLength(count + 1);
 });
 
