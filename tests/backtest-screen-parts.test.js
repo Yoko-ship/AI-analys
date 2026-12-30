@@ -9,7 +9,7 @@ import { addressOf, isLink, readState } from "../frontend/src/features/backtest/
 import { chartAddress } from "../frontend/src/features/backtest/data/leave.js";
 import { eventsOn } from "../frontend/src/features/backtest/model/events.js";
 import { percent, result } from "../frontend/src/features/backtest/model/format.js";
-import { firstSecurity, tradedLately } from "../frontend/src/features/backtest/model/run.js";
+import { firstSecurity, outcomeOf, tradedLately } from "../frontend/src/features/backtest/model/run.js";
 import { accountOf, change } from "../frontend/src/features/backtest/model/state.js";
 import { COPY } from "../frontend/src/features/backtest/model/strategy.js";
 import { bestOf, ordered, tableRow } from "../frontend/src/features/backtest/report/compareRows.js";
@@ -126,6 +126,9 @@ test("the comparison: an endless factor is first, a row without a result last bo
   assert.deepEqual(ordered(rows, "profitFactor", -1).map(({ id }) => id), ["a", "b", "c"]);
   assert.deepEqual(ordered(rows, "net", 1).map(({ id }) => id), ["a", "b", "c"]);
   assert.equal(bestOf([rows[2]]), null);
+  const idle = ["a", "b"].map((id, i) => tableRow({ id, stats: { netPct: 0, trades: 0 } }, i, (row) => row.id));
+  assert.equal(bestOf(idle), null, "nobody bought anything: there is no best of nothing");
+  assert.equal(bestOf([...idle, tableRow({ id: "c", stats: { netPct: -4, trades: 2 } }, 2, (row) => row.id)]).id, "a");
 });
 
 test("a cell is greener the better it is, and two settings of one name are told apart", () => {
@@ -159,4 +162,16 @@ test("the tour's tip is on the screen and off its block wherever the block stand
       assert.equal(over(at, box(placed.hole, placed.hole)), 0, `beside: ${name}`);
     }
   }
+});
+
+test("SMA(200) runs from the first day of a year's chart, and nothing is bought before it", () => {
+  const days = weekdays(700, "2023-01-02"), history = historyOf(walk(days.length, 11), { days, ticker: "AAAA", as_of: days.at(-1) });
+  const set = barsFor(history, null, "D", "1y"), state = change(readState("?t=AAAA"), { type: "template", id: "trsi" });
+  const { result: run } = outcomeOf({ set, strategy: state.strategy, account: accountOf(state, SETTINGS), history, settings: SETTINGS });
+  const { spec } = priceSpec({ set, strategy: state.strategy, shown: shownNow(state), trades: run.trades, context: { history }, copy: COPY.ru, lang: "ru" });
+  const average = spec.series.find(({ key }) => key === "price:SMA(200)");
+  assert.equal(average.data[0].time, set.bars[0].time);
+  assert.ok(average.data.every(({ value }) => Number.isFinite(value)));
+  assert.ok(run.trades.length > 0);
+  assert.ok(run.trades.every(({ entryTime }) => entryTime >= set.bars[0].time));
 });

@@ -36,6 +36,9 @@
 .bt-button.is-main { border-color: transparent; background: var(--accent); color: #fff; }
 .bt-button.is-main:hover { background: var(--accent-hover); }
 .bt-button.is-main b { color: inherit; }
+/* White on the dark theme's bright accent is 3,3:1; a deeper shade of it is 4,9:1. */
+html[data-theme="dark"] :is(.bt-button.is-main, .bt-pills-mark) { background: color-mix(in srgb, var(--accent) 80%, #000); }
+html[data-theme="dark"] .bt-button.is-main:hover { background: color-mix(in srgb, var(--accent) 84%, #000); }
 .bt-button:disabled { opacity: .5; cursor: default; }
 .bt-link { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 0; border: 0; background: none; color: var(--text-secondary); font-size: 12.5px; font-weight: 500; line-height: 1.3; text-align: left; }
 .bt-link:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -48,7 +51,7 @@
 .bt-warn { display: flex; align-items: flex-start; gap: 6px; color: var(--bt-warn); font-size: 12px; line-height: 1.45; }
 .bt-inline-note { padding: 8px 12px; border-radius: 10px; background: var(--warning-light); font-size: 12.5px; line-height: 1.5; }
 .bt-tag { display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: 6px; background: var(--warning-light); color: var(--bt-warn); font-size: 11px; font-weight: 500; }
-.bt-count { min-width: 18px; padding: 1px 5px; border-radius: 9px; background: var(--accent-light); color: var(--accent); font-size: 11px; font-weight: 600; text-align: center; }
+.bt-count { min-width: 18px; padding: 1px 5px; border-radius: 9px; background: var(--accent-light); color: var(--text); font-size: 11px; font-weight: 600; text-align: center; }
 :is(.bt-page, .bt-layer) :is(input:not([type=checkbox]), select) { width: 100%; min-width: 0; min-height: 38px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--bt-field); color: var(--text); font-family: inherit; font-size: 13px; font-weight: 500; line-height: 1.3; box-shadow: none; }
 :is(.bt-page, .bt-layer) select { padding-right: 28px; appearance: none; text-overflow: ellipsis; cursor: pointer; }
 /* The site's dark theme paints every field with !important; the arrow and the switch are drawn over it. */

@@ -29,6 +29,22 @@ test("a changed setting changes the result at once, on the chart and in the repo
   await expect(page.getByTestId("bt-about")).toContainText("RSI(14)");
 });
 
+test("the liquidity switch: off, everything fills at once; on again, the same result as before", async ({ page }) => {
+  await backtestApi(page);
+  await openBacktest(page, "?t=UZMK&per=3y&s=trsi");
+  const partly = await says(page.getByTestId("bt-verdict"));
+  await expect(page.getByTestId("bt-trust")).toContainText("купить удавалось на");
+  await page.locator('[data-section="account"] h2 button').click();
+  const liquidity = page.getByTestId("bt-liquidity");
+  await liquidity.click();
+  await expect(page).toHaveURL(/liq=0/);
+  await expect(page.getByTestId("bt-participationPct")).toHaveCount(0);
+  await expect(page.getByTestId("bt-trust")).not.toContainText("купить удавалось на");
+  await expect.poll(() => says(page.getByTestId("bt-verdict"))).not.toBe(partly);
+  await liquidity.click();
+  await expect.poll(() => says(page.getByTestId("bt-verdict"))).toBe(partly);
+});
+
 test("the trades: newest first, a partial sale apart, and the file has the same rows", async ({ page }) => {
   await backtestApi(page);
   await openBacktest(page, "?t=UZMK&s=trsi&sl=8&tp=20&pp=50&pg=5&per=5y");
