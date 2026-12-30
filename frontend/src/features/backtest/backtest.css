@@ -280,8 +280,8 @@ html[data-theme] body .bt-row .bt-switch.bt-switch:checked { background: var(--a
 .bt-range b { color: var(--text-secondary); font-weight: 500; }
 .bt-range .bt-link { min-height: 28px; font-size: 12px; }
 .bt-events { position: absolute; z-index: 4; left: 0; right: 0; height: 0; }
-.bt-event-badge { position: absolute; top: 0; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: #3478d6; color: #fff; font-size: 11px; font-weight: 700; line-height: 1; translate: -50% 0; pointer-events: auto; }
-.bt-event-badge::after { content: ""; position: absolute; inset: -8px -2px; }
+.bt-event-badge { position: absolute; top: 0; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: #2f6fc9; color: #fff; font-size: 11px; font-weight: 700; line-height: 1; translate: -50% 0; pointer-events: auto; }
+.bt-event-badge::after { content: ""; position: absolute; inset: -12px -2px; }
 .bt-event-badge.is-dividend { background: #16825a; }
 .bt-event-badge.is-split { background: #a3591b; }
 .bt-event-badge.is-many { background: #5d6474; }
@@ -295,7 +295,7 @@ html[data-theme] body .bt-row .bt-switch.bt-switch:checked { background: var(--a
 .bt-event-card small { color: var(--muted); font-size: 11.5px; }
 .bt-event-card ul { display: grid; gap: 6px; max-height: 190px; overflow-y: auto; }
 .bt-event-card li { display: grid; grid-template-columns: 18px 1fr auto; align-items: center; gap: 8px; }
-.bt-event-card li i { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: #3478d6; color: #fff; font-size: 10px; font-style: normal; font-weight: 700; }
+.bt-event-card li i { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: #2f6fc9; color: #fff; font-size: 10px; font-style: normal; font-weight: 700; }
 .bt-event-card li i.is-dividend { background: #16825a; }
 .bt-event-card li i.is-split { background: #a3591b; }
 .bt-event-card li b { font-weight: 500; }

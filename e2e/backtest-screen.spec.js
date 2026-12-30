@@ -1,3 +1,4 @@
+import { textContrast } from "./helpers/contrast.js";
 import { expect, test } from "@playwright/test";
 import { historyOf, walk, weekdays } from "../tests/backtest-history.js";
 import { selectLanguage } from "./language-control.js";
@@ -349,4 +350,14 @@ test("an answer without what was asked for is a failure, not a broken page", asy
   for (const path of ["settings", "securities*", "history/*"]) await page.route(`**/api/backtest/${path}`, (route) => route.fulfill({ json: {} }));
   await page.goto("/backtest?t=HMKB");
   await expect(page.locator(".bt-page").getByRole("button", { name: "Повторить" }).first()).toBeVisible();
+});
+
+test("the letters of the badges are readable and the badges tall enough to press", async ({ page }) => {
+  await backtestApi(page);
+  await openBacktest(page, "?t=HMKB&per=1y");
+  for (const kind of ["report", "dividend"]) {
+    const badge = page.locator(`.bt-event-badge.is-${kind}`).first();
+    expect(await textContrast(badge), kind).toBeGreaterThanOrEqual(4.5);
+    expect(await badge.evaluate((one) => parseFloat(getComputedStyle(one, "::after").height))).toBeGreaterThanOrEqual(44);
+  }
 });
