@@ -874,14 +874,14 @@ export default function LwCanvas({
       lead.style.background = main.options?.lineColor || main.options?.color || th.accent;
       move("draw", { ms: reveal.ms, lead: SETTLE,
         draw: (k) => {
-          const x = k * ts.width();
+          const x = k * ts.width(), end = ts.timeToCoordinate(main.data.at(-1).time) ?? x;
           const { series } = liveRef.current;
           const data = specRef.current?.series.find((item) => item.key === specRef.current.main)?.data || [];
           const bar = data[Math.max(0, Math.min(data.length - 1, nearestInt(ts.coordinateToLogical(x) ?? 0)))];
           const y = series.get(specRef.current?.main)?.priceToCoordinate(bar?.value ?? bar?.close);
           wrapper.style.setProperty("--reveal", `${x}px`);
           wrapper.dataset.revealing = "";
-          lead.style.transform = y == null || k === 0 ? "translate(-99px, -99px)" : `translate(${x}px, ${y}px)`;
+          lead.style.transform = y == null || k === 0 ? "translate(-99px, -99px)" : `translate(${Math.min(x, end)}px, ${y}px)`;
         },
         done: () => {
           delete wrapper.dataset.revealing;

@@ -230,11 +230,13 @@ export function outline({ tool, points, text }, spots, size, say = null) {
   } else if (tool === "text" || tool === "emoji") {
     const high = tool === "emoji" ? EMOJI_SIZE : TEXT_SIZE + 4;
     const wide = tool === "emoji" ? EMOJI_SIZE : say?.width(text) ?? text.length * 8;
-    const left = tool === "emoji" ? a.x - wide / 2 : a.x;
+    // A note whose place is on the plot is whole on it.
+    const start = tool === "text" && a.x >= 0 && a.x <= size.width ? Math.max(0, Math.min(a.x, size.width - wide)) : a.x;
+    const left = tool === "emoji" ? a.x - wide / 2 : start;
     shape.areas.push(box(left, a.y - high / 2, left + wide, a.y + high / 2));
     shape.handles = [];
     shape.frame = true;
-    label(a.x, a.y, text, { size: tool === "emoji" ? EMOJI_SIZE - 4 : TEXT_SIZE, base: "middle", align: tool === "emoji" ? "center" : "left", bare: true });
+    label(start, a.y, text, { size: tool === "emoji" ? EMOJI_SIZE - 4 : TEXT_SIZE, base: "middle", align: tool === "emoji" ? "center" : "left", bare: true });
   } else if (tool === "brush") {
     for (let i = 1; i < spots.length; i += 1) line(spots[i - 1], spots[i]);
     shape.handles = spots.length > 1 ? [spots[0], spots.at(-1)] : [];
@@ -318,7 +320,9 @@ export function outline({ tool, points, text }, spots, size, say = null) {
     };
     arrow({ x: middle.x, y: a.y }, { x: middle.x, y: b.y });
     arrow({ x: a.x, y: middle.y }, { x: b.x, y: middle.y });
-    const words = say?.ruler?.(points);
+    const full = say?.ruler?.(points);
+    // The dates are left to the note beside the chart where the plot has no room for them.
+    const words = full && say.width(full) > size.width ? say.ruler(points, true) : full;
     // Beyond the end of the move, turned back in where the plot ends.
     const beyond = b.y <= a.y ? b.y - 8 : b.y + 18;
     label(middle.x, beyond < 14 || beyond > size.height - 4 ? middle.y : beyond, words, { align: "center", strong: true, tone, inside: true });

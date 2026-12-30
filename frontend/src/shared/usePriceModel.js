@@ -134,9 +134,9 @@ export function usePriceModel({ ticker, view, daily, asOf, lang, comparing = fal
       if (!fits(key)) { showHint(compareDailyNote(lang)); return; }
       const said = !comparing && adjustedHint({ from: picked, to: intervalFor(key, view.interval, { day, least }), period: key }, lang);
       view.pickPeriod(key, { day, least });
-      if (said) showHint(said);
+      showHint(said || null);                                  // what the last choice said is over
     },
-    pressInterval: (key, anchor) => view.pickInterval(key, anchor, day),
+    pressInterval: (key, anchor) => { showHint(null); view.pickInterval(key, anchor, day); },
     periodHint: (key) => (fits(key) ? undefined : compareDailyNote(lang)),
     note: lastDay && lastDay < tashkentDay(new Date()) ? lastTrades(lastDay, lang) : null,
     edges: {

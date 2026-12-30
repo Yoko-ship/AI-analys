@@ -127,7 +127,7 @@ test("every tool of the reference is placed on the extended chart", async ({ pag
   await drawn(chart, count += 1);
   const status = page.getByTestId("drawing-status");
   await expect(status).toContainText(/\+[\d\s,]+ \(\+[\d,]+%\)/);
-  await expect(status).toContainText(/\d+ (бар|бара|баров)/);
+  await expect(status).toContainText(/\d+ (свеча|свечи|свечей)/);
   await page.locator(".pc-plot").screenshot({ path: testInfo.outputPath("tools-dark.png") });
   await page.evaluate(() => { for (const node of [document.documentElement, document.body]) node.dataset.theme = "light"; });
   await page.waitForTimeout(150);

@@ -13,6 +13,9 @@ const AVERAGES = ["sma20", "sma50", "sma200", "ema20", "ema50", "ema200"];
 const VOLUME_TOP = 0.78;
 const drawnAt = (values, times, scale = (value) => value) => times.map((time, i) => (values?.[i] == null ? { time } : { time, value: scale(values[i]) }));
 
+// The room under the lowest price is the volume's: no price is written there below zero.
+const aboveZero = (format) => ({ ...format, formatter: (value) => (value < 0 ? "" : format.formatter(value)) });
+
 /** The exchange's daily limit: a move that stopped exactly at ±20 % was stopped by a rule. */
 function limitMarks(points, times) {
   return points.flatMap((point, i) => {
@@ -36,7 +39,7 @@ export function chartSpec({ type, points, cmp, values, indicators, level, steps,
   const base = cmp ? 0 : level ?? closes[0];
   const up = closes.at(-1) >= base;
   const color = up ? UP : DOWN;
-  const priceFormat = cmp ? percentFormat(lang) : priceFormatFor(points.at(-1).close, lang);
+  const priceFormat = cmp ? percentFormat(lang) : aboveZero(priceFormatFor(points.at(-1).close, lang));
   const last = { lastValueVisible: prefs.lastPrice, priceLineVisible: prefs.lastPrice, priceFormat };
   const lineType = steps ? LineType.WithSteps : LineType.Simple;
   const data = drawnAt(closes, times);

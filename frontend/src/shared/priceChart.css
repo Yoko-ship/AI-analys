@@ -130,6 +130,8 @@ body.chart-fullscreen .topbar { visibility: hidden; }
 /* Blurred glass would hold a fixed block inside itself, and a stacking context under the rest of the page. */
 .panel:has(> .price-chart.is-full) { backdrop-filter: none; -webkit-backdrop-filter: none; transform: none; }
 .company-hero-main:has(> .price-chart.is-full) { z-index: 1000; }
+/* An open menu reaches over the figures beside the chart. */
+.company-hero-main:has(> .price-chart:not(.is-full) .pc-menu) { z-index: 3; }
 
 /* ── A phone, upright or on its side ── */
 .is-phone > .pc-toolbar { display: grid; grid-template-columns: repeat(5, auto); gap: 4px; }
@@ -138,7 +140,9 @@ body.chart-fullscreen .topbar { visibility: hidden; }
 .is-phone .pc-btn > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .is-phone .pc-btn em { position: absolute; top: 4px; left: calc(50% + 6px); min-width: 16px; height: 16px; padding: 0 4px; font-size: 10.5px; }
 .pc-foot { position: relative; min-width: 0; }
-.is-phone .pc-foot > .cdt-status { inset: 0 0 auto; width: auto; min-height: 100%; max-width: none; padding: 4px 10px; transform: none; }
+.is-phone .pc-foot > .cdt-status { position: static; width: auto; max-width: none; margin-top: 8px; padding: 4px 10px; transform: none; }
+/* A screen that does not scroll has no line to spare. */
+.is-phone.is-full .pc-foot > .cdt-status { position: absolute; inset: 0 0 auto; min-height: 100%; margin: 0; }
 .is-phone .pc-periods { grid-template-columns: repeat(10, minmax(62px, 1fr)); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
 .is-phone .pc-periods::-webkit-scrollbar { display: none; }
 .is-phone .pc-legend { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }

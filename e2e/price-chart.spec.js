@@ -285,6 +285,45 @@ test("the keyboard reaches every button of the chart, and Esc closes the topmost
   await expect(shell).not.toHaveClass(/is-full/);
 });
 
+test("no price below zero is written on the ordinary scale", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.drawn = new Set();
+    const write = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) { window.drawn.add(String(text)); return write.call(this, text, ...rest); };
+  });
+  await open(page);
+  await page.getByTestId("chart-scale-note").getByRole("button", { name: "Обычная" }).click();
+  await expect(canvas(page)).toHaveAttribute("data-scale", "normal");
+  await page.waitForTimeout(400);
+  const written = await page.evaluate(() => [...window.drawn]);
+  expect(written.length).toBeGreaterThan(5);
+  expect(written.filter((text) => /^[-−–]\d/.test(text))).toEqual([]);
+});
+
+test("an open menu lies over the figures beside the chart", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await open(page);
+  await menu(page, "more").click();
+  await page.getByTestId("chart-patterns").click();
+  const under = await page.evaluate(() => {
+    const panel = document.querySelector(".pc-menu"), box = panel.getBoundingClientRect(), missed = [];
+    for (let x = box.left + 8; x < box.right - 8; x += 12) for (let y = box.top + 8; y < Math.min(innerHeight, box.bottom) - 8; y += 3) {
+      const top = document.elementFromPoint(x, y);
+      if (!panel.contains(top)) missed.push(top?.className);
+    }
+    return [...new Set(missed)];
+  });
+  expect(under).toEqual([]);
+});
+
+test("a new choice takes away what the last one said", async ({ page }) => {
+  await open(page);
+  await period(page, "1w").click();
+  await expect(page.getByTestId("chart-hint")).toContainText("30 минут");
+  await pickInterval(page, "W");
+  await expect(page.getByTestId("chart-hint")).toHaveCount(0, { timeout: 1000 });
+});
+
 test("in Uzbek the axis and the crosshair name Uzbek months", async ({ page }) => {
   await page.addInitScript(() => {
     window.drawn = new Set();
@@ -373,6 +412,17 @@ for (const touch of [false, true]) {
       await expect(chart, `${tool} removed`).toHaveAttribute("data-drawings", "0");
       await expect.poll(stored).toEqual([]);
     }
+    // Two points in one movement, for a channel its first two; the third press gives the width.
+    await menu(page, "draw").click();
+    await page.getByTestId("draw-tool-channel").click();
+    await drag([0.2, 0.3], [0.5, 0.35]);
+    await press([0.4, 0.5]);
+    await expect.poll(async () => (await stored())[0]?.points.length).toBe(3);
+    // Delete belongs to the drawing selected wherever in the chart the focus is; so does Esc.
+    await expect(chart).toHaveAttribute("data-selected-drawing", /./);
+    await period(page, "6m").click();
+    await page.keyboard.press("Delete");
+    await expect(chart).toHaveAttribute("data-drawings", "0");
     await context.close();
   });
 }

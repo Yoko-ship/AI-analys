@@ -3,6 +3,7 @@ import { priceFormatFor, toTime } from "../charts/lwCore.js";
 import { PLAIN_SCALE, TEXT_MAX, changeDrawings, drawingsKey, openDrawings, percentScale, rulerFigures, saveDrawings, trendPoints } from "../lib/chartDrawings.js";
 import { formatChangeAmount, formatChangePercent, formatRatio } from "../lib/numberFormat.js";
 import { drawingsProfile } from "../lib/profileStore.js";
+import { uzbekDay } from "../lib/dayMonth.js";
 import { barsText, drawnWords } from "./drawingCopy.js";
 
 const MAGNET_KEY = "uz_chart_magnet";
@@ -12,6 +13,7 @@ const newId = () => `${Date.now().toString(36)}-${(lastId += 1).toString(36)}`;
 
 function dateText(time, lang) {
   const date = new Date(time * 1000), within = time % 86400 !== 0;
+  if (lang === "uz") return `${uzbekDay(date.toISOString(), { day: true, month: "short", year: true })}${within ? `, ${date.toISOString().slice(11, 16)}` : ""}`;
   return date.toLocaleString(lang === "en" ? "en-US" : "ru-RU", { timeZone: "UTC", day: "numeric", month: "short", year: "2-digit",
     ...(within ? { hour: "2-digit", minute: "2-digit" } : null) });
 }
@@ -81,10 +83,11 @@ export function useChartDrawings({ ticker, adjustments, bars, base = null, off =
     return {
       words, price: formatter, percent: (value) => formatChangePercent(value, lang), date: (time) => dateText(time, lang),
       ratio: (value) => formatRatio(value, 3, lang),
-      ruler: (points) => {
+      ruler: (points, short = false) => {
         const { change, percent, bars: count, from, to } = rulerFigures(points, times);
         const amount = Math.abs(lastPrice) >= 1 ? formatChangeAmount(change, lang) : `${change > 0 ? "+" : ""}${formatter(change)}`;
-        return `${amount} (${formatChangePercent(percent, lang)}) · ${barsText(Math.abs(count), lang)} · ${dateText(from, lang)} – ${dateText(to, lang)}`;
+        const figures = `${amount} (${formatChangePercent(percent, lang)}) · ${barsText(Math.abs(count), lang)}`;
+        return short ? figures : `${figures} · ${dateText(from, lang)} – ${dateText(to, lang)}`;
       },
     };
   }, [lang, lastPrice, times]);
@@ -139,8 +142,8 @@ export function useChartDrawings({ ticker, adjustments, bars, base = null, off =
   const keys = React.useRef(null);
   keys.current = (event) => {
     if (event.defaultPrevented || event.target.closest?.("input, textarea, select, [contenteditable='true']")) return;
-    const root = rootRef.current, focused = document.activeElement;
-    const near = Boolean(root?.contains(focused));
+    const root = rootRef.current?.closest(".price-chart") || rootRef.current, focused = document.activeElement;
+    const near = Boolean(root?.contains(focused)) && !focused.closest(".pc-menu");
     const command = (event.ctrlKey || event.metaKey) && !event.altKey;
     let run = null;
     if (event.key === "Escape") {

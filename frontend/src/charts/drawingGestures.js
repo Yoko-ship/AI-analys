@@ -90,8 +90,8 @@ export function drawingLayer(el, { pointIn }) {
       const steps = event.getCoalescedEvents?.() || [];
       primitive.stroke.push(...(steps.length ? steps.map(spotOf) : [spot]));
     } else {
-      // Pressed and pulled: the first point stays where the press began.
-      if (!state.draft.length && TOOLS[state.tool].points === 2 && away(spot, press.from) > 6) primitive.start ||= primitive.point(press.from);
+      // Pressed and pulled is two points at once, for a channel its first two.
+      if (!state.draft.length && TOOLS[state.tool].points > 1 && away(spot, press.from) > 6) primitive.start ||= primitive.point(press.from);
       primitive.cursor = primitive.point(spot);
     }
     primitive.refresh();

@@ -74,7 +74,7 @@ function DatesForm({ custom, onCustom, t }) {
  * full screen to the corner of the plot (PriceChart.jsx).
  */
 export function ChartToolbar({ menu, setMenu, phone, home, lang, price, least, type, synthetic, indicators, onIndicator, drawings, compare, comparing,
-  custom, onCustom, patterns, log, onLog, prefs, onPref, share, onType, isFull, onFull, onStrategy, onHint, onExpand }) {
+  custom, onCustom, patterns, log, onLog, prefs, onPref, share, onType, isFull, onFull, onStrategy, onTest, onHint, onExpand }) {
   const t = (ru, uz, en) => (lang === "uz" ? uz : lang === "en" ? en : ru);
   const li = lang === "uz" ? 1 : lang === "en" ? 2 : 0;
   const shared = { open: menu, onOpen: setMenu, sheet: phone, home, closeLabel: t("Закрыть", "Yopish", "Close") };
@@ -92,8 +92,8 @@ export function ChartToolbar({ menu, setMenu, phone, home, lang, price, least, t
   const intervals = CHART_INTERVALS.filter((one) => !(one.minutes && one.minutes < least));
   return (
     <div className="pc-toolbar" role="toolbar" aria-label={t("Инструменты графика", "Grafik asboblari", "Chart tools")} data-testid="chart-toolbar">
-      <ChartMenu id="interval" icon="candle" label={interval.label[li]} {...shared}>
-        <span className="pc-menu-head">{t("Интервал", "Interval", "Interval")}</span>
+      <ChartMenu id="interval" icon="candle" label={interval.label[li]} title={t("Интервал", "Interval", "Interval")} {...shared}>
+        {!phone && <span className="pc-menu-head">{t("Интервал", "Interval", "Interval")}</span>}
         <div className="pc-grid">
           {intervals.map((one) => (
             <MenuItem key={one.key} on={price.picked === one.key} data-interval={one.key} disabled={Boolean(daily && one.minutes)} title={daily && one.minutes ? daily : undefined}
@@ -137,6 +137,7 @@ export function ChartToolbar({ menu, setMenu, phone, home, lang, price, least, t
             <MenuItem key={key} on={prefs[key]} data-pref={key} onClick={() => onPref(key)}>{name}</MenuItem>
           ))}
         </MenuPart>
+        {phone && isFull && <MenuItem data-testid="chart-strategy-item" onClick={onTest}>{t("Проверить стратегию", "Strategiyani tekshirish", "Test a strategy")}</MenuItem>}
         {onExpand && <MenuItem data-testid="chart-expand" onClick={onExpand}>{t("Открыть график отдельной страницей", "Grafikni alohida sahifada ochish", "Open the chart on its own page")}</MenuItem>}
       </ChartMenu>
       {!phone && <FullButton isFull={isFull} onFull={onFull} lang={lang} />}
