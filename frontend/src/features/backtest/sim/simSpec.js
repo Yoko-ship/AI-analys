@@ -23,15 +23,23 @@ function priceLines({ quantity, average, orders }, words) {
   ];
 }
 
-/** A purchase under its candle, with the quantity when it adds; a sale over it with the result, «½» for a part. */
+/**
+ * A purchase under its candle, with the quantity when it adds; a sale over it with the result,
+ * «½» for a part. The days one order took have an arrow each and, at the last, one text for all.
+ */
 function markers({ trades, start }, times, first, lang) {
+  const parts = new Map(), orderOf = ({ order, n }) => order ?? `trade ${n}`;
   let held = 0;
-  return trades.flatMap(({ day, side, quantity, pnl, pnlPct, part }) => {
-    if (side === "dividend") return [];
-    const time = times[start + day - first], added = held > 0;
-    held += side === "buy" ? quantity : -quantity;
-    return side === "buy" ? [{ time, position: "belowBar", shape: "arrowUp", color: UP, text: added ? `+${plain(quantity, lang, 0)}` : "" }]
-      : [{ time, position: "aboveBar", shape: "arrowDown", color: pnl > 0 ? UP : DOWN, text: `${part ? "½ " : ""}${percent(pnlPct, lang)}` }];
+  const own = trades.filter(({ side }) => side !== "dividend");
+  for (const trade of own) {
+    const sum = parts.get(orderOf(trade)) || { quantity: 0, pnl: 0, cost: 0, added: held > 0 };
+    parts.set(orderOf(trade), { ...sum, last: trade, quantity: sum.quantity + trade.quantity, pnl: sum.pnl + trade.pnl, cost: sum.cost + trade.quantity * trade.price - trade.fee - trade.pnl });
+    held += trade.side === "buy" ? trade.quantity : -trade.quantity;
+  }
+  return own.map((trade) => {
+    const { quantity, pnl, cost, added, last } = parts.get(orderOf(trade)), time = times[start + trade.day - first], ended = last === trade;
+    return trade.side === "buy" ? { time, position: "belowBar", shape: "arrowUp", color: UP, text: added && ended ? `+${plain(quantity, lang, 0)}` : "" }
+      : { time, position: "aboveBar", shape: "arrowDown", color: pnl > 0 ? UP : DOWN, text: ended ? `${trade.part ? "½ " : ""}${percent((pnl / cost) * 100, lang)}` : "" };
   });
 }
 

@@ -148,6 +148,15 @@ test("a quick button gives its own share, whatever the unit was", () => {
   for (const ticket of [NEW_TICKET, inShares]) assert.deepEqual((({ unit, amount }) => [unit, amount])(changeTicket(ticket, { unit: "pct", amount: 50 })), ["pct", 50]);
 });
 
+test("an order filled over several days has an arrow for each and one text for all of it", () => {
+  const sim = { ...simOf(), day: 6, quantity: 50, average: 100 }, bars = [...sim.bars, ...Array.from({ length: 6 }, () => day(100))];
+  const buy = (n, on, quantity, id) => ({ n, day: on, side: "buy", quantity, price: 100, fee: 0, pnl: null, pnlPct: null, part: false, order: id });
+  const sell = (n, on, quantity, pnl) => ({ n, day: on, side: "sell", quantity, price: 110, fee: 0, pnl, pnlPct: 10, part: true, order: 3 });
+  const trades = [buy(1, 1, 100, 1), buy(2, 2, 30, 1), buy(3, 3, 20, 2), sell(4, 5, 60, 600), { ...sell(5, 6, 40, 0), price: 100, pnlPct: 0 }];
+  const game = gameOf({ ...sim, bars, trades }), { spec } = simSpec({ sim: game.sim, calendar: calendarOf(game, ru, "ru"), ticket: orderOf(NEW_TICKET, 100), copy: ru, lang: "ru" });
+  assert.deepEqual(spec.series[0].markers.map(({ text }) => plain(text)), ["", "", "+20", "", "½ +6%"]);
+});
+
 test("a plaque goes in an arc over both ends, whole until half way, small and gone at the end", () => {
   const frames = arc({ x: 500, y: 300 }, { x: 900, y: 200 });
   const place = ({ transform }) => transform.match(/-?[\d.]+(?=px)/g).map(Number), size = ({ transform }) => Number(/scale\(([\d.]+)\)/.exec(transform)[1]);

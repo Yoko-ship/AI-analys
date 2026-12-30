@@ -79,7 +79,7 @@ function buy(state, order, quantity, price) {
   state.fees += fee;
   state.average = (state.average * state.quantity + value + fee) / (state.quantity + quantity);
   state.quantity += quantity;
-  book(state, { side: "buy", reason: order.reason || order.type, quantity, price, fee, pnl: null, pnlPct: null, part: false });
+  book(state, { side: "buy", reason: order.reason || order.type, order: order.id, quantity, price, fee, pnl: null, pnlPct: null, part: false });
   state.effects.push({ kind: "buy", quantity });
 }
 
@@ -95,21 +95,33 @@ function sell(state, order, quantity, price) {
   state.realized += pnl;
   state.quantity -= quantity;
   if (!state.quantity) state.average = 0;
-  book(state, { side: "sell", reason: order.reason || order.type, quantity, price, fee, pnl, pnlPct: (pnl / cost) * 100, part });
+  book(state, { side: "sell", reason: order.reason || order.type, order: order.id ?? null, quantity, price, fee, pnl, pnlPct: (pnl / cost) * 100, part });
   state.effects.push({ kind: "sell", amount: pnl });
 }
 
-/** A stop and a take for what was just bought; each knows its pair. */
-function protect(state, { bracket }, quantity, price, atOpen) {
-  if (!bracket) return [];
+/** A stop and a take for all an order has bought so far, from its average price; each knows its pair. */
+function protect(state, order, bought, paid, atOpen) {
+  const { bracket, guarded } = order;
+  if (!bracket) return;
+  const waiting = guarded ? state.orders.filter((one) => one.pair === guarded.pair) : [], grows = waiting.length > 0 && waiting.every(({ type }) => type !== "market");
+  // What fired is over: the rest of the purchase has a stop and a take of its own.
+  const quantity = bought + (grows ? guarded.quantity : 0), price = (bought * paid + (grows ? guarded.value : 0)) / quantity;
+  const level = (reason) => Number((price * (reason === "stop" ? 1 - bracket.stop / 100 : 1 + bracket.take / 100)).toFixed(4));
+  if (grows) {
+    for (const one of waiting) {
+      Object.assign(one, { price: level(one.reason), amount: one.amount + bought }, one.rest != null && { rest: one.rest + bought }, one.reason === "take" && !atOpen && { from: state.day + 1 });
+    }
+    order.guarded = { pair: guarded.pair, quantity, value: quantity * price };
+    return;
+  }
   const pair = state.nextId;
-  const guard = (type, reason, level) => ({ id: state.nextId++, side: "sell", type, reason, price: Number(level.toFixed(4)), unit: "shares", amount: quantity, pair });
+  const guard = (type, reason) => ({ id: state.nextId++, side: "sell", type, reason, price: level(reason), unit: "shares", amount: quantity, pair });
   const made = [];
-  if (bracket.stop > 0) made.push(guard("stop", "stop", price * (1 - bracket.stop / 100)));
+  if (bracket.stop > 0) made.push(guard("stop", "stop"));
   // Bought during the day, the day's high may have come before: the take waits for tomorrow.
-  if (bracket.take > 0) made.push({ ...guard("limit", "take", price * (1 + bracket.take / 100)), ...(atOpen ? null : { from: state.day + 1 }) });
+  if (bracket.take > 0) made.push({ ...guard("limit", "take"), ...(atOpen ? null : { from: state.day + 1 }) });
   state.orders.push(...made);
-  return made;
+  order.guarded = { pair, quantity, value: quantity * price };
 }
 
 /** Orders to sell never exceed the position, and go with it. */
@@ -294,7 +306,9 @@ export function place(state, ticket) {
 export function cancel(state, id) {
   const found = state.orders.find((order) => order.id === id);
   if (!found) return state;
-  return { ...state, orders: state.orders.filter((order) => order !== found && !(found.pair && order.pair === found.pair)), effects: [] };
+  const left = state.orders.filter((order) => order !== found && !(found.pair && order.pair === found.pair));
+  // A purchase still going on does not bring back the stop and the take withdrawn.
+  return { ...state, orders: left.map((order) => (found.pair && order.guarded?.pair === found.pair ? { ...order, bracket: null } : order)), effects: [] };
 }
 
 /** The plaques: capital, money, position, and buy and hold since the start, its dividends included as the reader's are. */

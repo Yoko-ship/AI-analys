@@ -97,6 +97,28 @@ test("§8.14: the stop takes its take away with it, and the other way round", ()
   assert.equal(cancel(bracketed, bracketed.orders[0].id).orders.length, 0);
 });
 
+test("§6д: a purchase gathered over days has one stop and one take, for all that was bought and from its average", () => {
+  const thin = (price) => bar(price, { volume: 1000 });
+  let state = order(start({ liquidity: true }), { unit: "shares", amount: 250, bracket: { stop: 10, take: 20 } });
+  state = run(state, [thin(100), thin(110)]);
+  const guards = () => state.orders.filter(({ side }) => side === "sell").map(({ type, price, amount }) => [type, price, amount]);
+  assert.deepEqual(guards(), [["stop", 94.5, 200], ["limit", 126, 200]]);
+  state = step(state, thin(120));
+  assert.deepEqual(guards(), [["stop", 97.2, 250], ["limit", 129.6, 250]]);
+  assert.equal(new Set(state.trades.map((trade) => trade.order)).size, 1, "the days of one order can be told");
+  state = step(state, bar(130));
+  assert.deepEqual([state.quantity, state.orders.length], [0, 0]);
+});
+
+test("a stop and a take withdrawn while the purchase goes on do not come back; after they fired the rest has its own", () => {
+  const thin = (row) => bar(row, { volume: 1000 }), bought = step(order(start({ liquidity: true }), { unit: "shares", amount: 250, bracket: { stop: 10, take: 20 } }), thin(100));
+  const alone = step(cancel(bought, bought.orders.find(({ type }) => type === "stop").id), thin(100));
+  assert.deepEqual(alone.orders.map(({ side }) => side), ["buy"]);
+  const fired = run(bought, [bar([100, 125, 100, 100], { volume: 2000 }), thin(100)]);
+  assert.ok(sells(fired).length > 0);
+  assert.equal(fired.orders.filter(({ side }) => side === "sell").reduce((sum, one) => sum + (one.type === "limit" ? one.rest ?? one.amount : 0), 0), fired.quantity);
+});
+
 test("the day a limit filled during, its take waits: the high may have come first", () => {
   const state = step(order(start(), { type: "limit", price: 90, unit: "shares", amount: 10, bracket: { stop: 10, take: 5 } }), bar([100, 101, 89, 95]));
   assert.deepEqual([state.quantity, sells(state).length], [10, 0]);

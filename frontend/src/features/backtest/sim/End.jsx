@@ -1,7 +1,7 @@
 import React from "react";
 import { standing } from "../../../lib/backtest/simulation.js";
 import { useHistory } from "../data/useMarket.js";
-import { money, percent } from "../model/format.js";
+import { money, result } from "../model/format.js";
 import { tone } from "../report/tone.js";
 import { Icon } from "../ui/Icon.jsx";
 import { useSim } from "./Context.jsx";
@@ -19,7 +19,7 @@ export const End = React.forwardRef(function End(_, ref) {
   const strategy = React.useMemo(() => (history ? calculated(history, game) : null), [history, game]);
   const { capital, changePct, buyHoldPct } = standing(sim), ahead = changePct - buyHoldPct;
   const sales = sim.trades.filter(({ side }) => side === "sell"), won = sales.filter(({ pnl }) => pnl > 0).length;
-  const row = (name, value, note, testId) => <div data-testid={testId}><dt>{name}</dt><dd><b className={tone(value)}>{Number.isFinite(value) ? percent(value, lang) : "—"}</b><small>{note}</small></dd></div>;
+  const row = (name, value, note, testId) => <div data-testid={testId}><dt>{name}</dt><dd><b className={tone(value)}>{Number.isFinite(value) ? result(value, lang) : "—"}</b><small>{note}</small></dd></div>;
   return (
     <section className="bt-card sim-end" ref={ref} tabIndex={-1} aria-labelledby="sim-end-title" data-testid="sim-end">
       <h2 id="sim-end-title">{t.title}</h2>
