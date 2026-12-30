@@ -48,6 +48,17 @@ test("changes in a row are one write with the last of them", async () => {
   assert.deepEqual([ids(held.items), held.puts], ["b", 1]);
 });
 
+test("a change taken back before it was sent does not stop the ones after it", async () => {
+  const held = server([level("a")]);
+  const one = profile(held);
+  await one.open([]);
+  one.save([level("b")]); one.save([level("a")]);
+  await later();
+  one.save([level("c")]);
+  await later();
+  assert.deepEqual([ids(held.items), held.puts], ["c", 1]);
+});
+
 test("another device: added stays, deleted here goes, changed there stays", async () => {
   assert.equal(ids(mergeDrawings([level("a"), level("b")], [level("b"), level("c")], [level("a"), level("b"), level("d")])), "bdc");
   assert.equal(mergeDrawings([level("a")], [], [level("a", 99)])[0].points[0].price, 99);

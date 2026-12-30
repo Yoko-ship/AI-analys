@@ -50,7 +50,8 @@ export function drawingsProfile({ ticker, request, onItems, onSaved, pause = PAU
     if (text(merged) !== text(mine)) { mine = merged; if (!closed) onItems(merged); }
   }
   async function flush() {
-    if (busy) return busy;
+    // With nothing to send there is nothing to await either: `busy` would be cleared before it is set.
+    if (busy || !waiting()) return busy;
     busy = (async () => {
       try {
         if (base === null) await read();
