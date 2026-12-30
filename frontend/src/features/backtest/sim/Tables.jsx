@@ -5,6 +5,8 @@ import { Icon } from "../ui/Icon.jsx";
 import { useSim } from "./Context.jsx";
 
 const NUMBERS_FROM = 2;
+// On a phone this column is a line of the one beside it.
+const FOLDED = { "sim-orders": 1, "sim-history": 0 };
 const priceText = (value, lang) => plain(value, lang, value < 1 ? 4 : 2);
 
 function Table({ id, title, none, head, children, empty }) {
@@ -13,7 +15,7 @@ function Table({ id, title, none, head, children, empty }) {
       <h2>{title}</h2>
       {empty ? <p className="bt-hint">{none}</p> : (
         <div className="bt-scroll" tabIndex={0} role="region" aria-label={title}>
-          <table className="bt-table" data-testid={id}><thead><tr>{head.map((name, i) => <th key={name} scope="col" className={`${i < NUMBERS_FROM ? "is-text" : ""} ${id === "sim-orders" && i === 1 ? "sim-order-column" : ""}`}>{name}</th>)}</tr></thead><tbody>{children}</tbody></table>
+          <table className="bt-table" data-testid={id}><thead><tr>{head.map((name, i) => <th key={name} scope="col" className={`${i < NUMBERS_FROM ? "is-text" : ""} ${i === FOLDED[id] ? "sim-wide-only" : ""}`}>{name}</th>)}</tr></thead><tbody>{children}</tbody></table>
         </div>
       )}
     </section>
@@ -31,8 +33,8 @@ export function Orders() {
     <Table id="sim-orders" title={t.title} none={t.none} empty={!sim.orders.length} head={[...t.head, ""]}>
       {sim.orders.map((order) => (
         <tr key={order.id} data-order={order.type}>
-          <td><b className={order.side === "buy" ? "is-up" : "is-down"}>{t[order.side]}</b><small className="sim-order-type">{typeOf(order)}</small>{order.bracket && <small>{t.withBracket}</small>}</td>
-          <td className="is-text sim-order-column">{typeOf(order)}</td><td>{priceOf(order)}</td><td>{sizeOf(order)}</td>
+          <td><b className={order.side === "buy" ? "is-up" : "is-down"}>{t[order.side]}</b><small className="sim-phone-only">{typeOf(order)}</small>{order.bracket && <small>{t.withBracket}</small>}</td>
+          <td className="is-text sim-wide-only">{typeOf(order)}</td><td>{priceOf(order)}</td><td>{sizeOf(order)}</td>
           <td><button type="button" className="bt-link is-danger" aria-label={`${t.action}: ${t[order.side]}, ${typeOf(order)}`} onClick={() => withdraw(order)}><span>{t.action}</span><Icon name="x" size={16} /></button></td>
         </tr>
       ))}
@@ -48,9 +50,9 @@ export function History() {
     <Table id="sim-history" title={t.title} none={t.none} empty={!rows.length} head={t.head}>
       {rows.map(({ n, day, side, reason, part, quantity, price, pnl, pnlPct }) => (
         <tr key={n} data-side={side}>
-          <td>{calendar.name(sim.start + day)}</td>
+          <td className="sim-wide-only">{calendar.name(sim.start + day)}</td>
           <td className="is-text"><b className={side === "sell" ? "is-down" : "is-up"}>{side === "sell" && part ? t.part : t[side]}</b>
-            {side !== "dividend" && <small>{t.reasons[reason]}{side === "sell" && reason === "rsi" && ` · ${t.since(percent((close / price - 1) * 100, lang))}`}</small>}</td>
+            {side !== "dividend" && <small>{t.reasons[reason]}{side === "sell" && reason === "rsi" && ` · ${t.since(percent((close / price - 1) * 100, lang))}`}</small>}<small className="sim-phone-only">{calendar.name(sim.start + day)}</small></td>
           <td>{plain(quantity, lang, 0)}</td><td>{priceText(price, lang)}</td>
           <td className={tone(pnl)}>{pnl == null ? "—" : <>{signedMoney(pnl, lang)} {copy.sum}{side === "sell" && <small className={tone(pnlPct)}>{percent(pnlPct, lang)}</small>}</>}</td>
         </tr>
