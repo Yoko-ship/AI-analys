@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import logging
 from math import log, prod
-from typing import Any, Iterable, NamedTuple, Sequence
+from typing import Any, Collection, Iterable, NamedTuple, Sequence
 
 import corporate_actions
 from catalogue.exchange_splits import CORRIDOR
@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 PRICES = ('open_price', 'high_price', 'low_price', 'close_price')
 # openinfo's lows are single-precision: 4147.2001953 beside a close of 4147.2.
 NOISE = 1e-5
+NEAR = 30  # sessions within which a wrongly dated split is looked for
 
 
 class Sessions(NamedTuple):
@@ -61,16 +62,23 @@ def _candle(row: dict[str, Any], ratio: float) -> list:
             short((row.get('quantity') or 0) * ratio), short(row.get('turnover') or 0, 2), None if trades is None else int(trades)]
 
 
-def _unverified(candles: Sequence[list], actions: Sequence[corporate_actions.ShareAction], unplaced: Iterable[str]) -> list[str]:
+def _unverified(candles: Sequence[list], actions: Sequence[corporate_actions.ShareAction], unplaced: Iterable[str],
+                filed: Collection[str]) -> list[str]:
     """Days whose price nobody can answer for yet: a split the prices do not
     confirm, or a move no session allows."""
     found, most = set(), 1 + settings()['jump_pct'] / 100
+    steps = {after[0]: after[1] / before[4] for before, after in zip(candles, candles[1:])}
     for before, after in zip(candles, candles[1:]):
-        if shares_since(actions, before[0]) != shares_since(actions, after[0]):
-            # Restated right, the first open continues the last close.
-            doubtful = abs(log(after[1] / before[4])) > CORRIDOR
-        else:
+        crossed = [action for action in actions if before[0] < action.ex_date <= after[0]]
+        if not crossed:
             doubtful = not 2 - most <= after[4] / before[4] <= most
+        elif all(action.ex_date in filed for action in crossed):
+            # The filing answers for the count, whatever the price did; the date is ours.
+            doubtful = False
+            found.update(_elsewhere(steps, after[0], prod(action.ratio for action in crossed)))
+        else:
+            # Restated right, the first open continues the last close.
+            doubtful = abs(log(steps[after[0]])) > CORRIDOR
         if doubtful:
             found.add(after[0])
     for day in unplaced:
@@ -78,10 +86,22 @@ def _unverified(candles: Sequence[list], actions: Sequence[corporate_actions.Sha
     return sorted(found)
 
 
+def _elsewhere(steps: dict[str, float], day: str, ratio: float) -> list[str]:
+    """The sessions near `day` where the price itself changed by `ratio`, if on `day` it did
+    not: the event is dated wrong. A small ratio makes no move of 40% to be noticed by."""
+    def by(step: float, expected: float) -> bool:
+        return abs(log(step / expected)) < min(CORRIDOR, abs(log(ratio)) / 2)
+    if not by(steps[day], ratio):
+        return []
+    days = list(steps)
+    at = days.index(day)
+    return [near for near in days[max(0, at - NEAR):at + NEAR + 1] if by(steps[near], 1 / ratio)]
+
+
 def build(rows: Iterable[dict[str, Any]], *, actions: Sequence[corporate_actions.ShareAction], ticker: str,
-          unplaced: Iterable[str] = ()) -> Sessions:
+          unplaced: Iterable[str] = (), filed: Collection[str] = ()) -> Sessions:
     """`rows`: get_quote_history's, oldest first. `unplaced`: the dates of splits the
-    exchange lists and no stored price shows."""
+    exchange lists and no stored price shows. `filed`: those of the actions with a filing of their own."""
     sessions = [{**row, 'trade_date': iso(row['trade_date'])} for row in rows if traded(row)]
     good = [row for row in sessions if _possible(row)]
     if len(good) < len(sessions):
@@ -89,4 +109,4 @@ def build(rows: Iterable[dict[str, Any]], *, actions: Sequence[corporate_actions
         logger.warning('backtest: %s: %d days with impossible prices left out: %s', ticker, len(bad), ', '.join(bad[-10:]))
     restated, applied = corporate_actions.adjust_history(good, ticker, date_key='trade_date', price_fields=PRICES, actions=actions)
     candles = [_candle(row, shares_since(actions, row['trade_date'])) for row in restated]
-    return Sessions(candles, applied, _unverified(candles, actions, unplaced), len(sessions) - len(good))
+    return Sessions(candles, applied, _unverified(candles, actions, unplaced, filed), len(sessions) - len(good))

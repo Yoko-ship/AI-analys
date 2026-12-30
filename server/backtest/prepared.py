@@ -91,6 +91,7 @@ def _known_shares() -> dict[str, dict[str, Any]]:
         found[ticker] = {'isin': isin, 'name': listed.get('company_name') or names.get(ticker) or listed.get('name') or ticker,
                          'sector': sector, 'sector_labels': labels, 'type': 'preferred' if preferred else 'ordinary',
                          'actions': corporate_actions.actions_for(ticker),
+                         'filed': [action.ex_date for action in corporate_actions.CORPORATE_ACTIONS.get(ticker, ())],
                          'unplaced': [s.date for s in corporate_actions.exchange_splits().get(ticker, ()) if not s.matched and not s.ex_date]}
     return dict(sorted(found.items()))
 
@@ -146,7 +147,7 @@ def _change(candles: Sequence[list], as_of: str) -> tuple[float | None, float | 
 
 def _share(ticker: str, known: dict[str, Any], rows: list[dict[str, Any]], market_days: list[str]) -> Share:
     actions = known['actions']
-    found = sessions.build(rows, actions=actions, ticker=ticker, unplaced=known['unplaced'])
+    found = sessions.build(rows, actions=actions, ticker=ticker, unplaced=known['unplaced'], filed=known['filed'])
     candles, last = found.candles, found.candles[-1][0] if found.candles else None
     idle = formulas.thresholds()['catalog']['inactive_after_days']
     halted = last is not None and (date.fromisoformat(market_days[-1]) - date.fromisoformat(last)).days > idle

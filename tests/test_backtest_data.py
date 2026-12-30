@@ -54,6 +54,36 @@ def test_a_split_the_prices_do_not_confirm_is_flagged(first_open, flagged):
     assert found.unverified_days == (['2024-11-26'] if flagged else [])
 
 
+# 5760 → 2880 at 3 for 1: a rise of half in today's shares.
+MOVED = [row('2026-04-20', 5760), row('2026-04-21', 2880), row('2026-04-22', 3456)]
+
+
+@pytest.mark.parametrize('filed, flagged', [(['2026-04-21'], []), ([], ['2026-04-21'])])
+def test_a_split_with_its_own_filing_is_not_doubted_for_the_price_of_its_day(filed, flagged):
+    """§4б asks for a check by hand where the ratio is neither K nor 1: the filing is that check."""
+    found = sessions.build(MOVED, actions=(ShareAction('2026-04-21', 3.0, 'bonus', ''),), ticker='AAAA', filed=filed)
+    assert found.unverified_days == flagged
+    assert [c[4] for c in found.candles] == [1920, 2880, 3456]
+
+
+@pytest.mark.parametrize('ratio', [1.5, 2.0, 5.0])
+@pytest.mark.parametrize('dated', ['2024-01-03', '2024-01-04', '2024-01-08', '2024-01-09'])
+def test_a_filed_split_on_the_wrong_session_is_still_caught(ratio, dated):
+    """The prices change on 05.01: with any other date the step is left there, unexplained."""
+    rows = [row(day, 90.0) for day in ('2024-01-02', '2024-01-03', '2024-01-04')] + [
+        row(day, 90 / ratio) for day in ('2024-01-05', '2024-01-08', '2024-01-09')]
+    wrong = sessions.build(rows, actions=(ShareAction(dated, ratio, 'bonus', ''),), ticker='AAAA', filed=[dated])
+    assert '2024-01-05' in wrong.unverified_days
+    right = sessions.build(rows, actions=(ShareAction('2024-01-05', ratio, 'bonus', ''),), ticker='AAAA', filed=['2024-01-05'])
+    assert right.unverified_days == []
+
+
+def test_a_filing_excuses_its_own_day_only():
+    later = [*MOVED, row('2026-04-23', 1700)]
+    actions = (ShareAction('2026-04-21', 3.0, 'bonus', ''),)
+    assert sessions.build(later, actions=actions, ticker='AAAA', filed=['2026-04-21']).unverified_days == ['2026-04-23']
+
+
 def test_two_splits_multiply_and_a_consolidation_works_the_same_way():
     actions = (ShareAction('2024-02-01', 4.0, 'split', ''), ShareAction('2024-03-01', 0.5, 'split', ''))
     found = sessions.build([row('2024-01-31', 200, qty=1), row('2024-02-01', 50, qty=4), row('2024-03-01', 100, qty=2)],

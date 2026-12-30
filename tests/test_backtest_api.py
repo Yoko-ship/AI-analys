@@ -202,3 +202,16 @@ def test_a_guest_pass_reads_it_and_nobody_without_one(market, path, monkeypatch,
     assert client.get('/api/backtest/' + path).status_code == 401
     headers = {'X-App-Guest': client.post('/api/app/guest').json()['pass']}
     assert client.get('/api/backtest/' + path, headers=headers).status_code == 200
+
+
+@pytest.mark.parametrize('curated', [True, False])
+def test_only_an_event_with_its_own_filing_is_taken_without_the_ratio_test(client, market, monkeypatch, curated):
+    import corporate_actions
+    day = market[-3]
+    event = corporate_actions.ShareAction(day, 3.0, 'bonus', 'https://example.test/')
+    monkeypatch.setattr(corporate_actions, 'actions_for', lambda ticker: (event,) if ticker == 'AAAA' else ())
+    monkeypatch.setattr(corporate_actions, 'CORPORATE_ACTIONS', {'AAAA': (event,)} if curated else {})
+    prepared.clear()
+    found = client.get('/api/backtest/history/AAAA').json()
+    assert [a['ex_date'] for a in found['adjustments']] == [day]
+    assert (day in found['unverified_days']) is not curated
