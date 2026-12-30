@@ -330,6 +330,7 @@ def adjust_history(
     *,
     date_key: str = "date",
     price_fields: tuple[str, ...] = _PRICE_FIELDS,
+    actions: tuple[ShareAction, ...] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Rescale pre-event prices onto the current share.
 
@@ -343,9 +344,13 @@ def adjust_history(
     board's period changes and every sparkline are drawn from. That series was
     NOT adjusted, so a window spanning ALSM's 2025 recapitalisation would have
     reported a 40 % collapse to a holder who had in fact gained.
+
+    ``actions`` stands in for the ticker's own, for a caller that restates other
+    figures by the very same list.
     """
     adjusted = [dict(point) for point in (points or [])]
-    actions = actions_for(resolve_ticker(ticker, isin))
+    if actions is None:
+        actions = actions_for(resolve_ticker(ticker, isin))
     if not actions or not adjusted:
         return adjusted, []
 

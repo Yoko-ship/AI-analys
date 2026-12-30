@@ -33,16 +33,20 @@ function measure({ candles, market_days: marketDays }, date, { window_days: wind
   const days = marketDays.slice(Math.max(0, upTo - window), upTo);
   const traded = days.length ? candles.slice(lowerBound(candles, days[0], dateOf), date ? lowerBound(candles, date, dateOf) : candles.length) : [];
   const share = days.length ? traded.length / days.length : 0;
-  const measured = { share: share * 100, turnover: median(traded.map((candle) => candle[6] || 0)) * share, trades: median(traded.map((candle) => candle[7] || 0)) * share };
-  const graded = { share: grade(measured.share, levels.share), turnover: grade(measured.turnover, levels.turnover), trades: grade(measured.trades, levels.trades) };
-  return { ...measured, traded: traded.length, days: days.length, levels: graded, level: Math.min(...Object.values(graded)) };
+  // Days read from the archive carry no number of trades: unknown is not few.
+  const counted = traded.map((candle) => candle[7]).filter((count) => count != null);
+  const measured = { share: share * 100, turnover: median(traded.map((candle) => candle[6] || 0)) * share,
+    trades: counted.length || !traded.length ? median(counted) * share : null };
+  const graded = { share: grade(measured.share, levels.share), turnover: grade(measured.turnover, levels.turnover), trades: measured.trades === null ? null : grade(measured.trades, levels.trades) };
+  return { ...measured, traded: traded.length, days: days.length, levels: graded, level: Math.min(...Object.values(graded).filter((level) => level !== null)) };
 }
 
 const kept = new WeakMap();                    // history -> settings and the dates already measured
 
 /**
  * The liquidity known on the morning of `date`, or as of today without one:
- * { level: 1 low | 2 medium | 3 high, share (%), turnover, trades, levels, traded, days }.
+ * { level: 1 low | 2 medium | 3 high, share (%), turnover, trades, levels, traded, days };
+ * `trades` and its level are null when no day tells how many there were.
  */
 export function levelAt(history, date, settings) {
   let known = kept.get(history);

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { barsFor } from "../frontend/src/lib/backtest/bars.js";
 import { eligibility } from "../frontend/src/lib/backtest/eligibility.js";
 import { daysToSell, daysToSellText, levelAt } from "../frontend/src/lib/backtest/liquidity.js";
@@ -86,4 +87,15 @@ test("§8.29: a security that left is judged by the days before it did", () => {
   const rows = Array.from({ length: 300 }, (_, i) => (i < 150 ? 100 : null));
   assert.equal(reason(historyOf(rows)).code, "thin");
   assert.equal(reason(historyOf(rows, { halted: true })), null);
+});
+
+test("§4а: the server measures a level the same way (tests/test_backtest_data.py), an unknown number of trades included", () => {
+  const cases = JSON.parse(fs.readFileSync(new URL("./fixtures/backtest_levels.json", import.meta.url), "utf8"));
+  for (const { name, candles, market_days, date, expected } of cases) {
+    const found = levelAt({ candles, market_days }, date, SETTINGS);
+    for (const [key, value] of Object.entries(expected)) {
+      if (value === null) assert.equal(found[key], null, `${name}: ${key}`);
+      else assert.ok(Math.abs(found[key] - value) <= 1e-5 * Math.max(1, value), `${name}: ${key} ${found[key]} against ${value}`);
+    }
+  }
 });
