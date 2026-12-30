@@ -267,6 +267,28 @@ export function syntheticSeries(type, points) {
 
 // ── Primitives ──────────────────────────────────────────────────────────────
 
+/** The point a line ends on. */
+export class LastPointPrimitive {
+  constructor({ time, value }, color) { Object.assign(this, { time, value, color }); }
+
+  attached({ chart, series }) { this._chart = chart; this._series = series; }
+
+  detached() { this._chart = this._series = null; }
+
+  paneViews() {
+    return [{ zOrder: () => "top", renderer: () => ({ draw: (target) => {
+      const x = this._chart?.timeScale().timeToCoordinate(this.time), y = this._series?.priceToCoordinate(this.value);
+      if (x == null || y == null) return;
+      target.useMediaCoordinateSpace(({ context: ctx }) => {
+        ctx.beginPath();
+        ctx.arc(x, y, 3.5, 0, Math.PI * 2);
+        ctx.fillStyle = this.color;
+        ctx.fill();
+      });
+    } }) }];
+  }
+}
+
 /**
  * Straight segments in chart coordinates — a pattern's neckline, a triangle's
  * edges, a flag's channel, a target level. ``segments``: [{ from: {time, value},

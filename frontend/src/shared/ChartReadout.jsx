@@ -3,15 +3,18 @@ import { candleParts, inProgress } from "../lib/barText.js";
 import { inProgressMark, toLastCandle } from "./intervalCopy.js";
 import "./chartReadout.css";
 
-/** The line above the chart: the candle under the cursor, else the last one. */
-export function CandleLine({ ticker, interval, bars, index, lang, note = null }) {
+/**
+ * The line above the chart: the candle under the cursor, else the last one. `ohlc`: with
+ * its open, high and low. `extra` parts, { key, text, tone }, follow it.
+ */
+export function CandleLine({ interval, bars, index, lang, note = null, ohlc = false, extra = [] }) {
   const at = index == null ? bars.length - 1 : index;
   const bar = bars[at];
   if (!bar) return null;
   const running = at === bars.length - 1 && inProgress(bar, interval, new Date());
   return (
     <p className="candle-line" data-testid="candle-line" data-date={bar.date}>
-      {candleParts({ ticker, interval, bar, previous: at > 0 ? bars[at - 1].close : null, lang }).map((part) => (
+      {[...candleParts({ interval, bar, previous: at > 0 ? bars[at - 1].close : null, lang, ohlc }), ...extra.filter(Boolean)].map((part) => (
         <span key={part.key} className={`candle-line-${part.key} ${part.tone ? `is-${part.tone}` : ""}`}>{part.text}</span>
       ))}
       {running && <span className="candle-line-running">{inProgressMark(lang)}</span>}

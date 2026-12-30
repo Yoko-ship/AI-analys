@@ -1,6 +1,7 @@
 import React from "react";
-import { EMOJI, TEXT_MAX } from "../lib/chartDrawings.js";
-import { actionName, nextStep, noDatesNote, stateNote, toolName } from "./drawingCopy.js";
+import { COLORS, EMOJI, TEXT_MAX } from "../lib/chartDrawings.js";
+import { MenuItem, MenuPart } from "./ChartMenu.jsx";
+import { actionName, colorName, nextStep, noDatesNote, stateHint, stateNote, toolName } from "./drawingCopy.js";
 import "./chartDrawings.css";
 
 /** Here the tools are one row over the chart instead of a column beside it. */
@@ -47,11 +48,47 @@ export function DrawingIcon({ kind }) {
   );
 }
 
+// The ten tools of the specification of 25.12.2026 (§6), then what the site had besides.
+const TOOLS = ["trend", "ray", "hline", "vline", "channel", "fib", "rect", "ruler", "brush", "text"];
+const MORE_TOOLS = ["extended", "xabcd", "long", "short"];
+
+/** The tools as the «Рисовать» menu of a chart lists them. */
+export function DrawingMenu({ drawings, lang, onDone, onHint }) {
+  const { state } = drawings;
+  const say = (key) => onHint(stateHint(key, lang));
+  const tool = (key) => (
+    <button key={key} type="button" className={`pc-item ${state.tool === key ? "is-on" : ""}`} aria-pressed={state.tool === key} data-testid={`draw-tool-${key}`}
+      onClick={() => { drawings.pick(state.tool === key ? null : key); onDone(); }}><DrawingIcon kind={key} /><span>{toolName(key, lang)}</span></button>
+  );
+  const action = (key, run, empty) => (
+    <button type="button" className="pc-item" data-testid={`draw-${key}`} aria-disabled={empty ? true : undefined}
+      onClick={() => { if (empty) say(empty); else run(); }}><DrawingIcon kind={key} /><span>{toolName(key, lang)}</span></button>
+  );
+  return (
+    <>
+      <div className="pc-grid">{TOOLS.map(tool)}</div>
+      <span className="pc-menu-line" aria-hidden="true" />
+      {action("undo", drawings.undo, state.past.length ? null : "undo")}
+      {action("clear", () => { drawings.clear(); onDone(); }, state.items.length ? null : "clear")}
+      <MenuPart title={toolName("more", lang)} data-testid="draw-more">
+        <div className="pc-grid">{MORE_TOOLS.map(tool)}</div>
+        <div className="pc-signs" role="group" aria-label={toolName("emoji", lang)}>
+          {EMOJI.map((sign) => <button key={sign} type="button" aria-label={sign} onClick={() => { drawings.pick("emoji", sign); onDone(); }}>{sign}</button>)}
+        </div>
+        {action("redo", drawings.redo, state.future.length ? null : "redo")}
+        <MenuItem on={drawings.magnet} data-testid="draw-magnet" onClick={drawings.toggleMagnet}>{toolName("magnet", lang)}</MenuItem>
+        <MenuItem on={state.hidden} data-testid="draw-hide" onClick={drawings.hide}>{toolName("hide", lang)}</MenuItem>
+      </MenuPart>
+    </>
+  );
+}
+
 /**
  * The tools beside a price chart, or in a row over it. `drawings` is what
- * useChartDrawings returned; both lie in the element its `rootRef` is on.
+ * useChartDrawings returned; both lie in the element its `rootRef` is on. `shortcuts` is
+ * what the hook was given: a tool names its key.
  */
-export function ChartDrawingTools({ drawings, compact, lang }) {
+export function ChartDrawingTools({ drawings, compact, lang, shortcuts = null }) {
   const { state, menu, setMenu, off, magnet } = drawings;
   const [last, setLast] = React.useState({});           // of a group, the tool picked last
   const [top, setTop] = React.useState(0);
@@ -71,7 +108,9 @@ export function ChartDrawingTools({ drawings, compact, lang }) {
     return () => document.removeEventListener("pointerdown", away, true);
   }, [menu, setMenu]);
 
-  const button = (key, { name = toolName(key, lang), icon = key, idle = false, ...rest }) => (
+  const keyOf = (tool) => Object.entries(shortcuts || {}).find(([, one]) => one === tool)?.[0].replace("Key", "");
+  const named = (key) => (keyOf(key) ? `${toolName(key, lang)} (${keyOf(key)})` : toolName(key, lang));
+  const button = (key, { name = named(key), icon = key, idle = false, ...rest }) => (
     <button key={key} type="button" className="cdt-btn" data-testid={`draw-${key}`} aria-label={name} title={off ? noDatesNote(lang) : name}
       disabled={off} aria-disabled={idle || undefined} {...rest} onClick={idle ? undefined : rest.onClick}><DrawingIcon kind={icon} /></button>
   );
@@ -110,7 +149,7 @@ export function ChartDrawingTools({ drawings, compact, lang }) {
           {group.tools ? group.tools.map((key) => (
             <button key={key} type="button" role="menuitem" data-testid={`draw-tool-${key}`} className={state.tool === key ? "is-on" : ""}
               onClick={() => { setLast((now) => ({ ...now, [group.key]: key })); drawings.pick(key); drawings.focusChart(); }}>
-              <DrawingIcon kind={key} />{toolName(key, lang)}</button>
+              <DrawingIcon kind={key} />{named(key)}</button>
           )) : group.signs.map((sign) => (
             <button key={sign} type="button" role="menuitem" aria-label={sign} onClick={() => { drawings.pick(group.key, sign); drawings.focusChart(); }}>{sign}</button>
           ))}
@@ -125,7 +164,8 @@ export function drawingNote(drawings, lang) {
   return drawings.rulerText || (drawings.state.tool ? nextStep(drawings.state, lang) : stateNote(drawings.state, lang));
 }
 
-export function DrawingActions({ drawings, lang }) {
+/** `colors`: what the drawing picked can be painted, the first being its colour at the start. */
+export function DrawingActions({ drawings, lang, colors = COLORS }) {
   const { state } = drawings;
   const chosen = state.items.find((item) => item.id === state.selected);
   if (state.cleared) return <button type="button" onClick={() => { drawings.undo(); drawings.focusChart(); }}>{actionName("restore", lang)}</button>;
@@ -133,19 +173,27 @@ export function DrawingActions({ drawings, lang }) {
   if (!chosen) return null;
   return (
     <>
+      {chosen.tool !== "emoji" && (
+        <span className="cdt-colors" role="group" aria-label={actionName("color", lang)}>
+          {colors.map((color, i) => (
+            <button key={color} type="button" className="cdt-color" data-color={color} aria-pressed={(chosen.color || colors[0]) === color}
+              aria-label={colorName(i, lang)} style={{ "--cdt-color": color }} onClick={() => drawings.paint(color)} />
+          ))}
+        </span>
+      )}
       {chosen.tool === "text" && <button type="button" onClick={() => drawings.edit(chosen.id)}>{actionName("edit", lang)}</button>}
       <button type="button" onClick={() => { drawings.remove(); drawings.focusChart(); }}>{actionName("remove", lang)}</button>
     </>
   );
 }
 
-/** The same over the chart that has no line of its own for it. */
-export function DrawingStatus({ drawings, lang }) {
+/** The same over the chart. */
+export function DrawingStatus({ drawings, lang, colors }) {
   const { state } = drawings;
-  if (!(state.tool || state.ruler || state.selected || state.cleared || state.full)) return null;
+  if (!(state.tool || state.selected || state.cleared || state.full)) return null;
   return (
     <div className="cdt-status" role="status" data-testid="drawing-status">
-      <span>{drawingNote(drawings, lang)}</span><DrawingActions drawings={drawings} lang={lang} />
+      <span>{drawingNote(drawings, lang)}</span><DrawingActions drawings={drawings} lang={lang} colors={colors} />
     </div>
   );
 }

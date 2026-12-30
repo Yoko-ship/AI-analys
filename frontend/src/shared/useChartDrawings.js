@@ -109,6 +109,8 @@ export function useChartDrawings({ ticker, adjustments, bars, base = null, off =
       change: (drawing) => dispatch({ type: "change", drawing }),
       paint: (color) => dispatch({ type: "paint", color }),
       escape: () => dispatch({ type: "escape" }),
+      /** Puts the tool in hand away and leaves what is selected. */
+      escapeTool: () => dispatch({ type: "drop" }),
       write: (at, value) => {
         setEditor(null);
         const text = value.slice(0, TEXT_MAX);

@@ -635,49 +635,11 @@ html.is-native-app {
     background: transparent;
     color: var(--text-secondary);
   }
-
-  /* Crosshair and trend-line drawing need a mouse; a finger on the chart
-     already shows the value under it. */
-  .is-native-app [data-testid="company-chart-cursor"],
-  .is-native-app [data-testid="company-chart-draw"] {
-    display: none;
-  }
-}
-
-/* The drawing tools stay with the website, on both charts and either way the
-   phone is held. */
-@media (max-width: 480px), (max-height: 520px) and (orientation: landscape) {
-  .is-native-app [data-testid="company-chart-tools"],
-  .is-native-app .cdt-open {
-    display: none;
-  }
 }
 
 @media (max-width: 760px) {
-  /* Order of the overview on a phone: the price story first (chart, then the
-     session, valuation and dividends), the issuer's description and registry
-     after it. The rail of other securities is left out: its «Избранное» is the
-     app's own tab and its leaders are the board's movers strip. */
-  .is-native-app .company-hero-grid {
-    display: flex;
-    flex-direction: column;
-    gap: 18px;
-  }
-
-  .is-native-app .company-hero-main {
-    display: contents;
-  }
-
-  .is-native-app .company-chart-panel { order: 1; }
-  .is-native-app .company-overview-sidebar { order: 2; }
-  .is-native-app .company-overview-main { order: 3; }
-
-  .is-native-app .company-hero-grid > *,
-  .is-native-app .company-hero-main > * {
-    min-width: 0;
-    max-width: 100%;
-  }
-
+  /* The rail of other securities is left out: its «Избранное» is the app's own
+     tab and its leaders are the board's movers strip. */
   .is-native-app .company-hero-watch {
     display: none;
   }

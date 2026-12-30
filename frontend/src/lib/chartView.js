@@ -49,7 +49,7 @@ export function openView(ticker, link = null, storage = browserStorage(), day) {
   const period = named ? fitting(interval, link.range || FIRST_PERIOD, day) : saved ? saved.period : FIRST_PERIOD;
   const types = { intraday: null, daily: null, ...saved?.types, ...(named && link.types) };
   if (named && typeOr(link.type)) types[sideOf(interval)] = link.type;
-  return { interval, period, opened: period, lastPeriod: period || FIRST_PERIOD, token: 0, anchor: null, types, scale: scaleOr(named && link.scale) || saved?.scale || null };
+  return { interval, period, opened: period, lastPeriod: period || FIRST_PERIOD, token: 0, anchor: null, types, scale: saved?.scale || null };
 }
 
 const opening = (view, change) => ({ ...view, anchor: null, ...change, token: view.token + 1 });

@@ -25,14 +25,17 @@ export function openStrategy(chart, state = {}, { win = globalThis.window } = {}
   win.dispatchEvent(new win.PopStateEvent("popstate"));
 }
 
-/** What was put aside for this very page, once; null on any other visit. */
-export function takeChartState({ win = globalThis.window } = {}) {
+/** What was put aside for this very page; null on any other visit. */
+export function keptChartState({ win = globalThis.window } = {}) {
   try {
     const kept = JSON.parse(win.sessionStorage.getItem(STATE_KEY));
-    if (!kept || pathOf(kept.at) !== win.location.pathname) return null;
-    win.sessionStorage.removeItem(STATE_KEY);
-    return kept;
+    return kept && pathOf(kept.at) === win.location.pathname ? kept : null;
   } catch {
     return null;
   }
+}
+
+/** It serves one return: later visits open the chart as any other. */
+export function dropChartState({ win = globalThis.window } = {}) {
+  try { win.sessionStorage.removeItem(STATE_KEY); } catch { /* storage blocked */ }
 }

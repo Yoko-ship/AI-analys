@@ -8,6 +8,8 @@ import "./chartEvents.css";
 const NO_EVENTS = [];
 const BADGE = 24;
 const CARD_W = 260;
+/** The right edge of the library's logo in the corner of a chart's last pane (lwCanvas.css). */
+const LOGO = 44;
 const LETTER = { dividend: "D", report: "E" };
 
 /** «Сплит 1:3», the name of a free issue too: to a holder and to the price it is one. */
@@ -132,9 +134,9 @@ export function ChartSplitsNote({ splits, lang, className }) {
 /**
  * The badges and the open card, laid over a chart canvas. `layout` is what
  * LwCanvas reports: the plot's width, the price pane's height and `x(time)`.
- * `items` are [{ time, event }] of `ticker`.
+ * `items` are [{ time, event }] of `ticker`. `logo`: the library's logo is in this pane.
  */
-export function ChartEventBadges({ ticker, layout, items, lang }) {
+export function ChartEventBadges({ ticker, layout, items, lang, logo = false }) {
   const t = (ru, uz, en) => (lang === "uz" ? uz : lang === "en" ? en : ru);
   const cardId = React.useId();
   const rootRef = React.useRef(null);
@@ -146,7 +148,7 @@ export function ChartEventBadges({ ticker, layout, items, lang }) {
     if (item.event.type !== "split") return item;
     const width = splitWidth(splitName(item.event, lang));
     return { ...item, width, x: Math.max(width / 2, Math.min(item.x, layout.width - width / 2)) };
-  }), { size: BADGE });
+  }), { size: BADGE, clear: logo ? LOGO : 0 });
   // One line per session, down to the lowest label of it.
   const splitLines = new Map();
   inView.filter(({ event }) => event.type === "split").forEach(({ event, x }) => {
@@ -162,12 +164,12 @@ export function ChartEventBadges({ ticker, layout, items, lang }) {
   React.useEffect(() => {
     if (!isOpen) return undefined;
     const away = (event) => { if (!rootRef.current?.contains(event.target)) setOpen(null); };
-    const escape = (event) => { if (event.key === "Escape") { event.preventDefault(); setOpen(null); } };
+    const escape = (event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setOpen(null); } };
     document.addEventListener("pointerdown", away);
-    document.addEventListener("keydown", escape, true);
+    window.addEventListener("keydown", escape, true);
     return () => {
       document.removeEventListener("pointerdown", away);
-      document.removeEventListener("keydown", escape, true);
+      window.removeEventListener("keydown", escape, true);
     };
   }, [isOpen]);
 

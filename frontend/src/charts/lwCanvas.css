@@ -1,0 +1,12 @@
+/* The library's own logo: kept in the corner, clear of the badges (LOGO in ChartEvents.jsx). */
+.lw-canvas a#tv-attr-logo { left: 6px; bottom: 3px; }
+/* Drawn from left to right: the panes and the badges are uncovered up to --reveal. */
+.lw-canvas[data-revealing] .lw-canvas-surface tr:not(:last-child) > td:nth-child(2),
+.lw-canvas[data-revealing] > .chart-events { clip-path: inset(0 calc(100% - var(--reveal)) 0 0); }
+.lw-lead, .lw-pulse { position: absolute; z-index: 3; top: 0; left: 0; display: none; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; pointer-events: none; }
+.lw-canvas[data-revealing] > .lw-lead { display: block; box-shadow: 0 0 0 4px color-mix(in srgb, var(--panel) 40%, transparent); }
+.lw-pulse[data-on] { display: block; background: currentColor; animation: lw-pulse 1.8s ease-out 3; }
+@keyframes lw-pulse {
+  from { transform: scale(1); opacity: .55; }
+  70%, to { transform: scale(3.4); opacity: 0; }
+}

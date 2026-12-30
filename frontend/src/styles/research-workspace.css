@@ -798,7 +798,6 @@ body[data-theme="light"] .profile-page .dashboard-metric-card {
 .pattern-verdict.above { background: rgba(47,197,132,0.14); color: #1f9e68; }
 .pattern-caption { margin: 8px 0 0; font-size: 11.5px; line-height: 1.45; }
 .pattern-note { margin: 8px 0 0; font-size: 12.5px; }
-.ac-menu-hint { display: block; padding: 6px 10px; font-size: 12px; max-width: 220px; }
 .pattern-list li.is-selected { background: var(--accent-soft, rgba(98,87,217,0.08)); border-radius: 8px; padding-inline: 6px; }
 .pattern-backtest, .pattern-cycle { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 13px; }
 .pattern-backtest p, .pattern-cycle p { margin: 4px 0 6px; font-size: 12.5px; line-height: 1.45; }
@@ -875,9 +874,3 @@ body[data-theme="light"] .profile-page .dashboard-metric-card {
 .pattern-menu-mark.is-check.is-on::after { content: ""; width: 7px; height: 4px; border: solid #fff; border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
 .pattern-menu-mark.is-radio.is-on { background: transparent; }
 .pattern-menu-mark.is-radio.is-on::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
-/* The company chart's menu styles its DIRECT buttons; the pattern menu nests
-   them one level down, so it carries the same look itself. */
-.cpc-tool-menu .pattern-menu .pattern-menu-item { width: 100%; min-height: 32px; padding: 6px 8px; border: 0; border-radius: 7px; background: transparent; color: var(--text-primary); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; justify-content: flex-start; }
-.cpc-tool-menu .pattern-menu .pattern-menu-item:hover:not(:disabled) { background: var(--accent-light); }
-.cpc-tool-menu .pattern-menu .pattern-menu-item.active { color: var(--accent); font-weight: 600; }
-.cpc-tool-menu .pattern-menu-head { padding: 5px 8px 4px; }

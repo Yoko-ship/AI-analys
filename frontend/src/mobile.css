@@ -887,25 +887,6 @@ iframe {
   .company-metric-row .company-metric-val {
     text-align: right;
   }
-
-  .company-chart-toolbar {
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  /* Line / candles / weekly / MA20 / MA50 in one nowrap row runs off a 320px
-     screen; the range chips above it need the same treatment. */
-  .company-chart-opts,
-  .company-chart-ranges {
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .chart-opt-btn,
-  .range-btn {
-    min-height: 32px;
-    padding: 5px 10px;
-  }
 }
 
 /* ── 7b. Profile ─────────────────────────────────────────────────────────── */
@@ -1261,28 +1242,6 @@ iframe {
   }
 }
 
-/* ── Быстрое сравнение on a phone ────────────────────────────────────────────
-   The strip already scrolls sideways, which is the one layout that survives a
-   360px screen without stacking eight cards down the page. What has to give is
-   the card: 152px shows two and a sliver, and the sliver is what tells a reader
-   there is more to the right — 126px shows two and a half of the next. The
-   arrows go: a thumb swipes the strip, and a 24px circle over the first card is
-   in the way of doing so. */
-@media (max-width: 760px) {
-  .qc-card {
-    width: 126px;
-    padding: 8px 9px;
-  }
-
-  .qc-card-price {
-    font-size: 13px;
-  }
-
-  .qc-arrow {
-    display: none;
-  }
-}
-
 /* ── Расширенный график on a phone ───────────────────────────────────────────
    The rail goes first: 232px of watchlist next to a chart leaves the chart
    ~120px on a 360px screen, and the reader came here for the chart. It is
@@ -1290,59 +1249,14 @@ iframe {
    row. The toolbar keeps every control; it wraps onto three lines, which is
    cheaper than hiding a period behind a menu. */
 @media (max-width: 900px) {
-  .advanced-chart.rail-open .ac-body {
-    grid-template-columns: 1fr;
-    gap: 0;
-  }
-
-  .advanced-chart.rail-open .ac-rail-wrap {
-    position: absolute;
-    z-index: 6;
-    top: 0;
-    left: 0;
-    width: min(260px, 78vw);
-    max-height: 100%;
-    padding: 10px;
-    border-radius: 12px;
-    border: 1px solid var(--border);
-    background: var(--panel);
-    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
-  }
-
-  .advanced-chart.rail-open .ac-rail-toggle {
-    left: min(260px, 78vw);
-  }
 
   .ac-quote {
     margin-left: 0;
     width: 100%;
   }
-
-  .ac-menus {
-    margin-left: 0;
-  }
-
-  .ac-menu {
-    right: auto;
-    left: 0;
-    min-width: min(280px, 86vw);
-  }
 }
 
 @media (max-width: 620px) {
-  .ac-fullscreen-btn,
-  .ac-share-btn {
-    width: 34px;
-    padding: 0;
-  }
-
-  .ac-fullscreen-label {
-    display: none;
-  }
-
-  .advanced-chart.is-fullscreen {
-    padding: 8px;
-  }
 
   .ac-head h1 {
     font-size: 16px;
@@ -1350,47 +1264,6 @@ iframe {
 
   .ac-price {
     font-size: 18px;
-  }
-
-  /* A 66px right gutter is a fifth of a 360px screen. The axis still needs
-     room for "12 000", so the labels shrink rather than the gutter. */
-  .ac-toolbar {
-    gap: 8px;
-    padding: 7px 8px;
-  }
-
-  .ac-range-btn,
-  .ac-type-btn,
-  .ac-menu-btn {
-    padding: 4px 8px;
-    font-size: 11.5px;
-  }
-
-  .ac-type-btn {
-    padding: 0;
-  }
-}
-
-/* «Сравнить с» on a phone: the label keeps its line, the cards get their own.
-   Side by side, a 178px search box and a scroller share 360px and neither is
-   usable. */
-@media (max-width: 620px) {
-  .ac-compare {
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  .ac-compare-input {
-    width: auto;
-    flex: 1 1 140px;
-  }
-
-  .ac-compare-scroll {
-    flex: 1 1 100%;
-  }
-
-  .ac-compare-arrow {
-    display: none;
   }
 }
 
@@ -1431,80 +1304,7 @@ iframe {
   .ac-meta { gap: 3px 8px; font-size: 11px; }
   .ac-quote { grid-column: 1 / -1; gap: 6px 10px; }
   .ac-price { font-size: 24px; }
-  .ac-change, .ac-window-change { font-size: 12px; }
-
-  .advanced-chart .ac-toolbar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 40px 40px;
-    gap: 4px;
-    padding: 6px;
-  }
-  .advanced-chart .ac-ranges {
-    grid-column: 1 / -1;
-    min-width: 0;
-    max-width: 100%;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scrollbar-width: none;
-  }
-  .ac-ranges::-webkit-scrollbar { display: none; }
-  .advanced-chart .ac-range-btn { flex: 0 0 auto; min-height: 40px; white-space: nowrap; }
-  .advanced-chart .ac-company-tools {
-    grid-column: 1 / -1;
-    display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-    min-width: 0;
-    gap: 2px;
-  }
-  .ac-company-tools .cpc-tool-btn { width: 100%; height: 40px; }
-  .advanced-chart .ac-types { display: none; }
-  .advanced-chart .ac-menus {
-    min-width: 0;
-    margin: 0;
-    display: flex;
-    flex-wrap: nowrap;
-    gap: 0;
-  }
-  .ac-menus > .ac-menu-wrap { flex: 1 1 auto; min-width: 0; }
-  .advanced-chart .ac-menu-btn {
-    width: 100%;
-    min-height: 40px;
-    padding: 4px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .advanced-chart .ac-fullscreen-btn,
-  .advanced-chart .ac-share-btn { width: 40px; height: 40px; }
-
-  /* Menus share the toolbar's bounds so right-hand buttons cannot open
-     a desktop-width popup past the phone's edge. */
-  .ac-toolbar .ac-menu-wrap,
-  .ac-toolbar .cpc-tool-slot { position: static; }
-  .advanced-chart .ac-toolbar .ac-menu {
-    left: 0;
-    right: 0;
-    min-width: 0;
-    max-height: min(360px, 50dvh);
-    overflow: auto;
-  }
-  .ac-toolbar .ac-menu-item { min-height: 40px; white-space: normal; }
-  .ac-toolbar .ac-span-menu { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ac-span-menu input { min-width: 0; width: 100%; font-size: 16px; }
-  .ac-span-menu .ac-menu-clear { grid-column: 1 / -1; min-height: 40px; }
-
-  .advanced-chart .ac-body { grid-template-columns: 0 minmax(0, 1fr); min-width: 0; }
-  .advanced-chart.rail-open .ac-body { grid-template-columns: minmax(0, 1fr); }
-  .advanced-chart .ac-plot { min-height: 360px; }
-  .advanced-chart.is-fullscreen .ac-body { min-height: 300px; }
-  .advanced-chart.is-fullscreen .ac-plot { min-height: 300px; }
-  .ac-compare { padding: 6px 8px; gap: 4px; }
-  .ac-cmp-card { gap: 5px; padding: 8px; font-size: 11px; }
-  .ac-notes .ac-history-help { gap: 6px 10px; font-size: 11px; }
-  .ac-history-desktop { display: none; }
-  .ac-history-touch { display: inline; }
-  .ac-details .section-title h2 { font-size: 19px; overflow-wrap: anywhere; }
+  .ac-change { font-size: 12px; }
 }
 
 /* 320px: the row has no room left for the brand icon, which was squeezed to a
@@ -1545,15 +1345,6 @@ iframe {
     white-space: normal;
     line-height: 1.2;
   }
-}
-
-/* Chart help speaks to the pointer the reader has: a phone, or any touch
-   screen, has no Ctrl key and no wheel (company chart; the advanced chart
-   switches its own copy above). */
-@media (max-width: 760px), (hover: none) and (pointer: coarse) {
-  .cpc-history-desktop { display: none; }
-  .cpc-interval { min-width: 44px; height: 40px; }
-  .cpc-history-touch { display: inline; }
 }
 
 /* Bond screener note: no hover on touch screens, so no hover hint there. */

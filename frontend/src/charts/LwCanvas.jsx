@@ -1,16 +1,17 @@
 // TradingView Lightweight Charts™
 // Copyright (c) 2025 TradingView, Inc. https://www.tradingview.com/
-// Licensed under the Apache License 2.0. The attribution link is rendered once
-// in the application footer, outside the chart surface.
+// Licensed under the Apache License 2.0. Its logo stands on the chart, as the terms ask.
 import React from "react";
 import {
   createChart, createSeriesMarkers, createTextWatermark, AreaSeries, LineSeries, BaselineSeries, CandlestickSeries,
-  BarSeries, HistogramSeries, CrosshairMode, ColorType, TickMarkType, TrackingModeExitMode,
+  BarSeries, HistogramSeries, CrosshairMode, ColorType, PriceScaleMode, TickMarkType, TrackingModeExitMode,
 } from "lightweight-charts";
 import {
-  readChartTheme, nearestInt, PointFigurePrimitive, SegmentsPrimitive, BoxesPrimitive,
+  readChartTheme, nearestInt, LastPointPrimitive, PointFigurePrimitive, SegmentsPrimitive, BoxesPrimitive,
 } from "./lwCore.js";
+import { FADE_MS, PANE_MS, ZOOM_MS, appear, easeOut, isStill, play } from "./motion.js";
 import { drawingLayer } from "./drawingGestures.js";
+import "./lwCanvas.css";
 import { RIGHT_GAP, isAtEnd, panRange, restingPlace, takesWheel, wheelFactor, zoomRange } from "./chartZoom.js";
 
 const KINDS = {
@@ -21,6 +22,11 @@ const KINDS = {
 // Fewer bars than this and a zoomed view stops being a chart.
 const MIN_VISIBLE_BARS = 12;
 const TO_LAST_MS = 600;
+const AXIS_TEXT = 12;
+/** Frames the library needs before a new view stands where it was put. */
+const SETTLE = 3;
+// What has a line with an end to mark.
+const LINES = new Set(["line", "area", "baseline"]);
 
 /**
  * One Lightweight Charts canvas, driven by a declarative spec.
@@ -31,7 +37,7 @@ const TO_LAST_MS = 600;
  * spec = {
  *   series: [{ key, kind, pane, data, options, markers, glyphs, segments, boxes, lines, scale }],
  *   main: key of the series the crosshair, clicks and the visible range read,
- *   panes: [{ height, title }] for panes 1…n (pane 0 takes the rest),
+ *   panes: [{ key, height, title }] for panes 1…n (pane 0 takes the rest),
  *   (a `paneTitles` prop, one entry per sub-pane, overrides a title in place —
  *   for a heading that follows the view, which must not rebuild the series),
  *   hourly: the axis carries hours,
@@ -70,12 +76,19 @@ const TO_LAST_MS = 600;
  * `axis` = { tick(time), title(time) } names the bars under the chart and at the
  * crosshair.
  *
+ * `log`: the price scale is logarithmic.
+ *
+ * `reveal` = { key, ms }: with a new key the chart is drawn from left to right in `ms`,
+ * a point running ahead of the line. A new view under the same key is reached by a
+ * smooth zoom, and a new sub-pane opens by its height. A press, the wheel or a key ends
+ * all of it at once (motion.js).
+ *
  * `drawing` (shared/useChartDrawings.js) is what the reader draws, on a chart with
  * `explore`: it lies over the main series and changes without rebuilding any.
  */
 export default function LwCanvas({
   spec, height, lang, grid = true, crosshair = true, pan = true, viewKey, initialView = null,
-  resetToken = 0, focus = null, paneTitles = null, preserveTimeOnPrepend = false, followNewBars = false, onHover, onClick, onRange, onReady, overlay = null, explore = null, axis = null, drawing = null, className = "", style, ...rest
+  resetToken = 0, focus = null, paneTitles = null, preserveTimeOnPrepend = false, followNewBars = false, onHover, onClick, onRange, onReady, overlay = null, explore = null, axis = null, drawing = null, log = false, reveal = null, className = "", style, ...rest
 }) {
   const boxRef = React.useRef(null);
   const chartRef = React.useRef(null);
@@ -113,6 +126,13 @@ export default function LwCanvas({
   }, []);
   const frameRef = React.useRef(0);
   const drawingRef = React.useRef(null);
+  // The movements under way, by name, and what they start from.
+  const movesRef = React.useRef(new Map());
+  const revealedRef = React.useRef(null);
+  const paneKeysRef = React.useRef(null);
+  const heightRef = React.useRef(height);
+  const leadRef = React.useRef(null);
+  const pulseRef = React.useRef(null);
   const hasOverlay = Boolean(overlay);
   const locale = lang === "en" ? "en-US" : "ru-RU";
 
@@ -120,6 +140,19 @@ export default function LwCanvas({
   cbRef.current = { onHover, onClick, onRange, onReady, explore, pan, crosshair };
   const paneTitlesRef = React.useRef(paneTitles);
   paneTitlesRef.current = paneTitles;
+
+  // The last price of a line beats three times, then stands still.
+  const pulseLast = () => {
+    const chart = chartRef.current, main = specRef.current?.series.find((item) => item.key === specRef.current.main);
+    const last = main?.data.at(-1), pulse = pulseRef.current;
+    if (!chart || !pulse || isStill() || !LINES.has(main?.kind) || last?.value == null) return;
+    const x = chart.timeScale().timeToCoordinate(last.time), y = liveRef.current.series.get(main.key)?.priceToCoordinate(last.value);
+    if (x == null || y == null || x > chart.timeScale().width()) return;
+    pulse.style.color = main.options?.lineColor || main.options?.color || "currentColor";
+    pulse.style.left = `${x}px`;
+    pulse.style.top = `${y}px`;
+    pulse.dataset.on = "";
+  };
 
   // The visible data span, reported as indices into the main series' data.
   const reportRange = React.useCallback(() => {
@@ -145,6 +178,7 @@ export default function LwCanvas({
       cbRef.current.onRange?.({ from: expFrom, to: expTo, changed: false, logicalFrom: expFrom, atEnd: expTo === last, atStart: expFrom <= 0 });
       return;
     }
+    pulseRef.current?.removeAttribute("data-on");
     // A bar is in view when its centre is: logical i spans i − ½ … i + ½.
     const from = Math.max(0, Math.min(last, Math.ceil(lr.from - 0.5)));
     const to = Math.max(0, Math.min(last, Math.floor(lr.to + 0.5)));
@@ -167,18 +201,35 @@ export default function LwCanvas({
     });
   }, []);
 
-  const applyInitialView = React.useCallback(() => {
+  const move = React.useCallback((name, options) => {
+    movesRef.current.get(name)?.cancel();
+    const { done } = options;
+    const running = play({ ...options, done: () => { movesRef.current.delete(name); done?.(); } });
+    movesRef.current.set(name, running);
+  }, []);
+  const settle = React.useCallback(() => {
+    [...movesRef.current.values()].forEach((running) => running.finish());
+    movesRef.current.clear();
+    pulseRef.current?.removeAttribute("data-on");
+  }, []);
+
+  // `glide`: the range on screen, to go on from.
+  const applyInitialView = React.useCallback((glide = null) => {
+    const target = () => {
+      const view = initialViewRef.current;
+      const main = specRef.current?.series.find((x) => x.key === specRef.current.main);
+      const last = (main?.data.length || 1) - 1;
+      return view ? { from: view.from, to: view.to >= last ? last + RIGHT_GAP : view.to } : { from: 0, to: last + RIGHT_GAP };
+    };
     const apply = () => {
       const chart = chartRef.current;
       if (!chart) return;
       const ts = chart.timeScale();
       const view = initialViewRef.current;
       if (exploring) {
-        const main = specRef.current?.series.find((x) => x.key === specRef.current.main);
-        const last = (main?.data.length || 1) - 1;
         homeRef.current = toLastRef.current = false;
         chart.priceScale("right").applyOptions({ autoScale: true });
-        ts.setVisibleLogicalRange(view ? { from: view.from, to: view.to >= last ? last + RIGHT_GAP : view.to } : { from: 0, to: last + RIGHT_GAP });
+        ts.setVisibleLogicalRange(target());
         return;
       }
       try {
@@ -187,6 +238,23 @@ export default function LwCanvas({
         ts.fitContent();
       }
     };
+    if (glide) {
+      openingRef.current = ++openedRef.current;
+      homeRef.current = toLastRef.current = false;
+      chartRef.current.priceScale("right").applyOptions({ autoScale: true });
+      move("zoom", { ms: ZOOM_MS, ease: easeOut(4),
+        draw: (k) => {
+          const to = target();
+          chartRef.current?.timeScale().setVisibleLogicalRange({ from: glide.from + (to.from - glide.from) * k, to: glide.to + (to.to - glide.to) * k });
+        },
+        done: () => {
+          if (!chartRef.current) return;
+          apply();
+          openingRef.current = 0;
+          reportRange();
+        } });
+      return;
+    }
     apply();
     // On a fresh canvas the width arrives a frame later (autoSize observes the
     // box), and a range set against a zero-width scale lands on the wrong bars.
@@ -205,7 +273,7 @@ export default function LwCanvas({
         });
       }));
     }
-  }, [reportRange, exploring]);
+  }, [reportRange, exploring, move]);
 
   // What is on the canvas, and the view meant for it. These change together with the series,
   // which are rebuilt in an effect below: a frame drawn between a render and that effect would
@@ -220,11 +288,11 @@ export default function LwCanvas({
     const el = boxRef.current;
     const chart = createChart(el, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: "transparent" }, fontFamily: "inherit", fontSize: 11,
-        attributionLogo: false,
+      layout: { background: { type: ColorType.Solid, color: "transparent" }, fontFamily: getComputedStyle(el).fontFamily, fontSize: AXIS_TEXT,
+        attributionLogo: true,
         panes: { separatorColor: "rgba(127,127,127,0.18)", enableResize: false } },
       crosshair: { mode: CrosshairMode.Normal },
-      rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.08, bottom: 0.08 } },
+      rightPriceScale: { borderVisible: false, entireTextOnly: true, scaleMargins: { top: 0.08, bottom: 0.08 } },
       // «Макс» is ten years of sessions — it has to fit the width, not stop at
       // the library's half-pixel default spacing.
       timeScale: { borderVisible: false, rightOffset: exploring ? RIGHT_GAP : 3, lockVisibleTimeRangeOnResize: true, minBarSpacing: 0.05,
@@ -495,11 +563,24 @@ export default function LwCanvas({
     chart.subscribeCrosshairMove(onMove);
     chart.timeScale().subscribeVisibleLogicalRangeChange(reportRange);
 
+    // A press or a scroll does not wait for a movement to end.
+    const wrapper = el.parentElement, moves = movesRef.current;
+    if (exploring) {
+      wrapper.addEventListener("pointerdown", settle, true);
+      wrapper.addEventListener("wheel", settle, { capture: true, passive: true });
+      wrapper.addEventListener("keydown", settle, true);
+    }
+
     const mo = new MutationObserver(() => setThemeTick((n) => n + 1));
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     mo.observe(document.body, { attributes: true, attributeFilter: ["data-theme"] });
     return () => {
       cancelAnimationFrame(walk);
+      moves.forEach((running) => running.cancel());
+      moves.clear();
+      wrapper.removeEventListener("pointerdown", settle, true);
+      wrapper.removeEventListener("wheel", settle, { capture: true });
+      wrapper.removeEventListener("keydown", settle, true);
       mo.disconnect();
       layer?.dispose();
       drawingRef.current = null;
@@ -521,7 +602,7 @@ export default function LwCanvas({
       chartRef.current = null;
       liveRef.current = { series: new Map(), detach: [] };
     };
-  }, [reportRange, exploring, holdWheel]);
+  }, [reportRange, exploring, holdWheel, settle]);
 
   // Who has the plain wheel, on a chart that shares it with the page.
   const hovering = explore?.wheel === "hover";
@@ -641,7 +722,13 @@ export default function LwCanvas({
     const chart = chartRef.current;
     if (!chart || !spec) return undefined;
     const ts = chart.timeScale();
+    // A view being opened is opened again, on the way or not: what it is counted in may have changed.
     const sameView = viewKeyRef.current === viewKey && !openingRef.current;
+    const drawn = Boolean(reveal) && revealedRef.current !== reveal.key;
+    // Where the last view stands among these candles.
+    let glide = !sameView && exploring && reveal && !drawn && !isStill() ? lastRangeRef.current : null;
+    movesRef.current.get("zoom")?.cancel();
+    movesRef.current.delete("zoom");
     let keep = sameView ? lastRangeRef.current : null;
     if (keep && preserveTimeOnPrepend && lastFirstTimeRef.current != null) {
       const offset = spec.series.find(item => item.key === spec.main)?.data.findIndex(point => point.time === lastFirstTimeRef.current) ?? -1;
@@ -658,6 +745,10 @@ export default function LwCanvas({
         const to = keep.to - place.last + mainData.length - 1;
         keep = { from: to - width, to };
       } else if (found >= 0) keep = { from: keep.from + found - place.index, to: keep.to + found - place.index };
+    }
+    if (glide) {
+      const found = place ? mainData.findIndex((point) => point.time >= place.time) : -1;
+      glide = found < 0 ? null : { from: glide.from + found - place.index, to: glide.to + found - place.index };
     }
     if (keep && followNewBars && !movedRef.current && lastTime > lastTimeRef.current) keep = null;
     rebuildingRef.current = true;
@@ -688,6 +779,11 @@ export default function LwCanvas({
         api.attachPrimitive(p);
         live.detach.push(() => api.detachPrimitive(p));
       }
+      if (item.key === spec.main && reveal && LINES.has(item.kind) && item.data.at(-1).value != null) {
+        const p = new LastPointPrimitive(item.data.at(-1), item.options?.lineColor || item.options?.color || th.accent);
+        api.attachPrimitive(p);
+        live.detach.push(() => api.detachPrimitive(p));
+      }
       (item.lines || []).forEach((line) => {
         const pl = api.createPriceLine({ lineWidth: 1, lineStyle: 2, axisLabelVisible: false, color: th.muted, ...line });
         live.detach.push(() => api.removePriceLine(pl));
@@ -701,29 +797,71 @@ export default function LwCanvas({
       if (!title) return;
       const color = spec.panes[i - 1].color || th.muted;
       const wm = createTextWatermark(pane, { horzAlign: "left", vertAlign: "top",
-        lines: [{ text: title, color, fontSize: 11 }] });
+        lines: [{ text: title, color, fontSize: AXIS_TEXT }] });
       live.titles[i - 1] = { wm, text: title, color };
       live.detach.push(() => wm.detach());
     });
     liveRef.current = live;
+    // A new pane is made with the options last given to a right scale, so each is told its own, the price last.
+    // The room above an indicator is for its name.
+    const paneScales = chart.panes().slice(1).map((_, i) => chart.priceScale("right", i + 1));
+    paneScales.forEach((scale) => scale.applyOptions({ mode: PriceScaleMode.Normal, scaleMargins: { top: 0.2, bottom: 0.08 } }));
+    if (paneScales.length) chart.priceScale("right").applyOptions({ scaleMargins: spec.series.find((item) => item.key === spec.main)?.scale?.scaleMargins || { top: 0.08, bottom: 0.08 } });
+    chart.priceScale("right").applyOptions({ mode: log ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal });
+    boxRef.current.dataset.scales = chart.panes().map((_, i) => (chart.priceScale("right", i).options().mode === PriceScaleMode.Logarithmic ? "log" : "normal")).join(",");
 
     // Sub-panes get their pixel height; the price pane takes what is left.
-    const panes = chart.panes();
-    const fixed = (spec.panes || []).reduce((sum, p) => sum + (p.height || 0), 0);
+    const wrapper = boxRef.current?.parentElement;
     const total = height || boxRef.current?.clientHeight || 400;
-    panes.forEach((pane, i) => {
-      const h = i === 0 ? Math.max(120, total - fixed) : spec.panes?.[i - 1]?.height;
-      if (h) pane.setStretchFactor(h);
-    });
+    const known = paneKeysRef.current;
+    const opens = (pane) => Boolean(known && pane.key && !known.includes(pane.key));
+    const grown = height && heightRef.current ? Math.max(0, height - heightRef.current) : 0;
+    const share = (k) => {
+      const heights = (spec.panes || []).map((pane) => (pane.height || 0) * (opens(pane) ? k : 1));
+      const now = total - grown * (1 - k);
+      chart.panes().forEach((pane, i) => {
+        const h = i === 0 ? Math.max(120, now - heights.reduce((sum, one) => sum + one, 0)) : heights[i - 1];
+        if (h != null) pane.setStretchFactor(Math.max(1, h));
+      });
+      if (height && wrapper) wrapper.style.height = `${now}px`;
+    };
+    movesRef.current.get("pane")?.cancel();
+    movesRef.current.delete("pane");
+    if (reveal && !drawn && (spec.panes || []).some(opens)) move("pane", { ms: PANE_MS, draw: share, done: measure });
+    else share(1);
+    paneKeysRef.current = (spec.panes || []).map((pane) => pane.key);
+    heightRef.current = height;
 
     rebuildingRef.current = false;
     if (keep) {
       ts.setVisibleLogicalRange(keep);
     } else {
       viewKeyRef.current = viewKey;
-      applyInitialView();
+      applyInitialView(glide);
     }
     reportRange();
+    if (drawn && live.series.has(spec.main)) {
+      revealedRef.current = reveal.key;
+      const main = spec.series.find((item) => item.key === spec.main);
+      const lead = leadRef.current;
+      lead.style.background = main.options?.lineColor || main.options?.color || th.accent;
+      move("draw", { ms: reveal.ms, lead: SETTLE,
+        draw: (k) => {
+          const x = k * ts.width();
+          const { series } = liveRef.current;
+          const data = specRef.current?.series.find((item) => item.key === specRef.current.main)?.data || [];
+          const bar = data[Math.max(0, Math.min(data.length - 1, nearestInt(ts.coordinateToLogical(x) ?? 0)))];
+          const y = series.get(specRef.current?.main)?.priceToCoordinate(bar?.value ?? bar?.close);
+          wrapper.style.setProperty("--reveal", `${x}px`);
+          wrapper.dataset.revealing = "";
+          lead.style.transform = y == null || k === 0 ? "translate(-99px, -99px)" : `translate(${x}px, ${y}px)`;
+        },
+        done: () => {
+          delete wrapper.dataset.revealing;
+          wrapper.style.removeProperty("--reveal");
+          pulseLast();
+        } });
+    }
     // The caller can observe a real, populated chart after all series are installed.
     const stopObservation = live.series.has(spec.main) ? cbRef.current.onReady?.(boxRef.current) : undefined;
 
@@ -744,7 +882,18 @@ export default function LwCanvas({
       live.detach.forEach((fn) => { try { fn(); } catch { /* already gone with its series */ } });
       live.series.forEach((api) => chart.removeSeries(api));
     };
-  }, [spec, viewKey, height, preserveTimeOnPrepend, followNewBars, exploring, applyInitialView, reportRange]);
+  }, [spec, viewKey, height, log, reveal?.key, preserveTimeOnPrepend, followNewBars, exploring, applyInitialView, reportRange]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The other scale fades in, unless the chart is on its way somewhere already.
+  const logRef = React.useRef(log);
+  React.useEffect(() => {
+    if (logRef.current === log) return;
+    logRef.current = log;
+    if (movesRef.current.size) return;
+    const fade = appear(boxRef.current, { opacity: 0.25 }, FADE_MS);
+    if (fade) movesRef.current.set("fade", { finish: () => fade.finish(), cancel: () => fade.cancel() });
+    fade?.finished.then(() => movesRef.current.delete("fade")).catch(() => {});
+  }, [log]);
 
   React.useEffect(() => { drawingRef.current?.update(drawing); }, [drawing, themeTick, exploring]);
 
@@ -754,7 +903,7 @@ export default function LwCanvas({
     (liveRef.current.titles || []).forEach((entry, i) => {
       const text = paneTitlesRef.current?.[i];
       if (!entry || !text || text === entry.text) return;
-      entry.wm.applyOptions({ lines: [{ text, color: entry.color, fontSize: 11 }] });
+      entry.wm.applyOptions({ lines: [{ text, color: entry.color, fontSize: AXIS_TEXT }] });
       entry.text = text;
     });
   }, [paneTitlesKey]);
@@ -789,6 +938,8 @@ export default function LwCanvas({
       {...(exploring ? { tabIndex: 0, role: "group", onKeyDown, "data-wheel": wheelZooms ? "zoom" : undefined } : null)} {...rest}>
       <div ref={boxRef} className="lw-canvas-surface" style={{ position: "absolute", inset: 0 }} />
       {overlay && layout && overlay(layout)}
+      {reveal && <i className="lw-lead" ref={leadRef} aria-hidden="true" />}
+      {reveal && <i className="lw-pulse" ref={pulseRef} aria-hidden="true" onAnimationEnd={(event) => event.currentTarget.removeAttribute("data-on")} />}
     </div>
   );
 }

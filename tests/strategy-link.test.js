@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { RETURN_KEY, openStrategy, strategyAddress, takeChartState } from "../frontend/src/lib/strategyLink.js";
+import { RETURN_KEY, dropChartState, keptChartState, openStrategy, strategyAddress } from "../frontend/src/lib/strategyLink.js";
 
 function page(pathname, search = "") {
   const held = new Map(), events = [];
@@ -24,10 +24,11 @@ test("the way back is remembered, and the state is given to the same page once",
   assert.equal(held.get(RETURN_KEY), "/chart/UZTL?range=1w&iv=m30");
   assert.match(events[0], /\/backtest\?t=UZTL&iv=m30&per=1w&from=chart$/);
   assert.equal(events[1], "popstate");
-  assert.equal(takeChartState({ win }), null);                  // another page
+  assert.equal(keptChartState({ win }), null);                  // another page
   win.location.pathname = "/chart/UZTL";
-  assert.deepEqual(takeChartState({ win }).compare, ["HMKB"]);
-  assert.equal(takeChartState({ win }), null);
+  assert.deepEqual(keptChartState({ win }).compare, ["HMKB"]);
+  dropChartState({ win });
+  assert.equal(keptChartState({ win }), null);
 });
 
 test("blocked storage does not stop the reader", () => {
@@ -35,5 +36,5 @@ test("blocked storage does not stop the reader", () => {
   win.sessionStorage = { getItem() { throw new Error("blocked"); }, setItem() { throw new Error("blocked"); } };
   assert.doesNotThrow(() => openStrategy({ ticker: "UZTL", interval: "D", period: "1y" }, {}, { win }));
   assert.equal(events.length, 2);
-  assert.equal(takeChartState({ win }), null);
+  assert.equal(keptChartState({ win }), null);
 });
