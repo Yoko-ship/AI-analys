@@ -4,6 +4,7 @@ import { chartAddress } from "../../lib/chartAddress.js";
 import { readSavedView } from "../../lib/chartView.js";
 import { localizedPath, locationLanguage } from "../../lib/languagePath.js";
 import { prepareMarketRows } from "../../lib/marketData.js";
+import { ChartMenu } from "../../shared/ChartMenu.jsx";
 import { CompanyLogo } from "../../shared/CompanyLogo.jsx";
 import { CompanyWatchRail } from "../../shared/CompanyWatchRail.jsx";
 import { PriceChart } from "../../shared/PriceChart.jsx";
@@ -23,7 +24,7 @@ const NOTHING = { history: null, adjustments: [], asOf: null };
 function AdvancedChart({ ticker, securitiesMap, marketRows, tradeStats, lang, favorites, onToggleFavorite, signedIn, apiFetch = fetch, onBack, onOpenCompany, onOpenChart, initial }) {
   const t = (ru, uz, en) => (lang === "uz" ? uz : lang === "en" ? en : ru);
   const up = String(ticker || "").toUpperCase();
-  const phone = useMediaQuery("(max-width: 760px)");
+  const phone = useMediaQuery(ChartMenu.SHEET);
   const returned = useReturnedChart();
   // Back from the strategy test, the chart as it was left; else what the link names.
   const link = returned ? { ...initial, range: returned.range || "", interval: returned.interval, type: returned.type,

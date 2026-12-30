@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { every, minuteTrades, page as feedPage, weekdays } from "./intraday-feed.js";
 import { MEMBER, signIn } from "./member.js";
+import { inMenu, periodButton, pickInterval, pickRareType, pickTool as pick, pickType, togglePeer } from "./helpers/chart-controls.js";
 
 // The tools a reader draws with on a price chart, on URTS as in the request.
 const NOW = "2026-12-28T06:00:00Z";
@@ -42,8 +43,6 @@ async function mock(page, { adjustments = () => [], points = () => history } = {
 const extended = (page) => page.locator(".ac-canvas");
 const company = (page) => page.locator(".company-price-chart");
 const stored = (page, ticker = "URTS") => page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '{"items":[]}').items, `uz_chart_drawings:${ticker}`);
-const GROUP = { trend: "lines", ray: "lines", extended: "lines", hline: "lines", vline: "lines", channel: "lines", rect: "lines", long: "position", short: "position" };
-
 async function openChart(page, query = "type=candle&range=6m&iv=D", path = "/chart/URTS") {
   await page.goto(`${path}?${query}`);
   const chart = extended(page);
@@ -52,10 +51,10 @@ async function openChart(page, query = "type=candle&range=6m&iv=D", path = "/cha
   return chart;
 }
 
-async function pick(page, tool) {
-  await page.getByTestId(`draw-${GROUP[tool] || tool}`).click();
-  if (GROUP[tool]) await page.getByTestId(`draw-tool-${tool}`).click();
-}
+const act = (page, name) => inMenu(page, "draw", async () => {
+  if (!await page.getByTestId(`draw-${name}`).isVisible()) await page.getByTestId("draw-more").click();
+  await page.getByTestId(`draw-${name}`).click();
+});
 
 /**
  * Presses at shares of the chart's width and height. Through the locator and not the bare
@@ -83,12 +82,6 @@ test("every tool of the reference is placed on the extended chart", async ({ pag
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const chart = await openChart(page);
-  const tools = page.getByTestId("drawing-tools");
-  await expect(tools).toBeVisible();
-  // The candles have their own column: the tools lie beside the canvas, not on it.
-  const bar = await tools.boundingBox(), canvas = await chart.boundingBox();
-  expect(bar.x + bar.width).toBeLessThanOrEqual(canvas.x + 1);
-
   let count = 0;
   const place = async (tool, spots) => {
     await pick(page, tool);
@@ -102,7 +95,7 @@ test("every tool of the reference is placed on the extended chart", async ({ pag
   await place("ray", [[0.1, 0.55], [0.2, 0.5]]);
   await place("extended", [[0.3, 0.6], [0.4, 0.55]]);
   await place("hline", [[0.5, 0.12]]);
-  await place("vline", [[0.93, 0.4]]);
+  await place("vline", [[0.88, 0.4]]);
   await place("channel", [[0.3, 0.3], [0.42, 0.2], [0.36, 0.34]]);
   await place("rect", [[0.06, 0.62], [0.16, 0.7]]);
   await place("fib", [[0.45, 0.65], [0.56, 0.25]]);
@@ -121,30 +114,27 @@ test("every tool of the reference is placed on the extended chart", async ({ pag
   await drawn(chart, count += 1);
   expect((await stored(page)).at(-1).text).toBe("Уровень <b>поддержки</b>");
 
-  await page.getByTestId("draw-emoji").click();
-  await page.getByRole("menuitem", { name: "🚀" }).click();
+  await inMenu(page, "draw", async (menu) => {
+    await page.getByTestId("draw-more").click();
+    await menu.getByRole("button", { name: "🚀" }).click();
+  });
   await press(page, chart, [0.85, 0.2]);
   await drawn(chart, count += 1);
 
-  // The ruler measures and leaves nothing behind.
+  // The ruler measures, and stays like the other tools do.
   await pick(page, "ruler");
   await press(page, chart, [0.62, 0.6], [0.8, 0.3]);
+  await drawn(chart, count += 1);
   const status = page.getByTestId("drawing-status");
   await expect(status).toContainText(/\+[\d\s,]+ \(\+[\d,]+%\)/);
   await expect(status).toContainText(/\d+ (бар|бара|баров)/);
-  await drawn(chart, count);
-  // Everything the column holds is in sight without scrolling it.
-  const column = await tools.boundingBox(), clear = await page.getByTestId("draw-clear").boundingBox();
-  expect(clear.y + clear.height).toBeLessThanOrEqual(column.y + column.height);
-  await page.locator(".ac-plot").screenshot({ path: testInfo.outputPath("tools-dark.png") });
+  await page.locator(".pc-plot").screenshot({ path: testInfo.outputPath("tools-dark.png") });
   await page.evaluate(() => { for (const node of [document.documentElement, document.body]) node.dataset.theme = "light"; });
   await page.waitForTimeout(150);
-  await page.getByTestId("draw-lines").click();
-  await page.locator(".ac-plot").screenshot({ path: testInfo.outputPath("tools-light.png") });
+  await page.getByTestId("chart-draw").click();
+  await page.locator(".price-chart").screenshot({ path: testInfo.outputPath("tools-light.png") });
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("draw-tool-ray")).toHaveCount(0);
-  await page.keyboard.press("Escape");
-  await expect(status).toHaveCount(0);
+  await expect(page.getByTestId("chart-menu-draw")).toHaveCount(0);
   expect(await stored(page)).toHaveLength(count);
   expect(errors).toEqual([]);
 });
@@ -160,26 +150,22 @@ test("drawings outlive the interval, the period, the look and a reload, for thei
   await expect(chart).toHaveAttribute("data-trend-points", "2");
   const kept = await stored(page);
 
-  for (const name of ["Неделя", "5 минут", "День"]) {
-    await page.getByTestId("advanced-chart-interval").click();
-    await page.locator(".ac-menu-item", { hasText: name }).first().click();
-    await expect(chart).toHaveAttribute("data-chart-interval", { "Неделя": "W", "5 минут": "m5", "День": "D" }[name]);
+  for (const key of ["W", "m5", "D"]) {
+    await pickInterval(page, key);
+    await expect(chart).toHaveAttribute("data-chart-interval", key);
     await drawn(chart, 2);
   }
-  await page.getByRole("button", { name: "1Г", exact: true }).click();
-  await page.locator('.ac-type-btn[aria-label="Линия"]').click();
+  await periodButton(page, "1Г").click();
+  await pickType(page, "line");
   await expect(chart).toHaveAttribute("data-chart-type", "line");
   await drawn(chart, 2);
   expect(await stored(page)).toEqual(kept);
 
   // A figure without a calendar has nowhere to hang them: they wait, and it says why.
-  const tools = page.getByTestId("advanced-chart-tool-strip");
-  await tools.getByRole("button", { name: "Вид графика" }).click();
-  await tools.getByRole("button", { name: "Ренко", exact: true }).click();
+  await pickRareType(page, "renko");
   await expect(chart).toHaveAttribute("data-chart-type", "renko");
-  await expect(page.getByTestId("draw-fib")).toBeDisabled();
-  await expect(page.getByTestId("draw-fib")).toHaveAttribute("title", /каги|ренко/i);
-  await page.locator('.ac-type-btn[aria-label="Линия"]').click();
+  await expect(page.getByTestId("chart-draw")).toBeDisabled();
+  await pickType(page, "line");
   await drawn(chart, 2);
 
   await page.reload();
@@ -199,7 +185,7 @@ test("a drawing is moved, reshaped, deleted, hidden, undone and done again", asy
   await press(page, chart, [0.3, 0.3], [0.6, 0.3]);
   expect(await selected()).toBe(true);
   const [before] = await stored(page);
-  const from = await page.getByTestId("ac-visible-range").getAttribute("data-from");
+  const from = await page.getByTestId("chart-visible-range").getAttribute("data-from");
 
   await drag(page, chart, [0.45, 0.3], [0.5, 0.45]);
   await expect.poll(async () => (await stored(page))[0].points[0].price).toBeLessThan(before.points[0].price);
@@ -207,7 +193,7 @@ test("a drawing is moved, reshaped, deleted, hidden, undone and done again", asy
   expect(moved.points[0].time).toBeGreaterThan(before.points[0].time);
   expect(moved.points[0].price - moved.points[1].price).toBeCloseTo(before.points[0].price - before.points[1].price, 4);
   // The press moved the line, not the history under it.
-  expect(await page.getByTestId("ac-visible-range").getAttribute("data-from")).toBe(from);
+  expect(await page.getByTestId("chart-visible-range").getAttribute("data-from")).toBe(from);
 
   await drag(page, chart, [0.65, 0.45], [0.8, 0.2]);       // its right handle
   await expect.poll(async () => (await stored(page))[0].points[1].price).toBeGreaterThan(moved.points[1].price);
@@ -223,23 +209,23 @@ test("a drawing is moved, reshaped, deleted, hidden, undone and done again", asy
   await expect(chart).toHaveAttribute("data-selected-drawing", /./);
   await page.keyboard.press("Delete");
   await drawn(chart, 0);
-  await page.getByTestId("draw-undo").click();
+  await act(page, "undo");
   await drawn(chart, 1);
-  await page.getByTestId("draw-redo").click();
+  await act(page, "redo");
   await drawn(chart, 0);
-  await page.getByTestId("draw-undo").click();
+  await act(page, "undo");
 
-  await page.getByTestId("draw-hide").click();
+  await act(page, "hide");
   await expect(chart).toHaveAttribute("data-drawings-hidden", "true");
   await press(page, chart, [0.5, 0.45]);
   expect(await selected()).toBe(false);
-  await page.getByTestId("draw-hide").click();
+  await act(page, "hide");
   await press(page, chart, [0.5, 0.45]);
-  await page.getByTestId("draw-remove").click();
+  await page.getByTestId("drawing-status").getByRole("button", { name: "Удалить" }).click();
   await drawn(chart, 0);
-  await page.getByTestId("draw-undo").click();
+  await act(page, "undo");
 
-  await page.getByTestId("draw-clear").click();
+  await act(page, "clear");
   await drawn(chart, 0);
   expect(await stored(page)).toEqual([]);
   await page.getByTestId("drawing-status").getByRole("button", { name: "Вернуть" }).click();
@@ -283,20 +269,22 @@ test("the magnet puts a point on the candle", async ({ page }) => {
   };
   // A line goes where it is put; with the magnet, onto the candle where one is near.
   expect(await lines()).toEqual([false, false, false, false, false]);
-  await page.getByTestId("draw-clear").click();
-  await page.getByTestId("draw-magnet").click();
-  await expect(page.getByTestId("draw-magnet")).toHaveAttribute("aria-pressed", "true");
+  await act(page, "clear");
+  await act(page, "magnet");
   const caught = await lines();
   expect(caught).toContain(true);
   expect(caught).toContain(false);
   await page.reload();
-  await expect(page.getByTestId("draw-magnet")).toHaveAttribute("aria-pressed", "true");
+  await inMenu(page, "draw", async () => {
+    await page.getByTestId("draw-more").click();
+    await expect(page.getByTestId("draw-magnet")).toHaveAttribute("aria-pressed", "true");
+  });
 });
 
 test("drawing asks the server for nothing and leaves the view and the gestures as they were", async ({ page }) => {
   const asked = await mock(page);
   const chart = await openChart(page);
-  const range = page.getByTestId("ac-visible-range");
+  const range = page.getByTestId("chart-visible-range");
   const bars = async () => Number(await chart.getAttribute("data-visible-bars"));
   const box = await chart.boundingBox();
   await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.3);
@@ -326,9 +314,9 @@ test("Esc gives up the draft, then the selection, and only then full screen", as
   await page.addInitScript(() => { Element.prototype.requestFullscreen = () => Promise.reject(new Error("unavailable")); });
   await mock(page);
   const chart = await openChart(page);
-  const shell = page.locator(".advanced-chart");
-  await page.getByRole("button", { name: "Развернуть график на весь экран" }).click();
-  await expect(shell).toHaveClass(/is-fullscreen/);
+  const shell = page.locator(".price-chart");
+  await page.getByTestId("chart-full").click();
+  await expect(shell).toHaveClass(/is-full/);
   await pick(page, "hline");
   await press(page, chart, [0.4, 0.3]);
   await pick(page, "trend");
@@ -337,20 +325,20 @@ test("Esc gives up the draft, then the selection, and only then full screen", as
   await page.keyboard.press("Escape");
   await expect(chart).toHaveAttribute("data-trend-points", "0");
   await expect(chart).not.toHaveAttribute("data-drawing-tool", /./);
-  await expect(shell).toHaveClass(/is-fullscreen/);
+  await expect(shell).toHaveClass(/is-full/);
   await press(page, chart, [0.6, 0.3]);
   await expect(chart).toHaveAttribute("data-selected-drawing", /./);
   await page.keyboard.press("Escape");
   await expect(chart).not.toHaveAttribute("data-selected-drawing", /./);
-  await expect(shell).toHaveClass(/is-fullscreen/);
+  await expect(shell).toHaveClass(/is-full/);
   // An open list of tools closes first as well, and stays inside the shell.
-  await page.getByTestId("draw-lines").click();
+  await page.getByTestId("chart-draw").click();
   await expect(shell.getByTestId("draw-tool-ray")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("draw-tool-ray")).toHaveCount(0);
-  await expect(shell).toHaveClass(/is-fullscreen/);
+  await expect(shell).toHaveClass(/is-full/);
   await page.keyboard.press("Escape");
-  await expect(shell).not.toHaveClass(/is-fullscreen/);
+  await expect(shell).not.toHaveClass(/is-full/);
 });
 
 test("the company chart opens the same tools, compares and draws, and shares what is drawn", async ({ page }, testInfo) => {
@@ -358,22 +346,15 @@ test("the company chart opens the same tools, compares and draws, and shares wha
   await page.goto("/company/URTS");
   const chart = company(page);
   await expect(chart).toBeVisible();
-  await expect(page.getByTestId("drawing-tools")).toHaveCount(0);
-  await page.getByTestId("company-chart-tools").click();
-  await expect(page.getByTestId("drawing-tools")).toBeVisible();
   await pick(page, "rect");
   await press(page, chart, [0.3, 0.3], [0.5, 0.5]);
   await drawn(chart, 1);
-  await page.locator(".company-chart-wrap").screenshot({ path: testInfo.outputPath("company-tools.png") });
+  await page.locator(".price-chart").screenshot({ path: testInfo.outputPath("company-tools.png") });
 
   // On the percent axis of a comparison the stored price is still in сум.
-  await page.getByTestId("company-chart-compare").click();
-  await page.getByRole("menuitemcheckbox", { name: /UZNF/ }).click();
+  await togglePeer(page, "UZNF");
   await expect(chart).toHaveAttribute("data-series", /cmp:UZNF/);
-  await page.keyboard.press("Escape");
-  // The button can be in sight while the chart under it is not.
-  await page.evaluate(() => window.scrollTo(0, 0));
-  await page.getByTestId("company-chart-draw").click();
+  await pick(page, "trend");
   await expect(chart).toHaveAttribute("data-drawing-tool", "trend");
   await press(page, chart, [0.3, 0.4]);
   await expect(chart).toHaveAttribute("data-trend-points", "1");
@@ -414,19 +395,21 @@ for (const [name, viewport, theme] of [["390px", { width: 390, height: 844 }, "d
       await page.addInitScript((value) => localStorage.setItem("uz_stock_analyzer_theme", value), theme);
       await mock(page);
       const chart = await openChart(page);
-      await expect(page.getByTestId("drawing-tools")).toHaveCount(0);
-      await page.getByTestId("drawing-open").click();
-      const tools = page.getByTestId("drawing-tools");
-      await expect(tools).toBeVisible();
-      for (const button of await tools.locator("button").all()) {
-        const box = await button.boundingBox();
-        expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(40);
-      }
       const noOverflow = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
-      expect(await noOverflow()).toBe(true);
+      const tapTool = async (tool) => {
+        await page.getByTestId("chart-draw").tap();
+        const menu = page.getByTestId("chart-menu-draw");
+        await expect(menu).toBeVisible();
+        for (const button of await menu.locator("button:visible").all()) {
+          const box = await button.boundingBox();
+          expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(40);
+        }
+        expect(await noOverflow()).toBe(true);
+        await page.getByTestId(`draw-tool-${tool}`).tap();
+        await expect(menu).toHaveCount(0);
+      };
+      await tapTool("trend");
       await chart.scrollIntoViewIfNeeded();
-      await page.getByTestId("draw-lines").tap();
-      await page.getByTestId("draw-tool-trend").tap();
       const spot = async (x, y) => { const box = await chart.boundingBox(); return [box.x + box.width * x, box.y + box.height * y]; };
       await page.touchscreen.tap(...await spot(0.2, 0.3));
       await expect(chart).toHaveAttribute("data-trend-points", "1");
@@ -438,24 +421,21 @@ for (const [name, viewport, theme] of [["390px", { width: 390, height: 844 }, "d
       await page.touchscreen.tap(...await spot(0.4, 0.4));
       await expect(chart).toHaveAttribute("data-selected-drawing", /./);
       await page.screenshot({ path: testInfo.outputPath(`tools-${name}.png`) });
-      await page.getByTestId("draw-remove").tap();
+      await page.getByTestId("drawing-status").getByRole("button", { name: "Удалить" }).tap();
       await drawn(chart, 0);
       expect(await noOverflow()).toBe(true);
-      await page.getByTestId("drawing-open").click();
-      await expect(tools).toHaveCount(0);
 
       await page.goto("/company/URTS");
-      await page.getByTestId("company-chart-tools").tap();
-      await page.getByTestId("draw-lines").tap();
-      await page.getByTestId("draw-tool-rect").tap();
       const card = company(page);
+      await expect(card).toBeVisible();
+      await tapTool("rect");
       await card.scrollIntoViewIfNeeded();
       const box = await card.boundingBox();
       await page.touchscreen.tap(box.x + box.width * 0.2, box.y + box.height * 0.3);
       await page.touchscreen.tap(box.x + box.width * 0.6, box.y + box.height * 0.5);
       await drawn(card, 1);
       expect(await noOverflow()).toBe(true);
-      await page.locator(".company-chart-wrap").screenshot({ path: testInfo.outputPath(`company-${name}.png`) });
+      await page.locator(".price-chart").screenshot({ path: testInfo.outputPath(`company-${name}.png`) });
     });
   });
 }

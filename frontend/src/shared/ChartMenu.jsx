@@ -2,7 +2,7 @@ import React from "react";
 import { createPortal } from "react-dom";
 import { ChartIcon } from "./chartOptions.jsx";
 
-const SHEET = "(max-width: 760px)";
+const SHEET = "(max-width: 760px), (max-height: 500px) and (orientation: landscape)";
 const STOPS = "button:not(:disabled), input, a[href]";
 
 /**
@@ -93,8 +93,13 @@ export function MenuItem({ on = null, color = null, children, note = null, ...re
 /** A part of a menu that opens in place. */
 export function MenuPart({ title, children, start = false, ...rest }) {
   const [open, setOpen] = React.useState(start);
+  const partRef = React.useRef(null), wasOpen = React.useRef(open);
+  React.useEffect(() => {
+    if (open && !wasOpen.current) partRef.current.scrollIntoView({ block: "nearest" });
+    wasOpen.current = open;
+  }, [open]);
   return (
-    <div className="pc-part">
+    <div className="pc-part" ref={partRef}>
       <button type="button" className="pc-item pc-part-head" aria-expanded={open} onClick={() => setOpen((now) => !now)} {...rest}>
         <span>{title}</span><i className="pc-chevron" aria-hidden="true" />
       </button>
