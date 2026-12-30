@@ -86,8 +86,8 @@ export function openDaily(view, anchor = null, day) {
   return WITHOUT_CALENDAR.has(type) || (within && !type) ? pickType(next, "candle", "D") : next;
 }
 
-/** The interval's own view. */
-export const restoreView = (view) => opening(view, { period: null, opened: null });
+/** The period chosen last, whole again and at the last candle. */
+export const restoreView = (view, day) => { const period = periodFor(view.interval, view.lastPeriod, day); return opening(view, { period, opened: period }); };
 
 /** The view as it was opened. */
 export const reopenView = (view) => ({ ...opening(view, { period: view.opened }), anchor: view.anchor });

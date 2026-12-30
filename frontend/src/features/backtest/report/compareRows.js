@@ -22,4 +22,5 @@ export function ordered(rows, key, direction) {
   return [...sortRows(rows.filter((row) => row.stats), key, direction), ...sortRows(rows.filter((row) => !row.stats), "name", 1)];
 }
 
-export const bestOf = (rows) => rows.reduce((best, row) => (row.stats && (!best || row.net > best.net) ? row : best), null);
+/** The highest result; none while no row has bought anything. */
+export const bestOf = (rows) => (!rows.some((row) => row.count) ? null : rows.reduce((best, row) => (row.stats && (!best || row.net > best.net) ? row : best), null));

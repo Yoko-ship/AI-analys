@@ -49,7 +49,7 @@ function Backtest({ state, act, byLink, settings, securities, userId, apiFetch, 
     return listed || (history ? { ticker: history.ticker, name: history.name, sector: history.sector, sector_label: history.sector_label, halted: history.halted, price: history.candles.at(-1)?.[4] } : null);
   }, [items, state.ticker, history]);
   React.useEffect(() => { if (history) remember(history.ticker); }, [history, remember]);
-  useBacktestTour({ copy, setSection, setDrawing, setTab });
+  useBacktestTour({ copy, section: places.section, setSection, setDrawing, tab: places.tab, setTab });
 
   const name = strategyName(state, strategies.list, lang);
   const figures = resultOf(outcome, state, copy, lang);

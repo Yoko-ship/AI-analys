@@ -96,6 +96,15 @@ test("the profile that cannot be read is never overwritten", async () => {
   assert.deepEqual([ids(held.items), held.puts], ["a", 0]);
 });
 
+test("a page served in place of the answer does not count as saved", async () => {
+  for (const body of ["<!doctype html>", "{}"]) {
+    const seen = {}, asked = [];
+    const request = async (_, options) => { asked.push(options?.method || "GET"); return new Response(body, { status: 200 }); };
+    await profile({ request }, seen).open([level("b")]);
+    assert.deepEqual([seen.saved, seen.items, asked], [undefined, undefined, ["GET"]], body);
+  }
+});
+
 test("the set of indicators: an empty answer is «never saved», unknown keys are dropped", async () => {
   const known = ["volume", "sma20"];
   const says = (settings) => fetchIndicators(known, async () => Response.json({ ok: true, settings }));

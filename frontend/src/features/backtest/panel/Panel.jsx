@@ -39,7 +39,7 @@ function Foot() {
     <div className="bt-foot">
       {saving && <SaveForm onDone={stopSaving} buttonRef={button} />}
       <div className="bt-foot-buttons">
-        <button type="button" ref={button} className={`bt-button ${phone ? "" : "is-main"}`} aria-expanded={saving} data-testid="bt-save" onClick={() => (saving ? stopSaving() : startSaving())}><Icon name="bookmark" size={17} />{copy.save.open}</button>
+        <button type="button" ref={button} className={`bt-button ${phone || saving ? "" : "is-main"}`} aria-expanded={saving} data-testid="bt-save" onClick={() => (saving ? stopSaving() : startSaving())}><Icon name={saving ? "x" : "bookmark"} size={17} />{saving ? copy.cancel : copy.save.open}</button>
         {phone && <button type="button" className="bt-button is-main" data-testid="bt-show-result" onClick={showReport}><Icon name="chart-no-axes-combined" size={17} />{copy.result} <b className={resultTone}>{resultText}</b></button>}
       </div>
     </div>

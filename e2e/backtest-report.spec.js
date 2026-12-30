@@ -29,6 +29,22 @@ test("a changed setting changes the result at once, on the chart and in the repo
   await expect(page.getByTestId("bt-about")).toContainText("RSI(14)");
 });
 
+test("the liquidity switch: off, everything fills at once; on again, the same result as before", async ({ page }) => {
+  await backtestApi(page);
+  await openBacktest(page, "?t=UZMK&per=3y&s=trsi");
+  const partly = await says(page.getByTestId("bt-verdict"));
+  await expect(page.getByTestId("bt-trust")).toContainText("купить удавалось на");
+  await page.locator('[data-section="account"] h2 button').click();
+  const liquidity = page.getByTestId("bt-liquidity");
+  await liquidity.click();
+  await expect(page).toHaveURL(/liq=0/);
+  await expect(page.getByTestId("bt-participationPct")).toHaveCount(0);
+  await expect(page.getByTestId("bt-trust")).not.toContainText("купить удавалось на");
+  await expect.poll(() => says(page.getByTestId("bt-verdict"))).not.toBe(partly);
+  await liquidity.click();
+  await expect.poll(() => says(page.getByTestId("bt-verdict"))).toBe(partly);
+});
+
 test("the trades: newest first, a partial sale apart, and the file has the same rows", async ({ page }) => {
   await backtestApi(page);
   await openBacktest(page, "?t=UZMK&s=trsi&sl=8&tp=20&pp=50&pg=5&per=5y");
@@ -116,4 +132,24 @@ test("what did not load for the comparison is said, with a way to ask again", as
   fail.clear();
   await page.locator(".bt-report").getByRole("button", { name: "Повторить" }).click();
   await expect(page.getByTestId("bt-compare-table").locator("tbody tr")).toHaveCount(7);
+});
+
+test("one row is current: a saved strategy with changed rules is not", async ({ page }) => {
+  await backtestApi(page);
+  await openBacktest(page, "?t=HMKB&per=3y&s=trsi");
+  await page.getByTestId("bt-save").click();
+  await page.getByLabel("Название стратегии").fill("Моя");
+  await page.keyboard.press("Enter");
+  await tab(page, "Сравнение").click();
+  const current = page.getByTestId("bt-compare").locator("tr.is-current");
+  await expect(current).toHaveCount(1);
+  await expect(current).toHaveAttribute("data-row", /^my:/);
+  await page.locator('[data-section="risk"] h2 button').click();
+  await page.getByTestId("bt-stop").fill("7");
+  await expect(current, "the ready strategy with this stop").toHaveAttribute("data-row", "trsi");
+  await page.locator('[data-section="rules"] h2 button').click();
+  await page.getByTestId("bt-rule-buy-1").locator(".bt-rule-line").click();
+  await page.getByTestId("bt-rule-buy-1").getByRole("button", { name: "Удалить" }).click();
+  await expect(current).toHaveAttribute("data-row", "current");
+  await expect(current).toHaveCount(1);
 });

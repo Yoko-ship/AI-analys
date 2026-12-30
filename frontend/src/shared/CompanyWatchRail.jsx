@@ -110,7 +110,7 @@ function CompanyWatchRail({ ticker, rows, securitiesMap, favorites, onToggleFavo
           </span>
         </button>
         <button type="button" className={`rail-fav ${isFav ? "on" : ""}`} aria-pressed={isFav}
-          aria-label={`${isFav ? t("Убрать из избранного", "Tanlanganlardan olib tashlash", "Remove from the watchlist") : t("В избранное", "Tanlanganlarga", "Add to the watchlist")}: ${tk}`}
+          aria-label={`${isFav ? t("Убрать из избранного", "Tanlanganlardan olib tashlash", "Remove from favourites") : t("В избранное", "Tanlanganlarga", "Add to favourites")}: ${tk}`}
           onClick={() => onToggleFavorite?.(tk, r.name)}>{isFav ? "★" : "☆"}</button>
       </div>
     );

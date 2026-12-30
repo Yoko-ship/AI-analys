@@ -27,6 +27,7 @@ export const uz = {
   },
 
   mine: {
+    left: (n) => `${n} ta strategiya profilga o‘tmay, shu brauzerda qoldi: profilga 50 tagacha sig‘adi.`,
     title: "Mening strategiyalarim", clear: "Hammasini o‘chirish", empty: "Hozircha bo‘sh — «Saqlash»ni bosing, strategiya shu yerda paydo bo‘ladi.",
     rename: "Nomini o‘zgartirish", remove: "O‘chirish", newName: "Yangi nom", keepName: "Nomni saqlash",
     result: (where) => `Saqlangandagi natija: ${where}`,
@@ -119,7 +120,7 @@ export const uz = {
   },
   kpi: {
     net: "Sof foyda", hold: "Sotib olib ushlash", drawdown: "Maks. pasayish", trades: "Bitimlar", better: "strategiya yaxshiroq", worse: "strategiya yomonroq", equal: "natija bir xil",
-    won: (n, time) => `${n} foydada · ${time}`, equity: "Strategiya kapitali", drawdownChart: "Kapital maksimumidan pasayish",
+    won: (n, time) => `${n} foydada · ${time}`, equity: "Strategiya kapitali", drawdownChart: "Maksimumdan pasayish",
     best: "Eng yaxshi bitim", worst: "Eng yomon bitim", costs: "Xarajatlar va dividendlar", fees: (sum) => `${sum} so‘m komissiya`, received: (sum) => `+${sum} so‘m dividend`, noDividends: "dividend olinmagan",
     accrued: (sum) => `${sum} so‘m hisoblangan, to‘lanmagan`,
   },
@@ -145,6 +146,7 @@ export const uz = {
   reliability: { label: "Nimani tekshirish", mc: "Monte-Karlo", opt: "Optimallashtirish" },
   mc: {
     lead: "1 000 ta muqobil tarix: strategiyaning kunlik daromadi 20 kunlik bo‘laklarga bo‘linib, tasodifiy tartibda yig‘iladi. Natijada omadning ulushi ko‘rinadi.",
+    leadCandles: "1 000 ta muqobil tarix: strategiyaning daromadi 20 shamlik bo‘laklarga bo‘linib, tasodifiy tartibda yig‘iladi. Natijada omadning ulushi ko‘rinadi.",
     none: "Bitimlar yo‘q — modellashtiradigan narsa yo‘q.", median: "Median natija", medianNote: "tarixlarning yarmi yaxshiroq", worst: "Eng yomon 5% tarix", worstNote: "omadsizlikdagi natija",
     loss: "Zarar ehtimoli", lossNote: "natija noldan past", drawdown: "Pasayish", drawdownNote: (pct) => `eng yomon 5% da: ${pct}`,
     real: (result, rank) => `Haqiqiy natija ${result} muqobil tarixlarning ${rank}% idan yaxshi. `,

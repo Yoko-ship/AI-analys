@@ -28,6 +28,7 @@ export const en = {
   },
 
   mine: {
+    left: (n) => `${n} ${n === 1 ? "strategy is" : "strategies are"} still in this browser, not in the profile: it holds up to 50.`,
     title: "My strategies", clear: "Delete all", empty: "Nothing here yet. Press “Save” and the strategy will appear here.",
     rename: "Rename", remove: "Delete", newName: "New name", keepName: "Save the name",
     result: (where) => `Result when saved: ${where}`,
@@ -120,7 +121,7 @@ export const en = {
   },
   kpi: {
     net: "Net profit", hold: "Buy and hold", drawdown: "Max. drawdown", trades: "Trades", better: "the strategy is better", worse: "the strategy is worse", equal: "the same result",
-    won: (n, time) => `${n} in profit · ${time}`, equity: "Strategy capital", drawdownChart: "Drawdown from the highest capital",
+    won: (n, time) => `${n} in profit · ${time}`, equity: "Strategy capital", drawdownChart: "Drawdown from the peak",
     best: "Best trade", worst: "Worst trade", costs: "Costs and dividends", fees: (sum) => `${sum} UZS in fees`, received: (sum) => `+${sum} UZS in dividends`, noDividends: "no dividends received",
     accrued: (sum) => `${sum} UZS accrued, not yet paid`,
   },
@@ -146,6 +147,7 @@ export const en = {
   reliability: { label: "What to check", mc: "Monte Carlo", opt: "Optimisation" },
   mc: {
     lead: "1,000 alternative histories: the strategy’s daily returns are cut into pieces of 20 days and put together in random order. This shows how much of the result is luck.",
+    leadCandles: "1,000 alternative histories: the strategy’s returns are cut into pieces of 20 candles and put together in random order. This shows how much of the result is luck.",
     none: "There are no trades, so there is nothing to simulate.", median: "Median outcome", medianNote: "half of the histories are better", worst: "Worst 5% of histories", worstNote: "the outcome with bad luck",
     loss: "Chance of a loss", lossNote: "an outcome below zero", drawdown: "Drawdown", drawdownNote: (pct) => `in the worst 5%: ${pct}`,
     real: (result, rank) => `The real result, ${result}, beats ${rank}% of the alternative histories. `,

@@ -114,12 +114,14 @@ export const volumeBand = chart => chart.evaluate((root) => {
     let price = 0;
     for (let x = 0; x < width; x += 1) {
       let y = height - 1;
-      while (y >= 0 && coloured(x, y)) y -= 1;
+      while (y > height - 5 && !coloured(x, y)) y -= 1;     // the edge of a column a pixel high is blended
+      if (!coloured(x, y)) y = height - 1;
+      while (y >= 0 && (coloured(x, y) || (y > 1 && y < height - 1 && coloured(x, y - 1)))) y -= 1;  // over a blended pixel too
       if (y < height - 1) heights.push(height - 1 - y);
       while (y >= 0 && !coloured(x, y)) y -= 1;
       price = Math.max(price, y + 1);
     }
-    if (!price) continue;                                  // the crosshair's own canvas is empty
+    if (!price || (read.column && !heights.length)) continue;  // over the plot lies the canvas of the crosshair and the last price
     heights.sort((a, b) => a - b);
     read = { column: (heights[heights.length >> 1] || 0) / height, band: 1 - (heights.at(-1) || 0) / height, price: price / height };
   }

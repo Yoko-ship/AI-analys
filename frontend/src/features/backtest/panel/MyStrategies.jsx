@@ -23,7 +23,7 @@ function Renaming({ entry, onDone }) {
   };
   return (
     <div className="bt-mine-row is-renaming">
-      <input ref={field} value={name} maxLength={LONGEST_NAME} aria-label={copy.mine.newName} data-testid="bt-rename" onChange={(event) => setName(event.target.value)}
+      <input ref={field} value={name} maxLength={LONGEST_NAME} aria-label={copy.mine.newName} data-testid="bt-rename" data-own-escape onChange={(event) => setName(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Enter") { event.preventDefault(); save(); }
           if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onDone(); }
@@ -44,11 +44,12 @@ export function MyStrategies() {
   const remove = (entries, text) => {
     const removed = entries.map((entry) => ({ entry, index: list.indexOf(entry) }));
     const loaded = state.loaded;
-    strategies.remove(entries.map((entry) => entry.id)).catch(failed);
-    toast(text, { action: copy.undo, onAction: () => strategies.putBack(removed).then((back) => {
-      const again = removed.findIndex(({ entry }) => entry.id === loaded);
-      if (again >= 0) act({ type: "loaded", id: back[again].id });
+    const removing = strategies.remove(entries.map((entry) => entry.id));
+    // Undone before the profile answered: first it finishes deleting.
+    toast(text, { action: copy.undo, onAction: () => removing.catch(() => {}).then(() => strategies.putBack(removed)).then((ids) => {
+      if (ids.has(loaded)) act({ type: "loaded", id: ids.get(loaded) });
     }, failed) });
+    removing.catch(failed);
   };
   return (
     <section className="bt-mine" data-testid="bt-mine">
@@ -76,6 +77,7 @@ export function MyStrategies() {
           );
         })}
       </ul>
+      {strategies.left > 0 && <p className="bt-hint" role="status">{copy.mine.left(strategies.left)}</p>}
       {strategies.guest && list.length > 0 && <p className="bt-hint" data-testid="bt-guest-offer">{copy.mine.guest} <button type="button" className="bt-link is-accent" onClick={onSignIn}>{copy.mine.signIn}</button></p>}
     </section>
   );

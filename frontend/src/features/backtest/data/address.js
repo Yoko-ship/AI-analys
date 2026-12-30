@@ -15,5 +15,12 @@ export function addressOf(state) {
   return participationPct === DEFAULT_ACCOUNT.participationPct ? `${search}${search ? "&" : "?"}part=${participationPct}` : search;
 }
 
+/** The address for someone else, who did not come from the reader's chart. */
+export function sharedAddress(href) {
+  const url = new URL(href);
+  url.searchParams.delete("from");
+  return url.href;
+}
+
 /** The address was opened with a strategy of someone's, not written by this page. */
 export const isLink = (search) => ["s", "b", "x"].some((key) => new URLSearchParams(search).has(key));

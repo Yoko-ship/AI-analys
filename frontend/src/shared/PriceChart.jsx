@@ -52,7 +52,12 @@ function dailyCandles(history) {
     .filter((bar) => bar.close > 0 && bar.date).sort((a, b) => String(a.date).localeCompare(String(b.date))));
 }
 
+// On its side a phone shows the prices, the volume and the dates together, under the site's header.
+const LANDSCAPE = 500, HEADER = 72;
+// From here on the list of securities has room beside the chart.
+const WIDE = 1180;
 const preferredHeight = (phone) => (typeof window === "undefined" ? 420
+  : phone && window.innerHeight <= LANDSCAPE && window.innerWidth > window.innerHeight ? Math.max(150, window.innerHeight - HEADER)
   : phone ? Math.max(300, Math.min(400, window.innerHeight * 0.52)) : Math.max(340, Math.min(660, window.innerHeight * 0.58)));
 
 /**
@@ -77,7 +82,7 @@ export function PriceChart({ ticker, name, history, loading, failed = false, onR
   const shellRef = React.useRef(null);
   const [isFull, toggleFull, keepFull] = useFullscreen(shellRef);
   const [menu, setMenu] = React.useState(null);
-  const [listsOpen, setListsOpen] = React.useState({ page: surface === "page", full: false });
+  const [listsOpen, setListsOpen] = React.useState(() => ({ page: surface === "page" && window.innerWidth >= WIDE, full: false }));
   const [hover, setHover] = React.useState(null);
   const [prefs, setPrefs] = React.useState({ cursor: true, grid: true, fill: true, lastPrice: true, events: true });
   const [focus, setFocus] = React.useState(null);
@@ -285,7 +290,7 @@ export function PriceChart({ ticker, name, history, loading, failed = false, onR
           ? <p className="candle-line" data-testid="candle-line">{brick && <><span>{dateText(spec.labels?.get(brick.time) || "")}</span>
               <span className="candle-line-close">{formatMarketNumber(brick.close ?? brick.value, lang)}</span></>}</p>
           : <CandleLine interval={interval} bars={points} lang={lang} note={price.note} index={at} ohlc={OHLC_TYPES.has(type)}
-              extra={[relative != null && { key: "relative", text: `${fmtRelVol(relative, lang)} ${t("к среднему", "o‘rtachaga", "of average")}` },
+              extra={[relative != null && !phone && { key: "relative", text: `${fmtRelVol(relative, lang)} ${t("к среднему", "o‘rtachaga", "of average")}` },
                 ...signals.map((one) => ({ key: one.type, text: `${one.direction === "bullish" ? "↑" : "↓"} ${patternName(one.type, lang)}`, tone: one.direction === "bullish" ? "up" : "down" }))]} />)}
         {phone && <FullButton isFull={isFull} onFull={toggleFull} lang={lang} bare />}
       </div>
@@ -329,7 +334,7 @@ export function PriceChart({ ticker, name, history, loading, failed = false, onR
         </div>
       </div>
 
-      {!loading && !failed && daily.length > 0 && (
+      {!failed && (
         <div className="pc-foot">
           <ChartPeriods returns={returns} active={price.active} onPick={pickPeriod} hintFor={price.periodHint} ticker={ticker} lang={lang} />
           {/* On a phone it would cover the very drawing it speaks of. */}

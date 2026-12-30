@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { drawn, every, minuteTrades, page as feedPage, rolled, weekdays } from './intraday-feed.js';
 import { MEMBER, signIn } from './member.js';
+import { inMenu, pickInterval, pickType } from './helpers/chart-controls.js';
 
 // The website shows a chart to a signed-in reader only.
 test.beforeEach(({ page }) => signIn(page));
@@ -47,14 +48,14 @@ for (const [type, width, height] of [['candle', 780, 360], ['bars', 780, 360], [
     await page.route('**/api/intraday/UNVB?*', route => route.fulfill({ json: {
       ok: true, points: unvb.intraday,
     } }));
-    await page.goto(`/chart/UNVB?type=${type}&range=3m&iv=H`);
+    await page.goto(`/chart/UNVB?type=${type}&range=1m&iv=H`);
     const chart = page.locator('.ac-canvas');
-    await expect(chart).toHaveAttribute('data-panes', '2');
+    await expect(chart).toHaveAttribute('data-series', /volume/);
     await expect(chart).toHaveAttribute('data-chart-type', type);
     await expect(chart).toHaveAttribute('data-chart-interval', 'H');
     // Reproduce the second screenshot: scroll the plot beneath the sticky
     // app header. Its entire price/volume/time axis must fit in that space.
-    await page.locator('.ac-plot').evaluate(el => {
+    await page.locator('.pc-plot').evaluate(el => {
       const header = document.querySelector('.topbar').getBoundingClientRect();
       window.scrollBy(0, el.getBoundingClientRect().top - header.bottom - 8);
     });
@@ -63,12 +64,12 @@ for (const [type, width, height] of [['candle', 780, 360], ['bars', 780, 360], [
       return box.y + box.height;
     }).toBeLessThanOrEqual(height);
     const panes = await chart.locator('tr').evaluateAll(rows => rows.map(r => r.getBoundingClientRect().height).filter(h => h > 2));
-    expect(panes).toHaveLength(3);
-    expect(panes[0]).toBeGreaterThan(panes[1] * (height >= 360 ? 3 : 2));
+    expect(panes).toHaveLength(2);                          // the prices with the volume at their foot, and the dates
+    expect(panes[0]).toBeGreaterThan(panes[1] * 3);
     await page.screenshot({ path: testInfo.outputPath(`unvb-landscape-${type}.png`) });
 
     // Expanding and rotating must preserve the selected representation.
-    await page.getByRole('button', { name: 'Развернуть график на весь экран' }).click();
+    await page.getByTestId('chart-full').click();
     await expect(chart).toHaveAttribute('data-chart-type', type);
     await expect.poll(async () => {
       const box = await chart.boundingBox();
@@ -91,51 +92,33 @@ for (const [ticker, width, price, sector] of [['UZMK', 320, 6800, 'manufacturing
     await page.goto(`/chart/${ticker}?type=candle&range=1y`);
     const chart = page.locator('.ac-canvas');
     await expect(chart).toBeVisible();
-    await expect(chart).toHaveAttribute('data-panes', '2');
+    await expect(chart).toHaveAttribute('data-panes', '1');
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    expect((await page.locator('.ac-toolbar').boundingBox()).height).toBeLessThanOrEqual(150);
-    // Price is the primary pane; volume must not consume half the phone chart.
-    const paneHeights = await chart.locator('tr').evaluateAll(rows => rows.map(r => r.getBoundingClientRect().height).filter(h => h > 40));
-    expect(paneHeights).toHaveLength(2);
-    expect(paneHeights[0]).toBeGreaterThan(paneHeights[1] * 2.5);
+    expect((await page.getByTestId('chart-toolbar').boundingBox()).height).toBeLessThanOrEqual(64);
     await expect.poll(async () => Number(await chart.getAttribute('data-visible-bars'))).toBeGreaterThan(200);
-    // A long collapsed watchlist must not leave a blank area below the plot.
-    await expect.poll(() => page.locator('.ac-rail-row').count()).toBeGreaterThan(8);
-    const plotBox = await page.locator('.ac-plot').boundingBox();
-    const returnsBox = await page.getByTestId('period-returns').boundingBox();
-    expect(returnsBox.y - plotBox.y - plotBox.height).toBeLessThanOrEqual(12);
-    await page.locator('.ac-rail-toggle').click();
-    await expect(page.locator('.ac-rail-search')).toBeVisible();
-    await page.locator('.ac-rail-toggle').click();
+    const plotBox = await page.locator('.pc-plot').boundingBox();
+    const periodsBox = await page.getByTestId('chart-periods').boundingBox();
+    expect(periodsBox.y - plotBox.y - plotBox.height).toBeLessThanOrEqual(12);
 
-    for (const label of ['Индикаторы', 'Паттерны', 'Финансы']) {
-      await page.locator('.ac-menus').getByRole('button', { name: label }).click();
-      const menu = page.locator('.ac-toolbar .ac-menu');
-      await expect(menu).toBeVisible();
-      const box = await menu.boundingBox();
-      expect(box.x).toBeGreaterThanOrEqual(0);
-      expect(box.x + box.width).toBeLessThanOrEqual(width);
-      await page.keyboard.press('Escape');
-    }
-    // The duplicate icon row is hidden, but all chart types remain selectable.
-    await page.getByTestId('advanced-chart-tool-strip').getByRole('button', { name: 'Вид графика' }).click();
-    await page.locator('.ac-menu').getByRole('button', { name: 'Линия', exact: true }).click();
+    for (const id of ['interval', 'indicators', 'draw', 'compare', 'more']) await inMenu(page, id, async menu => {
+      await expect.poll(async () => { const box = await menu.boundingBox(); return [Math.round(box.x), Math.round(box.width), Math.round(box.y + box.height)]; }).toEqual([0, width, 844]);
+    });
+    await pickType(page, 'line');
     await expect(chart).toHaveAttribute('data-chart-type', 'line');
-    await page.keyboard.press('Escape');
-    await page.locator('.ac-range-custom').click();
-    await expect(page.locator('.ac-span-menu input')).toHaveCount(2);
-    const dateBox = await page.locator('.ac-span-menu').boundingBox();
-    expect(dateBox.x + dateBox.width).toBeLessThanOrEqual(width);
-    await page.keyboard.press('Escape');
+    await inMenu(page, 'more', async menu => {
+      await page.getByTestId('chart-dates').click();
+      await expect(menu.locator('input[type="date"]')).toHaveCount(2);
+      expect(await menu.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    });
 
-    await page.getByRole('button', { name: 'Развернуть график на весь экран' }).click();
-    await expect(page.locator('.advanced-chart')).toHaveClass(/is-fullscreen/);
+    await page.getByTestId('chart-full').click();
+    await expect(page.locator('.price-chart')).toHaveClass(/is-full/);
     await expect(chart).toBeVisible();
     const fullBox = await chart.boundingBox();
     expect(fullBox.width).toBeLessThanOrEqual(width);
     expect(fullBox.height).toBeGreaterThanOrEqual(295);
     await page.keyboard.press('Escape');
-    await expect(page.locator('.advanced-chart')).not.toHaveClass(/is-fullscreen/);
+    await expect(page.locator('.price-chart')).not.toHaveClass(/is-full/);
     await page.screenshot({ path: testInfo.outputPath(`mobile-${ticker}-${width}.png`), fullPage: true });
     expect(errors).toEqual([]);
   });
@@ -148,13 +131,13 @@ test('landscape phone full screen keeps the price pane dominant', async ({ page 
   await mockChartApi(page, 'IPTB', 3.23);
   await page.goto('/chart/IPTB?type=line&range=1y');
   const chart = page.locator('.ac-canvas');
-  await expect(chart).toHaveAttribute('data-panes', '2');
-  await page.getByRole('button', { name: 'Развернуть график на весь экран' }).click();
-  await expect(page.locator('.advanced-chart')).toHaveClass(/is-fullscreen/);
+  await expect(chart).toHaveAttribute('data-series', /volume/);
+  await page.getByTestId('chart-full').click();
+  await expect(page.locator('.price-chart')).toHaveClass(/is-full/);
   await expect.poll(async () => {
     // Pane rows, then the time axis; the 1 px separators drop out.
     const h = await chart.locator('tr').evaluateAll(rows => rows.map(r => r.getBoundingClientRect().height).filter(x => x > 2));
-    return h.length === 3 && h[0] > h[1] * 3;
+    return h.length === 2 && h[0] > h[1] * 4;
   }).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('landscape-fullscreen.png') });
 });
@@ -171,22 +154,21 @@ test('portrait phone full screen gives the plot the screen even if the native re
   await mockChartApi(page, 'UNVB', 8200);
   await page.goto('/chart/UNVB?type=line&range=1y');
   await expect(page.locator('.ac-canvas')).toBeVisible();
-  const before = (await page.locator('.ac-plot').boundingBox()).height;
+  const before = (await page.locator('.pc-plot').boundingBox()).height;
 
-  await page.getByRole('button', { name: 'Развернуть график на весь экран' }).click();
-  await expect(page.locator('.advanced-chart')).toHaveClass(/is-fullscreen/);
-  await expect(page.locator('.ac-compare')).toBeHidden();
-  const plot = await page.locator('.ac-plot').boundingBox();
+  await page.getByTestId('chart-full').click();
+  await expect(page.locator('.price-chart')).toHaveClass(/is-full/);
+  await expect(page.getByTestId('chart-strategy')).toHaveCount(0);
+  const plot = await page.locator('.pc-plot').boundingBox();
   expect(plot.height).toBeGreaterThan(before + 150);
   expect(plot.y + plot.height).toBeLessThanOrEqual(844);
-  // The notes and pattern list stay one scroll below the plot.
-  await page.locator('.ac-details').scrollIntoViewIfNeeded();
-  await expect(page.locator('.ac-details')).toBeInViewport();
-  expect((await page.locator('.ac-head').boundingBox()).height).toBeLessThanOrEqual(32);
+  // The periods stay under it, and nothing is left to scroll to.
+  await expect(page.getByTestId('chart-periods')).toBeInViewport({ ratio: 0.99 });
+  expect(await page.locator('.price-chart').evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
 
-  await page.getByRole('button', { name: 'Выйти из полноэкранного режима' }).click();
-  await expect(page.locator('.advanced-chart')).not.toHaveClass(/is-fullscreen/);
-  await expect(page.locator('.ac-compare')).toBeVisible();
+  await page.getByTestId('chart-full').click();
+  await expect(page.locator('.price-chart')).not.toHaveClass(/is-full/);
+  await expect(page.getByTestId('chart-strategy')).toBeVisible();
 });
 
 test('a native full screen that arrives after Escape does not bring the chart back', async ({ page }) => {
@@ -201,14 +183,14 @@ test('a native full screen that arrives after Escape does not bring the chart ba
   await mockChartApi(page, 'UNVB', 8200);
   await page.goto('/chart/UNVB?type=line&range=1y');
   await expect(page.locator('.ac-canvas')).toBeVisible();
-  await page.getByRole('button', { name: 'Развернуть график на весь экран' }).click();
-  await expect(page.locator('.advanced-chart')).toHaveClass(/is-fullscreen/);
+  await page.getByTestId('chart-full').click();
+  await expect(page.locator('.price-chart')).toHaveClass(/is-full/);
   await page.keyboard.press('Escape');
-  await expect(page.locator('.advanced-chart')).not.toHaveClass(/is-fullscreen/);
+  await expect(page.locator('.price-chart')).not.toHaveClass(/is-full/);
   await page.evaluate(() => window.enterNow());
   await expect.poll(() => page.evaluate(() => window.entered)).toBe(true);
   await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true);
-  await expect(page.locator('.advanced-chart')).not.toHaveClass(/is-fullscreen/);
+  await expect(page.locator('.price-chart')).not.toHaveClass(/is-full/);
 });
 
 for (const colorScheme of ['dark', 'light']) test(`390px: the interval menu fits and minute candles draw (${colorScheme})`, async ({ page }, testInfo) => {
@@ -222,12 +204,7 @@ for (const colorScheme of ['dark', 'light']) test(`390px: the interval menu fits
   await page.goto('/chart/URTS?type=candle&range=1d');
   const chart = page.locator('.ac-canvas');
   await expect(chart).toHaveAttribute('data-visible-bars', '7');
-  await page.getByTestId('advanced-chart-interval').click();
-  const menu = page.locator('.ac-toolbar .ac-menu');
-  const box = await menu.boundingBox();
-  expect(box.x).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width).toBeLessThanOrEqual(390);
-  await menu.getByRole('button', { name: '15 минут' }).click();
+  await pickInterval(page, 'm15');
   await expect(chart).toHaveAttribute('data-visible-bars', String(drawn(trades, 15, [...new Set(trades.map(t => t.day))])));
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath(`urts-m15-${colorScheme}.png`) });
@@ -246,13 +223,14 @@ test.describe('touch', () => {
     await page.route('**/api/intraday/URTS?*', route => route.fulfill({ json: { ...feedPage(route.request().url(), '2026-12-23', trades), minutes_from: days[0] } }));
     if (place === 'card') {
       await page.goto('/company/URTS');
-      await page.getByTestId('company-chart-intervals').getByRole('button', { name: /^M5,/ }).tap();
-    } else await page.goto('/chart/URTS?type=candle&iv=m5');
+      await pickInterval(page, 'm5');
+      await page.locator('[data-period="1w"]').tap();
+    } else await page.goto('/chart/URTS?type=candle&iv=m5&range=1w');
     const chart = page.locator(place === 'card' ? '.company-price-chart' : '.ac-canvas');
-    const range = page.getByTestId(place === 'card' ? 'company-visible-range' : 'ac-visible-range');
+    const range = page.getByTestId('chart-visible-range');
     const from = async () => String(await range.getAttribute('data-from'));
     const bars = async () => Number(await chart.getAttribute('data-visible-bars'));
-    await expect.poll(from).toBe(`${days.at(-2)}T10:00`);
+    await expect.poll(from).toBe(`${days.at(-5)}T10:00`);
     const opened = await bars();
     await chart.evaluate(el => window.scrollTo(0, window.scrollY + el.getBoundingClientRect().top - 260));
     await page.waitForTimeout(200);

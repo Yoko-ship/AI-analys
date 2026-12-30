@@ -5,8 +5,9 @@ const AT_MOST = { profitFactor: 10 };        // no losing trade makes the factor
 const NEUTRAL = { profitFactor: 1 };
 const DEEPEST = 62, FAINTEST = 12;            // percent of the colour in a cell
 
-/** The colour of a cell: greener the further over the neutral value, redder the further under. */
-export function cellTint(value, values, goal) {
+/** The colour of a cell: greener the further over the neutral value, redder the further under, none without trades. */
+export function cellTint(value, values, goal, trades) {
+  if (trades === 0) return "var(--surface-2)";
   const kept = (one) => Math.min(one, AT_MOST[goal] ?? Infinity), neutral = NEUTRAL[goal] || 0;
   const good = kept(value) >= neutral, edge = good ? Math.max(...values.map(kept)) : Math.min(...values.map(kept));
   const part = edge === neutral ? 0 : (kept(value) - neutral) / (edge - neutral);

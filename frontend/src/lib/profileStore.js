@@ -28,7 +28,8 @@ async function answer(request, address, body) {
   const response = await request(address, body === undefined ? undefined
     : { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const data = await response.json().catch(() => null);
-  if (response.ok && data?.ok !== false) return data || {};
+  // A page served in place of the answer is no answer: the browser's copy would be dropped for it.
+  if (response.ok && data?.ok === true) return data;
   throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });
 }
 

@@ -3,6 +3,7 @@ import { startOf } from "../../../lib/backtest/bars.js";
 import { intervalMinutes } from "../../../lib/chartIntervals.js";
 import { CompanyLogo } from "../../../shared/CompanyLogo.jsx";
 import { useBacktest } from "../Context.jsx";
+import { sharedAddress } from "../data/address.js";
 import { Icon } from "../ui/Icon.jsx";
 import { dateText, dayText, percent, plain } from "../model/format.js";
 import { Notes, Obstacle } from "../report/Notes.jsx";
@@ -29,7 +30,7 @@ function Head() {
 function Share() {
   const { copy, toast } = useBacktest();
   const share = async () => {
-    try { await navigator.clipboard.writeText(window.location.href); toast(copy.share.copied); } catch { toast(copy.share.failed); }
+    try { await navigator.clipboard.writeText(sharedAddress(window.location.href)); toast(copy.share.copied); } catch { toast(copy.share.failed); }
   };
   return <button type="button" className="bt-tool is-iconic" aria-label={copy.share.aria} title={copy.share.aria} data-testid="bt-share" onClick={share}><Icon name="link" size={17} /><span>{copy.share.open}</span></button>;
 }

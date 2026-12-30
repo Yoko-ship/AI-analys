@@ -92,3 +92,15 @@ test("no screen writes a percent change without the reader's locale", () => {
     .map((file) => path.relative(root, file));
   assert.deepEqual(offenders, []);
 });
+
+// A colour that is not defined anywhere is dropped without a word: a border vanishes, a muted note takes the accent of its label.
+test("the styles of the chart and the company page use only variables the site defines", () => {
+  const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
+  const styles = fs.readdirSync(root, { recursive: true }).map(String).filter((file) => file.endsWith(".css"));
+  const defined = new Set(styles.flatMap((file) => [...read(file).matchAll(/(--[\w-]+)\s*:/g)].map((match) => match[1])));
+  for (const file of sourceFiles(root)) for (const match of fs.readFileSync(file, "utf8").matchAll(/["'](--[\w-]+)["']/g)) defined.add(match[1]);
+  const checked = styles.filter((file) => /^shared\/(priceChart|watchRail|chart\w+)\.css$|^charts\/|^styles\/company\.css$/.test(file));
+  assert.ok(checked.length >= 6, String(checked));
+  assert.deepEqual(checked.flatMap((file) => [...read(file).matchAll(/var\((--[\w-]+)\)/g)].map((match) => match[1])
+    .filter((name) => !defined.has(name)).map((name) => `${file}: ${name}`)), []);
+});

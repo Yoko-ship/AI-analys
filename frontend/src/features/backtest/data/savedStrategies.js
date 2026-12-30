@@ -28,5 +28,12 @@ export function writeBrowser(list, storage = globalThis.localStorage) {
 const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 export const named = (list, name) => list.find((one) => sameName(one.name, name)) || null;
 
+/** «Моя (2)»: the name itself while it is free, or with the first number that is. */
+export function freeName(list, name) {
+  let free = name;
+  for (let n = 2; named(list, free); n += 1) free = `${name.slice(0, LONGEST_NAME - ` (${n})`.length)} (${n})`;
+  return free;
+}
+
 /** The list with an entry put on top, or in the place of the one that has its id. */
 export const put = (list, entry) => (list.some((one) => one.id === entry.id) ? list.map((one) => (one.id === entry.id ? entry : one)) : [entry, ...list]);

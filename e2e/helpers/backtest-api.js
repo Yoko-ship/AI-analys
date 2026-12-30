@@ -67,10 +67,16 @@ export async function backtestApi(page, { member = false, theme = "light", langu
     if (path === "/api/backtest/histories") return route.fulfill({ json: { ok: true, items: Object.fromEntries(url.searchParams.get("tickers").split(",").map((ticker) => [ticker, sectorIn(lang, history(ticker))])) } });
     if (path.startsWith("/api/backtest/strategies")) {
       const id = Number(path.split("/")[4]), at = kept.findIndex((one) => one.id === id);
-      if (method === "POST") { const item = { id: (nextId += 1), ...request.postDataJSON() }; kept.unshift(item); return route.fulfill({ json: { ok: true, item } }); }
+      // As the server does: a name that is there already gets the new rules, and the newest is first.
+      if (method === "POST") {
+        const sent = request.postDataJSON(), same = kept.find((one) => one.name.toLowerCase() === sent.name.toLowerCase());
+        const item = same ? Object.assign(same, sent) : { id: (nextId += 1), ...sent };
+        if (!same) kept.push(item);
+        return route.fulfill({ json: { ok: true, item } });
+      }
       if (method === "PATCH") { Object.assign(kept[at], request.postDataJSON()); return route.fulfill({ json: { ok: true, item: kept[at] } }); }
       if (method === "DELETE") { kept.splice(at, 1); return route.fulfill({ json: { ok: true } }); }
-      return route.fulfill({ json: { ok: true, items: kept } });
+      return route.fulfill({ json: { ok: true, items: [...kept].sort((a, b) => b.id - a.id) } });
     }
     if (path.startsWith("/api/intraday/")) return route.fulfill({ json: { ...minutesPage(request.url(), LAST, MINUTES), minutes_from: DAYS.at(-25), market_minutes: LAST } });
     if (path === "/api/auth/me") return member ? route.fulfill({ json: { user: MEMBER } }) : route.fulfill({ status: 401, json: {} });

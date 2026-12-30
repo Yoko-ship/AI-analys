@@ -1,5 +1,7 @@
 // The price chart of the company page and of /chart, rule by rule of docs/chart-backtest/tz-chart.md.
 import { test, expect } from "@playwright/test";
+import { volumeBand } from "./intraday-feed.js";
+import { pickType } from "./helpers/chart-controls.js";
 import { HISTORY, mockPriceChart } from "./helpers/price-chart.js";
 
 const SCREENS = [["company", "/company/UZTL"], ["page", "/chart/UZTL"]];
@@ -84,6 +86,19 @@ for (const [name, path] of SCREENS) {
     await expect(page.locator(".price-chart.is-full")).toHaveCount(0);
   });
 }
+
+test("3.5 times the turnover is 3.5 times the column", async ({ page }, testInfo) => {
+  await mockPriceChart(page);
+  const points = HISTORY.HMKB.slice(-40).map((point, i) => ({ ...point, value: i === 25 ? 3.5e6 : 1e6 }));
+  await page.route("**/api/price-history/HMKB?*", (route) => route.fulfill({ json: { ok: true, points } }));
+  await page.goto("/company/HMKB");
+  await pickType(page, "candle");                          // the fill under a line would tint the columns
+  await expect(canvas(page)).toHaveAttribute("data-series", /volume/);
+  await settled(page);
+  await page.mouse.move(5, 5);
+  await page.locator(".price-chart").screenshot({ path: testInfo.outputPath("volume.png") });
+  await expect.poll(async () => { const { column, band } = await volumeBand(canvas(page)); return Math.abs((1 - band) / column - 3.5); }).toBeLessThan(0.12);
+});
 
 test("the return under a period is the change the chart draws for it", async ({ page }) => {
   await open(page);

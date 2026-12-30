@@ -4,6 +4,7 @@
 // canvas's default bar spacing.
 import { test, expect } from "@playwright/test";
 import { MEMBER, signIn } from "./member.js";
+import { periodButton } from "./helpers/chart-controls.js";
 
 // The website shows a chart to a signed-in reader only.
 test.beforeEach(({ page }) => signIn(page));
@@ -58,24 +59,24 @@ test("each range button opens the chart on its own window", async ({ page }) => 
 
   await page.goto("/company/UNVB");
   const chart = page.locator(".company-price-chart");
-  const range = page.getByTestId("company-visible-range");
+  const range = page.getByTestId("chart-visible-range");
   await expect(chart).toBeVisible();
   await expect(chart.locator("canvas").first()).toBeVisible();
 
   for (const [label, months] of [["1М", 1], ["3М", 3], ["6М", 6], ["1Г", 12]]) {
-    await page.getByRole("button", { name: label, exact: true }).click();
+    await periodButton(page, label).click();
     await expect(range).toHaveAttribute("data-to", last);
     // The window starts inside the month the button names (sessions are sparse).
     await expect.poll(async () => {
       const span = monthsBetween(await range.getAttribute("data-from"), last);
       return span >= months - 1 && span <= months;
     }).toBe(true);
-    await expect(page.locator(".cpc-history-reset")).toHaveCount(0);
+    await expect(range.getByRole("button")).toHaveCount(0);
   }
 
-  await page.getByRole("button", { name: "Макс", exact: true }).click();
+  await periodButton(page, "Макс").click();
   await expect(range).toHaveAttribute("data-from", first);
   await expect(range).toHaveAttribute("data-to", last);
-  await expect(page.locator(".cpc-history-reset")).toHaveCount(0);
+  await expect(range.getByRole("button")).toHaveCount(0);
   expect(errors).toEqual([]);
 });

@@ -122,3 +122,103 @@ test("signing in moves what was kept in the browser into the profile", async ({ 
   await expect.poll(() => kept.map((one) => one.name)).toEqual(["Гостевая"]);
   await expect.poll(() => page.evaluate(() => localStorage.getItem("uz_backtest_strategies"))).toBeNull();
 });
+
+const names = (page) => mine(page).locator("li b").allInnerTexts();
+const RULE = (n) => ({ buy: [{ left: { id: "sma", params: { n } }, op: "xa", right: { id: "sma", params: { n: n * 3 } } }], sell: [] });
+/** What a guest had saved in this browser, once. */
+const guestHad = (page, list) => page.addInitScript((entries) => {
+  if (!sessionStorage.getItem("put")) localStorage.setItem("uz_backtest_strategies", JSON.stringify(entries));
+  sessionStorage.setItem("put", "1");
+}, list);
+
+test("signing in loses nothing: another strategy of the same name comes under a name of its own", async ({ page }) => {
+  const { kept } = await backtestApi(page, { member: true, kept: [{ id: 1, name: "Моя", strategy: RULE(5) }, { id: 2, name: "Та же", strategy: RULE(7) }] });
+  await guestHad(page, [{ id: "b1", name: "моя", strategy: RULE(10) }, { id: "b2", name: "Та же", strategy: RULE(7) }]);
+  await openBacktest(page);
+  await expect.poll(() => names(page)).toEqual(["моя (2)", "Та же", "Моя"]);
+  expect(kept.map((one) => one.strategy.buy[0].left.params.n)).toEqual([5, 7, 10]);
+  expect(await page.evaluate(() => localStorage.getItem("uz_backtest_strategies"))).toBeNull();
+});
+
+test("what does not fit into the profile stays in the browser, and that is said", async ({ page }) => {
+  await backtestApi(page, { member: true, kept: Array.from({ length: 49 }, (_, i) => ({ id: i + 1, name: `Номер ${i}`, strategy: RULE(5) })) });
+  await guestHad(page, [{ id: "b1", name: "Первая", strategy: RULE(10) }, { id: "b2", name: "Вторая", strategy: RULE(11) }]);
+  await openBacktest(page);
+  await expect(mine(page).locator("li")).toHaveCount(50);
+  await expect(mine(page)).toContainText("1 стратегия осталась в этом браузере");
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("uz_backtest_strategies")).length)).toBe(1);
+});
+
+test("nothing is replaced unseen while the profile's list has not loaded", async ({ page }) => {
+  const { kept, fail } = await backtestApi(page, { member: true, kept: [{ id: 1, name: "Моя", strategy: RULE(5) }], fail: new Set(["/api/backtest/strategies"]) });
+  await openBacktest(page);
+  await page.getByTestId("bt-save").click();
+  await page.getByLabel("Название стратегии").fill("Моя");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("bt-toast")).toContainText("Не удалось сохранить изменения");
+  fail.clear();
+  await page.getByLabel("Название стратегии").press("Enter");
+  await expect(page.getByTestId("bt-save-form")).toContainText("она будет заменена");
+  expect(kept[0].strategy).toEqual(RULE(5));
+  await page.getByLabel("Название стратегии").press("Enter");
+  await expect(page.getByTestId("bt-save-form")).toHaveCount(0);
+  expect(kept).toHaveLength(1);
+  expect(kept[0].strategy).not.toEqual(RULE(5));
+});
+
+test("while a name is asked for there is one «Сохранить», and the other button only cancels", async ({ page }) => {
+  await backtestApi(page);
+  await openBacktest(page);
+  await page.getByTestId("bt-save").click();
+  await expect(page.locator(".bt-foot").getByRole("button", { name: "Сохранить", exact: true })).toHaveCount(1);
+  await expect(page.locator(".bt-foot .bt-button.is-main")).toHaveCount(1);
+  await page.locator(".bt-foot").getByRole("button", { name: "Отмена" }).click();
+  await expect(page.getByTestId("bt-save-form")).toHaveCount(0);
+});
+
+test("«Удалить все» keeps what the profile did not delete, and «Вернуть» keeps the order", async ({ page }) => {
+  const { kept, fail } = await backtestApi(page, { member: true, kept: ["А", "Б", "В"].map((name, i) => ({ id: i + 1, name, strategy: RULE(5 + i) })) });
+  await openBacktest(page);
+  await expect.poll(() => names(page)).toEqual(["В", "Б", "А"]);
+  fail.add("/api/backtest/strategies/2");
+  await mine(page).getByRole("button", { name: "Удалить все" }).click();
+  await expect(page.getByTestId("bt-toast")).toContainText("Не удалось сохранить изменения");
+  await expect.poll(() => names(page)).toEqual(["Б"]);
+  expect(kept.map((one) => one.name)).toEqual(["Б"]);
+  fail.clear();
+  await save(page, "Г");
+  await mine(page).getByRole("button", { name: "Удалить все" }).click();
+  await expect(mine(page).locator("li")).toHaveCount(0);
+  await page.getByTestId("bt-toast").getByRole("button", { name: "Вернуть" }).click();
+  await expect.poll(() => names(page)).toEqual(["Г", "Б"]);
+  await page.reload();
+  await expect.poll(() => names(page)).toEqual(["Г", "Б"]);
+});
+
+test.describe("in the sheet", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  test("Esc puts away the field first and the sheet next", async ({ page }) => {
+    await backtestApi(page);
+    await openBacktest(page);
+    await page.getByTestId("bt-configure").click();
+    const sheet = page.getByRole("dialog");
+    await page.getByTestId("bt-save").click();
+    await expect(page.getByLabel("Название стратегии")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("bt-save-form")).toHaveCount(0);
+    await expect(sheet).toBeVisible();
+    await save(page, "Моя");
+    await row(page, "Моя").getByRole("button", { name: /Переименовать/ }).click();
+    await page.getByTestId("bt-rename").press("Escape");
+    await expect(page.getByTestId("bt-rename")).toHaveCount(0);
+    await expect(sheet).toBeVisible();
+    await page.locator('[data-section="security"] h2 button').click();
+    const search = page.locator('[data-section="security"] input');
+    await search.fill("банк");
+    await search.press("Escape");
+    await expect(search).toHaveValue("");
+    await expect(sheet).toBeVisible();
+    await search.press("Escape");
+    await expect(sheet).toHaveCount(0);
+  });
+});
