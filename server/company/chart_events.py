@@ -252,11 +252,15 @@ async def prepare():
     await _all.aget(*await asyncio.to_thread(_state))
 
 
-async def read(ticker):
-    """One share's badges: the prepared ones, or read now when it has none."""
+async def read_many(tickers):
+    """The badges of several shares: the prepared ones, or read now where there are none."""
     import catalogue.version as version
-    ready = _all.peek(await asyncio.to_thread(version.reviews))
-    return ready[ticker] if ready and ticker in ready else await asyncio.to_thread(_load, ticker)
+    ready = _all.peek(await asyncio.to_thread(version.reviews)) or {}
+    return {ticker: ready[ticker] if ticker in ready else await asyncio.to_thread(_load, ticker) for ticker in tickers}
+
+
+async def read(ticker):
+    return (await read_many([ticker]))[ticker]
 
 
 def clear():

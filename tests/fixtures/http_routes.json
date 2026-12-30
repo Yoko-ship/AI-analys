@@ -2008,17 +2008,6 @@
     ]
   },
   {
-    "path": "/api/company/{ticker}/technical-backtest",
-    "methods": [
-      "GET"
-    ],
-    "name": "api_company_technical_backtest",
-    "dependencies": [
-      "_require_reader",
-      "_require_pro"
-    ]
-  },
-  {
     "path": "/api/company/{ticker}/patterns",
     "methods": [
       "GET"
@@ -4307,17 +4296,6 @@
       "GET"
     ],
     "name": "api_company_forecast_backtest__v2",
-    "dependencies": [
-      "_require_reader",
-      "_require_pro"
-    ]
-  },
-  {
-    "path": "/api/v2/company/{ticker}/technical-backtest",
-    "methods": [
-      "GET"
-    ],
-    "name": "api_company_technical_backtest__v2",
     "dependencies": [
       "_require_reader",
       "_require_pro"
@@ -9061,6 +9039,86 @@
     "name": "api_admin_audit_changes__v2",
     "dependencies": [
       "_require_admin_user"
+    ]
+  },
+  {
+    "path": "/api/backtest/histories",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_backtest_histories",
+    "dependencies": [
+      "_require_reader"
+    ]
+  },
+  {
+    "path": "/api/backtest/history/{ticker}",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_backtest_history",
+    "dependencies": [
+      "_require_reader"
+    ]
+  },
+  {
+    "path": "/api/backtest/securities",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_backtest_securities",
+    "dependencies": [
+      "_require_reader"
+    ]
+  },
+  {
+    "path": "/api/backtest/settings",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_backtest_settings",
+    "dependencies": [
+      "_require_reader"
+    ]
+  },
+  {
+    "path": "/api/v2/backtest/histories",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_backtest_histories__v2",
+    "dependencies": [
+      "_require_reader"
+    ]
+  },
+  {
+    "path": "/api/v2/backtest/history/{ticker}",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_backtest_history__v2",
+    "dependencies": [
+      "_require_reader"
+    ]
+  },
+  {
+    "path": "/api/v2/backtest/securities",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_backtest_securities__v2",
+    "dependencies": [
+      "_require_reader"
+    ]
+  },
+  {
+    "path": "/api/v2/backtest/settings",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_backtest_settings__v2",
+    "dependencies": [
+      "_require_reader"
     ]
   }
 ]

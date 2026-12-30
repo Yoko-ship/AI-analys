@@ -1,0 +1,50 @@
+"""What the backtest reads. Open as other market data: to members and with the guest pass."""
+from __future__ import annotations
+
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
+
+import server.http as http
+from server.backtest import prepared
+from server.backtest.settings import settings
+
+router = APIRouter()
+Lang = Literal['ru', 'uz', 'en']
+MOST_HISTORIES = 20
+
+
+async def _market() -> prepared.Market:
+    try:
+        return await prepared.read()
+    except prepared.Unavailable:
+        raise HTTPException(status_code=503, detail='Price history is temporarily unavailable') from None
+
+
+@router.get('/api/backtest/settings')
+async def api_backtest_settings(request: Request) -> Response:
+    return http._etag_json(request, {'ok': True, **settings()}, max_age=300)
+
+
+@router.get('/api/backtest/securities')
+async def api_backtest_securities(request: Request, lang: Lang = 'ru') -> Response:
+    return http._etag_bytes(request, prepared.securities(await _market(), lang), max_age=60)
+
+
+@router.get('/api/backtest/history/{ticker}')
+async def api_backtest_history(request: Request, ticker: str = Path(max_length=16), lang: Lang = 'ru') -> Response:
+    ticker = ticker.strip().upper()
+    found = await prepared.histories(await _market(), [ticker], lang)
+    if ticker not in found:
+        raise HTTPException(status_code=404, detail='Unknown share')
+    return http._etag_bytes(request, found[ticker], max_age=60)
+
+
+@router.get('/api/backtest/histories')
+async def api_backtest_histories(request: Request, tickers: str = Query(max_length=400), lang: Lang = 'ru') -> Response:
+    asked = list(dict.fromkeys(ticker for t in tickers.split(',') if (ticker := t.strip().upper())))
+    if not 1 <= len(asked) <= MOST_HISTORIES:
+        raise HTTPException(status_code=422, detail=f'Ask for 1 to {MOST_HISTORIES} shares')
+    found = await prepared.histories(await _market(), asked, lang)
+    items = b','.join(b'%s:%s' % (prepared.encoded(ticker), body) for ticker, body in found.items())
+    return http._etag_bytes(request, b'{"ok":true,"items":{%s}}' % items, max_age=60)

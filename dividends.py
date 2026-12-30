@@ -685,6 +685,22 @@ def read_snapshot(ticker: str) -> list[dict[str, Any]]:
     return _collapse_stored([dict(row) for row in rows])
 
 
+def read_snapshots() -> dict[str, list[dict[str, Any]]]:
+    """`read_snapshot` of every security in one read."""
+    from catalogue.storage import get_catalog_conn
+
+    conn = get_catalog_conn()
+    try:
+        rows = conn.execute(f"SELECT {', '.join(_COLUMNS)} FROM catalog_dividends "
+                            "ORDER BY ticker, decision_date DESC, filing_id DESC").fetchall()
+    finally:
+        conn.close()
+    found: dict[str, list[dict[str, Any]]] = {}
+    for row in _collapse_stored([dict(row) for row in rows]):
+        found.setdefault(row["ticker"], []).append(row)
+    return found
+
+
 def _collapse_stored(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """:func:`collapse_refilings` over stored rows, one security at a time, in
     the order given.

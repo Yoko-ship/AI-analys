@@ -102,6 +102,7 @@ CATALOG_WARM_INTERVAL_S = 60
 async def _catalog_warm_once() -> None:
     """Have the multiples, the market table, the peer pack and the quality list ready before
     anyone opens a tab that reads them, and rebuild whichever fell behind."""
+    from server.backtest import prepared as backtest
     from server.bonds import prepared as bonds
     from server.catalog import compare_ready, issuer_service, peer_pack
     from server.company import chart_events, summaries
@@ -116,6 +117,7 @@ async def _catalog_warm_once() -> None:
                        ("market table", market_table.aread), ("peer pack", peer_pack.abuild),
                        ("quality list", issuer_service.aregistry), ("peer comparisons", lambda: asyncio.to_thread(compare_ready.keep_ready)),
                        ("comparison", comparison.prepare), ("chart badges", chart_events.prepare),
+                       ("backtest histories", backtest.prepare),
                        ("short analyses", summaries.prepare),
                        ("full analyses", lambda: asyncio.to_thread(reads.keep_ready))):
         try:

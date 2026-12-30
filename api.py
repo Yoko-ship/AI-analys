@@ -32,6 +32,7 @@ import server.accounts.notifications as accounts_notifications
 import server.accounts.routes as accounts_routes
 import server.audit.routes as audit_routes
 import server.auth.access as auth_access
+import server.backtest.routes as backtest_routes
 import server.auth.app_guest as app_guest
 import server.auth.routes as auth_routes
 import server.bonds.routes as bonds_routes
@@ -257,6 +258,7 @@ include_member_router(app, audit_routes.router)
 include_member_router(app, company_routes.router)
 include_member_router(app, company_financial_routes.router)
 include_member_router(app, company_history_routes.router)
+include_member_router(app, backtest_routes.router)
 app.include_router(accounts_notifications.router)
 include_member_router(app, data_quality_routes.router)
 # Public on purpose: the home page's small summary (tests/test_landing_summary.py).

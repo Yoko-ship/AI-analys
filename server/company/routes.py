@@ -13,7 +13,6 @@ from fastapi import Request
 from fastapi.responses import Response
 from forecast_engine import build_forecast
 from functools import partial
-from technical_backtest import run_sma20_backtest
 from datetime import date
 from typing import Any, Literal
 import asyncio
@@ -31,7 +30,6 @@ import catalogue.snapshots as catalogue_snapshots
 import securities_catalog as securities_store
 import server.auth.access as auth_access
 import server.http as http
-import server.market.history as market_history
 import soliq_company
 import web_auth as identity
 import identity.users as identity_users
@@ -113,24 +111,6 @@ async def api_company_forecast_backtest(ticker: str, form: str = "NSBU",
     return http._json_safe({"ok": True, "ticker": ticker.strip().upper(), "standard": form,
                        "publication_dates": published_by_year,
                        **walk_forward_annual(annual, publication_dates=published_by_year)})
-
-
-@router.get("/api/company/{ticker}/technical-backtest")
-async def api_company_technical_backtest(
-    ticker: str, _: identity_users.WebUser = Depends(auth_access._require_pro),
-) -> dict[str, Any]:
-    """Run the disclosed technical rule against stored confirmed sessions only."""
-    ticker = ticker.strip().upper()
-    isin = await market_history._resolve_isin(ticker)
-    if not isin:
-        raise HTTPException(status_code=404, detail="ISIN not found")
-    isin = str(isin).upper()
-    history = await asyncio.get_running_loop().run_in_executor(
-        None, partial(catalogue_market_store.get_quote_history, [isin], 3650))
-    result = await asyncio.get_running_loop().run_in_executor(
-        None, partial(run_sma20_backtest, history.get(isin, [])))
-    return http._json_safe({"ok": True, "ticker": ticker, "isin": isin,
-                       "source": "stored confirmed exchange sessions", **result})
 
 
 # The most history one series request may ask for, in tickers x calendar days.
