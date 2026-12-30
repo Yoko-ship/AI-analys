@@ -6,6 +6,7 @@ import { intervalMinutes } from "../../../lib/chartIntervals.js";
 import { useBacktest } from "../Context.jsx";
 import { useLayers } from "../ui/Layers.jsx";
 import { still } from "../ui/motion.js";
+import { chartAxis } from "../model/format.js";
 import { eventsOn } from "../model/events.js";
 import { EventBadges } from "./EventBadges.jsx";
 import { priceSpec } from "./priceSpec.js";
@@ -30,6 +31,7 @@ export function PriceChart({ onHover, onZoom, resetToken, onReset, drawing }) {
   const events = React.useMemo(() => eventsOn(history, set.bars, { reports: shownKey.includes("reports"), dividends: shownKey.includes("dividends") }), [history, set.bars, shownKey]);
   const viewKey = `${state.ticker}|${set.interval}|${set.period}`;
   const bars = React.useMemo(() => set.bars.map((bar) => ({ ...bar, date: isoTime(bar.time, minutes) })), [set.bars, minutes]);
+  const axis = React.useMemo(() => chartAxis(set.bars.map((bar) => bar.time), lang, { hours: minutes }), [set.bars, lang, minutes]);
   const drawings = useChartDrawings({ ticker: state.ticker, adjustments: history.adjustments, bars, view: viewKey, lang,
     defaultMagnet: true, shortcuts: drawing ? DRAWING_KEYS : null, signedIn: Boolean(userId), apiFetch });
   const { pick, rootRef } = drawings;
@@ -74,7 +76,7 @@ export function PriceChart({ onHover, onZoom, resetToken, onReset, drawing }) {
       <div className={`bt-stage cdt-frame ${phone ? "is-compact" : ""}`} ref={drawings.rootRef} {...drawings.attributes}>
         {drawing && <ChartDrawingTools drawings={drawings} compact={phone} lang={lang} shortcuts={DRAWING_KEYS} />}
         <div className="cdt-stage" ref={stage} data-testid="bt-chart" data-markers={spec.series[0].markers.length}>
-          <LwCanvas spec={spec} height={height} lang={lang} viewKey={viewKey} initialView={view} resetToken={resetToken} explore={explore} drawing={drawings.canvas} pan={!drawings.state.tool}
+          <LwCanvas spec={spec} height={height} lang={lang} axis={axis} viewKey={viewKey} initialView={view} resetToken={resetToken} explore={explore} drawing={drawings.canvas} pan={!drawings.state.tool}
             aria-label={copy.chart.label(state.ticker)} onHover={(point) => onHover(point ? point.index : null)} onRange={onRange}
             overlay={events.length ? (layout) => <EventBadges events={events} layout={layout} /> : null} />
           <DrawingStatus drawings={drawings} lang={lang} colors={DRAWING_COLORS} />

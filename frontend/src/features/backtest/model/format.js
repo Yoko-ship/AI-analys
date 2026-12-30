@@ -39,6 +39,24 @@ export function dateText(time, lang, { hours = false, year = "2-digit" } = {}) {
   return date.toLocaleDateString(lang === "en" ? "en-GB" : "ru-RU", { timeZone: "UTC", day: "numeric", month: "short", year }) + clock;
 }
 
+/**
+ * Dates under a chart and at its crosshair, for LwCanvas. Uzbek only: browsers carry no
+ * Uzbek month names, and the chart would write Russian ones. As in the other languages, a
+ * new year is named by its number, a new month by its name and other candles by their day.
+ */
+export function chartAxis(times, lang, { hours = false } = {}) {
+  if (lang !== "uz") return null;
+  const names = new Map(), month = (date) => UZ_SHORT[date.getUTCMonth()];
+  let before = null;
+  for (const time of times) {
+    const date = new Date(time * 1000), day = `${date.getUTCDate()} ${month(date)}`;
+    const same = (from) => before && before.toISOString().slice(0, from) === date.toISOString().slice(0, from);
+    names.set(time, !before ? day : !same(4) ? String(date.getUTCFullYear()) : !same(7) ? month(date) : !hours || !same(10) ? day : `${two(date.getUTCHours())}:${two(date.getUTCMinutes())}`);
+    before = date;
+  }
+  return { tick: (time) => names.get(time) ?? null, title: (time) => dateText(time, lang, { hours, year: "numeric" }) };
+}
+
 /** «24.12.2026», for a day of the calendar. */
 export const dayText = (iso) => (iso ? iso.slice(0, 10).split("-").reverse().join(".") : "—");
 export const timeOf = (iso) => Date.parse(iso.length > 10 ? `${iso}Z` : `${iso}T00:00:00Z`) / 1000;
