@@ -117,7 +117,7 @@ export function Simulation({ address, onAddress, settings, onRetrySettings = nul
     // The keys of the time work again at once.
     else if (document.activeElement?.matches("input")) document.activeElement.blur();
   };
-  const quickSell = (pct) => { if (session.place({ ...orderOf(NEW_TICKET, close), side: "sell", amount: pct, bracket: null })) toast(words.sent.quick(pct)); };
+  const quickSell = (pct) => { if (session.place({ ...orderOf(NEW_TICKET, close), side: "sell", amount: pct, bracket: null })) toast(sim.orders.some(({ side, type }) => side === "buy" && type === "market") ? `${words.sent.quick(pct)}. ${words.sent.buying}` : words.sent.quick(pct)); };
   const withdraw = ({ id, pair }) => {
     const both = pair && sim.orders.filter((one) => one.pair === pair).length > 1;
     if (session.cancel(id)) toast(both ? words.sent.cancelledPair : words.sent.cancelled);

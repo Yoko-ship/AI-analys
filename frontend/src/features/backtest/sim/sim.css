@@ -149,7 +149,7 @@
   .sim-controls .bt-button:not(.sim-speed) + .bt-button:not(.sim-speed) { flex-grow: 1.7; padding-inline: 8px; white-space: nowrap; }
   .sim-waiting { position: absolute; }
   .sim-controls .bt-hint { flex: 1 1 100%; }
-  .sim-card { z-index: 21; max-height: none; right: 8px; left: 8px; width: auto; max-width: 340px; margin-left: auto; }
+  .sim-card { scroll-margin-block: calc(var(--topbar-height, 60px) + 8px) calc(var(--app-tabbar-h, 0px) + 84px); z-index: 21; max-height: none; right: 8px; left: 8px; width: auto; max-width: 340px; margin-left: auto; }
   .sim-card-buttons .bt-button { min-height: 44px; }
   .sim-table { padding: 12px; }
   .sim-end { padding: 14px 12px; }

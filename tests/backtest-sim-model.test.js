@@ -103,6 +103,13 @@ test("what happened on a day is said in words and flies to where it counts", () 
   assert.deepEqual(flightsOf(effects), [{ to: "position", quantity: 70 }, { to: "goal", amount: 200000 }, { to: "goal", amount: 5000, dividend: true }]);
 });
 
+test("a purchase filled in part and ended the same day promises nothing more", () => {
+  const say = (more) => plain(saidOf([{ kind: "partial", side: "buy", quantity: 100, of: 250 }, ...more], { copy: ru, lang: "ru", participationPct: 10 }));
+  assert.match(say([]), /Остаток исполнится в следующие дни/);
+  for (const more of [{ kind: "ended", reason: "stop" }, { kind: "short", side: "buy" }]) assert.doesNotMatch(say([more]), /исполнится/);
+  assert.match(say([{ kind: "ended", reason: "stop" }]), /Сработал стоп-лосс: остаток покупки снят/);
+});
+
 test("a report's card has no year or date in the hidden mode and says what is held", () => {
   const report = { kind: "report", period: "Q2", income: 2e11, income_kind: "total_income", net_income: 3e10, income_yoy: 12, net_income_yoy: -7 };
   const sim = step(place(simOf(), { side: "buy", type: "market", unit: "shares", amount: 100 }), day(100, { events: [report] }));

@@ -9,7 +9,7 @@ import { useLayers } from "../ui/Layers.jsx";
 import { isSeen } from "../ui/motion.js";
 import { useSim } from "./Context.jsx";
 import { SimValues } from "./SimValues.jsx";
-import { badgesOf, simSpec } from "./simSpec.js";
+import { badgesOf, simSpec, hasLine } from "./simSpec.js";
 import { DRAWINGS } from "./useGame.js";
 
 // Sixty days to begin with, and no more than these once there are more: then the oldest leave the view.
@@ -97,7 +97,7 @@ export function SimChart({ drawing, spotRef, children }) {
         <ul className="bt-legend">
           <li><i className="is-sma" />{words.chart.legend.sma}</li>
           {sim.quantity > 0 && <li><i className="is-average" />{words.chart.legend.average}</li>}
-          {sim.orders.some(({ price }) => price > 0) && <><li><i className="is-take" />{words.chart.legend.up}</li><li><i className="is-stop" />{words.chart.legend.down}</li></>}
+          {sim.orders.some(hasLine) && <><li><i className="is-take" />{words.chart.legend.up}</li><li><i className="is-stop" />{words.chart.legend.down}</li></>}
         </ul>
         {zoomed && <button type="button" className="bt-link is-accent" onClick={reset}>{copy.time.reset}</button>}
       </div>

@@ -526,6 +526,17 @@ for (const width of [320, 360, 390, 768, 1280]) {
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true });
 
+  test("a card that stops the time is in sight on a short phone", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await simulationApi(page, { days: { ...flatDays(30), 2: { ...flat(100), events: [report()] } }, length: 200 });
+    await openSimulation(page, FREE);
+    await page.getByTestId("sim-play").tap();
+    const go = page.getByTestId("sim-go"), bar = page.getByTestId("sim-bar");
+    await expect(go).toBeVisible();
+    await expect.poll(async () => (await go.boundingBox()).y + (await go.boundingBox()).height).toBeLessThanOrEqual((await bar.boundingBox()).y);
+    expect((await page.getByTestId("sim-card").boundingBox()).y).toBeGreaterThanOrEqual((await page.locator(".topbar, header").first().boundingBox()).height);
+  });
+
   test("the bar opens the order, sending closes it, the goal stays under the header while the chart is seen", async ({ page }) => {
     const api = await simulationApi(page, { days: flatDays(30), length: 200 });
     await openSimulation(page, FREE);
