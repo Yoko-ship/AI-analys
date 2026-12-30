@@ -22,7 +22,7 @@ export function createSimulation({ account, settings, past }) {
     settings, bars: past, start: past.length - 1, day: 0, rsi: rsiOf(past),
     cash: account.capital, pending: [], quantity: 0, average: 0,
     realized: 0, dividends: 0, fees: 0, tax: 0,
-    orders: [], trades: [], held: [[0, 0]], due: [], effects: [], nextId: 1, over: false,
+    orders: [], trades: [], held: [[0, 0]], due: [], perShare: { paid: 0, due: [] }, effects: [], nextId: 1, over: false,
   };
 }
 
@@ -123,7 +123,7 @@ function work(state, order, bar, room, rsiBefore) {
   if (order.type === "rsi") {
     if (!rsiMet(order, rsiBefore)) return 0;
     Object.assign(order, { type: "market", reason: "rsi" });
-    state.effects.push({ kind: "triggered", side: order.side, rsi: rsiBefore });
+    state.effects.push({ kind: "triggered", side: order.side, rsi: rsiBefore, above: order.above, level: order.rsi });
   }
   const fill = fillOf(order, bar, slippageOf(state));
   if (!fill) return 0;
@@ -167,6 +167,7 @@ function workOrders(state, bar, rsiBefore) {
 
 // ---- dividends
 
+const owed = (dividends) => dividends.reduce((sum, { net }) => sum + net, 0);
 const heldOn = (state, day) => state.held.reduce((quantity, [from, held]) => (from <= day ? held : quantity), 0);
 
 function payDividend(state, dividend) {
@@ -177,21 +178,30 @@ function payDividend(state, dividend) {
   state.effects.push({ kind: "dividend", amount: dividend.net });
 }
 
+const afterTax = ({ account }, sum) => sum * (1 - (account.dividendTaxPct || 0) / 100);
+const without = (dividends, id) => dividends.filter((dividend) => dividend.id !== id);
+
 function meetEvents(state, events) {
   for (const event of events || []) {
-    if (event.kind === "dividend") {
+    const { kind, id } = event;
+    if (kind === "dividend") {
       const quantity = heldOn(state, event.recordDay);
       const gross = quantity * event.amount;
-      if (quantity) state.due.push({ ...event, quantity, gross, net: gross * (1 - (state.account.dividendTaxPct || 0) / 100) });
-    } else if (event.kind === "payment") {
-      for (const dividend of state.due.filter(({ id }) => id === event.id)) payDividend(state, dividend);
-      state.due = state.due.filter(({ id }) => id !== event.id);
+      if (quantity) state.due.push({ ...event, quantity, gross, net: afterTax(state, gross) });
+      if (event.recordDay >= 0) state.perShare = { ...state.perShare, due: [...state.perShare.due, { id, net: afterTax(state, event.amount) }] };
+    } else if (kind === "payment") {
+      for (const dividend of state.due.filter((one) => one.id === id)) payDividend(state, dividend);
+      state.due = without(state.due, id);
+      state.perShare = { paid: state.perShare.paid + owed(state.perShare.due.filter((one) => one.id === id)), due: without(state.perShare.due, id) };
     }
   }
 }
 
-/** What the register of a dividend will bring: the shares held on its day. */
-export const entitled = (state, event) => state.due.find(({ id }) => id === event.id) || null;
+/** What a dividend already decided brings: { quantity, net, paid }, or null when none were held on the register's day. */
+export function dividendOf(state, { id, amount, recordDay }) {
+  const quantity = heldOn(state, recordDay);
+  return quantity ? { quantity, net: afterTax(state, quantity * amount), paid: !state.due.some((one) => one.id === id) } : null;
+}
 
 // ---- moves
 
@@ -217,7 +227,7 @@ export function finish(state) {
   const next = draftOf(state);
   if (next.quantity) sell(next, { type: "market", reason: "end" }, next.quantity, last(next.bars).close);
   for (const dividend of next.due) payDividend(next, dividend);
-  return { ...next, orders: [], due: [], pending: [], over: true };
+  return { ...next, orders: [], due: [], pending: [], perShare: { paid: next.perShare.paid + owed(next.perShare.due), due: [] }, over: true };
 }
 
 const ERRORS = {
@@ -279,14 +289,14 @@ export function cancel(state, id) {
   return { ...state, orders: state.orders.filter((order) => order !== found && !(found.pair && order.pair === found.pair)), effects: [] };
 }
 
-/** The plaques: capital, money, position and buy and hold since the start. */
+/** The plaques: capital, money, position, and buy and hold since the start, its dividends included as the reader's are. */
 export function standing(state) {
   const { close } = last(state.bars);
   const capital = capitalOf(state);
   return {
     capital, changePct: (capital / state.account.capital - 1) * 100, cash: state.cash, spendable: spendable(state), invested: state.quantity * close,
     profitPct: state.quantity ? (close / state.average - 1) * 100 : 0, profit: state.quantity * (close - state.average),
-    fixed: state.realized + state.dividends, buyHoldPct: (close / state.bars[state.start].close - 1) * 100,
+    fixed: state.realized + state.dividends, buyHoldPct: ((close + state.perShare.paid) / state.bars[state.start].close - 1) * 100,
   };
 }
 

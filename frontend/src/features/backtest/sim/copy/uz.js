@@ -1,0 +1,101 @@
+const sides = { buy: "sotib olish", sell: "sotish" };
+const compared = (above, level) => `RSI ${level} dan ${above ? "yuqori" : "past"} bo‘lganda`;
+
+export const uz = {
+  hiddenName: "Qog‘oz yashirilgan", hiddenNote: "oxirida bilib olasiz", day: (n) => `${n}-kun`, before: "boshlanishdan oldin",
+  ticket: {
+    title: "Buyurtma", side: "Tomon", buy: "Sotib olish", sell: "Sotish", type: "Turi",
+    types: { market: "Bozor", limit: "Limit", stop: "Stop", rsi: "RSI" },
+    price: { limit: { buy: "Bundan qimmatga olmaslik", sell: "Bundan arzonga sotmaslik" }, stop: { buy: "Narx shunga ko‘tarilganda olish", sell: "Narx shunga tushsa sotish" } },
+    toNow: (change) => `joriy narxga nisbatan ${change}`,
+    waits: { limit: { buy: "pasayishni kutadi", sell: "o‘sishni kutadi" }, stop: { buy: "yorib o‘tishda kirish", sell: "tushishdan himoya" } },
+    rsiWhen: "RSI(14) qachon", above: "yuqori", below: "past", rsiNow: "Hozir RSI", rsiUnknown: "RSI hali hisoblanmaydi: kunlar kam.",
+    rsiRule: "Har kuni yopilishda tekshiriladi, keyingi kuni bajariladi.", rsiMet: "Shart allaqachon bajarilgan: buyurtma keyingi kun ochilishida bajariladi.",
+    rsiThin: "Qog‘oz kam savdo qilinadi, RSI aldashi mumkin",
+    amount: "Miqdor", units: { pct: "%", shares: "dona", sum: "so‘m" }, unit: "Miqdor nimada", quick: "Ulush",
+    bracket: "Xaridga stop-loss va teyk-profit", stop: "Stop-loss", take: "Teyk-profit",
+    bracketHint: "Bajarilgach, olingan miqdorga ikkita buyurtma qo‘yiladi: biri ishlasa, ikkinchisi olinadi.",
+    row: { price: "Narx", atOpen: "Narx ≈ (ertaga ochilishda)", now: "Hozirgi narx", quantity: "Miqdor", gross: "Summa", fee: "Komissiya", days: "Taxminiy bajarilish muddati",
+      spend: "Yechiladi", left: "Pul qoladi", receive: "Olasiz", fix: "Qayd etasiz", rest: "Pozitsiyada qoladi" },
+    of: (n) => ` / ${n}`,
+    send: (side, n) => `${n} dona ${side === "buy" ? "sotib olish" : "sotish"}`,
+    kind: { limit: "limit", stop: "stop", rsi: (above, level) => `RSI ${above ? ">" : "<"} ${level}` },
+    keys: "Enter — yuborish",
+  },
+  sent: {
+    market: (side, n) => `Buyurtma qabul qilindi: ${n} dona ${sides[side]} — keyingi kun ochilishida bajariladi`,
+    priced: (type, price) => `«${type}» buyurtmasi ${price} so‘mga qo‘yildi — narxni kutadi`,
+    rsi: (side, above, level) => `Buyurtma qabul qilindi: ${compared(above, level)} ${sides[side]}`,
+    quick: (pct) => (pct === 100 ? "Butun pozitsiyani sotish — keyingi kun ochilishida" : `Pozitsiyaning ${pct}% ini sotish — keyingi kun ochilishida`),
+    cancelled: "Buyurtma bekor qilindi", cancelledPair: "Stop va teyk bekor qilindi",
+  },
+  happened: {
+    triggered: (now, side, above, level) => `RSI ${now}: «${compared(above, level)} ${sides[side]}» buyurtmasi ishladi.`,
+    partial: (side, n, of, pct) => `${of} donadan ${n} tasi ${side === "buy" ? "olindi" : "sotildi"}: bir kunda hajmning ${pct}% idan ko‘p olib bo‘lmaydi. Qolgani keyingi kunlarda bajariladi.`,
+    rejected: (side) => `Buyurtma bajarilmadi: ${side === "buy" ? "pul yetarli emas" : "qog‘oz yo‘q"}.`,
+    goal: (sum) => `Maqsadga erishildi: ${sum}`,
+  },
+  position: {
+    title: "Pozitsiya", none: "Pozitsiya yo‘q", empty: "Hozircha qog‘oz yo‘q. Sotib oling — miqdor, o‘rtacha narx va foyda shu yerda chiqadi.",
+    shares: "Qog‘ozlar", average: "O‘rtacha narx", value: "Qiymati", profit: "Hozirgi foyda", quick: "Sotish:", all: "Hammasi", sellPart: (pct) => (pct === 100 ? "Butun pozitsiyani sotish" : `Pozitsiyaning ${pct}% ini sotish`),
+    account: "hisob",
+  },
+  setup: {
+    title: "Qog‘oz va hisob", hidden: "Qog‘oz va sanalarni oxirigacha yashirish", lot: "Tasodifiy qog‘oz", lotNote: "Uni sayt tanlaydi, oxirida bilib olasiz", chosen: "Qog‘ozni o‘zim tanlayman", toLot: "Tasodifiysini qaytarish",
+    pause: "Hisobot va dividendlarda pauza", start: "Boshlash", starts: { "3y": "3 yil", "2y": "2 yil", "1y": "1 yil", random: "Tasodifiy" },
+    goal: "Maqsad: ishlab topish", restart: "Qaytadan boshlash", later: "Hisobning yangi shartlari «Qaytadan boshlash»dan keyin amal qiladi.",
+    summary: (security, capital) => `${security} · ${capital}`, hiddenShort: "yashirilgan",
+    keys: "Tugmalar: probel — pauza, → — keyingi kun, B / S — olish / sotish, Enter — buyurtmani yuborish.",
+    virtual: "Pul virtual, brokerlarga hech narsa yuborilmaydi.",
+  },
+  goal: { earned: "Ishlab topildi", target: (sum) => `maqsad ${sum}`, change: "Maqsadni o‘zgartirish", label: (earned, pct) => `Ishlab topildi: ${earned}, maqsadning ${pct}. Maqsadni o‘zgartirish` },
+  controls: {
+    label: "Vaqt", play: "Boshlash", pause: "Pauza", next: "Keyingi kun", speed: (n) => `Tezlik ${n}×`, hint: "Bozor buyurtmasi keyingi kun ochilishida bajariladi",
+    waiting: "Keyingi kun kutilmoqda…",
+  },
+  chart: {
+    label: "Simulyatsiya grafigi: bugungacha bo‘lgan kunlar", average: "o‘rtacha", stop: "stop", take: "teyk-profit", limit: "limit", stopLoss: "stop-loss",
+    legend: { sma: "SMA 50", average: "O‘rtacha xarid narxi", up: "Limit / teyk", down: "Stop", report: "Hisobot", dividend: "Dividendlar" }, rsi: "RSI(14)", events: "Grafikdagi hisobotlar va dividendlar",
+  },
+  plaques: {
+    label: "Hisob", capital: "Kapital", cash: "Pul", invested: (sum) => `qog‘ozlarda ${sum}`, waiting: (sum) => `${sum} keyinroq tushadi`, fixed: "Qayd etilgan", fixedNote: (dividends, fees) => `dividend ${dividends} · komissiya ${fees}`,
+    hold: "Sotib olib ushlash", holdNote: "boshlangan sanadan", left: "Qoldi", days: (n) => `${n} kun`, passed: (n) => `o‘tdi: ${n}`,
+  },
+  orders: {
+    title: "Faol buyurtmalar", none: "Faol buyurtmalar yo‘q", head: ["Buyurtma", "Turi", "Narx", "Hajm"], action: "Bekor qilish", buy: "Xarid", sell: "Sotuv", withBracket: "+ stop va teyk",
+    atOpen: "ochilishda", rsi: (above, level) => `RSI ${level} dan ${above ? "yuqori" : "past"}`, now: (value) => `hozir ${value}`, rest: (n) => `qoldiq ${n} dona`, ofMoney: "pulning", ofPosition: "pozitsiyaning",
+  },
+  history: {
+    title: "Bitimlar tarixi", none: "Hozircha bitim yo‘q", head: ["Sana", "Bitim", "Soni", "Narx", "Natija"], buy: "Xarid", sell: "Sotuv", part: "Qisman sotuv", dividend: "Dividendlar",
+    reasons: { market: "bozor", limit: "limit", stop: "stop", take: "teyk-profit", rsi: "RSI bo‘yicha", end: "tarix oxiri" }, stopLoss: "stop-loss", since: (change) => `shundan beri narx ${change}`,
+  },
+  card: {
+    report: "NSBU hisoboti chiqdi", dividend: "Dividendlar", paid: "Dividendlar tushdi", decided: "Qaror qabul qilindi", held: (n) => `Sizda ${n} dona bor. Ushlash yoki sotishni hal qiling`, none: "Pozitsiya yo‘q",
+    credited: (sum, n) => `${n} dona uchun +${sum} so‘m tushdi`, coming: (sum, n) => `${n} dona uchun +${sum} so‘m to‘lov kuni tushadi`, missed: "Qog‘oz pozitsiyada bo‘lmagan — dividend olinmadi", go: "Davom etish",
+  },
+  end: {
+    title: "Simulyatsiya tugadi", was: "Bu qog‘oz:", mine: "Sizning natijangiz", hold: "Sotib olib ushlash", strategy: "SMA 20/50 strategiyasi", counting: "hisoblanmoqda…", unknown: "hisoblab bo‘lmadi", again: "Qayta urinish",
+    better: "Siz «sotib olib ushlash»dan o‘zdingiz.", worse: "«Sotib olib ushlash» ko‘proq berdi.", equal: "«Sotib olib ushlash» bilan bir xil.",
+    sales: (n, won) => `Sotuvlar: ${n}, foydada — ${won}`, dividends: (sum) => `Dividendlar: ${sum}`, fees: (sum) => `Komissiya: ${sum}`,
+    note: "Uchala natija ham dividendlar bilan. Strategiyada komissiya, narx sirpanishi va hajm chegarasi siznikidek.",
+  },
+  trouble: {
+    start: "Simulyatsiyani boshlab bo‘lmadi", next: "Keyingi kun yuklanmadi",
+    offline: "Server bilan aloqa yo‘q. Internetni tekshirib, qayta urining — shu kundan davom etasiz.", offlineStart: "Server bilan aloqa yo‘q. Internetni tekshirib, qayta urining.",
+    failed: "Server javob bermadi. Birozdan keyin urining — hech narsa yo‘qolmadi.", many: "Ketma-ket so‘rovlar juda ko‘p. Bir daqiqa kutib, qayta urining.",
+    restart: ["Bu simulyatsiyani davom ettirib bo‘lmaydi", "U 30 kundan oldin ochilgan yoki shundan beri sayt yangilangan. Quyidagi bitimlar va hisob — oxirgi kun holatiga."],
+    restated: ["Bu qog‘oz narxlari qayta hisoblangan", "Simulyatsiya boshlangandan keyin split bo‘ldi, eski narxlar yangilariga mos emas. Qaytadan boshlang."],
+    short: ["Qog‘oz tarixi kam", "Simulyatsiya uchun savdo kunlari yetmaydi. Boshqa yoki tasodifiy qog‘ozni tanlang."],
+    thin: ["Qog‘oz deyarli savdo qilinmaydi", "Buyurtmalar deyarli bajarilmas edi. Boshqa yoki tasodifiy qog‘ozni tanlang."],
+    unknown: ["Birja ro‘yxatida bunday qog‘oz yo‘q", "Ro‘yxatdan yoki tasodifiy qog‘ozni tanlang."],
+    choose: "Boshqa qog‘oz tanlash", lot: "Tasodifiysini olish", settings: "Sozlamalar yuklanmadi. Aloqani tekshiring.",
+  },
+  tour: {
+    ticket: ["Buyurtma", "«Sotib olish» yoki «Sotish»ni tanlang. Yuborishdan oldin qancha yechilishi va qancha qolishi pastda ko‘rinadi."],
+    type: ["Buyurtma turi", "«Bozor» — keyingi kun ochilishida. «Limit» va «Stop» sizning narxingizni, «RSI» — haddan tashqari xarid yoki sotuvni kutadi."],
+    amount: ["Miqdor", "Foizda, donada yoki so‘mda. 25, 50 yoki 75% sotish — qisman: qolgani pozitsiyada qoladi."],
+    chart: ["Grafik", "Har kuni yangi sham, kelajak narxlari ko‘rinmaydi. Punktir — o‘rtacha narx va buyurtmalaringiz, doirachalar — hisobot va dividendlar."],
+    time: ["Vaqt", "«Boshlash» kunlarni ketma-ket ochadi, «Keyingi kun» — bittadan. Hisobot va dividendlarda pauza bo‘ladi."],
+    account: ["Hisob", "Kapital, bo‘sh pul va qayd etilgan foyda. Yonida — birinchi kuni oddiy xarid qancha bergan bo‘lardi."],
+  },
+};

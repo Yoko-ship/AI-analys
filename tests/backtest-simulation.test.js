@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { rsi } from "../frontend/src/lib/backtest/series.js";
-import { cancel, capitalOf, createSimulation, finish, goal, place, preview, standing, step } from "../frontend/src/lib/backtest/simulation.js";
+import { cancel, capitalOf, createSimulation, dividendOf, finish, goal, place, preview, standing, step } from "../frontend/src/lib/backtest/simulation.js";
 import { SETTINGS, close, walk } from "./backtest-history.js";
 
 const FREE = { capital: 1e6, feePct: 0, minFee: null, slippagePct: 0, liquidity: false, participationPct: 10, dividendTaxPct: null };
@@ -211,4 +211,32 @@ test("an order that cannot be sent says why", () => {
   assert.equal(why({ type: "rsi", above: false, rsi: 100 }), "Укажите RSI от 1 до 99");
   assert.equal(why({ amount: 0 }), "Укажите количество");
   assert.equal(place(state, { side: "sell", type: "market", unit: "pct", amount: 100 }), state);
+});
+
+test("what a dividend brings can be told on any later day: who held, how much, and whether it is paid", () => {
+  const dividend = { kind: "dividend", id: 1, amount: 10, yield: 5, recordDay: 1 };
+  let state = run(order(start({ dividendTaxPct: 10 }), { unit: "shares", amount: 100 }), [100]);
+  state = step(state, bar(100, { events: [dividend] }));
+  assert.deepEqual(dividendOf(state, dividend), { quantity: 100, net: 900, paid: false });
+  state = step(step(place(state, { side: "sell", type: "market", unit: "pct", amount: 100 }), bar(100)), bar(100, { events: [{ kind: "payment", id: 1 }] }));
+  assert.deepEqual(dividendOf(state, dividend), { quantity: 100, net: 900, paid: true });
+  assert.equal(dividendOf(state, { ...dividend, recordDay: 0 }), null, "the register was closed before the purchase");
+  assert.equal(dividendOf(state, { ...dividend, recordDay: -1 }), null);
+});
+
+test("buy and hold has its dividends too: what was paid on the way, and at the end what is still owed", () => {
+  const events = [{ kind: "dividend", id: 1, amount: 10, recordDay: 0 }, { kind: "dividend", id: 2, amount: 7, recordDay: -1 }, { kind: "dividend", id: 3, amount: 5, recordDay: 1 }];
+  let state = run(start(), [100, bar(120, { events })]);
+  close(standing(state).buyHoldPct, 20);
+  state = step(state, bar(120, { events: [{ kind: "payment", id: 1 }, { kind: "payment", id: 2 }] }));
+  close(standing(state).buyHoldPct, 30);
+  close(standing(finish(state)).buyHoldPct, 35);
+});
+
+test("an order set off by RSI says which one it was", () => {
+  const falling = [100, ...Array.from({ length: 20 }, (_, i) => 99 - i)];
+  let state = createSimulation({ account: FREE, settings: SETTINGS, past: falling.map((row) => bar(row)) });
+  state = step(order(state, { type: "rsi", above: false, rsi: 30 }), bar(80));
+  const [effect] = state.effects;
+  assert.deepEqual([effect.kind, effect.side, effect.above, effect.level], ["triggered", "buy", false, 30]);
 });

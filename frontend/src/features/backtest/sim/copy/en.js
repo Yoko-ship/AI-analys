@@ -1,0 +1,101 @@
+const sides = { buy: "buy", sell: "sell" };
+const compared = (above) => (above ? "above" : "below");
+
+export const en = {
+  hiddenName: "Security hidden", hiddenNote: "you will learn it at the end", day: (n) => `Day ${n}`, before: "before the start",
+  ticket: {
+    title: "Order", side: "Side", buy: "Buy", sell: "Sell", type: "Type",
+    types: { market: "Market", limit: "Limit", stop: "Stop", rsi: "RSI" },
+    price: { limit: { buy: "Buy at no more than", sell: "Sell at no less than" }, stop: { buy: "Buy when the price rises to", sell: "Sell if the price falls to" } },
+    toNow: (change) => `${change} from the current price`,
+    waits: { limit: { buy: "waits for a fall", sell: "waits for a rise" }, stop: { buy: "enters on a breakout", sell: "protects from a fall" } },
+    rsiWhen: "When RSI(14) is", above: "above", below: "below", rsiNow: "RSI is now", rsiUnknown: "RSI cannot be counted yet: too few days.",
+    rsiRule: "Checked at every close, filled the next day.", rsiMet: "The condition is already met: the order fills at the next day’s open.",
+    rsiThin: "This security is rarely traded, RSI may mislead",
+    amount: "Amount", units: { pct: "%", shares: "sh", sum: "UZS" }, unit: "Unit of the amount", quick: "Share",
+    bracket: "Stop-loss and take-profit with the purchase", stop: "Stop-loss", take: "Take-profit",
+    bracketHint: "Once filled, two orders are placed for what was bought: when one works, the other is withdrawn.",
+    row: { price: "Price", atOpen: "Price ≈ (at tomorrow’s open)", now: "Price now", quantity: "Quantity", gross: "Sum", fee: "Fee", days: "Fills in about",
+      spend: "You pay", left: "Money left", receive: "You receive", fix: "You lock in", rest: "Left in the position" },
+    of: (n) => ` of ${n}`,
+    send: (side, n) => `${side === "buy" ? "Buy" : "Sell"} ${n} sh`,
+    kind: { limit: "limit", stop: "stop", rsi: (above, level) => `RSI ${above ? ">" : "<"} ${level}` },
+    keys: "Enter sends it",
+  },
+  sent: {
+    market: (side, n) => `Order accepted: ${sides[side]} ${n} sh — fills at the next day’s open`,
+    priced: (type, price) => `${type} order placed at ${price} UZS — waiting for the price`,
+    rsi: (side, above, level) => `Order accepted: ${sides[side]} when RSI is ${compared(above)} ${level}`,
+    quick: (pct) => (pct === 100 ? "Sell the whole position — at the next day’s open" : `Sell ${pct}% of the position — at the next day’s open`),
+    cancelled: "Order cancelled", cancelledPair: "Stop and take cancelled",
+  },
+  happened: {
+    triggered: (now, side, above, level) => `RSI ${now}: the order “${sides[side]} when RSI is ${compared(above)} ${level}” has worked.`,
+    partial: (side, n, of, pct) => `${side === "buy" ? "Bought" : "Sold"} ${n} of ${of} sh: no more than ${pct}% of a day’s volume can be taken. The rest fills over the next days.`,
+    rejected: (side) => `The order was not filled: ${side === "buy" ? "not enough money" : "no shares"}.`,
+    goal: (sum) => `Goal reached: ${sum}`,
+  },
+  position: {
+    title: "Position", none: "No position", empty: "No shares yet. Buy some, and the quantity, average price and profit will be here.",
+    shares: "Shares", average: "Average price", value: "Value", profit: "Profit now", quick: "Sell:", all: "All", sellPart: (pct) => (pct === 100 ? "Sell the whole position" : `Sell ${pct}% of the position`),
+    account: "account",
+  },
+  setup: {
+    title: "Security and account", hidden: "Hide the security and dates until the end", lot: "A random security", lotNote: "The site picks it, you learn it at the end", chosen: "Choose the security myself", toLot: "Back to a random one",
+    pause: "Pause on reports and dividends", start: "Start from", starts: { "3y": "3 years", "2y": "2 years", "1y": "1 year", random: "Random" },
+    goal: "Goal: to earn", restart: "Start over", later: "The new account settings apply after “Start over”.",
+    summary: (security, capital) => `${security} · ${capital}`, hiddenShort: "hidden",
+    keys: "Keys: space pauses, → is the next day, B / S buy / sell, Enter sends the order.",
+    virtual: "The money is virtual, nothing is sent to brokers.",
+  },
+  goal: { earned: "Earned", target: (sum) => `goal ${sum}`, change: "Change the goal", label: (earned, pct) => `Earned ${earned}, ${pct} of the goal. Change the goal` },
+  controls: {
+    label: "Time", play: "Play", pause: "Pause", next: "Next day", speed: (n) => `Speed ${n}×`, hint: "A market order fills at the next day’s open",
+    waiting: "Waiting for the next day…",
+  },
+  chart: {
+    label: "Simulation chart: the days up to today", average: "average", stop: "stop", take: "take-profit", limit: "limit", stopLoss: "stop-loss",
+    legend: { sma: "SMA 50", average: "Average purchase price", up: "Limit / take", down: "Stop", report: "Report", dividend: "Dividends" }, rsi: "RSI(14)", events: "Reports and dividends on the chart",
+  },
+  plaques: {
+    label: "Account", capital: "Capital", cash: "Money", invested: (sum) => `in shares ${sum}`, waiting: (sum) => `${sum} arrives later`, fixed: "Locked in", fixedNote: (dividends, fees) => `dividends ${dividends} · fees ${fees}`,
+    hold: "Buy and hold", holdNote: "since the start", left: "Left", days: (n) => `${n} d`, passed: (n) => `passed ${n}`,
+  },
+  orders: {
+    title: "Active orders", none: "No active orders", head: ["Order", "Type", "Price", "Size"], action: "Cancel", buy: "Purchase", sell: "Sale", withBracket: "+ stop and take",
+    atOpen: "at the open", rsi: (above, level) => `RSI ${compared(above)} ${level}`, now: (value) => `now ${value}`, rest: (n) => `${n} sh left`, ofMoney: "of the money", ofPosition: "of the position",
+  },
+  history: {
+    title: "Trade history", none: "No trades yet", head: ["Date", "Trade", "Quantity", "Price", "Result"], buy: "Purchase", sell: "Sale", part: "Partial sale", dividend: "Dividends",
+    reasons: { market: "market", limit: "limit", stop: "stop", take: "take-profit", rsi: "by RSI", end: "end of history" }, stopLoss: "stop-loss", since: (change) => `price since then ${change}`,
+  },
+  card: {
+    report: "An NSBU report is out", dividend: "Dividends", paid: "Dividends credited", decided: "Decided", held: (n) => `You have ${n} sh. Decide whether to hold or sell`, none: "No position",
+    credited: (sum, n) => `+${sum} UZS credited for ${n} sh`, coming: (sum, n) => `+${sum} UZS for ${n} sh arrives on the payment day`, missed: "The share was not in the position — no dividends received", go: "Continue",
+  },
+  end: {
+    title: "The simulation is over", was: "It was", mine: "Your result", hold: "Buy and hold", strategy: "SMA 20/50 strategy", counting: "counting…", unknown: "could not be counted", again: "Try again",
+    better: "You beat “buy and hold”.", worse: "“Buy and hold” gave more.", equal: "The same as “buy and hold”.",
+    sales: (n, won) => `Sales: ${n}, in profit: ${won}`, dividends: (sum) => `Dividends: ${sum}`, fees: (sum) => `Fees: ${sum}`,
+    note: "All three results include dividends. The strategy has the same fee, slippage and volume limit as you.",
+  },
+  trouble: {
+    start: "The simulation did not start", next: "The next day did not load",
+    offline: "No connection to the server. Check the internet and try again: you will go on from this day.", offlineStart: "No connection to the server. Check the internet and try again.",
+    failed: "The server did not answer. Try a little later: nothing is lost.", many: "Too many requests in a row. Wait a minute and try again.",
+    restart: ["This simulation cannot go on", "It was opened over 30 days ago, or the site has been updated since. The trades and the account below are as of its last day."],
+    restated: ["The prices of this security were restated", "There was a split after the simulation began, and the old prices do not match the new ones. Start over."],
+    short: ["This security has little history", "There are not enough trading days for a simulation. Choose another security or a random one."],
+    thin: ["This security is hardly traded", "Orders would hardly ever fill. Choose another security or a random one."],
+    unknown: ["There is no such security on the exchange’s list", "Choose one from the list or a random one."],
+    choose: "Choose another security", lot: "Take a random one", settings: "The settings did not load. Check the connection.",
+  },
+  tour: {
+    ticket: ["Order", "Pick “Buy” or “Sell”. Below you see what you will pay and what will be left before you send it."],
+    type: ["Order type", "“Market” fills at the next day’s open. “Limit” and “Stop” wait for your price, “RSI” for an overbought or oversold share."],
+    amount: ["Amount", "In per cent, shares or UZS. Selling 25, 50 or 75% is a partial sale: the rest stays in the position."],
+    chart: ["Chart", "Each day is a new candle, future prices are not shown. The dashed lines are the average price and your orders, the circles are reports and dividends."],
+    time: ["Time", "“Play” runs the days one after another, “Next day” gives one. It pauses on reports and dividends."],
+    account: ["Account", "Your capital, free money and locked-in profit. Next to them is what a plain purchase on the first day would have given."],
+  },
+};
