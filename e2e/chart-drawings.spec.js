@@ -127,7 +127,7 @@ test("every tool of the reference is placed on the extended chart", async ({ pag
   await drawn(chart, count += 1);
   const status = page.getByTestId("drawing-status");
   await expect(status).toContainText(/\+[\d\s,]+ \(\+[\d,]+%\)/);
-  await expect(status).toContainText(/\d+ (бар|бара|баров)/);
+  await expect(status).toContainText(/\d+ (свеча|свечи|свечей)/);
   await page.locator(".pc-plot").screenshot({ path: testInfo.outputPath("tools-dark.png") });
   await page.evaluate(() => { for (const node of [document.documentElement, document.body]) node.dataset.theme = "light"; });
   await page.waitForTimeout(150);
@@ -290,6 +290,7 @@ test("drawing asks the server for nothing but to keep it, and leaves the view an
   await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.3);
   await page.mouse.wheel(0, -240);
   await page.waitForTimeout(200);
+  await expect.poll(() => asked.includes("/api/quotes/series")).toBe(true);   // the small charts of the lists load on their own
   const [from, to, count, requests] = [await range.getAttribute("data-from"), await range.getAttribute("data-to"), await bars(), asked.length];
 
   await pick(page, "trend");
@@ -299,7 +300,7 @@ test("drawing asks the server for nothing but to keep it, and leaves the view an
   await drag(page, chart, [0.3, 0.6], [0.5, 0.65], 12);
   await drawn(chart, 2);
   expect([await range.getAttribute("data-from"), await range.getAttribute("data-to"), await bars()]).toEqual([from, to, count]);
-  expect(asked.length).toBe(requests);
+  expect(asked.slice(requests)).toEqual([]);
 
   await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.12);
   await page.mouse.wheel(0, 240);

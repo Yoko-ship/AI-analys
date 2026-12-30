@@ -35,10 +35,10 @@ export function adjustedHint({ from, to, period }, lang) {
   if (!minutes) return t("Для этого периода включён дневной интервал", "Bu davr uchun kunlik interval yoqildi", "The daily interval is on for this period");
   const name = chartInterval(to).name;
   const [ru, uz, en] = SPANS[period] || SPANS["1m"];
-  const fewer = !intervalMinutes(from);
-  return t(`Интервал сменился на ${name[0]}: ${ru} ${fewer ? "дневных свечей слишком мало" : "таких свечей слишком много"}`,
-    `Interval ${name[1]} ga almashdi: ${uz} uchun ${fewer ? "kunlik shamlar juda kam" : "bunday shamlar juda ko‘p"}`,
-    `The interval is now ${name[2]}: ${en} has too ${fewer ? "few daily" : "many such"} candles`);
+  const fewer = !intervalMinutes(from), days = from === "D";
+  return t(`Интервал сменился на ${name[0]}: ${ru} ${fewer ? `${days ? "дневных" : "таких"} свечей слишком мало` : "таких свечей слишком много"}`,
+    `Interval ${name[1]} ga almashdi: ${uz} uchun ${fewer ? `${days ? "kunlik" : "bunday"} shamlar juda kam` : "bunday shamlar juda ko‘p"}`,
+    `The interval is now ${name[2]}: ${en} has too ${fewer ? `few ${days ? "daily" : "such"}` : "many such"} candles`);
 }
 
 export const wheelHint = (lang) => pick(lang)("Колесо меняет масштаб. Esc — прокрутка страницы",

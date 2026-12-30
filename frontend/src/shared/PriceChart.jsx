@@ -2,6 +2,7 @@ import React from "react";
 import LwCanvas from "../charts/LwCanvas.jsx";
 import { DRAW_MS } from "../charts/motion.js";
 import { toTime, uniqueByTime } from "../charts/lwCore.js";
+import { uzbekDay } from "../lib/dayMonth.js";
 import { placeEvents, placeSplits } from "../lib/chartEvents.js";
 import { leastMinutes } from "../lib/chartIntervals.js";
 import { priceSpread, timesText, usesLog } from "../lib/chartScale.js";
@@ -225,7 +226,7 @@ export function PriceChart({ ticker, name, history, loading, failed = false, onR
 
   const li = lang === "uz" ? 1 : lang === "en" ? 2 : 0;
   const locale = lang === "en" ? "en-US" : "ru-RU";
-  const dateText = (value) => new Date(`${String(value).slice(0, 10)}T00:00:00Z`).toLocaleDateString(locale, { timeZone: "UTC", year: "2-digit", month: "short", day: "numeric" });
+  const dateText = (value) => (lang === "uz" ? uzbekDay(String(value), { day: true, month: "short", year: true }) : new Date(`${String(value).slice(0, 10)}T00:00:00Z`).toLocaleDateString(locale, { timeZone: "UTC", year: "2-digit", month: "short", day: "numeric" }));
   const at = prefs.cursor && !drawing && hover && points[hover.index] ? hover.index : null;
   const reading = at ?? points.length - 1;
 
@@ -271,7 +272,7 @@ export function PriceChart({ ticker, name, history, loading, failed = false, onR
           onDaily: comparing ? null : () => view.openDaily(synthetic || custom ? null : price.place()) }}
         log={log} onLog={pickLog} prefs={prefs} onPref={(key) => setPrefs((now) => ({ ...now, [key]: !now[key] }))}
         share={() => ({ url: `${window.location.origin}${addressOf(shown)}`, title: `${ticker} | UZStock`, text: t(`График ${ticker}`, `${ticker} grafigi`, `${ticker} chart`) })}
-        onType={(key) => view.pickType(key, interval)} isFull={isFull} onFull={toggleFull} onHint={showHint} onExpand={onExpand}
+        onType={(key) => view.pickType(key, interval)} isFull={isFull} onFull={toggleFull} onHint={showHint} onExpand={onExpand} onTest={goTest}
         onStrategy={phone || (strategyBeside && beside && !isFull) ? null : goTest} />
 
       {scaleNote && !state && (
@@ -337,10 +338,10 @@ export function PriceChart({ ticker, name, history, loading, failed = false, onR
       {!failed && (
         <div className="pc-foot">
           <ChartPeriods returns={returns} active={price.active} onPick={pickPeriod} hintFor={price.periodHint} ticker={ticker} lang={lang} />
-          {/* On a phone it would cover the very drawing it speaks of. */}
-          {phone && <DrawingStatus drawings={drawings} lang={lang} />}
         </div>
       )}
+      {/* On the chart of a phone it would cover the very drawing it speaks of. */}
+      {phone && !failed && <DrawingStatus drawings={drawings} lang={lang} />}
       {phone && !isFull && strategy}
 
       {!isFull && (
@@ -363,7 +364,7 @@ export function PriceChart({ ticker, name, history, loading, failed = false, onR
           {minutes === 60 && !state && <p data-testid="chart-hourly-note">{hourlyNote(source, lang)}</p>}
           {minutes && minutes < 60 && !state && <p data-testid="chart-minute-note">{minuteNote(price.since, lang, source, price.market)}</p>}
           {steps && !state && <p data-testid="chart-steps-note">{t("Цена показана ступенями — между сделками она не менялась", "Narx pog‘onalar bilan ko‘rsatilgan — bitimlar orasida u o‘zgarmagan",
-            "The price is drawn as steps — between trades it did not move")}{quality?.reason ? ` — ${quality.reason}` : ""}.</p>}
+            "The price is drawn as steps — between trades it did not move")}{/* the server gives its reason in Russian only */}{lang === "ru" && quality?.reason ? ` — ${quality.reason}` : ""}.</p>}
           {(synthetic || type === "heikin_ashi") && !state && <p>{t("Расчётный вид по ценам закрытия выбранного периода; значения фигур синтетические и не являются ценами сделок.",
             "Tanlangan davr yopilish narxlari asosidagi hisobiy ko‘rinish; shakl qiymatlari sintetik va bitim narxlari emas.",
             "Calculated from the period's closes; figure values are synthetic and are not traded prices.")}</p>}

@@ -98,24 +98,20 @@ function applyPatternOverlay(series, overlay) {
 }
 
 /**
- * The switches behind the «Паттерны» button, for either toolbar. `variant`
- * picks the company chart's menu roles or the full-screen chart's menu items.
+ * The switches under «Паттерны» in the menu of a price chart.
  * Figures and candle models are read off daily candles. Where the chart shows
  * something else (`available` is false) picking one switches it on and opens those
  * with `onDaily`; it is null while a comparison is on, which has to go first.
  */
-function PatternMenuItems({ patternsOn, setPatternsOn, sensitivity, setSensitivity, available, onDaily = null, lang, variant }) {
+function PatternMenuItems({ patternsOn, setPatternsOn, sensitivity, setSensitivity, available, onDaily = null, lang }) {
   const t = (ru, uz, en) => (lang === "uz" ? uz : lang === "en" ? en : ru);
-  const cpc = variant === "cpc";
   // Two kinds of control in one menu, and they have to look different: three
   // independent switches (a tick each) and one choice of three (a dot). The
   // sensitivity only moves the ZigZag, so it is greyed while figures are off.
   const item = (key, label, checked, onClick, disabled = false, radio = false) => (
-    <button key={key} type="button" role={cpc ? (radio ? "menuitemradio" : "menuitemcheckbox") : undefined}
-      aria-checked={cpc ? checked : undefined} aria-pressed={cpc ? undefined : checked} disabled={disabled}
-      className={`pattern-menu-item ${cpc ? (checked ? "active" : "") : `ac-menu-item ${checked ? "on" : ""}`}`}
-      onClick={onClick}>
-      <span className={`pattern-menu-mark ${radio ? "is-radio" : "is-check"} ${checked ? "is-on" : ""}`} aria-hidden="true" />
+    <button key={key} type="button" role={radio ? "menuitemradio" : "menuitemcheckbox"} aria-checked={checked} disabled={disabled}
+      className={`pattern-menu-item pc-item ${checked ? "is-on" : ""}`} onClick={onClick}>
+      <i className={`pattern-menu-mark ${radio ? "is-radio" : "is-check"} ${checked ? "is-on" : ""}`} aria-hidden="true" />
       <span>{label}</span>
     </button>
   );

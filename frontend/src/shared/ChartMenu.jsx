@@ -11,7 +11,7 @@ const STOPS = "button:not(:disabled), input, a[href]";
  * gets the next. A press elsewhere and Esc close it, Esc back to the button. `home` is
  * the element in full screen: nothing outside it is visible then.
  */
-export function ChartMenu({ id, icon, label, value = null, open, onOpen, home = null, sheet, wide = false, disabled = false, children, closeLabel }) {
+export function ChartMenu({ id, icon, label, title = label, value = null, open, onOpen, home = null, sheet, wide = false, disabled = false, children, closeLabel }) {
   const isOpen = open === id;
   const buttonRef = React.useRef(null), panelRef = React.useRef(null);
   const [shift, setShift] = React.useState(0);
@@ -56,11 +56,11 @@ export function ChartMenu({ id, icon, label, value = null, open, onOpen, home = 
     stops[(stops.indexOf(document.activeElement) + step + stops.length) % stops.length]?.focus();
   };
   const panel = isOpen && (
-    <div className={`pc-menu ${wide ? "is-wide" : ""} ${sheet ? "is-sheet" : ""}`} ref={panelRef} role="group" aria-label={label}
+    <div className={`pc-menu ${wide ? "is-wide" : ""} ${sheet ? "is-sheet" : ""}`} ref={panelRef} role="group" aria-label={title}
       data-testid={`chart-menu-${id}`} style={sheet ? undefined : { transform: `translateX(${shift}px)` }} onKeyDown={onArrow}>
       {sheet && (
         <div className="pc-sheet-head">
-          <strong>{label}</strong>
+          <strong>{title}</strong>
           <button type="button" className="pc-sheet-close" aria-label={closeLabel} onClick={() => { onOpen(null); buttonRef.current?.focus({ preventScroll: true }); }}>✕</button>
         </div>
       )}

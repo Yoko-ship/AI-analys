@@ -168,6 +168,76 @@ test("a press finishes the opening at once, and reduced motion has none", async 
   await still.close();
 });
 
+test("a drag begun on the part not drawn yet moves the chart", async ({ page }) => {
+  await open(page, "/chart/UZTL");
+  await settled(page);
+  const range = page.getByTestId("chart-visible-range"), from = await range.getAttribute("data-from");
+  const box = await canvas(page).boundingBox(), y = box.y + box.height * 0.3;
+  await menu(page, "type").click();
+  await page.mouse.move(box.x + box.width * 0.6, y);
+  await page.evaluate(() => addEventListener("pointerdown", () => { window.pressedWhile = document.querySelectorAll(".lw-canvas[data-revealing]").length; }, { capture: true, once: true }));
+  await page.locator('[data-type="candle"]').evaluate((button) => new Promise((resolve) => {
+    new MutationObserver((_, seen) => { if (document.querySelector(".lw-canvas[data-revealing]")) { seen.disconnect(); resolve(); } })
+      .observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-revealing"] });
+    button.click();
+  }));
+  await page.mouse.down();
+  expect(await page.evaluate(() => window.pressedWhile)).toBe(1);
+  await page.mouse.move(box.x + box.width * 0.85, y, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(() => range.getAttribute("data-from")).not.toBe(from);
+});
+
+for (const [name, path] of SCREENS) {
+  test(`${name}: another width or height shows the same candles`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page, path, { events: false });
+    const range = page.getByTestId("chart-visible-range");
+    // Full screen has no line with the dates; there the count and the end speak for them.
+    const shown = async (dates = true) => {
+      await settled(page);
+      await page.waitForTimeout(300);
+      return [await canvas(page).getAttribute("data-visible-bars"), await canvas(page).getAttribute("data-at-end"),
+        ...(dates ? [await range.getAttribute("data-from"), await range.getAttribute("data-to")] : [])];
+    };
+    const through = async (what) => {
+      const before = await shown();
+      for (const width of [1000, 1300, 700, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        expect.soft(await shown(), `${what}: ${width}`).toEqual(before);
+      }
+      await page.getByTestId("chart-full").click();
+      expect.soft(await shown(false), `${what}: full screen`).toEqual(before.slice(0, 2));
+      await page.getByTestId("chart-full").click();
+      expect.soft(await shown(), `${what}: back from full screen`).toEqual(before);
+    };
+    await through("a year");
+    await expect(page.getByRole("button", { name: "Сбросить" })).toHaveCount(0);        // nobody has moved it
+    await period(page, "max").click();
+    await through("the whole history");
+    await period(page, "1y").click();
+    const box = await canvas(page).boundingBox(), y = box.y + box.height * 0.4;
+    await page.mouse.move(box.x + box.width * 0.5, y);
+    await page.mouse.move(box.x + box.width * 0.4, y);
+    await page.mouse.wheel(0, -300);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.7, y, { steps: 6 });
+    await page.mouse.up();
+    await page.mouse.move(5, 5);
+    await through("a view of the reader's own");
+  });
+}
+
+test("a long view leaves room in pixels after its last candle", async ({ page }) => {
+  await open(page, "/chart/UZTL", { events: false });
+  await period(page, "max").click();
+  await settled(page);
+  // The point that beats on the last price stands where that candle is.
+  const room = () => page.evaluate(() => document.querySelector(".lw-canvas-surface tr td:nth-child(2)").clientWidth - parseFloat(document.querySelector(".lw-pulse").style.left));
+  await expect.poll(room).toBeGreaterThan(28);
+  expect(await room()).toBeLessThan(60);
+});
+
 test("one menu at a time: another button, a press outside and Esc close it", async ({ page }) => {
   await open(page);
   const panels = page.locator('[data-testid^="chart-menu-"]');
@@ -184,6 +254,89 @@ test("one menu at a time: another button, a press outside and Esc close it", asy
   await page.keyboard.press("Escape");
   await expect(panels).toHaveCount(0);
   await expect(menu(page, "type")).toBeFocused();
+});
+
+test("the keyboard reaches every button of the chart, and Esc closes the topmost thing open", async ({ page }) => {
+  await mockPriceChart(page, { events: false });
+  await page.goto("/company/UZTL");
+  await settled(page);
+  await page.getByTestId("chart-interval").focus();
+  const reached = new Set();
+  for (let i = 0; i < 40; i += 1) {
+    reached.add(await page.evaluate(() => { const el = document.activeElement; return el.dataset.testid || (el.dataset.period && `period:${el.dataset.period}`) || el.className; }));
+    await page.keyboard.press("Tab");
+  }
+  for (const id of ["interval", "type", "indicators", "draw", "compare", "more", "full"]) expect([...reached], id).toContain(`chart-${id}`);
+  for (const key of PERIODS) expect([...reached], key).toContain(`period:${key}`);
+  expect([...reached].some((one) => /company-price-chart/.test(one)), "the chart itself").toBe(true);
+
+  await page.getByTestId("chart-full").focus();
+  await page.keyboard.press("Enter");
+  const shell = page.getByTestId("price-chart"), menu = page.getByTestId("chart-menu-draw");
+  await expect(shell).toHaveClass(/is-full/);
+  await page.getByTestId("chart-draw").focus();
+  await page.keyboard.press("Enter");
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(page.getByTestId("chart-draw")).toBeFocused();
+  await expect(shell).toHaveClass(/is-full/);
+  await page.keyboard.press("Escape");
+  await expect(shell).not.toHaveClass(/is-full/);
+});
+
+test("no price below zero is written on the ordinary scale", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.drawn = new Set();
+    const write = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) { window.drawn.add(String(text)); return write.call(this, text, ...rest); };
+  });
+  await open(page);
+  await page.getByTestId("chart-scale-note").getByRole("button", { name: "Обычная" }).click();
+  await expect(canvas(page)).toHaveAttribute("data-scale", "normal");
+  await page.waitForTimeout(400);
+  const written = await page.evaluate(() => [...window.drawn]);
+  expect(written.length).toBeGreaterThan(5);
+  expect(written.filter((text) => /^[-−–]\d/.test(text))).toEqual([]);
+});
+
+test("an open menu lies over the figures beside the chart", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await open(page);
+  await menu(page, "more").click();
+  await page.getByTestId("chart-patterns").click();
+  const under = await page.evaluate(() => {
+    const panel = document.querySelector(".pc-menu"), box = panel.getBoundingClientRect(), missed = [];
+    for (let x = box.left + 8; x < box.right - 8; x += 12) for (let y = box.top + 8; y < Math.min(innerHeight, box.bottom) - 8; y += 3) {
+      const top = document.elementFromPoint(x, y);
+      if (!panel.contains(top)) missed.push(top?.className);
+    }
+    return [...new Set(missed)];
+  });
+  expect(under).toEqual([]);
+});
+
+test("a new choice takes away what the last one said", async ({ page }) => {
+  await open(page);
+  await period(page, "1w").click();
+  await expect(page.getByTestId("chart-hint")).toContainText("30 минут");
+  await pickInterval(page, "W");
+  await expect(page.getByTestId("chart-hint")).toHaveCount(0, { timeout: 1000 });
+});
+
+test("in Uzbek the axis and the crosshair name Uzbek months", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.drawn = new Set();
+    const write = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) { window.drawn.add(String(text)); return write.call(this, text, ...rest); };
+  });
+  await open(page, "/uz/chart/UZTL", { language: "uz", events: false });
+  const box = await canvas(page).boundingBox();
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.4);
+  await page.waitForTimeout(200);
+  const words = await page.evaluate(() => [...window.drawn].filter((text) => /\p{L}/u.test(text)));
+  expect(words.some((text) => /(yan|fev|mart|apr|may|iyun|iyul|avg|sen|okt|noy|dek)/.test(text)), words.join()).toBe(true);
+  expect(words.filter((text) => /\p{Script=Cyrillic}/u.test(text))).toEqual([]);
 });
 
 test("up to three securities are compared, found by ticker or name, without volume or the logarithm", async ({ page }) => {
@@ -259,6 +412,17 @@ for (const touch of [false, true]) {
       await expect(chart, `${tool} removed`).toHaveAttribute("data-drawings", "0");
       await expect.poll(stored).toEqual([]);
     }
+    // Two points in one movement, for a channel its first two; the third press gives the width.
+    await menu(page, "draw").click();
+    await page.getByTestId("draw-tool-channel").click();
+    await drag([0.2, 0.3], [0.5, 0.35]);
+    await press([0.4, 0.5]);
+    await expect.poll(async () => (await stored())[0]?.points.length).toBe(3);
+    // Delete belongs to the drawing selected wherever in the chart the focus is; so does Esc.
+    await expect(chart).toHaveAttribute("data-selected-drawing", /./);
+    await period(page, "6m").click();
+    await page.keyboard.press("Delete");
+    await expect(chart).toHaveAttribute("data-drawings", "0");
     await context.close();
   });
 }
@@ -362,6 +526,33 @@ for (const width of [360, 390, 768, 1000, 1280, 1440]) for (const theme of ["lig
         await page.keyboard.press("Escape");
       }
     }
+    await context.close();
+  });
+}
+
+for (const height of [640, 844]) {
+  test(`on a phone ${height}px high what is said of a drawing, its colours and «Удалить» are on the screen`, async ({ browser, baseURL }) => {
+    const context = await browser.newContext({ baseURL, viewport: { width: 360, height }, hasTouch: true, isMobile: true, reducedMotion: "reduce" });
+    const page = await context.newPage();
+    await open(page, "/company/UZTL", { events: false });
+    const status = page.getByTestId("drawing-status"), chart = canvas(page);
+    const draw = async () => {
+      await menu(page, "draw").tap();
+      await page.getByTestId("draw-tool-trend").tap();
+      await expect(status).toBeInViewport({ ratio: 0.99 });
+      const box = await chart.boundingBox();
+      for (const [x, y] of [[0.3, 0.3], [0.6, 0.4]]) await page.touchscreen.tap(box.x + box.width * x, box.y + box.height * y);
+      await expect(chart).toHaveAttribute("data-selected-drawing", /./);
+      await expect(status).toBeInViewport({ ratio: 0.99 });
+      await status.getByRole("button", { name: "Удалить" }).tap();
+      await expect(chart).toHaveAttribute("data-drawings", "0");
+    };
+    // The toolbar right under the header of the site.
+    await menu(page, "draw").evaluate((button) => scrollBy(0, button.getBoundingClientRect().top - 70));
+    await draw();
+    await page.getByTestId("chart-full").tap();
+    await expect(page.getByTestId("price-chart")).toHaveClass(/is-full/);
+    await draw();
     await context.close();
   });
 }
