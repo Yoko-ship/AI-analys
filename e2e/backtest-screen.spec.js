@@ -343,3 +343,10 @@ test("without counts of deals the badge says there is no data, not nought", asyn
   await page.getByTestId("bt-level").click();
   await expect(page.locator(".bt-liquidity-rows li").last()).toHaveText("Сделок в деньнет данных");
 });
+
+test("an answer without what was asked for is a failure, not a broken page", async ({ page }) => {
+  await backtestApi(page);
+  for (const path of ["settings", "securities*", "history/*"]) await page.route(`**/api/backtest/${path}`, (route) => route.fulfill({ json: {} }));
+  await page.goto("/backtest?t=HMKB");
+  await expect(page.locator(".bt-page").getByRole("button", { name: "Повторить" }).first()).toBeVisible();
+});
