@@ -19,6 +19,12 @@ export function cellTint(value, values, goal) {
   return `color-mix(in srgb, var(--${good ? "success" : "danger"}) ${(FAINTEST + (DEEPEST - FAINTEST) * part).toFixed(0)}%, var(--panel))`;
 }
 
+/** «Покупка: SMA — период» may be said of both averages of a rule: such are told apart by their values. */
+export function named(list, textOf, lang) {
+  const texts = list.map(textOf);
+  return list.map(({ id, value }, i) => ({ id, text: texts.filter((text) => text === texts[i]).length > 1 ? `${texts[i]} (${numberText(value, lang)})` : texts[i] }));
+}
+
 function Choice({ label, value, options, onChange, testId }) {
   return <label className="bt-pick"><span>{label}</span><select value={value} data-testid={testId} onChange={(event) => onChange(event.target.value)}>{options.map(({ id, text }) => <option key={id} value={id}>{text}</option>)}</select></label>;
 }
@@ -49,7 +55,7 @@ function Grid({ grid, texts, onPick }) {
 export function Optimization() {
   const { state: { strategy, interval }, act, set, history, account, settings, copy, lang, toast } = useBacktest();
   const [picked, setPicked] = React.useState({ x: null, y: null, goal: "netPct" });
-  const options = React.useMemo(() => (strategy.hold ? [] : parameters(strategy)).map(({ id, text }) => ({ id, text: id === "maxHold" && intervalMinutes(interval) ? copy.opt.holdBars : text[lang] })), [strategy, interval, copy, lang]);
+  const options = React.useMemo(() => named(strategy.hold ? [] : parameters(strategy), ({ id, text }) => (id === "maxHold" && intervalMinutes(interval) ? copy.opt.holdBars : text[lang]), lang), [strategy, interval, copy, lang]);
   const known = (id) => options.some((option) => option.id === id);
   const x = known(picked.x) ? picked.x : options[0]?.id, y = known(picked.y) && picked.y !== x ? picked.y : options.find(({ id }) => id !== x)?.id;
   const { goal } = picked;

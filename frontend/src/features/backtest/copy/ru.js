@@ -92,7 +92,7 @@ export const ru = {
     report: "Отчёт НСБУ", published: "Опубликован", period: "Период", income: "Совокупный доход", revenue: "Выручка", insurance: "Доход от страхования", net: "Чистая прибыль",
     netYoy: "Прибыль к прошлому году", incomeYoy: "Доход к прошлому году",
     dividend: "Дивиденды", decision: "Дата решения", pay: "Период выплаты", amount: "На акцию", yield: "Доходность", inTest: "В бэктесте", counted: "учитываются", ignored: "выключены",
-    estimated: "дата примерная", split: (ratio) => `Сплит ${ratio}`, splitNote: "цены до этой даты пересчитаны", splitLetter: "С", dividendLetter: "Д", reportLetter: "E", date: "Дата",
+    estimated: "дата примерная", split: (ratio) => `Сплит ${ratio.replace(":", " к ")}`, splitNote: "цены до этой даты пересчитаны", splitLetter: "С", dividendLetter: "Д", reportLetter: "E", date: "Дата",
     periods: { 1: "I кв.", 2: "6 мес.", 3: "9 мес.", 4: "год" },
   },
 
@@ -113,6 +113,7 @@ export const ru = {
 
   report: { label: "Отчёт", overview: "Обзор", trades: "Сделки", reliability: "Надёжность", compare: "Сравнение" },
   verdict: {
+    unfilled: "Сигналы на покупку были, но купить не удалось: в эти дни бумагой почти не торговали.",
     none: "За период не было ни одного сигнала на покупку. Ослабьте условия или выберите другой период.",
     hold: ["«Купить и держать» за период: ", ", просадка до ", "."],
     earned: "Стратегия заработала ", lost: "Стратегия потеряла ", trades: (n) => ` за ${n} ${trades(n)} — `,

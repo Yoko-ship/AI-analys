@@ -13,8 +13,9 @@ export function eventsOn(history, bars, { reports, dividends }) {
   const first = isoOf(startOf(bars[0])), last = isoOf(bars.at(-1).time), days = bars.map((bar) => isoOf(bar.time));
   return all.filter((event) => event.date >= first).flatMap((event) => {
     const index = days.findIndex((day) => day >= event.date);
-    // A report later than the last trade stands on it; a later split has no price to explain yet.
-    if (index < 0 && (event.type === "split" || event.date < last)) return [];
+    // A report later than the last trade stands on it until there is another; a security
+    // that has stopped trading will have none, and a later split has no price to explain yet.
+    if (index < 0 && (event.type === "split" || history.halted || event.date < last)) return [];
     const bar = bars[index < 0 ? bars.length - 1 : index];
     return [{ ...event, key: `${event.type}:${event.date}`, time: bar.time }];
   });

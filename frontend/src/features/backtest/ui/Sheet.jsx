@@ -90,7 +90,7 @@ export function Sheet({ open, title, closeLabel, onClose, footer = null, childre
   };
 
   return createPortal(
-    <div className={`bt-layer ${shown ? "is-shown" : ""}`} data-sheet={name}>
+    <div className={`bt-layer ${shown ? "is-shown" : ""}`} data-sheet={name} data-uzt-skip="">
       <div className="bt-shade" ref={shade} onClick={onClose} data-testid="bt-shade" />
       <div className="bt-sheet" role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} ref={box} onKeyDown={onTab}
         style={{ "--bt-keyboard": `${keyboard}px` }} {...(inert ? { inert: "" } : null)}>

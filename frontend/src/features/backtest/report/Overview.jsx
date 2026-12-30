@@ -12,13 +12,13 @@ const same = (a, b) => Math.abs(a - b) < 0.05;                // what is written
 
 /** What the strategy earned and whether it beats buying and holding, in one sentence. */
 function Verdict() {
-  const { state, outcome: { stats, holdStats }, copy, lang } = useBacktest();
+  const { state, outcome: { result: run, stats, holdStats }, copy, lang } = useBacktest();
   const say = copy.verdict, figure = (value) => <b className={tone(value)}>{result(value, lang)}</b>;
   const ahead = stats.netPct >= holdStats.netPct;
   const mark = !stats.trades ? "" : stats.net > 0 ? (ahead ? "is-good" : "is-fair") : "is-bad";
   return (
     <p className={`bt-verdict ${mark}`} data-testid="bt-verdict"><i aria-hidden="true" />
-      <span>{!stats.trades ? say.none
+      <span>{!stats.trades ? (run.liquidity.wanted > 0 ? say.unfilled : say.none)
         : state.strategy.hold ? <>{say.hold[0]}{figure(stats.netPct)}{say.hold[1]}{figure(stats.maxDrawdownPct)}{say.hold[2]}</>
           : <>{stats.net >= 0 ? say.earned : say.lost}{figure(stats.netPct)}{say.trades(stats.trades)}
             {same(stats.netPct, holdStats.netPct) ? say.equal : ahead ? say.better : say.worse}{figure(holdStats.netPct)}{say.market(plain(stats.exposurePct, lang, 0))}{figure(stats.maxDrawdownPct)}.</>}</span></p>

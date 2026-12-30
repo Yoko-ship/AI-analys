@@ -6,6 +6,7 @@ import { Icon } from "../ui/Icon.jsx";
 import { dateText, duration, percent, plain, signedMoney } from "../model/format.js";
 import { tone } from "./tone.js";
 
+const REASON = 5;                     // the one column of words
 const two = (value) => Number(value.toFixed(2));
 const when = (time, minutes) => new Date(time * 1000).toISOString().slice(0, minutes ? 16 : 10).replace("T", " ");
 
@@ -23,7 +24,7 @@ export function Trades() {
     <>
       <div className="bt-scroll" tabIndex={0} role="region" aria-label={copy.report.trades}>
         <table className="bt-table" data-testid="bt-trades">
-          <thead><tr>{copy.trades.head.map((name, i) => <th key={i} scope="col">{name}</th>)}</tr></thead>
+          <thead><tr>{copy.trades.head.map((name, i) => <th key={i} scope="col" className={i === REASON ? "is-text" : ""}>{name}</th>)}</tr></thead>
           <tbody>{[...trades].reverse().map((trade) => (
             <tr key={trade.n}>
               <td>{trade.n}</td><td>{day(trade.entryTime)}</td><td>{price(trade.entryPrice)}</td><td>{day(trade.exitTime)}</td><td>{price(trade.exitPrice)}</td>

@@ -3,7 +3,7 @@ import { useBacktest } from "../Context.jsx";
 import { useBackground } from "../data/useBackground.js";
 import { Icon } from "../ui/Icon.jsx";
 import { useWidth } from "../ui/useWidth.js";
-import { amount, percent, plain, share } from "../model/format.js";
+import { amount, percent, plain, result, share } from "../model/format.js";
 import { Busy } from "./Notes.jsx";
 import { tone } from "./tone.js";
 
@@ -54,10 +54,10 @@ function Histogram({ histogram: { from, to, bins }, real }) {
 }
 
 export function MonteCarlo() {
-  const { outcome: { result, stats }, copy, lang } = useBacktest();
+  const { outcome: { result: run, stats }, copy, lang } = useBacktest();
   // The first set is always the same one, so that a link gives the same figures.
   const [seed, setSeed] = React.useState(1);
-  const input = React.useMemo(() => (stats.trades ? { equity: result.equity, seed } : null), [result, stats.trades, seed]);
+  const input = React.useMemo(() => (stats.trades ? { equity: run.equity, seed } : null), [run, stats.trades, seed]);
   const { result: found, busy, failed } = useBackground("monteCarlo", input);
   if (!stats.trades) return <p className="bt-empty">{copy.mc.none}</p>;
   if (failed) return <p className="bt-empty" role="alert">{copy.note.failedCalc}</p>;
@@ -72,9 +72,9 @@ export function MonteCarlo() {
     <div aria-busy={busy} data-testid="bt-mc">
       <p className="bt-hint">{copy.mc.lead}</p>
       <dl className="bt-tiles">{tiles.map(([name, value, color, note]) => <div key={name}><dt>{name}</dt><dd><b className={color}>{value}</b><small>{note}</small></dd></div>)}</dl>
-      <p className="bt-verdict is-fair"><i aria-hidden="true" /><span>{copy.mc.real(percent(found.real, lang), plain(found.rankPct, lang, 0))}{copy.mc[found.verdict]}</span></p>
+      <p className="bt-verdict is-fair"><i aria-hidden="true" /><span>{copy.mc.real(result(found.real, lang), plain(found.rankPct, lang, 0))}{copy.mc[found.verdict]}</span></p>
       <div className="bt-mc-charts">
-        <figure><figcaption>{copy.mc.fan}</figcaption><Fan bands={found.bands} real={result.equity.length === found.bands.p50.length ? result.equity : found.bands.p50} />
+        <figure><figcaption>{copy.mc.fan}</figcaption><Fan bands={found.bands} real={run.equity.length === found.bands.p50.length ? run.equity : found.bands.p50} />
           <ul className="bt-legend"><li><i className="is-fan-wide" />{copy.mc.most}</li><li><i className="is-fan-half" />{copy.mc.half}</li><li><i className="is-fan-middle" />{copy.mc.middle}</li><li><i className="is-fan-real" />{copy.mc.actual}</li></ul></figure>
         <figure><figcaption>{copy.mc.histogram}</figcaption><Histogram histogram={found.histogram} real={found.real} /></figure>
       </div>

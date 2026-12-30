@@ -110,6 +110,7 @@ export const uz = {
 
   report: { label: "Hisobot", overview: "Umumiy", trades: "Bitimlar", reliability: "Ishonchlilik", compare: "Taqqoslash" },
   verdict: {
+    unfilled: "Sotib olish signallari bo‘lgan, lekin sotib olib bo‘lmadi: o‘sha kunlari qog‘oz deyarli savdo qilinmagan.",
     none: "Bu davrda sotib olish uchun birorta signal bo‘lmagan. Shartlarni yumshating yoki boshqa davr tanlang.",
     hold: ["«Sotib olib ushlab turish» davr uchun: ", ", pasayish ", " gacha."],
     earned: "Strategiya natijasi ", lost: "Strategiya zarari ", trades: (n) => `, ${n} bitim — `,

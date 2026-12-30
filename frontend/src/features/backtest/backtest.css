@@ -50,6 +50,11 @@
 .bt-tag { display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: 6px; background: var(--warning-light); color: var(--bt-warn); font-size: 11px; font-weight: 500; }
 .bt-count { min-width: 18px; padding: 1px 5px; border-radius: 9px; background: var(--accent-light); color: var(--accent); font-size: 11px; font-weight: 600; text-align: center; }
 :is(.bt-page, .bt-layer) :is(input:not([type=checkbox]), select) { width: 100%; min-width: 0; min-height: 38px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--bt-field); color: var(--text); font-family: inherit; font-size: 13px; font-weight: 500; line-height: 1.3; box-shadow: none; }
+:is(.bt-page, .bt-layer) select { padding-right: 28px; appearance: none; text-overflow: ellipsis; cursor: pointer; }
+/* The site's dark theme paints every field with !important; the arrow and the switch are drawn over it. */
+html[data-theme] body :is(.bt-page, .bt-layer, .bt-layer.is-shown) select { background: linear-gradient(45deg, transparent 50%, var(--muted) 50%) right 15px center / 5px 5px no-repeat, linear-gradient(-45deg, transparent 50%, var(--muted) 50%) right 10px center / 5px 5px no-repeat, var(--bt-field) !important; }
+html[data-theme] body .bt-row .bt-switch.bt-switch { border: 0 !important; background: color-mix(in srgb, var(--text) 24%, transparent) !important; }
+html[data-theme] body .bt-row .bt-switch.bt-switch:checked { background: var(--accent) !important; }
 :is(.bt-page, .bt-layer) :is(input, select):hover { border-color: var(--border-hover); }
 :is(.bt-page, .bt-layer) option { background: var(--panel-elevated); color: var(--text); }
 .bt-number { position: relative; display: block; width: 92px; }
@@ -60,9 +65,8 @@
 .bt-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 46px; }
 .bt-row label { color: var(--text-secondary); font-size: 13px; line-height: 1.35; }
 .bt-row.is-sub { padding-left: 14px; border-left: 2px solid var(--border); }
-.bt-switch { flex: 0 0 auto; position: relative; width: 42px; height: 24px; margin: 0; border-radius: 12px; appearance: none; background: color-mix(in srgb, var(--text) 18%, transparent); cursor: pointer; transition: background .2s; }
+.bt-switch { flex: 0 0 auto; position: relative; width: 42px; height: 24px; margin: 0; border-radius: 12px; appearance: none; cursor: pointer; transition: background .2s; }
 .bt-switch::before { content: ""; position: absolute; inset: 3px auto auto 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .3); transition: transform .2s var(--bt-curve); }
-.bt-switch:checked { background: var(--accent); }
 .bt-switch:checked::before { transform: translateX(18px); }
 
 /* One of a few */
@@ -116,6 +120,7 @@
 .bt-picked { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 12px; background: var(--accent-light); }
 .bt-logo { flex: 0 0 auto; display: grid; place-items: center; width: 34px; height: 34px; overflow: hidden; border-radius: 9px; }
 .bt-logo :is(img, .chip-logo-fallback) { width: 100%; height: 100%; margin: 0; border-radius: inherit; object-fit: contain; }
+.bt-logo .chip-logo-fallback { font-size: 12.5px; }
 .bt-option-name { flex: 1 1 0; display: grid; gap: 2px; min-width: 0; }
 .bt-option-name b { font-size: 13px; font-weight: 600; }
 .bt-option-name small, .bt-option-price small { overflow: hidden; color: var(--muted); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
@@ -239,6 +244,7 @@
 .bt-liquidity-sum { padding-top: 12px !important; border-top: 1px solid var(--border); font-size: 13px; line-height: 1.5; }
 .bt-liquidity-sum small { display: block; color: var(--muted); font-size: 12px; }
 .bt-liquidity .bt-popover { width: 350px; }
+.bt-time .bt-popover { max-width: none; }
 .bt-sheet-body > .bt-liquidity-rows { margin: 14px 0; }
 .bt-level-word { color: var(--text); }
 .bt-notes { display: grid; gap: 6px; }
@@ -253,7 +259,9 @@
 .bt-tool:hover { border-color: var(--border-hover); background: var(--bt-field); }
 .bt-tool:is([aria-expanded=true], [aria-pressed=true]) { border-color: var(--accent); background: var(--accent-light); color: var(--accent); }
 .bt-tool:disabled { opacity: .5; cursor: default; }
-.bt-values { display: flex; flex-wrap: wrap; gap: 2px 12px; min-height: 18px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.bt-values { display: flex; flex-wrap: wrap; gap: 2px 12px; min-height: 18px; align-content: start; color: var(--muted); font-size: 12px; line-height: 1.5; }
+/* Room for the second line it may need, so that the chart stays under the pointer. */
+@media (max-width: 1420px) { .bt-values { min-height: 38px; } }
 .bt-values b { color: var(--text); font-weight: 500; }
 .bt-stage { position: relative; }
 .bt-stage .cdt-stage { min-height: 0; }
@@ -300,6 +308,7 @@
 .bt-tabs button:focus-visible { outline-offset: -4px; }
 .bt-tabs > i { position: absolute; bottom: -1px; left: 0; height: 2px; border-radius: 1px; background: var(--accent); transition: transform .35s var(--bt-curve), width .35s var(--bt-curve); }
 .bt-tabpanel { display: grid; gap: 14px; padding: 16px; animation: bt-appear .35s var(--bt-curve); }
+.bt-tabpanel > :is(.bt-seg, .bt-button), .bt-tabpanel > div > .bt-button { justify-self: start; }
 .bt-tabpanel > *, .bt-tabpanel > div > * { min-width: 0; }
 .bt-tabpanel > div:not([class]), .bt-tabpanel > div.is-busy { display: grid; gap: 14px; }
 @keyframes bt-appear { from { opacity: 0; } }
@@ -337,7 +346,7 @@
 .bt-figures td { padding-left: 12px; font-weight: 500; text-align: right; white-space: nowrap; }
 .bt-scroll { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
 .bt-table { width: 100%; border-collapse: collapse; font-size: 12.5px; line-height: 1.4; }
-.bt-table :is(th, td) { padding: 9px 10px; border-bottom: 1px solid var(--border); font-weight: 400; text-align: right; white-space: nowrap; }
+.bt-table :is(th, td) { padding: 9px 8px; border-bottom: 1px solid var(--border); font-weight: 400; text-align: right; white-space: nowrap; }
 .bt-table thead th { color: var(--muted); font-size: 12px; font-weight: 500; }
 .bt-table :is(th, td):first-child, .bt-table .is-text { text-align: left; }
 .bt-table small { display: block; color: var(--muted); font-size: 11.5px; }
@@ -434,9 +443,9 @@
   .bt-join button { min-height: 36px; }
   .bt-grid button { min-height: 44px; }
   .bt-row { min-height: 54px; }
-  .bt-pills { gap: 6px; }
-  .bt-pills-gap { flex-basis: 100%; width: 100%; height: 0; margin: 0; }
-  .bt-pills button { flex: 1 0 44px; font-size: 14px; }
+  .bt-pills { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .bt-pills-gap { display: none; }
+  .bt-pills button { font-size: 14px; }
   .bt-options { max-height: 44dvh; }
   .bt-chart-card { padding: 14px 12px; border-radius: 14px; }
   .bt-tool.is-iconic { width: 44px; justify-content: center; padding: 0; }
@@ -451,6 +460,7 @@
   .bt-tiles b { font-size: 18px; }
   .bt-insights, .bt-mc-charts, .bt-picks { grid-template-columns: minmax(0, 1fr); }
   .bt-seg { display: flex; }
+  .bt-tabpanel > .bt-seg { justify-self: stretch; }
   .bt-tabpanel > .bt-seg button { flex: 1 1 0; padding: 6px 8px; }
   .bt-toast { bottom: calc(84px + env(safe-area-inset-bottom)); }
   .bt-phone-bar { position: fixed; z-index: 60; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border-hover); background: var(--panel-elevated); box-shadow: 0 -8px 24px rgb(0 0 0 / .12); }

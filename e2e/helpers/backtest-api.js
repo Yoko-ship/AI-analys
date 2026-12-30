@@ -21,7 +21,7 @@ const everyNth = (n) => DAYS.filter((_, i) => i % n === 0);
 const SHARES = [
   share("HMKB", "Hamkorbank", "banks", "Банки", 11, { dividends: [dividend("2025-06-17", "2025-06-12", "2025-08-15", 42), dividend("2026-06-16", "2026-06-11", "2026-08-14", 51)] }),
   share("SQBN", "Sanoatqurilishbank", "banks", "Банки", 23, { trades: 9, quantity: 3e4, level: 2 }, { price: 12, drift: .0002 }),
-  share("URTS", "O‘zRTXB", "exchange", "Биржа", 5, { adjustments: [{ date: "2025-11-25", factor: 0.2, kind: "split", ratio: 5 }] }, { price: 9000, drift: .0008 }),
+  share("URTS", "O‘zRTXB", "exchange", "Биржа", 5, { adjustments: [{ ex_date: "2025-11-25", factor: 0.2, kind: "split", ratio: 5 }] }, { price: 9000, drift: .0008 }),
   share("UZMK", "O‘zmetkombinat", "metals", "Металлургия", 31, { trades: 4, quantity: 900, level: 1 }, { price: 4200 }),
   share("THIN", "Kam savdo", "leasing", "Лизинг", 47, { days: everyNth(9), trades: 1, quantity: 40, level: 1 }),
   share("GONE", "Ketgan zavod", "metals", "Металлургия", 53, { days: DAYS.slice(0, 1100), halted: true, last_trade: DAYS[1099], level: 1 }),

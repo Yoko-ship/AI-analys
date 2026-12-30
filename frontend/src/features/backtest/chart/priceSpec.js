@@ -6,8 +6,8 @@ import { amount, percent, plain } from "../model/format.js";
 import { levelsOf, panesOf, usedBy } from "./shown.js";
 
 // Told apart on both themes; the average volume is the specification's yellow.
-const LINES = ["#d9a531", "#3f8fe8", "#e0803a", "#a070e0", "#2aa8a8"];
-const BAND = "#8a94a6", LONG = "#4aa3d8", AVERAGE = "#d9a531";
+const LINES = ["#d9a531", "#3f8fe8", "#e0803a", "#a070e0", "#d64f9a"];
+const BAND = "#8a94a6", LONG = "#2aa8a8", AVERAGE = "#d9a531";
 const PANE_COLOR = { rsi: "#a070e0", stk: "#2aa8a8", macd: "#3f8fe8", macds: "#e0803a" };
 export const PANE_HEIGHT = { vol: 84, rsi: 92, macd: 92, stoch: 92 };
 

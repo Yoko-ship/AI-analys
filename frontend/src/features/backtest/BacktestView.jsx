@@ -82,7 +82,7 @@ function Screen({ lang, copy, apiFetch, userId, onSignIn, logos }) {
   const simulating = state.mode === "sim";
   const onAddress = React.useCallback((patch) => { if (patch.ticker) act({ type: "ticker", ticker: patch.ticker }); }, [act]);
   return (
-    <main className="bt-page" data-testid="bt-page">
+    <main className="bt-page" data-testid="bt-page" data-uzt-skip="">
       <header className="bt-head">
         <div><h1>{copy.title}</h1><p>{copy.lead}</p></div>
         <div className="bt-head-actions">

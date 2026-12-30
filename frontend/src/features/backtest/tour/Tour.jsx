@@ -112,7 +112,7 @@ function Overlay({ steps, onEnd, copy }) {
   }, [go, onEnd]);
 
   return createPortal(
-    <div className={`bt-tour ${ready ? "is-ready" : ""}`} data-testid="bt-tour" data-step={step.id}>
+    <div className={`bt-tour ${ready ? "is-ready" : ""}`} data-testid="bt-tour" data-step={step.id} data-uzt-skip="">
       <div className="bt-tour-hole" style={place?.hole} />
       <div className="bt-tour-arrow" style={place?.arrow} aria-hidden="true"><svg viewBox="0 0 44 44" fill="none"><path d="M22 4v30M10 23l12 13 12-13" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" /></svg></div>
       <div className="bt-tour-tip" ref={tip} role="dialog" aria-modal="true" aria-labelledby="bt-tour-title" aria-describedby="bt-tour-text" style={place?.tip}>
