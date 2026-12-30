@@ -15,6 +15,8 @@ const VIEW_PATHS = {
   catalog: "/catalog",
   companyCompare: "/compare",
   news: "/news",
+  // Its settings, the mode included, live in the query string (features/backtest).
+  backtest: "/backtest",
   feedback: "/feedback",
   // Commercial-bank exchange rates — reached from the «Рынок» drop-down and
   // the CBU strip on the board, not from the top-level nav row.

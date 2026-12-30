@@ -16,7 +16,7 @@ const WRAPPED = Symbol.for("uzstock.guestAccess");
 // Screens that show market data only. A screen missing from this list asks for
 // an account, so a new personal one is never opened by accident.
 const GUEST_VIEWS = new Set(["market", "heatmap", "issuers", "company", "chart", "bond", "companyCompare",
-  "bankfx", "news", "newsArticle", "announcementArticle", "feedback"]);
+  "bankfx", "news", "newsArticle", "announcementArticle", "feedback", "backtest"]);
 
 export function guestView(view) {
   return GUEST_VIEWS.has(view);

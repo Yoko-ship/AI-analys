@@ -74,8 +74,11 @@ test("the landing entry does not eagerly load large feature views", () => {
   visit(path.join(root, "App.jsx"));
   for (const view of ["market/MarketView", "news/News", "company/CompanyPage",
     "catalog/CatalogView", "charts/AdvancedChart", "bonds/Bonds", "portfolio/PortfolioView",
-    "research/AnalysisWorkspace", "research/ComparisonWorkspace", "comparison/CompanyComparison"]) {
-    assert.ok(!loaded.has(path.join(root, `features/${view}.jsx`)), `${view} should load when opened`);
+    "research/AnalysisWorkspace", "research/ComparisonWorkspace", "comparison/CompanyComparison",
+    "backtest/BacktestView", "backtest/sim/index"]) {
+    const file = path.join(root, `features/${view}.jsx`);
+    assert.ok(fs.existsSync(file), `${view} is gone: name the file it moved to`);
+    assert.ok(!loaded.has(file), `${view} should load when opened`);
   }
 });
 

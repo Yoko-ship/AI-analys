@@ -85,6 +85,11 @@ _STATIC_PAGES: dict[str, tuple[str, str]] = {
         "Курсы покупки и продажи доллара, евро и рубля в коммерческих банках Узбекистана "
         "и официальный курс ЦБ.",
     ),
+    "/backtest": (
+        "Бэктест стратегий на акциях Узбекистана | UZStock",
+        "Проверьте торговую стратегию на истории акций Ташкентской фондовой биржи: сделки, доходность, "
+        "просадка и сравнение с «купить и держать». Есть симуляция торговли.",
+    ),
     "/feedback": (
         "Обратная связь | UZStock",
         "Сообщите об ошибке, предложите улучшение или задайте вопрос команде UZStock. "
@@ -121,6 +126,11 @@ _STATIC_PAGES_UZ: dict[str, tuple[str, str]] = {
         "O‘zbekiston banklaridagi valyuta kurslari | UZStock",
         "Tijorat banklarida dollar, yevro va rublning sotib olish va sotish kurslari hamda "
         "Markaziy bankning rasmiy kursi.",
+    ),
+    "/backtest": (
+        "O‘zbekiston aksiyalarida strategiyalar bektesti | UZStock",
+        "Savdo strategiyasini Toshkent fond birjasi aksiyalari tarixida tekshiring: bitimlar, daromadlilik, "
+        "pasayish va «sotib olib ushlab turish» bilan solishtirish. Savdo simulyatsiyasi ham bor.",
     ),
     "/feedback": (
         "Fikr-mulohaza | UZStock",

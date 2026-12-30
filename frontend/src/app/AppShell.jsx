@@ -9,7 +9,7 @@ const say = (language, ru, uz, en) => (language === "en" ? en : language === "uz
 // account open from «Ещё», so that tab stays lit while they are on screen.
 const MARKET_VIEWS = ["market", "company", "chart", "bond"];
 const NEWS_VIEWS = ["news", "newsArticle", "announcementArticle"];
-const MORE_VIEWS = ["heatmap", "issuers", "bankfx", "companyCompare", "catalog", "profile", "auth", "feedback"];
+const MORE_VIEWS = ["heatmap", "issuers", "bankfx", "companyCompare", "catalog", "backtest", "profile", "auth", "feedback"];
 
 export function appTabOf(view, moreOpen = false) {
   if (moreOpen || MORE_VIEWS.includes(view)) return "more";
@@ -87,6 +87,7 @@ export function AppMoreSheet({ language, user, canAccessCatalog, theme, onToggle
     ["bankfx", say(language, "Курсы валют в банках", "Banklarda valyuta kurslari", "Bank exchange rates")],
     ["issuers", say(language, "Эмитенты", "Emitentlar", "Issuers")],
     ["companyCompare", say(language, "Сравнение компаний", "Kompaniyalarni solishtirish", "Compare companies")],
+    ["backtest", say(language, "Бэктест стратегий", "Strategiyalar bektesti", "Strategy backtest")],
     ...(canAccessCatalog ? [["catalog", say(language, "Каталог отчётов", "Hisobotlar katalogi", "Report catalog")]] : []),
   ];
   const account = [
