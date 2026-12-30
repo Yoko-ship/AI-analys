@@ -1,5 +1,6 @@
 // The grid of «Оптимизация» (§6а): one backtest for each pair of values around the current ones.
-import { copy, say } from "./copy.js";
+import { intervalMinutes } from "../chartIntervals.js";
+import { copy, numberText, say } from "./copy.js";
 import { simulate } from "./engine.js";
 import { INDICATORS, OPERATORS, operandText } from "./indicators.js";
 import { statistics } from "./stats.js";
@@ -19,6 +20,7 @@ const RISKS = {
   partGain: { text: copy("Частичная фиксация: при росте, %", "Qisman sotish: o‘sish, %", "Partial take: at a gain of, %"), range: [0, 5, 8, 10, 15, 20, 30, 40] },
   partPct: { text: copy("Частичная фиксация: продать, %", "Qisman sotish: ulush, %", "Partial take: sell, %"), range: [0, 20, 30, 40, 50, 60, 70, 80] },
 };
+const HOLD_CANDLES = copy("Держать до, свечей", "Ushlab turish, sham", "Hold up to, candles");
 const LANGS = ["ru", "uz", "en"];
 const inEach = (write) => copy(...LANGS.map(write));
 
@@ -35,9 +37,32 @@ function ruleParameters(strategy) {
   })));
 }
 
-/** What can be searched in a strategy: [{ id, text, value, … }]. */
-export const parameters = (strategy) => [...ruleParameters(strategy),
-  ...Object.entries(RISKS).map(([id, { text }]) => ({ id, text, value: strategy[id] || 0, risk: true }))];
+const CONDITION = copy("условие", "shart", "condition");
+const PLACES = { left: copy("слева", "chapda", "left"), right: copy("справа", "o‘ngda", "right") };
+
+/** What tells one parameter from another of the same text: its value, then its condition, then its side of it. */
+function details({ id, value }, lang) {
+  const [, index, where] = id.split(".");
+  return [numberText(value, lang), `${say(CONDITION, lang)} ${Number(index) + 1}`, say(PLACES[where], lang)];
+}
+
+/** Adds to equal texts as many details as it takes for each to be the only one. */
+function distinct(list) {
+  const textsIn = (lang) => {
+    let texts = list.map(({ text }) => text[lang]);
+    for (let count = 1; count <= 3; count += 1) {
+      const now = texts;
+      texts = now.map((text, i) => (now.indexOf(text) === now.lastIndexOf(text) ? text : `${list[i].text[lang]} (${details(list[i], lang).slice(0, count).join(", ")})`));
+    }
+    return texts;
+  };
+  const texts = Object.fromEntries(LANGS.map((lang) => [lang, textsIn(lang)]));
+  return list.map((one, i) => ({ ...one, text: inEach((lang) => texts[lang][i]) }));
+}
+
+/** What can be searched in a strategy on an interval: [{ id, text, value, … }], no two texts alike. */
+export const parameters = (strategy, interval = "D") => distinct([...ruleParameters(strategy), ...Object.entries(RISKS).map(([id, { text }]) => (
+  { id, text: id === "maxHold" && intervalMinutes(interval) ? HOLD_CANDLES : text, value: strategy[id] || 0, risk: true }))]);
 
 const GRID = 8;
 const LEVELS = [10, 20, 25, 30, 35, 40, 50, 60, 65, 70, 75, 80, 90];

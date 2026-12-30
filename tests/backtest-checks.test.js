@@ -6,7 +6,7 @@ import { runBacktest } from "../frontend/src/lib/backtest/engine.js";
 import { monteCarlo } from "../frontend/src/lib/backtest/montecarlo.js";
 import { GOALS, applyParameter, optimize, parameters, rangeFor } from "../frontend/src/lib/backtest/optimize.js";
 import { statistics } from "../frontend/src/lib/backtest/stats.js";
-import { templateById } from "../frontend/src/lib/backtest/templates.js";
+import { TEMPLATES, templateById } from "../frontend/src/lib/backtest/templates.js";
 import { runTask } from "../frontend/src/lib/backtest/tasks.js";
 import { PLAIN, SETTINGS, close, historyOf, walk, weekdays } from "./backtest-history.js";
 
@@ -77,6 +77,23 @@ test("§6а: the parameters of the rules and of the risk can be searched, each a
   }
   assert.equal(applyParameter(strategy, "buy.1.right.value", 35).buy[1].right.value, 35);
   assert.equal(strategy.buy[1].right.value, 40);
+});
+
+test("the longest holding says what the interval counts: candles within a day, days otherwise", () => {
+  const textAt = (interval) => parameters(templateById("sma").strategy, interval).find(({ id }) => id === "maxHold").text;
+  for (const interval of ["D", "W", "M"]) assert.deepEqual(textAt(interval), { ru: "Держать до, дней", uz: "Ushlab turish, kun", en: "Hold up to, days" });
+  for (const interval of ["m1", "m5", "m15", "m30", "H"]) assert.deepEqual(textAt(interval), { ru: "Держать до, свечей", uz: "Ushlab turish, sham", en: "Hold up to, candles" });
+  assert.deepEqual(parameters(templateById("sma").strategy), parameters(templateById("sma").strategy, "D"));
+});
+
+test("no two parameters have the same text, in any language", () => {
+  const sma = (n) => ({ id: "sma", params: { n } }), cross = (a, b) => ({ left: sma(a), op: "xa", right: sma(b) });
+  const level = (value) => ({ left: { id: "rsi", params: { n: 14 } }, op: "xb", right: { id: "num", value } });
+  const texts = (strategy, lang = "ru") => parameters({ buy: [], sell: [], ...strategy }).map(({ text }) => text[lang]);
+  assert.deepEqual(texts({ buy: [cross(20, 50)] }).slice(0, 2), ["Покупка: SMA — период (20)", "Покупка: SMA — период (50)"]);
+  assert.deepEqual(texts({ buy: [cross(20, 50), cross(20, 100)] }).slice(0, 4), ["Покупка: SMA — период (20, условие 1)", "Покупка: SMA — период (50)", "Покупка: SMA — период (20, условие 2)", "Покупка: SMA — период (100)"]);
+  const hard = [...TEMPLATES.map(({ strategy }) => strategy), { buy: [cross(20, 20), cross(20, 20), level(30), level(30)], sell: [cross(20, 20), level(70), level(80)] }];
+  for (const strategy of hard) for (const lang of ["ru", "uz", "en"]) assert.equal(new Set(texts(strategy, lang)).size, texts(strategy, lang).length, `${lang} ${texts(strategy, lang)}`);
 });
 
 test("§6а: every cell of the grid is the backtest with its two values", () => {
