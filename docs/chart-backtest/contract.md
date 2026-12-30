@@ -68,8 +68,10 @@ Pure ES modules, no DOM, no React, tested with `node --test`.
 - `stats.js`: `statistics(result, …)`, `trust(result, …)`, `reportReaction(history)`.
 - `liquidity.js`: `levelAt(history, date, settings)`, `daysToSell(…)`; `eligibility.js`: why a security has no result.
 - `montecarlo.js`, `optimize.js`, `compare.js`; `worker.js` for what takes over 100 ms.
+  `parameters(strategy, interval)`: no two texts alike, and the longest holding in what the interval counts.
 - `simulation.js`: the order book and accounting of §6д, one `step(state, bar)` at a time.
-- `address.js`: `readAddress(search)`, `writeAddress(state)` for §2 and §6в.
+- `address.js`: `readAddress(search)`, `writeAddress(state)` for §2 and §6в. `misread: true` when the address
+  names a strategy or rules that are not known; with none of them read, the first template is there.
 
 ## Screens
 
@@ -79,6 +81,9 @@ Pure ES modules, no DOM, no React, tested with `node --test`.
   so the backtest reuses them (§6е: 8 colours, magnet on, T R H F M).
 - Branch `cb-screen`: `frontend/src/features/backtest/` except `sim/`, routing `/backtest`, header and
   phone menu, server-side page route and title. `sim/` is built on `cb-engine` once the engine is done:
-  `<Simulation address onAddress settings securities lang signedIn apiFetch />`.
+  `<Simulation address onAddress settings onRetrySettings securities lang signedIn apiFetch />`, outside
+  `BacktestProvider`. `onAddress({ticker, account})` takes changes; `onRetrySettings` is there when the settings failed.
+- The simulation keeps its game in `localStorage["uz_backtest_sim"]` and its choices in `uz_backtest_sim_prefs`;
+  its drawings are its own and go with a new game.
 - Leaving the chart: `/backtest?t=UZTL&iv=D&per=1y&from=chart`. «← График» returns to the address
   kept in `sessionStorage["uz_chart_return"]`.
