@@ -275,8 +275,14 @@ export function simulate(input) {
 export const buyAndHold = (input) => simulate({ ...input, strategy: HOLD });
 
 /**
- * `equity` and `drawdown` have a value for each of `set.bars`; a trade's prices include
- * slippage and its result the fees. `buyHold` has the same shape as the result.
+ * `equity` and `drawdown` (%, ≤ 0) have a value for each of `set.bars`. A trade:
+ * { n, part, reason: "signal" | "stop" | "take" | "time" | "part" | "end", quantity,
+ *   entryIndex, entryTime, entryPrice, exitIndex, exitTime, exitPrice, signalTime,
+ *   exitSignalTime, pnl, pnlPct, seconds, days, worst, best } — prices with slippage,
+ * the result after fees, `worst` and `best` in % of the entry. `openPosition` is what
+ * was still held at the last close, before it was valued. `dividends`: { items:
+ * [{ …dividend, quantity, gross, tax, net, status: "paid" | "accrued" }], received,
+ * accrued, tax }. `buyHold` has the shape of the result itself.
  */
 export function runBacktest(input) {
   return { ...simulate(input), buyHold: buyAndHold(input) };

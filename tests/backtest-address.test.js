@@ -1,0 +1,69 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { ADDRESS_DEFAULTS, readAddress, writeAddress } from "../frontend/src/lib/backtest/address.js";
+import { num, of } from "../frontend/src/lib/backtest/indicators.js";
+import { TEMPLATES, templateById } from "../frontend/src/lib/backtest/templates.js";
+
+const round = (state) => readAddress(writeAddress(state));
+
+test("§2: the specification's own link opens what it says", () => {
+  const state = readAddress("?t=URTS&s=sma&f=20&sl=8&per=3y");
+  assert.deepEqual([state.ticker, state.template, state.interval, state.period, state.strategy.stop], ["URTS", "sma", "D", "3y", 8]);
+  assert.deepEqual(state.strategy.buy, templateById("sma").strategy.buy);
+  const quick = readAddress("?t=URTS&s=sma&f=10");
+  assert.deepEqual([quick.strategy.buy[0].left.params.n, quick.strategy.sell[0].left.params.n, quick.strategy.buy[0].right.params.n], [10, 10, 50]);
+});
+
+test("§4г: the chart's link brings the security, the interval and the period", () => {
+  const state = readAddress("?t=uztl&iv=H&per=1w&from=chart");
+  assert.deepEqual([state.ticker, state.interval, state.period, state.from], ["UZTL", "H", "1w", "chart"]);
+  assert.equal(readAddress("?t=UZTL&iv=H&per=5y").period, "1m", "a period the interval does not take gives way to its own");
+});
+
+test("an empty address is the page's defaults", () => {
+  assert.deepEqual(readAddress(""), ADDRESS_DEFAULTS());
+  assert.equal(writeAddress(ADDRESS_DEFAULTS()), "?s=sma");
+});
+
+test("§8.4: every template and any rules come back from their link as they were", () => {
+  for (const { id } of TEMPLATES) {
+    const state = { ...ADDRESS_DEFAULTS(), ticker: "UZTL", template: id, strategy: { ...ADDRESS_DEFAULTS().strategy, ...templateById(id).strategy } };
+    assert.deepEqual(round(state), state, id);
+  }
+  const own = {
+    ticker: "HMKBP", mode: "backtest", from: null, interval: "W", period: "5y", template: null,
+    strategy: { buy: [{ left: of("bbu", { n: 30, k: 2.5 }), op: "xa", right: num(-1.5) }, { left: of("macds", { f: 5, s: 35, g: 5 }), op: "lt", right: of("macd") }, { left: of("rnp"), op: "gt", right: num(20) }],
+      sell: [{ left: of("close"), op: "xb", right: of("ema", { n: 9 }) }], buyMode: "any", sellMode: "all", hold: false, stop: 7.5, take: 40, maxHold: 30, partPct: 50, partGain: 12 },
+    account: { capital: 25e6, sizePct: 80, feePct: 0.3, minFee: 5000, slippagePct: 0, dividends: false, dividendTaxPct: 5, liquidity: false, participationPct: 20 },
+    indicators: ["vol", "rsi", "sma200"],
+  };
+  assert.deepEqual(round(own), own);
+  const changed = { ...own, template: "golden", strategy: { ...own.strategy, ...templateById("golden").strategy } };
+  changed.strategy.buy[0].left.params.n = 30;
+  changed.strategy.sell[0].left.params.n = 30;
+  assert.match(writeAddress(changed), /s=golden&f=30/);
+  assert.deepEqual(round(changed), changed);
+});
+
+test("a tax left empty on purpose is not the same as one the link does not name", () => {
+  assert.equal(readAddress("?t=A").account.dividendTaxPct, undefined);
+  assert.equal(readAddress("?t=A&tax=").account.dividendTaxPct, null);
+  const state = { ...ADDRESS_DEFAULTS(), account: { ...ADDRESS_DEFAULTS().account, dividendTaxPct: null } };
+  assert.equal(round(state).account.dividendTaxPct, null);
+});
+
+test("a link from a stranger cannot bring values the page could not have set", () => {
+  const state = readAddress("?t=<script>&iv=zz&per=zz&s=constructor&sl=-5&tp=NaN&cap=1e99&fee=900&sz=0&b=rsi_9999-xb-num_30&b=evil_1-xa-num_1&b=rsi_14-zz-num_1&b=rsi_14-xb-num_x&ind=__proto__,rsi&part=1e9");
+  assert.equal(state.ticker, null);
+  assert.deepEqual([state.interval, state.period, state.template], ["D", "1y", null]);
+  assert.deepEqual([state.strategy.stop, state.strategy.take], [0, 0]);
+  assert.ok(state.account.capital <= 1e13 && state.account.feePct <= 100 && state.account.sizePct >= 1 && state.account.participationPct <= 100);
+  assert.deepEqual(state.strategy.buy.map((rule) => rule.left.params.n), [50]);
+  assert.deepEqual(state.indicators, ["rsi"]);
+  assert.equal(readAddress(`?${Array(9).fill("b=rsi_14-xb-num_30").join("&")}`).strategy.buy.length, 4);
+});
+
+test("§6д: the simulation has an address of its own", () => {
+  assert.equal(readAddress("?mode=sim").mode, "sim");
+  assert.match(writeAddress({ ...ADDRESS_DEFAULTS(), mode: "sim" }), /mode=sim/);
+});
