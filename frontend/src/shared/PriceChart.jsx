@@ -77,7 +77,7 @@ export function PriceChart({ ticker, name, history, loading, failed = false, onR
   const shellRef = React.useRef(null);
   const [isFull, toggleFull, keepFull] = useFullscreen(shellRef);
   const [menu, setMenu] = React.useState(null);
-  const [listsOpen, setListsOpen] = React.useState(surface === "page");
+  const [listsOpen, setListsOpen] = React.useState({ page: surface === "page", full: false });
   const [hover, setHover] = React.useState(null);
   const [prefs, setPrefs] = React.useState({ cursor: true, grid: true, fill: true, lastPrice: true, events: true });
   const [focus, setFocus] = React.useState(null);
@@ -250,7 +250,7 @@ export function PriceChart({ ticker, name, history, loading, failed = false, onR
 
   const strategy = <StrategyButton onClick={goTest} lang={lang} />;
   const canList = Boolean(lists) && !phone && (isFull || surface === "page");
-  const showsList = canList && listsOpen;
+  const where = isFull ? "full" : "page", showsList = canList && listsOpen[where];
   const lastBar = daily.at(-1), lastDay = String(lastBar?.date || "").slice(0, 10), marketDay = String(asOf || "").slice(0, 10);
   const inView = visible && !synthetic && !state ? points.slice(visible.from, visible.to + 1) : [];
   const moved = inView.length && !cmpOn ? spanChange(daily, inView[0].date, inView.at(-1).date, { fromFirst: !custom && view.lastPeriod === "max" })?.pct ?? null : null;
@@ -301,7 +301,7 @@ export function PriceChart({ ticker, name, history, loading, failed = false, onR
       <div className="pc-body">
         {showsList && <div className="pc-lists" data-testid="chart-lists">{lists(openFrom)}</div>}
         {canList && (
-          <button type="button" className="pc-lists-toggle" data-testid="chart-lists-toggle" aria-expanded={showsList} onClick={() => setListsOpen((now) => !now)}
+          <button type="button" className="pc-lists-toggle" data-testid="chart-lists-toggle" aria-expanded={showsList} onClick={() => setListsOpen((now) => ({ ...now, [where]: !now[where] }))}
             aria-label={showsList ? t("Скрыть список бумаг", "Ro‘yxatni yashirish", "Hide the list of securities") : t("Показать список бумаг", "Ro‘yxatni ko‘rsatish", "Show the list of securities")}>
             {showsList ? "‹" : <ChartIcon kind="lists" size={16} />}</button>
         )}
@@ -321,7 +321,7 @@ export function PriceChart({ ticker, name, history, loading, failed = false, onR
                   "Narx tarixi grafigi. G‘ildirak masshtabni o‘zgartiradi, sudrash va strelkalar tarixni ko‘rsatadi.",
                   "Price history chart. The wheel over the chart zooms; drag or use the arrow keys to browse history.")} />
               <ChartEdges {...price.edges} start={synthetic ? null : price.edges.start} away={!synthetic && price.edges.away} hint={null} />
-              <DrawingStatus drawings={drawings} lang={lang} />
+              {!phone && <DrawingStatus drawings={drawings} lang={lang} />}
               <DrawingText drawings={drawings} lang={lang} />
             </div>
           )}
@@ -329,7 +329,13 @@ export function PriceChart({ ticker, name, history, loading, failed = false, onR
         </div>
       </div>
 
-      {!loading && !failed && daily.length > 0 && <ChartPeriods returns={returns} active={price.active} onPick={pickPeriod} hintFor={price.periodHint} ticker={ticker} lang={lang} />}
+      {!loading && !failed && daily.length > 0 && (
+        <div className="pc-foot">
+          <ChartPeriods returns={returns} active={price.active} onPick={pickPeriod} hintFor={price.periodHint} ticker={ticker} lang={lang} />
+          {/* On a phone it would cover the very drawing it speaks of. */}
+          {phone && <DrawingStatus drawings={drawings} lang={lang} />}
+        </div>
+      )}
       {phone && !isFull && strategy}
 
       {!isFull && (
