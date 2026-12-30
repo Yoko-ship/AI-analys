@@ -8,6 +8,7 @@ __pycache__/
 *.sqlite3
 *.log
 data/
+!frontend/src/**/data/
 report.html
 analysis_cache.db
 users.db

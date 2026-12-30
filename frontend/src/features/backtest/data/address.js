@@ -1,0 +1,19 @@
+// Between the page's state and its address, which holds every setting (§2, §6в).
+import { DEFAULT_ACCOUNT, readAddress, writeAddress } from "../../../lib/backtest/address.js";
+import { openState } from "../model/state.js";
+
+export function readState(search) {
+  const { template: _, from, indicators, account, ...given } = readAddress(search);
+  // Not named by the link: as the site has it set.
+  const participationPct = new URLSearchParams(search).has("part") ? account.participationPct : undefined;
+  return openState({ ...given, shown: indicators, cameFrom: from, account: { ...account, participationPct } });
+}
+
+export function addressOf(state) {
+  const { participationPct } = state.account;
+  const search = writeAddress({ ...state, indicators: state.shown, from: state.cameFrom });
+  return participationPct === DEFAULT_ACCOUNT.participationPct ? `${search}${search ? "&" : "?"}part=${participationPct}` : search;
+}
+
+/** The address was opened with a strategy of someone's, not written by this page. */
+export const isLink = (search) => ["s", "b", "x"].some((key) => new URLSearchParams(search).has(key));
