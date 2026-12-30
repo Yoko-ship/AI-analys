@@ -11,9 +11,11 @@ import {
 } from "./lwCore.js";
 import { FADE_MS, PANE_MS, ZOOM_MS, appear, easeOut, isStill, play } from "./motion.js";
 import { drawingLayer } from "./drawingGestures.js";
+import { chartDay, chartTick } from "../lib/dayMonth.js";
 import "./lwCanvas.css";
-import { RIGHT_GAP, isAtEnd, panRange, restingPlace, takesWheel, wheelFactor, zoomRange } from "./chartZoom.js";
+import { RIGHT_GAP, gapAfter, gapWithin, isAtEnd, panRange, refit, restingPlace, takesWheel, wheelFactor, zoomRange } from "./chartZoom.js";
 
+const TICK_KINDS = new Map([[TickMarkType.Year, "year"], [TickMarkType.Month, "month"], [TickMarkType.DayOfMonth, "day"]]);
 const KINDS = {
   line: LineSeries, area: AreaSeries, baseline: BaselineSeries,
   candle: CandlestickSeries, bar: BarSeries, histogram: HistogramSeries,
@@ -134,7 +136,6 @@ export default function LwCanvas({
   const leadRef = React.useRef(null);
   const pulseRef = React.useRef(null);
   const hasOverlay = Boolean(overlay);
-  const locale = lang === "en" ? "en-US" : "ru-RU";
 
   const exploring = Boolean(explore);
   cbRef.current = { onHover, onClick, onRange, onReady, explore, pan, crosshair };
@@ -154,12 +155,42 @@ export default function LwCanvas({
     pulse.dataset.on = "";
   };
 
+  // One measurement a frame, after the library has laid its panes out.
+  const measure = React.useCallback(() => {
+    if (frameRef.current) return;
+    frameRef.current = requestAnimationFrame(() => {
+      frameRef.current = requestAnimationFrame(() => {
+        frameRef.current = 0;
+        const chart = chartRef.current;
+        if (!chart) return;
+        const ts = chart.timeScale();
+        setLayout({ width: ts.width(), height: chart.panes()[0]?.getHeight() || 0, x: (time) => ts.timeToCoordinate(time) });
+      });
+    });
+  }, []);
+
+  // The library takes a range over with its next drawing. A gesture that comes before it
+  // goes on from the range set, not from the one still on screen.
+  const pendingRef = React.useRef(null);
+  // The range in view and the width it is in view at. The library moves the candles when the
+  // width changes, so the range is put back; until then what it says is not the reader's.
+  const shownRef = React.useRef({ range: null, width: 0 });
+  const resized = React.useCallback(() => exploring && shownRef.current.range && shownRef.current.width !== chartRef.current.timeScale().width(), [exploring]);
+  const setRange = React.useCallback((range) => {
+    const ts = chartRef.current.timeScale();
+    ts.setVisibleLogicalRange(range);
+    pendingRef.current = range;
+    shownRef.current = { range, width: shownRef.current.width || ts.width() };
+    requestAnimationFrame(() => { if (pendingRef.current === range) pendingRef.current = null; });
+  }, []);
+  const rangeNow = React.useCallback(() => pendingRef.current || (resized() ? shownRef.current.range : chartRef.current.timeScale().getVisibleLogicalRange()), [resized]);
+
   // The visible data span, reported as indices into the main series' data.
   const reportRange = React.useCallback(() => {
     const chart = chartRef.current;
     const s = specRef.current;
     const main = s?.series.find((x) => x.key === s.main);
-    const lr = pendingRef.current || chart?.timeScale().getVisibleLogicalRange();
+    const lr = chart && rangeNow();
     if (rebuildingRef.current || !chart || !main || !lr || !main.data.length) return;
     const last = main.data.length - 1;
     // "Changed" means the reader moved away from the view the chart opened on:
@@ -185,31 +216,7 @@ export default function LwCanvas({
     const changed = Math.abs(from - expFrom) > 1 || Math.abs(to - expTo) > 1;
     movedRef.current = changed;
     cbRef.current.onRange?.({ from, to, changed, logicalFrom: lr.from, atEnd: isAtEnd(lr, last), atStart: from <= 0 });
-  }, [exploring]);
-
-  // One measurement a frame, after the library has laid its panes out.
-  const measure = React.useCallback(() => {
-    if (frameRef.current) return;
-    frameRef.current = requestAnimationFrame(() => {
-      frameRef.current = requestAnimationFrame(() => {
-        frameRef.current = 0;
-        const chart = chartRef.current;
-        if (!chart) return;
-        const ts = chart.timeScale();
-        setLayout({ width: ts.width(), height: chart.panes()[0]?.getHeight() || 0, x: (time) => ts.timeToCoordinate(time) });
-      });
-    });
-  }, []);
-
-  // The library takes a range over with its next drawing. A gesture that comes before it
-  // goes on from the range set, not from the one still on screen.
-  const pendingRef = React.useRef(null);
-  const setRange = React.useCallback((range) => {
-    chartRef.current.timeScale().setVisibleLogicalRange(range);
-    pendingRef.current = range;
-    requestAnimationFrame(() => { if (pendingRef.current === range) pendingRef.current = null; });
-  }, []);
-  const rangeNow = React.useCallback(() => pendingRef.current || chartRef.current.timeScale().getVisibleLogicalRange(), []);
+  }, [exploring, rangeNow]);
 
   const move = React.useCallback((name, options) => {
     movesRef.current.get(name)?.cancel();
@@ -229,7 +236,8 @@ export default function LwCanvas({
       const view = initialViewRef.current;
       const main = specRef.current?.series.find((x) => x.key === specRef.current.main);
       const last = (main?.data.length || 1) - 1;
-      return view ? { from: view.from, to: view.to >= last ? last + RIGHT_GAP : view.to } : { from: 0, to: last + RIGHT_GAP };
+      const from = view?.from || 0;
+      return { from, to: view && view.to < last ? view.to : last + gapAfter(last - from + 1, chartRef.current.timeScale().width()) };
     };
     const apply = () => {
       const chart = chartRef.current;
@@ -338,7 +346,7 @@ export default function LwCanvas({
       const last = lastBar();
       if (last < 0 || !range) return;
       const live = cbRef.current.explore;
-      const next = zoomRange(range, { last, anchor, factor, floor: live?.floor });
+      const next = zoomRange(range, { last, anchor, factor, floor: live?.floor, plot: chart.timeScale().width() });
       if (next.limited) live?.onLimit?.();
       const now = rangeNow();
       if (Math.abs(next.from - now.from) + Math.abs(next.to - now.to) < 1e-6) return;
@@ -352,7 +360,7 @@ export default function LwCanvas({
       if (!range) return;
       openingRef.current = 0;
       homeRef.current = toLastRef.current = false;
-      setRange(panRange(range, count, lastBar()));
+      setRange(panRange(range, count, lastBar(), chart.timeScale().width()));
     };
     // The library's own animated scroll ends wherever a rebuild catches it, so the
     // way back is walked here, measured from the last candle: older ones arriving
@@ -364,14 +372,14 @@ export default function LwCanvas({
       cancelAnimationFrame(walk);
       homeRef.current = false;
       toLastRef.current = true;
-      const width = range.to - range.from, away = lastBar() + RIGHT_GAP - range.to;
+      const width = range.to - range.from, gap = gapWithin(width + 1, chart.timeScale().width()), away = lastBar() + gap - range.to;
       const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
       let began = null;
       const step = (now) => {
         if (!toLastRef.current) return;
         began ??= now;
         const left = still ? 0 : Math.max(0, 1 - (now - began) / TO_LAST_MS) ** 3;
-        const to = lastBar() + RIGHT_GAP - away * left;
+        const to = lastBar() + gap - away * left;
         setRange({ from: to - width, to });
         if (left > 0) walk = requestAnimationFrame(step); else toLastRef.current = false;
       };
@@ -571,7 +579,22 @@ export default function LwCanvas({
     el.addEventListener("pointerdown", onPointerDown);
     el.addEventListener("pointerup", onPointerUp);
     chart.subscribeCrosshairMove(onMove);
-    chart.timeScale().subscribeVisibleLogicalRangeChange(reportRange);
+    const onRangeDrawn = () => {
+      if (resized() || rebuildingRef.current || (held && held === pendingRef.current)) return;
+      pendingRef.current = null;
+      shownRef.current = { range: chart.timeScale().getVisibleLogicalRange(), width: chart.timeScale().width() };
+      reportRange();
+    };
+    let held = null;                                           // the range put back, until it is drawn
+    const onResize = (width) => {
+      const { range, width: before } = shownRef.current;
+      if (!width) return;                                      // hidden: the candles wait for it to be back
+      shownRef.current = { range, width };
+      if (exploring && range && before && !openingRef.current) setRange(held = refit(range, lastBar(), before, width));
+      reportRange();
+    };
+    chart.timeScale().subscribeSizeChange(onResize);
+    chart.timeScale().subscribeVisibleLogicalRangeChange(onRangeDrawn);
 
     // A press or a scroll does not wait for a movement to end.
     const wrapper = el.parentElement, moves = movesRef.current;
@@ -607,12 +630,12 @@ export default function LwCanvas({
       chart.unsubscribeCrosshairMove(onMove);
       el.removeEventListener("pointerdown", onPointerDown);
       el.removeEventListener("pointerup", onPointerUp);
-      chart.timeScale().unsubscribeVisibleLogicalRangeChange(reportRange);
+      chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRangeDrawn);
       chart.remove();
       chartRef.current = null;
       liveRef.current = { series: new Map(), detach: [] };
     };
-  }, [reportRange, exploring, holdWheel, settle, setRange, rangeNow]);
+  }, [reportRange, exploring, holdWheel, settle, setRange, rangeNow, resized]);
 
   // Who has the plain wheel, on a chart that shares it with the page.
   const hovering = explore?.wheel === "hover";
@@ -698,14 +721,13 @@ export default function LwCanvas({
         horzLine: { color: th.muted, labelBackgroundColor: th.text },
       },
       localization: {
-        locale,
+        locale: lang === "en" ? "en-US" : "ru-RU",
         timeFormatter: (time) => {
           const named = axis?.title(time);
           if (named) return named;
           const d = dateOf(time);
           const withHour = !labels && (d.getUTCHours() || d.getUTCMinutes());
-          return d.toLocaleString(locale, { timeZone: "UTC", year: "numeric", month: "short", day: "numeric",
-            ...(withHour ? { hour: "2-digit", minute: "2-digit" } : {}) });
+          return chartDay(d, lang, { hours: Boolean(withHour) });
         },
       },
       timeScale: {
@@ -714,18 +736,13 @@ export default function LwCanvas({
           const named = axis?.tick(time);
           if (named != null) return named;
           const d = dateOf(time);
-          const o = { timeZone: "UTC" };
-          if (labels) return d.toLocaleDateString(locale, { ...o, day: "numeric", month: "short" });
-          if (type === TickMarkType.Year) return d.toLocaleDateString(locale, { ...o, year: "numeric" });
-          if (type === TickMarkType.Month) return d.toLocaleDateString(locale, { ...o, month: "short" });
-          if (type === TickMarkType.DayOfMonth) return d.toLocaleDateString(locale, { ...o, day: "numeric", month: "short" });
-          return d.toLocaleTimeString(locale, { ...o, hour: "2-digit", minute: "2-digit" });
+          return chartTick(d, lang, labels ? "day" : TICK_KINDS.get(type) || "time");
         },
         ...spec?.timeScale,
       },
       handleScroll: { pressedMouseMove: pan, horzTouchDrag: pan },
     });
-  }, [grid, crosshair, pan, locale, axis, spec?.hourly, spec?.labels, spec?.timeScale, themeTick]);
+  }, [grid, crosshair, pan, lang, axis, spec?.hourly, spec?.labels, spec?.timeScale, themeTick]);
 
   // The series themselves.
   React.useEffect(() => {
@@ -881,7 +898,7 @@ export default function LwCanvas({
       // Read BEFORE the series go: an empty chart has no visible range, and the
       // next pass would fall back to the opening view — zoom lost on every
       // indicator toggle or window resize.
-      lastRangeRef.current = pendingRef.current || ts.getVisibleLogicalRange();
+      lastRangeRef.current = rangeNow();
       lastFirstTimeRef.current = spec.series.find(item => item.key === spec.main)?.data[0]?.time;
       lastTimeRef.current = lastTime;
       const range = lastRangeRef.current;
@@ -892,7 +909,7 @@ export default function LwCanvas({
       live.detach.forEach((fn) => { try { fn(); } catch { /* already gone with its series */ } });
       live.series.forEach((api) => chart.removeSeries(api));
     };
-  }, [spec, viewKey, height, log, reveal?.key, preserveTimeOnPrepend, followNewBars, exploring, applyInitialView, reportRange]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [spec, viewKey, height, log, reveal?.key, preserveTimeOnPrepend, followNewBars, exploring, applyInitialView, reportRange, rangeNow]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The other scale fades in, unless the chart is on its way somewhere already.
   const logRef = React.useRef(log);

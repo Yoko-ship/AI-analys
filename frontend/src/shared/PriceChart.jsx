@@ -2,6 +2,7 @@ import React from "react";
 import LwCanvas from "../charts/LwCanvas.jsx";
 import { DRAW_MS } from "../charts/motion.js";
 import { toTime, uniqueByTime } from "../charts/lwCore.js";
+import { uzbekDay } from "../lib/dayMonth.js";
 import { placeEvents, placeSplits } from "../lib/chartEvents.js";
 import { leastMinutes } from "../lib/chartIntervals.js";
 import { priceSpread, timesText, usesLog } from "../lib/chartScale.js";
@@ -225,7 +226,7 @@ export function PriceChart({ ticker, name, history, loading, failed = false, onR
 
   const li = lang === "uz" ? 1 : lang === "en" ? 2 : 0;
   const locale = lang === "en" ? "en-US" : "ru-RU";
-  const dateText = (value) => new Date(`${String(value).slice(0, 10)}T00:00:00Z`).toLocaleDateString(locale, { timeZone: "UTC", year: "2-digit", month: "short", day: "numeric" });
+  const dateText = (value) => (lang === "uz" ? uzbekDay(String(value), { day: true, month: "short", year: true }) : new Date(`${String(value).slice(0, 10)}T00:00:00Z`).toLocaleDateString(locale, { timeZone: "UTC", year: "2-digit", month: "short", day: "numeric" }));
   const at = prefs.cursor && !drawing && hover && points[hover.index] ? hover.index : null;
   const reading = at ?? points.length - 1;
 

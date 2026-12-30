@@ -124,7 +124,7 @@ export function ChartToolbar({ menu, setMenu, phone, home, lang, price, least, t
           {t("Отчёты, дивиденды и сплиты", "Hisobotlar, dividendlar va splitlar", "Reports, dividends and splits")}</MenuItem>
         <MenuPart title={t("Паттерны", "Patternlar", "Patterns")} data-testid="chart-patterns" start={patterns.wanted}>
           <PatternMenuItems patternsOn={patterns.on} setPatternsOn={patterns.setOn} sensitivity={patterns.sensitivity}
-            setSensitivity={patterns.setSensitivity} available={patterns.available} onDaily={patterns.onDaily} lang={lang} variant="cpc" />
+            setSensitivity={patterns.setSensitivity} available={patterns.available} onDaily={patterns.onDaily} lang={lang} />
         </MenuPart>
         <MenuPart title={t("Поделиться", "Ulashish", "Share")} data-testid="chart-share"><SharePanel {...share()} lang={lang} /></MenuPart>
         <span className="pc-menu-line" aria-hidden="true" />

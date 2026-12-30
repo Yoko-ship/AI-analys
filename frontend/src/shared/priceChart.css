@@ -34,7 +34,7 @@ body[data-theme="light"] :is(.price-chart, .pc-menu) .neg { color: #c23b31; }
 .pc-menu-line { display: block; height: 1px; margin: 6px 4px; background: var(--border); }
 .pc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; }
 .pc-item { display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; min-height: 40px; padding: 6px 10px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 13.5px; line-height: 1.3; text-align: left; cursor: pointer; }
-.pc-item > span:first-of-type { flex: 1 1 auto; min-width: 0; }
+.pc-item > span:not([class]) { flex: 1 1 auto; min-width: 0; }
 .pc-item > svg { flex: 0 0 auto; width: 19px; height: 19px; color: var(--muted); }
 .pc-item:hover:not(:disabled, [aria-disabled="true"]), .pc-item.is-on { background: var(--accent-light); }
 .pc-item.is-on, .pc-item.is-on > svg { color: var(--accent); }
@@ -46,7 +46,6 @@ body[data-theme="light"] :is(.price-chart, .pc-menu) .neg { color: #c23b31; }
 [aria-expanded="true"] > .pc-chevron { transform: translateY(3px) rotate(225deg); }
 .pc-part-body { padding: 0 0 6px 8px; }
 .pc-part-body .share-panel { margin: 4px 6px 4px 0; padding: 0; border: 0; background: none; }
-.pc-part-body .pattern-menu-item { min-height: 40px; }
 .pc-search { box-sizing: border-box; width: 100%; height: 40px; padding: 0 11px; border: 1px solid var(--border); border-radius: 9px; background: var(--panel); color: var(--text); font: inherit; font-size: 13.5px; }
 .pc-peer { min-height: 46px; }
 .pc-peer .chip-logo, .pc-peer .chip-logo-fallback { flex: 0 0 24px; width: 24px; height: 24px; font-size: 9px; }
@@ -99,6 +98,7 @@ body[data-theme="light"] :is(.price-chart, .pc-menu) .neg { color: #c23b31; }
 .pc-stage > .chart-edge-hint { top: auto; right: auto; bottom: 46px; left: 50%; width: max-content; max-width: calc(100% - 90px); transform: translateX(calc(-50% - 26px)); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: 12px; color: var(--text); font-size: 12.5px; pointer-events: none; }
 .pc-lists { flex: 0 0 236px; min-width: 0; }
 .pc-lists-toggle { position: absolute; z-index: 6; top: 50%; left: 0; display: grid; place-items: center; width: 24px; height: 56px; padding: 0; transform: translate(-8px, -50%); border: 1px solid var(--border); border-radius: 0 10px 10px 0; background: var(--panel-strong, var(--panel)); color: var(--text-secondary); font-size: 17px; cursor: pointer; }
+.pc-lists-toggle ~ .pc-stage { margin-left: 14px; }
 .pc-lists-toggle::before { content: ""; position: absolute; inset: 0 -8px; }
 .pc-lists-toggle:hover { color: var(--accent); border-color: var(--accent); }
 .pc-lists + .pc-lists-toggle { left: 236px; transform: translate(0, -50%); }

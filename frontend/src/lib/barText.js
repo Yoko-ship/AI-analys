@@ -2,7 +2,7 @@
 // under it. Times are Tashkent's, as the bars are dated.
 import { intervalMinutes, tashkentDay } from "./chartIntervals.js";
 import { priceDecimals } from "../charts/lwCore.js";
-import { UZ_MONTHS, UZ_WEEKDAYS } from "./dayMonth.js";
+import { UZ_MONTHS, UZ_MONTHS_SHORT, UZ_WEEKDAYS } from "./dayMonth.js";
 import { plural } from "./plural.js";
 
 const pick = (lang) => (ru, uz, en) => (lang === "uz" ? uz : lang === "en" ? en : ru);
@@ -20,7 +20,7 @@ const intl = (day, lang, options) => utc(day).toLocaleDateString(localeOf(lang),
 export const dottedDay = (day) => String(day).slice(0, 10).split("-").reverse().join(".");
 
 const monthName = (day, lang) => (lang === "uz" ? UZ_MONTHS[Number(day.slice(5, 7)) - 1] : intl(day, lang, { month: "long" }));
-const monthShort = (day, lang) => (lang === "uz" ? monthName(day, lang).slice(0, 3) : intl(day, lang, { month: "short" }));
+const monthShort = (day, lang) => (lang === "uz" ? UZ_MONTHS_SHORT[Number(day.slice(5, 7)) - 1] : intl(day, lang, { month: "short" }));
 const dayAndMonth = (day, lang) => (lang === "uz" ? `${Number(day.slice(8))}-${monthShort(day, lang)}` : intl(day, lang, { day: "numeric", month: "short" }));
 
 const UZ_SHORT_DAY = { yakshanba: "yak", dushanba: "dush", seshanba: "sesh", chorshanba: "chor", payshanba: "pay", juma: "jum", shanba: "shan" };
