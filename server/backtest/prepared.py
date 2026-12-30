@@ -7,7 +7,6 @@ chart's badges (server/company/chart_events.py), and a withdrawn one must go at 
 from __future__ import annotations
 
 import asyncio
-from collections import defaultdict
 from datetime import date, timedelta
 import hashlib
 import json
@@ -58,7 +57,7 @@ class Share(NamedTuple):
     last_trade: str | None
     sessions: int  # how many days it has traded
     traded_lately: int  # and of the last 60 of the exchange, or before it left
-    unverified: bool
+    verified: int  # how many days it has traded since its last unexplained jump
     basis: str  # changes when its prices are restated differently
     body: bytes  # the rest of its history but the reports, as JSON
 
@@ -106,8 +105,8 @@ def _industry(ticker: str, section: str | None) -> tuple[str, dict[str, str]]:
     return 'other', OTHER
 
 
-def _stamps() -> tuple[dict[str, str], dict[str, list[str]]]:
-    """({ISIN: changes with any figure of its rows}, {ISIN: the days it traded})."""
+def _stamps() -> tuple[dict[str, str], list[str]]:
+    """({ISIN: changes with any figure of its rows}, the days any share traded)."""
     prices = ' + '.join(f'COALESCE({name}, 0)' for name in sessions.PRICES)
     conn = get_catalog_conn()
     try:
@@ -118,18 +117,16 @@ def _stamps() -> tuple[dict[str, str], dict[str, list[str]]]:
                    SUM(COALESCE(quantity, 0)), SUM(COALESCE(quantity, 0) * CAST(trade_date AS INTEGER)),
                    SUM(COALESCE(turnover, 0)), SUM(COALESCE(trade_count, 0))
             FROM catalog_quote_history GROUP BY isin""").fetchall()
-        days = conn.execute("SELECT isin, trade_date FROM catalog_quote_history WHERE quantity > 0 OR turnover > 0").fetchall()
+        # Not the bonds, whose ISINs are UZ6….
+        days = conn.execute("""SELECT DISTINCT trade_date FROM catalog_quote_history
+                               WHERE (quantity > 0 OR turnover > 0) AND SUBSTR(isin, 1, 3) <> 'UZ6'""").fetchall()
     finally:
         conn.close()
-    traded = defaultdict(list)
-    for row in days:
-        traded[row['isin']].append(row['trade_date'])
-    return {row['isin']: str(dict(row)) for row in rows}, traded
+    return {row['isin']: str(dict(row)) for row in rows}, sorted(sessions.iso(row['trade_date']) for row in days)
 
 
 def _inputs() -> Inputs:
-    known, (rows, traded), paid = _known_shares(), _stamps(), dividend_store.read_snapshots()
-    days = sorted({sessions.iso(day) for share in known.values() for day in traded.get(share['isin'], ())})
+    known, (rows, days), paid = _known_shares(), _stamps(), dividend_store.read_snapshots()
     common = (date.today().isoformat(), len(days), days[-1:])
     stamps = {}
     for ticker, share in known.items():
@@ -160,7 +157,8 @@ def _share(ticker: str, known: dict[str, Any], rows: list[dict[str, Any]], marke
     return Share(ticker, known['name'], known['sector'], known['sector_labels'], known['type'],
                  price=candles[-1][4] if candles else None, change_pct=day_change, change_year_pct=year_change,
                  level=liquidity.level_at(candles, market_days, None)['level'] if candles else None,
-                 halted=halted, last_trade=last, sessions=len(candles), unverified=bool(found.unverified_days),
+                 halted=halted, last_trade=last, sessions=len(candles),
+                 verified=sum(c[0] > max(found.unverified_days, default='') for c in candles),
                  traded_lately=liquidity.level_at(candles, market_days, until)['traded'], basis=_digest(actions),
                  body=encoded({'candles': candles, 'adjustments': found.adjustments, 'unverified_days': found.unverified_days,
                                'rejected': found.rejected, 'halted': halted, 'last_trade': last, 'dividends': paid}))
