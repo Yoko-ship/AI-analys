@@ -52,7 +52,10 @@ function dailyCandles(history) {
     .filter((bar) => bar.close > 0 && bar.date).sort((a, b) => String(a.date).localeCompare(String(b.date))));
 }
 
+// On its side a phone shows the prices, the volume and the dates together, under the site's header.
+const LANDSCAPE = 500, HEADER = 72;
 const preferredHeight = (phone) => (typeof window === "undefined" ? 420
+  : phone && window.innerHeight <= LANDSCAPE && window.innerWidth > window.innerHeight ? Math.max(150, window.innerHeight - HEADER)
   : phone ? Math.max(300, Math.min(400, window.innerHeight * 0.52)) : Math.max(340, Math.min(660, window.innerHeight * 0.58)));
 
 /**
@@ -329,7 +332,7 @@ export function PriceChart({ ticker, name, history, loading, failed = false, onR
         </div>
       </div>
 
-      {!loading && !failed && daily.length > 0 && (
+      {!failed && (
         <div className="pc-foot">
           <ChartPeriods returns={returns} active={price.active} onPick={pickPeriod} hintFor={price.periodHint} ticker={ticker} lang={lang} />
           {/* On a phone it would cover the very drawing it speaks of. */}

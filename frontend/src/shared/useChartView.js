@@ -29,7 +29,7 @@ export function useChartView(ticker, link = null) {
       showPeriod: (interval, period) => by(showPeriod(viewRef.current, interval, period)),
       openDaily: (anchor = null) => by(openDaily(viewRef.current, anchor)),
       pickType: (type, interval) => by(pickType(viewRef.current, type, interval)),
-      restore: () => by(restoreView(viewRef.current)),
+      restore: (day) => by(restoreView(viewRef.current, day)),
       reopen: () => by(reopenView(viewRef.current)),
       clearPeriod: () => by(clearPeriod(viewRef.current)),
     };

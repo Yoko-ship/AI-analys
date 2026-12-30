@@ -98,7 +98,7 @@ export function usePriceModel({ ticker, view, daily, asOf, lang, comparing = fal
     wheel, controls,
     floor: zoomFloor(interval, "2026-01-01") && ((right) => firstAfter(source, zoomFloor(interval, dayOf(source[right])))),
     onZoom: view.clearPeriod,
-    onDefault: view.restore,
+    onDefault: () => view.restore(day),
     onLimit: () => {
       const key = `${ticker}|${interval}`;
       if (limitShown.current === key) return;

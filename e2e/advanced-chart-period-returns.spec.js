@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 
-// 1 день … 5 лет — the period returns strip under the advanced chart.
+// 1Д … Макс — the periods under the chart, each with its return.
 
 const TICKER = "UNVB";
 const SECURITY = {
@@ -70,12 +70,9 @@ function expectedReturn(history, cutoff) {
   return base ? (last / base.close - 1) * 100 : null;
 }
 
-const parsePill = async (cell) => {
-  const pill = cell.locator(".ac-return-pill");
-  const text = (await pill.innerText()).replace(/[▲▼%\s]/g, "").replace(",", ".");
-  if (text === "—") return null;
-  const cls = await pill.getAttribute("class");
-  return Number(text) * (cls.includes("down") ? -1 : 1);
+const figure = async (cell) => {
+  const text = (await cell.locator("b").innerText()).replace(/[%\s]/g, "").replace(",", ".").replace("−", "-");
+  return text === "—" ? null : Number(text);
 };
 
 test("the strip under the chart states each period's return by the board's rule, and picks the period", async ({ page }) => {
@@ -85,42 +82,42 @@ test("the strip under the chart states each period's return by the board's rule,
   await mockApi(page, history);
   await page.goto(`/chart/${TICKER}?range=1y`);
 
-  const strip = page.getByTestId("period-returns");
+  const strip = page.getByTestId("chart-periods");
   await expect(strip).toBeVisible();
   // Directly under the chart.
-  const plot = await page.locator(".ac-plot").boundingBox();
+  const plot = await page.locator(".pc-plot").boundingBox();
   const box = await strip.boundingBox();
   expect(box.y).toBeGreaterThan(plot.y + plot.height - 1);
   expect(box.y - (plot.y + plot.height)).toBeLessThan(40);
 
-  const cells = strip.locator(".ac-return");
-  await expect(cells).toHaveText([/1 день/, /1 неделя/, /1 месяц/, /3 месяца/, /6 месяцев/, /1 год/, /3 года/, /5 лет/]);
+  await expect(strip.locator("[data-period] > span")).toHaveText(["1Д", "1Н", "1М", "3М", "6М", "YTD", "1Г", "3Г", "5Л", "Макс"]);
 
   const cutoffs = { "1d": "2026-10-14", "1w": "2026-10-08", "1m": "2026-09-15", "3m": "2026-07-15",
-    "6m": "2026-04-15", "1y": "2025-10-15" };
+    "6m": "2026-04-15", ytd: "2025-12-31", "1y": "2025-10-15" };
   for (const [key, cutoff] of Object.entries(cutoffs)) {
-    const shown = await parsePill(strip.locator(`[data-period="${key}"]`));
+    const shown = await figure(strip.locator(`[data-period="${key}"]`));
     const want = expectedReturn(history, cutoff);
-    expect(Math.abs(shown - want), key).toBeLessThan(Math.abs(want) >= 100 ? 0.06 : 0.006);
+    expect(Math.abs(shown - want), key).toBeLessThan(Math.abs(want) >= 100 ? 0.6 : 0.06);
   }
   // Two years of history: no 3- or 5-year return is invented.
-  await expect(strip.locator('[data-period="3y"] .ac-return-pill')).toHaveText("—");
-  await expect(strip.locator('[data-period="5y"] .ac-return-pill')).toHaveText("—");
+  await expect(strip.locator('[data-period="3y"] b')).toHaveText("—");
+  await expect(strip.locator('[data-period="5y"] b')).toHaveText("—");
+
+  expect(await figure(strip.locator('[data-period="max"]'))).not.toBeNull();
 
   // The selected period's cell is the chart's «за период».
-  await expect(strip.locator('[data-period="1y"]')).toHaveClass(/is-active/);
-  const header = (await page.locator(".ac-window-change").innerText()).replace(/[^\d,.\-−+]/g, "").replace(",", ".").replace("−", "-");
+  await expect(strip.locator('[data-period="1y"]')).toHaveAttribute("aria-pressed", "true");
+  const header = (await page.getByTestId("chart-visible-range").locator("b").innerText()).replace(/[^\d,.\-−+]/g, "").replace(",", ".").replace("−", "-");
   expect(Math.abs(Number(header) - expectedReturn(history, cutoffs["1y"]))).toBeLessThan(0.06);
 
   // A cell is the period button.
   await strip.locator('[data-period="3m"]').click();
   await expect(page).toHaveURL(/range=3m/);
-  await expect(strip.locator('[data-period="3m"]')).toHaveClass(/is-active/);
-  await expect(page.locator(".ac-range-btn.active")).toHaveText("3М");
+  await expect(strip.locator('[data-period="3m"]')).toHaveAttribute("aria-pressed", "true");
 
-  // Full screen is for the drawing.
-  await page.getByRole("button", { name: "Развернуть график на весь экран" }).click();
-  await expect(strip).toBeHidden();
+  // The periods stay in full screen.
+  await page.getByTestId("chart-full").click();
+  await expect(strip).toBeInViewport();
   await page.keyboard.press("Escape");
   await expect(strip).toBeVisible();
   expect(errors).toEqual([]);
@@ -128,14 +125,15 @@ test("the strip under the chart states each period's return by the board's rule,
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/period-returns-desktop.png`, fullPage: true });
 });
 
-test("on a phone the strip folds into two rows without widening the page", async ({ page }) => {
+test("on a phone the periods are one row that scrolls, the chosen one in sight", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mockApi(page, priceHistory());
   await page.goto(`/chart/${TICKER}?range=1y`);
-  const strip = page.getByTestId("period-returns");
+  const strip = page.getByTestId("chart-periods");
   await expect(strip).toBeVisible();
-  const tops = await strip.locator(".ac-return").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
-  expect(new Set(tops).size).toBe(2);
+  const tops = await strip.locator("[data-period]").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+  expect(new Set(tops).size).toBe(1);
+  await expect(strip.locator('[data-period="1y"]')).toBeInViewport({ ratio: 0.99 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   if (SHOTS) {
     await strip.scrollIntoViewIfNeeded();

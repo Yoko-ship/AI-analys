@@ -29,6 +29,9 @@
 .cdt-color[aria-pressed="true"]::before { box-shadow: 0 0 0 2px var(--panel-strong, var(--panel)), 0 0 0 3.5px var(--cdt-color); }
 .cdt-status button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 6px; }
 .cdt-status button { flex: 0 0 auto; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
+/* The wheel over the note is still the chart's. */
+.cdt-status { pointer-events: none; }
+.cdt-status button { pointer-events: auto; }
 .cdt-text { position: absolute; z-index: 5; top: var(--cdt-y); left: min(var(--cdt-x), calc(100% - 220px)); box-sizing: border-box; width: 210px; height: 34px; transform: translateY(-50%); padding: 0 9px; border: 1px solid var(--accent); border-radius: 7px; background: var(--panel-strong, var(--panel)); color: var(--text-primary); font: inherit; font-size: 14px; font-weight: 600; }
 .cdt-text:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* On a phone one button brings the tools and takes them away. */

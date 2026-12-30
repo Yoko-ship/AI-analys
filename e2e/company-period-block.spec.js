@@ -32,23 +32,23 @@ async function openCard(page, ticker, window, { quote = {}, tradeStats = {} } = 
     return json({});
   });
   await page.goto(`/company/${ticker}`);
-  return page.locator('[data-block="range"]').first();
+  return page.locator('[data-block="year"]').first();
 }
 
 test("a year with one session still states what traded in it", async ({ page }) => {
   // ORFIP: one session in the year, 11.09.2026.
   const block = await openCard(page, "ORFIP", windowOf(1, 1000, 250000, 250, "2026-09-11"));
   await expect(block).toBeVisible();
-  await expect(block).toContainText("За период");
+  await expect(block).toContainText("За год");
   await expect(block).toContainText("Средняя цена");
-  await expect(block).toContainText("2026-09-11");
+  await expect(block).toContainText("Оборот");
 });
 
 test("a year with no session says so instead of vanishing", async ({ page }) => {
   // DRBK: last trade 31.10.2019.
   const block = await openCard(page, "DRBK", windowOf(0, null, null, null, null));
   await expect(block).toBeVisible();
-  await expect(block).toContainText("Сделок за период не было");
+  await expect(block).toContainText("Сделок за год не было");
 });
 
 // 23.12.2026: UZPN's last print stood without the day's range beside 67 counted trades.
@@ -62,7 +62,7 @@ for (const [name, extra, open, range] of [
     close_price: 9200, last_trade_date: "2026-12-23", close_date: "2026-12-22", open: null, high: null, low: null, last_trade_only: true, ...extra.quote } });
   const stat = (label) => page.locator(".company-metric-row").filter({ hasText: label }).first();
   await expect(stat("Открытие")).toContainText(open);
-  await expect(stat("Диапазон дня")).toContainText(range);
+  await expect(page.locator('[data-block="session"] .keystat-range')).toContainText(range);
 });
 
 test('audit: HMKB net margin stays on one line with its full reporting basis', async ({page},info) => {
@@ -70,13 +70,14 @@ test('audit: HMKB net margin stays on one line with its full reporting basis', a
   await page.route('**/api/market/multiples?**',route=>route.fulfill({json:{ok:true,items:[{ticker:'HMKB',
     net_margin:{value:16.86,status:'ok',base_period:'2025A + 9M2026 − 9M2025'}}]}}));
   await page.reload();
+  await page.locator('[data-block="profitability"] > summary').click();
   const row=page.locator('.company-metric-row').filter({hasText:'Чистая маржа'});
   await expect(row).toContainText('16,86');
   for(const width of [1440,1280,1024,390]){
     await page.setViewportSize({width,height:900});
     const lines=await row.locator('.company-metric-val').evaluate(el=>{const r=document.createRange();r.selectNodeContents(el);return new Set([...r.getClientRects()].map(r=>Math.round(r.y))).size;});
     expect(lines).toBe(1);
-    await expect(row).toContainText('2025A + 9M2026 − 9M2025');
+    await expect(row.locator('.company-metric-val [title]').first()).toHaveAttribute('title',/2025A \+ 9M2026 − 9M2025/);
     await row.screenshot({path:info.outputPath(`hmkb-margin-${width}.png`)});
   }
 });

@@ -159,7 +159,7 @@ export default function LwCanvas({
     const chart = chartRef.current;
     const s = specRef.current;
     const main = s?.series.find((x) => x.key === s.main);
-    const lr = chart?.timeScale().getVisibleLogicalRange();
+    const lr = pendingRef.current || chart?.timeScale().getVisibleLogicalRange();
     if (rebuildingRef.current || !chart || !main || !lr || !main.data.length) return;
     const last = main.data.length - 1;
     // "Changed" means the reader moved away from the view the chart opened on:
@@ -201,6 +201,16 @@ export default function LwCanvas({
     });
   }, []);
 
+  // The library takes a range over with its next drawing. A gesture that comes before it
+  // goes on from the range set, not from the one still on screen.
+  const pendingRef = React.useRef(null);
+  const setRange = React.useCallback((range) => {
+    chartRef.current.timeScale().setVisibleLogicalRange(range);
+    pendingRef.current = range;
+    requestAnimationFrame(() => { if (pendingRef.current === range) pendingRef.current = null; });
+  }, []);
+  const rangeNow = React.useCallback(() => pendingRef.current || chartRef.current.timeScale().getVisibleLogicalRange(), []);
+
   const move = React.useCallback((name, options) => {
     movesRef.current.get(name)?.cancel();
     const { done } = options;
@@ -229,7 +239,7 @@ export default function LwCanvas({
       if (exploring) {
         homeRef.current = toLastRef.current = false;
         chart.priceScale("right").applyOptions({ autoScale: true });
-        ts.setVisibleLogicalRange(target());
+        setRange(target());
         return;
       }
       try {
@@ -245,7 +255,7 @@ export default function LwCanvas({
       move("zoom", { ms: ZOOM_MS, ease: easeOut(4),
         draw: (k) => {
           const to = target();
-          chartRef.current?.timeScale().setVisibleLogicalRange({ from: glide.from + (to.from - glide.from) * k, to: glide.to + (to.to - glide.to) * k });
+          if (chartRef.current) setRange({ from: glide.from + (to.from - glide.from) * k, to: glide.to + (to.to - glide.to) * k });
         },
         done: () => {
           if (!chartRef.current) return;
@@ -273,7 +283,7 @@ export default function LwCanvas({
         });
       }));
     }
-  }, [reportRange, exploring, move]);
+  }, [reportRange, exploring, move, setRange]);
 
   // What is on the canvas, and the view meant for it. These change together with the series,
   // which are rebuilt in an effect below: a frame drawn between a render and that effect would
@@ -330,26 +340,26 @@ export default function LwCanvas({
       const live = cbRef.current.explore;
       const next = zoomRange(range, { last, anchor, factor, floor: live?.floor });
       if (next.limited) live?.onLimit?.();
-      const now = chart.timeScale().getVisibleLogicalRange();
+      const now = rangeNow();
       if (Math.abs(next.from - now.from) + Math.abs(next.to - now.to) < 1e-6) return;
       openingRef.current = 0;
       homeRef.current = toLastRef.current = false;
-      chart.timeScale().setVisibleLogicalRange({ from: next.from, to: next.to });
+      setRange({ from: next.from, to: next.to });
       live?.onZoom?.();
     };
     const setPan = (count) => {
-      const range = chart.timeScale().getVisibleLogicalRange();
+      const range = rangeNow();
       if (!range) return;
       openingRef.current = 0;
       homeRef.current = toLastRef.current = false;
-      chart.timeScale().setVisibleLogicalRange(panRange(range, count, lastBar()));
+      setRange(panRange(range, count, lastBar()));
     };
     // The library's own animated scroll ends wherever a rebuild catches it, so the
     // way back is walked here, measured from the last candle: older ones arriving
     // on the way change every index but not the distance left.
     let walk = 0;
     const toLast = () => {
-      const range = chart.timeScale().getVisibleLogicalRange();
+      const range = rangeNow();
       if (!range) return;
       cancelAnimationFrame(walk);
       homeRef.current = false;
@@ -362,7 +372,7 @@ export default function LwCanvas({
         began ??= now;
         const left = still ? 0 : Math.max(0, 1 - (now - began) / TO_LAST_MS) ** 3;
         const to = lastBar() + RIGHT_GAP - away * left;
-        chart.timeScale().setVisibleLogicalRange({ from: to - width, to });
+        setRange({ from: to - width, to });
         if (left > 0) walk = requestAnimationFrame(step); else toLastRef.current = false;
       };
       walk = requestAnimationFrame(step);
@@ -370,19 +380,19 @@ export default function LwCanvas({
     actRef.current = {
       pan: setPan,
       zoom: (factor) => {
-        const range = chart.timeScale().getVisibleLogicalRange();
+        const range = rangeNow();
         if (range) setZoom(range, (range.from + range.to) / 2, factor);
       },
       width: () => {
-        const range = chart.timeScale().getVisibleLogicalRange();
+        const range = rangeNow();
         return range ? range.to - range.from + 1 : 0;
       },
       home: () => {
-        const range = chart.timeScale().getVisibleLogicalRange();
+        const range = rangeNow();
         if (!range) return;
         openingRef.current = 0;
         toLastRef.current = false;
-        chart.timeScale().setVisibleLogicalRange({ from: 0, to: range.to - range.from });
+        setRange({ from: 0, to: range.to - range.from });
         homeRef.current = true;
       },
       toLast,
@@ -395,7 +405,7 @@ export default function LwCanvas({
         const live = cbRef.current.explore;
         const aside = event.shiftKey ? event.deltaX || event.deltaY
           : Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : 0;
-        const range = chart.timeScale().getVisibleLogicalRange();
+        const range = rangeNow();
         if (!range || (!aside && !event.deltaY)) return;
         if (!event.ctrlKey && !aside && live?.wheel !== "plain" && !wheelRef.current.held) return;
         event.preventDefault();
@@ -464,7 +474,7 @@ export default function LwCanvas({
       if (e.touches.length === 1) pinch = null;
       if (e.touches.length < 2) return;
       e.stopPropagation();
-      const range = chart.timeScale().getVisibleLogicalRange();
+      const range = rangeNow();
       down = null; lastTap = null;
       if (!pinch) {
         // Ends the wait for a long press the first finger began.
@@ -503,7 +513,7 @@ export default function LwCanvas({
       if (!e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
       const at = pointIn(e.clientX, e.clientY);
       if (at.y > plotHeight() && at.x <= chart.timeScale().width()) {
-        const range = chart.timeScale().getVisibleLogicalRange();
+        const range = rangeNow();
         axisDrag = range && { range, x: e.clientX };
       } else if (e.pointerType === "mouse" && cbRef.current.pan && inPlot(at)) {
         drag = { x: e.clientX, y: e.clientY, moved: false };
@@ -602,7 +612,7 @@ export default function LwCanvas({
       chartRef.current = null;
       liveRef.current = { series: new Map(), detach: [] };
     };
-  }, [reportRange, exploring, holdWheel, settle]);
+  }, [reportRange, exploring, holdWheel, settle, setRange, rangeNow]);
 
   // Who has the plain wheel, on a chart that shares it with the page.
   const hovering = explore?.wheel === "hover";
@@ -834,7 +844,7 @@ export default function LwCanvas({
 
     rebuildingRef.current = false;
     if (keep) {
-      ts.setVisibleLogicalRange(keep);
+      setRange(keep);
     } else {
       viewKeyRef.current = viewKey;
       applyInitialView(glide);
@@ -871,7 +881,7 @@ export default function LwCanvas({
       // Read BEFORE the series go: an empty chart has no visible range, and the
       // next pass would fall back to the opening view — zoom lost on every
       // indicator toggle or window resize.
-      lastRangeRef.current = ts.getVisibleLogicalRange();
+      lastRangeRef.current = pendingRef.current || ts.getVisibleLogicalRange();
       lastFirstTimeRef.current = spec.series.find(item => item.key === spec.main)?.data[0]?.time;
       lastTimeRef.current = lastTime;
       const range = lastRangeRef.current;

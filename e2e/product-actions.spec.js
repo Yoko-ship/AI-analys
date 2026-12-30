@@ -85,7 +85,7 @@ for (const width of [1440, 390]) test(`loaded product objects are observed after
   await page.getByRole('button', { name: 'Close AI financial report', exact: true }).click();
   await page.locator('.company-price-chart').scrollIntoViewIfNeeded();
   await expect.poll(() => actions.filter(a => a.kind === 'chart_open').length).toBe(1);
-  await page.locator('.company-chart-wrap').screenshot({ path: info.outputPath(`product-chart-${width}.png`) });
+  await page.locator('.price-chart').screenshot({ path: info.outputPath(`product-chart-${width}.png`) });
   await page.goto(`/news/${story.id}`);
   await expect(page.locator('.led-art-title')).toBeVisible();
   await expect.poll(() => actions.filter(a => a.kind === 'news_open').length).toBe(1);
@@ -97,7 +97,8 @@ for (const width of [1440, 390]) test(`loaded product objects are observed after
 test('favourites are observed only after a successful add, never failure or removal', async ({ page }) => {
   const { actions, state } = await setup(page, { signedIn: true });
   await page.goto('/company/UZTL');
-  const favorite = page.locator('.rail-row').filter({ hasText: 'HMKB' }).getByTitle('Add to favourites', { exact: true }).first();
+  await page.locator('[data-list="leaders"]').click();
+  const favorite = page.locator('.rail-row').filter({ hasText: 'HMKB' }).getByRole('button', { name: /^Add to favourites/ }).first();
   await favorite.click();
   await expect(page.getByText('Could not save favourite', { exact: true })).toBeVisible();
   expect(actions.filter(a => a.kind === 'favorite')).toEqual([]);
@@ -105,7 +106,7 @@ test('favourites are observed only after a successful add, never failure or remo
   await favorite.click();
   await expect.poll(() => actions.filter(a => a.kind === 'favorite').length).toBe(1);
   expect(actions.find(a => a.kind === 'favorite').ticker).toBe('HMKB');
-  await page.locator('.rail-row').filter({ hasText: 'HMKB' }).getByTitle('Remove from favourites', { exact: true }).first().click();
+  await page.locator('.rail-row').filter({ hasText: 'HMKB' }).getByRole('button', { name: /^Remove from favourites/ }).first().click();
   await expect(favorite).toBeVisible();
   expect(actions.filter(a => a.kind === 'favorite')).toHaveLength(1);
 });

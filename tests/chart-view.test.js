@@ -59,7 +59,7 @@ test("zooming lets the period go without opening anything again", () => {
   assert.equal(clearPeriod(zoomed), zoomed);
   const back = reopenView(zoomed);
   assert.deepEqual([back.period, back.token > month.token], ["1m", true]);
-  assert.deepEqual([restoreView(zoomed).period, restoreView(zoomed).opened], [null, null]);
+  assert.deepEqual([restoreView(zoomed, NOW).period, restoreView(zoomed, NOW).opened, restoreView(zoomed, NOW).interval], ["1m", "1m", month.interval]);
 });
 
 test("a changed interval keeps the date the reader was on", () => {
