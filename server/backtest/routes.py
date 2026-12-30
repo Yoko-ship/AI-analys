@@ -23,7 +23,7 @@ async def _market() -> prepared.Market:
 
 
 @router.get('/api/backtest/settings')
-async def api_backtest_settings(request: Request) -> Response:
+def api_backtest_settings(request: Request) -> Response:
     return http._etag_json(request, {'ok': True, **settings()}, max_age=300)
 
 
