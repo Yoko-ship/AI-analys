@@ -229,14 +229,16 @@ test("§8.7: no candles give an empty result, not an error", () => {
 test("the rows of the trades and the dividends add up to the change of the capital", () => {
   const marketDays = weekdays(600);
   const dividends = [1, 2].map((year) => ({ decision: marketDays[250 * year], record: marketDays[250 * year - 3], pay: marketDays[250 * year + 40], amount: 30 }));
+  const all = [];
   for (let seed = 1; seed <= 12; seed += 1) {
     const rows = walk(600, seed).map((row, i) => (seed % 3 === 0 && i % 7 === 0 ? null : [...row, 300 + ((i * 131) % 2000)]));
     const result = run(rows, { ...templateById(["sma", "macd", "stk", "bb"][seed % 4]).strategy, stop: seed % 2 ? 6 : 0, take: 15, partPct: 40, partGain: 5, maxHold: seed % 5 ? 0 : 20 },
       { account: { liquidity: seed % 4 !== 0, capital: 5e6, feePct: 0.25, minFee: 3000, slippagePct: 0.3, dividends: true, dividendTaxPct: 5 }, history: { days: marketDays, dividends }, settings: { ...SETTINGS, settlement_days: seed % 3 } });
     const { trades, equity, dividends: paid, costs, liquidity } = result;
-    assert.ok(trades.length > 5 && trades.some((trade) => trade.part), `seed ${seed}`);
+    all.push(...trades);
     close(equity.at(-1) - 5e6, trades.reduce((sum, trade) => sum + trade.pnl, 0) + paid.received + paid.accrued, 1e-3);
     assert.ok(costs.fees > 0 && equity.every((value) => value > 0));
     if (liquidity.enabled) liquidity.traded.forEach((quantity, i) => assert.ok(quantity <= result.set.bars[i].volume * 0.1));
   }
+  assert.deepEqual([...new Set(all.map((trade) => trade.reason))].sort(), ["end", "part", "signal", "stop", "take", "time"]);
 });

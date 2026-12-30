@@ -1,0 +1,214 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { rsi } from "../frontend/src/lib/backtest/series.js";
+import { cancel, capitalOf, createSimulation, finish, goal, place, preview, standing, step } from "../frontend/src/lib/backtest/simulation.js";
+import { SETTINGS, close, walk } from "./backtest-history.js";
+
+const FREE = { capital: 1e6, feePct: 0, minFee: null, slippagePct: 0, liquidity: false, participationPct: 10, dividendTaxPct: null };
+const bar = (row, rest = {}) => {
+  const [open, high = open, low = open, last = open, volume = 1e6] = [].concat(row);
+  return { open, high, low, close: last, volume, level: 3, ...rest };
+};
+const start = (account = {}, past = [100], settings = SETTINGS) => createSimulation({ account: { ...FREE, ...account }, settings, past: past.map((row) => bar(row)) });
+const order = (state, ticket) => place(state, { side: "buy", type: "market", unit: "pct", amount: 100, ...ticket });
+const run = (state, rows) => rows.reduce((now, row) => step(now, row.open ? row : bar(row)), state);
+const sells = (state) => state.trades.filter((trade) => trade.side === "sell");
+
+test("§8.9: an order fills at the next day's open and never on the day it was given", () => {
+  let state = order(start(), {});
+  assert.equal(state.quantity, 0);
+  state = step(state, bar([110, 130, 100, 120]));
+  assert.deepEqual([state.quantity, state.average, state.trades[0].price, state.trades[0].day], [Math.floor(1e6 / 110), 110, 110, 1]);
+});
+
+test("steps do not change the state they start from", () => {
+  const before = order(start(), { bracket: { stop: 8, take: 20 } });
+  const copy = structuredClone(before);
+  run(before, [100, 80]);
+  assert.deepEqual(before, copy);
+});
+
+test("§6д: limits fill at their price or a better open, stops at their level or a worse open", () => {
+  const at = (ticket, row, held = false) => {
+    let state = start();
+    if (held) state = run(order(state, { unit: "shares", amount: 100 }), [100]);
+    state = step(place(state, { unit: "shares", amount: 10, ...ticket }), bar(row));
+    return state.trades.at(-1)?.side === ticket.side ? state.trades.at(-1).price : null;
+  };
+  assert.equal(at({ side: "buy", type: "limit", price: 95 }, [100, 101, 96, 100]), null);
+  assert.equal(at({ side: "buy", type: "limit", price: 95 }, [100, 101, 94, 100]), 95);
+  assert.equal(at({ side: "buy", type: "limit", price: 95 }, [90, 101, 88, 100]), 90);
+  assert.equal(at({ side: "buy", type: "stop", price: 105 }, [100, 106, 99, 100]), 105);
+  assert.equal(at({ side: "buy", type: "stop", price: 105 }, [108, 109, 99, 100]), 108);
+  assert.equal(at({ side: "sell", type: "limit", price: 105 }, [100, 106, 99, 100], true), 105);
+  assert.equal(at({ side: "sell", type: "limit", price: 105 }, [107, 108, 99, 100], true), 107);
+  assert.equal(at({ side: "sell", type: "stop", price: 95 }, [100, 101, 94, 100], true), 95);
+  assert.equal(at({ side: "sell", type: "stop", price: 95 }, [90, 91, 88, 90], true), 90);
+});
+
+test("a stop slips and a limit does not", () => {
+  const bought = run(order(start({ slippagePct: 1 }), { unit: "shares", amount: 100 }), [100]);
+  close(bought.average, 101);
+  const stopped = step(place(bought, { side: "sell", type: "stop", price: 90, unit: "pct", amount: 100 }), bar([95, 95, 89, 92]));
+  close(sells(stopped)[0].price, 90 * 0.99);
+  const limited = step(place(bought, { side: "sell", type: "limit", price: 110, unit: "pct", amount: 100 }), bar([100, 111, 99, 110]));
+  assert.equal(sells(limited)[0].price, 110);
+});
+
+test("§8.13: selling half leaves the average as it was and moves its profit to «Зафиксировано»", () => {
+  let state = run(order(start({ feePct: 1 }), { unit: "shares", amount: 1000 }), [100]);
+  close(state.average, 101);
+  state = step(place(state, { side: "sell", type: "market", unit: "pct", amount: 50 }), bar(120));
+  close(state.average, 101);
+  assert.equal(state.quantity, 500);
+  const profit = 500 * 120 * 0.99 - 500 * 101;
+  close(state.realized, profit);
+  assert.deepEqual([sells(state)[0].part, sells(state)[0].pnl], [true, state.realized]);
+  // Buying more averages in, with its fee.
+  state = step(order(state, { unit: "shares", amount: 500 }), bar(140));
+  close(state.average, (500 * 101 + 500 * 140 * 1.01) / 1000);
+});
+
+test("§8.13, 24: the results in the history add up to the profit, and the goal shows «Зафиксировано»", () => {
+  const rows = walk(300, 31, { price: 1000 });
+  let state = start({ feePct: 0.25, minFee: 1000, slippagePct: 0.3, liquidity: true, capital: 5e6 }, rows.slice(0, 60));
+  rows.slice(60).forEach((row, i) => {
+    if (i % 23 === 2) state = order(state, { unit: "pct", amount: 60, bracket: { stop: 5, take: 9 } });
+    if (i % 17 === 5 && state.quantity) state = place(state, { side: "sell", type: "market", unit: "pct", amount: 50 });
+    if (i % 31 === 7) state = order(state, { type: "limit", price: state.bars.at(-1).close * 0.97, unit: "sum", amount: 7e5 });
+    const events = i === 100 ? [{ kind: "dividend", id: "d1", amount: 20, yield: 2, recordDay: 98 }] : i === 140 ? [{ kind: "payment", id: "d1" }] : [];
+    state = step(state, bar([...row, 3000 + (i % 7) * 900], { level: 2, events }));
+    close(goal(state, 25).earned, state.realized + state.dividends);
+    assert.ok(state.cash >= -1e-6 && state.quantity >= 0);
+  });
+  state = finish(state);
+  assert.ok(sells(state).length > 8 && state.trades.some((trade) => trade.side === "dividend"));
+  close(state.trades.reduce((sum, trade) => sum + (trade.pnl || 0), 0), capitalOf(state) - 5e6, 1e-3);
+  close(goal(state, 25).earned, capitalOf(state) - 5e6, 1e-3);
+});
+
+test("§8.14: the stop takes its take away with it, and the other way round", () => {
+  const bracketed = run(order(start(), { unit: "shares", amount: 100, bracket: { stop: 10, take: 20 } }), [100]);
+  assert.deepEqual(bracketed.orders.map(({ type, price, amount }) => [type, price, amount]), [["stop", 90, 100], ["limit", 120, 100]]);
+  for (const [row, price] of [[[95, 96, 89, 90], 90], [[110, 121, 109, 115], 120]]) {
+    const after = step(bracketed, bar(row));
+    assert.deepEqual([sells(after)[0].price, after.orders.length, after.quantity], [price, 0, 0]);
+  }
+  assert.equal(cancel(bracketed, bracketed.orders[0].id).orders.length, 0);
+});
+
+test("the day a limit filled during, its take waits: the high may have come first", () => {
+  const state = step(order(start(), { type: "limit", price: 90, unit: "shares", amount: 10, bracket: { stop: 10, take: 5 } }), bar([100, 101, 89, 95]));
+  assert.deepEqual([state.quantity, sells(state).length], [10, 0]);
+});
+
+test("§8.35: «sell when RSI is above 75» sells at the open after the close that first showed it", () => {
+  const closes = [100, 99, 101, 100, 102, 101, 103, 102, 101, 103, 104, 103, 105, 104, 105, 104];
+  let state = run(order(start({}, closes), {}), [105]);
+  state = place(state, { side: "sell", type: "rsi", above: true, rsi: 75, unit: "pct", amount: 100 });
+  const all = [...closes, 105];
+  let crossed = null;
+  for (let price = 107; state.quantity && price < 200; price += 4) {
+    const before = rsi(all, 14).at(-1);
+    all.push(price);
+    state = step(state, bar(price));
+    if (crossed != null) { assert.equal(state.quantity, 0); break; }
+    assert.ok(before <= 75 && state.quantity > 0, "sold before the close had shown it");
+    if (rsi(all, 14).at(-1) > 75) crossed = state.day;
+  }
+  assert.ok(crossed != null);
+  assert.deepEqual([sells(state)[0].day, sells(state)[0].reason], [crossed + 1, "rsi"]);
+});
+
+test("an RSI order whose position is gone is withdrawn", () => {
+  let state = run(order(start(), {}), [100]);
+  state = place(state, { side: "sell", type: "rsi", above: true, rsi: 99, unit: "pct", amount: 100 });
+  state = step(place(state, { side: "sell", type: "market", unit: "pct", amount: 100 }), bar(100));
+  assert.deepEqual([state.quantity, state.orders.length], [0, 0]);
+});
+
+test("§4а: an order over a tenth of the day's volume goes on over the next days", () => {
+  let state = order(start({ liquidity: true }), { unit: "shares", amount: 250 });
+  state = step(state, bar([100, 100, 100, 100, 1000]));
+  assert.deepEqual([state.quantity, state.orders[0].rest], [100, 150]);
+  assert.deepEqual(state.effects.filter(({ kind }) => kind === "partial").map(({ quantity, of }) => [quantity, of]), [[100, 250]]);
+  state = step(state, bar([100, 100, 100, 100, 1000]));
+  assert.equal(state.effects.some(({ kind }) => kind === "partial"), false);
+  state = step(state, bar([100, 100, 100, 100, 1000]));
+  assert.deepEqual([state.quantity, state.orders.length], [250, 0]);
+});
+
+test("a stop reached on a day without room is sold at the next opens, not forgotten", () => {
+  let state = run(order(start({ liquidity: true }), { unit: "shares", amount: 100, bracket: { stop: 10, take: 50 } }), [100]);
+  state = step(state, bar([95, 95, 85, 95, 5]));
+  assert.deepEqual([state.quantity, state.orders.length], [100, 1]);
+  state = step(state, bar([97, 99, 96, 98, 1e4]));
+  assert.deepEqual([state.quantity, sells(state)[0].price, sells(state)[0].reason], [0, 97, "stop"]);
+});
+
+test("an order to sell more than is left shrinks to what is left; a market purchase takes what the money allows", () => {
+  let state = run(order(start(), { unit: "shares", amount: 100 }), [100]);
+  state = place(state, { side: "sell", type: "limit", price: 150, unit: "shares", amount: 80 });
+  state = step(place(state, { side: "sell", type: "market", unit: "shares", amount: 60 }), bar(100));
+  assert.deepEqual([state.quantity, state.orders[0].amount], [40, 40]);
+  const poor = step(order(start({ capital: 950 }), { unit: "shares", amount: 100 }), bar(100));
+  assert.equal(poor.quantity, 9);
+});
+
+test("§4в.6: money from a sale waits its settlement days", () => {
+  const settings = { ...SETTINGS, settlement_days: 2 };
+  let state = run(order(start({}, [100], settings), {}), [100]);
+  state = step(place(state, { side: "sell", type: "market", unit: "pct", amount: 100 }), bar(100));
+  assert.deepEqual([state.cash, standing(state).spendable], [1e6, 0]);
+  assert.equal(preview(state, { side: "buy", type: "market", unit: "pct", amount: 100 }).error.code, "money");
+  state = step(order(step(state, bar(100)), {}), bar(100));
+  assert.deepEqual([state.day, state.quantity], [4, 10000]);
+});
+
+test("§8.18: only a position held on the register's day gets the dividend, on the day it is paid", () => {
+  const dividend = (recordDay) => bar(100, { events: [{ kind: "dividend", id: "d1", amount: 5, yield: 5, recordDay }] });
+  const paid = (recordDay, tax = null) => {
+    let state = run(order(start({ dividendTaxPct: tax }), { unit: "shares", amount: 100 }), [100, 100, 100]);
+    state = step(place(state, { side: "sell", type: "market", unit: "pct", amount: 100 }), dividend(recordDay));
+    assert.equal(state.dividends, 0);
+    return step(state, bar(100, { events: [{ kind: "payment", id: "d1" }] }));
+  };
+  assert.equal(paid(1).dividends, 500);
+  assert.equal(paid(3).dividends, 500);
+  assert.equal(paid(0).dividends, 0);
+  assert.equal(paid(1, 5).dividends, 475);
+  assert.deepEqual(paid(1).trades.at(-1), { n: 3, day: 5, time: null, side: "dividend", reason: "dividend", quantity: 100, price: 5, fee: 0, pnl: 500, pnlPct: 5, part: false });
+});
+
+test("§5б: a dividend not paid before the history ends is counted in the outcome", () => {
+  let state = run(order(start(), { unit: "shares", amount: 100 }), [100]);
+  state = step(state, bar(100, { events: [{ kind: "dividend", id: "d1", amount: 5, yield: 5, recordDay: 1 }] }));
+  state = finish(state);
+  assert.equal(capitalOf(state), 1e6 + 500);
+  assert.deepEqual([state.over, state.quantity, state.orders], [true, 0, []]);
+  assert.equal(step(state, bar(1)), state);
+});
+
+test("the ticket says what the order will do before it is sent", () => {
+  const state = run(order(start({ feePct: 1, liquidity: true }), { unit: "shares", amount: 1000 }), [100]);
+  const sell = preview(state, { side: "sell", type: "market", unit: "pct", amount: 50 });
+  assert.deepEqual([sell.quantity, sell.left, sell.error], [500, 500, null]);
+  close(sell.receive, 500 * 100 * 0.99);
+  close(sell.pnl, 500 * 100 * 0.99 - 500 * 101);
+  const buy = preview(state, { side: "buy", type: "limit", price: 90, unit: "sum", amount: 1e5 });
+  assert.equal(buy.quantity, Math.floor(1e5 / 90.9));
+  close(buy.spend, buy.quantity * 90 * 1.01);
+  close(buy.cashAfter, state.cash - buy.spend);
+});
+
+test("an order that cannot be sent says why", () => {
+  const state = start();
+  const why = (ticket) => preview(state, { side: "buy", type: "market", unit: "pct", amount: 100, ...ticket }).error?.text.ru ?? null;
+  assert.equal(why({}), null);
+  assert.equal(why({ side: "sell" }), "Нет бумаг для продажи");
+  assert.equal(why({ type: "limit" }), "Укажите цену");
+  assert.equal(why({ type: "limit", price: 100, unit: "shares", amount: 1e6 }), "Не хватает денег");
+  assert.equal(why({ type: "rsi", above: false, rsi: 100 }), "Укажите RSI от 1 до 99");
+  assert.equal(why({ amount: 0 }), "Укажите количество");
+  assert.equal(place(state, { side: "sell", type: "market", unit: "pct", amount: 100 }), state);
+});
