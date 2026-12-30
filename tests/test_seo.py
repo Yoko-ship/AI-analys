@@ -329,6 +329,26 @@ def test_feedback_has_its_own_localized_metadata_and_canonical(tmp_path, monkeyp
     assert "<loc>https://uzstock.uz/uz/feedback</loc>" in sitemap
 
 
+def test_backtest_has_its_own_localized_metadata_and_canonical(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    for path, title, description in (
+        ("/backtest", "Бэктест стратегий на акциях Узбекистана | UZStock", "Проверьте торговую стратегию"),
+        ("/uz/backtest", "O‘zbekiston aksiyalarida strategiyalar bektesti | UZStock", "Savdo strategiyasini"),
+    ):
+        # Every setting lives in the query string: all of them are the one page.
+        for suffix in ("", "/", "?t=URTS&s=sma&f=20&sl=8&per=3y", "?mode=sim"):
+            page = client.get(path + suffix)
+            assert page.status_code == 200
+            assert f"<title>{title}</title>" in page.text
+            assert description in page.text
+            assert f'<link rel="canonical" href="https://uzstock.uz{path}" />' in page.text
+            assert '<link rel="alternate" hreflang="uz" href="https://uzstock.uz/uz/backtest" />' in page.text
+            assert "noindex" not in page.text
+    sitemap = client.get("/sitemap.xml").text
+    assert "<loc>https://uzstock.uz/backtest</loc>" in sitemap
+    assert "<loc>https://uzstock.uz/uz/backtest</loc>" in sitemap
+
+
 def test_bond_page(tmp_path, monkeypatch):
     client = _client(tmp_path, monkeypatch)
 

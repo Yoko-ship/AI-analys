@@ -1,0 +1,111 @@
+import { expect, test } from "@playwright/test";
+import { backtestApi, openBacktest } from "./helpers/backtest-api.js";
+
+const sheet = (page) => page.locator(".bt-sheet");
+const sideways = (page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+
+for (const width of [320, 360, 390, 768, 1280]) {
+  test(`${width}px: the page never scrolls sideways, whatever is open`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await backtestApi(page);
+    await openBacktest(page, "?t=UZMK&s=trsi&sl=8&tp=20&pp=50&pg=10&per=3y");
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    await page.getByRole("button", { name: "Все показатели" }).click();
+    for (const name of ["Сделки", "Надёжность", "Сравнение"]) {
+      await page.getByRole("tab", { name }).click();
+      await page.waitForTimeout(250);
+      expect(await sideways(page), name).toBeLessThanOrEqual(0);
+    }
+    await page.getByTestId("bt-time").click();
+    await page.waitForTimeout(450);
+    expect(await sideways(page), "свечи и период").toBeLessThanOrEqual(0);
+    await page.keyboard.press("Escape");
+    if (width < 900) await page.getByTestId("bt-configure").click();
+    for (const id of ["security", "rules", "risk", "account"]) {
+      await page.locator(`[data-section="${id}"] h2 button`).click();
+      await page.waitForTimeout(380);
+      expect(await sideways(page), id).toBeLessThanOrEqual(0);
+      expect(await page.locator(`[data-section="${id}"]`).evaluate((node) => [...node.querySelectorAll("*")].filter((one) => one.getClientRects().length && !one.closest(".bt-sr") && one.getBoundingClientRect().right > node.getBoundingClientRect().right + 1).map((one) => one.className))).toEqual([]);
+    }
+  });
+}
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true });
+
+  test("the line at the bottom shows the result, the sheet the settings with the result as it changes", async ({ page }) => {
+    await backtestApi(page);
+    await openBacktest(page, "?t=HMKB&per=3y");
+    const bar = page.getByTestId("bt-phone-bar");
+    await expect(bar).toContainText("HMKB");
+    await expect(sheet(page)).toHaveCount(0);
+    await bar.getByRole("button", { name: "Настроить" }).click();
+    const result = page.getByTestId("bt-show-result");
+    await expect(result).toContainText("Результат");
+    const before = await result.innerText();
+    await page.locator('[data-template="rsi"]').click();
+    await expect(result).not.toHaveText(before);
+    await result.click();
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(page.locator(".bt-report")).toBeInViewport();
+  });
+
+  test("a sheet closes by the cross, the shade, Esc and a pull; the page under it stands still", async ({ page }) => {
+    await backtestApi(page);
+    await openBacktest(page);
+    const open = async () => { await page.getByTestId("bt-configure").click(); await expect(sheet(page)).toBeVisible(); await page.waitForTimeout(480); };
+    await open();
+    const at = await page.evaluate(() => scrollY);
+    await page.mouse.move(200, 500);
+    await page.mouse.wheel(0, 3000);
+    await page.waitForTimeout(100);
+    expect(await page.evaluate(() => scrollY)).toBe(at);
+    await sheet(page).getByRole("button", { name: "Закрыть" }).click();
+    await expect(sheet(page)).toHaveCount(0);
+    await open();
+    await page.getByTestId("bt-shade").click({ position: { x: 100, y: 20 } });
+    await expect(sheet(page)).toHaveCount(0);
+    await open();
+    await page.keyboard.press("Escape");
+    await expect(sheet(page)).toHaveCount(0);
+    await open();
+    const head = await page.locator(".bt-grab").boundingBox();
+    await page.mouse.move(head.x + 120, head.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(head.x + 120, head.y + 60, { steps: 4 });
+    expect(await sheet(page).evaluate((node) => new DOMMatrix(getComputedStyle(node).transform).m42)).toBeCloseTo(48, 0);
+    await page.mouse.move(head.x + 120, head.y + 200, { steps: 6 });
+    await page.mouse.up();
+    await expect(sheet(page)).toHaveCount(0);
+    await open();
+    await page.mouse.move(head.x + 120, head.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(head.x + 120, head.y + 50, { steps: 10 });
+    await page.waitForTimeout(200);
+    await page.mouse.up();
+    await page.waitForTimeout(450);
+    await expect(sheet(page), "a short pull lets go").toBeVisible();
+  });
+
+  test("targets are big enough for a finger", async ({ page }) => {
+    await backtestApi(page);
+    await openBacktest(page, "?t=HMKB&s=trsi");
+    const small = (root) => page.locator(root).evaluate((node) => [...node.querySelectorAll("button, select, input:not([type=checkbox])")].filter((one) => one.checkVisibility({ visibilityProperty: true }) && !one.closest(".bt-events, .cdt"))
+      .map((one) => ({ box: one.getBoundingClientRect(), least: one.matches(".bt-mini") ? 35.5 : 43.5, name: `${one.className} ${one.innerText || one.getAttribute("aria-label")}` }))
+      .filter(({ box, least }) => box.height < least).map(({ name, box }) => `${name}: ${box.height}`));
+    expect(await small(".bt-page")).toEqual([]);
+    await page.getByTestId("bt-configure").click();
+    await page.waitForTimeout(450);
+    for (const id of ["security", "strategy", "rules", "risk", "account"]) {
+      if (await page.locator(`[data-section="${id}"] h2 button`).getAttribute("aria-expanded") === "false") await page.locator(`[data-section="${id}"] h2 button`).click();
+      await page.waitForTimeout(350);
+      expect(await small(".bt-sheet"), id).toEqual([]);
+    }
+  });
+
+  test("a finger moves the page over the chart up and down", async ({ page }) => {
+    await backtestApi(page);
+    await openBacktest(page);
+    expect(await page.locator('[data-testid="bt-chart"] .lw-canvas').evaluate((node) => getComputedStyle(node).touchAction)).toMatch(/pan-y|auto|manipulation/);
+  });
+});

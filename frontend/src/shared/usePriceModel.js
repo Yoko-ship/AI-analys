@@ -2,9 +2,9 @@ import React from "react";
 import { aggregateCompanyPricePoints } from "../charts/aggregatePricePoints.js";
 import { toTime } from "../charts/lwCore.js";
 import { axisLabels, barLabel, historyStart } from "../lib/barText.js";
-import { dailyView, intervalMinutes, intradayView, loadNeed, periodAllowed, tashkentDay, zoomFloor } from "../lib/chartIntervals.js";
+import { dailyView, intervalFor, intervalMinutes, intradayView, loadNeed, offeredInterval, tashkentDay, zoomFloor } from "../lib/chartIntervals.js";
 import { usePassingHint } from "./ChartReadout.jsx";
-import { lastTrades, loadingBars, periodHint, wheelHint } from "./intervalCopy.js";
+import { adjustedHint, compareDailyNote, lastTrades, loadingBars, wheelHint, zoomLimit } from "./intervalCopy.js";
 import { useIntradayBars } from "./useIntradayBars.js";
 
 const WHEEL_HINT_KEY = "uz_chart_wheel_page_hint";
@@ -36,11 +36,14 @@ const fewDays = (bars, from, to) => {
  * The bars of a newly picked interval can take a moment. Until they are here the
  * chart that was on screen stays, whole and under its own interval (`interval`);
  * `picked` is the one the buttons show. `blank`: there was nothing to keep.
+ * `least`: no candles shorter than so many minutes (lib/chartIntervals.js leastMinutes).
  */
-export function usePriceModel({ ticker, view, daily, asOf, lang, comparing = false, custom = null, wheel }) {
+export function usePriceModel({ ticker, view, daily, asOf, lang, comparing = false, custom = null, wheel, least = 0 }) {
   // Peers arrive as daily closes, so a comparison is daily; the pick returns after it.
-  const picked = (comparing || custom) && intervalMinutes(view.interval) ? "D" : view.interval;
-  const fits = (period) => periodAllowed(picked, period) && !(comparing && period === "1d");
+  const picked = (comparing || custom) && intervalMinutes(view.interval) ? "D" : offeredInterval(view.interval, least);
+  // A comparison of one day is one candle.
+  const fits = (period) => !(comparing && period === "1d");
+  const day = asOf || undefined;
   const opened = !custom && view.opened && fits(view.opened) ? view.opened : null;
   const minutes = intervalMinutes(picked);
   const need = minutes ? loadNeed({ interval: picked, period: opened, asOf, anchor: view.anchor }) : null;
@@ -100,7 +103,7 @@ export function usePriceModel({ ticker, view, daily, asOf, lang, comparing = fal
       const key = `${ticker}|${interval}`;
       if (limitShown.current === key) return;
       limitShown.current = key;
-      showHint(periodHint(interval, null, lang));
+      showHint(zoomLimit(interval, lang));
     },
     onWheelZoom: () => {
       try {
@@ -127,8 +130,14 @@ export function usePriceModel({ ticker, view, daily, asOf, lang, comparing = fal
     viewKey, visible, onRange, explore, axis, hint, showHint,
     // The date an interval picked now should stay on; none with the last candle in sight.
     place: () => (!visible || visible.atEnd || !source[visible.to] ? null : String(source[(visible.from + visible.to) >> 1].date)),
-    pressPeriod: (key) => (fits(key) ? view.pickPeriod(key, picked) : showHint(periodHint(picked, key, lang))),
-    periodHint: (key) => (fits(key) ? undefined : periodHint(picked, key, lang)),
+    pressPeriod: (key) => {
+      if (!fits(key)) { showHint(compareDailyNote(lang)); return; }
+      const said = !comparing && adjustedHint({ from: picked, to: intervalFor(key, view.interval, { day, least }), period: key }, lang);
+      view.pickPeriod(key, { day, least });
+      if (said) showHint(said);
+    },
+    pressInterval: (key, anchor) => view.pickInterval(key, anchor, day),
+    periodHint: (key) => (fits(key) ? undefined : compareDailyNote(lang)),
     note: lastDay && lastDay < tashkentDay(new Date()) ? lastTrades(lastDay, lang) : null,
     edges: {
       lang, hint,

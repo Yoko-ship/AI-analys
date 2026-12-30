@@ -1,5 +1,5 @@
 // What both price charts say about bars within the day.
-import { chartInterval, intervalMinutes, periodAllowed } from "../lib/chartIntervals.js";
+import { chartInterval, intervalMinutes } from "../lib/chartIntervals.js";
 import { dottedDay } from "../lib/barText.js";
 
 const pick = (lang) => (ru, uz, en) => (lang === "uz" ? uz : lang === "en" ? en : ru);
@@ -10,20 +10,35 @@ const dayName = (day, lang) => new Date(`${day}T00:00:00Z`).toLocaleDateString(
 
 const LIMITS = {
   m1: ["до 1 недели", "1 haftagacha", "up to 1 week"], H: ["до 3 месяцев", "3 oygacha", "up to 3 months"],
-  W: ["от 3 месяцев", "3 oydan", "from 3 months"], M: ["от 6 месяцев", "6 oydan", "from 6 months"],
 };
 const MINUTE_LIMIT = ["до 1 месяца", "1 oygacha", "up to 1 month"];
+const named = (key, lang) => {
+  const name = chartInterval(key).label[lang === "uz" ? 1 : lang === "en" ? 2 : 0];
+  return lang === "ru" ? `«${name}»` : `“${name}”`;
+};
 
-/** Why a period is greyed out and which interval shows it; without a period, the
- * limit a zoom has reached. */
-export function periodHint(interval, period, lang) {
-  const li = lang === "uz" ? 1 : lang === "en" ? 2 : 0;
-  const name = (key) => chartInterval(key).label[li];
-  const limit = (LIMITS[interval] || MINUTE_LIMIT)[li];
-  const others = ["H", "D"].filter((key) => key !== interval && (!period || periodAllowed(key, period))).map(name);
-  return pick(lang)(`Для ${name(interval)} — ${limit}. Выберите ${others.join(" или ")}`,
-    `${name(interval)} uchun — ${limit}. ${others.join(" yoki ")} ni tanlang`,
-    `${name(interval)}: ${limit}. Pick ${others.join(" or ")}`);
+/** How far a zoom goes at an interval within the day, and which one goes further. */
+export function zoomLimit(interval, lang) {
+  const limit = (LIMITS[interval] || MINUTE_LIMIT)[lang === "uz" ? 1 : lang === "en" ? 2 : 0];
+  const others = ["H", "D"].filter((key) => key !== interval).map((key) => named(key, lang));
+  return pick(lang)(`На интервале ${named(interval, lang)} — ${limit}. Дальше — ${others.join(" или ")}`,
+    `${named(interval, lang)} intervalida — ${limit}. Undan ortig‘i — ${others.join(" yoki ")}`,
+    `${named(interval, lang)} goes ${limit}. For more pick ${others.join(" or ")}`);
+}
+
+const SPANS = { "1d": ["за день", "bir kun", "a day"], "1w": ["за неделю", "bir hafta", "a week"], "1m": ["за месяц", "bir oy", "a month"] };
+
+/** Said when a picked period brought another interval with it; null when it did not. */
+export function adjustedHint({ from, to, period }, lang) {
+  if (from === to) return null;
+  const t = pick(lang), minutes = intervalMinutes(to);
+  if (!minutes) return t("Для этого периода включён дневной интервал", "Bu davr uchun kunlik interval yoqildi", "The daily interval is on for this period");
+  const name = chartInterval(to).name;
+  const [ru, uz, en] = SPANS[period] || SPANS["1m"];
+  const fewer = !intervalMinutes(from);
+  return t(`Интервал сменился на ${name[0]}: ${ru} ${fewer ? "дневных свечей слишком мало" : "таких свечей слишком много"}`,
+    `Interval ${name[1]} ga almashdi: ${uz} uchun ${fewer ? "kunlik shamlar juda kam" : "bunday shamlar juda ko‘p"}`,
+    `The interval is now ${name[2]}: ${en} has too ${fewer ? "few daily" : "many such"} candles`);
 }
 
 export const wheelHint = (lang) => pick(lang)("Колесо меняет масштаб. Esc — прокрутка страницы",
@@ -71,34 +86,38 @@ export const compareDailyNote = (lang) => pick(lang)(
   "A comparison is drawn on daily prices, so hourly and minute intervals are unavailable meanwhile.");
 
 export const customDailyNote = (lang) => pick(lang)(
-  "Для выбранных дат — только D, W и M", "Tanlangan sanalar uchun — faqat D, W va M", "Only D, W and M for the dates picked");
+  "Для выбранных дат — только день, неделя и месяц", "Tanlangan sanalar uchun — faqat kun, hafta va oy", "Only day, week and month for the dates picked");
 
 export const loadingBars = (lang) => pick(lang)("Загрузка баров…", "Barlar yuklanmoqda…", "Loading bars…");
 
 export const barsFailed = (lang) => pick(lang)(
   "Не удалось загрузить бары.", "Barlarni yuklab bo‘lmadi.", "Failed to load the bars.");
 
+/** The interval menu of a security that hardly trades. */
+export const quietIntervalsNote = (lang) => pick(lang)("Сделок мало, поэтому интервалы короче 15 минут скрыты",
+  "Bitimlar kam, shuning uchun 15 daqiqadan qisqa intervallar yashirilgan", "Trades are few, so intervals under 15 minutes are hidden");
+
 /** Why there is nothing to draw at an interval within the day. `market` is how
  * much of the whole market's minutes the site holds: { from, complete }. */
 export function noBars(interval, lang, market = null) {
   const t = pick(lang);
   if (intervalMinutes(interval) === 60) {
-    return t("По этой бумаге нет часовых данных. Выберите D, чтобы вернуться к дневным свечам.",
-      "Bu qog‘oz bo‘yicha soatlik ma’lumotlar yo‘q. Kunlik shamlarga qaytish uchun D ni tanlang.",
-      "No hourly data is available for this security. Pick D to return to daily bars.");
+    return t("По этой бумаге нет часовых данных. Выберите «День», чтобы вернуться к дневным свечам.",
+      "Bu qog‘oz bo‘yicha soatlik ma’lumotlar yo‘q. Kunlik shamlarga qaytish uchun “Kun” ni tanlang.",
+      "No hourly data is available for this security. Pick “Day” to return to daily bars.");
   }
   if (market && !market.from) {
-    return t("Минутные данные ещё загружаются. Пока выберите 1ч.",
-      "Daqiqalik ma’lumotlar hali yuklanmoqda. Hozircha 1s ni tanlang.",
-      "Minute data is still being loaded. Pick 1h meanwhile.");
+    return t("Минутные данные ещё загружаются. Пока выберите «1 час».",
+      "Daqiqalik ma’lumotlar hali yuklanmoqda. Hozircha “1 soat” ni tanlang.",
+      "Minute data is still being loaded. Pick “1 hour” meanwhile.");
   }
   if (market && !market.complete) {
     const day = dayName(market.from, lang);
-    return t(`Минутные данные пока загружены с ${day}, за эти дни по этой бумаге их нет. Остальные сессии добавляются; пока выберите 1ч.`,
-      `Daqiqalik ma’lumotlar hozircha ${day} dan yuklangan, shu kunlar uchun bu qog‘oz bo‘yicha ma’lumot yo‘q. Qolgan sessiyalar qo‘shilmoqda; hozircha 1s ni tanlang.`,
-      `Minute data is loaded from ${day} so far, and there is none for this security over those days. The other sessions are being added; pick 1h meanwhile.`);
+    return t(`Минутные данные пока загружены с ${day}, за эти дни по этой бумаге их нет. Остальные сессии добавляются; пока выберите «1 час».`,
+      `Daqiqalik ma’lumotlar hozircha ${day} dan yuklangan, shu kunlar uchun bu qog‘oz bo‘yicha ma’lumot yo‘q. Qolgan sessiyalar qo‘shilmoqda; hozircha “1 soat” ni tanlang.`,
+      `Minute data is loaded from ${day} so far, and there is none for this security over those days. The other sessions are being added; pick “1 hour” meanwhile.`);
   }
-  return t("По этой бумаге нет минутных данных. Выберите 1ч или D.",
-    "Bu qog‘oz bo‘yicha daqiqalik ma’lumotlar yo‘q. 1s yoki D ni tanlang.",
-    "No minute data is available for this security. Pick 1h or D.");
+  return t("По этой бумаге нет минутных данных. Выберите «1 час» или «День».",
+    "Bu qog‘oz bo‘yicha daqiqalik ma’lumotlar yo‘q. “1 soat” yoki “Kun” ni tanlang.",
+    "No minute data is available for this security. Pick “1 hour” or “Day”.");
 }

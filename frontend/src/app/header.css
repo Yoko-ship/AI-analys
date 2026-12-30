@@ -37,6 +37,7 @@ html[data-theme] .topbar .topbar-nav-btn:focus-visible {
   font-size: 13px;
   font-weight: 600;
 }
+.topbar-page-slot { display: contents; }
 .topbar-actions .theme-toggle { width: 44px; height: 44px; flex: none; border-radius: 9px; }
 
 /* 64px, and 54 once the page has scrolled (useHeaderShrink.js). What the header

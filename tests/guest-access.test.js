@@ -148,7 +148,7 @@ test('when the server refuses the website a pass the sign-in wall returns', asyn
 });
 
 test('market, company and news screens open without an account; personal ones do not', () => {
-  for (const view of ['market', 'heatmap', 'issuers', 'company', 'chart', 'bond', 'companyCompare', 'bankfx', 'news', 'newsArticle', 'announcementArticle', 'feedback']) {
+  for (const view of ['market', 'heatmap', 'issuers', 'company', 'chart', 'bond', 'companyCompare', 'bankfx', 'news', 'newsArticle', 'announcementArticle', 'feedback', 'backtest']) {
     assert.equal(guestView(view), true, view);
   }
   for (const view of ['profile', 'watchlist', 'portfolio', 'admin', 'catalog', 'something-new']) assert.equal(guestView(view), false, view);

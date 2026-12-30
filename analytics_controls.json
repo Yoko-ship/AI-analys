@@ -432,6 +432,11 @@
         "Yangiliklar",
         "News"
       ],
+      "backtest": [
+        "Бэктест",
+        "Bektest",
+        "Backtest"
+      ],
       "heatmap": [
         "Карта рынка",
         "Bozor xaritasi",

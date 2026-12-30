@@ -1,6 +1,6 @@
 // What a price chart says about one candle: its time, its figures and the axis
 // under it. Times are Tashkent's, as the bars are dated.
-import { chartInterval, intervalMinutes, tashkentDay } from "./chartIntervals.js";
+import { intervalMinutes, tashkentDay } from "./chartIntervals.js";
 import { priceDecimals } from "../charts/lwCore.js";
 import { UZ_MONTHS, UZ_WEEKDAYS } from "./dayMonth.js";
 import { plural } from "./plural.js";
@@ -99,23 +99,23 @@ const signedPercent = (value, lang) => {
   return `${/[1-9]/.test(shown) ? (value > 0 ? "+" : "−") : ""}${shown}%`;
 };
 
-/** The line above the chart, in parts: UZNF · M5 · 23.12.2026 15:55 · О 6,43 … · 41 сделка. */
-export function candleParts({ ticker, interval, bar, previous, lang }) {
+/**
+ * The line above the chart, in parts: 23.12.2026, ср · 6 430 · +1,20% · Объём 23,1 млн
+ * сум · 41 сделка. `ohlc`: the chart draws candles, so the line gives their prices too.
+ */
+export function candleParts({ interval, bar, previous, lang, ohlc = false }) {
   const t = pick(lang);
-  const li = lang === "uz" ? 1 : lang === "en" ? 2 : 0;
   const change = barChange(bar, previous);
   const volume = volumeText(bar, lang);
-  const whole = bar.open > 0 && bar.high > 0 && bar.low > 0;
+  const whole = ohlc && bar.open > 0 && bar.high > 0 && bar.low > 0;
   const price = (key, name, value) => ({ key, text: `${name} ${priceText(value, lang)}` });
   return [
-    { key: "ticker", text: ticker },
-    { key: "interval", text: chartInterval(interval).label[li] },
     { key: "time", text: barLabel(bar, interval, lang) },
-    whole && !bar.quiet && price("open", t("О", "Och", "O"), bar.open),
+    { key: "close", text: priceText(bar.close, lang) },
+    change != null && !bar.quiet && { key: "change", text: signedPercent(change, lang), tone: change > 0 ? "up" : change < 0 ? "down" : "flat" },
+    whole && !bar.quiet && price("open", t("Откр", "Och", "O"), bar.open),
     whole && !bar.quiet && price("high", t("Макс", "Maks", "H"), bar.high),
     whole && !bar.quiet && price("low", t("Мин", "Min", "L"), bar.low),
-    price("close", t("Закр", "Yop", "C"), bar.close),
-    change != null && !bar.quiet && { key: "change", text: signedPercent(change, lang), tone: change > 0 ? "up" : change < 0 ? "down" : "flat" },
     volume && { key: "volume", text: `${t("Объём", "Hajm", "Vol")} ${volume}` },
     bar.trades > 0 && { key: "trades", text: tradesText(bar.trades, lang) },
     bar.quiet && { key: "quiet", text: noTrades(lang) },

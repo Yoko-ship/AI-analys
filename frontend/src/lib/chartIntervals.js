@@ -3,15 +3,15 @@
 import { aggregateCompanyPricePoints } from "../charts/aggregatePricePoints.js";
 import { isoDay, periodCutoff } from "./periods.js";
 
-const minute = (n, ru) => ({ key: `m${n}`, minutes: n, label: Array(3).fill(`M${n}`),
+const minute = (n, ru) => ({ key: `m${n}`, minutes: n, label: [`${n} мин`, `${n} daq`, `${n} min`],
   name: [`${n} ${ru}`, `${n} daqiqa`, n === 1 ? "1 minute" : `${n} minutes`] });
 
 export const CHART_INTERVALS = [
   minute(1, "минута"), minute(3, "минуты"), minute(5, "минут"), minute(10, "минут"), minute(15, "минут"), minute(30, "минут"),
-  { key: "H", minutes: 60, label: ["1ч", "1s", "1h"], name: ["Час", "Soat", "Hour"] },
-  { key: "D", minutes: null, label: ["D", "D", "D"], name: ["День", "Kun", "Day"] },
-  { key: "W", minutes: null, label: ["W", "W", "W"], name: ["Неделя", "Hafta", "Week"] },
-  { key: "M", minutes: null, label: ["M", "M", "M"], name: ["Месяц", "Oy", "Month"] },
+  { key: "H", minutes: 60, label: ["1 час", "1 soat", "1 hour"], name: ["1 час", "1 soat", "1 hour"] },
+  { key: "D", minutes: null, label: ["День", "Kun", "Day"], name: ["День", "Kun", "Day"] },
+  { key: "W", minutes: null, label: ["Неделя", "Hafta", "Week"], name: ["Неделя", "Hafta", "Week"] },
+  { key: "M", minutes: null, label: ["Месяц", "Oy", "Month"], name: ["Месяц", "Oy", "Month"] },
 ];
 
 const BY_KEY = new Map(CHART_INTERVALS.map((interval) => [interval.key, interval]));
@@ -25,42 +25,76 @@ export const parseInterval = (value) => (BY_KEY.has(value) ? value : null);
 export const intervalMinutes = (key) => BY_KEY.get(key)?.minutes ?? null;
 
 /**
- * The one table of what an interval shows (the owner's specification of 23.12.2026).
- * It opens on `sessions` days somebody traded on (more while they are too few
- * candles, LEAST_OPENED), or on the `opens` period; with neither, on everything
- * there is. A period is offered from `min` to `max` days
- * long, and a wheel cannot zoom out past `ceiling`. `page` is how many days of
- * bars are asked for at a time.
+ * The one table of what an interval shows by itself, with no period chosen: it opens
+ * on `sessions` days somebody traded on (more while they are too few candles,
+ * LEAST_OPENED), or on the `opens` period; with neither, on everything there is. A
+ * wheel cannot zoom out past `ceiling`. `page` is how many days of bars are asked
+ * for at a time.
  */
 const RULES = {
-  m1: { sessions: 1, max: 7, ceiling: "1w", page: 14 },
-  m3: { sessions: 1, max: 31, ceiling: "1m", page: 31 },
-  m5: { sessions: 2, max: 31, ceiling: "1m", page: 31 },
-  m10: { sessions: 3, max: 31, ceiling: "1m", page: 60 },
-  m15: { sessions: 5, max: 31, ceiling: "1m", page: 60 },
-  m30: { sessions: 10, max: 31, ceiling: "1m", page: 60 },
-  H: { opens: "1m", max: 92, ceiling: "3m", page: 60 },
+  m1: { sessions: 1, ceiling: "1w", page: 14 },
+  m3: { sessions: 1, ceiling: "1m", page: 31 },
+  m5: { sessions: 2, ceiling: "1m", page: 31 },
+  m10: { sessions: 3, ceiling: "1m", page: 60 },
+  m15: { sessions: 5, ceiling: "1m", page: 60 },
+  m30: { sessions: 10, ceiling: "1m", page: 60 },
+  H: { opens: "1m", ceiling: "3m", page: 60 },
   D: { opens: "1y" },
-  W: { min: 89 },
-  M: { min: 181 },
+  W: {},
+  M: {},
 };
 
 // A minute interval opens on no fewer candles than this, the least the
 // specification calls readable: a morning begins with the traded day before it.
 const LEAST_OPENED = 60;
 
-// The longest each period can be; the shortest is a day or two less.
-const PERIOD_DAYS = { "1d": 1, "1w": 7, "1m": 31, "3m": 92, "6m": 183, "1y": 366, "3y": 1096, "5y": 1827, max: Infinity };
-
 const daysBetween = (from, to) => (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 864e5;
 
 const shifted = (day, days) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 864e5).toISOString().slice(0, 10);
 
-/** Whether a period can be read at an interval. `day` is today: YTD grows with the year. */
-export function periodAllowed(key, period, day = tashkentDay(new Date())) {
-  const rule = RULES[key];
-  const length = period === "ytd" ? daysBetween(periodCutoff("ytd", day), day) : PERIOD_DAYS[period];
-  return Boolean(rule && length) && length >= (rule.min || 0) && length <= (rule.max || Infinity);
+/** Since the start of the year is as long as the year is old: a day on its first, a week on its fifth. */
+function lengthOf(period, day) {
+  if (period !== "ytd") return period;
+  const days = daysBetween(periodCutoff("ytd", day), day);
+  return days <= 1 ? "1d" : days <= 7 ? "1w" : days <= 31 ? "1m" : days <= 92 ? "3m" : "1y";
+}
+
+// A security that hardly trades has nothing to show in shorter candles.
+const LOW_LIQUIDITY = 3;
+const LEAST_MINUTES = 15;
+export const leastMinutes = (level) => (level === LOW_LIQUIDITY ? LEAST_MINUTES : 0);
+
+/** `interval`, or the shortest one offered where candles under `least` minutes are not. */
+export const offeredInterval = (interval, least = 0) => {
+  const minutes = intervalMinutes(interval);
+  return minutes && minutes < least ? CHART_INTERVALS.find((one) => one.minutes >= least).key : interval;
+};
+
+/**
+ * The interval and the period adjust to each other (specification of 25.12.2026, §3),
+ * so that every pair is more than one candle and no more than can be read. `day` is
+ * the market's latest session: YTD grows with the year.
+ */
+export function intervalFor(period, interval, { day = tashkentDay(new Date()), least = 0 } = {}) {
+  const length = lengthOf(period, day), minutes = intervalMinutes(interval);
+  const pick = () => {
+    if (length === "1d") return minutes ? interval : "m5";
+    if (length === "1w") return minutes ? interval : "m30";
+    if (length === "1m") return minutes && minutes < 10 ? "m30" : minutes ? interval : "D";
+    if (minutes) return "D";
+    return length === "3m" ? "D" : interval;
+  };
+  return offeredInterval(pick(), least);
+}
+
+/** The period to show at an interval just picked: the one on screen while it can be read. */
+export function periodFor(interval, period, day = tashkentDay(new Date())) {
+  const length = lengthOf(period, day), minutes = intervalMinutes(interval);
+  const short = length === "1d" || length === "1w";
+  if (!minutes) return short || (interval !== "D" && (length === "1m" || length === "3m")) ? "1y" : period;
+  if (minutes < 10) return short ? period : "1d";
+  if (minutes < 60) return short || length === "1m" ? period : "1w";
+  return length === "1w" || length === "1m" ? period : "1m";
 }
 
 /** The interval of a link made before links always named one. */

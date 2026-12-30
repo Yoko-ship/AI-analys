@@ -1,107 +1,12 @@
-import { periodCutoff, periodQuery } from "../lib/periods.js";
-
-// ---------------------------------------------------------------------------
-// The auditor's own screen used to live here as AuditAdminPage, authenticated by
-// typing the machine X-Admin-Secret into a field. It is superseded by the admin
-// panel (admin/AdminPanel.jsx, section «Аудит»), which authenticates as the
-// signed-in administrator instead, so the shared secret no longer reaches the
-// browser at all. /admin/audit still resolves; it now opens that section.
-// ---------------------------------------------------------------------------
-
-
-
-// The spans the chart offers.
-//
-// `months` is what /api/price-history is ASKED for — its smallest unit is a
-// month — and `days`/`ytd` then narrow the loaded series on the client. Keeping
-// both in one table is what stops the buttons and the fetch drifting apart.
-//
-// `hourly` marks the ranges the company chart draws from the exchange's own
-// trade feed rolled up to hourly bars (/api/intraday). 1Д exists BECAUSE of
-// that feed — every execution carries its moment, the collector banks them
-// hourly (negotiated T1 deals excluded), and a day is ~7 bars, not the single
-// candle it used to be. 1Н still mixes in daily closes for any day the bank
-// does not cover — a security can sit out any number of sessions.
-const CHART_RANGES = [
-  { key: "1d", months: 1, days: 1, span: 0.05, hourly: true, label: ["1Д", "1K", "1D"] },
-  { key: "1w", months: 1, days: 7, span: 0.25, hourly: true, label: ["1Н", "1H", "1W"] },
-  { key: "1m", months: 1, span: 1, label: ["1М", "1O", "1M"] },
-  { key: "3m", months: 3, span: 3, label: ["3М", "3O", "3M"] },
-  { key: "6m", months: 6, span: 6, label: ["6М", "6O", "6M"] },
-  { key: "ytd", ytd: true, label: ["YTD", "YTD", "YTD"] },
-  { key: "1y", months: 12, span: 12, label: ["1Г", "1Y", "1Y"] },
-  { key: "3y", months: 36, span: 36, label: ["3Г", "3Y", "3Y"] },
-  { key: "5y", months: 60, span: 60, label: ["5Л", "5Y", "5Y"] },
-  { key: "max", months: 240, span: 240, label: ["Макс", "Maks", "Max"] },
-];
-
-function chartRange(key) {
-  return CHART_RANGES.find((r) => r.key === key) || CHART_RANGES.find((r) => r.key === "1y");
-}
-
-/** Months to ask the API for. YTD is a moving target — in January it is weeks. */
-function chartRangeMonths(key) {
-  const r = chartRange(key);
-  if (r.ytd) return Math.min(60, new Date().getMonth() + 2);
-  return r.months;
-}
-
-/** How much calendar the view actually shows, in months — drives bucket width. */
-function chartRangeSpan(key) {
-  const r = chartRange(key);
-  return r.ytd ? new Date().getMonth() + 1 : r.span;
-}
-
-/**
- * The window the METRICS call should measure, as the endpoint understands it.
- *
- * By NAME: the server measures a named period with the definition the board's
- * change columns use (formulas.PERIOD_SPANS), ending on the market's latest
- * session. The browser used to send a day count for YTD — computed from the
- * reader's clock and time zone — and nothing for the month buttons, so the card's
- * window and the board's could start on different days. `1d` has no server-side
- * name and keeps its day count.
- */
-function chartRangeWindowQuery(key) {
-  const r = chartRange(key);
-  return periodQuery(r.key, r.days);
-}
-
-/**
- * The day the range's period starts AFTER (lib/periods.js), or null for «Макс».
- * The view keeps the points strictly after it — `inPeriod` — and the period's
- * change is measured from the last close on or before it. `anchorValue` is the
- * market's latest session (the price-history `as_of`); without it, the reader's
- * today.
- */
-function chartRangeCutoff(key, anchorValue = null) {
-  const r = chartRange(key);
-  if (r.key === "max") return null;
-  return periodCutoff(r.key, anchorValue || new Date());
-}
-
-/* ── Быстрое сравнение ──────────────────────────────────────────────────────
- * Peer lines on the price chart, as on the reference quote page: a strip of
- * cards under the chart, and one click puts that security's line beside this
- * one's.
- *
+/* ── Comparison ─────────────────────────────────────────────────────────────
  * The lines are drawn as PERCENT from a shared start, never in сумы. On this
  * market KSCM closes near 111 000 and UZTL near 12 000 — a shared price axis
  * would flatten one of them onto the frame and compare nothing. Percent is also
  * what «сравнить» means here: which of the two moved more.
  */
-// How many peers can be on the chart at once — a palette limit, not a data one.
-// The request carries any number of tickers and the store answers for all of
-// them; what runs out is COLOUR. The chart already spends green and red on this
-// security's own direction, amber on MA20 and violet on MA50, so a peer colour
-// has to be told apart from four things before it is told apart from the other
-// peers. Five hues survive that on both themes; a sixth would either repeat a
-// hue or sit next to one, and two lines the reader cannot separate are worse
-// than one line they cannot add.
-// Gold, not #facc15: the brighter yellow reads on the dark theme and nearly
-// vanishes on the light one, and a line only one of two readers can follow is
-// not a fifth colour.
-const QC_COLORS = ["#f472b6", "#22d3ee", "#3b82f6", "#94a3b8", "#eab308"];
+// Up to three peers (specification of 25.12.2026, §2). Their colours have to be told
+// apart from the security's own green and red and from the averages, on both themes.
+const QC_COLORS = ["#f472b6", "#0ea5c6", "#d19a08"];
 
 const QC_MAX = QC_COLORS.length;
 
@@ -115,81 +20,14 @@ function compareIsoDay(v) {
 }
 
 /**
- * Put the base window and its comparison series on ONE percent scale.
- *
- * The rule that matters: every line is rebased at the SAME session, and that
- * session is the first one all of them have. Rebasing each series at its own
- * first point would draw a peer at 0 % on a day the base already stood at
- * +40 %, and the two curves would be answering different questions.
- *
- * The stored quote history begins in Aug 2025, so on «3 года» or «Макс» the
- * shared start is later than the window — the chart says so underneath rather
- * than quietly showing less than the range button promises.
- *
- * Returns null when there is nothing to compare; `dropped` carries the peers
- * with no stored session inside the window, which is a fact about the security
- * and has to be stated, not swallowed.
- */
-function buildCompareSeries(windowed, compare) {
-  const wanted = Array.isArray(compare) ? compare : [];
-  if (!windowed.length || !wanted.length) return null;
-  const from = String(windowed[0].date);
-  const prepared = [];
-  const dropped = [];
-  for (const c of wanted) {
-    const norm = (Array.isArray(c.points) ? c.points : [])
-      .map((p) => (Array.isArray(p)
-        ? [compareIsoDay(p[0]), Number(p[1]), Number(p[2]) || 0]
-        : [compareIsoDay(p.date || p.trade_date), Number(p.close ?? p.close_price),
-           Number(p.value ?? p.turnover ?? 0) || 0]))
-      .filter(([d, v]) => d && Number.isFinite(v) && v > 0)
-      .sort((a, b) => a[0].localeCompare(b[0]));
-    // The volume history keeps its FULL depth, not the drawn window's: a
-    // «к среднему» read near the window's left edge averages the sessions
-    // BEFORE the window, exactly as the base security's does.
-    const volHist = norm.map(([d, , tv]) => ({ date: d, turnover: tv }));
-    const pts = norm.filter(([d]) => d >= from);
-    if (pts.length < 2) dropped.push(c);
-    else prepared.push({ ...c, pts, volHist });
-  }
-  if (!prepared.length) return { points: windowed, series: [], dropped, start: null };
-
-  const start = prepared.reduce((m, c) => (c.pts[0][0] > m ? c.pts[0][0] : m), from);
-  const points = windowed.filter((p) => String(p.date) >= start);
-  // A shared span of one session is not a comparison. Say the peers could not
-  // be drawn rather than trim the base chart to a dot.
-  if (points.length < 2) {
-    return { points: windowed, series: [], dropped: [...dropped, ...prepared], start: null };
-  }
-  const base0 = points[0].close;
-  const basePct = points.map((p) => (p.close / base0 - 1) * 100);
-
-  const series = [];
-  for (const c of prepared) {
-    // Carried forward, not interpolated: two securities here do not trade on
-    // the same days, and a peer's price on a session it sat out is the last one
-    // it printed — which is what the exchange itself carries forward.
-    let j = 0;
-    let last = null;
-    const closes = points.map((p) => {
-      const d = String(p.date);
-      while (j < c.pts.length && c.pts[j][0] <= d) { last = c.pts[j][1]; j += 1; }
-      return last;
-    });
-    const first = closes[0];
-    if (!Number.isFinite(first) || first <= 0) { dropped.push(c); continue; }
-    series.push({ ...c, closes, pct: closes.map((v) => (v == null ? null : (v / first - 1) * 100)) });
-  }
-  return { points, basePct, base0, series, dropped, start: start > from ? start : null };
-}
-
-/**
  * Peers on one percent scale with the security, over the WHOLE series the
  * chart holds (so dragging back through history keeps the peers on screen).
  *
- * Every line is rebased at the SAME session — the first one inside the range
- * window that all of them have — exactly as buildCompareSeries does for the
- * window alone. Peer closes are carried forward, not interpolated: a price on a
+ * Every line is rebased at the SAME session, the first one from `windowStart` on that
+ * all of them have: rebasing each at its own first point would draw a peer at 0 % on
+ * a day the security already stood at +40 %. Null when there is nothing to compare;
+ * `dropped` carries the peers with no stored session there, and `start` is set when
+ * the shared one is later than asked for. Peer closes are carried forward, not interpolated: a price on a
  * session a security sat out is the last one it printed, which is what the
  * exchange itself carries.
  */
@@ -239,4 +77,4 @@ function buildCompareAligned(source, compare, windowStart) {
 }
 
 export { quickComparePeers } from "../lib/quickComparePeers.js";
-export { CHART_RANGES, QC_COLORS, QC_MAX, buildCompareAligned, chartRange, chartRangeCutoff, chartRangeMonths, chartRangeSpan, chartRangeWindowQuery };
+export { QC_COLORS, QC_MAX, buildCompareAligned };

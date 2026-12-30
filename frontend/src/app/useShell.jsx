@@ -117,8 +117,8 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
   }, []);
 
   const navItems = (token
-    ? ["main", "market", "catalog", "news", "feedback", "profile"]
-    : ["main", "market", "catalog", "news", "feedback"])
+    ? ["main", "market", "catalog", "news", "backtest", "feedback", "profile"]
+    : ["main", "market", "catalog", "news", "backtest", "feedback"])
     .filter(key => key !== "catalog" || canAccessCatalog);
 
   // One hover drop-down open at a time: «Рынок» or «Новости».
@@ -391,6 +391,8 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
           </nav>
 
           <div className="topbar-actions">
+          {/* What the open page puts in the header (the tour of features/backtest). */}
+          <div className="topbar-page-slot" id="topbar-page-slot" />
           <ThemeSwitch theme={chosenTheme} onPick={setTheme} language={language} />
           {token && !nativeApp && <CreateMenu language={language} open={createOpen} onOpenChange={onCreateOpen} onPick={onCreate} />}
           {token && (

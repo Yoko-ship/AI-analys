@@ -1,16 +1,12 @@
 /* The drawing tools of the price charts: a column beside the canvas, or one row over it. */
 .cdt-frame { display: flex; }
 .cdt-frame.is-compact { flex-direction: column; }
-.ac-plot > .cdt-frame { position: absolute; inset: 0; }
 .cdt-stage { position: relative; flex: 1 1 0; min-width: 0; }
 .cdt-frame.is-compact > .cdt-stage { flex: 0 0 auto; }
 .cdt { position: relative; z-index: 6; flex: 0 0 auto; border-right: 1px solid var(--border); }
 .cdt-strip { position: relative; display: flex; flex-direction: column; gap: 2px; box-sizing: border-box; height: 100%; padding: 6px 4px; overflow-y: auto; scrollbar-width: none; }
 .cdt:not(.is-row) .cdt-strip { position: absolute; inset: 0; }
 .cdt:not(.is-row) { width: 42px; }
-/* The tab that opens the list of securities stands half over the chart's edge. */
-.advanced-chart:not(.rail-open) .cdt:not(.is-row) { width: 52px; }
-.advanced-chart:not(.rail-open) .cdt:not(.is-row) .cdt-strip { padding-left: 13px; }
 /* A short window: the buttons draw closer before the column starts to scroll. */
 @media (pointer: fine) { .cdt:not(.is-row) .cdt-btn { flex: 0 1 32px; min-height: 25px; } }
 .cdt-strip::-webkit-scrollbar { display: none; }
@@ -27,7 +23,6 @@
 .cdt-menu.is-signs { display: grid; grid-template-columns: repeat(4, 40px); }
 .cdt-menu.is-signs button { justify-content: center; min-height: 40px; padding: 0; font-size: 20px; }
 .cdt-status { position: absolute; z-index: 5; top: 8px; left: 50%; display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: max-content; max-width: calc(100% - 80px); transform: translateX(calc(-50% - 30px)); padding: 6px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-strong, var(--panel)); box-shadow: 0 4px 14px rgba(0,0,0,.18); color: var(--text-primary); font-size: 12px; line-height: 1.4; font-variant-numeric: tabular-nums; }
-.ac-legend ~ .cdt-status { top: 38px; }
 .cdt-status button { flex: 0 0 auto; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
 .cdt-text { position: absolute; z-index: 5; top: var(--cdt-y); left: min(var(--cdt-x), calc(100% - 220px)); box-sizing: border-box; width: 210px; height: 34px; transform: translateY(-50%); padding: 0 9px; border: 1px solid var(--accent); border-radius: 7px; background: var(--panel-strong, var(--panel)); color: var(--text-primary); font: inherit; font-size: 14px; font-weight: 600; }
 .cdt-text:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -47,7 +42,6 @@
 .cdt-frame.is-compact .cdt-text { font-size: 16px; }
 @media (pointer: coarse) {
   .cdt:not(.is-row) { width: 50px; }
-  .advanced-chart:not(.rail-open) .cdt:not(.is-row) { width: 60px; }
   .cdt:not(.is-row) .cdt-btn { width: 42px; height: 40px; }
   .cdt-menu button { min-height: 42px; }
 }

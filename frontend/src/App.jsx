@@ -5,6 +5,7 @@ import { setTrackedUser } from "./lib/track.js";
 import { LandingView } from "./features/landing/index.js";
 import { CatalogView, CatalogAccessNotice } from "./features/catalog/index.js";
 import { CompanyComparison } from "./features/comparison/index.js";
+import { BacktestView } from "./features/backtest/index.js";
 import { AdminPanel } from "./app/LazyViews.jsx";
 import { AnnouncementArticleView, NewsArticleView, NewsView } from "./features/news/index.js";
 import { normalizeLanguage } from "./shared/i18n.jsx";
@@ -140,6 +141,9 @@ function App() {
           {activeView === "companyCompare" && <CompanyComparison key={user?.id || 'guest'} language={language} apiFetch={apiFetch}
             isAdmin={Boolean(token && (user?.is_admin || user?.admin_role === 'administrator'))}
             user={user} onSignIn={() => setActiveView('auth')} />}
+
+          {activeView === "backtest" && <Suspense fallback={<div role="status">…</div>}><BacktestView key={user?.id || 'guest'} language={language} apiFetch={apiFetch}
+            userId={user?.id || null} onSignIn={() => setActiveView('auth')} logos={securitiesMap} /></Suspense>}
 
           {activeView === "catalog" && (
             canAccessCatalog ? <CatalogView

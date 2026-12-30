@@ -5,7 +5,7 @@ const TEXTS = {
     pageTitle: "UZStock — фондовый рынок Узбекистана",
     brand: "UZStock",
     subtitle: "Платформа для анализа компаний Узбекистана",
-    nav: { main: "Главная", about: "О проекте", auth: "Вход", profile: "Профиль", analysis: "Анализ", catalog: "Каталог", news: "Новости" },
+    nav: { main: "Главная", about: "О проекте", auth: "Вход", profile: "Профиль", analysis: "Анализ", catalog: "Каталог", news: "Новости", backtest: "Бэктест" },
     catalog: {
       title: "Каталог отчётности",
       subtitle: "Все доступные отчёты листинговых компаний с openinfo.uz",
@@ -344,7 +344,7 @@ const TEXTS = {
     pageTitle: "UZStock — Uzbekistan Stock Market",
     brand: "UZStock",
     subtitle: "Company analysis platform for Uzbekistan",
-    nav: { main: "Main", about: "About", auth: "Sign in", profile: "Profile", analysis: "Analysis", catalog: "Catalog", news: "News" },
+    nav: { main: "Main", about: "About", auth: "Sign in", profile: "Profile", analysis: "Analysis", catalog: "Catalog", news: "News", backtest: "Backtest" },
     catalog: {
       title: "Report Catalog",
       subtitle: "All available reports of listed companies from openinfo.uz",
@@ -682,7 +682,7 @@ const TEXTS = {
     pageTitle: "UZStock — O‘zbekiston fond bozori",
     brand: "UZStock",
     subtitle: "O'zbekiston kompaniyalarini tahlil qilish platformasi",
-    nav: { main: "Bosh sahifa", about: "Loyiha haqida", auth: "Kirish", profile: "Profil", analysis: "Tahlil", catalog: "Katalog", news: "Yangiliklar" },
+    nav: { main: "Bosh sahifa", about: "Loyiha haqida", auth: "Kirish", profile: "Profil", analysis: "Tahlil", catalog: "Katalog", news: "Yangiliklar", backtest: "Bektest" },
     catalog: {
       title: "Hisobotlar katalogi",
       subtitle: "openinfo.uz'dan barcha ro'yxatga olingan kompaniyalarning hisobotlari",

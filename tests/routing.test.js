@@ -174,3 +174,10 @@ it("news navigation offers both reading sections and the calendar and preserves 
     else globalThis.window = previous;
   }
 });
+
+it("the backtest is a page of its own in both address forms", () => {
+  assert.equal(pathToView("/backtest").view, "backtest");
+  assert.equal(pathToView("/uz/backtest/").view, "backtest");
+  assert.equal(viewToPath("backtest"), "/backtest");
+  assert.equal(viewToPath("backtest", null, null, null, "uz"), "/uz/backtest");
+});

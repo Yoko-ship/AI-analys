@@ -47,19 +47,21 @@ export function splitRatio(ratio) {
  * Badges at pixel positions, none over another: a crowded one climbs a lane,
  * and past the last lane it joins the badge it would have covered. An item may be
  * wider than `size`. A split is placed first and shares its label with nothing:
- * where only splits are in the way, one more lane is opened.
+ * where only splits are in the way, one more lane is opened. Nothing stands in the
+ * lowest lane to the left of `clear`: the library's logo is there.
  */
-export function layoutBadges(items, { size = 24, lanes = 3 } = {}) {
+export function layoutBadges(items, { size = 24, lanes = 3, clear = 0 } = {}) {
   const badges = [];
   const isSplit = ({ event }) => event.type === "split";
   const inOrder = [...items].sort((a, b) => a.x - b.x);
   [...inOrder.filter(isSplit), ...inOrder.filter((item) => !isSplit(item))].forEach((item) => {
     const { x, event, width } = item;
     const near = badges.filter((badge) => Math.abs(badge.x - x) < ((badge.width ?? size) + (width ?? size)) / 2);
-    let lane = 0;
+    const lowest = x - (width ?? size) / 2 < clear ? 1 : 0;
+    let lane = lowest;
     while (near.some((badge) => badge.lane === lane)) lane += 1;
     const shared = isSplit(item) ? [] : near.filter((badge) => badge.events[0].type !== "split");
-    if (lane < lanes || !shared.length) {
+    if (lane < lanes + lowest || !shared.length) {
       badges.push({ x, lane, events: [event], ...(width ? { width } : null) });
       return;
     }

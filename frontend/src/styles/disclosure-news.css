@@ -67,10 +67,6 @@ body[data-theme="light"] .heatmap-tree-tile.is-inactive {
     linear-gradient(145deg, #d8dee5, #cbd3dc);
 }
 
-/* Why the candles are gone. A chart that silently changes shape is worse than
-   one that explains itself. */
-.cpc-tier-note { font-size: 12px; margin: 6px 0 0; line-height: 1.5; }
-
 
 /* ============================================================================
    Editorial news feed — "Ledger" direction (§3.11). Serif headlines, a lead-

@@ -144,9 +144,9 @@ function PatternMenuItems({ patternsOn, setPatternsOn, sensitivity, setSensitivi
       {!available && (
         <span className="pattern-menu-hint">
           {onDaily
-            ? t("Фигуры и свечные модели считаются по дневным свечам — при выборе откроется график D",
-                "Shakllar va sham modellari kunlik shamlar bo'yicha hisoblanadi — tanlasangiz, D grafigi ochiladi",
-                "Figures and candle models are read off daily candles — picking one opens the D chart")
+            ? t("Фигуры и свечные модели считаются по дневным свечам — при выборе откроется дневной график",
+                "Shakllar va sham modellari kunlik shamlar bo'yicha hisoblanadi — tanlasangiz, kunlik grafik ochiladi",
+                "Figures and candle models are read off daily candles — picking one opens the daily chart")
             : t("Уберите сравнение, чтобы включить фигуры и свечные модели",
                 "Shakllar va sham modellarini yoqish uchun taqqoslashni olib tashlang",
                 "Remove the comparison to switch on figures and candle models")}
