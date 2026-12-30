@@ -4,15 +4,14 @@ import { intervalMinutes } from "../../../lib/chartIntervals.js";
 import { useBacktest } from "../Context.jsx";
 import { Icon } from "../ui/Icon.jsx";
 import { dateText, duration, percent, plain, signedMoney } from "../model/format.js";
-import { tone } from "./Overview.jsx";
+import { tone } from "./tone.js";
 
-const REASON = { signal: "signal", stop: "stop", take: "take", time: "hold", part: "part", end: "end" };
 const two = (value) => Number(value.toFixed(2));
 const when = (time, minutes) => new Date(time * 1000).toISOString().slice(0, minutes ? 16 : 10).replace("T", " ");
 
 /** The rows of the file: figures as numbers, for the reader's own spreadsheet. */
 export const tradeRows = (trades, copy, minutes) => [copy.trades.file, ...trades.map((trade) => [
-  trade.n, when(trade.entryTime, minutes), two(trade.entryPrice), when(trade.exitTime, minutes), two(trade.exitPrice), copy.trades.reasons[REASON[trade.reason]], trade.quantity,
+  trade.n, when(trade.entryTime, minutes), two(trade.entryPrice), when(trade.exitTime, minutes), two(trade.exitPrice), copy.trades.reasons[trade.reason], trade.quantity,
   two(trade.pnl), two(trade.pnlPct), Number((trade.seconds / 86400).toFixed(minutes ? 3 : 0)), two(trade.worst), two(trade.best)])];
 
 export function Trades() {
@@ -28,7 +27,7 @@ export function Trades() {
           <tbody>{[...trades].reverse().map((trade) => (
             <tr key={trade.n}>
               <td>{trade.n}</td><td>{day(trade.entryTime)}</td><td>{price(trade.entryPrice)}</td><td>{day(trade.exitTime)}</td><td>{price(trade.exitPrice)}</td>
-              <td className="is-text">{trade.part && <span className="bt-tag">{copy.trades.part}</span>} {copy.trades.reasons[REASON[trade.reason]]}</td><td>{plain(trade.quantity, lang, 0)}</td>
+              <td className="is-text">{trade.part && <span className="bt-tag">{copy.trades.part}</span>} {copy.trades.reasons[trade.reason]}</td><td>{plain(trade.quantity, lang, 0)}</td>
               <td className={tone(trade.pnl)}>{signedMoney(trade.pnl, lang)}</td><td className={tone(trade.pnlPct)}>{percent(trade.pnlPct, lang)}</td><td>{duration(trade.seconds, lang)}</td>
               <td><span className={tone(trade.worst)}>{percent(trade.worst, lang)}</span> / <span className={tone(trade.best)}>{percent(trade.best, lang)}</span></td>
             </tr>

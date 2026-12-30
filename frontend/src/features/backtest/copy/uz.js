@@ -3,7 +3,7 @@ const days = () => "kun";
 export const uz = {
   title: "Strategiyalar bektesti",
   lead: "Strategiyani «Toshkent» RFB qog‘ozi tarixida tekshiring. Bitim keyingi kun ochilish narxida, komissiya bilan.",
-  mode: { label: "Rejim", bt: "Bektest", sim: "Simulyatsiya", loading: "Simulyatsiya ochilmoqda…" },
+  mode: { label: "Rejim", backtest: "Bektest", sim: "Simulyatsiya", loading: "Simulyatsiya ochilmoqda…" },
   back: "Grafik",
   disclaimer: "O‘tgan natija kelajakdagisini kafolatlamaydi. Bu investitsiya tavsiyasi emas.",
   charts: "Grafiklar",
@@ -77,7 +77,7 @@ export const uz = {
   },
   indicators: {
     title: "Indikatorlar", list: "Grafikda ko‘rsatish", inRules: "qoidalarda",
-    volume: "Hajm", rsi: "RSI", macd: "MACD", stoch: "Stoxastik", bollinger: "Bollinjer", sma200: "SMA 200", reports: "Hisobotlar", dividends: "Dividendlar",
+    vol: "Hajm", rsi: "RSI", macd: "MACD", stoch: "Stoxastik", bb: "Bollinjer", sma200: "SMA 200", reports: "Hisobotlar", dividends: "Dividendlar",
   },
   draw: { open: "Chizish", aria: "Grafikda chizish" },
   share: { open: "Ulashish", aria: "Natijaga havolani nusxalash", copied: "Havola nusxalandi. U aynan shu bektestni ochadi.", failed: "Brauzer satridagi manzilni nusxalang — unda barcha sozlamalar bor." },
@@ -148,7 +148,7 @@ export const uz = {
     none: "Bitimlar yo‘q", csv: "CSV yuklab olish", part: "qism",
     head: ["№", "Kirish", "Narx", "Chiqish", "Narx", "Sabab", "Soni", "Foyda", "%", "Davomiylik", "Eng yomon / yaxshi"],
     file: ["№", "Kirish", "Kirish narxi", "Chiqish", "Chiqish narxi", "Sabab", "Soni", "Foyda, so‘m", "Foyda, %", "Kun", "Eng yomon, %", "Eng yaxshi, %"],
-    reasons: { signal: "Signal", stop: "Stop", take: "Teyk", hold: "Muddat", part: "Qisman teyk", end: "Davr oxiri" },
+    reasons: { signal: "Signal", stop: "Stop", take: "Teyk", time: "Muddat", part: "Qisman teyk", end: "Davr oxiri" },
   },
   reliability: { label: "Nimani tekshirish", mc: "Monte-Karlo", opt: "Optimallashtirish" },
   mc: {

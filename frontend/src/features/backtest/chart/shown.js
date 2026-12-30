@@ -1,10 +1,9 @@
 // Which indicators the chart shows: the ones switched on and the ones the rules use.
 import { INDICATORS } from "../../../lib/backtest/indicators.js";
+import { SHOWN } from "../model/state.js";
 
-export const MENU = ["volume", "rsi", "macd", "stoch", "bollinger", "sma200", "reports", "dividends"];
-/** The menu's name of a pane, and the pane's of the engine. */
-export const PANES = { volume: "vol", rsi: "rsi", macd: "macd", stoch: "stoch" };
-const PANE_ORDER = ["volume", "rsi", "macd", "stoch"];
+const OF_REPORTS = ["rdays", "rnp", "rrev"];
+const PANES = ["vol", "rsi", "macd", "stoch"];
 
 const operandsOf = (strategy) => (strategy.hold ? [] : [...strategy.buy, ...strategy.sell].flatMap(({ left, right }) => [left, right]).filter((operand) => operand.id !== "num"));
 const keyOf = (operand) => `${operand.id}:${INDICATORS[operand.id].params.map(({ key }) => operand.params[key]).join(",")}`;
@@ -24,15 +23,15 @@ export function usedBy(strategy) {
 export function lockedBy(strategy) {
   const used = usedBy(strategy);
   return new Set([
-    ...Object.entries(PANES).filter(([, pane]) => used[pane].length).map(([key]) => key),
-    ...(used.price.some(({ id }) => id.startsWith("bb")) ? ["bollinger"] : []),
+    ...PANES.filter((pane) => used[pane].length),
+    ...(used.price.some(({ id }) => id.startsWith("bb")) ? ["bb"] : []),
     ...(used.price.some(({ id, params }) => id === "sma" && params.n === 200) ? ["sma200"] : []),
-    ...(strategy.hold ? [] : [...strategy.buy, ...strategy.sell].some(({ left, right }) => ["rdays", "rnp", "rrev"].includes(left.id) || ["rdays", "rnp", "rrev"].includes(right.id)) ? ["reports"] : []),
+    ...(operandsOf(strategy).some(({ id }) => OF_REPORTS.includes(id)) ? ["reports"] : []),
   ]);
 }
 
-export const shownNow = (state) => { const locked = lockedBy(state.strategy); return MENU.filter((key) => locked.has(key) || state.shown.includes(key)); };
-export const panesOf = (shown) => PANE_ORDER.filter((key) => shown.includes(key));
+export const shownNow = (state) => { const locked = lockedBy(state.strategy); return SHOWN.filter((key) => locked.has(key) || state.shown.includes(key)); };
+export const panesOf = (shown) => PANES.filter((key) => shown.includes(key));
 
 const USUAL_LEVELS = { rsi: [30, 70], stk: [20, 80] };
 /** The levels of an oscillator's pane: the numbers it is compared with in the rules, or the usual ones. */

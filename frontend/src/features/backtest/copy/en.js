@@ -4,7 +4,7 @@ const days = (n) => `day${s(n)}`;
 export const en = {
   title: "Strategy backtest",
   lead: "Test a strategy on the history of a security of the Tashkent exchange. A trade is made at the next day’s open, with a fee.",
-  mode: { label: "Mode", bt: "Backtest", sim: "Simulation", loading: "Opening the simulation…" },
+  mode: { label: "Mode", backtest: "Backtest", sim: "Simulation", loading: "Opening the simulation…" },
   back: "Chart",
   disclaimer: "Past results do not guarantee future ones. This is not investment advice.",
   charts: "Charts",
@@ -78,7 +78,7 @@ export const en = {
   },
   indicators: {
     title: "Indicators", list: "Show on the chart", inRules: "in the rules",
-    volume: "Volume", rsi: "RSI", macd: "MACD", stoch: "Stochastic", bollinger: "Bollinger", sma200: "SMA 200", reports: "Reports", dividends: "Dividends",
+    vol: "Volume", rsi: "RSI", macd: "MACD", stoch: "Stochastic", bb: "Bollinger", sma200: "SMA 200", reports: "Reports", dividends: "Dividends",
   },
   draw: { open: "Draw", aria: "Draw on the chart" },
   share: { open: "Share", aria: "Copy a link to the result", copied: "Link copied. It opens this very backtest.", failed: "Copy the address from the browser: it holds all the settings." },
@@ -149,7 +149,7 @@ export const en = {
     none: "No trades", csv: "Download CSV", part: "part",
     head: ["No.", "Entry", "Price", "Exit", "Price", "Reason", "Quantity", "Profit", "%", "Duration", "Worst / best"],
     file: ["No.", "Entry", "Entry price", "Exit", "Exit price", "Reason", "Quantity", "Profit, UZS", "Profit, %", "Days", "Worst, %", "Best, %"],
-    reasons: { signal: "Signal", stop: "Stop", take: "Take", hold: "Time", part: "Partial take", end: "End of period" },
+    reasons: { signal: "Signal", stop: "Stop", take: "Take", time: "Time", part: "Partial take", end: "End of period" },
   },
   reliability: { label: "What to check", mc: "Monte Carlo", opt: "Optimisation" },
   mc: {

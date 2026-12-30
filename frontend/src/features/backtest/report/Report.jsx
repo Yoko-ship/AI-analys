@@ -39,14 +39,13 @@ function Tabs({ tab, onTab }) {
 
 /** The report under the chart. Without a result only the comparison has something to say. */
 export function Report() {
-  const { copy, tab, setTab, outcome, obstacle, reportRef } = useBacktest();
+  const { copy, tab, setTab, obstacle, reportRef } = useBacktest();
   const { Body } = TABS.find(({ id }) => id === tab);
-  const why = obstacle || outcome.obstacle;
   return (
     <section className="bt-card bt-report" aria-label={copy.report.label} ref={reportRef}>
       <Tabs tab={tab} onTab={setTab} />
       <div className="bt-tabpanel" id="bt-tabpanel" role="tabpanel" aria-labelledby={`bt-tab-${tab}`} key={tab}>
-        {why && tab !== "compare" ? <Obstacle obstacle={why} /> : <Body />}
+        {obstacle && tab !== "compare" ? <Obstacle obstacle={obstacle} /> : <Body />}
       </div>
     </section>
   );

@@ -18,10 +18,16 @@ export function Notes() {
   );
 }
 
+/** Something is being calculated or fetched. */
+export function Busy({ children }) {
+  const { copy } = useBacktest();
+  return <div className="bt-wait" role="status"><i aria-hidden="true" />{children || copy.calculating}</div>;
+}
+
 /** Instead of a result: why there is none, and the way on. `obstacle` = { code, title, text, action: { label, run } }. */
 export function Obstacle({ obstacle }) {
   const { copy } = useBacktest();
-  if (!obstacle || obstacle.code === "loading") return <div className="bt-wait" role="status"><i aria-hidden="true" />{copy.loading}</div>;
+  if (!obstacle || obstacle.code === "loading") return <Busy>{copy.loading}</Busy>;
   return (
     <div className="bt-obstacle" role={obstacle.code === "failed" ? "alert" : "status"} data-testid="bt-obstacle" data-code={obstacle.code}>
       <b>{obstacle.title}</b>{obstacle.text && <p>{obstacle.text}</p>}

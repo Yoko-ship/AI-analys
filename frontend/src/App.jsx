@@ -143,7 +143,7 @@ function App() {
             user={user} onSignIn={() => setActiveView('auth')} />}
 
           {activeView === "backtest" && <Suspense fallback={<div role="status">…</div>}><BacktestView key={user?.id || 'guest'} language={language} apiFetch={apiFetch}
-            userId={user?.id || null} onSignIn={() => setActiveView('auth')} /></Suspense>}
+            userId={user?.id || null} onSignIn={() => setActiveView('auth')} logos={securitiesMap} /></Suspense>}
 
           {activeView === "catalog" && (
             canAccessCatalog ? <CatalogView

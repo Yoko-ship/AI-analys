@@ -3,13 +3,13 @@ import { DOWN, UP, customFormat, priceFormatFor, toneFill } from "../../../chart
 import { of, operandText, series } from "../../../lib/backtest/indicators.js";
 import { intervalMinutes } from "../../../lib/chartIntervals.js";
 import { amount, percent, plain } from "../model/format.js";
-import { PANES, levelsOf, panesOf, usedBy } from "./shown.js";
+import { levelsOf, panesOf, usedBy } from "./shown.js";
 
 // Told apart on both themes; the average volume is the specification's yellow.
 const LINES = ["#d9a531", "#3f8fe8", "#e0803a", "#a070e0", "#2aa8a8"];
 const BAND = "#8a94a6", LONG = "#4aa3d8", AVERAGE = "#d9a531";
 const PANE_COLOR = { rsi: "#a070e0", stk: "#2aa8a8", macd: "#3f8fe8", macds: "#e0803a" };
-export const PANE_HEIGHT = { volume: 84, rsi: 92, macd: 92, stoch: 92 };
+export const PANE_HEIGHT = { vol: 84, rsi: 92, macd: 92, stoch: 92 };
 
 const line = (key, times, values, color, { pane = 0, width = 1.5, dashed = false, last = false, format } = {}) => ({
   key, kind: "line", pane,
@@ -20,7 +20,7 @@ const line = (key, times, values, color, { pane = 0, width = 1.5, dashed = false
 function priceLines({ set, strategy, shown, context }, times, lang) {
   const { price } = usedBy(strategy);
   const drawn = price.map((operand) => ({ operand, band: operand.id.startsWith("bb") }));
-  if (shown.includes("bollinger") && !drawn.some(({ band }) => band)) drawn.push(...["bbu", "bbm", "bbl"].map((id) => ({ operand: of(id), band: true })));
+  if (shown.includes("bb") && !drawn.some(({ band }) => band)) drawn.push(...["bbu", "bbm", "bbl"].map((id) => ({ operand: of(id), band: true })));
   if (shown.includes("sma200") && !price.some(({ id, params }) => id === "sma" && params.n === 200)) drawn.push({ operand: of("sma", { n: 200 }), long: true });
   let next = 0;
   return drawn.map(({ operand, band, long }) => {
@@ -41,7 +41,7 @@ function volumePane({ set, strategy, context }, times, pane, lang) {
 }
 
 function linePane({ set, strategy, context }, key, times, pane, lang) {
-  const used = usedBy(strategy)[PANES[key]];
+  const used = usedBy(strategy)[key];
   let operands = used.length ? used : [of({ rsi: "rsi", macd: "macd", stoch: "stk" }[key])];
   if (key === "macd" && !operands.some(({ id }) => id === "macds")) operands = [...operands, of("macds", operands[0].params)];
   if (key === "macd" && !operands.some(({ id }) => id === "macd")) operands = [of("macd", { f: operands[0].params.f, s: operands[0].params.s }), ...operands];
@@ -80,7 +80,7 @@ export function priceSpec({ set, strategy, shown, trades, context, copy, lang })
           options: { upColor: UP, downColor: DOWN, borderUpColor: UP, borderDownColor: DOWN, wickUpColor: UP, wickDownColor: DOWN, priceFormat: priceFormatFor(set.bars.at(-1)?.close, lang), priceLineVisible: false },
           markers: tradeMarkers(trades, times, copy, lang), scale: { scaleMargins: { top: 0.12, bottom: 0.14 } } },
         ...overlays.map((overlay) => overlay.series),
-        ...keys.flatMap((key, i) => (key === "volume" ? volumePane(input, times, i + 1, lang) : linePane(input, key, times, i + 1, lang))),
+        ...keys.flatMap((key, i) => (key === "vol" ? volumePane(input, times, i + 1, lang) : linePane(input, key, times, i + 1, lang))),
       ],
     },
     legend: overlays.map(({ name, color }) => ({ name, color })),

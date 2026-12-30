@@ -5,15 +5,15 @@ import { intervalMinutes } from "../../../lib/chartIntervals.js";
 import { useBacktest } from "../Context.jsx";
 import { Fold, LevelBars } from "../ui/Choice.jsx";
 import { Icon } from "../ui/Icon.jsx";
-import { amount, dateText, duration, money, percent, plain, share, signedMoney } from "../model/format.js";
+import { amount, dateText, duration, money, percent, plain, result, share, signedMoney } from "../model/format.js";
+import { tone } from "./tone.js";
 
-export const tone = (value) => (value > 0 ? "is-up" : value < 0 ? "is-down" : "");
 const same = (a, b) => Math.abs(a - b) < 0.05;                // what is written alike is not «лучше»
 
 /** What the strategy earned and whether it beats buying and holding, in one sentence. */
 function Verdict() {
   const { state, outcome: { stats, holdStats }, copy, lang } = useBacktest();
-  const say = copy.verdict, figure = (value) => <b className={tone(value)}>{percent(value, lang)}</b>;
+  const say = copy.verdict, figure = (value) => <b className={tone(value)}>{result(value, lang)}</b>;
   const ahead = stats.netPct >= holdStats.netPct;
   const mark = !stats.trades ? "" : stats.net > 0 ? (ahead ? "is-good" : "is-fair") : "is-bad";
   return (
@@ -38,8 +38,8 @@ function Tiles() {
   const { state, outcome: { stats, holdStats, trust }, copy, lang } = useBacktest();
   const level = same(stats.netPct, holdStats.netPct), ahead = stats.netPct > holdStats.netPct;
   const tiles = [
-    ["net", copy.kpi.net, percent(stats.netPct, lang), tone(stats.net), `${signedMoney(stats.net, lang)} ${copy.sum}`],
-    ["hold", copy.kpi.hold, percent(holdStats.netPct, lang), tone(holdStats.net), state.strategy.hold ? "" : <span className={level ? "" : ahead ? "is-up" : "is-down"}>{level ? copy.kpi.equal : ahead ? copy.kpi.better : copy.kpi.worse}</span>],
+    ["net", copy.kpi.net, result(stats.netPct, lang), tone(stats.net), `${signedMoney(stats.net, lang)} ${copy.sum}`],
+    ["hold", copy.kpi.hold, result(holdStats.netPct, lang), tone(holdStats.net), state.strategy.hold ? "" : <span className={level ? "" : ahead ? "is-up" : "is-down"}>{level ? copy.kpi.equal : ahead ? copy.kpi.better : copy.kpi.worse}</span>],
     ["drawdown", copy.kpi.drawdown, percent(stats.maxDrawdownPct, lang), tone(stats.maxDrawdownPct), `${signedMoney(stats.maxDrawdown, lang)} ${copy.sum}`],
     ["trades", copy.kpi.trades, plain(stats.trades, lang, 0), "", stats.trades ? copy.kpi.won(stats.wins, duration(stats.averageSeconds, lang)) : "—"],
   ];
@@ -51,7 +51,7 @@ const CAPITAL = "#7c6cf0", HOLD = "#8a94a6", FALL = "#ee6a60";
 
 /** Capital with buy and hold beside it, and the drawdown under it on the same axis of time. */
 function Capital() {
-  const { state, set, outcome: { result }, copy, lang } = useBacktest();
+  const { state, set, outcome: { result: run }, copy, lang } = useBacktest();
   const spec = React.useMemo(() => {
     const line = (values) => set.bars.map((bar, i) => ({ time: bar.time, value: values[i] }));
     const sum = customFormat((value) => amount(value, lang, 2), 1), fall = customFormat((value) => `${plain(value, lang, 1)}%`);
@@ -59,12 +59,12 @@ function Capital() {
     return {
       main: "equity", hourly: Boolean(intervalMinutes(set.interval)), panes: [{ height: 96, title: copy.kpi.drawdownChart }],
       series: [
-        { key: "equity", kind: "area", data: line(result.equity), options: { lineColor: CAPITAL, topColor: "rgba(124,108,240,.28)", bottomColor: "rgba(124,108,240,0)", lineWidth: 2, priceFormat: sum, ...quiet } },
-        { key: "hold", kind: "line", data: line(result.buyHold.equity), options: { color: HOLD, lineWidth: 1.5, lineStyle: 2, lastValueVisible: false, priceFormat: sum, ...quiet } },
-        { key: "drawdown", kind: "area", pane: 1, data: line(result.drawdown), options: { lineColor: FALL, topColor: "rgba(238,106,96,0)", bottomColor: "rgba(238,106,96,.35)", invertFilledArea: true, lineWidth: 1, priceFormat: fall, ...quiet } },
+        { key: "equity", kind: "area", data: line(run.equity), options: { lineColor: CAPITAL, topColor: "rgba(124,108,240,.28)", bottomColor: "rgba(124,108,240,0)", lineWidth: 2, priceFormat: sum, ...quiet } },
+        { key: "hold", kind: "line", data: line(run.buyHold.equity), options: { color: HOLD, lineWidth: 1.5, lineStyle: 2, lastValueVisible: false, priceFormat: sum, ...quiet } },
+        { key: "drawdown", kind: "area", pane: 1, data: line(run.drawdown), options: { lineColor: FALL, topColor: "rgba(238,106,96,0)", bottomColor: "rgba(238,106,96,.35)", invertFilledArea: true, lineWidth: 1, priceFormat: fall, ...quiet } },
       ],
     };
-  }, [set, result, copy, lang]);
+  }, [set, run, copy, lang]);
   return (
     <figure className="bt-capital">
       <figcaption className="bt-legend"><span><i style={{ background: CAPITAL }} />{copy.kpi.equity}</span><span><i className="is-dashed" />{copy.kpi.hold}</span></figcaption>
@@ -74,10 +74,10 @@ function Capital() {
 }
 
 function Insights() {
-  const { outcome: { result, stats, reaction }, copy, lang, state } = useBacktest();
+  const { outcome: { result: { trades }, stats, reaction }, copy, lang, state } = useBacktest();
   const hours = Boolean(intervalMinutes(state.interval)), day = (time) => dateText(time, lang, { hours });
-  const best = result.trades.reduce((top, trade) => (!top || trade.pnlPct > top.pnlPct ? trade : top), null);
-  const worst = result.trades.reduce((low, trade) => (!low || trade.pnlPct < low.pnlPct ? trade : low), null);
+  const best = trades.reduce((top, trade) => (!top || trade.pnlPct > top.pnlPct ? trade : top), null);
+  const worst = trades.reduce((low, trade) => (!low || trade.pnlPct < low.pnlPct ? trade : low), null);
   const card = (name, trade) => <div><h3>{name}</h3><p><b className={tone(trade.pnlPct)}>{percent(trade.pnlPct, lang)}</b> · {day(trade.entryTime)} → {day(trade.exitTime)}</p></div>;
   return (
     <div className="bt-insights">

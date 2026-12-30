@@ -9,7 +9,6 @@ import { findSecurities, matchParts } from "../model/search.js";
 export const securitySummary = ({ ticker }, security) => (security ? `${ticker} · ${security.name}` : ticker || "");
 
 const tone = (value) => (value > 0 ? "is-up" : value < 0 ? "is-down" : "");
-export const logoOf = (item) => `/logos/${item.ticker}.png`;
 
 function Marked({ text, query }) {
   const [before, matched, after] = matchParts(text, query);

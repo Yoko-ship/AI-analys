@@ -14,14 +14,14 @@ import { ValueLine } from "./ValueLine.jsx";
 import { intervalLabel } from "./labels.js";
 
 function Head() {
-  const { state, security, history, set, copy, lang } = useBacktest();
+  const { state, security, history, settings, set, copy, lang } = useBacktest();
   const last = set?.bars.at(-1), first = set?.bars[0];
   const change = last ? (last.close / first.close - 1) * 100 : null;
   return (
     <header className="bt-chart-head">
       <span className="bt-logo"><CompanyLogo logo={security?.logo} ticker={state.ticker} name="" /></span>
       <div className="bt-chart-name"><h2>{state.ticker}</h2><p>{history?.name || security?.name}{security?.sector_label && <small> · {security.sector_label}</small>}</p></div>
-      {history && <Liquidity />}
+      {history && settings && <Liquidity />}
       {last && <p className="bt-chart-price"><b>{plain(last.close, lang, last.close < 1 ? 4 : 2)} {copy.sum}</b> <span className={change > 0 ? "is-up" : change < 0 ? "is-down" : ""}>{percent(change, lang)} {copy.bar.forPeriod}</span></p>}
     </header>
   );
@@ -36,7 +36,7 @@ function Share() {
 }
 
 export function ChartCard() {
-  const { state, set, minutes, outcome, obstacle, drawing, setDrawing, copy, lang } = useBacktest();
+  const { state, set, minutes, obstacle, drawing, setDrawing, copy, lang } = useBacktest();
   const [hover, setHover] = React.useState(null);
   const [zoomed, setZoomed] = React.useState(false);
   const [resets, setResets] = React.useState(0);
@@ -64,7 +64,7 @@ export function ChartCard() {
             <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" className="bt-credit">{copy.charts}: TradingView Lightweight Charts™</a>
           </p>
         </>
-      ) : <Obstacle obstacle={obstacle || outcome.obstacle} />}
+      ) : <Obstacle obstacle={obstacle} />}
     </section>
   );
 }

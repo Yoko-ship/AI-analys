@@ -23,6 +23,8 @@ export const money = (value, lang) => `${plain(value, lang, 0)}\u00a0${CURRENCY[
 export const signedMoney = (value, lang) => `${value > 0 ? "+" : ""}${plain(value, lang, 0)}`;
 export const shares = (value, lang) => `${amount(value, lang)}\u00a0${SHARES[lang]}`;
 export const percent = (value, lang, digits = 1) => formatChangePercent(value, lang, digits);
+/** A result in a headline: one that rounds to nothing is written finer, so that «loses 0%» is never said. */
+export const result = (value, lang) => percent(value, lang, value && Math.abs(value) < 0.05 ? 2 : 1);
 export const share = (value, lang, digits = 0) => (Number.isFinite(value) ? `${plain(value, lang, digits)}%` : "—");
 
 const UZ_SHORT = ["yan.", "fev.", "mart", "apr.", "may", "iyun", "iyul", "avg.", "sen.", "okt.", "noy.", "dek."];
