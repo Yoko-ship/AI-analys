@@ -13,6 +13,7 @@ from identity.support import Support
 from identity.portfolio import Portfolio
 from identity.notifications import Notifications
 from identity.comparisons import Comparisons
+from identity.charting import Charting
 
 
 class WebAuthStore:
@@ -30,6 +31,7 @@ class WebAuthStore:
         self.portfolio = Portfolio(self.database)
         self.notifications = Notifications(self.database)
         self.comparisons = Comparisons(self.database)
+        self.charting = Charting(self.database)
 
 
 web_auth_store = WebAuthStore()

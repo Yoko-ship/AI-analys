@@ -47,6 +47,12 @@ READS_PER_PASS = int(os.getenv("APP_GUEST_READS_PER_PASS", "240"))
 READS_PER_ADDRESS = int(os.getenv("APP_GUEST_READS_PER_ADDRESS", "1200"))
 UPSTREAM_READS_PER_ADDRESS = int(os.getenv("APP_GUEST_UPSTREAM_READS_PER_ADDRESS", "30"))
 
+# A simulation asks for its days one by one, up to twelve a second at 5×, each a
+# small ready answer: counted apart from the reads of the pages.
+STEP_ROUTES = frozenset({"/backtest/simulation/next"})
+STEPS_PER_PASS = int(os.getenv("APP_GUEST_STEPS_PER_PASS", "900"))
+STEPS_PER_ADDRESS = int(os.getenv("APP_GUEST_STEPS_PER_ADDRESS", "3600"))
+
 # Reads that call another organisation's service on every request. The same goes
 # for any read with refresh=true, which bypasses the stored copy.
 UPSTREAM_ROUTES = frozenset({"/company/{ticker}/registry", "/news/corporate-events/detail"})
@@ -102,13 +108,16 @@ def _pace(request: Request, key: str, limit: int) -> None:
                                    limits.request_language(request))
 
 
-def _reaches_upstream(request: Request) -> bool:
+def _route(request: Request) -> str:
     path = str(getattr(request.scope.get("route"), "path", ""))
     for prefix in ("/api/v2", "/api"):
         if path.startswith(prefix + "/"):
-            path = path[len(prefix):]
-            break
-    return path in UPSTREAM_ROUTES or "refresh" in request.query_params
+            return path[len(prefix):]
+    return path
+
+
+def _reaches_upstream(request: Request) -> bool:
+    return _route(request) in UPSTREAM_ROUTES or "refresh" in request.query_params
 
 
 def _require_reader(request: Request, authorization: str | None = Header(default=None),
@@ -121,6 +130,10 @@ def _require_reader(request: Request, authorization: str | None = Header(default
         raise HTTPException(status_code=401, detail="Invalid or expired guest pass",
                             headers={"X-App-Guest": "renew"})
     address = limits._client_ip(request)
+    if _route(request) in STEP_ROUTES:
+        _pace(request, f"app-guest-step:{identity}", STEPS_PER_PASS)
+        _pace(request, f"app-guest-step-ip:{address}", STEPS_PER_ADDRESS)
+        return None
     _pace(request, f"app-guest:{identity}", READS_PER_PASS)
     _pace(request, f"app-guest-ip:{address}", READS_PER_ADDRESS)
     if _reaches_upstream(request):

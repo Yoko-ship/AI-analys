@@ -12,13 +12,16 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import re
 import uuid
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.exception_handlers import http_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -131,6 +134,14 @@ async def _opaque_server_error(request: Request, exc: StarletteHTTPException):
     )
 
 
+async def _refused_request(_: Request, exc: RequestValidationError) -> JSONResponse:
+    """FastAPI's own 422, but the refused value it repeats may be Infinity, which
+    JSON cannot hold: that turned the refusal into a 500."""
+    detail = json.loads(json.dumps(jsonable_encoder(exc.errors())), parse_constant=str)
+    return JSONResponse({"detail": detail}, status_code=422)
+
+
 def install(app: FastAPI, index_html: Path) -> None:
+    app.add_exception_handler(RequestValidationError, _refused_request)
     app.add_exception_handler(StarletteHTTPException, _opaque_server_error)
     app.add_middleware(SecurityHeadersMiddleware, csp=content_security_policy(inline_script_hashes(index_html)))

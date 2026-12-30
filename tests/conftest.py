@@ -131,7 +131,7 @@ def fresh_catalogue_tables(monkeypatch):
     yield
     _finish_background_builds()  # while the stand-ins they read are still in place
     for name in ("catalogue.version", "server.terminal.market_table", "server.terminal.histories", "server.catalog.peer_pack", "server.catalog.issuer_service", "server.catalog.compare_ready",
-                 "server.audit.statements", "server.audit.report_gaps_xlsx", "server.market.multiples", "server.news.prepared", "server.bonds.prepared", "server.comparison.prepared", "server.company.chart_events", "server.company.summaries", "issuer_financials", "reporting.read_cache"):
+                 "server.audit.statements", "server.audit.report_gaps_xlsx", "server.market.multiples", "server.news.prepared", "server.bonds.prepared", "server.backtest.prepared", "server.comparison.prepared", "server.company.chart_events", "server.company.summaries", "issuer_financials", "reporting.read_cache"):
         store = sys.modules.get(name)
         if store is not None:
             store.clear()

@@ -264,6 +264,7 @@ class Profile:
 
 
     def export_user_data(self, user_id: int, current_token: str | None = None) -> dict[str, Any]:
+        from identity.charting import Charting
         from identity.comparisons import Comparisons
         profile = self.get_profile(user_id, recent_limit=100)
         return {
@@ -272,6 +273,7 @@ class Profile:
             "sessions": self.sessions.list_sessions(user_id, current_token),
             "notes": self.notes.list_notes(user_id),
             "saved_comparisons": Comparisons(self.database).list(user_id),
+            "chart": Charting(self.database).export(user_id),
         }
 
 

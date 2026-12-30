@@ -1,0 +1,207 @@
+"""The simulation's days, one at a time (server/backtest/simulation.py, tz-backtest.md §6д, §8.9 and 18)."""
+import base64
+from datetime import date, timedelta
+import json
+import re
+
+import pytest
+from fastapi.testclient import TestClient
+
+import api
+import catalogue.market_store as market_store
+from catalogue.storage import get_catalog_conn
+from server.auth import app_guest
+from server.backtest import prepared, simulation
+from server.company import chart_events
+
+ISIN = {'AAAA': 'UZ7000000001', 'FEWD': 'UZ7000000002', 'THIN': 'UZ7000000003'}
+URL = '/api/backtest/simulation'
+
+
+def weekdays(count, last='2026-12-25'):
+    day, days = date.fromisoformat(last), []
+    while len(days) < count:
+        if day.weekday() < 5:
+            days.append(day.isoformat())
+        day -= timedelta(days=1)
+    return days[::-1]
+
+
+DAYS = weekdays(400)
+# Published on a Saturday: the market meets it on Monday.
+SATURDAY = next((date.fromisoformat(d) + timedelta(days=1)).isoformat() for d in DAYS[320:] if date.fromisoformat(d).weekday() == 4)
+REPORT = {'type': 'report', 'date': SATURDAY, 'period': '2026Q2', 'period_end': '2026-06-30',
+          'income': {'kind': 'revenue', 'value': 5.0}, 'net_income': 2.0}
+
+
+def rows(ticker, days):
+    return [{'isin': ISIN[ticker], 'trade_date': d, 'open': 100 + i % 7, 'high': 110 + i % 7, 'low': 90, 'close': 101 + i % 5,
+             'quantity': 1000 + i, 'turnover': 1e5 + i, 'trade_count': 9} for i, d in enumerate(days)]
+
+
+@pytest.fixture(autouse=True)
+def market(monkeypatch, tmp_path):
+    monkeypatch.setenv('CATALOG_DB_PATH', str(tmp_path / 'catalog.db'))
+    monkeypatch.setattr(simulation, 'KEY_PATH', tmp_path / 'simulation.key')
+    monkeypatch.setattr(app_guest, 'KEY_PATH', tmp_path / 'guest.key')
+    monkeypatch.setitem(app_guest.settings.FEATURE_FLAGS, 'app_guest', True)
+    monkeypatch.setattr(prepared, 'securities_map', lambda: {
+        t: {'ticker': t, 'name': 'Name of ' + t, 'isin': isin, 'type': 'stock'} for t, isin in ISIN.items()})
+
+    async def badges(tickers):
+        return {t: [REPORT] if t == 'AAAA' else [] for t in tickers}
+    monkeypatch.setattr(chart_events, 'read_many', badges)
+    market_store.bulk_upsert_quote_history(rows('AAAA', DAYS) + rows('FEWD', DAYS[-59:]) + rows('THIN', DAYS[::6]))
+    conn = get_catalog_conn()
+    with conn:
+        conn.execute("""INSERT INTO catalog_dividends (ticker, filing_id, decision_date, pub_date, ordinary_amount, ordinary_end)
+                        VALUES ('AAAA', '1', ?, ?, 7, ?)""", (DAYS[330], DAYS[330], DAYS[350]))
+    conn.close()
+    prepared.clear()
+    yield
+    prepared.clear()
+
+
+@pytest.fixture
+def client(authenticated_reader):
+    return TestClient(api.app)
+
+
+def begin(client, **asked):
+    response = client.get(URL, params=asked)
+    assert response.status_code == 200, response.text
+    assert response.headers['cache-control'].endswith('no-store')
+    return response.json()
+
+
+def following(client, token):
+    response = client.get(URL + '/next', params={'token': token})
+    assert response.status_code == 200, response.text
+    return response
+
+
+def play(client, begun):
+    answers, token = [], begun['token']
+    while token:
+        answers.append(following(client, token).json())
+        token = answers[-1]['token']
+    return answers
+
+
+def test_the_past_comes_first_and_then_a_day_at_a_time_to_the_end(client):
+    begun = begin(client, ticker='AAAA', hidden=False, start='1y')
+    shown = [d for d in DAYS if d < '2025-12-25'] + ['2025-12-25']
+    assert begun['shown'] == 60 and len(begun['past']) == len(shown)
+    assert begun['past'][-1]['time'] == 1766620800 and begun['days_left'] == len(DAYS) - len(shown)
+    assert begun['security']['ticker'] == 'AAAA'
+    answers = play(client, begun)
+    assert [a['days_left'] for a in answers] == list(range(begun['days_left'] - 1, -1, -1))
+    history = client.get('/api/backtest/history/AAAA').json()['candles']
+    days = begun['past'] + [a['day'] for a in answers]
+    assert [[d['open'], d['high'], d['low'], d['close'], d['volume']] for d in days] == [c[1:6] for c in history]
+    assert [a['over'] for a in answers] == [False] * (len(answers) - 1) + [True]
+    end = answers[-1]
+    assert (end['token'], end['security']['ticker'], end['start'], end['end']) == (None, 'AAAA', '2025-12-25', '2026-12-25')
+    assert end['dates'] == DAYS
+
+
+def test_no_answer_tells_what_is_still_to_come(client):
+    begun = begin(client, ticker='AAAA', hidden=False, start='1y')
+    first = following(client, begun['token']).json()
+    assert set(first) == {'ok', 'token', 'day', 'days_left', 'over'}
+    assert set(first['day']) == {'time', 'open', 'high', 'low', 'close', 'volume', 'level', 'turnover', 'events'}
+    # The same day comes out of a market that knows nothing after it.
+    after = date.fromtimestamp(first['day']['time'] - 6 * 3600) + timedelta(days=2)
+    conn = get_catalog_conn()
+    with conn:
+        conn.execute('DELETE FROM catalog_quote_history WHERE trade_date >= ?', (after.strftime('%Y%m%d'),))
+    conn.close()
+    prepared.clear()
+    assert following(client, begun['token']).json()['day'] == first['day']
+
+
+def test_a_hidden_simulation_names_neither_the_share_nor_a_date(client):
+    begun = begin(client, hidden=True, start='random')
+    assert begun['security'] is None and begun['hidden'] is True
+    answers = play(client, begun)
+    for said in [begun, *answers[:-1]]:
+        text = json.dumps(said)
+        opened = text + ''.join(repr(base64.urlsafe_b64decode(part + '===')) for part in [said['token']])
+        assert not re.search(r'AAAA|Name of|20[12]\d-|UZ7', opened), text[:300]
+        assert all(day['time'] is None for day in said.get('past', [said.get('day')]))
+    events = [e for a in answers for e in a['day']['events']]
+    assert all('date' not in e for e in events)
+    assert [e['period'] for e in events if e['kind'] == 'report'] in (['Q2'], [])
+    assert answers[-1]['security'] == {'ticker': 'AAAA', 'name': 'Name of AAAA', 'sector': 'other', 'sector_label': 'Прочее', 'type': 'ordinary'}
+
+
+def test_tokens_of_different_shares_and_days_are_of_one_length():
+    one, other = (simulation.seal({'t': t, 'h': 1, 's': DAYS[60], 'c': DAYS[70], 'e': DAYS[-1], 'b': 'x' * 8, 'x': 1}) for t in ('AAAA', 'AAAABBP'))
+    assert len(one) == len(other)
+
+
+def test_events_come_on_their_day_and_not_before(client):
+    begun = begin(client, ticker='AAAA', hidden=False, start='1y')
+    start = len(begun['past']) - 1
+    met = {start + 1 + i: a['day']['events'] for i, a in enumerate(play(client, begun)) if a['day']['events']}
+    monday = next(i for i, d in enumerate(DAYS) if d > SATURDAY)
+    assert set(met) == {monday, 330, 350} or monday in (330, 350)
+    report = next(e for e in met[monday] if e['kind'] == 'report')
+    assert (report['date'], report['period'], report['net_income'], report['net_income_yoy']) == (SATURDAY, '2026Q2', 2.0, None)
+    dividend = next(e for e in met[330] if e['kind'] == 'dividend')
+    assert (dividend['amount'], dividend['recordDay'], dividend['record_estimated']) == (7, 327 - start, True)
+    assert next(e for e in met[350] if e['kind'] == 'payment')['id'] == dividend['id']
+
+
+def test_a_dividend_decided_before_the_start_is_never_paid_here(client, monkeypatch):
+    monkeypatch.setattr(simulation, '_start_index', lambda *_: 335)
+    begun = begin(client, ticker='AAAA', hidden=False)
+    assert all(e['kind'] != 'payment' for a in play(client, begun) for e in a['day']['events'])
+
+
+@pytest.mark.parametrize('change', [lambda t: t[:-4] + 'AAAA', lambda t: 'x', lambda t: t + 'é', lambda t: ''])
+def test_a_token_that_is_not_ours_starts_nothing(client, change):
+    token = begin(client, ticker='AAAA')['token']
+    response = client.get(URL + '/next', params={'token': change(token)})
+    assert response.status_code in (400, 422) and not re.search('AAAA|20[12]', response.text)
+
+
+def test_a_token_ends_with_its_time_and_with_a_new_split(client, monkeypatch):
+    import corporate_actions
+    token = begin(client, ticker='AAAA', hidden=True)['token']
+    corporate_actions.use_exchange_splits({'AAAA': (corporate_actions.ExchangeSplit('AAAA', ISIN['AAAA'], DAYS[-1], 2.0, ex_date=DAYS[-1]),)})
+    prepared.clear()
+    response = client.get(URL + '/next', params={'token': token})
+    assert response.status_code == 409 and not re.search('AAAA|20[12]', response.text)
+    corporate_actions.use_exchange_splits({})
+    prepared.clear()
+    assert following(client, token)
+    monkeypatch.setattr(simulation, '_now', lambda: simulation.time.time() + simulation.TOKEN_DAYS * 86400 + 1)
+    assert client.get(URL + '/next', params={'token': token}).status_code == 400
+
+
+@pytest.mark.parametrize('ticker, status, code', [('NOPE', 404, None), ('FEWD', 422, 'short'), ('THIN', 422, 'thin')])
+def test_a_share_that_cannot_be_played_says_why(client, ticker, status, code):
+    response = client.get(URL, params={'ticker': ticker})
+    assert response.status_code == status
+    assert code is None or response.json()['detail']['code'] == code
+
+
+def test_a_random_share_is_one_that_trades(client):
+    assert {begin(client, start='random')['past'][0]['volume'] >= 1000 for _ in range(5)} == {True}
+
+
+def test_guests_play_at_their_own_pace(monkeypatch):
+    import server.auth.limits as limits
+    monkeypatch.setattr(limits, '_rate_limiter', limits._SlidingWindowLimiter())
+    monkeypatch.setattr(app_guest, 'READS_PER_PASS', 2)
+    client = TestClient(api.app)
+    assert client.get(URL).status_code == 401
+    headers = {'X-App-Guest': client.post('/api/app/guest').json()['pass']}
+    token = client.get(URL, params={'ticker': 'AAAA'}, headers=headers).json()['token']
+    for _ in range(4):    # at 5× a simulation asks for more days than a page has reads
+        answer = client.get(URL + '/next', params={'token': token}, headers=headers)
+        assert answer.status_code == 200
+        token = answer.json()['token']
+    monkeypatch.setattr(app_guest, 'STEPS_PER_PASS', 5)
+    assert [client.get(URL + '/next', params={'token': token}, headers=headers).status_code for _ in range(2)] == [200, 429]
