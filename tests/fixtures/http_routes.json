@@ -9120,5 +9120,221 @@
     "dependencies": [
       "_require_reader"
     ]
+  },
+  {
+    "path": "/api/backtest/simulation",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_backtest_simulation",
+    "dependencies": [
+      "_require_reader"
+    ]
+  },
+  {
+    "path": "/api/backtest/simulation/next",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_backtest_simulation_next",
+    "dependencies": [
+      "_require_reader"
+    ]
+  },
+  {
+    "path": "/api/backtest/strategies",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_backtest_strategies",
+    "dependencies": [
+      "_require_reader",
+      "_require_user"
+    ]
+  },
+  {
+    "path": "/api/backtest/strategies",
+    "methods": [
+      "POST"
+    ],
+    "name": "api_save_backtest_strategy",
+    "dependencies": [
+      "_require_reader",
+      "_require_user"
+    ]
+  },
+  {
+    "path": "/api/backtest/strategies/{strategy_id}",
+    "methods": [
+      "DELETE"
+    ],
+    "name": "api_delete_backtest_strategy",
+    "dependencies": [
+      "_require_reader",
+      "_require_user"
+    ]
+  },
+  {
+    "path": "/api/backtest/strategies/{strategy_id}",
+    "methods": [
+      "PATCH"
+    ],
+    "name": "api_change_backtest_strategy",
+    "dependencies": [
+      "_require_reader",
+      "_require_user"
+    ]
+  },
+  {
+    "path": "/api/chart-drawings/{ticker}",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_chart_drawings",
+    "dependencies": [
+      "_require_reader",
+      "_require_user"
+    ]
+  },
+  {
+    "path": "/api/chart-drawings/{ticker}",
+    "methods": [
+      "PUT"
+    ],
+    "name": "api_save_chart_drawings",
+    "dependencies": [
+      "_require_reader",
+      "_require_user"
+    ]
+  },
+  {
+    "path": "/api/chart-settings",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_chart_settings",
+    "dependencies": [
+      "_require_reader",
+      "_require_user"
+    ]
+  },
+  {
+    "path": "/api/chart-settings",
+    "methods": [
+      "PUT"
+    ],
+    "name": "api_save_chart_settings",
+    "dependencies": [
+      "_require_reader",
+      "_require_user"
+    ]
+  },
+  {
+    "path": "/api/v2/backtest/simulation",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_backtest_simulation__v2",
+    "dependencies": [
+      "_require_reader"
+    ]
+  },
+  {
+    "path": "/api/v2/backtest/simulation/next",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_backtest_simulation_next__v2",
+    "dependencies": [
+      "_require_reader"
+    ]
+  },
+  {
+    "path": "/api/v2/backtest/strategies",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_backtest_strategies__v2",
+    "dependencies": [
+      "_require_reader",
+      "_require_user"
+    ]
+  },
+  {
+    "path": "/api/v2/backtest/strategies",
+    "methods": [
+      "POST"
+    ],
+    "name": "api_save_backtest_strategy__v2",
+    "dependencies": [
+      "_require_reader",
+      "_require_user"
+    ]
+  },
+  {
+    "path": "/api/v2/backtest/strategies/{strategy_id}",
+    "methods": [
+      "DELETE"
+    ],
+    "name": "api_delete_backtest_strategy__v2",
+    "dependencies": [
+      "_require_reader",
+      "_require_user"
+    ]
+  },
+  {
+    "path": "/api/v2/backtest/strategies/{strategy_id}",
+    "methods": [
+      "PATCH"
+    ],
+    "name": "api_change_backtest_strategy__v2",
+    "dependencies": [
+      "_require_reader",
+      "_require_user"
+    ]
+  },
+  {
+    "path": "/api/v2/chart-drawings/{ticker}",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_chart_drawings__v2",
+    "dependencies": [
+      "_require_reader",
+      "_require_user"
+    ]
+  },
+  {
+    "path": "/api/v2/chart-drawings/{ticker}",
+    "methods": [
+      "PUT"
+    ],
+    "name": "api_save_chart_drawings__v2",
+    "dependencies": [
+      "_require_reader",
+      "_require_user"
+    ]
+  },
+  {
+    "path": "/api/v2/chart-settings",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_chart_settings__v2",
+    "dependencies": [
+      "_require_reader",
+      "_require_user"
+    ]
+  },
+  {
+    "path": "/api/v2/chart-settings",
+    "methods": [
+      "PUT"
+    ],
+    "name": "api_save_chart_settings__v2",
+    "dependencies": [
+      "_require_reader",
+      "_require_user"
+    ]
   }
 ]

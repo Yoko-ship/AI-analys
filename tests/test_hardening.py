@@ -7,6 +7,7 @@ import hashlib
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import Response
 from fastapi.testclient import TestClient
+from pydantic import BaseModel, FiniteFloat
 
 import api
 import server.hardening as hardening
@@ -85,3 +86,20 @@ def test_the_real_app_is_hardened():
     assert response.status_code == 200
     assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
     assert response.headers["x-frame-options"] == "DENY"
+
+
+class Body(BaseModel):
+    value: FiniteFloat
+
+
+def test_a_refused_infinity_is_a_422_like_any_other_value(tmp_path):
+    app = FastAPI()
+    hardening.install(app, tmp_path / "no-index.html")
+
+    @app.post("/value")
+    def value(body: Body):
+        return body
+
+    answer = TestClient(app).post("/value", content='{"value": 1e999}', headers={"Content-Type": "application/json"})
+    assert answer.status_code == 422 and answer.json()["detail"][0]["input"] == "Infinity"
+    assert TestClient(app).post("/value", json={"value": "x"}).json()["detail"][0]["loc"] == ["body", "value"]

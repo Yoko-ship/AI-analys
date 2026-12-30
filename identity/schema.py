@@ -169,6 +169,38 @@ def initialize(connection_factory) -> None:
         conn.execute('ALTER TABLE web_saved_comparisons ADD COLUMN IF NOT EXISTS seen_at TIMESTAMPTZ')
         conn.execute('''CREATE INDEX IF NOT EXISTS idx_web_saved_comparisons_user_updated
                         ON web_saved_comparisons(user_id, updated_at DESC, id DESC)''')
+        conn.execute('''
+            CREATE TABLE IF NOT EXISTS web_chart_drawings (
+                user_id BIGINT NOT NULL REFERENCES web_users(id) ON DELETE CASCADE,
+                ticker TEXT NOT NULL CHECK (length(ticker) <= 16),
+                items JSONB NOT NULL,
+                revision INTEGER NOT NULL DEFAULT 1,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (user_id, ticker)
+            )
+        ''')
+        conn.execute('''
+            CREATE TABLE IF NOT EXISTS web_chart_settings (
+                user_id BIGINT PRIMARY KEY REFERENCES web_users(id) ON DELETE CASCADE,
+                indicators JSONB NOT NULL,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        ''')
+        # name_key: the name as it is compared, without regard to case.
+        conn.execute('''
+            CREATE TABLE IF NOT EXISTS web_backtest_strategies (
+                id BIGSERIAL PRIMARY KEY,
+                user_id BIGINT NOT NULL REFERENCES web_users(id) ON DELETE CASCADE,
+                name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 60),
+                name_key TEXT NOT NULL,
+                strategy JSONB NOT NULL,
+                result JSONB,
+                revision INTEGER NOT NULL DEFAULT 1,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                UNIQUE (user_id, name_key)
+            )
+        ''')
         # A portfolio is deliberately separate from a watchlist.  A saved
         # ticker is a research preference; a position has quantities and a
         # user-entered cost basis, so conflating the two would manufacture
