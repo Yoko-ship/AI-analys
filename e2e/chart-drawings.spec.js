@@ -25,7 +25,7 @@ async function mock(page, { adjustments = () => [], points = () => history } = {
   const asked = [];
   await page.route("**/api/**", (route) => {
     const url = new URL(route.request().url()), path = url.pathname;
-    asked.push(path);
+    if (!path.startsWith("/api/chart-drawings/")) asked.push(path);
     const json = (body) => route.fulfill({ json: body });
     if (path === "/api/auth/me") return json({ user: MEMBER });
     if (path === "/api/securities") return json({ ok: true, securities: { URTS: SECURITY, UZNF: { ...SECURITY, name: "UZNF", company_name: "UZNF" } } });
@@ -281,7 +281,7 @@ test("the magnet puts a point on the candle", async ({ page }) => {
   });
 });
 
-test("drawing asks the server for nothing and leaves the view and the gestures as they were", async ({ page }) => {
+test("drawing asks the server for nothing but to keep it, and leaves the view and the gestures as they were", async ({ page }) => {
   const asked = await mock(page);
   const chart = await openChart(page);
   const range = page.getByTestId("chart-visible-range");
@@ -409,14 +409,14 @@ for (const [name, viewport, theme] of [["390px", { width: 390, height: 844 }, "d
         await expect(menu).toHaveCount(0);
       };
       await tapTool("trend");
-      await chart.scrollIntoViewIfNeeded();
+      await chart.evaluate((node) => node.scrollIntoView({ block: "center", behavior: "instant" }));
       const spot = async (x, y) => { const box = await chart.boundingBox(); return [box.x + box.width * x, box.y + box.height * y]; };
       await page.touchscreen.tap(...await spot(0.2, 0.3));
       await expect(chart).toHaveAttribute("data-trend-points", "1");
       await page.touchscreen.tap(...await spot(0.6, 0.5));
       await expect(chart).toHaveAttribute("data-trend-points", "2");
       await drawn(chart, 1);
-      await page.touchscreen.tap(...await spot(0.8, 0.15));
+      await page.touchscreen.tap(...await spot(0.7, 0.15));
       await expect(chart).not.toHaveAttribute("data-selected-drawing", /./);
       await page.touchscreen.tap(...await spot(0.4, 0.4));
       await expect(chart).toHaveAttribute("data-selected-drawing", /./);
