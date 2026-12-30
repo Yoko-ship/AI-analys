@@ -8,6 +8,7 @@ import { simSpec } from "../frontend/src/features/backtest/sim/simSpec.js";
 import { flightsOf, saidOf } from "../frontend/src/features/backtest/sim/effects.js";
 import { cardsOf } from "../frontend/src/features/backtest/sim/cards.js";
 import { goalText } from "../frontend/src/features/backtest/sim/goal.js";
+import { arc } from "../frontend/src/features/backtest/ui/motion.js";
 import { SETTINGS } from "./backtest-history.js";
 
 const plain = (text) => String(text).replace(/\s/g, " ");
@@ -139,4 +140,21 @@ test("the three languages have the same words", () => {
   const shape = (value) => (typeof value === "function" ? "()" : Array.isArray(value) ? value.map(shape) : value && typeof value === "object" ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, shape(value[key])])) : typeof value);
   assert.deepEqual(shape(SIM_COPY.uz), shape(ru));
   assert.deepEqual(shape(SIM_COPY.en), shape(ru));
+});
+
+test("a quick button gives its own share, whatever the unit was", () => {
+  const inShares = changeTicket(NEW_TICKET, { unit: "shares" }, { quantity: 300, gross: 3e5 });
+  assert.equal(inShares.amount, 300);
+  for (const ticket of [NEW_TICKET, inShares]) assert.deepEqual((({ unit, amount }) => [unit, amount])(changeTicket(ticket, { unit: "pct", amount: 50 })), ["pct", 50]);
+});
+
+test("a plaque goes in an arc over both ends, whole until half way, small and gone at the end", () => {
+  const frames = arc({ x: 500, y: 300 }, { x: 900, y: 200 });
+  const place = ({ transform }) => transform.match(/-?[\d.]+(?=px)/g).map(Number), size = ({ transform }) => Number(/scale\(([\d.]+)\)/.exec(transform)[1]);
+  assert.deepEqual([frames[0].offset, frames[1].offset, frames.at(-1).offset], [0, 0.2, 1]);
+  assert.deepEqual([place(frames[1]), place(frames.at(-1))], [[500, 300], [900, 200]]);
+  assert.ok(Math.min(...frames.map((frame) => place(frame)[1])) < 200, "it rises over the goal");
+  assert.ok(frames.every(({ offset }, i) => !i || offset > frames[i - 1].offset));
+  assert.deepEqual([frames[9].opacity, size(frames[9])], [1, 1]);
+  assert.deepEqual([frames.at(-1).opacity, size(frames.at(-1))], [0, 0.35]);
 });

@@ -1,6 +1,7 @@
 import React from "react";
 import { money, percent, plain, signedMoney } from "../model/format.js";
 import { tone } from "../report/tone.js";
+import { Icon } from "../ui/Icon.jsx";
 import { useSim } from "./Context.jsx";
 
 const NUMBERS_FROM = 2;
@@ -12,7 +13,7 @@ function Table({ id, title, none, head, children, empty }) {
       <h2>{title}</h2>
       {empty ? <p className="bt-hint">{none}</p> : (
         <div className="bt-scroll" tabIndex={0} role="region" aria-label={title}>
-          <table className="bt-table" data-testid={id}><thead><tr>{head.map((name, i) => <th key={name} scope="col" className={i < NUMBERS_FROM ? "is-text" : ""}>{name}</th>)}</tr></thead><tbody>{children}</tbody></table>
+          <table className="bt-table" data-testid={id}><thead><tr>{head.map((name, i) => <th key={name} scope="col" className={`${i < NUMBERS_FROM ? "is-text" : ""} ${id === "sim-orders" && i === 1 ? "sim-order-column" : ""}`}>{name}</th>)}</tr></thead><tbody>{children}</tbody></table>
         </div>
       )}
     </section>
@@ -30,9 +31,9 @@ export function Orders() {
     <Table id="sim-orders" title={t.title} none={t.none} empty={!sim.orders.length} head={[...t.head, ""]}>
       {sim.orders.map((order) => (
         <tr key={order.id} data-order={order.type}>
-          <td><b className={order.side === "buy" ? "is-up" : "is-down"}>{t[order.side]}</b>{order.bracket && <small>{t.withBracket}</small>}</td>
-          <td className="is-text">{typeOf(order)}</td><td>{priceOf(order)}</td><td>{sizeOf(order)}</td>
-          <td><button type="button" className="bt-link is-danger" onClick={() => withdraw(order)}>{t.action}</button></td>
+          <td><b className={order.side === "buy" ? "is-up" : "is-down"}>{t[order.side]}</b><small className="sim-order-type">{typeOf(order)}</small>{order.bracket && <small>{t.withBracket}</small>}</td>
+          <td className="is-text sim-order-column">{typeOf(order)}</td><td>{priceOf(order)}</td><td>{sizeOf(order)}</td>
+          <td><button type="button" className="bt-link is-danger" aria-label={`${t.action}: ${t[order.side]}, ${typeOf(order)}`} onClick={() => withdraw(order)}><span>{t.action}</span><Icon name="x" size={16} /></button></td>
         </tr>
       ))}
     </Table>

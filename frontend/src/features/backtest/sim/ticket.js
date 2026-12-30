@@ -20,7 +20,7 @@ export function changeTicket(ticket, change, figures = null) {
   const next = { ...ticket, ...change };
   if ("side" in change || "type" in change) Object.assign(next, { price: null, above: null, rsi: null });
   if ("side" in change && next.unit === "pct") next.amount = 100;
-  if ("unit" in change) next.amount = { pct: 100, shares: figures?.quantity || 0, sum: Math.trunc(figures?.gross || 0) }[change.unit];
+  if ("unit" in change && !("amount" in change)) next.amount = { pct: 100, shares: figures?.quantity || 0, sum: Math.trunc(figures?.gross || 0) }[change.unit];
   return next;
 }
 

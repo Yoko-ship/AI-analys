@@ -33,7 +33,7 @@
 .sim-figures { display: grid; gap: 5px; padding: 10px 12px !important; border-radius: 10px; background: var(--bt-field); font-size: 12.5px; line-height: 1.45; }
 .sim-figures > div, .sim-position dl > div { display: flex; justify-content: space-between; gap: 12px; }
 .sim-figures dt, .sim-position dt { color: var(--muted); }
-.sim-figures dd, .sim-position dd { font-weight: 500; text-align: right; }
+.sim-figures dd, .sim-position dd { font-weight: 500; text-align: right; white-space: nowrap; }
 .sim-figures dd.is-warn { color: var(--bt-warn); }
 .sim-figures .is-total { margin-top: 3px; padding-top: 7px; border-top: 1px solid var(--border); }
 .sim-figures .is-total dt { color: var(--text); }
@@ -89,7 +89,7 @@
 .sim-card section > b i { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #3478d6; color: #fff; font-size: 11px; font-style: normal; font-weight: 700; }
 .sim-card section > b i.is-dividend { background: #16825a; }
 .sim-card section > p { padding-top: 8px; border-top: 1px solid var(--border); font-weight: 500; }
-.sim-card-buttons { display: flex; gap: 8px; margin-top: 2px; }
+.sim-card-buttons { position: sticky; bottom: -12px; display: flex; gap: 8px; margin: 0 -12px -12px; padding: 8px 12px 12px; background: inherit; }
 .sim-card-buttons .bt-button { flex: 1 1 0; min-height: 36px; padding: 6px 10px; }
 .sim-under { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 14px; min-height: 28px; }
 .sim-under .bt-link { min-height: 28px; font-size: 12px; }
@@ -108,12 +108,13 @@
 .sim-trouble > p { flex: 1 1 260px; }
 .sim-trouble-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .sim-tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 12px !important; }
-.sim-tiles b { font-size: 17px; overflow-wrap: anywhere; }
+.sim-tiles b { font-size: 16.5px; }
 .sim-table { padding: 14px 16px; }
 .sim-table h2 { margin-bottom: 6px; font-size: 14px; font-weight: 600; line-height: 1.4; }
 .sim-table b { font-weight: 600; }
 .sim-table .bt-table td.is-text { color: var(--text); }
 .sim-table .bt-link { min-height: 28px; }
+.sim-order-type, .sim-table .bt-link .bt-icon { display: none !important; }
 .sim-table small .is-up, .sim-table small.is-up { color: var(--bt-up); }
 .sim-table small.is-down { color: var(--bt-down); }
 .sim-end { display: grid; gap: 12px; padding: 18px; scroll-margin-top: calc(var(--topbar-height, 64px) + 12px); outline: none; }
@@ -123,7 +124,7 @@
 .sim-end .bt-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .sim-end .bt-button.is-main { justify-self: start; }
 
-@media (max-width: 1180px) { .sim-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } .sim-head { flex-wrap: wrap; } }
+@media (max-width: 1180px) { .sim-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); } .sim-tiles > div { grid-column: span 2; } .sim-tiles > :nth-child(-n + 2) { grid-column: span 3; } .sim-head { flex-wrap: wrap; } }
 @media (max-width: 900px) {
   .sim-goal-pin { position: sticky; z-index: 20; top: calc(var(--topbar-height, 60px) + 4px); }
   .sim-goal { width: 100%; padding: 4px 12px 4px 6px; box-shadow: var(--shadow-xs); }
@@ -133,18 +134,20 @@
   .sim-goal-text small:first-child { grid-column: 1 / -1; }
   .sim-head { flex-wrap: wrap; }
   .sim-head .bt-tools-end { flex-wrap: nowrap; }
-  .sim-today { margin-left: 0 !important; padding-left: 12px !important; }
   .sim-quick button { min-height: 44px; font-size: 13.5px; }
   .sim-types button, .sim-amount .bt-seg button, .sim-rsi .bt-seg button { min-height: 44px; }
   .sim-tiles { grid-template-columns: 1fr 1fr; }
+  .sim-tiles > div, .sim-tiles > :nth-child(-n + 2) { grid-column: auto; }
+  .sim-tiles > :first-child { grid-column: 1 / -1; }
   .sim-tiles b { font-size: 16px; }
   .sim-under .bt-link, .sim-table .bt-link { min-height: 44px; }
   .sim-controls { justify-content: stretch; }
   .sim-controls .bt-button:not(.sim-speed) { flex: 1 1 0; }
   .sim-play { min-width: 0; }
+  .sim-controls .bt-button:not(.sim-speed) + .bt-button:not(.sim-speed) { flex-grow: 1.7; padding-inline: 8px; white-space: nowrap; }
   .sim-waiting { position: absolute; }
   .sim-controls .bt-hint { flex: 1 1 100%; }
-  .sim-card { right: 8px; left: 8px; width: auto; max-width: 340px; margin-left: auto; }
+  .sim-card { z-index: 21; max-height: none; right: 8px; left: 8px; width: auto; max-width: 340px; margin-left: auto; }
   .sim-card-buttons .bt-button { min-height: 44px; }
   .sim-table { padding: 12px; }
   .sim-end { padding: 14px 12px; }
@@ -153,6 +156,15 @@
   .sim-bar { gap: 8px; padding-inline: 12px; }
   .sim-bar p { flex: 1 1 0; }
   .sim-bar .bt-button { min-width: 82px; padding-inline: 10px; font-weight: 600; }
+}
+@media (max-width: 560px) {
+  .sim-today, .sim-order-column { display: none; }
+  .sim-order-type { display: block !important; }
+  .sim-table .bt-link { width: 44px; justify-content: center; }
+  .sim-table .bt-link span { display: none; }
+  .sim-table .bt-link .bt-icon { display: block !important; }
+  .sim-setup .bt-pills { grid-template-columns: repeat(4, 1fr); }
+  .sim-setup .bt-pills button { padding-inline: 2px; font-size: 13px; }
 }
 @media (max-width: 420px) { .sim-types .bt-icon { display: none; } }
 @media (max-width: 350px) { .sim-bar .bt-button { min-width: 0; } }

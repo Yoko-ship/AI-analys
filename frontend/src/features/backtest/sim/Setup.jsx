@@ -26,7 +26,7 @@ export function Setup() {
   const byLot = prefs.hidden && !prefs.pick;
   const set = (key) => (value) => setAddress({ account: { [key]: value } });
   const orNone = (key) => (value) => set(key)(value || null);
-  const row = (key, label, rest) => <NumberRow label={label} value={account[key]} onChange={set(key)} lang={lang} testId={`sim-${key}`} {...rest} />;
+  const row = (key, label, rest) => <NumberRow label={label} value={account[key]} onChange={set(key)} lang={lang} testId={`sim-set-${key}`} {...rest} />;
   const pick = (ticker) => { setChoosing(false); if (prefs.hidden) prefer({ pick: ticker }); else setAddress({ ticker }); };
   return (
     <div className="bt-section-body sim-setup">

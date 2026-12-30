@@ -151,8 +151,10 @@ export function Simulation({ address, onAddress, settings, onRetrySettings = nul
                 {phone && <div className="sim-goal-pin">{goal}</div>}
                 <Head goalSlot={phone ? null : goal} drawing={drawing} setDrawing={setDrawing} />
                 <Trouble />
+                {/* Over the chart on a computer, so that the goal is in sight while days are played; under the thumb on a phone. */}
+                {!phone && <Controls />}
                 <SimChart key={game.id} drawing={drawing} spotRef={spotRef}><DayCard /></SimChart>
-                <Controls />
+                {phone && <Controls />}
               </section>
               <Plaques />
               {phone && <div className="bt-card sim-part"><Position ref={positionRef} /></div>}
