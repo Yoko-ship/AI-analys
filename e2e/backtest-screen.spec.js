@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { historyOf, walk, weekdays } from "../tests/backtest-history.js";
+import { selectLanguage } from "./language-control.js";
 import { backtestApi, openBacktest, plain } from "./helpers/backtest-api.js";
 
 const section = (page, id) => page.locator(`[data-section="${id}"]`);
@@ -277,7 +278,7 @@ test.describe("when there is nothing to calculate", () => {
 
 test("an indicator without enough history says so by its rule", async ({ page }) => {
   await backtestApi(page);
-  await page.route("**/api/backtest/history/HMKB", async (route) => {
+  await page.route("**/api/backtest/history/HMKB*", async (route) => {
     const days = weekdays(400, "2025-06-18").filter((day) => day <= "2026-12-29").slice(-120);
     return route.fulfill({ json: historyOf(walk(days.length), { days, ticker: "HMKB", quantity: 1e6 }) });
   });
@@ -312,4 +313,33 @@ test("the simulation has its own mode in the address", async ({ page }) => {
   await expect(page.getByTestId("bt-sim")).toBeAttached();
   await page.locator('.bt-page [data-value="backtest"]').click();
   await expect(page.getByTestId("bt-verdict")).toBeVisible();
+});
+
+test("names come in the reader's language and change with it, the settings staying", async ({ page }) => {
+  const { calls } = await backtestApi(page, { language: "ru" });
+  await openBacktest(page, "?t=HMKB&s=rsi");
+  await expect(page.locator(".bt-chart-card")).toContainText("Hamkorbank · Банки");
+  await selectLanguage(page, "uz");
+  await expect(page).toHaveURL(/\/uz\/backtest\?t=HMKB&s=rsi/);
+  await expect(page.locator(".bt-chart-card")).toContainText("Hamkorbank · Banklar");
+  expect(calls).toContain("GET /api/backtest/history/HMKB?lang=uz");
+  await page.locator('[data-section="security"] h2 button').click();
+  await page.getByTestId("bt-search").fill("banklar");
+  await expect(page.locator(".bt-option")).toHaveCount(2);
+  await page.getByRole("tab").nth(3).click();
+  await page.locator(".bt-report [data-value=sectors]").click();
+  await expect(page.getByTestId("bt-compare-table")).toContainText("Banklar");
+  await expect(page.locator(".bt-page")).not.toContainText(/[А-Яа-яЁё]/);
+});
+
+test("without counts of deals the badge says there is no data, not nought", async ({ page }) => {
+  await backtestApi(page);
+  await page.route("**/api/backtest/history/HMKB*", (route) => {
+    const days = weekdays(400, "2025-06-18").filter((day) => day <= "2026-12-29");
+    const history = historyOf(walk(days.length), { days, ticker: "HMKB", quantity: 1e6 });
+    return route.fulfill({ json: { ...history, candles: history.candles.map((candle) => [...candle.slice(0, 7), null]) } });
+  });
+  await openBacktest(page);
+  await page.getByTestId("bt-level").click();
+  await expect(page.locator(".bt-liquidity-rows li").last()).toHaveText("Сделок в деньнет данных");
 });

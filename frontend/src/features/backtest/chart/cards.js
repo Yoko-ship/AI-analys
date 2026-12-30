@@ -16,9 +16,9 @@ export function cardOf(event, { copy, lang, counted }) {
   const { events: words } = copy;
   if (event.type === "split") return { title: words.split(event.ratio), rows: [[words.date, dayText(event.date)]], note: words.splitNote };
   if (event.type === "dividend") {
-    const { decision, pay, pay_from: from, pay_estimated: estimated, amount: each, yield_pct: yieldPct } = event.dividend;
+    const { decision, decision_estimated: guessed, pay, pay_from: from, pay_estimated: estimated, amount: each, yield_pct: yieldPct } = event.dividend;
     return { title: words.dividend, rows: [
-      [words.decision, dayText(decision)],
+      [words.decision, `${dayText(decision)}${guessed ? ` · ${words.estimated}` : ""}`],
       [words.pay, `${from && !estimated ? `${dayText(from)} – ` : ""}${dayText(pay)}${estimated ? ` · ${words.estimated}` : ""}`],
       [words.amount, `${plain(each, lang, 4)} ${copy.sum}`], [words.yield, Number.isFinite(yieldPct) ? `${plain(yieldPct, lang, 1)}%` : "—"],
       [words.inTest, counted ? words.counted : words.ignored],

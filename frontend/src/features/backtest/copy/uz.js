@@ -21,9 +21,8 @@ export const uz = {
   liquidity: {
     title: "Likvidlik", more: (level) => `Likvidlik: ${level.toLowerCase()}. Batafsil`,
     lead: (window) => ` likvidlik — ${window} savdo kunidagi uch ko‘rsatkichning eng yomoni bo‘yicha`,
-    turnover: "Kunlik aylanma", traded: "Savdo bo‘lgan kunlar", of: (n, all) => `${all} dan ${n}`, trades: "Kunlik bitimlar",
+    turnover: "Kunlik aylanma", traded: "Savdo bo‘lgan kunlar", of: (n, all) => `${all} dan ${n}`, unknown: "ma’lumot yo‘q", trades: "Kunlik bitimlar",
     sell: (sum) => `${sum} summangizni sotish uchun taxminan`,
-    time: (n) => (n == null ? "bir yildan ko‘p" : `${n} kun`),
     share: (pct) => `kunlik aylanmaning ${pct}% idan ko‘p olinmasa`,
   },
 
@@ -94,7 +93,7 @@ export const uz = {
   note: {
     halted: (date) => `Bu qog‘oz bo‘yicha savdolar to‘xtatilgan. Oxirgi savdo kuni — ${date}.`,
     unverified: "Bu qog‘oz bo‘yicha ma’lumotlarni tekshiryapmiz",
-    unverifiedMore: "Kunlarning birida narx 40% dan ko‘p o‘zgargan, o‘sha kuni split bo‘lmagan.",
+    unverifiedMore: "Kunlarning birida narx va split mos kelmayapti: splitsiz keskin sakrash yoki narxda ko‘rinmagan split. Tekshirilgunicha natija noaniq bo‘lishi mumkin.",
     stale: (date) => `${date} holatiga ma’lumotlar`, staleMore: "Birjaning yangi ma’lumotlari yuklanmadi.",
     failed: "Tarixni yuklab bo‘lmadi", failedMore: "Internet aloqasini tekshirib, yana urinib ko‘ring.",
     unknown: (ticker) => `Birja ro‘yxatida ${ticker} qog‘ozi yo‘q`, unknownMore: "Havoladagi tikerni tekshiring yoki ro‘yxatdan qog‘oz tanlang.",

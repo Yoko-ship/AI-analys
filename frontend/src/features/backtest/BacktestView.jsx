@@ -40,13 +40,13 @@ function Backtest({ state, act, byLink, settings, securities, userId, apiFetch, 
   const { hide } = useLayers();
   const { setSaving, setSection, setDrawing, setTab, showSection, remember } = places;
   const strategies = useStrategies(userId, apiFetch);
-  const calculation = useCalculation({ state, settings: settings.data });
+  const calculation = useCalculation({ state, settings: settings.data, lang });
   const { history, outcome } = calculation;
   const obstacle = useObstacle({ state, act, copy, settings, securities, calculation, showSection });
   const items = securities.data?.items;
   const security = React.useMemo(() => {
     const listed = items?.find((item) => item.ticker === state.ticker);
-    return listed || (history ? { ticker: history.ticker, name: history.name, sector: history.sector, halted: history.halted, price: history.candles.at(-1)?.[4] } : null);
+    return listed || (history ? { ticker: history.ticker, name: history.name, sector: history.sector, sector_label: history.sector_label, halted: history.halted, price: history.candles.at(-1)?.[4] } : null);
   }, [items, state.ticker, history]);
   React.useEffect(() => { if (history) remember(history.ticker); }, [history, remember]);
   useBacktestTour({ copy, setSection, setDrawing, setTab });
@@ -72,7 +72,7 @@ function Backtest({ state, act, byLink, settings, securities, userId, apiFetch, 
 
 function Screen({ lang, copy, apiFetch, userId, onSignIn, logos }) {
   const [state, act, byLink] = usePageState();
-  const settings = useSettings(), listed = useSecurities();
+  const settings = useSettings(), listed = useSecurities(lang);
   const securities = React.useMemo(() => (listed.data ? { ...listed, data: { ...listed.data, items: listed.data.items.map((item) => ({ ...item, logo: logos?.[item.ticker]?.logo_url })) } } : listed), [listed, logos]);
   const items = listed.data?.items;
   React.useEffect(() => {

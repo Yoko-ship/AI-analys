@@ -34,6 +34,8 @@ const ITEMS = SHARES.map(({ history, sectorLabel, level }) => {
   return { ticker: history.ticker, name: history.name, sector: history.sector, sector_label: sectorLabel, type: "ordinary", price: last[4], change_pct: (last[4] / before[4] - 1) * 100,
     change_year_pct: 18.4, level, halted: history.halted, last_trade: history.last_trade };
 });
+const SECTORS = { uz: { banks: "Banklar", exchange: "Birja", metals: "Metallurgiya", leasing: "Lizing" }, en: { banks: "Banks", exchange: "Exchange", metals: "Metallurgy", leasing: "Leasing" } };
+const sectorIn = (lang, item) => ({ ...item, sector_label: SECTORS[lang]?.[item.sector] || TICKERS.get(item.ticker).sectorLabel });
 const MINUTES = minuteTrades(DAYS.at(-1), []).concat(...DAYS.slice(-25).map((day, i) => minuteTrades(day, every(4), 1000 + i * 12)));
 
 /**
@@ -54,14 +56,15 @@ export async function backtestApi(page, { member = false, theme = "light", langu
     const request = route.request(), url = new URL(request.url()), path = url.pathname, method = request.method();
     calls.push(`${method} ${path}${url.search}`);
     if ([...fail].some((prefix) => path.startsWith(prefix))) return route.fulfill({ status: 503, json: { ok: false } });
+    const lang = url.searchParams.get("lang") || "ru";
     const history = (ticker) => (histories[ticker] ? { ...TICKERS.get(ticker)?.history, ...histories[ticker] } : TICKERS.get(ticker)?.history);
     if (path === "/api/backtest/settings") return route.fulfill({ json: { ok: true, ...SETTINGS, ...settings } });
-    if (path === "/api/backtest/securities") return route.fulfill({ json: { ok: true, as_of: LAST, items: ITEMS } });
+    if (path === "/api/backtest/securities") return route.fulfill({ json: { ok: true, as_of: LAST, items: ITEMS.map((item) => sectorIn(lang, item)) } });
     if (path.startsWith("/api/backtest/history/")) {
       const found = history(decodeURIComponent(path.split("/").at(-1)));
-      return found ? route.fulfill({ json: found }) : route.fulfill({ status: 404, json: { ok: false } });
+      return found ? route.fulfill({ json: sectorIn(lang, found) }) : route.fulfill({ status: 404, json: { ok: false } });
     }
-    if (path === "/api/backtest/histories") return route.fulfill({ json: { ok: true, items: Object.fromEntries(url.searchParams.get("tickers").split(",").map((ticker) => [ticker, history(ticker)])) } });
+    if (path === "/api/backtest/histories") return route.fulfill({ json: { ok: true, items: Object.fromEntries(url.searchParams.get("tickers").split(",").map((ticker) => [ticker, sectorIn(lang, history(ticker))])) } });
     if (path.startsWith("/api/backtest/strategies")) {
       const id = Number(path.split("/")[4]), at = kept.findIndex((one) => one.id === id);
       if (method === "POST") { const item = { id: (nextId += 1), ...request.postDataJSON() }; kept.unshift(item); return route.fulfill({ json: { ok: true, item } }); }

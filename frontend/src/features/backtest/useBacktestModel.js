@@ -10,9 +10,9 @@ import { accountOf } from "./model/state.js";
 import { useLayers } from "./ui/Layers.jsx";
 
 /** The data of the chosen security and what the strategy made on it. */
-export function useCalculation({ state, settings }) {
+export function useCalculation({ state, settings, lang }) {
   const { ticker, interval, period, strategy } = state;
-  const read = useHistory(ticker);
+  const read = useHistory(ticker, lang);
   const { history } = read;
   const minutes = useMinutes(ticker, interval, period, history?.as_of || history?.last_trade || null);
   const { needed, intraday } = minutes;

@@ -22,9 +22,8 @@ export const en = {
   liquidity: {
     title: "Liquidity", more: (level) => `Liquidity: ${level.toLowerCase()}. Details`,
     lead: (window) => ` liquidity, by the worst of three figures over ${window} trading ${days(window)}`,
-    turnover: "Turnover a day", traded: "Days with trades", of: (n, all) => `${n} of ${all}`, trades: "Trades a day",
+    turnover: "Turnover a day", traded: "Days with trades", of: (n, all) => `${n} of ${all}`, unknown: "no data", trades: "Trades a day",
     sell: (sum) => `Your ${sum} can be sold in about`,
-    time: (n) => (n == null ? "over a year" : `${n} ${days(n)}`),
     share: (pct) => `taking no more than ${pct}% of the day’s turnover`,
   },
 
@@ -95,7 +94,7 @@ export const en = {
   note: {
     halted: (date) => `Trading in this security has stopped. The last trading day was ${date}.`,
     unverified: "We are checking the data of this security",
-    unverifiedMore: "On one of the days the price moved by more than 40% with no split that day.",
+    unverifiedMore: "On one of the days the price and the splits disagree: a sharp jump without a split, or a split the price does not show. Until it is checked, the result may be inaccurate.",
     stale: (date) => `Data as of ${date}`, staleMore: "Fresh data of the exchange did not load.",
     failed: "The history did not load", failedMore: "Check your connection and try again.",
     unknown: (ticker) => `The exchange has no security ${ticker}`, unknownMore: "Check the ticker in the link or pick a security from the list.",

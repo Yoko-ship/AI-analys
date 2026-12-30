@@ -64,7 +64,7 @@ export function Compare() {
   const [opened, setOpened] = React.useState(() => new Set());
   const items = securities.data?.items;
   const tickers = React.useMemo(() => (mode !== "strategies" && items ? items.map((item) => item.ticker) : null), [mode, items]);
-  const histories = useHistories(tickers, state.interval);
+  const histories = useHistories(tickers, state.interval, lang);
   const question = useQuestion(mode, histories);
   const { result, busy, failed } = useBackground(TASK[mode], question);
 
