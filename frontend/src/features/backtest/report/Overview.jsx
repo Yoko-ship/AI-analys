@@ -5,7 +5,7 @@ import { intervalMinutes } from "../../../lib/chartIntervals.js";
 import { useBacktest } from "../Context.jsx";
 import { Fold, LevelBars } from "../ui/Choice.jsx";
 import { Icon } from "../ui/Icon.jsx";
-import { amount, chartAxis, dateText, duration, money, percent, plain, result, share, signedMoney } from "../model/format.js";
+import { amount, chartAxis, dateText, duration, money, percent, plain, result, share, signedMoney, size } from "../model/format.js";
 import { tone } from "./tone.js";
 
 const same = (a, b) => Math.abs(a - b) < 0.05;                // what is written alike is not «лучше»
@@ -20,7 +20,7 @@ function Verdict() {
     <p className={`bt-verdict ${mark}`} data-testid="bt-verdict"><i aria-hidden="true" />
       <span>{!stats.trades ? (run.liquidity.wanted > 0 ? say.unfilled : say.none)
         : state.strategy.hold ? <>{say.hold[0]}{figure(stats.netPct)}{say.hold[1]}{figure(stats.maxDrawdownPct)}{say.hold[2]}</>
-          : <>{stats.net >= 0 ? say.earned : say.lost}{figure(stats.netPct)}{say.trades(stats.trades)}
+          : <>{stats.net >= 0 ? <>{say.earned}{figure(stats.netPct)}</> : <>{say.lost}<b className={tone(stats.netPct)}>{size(stats.netPct, lang)}</b></>}{say.trades(stats.trades)}
             {same(stats.netPct, holdStats.netPct) ? say.equal : ahead ? say.better : say.worse}{figure(holdStats.netPct)}{say.market(plain(stats.exposurePct, lang, 0))}{figure(stats.maxDrawdownPct)}.</>}</span></p>
   );
 }

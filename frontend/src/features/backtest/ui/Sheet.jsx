@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Icon } from "./Icon.jsx";
 import { useEscape } from "./escape.js";
 import { SHEET_MS, useLeaving } from "./motion.js";
+import { useToastPlace } from "./toastPlace.js";
 
 const FOCUSABLE = "button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), [tabindex='0']";
 const CLOSE_PX = 110, FLICK = 0.5;
@@ -34,15 +35,35 @@ function useKeyboard(active) {
 
 /**
  * A sheet from the bottom of a phone's screen: closes by a pull down, by its cross, by a
- * press on the shade and by Esc. `footer` stays in sight while the rest scrolls.
+ * press on the shade and by Esc. Notifications are shown inside it. `footer` stays in sight while the rest scrolls.
  */
 export function Sheet({ open, title, closeLabel, onClose, footer = null, children, name, inert = false }) {
   const { mounted, shown } = useLeaving(open, SHEET_MS);
   const box = React.useRef(null), shade = React.useRef(null), drag = React.useRef(null);
+  const [notes, setNotes] = React.useState(null);
   const id = React.useId();
   const keyboard = useKeyboard(open);
   useStillPage(open);
   useEscape(open, onClose);
+  useToastPlace(notes, open);
+
+  // Tab goes round inside the sheet and its notification. Heard on the document: what had
+  // the focus may be gone, as a deleted row is.
+  React.useEffect(() => {
+    if (!open || inert) return undefined;
+    const onTab = (event) => {
+      const at = document.activeElement, layer = box.current?.parentElement;
+      if (event.key !== "Tab" || !layer || (!layer.contains(at) && at.closest("[role=dialog]"))) return;
+      const all = [...layer.querySelectorAll(FOCUSABLE)].filter((item) => item.getClientRects().length && !item.closest("[inert]"));
+      const index = all.indexOf(at);
+      if (event.shiftKey ? index > 0 : index >= 0 && index < all.length - 1) return;
+      if (!event.shiftKey && index < 0 && at === box.current) return;
+      event.preventDefault();
+      all[event.shiftKey ? all.length - 1 : 0]?.focus();
+    };
+    document.addEventListener("keydown", onTab);
+    return () => document.removeEventListener("keydown", onTab);
+  }, [open, inert]);
 
   React.useEffect(() => {
     if (!open) return undefined;
@@ -79,20 +100,11 @@ export function Sheet({ open, title, closeLabel, onClose, footer = null, childre
     const quick = held.by > 24 && held.by / Math.max(1, event.timeStamp - held.at) > FLICK;
     if (event.type === "pointerup" && (held.by > CLOSE_PX || quick)) onClose();
   };
-  const onTab = (event) => {
-    if (event.key !== "Tab") return;
-    const all = [...box.current.querySelectorAll(FOCUSABLE)].filter((item) => item.getClientRects().length && !item.closest("[inert]"));
-    const at = all.indexOf(document.activeElement);
-    if (event.shiftKey ? at > 0 : at >= 0 && at < all.length - 1) return;
-    if (!event.shiftKey && at < 0 && document.activeElement === box.current) return;
-    event.preventDefault();
-    all[event.shiftKey ? all.length - 1 : 0]?.focus();
-  };
-
   return createPortal(
-    <div className={`bt-layer ${shown ? "is-shown" : ""}`} data-sheet={name} data-uzt-skip="">
+    <div className={`bt-layer ${shown ? "is-shown" : ""}`} data-sheet={name} data-uzt-skip="" role="dialog" aria-modal="true" aria-labelledby={id}>
+      <div ref={setNotes} role="status" />
       <div className="bt-shade" ref={shade} onClick={onClose} data-testid="bt-shade" />
-      <div className="bt-sheet" role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} ref={box} onKeyDown={onTab}
+      <div className="bt-sheet" tabIndex={-1} ref={box}
         style={{ "--bt-keyboard": `${keyboard}px` }} {...(inert ? { inert: "" } : null)}>
         <header className="bt-grab" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
           <i aria-hidden="true" /><b id={id}>{title}</b>

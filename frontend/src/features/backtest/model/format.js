@@ -11,6 +11,10 @@ export const CURRENCY = { ru: "сум", uz: "so‘m", en: "UZS" };
 
 export const plain = (value, lang, digits = 2) => (Number.isFinite(value) ? formatRatio(value, digits, lang) : "—");
 
+/** A price under one sum has four decimals: on the page and in its files alike. */
+export const priceDigits = (value) => (Math.abs(value) < 1 ? 4 : 2);
+export const priceText = (value, lang) => plain(value, lang, priceDigits(value));
+
 /** «10 млн», «44,6 млн», «950»: a sum, or a count of shares, short enough for a label. */
 export function amount(value, lang, digits = 1) {
   if (!Number.isFinite(value)) return "—";
@@ -25,6 +29,8 @@ export const shares = (value, lang) => `${amount(value, lang)}\u00a0${SHARES[lan
 export const percent = (value, lang, digits = 1) => formatChangePercent(value, lang, digits);
 /** A result in a headline: one that rounds to nothing is written finer, so that «loses 0%» is never said. */
 export const result = (value, lang) => percent(value, lang, value && Math.abs(value) < 0.05 ? 2 : 1);
+/** The same without its sign, after a word that already says which way: «потеряла 8%». */
+export const size = (value, lang) => result(Math.abs(value), lang).replace(/^\+/, "");
 export const share = (value, lang, digits = 0) => (Number.isFinite(value) ? `${plain(value, lang, digits)}%` : "—");
 
 const UZ_SHORT = ["yan.", "fev.", "mart", "apr.", "may", "iyun", "iyul", "avg.", "sen.", "okt.", "noy.", "dek."];

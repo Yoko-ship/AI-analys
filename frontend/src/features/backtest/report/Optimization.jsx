@@ -5,7 +5,7 @@ import { useBacktest } from "../Context.jsx";
 import { useBackground } from "../data/useBackground.js";
 import { percent, plain } from "../model/format.js";
 import { numberText } from "../ui/numberText.js";
-import { cellTint, named } from "./grid.js";
+import { bestCell, cellTint, named } from "./grid.js";
 import { Busy } from "./Notes.jsx";
 
 function Choice({ label, value, options, onChange, testId }) {
@@ -14,7 +14,7 @@ function Choice({ label, value, options, onChange, testId }) {
 
 function Grid({ grid, texts, now, onPick }) {
   const { copy, lang } = useBacktest();
-  const { xs, ys, cells, best, goal } = grid, values = cells.map((cell) => cell.value);
+  const { xs, ys, cells, goal } = grid, best = bestCell(cells), values = cells.filter((cell) => cell.trades > 0).map((cell) => cell.value);
   const isCurrent = (cell) => cell.x === now.x && cell.y === now.y;
   const figure = (value) => (goal === "netPct" ? percent(value, lang, 0) : value === Infinity ? "∞" : plain(value, lang));
   const say = (cell) => `${texts.x}: ${numberText(cell.x, lang)}\n${texts.y}: ${numberText(cell.y, lang)}\n${copy.opt.cell(percent(cell.netPct, lang), percent(cell.maxDrawdownPct, lang), cell.trades)}`;
@@ -31,7 +31,7 @@ function Grid({ grid, texts, now, onPick }) {
         ))}
       </div></div>
       <p className="bt-hint">↔ {texts.x} · ↕ {texts.y}</p>
-      <p className="bt-hint">{copy.opt.best(numberText(best.x, lang), numberText(best.y, lang), figure(best.value), best.trades)}</p>
+      <p className="bt-hint" data-testid="bt-opt-best">{best ? copy.opt.best(numberText(best.x, lang), numberText(best.y, lang), figure(best.value), best.trades) : copy.opt.noBest}</p>
     </>
   );
 }

@@ -161,6 +161,7 @@ export const uz = {
     few: "Kamida ikki parametr kerak. Indikatorli strategiyani tanlang.",
     buy: "Sotib olish", sell: "Sotish", stop: "Stop-loss, %", take: "Teyk-profit, %", hold: "Ushlash, kungacha", holdBars: "Ushlash, shamgacha", gain: "Qisman teyk: o‘sishda, %", part: "Qisman teyk: sotish, %",
     cell: (net, drawdown, n) => `Foyda ${net} · pasayish ${drawdown} · bitimlar ${n}`,
+    noBest: "Hech bir katakda bitim yo‘q — eng yaxshisi ham yo‘q.",
     best: (x, y, value, n) => `★ eng yaxshi katak: ${x} / ${y} — ${value}, bitimlar ${n}. Ramka — joriy parametrlar.`, bestCell: "eng yaxshi katak", current: "joriy parametrlar",
     applied: "Parametrlar qo‘llandi — grafik va hisobot qayta hisoblandi.",
   },

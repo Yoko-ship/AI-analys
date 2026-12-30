@@ -5,7 +5,7 @@ import { CompanyLogo } from "../../../shared/CompanyLogo.jsx";
 import { useBacktest } from "../Context.jsx";
 import { sharedAddress } from "../data/address.js";
 import { Icon } from "../ui/Icon.jsx";
-import { dateText, dayText, percent, plain } from "../model/format.js";
+import { dateText, dayText, percent, plain, priceText } from "../model/format.js";
 import { Notes, Obstacle } from "../report/Notes.jsx";
 import { Indicators } from "./Indicators.jsx";
 import { IntervalPeriod } from "./IntervalPeriod.jsx";
@@ -22,7 +22,7 @@ function Head() {
       <span className="bt-logo"><CompanyLogo logo={security?.logo} ticker={state.ticker} name="" /></span>
       <div className="bt-chart-name"><h2>{state.ticker}</h2><p>{history?.name || security?.name}{security?.sector_label && <small> · {security.sector_label}</small>}</p></div>
       {history && settings && <Liquidity />}
-      {last && <p className="bt-chart-price"><b>{plain(last.close, lang, last.close < 1 ? 4 : 2)} {copy.sum}</b> <span className={change > 0 ? "is-up" : change < 0 ? "is-down" : ""}>{percent(change, lang)} {copy.bar.forPeriod}</span></p>}
+      {last && <p className="bt-chart-price"><b>{priceText(last.close, lang)} {copy.sum}</b> <span className={change > 0 ? "is-up" : change < 0 ? "is-down" : ""}>{percent(change, lang)} {copy.bar.forPeriod}</span></p>}
     </header>
   );
 }

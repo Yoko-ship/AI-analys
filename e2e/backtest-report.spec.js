@@ -153,3 +153,28 @@ test("one row is current: a saved strategy with changed rules is not", async ({ 
   await expect(current).toHaveAttribute("data-row", "current");
   await expect(current).toHaveCount(1);
 });
+
+for (const [language, path, lost] of [["ru", "/backtest", /Стратегия потеряла \d/], ["uz", "/uz/backtest", /Strategiya zarari \d/], ["en", "/backtest", /The strategy lost \d/]]) {
+  test(`a loss is said once, without a minus (${language})`, async ({ page }) => {
+    await backtestApi(page, { language });
+    await openBacktest(page, "?t=UZMK&per=3y&s=trsi&sl=8", path);
+    await expect(page.getByTestId("bt-verdict")).toContainText(lost);
+    await expect(page.locator("[data-tile=net] b")).toHaveText(/^[-−]/);
+  });
+}
+
+test("the star is on a cell with trades, and a grid without any says so", async ({ page }) => {
+  await backtestApi(page);
+  await openBacktest(page, "?t=UZMK&per=3y&s=trsi&sl=8");
+  await tab(page, "Надёжность").click();
+  await page.locator('.bt-report [data-value="opt"]').click();
+  const star = page.locator('[data-testid="bt-grid"] button', { has: page.locator("sup") });
+  await expect(star).toHaveCount(1);
+  await expect(star).toHaveAttribute("title", /сделок [1-9]/);
+  await expect(page.getByTestId("bt-opt-best")).toContainText("★ лучшая клетка");
+  // A capital too small for one share buys nothing anywhere.
+  await page.locator('[data-section="account"] h2 button').click();
+  await page.getByTestId("bt-capital").fill("1000");
+  await expect(page.getByTestId("bt-opt-best")).toHaveText("Ни в одной клетке нет сделок — лучшей нет.");
+  await expect(star).toHaveCount(0);
+});

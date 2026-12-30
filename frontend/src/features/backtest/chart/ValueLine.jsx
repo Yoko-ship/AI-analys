@@ -1,7 +1,7 @@
 import React from "react";
 import { useBacktest } from "../Context.jsx";
 import { intervalMinutes } from "../../../lib/chartIntervals.js";
-import { amount, dateText, percent, plain, shares } from "../model/format.js";
+import { amount, dateText, percent, priceText, shares } from "../model/format.js";
 
 /** The candle under the pointer, or the last one, in figures. */
 export function ValueLine({ index }) {
@@ -10,8 +10,7 @@ export function ValueLine({ index }) {
   if (!bar) return null;
   const before = set.full[set.offset + at - 1];
   const change = before ? (bar.close / before.close - 1) * 100 : null;
-  const digits = bar.close < 1 ? 4 : 2;
-  const figure = (name, value, minor) => <span className={minor ? "is-minor" : ""}>{name} <b>{plain(value, lang, digits)}</b></span>;
+  const figure = (name, value, minor) => <span className={minor ? "is-minor" : ""}>{name} <b>{priceText(value, lang)}</b></span>;
   return (
     <p className="bt-values" data-testid="bt-values">
       <span className="is-minor"><b>{state.ticker}</b> · {copy.time.intervals[state.interval]}</span>
