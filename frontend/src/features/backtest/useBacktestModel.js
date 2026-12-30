@@ -90,6 +90,6 @@ export function resultOf({ stats }, state, copy, lang) {
   if (!stats) return { resultText: "—", resultTone: "", savedResult: null };
   return {
     resultText: result(stats.netPct, lang), resultTone: stats.net > 0 ? "is-up" : stats.net < 0 ? "is-down" : "",
-    savedResult: { net_pct: Number(stats.netPct.toFixed(2)), where: `${state.ticker}, ${timeLabel(state, copy, lang)}` },
+    savedResult: { net_pct: Number(stats.netPct.toFixed(2)), where: `${state.ticker}, ${timeLabel(state, copy)}` },
   };
 }

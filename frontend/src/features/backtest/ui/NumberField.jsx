@@ -20,7 +20,7 @@ export function NumberField({ value, onChange, min, max, whole = false, optional
     <span className={`bt-number ${suffix ? "has-suffix" : ""} ${className}`}>
       <input type="text" inputMode={whole ? "numeric" : "decimal"} autoComplete="off" placeholder={placeholder}
         value={text ?? numberText(value, lang, { optional, grouped })} onChange={change}
-        onFocus={(event) => { setText(numberText(value, lang, { optional })); const field = event.currentTarget; requestAnimationFrame(() => { if (document.activeElement === field) field.select(); }); }}
+        onFocus={(event) => { setText(event.target.value); const field = event.currentTarget; requestAnimationFrame(() => { if (document.activeElement === field) field.select(); }); }}
         onBlur={() => setText(null)} {...rest} />
       {suffix && <span aria-hidden="true">{suffix}</span>}
     </span>

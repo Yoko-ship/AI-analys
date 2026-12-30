@@ -17,7 +17,7 @@ function Renaming({ entry, onDone }) {
   React.useEffect(() => { field.current.focus(); field.current.select(); }, []);
   const save = () => {
     const next = name.trim(), taken = named(strategies.list, next);
-    if (taken && taken.id !== entry.id) { toast(copy.save.exists.split(/[.—]/)[0].trim()); return; }
+    if (taken && taken.id !== entry.id) { toast(copy.save.taken); return; }
     onDone();
     if (next && next !== entry.name) strategies.rename(entry.id, next).catch(() => toast(copy.mine.failed));
   };

@@ -11,7 +11,6 @@ import { IntervalPeriod } from "./IntervalPeriod.jsx";
 import { Liquidity } from "./Liquidity.jsx";
 import { PriceChart } from "./PriceChart.jsx";
 import { ValueLine } from "./ValueLine.jsx";
-import { intervalLabel } from "./labels.js";
 
 function Head() {
   const { state, security, history, settings, set, copy, lang } = useBacktest();
@@ -59,9 +58,8 @@ export function ChartCard() {
           <div data-tour="chart"><PriceChart onHover={setHover} onZoom={setZoomed} resetToken={resets} onReset={reset} drawing={drawing} /></div>
           <p className="bt-range" data-testid="bt-range">
             <b>{dateText(startOf(bars[0]), lang, { hours })} — {dateText(bars.at(-1).time, lang, { hours })}</b>
-            <span>{plain(bars.length, lang, 0)} {copy.time.bars(bars.length)} {intervalLabel(state.interval, lang)}</span>
+            <span>{plain(bars.length, lang, 0)} {copy.time.bars(bars.length)} {copy.time.intervals[state.interval]}</span>
             {zoomed && <button type="button" className="bt-link is-accent" onClick={reset}>{copy.time.reset}</button>}
-            <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" className="bt-credit">{copy.charts}: TradingView Lightweight Charts™</a>
           </p>
         </>
       ) : <Obstacle obstacle={obstacle} />}

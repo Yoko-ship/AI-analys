@@ -37,7 +37,9 @@ export function SaveForm({ onDone, buttonRef }) {
       toast(replaced ? copy.save.updated(entry.name) : copy.save.saved(entry.name));
     } catch (error) {
       setBusy(false);
-      toast(error.status === 409 || error.status === 422 ? copy.save.full(MOST_SAVED) : copy.mine.failed);
+      // Saved under this name on another device meanwhile: the list is read again.
+      if (error.status === 409) strategies.retry();
+      toast(error.status === 409 ? copy.save.taken : error.status === 422 ? copy.save.full(MOST_SAVED) : copy.mine.failed);
     }
   };
   return (

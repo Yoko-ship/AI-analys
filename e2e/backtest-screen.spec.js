@@ -84,10 +84,10 @@ test("the search finds an industry and a ticker, by the keyboard and from anywhe
   await expect(search).toBeFocused();
   await expect(search).toHaveValue("");
   await search.fill("банк");
-  await expect(page.getByRole("option")).toHaveCount(2);
+  await expect(page.locator(".bt-option")).toHaveCount(2);
   await expect(page.locator(".bt-option mark").first()).toHaveText("Банк");
   await search.fill("urts");
-  await expect(page.getByRole("option").first()).toContainText("URTS");
+  await expect(page.locator(".bt-option").first()).toContainText("URTS");
   await search.fill("банк");
   await search.press("ArrowDown");
   await search.press("Enter");
@@ -95,7 +95,7 @@ test("the search finds an industry and a ticker, by the keyboard and from anywhe
   await expect(page.getByTestId("bt-picked")).toContainText("SQBN");
   await expect(search).toHaveValue("");
   await expect(page.locator(".bt-options-head").first()).toHaveText("Недавние");
-  await expect(page.getByRole("option").first()).toContainText("SQBN");
+  await expect(page.locator(".bt-option").first()).toContainText("SQBN");
   await search.fill("зззз");
   await expect(page.locator(".bt-search")).toContainText("Ничего не нашлось");
   await search.press("Escape");
@@ -128,7 +128,7 @@ test("rules are phrases edited in place, joined by «и» or «или», up to f
 
 test("an interval offers only its own periods and says which", async ({ page }) => {
   await backtestApi(page);
-  await openBacktest(page, "?t=HMKB&per=3y");
+  await openBacktest(page, "?t=HMKB&s=bh&per=3y");
   await page.getByTestId("bt-time").click();
   await page.locator('[data-testid=bt-intervals] [data-value="H"]').click();
   await expect(page.locator('[data-testid=bt-periods] [aria-pressed="true"]')).toHaveText("1М");
@@ -187,10 +187,11 @@ test("«Сбросить масштаб» is there only once the scale is change
   await page.waitForTimeout(500);
   await expect(reset).toHaveCount(0);
   await page.getByTestId("bt-chart").hover({ position: { x: 300, y: 120 } });
+  await page.mouse.move(700, 500, { steps: 4 });         // the wheel is the page's until the mouse moves over the chart
   await page.mouse.wheel(0, -500);
   await reset.click();
   await expect(reset).toHaveCount(0);
-  await expect(page.locator(".bt-chart-card a[href*='tradingview.com']")).toBeVisible();
+  await expect(page.locator(".bt-chart-card #tv-attr-logo")).toBeVisible();
 });
 
 test("sharing copies the address", async ({ page, context }) => {
@@ -231,7 +232,7 @@ test.describe("when there is nothing to calculate", () => {
 
   test("a halted security says so and can be tested on its past", async ({ page }) => {
     await backtestApi(page);
-    await openBacktest(page, "?t=GONE&s=hold&per=3y");
+    await openBacktest(page, "?t=GONE&s=bh&per=3y");
     await expect(page.getByTestId("bt-halted")).toContainText("Последний день торгов");
     await expect(page.getByTestId("bt-trust")).toContainText("низкое");
   });
@@ -277,14 +278,14 @@ test("an indicator without enough history says so by its rule", async ({ page })
 
 test("few traded days in the period leave the figures grey", async ({ page }) => {
   await backtestApi(page);
-  await openBacktest(page, "?t=HMKB&s=hold&per=1m");
+  await openBacktest(page, "?t=HMKB&s=bh&per=1m");
   await expect(page.getByTestId("bt-tiles")).toHaveClass(/is-muted/);
   await expect(page.getByTestId("bt-trust")).toContainText("Доверие к результату: низкое");
 });
 
 test("the site's tax setting is used until the reader sets one, and the note goes with it", async ({ page }) => {
   await backtestApi(page, { settings: { dividend_tax_pct: 5 } });
-  await openBacktest(page, "?t=HMKB&s=hold&per=3y");
+  await openBacktest(page, "?t=HMKB&s=bh&per=3y");
   await expect(page.getByTestId("bt-tax-note")).toHaveCount(0);
   await openSection(page, "account");
   await expect(page.getByTestId("bt-dividendTaxPct")).toHaveValue("5");
@@ -299,6 +300,6 @@ test("the simulation has its own mode in the address", async ({ page }) => {
   await page.getByRole("button", { name: "Симуляция" }).click();
   await expect(page).toHaveURL(/mode=sim&t=URTS/);
   await expect(page.getByTestId("bt-sim")).toBeAttached();
-  await page.getByRole("button", { name: "Бэктест", exact: true }).click();
+  await page.locator('.bt-page [data-value="backtest"]').click();
   await expect(page.getByTestId("bt-verdict")).toBeVisible();
 });

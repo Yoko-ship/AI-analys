@@ -6,11 +6,10 @@ export const uz = {
   mode: { label: "Rejim", backtest: "Bektest", sim: "Simulyatsiya", loading: "Simulyatsiya ochilmoqda…" },
   back: "Grafik",
   disclaimer: "O‘tgan natija kelajakdagisini kafolatlamaydi. Bu investitsiya tavsiyasi emas.",
-  charts: "Grafiklar",
   settings: "Sozlamalar", configure: "Sozlash", result: "Natija", close: "Yopish", undo: "Qaytarish", retry: "Qayta urinish", cancel: "Bekor qilish",
-  loading: "Tarix yuklanmoqda…", calculating: "Hisoblanmoqda…", none: "yo‘q", sum: "so‘m", noTradesShort: "bitim yo‘q",
+  loading: "Tarix yuklanmoqda…", calculating: "Hisoblanmoqda…", none: "yo‘q", sum: "so‘m",
   section: { security: "Qog‘oz", strategy: "Strategiya", rules: "Qoidalar", risk: "Risk", account: "Hisob" },
-  units: { thousand: "ming", million: "mln", billion: "mlrd", trillion: "trln", shares: "dona", day: "k", bar: "sh", days: "kun", hours: "soat", minutes: "daq" },
+  units: { shares: "dona", day: "k", bar: "sh", days: "kun", hours: "soat", minutes: "daq" },
   days,
 
   search: {
@@ -37,7 +36,7 @@ export const uz = {
     guest: "Strategiyalar shu brauzerda saqlanadi. Ularni yo‘qotmaslik va barcha qurilmalarda ochish uchun kiring.", signIn: "Kirish",
   },
   save: {
-    open: "Saqlash", label: "Strategiya nomi", placeholder: "Masalan: Banklar, trend + RSI", exists: "Bunday nomli strategiya bor — u almashtiriladi.",
+    open: "Saqlash", label: "Strategiya nomi", placeholder: "Masalan: Banklar, trend + RSI", taken: "Bunday nom bor", exists: "Bunday nomli strategiya bor — u almashtiriladi.",
     hint: "Qoidalar, risk bo‘yicha chiqish va qisman sotish saqlanadi. Enter — saqlash, Esc — bekor qilish.",
     nothing: "Saqlaydigan narsa yo‘q: sotib olish shartlari yo‘q", full: (n) => `${n} tagacha strategiya saqlash mumkin. Keraksizini o‘chirib, yana saqlang.`,
     saved: (name) => `«${name}» saqlandi — u «Mening strategiyalarim» ro‘yxatida`, updated: (name) => `«${name}» yangilandi`,
@@ -55,7 +54,6 @@ export const uz = {
     hold: "Davrning birinchi kunida sotib olish, oxirgi kunida sotish. O‘z qoidalaringizni tuzish uchun bularni tozalang.",
     text: "Matn bilan", clear: "Qoidalarni tozalash", cleared: "Qoidalar tozalandi",
     history: (need, has) => `${need} kunlik tarix kerak, ${has} kun bor`,
-    historyBars: (need, has) => `${need} shamlik tarix kerak, ${has} ta bor`,
     buyPhrase: "Sotib olish, qachonki", sellPhrase: "Sotish, qachonki",
   },
   risk: {
@@ -70,7 +68,7 @@ export const uz = {
 
   time: {
     title: "Shamlar va davr", bar: "Bitta sham", period: "Qaysi davr uchun", allowed: (interval, list) => `${interval} intervali uchun: ${list}`,
-    intervals: { M1: "M1", M3: "M3", M5: "M5", M10: "M10", M15: "M15", M30: "M30", H1: "1s", D: "D", W: "W", M: "M" },
+    intervals: { m1: "M1", m3: "M3", m5: "M5", m10: "M10", m15: "M15", m30: "M30", H: "1s", D: "D", W: "W", M: "M" },
     periods: { "1d": "1K", "1w": "1H", "1m": "1O", "3m": "3O", "6m": "6O", ytd: "YTD", "1y": "1Y", "3y": "3Y", "5y": "5Y", max: "Maks" },
     minutes: (date) => `Daqiqalik shamlar birja bitimlaridan yig‘ilgan; ma’lumotlar ${date} dan boshlanadi. Bitim bo‘lmasa, sham oxirgi narxda tekis.`,
     bars: () => "sham", reset: "Masshtabni tiklash",
@@ -119,12 +117,6 @@ export const uz = {
   },
   trust: {
     title: "Natijaga ishonch", levels: { 1: "past", 2: "o‘rta", 3: "yuqori" }, fine: "Qog‘oz faol savdo qilinadi, bitimlar yetarli.",
-    reasons: {
-      days: ({ value }) => `davrda savdo bo‘lgan atigi ${value} kun`, low: () => "qog‘oz kam savdo qilinadi", medium: () => "likvidlik o‘rtacha",
-      off: () => "likvidlik hisobga olinmagan", bought: ({ value }) => `kerakli summaning faqat ${value}% iga sotib olindi`,
-      sale: ({ value }) => `sotuvlardan biri ${value} kunga cho‘zildi`, stuck: () => "davr oxirigacha hammasi sotilmadi",
-      few: ({ value }) => `bitimlar kam: ${value}`, halted: () => "savdolar to‘xtatilgan, sotish imkoni bo‘lmasligi mumkin edi",
-    },
   },
   kpi: {
     net: "Sof foyda", hold: "Sotib olib ushlash", drawdown: "Maks. pasayish", trades: "Bitimlar", better: "strategiya yaxshiroq", worse: "strategiya yomonroq", equal: "natija bir xil",
@@ -164,8 +156,8 @@ export const uz = {
   opt: {
     lead: "Strategiyaning ikki parametri ko‘rib chiqiladi: har bir katak — alohida bektest. Parametrlarini qo‘llash uchun katakni bosing.",
     warning: "Tarixdagi eng yaxshi katak kelajakda ko‘pincha yomonroq — bitta yorqin katakni emas, keng yashil hududni qidiring.",
-    x: "Gorizontal", y: "Vertikal", goal: "Maqsad", goals: { net: "Sof foyda, %", profitFactor: "Foyda omili", calmar: "Foyda / pasayish", sharpe: "Sharp koeffitsiyenti" },
-    run: "Ko‘rib chiqish", few: "Kamida ikki parametr kerak. Indikatorli strategiyani tanlang.",
+    x: "Gorizontal", y: "Vertikal", goal: "Maqsad",
+    few: "Kamida ikki parametr kerak. Indikatorli strategiyani tanlang.",
     buy: "Sotib olish", sell: "Sotish", stop: "Stop-loss, %", take: "Teyk-profit, %", hold: "Ushlash, kungacha", holdBars: "Ushlash, shamgacha", gain: "Qisman teyk: o‘sishda, %", part: "Qisman teyk: sotish, %",
     cell: (net, drawdown, n) => `Foyda ${net} · pasayish ${drawdown} · bitimlar ${n}`,
     best: (x, y, value, n) => `★ eng yaxshi katak: ${x} / ${y} — ${value}, bitimlar ${n}. Ramka — joriy parametrlar.`, bestCell: "eng yaxshi katak", current: "joriy parametrlar",

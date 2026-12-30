@@ -85,7 +85,7 @@ export function Compare() {
     else if (row.kind === "own") { const saved = strategies.list.find((one) => `my:${one.id}` === row.id); if (saved) { act({ type: "load", saved }); toast(copy.mine.loaded(saved.name)); } }
   };
   const change = (next) => { setMode(next); setSort({ key: "net", direction: -1 }); };
-  const time = timeLabel(state, copy, lang), waiting = mode !== "strategies" && tickers && !histories.items;
+  const time = timeLabel(state, copy), waiting = mode !== "strategies" && tickers && !histories.items;
   const nothing = mode === "strategies" ? Boolean(obstacle && obstacle.code !== "loading") : securities.failed || (histories.items && !histories.items.length);
 
   return (

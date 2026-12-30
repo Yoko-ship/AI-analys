@@ -7,11 +7,10 @@ export const en = {
   mode: { label: "Mode", backtest: "Backtest", sim: "Simulation", loading: "Opening the simulation…" },
   back: "Chart",
   disclaimer: "Past results do not guarantee future ones. This is not investment advice.",
-  charts: "Charts",
   settings: "Settings", configure: "Set up", result: "Result", close: "Close", undo: "Undo", retry: "Try again", cancel: "Cancel",
-  loading: "Loading the history…", calculating: "Calculating…", none: "none", sum: "UZS", noTradesShort: "no trades",
+  loading: "Loading the history…", calculating: "Calculating…", none: "none", sum: "UZS",
   section: { security: "Security", strategy: "Strategy", rules: "Rules", risk: "Risk", account: "Account" },
-  units: { thousand: "K", million: "M", billion: "B", trillion: "T", shares: "sh", day: "d", bar: "c", days: "d", hours: "h", minutes: "min" },
+  units: { shares: "sh", day: "d", bar: "c", days: "d", hours: "h", minutes: "min" },
   days,
 
   search: {
@@ -38,7 +37,7 @@ export const en = {
     guest: "Strategies are kept in this browser. Sign in to keep them safe and open them on any device.", signIn: "Sign in",
   },
   save: {
-    open: "Save", label: "Strategy name", placeholder: "For example: Banks, trend + RSI", exists: "A strategy with this name exists. It will be replaced.",
+    open: "Save", label: "Strategy name", placeholder: "For example: Banks, trend + RSI", taken: "This name is taken", exists: "A strategy with this name exists. It will be replaced.",
     hint: "The rules, the risk exits and the partial sale are saved. Enter saves, Esc cancels.",
     nothing: "Nothing to save: there are no conditions to buy", full: (n) => `Up to ${n} strategies can be kept. Delete one you do not need and save again.`,
     saved: (name) => `“${name}” is saved. You will find it in “My strategies”`, updated: (name) => `“${name}” is updated`,
@@ -56,7 +55,6 @@ export const en = {
     hold: "Buys on the first day of the period, sells on the last. To set your own rules, clear these.",
     text: "As text", clear: "Clear the rules", cleared: "Rules cleared",
     history: (need, has) => `Needs ${need} ${days(need)} of history, there are ${has}`,
-    historyBars: (need, has) => `Needs ${need} candle${s(need)} of history, there are ${has}`,
     buyPhrase: "Buys when", sellPhrase: "Sells when",
   },
   risk: {
@@ -71,7 +69,7 @@ export const en = {
 
   time: {
     title: "Candles and period", bar: "One candle", period: "Over what period", allowed: (interval, list) => `Available for ${interval}: ${list}`,
-    intervals: { M1: "M1", M3: "M3", M5: "M5", M10: "M10", M15: "M15", M30: "M30", H1: "1h", D: "D", W: "W", M: "M" },
+    intervals: { m1: "M1", m3: "M3", m5: "M5", m10: "M10", m15: "M15", m30: "M30", H: "1h", D: "D", W: "W", M: "M" },
     periods: { "1d": "1D", "1w": "1W", "1m": "1M", "3m": "3M", "6m": "6M", ytd: "YTD", "1y": "1Y", "3y": "3Y", "5y": "5Y", max: "Max" },
     minutes: (date) => `Minute candles are made of the exchange’s trades and start on ${date}. A minute without trades is a flat candle at the last price.`,
     bars: (n) => `candle${s(n)}`, reset: "Reset zoom",
@@ -120,12 +118,6 @@ export const en = {
   },
   trust: {
     title: "Trust in the result", levels: { 1: "low", 2: "medium", 3: "high" }, fine: "The security trades actively and there are enough trades.",
-    reasons: {
-      days: ({ value }) => `only ${value} ${days(value)} with trades in the period`, low: () => "the security rarely trades", medium: () => "liquidity is medium",
-      off: () => "liquidity is not allowed for", bought: ({ value }) => `only ${value}% of the sum wanted could be bought`,
-      sale: ({ value }) => `one of the sales took ${value} ${days(value)}`, stuck: () => "not everything was sold by the end of the period",
-      few: ({ value }) => `few trades: ${value}`, halted: () => "trading has stopped, a sale might not have been possible",
-    },
   },
   kpi: {
     net: "Net profit", hold: "Buy and hold", drawdown: "Max. drawdown", trades: "Trades", better: "the strategy is better", worse: "the strategy is worse", equal: "the same result",
@@ -165,8 +157,8 @@ export const en = {
   opt: {
     lead: "Two parameters of the strategy are tried in turn: each cell is a backtest of its own. Press a cell to use its parameters.",
     warning: "The best cell in the past is often worse in the future. Look for a wide green area, not for a single bright cell.",
-    x: "Across", y: "Down", goal: "Goal", goals: { net: "Net profit, %", profitFactor: "Profit factor", calmar: "Profit / drawdown", sharpe: "Sharpe ratio" },
-    run: "Try them all", few: "At least two parameters are needed. Pick a strategy with indicators.",
+    x: "Across", y: "Down", goal: "Goal",
+    few: "At least two parameters are needed. Pick a strategy with indicators.",
     buy: "Buy", sell: "Sell", stop: "Stop loss, %", take: "Take profit, %", hold: "Hold up to, days", holdBars: "Hold up to, candles", gain: "Partial take: at a gain of, %", part: "Partial take: sell, %",
     cell: (net, drawdown, n) => `Profit ${net} · drawdown ${drawdown} · trades ${n}`,
     best: (x, y, value, n) => `★ best cell: ${x} / ${y}, ${value}, trades ${n}. The frame marks the current parameters.`, bestCell: "best cell", current: "current parameters",
