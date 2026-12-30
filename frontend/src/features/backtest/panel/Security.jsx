@@ -77,7 +77,7 @@ export function Security() {
         <input ref={searchRef} type="search" role="combobox" aria-expanded="true" aria-controls={`${id}-list`} aria-autocomplete="list" aria-label={copy.search.label}
           aria-activedescendant={focused && at >= 0 ? `${id}-${at}` : undefined} placeholder={copy.search.placeholder} autoComplete="off" spellCheck={false} value={query}
           data-testid="bt-search" onChange={(event) => { setQuery(event.target.value); setActive(0); if (list.current) list.current.scrollTop = 0; }}
-          onKeyDownCapture={onKeyDown} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} />
+          data-own-escape={query ? "" : undefined} onKeyDownCapture={onKeyDown} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} />
         <kbd aria-hidden="true">/</kbd>
       </div>
       {securities.failed && !items && <div className="bt-inline-note" role="alert">{copy.search.failed} <button type="button" className="bt-link is-accent" onClick={securities.retry}>{copy.retry}</button></div>}

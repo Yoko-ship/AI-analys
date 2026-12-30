@@ -133,6 +133,7 @@ test("the comparison: an endless factor is first, a row without a result last bo
 
 test("a cell is greener the better it is, and two settings of one name are told apart", () => {
   const share = (value, goal = "net") => { const [, name, part] = /--(\w+)\) (\d+)%/.exec(cellTint(value, [-10, 5, 20], goal)); return [name, Number(part)]; };
+  assert.equal(cellTint(0, [-10, 0, 20], "net", 0), "var(--surface-2)", "no trades: neither a profit nor a loss");
   assert.deepEqual(share(20), ["success", 62]);
   assert.equal(share(5)[0], "success");
   assert.ok(share(5)[1] < 62);

@@ -133,3 +133,23 @@ test("what did not load for the comparison is said, with a way to ask again", as
   await page.locator(".bt-report").getByRole("button", { name: "Повторить" }).click();
   await expect(page.getByTestId("bt-compare-table").locator("tbody tr")).toHaveCount(7);
 });
+
+test("one row is current: a saved strategy with changed rules is not", async ({ page }) => {
+  await backtestApi(page);
+  await openBacktest(page, "?t=HMKB&per=3y&s=trsi");
+  await page.getByTestId("bt-save").click();
+  await page.getByLabel("Название стратегии").fill("Моя");
+  await page.keyboard.press("Enter");
+  await tab(page, "Сравнение").click();
+  const current = page.getByTestId("bt-compare").locator("tr.is-current");
+  await expect(current).toHaveCount(1);
+  await expect(current).toHaveAttribute("data-row", /^my:/);
+  await page.locator('[data-section="risk"] h2 button').click();
+  await page.getByTestId("bt-stop").fill("7");
+  await expect(current, "the ready strategy with this stop").toHaveAttribute("data-row", "trsi");
+  await page.locator('[data-section="rules"] h2 button').click();
+  await page.getByTestId("bt-rule-buy-1").locator(".bt-rule-line").click();
+  await page.getByTestId("bt-rule-buy-1").getByRole("button", { name: "Удалить" }).click();
+  await expect(current).toHaveAttribute("data-row", "current");
+  await expect(current).toHaveCount(1);
+});

@@ -25,7 +25,7 @@ function Grid({ grid, texts, now, onPick }) {
         {[...ys].reverse().map((y) => (
           <React.Fragment key={y}><span>{numberText(y, lang)}</span>
             {cells.filter((cell) => cell.y === y).map((cell) => (
-              <button key={cell.x} type="button" className={isCurrent(cell) ? "is-current" : ""} style={{ background: cellTint(cell.value, values, goal) }} title={say(cell)}
+              <button key={cell.x} type="button" className={isCurrent(cell) ? "is-current" : ""} style={{ background: cellTint(cell.value, values, goal, cell.trades) }} title={say(cell)}
                 aria-label={`${say(cell)}${cell === best ? `, ${copy.opt.bestCell}` : ""}${isCurrent(cell) ? `, ${copy.opt.current}` : ""}`} onClick={() => onPick(cell)}>{figure(cell.value)}{cell === best && <sup aria-hidden="true">★</sup>}</button>
             ))}</React.Fragment>
         ))}

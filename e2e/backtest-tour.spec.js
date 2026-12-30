@@ -54,3 +54,18 @@ test("the arrows go both ways and Esc ends it", async ({ page }) => {
   await expect(tour).toHaveCount(0);
   await expect(page.getByTestId("bt-tour-start")).toBeFocused();
 });
+
+test("after the tour the page is as it was: the open section and the tab of the report", async ({ page }) => {
+  await backtestApi(page);
+  await openBacktest(page);
+  await page.locator('[data-section="account"] h2 button').click();
+  await page.getByRole("tab", { name: "Сделки" }).click();
+  await page.getByTestId("bt-tour-start").click();
+  const tour = page.getByTestId("bt-tour");
+  for (let step = 0; step < 9; step += 1) { await expect(tour).toHaveClass(/is-ready/); await page.keyboard.press("ArrowRight"); }
+  await expect(tour).toHaveAttribute("data-step", "verdict");
+  await page.keyboard.press("Escape");
+  await expect(tour).toHaveCount(0);
+  await expect(page.locator('[data-section="account"]')).toHaveClass(/is-open/);
+  await expect(page.getByRole("tab", { name: "Сделки" })).toHaveAttribute("aria-selected", "true");
+});

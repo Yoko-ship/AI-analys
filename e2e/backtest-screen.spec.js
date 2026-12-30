@@ -208,10 +208,10 @@ test("«Сбросить масштаб» is there only once the scale is change
 test("sharing copies the address", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await backtestApi(page);
-  await openBacktest(page, "?t=HMKB&s=rsi");
+  await openBacktest(page, "?t=HMKB&s=rsi&from=chart");
   await page.getByTestId("bt-share").click();
   await expect(page.getByTestId("bt-toast")).toContainText("Ссылка скопирована");
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(page.url());
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(page.url().replace("&from=chart", ""));
 });
 
 test("«График» goes back to where the chart was", async ({ page }) => {

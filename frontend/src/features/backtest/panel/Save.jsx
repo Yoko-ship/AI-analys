@@ -39,6 +39,8 @@ export function SaveForm({ onDone, buttonRef }) {
       setBusy(false);
       // Saved under this name on another device meanwhile: the list is read again.
       if (error.status === 409) strategies.retry();
+      // The form itself now says that it will be replaced.
+      if (error.taken) return;
       toast(error.status === 409 ? copy.save.taken : error.status === 422 ? copy.save.full(MOST_SAVED) : copy.mine.failed);
     }
   };
@@ -46,7 +48,7 @@ export function SaveForm({ onDone, buttonRef }) {
     <form className="bt-save" onSubmit={save} data-testid="bt-save-form">
       <label htmlFor="bt-save-name">{copy.save.label}</label>
       <div className="bt-save-line">
-        <input id="bt-save-name" ref={field} value={name} maxLength={LONGEST_NAME} placeholder={copy.save.placeholder} autoComplete="off" onChange={(event) => setName(event.target.value)}
+        <input id="bt-save-name" ref={field} value={name} maxLength={LONGEST_NAME} placeholder={copy.save.placeholder} autoComplete="off" data-own-escape onChange={(event) => setName(event.target.value)}
           onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onDone(); } }} />
         <button type="submit" className="bt-button is-main" disabled={!trimmed || busy}><Icon name="check" size={16} />{copy.save.open}</button>
       </div>

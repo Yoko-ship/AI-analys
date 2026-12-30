@@ -54,7 +54,7 @@ function Histogram({ histogram: { from, to, bins }, real }) {
 }
 
 export function MonteCarlo() {
-  const { outcome: { result: run, stats }, copy, lang } = useBacktest();
+  const { state, outcome: { result: run, stats }, copy, lang } = useBacktest();
   // The first set is always the same one, so that a link gives the same figures.
   const [seed, setSeed] = React.useState(1);
   const input = React.useMemo(() => (stats.trades ? { equity: run.equity, seed } : null), [run, stats.trades, seed]);
@@ -70,7 +70,7 @@ export function MonteCarlo() {
   ];
   return (
     <div aria-busy={busy} data-testid="bt-mc">
-      <p className="bt-hint">{copy.mc.lead}</p>
+      <p className="bt-hint">{state.interval === "D" ? copy.mc.lead : copy.mc.leadCandles}</p>
       <dl className="bt-tiles">{tiles.map(([name, value, color, note]) => <div key={name}><dt>{name}</dt><dd><b className={color}>{value}</b><small>{note}</small></dd></div>)}</dl>
       <p className="bt-verdict is-fair"><i aria-hidden="true" /><span>{copy.mc.real(result(found.real, lang), plain(found.rankPct, lang, 0))}{copy.mc[found.verdict]}</span></p>
       <div className="bt-mc-charts">

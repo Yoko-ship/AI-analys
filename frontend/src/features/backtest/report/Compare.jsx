@@ -72,8 +72,11 @@ export function Compare() {
   const sectors = React.useMemo(() => new Map((items || []).map((item) => [item.sector, item.sector_label])), [items]);
   const labels = React.useMemo(() => new Map((items || []).map((item) => [item.ticker, item.sector_label])), [items]);
   const nameOf = React.useCallback((row) => (mode === "strategies" ? row.name[lang] : mode === "securities" ? row.id : sectors.get(row.sector) || row.name || "—"), [mode, lang, sectors]);
+  // One row is what the chart shows: the saved strategy, else the ready one, else «Ваши правила».
+  const shown = strategies.list.filter((one) => sameStrategy(one.strategy, state.strategy)), saved = shown.find((one) => one.id === state.loaded) || shown[0];
+  const currentRow = saved ? `my:${saved.id}` : state.template || "current";
   const isCurrent = React.useCallback((row) => (mode === "securities" ? row.id === state.ticker : mode === "sectors" ? row.members.some((one) => one.ticker === state.ticker)
-    : row.kind === "current" || (row.kind === "own" ? row.id === `my:${state.loaded}` : row.id === state.template)), [mode, state.ticker, state.loaded, state.template]);
+    : row.id === currentRow), [mode, state.ticker, currentRow]);
   const rows = React.useMemo(() => (result?.rows || []).map((row, i) => tableRow(row, i, nameOf)), [result, nameOf]);
   const sorted = React.useMemo(() => ordered(rows, sort.key, sort.direction), [rows, sort]);
   const best = React.useMemo(() => bestOf(rows), [rows]);
