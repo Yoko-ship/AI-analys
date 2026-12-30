@@ -1,12 +1,13 @@
-"""What the backtest reads. Open as other market data: to members and with the guest pass."""
+"""What the backtest and the simulation read. Open as other market data: to members and with the guest pass."""
 from __future__ import annotations
 
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
+from fastapi.responses import JSONResponse
 
 import server.http as http
-from server.backtest import prepared
+from server.backtest import prepared, simulation
 from server.backtest.settings import settings
 
 router = APIRouter()
@@ -48,3 +49,25 @@ async def api_backtest_histories(request: Request, tickers: str = Query(max_leng
     found = await prepared.histories(await _market(), asked, lang)
     items = b','.join(b'%s:%s' % (prepared.encoded(ticker), body) for ticker, body in found.items())
     return http._etag_bytes(request, b'{"ok":true,"items":{%s}}' % items, max_age=60)
+
+
+# Both are reads: the server keeps nothing of a simulation, so the guest pass is enough.
+async def _played(answer) -> Response:
+    try:
+        return JSONResponse(await answer, headers={'Cache-Control': 'no-store'})
+    except simulation.Refused as why:
+        raise HTTPException(status_code=why.status, detail={'code': why.code}, headers={'Cache-Control': 'no-store'}) from None
+
+
+@router.get('/api/backtest/simulation')
+async def api_backtest_simulation(ticker: str | None = Query(default=None, max_length=16), hidden: bool = True,
+                                  start: simulation.Start = '3y', lang: Lang = 'ru') -> Response:
+    """The days before the first move, and the token that gives the next one. Without a ticker: any share that trades."""
+    ticker = ticker.strip().upper() if ticker else None
+    return await _played(simulation.begin(await _market(), ticker=ticker or None, hidden=hidden, start=start, lang=lang))
+
+
+@router.get('/api/backtest/simulation/next')
+async def api_backtest_simulation_next(token: str = Query(min_length=1, max_length=600), lang: Lang = 'ru') -> Response:
+    """One more day. With the last one: which share it was, and the dates."""
+    return await _played(simulation.following(await _market(), token, lang))

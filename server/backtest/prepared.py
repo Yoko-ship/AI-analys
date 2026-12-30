@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
-from datetime import date
+from datetime import date, timedelta
 import hashlib
 import json
 from typing import Any, NamedTuple, Sequence
@@ -56,6 +56,9 @@ class Share(NamedTuple):
     level: int | None
     halted: bool
     last_trade: str | None
+    sessions: int  # how many days it has traded
+    traded_lately: int  # and of the last 60 of the exchange, or before it left
+    unverified: bool
     basis: str  # changes when its prices are restated differently
     body: bytes  # the rest of its history but the reports, as JSON
 
@@ -153,10 +156,12 @@ def _share(ticker: str, known: dict[str, Any], rows: list[dict[str, Any]], marke
     paid = dividends.build(known['dividends'], preferred=known['type'] == 'preferred', actions=actions,
                            market_days=market_days, candles=candles, today=date.today().isoformat())
     day_change, year_change = _change(candles, market_days[-1]) if candles else (None, None)
+    until = None if not halted else (date.fromisoformat(last) + timedelta(days=1)).isoformat()
     return Share(ticker, known['name'], known['sector'], known['sector_labels'], known['type'],
                  price=candles[-1][4] if candles else None, change_pct=day_change, change_year_pct=year_change,
                  level=liquidity.level_at(candles, market_days, None)['level'] if candles else None,
-                 halted=halted, last_trade=last, basis=_digest(actions),
+                 halted=halted, last_trade=last, sessions=len(candles), unverified=bool(found.unverified_days),
+                 traded_lately=liquidity.level_at(candles, market_days, until)['traded'], basis=_digest(actions),
                  body=encoded({'candles': candles, 'adjustments': found.adjustments, 'unverified_days': found.unverified_days,
                                'rejected': found.rejected, 'halted': halted, 'last_trade': last, 'dividends': paid}))
 
@@ -206,14 +211,18 @@ async def read() -> Market:
     return _market.held
 
 
-def _named(share: Share, lang: str) -> dict[str, Any]:
+def named(share: Share, lang: str) -> dict[str, Any]:
     return {'ticker': share.ticker, 'name': share.name, 'sector': share.sector, 'sector_label': share.sector_labels[lang], 'type': share.type}
 
 
 def securities(market: Market, lang: str) -> bytes:
     return encoded({'ok': True, 'as_of': market.as_of, 'items': [
-        {**_named(share, lang), 'price': share.price, 'change_pct': share.change_pct, 'change_year_pct': share.change_year_pct,
+        {**named(share, lang), 'price': share.price, 'change_pct': share.change_pct, 'change_year_pct': share.change_year_pct,
          'level': share.level, 'halted': share.halted, 'last_trade': share.last_trade} for share in market.shares.values()]})
+
+
+async def reports_of(ticker: str) -> list[dict[str, Any]]:
+    return reports.build((await chart_events.read_many([ticker]))[ticker])
 
 
 async def histories(market: Market, tickers: Sequence[str], lang: str) -> dict[str, bytes]:
@@ -221,7 +230,7 @@ async def histories(market: Market, tickers: Sequence[str], lang: str) -> dict[s
     shares = [market.shares[ticker] for ticker in tickers if ticker in market.shares]
     badges = await chart_events.read_many([share.ticker for share in shares])
     return {share.ticker: b'%s,"market_days":%s,"reports":%s,%s' % (
-        encoded({'ok': True, **_named(share, lang), 'as_of': market.as_of, 'stale': _failed})[:-1], market.market_days,
+        encoded({'ok': True, **named(share, lang), 'as_of': market.as_of, 'stale': _failed})[:-1], market.market_days,
         encoded(reports.build(badges[share.ticker])), share.body[1:]) for share in shares}
 
 
