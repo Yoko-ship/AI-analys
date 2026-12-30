@@ -8,12 +8,12 @@ import { levelsOf, lockedBy, shownNow } from "../frontend/src/features/backtest/
 import { addressOf, isLink, readState } from "../frontend/src/features/backtest/data/address.js";
 import { chartAddress } from "../frontend/src/features/backtest/data/leave.js";
 import { eventsOn } from "../frontend/src/features/backtest/model/events.js";
-import { percent, result } from "../frontend/src/features/backtest/model/format.js";
+import { duration, percent, priceText, result, size } from "../frontend/src/features/backtest/model/format.js";
 import { firstSecurity, outcomeOf, tradedLately } from "../frontend/src/features/backtest/model/run.js";
 import { accountOf, change } from "../frontend/src/features/backtest/model/state.js";
 import { COPY } from "../frontend/src/features/backtest/model/strategy.js";
 import { bestOf, ordered, tableRow } from "../frontend/src/features/backtest/report/compareRows.js";
-import { cellTint, named } from "../frontend/src/features/backtest/report/grid.js";
+import { bestCell, cellTint, named } from "../frontend/src/features/backtest/report/grid.js";
 import { tone } from "../frontend/src/features/backtest/report/tone.js";
 import { tradeRows } from "../frontend/src/features/backtest/report/tradeRows.js";
 import { placeTip } from "../frontend/src/features/backtest/tour/place.js";
@@ -175,4 +175,28 @@ test("SMA(200) runs from the first day of a year's chart, and nothing is bought 
   assert.ok(average.data.every(({ value }) => Number.isFinite(value)));
   assert.ok(run.trades.length > 0);
   assert.ok(run.trades.every(({ entryTime }) => entryTime >= set.bars[0].time));
+});
+
+test("the file is never rounded more coarsely than the page, for a share of two hundredths and for a usual one", () => {
+  const deal = { n: 1, reason: "signal", quantity: 5, pnl: -0.374, pnlPct: -0.04, worst: -0.04, best: 0.03, entryTime: Date.UTC(2026, 11, 1, 10) / 1000, exitTime: Date.UTC(2026, 11, 1, 10, 7) / 1000, seconds: 420 };
+  const columns = (trade, minutes) => tradeRows([trade], COPY.ru, minutes)[1];
+  for (const [entryPrice, exitPrice, file] of [[0.02134, 0.98765, [0.0213, 0.9877]], [1854.404, 0.99996, [1854.4, 1]], [1, 12.345, [1, 12.35]]]) {
+    const row = columns({ ...deal, entryPrice, exitPrice }, true);
+    assert.deepEqual([row[2], row[4]], file);
+    assert.deepEqual([row[2], row[4]].map((value) => plain(priceText(value, "ru"))), [entryPrice, exitPrice].map((value) => plain(priceText(value, "ru"))), "as on the page");
+  }
+  const row = columns({ ...deal, entryPrice: 10, exitPrice: 10 }, true);
+  assert.equal(duration(row[9] * 86400, "ru"), duration(deal.seconds, "ru"), "seven minutes stay seven");
+  assert.deepEqual([row[7], row[8], row[10], row[11]], [-0.37, -0.04, -0.04, 0.03]);
+});
+
+test("the best cell has traded; without trades there is none", () => {
+  const cell = (value, trades) => ({ value, trades });
+  assert.equal(bestCell([cell(0, 0), cell(-4, 2), cell(-9, 5)]).value, -4);
+  assert.equal(bestCell([cell(3, 1), cell(Infinity, 2)]).value, Infinity);
+  assert.equal(bestCell([cell(0, 0), cell(0, 0)]), null);
+});
+
+test("a loss that is called one has no minus", () => {
+  assert.deepEqual([-8, -4.06, -0.03, 14.6].map((value) => plain(size(value, "ru"))), ["8%", "4,1%", "0,03%", "14,6%"]);
 });

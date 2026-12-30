@@ -162,6 +162,7 @@ export const en = {
     few: "At least two parameters are needed. Pick a strategy with indicators.",
     buy: "Buy", sell: "Sell", stop: "Stop loss, %", take: "Take profit, %", hold: "Hold up to, days", holdBars: "Hold up to, candles", gain: "Partial take: at a gain of, %", part: "Partial take: sell, %",
     cell: (net, drawdown, n) => `Profit ${net} · drawdown ${drawdown} · trades ${n}`,
+    noBest: "No cell has any trades, so there is no best one.",
     best: (x, y, value, n) => `★ best cell: ${x} / ${y}, ${value}, trades ${n}. The frame marks the current parameters.`, bestCell: "best cell", current: "current parameters",
     applied: "The parameters are set, the chart and the report are recalculated.",
   },

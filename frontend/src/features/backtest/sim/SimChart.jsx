@@ -3,7 +3,6 @@ import LwCanvas from "../../../charts/LwCanvas.jsx";
 import { ChartDrawingTools, DrawingStatus, DrawingText } from "../../../shared/ChartDrawingTools.jsx";
 import { useChartDrawings } from "../../../shared/useChartDrawings.js";
 import { DRAWING_COLORS, DRAWING_KEYS } from "../chart/PriceChart.jsx";
-import { chartAxis } from "../model/format.js";
 import { mergeEvents } from "../model/events.js";
 import { useLayers } from "../ui/Layers.jsx";
 import { isSeen } from "../ui/motion.js";
@@ -40,7 +39,6 @@ export function SimChart({ drawing, spotRef, children }) {
   const { spec, bars, first, paneHeight } = React.useMemo(() => simSpec({ sim, calendar, ticket: asked, copy, lang }), [sim, calendar, asked, copy, lang]);
   const times = React.useMemo(() => calendar.times.slice(first), [calendar, first]);
   const badges = React.useMemo(() => badgesOf(sim, calendar.times), [sim, calendar]);
-  const axis = React.useMemo(() => calendar.axis || chartAxis(times, lang), [calendar, times, lang]);
   const drawn = React.useMemo(() => bars.map((bar, i) => ({ ...bar, time: times[i], date: new Date(times[i] * 1000).toISOString().slice(0, 10) })), [bars, times]);
   const drawings = useChartDrawings({ ticker: DRAWINGS, bars: drawn, view: game.id, lang, defaultMagnet: true, shortcuts: drawing ? DRAWING_KEYS : null, dateName: calendar.axis?.title || null });
   const { pick } = drawings, { layer } = drawings.canvas;
@@ -84,7 +82,7 @@ export function SimChart({ drawing, spotRef, children }) {
         <div className={`bt-stage cdt-frame ${phone ? "is-compact" : ""}`} ref={drawings.rootRef} {...drawings.attributes}>
           {drawing && <ChartDrawingTools drawings={drawings} compact={phone} lang={lang} shortcuts={DRAWING_KEYS} />}
           <div className="cdt-stage" ref={stage} data-testid="sim-chart" data-candles={bars.length} data-markers={spec.series[0].markers.length} data-lines={spec.series[0].lines.map(({ title }) => title).join()}>
-            <LwCanvas spec={spec} height={(phone ? 280 : 380) + paneHeight} lang={lang} axis={axis} viewKey={game.id} initialView={view} resetToken={resets} followNewBars explore={explore} drawing={drawings.canvas} pan={!drawings.state.tool}
+            <LwCanvas spec={spec} height={(phone ? 280 : 380) + paneHeight} lang={lang} axis={calendar.axis || null} viewKey={game.id} initialView={view} resetToken={resets} followNewBars explore={explore} drawing={drawings.canvas} pan={!drawings.state.tool}
               aria-label={words.chart.label} onHover={(point) => setHover(point ? point.index : null)} onRange={onRange}
               overlay={badges.length ? (layout) => <Badges badges={badges} layout={layout} /> : null} />
             <DrawingStatus drawings={drawings} lang={lang} colors={DRAWING_COLORS} />

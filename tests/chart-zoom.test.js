@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { RIGHT_GAP, isAtEnd, panRange, restingPlace, takesWheel, wheelFactor, zoomRange } from "../frontend/src/charts/chartZoom.js";
+import { RIGHT_GAP, gapAfter, gapWithin, isAtEnd, panRange, refit, restingPlace, takesWheel, wheelFactor, zoomRange } from "../frontend/src/charts/chartZoom.js";
 
 const near = (a, b, what) => assert.ok(Math.abs(a - b) < 1e-6, `${what || ""} ${a} ≈ ${b}`);
 // Where a bar stands across the plot, 0…1, as the library places it.
@@ -108,4 +108,42 @@ test("an axis, a line being drawn, a finger and Esc leave the wheel to the page"
   for (const over of [{ inPlot: false }, { pan: false }, { type: "touch" }, { type: "pen" }, { refused: true }]) {
     assert.equal(takesWheel(move(over)), false, JSON.stringify(over));
   }
+});
+
+test("the air after the last candle is measured in pixels, and never less than four candles", () => {
+  assert.equal(gapAfter(90, 900), RIGHT_GAP);                           // ten pixels a candle: four are enough
+  assert.equal(gapAfter(2000, 0), RIGHT_GAP);                           // a canvas not laid out yet
+  for (const candles of [250, 750, 2500]) for (const plot of [900, 1200]) {
+    const gap = gapAfter(candles, plot), pixels = gap * plot / (candles + gap);
+    assert.ok(pixels > 30 || gap === RIGHT_GAP, `${candles} candles on ${plot}px: ${pixels}`);
+    near(gapWithin(candles + gap, plot), gap, "the same from either side");
+  }
+  const phone = gapAfter(2500, 300);
+  assert.ok(phone * 300 / (2500 + phone) < 20, "a narrow plot gives less away");
+});
+
+test("a long view keeps its air in pixels while it is zoomed and panned", () => {
+  const plot = 900, last = 2499, air = (range) => (range.to - last) * plot / (range.to - range.from + 1);
+  let range = { from: 0, to: last + gapAfter(2500, plot) };
+  const whole = air(range);
+  for (let i = 0; i < 6; i += 1) { range = zoomRange(range, { last, anchor: 9, factor: 0.8, plot }); near(air(range), whole, "nearer"); assert.ok(isAtEnd(range, last)); }
+  for (let i = 0; i < 40; i += 1) range = zoomRange(range, { last, anchor: 9, factor: 0.8, plot });
+  near(bars(range, last), 10);
+  near(range.to, last + RIGHT_GAP);
+  for (let i = 0; i < 60; i += 1) range = zoomRange(range, { last, anchor: 9, factor: 1.3, plot });
+  assert.equal(range.from, 0);
+  near(range.to, last + gapAfter(2500, plot), "the whole history again");
+  const back = panRange({ from: 100, to: 1099 }, 5000, last, plot);
+  near(back.to, last + gapWithin(1000, plot));
+  near(back.to - back.from, 999);
+});
+
+test("another width keeps the candles", () => {
+  const last = 899, wide = { from: 650, to: last + gapAfter(250, 1200) };
+  const narrow = refit(wide, last, 1200, 600);
+  assert.equal(narrow.from, 650);
+  near(narrow.to, last + gapAfter(250, 600));
+  const back = refit(narrow, last, 600, 1200);
+  near(back.to, wide.to);
+  assert.deepEqual(refit({ from: 100, to: 300 }, last, 1200, 600), { from: 100, to: 300 });   // the last candle is not in sight
 });

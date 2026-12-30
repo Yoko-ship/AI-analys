@@ -6,7 +6,7 @@ import { timeLabel } from "../chart/labels.js";
 import { useBacktest } from "../Context.jsx";
 import { useBackground } from "../data/useBackground.js";
 import { useHistories } from "../data/useHistories.js";
-import { amount, chartAxis, percent, plain } from "../model/format.js";
+import { amount, percent, plain } from "../model/format.js";
 import { sameStrategy } from "../model/strategy.js";
 import { Segmented } from "../ui/Choice.jsx";
 import { Busy, Obstacle } from "./Notes.jsx";
@@ -28,11 +28,10 @@ function Curves({ rows, best, isCurrent, viewKey }) {
     })) };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `drawn` is these two
   }, [rows, hidden, best, isCurrent, lang]);
-  const axis = React.useMemo(() => chartAxis([...new Set(rows.flatMap((row) => row.curve.map((point) => point.time)))].sort((a, b) => a - b), lang, { hours: spec.hourly }), [rows, lang, spec.hourly]);
   const toggle = (id) => setHidden((now) => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; });
   return (
     <>
-      <div className="bt-curves">{drawn.length > 0 && <LwCanvas spec={spec} height={280} lang={lang} axis={axis} viewKey={viewKey} role="img" aria-label={copy.compare.curves} data-testid="bt-curves" />}</div>
+      <div className="bt-curves">{drawn.length > 0 && <LwCanvas spec={spec} height={280} lang={lang} viewKey={viewKey} role="img" aria-label={copy.compare.curves} data-testid="bt-curves" />}</div>
       <div className="bt-legend is-buttons" role="group" aria-label={copy.compare.legend}>
         {rows.filter((row) => row.curve.length).map((row) => <button key={row.id} type="button" aria-pressed={!hidden.has(row.id)} onClick={() => toggle(row.id)}><i style={{ background: row.color }} />{row.title}</button>)}</div>
     </>

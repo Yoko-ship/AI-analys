@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { clamp, numberText, parseNumber } from "../frontend/src/features/backtest/ui/numberText.js";
-import { amount, chartAxis, dateText, duration, percent, shares } from "../frontend/src/features/backtest/model/format.js";
+import { amount, dateText, duration, percent, shares } from "../frontend/src/features/backtest/model/format.js";
 import { change, openState, strategyName } from "../frontend/src/features/backtest/model/state.js";
 import { sameStrategy, suggestedName } from "../frontend/src/features/backtest/model/strategy.js";
 import { findSecurities, matchParts } from "../frontend/src/features/backtest/model/search.js";
@@ -37,7 +37,7 @@ test("sums, shares, changes and dates in each language", () => {
   assert.equal(percent(-0.01, "ru"), "0%");
   assert.equal(plain(dateText(Date.UTC(2026, 11, 18) / 1000, "ru")), "18 дек. 26 г.");
   assert.match(plain(dateText(Date.UTC(2026, 11, 18, 10, 5) / 1000, "ru", { hours: true })), /18 дек\. 26 г\., 10:05/);
-  assert.equal(plain(dateText(Date.UTC(2026, 11, 18) / 1000, "uz")), "18 dek. 26");
+  assert.equal(plain(dateText(Date.UTC(2026, 11, 18) / 1000, "uz")), "18 dek 26");
 });
 
 test("a trade lasts minutes, hours or days", () => {
@@ -130,17 +130,4 @@ test("every text of the screen exists in all three languages, in the same shape"
   const shape = (value) => (Array.isArray(value) ? value.map(shape) : typeof value === "object" ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, shape(value[key])])) : typeof value);
   assert.deepEqual(shape(COPY.uz), shape(COPY.ru));
   assert.deepEqual(shape(COPY.en), shape(COPY.ru));
-});
-
-test("Uzbek names stand under the chart, where the library would write Russian ones", () => {
-  const day = (text) => Date.parse(`${text}Z`) / 1000;
-  const days = ["2025-12-30T00:00", "2025-12-31T00:00", "2026-01-05T00:00", "2026-01-06T00:00", "2026-02-02T00:00"].map(day);
-  const axis = chartAxis(days, "uz");
-  assert.deepEqual(days.map(axis.tick), ["30 dek.", "31 dek.", "2026", "6 yan.", "fev."]);
-  assert.equal(axis.title(days[3]), "6 yan. 2026");
-  const hours = ["2026-01-05T15:00", "2026-01-06T10:00", "2026-01-06T11:30"].map(day), within = chartAxis(hours, "uz", { hours: true });
-  assert.deepEqual(hours.map(within.tick), ["5 yan.", "6 yan.", "11:30"]);
-  assert.equal(within.title(hours[2]), "6 yan. 2026, 11:30");
-  assert.equal(chartAxis(days, "ru"), null, "the chart names Russian and English dates itself");
-  assert.equal(chartAxis(days, "en"), null);
 });

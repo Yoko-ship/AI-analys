@@ -221,4 +221,31 @@ test.describe("in the sheet", () => {
     await search.press("Escape");
     await expect(sheet).toHaveCount(0);
   });
+
+  test("«Вернуть» is in reach of the keyboard and of a screen reader over the open sheet", async ({ page }) => {
+    await backtestApi(page);
+    await openBacktest(page);
+    await page.getByTestId("bt-configure").click();
+    await save(page, "А");
+    await save(page, "Б");
+    const undo = page.getByRole("button", { name: "Вернуть" });
+    await row(page, "Б").getByRole("button", { name: /Удалить/ }).focus();
+    await page.keyboard.press("Enter");
+    // The row took the focus with it: the notification has it, and stays while it does.
+    await expect(undo).toBeFocused();
+    await expect(page.locator("[aria-modal=true] [role=status]").getByRole("button", { name: "Вернуть" })).toBeVisible();
+    await page.waitForTimeout(6500);
+    await expect(undo).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(undo).not.toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(undo).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(row(page, "Б")).toBeVisible();
+    // And the focus is still in the sheet, whose Tab goes round inside it.
+    for (let i = 0; i < 40; i += 1) {
+      await page.keyboard.press("Tab");
+      expect(await page.evaluate(() => Boolean(document.activeElement.closest("[aria-modal=true]")))).toBe(true);
+    }
+  });
 });

@@ -347,6 +347,7 @@ for (const [theme, width] of [["dark", 1440], ["light", 1440], ["dark", 390], ["
     await period("1Г");
     await pick("1ч");
     await expect.poll(async () => (await from()).slice(0, 10)).toBe("2026-11-24");
+    await page.mouse.move(5, 5);                             // the menu lay over the chart, the mouse is on a candle
     await expect(line).toContainText("23.12.2026 12:00–13:00");
 
     // A period brings the interval it can be read at, and says so.
@@ -375,8 +376,10 @@ test("the line above the chart tells the last candle and the one under the curso
   const { chart, pick, line, at, drag } = await openUrts(page, { trades: () => trades });
   await expect(line).toHaveText(/^23\.12\.2026, ср13\s109\+0,01%Объём\s100 шт \/ 1,3 млн сум12 сделок×1,0 к среднемуидёт$/);
   await pickType(page, "candle");
+  await page.mouse.move(5, 5);
   await expect(line).toHaveText(/13\s109.*О(?:ткр)?\S*\s13\s059.*Макс\S*\s13\s159.*Мин\S*\s12\s959/);
   await pick("M10");
+  await page.mouse.move(5, 5);                             // the menu lay over the chart, the mouse is on a candle
   await expect(line).toHaveAttribute("data-date", "2026-12-23T12:10");
   await expect(line).toContainText("23.12.2026 12:10");
   await expect(line).toContainText("2 сделки");

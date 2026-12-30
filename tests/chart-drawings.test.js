@@ -171,6 +171,18 @@ test("letters and dates stay on the plot while what they name is on it", () => {
   assert.deepEqual(labels("vline", [[100, 50]]).map(({ x, align }) => [x > 100, align]), [[true, "left"]]);
 });
 
+test("a note and a ruler's figures are whole on a narrow plot", () => {
+  const say = { price: String, percent: String, words: {}, width: (words) => words.length * 10, ruler: (_, short) => (short ? "+5 (2%)" : "+5 (2%) · 68 свечей · 4 июн. 26 г. – 8 сент. 26 г.") };
+  const drawn = (tool, spots, width) => outline(item(tool, spots.map((_, i) => at(DAYS[i], i + 1)), { text: "Купить тут" }), spots.map(([x, y]) => ({ x, y })), { width, height: 200 }, say);
+  assert.equal(drawn("ruler", [[50, 100], [150, 50]], 300).labels[0].text, "+5 (2%)");
+  assert.match(drawn("ruler", [[50, 100], [150, 50]], 900).labels[0].text, /сент/);
+  const note = drawn("text", [[280, 100]], 300);
+  assert.equal(note.labels[0].x, 200);
+  assert.deepEqual(note.areas[0].map(([x]) => x).sort((a, b) => a - b)[0], 200);
+  assert.equal(drawn("text", [[100, 100]], 300).labels[0].x, 100);
+  assert.equal(drawn("text", [[-40, 100]], 300).labels[0].x, -40);        // scrolled away, and goes with its day
+});
+
 test("a press finds the line under it, a handle first, and nothing beside it", () => {
   const drawings = [
     { drawing: item("trend", [], { id: "low" }), spots: [{ x: 0, y: 150 }, { x: 400, y: 150 }] },

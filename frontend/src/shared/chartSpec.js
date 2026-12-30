@@ -13,6 +13,9 @@ const AVERAGES = ["sma20", "sma50", "sma200", "ema20", "ema50", "ema200"];
 const VOLUME_TOP = 0.78;
 const drawnAt = (values, times, scale = (value) => value) => times.map((time, i) => (values?.[i] == null ? { time } : { time, value: scale(values[i]) }));
 
+// The room under the lowest price is the volume's: no price is written there below zero.
+const aboveZero = (format) => ({ ...format, formatter: (value) => (value < 0 ? "" : format.formatter(value)) });
+
 /** The exchange's daily limit: a move that stopped exactly at ±20 % was stopped by a rule. */
 function limitMarks(points, times) {
   return points.flatMap((point, i) => {
@@ -36,7 +39,7 @@ export function chartSpec({ type, points, cmp, values, indicators, level, steps,
   const base = cmp ? 0 : level ?? closes[0];
   const up = closes.at(-1) >= base;
   const color = up ? UP : DOWN;
-  const priceFormat = cmp ? percentFormat(lang) : priceFormatFor(points.at(-1).close, lang);
+  const priceFormat = cmp ? percentFormat(lang) : aboveZero(priceFormatFor(points.at(-1).close, lang));
   const last = { lastValueVisible: prefs.lastPrice, priceLineVisible: prefs.lastPrice, priceFormat };
   const lineType = steps ? LineType.WithSteps : LineType.Simple;
   const data = drawnAt(closes, times);
@@ -77,7 +80,7 @@ export function chartSpec({ type, points, cmp, values, indicators, level, steps,
     const toScale = cmp ? (value) => (value / cmp.base0 - 1) * 100 : undefined;
     const line = (key, values_, lineColor, more = {}, pane = 0) => series.push({ key, kind: "line", pane,
       data: drawnAt(values_, times, pane ? undefined : toScale),
-      options: { color: lineColor, lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, ...(pane ? null : { priceFormat }), ...more } });
+      options: { color: lineColor, lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, priceFormat: pane ? priceFormatFor(100, lang) : priceFormat, ...more } });
     if (values.bb) {
       line("bb:upper", values.bb.upper, "rgba(20,184,166,0.75)", { lineWidth: 1 });
       line("bb:lower", values.bb.lower, "rgba(20,184,166,0.75)", { lineWidth: 1 });
@@ -108,7 +111,7 @@ export function chartSpec({ type, points, cmp, values, indicators, level, steps,
       } else {
         series.push({ key: "macd:hist", kind: "histogram", pane, lines: [{ price: 0 }],
           data: drawnAt(values.macd?.hist, times).map((bar) => (bar.value == null ? bar : { ...bar, color: bar.value >= 0 ? "rgba(47,197,132,0.45)" : "rgba(238,106,96,0.45)" })),
-          options: { priceLineVisible: false, lastValueVisible: false } });
+          options: { priceLineVisible: false, lastValueVisible: false, priceFormat: priceFormatFor(100, lang) } });
         line("macd:line", values.macd?.line, tone, {}, pane);
         line("macd:signal", values.macd?.signal, "#e0962a", { lineWidth: 1.2 }, pane);
       }
