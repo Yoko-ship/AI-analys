@@ -252,66 +252,21 @@
 
 /* Overview layout */
 .company-overview-layout { display: flex; flex-direction: column; gap: 18px; }
-.company-chart-panel { padding: 16px 20px 12px; }
-/* Chart and key-stats rail share the first screen. The chart SVG scales to its
-   container (viewBox + width:100%), so narrowing the column is what shortens it
-   — there is no height to set. Below 1100px the rail drops under the chart
-   rather than squeezing both into unreadable columns. */
-/* Watchlist | security | its numbers. Below 1480px there is no room for three
-   readable columns, so the watchlist drops under the chart and keeps the stats
-   rail beside it; below 1100px everything stacks and the watchlist goes last —
-   it is context, and context does not come before the thing it contextualises. */
-.company-hero-grid {
-  display: grid;
-  grid-template-columns: 280px minmax(0, 1fr) 330px;
-  grid-template-areas: "watch main stats";
-  gap: 18px; align-items: start;
+.company-chart-panel { padding: 16px; }
+/* Lists | the chart, with the company under it | its numbers. Under 1180px one below
+   another: chart, numbers, lists, the company (specification of 25.12.2026, §7). */
+.company-hero-grid { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "main" "stats" "watch" "about"; gap: 16px; align-items: start; }
+@media (min-width: 1180px) {
+  .company-hero-grid { grid-template-columns: 216px minmax(0, 1fr) 256px; grid-template-rows: auto 1fr; grid-template-areas: "watch main stats" "watch about stats"; gap: 14px; }
 }
-@media (max-width: 1480px) {
-  .company-hero-grid {
-    grid-template-columns: minmax(0, 1fr) 330px;
-    grid-template-areas: "main stats" "watch stats";
-  }
-}
-@media (max-width: 1100px) {
-  .company-hero-grid { grid-template-columns: 1fr; grid-template-areas: "main" "stats" "watch"; }
-}
+@media (min-width: 1500px) { .company-hero-grid { grid-template-columns: 264px minmax(0, 1fr) 310px; gap: 18px; } }
 .company-hero-watch { grid-area: watch; min-width: 0; }
-.company-hero-main { grid-area: main; display: flex; flex-direction: column; gap: 18px; min-width: 0; }
-.company-overview-sidebar { grid-area: stats; }
-
-/* Watch rail */
-.company-watch-rail { display: flex; flex-direction: column; gap: 14px; }
-.rail-block { padding: 14px 14px 10px; }
-/* A column while the rail is a column; once it drops under the chart it is as
-   wide as the chart, and a single file of rows stretched across 1040px puts the
-   ticker and its price at opposite ends of the screen. Wrapping into as many
-   ~250px columns as fit keeps a row readable at every width this rail lives at. */
-/* `min(100%, …)` and not a bare 232px: inside the 260px rail the padded track is
-   narrower than the minimum, and a grid minimum wider than its container does
-   not wrap — it overflows, which put the ☆ outside the card. */
-.rail-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 232px), 1fr)); column-gap: 22px; }
-.rail-row { display: grid; grid-template-columns: minmax(0, 1fr) 56px auto 18px; align-items: center; gap: 7px; padding: 7px 0; border-bottom: 1px solid var(--border); }
-.rail-row:last-child { border-bottom: none; }
-.rail-row.is-current { opacity: 0.55; }
-.rail-row-name { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.rail-row-ticker { font-size: 14px; font-weight: 700; color: var(--text-primary); letter-spacing: 0.02em; }
-.rail-row-name:hover .rail-row-ticker { color: var(--accent); }
-.rail-row-sub { font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rail-row-figures { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; white-space: nowrap; }
-.rail-row-price { font-size: 13.5px; font-variant-numeric: tabular-nums; color: var(--text-primary); }
-.rail-row-change { font-size: 12.5px; font-variant-numeric: tabular-nums; color: var(--text-muted); }
-/* The same two colours the catalog sparkline and the ratio deltas already use —
-   this page should not introduce a third green. */
-.rail-row-change.pos { color: #6ef0c1; }
-.rail-row-change.neg { color: #f87171; }
-.rail-spark { width: 56px; height: 22px; }
-.rail-spark path { fill: none; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-.rail-spark.tone-pos path { stroke: #6ef0c1; }
-.rail-spark.tone-neg path { stroke: #f87171; }
-.rail-fav { display: inline-grid; place-items: center; background: none; border: 0; padding: 0; min-width: 32px; min-height: 40px; cursor: pointer; font-size: 15px; line-height: 1; color: var(--muted); }
-.rail-fav.on { color: #f5c451; }
-.rail-empty { font-size: 12.5px; margin: 2px 0 4px; line-height: 1.5; }
+.company-hero-main { grid-area: main; min-width: 0; }
+.company-overview-main { grid-area: about; min-width: 0; }
+.company-overview-sidebar { grid-area: stats; min-width: 0; }
+.pc-strategy.is-beside { min-height: 46px; font-size: 14px; }
+@media (max-width: 1179px) { .pc-strategy.is-beside { display: none; } }
+@media (min-width: 761px) and (max-width: 1179px) { .company-keystats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }
 .company-keystats { display: flex; flex-direction: column; gap: 14px; }
 .company-keystats .company-metric-row { font-size: 14px; padding: 7px 0; gap: 10px; }
 /* The house label is 12px mono, ALL CAPS, tracked at 0.14em. That is a lot of
@@ -325,17 +280,28 @@
 .company-keystats .company-metric-val .cell-status { display: inline-block; max-width: 140px; white-space: normal; }
 .company-keystats .cell-status { font-size: 11.5px; color: var(--text-muted); font-weight: 500; border-bottom: 1px dotted var(--border); cursor: help; }
 .company-keystats .company-metric-warning { color: var(--warn, #f59e0b); font-size: 11px; font-weight: 700; }
+.company-keystats .panel-label > small { display: block; margin-top: 2px; color: var(--text-muted); font-family: var(--font-sans, inherit); font-size: 12px; font-weight: 400; letter-spacing: 0; line-height: 1.35; text-transform: none; }
+.company-keystats .figure-info { min-height: 26px; }
+.keystat-fold > summary { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: -10px 0; cursor: pointer; list-style: none; }
+.keystat-fold > summary::-webkit-details-marker { display: none; }
+.keystat-fold > summary::after { content: ""; box-sizing: content-box; flex: 0 0 auto; width: 7px; height: 7px; margin: 0 2px 4px; border: solid var(--text-muted); border-width: 0 1.6px 1.6px 0; transform: rotate(45deg); transition: transform .16s; }
+.keystat-fold[open] > summary::after { transform: translateY(3px) rotate(225deg); }
+.keystat-fold[open] > summary { margin-bottom: 0; }
+.keystat-fold > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.keystat-fold > summary .co-heading { flex: 1 1 auto; margin: 0; }
+.keystat-headline { color: var(--text-primary); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .keystat-note { font-size: 12px; margin-top: 8px; line-height: 1.5; }
 /* The rows sit between the range bar and the note in the period block, so the
    bar needs the gap the note already has on its other side. */
 .co-sidebar-block .keystat-range + .company-metrics-list { margin-top: 4px; }
 /* 52-week range: the track is the year, the dot is today. */
 .keystat-range { display: flex; flex-direction: column; gap: 7px; }
+.keystat-range > small { color: var(--text-muted); font-size: 12px; }
 .keystat-range-track { position: relative; height: 4px; border-radius: 3px; background: linear-gradient(90deg, var(--border), var(--accent)); }
 .keystat-range-dot { position: absolute; top: 50%; width: 10px; height: 10px; border-radius: 50%; background: var(--text-primary); border: 2px solid var(--surface-2); transform: translate(-50%, -50%); }
+@media (prefers-reduced-motion: no-preference) { .keystat-range-dot { animation: keystat-dot .9s cubic-bezier(.22, .8, .3, 1); } }
+@keyframes keystat-dot { from { left: 0; } }
 .keystat-range-ends { display: flex; justify-content: space-between; font-size: 13.5px; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
-.company-overview-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; align-items: start; }
-@media (max-width: 920px) { .company-overview-grid { grid-template-columns: 1fr; } }
 .company-overview-main { padding: 26px 30px; background: var(--surface-1); border-radius: 14px; border: 1px solid var(--border); }
 .company-overview-sidebar { display: flex; flex-direction: column; gap: 14px; }
 .co-sidebar-block { background: var(--surface-2); border-radius: 12px; padding: 16px 18px; border: 1px solid var(--border); }
@@ -496,185 +462,22 @@
 .splits-src a { display: block; color: var(--accent); font-size: 12.5px; font-weight: 600; text-decoration: none; }
 .splits-src a:hover { text-decoration: underline; }
 
-/* Nine chips now (1Н…Макс), so it wraps on the desktop rule too and not only in
-   mobile.css — the narrow end of the three-column layout leaves the chart about
-   560px, which is not quite a row. */
-.company-chart-ranges { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
-/* Pills, as in the reference: fully rounded, outlined when idle, filled with the
-   accent and WHITE text when active. The old chips were 6px-radius with black
-   text on the accent, which read as a different control language. */
-.range-btn { padding: 5px 14px; border-radius: 999px; border: 1px solid var(--border); background: none; font-size: 13px; line-height: 1.2; cursor: pointer; color: var(--text-secondary, var(--text-muted)); transition: all 0.12s; }
-.range-btn:hover { border-color: var(--accent); color: var(--text-primary); }
-.range-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 /* The price charts are Lightweight Charts canvases (charts/LwCanvas.jsx). A
    finger dragging up or down still scrolls the page; sideways it pans history. */
 .lw-canvas { touch-action: pan-y; }
 .lw-canvas.is-drawing { cursor: crosshair; }
-.cpc-plot { position: relative; }
-.chart-loading { padding: 48px 0; text-align: center; }
-
-/* Interactive price chart */
-.company-chart-wrap { position: relative; }
-.company-chart-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
-/* Candle intervals, one row above the periods. On a phone it scrolls sideways
-   instead of wrapping, so the chart does not move down. */
-.cpc-intervals { display: flex; gap: 2px; max-width: 100%; margin-bottom: 8px; overflow-x: auto; scrollbar-width: none; position: relative; }
-.cpc-intervals::-webkit-scrollbar { display: none; }
-.cpc-interval { flex: 0 0 auto; min-width: 38px; height: 30px; padding: 0 9px; border: 1px solid transparent; border-radius: 7px; background: none; color: var(--text-secondary, var(--text-muted)); font: inherit; font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; }
-.cpc-interval:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-2, rgba(127,127,127,.09)); }
-.cpc-interval.active { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); background: var(--accent-light); }
-.cpc-interval:disabled { opacity: .38; cursor: not-allowed; }
-.cpc-interval:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.cpc-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px 12px; text-align: center; font-size: 14px; }
-.cpc-tier-note.cpc-interval-note { margin: 0 0 10px; }
-.cpc-history-status { display:flex; flex-direction:column; gap:4px; margin:0 0 12px; padding:10px 12px; border:1px solid var(--border); border-radius:8px; color:var(--text-secondary); font-size:12px; line-height:1.6; overflow-wrap:anywhere; }
-.cpc-history-status strong { color:var(--text); font-variant-numeric:tabular-nums; }
-.cpc-history-gap { color:var(--text-secondary); }
-.company-chart-opts { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
-.cpc-tool-strip { display: flex; align-items: center; gap: 4px; }
-.cpc-tool-slot { position: relative; }
-.cpc-tool-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 30px; padding: 0; border: 1px solid transparent; border-radius: 7px; background: var(--surface-2, rgba(127,127,127,.09)); color: var(--text-muted); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; transition: color .12s, border-color .12s, background .12s; }
-.cpc-tool-btn:hover:not(:disabled) { color: var(--text-primary); border-color: var(--border-hover); background: color-mix(in srgb, var(--surface-2) 72%, var(--accent-light)); }
-.cpc-tool-btn.active { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); background: var(--accent-light); }
-.cpc-tool-btn.has-value::after { content: ""; position: absolute; right: 3px; top: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
-.cpc-tool-btn:disabled { opacity: .38; cursor: not-allowed; }
-.cpc-tool-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.cpc-tool-menu { position: absolute; z-index: 20; top: calc(100% + 7px); left: 0; display: flex; flex-direction: column; gap: 3px; min-width: 176px; max-height: min(430px, calc(100vh - 120px)); overflow-y: auto; padding: 7px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); box-shadow: 0 12px 34px rgba(0,0,0,.34); color: var(--text-primary); }
-.cpc-tool-menu-right { left: auto; right: 0; }
-.cpc-tool-menu-wide { width: min(280px, calc(100vw - 36px)); }
-.cpc-tool-menu > strong { padding: 5px 7px 7px; color: var(--text-muted); font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; }
-.cpc-tool-menu > button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 32px; padding: 6px 8px; border: 0; border-radius: 7px; background: transparent; color: var(--text-primary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
-.cpc-tool-menu > button:hover:not(:disabled), .cpc-tool-menu > button.active { background: var(--accent-light); color: var(--accent); }
-.cpc-tool-menu > button:disabled { opacity: .4; cursor: not-allowed; }
-.cpc-tool-menu > button span, .cpc-tool-menu > button b { color: inherit; font-size: 10.5px; font-weight: 700; }
-.cpc-tool-menu-wide > button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cpc-tool-empty { padding: 8px; color: var(--text-muted); font-size: 12px; }
-.cpc-settings-menu { min-width: 190px; }
-.cpc-settings-menu label { display: flex; align-items: center; gap: 9px; min-height: 31px; padding: 5px 7px; border-radius: 7px; color: var(--text-primary); font-size: 12px; cursor: pointer; }
-.cpc-settings-menu label:hover { background: var(--surface-2, rgba(127,127,127,.08)); }
-.cpc-settings-menu input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
-.cpc-draw-status { display: flex; align-items: center; gap: 12px; margin: 6px 0 0; color: var(--accent); font-size: 11.5px; font-weight: 600; }
-.cpc-draw-status button { appearance: none; border: 0; padding: 0; background: none; color: var(--text-muted); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
-.cpc-draw-status button.cpc-clear-all { color: var(--accent); font-weight: 700; }
-.cpc-draw-status button.cpc-clear-all:hover { color: var(--text-primary); }
-.chart-opt-btn { padding: 3px 9px; border-radius: 6px; border: 1px solid var(--border); background: none; font-size: 11px; font-weight: 600; cursor: pointer; color: var(--text-muted); transition: all 0.12s; }
-.chart-opt-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--text-primary); }
-.chart-opt-btn:disabled { opacity: 0.4; cursor: not-allowed; }
-.chart-opt-btn.active { background: var(--accent); border-color: var(--accent); color: #000; }
-.chart-opt-btn.chart-ma-ma20.active { background: #f59e0b; border-color: #f59e0b; color: #000; }
-.chart-opt-btn.chart-ma-ma50.active { background: #a855f7; border-color: #a855f7; color: #fff; }
-.chart-opt-sep { width: 1px; height: 16px; background: var(--border); margin: 0 4px; }
-.chart-interval-tag { align-self: center; font-size: 10px; font-weight: 600; color: var(--text-muted); padding: 2px 7px; border-radius: 999px; background: var(--surface-2, rgba(127,127,127,0.1)); white-space: nowrap; cursor: default; }
+/* What the financial charts say under the cursor. */
 .cpc-tooltip { position: absolute; z-index: 5; min-width: 132px; padding: 8px 10px; border-radius: 9px; background: var(--panel); border: 1px solid var(--border); box-shadow: 0 6px 22px rgba(0,0,0,0.35); font-size: 11px; pointer-events: none; backdrop-filter: blur(6px); }
 .cpc-tt-date { font-weight: 700; font-size: 11px; margin-bottom: 5px; color: var(--text-primary); }
 .cpc-tt-row { display: flex; justify-content: space-between; gap: 14px; line-height: 1.55; }
 .cpc-tt-row span { color: var(--text-muted); }
 .cpc-tt-row b { color: var(--text-primary); font-variant-numeric: tabular-nums; }
-.cpc-history-help { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; margin: 8px 0 0; color: var(--text-muted); font-size: 11.5px; line-height: 1.5; }
-.cpc-history-dates { color: var(--text-primary); font-weight: 600; font-variant-numeric: tabular-nums; }
-.cpc-history-reset { appearance: none; border: 0; padding: 0; background: none; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; }
-.cpc-history-reset:hover { color: var(--text-primary); }
-.cpc-adjust-note { margin: 8px 0 0; font-size: 11px; line-height: 1.5; color: var(--text-muted); }
-.cpc-tt-cmp { margin-top: 6px; padding-top: 5px; border-top: 1px solid var(--border); }
-.cpc-tt-cmp-price { font-weight: 500; opacity: 0.75; }
-/* A peer's volume line sits under its own row, quieter than the move it
-   belongs to — the «×N» multiple is the comparable part, the сумы are context. */
-.cpc-tt-volrow, .ac-tt-volrow { font-size: 10.5px; line-height: 1.3; margin: -2px 0 4px; padding-left: 10px; }
-.cpc-tt-volrow b, .ac-tt-volrow b { font-weight: 600; opacity: 0.8; }
 
-/* Быстрое сравнение — the peer strip under the chart. Cards, not rows: a card
-   holds a logo, a name, a price and a move without any of them queueing behind
-   a column width, and the strip scrolls sideways instead of growing down the
-   page, which is what keeps «О компании» on the first screen. */
-.quick-compare { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
-.qc-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 9px; }
-.qc-title { margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.02em; color: var(--text-primary); }
-.qc-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.qc-loading { font-size: 11px; }
-/* A chip is the line's own legend AND its remove button — the colour is the
-   only thing tying a chip to a curve, so it is stated twice: the dot and the
-   border. */
-.qc-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; cursor: pointer; color: var(--text-primary); background: none; border: 1px solid var(--qc-color, var(--border)); transition: background 0.12s; }
-.qc-chip:hover { background: color-mix(in srgb, var(--qc-color, var(--accent)) 16%, transparent); }
-.qc-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--qc-color, var(--accent)); }
-.qc-chip-x { font-size: 10px; color: var(--text-muted); }
-.qc-chip:hover .qc-chip-x { color: var(--text-primary); }
-
-.qc-scroll { position: relative; }
-.qc-cards { display: flex; gap: 8px; overflow-x: auto; scroll-behavior: smooth; scrollbar-width: none; padding-bottom: 2px; }
-.qc-cards::-webkit-scrollbar { display: none; }
-.qc-card { flex: 0 0 auto; width: 152px; display: flex; flex-direction: column; gap: 6px; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2, rgba(127,127,127,0.06)); cursor: pointer; text-align: left; transition: border-color 0.12s, background 0.12s; }
-.qc-card:hover:not(:disabled) { border-color: var(--accent); }
-.qc-card:disabled { opacity: 0.45; cursor: not-allowed; }
-.qc-card.on { border-color: var(--qc-color); background: color-mix(in srgb, var(--qc-color) 12%, transparent); }
-.qc-card-head { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.qc-card-head .chip-logo, .qc-card-head .chip-logo-fallback { width: 18px; height: 18px; flex: 0 0 18px; font-size: 8px; }
-.qc-card-name { font-size: 12px; font-weight: 600; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.qc-card-figures { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.qc-card-price { font-size: 14px; font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums; }
-.qc-card-change { font-size: 12px; font-weight: 600; color: var(--text-muted); font-variant-numeric: tabular-nums; }
-.qc-card-change.pos { color: #2fc584; }
-.qc-card-change.neg { color: #ee6a60; }
-/* Only rendered while there is something to scroll to, so the arrow is never a
-   dead control sitting over the first card. */
-.qc-arrow { position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; border-radius: 50%; border: 1px solid var(--border); background: var(--panel); color: var(--text-primary); font-size: 15px; line-height: 1; cursor: pointer; box-shadow: 0 2px 10px rgba(0,0,0,0.25); }
-.qc-arrow:hover { border-color: var(--accent); }
-.qc-arrow-left { left: -6px; }
-.qc-arrow-right { right: -6px; }
 /* Sits above the table, not inside it: it describes the whole view, and a row
    of the table would be read as a security. */
 .market-dormant-note { margin: 0 0 10px; padding: 9px 13px; border-radius: 10px; border: 1px solid var(--border); border-left: 3px solid var(--accent); background: var(--surface-2, rgba(127,127,127,0.06)); font-size: 12.5px; line-height: 1.55; color: var(--text-secondary, var(--text-muted)); }
-.chart-expand-btn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 24px; margin-left: 6px; border-radius: 6px; border: 1px solid var(--border); background: none; color: var(--text-muted); cursor: pointer; transition: all 0.12s; }
-.chart-expand-btn:hover { border-color: var(--accent); color: var(--text-primary); }
-
-/* ============================================================================
-   Расширенный график — the advanced chart page (/chart/{TICKER}).
-   A page, not a panel: the toolbar, the rail and the plot each own a row of
-   the grid so the drawing takes every pixel the window can spare, which is
-   the whole reason somebody left the company page for it.
-   ========================================================================== */
-.advanced-chart { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
-.advanced-chart.is-fullscreen {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  width: 100vw;
-  height: 100vh;
-  height: 100dvh;
-  padding: 14px;
-  overflow: auto;
-  background: var(--bg);
-}
-body.advanced-chart-fullscreen .topbar { visibility: hidden; }
-.advanced-chart.is-fullscreen > :not(.ac-body) { flex-shrink: 0; }
-.ac-details { display: flex; flex-direction: column; gap: 10px; }
-.ac-details > * { flex-shrink: 0; }
-/* 1 день … 5 лет under the chart. Each cell is also the period button. Full
-   screen is for the drawing, so the strip steps out of it. */
-.ac-returns { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); padding: 6px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
-.advanced-chart.is-fullscreen .ac-returns { display: none; }
-.ac-return { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; padding: 8px 4px; border: none; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; transition: background 0.12s; }
-.ac-return + .ac-return::before { content: ""; position: absolute; left: 0; top: 22%; bottom: 22%; width: 1px; background: var(--border); }
-.ac-return:hover { background: color-mix(in srgb, var(--accent) 7%, transparent); }
-.ac-return.is-active { background: color-mix(in srgb, var(--accent) 14%, transparent); }
-.ac-return:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.ac-return-label { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
-.ac-return.is-active .ac-return-label { color: var(--text-primary); font-weight: 600; }
-.ac-return-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 6px; font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text-muted); background: color-mix(in srgb, var(--text-muted) 12%, transparent); }
-.ac-return-pill.up { color: #2fc584; background: rgba(47, 197, 132, 0.14); }
-.ac-return-pill.down { color: #ee6a60; background: rgba(238, 106, 96, 0.14); }
-.ac-return-arrow { font-size: 9px; line-height: 1; }
-@media (max-width: 760px) {
-  .ac-returns { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 4px; }
-  .ac-return:nth-child(5)::before { display: none; }
-}
-.advanced-chart.is-fullscreen .ac-details {
-  min-height: 0;
-  max-height: min(30dvh, 280px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
-}
+/* ── /chart/{TICKER}: the chart on a page of its own ── */
+.advanced-chart { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .ac-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .ac-back { background: none; border: none; color: var(--text-muted); font-size: 13px; cursor: pointer; padding: 4px 0; }
 .ac-back:hover { color: var(--text-primary); }
@@ -685,205 +488,11 @@ body.advanced-chart-fullscreen .topbar { visibility: hidden; }
 .ac-tk { font-weight: 700; color: var(--accent); letter-spacing: 0.04em; }
 .ac-quote { margin-left: auto; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .ac-price { font-size: 22px; font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums; }
-.ac-change, .ac-window-change { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.ac-change.pos, .ac-window-change.pos { color: #2fc584; }
-.ac-change.neg, .ac-window-change.neg { color: #ee6a60; }
-.ac-window-change { font-weight: 500; opacity: 0.85; }
+.ac-change { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ac-change.pos { color: #2fc584; }
+.ac-change.neg { color: #ee6a60; }
 .ac-open-company { background: none; border: 1px solid var(--border); border-radius: 999px; padding: 5px 12px; font-size: 12px; color: var(--text-secondary, var(--text-muted)); cursor: pointer; }
 .ac-open-company:hover { border-color: var(--accent); color: var(--text-primary); }
-
-.ac-toolbar { position: relative; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2, rgba(127,127,127,0.05)); }
-/* Fullscreen is the working mode of the chart, so its controls must never be
-   squeezed out by the flexible plot. The groups stay intact and the row wraps
-   on narrow screens, while dropdowns remain free to open outside the row. */
-.advanced-chart.is-fullscreen .ac-toolbar {
-  z-index: 8;
-  flex: 0 0 auto;
-  background: var(--panel);
-}
-.advanced-chart.is-fullscreen .ac-ranges,
-.advanced-chart.is-fullscreen .ac-toolbar-group { flex-wrap: nowrap; flex: 0 0 auto; }
-.advanced-chart.is-fullscreen .ac-range-btn,
-.advanced-chart.is-fullscreen .ac-type-btn,
-.advanced-chart.is-fullscreen .ac-menu-btn,
-.advanced-chart.is-fullscreen .ac-fullscreen-btn { flex: 0 0 auto; }
-.advanced-chart.is-fullscreen .ac-menus { margin-left: auto; }
-.ac-company-tools { flex: 0 0 auto; }
-.ac-company-tools .ac-menu { right: auto; left: 0; }
-.ac-company-tools .ac-menu-item { justify-content: space-between; white-space: nowrap; }
-.ac-ranges, .ac-toolbar-group { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-.ac-range-btn, .ac-type-btn, .ac-menu-btn { padding: 4px 11px; border-radius: 999px; border: 1px solid transparent; background: none; font-size: 12.5px; line-height: 1.3; color: var(--text-secondary, var(--text-muted)); cursor: pointer; transition: all 0.12s; }
-.ac-range-btn:hover, .ac-type-btn:hover:not(:disabled), .ac-menu-btn:hover { color: var(--text-primary); border-color: var(--border); }
-.ac-range-btn.active, .ac-type-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-.ac-type-btn:disabled { opacity: 0.35; cursor: not-allowed; }
-/* Icon pills, as on the reference: each button draws the shape it produces.
-   The outline is always there — a bare icon on a bare toolbar reads as a
-   decoration rather than as something to press. */
-.ac-types { gap: 6px; }
-.ac-type-btn { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 28px; padding: 0; border-color: var(--border); }
-.ac-range-custom { border-color: var(--border); }
-.ac-menu-btn.on { border-color: var(--accent); color: var(--text-primary); }
-.ac-menus { margin-left: auto; }
-.ac-fullscreen-btn, .ac-share-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: 0 0 auto; min-width: 34px; height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: none; color: var(--text-secondary, var(--text-muted)); font-size: 12px; cursor: pointer; transition: color 0.12s, border-color 0.12s, background 0.12s; }
-.ac-fullscreen-label { white-space: nowrap; }
-.ac-share-btn svg { width: 15px; height: 15px; }
-.ac-fullscreen-btn:hover, .ac-share-btn:hover, .ac-share-btn[aria-expanded="true"] { color: var(--text-primary); border-color: var(--accent); }
-.ac-fullscreen-btn[aria-pressed="true"] { color: #fff; border-color: var(--accent); background: var(--accent); }
-.ac-menu-wrap { position: relative; }
-/* Anchored to its button rather than to the toolbar: three menus sharing one
-   absolute origin would stack on top of each other. */
-.ac-menu { position: absolute; z-index: 30; top: calc(100% + 6px); right: 0; min-width: 230px; padding: 6px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel); box-shadow: 0 12px 34px rgba(0,0,0,0.4); }
-.ac-menu-scroll { max-height: 320px; overflow-y: auto; }
-.ac-menu-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 9px; border: none; border-radius: 8px; background: none; font-size: 12.5px; text-align: left; color: var(--text-primary); cursor: pointer; }
-.ac-menu-item:hover:not(:disabled) { background: var(--surface-2, rgba(127,127,127,0.12)); }
-.ac-menu-item:disabled { opacity: 0.4; cursor: not-allowed; }
-.ac-menu-item.on { color: var(--accent); font-weight: 600; }
-.ac-menu-dot { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 9px; }
-.ac-menu-tk { font-weight: 700; }
-.ac-menu-name { color: var(--text-muted); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ac-span-menu { right: auto; left: 0; display: flex; align-items: flex-end; gap: 10px; }
-.ac-span-menu label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--text-muted); }
-.ac-span-menu input { padding: 5px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--text-primary); font-size: 12.5px; }
-.ac-menu-clear { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border); background: none; color: var(--text-muted); font-size: 12px; cursor: pointer; }
-
-/* «Сравнить с» — a row of peer cards, not a dropdown. The card carries the
-   price and the day's move so the choice is informed before the click; the
-   strip scrolls sideways so a long peer list costs one row, not ten. */
-.ac-compare { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2, rgba(127,127,127,0.05)); }
-.ac-compare-btn { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; padding: 5px 11px; border-radius: 999px; border: 1px solid transparent; background: none; color: var(--accent); font-size: 12.5px; font-weight: 600; cursor: pointer; }
-.ac-compare-btn:hover, .ac-compare-btn.on { border-color: var(--accent); }
-.ac-compare-input { flex: 0 0 auto; width: 178px; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel); color: var(--text-primary); font-size: 12.5px; }
-.ac-compare-scroll { position: relative; flex: 1 1 auto; min-width: 0; }
-.ac-compare-cards { display: flex; gap: 8px; overflow-x: auto; scroll-behavior: smooth; scrollbar-width: none; }
-.ac-compare-cards::-webkit-scrollbar { display: none; }
-.ac-compare-empty { font-size: 12px; padding: 7px 2px; }
-.ac-cmp-card { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 7px; padding: 6px 11px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); font-size: 12.5px; cursor: pointer; transition: border-color 0.12s, background 0.12s; }
-.ac-cmp-card:hover:not(:disabled) { border-color: var(--accent); }
-.ac-cmp-card:disabled { opacity: 0.4; cursor: not-allowed; }
-.ac-cmp-card.on { border-color: var(--ac-color); background: color-mix(in srgb, var(--ac-color) 14%, transparent); }
-.ac-cmp-card .chip-logo, .ac-cmp-card .chip-logo-fallback { width: 17px; height: 17px; flex: 0 0 17px; font-size: 7.5px; }
-.ac-cmp-tk { font-weight: 700; color: var(--text-primary); }
-.ac-cmp-price { color: var(--text-primary); font-variant-numeric: tabular-nums; }
-.ac-cmp-chg { color: var(--text-muted); font-weight: 600; font-variant-numeric: tabular-nums; }
-.ac-cmp-chg.pos { color: #2fc584; }
-.ac-cmp-chg.neg { color: #ee6a60; }
-.ac-compare-arrow { position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; border-radius: 50%; border: 1px solid var(--border); background: var(--panel); color: var(--text-primary); font-size: 14px; line-height: 1; cursor: pointer; box-shadow: 0 2px 10px rgba(0,0,0,0.28); }
-.ac-compare-arrow.left { left: -4px; }
-.ac-compare-arrow.right { right: -4px; }
-
-.ac-body { position: relative; display: grid; grid-template-columns: 0 1fr; gap: 0; min-height: 0; }
-.advanced-chart.rail-open .ac-body { grid-template-columns: 232px 1fr; gap: 14px; }
-.advanced-chart.is-fullscreen .ac-body { flex: 1 0 240px; min-height: 240px; }
-/* Outside full screen the body is as tall as its plot. Allowed to shrink, it
-   did on a 720px-high window and the notes (and «Сбросить») slid under the chart. */
-.advanced-chart:not(.is-fullscreen) .ac-body { flex-shrink: 0; }
-.ac-rail-wrap { overflow: hidden; min-width: 0; }
-.advanced-chart:not(.rail-open) .ac-rail-wrap { visibility: hidden; height: 0; }
-.ac-rail { display: flex; flex-direction: column; gap: 12px; max-height: 100%; overflow-y: auto; padding-right: 4px; }
-.ac-rail-search { width: 100%; padding: 7px 10px; border-radius: 9px; border: 1px solid var(--border); background: var(--panel); color: var(--text-primary); font-size: 12.5px; }
-.ac-rail-block { border: 1px solid var(--border); border-radius: 12px; padding: 8px 8px 4px; }
-.ac-rail-head { margin: 0 0 4px; font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); }
-.ac-rail-empty { font-size: 11.5px; margin: 4px 2px 8px; }
-.ac-rail-row { display: flex; align-items: center; gap: 6px; padding: 5px 2px; border-radius: 8px; }
-.ac-rail-row:hover { background: var(--surface-2, rgba(127,127,127,0.1)); }
-.ac-rail-row.is-current { background: color-mix(in srgb, var(--accent) 14%, transparent); }
-.ac-rail-name { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; background: none; border: none; padding: 0; cursor: pointer; text-align: left; }
-.ac-rail-tk { font-size: 12px; font-weight: 700; color: var(--text-primary); }
-.ac-rail-sub { font-size: 10.5px; color: var(--text-muted); max-width: 108px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ac-rail-figures { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; font-variant-numeric: tabular-nums; }
-.ac-rail-price { font-size: 12px; color: var(--text-primary); }
-.ac-rail-chg { font-size: 10.5px; color: var(--text-muted); }
-.ac-rail-chg.pos { color: #2fc584; }
-.ac-rail-chg.neg { color: #ee6a60; }
-/* The reference puts this half off the edge of the rail; so does ours, which
-   is what keeps it from eating a row of the list. */
-.ac-rail-toggle { position: absolute; top: 50%; left: 0; transform: translate(-50%, -50%); z-index: 4; width: 18px; height: 44px; border-radius: 6px; border: 1px solid var(--border); background: var(--accent); color: #fff; font-size: 13px; line-height: 1; cursor: pointer; padding: 0; }
-.advanced-chart.rail-open .ac-rail-toggle { left: 232px; transform: translate(-2px, -50%); }
-
-/* The height is set inline and grows with the panes on the chart — see plotH
-   in AdvancedChart. This only floors it for the frame before the first
-   measurement lands. */
-.ac-plot { position: relative; min-width: 0; min-height: 420px; border: 1px solid var(--border); border-radius: 14px; background: var(--panel); overflow: hidden; }
-.advanced-chart.is-fullscreen .ac-plot { height: 100% !important; min-height: 0; }
-/* A phone held sideways: ~360 px of height. Header, two toolbar rows and the
-   compare strip used to fill all of it and push the chart below the fold. Here
-   the chart is the screen — one line of name and price, a tight toolbar, and
-   the compare strip and notes wait until the phone is upright again. */
-@media (orientation: landscape) and (max-height: 520px) {
-  /* The page view must also fit a complete chart below the sticky app header.
-     A desktop 420px floor hid volume and dates on landscape phones/WebViews.
-     The shared shell measures the real header; dvh follows browser chrome. */
-  body .advanced-chart:not(.is-fullscreen) .ac-plot {
-    height: max(0px, calc(100dvh - var(--topbar-h, 64px) - 16px)) !important;
-    min-height: 0;
-    scroll-margin-top: calc(var(--topbar-h, 64px) + 8px);
-  }
-  body .advanced-chart.is-fullscreen { padding: 6px 10px; gap: 6px; }
-  body .advanced-chart.is-fullscreen .ac-head { flex-wrap: nowrap; gap: 10px; }
-  body .advanced-chart.is-fullscreen .ac-head .chip-logo,
-  body .advanced-chart.is-fullscreen .ac-head .chip-logo-fallback,
-  body .advanced-chart.is-fullscreen .ac-meta,
-  body .advanced-chart.is-fullscreen .ac-open-company,
-  body .advanced-chart.is-fullscreen .ac-fullscreen-label,
-  body .advanced-chart.is-fullscreen .ac-compare,
-  body .advanced-chart.is-fullscreen .ac-details { display: none; }
-  body .advanced-chart.is-fullscreen .ac-title h1 { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  body .advanced-chart.is-fullscreen .ac-price { font-size: 16px; }
-  body .advanced-chart.is-fullscreen .ac-toolbar { padding: 4px 8px; gap: 4px 10px; }
-  body .advanced-chart.is-fullscreen .ac-back { white-space: nowrap; }
-  body .advanced-chart.is-fullscreen .ac-title { flex: 0 0 auto; max-width: 45vw; }
-  body .advanced-chart.is-fullscreen .ac-quote { margin-left: 0; min-width: 0; overflow: hidden; flex-wrap: nowrap; white-space: nowrap; }
-  /* The exit button leads the range row instead of wrapping onto a row of its own. */
-  body .advanced-chart.is-fullscreen .ac-fullscreen-btn { order: -1; }
-  body .advanced-chart.is-fullscreen .ac-body { flex: 1 1 0; min-height: 0; }
-  body .advanced-chart.is-fullscreen .ac-plot { min-height: 0; }
-}
-/* A phone held upright: the header and the compare strip kept the plot at the
-   ~360 px it has on the page, so «На весь экран» looked like it did nothing.
-   Here too the chart takes the screen under one line of name and price and the
-   toolbar; the toolbar's own button is the way back. The notes and pattern
-   list stay one scroll below it (--ac-fs-plot-top is set in AdvancedChart). */
-@media (orientation: portrait) and (max-width: 620px) {
-  body .advanced-chart.is-fullscreen { gap: 8px; }
-  /* The phone header is a two-row grid; one line needs it back as a flex row. */
-  body .advanced-chart.is-fullscreen .ac-head { display: flex; flex-wrap: nowrap; align-items: baseline; gap: 10px; }
-  body .advanced-chart.is-fullscreen .ac-back,
-  body .advanced-chart.is-fullscreen .ac-head .chip-logo,
-  body .advanced-chart.is-fullscreen .ac-head .chip-logo-fallback,
-  body .advanced-chart.is-fullscreen .ac-meta,
-  body .advanced-chart.is-fullscreen .ac-open-company,
-  body .advanced-chart.is-fullscreen .ac-window-change,
-  body .advanced-chart.is-fullscreen .ac-compare { display: none; }
-  body .advanced-chart.is-fullscreen .ac-details { max-height: none; overflow: visible; }
-  body .advanced-chart.is-fullscreen .ac-title { flex: 1 1 auto; }
-  body .advanced-chart.is-fullscreen .ac-title h1 { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  body .advanced-chart.is-fullscreen .ac-quote { width: auto; margin-left: auto; flex-wrap: nowrap; white-space: nowrap; }
-  body .advanced-chart.is-fullscreen .ac-price { font-size: 17px; }
-  body .advanced-chart.is-fullscreen .ac-body {
-    flex: 0 0 auto;
-    height: calc(100dvh - var(--ac-fs-plot-top, 200px) - 8px);
-    min-height: 240px;
-  }
-  body .advanced-chart.is-fullscreen .ac-plot { min-height: 0; }
-}
-.ac-state { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; font-size: 14px; text-align: center; padding: 24px; }
-.ac-legend { position: absolute; z-index: 3; top: 8px; left: 10px; display: flex; flex-wrap: wrap; gap: 5px; max-width: calc(100% - 90px); }
-.ac-legend-chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 600; color: var(--text-primary); background: color-mix(in srgb, var(--panel) 82%, transparent); border: 1px solid var(--ac-color, var(--border)); cursor: pointer; }
-.ac-legend-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ac-color, var(--accent)); }
-.ac-legend-x { font-size: 9px; color: var(--text-muted); }
-.ac-legend-chip:hover .ac-legend-x { color: var(--text-primary); }
-.ac-tooltip { position: absolute; z-index: 5; min-width: 168px; padding: 9px 11px; border-radius: 10px; background: var(--panel); border: 1px solid var(--border); box-shadow: 0 8px 26px rgba(0,0,0,0.4); font-size: 11.5px; pointer-events: none; }
-.ac-tt-date { font-weight: 700; margin-bottom: 5px; color: var(--text-primary); }
-.ac-tt-row { display: flex; justify-content: space-between; gap: 16px; line-height: 1.6; }
-.ac-tt-row span { color: var(--text-muted); }
-.ac-tt-row b { color: var(--text-primary); font-variant-numeric: tabular-nums; }
-.ac-tt-block { margin-top: 6px; padding-top: 5px; border-top: 1px solid var(--border); }
-.ac-notes p { margin: 0 0 4px; font-size: 11.5px; line-height: 1.55; }
-.ac-notes .ac-history-help { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; color: var(--text-muted); }
-.ac-history-dates { color: var(--text-primary); font-weight: 600; font-variant-numeric: tabular-nums; }
-.ac-history-reset { appearance: none; border: 0; padding: 0; background: none; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; }
-.ac-history-reset:hover { color: var(--text-primary); }
-.ac-history-touch, .cpc-history-touch { display: none; }
 
 /* Dividend center */
 .company-dividends { display: flex; flex-direction: column; gap: 14px; }

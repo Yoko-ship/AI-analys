@@ -114,3 +114,9 @@ test("large sums carry the units of the reader's language", () => {
   assert.equal(compact(8771988231000, "ru"), "8,77 трлн");
   assert.equal(compact(8771988231000, "en"), "8.77T");
 });
+
+test("nothing stands on the library's logo in the corner", () => {
+  const lanes = (xs) => layoutBadges(xs.map((x) => ({ x, event: { type: "report" } })), { clear: 44 }).map((badge) => [badge.x, badge.lane]);
+  assert.deepEqual(lanes([14, 60]), [[14, 1], [60, 0]]);
+  assert.deepEqual(lanes([14, 20, 26]).map(([, lane]) => lane), [1, 2, 3]);
+});

@@ -1,5 +1,5 @@
 import React from "react";
-import { clearPeriod, openDaily, openView, pickInterval, pickPeriod, pickType, reopenView, restoreView, saveView, showPeriod } from "../lib/chartView.js";
+import { clearPeriod, openDaily, openView, pickInterval, pickPeriod, pickScale, pickType, reopenView, restoreView, saveView, showPeriod } from "../lib/chartView.js";
 
 /**
  * The chosen interval, period and look of one security's chart (lib/chartView.js).
@@ -23,8 +23,9 @@ export function useChartView(ticker, link = null) {
       setHeld({ ticker, view: next });
     };
     return {
-      pickInterval: (key, anchor = null) => by(pickInterval(viewRef.current, key, anchor)),
-      pickPeriod: (key, interval) => by(pickPeriod(viewRef.current, key, undefined, interval)),
+      pickInterval: (key, anchor = null, day = undefined) => by(pickInterval(viewRef.current, key, anchor, day)),
+      pickPeriod: (key, options) => by(pickPeriod(viewRef.current, key, options)),
+      pickScale: (scale) => by(pickScale(viewRef.current, scale)),
       showPeriod: (interval, period) => by(showPeriod(viewRef.current, interval, period)),
       openDaily: (anchor = null) => by(openDaily(viewRef.current, anchor)),
       pickType: (type, interval) => by(pickType(viewRef.current, type, interval)),

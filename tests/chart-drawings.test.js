@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  BRUSH_MAX, DRAWINGS_MAX, TEXT_MAX, TOOLS, barIndex, changeDrawings, fibLevels, hitDrawing, magnetPrice, moveDrawing, moveHandle,
-  openDrawings, outline, percentScale, pointsLeft, positionFigures, readDrawings, restate, rulerFigures, saveDrawings, simplify,
+  BRUSH_MAX, COLORS, DRAWINGS_MAX, TEXT_MAX, TOOLS, barIndex, changeDrawings, fibLevels, hitDrawing, magnetPrice, moveDrawing, moveHandle,
+  openDrawings, outline, percentScale, pointsLeft, positionFigures, readDrawings, readItems, restate, rulerFigures, saveDrawings, simplify,
   startPosition, timeAt, trendPoints, xabcdRatios,
 } from "../frontend/src/lib/chartDrawings.js";
 import { toTime } from "../frontend/src/charts/lwCore.js";
@@ -39,19 +39,34 @@ test("every tool of the reference is there and asks for its own number of points
   assert.deepEqual([state.tool, state.draft, state.selected], [null, [], "a"]);
 });
 
-test("the ruler shows its figures and is never kept", () => {
+// One of the ten tools of the specification: it is moved, recoloured and deleted like the others.
+test("the ruler shows its figures and is kept", () => {
   const storage = memory();
   const state = placed(empty(), "ruler", [at(DAYS[0], 4000), at(DAYS[4], 4200)]);
-  assert.equal(state.items.length, 0);
-  assert.equal(state.ruler.length, 2);
-  assert.equal(state.past.length, 0);
+  assert.deepEqual([state.items.length, state.selected], [1, "a"]);
   saveDrawings("URTS", state.items, storage);
-  assert.equal(storage.held.size, 0);
-  assert.equal(run(state, { type: "tool", tool: "trend" }).ruler, null);
-  const figures = rulerFigures(state.ruler, daily);
+  assert.deepEqual(readDrawings("URTS", storage), state.items);
+  const figures = rulerFigures(state.items[0].points, daily);
   assert.deepEqual([figures.change, figures.bars, figures.from, figures.to], [200, 4, toTime(DAYS[0]), toTime(DAYS[4])]);
   near(figures.percent, 5);
   near(rulerFigures([at(DAYS[4], 4200), at(DAYS[0], 4000)], daily).percent, -100 / 21);
+});
+
+test("a drawing keeps the colour it was given, and nothing else passes for one", () => {
+  const storage = memory();
+  const drawn = placed(empty(), "trend", [at(DAYS[0], 10), at(DAYS[2], 12)]);
+  const state = run(drawn, { type: "change", drawing: { ...drawn.items[0], color: COLORS[3] } });
+  saveDrawings("URTS", state.items, storage);
+  assert.equal(readDrawings("URTS", storage)[0].color, COLORS[3]);
+  assert.equal(run(state, { type: "undo" }).items[0].color, undefined);
+  assert.equal(readItems([{ ...drawn.items[0], color: "url(x)" }])[0].color, undefined);
+  assert.equal(COLORS.length, 5);
+});
+
+test("drawings from the profile are not a step to undo", () => {
+  const drawn = placed(empty(), "hline", [at(DAYS[0], 10)]);
+  const state = run(drawn, { type: "load", items: [item("hline", [at(DAYS[0], 20)], { id: "b" })] });
+  assert.deepEqual([state.items[0].id, state.selected, state.past.length], ["b", null, 1]);
 });
 
 test("Fibonacci levels run from the end of the move back to its start, up and down", () => {
@@ -222,7 +237,7 @@ test("what is drawn returns for that security only, and damaged storage is an em
   assert.equal(storage.held.size, 0);
   for (const raw of ["{", "null", "[]", '{"v":9,"items":[]}', '{"v":1,"items":{"a":1}}']) assert.deepEqual(readDrawings("URTS", memory({ [KEY]: raw })), []);
   const good = item("hline", [at(DAYS[0], 10)]);
-  const bad = [null, { ...good, tool: "ruler" }, { ...good, tool: "constructor" }, { ...good, points: [] }, { ...good, points: [{ time: "x", price: 1 }] },
+  const bad = [null, { ...good, tool: "constructor" }, { ...good, points: [] }, { ...good, points: [{ time: "x", price: 1 }] },
     { ...good, points: [{ time: 1, price: null }] }, item("text", [at(DAYS[0], 1)], { text: "" }), item("emoji", [at(DAYS[0], 1)], { text: "<img>" })];
   assert.deepEqual(readDrawings("URTS", memory({ [KEY]: JSON.stringify({ v: 1, items: [...bad, good] }) })), [good]);
   const blocked = { getItem() { throw new Error("blocked"); }, setItem() { throw new Error("full"); }, removeItem() { throw new Error("blocked"); } };

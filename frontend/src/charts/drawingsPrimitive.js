@@ -2,7 +2,7 @@
 // being made and its handles. It never touches the series or the price scale; a
 // pointer that moves asks for a repaint only.
 import { DOWN, UP, nearestInt } from "./lwCore.js";
-import { PLAIN_SCALE, barIndex, hitDrawing, magnetPrice, outline, timeAt } from "../lib/chartDrawings.js";
+import { PLAIN_SCALE, barIndex, hitDrawing, isPosition, magnetPrice, outline, timeAt } from "../lib/chartDrawings.js";
 
 const FONT = "system-ui, -apple-system, sans-serif";
 const FIB = ["#8a94a6", "#ee6a60", "#f59e0b", "#2fc584", "#14b8a6", "#3b82f6", "#8a94a6"];
@@ -108,9 +108,8 @@ export class DrawingsPrimitive {
     target.useMediaCoordinateSpace(({ context: ctx }) => {
       ctx.save();
       ctx.lineCap = ctx.lineJoin = "round";
-      const { tool, draft, ruler, selected } = this.state;
-      this.shapes().forEach(({ id, shape }) => this._paint(ctx, shape, id === selected));
-      if (ruler) this._paintNew(ctx, { tool: "ruler", points: ruler });
+      const { tool, draft, selected } = this.state;
+      this.shapes().forEach(({ id, drawing, shape }) => this._paint(ctx, shape, id === selected, drawing));
       if (tool && tool !== "brush") {
         const points = [...(this.start ? [this.start] : draft), ...(this.cursor ? [this.cursor] : [])];
         // Text and signs have nothing to show before they are placed, nor has a position.
@@ -126,21 +125,23 @@ export class DrawingsPrimitive {
     if (shape) this._paint(ctx, shape, true);
   }
 
-  _tone(tone) {
+  /** A drawing's own colour is all of it, but for the target and the stop of a position. */
+  _tone(tone, drawing) {
+    if (drawing?.color && !(tone && isPosition(drawing.tool))) return drawing.color;
     return tone === "up" ? UP : tone === "down" ? DOWN : tone?.startsWith("fib") ? FIB[Number(tone.slice(3))] : this.theme.accent;
   }
 
-  _paint(ctx, shape, selected) {
+  _paint(ctx, shape, selected, drawing = null) {
     shape.fills.forEach(({ corners, tone }) => {
       ctx.globalAlpha = tone === "up" || tone === "down" ? 0.16 : 0.09;
-      ctx.fillStyle = this._tone(tone);
+      ctx.fillStyle = this._tone(tone, drawing);
       ctx.beginPath();
       corners.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
       ctx.fill();
     });
     ctx.globalAlpha = 1;
     shape.lines.forEach(([x1, y1, x2, y2, look]) => {
-      ctx.strokeStyle = this._tone(look?.tone);
+      ctx.strokeStyle = this._tone(look?.tone, drawing);
       ctx.lineWidth = look?.thin ? 1 : selected ? 2.4 : 1.8;
       ctx.setLineDash(look?.dash || []);
       ctx.beginPath();
@@ -162,11 +163,11 @@ export class DrawingsPrimitive {
       ctx.lineWidth = 3;
       ctx.strokeStyle = this.theme.panel;
       ctx.strokeText(label.text, x, label.y);
-      ctx.fillStyle = label.tone ? this._tone(label.tone) : this.theme.text;
+      ctx.fillStyle = label.tone || (label.bare && drawing?.color) ? this._tone(label.tone, drawing) : this.theme.text;
       ctx.fillText(label.text, x, label.y);
     });
     if (!selected) return;
-    ctx.strokeStyle = this.theme.accent;
+    ctx.strokeStyle = this._tone(null, drawing);
     ctx.lineWidth = 1.5;
     if (shape.frame) {
       const [[left, top], , [right, bottom]] = shape.areas[0];

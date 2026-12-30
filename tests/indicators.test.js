@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { barIndicators, calendarSeries, dailyIndicators, rsi, sma } from "../frontend/src/lib/indicators.js";
+import { barIndicators, ema, rsi, sma } from "../frontend/src/lib/indicators.js";
 
-const ALL = ["sma50", "sma200", "ema50", "ema200", "bb", "rsi", "macd", "stoch"];
+const ALL = ["sma20", "sma50", "sma200", "ema20", "ema50", "ema200", "bb", "rsi", "macd", "stoch"];
 const slot = (i) => `${String(10 + Math.floor(i / 12)).padStart(2, "0")}:${String((i % 12) * 5).padStart(2, "0")}`;
 const m5 = (day, count, price = (i) => 1280 + (i % 5) * 3) => Array.from({ length: count }, (_, i) => ({
   date: `${day}T${slot(i)}`, open: price(i), high: price(i) + 2, low: price(i) - 2, close: price(i) }));
@@ -25,13 +25,16 @@ test("every indicator is calculated on candles within the day, one value a candl
   assert.deepEqual(barIndicators(["unknown"], bars), {});
 });
 
-test("a candle nobody traded in is time at the last price", () => {
-  const traded = m5("2026-12-24", 50, () => 1200);
+// TradingView and the strategy test skip them too (specification of 25.12.2026, §5).
+test("a candle nobody traded in is not an observation: it repeats the value before it", () => {
+  const traded = m5("2026-12-24", 50, (i) => 1200 + i);
   const quiet = m5("2026-12-24", 60).slice(50).map((bar) => ({ date: bar.date, close: 1300, quiet: true }));
-  const { sma50, stoch } = barIndicators(["sma50", "stoch"], [...traded, ...quiet]);
-  assert.equal(sma50[49], 1200);
-  assert.equal(sma50.at(-1), (40 * 1200 + 10 * 1300) / 50);
-  assert.ok(stoch.k.at(-1) > 90);                             // no high or low of its own: the close stands for both
+  const alone = barIndicators(ALL, traded), mixed = barIndicators(ALL, [...traded, ...quiet]);
+  const expected = Object.fromEntries(lines(alone));
+  for (const [key, line] of lines(mixed)) {
+    assert.deepEqual(line.slice(0, 50), expected[key], key);
+    assert.ok(line.slice(50).every((value) => value === expected[key].at(-1)), key);
+  }
 });
 
 test("hours standing in for a day are not averaged together with minutes", () => {
@@ -47,17 +50,15 @@ test("hours standing in for a day are not averaged together with minutes", () =>
   assert.equal(barIndicators(["rsi", "sma50"], month).sma50.at(-1), 900);
 });
 
-test("days, weeks and months are still counted in calendar days", () => {
+test("days are counted as candles, whatever lies between them", () => {
   const sessions = Array.from({ length: 40 }, (_, i) => ({
-    date: new Date(Date.UTC(2026, 9, 1) + i * 2 * 864e5).toISOString().slice(0, 10), close: 100 + i }));
-  const cal = calendarSeries(sessions);
-  const dates = sessions.map((p) => p.date);
-  const { sma50, bb } = dailyIndicators(["sma50", "bb"], cal, dates);
-  assert.equal(sma50.length, dates.length);
-  assert.equal(sma50[24], null);                              // the 49th calendar day
-  assert.equal(sma50[25], sma(cal.close, 50)[50]);            // the 51st, on the 26th session
+    date: new Date(Date.UTC(2026, 9, 1) + i * 2 * 864e5).toISOString().slice(0, 10), close: 100 + i * i }));
+  const closes = sessions.map((p) => p.close);
+  const { sma20, ema20, bb } = barIndicators(["sma20", "ema20", "bb"], sessions);
+  assert.deepEqual(sma20, sma(closes, 20));
+  assert.deepEqual([sma20[18], sma20[19]], [null, closes.slice(0, 20).reduce((a, b) => a + b) / 20]);
+  assert.deepEqual(ema20, ema(closes, 20));
   assert.deepEqual(Object.keys(bb), ["mid", "upper", "lower"]);
-  assert.deepEqual(dailyIndicators(["rsi"], calendarSeries([]), []), {});
 });
 
 test("a price that has not moved is neither strong nor weak from the first value", () => {

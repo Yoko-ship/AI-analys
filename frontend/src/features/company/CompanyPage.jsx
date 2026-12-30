@@ -4,9 +4,7 @@ import { useProductObservation } from '../../lib/useProductObservation.js';
 import { prepareMarketRows } from "../../lib/marketData.js";
 import { normalizeLanguage } from "../../shared/i18n.jsx";
 import React from "react";
-import { QC_COLORS, QC_MAX, chartRangeMonths, chartRangeWindowQuery, quickComparePeers } from "../../shared/priceChartModel.jsx";
-
-import { CompanyWatchRail, watchRailLists } from "../../shared/CompanyWatchRail.jsx";
+import { CompanyWatchRail } from "../../shared/CompanyWatchRail.jsx";
 import { CompanyLogo } from "../../shared/CompanyLogo.jsx";
 import { sectorLabel } from "../../shared/marketCopy.jsx";
 import {industryOf} from '../../lib/companyIndustries.js';
@@ -15,9 +13,13 @@ import {issuerDisplayName} from '../../lib/issuerDisplayName.js';
 import {localizedPath} from '../../lib/languagePath.js';
 import { CompanyInsightCard, CompanyInsightDialog } from "./Insights.jsx";
 import { CompanyOverviewTab, CompanyReportsTab } from "./Overview.jsx";
-import { CompanyPriceChart } from "../../shared/CompanyPriceChart.jsx";
+import { PriceChart } from "../../shared/PriceChart.jsx";
+import { chartAddress } from "../../lib/chartAddress.js";
+import { locationLanguage } from "../../lib/languagePath.js";
+import { useChartSettings } from "../../shared/useChartSettings.js";
 import { useChartView } from "../../shared/useChartView.js";
-import { QuickCompareStrip } from "../../shared/QuickCompareStrip.jsx";
+import { useComparison } from "../../shared/useComparison.js";
+import { useReturnedChart } from "../../shared/useReturnedChart.js";
 import { CompanyDividendsTab } from "./Financials.jsx";
 import { IssuerFinancials } from "./IssuerFinancials.jsx";
 import { CompanyShareholders } from './CompanyShareholders.jsx';
@@ -39,15 +41,17 @@ function CompanyPage({ ticker, securitiesMap, language, onBack, onOpenCompany, o
   const qualityPeriod = companyQuery.get("qualityPeriod") || "";
   const qualityField = companyQuery.get("qualityField") || "";
   const requestedTab = companyQuery.get("tab");
-  const [selectedTab, setTab] = React.useState(['financials', 'shareholders', 'reports'].includes(requestedTab) ? requestedTab : 'overview');
+  // Back from the strategy test, the page opens as it was left.
+  const returned = useReturnedChart();
+  const [selectedTab, setTab] = React.useState(['financials', 'shareholders', 'reports'].includes(requestedTab) ? requestedTab : returned?.tab === 'chart' ? 'chart' : 'overview');
   // Keep admin deep links through session loading, but never render or fetch
   // the restricted section until the current account has been verified.
   const tab = selectedTab === 'shareholders' && !isAdmin ? 'overview' : selectedTab;
 
   // Issuer-level multiples, straight from the endpoint the market board reads.
   const [mult, setMult] = React.useState(null);
-  // A twelve-month snapshot pinned for the 52-week rail. The initial 1Y metrics
-  // response fills it, so opening the page does not issue the same call twice.
+  // The security's year in figures, and whether it trades often enough to be drawn as a
+  // slope (/api/company/{ticker}/metrics; ТЗ §3: one calc layer, not the screen).
   const [metrics12, setMetrics12] = React.useState(null);
   const [priceHistory, setPriceHistory] = React.useState(null);
   // Non-empty only for a series that spans a split or a bonus issue — the chart has to
@@ -56,20 +60,12 @@ function CompanyPage({ ticker, securitiesMap, language, onBack, onOpenCompany, o
   // The market's latest session: the chart's preset periods end on it, as the
   // board's do (lib/periods.js).
   const [priceAsOf, setPriceAsOf] = React.useState(null);
-  // The chart's interval, period and look, kept for each security and shared by
-  // «Обзор», «История цен» and the extended chart. The figures beside the chart
-  // cover the last period picked. It is the button's identity, not a month count:
-  // 1Н and 1М both fetch one month, and YTD's count moves through the year.
+  // One chart for «Обзор» and «История цен»; its view is kept for each security.
   const chartView = useChartView(ticker);
-  const priceRange = chartView.lastPeriod;
-  const priceMonths = chartRangeMonths(priceRange);
-  // The chart initially shows `priceRange`, but the wheel and dragging can
-  // reveal the archive behind it. Fetch the same depth as «Макс» once per
-  // issuer; metrics remain pinned to the selected range below.
-  const priceArchiveMonths = chartRangeMonths("max");
+  const chartSettings = useChartSettings({ signedIn, apiFetch });
+  const [customDates, setCustomDates] = React.useState(returned?.custom || null);
+  const strategyRef = React.useRef(null);
   const [priceLoading, setPriceLoading] = React.useState(false);
-  // Window + absolute price metrics from /api/company/{ticker}/metrics.
-  const [metrics, setMetrics] = React.useState(null);
   const [secInfo, setSecInfo] = React.useState((securitiesMap || {})[ticker] || null);
   const [observedIssuer, setObservedIssuer] = React.useState(null);
   const issuerRef = React.useRef(null);
@@ -148,73 +144,18 @@ function CompanyPage({ ticker, securitiesMap, language, onBack, onOpenCompany, o
 
   // Every board row, reconciled against the stored day statistics exactly as the
   // market table does it — the watch rail quotes other securities and must quote
-  // them the way the board does. Computed here, above the effects, because the
-  // sparkline request is keyed on which tickers the rail will show.
+  // them the way the board does.
   const preparedRows = React.useMemo(() => {
     return prepareMarketRows(marketRows, tradeStats);
   }, [marketRows, tradeStats]);
-  const railTickers = React.useMemo(() => {
-    const { favRows, bySector, movers } = watchRailLists({
-      ticker, rows: preparedRows, securitiesMap, favorites: favoriteTickers,
-    });
-    return [...new Set([...favRows, ...bySector, ...movers]
-      .map((r) => String(r.ticker || "").toUpperCase()))].sort();
-  }, [ticker, preparedRows, securitiesMap, favoriteTickers]);
-
-  // Быстрое сравнение: which securities the strip offers, which of them are on
-  // the chart, and their stored closes. The selection is the reader's and is
-  // dropped when the page changes issuer — carrying UZTL's peers onto KSCM's
-  // chart would compare a set nobody chose.
-  const comparePeers = React.useMemo(
-    () => quickComparePeers({ ticker, rows: preparedRows, securitiesMap }),
-    [ticker, preparedRows, securitiesMap],
-  );
-  const [compareTickers, setCompareTickers] = React.useState([]);
-  const [compareSeries, setCompareSeries] = React.useState({});
-  const [compareLoading, setCompareLoading] = React.useState(false);
-  React.useEffect(() => { setCompareTickers([]); }, [ticker]);
-  const toggleCompare = React.useCallback((tk) => {
-    const up = String(tk || "").toUpperCase();
-    setCompareTickers((cur) => (cur.includes(up)
-      ? cur.filter((x) => x !== up)
-      : cur.length >= QC_MAX ? cur : [...cur, up]));
-  }, []);
-  const clearCompare = React.useCallback(() => {
-    setCompareTickers([]);
-    setCompareLoading(false);
-  }, []);
-  // The same stored-close endpoint the watch rail's sparklines read — one
-  // request for the whole selection, not one per line. `days` is a count of
-  // SESSIONS, not calendar days, so ask for everything the store holds and let
-  // the chart trim to the range on screen.
-  const compareKey = [...compareTickers].sort().join(",");
-  React.useEffect(() => {
-    // Cleared while a request was in flight: the flag has to fall with the
-    // selection, or the strip keeps saying «загрузка…» over an empty chart.
-    if (!compareKey) { setCompareLoading(false); return undefined; }
-    let alive = true;
-    setCompareLoading(true);
-    fetch(`/api/quotes/series?tickers=${encodeURIComponent(compareKey)}&days=3650`)
-      .then((r) => r.json())
-      // Merged, not replaced: adding a second security must not make the first
-      // one's line blink out while the request is in flight.
-      .then((d) => { if (alive && d && d.ok) setCompareSeries((s) => ({ ...s, ...(d.series || {}) })); })
-      .catch(() => {})
-      .finally(() => { if (alive) setCompareLoading(false); });
-    return () => { alive = false; };
-  }, [compareKey]);
-  const compareLines = React.useMemo(() => compareTickers.map((tk, i) => ({
-    ticker: tk,
-    color: QC_COLORS[i % QC_COLORS.length],
-    points: compareSeries[tk] || null,
-  })), [compareTickers, compareSeries]);
+  const compare = useComparison({ ticker, rows: preparedRows, securitiesMap, initial: returned?.compare });
 
   React.useEffect(() => {
     if (!ticker) return undefined;
     let alive = true;
     setPriceLoading(true);
     setPriceError(false);
-    fetch(`/api/price-history/${encodeURIComponent(ticker)}?months=${priceArchiveMonths}`)
+    fetch(`/api/price-history/${encodeURIComponent(ticker)}?months=360`)
       .then((r) => r.json())
       .then((d) => {
         if (!alive) return;
@@ -227,42 +168,17 @@ function CompanyPage({ ticker, securitiesMap, language, onBack, onOpenCompany, o
       .catch(() => { if (alive) setPriceError(true); })
       .finally(() => { if (alive) setPriceLoading(false); });
     return () => { alive = false; };
-  }, [ticker, priceArchiveMonths, priceRetry]);
+  }, [ticker, priceRetry]);
 
-  // Metrics are the server's job (ТЗ §3, second principle: one calc layer, and
-  // the screen is not one of its implementations). The page reads `quality`
-  // — whether the security trades often enough to be drawn as a slope rather
-  // than a step — `ma_windows`, and now the `window` block, which is what the
-  // rail's «За период» states. Keyed on the RANGE, not on the month count: 1Н
-  // and 1М both fetch one month of history but measure different windows.
   React.useEffect(() => {
     if (!ticker) return undefined;
-    let alive = true;
-    fetch(`/api/company/${encodeURIComponent(ticker)}/metrics?months=${priceMonths}${chartRangeWindowQuery(priceRange)}`)
-      .then((r) => r.json())
-      .then((d) => {
-        if (!alive) return;
-        const next = d.ok ? d : null;
-        setMetrics(next);
-        // The initial range is already twelve months. Reuse this response for
-        // the fixed 52-week rail instead of issuing the same request twice.
-        if (priceRange === "1y") setMetrics12(next);
-      })
-      .catch(() => { if (alive) setMetrics(null); });
-    return () => { alive = false; };
-  }, [ticker, priceMonths, priceRange, priceRetry]);
-
-  // Only a reader who changes range before the initial 1Y response finishes
-  // needs a separate fixed-year snapshot.
-  React.useEffect(() => {
-    if (!ticker || metrics12 || priceRange === "1y") return undefined;
     let alive = true;
     fetch(`/api/company/${encodeURIComponent(ticker)}/metrics?months=12`)
       .then((r) => r.json())
       .then((d) => { if (alive) setMetrics12(d.ok ? d : null); })
       .catch(() => { if (alive) setMetrics12(null); });
     return () => { alive = false; };
-  }, [ticker, metrics12, priceRange, priceRetry]);
+  }, [ticker, priceRetry]);
 
   // Dividends are no longer lazy: the key-stats rail states the last payout and
   // its yield on the Обзор tab, so waiting for the Дивиденды tab to be opened
@@ -296,26 +212,6 @@ function CompanyPage({ ticker, securitiesMap, language, onBack, onOpenCompany, o
       .catch(() => { if (alive) setMult(null); });
     return () => { alive = false; };
   }, [ticker]);
-
-  // One request for every sparkline in the watch rail. Keyed on the ticker LIST,
-  // so it refetches when the lists change and not when a price ticks — the whole
-  // reason this data is stored rather than fetched per row is to keep a list of
-  // securities from costing one upstream request each.
-  const [railSeries, setRailSeries] = React.useState({});
-  const railKey = railTickers.join(",");
-  React.useEffect(() => {
-    if (!railKey) return undefined;
-    let alive = true;
-    // Sparklines are decorative support for the peer rail. Let the issuer's
-    // own chart, metrics and teaser take the first network slots.
-    const timer = window.setTimeout(() => {
-      fetch(`/api/quotes/series?tickers=${encodeURIComponent(railKey)}&days=30`)
-        .then((r) => r.json())
-        .then((d) => { if (alive && d && d.ok) setRailSeries(d.series || {}); })
-        .catch(() => {});
-    }, 700);
-    return () => { alive = false; window.clearTimeout(timer); };
-  }, [railKey]);
 
   React.useEffect(() => {
     if (!ticker) return undefined;
@@ -443,6 +339,19 @@ function CompanyPage({ ticker, securitiesMap, language, onBack, onOpenCompany, o
     { key: "financials", label: lang === "ru" ? "Финансы" : lang === "uz" ? "Moliya" : "Financials" },
     ...(isAdmin ? [{ key: 'shareholders', label: lang === 'ru' ? 'Акционеры' : lang === 'uz' ? 'Aksiyadorlar' : 'Shareholders' }] : []),
   ];
+  const watchRail = (open) => (
+    <CompanyWatchRail ticker={ticker} rows={preparedRows} securitiesMap={securitiesMap} favorites={favoriteTickers} onToggleFavorite={onToggleFavorite}
+      onOpen={(one) => (open ? open(() => onOpenCompany(one)) : onOpenCompany(one))} signedIn={signedIn} search={Boolean(open)} lang={lang} />
+  );
+  const priceChart = (place) => (
+    <PriceChart ticker={ticker} name={displayName} history={priceHistory} loading={priceLoading || (!priceHistory && !priceError)} failed={priceError} onRetry={() => setPriceRetry((n) => n + 1)}
+      view={chartView} settings={chartSettings} compare={compare} custom={customDates} onCustom={setCustomDates}
+      adjustments={priceAdjustments} asOf={priceAsOf} quality={metrics12?.quality} lang={lang} lists={watchRail}
+      signedIn={signedIn} apiFetch={apiFetch} addressOf={(shown) => localizedPath(chartAddress(ticker, shown), locationLanguage())}
+      strategyRef={strategyRef} strategyBeside={place === "overview"} startAt={returned?.seen} keep={{ tab: place }}
+      onExpand={onOpenChart ? () => onOpenChart(ticker, { range: chartView.period || "auto", interval: chartView.interval, types: chartView.types,
+        compare: compare.selected, indicators: [], from: customDates?.from || "", to: customDates?.to || "" }) : null} />
+  );
   return (
     <div className="company-page">
       <div className="company-page-header" ref={issuerRef}>
@@ -531,60 +440,18 @@ function CompanyPage({ ticker, securitiesMap, language, onBack, onOpenCompany, o
             </button>
           </div>
         )}
-        {priceError && (tab === "overview" || tab === "chart") && (
-          <div className="panel" style={{ padding: "12px 16px", marginBottom: 12, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, border: "1px solid rgba(220, 80, 80, 0.5)" }}>
-            <span style={{ fontSize: 13 }}>
-              {lang === "ru" ? "Не удалось загрузить историю цен."
-                : lang === "uz" ? "Narxlar tarixini yuklab bo'lmadi."
-                : "Failed to load price history."}
-            </span>
-            <button className="primary-btn" type="button" style={{ padding: "6px 14px", fontSize: 13 }}
-              onClick={() => setPriceRetry((n) => n + 1)}>
-              {lang === "ru" ? "Повторить" : lang === "uz" ? "Qayta urinish" : "Retry"}
-            </button>
-          </div>
-        )}
         {tab === "overview" && (
-          <CompanyOverviewTab isAdmin={isAdmin} sec={sec} ticker={ticker} priceHistory={priceHistory} priceLoading={priceLoading}
-            priceAdjustments={priceAdjustments} priceAsOf={priceAsOf}
-            compare={{
-              peers: comparePeers, securitiesMap, selected: compareTickers,
-              onToggle: toggleCompare, onClear: clearCompare,
-              series: compareLines, loading: compareLoading,
-            }}
-            onExpandChart={onOpenChart
-              ? () => onOpenChart(ticker, { range: chartView.period || "auto", interval: chartView.interval, types: chartView.types,
-                                            compare: compareTickers, indicators: [], fin: [], from: "", to: "" })
-              : null}
-            priceRange={priceRange} chartView={chartView}
+          <CompanyOverviewTab isAdmin={isAdmin} sec={sec} ticker={ticker} chart={priceChart("overview")} onStrategy={() => strategyRef.current?.()}
             securityType={securityType} isPreferred={isPreferred} industry={industry}
-            marketRow={marketRow} lang={lang} infoLoading={infoLoading}
+            marketRow={marketRow} asOf={priceAsOf} lang={lang} infoLoading={infoLoading}
             registryData={registryData} registryLoading={registryLoading} registryError={registryError}
             onRegistryRetry={() => setRegistryRetry((value) => value + 1)}
-            priceMetrics={metrics}
-            metrics12={metrics12} mult={mult} dividends={dividends} lastPrice={lastPrice}
-            watchRail={
-              <CompanyWatchRail ticker={ticker} rows={preparedRows} securitiesMap={securitiesMap}
-                series={railSeries} favorites={favoriteTickers} onToggleFavorite={onToggleFavorite}
-                onOpen={onOpenCompany} signedIn={signedIn} lang={lang} />
-            } />
+            metrics12={metrics12} mult={mult} dividends={dividends} lastPrice={lastPrice} watchRail={watchRail()} />
         )}
         {tab === "chart" && (
-          <div className="panel" style={{ padding: 24 }}>
-            <h3 className="section-heading" style={{ marginBottom: 16 }}>{lang === "ru" ? `История цен — ${ticker}` : `Price History — ${ticker}`}</h3>
-            <CompanyPriceChart history={priceHistory} loading={priceLoading} view={chartView} adjustments={priceAdjustments} lang={lang}
-              asOf={priceAsOf}
-              quality={metrics?.quality} metricsWindows={metrics?.ma_windows}
-              ticker={ticker} compare={compareLines} compareLoading={compareLoading}
-              compareTools={{ peers: comparePeers, securitiesMap, selected: compareTickers,
-                              onToggle: toggleCompare, onClear: clearCompare }}
-              onExpand={onOpenChart
-                ? () => onOpenChart(ticker, { range: chartView.period || "auto", interval: chartView.interval, types: chartView.types,
-                                              compare: compareTickers, indicators: [], fin: [], from: "", to: "" })
-                : null} />
-            <QuickCompareStrip peers={comparePeers} securitiesMap={securitiesMap}
-              selected={compareTickers} colors={QC_COLORS} onToggle={toggleCompare}
-              lang={lang} loading={compareLoading} />
+          <div className="panel company-chart-panel">
+            <h3 className="section-heading">{lang === "ru" ? `История цен — ${ticker}` : lang === "uz" ? `Narxlar tarixi — ${ticker}` : `Price History — ${ticker}`}</h3>
+            {priceChart("chart")}
           </div>
         )}
         {tab === "dividends" && (

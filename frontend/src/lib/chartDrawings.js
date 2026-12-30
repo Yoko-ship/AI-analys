@@ -2,7 +2,7 @@
 // store. Kept for every security apart, like its view (chartView.js), and shared by
 // the company chart and the extended one. Nothing here draws.
 //
-// A drawing is { id, tool, points: [{ time, price }], splits, text? }. The time is
+// A drawing is { id, tool, points: [{ time, price }], splits, text?, color? }. The time is
 // that of a candle and the price is in сум, never a bar's number or a percent: bars
 // are renumbered when older ones arrive, and the axis changes with a comparison.
 
@@ -18,6 +18,8 @@ export const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
 export const DRAWINGS_MAX = 100;
 export const BRUSH_MAX = 400;
 export const TEXT_MAX = 80;
+/** A drawing without a colour of its own has the first one: the site's accent. */
+export const COLORS = ["#7c6cf0", "#e0962a", "#2aa876", "#e5605a", "#8a94a6"];
 const STEPS_MAX = 50;
 const DAY = 86400;
 // The narrowest a position is drawn: one opened on the last candle has no width yet.
@@ -382,23 +384,27 @@ function browserStorage() {
 
 function readItem(raw) {
   const tool = raw && typeof raw === "object" && Object.hasOwn(TOOLS, String(raw.tool)) ? raw.tool : null;
-  if (!tool || tool === "ruler" || typeof raw.id !== "string" || !raw.id || !Array.isArray(raw.points)) return null;
+  if (!tool || typeof raw.id !== "string" || !raw.id || !Array.isArray(raw.points)) return null;
   const count = raw.points.length;
   if (tool === "brush" ? count < 2 || count > BRUSH_MAX : count !== (TOOLS[tool].stored || TOOLS[tool].points)) return null;
   if (!raw.points.every((point) => Number.isFinite(point?.time) && Number.isFinite(point?.price))) return null;
   const text = tool === "text" ? cleanText(raw.text) : tool === "emoji" ? EMOJI.find((one) => one === raw.text) : null;
   if (text === "" || text === undefined) return null;
   return { id: raw.id, tool, points: raw.points.map(({ time, price }) => ({ time, price })),
-    splits: splitsOf(Array.isArray(raw.splits) ? raw.splits : []), ...(text ? { text } : null) };
+    splits: splitsOf(Array.isArray(raw.splits) ? raw.splits : []), ...(text ? { text } : null),
+    ...(/^#[0-9a-f]{6}$/i.test(raw.color) ? { color: raw.color } : null) };
 }
 
-/** The saved drawings; whatever cannot be drawn is dropped. */
+/** Drawings from a store; whatever cannot be drawn is dropped. */
+export function readItems(raw) {
+  const ids = new Set();
+  return (Array.isArray(raw) ? raw : []).map(readItem).filter((item) => item && !ids.has(item.id) && ids.add(item.id)).slice(0, DRAWINGS_MAX);
+}
+
 export function readDrawings(ticker, storage = browserStorage()) {
   try {
     const saved = JSON.parse(storage.getItem(drawingsKey(ticker)));
-    if (saved?.v !== VERSION || !Array.isArray(saved.items)) return [];
-    const ids = new Set();
-    return saved.items.map(readItem).filter((item) => item && !ids.has(item.id) && ids.add(item.id)).slice(0, DRAWINGS_MAX);
+    return saved?.v === VERSION ? readItems(saved.items) : [];
   } catch {
     return [];
   }
@@ -415,27 +421,28 @@ export function saveDrawings(ticker, items, storage = browserStorage()) {
 
 export const openDrawings = (ticker, storage) => ({
   ticker, items: readDrawings(ticker, storage), past: [], future: [], selected: null,
-  tool: null, text: null, draft: [], ruler: null, hidden: false, cleared: false, full: false,
+  tool: null, text: null, draft: [], hidden: false, cleared: false, full: false,
 });
 
-const idle = { tool: null, text: null, draft: [], ruler: null, cleared: false, full: false };
+const idle = { tool: null, text: null, draft: [], cleared: false, full: false };
 const step = (state, items, change) => ({ ...state, ...idle, items, past: [...state.past, state.items].slice(-STEPS_MAX), future: [], ...change });
 
 function finish(state, action, points) {
   const { tool } = state;
-  if (tool === "ruler") return { ...state, ...idle, ruler: points };
   if (state.items.length >= DRAWINGS_MAX) return { ...state, ...idle, full: true };
-  const item = readItem({ id: action.id, tool, points, splits: action.splits, text: action.text ?? state.text });
+  const item = readItem({ id: action.id, tool, points, splits: action.splits, text: action.text ?? state.text, color: action.color });
   return item ? step(state, [...state.items, item], { selected: item.id }) : { ...state, ...idle };
 }
 
 /**
- * Actions: open, tool, point, stroke, select, change, remove, clear, undo, redo,
+ * Actions: open, load, tool, point, stroke, select, change, paint, remove, clear, undo, redo,
  * escape, drop, hide, restate. The state itself is returned where an action changes nothing.
  */
 export function changeDrawings(state, action) {
   switch (action.type) {
     case "open": return openDrawings(action.ticker, action.storage);
+    // From the profile: not a step of the reader's, so there is nothing to undo.
+    case "load": return { ...state, items: action.items, selected: action.items.some((item) => item.id === state.selected) ? state.selected : null };
     case "tool": return { ...state, ...idle, tool: action.tool || null, text: action.text || null, selected: null, hidden: action.tool ? false : state.hidden };
     case "point": {
       if (!state.tool) return state;
@@ -446,8 +453,12 @@ export function changeDrawings(state, action) {
       return draft.length < TOOLS[state.tool].points ? { ...state, draft } : finish(state, action, draft);
     }
     case "stroke": return state.tool === "brush" ? finish(state, action, action.points) : state;
-    case "select": return state.selected === action.id && !state.ruler ? state : { ...state, selected: action.id, ruler: null, cleared: false, full: false };
+    case "select": return state.selected === action.id ? state : { ...state, selected: action.id, cleared: false, full: false };
     case "change": return step(state, state.items.map((item) => (item.id === action.drawing.id ? readItem(action.drawing) || item : item)), { selected: action.drawing.id });
+    case "paint": {
+      const item = state.items.find((one) => one.id === state.selected);
+      return item && item.color !== action.color ? changeDrawings(state, { type: "change", drawing: { ...item, color: action.color } }) : state;
+    }
     case "remove": {
       const items = state.items.filter((item) => item.id !== (action.id || state.selected));
       return items.length === state.items.length ? state : step(state, items, { selected: null });
@@ -456,11 +467,11 @@ export function changeDrawings(state, action) {
     case "undo": return state.past.length ? { ...state, ...idle, selected: null, items: state.past.at(-1), past: state.past.slice(0, -1), future: [state.items, ...state.future] } : state;
     case "redo": return state.future.length ? { ...state, ...idle, selected: null, items: state.future[0], past: [...state.past, state.items], future: state.future.slice(1) } : state;
     case "escape": {
-      if (state.tool || state.ruler) return { ...state, ...idle };
+      if (state.tool) return { ...state, ...idle };
       return state.selected ? { ...state, selected: null } : state;
     }
     // Another interval or look: a half-made drawing is given up, the finished stay.
-    case "drop": return state.tool || state.ruler ? { ...state, ...idle } : state;
+    case "drop": return state.tool ? { ...state, ...idle } : state;
     case "hide": return { ...state, ...idle, selected: null, hidden: !state.hidden };
     case "restate": {
       const items = restate(state.items, action.splits);

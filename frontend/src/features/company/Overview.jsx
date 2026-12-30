@@ -1,8 +1,6 @@
 import { safeHref } from "../../lib/safeHref.js";
 import { formatMarketNumber, safeNumber } from "../../shared/format.jsx";
-import { CompanyPriceChart } from "../../shared/CompanyPriceChart.jsx";
-import { QuickCompareStrip } from "../../shared/QuickCompareStrip.jsx";
-import { QC_COLORS } from "../../shared/priceChartModel.jsx";
+import { StrategyButton } from "../../shared/ChartToolbar.jsx";
 import { CompanyRegistryCard } from "./Registry.jsx";
 import { CompanyKeyStats } from "./keyStats.jsx";
 import { sectorLabel } from "../../shared/marketCopy.jsx";
@@ -10,36 +8,19 @@ import React from "react";
 import { reportFormLabel } from "../../lib/reportPresentation.js";
 import { reportGrid } from "../../lib/reportGrid.js";
 
-function CompanyOverviewTab({ isAdmin = false, sec, ticker, priceHistory, priceLoading, priceAdjustments, priceAsOf, priceRange, chartView, lang, infoLoading, registryData, registryLoading, registryError, onRegistryRetry, securityType, isPreferred, industry, marketRow, priceMetrics, metrics12, mult, dividends, lastPrice, watchRail, compare, onExpandChart }) {
+function CompanyOverviewTab({ isAdmin = false, sec, ticker, chart, onStrategy, asOf, lang, infoLoading, registryData, registryLoading, registryError, onRegistryRetry, securityType, isPreferred, industry, marketRow, metrics12, mult, dividends, lastPrice, watchRail }) {
   const nominalVal = safeNumber(marketRow?.nominal) || null;
 
   return (
     <div className="company-overview-layout">
-      {/* Three columns at full width, MSN's shape: the watchlist on the left,
-          the security in the middle, its numbers on the right. Valuation,
-          profitability and the session all come from /api/market/multiples and
-          the board row, so nothing here is recomputed and nothing can disagree
-          with the market table. */}
+      {/* Other securities on the left, the chart in the middle, the figures on the
+          right; narrower, one under another: chart, figures, lists, the company
+          (specification of 25.12.2026, §7). Valuation and the session come from
+          /api/market/multiples and the board row, so nothing is recomputed here
+          and nothing can disagree with the market table. */}
       <div className="company-hero-grid">
         <div className="company-hero-watch">{watchRail}</div>
-        <div className="company-hero-main">
-          <div className="company-chart-panel panel">
-            {/* The metrics response still decides whether candles mean anything
-                here (`quality`) and how long a moving average is (`ma_windows`);
-                only its numbers stopped being printed. */}
-            <CompanyPriceChart history={priceHistory} loading={priceLoading} view={chartView} adjustments={priceAdjustments} lang={lang}
-              asOf={priceAsOf}
-              quality={priceMetrics?.quality} metricsWindows={priceMetrics?.ma_windows}
-              ticker={ticker} compare={compare?.series} compareLoading={compare?.loading} compareTools={compare}
-              onExpand={onExpandChart} />
-            {/* Inside the chart panel, as on the reference page: the strip is a
-                control for the chart above it, not a section of its own. */}
-            {compare && (
-              <QuickCompareStrip peers={compare.peers} securitiesMap={compare.securitiesMap}
-                selected={compare.selected} colors={QC_COLORS} onToggle={compare.onToggle}
-                lang={lang} loading={compare.loading} />
-            )}
-          </div>
+        <div className="company-hero-main company-chart-panel panel">{chart}</div>
           <div className="company-overview-main">
             <h3 className="co-heading">{lang === "ru" ? "О компании" : lang === "uz" ? "Kompaniya haqida" : "About the company"}</h3>
             {sec.company_description ? (
@@ -62,26 +43,11 @@ function CompanyOverviewTab({ isAdmin = false, sec, ticker, priceHistory, priceL
             )}
             <CompanyRegistryCard data={registryData} loading={registryLoading} error={registryError} onRetry={onRegistryRetry} lang={lang} />
           </div>
-        </div>
 
-        {/* Everything the page states ABOUT THIS SECURITY, in one column: the
-            session, the year's range, the multiples, the returns — and under
-            them the two reference blocks. They belong here by subject. The left
-            rail is other people's securities, and an issuer's own dividend
-            history read oddly in a column of peers.
-            The 2026-08-08 note under this comment recorded the cost of a long
-            rail: six blocks ran to 1521px against a 1029px main column. It is
-            back, smaller — measured after this change at 1920px, the rail ends
-            below the main column rather than level with it. That is the trade
-            the customer chose: subject over balance. */}
         <div className="company-overview-sidebar">
-          <CompanyKeyStats isAdmin={isAdmin} row={marketRow} sec={sec} metrics12={metrics12} mult={mult}
-            metricsWindow={priceMetrics} range={priceRange}
-            dividends={dividends} lastPrice={lastPrice} securityType={securityType} lang={lang}
-            placement="rail" />
-          <CompanyKeyStats isAdmin={isAdmin} row={marketRow} sec={sec} metrics12={metrics12} mult={mult}
-            dividends={dividends} lastPrice={lastPrice} securityType={securityType} lang={lang}
-            placement="lower" />
+          <StrategyButton className="is-beside" onClick={onStrategy} lang={lang} />
+          <CompanyKeyStats isAdmin={isAdmin} row={marketRow} sec={sec} metrics12={metrics12} mult={mult} asOf={asOf}
+            dividends={dividends} lastPrice={lastPrice} securityType={securityType} lang={lang} />
           <div className="co-sidebar-block">
             <h3 className="co-heading">{lang === "ru" ? "Детали" : lang === "uz" ? "Tafsilotlar" : "Details"}</h3>
             <div className="company-metrics-list">

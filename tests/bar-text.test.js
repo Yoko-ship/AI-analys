@@ -41,20 +41,21 @@ test("the last candle is unfinished until its own end", () => {
   assert.equal(at("2027-01-05T07:00:00Z", "2026-12-30", "M"), false);
 });
 
-test("the line above the chart states the candle in full", () => {
+test("the line above the chart: date, price, change, volume, and the candle's own prices when candles are drawn", () => {
   const bar = { date: "2026-12-23T15:55", open: 6.43, high: 6.45, low: 6.42, close: 6.43, volume: 3_600_000, turnover: 23_100_000, trades: 41 };
-  const line = (more, previous = 6.42, lang = "ru") => plain(candleParts({ ticker: "UZNF", interval: "m5", bar: { ...bar, ...more }, previous, lang })
+  const line = (more, previous = 6.42, lang = "ru", ohlc = true) => plain(candleParts({ interval: "m5", bar: { ...bar, ...more }, previous, lang, ohlc })
     .map((part) => part.text).join(" · "));
-  assert.equal(line({}), "UZNF · M5 · 23.12.2026 15:55 · О 6,43 · Макс 6,45 · Мин 6,42 · Закр 6,43 · +0,16% · Объём 3,6 млн шт / 23,1 млн сум · 41 сделка");
+  assert.equal(line({}), "23.12.2026 15:55 · 6,43 · +0,16% · Откр 6,43 · Макс 6,45 · Мин 6,42 · Объём 3,6 млн шт / 23,1 млн сум · 41 сделка");
+  assert.equal(line({}, 6.42, "ru", false), "23.12.2026 15:55 · 6,43 · +0,16% · Объём 3,6 млн шт / 23,1 млн сум · 41 сделка");
   assert.match(line({ trades: 42 }), /42 сделки$/);
   assert.match(line({ trades: 45 }), /45 сделок$/);
   // Unknown figures are left out, never printed as zero.
   assert.match(line({ trades: null }), /млн сум$/);
   assert.match(line({ volume: 0 }), /Объём 23,1 млн сум/);
   assert.doesNotMatch(line({ volume: 0, turnover: 0, trades: null }), /Объём/);
-  assert.match(line({ open: null, high: null, low: null }), /15:55 · Закр 6,43 · /);
+  assert.match(line({ open: null, high: null, low: null }), /\+0,16% · Объём/);
   assert.doesNotMatch(line({}, null), /%/);
-  assert.equal(candleParts({ ticker: "A", interval: "D", bar, previous: 6.5, lang: "ru" }).find((part) => part.key === "change").tone, "down");
+  assert.equal(candleParts({ interval: "D", bar, previous: 6.5, lang: "ru" }).find((part) => part.key === "change").tone, "down");
   assert.match(line({}, 6.42, "uz"), /41 bitim$/);
   assert.match(line({ trades: 1 }, 6.42, "en"), /3\.6M shares \/ 23\.1M UZS · 1 trade$/);
 });

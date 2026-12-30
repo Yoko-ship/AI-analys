@@ -116,24 +116,14 @@ export const levelLine = (points, times, priceFormat, tones) => ({
     priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false },
 });
 
-/** The height of a volume column, out of 100, for each bar. Not decoration: on this
- * market a move worth 40 000 сум and a move worth 400 млн are different events, and the
- * price line cannot tell them apart. Money rather than share count, so a 2 сум share and
- * a 23 000 сум one are on the same scale. A fourth root, against the 95th percentile,
- * keeps small sessions readable beside rare block trades (the readout keeps the exact
- * turnover); a session with no published volume keeps a neutral stub, so a gap reads
- * as «no trades», not as a rendering bug. */
+/** Volume columns: strictly the turnover, so a day with 3.5 times the money is 3.5
+ * times as high (specification of 25.12.2026, §4). Money rather than share count: a
+ * 2 сум share and a 23 000 сум one are on the same scale. A session whose turnover
+ * nobody published has no column, as has one without trades. A column has the colour
+ * of the last price move, as its candle does. */
 export function volumeColumns(points, times, tones) {
-  const traded = points.map((p) => p.turnover || 0).filter((v) => v > 0).sort((a, b) => a - b);
-  const full = traded.length ? Math.max(1, traded[Math.floor((traded.length - 1) * 0.95)]) : 1;
-  return points.map((p, i) => {
-    const v = p.turnover || 0;
-    if (p.quiet) return { time: times[i] };
-    if (!v) return { time: times[i], value: 8, color: "rgba(127,127,127,0.35)" };
-    // A column has the colour of the last price move, as its candle does.
-    return { time: times[i], value: Math.max(20, Math.pow(Math.min(1, v / full), 0.25) * 100),
-      color: toneFill(tones[i], tones[i] ? 0.9 : 0.8) };
-  });
+  return points.map((p, i) => (p.quiet || !(p.turnover > 0) ? { time: times[i] }
+    : { time: times[i], value: p.turnover, color: toneFill(tones[i], 0.55) }));
 }
 
 /** A bar the candle series can draw: a day without a range becomes a flat tick.
@@ -275,25 +265,29 @@ export function syntheticSeries(type, points) {
   return { kind: "line", data, labels };
 }
 
-/** Mean close over a CALENDAR window of the raw daily series (ТЗ §6). */
-export function calendarMA(daily, days, minObs = 3) {
-  const out = new Array(daily.length).fill(null);
-  let start = 0, sum = 0;
-  for (let i = 0; i < daily.length; i++) {
-    sum += daily[i].close;
-    const cutoff = new Date(daily[i].date);
-    cutoff.setDate(cutoff.getDate() - (days - 1));
-    while (start < i && new Date(daily[start].date) < cutoff) {
-      sum -= daily[start].close;
-      start += 1;
-    }
-    const n = i - start + 1;
-    out[i] = n >= minObs ? sum / n : null;
-  }
-  return out;
-}
-
 // ── Primitives ──────────────────────────────────────────────────────────────
+
+/** The point a line ends on. */
+export class LastPointPrimitive {
+  constructor({ time, value }, color) { Object.assign(this, { time, value, color }); }
+
+  attached({ chart, series }) { this._chart = chart; this._series = series; }
+
+  detached() { this._chart = this._series = null; }
+
+  paneViews() {
+    return [{ zOrder: () => "top", renderer: () => ({ draw: (target) => {
+      const x = this._chart?.timeScale().timeToCoordinate(this.time), y = this._series?.priceToCoordinate(this.value);
+      if (x == null || y == null) return;
+      target.useMediaCoordinateSpace(({ context: ctx }) => {
+        ctx.beginPath();
+        ctx.arc(x, y, 3.5, 0, Math.PI * 2);
+        ctx.fillStyle = this.color;
+        ctx.fill();
+      });
+    } }) }];
+  }
+}
 
 /**
  * Straight segments in chart coordinates — a pattern's neckline, a triangle's

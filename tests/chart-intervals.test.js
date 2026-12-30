@@ -1,39 +1,69 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CHART_INTERVALS, dailyView, intradayView, joinedCandles, linkedInterval, loadNeed, parseInterval, periodAllowed, rollUp, sessionIsOpen, withLatest, withQuietBars } from "../frontend/src/lib/chartIntervals.js";
+import { CHART_INTERVALS, dailyView, intervalFor, intradayView, joinedCandles, leastMinutes, linkedInterval, loadNeed, offeredInterval, parseInterval, periodFor, rollUp, sessionIsOpen, withLatest, withQuietBars } from "../frontend/src/lib/chartIntervals.js";
 import { candleParts } from "../frontend/src/lib/barText.js";
-import { minuteNote, periodHint } from "../frontend/src/shared/intervalCopy.js";
+import { adjustedHint, minuteNote, zoomLimit } from "../frontend/src/shared/intervalCopy.js";
 import { every, minuteTrades, rolled, withHours } from "../e2e/intraday-feed.js";
 
 const PERIODS = ["1d", "1w", "1m", "3m", "6m", "ytd", "1y", "3y", "5y", "max"];
-const fits = (interval, day = "2026-12-23") => PERIODS.filter((period) => periodAllowed(interval, period, day)).join(" ");
+const DAY = "2026-12-23";
+const intervals = CHART_INTERVALS.map((interval) => interval.key);
 
-test("each interval takes the periods that are readable at it, and D takes all", () => {
-  assert.equal(fits("m1"), "1d 1w");
-  for (const key of ["m3", "m5", "m10", "m15", "m30"]) assert.equal(fits(key), "1d 1w 1m");
-  assert.equal(fits("H"), "1d 1w 1m 3m");
-  assert.equal(fits("D"), PERIODS.join(" "));
-  assert.equal(fits("W"), "3m 6m ytd 1y 3y 5y max");
-  assert.equal(fits("M"), "6m ytd 1y 3y 5y max");
-  assert.equal(CHART_INTERVALS.length, 10);
+// The specification's table (25.12.2026, §3), read from both sides.
+test("a period brings the interval it can be read at", () => {
+  const at = (period, interval) => intervalFor(period, interval, { day: DAY });
+  assert.deepEqual(["D", "W", "M"].map((from) => at("1d", from)), ["m5", "m5", "m5"]);
+  assert.deepEqual(["D", "W", "M"].map((from) => at("1w", from)), ["m30", "m30", "m30"]);
+  assert.deepEqual(["m1", "m3", "m5", "m10", "m15", "H", "D", "W"].map((from) => at("1m", from)), ["m30", "m30", "m30", "m10", "m15", "H", "D", "D"]);
+  for (const period of ["3m", "6m", "ytd", "1y", "3y", "5y", "max"]) {
+    for (const from of ["m1", "m30", "H", "D"]) assert.equal(at(period, from), "D", `${period} ${from}`);
+  }
+  for (const interval of ["m1", "m5", "H"]) assert.deepEqual([at("1d", interval), at("1w", interval)], [interval, interval]);
+  assert.deepEqual([at("1y", "W"), at("max", "M"), at("3m", "W")], ["W", "M", "D"]);
+});
+
+test("an interval brings the period it can be read over", () => {
+  const at = (interval, period) => periodFor(interval, period, DAY);
+  for (const long of ["3m", "6m", "ytd", "1y", "max"]) {
+    assert.deepEqual(["m1", "m5", "m10", "m30", "H"].map((interval) => at(interval, long)), ["1d", "1d", "1w", "1w", "1m"], long);
+  }
+  assert.deepEqual([at("m5", "1m"), at("m15", "1m"), at("m5", "1w"), at("H", "1d")], ["1d", "1m", "1w", "1m"]);
+  for (const short of ["1d", "1w", "1m", "3m"]) assert.deepEqual([at("W", short), at("M", short)], ["1y", "1y"], short);
+  assert.deepEqual([at("D", "1d"), at("D", "1w"), at("D", "1m"), at("W", "6m"), at("D", "max")], ["1y", "1y", "1m", "6m", "max"]);
+});
+
+test("the two halves of the table agree: what one gives, the other leaves alone", () => {
+  for (const interval of intervals) for (const period of PERIODS) {
+    const shown = periodFor(interval, period, DAY);
+    assert.equal(intervalFor(shown, interval, { day: DAY }), interval, `${interval} ${period}`);
+    assert.equal(periodFor(interval, shown, DAY), shown, `${interval} ${period}`);
+  }
 });
 
 test("since the start of the year is as long as the year is old", () => {
-  assert.equal(periodAllowed("m1", "ytd", "2027-01-05"), true);
-  assert.equal(periodAllowed("m5", "ytd", "2027-01-29"), true);
-  assert.equal(periodAllowed("m5", "ytd", "2027-03-01"), false);
-  assert.equal(periodAllowed("W", "ytd", "2027-01-29"), false);
-  assert.equal(periodAllowed("D", "nonsense"), false);
+  assert.equal(periodFor("m1", "ytd", "2027-01-05"), "ytd");
+  assert.equal(periodFor("m15", "ytd", "2027-01-29"), "ytd");
+  assert.equal(periodFor("m15", "ytd", "2027-03-01"), "1w");
+  assert.equal(periodFor("W", "ytd", "2027-01-29"), "1y");
+  assert.equal(intervalFor("ytd", "D", { day: "2027-01-05" }), "m30");
 });
 
-test("the hint names the limit and an interval that can show the period", () => {
-  assert.equal(periodHint("m1", "1m", "ru"), "Для M1 — до 1 недели. Выберите 1ч или D");
-  assert.equal(periodHint("m5", "1y", "ru"), "Для M5 — до 1 месяца. Выберите D");
-  assert.equal(periodHint("H", "1y", "ru"), "Для 1ч — до 3 месяцев. Выберите D");
-  assert.equal(periodHint("W", "1w", "ru"), "Для W — от 3 месяцев. Выберите 1ч или D");
-  assert.equal(periodHint("M", "3m", "ru"), "Для M — от 6 месяцев. Выберите 1ч или D");
-  assert.equal(periodHint("m1", null, "ru"), "Для M1 — до 1 недели. Выберите 1ч или D");   // zoomed out to the limit
-  for (const lang of ["uz", "en"]) assert.match(periodHint("m1", "1m", lang), /M1.*D/);
+test("a security that hardly trades has no candles under fifteen minutes", () => {
+  assert.deepEqual([1, 2, 3, null, undefined].map(leastMinutes), [0, 0, 15, 0, 0]);
+  assert.deepEqual(["m1", "m10", "m15", "H", "D"].map((key) => offeredInterval(key, 15)), ["m15", "m15", "m15", "H", "D"]);
+  assert.equal(intervalFor("1d", "D", { day: DAY, least: 15 }), "m15");
+});
+
+test("a period that brought another interval says so, one that did not says nothing", () => {
+  const said = (from, to, period, lang = "ru") => adjustedHint({ from, to, period }, lang);
+  assert.equal(said("D", "m5", "1d"), "Интервал сменился на 5 минут: за день дневных свечей слишком мало");
+  assert.equal(said("D", "m30", "1w"), "Интервал сменился на 30 минут: за неделю дневных свечей слишком мало");
+  assert.equal(said("m5", "m30", "1m"), "Интервал сменился на 30 минут: за месяц таких свечей слишком много");
+  assert.equal(said("m5", "D", "1y"), "Для этого периода включён дневной интервал");
+  assert.equal(said("D", "D", "1y"), null);
+  for (const lang of ["uz", "en"]) assert.doesNotMatch(said("D", "m5", "1d", lang), /[а-я]/i);
+  assert.equal(zoomLimit("m1", "ru"), "На интервале «1 мин» — до 1 недели. Дальше — «1 час» или «День»");
+  assert.equal(zoomLimit("H", "ru"), "На интервале «1 час» — до 3 месяцев. Дальше — «День»");
 });
 
 test("a link names an interval by its key, and an old one without it opens as it did", () => {
@@ -241,7 +271,7 @@ test("the line above the chart says that nobody traded instead of repeating a pr
   const quiet = { ...bar("2026-12-23", 610, 13200), volume: 0, turnover: 0, quiet: true };
   for (const [lang, says] of [["ru", "Сделок не было"], ["uz", "Bitim bo‘lmagan"], ["en", "No trades"]]) {
     const parts = candleParts({ ticker: "URTS", interval: "m1", bar: quiet, previous: 13200, lang });
-    assert.deepEqual(parts.map((p) => p.key), ["ticker", "interval", "time", "close", "quiet"]);
+    assert.deepEqual(parts.map((p) => p.key), ["time", "close", "quiet"]);
     assert.equal(parts.at(-1).text, says);
   }
 });
