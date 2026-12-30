@@ -4,7 +4,7 @@ import { createSession, PACES } from "../frontend/src/features/backtest/sim/sess
 import { SETTINGS } from "./backtest-history.js";
 
 const ACCOUNT = { capital: 1e6, feePct: 0, minFee: null, slippagePct: 0, liquidity: false, participationPct: 10, dividendTaxPct: null };
-const day = (n, rest = {}) => ({ time: null, open: 100 + n, high: 102 + n, low: 99 + n, close: 101 + n, volume: 1e6, level: 3, turnover: 1e8, events: [], ...rest });
+const day = (n, rest = {}) => ({ time: null, open: 100 + n, high: 102 + n, low: 99 + n, close: 101 + n, volume: 1e6, level: 3, turnover: 1e8, typical: 1e8, events: [], ...rest });
 const BUY = { side: "buy", type: "market", unit: "pct", amount: 100 };
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -109,6 +109,40 @@ test("a report or a dividend decided pauses the play and opens its card; without
   other.session.play();
   await other.pass(0);
   assert.deepEqual([other.session.get().playing, other.session.get().card], [true, { days: [1], held: false }]);
+});
+
+test("with the pause off the card goes by itself, for days played and for days pressed", async () => {
+  const { session } = await begun({ days: [day(1, { events: [{ kind: "report", period: "Q2" }] }), day(2), day(3)] });
+  session.prefer({ pauseOnEvents: false });
+  await session.next();
+  assert.deepEqual(session.get().card, { days: [1], held: false });
+});
+
+test("the speed is kept for the next visit", async () => {
+  const store = new Map(), { session } = await begun({ store });
+  session.faster();
+  assert.equal(table({ store }).session.get().pace, 2);
+  store.set("uz_backtest_sim_prefs", JSON.stringify({ pace: 7 }));
+  assert.equal(table({ store }).session.get().pace, 1);
+});
+
+test("a game with trades put away by a new start can be taken back, until the new one is played", async () => {
+  const again = (session) => session.begin({ ticker: null, hidden: true, start: "3y", account: ACCOUNT, settings: SETTINGS });
+  const { session, store } = await begun();
+  assert.equal(await again(session), false, "there was nothing in it to lose");
+  assert.equal(session.back(), false);
+  session.place(BUY);
+  await session.next();
+  const { game } = session.get();
+  assert.equal(await again(session), true);
+  assert.equal(session.get().game.sim.day, 0);
+  assert.equal(session.back(), true);
+  assert.deepEqual([session.get().game, session.get().phase, session.get().playing], [game, "ready", false]);
+  assert.equal(JSON.parse(store.get("uz_backtest_sim")).game.id, game.id);
+  assert.equal(session.back(), false);
+  await again(session);
+  await session.next();
+  assert.equal(session.back(), false);
 });
 
 test("the day a dividend is paid says so only to who gets it, and does not stop the play", async () => {

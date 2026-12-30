@@ -110,13 +110,76 @@ test("§6д: a purchase gathered over days has one stop and one take, for all th
   assert.deepEqual([state.quantity, state.orders.length], [0, 0]);
 });
 
-test("a stop and a take withdrawn while the purchase goes on do not come back; after they fired the rest has its own", () => {
+test("a stop and a take withdrawn while the purchase goes on do not come back", () => {
   const thin = (row) => bar(row, { volume: 1000 }), bought = step(order(start({ liquidity: true }), { unit: "shares", amount: 250, bracket: { stop: 10, take: 20 } }), thin(100));
   const alone = step(cancel(bought, bought.orders.find(({ type }) => type === "stop").id), thin(100));
   assert.deepEqual(alone.orders.map(({ side }) => side), ["buy"]);
-  const fired = run(bought, [bar([100, 125, 100, 100], { volume: 2000 }), thin(100)]);
-  assert.ok(sells(fired).length > 0);
-  assert.equal(fired.orders.filter(({ side }) => side === "sell").reduce((sum, one) => sum + (one.type === "limit" ? one.rest ?? one.amount : 0), 0), fired.quantity);
+});
+
+test("a stop or a take that works ends the purchase it guards, and sells before anything is bought", () => {
+  const thin = (row) => bar(row, { volume: 1000 }), going = run(order(start({ liquidity: true }), { unit: "shares", amount: 1000, bracket: { stop: 10, take: 20 } }), [thin(100), thin(100)]);
+  assert.equal(going.quantity, 200);
+  for (const [row, reason] of [[[85, 85, 85, 85], "stop"], [[125, 125, 125, 125], "take"]]) {
+    const worked = step(going, thin(row));
+    assert.deepEqual([worked.quantity, worked.trades.at(-1).side, worked.trades.at(-1).reason], [100, "sell", reason]);
+    assert.equal(worked.orders.filter(({ side }) => side === "buy").length, 0, "nothing more is bought");
+    assert.ok(worked.effects.some(({ kind, reason: why }) => kind === "ended" && why === reason));
+    assert.deepEqual([step(worked, thin(row)).quantity, step(worked, thin(row)).orders], [0, []]);
+  }
+});
+
+test("§4а: the day's room goes to sales first, whatever was ordered earlier", () => {
+  const thin = (row) => bar(row, { volume: 1000 });
+  let state = step(order(start({ liquidity: true }), { unit: "shares", amount: 100 }), thin(100));
+  state = order(order(state, { unit: "shares", amount: 500 }), { side: "sell" });
+  state = step(state, thin(100));
+  assert.deepEqual([state.quantity, state.trades.at(-1).side], [0, "sell"]);
+});
+
+test("a level the price is already past is told, and counted at the price it will get", () => {
+  const state = run(order(start({ slippagePct: 1 }), { unit: "shares", amount: 100 }), [100]);
+  const at = (side, type, price) => preview(state, { side, type, price, unit: "shares", amount: 10 });
+  for (const [side, type, price, met, expected] of [
+    ["sell", "stop", 130, true, 99], ["sell", "stop", 90, false, 90 * 0.99], ["sell", "limit", 70, true, 100], ["sell", "limit", 110, false, 110],
+    ["buy", "limit", 119, true, 100], ["buy", "limit", 95, false, 95], ["buy", "stop", 90, true, 101], ["buy", "stop", 110, false, 110 * 1.01],
+  ]) {
+    const said = at(side, type, price);
+    assert.equal(said.met, met, `${side} ${type} ${price}`);
+    close(said.price, expected);
+    // The next day at the same price does what was said.
+    if (met) close(step(place(state, { side, type, price, unit: "shares", amount: 10 }), bar(100)).trades.at(-1).price, expected);
+  }
+  assert.equal(preview(state, { side: "buy", type: "market", unit: "pct", amount: 10 }).met, false);
+});
+
+test("a purchase for more than the money is cut to what it buys, and says so", () => {
+  const state = start({ feePct: 1 });
+  const most = Math.floor(1e6 / 101);
+  for (const ticket of [{ unit: "shares", amount: 5e6 }, { unit: "sum", amount: 5e6 }]) {
+    const said = preview(state, { side: "buy", type: "market", ...ticket });
+    assert.deepEqual([said.quantity, said.capped, said.error], [most, true, null]);
+    close(said.spend + said.cashAfter, 1e6);
+    assert.equal(step(place(state, { side: "buy", type: "market", ...ticket }), bar(100)).quantity, most);
+  }
+  assert.equal(preview(state, { side: "buy", type: "market", unit: "pct", amount: 100 }).capped, false);
+  assert.equal(preview(state, { side: "buy", type: "market", unit: "shares", amount: 10 }).capped, false);
+});
+
+test("a purchase over several days that runs out of money says so, not that it was refused", () => {
+  const thin = (row) => bar(row, { volume: 40000 });
+  let state = order(start({ liquidity: true }), { unit: "shares", amount: 9000 });
+  state = run(state, [thin(100), thin(140), thin(140)]);
+  const kinds = state.effects.map(({ kind }) => kind);
+  assert.ok(kinds.includes("short") && !kinds.includes("rejected"), String(kinds));
+  assert.deepEqual(state.orders, []);
+});
+
+test("the stop and take switch needs at least one of the two", () => {
+  const ticket = { side: "buy", type: "market", unit: "pct", amount: 50 };
+  assert.equal(preview(start(), { ...ticket, bracket: { stop: 0, take: null } }).error.code, "bracket");
+  assert.equal(preview(start(), { ...ticket, bracket: { stop: 0, take: 20 } }).error, null);
+  assert.equal(place(start(), { ...ticket, bracket: { stop: 0, take: 0 } }).orders.length, 0);
+  assert.deepEqual(step(order(start(), { bracket: { stop: 0, take: 20 } }), bar(100)).orders.map(({ reason }) => reason), ["take"]);
 });
 
 test("the day a limit filled during, its take waits: the high may have come first", () => {

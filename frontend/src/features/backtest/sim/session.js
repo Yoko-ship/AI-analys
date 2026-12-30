@@ -1,7 +1,7 @@
 // One simulation from its first day to its last: what the reader does and the days the
 // server gives. A day is asked for only when it is due, and never a second one before it has
 // come, so there is no later day on the page; one that comes after a pause is thrown away.
-import { cancel, createSimulation, dividendOf, finish, place, step, withAccount } from "../../../lib/backtest/simulation.js";
+import { cancel, createSimulation, dividendOf, finish, isUntouched, place, step, withAccount } from "../../../lib/backtest/simulation.js";
 import { isDay, readGame, readPrefs, writeGame, writePrefs } from "./keep.js";
 
 /** Milliseconds a day takes at 1×, 2× and 5×. */
@@ -31,14 +31,15 @@ const isNews = ({ kind }) => kind === "report" || kind === "dividend";
 
 /**
  * `ask` = { start(request), next(token) } answers with the server's bodies; `onBegin` runs before
- * a new game takes the place of the old. `get()` is one
- * unchanging snapshot at a time: { phase: "idle" | "starting" | "ready" | "over" | "refused",
+ * a new game takes the place of the old and may give back what puts its own things in place again.
+ * `get()` is one unchanging snapshot at a time: { phase: "idle" | "starting" | "ready" | "over" | "refused",
  * game: { id, setup, hidden, security, dates, token, daysLeft, won, sim }, playing, busy,
  * starting, trouble: { code, during: "start" | "next", playing }, card: { days, held }, pace, prefs }.
  */
 export function createSession({ ask, storage, clock = browserClock, onBegin = () => {} }) {
   let now = { phase: "idle", game: null, playing: false, busy: false, starting: false, trouble: null, card: null, pace: 1, prefs: readPrefs(storage) };
-  let turn = 0, timer = null, askedAt = 0, savedAt = -Infinity, unsaved = false, request = null;
+  now.pace = now.prefs.pace;
+  let turn = 0, timer = null, askedAt = 0, savedAt = -Infinity, unsaved = false, request = null, left = null;
   const readers = new Set(), watchers = new Set();
 
   const set = (change) => { now = { ...now, ...change }; readers.forEach((run) => run()); };
@@ -61,10 +62,11 @@ export function createSession({ ask, storage, clock = browserClock, onBegin = ()
     if (answer.over) { sim = finish(sim); effects = [...effects, ...sim.effects]; }
     const news = (answer.day.events || []).some(isNews);
     const playing = now.playing && !answer.over && !(news && now.prefs.pauseOnEvents);
-    const card = news ? { days: [sim.day], held: now.prefs.pauseOnEvents || !now.playing } : payments.length ? { days: [sim.day], held: false } : now.card?.held ? null : now.card;
+    const card = news ? { days: [sim.day], held: now.prefs.pauseOnEvents } : payments.length ? { days: [sim.day], held: false } : now.card?.held ? null : now.card;
     set({ busy: false, playing, card, trouble: null, phase: answer.over ? "over" : "ready",
       game: { ...game, sim, token: answer.token, daysLeft: answer.days_left, ...(answer.over ? { security: answer.security, dates: answer.dates } : null) } });
     save(playing);
+    left = null;
     watchers.forEach((run) => run({ before, sim, effects }));
   }
 
@@ -102,25 +104,30 @@ export function createSession({ ask, storage, clock = browserClock, onBegin = ()
     return draw();
   }
 
+  /** True when it has put away a game with orders or trades in it: `back()` returns to that one. */
   async function begin(asked) {
     pause();
+    const old = now.game && now.phase === "ready" && !isUntouched(now.game.sim) && !isDead(now.trouble) ? now.game : null;
     const mine = turn;
     request = asked;
     const { account, settings, ...rest } = asked;
     set({ phase: now.game ? now.phase : "starting", busy: true, starting: true, trouble: null, card: null });
     try {
       const answer = await ask.start(rest);
-      if (mine !== turn) return;
+      if (mine !== turn) return false;
       if (!answer.past?.length || !answer.past.every(isDay)) throw Object.assign(new Error("incomplete start"), { status: 503 });
       const sim = createSimulation({ account, settings, past: answer.past });
       games += 1;
-      onBegin();
+      const undo = onBegin();
+      left = old && { game: old, undo };
       set({ phase: "ready", busy: false, starting: false,
         game: { id: `${Date.now().toString(36)}-${games}`, setup: { ticker: rest.ticker ?? null, hidden: rest.hidden, start: rest.start }, hidden: answer.hidden, security: answer.security, dates: null, token: answer.token, daysLeft: answer.days_left, won: false, sim } });
       save();
+      return Boolean(left);
     } catch (error) {
-      if (mine !== turn) return;
+      if (mine !== turn) return false;
       set({ phase: now.game ? now.phase : "refused", busy: false, starting: false, trouble: { code: codeOf(error), during: "start", playing: false } });
+      return false;
     }
   }
 
@@ -144,6 +151,16 @@ export function createSession({ ask, storage, clock = browserClock, onBegin = ()
       return Boolean(game);
     },
     begin, play, pause,
+    back() {
+      if (!left || now.starting) return false;
+      stop();
+      const { game, undo } = left;
+      left = null;
+      undo?.();
+      set({ phase: "ready", game, playing: false, busy: false, trouble: null, card: null });
+      save();
+      return true;
+    },
     toggle: () => (now.playing ? pause() : play()),
     next() {
       if (now.playing) pause();
@@ -155,7 +172,11 @@ export function createSession({ ask, storage, clock = browserClock, onBegin = ()
       if (during === "start") return begin(request);
       return playing ? play() : draw();
     },
-    faster: () => set({ pace: (now.pace + 1) % PACES.length }),
+    faster() {
+      const pace = (now.pace + 1) % PACES.length;
+      set({ pace, prefs: { ...now.prefs, pace } });
+      writePrefs(storage, now.prefs);
+    },
     place: (ticket) => change((sim) => place(sim, ticket)),
     cancel: (id) => change((sim) => cancel(sim, id)),
     refit: (account) => change((sim) => withAccount(sim, account)),

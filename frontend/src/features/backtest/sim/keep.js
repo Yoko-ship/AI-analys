@@ -3,7 +3,7 @@
 const GAME = "uz_backtest_sim", PREFS = "uz_backtest_sim_prefs";
 const VERSION = 1;
 
-export const DEFAULTS = { hidden: true, start: "3y", pick: null, pauseOnEvents: true, goalPct: 25 };
+export const DEFAULTS = { hidden: true, start: "3y", pick: null, pauseOnEvents: true, goalPct: 25, pace: 1 };
 export const STARTS = ["3y", "2y", "1y", "random"];
 export const GOAL = { min: 1, max: 500 };
 
@@ -37,6 +37,7 @@ export function readPrefs(storage) {
     hidden: kept.hidden !== false, pauseOnEvents: kept.pauseOnEvents !== false,
     start: STARTS.includes(kept.start) ? kept.start : DEFAULTS.start, pick: typeof kept.pick === "string" ? kept.pick : null,
     goalPct: kept.goalPct >= GOAL.min && kept.goalPct <= GOAL.max ? kept.goalPct : DEFAULTS.goalPct,
+    pace: [0, 1, 2].includes(kept.pace) ? kept.pace : DEFAULTS.pace,
   };
 }
 export const writePrefs = (storage, prefs) => write(storage, PREFS, prefs);

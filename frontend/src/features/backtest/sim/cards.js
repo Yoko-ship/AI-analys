@@ -16,7 +16,7 @@ function reportCard(event, when, { sim, copy, lang, today }) {
       [events.published, when], [events.period, periodOf(event.period, copy)],
       [incomeName(event.income_kind, copy), sum(event.income, copy, lang)], [events.net, sum(event.net_income, copy, lang)],
       [events.netYoy, percent(event.net_income_yoy, lang), tone(event.net_income_yoy)], [events.incomeYoy, percent(event.income_yoy, lang), tone(event.income_yoy)],
-    ],
+    ].filter(([, value]) => value !== "—"),
     // On a day gone by there is nothing left to decide.
     foot: !today ? null : sim.quantity ? words.held(plain(sim.quantity, lang, 0)) : words.none,
   };
@@ -29,7 +29,7 @@ function dividendCard(event, when, { sim, copy, lang }) {
     type: "dividend", letter: events.dividendLetter, title: words.dividend, rows: [
       [words.decided, when], [events.amount, `${plain(event.amount, lang, 4)} ${copy.sum}`], [events.yield, Number.isFinite(event.yield) ? `${plain(event.yield, lang, 1)}%` : "—"],
     ],
-    foot: got ? say(plain(got.net, lang, 0), plain(got.quantity, lang, 0)) : words.missed,
+    foot: got ? say(plain(got.net, lang, 0), plain(got.quantity, lang, 0)) : words.missed(sim.quantity > 0),
   };
 }
 

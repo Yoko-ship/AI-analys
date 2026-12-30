@@ -13,7 +13,7 @@ import { SETTINGS } from "./backtest-history.js";
 
 const plain = (text) => String(text).replace(/\s/g, " ");
 const ACCOUNT = { capital: 1e6, feePct: 0, minFee: null, slippagePct: 0, liquidity: true, participationPct: 10, dividendTaxPct: null };
-const day = (close, rest = {}) => ({ time: null, open: close, high: close + 1, low: close - 1, close, volume: 1e6, level: 3, turnover: 1e8, events: [], ...rest });
+const day = (close, rest = {}) => ({ time: null, open: close, high: close + 1, low: close - 1, close, volume: 1e6, level: 3, turnover: 1e8, typical: 1e8, events: [], ...rest });
 const simOf = (count = 80, account = {}) => createSimulation({ account: { ...ACCOUNT, ...account }, settings: SETTINGS, past: Array.from({ length: count }, (_, i) => day(100 + (i % 7))) });
 const gameOf = (sim, rest = {}) => ({ id: "g", hidden: true, security: null, dates: null, sim, ...rest });
 const ru = SIM_COPY.ru;
@@ -41,7 +41,7 @@ test("another unit keeps the size of the order", () => {
 test("a stop and a take go with a purchase only, and an empty one is not used", () => {
   const ticket = changeTicket(NEW_TICKET, { bracket: true });
   assert.deepEqual(orderOf(ticket, 100).bracket, { stop: 8, take: 20 });
-  assert.equal(orderOf({ ...ticket, stop: 0, take: 0 }, 100).bracket, null);
+  assert.deepEqual(orderOf({ ...ticket, stop: 0, take: 0 }, 100).bracket, { stop: 0, take: 0 }, "the switch is on with nothing set: the order is not sent");
   assert.equal(orderOf(changeTicket(ticket, { side: "sell" }), 100).bracket, null);
 });
 
@@ -128,7 +128,8 @@ test("a dividend's card tells what is credited, what is still to come and what w
   const paid = step(sim, day(100, { events: [{ kind: "payment", id: 1 }] }));
   assert.equal(foot(gameOf(paid)), "Зачислено +500 сум за 100 шт.");
   assert.equal(foot(gameOf(paid), 2), "Зачислено +500 сум за 100 шт.");
-  assert.equal(foot(gameOf({ ...sim, held: [[0, 0]] })), "Бумаги не было в позиции — дивиденды не получены");
+  assert.equal(foot(gameOf({ ...sim, held: [[0, 0]], quantity: 0 })), "Бумаги не было в позиции — дивиденды не получены");
+  assert.equal(foot(gameOf({ ...sim, held: [[0, 0]], quantity: 100 })), "Бумаги не было в позиции на дату реестра — дивиденды не получены", "bought after that day");
   assert.equal(dividendOf(paid, dividend).paid, true);
 });
 

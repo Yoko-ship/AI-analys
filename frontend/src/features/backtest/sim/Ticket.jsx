@@ -14,13 +14,13 @@ const signed = (value, lang) => `${value > 0 ? "+" : ""}${money(value, lang)}`;
 const toneOf = (value) => (value > 0 ? "is-up" : value < 0 ? "is-down" : "");
 
 function Price() {
-  const { ticket, order, setTicket, sim, words, lang } = useSim(), t = words.ticket;
+  const { ticket, order, figures, setTicket, sim, words, lang } = useSim(), t = words.ticket;
   const id = React.useId(), { side, type } = ticket, { close } = sim.bars.at(-1);
   return (
     <div className="sim-field">
       <label htmlFor={id}>{t.price[type][side]}</label>
       <NumberField id={id} className="is-wide" value={order.price} onChange={(price) => setTicket({ price })} optional grouped min={0} max={1e12} lang={lang} suffix={t.units.sum} data-testid="sim-price" aria-describedby={`${id}-note`} />
-      <p className="bt-hint" id={`${id}-note`} data-testid="sim-price-note">{order.price > 0 ? `${t.toNow(percent((order.price / close - 1) * 100, lang))} · ` : ""}{t.waits[type][side]}</p>
+      <p className="bt-hint" id={`${id}-note`} data-testid="sim-price-note">{order.price > 0 ? `${t.toNow(percent((order.price / close - 1) * 100, lang))} · ` : ""}{figures.met ? t.met : t.waits[type][side]}</p>
     </div>
   );
 }
@@ -73,7 +73,7 @@ function Bracket() {
   return (
     <div>
       <div className="bt-row"><label htmlFor={id}>{t.bracket}</label><input id={id} type="checkbox" role="switch" className="bt-switch" checked={ticket.bracket} onChange={(event) => setTicket({ bracket: event.target.checked })} data-testid="sim-bracket" /></div>
-      <Fold open={ticket.bracket} id={`${id}-fold`}><div className="sim-bracket">{row("stop")}{row("take")}<p className="bt-hint">{t.bracketHint}</p></div></Fold>
+      <Fold open={ticket.bracket} id={`${id}-fold`}><div className="sim-bracket">{row("stop")}{row("take")}<p className="bt-hint">{t.bracketHint(ticket.stop > 0, ticket.take > 0)}</p></div></Fold>
     </div>
   );
 }
@@ -85,7 +85,7 @@ function Figures() {
   const row = (name, value, tone = "", strong = false) => <div className={strong ? "is-total" : ""}><dt>{name}</dt><dd className={tone}>{value}</dd></div>;
   return (
     <dl className="sim-figures" data-testid="sim-figures">
-      {row(type === "market" ? t.atOpen : type === "rsi" ? t.now : t.price, `${plain(price, lang, price < 1 ? 4 : 2)} ${words.ticket.units.sum}`)}
+      {row(type === "market" || figures.met ? t.atOpen : figures.slips ? t.slipped : type === "rsi" ? t.now : t.price, `${plain(price, lang, price < 1 ? 4 : 2)} ${words.ticket.units.sum}`)}
       {row(t.quantity, `${whole(quantity)} ${words.ticket.units.shares}${side === "sell" && sim.quantity ? words.ticket.of(whole(sim.quantity)) : ""}`)}
       {row(t.gross, money(gross, lang))}{row(t.fee, money(fee, lang))}
       {days != null && row(t.days, daysToSellText(days, lang), days > 5 ? "is-warn" : "")}
@@ -98,13 +98,13 @@ function Figures() {
 
 /** The button says what it will do, and what stands under it why it cannot. */
 export function Send() {
-  const { ticket, order, figures: { quantity, error }, words, lang } = useSim(), t = words.ticket;
+  const { ticket, order, figures: { quantity, error, capped }, words, lang } = useSim(), t = words.ticket;
   const { side, type } = ticket, kind = type === "market" ? "" : ` · ${type === "rsi" ? t.kind.rsi(order.above, plain(order.rsi, lang)) : t.kind[type]}`;
   return (
     <div className="sim-send">
-      <button type="submit" form={FORM} className={`bt-button sim-side is-${side}`} disabled={Boolean(error)} aria-describedby={error ? `${FORM}-why` : undefined} data-testid="sim-send">
+      <button type="submit" form={FORM} className={`bt-button sim-side is-${side}`} disabled={Boolean(error)} aria-describedby={error || capped ? `${FORM}-why` : undefined} data-testid="sim-send">
         <Icon name={side === "buy" ? "circle-plus" : "circle-minus"} />{error ? t[side] : `${t.send(side, plain(quantity, lang, 0))}${kind}`}</button>
-      <p className="sim-why" id={`${FORM}-why`} role="status" data-testid="sim-why">{error ? error.text[lang] : ""}</p>
+      <p className="sim-why" id={`${FORM}-why`} role="status" data-testid="sim-why">{error ? error.text[lang] : capped ? t.capped(plain(quantity, lang, 0)) : ""}</p>
     </div>
   );
 }

@@ -32,7 +32,7 @@ export function orderOf(ticket, close) {
     side, type, unit, amount,
     price: isPriced(type) ? ticket.price ?? startPrice(close, side, type) : null,
     above: ticket.above ?? start.above, rsi: ticket.rsi ?? start.rsi,
-    bracket: side === "buy" && bracket && (stop > 0 || take > 0) ? { stop, take } : null,
+    bracket: side === "buy" && bracket ? { stop, take } : null,
   };
 }
 

@@ -5,7 +5,7 @@ const OWN_ARROWS = "[role=menu], [role=toolbar], [role=listbox], [role=tablist]"
 
 /**
  * Space plays and pauses, → gives the next day, B and S open a purchase and a sale (§6д).
- * They belong to the page unless something is typed, a sheet is open or the tour runs. A
+ * They belong to the page unless something is typed (Esc leaves the ticket's field), a sheet is open or the tour runs. A
  * button in focus keeps its own space, but for those of the time.
  */
 export function useKeys({ active, onToggle, onNext, onSide }) {
@@ -13,7 +13,7 @@ export function useKeys({ active, onToggle, onNext, onSide }) {
   run.current = (event) => {
     const { target } = event;
     if (!active || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || document.body.classList.contains("bt-touring")) return;
-    if (target.closest?.(TYPED)) return;
+    if (target.closest?.(TYPED)) { if (event.key === "Escape" && target.closest(".sim-ticket") && !target.closest("[role=dialog]")) target.blur(); return; }
     const button = target.closest?.("button, a, [role=button]");
     const act = {
       Space: button && !button.closest(".sim-controls") ? null : () => { if (!event.repeat) onToggle(); },

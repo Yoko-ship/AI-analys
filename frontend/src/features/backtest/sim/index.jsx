@@ -33,6 +33,7 @@ import { useSimTour } from "./useSimTour.js";
 import "./sim.css";
 
 const NOTHING = [];
+const DOUBLE_MS = 500;
 const focusField = (box) => { const field = box?.querySelector("input"); field?.scrollIntoView({ block: "center" }); field?.focus({ preventScroll: true }); };
 
 /** What is played: the share, or that it is kept secret, and today. */
@@ -91,7 +92,8 @@ const PhoneBar = React.forwardRef(function PhoneBar({ openTicket }, ref) {
  */
 export function Simulation({ address, onAddress, settings, onRetrySettings = null, securities, lang }) {
   const copy = SIM_COPY[lang], words = copy.sim, toast = useToast(), { phone, open, show, hide } = useLayers(), { touring } = useTour();
-  const { state, session, restart, later } = useGame({ address, onAddress, settings, lang });
+  const { state, session, restart: begin, later } = useGame({ address, onAddress, settings, lang });
+  const restart = async () => { if (await begin()) toast(words.setup.restarted, { action: copy.undo, onAction: session.back }); };
   const { game, prefs, phase, trouble } = state, sim = game?.sim || null, close = sim?.bars.at(-1).close;
   const calendar = React.useMemo(() => (game ? calendarOf(game, copy, lang) : null), [game, copy, lang]);
   const [ticket, putTicket] = React.useState(NEW_TICKET), [opened, setOpened] = React.useState(false), [drawing, setDrawing] = React.useState(false);
@@ -102,12 +104,18 @@ export function Simulation({ address, onAddress, settings, onRetrySettings = nul
 
   const setTicket = (change) => putTicket((now) => changeTicket(now, change, figures));
   const whole = (value) => plain(value, lang, 0);
+  const sentLast = React.useRef({ at: -Infinity });
   const send = () => {
-    if (!sim || figures.error || !session.place(order)) return;
+    // The second half of a double press is not another order.
+    const what = `${sim?.day} ${order?.side} ${order?.type}`, at = performance.now();
+    if ((sentLast.current.what === what && at - sentLast.current.at < DOUBLE_MS) || !sim || figures.error || !session.place(order)) return;
+    sentLast.current = { what, at };
     const { side, type } = order;
-    toast(isPriced(type) ? words.sent.priced(words.ticket.types[type], plain(order.price, lang, order.price < 1 ? 4 : 2)) : type === "rsi" ? words.sent.rsi(side, order.above, plain(order.rsi, lang)) : words.sent.market(side, whole(figures.quantity)));
+    toast(figures.met ? words.sent.met(words.ticket.types[type]) : isPriced(type) ? words.sent.priced(words.ticket.types[type], plain(order.price, lang, order.price < 1 ? 4 : 2)) : type === "rsi" ? words.sent.rsi(side, order.above, plain(order.rsi, lang)) : words.sent.market(side, whole(figures.quantity)));
     putTicket(sentTicket);
     if (phone) hide();
+    // The keys of the time work again at once.
+    else if (document.activeElement?.matches("input")) document.activeElement.blur();
   };
   const quickSell = (pct) => { if (session.place({ ...orderOf(NEW_TICKET, close), side: "sell", amount: pct, bracket: null })) toast(words.sent.quick(pct)); };
   const withdraw = ({ id, pair }) => {
@@ -151,10 +159,9 @@ export function Simulation({ address, onAddress, settings, onRetrySettings = nul
                 {phone && <div className="sim-goal-pin">{goal}</div>}
                 <Head goalSlot={phone ? null : goal} drawing={drawing} setDrawing={setDrawing} />
                 <Trouble />
-                {/* Over the chart on a computer, so that the goal is in sight while days are played; under the thumb on a phone. */}
-                {!phone && <Controls />}
+                {/* Over the chart: in sight as soon as the page opens, and with the goal while days are played. */}
+                <Controls />
                 <SimChart key={game.id} drawing={drawing} spotRef={spotRef}><DayCard /></SimChart>
-                {phone && <Controls />}
               </section>
               <Plaques />
               {phone && <div className="bt-card sim-part"><Position ref={positionRef} /></div>}

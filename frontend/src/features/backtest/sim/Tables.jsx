@@ -28,7 +28,7 @@ export function Orders() {
   const priceOf = ({ type, price, above, rsi }) => (type === "rsi" ? <>{t.rsi(above, plain(rsi, lang))}{sim.rsi != null && <small>{t.now(plain(sim.rsi, lang, 0))}</small>}</> : price > 0 && type !== "market" ? priceText(price, lang) : t.atOpen);
   const sizeOf = ({ rest, unit, amount, side }) => (rest != null ? t.rest(plain(rest, lang, 0)) : unit === "shares" ? `${plain(amount, lang, 0)} ${units.shares}`
     : unit === "sum" ? money(amount, lang) : `${plain(amount, lang)}% ${side === "buy" ? t.ofMoney : t.ofPosition}`);
-  const typeOf = ({ type, reason }) => (reason === "take" ? words.history.reasons.take : reason === "stop" ? words.history.stopLoss : words.ticket.types[type]);
+  const typeOf = ({ type, reason, side }) => (reason === "stop" && side === "sell" ? words.history.stopLoss : type === "rsi" ? words.ticket.types.rsi : words.history.reasons[reason || type]);
   return (
     <Table id="sim-orders" title={t.title} none={t.none} empty={!sim.orders.length} head={[...t.head, ""]}>
       {sim.orders.map((order) => (

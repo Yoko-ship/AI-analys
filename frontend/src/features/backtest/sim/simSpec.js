@@ -18,7 +18,8 @@ function priceLines({ quantity, average, orders }, words) {
   const make = (price, color, title) => ({ price, color, title, lineStyle: 2, axisLabelVisible: true });
   return [
     ...(quantity ? [make(average, COLORS.average, words.average)] : []),
-    ...orders.filter(({ price }) => price > 0).map(({ price, type, reason }) => make(price, type === "stop" ? COLORS.down : COLORS.up,
+    // One that has worked and waits only for the day's room is at the market: it has no line.
+    ...orders.filter(({ type, price }) => price > 0 && type !== "market").map(({ price, type, reason }) => make(price, type === "stop" ? COLORS.down : COLORS.up,
       reason === "take" ? words.take : reason === "stop" ? words.stopLoss : type === "stop" ? words.stop : words.limit)),
   ];
 }

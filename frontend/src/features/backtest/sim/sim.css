@@ -55,6 +55,7 @@
 .sim-lot small { display: block; color: var(--muted); font-size: 12px; }
 .sim-lot > .bt-icon { color: var(--accent); }
 .sim-setup > .bt-link { justify-self: start; }
+.sim-setup .bt-inline-note { padding: 8px 12px !important; }
 .sim-keys { padding-top: 10px !important; border-top: 1px solid var(--border); }
 .bt-layer[data-sheet=setup] .bt-sheet-body { padding: 0 2px 12px; }
 
@@ -155,6 +156,7 @@
   .sim-end .bt-button { width: 100%; }
   .sim-bar { gap: 8px; padding-inline: 12px; }
   .sim-bar p { flex: 1 1 0; }
+  .sim-bar p b { white-space: normal; }
   .sim-bar .bt-button { min-width: 82px; padding-inline: 10px; font-weight: 600; }
 }
 @media (max-width: 560px) {

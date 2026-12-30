@@ -11,11 +11,11 @@ const WALK = historyOf(walk(700, 11), { days: DATES, quantity: 2e5 }).candles;
 /** The day `n` of the game (0: the last before the first move), made of a random walk unless `days[n]` says otherwise. */
 function dayOf(n, { days = {}, hidden, base = 200 }) {
   const [date, open, high, low, close, volume] = WALK[base + n];
-  const day = { time: hidden ? null : Date.parse(`${date}T00:00:00Z`) / 1000, open, high, low, close, volume, level: 3, turnover: volume * close, events: [], ...days[n] };
+  const day = { time: hidden ? null : Date.parse(`${date}T00:00:00Z`) / 1000, open, high, low, close, volume, level: 3, turnover: volume * close, typical: volume * close, events: [], ...days[n] };
   return { ...day, events: day.events.map(({ date: _date, ...event }) => (hidden ? { ...event, ...(event.period ? { period: event.period.slice(4).replace("Q4", "FY") } : null) } : { ...event, date })) };
 }
 
-export const flat = (price, rest = {}) => ({ open: price, high: price, low: price, close: price, volume: 1e6, turnover: 1e6 * price, ...rest });
+export const flat = (price, rest = {}) => ({ open: price, high: price, low: price, close: price, volume: 1e6, turnover: 1e6 * price, typical: 1e6 * price, ...rest });
 export const flatDays = (count, price = 100) => Object.fromEntries(Array.from({ length: count + WARM + 1 }, (_, i) => [i - WARM, flat(price)]));
 
 /**

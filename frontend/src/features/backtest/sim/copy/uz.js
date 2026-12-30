@@ -9,13 +9,15 @@ export const uz = {
     price: { limit: { buy: "Bundan qimmatga olmaslik", sell: "Bundan arzonga sotmaslik" }, stop: { buy: "Narx shunga ko‘tarilganda olish", sell: "Narx shunga tushsa sotish" } },
     toNow: (change) => `joriy narxga nisbatan ${change}`,
     waits: { limit: { buy: "pasayishni kutadi", sell: "o‘sishni kutadi" }, stop: { buy: "yorib o‘tishda kirish", sell: "tushishdan himoya" } },
+    met: "narx bu darajaga yetib bo‘lgan: narx qaytmasa, buyurtma keyingi kun ochilishida bajariladi",
+    capped: (n) => `Pul ${n} donaga yetadi`,
     rsiWhen: "RSI(14) qachon", above: "yuqori", below: "past", rsiNow: "Hozir RSI", rsiUnknown: "RSI hali hisoblanmaydi: kunlar kam.",
     rsiRule: "Har kuni yopilishda tekshiriladi, keyingi kuni bajariladi.", rsiMet: "Shart allaqachon bajarilgan: buyurtma keyingi kun ochilishida bajariladi.",
     rsiThin: "Qog‘oz kam savdo qilinadi, RSI aldashi mumkin",
     amount: "Miqdor", units: { pct: "%", shares: "dona", sum: "so‘m" }, unit: "Miqdor nimada", quick: "Ulush",
     bracket: "Xaridga stop-loss va teyk-profit", stop: "Stop-loss", take: "Teyk-profit",
-    bracketHint: "Bajarilgach, olingan miqdorga ikkita buyurtma qo‘yiladi: biri ishlasa, ikkinchisi olinadi.",
-    row: { price: "Narx", atOpen: "Narx ≈ (ertaga ochilishda)", now: "Hozirgi narx", quantity: "Miqdor", gross: "Summa", fee: "Komissiya", days: "Taxminiy bajarilish muddati",
+    bracketHint: (stop, take) => (stop && take ? "Bajarilgach, olingan miqdorga ikkita buyurtma qo‘yiladi: biri ishlasa, ikkinchisi olinadi." : stop || take ? `Bajarilgach, olingan miqdorga ${stop ? "stop-loss" : "teyk-profit"} qo‘yiladi.` : "Ikkisidan kamida bittasini kiriting."),
+    row: { price: "Narx", atOpen: "Narx ≈ (ertaga ochilishda)", now: "Hozirgi narx", slipped: "Narx ≈ (sirpanish bilan)", quantity: "Miqdor", gross: "Summa", fee: "Komissiya", days: "Taxminiy bajarilish muddati",
       spend: "Yechiladi", left: "Pul qoladi", receive: "Olasiz", fix: "Qayd etasiz", rest: "Pozitsiyada qoladi" },
     of: (n) => ` / ${n}`,
     send: (side, n) => `${n} dona ${side === "buy" ? "sotib olish" : "sotish"}`,
@@ -25,6 +27,7 @@ export const uz = {
   sent: {
     market: (side, n) => `Buyurtma qabul qilindi: ${n} dona ${sides[side]} — keyingi kun ochilishida bajariladi`,
     priced: (type, price) => `«${type}» buyurtmasi ${price} so‘mga qo‘yildi — narxni kutadi`,
+    met: (type) => `«${type}» buyurtmasi qabul qilindi: narx darajaga yetgan, keyingi kun ochilishida bajariladi`,
     rsi: (side, above, level) => `Buyurtma qabul qilindi: ${compared(above, level)} ${sides[side]}`,
     quick: (pct) => (pct === 100 ? "Butun pozitsiyani sotish — keyingi kun ochilishida" : `Pozitsiyaning ${pct}% ini sotish — keyingi kun ochilishida`),
     cancelled: "Buyurtma bekor qilindi", cancelledPair: "Stop va teyk bekor qilindi",
@@ -33,6 +36,7 @@ export const uz = {
     triggered: (now, side, above, level) => `RSI ${now}: «${compared(above, level)} ${sides[side]}» buyurtmasi ishladi.`,
     partial: (side, n, of, pct) => `${of} donadan ${n} tasi ${side === "buy" ? "olindi" : "sotildi"}: bir kunda hajmning ${pct}% idan ko‘p olib bo‘lmaydi. Qolgani keyingi kunlarda bajariladi.`,
     rejected: (side) => `Buyurtma bajarilmadi: ${side === "buy" ? "pul yetarli emas" : "qog‘oz yo‘q"}.`,
+    short: "Pul tugadi: xarid buyurtmasining qoldig‘i olindi.", ended: (take) => `${take ? "Teyk-profit" : "Stop-loss"} ishladi: xaridning qoldig‘i olindi.`,
     goal: (sum) => `Maqsadga erishildi: ${sum}`,
   },
   position: {
@@ -43,7 +47,7 @@ export const uz = {
   setup: {
     title: "Qog‘oz va hisob", hidden: "Qog‘oz va sanalarni oxirigacha yashirish", lot: "Tasodifiy qog‘oz", lotNote: "Uni sayt tanlaydi, oxirida bilib olasiz", chosen: "Qog‘ozni o‘zim tanlayman", toLot: "Tasodifiysini qaytarish",
     pause: "Hisobot va dividendlarda pauza", start: "Boshlash", starts: { "3y": "3 yil", "2y": "2 yil", "1y": "1 yil", random: "Tasodifiy" },
-    goal: "Maqsad: ishlab topish", restart: "Qaytadan boshlash", later: "Yangi shartlar «Qaytadan boshlash»dan keyin amal qiladi.",
+    goal: "Maqsad: ishlab topish", restart: "Qaytadan boshlash", restarted: "Yangi simulyatsiya boshlandi", later: "Yangi shartlar «Qaytadan boshlash»dan keyin amal qiladi.",
     summary: (security, capital) => `${security} · ${capital}`, hiddenShort: "yashirilgan",
     keys: "Tugmalar: probel — pauza, → — keyingi kun, B / S — olish / sotish, Enter — buyurtmani yuborish.",
     virtual: "Pul virtual, brokerlarga hech narsa yuborilmaydi.",
@@ -71,7 +75,7 @@ export const uz = {
   },
   card: {
     report: "NSBU hisoboti chiqdi", dividend: "Dividendlar", paid: "Dividendlar tushdi", decided: "Qaror qabul qilindi", held: (n) => `Sizda ${n} dona bor. Ushlash yoki sotishni hal qiling`, none: "Pozitsiya yo‘q",
-    credited: (sum, n) => `${n} dona uchun +${sum} so‘m tushdi`, coming: (sum, n) => `${n} dona uchun +${sum} so‘m to‘lov kuni tushadi`, missed: "Qog‘oz pozitsiyada bo‘lmagan — dividend olinmadi", go: "Davom etish",
+    credited: (sum, n) => `${n} dona uchun +${sum} so‘m tushdi`, coming: (sum, n) => `${n} dona uchun +${sum} so‘m to‘lov kuni tushadi`, missed: (now) => `${now ? "Reyestr sanasida qog‘oz" : "Qog‘oz"} pozitsiyada bo‘lmagan — dividend olinmadi`, go: "Davom etish",
   },
   end: {
     title: "Simulyatsiya tugadi", was: "Bu qog‘oz:", mine: "Sizning natijangiz", hold: "Sotib olib ushlash", strategy: "SMA 20/50 strategiyasi", counting: "hisoblanmoqda…", unknown: "hisoblab bo‘lmadi", again: "Qayta urinish",

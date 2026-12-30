@@ -9,13 +9,15 @@ export const en = {
     price: { limit: { buy: "Buy at no more than", sell: "Sell at no less than" }, stop: { buy: "Buy when the price rises to", sell: "Sell if the price falls to" } },
     toNow: (change) => `${change} from the current price`,
     waits: { limit: { buy: "waits for a fall", sell: "waits for a rise" }, stop: { buy: "enters on a breakout", sell: "protects from a fall" } },
+    met: "the price is already past this level: the order fills at the next day’s open unless the price comes back",
+    capped: (n) => `The money buys ${n} sh`,
     rsiWhen: "When RSI(14) is", above: "above", below: "below", rsiNow: "RSI is now", rsiUnknown: "RSI cannot be counted yet: too few days.",
     rsiRule: "Checked at every close, filled the next day.", rsiMet: "The condition is already met: the order fills at the next day’s open.",
     rsiThin: "This security is rarely traded, RSI may mislead",
     amount: "Amount", units: { pct: "%", shares: "sh", sum: "UZS" }, unit: "Unit of the amount", quick: "Share",
     bracket: "Stop-loss and take-profit with the purchase", stop: "Stop-loss", take: "Take-profit",
-    bracketHint: "Once filled, two orders are placed for what was bought: when one works, the other is withdrawn.",
-    row: { price: "Price", atOpen: "Price ≈ (at tomorrow’s open)", now: "Price now", quantity: "Quantity", gross: "Sum", fee: "Fee", days: "Fills in about",
+    bracketHint: (stop, take) => (stop && take ? "Once filled, two orders are placed for what was bought: when one works, the other is withdrawn." : stop || take ? `Once filled, a ${stop ? "stop-loss" : "take-profit"} is placed for what was bought.` : "Enter at least one of the two."),
+    row: { price: "Price", atOpen: "Price ≈ (at tomorrow’s open)", now: "Price now", slipped: "Price ≈ (with slippage)", quantity: "Quantity", gross: "Sum", fee: "Fee", days: "Fills in about",
       spend: "You pay", left: "Money left", receive: "You receive", fix: "You lock in", rest: "Left in the position" },
     of: (n) => ` of ${n}`,
     send: (side, n) => `${side === "buy" ? "Buy" : "Sell"} ${n} sh`,
@@ -25,6 +27,7 @@ export const en = {
   sent: {
     market: (side, n) => `Order accepted: ${sides[side]} ${n} sh — fills at the next day’s open`,
     priced: (type, price) => `${type} order placed at ${price} UZS — waiting for the price`,
+    met: (type) => `${type} order accepted: the level is already reached, it fills at the next day’s open`,
     rsi: (side, above, level) => `Order accepted: ${sides[side]} when RSI is ${compared(above)} ${level}`,
     quick: (pct) => (pct === 100 ? "Sell the whole position — at the next day’s open" : `Sell ${pct}% of the position — at the next day’s open`),
     cancelled: "Order cancelled", cancelledPair: "Stop and take cancelled",
@@ -33,6 +36,7 @@ export const en = {
     triggered: (now, side, above, level) => `RSI ${now}: the order “${sides[side]} when RSI is ${compared(above)} ${level}” has worked.`,
     partial: (side, n, of, pct) => `${side === "buy" ? "Bought" : "Sold"} ${n} of ${of} sh: no more than ${pct}% of a day’s volume can be taken. The rest fills over the next days.`,
     rejected: (side) => `The order was not filled: ${side === "buy" ? "not enough money" : "no shares"}.`,
+    short: "The money has run out: the rest of the purchase is withdrawn.", ended: (take) => `The ${take ? "take-profit" : "stop-loss"} worked: the rest of the purchase is withdrawn.`,
     goal: (sum) => `Goal reached: ${sum}`,
   },
   position: {
@@ -43,7 +47,7 @@ export const en = {
   setup: {
     title: "Security and account", hidden: "Hide the security and dates until the end", lot: "A random security", lotNote: "The site picks it, you learn it at the end", chosen: "Choose the security myself", toLot: "Back to a random one",
     pause: "Pause on reports and dividends", start: "Start from", starts: { "3y": "3 years", "2y": "2 years", "1y": "1 year", random: "Random" },
-    goal: "Goal: to earn", restart: "Start over", later: "The new settings apply after “Start over”.",
+    goal: "Goal: to earn", restart: "Start over", restarted: "A new simulation has started", later: "The new settings apply after “Start over”.",
     summary: (security, capital) => `${security} · ${capital}`, hiddenShort: "hidden",
     keys: "Keys: space pauses, → is the next day, B / S buy / sell, Enter sends the order.",
     virtual: "The money is virtual, nothing is sent to brokers.",
@@ -71,7 +75,7 @@ export const en = {
   },
   card: {
     report: "An NSBU report is out", dividend: "Dividends", paid: "Dividends credited", decided: "Decided", held: (n) => `You have ${n} sh. Decide whether to hold or sell`, none: "No position",
-    credited: (sum, n) => `+${sum} UZS credited for ${n} sh`, coming: (sum, n) => `+${sum} UZS for ${n} sh arrives on the payment day`, missed: "The share was not in the position — no dividends received", go: "Continue",
+    credited: (sum, n) => `+${sum} UZS credited for ${n} sh`, coming: (sum, n) => `+${sum} UZS for ${n} sh arrives on the payment day`, missed: (now) => `The share was not in the position${now ? " on the record date" : ""} — no dividends received`, go: "Continue",
   },
   end: {
     title: "The simulation is over", was: "It was", mine: "Your result", hold: "Buy and hold", strategy: "SMA 20/50 strategy", counting: "counting…", unknown: "could not be counted", again: "Try again",

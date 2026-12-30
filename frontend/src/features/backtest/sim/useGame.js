@@ -1,7 +1,7 @@
 import React from "react";
 import { DEFAULT_ACCOUNT } from "../../../lib/backtest/address.js";
 import { isUntouched } from "../../../lib/backtest/simulation.js";
-import { saveDrawings } from "../../../lib/chartDrawings.js";
+import { readDrawings, saveDrawings } from "../../../lib/chartDrawings.js";
 import { readJson } from "../data/api.js";
 import { accountOf } from "../model/state.js";
 import { createSession } from "./session.js";
@@ -28,7 +28,7 @@ export function useGame({ address, onAddress, settings, lang }) {
   speech.current = lang;
   page.current = { address, onAddress, settings };
   const asked = React.useRef(null);
-  const [session] = React.useState(() => createSession({ ask: askOf(speech), storage: browserStorage(), onBegin: () => saveDrawings(DRAWINGS, []) }));
+  const [session] = React.useState(() => createSession({ ask: askOf(speech), storage: browserStorage(), onBegin: () => { const items = readDrawings(DRAWINGS); saveDrawings(DRAWINGS, []); return () => saveDrawings(DRAWINGS, items); } }));
   const state = React.useSyncExternalStore(session.subscribe, session.get);
   const { game, prefs } = state;
 

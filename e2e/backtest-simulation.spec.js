@@ -225,6 +225,8 @@ test("at 5× with a trade every few days the goal ends as «Зафиксиров
 });
 
 test("the money flies to the goal, and with less motion the number is there at once", async ({ page }) => {
+  // Tall enough for the position to be in sight: a plaque flies only between things that are seen.
+  await page.setViewportSize({ width: 1280, height: 950 });
   await simulationApi(page, { days: { ...flatDays(20), 2: flat(120), 3: flat(120), 4: flat(120) } });
   await openSimulation(page, FREE);
   await send(page);
@@ -254,6 +256,51 @@ test("the goal is changed in the middle and nothing starts anew", async ({ page 
   await expect(page.getByTestId("sim-goal")).toContainText("цель 500 тыс сум");
   expect(await dayNow(page)).toBe(1);
   expect(api.starts).toHaveLength(1);
+});
+
+test("the ticket says what will really happen: a level already passed, more than the money, a guard not set", async ({ page }) => {
+  await simulationApi(page, { days: flatDays(20) });
+  await openSimulation(page, FREE);
+  await page.locator(".sim-amount [data-value=shares]").click();
+  await page.getByTestId("sim-amount").fill("5000000");
+  await expect(page.getByTestId("sim-why")).toHaveText("Денег хватит на 10\u00a0000 шт");
+  await expect(page.getByTestId("sim-send")).toBeEnabled();
+  await page.getByTestId("sim-amount").fill("100");
+  await expect(page.getByTestId("sim-why")).toBeEmpty();
+  await page.getByTestId("sim-bracket").check();
+  await page.getByTestId("sim-stop").fill("");
+  await expect(page.locator(".sim-bracket")).toContainText("выставится тейк-профит");
+  await page.getByTestId("sim-take").fill("");
+  await expect(page.getByTestId("sim-why")).toHaveText("Укажите стоп-лосс или тейк-профит");
+  await expect(page.getByTestId("sim-send")).toBeDisabled();
+  await page.getByTestId("sim-bracket").uncheck();
+  await page.getByTestId("sim-send").dblclick();
+  await expect(orders(page)).toHaveCount(1);
+  await nextDay(page);
+  await side(page, "sell");
+  await type(page, "stop");
+  await page.getByTestId("sim-price").fill("130");
+  await expect(page.getByTestId("sim-price-note")).toContainText("цена уже достигла этого уровня");
+  expect(await text(page, "sim-figures")).toMatch(/Цена ≈ \(по открытию завтра\)\s+100 сум/);
+  await send(page);
+  await expect(page.getByTestId("bt-toast")).toContainText("уровень уже достигнут");
+  await nextDay(page);
+  await expect(trades(page).first()).toContainText("Продажа");
+});
+
+test("«Начать заново» in the middle can be taken back", async ({ page }) => {
+  await simulationApi(page, { days: flatDays(20) });
+  await openSimulation(page, FREE);
+  await send(page);
+  await nextDay(page, 2);
+  const before = await text(page, "sim-history");
+  await page.getByTestId("sim-setup-open").click();
+  await page.getByTestId("sim-restart").click();
+  await expect.poll(() => dayNow(page)).toBe(0);
+  await page.getByTestId("bt-toast").getByRole("button", { name: "Вернуть" }).click();
+  await expect.poll(() => dayNow(page)).toBe(2);
+  expect(await text(page, "sim-history")).toBe(before);
+  await nextDay(page);
 });
 
 test("the keys: space, the arrow, B and S; not while typing", async ({ page }) => {

@@ -45,7 +45,7 @@ Money in сум, times ISO, prices restated onto today's share.
   by lot. 404; 422 `{detail:{code:"short"|"thin"}}`.
 - `GET /api/backtest/simulation/next?token=` → `{ok, token, day:<day>, days_left, over}`; with the last
   day `over:true`, `token:null` and `security, start, end, dates` (of every day given). A day is what
-  `simulation.js` takes; `time` is null in the hidden mode. The token is sealed, lives 30 days and can be
+  `simulation.js` takes: `turnover` is the day's own, `typical` what usually changes hands (§4а); `time` is null in the hidden mode. The token is sealed, lives 30 days and can be
   used again: the first one starts the same simulation anew. 400 `restart`; 409 `restated` (a split since).
   Nothing in an answer reveals a later day, and in hidden mode neither the security nor the dates (§6д, check 9).
 - `GET|PUT /api/chart-drawings/{ticker}` → `{ok, items, revision}`; `GET|PUT /api/chart-settings`
