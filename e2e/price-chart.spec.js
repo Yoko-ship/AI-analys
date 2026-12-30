@@ -530,6 +530,33 @@ for (const width of [360, 390, 768, 1000, 1280, 1440]) for (const theme of ["lig
   });
 }
 
+for (const height of [640, 844]) {
+  test(`on a phone ${height}px high what is said of a drawing, its colours and «Удалить» are on the screen`, async ({ browser, baseURL }) => {
+    const context = await browser.newContext({ baseURL, viewport: { width: 360, height }, hasTouch: true, isMobile: true, reducedMotion: "reduce" });
+    const page = await context.newPage();
+    await open(page, "/company/UZTL", { events: false });
+    const status = page.getByTestId("drawing-status"), chart = canvas(page);
+    const draw = async () => {
+      await menu(page, "draw").tap();
+      await page.getByTestId("draw-tool-trend").tap();
+      await expect(status).toBeInViewport({ ratio: 0.99 });
+      const box = await chart.boundingBox();
+      for (const [x, y] of [[0.3, 0.3], [0.6, 0.4]]) await page.touchscreen.tap(box.x + box.width * x, box.y + box.height * y);
+      await expect(chart).toHaveAttribute("data-selected-drawing", /./);
+      await expect(status).toBeInViewport({ ratio: 0.99 });
+      await status.getByRole("button", { name: "Удалить" }).tap();
+      await expect(chart).toHaveAttribute("data-drawings", "0");
+    };
+    // The toolbar right under the header of the site.
+    await menu(page, "draw").evaluate((button) => scrollBy(0, button.getBoundingClientRect().top - 70));
+    await draw();
+    await page.getByTestId("chart-full").tap();
+    await expect(page.getByTestId("price-chart")).toHaveClass(/is-full/);
+    await draw();
+    await context.close();
+  });
+}
+
 test("on a phone the order is chart, periods, strategy, figures, lists; six rows and «Показать все»", async ({ browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const page = await context.newPage();

@@ -942,8 +942,19 @@ export default function LwCanvas({
   React.useEffect(() => {
     const chart = chartRef.current;
     if (!chart || !focus) return;
-    try { chart.timeScale().setVisibleRange({ from: focus.from, to: focus.to }); } catch { /* outside the data */ }
-  }, [focus]);
+    if (!exploring) {
+      try { chart.timeScale().setVisibleRange({ from: focus.from, to: focus.to }); } catch { /* outside the data */ }
+      return;
+    }
+    // Set like any other range: a rebuild or an opening on its way would take back one it does not know of.
+    const data = specRef.current?.series.find((item) => item.key === specRef.current.main)?.data || [];
+    const from = data.findIndex((bar) => bar.time >= focus.from), to = data.findLastIndex((bar) => bar.time <= focus.to);
+    if (from < 0 || to < from) return;
+    settle();
+    openingRef.current = 0;
+    homeRef.current = toLastRef.current = false;
+    setRange({ from, to });
+  }, [focus, exploring, settle, setRange]);
 
   React.useImperativeHandle(explore?.controls, () => ({
     // The button leaves with the walk it starts; the keyboard goes back to the chart.

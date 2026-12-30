@@ -338,10 +338,10 @@ export function PriceChart({ ticker, name, history, loading, failed = false, onR
       {!failed && (
         <div className="pc-foot">
           <ChartPeriods returns={returns} active={price.active} onPick={pickPeriod} hintFor={price.periodHint} ticker={ticker} lang={lang} />
-          {/* On a phone it would cover the very drawing it speaks of. */}
-          {phone && <DrawingStatus drawings={drawings} lang={lang} />}
         </div>
       )}
+      {/* On the chart of a phone it would cover the very drawing it speaks of. */}
+      {phone && !failed && <DrawingStatus drawings={drawings} lang={lang} />}
       {phone && !isFull && strategy}
 
       {!isFull && (
