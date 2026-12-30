@@ -47,9 +47,11 @@ export function ChartCard() {
       <Head />
       <Notes />
       <div className="bt-tools">
-        <IntervalPeriod /><Indicators /><span className="bt-gap" />
-        <button type="button" className="bt-tool is-iconic" aria-label={copy.draw.aria} title={copy.draw.aria} aria-pressed={drawing} data-testid="bt-draw" disabled={!bars.length} onClick={() => setDrawing(!drawing)}><Icon name="pencil" size={17} /><span>{copy.draw.open}</span></button>
-        <Share />
+        <IntervalPeriod /><Indicators />
+        <span className="bt-tools-end">
+          <button type="button" className="bt-tool is-iconic" aria-label={copy.draw.aria} title={copy.draw.aria} aria-pressed={drawing} data-testid="bt-draw" disabled={!bars.length} onClick={() => setDrawing(!drawing)}><Icon name="pencil" size={17} /><span>{copy.draw.open}</span></button>
+          <Share />
+        </span>
       </div>
       {hours && minutes.since && <p className="bt-hint bt-minutes" data-testid="bt-minutes">{copy.time.minutes(dayText(minutes.since))}</p>}
       {bars.length > 0 ? (
