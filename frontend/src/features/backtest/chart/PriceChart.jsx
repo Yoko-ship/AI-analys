@@ -72,12 +72,12 @@ export function PriceChart({ onHover, onZoom, resetToken, onReset, drawing }) {
   return (
     <>
       <div className={`bt-stage cdt-frame ${phone ? "is-compact" : ""}`} ref={drawings.rootRef} {...drawings.attributes}>
-        {drawing && <ChartDrawingTools drawings={drawings} compact={phone} lang={lang} colors={DRAWING_COLORS} shortcuts={DRAWING_KEYS} />}
+        {drawing && <ChartDrawingTools drawings={drawings} compact={phone} lang={lang} shortcuts={DRAWING_KEYS} />}
         <div className="cdt-stage" ref={stage} data-testid="bt-chart" data-markers={spec.series[0].markers.length}>
           <LwCanvas spec={spec} height={height} lang={lang} viewKey={viewKey} initialView={view} resetToken={resetToken} explore={explore} drawing={drawings.canvas} pan={!drawings.state.tool}
             aria-label={copy.chart.label(state.ticker)} onHover={(point) => onHover(point ? point.index : null)} onRange={onRange}
             overlay={events.length ? (layout) => <EventBadges events={events} layout={layout} /> : null} />
-          <DrawingStatus drawings={drawings} lang={lang} />
+          <DrawingStatus drawings={drawings} lang={lang} colors={DRAWING_COLORS} />
           <DrawingText drawings={drawings} lang={lang} />
         </div>
       </div>
