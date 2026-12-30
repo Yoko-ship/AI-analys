@@ -119,10 +119,10 @@ def _events(days: Days, at: int, start: int, hidden: bool) -> list[dict[str, Any
 
 
 def _day(days: Days, at: int, start: int, hidden: bool, measured: bool = True) -> dict[str, Any]:
-    day, opened, high, low, close, volume = days.candles[at][:6]
+    day, opened, high, low, close, volume, turnover = days.candles[at][:7]
     known = liquidity.level_at(days.candles, days.market_days, day) if measured else {'level': None, 'turnover': None}
     return {'time': None if hidden else _seconds(day), 'open': opened, 'high': high, 'low': low, 'close': close, 'volume': volume,
-            'level': known['level'], 'turnover': known['turnover'], 'events': _events(days, at, start, hidden)}
+            'turnover': turnover, 'level': known['level'], 'typical': known['turnover'], 'events': _events(days, at, start, hidden)}
 
 
 # ---- starting

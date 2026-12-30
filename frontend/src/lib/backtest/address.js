@@ -19,6 +19,7 @@ const templateStrategy = (id) => ({ ...NO_RULES, ...NO_RISK, ...templateById(id)
 export const ADDRESS_DEFAULTS = () => ({
   ticker: null, mode: "backtest", from: null, interval: "D", period: DEFAULT_PERIOD.D, template: FIRST_TEMPLATE,
   strategy: templateStrategy(FIRST_TEMPLATE), account: { ...DEFAULT_ACCOUNT }, indicators: [...DEFAULT_INDICATORS],
+  misread: false,
 });
 
 // Address keys: the setting, its least and its greatest value. `empty`: may be left blank.
@@ -75,26 +76,30 @@ function operandIn(text) {
   return { id, params };
 }
 
-function rulesIn(texts) {
+function rulesIn(texts, most = MAX_RULES) {
   return texts.flatMap((text) => {
     const [left, op, right] = text.split("-");
     const rule = { left: operandIn(left), op, right: operandIn(right) };
     return rule.left && rule.left.id !== "num" && rule.right && Object.hasOwn(OPERATORS, op) ? [rule] : [];
-  }).slice(0, MAX_RULES);
+  }).slice(0, most);
 }
 
 // ---- reading
 
 function strategyIn(query) {
   const named = query.has("s") ? templateById(query.get("s")) : null;
-  const own = query.has("b") || query.has("x") || query.has("s");
+  const given = [...query.getAll("b"), ...query.getAll("x")].filter(Boolean), rules = { buy: rulesIn(query.getAll("b")), sell: rulesIn(query.getAll("x")) };
+  const read = rulesIn(given, Infinity).length, own = (query.has("b") || query.has("x")) && (read > 0 || !given.length);
   const template = named ? named.id : own ? null : FIRST_TEMPLATE;
+  const misread = read < given.length || (query.has("s") && !named);
   const strategy = templateStrategy(template);
-  for (const [key, places] of Object.entries(SHORT[template] || {})) if (query.has(key)) setShort(strategy, places, query.get(key));
-  if (query.has("b") || query.has("x")) Object.assign(strategy, NO_RULES, { buy: rulesIn(query.getAll("b")), sell: rulesIn(query.getAll("x")) });
+  // The numbers beside an unknown name were for that strategy.
+  const shorts = query.has("s") && !named ? {} : SHORT[template] || {};
+  for (const [key, places] of Object.entries(shorts)) if (query.has(key)) setShort(strategy, places, query.get(key));
+  if (own) Object.assign(strategy, NO_RULES, rules);
   for (const [key, mode] of [["bm", "buyMode"], ["xm", "sellMode"]]) if (query.has(key)) strategy[mode] = query.get(key) === "any" ? "any" : "all";
   for (const [key, [name, least, most]] of Object.entries(RISK_KEYS)) strategy[name] = within(query.get(key), least, most) ?? 0;
-  return { template, strategy };
+  return { template, strategy, misread };
 }
 
 function accountIn(query) {
@@ -112,7 +117,8 @@ function accountIn(query) {
  * The page's settings from location.search: { ticker, mode: "backtest" | "sim", from,
  * interval, period, template (null for rules of one's own), strategy, account, indicators }.
  * `account.dividendTaxPct` is undefined where the link does not name it: the site's
- * setting applies then; null is a tax left empty on purpose.
+ * setting applies then; null is a tax left empty on purpose. `misread`: the address names
+ * a strategy or rules that are not known; with nothing of them read, the first template is there.
  */
 export function readAddress(search) {
   const query = new URLSearchParams(search);

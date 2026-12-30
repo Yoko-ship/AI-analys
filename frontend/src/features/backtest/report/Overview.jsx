@@ -5,7 +5,7 @@ import { intervalMinutes } from "../../../lib/chartIntervals.js";
 import { useBacktest } from "../Context.jsx";
 import { Fold, LevelBars } from "../ui/Choice.jsx";
 import { Icon } from "../ui/Icon.jsx";
-import { amount, chartAxis, dateText, duration, money, percent, plain, result, share, signedMoney, size } from "../model/format.js";
+import { amount, dateText, duration, money, percent, plain, result, share, signedMoney, size } from "../model/format.js";
 import { tone } from "./tone.js";
 
 const same = (a, b) => Math.abs(a - b) < 0.05;                // what is written alike is not «лучше»
@@ -65,11 +65,10 @@ function Capital() {
       ],
     };
   }, [set, run, copy, lang]);
-  const axis = React.useMemo(() => chartAxis(set.bars.map((bar) => bar.time), lang, { hours: Boolean(intervalMinutes(set.interval)) }), [set, lang]);
   return (
     <figure className="bt-capital">
       <figcaption className="bt-legend"><span><i style={{ background: CAPITAL }} />{copy.kpi.equity}</span><span><i className="is-dashed" />{copy.kpi.hold}</span></figcaption>
-      <LwCanvas spec={spec} height={330} lang={lang} axis={axis} viewKey={`${state.ticker}|${set.interval}|${set.period}`} aria-label={copy.kpi.equity} role="img" data-testid="bt-equity" />
+      <LwCanvas spec={spec} height={330} lang={lang} viewKey={`${state.ticker}|${set.interval}|${set.period}`} aria-label={copy.kpi.equity} role="img" data-testid="bt-equity" />
     </figure>
   );
 }

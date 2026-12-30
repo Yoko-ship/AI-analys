@@ -109,7 +109,7 @@ def test_no_answer_tells_what_is_still_to_come(client):
     begun = begin(client, ticker='AAAA', hidden=False, start='1y')
     first = following(client, begun['token']).json()
     assert set(first) == {'ok', 'token', 'day', 'days_left', 'over'}
-    assert set(first['day']) == {'time', 'open', 'high', 'low', 'close', 'volume', 'level', 'turnover', 'events'}
+    assert set(first['day']) == {'time', 'open', 'high', 'low', 'close', 'volume', 'level', 'turnover', 'typical', 'events'}
     # The same day comes out of a market that knows nothing after it.
     after = date.fromtimestamp(first['day']['time'] - 6 * 3600) + timedelta(days=2)
     conn = get_catalog_conn()
@@ -118,6 +118,16 @@ def test_no_answer_tells_what_is_still_to_come(client):
     conn.close()
     prepared.clear()
     assert following(client, begun['token']).json()['day'] == first['day']
+
+
+def test_a_day_has_its_own_turnover_and_beside_it_what_usually_changes_hands(client):
+    begun = begin(client, ticker='AAAA', hidden=False, start='1y')
+    history = client.get('/api/backtest/history/AAAA').json()['candles']
+    day = following(client, begun['token']).json()['day']
+    at = next(i for i, candle in enumerate(history) if candle[1:6] == [day[k] for k in ('open', 'high', 'low', 'close', 'volume')])
+    assert [d['turnover'] for d in begun['past'][-5:]] == [candle[6] for candle in history[at - 5:at]]
+    assert day['turnover'] == history[at][6]
+    assert 0 < day['typical'] < day['turnover']
 
 
 def test_a_hidden_simulation_names_neither_the_share_nor_a_date(client):

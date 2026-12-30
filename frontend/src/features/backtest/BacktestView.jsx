@@ -80,7 +80,10 @@ function Screen({ lang, copy, apiFetch, userId, onSignIn, logos }) {
     if (first) act({ type: "ticker", ticker: first.ticker });
   }, [state.ticker, items, act]);
   const simulating = state.mode === "sim";
-  const onAddress = React.useCallback((patch) => { if (patch.ticker) act({ type: "ticker", ticker: patch.ticker }); }, [act]);
+  const onAddress = React.useCallback(({ ticker, account = {} }) => {
+    if (ticker) act({ type: "ticker", ticker });
+    for (const [key, value] of Object.entries(account)) act({ type: "account", key, value });
+  }, [act]);
   return (
     <main className="bt-page" data-testid="bt-page" data-uzt-skip="">
       <header className="bt-head">
@@ -93,7 +96,7 @@ function Screen({ lang, copy, apiFetch, userId, onSignIn, logos }) {
       </header>
       {simulating ? (
         <React.Suspense fallback={<div className="bt-card bt-wait" role="status"><i aria-hidden="true" />{copy.mode.loading}</div>}>
-          <Simulation address={state} onAddress={onAddress} settings={settings.data} securities={securities.data?.items || null} lang={lang} signedIn={Boolean(userId)} apiFetch={apiFetch} />
+          <Simulation address={state} onAddress={onAddress} settings={settings.data} onRetrySettings={settings.failed ? settings.retry : null} securities={securities.data?.items || null} lang={lang} signedIn={Boolean(userId)} apiFetch={apiFetch} />
         </React.Suspense>
       ) : <Backtest {...{ state, act, byLink, settings, securities, userId, apiFetch, onSignIn, lang, copy }} />}
       <p className="bt-disclaimer">{copy.disclaimer}</p>

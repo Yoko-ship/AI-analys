@@ -12,7 +12,8 @@ const rsiOf = (bars) => rsi(bars.map((bar) => bar.close), RSI_DAYS).at(-1) ?? nu
 
 /**
  * `past`: the days before the first move, the last of them being day 0. A day is
- * { time (null when dates are hidden), open, high, low, close, volume, level, turnover, events }.
+ * { time (null when dates are hidden), open, high, low, close, volume, turnover, level, typical
+ * (what usually changes hands in a day), events }.
  * Events: { kind: "report", … }, { kind: "dividend", id, amount, yield, recordDay }
  * on the day it is decided and { kind: "payment", id } on the day it is paid.
  */
@@ -22,8 +23,16 @@ export function createSimulation({ account, settings, past }) {
     settings, bars: past, start: past.length - 1, day: 0, rsi: rsiOf(past),
     cash: account.capital, pending: [], quantity: 0, average: 0,
     realized: 0, dividends: 0, fees: 0, tax: 0,
-    orders: [], trades: [], held: [[0, 0]], due: [], effects: [], nextId: 1, over: false,
+    orders: [], trades: [], held: [[0, 0]], due: [], perShare: { paid: 0, due: [] }, effects: [], nextId: 1, over: false,
   };
+}
+
+export const isUntouched = ({ trades, orders, over }) => !trades.length && !orders.length && !over;
+/** The same days with another account, as long as no order has been given. */
+export function withAccount(state, account) {
+  if (!isUntouched(state)) return state;
+  const { bars, settings, start, day, perShare } = state;
+  return { ...createSimulation({ account, settings, past: bars }), start, day, perShare };
 }
 
 /** Money free on a day: what sales brought is not, until it is settled. */
@@ -35,12 +44,14 @@ const slippageOf = ({ account, settings, bars }) => (account.liquidity
 
 // ---- an order's price and size
 
+/** Whether it waits for the price to come up to its own, not down. */
+const waitsForRise = ({ side, type }) => (side === "buy") === (type === "stop");
 /** The price a day fills an order at, or null: { price, atOpen }. */
 function fillOf(order, bar, slip) {
   const buying = order.side === "buy";
   const slipped = (price) => price * (buying ? 1 + slip : 1 - slip);
   if (order.type === "market") return { price: slipped(bar.open), atOpen: true };
-  const rising = buying === (order.type === "stop");   // waits for the price to come up to it
+  const rising = waitsForRise(order);
   if (rising ? bar.high < order.price : bar.low > order.price) return null;
   const atOpen = rising ? bar.open >= order.price : bar.open <= order.price;
   const price = atOpen ? bar.open : order.price;
@@ -71,7 +82,7 @@ function buy(state, order, quantity, price) {
   state.fees += fee;
   state.average = (state.average * state.quantity + value + fee) / (state.quantity + quantity);
   state.quantity += quantity;
-  book(state, { side: "buy", reason: order.reason || order.type, quantity, price, fee, pnl: null, pnlPct: null, part: false });
+  book(state, { side: "buy", reason: order.reason || order.type, order: order.id, quantity, price, fee, pnl: null, pnlPct: null, part: false });
   state.effects.push({ kind: "buy", quantity });
 }
 
@@ -87,21 +98,31 @@ function sell(state, order, quantity, price) {
   state.realized += pnl;
   state.quantity -= quantity;
   if (!state.quantity) state.average = 0;
-  book(state, { side: "sell", reason: order.reason || order.type, quantity, price, fee, pnl, pnlPct: (pnl / cost) * 100, part });
+  book(state, { side: "sell", reason: order.reason || order.type, order: order.id ?? null, quantity, price, fee, pnl, pnlPct: (pnl / cost) * 100, part });
   state.effects.push({ kind: "sell", amount: pnl });
 }
 
-/** A stop and a take for what was just bought; each knows its pair. */
-function protect(state, { bracket }, quantity, price, atOpen) {
-  if (!bracket) return [];
+/** A stop and a take for all an order has bought so far, from its average price; each knows its pair. */
+function protect(state, order, bought, paid, atOpen) {
+  const { bracket, guarded } = order;
+  if (!bracket) return;
+  const quantity = bought + (guarded?.quantity || 0), price = (bought * paid + (guarded?.value || 0)) / quantity;
+  const level = (reason) => Number((price * (reason === "stop" ? 1 - bracket.stop / 100 : 1 + bracket.take / 100)).toFixed(4));
+  if (guarded) {
+    for (const one of state.orders.filter(({ pair }) => pair === guarded.pair)) {
+      Object.assign(one, { price: level(one.reason), amount: one.amount + bought }, one.rest != null && { rest: one.rest + bought }, one.reason === "take" && !atOpen && { from: state.day + 1 });
+    }
+    order.guarded = { pair: guarded.pair, quantity, value: quantity * price };
+    return;
+  }
   const pair = state.nextId;
-  const guard = (type, reason, level) => ({ id: state.nextId++, side: "sell", type, reason, price: Number(level.toFixed(4)), unit: "shares", amount: quantity, pair });
+  const guard = (type, reason) => ({ id: state.nextId++, side: "sell", type, reason, price: level(reason), unit: "shares", amount: quantity, pair });
   const made = [];
-  if (bracket.stop > 0) made.push(guard("stop", "stop", price * (1 - bracket.stop / 100)));
+  if (bracket.stop > 0) made.push(guard("stop", "stop"));
   // Bought during the day, the day's high may have come before: the take waits for tomorrow.
-  if (bracket.take > 0) made.push({ ...guard("limit", "take", price * (1 + bracket.take / 100)), ...(atOpen ? null : { from: state.day + 1 }) });
+  if (bracket.take > 0) made.push({ ...guard("limit", "take"), ...(atOpen ? null : { from: state.day + 1 }) });
   state.orders.push(...made);
-  return made;
+  order.guarded = { pair, quantity, value: quantity * price };
 }
 
 /** Orders to sell never exceed the position, and go with it. */
@@ -116,6 +137,13 @@ function fitToPosition(state) {
 
 const dropPair = (state, order) => { if (order.pair) state.orders = state.orders.filter((other) => other === order || other.pair !== order.pair); };
 const drop = (state, order) => { state.orders = state.orders.filter((other) => other !== order); };
+/** §4а: a stop or a take that works ends the purchase it guards, if that is still going on. */
+function endPurchase(state, { pair, reason }) {
+  const purchase = pair && state.orders.find(({ guarded }) => guarded?.pair === pair);
+  if (!purchase) return;
+  drop(state, purchase);
+  state.effects.push({ kind: "ended", reason });
+}
 
 /** One order against the day; `room` is how many shares the day still allows. Returns the shares traded. */
 function work(state, order, bar, room, rsiBefore) {
@@ -123,7 +151,7 @@ function work(state, order, bar, room, rsiBefore) {
   if (order.type === "rsi") {
     if (!rsiMet(order, rsiBefore)) return 0;
     Object.assign(order, { type: "market", reason: "rsi" });
-    state.effects.push({ kind: "triggered", side: order.side, rsi: rsiBefore });
+    state.effects.push({ kind: "triggered", side: order.side, rsi: rsiBefore, above: order.above, level: order.rsi });
   }
   const fill = fillOf(order, bar, slippageOf(state));
   if (!fill) return 0;
@@ -132,17 +160,20 @@ function work(state, order, bar, room, rsiBefore) {
     Object.assign(order, { type: "market", reason: order.reason || "stop" });
     dropPair(state, order);
   }
+  endPurchase(state, order);
   const wanted = sharesOf(state, order, fill.price);
   const possible = order.side === "sell" ? state.quantity : affordable(spendable(state), fill.price, order, state.day, state.account);
   const quantity = Math.min(wanted, possible, room);
   if (quantity < 1) {
-    if (room >= 1) { drop(state, order); state.effects.push({ kind: "rejected", side: order.side }); }
+    if (room >= 1) { drop(state, order); state.effects.push({ kind: order.rest == null ? "rejected" : "short", side: order.side }); }
     return 0;
   }
   const first = order.rest == null;
   (order.side === "buy" ? buy : sell)(state, order, quantity, fill.price);
   if (order.side === "buy") protect(state, order, quantity, fill.price, fill.atOpen);
-  const rest = (order.side === "buy" && quantity === possible ? quantity : wanted) - quantity;
+  const spent = order.side === "buy" && quantity === possible;
+  if (spent && wanted > quantity) state.effects.push({ kind: "short", side: "buy" });
+  const rest = spent ? 0 : wanted - quantity;
   if (rest > 0 && (order.side === "buy" || state.quantity > 0)) {
     order.rest = rest;
     for (const other of state.orders) if (order.pair && other !== order && other.pair === order.pair) other.amount = rest;
@@ -158,8 +189,9 @@ function work(state, order, bar, room, rsiBefore) {
 function workOrders(state, bar, rsiBefore) {
   let room = state.account.liquidity ? Math.floor(bar.volume * state.account.share + 1e-9) : Infinity;
   const tried = new Set();
-  // Orders born of a purchase join the queue of the same day.
-  for (let next = state.orders[0]; next; next = state.orders.find((order) => !tried.has(order.id))) {
+  // Sales take the day's room first; orders born of a purchase join the queue of the same day.
+  const waiting = () => { const left = state.orders.filter(({ id }) => !tried.has(id)); return left.find(({ side }) => side === "sell") || left[0]; };
+  for (let next = waiting(); next; next = waiting()) {
     tried.add(next.id);
     room -= work(state, next, bar, room, rsiBefore);
   }
@@ -167,6 +199,7 @@ function workOrders(state, bar, rsiBefore) {
 
 // ---- dividends
 
+const owed = (dividends) => dividends.reduce((sum, { net }) => sum + net, 0);
 const heldOn = (state, day) => state.held.reduce((quantity, [from, held]) => (from <= day ? held : quantity), 0);
 
 function payDividend(state, dividend) {
@@ -177,21 +210,30 @@ function payDividend(state, dividend) {
   state.effects.push({ kind: "dividend", amount: dividend.net });
 }
 
+const afterTax = ({ account }, sum) => sum * (1 - (account.dividendTaxPct || 0) / 100);
+const without = (dividends, id) => dividends.filter((dividend) => dividend.id !== id);
+
 function meetEvents(state, events) {
   for (const event of events || []) {
-    if (event.kind === "dividend") {
+    const { kind, id } = event;
+    if (kind === "dividend") {
       const quantity = heldOn(state, event.recordDay);
       const gross = quantity * event.amount;
-      if (quantity) state.due.push({ ...event, quantity, gross, net: gross * (1 - (state.account.dividendTaxPct || 0) / 100) });
-    } else if (event.kind === "payment") {
-      for (const dividend of state.due.filter(({ id }) => id === event.id)) payDividend(state, dividend);
-      state.due = state.due.filter(({ id }) => id !== event.id);
+      if (quantity) state.due.push({ ...event, quantity, gross, net: afterTax(state, gross) });
+      if (event.recordDay >= 0) state.perShare = { ...state.perShare, due: [...state.perShare.due, { id, net: afterTax(state, event.amount) }] };
+    } else if (kind === "payment") {
+      for (const dividend of state.due.filter((one) => one.id === id)) payDividend(state, dividend);
+      state.due = without(state.due, id);
+      state.perShare = { paid: state.perShare.paid + owed(state.perShare.due.filter((one) => one.id === id)), due: without(state.perShare.due, id) };
     }
   }
 }
 
-/** What the register of a dividend will bring: the shares held on its day. */
-export const entitled = (state, event) => state.due.find(({ id }) => id === event.id) || null;
+/** What a dividend already decided brings: { quantity, net, paid }, or null when none were held on the register's day. */
+export function dividendOf(state, { id, amount, recordDay }) {
+  const quantity = heldOn(state, recordDay);
+  return quantity ? { quantity, net: afterTax(state, quantity * amount), paid: !state.due.some((one) => one.id === id) } : null;
+}
 
 // ---- moves
 
@@ -217,7 +259,7 @@ export function finish(state) {
   const next = draftOf(state);
   if (next.quantity) sell(next, { type: "market", reason: "end" }, next.quantity, last(next.bars).close);
   for (const dividend of next.due) payDividend(next, dividend);
-  return { ...next, orders: [], due: [], pending: [], over: true };
+  return { ...next, orders: [], due: [], pending: [], perShare: { paid: next.perShare.paid + owed(next.perShare.due), due: [] }, over: true };
 }
 
 const ERRORS = {
@@ -226,10 +268,11 @@ const ERRORS = {
   price: copy("Укажите цену", "Narxni kiriting", "Enter a price"),
   rsi: copy("Укажите RSI от 1 до 99", "RSI ni 1 dan 99 gacha kiriting", "Enter an RSI from 1 to 99"),
   amount: copy("Укажите количество", "Miqdorni kiriting", "Enter an amount"),
+  bracket: copy("Укажите стоп-лосс или тейк-профит", "Stop-loss yoki teyk-profitni kiriting", "Enter a stop-loss or a take-profit"),
   money: copy("Не хватает денег", "Pul yetarli emas", "Not enough money"),
 };
 
-function errorOf(state, { side, type, price, rsi: level, amount }, quantity, spend, free) {
+function errorOf(state, { side, type, price, rsi: level, amount, bracket }, quantity, spend, free) {
   if (state.over) return "over";
   if (side === "sell" && !state.quantity) return "nothing";
   const priced = type === "limit" || type === "stop";
@@ -237,27 +280,35 @@ function errorOf(state, { side, type, price, rsi: level, amount }, quantity, spe
   if (type === "rsi" && !(level >= 1 && level <= 99)) return "rsi";
   if (!(amount > 0)) return "amount";
   if (quantity < 1) return side === "buy" ? "money" : "amount";
+  if (side === "buy" && bracket && !(bracket.stop > 0 || bracket.take > 0)) return "bracket";
   // A purchase at the market takes what the money allows; one at a price must be affordable in full.
   return priced && side === "buy" && spend > free + 1e-6 ? "money" : null;
 }
 
-/** What a ticket would do at today's price: the figures shown before it is sent, and why it cannot be. */
+/**
+ * What a ticket would do at today's price: the figures shown before it is sent, and why it cannot
+ * be. `met`: the price is already past the order's own, so it fills at the open; `slips`: the price
+ * has slippage in it; `capped`: more was asked for than the money buys.
+ */
 export function preview(state, ticket) {
   const buying = ticket.side === "buy";
   const slip = slippageOf(state);
   const today = last(state.bars);
   const priced = (ticket.type === "limit" || ticket.type === "stop") && ticket.price > 0;
-  const price = priced ? ticket.price : today.close * (buying ? 1 + slip : 1 - slip);
+  const met = priced && (waitsForRise(ticket) ? today.close >= ticket.price : today.close <= ticket.price), slips = ticket.type !== "limit" && slip > 0;
+  const price = (priced && !met ? ticket.price : today.close) * (slips ? (buying ? 1 + slip : 1 - slip) : 1);
   const free = spendable(state, state.day + 1);   // the order can fill tomorrow at the earliest
   const asked = ticket.amount > 0 ? sharesOf(state, ticket, price, free) : 0;
-  const quantity = buying ? asked : Math.min(asked, state.quantity);
+  const most = buying && !priced ? affordable(free, price, {}, state.day, state.account) : Infinity;
+  const quantity = buying ? Math.min(asked, most) : Math.min(asked, state.quantity);
+  const capped = quantity > 0 && Number.isFinite(most) && (asked > most || (ticket.unit === "sum" && ticket.amount > free + 1e-6));
   const gross = quantity * price;
   const fee = quantity ? charge({}, state.day, gross, state.account) : 0;
   const error = errorOf(state, ticket, quantity, gross + fee, free);
   const cost = state.average * quantity;
   return {
-    price, quantity, gross, fee, error: error && { code: error, text: ERRORS[error] },
-    days: state.account.liquidity && quantity ? daysToSell({ amount: gross, turnover: today.turnover, participationPct: state.account.share * 100 }) : null,
+    price, met, slips, capped, quantity, gross, fee, error: error && { code: error, text: ERRORS[error] },
+    days: state.account.liquidity && quantity ? daysToSell({ amount: gross, turnover: today.typical, participationPct: state.account.share * 100 }) : null,
     ...(buying ? { spend: gross + fee, cashAfter: Math.max(0, free - gross - fee) }
       : { receive: gross - fee, pnl: gross - fee - cost, pnlPct: cost ? ((gross - fee - cost) / cost) * 100 : 0, left: state.quantity - quantity }),
   };
@@ -265,8 +316,9 @@ export function preview(state, ticket) {
 
 /** Sends a ticket: { side, type: "market" | "limit" | "stop" | "rsi", price, above, rsi, unit: "pct" | "shares" | "sum", amount, bracket: { stop, take } }. */
 export function place(state, ticket) {
-  if (preview(state, ticket).error) return state;
-  const { side, type, price, above, rsi: level, unit, amount, bracket } = ticket;
+  const { error, capped, quantity } = preview(state, ticket);
+  if (error) return state;
+  const { side, type, price, above, rsi: level, unit, bracket } = ticket, amount = capped && unit === "shares" && type === "market" ? quantity : ticket.amount;
   const order = { id: state.nextId, side, type, unit, amount: unit === "pct" ? Math.min(amount, 100) : amount,
     ...(type === "limit" || type === "stop" ? { price } : null), ...(type === "rsi" ? { above, rsi: level } : null), ...(side === "buy" && bracket ? { bracket } : null) };
   return { ...state, orders: [...state.orders, order], nextId: state.nextId + 1, effects: [] };
@@ -276,17 +328,19 @@ export function place(state, ticket) {
 export function cancel(state, id) {
   const found = state.orders.find((order) => order.id === id);
   if (!found) return state;
-  return { ...state, orders: state.orders.filter((order) => order !== found && !(found.pair && order.pair === found.pair)), effects: [] };
+  const left = state.orders.filter((order) => order !== found && !(found.pair && order.pair === found.pair));
+  // A purchase still going on does not bring back the stop and the take withdrawn.
+  return { ...state, orders: left.map((order) => (found.pair && order.guarded?.pair === found.pair ? { ...order, bracket: null } : order)), effects: [] };
 }
 
-/** The plaques: capital, money, position and buy and hold since the start. */
+/** The plaques: capital, money, position, and buy and hold since the start, its dividends included as the reader's are. */
 export function standing(state) {
   const { close } = last(state.bars);
   const capital = capitalOf(state);
   return {
     capital, changePct: (capital / state.account.capital - 1) * 100, cash: state.cash, spendable: spendable(state), invested: state.quantity * close,
     profitPct: state.quantity ? (close / state.average - 1) * 100 : 0, profit: state.quantity * (close - state.average),
-    fixed: state.realized + state.dividends, buyHoldPct: (close / state.bars[state.start].close - 1) * 100,
+    fixed: state.realized + state.dividends, buyHoldPct: ((close + state.perShare.paid) / state.bars[state.start].close - 1) * 100,
   };
 }
 

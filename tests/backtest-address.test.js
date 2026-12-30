@@ -35,7 +35,7 @@ test("§8.4: every template and any rules come back from their link as they were
     strategy: { buy: [{ left: of("bbu", { n: 30, k: 2.5 }), op: "xa", right: num(-1.5) }, { left: of("macds", { f: 5, s: 35, g: 5 }), op: "lt", right: of("macd") }, { left: of("rnp"), op: "gt", right: num(20) }],
       sell: [{ left: of("close"), op: "xb", right: of("ema", { n: 9 }) }], buyMode: "any", sellMode: "all", hold: false, stop: 7.5, take: 40, maxHold: 30, partPct: 50, partGain: 12 },
     account: { capital: 25e6, sizePct: 80, feePct: 0.3, minFee: 5000, slippagePct: 0, dividends: false, dividendTaxPct: 5, liquidity: false, participationPct: 20 },
-    indicators: ["vol", "rsi", "sma200"],
+    indicators: ["vol", "rsi", "sma200"], misread: false,
   };
   assert.deepEqual(round(own), own);
   const changed = { ...own, template: "golden", strategy: { ...own.strategy, ...templateById("golden").strategy } };
@@ -61,6 +61,27 @@ test("a link from a stranger cannot bring values the page could not have set", (
   assert.deepEqual(state.strategy.buy.map((rule) => rule.left.params.n), [50]);
   assert.deepEqual(state.indicators, ["rsi"]);
   assert.equal(readAddress(`?${Array(9).fill("b=rsi_14-xb-num_30").join("&")}`).strategy.buy.length, 4);
+});
+
+test("a strategy the address names wrongly gives way to the page's first one, and the address says so", () => {
+  const first = ADDRESS_DEFAULTS();
+  for (const search of ["?s=nosuch&t=UZTL&sl=8", "?s=", "?s=constructor&f=10", "?b=evil_1-xa-num_1", "?s=nosuch&b=rsi_14-zz-num_1"]) {
+    const state = readAddress(search);
+    assert.equal(state.misread, true, search);
+    assert.equal(state.template, first.template, search);
+    assert.deepEqual([state.strategy.buy, state.strategy.sell], [first.strategy.buy, first.strategy.sell], search);
+  }
+  assert.equal(readAddress("?s=nosuch&sl=8").strategy.stop, 8, "what was understood stays");
+});
+
+test("own rules of which only some can be read are kept and told of; an empty list is meant", () => {
+  const some = readAddress("?b=rsi_14-xb-num_30&b=evil_1-xa-num_1");
+  assert.deepEqual([some.strategy.buy.length, some.template, some.misread], [1, null, true]);
+  const none = readAddress("?b=");
+  assert.deepEqual([none.strategy.buy, none.template, none.misread], [[], null, false]);
+  assert.equal(readAddress("?s=sma&b=rsi_14-xb-num_30").misread, false);
+  assert.equal(readAddress("?t=UZTL").misread, false);
+  assert.doesNotMatch(writeAddress(readAddress("?s=nosuch")), /misread|nosuch/);
 });
 
 test("§6д: the simulation has an address of its own", () => {
