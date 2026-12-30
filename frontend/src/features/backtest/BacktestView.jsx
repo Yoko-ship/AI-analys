@@ -87,7 +87,7 @@ function Screen({ lang, copy, apiFetch, userId, onSignIn, logos }) {
   return (
     <main className="bt-page" data-testid="bt-page" data-uzt-skip="">
       <header className="bt-head">
-        <div><h1>{copy.title}</h1><p>{copy.lead}</p></div>
+        <div><h1>{copy.title}</h1><p>{simulating ? copy.mode.simLead : copy.lead}</p></div>
         <div className="bt-head-actions">
           {state.cameFrom === "chart" && <button type="button" className="bt-button" data-testid="bt-back" onClick={() => openChart(state.ticker)}><Icon name="arrow-left" size={16} />{copy.back}</button>}
           <div data-tour="mode"><Segmented value={state.mode} label={copy.mode.label} onChange={(mode) => act({ type: "mode", mode })}

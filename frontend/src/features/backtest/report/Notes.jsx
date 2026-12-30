@@ -5,11 +5,13 @@ import { dayText } from "../model/format.js";
 
 /** What the reader has to know about the data of the security, over its chart. */
 export function Notes() {
-  const { history, savedOn, retryHistory, copy } = useBacktest();
+  const { state, history, savedOn, retryHistory, copy } = useBacktest();
   const unverified = history?.unverified_days?.length > 0;
-  if (!history || !(history.halted || unverified || savedOn)) return null;
+  const misread = state.misread === state.strategy;
+  if (!history || !(misread || history.halted || unverified || savedOn)) return null;
   return (
     <div className="bt-notes">
+      {misread && <p data-testid="bt-misread" role="status"><Icon name="triangle-alert" size={16} /><span><b>{copy.note.misread}.</b> {copy.note.misreadMore}</span></p>}
       {history.halted && <p data-testid="bt-halted"><Icon name="circle-minus" size={16} /><b>{copy.note.halted(dayText(history.last_trade))}</b></p>}
       {unverified && <p data-testid="bt-unverified"><Icon name="triangle-alert" size={16} /><span><b>{copy.note.unverified}.</b> {copy.note.unverifiedMore}</span></p>}
       {savedOn && <p data-testid="bt-stale"><Icon name="triangle-alert" size={16} /><span><b>{copy.note.stale(dayText(savedOn))}.</b> {copy.note.staleMore}</span>

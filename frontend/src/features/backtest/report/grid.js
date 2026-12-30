@@ -1,5 +1,4 @@
 // The grid of «Оптимизация»: the colour of a cell and the names of its axes.
-import { numberText } from "../ui/numberText.js";
 
 const AT_MOST = { profitFactor: 10 };        // no losing trade makes the factor endless
 const NEUTRAL = { profitFactor: 1 };
@@ -16,9 +15,3 @@ export function cellTint(value, values, goal, trades) {
 
 /** The highest cell among those that traded; null where none did. */
 export const bestCell = (cells) => cells.filter((cell) => cell.trades > 0).reduce((best, cell) => (!best || cell.value > best.value ? cell : best), null);
-
-/** «Покупка: SMA — период» may be said of both averages of a rule: such are told apart by their values. */
-export function named(list, textOf, lang) {
-  const texts = list.map(textOf);
-  return list.map(({ id, value }, i) => ({ id, text: texts.filter((text) => text === texts[i]).length > 1 ? `${texts[i]} (${numberText(value, lang)})` : texts[i] }));
-}

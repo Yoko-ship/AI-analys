@@ -13,7 +13,7 @@ import { firstSecurity, outcomeOf, tradedLately } from "../frontend/src/features
 import { accountOf, change } from "../frontend/src/features/backtest/model/state.js";
 import { COPY } from "../frontend/src/features/backtest/model/strategy.js";
 import { bestOf, ordered, tableRow } from "../frontend/src/features/backtest/report/compareRows.js";
-import { bestCell, cellTint, named } from "../frontend/src/features/backtest/report/grid.js";
+import { bestCell, cellTint } from "../frontend/src/features/backtest/report/grid.js";
 import { tone } from "../frontend/src/features/backtest/report/tone.js";
 import { tradeRows } from "../frontend/src/features/backtest/report/tradeRows.js";
 import { placeTip } from "../frontend/src/features/backtest/tour/place.js";
@@ -131,7 +131,7 @@ test("the comparison: an endless factor is first, a row without a result last bo
   assert.equal(bestOf([...idle, tableRow({ id: "c", stats: { netPct: -4, trades: 2 } }, 2, (row) => row.id)]).id, "a");
 });
 
-test("a cell is greener the better it is, and two settings of one name are told apart", () => {
+test("a cell is greener the better it is", () => {
   const share = (value, goal = "net") => { const [, name, part] = /--(\w+)\) (\d+)%/.exec(cellTint(value, [-10, 5, 20], goal)); return [name, Number(part)]; };
   assert.equal(cellTint(0, [-10, 0, 20], "net", 0), "var(--surface-2)", "no trades: neither a profit nor a loss");
   assert.deepEqual(share(20), ["success", 62]);
@@ -139,8 +139,6 @@ test("a cell is greener the better it is, and two settings of one name are told 
   assert.ok(share(5)[1] < 62);
   assert.deepEqual(share(-10), ["danger", 62]);
   assert.match(cellTint(Infinity, [0.5, Infinity], "profitFactor"), /success\) 62%/);
-  const list = [{ id: "1", value: 20, text: "SMA" }, { id: "2", value: 50, text: "SMA" }, { id: "3", value: 8, text: "Стоп" }];
-  assert.deepEqual(named(list, ({ text }) => text, "ru").map(({ text }) => text), ["SMA (20)", "SMA (50)", "Стоп"]);
 });
 
 test("the file of trades has figures as numbers and the time only within the day", () => {

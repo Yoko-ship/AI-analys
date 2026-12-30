@@ -3,7 +3,7 @@ const days = () => "kun";
 export const uz = {
   title: "Strategiyalar bektesti",
   lead: "Strategiyani «Toshkent» RFB qog‘ozi tarixida tekshiring. Bitim keyingi kun ochilish narxida, komissiya bilan.",
-  mode: { label: "Rejim", backtest: "Bektest", sim: "Simulyatsiya", loading: "Simulyatsiya ochilmoqda…" },
+  mode: { label: "Rejim", backtest: "Bektest", sim: "Simulyatsiya", loading: "Simulyatsiya ochilmoqda…", simLead: "Qog‘ozning o‘tgan kunlarida savdo qiling: kelajak yopiq, kunlar birma-bir ochiladi." },
   back: "Grafik",
   disclaimer: "O‘tgan natija kelajakdagisini kafolatlamaydi. Bu investitsiya tavsiyasi emas.",
   settings: "Sozlamalar", configure: "Sozlash", result: "Natija", close: "Yopish", undo: "Qaytarish", retry: "Qayta urinish", cancel: "Bekor qilish",
@@ -93,6 +93,7 @@ export const uz = {
 
   note: {
     halted: (date) => `Bu qog‘oz bo‘yicha savdolar to‘xtatilgan. Oxirgi savdo kuni — ${date}.`,
+    misread: "Havoladagi hammasini ham o‘qib bo‘lmadi", misreadMore: "Natijaga qarashdan oldin strategiya va uning qoidalarini tekshiring.",
     unverified: "Bu qog‘oz bo‘yicha ma’lumotlarni tekshiryapmiz",
     unverifiedMore: "Kunlarning birida narx va split mos kelmayapti: splitsiz keskin sakrash yoki narxda ko‘rinmagan split. Tekshirilgunicha natija noaniq bo‘lishi mumkin.",
     stale: (date) => `${date} holatiga ma’lumotlar`, staleMore: "Birjaning yangi ma’lumotlari yuklanmadi.",
@@ -159,7 +160,7 @@ export const uz = {
     warning: "Tarixdagi eng yaxshi katak kelajakda ko‘pincha yomonroq — bitta yorqin katakni emas, keng yashil hududni qidiring.",
     x: "Gorizontal", y: "Vertikal", goal: "Maqsad",
     few: "Kamida ikki parametr kerak. Indikatorli strategiyani tanlang.",
-    buy: "Sotib olish", sell: "Sotish", stop: "Stop-loss, %", take: "Teyk-profit, %", hold: "Ushlash, kungacha", holdBars: "Ushlash, shamgacha", gain: "Qisman teyk: o‘sishda, %", part: "Qisman teyk: sotish, %",
+    buy: "Sotib olish", sell: "Sotish", stop: "Stop-loss, %", take: "Teyk-profit, %", hold: "Ushlash, kungacha", gain: "Qisman teyk: o‘sishda, %", part: "Qisman teyk: sotish, %",
     cell: (net, drawdown, n) => `Foyda ${net} · pasayish ${drawdown} · bitimlar ${n}`,
     noBest: "Hech bir katakda bitim yo‘q — eng yaxshisi ham yo‘q.",
     best: (x, y, value, n) => `★ eng yaxshi katak: ${x} / ${y} — ${value}, bitimlar ${n}. Ramka — joriy parametrlar.`, bestCell: "eng yaxshi katak", current: "joriy parametrlar",

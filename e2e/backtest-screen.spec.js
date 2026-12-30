@@ -361,3 +361,23 @@ test("the letters of the badges are readable and the badges tall enough to press
     expect(await badge.evaluate((one) => parseFloat(getComputedStyle(one, "::after").height))).toBeGreaterThanOrEqual(44);
   }
 });
+
+test("a link that cannot be read says so until the strategy is changed", async ({ page }) => {
+  await backtestApi(page);
+  await openBacktest(page, "?t=HMKB&s=nosuch");
+  await expect(page.getByTestId("bt-misread")).toContainText("Не всё в ссылке удалось прочитать");
+  await expect(section(page, "rules").locator("h2 span")).toHaveText("SMA(20) пересекает вверх SMA(50)");
+  await page.locator('[data-template="macd"]').click();
+  await expect(page.getByTestId("bt-misread")).toHaveCount(0);
+  await openBacktest(page, "?t=HMKB&s=macd");
+  await expect(page.getByTestId("bt-misread")).toHaveCount(0);
+});
+
+test("the line under the title is about the mode that is open", async ({ page }) => {
+  await backtestApi(page);
+  await openBacktest(page, "?t=HMKB");
+  const lead = page.locator(".bt-head p");
+  await expect(lead).toContainText("Проверьте стратегию");
+  await page.locator(".bt-head").getByText("Симуляция", { exact: true }).click();
+  await expect(lead).toHaveText("Торгуйте на прошлых днях бумаги: будущее закрыто, день открывается за днём.");
+});

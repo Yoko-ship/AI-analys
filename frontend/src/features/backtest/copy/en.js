@@ -4,7 +4,7 @@ const days = (n) => `day${s(n)}`;
 export const en = {
   title: "Strategy backtest",
   lead: "Test a strategy on the history of a security of the Tashkent exchange. A trade is made at the next day’s open, with a fee.",
-  mode: { label: "Mode", backtest: "Backtest", sim: "Simulation", loading: "Opening the simulation…" },
+  mode: { label: "Mode", backtest: "Backtest", sim: "Simulation", loading: "Opening the simulation…", simLead: "Trade on past days of the security: the future is hidden, and the days open one by one." },
   back: "Chart",
   disclaimer: "Past results do not guarantee future ones. This is not investment advice.",
   settings: "Settings", configure: "Set up", result: "Result", close: "Close", undo: "Undo", retry: "Try again", cancel: "Cancel",
@@ -94,6 +94,7 @@ export const en = {
 
   note: {
     halted: (date) => `Trading in this security has stopped. The last trading day was ${date}.`,
+    misread: "Not everything in the link could be read", misreadMore: "Check the strategy and its rules before looking at the result.",
     unverified: "We are checking the data of this security",
     unverifiedMore: "On one of the days the price and the splits disagree: a sharp jump without a split, or a split the price does not show. Until it is checked, the result may be inaccurate.",
     stale: (date) => `Data as of ${date}`, staleMore: "Fresh data of the exchange did not load.",
@@ -160,7 +161,7 @@ export const en = {
     warning: "The best cell in the past is often worse in the future. Look for a wide green area, not for a single bright cell.",
     x: "Across", y: "Down", goal: "Goal",
     few: "At least two parameters are needed. Pick a strategy with indicators.",
-    buy: "Buy", sell: "Sell", stop: "Stop loss, %", take: "Take profit, %", hold: "Hold up to, days", holdBars: "Hold up to, candles", gain: "Partial take: at a gain of, %", part: "Partial take: sell, %",
+    buy: "Buy", sell: "Sell", stop: "Stop loss, %", take: "Take profit, %", hold: "Hold up to, days", gain: "Partial take: at a gain of, %", part: "Partial take: sell, %",
     cell: (net, drawdown, n) => `Profit ${net} · drawdown ${drawdown} · trades ${n}`,
     noBest: "No cell has any trades, so there is no best one.",
     best: (x, y, value, n) => `★ best cell: ${x} / ${y}, ${value}, trades ${n}. The frame marks the current parameters.`, bestCell: "best cell", current: "current parameters",

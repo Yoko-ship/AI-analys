@@ -1,11 +1,10 @@
 import React from "react";
 import { GOALS, applyParameter, parameters } from "../../../lib/backtest/optimize.js";
-import { intervalMinutes } from "../../../lib/chartIntervals.js";
 import { useBacktest } from "../Context.jsx";
 import { useBackground } from "../data/useBackground.js";
 import { percent, plain } from "../model/format.js";
 import { numberText } from "../ui/numberText.js";
-import { bestCell, cellTint, named } from "./grid.js";
+import { bestCell, cellTint } from "./grid.js";
 import { Busy } from "./Notes.jsx";
 
 function Choice({ label, value, options, onChange, testId }) {
@@ -42,7 +41,7 @@ export function Optimization() {
   const [applied, setApplied] = React.useState(null);
   const middle = applied?.strategy === strategy ? applied.middle : strategy;
   const [picked, setPicked] = React.useState({ x: null, y: null, goal: "netPct" });
-  const options = React.useMemo(() => named(strategy.hold ? [] : parameters(strategy), ({ id, text }) => (id === "maxHold" && intervalMinutes(interval) ? copy.opt.holdBars : text[lang]), lang), [strategy, interval, copy, lang]);
+  const options = React.useMemo(() => (strategy.hold ? [] : parameters(strategy, interval)).map(({ id, text }) => ({ id, text: text[lang] })), [strategy, interval, lang]);
   const known = (id) => options.some((option) => option.id === id);
   const x = known(picked.x) ? picked.x : options[0]?.id, y = known(picked.y) && picked.y !== x ? picked.y : options.find(({ id }) => id !== x)?.id;
   const { goal } = picked;

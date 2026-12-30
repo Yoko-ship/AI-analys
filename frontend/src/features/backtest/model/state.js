@@ -17,6 +17,8 @@ export function openState(given) {
     mode: given.mode === "sim" ? "sim" : "backtest", ticker: given.ticker || null, interval,
     period: ALLOWED[interval].includes(given.period) ? given.period : DEFAULT_PERIOD[interval],
     strategy, template: templateOf(strategy), from: templateOf(strategy),
+    // What a link could not say, until the reader changes the strategy.
+    misread: given.misread ? strategy : null,
     loaded: null, account: { ...DEFAULT_ACCOUNT, ...given.account }, shown: given.shown || DEFAULT_INDICATORS, cameFrom: given.cameFrom || null,
   };
 }
