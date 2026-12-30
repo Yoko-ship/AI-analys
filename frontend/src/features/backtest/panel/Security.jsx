@@ -23,8 +23,9 @@ function Option({ item, id, query, active, chosen, onPick, onPoint, copy, lang }
       <span className="bt-logo"><CompanyLogo logo={item.logo} ticker={item.ticker} name="" /></span>
       <span className="bt-option-name"><b><Marked text={item.ticker} query={query} /> <LevelBars level={item.level} />{item.level && <span className="bt-sr">{copy.liquidity.title}: {copy.level[item.level]}</span>}</b>
         <small><Marked text={item.name} query={query} />{item.sector_label && <> · <Marked text={item.sector_label} query={query} /></>}</small></span>
-      <span className="bt-option-price">{item.halted ? <small className="is-halted">{copy.search.halted}</small>
-        : <><b>{plain(item.price, lang)}</b><small className={tone(item.change_pct)}>{percent(item.change_pct, lang, 2)}</small></>}</span>
+      {/* A list given without prices, as the simulation gives it, has no column for them. */}
+      {("price" in item || item.halted) && <span className="bt-option-price">{item.halted ? <small className="is-halted">{copy.search.halted}</small>
+        : <><b>{plain(item.price, lang)}</b><small className={tone(item.change_pct)}>{percent(item.change_pct, lang, 2)}</small></>}</span>}
     </li>
   );
 }
@@ -34,9 +35,9 @@ function Picked({ security, copy, lang }) {
     <div className="bt-picked" data-testid="bt-picked">
       <span className="bt-logo"><CompanyLogo logo={security.logo} ticker={security.ticker} name="" /></span>
       <span className="bt-option-name"><b>{security.ticker}</b><small>{security.name}</small></span>
-      <span className="bt-option-price"><b>{plain(security.price, lang)} {copy.sum}</b>
+      {"price" in security && <span className="bt-option-price"><b>{plain(security.price, lang)} {copy.sum}</b>
         {security.halted ? <small className="is-halted">{copy.search.halted}</small>
-          : Number.isFinite(security.change_year_pct) && <small className={tone(security.change_year_pct)}>{percent(security.change_year_pct, lang)} {copy.search.year}</small>}</span>
+          : Number.isFinite(security.change_year_pct) && <small className={tone(security.change_year_pct)}>{percent(security.change_year_pct, lang)} {copy.search.year}</small>}</span>}
     </div>
   );
 }

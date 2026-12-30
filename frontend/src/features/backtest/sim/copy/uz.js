@@ -43,7 +43,7 @@ export const uz = {
   setup: {
     title: "Qog‘oz va hisob", hidden: "Qog‘oz va sanalarni oxirigacha yashirish", lot: "Tasodifiy qog‘oz", lotNote: "Uni sayt tanlaydi, oxirida bilib olasiz", chosen: "Qog‘ozni o‘zim tanlayman", toLot: "Tasodifiysini qaytarish",
     pause: "Hisobot va dividendlarda pauza", start: "Boshlash", starts: { "3y": "3 yil", "2y": "2 yil", "1y": "1 yil", random: "Tasodifiy" },
-    goal: "Maqsad: ishlab topish", restart: "Qaytadan boshlash", later: "Hisobning yangi shartlari «Qaytadan boshlash»dan keyin amal qiladi.",
+    goal: "Maqsad: ishlab topish", restart: "Qaytadan boshlash", later: "Yangi shartlar «Qaytadan boshlash»dan keyin amal qiladi.",
     summary: (security, capital) => `${security} · ${capital}`, hiddenShort: "yashirilgan",
     keys: "Tugmalar: probel — pauza, → — keyingi kun, B / S — olish / sotish, Enter — buyurtmani yuborish.",
     virtual: "Pul virtual, brokerlarga hech narsa yuborilmaydi.",

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { rsi } from "../frontend/src/lib/backtest/series.js";
-import { cancel, capitalOf, createSimulation, dividendOf, finish, goal, place, preview, standing, step } from "../frontend/src/lib/backtest/simulation.js";
+import { cancel, capitalOf, createSimulation, dividendOf, finish, goal, place, preview, standing, step, withAccount } from "../frontend/src/lib/backtest/simulation.js";
 import { SETTINGS, close, walk } from "./backtest-history.js";
 
 const FREE = { capital: 1e6, feePct: 0, minFee: null, slippagePct: 0, liquidity: false, participationPct: 10, dividendTaxPct: null };
@@ -211,6 +211,17 @@ test("an order that cannot be sent says why", () => {
   assert.equal(why({ type: "rsi", above: false, rsi: 100 }), "Укажите RSI от 1 до 99");
   assert.equal(why({ amount: 0 }), "Укажите количество");
   assert.equal(place(state, { side: "sell", type: "market", unit: "pct", amount: 100 }), state);
+});
+
+test("the account can be changed until the first order, on whatever day that is, and not after it", () => {
+  const events = [{ kind: "dividend", id: 1, amount: 5, recordDay: 0 }], state = run(start(), [100, bar(110, { events })]);
+  const richer = withAccount(state, { ...FREE, capital: 5e6, participationPct: 20 });
+  assert.deepEqual([richer.cash, richer.day, richer.start, richer.account.share, richer.rsi, richer.bars], [5e6, 2, 0, 0.2, state.rsi, state.bars]);
+  assert.deepEqual(richer.perShare, state.perShare);
+  const waiting = order(state, { type: "limit", price: 1 });
+  assert.equal(withAccount(waiting, { ...FREE, capital: 5e6 }), waiting);
+  const traded = step(order(state, {}), bar(100));
+  assert.equal(withAccount(traded, FREE), traded);
 });
 
 test("what a dividend brings can be told on any later day: who held, how much, and whether it is paid", () => {

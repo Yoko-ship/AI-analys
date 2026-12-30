@@ -101,14 +101,14 @@ test("a report or a dividend decided pauses the play and opens its card; without
   const { session, pass } = await begun({ days });
   session.play();
   await pass(0);
-  assert.deepEqual([session.get().playing, session.get().card], [false, { day: 1, held: true }]);
+  assert.deepEqual([session.get().playing, session.get().card], [false, { days: [1], held: true }]);
   session.play();
   assert.equal(session.get().card, null, "«Продолжить» puts the card away");
   const other = await begun({ days });
   other.session.prefer({ pauseOnEvents: false });
   other.session.play();
   await other.pass(0);
-  assert.deepEqual([other.session.get().playing, other.session.get().card], [true, { day: 1, held: false }]);
+  assert.deepEqual([other.session.get().playing, other.session.get().card], [true, { days: [1], held: false }]);
 });
 
 test("the day a dividend is paid says so only to who gets it, and does not stop the play", async () => {
@@ -119,7 +119,7 @@ test("the day a dividend is paid says so only to who gets it, and does not stop 
     await session.next(); await session.next();
     session.closeCard();
     await session.next();
-    assert.deepEqual(session.get().card, held ? { day: 3, held: false } : null);
+    assert.deepEqual(session.get().card, held ? { days: [3], held: false } : null);
   }
 });
 
@@ -215,6 +215,18 @@ test("the goal is announced once in a simulation and a change of it does not sta
   assert.equal(session.win(), true);
 });
 
+test("a game remembers what it was started with, and tells before a new one takes its place", async () => {
+  const { session } = await begun();
+  assert.deepEqual(session.get().game.setup, { ticker: null, hidden: true, start: "3y" });
+  assert.equal(session.refit({ ...ACCOUNT, capital: 7e6 }), true);
+  assert.equal(session.get().game.sim.cash, 7e6);
+  session.place(BUY);
+  assert.equal(session.refit(ACCOUNT), false);
+  const seen = [], fresh = createSession({ storage: { getItem: () => null, setItem() {} }, ask: { start: async () => ({ token: "0", hidden: true, security: null, past: [day(0)], days_left: 1 }) }, onBegin: () => seen.push(fresh.get().game) });
+  await fresh.begin({ hidden: true, start: "1y", account: ACCOUNT, settings: SETTINGS });
+  assert.deepEqual(seen, [null]);
+});
+
 test("a new simulation started while a day or another start is on its way is the only one left", async () => {
   const { session, waiting, answerOne } = await begun({ held: true });
   const first = session.get().game.id;
@@ -226,4 +238,14 @@ test("a new simulation started while a day or another start is on its way is the
   const { game } = session.get();
   assert.deepEqual([game.security.ticker, game.sim.day], ["NEW", 0]);
   assert.notEqual(game.id, first);
+});
+
+test("the card of a day gone by stops the time, so that it can be read", async () => {
+  const { session } = await begun();
+  session.play();
+  session.showCard([0, 1]);
+  assert.deepEqual([session.get().playing, session.get().busy, session.get().card], [false, false, { days: [0, 1], held: true }]);
+  session.closeCard();
+  assert.equal(session.get().card, null);
+  session.close();
 });

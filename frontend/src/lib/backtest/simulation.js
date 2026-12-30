@@ -26,6 +26,14 @@ export function createSimulation({ account, settings, past }) {
   };
 }
 
+export const isUntouched = ({ trades, orders, over }) => !trades.length && !orders.length && !over;
+/** The same days with another account, as long as no order has been given. */
+export function withAccount(state, account) {
+  if (!isUntouched(state)) return state;
+  const { bars, settings, start, day, perShare } = state;
+  return { ...createSimulation({ account, settings, past: bars }), start, day, perShare };
+}
+
 /** Money free on a day: what sales brought is not, until it is settled. */
 const spendable = ({ cash, pending, day }, on = day) => pending.reduce((left, { due, amount }) => (due > on ? left - amount : left), cash);
 export const capitalOf = (state) => state.cash + state.quantity * last(state.bars).close;

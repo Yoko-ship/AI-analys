@@ -43,7 +43,7 @@ export const en = {
   setup: {
     title: "Security and account", hidden: "Hide the security and dates until the end", lot: "A random security", lotNote: "The site picks it, you learn it at the end", chosen: "Choose the security myself", toLot: "Back to a random one",
     pause: "Pause on reports and dividends", start: "Start from", starts: { "3y": "3 years", "2y": "2 years", "1y": "1 year", random: "Random" },
-    goal: "Goal: to earn", restart: "Start over", later: "The new account settings apply after “Start over”.",
+    goal: "Goal: to earn", restart: "Start over", later: "The new settings apply after “Start over”.",
     summary: (security, capital) => `${security} · ${capital}`, hiddenShort: "hidden",
     keys: "Keys: space pauses, → is the next day, B / S buy / sell, Enter sends the order.",
     virtual: "The money is virtual, nothing is sent to brokers.",

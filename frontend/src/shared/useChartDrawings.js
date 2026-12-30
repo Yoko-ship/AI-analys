@@ -24,10 +24,11 @@ function dateText(time, lang) {
  * from. `off`: the look has no dates to draw at; the drawings wait for another one.
  * `view` names the interval and the look: a half-made drawing does not outlive it.
  * `shortcuts` = { KeyT: "trend" } picks a tool by its key, whatever the keyboard layout.
+ * `dateName(time)` names the days of a chart whose dates are not to be told.
  * `defaultMagnet` holds until the reader touches the magnet. With `signedIn` they are
  * kept in the profile through `apiFetch`, and what was drawn before is moved there.
  */
-export function useChartDrawings({ ticker, adjustments, bars, base = null, off = false, view, lang, defaultMagnet = false, signedIn = false, apiFetch = null, shortcuts = null }) {
+export function useChartDrawings({ ticker, adjustments, bars, base = null, off = false, view, lang, defaultMagnet = false, signedIn = false, apiFetch = null, shortcuts = null, dateName = null }) {
   const [state, dispatch] = React.useReducer(changeDrawings, ticker, openDrawings);
   if (state.ticker !== ticker) dispatch({ type: "open", ticker });
   const [magnet, setMagnet] = React.useState(() => readMagnet(defaultMagnet));
@@ -77,17 +78,17 @@ export function useChartDrawings({ ticker, adjustments, bars, base = null, off =
   const lastPrice = bars?.at(-1)?.close || 1;
   const say = React.useMemo(() => {
     const { formatter } = priceFormatFor(lastPrice, lang);
-    const words = drawnWords(lang);
+    const words = drawnWords(lang), date = dateName || ((time) => dateText(time, lang));
     return {
-      words, price: formatter, percent: (value) => formatChangePercent(value, lang), date: (time) => dateText(time, lang),
+      words, price: formatter, percent: (value) => formatChangePercent(value, lang), date,
       ratio: (value) => formatRatio(value, 3, lang),
       ruler: (points) => {
         const { change, percent, bars: count, from, to } = rulerFigures(points, times);
         const amount = Math.abs(lastPrice) >= 1 ? formatChangeAmount(change, lang) : `${change > 0 ? "+" : ""}${formatter(change)}`;
-        return `${amount} (${formatChangePercent(percent, lang)}) · ${barsText(Math.abs(count), lang)} · ${dateText(from, lang)} – ${dateText(to, lang)}`;
+        return `${amount} (${formatChangePercent(percent, lang)}) · ${barsText(Math.abs(count), lang)} · ${date(from)} – ${date(to)}`;
       },
     };
-  }, [lang, lastPrice, times]);
+  }, [lang, lastPrice, times, dateName]);
 
   const splits = React.useRef(adjustments);
   splits.current = adjustments;

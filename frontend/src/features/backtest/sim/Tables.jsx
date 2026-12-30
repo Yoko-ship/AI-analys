@@ -1,0 +1,59 @@
+import React from "react";
+import { money, percent, plain, signedMoney } from "../model/format.js";
+import { tone } from "../report/tone.js";
+import { useSim } from "./Context.jsx";
+
+const NUMBERS_FROM = 2;
+const priceText = (value, lang) => plain(value, lang, value < 1 ? 4 : 2);
+
+function Table({ id, title, none, head, children, empty }) {
+  return (
+    <section className="bt-card sim-table" aria-label={title}>
+      <h2>{title}</h2>
+      {empty ? <p className="bt-hint">{none}</p> : (
+        <div className="bt-scroll" tabIndex={0} role="region" aria-label={title}>
+          <table className="bt-table" data-testid={id}><thead><tr>{head.map((name, i) => <th key={name} scope="col" className={i < NUMBERS_FROM ? "is-text" : ""}>{name}</th>)}</tr></thead><tbody>{children}</tbody></table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** The orders that wait. Withdrawing a stop of a pair takes its take away too. */
+export function Orders() {
+  const { sim, words, lang, withdraw } = useSim(), t = words.orders, { units } = words.ticket;
+  const priceOf = ({ type, price, above, rsi }) => (type === "rsi" ? <>{t.rsi(above, plain(rsi, lang))}{sim.rsi != null && <small>{t.now(plain(sim.rsi, lang, 0))}</small>}</> : price > 0 && type !== "market" ? priceText(price, lang) : t.atOpen);
+  const sizeOf = ({ rest, unit, amount, side }) => (rest != null ? t.rest(plain(rest, lang, 0)) : unit === "shares" ? `${plain(amount, lang, 0)} ${units.shares}`
+    : unit === "sum" ? money(amount, lang) : `${plain(amount, lang)}% ${side === "buy" ? t.ofMoney : t.ofPosition}`);
+  const typeOf = ({ type, reason }) => (reason === "take" ? words.history.reasons.take : reason === "stop" ? words.history.stopLoss : words.ticket.types[type]);
+  return (
+    <Table id="sim-orders" title={t.title} none={t.none} empty={!sim.orders.length} head={[...t.head, ""]}>
+      {sim.orders.map((order) => (
+        <tr key={order.id} data-order={order.type}>
+          <td><b className={order.side === "buy" ? "is-up" : "is-down"}>{t[order.side]}</b>{order.bracket && <small>{t.withBracket}</small>}</td>
+          <td className="is-text">{typeOf(order)}</td><td>{priceOf(order)}</td><td>{sizeOf(order)}</td>
+          <td><button type="button" className="bt-link is-danger" onClick={() => withdraw(order)}>{t.action}</button></td>
+        </tr>
+      ))}
+    </Table>
+  );
+}
+
+/** What was done, the newest first; a sale by RSI says where the price went after it. */
+export function History() {
+  const { sim, calendar, copy, words, lang } = useSim(), t = words.history, { close } = sim.bars.at(-1);
+  const rows = React.useMemo(() => [...sim.trades].reverse(), [sim.trades]);
+  return (
+    <Table id="sim-history" title={t.title} none={t.none} empty={!rows.length} head={t.head}>
+      {rows.map(({ n, day, side, reason, part, quantity, price, pnl, pnlPct }) => (
+        <tr key={n} data-side={side}>
+          <td>{calendar.name(sim.start + day)}</td>
+          <td className="is-text"><b className={side === "sell" ? "is-down" : "is-up"}>{side === "sell" && part ? t.part : t[side]}</b>
+            {side !== "dividend" && <small>{t.reasons[reason]}{side === "sell" && reason === "rsi" && ` · ${t.since(percent((close / price - 1) * 100, lang))}`}</small>}</td>
+          <td>{plain(quantity, lang, 0)}</td><td>{priceText(price, lang)}</td>
+          <td className={tone(pnl)}>{pnl == null ? "—" : <>{signedMoney(pnl, lang)} {copy.sum}{side === "sell" && <small className={tone(pnlPct)}>{percent(pnlPct, lang)}</small>}</>}</td>
+        </tr>
+      ))}
+    </Table>
+  );
+}
