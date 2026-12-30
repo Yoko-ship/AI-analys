@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { RETURN_PERIODS, periodReturns } from "../frontend/src/features/charts/periodReturns.js";
+import { RETURN_PERIODS, periodReturns } from "../frontend/src/lib/periodReturns.js";
 import { inPeriod, periodCutoff, spanChange } from "../frontend/src/lib/periods.js";
 
 // Weekday sessions from `start` through `end`, the close rising by one a session.
@@ -21,8 +21,8 @@ describe("period returns strip", () => {
   const daily = sessions("2019-01-01", "2026-10-15"); // Thu 15.10.2026
   const r = periodReturns(daily, "2026-10-15");
 
-  it("lists the eight periods in order", () => {
-    assert.deepEqual(RETURN_PERIODS.map((p) => p.key), ["1d", "1w", "1m", "3m", "6m", "1y", "3y", "5y"]);
+  it("lists the ten periods in order", () => {
+    assert.deepEqual(RETURN_PERIODS.map((p) => p.key), ["1d", "1w", "1m", "3m", "6m", "ytd", "1y", "3y", "5y", "max"]);
   });
 
   it("measures each period from the last close at or before its cutoff", () => {
@@ -31,11 +31,13 @@ describe("period returns strip", () => {
     assert.equal(r["1w"], pct(last, close(daily, "2026-10-08")));
     assert.equal(r["1m"], pct(last, close(daily, "2026-09-15")));
     assert.equal(r["1y"], pct(last, close(daily, "2025-10-15")));
+    assert.equal(r.ytd, pct(last, close(daily, "2025-12-31")));
+    assert.equal(r.max, pct(last, daily[0].close));
     assert.equal(r["5y"], pct(last, close(daily, "2021-10-15")));
   });
 
   it("is the chart's «за период» for every preset", () => {
-    for (const { key } of RETURN_PERIODS) {
+    for (const { key } of RETURN_PERIODS.filter((p) => p.key !== "max")) {
       const window = inPeriod(daily, periodCutoff(key, "2026-10-15"), "2026-10-15");
       const chart = spanChange(daily, window[0].date, window.at(-1).date).pct;
       assert.ok(Math.abs(chart - r[key]) < 1e-9, key);
@@ -50,7 +52,7 @@ describe("period returns strip", () => {
   it("gives a period with no trades 0 %, not a gap", () => {
     const quiet = sessions("2026-01-01", "2026-09-30");
     const q = periodReturns(quiet, "2026-10-15");
-    assert.equal(q["1d"], 0);
+    assert.equal(q["1d"], pct(close(quiet, "2026-09-30"), close(quiet, "2026-09-29")));   // the last day anybody traded
     assert.equal(q["1w"], 0);
     assert.ok(q["1m"] > 0);
   });
@@ -61,6 +63,8 @@ describe("period returns strip", () => {
     assert.ok(Number.isFinite(y["1y"]));
     assert.equal(y["3y"], null);
     assert.equal(y["5y"], null);
+    assert.ok(Number.isFinite(y.max));
+    assert.deepEqual(Object.values(periodReturns(young.slice(0, 1))), Array(10).fill(null));   // one day is no change
   });
 
   it("falls back to the series' last day without an anchor, and copes with nothing", () => {

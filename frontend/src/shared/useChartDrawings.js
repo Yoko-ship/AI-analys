@@ -2,10 +2,11 @@ import React from "react";
 import { priceFormatFor, toTime } from "../charts/lwCore.js";
 import { PLAIN_SCALE, TEXT_MAX, changeDrawings, drawingsKey, openDrawings, percentScale, rulerFigures, saveDrawings, trendPoints } from "../lib/chartDrawings.js";
 import { formatChangeAmount, formatChangePercent, formatRatio } from "../lib/numberFormat.js";
+import { drawingsProfile } from "../lib/profileStore.js";
 import { barsText, drawnWords } from "./drawingCopy.js";
 
 const MAGNET_KEY = "uz_chart_magnet";
-const readMagnet = () => { try { return localStorage.getItem(MAGNET_KEY) === "1"; } catch { return false; } };
+const readMagnet = (first) => { try { const kept = localStorage.getItem(MAGNET_KEY); return kept ? kept === "1" : first; } catch { return first; } };
 let lastId = 0;
 const newId = () => `${Date.now().toString(36)}-${(lastId += 1).toString(36)}`;
 
@@ -22,11 +23,14 @@ function dateText(time, lang) {
  * `bars` are the candles on screen and `base` the price a comparison's percents start
  * from. `off`: the look has no dates to draw at; the drawings wait for another one.
  * `view` names the interval and the look: a half-made drawing does not outlive it.
+ * `shortcuts` = { KeyT: "trend" } picks a tool by its key, whatever the keyboard layout.
+ * `defaultMagnet` holds until the reader touches the magnet. With `signedIn` they are
+ * kept in the profile through `apiFetch`, and what was drawn before is moved there.
  */
-export function useChartDrawings({ ticker, adjustments, bars, base = null, off = false, view, lang }) {
+export function useChartDrawings({ ticker, adjustments, bars, base = null, off = false, view, lang, defaultMagnet = false, signedIn = false, apiFetch = null, shortcuts = null }) {
   const [state, dispatch] = React.useReducer(changeDrawings, ticker, openDrawings);
   if (state.ticker !== ticker) dispatch({ type: "open", ticker });
-  const [magnet, setMagnet] = React.useState(readMagnet);
+  const [magnet, setMagnet] = React.useState(() => readMagnet(defaultMagnet));
   const [menu, setMenu] = React.useState(null);
   const [editor, setEditor] = React.useState(null);      // text being typed: { id?, point, x, y, value }
   const rootRef = React.useRef(null);
@@ -40,16 +44,31 @@ export function useChartDrawings({ ticker, adjustments, bars, base = null, off =
     saved.current = state.items;
     savedFor.current = state.ticker;
   }, [state.ticker, state.items]);
+  // The browser's copy goes once the profile has it: it is what is not saved there yet.
+  const profile = React.useRef(null);
+  const first = React.useRef(null);
+  first.current = state;
+  const request = React.useRef(apiFetch);
+  request.current = apiFetch;
+  React.useEffect(() => {
+    if (!signedIn || !request.current) return undefined;
+    const kept = drawingsProfile({ ticker, request: (...args) => request.current(...args),
+      onItems: (items) => dispatch({ type: "load", items }), onSaved: () => saveDrawings(ticker, []) });
+    profile.current = kept;
+    kept.open(first.current.ticker === ticker ? first.current.items : []);
+    return () => { profile.current = null; kept.close(); };
+  }, [ticker, signedIn]);
+  React.useEffect(() => { if (state.ticker === ticker) profile.current?.save(state.items); }, [ticker, state.ticker, state.items]);
   // The same security open in another tab.
   React.useEffect(() => {
     const onStorage = (event) => {
-      if (event.key !== drawingsKey(ticker)) return;
+      if (signedIn || event.key !== drawingsKey(ticker)) return;
       savedFor.current = null;
       dispatch({ type: "open", ticker });
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
-  }, [ticker]);
+  }, [ticker, signedIn]);
 
   React.useEffect(() => { if (adjustments?.length) dispatch({ type: "restate", splits: adjustments }); }, [adjustments, state.items]);
   React.useEffect(() => { dispatch({ type: "drop" }); setMenu(null); setEditor(null); }, [ticker, view]);
@@ -88,6 +107,7 @@ export function useChartDrawings({ ticker, adjustments, bars, base = null, off =
       stroke: (points) => add({ type: "stroke", points }),
       select: (id) => dispatch({ type: "select", id }),
       change: (drawing) => dispatch({ type: "change", drawing }),
+      paint: (color) => dispatch({ type: "paint", color }),
       escape: () => dispatch({ type: "escape" }),
       write: (at, value) => {
         setEditor(null);
@@ -108,10 +128,10 @@ export function useChartDrawings({ ticker, adjustments, bars, base = null, off =
 
   const canvas = React.useMemo(() => ({
     items: editor?.id ? items.filter((item) => item.id !== editor.id) : items,
-    tool: state.tool, draft: state.draft, ruler: state.ruler, selected: state.selected, hidden: state.hidden || off, disabled: off,
+    tool: state.tool, draft: state.draft, selected: state.selected, hidden: state.hidden || off, disabled: off,
     magnet, bars, scale: base ? percentScale(base) : PLAIN_SCALE, say, layer,
     onPoint: act.point, onStroke: act.stroke, onSelect: act.select, onChange: act.change, onText: (at) => act.setEditor({ ...at, value: "" }), onEdit: edit,
-  }), [items, editor?.id, state.tool, state.draft, state.ruler, state.selected, state.hidden, off, magnet, bars, base, say, act, edit]);
+  }), [items, editor?.id, state.tool, state.draft, state.selected, state.hidden, off, magnet, bars, base, say, act, edit]);
 
   // The keys belong to the drawings while the chart or its tools are in use.
   const keys = React.useRef(null);
@@ -123,9 +143,10 @@ export function useChartDrawings({ ticker, adjustments, bars, base = null, off =
     let run = null;
     if (event.key === "Escape") {
       if (menu && (near || focused === document.body)) run = () => setMenu(null);
-      else if (state.tool || ((state.ruler || state.selected) && (near || focused === document.body))) run = act.escape;
+      else if (state.tool || (state.selected && (near || focused === document.body))) run = act.escape;
     } else if (!near) return;
     else if (event.key === "Delete" || event.key === "Backspace") run = state.selected && !command ? act.remove : null;
+    else if (!command && !event.altKey && shortcuts?.[event.code]) run = () => act.pick(shortcuts[event.code]);
     else if (command && event.code === "KeyZ") run = event.shiftKey ? act.redo : act.undo;
     else if (event.ctrlKey && event.code === "KeyY") run = act.redo;
     if (!run) return;
@@ -143,6 +164,7 @@ export function useChartDrawings({ ticker, adjustments, bars, base = null, off =
     "data-drawings": items.length, "data-drawing-tool": state.tool || undefined, "data-selected-drawing": state.selected || undefined,
     "data-drawings-hidden": state.hidden || undefined, "data-trend-points": trendPoints(state),
   };
-  return { ...act, state, canvas, attributes, off, magnet, menu, editor, edit, rootRef, focusChart: () => rootRef.current?.querySelector(".lw-canvas")?.focus({ preventScroll: true }),
-    rulerText: state.ruler ? say.ruler(state.ruler) : null };
+  const chosen = items.find((item) => item.id === state.selected) || null;
+  return { ...act, state, chosen, canvas, attributes, off, magnet, menu, editor, edit, rootRef, focusChart: () => rootRef.current?.querySelector(".lw-canvas")?.focus({ preventScroll: true }),
+    rulerText: chosen?.tool === "ruler" ? say.ruler(chosen.points) : null };
 }

@@ -9,7 +9,7 @@ const away = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 /**
  * `el` holds the canvas; `pointIn(clientX, clientY)` gives its own pixels, the page's
  * zoom taken out. What is drawn and whom to tell comes with `update(drawing)`:
- * { items, tool, draft, ruler, selected, hidden, magnet, bars, scale, say, layer,
+ * { items, tool, draft, selected, hidden, magnet, bars, scale, say, layer,
  *   onPoint, onStroke, onSelect, onChange, onText, onEdit }, or null for none.
  */
 export function drawingLayer(el, { pointIn }) {

@@ -1,91 +1,16 @@
 /**
- * Chart indicators for the advanced price chart.
+ * Chart indicators for the price charts.
  *
- * Everything here is pure. Days, weeks and months are calculated on a
- * CALENDAR-daily series, never on the raw list of sessions — which is the one
- * decision in this file that is not textbook. Within the day the candles on
- * screen are the series (barIndicators): the chart already holds a flat one for
- * every slot nobody traded in, so counting candles is counting time there too.
- *
- * ТЗ §6 already settles it for moving averages: an average is taken over a
- * calendar window, not over N observations, because most securities on this
- * market trade on a minority of days. "SMA(50)" read as fifty observations
- * spans ten weeks on UZTL and two and a half YEARS on a security that prints
- * twice a month — the same label drawing two different lines. The same trap
- * catches RSI, MACD and the stochastic, all of which count back N bars.
- *
- * So the sessions are forward-filled onto every calendar day first and the
- * standard formulas are applied to that. Forward-filling is not an invention:
- * it is what the exchange itself does with a close on a day with no executions,
- * and what the board shows. A stretch with no trading then reads as a stretch
- * with no momentum — RSI sits at 50, MACD converges on zero — which is the
- * honest answer, not a gap.
+ * Everything here is pure and counts TRADING CANDLES, as TradingView and the strategy
+ * test do (specification of 25.12.2026, §5): a day or a minute nobody traded in is not
+ * an observation. Averages the server publishes keep their calendar window; they are
+ * another figure under another name.
  *
  * Every function returns an array the same length as its input, `null` where
  * the window is not yet full. Nothing is back-filled or extrapolated.
  */
 
-/** ISO day arithmetic without touching the local timezone. */
-function dayNumber(iso) {
-  const s = String(iso || "");
-  const y = Number(s.slice(0, 4)), m = Number(s.slice(5, 7)), d = Number(s.slice(8, 10));
-  if (!y || !m || !d) return null;
-  return Math.floor(Date.UTC(y, m - 1, d) / 86400000);
-}
-
-function isoFromDayNumber(n) {
-  return new Date(n * 86400000).toISOString().slice(0, 10);
-}
-
-/**
- * Forward-fill traded sessions onto every calendar day they span.
- *
- * `points` is ascending and carries at least { date, close }; high/low fall
- * back to the close, which is what a session without an intraday record has.
- * Returns parallel arrays plus `indexByDate`, so a value computed here can be
- * read back onto the sessions actually drawn without recomputing anything.
- */
-export function calendarSeries(points) {
-  const rows = (points || []).filter((p) => p && p.date && Number(p.close) > 0);
-  if (rows.length < 2) return { days: [], close: [], high: [], low: [], indexByDate: new Map() };
-  const first = dayNumber(rows[0].date);
-  const last = dayNumber(rows[rows.length - 1].date);
-  if (first == null || last == null || last < first) {
-    return { days: [], close: [], high: [], low: [], indexByDate: new Map() };
-  }
-  const days = [], close = [], high = [], low = [], indexByDate = new Map();
-  let cursor = 0;
-  let held = null;
-  for (let n = first; n <= last; n++) {
-    while (cursor < rows.length && dayNumber(rows[cursor].date) <= n) {
-      const r = rows[cursor];
-      held = {
-        close: Number(r.close),
-        high: Number(r.high) > 0 ? Number(r.high) : Number(r.close),
-        low: Number(r.low) > 0 ? Number(r.low) : Number(r.close),
-      };
-      cursor += 1;
-    }
-    if (!held) continue;
-    const iso = isoFromDayNumber(n);
-    indexByDate.set(iso, days.length);
-    days.push(iso);
-    close.push(held.close);
-    high.push(held.high);
-    low.push(held.low);
-  }
-  return { days, close, high, low, indexByDate };
-}
-
-/** Read a calendar-daily result back onto the dates a chart actually draws. */
-export function alignToDates(daily, indexByDate, dates) {
-  return (dates || []).map((d) => {
-    const i = indexByDate.get(String(d));
-    return i == null ? null : (daily[i] ?? null);
-  });
-}
-
-/** Simple moving average over `n` calendar days. */
+/** Simple moving average over `n` values. */
 export function sma(values, n) {
   const out = new Array(values.length).fill(null);
   if (!(n > 0)) return out;
@@ -145,9 +70,7 @@ export function bollinger(values, n = 20, k = 2) {
 /**
  * Relative strength index, Wilder's smoothing.
  *
- * A flat stretch — which is what a forward-filled quiet month looks like —
- * has neither gains nor losses, and Wilder's ratio then decays towards 50.
- * That is the reading it should give: no trading is not weakness.
+ * A price that has not moved has neither gains nor losses: 50, not weakness.
  */
 export function rsi(values, n = 14) {
   const out = new Array(values.length).fill(null);
@@ -215,8 +138,10 @@ export function stochastic(high, low, close, n = 14, d = 3) {
 
 // What the extended chart offers, by the key its menu and links use.
 const FORMULAS = {
+  sma20: (s) => sma(s.close, 20),
   sma50: (s) => sma(s.close, 50),
   sma200: (s) => sma(s.close, 200),
+  ema20: (s) => ema(s.close, 20),
   ema50: (s) => ema(s.close, 50),
   ema200: (s) => ema(s.close, 200),
   bb: (s) => bollinger(s.close, 20, 2),
@@ -232,16 +157,11 @@ const mapLines = (result, each) => (Array.isArray(result) ? each(result)
 const calculated = (keys, calculate) => Object.fromEntries([...keys].filter((key) => Object.hasOwn(FORMULAS, key))
   .map((key) => [key, calculate(FORMULAS[key])]));
 
-/** Indicators over calendar days (`cal` is a calendarSeries), read at the dates drawn. */
-export function dailyIndicators(keys, cal, dates) {
-  if (!cal.days.length) return {};
-  return calculated(keys, (formula) => mapLines(formula(cal), (line) => alignToDates(line, cal.indexByDate, dates)));
-}
-
 /**
- * Indicators over the candles themselves, one value for each. Hours standing in
- * for a day without minutes (`hourly`) are candles of another length: every
- * unbroken run of one kind is calculated by itself, and starts with an empty window.
+ * Indicators over candles, one value for each. A candle nobody traded in (`quiet`)
+ * repeats the value before it. Hours standing in for a day without minutes (`hourly`)
+ * are candles of another length: every unbroken run of one kind is calculated by
+ * itself, and starts with an empty window.
  */
 export function barIndicators(keys, bars) {
   const runs = [];
@@ -249,17 +169,20 @@ export function barIndicators(keys, bars) {
   for (const bar of bars) {
     if (!runs.length || Boolean(bar.hourly) !== kind) {
       kind = Boolean(bar.hourly);
-      runs.push({ close: [], high: [], low: [] });
+      runs.push({ close: [], high: [], low: [], at: [] });
     }
     const run = runs.at(-1);
-    const close = Number(bar.close);
-    run.close.push(close);
-    run.high.push(Number(bar.high) > 0 ? Number(bar.high) : close);
-    run.low.push(Number(bar.low) > 0 ? Number(bar.low) : close);
+    if (!bar.quiet) {
+      const close = Number(bar.close);
+      run.close.push(close);
+      run.high.push(Number(bar.high) > 0 ? Number(bar.high) : close);
+      run.low.push(Number(bar.low) > 0 ? Number(bar.low) : close);
+    }
+    run.at.push(run.close.length - 1);
   }
-  if (!runs.length) runs.push({ close: [], high: [], low: [] });
+  if (!runs.length) runs.push({ close: [], high: [], low: [], at: [] });
   return calculated(keys, (formula) => {
-    const parts = runs.map(formula);
+    const parts = runs.map((run) => mapLines(formula(run), (line) => run.at.map((index) => line[index] ?? null)));
     return mapLines(parts[0], (_, name) => parts.flatMap((part) => (name ? part[name] : part)));
   });
 }
