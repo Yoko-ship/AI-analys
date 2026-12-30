@@ -191,6 +191,16 @@ test("«Сбросить масштаб» is there only once the scale is change
   await page.mouse.wheel(0, -500);
   await reset.click();
   await expect(reset).toHaveCount(0);
+  for (const width of [1000, 1400]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(500);
+    await expect(reset, "a window of another size is not a zoom").toHaveCount(0);
+  }
+  await page.getByTestId("bt-draw").click();
+  await page.waitForTimeout(400);
+  await page.getByTestId("bt-draw").click();
+  await page.waitForTimeout(400);
+  await expect(reset).toHaveCount(0);
   await expect(page.locator(".bt-chart-card #tv-attr-logo")).toBeVisible();
 });
 

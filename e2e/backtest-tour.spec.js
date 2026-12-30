@@ -26,6 +26,8 @@ for (const [width, height] of [[1280, 800], [360, 740]]) {
       expect(tip.top, id).toBeGreaterThanOrEqual(0);
       expect(tip.right, id).toBeLessThanOrEqual(screen.width);
       expect(tip.bottom, id).toBeLessThanOrEqual(screen.height);
+      await expect(tour.locator(":focus"), `${id}: the focus is with the tour`).toHaveCount(1);
+      expect(await page.evaluate((name) => { const node = document.querySelector(`.bt-sheet [data-section="${name}"]`); return node ? node.getBoundingClientRect().top - node.closest(".bt-sheet-body").getBoundingClientRect().top : 0; }, id), `${id} is shown from its heading`).toBeGreaterThanOrEqual(-1);
       expect(overlap(tip, hole), `${id}: the tip lies over what it is about`).toBeLessThanOrEqual(1);
       expect(overlap(hole, { left: 0, top: 0, right: screen.width, bottom: screen.height }), `${id} is on the screen`).toBeGreaterThan(800);
       if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/tour-${width}-${String(i + 1).padStart(2, "0")}.png` });
@@ -34,6 +36,7 @@ for (const [width, height] of [[1280, 800], [360, 740]]) {
     await expect(tour).toHaveCount(0);
     await expect(page.locator(".bt-sheet, .bt-popover, .bt-stage .cdt")).toHaveCount(0);
     await expect(page.getByTestId("bt-toast")).toContainText("Экскурсия пройдена");
+    await expect(page.getByRole("button", { name: "Сбросить масштаб" }), "the chart is as it was").toHaveCount(0);
   });
 }
 

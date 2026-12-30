@@ -19,7 +19,8 @@ export function useTourSteps(steps, finish) {
   React.useEffect(() => () => { given.current = null; }, [given]);
 }
 
-const APPEARS_MS = 1400, FOLLOWED_MS = 1100, HEADER = 84;
+// Sections open and close in .32 s, and only then is it known where a block ends up.
+const APPEARS_MS = 1400, SETTLED_MS = 380, FOLLOWED_MS = 1100, HEADER = 84;
 
 /** Waits for the target to be on the page: what holds it may still be opening. */
 function whenThere(selector, isWanted) {
@@ -40,8 +41,8 @@ function bringIntoView(target) {
   const inside = target.closest(".bt-sheet-body");
   const behavior = still() ? "auto" : "smooth";
   if (inside) { inside.scrollTo({ top: inside.scrollTop + target.getBoundingClientRect().top - inside.getBoundingClientRect().top - 8, behavior }); return; }
-  if (target.closest(".bt-sheet, .bt-popover")) return;
-  const { top, bottom, height } = target.getBoundingClientRect();
+  if (target.closest(".bt-sheet")) return;
+  const { top, bottom, height } = (target.closest(".bt-popover") || target).getBoundingClientRect();
   if (top >= HEADER && bottom <= innerHeight - 40) return;
   // A tall block shows its beginning; the tip needs the rest of the screen.
   window.scrollTo({ top: Math.max(0, scrollY + top - (height > innerHeight * .45 ? HEADER : (innerHeight - height) / 2)), behavior });
@@ -87,10 +88,11 @@ function Overlay({ steps, onEnd, copy }) {
         { sheet: seen.closest(".bt-sheet")?.getBoundingClientRect() || null }));
     };
     const until = performance.now() + FOLLOWED_MS;
+    const settled = setTimeout(() => { if (target.isConnected) bringIntoView(target); }, SETTLED_MS);
     let frame = requestAnimationFrame(function again() { follow(); if (performance.now() < until) frame = requestAnimationFrame(again); });
     window.addEventListener("scroll", follow, true);
     window.addEventListener("resize", follow);
-    return () => { cancelAnimationFrame(frame); window.removeEventListener("scroll", follow, true); window.removeEventListener("resize", follow); };
+    return () => { clearTimeout(settled); cancelAnimationFrame(frame); window.removeEventListener("scroll", follow, true); window.removeEventListener("resize", follow); };
   }, [target, at, steps]);
 
   // The sheet a step opens takes the focus; the tour takes it back.
@@ -107,8 +109,11 @@ function Overlay({ steps, onEnd, copy }) {
       event.stopImmediatePropagation();
       run?.();
     };
+    // A sheet that closes gives the focus back to what opened it: it stays with the tour.
+    const onFocus = (event) => { if (tip.current && !tip.current.contains(event.target)) next.current.focus({ preventScroll: true }); };
     window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
+    document.addEventListener("focusin", onFocus);
+    return () => { window.removeEventListener("keydown", onKey, true); document.removeEventListener("focusin", onFocus); };
   }, [go, onEnd]);
 
   return createPortal(
@@ -140,10 +145,14 @@ export function TourProvider({ copy, children }) {
     document.body.classList.remove("bt-touring");
     setSteps(null);
     given.current?.finish?.();
-    button.current?.focus({ preventScroll: true });
     if (finished) toast(copy.finished);
   }, [toast, copy]);
   React.useEffect(() => () => document.body.classList.remove("bt-touring"), []);
+  const touring = Boolean(steps), toured = React.useRef(false);
+  React.useEffect(() => {
+    if (toured.current && !touring) button.current?.focus({ preventScroll: true });
+    toured.current = touring;
+  }, [touring]);
   return (
     <TourContext.Provider value={value}>
       {children}
