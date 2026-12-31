@@ -13,6 +13,8 @@ NO_SHARES = 'no_shares'  # a share class without a registered count
 NO_PERIOD = 'no_period'  # neither twelve months nor a last full year to count from
 OVER_100, INCOMPARABLE, ONE_OFF, OLD = 'over_100', 'incomparable', 'one_off', 'old_report'
 SOUND_YEAR = 'sound_year'  # the report is refused: the last year whose report is sound stands instead (server.metrics.warned)
+AS_FILED = 'as_filed'  # a check refused a line of the report: struck on the amount the report files (issuer_twelve.drawn)
+SHARES_DIFFER = 'shares_differ'  # the share count is not the one the report's charter capital makes
 OLD_YEAR = 'old_year'  # there is a newer report, but the twelve months are not in it
 
 PE_SHOWN_UP_TO = 100
@@ -53,6 +55,33 @@ def judge(metric, value, *, loss=False, negative_equity=False, price=True, refut
     if old:
         marks.append(OLD_YEAR if old == 'year' else OLD)
     return {'value': value, 'status': marks[0] if marks else OK, 'marks': marks}
+
+
+def doubted(judged: dict, word: str, why=()) -> dict:
+    """The mark of a figure shown under one more doubt, said first. Without a figure its own word stands."""
+    if judged.get('value') is None:
+        return judged
+    earlier = [x for x in judged.get('marks') or [judged.get('status')] if x not in (None, OK, word)]
+    return {**judged, 'status': word, 'marks': [word, *earlier], **({'why': reasons(why)} if why else {})}
+
+
+def filed_mark(filed: dict) -> dict:
+    """The mark of a figure struck on the amount a refused line files ({'value', 'marks', 'why'}, issuer_twelve._as_filed);
+    a loss of that amount has its own word."""
+    marks = list(filed.get('marks') or ())
+    if filed['value'] is None:
+        return {'value': None, 'status': marks[0] if marks else NO_DATA, 'marks': [*marks, AS_FILED], 'why': reasons(filed['why'])}
+    return doubted({'value': filed['value'], 'marks': marks}, AS_FILED, filed['why'])
+
+
+def reasons(why) -> list[dict]:
+    """What a reader is told of the refused lines: the report's day and the reason, each once."""
+    out = []
+    for item in why:
+        told = {'period': item.get('period'), 'reason': item.get('reason')}
+        if told not in out:
+            out.append(told)
+    return out
 
 
 def equity_below(now, mean):

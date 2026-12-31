@@ -23,6 +23,7 @@ from server.metrics import base as unified_base
 
 from server import parallel
 from server.last_good import LastGood, Partial
+from unified import status
 
 logger = logging.getLogger(__name__)
 _lock = threading.Lock()
@@ -222,7 +223,8 @@ def multiples_shown(ticker: str, market: dict, digest: str) -> dict[str, Any]:
         return {}
     own = (view['years'].get(view['live']) or {}).get('at', {}).get(ticker) or {}
     marks = own.get('marks') or {}
-    return {k: marks[k]['value'] if k in marks else own.get(k) for k in ('pe', 'pb')}
+    # One struck on a refused amount is no figure of the calculation: «Рынок» keeps it apart from its value too.
+    return {k: (None if status.AS_FILED in (marks[k].get('marks') or ()) else marks[k]['value']) if k in marks else own.get(k) for k in ('pe', 'pb')}
 
 
 def compare(ticker: str, ccy: str = 'UZS', market: dict | None = None, market_key: str = '') -> dict[str, Any]:
@@ -243,7 +245,7 @@ def compared(ticker: str, ccy: str = 'UZS', market: dict | None = None) -> dict[
 def peer_issuer(ticker: str, packed: dict, grid: dict) -> issuer_model.Issuer:
     """An issuer of the peer pack on the page's grid."""
     co = issuer_model.Issuer(ticker, packed['kind'], grid, issuer_model.series(packed['kind'], grid, packed['columns'], packed['lines']))
-    co.opening, co.template = issuer_model.opened(packed.get('opening')), packed.get('template')
+    co.opening, co.template, co.sector = issuer_model.opened(packed.get('opening')), packed.get('template'), packed.get('sector')
     return co
 
 
@@ -257,7 +259,7 @@ def _compared(ticker: str, ccy: str, market: dict | None, key: str, pack: dict, 
         group[t] = peer_issuer(t, iss, co.grid)
         group[t].twelve = records.get(t)
         sectors[t] = iss.get('sector')
-        meta[t] = {'name': iss.get('name'), 'sector': iss.get('sector'), 'kind': iss['kind'], 'family': coefficients.family(iss.get('template') or iss['kind'])}
+        meta[t] = {'name': iss.get('name'), 'sector': iss.get('sector'), 'kind': iss['kind'], 'family': coefficients.family(iss.get('template') or iss['kind'], iss.get('sector'))}
     group[co.ticker] = co
     cbu = _bank_cbu(co, issuers) if co.kind == 'bank' else None
     sector = sectors.get(co.ticker)

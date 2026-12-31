@@ -202,17 +202,93 @@ def test_what_stands_on_a_price_or_a_share_count():
     assert row['eps'] == pytest.approx(60) and row['bvps'] == pytest.approx(600) and row['payout'] == pytest.approx(50)
 
 
-def test_a_stale_price_a_share_count_off_the_capital_and_a_loss_give_no_figure():
+def test_a_stale_price_no_share_count_and_a_loss_give_no_figure():
     row, _ = priced(market_cap=None, market_cap_reason='STALE_PRICE')
     assert row.get('eve') is None and row['marks']['eve']['status'] == 'no_price' and row['eps'] == pytest.approx(60)
-    row, _ = priced(issuer_par=150_000.0)
-    assert row.get('eps') is None and row['say']['eps'] == row['say']['bvps'] == 'shares_differ'
     row, _ = priced(issuer_shares=None, issuer_par=None)
     assert row['say']['bvps'] == 'shares'
     row, _ = priced(last={'F2:270': -5.0})
     assert row.get('payout') is None and row['say']['payout'] == 'loss' and row['eps'] == pytest.approx(-5)
     row, _ = priced(dividends_12m={'total': 0.0, 'decisions': 0})
     assert row['say']['payout'] == 'no_dividend'
+
+
+ON_SHARES = ('pe', 'pb', 'ps', 'eve', 'eps', 'bvps', 'payout')
+
+
+def test_what_stands_on_a_share_count_off_the_charter_capital_is_shown_under_a_mark_and_counted_nowhere():
+    """Kafolat, December 2026: EPS was hidden for its share count while the P/B of 77.68 on that very count stood as sound."""
+    row, view = priced(issuer_par=150_000.0, pb=77.68)
+    marks = row['marks']
+    assert {k: marks[k]['status'] for k in ON_SHARES} == dict.fromkeys(ON_SHARES, 'shares_differ')
+    assert marks['eps']['value'] == pytest.approx(60) and marks['bvps']['value'] == pytest.approx(600) and (marks['pe']['value'], marks['pb']['value']) == (9.0, 77.68)
+    assert all(row.get(k) is None for k in ON_SHARES) and not set(row.get('say') or {}) & set(ON_SHARES)
+    rows = view['sel'][5]['pools']['all']['rows']
+    assert all(rows[k]['mv'] is None and rows[k]['pp'] is None for k in ON_SHARES)
+    row, _ = priced(issuer_par=150_000.0, pe=None, marks={'pe': {'value': 180.0, 'status': 'over_100'}})
+    assert row['marks']['pe'] == {'value': 180.0, 'status': 'shares_differ', 'marks': ['shares_differ', 'over_100']}
+    row, _ = priced(issuer_par=150_000.0, pe=None, marks={'pe': {'value': None, 'status': 'loss'}})
+    assert row['marks']['pe'] == {'value': None, 'status': 'loss'}, 'a loss is a loss whatever the count'
+
+
+def test_a_peers_doubted_share_count_keeps_it_out_of_the_groups_median():
+    cos = group(AAAA='industry', BBBB='industry', CCCC='industry', DDDD='industry')
+    row = lambda pe, par=100_000.0: {'pe': pe, 'pb': 1.0, 'ps': 1.0, 'issuer_shares': 1000.0, 'issuer_par': par}
+    market = {'AAAA': row(4.0), 'BBBB': row(6.0), 'CCCC': row(8.0), 'DDDD': row(99.0, 500_000.0)}
+    view = cmp.compare_view(cos['AAAA'], 'x', cos, dict.fromkeys(cos, 'x'), market)
+    assert view['years'][5]['at']['DDDD']['marks']['pe']['value'] == 99.0
+    assert view['sel'][5]['pools']['all']['rows']['pe']['pmed'] == view['sel'][5]['peers']['all']['med']['pe'] == view['sel'][5]['peers']['all']['cards']['pe']['med'] == 6.0
+
+
+# --------------------------------------------- figures of a report whose lines disagree
+WHY = [{'line': 'F2270', 'period': '2025-12-31', 'reason': 'SOURCE_NET_PROFIT_MISMATCH'}]
+
+
+def test_a_profit_the_report_contradicts_gives_earnings_per_share_on_the_amount_it_files():
+    """UzMED-lizing, December 2026: the figures «Рынок» shows with a sign were dashes in the catalogue."""
+    co, _ = made_up()
+    co.ticker = 'AAAA'
+    co.twelve['coef']['rows']['2025']['base']['np'] = None
+    co.twelve['coef']['rows']['2025']['no_profit'] = 'held:F2270'
+    co.twelve['as_filed'] = {'flows': {'np': {'value': .06, 'why': WHY}}, 'metrics': {}, 'used': {}}
+    market = {'AAAA': {'issuer_shares': 1000.0, 'issuer_par': 100_000.0, 'dividends_12m': {'total': 30_000.0, 'decisions': 1}}}
+    row = cmp.compare_view(co, 'x', {'AAAA': co}, {'AAAA': 'x'}, market)['years'][5]['at']['AAAA']
+    assert row.get('eps') is None and row['marks']['eps']['value'] == pytest.approx(60) and row['marks']['payout']['value'] == pytest.approx(50)
+    assert row['marks']['eps']['status'] == 'as_filed' and row['marks']['eps']['why'] == [{'period': '2025-12-31', 'reason': 'SOURCE_NET_PROFIT_MISMATCH'}]
+    assert not {'eps', 'payout'} & set(row.get('say') or {})
+
+
+def blocked(value, reason='SOURCE_NET_PROFIT_MISMATCH'):
+    return {'value': value, 'quality': 'blocked', 'reason': reason}
+
+
+def test_profit_before_tax_without_exchange_differences_stands_on_the_filed_amount_of_a_refused_line():
+    _, rows = made_up({'F2:240': blocked(80.0)})
+    got = rows['2025']
+    assert 'pfx' not in got['v'] and got['filed']['pfx']['value'] == pytest.approx(.1) and got['filed']['pfx']['why'] == [{'period': '2025-12-31', 'reason': 'SOURCE_NET_PROFIT_MISMATCH'}]
+    co, _ = made_up({'F2:240': blocked(80.0)})
+    laid = c.laid(co, 5, None, None)
+    assert laid['marks']['pfx']['value'] == pytest.approx(.1) and laid['marks']['pfx']['status'] == 'as_filed' and 'pfx' not in laid['say']
+    for lost in (blocked(80.0, 'CONFLICTING_SOURCE_VALUES'), None):  # no amount of that line is known
+        _, rows = made_up({'F2:240': lost})
+        assert 'pfx' not in rows['2025']['v'] and not rows['2025'].get('filed') and rows['2025']['say']['pfx'].endswith(':F2:240')
+
+
+def test_the_same_over_twelve_months_is_the_year_and_these_months_less_last_years():
+    """ABKZ, December 2026: the pre-tax profit of one report of the three was refused, and nothing stood for the twelve months."""
+    keys, rows, quarters, fin = nine_months()
+    item = lambda day, value: {'period_start': f'{day[:4]}-01-01', 'period_end': day, **(value if isinstance(value, dict) else {'value': value, 'quality': 'valid'})}
+    held = blocked(60.0)
+    rows['F2:240']['ttm:2026-09-30'] = {'value': None, 'quality': 'blocked', 'components': [item('2026-09-30', held)]}
+    running = lambda day, value: {'value': None, 'quality': 'missing', 'components': [item(day, value)]}
+    quarters['rows'].append({'id': 'F2:240', 'cells': {'2025-09-30': running('2025-09-30', 40.0), '2025-12-31': running('2025-12-31', 80.0), '2026-09-30': running('2026-09-30', held)}})
+    _, got = struck('industry', rows, keys, quarters, fin)
+    now = got['asof:2026-09-30']
+    assert 'pfx' not in now['v'] and now['filed']['pfx']['value'] == pytest.approx((60 + 80 - 40 - 15 + 45) / 1000)
+    assert now['filed']['pfx']['why'] == [{'period': '2026-09-30', 'reason': 'SOURCE_NET_PROFIT_MISMATCH'}]
+    quarters['rows'][-1]['cells'].pop('2025-09-30')
+    _, got = struck('industry', rows, keys, quarters, fin)
+    assert not got['asof:2026-09-30'].get('filed'), 'a part nobody knows makes no twelve months'
 
 
 def test_dollars_move_the_amounts_and_leave_the_ratios():
@@ -236,17 +312,53 @@ def group(**templates):
     return out
 
 
-def test_a_coefficient_is_ranked_among_companies_of_the_same_type_only_and_from_three_of_them():
-    cos = group(AAAA='industry', BBBB='industry', LLLL='leasing', FFFF='financial')
-    view = cmp.compare_view(cos['AAAA'], 'x', cos, dict.fromkeys(cos, 'x'), {})
-    rows = view['sel'][5]['pools']['all']['rows']
-    assert rows['npg']['pp'] is None and rows['npg']['pmed'] is None, 'two enterprises are not a group'
+def test_a_company_is_ranked_among_its_own_type_only_and_from_three_of_them():
+    """December 2026: an insurer's P/E was set against 38 enterprises."""
+    cos = group(AAAA='industry', BBBB='industry', LLLL='leasing', FFFF='financial', IIII='industry')
+    sectors = {**dict.fromkeys(cos, 'x'), 'IIII': 'finance'}
+    market = {t: {'pe': 5.0 + i, 'pb': 1.0 + i} for i, t in enumerate(cos)}
+    entry = cmp.compare_view(cos['AAAA'], 'x', cos, sectors, market)
+    assert entry['years'][5]['all'] == ['BBBB'] and set(entry['years'][5]['at']) == {'AAAA', 'BBBB'}
+    for k in ('npg', 'roe', 'pe', 'de'):
+        row = entry['sel'][5]['pools']['all']['rows'][k]
+        assert row['mv'] is not None and row['pp'] is None and row['pmed'] is None, 'two enterprises are not a group'
+    pool = entry['sel'][5]['pools']['all']
+    assert pool['quad'] == pool['good'] == pool['bad'] == [] and pool['chord']['reason'] == 'no_peers'
     cos = group(AAAA='industry', BBBB='industry', CCCC='industry', LLLL='leasing', FFFF='financial')
     view = cmp.compare_view(cos['AAAA'], 'x', cos, dict.fromkeys(cos, 'x'), {})
     rows = view['sel'][5]['pools']['all']['rows']
-    assert rows['npg']['pmed'] == pytest.approx(15), 'the leasing company and the fund are not in it'
+    assert rows['npg']['pmed'] == view['sel'][5]['peers']['all']['med']['npg'] == pytest.approx(10), 'one median: the company itself is in it, the leasing company and the fund are not'
     assert rows['npg']['pp']['word'] == 'worse' and rows['debt']['pp'] is None and rows['debt'].get('mv') == pytest.approx(.15)
-    assert view['sel'][5]['peers']['all']['med']['npg'] == pytest.approx(10)
+
+
+@pytest.mark.parametrize('own', ['insurance', 'leasing', 'financial'])
+def test_the_only_group_of_another_type_is_that_type_whatever_the_industry(own):
+    cos = group(AAAA='industry', BBBB='industry', LAAA='leasing', LBBB='leasing', LCCC='leasing')
+    for co in cos.values():
+        co.template = own if co.template == 'leasing' else co.template
+    view = cmp.compare_view(cos['LAAA'], 'finance', cos, {**dict.fromkeys(cos, 'x'), 'LBBB': 'funds'}, {})
+    assert view['years'][5]['all'] == view['years'][5]['same'] == ['LBBB', 'LCCC'] and set(view['sel'][5]['peers']) == {'same', 'all'}
+
+
+def test_an_enterprise_form_filed_by_a_financial_company_is_not_an_enterprise():
+    """The commodity exchange: its balance holds the money of those who trade there, so no margin, liquidity or loans of its own."""
+    assert c.family('industry', 'finance') == 'finance' and c.family('industry', 'trade') == c.family(None) == 'enterprise'
+    assert {t: c.family(t, 'finance') for t in ('bank', 'insurance', 'leasing', 'fund')} == {'bank': 'bank', 'insurance': 'insurance', 'leasing': 'leasing', 'fund': 'finance'}
+    cos = group(AAAA='industry', BBBB='industry', CCCC='industry', EXCH='industry')
+    sectors = {**dict.fromkeys(cos, 'x'), 'EXCH': 'finance'}
+    view = cmp.compare_view(cos['EXCH'], 'finance', cos, sectors, {'EXCH': {'pe': 9.0, 'ps': 2.0, 'market_cap': 1e6}})
+    meaningless = {'gm', 'om', 'nm', 'em', 'ebitda', 'clq', 'qlq', 'alq', 'debt', 'dte', 'ndebt', 'nde', 'eve', 'ps', 'ic', 'de', 'roic', 'pfx'}
+    assert view['coef']['family'] == 'finance' and not meaningless & {k for k, *_ in view['coef']['keys']}
+    row, entry = view['years'][5]['at']['EXCH'], view['sel'][5]
+    assert not meaningless & {k for k, v in row.items() if v is not None} and not meaningless & set(row.get('marks') or {}) and not meaningless & set(row.get('say') or {})
+    assert not meaningless & set(entry['self']) and not meaningless & set(entry['pools']['all']['rows']) and not meaningless & set(entry['peers']['all']['cards'])
+    assert not meaningless & {k for told in view['coef']['own'] for part in ('v', 'say', 'marks') for k in told[part]}
+    others = cmp.compare_view(cos['AAAA'], 'x', cos, sectors, {})
+    assert others['years'][5]['all'] == ['BBBB', 'CCCC'], 'nor is it among the enterprises'
+
+
+def test_an_insurer_has_no_interest_cover():
+    assert 'ic' in c.HIDDEN['insurance'] and 'ic' not in {k for k, *_ in c.KEYS['insurance']}
 
 
 def test_each_type_of_company_has_its_own_set_and_none_of_what_means_nothing_for_it():
@@ -257,8 +369,8 @@ def test_each_type_of_company_has_its_own_set_and_none_of_what_means_nothing_for
     assert {'port', 'cod', 'dte'} <= keys['LLLL'] and not keys['LLLL'] & {'roic', 'clq', 'eve', 'ps'}
     assert keys['FFFF'] == {'npg', 'cgi', 'cgp', 'cga', 'cge', 'eqg', 'ret', 'eps', 'bvps', 'payout'}
     assert {'gm', 'om', 'nm', 'em', 'ebitda'} <= set(sets['LLLL']['hidden']) and {'gm', 'nm', 'de', 'ic'} <= set(sets['FFFF']['hidden'])
-    at = cmp.compare_view(cos['AAAA'], 'x', cos, dict.fromkeys(cos, 'x'), {})['years'][5]['at']
-    assert at['LLLL']['gm'] is None and at['FFFF']['nm'] is None and at['AAAA']['gm'] == pytest.approx(30), 'nor do they enter another company\'s median'
+    at = {t: cmp.compare_view(cos[t], 'x', cos, dict.fromkeys(cos, 'x'), {})['years'][5]['at'][t] for t in cos}
+    assert at['LLLL']['gm'] is None and at['FFFF']['nm'] is None and at['AAAA']['gm'] == pytest.approx(30)
     every = keys['AAAA'] | keys['LLLL'] | keys['FFFF'] | {k for k, *_ in c.KEYS['insurance']} | {k for k, *_ in c.KEYS['bank']}
     assert not every & {'ep', 'gp', 'op'}
 

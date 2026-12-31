@@ -16,7 +16,9 @@ export const showWarnings = on => { warnings = !!on; };
 export const warningsOn = () => warnings;
 // A figure of an earlier year in place of a refused one is served only while the switch is on.
 const DOUBTFUL = new Set(['sound_year', 'one_off', 'old_report', 'old_year']);
-const doubtful = mark => mark === 'sound_year' || (warnings && DOUBTFUL.has(mark));
+// Doubts of the catalogue's own comparison, told whatever the switch: the figure is there only because they are (unified/status.py).
+const TOLD_ALWAYS = new Set(['sound_year', 'as_filed', 'shares_differ']);
+const doubtful = mark => TOLD_ALWAYS.has(mark) || (warnings && DOUBTFUL.has(mark));
 
 /** The short words that stand in the cell instead of a figure or under it. */
 const SHORT = {
@@ -31,6 +33,8 @@ const SHORT = {
   old_report: ['Старый отчёт', 'Eski hisobot', 'Old report'],
   old_year: ['За более ранний год', 'Oldingi yil uchun', 'For an earlier year'],
   other_period: ['Другой период', 'Boshqa davr', 'Different period'],
+  as_filed: ['Отчёт не сходится', 'Hisobot mos kelmaydi', 'Report does not add up'],
+  shares_differ: ['Число акций не сходится', 'Aksiyalar soni mos kelmaydi', 'Share count does not add up'],
 };
 
 // The words of a doubted figure while the switch is on (auditor ТЗ §5.3).
@@ -79,6 +83,9 @@ const LONG = {
   other_period: ['Отчётность этой компании относится к другим 12 месяцам, поэтому в сравнении она не участвует.',
     'Bu kompaniyaning hisoboti boshqa 12 oyga tegishli, shuning uchun taqqoslashda qatnashmaydi.',
     'This company’s report covers a different 12 months, so it is left out of the comparison.'],
+  shares_differ: ['Число акций не сходится с уставным капиталом в отчёте, поэтому показателю пока доверять нельзя. В сравнении компаний он не участвует.',
+    'Aksiyalar soni hisobotdagi ustav kapitaliga mos kelmaydi, shuning uchun ko‘rsatkichga hozircha ishonib bo‘lmaydi. Taqqoslashda qatnashmaydi.',
+    'The share count does not agree with the charter capital in the report, so the figure cannot be trusted yet. It is left out of comparisons.'],
   // Which of the two it is, only the page of the report itself knows (issuer/reasons.js).
   no_data: ['Для этого показателя не хватает строки отчёта: компания её не заполнила или её цифры у нас ещё не загружены.',
     'Bu ko‘rsatkich uchun hisobotning bir qatori yetishmaydi: kompaniya uni to‘ldirmagan yoki raqamlari bizda hali yuklanmagan.',
@@ -154,6 +161,7 @@ function soundYear(m, lang) {
 export function markReason(m, status, lang) {
   if (status === 'report_error') return say(REFUTED[m?.refuted] || REFUTED.line, lang);
   if (status === 'sound_year') return soundYear(m, lang);
+  if (status === 'as_filed') return filedNote([{ as_filed: m }], lang)?.replace(/^≠ /, '') || '';
   const { kind, year } = m?.period || {};
   if (LONG_YEAR[status] && year && kind !== 'ttm') return say(LONG_YEAR[status], lang).replace('{y}', year);
   const words = (warnings && WARNED.long[status]) || LONG[status];

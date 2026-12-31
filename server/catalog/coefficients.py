@@ -13,6 +13,9 @@ A figure that cannot be struck has a word instead, never a zero:
 `line:F1:370`   the report does not have the line    `held:F1:370`  a check took it off
 `balance`       the balance does not add up          `before`       no such balance or months a year earlier
 `twelve`        twelve months cannot be assembled    and the words of the formula itself (`to_profit`, `no_debt`…).
+
+A figure that is known but doubted stands under a mark (`unified.status`): the
+amount of a refused line as filed, or a share count the charter capital denies.
 """
 from __future__ import annotations
 
@@ -20,7 +23,8 @@ from datetime import date
 from typing import Any, Callable
 
 from server.catalog import issuer_forms, issuer_model as m
-from server.catalog.table_rows import _slot, _usable, lines_of
+from financial_columns import as_filed
+from server.catalog.table_rows import _number, _slot, _usable, lines_of
 from unified import periods, status
 
 THOUSAND = m.THOUSAND_TO_BASE
@@ -28,9 +32,16 @@ FAMILIES = {'bank': 'bank', 'insurance': 'insurance', 'leasing': 'leasing',
             **dict.fromkeys(('industry', 'non_financial', 'enterprise', 'general', 'generic_nsbu'), 'enterprise')}
 
 
-def family(template) -> str:
-    """The set of coefficients a statement template has; any other financial company has the common ones."""
-    return FAMILIES.get(template or 'industry', 'finance')
+def family(template, sector=None) -> str:
+    """The type of a company, which decides its coefficients and whom it is compared with; any other
+    financial company has the common ones. One that files an enterprise's forms is known by its industry:
+    a commodity exchange's balance holds the money of those who trade there, not its own."""
+    own = FAMILIES.get(template or 'industry', 'finance')
+    return 'finance' if own == 'enterprise' and sector == 'finance' else own
+
+
+def family_of(co: m.Issuer) -> str:
+    return family(co.template or co.kind, co.sector)
 
 
 # (key, unit, direction): 1 = higher is better, −1 = lower is, 0 = neither: no colour and no place.
@@ -48,7 +59,7 @@ KEYS = {
 ALL = {k: (unit, direction) for keys in KEYS.values() for k, unit, direction in keys}
 _MARGINS = ('gm', 'om', 'em', 'ebitda')
 # What the enterprise page would strike for the type though it means nothing for it.
-HIDDEN = {'enterprise': (), 'bank': (), 'insurance': (*_MARGINS, 'cr'), 'leasing': (*_MARGINS, 'nm', 'cr', 'ic'), 'finance': (*_MARGINS, 'nm', 'cr', 'ic', 'de')}
+HIDDEN = {'enterprise': (), 'bank': (), 'insurance': (*_MARGINS, 'cr', 'ic'), 'leasing': (*_MARGINS, 'nm', 'cr', 'ic'), 'finance': (*_MARGINS, 'nm', 'cr', 'ic', 'de')}
 # Today's price or share count: beside the latest period only.
 TODAY = frozenset({'ps', 'eve', 'eps', 'bvps', 'payout'})
 # A company's own scale: no median and no place among others.
@@ -74,6 +85,8 @@ LINES = {
     'bank': ('BANK_BS:26', 'BANK_BS:29'),
     'finance': ('F1:410', 'F1:450'),
 }
+# The lines whose filed amount is read where a check refused them.
+ON_FILED = ('F2:150', 'F2:200', 'F2:240')
 CHARTER = {'insurance': 'INSURANCE_BS:500', 'bank': 'BANK_BS:26'}
 RETAINED = {'insurance': 'INSURANCE_BS:540', 'bank': 'BANK_BS:29'}
 YEARS = 5
@@ -92,9 +105,10 @@ class NoFigure(Exception):
 def read(own: str, full: dict, quarters: dict) -> dict[str, Any]:
     """The lines of `LINES` off the statement table and its quarter ends:
     {'template', 'at': {period: {line: millions}}, 'held': {period: [lines a check took off]},
-    'ttm': {line: millions}, 'ago': {line: millions} at the same day a year earlier}."""
+    'ttm': {line: millions}, 'ago': {line: millions} at the same day a year earlier,
+    'filed': {period: {line: {'v': millions, 'why'}}} of `ON_FILED` that a check refused, at the amount filed}."""
     wanted = set(LINES[family(own)])
-    out: dict[str, Any] = {'template': own, 'at': {}, 'held': {}, 'ttm': {}, 'ago': {}}
+    out: dict[str, Any] = {'template': own, 'at': {}, 'held': {}, 'ttm': {}, 'ago': {}, 'filed': {}}
     ends = [str(c['key']) for c in full.get('columns') or [] if str(c['key']).startswith('ttm:')]
     for row in lines_of(full):
         if row.get('id') not in wanted:
@@ -108,6 +122,9 @@ def read(own: str, full: dict, quarters: dict) -> dict[str, Any]:
                 out['at'].setdefault(slot, {})[row['id']] = value * THOUSAND
             elif (cell or {}).get('quality') == 'blocked':
                 out['held'].setdefault(slot, []).append(row['id'])
+                amount = _number(as_filed.amount(cell)) if row['id'] in ON_FILED and len(slot) == 4 else None
+                if amount is not None:
+                    out['filed'].setdefault(slot, {})[row['id']] = {'v': amount * THOUSAND, 'why': [{'period': f'{slot}-12-31', 'reason': cell.get('reason')}]}
     if ends:
         day = ends[-1].removeprefix('ttm:')
         ago = f'asof:{int(day[:4]) - 1}{day[4:]}'
@@ -116,7 +133,29 @@ def read(own: str, full: dict, quarters: dict) -> dict[str, Any]:
                 for key, cell in (row.get('cells') or {}).items():
                     if _slot(key) == ago and (value := _usable(cell)) is not None:
                         out['ago'][row['id']] = value * THOUSAND
+        refused = {row['id'] for row in lines_of(full) if row.get('id') in ON_FILED and row['id'] in wanted and ((row.get('cells') or {}).get(ends[-1]) or {}).get('quality') == 'blocked'}
+        for row in lines_of(quarters) if refused else ():
+            if row.get('id') in refused and (found := _twelve_filed(row, day)):
+                out['filed'].setdefault(f'asof:{day}', {})[row['id']] = found
     return out
+
+
+def _twelve_filed(row: dict, day: str) -> dict | None:
+    """A line of the income statement over the twelve months to `day`, of its totals since each
+    January as the quarters keep them, a refused one at its filed amount; None where one is not known."""
+    year, total, why = int(day[:4]), 0.0, []
+    for end, sign in ((day, 1), (f'{year - 1}-12-31', 1), (f'{year - 1}{day[4:]}', -1)):
+        cell = next((cell for key, cell in (row.get('cells') or {}).items() if _slot(key).removeprefix('asof:') == end), None) or {}
+        parts = [part for part in cell.get('components') or () if part.get('period_end') == end and str(part.get('period_start')) == f'{end[:4]}-01-01']
+        if len({(part.get('value'), part.get('quality')) for part in parts}) != 1:
+            return None
+        value = _usable(parts[0])
+        if value is None:
+            if (value := _number(as_filed.amount(parts[0]))) is None:
+                return None
+            why.append({'period': end, 'reason': parts[0].get('reason')})
+        total += sign * value
+    return {'v': total * THOUSAND, 'why': why}
 
 
 class _Period:
@@ -166,9 +205,20 @@ class _Period:
             raise self._why(line)
         return value
 
-    def cost(self, line):
+    def filed(self, line, why: list):
+        """`flow` with a refused line at the amount its report files; `why` gathers what was refused."""
+        try:
+            return self.flow(line)
+        except NoFigure:
+            found = (self.lines.get('filed') or {}).get(self.key, {}).get(line)
+            if found is None or self.unfinished and ((self.rec.get('base') or {}).get('kind') != 'ttm' or self.raw.get('mixed_months')):
+                raise
+            why.extend(found['why'])
+            return found['v']
+
+    def cost(self, line, value=None):
         """An expense as a positive amount: the table holds form 2's income less its expenses, so a cost has a minus."""
-        value = self.flow(line)
+        value = self.flow(line) if value is None else value
         if value > 0:
             raise NoFigure(f'held:{line}')  # not an expense at all: the line contradicts its own form
         return -value if value else 0.0
@@ -358,6 +408,16 @@ def _leasing() -> dict[str, Callable]:
             'pdb': lambda p: _over(p.stock(*portfolio), p.stock(*_DEBT), 'no_debt', 1)}
 
 
+def _before_tax_as_filed(p: _Period) -> dict | None:
+    """`pfx` where a check refused a line of it whose amount is known: {'value', 'why'}, to be shown marked."""
+    why: list = []
+    try:
+        value = p.filed('F2:240', why) - p.filed('F2:150', why) + p.cost('F2:200', p.filed('F2:200', why))
+    except NoFigure:
+        return None
+    return {'value': _short(value), 'marks': [], 'why': status.reasons(why)} if why else None
+
+
 _OWN = {'enterprise': _enterprise(), 'insurance': _insurance(), 'leasing': _leasing(), 'bank': {}, 'finance': {}}
 
 
@@ -388,7 +448,7 @@ def _short(v):
 
 def struck(co: m.Issuer, raw: dict | None, rec: dict, months: dict | None) -> dict[str, Any] | None:
     """{'family', 'rows': {period: {'v': {key: figure}, 'say': {key: word}, 'n': {key: years},
-    'base': the amounts a price or a share count is set against}}}; `months` is
+    'filed': {key: figure on a refused line's filed amount}, 'base': the amounts a price or a share count is set against}}}; `months` is
     the net profit of the unfinished year beside the same months of the last (`issuer_twelve.months`)."""
     lines = (raw or {}).get('lines')
     if not lines:
@@ -409,6 +469,8 @@ def struck(co: m.Issuer, raw: dict | None, rec: dict, months: dict | None) -> di
                 row['n'][name] = word
             elif word:
                 row['say'][name] = word
+        if own == 'enterprise' and 'pfx' not in row['v'] and (stood := _before_tax_as_filed(p)):
+            row['filed'] = {'pfx': stood}
         try:
             p.profit()
         except NoFigure as why:
@@ -427,9 +489,19 @@ def _try(get):
 
 
 # ------------------------------------------------- beside a price and the CBU
-def _priced(row: dict, mk: dict, own: bool) -> tuple[dict, dict, dict]:
-    """(figures, words, marks) of the coefficients of today."""
+def shares_differ(co: m.Issuer, i: int, mk: dict | None) -> bool:
+    """Whether the count behind the price multiples is not the one the charter capital of period i
+    makes at the shares' par: whatever stands on it is shown, doubted, and compared with nobody."""
+    row = ((co.twelve or {}).get('coef') or {}).get('rows', {}).get(co.grid['keys'][i]) or {}
+    par, charter = (mk or {}).get('issuer_par'), (row.get('base') or {}).get('charter')
+    return bool(par and charter and abs(par / 1e6 - charter) > charter * SHARES_OFF)
+
+
+def _priced(row: dict, mk: dict, own: bool, filed: dict | None = None) -> tuple[dict, dict, dict]:
+    """(figures, words, marks) of the coefficients of today; `filed` is the net profit
+    of a refused line as its report gives it ({'value', 'why'})."""
     v, say, marks, base = {}, {}, {}, row['base']
+    profit = base['np'] if base['np'] is not None or not filed else filed['value']
     if 'ps' in (mk.get('marks') or {}):
         marks['ps'] = mk['marks']['ps']
     elif mk.get('ps') is not None:
@@ -451,24 +523,25 @@ def _priced(row: dict, mk: dict, own: bool) -> tuple[dict, dict, dict]:
     else:
         v['eve'] = (cap / 1e6 + net) / base['ebitda']
     if own:
-        shares, par = mk.get('issuer_shares'), mk.get('issuer_par')
-        off = not shares and 'shares' or par and base['charter'] and abs(par / 1e6 - base['charter']) > base['charter'] * SHARES_OFF and 'shares_differ'
-        for key, amount, why in (('eps', base['np'], row.get('no_profit')), ('bvps', base['eq'], 'balance')):
-            if off or amount is None:
-                say[key] = off or why
+        shares = mk.get('issuer_shares')
+        for key, amount, why in (('eps', profit, row.get('no_profit')), ('bvps', base['eq'], 'balance')):
+            if not shares or amount is None:
+                say[key] = why if shares else 'shares'
             else:
                 v[key] = amount * 1e6 / shares
     paid = mk.get('dividends_12m')
-    if base['np'] is None:
+    if profit is None:
         say['payout'] = row['no_profit']
-    elif base['np'] <= 0:
+    elif profit <= 0:
         say['payout'] = 'loss'
     elif not paid or paid.get('total') is None:
         say['payout'] = (paid or {}).get('reason') or 'no_dividend_data'
     elif not paid['total']:
         say['payout'] = 'no_dividend'
     else:
-        v['payout'] = paid['total'] / (base['np'] * 1e6) * 100
+        v['payout'] = paid['total'] / (profit * 1e6) * 100
+    if base['np'] is None and filed:
+        marks.update({key: status.filed_mark({'value': v[key], 'marks': [], 'why': filed['why']}) for key in ('eps', 'payout') if key in v})
     return v, say, marks
 
 
@@ -493,21 +566,30 @@ def laid(co: m.Issuer, i: int, mk: dict | None, cbu: dict | None, own: bool = Fa
     """The type's coefficients of period i: {'v', 'say', 'n', 'marks'}. `mk` is the
     market's row beside the latest period and None beside any other. A figure
     under a mark keeps out of every median and place (`issuer_compare`)."""
-    kind = family(getattr(co, 'template', None) or co.kind)
+    kind = family_of(co)
     found = ((co.twelve or {}).get('coef') or {}).get('rows', {}).get(co.grid['keys'][i])
     v, say = _of_cbu(co, i, kind, cbu)
     out = {'v': v, 'say': say, 'n': {}, 'marks': {}}
     if found:
         out['v'], out['say'], out['n'] = {**found['v'], **v}, {**found['say'], **say}, found['n']
+        for key, stood in (found.get('filed') or {}).items():
+            out['v'][key], out['marks'][key] = stood['value'], status.filed_mark(stood)
+            out['say'].pop(key, None)
         if mk:
-            for part, more in zip(('v', 'say', 'marks'), _priced(found, mk, own)):
+            profit = ((co.twelve.get('as_filed') or {}).get('flows') or {}).get('np')
+            for part, more in zip(('v', 'say', 'marks'), _priced(found, mk, own, profit)):
                 out[part] = {**out[part], **more}
+            if shares_differ(co, i, mk):
+                for key in TODAY & set(out['v']):
+                    out['marks'][key] = status.doubted(out['marks'].get(key) or {'value': out['v'][key]}, status.SHARES_DIFFER)
         if i == co.grid['ytd']:
             for key, value in out['v'].items():
                 old = co.twelve.get('old_balance') if key in AT_DATE else None if key in FROM_CBU else co.twelve.get('old')
                 if old:
                     word = status.OLD_YEAR if old == 'year' else status.OLD
-                    out['marks'].setdefault(key, {'value': value, 'status': word, 'marks': [word]})
+                    mark = out['marks'].setdefault(key, {'value': value, 'status': word, 'marks': []})
+                    if word not in (mark.get('marks') or ()):
+                        out['marks'][key] = {**mark, 'marks': [*(mark.get('marks') or [mark['status']]), word]}
     for key, word in out['say'].items():
         if key in out['v'] and word in ('cbu_differs', 'over_50'):
             out['marks'][key] = {'value': out['v'][key], 'status': word, 'marks': [word]}

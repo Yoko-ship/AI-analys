@@ -168,6 +168,8 @@ class Issuer:
         self.opening = None
         # The statement template, which names its set of coefficients (coefficients.family).
         self.template = None
+        # Its industry: a financial company may file an enterprise's forms (coefficients.family).
+        self.sector = None
         # They themselves by period, as the comparison laid them (issuer_compare).
         self.coefficients = None
         self._hist = self._ok = self._shown = None

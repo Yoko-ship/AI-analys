@@ -4,7 +4,7 @@ import { ChartCard, barsDrawing, linesDrawing } from './charts.jsx';
 import { Bridge, ExcelButton, DebtKpi, EpsKpi, FbNote, KpiTiles, LineKpi, MetricKpi, MissingYears, PastMarket, PeersPending, Seg, ShareBar, StatementTable, balanceDate, cbuDate, labelsFor, periodText } from './common.jsx';
 import { safeHref } from '../../../lib/safeHref.js';
 import { FlowCard, FlowSwitch, WithheldCard, lineWords } from './IndustryTabs.jsx';
-import { bankColumns } from './coefficients.js';
+import { bankColumns, groupOf, noUsual } from './coefficients.js';
 import { lang, t, tn } from './i18n.js';
 import { peerSheet } from './sheets.js';
 import { isTwelve, metricLabels, metricPeriod, peerCell, whyMissing, whyNoLine } from './reasons.js';
@@ -97,7 +97,7 @@ export function BankPeers({ ctx }) {
   const { co, grid } = ctx, peers = ctx.peers;
   if (!peers) return <div className="tabc"><PeersPending ctx={ctx} /></div>;
   const ui = ctx.ui.brv, stats = peers.entry.peers, rows = Object.entries(peers.at).map(([x, r]) => ({ t: x, ...r }));
-  const me = rows.find(r => r.t === co.ticker);
+  const me = rows.find(r => r.t === co.ticker), group = groupOf(peers);
   if (!me || !stats) return <div className="tabc"><EmptyBox title={t('За {p} по банку не хватает данных для сравнения', { p: grid.short[peers.year] })}>{t('Выберите другой год.')}</EmptyBox></div>;
   const cols = [...(BANK_RVSETS[ui.view] || []), ...bankColumns(ui.view)], s = ui.sort;
   const others = rows.filter(r => r.t !== co.ticker).sort((a, b) => { const x = a[s], y = b[s]; if (x == null) return 1; if (y == null) return -1; return (x - y) * ui.dir; });
@@ -108,7 +108,7 @@ export function BankPeers({ ctx }) {
     // A marked figure stands with its mark and is compared with nobody; the banks' median always stays.
     if (own) return <div key={k} className="card"><span>{t(l)}</span><b>{own.words || own.text}{stats.med[k] != null && <small>{t('медиана')} {nf(stats.med[k], 1)}</small>}</b><p title={own.title}>{own.note || own.title}</p></div>;
     // The bank's own figure stands even when no other bank has it for the year.
-    if (!c) return me[k] != null ? <div key={k} className="card"><span>{t(l)}</span><b>{nf(me[k], 1)}{u}</b><p>{t('Не с кем сравнить')}</p></div>
+    if (!c) return me[k] != null ? <div key={k} className="card"><span>{t(l)}</span><b>{nf(me[k], 1)}{u}</b><p>{noUsual(group)}</p></div>
       : <div key={k} className="card na"><span>{t(l)}</span><b>—</b><p>{t('Нет данных')}</p></div>;
     return <div key={k} className="card"><span>{t(l)}</span><b>{nf(c.v, 1)}{u}<small>{t('медиана')} {nf(c.med, 1)}</small></b><div className="pbar"><u /><i style={{ left: `${Math.max(2, Math.min(98, c.gd))}%` }} /></div><p>{c.gd >= 50 ? t('лучше, чем у {n} банков', { n: share(c.gd) }) : t('хуже, чем у {n} банков', { n: share(100 - c.gd) })}</p></div>; };
   const sort = k => ctx.setUi({ brv: { ...ui, sort: k, dir: ui.sort === k ? -ui.dir : -1 } });
@@ -143,7 +143,7 @@ export function BankPeers({ ctx }) {
         digits: k => k === 'pb' || k === 'pe' ? 2 : 1, notes: fileNotes })} />}</div>
       {pastMarket ? <PastMarket ctx={ctx} /> : noCbu ? <div className="empty"><b>{t('ЦБ ещё не опубликовал данные на {d}', { d: cbuDate(cbuDay) })}</b><p>{t('Таблица ЦБ о кредитах и депозитах физических и юридических лиц выходит раз в месяц. Выберите другой год.')}</p></div>
         : <div className="tbl"><table className="rvt" data-own-export><thead><tr><th>{t('Банк')}</th>{cols.map(([k, l]) => <th key={k} className={s === k ? 'on' : ''} aria-sort={s === k ? (ui.dir < 0 ? 'descending' : 'ascending') : undefined}><button type="button" className="thb" onClick={() => sort(k)}>{t(l)}{s === k && <span className="ar">{ui.dir < 0 ? '↓' : '↑'}</span>}</button></th>)}</tr></thead>
-        <tbody>{tr(me, 'me')}<tr className="med"><td>{t('Медиана банков')}</td>{cols.map(([k]) => <td key={k}>{f(k, stats.med[k])}</td>)}</tr>{others.map(r => tr(r, ''))}</tbody></table></div>}
+        <tbody>{tr(me, 'me')}<tr className="med"><td>{t('Медиана банков')}{!group.enough && <small>{noUsual(group)}</small>}</td>{cols.map(([k]) => <td key={k}>{stats.med[k] == null && group.enough ? <small>{noUsual(group)}</small> : f(k, stats.med[k])}</td>)}</tr>{others.map(r => tr(r, ''))}</tbody></table></div>}
       {!pastMarket && !noCbu && <p className="smallnote" style={{ marginTop: 10 }}>{ui.view === 'cbu' || ui.view === 'share' ? notes[ui.view] : <>{basis}. {notes[ui.view]}{t('NIM — чистый процентный доход к средним процентным активам (стр. 2+3+4а+5а+6+7+8а формы №1). «—» значит, что в отчёте нет нужных строк или баланс за год не сходится.')}</>}</p>}</div></div>;
 }
 

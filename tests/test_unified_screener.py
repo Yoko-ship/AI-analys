@@ -129,3 +129,17 @@ def test_earnings_to_price_of_other_months_says_so_even_above_a_hundred():
     items = [item('B', pe={'value': 200.0, 'mark': 'over_100', 'marks': ['over_100'], 'period': old})]
     got = screener.overlay({'rows': [{'ticker': 'B'}]}, {'items': items}, records, BASE['end'])['rows'][0]['marks']
     assert got['pe']['status'] == 'over_100' and got['ep'] == {'value': 0.5, 'status': 'other_period'}
+
+
+def test_a_multiple_on_a_refused_profit_goes_with_the_row_apart_from_its_value():
+    """The catalogue draws the very P/E «Рынок» prints beside «≠»; no rank, median or filter reads it."""
+    from server.catalog.issuer_service import market_digest
+    filed = {'value': 7.47, 'marks': [], 'why': [{'line': 'F2270', 'period': '2026-09-30', 'reason': 'SOURCE_NET_PROFIT_MISMATCH'}], 'period': {'kind': 'ttm', 'year': 2026, 'end': '2026-09-30'}, 'inputs': {'issuer_market_cap': 1.0}}
+    item = {'ticker': 'AAAA', 'pe': {'value': None, 'mark': 'report_error', 'marks': ['report_error'], 'refuted': 'line', 'as_filed': filed}}
+    record = {'base': filed['period'], 'end': '2026-09-30', 'metrics': {}, 'flows': {}}
+    row = screener.row_of({'ticker': 'AAAA', 'pe': 7.47, 'ep': 13.4}, item, record)
+    assert row['pe'] is None and row['ep'] is None and row['marks']['pe']['value'] is None
+    assert row['marks']['pe']['as_filed'] == {'value': 7.47, 'marks': [], 'why': [{'period': '2026-09-30', 'reason': 'SOURCE_NET_PROFIT_MISMATCH'}]}
+    assert 'as_filed' not in row['marks']['ep']
+    other = screener.row_of({'ticker': 'AAAA', 'pe': 7.47}, {**item, 'pe': {**item['pe'], 'as_filed': {**filed, 'value': 8.0}}}, record)
+    assert market_digest({'AAAA': row}) != market_digest({'AAAA': other}), 'a comparison kept with the old figure is made anew'

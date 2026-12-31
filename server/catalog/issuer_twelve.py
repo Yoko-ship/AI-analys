@@ -398,6 +398,15 @@ def _as_filed(raw: dict, fin: dict | None, out: dict, filed: dict | None, years:
     return {'flows': found, 'metrics': shown, 'used': {k: v for k, v in used.items() if v is not None}}
 
 
+def drawn(rec: dict) -> dict[str, dict]:
+    """The record's indicators as the catalogue draws them. One left blank because
+    a line was refused stands on the amount the report files, under its mark: the
+    figure «Рынок» prints beside «≠», and before an earlier year's, as there.
+    `metrics` itself stays blank for whatever ranks, averages or audits."""
+    filed = (rec.get('as_filed') or {}).get('metrics') or {}
+    return {**rec['metrics'], **{k: status.filed_mark(f) for k, f in filed.items() if k in rec['metrics']}}
+
+
 def record(kind: str, raw: dict | None, fin: dict | None, years: dict[int, dict], today: date, deduction: dict | None = None, filed: dict | None = None) -> dict | None:
     """The issuer's indicators over its twelve months.
 

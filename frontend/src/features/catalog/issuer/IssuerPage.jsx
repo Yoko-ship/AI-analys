@@ -157,7 +157,7 @@ function useValuation(ticker, enabled) {
   return state && state.url === url ? { ...state, retry: () => setAttempt(n => n + 1) } : (enabled ? { loading: true } : null);
 }
 
-const INITIAL_UI = phone => ({ plv: phone ? 'bridge' : 'flow', rv: { sort: 'rev', dir: -1, own: false, more: false, view: 'fin' }, brv: { view: 'fin', sort: 'as', dir: -1 }, mx: { own: true }, ch: 'peers', chSel: null, cf: 'NSBU', cn: 'all', dqf: 'all', freq: 'y' });
+const INITIAL_UI = phone => ({ plv: phone ? 'bridge' : 'flow', rv: { sort: 'rev', dir: -1, own: true, more: false, view: 'fin' }, brv: { view: 'fin', sort: 'as', dir: -1 }, mx: { own: true }, ch: 'peers', chSel: null, cf: 'NSBU', cn: 'all', dqf: 'all', freq: 'y' });
 
 /** «1 $ = 12 650 сум»: the CBU rates the chosen period was converted at. */
 function UsdNote({ co, sel }) {

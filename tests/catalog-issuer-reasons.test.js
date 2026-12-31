@@ -344,3 +344,49 @@ test('a corrected amount says what the report states, in every language, with or
   assert.match(whyCorrected({ reason: 'PRIOR_YEAR_COST' }, '−3 847 млрд сум'), /в отчёте указано −3 847 млрд сум, это сумма за прошлый год/);
   assert.doesNotMatch(whyCorrected({ reason: null }, '1'), /прошлый год/, 'no cause is made up');
 });
+
+// Acceptance of the coefficients, December 2026: a doubted figure is a figure with ⚠ and a reason, never a dash.
+const WHY = [{ period: '2025-12-31', reason: 'SOURCE_NET_PROFIT_MISMATCH' }];
+const LANGS = { ru: ['⚠ Отчёт не сходится', '⚠ Число акций не сходится', /отчёте за 2025 год прибыль до налога/, /уставн/], uz: ['⚠ Hisobot mos kelmaydi', '⚠ Aksiyalar soni mos kelmaydi', /2025/, /ustav/], en: ['⚠ Report does not add up', '⚠ Share count does not add up', /2025/, /charter/] };
+for (const [language, [filed, shares, whyFiledRe, whyShares]] of Object.entries(LANGS)) test(`a doubted figure keeps its number, its sign and its reason (${language})`, () => {
+  setLang(language);
+  const f = v => v == null ? '—' : String(v);
+  const roe = { value: -37.63, status: 'as_filed', marks: ['as_filed'], why: WHY };
+  const peer = peerCell({ marks: { roe } }, 'roe', f), own = metricCell(cbsk({ twelve: { end: '2026-09-30', base, metrics: { roe } } }), 'roe', 3, '%');
+  for (const c of [peer, { ...own, title: own.why, note: own.notes[0] }]) {
+    assert.match(c.text, /37[.,]63|37[.,]6/); assert.equal(c.note, filed); assert.match(c.title, whyFiledRe);
+    assert.doesNotMatch(c.title, /≠|undefined|_/);
+    if (language !== 'ru') assert.doesNotMatch(c.title + c.note, /[а-яё]/i);
+  }
+  const pb = peerCell({ marks: { pb: { value: 77.68, status: 'shares_differ', marks: ['shares_differ'] } } }, 'pb', f);
+  assert.deepEqual([pb.text, pb.note], ['77.68', shares]); assert.match(pb.title, whyShares);
+  assert.equal(peerCell({ marks: { pe: { value: 180, status: 'shares_differ', marks: ['shares_differ', 'over_100'] } } }, 'pe', f).text, '>100×');
+  const eps = peerCell({ marks: { eps: { value: 60, status: 'shares_differ', marks: ['shares_differ'] } } }, 'eps', f);
+  assert.deepEqual([eps.text, eps.note, eps.words], ['60', shares, null]); assert.match(eps.title, whyShares);
+  const pfx = peerCell({ marks: { pfx: { value: 100, status: 'as_filed', marks: ['as_filed'], why: WHY } } }, 'pfx', f);
+  assert.equal(pfx.note, filed); assert.match(pfx.title, whyFiledRe);
+  const lost = peerCell({ marks: { pe: { value: null, status: 'loss', marks: ['loss', 'as_filed'], why: WHY } } }, 'pe', f);
+  assert.ok(lost.words && whyFiledRe.test(lost.title), 'a loss of the filed amount says both');
+  setLang('ru');
+});
+
+test('the filed figure of a full year stands in that year\'s column too (UZML 2025)', () => {
+  const roe = { value: -37.63, status: 'as_filed', marks: ['as_filed'], why: WHY };
+  const co = cbsk({ dq: [], bad: {}, twelve: { end: '2026-09-30', base: { kind: 'last_year', year: 2022, end: '2022-12-31' }, metrics: { roe } }, hist: [{ roe: 1 }, { roe: 2 }, {}, {}] });
+  assert.equal(metricCell(co, 'roe', 2, '%').value, -37.63);
+  assert.deepEqual(metricCell(co, 'roe', 1, '%').notes, []);
+});
+
+test('why there is no usual level: nobody of the type, or too few figures', async () => {
+  const { groupOf, noUsual } = await import('../frontend/src/features/catalog/issuer/coefficients.js');
+  const ctx = (family, same, all, own = true) => ({ peers: { coef: { family }, same, all }, own });
+  const of = (family, same, all, own = true) => groupOf(ctx(family, same, all).peers, own);
+  assert.deepEqual([of('enterprise', ['B', 'C'], ['B', 'C', 'D']).name, of('enterprise', ['B'], ['B', 'C', 'D']).name, of('enterprise', ['B', 'C'], ['B', 'C', 'D'], false).name], ['same', 'all', 'all']);
+  assert.deepEqual([of('insurance', ['B', 'C'], ['B', 'C'], false).name, of('insurance', ['B', 'C'], ['B', 'C']).wide], ['same', false], 'an insurer has its own type alone');
+  for (const [language, few, nobody] of [['ru', 'Мало данных', 'Не с кем сравнить'], ['uz', "Ma'lumot kam", "Solishtirish uchun hech kim yo'q"], ['en', 'Too little data', 'Nothing to compare with']]) {
+    setLang(language);
+    assert.equal(noUsual(of('leasing', ['B'], ['B'])), nobody);
+    assert.equal(noUsual(of('insurance', ['B', 'C'], ['B', 'C'])), few);
+  }
+  setLang('ru');
+});

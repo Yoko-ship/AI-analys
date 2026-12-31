@@ -9,8 +9,9 @@ drawn on the enterprise page but kept out of the peer pack, so the five
 issuers' peer groups stay as the browser tests count them.
 
 No filings of a whole group of one type are recorded with the lines of the
-coefficients, so two groups are made up, the enterprises TSTA–TSTD and the
-leasing companies LSTA–LSTC, in a pack of their own, and so is the CBU table of
+coefficients, so two groups are made up, the enterprises TSTA–TSTD (the share
+count of TSTD is not its charter capital's) and the leasing companies LSTA–LSTC,
+with an exchange that files an enterprise's forms, EXCH, in a pack of their own, and so is the CBU table of
 the banks' assets (`_main_table`). Their answers are a file of their own,
 catalog_made_up_payloads.json, with the comparison of the latest period alone:
 no browser test opens another one. A line of either file is one answer, so a
@@ -30,7 +31,7 @@ OUT = FIXTURES / 'catalog_issuer_payloads.json'
 MADE_UP_OUT = FIXTURES / 'catalog_made_up_payloads.json'
 TODAY = date(2026, 12, 19)
 # Companies of e2e/catalog-issuer.spec.js and its screener answer.
-MADE_UP_SECTORS = {**dict.fromkeys(('TSTA', 'TSTB', 'TSTC', 'TSTD'), 'manufacturing'), **dict.fromkeys(('LSTA', 'LSTB', 'LSTC'), 'finance')}
+MADE_UP_SECTORS = {**dict.fromkeys(('TSTA', 'TSTB', 'TSTC', 'TSTD'), 'manufacturing'), **dict.fromkeys(('LSTA', 'LSTB', 'LSTC', 'EXCH'), 'finance')}
 SECTORS = {'ABKZ': 'manufacturing', 'CBSK': 'construction', 'AGMKP': 'mining', 'HMKB': 'finance', 'SQBN': 'finance', 'UZAS': 'finance'}
 REAL = tuple(SECTORS)
 PEERS = ('ABKZ', 'CBSK', 'AGMKP', 'HMKB', 'SQBN')
@@ -57,6 +58,7 @@ LEASING = {**ENTERPRISE, 'F1:110': 700, 'F1:130': 750, 'F1:390': 350, 'F1:400': 
 # {ticker: (template, its size, growth a year, what is its own: {line: factor})}
 MADE_UP = {'TSTA': ('industry', 1, 1.18, {}), 'TSTB': ('industry', 1.6, 1.05, {'F2:270': .5, 'F1:140': 2}), 'TSTC': ('industry', .6, 1.3, {'F1:570': 2, 'F2:270': 1.4}),
            'TSTD': ('industry', .8, 1.1, dict.fromkeys(('F1:570', 'F1:730', 'F1:740', 'F1:750'), 0)),  # owes no bank
+           'EXCH': ('industry', 3, 1.12, {'F1:320': 9}),
            'LSTA': ('leasing', 1, 1.25, {}), 'LSTB': ('leasing', .5, 1.1, {'F2:180': 1.15}), 'LSTC': ('leasing', 2, 1.4, {'F1:570': .8})}
 
 
@@ -86,7 +88,7 @@ def _market_of(ticker, filing):
     """The made-up company on the exchange: a billion shares a hundred billion of charter capital makes at par 100, one dividend decided."""
     charter = filing['lines']['F1:410'][6] * 1000
     return {'ticker': ticker, 'sector': SECTORS[ticker], 'pe': 6 + len(SECTORS) % 5 + MADE_UP[ticker][1], 'pb': .8 + MADE_UP[ticker][1] / 4, 'ps': .7 + MADE_UP[ticker][1] / 5, 'dy': 5, 'price': 1000,
-            'market_date': '2026-12-18', 'market_cap': charter * 8, 'issuer_shares': charter / 100, 'issuer_par': charter, 'dividends_12m': {'total': charter * .2, 'decisions': 1}}
+            'market_date': '2026-12-18', 'market_cap': charter * 8, 'issuer_shares': charter / 100, 'issuer_par': charter * (1.5 if ticker == 'TSTD' else 1), 'dividends_12m': {'total': charter * .2, 'decisions': 1}}
 
 
 def _main_table(day, issuers):
@@ -176,8 +178,8 @@ def build():
         with mock.patch.object(peer_pack, 'build', lambda: made_pack):
             svc.clear()
             unified.clear()
-            own = {'view': {'UZS': {t: svc.statement(t) for t in ('TSTA', 'LSTA')}, 'USD': {'TSTA': svc.statement('TSTA', 'USD')}},
-                   'compare': {'UZS': {t: svc.compare(t, 'UZS', made_market, 'made up') for t in ('TSTA', 'LSTA')}, 'USD': {'TSTA': svc.compare('TSTA', 'USD', made_market, 'made up')}}}
+            own = {'view': {'UZS': {t: svc.statement(t) for t in ('TSTA', 'TSTD', 'EXCH', 'LSTA')}, 'USD': {'TSTA': svc.statement('TSTA', 'USD')}},
+                   'compare': {'UZS': {t: svc.compare(t, 'UZS', made_market, 'made up') for t in ('TSTA', 'TSTD', 'EXCH', 'LSTA')}, 'USD': {'TSTA': svc.compare('TSTA', 'USD', made_market, 'made up')}}}
         for answers in own['compare'].values():
             for answer in answers.values():
                 last = max(answer['sel'])

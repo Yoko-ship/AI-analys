@@ -27,7 +27,7 @@ def test_an_unfinished_year_is_compared_over_the_twelve_months():
     v = view(issuer('AAA', 12.0), issuer('BBB', 8.0), issuer('CCC', 10.0))
     assert v['sel'][2]['year'] == 2 and v['live'] == 2
     row = v['sel'][2]['pools']['all']['rows']
-    assert (row['roe']['mv'], row['roe']['pmed'], row['pe']['mv']) == (12.0, 9.0, 9.0)
+    assert (row['roe']['mv'], row['roe']['pmed'], row['pe']['mv']) == (12.0, 10.0, 9.0)
     me = v['years'][2]['at']['AAA']
     assert (me['rev'], me['np']) == (130.0, 13.0), 'the sums of the same twelve months, not of nine'
     assert (me['ebitda'], round(me['em'], 2)) == (22.0, 16.92), 'EBITDA of the months of the revenue beside it (UZTL)'
@@ -73,14 +73,14 @@ def test_a_peer_over_another_period_or_without_a_record_is_not_compared():
 
 
 def test_a_peer_without_twelve_months_of_ebitda_shows_its_last_year_named_and_uncounted():
-    v = view(issuer('AAA', 12.0), issuer('BBB', 8.0, ebitda=None), issuer('CCC', 10.0, ebitda=(40.0, 30.0)), issuer('DDD', 9.0, end='2026-06-30'))
+    v = view(issuer('AAA', 12.0), issuer('BBB', 8.0, ebitda=None), issuer('CCC', 10.0, ebitda=(40.0, 30.0)), issuer('DDD', 9.0, end='2026-06-30'), issuer('EEE', 9.0, ebitda=(31.0, 24.0)))
     at, year = v['years'][2]['at'], {'status': 'other_period', 'year': 2025}
     for t in ('BBB', 'DDD'):  # DDD: its twelve months end in June
         assert at[t]['ebitda'] is None and at[t]['em'] is None
         assert at[t]['marks']['ebitda'] == {**year, 'value': 20}
         assert at[t]['marks']['em'] == {**year, 'value': 20 / 150 * 100}
     assert at['DDD']['marks']['rev'] == {'value': None, 'status': 'other_period'} and at['DDD']['marks']['roe']['value'] == 9.0
-    assert v['sel'][2]['peers']['all']['med']['ebitda'] == 31.0, 'the median is of the two over these months'
+    assert v['sel'][2]['peers']['all']['med']['ebitda'] == 31.0, 'the median is of the three over these months'
     assert 'ebitda' not in (at['AAA'].get('marks') or {})
 
 
@@ -126,7 +126,7 @@ def test_a_price_multiple_is_compared_over_the_same_twelve_months_too():
     assert at['BBB']['pe'] is None and 'ep' not in at['BBB'] and at['BBB']['pb'] == 1.0
     assert at['BBB']['marks']['pe'] == {'value': 5.0, 'status': 'other_period'}
     pe = v['sel'][2]['pools']['all']['rows']['pe']
-    assert (pe['mv'], pe['pmed']) == (9.0, 13.5), 'the median is of the two over the same months'
+    assert (pe['mv'], pe['pmed']) == (9.0, 9.0), 'the median is of the three over the same months'
     # An issuer on its full year is compared with the others of that year.
     own = c.compare_view(group['BBB'], 's', group, dict.fromkeys(group, 's'), market)
     y = own['years'][own['live']]['at']
@@ -169,3 +169,70 @@ def test_the_sign_beside_growth_of_part_of_a_year_does_not_speak_of_the_year_bef
         return {sel: c._self_rows(co, sel, c.MX)[1]['rg']['trend'] for sel in (4, 5)}
     assert signs(24.7) == {4: 'dn', 5: None}, 'the chosen full year keeps its own sign'
     assert signs(None) == {4: 'dn', 5: 'dn'}, 'with a dash for the nine months 2025 is the last value of the row'
+
+
+def test_one_median_stands_everywhere_and_from_three_companies_only():
+    """Kvarts, December 2026: P/E 43.4 on the card and 7.03 in the table under it."""
+    v = view(issuer('AAA', 12.0), issuer('BBB', 8.0), issuer('CCC', 10.0))
+    entry = v['sel'][2]
+    for k, usual in (('roe', 10.0), ('pe', 7.0)):
+        assert entry['pools']['all']['rows'][k]['pmed'] == entry['peers']['all']['med'][k] == entry['peers']['all']['cards'][k]['med'] == usual, 'with the company itself in it'
+        assert entry['pools']['same']['rows'][k]['pmed'] == entry['peers']['same']['med'][k] == entry['peers']['same']['cards'][k]['med'] == usual
+    assert entry['peers']['all']['cards']['roe']['p'] == 100.0, 'the place is against the others'
+    entry = view(issuer('AAA', 12.0), issuer('BBB', 8.0), issuer('CCC', 10.0, marks=('old_report',)))['sel'][2]
+    row, card = entry['pools']['all']['rows']['roe'], entry['peers']['all']['cards']['roe']
+    assert row['mv'] == card['v'] == 12.0 and (row['pmed'], row['pp'], card['med'], card['p'], entry['peers']['all']['med']['roe']) == (None,) * 5, 'two figures are no usual level'
+
+
+WHY = [{'line': 'F2270', 'period': '2026-09-30', 'reason': 'SOURCE_NET_PROFIT_MISMATCH'}]
+
+
+def refused(ticker, filed, marks=(), now=None):
+    """An issuer whose profit a check refused: blank in the record, the figure on the filed amount beside it."""
+    co = issuer(ticker, None)
+    co.twelve['metrics'] = {'roe': now or {'value': None, 'status': 'report_error', 'marks': ['report_error'], 'refuted': 'line'}, 'nm': {'value': None, 'status': 'report_error', 'marks': ['report_error'], 'refuted': 'line'}}
+    co.twelve['as_filed'] = {'flows': {'np': {'value': -4.0, 'why': WHY}}, 'metrics': {'roe': {'value': filed, 'marks': list(marks), 'why': WHY}}, 'used': {}}
+    return co
+
+
+def test_a_figure_on_a_refused_profit_is_the_markets_own_marked_and_counted_nowhere():
+    """UzMED-lizing, December 2026: «Рынок» had a ROE of −37.63 with a sign, the catalogue a dash."""
+    others = [issuer('BBB', 8.0), issuer('CCC', 10.0), issuer('DDD', 9.0)]
+    for sound in (None, {'value': 5.0, 'status': 'sound_year', 'marks': ['sound_year'], 'refuted': 'line'}):  # the filed amount stands before an earlier year's, as on «Рынок»
+        v = view(refused('AAA', -37.63, now=sound), *others)
+        at, entry = v['years'][2]['at'], v['sel'][2]
+        assert at['AAA']['roe'] is None and at['AAA']['marks']['roe'] == {'value': -37.63, 'status': 'as_filed', 'marks': ['as_filed'], 'why': [{'period': '2026-09-30', 'reason': 'SOURCE_NET_PROFIT_MISMATCH'}]}
+        assert at['AAA']['marks']['nm']['status'] == 'report_error', 'nothing filed to strike it on'
+        assert entry['pools']['all']['rows']['roe'] == {'mv': None, 'pmed': 9.0, 'pp': None} and entry['peers']['all']['cards']['roe'] is None
+    v = view(issuer('AAA', 12.0), refused('BBB', -37.63), *others[1:])
+    assert v['years'][2]['at']['BBB']['marks']['roe']['value'] == -37.63 and v['sel'][2]['peers']['all']['med']['roe'] == 10.0, 'listed among the peers, out of their median'
+
+
+def test_the_multiple_beside_it_comes_from_the_markets_row():
+    filed = lambda value, marks=(): {'value': None, 'status': 'report_error', 'refuted': 'line', 'as_filed': {'value': value, 'marks': list(marks), 'why': WHY[:1]}}
+    group = {x.ticker: x for x in (refused('AAA', 10.9), issuer('BBB', 8.0), issuer('CCC', 10.0), issuer('DDD', 9.0))}
+    market = {t: {'pe': 5.0 + i, 'pb': 1.0} for i, t in enumerate(('BBB', 'CCC', 'DDD'))}
+    marks = lambda pe: c.compare_view(group['AAA'], 's', group, dict.fromkeys(group, 's'), {**market, 'AAA': {'pe': None, 'marks': {'pe': pe}}})['years'][2]['at']['AAA']['marks']['pe']
+    assert marks(filed(7.47)) == {'value': 7.47, 'status': 'as_filed', 'marks': ['as_filed'], 'why': [{'period': '2026-09-30', 'reason': 'SOURCE_NET_PROFIT_MISMATCH'}]}
+    assert marks(filed(170.0, ['over_100']))['marks'] == ['as_filed', 'over_100']
+    assert (marks(filed(None, ['loss']))['value'], marks(filed(None, ['loss']))['status']) == (None, 'loss'), 'a loss of the filed amount is said in its word'
+    assert marks({'value': None, 'status': 'report_error', 'refuted': 'line'})['status'] == 'report_error'
+
+
+def test_the_own_page_draws_the_very_figure_its_comparison_does():
+    from server.catalog import issuer_twelve
+    co = refused('AAA', -37.63)
+    assert issuer_twelve.drawn(co.twelve)['roe'] == {'value': -37.63, 'status': 'as_filed', 'marks': ['as_filed'], 'why': [{'period': '2026-09-30', 'reason': 'SOURCE_NET_PROFIT_MISMATCH'}]}
+    assert m.history(co)[2]['roe'] is None and co.twelve['metrics']['roe']['value'] is None, 'what is ranked, audited and averaged stays blank'
+
+
+def test_a_full_year_that_stands_for_the_twelve_months_keeps_its_filed_figure_too():
+    """UzMED-lizing's profit is of 2025, beside a balance of September 2026: the comparison is of that year's column."""
+    co = refused('AAA', -37.63)
+    co.twelve['base'] = {'kind': 'last_year', 'year': 2025, 'end': '2025-12-31'}
+    co.d['F2270'] = [10, None, None]
+    v = view(co, issuer('BBB', 8.0), issuer('CCC', 10.0), issuer('DDD', 9.0))
+    assert v['live'] == 1 and v['years'][1]['at']['AAA']['marks']['roe']['value'] == -37.63 and v['years'][1]['at']['AAA']['roe'] is None
+    assert 'roe' not in (v['years'][0]['at']['AAA'].get('marks') or {}), 'no other year has it'
+    v = view(issuer('BBB', 8.0, kind='last_year', end='2025-12-31'), co, issuer('CCC', 10.0))
+    assert v['years'][1]['at']['AAA']['marks']['roe']['value'] == -37.63, 'listed among the peers of that year'

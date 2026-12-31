@@ -35,11 +35,14 @@ export const growthSpan = (co, k, i) => isPartGrowth(co, k, i) ? t('{a} к {b}',
 /** In a comparison with other companies growth of revenue is of whole years only: beside twelve months, the year it is for (issuer_compare.WHOLE_YEAR). */
 export const wholeYear = (co, k, i) => co.kind !== 'bank' && isTwelve(co, i) && i > 0 && k === 'rg' ? co.grid.short[i - 1] : null;
 /** The full year an old record stands on: the page may open on that column itself (QZSM 2023), and the figure there is the same one. */
-const isOldYear = (co, i) => !!co.twelve?.old && co.twelve.base?.kind !== 'ttm' && co.grid.keys[i] === String(co.twelve.base?.year);
+const isBaseYear = (co, i) => !!co.twelve?.base && co.twelve.base.kind !== 'ttm' && co.grid.keys[i] === String(co.twelve.base.year);
+const isOldYear = (co, i) => !!co.twelve?.old && isBaseYear(co, i);
 // ТЗ §5, as in unified/status.py: beyond this the base is too small for the figure to compare.
 const PERCENT = new Set(['gm', 'om', 'nm', 'roe', 'roa', 'nim', 'yiea', 'yl', 'cof', 'spr', 'cor', 'cir', 'nis']), PERCENT_LIMIT = 300;
 export const markOf = (co, k, i) => {
   if (isTwelve(co, i)) return co.twelve.metrics?.[k] || null;
+  // On the profit that year's report files though its lines disagree: the year stands for the twelve months (UZML 2025).
+  if (isBaseYear(co, i) && co.hist[i]?.[k] == null && marksOf(co.twelve.metrics?.[k]).includes('as_filed')) return co.twelve.metrics[k];
   const m = isOldYear(co, i) && !BALANCE.has(k) ? co.twelve.metrics?.[k] : null, v = co.hist[i]?.[k];
   if (PERCENT.has(k) && Math.abs(v) > PERCENT_LIMIT) return { value: null, status: 'incomparable', marks: ['incomparable'], computed: v };
   return m?.value != null ? m : null;
@@ -184,7 +187,7 @@ export function whyMissing(co, k, i) {
  * it («Старый отчёт»); `why` explains any of them, null for a sound figure.
  */
 export function metricCell(co, k, i, unit) {
-  const m = markOf(co, k, i), value = statusOf(m) === 'incomparable' ? null : statusOf(m) === 'sound_year' ? m.value : history(co)[i]?.[k] ?? null;
+  const m = markOf(co, k, i), value = statusOf(m) === 'incomparable' ? null : ['sound_year', 'as_filed'].includes(statusOf(m)) ? m.value : history(co)[i]?.[k] ?? null;
   const spoiled = co.spoiled?.[i] ? spoiledShort(co, i) : null;
   if (value == null || !Number.isFinite(value)) {
     const s = statusOf(m), said = s && !['ok', 'no_data', 'report_error'].includes(s) ? markLabel(s, lang()) : null;
@@ -204,7 +207,7 @@ export function peerCell(row, k, format, dash) {
     title: t('За эти 12 месяцев показатель посчитать нельзя, поэтому здесь цифра за {y} год. В медиане группы она не участвует.', { y: m.year }) };
   const label = m.value == null ? markLabel(m.status, lang()) : markNote(m, m.status, lang()), title = markReasons(m, lang()) || undefined;
   if (m.value == null) return ['report_error', 'no_data'].includes(m.status) ? { text: '—', title, note: null, words: null } : { text: '—', words: label, title, note: null };
-  return { text: m.status === 'over_100' && m.value > 100 ? '>100×' : format(m.value), note: m.status === 'over_100' ? null : label, title, words: null };
+  return { text: (m.status === 'over_100' || m.marks?.includes('over_100')) && m.value > 100 ? '>100×' : format(m.value), note: m.status === 'over_100' ? null : label, title, words: null };
 }
 
 export const NEXT = 'Когда компания опубликует исправленный отчёт, показатели пересчитаются сами.';

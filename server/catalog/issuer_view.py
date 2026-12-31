@@ -17,7 +17,7 @@ from datetime import date
 from typing import Any
 
 from financial_columns.as_filed import SHOWN
-from server.catalog import issuer_model as m
+from server.catalog import issuer_model as m, issuer_twelve
 
 # Industrial lines of the page's statement tables (form 2, then form 1).
 PL_ROWS = ('F2010', 'F2020', 'F2030', 'F2040', 'F2050', 'F2060', 'F2070', 'F2090', 'F2100', 'F2110', 'F2130', 'F2180',
@@ -437,7 +437,7 @@ def statement_view(co: m.Issuer) -> dict[str, Any]:
     view['audit'] = audit_findings(co, view['dq'])
     view['auditIssuer'] = issuer_findings(co)
     if co.twelve:
-        view['twelve'] = {**{k: co.twelve.get(k) for k in ('end', 'base', 'old', 'old_balance', 'one_off')}, 'metrics': co.twelve['metrics'],
+        view['twelve'] = {**{k: co.twelve.get(k) for k in ('end', 'base', 'old', 'old_balance', 'one_off')}, 'metrics': issuer_twelve.drawn(co.twelve),
                           'deduction': (co.twelve.get('deduction') or {}).get('source'),
                           **({'growth': co.twelve['growth']} if co.twelve.get('growth') else {})}
     if (gap := opening_gap(co)):

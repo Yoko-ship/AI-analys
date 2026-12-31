@@ -32,13 +32,15 @@ def row_of(row: dict[str, Any], item: dict | None, record: dict, end: str | None
         """Whether a price multiple was counted on other twelve months than `end`; P/B stands on a balance."""
         return end is not None and field != 'pb' and (period or {}).get('end') not in (None, end)
 
-    def put(field, value, judged_as, counted, refuted=None, every=(), months=None, own=None):
+    def put(field, value, judged_as, counted, refuted=None, every=(), months=None, own=None, filed=None):
         out[field] = value if counted else None
         reasoned = field in (row.get('metric_reasons') or {})  # the row's own words are more exact
         if not counted and judged_as != 'not_applicable' and not (judged_as == status.NO_DATA and reasoned):
             marks[field] = {'value': value, 'status': judged_as, **({'refuted': refuted} if refuted else {}),
                             # UZMT: «>100×» of a report from 2019 is «Старый отчёт» too, and P/E has months where the record has none.
-                            **({'marks': list(every)} if len(every) > 1 else {}), **({'period': months} if months and months != record['base'] else {}), **told(own or {})}
+                            **({'marks': list(every)} if len(every) > 1 else {}), **({'period': months} if months and months != record['base'] else {}), **told(own or {}),
+                            # For the catalogue alone, which draws it marked as «Рынок» does (server.metrics.market).
+                            **({'as_filed': {'value': filed['value'], 'marks': list(filed['marks']), 'why': status.reasons(filed['why'])}} if filed else {})}
     if item:
         for field in PRICED:
             m = item.get(field) or {}
@@ -46,7 +48,7 @@ def row_of(row: dict[str, Any], item: dict | None, record: dict, end: str | None
                 if status.counted(m) and over_others(field, m.get('period')):
                     put(field, m['value'], 'other_period', False)
                     continue
-                put(field, m.get('value'), m['mark'], status.counted(m), m.get('refuted'), m.get('marks') or (), m.get('period') if field != 'pb' else None, own=m)
+                put(field, m.get('value'), m['mark'], status.counted(m), m.get('refuted'), m.get('marks') or (), m.get('period') if field != 'pb' else None, own=m, filed=m.get('as_filed'))
         pe = item.get('pe') or {}
         if 'mark' in pe:  # earnings to price: the same figure turned over, under the same words
             aside = (status.counted(pe) or pe['mark'] == status.OVER_100) and pe.get('value') is not None and over_others('ep', pe.get('period'))

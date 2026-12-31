@@ -23,7 +23,8 @@ const companies=[
   {ticker:'UZAS',company_name:'"O‘zbekinvest" eksport-import sug‘urta kompaniyasi AJ',sector:'finance',nsbu_count:30,total_count:30},
 ];
 // Made-up companies of tests/test_catalog_issuer_payloads.py; the list of the page holds one only where a test opens it.
-const madeUp=[{ticker:'TSTA',company_name:'Test Enterprise',sector:'manufacturing',nsbu_count:24,total_count:24},{ticker:'LSTA',company_name:'Test Leasing',sector:'finance',nsbu_count:24,total_count:24}];
+const madeUp=[{ticker:'TSTA',company_name:'Test Enterprise',sector:'manufacturing',nsbu_count:24,total_count:24},{ticker:'LSTA',company_name:'Test Leasing',sector:'finance',nsbu_count:24,total_count:24},
+  {ticker:'TSTD',company_name:'Test Doubted',sector:'manufacturing',nsbu_count:24,total_count:24},{ticker:'EXCH',company_name:'Test Exchange',sector:'finance',nsbu_count:24,total_count:24}];
 const sectorOf=t=>[...companies,...madeUp].find(c=>c.ticker===t).sector;
 
 // What a reader is sent of a page: the server's issuer_view.for_reader (tests/test_reader_status.py).
@@ -1832,4 +1833,130 @@ test('the cards keep their place while the figures come and offer another try wh
   release();
   await issuer.getByRole('alert').filter({hasText:'Не удалось загрузить коэффициенты'}).getByRole('button',{name:'Повторить'}).click();
   await expect(inCard(issuer.getByTestId('debt-ratios'),'clq')).toContainText('1,25×');
+});
+
+// Acceptance of the coefficients, December 2026.
+const peersBox=page=>page.locator('.card.box').filter({has:page.getByRole('heading',{name:'Сравнение с аналогами'})});
+for(const [width,theme] of [[1440,'dark'],[390,'light']])
+test(`an exchange has no figure of a plant, and nobody to be set against (${width}px, ${theme})`,async({page},testInfo)=>{
+  await setup(page,{ticker:'EXCH',func:'RAT',width,theme});
+  const issuer=page.getByTestId('issuer-page'),table=issuer.locator('table.mx');
+  for(const name of [...NOT_THEIRS,'Кредиты и займы','Чистый долг','Чистый долг к EBITDA','EV/EBITDA','Покрытие процентов','ROIC'])
+    await expect(table.locator('tbody td:first-child').filter({hasText:name}),name).toHaveCount(0);
+  for(const name of [/^ROE/,'Рост прибыли','Прибыль на акцию'])await expect(ratioRow(page,name)).toContainText(/\d/);
+  await expect(ratioRow(page,/^ROE/).locator('td.pp')).toContainText('Не с кем сравнить');
+  await expect(issuer.getByText('Все предприятия')).toHaveCount(0);
+  await expect(table.locator('td.pp .pb')).toHaveCount(0);
+  await noSideways(page);
+  await page.screenshot({path:testInfo.outputPath(`exchange-ratios-${width}.png`),fullPage:true});
+  await page.goto('/catalog?t=EXCH&f=RV');
+  await expect(peersBox(page)).toBeVisible();
+  await expect(issuer.getByText('Все предприятия')).toHaveCount(0);
+  await expect(peersBox(page).locator('tbody tr:not(.med)')).toHaveCount(1);
+  const views=await peersBox(page).locator('.seg').evaluateAll(all=>all.at(-1)&&all.sort((a,b)=>b.children.length-a.children.length)[0].innerText.split('\n').map(x=>x.trim()).filter(Boolean));
+  expect(views.length,views.join()).toBeGreaterThan(2);
+  for(const view of views){
+    await peersBox(page).getByRole('button',{name:view,exact:true}).click();
+    for(const name of ['Валовая','Опер.','EBITDA','ликвидность','Кредиты и займы','Чистый долг','ROIC'])
+      await expect(peersBox(page).locator('thead th').filter({hasText:name}),`${view}: ${name}`).toHaveCount(0);
+  }
+  await noSideways(page);
+  await page.screenshot({path:testInfo.outputPath(`exchange-peers-${width}.png`),fullPage:true});
+});
+
+for(const [width,language] of [[1440,'ru'],[390,'en']])
+test(`an insurer without two more is told so, by no interest cover and no list of plants (${width}px, ${language})`,async({page},testInfo)=>{
+  await setup(page,{ticker:'UZAS',func:'RAT',query:'&y=2025',width,language});
+  const issuer=page.getByTestId('issuer-page'),nobody=tr('Не с кем сравнить',language);
+  await expect(issuer.locator('table.mx')).toBeVisible();
+  await expect(issuer.getByText(tr('Покрытие процентов',language),{exact:true})).toHaveCount(0);
+  await expect(issuer.locator('.sw').first()).toContainText(nobody);
+  await expect(issuer.locator('table.mx td.pp .pb')).toHaveCount(0);
+  await page.goto('/catalog?t=UZAS&f=RV&y=2025');
+  await expect(issuer.getByRole('button',{name:new RegExp(`^${tr('Страховые компании',language)} · \\d+$`)})).toBeVisible();
+  await expect(issuer.getByText(tr('Все предприятия',language))).toHaveCount(0);
+  await expect(issuer.locator('.pos .card').first()).toContainText(nobody);
+  await noSideways(page);
+  await page.screenshot({path:testInfo.outputPath(`insurer-peers-${width}.png`),fullPage:true});
+});
+
+test('one median of a figure stands on its card, in the table of peers and in «Коэффициенты»',async({page})=>{
+  for(const ticker of ['TSTA','LSTA']){
+    await setup(page,{ticker,func:'RV'});
+    const roe=page.locator('.pos .card').first();
+    const card=/медиана\s*([\d,−]+)/.exec(await roe.innerText())[1];
+    await peersBox(page).getByRole('button',{name:'Доходность и долг',exact:true}).click();
+    const heads=await peersBox(page).locator('thead th').allInnerTexts(),at=heads.findIndex(x=>/^ROE/.test(x));
+    await expect(peersBox(page).locator('tr.med td').nth(at)).toHaveText(new RegExp(`^${card}`));
+    const all=await peersBox(page).locator('.seg button.on, .seg button[aria-pressed="true"]').allInnerTexts();
+    expect(all.join(' '),'an industry or a type first, every enterprise by choice').not.toContain('Все предприятия');
+    await page.goto(`/catalog?t=${ticker}&f=RAT`);
+    // The same median, a digit shorter there.
+    const number=x=>Number(x.replace(',','.').replace('−','-'));
+    await expect.poll(async()=>number((await ratioRow(page,/^ROE/).locator('td.md').innerText()).replace(/[^\d,−]/g,''))).toBeCloseTo(number(card),1);
+  }
+});
+
+for(const [width,theme,language] of [[1440,'dark','ru'],[390,'light','uz']])
+test(`a share count at odds with the charter capital marks P/E, P/B and the figures per share alike (${width}px, ${language})`,async({page},testInfo)=>{
+  await setup(page,{ticker:'TSTD',func:'RAT',width,theme,language});
+  const mark=language==='ru'?'⚠ Число акций не сходится':'⚠ Aksiyalar soni mos kelmaydi';
+  for(const name of ['P/E','P/B',tr('Прибыль на акцию',language),tr('Капитал на акцию',language)]){
+    const cell=ratioRow(page,name).locator('td.pp');
+    await expect(cell,name).toContainText(/\d/);await expect(cell,name).toContainText(mark);
+    await expect(cell.locator('.pb'),`${name} has no place`).toHaveCount(0);
+  }
+  const pb=ratioRow(page,'P/B').locator('td.pp button');
+  await pb.evaluate(el=>el.scrollIntoView({block:'center',inline:'end'}));
+  await pb.click();
+  await expect(page.getByRole('tooltip')).toContainText(language==='ru'?/уставн/:/ustav/);
+  await expect(page.getByTestId('why-card')).toContainText('÷');
+  await readsWhole(page,pb);
+  await noSideways(page);
+  await page.locator('.card.box').filter({has:page.locator('table.mx')}).screenshot({path:testInfo.outputPath(`doubted-${width}.png`)});
+  await page.goto('/catalog?t=TSTD&f=RV');
+  for(const n of [1,2]){
+    const card=page.locator('.pos .card').nth(n);
+    await expect(card).toContainText(mark);await expect(card.locator('.pbar')).toHaveCount(0);
+  }
+  await noSideways(page);
+});
+
+for(const [width,theme] of [[1440,'light'],[390,'dark']])
+test(`P/E, P/B and the dividend yield open how they are struck, as the other coefficients do (${width}px)`,async({page})=>{
+  await setup(page,{ticker:'TSTA',func:'RAT',width,theme});
+  for(const [name,how] of [['P/E','чистая прибыль за 12 месяцев'],['P/B','собственный капитал на дату отчёта'],['Див. доходность','сегодняшняя цена акции'],['P/S','÷']]){
+    const cell=ratioRow(page,name).locator('td.pp button').first();
+    await cell.evaluate(el=>el.scrollIntoView({block:'center',inline:'end'}));
+    await cell.click();
+    await expect(page.getByRole('tooltip'),name).toContainText(how);
+    await expect(page.getByTestId('why-card'),name).toContainText(how);
+    await cell.click();
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+  }
+  await noSideways(page);
+});
+
+for(const [width,language] of [[1440,'ru'],[390,'uz']])
+test(`a figure of a refused report stands with ⚠ and its reason, not as a dash (${width}px, ${language})`,async({page},testInfo)=>{
+  const answer=payloads.compare.UZS.TSTA,filed=value=>({value,status:'as_filed',marks:['as_filed'],why:[{period:'2025-12-31',reason:'SOURCE_NET_PROFIT_MISMATCH'}]}),marks={roe:filed(-37.63),roa:filed(-12.4)};
+  const told=structuredClone(answer),me=told.years[6].at.TSTA;Object.assign(me,{roe:null,roa:null,marks:{...me.marks,...marks}});
+  // The server ranks no doubted figure and keeps it out of the cards.
+  for(const {pools,peers} of Object.values(told.sel)){for(const {rows} of Object.values(pools||{}))for(const k of ['roe','roa'])Object.assign(rows[k],{mv:null,pp:null});for(const {cards} of Object.values(peers||{}))cards.roe=null;}
+  payloads.compare.UZS.TSTA=told;
+  try{
+    await setup(page,{ticker:'TSTA',func:'RAT',width,language,view:v=>{v.hist[6]={...v.hist[6],roe:null,roa:null};Object.assign(v.twelve.metrics,marks);return v;}});
+    const mark=language==='ru'?'⚠ Отчёт не сходится':'⚠ Hisobot mos kelmaydi';
+    for(const name of [/^ROE/,/^ROA/]){
+      const cell=ratioRow(page,name).locator('td.pp');
+      await expect(cell).toContainText(/−(37|12)/);await expect(cell).toContainText(mark);
+      await expect(cell.locator('.pb')).toHaveCount(0);
+      await expect(ratioRow(page,name).locator('td.c').last()).toContainText(mark);
+    }
+    await page.goto('/catalog?t=TSTA&f=RV');
+    const card=page.locator('.pos .card').first();
+    await expect(card).toContainText(/−37/);await expect(card).toContainText(mark);await expect(card.locator('.pbar')).toHaveCount(0);
+    await noSideways(page);
+    await page.screenshot({path:testInfo.outputPath(`as-filed-${width}.png`),fullPage:true});
+  }finally{payloads.compare.UZS.TSTA=answer;}
 });

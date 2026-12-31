@@ -153,10 +153,19 @@ def test_circular_matrix_needs_a_full_year_on_both_sides():
     assert chord['wins'][0][r['b']] == len(r['w']) and chord['wins'][r['b']][0] == len(r['l'])
 
 
+def _banks(grid):
+    """Two real banks and a third of the same lines: two are not a group."""
+    return {**{t: load(t, grid) for t in ('SQBN', 'HMKB')}, 'BNK3': m.Issuer('BNK3', 'bank', grid, load('SQBN', grid).d)}
+
+
 def test_bank_peers_and_overview_rank_hmkb_among_banks():
     grid = m.build_grid(GRID_KEYS)
-    group = {t: load(t, grid) for t in ('SQBN', 'HMKB')}
-    view = cmp.compare_view(group['HMKB'], 'bank', group, {'SQBN': 'bank', 'HMKB': 'bank'}, {})
+    group = _banks(grid)
+    pair = cmp.compare_view(group['HMKB'], 'bank', {t: group[t] for t in ('SQBN', 'HMKB')}, {}, {})['sel'][5]
+    assert pair['peers']['cards']['roe'] is None and pair['peers']['med']['roe'] is None and pair['overview'] == [], 'one other bank is nobody to be ranked among'
+    view = cmp.compare_view(group['HMKB'], 'bank', group, {}, {})
+    rows, peers = view['sel'][5]['pools']['all']['rows'], view['sel'][5]['peers']
+    assert rows['roe']['pmed'] == peers['med']['roe'] == peers['cards']['roe']['med'] is not None, 'one median on the card, in the table and among the ratios'
     assert view['sel'][6]['year'] == 6, 'banks compare nine months with nine months'
     assert view['sel'][6]['peers']['cards']['roe'] is None, 'SQBN filed no nine-month balance: nobody to rank against'
     entry = view['sel'][5]
@@ -415,8 +424,11 @@ def test_cbu_household_and_corporate_split_is_read_at_each_period_end():
     assert s['HL'] is None and s['hls'] is None and s['CL'] == pytest.approx(55228821.60335569), 'a withheld component stays withheld'
     assert set(cbu[5]['rows']) == {'HMKB', 'XSQB'}, 'a bank without a ticker is nobody on the page'
 
-    banks = {t: load(t, grid) for t in ('SQBN', 'HMKB')}
-    view = cmp.compare_view(banks['HMKB'], 'bank', banks, {}, {}, cmp.cbu_at(grid, tables, {'HMKB': ['HMKB'], 'SQBN': ['SQBN']}))
+    banks = _banks(grid)
+    third = {'date': '2026-01-01', 'rows': {'BNK3': {'hls': 20.0}, 'SQBN': {'hls': 30.0}}}
+    held = cmp.cbu_at(grid, tables, {'HMKB': ['HMKB'], 'SQBN': ['SQBN']})
+    held[5]['rows'] = {**third['rows'], 'HMKB': held[5]['rows']['HMKB']}
+    view = cmp.compare_view(banks['HMKB'], 'bank', banks, {}, {}, held)
     row = view['years'][5]['at']['HMKB']
     assert row['HL'] == pytest.approx(8621252.85285258921) and row['npl'] == pytest.approx(0.8028353248333511)
     assert view['years'][5]['cbu'] == {'date': '2026-01-01', 'src': {'structure': CBU_STRUCTURE['source_url'], 'npl': CBU_NPL['source_url']}}
