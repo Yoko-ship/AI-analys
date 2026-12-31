@@ -4,17 +4,6 @@
    sets (lib/nativeApp.js prepareNativeDocument); the website is untouched.
    ========================================================================== */
 
-/* Bottom tabs replace the header's menu; the header keeps brand, search and account. */
-.is-native-app .topbar-burger,
-.is-native-app .topbar-nav,
-.is-native-app .topbar-nav-scrim {
-  display: none !important;
-}
-
-.is-native-app .topbar {
-  padding-top: env(safe-area-inset-top);
-}
-
 /* The app draws edge to edge: what shows under the status and gesture bars is
    the root's own background, which must be the theme's, not white. */
 html.is-native-app {
@@ -80,123 +69,6 @@ html.is-native-app {
 .app-tab[aria-current="page"] .app-tab-icon {
   background: var(--accent-light);
   color: var(--accent);
-}
-
-/* «Ещё»: a full screen above the content, below the tab bar. */
-.app-more {
-  position: fixed;
-  inset: 0 0 var(--app-tabbar-h) 0;
-  z-index: 890;
-  overflow-y: auto;
-  padding: calc(16px + env(safe-area-inset-top)) 16px 24px;
-  box-sizing: border-box;
-  background: var(--bg);
-  color: var(--text);
-  outline: none;
-}
-
-.app-more-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.app-more-head h2 {
-  margin: 0;
-  font-size: 22px;
-}
-
-.app-more-close {
-  width: 44px;
-  height: 44px;
-  border: 0;
-  border-radius: 22px;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 26px;
-  line-height: 1;
-}
-
-.app-more-account {
-  margin: 8px 0 0;
-  color: var(--muted);
-  font-size: 14px;
-}
-
-.app-more h3 {
-  margin: 20px 0 6px;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.app-more-group {
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  background: var(--panel);
-}
-
-.app-more-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  min-height: 52px;
-  padding: 0 16px;
-  box-sizing: border-box;
-  border: 0;
-  border-bottom: 1px solid var(--border);
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 15px;
-  text-align: left;
-}
-
-.app-more-group > :last-child {
-  border-bottom: 0;
-}
-
-.app-more-chevron,
-.app-more-value {
-  color: var(--muted);
-  font-size: 14px;
-}
-
-.app-more-languages {
-  justify-content: flex-start;
-  gap: 8px;
-}
-
-.app-more-languages button {
-  min-height: 36px;
-  padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: 18px;
-  background: transparent;
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 13px;
-}
-
-.app-more-languages button[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--accent-light);
-  color: var(--text);
-}
-
-.app-more-logout {
-  width: 100%;
-  min-height: 48px;
-  margin-top: 24px;
-  border: 1px solid var(--border);
-  border-radius: 24px;
-  background: transparent;
-  color: var(--danger);
-  font: inherit;
-  font-weight: 600;
 }
 
 /* Offline: a notice above the tab bar; what is on screen stays readable. */
@@ -461,22 +333,10 @@ html.is-native-app {
   opacity: 0;
 }
 
-/* Profile, theme, language and sign-out are under «Ещё»; the header keeps the
-   brand and the bell. */
-.is-native-app .account-wrap {
-  display: none !important;
-}
-
 /* ── Рынок (DESIGN.md screen 1) ───────────────────────────────────────────────
    A phone reads the board for three things per row: which security, its price,
    its move. Everything below is about getting those three onto the first
    screen without a sideways scroll. */
-
-/* The page is the board: no masthead kicker or strap line above the search. */
-.is-native-app .market-hero-copy .panel-label,
-.is-native-app .market-hero-copy > p:not([data-testid]) {
-  display: none;
-}
 
 /* Column definitions («!») and the per-column menu are hover/desktop tools; on a
    phone they doubled the header's height and squeezed the labels into two lines.
@@ -519,15 +379,6 @@ html.is-native-app {
   .is-native-app :is(.market-layout, .market-sticky-head) .market-table th.market-th-num .market-th-label {
     min-width: 0;
   }
-
-  /* Movers: the strip is a glance, not a second board — three names a column,
-     the ticker and the figure, no rank and no logo. */
-  .is-native-app .market-movers-list li:nth-child(n + 4),
-  .is-native-app .market-movers-rank,
-  .is-native-app .market-movers-item .chip-logo,
-  .is-native-app .market-movers-item .chip-logo-fallback {
-    display: none;
-  }
 }
 
 @media (max-width: 480px) {
@@ -562,79 +413,12 @@ html.is-native-app {
     padding-bottom: 8px;
   }
 
-  .is-native-app .market-layout .market-movers-item {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .is-native-app .market-layout .market-movers-col {
-    padding-right: 12px;
-  }
-
-  .is-native-app .market-layout .market-movers-col + .market-movers-col {
-    padding-left: 12px;
-  }
-
-  /* «Топ ликвидности» spans the strip under the two percent columns. */
-  .is-native-app .market-layout .market-movers-col.vol {
-    padding-left: 0;
-    border-left: 0;
-  }
-
-  .is-native-app .market-hero-copy [data-testid="market-last-update"] {
-    font-size: 13px;
-  }
 }
 
 /* The masthead's update line already dates the board; the board's own head
    would only repeat the date. */
 .is-native-app .market-layout:not(.is-heatmap) .market-board-head {
   display: none;
-}
-
-/* ── Компания (DESIGN.md screen 2) ────────────────────────────────────────── */
-.company-app-bar {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin: -6px -6px 6px;
-}
-
-.company-app-bar-ticker {
-  flex: 1;
-  font-family: "IBM Plex Mono", monospace;
-  font-size: 17px;
-}
-
-.company-app-fav.is-fav {
-  color: var(--accent-2);
-}
-
-@media (max-width: 480px) {
-  .is-native-app .company-page-hero .chip-logo,
-  .is-native-app .company-page-hero .chip-logo-fallback {
-    width: 44px;
-    height: 44px;
-    font-size: 1.05rem;
-  }
-
-  .is-native-app .company-page-title h1 {
-    font-size: 20px;
-  }
-
-  /* The ISIN is a settlement code, not something a phone reader looks a
-     security up by; the ticker is in the app bar. */
-  .is-native-app .company-page-meta .company-page-ticker,
-  .is-native-app .company-page-meta .muted {
-    display: none;
-  }
-
-  /* The industry is a label; filled in the accent it read as the page's main
-     button. */
-  .is-native-app .company-page-meta .sector-chip.active {
-    border: 1px solid var(--border);
-    background: transparent;
-    color: var(--text-secondary);
-  }
 }
 
 @media (max-width: 760px) {
@@ -723,11 +507,6 @@ html.is-native-app {
 }
 
 @media (max-width: 480px) {
-  /* The tab says what the screen is; the strap line under the title repeats it. */
-  .is-native-app .newsdesk-head > div > p {
-    display: none;
-  }
-
   .is-native-app .newsdesk-feed {
     padding-left: 4px;
     padding-right: 4px;

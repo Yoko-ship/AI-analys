@@ -84,13 +84,15 @@ export function markInternalTraffic(win = globalThis, env = import.meta.env || {
 }
 
 /**
- * Keeps Android's status and navigation bar icons readable on the theme's
- * background. Capacitor's SystemBars plugin: DARK = light icons for a dark page.
+ * Keeps the icons of Android's status bar readable on the header under it, which
+ * is `header`: "dark" or "light". The tab bar behind the gesture bar is dark in
+ * both themes. Capacitor's SystemBars plugin: DARK = light icons for a dark page.
  */
-export function syncSystemBars(theme, win = globalThis) {
+export function syncSystemBars(header, win = globalThis) {
   if (!isNativeApp(win)) return;
   const bars = win.Capacitor?.Plugins?.SystemBars;
-  bars?.setStyle?.({ style: theme === 'dark' ? 'DARK' : 'LIGHT' })?.catch?.(() => {});
+  bars?.setStyle?.({ style: header === 'dark' ? 'DARK' : 'LIGHT', bar: 'StatusBar' })?.catch?.(() => {});
+  bars?.setStyle?.({ style: 'DARK', bar: 'NavigationBar' })?.catch?.(() => {});
 }
 
 /** For <img src>: a server path gets the server origin inside the app. */
@@ -118,4 +120,18 @@ export function testGuestCredentials(env = import.meta.env || {}) {
   const email = String(env.VITE_APP_TEST_GUEST_EMAIL || '').trim();
   const password = String(env.VITE_APP_TEST_GUEST_PASSWORD || '');
   return email && password ? { email, password } : null;
+}
+
+/**
+ * Watches the height of the status bar over the page. It is 0 where the page
+ * cannot reach under the bar (WebView older than 140): there the app's own dark
+ * window shows instead of the header.
+ */
+export function watchStatusBar(onHeight, doc = document) {
+  const probe = doc.createElement('div');
+  probe.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:env(safe-area-inset-top);visibility:hidden;pointer-events:none';
+  doc.body.append(probe);
+  const observer = new ResizeObserver(() => onHeight(probe.offsetHeight));
+  observer.observe(probe);
+  return () => { observer.disconnect(); probe.remove(); };
 }

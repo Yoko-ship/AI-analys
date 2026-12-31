@@ -44,7 +44,7 @@ const BESIDE = "(min-width: 1180px)";
 const number = (value) => (value != null ? Number(value) : null);
 
 /** Daily candles of /api/price-history, oldest first. The turnover is money, not shares. */
-function dailyCandles(history) {
+export function dailyCandles(history) {
   return uniqueByTime((history || []).map((h) => (Array.isArray(h)
     ? { date: h[0], open: null, high: null, low: null, close: Number(h[1]) || 0, volume: 0, turnover: Number(h[2]) || 0, change: null }
     : { date: h.date || h.trade_date, open: number(h.open), high: number(h.high), low: number(h.low), close: Number(h.close ?? h.price ?? h.close_price ?? 0),

@@ -3,6 +3,11 @@ import {mt} from '../../shared/marketCopy.jsx';
 import {CompanyPreviewLogo} from './CompanyPreview.jsx';
 import {Bell, Plus} from './SecurityDrawer.jsx';
 import {drawerCopy} from './securityDrawerCopy.js';
+import {issuerDisplayName} from '../../lib/issuerDisplayName.js';
+import {isNativeApp} from '../../lib/nativeApp.js';
+
+// The app has no company column in sight, so the name stands under the ticker.
+const nativeApp = isNativeApp();
 
 export const MarketRow = React.memo(function MarketRow({row, sec, lang, isFav, aside, isOpen, drag, pinCls, pinTicker, pinCompany, visibleOrder, CELL_OF, pinAt, actions}) {
   const isPreferred = sec.is_preferred || row.share_type === "preferred";
@@ -37,6 +42,7 @@ export const MarketRow = React.memo(function MarketRow({row, sec, lang, isFav, a
               <button type="button" data-track-control="company_open" data-track-ticker={row.ticker} className="market-ticker-btn" onClick={open}>
                 {row.ticker || "—"}
               </button>
+              {nativeApp && <span className="app-row-name">{issuerDisplayName({...sec, name: sec.name || row.name}, row.ticker)}{isPreferred && `, ${shortShareLabel}`}</span>}
               <span className="market-share-class" title={shareLabel} aria-label={shareLabel}>
                 <span className="market-share-full">{shareLabel}</span>
                 <span className="market-share-short" aria-hidden="true">{shortShareLabel}</span>

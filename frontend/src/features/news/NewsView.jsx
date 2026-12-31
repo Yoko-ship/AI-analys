@@ -27,6 +27,10 @@ import { RegionMap } from "./RegionMap.jsx";
 import { RegionBar } from "./RegionBar.jsx";
 import { RegionFloat } from "./RegionFloat.jsx";
 import { nextPeriod } from "./newsRegions.js";
+import { HeaderActions } from "../../shared/HeaderActions.jsx";
+import { isNativeApp } from "../../lib/nativeApp.js";
+
+const nativeApp = isNativeApp();
 const storyKey = item => item.id ?? item.url;
 
 export function NewsView({
@@ -65,6 +69,12 @@ export function NewsView({
   } = state;
   const eventCard = useEventCard();
   const [sourcesOpen, setSourcesOpen] = React.useState(false);
+  // The app opens on the stories; the search and the map of regions wait behind their buttons.
+  const [appPanel, setAppPanel] = React.useState(null);
+  const flipPanel = name => {
+    if (name === "search" && appPanel === "search") setSearch("");
+    setAppPanel(now => now === name ? null : name);
+  };
   const activePublishers = publishers.filter(name => selection === null || selection.includes(name));
   const searching = newsSearch.trim() !== "";
   const items = React.useMemo(() => searchNews(sourceItems, newsSearch), [sourceItems, newsSearch]);
@@ -152,14 +162,18 @@ export function NewsView({
   const tabs = React.useRef(null), often = places?.tickers?.region === region ? places.tickers.named : [];
   const corporateDetail = tab === "corporate" && Boolean(corporateEventId);
   return <div className={`news-view led newsdesk${corporateDetail ? " newsdesk--corporate-article" : ""}${searching ? " is-searching" : ""}`} ref={page}>
+      {nativeApp && tab === "general" && <HeaderActions>
+        {places && <button type="button" className="app-icon-button" aria-pressed={appPanel === "regions"} aria-label={tx.regions.title || "Регионы"} onClick={() => flipPanel("regions")}><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z" /><circle cx="12" cy="9.5" r="2.5" /></svg></button>}
+        <button type="button" className="app-icon-button" aria-pressed={appPanel === "search"} aria-label={language === "en" ? "Search" : language === "uz" ? "Qidiruv" : "Поиск"} onClick={() => flipPanel("search")}><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></svg></button>
+      </HeaderActions>}
       <ReadingProgress region={tab === "general" ? region : null} />
-      {!corporateDetail && <NewsHeader tab={tab} title={tx.title} section={tab !== "general" && tx.tabs?.[tab]} language={language}
+      {!corporateDetail && !nativeApp && <NewsHeader tab={tab} title={tx.title} section={tab !== "general" && tx.tabs?.[tab]} language={language}
         hint={tab === "corporate" && instrument !== "all" && tx.instrumentHint?.[instrument] || copy.hints[tab]}
         {...header} onPick={pickLine} counts={places?.counts} region={region} />}
       <div className="newsdesk-tabbar" ref={tabs}><NewsTabs tab={tab} names={tx.tabs} title={tx.title} count={tab === "general" && !loading && !error ? places?.total ?? sourceItems.length : undefined} onSelect={selectTab} /></div>
 
       {tab === "general" && <>
-        <div className="newsdesk-tools" ref={tools}>
+        <div className="newsdesk-tools" ref={tools} hidden={nativeApp && appPanel !== "search" && !searching}>
           <NewsSearch value={newsSearch} onChange={setNewsSearch} language={language} />
           {(publishers.length > 0 || selection !== null) && <button type="button" className="publisher-trigger"
             aria-expanded={sourcesOpen} aria-controls="news-publishers" onClick={() => setSourcesOpen(!sourcesOpen)}>
@@ -168,13 +182,13 @@ export function NewsView({
         </div>
         {sourcesOpen && <SourcePicker publishers={publishers} counts={publisherCounts} selection={selection} onSelect={selectPublishers} language={language} tx={tx.publishers} />}
         {/* A chosen region names its own securities in its bar. */}
-        {!region && places && (often.length > 0 || places.tickers.region !== null) && <div className="news-often" role="group" aria-label={copy.often6}><span aria-hidden="true">{copy.often6}:</span>
+        {!region && places && (!nativeApp || appPanel === "search") && (often.length > 0 || places.tickers.region !== null) && <div className="news-often" role="group" aria-label={copy.often6}><span aria-hidden="true">{copy.often6}:</span>
             {often.map(({ ticker, count }) => {
               const chosen = newsSearch.trim().toUpperCase() === ticker;
               return <button key={ticker} type="button" aria-pressed={chosen} title={copy.only(ticker)} data-track-control="news_often" data-track-value={ticker} onClick={() => setNewsSearch(chosen ? "" : ticker)}><b>{ticker}</b> {count}</button>;
             })}</div>}
         {/* A search is answered right below it, not under the map. */}
-        {places && !searching && <RegionMap {...places} region={region} days={period} language={language} tx={tx.regions}
+        {places && !searching && (!nativeApp || appPanel === "regions") && <RegionMap {...places} region={region} days={period} language={language} tx={tx.regions}
           onRegion={chooseRegion} onDays={chooseDays} anchor={map} />}
         <div className="region-results" ref={results} />
         {places && region && <RegionBar region={region} counts={places.counts} tickers={places.tickers?.region === region ? places.tickers.named : []}
@@ -197,7 +211,7 @@ export function NewsView({
           {(feedItems.length > 0 || !whole) && <NewsStream items={feedItems} all={latest} newest={newestStamp(sourceItems, newest)} whole={whole} failed={restFailed} onRetry={retryRest} searching={searching}
             place={[region || "", period, selection === null ? "*" : selection.join(","), newsSearch.trim().toLowerCase()].join("|")} filters={stream} onFilters={selectStream} story={story} language={language} />}
         </div>}
-      {tab === "general" && places && !searching && <RegionFloat anchor={map} {...places} region={region} days={period} language={language} tx={tx.regions}
+      {tab === "general" && places && !searching && !nativeApp && <RegionFloat anchor={map} {...places} region={region} days={period} language={language} tx={tx.regions}
         onRegion={chooseRegion} onDays={chooseDays} />}
 
     </div>;

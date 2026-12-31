@@ -29,7 +29,8 @@ import { MarketHeader } from "./MarketHeader.jsx";
 import { MarketSession } from "./MarketSession.jsx";
 import { useShowSecurity } from "./useShowSecurity.js";
 import { MarketOverview } from "./MarketOverview.jsx";
-import { MarketMovers } from "./MarketMovers.jsx";
+import { AppMarketHero } from "./AppMarketHero.jsx";
+import { AppLeaders } from "./AppLeaders.jsx";
 import { isNativeApp } from "../../lib/nativeApp.js";
 
 // The mobile app opens on this board rather than on the main page, which is
@@ -91,6 +92,7 @@ function MarketView({
   const setViewMode = onViewModeChange || (() => {});
   const [marketSector, setMarketSector] = useState(null);
   const [favOnly, setFavOnly] = useState(false);
+  const [searching, setSearching] = useState(() => Boolean(query));
   const [direction, setDirection] = useState("all");
   const hasFav = useCallback(t => !!favoriteTickers && favoriteTickers.has(String(t || "").trim().toUpperCase()), [favoriteTickers]);
   const [changePeriod, setChangePeriod] = useState(() => {
@@ -270,6 +272,7 @@ function MarketView({
   });
   const {
     cardIndustry,
+    leaders,
     stats,
     cardStats,
     capPeriodChange,
@@ -511,20 +514,16 @@ function MarketView({
         />}
         </MarketFilters>);
   return <section className={`market-layout${viewMode === "heatmap" ? " is-heatmap" : ""}`}>
-      {viewMode === "table" && !bondTable && !otcActive && !nativeApp ? <MarketSession lang={lang} meta={meta} rows={sessionRows} isDormant={isDormant}
+      {nativeApp ? viewMode === "table" && <>
+        <AppMarketHero lang={lang} stats={cardStats} leaders={leaders} changePeriod={changePeriod} smap={smap} bonds={bondTable || otcActive}
+          query={query} onQueryChange={onQueryChange} searching={searching} onSearching={setSearching} onOpenCompany={onOpenCompany || onAnalyze} />
+        {!otcActive && !bondTable && !searching && <AppLeaders stats={cardStats} lang={lang} changePeriod={changePeriod} smap={smap} onOpenCompany={onOpenCompany || onAnalyze} />}
+      </>
+      : viewMode === "table" && !bondTable && !otcActive ? <MarketSession lang={lang} meta={meta} rows={sessionRows} isDormant={isDormant}
         securities={smap} loading={loading} isAdmin={isAdmin} onRefresh={onRefresh} query={query} onQueryChange={onQueryChange} onPick={aside ? showAside : showSecurity}
         picked={asideTicker} industries={aside ? industryOptions : null} />
       : <MarketHeader lang={lang} isAdmin={isAdmin} meta={meta} onRefresh={onRefresh} loading={loading} rows={rows} compact={viewMode !== "table"} bonds={bondTable} showSearch={viewMode === "table" && !bondTable} query={query} onQueryChange={onQueryChange} />}
 
-      {nativeApp && !otcActive && !performance && type !== "bond" && <MarketMovers
-        viewMode={viewMode}
-        periodMovers={cardStats}
-        lang={lang}
-        changePeriod={changePeriod}
-        onOpenCompany={onOpenCompany}
-        onAnalyze={onAnalyze}
-        smap={smap}
-      />}
 
       <article className="panel market-board">
         <div className="market-board-head">

@@ -2,7 +2,8 @@ import {technicalCell} from './TechnicalCell.jsx';
 import {TECHNICAL_KEYS} from './technicalColumns.js';
 import { safeHref } from "../../lib/safeHref.js";
 import { changePeriodLabel } from "../../shared/marketPeriods.jsx";
-import { avgSharePrice, avgTradeValue, finValue, marketDisplayPrice, marketRangePrice, sessionCountLabel, tradeCountLabel } from "../../shared/marketModel.jsx";
+import { avgSharePrice, avgTradeValue, finValue, formatCompactVolume, marketDisplayPrice, marketRangePrice, sessionCountLabel, tradeCountLabel } from "../../shared/marketModel.jsx";
+import { isNativeApp } from "../../lib/nativeApp.js";
 import { mt } from "../../shared/marketCopy.jsx";
 import { RangeHelpIcon, incompleteIssuerCapAvailability, lossLabel, lossTitle, multipleStatusText, noSecuritiesLabel, notApplicableTitle, outlierLabel, outlierTitle } from "../../shared/valuationLabels.jsx";
 import { FigureInfo, TermInfo } from "../../shared/TermInfo.jsx";
@@ -15,6 +16,8 @@ import { MarketChangeBadge } from "../../shared/MarketChangeBadge.jsx";
 import { bankLiquidityReason, markedRatio, ratioCalculationDescription, ratioCalculationLabel, ratioUnavailableLabel } from './ratioCalculation.js';
 // Statement forms with no gross-profit line, as `BANK_FORMS` in catalogue/organization.py.
 const BANK_FORMS = new Set(["bank", "microfinance_bank", "microbank", "microfinance", "mfo"]);
+// The app writes the turnover under the price: there is no room for its column.
+const nativeApp = isNativeApp();
 export function createMarketCells({
   lang,
   finOf,
@@ -301,7 +304,7 @@ export function createMarketCells({
     last: row => <td className="num">{(() => {
         const p = marketDisplayPrice(row);
         return p == null ? "—" : formatMarketNumber(p, lang);
-      })()}</td>,
+      })()}{nativeApp && row.stockVolume > 0 && <small className="app-cell-turnover">{formatCompactVolume(row.stockVolume, lang)}</small>}</td>,
     // ТЗ §2.4/§9: "отсутствие данных показывается как нулевое изменение" was
     // the defect. This cell substituted 0 whenever a close price existed, so a
     // security that has not traded since 15.07 read as "unchanged today" beside

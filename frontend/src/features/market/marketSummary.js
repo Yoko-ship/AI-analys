@@ -1,3 +1,4 @@
+import { marketRowDay } from "../../lib/valuation.js";
 import { buildMarketStats } from "../../shared/marketModel.jsx";
 export function summarizeMarket({
   activeIndustry,
@@ -29,8 +30,13 @@ export function summarizeMarket({
     return before > 0 ? (now - before) / before * 100 : null;
   })();
   const sectorDormant = cardIndustry ? byClass.filter(r => isDormant(r) && matchesIndustry(r)).length : 0;
+  // The app's map: the most traded securities of the same rows the counters are over.
+  const mapped = byClass.filter(r => !isDormant(r) && (!cardIndustry || matchesIndustry(r)) && r.stockVolume > 0 && Number.isFinite(r.changePercent)
+    && (windowed || marketRowDay(r) === cardStats.boardDay));
+  const leaders = [...mapped].sort((a, b) => b.stockVolume - a.stockVolume).slice(0, 8);
   return {
     cardIndustry,
+    leaders,
     stats,
     cardStats,
     capPeriodChange,

@@ -20,7 +20,7 @@ function CompanyOverviewTab({ isAdmin = false, sec, ticker, chart, onStrategy, a
           and nothing can disagree with the market table. */}
       <div className="company-hero-grid">
         <div className="company-hero-watch">{watchRail}</div>
-        <div className="company-hero-main company-chart-panel panel">{chart}</div>
+        {chart && <div className="company-hero-main company-chart-panel panel">{chart}</div>}
           <div className="company-overview-main">
             <h3 className="co-heading">{lang === "ru" ? "О компании" : lang === "uz" ? "Kompaniya haqida" : "About the company"}</h3>
             {sec.company_description ? (

@@ -119,14 +119,15 @@ test('an app test build counts itself as internal traffic; a release build does 
 });
 
 // The page draws under Android's status and navigation bars; their icons must
-// stay readable on the theme's background (Capacitor SystemBars: DARK = light
+// stay readable on the header under it, and the gesture bar's on the plum tab bar (Capacitor SystemBars: DARK = light
 // icons for a dark background).
-test('system bar icons follow the site theme', () => {
+test('status bar icons follow the header, the gesture bar stays light on plum', () => {
   const calls = [];
   const win = { ...nativeWindow(), Capacitor: { isNativePlatform: () => true, Plugins: { SystemBars: { setStyle: (o) => { calls.push(o); return Promise.resolve(); } } } } };
   syncSystemBars('dark', win);
   syncSystemBars('light', win);
-  assert.deepEqual(calls, [{ style: 'DARK' }, { style: 'LIGHT' }]);
+  const tabs = { style: 'DARK', bar: 'NavigationBar' };
+  assert.deepEqual(calls, [{ style: 'DARK', bar: 'StatusBar' }, tabs, { style: 'LIGHT', bar: 'StatusBar' }, tabs]);
   syncSystemBars('dark', { Capacitor: { isNativePlatform: () => true, Plugins: {} } });
   syncSystemBars('dark', {});
 });

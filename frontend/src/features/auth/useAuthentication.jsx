@@ -90,10 +90,13 @@ export function useAuthentication({ navigation: navigationModule, session: sessi
 
   const [pending, setPending] = useState(false);
   const inFlight = useRef(false);
+  // Set by the app's «Создать аккаунт»: the form opens on registration.
+  const wantsAccount = useRef(false);
 
   useEffect(() => {
     if (activeView !== "auth") return undefined;
-    const register = !returnView && new URLSearchParams(window.location.search).get("tab") === "register";
+    const register = wantsAccount.current || (!returnView && new URLSearchParams(window.location.search).get("tab") === "register");
+    wantsAccount.current = false;
     setAuthTab(register ? "register" : "login");
     setRegisterStep("contact");
     setMessage(NO_MESSAGE);
@@ -453,5 +456,5 @@ export function useAuthentication({ navigation: navigationModule, session: sessi
   </>;
   // Apart from `view`: it is drawn over the change of page, which draws `view` anew.
   const welcomeSplash = splash && token && <WelcomeSplash {...splash} copy={copy} language={language} market={market} onClose={() => setSplash(null)} />;
-  return { handleLogout, showMarketWelcome: () => marketWelcome.current?.showModal(), view, welcomeSplash };
+  return { openRegistration: () => { wantsAccount.current = true; setActiveView("auth"); }, handleLogout, showMarketWelcome: () => marketWelcome.current?.showModal(), view, welcomeSplash };
 }

@@ -2,6 +2,8 @@
 // offline notice. Rendered only inside the app (see lib/nativeApp.js); the website
 // keeps its header navigation. Design: uzstock-mobile docs/DESIGN.md.
 import { useEffect, useRef, useState } from "react";
+import { CompanyLogo } from "../shared/CompanyLogo.jsx";
+import { AppIcon } from "./AppIcon.jsx";
 
 const say = (language, ru, uz, en) => (language === "en" ? en : language === "uz" ? uz : ru);
 
@@ -16,21 +18,6 @@ export function appTabOf(view, moreOpen = false) {
   if (MARKET_VIEWS.includes(view)) return "market";
   if (view === "watchlist") return "watch";
   return NEWS_VIEWS.includes(view) ? "news" : null;
-}
-
-const icons = {
-  market: <path d="M3 3v18h18M7 15l4-4 3 3 5-6" />,
-  watch: <path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z" />,
-  news: <><path d="M4 5h13v14H6a2 2 0 0 1-2-2z" /><path d="M17 9h3v8a2 2 0 0 1-2 2M8 9h5M8 13h5" /></>,
-  more: <><rect x="4" y="4" width="6.5" height="6.5" rx="1.5" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" /><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" /></>,
-};
-
-function Icon({ name }) {
-  return (
-    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {icons[name]}
-    </svg>
-  );
 }
 
 const typing = () => document.activeElement?.matches?.("input, textarea, select, [contenteditable]") || false;
@@ -66,7 +53,7 @@ export function AppTabBar({ language, activeView, moreOpen, onMarket, onWatchlis
     <nav className="app-tabbar" hidden={keyboardOpen} aria-label={say(language, "Разделы", "Bo'limlar", "Sections")}>
       {tabs.map(([key, label, onSelect]) => (
         <button key={key} type="button" className="app-tab" aria-current={current === key ? "page" : undefined} onClick={onSelect}>
-          <span className="app-tab-icon"><Icon name={key} /></span>
+          <span className="app-tab-icon"><AppIcon name={key} /></span>
           <span className="app-tab-label">{label}</span>
         </button>
       ))}
@@ -74,7 +61,18 @@ export function AppTabBar({ language, activeView, moreOpen, onMarket, onWatchlis
   );
 }
 
-export function AppMoreSheet({ language, user, canAccessCatalog, theme, onToggleTheme, onLanguage, onOpen, onLogout, onClose }) {
+// What each tool looks like, so the tile is found by its picture. Drawn, not data.
+const PICTURES = {
+  heatmap: <span className="app-tile-map">{["up", "down", "strong", "soft", "up", "fall"].map((tone, i) => <i key={i} className={`is-${tone}`} />)}</span>,
+  bankfx: <span className="app-tile-money">$ € ₽</span>,
+  companyCompare: <svg viewBox="0 0 136 44" width="136" height="44" fill="none" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round"><path stroke="#ffc522" d="M2 32 28 24 52 28 80 12 106 16 134 4" /><path stroke="#4fd0c0" d="M2 20 28 28 52 18 80 28 106 24 134 27" /></svg>,
+  backtest: <svg viewBox="0 0 136 44" width="136" height="44" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round"><path d="M2 40H134" opacity=".35" /><path d="M2 34 30 26 58 30 84 14" /><path d="M84 14 108 18 134 5" strokeDasharray="1 8" /></svg>,
+  catalog: <span className="app-tile-bars">{[20, 28, 25, 35, 44].map(height => <i key={height} style={{ height }} />)}</span>,
+};
+// The largest issuers by turnover, whose marks readers know.
+const KNOWN = ["UZTL", "HMKB", "SQBN"];
+
+export function AppMoreSheet({ language, user, canAccessCatalog, theme, onToggleTheme, onLanguage, onOpen, onRegister, onLogout, onClose, logos }) {
   const panel = useRef(null);
   useEffect(() => {
     panel.current?.focus();
@@ -84,47 +82,56 @@ export function AppMoreSheet({ language, user, canAccessCatalog, theme, onToggle
   }, [onClose]);
   const tools = [
     ["heatmap", say(language, "Тепловая карта", "Issiqlik xaritasi", "Heat map")],
-    ["bankfx", say(language, "Курсы валют в банках", "Banklarda valyuta kurslari", "Bank exchange rates")],
     ["issuers", say(language, "Эмитенты", "Emitentlar", "Issuers")],
+    ["bankfx", say(language, "Курсы валют в банках", "Banklarda valyuta kurslari", "Bank exchange rates")],
     ["companyCompare", say(language, "Сравнение компаний", "Kompaniyalarni solishtirish", "Compare companies")],
     ["backtest", say(language, "Бэктест стратегий", "Strategiyalar bektesti", "Strategy backtest")],
     ...(canAccessCatalog ? [["catalog", say(language, "Каталог отчётов", "Hisobotlar katalogi", "Report catalog")]] : []),
   ];
-  const account = [
-    user ? ["profile", say(language, "Профиль", "Profil", "Profile")] : ["auth", say(language, "Войти", "Kirish", "Sign in")],
-    ["feedback", say(language, "Обратная связь", "Fikr-mulohaza", "Feedback")],
-  ];
-  const row = ([view, label]) => (
-    <button key={view} type="button" className="app-more-row" onClick={() => onOpen(view)}>
-      <span>{label}</span><span className="app-more-chevron" aria-hidden="true">›</span>
-    </button>
-  );
+  const title = say(language, "Ещё", "Yana", "More");
   return (
-    <div className="app-more" role="dialog" aria-modal="true" aria-label={say(language, "Ещё", "Yana", "More")} ref={panel} tabIndex={-1}>
+    <div className="app-more" role="dialog" aria-modal="true" aria-label={title} ref={panel} tabIndex={-1}>
       <header className="app-more-head">
-        <h2>{say(language, "Ещё", "Yana", "More")}</h2>
-        <button type="button" className="app-more-close" aria-label={say(language, "Закрыть", "Yopish", "Close")} onClick={onClose}>×</button>
+        <h2>{title}</h2>
+        {user ? <>
+          <p>{user.full_name || user.email}</p>
+          <div className="app-more-account">
+            <button type="button" className="is-main" onClick={() => onOpen("profile")}>{say(language, "Профиль", "Profil", "Profile")}</button>
+            <button type="button" onClick={onLogout}>{say(language, "Выйти", "Chiqish", "Sign out")}</button>
+          </div>
+        </> : <>
+          <p>{say(language, "Войдите, и избранное с уведомлениями сохранится на всех устройствах.", "Kiring, tanlanganlar va bildirishnomalar barcha qurilmalarda saqlanadi.", "Sign in to keep your watchlist and alerts on every device.")}</p>
+          <div className="app-more-account">
+            <button type="button" className="is-main" onClick={() => onOpen("auth")}>{say(language, "Войти", "Kirish", "Sign in")}</button>
+            <button type="button" onClick={onRegister}>{say(language, "Создать аккаунт", "Hisob ochish", "Create account")}</button>
+          </div>
+        </>}
       </header>
-      {user ? <p className="app-more-account">{user.full_name || user.email}</p> : null}
-      <h3>{say(language, "Инструменты", "Vositalar", "Tools")}</h3>
-      <div className="app-more-group">{tools.map(row)}</div>
-      <h3>{say(language, "Аккаунт", "Hisob", "Account")}</h3>
-      <div className="app-more-group">{account.map(row)}</div>
-      <h3>{say(language, "Настройки", "Sozlamalar", "Settings")}</h3>
-      <div className="app-more-group">
-        <button type="button" className="app-more-row" onClick={onToggleTheme}>
-          <span>{say(language, "Тема", "Mavzu", "Theme")}</span>
-          <span className="app-more-value">{theme === "dark" ? say(language, "Тёмная", "Qorong'i", "Dark") : say(language, "Светлая", "Yorug'", "Light")}</span>
-        </button>
-        <div className="app-more-row app-more-languages" role="group" aria-label={say(language, "Язык", "Til", "Language")}>
-          {LANGUAGES.map(([code, name]) => (
-            <button key={code} type="button" aria-pressed={language === code} onClick={() => onLanguage(code)}>{name}</button>
-          ))}
-        </div>
+      <div className="app-tiles">
+        {tools.map(([view, label]) => (
+          <button key={view} type="button" className={`app-tile is-${view}`} onClick={() => onOpen(view)}>
+            <span className="app-tile-art" aria-hidden="true">{view === "issuers"
+              ? KNOWN.map(ticker => <CompanyLogo key={ticker} logo={logos?.[ticker]?.logo_url} name={ticker} ticker={ticker} />) : PICTURES[view]}</span>
+            <span className="app-tile-name">{label}</span>
+          </button>
+        ))}
       </div>
-      {user ? (
-        <button type="button" className="app-more-logout" onClick={onLogout}>{say(language, "Выйти", "Chiqish", "Sign out")}</button>
-      ) : null}
+      <button type="button" className="app-more-row" onClick={onToggleTheme}>
+        <AppIcon name="moon" /><span>{say(language, "Тема", "Mavzu", "Theme")}</span>
+        <span className="app-more-value">{theme === "dark" ? say(language, "Тёмная", "Qorong'i", "Dark") : say(language, "Светлая", "Yorug'", "Light")}</span>
+      </button>
+      <div className="app-more-row app-more-languages" role="group" aria-label={say(language, "Язык", "Til", "Language")}>
+        <AppIcon name="globe" />
+        {LANGUAGES.map(([code, name]) => (
+          <button key={code} type="button" aria-pressed={language === code} onClick={() => onLanguage(code)}>{name}</button>
+        ))}
+      </div>
+      <button type="button" className="app-more-row" onClick={() => onOpen("feedback")}>
+        <AppIcon name="feedback" /><span>{say(language, "Обратная связь", "Fikr-mulohaza", "Feedback")}</span>
+      </button>
+      {user?.is_admin && <button type="button" className="app-more-row" onClick={() => onOpen("admin")}>
+        <AppIcon name="more" /><span>{say(language, "Админка", "Admin", "Admin")}</span>
+      </button>}
     </div>
   );
 }

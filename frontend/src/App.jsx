@@ -246,6 +246,7 @@ function App() {
               onUpgrade={() => setActiveView(token ? "profile" : "auth")}
               onOpenCompany={openCompanyPage}
               onOpenChart={openChartPage}
+              onAlert={create.onAlert}
               onBack={() => setActiveView(prevView || "market")}
             />
           )}

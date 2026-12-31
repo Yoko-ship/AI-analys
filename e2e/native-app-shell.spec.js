@@ -361,13 +361,13 @@ test('a signed-in app opens on the board, talks to uzstock.uz and navigates by t
 // The board in the app (DESIGN.md screen 1): the leaders strip sits above the
 // table, since the app has no main page to carry it; the map and sector views
 // are under «Ещё»; a CSV download has nowhere to land in a WebView.
-test('the app board leads with the movers strip and leaves out desktop tools', async ({ page }) => {
+test('the app board leads with the leaders and leaves out desktop tools', async ({ page }) => {
   const { errors } = await openApp(page);
   const board = page.locator('.market-board');
   await expect(board.locator('tbody tr').first()).toBeVisible();
-  const movers = page.locator('.market-top-movers');
+  const movers = page.locator('.app-leaders');
   await expect(movers).toBeVisible();
-  await expect(movers.locator('.market-movers-col.up')).toContainText('KVTS');
+  await expect(movers.locator('.app-leader').first()).toContainText('KVTS');
   expect((await movers.boundingBox()).y).toBeLessThan((await board.boundingBox()).y);
   await expect(page.locator('.market-view-toggle')).toHaveCount(0);
   await expect(board.locator('.status-badge')).toHaveCount(0);
@@ -397,7 +397,7 @@ for (const width of [320, 360]) {
     ] });
     const rows = page.locator('.app-watchlist-item');
     await expect(rows).toHaveCount(2);
-    await expect(page.getByText('2 бумаги · по итогам сессии 07.08.2026')).toBeVisible();
+    await expect(page.getByText('7 августа: 2 из 2 ваших бумаг выросли')).toBeVisible();
     await expect(rows.nth(0)).toContainText('KVTS');
     await expect(rows.nth(0)).toContainText('3 099');
     await expect(rows.nth(0)).toContainText('+6,86%');

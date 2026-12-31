@@ -1,6 +1,7 @@
 import {sectorReturn} from './sectorPerformance.js';
 import {HeatmapSizeControl, HeatmapTickerSearch} from "./HeatmapSidebarControls.jsx";
 import {heatmapTileLabels} from './tileLabels.js';
+import {squarifyTreemap} from './squarify.js';
 import {useHeatmapZoom} from './useHeatmapZoom.js';
 import {useHeatmapFullscreen} from './useHeatmapFullscreen.js';
 import {HeatmapShare} from './HeatmapShare.jsx';
@@ -21,6 +22,7 @@ import {marketIndustryLabel} from '../../shared/industryCopy.js';
 import { marketVolumeMetrics } from "../../lib/marketVolume.js";
 import { listingMatcher } from "../../lib/listingSearch.js";
 import { formatMapMetric, HeatmapMetricPicker, mapMetricCoverage, useHeatmapMetrics } from "./HeatmapMetrics.jsx";
+import { isNativeApp } from '../../lib/nativeApp.js';
 import { HeatmapPreview, useHeatmapHover } from './HeatmapPreview.jsx';
 
 // How far a move has to go before the tile is fully saturated, per period. A
@@ -28,6 +30,7 @@ import { HeatmapPreview, useHeatmapHover } from './HeatmapPreview.jsx';
 // on the session's scale paints almost every tile the same flat green — a picture
 // with no information left in it. The legend is built from the same number, so
 // the swatches and the tiles can never describe different scales.
+const nativeApp = isNativeApp();
 const HEATMAP_FULL_SCALE = { "1d": 5, "1w": 10, "1m": 20, "3m": 35, "6m": 50, "1y": 75, ytd: 75 };
 
 const heatmapFullScale = (period) => HEATMAP_FULL_SCALE[period] || 5;
@@ -38,6 +41,8 @@ function heatmapColor(changePercent, full = 5, muted = false) {
   const dead = span / 50;
   const abs = Math.abs(changePercent);
   const intensity = Math.min(abs / span, 1);
+  // The app's map is teal and crimson, like every rise and fall in it.
+  if (nativeApp && abs > dead) return changePercent > 0 ? `hsl(175 100% ${17 + intensity * 9}%)` : `hsl(343 ${50 + intensity * 30}% ${27 + intensity * 14}%)`;
   if (changePercent > dead) {
     const lightness = (muted ? 23 : 28) + intensity * (muted ? 11 : 15);
     return `hsl(${164 - intensity * 6} ${muted ? 48 : 66}% ${lightness}%)`;
@@ -69,66 +74,6 @@ function heatmapShortName(name) {
   const m = name.match(/["""«»]([^"""«»]+)["""«»]/);
   const base = m ? m[1] : name.replace(/\s+(AJ|ATB|MK|OAJ|XK)\b.*/i, "").trim();
   return base.length > 13 ? base.slice(0, 12) + "…" : base;
-}
-
-// Bruls/Huizing/van Wijk squarified treemap. Every returned rectangle keeps
-// its item's exact proportional area while avoiding unreadable long slivers.
-function heatmapWorst(row, length) {
-  const sum = row.reduce((total, item) => total + item.area, 0);
-  if (sum <= 0) return Infinity;
-  let max = -Infinity;
-  let min = Infinity;
-  row.forEach((item) => {
-    max = Math.max(max, item.area);
-    min = Math.min(min, item.area);
-  });
-  const sumSquared = sum * sum;
-  const lengthSquared = length * length;
-  return Math.max((lengthSquared * max) / sumSquared, sumSquared / (lengthSquared * min));
-}
-
-function squarifyTreemap(items, x, y, width, height) {
-  const output = [];
-  const total = items.reduce((sum, item) => sum + item.value, 0);
-  if (total <= 0 || width <= 0 || height <= 0) return output;
-  const scale = (width * height) / total;
-  const data = items.map((item) => ({ ...item, area: item.value * scale }));
-  let rect = { x, y, w: width, h: height };
-  let index = 0;
-  while (index < data.length) {
-    const length = Math.min(rect.w, rect.h);
-    let row = [data[index]];
-    let next = index + 1;
-    while (next < data.length) {
-      const candidate = row.concat(data[next]);
-      if (heatmapWorst(candidate, length) <= heatmapWorst(row, length)) {
-        row = candidate;
-        next += 1;
-      } else break;
-    }
-    const rowArea = row.reduce((sum, item) => sum + item.area, 0);
-    if (rect.w <= rect.h) {
-      const rowHeight = rowArea / rect.w;
-      let cursorX = rect.x;
-      row.forEach((item) => {
-        const itemWidth = item.area / rowHeight;
-        output.push({ ...item, x: cursorX, y: rect.y, w: itemWidth, h: rowHeight });
-        cursorX += itemWidth;
-      });
-      rect = { x: rect.x, y: rect.y + rowHeight, w: rect.w, h: rect.h - rowHeight };
-    } else {
-      const rowWidth = rowArea / rect.h;
-      let cursorY = rect.y;
-      row.forEach((item) => {
-        const itemHeight = item.area / rowWidth;
-        output.push({ ...item, x: rect.x, y: cursorY, w: rowWidth, h: itemHeight });
-        cursorY += itemHeight;
-      });
-      rect = { x: rect.x + rowWidth, y: rect.y, w: rect.w - rowWidth, h: rect.h };
-    }
-    index = next;
-  }
-  return output;
 }
 
 function MarketHeatmap({ notice = null, filters, viewControl, presentation = 'map', isAdmin = false, rows, listed = rows, companies, securitiesMap, language, onAnalyze, onOpenCompany, type, mapData, stats, period = "1d", initialArea = "movement", emptyFiltered = false, onResetFilters }) {

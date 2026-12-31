@@ -8,6 +8,7 @@ import { prepareMarketRows } from "../lib/marketData.js";
 import { marketDisplayPrice } from "../shared/marketModel.jsx";
 import { formatChangePercent, formatMarketNumber } from "../shared/format.jsx";
 import { CompanyLogo } from "../shared/CompanyLogo.jsx";
+import { dayMonth } from "../lib/dayMonth.js";
 import { t } from "../shared/i18n.jsx";
 import { issuerDisplayName } from "../lib/issuerDisplayName.js";
 
@@ -19,18 +20,33 @@ const bell = (
   </svg>
 );
 
-function securityCount(count, language) {
-  if (language === "en") return `${count} ${count === 1 ? "security" : "securities"}`;
-  if (language === "uz") return `${count} ta qog'oz`;
-  const mod10 = count % 10, mod100 = count % 100;
-  const word = mod10 === 1 && mod100 !== 11 ? "бумага" : mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14) ? "бумаги" : "бумаг";
-  return `${count} ${word}`;
+/** «7 августа: 1 из 2 ваших бумаг выросла». */
+function sessionSum(day, up, count, language) {
+  const name = dayMonth(`${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6, 8)}`, language);
+  const rose = up % 10 === 1 && up % 100 !== 11 ? "выросла" : "выросли";
+  return say(language, <>{name}: <b>{up} из {count} ваших бумаг {rose}</b></>, <>{name}: <b>{count} ta qog‘ozingizdan {up} tasi oshdi</b></>, <>{name}: <b>{up} of your {count} securities rose</b></>);
 }
 
-function sessionLabel(day, language) {
-  if (!/^\d{8}$/.test(day || "")) return "";
-  const date = `${day.slice(6, 8)}.${day.slice(4, 6)}.${day.slice(0, 4)}`;
-  return say(language, `по итогам сессии ${date}`, `${date} sessiyasi yakunlari`, `as of the ${date} session`);
+// The longest bar takes all the room there is; the rest are to its scale.
+const BAR = 56;
+
+function SessionBars({ items, language }) {
+  const largest = Math.max(...items.map(({ change }) => Math.abs(change)), 1);
+  const height = (change) => Math.max(4, Math.floor((Math.abs(change) / largest) * (change < 0 ? BAR / 2 : BAR)));
+  const deepest = Math.max(0, ...items.filter(({ change }) => change < 0).map(({ change }) => height(change)));
+  return (
+    <div className="app-bars" style={{ "--app-deepest": `${deepest}px` }} role="img" aria-label={items.map(({ ticker, change }) => `${ticker} ${formatChangePercent(change, language)}`).join(", ")}>
+      {items.map(({ ticker, change }) => (
+        <div key={ticker} className="app-bars-one">
+          <div className={`app-bar is-${change > 0 ? "up" : change < 0 ? "down" : "flat"}`}>
+            <span>{formatChangePercent(change, language, 1)}</span>
+            <i style={{ height: height(change) }} />
+          </div>
+          <b>{ticker}</b>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export function AppWatchlist({ language, favorites, loading, marketRows, tradeStats, securitiesMap, companies, onOpenCompany, onOpenMarket, onAlerts }) {
@@ -44,18 +60,23 @@ export function AppWatchlist({ language, favorites, loading, marketRows, tradeSt
     return /^\d{8}$/.test(day) && (!latest || day > latest) ? day : latest;
   }, null), [rows]);
   const title = t(language, "profile.command.watchlist");
+  // Only what traded in that session: an older move is not this day's.
+  const moved = sessionDay ? favorites.map(item => String(item.ticker || "").toUpperCase())
+    .map(ticker => ({ ticker, change: rows[ticker]?.changePercent, day: String(rows[ticker]?.last_trade_date || "").replace(/-/g, "") }))
+    .filter(({ change, day }) => Number.isFinite(change) && day === sessionDay) : [];
 
   return (
     <section className="app-watchlist" aria-labelledby="app-watchlist-title">
-      <header className="app-screen-head">
-        <h1 id="app-watchlist-title">{title}</h1>
-        <button type="button" className="app-icon-button" onClick={onOpenMarket} aria-label={t(language, "profile.command.addTicker")}>
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-        </button>
+      <header className="app-screen-top">
+        <div className="app-screen-head">
+          <h1 id="app-watchlist-title">{title}</h1>
+          <button type="button" className="app-icon-button" onClick={onOpenMarket} aria-label={t(language, "profile.command.addTicker")}>
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          </button>
+        </div>
+        {favorites.length > 0 && sessionDay && <p className="app-screen-sub">{sessionSum(sessionDay, moved.filter(({ change }) => change > 0).length, favorites.length, language)}</p>}
+        {moved.length > 0 && <SessionBars items={moved} language={language} />}
       </header>
-      {favorites.length > 0 && (
-        <p className="app-screen-sub">{[securityCount(favorites.length, language), sessionLabel(sessionDay, language)].filter(Boolean).join(" · ")}</p>
-      )}
       {loading && !favorites.length ? (
         <p className="app-watchlist-empty" role="status">{say(language, "Загрузка…", "Yuklanmoqda…", "Loading…")}</p>
       ) : favorites.length ? (

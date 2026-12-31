@@ -19,8 +19,9 @@ import { ThemeSwitch } from "./ThemeSwitch.jsx";
 import { useHeaderShrink } from "./useHeaderShrink.js";
 import { localizedPath } from "./routing.jsx";
 import { preloadTab } from "./usePreloadedTabs.js";
-import { isNativeApp, syncSystemBars } from "../lib/nativeApp.js";
-import { AppLanguagePill, AppMoreSheet, AppTabBar, OfflineNotice } from "./AppShell.jsx";
+import { isNativeApp, syncSystemBars, watchStatusBar } from "../lib/nativeApp.js";
+import { AppHeader } from "./AppHeader.jsx";
+import { AppLanguagePill, AppMoreSheet, AppTabBar, OfflineNotice, appTabOf } from "./AppShell.jsx";
 
 const nativeApp = isNativeApp();
 
@@ -49,7 +50,20 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
     setActiveView(view);
     window.scrollTo(0, 0);
   };
-  useEffect(() => { syncSystemBars(theme); }, [theme]);
+  // A tool goes back to «Ещё», where it was opened; an article and a security to their list.
+  const goBack = () => {
+    const tab = appTabOf(activeView);
+    if (tab === "more") setMoreOpen(true);
+    else if (activeView === "chart") setActiveView("company");
+    else if (activeView === "bond") window.history.length > 1 ? window.history.back() : setActiveView("market");
+    else openTab(tab === "news" ? "news" : "market");
+  };
+  // The company's header is dark in both themes; «Ещё» covers it with its own.
+  const headerTheme = activeView === "company" && !moreOpen ? "dark" : theme;
+  const [underStatusBar, setUnderStatusBar] = useState(true);
+  useEffect(() => nativeApp ? watchStatusBar(height => setUnderStatusBar(height > 0)) : undefined, []);
+  const barTheme = underStatusBar ? headerTheme : "dark";
+  useEffect(() => { syncSystemBars(barTheme); }, [barTheme]);
   useHeaderShrink();
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -100,7 +114,8 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
       // final one: moving it with every frame would restyle the whole page.
       if (bar.getAnimations().some(run => run.transitionProperty === "height" && run.playState === "running")) return;
       const h = snapPixel(bar.getBoundingClientRect().height);
-      if (h > 0) document.documentElement.style.setProperty("--topbar-h", `${h}px`);
+      // The app hides its header where a screen draws its own.
+      if (h > 0 || nativeApp) document.documentElement.style.setProperty("--topbar-h", `${h}px`);
     };
     const schedule = () => { if (!raf) raf = requestAnimationFrame(apply); };
     apply();
@@ -253,12 +268,60 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
     {key:'calendar',label:navDdLabel('Календарь событий','Voqealar taqvimi','Events calendar')},
   ];
 
+  const bell = token && (
+            <div className="notif-wrap">
+              <button className="notif-bell" type="button" onClick={() => { setNotifOpen((o) => !o); setAccountMenuOpen(false); }} aria-label={createCopy(language).bell}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="20" height="20">
+                  <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                  <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                </svg>
+                {notifCount > 0 && <span className="notif-badge">{notifCount > 9 ? "9+" : notifCount}</span>}
+              </button>
+              {notifOpen && (
+                <div className="notif-panel panel">
+                  <div className="notif-panel-header">
+                    <span className="panel-label">{clg(language, "notifications")}</span>
+                    <div className="notif-panel-actions">
+                      {notifItems.some((item) => !item.read) ? (
+                        <button type="button" onClick={() => updateNotificationState(notifItems.filter((item) => !item.read).map((item) => item.id))}>
+                          {language === "en" ? "Mark read" : language === "uz" ? "O'qildi" : "Прочитать всё"}
+                        </button>
+                      ) : null}
+                      <button className="icon-btn" type="button" onClick={() => setNotifOpen(false)}>✕</button>
+                    </div>
+                  </div>
+                  {notifItems.length === 0 ? (
+                    <p className="muted notif-empty">{clg(language, "notifEmpty")}</p>
+                  ) : (
+                    <ul className="notif-list">
+                      {notifItems.map((n, i) => (
+                        <li key={n.id || i} className={`notif-item${n.read ? " is-read" : ""}`}>
+                          <button className="notif-item-main" type="button" onClick={() => openNotification(n)}>
+                            <div className="notif-item-title">{newsAlertText(n, language)?.title ?? (n.kind === "feedback"
+                              ? (language === "en" ? "New feedback" : language === "uz" ? "Yangi fikr-mulohaza" : "Новая обратная связь")
+                              : n.kind === "pattern"
+                                ? `${n.ticker} · ${patternName(n.pattern, normalizeLanguage(language))}`
+                                : `${n.ticker} · ${n.report_form} · ${n.year || "—"}${n.quarter > 0 ? ` Q${n.quarter}` : ""}`)}</div>
+                            <div className="notif-item-sub muted">{newsAlertText(n, language)?.body ?? <>{n.kind === "pattern"
+                              ? `${n.direction === "bullish" ? "↑" : "↓"} ${language === "en" ? "pattern completed on the chart" : language === "uz" ? "grafikda pattern yakunlandi" : "фигура завершилась на графике"}`
+                              : (n.title || clg(language, "notifNewReport"))} · {n.detected_at?.slice(0, 10)}</>}</div>
+                          </button>
+                          <button className="notif-item-dismiss" type="button" onClick={() => updateNotificationState([n.id], true)} aria-label={language === "en" ? "Dismiss" : language === "uz" ? "O'chirish" : "Удалить"}>×</button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+
   const render = (children) => (<div className={`app-shell-wrap view-${activeView}`} data-build="2026-09-11.2" data-ui={["main", "market"].includes(activeView) ? undefined : "purple"}>
       <div className="bg-glow bg-glow-a" />
       <div className="bg-glow bg-glow-b" />
 
       <div className="app-shell">
-        <header className={`topbar${mobileNavOpen ? " is-nav-open" : ""}`}>
+        {nativeApp ? <AppHeader language={language} activeView={activeView} onBack={goBack}>{bell}</AppHeader> : <header className={`topbar${mobileNavOpen ? " is-nav-open" : ""}`}>
           <button
             ref={burgerRef}
             className="topbar-burger"
@@ -395,53 +458,7 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
           <div className="topbar-page-slot" id="topbar-page-slot" />
           <ThemeSwitch theme={chosenTheme} onPick={setTheme} language={language} />
           {token && !nativeApp && <CreateMenu language={language} open={createOpen} onOpenChange={onCreateOpen} onPick={onCreate} />}
-          {token && (
-            <div className="notif-wrap">
-              <button className="notif-bell" type="button" onClick={() => { setNotifOpen((o) => !o); setAccountMenuOpen(false); }} aria-label={createCopy(language).bell}>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="20" height="20">
-                  <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-                  <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-                </svg>
-                {notifCount > 0 && <span className="notif-badge">{notifCount > 9 ? "9+" : notifCount}</span>}
-              </button>
-              {notifOpen && (
-                <div className="notif-panel panel">
-                  <div className="notif-panel-header">
-                    <span className="panel-label">{clg(language, "notifications")}</span>
-                    <div className="notif-panel-actions">
-                      {notifItems.some((item) => !item.read) ? (
-                        <button type="button" onClick={() => updateNotificationState(notifItems.filter((item) => !item.read).map((item) => item.id))}>
-                          {language === "en" ? "Mark read" : language === "uz" ? "O'qildi" : "Прочитать всё"}
-                        </button>
-                      ) : null}
-                      <button className="icon-btn" type="button" onClick={() => setNotifOpen(false)}>✕</button>
-                    </div>
-                  </div>
-                  {notifItems.length === 0 ? (
-                    <p className="muted notif-empty">{clg(language, "notifEmpty")}</p>
-                  ) : (
-                    <ul className="notif-list">
-                      {notifItems.map((n, i) => (
-                        <li key={n.id || i} className={`notif-item${n.read ? " is-read" : ""}`}>
-                          <button className="notif-item-main" type="button" onClick={() => openNotification(n)}>
-                            <div className="notif-item-title">{newsAlertText(n, language)?.title ?? (n.kind === "feedback"
-                              ? (language === "en" ? "New feedback" : language === "uz" ? "Yangi fikr-mulohaza" : "Новая обратная связь")
-                              : n.kind === "pattern"
-                                ? `${n.ticker} · ${patternName(n.pattern, normalizeLanguage(language))}`
-                                : `${n.ticker} · ${n.report_form} · ${n.year || "—"}${n.quarter > 0 ? ` Q${n.quarter}` : ""}`)}</div>
-                            <div className="notif-item-sub muted">{newsAlertText(n, language)?.body ?? <>{n.kind === "pattern"
-                              ? `${n.direction === "bullish" ? "↑" : "↓"} ${language === "en" ? "pattern completed on the chart" : language === "uz" ? "grafikda pattern yakunlandi" : "фигура завершилась на графике"}`
-                              : (n.title || clg(language, "notifNewReport"))} · {n.detected_at?.slice(0, 10)}</>}</div>
-                          </button>
-                          <button className="notif-item-dismiss" type="button" onClick={() => updateNotificationState([n.id], true)} aria-label={language === "en" ? "Dismiss" : language === "uz" ? "O'chirish" : "Удалить"}>×</button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
+          {bell}
 
           {!token && (
             <button className="account-signin" type="button" onClick={() => { setAccountMenuOpen(false); setMobileNavOpen(false); setActiveView("auth"); }}>
@@ -485,7 +502,7 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
             </div>
           </div>}
           </div>
-        </header>
+        </header>}
 
         <main className="content">{children}</main>
 
@@ -511,6 +528,8 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
       {nativeApp && moreOpen && <AppMoreSheet language={language} user={user} canAccessCatalog={canAccessCatalog}
         theme={theme} onToggleTheme={toggleTheme} onLanguage={setLanguage}
         onOpen={view => openTab(view)}
+        onRegister={() => { setMoreOpen(false); authModule.openRegistration(); }}
+        logos={marketModule.securitiesMap}
         onLogout={() => { setMoreOpen(false); handleLogout(); }}
         onClose={() => setMoreOpen(false)} />}
       {nativeApp && activeView === "auth" && <AppLanguagePill language={language} onLanguage={setLanguage} />}
