@@ -87,6 +87,13 @@ function periodQuery(code, days = null) {
   return days ? `&days=${days}&window=${code}` : "";
 }
 
+/** The day periods end on: the market's latest session, or the last of `points` when that is
+ * later; null while the market's is not known, each view then ends on its own last day. */
+function countedFrom(asOf, points) {
+  const market = isoDay(asOf), last = isoDay(points?.at(-1)?.date);
+  return market && last > market ? last : market;
+}
+
 /** The points of a period: strictly after the cutoff (compared by day), through `asOf`. */
 function inPeriod(points, cutoff, asOf = null) {
   const end = isoDay(asOf);
@@ -130,4 +137,4 @@ function spanChange(daily, firstDate, lastDate, { fromFirst = false } = {}) {
   };
 }
 
-export { PERIOD_SPANS, SERVER_PERIODS, inPeriod, isoDay, monthsBefore, periodCutoff, periodQuery, spanChange };
+export { PERIOD_SPANS, SERVER_PERIODS, countedFrom, inPeriod, isoDay, monthsBefore, periodCutoff, periodQuery, spanChange };

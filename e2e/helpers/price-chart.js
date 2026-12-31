@@ -2,6 +2,8 @@
 // times, one that seldom trades, one with two weeks of history, one without any.
 import { minuteTrades, page as feedPage, every, weekdays } from "../intraday-feed.js";
 
+import { HIGH, LOW, MEDIUM } from "../../frontend/src/lib/liquidityLevels.js";
+
 export const DAY = "2026-12-25";
 const wave = (i, step) => (((i * step) % 17) - 8) / 8;
 
@@ -28,7 +30,7 @@ export const HISTORY = {
   KSCMP: sessions({ last: 2345678, growth: 1.1 }),
 };
 const NAMES = { UZTL: "O‘zbektelekom", HMKB: "Hamkorbank", UZMK: "O‘zmetkombinat", KSCM: "Qizilqumsement", URTS: "O‘zRTXB", RARE: "Kam savdo", YOUNG: "Yangi bank", EMPTY: "Savdosiz", BROKEN: "Xato" };
-const LEVELS = { RARE: 3, YOUNG: 2 };
+const LEVELS = { RARE: LOW, YOUNG: MEDIUM };
 const MINUTES = weekdays(DAY, 30).flatMap((day, i) => minuteTrades(day, every(4), LONG.at(i - 30).close));
 export const EVENTS = [
   { type: "dividend", date: LONG.at(-120).date, date_basis: "decision", amount: 372.57, share: "ordinary", pay_from: "2026-06-30", pay_to: "2026-08-27", before_split: false },
@@ -50,7 +52,7 @@ const MULTIPLES = { pe: ok(10.57), pb: ok(4.02), ps: ok(1.52), bvps: ok(5197), r
  * `profile` = { drawings: {}, indicators: [], calls: [] }, the server's copy of what a
  * member keeps; null for a visitor of the site.
  */
-export async function mockPriceChart(page, { theme = "light", language = "ru", profile = { drawings: {}, indicators: [], calls: [] }, favorites = [], events = true, minutes = MINUTES, clock = `${DAY}T14:00:00Z` } = {}) {
+export async function mockPriceChart(page, { theme = "light", language = "ru", profile = { drawings: {}, indicators: [], calls: [] }, favorites = [], events = true, asOf = DAY, minutes = MINUTES, clock = `${DAY}T14:00:00Z` } = {}) {
   if (clock) await page.clock.setFixedTime(new Date(clock));
   await page.addInitScript(([look, lang]) => {
     localStorage.setItem("uz_stock_analyzer_token", "member");
@@ -68,7 +70,7 @@ export async function mockPriceChart(page, { theme = "light", language = "ru", p
     if (path === "/api/securities") return json({ ok: true, securities: Object.fromEntries(Object.keys(HISTORY).map((one) => [one, { ...row(one), company_name: row(one).name }])) });
     if (path === "/api/market/stocks") return json({ stocks: Object.keys(HISTORY).filter((one) => HISTORY[one]?.length).map(row) });
     if (path.endsWith("/info")) return json({ ok: true, security: { ...row(name), company_name: row(name).name, company_description: "Национальный оператор связи." } });
-    if (path.startsWith("/api/price-history/")) return points ? json({ ok: true, points, as_of: DAY, adjustments: name === "UZTL" && events ? [SPLIT] : [] }) : json({ ok: false }, 500);
+    if (path.startsWith("/api/price-history/")) return points ? json({ ok: true, points, as_of: asOf, adjustments: name === "UZTL" && events ? [SPLIT] : [] }) : json({ ok: false }, 500);
     if (path.startsWith("/api/intraday/")) return json({ ...feedPage(url.href, DAY, points?.length ? minutes : []), minutes_from: minutes[0]?.day });
     if (path.endsWith("/metrics")) {
       const year = (points || []).slice(-250), closes = year.map((p) => p.close).sort((a, b) => a - b);
@@ -78,7 +80,7 @@ export async function mockPriceChart(page, { theme = "light", language = "ru", p
     if (path.endsWith("/chart-events")) return json({ ok: true, items: name === "UZTL" && events ? EVENTS : [] });
     if (path === "/api/market/multiples") return json({ ok: true, items: [{ ticker: url.searchParams.get("ticker"), ...MULTIPLES }] });
     if (path.startsWith("/api/dividends/")) return json({ ok: true, items: [{ decision_date: "2026-06-30", ordinary_amount: 372.57 }, { decision_date: "2025-06-28", ordinary_amount: 210 }] });
-    if (path === "/api/backtest/securities") return json({ ok: true, as_of: DAY, items: Object.keys(HISTORY).map((ticker) => ({ ticker, name: NAMES[ticker], level: LEVELS[ticker] || 1 })) });
+    if (path === "/api/backtest/securities") return json({ ok: true, as_of: DAY, items: Object.keys(HISTORY).map((ticker) => ({ ticker, name: NAMES[ticker], level: LEVELS[ticker] ?? HIGH })) });
     if (path === "/api/quotes/series") return json({ ok: true, series: Object.fromEntries(url.searchParams.get("tickers").split(",").map((one) => [one, (HISTORY[one] || []).slice(-Number(url.searchParams.get("days"))).map((p) => [p.date.replaceAll("-", ""), p.close, p.value])])) });
     if (profile && path === "/api/chart-settings") {
       if (request.method() === "PUT") { profile.indicators = request.postDataJSON().indicators ?? request.postDataJSON().settings?.indicators; profile.calls.push(["settings", profile.indicators]); }

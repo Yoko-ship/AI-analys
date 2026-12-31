@@ -51,6 +51,7 @@ test("trust: every line of the table, at its boundary", () => {
   assert.deepEqual(verdict(), [3, []]);
   assert.deepEqual(verdict({ level: 1 }), [1, ["low_liquidity"]]);
   assert.deepEqual(verdict({ level: 2 }), [2, ["medium_liquidity"]]);
+  assert.deepEqual(verdict({ tooDear: true, filledPct: 0 }), [3, []], "a purchase too dear for the money says nothing of the market");
   assert.deepEqual(verdict({ filledPct: 69.9 }), [1, ["bought"]]);
   assert.deepEqual(verdict({ filledPct: 70 }), [2, ["bought"]]);
   assert.deepEqual(verdict({ filledPct: 95 }), [3, []]);

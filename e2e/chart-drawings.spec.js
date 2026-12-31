@@ -421,6 +421,11 @@ for (const [name, viewport, theme] of [["390px", { width: 390, height: 844 }, "d
       await expect(chart).not.toHaveAttribute("data-selected-drawing", /./);
       await page.touchscreen.tap(...await spot(0.4, 0.4));
       await expect(chart).toHaveAttribute("data-selected-drawing", /./);
+      for (const button of await page.getByTestId("drawing-status").getByRole("button").all()) {
+        const box = await button.boundingBox();
+        expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(40);
+        expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+      }
       await page.screenshot({ path: testInfo.outputPath(`tools-${name}.png`) });
       await page.getByTestId("drawing-status").getByRole("button", { name: "Удалить" }).tap();
       await drawn(chart, 0);

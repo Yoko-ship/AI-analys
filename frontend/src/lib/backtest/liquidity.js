@@ -1,9 +1,10 @@
 // How easily a security trades (§4а): over the last 60 trading days of the
 // exchange before a date, so that a backtest never knows the days after it.
+import { HIGH, LOW, MEDIUM } from "../liquidityLevels.js";
 import { copy, countText, say } from "./copy.js";
 
-export const LEVELS = { 1: copy("Низкая", "Past", "Low"), 2: copy("Средняя", "O‘rta", "Medium"), 3: copy("Высокая", "Yuqori", "High") };
-const FLOOR_NAMES = { 1: "low", 2: "medium", 3: "high" };
+export const LEVELS = { [LOW]: copy("Низкая", "Past", "Low"), [MEDIUM]: copy("Средняя", "O‘rta", "Medium"), [HIGH]: copy("Высокая", "Yuqori", "High") };
+const FLOOR_NAMES = { [LOW]: "low", [MEDIUM]: "medium", [HIGH]: "high" };
 
 export function median(values) {
   if (!values.length) return 0;

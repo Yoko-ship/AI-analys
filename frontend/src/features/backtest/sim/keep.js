@@ -12,7 +12,7 @@ export const isDay = (day) => numbers(day, ["open", "high", "low", "close", "vol
 
 function isGame(game) {
   const sim = game?.sim;
-  return typeof game?.id === "string" && Boolean(game.setup && sim?.account && sim.settings?.liquidity && sim.perShare)
+  return typeof game?.id === "string" && Boolean(game.setup && sim?.account && sim.settings?.liquidity && sim.hold)
     && numbers(sim, ["start", "day", "cash", "quantity", "average", "realized", "dividends", "fees"])
     && ["bars", "orders", "trades", "held", "due", "pending"].every((key) => Array.isArray(sim[key]))
     && sim.bars.length === sim.start + sim.day + 1 && sim.bars.every(isDay) && (sim.over || typeof game.token === "string");

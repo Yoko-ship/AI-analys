@@ -27,6 +27,7 @@ class Run {
     this.slippage = 0;
     this.wanted = 0;
     this.missed = 0;
+    this.affordable = false;                   // whether the money was ever enough for one share
     this.longestBuyDays = 0;
     this.longestSellDays = 0;
     this.unsold = 0;
@@ -65,6 +66,7 @@ class Run {
     if (!this.strategy.hold && waited > this.settings.liquidity.buy_days) { this.dropPurchase(); return; }
     const price = bar.open * (1 + this.slip);
     const needed = affordable(order.budget, price, order, day, account);
+    this.affordable ||= needed >= 1;
     const paidFor = affordable(Math.min(order.budget, this.purse.spendable(day)), price, order, day, account);
     const quantity = Math.min(needed, paidFor, this.room);
     if (quantity > 0) {
@@ -265,7 +267,7 @@ export function simulate(input) {
   return {
     trades: run.trades, equity, drawdown: drawdownOf(equity, account.capital), openPosition, dividends,
     costs: { fees: run.fees, slippage: run.slippage, dividendTax: dividends.tax },
-    liquidity: { enabled: Boolean(account.liquidity), level: Math.floor(median(run.levels) + 0.5) || null, wanted: run.wanted,
+    liquidity: { enabled: Boolean(account.liquidity), level: Math.floor(median(run.levels) + 0.5) || null, wanted: run.wanted, tooDear: run.wanted > 0 && !run.affordable,
       filledPct: run.wanted ? (1 - run.missed / run.wanted) * 100 : 100,
       longestBuyDays: run.longestBuyDays, longestSellDays: run.longestSellDays, unsold: run.unsold, traded: run.traded },
   };

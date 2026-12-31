@@ -586,3 +586,12 @@ test("a long ticker beside a long price stays on one line in the list", async ({
     await context.close();
   }
 });
+
+test("the returns under the periods are the chart's own when the market's date is a session behind", async ({ page }) => {
+  const values = () => page.locator("[data-period]").evaluateAll((buttons) => buttons.map((button) => [button.dataset.period, button.dataset.value]));
+  await open(page, "/chart/UZTL");
+  const right = await values();
+  expect(right.filter(([, value]) => value)).toHaveLength(PERIODS.length - 1);      // all but five years
+  await open(page, "/chart/UZTL", { asOf: HISTORY.UZTL.at(-2).date });
+  expect(await values()).toEqual(right);
+});

@@ -110,6 +110,7 @@ export const en = {
 
   report: { label: "Report", overview: "Overview", trades: "Trades", reliability: "Reliability", compare: "Compare" },
   verdict: {
+    tooDear: "There were signals to buy, but the money for a trade did not cover even one share. Raise the capital or the share per trade.",
     unfilled: "There were signals to buy, but nothing could be bought: the security hardly traded on those days.",
     none: "There was no signal to buy in this period. Loosen the conditions or pick another period.",
     hold: ["“Buy and hold” over the period: ", ", drawdown down to ", "."],

@@ -11,7 +11,7 @@ import { compact } from "../lib/format.js";
 import { barIndicators } from "../lib/indicators.js";
 import { patternName } from "../lib/patterns.js";
 import { periodReturns } from "../lib/periodReturns.js";
-import { spanChange } from "../lib/periods.js";
+import { countedFrom, spanChange } from "../lib/periods.js";
 import { openStrategy } from "../lib/strategyLink.js";
 import { useProductObserver } from "../lib/useProductObservation.js";
 import { barsFailed, compareDailyNote, hourlyNote, loadingBars, minuteNote, noBars } from "./intervalCopy.js";
@@ -74,7 +74,7 @@ const preferredHeight = (phone) => (typeof window === "undefined" ? 420
  * `startAt` = { from, to } of candles to open at, after a visit to the strategy test;
  * `keep` is what else of the page to bring back then. `onExpand` opens the page of its own.
  */
-export function PriceChart({ ticker, name, history, loading, failed = false, onRetry, view, settings, compare, custom = null, onCustom = () => {}, adjustments, asOf,
+export function PriceChart({ ticker, name, history, loading, failed = false, onRetry, view, settings, compare, custom = null, onCustom = () => {}, adjustments, asOf: marketAsOf,
   quality, lang, surface = "company", lists = null, signedIn = false, apiFetch = null, addressOf, strategyRef = null, strategyBeside = false, startAt = null,
   firstType = "area", onShown = null, onExpand = null, keep = null }) {
   const t = (ru, uz, en) => (lang === "uz" ? uz : lang === "en" ? en : ru);
@@ -91,6 +91,7 @@ export function PriceChart({ ticker, name, history, loading, failed = false, onR
 
   // ── The candles ─────────────────────────────────────────────────────────
   const daily = React.useMemo(() => dailyCandles(history), [history]);
+  const asOf = countedFrom(marketAsOf, daily);
   const comparing = compare.selected.length > 0;
   const least = leastMinutes(useLiquidityLevel(ticker));
   const price = usePriceModel({ ticker, view, daily, asOf, lang, comparing, custom, least, wheel: surface === "page" || isFull ? "plain" : "hover" });

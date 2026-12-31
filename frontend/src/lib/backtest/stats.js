@@ -89,7 +89,7 @@ const tradedDays = (history, bars) => (bars.length
   ? lowerBound(history.candles, `${isoOf(bars.at(-1).time)}~`, ([date]) => date) - lowerBound(history.candles, isoOf(bars[0].start ?? bars[0].time), ([date]) => date) : 0);
 
 function* doubts({ trades, liquidity, openPosition }, days) {
-  const { level, enabled, wanted, filledPct, longestSellDays, unsold } = liquidity;
+  const { level, enabled, wanted, tooDear, filledPct, longestSellDays, unsold } = liquidity;
   if (days < LEAST_DAYS) {
     const count = countText(days);
     yield [LOW, "few_days", copy(`в периоде всего ${count.ru} с торгами`, `davrda atigi ${count.uz} savdo bo‘lgan`, `only ${count.en} with trades in the period`)];
@@ -97,7 +97,7 @@ function* doubts({ trades, liquidity, openPosition }, days) {
   if (level === 1) yield [LOW, "low_liquidity", copy("бумагу редко торгуют", "qog‘oz kam savdo qilinadi", "the security trades rarely")];
   if (level === 2) yield [MEDIUM, "medium_liquidity", copy("ликвидность средняя", "likvidlik o‘rtacha", "liquidity is medium")];
   if (!enabled && level < 3) yield [LOW, "liquidity_off", copy("учёт ликвидности выключен", "likvidlik hisobga olinmayapti", "liquidity is not taken into account")];
-  if (wanted > 0 && filledPct < 95) {
+  if (wanted > 0 && !tooDear && filledPct < 95) {
     const short = filledPct < 70;
     const share = numberText(filledPct, "ru", 0);
     yield [short ? LOW : MEDIUM, "bought", copy(`купить удавалось ${short ? "только " : ""}на ${share}% нужной суммы`,

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { countedFrom } from "../frontend/src/lib/periods.js";
 import { RETURN_PERIODS, periodReturns } from "../frontend/src/lib/periodReturns.js";
 import { inPeriod, periodCutoff, spanChange } from "../frontend/src/lib/periods.js";
 
@@ -77,4 +78,14 @@ describe("period returns strip", () => {
     const shuffled = [...daily].reverse().concat([{ date: "2026-10-16", close: 0 }]);
     assert.deepEqual(periodReturns(shuffled, "2026-10-15"), r);
   });
+});
+
+it("periods are counted from the later of the market's session and the last price", () => {
+  const points = [{ date: "2026-12-28", close: 100 }, { date: "2026-12-29", close: 110 }, { date: "2026-12-30T00:00:00", close: 121 }];
+  assert.equal(countedFrom("2026-12-29", points), "2026-12-30");      // the market's date is a session behind
+  assert.equal(countedFrom("2026-12-31", points), "2026-12-31");      // the share has not traded since
+  assert.equal(countedFrom(null, points), null);                      // not known: each view ends on its own last day
+  assert.equal(countedFrom("2026-12-29", []), "2026-12-29");
+  assert.equal(countedFrom(null, []), null);
+  assert.ok(Math.abs(periodReturns(points, countedFrom("2026-12-29", points))["1d"] - 10) < 1e-9);
 });

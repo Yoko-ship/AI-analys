@@ -8,7 +8,7 @@ const load = () => (known ||= fetch("/api/backtest/securities")
   .then((body) => new Map((body.ok && Array.isArray(body.items) ? body.items : []).map((item) => [item.ticker, item.level])))
   .catch(() => { known = null; return new Map(); }));
 
-/** How easily a security trades: 1 high, 2 medium, 3 low, null while nobody has said. */
+/** How easily a security trades: LOW, MEDIUM or HIGH of lib/liquidityLevels.js, null while nobody has said. */
 export function useLiquidityLevel(ticker) {
   const [state, setState] = React.useState({ ticker: null, level: null });
   React.useEffect(() => {

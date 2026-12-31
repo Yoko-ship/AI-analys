@@ -18,22 +18,28 @@ const rsiOf = (bars) => rsi(bars.map((bar) => bar.close), RSI_DAYS).at(-1) ?? nu
  * on the day it is decided and { kind: "payment", id } on the day it is paid.
  */
 export function createSimulation({ account, settings, past }) {
-  return {
+  const state = {
     account: { ...account, share: (account.participationPct ?? settings.liquidity.participation_pct) / 100 },
     settings, bars: past, start: past.length - 1, day: 0, rsi: rsiOf(past),
     cash: account.capital, pending: [], quantity: 0, average: 0,
     realized: 0, dividends: 0, fees: 0, tax: 0,
-    orders: [], trades: [], held: [[0, 0]], due: [], perShare: { paid: 0, due: [] }, effects: [], nextId: 1, over: false,
+    orders: [], trades: [], held: [[0, 0]], due: [], effects: [], nextId: 1, over: false,
   };
+  return { ...state, hold: withoutBars(place(state, { side: "buy", type: "market", unit: "pct", amount: 100 })) };
 }
 
 export const isUntouched = ({ trades, orders, over }) => !trades.length && !orders.length && !over;
 /** The same days with another account, as long as no order has been given. */
 export function withAccount(state, account) {
   if (!isUntouched(state)) return state;
-  const { bars, settings, start, day, perShare } = state;
-  return { ...createSimulation({ account, settings, past: bars }), start, day, perShare };
+  const { bars, settings, start } = state;
+  return { ...bars.slice(start + 1).reduce(step, createSimulation({ account, settings, past: bars.slice(0, start + 1) })), effects: [] };
 }
+
+// Buying and holding is an account of its own (§4.7: the same costs, §4а.7: the same rules of
+// filling) that buys for all its money at the first open. Its days are those of the simulation.
+const withoutBars = (state) => ({ ...state, bars: null });
+const holderOf = (state) => ({ ...state.hold, bars: state.bars });
 
 /** Money free on a day: what sales brought is not, until it is settled. */
 const spendable = ({ cash, pending, day }, on = day) => pending.reduce((left, { due, amount }) => (due > on ? left - amount : left), cash);
@@ -199,7 +205,6 @@ function workOrders(state, bar, rsiBefore) {
 
 // ---- dividends
 
-const owed = (dividends) => dividends.reduce((sum, { net }) => sum + net, 0);
 const heldOn = (state, day) => state.held.reduce((quantity, [from, held]) => (from <= day ? held : quantity), 0);
 
 function payDividend(state, dividend) {
@@ -211,7 +216,6 @@ function payDividend(state, dividend) {
 }
 
 const afterTax = ({ account }, sum) => sum * (1 - (account.dividendTaxPct || 0) / 100);
-const without = (dividends, id) => dividends.filter((dividend) => dividend.id !== id);
 
 function meetEvents(state, events) {
   for (const event of events || []) {
@@ -220,11 +224,9 @@ function meetEvents(state, events) {
       const quantity = heldOn(state, event.recordDay);
       const gross = quantity * event.amount;
       if (quantity) state.due.push({ ...event, quantity, gross, net: afterTax(state, gross) });
-      if (event.recordDay >= 0) state.perShare = { ...state.perShare, due: [...state.perShare.due, { id, net: afterTax(state, event.amount) }] };
     } else if (kind === "payment") {
       for (const dividend of state.due.filter((one) => one.id === id)) payDividend(state, dividend);
-      state.due = without(state.due, id);
-      state.perShare = { paid: state.perShare.paid + owed(state.perShare.due.filter((one) => one.id === id)), due: without(state.perShare.due, id) };
+      state.due = state.due.filter((one) => one.id !== id);
     }
   }
 }
@@ -239,9 +241,7 @@ export function dividendOf(state, { id, amount, recordDay }) {
 
 const draftOf = (state) => ({ ...state, orders: state.orders.map((order) => ({ ...order })), trades: [...state.trades], pending: [...state.pending], held: [...state.held], due: [...state.due], effects: [] });
 
-/** The next day: orders given before it are filled, then its events happen. */
-export function step(state, bar) {
-  if (state.over) return state;
+function advance(state, bar) {
   const next = draftOf(state);
   next.day += 1;
   next.bars = [...state.bars, bar];
@@ -253,13 +253,23 @@ export function step(state, bar) {
   return next;
 }
 
+/** The next day: orders given before it are filled, then its events happen. */
+export function step(state, bar) {
+  if (state.over) return state;
+  return { ...advance(state, bar), hold: withoutBars(advance(holderOf(state), bar)) };
+}
+
+function close(state) {
+  const next = draftOf(state);
+  // Sold at the last price with the costs of any sale at the market, as the backtest ends (§4.6).
+  if (next.quantity) sell(next, { type: "market", reason: "end" }, next.quantity, last(next.bars).close * (1 - slippageOf(next)));
+  for (const dividend of next.due) payDividend(next, dividend);
+  return { ...next, orders: [], due: [], pending: [], over: true };
+}
+
 /** The end of the history: the position is sold at the last price, orders are withdrawn, dividends still owed are counted. */
 export function finish(state) {
-  if (state.over) return state;
-  const next = draftOf(state);
-  if (next.quantity) sell(next, { type: "market", reason: "end" }, next.quantity, last(next.bars).close);
-  for (const dividend of next.due) payDividend(next, dividend);
-  return { ...next, orders: [], due: [], pending: [], perShare: { paid: next.perShare.paid + owed(next.perShare.due), due: [] }, over: true };
+  return state.over ? state : { ...close(state), hold: withoutBars(close(holderOf(state))) };
 }
 
 const ERRORS = {
@@ -333,14 +343,14 @@ export function cancel(state, id) {
   return { ...state, orders: left.map((order) => (found.pair && order.guarded?.pair === found.pair ? { ...order, bracket: null } : order)), effects: [] };
 }
 
-/** The plaques: capital, money, position, and buy and hold since the start, its dividends included as the reader's are. */
+/** The plaques: capital, money, position, and buy and hold since the start, with costs and dividends as the reader's. */
 export function standing(state) {
   const { close } = last(state.bars);
   const capital = capitalOf(state);
   return {
     capital, changePct: (capital / state.account.capital - 1) * 100, cash: state.cash, spendable: spendable(state), invested: state.quantity * close,
     profitPct: state.quantity ? (close / state.average - 1) * 100 : 0, profit: state.quantity * (close - state.average),
-    fixed: state.realized + state.dividends, buyHoldPct: ((close + state.perShare.paid) / state.bars[state.start].close - 1) * 100,
+    fixed: state.realized + state.dividends, buyHoldPct: (capitalOf(holderOf(state)) / state.account.capital - 1) * 100,
   };
 }
 

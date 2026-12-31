@@ -1,6 +1,7 @@
 // The candle intervals both price charts offer, and what a chart shows at one.
 // Keys go into links: the minute ones are lower case, so M is still the month.
 import { aggregateCompanyPricePoints } from "../charts/aggregatePricePoints.js";
+import { LOW } from "./liquidityLevels.js";
 import { isoDay, periodCutoff } from "./periods.js";
 
 const minute = (n, ru) => ({ key: `m${n}`, minutes: n, label: [`${n} мин`, `${n} daq`, `${n} min`],
@@ -60,9 +61,8 @@ function lengthOf(period, day) {
 }
 
 // A security that hardly trades has nothing to show in shorter candles.
-const LOW_LIQUIDITY = 3;
 const LEAST_MINUTES = 15;
-export const leastMinutes = (level) => (level === LOW_LIQUIDITY ? LEAST_MINUTES : 0);
+export const leastMinutes = (level) => (level === LOW ? LEAST_MINUTES : 0);
 
 /** `interval`, or the shortest one offered where candles under `least` minutes are not. */
 export const offeredInterval = (interval, least = 0) => {

@@ -242,3 +242,12 @@ test("the rows of the trades and the dividends add up to the change of the capit
   }
   assert.deepEqual([...new Set(all.map((trade) => trade.reason))].sort(), ["end", "part", "signal", "stop", "take", "time"]);
 });
+
+test("a purchase the money cannot pay for is told from one the market had no shares for", () => {
+  const dear = (rows, account) => run(rows, rules([above(105)]), { account, settings: noFloors() }).liquidity.tooDear;
+  assert.equal(dear([[100], [110], [100], [100]], { capital: 50 }), true);
+  assert.equal(dear([[100], [110], [100], [100]], { ...LIQUID, capital: 50 }), true);
+  assert.equal(dear([[100], [110], [100, 100, 100, 100, 5], [100, 100, 100, 100, 5]], LIQUID), false);
+  assert.equal(dear([[100], [110], [100], [100]], {}), false);
+  assert.equal(dear([[100], [100]], { capital: 50 }), false, "no signal, no purchase");
+});

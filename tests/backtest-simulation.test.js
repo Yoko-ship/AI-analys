@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { rsi } from "../frontend/src/lib/backtest/series.js";
 import { cancel, capitalOf, createSimulation, dividendOf, finish, goal, place, preview, standing, step, withAccount } from "../frontend/src/lib/backtest/simulation.js";
-import { SETTINGS, close, walk } from "./backtest-history.js";
+import { barsFor } from "../frontend/src/lib/backtest/bars.js";
+import { buyAndHold } from "../frontend/src/lib/backtest/engine.js";
+import { SETTINGS, close, historyOf, walk } from "./backtest-history.js";
 
 const FREE = { capital: 1e6, feePct: 0, minFee: null, slippagePct: 0, liquidity: false, participationPct: 10, dividendTaxPct: null };
 const bar = (row, rest = {}) => {
@@ -302,7 +304,7 @@ test("the account can be changed until the first order, on whatever day that is,
   const events = [{ kind: "dividend", id: 1, amount: 5, recordDay: 0 }], state = run(start(), [100, bar(110, { events })]);
   const richer = withAccount(state, { ...FREE, capital: 5e6, participationPct: 20 });
   assert.deepEqual([richer.cash, richer.day, richer.start, richer.account.share, richer.rsi, richer.bars], [5e6, 2, 0, 0.2, state.rsi, state.bars]);
-  assert.deepEqual(richer.perShare, state.perShare);
+  assert.deepEqual([richer.hold.account.capital, richer.hold.day], [5e6, 2], "buy and hold starts over with the new account, on the same first day");
   const waiting = order(state, { type: "limit", price: 1 });
   assert.equal(withAccount(waiting, { ...FREE, capital: 5e6 }), waiting);
   const traded = step(order(state, {}), bar(100));
@@ -321,12 +323,29 @@ test("what a dividend brings can be told on any later day: who held, how much, a
 });
 
 test("buy and hold has its dividends too: what was paid on the way, and at the end what is still owed", () => {
-  const events = [{ kind: "dividend", id: 1, amount: 10, recordDay: 0 }, { kind: "dividend", id: 2, amount: 7, recordDay: -1 }, { kind: "dividend", id: 3, amount: 5, recordDay: 1 }];
+  const events = [{ kind: "dividend", id: 1, amount: 10, recordDay: 1 }, { kind: "dividend", id: 2, amount: 7, recordDay: 0 }, { kind: "dividend", id: 3, amount: 5, recordDay: 1 }];
   let state = run(start(), [100, bar(120, { events })]);
   close(standing(state).buyHoldPct, 20);
   state = step(state, bar(120, { events: [{ kind: "payment", id: 1 }, { kind: "payment", id: 2 }] }));
-  close(standing(state).buyHoldPct, 30);
+  close(standing(state).buyHoldPct, 30);                // the register of the second was closed before the purchase
   close(standing(finish(state)).buyHoldPct, 35);
+});
+
+test("§4.7, §4а.7: buy and hold pays the same costs and is filled as in the backtest", () => {
+  const rows = walk(80, 5).map(([, , , price]) => [price, price, price, price, 40]);
+  for (const account of [{}, { feePct: 0.5, slippagePct: 1 }, { feePct: 0.5, minFee: 5000 }, { liquidity: true }, { feePct: 0.5, liquidity: true, capital: 1e5 }]) {
+    const settings = { ...SETTINGS, liquidity: { ...SETTINGS.liquidity, slippage_pct: { high: 1, medium: 1, low: 1 } } };
+    const history = historyOf(rows), given = { ...FREE, sizePct: 100, ...account };
+    const held = buyAndHold({ set: barsFor(history, null, "D", "max"), account: given, history, settings }).equity;
+    // The backtest buys on its first day, the simulation on the day after the start.
+    let state = start(given, [rows[0]], settings);
+    rows.forEach((row, i) => {
+      state = step(state, bar(row));
+      // The backtest's last day has the closing sale in it.
+      const { buyHoldPct } = standing(i === rows.length - 1 ? finish(state) : state), expected = (held[i] / given.capital - 1) * 100;
+      assert.ok(Math.abs(buyHoldPct - expected) < 0.5, `${JSON.stringify(account)}, day ${i}: ${buyHoldPct}, not ${expected}`);
+    });
+  }
 });
 
 test("an order set off by RSI says which one it was", () => {
@@ -335,4 +354,11 @@ test("an order set off by RSI says which one it was", () => {
   state = step(order(state, { type: "rsi", above: false, rsi: 30 }), bar(80));
   const [effect] = state.effects;
   assert.deepEqual([effect.kind, effect.side, effect.above, effect.level], ["triggered", "buy", false, 30]);
+});
+
+test("at the end the reader who bought everything on the first day and kept it has what buy and hold has", () => {
+  let state = order(start({ feePct: 0.5, slippagePct: 2 }), {});
+  state = finish(run(state, [100, 110, 130]));
+  close(standing(state).changePct, standing(state).buyHoldPct);
+  close(state.trades.at(-1).price, 130 * 0.98);
 });

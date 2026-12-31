@@ -142,6 +142,9 @@ test("§8.17: an industry of one security is that security", () => {
   assert.deepEqual(industry.stats, alone.stats);
   assert.equal(industry.buyHoldPct, alone.buyHoldPct);
   assert.deepEqual(industry.curve, alone.curve);
+  const { rows: [mixed] } = compareIndustries({ ...comparing, items: [...items, { ...security("C", 7), history: { ...security("C", 7).history, candles: [] } }] });
+  assert.deepEqual([mixed.count, mixed.members.length], [1, 2], "a share without a history takes no part of the capital and is not counted");
+  assert.deepEqual(mixed.stats, alone.stats);
 });
 
 test("§6ж: the industry's capital is shared equally, its line is the sum on the same dates", () => {

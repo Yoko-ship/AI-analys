@@ -18,9 +18,9 @@ function Verdict() {
   const mark = !stats.trades ? "" : stats.net > 0 ? (ahead ? "is-good" : "is-fair") : "is-bad";
   return (
     <p className={`bt-verdict ${mark}`} data-testid="bt-verdict"><i aria-hidden="true" />
-      <span>{!stats.trades ? (run.liquidity.wanted > 0 ? say.unfilled : say.none)
+      <span>{!stats.trades ? (run.liquidity.tooDear ? say.tooDear : run.liquidity.wanted > 0 ? say.unfilled : say.none)
         : state.strategy.hold ? <>{say.hold[0]}{figure(stats.netPct)}{say.hold[1]}{figure(stats.maxDrawdownPct)}{say.hold[2]}</>
-          : <>{stats.net >= 0 ? <>{say.earned}{figure(stats.netPct)}</> : <>{say.lost}<b className={tone(stats.netPct)}>{size(stats.netPct, lang)}</b></>}{say.trades(stats.trades)}
+          : <>{stats.netPct > -0.005 ? <>{say.earned}{figure(stats.netPct)}</> : <>{say.lost}<b className={tone(stats.netPct)}>{size(stats.netPct, lang)}</b></>}{say.trades(stats.trades)}
             {same(stats.netPct, holdStats.netPct) ? say.equal : ahead ? say.better : say.worse}{figure(holdStats.netPct)}{say.market(plain(stats.exposurePct, lang, 0))}{figure(stats.maxDrawdownPct)}.</>}</span></p>
   );
 }

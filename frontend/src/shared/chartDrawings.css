@@ -22,13 +22,13 @@
 .cdt-menu button:hover, .cdt-menu button.is-on { background: var(--accent-light); color: var(--accent); }
 .cdt-menu.is-signs { display: grid; grid-template-columns: repeat(4, 40px); }
 .cdt-menu.is-signs button { justify-content: center; min-height: 40px; padding: 0; font-size: 20px; }
-.cdt-status { position: absolute; z-index: 5; top: 8px; left: 50%; display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: max-content; max-width: calc(100% - 80px); transform: translateX(calc(-50% - 30px)); padding: 6px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-strong, var(--panel)); box-shadow: 0 4px 14px rgba(0,0,0,.18); color: var(--text); font-size: 12px; line-height: 1.4; font-variant-numeric: tabular-nums; }
-.cdt-colors { display: flex; flex: 0 0 auto; gap: 2px; }
-.cdt-status .cdt-color { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; }
+.cdt-status { position: absolute; z-index: 5; top: 8px; left: 50%; display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: max-content; max-width: calc(100% - 80px); transform: translateX(calc(-50% - 30px)); min-height: 34px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-strong, var(--panel)); box-shadow: 0 4px 14px rgba(0,0,0,.18); color: var(--text); font-size: 12px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.cdt-colors { display: flex; flex: 0 0 auto; gap: 0; }
+.cdt-status .cdt-color { display: grid; place-items: center; width: 40px; border-radius: 50%; }
 .cdt-color::before { content: ""; box-sizing: border-box; width: 18px; height: 18px; border-radius: 50%; background: var(--cdt-color); }
 .cdt-color[aria-pressed="true"]::before { box-shadow: 0 0 0 2px var(--panel-strong, var(--panel)), 0 0 0 3.5px var(--cdt-color); }
 .cdt-status button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 6px; }
-.cdt-status button { flex: 0 0 auto; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
+.cdt-status button { flex: 0 0 auto; min-width: 40px; min-height: 40px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
 /* The wheel over the note is still the chart's. */
 .cdt-status { pointer-events: none; }
 .cdt-status button { pointer-events: auto; }
@@ -46,15 +46,12 @@
 .cdt.is-row .cdt-menu.is-signs { grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); }
 .cdt.is-row .cdt-menu button { min-height: 42px; }
 .cdt-frame.is-compact .cdt-status { left: 6px; top: 6px; max-width: calc(100% - 120px); transform: none; }
-.cdt-frame.is-compact .cdt-status button { min-height: 28px; }
 .cdt-frame.is-compact .cdt-text { font-size: 16px; }
 @media (pointer: coarse) {
   .cdt:not(.is-row) { width: 50px; }
   .cdt:not(.is-row) .cdt-btn { width: 42px; height: 40px; }
   .cdt-menu button { min-height: 42px; }
   .cdt-status { flex-wrap: wrap; justify-content: center; gap: 0 14px; max-width: calc(100% - 66px); }
-  .cdt-status button { min-height: 40px; }
-  .cdt-status .cdt-color { width: 36px; height: 40px; }
   .cdt-text { font-size: 16px; }
 }
 /* With a tool in hand a finger draws; two of them still pinch. */

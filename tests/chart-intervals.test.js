@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { HIGH, LOW, MEDIUM } from "../frontend/src/lib/liquidityLevels.js";
+import { levelAt } from "../frontend/src/lib/backtest/liquidity.js";
 import { CHART_INTERVALS, dailyView, intervalFor, intradayView, joinedCandles, leastMinutes, linkedInterval, loadNeed, offeredInterval, parseInterval, periodFor, rollUp, sessionIsOpen, withLatest, withQuietBars } from "../frontend/src/lib/chartIntervals.js";
 import { candleParts } from "../frontend/src/lib/barText.js";
 import { adjustedHint, minuteNote, zoomLimit } from "../frontend/src/shared/intervalCopy.js";
@@ -49,7 +51,7 @@ test("since the start of the year is as long as the year is old", () => {
 });
 
 test("a security that hardly trades has no candles under fifteen minutes", () => {
-  assert.deepEqual([1, 2, 3, null, undefined].map(leastMinutes), [0, 0, 15, 0, 0]);
+  assert.deepEqual([LOW, MEDIUM, HIGH, null, undefined].map(leastMinutes), [15, 0, 0, 0, 0]);
   assert.deepEqual(["m1", "m10", "m15", "H", "D"].map((key) => offeredInterval(key, 15)), ["m15", "m15", "m15", "H", "D"]);
   assert.equal(intervalFor("1d", "D", { day: DAY, least: 15 }), "m15");
 });
@@ -331,4 +333,12 @@ test("the note names where minutes start and what stands in for them", () => {
   assert.match(all, /свеча плоская — по последней цене, а её цвет — по последнему изменению цены/);
   assert.doesNotMatch(minuteNote("2026-12-23", "ru", minutes, null), /часовыми/);
   for (const lang of ["uz", "en"]) assert.notEqual(minuteNote("2026-12-23", lang, [...hours, ...minutes], market), all);
+});
+
+test("the shortest candles go from the share that seldom trades, not from the busy one", () => {
+  const days = Array.from({ length: 60 }, (_, i) => new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10));
+  const settings = { liquidity: { window_days: 60, levels: { turnover: [1e8, 1e7], share: [90, 60], trades: [20, 5] } } };
+  const least = (turnover, trades) => leastMinutes(levelAt({ market_days: days, candles: days.map((day) => [day, 1, 1, 1, 1, 1, turnover, trades]) }, null, settings).level);
+  assert.equal(least(5e8, 60), 0);
+  assert.equal(least(7e5, 1), 15);
 });
