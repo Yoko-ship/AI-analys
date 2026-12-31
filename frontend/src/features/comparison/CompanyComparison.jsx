@@ -17,7 +17,7 @@ import { ComparisonUpdates } from './ComparisonUpdates.jsx';
 import {
   basisLabel, comparisonCsv, comparisonQuery, comparisonValue, formatComparisonValue,
   MAX_COMPANIES, METRICS, depositDetails, readComparison,
-  apiQuery, comparisonMatches, periodLabel, profileMatches, comparisonMark
+  apiQuery, comparisonMatches, periodLabel, profileMatches, comparisonOwn
 } from './model.js';
 import './comparison.css';
 import {ReturnsComparison} from './ReturnsComparison.jsx';
@@ -132,7 +132,7 @@ function MetricTable({ state, companies, metrics, changes, language, onAdd, onRe
   const canAdd = companies.length < MAX_COMPANIES;
   const columns = companies.length + (canAdd ? 1 : 0);
   const statements = companies.some(company => company.industry_comparison) ? ['balance', 'income'] : ['income', 'balance'];
-  const groups = [...statements, 'multiples', 'ratios', 'banking', 'market', 'technical', 'dividends'].filter(group => metrics.some(metric => metric.group === group));
+  const groups = [...statements, 'multiples', 'ratios', 'growth', 'borrowings', 'insurance', 'leasing', 'banking', 'market', 'technical', 'dividends'].filter(group => metrics.some(metric => metric.group === group));
   return <div className="cc-table-wrap" role="region" aria-label={tx('table')} tabIndex={0}>
     <table className="cc-table" style={{ '--cc-columns': columns }}>
       <caption className="sr-only">{tx('table')} · {periodLabel(data?.period || state.period, language)}</caption>
@@ -174,11 +174,13 @@ function MetricTable({ state, companies, metrics, changes, language, onAdd, onRe
               {companies.map(company => {
                 const cell = profileMatches(metric, company, state) ? comparisonValue(company.ticker, metric.key, state, data)
                   : {value: null, status: 'not_applicable', change: null};
-                const own = comparisonMark(cell, metric, language);
+                const own = comparisonOwn(cell, metric, state, language);
+                const basis = cell.basis === 'current_assets' && <small className="cc-cell-basis">{tx('allCurrentAssets')}</small>;
                 if (own) return <td key={company.ticker}>
                   <span className={own.missing && own.text === '—' ? 'cc-missing' : 'cc-value'} title={own.title}>{own.text}</span>
                   {own.note && <small className="cc-cell-basis">{own.note}</small>}
                   {own.period && <small className="cc-cell-basis">{own.period}</small>}
+                  {basis}
                 </td>;
                 return <td key={company.ticker}>
                   {cell.value === null ? <span className="cc-missing" title={tx(cell.status === 'not_applicable' ? 'notApplicable' : 'notAvailable')}
@@ -186,6 +188,7 @@ function MetricTable({ state, companies, metrics, changes, language, onAdd, onRe
                     : <span className="cc-value" title={[cell.formula, cell.as_of, cell.note].filter(Boolean).join(" · ")}>{formatComparisonValue(cell.value, metric, state, language)}</span>}
                   {cell.value !== null && (cell.as_of || (metric.group === 'market' && company.market_as_of && metric.key !== 'shares')) &&
                     <small className="cc-cell-basis">{cell.as_of || company.market_as_of}</small>}
+                  {basis}
                   {cell.basis === 'registry' && <small className="cc-cell-basis">{tx('registryShares')}</small>}
                   {cell.estimate &&
                     <small className="cc-cell-basis">{tx(metric.key === 'eps' ? 'currentShares' : 'estimate')}</small>}
@@ -247,7 +250,8 @@ function FinancialComparison({ language = 'ru', apiFetch = fetch, user, onSignIn
   const unavailable = ready && data.companies.some(company => company.status === 'unavailable');
   const banking = families.has('bank') && state.standard === 'NSBU' && state.scope === 'separate';
   const industry = companies.some(company => company.industry_comparison);
-  const categories = ['all', 'financial', ...(industry ? ['multiples'] : []), 'ratios'];
+  const added = group => METRICS.some(metric => metric.coef && metric.group === group && companies.some(company => profileMatches(metric, company, state)));
+  const categories = ['all', 'financial', ...(industry || added('multiples') ? ['multiples'] : []), 'ratios', ...['growth', 'borrowings', 'insurance', 'leasing'].filter(added)];
   if (banking) categories.push('banking');
   if (banking || industry) categories.push('technical');
   if (banking) categories.push('dividends');
@@ -357,7 +361,7 @@ function FinancialComparison({ language = 'ru', apiFetch = fetch, user, onSignIn
       <MetricTable searching={Boolean(query.trim())} data={ready ? data : null} state={state} companies={companies} metrics={metrics} language={language} changes={changes}
         onAdd={() => setPicker({ replacing: null })} onReplace={ticker => setPicker({ replacing: ticker })}
         onRemove={ticker => update({ tickers: state.tickers.filter(item => item !== ticker) })} />
-      <footer className="cc-table-foot"><p>{tx('tableNote')}</p>
+      <footer className="cc-table-foot"><p>{tx('tableNote')}{(state.standard !== 'NSBU' || state.scope !== 'separate') && <> {tx('statutoryOnly')}</>}</p>
         <button type="button" onClick={() => setSourcesOpen(true)}><Icon name="info" size={15} />{tx('source')}</button></footer>
     </>}
 

@@ -12,7 +12,7 @@ import server.auth.access as auth_access
 from identity.comparisons import clean, ComparisonChanged
 from openpyxl import Workbook
 import server.http as http
-from . import prepared, service, updates
+from . import coefficients, prepared, service, updates
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -124,12 +124,13 @@ def excel(data):
     for key in service.METRICS:
         if any(key in c['metrics'] for c in columns):
             table.append([key, *[c['metrics'].get(key, {}).get('value') for c in columns]])
-    marked = [(c['ticker'], key, cell) for c in columns for key, cell in c['metrics'].items() if set(cell.get('marks') or ()) - {'no_data'}]
-    if marked:  # a marked figure is not for comparison: say which and why
+    marked = [(c['ticker'], key, cell) for c in columns for key, cell in c['metrics'].items() if set(cell.get('marks') or ()) - {'no_data'} or cell.get('say')]
+    if marked:  # a marked figure is not for comparison, a coefficient may have none: say which and why
         notes = book.create_sheet('Marks')
         notes.append(['Ticker', 'Metric', 'Value', 'Marks'])
         for ticker, key, cell in marked:
-            notes.append([ticker, key, cell.get('value'), ', '.join(cell['marks'])])
+            told = [coefficients.words(w) for w in (cell.get('say'), *(cell.get('marks') or ())) if w] if cell.get('coef') else cell['marks']
+            notes.append([ticker, key, cell.get('value'), ', '.join(told)])
     table.freeze_panes = 'B2'
     table.column_dimensions['A'].width = 26
     from openpyxl.utils import get_column_letter

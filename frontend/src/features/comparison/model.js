@@ -1,4 +1,5 @@
 import { num } from '../../lib/format.js';
+import { HINTS, coefficientDisplay, coefficientRows } from './coefficients.js';
 import { csvText } from '../../lib/csv.js';
 import { markedDisplay } from '../../lib/metricMarks.js';
 import { comparisonText, translatedLabel } from './copy.js';
@@ -82,7 +83,8 @@ export const METRICS = [
     hint: ['Все обязательства / собственный капитал. У банков в обязательства входят депозиты', 'Barcha majburiyatlar / o‘z kapitali. Banklarda majburiyatlarga depozitlar ham kiradi', 'All liabilities / total equity. For banks, liabilities include deposits'] },
   { key: 'ps', group: 'multiples', type: 'multiple', profile: 'industry', label: ['Цена / выручка · P/S', 'Narx / tushum · P/S', 'Price / sales · P/S'] },
   { key: 'net_margin', group: 'ratios', type: 'percent', profile: 'nonbank', label: ['Рентабельность чистой прибыли', 'Sof foyda marjasi', 'Net profit margin'] },
-  { key: 'current_ratio', group: 'ratios', type: 'multiple', profile: 'industry', label: ['Текущая ликвидность', 'Joriy likvidlik', 'Current ratio'] },
+  { key: 'current_ratio', group: 'ratios', type: 'multiple', profile: 'industry', label: ['Текущая ликвидность', 'Joriy likvidlik', 'Current ratio'], hint: HINTS.current_ratio },
+  ...coefficientRows,
   { key: 'price', group: 'market', type: 'price', label: ['Цена акции', 'Aksiya narxi', 'Share price'] },
   { key: 'market_cap', group: 'market', type: 'amount', label: ['Капитализация', 'Kapitallashuv', 'Market capitalization'] },
   ...bankRows, ...technicalRows,
@@ -90,6 +92,8 @@ export const METRICS = [
 ];
 
 export function profileMatches(metric, company, state) {
+  if (company.coefficients?.keys.includes(metric.key)) return true;
+  if (metric.coef) return false;
   const bank = company.family === 'bank' && state.standard === 'NSBU' && state.scope === 'separate';
   if (metric.profile === 'bank') return bank;
   if (metric.profile === 'nonbank') return company.industry_comparison || (company.family !== 'bank' && state.standard === 'NSBU' && state.scope === 'separate');
@@ -143,6 +147,10 @@ export function comparisonValue(ticker,key,state,data) {
 export const comparisonMark = (cell, metric, language) => cell?.mark
   ? markedDisplay({value:cell.value,mark:cell.mark,marks:cell.marks,period:cell.twelve,computed:cell.computed,refuted:cell.refuted,instead:cell.instead,about:cell.about},2,metric.type==='percent'?'%':'×',language) : null;
 
+/** The cell's own words, whichever calculation it is of; null for a plain figure. */
+export const comparisonOwn = (cell, metric, state, language) => cell?.coef
+  ? coefficientDisplay(cell, language, value => formatComparisonValue(value, metric, state, language), metric.type === 'amount') : comparisonMark(cell, metric, language);
+
 /** The report a figure is of: «2025», «2025 + 9М2026 − 9М2025»; the A of «2025A» is the calculation's own code. */
 export const basisLabel = basis => String(basis).replace(/\b(\d{4})A\b/g,'$1');
 
@@ -165,8 +173,9 @@ export function comparisonCsv(state,language,data) {
     [comparisonText(language,'exportNote')],[],
     [comparisonText(language,'metric'),...state.tickers],
     ...METRICS.filter(metric => data.companies.some(c => profileMatches(metric, c, state))).map(metric=>[translatedLabel(metric.label,language),...state.tickers.map(ticker=>{
-      const cell=comparisonValue(ticker,metric.key,state,data),{value}=cell,own=comparisonMark(cell,metric,language);
-      if (own&&(own.missing||own.note||cell.marks?.includes('over_100'))) return [own.text,own.note].filter(x=>x&&x!=='—').join(' · ');
+      const cell=comparisonValue(ticker,metric.key,state,data),{value}=cell,own=profileMatches(metric,data.companies.find(c=>c.ticker===ticker)||{},state)?comparisonOwn(cell,metric,state,language):comparisonMark(cell,metric,language);
+      const months=metric.type==='amount'&&own?.period; // the file is headed with the period of the table
+      if (own&&(own.missing||own.note||months||cell.marks?.includes('over_100'))) return [own.text,own.note,months].filter(x=>x&&x!=='—').join(' · ');
       return value===null?'':formatComparisonValue(value,metric,state,language);
     })]),[],['Ticker','Metric','Status','Source','Period','Market date','Valuation basis'],
     ...data.companies.flatMap(c=>Object.entries(c.metrics||{}).map(([key,cell])=>[

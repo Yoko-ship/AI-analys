@@ -25,7 +25,7 @@ import public_contract
 from company_industries import display_sector
 from issuer_financials import period_end
 from server.catalog import issuer_model
-from server.comparison import banks, evidence, industry, twelve
+from server.comparison import banks, coefficients, evidence, industry, twelve
 from server.metrics import checked as checked_rows
 
 logger = logging.getLogger(__name__)
@@ -36,7 +36,8 @@ FIELDS = {
     'customer_funds': 'customer_funds',
 }
 METRICS = [*FIELDS, 'roe', 'roa', 'cost_income', 'pe', 'pb', 'price', 'market_cap', 'turnover', *banks.METRICS,
-           *(key for key in industry.FIELDS if key not in banks.METRICS), *industry.RATIOS, 'ps', 'eps', 'debt_to_equity']
+           *(key for key in industry.FIELDS if key not in banks.METRICS), *industry.RATIOS, 'ps', 'eps', 'debt_to_equity',
+           *(key for key in coefficients.METRICS if key not in {*banks.METRICS, *industry.RATIOS})]
 PERIOD_RE = re.compile(r'^(20\d{2})(?:Q([1-4]))?$')
 TICKER_RE = re.compile(r'^[A-Z0-9]{2,16}$')
 
@@ -230,9 +231,10 @@ def per_share_and_leverage(cells, current, classes, period, source, book):
     }
 
 
-def compare(tickers, period='latest', standard='NSBU', scope='separate', own=None):
+def compare(tickers, period='latest', standard='NSBU', scope='separate', own=None, market_now=dict):
     """`own` is what every other page shows (prepared.shown): the issuers' records
-    and the market's multiples; None under the old calculation."""
+    and the market's multiples; None under the old calculation. `market_now` reads
+    the Terminal's rows of today: handed in, as the Terminal is built on this module."""
     wanted = normalize(tickers, period, standard, scope)
     if not wanted:
         raise ValueError('Choose at least one company')
@@ -266,6 +268,7 @@ def compare(tickers, period='latest', standard='NSBU', scope='separate', own=Non
                            or (statutory and by_ticker[t]['family'] == 'bank')]
     histories = market_store.get_quote_history([c['isin'] for c in technical_companies if c['isin']],
                                               600, as_of=end) if end and technical_companies else {}
+    beside = coefficients.beside(issuer_records, {t: [m['ticker'] for m in class_groups.get(t, [])] for t in wanted}, end, market_now) if end else {}
     columns = []
     for ticker in wanted:
         company = by_ticker[ticker]
@@ -382,8 +385,11 @@ def compare(tickers, period='latest', standard='NSBU', scope='separate', own=Non
             elif fin and record:
                 cells = twelve.yearly(cells, record, fin, end.isoformat())
             cells = twelve.refuse(cells, record, end.isoformat())
+        has = None
+        if end:
+            cells, has = coefficients.add(cells, issuer_records[ticker], end, source, beside.get(ticker), company.get('sector'))
         columns.append({**company, 'status': 'available' if current else 'unavailable', 'reason': problem,
-                        'period': period, 'metrics': cells, 'source': source, 'market_as_of': row.get('last_trade_date'),
+                        'period': period, 'metrics': cells, 'coefficients': has, 'source': source, 'market_as_of': row.get('last_trade_date'),
                         'market_inputs': [c.get('market_input') for c in class_groups.get(ticker, [])]})
     return {'ok': True, 'version': 'company-comparison-1', 'standard': standard, 'scope': scope,
             'currency': 'UZS', 'period': period, 'period_basis': 'cumulative_ytd' if period and 'Q' in period else 'annual',

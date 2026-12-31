@@ -407,6 +407,21 @@ def test_a_banks_share_is_of_every_bank_and_doubted_where_its_report_and_the_cbu
     assert 'main' in cmp.CBU_KINDS, 'and the kept comparison is made anew when the table changes'
 
 
+def test_a_record_alone_gives_what_the_page_shows():
+    """/compare holds the record of an issuer and not its page: one calculation serves both."""
+    market = {'ps': 1.5, 'market_cap': 9e12, 'issuer_shares': 1e6, 'issuer_par': None, 'dividends_12m': {'total': 3e6, 'decisions': 1}}
+    cbu = {'npl': 1.5, 'msa': 6.5, 'msl': 6.0, 'msd': 2.5, 'cbuA': 6500.0}
+    for template, rows in (('industry', filed('uztl', 'F1', 'F2')), ('leasing', filed('uzal', 'F1', 'F2')), ('insurance', filed('kfsk', 'INSURANCE_BS', 'INSURANCE_PL')), ('bank', None)):
+        co, _ = struck(template, rows) if rows else bank()
+        co.template, co.twelve['as_filed'] = template, {'flows': {'np': {'value': .06, 'why': WHY}}}
+        for i, key in enumerate(co.grid['keys']):
+            assets = m.bank_checked(co)[i]['A'] if template == 'bank' else None
+            for mk in (None, market, {**market, 'issuer_par': 1.0}):
+                got = c.of_record(c.family_of(co), co.twelve, key, mk, cbu, assets, True)
+                assert got == c.laid(co, i, mk, cbu, True), (template, key)
+        assert got['v'], template
+
+
 # --------------------------------------------------- shares and dividends paid
 def test_dividends_of_every_class_over_twelve_months_in_todays_shares(monkeypatch):
     import corporate_actions

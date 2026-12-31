@@ -97,7 +97,9 @@ function App() {
   const locked = !['main', 'auth'].includes(requestedView)
     && (welcome.active || (!session.user
       && !(guest && guestView(requestedView))
-      // A saved session still being checked is not asked to sign in again: the page says it is checking.
+      // A saved session still being checked is not asked to sign in again: the catalog says it is
+      // checking, and the comparison is open to anyone (its administrators' view waits for the answer).
+      && !(requestedView === 'companyCompare' && session.checking)
       && !(requestedView === 'catalog' && (session.canAccessCatalog || session.checking))));
   const navigation = { ...destination, returnView: locked ? requestedView : null, activeView: locked ? 'auth' : requestedView };
   usePreloadedTabs({ enabled: session.canRead, canAccessCatalog: session.canAccessCatalog });

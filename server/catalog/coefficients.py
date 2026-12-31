@@ -492,8 +492,15 @@ def _try(get):
 def shares_differ(co: m.Issuer, i: int, mk: dict | None) -> bool:
     """Whether the count behind the price multiples is not the one the charter capital of period i
     makes at the shares' par: whatever stands on it is shown, doubted, and compared with nobody."""
-    row = ((co.twelve or {}).get('coef') or {}).get('rows', {}).get(co.grid['keys'][i]) or {}
-    par, charter = (mk or {}).get('issuer_par'), (row.get('base') or {}).get('charter')
+    return _count_off(_row(co.twelve, co.grid['keys'][i]), mk)
+
+
+def _row(record: dict | None, period: str) -> dict | None:
+    return ((record or {}).get('coef') or {}).get('rows', {}).get(period)
+
+
+def _count_off(row: dict | None, mk: dict | None) -> bool:
+    par, charter = (mk or {}).get('issuer_par'), ((row or {}).get('base') or {}).get('charter')
     return bool(par and charter and abs(par / 1e6 - charter) > charter * SHARES_OFF)
 
 
@@ -545,12 +552,11 @@ def _priced(row: dict, mk: dict, own: bool, filed: dict | None = None) -> tuple[
     return v, say, marks
 
 
-def _of_cbu(co: m.Issuer, i: int, own: str, found: dict | None) -> tuple[dict, dict]:
+def _of_cbu(own: str, found: dict | None, assets: float | None) -> tuple[dict, dict]:
     """A bank's figures of the CBU tables of the period's end; its share is doubted where the two differ on its assets."""
     if own != 'bank':
         return {}, {}
     found, v, say = found or {}, {}, {}
-    assets = m.bank_checked(co)[i]['A']
     differs = assets is not None and found.get('cbuA') is not None and abs(assets - found['cbuA']) > CBU_OFF
     for key in FROM_CBU:
         if found.get(key) is None:
@@ -563,12 +569,20 @@ def _of_cbu(co: m.Issuer, i: int, own: str, found: dict | None) -> tuple[dict, d
 
 
 def laid(co: m.Issuer, i: int, mk: dict | None, cbu: dict | None, own: bool = False) -> dict[str, Any]:
-    """The type's coefficients of period i: {'v', 'say', 'n', 'marks'}. `mk` is the
-    market's row beside the latest period and None beside any other. A figure
-    under a mark keeps out of every median and place (`issuer_compare`)."""
+    """`of_record` for period i of the issuer's page."""
     kind = family_of(co)
-    found = ((co.twelve or {}).get('coef') or {}).get('rows', {}).get(co.grid['keys'][i])
-    v, say = _of_cbu(co, i, kind, cbu)
+    assets = m.bank_checked(co)[i]['A'] if kind == 'bank' else None
+    return of_record(kind, co.twelve, co.grid['keys'][i], mk, cbu, assets, own)
+
+
+def of_record(kind: str, record: dict | None, period: str, mk: dict | None, cbu: dict | None, assets: float | None = None, own: bool = False) -> dict[str, Any]:
+    """The coefficients of a company of type `kind` (`family`) for a period of its record: {'v', 'say', 'n', 'marks'}.
+    `mk` is the market's row beside the latest period and None beside any other,
+    `assets` the bank's own in its report. A figure under a mark keeps out of
+    every median and place (`issuer_compare`)."""
+    record = record or {}
+    found = _row(record, period)
+    v, say = _of_cbu(kind, cbu, assets)
     out = {'v': v, 'say': say, 'n': {}, 'marks': {}}
     if found:
         out['v'], out['say'], out['n'] = {**found['v'], **v}, {**found['say'], **say}, found['n']
@@ -576,15 +590,15 @@ def laid(co: m.Issuer, i: int, mk: dict | None, cbu: dict | None, own: bool = Fa
             out['v'][key], out['marks'][key] = stood['value'], status.filed_mark(stood)
             out['say'].pop(key, None)
         if mk:
-            profit = ((co.twelve.get('as_filed') or {}).get('flows') or {}).get('np')
+            profit = ((record.get('as_filed') or {}).get('flows') or {}).get('np')
             for part, more in zip(('v', 'say', 'marks'), _priced(found, mk, own, profit)):
                 out[part] = {**out[part], **more}
-            if shares_differ(co, i, mk):
+            if _count_off(found, mk):
                 for key in TODAY & set(out['v']):
                     out['marks'][key] = status.doubted(out['marks'].get(key) or {'value': out['v'][key]}, status.SHARES_DIFFER)
-        if i == co.grid['ytd']:
+        if period.startswith('asof:'):
             for key, value in out['v'].items():
-                old = co.twelve.get('old_balance') if key in AT_DATE else None if key in FROM_CBU else co.twelve.get('old')
+                old = record.get('old_balance') if key in AT_DATE else None if key in FROM_CBU else record.get('old')
                 if old:
                     word = status.OLD_YEAR if old == 'year' else status.OLD
                     mark = out['marks'].setdefault(key, {'value': value, 'status': word, 'marks': []})

@@ -84,6 +84,25 @@ test('comparison displays backend figures without requesting analysis', async ({
   expect(dataRequests).toEqual([]);
 });
 
+for (const ended of [false, true]) test(`a saved session being checked keeps the comparison open, ${ended ? 'and an ended one goes on as a guest' : 'then it is the account’s'}`, async ({page}) => {
+  let release;
+  const checked = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/auth/me', async route => {
+    await checked;
+    await route.fulfill(ended ? {status: 401, json: {detail: 'Session is invalid'}} : {json: {user: {id: 7, email: 'reader@example.test'}}});
+  });
+  await page.goto('/compare?companies=UZTL,UZMK');
+  const figure = page.getByRole('row').filter({has: page.getByRole('rowheader', {name: 'Net profit', exact: true})});
+  await expect(figure).toContainText('1,480');
+  await expect(page.locator('input[type="password"]')).toHaveCount(0);
+  release();
+  await expect(page.locator(ended ? '.account-signin' : '.account-button')).toBeVisible();
+  await expect(figure).toContainText('1,480');
+  await expect(page).toHaveURL(/\/compare\?.*companies=UZTL(,|%2C)UZMK/);
+  await expect(page.locator('input[type="password"]')).toHaveCount(0);
+  if (ended) expect(await page.evaluate(() => localStorage.getItem('uz_stock_analyzer_token'))).toBeNull();
+});
+
 test('audit: phone comparison puts figures before secondary controls',async({page},info)=>{
   await page.setViewportSize({width:390,height:844});
   await page.goto('/compare');
@@ -165,6 +184,120 @@ test('industry comparison shows filing lines, multiples, ratios and technicals',
   await expect(row('Price vs SMA 200')).toBeVisible();
   await expect(row('Deposits · CBU')).toHaveCount(0);
 });
+
+const TTM = {kind:'ttm',year:2026,end:'2026-09-30'};
+const coefficientCells = {
+  roic:{coef:'roic',value:16.3,twelve:TTM}, quick_ratio:{coef:'qlq',value:0.8}, current_ratio:{coef:'clq',value:0.74},
+  borrowings:{coef:'debt',value:8457829000000}, net_debt:{coef:'ndebt',value:8425000000000}, net_debt_to_ebitda:{coef:'nde',value:2.43,twelve:TTM},
+  ev_ebitda:{coef:'eve',value:null,say:'ebitda'}, profit_growth:{coef:'npg',value:329.7}, income_cagr:{coef:'cgi',value:14.2,years:5},
+};
+const enterprise = {family:'enterprise',keys:Object.keys(coefficientCells)};
+const withPeriod = cells => Object.fromEntries(Object.entries(cells).map(([key,cell])=>[key,{period:'2026Q3',...cell}]));
+async function serveCoefficients(page, own) {
+  await page.route('**/api/company-comparison?**', route => {
+    const data = responseFor(new URL(route.request().url()));
+    data.companies.forEach(company => { const [coefficients,cells]=own[company.ticker]||[null,{}]; Object.assign(company,{coefficients}); Object.assign(company.metrics,withPeriod(cells)); });
+    return route.fulfill({json:data});
+  });
+}
+const metricRow = (page,name) => page.getByRole('row').filter({has:page.getByRole('rowheader',{name,exact:true})});
+
+test('enterprises are compared by the coefficients of the Catalogue, with a reason for a gap', async ({page}) => {
+  await serveCoefficients(page, {UZTL:[enterprise,coefficientCells], UZMK:[enterprise,{...coefficientCells,
+    borrowings:{coef:'debt',value:0,say:'no_debt'}, net_debt:{coef:'ndebt',value:-55.4e9,say:'net_cash'}, roic:{coef:'roic',value:null,say:'twelve'}, ev_ebitda:{coef:'eve',value:null,mark:'no_price',marks:['no_price']},
+    quick_ratio:{coef:'qlq',value:0.8,mark:'as_filed',marks:['as_filed'],why:[{period:'2026-09-30',reason:'SOURCE_NET_PROFIT_MISMATCH'}]}}]});
+  await page.goto('/compare?companies=UZTL,UZMK&period=2026Q3');
+  const cell = (name,n) => metricRow(page,name).getByRole('cell').nth(n);
+  await expect(cell('Net debt',0)).toContainText('8,425');
+  await expect(cell('Net debt',1)).toContainText('more cash than debt');
+  await expect(cell('Borrowings',1)).toContainText('no borrowings');
+  await expect(cell('Quick ratio',1)).toContainText('0.8×⚠ Report does not add up');
+  await expect(cell('Quick ratio',1).locator('.cc-value')).toHaveAttribute('title',/Calculated from the amount in the report/);
+  await expect(cell('ROIC',0)).toContainText('16.3%');
+  await expect(cell('ROIC',0)).toContainText('2026Q3');
+  await expect(cell('ROIC',1)).toContainText('no 12 months');
+  await expect(cell('Current ratio',0)).toContainText('0.74×');
+  await expect(cell('Profit growth',0)).toContainText('×4.3');
+  await expect(cell('Income growth over 5 years',0)).toContainText('over 5 years');
+  await expect(cell('EV/EBITDA',1)).toContainText('No recent price');
+  await expect(page.getByRole('rowheader',{name:'Leasing portfolio',exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'Borrowings',exact:true}).click();
+  await expect(metricRow(page,'Net debt to EBITDA')).toContainText('2.43×');
+  await expect(metricRow(page,'ROIC')).toHaveCount(0);
+  await page.getByRole('button',{name:'Growth',exact:true}).click();
+  await expect(metricRow(page,'Profit growth')).toBeVisible();
+  await page.getByRole('button',{name:'All metrics',exact:true}).click();
+  await page.getByLabel('Find a metric').fill('quick');
+  await expect(metricRow(page,'Quick ratio')).toContainText('0.8×');
+});
+
+test('a bank beside an enterprise and an insurer beside a leasing company keep to their own rows', async ({page}) => {
+  await serveCoefficients(page, {UZTL:[enterprise,coefficientCells],
+    HMKB:[{family:'bank',keys:['assets_share','profit_growth']},{assets_share:{coef:'msa',value:4.2,as_of:'2026-10-01'},profit_growth:{coef:'npg',value:12}}],
+    INSR:[{family:'insurance',keys:['combined_ratio']},{combined_ratio:{coef:'comb',value:99.3}}],
+    LEAS:[{family:'leasing',keys:['lease_portfolio','portfolio_yield']},{lease_portfolio:{coef:'port',value:2958e9},portfolio_yield:{coef:'pyld',value:null,say:'small_portfolio'}}]});
+  await page.goto('/compare?companies=HMKB,UZTL&period=2026Q3');
+  await expect(metricRow(page,'Share of assets').getByRole('cell').nth(0)).toContainText('4.2%');
+  await expect(metricRow(page,'Share of assets')).toContainText('2026-10-01');
+  await expect(metricRow(page,'Share of assets').getByRole('cell').nth(1).getByTitle('Not applicable')).toBeVisible();
+  await expect(metricRow(page,'Net debt').getByRole('cell').nth(0).getByTitle('Not applicable')).toBeVisible();
+  await expect(metricRow(page,'Profit growth').getByRole('cell').nth(0)).toContainText('12%');
+  await page.goto('/compare?companies=INSR,LEAS&period=2026Q3');
+  await expect(metricRow(page,'Combined ratio').getByRole('cell').nth(0)).toContainText('99.3%');
+  await expect(metricRow(page,'Leasing portfolio').getByRole('cell').nth(1)).toContainText('2,958');
+  await expect(metricRow(page,'Portfolio yield')).toContainText('portfolio too small');
+  await page.getByRole('button',{name:'Leasing',exact:true}).click();
+  await expect(metricRow(page,'Combined ratio')).toHaveCount(0);
+  await expect(metricRow(page,'Leasing portfolio')).toBeVisible();
+});
+
+for (const {width,theme,language,label,search,twelve,quarter} of [
+  {width:1440,theme:'light',language:'ru',label:'Прибыль до налога без курсовых разниц',search:'Найти показатель',twelve:'12 мес. до 09.2026',quarter:'2026Q3'},
+  {width:390,theme:'dark',language:'ru',label:'Прибыль до налога без курсовых разниц',search:'Найти показатель',twelve:'12 мес. до 09.2026',quarter:'2026Q3'},
+  {width:390,theme:'light',language:'en',label:'Pre-tax profit without currency differences',search:'Find a metric',twelve:'12 mo. to 09.2026',quarter:'2026Q3'},
+]) test(`a profit of twelve months says so beside the nine-month one (${language}, ${theme}, ${width}px)`, async ({page}, testInfo) => {
+  await page.addInitScript(value => localStorage.setItem('uz_stock_analyzer_language',value),language);
+  const cells = {...coefficientCells, profit_before_tax:{value:1582390000000}, profit_before_fx:{coef:'pfx',value:1740629000000,twelve:TTM}};
+  const own = {...enterprise,keys:[...enterprise.keys,'profit_before_fx']};
+  await serveCoefficients(page, {UZTL:[own,cells],UZMK:[own,cells]});
+  await page.setViewportSize({width,height:width===390?844:1000});
+  await page.goto('/compare?companies=UZTL,UZMK&period=2026Q3');
+  await page.evaluate(value => { document.body.dataset.theme = document.documentElement.dataset.theme = value; }, theme);
+  await page.getByPlaceholder(search).fill(language==='ru'?'прибыль до налог':'pre-tax');
+  const figure = metricRow(page,label).getByRole('cell').first();
+  await expect(figure.getByText(twelve,{exact:true})).toBeVisible();
+  await expect(figure).not.toContainText(quarter);
+  await expect(page.getByRole('rowheader',{name:label,exact:true})).toHaveAttribute('title',language==='ru'?/за 12 месяцев/:/over 12 months/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(await page.locator('.cc-table td').evaluateAll(all => all.filter(c => c.scrollWidth > c.clientWidth + 1).length)).toBe(0);
+  await page.screenshot({path:testInfo.outputPath(`twelve-months-${language}-${theme}-${width}.png`),fullPage:true,animations:'disabled'});
+});
+
+test('IFRS says why the coefficients are not there', async ({page}) => {
+  await serveCoefficients(page, {});
+  await page.goto('/compare?companies=UZTL,UZMK&period=2026Q3&standard=IFRS');
+  await expect(page.getByTestId('company-comparison')).toContainText('Growth, borrowings and other added ratios are counted on separate NSBU reports only.');
+  await expect(metricRow(page,'Net debt')).toHaveCount(0);
+});
+
+for (const theme of ['light','dark']) for (const width of [1440,390]) {
+  test(`coefficients fit the page in Russian (${theme}, ${width}px)`, async ({page}, testInfo) => {
+    await page.addInitScript(() => localStorage.setItem('uz_stock_analyzer_language','ru'));
+    await serveCoefficients(page, {UZTL:[enterprise,coefficientCells], UZMK:[enterprise,{...coefficientCells,net_debt:{coef:'ndebt',value:-55.4e9,say:'net_cash'},borrowings:{coef:'debt',value:0,say:'no_debt'}}]});
+    await page.setViewportSize({width,height:width===390?844:1000});
+    await page.goto('/compare?companies=UZTL,UZMK&period=2026Q3');
+    await page.evaluate(value => { document.body.dataset.theme = document.documentElement.dataset.theme = value; }, theme);
+    await page.getByRole('button',{name:'Кредиты и займы',exact:true}).click();
+    await expect(metricRow(page,'Чистый долг')).toContainText('денег больше долга');
+    await expect(metricRow(page,'Кредиты к капиталу')).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    // Nothing is cut off inside a cell: a word is longer than a figure.
+    expect(await page.locator('.cc-table td').evaluateAll(cells => cells.filter(c => c.scrollWidth > c.clientWidth + 1).length)).toBe(0);
+    await page.screenshot({path:testInfo.outputPath(`coefficients-${theme}-${width}.png`),fullPage:true,animations:'disabled'});
+    await page.getByRole('button',{name:'Все показатели',exact:true}).click();
+    await page.screenshot({path:testInfo.outputPath(`coefficients-all-${theme}-${width}.png`),fullPage:true,animations:'disabled'});
+  });
+}
 
 test('company picker finds comparison issuers by industry', async ({page}) => {
   await page.goto('/compare?companies=UZTL');

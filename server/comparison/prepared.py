@@ -15,10 +15,10 @@ import server.http as http
 from server.last_good import LastGoodByRequest
 from server.market import multiples
 from server.metrics import base as unified_base
-from server.terminal import market_table
+from server.terminal import market_table, service as terminal
 from . import service
 
-# For what the key does not see: IFRS publications, central-bank figures.
+# For what the key does not see: IFRS publications, central-bank figures, dividends decided.
 MAX_AGE_S = 5 * 60
 # What the page opens with (features/comparison/model.js DEFAULT_TICKERS).
 OPENED = "HMKB,IPKY,SQBN"
@@ -49,7 +49,7 @@ def shown() -> tuple[dict[str, dict], dict[str, dict]] | None:
 
 def compared(tickers: Any, period: str, standard: str, scope: str) -> dict[str, Any]:
     """The comparison with the figures of every other page. Blocking."""
-    return service.compare(tickers, period, standard, scope, shown())
+    return service.compare(tickers, period, standard, scope, shown(), terminal.market_context)
 
 
 def _build(question: str, *asked: Any) -> bytes | ValueError:
