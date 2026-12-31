@@ -18,6 +18,8 @@ const TITLES = {
   catalog: ["Каталог", "Katalog", "Catalog"],
   feedback: ["Обратная связь", "Fikr-mulohaza", "Feedback"],
   profile: ["Профиль", "Profil", "Profile"],
+  privacy: ["Конфиденциальность", "Maxfiylik", "Privacy"],
+  accountDeletion: ["Удаление аккаунта", "Hisobni o‘chirish", "Delete account"],
   admin: ["Админка", "Admin", "Admin"],
   newsArticle: ["Новость", "Yangilik", "News"],
   announcementArticle: ["Событие", "Voqea", "Event"],
@@ -26,7 +28,7 @@ const TITLES = {
 };
 const TABS = ["market", "news"];
 // Their pages carry the heading: the story, the security, the reader's name.
-const NAMED_BY_PAGE = ["newsArticle", "announcementArticle", "chart", "bond", "profile"];
+const NAMED_BY_PAGE = ["newsArticle", "announcementArticle", "chart", "bond", "profile", "privacy", "accountDeletion"];
 const OWN_HEADER = ["company", "watchlist", "auth"];
 
 export function AppHeader({ language, activeView, onBack, children }) {

@@ -8,6 +8,7 @@ const PATHS = {
   moon: <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z" />,
   globe: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c5 5.5 5 12.5 0 18M12 3c-5 5.5-5 12.5 0 18" /></>,
   feedback: <path d="M4 5h16v11H9l-5 4z" />,
+  privacy: <path d="M12 3l7 3v5c0 4.6-2.9 8.2-7 10-4.1-1.8-7-5.4-7-10V6z" />,
   out: <path d="M14 4h5v16h-5M4 12h11M11 8l4 4-4 4" />,
 };
 

@@ -1068,3 +1068,7 @@ html.is-native-app body .app-company-price small { font-family: Onest, sans-seri
   .app-heat-tile, .app-leader, .app-tile { transition: transform 0.12s; }
   .app-heat-tile:active, .app-leader:active, .app-tile:active { transform: scale(0.97); }
 }
+
+/* The legal pages are reached from «Ещё», not from under every screen. */
+:root.is-native-app.is-native-app .app-legal-links { display: none; }
+:root.is-native-app.is-native-app .legal-page { padding: 20px 16px 8px; }

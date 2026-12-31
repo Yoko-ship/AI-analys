@@ -235,3 +235,18 @@ test('a tool has a way back in its header, and the bell is there for an account 
   await member.locator('.app-header').getByRole('button', { name: 'Уведомления' }).click();
   await expect(member.locator('.notif-panel')).toBeVisible();
 });
+
+test('the privacy policy and account deletion are reached inside the app, without an account', async ({ page }) => {
+  // Google Play asks for the policy in the app itself, not only on the website.
+  const errors = await open(page, '/', { width: 320 });
+  await page.getByRole('navigation', { name: 'Разделы' }).getByRole('button', { name: 'Ещё' }).click();
+  await page.getByRole('dialog', { name: 'Ещё' }).getByRole('button', { name: 'Конфиденциальность' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Политика конфиденциальности');
+  expect(await sideways(page)).toBe(0);
+  await expect(page.locator('.app-legal-links')).toBeHidden();
+  await page.locator('.legal-page').getByRole('link', { name: 'Удаление аккаунта' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Удаление аккаунта');
+  await page.locator('.app-header').getByRole('button', { name: 'Назад' }).click();
+  await expect(page.getByRole('dialog', { name: 'Ещё' })).toBeVisible();
+  expect(errors).toEqual([]);
+});

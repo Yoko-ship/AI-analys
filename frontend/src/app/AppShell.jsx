@@ -11,7 +11,7 @@ const say = (language, ru, uz, en) => (language === "en" ? en : language === "uz
 // account open from «Ещё», so that tab stays lit while they are on screen.
 const MARKET_VIEWS = ["market", "company", "chart", "bond"];
 const NEWS_VIEWS = ["news", "newsArticle", "announcementArticle"];
-const MORE_VIEWS = ["heatmap", "issuers", "bankfx", "companyCompare", "catalog", "backtest", "profile", "auth", "feedback"];
+const MORE_VIEWS = ["heatmap", "issuers", "bankfx", "companyCompare", "catalog", "backtest", "profile", "auth", "feedback", "privacy", "accountDeletion"];
 
 export function appTabOf(view, moreOpen = false) {
   if (moreOpen || MORE_VIEWS.includes(view)) return "more";
@@ -128,6 +128,9 @@ export function AppMoreSheet({ language, user, canAccessCatalog, theme, onToggle
       </div>
       <button type="button" className="app-more-row" onClick={() => onOpen("feedback")}>
         <AppIcon name="feedback" /><span>{say(language, "Обратная связь", "Fikr-mulohaza", "Feedback")}</span>
+      </button>
+      <button type="button" className="app-more-row" onClick={() => onOpen("privacy")}>
+        <AppIcon name="privacy" /><span>{say(language, "Конфиденциальность", "Maxfiylik", "Privacy")}</span>
       </button>
       {user?.is_admin && <button type="button" className="app-more-row" onClick={() => onOpen("admin")}>
         <AppIcon name="more" /><span>{say(language, "Админка", "Admin", "Admin")}</span>
