@@ -118,6 +118,12 @@ export function DebtKpi({ ctx, balance }) {
     mark={doubted ? earlier.why : null} words={doubted ? earlier.notes.join(' · ') : undefined} />;
 }
 
+/** A card's place while its answer is on its way, or another try where it did not come. */
+export function PeersPending({ ctx, state = ctx.peerState, failed = 'Не удалось загрузить данные аналогов' }) {
+  if (state?.error) return <div className="card box err" role="alert"><b>{t(failed)}</b> <button type="button" className="btn" onClick={state.retry}>{t('Повторить')}</button></div>;
+  return <div className="card box skel" aria-busy="true"><span className="sk-line" /><span className="sk-line short" /></div>;
+}
+
 /** The yellow «За X … — показан Y.» line when the chosen period lacks the data. */
 export function FbNote({ ctx, got, what }) {
   if (got === ctx.sel) return null;

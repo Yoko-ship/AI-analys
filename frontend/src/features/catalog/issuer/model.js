@@ -78,7 +78,7 @@ export const axisLabel = (grid, i, narrow = false) => i === grid.ytd ? (narrow ?
 /** One issuer as the tabs read it, from /api/catalog/issuer/{T}/view. */
 export function company(ticker, view) {
   const grid = labelGrid(view.grid);
-  const co = { ticker, kind: view.kind, grid, d: view.lines || {}, hist: view.hist || [], checked: view.checked || null, plOk: view.plOk || null, eps: view.eps || [], de: view.de || [], plFiled: view.plFiled || null, held: view.held || {},
+  const co = { ticker, kind: view.kind, template: view.template || null, grid, d: view.lines || {}, hist: view.hist || [], checked: view.checked || null, plOk: view.plOk || null, eps: view.eps || [], de: view.de || [], plFiled: view.plFiled || null, held: view.held || {},
     bad: view.badBal || [], avail: view.avail || [], auto: view.auto ?? 0, dq: view.dq || view.why || [], reports: view.reports || null, audit: view.audit || [], auditIssuer: view.auditIssuer || [], pl: view.pl || [], bs: view.bs || { periods: [] }, rates: view.rates || null,
     // The unified calculation: the last column's twelve months with their marks, and the periods whose own report is wrong.
     twelve: view.twelve || null, spoiled: view.twelve ? view.bad || {} : {}, // the old calculation has no marks

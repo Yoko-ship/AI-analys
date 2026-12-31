@@ -11,7 +11,7 @@ import { balanceStands, exportedMultiple } from "../../lib/metricMarks.js";
 import { multipleNote } from "../../shared/multipleNote.js";
 import { ratioCalculationDescription, ratioCalculationLabel, ratioNote } from "./ratioCalculation.js";
 // The columns that rest on a calculation, by the names the server gives the figures.
-const MULTIPLES = { pe: "pe", pb: "pb", ps: "ps", roe: "roe", roa: "roa", netMargin: "net_margin", eqAssets: "equity_assets" };
+const MULTIPLES = { pe: "pe", pb: "pb", ps: "ps", bvps: "bvps", roe: "roe", roa: "roa", netMargin: "net_margin", eqAssets: "equity_assets" };
 const COEFFICIENTS = { currentRatio: "current_ratio", quickRatio: "quick_ratio", debtAssets: "debt_ratio",
   assetTurnover: "total_asset_turnover", roce: "return_to_capital_employed" };
 // Lines of a balance the site may refuse, with the figure that says so.
@@ -120,6 +120,7 @@ export function createMarketExport({
       pe: row => round(exportedMultiple(multipleOf(row, "pe")), 2),
       pb: row => round(exportedMultiple(multipleOf(row, "pb")), 2),
       ps: row => round(exportedMultiple(multipleOf(row, "ps")), 2),
+      bvps: row => round(exportedMultiple(multipleOf(row, "bvps")), 2),
       roe: row => round(exportedMultiple(multipleOf(row, "roe")), 2),
       roa: row => round(exportedMultiple(multipleOf(row, "roa")), 2),
       netMargin: row => round(exportedMultiple(multipleOf(row, "net_margin")), 2),

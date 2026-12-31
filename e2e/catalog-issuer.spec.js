@@ -1735,3 +1735,101 @@ for(const ticker of ['UZAS','HMKB'])
     await expect(ratioRow(page,'Рост прибыли за 5 лет').locator('td.pp')).toContainText('за 5 лет');
     await expect(ratioRow(page,'Рост прибыли за 5 лет').locator('td.pp small.mk')).toHaveCount(0);
   });
+
+// Each type of company keeps its own sections and sets, and is given none of an enterprise's that mean nothing for it.
+const NOT_THEIRS=['Валовая маржа','Опер. маржа','Операционная маржа','EBITDA-маржа','Текущая ликвидность','Быстрая ликвидность','Абсолютная ликвидность'];
+for(const [ticker,section,rows,set,column] of [
+  ['HMKB','Место среди банков',['NPL','Рост кредитов за 5 лет','Доля по активам','Доля по кредитам','Доля по депозитам'],'Доля рынка','Доля по активам'],
+  ['LSTA','Лизинг',['Лизинговый портфель','Доходность портфеля','Стоимость кредитов','Чистая лизинговая маржа','Расходы к доходам','Кредиты к капиталу','Портфель к кредитам'],'Лизинг','Лизинговый портфель'],
+  ['UZAS','Страхование',['Комбинированный коэффициент','Себестоимость к выручке','Доходность вложений','Резервы к капиталу'],'Страхование','Комбинированный коэффициент'],
+])test(`${ticker} keeps the ratios of its own type and is ranked by no enterprise's margin or liquidity`,async({page})=>{
+  await setup(page,{ticker,func:'RAT',query:ticker==='LSTA'?'':'&y=2025'});
+  const issuer=page.getByTestId('issuer-page'),table=issuer.locator('table.mx');
+  await expect(table.locator('tr.grp').filter({hasText:section})).toHaveCount(1);
+  for(const name of rows)await expect(ratioRow(page,name),name).toBeVisible();
+  // Rows, places, and the lists of what is stronger and weaker.
+  for(const name of NOT_THEIRS){
+    await expect(table.locator('tbody td:first-child').filter({hasText:name}),name).toHaveCount(0);
+    await expect(issuer.locator('.sw'),name).not.toContainText(name);
+  }
+  await page.goto(`/catalog?t=${ticker}&f=RV${ticker==='LSTA'?'':'&y=2025'}`);
+  await issuer.getByRole('button',{name:set,exact:true}).click();
+  await expect(issuer.locator('table.rvt thead th').filter({hasText:column})).toHaveCount(1);
+  for(const tab of ['PL','BS']){
+    await page.goto(`/catalog?t=${ticker}&f=${tab}`);
+    await expect(issuer.locator('.stmt,table').first()).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await expect(issuer.locator('.ratc'),'the cards are an enterprise\'s').toHaveCount(0);
+  }
+});
+
+const inCard=(card,k)=>card.locator(`[data-ratio="${k}"]`);
+for(const [width,theme,language] of [[1440,'dark','ru'],[1440,'light','en'],[390,'dark','uz'],[390,'light','ru']])
+test(`«Долг и ликвидность» and «Прибыль на каждом шаге» of an enterprise repeat its coefficients (${width}px, ${theme}, ${language})`,async({page},testInfo)=>{
+  const calls={};
+  await setup(page,{ticker:'TSTA',func:'BS',width,theme,language,calls});
+  const issuer=page.getByTestId('issuer-page'),debt=issuer.getByTestId('debt-ratios');
+  await expect(debt.getByRole('heading',{name:tr('Долг и ликвидность',language)})).toBeVisible();
+  for(const [k,v] of Object.entries({debt:'570',ndebt:'466',dte:'0,55×',nde:'1,28×',clq:'1,25×',qlq:'0,80×',alq:'0,20×',ret:'60,0%'}))
+    await expect(inCard(debt,k).locator('dd'),k).toContainText(local(v,language));
+  await inCard(debt,'clq').getByRole('button').click();
+  await expect(page.getByRole('tooltip')).toContainText('÷');
+  await page.keyboard.press('Escape');
+  const whole=async(card,name)=>{
+    await card.scrollIntoViewIfNeeded();
+    expect(await card.evaluate(x=>[...x.querySelectorAll('dt,dd,small,button')].filter(e=>e.scrollWidth>e.clientWidth+1&&getComputedStyle(e).display!=='inline').map(e=>e.innerText)),'no text is cut').toEqual([]);
+    await noSideways(page);
+    await card.screenshot({path:testInfo.outputPath(`${name}-${width}-${theme}.png`)});
+  };
+  await whole(debt,'debt-ratios');
+  await page.goto('/catalog?t=TSTA&f=PL');
+  const steps=issuer.getByTestId('profit-ratios');
+  await expect(steps.getByRole('heading',{name:tr('Прибыль на каждом шаге',language)})).toBeVisible();
+  // Nine months of 2026: amounts and margins of the same twelve months, 33,3% and 18,3% of 1 554 bn of revenue.
+  for(const [k,list] of Object.entries({gm:['518','33,3%'],om:['285','18,3%'],pfx:['218'],npg:['17,6%']}))
+    for(const v of list)await expect(inCard(steps,k).locator('dd'),k).toContainText(local(v,language));
+  await inCard(steps,'pfx').getByRole('button').click();
+  await expect(page.getByRole('tooltip')).toContainText('240');
+  await page.keyboard.press('Escape');
+  await whole(steps,'profit-ratios');
+  expect(calls['/api/catalog/issuer/TSTA/compare'],'the plain comparison once for each visit, today\'s prices never').toBeLessThanOrEqual(2);
+});
+
+test('a figure of the cards that cannot be struck gives its reason and is never a nought',async({page})=>{
+  // ABKZ: the recorded filings have no lines of loans or cash of their own.
+  await setup(page,{ticker:'ABKZ',func:'BS'});
+  const issuer=page.getByTestId('issuer-page'),debt=issuer.getByTestId('debt-ratios');
+  for(const k of ['debt','ndebt','dte','nde','clq','qlq','alq','ret'])await expect(inCard(debt,k).locator('dd'),k).toHaveText('—');
+  await inCard(debt,'clq').getByRole('button').click();
+  await expect(page.getByRole('tooltip')).toContainText('нет строки «Денежные средства»');
+  // A full year: its own amounts and margins, and the growth against the year before.
+  await issuer.getByRole('tab',{name:'Прибыль и убыток',exact:true}).click();
+  await issuer.getByRole('group',{name:'Год'}).getByRole('button',{name:'2025',exact:true}).click();
+  const steps=issuer.getByTestId('profit-ratios');
+  await expect(inCard(steps,'gm').locator('dd')).toContainText('28,4');
+  await expect(inCard(steps,'om').locator('dd')).toContainText('12,6');
+  await expect(inCard(steps,'npg').locator('dd')).toContainText('−42,4%');
+  await expect(inCard(steps,'pfx').locator('dd')).toHaveText('—');
+  // Words stand where a figure would mislead.
+  const answer=payloads.compare.UZS.ABKZ,own=answer.coef.own[5];
+  payloads.compare.UZS.ABKZ={...answer,coef:{...answer.coef,own:answer.coef.own.map((x,i)=>i===5?{...own,v:{...own.v,debt:0,dte:0,ndebt:-21153},say:{debt:'no_debt',dte:'no_debt',ndebt:'net_cash',nde:'ebitda_neg'}}:x)}};
+  try{
+    await page.goto('/catalog?t=ABKZ&f=BS&y=2025');
+    await expect(inCard(debt,'dte').locator('dd')).toHaveText('нет кредитов');
+    await expect(inCard(debt,'ndebt').locator('dd')).toContainText('−21,2');
+    await expect(inCard(debt,'ndebt').locator('dd')).toContainText('денег больше долга');
+    await expect(inCard(debt,'nde').locator('dd')).toHaveText('EBITDA отрицательная');
+  }finally{payloads.compare.UZS.ABKZ=answer;}
+});
+
+test('the cards keep their place while the figures come and offer another try when they do not',async({page})=>{
+  let fail=true,release;const gate=new Promise(r=>{release=r;});
+  await setup(page,{ticker:'TSTA',func:'SUM'});
+  await page.route('**/api/catalog/issuer/TSTA/compare*',async route=>{if(fail){await gate;fail=false;return route.fulfill({status:500,json:{detail:'x'}});}return route.fallback();});
+  await page.goto('/catalog?t=TSTA&f=BS');
+  const issuer=page.getByTestId('issuer-page');
+  await expect(issuer.locator('.tabc .skel')).toBeVisible();
+  release();
+  await issuer.getByRole('alert').filter({hasText:'Не удалось загрузить коэффициенты'}).getByRole('button',{name:'Повторить'}).click();
+  await expect(inCard(issuer.getByTestId('debt-ratios'),'clq')).toContainText('1,25×');
+});

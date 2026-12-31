@@ -1,8 +1,7 @@
 /** «Оценка», «Дивиденды», «Отчёты», «Новости» and «Качество данных». */
 import React from 'react';
-import { ExcelButton, EmptyCard, MONTHS, Menu, Seg, Sign } from './common.jsx';
+import { ExcelButton, EmptyCard, MONTHS, Menu, Seg, Sign, PeersPending } from './common.jsx';
 import { useArrival } from '../../../shared/motion/arrival.js';
-import { PeersPending } from './BankTabs.jsx';
 import { lang, t, tn } from './i18n.js';
 import { headed, perShareColumn, perShareIn } from './sheets.js';
 import { periodLabel } from '../../../lib/metricMarks.js';

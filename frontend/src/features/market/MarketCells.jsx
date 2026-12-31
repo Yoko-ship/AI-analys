@@ -412,6 +412,7 @@ export function createMarketCells({
     },
     pb: row => multipleCell(row, "pb", valuationOf(row).pb, 2),
     ps: row => multipleCell(row, "ps", multipleOf(row, "ps"), 2),
+    bvps: row => multipleCell(row, "bvps", multipleOf(row, "bvps"), 2, ""),
     roe: row => multipleCell(row, "roe", multipleOf(row, "roe"), 2, "%"),
     roa: row => multipleCell(row, "roa", multipleOf(row, "roa"), 2, "%"),
     netMargin: row => multipleCell(row, "net_margin", multipleOf(row, "net_margin"), 1, "%"),

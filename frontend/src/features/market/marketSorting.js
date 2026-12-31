@@ -71,6 +71,7 @@ export function sortMarketRows({
     // withheld value's ghost in the ordering (ТЗ мультипликаторов, лист 05:
     // «сортировка по марже выдаёт бессмысленный порядок»).
     ps: r => shown(r, "ps"),
+    bvps: r => shown(r, "bvps"),
     roe: r => shown(r, "roe"),
     roa: r => shown(r, "roa"),
     netMargin: r => shown(r, "net_margin"),

@@ -142,7 +142,7 @@ function told(k, { v, say, n, marks }, unit, p, day) {
 
 /** The company's own coefficient at period i, or today's for one that stands on a price. */
 export function coefCell(ctx, k, i, label) {
-  const row = isToday(k) ? todayRow(ctx.peers.today) : ctx.peers.coef?.own?.[i];
+  const row = isToday(k) ? todayRow(ctx.peers.today) : ctx.coef?.own?.[i];
   const c = told(k, row || {}, ctx.unit, label ?? ctx.grid.short[i], row?.day);
   const place = k === 'msa' && row?.place ? t('{a}-е место из {b} банков по активам', { a: row.place[0], b: row.place[1] }) : null;
   return { ...c, place };

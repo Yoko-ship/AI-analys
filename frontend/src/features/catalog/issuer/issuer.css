@@ -661,3 +661,10 @@ html[data-theme="light"] .uzc .seg button.on{box-shadow:0 1px 2px rgba(29,36,51,
 .uzc .ccl li>div>span{color:var(--text-secondary)}
 /* Words in a cell and a reason beside the median wrap: a sentence must not push the company column out of the card. */
 .uzc .mx .cellb,.uzc .mx td.pp,.uzc .mx td.sep.muted{white-space:normal}
+/* «Долг и ликвидность» and «Прибыль на каждом шаге»: an enterprise's own coefficients beside its statements. */
+.uzc .ratc dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:14px 18px;margin:14px 0 0}
+.uzc .ratc dt{font-size:12px;color:var(--text-secondary)}
+.uzc .ratc dd{margin:3px 0 0;font:600 15px Inter,system-ui,sans-serif;color:var(--text)}
+.uzc .ratc dd.neg{color:var(--danger)}
+.uzc .ratc dd small{display:block;font:400 12px/1.35 Inter,sans-serif;color:var(--text-secondary)}
+.uzc .ratc .smallnote{margin-top:14px}

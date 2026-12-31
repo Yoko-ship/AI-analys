@@ -2,6 +2,7 @@
 import React from 'react';
 import { ChartCard, Sankey, barsDrawing, linesDrawing } from './charts.jsx';
 import { Bridge, DebtKpi, EpsKpi, FbNote, KpiTiles, LineKpi, MetricKpi, MissingYears, Seg, ShareBar, StatementTable, Why, balanceDate, labelsFor, periodText } from './common.jsx';
+import { RatioCard } from './RatioCard.jsx';
 import { lang, t } from './i18n.js';
 import { metricLabels, metricPeriod, refusedLine, whyMissing, whyNoLine } from './reasons.js';
 import { LABEL, PL_ROWS, BS_ROWS, TOTALS, autoYear, balanceWhy, badBal, history, money, perIdx, plIdx, quarterGrid, withheldNote, withheldText } from './model.js';
@@ -184,6 +185,7 @@ export function IndustryPL({ ctx }) {
       : <div className="card box"><div className="hrow"><div><h3>{t('От выручки к чистой прибыли')}</h3><p className="sub">{grid.short[i]} · {ctx.UC} · {t('справа доля от выручки')}</p></div><span className="sp" /><FlowSwitch ctx={ctx} /></div>
         <Bridge ctx={ctx} bridge={pl.bridge} baseLabel={t('% выр.')} />
         {pl.flow.refuted && <p className="smallnote">{t('В «Мост» не вошли строки, которые в отчёте не сходятся: {lines}.', { lines: quoted(pl.flow.lines.map(l => t(l))) })}</p>}</div>}
+    <RatioCard ctx={ctx} i={i} id="profit-ratios" title={t('Прибыль на каждом шаге')} sub={`${metricPeriod(co, i)} · ${ctx.UC}`} keys={['gm', 'om', 'pfx', 'npg']} />
     <MarginChart ctx={ctx} />
     <Statements ctx={ctx} which="pl" />
   </div>;
@@ -198,6 +200,7 @@ export function IndustryBS({ ctx }) {
       <ShareBar ctx={ctx} title={t('Активы')} side={bs.assets} fromLabel={grid.short[from]} />
       <ShareBar ctx={ctx} title={t('Капитал и обязательства')} side={bs.funding} fromLabel={grid.short[from]} />
     </div>
+    <RatioCard ctx={ctx} i={i} id="debt-ratios" title={t('Долг и ликвидность')} sub={`${t('на {d}', { d: balanceDate(grid, i) })} · ${ctx.UC}`} keys={['debt', 'ndebt', 'dte', 'nde', 'clq', 'qlq', 'alq', 'ret']} />
     <Statements ctx={ctx} which="bs" />
   </div>;
 }

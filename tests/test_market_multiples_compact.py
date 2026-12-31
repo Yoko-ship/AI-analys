@@ -27,6 +27,7 @@ def test_board_multiples_payload_keeps_screen_values_and_audit_context() -> None
             "roa": {"value": 3.0, "status": "ok"},
             "net_margin": {"value": 5.0, "status": "ok"},
             "equity_assets": {"value": 41.0, "status": "ok"},
+            "bvps": {"value": 1204.5, "status": "ok", "inputs": {"ending_equity": 1}},
         }],
     }
 
@@ -43,6 +44,7 @@ def test_board_multiples_payload_keeps_screen_values_and_audit_context() -> None
         "roa": {"value": 3.0, "status": "ok"},
         "net_margin": {"value": 5.0, "status": "ok"},
         "equity_assets": {"value": 41.0, "status": "ok"},
+        "bvps": {"value": 1204.5, "status": "ok"},
     }]
 
 

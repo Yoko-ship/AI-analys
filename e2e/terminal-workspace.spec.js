@@ -151,7 +151,7 @@ for(const [theme,width] of [['light',1440],['dark',390]]) test(`bank annual rati
   await expect(bank).toContainText('7,55');
   await expect(bank).toContainText('2,8');
   const industry=table.getByRole('row').filter({has:page.getByRole('button',{name:'UTHK',exact:true})});
-  for(const index of [10,11,12]) await expect(industry.getByRole('cell').nth(index)).toBeEmpty();
+  for(const index of [9,10,11]) await expect(industry.getByRole('cell').nth(index)).toBeEmpty();
   const missing=bank.getByRole('button',{name:/HMKB · D\/E/});
   expect(await missing.evaluate(el=>getComputedStyle(el,'::before').content)).toBe('none');
   await missing.focus();
@@ -212,7 +212,7 @@ for(const [theme,width] of [['light',1440],['dark',390]]) test(`credit metrics a
   await expect(table.getByRole('columnheader').filter({hasText:creditHeaders})).toHaveCount(3);
   for(const [ticker,expected] of [['UZAL','—'],['URTS','']]) {
     const cells=table.getByRole('row').filter({has:page.getByRole('button',{name:ticker,exact:true})}).getByRole('cell');
-    for(const index of [10,11,12]) await expect(cells.nth(index)).toHaveText(expected);
+    for(const index of [9,10,11]) await expect(cells.nth(index)).toHaveText(expected);
   }
   // A hidden credit filter must not empty an unrelated sector after switching types.
   await screen.getByLabel('NIM ≥',{exact:true}).fill('1');
@@ -280,9 +280,9 @@ for(const theme of ['light','dark']) test(`RV comparison stays readable with sti
   const card=screen.locator('.terminal-peer-card');
   await expectFullWidth(card,'.terminal-peers-screen');
   const scroll=card.getByRole('region',{name:'Сравнение показателей',exact:true});
-  await expect(table.getByRole('columnheader')).toHaveText(['Эмитент','ROE, %','ROA, %','P/E','E/P, %','P/B','D/E','DVD¹, %','CAGR 5Y, %']);
+  await expect(table.getByRole('columnheader')).toHaveText(['Эмитент','ROE, %','ROA, %','P/E','P/B','D/E','DVD¹, %','CAGR 5Y, %']);
   const selected=table.getByRole('row').filter({has:page.getByRole('rowheader',{name:'BIOK',exact:true})});
-  await expect(selected.getByRole('cell')).toHaveText(['13,24','11,31','6,21','16,09','0,69','0,08','—','10,43']);
+  await expect(selected.getByRole('cell')).toHaveText(['13,24','11,31','6,21','0,69','0,08','—','10,43']);
   await expect(table.getByRole('row').filter({has:page.getByRole('rowheader',{name:'KVTS',exact:true})})).toContainText('>100');
   expect(await selected.evaluate(el=>getComputedStyle(el).backgroundColor)).not.toBe(await table.locator('tbody tr').nth(1).evaluate(el=>getComputedStyle(el).backgroundColor));
   for(const width of [2260,390]) {
@@ -323,7 +323,7 @@ for(const theme of ['light','dark']) test(`RV comparison stays readable with sti
   expect(await csv.evaluate(el=>getComputedStyle(el).outlineStyle)).not.toBe('none');
   const download=page.waitForEvent('download');await csv.press('Enter');
   const content=await readDownload(download);
-  expect(content).toContain('BIOK;13,24;11,31;6,21;16,09;0,69;0,08;—;10,43');
+  expect(content).toContain('BIOK;13,24;11,31;6,21;0,69;0,08;—;10,43');
   expect(content).not.toMatch(/NPL|NIM|CoR|что это значит/);
   await table.getByRole('button',{name:'BTRL',exact:true}).click();
   await expect(page).toHaveURL(url=>url.searchParams.get('t')==='BTRL'&&(url.searchParams.get('f')||'SUM')==='SUM');
@@ -360,17 +360,17 @@ print(json.dumps([{'ticker': ticker, **analytics.snapshot(annual, kind='financia
   const uzal = table.getByRole('row').filter({has: page.getByRole('button', {name: 'UZAL', exact: true})}).locator('th,td');
   const uzml = table.getByRole('row').filter({has: page.getByRole('button', {name: 'UZML', exact: true})}).locator('th,td');
   await expect(uzal.nth(3)).toHaveText('65,74');
-  await expect(uzal.nth(4)).toHaveText('1,52');
-  await expect(uzal.nth(5)).toHaveText('1,68');
-  await expect(uzal.nth(8)).toHaveText('12,91');
+  await expect(uzal.nth(4)).toHaveText('1,68');
+  await expect(uzal.nth(7)).toHaveText('12,91');
   await expect(uzml.nth(3)).toHaveText('—');
-  await expect(uzml.nth(4)).toHaveText('-1,05');
-  await expect(uzml.nth(5)).toHaveText('28,53');
-  await expect(uzml.nth(8)).toHaveText('—');
+  await expect(uzml.nth(4)).toHaveText('28,53');
+  await expect(uzml.nth(7)).toHaveText('—');
+  // E/P left the list; the Dividends tab still reads it.
+  expect(rows.map(r => +r.ep.toFixed(2))).toEqual([1.52, -1.05]);
   await screen.screenshot({path: testInfo.outputPath('rv-uzal-market-ratios-desktop.png')});
   await page.setViewportSize({width: 390, height: 844});
   await page.reload();
-  await expect(uzal.nth(4)).toHaveText('1,52');
+  await expect(uzal.nth(4)).toHaveText('1,68');
   await screen.screenshot({path: testInfo.outputPath('rv-uzal-market-ratios-mobile.png')});
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
 });

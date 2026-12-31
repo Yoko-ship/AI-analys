@@ -276,6 +276,11 @@ export const TERMS = {
     en: { term: "P/S (price to sales)", def: "Issuer market capitalisation divided by twelve months of revenue. It expresses the company's market value as a multiple of annual revenue: P/S = 2 means twice annual revenue, not twice annual profit. The cell identifies the period and any estimate. It does not apply to banks or investment funds without comparable sales revenue." },
     uz: { term: "P/S (narx / tushum)", def: "Emitent kapitalizatsiyasining 12 oylik tushumga nisbati. Kompaniyaning bozor qiymati yillik tushumidan necha baravar ekanini ko‘rsatadi: P/S = 2 ikki yillik tushumni anglatadi, ikki yillik foydani emas. Davr va taxminiy hisob katakda ko‘rsatiladi. Sotuv tushumi taqqoslanmaydigan banklar va investitsiya fondlari uchun qo‘llanmaydi." },
   },
+  bvps: {
+    ru: { term: "BVPS (капитал на акцию)", def: "Собственный капитал из последнего баланса, делённый на число всех выпущенных акций, обыкновенных и привилегированных. Показывает, сколько сумов капитала приходится на одну акцию. Между компаниями не сравнивается: число акций у всех разное." },
+    en: { term: "BVPS (book value per share)", def: "Shareholders' equity from the latest balance sheet over all issued shares, ordinary and preferred. It shows how many sums of equity stand behind one share. It is not compared between companies: each has its own number of shares." },
+    uz: { term: "BVPS (aksiyaga kapital)", def: "Oxirgi balansdagi o‘z kapitali barcha chiqarilgan oddiy va imtiyozli aksiyalar soniga bo‘linadi. Bitta aksiyaga necha so‘m kapital to‘g‘ri kelishini ko‘rsatadi. Kompaniyalar o‘rtasida taqqoslanmaydi: aksiyalar soni har xil." },
+  },
   eqAssets: {
     ru: { term: "Капитал/Активы", def: "Собственный капитал / совокупные активы × 100 % по балансу на одну отчётную дату. Показывает долю активов, профинансированную собственным капиталом: 20 % означает одну пятую активов. Это балансовое соотношение, а не норматив достаточности регулятивного капитала банка." },
     en: { term: "Equity/Assets", def: "Shareholders' equity / total assets × 100%, using the balance sheet at the same reporting date. It shows the share of assets financed by equity: 20% means one fifth of assets. This is a balance-sheet ratio, not a bank's regulatory capital adequacy ratio." },

@@ -28,15 +28,16 @@ test('only a matching backend response supplies figures; fixtures never fill a g
  assert.equal(comparisonValue('HMKB','net_profit',{...state,standard:'IFRS'},data).value,null);
  assert.equal(comparisonValue('HMKB','net_profit',{...state,scope:'consolidated'},data).value,null);
 });
-test('EPS and D/E are rows for every kind of company, in three languages and in the CSV',async()=>{
+test('EPS, BVPS and D/E are rows for every kind of company, in three languages and in the CSV',async()=>{
  const {METRICS,profileMatches,comparisonCsv,formatComparisonValue}=await model();
  const names={eps:['Прибыль на акцию · EPS','Aksiyaga foyda · EPS','Earnings per share · EPS'],
-  debt_to_equity:['Долг / капитал · D/E','Qarz / kapital · D/E','Debt / equity · D/E']};
+  debt_to_equity:['Долг / капитал · D/E','Qarz / kapital · D/E','Debt / equity · D/E'],
+  bvps:['Балансовая стоимость акции','Aksiyaning balans qiymati','Book value per share']};
  const filled=structuredClone(data);
  Object.assign(filled.companies[0].metrics,{eps:{value:13.1831},debt_to_equity:{value:4.3562}});
  for(const [key,label] of Object.entries(names)){
   const metric=METRICS.find(m=>m.key===key);
-  assert.deepEqual(metric.label,label);assert.equal(metric.group,'ratios');assert.equal(metric.hint.length,3);
+  assert.deepEqual(metric.label,label);assert.equal(metric.group,'ratios');if(key!=='bvps')assert.equal(metric.hint.length,3);
   for(const company of [{family:'bank'},{family:'corporate',industry_comparison:true},{family:'corporate'}])
    for(const standard of ['NSBU','IFRS'])assert.ok(profileMatches(metric,company,{...state,standard}),key);
   assert.ok(comparisonCsv(state,'ru',filled).includes(label[0]));

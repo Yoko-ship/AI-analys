@@ -1,8 +1,8 @@
 /** «Коэффициенты» (both kinds) and «Аналоги» of an industrial issuer: the server's ranks, drawn. */
 import React from 'react';
 import { useWidth } from './charts.jsx';
-import { ExcelButton, EmptyCard, PastMarket, Seg, Sign } from './common.jsx';
-import { PeerCell, PeersPending } from './BankTabs.jsx';
+import { ExcelButton, EmptyCard, PastMarket, PeersPending, Seg, Sign } from './common.jsx';
+import { PeerCell } from './BankTabs.jsx';
 import { COEF, OVER_YEARS, coefCell, coefPeriod, coefText, coefUnit, isToday, ofOneType, peerViews, ratioGroups, todayWhy } from './coefficients.js';
 import { t, tn } from './i18n.js';
 import { cellPeriod, cellYear, columnHead, growthSpan, isFallback, isTwelve, metricAxis, metricCell, metricPeriod, peerCell, spoiledShort, spoiledStory, wholeYear } from './reasons.js';

@@ -37,7 +37,7 @@ export function marketColumns({
   {
     key: "multiples",
     title: mt(lang, "grpMultiples"),
-    cols: [["mktCap", mt(lang, "mktCap")], ["pe", "P/E"], ["pb", "P/B"], ["ps", "P/S"], ["roe", "ROE"], ["roa", "ROA"], ["netMargin", mt(lang, "netMargin")], ["eqAssets", mt(lang, "equityAssets")]]
+    cols: [["mktCap", mt(lang, "mktCap")], ["pe", "P/E"], ["pb", "P/B"], ["ps", "P/S"], ["bvps", "BVPS"], ["roe", "ROE"], ["roa", "ROA"], ["netMargin", mt(lang, "netMargin")], ["eqAssets", mt(lang, "equityAssets")]]
   },
   // Published indicators and newer filing-based calculations. Each cell keeps
   // its own reporting period, formula and explicit annualization where used.

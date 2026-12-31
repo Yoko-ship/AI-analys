@@ -61,7 +61,7 @@ export function ContextControls({form,scope,onForm,onScope,lang,tabs=false}) {
   </div>;
 }
 
-const METRICS=[['roe','ROE, %'],['roa','ROA, %'],['pe','P/E'],['ep','E/P, %'],['pb','P/B'],['de','D/E'],['dy','DVD¹, %'],['cg5','CAGR 5Y, %'],['npl','NPL, %'],['nim','NIM, %'],['cost_of_risk','CoR, %']];
+const METRICS=[['roe','ROE, %'],['roa','ROA, %'],['pe','P/E'],['pb','P/B'],['de','D/E'],['dy','DVD¹, %'],['cg5','CAGR 5Y, %'],['npl','NPL, %'],['nim','NIM, %'],['cost_of_risk','CoR, %']];
 const metricsForRows=rows=>METRICS.filter(([key])=>metricApplies({},key)||rows.some(row=>metricApplies(row,key)));
 export function MarketScreen({mode,terminal,lang,user,apiFetch,embedded=false}) {
   const [filings,setFilings]=React.useState(false);

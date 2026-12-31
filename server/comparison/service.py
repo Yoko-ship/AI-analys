@@ -206,8 +206,8 @@ def _extra_facts(ticker, period, standard, scope):
             and fact.get('unit') in {'thousand UZS', 'UZS'} and fact.get('source_url')}
 
 
-def per_share_and_leverage(cells, current, classes, period, source):
-    """EPS and D/E of the figures the column itself shows.
+def per_share_and_leverage(cells, current, classes, period, source, book):
+    """EPS, book value per share and D/E of the figures the column itself shows.
 
     D/E takes the liabilities cell where the profile has one, so a line the
     filing contradicts is not replaced by the cached total.
@@ -222,6 +222,8 @@ def per_share_and_leverage(cells, current, classes, period, source):
         'eps': evidence.cell(earnings['value'], 'UZS/share', period=period, derived=True, estimate=earnings['value'] is not None,
                              source=cells['net_profit']['source'],
                              formula='period net profit / current shares of all issuer classes; not annualised'),
+        'bvps': evidence.cell(book.get('value'), 'UZS/share', source=source, period=period, derived=True,
+                              formula='ending equity / outstanding shares of all issuer classes'),
         'debt_to_equity': evidence.cell(liabilities / equity if usable else None, 'x', period=period, derived=True,
                                         source=(shown or {}).get('source') or source,
                                         formula='total_liabilities / total_equity'),
@@ -360,14 +362,14 @@ def compare(tickers, period='latest', standard='NSBU', scope='separate', own=Non
                 cells.update({key: trading_cells[key] for key in evidence.TECH})
             else:
                 filed = banks.metrics(company, period, current, source, extra, class_groups.get(ticker, []),
-                                      multiples, cells['roe'], market_source, bank_inputs, trading_cells, adjusted)
+                                      cells['roe'], market_source, bank_inputs, trading_cells, adjusted)
                 loans = filed.pop('loan_book')
                 if cells['loan_book']['value'] is None and loans['value'] is not None:
                     cells['loan_book'] = loans
                 cells.update(filed)
         if end:
             cells = twelve.settle(cells, issuer_records[ticker], end.isoformat())
-        cells.update(per_share_and_leverage(cells, current, class_groups.get(ticker, []), period, source))
+        cells.update(per_share_and_leverage(cells, current, class_groups.get(ticker, []), period, source, multiples.get('bvps') or {}))
         if end:
             cells = twelve.explain(cells, issuer_records[ticker], end.isoformat())
         if statutory and end and own is not None:

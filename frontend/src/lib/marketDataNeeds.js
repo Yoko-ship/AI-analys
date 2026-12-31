@@ -11,6 +11,6 @@ export function marketDataNeeds(columns, period = '1d', type = 'stock') {
     changes: period !== '1d' || (equity && has(['change1w', 'change1m'])),
     financials: equity && has(['finRevenue', 'finGross', 'finCash', 'finLiab', 'finNet', 'finOperating']),
     ratios: equity && has(['currentRatio', 'quickRatio', 'debtAssets', 'assetTurnover', 'roce']),
-    multiples: equity && has(['pe', 'pb', 'ps', 'roe', 'roa', 'netMargin', 'eqAssets']),
+    multiples: equity && has(['pe', 'pb', 'ps', 'bvps', 'roe', 'roa', 'netMargin', 'eqAssets']),
   };
 }

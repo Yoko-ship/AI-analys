@@ -120,7 +120,7 @@ def statutory_lines(ticker, period, end, statement, source, extra):
     return result, issuer
 
 
-def metrics(company, period, statement, source, extra, classes, multiples, returns, market_source, inputs, trading_cells, adjusted):
+def metrics(company, period, statement, source, extra, classes, returns, market_source, inputs, trading_cells, adjusted):
     end, day, base_day, tables = inputs
     ticker = company['ticker']
     result, issuer = statutory_lines(ticker, period, end, statement, source, extra)
@@ -136,9 +136,6 @@ def metrics(company, period, statement, source, extra, classes, multiples, retur
     else:
         result['shares'] = cell(selected.get('shares_outstanding'), 'shares', source=market_source,
                                 as_of=selected.get('shares_as_of'), basis='registry')
-    book = multiples.get('bvps') or {}
-    result['bvps'] = cell(book.get('value'), 'UZS/share', source=source, period=period, derived=True,
-                          formula='ending equity / outstanding shares of all issuer classes')
 
     ordinary = next((c['ticker'] for c in classes if not c.get('is_preferred')), ticker)
     def observation(kind, stamp):

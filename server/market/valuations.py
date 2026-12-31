@@ -298,7 +298,7 @@ def _multiples_payload(inputs: dict[str, Any]) -> dict[str, Any]:
 
 
 _BOARD_MULTIPLE_FIELDS = (
-    "pe", "pb", "ps", "roe", "roa", "net_margin", "equity_assets",
+    "pe", "pb", "ps", "roe", "roa", "net_margin", "equity_assets", "bvps",
 )
 
 

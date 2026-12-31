@@ -225,3 +225,22 @@ test("the file carries the session's deals as the cells show them and says when 
   const [plain] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: /Экспорт CSV/ }).click()]);
   expect((await (await plain.createReadStream()).toArray()).join("")).not.toContain("по сделкам на");
 });
+
+test("BVPS stands beside the other multiples, sorts, explains itself and goes to the file", async ({ page }) => {
+  const of = (ticker, value) => ({ ticker, multiples: { bvps: { value, status: value == null ? "no_data" : "ok", period: { kind: "date", end: "2026-09-30" } } } });
+  const errors = await openBoard(page, ["pb", "bvps"], null, null, [row("HMKB", 60, 59, 1e6), row("UZTL", 9000, 8900, 2e6), row("NONE", 10, 9, 3e6)],
+    { multiples: [of("HMKB", 63.29), of("UZTL", 6704.5), of("NONE", null)].map(({ ticker, multiples }) => ({ ticker, ...multiples })) });
+  const head = page.locator('th[data-sort-key="bvps"]');
+  await expect(head).toContainText("BVPS");
+  await expect(head.locator(".term-info-btn")).toHaveCount(1);
+  await expect(page.locator(".market-table tbody tr").filter({ hasText: "HMKB" })).toContainText("63,29");
+  await head.getByText("BVPS").click();
+  const order = page.locator(".market-table .market-ticker-btn");
+  await expect(order.last()).toHaveText("NONE");
+  await expect(order).toHaveCount(3);
+  const [header, ...rows] = await exportedTable(page);
+  const at = header.indexOf("BVPS");
+  expect(at).toBeGreaterThan(0);
+  expect(Object.fromEntries(rows.filter(r => /^[A-Z]{4}$/.test(r[0])).map(r => [r[0], r[at]]))).toMatchObject({ HMKB: "63,29", UZTL: "6704,5" });
+  expect(errors).toEqual([]);
+});

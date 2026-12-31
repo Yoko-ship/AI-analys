@@ -135,7 +135,7 @@ test('industry comparison shows filing lines, multiples, ratios and technicals',
     const data = responseFor(new URL(route.request().url()));
     Object.assign(data.companies[0].metrics, {
       other_borrowings_short:{value:38983124800}, bank_borrowings_short:{value:0},
-      ps:{value:1.25,estimate:true}, current_ratio:{value:1.69}, rsi14:{value:57,as_of:'2026-09-30'},
+      ps:{value:1.25,estimate:true}, current_ratio:{value:1.69}, bvps:{value:475.42}, rsi14:{value:57,as_of:'2026-09-30'},
     });
     return route.fulfill({json:data});
   });
@@ -159,6 +159,7 @@ test('industry comparison shows filing lines, multiples, ratios and technicals',
   await expect(row('Price / sales · P/S')).toContainText('Estimate');
   await page.getByRole('button',{name:'Ratios',exact:true}).click();
   await expect(row('Current ratio')).toContainText('1.69×');
+  await expect(row('Book value per share')).toContainText('475.42');
   await page.getByRole('button',{name:'Technicals',exact:true}).click();
   await expect(row('RSI (14)')).toContainText('2026-09-30');
   await expect(row('Price vs SMA 200')).toBeVisible();

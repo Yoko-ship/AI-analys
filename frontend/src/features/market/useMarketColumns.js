@@ -3,7 +3,7 @@ import { snapPixel } from "../../lib/geometry.js";
 import { marketDataNeeds } from "../../lib/marketDataNeeds.js";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 const pinCls = pin => pin ? ` market-col-pinned${pin.edge ? " market-col-pinned-edge" : ""}` : "";
-const EQUITY_ONLY_COLS = new Set(["mktCap", "pe", "pb", "ps", "roe", "roa", "netMargin", "eqAssets", "finRevenue", "finGross", "finCash", "finLiab", "finNet", "finOperating", "currentRatio", "quickRatio", "debtAssets", "assetTurnover", "roce"]);
+const EQUITY_ONLY_COLS = new Set(["mktCap", "pe", "pb", "ps", "bvps", "roe", "roa", "netMargin", "eqAssets", "finRevenue", "finGross", "finCash", "finLiab", "finNet", "finOperating", "currentRatio", "quickRatio", "debtAssets", "assetTurnover", "roce"]);
 export function useMarketColumns({
   MARKET_COLS,
   type

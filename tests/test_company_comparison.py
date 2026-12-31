@@ -356,6 +356,8 @@ def test_industry_comparison_uses_exact_form_rows_and_security_history(source, m
     assert cells['ps']['value'] == pytest.approx(100_000_000_000 / (137152797000 * 12 / 9))
     assert cells['debt_to_equity']['value'] == pytest.approx(304876645.4 / 475423899.6)
     assert cells['eps']['value'] == pytest.approx(0.450859)
+    assert cells['bvps']['value'] == pytest.approx(475.4238996)
+    assert (cells['bvps']['unit'], cells['bvps']['source']['url']) == ('UZS/share', cells['pb']['source']['url'])
     assert cells['ps']['estimate'] and 'annualized' in cells['ps']['formula']
     assert cells['rsi14']['value'] == 100 and cells['rsi14']['as_of'] == '2026-09-30'
     assert cells['sma200']['value'] is None
@@ -366,6 +368,7 @@ def test_industry_comparison_uses_exact_form_rows_and_security_history(source, m
     assert corrected['net_margin']['value'] == pytest.approx(450860 / 137152797 * 100)
     for excluded in [leasing, insurer]:
         assert not {'other_borrowings_short', 'current_ratio', 'ps', 'rsi14'} & excluded['metrics'].keys()
+        assert 'bvps' in excluded['metrics']
 
 
 def test_industry_ifrs_uses_selected_scope_and_keeps_combined_borrowings_separate(source, monkeypatch):

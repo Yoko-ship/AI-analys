@@ -32,6 +32,8 @@ import './issuer.css';
 export const TABS = [['SUM', 'Обзор'], ['PL', 'Прибыль и убыток'], ['BS', 'Баланс'], ['RAT', 'Коэффициенты'], ['FV', 'Оценка'], ['RV', 'Аналоги'], ['DVD', 'Дивиденды'], ['CF', 'Отчёты'], ['CN', 'Новости']];
 const WITH_YEAR = new Set(['SUM', 'PL', 'BS', 'RAT', 'RV']);
 const NEEDS_PEERS = new Set(['RAT', 'RV']);
+// Their cards repeat an enterprise's own coefficients, which come with the comparison; today's prices are not needed.
+const NEEDS_COEF = new Set(['PL', 'BS']);
 const YEAR_KEY = 'uz_catalog_period', UNIT_KEY = 'uz_catalog_unit', CCY_KEY = 'uz_catalog_ccy';
 const PHONE = '(max-width: 620px)';
 
@@ -119,10 +121,11 @@ function useReadAhead(urls, settled) {
 /**
  * The comparison is read twice in parallel: without today's prices (fast,
  * statements only) and with them; the priced version wins when it arrives,
- * so the market multiples never hold the comparison back.
+ * so the market multiples never hold the comparison back. A tab that shows no
+ * price asks for the first alone (`own`).
  */
-function useCompare(ticker, ccy, enabled) {
-  const plain = useServerRead(enabled ? issuerUrl(ticker, 'compare', { ccy }) : null, { ticker, func: 'RV' });
+function useCompare(ticker, ccy, enabled, own) {
+  const plain = useServerRead(enabled || own ? issuerUrl(ticker, 'compare', { ccy }) : null, { ticker, func: 'RV' });
   const priced = useServerRead(enabled ? issuerUrl(ticker, 'compare', { ccy, market: 'true' }) : null, { ticker, func: 'RV' });
   const data = priced.data || plain.data || null;
   // Until today's prices are here nobody can say a share has none.
@@ -205,7 +208,8 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
   React.useEffect(() => { if (periodKey) writeParams({ y: paramFromKey(periodKey) }); if (unit !== 'bn') writeParams({ u: unit }); if (ccy === 'USD') writeParams({ c: 'usd' }); }, [ticker]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const needPeers = !!co && (NEEDS_PEERS.has(tab) || (co.kind === 'bank' && tab === 'SUM'));
-  const cmp = useCompare(ticker, shownCcy, needPeers);
+  const needCoef = co?.template === 'industry' && NEEDS_COEF.has(tab);
+  const cmp = useCompare(ticker, shownCcy, needPeers, needCoef);
   const compare = cmp.data?.supported ? cmp.data : null;
   // «Кварталы» are read when first asked for, in the currency on screen; every quarter comes at once.
   const qRead = useServerRead(co?.kind === 'industry' && ui.freq === 'q' ? issuerUrl(ticker, 'quarters', { ccy: shownCcy }) : null, { ticker, func: 'PL' });
@@ -240,7 +244,7 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
 
   const { read } = useCatalogRequests();
   const comparison = issuerUrl(ticker, 'compare', { ccy: shownCcy }), pricedComparison = issuerUrl(ticker, 'compare', { ccy: shownCcy, market: 'true' });
-  const waits = [[needPeers, cmp.data || cmp.error], [tab === 'SUM' && co?.kind !== 'bank', aiReport.data || aiReport.error],
+  const waits = [[needPeers || needCoef, cmp.data || cmp.error], [tab === 'SUM' && co?.kind !== 'bank', aiReport.data || aiReport.error],
     [tab === 'DVD' || tab === 'FV', divState.data || divState.error], [tab === 'CN', news.data || news.error], [tab === 'FV', valuation && !valuation.loading]];
   useReadAhead([issuerUrl(ticker, 'dividends'), newsUrl(ticker), comparison], hasData && !view.loading && waits.every(([asked, came]) => !asked || !!came));
   /** The reader is heading for a tab: ask for what it needs before the click lands. */
@@ -265,7 +269,7 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
   const reportsText = `${reports} ${tn(reports, 'отчёт', 'отчёта', 'отчётов')}`;
   const U = shownCcy === 'USD' ? `${t(UNIT_LABEL[unit])} $` : t(UNIT_LABEL[unit]);
   const years = co ? availYears(co) : [];
-  const ctx = co && { co, kind: co.kind, grid, sel, years, choosePeriod, unit, ccy: shownCcy, U, UC: unitText(unit, shownCcy), f: v => money(v, unit), ui, setUi, peers,
+  const ctx = co && { co, kind: co.kind, grid, sel, years, choosePeriod, unit, ccy: shownCcy, U, UC: unitText(unit, shownCcy), f: v => money(v, unit), ui, setUi, peers, coef: compare?.coef || null, latest: compare?.years?.[compare.live]?.at[ticker] || null,
     peerState: { error: !!cmp.error, retry: cmp.retry }, registry: registry.data?.rows || null, registryState: { error: !!registry.error, retry: registry.retry }, names, sectorOf,
     sectorName: sectorLabel(lang(), sector), name, openIssuer, aiReport: aiReport.data?.status === 'unavailable' ? null : aiReport.data, aiReportError: aiReport.error, user, apiFetch, index, badge, badgeState: badgeState.error ? 'error' : badgeState.data ? 'ok' : 'loading',
     dividends: divState.data || null, dividendsState: divState.error ? 'error' : divState.data ? 'ok' : 'loading',

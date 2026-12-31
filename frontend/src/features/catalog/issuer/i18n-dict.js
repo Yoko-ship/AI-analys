@@ -1325,4 +1325,9 @@ export const DICT = {
   "Новее отчёта компания не публиковала.": ["Kompaniya bundan yangi hisobot e'lon qilmagan.", "The company has published nothing newer."],
   "Не удалось загрузить таблицы аудитора": ["Auditor jadvallarini yuklab bo'lmadi", "The auditor's tables could not be loaded"],
   "Видит только администратор": ["Faqat administrator ko'radi", "Seen by the administrator only"],
+  "Прибыль на каждом шаге": ["Har bir bosqichdagi foyda", "Profit at each step"],
+  "Долг и ликвидность": ["Qarz va likvidlik", "Debt and liquidity"],
+  "маржа {v}": ["marja {v}", "margin {v}"],
+  "Нажмите на цифру, чтобы увидеть, как она считается.": ["Qanday hisoblanganini ko'rish uchun raqamni bosing.", "Tap a figure to see how it is calculated."],
+  "Не удалось загрузить коэффициенты": ["Koeffitsiyentlarni yuklab bo'lmadi", "Failed to load the ratios"],
 };

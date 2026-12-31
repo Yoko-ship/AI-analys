@@ -1,7 +1,7 @@
 /** «Обзор», «Прибыль и убыток», «Баланс» and «Аналоги» of a bank. */
 import React from 'react';
 import { ChartCard, barsDrawing, linesDrawing } from './charts.jsx';
-import { Bridge, ExcelButton, DebtKpi, EpsKpi, FbNote, KpiTiles, LineKpi, MetricKpi, MissingYears, PastMarket, Seg, ShareBar, StatementTable, balanceDate, cbuDate, labelsFor, periodText } from './common.jsx';
+import { Bridge, ExcelButton, DebtKpi, EpsKpi, FbNote, KpiTiles, LineKpi, MetricKpi, MissingYears, PastMarket, PeersPending, Seg, ShareBar, StatementTable, balanceDate, cbuDate, labelsFor, periodText } from './common.jsx';
 import { safeHref } from '../../../lib/safeHref.js';
 import { FlowCard, FlowSwitch, WithheldCard, lineWords } from './IndustryTabs.jsx';
 import { bankColumns } from './coefficients.js';
@@ -47,11 +47,6 @@ export function BankOverview({ ctx }) {
       <p className="smallnote" style={{ marginTop: 10 }}>{t('Сравнение с {n} {w} по отчётности НСБУ за {p}. Подробно — во вкладке «Коэффициенты».', { n: peers.all.length, w: tn(peers.all.length, 'банком', 'банками', 'банками'), p: grid.short[peers.year] })}</p>
     </> : <PeersPending ctx={ctx} />}
   </>;
-}
-
-export function PeersPending({ ctx, state = ctx.peerState, failed = 'Не удалось загрузить данные аналогов' }) {
-  if (state?.error) return <div className="card box err" role="alert"><b>{t(failed)}</b> <button type="button" className="btn" onClick={state.retry}>{t('Повторить')}</button></div>;
-  return <div className="card box skel" aria-busy="true"><span className="sk-line" /><span className="sk-line short" /></div>;
 }
 
 export function BankTable({ ctx, which }) {
